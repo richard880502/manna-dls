@@ -651,7 +651,7 @@ function QuickBox() {
 }
 
 /**
- * 首頁: the quick box, prep tools and draft-review entry, followed by recent prep sessions.
+ * 首頁: personal stats, prep tools and the draft-review entry, followed by recent prep sessions.
  */
 export function PrepHomePage() {
   useDocumentTitle(HOME_HEADING);
@@ -662,9 +662,9 @@ export function PrepHomePage() {
         <p className="lead">附上一篇文章或教材，選要做什麼，Manna 幫你做出來。</p>
       </div>
 
-      <QuickBox />
-
       <HomeStats />
+
+      <QuickBox />
 
       <RecentSessions />
     </OncePerPage>

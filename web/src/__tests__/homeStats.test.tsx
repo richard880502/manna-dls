@@ -26,8 +26,12 @@ it("shows personal metrics and lets the teacher switch to the cumulative view", 
     },
   });
   renderApp("/");
-  const stats = within(await screen.findByRole("region", { name: "我的備課統計" }));
+  const section = await screen.findByRole("region", { name: "我的備課統計" });
+  const quickStart = screen.getByRole("region", { name: "快速開始" });
+  expect(section.compareDocumentPosition(quickStart)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  const stats = within(section);
   expect(await stats.findByText("1 小時 7 分")).toBeInTheDocument();
+  expect(stats.queryByText("統計怎麼算")).not.toBeInTheDocument();
   expect(stats.getByText("6,100")).toBeInTheDocument();
   expect(stats.getByText("2 / 3 次有回報")).toBeInTheDocument();
   expect(within(stats.getByRole("list", { name: "使用次數排名" })).getAllByRole("listitem")[0])
