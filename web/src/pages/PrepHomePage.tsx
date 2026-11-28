@@ -27,6 +27,7 @@ import {
 import { type DraftOutcome } from "../components/objectives/ObjectiveDrafts";
 import { StartDrafts, useStartFlow } from "../components/start/useStartFlow";
 import { StepwiseDialog } from "../components/home/StepwiseDialog";
+import { HomeStats } from "../components/home/HomeStats";
 import { OncePerPage } from "../components/OncePerPage";
 import { usePopover } from "../components/Popover";
 import { LibraryPicker, pickedOf } from "../components/library/LibraryPicker";
@@ -662,6 +663,8 @@ export function PrepHomePage() {
       </div>
 
       <QuickBox />
+
+      <HomeStats />
 
       <RecentSessions />
     </OncePerPage>

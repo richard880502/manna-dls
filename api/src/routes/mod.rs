@@ -9,6 +9,7 @@ pub mod core;
 mod draft_reviews;
 pub mod embeddings;
 pub mod feedback;
+mod home_stats;
 pub mod knowledge;
 pub mod lessons;
 pub mod library;
@@ -48,6 +49,11 @@ pub fn api_router() -> Router<AppState> {
         .route("/auth/login", post(auth::login))
         .route("/auth/logout", post(auth::logout))
         // teacher
+        .route("/home-stats", get(home_stats::get))
+        .route(
+            "/home-stats/worksheet-activity",
+            post(home_stats::record_activity),
+        )
         .route(
             "/draft-reviews",
             get(draft_reviews::list).post(draft_reviews::create),

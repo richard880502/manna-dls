@@ -307,6 +307,10 @@ export const preferenceQuestions = FALLBACK_PREFERENCE_QUESTIONS.map((q) =>
 export function baseRoutes(cfg: Partial<AppConfig> = {}, prefs: Preferences | null = preferences()): Record<string, RouteValue> {
   return {
     "GET /api/config": config(cfg),
+    "GET /api/home-stats": {
+      prompt_tokens: 0, completion_tokens: 0, reported_calls: 0, total_calls: 0,
+      worksheet_count: 0, active_seconds: 0, features: [],
+    },
     "GET /api/me": teacher,
     "GET /api/me/preferences": prefs,
     "GET /api/me/memories": { memories: [], enabled: false, graph_enabled: false, index: null },

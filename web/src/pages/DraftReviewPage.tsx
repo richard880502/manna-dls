@@ -21,10 +21,12 @@ import { OcrFollow } from "../components/material/Ocr";
 import { ATTACH_LESSON_TEXT } from "../lib/create";
 import { ocrFailed, ocrOpen } from "../lib/ocr";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
+import { useWorksheetActivity } from "../lib/useWorksheetActivity";
 import { formatDateTime } from "../lib/worksheet";
 import "../styles/draftReview.css";
 
 function OpenForm() {
+  useWorksheetActivity();
   const id = useId();
   const location = useLocation();
   const navigate = useNavigate();
@@ -293,6 +295,7 @@ function Review({ reviewId }: { reviewId: number }) {
   const [error, setError] = useState<string>((location.state as { startError?: string } | null)?.startError ?? "");
   const [loadError, setLoadError] = useState("");
   useDocumentTitle(detail?.title ?? DRAFT_REVIEW_TITLE);
+  useWorksheetActivity(detail !== null);
 
   const running = detail?.checks.some((check) => check.status === "running") ?? false;
   useEffect(() => {

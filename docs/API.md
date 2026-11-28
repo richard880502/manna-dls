@@ -3939,6 +3939,13 @@ Phase 1 的確認／修改／停止使用與不可覆寫歷程，以及 Phase 2 
 - 逾時改成每次呼叫由快照決定，所以「執行中工作被視為中斷」的門檻（`n × AI_TIMEOUT_SECS + 60`）改用**自啟動以來用過的最長逾時**計算，避免主持人縮短逾時後把還在跑的工作誤判為中斷。
 - 記憶索引（Graphiti）：每個索引工作在被領取時固定設定，模型轉發（sidecar 另開的 HTTP 請求）依工作的權杖查出該工作固定的來源、模型、推理強度與逾時，工作進行中切換不影響它。
 
+# 首頁個人備課統計
+
+- `GET /api/home-stats?period=recent` 回傳登入教師自己的 `prompt_tokens`、`completion_tokens`、`reported_calls`、`total_calls`、`worksheet_count`、`active_seconds` 和前三名 `features: [{ kind, count }]`。`recent`（預設）以台灣時間計入今天和前 29 天。`all` 查詢累計。
+- Token 使用已結束模型呼叫的回報欄位。快取和推理 Token 已含在對應的輸入與輸出中。只有回報有用量的呼叫會列入 `reported_calls`。
+- 學習單依首次產出時間計入，僅統計教師保留的學習單。常用功能依既有使用紀錄排序，備課對話內建立的學習單僅計入對話的操作。
+- `POST /api/home-stats/worksheet-activity` 接受 UTC 時戳 `{ started_at, ended_at }`，每次最多 30 秒，成功回傳 `204`。客戶端只在有互動的前景學習單工作頁記錄。伺服器按登入教師與台灣日期合併重疊區間。製作時間從上線後開始累計。
+
 # 逐步設計（首頁第三張卡片）
 
 首頁多一張卡片「我想逐步設計」：到 `/lessons/:id` 的七步課例工作區（`LessonPage`）一步步設計。它不是備課對話，也不是產生器的工具。選它再送出會開一個對話框：選現有單元（`GET /api/units`）或建立新單元（`POST /api/units`），再給課例名稱，然後 `POST /api/units/:id/lessons`；首頁附上的文章用 `PUT /api/lessons/:id/sop/material` 放進第 1 步（貼上的文字 `{ title, text }`，教材庫的 `{ material_id }`），最後前往 `/lessons/:id`。沒附文章就直接開在第 1 步。
