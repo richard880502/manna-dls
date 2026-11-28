@@ -226,9 +226,10 @@ async fn spawn_turn(
         store::finish(&state.db, turn.id, Err(message)).await?;
         return Err(e);
     }
-    let mut payload = json!({
-        "session_id": session.id, "turn_id": turn.id, "kind": kind, "template_id": template_id,
-    });
+    let mut payload = json!({ "session_id": session.id, "turn_id": turn.id, "kind": kind });
+    if let Some(template_id) = template_id {
+        payload["template_id"] = json!(template_id);
+    }
     if !image_ids.is_empty() {
         payload["images"] = json!(image_ids.len());
     }
