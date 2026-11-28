@@ -33,7 +33,7 @@ use super::store;
 use super::KEY_CHAT;
 use super::{ask_schema, clean_text, RawAnswer, ANSWER_CHARS, FOLLOW_UPS_MAX, FOLLOW_UP_CHARS};
 use crate::ai::chat::{ChatMessage, ChatRequest, ToolCall, ToolChoice};
-use crate::ai::pipeline::{self, Finish, InteractionMeta};
+use crate::ai::pipeline::{self, Finish, InteractionMeta, Links};
 use crate::ai::ProviderError;
 use crate::application::generation::{MSG_DISABLED, MSG_ERROR, MSG_TIMEOUT, MSG_UNREADABLE};
 use crate::audit::{log_usage, scaffold_id};
@@ -154,10 +154,35 @@ fn describe(m: &ChatMessage) -> Value {
     v
 }
 
+fn research_calls(calls: &[crate::ai::chat::ToolCall]) -> Vec<Value> {
+    calls
+        .iter()
+        .map(|call| {
+            json!({
+                "id": call.id, "name": call.name, "arguments": call.arguments,
+            })
+        })
+        .collect()
+}
+
+fn research_message(message: &ChatMessage) -> Value {
+    let mut row = match message {
+        ChatMessage::System(text) => json!({ "text": text }),
+        ChatMessage::User { text, images } => json!({ "text": text, "image_count": images.len() }),
+        ChatMessage::Assistant {
+            content,
+            tool_calls,
+            ..
+        } => json!({ "text": content, "tool_calls": research_calls(tool_calls) }),
+        ChatMessage::Tool { call_id, content } => json!({ "call_id": call_id, "text": content }),
+    };
+    row["role"] = json!(message.role());
+    row
+}
+
 impl Calls<'_> {
-    /// One model call: its `ai_interactions` row (the messages as lengths and hashes only: the
-    /// material and everything made from it stay deletable), the call, the row finished with the
-    /// tokens the provider reported. `Err` is what the teacher is told.
+    /// One call. The operational log keeps lengths and hashes. The associated research copy
+    /// holds text and is cleared when its source material is deleted.
     async fn call(
         &self,
         no: u32,
@@ -183,6 +208,14 @@ impl Calls<'_> {
             None,
         )
         .await?;
+        if self.meta.links.worksheet_id.is_some() {
+            let messages = req
+                .messages
+                .iter()
+                .map(research_message)
+                .collect::<Vec<_>>();
+            crate::research::payload::capture(db, id, json!({ "messages": messages })).await?;
+        }
         if self.paced {
             tokio::time::sleep(std::time::Duration::from_millis(400)).await;
         }
@@ -199,6 +232,16 @@ impl Calls<'_> {
         .await?;
         match response {
             Ok(r) => {
+                if self.meta.links.worksheet_id.is_some() {
+                    crate::research::payload::reply(
+                        db,
+                        id,
+                        json!({
+                            "content": r.content, "tool_calls": research_calls(&r.tool_calls),
+                        }),
+                    )
+                    .await?;
+                }
                 let output = if r.tool_calls.is_empty() {
                     r.content
                         .as_deref()
@@ -281,9 +324,10 @@ pub async fn run(
         },
         None => None,
     };
+    let worksheet_id = ws.as_ref().map(|w| w.id);
     sqlx::query("UPDATE prep_turns SET chat_worksheet_id = $2 WHERE id = $1")
         .bind(turn.id)
-        .bind(ws.as_ref().map(|w| w.id))
+        .bind(worksheet_id)
         .execute(db)
         .await?;
     let generating = match &ws {
@@ -452,6 +496,11 @@ pub async fn run(
             lesson_id: None,
             scaffold_id: scaffold_id(db, SCAFFOLD).await?,
             prompt_version_id: Some(prompt.id),
+            links: Links {
+                worksheet_id,
+                prep_turn_id: Some(turn.id),
+                ..Links::default()
+            },
         },
         ai: ai.clone(),
         base: json!({
@@ -545,7 +594,7 @@ pub async fn run(
                     log_tool(
                         state,
                         session.teacher_id,
-                        turn.id,
+                        (turn.id, worksheet_id),
                         call,
                         false,
                         "limit",
@@ -667,7 +716,8 @@ pub async fn run(
         session.teacher_id,
         "prep_chat_turn",
         json!({
-            "turn_id": turn.id, "tool_calls": tool_calls, "model_calls": model_calls,
+            "turn_id": turn.id, "worksheet_id": worksheet_id, "version_no": result.version_no,
+            "tool_calls": tool_calls, "model_calls": model_calls,
             "changed": !result.changes.is_empty(), "changes": result.changes.len(),
             "not_applied": result.not_applied.len(), "undone": false,
         }),
@@ -683,7 +733,7 @@ pub async fn run(
 async fn log_tool(
     state: &AppState,
     teacher_id: i64,
-    turn_id: i64,
+    (turn_id, worksheet_id): (i64, Option<i64>),
     call: &ToolCall,
     ok: bool,
     code: &str,
@@ -693,8 +743,8 @@ async fn log_tool(
         &state.db,
         teacher_id,
         "prep_chat_tool",
-        json!({ "turn_id": turn_id, "tool": call.name, "block_id": block_id,
-                "ok": ok, "reason_code": code }),
+        json!({ "turn_id": turn_id, "worksheet_id": worksheet_id, "tool": call.name,
+                "block_id": block_id, "ok": ok, "reason_code": code }),
     )
     .await;
     if let Err(e) = r {
@@ -721,7 +771,7 @@ async fn run_tool(
     log_tool(
         state,
         teacher_id,
-        turn_id,
+        (turn_id, Some(work.ws.id)),
         call,
         result.ok,
         result.code,

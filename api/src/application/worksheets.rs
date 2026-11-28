@@ -359,6 +359,7 @@ impl<'a> WorksheetService<'a> {
             db,
             store::NewWorksheet {
                 teacher_id,
+                entry: store::Entry::of_created(overrides.prep_session_id, req.lesson_id),
                 lesson_id: req.lesson_id,
                 class_id: req.class_id,
                 title: &title,
@@ -389,6 +390,7 @@ impl<'a> WorksheetService<'a> {
                 "worksheet_id": id, "lesson_id": req.lesson_id, "class_id": req.class_id,
                 "material_source": material.source.kind, "paragraphs": material.paragraphs.len(),
                 "template_id": req.template_id, "prep_session_id": overrides.prep_session_id,
+                "entry": store::Entry::of_created(overrides.prep_session_id, req.lesson_id).as_str(),
                 "output": settings.output.as_str(),
                 // What the worksheet starts with (labels only), and whether it came from the
                 // lesson's SOP choices (spec §7) rather than the generator's own defaults.

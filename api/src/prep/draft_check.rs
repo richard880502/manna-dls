@@ -377,6 +377,7 @@ async fn judge(
             }),
             progress: None,
             images: Vec::new(),
+            links: Default::default(),
         };
         let result = call_in(
             state,

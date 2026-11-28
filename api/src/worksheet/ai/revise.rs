@@ -14,6 +14,7 @@ use std::collections::{HashMap, HashSet};
 use serde_json::{json, Value};
 
 use super::RunInput;
+use crate::ai::pipeline::Links;
 use crate::application::generation::{call, nothing, Call, Checked};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
@@ -815,6 +816,11 @@ async fn run(state: &AppState, job: Job) -> AppResult<()> {
         }),
         progress: None,
         images: attached.images.clone(),
+        links: Links {
+            worksheet_id: Some(ws.id),
+            proposal_id: Some(proposal_id),
+            ..Links::default()
+        },
     };
 
     let passage: String = material

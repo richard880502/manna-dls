@@ -308,6 +308,7 @@ pub async fn suggest(
         lesson_id: Some(lesson.id),
         scaffold_id: scaffold_id(&state.db, "SC-RAG").await?,
         prompt_version_id: Some(prompt.id),
+        links: Default::default(),
     };
     let first_id = pipeline::insert_interaction(
         &state.db,

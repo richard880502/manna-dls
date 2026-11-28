@@ -30,6 +30,7 @@ use super::{
     KIND_ASSESSMENT, KIND_CHAT, KIND_KIT, KIND_RESOURCES, KIND_REVISE, KIND_TIERED, KIND_WORKSHEET,
     MATERIALS_TOP, REPLY_CHARS, REVISE_SCHEMA_NAME,
 };
+use crate::ai::pipeline::Links;
 use crate::application::generation::{call, nothing, Call, Checked};
 use crate::application::worksheets::{CreateOverrides, CreateWorksheet, WorksheetService};
 use crate::curriculum::{self, CurriculumItem};
@@ -90,6 +91,17 @@ pub struct TurnInput {
     pub track: String,
     /// For revision the worksheet to change, or for differentiation the original worksheet.
     pub worksheet_id: Option<i64>,
+}
+
+impl TurnInput {
+    /// What the turn's model calls are logged with: the turn and the worksheet it works on.
+    pub fn links(&self) -> Links {
+        Links {
+            worksheet_id: self.worksheet_id,
+            prep_turn_id: Some(self.turn.id),
+            ..Links::default()
+        }
+    }
 }
 
 /// Starts a turn already opened with [`store::start_turn`]. A turn that makes a worksheet makes
@@ -643,6 +655,7 @@ async fn activity(
         trace: trace_of(input, Some(&class_snapshot), Some(&codes)),
         progress: Some((progress.clone(), progress::PLAN)),
         images: Vec::new(),
+        links: input.links(),
     };
     let track = input.track.clone();
     progress.start(progress::PLAN).await;
@@ -1084,6 +1097,7 @@ async fn ask(state: &AppState, input: &TurnInput) -> AppResult<Outcome> {
         trace: trace_of(input, Some(&class_snapshot), Some(&codes)),
         progress: None,
         images: Vec::new(),
+        links: input.links(),
     };
     let track = input.track.clone();
     let trace = found.trace.clone();
@@ -1577,6 +1591,7 @@ async fn revise(
         },
         progress: Some((progress.clone(), REVISE)),
         images: attached.images.clone(),
+        links: input.links(),
     };
     progress.start(REVISE).await;
     let result = call(
@@ -1691,6 +1706,17 @@ async fn apply_revision(
             )
             .await?;
             version_no = Some(saved.version_no);
+            crate::audit::log_usage(
+                db,
+                ws.teacher_id,
+                "worksheet_revised_in_prep",
+                json!({
+                    "worksheet_id": ws.id, "turn_id": input.turn.id,
+                    "interaction_id": interaction_id, "version_no": saved.version_no,
+                    "block_ids": block_ids,
+                }),
+            )
+            .await?;
         }
         outcomes = actions::run(state, ws, &pictures, &added, &next).await;
         if let Some(no) = version_no.filter(|_| !outcomes.is_empty()) {

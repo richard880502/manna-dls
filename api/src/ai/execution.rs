@@ -46,6 +46,7 @@ pub(crate) async fn attempt(
         retry_of,
     )
     .await?;
+    crate::research::payload::text(db, meta, id, &req.system, &req.user).await?;
     if ai.kind == AiProviderKind::Fake && req.user.contains("FAKE_SLOW") {
         tokio::time::sleep(Duration::from_secs(3)).await;
     }

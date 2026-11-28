@@ -28,6 +28,7 @@ pub mod prompt_try;
 pub mod prompts;
 pub mod queue;
 pub mod record;
+pub mod research;
 pub mod retrieval;
 pub mod routes;
 pub mod serde_support;
@@ -47,6 +48,7 @@ use axum::handler::HandlerWithoutStateExt;
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
+use axum::routing::get;
 use axum::Router;
 use sqlx::PgPool;
 use tower_http::services::ServeDir;
@@ -62,6 +64,7 @@ use crate::storage::Storage;
 #[derive(Clone)]
 pub struct AppState {
     pub db: PgPool,
+    pub research_db: Option<PgPool>,
     pub config: Arc<Config>,
     pub ai: Arc<AiClient>,
     /// Embedding model for hybrid retrieval; disabled unless `EMBEDDING_PROVIDER` is set.
@@ -98,6 +101,7 @@ impl AppState {
         let images = Arc::new(worksheet::images::Images::new(config.images.clone()));
         Self {
             db,
+            research_db: None,
             config: Arc::new(config),
             ai,
             embedder,
@@ -136,11 +140,24 @@ pub fn build_internal_app(state: AppState) -> Router {
 /// 404s.
 pub fn build_app(state: AppState) -> Router {
     let static_dir = state.config.static_dir.clone();
+    let dashboard = static_dir.join("dashboard.html");
     let index = static_dir.join("index.html");
     let spa_fallback = move |uri: Uri| spa_index(index.clone(), uri);
     let files = ServeDir::new(&static_dir).fallback(spa_fallback.into_service());
     Router::new()
         .nest("/api", routes::api_router().with_state(state))
+        .route(
+            "/dashboard",
+            get({
+                let dashboard = dashboard.clone();
+                move || research::dashboard_shell(dashboard.clone())
+            }),
+        )
+        .route(
+            "/dashboard/",
+            get(move || research::dashboard_shell(dashboard.clone())),
+        )
+        .route("/dashboard.html", get(|| async { StatusCode::NOT_FOUND }))
         .fallback_service(files)
         .layer(TraceLayer::new_for_http())
 }

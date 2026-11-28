@@ -147,6 +147,20 @@ CI 只用 `fs`（`api/tests/materials.rs`）；`storage_s3` 測試沒有 `S3_TES
 
 ## 部署
 
+### 研究儀表板
+
+`/dashboard` 沿用原站帳號。研究 API 只接受主持人最近 12 小時內的登入，資料庫讀取與稽核寫入使用兩條不同的連線。上線時先讓 migration 跑完，再由資料庫管理者建立獨立登入帳號並授予下列權限。透過安全的管道設定密碼，例如在 `psql` 執行 `\password manna_research`。
+
+```sql
+CREATE ROLE manna_research LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+GRANT USAGE ON SCHEMA research TO manna_research;
+GRANT SELECT ON ALL TABLES IN SCHEMA research TO manna_research;
+```
+
+在部署環境設定 `RESEARCH_DATABASE_URL` 為同一個資料庫的這個唯讀登入。角色需要該資料庫的 `CONNECT` 權限，資料庫若撤除了預設權限，可另外授予 `CONNECT`。保留授權範圍在 `research` 的 view，勿授予 `public` 資料表的讀寫權限。啟動時會驗證帳號，驗證失敗或缺少設定時，研究 API 回傳 503。日後新增研究 view 時，把 SELECT 授權給這個帳號。
+
+正式上線前，用主持人、一般老師及研究助理各驗證一次。研究頁的 CSP、HSTS、框架限制和快取標頭由 Manna 回應，部署端需確認反向代理保留這些標頭。原站的 CSP 請先以 Report-Only 觀察後再獨立啟用。主持人邀請碼應使用獨立、可撤銷的高強度值，並透過安全管道交付。
+
 ### 開發流程（一律走 PR）
 
 1. 從 `main` 開分支開發，推上去開 PR。

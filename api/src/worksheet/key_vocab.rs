@@ -14,7 +14,7 @@ use serde_json::json;
 
 use super::vocab_actions::{gloss_schema, RawGlosses, KEY_GLOSS, SCAFFOLD, SCHEMA_GLOSS};
 use super::{task_words, BankWord, Content, GLOSS_DEFINITION_CHARS, GLOSS_MEANING_CHARS};
-use crate::ai::pipeline::InteractionMeta;
+use crate::ai::pipeline::{InteractionMeta, Links};
 use crate::ai::LlmRequest;
 use crate::application::ai::{attempt, finish_failure, finish_output, Failure};
 use crate::audit::scaffold_id;
@@ -318,6 +318,7 @@ pub async fn fill(
         lesson_id,
         scaffold_id: scaffold_id(&state.db, SCAFFOLD).await?,
         prompt_version_id: Some(prompt.id),
+        links: Links::worksheet(worksheet_id),
     };
     let fake_context = json!({
         "task": key,

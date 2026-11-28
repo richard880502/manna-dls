@@ -522,6 +522,7 @@ impl CallCtx<'_> {
             lesson_id: None,
             scaffold_id: scaffold_id(db, SCAFFOLD_EXTRACT).await?,
             prompt_version_id: Some(prompt.id),
+            links: Default::default(),
         };
         let mut retry_of: Option<i64> = None;
         for attempt_no in 1..=2 {

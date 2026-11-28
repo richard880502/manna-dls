@@ -9,7 +9,8 @@
 //!
 //! Every model call is an `ai_interactions` row (module `worksheet_image`) with the length and
 //! SHA-256 of the prompt (and of the teacher's note), the request settings, and on success the
-//! picture's size, dimensions, SHA-256 and token counts: never a prompt or a picture.
+//! picture's size, dimensions, SHA-256 and token counts. The research copy retains prompt text
+//! separately. Neither includes the generated picture.
 
 use std::time::Instant;
 
@@ -22,7 +23,7 @@ use super::{
     style, MIME, MODULE, MSG_JOB_GONE, MSG_JOB_INTERNAL, MSG_JOB_NO_STORAGE, MSG_JOB_STORE_FAILED,
     SCAFFOLD,
 };
-use crate::ai::pipeline::{finish_interaction, insert_interaction, Finish, InteractionMeta};
+use crate::ai::pipeline::{finish_interaction, insert_interaction, Finish, InteractionMeta, Links};
 use crate::audit::{log_usage, scaffold_id};
 use crate::auth::sha256_hex;
 use crate::error::AppResult;
@@ -164,6 +165,7 @@ async fn run_job(state: &AppState, id: i64, run: DateTime<Utc>) -> AppResult<()>
         lesson_id,
         scaffold_id: scaffold_id(db, SCAFFOLD).await?,
         prompt_version_id: style.id,
+        links: Links::worksheet(row.worksheet_id),
     };
     let hint = row.hint.trim();
     let snapshot = json!({
@@ -320,6 +322,7 @@ async fn call(
             retry_of,
         )
         .await?;
+        crate::research::payload::capture(db, interaction, json!({ "user": prompt })).await?;
         let started = Instant::now();
         let reply = state.images.generate(prompt, safety).await;
         let latency_ms = started.elapsed().as_millis().min(i32::MAX as u128) as i32;

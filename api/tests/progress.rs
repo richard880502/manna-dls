@@ -644,10 +644,10 @@ async fn a_poll_reads_progress_only_for_turns_the_page_can_still_show() {
     .execute(&app.db)
     .await
     .unwrap();
-    sqlx::query("UPDATE siop_checks SET created_at = now() - interval '2 hours'")
-        .execute(&app.db)
-        .await
-        .unwrap();
+    app.rewrite_history(sqlx::query(
+        "UPDATE siop_checks SET created_at = now() - interval '2 hours'",
+    ))
+    .await;
     let (_, v) = app.get(&format!("/api/prep-sessions/{id}"), Some(&t)).await;
     let turns = v["turns"].as_array().unwrap();
     assert!(turns.iter().all(|t| t["progress"].is_null()), "{v}");

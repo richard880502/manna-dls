@@ -1257,11 +1257,8 @@ async fn every_other_kind_is_queued_with_its_priority_and_runs_to_the_end() {
             Kind::TemplateExtract => "UPDATE worksheet_templates SET extract_started_at = now() - interval '3 days' WHERE id = $1",
             Kind::SiopCheck => "UPDATE siop_checks SET created_at = now() - interval '3 days' WHERE id = $1",
         };
-        sqlx::query(backdate)
-            .bind(s.ref_id)
-            .execute(&app.db)
-            .await
-            .unwrap();
+        app.rewrite_history(sqlx::query(backdate).bind(s.ref_id))
+            .await;
         assert_eq!(feature(&app, &s).await, Feature::Open, "{kind:?} stale");
 
         run_until_ended(&app, kind.ref_kind(), s.ref_id).await;

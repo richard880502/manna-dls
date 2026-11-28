@@ -61,7 +61,20 @@ async fn run() -> anyhow::Result<()> {
 
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
     report_storage(&config.storage);
-    let state = AppState::new(pool, config);
+    let research_pool = match config.research_database_url.as_deref() {
+        Some(url) => {
+            match manna_api::research::connect_reader(url, &pool).await {
+                Ok(reader) => Some(reader),
+                Err(_) => {
+                    tracing::warn!("Research dashboard disabled: its read-only connection could not be verified");
+                    None
+                }
+            }
+        }
+        None => None,
+    };
+    let mut state = AppState::new(pool, config);
+    state.research_db = research_pool;
     // The PI's text model override (if any) replaces the environment's before requests are served.
     manna_api::ai::admin::load_override(&state.ai, &state.db)
         .await

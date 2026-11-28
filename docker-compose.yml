@@ -25,6 +25,7 @@ services:
     stop_grace_period: 90s
     environment:
       DATABASE_URL: ${DATABASE_URL}
+      RESEARCH_DATABASE_URL: ${RESEARCH_DATABASE_URL:-}
       # Optional independent manna-memory resource (docs/TEACHER_MEMORY.md). Empty URL/token
       # keeps Phase 1 only. The sidecar's model calls come back to INTERNAL_PORT, a second
       # listener that is opened only when the index is configured, is not published here and

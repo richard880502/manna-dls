@@ -250,14 +250,15 @@ async fn an_edit_writes_one_version_with_history_and_the_server_lists_the_change
         tools,
         vec![
             json!({ "turn_id": turn["id"], "tool": "edit_block", "block_id": block_id,
-                     "ok": true, "reason_code": "ok" })
+                     "ok": true, "reason_code": "ok", "worksheet_id": ws })
         ]
     );
     let done = usage(&app, "prep_chat_turn").await;
     assert_eq!(
         done[0],
         json!({ "turn_id": turn["id"], "tool_calls": 1, "model_calls": 2, "changed": true,
-                "changes": 1, "not_applied": 0, "undone": false })
+                "changes": 1, "not_applied": 0, "undone": false, "worksheet_id": ws,
+                "version_no": r["version_no"] })
     );
     // The turn's steps were shown as they ran.
     let steps = turn["progress"]["steps"].as_array().unwrap();

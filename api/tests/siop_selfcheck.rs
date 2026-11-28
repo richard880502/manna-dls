@@ -366,14 +366,14 @@ async fn a_check_that_fails_leaves_the_output_and_runs_again() {
         "SIOP 自我檢核還在進行，好了之後再試。"
     );
     // A run that outlived a restart fails on the next read.
-    sqlx::query(
-        "UPDATE siop_checks SET created_at = now() - interval '1 day'
-          WHERE turn_id = $1 AND run_no = 2",
+    app.rewrite_history(
+        sqlx::query(
+            "UPDATE siop_checks SET created_at = now() - interval '1 day'
+              WHERE turn_id = $1 AND run_no = 2",
+        )
+        .bind(turn_id),
     )
-    .bind(turn_id)
-    .execute(&app.db)
-    .await
-    .unwrap();
+    .await;
     let (_, s) = app.get(&format!("/api/prep-sessions/{id}"), Some(&t)).await;
     let stale = &last(&s)["siop_check"];
     assert_eq!(stale["status"], "failed", "{stale}");
@@ -440,11 +440,8 @@ async fn a_turn_made_before_the_check_can_be_checked_on_request() {
     let turn_id = turn["id"].as_i64().unwrap();
     settled(&app, &t, id, turn_id).await;
     // As if the turn had been made before the check existed, with a plan of version 3.
-    sqlx::query("DELETE FROM siop_checks WHERE turn_id = $1")
-        .bind(turn_id)
-        .execute(&app.db)
-        .await
-        .unwrap();
+    app.rewrite_history(sqlx::query("DELETE FROM siop_checks WHERE turn_id = $1").bind(turn_id))
+        .await;
     sqlx::query(
         "UPDATE prep_turns SET result = $2 WHERE id = $1",
     )

@@ -226,6 +226,7 @@ pub async fn run(
         lesson_id: None,
         scaffold_id: None,
         prompt_version_id: Some(prompt.id),
+        links: source.interaction_links(),
     };
     let snapshot = json!({"policy_version": POLICY_VERSION, "prompt_version": prompt.version_no,
         "system": system, "user_template": prompt.user_template, "context": safe_context,

@@ -220,6 +220,7 @@ where
         lesson_id: None,
         scaffold_id: scaffold_id(db, s.scaffold).await?,
         prompt_version_id: Some(prompt.id),
+        links: Default::default(),
     };
     let mut on_first = Some(on_first);
     let mut retry_of: Option<i64> = None;

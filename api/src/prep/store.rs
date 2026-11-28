@@ -115,13 +115,15 @@ pub struct NewSession<'a> {
     pub class_id: Option<i64>,
     pub template_id: Option<i64>,
     pub options: &'a SessionOptions,
+    /// The page that started the conversation (`home` or `create`), when the client said.
+    pub entry: Option<&'static str>,
 }
 
 pub async fn insert(db: &PgPool, new: NewSession<'_>) -> sqlx::Result<SessionRow> {
     sqlx::query_as(&format!(
         "INSERT INTO prep_sessions
-             (teacher_id, title, material_id, topic, class_id, template_id, options)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING {SESSION_COLS}"
+             (teacher_id, title, material_id, topic, class_id, template_id, options, entry)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING {SESSION_COLS}"
     ))
     .bind(new.teacher_id)
     .bind(new.title)
@@ -130,6 +132,7 @@ pub async fn insert(db: &PgPool, new: NewSession<'_>) -> sqlx::Result<SessionRow
     .bind(new.class_id)
     .bind(new.template_id)
     .bind(Json(new.options))
+    .bind(new.entry)
     .fetch_one(db)
     .await
 }

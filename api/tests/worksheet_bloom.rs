@@ -1483,13 +1483,13 @@ async fn fix_student_order(app: &common::TestApp, worksheet_id: i64) {
         .collect();
     got.sort();
     assert_eq!(got, ["advanced", "basic", "standard"]);
-    sqlx::query(
-        "UPDATE worksheet_versions
-            SET content = jsonb_set(content, '{student_order}', '[\"basic\", \"standard\", \"advanced\"]')
-          WHERE worksheet_id = $1",
+    app.rewrite_history(
+        sqlx::query(
+            "UPDATE worksheet_versions
+                SET content = jsonb_set(content, '{student_order}', '[\"basic\", \"standard\", \"advanced\"]')
+              WHERE worksheet_id = $1",
+        )
+        .bind(worksheet_id),
     )
-    .bind(worksheet_id)
-    .execute(&app.db)
-    .await
-    .unwrap();
+    .await;
 }

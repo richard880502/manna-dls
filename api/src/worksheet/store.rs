@@ -223,8 +223,45 @@ pub async fn summary(db: &PgPool, id: i64) -> sqlx::Result<Summary> {
     Ok(row.into())
 }
 
+/// Where a worksheet was started (`worksheets.entry`, the start of its 製作歷程).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Entry {
+    /// In a 備課對話 (`prep_sessions.entry` says which page started the conversation).
+    Prep,
+    /// From a 課例 and its SOP.
+    Lesson,
+    /// On its own (`POST /api/worksheets` with neither).
+    Direct,
+    /// Converted from a 初稿檢核.
+    DraftReview,
+    /// Copied from a worksheet shared in 社群.
+    CommunityRemix,
+}
+
+impl Entry {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Entry::Prep => "prep",
+            Entry::Lesson => "lesson",
+            Entry::Direct => "direct",
+            Entry::DraftReview => "draft_review",
+            Entry::CommunityRemix => "community_remix",
+        }
+    }
+
+    /// A worksheet made by `POST /api/worksheets`: in a 備課對話, from a 課例, or on its own.
+    pub fn of_created(prep_session_id: Option<i64>, lesson_id: Option<i64>) -> Self {
+        match (prep_session_id, lesson_id) {
+            (Some(_), _) => Entry::Prep,
+            (None, Some(_)) => Entry::Lesson,
+            (None, None) => Entry::Direct,
+        }
+    }
+}
+
 pub struct NewWorksheet<'a> {
     pub teacher_id: i64,
+    pub entry: Entry,
     pub lesson_id: Option<i64>,
     pub class_id: Option<i64>,
     pub title: &'a str,
@@ -258,8 +295,10 @@ pub(crate) async fn insert_in(
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO worksheets (teacher_id, lesson_id, class_id, title, filename, material,
                                  paragraph_seq, settings, suggested, brief, source_sop_version_id,
-                                 template_id, template_version_no, prep_session_id, request)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12, $13, $14) RETURNING id",
+                                 template_id, template_version_no, prep_session_id, request,
+                                 entry)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12, $13, $14, $15)
+         RETURNING id",
     )
     .bind(new.teacher_id)
     .bind(new.lesson_id)
@@ -275,6 +314,7 @@ pub(crate) async fn insert_in(
     .bind(new.template.map(|(_, no)| no))
     .bind(new.prep_session_id)
     .bind(new.request)
+    .bind(new.entry.as_str())
     .fetch_one(&mut **tx)
     .await?;
     insert_version(tx, id, new.content, "created").await?;
@@ -704,7 +744,10 @@ pub async fn set_generated(db: impl sqlx::PgExecutor<'_>, id: i64) -> sqlx::Resu
     Ok(())
 }
 
-pub async fn soft_delete(db: &PgPool, id: i64) -> sqlx::Result<()> {
+pub async fn soft_delete<'e, E>(db: E, id: i64) -> sqlx::Result<()>
+where
+    E: sqlx::PgExecutor<'e>,
+{
     sqlx::query("UPDATE worksheets SET deleted_at = now() WHERE id = $1")
         .bind(id)
         .execute(db)
@@ -812,4 +855,18 @@ pub async fn undoable(db: &PgPool, worksheet_id: i64) -> sqlx::Result<Vec<String
     .bind(worksheet_id)
     .fetch_all(db)
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Entry;
+
+    #[test]
+    fn a_created_worksheet_starts_in_a_chat_a_lesson_or_on_its_own() {
+        assert_eq!(Entry::of_created(Some(3), Some(4)), Entry::Prep);
+        assert_eq!(Entry::of_created(None, Some(4)), Entry::Lesson);
+        assert_eq!(Entry::of_created(None, None), Entry::Direct);
+        assert_eq!(Entry::CommunityRemix.as_str(), "community_remix");
+        assert_eq!(Entry::DraftReview.as_str(), "draft_review");
+    }
 }
