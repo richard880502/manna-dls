@@ -227,6 +227,9 @@ async fn spawn_turn(
         return Err(e);
     }
     let mut payload = json!({ "session_id": session.id, "turn_id": turn.id, "kind": kind });
+    if let Some(template_id) = template_id {
+        payload["template_id"] = json!(template_id);
+    }
     if !image_ids.is_empty() {
         payload["images"] = json!(image_ids.len());
     }

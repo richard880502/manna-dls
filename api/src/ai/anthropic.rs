@@ -104,10 +104,27 @@ pub fn parse_response(status: u16, body: &str) -> Result<LlmResponse, ProviderEr
         ))
     })?;
     super::strip_nul(&mut json);
+    let usage = &v["usage"];
+    let usage = usage["input_tokens"]
+        .as_u64()
+        .zip(usage["output_tokens"].as_u64())
+        .map(|(input, completion_tokens)| {
+            // Messages reports uncached input, cache reads and cache writes separately.
+            let cached_tokens = usage["cache_read_input_tokens"].as_u64().unwrap_or(0);
+            let cache_write = usage["cache_creation_input_tokens"].as_u64().unwrap_or(0);
+            super::chat::Usage {
+                prompt_tokens: input
+                    .saturating_add(cached_tokens)
+                    .saturating_add(cache_write),
+                completion_tokens,
+                cached_tokens,
+                ..Default::default()
+            }
+        });
     Ok(LlmResponse {
         json,
         model_version,
-        usage: None,
+        usage,
     })
 }
 
@@ -194,15 +211,24 @@ mod tests {
             "model": "claude-opus-5-5",
             "stop_reason": "end_turn",
             "stop_details": null,
+            "usage": {
+                "input_tokens": 50,
+                "cache_read_input_tokens": 120,
+                "cache_creation_input_tokens": 30,
+                "output_tokens": 60
+            },
             "content": [
                 {"type": "thinking", "thinking": "", "signature": "sig"},
                 {"type": "text", "text": "{\"level\": 1, "},
                 {"type": "text", "text": "\"text\": \"這一題想了解的是…\"}"}
-            ],
-            "usage": {"input_tokens": 10, "output_tokens": 20}
+            ]
         })
         .to_string();
         let r = parse_response(200, &body).unwrap();
+        let usage = r.usage.unwrap();
+        assert_eq!(usage.prompt_tokens, 200);
+        assert_eq!(usage.cached_tokens, 120);
+        assert_eq!(usage.completion_tokens, 60);
         assert_eq!(r.model_version, "claude-opus-5-5");
         assert_eq!(r.json, json!({"level": 1, "text": "這一題想了解的是…"}));
     }

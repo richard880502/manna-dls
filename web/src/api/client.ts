@@ -1,4 +1,5 @@
 import { loadToken } from "../lib/storage";
+import type { HomeStats, HomeStatsPeriod } from "./homeStats";
 import type { DraftBlockEdit, DraftDecision, DraftReview, DraftReviewCreate, DraftSummary, DraftVersion } from "./draftReviews";
 import type {
   Account,
@@ -211,6 +212,8 @@ interface RequestOptions {
   query?: Query;
   /** Skip the global 401 handler (used by login and the phone remote). */
   skipAuthHandler?: boolean;
+  /** Let a short worksheet activity update finish after the page closes. */
+  keepalive?: boolean;
   /** Bearer token to send instead of the teacher's session (phone remote; null = none). */
   token?: string | null;
 }
@@ -251,7 +254,9 @@ async function request<T>(method: string, path: string, options: RequestOptions 
 
   let response: Response;
   try {
-    response = await fetch(buildUrl(path, options.query), { method, headers, body });
+    response = await fetch(buildUrl(path, options.query), {
+      method, headers, body, ...(options.keepalive ? { keepalive: true } : {}),
+    });
   } catch {
     throw new ApiError(0, "network", NETWORK_ERROR_MESSAGE);
   }
@@ -361,6 +366,14 @@ const importCsv = (path: string, csv: string, dryRun: boolean) =>
   });
 
 export const api = {
+  homeStats: (period: HomeStatsPeriod) => get<HomeStats>("/home-stats", { period }),
+  recordWorksheetActivity: (token: string, start: number, end: number) =>
+    request<null>("POST", "/home-stats/worksheet-activity", {
+      token,
+      skipAuthHandler: true,
+      keepalive: true,
+      json: { started_at: new Date(start).toISOString(), ended_at: new Date(end).toISOString() },
+    }),
   draftReviews: {
     list: () => get<DraftSummary[]>("/draft-reviews"),
     create: (body: DraftReviewCreate) => post<{ id: number }>("/draft-reviews", body),

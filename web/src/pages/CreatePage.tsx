@@ -66,6 +66,7 @@ import {
   type Tool,
 } from "../lib/create";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
+import { useWorksheetActivity } from "../lib/useWorksheetActivity";
 
 /** 「8 題，記憶 1、理解 2、應用 2、分析 2、評鑑 1，約 20 分鐘」 */
 export function summaryLine(total: number, counts: BloomCounts): string {
@@ -97,6 +98,7 @@ export interface CreateCarry {
 
 function Generator({ tool }: { tool: Tool }) {
   useDocumentTitle(TOOL_NAME[tool]);
+  useWorksheetActivity(tool !== "activity");
   const ids = useId();
   const navigate = useNavigate();
   const location = useLocation();
