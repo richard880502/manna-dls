@@ -240,7 +240,7 @@ async fn the_reader_serves_real_history_and_writes_audit_and_checksum_rows() {
         let raw = app
             .send_raw(
                 Method::GET,
-                &format!("{endpoint}/export?format={ext}"),
+                &format!("{endpoint}/export?format={ext}&offset=0&limit=200"),
                 &[(headers[0].0, headers[0].1.as_str())],
                 vec![],
             )

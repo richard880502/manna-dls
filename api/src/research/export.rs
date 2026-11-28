@@ -39,8 +39,9 @@ impl Format {
 #[derive(Deserialize)]
 pub(super) struct Query {
     format: Format,
-    #[serde(flatten)]
-    page: Page,
+    #[serde(default)]
+    offset: i32,
+    limit: Option<i32>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -69,7 +70,11 @@ pub(super) async fn download(
     ApiQuery(query): ApiQuery<Query>,
 ) -> AppResult<Response> {
     worksheet_exists(&access.reader, id).await?;
-    let (offset, limit) = query.page.bounds(200, MAX_EXPORT)?;
+    let (offset, limit) = Page {
+        offset: query.offset,
+        limit: query.limit,
+    }
+    .bounds(200, MAX_EXPORT)?;
     let mut rows: Vec<ExportRow> = sqlx::query_as(
         "SELECT created_at, kind, event_id, label, estimated,
                 CASE WHEN $4 THEN details END AS details
