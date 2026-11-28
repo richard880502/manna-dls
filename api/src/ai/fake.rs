@@ -161,6 +161,11 @@ pub fn complete(req: &LlmRequest, model: &str) -> Result<LlmResponse, ProviderEr
         }
         // SIOP 自我檢核 (see `prep::fake`).
         Some("siop_selfcheck") => crate::prep::fake::selfcheck(ctx, req.attempt, &|m| has(req, m)),
+        Some("siop_draft_check") => crate::prep::draft_check::fake(
+            ctx,
+            has(req, "[[draft-rewrite-always]]")
+                || (req.attempt == 1 && has(req, "[[draft-rewrite-once]]")),
+        ),
         other => {
             return Err(ProviderError::InvalidOutput(format!(
                 "fake provider: unknown task {other:?}"

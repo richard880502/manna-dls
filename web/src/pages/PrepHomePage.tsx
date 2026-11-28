@@ -2,12 +2,14 @@ import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } f
 import { Link, useLocation, useNavigate } from "react-router";
 import type { CreateCarry } from "./CreatePage";
 import { api, errorMessage } from "../api/client";
+import { DRAFT_REVIEW_TITLE, type DraftReviewStart } from "../api/draftReviews";
 import type { ObjectiveDraftKind, PrepSessionSummary } from "../api/types";
 import { ErrorText } from "../components/common";
 import { Icon } from "../components/Icon";
 import {
-  ATTACH_LABEL,
+  ARTICLE_WAYS,
   AttachDialog,
+  AttachMenu,
   MaterialChip,
   PrivacyReminder,
   choiceTitle,
@@ -124,68 +126,6 @@ function RecentSessions() {
         ))}
       </ul>
     </section>
-  );
-}
-
-const ARTICLE_WAYS: Array<[AttachWay, string]> = [
-  ["upload", ATTACH_LABEL.upload],
-  ["library", ATTACH_LABEL.library],
-  ["paste", ATTACH_LABEL.paste],
-];
-
-type Popover = ReturnType<typeof usePopover>;
-
-/** A 附上… button in the prompt card with its menu of ways (each way's icon is its own name). */
-function AttachMenu<W extends AttachWay | SampleWay>({
-  id,
-  label,
-  icon,
-  ways,
-  menu: { open, toggle, close, rootRef, triggerRef, onBlur },
-  disabled,
-  onPick,
-}: {
-  id: string;
-  label: string;
-  icon: "paperclip" | "template";
-  ways: ReadonlyArray<readonly [W, string]>;
-  menu: Popover;
-  disabled: boolean;
-  onPick: (way: W) => void;
-}) {
-  return (
-    <div className="popover-root" ref={rootRef} onBlur={onBlur}>
-      <button
-        ref={triggerRef}
-        type="button"
-        className="tool-button"
-        aria-expanded={open}
-        aria-controls={id}
-        disabled={disabled}
-        onClick={toggle}
-      >
-        <Icon name={icon} />
-        {label}
-      </button>
-      {open && (
-        <div className="popover" id={id} role="group" aria-label={label}>
-          {ways.map(([way, text]) => (
-            <button
-              key={way}
-              type="button"
-              className="popover-item"
-              onClick={() => {
-                close();
-                onPick(way);
-              }}
-            >
-              <Icon name={way} />
-              {text}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -570,35 +510,48 @@ function QuickBox() {
         onSkip={() => void create("", "")}
       />
 
-      <div className="tool-tiles" role="radiogroup" aria-label="要做什麼">
-        {HOME_TOOLS.map((t, i) => (
-          <button
-            key={t}
-            type="button"
-            role="radio"
-            aria-checked={tile === t}
-            aria-labelledby={`${ids}-${t}-name`}
-            aria-describedby={`${ids}-${t}-blurb`}
-            tabIndex={tile === t || (i === 0 && !(HOME_TOOLS as readonly (Tool | HomeTool | null)[]).includes(tile)) ? 0 : -1}
-            ref={(el) => {
-              tileRefs.current[i] = el;
-            }}
-            className="tool-tile"
-            disabled={busy}
-            onClick={() => pickTool(t)}
-            onKeyDown={(e) => onTileKeyDown(e, i)}
-          >
-            <span className="tool-card-icon" aria-hidden="true">
-              <Icon name={t} />
-            </span>
-            <span className="tool-card-title" id={`${ids}-${t}-name`}>
-              {HOME_NAME[t]}
-            </span>
-            <span className="tool-card-blurb" id={`${ids}-${t}-blurb`}>
-              {HOME_BLURB[t]}
-            </span>
-          </button>
-        ))}
+      <div className="home-entries">
+        <div className="tool-tiles" role="radiogroup" aria-label="要做什麼">
+          {HOME_TOOLS.map((t, i) => (
+            <button
+              key={t}
+              type="button"
+              role="radio"
+              aria-checked={tile === t}
+              aria-labelledby={`${ids}-${t}-name`}
+              aria-describedby={`${ids}-${t}-blurb`}
+              tabIndex={tile === t || (i === 0 && !(HOME_TOOLS as readonly (Tool | HomeTool | null)[]).includes(tile)) ? 0 : -1}
+              ref={(el) => {
+                tileRefs.current[i] = el;
+              }}
+              className="tool-tile"
+              disabled={busy}
+              onClick={() => pickTool(t)}
+              onKeyDown={(e) => onTileKeyDown(e, i)}
+            >
+              <span className="tool-card-icon" aria-hidden="true">
+                <Icon name={t} />
+              </span>
+              <span className="tool-card-title" id={`${ids}-${t}-name`}>
+                {HOME_NAME[t]}
+              </span>
+              <span className="tool-card-blurb" id={`${ids}-${t}-blurb`}>
+                {HOME_BLURB[t]}
+              </span>
+            </button>
+          ))}
+        </div>
+        <Link
+          className="tool-tile draft-review-entry"
+          to="/draft-reviews"
+          state={{ article: choice, paragraphIds: selection } satisfies DraftReviewStart}
+          aria-labelledby={`${ids}-draft-review-name`}
+          aria-describedby={`${ids}-draft-review-blurb`}
+        >
+          <span className="tool-card-icon" aria-hidden="true"><Icon name="check" /></span>
+          <span className="tool-card-title" id={`${ids}-draft-review-name`}>{DRAFT_REVIEW_TITLE}</span>
+          <span className="tool-card-blurb" id={`${ids}-draft-review-blurb`}>上傳或貼上學習單，依 SIOP 逐項檢核。</span>
+        </Link>
       </div>
       <p className="home-others">
         學習單做好後，可以接著設計差異化學習單。其他需求也可以直接寫在上面的框裡。
@@ -697,8 +650,7 @@ function QuickBox() {
 }
 
 /**
- * 首頁: a greeting with the quick box, the three ways as one radiogroup of tiles under it (the other four
- * are offered in the conversation or by typing them; 更多設定 goes to the full form), and the latest prep sessions.
+ * 首頁: the quick box, prep tools and draft-review entry, followed by recent prep sessions.
  */
 export function PrepHomePage() {
   useDocumentTitle(HOME_HEADING);

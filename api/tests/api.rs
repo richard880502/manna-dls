@@ -1233,6 +1233,7 @@ async fn admin_prompts_imports_and_permissions() {
             "prep_ask",
             "prep_chat",
             "prep_revise",
+            "siop_draft_check",
             "siop_selfcheck",
             "sop_exit_ticket",
             "sop_objective_english",
@@ -1313,9 +1314,10 @@ async fn admin_prompts_imports_and_permissions() {
         // worksheet_template_section v7, worksheet_tiered_level v5 and worksheet_warmup v4 since
         // 0060_objectives_not_items.sql.
         // 0061_generated_question_bloom.sql also versions the three worksheet and SOP stages.
+        // 0062_draft_reviews.sql adds siop_draft_check v1.
         vec![
-            1, 2, 1, 1, 1, 1, 2, 2, 5, 1, 1, 5, 1, 3, 1, 2, 1, 6, 1, 3, 1, 5, 2, 3, 10, 1, 7, 7, 2,
-            4, 12, 4, 3, 7, 5, 1, 1, 5
+            1, 2, 1, 1, 1, 1, 2, 2, 5, 1, 1, 5, 1, 1, 3, 1, 2, 1, 6, 1, 3, 1, 5, 2, 3, 10, 1, 7, 7,
+            2, 4, 12, 4, 3, 7, 5, 1, 1, 5
         ]
     );
     let v1_kept: i64 = sqlx::query_scalar(

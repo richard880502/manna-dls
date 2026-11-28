@@ -509,6 +509,7 @@ mod tests {
             "worksheet_image_slots",
             "objective_draft",
             "objective_check",
+            "siop_draft_check",
             "siop_selfcheck",
             "sop_analysis",
             "sop_objectives",

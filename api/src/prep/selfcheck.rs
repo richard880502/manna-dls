@@ -251,7 +251,11 @@ pub fn judged_ids() -> Vec<String> {
 
 /// The items as the prompt lists them: 「12｜讓概念清楚的技巧（只看書面：…）：question」.
 pub fn items_text() -> String {
-    judged_items()
+    format_items(&judged_items())
+}
+
+pub(crate) fn format_items(items: &[&SiopItem]) -> String {
+    items
         .iter()
         .map(|i| match i.scope {
             Scope::Partial => format!(
