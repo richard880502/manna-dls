@@ -3946,6 +3946,26 @@ Phase 1 的確認／修改／停止使用與不可覆寫歷程，以及 Phase 2 
 - 學習單依首次產出時間計入，僅統計教師保留的學習單。常用功能依既有使用紀錄排序，備課對話內建立的學習單僅計入對話的操作。
 - `POST /api/home-stats/worksheet-activity` 接受 UTC 時戳 `{ started_at, ended_at }`，每次最多 30 秒，成功回傳 `204`。客戶端只在有互動的前景學習單工作頁記錄。伺服器按登入教師與台灣日期合併重疊區間。製作時間從上線後開始累計。
 
+# 學習單製作歷程（研究儀表板）
+
+研究前端由原站 `/dashboard` 提供獨立打包入口。下列 API 一律要求主持人角色、12 小時內建立的原站 bearer session，以及獨立的研究唯讀資料庫登入。回應使用 `Cache-Control: no-store`。部署設定見 README 的「研究儀表板」。
+
+| API | 內容 |
+|---|---|
+| `GET /api/research/session` | 檢查登入與研究資料連線，回傳主持人代號及研究存取到期時間 |
+| `GET /api/research/overview` | 教師、學習單、AI 呼叫、採用與入口統計 |
+| `GET /api/research/teachers` | 教師研究代號、類別與學習單數量 |
+| `GET /api/research/teachers/{id}/worksheets` | 入口、範本、建立日期、版本和模型呼叫等學習單摘要，含已隱藏的學習單 |
+| `GET /api/research/teachers/{id}/core-assists` | 按單元列出 CoRe 協助層級和是否繼續 |
+| `GET /api/research/teachers/{id}/core-assists/{event_id}` | 一筆 CoRe 協助的留存內容 |
+| `GET /api/research/worksheets/{id}/timeline` | 老師操作、要求、AI 呼叫、版本、採用和檢核的時間軸摘要 |
+| `GET /api/research/worksheets/{id}/events/{kind}/{event_id}` | 該學習單一筆歷程的完整留存內容 |
+| `GET /api/research/worksheets/{id}/export?format=csv\|xlsx\|jsonl` | 匯出一批時間軸摘要（CSV／XLSX）或完整留存內容（JSONL） |
+
+列表接受 `offset` 及 `limit`，回傳 `{ items, next_offset }`，每頁最多 100 筆。匯出每批最多 500 筆，JSONL 另受 8 MiB 限制，檔案中包含匯出者及時間。回應的 `X-Content-SHA256` 是檔案檢查碼，`X-Next-Offset` 表示下一批。研究查閱和匯出分別寫入稽核表。
+
+歷程使用研究代號。舊紀錄只有在對應到同一位老師唯一涵蓋該次呼叫的學習單工作時間時才標為「推估」。新捕捉的提示詞留存實際傳送的文字，較舊的紀錄依當時的欄位顯示。備課對話留存文字和工具交換。伺服器刪除相關來源教材時，清除研究用的原始提示詞與對話回應副本。
+
 # 逐步設計（首頁第三張卡片）
 
 首頁多一張卡片「我想逐步設計」：到 `/lessons/:id` 的七步課例工作區（`LessonPage`）一步步設計。它不是備課對話，也不是產生器的工具。選它再送出會開一個對話框：選現有單元（`GET /api/units`）或建立新單元（`POST /api/units`），再給課例名稱，然後 `POST /api/units/:id/lessons`；首頁附上的文章用 `PUT /api/lessons/:id/sop/material` 放進第 1 步（貼上的文字 `{ title, text }`，教材庫的 `{ material_id }`），最後前往 `/lessons/:id`。沒附文章就直接開在第 1 步。

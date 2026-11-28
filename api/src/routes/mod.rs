@@ -43,6 +43,7 @@ use crate::AppState;
 
 pub fn api_router() -> Router<AppState> {
     Router::new()
+        .nest("/research", crate::research::router())
         // public
         .route("/health", get(health))
         .route("/config", get(public_config))

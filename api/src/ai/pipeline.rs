@@ -387,6 +387,8 @@ where
             .await?;
         }
         req.attempt = attempt;
+        crate::research::payload::text(&state.db, meta, interaction_id, &req.system, &req.user)
+            .await?;
         let start = Instant::now();
         let (result, retries) = ai.complete_counted(&req).await;
         let latency_ms = elapsed_ms(start);

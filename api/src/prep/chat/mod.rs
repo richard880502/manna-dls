@@ -154,10 +154,35 @@ fn describe(m: &ChatMessage) -> Value {
     v
 }
 
+fn research_calls(calls: &[crate::ai::chat::ToolCall]) -> Vec<Value> {
+    calls
+        .iter()
+        .map(|call| {
+            json!({
+                "id": call.id, "name": call.name, "arguments": call.arguments,
+            })
+        })
+        .collect()
+}
+
+fn research_message(message: &ChatMessage) -> Value {
+    let mut row = match message {
+        ChatMessage::System(text) => json!({ "text": text }),
+        ChatMessage::User { text, images } => json!({ "text": text, "image_count": images.len() }),
+        ChatMessage::Assistant {
+            content,
+            tool_calls,
+            ..
+        } => json!({ "text": content, "tool_calls": research_calls(tool_calls) }),
+        ChatMessage::Tool { call_id, content } => json!({ "call_id": call_id, "text": content }),
+    };
+    row["role"] = json!(message.role());
+    row
+}
+
 impl Calls<'_> {
-    /// One model call: its `ai_interactions` row (the messages as lengths and hashes only: the
-    /// material and everything made from it stay deletable), the call, the row finished with the
-    /// tokens the provider reported. `Err` is what the teacher is told.
+    /// One call. The operational log keeps lengths and hashes. The associated research copy
+    /// holds text and is cleared when its source material is deleted.
     async fn call(
         &self,
         no: u32,
@@ -183,6 +208,14 @@ impl Calls<'_> {
             None,
         )
         .await?;
+        if self.meta.links.worksheet_id.is_some() {
+            let messages = req
+                .messages
+                .iter()
+                .map(research_message)
+                .collect::<Vec<_>>();
+            crate::research::payload::capture(db, id, json!({ "messages": messages })).await?;
+        }
         if self.paced {
             tokio::time::sleep(std::time::Duration::from_millis(400)).await;
         }
@@ -199,6 +232,16 @@ impl Calls<'_> {
         .await?;
         match response {
             Ok(r) => {
+                if self.meta.links.worksheet_id.is_some() {
+                    crate::research::payload::reply(
+                        db,
+                        id,
+                        json!({
+                            "content": r.content, "tool_calls": research_calls(&r.tool_calls),
+                        }),
+                    )
+                    .await?;
+                }
                 let output = if r.tool_calls.is_empty() {
                     r.content
                         .as_deref()

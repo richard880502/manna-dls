@@ -258,6 +258,13 @@ export function Sidebar({
           {can(teacher, "administer") && (
             <SideLink to="/admin" icon="admin" label="後台管理" current={inside(pathname === "/admin", false)} />
           )}
+          {can(teacher, "administer") && (
+            <li>
+              <a href="/dashboard" className="side-link" title="研究儀表板">
+                <Icon name="record" /><span className="side-label">研究儀表板</span>
+              </a>
+            </li>
+          )}
         </ul>
         <div className="side-user">
           {teacher && (

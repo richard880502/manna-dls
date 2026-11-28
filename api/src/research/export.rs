@@ -1,0 +1,249 @@
+use std::io::{Cursor, Write};
+
+use axum::extract::State;
+use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
+use axum::response::{IntoResponse, Response};
+use chrono::{DateTime, Utc};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use zip::write::SimpleFileOptions;
+
+use super::{worksheet_exists, Access, Page, MAX_EXPORT};
+use crate::auth::sha256_hex;
+use crate::error::{ApiPath, ApiQuery, AppError, AppResult};
+use crate::AppState;
+
+const MAX_EXPORT_BYTES: usize = 8 * 1024 * 1024;
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Format {
+    Jsonl,
+    Csv,
+    Xlsx,
+}
+
+impl Format {
+    fn info(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Jsonl => ("jsonl", "application/x-ndjson"),
+            Self::Csv => ("csv", "text/csv; charset=utf-8"),
+            Self::Xlsx => (
+                "xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            ),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub(super) struct Query {
+    format: Format,
+    #[serde(flatten)]
+    page: Page,
+}
+
+#[derive(sqlx::FromRow)]
+struct ExportRow {
+    created_at: DateTime<Utc>,
+    kind: String,
+    event_id: i64,
+    label: String,
+    estimated: bool,
+    details: Option<Value>,
+}
+
+#[derive(serde::Serialize)]
+struct ExportMeta {
+    worksheet_id: i64,
+    exported_by: String,
+    exported_at: DateTime<Utc>,
+    offset: i32,
+    next_offset: Option<i32>,
+}
+
+pub(super) async fn download(
+    State(state): State<AppState>,
+    access: Access,
+    ApiPath(id): ApiPath<i64>,
+    ApiQuery(query): ApiQuery<Query>,
+) -> AppResult<Response> {
+    worksheet_exists(&access.reader, id).await?;
+    let (offset, limit) = query.page.bounds(200, MAX_EXPORT)?;
+    let mut rows: Vec<ExportRow> = sqlx::query_as(
+        "SELECT created_at, kind, event_id, label, estimated,
+                CASE WHEN $4 THEN details END AS details
+           FROM research.timeline WHERE worksheet_id = $1
+          ORDER BY created_at, kind, event_id LIMIT $2 OFFSET $3",
+    )
+    .bind(id)
+    .bind(limit + 1)
+    .bind(offset)
+    .bind(matches!(query.format, Format::Jsonl))
+    .fetch_all(&access.reader)
+    .await?;
+    let next_offset = (rows.len() > limit as usize).then_some(offset + limit);
+    rows.truncate(limit as usize);
+    if rows.is_empty() {
+        return Err(AppError::bad_request("這一批沒有可匯出的歷程。"));
+    }
+    let count = rows.len() as i32;
+    let meta = ExportMeta {
+        worksheet_id: id,
+        exported_by: access.actor.0.research_id.clone(),
+        exported_at: Utc::now(),
+        offset,
+        next_offset,
+    };
+    let format = query.format;
+    let bytes = tokio::task::spawn_blocking(move || make(format, meta, rows))
+        .await
+        .map_err(|error| AppError::Internal(error.into()))??;
+    let checksum = sha256_hex(&bytes);
+    let (ext, media) = format.info();
+    sqlx::query(
+        "INSERT INTO research_export_logs (actor_id, worksheet_id, format, row_count, page_offset, sha256)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    ).bind(access.actor.id()).bind(id).bind(ext).bind(count).bind(offset).bind(&checksum)
+      .execute(&state.db).await?;
+    let disposition = format!("attachment; filename=\"worksheet-{id}-{offset}.{ext}\"");
+    let mut response = (
+        [
+            (CONTENT_TYPE.as_str(), media),
+            (CONTENT_DISPOSITION.as_str(), disposition.as_str()),
+        ],
+        bytes,
+    )
+        .into_response();
+    response
+        .headers_mut()
+        .insert("x-content-sha256", checksum.parse().unwrap());
+    if let Some(next) = next_offset {
+        response
+            .headers_mut()
+            .insert("x-next-offset", next.to_string().parse().unwrap());
+    }
+    Ok(response)
+}
+
+const COLUMNS: [&str; 8] = [
+    "worksheet_id",
+    "created_at",
+    "kind",
+    "event_id",
+    "label",
+    "estimated",
+    "exported_by",
+    "exported_at",
+];
+
+fn cells(meta: &ExportMeta, row: &ExportRow) -> [String; 8] {
+    [
+        meta.worksheet_id.to_string(),
+        row.created_at.to_rfc3339(),
+        row.kind.clone(),
+        row.event_id.to_string(),
+        row.label.clone(),
+        row.estimated.to_string(),
+        meta.exported_by.clone(),
+        meta.exported_at.to_rfc3339(),
+    ]
+}
+
+fn make(format: Format, meta: ExportMeta, rows: Vec<ExportRow>) -> AppResult<Vec<u8>> {
+    match format {
+        Format::Csv => csv(&meta, &rows),
+        Format::Xlsx => workbook(&meta, &rows).map_err(AppError::Internal),
+        Format::Jsonl => {
+            let mut bytes = json!({ "export": meta }).to_string().into_bytes();
+            bytes.push(b'\n');
+            for row in rows {
+                let line = json!({
+                    "created_at": row.created_at, "kind": row.kind, "event_id": row.event_id,
+                    "label": row.label, "estimated": row.estimated, "details": row.details,
+                })
+                .to_string();
+                if bytes.len() + line.len() + 1 > MAX_EXPORT_BYTES {
+                    return Err(AppError::bad_request("這批完整紀錄過大，請減少匯出筆數。"));
+                }
+                bytes.extend_from_slice(line.as_bytes());
+                bytes.push(b'\n');
+            }
+            Ok(bytes)
+        }
+    }
+}
+
+fn csv(meta: &ExportMeta, rows: &[ExportRow]) -> AppResult<Vec<u8>> {
+    let mut writer = csv::Writer::from_writer(Vec::from("\u{feff}".as_bytes()));
+    writer
+        .write_record(COLUMNS)
+        .map_err(|error| AppError::Internal(error.into()))?;
+    for row in rows {
+        let mut fields = cells(meta, row);
+        for field in &mut fields {
+            // Spreadsheet applications can evaluate even a CSV field quoted by CSV syntax.
+            if field.trim_start().starts_with(['=', '+', '-', '@']) {
+                field.insert(0, '\'');
+            }
+        }
+        writer
+            .write_record(fields)
+            .map_err(|error| AppError::Internal(error.into()))?;
+    }
+    writer
+        .into_inner()
+        .map_err(|error| AppError::Internal(error.into_error().into()))
+}
+
+fn workbook(meta: &ExportMeta, rows: &[ExportRow]) -> anyhow::Result<Vec<u8>> {
+    let mut archive = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    for (path, content) in [
+        (
+            "[Content_Types].xml",
+            r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>"#,
+        ),
+        (
+            "_rels/.rels",
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#,
+        ),
+        (
+            "xl/workbook.xml",
+            r#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="History" sheetId="1" r:id="rId1"/></sheets></workbook>"#,
+        ),
+        (
+            "xl/_rels/workbook.xml.rels",
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#,
+        ),
+    ] {
+        archive.start_file(path, options)?;
+        archive.write_all(content.as_bytes())?;
+    }
+    archive.start_file("xl/worksheets/sheet1.xml", options)?;
+    archive.write_all(br#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>"#)?;
+    write_row(&mut archive, COLUMNS)?;
+    for row in rows {
+        let cells = cells(meta, row);
+        write_row(&mut archive, cells.each_ref().map(String::as_str))?;
+    }
+    archive.write_all(b"</sheetData></worksheet>")?;
+    Ok(archive.finish()?.into_inner())
+}
+
+fn write_row(output: &mut impl Write, cells: [&str; 8]) -> std::io::Result<()> {
+    output.write_all(b"<row>")?;
+    for cell in cells {
+        // Explicit inline strings keep user-entered data out of spreadsheet formulas.
+        let text: String = cell
+            .chars()
+            .filter(|c| !c.is_control() || matches!(c, '\t' | '\n' | '\r'))
+            .collect();
+        write!(
+            output,
+            r#"<c t="inlineStr"><is><t xml:space="preserve">{}</t></is></c>"#,
+            quick_xml::escape::escape(&text)
+        )?;
+    }
+    output.write_all(b"</row>")
+}

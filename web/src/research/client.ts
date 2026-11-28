@@ -1,0 +1,101 @@
+export interface Session { research_id: string; expires_at: string }
+export interface Teacher { id: number; research_id: string; school_track: string; worksheet_count: number }
+export interface Worksheet {
+  id: number;
+  title: string;
+  entry: string;
+  prep_entry: string | null;
+  has_template: boolean;
+  created_at: string;
+  deleted_at: string | null;
+  version_count: number;
+  model_count: number;
+  estimated_model_count: number;
+}
+export interface Overview {
+  teachers: number;
+  worksheets: number;
+  model_calls: number;
+  estimated_calls: number;
+  adopted: number;
+  reviewed: number;
+  entries: Record<string, number>;
+}
+export interface Entry {
+  kind: string;
+  event_id: number;
+  created_at: string;
+  label: string;
+  estimated: boolean;
+}
+export interface Detail extends Entry { details: Record<string, unknown> }
+export interface CoreAssist {
+  id: number;
+  unit_id: number;
+  unit_title: string;
+  question_id: string;
+  level: number;
+  continued: boolean | null;
+  created_at: string;
+  status: string | null;
+}
+export interface Page<T> { items: T[]; next_offset: number | null }
+export type Format = "csv" | "xlsx" | "jsonl";
+
+export class RequestError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
+async function response(path: string, token: string | null, init?: RequestInit): Promise<Response> {
+  const headers = new Headers(init?.headers);
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const result = await fetch(`/api${path}`, { ...init, headers, cache: "no-store" });
+  if (!result.ok) {
+    const body = await result.json().catch(() => null) as { error?: { message?: string } } | null;
+    throw new RequestError(result.status, body?.error?.message ?? "讀取研究資料失敗。");
+  }
+  return result;
+}
+
+async function get<T>(path: string, token: string, signal?: AbortSignal): Promise<T> {
+  return (await response(`/research${path}`, token, { signal })).json() as Promise<T>;
+}
+
+export const research = {
+  login: async (code: string) => {
+    const result = await response("/auth/login", null, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code }),
+    });
+    return (await result.json() as { token: string }).token;
+  },
+  session: (token: string, signal?: AbortSignal) => get<Session>("/session", token, signal),
+  overview: (token: string, signal?: AbortSignal) => get<Overview>("/overview", token, signal),
+  teachers: (token: string, offset: number, signal?: AbortSignal) =>
+    get<Page<Teacher>>(`/teachers?offset=${offset}`, token, signal),
+  worksheets: (token: string, teacher: number, offset: number, signal?: AbortSignal) =>
+    get<Page<Worksheet>>(`/teachers/${teacher}/worksheets?offset=${offset}`, token, signal),
+  core: (token: string, teacher: number, offset: number, signal?: AbortSignal) =>
+    get<Page<CoreAssist>>(`/teachers/${teacher}/core-assists?offset=${offset}`, token, signal),
+  coreDetail: (token: string, teacher: number, id: number, signal?: AbortSignal) =>
+    get<Record<string, unknown>>(`/teachers/${teacher}/core-assists/${id}`, token, signal),
+  timeline: (token: string, worksheet: number, offset: number, signal?: AbortSignal) =>
+    get<Page<Entry>>(`/worksheets/${worksheet}/timeline?offset=${offset}`, token, signal),
+  detail: (token: string, worksheet: number, entry: Entry, signal?: AbortSignal) =>
+    get<Detail>(`/worksheets/${worksheet}/events/${encodeURIComponent(entry.kind)}/${entry.event_id}`, token, signal),
+  download: async (token: string, worksheet: number, format: Format, offset: number, limit: number) => {
+    const file = await response(
+      `/research/worksheets/${worksheet}/export?format=${format}&offset=${offset}&limit=${limit}`, token,
+    );
+    const next = file.headers.get("x-next-offset");
+    const checksum = file.headers.get("x-content-sha256");
+    const url = URL.createObjectURL(await file.blob());
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `worksheet-${worksheet}-${offset}.${format}`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return { next: next === null ? null : Number(next), checksum };
+  },
+};

@@ -93,6 +93,20 @@ async fn every_call_and_step_of_a_worksheet_names_it() {
     let tasks: Vec<_> = calls.iter().filter(|c| c.0 == "worksheet_tasks").collect();
     assert!(!tasks.is_empty(), "{calls:?}");
     assert!(tasks.iter().all(|c| c.2.is_some()), "{calls:?}");
+    let exact_prompt: Value = sqlx::query_scalar(
+        "SELECT raw.prompt FROM ai_interactions a JOIN research_model_payloads raw ON raw.interaction_id = a.id
+          WHERE a.worksheet_id = $1 AND a.module = 'worksheet_tasks' LIMIT 1",
+    )
+    .bind(id)
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    assert!(exact_prompt["system"]
+        .as_str()
+        .is_some_and(|text| !text.is_empty()));
+    assert!(exact_prompt["user"]
+        .as_str()
+        .is_some_and(|text| !text.is_empty()));
 
     let logged: Vec<String> = events(&app, id).await.into_iter().map(|e| e.0).collect();
     for event in [
@@ -136,6 +150,25 @@ async fn every_call_and_step_of_a_worksheet_names_it() {
     assert_eq!(saved.len(), 1, "{saved:?}");
     assert_eq!(saved[0]["changed"], json!(["title"]));
     assert_eq!(saved[0]["version_no"], Value::Null);
+
+    // Deleting the source clears the new raw research copy and retains the event.
+    let material_id: i64 = sqlx::query_scalar(
+        "SELECT (material #>> '{source,material_id}')::bigint FROM worksheets WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    let (status, output) = app
+        .delete(&format!("/api/materials/{material_id}"), Some(&t))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{output}");
+    let removed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM research_model_payloads raw JOIN ai_interactions a ON a.id = raw.interaction_id
+          WHERE a.worksheet_id = $1 AND $2 = ANY(raw.material_ids)
+            AND raw.prompt IS NULL AND raw.purged_at IS NOT NULL",
+    ).bind(id).bind(material_id).fetch_one(&app.db).await.unwrap();
+    assert!(removed > 0);
 
     // Deleting hides the worksheet and is a step of its history too.
     let (s, v) = app.delete(&format!("/api/worksheets/{id}"), Some(&t)).await;

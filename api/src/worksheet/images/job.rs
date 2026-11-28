@@ -9,7 +9,8 @@
 //!
 //! Every model call is an `ai_interactions` row (module `worksheet_image`) with the length and
 //! SHA-256 of the prompt (and of the teacher's note), the request settings, and on success the
-//! picture's size, dimensions, SHA-256 and token counts: never a prompt or a picture.
+//! picture's size, dimensions, SHA-256 and token counts. The research copy retains prompt text
+//! separately. Neither includes the generated picture.
 
 use std::time::Instant;
 
@@ -321,6 +322,7 @@ async fn call(
             retry_of,
         )
         .await?;
+        crate::research::payload::capture(db, interaction, json!({ "user": prompt })).await?;
         let started = Instant::now();
         let reply = state.images.generate(prompt, safety).await;
         let latency_ms = started.elapsed().as_millis().min(i32::MAX as u128) as i32;

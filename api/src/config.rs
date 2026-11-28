@@ -73,6 +73,8 @@ pub const VALID_EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 #[derive(Clone)]
 pub struct Config {
     pub database_url: String,
+    /// Independent login with SELECT on research views only.
+    pub research_database_url: Option<String>,
     pub port: u16,
     pub static_dir: PathBuf,
     pub ai_provider: AiProviderKind,
@@ -299,6 +301,7 @@ impl Config {
 
         Ok(Self {
             database_url,
+            research_database_url: get("RESEARCH_DATABASE_URL"),
             port,
             static_dir,
             ai_provider,
@@ -370,6 +373,7 @@ impl Config {
     pub fn for_tests(database_url: impl Into<String>) -> Self {
         Self {
             database_url: database_url.into(),
+            research_database_url: None,
             port: 0,
             static_dir: PathBuf::from("./does-not-exist-web-dist"),
             ai_provider: AiProviderKind::Fake,
