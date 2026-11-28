@@ -221,8 +221,7 @@ mod tests {
                 {"type": "thinking", "thinking": "", "signature": "sig"},
                 {"type": "text", "text": "{\"level\": 1, "},
                 {"type": "text", "text": "\"text\": \"這一題想了解的是…\"}"}
-            ],
-            "usage": {"input_tokens": 10, "output_tokens": 20}
+            ]
         })
         .to_string();
         let r = parse_response(200, &body).unwrap();
