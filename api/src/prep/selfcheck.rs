@@ -32,6 +32,7 @@ use super::{
     clean_text, ActivityPlan, GoalKind, Step, KIND_ACTIVITY, KIND_COMPREHENSION, KIND_KIT,
     KIND_TIERED, KIND_WORKSHEET, OPTION_NAMES_ZH, STATUS_DONE, STATUS_FAILED, STATUS_RUNNING,
 };
+use crate::ai::pipeline::Links;
 use crate::application::generation::{call, nothing, Call, Checked};
 use crate::error::{AppError, AppResult};
 use crate::text::clip_chars;
@@ -1236,6 +1237,11 @@ async fn run(state: &AppState, check_id: i64) -> AppResult<Outcome> {
         }),
         progress: None,
         images: Vec::new(),
+        links: Links {
+            worksheet_id: page.worksheet.map(|(id, _)| id),
+            prep_turn_id: Some(turn.id),
+            ..Links::default()
+        },
     };
     let result = call(
         state,

@@ -36,7 +36,7 @@ use super::{
     Content, Level, Objective, Practice, ANSWER_FORMATS, GEN_OBJECTIVES, GEN_WARMUP,
     INSTRUCTIONAL_KINDS, PROCEDURAL_KINDS, VERBAL_KINDS,
 };
-use crate::ai::pipeline::{self, AiContextItem, ContextList, InteractionMeta};
+use crate::ai::pipeline::{self, AiContextItem, ContextList, InteractionMeta, Links};
 use crate::ai::LlmRequest;
 use crate::application::ai::{
     attempt, finish_failure, finish_output, report_with, set_final, Failure,
@@ -631,7 +631,46 @@ async fn finish_run<F>(
         if let Err(e) = closed {
             tracing::error!(worksheet_id, error = %e, "could not close the worksheet run");
         }
+        if let Err(e) = log_run_end(&db, worksheet_id, run_no, failure.is_some()).await {
+            tracing::warn!(worksheet_id, error = %e, "could not log the end of the worksheet run");
+        }
     }
+}
+
+/// `worksheet_run_finished`: a generation run is a step of the worksheet's 製作歷程 however it
+/// ended (#131), so a failed or blocked run is not missing from it: what each step came to, and
+/// whether the run failed as a whole. A run that saved a version also logged
+/// `worksheet_generated` or `worksheet_block_regenerated`.
+async fn log_run_end(
+    db: &PgPool,
+    worksheet_id: i64,
+    run_no: i32,
+    failed: bool,
+) -> sqlx::Result<()> {
+    let rows: Vec<(i64, String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT teacher_id, step, block_id, outcome FROM worksheet_jobs
+          WHERE worksheet_id = $1 AND run_no = $2 ORDER BY id",
+    )
+    .bind(worksheet_id)
+    .bind(run_no)
+    .fetch_all(db)
+    .await?;
+    let Some(teacher_id) = rows.first().map(|r| r.0) else {
+        return Ok(());
+    };
+    let steps: Vec<Value> = rows
+        .iter()
+        .map(|(_, step, block_id, outcome)| {
+            json!({ "step": step, "block_id": block_id, "outcome": outcome })
+        })
+        .collect();
+    log_usage(
+        db,
+        teacher_id,
+        "worksheet_run_finished",
+        json!({ "worksheet_id": worksheet_id, "run_no": run_no, "failed": failed, "steps": steps }),
+    )
+    .await
 }
 
 // ---------------------------------------------------------------- what a run works with
@@ -1219,6 +1258,11 @@ where
         lesson_id: run.input.worksheet.lesson_id,
         scaffold_id: scaffold_id(db, info.scaffold).await?,
         prompt_version_id: Some(prompt.id),
+        links: Links {
+            worksheet_id: Some(run.input.worksheet.id),
+            worksheet_job_id: Some(job_id),
+            ..Links::default()
+        },
     };
     let mut req = LlmRequest {
         system,

@@ -138,6 +138,31 @@ pub struct InteractionMeta {
     pub lesson_id: Option<i64>,
     pub scaffold_id: Option<i64>,
     pub prompt_version_id: Option<i64>,
+    pub links: Links,
+}
+
+/// What a model call was made for, so that the 製作歷程 of a worksheet can list every call that
+/// made or changed it (#131). Each id is set when the caller has it; a call that belongs to no
+/// worksheet (課例 SOP, OCR, memory) keeps them empty.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Links {
+    /// The worksheet the call generates, changes or answers about.
+    pub worksheet_id: Option<i64>,
+    /// The 備課 turn (a conversation step) the call answers.
+    pub prep_turn_id: Option<i64>,
+    /// The worksheet generation run (`worksheet_jobs`) the call is a step of.
+    pub worksheet_job_id: Option<i64>,
+    /// The 改這一區 proposal the call writes.
+    pub proposal_id: Option<i64>,
+}
+
+impl Links {
+    pub fn worksheet(worksheet_id: i64) -> Self {
+        Self {
+            worksheet_id: Some(worksheet_id),
+            ..Self::default()
+        }
+    }
 }
 
 pub enum Outcome<T> {
@@ -234,8 +259,9 @@ pub async fn insert_interaction(
     sqlx::query_scalar(
         "INSERT INTO ai_interactions
            (teacher_id, module, unit_id, lesson_id, scaffold_id, prompt_version_id,
-            input_snapshot, provider, model, attempt, retry_of, status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'pending')
+            input_snapshot, provider, model, attempt, retry_of, status,
+            worksheet_id, prep_turn_id, worksheet_job_id, proposal_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'pending', $12, $13, $14, $15)
          RETURNING id",
     )
     .bind(meta.teacher_id)
@@ -249,6 +275,10 @@ pub async fn insert_interaction(
     .bind(model)
     .bind(attempt)
     .bind(retry_of)
+    .bind(meta.links.worksheet_id)
+    .bind(meta.links.prep_turn_id)
+    .bind(meta.links.worksheet_job_id)
+    .bind(meta.links.proposal_id)
     .fetch_one(db)
     .await
 }

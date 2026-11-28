@@ -230,6 +230,10 @@ async fn spawn_turn(
     if let Some(template_id) = template_id {
         payload["template_id"] = json!(template_id);
     }
+    // The worksheet the turn changes (or, for differentiation, starts from).
+    if let Some(w) = worksheet_id {
+        payload["worksheet_id"] = json!(w);
+    }
     if !image_ids.is_empty() {
         payload["images"] = json!(image_ids.len());
     }
@@ -407,6 +411,7 @@ pub async fn create(
                 class_id: req.class_id,
                 template_id,
                 options: &options,
+                entry: known_entry(req.entry.as_ref()),
             },
         )
         .await?;

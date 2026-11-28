@@ -599,6 +599,7 @@ pub async fn assist(
         lesson_id: None,
         scaffold_id: scaffold_id(&state.db, "SC-CORE-HELP").await?,
         prompt_version_id: Some(prompt.id),
+        links: Default::default(),
     };
     let first_id = pipeline::insert_interaction(
         &state.db,

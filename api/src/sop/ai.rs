@@ -955,6 +955,7 @@ async fn run_analysis(
         lesson_id: Some(input.lesson.id),
         scaffold_id: scaffold_id(db, SCAFFOLD_ANALYSIS).await?,
         prompt_version_id: Some(prompt.id),
+        links: Default::default(),
     };
     let mut context = ContextList::default();
     context
@@ -1514,6 +1515,7 @@ async fn run_objectives(
         lesson_id: Some(input.lesson.id),
         scaffold_id: scaffold_id(db, SCAFFOLD_OBJECTIVES).await?,
         prompt_version_id: Some(prompt.id),
+        links: Default::default(),
     };
     let mut context = ContextList::default();
     context

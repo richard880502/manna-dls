@@ -286,6 +286,7 @@ pub async fn material_focuses(
         lesson_id: None,
         scaffold_id: scaffold_id(&state.db, "SC-MATERIAL").await?,
         prompt_version_id: Some(prompt.id),
+        links: Default::default(),
     };
     let first_id = pipeline::insert_interaction(
         &state.db,

@@ -100,6 +100,26 @@ pub async fn save(state: &AppState, teacher_id: i64, id: i64, req: SaveWorksheet
     }
     let brief = req.brief.unwrap_or_else(|| ws.brief.clone());
     brief.validate().map_err(AppError::bad_request)?;
+    let mut changed: Vec<&'static str> = Vec::new();
+    if req.content.is_some() {
+        changed.push("content");
+    }
+    for (name, differs) in [
+        ("title", title != ws.title),
+        ("filename", filename != ws.filename),
+        ("settings", settings != ws.settings),
+        ("brief", brief != ws.brief),
+    ] {
+        if differs {
+            changed.push(name);
+        }
+    }
+    if request.is_some() {
+        changed.push("request");
+    }
+    if template.is_some() {
+        changed.push("template");
+    }
     let mut content = req.content;
     // G1: new 內容目標／語言目標 in the settings replace the worksheet's objectives from the two
     // fields (on the content sent, or the latest version); objectives given where there were
@@ -135,15 +155,33 @@ pub async fn save(state: &AppState, teacher_id: i64, id: i64, req: SaveWorksheet
         vocab::relookup_levels(c, lexicon.as_ref());
     }
     // The content first: a save over a newer version changes nothing at all.
-    if let Some(c) = content {
-        store::save_content_over(db, id, &c, "edit", req.base_version_no).await?;
-    }
+    let version_no = match content {
+        Some(c) => Some(
+            store::save_content_over(db, id, &c, "edit", req.base_version_no)
+                .await?
+                .version_no,
+        ),
+        None => None,
+    };
     store::update_fields(db, id, &title, &filename, &settings, &brief).await?;
     if let Some(r) = &request {
         store::set_request(db, id, r).await?;
     }
     if let Some(t) = template {
         store::set_template(db, id, t).await?;
+    }
+    // A save that changed nothing (the editor's autosave of the same fields) is not a step.
+    if !changed.is_empty() {
+        log_usage(
+            db,
+            teacher_id,
+            "worksheet_saved",
+            json!({
+                "worksheet_id": id, "changed": changed, "version_no": version_no,
+                "template_id": template.map(|t| t.map(|(id, _)| id)),
+            }),
+        )
+        .await?;
     }
     Ok(())
 }
@@ -171,6 +209,16 @@ pub async fn put_material(
     // What to make (output, Bloom levels, counts, objective) is the teacher's, not a suggestion
     // from the material: it carries over.
     set_material_snapshot(db, &ws, &material, seq).await?;
+    log_usage(
+        db,
+        teacher_id,
+        "worksheet_material_changed",
+        json!({
+            "worksheet_id": id, "material_source": material.source.kind,
+            "material_id": material.source.material_id, "paragraphs": material.paragraphs.len(),
+        }),
+    )
+    .await?;
     Ok(())
 }
 
@@ -286,7 +334,16 @@ pub async fn undo_block(
 
 pub async fn delete(state: &AppState, teacher_id: i64, id: i64) -> AppResult<()> {
     let ws = store::owned(&state.db, id, teacher_id).await?;
-    store::soft_delete(&state.db, id).await?;
+    let mut tx = state.db.begin().await?;
+    store::soft_delete(&mut *tx, id).await?;
+    log_usage(
+        &mut *tx,
+        teacher_id,
+        "worksheet_deleted",
+        json!({ "worksheet_id": id, "lesson_id": ws.lesson_id }),
+    )
+    .await?;
+    tx.commit().await?;
     // The kept preview goes too; a failure there never undoes or blocks the delete.
     thumbnail::forget(state, &ws).await;
     Ok(())
@@ -426,13 +483,21 @@ pub async fn fill_vocabulary_meanings(
     .await?;
     if done.changed {
         content.normalise().map_err(AppError::bad_request)?;
-        store::save_content_source(
+        let version = store::save_content_source(
             db,
             id,
             &content,
             "edit",
             Some(latest.version_no),
             Some(json!({ "cause": "edit", "action": "fill_vocabulary_meanings" })),
+        )
+        .await?;
+        log_usage(
+            db,
+            teacher_id,
+            "worksheet_vocabulary_meanings_filled",
+            json!({ "worksheet_id": id, "version_no": version.version_no,
+                    "filled": done.filled }),
         )
         .await?;
     }

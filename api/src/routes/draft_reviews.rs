@@ -677,6 +677,7 @@ pub(super) async fn convert(
         &mut tx,
         worksheet::store::NewWorksheet {
             teacher_id: teacher.id(),
+            entry: worksheet::store::Entry::DraftReview,
             title: &review.title,
             filename: &filename,
             material: &material,

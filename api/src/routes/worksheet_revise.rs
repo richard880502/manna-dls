@@ -132,6 +132,16 @@ pub async fn update_comment(
         &content,
     )
     .await?;
+    log_usage(
+        db,
+        teacher.id(),
+        "worksheet_comment_updated",
+        json!({
+            "worksheet_id": id, "comment_id": comment_id, "note_changed": note.is_some(),
+            "share_with_ai": req.share_with_ai, "status": req.status,
+        }),
+    )
+    .await?;
     Ok(Json(updated))
 }
 
@@ -144,6 +154,13 @@ pub async fn delete_comment(
     store::owned(db, id, teacher.id()).await?;
     comments::owned(db, id, comment_id, teacher.id()).await?;
     comments::delete(db, comment_id).await?;
+    log_usage(
+        db,
+        teacher.id(),
+        "worksheet_comment_deleted",
+        json!({ "worksheet_id": id, "comment_id": comment_id }),
+    )
+    .await?;
     Ok(Json(json!({ "deleted": true })))
 }
 

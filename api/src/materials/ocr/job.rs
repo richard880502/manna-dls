@@ -301,6 +301,7 @@ impl PageCtx<'_> {
             lesson_id: None,
             scaffold_id: None,
             prompt_version_id: None,
+            links: Default::default(),
         };
         let snapshot = json!({
             "material_id": self.material_id,

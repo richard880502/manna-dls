@@ -231,6 +231,7 @@ fn test_meta(teacher_id: i64) -> InteractionMeta {
         lesson_id: None,
         scaffold_id: None,
         prompt_version_id: None,
+        links: Default::default(),
     }
 }
 

@@ -55,6 +55,27 @@ impl Source {
         }
     }
 
+    /// The worksheet, 備課 turn or proposal the extraction interaction is logged with.
+    pub fn interaction_links(&self) -> crate::ai::pipeline::Links {
+        use crate::ai::pipeline::Links;
+        match self {
+            Source::Manual => Links::default(),
+            Source::PrepTurn { turn_id, .. } => Links {
+                prep_turn_id: Some(*turn_id),
+                ..Links::default()
+            },
+            Source::BlockRevise {
+                worksheet_id,
+                proposal_id,
+            } => Links {
+                worksheet_id: Some(*worksheet_id),
+                proposal_id: Some(*proposal_id),
+                ..Links::default()
+            },
+            Source::WorksheetRequest { worksheet_id } => Links::worksheet(*worksheet_id),
+        }
+    }
+
     /// `input_snapshot.source` of the extraction interaction.
     pub fn snapshot(&self) -> Value {
         match self {

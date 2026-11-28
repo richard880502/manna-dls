@@ -341,6 +341,7 @@ async fn forward(
         lesson_id: None,
         scaffold_id: None,
         prompt_version_id: None,
+        links: Default::default(),
     };
     let snapshot = json!({
         // Checked by the API at lease time (authoritative); the sidecar's header must match.

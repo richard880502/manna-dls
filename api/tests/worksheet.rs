@@ -2129,15 +2129,15 @@ async fn old_content_with_a_chinese_task_word_hint_and_no_pos_still_renders() {
         { "word": "compare", "level": null, "definition": "比較（找出相同與不同）", "context": "",
           "paragraph_id": null, "task_word": true },
     ]);
-    sqlx::query(
-        "UPDATE worksheet_versions SET content = $1 WHERE worksheet_id = $2 AND version_no = $3",
+    app.rewrite_history(
+        sqlx::query(
+            "UPDATE worksheet_versions SET content = $1 WHERE worksheet_id = $2 AND version_no = $3",
+        )
+        .bind(&content)
+        .bind(id)
+        .bind(saved["version_no"].as_i64().unwrap() as i32),
     )
-    .bind(&content)
-    .bind(id)
-    .bind(saved["version_no"].as_i64().unwrap() as i32)
-    .execute(&app.db)
-    .await
-    .unwrap();
+    .await;
     let (s, state) = app.get(&format!("/api/worksheets/{id}"), Some(&t)).await;
     assert_eq!(s, StatusCode::OK, "{state}");
     let rows = &state["content"]["blocks"][0]["vocabulary"];
@@ -2421,15 +2421,15 @@ async fn an_old_plain_text_word_bank_loads_as_words_and_is_filled_once() {
         "Word bank: umbrella, however, disappear",
         Value::Null
     )]);
-    sqlx::query(
-        "UPDATE worksheet_versions SET content = $1 WHERE worksheet_id = $2 AND version_no = $3",
+    app.rewrite_history(
+        sqlx::query(
+            "UPDATE worksheet_versions SET content = $1 WHERE worksheet_id = $2 AND version_no = $3",
+        )
+        .bind(&content)
+        .bind(id)
+        .bind(saved["version_no"].as_i64().unwrap() as i32),
     )
-    .bind(&content)
-    .bind(id)
-    .bind(saved["version_no"].as_i64().unwrap() as i32)
-    .execute(&app.db)
-    .await
-    .unwrap();
+    .await;
     let (_, state) = app.get(&format!("/api/worksheets/{id}"), Some(&t)).await;
     let words: Vec<&str> = state["content"]["blocks"][0]["scaffolds"][0]["bank"]["words"]
         .as_array()

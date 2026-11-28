@@ -10,7 +10,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
 use super::ai::{attempt, finish_failure, finish_output, set_final, Failure};
-use crate::ai::pipeline::InteractionMeta;
+use crate::ai::pipeline::{InteractionMeta, Links};
 use crate::ai::LlmRequest;
 use crate::audit::scaffold_id;
 use crate::checks::{self as base_checks, CheckResult};
@@ -49,6 +49,8 @@ pub(crate) struct Call {
     pub(crate) progress: Option<(Arc<Tracker>, &'static str)>,
     /// Pictures the teacher attached; sent after the user message's text.
     pub(crate) images: Vec<crate::ai::LlmImage>,
+    /// The worksheet, 備課 turn and proposal every attempt is logged with.
+    pub(crate) links: Links,
 }
 
 /// The output of an attempt after the server's checks: what can be used, and what to tell the
@@ -127,6 +129,7 @@ where
                 lesson_id: scope.1,
                 scaffold_id: scaffold_id(db, c.scaffold).await?,
                 prompt_version_id: Some(prompt.id),
+                links: c.links,
             };
             let mut retry_of: Option<i64> = None;
             let mut note = String::new();

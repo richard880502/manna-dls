@@ -30,7 +30,7 @@ use super::{
     Audience, Block, Content, Gloss, Level, Origin, ScaffoldType, GLOSS_DEFINITION_CHARS,
     GLOSS_MEANING_CHARS, GLOSS_POS_CHARS,
 };
-use crate::ai::pipeline::InteractionMeta;
+use crate::ai::pipeline::{InteractionMeta, Links};
 use crate::ai::LlmRequest;
 use crate::application::ai::{attempt, finish_failure, finish_output, Failure};
 use crate::audit::{log_usage, scaffold_id};
@@ -1341,6 +1341,7 @@ pub async fn suggest(
         lesson_id: ws.lesson_id,
         scaffold_id: scaffold_id(&state.db, SCAFFOLD).await?,
         prompt_version_id: Some(prompt.id),
+        links: Links::worksheet(ws.id),
     };
     let fake_context = json!({
         "task": key,

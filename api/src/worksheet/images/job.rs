@@ -22,7 +22,7 @@ use super::{
     style, MIME, MODULE, MSG_JOB_GONE, MSG_JOB_INTERNAL, MSG_JOB_NO_STORAGE, MSG_JOB_STORE_FAILED,
     SCAFFOLD,
 };
-use crate::ai::pipeline::{finish_interaction, insert_interaction, Finish, InteractionMeta};
+use crate::ai::pipeline::{finish_interaction, insert_interaction, Finish, InteractionMeta, Links};
 use crate::audit::{log_usage, scaffold_id};
 use crate::auth::sha256_hex;
 use crate::error::AppResult;
@@ -164,6 +164,7 @@ async fn run_job(state: &AppState, id: i64, run: DateTime<Utc>) -> AppResult<()>
         lesson_id,
         scaffold_id: scaffold_id(db, SCAFFOLD).await?,
         prompt_version_id: style.id,
+        links: Links::worksheet(row.worksheet_id),
     };
     let hint = row.hint.trim();
     let snapshot = json!({

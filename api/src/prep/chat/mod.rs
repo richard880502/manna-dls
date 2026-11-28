@@ -33,7 +33,7 @@ use super::store;
 use super::KEY_CHAT;
 use super::{ask_schema, clean_text, RawAnswer, ANSWER_CHARS, FOLLOW_UPS_MAX, FOLLOW_UP_CHARS};
 use crate::ai::chat::{ChatMessage, ChatRequest, ToolCall, ToolChoice};
-use crate::ai::pipeline::{self, Finish, InteractionMeta};
+use crate::ai::pipeline::{self, Finish, InteractionMeta, Links};
 use crate::ai::ProviderError;
 use crate::application::generation::{MSG_DISABLED, MSG_ERROR, MSG_TIMEOUT, MSG_UNREADABLE};
 use crate::audit::{log_usage, scaffold_id};
@@ -281,9 +281,10 @@ pub async fn run(
         },
         None => None,
     };
+    let worksheet_id = ws.as_ref().map(|w| w.id);
     sqlx::query("UPDATE prep_turns SET chat_worksheet_id = $2 WHERE id = $1")
         .bind(turn.id)
-        .bind(ws.as_ref().map(|w| w.id))
+        .bind(worksheet_id)
         .execute(db)
         .await?;
     let generating = match &ws {
@@ -452,6 +453,11 @@ pub async fn run(
             lesson_id: None,
             scaffold_id: scaffold_id(db, SCAFFOLD).await?,
             prompt_version_id: Some(prompt.id),
+            links: Links {
+                worksheet_id,
+                prep_turn_id: Some(turn.id),
+                ..Links::default()
+            },
         },
         ai: ai.clone(),
         base: json!({
@@ -545,7 +551,7 @@ pub async fn run(
                     log_tool(
                         state,
                         session.teacher_id,
-                        turn.id,
+                        (turn.id, worksheet_id),
                         call,
                         false,
                         "limit",
@@ -667,7 +673,8 @@ pub async fn run(
         session.teacher_id,
         "prep_chat_turn",
         json!({
-            "turn_id": turn.id, "tool_calls": tool_calls, "model_calls": model_calls,
+            "turn_id": turn.id, "worksheet_id": worksheet_id, "version_no": result.version_no,
+            "tool_calls": tool_calls, "model_calls": model_calls,
             "changed": !result.changes.is_empty(), "changes": result.changes.len(),
             "not_applied": result.not_applied.len(), "undone": false,
         }),
@@ -683,7 +690,7 @@ pub async fn run(
 async fn log_tool(
     state: &AppState,
     teacher_id: i64,
-    turn_id: i64,
+    (turn_id, worksheet_id): (i64, Option<i64>),
     call: &ToolCall,
     ok: bool,
     code: &str,
@@ -693,8 +700,8 @@ async fn log_tool(
         &state.db,
         teacher_id,
         "prep_chat_tool",
-        json!({ "turn_id": turn_id, "tool": call.name, "block_id": block_id,
-                "ok": ok, "reason_code": code }),
+        json!({ "turn_id": turn_id, "worksheet_id": worksheet_id, "tool": call.name,
+                "block_id": block_id, "ok": ok, "reason_code": code }),
     )
     .await;
     if let Err(e) = r {
@@ -721,7 +728,7 @@ async fn run_tool(
     log_tool(
         state,
         teacher_id,
-        turn_id,
+        (turn_id, Some(work.ws.id)),
         call,
         result.ok,
         result.code,

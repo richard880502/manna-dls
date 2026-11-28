@@ -17,7 +17,7 @@ use manna_api::config::Config;
 use manna_api::{auth, build_app, build_internal_app, db, AppState};
 use rand::RngCore;
 use serde_json::{json, Value};
-use sqlx::postgres::PgConnectOptions;
+use sqlx::postgres::{PgArguments, PgConnectOptions};
 use sqlx::{ConnectOptions, Connection, PgPool};
 use tower::ServiceExt;
 
@@ -286,6 +286,22 @@ impl TestApp {
             multipart_body(parts),
         )
         .await
+    }
+
+    /// Runs one statement with `manna.history_rewrite` on, for a test that sets up old or odd
+    /// history: the history tables reject other changes (migration 0064). Rows affected.
+    pub async fn rewrite_history(
+        &self,
+        query: sqlx::query::Query<'_, sqlx::Postgres, PgArguments>,
+    ) -> u64 {
+        let mut tx = self.db.begin().await.expect("begin");
+        sqlx::query("SELECT set_config('manna.history_rewrite', 'on', TRUE)")
+            .execute(&mut *tx)
+            .await
+            .expect("history_rewrite");
+        let done = query.execute(&mut *tx).await.expect("rewrite history");
+        tx.commit().await.expect("commit");
+        done.rows_affected()
     }
 
     pub async fn delete(&self, path: &str, token: Option<&str>) -> (StatusCode, Value) {

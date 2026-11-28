@@ -942,8 +942,8 @@ pub async fn remix(state: &AppState, teacher_id: i64, id: i64) -> AppResult<i64>
     }
     let copy: i64 = sqlx::query_scalar(
         "INSERT INTO worksheets (teacher_id, title, filename, material, paragraph_seq, settings,
-                                 suggested, brief, generated, remixed_from)
-         VALUES ($1, $2, $3, $4, $5, $6, $6, $7, TRUE, $8) RETURNING id",
+                                 suggested, brief, generated, remixed_from, entry)
+         VALUES ($1, $2, $3, $4, $5, $6, $6, $7, TRUE, $8, 'community_remix') RETURNING id",
     )
     .bind(teacher_id)
     .bind(&source.title)

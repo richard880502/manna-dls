@@ -121,6 +121,7 @@ fn step(teacher_id: i64, module: &'static str, user: &str) -> (InteractionMeta, 
             lesson_id: None,
             scaffold_id: None,
             prompt_version_id: None,
+            links: Default::default(),
         },
         LlmRequest {
             system: "原本的系統提示詞".into(),

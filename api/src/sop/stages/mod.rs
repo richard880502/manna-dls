@@ -277,6 +277,7 @@ fn new_call(
         trace,
         progress: None,
         images: Vec::new(),
+        links: Default::default(),
     }
 }
 
