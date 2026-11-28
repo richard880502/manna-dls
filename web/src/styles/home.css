@@ -539,8 +539,7 @@
   font-size: var(--text-sm);
 }
 
-.home-stats-note,
-.home-stats-details {
+.home-stats-note {
   color: var(--color-muted);
   font-size: var(--text-sm);
 }
@@ -580,14 +579,6 @@
 
 .home-stats-track > span {
   background: var(--color-accent);
-}
-
-.home-stats-details summary {
-  cursor: pointer;
-}
-
-.home-stats-details p {
-  margin-block: var(--space-2xs) 0;
 }
 
 @media (max-width: 64rem) {

@@ -86,54 +86,46 @@ export function HomeStats() {
           }}>重試統計</button>
         </div>
       ) : !stats ? <Loading label="讀取備課統計…" /> : (
-        <>
-          <div className="home-stats-content">
-            <dl className="home-stats-metrics">
-              <div>
-                <dt>AI Token</dt>
-                <dd title={number.format(tokens)}>
-                  {stats.reported_calls > 0 || stats.total_calls === 0 ? tokenCount(tokens) : "—"}
-                </dd>
-                <dd className="home-stats-note">
-                  {stats.reported_calls > 0
-                    ? `輸入 ${tokenCount(stats.prompt_tokens)} · 輸出 ${tokenCount(stats.completion_tokens)}`
-                    : stats.total_calls > 0 ? "目前沒有模型回報值" : "這段期間沒有 AI 呼叫"}
-                </dd>
-                {stats.reported_calls > 0 && stats.reported_calls < stats.total_calls && (
-                  <dd className="home-stats-note">{number.format(stats.reported_calls)} / {number.format(stats.total_calls)} 次有回報</dd>
-                )}
-              </div>
-              <div>
-                <dt>學習單製作時間</dt>
-                <dd>{stats.active_seconds ? time(stats.active_seconds) : "—"}</dd>
-                <dd className="home-stats-note">{stats.active_seconds ? "前景操作時間" : "從開始操作學習單後累計"}</dd>
-              </div>
-              <div>
-                <dt>已產出學習單</dt>
-                <dd>{number.format(stats.worksheet_count)} <span>份</span></dd>
-              </div>
-            </dl>
-            <div className="home-stats-features">
-              <h3>常用功能</h3>
-              {stats.features.length ? (
-                <ol aria-label="使用次數排名">
-                  {stats.features.map(({ kind, count }) => (
-                    <li key={kind}>
-                      <div><span>{FEATURE_LABELS[kind] ?? kind}</span><span>{number.format(count)} 次</span></div>
-                      <span aria-hidden="true" className="home-stats-track"><span style={{ width: `${100 * count / highest}%` }} /></span>
-                    </li>
-                  ))}
-                </ol>
-              ) : <p className="home-stats-note">這段期間還沒有功能使用紀錄。</p>}
+        <div className="home-stats-content">
+          <dl className="home-stats-metrics">
+            <div>
+              <dt>AI Token</dt>
+              <dd title={number.format(tokens)}>
+                {stats.reported_calls > 0 || stats.total_calls === 0 ? tokenCount(tokens) : "—"}
+              </dd>
+              <dd className="home-stats-note">
+                {stats.reported_calls > 0
+                  ? `輸入 ${tokenCount(stats.prompt_tokens)} · 輸出 ${tokenCount(stats.completion_tokens)}`
+                  : stats.total_calls > 0 ? "目前沒有模型回報值" : "這段期間沒有 AI 呼叫"}
+              </dd>
+              {stats.reported_calls > 0 && stats.reported_calls < stats.total_calls && (
+                <dd className="home-stats-note">{number.format(stats.reported_calls)} / {number.format(stats.total_calls)} 次有回報</dd>
+              )}
             </div>
+            <div>
+              <dt>學習單製作時間</dt>
+              <dd>{stats.active_seconds ? time(stats.active_seconds) : "—"}</dd>
+              <dd className="home-stats-note">{stats.active_seconds ? "前景操作時間" : "從開始操作學習單後累計"}</dd>
+            </div>
+            <div>
+              <dt>已產出學習單</dt>
+              <dd>{number.format(stats.worksheet_count)} <span>份</span></dd>
+            </div>
+          </dl>
+          <div className="home-stats-features">
+            <h3>常用功能</h3>
+            {stats.features.length ? (
+              <ol aria-label="使用次數排名">
+                {stats.features.map(({ kind, count }) => (
+                  <li key={kind}>
+                    <div><span>{FEATURE_LABELS[kind] ?? kind}</span><span>{number.format(count)} 次</span></div>
+                    <span aria-hidden="true" className="home-stats-track"><span style={{ width: `${100 * count / highest}%` }} /></span>
+                  </li>
+                ))}
+              </ol>
+            ) : <p className="home-stats-note">這段期間還沒有功能使用紀錄。</p>}
           </div>
-          <details className="home-stats-details">
-            <summary>統計怎麼算</summary>
-            <p>近 30 天以台灣時間計算。Token 合計模型回報的輸入和輸出用量。</p>
-            <p>製作時間從這個功能上線起記錄，涵蓋學習單的設定、編輯與初稿檢核。切出視窗或 60 秒沒有操作時暫停，多個分頁重疊的時間只算一次。</p>
-            <p>保留中的學習單依第一次產出時間計入。常用功能依已記錄的操作次數排序。</p>
-          </details>
-        </>
+        </div>
       )}
     </section>
   );
