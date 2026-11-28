@@ -15,6 +15,7 @@ pub const KIND_BLOCK_REVISE: &str = "block_revise";
 pub const KIND_SOP_STEP: &str = "sop_step";
 pub const KIND_TEMPLATE_EXTRACT: &str = "template_extract";
 pub const KIND_SIOP_CHECK: &str = "siop_check";
+pub const KIND_DRAFT_REVIEW_CHECK: &str = "draft_review_check";
 
 pub struct Handler {
     /// Whether a job lost with its server may simply run again from the start.
@@ -64,6 +65,16 @@ static SIOP_CHECK: Handler = Handler {
     run: |state, job| Box::pin(async move { siop_check(state, job).await }),
 };
 
+static DRAFT_REVIEW_CHECK: Handler = Handler {
+    replayable: true,
+    run: |state, job| {
+        Box::pin(async move {
+            let check_id = id_param(&job, "check_id")?;
+            crate::prep::draft_check::run(&state, check_id).await
+        })
+    },
+};
+
 pub fn handler(kind: &str) -> Option<&'static Handler> {
     match kind {
         KIND_PREP_TURN => Some(&PREP_TURN),
@@ -73,11 +84,12 @@ pub fn handler(kind: &str) -> Option<&'static Handler> {
         KIND_SOP_STEP => Some(&SOP_STEP),
         KIND_TEMPLATE_EXTRACT => Some(&TEMPLATE_EXTRACT),
         KIND_SIOP_CHECK => Some(&SIOP_CHECK),
+        KIND_DRAFT_REVIEW_CHECK => Some(&DRAFT_REVIEW_CHECK),
         _ => None,
     }
 }
 
-const ALL_KINDS: [&str; 7] = [
+const ALL_KINDS: [&str; 8] = [
     KIND_PREP_TURN,
     KIND_WORKSHEET_RUN,
     KIND_BLOCK_REGENERATE,
@@ -85,6 +97,7 @@ const ALL_KINDS: [&str; 7] = [
     KIND_SOP_STEP,
     KIND_TEMPLATE_EXTRACT,
     KIND_SIOP_CHECK,
+    KIND_DRAFT_REVIEW_CHECK,
 ];
 
 pub fn replayable_kinds() -> Vec<&'static str> {
@@ -218,6 +231,12 @@ pub async fn fail_feature(state: &AppState, job: &Job, message: &str) {
         },
         KIND_SIOP_CHECK => match job.ref_id {
             Some(id) => crate::prep::selfcheck::close_failed(&state.db, id, message).await,
+            None => Ok(()),
+        },
+        KIND_DRAFT_REVIEW_CHECK => match job.ref_id {
+            Some(id) => crate::prep::draft_check::close_failed(&state.db, id, message)
+                .await
+                .map(|_| ()),
             None => Ok(()),
         },
         KIND_WORKSHEET_RUN | KIND_BLOCK_REGENERATE => {

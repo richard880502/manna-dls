@@ -1,4 +1,5 @@
 import { loadToken } from "../lib/storage";
+import type { DraftBlockEdit, DraftDecision, DraftReview, DraftReviewCreate, DraftSummary, DraftVersion } from "./draftReviews";
 import type {
   Account,
   MemoryState, MemoryCandidate, MemorySuggestion, MemorySettings, MemoryIndexStatus,
@@ -360,6 +361,20 @@ const importCsv = (path: string, csv: string, dryRun: boolean) =>
   });
 
 export const api = {
+  draftReviews: {
+    list: () => get<DraftSummary[]>("/draft-reviews"),
+    create: (body: DraftReviewCreate) => post<{ id: number }>("/draft-reviews", body),
+    get: (id: number, versionNo?: number, checkId?: number) =>
+      get<DraftReview>(`/draft-reviews/${id}`, queryOf({ version_no: versionNo, check_id: checkId })),
+    save: (id: number, version_no: number, blocks: DraftBlockEdit[]) =>
+      post<DraftVersion>(`/draft-reviews/${id}/versions`, { version_no, blocks }),
+    check: (id: number, version_no: number) =>
+      post<{ id: number }>(`/draft-reviews/${id}/checks`, { version_no }),
+    decide: (id: number, checkId: number, { item_id, ...decision }: DraftDecision) =>
+      put<DraftDecision>(`/draft-reviews/${id}/checks/${checkId}/decisions/${item_id}`, decision),
+    convert: (id: number, version_no: number) =>
+      post<{ worksheet_id: number }>(`/draft-reviews/${id}/convert`, { version_no }),
+  },
   // 公開
   health: () => get<Health>("/health"),
   config: () => get<AppConfig>("/config"),

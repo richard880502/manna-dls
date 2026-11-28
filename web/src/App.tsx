@@ -17,6 +17,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { MaterialsPage } from "./pages/MaterialsPage";
 import { PreferencesPage } from "./pages/PreferencesPage";
 import { PrepHomePage } from "./pages/PrepHomePage";
+import { DraftReviewOpenPage, DraftReviewPage } from "./pages/DraftReviewPage";
 import { PrepListPage } from "./pages/PrepListPage";
 import { PrepSessionPage } from "./pages/PrepSessionPage";
 import { RecordIndexPage } from "./pages/RecordIndexPage";
@@ -76,13 +77,15 @@ export function AppRoutes() {
           </RequireAuth>
         }
       >
-        {/* 首頁: a quick box, the five tools and the latest sessions (the class dashboard moved to /classes). */}
+        {/* 首頁: a quick box, prep tools, draft review and recent sessions. */}
         <Route index element={<PrepHomePage />} />
         {/* 建立: one generator per tool (閱讀理解題, 差異化學習單, 課堂活動, 教學套件, 完整學習單). */}
         <Route path="create" element={<Navigate to="/create/comprehension" replace />} />
         <Route path="create/:tool" element={<CreatePage />} />
         <Route path="prep" element={<PrepListPage />} />
         <Route path="prep/:sessionId" element={<PrepSessionPage />} />
+        <Route path="draft-reviews" element={<DraftReviewOpenPage />} />
+        <Route path="draft-reviews/:reviewId" element={<DraftReviewPage />} />
         <Route path="classes" element={<ClassesPage />} />
         <Route path="classes/:classId" element={<ClassPage />} />
         {/* 備課庫 (every unit, to reuse one in another class) is reached from 班級, not the top bar. */}

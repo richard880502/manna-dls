@@ -1,0 +1,119 @@
+.draft-review-page {
+  display: grid;
+  gap: var(--space-lg);
+  max-width: 74rem;
+  margin: var(--space-md) auto var(--space-xl);
+}
+
+.draft-review-page header p {
+  margin-top: var(--space-xs);
+}
+
+.draft-review-panel {
+  min-width: 0;
+  padding: var(--space-md);
+  border: var(--rule-hair) solid var(--color-rule-strong);
+  border-radius: var(--radius-card);
+  background: var(--color-field);
+}
+
+.draft-review-setup {
+  display: grid;
+  gap: var(--space-md);
+  width: min(100%, 46rem);
+}
+
+.draft-review-field {
+  display: grid;
+  gap: var(--space-2xs);
+  margin-block: var(--space-xs);
+}
+
+.draft-review-method {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  padding: 0;
+  border: 0;
+}
+
+.draft-review-method legend {
+  margin-bottom: var(--space-xs);
+  font-weight: var(--weight-strong);
+}
+
+.draft-review-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-md);
+}
+
+.draft-review-blocks,
+.draft-review-results,
+.draft-review-evidence {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.draft-review-blocks > li,
+.draft-review-results > li {
+  display: grid;
+  gap: var(--space-xs);
+  padding-block: var(--space-sm);
+  border-top: var(--rule-hair) solid var(--color-rule-strong);
+}
+
+.draft-review-blocks,
+.draft-review-results,
+.draft-review-convert {
+  margin-top: var(--space-sm);
+}
+
+.draft-review-block-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.draft-review-block-text mark {
+  background: var(--color-accent-wash-2);
+  color: inherit;
+}
+
+.draft-review-setup textarea,
+.draft-review-blocks textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.draft-review-rating {
+  flex-shrink: 0;
+  padding: var(--space-3xs) var(--space-xs);
+  border-radius: var(--radius-control);
+  background: var(--color-paper-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+}
+
+.draft-review-rating[data-rating="met"] {
+  background: var(--color-accent-wash);
+}
+
+.draft-review-evidence blockquote {
+  margin: var(--space-3xs) 0 var(--space-xs);
+  padding-inline-start: var(--space-xs);
+  border-inline-start: 2px solid var(--color-rule-strong);
+  overflow-wrap: anywhere;
+}
+
+.draft-review-decisions [aria-pressed="true"] {
+  background: var(--color-accent-wash);
+  border-color: var(--color-accent);
+}
+
+@media (max-width: 50rem) {
+  .draft-review-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

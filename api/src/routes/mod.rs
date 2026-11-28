@@ -6,6 +6,7 @@ pub mod browse;
 pub mod classes;
 pub mod community;
 pub mod core;
+mod draft_reviews;
 pub mod embeddings;
 pub mod feedback;
 pub mod knowledge;
@@ -47,6 +48,21 @@ pub fn api_router() -> Router<AppState> {
         .route("/auth/login", post(auth::login))
         .route("/auth/logout", post(auth::logout))
         // teacher
+        .route(
+            "/draft-reviews",
+            get(draft_reviews::list).post(draft_reviews::create),
+        )
+        .route("/draft-reviews/{id}", get(draft_reviews::get))
+        .route("/draft-reviews/{id}/versions", post(draft_reviews::save))
+        .route(
+            "/draft-reviews/{id}/checks",
+            post(draft_reviews::start_check),
+        )
+        .route(
+            "/draft-reviews/{id}/checks/{check_id}/decisions/{item_id}",
+            put(draft_reviews::decide),
+        )
+        .route("/draft-reviews/{id}/convert", post(draft_reviews::convert))
         .route(
             "/admin/memory-settings",
             get(crate::memory::routes::settings_get).put(crate::memory::routes::settings_put),

@@ -246,6 +246,15 @@ pub struct NewWorksheet<'a> {
 /// Creates the worksheet with its first version. `settings` starts as the suggestion.
 pub async fn insert(db: &PgPool, new: NewWorksheet<'_>) -> AppResult<i64> {
     let mut tx = db.begin().await?;
+    let id = insert_in(&mut tx, new).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+pub(crate) async fn insert_in(
+    tx: &mut Transaction<'_, Postgres>,
+    new: NewWorksheet<'_>,
+) -> AppResult<i64> {
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO worksheets (teacher_id, lesson_id, class_id, title, filename, material,
                                  paragraph_seq, settings, suggested, brief, source_sop_version_id,
@@ -266,10 +275,9 @@ pub async fn insert(db: &PgPool, new: NewWorksheet<'_>) -> AppResult<i64> {
     .bind(new.template.map(|(_, no)| no))
     .bind(new.prep_session_id)
     .bind(new.request)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
-    insert_version(&mut tx, id, new.content, "created").await?;
-    tx.commit().await?;
+    insert_version(tx, id, new.content, "created").await?;
     Ok(id)
 }
 
@@ -688,7 +696,7 @@ pub async fn set_template(db: &PgPool, id: i64, template: Option<(i64, i32)>) ->
     Ok(())
 }
 
-pub async fn set_generated(db: &PgPool, id: i64) -> sqlx::Result<()> {
+pub async fn set_generated(db: impl sqlx::PgExecutor<'_>, id: i64) -> sqlx::Result<()> {
     sqlx::query("UPDATE worksheets SET generated = TRUE, updated_at = now() WHERE id = $1")
         .bind(id)
         .execute(db)

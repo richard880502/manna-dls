@@ -662,6 +662,59 @@ async fn uploads_enforce_type_content_size_and_quota() {
 // ---------------------------------------------------------------- uploads: extraction, download
 
 #[tokio::test]
+async fn draft_review_imports_word_and_pdf_with_original_file_and_page_positions() {
+    let dir = TempDir::new();
+    let app = test_app!(dir.configure());
+    let teacher = app.teacher("T-MAT-DRAFT", "general").await;
+    let another = app.teacher("T-MAT-DRAFT-OTHER", "general").await;
+    let word = upload_ok(
+        &app,
+        &teacher,
+        "Worksheet.docx",
+        &docx(&["Content objective", "Read the story."]),
+    )
+    .await;
+    let pdf = upload_ok(
+        &app,
+        &teacher,
+        "Worksheet.pdf",
+        &pdf(&[
+            vec![vec!["Part one: read the story."]],
+            vec![vec!["Part two: choose a detail."]],
+        ]),
+    )
+    .await;
+    for (source, expected_page) in [(&word, Value::Null), (&pdf, json!(2))] {
+        let request = json!({
+            "source_material_id": source["id"],
+            "material": { "title": "Lesson text", "text": passage() },
+        });
+        let path = "/api/draft-reviews";
+        assert_eq!(
+            app.post(path, Some(&another), request.clone()).await.0,
+            StatusCode::NOT_FOUND
+        );
+        let (status, review) = app.post(path, Some(&teacher), request).await;
+        assert_eq!(status, StatusCode::CREATED, "{review}");
+        let path = format!("{path}/{}", review["id"]);
+        let (_, detail) = app.get(&path, Some(&teacher)).await;
+        assert_eq!(detail["source_material_id"], source["id"]);
+        assert_eq!(detail["blocks"][1]["page"], expected_page);
+        assert_eq!(detail["blocks"][1]["text"], source["paragraphs"][1]["text"]);
+        assert_eq!(
+            app.post(
+                &format!("/api/materials/{}/file-link", source["id"]),
+                Some(&teacher),
+                json!({})
+            )
+            .await
+            .0,
+            StatusCode::OK,
+        );
+    }
+}
+
+#[tokio::test]
 async fn documents_are_extracted_with_positions_and_served_through_the_api() {
     let dir = TempDir::new();
     let app = test_app!(dir.configure());

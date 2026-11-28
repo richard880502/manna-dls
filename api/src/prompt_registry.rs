@@ -463,6 +463,20 @@ pub static REGISTRY: &[PromptInfo] = &[
         ],
     },
     PromptInfo {
+        key: "siop_draft_check",
+        name_zh: "教師初稿 SIOP 檢核",
+        group: G_OBJECTIVES,
+        description: "依書面判準檢核教師的初稿，回傳既有區塊的證據位置及缺項。單元 CoRe 供指定項目對照。",
+        uses_user_template: true,
+        vars: vars![
+            req("passage", "課文"),
+            req("draft", "帶區塊及行號的初稿"),
+            opt("class_profile", "單元的班級特性"),
+            opt("core", "適用項目的單元 CoRe"),
+            req("items", "SIOP 檢核項目及缺項選單"),
+        ],
+    },
+    PromptInfo {
         key: "siop_selfcheck",
         name_zh: "SIOP 自我檢核",
         group: G_OBJECTIVES,
