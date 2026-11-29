@@ -610,12 +610,13 @@ pub async fn adopt(
         }
     };
 
-    let before = picture_undo::snapshot(db, ws.id).await?;
     let mut tx = db.begin().await?;
     sqlx::query("SELECT id FROM worksheets WHERE id = $1 FOR UPDATE")
         .bind(ws.id)
         .execute(&mut *tx)
         .await?;
+    // The pictures as they are once the worksheet is ours (a step that saved meanwhile counts).
+    let before = picture_undo::snapshot(&mut *tx, ws.id).await?;
     let latest: (Value, i32) = sqlx::query_as(
         "SELECT content, version_no FROM worksheet_versions WHERE worksheet_id = $1
           ORDER BY version_no DESC LIMIT 1",
@@ -664,28 +665,22 @@ pub async fn adopt(
 
     // The pictures of a version go back with it: the rows that were current then become
     // current again (nothing is drawn).
-    let mut slots_touched = 0usize;
-    if let Some(map) = &wanted_pictures {
-        let slots_now: BTreeSet<&str> = previous
-            .image_slots
-            .iter()
-            .chain(restored.image_slots.iter())
-            .map(|s| s.id.as_str())
-            .collect();
-        for slot in slots_now {
-            let in_restored = restored.image_slots.iter().any(|s| s.id == slot);
-            let target = if in_restored {
-                map.get(slot).copied()
-            } else {
-                None
-            };
-            let now = before.get(slot).map(|(id, _)| *id);
-            if now != target {
-                picture_undo::set_current(&mut tx, ws.id, slot, target).await?;
-                slots_touched += 1;
-            }
+    let slots_touched = match &wanted_pictures {
+        Some(map) => {
+            let slots_now: BTreeSet<&str> = previous
+                .image_slots
+                .iter()
+                .chain(restored.image_slots.iter())
+                .map(|s| s.id.as_str())
+                .collect();
+            picture_undo::put_back(&mut tx, ws.id, &before, slots_now, |slot| {
+                let in_restored = restored.image_slots.iter().any(|s| s.id == slot);
+                in_restored.then(|| map.get(slot).copied()).flatten()
+            })
+            .await?
         }
-    }
+        None => 0,
+    };
     if proposal.is_none() && previous == written && slots_touched == 0 {
         return Err(AppError::Conflict(MSG_IS_CURRENT.to_string()));
     }
