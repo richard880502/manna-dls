@@ -298,7 +298,7 @@ async fn the_old_single_objective_is_read_as_the_content_objective() {
         .post(
             "/api/prep-sessions",
             Some(&t),
-            json!({ "kind": "ask", "request": "怎麼開場？" }),
+            json!({ "kind": "chat", "request": "怎麼開場？" }),
         )
         .await;
     assert_eq!(s, StatusCode::CREATED, "{session}");

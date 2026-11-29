@@ -173,6 +173,43 @@ async fn a_question_gets_an_answer_and_no_new_version() {
     assert_eq!(turn_log[0]["model_calls"], 1);
 }
 
+/// The home page's box with typed words only (no tool, no article) starts a chat, with the
+/// configuration as deployed (`PREP_LEGACY_TURNS` off). It used to send `ask` and got a 400.
+#[tokio::test]
+async fn typed_words_alone_on_the_home_page_start_a_chat_that_answers() {
+    let app = test_app!();
+    let t = app.teacher("T-CHAT-HOME", "general").await;
+    let (s, v) = app
+        .post(
+            "/api/prep-sessions",
+            Some(&t),
+            json!({ "kind": "chat", "request": "怎麼教倒裝句比較不無聊？", "entry": "home" }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!(v["material"], Value::Null);
+    let id = v["id"].as_i64().unwrap();
+    let done = wait(&app, &t, id).await;
+    let turn = &done["turns"][0];
+    assert_eq!(turn["kind"], "chat");
+    assert_eq!(turn["status"], "done", "{turn}");
+    assert!(turn["result"]["answer"]
+        .as_str()
+        .unwrap()
+        .contains("測試用的回答"));
+    assert_eq!(turn["result"]["changes"], json!([]));
+    // A follow-up chip goes on in the same chat.
+    let next = chat(&app, &t, id, "再多一個").await;
+    assert_eq!(next["kind"], "chat");
+    assert_eq!(next["status"], "done", "{next}");
+    // 我的作品: a 問 Manna card, the question and then the start of the answer.
+    let (_, list) = app.get("/api/prep-sessions", Some(&t)).await;
+    let card = &list["sessions"][0];
+    assert_eq!(card["last_kind"], "chat");
+    let text = card["preview_text"].as_str().unwrap();
+    assert!(text.starts_with("再多一個\n這是測試用的回答"), "{text}");
+}
+
 #[tokio::test]
 async fn an_edit_writes_one_version_with_history_and_the_server_lists_the_changes() {
     let app = test_app!();

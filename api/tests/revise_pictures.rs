@@ -212,7 +212,7 @@ fn err_message(v: &Value) -> &str {
 #[tokio::test]
 async fn a_revise_turn_adds_and_redraws_pictures_with_its_text() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure(|_| {}));
+    let app = test_app!(common::with_legacy_turns(dir.configure(|_| {})));
     let t = app.teacher("T-RP-1", "general").await;
     let (session, ws) = session_with_worksheet(&app, &t).await;
     let before = worksheet(&app, &t, ws).await;
@@ -293,7 +293,7 @@ async fn a_revise_turn_adds_and_redraws_pictures_with_its_text() {
 #[tokio::test]
 async fn a_revise_turn_removes_a_picture_and_drops_invalid_actions() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure(|_| {}));
+    let app = test_app!(common::with_legacy_turns(dir.configure(|_| {})));
     let t = app.teacher("T-RP-2", "general").await;
     let (session, ws) = session_with_worksheet(&app, &t).await;
     let slots = slots_of(&worksheet(&app, &t, ws).await);
@@ -329,7 +329,7 @@ async fn a_revise_turn_removes_a_picture_and_drops_invalid_actions() {
 #[tokio::test]
 async fn too_many_picture_actions_are_trimmed_and_a_picture_only_revise_saves_a_version() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure(|_| {}));
+    let app = test_app!(common::with_legacy_turns(dir.configure(|_| {})));
     let t = app.teacher("T-RP-3", "general").await;
     let (session, ws) = session_with_worksheet(&app, &t).await;
     let before = worksheet(&app, &t, ws).await;
@@ -351,7 +351,7 @@ async fn too_many_picture_actions_are_trimmed_and_a_picture_only_revise_saves_a_
 #[tokio::test]
 async fn with_pictures_off_the_actions_are_skipped_and_said_so() {
     let dir = TempDir::new();
-    let app = test_app!(dir.storage_only());
+    let app = test_app!(common::with_legacy_turns(dir.storage_only()));
     let t = app.teacher("T-RP-4", "general").await;
     let (session, ws) = session_with_worksheet(&app, &t).await;
     let before = slots_of(&worksheet(&app, &t, ws).await).len();
@@ -382,7 +382,9 @@ async fn with_pictures_off_the_actions_are_skipped_and_said_so() {
 #[tokio::test]
 async fn a_redraw_beyond_the_cap_is_skipped_with_the_reason() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure(|c| c.max_regenerations = 0));
+    let app = test_app!(common::with_legacy_turns(
+        dir.configure(|c| c.max_regenerations = 0)
+    ));
     let t = app.teacher("T-RP-5", "general").await;
     let (session, ws) = session_with_worksheet(&app, &t).await;
     let turn = revise_turn(
@@ -724,7 +726,7 @@ async fn without_storage_an_upload_is_a_503() {
 #[tokio::test]
 async fn images_sent_with_a_revise_reach_the_model_and_are_kept_for_the_session() {
     let dir = TempDir::new();
-    let app = test_app!(dir.storage_only());
+    let app = test_app!(common::with_legacy_turns(dir.storage_only()));
     let t = app.teacher("T-RP-11", "general").await;
     let other = app.teacher("T-RP-11B", "general").await;
     let (session, ws) = session_with_worksheet(&app, &t).await;

@@ -719,7 +719,7 @@ async fn an_activity_downloads_as_its_teaching_flow() {
 
 #[tokio::test]
 async fn a_kit_makes_a_plan_and_a_tiered_worksheet_and_exports_them() {
-    let app = test_app!();
+    let app = test_app!(common::legacy_turns);
     let t = app.teacher("T-PB-5", "general").await;
     let other = app.teacher("T-PB-6", "general").await;
     let session = create(
@@ -1021,7 +1021,7 @@ fn item_levels(ws: &Value) -> Vec<Vec<(String, Value, Value)>> {
 
 #[tokio::test]
 async fn revise_keeps_the_tiers_of_a_tiered_worksheet() {
-    let app = test_app!();
+    let app = test_app!(common::legacy_turns);
     let t = app.teacher("T-PB-9", "general").await;
     let session = create(
         &app,

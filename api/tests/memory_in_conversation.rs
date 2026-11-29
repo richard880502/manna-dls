@@ -181,12 +181,13 @@ async fn extractions(app: &common::TestApp) -> i64 {
     .await
 }
 
-async fn start_ask(app: &common::TestApp, t: &str, request: &str) -> Value {
+/// A conversation started from the home page's box with typed words only (a chat turn).
+async fn start_chat(app: &common::TestApp, t: &str, request: &str) -> Value {
     let (s, v) = app
         .post(
             "/api/prep-sessions",
             Some(t),
-            json!({"kind": "ask", "request": request, "entry": "home"}),
+            json!({"kind": "chat", "request": request, "entry": "home"}),
         )
         .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
@@ -419,7 +420,7 @@ async fn a_lasting_preference_in_a_prep_message_becomes_a_suggestion_the_teacher
     let teacher = teacher_id(&app, "T-TURN").await;
     switch(&app, true).await;
     let typed = "之後題目都要附一題反思問題 自訂：每份學習單最後附一題反思問題。";
-    let session = start_ask(&app, &t, typed).await;
+    let session = start_chat(&app, &t, typed).await;
     let sid = session["id"].as_i64().unwrap();
     let turn_id = session["turns"][0]["id"].as_i64().unwrap();
     let c = wait_for_candidate(&app, &t, &format!("prep_session_id={sid}")).await;
@@ -540,7 +541,7 @@ async fn dismissing_and_editing_a_suggestion_are_recorded_and_an_expired_one_can
     let app = test_app!();
     let t = app.teacher("T-DISMISS", "general").await;
     switch(&app, true).await;
-    let session = start_ask(&app, &t, "之後 自訂：題目前面先放一小段情境短文。").await;
+    let session = start_chat(&app, &t, "之後 自訂：題目前面先放一小段情境短文。").await;
     let sid = session["id"].as_i64().unwrap();
     let c = wait_for_candidate(&app, &t, &format!("prep_session_id={sid}")).await;
     // 不用
@@ -578,7 +579,7 @@ async fn dismissing_and_editing_a_suggestion_are_recorded_and_an_expired_one_can
             .post(
                 &format!("/api/prep-sessions/{sid}/turns"),
                 Some(&t),
-                json!({"kind": "ask", "request": "之後 自訂：題目前面先放一小段情境短文。"}),
+                json!({"kind": "chat", "request": "之後 自訂：題目前面先放一小段情境短文。"}),
             )
             .await;
         assert_eq!(s, StatusCode::ACCEPTED, "{v}");
@@ -588,7 +589,7 @@ async fn dismissing_and_editing_a_suggestion_are_recorded_and_an_expired_one_can
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(extractions(&app).await, before);
     // 修改後記住: closed as an edit (a revise decision), the dialog then previews again.
-    let session = start_ask(
+    let session = start_chat(
         &app,
         &t,
         "之後 自訂：每份學習單附上字彙表。 FAKE_SCOPE_scaffold",
@@ -624,7 +625,7 @@ async fn dismissing_and_editing_a_suggestion_are_recorded_and_an_expired_one_can
     assert_eq!(s, StatusCode::CONFLICT);
     // A suggestion nobody answered expires: it is not listed, cannot be confirmed, and the
     // expiry is logged once as no response.
-    let session = start_ask(
+    let session = start_chat(
         &app,
         &t,
         "之後 自訂：作答說明都用中文。 FAKE_SCOPE_language",
@@ -668,7 +669,7 @@ async fn nothing_is_detected_with_the_switch_off_or_for_a_miss_and_a_one_time_re
     let app = test_app!();
     let t = app.teacher("T-OFF", "general").await;
     // Switch off (the default): not even the model is asked.
-    start_ask(&app, &t, "之後 自訂：題目前面先放一小段情境短文。").await;
+    start_chat(&app, &t, "之後 自訂：題目前面先放一小段情境短文。").await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(extractions(&app).await, 0);
     assert_eq!(
@@ -677,12 +678,12 @@ async fn nothing_is_detected_with_the_switch_off_or_for_a_miss_and_a_one_time_re
     );
     switch(&app, true).await;
     // No phrase of a lasting preference: the model is not asked.
-    start_ask(&app, &t, "這次改成三題").await;
-    start_ask(&app, &t, "第 2 題太難，請換簡單一點").await;
+    start_chat(&app, &t, "這次改成三題").await;
+    start_chat(&app, &t, "第 2 題太難，請換簡單一點").await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(extractions(&app).await, 0);
     // A lasting phrase about this one worksheet: asked, and refused as one-time.
-    start_ask(&app, &t, "這次都要三題 自訂：這份學習單只有三題。").await;
+    start_chat(&app, &t, "這次都要三題 自訂：這份學習單只有三題。").await;
     wait_for_detection(&app, 1).await;
     assert_eq!(extractions(&app).await, 1);
     assert_eq!(
@@ -697,7 +698,7 @@ async fn nothing_is_detected_with_the_switch_off_or_for_a_miss_and_a_one_time_re
     assert_eq!(verdict["verdict"], "not_persistent");
     assert_eq!(verdict["source"], "prep_turn");
     // Personal information typed in a conversation is refused too.
-    start_ask(&app, &t, "之後 FAKE_PII").await;
+    start_chat(&app, &t, "之後 FAKE_PII").await;
     wait_for_detection(&app, 2).await;
     assert_eq!(
         count(&app, "SELECT count(*) FROM memory_candidates").await,
@@ -705,7 +706,7 @@ async fn nothing_is_detected_with_the_switch_off_or_for_a_miss_and_a_one_time_re
     );
     // A habit the teacher already has is not offered again.
     remember(&app, &t, "題目前面先放一小段情境短文。").await;
-    start_ask(&app, &t, "之後 自訂：題目前面先放一小段情境短文。").await;
+    start_chat(&app, &t, "之後 自訂：題目前面先放一小段情境短文。").await;
     wait_for_detection(&app, 3).await;
     assert_eq!(
         count(
@@ -1324,8 +1325,8 @@ async fn model_free_text_in_kind_or_reason_is_never_stored_anywhere() {
         let (s, _) = preview_raw(&app, &t, text).await;
         assert_eq!(s, StatusCode::BAD_REQUEST, "{text}");
     }
-    start_ask(&app, &t, "之後 FAKE_FREE_TEXT").await;
-    start_ask(&app, &t, "之後 FAKE_LEAKY_REASON").await;
+    start_chat(&app, &t, "之後 FAKE_FREE_TEXT").await;
+    start_chat(&app, &t, "之後 FAKE_LEAKY_REASON").await;
     wait_for_detection(&app, 2).await;
     for term in ["王小明", "氣喘"] {
         for sql in [

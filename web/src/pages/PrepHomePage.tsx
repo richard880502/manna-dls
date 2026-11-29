@@ -219,9 +219,10 @@ function QuickBox() {
   const flow = useStartFlow(attachedKey);
   const { busy, setBusy, error, setError, ocrBusy, needMaterial, setNeedMaterial, drafts } = flow;
   const typed = text.trim();
-  // No tile and no tool word: an attached article makes the first tile's 完整學習單; text alone asks Manna.
-  const kind: StartKind | null = stepwise ? null : tool ? kindOf(tool) : material ? "worksheet" : typed ? "ask" : null;
-  const missing = needMaterial && material === null && kind !== null && kind !== "ask";
+  // No tile and no tool word: an attached article makes the first tile's 完整學習單; text alone asks
+  // Manna (a chat: no article needed).
+  const kind: StartKind | null = stepwise ? null : tool ? kindOf(tool) : material ? "worksheet" : typed ? "chat" : null;
+  const missing = needMaterial && material === null && kind !== null && kind !== "chat";
   /** 照我的學習單做 waits for a sample, then for the lesson text. */
   const slotsNeeded = !mimic ? null : sample === null ? QUICK_NEED_SAMPLE : material === null ? QUICK_NEED_LESSON_TEXT : null;
   const need = (mimic ? (needSlots ? slotsNeeded : null) : missing ? MATERIAL_REQUIRED : null) ?? ocrBusy;
@@ -244,11 +245,11 @@ function QuickBox() {
       setNeedSlots(true);
       return;
     }
-    if (kind !== "ask" && material === null) {
+    if (kind !== "chat" && material === null) {
       setNeedMaterial(true);
       return;
     }
-    if (kind === "ask" || material === null) {
+    if (kind === "chat" || material === null) {
       await create("", "");
       return;
     }
@@ -270,7 +271,7 @@ function QuickBox() {
   async function create(content: string, language: string) {
     if (kind === null) return;
     await flow.submit(async () => {
-      const request = typed || (kind === "ask" ? "" : TOOL_CHIP[kind]);
+      const request = typed || (kind === "chat" ? "" : TOOL_CHIP[kind]);
       const options = {
         ...objectiveOptions(content, language),
         ...(selection && material && "material_id" in material ? { paragraph_ids: selection } : {}),

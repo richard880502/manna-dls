@@ -58,7 +58,8 @@ const sessions = [
     preview_text: "暖身遊戲\n1. 看圖猜字\n2. 兩人一組",
     updated_at: "2026-11-12T09:00:00Z",
   }),
-  session({ id: 9, title: "環境保護", material: null, topic: "環境保護", last_kind: "ask", updated_at: "2026-11-01T09:00:00Z" }),
+  // 問 Manna: a chat, as the home page's typed words start one (an earlier ask counts too).
+  session({ id: 9, title: "環境保護", material: null, topic: "環境保護", last_kind: "chat", updated_at: "2026-11-01T09:00:00Z" }),
 ];
 const worksheets = [
   sheet(),

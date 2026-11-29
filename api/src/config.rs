@@ -405,8 +405,9 @@ impl Config {
             images: ImageConfig::disabled(),
             memory: crate::memory::graph::MemoryConfig::default(),
             internal_port: 0,
-            // The tests of the earlier ask and revise turns still make them.
-            prep_legacy_turns: true,
+            // As deployed: no new ask or revise turns. The tests of those earlier paths turn it
+            // on themselves (tests/common `legacy_turns`).
+            prep_legacy_turns: false,
         }
     }
 

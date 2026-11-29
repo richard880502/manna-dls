@@ -190,10 +190,10 @@ async fn the_list_carries_what_a_card_shows() {
         json!({ "kind": "activity", "material": material() }),
     )
     .await;
-    let ask = session(
+    let chat = session(
         &app,
         &t,
-        json!({ "kind": "ask", "request": "How do I open the lesson?", "material": material() }),
+        json!({ "kind": "chat", "request": "How do I open the lesson?", "material": material() }),
     )
     .await;
     let found = session(&app, &t, json!({ "kind": "resources", "topic": "rain" })).await;
@@ -236,7 +236,7 @@ async fn the_list_carries_what_a_card_shows() {
     assert!(text.chars().count() <= 200);
 
     // 問 Manna: the question, then the start of the answer.
-    let card = by_id(&ask["id"]);
+    let card = by_id(&chat["id"]);
     assert_eq!(card["preview_worksheet"], Value::Null);
     let text = card["preview_text"].as_str().unwrap();
     assert!(text.starts_with("How do I open the lesson?\n"), "{text}");

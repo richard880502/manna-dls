@@ -628,8 +628,8 @@ pub struct PreviewWorksheet {
 const PREVIEW_CHARS: usize = 200;
 
 /// The lines of a card's text preview from the last turn: an activity plan (the kit's too) is
-/// its title and the first steps; 問 Manna the question and the start of the answer; anything
-/// else the request.
+/// its title and the first steps; 問 Manna (a chat turn, or an earlier ask) the question and the
+/// start of the answer; anything else the request.
 fn preview_text(row: &SummaryRow) -> Option<String> {
     let mut lines: Vec<String> = Vec::new();
     match row.turn_kind.as_deref() {
@@ -641,7 +641,7 @@ fn preview_text(row: &SummaryRow) -> Option<String> {
                 }
             }
         }
-        Some("ask") => {
+        Some("ask" | "chat") => {
             lines.extend(row.turn_request.clone());
             lines.extend(row.answer_start.clone());
         }
