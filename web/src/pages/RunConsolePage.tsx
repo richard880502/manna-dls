@@ -19,7 +19,7 @@ import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { MetaList } from "../components/MetaList";
 
 /** The console re-reads the run this often while class is on (bookmarks from a paired phone). */
-export const RUN_POLL_MS = 20_000;
+const RUN_POLL_MS = 20_000;
 
 /**
  * 上課中 (the in-class console, docs/design/overhaul/console.html) for one open run. While class

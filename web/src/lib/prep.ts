@@ -30,14 +30,6 @@ export const ACTION_LABEL: Record<"worksheet" | "activity" | "assessment" | "res
   resources: "找教學資源",
 };
 
-export const ACTION_KINDS = ["worksheet", "activity", "assessment", "resources"] as const;
-export type ActionKind = (typeof ACTION_KINDS)[number];
-
-export const isActionKind = (kind: PrepKind): kind is ActionKind =>
-  (ACTION_KINDS as readonly string[]).includes(kind);
-
-export const OTHER_LABEL = "我想做別的…";
-
 /** What a session's last step was, as the list says it. */
 export const KIND_LABEL: Record<PrepKind, string> = {
   ...ACTION_LABEL,
@@ -60,9 +52,7 @@ export const NEXT_LABEL: Record<"comprehension" | "tiered" | "activity" | "kit" 
   resources: "找教學資源",
 };
 
-export const ASK_PLACEHOLDER = "說說你想做什麼，例如：幫我想三個這一課的暖身活動";
 export const REVISE_PLACEHOLDER = "針對上面產出的內容，你有什麼想修改的嗎？";
-export const FOLLOW_PLACEHOLDER = "還想問什麼？";
 export const WORKING_LINE = "Manna 正在處理…";
 /** A worksheet turn whose template (the teacher's own worksheet) is still being read. */
 export const READING_SAMPLE_LINE = "Manna 正在讀你的學習單設計…（約 20 秒）";

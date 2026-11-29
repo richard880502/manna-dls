@@ -154,17 +154,10 @@ export interface CreateClassRequest {
 export type UpdateClassRequest = Partial<CreateClassRequest>;
 
 /** effective_class_profile 取自哪裡 */
-export type ClassProfileSourceUsed = "lesson" | "class" | "unit" | "preference" | "none";
+export type ClassProfileSourceUsed = "class" | "unit" | "none";
 
 /** teacher = sent on create; previous_unit / preference = carried-over default; none = empty. */
 export type ClassProfileSource = "teacher" | "previous_unit" | "preference" | "none";
-
-/** GET /api/units/class-profile-default: what a new unit gets when no class_profile is sent. */
-export interface ClassProfileDefault {
-  class_profile: string;
-  source: Exclude<ClassProfileSource, "teacher">;
-  source_unit: { id: number; title: string } | null;
-}
 
 export interface CoreResponse {
   answer: string;
@@ -267,46 +260,7 @@ export interface CoreAssistOutput {
   text: string;
 }
 
-export interface PlanSuggestion {
-  title: string;
-  body: string;
-  activity_type: string | null;
-  icap_level: IcapLevel | null;
-  citations: string[];
-  duration_min: number | null;
-  support_note: string | null;
-  extension_note: string | null;
-}
-
-export interface PlanSuggestOutput {
-  kb_empty: boolean;
-  suggestions: PlanSuggestion[];
-}
-
-/** 教材優先：AI 從教材提出的候選學習重點；excerpt 逐字出自教師貼上的教材 */
-export interface MaterialCandidate {
-  big_idea: string;
-  rationale: string;
-  excerpt: string;
-}
-
-export interface MaterialFocusesOutput {
-  candidates: MaterialCandidate[];
-}
-
-export interface UnitMaterial {
-  id: number;
-  filename: string;
-  char_count: number;
-  created_at: string;
-}
-
 // ---- Request / response shapes for endpoints ----
-
-export interface Health {
-  ok: boolean;
-  db: boolean;
-}
 
 export interface AppConfig {
   demo_mode: boolean;
@@ -318,10 +272,6 @@ export interface AppConfig {
   uploads_enabled?: boolean;
   /** 社群（主持人的研究開關，預設關）；關閉時網頁不顯示任何與分享有關的東西。舊伺服器沒有這個鍵 */
   community_enabled?: boolean;
-}
-
-export interface LoginRequest {
-  code: string;
 }
 
 export interface LoginResponse {
@@ -381,15 +331,6 @@ export interface UnitDeleted {
 export interface LessonDeleted {
   ok: true;
   worksheets_deleted: number;
-}
-
-export interface CreateMaterialRequest {
-  text: string;
-  filename?: string;
-}
-
-export interface MaterialFocusesRequest {
-  material_id: number;
 }
 
 export interface AdminSettings {
@@ -518,39 +459,6 @@ export interface StepwiseLesson {
   next_step: number | null;
 }
 
-export interface SaveLessonVersionRequest {
-  objective: string;
-  steps: LessonStep[];
-}
-
-export interface CoreLinksRequest {
-  focus_ids: number[];
-}
-
-export interface CoreLinksResponse {
-  focus_ids: number[];
-}
-
-export interface SiopFeature {
-  id: number;
-  internal_id: string;
-  component: string;
-  summary: string;
-}
-
-export interface LessonSiopRequest {
-  siop_feature_ids: number[];
-}
-
-export interface LessonSiopResponse {
-  siop_feature_ids: number[];
-}
-
-export interface SuggestionsRequest {
-  request_note?: string;
-  class_id?: number;
-}
-
 export type DecisionKind = "adopt" | "revise" | "reject" | "answer" | "skip";
 export type DecisionReason =
   | "source_problem"
@@ -595,15 +503,6 @@ export interface ScaffoldEventRequest {
   action: ScaffoldAction;
   trigger?: string;
   dwell_ms?: number;
-}
-
-export interface TeacherCase {
-  case_code: string;
-  school_track: ItemTrack;
-  grade: string;
-  topic: string;
-  summary: string;
-  details: string;
 }
 
 export interface InviteRequest {
@@ -891,21 +790,6 @@ export interface CurriculumSearchResult {
   method: "keyword" | "hybrid";
   /** score：關鍵字分數（只靠語意找到的為 0）；similarity：與查詢的語意相似度（hybrid 才有） */
   items: { item: KnowledgeItem; score: number; title_score: number; similarity?: number }[];
-}
-
-export interface CurriculumByCodeResult {
-  track: SchoolTrack | "all";
-  items: KnowledgeItem[];
-  /** 查不到的代碼：不可自行補上條文 */
-  not_found: string[];
-}
-
-export interface VocabularyAnalyzeRequest {
-  text: string;
-  /** 1–6，預設 4 */
-  target_level?: number;
-  phrases?: string[];
-  list_version?: string;
 }
 
 export type VocabularyMatch =
@@ -2790,13 +2674,6 @@ export interface WsSnapshot {
   version_no: number;
   name: string;
   created_at: string;
-}
-
-/** 還原成這一版：寫成新的一版，舊的版本都還在 */
-export interface WsVersionRestored {
-  version_no: number;
-  from_version_no: number;
-  worksheet: WorksheetState;
 }
 
 /** 還原成這一版：寫成新的一版，舊的版本都還在 */

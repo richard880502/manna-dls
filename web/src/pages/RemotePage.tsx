@@ -9,7 +9,7 @@ import { useTapper } from "../lib/useTapper";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 
 const REMOTE_KEY = "manna_dls_remote";
-export const REMOTE_POLL_MS = 30_000;
+const REMOTE_POLL_MS = 30_000;
 
 export interface RemoteSession {
   token: string;

@@ -84,9 +84,9 @@ import { MetaList } from "../components/MetaList";
 
 const RECENT_SHOWN = 5;
 
-export const HOME_HEADING = "今天想準備什麼？";
-export const QUICK_PLACEHOLDER = "例如：B1 程度、8 題閱讀理解，記憶到評鑑都要有";
-export const MIMIC_PLACEHOLDER = "例如：照這份的樣式，題目少一點、加一題寫作";
+const HOME_HEADING = "今天想準備什麼？";
+const QUICK_PLACEHOLDER = "例如：B1 程度、8 題閱讀理解，記憶到評鑑都要有";
+const MIMIC_PLACEHOLDER = "例如：照這份的樣式，題目少一點、加一題寫作";
 
 /** The latest few conversations, quietly, under the tools. */
 function RecentSessions() {

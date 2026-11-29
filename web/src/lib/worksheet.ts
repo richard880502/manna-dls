@@ -104,23 +104,12 @@ export const SUPPORT_KIND_LABEL: Record<WsSupportKind, string> = {
   none: "不給支持",
 };
 
-/** The English heading printed above a version's support (the server's). */
-export const SUPPORT_KIND_HEADING: Record<WsSupportKind, string> = {
-  cloze: "Fill in the blanks",
-  word_bank: "Word bank",
-  sentence_frame: "Sentence frame",
-  sentence_starter: "Start like this",
-  none: "",
-};
-
 /** The forms each version may use. */
 export const SUPPORT_KINDS_FOR: Record<WsLevel, readonly WsSupportKind[]> = {
   basic: ["cloze", "word_bank", "sentence_frame"],
   standard: ["word_bank", "sentence_frame", "sentence_starter"],
   advanced: ["sentence_starter", "none"],
 };
-
-export const BLOCK_TITLES = ["素材類型", "學生任務", "作答方式", "產生設定"] as const;
 
 export const AUTO_FIELD_LABEL: Record<WsAutoField, string> = {
   material_types: "素材類型",

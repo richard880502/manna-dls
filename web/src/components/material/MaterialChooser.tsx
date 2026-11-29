@@ -31,8 +31,6 @@ export interface MaterialChoice {
   text: string;
 }
 
-export const emptyMaterialChoice = (): MaterialChoice => ({ way: "upload", picked: null, title: "", text: "" });
-
 /** The request fields for a choice: a library id, or pasted text; null while nothing is chosen. */
 export function materialFields(
   choice: MaterialChoice,
@@ -41,13 +39,6 @@ export function materialFields(
     return choice.text.trim() ? { material: { title: choice.title.trim(), text: choice.text } } : null;
   }
   return choice.picked ? { material_id: choice.picked.id } : null;
-}
-
-/** What to say when the teacher goes on without a material. */
-export function missingMaterialLine(choice: MaterialChoice): string {
-  if (choice.way === "upload") return "請先上傳教材檔案。";
-  if (choice.way === "library") return "請先從教材庫選一份教材。";
-  return "請貼上教材文字。";
 }
 
 /**

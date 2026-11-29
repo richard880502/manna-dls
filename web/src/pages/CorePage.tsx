@@ -38,7 +38,7 @@ const ROUTE_CORE_NOTES: Record<PrepRoute, string> = {
   activity: "活動優先：可以先在課例寫活動，連結單元想法的重點後再回來補寫這裡。",
 };
 
-export const AUTOSAVE_DELAY_MS = 1500;
+const AUTOSAVE_DELAY_MS = 1500;
 
 type SaveStatus = "idle" | "saving" | "saved" | "error";
 type VersionMeta = Pick<CoreVersion, "id" | "version_no" | "completed_at" | "phase">;

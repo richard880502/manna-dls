@@ -407,7 +407,6 @@ describe("class page", () => {
       "POST /api/units": (call: MockCall) => unitWith({ id: 4, ...(call.body as { title: string }), classes: [classRef(class3)] }),
       "GET /api/units/4": unitWith({ id: 4, title: "L5 分詞構句", lesson_count: 0, classes: [classRef(class3)] }),
       "GET /api/units/4/lessons": [],
-      "GET /api/units/4/materials": [],
     };
   }
 
@@ -609,7 +608,6 @@ describe("備課庫", () => {
       "POST /api/units": created,
       "GET /api/units/4": created,
       "GET /api/units/4/lessons": [],
-      "GET /api/units/4/materials": [],
     });
     const user = userEvent.setup();
     renderApp("/units");
@@ -657,7 +655,6 @@ describe("備課庫", () => {
       "GET /api/units": [shared],
       "GET /api/units/1": shared,
       "GET /api/units/1/lessons": [],
-      "GET /api/units/1/materials": [],
       "GET /api/classes": [class3, class7],
     });
     const user = userEvent.setup();
@@ -703,7 +700,6 @@ describe("the class is context, never a field", () => {
       ...baseRoutes(),
       "GET /api/units/1": onlyClass3,
       "GET /api/units/1/lessons": [],
-      "GET /api/units/1/materials": [],
     });
     renderApp("/units/1");
     expect(await screen.findByRole("heading", { name: "L3 倒裝句", level: 1 })).toBeInTheDocument();
