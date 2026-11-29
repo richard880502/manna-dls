@@ -243,7 +243,7 @@ async fn an_assessment_has_its_own_title_and_settings() {
 
 #[tokio::test]
 async fn a_long_material_is_not_refused_and_nothing_is_dropped() {
-    let app = test_app!();
+    let app = test_app!(common::legacy_turns);
     let t = app.teacher("T-PREP-3", "general").await;
     // More paragraphs than one lesson: no 40-paragraph refusal any more.
     let long: Vec<String> = (1..=45)
@@ -817,7 +817,7 @@ async fn resources_list_curriculum_and_own_materials_without_a_model() {
 
 #[tokio::test]
 async fn a_question_gets_a_plain_answer_with_the_conversation_so_far() {
-    let app = test_app!();
+    let app = test_app!(common::legacy_turns);
     let t = app.teacher("T-PREP-7", "general").await;
     let session = create(
         &app,
@@ -896,7 +896,7 @@ async fn worksheet_session(app: &common::TestApp, t: &str) -> (i64, i64, Value) 
 
 #[tokio::test]
 async fn the_bottom_bar_revises_the_worksheet_in_one_version() {
-    let app = test_app!();
+    let app = test_app!(common::legacy_turns);
     let t = app.teacher("T-PREP-8", "general").await;
     let (id, ws_id, _) = worksheet_session(&app, &t).await;
     let (_, before) = app.get(&format!("/api/worksheets/{ws_id}"), Some(&t)).await;
@@ -985,7 +985,7 @@ async fn the_bottom_bar_revises_the_worksheet_in_one_version() {
 
 #[tokio::test]
 async fn a_revision_that_fails_its_checks_changes_nothing() {
-    let app = test_app!();
+    let app = test_app!(common::legacy_turns);
     let t = app.teacher("T-PREP-9", "general").await;
     let (id, ws_id, _) = worksheet_session(&app, &t).await;
     let (_, before) = app.get(&format!("/api/worksheets/{ws_id}"), Some(&t)).await;
@@ -1034,7 +1034,7 @@ async fn first_block_with_items(app: &common::TestApp, t: &str, ws_id: i64) -> V
 
 #[tokio::test]
 async fn a_revision_sees_the_conversation_as_far_as_an_ask_does() {
-    let app = test_app!();
+    let app = test_app!(common::legacy_turns);
     let t = app.teacher("T-PREP-RC", "general").await;
     let (id, ws_id, _) = worksheet_session(&app, &t).await;
     let (s, v) = post_turn(
@@ -1093,7 +1093,7 @@ async fn a_revision_sees_the_conversation_as_far_as_an_ask_does() {
 
 #[tokio::test]
 async fn a_revision_can_place_a_table_organiser_with_headings_and_row_labels() {
-    let app = test_app!();
+    let app = test_app!(common::legacy_turns);
     let t = app.teacher("T-PREP-RT", "general").await;
     let (id, ws_id, _) = worksheet_session(&app, &t).await;
     let before = first_block_with_items(&app, &t, ws_id).await;
@@ -1127,7 +1127,7 @@ async fn a_revision_can_place_a_table_organiser_with_headings_and_row_labels() {
 
 #[tokio::test]
 async fn a_revised_table_is_checked_like_a_generated_one() {
-    let app = test_app!();
+    let app = test_app!(common::legacy_turns);
     let t = app.teacher("T-PREP-RV", "general").await;
     let (id, ws_id, _) = worksheet_session(&app, &t).await;
     let before = first_block_with_items(&app, &t, ws_id).await;
@@ -1196,7 +1196,7 @@ async fn the_revise_prompt_gets_the_conversation_and_the_table_rules() {
 
 #[tokio::test]
 async fn needs_rules_are_enforced() {
-    let app = test_app!();
+    let app = test_app!(common::legacy_turns);
     let t = app.teacher("T-PREP-10", "general").await;
     let bad = |body: Value| {
         let app = &app;
@@ -1294,7 +1294,7 @@ async fn needs_rules_are_enforced() {
 
 #[tokio::test]
 async fn one_turn_runs_at_a_time() {
-    let app = test_app!();
+    let app = test_app!(common::legacy_turns);
     let t = app.teacher("T-PREP-11", "general").await;
     let session = create(
         &app,
@@ -1467,7 +1467,7 @@ async fn patch_changes_the_context_and_the_list_is_newest_first() {
 
 #[tokio::test]
 async fn deleting_a_session_hides_it_with_its_worksheets() {
-    let app = test_app!();
+    let app = test_app!(common::legacy_turns);
     let t = app.teacher("T-PREP-16", "general").await;
     let (id, ws_id, _) = worksheet_session(&app, &t).await;
     // A worksheet made elsewhere stays.

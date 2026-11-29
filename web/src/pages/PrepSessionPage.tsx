@@ -694,7 +694,7 @@ function PrepSessionView({ id }: { id: number }) {
           result={answer}
           interactionId={turn.interaction_id}
           disabled={locked}
-          onFollowUp={(q) => void send({ kind: "ask", request: q })}
+          onFollowUp={(q) => void send({ kind: "chat", request: q })}
         />
       );
     }

@@ -460,12 +460,12 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
     });
   });
 
-  it("text without a material asks Manna; Shift+Enter is a new line and composing text never sends", async () => {
+  it("text without a material asks Manna in a chat; Shift+Enter is a new line and composing text never sends", async () => {
     signIn();
     const api = mockApi({
       ...baseRoutes(),
-      [`POST ${SESSIONS}`]: session([turn("ask", { status: "running" })]),
-      [`GET ${S7}`]: session([turn("ask", { status: "running" })]),
+      [`POST ${SESSIONS}`]: session([turn("chat", { status: "running" })]),
+      [`GET ${S7}`]: session([turn("chat", { status: "running" })]),
     });
     const user = userEvent.setup();
     const { router } = renderApp("/");
@@ -484,7 +484,8 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
     expect(pressed()).toEqual([]);
     await user.click(screen.getByRole("button", { name: "送出" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/prep/7"));
-    expect(api.lastBody("POST", SESSIONS)).toEqual({ entry: "home", kind: "ask", request: "怎麼教倒裝句比較不無聊？" });
+    // A chat, never `ask` (the server no longer makes ask turns); no article is needed.
+    expect(api.lastBody("POST", SESSIONS)).toEqual({ entry: "home", kind: "chat", request: "怎麼教倒裝句比較不無聊？" });
   });
 
   it("typed words pick a chip until the teacher picks one herself; the chips are single-select", async () => {
@@ -956,7 +957,7 @@ describe("備課對話 (session page)", () => {
     expect(await navigator.clipboard.readText()).toBe("1. 學生能說出林太太設置傘架的原因（5-IV-2）\n2. 學生能用課文句型寫出兩句話");
   });
 
-  it("a follow-up chip asks again, and the next-step chips send their kind", async () => {
+  it("a follow-up chip of an earlier answer continues as a chat, and the next-step chips send their kind", async () => {
     signIn();
     const askTurn = turn("ask", {
       request: "怎麼開場？",
@@ -975,7 +976,7 @@ describe("備課對話 (session page)", () => {
     renderApp("/prep/7");
     await user.click(await screen.findByRole("button", { name: "給我一段英文開場白" }));
     await waitFor(() => expect(api.callsTo("POST", `${S7}/turns`)).toHaveLength(1));
-    expect(api.lastBody("POST", `${S7}/turns`)).toEqual({ kind: "ask", request: "給我一段英文開場白" });
+    expect(api.lastBody("POST", `${S7}/turns`)).toEqual({ kind: "chat", request: "給我一段英文開場白" });
 
     expect(screen.getByText("接下來可以：")).toBeInTheDocument();
     const next = within(screen.getByRole("group", { name: "接下來可以" }));

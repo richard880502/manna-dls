@@ -29,7 +29,8 @@ const filterOfKind = (kind: PrepKind | null): Filter | null => {
   if (kind === null) return null;
   if (WORKSHEET_KINDS.includes(kind)) return "worksheet";
   if (kind === "activity") return "activity";
-  if (kind === "ask") return "ask";
+  // 問 Manna: a chat (what the home page's typed words start now), or an earlier ask.
+  if (kind === "ask" || kind === "chat") return "ask";
   return null;
 };
 

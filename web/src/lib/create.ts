@@ -179,10 +179,10 @@ export function toolFromWords(text: string): Tool | null {
 }
 
 /**
- * The kinds a session can start with from these pages. The server's PrepKind gains comprehension,
- * tiered and kit (agent D adds them to the shared types); until then the body is widened here.
+ * The kinds a session can start with from these pages: a tool's kind, or `chat` (the home page's
+ * typed words with no tool and no article: 問 Manna). The server no longer makes `ask` turns.
  */
-export type StartKind = KindTool | "ask";
+export type StartKind = KindTool | "chat";
 export type StartRequest = Omit<CreatePrepSessionRequest, "kind"> & { kind: StartKind };
 
 export const asCreateRequest = (body: StartRequest): CreatePrepSessionRequest =>
