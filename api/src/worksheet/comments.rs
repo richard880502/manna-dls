@@ -26,7 +26,6 @@ pub const MAX_QUOTE_CHARS: usize = 500;
 pub const MAX_COMMENTS_PER_WORKSHEET: i64 = 500;
 
 pub const STATUS_OPEN: &str = "open";
-pub const STATUS_APPLIED: &str = "applied";
 pub const STATUS_DISMISSED: &str = "dismissed";
 
 /// What a note is attached to.

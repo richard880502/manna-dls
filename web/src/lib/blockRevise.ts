@@ -3,7 +3,6 @@ import type {
   WsCommentField,
   WsCommentStatus,
   WsProposal,
-  WsProposalStatus,
 } from "../api/types";
 
 /** How often a running block revision is asked for. Tests shorten it. */
@@ -17,15 +16,6 @@ export const COMMENT_STATUS_LABEL: Record<WsCommentStatus, string> = {
   open: "待處理",
   applied: "已依此修改",
   dismissed: "已略過",
-};
-
-export const PROPOSAL_STATUS_LABEL: Record<WsProposalStatus, string> = {
-  running: "Manna 正在改這一區…",
-  proposed: "Manna 的修改建議",
-  accepted: "已採用",
-  rejected: "已放棄",
-  stale: "這個修改沒有套用",
-  failed: "這次沒有改成",
 };
 
 export const REVISE_PLACEHOLDER = "想怎麼改這一區？例如：第 2 題太難，改簡單一點";
@@ -74,15 +64,4 @@ export interface SheetSelection {
   end?: number;
   /** The selected text (always set). */
   quote: string;
-}
-
-/** 「第 6 題」「標題」… for a selection, before it is saved. */
-export function placeOfSelection(s: SheetSelection, numberOf?: NumberOf): string {
-  return placeOf(
-    {
-      field: s.field,
-      anchor: { status: "ok", block_id: s.block_id, item_id: s.item_id ?? null, start: null, end: null },
-    },
-    numberOf,
-  );
 }

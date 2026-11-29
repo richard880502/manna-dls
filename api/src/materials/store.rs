@@ -1178,18 +1178,6 @@ pub async fn unlink<'e, E: sqlx::PgExecutor<'e>>(
     Ok(())
 }
 
-/// The ids of the materials a worksheet (or lesson) uses, oldest link first.
-pub async fn linked_ids(db: &PgPool, target: LinkTarget) -> sqlx::Result<Vec<i64>> {
-    let (kind, id) = target.parts();
-    sqlx::query_scalar(
-        "SELECT material_id FROM material_links WHERE target_kind = $1 AND target_id = $2 ORDER BY id",
-    )
-    .bind(kind)
-    .bind(id)
-    .fetch_all(db)
-    .await
-}
-
 /// Whether anything other than `except` uses the material.
 pub async fn used_elsewhere(
     tx: &mut Transaction<'_, Postgres>,

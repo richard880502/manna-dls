@@ -28,7 +28,7 @@ use super::checks::{
 };
 use super::schemas::{
     self, RawBlock, RawExit, RawExitItem, RawScaffoldSet, RawScaffolds, RawTasks, RawWarmup,
-    TARGET_WARMUP, TIER_CORE,
+    TARGET_WARMUP,
 };
 use super::store::{self, Worksheet};
 use super::{
@@ -2880,15 +2880,6 @@ async fn replace_block(
     )
     .await?;
     Ok(())
-}
-
-/// Number of core items in a list of raw blocks (used by tests and logging).
-pub fn core_items(blocks: &[RawBlock]) -> usize {
-    blocks
-        .iter()
-        .flat_map(|b| &b.items)
-        .filter(|i| i.tier == TIER_CORE)
-        .count()
 }
 
 #[cfg(test)]

@@ -9,22 +9,14 @@ import type {
 
 /** Server-side limits (400 otherwise); mirrored in the UI. */
 export const CLASS_PROFILE_MAX_CHARS = 2000;
-export const MY_EXAMPLE_MAX_CHARS = 50000;
 
-export const PREP_ROUTES: readonly PrepRoute[] = ["goal", "material", "student", "activity"];
+const PREP_ROUTES: readonly PrepRoute[] = ["goal", "material", "student", "activity"];
 
 export const PREP_ROUTE_LABELS: Record<PrepRoute, string> = {
   goal: "目標優先",
   material: "教材優先",
   student: "學生優先",
   activity: "活動優先",
-};
-
-export const PREP_ROUTE_DESCRIPTIONS: Record<PrepRoute, string> = {
-  goal: "先寫單元想法的學習目標（Q1–Q3），再寫課例教案與看 Manna 的建議。",
-  material: "先貼上課文或教材，請 Manna 從教材提出候選學習重點，再寫單元想法與教案。",
-  student: "先寫班級特性與學生卡點，再寫單元想法 Q5、Q6，然後設計教案活動。",
-  activity: "先寫活動點子與教案步驟，再回頭連結並補寫單元想法。",
 };
 
 /** CoRe questions emphasised first by a route (the other questions stay visible and editable). */
@@ -35,7 +27,7 @@ export const ROUTE_CORE_HIGHLIGHTS: Record<PrepRoute, readonly string[]> = {
   activity: [],
 };
 
-export const PREFERENCE_KEYS: Record<PreferenceQuestionId, keyof PreferenceAnswers> = {
+const PREFERENCE_KEYS: Record<PreferenceQuestionId, keyof PreferenceAnswers> = {
   P1: "experience",
   P2: "start_from",
   P3: "hardest",
@@ -44,7 +36,7 @@ export const PREFERENCE_KEYS: Record<PreferenceQuestionId, keyof PreferenceAnswe
   P6: "class_profile",
 };
 
-export const PREFERENCE_QUESTION_IDS: readonly PreferenceQuestionId[] = ["P1", "P2", "P3", "P4", "P5", "P6"];
+const PREFERENCE_QUESTION_IDS: readonly PreferenceQuestionId[] = ["P1", "P2", "P3", "P4", "P5", "P6"];
 
 /** Used only if GET /api/preferences/questions fails; the server copy is authoritative (versioned in the back office). */
 export const FALLBACK_PREFERENCE_QUESTIONS: PreferenceQuestion[] = [
@@ -109,17 +101,6 @@ export const PREFERENCE_SOURCE_LABELS: Record<Preferences["source"], string> = {
   onboarding: "初次使用設定",
   settings: "我的備課偏好",
 };
-
-export function emptyAnswers(): PreferenceAnswers {
-  return {
-    experience: null,
-    start_from: null,
-    hardest: [],
-    ai_experience: null,
-    detail: null,
-    class_profile: "",
-  };
-}
 
 /** Normalises answers from the server: known keys only (the API rejects unknown keys), missing fields → defaults. */
 export function answersFrom(prefs: Preferences | null | undefined): PreferenceAnswers {

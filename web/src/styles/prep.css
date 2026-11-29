@@ -67,41 +67,7 @@
   margin-top: 0;
 }
 
-/* ================= home: one input bar ================= */
-.prep-home-head h1 {
-  font-size: var(--text-3xl);
-}
-
-.prep-bar-card {
-  margin-top: var(--space-lg);
-  padding: 0 var(--card-pad) var(--card-pad);
-  border: var(--rule-hair) solid var(--color-rule-strong);
-  border-radius: var(--radius-card);
-  background: var(--color-field);
-}
-
-.prep-tabs {
-  margin-bottom: var(--space-md);
-}
-
-.prep-panel,
-.prep-ask,
-.prep-other,
-.prep-topic,
-.prep-ask-material {
-  display: grid;
-  gap: var(--space-sm);
-  min-width: 0;
-}
-
-.prep-privacy {
-  margin: 0;
-}
-
-.prep-ask textarea {
-  min-height: 6rem;
-}
-
+/* ================= context pills and action chips ================= */
 /* Optional context: 班級, 照我的版型 (a pill that holds a select). */
 .prep-context {
   display: flex;

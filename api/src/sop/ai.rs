@@ -637,14 +637,7 @@ pub async fn run_queued(
     .find(|k| k.as_str() == row.kind)
     .ok_or_else(|| AppError::Internal(anyhow::anyhow!("SOP job {job_id} has kind {}", row.kind)))?;
     let lesson = owned_lesson(db, row.lesson_id, teacher_id).await?;
-    let profile = resolved_profile(
-        db,
-        teacher_id,
-        class_id,
-        &lesson.class_description,
-        &lesson.unit_class_profile,
-    )
-    .await?;
+    let profile = resolved_profile(db, teacher_id, class_id, &lesson.unit_class_profile).await?;
     let version_id = row
         .sop_version_id
         .ok_or_else(|| AppError::Internal(anyhow::anyhow!("SOP job {job_id} has no version")))?;

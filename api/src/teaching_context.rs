@@ -43,21 +43,6 @@ pub struct LessonRef {
     pub my_example: String,
 }
 
-impl LessonRef {
-    pub fn effective_class_profile(&self) -> String {
-        effective_class_profile(&self.class_description, &self.unit_class_profile)
-    }
-}
-
-/// The lesson's class description when it has one, otherwise the unit's class profile.
-pub fn effective_class_profile(class_description: &str, unit_class_profile: &str) -> String {
-    if class_description.trim().is_empty() {
-        unit_class_profile.trim().to_string()
-    } else {
-        class_description.trim().to_string()
-    }
-}
-
 pub async fn owned_lesson(
     db: impl sqlx::PgExecutor<'_>,
     lesson_id: i64,
@@ -115,24 +100,18 @@ pub async fn class_context(
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ProfileSource {
-    /// The lesson's own class description (覆寫).
-    Lesson,
     /// The profile of the class the teacher is working in.
     Class,
     /// The unit's legacy class profile.
     Unit,
-    /// The preference answer P6 (only in a class context).
-    Preference,
     None,
 }
 
 impl ProfileSource {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Lesson => "lesson",
             Self::Class => "class",
             Self::Unit => "unit",
-            Self::Preference => "preference",
             Self::None => "none",
         }
     }
@@ -155,9 +134,7 @@ impl ResolvedProfile {
         };
         match self.source {
             ProfileSource::Class => format!("班級特性（{}）", class.name),
-            ProfileSource::Lesson => "班級特性（本課覆寫）".to_string(),
             ProfileSource::Unit => "班級特性（單元設定）".to_string(),
-            ProfileSource::Preference => "班級特性（備課偏好）".to_string(),
             ProfileSource::None => "班級特性".to_string(),
         }
     }
@@ -175,15 +152,9 @@ impl ResolvedProfile {
 /// in a class context (`class` is Some).
 ///
 /// A lesson-level override and preference answer P6 used to come first and last. Teachers can no
-/// longer see or edit either (班級特性 lives on the class page only), so they are ignored: the
-/// AI must not read a profile the teacher cannot see. Their stored values are kept, and the
-/// parameters stay so callers do not change.
-pub fn resolve_class_profile(
-    _lesson_description: &str,
-    class: Option<&ClassRef>,
-    unit_profile: &str,
-    _preference_profile: &str,
-) -> ResolvedProfile {
+/// longer see or edit either (班級特性 lives on the class page only), so neither is read: the AI
+/// must not read a profile the teacher cannot see. Their stored values are kept.
+pub fn resolve_class_profile(class: Option<&ClassRef>, unit_profile: &str) -> ResolvedProfile {
     let candidates = [
         (
             ProfileSource::Class,
@@ -209,16 +180,10 @@ pub async fn resolved_profile(
     db: &PgPool,
     teacher_id: i64,
     class_id: Option<i64>,
-    lesson_description: &str,
     unit_profile: &str,
 ) -> AppResult<ResolvedProfile> {
     let class = class_context(db, class_id, teacher_id).await?;
-    Ok(resolve_class_profile(
-        lesson_description,
-        class.as_ref(),
-        unit_profile,
-        "",
-    ))
+    Ok(resolve_class_profile(class.as_ref(), unit_profile))
 }
 
 pub fn track_label(track: &str) -> &'static str {
@@ -234,16 +199,6 @@ pub fn track_label(track: &str) -> &'static str {
 mod tests {
     use super::*;
 
-    #[test]
-    fn effective_class_profile_prefers_the_lesson() {
-        assert_eq!(effective_class_profile("  ", "高二普通班"), "高二普通班");
-        assert_eq!(
-            effective_class_profile("今天只有半班", "高二普通班"),
-            "今天只有半班"
-        );
-        assert_eq!(effective_class_profile("", ""), "");
-    }
-
     fn class(profile: &str) -> ClassRef {
         ClassRef {
             id: 3,
@@ -256,30 +211,28 @@ mod tests {
     #[test]
     fn class_profile_precedence() {
         let c = class("三班：活潑");
-        // An old lesson override no longer wins.
-        let r = resolve_class_profile("今天半班", Some(&c), "單元舊描述", "問卷");
+        let r = resolve_class_profile(Some(&c), "單元舊描述");
         assert_eq!(
             (r.source, r.text.as_str()),
             (ProfileSource::Class, "三班：活潑")
         );
         assert_eq!(r.context_label(), "班級特性（高一 3 班）");
         let empty = class("  ");
-        let r = resolve_class_profile("", Some(&empty), "單元舊描述", "問卷");
+        let r = resolve_class_profile(Some(&empty), "單元舊描述");
         assert_eq!(r.source, ProfileSource::Unit);
-        // P6 is no longer a fallback.
-        let r = resolve_class_profile("", Some(&empty), "", " 問卷 ");
+        let r = resolve_class_profile(Some(&empty), "");
         assert_eq!(r.source, ProfileSource::None);
     }
 
     #[test]
-    fn without_a_class_context_the_profile_is_lesson_then_unit_only() {
-        let r = resolve_class_profile("", None, "單元舊描述", "問卷");
+    fn without_a_class_context_the_profile_is_the_unit_only() {
+        let r = resolve_class_profile(None, "單元舊描述");
         assert_eq!(
             (r.source, r.text.as_str()),
             (ProfileSource::Unit, "單元舊描述")
         );
         assert_eq!(r.context_label(), "班級特性");
-        let r = resolve_class_profile("", None, "", "問卷");
+        let r = resolve_class_profile(None, "");
         assert_eq!((r.source, r.text.as_str()), (ProfileSource::None, ""));
     }
 }

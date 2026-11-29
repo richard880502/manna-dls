@@ -96,8 +96,6 @@ function routes(sop: SopState = sopState(), extra: Record<string, unknown> = {})
     ...baseRoutes(),
     "GET /api/lessons/7": lessonDetail({ latest_version: null, versions_count: 0 }),
     "GET /api/units/1/core": { id: 1, unit_id: 1, focuses: [] },
-    "GET /api/siop": [],
-    "GET /api/teacher-cases": [],
     "GET /api/lessons/7/runs": [],
     "POST /api/lessons/7/runs": run,
     "GET /api/runs/9": runDetail,

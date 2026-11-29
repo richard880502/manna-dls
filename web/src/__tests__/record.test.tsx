@@ -593,8 +593,6 @@ describe("課後補寫 never drops an unsaved bookmark choice (R2c, regression f
       [`PUT ${REVIEW_1}`]: reviewed,
       "GET /api/lessons/7": lessonDetail(),
       "GET /api/units/1/core": { id: 1, unit_id: 1, phase: "pre", version_no: 1, completed_at: null, saw_ai_assist: false, focuses: [] },
-      "GET /api/siop": [],
-      "GET /api/teacher-cases": [],
       "GET /api/lessons/7/runs": [],
     });
     const user = userEvent.setup();

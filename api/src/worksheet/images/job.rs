@@ -20,8 +20,7 @@ use serde_json::json;
 use super::client::{ImageError, ImageReply, MODERATION, OUTPUT_COMPRESSION, OUTPUT_FORMAT};
 use super::{
     failure_of, find_slot, normalize_blocking, picture_prompt, safety_identifier, storage_key,
-    style, MIME, MODULE, MSG_JOB_GONE, MSG_JOB_INTERNAL, MSG_JOB_NO_STORAGE, MSG_JOB_STORE_FAILED,
-    SCAFFOLD,
+    style, MIME, MODULE, MSG_GONE, MSG_INTERNAL, MSG_NO_STORAGE, MSG_STORE_FAILED, SCAFFOLD,
 };
 use crate::ai::pipeline::{finish_interaction, insert_interaction, Finish, InteractionMeta, Links};
 use crate::audit::{log_usage, scaffold_id};
@@ -44,16 +43,7 @@ pub fn spawn(state: &AppState, image_id: i64, run: DateTime<Utc>) {
             .await
             .is_err();
         if failed {
-            if let Err(e) = close(
-                &state,
-                image_id,
-                run,
-                "failed",
-                "internal",
-                MSG_JOB_INTERNAL,
-            )
-            .await
-            {
+            if let Err(e) = close(&state, image_id, run, "failed", "internal", MSG_INTERNAL).await {
                 tracing::error!(image_id, error = %e, "could not close the picture row");
             }
         }
@@ -121,14 +111,14 @@ async fn run_job(state: &AppState, id: i64, run: DateTime<Utc>) -> AppResult<()>
         return Ok(());
     }
     let Some(storage) = state.storage.clone() else {
-        close(state, id, run, "failed", "storage", MSG_JOB_NO_STORAGE).await?;
+        close(state, id, run, "failed", "storage", MSG_NO_STORAGE).await?;
         return Ok(());
     };
     // The slot as it is now: a block regenerated meanwhile has new slots, and this one is not
     // worth paying for any more.
     let latest = super::super::store::latest(db, row.worksheet_id).await?;
     let Some((_, slot)) = find_slot(&latest.content, &row.slot_id) else {
-        close(state, id, run, "skipped", "gone", MSG_JOB_GONE).await?;
+        close(state, id, run, "skipped", "gone", MSG_GONE).await?;
         return Ok(());
     };
     let slot = slot.clone();
@@ -230,7 +220,7 @@ async fn run_job(state: &AppState, id: i64, run: DateTime<Utc>) -> AppResult<()>
     let key = storage_key(row.worksheet_id, id);
     if let Err(e) = storage.put(&key, MIME, picture.bytes.clone().into()).await {
         tracing::error!(image_id = id, error = %e, "storing a worksheet picture failed");
-        close(state, id, run, "failed", "storage", MSG_JOB_STORE_FAILED).await?;
+        close(state, id, run, "failed", "storage", MSG_STORE_FAILED).await?;
         return Ok(());
     }
     let stored = sqlx::query(&format!(

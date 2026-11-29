@@ -1154,7 +1154,6 @@ pub enum Line {
     Heading(String),
     /// A bold lead-in followed by text: 「卡住了怎麼辦：…」.
     Labelled(String, String),
-    Text(String),
     /// A numbered line with a hanging indent.
     Numbered(usize, String),
     /// Indented italic text (classroom English).
@@ -1223,13 +1222,6 @@ fn line_xml(l: &Line) -> String {
             &ParaStyle {
                 before: 40,
                 after: 40,
-                ..ParaStyle::default()
-            },
-        ),
-        Line::Text(t) => para(
-            &[run(t, RunStyle::default())],
-            &ParaStyle {
-                after: 60,
                 ..ParaStyle::default()
             },
         ),

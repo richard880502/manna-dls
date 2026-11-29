@@ -2648,11 +2648,6 @@ pub fn evaluate_exit_items(
     t.finish(output)
 }
 
-/// Whether `target` is the warm-up's scaffold target.
-pub fn is_warmup_target(target: &str) -> bool {
-    target == TARGET_WARMUP
-}
-
 // ---------------------------------------------------------------- a block made from a template
 
 /// One block generated from a template section (instructions may be Chinese: the template's

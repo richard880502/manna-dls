@@ -3,16 +3,6 @@
    are Manna's (gold) while it reads a worksheet. */
 
 /* ================= 教材: 我的學習單版型 ================= */
-.templates-section {
-  margin-top: var(--space-section);
-  padding-top: var(--space-lg);
-  border-top: var(--rule-hair) solid var(--color-rule-strong);
-}
-
-.templates-section .lead {
-  margin-top: var(--space-2xs);
-}
-
 .template-add {
   margin-top: var(--space-sm);
 }

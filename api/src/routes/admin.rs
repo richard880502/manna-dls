@@ -582,19 +582,6 @@ pub const CASE_COLUMNS: [&str; 7] = [
     "approved",
 ];
 
-/// Optional columns of the knowledge CSV (curriculum metadata). A CSV without them imports as
-/// before; `source_sha256` (SHA-256 of the source document) falls back to the CSV's own hash.
-pub const KNOWLEDGE_OPTIONAL_COLUMNS: [&str; 9] = [
-    "official_code",
-    "item_kind",
-    "strand",
-    "strand_name",
-    "stage",
-    "subject",
-    "advanced",
-    "recurring",
-    "source_sha256",
-];
 pub const VOCABULARY_COLUMNS: [&str; 10] = [
     "word",
     "headword",

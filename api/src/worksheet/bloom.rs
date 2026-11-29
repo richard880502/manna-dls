@@ -304,7 +304,6 @@ pub const DEFAULT_TIERED_COUNT: usize = 6;
 pub const QUESTION_COUNT_RANGE: std::ops::RangeInclusive<i32> = 3..=30;
 /// Most questions of one level in `bloom_counts`.
 pub const MAX_LEVEL_COUNT: i32 = 12;
-pub const MAX_OBJECTIVE_CHARS: usize = 300;
 
 /// Keeps the levels in Bloom order, without duplicates.
 pub fn normalise_levels(levels: &[Bloom]) -> Vec<Bloom> {
@@ -416,7 +415,6 @@ pub fn paragraph_codes(paragraphs: usize) -> Vec<String> {
 pub const LEVEL_SCHEMA_NAME: &str = "worksheet_bloom_level";
 pub const CHECK_SCHEMA_NAME: &str = "worksheet_bloom_check";
 
-pub const INSTRUCTIONS_CHARS: usize = 200;
 pub const PROMPT_CHARS: usize = 500;
 pub const OPTIONS: usize = 6;
 pub const OPTION_CHARS: usize = 150;

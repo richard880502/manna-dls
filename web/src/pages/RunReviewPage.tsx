@@ -23,7 +23,7 @@ import { logScaffold } from "../lib/scaffold";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { MetaList } from "../components/MetaList";
 
-export const FOLLOWUP_MAX_CHARS = 2000;
+const FOLLOWUP_MAX_CHARS = 2000;
 
 function stepLabel(s: PlanStepRef): string {
   const head = s.activity_type.trim() || s.content.trim().slice(0, 24) || "（未填內容）";

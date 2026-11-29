@@ -19,26 +19,21 @@ import type {
   CommunityShareState,
   CommunitySettings,
   ClassDetail,
-  ClassProfileDefault,
   CoreAssistOutput,
   CoreAssistRequest,
   CoreDraftRequest,
-  CoreLinksResponse,
   CoreQuestion,
   CoreVersion,
   CreateClassRequest,
   CreateAnnotationRequest,
   CreateLessonRequest,
   CreateLibraryMaterialRequest,
-  CreateMaterialRequest,
   CreatePromptRequest,
   CreateUnitRequest,
-  CurriculumByCodeResult,
   CurriculumQuery,
   CurriculumSearchResult,
   DecisionRequest,
   EmbeddingStatus,
-  Health,
   ImportResult,
   InviteRequest,
   InviteResponse,
@@ -50,20 +45,16 @@ import type {
   LessonDetail,
   StepwiseLesson,
   LessonRun,
-  LessonSiopResponse,
-  LessonVersion,
   LoginResponse,
   MaterialAnnotation,
   MaterialDeleted,
   MaterialDetail,
   MaterialFileLink,
   MaterialLibrary,
-  MaterialFocusesOutput,
   OkResponse,
   Page,
   PairResponse,
   Pairing,
-  PlanSuggestOutput,
   PreferenceQuestionsResponse,
   Preferences,
   PromptList,
@@ -76,7 +67,6 @@ import type {
   Role,
   RevokePairingResponse,
   RunDetail,
-  SaveLessonVersionRequest,
   SavePreferencesRequest,
   SaveSopMaterialRequest,
   SavedPrompt,
@@ -85,7 +75,6 @@ import type {
   SavedSop,
   ScaffoldEventRequest,
   SchoolClass,
-  SiopFeature,
   SopContent,
   ObjectiveType,
   SopEnglishSuggestion,
@@ -95,12 +84,9 @@ import type {
   SopProceduralSteps,
   SopRedoRequest,
   SopState,
-  SuggestionsRequest,
   SyncResponse,
   Teacher,
-  TeacherCase,
   Unit,
-  UnitMaterial,
   UpdateAnnotationRequest,
   UpdateClassRequest,
   UpdateLibraryMaterialRequest,
@@ -110,8 +96,6 @@ import type {
   UnitDeleted,
   LessonDeletePreview,
   LessonDeleted,
-  VocabularyAnalysis,
-  VocabularyAnalyzeRequest,
   VocabularyItemsQuery,
   VocabularyRow,
   CreateWorksheetRequest,
@@ -389,7 +373,6 @@ export const api = {
       post<{ worksheet_id: number }>(`/draft-reviews/${id}/convert`, { version_no }),
   },
   // 公開
-  health: () => get<Health>("/health"),
   config: () => get<AppConfig>("/config"),
   login: (code: string) =>
     request<LoginResponse>("POST", "/auth/login", { json: { code }, skipAuthHandler: true }),
@@ -437,23 +420,11 @@ export const api = {
   savePreferences: (body: SavePreferencesRequest) => put<Preferences>("/me/preferences", body),
   listUnits: () => get<Unit[]>("/units"),
   createUnit: (body: CreateUnitRequest) => post<Unit>("/units", body),
-  classProfileDefault: () => get<ClassProfileDefault>("/units/class-profile-default"),
   getUnit: (unitId: number) => get<Unit>(`/units/${unitId}`),
   updateUnit: (unitId: number, body: UpdateUnitRequest) => put<Unit>(`/units/${unitId}`, body),
   unitDeletePreview: (unitId: number) => get<UnitDeletePreview>(`/units/${unitId}/delete-preview`),
   /** 軟刪除：單元、課例與連到課例的學習單一起從畫面移除，研究紀錄保留 */
   deleteUnit: (unitId: number) => del<UnitDeleted>(`/units/${unitId}`),
-  listMaterials: (unitId: number) => get<UnitMaterial[]>(`/units/${unitId}/materials`),
-  createMaterial: (unitId: number, body: CreateMaterialRequest) =>
-    post<UnitMaterial>(`/units/${unitId}/materials`, body),
-  /** 實際刪除原文與切塊 */
-  deleteMaterial: (unitId: number, materialId: number) =>
-    del<OkResponse>(`/units/${unitId}/materials/${materialId}`),
-  materialFocuses: (unitId: number, materialId: number, classId?: number | null) =>
-    post<AiResult<MaterialFocusesOutput>>(`/units/${unitId}/material-focuses`, {
-      material_id: materialId,
-      ...(classId ? { class_id: classId } : {}),
-    }),
 
   // 班級與備課庫（Phase 1.4）
   listClasses: (includeArchived = false) =>
@@ -464,7 +435,6 @@ export const api = {
   /** 封存（不刪除） */
   archiveClass: (classId: number) => post<SchoolClass>(`/classes/${classId}/archive`),
   unarchiveClass: (classId: number) => post<SchoolClass>(`/classes/${classId}/unarchive`),
-  reorderClasses: (classIds: number[]) => put<SchoolClass[]>("/classes/order", { class_ids: classIds }),
   /** 從備課庫加入單元（已取用則不重複） */
   assignUnit: (classId: number, unitId: number, note?: string) =>
     post<ClassDetail>(`/classes/${classId}/units`, { unit_id: unitId, ...(note !== undefined ? { note } : {}) }),
@@ -492,19 +462,9 @@ export const api = {
   lessonDeletePreview: (lessonId: number) => get<LessonDeletePreview>(`/lessons/${lessonId}/delete-preview`),
   /** 軟刪除：課例與連到它的學習單一起從畫面移除，研究紀錄保留 */
   deleteLesson: (lessonId: number) => del<LessonDeleted>(`/lessons/${lessonId}`),
-  saveLessonVersion: (lessonId: number, body: SaveLessonVersionRequest) =>
-    post<LessonVersion>(`/lessons/${lessonId}/versions`, body),
-  setCoreLinks: (lessonId: number, focusIds: number[]) =>
-    put<CoreLinksResponse>(`/lessons/${lessonId}/core-links`, { focus_ids: focusIds }),
-  listSiop: () => get<SiopFeature[]>("/siop"),
-  setLessonSiop: (lessonId: number, featureIds: number[]) =>
-    put<LessonSiopResponse>(`/lessons/${lessonId}/siop`, { siop_feature_ids: featureIds }),
-  requestSuggestions: (lessonId: number, body: SuggestionsRequest) =>
-    post<AiResult<PlanSuggestOutput>>(`/lessons/${lessonId}/suggestions`, body),
   sendDecision: (interactionId: number, body: DecisionRequest) =>
     post<OkResponse>(`/ai/${interactionId}/decision`, body),
   scaffoldEvent: (body: ScaffoldEventRequest) => post<OkResponse>("/scaffold-events", body),
-  listTeacherCases: (q?: string) => get<TeacherCase[]>("/teacher-cases", { q }),
 
   // 課例 SOP
   getSop: (lessonId: number) => get<SopState>(`/lessons/${lessonId}/sop`),
@@ -573,13 +533,11 @@ export const api = {
     request<WorksheetComment>("PATCH", `/worksheets/${id}/comments/${commentId}`, { json: body }),
   deleteWorksheetComment: (id: number, commentId: number) =>
     del<{ deleted: boolean }>(`/worksheets/${id}/comments/${commentId}`),
-  /** 202：在背景改這一區（status running），之後輪詢 getWorksheetProposal */
+  /** 202：在背景改這一區（status running），之後輪詢 listWorksheetProposals */
   reviseWorksheetBlock: (id: number, blockId: string, body: ReviseWorksheetBlockRequest) =>
     post<WsProposal>(`/worksheets/${id}/blocks/${encodeURIComponent(blockId)}/revise`, body),
   /** 每一區還在等教師決定的那一個（running、proposed、failed、stale） */
   listWorksheetProposals: (id: number) => get<WsProposal[]>(`/worksheets/${id}/proposals`),
-  getWorksheetProposal: (id: number, proposalId: number) =>
-    get<WsProposal>(`/worksheets/${id}/proposals/${proposalId}`),
   /** 採用：寫成新版本；區塊之後被改過 → 409 */
   acceptWorksheetProposal: (id: number, proposalId: number) =>
     post<WsProposalAccepted>(`/worksheets/${id}/proposals/${proposalId}/accept`),
@@ -687,8 +645,6 @@ export const api = {
   /** 復原這一輪（chat）對學習單的修改；之後又改過會是 409（含中文說明）。回傳更新後的這一輪 */
   undoPrepTurn: (id: number, turnId: number) => post<PrepTurn>(`/prep-sessions/${id}/turns/${turnId}/undo`),
 
-  /** The URL of a 教學套件 turn's single DOCX (教學流程, each level's student version, 教師版). */
-  prepKitPath: (id: number, turnId: number) => `/api/prep-sessions/${id}/turns/${turnId}/kit?format=docx`,
   /** 409 while the kit is still being made; 400 for a turn that is not a kit. */
   exportPrepKit: (id: number, turnId: number) =>
     download(`/prep-sessions/${id}/turns/${turnId}/kit`, { format: "docx" }, "教學套件.docx"),
@@ -803,11 +759,6 @@ export const api = {
   /** 課綱條目：依關鍵字排序；沒有關鍵字時依代碼列出。預設高中、英語相關科目。 */
   searchCurriculum: (query: CurriculumQuery = {}) =>
     get<CurriculumSearchResult>("/knowledge/curriculum", queryOf(query)),
-  /** 依代碼取官方條文與來源；查不到的在 not_found，不可自行補上條文。 */
-  curriculumByCode: (codes: string[], track?: string) =>
-    get<CurriculumByCodeResult>("/knowledge/curriculum/by-code", { codes: codes.join(","), track }),
-  /** 詞彙級別分析（規則比對，無 AI）。 */
-  analyzeVocabulary: (body: VocabularyAnalyzeRequest) => post<VocabularyAnalysis>("/vocabulary/analyze", body),
 
   // 知識庫管理（主持人或知識庫管理員）
   knowledge: {
@@ -901,19 +852,11 @@ function adminLibraryForm(file: File, fields: AdminLibraryUploadFields): FormDat
   return form;
 }
 
-/** The list as an envelope even if the server answers with a bare array. */
-const adminLibraryList = <T>(res: AdminLibraryList<T> | T[]): AdminLibraryList<T> =>
-  Array.isArray(res) ? { items: res, total: res.length, next_cursor: null } : res;
-
 export const adminLibraryApi = {
   listMaterials: (query: AdminLibraryQuery = {}) =>
-    get<AdminLibraryList<AdminLibraryMaterialRow>>("/admin/library", { kind: "materials", ...query }).then(
-      adminLibraryList,
-    ),
+    get<AdminLibraryList<AdminLibraryMaterialRow>>("/admin/library", { kind: "materials", ...query }),
   listTemplates: (query: AdminLibraryQuery = {}) =>
-    get<AdminLibraryList<AdminLibraryTemplateRow>>("/admin/library", { kind: "templates", ...query }).then(
-      adminLibraryList,
-    ),
+    get<AdminLibraryList<AdminLibraryTemplateRow>>("/admin/library", { kind: "templates", ...query }),
   /** A platform material (purpose material), extracted as a teacher upload is. */
   uploadMaterial: (file: File, fields: AdminLibraryUploadFields) =>
     request<AdminLibraryMaterial>("POST", "/admin/library", { form: adminLibraryForm(file, fields) }),

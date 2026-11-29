@@ -38,6 +38,7 @@ fn user_content(req: &LlmRequest) -> Value {
     Value::Array(parts)
 }
 
+#[cfg(test)]
 pub fn build_body(model: &str, req: &LlmRequest) -> Value {
     build_body_for(model, req, None)
 }

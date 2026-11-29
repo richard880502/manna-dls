@@ -1270,18 +1270,6 @@ fn counts(
     )
 }
 
-/// Whether the session has a turn that made a worksheet (the bottom bar then revises).
-pub fn has_worksheet_turn(turns: &[TurnRow]) -> bool {
-    turns
-        .iter()
-        .any(|t| is_worksheet_kind(&t.kind) && t.worksheet_id.is_some())
-}
-
-/// Kinds that never start a session.
-pub fn starts_a_session(kind: &str) -> bool {
-    kind != KIND_REVISE
-}
-
 #[cfg(test)]
 mod counts_tests {
     use super::counts;

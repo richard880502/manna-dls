@@ -213,14 +213,8 @@ pub async fn material_focuses(
     ApiJson(req): ApiJson<FocusesRequest>,
 ) -> AppResult<Json<AiResult<MaterialFocusesOutput>>> {
     let unit = owned_unit(&state.db, unit_id, teacher.id()).await?;
-    let profile = resolved_profile(
-        &state.db,
-        teacher.id(),
-        req.class_id,
-        "",
-        &unit.class_profile,
-    )
-    .await?;
+    let profile =
+        resolved_profile(&state.db, teacher.id(), req.class_id, &unit.class_profile).await?;
     let material: MaterialText = sqlx::query_as(
         "SELECT id, filename, text_content FROM unit_materials WHERE id = $1 AND unit_id = $2",
     )

@@ -304,7 +304,6 @@ async fn start_job(
         &state.db,
         teacher.id(),
         req.class_id,
-        &lesson.class_description,
         &lesson.unit_class_profile,
     )
     .await?;

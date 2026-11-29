@@ -1809,18 +1809,17 @@ pub fn text_units(sheet: &Sheet) -> Vec<TextUnit> {
     lines
 }
 
-/// Every printed text of a sheet, one unit per line, with where it is (for the vocabulary
-/// check: positions are reported by line).
-pub fn text_lines(sheet: &Sheet) -> Vec<(String, String)> {
-    text_units(sheet)
-        .into_iter()
-        .map(|u| (u.place, u.text))
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every printed text of a sheet, one unit per line, with where it is.
+    fn text_lines(sheet: &Sheet) -> Vec<(String, String)> {
+        text_units(sheet)
+            .into_iter()
+            .map(|u| (u.place, u.text))
+            .collect()
+    }
 
     /// The same cases as `printedOption` / `printedAnswer` in
     /// web/src/__tests__/worksheetPrint.test.ts: the preview and the exports letter alike.

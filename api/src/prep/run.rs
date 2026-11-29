@@ -529,15 +529,15 @@ pub(super) async fn class_profile(
     state: &AppState,
     session: &SessionRow,
 ) -> AppResult<(String, Value)> {
-    let profile =
-        match resolved_profile(&state.db, session.teacher_id, session.class_id, "", "").await {
-            Ok(p) => p,
-            // A class deleted meanwhile: no class context.
-            Err(AppError::NotFound(_)) => {
-                resolved_profile(&state.db, session.teacher_id, None, "", "").await?
-            }
-            Err(e) => return Err(e),
-        };
+    let profile = match resolved_profile(&state.db, session.teacher_id, session.class_id, "").await
+    {
+        Ok(p) => p,
+        // A class deleted meanwhile: no class context.
+        Err(AppError::NotFound(_)) => {
+            resolved_profile(&state.db, session.teacher_id, None, "").await?
+        }
+        Err(e) => return Err(e),
+    };
     Ok((profile.text.clone(), profile.snapshot()))
 }
 

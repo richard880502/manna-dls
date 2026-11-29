@@ -4,9 +4,7 @@
 .primary-button,
 .secondary-button,
 .ghost-button,
-.decision-button,
-.logout-button,
-.menu-toggle {
+.decision-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -188,9 +186,7 @@
   .decision-button,
   .prep-chip,
   .prep-send,
-  .send-button,
-  .logout-button,
-  .menu-toggle {
+  .send-button {
     transition:
       background-color var(--dur-micro) var(--ease-out),
       border-color var(--dur-micro) var(--ease-out),
@@ -205,9 +201,7 @@
   .secondary-button,
   .ghost-button,
   .decision-button,
-  .small-button,
-  .logout-button,
-  .menu-toggle {
+  .small-button {
     min-height: var(--hit);
   }
 
@@ -405,10 +399,7 @@ input[type="file"]::file-selector-button {
 }
 
 /* ================= choice tiles (radio and checkbox groups) ================= */
-.pref-option,
-.route-option,
-.siop-choice,
-.output-choice {
+.pref-option {
   border: var(--rule-hair) solid var(--color-rule-strong);
   border-radius: var(--radius-control);
   background: var(--color-field);
@@ -417,70 +408,28 @@ input[type="file"]::file-selector-button {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .pref-option:hover,
-  .route-option:hover,
-  .siop-choice:hover,
-  .output-choice:hover {
+  .pref-option:hover {
     border-color: var(--color-field-edge);
   }
 }
 
-.pref-option:has(input:checked),
-.route-option.is-selected,
-.route-option:has(input:checked),
-.siop-choice:has(input:checked),
-.output-choice:has(input:checked) {
+.pref-option:has(input:checked) {
   border-color: var(--color-accent);
   background: var(--color-accent-wash);
 }
 
-.pref-option:has(input:focus-visible),
-.route-option:has(input:focus-visible),
-.siop-choice:has(input:focus-visible),
-.output-choice:has(input:focus-visible) {
+.pref-option:has(input:focus-visible) {
   outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
 
-.pref-option input:focus-visible,
-.route-option input:focus-visible,
-.siop-choice input:focus-visible,
-.output-choice input:focus-visible {
+.pref-option input:focus-visible {
   outline: none;
 }
 
-fieldset:disabled .pref-option,
-fieldset:disabled .route-option,
-fieldset:disabled .siop-choice {
+fieldset:disabled .pref-option {
   opacity: 0.55;
   cursor: not-allowed;
-}
-
-.siop-choice {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-xs);
-  padding: var(--space-xs) var(--space-sm);
-  font-size: var(--text-sm);
-  line-height: var(--leading-ui);
-}
-
-.siop-choice input {
-  margin-top: 0.2em;
-}
-
-.siop-choice:has(input:disabled) {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.output-choice {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  min-height: var(--control-h-sm);
-  padding: 0 var(--space-sm);
-  font-size: var(--text-sm);
 }
 
 /* ================= disclosure ================= */
@@ -488,53 +437,12 @@ summary {
   cursor: pointer;
 }
 
-.route-switch > summary,
-.core-answer-block > summary {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  list-style: none;
-  color: var(--color-accent-text);
-  font-weight: var(--weight-strong);
-}
-
-.route-switch > summary::-webkit-details-marker,
-.core-answer-block > summary::-webkit-details-marker {
-  display: none;
-}
-
-.route-switch > summary::before,
-.core-answer-block > summary::before {
-  content: "";
-  width: 0.45em;
-  height: 0.45em;
-  flex-shrink: 0;
-  border-right: 2px solid currentColor;
-  border-bottom: 2px solid currentColor;
-  transform: rotate(-45deg);
-}
-
-.route-switch[open] > summary::before,
-.core-answer-block[open] > summary::before {
-  transform: rotate(45deg);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .route-switch > summary::before,
-  .core-answer-block > summary::before {
-    transition: transform var(--dur-short) var(--ease-in-out);
-  }
-}
-
 /* ================= tags and status ================= */
 .soft-tag,
 .status-pill,
 .optional-label,
-.source-count,
-.core-status,
 .route-highlight-tag,
-.help-level,
-.phase2-tag {
+.help-level {
   display: inline-flex;
   align-items: center;
   min-height: 1.625rem;
@@ -562,36 +470,15 @@ summary {
   color: var(--color-muted);
 }
 
-.route-tag,
 .route-highlight-tag {
   background: var(--color-accent-wash);
   color: var(--color-accent-text);
 }
 
 /* Anything Manna produced carries the gold. */
-.source-count,
 .help-level {
   background: var(--color-manna-wash-2);
   color: var(--color-manna-ink);
-}
-
-.core-status {
-  font-weight: var(--weight-strong);
-}
-
-.core-status-none {
-  background: var(--color-paper-2);
-  color: var(--color-muted);
-}
-
-.core-status-draft {
-  background: var(--color-warn-wash);
-  color: var(--color-warn-ink);
-}
-
-.core-status-completed {
-  background: var(--color-success-wash);
-  color: var(--color-success);
 }
 
 .saved-label {
@@ -599,22 +486,6 @@ summary {
   font-size: var(--text-sm);
   font-weight: var(--weight-strong);
   white-space: nowrap;
-}
-
-.ai-estimate {
-  display: inline-block;
-  margin-left: var(--space-2xs);
-  padding: 0 var(--space-xs);
-  border-radius: var(--radius-pill);
-  background: var(--color-manna-wash-2);
-  color: var(--color-manna-ink);
-  font-size: var(--text-sm);
-}
-
-.phase2-tag {
-  margin-top: var(--space-sm);
-  border: var(--rule-hair) dashed var(--color-field-edge);
-  color: var(--color-ink-2);
 }
 
 /* ================= messages ================= */
@@ -793,21 +664,18 @@ summary {
   margin-top: var(--space-xs);
 }
 
-.ai-context-row,
-.core-answer-row {
+.ai-context-row {
   padding: var(--space-xs) 0;
   border-top: var(--rule-hair) solid var(--color-rule);
 }
 
-.ai-context-row dt,
-.core-answer-row dt {
+.ai-context-row dt {
   color: var(--color-ink-2);
   font-size: var(--text-sm);
   font-weight: var(--weight-strong);
 }
 
-.ai-context-row dd,
-.core-answer-row dd {
+.ai-context-row dd {
   margin-top: var(--space-3xs);
   color: var(--color-ink);
   font-size: var(--text-sm);

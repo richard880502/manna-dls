@@ -284,27 +284,19 @@ pub struct ToolResult {
     /// `unknown_block`, `check_failed`, `retry_limit`, `limit`, `unavailable`.
     pub code: &'static str,
     pub block_id: Option<String>,
-    /// The progress step: 「修改 C 區」.
-    pub step: String,
 }
 
 impl ToolResult {
-    fn ok(text: impl Into<String>, block_id: Option<String>, step: String) -> Self {
+    fn ok(text: impl Into<String>, block_id: Option<String>) -> Self {
         Self {
             ok: true,
             text: text.into(),
             code: "ok",
             block_id,
-            step,
         }
     }
 
-    fn fail(
-        code: &'static str,
-        reasons: &[String],
-        block_id: Option<String>,
-        step: String,
-    ) -> Self {
+    fn fail(code: &'static str, reasons: &[String], block_id: Option<String>) -> Self {
         let list = reasons
             .iter()
             .take(12)
@@ -316,7 +308,6 @@ impl ToolResult {
             text: format!("沒有改成（沒有通過學習單的檢查，這一區維持原樣）：\n{list}"),
             code,
             block_id,
-            step,
         }
     }
 }
@@ -353,7 +344,6 @@ pub struct Work<'a> {
     pub redraws: Vec<Redraw>,
     /// Blocks moved by `move_block`.
     pub moved: Vec<String>,
-    pub added: Vec<String>,
     new_block_no: usize,
 }
 
@@ -397,7 +387,6 @@ impl<'a> Work<'a> {
             failed: Vec::new(),
             redraws: Vec::new(),
             moved: Vec::new(),
-            added: Vec::new(),
             new_block_no: 0,
         };
         work.refresh_labels();
@@ -463,7 +452,7 @@ impl<'a> Work<'a> {
             .collect()
     }
 
-    fn unknown_block(&self, id: &str, step: String) -> ToolResult {
+    fn unknown_block(&self, id: &str) -> ToolResult {
         ToolResult::fail(
             "unknown_block",
             &[format!(
@@ -472,7 +461,6 @@ impl<'a> Work<'a> {
                 self.enabled_ids().join("、")
             )],
             None,
-            step,
         )
     }
 
@@ -521,12 +509,10 @@ impl<'a> Work<'a> {
                     "bad_arguments",
                     &[format!("參數不是正確的 JSON：{e}")],
                     None,
-                    self.step_for(tool, ""),
                 )
             }
         };
         let key = Self::key_of(tool, &args);
-        let step = self.target_of(tool, &args);
         let block = args["block_id"].as_str().map(str::to_string);
         if self.attempts.get(&key).copied().unwrap_or(0) >= MAX_ATTEMPTS {
             return ToolResult {
@@ -536,23 +522,21 @@ impl<'a> Work<'a> {
                 ),
                 code: "retry_limit",
                 block_id: block,
-                step,
             };
         }
         let result = match tool {
-            T_READ => self.read(arguments, step),
-            T_EDIT => self.edit(arguments, step),
-            T_SCAFFOLDS => self.scaffolds(arguments, step),
-            T_VOCAB => self.vocabulary(arguments, step),
-            T_REDRAW => self.redraw(arguments, step),
-            T_ADD => self.add_block(arguments, step),
-            T_REMOVE => self.remove_block(arguments, step),
-            T_MOVE => self.move_block(arguments, step),
+            T_READ => self.read(arguments),
+            T_EDIT => self.edit(arguments),
+            T_SCAFFOLDS => self.scaffolds(arguments),
+            T_VOCAB => self.vocabulary(arguments),
+            T_REDRAW => self.redraw(arguments),
+            T_ADD => self.add_block(arguments),
+            T_REMOVE => self.remove_block(arguments),
+            T_MOVE => self.move_block(arguments),
             other => ToolResult::fail(
                 "bad_arguments",
                 &[format!("沒有「{}」這個工具。", clip_chars(other, 40))],
                 None,
-                step,
             ),
         };
         if tool != T_READ {
@@ -595,27 +579,24 @@ impl<'a> Work<'a> {
         &self,
         arguments: &str,
         tool: &str,
-        step: &str,
     ) -> Result<T, ToolResult> {
         serde_json::from_str(arguments).map_err(|e| {
             ToolResult::fail(
                 "bad_arguments",
                 &[format!("{tool} 的參數不符合格式：{e}")],
                 None,
-                step.to_string(),
             )
         })
     }
 
     /// The change is kept only when the whole worksheet still validates.
-    fn validated(&mut self, before: Content, step: String, block: &str) -> Result<(), ToolResult> {
+    fn validated(&mut self, before: Content, block: &str) -> Result<(), ToolResult> {
         if let Err(e) = self.content.normalise() {
             self.content = before;
             return Err(ToolResult::fail(
                 "check_failed",
                 &[e],
                 Some(block.to_string()),
-                step,
             ));
         }
         self.refresh_labels();
@@ -624,13 +605,13 @@ impl<'a> Work<'a> {
 
     // ------------------------------------------------------------ read_block
 
-    fn read(&mut self, arguments: &str, step: String) -> ToolResult {
-        let a: ReadArgs = match self.parse(arguments, T_READ, &step) {
+    fn read(&mut self, arguments: &str) -> ToolResult {
+        let a: ReadArgs = match self.parse(arguments, T_READ) {
             Ok(a) => a,
             Err(r) => return r,
         };
         let Some(block) = self.content.block(&a.block_id) else {
-            return self.unknown_block(&a.block_id, step);
+            return self.unknown_block(&a.block_id);
         };
         let detail =
             crate::worksheet::ai::revise::block_detail(block, &self.printed, block.bloom, false);
@@ -647,7 +628,6 @@ impl<'a> Work<'a> {
                 }
             ),
             Some(a.block_id),
-            step,
         )
     }
 
@@ -664,13 +644,13 @@ impl<'a> Work<'a> {
         Ok(revised_block(old, &out, &self.levels, self.turn_id, no))
     }
 
-    fn edit(&mut self, arguments: &str, step: String) -> ToolResult {
-        let a: EditArgs = match self.parse(arguments, T_EDIT, &step) {
+    fn edit(&mut self, arguments: &str) -> ToolResult {
+        let a: EditArgs = match self.parse(arguments, T_EDIT) {
             Ok(a) => a,
             Err(r) => return r,
         };
         let Some(pos) = self.content.blocks.iter().position(|b| b.id == a.block_id) else {
-            return self.unknown_block(&a.block_id, step);
+            return self.unknown_block(&a.block_id);
         };
         let old = self.content.blocks[pos].clone();
         let items = a.items.unwrap_or_else(|| {
@@ -695,38 +675,31 @@ impl<'a> Work<'a> {
         };
         let block = match self.apply_section(&old, change, pos + 1) {
             Ok(b) => b,
-            Err(reasons) => {
-                return ToolResult::fail("check_failed", &reasons, Some(a.block_id), step)
-            }
+            Err(reasons) => return ToolResult::fail("check_failed", &reasons, Some(a.block_id)),
         };
         if same_content(&old, &block) {
-            return ToolResult::ok(
-                "這一區的內容和現在一樣，沒有任何變動。",
-                Some(a.block_id),
-                step,
-            );
+            return ToolResult::ok("這一區的內容和現在一樣，沒有任何變動。", Some(a.block_id));
         }
         let before = self.content.clone();
         self.content.blocks[pos] = block;
-        if let Err(r) = self.validated(before, step.clone(), &a.block_id) {
+        if let Err(r) = self.validated(before, &a.block_id) {
             return r;
         }
         ToolResult::ok(
             format!("已修改 {}。", self.name(&a.block_id)),
             Some(a.block_id),
-            step,
         )
     }
 
     // ------------------------------------------------------------ edit_scaffolds
 
-    fn scaffolds(&mut self, arguments: &str, step: String) -> ToolResult {
-        let a: ScaffoldArgs = match self.parse(arguments, T_SCAFFOLDS, &step) {
+    fn scaffolds(&mut self, arguments: &str) -> ToolResult {
+        let a: ScaffoldArgs = match self.parse(arguments, T_SCAFFOLDS) {
             Ok(a) => a,
             Err(r) => return r,
         };
         let Some(pos) = self.content.blocks.iter().position(|b| b.id == a.block_id) else {
-            return self.unknown_block(&a.block_id, step);
+            return self.unknown_block(&a.block_id);
         };
         let mut block = self.content.blocks[pos].clone();
         let mut problems: Vec<String> = Vec::new();
@@ -813,24 +786,24 @@ impl<'a> Work<'a> {
             self.word_bank(&mut block, bank, &tag, &mut problems, &mut notes);
         }
         if !problems.is_empty() {
-            return ToolResult::fail("check_failed", &problems, Some(a.block_id), step);
+            return ToolResult::fail("check_failed", &problems, Some(a.block_id));
         }
         if block == self.content.blocks[pos] {
-            return ToolResult::ok("鷹架和現在一樣，沒有任何變動。", Some(a.block_id), step);
+            return ToolResult::ok("鷹架和現在一樣，沒有任何變動。", Some(a.block_id));
         }
         let before = self.content.clone();
         self.content.blocks[pos] = block;
         if self.lexicon.is_some() {
             key_vocab::bank_pos_from_list(&mut self.content, self.lexicon.as_ref());
         }
-        if let Err(r) = self.validated(before, step.clone(), &a.block_id) {
+        if let Err(r) = self.validated(before, &a.block_id) {
             return r;
         }
         let mut text = format!("已修改 {} 的鷹架。", self.name(&a.block_id));
         for n in notes {
             text.push_str(&format!("\n注意：{n}"));
         }
-        ToolResult::ok(text, Some(a.block_id), step)
+        ToolResult::ok(text, Some(a.block_id))
     }
 
     fn word_bank(
@@ -908,8 +881,8 @@ impl<'a> Work<'a> {
 
     // ------------------------------------------------------------ edit_key_vocabulary
 
-    fn vocabulary(&mut self, arguments: &str, step: String) -> ToolResult {
-        let a: VocabArgs = match self.parse(arguments, T_VOCAB, &step) {
+    fn vocabulary(&mut self, arguments: &str) -> ToolResult {
+        let a: VocabArgs = match self.parse(arguments, T_VOCAB) {
             Ok(a) => a,
             Err(r) => return r,
         };
@@ -935,7 +908,6 @@ impl<'a> Work<'a> {
                 "unknown_block",
                 &["找不到有 Key Vocabulary 的那一區；請用 block_id 指定一區。".to_string()],
                 a.block_id.clone(),
-                step,
             );
         };
         let mut block = self.content.blocks[pos].clone();
@@ -1052,7 +1024,7 @@ impl<'a> Work<'a> {
             }
         };
         if !problems.is_empty() {
-            return ToolResult::fail("check_failed", &problems, Some(block_id), step);
+            return ToolResult::fail("check_failed", &problems, Some(block_id));
         }
         if block.vocabulary.is_empty() && !self.content.blocks[pos].vocabulary.is_empty() {
             // Taking every row out keeps them, so 「恢復字詞表」 can bring the table back.
@@ -1061,18 +1033,14 @@ impl<'a> Work<'a> {
         let unchanged = block == self.content.blocks[pos]
             && language.is_none_or(|l| l == self.content.vocabulary_language);
         if unchanged {
-            return ToolResult::ok(
-                "Key Vocabulary 和現在一樣，沒有任何變動。",
-                Some(block_id),
-                step,
-            );
+            return ToolResult::ok("Key Vocabulary 和現在一樣，沒有任何變動。", Some(block_id));
         }
         let before = self.content.clone();
         self.content.blocks[pos] = block;
         if let Some(l) = language {
             self.content.vocabulary_language = l;
         }
-        if let Err(r) = self.validated(before, step.clone(), &block_id) {
+        if let Err(r) = self.validated(before, &block_id) {
             return r;
         }
         let mut text = "已修改 Key Vocabulary。".to_string();
@@ -1085,7 +1053,7 @@ impl<'a> Work<'a> {
                 ));
             }
         }
-        ToolResult::ok(text, Some(block_id), step)
+        ToolResult::ok(text, Some(block_id))
     }
 
     fn passage_paragraph(&self, word: &str) -> Option<String> {
@@ -1099,22 +1067,19 @@ impl<'a> Work<'a> {
 
     // ------------------------------------------------------------ redraw_picture
 
-    fn redraw(&mut self, arguments: &str, step: String) -> ToolResult {
-        let a: RedrawArgs = match self.parse(arguments, T_REDRAW, &step) {
+    fn redraw(&mut self, arguments: &str) -> ToolResult {
+        let a: RedrawArgs = match self.parse(arguments, T_REDRAW) {
             Ok(a) => a,
             Err(r) => return r,
         };
-        let fail = |code: &'static str, why: String, step: String| {
-            ToolResult::fail(code, &[why], None, step)
-        };
+        let fail = |code: &'static str, why: String| ToolResult::fail(code, &[why], None);
         if !self.pictures_on {
-            return fail("unavailable", images::MSG_DISABLED.to_string(), step);
+            return fail("unavailable", images::MSG_DISABLED.to_string());
         }
         if !self.storage_on {
             return fail(
                 "unavailable",
                 "這個環境沒有設定檔案儲存，沒辦法重畫圖。".into(),
-                step,
             );
         }
         let Some((block, _)) =
@@ -1132,7 +1097,6 @@ impl<'a> Work<'a> {
                         ids.join("、")
                     }
                 ),
-                step,
             );
         };
         let block_id = block.id.clone();
@@ -1140,26 +1104,20 @@ impl<'a> Work<'a> {
             return fail(
                 "check_failed",
                 "這張圖是這一輪才加的，還沒有畫過，不能重畫。".into(),
-                step,
             );
         }
         if self.redraws.iter().any(|r| r.slot_id == a.slot_id) {
-            return fail("check_failed", "這張圖這一輪已經要重畫了。".into(), step);
+            return fail("check_failed", "這張圖這一輪已經要重畫了。".into());
         }
         if let Some(st) = self.states.iter().find(|s| s.slot_id == a.slot_id) {
             if matches!(st.status.as_str(), "queued" | "running") {
-                return fail(
-                    "check_failed",
-                    "這張圖正在繪製中，等畫好再重畫。".into(),
-                    step,
-                );
+                return fail("check_failed", "這張圖正在繪製中，等畫好再重畫。".into());
             }
         }
         if self.regenerations_left - (self.redraws.len() as i64) <= 0 {
             return fail(
                 "check_failed",
                 "這份學習單的圖已經重畫到上限了；老師可以上傳自己的圖。".into(),
-                step,
             );
         }
         let hint = match images::checked_hint(Some(&a.note)) {
@@ -1169,7 +1127,7 @@ impl<'a> Work<'a> {
                     crate::error::AppError::BadRequest(m) => m,
                     other => other.to_string(),
                 };
-                return fail("check_failed", why, step);
+                return fail("check_failed", why);
             }
         };
         self.redraws.push(Redraw {
@@ -1183,14 +1141,13 @@ impl<'a> Work<'a> {
                 self.name(&block_id)
             ),
             Some(block_id),
-            step,
         )
     }
 
     // ------------------------------------------------------------ add / remove / move
 
-    fn add_block(&mut self, arguments: &str, step: String) -> ToolResult {
-        let a: AddBlockArgs = match self.parse(arguments, T_ADD, &step) {
+    fn add_block(&mut self, arguments: &str) -> ToolResult {
+        let a: AddBlockArgs = match self.parse(arguments, T_ADD) {
             Ok(a) => a,
             Err(r) => return r,
         };
@@ -1199,7 +1156,6 @@ impl<'a> Work<'a> {
                 "check_failed",
                 &[format!("一份學習單最多 {MAX_BLOCKS} 個區塊。")],
                 None,
-                step,
             );
         }
         let after = match a
@@ -1210,7 +1166,7 @@ impl<'a> Work<'a> {
         {
             Some(id) => match self.content.blocks.iter().position(|b| b.id == id) {
                 Some(p) => p + 1,
-                None => return self.unknown_block(id, step),
+                None => return self.unknown_block(id),
             },
             None => 0,
         };
@@ -1235,24 +1191,22 @@ impl<'a> Work<'a> {
         };
         let mut block = match self.apply_section(&old, change, self.new_block_no) {
             Ok(b) => b,
-            Err(reasons) => return ToolResult::fail("check_failed", &reasons, None, step),
+            Err(reasons) => return ToolResult::fail("check_failed", &reasons, None),
         };
         block.origin = Origin::Ai;
         let before = self.content.clone();
         self.content.blocks.insert(after, block);
-        if let Err(r) = self.validated(before, step.clone(), &id) {
+        if let Err(r) = self.validated(before, &id) {
             return r;
         }
-        self.added.push(id.clone());
         ToolResult::ok(
             format!("已新增 {}（block_id {id}）。", self.name(&id)),
             Some(id),
-            step,
         )
     }
 
-    fn remove_block(&mut self, arguments: &str, step: String) -> ToolResult {
-        let a: RemoveArgs = match self.parse(arguments, T_REMOVE, &step) {
+    fn remove_block(&mut self, arguments: &str) -> ToolResult {
+        let a: RemoveArgs = match self.parse(arguments, T_REMOVE) {
             Ok(a) => a,
             Err(r) => return r,
         };
@@ -1262,14 +1216,13 @@ impl<'a> Work<'a> {
             .iter()
             .position(|b| b.id == a.block_id && b.enabled)
         else {
-            return self.unknown_block(&a.block_id, step);
+            return self.unknown_block(&a.block_id);
         };
         if self.content.blocks.iter().filter(|b| b.enabled).count() <= 1 {
             return ToolResult::fail(
                 "check_failed",
                 &["學習單至少要留一個區塊。".to_string()],
                 Some(a.block_id),
-                step,
             );
         }
         let name = self.name(&a.block_id);
@@ -1278,17 +1231,16 @@ impl<'a> Work<'a> {
         ToolResult::ok(
             format!("已關閉 {name}（沒有刪除，老師可以復原）。"),
             Some(a.block_id),
-            step,
         )
     }
 
-    fn move_block(&mut self, arguments: &str, step: String) -> ToolResult {
-        let a: MoveArgs = match self.parse(arguments, T_MOVE, &step) {
+    fn move_block(&mut self, arguments: &str) -> ToolResult {
+        let a: MoveArgs = match self.parse(arguments, T_MOVE) {
             Ok(a) => a,
             Err(r) => return r,
         };
         let Some(from) = self.content.blocks.iter().position(|b| b.id == a.block_id) else {
-            return self.unknown_block(&a.block_id, step);
+            return self.unknown_block(&a.block_id);
         };
         let after = a
             .after_block_id
@@ -1300,7 +1252,6 @@ impl<'a> Work<'a> {
                 "check_failed",
                 &["不能把區塊移到自己後面。".to_string()],
                 Some(a.block_id),
-                step,
             );
         }
         let block = self.content.blocks.remove(from);
@@ -1309,14 +1260,14 @@ impl<'a> Work<'a> {
                 Some(p) => p + 1,
                 None => {
                     self.content.blocks.insert(from, block);
-                    return self.unknown_block(id, step);
+                    return self.unknown_block(id);
                 }
             },
             None => 0,
         };
         self.content.blocks.insert(to, block);
         if to == from {
-            return ToolResult::ok("順序和現在一樣，沒有任何變動。", Some(a.block_id), step);
+            return ToolResult::ok("順序和現在一樣，沒有任何變動。", Some(a.block_id));
         }
         self.refresh_labels();
         self.moved.push(a.block_id.clone());
@@ -1326,7 +1277,6 @@ impl<'a> Work<'a> {
                 self.name(&a.block_id)
             ),
             Some(a.block_id),
-            step,
         )
     }
 }

@@ -338,14 +338,8 @@ async fn load_detail(
             .bind(id)
             .fetch_one(db)
             .await?;
-    let ResolvedProfile { text, source, .. } = resolved_profile(
-        db,
-        teacher_id,
-        class_id,
-        &lesson.class_description,
-        unit_class_profile,
-    )
-    .await?;
+    let ResolvedProfile { text, source, .. } =
+        resolved_profile(db, teacher_id, class_id, unit_class_profile).await?;
     Ok(LessonDetail {
         lesson,
         latest_version: latest_version(db, id).await?,

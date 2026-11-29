@@ -460,14 +460,8 @@ pub async fn assist(
     ApiJson(req): ApiJson<AssistRequest>,
 ) -> AppResult<Json<AiResult<CoreAssistOutput>>> {
     let unit = owned_unit(&state.db, req.unit_id, teacher.id()).await?;
-    let profile = resolved_profile(
-        &state.db,
-        teacher.id(),
-        req.class_id,
-        "",
-        &unit.class_profile,
-    )
-    .await?;
+    let profile =
+        resolved_profile(&state.db, teacher.id(), req.class_id, &unit.class_profile).await?;
     if !(1..=3).contains(&req.level) {
         return Err(AppError::bad_request("協助層級必須是 1、2 或 3。"));
     }
