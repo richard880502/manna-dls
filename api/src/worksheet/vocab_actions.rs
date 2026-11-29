@@ -2029,16 +2029,7 @@ pub async fn apply(
                 if new == Some(old) {
                     continue;
                 }
-                sqlx::query(
-                    "INSERT INTO worksheet_block_history (worksheet_id, block_id, block, interaction_id)
-                     VALUES ($1, $2, $3, $4)",
-                )
-                .bind(ws.id)
-                .bind(block_id)
-                .bind(sqlx::types::Json(old))
-                .bind(interaction_id)
-                .execute(&mut *tx)
-                .await?;
+                store::push_history(&mut *tx, ws.id, old, *interaction_id).await?;
             }
             let block_ids: Vec<&String> = changed_blocks.keys().collect();
             let saved = store::insert_version_from(

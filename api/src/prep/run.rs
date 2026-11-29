@@ -1683,28 +1683,29 @@ async fn apply_revision(
             next.normalise().map_err(|e| {
                 AppError::Internal(anyhow::anyhow!("revised worksheet failed validation: {e}"))
             })?;
-            for (previous, _) in &changed {
-                ws_store::push_history(db, ws.id, previous, Some(interaction_id)).await?;
-            }
-            for previous in &slot_only {
-                ws_store::push_history(db, ws.id, previous, Some(interaction_id)).await?;
-            }
             let block_ids: Vec<String> = changed
                 .iter()
                 .map(|(p, _)| p.id.clone())
                 .chain(slot_only.iter().map(|b| b.id.clone()))
                 .collect();
-            let saved = ws_store::save_content_from(
-                db,
+            let mut tx = db.begin().await?;
+            let saved = ws_store::save_content_in_tx(
+                &mut tx,
                 ws.id,
                 &next,
                 "revise",
-                json!({
+                None,
+                Some(json!({
                     "cause": "prep_turn", "turn_id": input.turn.id,
                     "interaction_id": interaction_id, "block_ids": block_ids,
-                }),
+                })),
             )
             .await?;
+            let previous = changed.iter().map(|(p, _)| p).chain(slot_only.iter());
+            for previous in previous {
+                ws_store::push_history(&mut *tx, ws.id, previous, Some(interaction_id)).await?;
+            }
+            tx.commit().await?;
             version_no = Some(saved.version_no);
             crate::audit::log_usage(
                 db,
