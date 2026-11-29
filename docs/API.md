@@ -460,7 +460,7 @@ interface ClassDetail extends SchoolClass { units: ClassUnit[]; }   // 依班級
 interface LessonRun { /* 原欄位… */ class_id: number | null; class_name: string | null; }   // null＝沒有班級的上課紀錄
 
 // LessonDetail 新增
-type ClassProfileSourceUsed = "lesson" | "class" | "unit" | "preference" | "none";
+type ClassProfileSourceUsed = "class" | "unit" | "none";
 interface LessonDetail { /* 原欄位… */ class_profile_source: ClassProfileSourceUsed; }   // effective_class_profile 取自哪裡
 ```
 
@@ -506,9 +506,9 @@ interface LessonDetail { /* 原欄位… */ class_profile_source: ClassProfileSo
 
 有帶 `class_id`（在班級情境中工作）時，班級特性的優先順序：
 
-**課例的班級描述（覆寫）＞ 班級的班級特性 ＞ 單元的 `class_profile`（舊資料）＞ 偏好 P6**
+**班級的班級特性 ＞ 單元的 `class_profile`（舊資料）**
 
-沒帶 `class_id` 時維持原行為（課例描述，否則單元 `class_profile`；不使用 P6）。偏好 P6 另外只作為教師第一個班級的預設內容。
+沒帶 `class_id` 時只用單元的 `class_profile`。課例的班級描述（覆寫）與偏好 P6 教師已經看不到、也改不了，AI 不再讀取（存的值保留）。偏好 P6 另外只作為教師第一個班級的預設內容。
 
 `AiResult.context` 的班級特性項目標示實際用的是哪一段：
 
@@ -516,9 +516,7 @@ interface LessonDetail { /* 原欄位… */ class_profile_source: ClassProfileSo
 |---|---|
 | 沒帶 `class_id` | `班級特性` |
 | 用班級的班級特性 | `班級特性（高一 3 班）`（班級名稱） |
-| 用課例的班級描述 | `班級特性（本課覆寫）` |
 | 用單元的舊設定 | `班級特性（單元設定）` |
-| 用偏好 P6 | `班級特性（備課偏好）` |
 
 每筆 AI 互動的輸入快照（`ai_interactions.input_snapshot`）多一個 `class_context: { class_id: number | null, class_profile_source }`。其餘紀錄（`ai_interactions`、`teacher_decisions`、`scaffold_events`、`usage_logs`）不變。
 
@@ -4044,7 +4042,7 @@ interface WsTemplateDetail { /* …既有欄位… */
 - 目標草擬（`objective_draft`）、備課活動／問答（`prep_activity`、`prep_ask`）：全部段落都標 `[第 n 段]` 送出。
 - 教材庫瀏覽 `fits_lesson=true`：有文字、至少 1 段。
 - 輸出被截斷或某段沒被涵蓋時，照原本的檢查與看得見的錯誤處理（缺段重做一次、仍缺的列出；`failed` 的輪次顯示訊息），不會默默少掉。
-- 常數 `worksheet::LONG_MATERIAL_PARAGRAPHS = 40`（網頁的 `LONG_MATERIAL_PARAGRAPHS`）只決定「比一般一節課長」的提醒。
+- 網頁的常數 `LONG_MATERIAL_PARAGRAPHS = 40`（`web/src/lib/longMaterial.ts`）只決定「比一般一節課長」的提醒。
 
 ## 提醒：這份課文比較長
 

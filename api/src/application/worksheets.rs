@@ -424,12 +424,11 @@ impl<'a> WorksheetService<'a> {
             Some(lesson_id) => owned_lesson(db, lesson_id, teacher_id).await.ok(),
             None => None,
         };
-        let (description, unit_profile) = lesson
+        let unit_profile = lesson
             .as_ref()
-            .map(|l| (l.class_description.clone(), l.unit_class_profile.clone()))
+            .map(|l| l.unit_class_profile.clone())
             .unwrap_or_default();
-        let profile =
-            resolved_profile(db, teacher_id, ws.class_id, &description, &unit_profile).await?;
+        let profile = resolved_profile(db, teacher_id, ws.class_id, &unit_profile).await?;
         Ok(RunInput {
             content,
             track: track.to_string(),

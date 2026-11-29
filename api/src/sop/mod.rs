@@ -813,11 +813,6 @@ pub fn resolve_links(
     Ok(())
 }
 
-/// True when the teacher has not put anything into the document.
-pub fn is_blank(content: &SopContent) -> bool {
-    *content == SopContent::default()
-}
-
 fn filled(s: &str) -> bool {
     !s.trim().is_empty()
 }

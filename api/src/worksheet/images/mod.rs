@@ -63,8 +63,6 @@ pub const STATUS_SKIPPED: &str = "skipped";
 pub const STATUS_REMOVED: &str = "removed";
 
 pub const SOURCE_GENERATED: &str = "generated";
-pub const SOURCE_UPLOAD: &str = "upload";
-pub const SOURCE_NONE: &str = "none";
 
 /// `ai_interactions.module` of every picture call.
 pub const MODULE: &str = "worksheet_image";
@@ -1208,11 +1206,6 @@ pub(crate) fn failure_of(e: &client::ImageError) -> (&'static str, String) {
     };
     (kind, e.slot_message())
 }
-
-pub(crate) const MSG_JOB_INTERNAL: &str = MSG_INTERNAL;
-pub(crate) const MSG_JOB_GONE: &str = MSG_GONE;
-pub(crate) const MSG_JOB_STORE_FAILED: &str = MSG_STORE_FAILED;
-pub(crate) const MSG_JOB_NO_STORAGE: &str = MSG_NO_STORAGE;
 
 #[cfg(test)]
 mod tests {

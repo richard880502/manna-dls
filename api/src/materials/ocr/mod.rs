@@ -42,7 +42,6 @@ pub const STATUS_RUNNING: &str = "running";
 pub const STATUS_DONE: &str = "done";
 pub const STATUS_FAILED: &str = "failed";
 
-pub const SOURCE_FILE: &str = "file";
 pub const SOURCE_OCR: &str = "ocr";
 
 /// `ai_interactions.module` of every page call.

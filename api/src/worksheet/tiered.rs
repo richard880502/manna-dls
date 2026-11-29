@@ -84,12 +84,6 @@ impl SupportKind {
             Self::Cloze => "Fill in the blanks",
         }
     }
-
-    /// A cloze and a sentence frame are cut from a model sentence (T4): they need blanks, the
-    /// sentence and a word bank of what was taken out.
-    pub fn is_cut_from_sentence(self) -> bool {
-        matches!(self, Self::Cloze | Self::SentenceFrame)
-    }
 }
 
 /// The forms each version may use: 基礎版 the most support, 一般版 less, 進階版 none or a starter

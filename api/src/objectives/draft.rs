@@ -817,8 +817,7 @@ pub async fn run(
 ) -> AppResult<DraftResult> {
     let db = &state.db;
     let profile =
-        crate::teaching_context::resolved_profile(db, input.teacher_id, input.class_id, "", "")
-            .await?;
+        crate::teaching_context::resolved_profile(db, input.teacher_id, input.class_id, "").await?;
     let query = clip_chars(
         &format!("{}\n{}", input.material.title, input.material.text()),
         4000,

@@ -46,6 +46,7 @@ impl Guard {
         fresh
     }
 
+    #[cfg(test)]
     pub async fn run<T, F, Fut>(&self, timeout: Duration, call: F) -> Result<T, ProviderError>
     where
         F: FnMut() -> Fut,
@@ -54,7 +55,7 @@ impl Guard {
         self.run_counted(timeout, call).await.0
     }
 
-    /// Like [`Guard::run`], also returning how many times the call was repeated.
+    /// Runs the call under the guard, also returning how many times it was repeated.
     pub async fn run_counted<T, F, Fut>(
         &self,
         timeout: Duration,

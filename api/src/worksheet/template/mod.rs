@@ -232,11 +232,6 @@ impl SupportRole {
             Self::Example => "Example",
         }
     }
-
-    /// A sentence frame (for writing or for sharing aloud).
-    pub fn is_frame(self) -> bool {
-        matches!(self, Self::SentenceFrame | Self::SharingFrame)
-    }
 }
 
 /// One labelled support box of the sample.

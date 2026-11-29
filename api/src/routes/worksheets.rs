@@ -33,7 +33,6 @@ use crate::worksheet::assemble::{keep_original_text, project, Sheet};
 use crate::worksheet::export::{self, ExportError};
 use crate::worksheet::history;
 use crate::worksheet::images::{self, WorksheetImages};
-use crate::worksheet::material::SOURCE_LESSON_SOP;
 use crate::worksheet::store::{self, Summary, Worksheet};
 use crate::worksheet::sync::{self, Preview};
 use crate::worksheet::thumbnail;
@@ -917,6 +916,3 @@ pub async fn checks(
     store::owned(&state.db, id, teacher.id()).await?;
     Ok(Json(vocab::latest(&state.db, id).await?))
 }
-
-/// The material kind a worksheet made from a lesson starts with (used by tests).
-pub const FROM_LESSON: &str = SOURCE_LESSON_SOP;
