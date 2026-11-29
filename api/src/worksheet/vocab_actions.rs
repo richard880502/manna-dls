@@ -1099,12 +1099,15 @@ fn words_detail(words: &[&OverLevelWord]) -> String {
 }
 
 /// How many times this worksheet has asked for this kind of suggestion (the gateway caches
-/// identical requests, so a request asked again must differ).
+/// identical requests, so a request asked again must differ). The meanings Key Vocabulary
+/// fills in use the same kind of call (`worksheet.purpose` = `key_vocabulary`) and are not
+/// rounds of it.
 async fn round(state: &AppState, teacher_id: i64, key: &str, worksheet_id: i64) -> AppResult<i64> {
     let n: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM ai_interactions
           WHERE teacher_id = $1 AND module = $2 AND attempt = 1
-            AND input_snapshot->'worksheet'->>'id' = $3",
+            AND input_snapshot->'worksheet'->>'id' = $3
+            AND input_snapshot->'worksheet'->>'purpose' IS NULL",
     )
     .bind(teacher_id)
     .bind(key)

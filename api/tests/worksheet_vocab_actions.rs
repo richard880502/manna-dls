@@ -691,6 +691,55 @@ async fn glosses_print_in_every_version_chosen_and_in_docx_and_pdf() {
     );
 }
 
+/// Key Vocabulary fills its meanings with the same kind of call (`worksheet.purpose` =
+/// `key_vocabulary`): those calls are not rounds of 提供字義.
+#[tokio::test]
+async fn key_vocabulary_meanings_are_not_rounds_of_glossing() {
+    let app = test_app!();
+    let t = app.teacher("T-001", "general").await;
+    let (id, check) = setup(&app, &t, "").await;
+    let check_id = check["id"].as_i64().unwrap();
+    // Two Key Vocabulary fills of this worksheet, logged as key_vocab::fill logs them.
+    for _ in 0..2 {
+        sqlx::query(
+            "INSERT INTO ai_interactions (teacher_id, module, input_snapshot, provider, model, status)
+             SELECT teacher_id, 'worksheet_vocab_gloss',
+                    jsonb_build_object('worksheet',
+                        jsonb_build_object('id', id, 'purpose', 'key_vocabulary')),
+                    'fake', 'fake', 'shown'
+               FROM worksheets WHERE id = $1",
+        )
+        .bind(id)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    }
+    let mut notes = Vec::new();
+    for _ in 0..2 {
+        let (s, sugg) = app
+            .post(
+                &format!("/api/worksheets/{id}/checks/{check_id}/suggest"),
+                Some(&t),
+                json!({ "action": "gloss", "words": ["abandon"] }),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{sugg}");
+        let interaction = suggestion(&sugg, "abandon")["interaction_id"]
+            .as_i64()
+            .unwrap();
+        let note: Option<String> = sqlx::query_scalar(
+            "SELECT input_snapshot -> 'inputs' ->> 'round_note' FROM ai_interactions WHERE id = $1",
+        )
+        .bind(interaction)
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+        notes.push(note.unwrap_or_default());
+    }
+    assert_eq!(notes[0], "", "the first time the worksheet asks");
+    assert!(notes[1].contains("第 2 次"), "{notes:?}");
+}
+
 fn zip_reader(bytes: Vec<u8>) -> zip::ZipArchive<std::io::Cursor<Vec<u8>>> {
     zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap()
 }
