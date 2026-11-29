@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::assemble::{block_name, frame_shown, project, text_units, Sheet};
+use super::assemble::{block_name, frame_shown, hint_shown, project, text_units, Sheet};
 use super::store::{self, Worksheet};
 use super::vocab::{self, OverLevelWord, VocabCheck, ACTION_GLOSS, ACTION_LEAVE, ACTION_REPLACE};
 use super::{
@@ -403,7 +403,9 @@ pub enum FieldPart {
     /// A 圖像組織 section label: a column heading, row label or box name (`id` = item, `index` =
     /// section). The centre word and the cells (pre-filled text, answers) are never changed.
     OrganizerLabel,
-    /// 基礎版 hint (`id` = item).
+    /// The question's hint, in the version that prints it (`id` = item; see
+    /// [`hint_shown`]: the lowest of the worksheet's versions, for a question without versions
+    /// of its own).
     Hint,
     /// The question's own sentence frame (`id` = item).
     Frame,
@@ -478,7 +480,9 @@ pub fn field_mut<'a>(
                         org.sections.get_mut(key.index?).map(|s| &mut s.label)
                     }
                 }
-                FieldPart::Hint if level == Level::Basic => Some(&mut it.hint),
+                FieldPart::Hint if it.tiers.is_empty() && hint_shown(level, &levels) => {
+                    Some(&mut it.hint)
+                }
                 FieldPart::Frame if frame_shown(level, &levels) => Some(&mut it.frame),
                 FieldPart::TierSupport => it
                     .tiers
@@ -537,7 +541,7 @@ pub fn changeable_fields(content: &Content, level: Level) -> Vec<(FieldKey, Stri
                     out.push((key(FieldPart::OrganizerLabel, id, Some(i)), s.label.clone()));
                 }
             }
-            if level == Level::Basic {
+            if it.tiers.is_empty() && hint_shown(level, &content.levels) {
                 out.push((key(FieldPart::Hint, id, None), it.hint.clone()));
             }
             if it.tiers.is_empty()
@@ -2520,6 +2524,88 @@ mod tests {
             "an enormous tree"
         );
         assert!(field_mut(&mut c, Level::Basic, &places[2].field).is_none());
+    }
+
+    #[test]
+    fn hints_are_rewritten_in_the_version_that_prints_them() {
+        use crate::worksheet::{ItemTier, SupportKind};
+        let lex = lex();
+        let hinted = |id: &str, levels: &[Level], tiers: Vec<ItemTier>| Item {
+            id: id.into(),
+            prompt: "Why did they leave?".into(),
+            hint: "They abandon the house.".into(),
+            levels: levels.to_vec(),
+            tiers,
+            ..Item::default()
+        };
+        let sheet = |levels: Vec<Level>, item: Item| Content {
+            levels,
+            blocks: vec![Block {
+                id: "b1".into(),
+                title: "Part A".into(),
+                items: vec![item],
+                ..Block::default()
+            }],
+            ..Content::default()
+        };
+        let bases = b("abandon");
+        let hint_places = |content: &Content, level: Level| -> Vec<String> {
+            collect_places("T", content, level, &lex, 4, &bases)
+                .into_iter()
+                .filter(|p| p.field.part == FieldPart::Hint)
+                .map(|p| p.original)
+                .collect()
+        };
+
+        // 一般版 only: the hint prints there (the lowest version), so 換字 may change it there.
+        let mut standard = sheet(
+            vec![Level::Standard],
+            hinted("i1", &[Level::Standard], vec![]),
+        );
+        let printed = project("T", &standard, Level::Standard, Audience::Student);
+        assert_eq!(
+            printed.blocks[0].items[0].hint.as_deref(),
+            Some("They abandon the house.")
+        );
+        assert_eq!(
+            hint_places(&standard, Level::Standard),
+            ["They abandon the house."]
+        );
+        let key = FieldKey {
+            block: "b1".into(),
+            part: FieldPart::Hint,
+            id: Some("i1".into()),
+            index: None,
+        };
+        *field_mut(&mut standard, Level::Standard, &key).unwrap() = "They leave the house.".into();
+        assert_eq!(standard.blocks[0].items[0].hint, "They leave the house.");
+
+        // 基礎版 and 一般版: only 基礎版 prints it.
+        let both = Level::ALL[..2].to_vec();
+        let mut two = sheet(both.clone(), hinted("i1", &both, vec![]));
+        assert_eq!(hint_places(&two, Level::Basic), ["They abandon the house."]);
+        assert!(hint_places(&two, Level::Standard).is_empty());
+        assert!(field_mut(&mut two, Level::Standard, &key).is_none());
+        assert!(field_mut(&mut two, Level::Basic, &key).is_some());
+
+        // A question with versions of its own prints its support, never the hint.
+        let tier = ItemTier {
+            level: Level::Basic,
+            support_kind: SupportKind::None,
+            model_sentence: String::new(),
+            support: vec![],
+            word_bank: vec![],
+            answer: String::new(),
+            scoring: String::new(),
+        };
+        let mut tiered = sheet(both.clone(), hinted("i1", &both, vec![tier]));
+        assert!(
+            project("T", &tiered, Level::Basic, Audience::Student).blocks[0].items[0]
+                .hint
+                .is_none()
+        );
+        assert!(hint_places(&tiered, Level::Basic).is_empty());
+        assert!(field_mut(&mut tiered, Level::Basic, &key).is_none());
     }
 
     #[test]
