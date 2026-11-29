@@ -254,25 +254,24 @@ pub(crate) async fn decision(
     Ok(())
 }
 
-/// What the block's previous proposal said, when the teacher asks again (「再改一次」): its open
-/// proposal is set aside (a proposed one counts as discarded), a failed or stale one is closed.
-/// Returns the previous reply, if any.
+/// When the teacher asks again (「再改一次」): the block's open proposal is set aside (a proposed
+/// one counts as discarded), a failed or stale one is closed.
 pub async fn set_aside_previous(
     db: &PgPool,
     worksheet_id: i64,
     block_id: &str,
     teacher_id: i64,
-) -> sqlx::Result<Option<String>> {
-    let previous: Option<(i64, String, String, Option<i64>)> = sqlx::query_as(
-        "SELECT id, status, reply, interaction_id FROM worksheet_block_proposals
+) -> sqlx::Result<()> {
+    let previous: Option<(i64, String, Option<i64>)> = sqlx::query_as(
+        "SELECT id, status, interaction_id FROM worksheet_block_proposals
           WHERE worksheet_id = $1 AND block_id = $2 ORDER BY id DESC LIMIT 1",
     )
     .bind(worksheet_id)
     .bind(block_id)
     .fetch_optional(db)
     .await?;
-    let Some((id, status, reply, interaction_id)) = previous else {
-        return Ok(None);
+    let Some((id, status, interaction_id)) = previous else {
+        return Ok(());
     };
     let set_aside = sqlx::query(
         "UPDATE worksheet_block_proposals
@@ -294,7 +293,28 @@ pub async fn set_aside_previous(
         )
         .await?;
     }
-    Ok((!reply.trim().is_empty()).then_some(reply))
+    Ok(())
+}
+
+/// What Manna said the last time the teacher asked for this block (「再改一次」): the reply of
+/// the newest proposal before `proposal_id` that has one (a failed attempt says nothing).
+/// Both ways a revision runs (directly or from the AI queue) read it here.
+pub async fn previous_reply(
+    db: &PgPool,
+    worksheet_id: i64,
+    block_id: &str,
+    proposal_id: i64,
+) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar(
+        "SELECT reply FROM worksheet_block_proposals
+          WHERE worksheet_id = $1 AND block_id = $2 AND id < $3 AND btrim(reply) <> ''
+          ORDER BY id DESC LIMIT 1",
+    )
+    .bind(worksheet_id)
+    .bind(block_id)
+    .bind(proposal_id)
+    .fetch_optional(db)
+    .await
 }
 
 /// How many proposals the block has had.

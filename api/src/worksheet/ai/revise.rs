@@ -146,7 +146,7 @@ pub async fn start(
     if rv::any_running(db, ws.id).await? {
         return Err(AppError::Conflict(rv::MSG_ANOTHER_RUNNING.to_string()));
     }
-    let previous_reply = rv::set_aside_previous(db, ws.id, &block.id, ws.teacher_id).await?;
+    rv::set_aside_previous(db, ws.id, &block.id, ws.teacher_id).await?;
     let round = rv::rounds(db, ws.id, &block.id).await? + 1;
     let comment_ids: Vec<i64> = notes.iter().map(|c| c.id).collect();
     let proposal = rv::insert_running(
@@ -193,7 +193,7 @@ pub async fn start(
         let job = Job {
             proposal_id: proposal.id,
             round: round as i32,
-            previous_reply: if round > 1 { previous_reply } else { None },
+            previous_reply: rv::previous_reply(db, ws.id, &block.id, proposal.id).await?,
             scope: Scope::from(&instruction, &notes, req.whole_block),
             instruction,
             notes,
@@ -245,25 +245,11 @@ pub async fn run_queued(
         )
         .await?
     };
-    // What Manna said the last time, when the teacher asked again.
-    let previous_reply: Option<String> = if proposal.round > 1 {
-        sqlx::query_scalar(
-            "SELECT reply FROM worksheet_block_proposals
-              WHERE worksheet_id = $1 AND block_id = $2 AND id < $3 AND btrim(reply) <> ''
-              ORDER BY id DESC LIMIT 1",
-        )
-        .bind(worksheet_id)
-        .bind(&proposal.block_id)
-        .bind(proposal_id)
-        .fetch_optional(db)
-        .await?
-    } else {
-        None
-    };
     let job = Job {
         proposal_id,
         round: proposal.round,
-        previous_reply,
+        previous_reply: rv::previous_reply(db, worksheet_id, &proposal.block_id, proposal_id)
+            .await?,
         scope: Scope::from(&proposal.instruction, &notes, proposal.whole_block),
         instruction: proposal.instruction,
         notes,

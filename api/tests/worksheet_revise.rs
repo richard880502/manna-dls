@@ -553,6 +553,45 @@ async fn discard_try_again_and_a_sentence_without_notes() {
     assert_eq!(open, json!([]));
 }
 
+/// 「再改一次」 quotes what Manna said the last time it said something: an attempt that said
+/// nothing (a failed one) is passed over, whichever way the revision runs (both read
+/// `persistence::previous_reply`).
+#[tokio::test]
+async fn asking_again_quotes_the_last_reply_that_said_something() {
+    let app = test_app!();
+    let t = app.teacher("T-001", "general").await;
+    let (id, st) = generated(&app, &t).await;
+    let block = target_block(&st);
+    let block_id = block["id"].as_str().unwrap();
+    let ask = json!({ "instruction": "整區改簡單一點" });
+
+    let p1 = revise(&app, &t, id, block_id, ask.clone()).await;
+    assert_eq!(p1["status"], "proposed", "{p1}");
+    let said = p1["reply"].as_str().unwrap().to_string();
+    assert!(!said.trim().is_empty(), "{p1}");
+    let quoted = format!("上一次你說：「{said}」");
+    let p2 = revise(&app, &t, id, block_id, ask.clone()).await;
+    assert_eq!(p2["round"], 2, "{p2}");
+    // The second attempt said nothing.
+    sqlx::query("UPDATE worksheet_block_proposals SET reply = '   ' WHERE id = $1")
+        .bind(p2["id"].as_i64().unwrap())
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let p3 = revise(&app, &t, id, block_id, ask).await;
+    assert_eq!(p3["round"], 3, "{p3}");
+
+    let users = users_of(&app, "worksheet_block_revise").await;
+    assert_eq!(users.len(), 3, "one call per round");
+    assert!(!users[0].contains("上一次你說"), "{}", users[0]);
+    assert!(users[1].contains(&quoted), "{}", users[1]);
+    assert!(
+        users[2].contains("第 3 次") && users[2].contains(&quoted),
+        "{}",
+        users[2]
+    );
+}
+
 #[tokio::test]
 async fn a_block_changed_meanwhile_is_not_overwritten() {
     let app = test_app!();
