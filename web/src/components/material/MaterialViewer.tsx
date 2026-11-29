@@ -696,9 +696,9 @@ function paneOverlaysPage(): boolean {
  * One component for the lesson SOP and the worksheet generator (docs/DESIGN_OVERHAUL.md).
  *
  * ```tsx
- * <div className="material-split">
- *   <MaterialViewer mode="pane" materialId={materialId} />
- *   <div className="material-split-main">…settings, result or editor…</div>
+ * <div className="ws-split">
+ *   <div className="ws-pane-material"><MaterialViewer mode="pane" materialId={materialId} /></div>
+ *   <div className="ws-main">…settings, result or editor…</div>
  * </div>
  * ```
  */
