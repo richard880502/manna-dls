@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::assemble::{block_name, frame_shown, hint_shown, project, text_units, Sheet};
+use super::key_vocab::{self, has_han};
 use super::store::{self, Worksheet};
 use super::vocab::{self, OverLevelWord, VocabCheck, ACTION_GLOSS, ACTION_LEAVE, ACTION_REPLACE};
 use super::{
@@ -237,43 +238,8 @@ pub struct Suggestions {
 
 // ---------------------------------------------------------------- checks (pure)
 
-fn has_han(s: &str) -> bool {
-    s.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
-}
-
 fn one_line(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-const POS_ATOMS: [&str; 12] = [
-    "n.", "v.", "adj.", "adv.", "prep.", "conj.", "pron.", "art.", "aux.", "int.", "det.", "phr.",
-];
-
-/// The part of speech to print: the model's when it is one of the usual ones and the list does
-/// not say otherwise, else the list's (when it lists only one).
-fn clean_pos(model: &str, listed: &str) -> String {
-    let m = model.trim().to_lowercase();
-    let m = if m.is_empty() || m.ends_with('.') {
-        m
-    } else {
-        format!("{m}.")
-    };
-    let listed_atoms: Vec<String> = listed
-        .split('/')
-        .map(|p| {
-            p.trim_matches(|c| c == '(' || c == ')' || c == ' ')
-                .to_string()
-        })
-        .filter(|p| !p.is_empty())
-        .collect();
-    let usual = POS_ATOMS.contains(&m.as_str());
-    if usual && (listed_atoms.is_empty() || listed_atoms.contains(&m)) {
-        m
-    } else if listed_atoms.len() == 1 {
-        listed_atoms[0].clone()
-    } else {
-        String::new()
-    }
 }
 
 /// The words of `text` above `target`, as the analysis finds them.
@@ -332,7 +298,7 @@ pub fn evaluate_glosses(
             base,
             (
                 GlossSuggestion {
-                    pos: clip_chars(&clean_pos(&g.pos, &word.pos), GLOSS_POS_CHARS),
+                    pos: clip_chars(&key_vocab::resolve_pos(&g.pos, &word.pos), GLOSS_POS_CHARS),
                     meaning_zh: meaning,
                     definition_en: clip_chars(&definition, GLOSS_DEFINITION_CHARS),
                 },
@@ -2788,6 +2754,39 @@ mod tests {
         assert!(notes[0].contains("abandon"));
         assert!(!ok.contains_key("enormous"));
         assert!(problems.iter().any(|p| p.contains("enormous")));
+    }
+
+    #[test]
+    fn a_gloss_names_its_part_of_speech_as_the_key_vocabulary_does() {
+        let lex = lex();
+        let listed = |base: &str, pos: &str| OverLevelWord {
+            pos: pos.into(),
+            ..word(base, &[base])
+        };
+        let gloss = |w: &str, pos: &str, zh: &str| RawGloss {
+            word: w.into(),
+            pos: pos.into(),
+            meaning_zh: zh.into(),
+            definition_en: String::new(),
+        };
+        let cases = [
+            ("the", "art.", "art.", "這個"),
+            ("wow", "int", "int.", "哇"),
+            ("base", "adj.", "n./v.", "基礎的"),
+        ];
+        let words: Vec<OverLevelWord> = cases.iter().map(|c| listed(c.0, c.2)).collect();
+        let raw = RawGlosses {
+            glosses: cases.iter().map(|c| gloss(c.0, c.1, c.3)).collect(),
+        };
+        let (ok, problems) = evaluate_glosses(&raw, &words, &lex, 4);
+        assert!(problems.is_empty(), "{problems:?}");
+        for (w, model, list, _) in cases {
+            assert_eq!(ok[w].0.pos, key_vocab::resolve_pos(model, list), "{w}");
+        }
+        assert_eq!(ok["the"].0.pos, "det.");
+        assert_eq!(ok["wow"].0.pos, "interj.");
+        // Not one the list gives, and the list gives two: the model's.
+        assert_eq!(ok["base"].0.pos, "adj.");
     }
 
     #[test]
