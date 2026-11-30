@@ -1,4 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useAutoGrow } from "../../lib/useAutoGrow";
+import { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type {
   WsAudience,
@@ -1514,25 +1515,7 @@ function PrintedAs({ text }: { text: string | null }) {
  */
 function SheetTitle({ value, onChange }: { value: string; onChange: (title: string) => void }) {
   const ref = useRef<HTMLTextAreaElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return undefined;
-    const fit = () => {
-      el.style.height = "auto";
-      if (el.scrollHeight > 0) el.style.height = `${el.scrollHeight}px`;
-    };
-    fit();
-    if (typeof ResizeObserver !== "function") return undefined;
-    let width = el.clientWidth;
-    const observer = new ResizeObserver(() => {
-      // Only a new width can change the line count; fitting changes the height, not the width.
-      if (el.clientWidth === width) return;
-      width = el.clientWidth;
-      fit();
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [value]);
+  useAutoGrow(ref, value, { refitOnWidthChange: true });
   return (
     <textarea
       ref={ref}

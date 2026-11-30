@@ -1,4 +1,5 @@
-import { useEffect, useId, useState } from "react";
+import { useBlobUrl } from "../../lib/useBlobUrl";
+import { useId, useState } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { WorksheetImages, WsImageSlotKind, WsImageStatus, WsSheetImage, WsSlotImage } from "../../api/types";
 
@@ -51,28 +52,8 @@ export function useWorksheetImage(
   /** Where the picture comes from when it is not the teacher's own worksheet (社群 preview). */
   load?: (imageId: number) => Promise<Blob>,
 ) {
-  // What was loaded, for which picture (a different picture shows nothing until it loads).
-  const [loaded, setLoaded] = useState<{ id: number; url: string | null; failed: boolean } | null>(null);
-  useEffect(() => {
-    if (imageId === null) return undefined;
-    let alive = true;
-    let made: string | null = null;
-    (load ? load(imageId) : api.worksheetImage(worksheetId, imageId))
-      .then((blob) => {
-        if (!alive) return;
-        made = URL.createObjectURL(blob);
-        setLoaded({ id: imageId, url: made, failed: false });
-      })
-      .catch(() => {
-        if (alive) setLoaded({ id: imageId, url: null, failed: true });
-      });
-    return () => {
-      alive = false;
-      if (made) URL.revokeObjectURL(made);
-    };
-  }, [worksheetId, imageId, load]);
-  const current = loaded !== null && loaded.id === imageId ? loaded : null;
-  return { url: current?.url ?? null, failed: current?.failed ?? false };
+  const key = imageId === null ? null : `${worksheetId}:${imageId}:${load ? "shared" : "own"}`;
+  return useBlobUrl(key, () => load ? load(imageId!) : api.worksheetImage(worksheetId, imageId!));
 }
 
 /** What the teacher can do with a slot; null where pictures are only shown. */

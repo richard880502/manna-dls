@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useBlobUrl } from "../../lib/useBlobUrl";
+import { useNearScreen } from "../../lib/useNearScreen";
+import { useCallback, useId, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { MaterialCard as MaterialCardData } from "../../api/types";
 import { ocrBadge, ocrOpen } from "../../lib/ocr";
@@ -25,43 +27,8 @@ const NEAR_SCREEN = "600px";
  */
 function useThumbnail(id: number, wanted: boolean) {
   const ref = useRef<HTMLDivElement>(null);
-  const [near, setNear] = useState(() => typeof IntersectionObserver === "undefined");
-  const [url, setUrl] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!wanted || near || !el) return undefined;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) setNear(true);
-      },
-      { rootMargin: NEAR_SCREEN },
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [wanted, near]);
-
-  useEffect(() => {
-    if (!wanted || !near) return undefined;
-    let alive = true;
-    let made: string | null = null;
-    api
-      .materialThumbnail(id)
-      .then((blob) => {
-        if (!alive) return;
-        made = URL.createObjectURL(blob);
-        setUrl(made);
-      })
-      .catch(() => {
-        if (alive) setFailed(true);
-      });
-    return () => {
-      alive = false;
-      if (made) URL.revokeObjectURL(made);
-    };
-  }, [id, wanted, near]);
-
+  const near = useNearScreen(ref, NEAR_SCREEN, wanted);
+  const { url, failed } = useBlobUrl(wanted && near ? String(id) : null, () => api.materialThumbnail(id));
   return { ref, url, failed };
 }
 

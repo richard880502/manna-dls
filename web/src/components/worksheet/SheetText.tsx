@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useAutoGrow } from "../../lib/useAutoGrow";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { QUOTE_MAX, type SheetSelection } from "../../lib/blockRevise";
 import { snapToWords } from "../../lib/materials";
 
@@ -46,12 +47,7 @@ export function SheetText({
   const pressed = useRef(false);
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const [offer, setOffer] = useState<Offer | null>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el || !el.scrollHeight) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [value]);
+  useAutoGrow(ref, value);
 
   const hide = () => setOffer(null);
   const active = note && !disabled;

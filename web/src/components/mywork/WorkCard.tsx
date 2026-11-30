@@ -1,4 +1,6 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useBlobUrl } from "../../lib/useBlobUrl";
+import { useNearScreen } from "../../lib/useNearScreen";
+import { useId, useRef, type ReactNode } from "react";
 import { Link } from "react-router";
 import { api } from "../../api/client";
 import "./mywork.css";
@@ -33,55 +35,11 @@ const THUMB_HEIGHT = 679;
  */
 function useThumbnail(worksheet: WorkCardData["worksheet"]) {
   const ref = useRef<HTMLDivElement>(null);
-  const [near, setNear] = useState(() => typeof IntersectionObserver === "undefined");
-  /** The outcome for one worksheet version: its picture, or `null` when there is none to show. */
-  const [outcome, setOutcome] = useState<{ key: string; url: string | null } | null>(null);
   const id = worksheet?.id ?? null;
-  const version = worksheet?.version_no ?? null;
-  const key = id === null ? null : `${id}:${version}`;
-
-  useEffect(() => {
-    const el = ref.current;
-    if (id === null || near || !el) return undefined;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) setNear(true);
-      },
-      { rootMargin: NEAR_SCREEN },
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [id, near]);
-
-  useEffect(() => {
-    if (id === null || key === null || !near) return undefined;
-    let alive = true;
-    let made: string | null = null;
-    api
-      .worksheetThumbnail(id)
-      .then((blob) => {
-        if (!alive) return;
-        made = URL.createObjectURL(blob);
-        setOutcome({ key, url: made });
-      })
-      .catch(() => {
-        if (alive) setOutcome({ key, url: null });
-      });
-    return () => {
-      alive = false;
-      if (made) URL.revokeObjectURL(made);
-    };
-  }, [id, key, near]);
-
-  const current = outcome !== null && outcome.key === key ? outcome : null;
-  return {
-    ref,
-    url: current?.url ?? null,
-    failed: current !== null && current.url === null,
-    fail: () => {
-      if (key !== null) setOutcome({ key, url: null });
-    },
-  };
+  const near = useNearScreen(ref, NEAR_SCREEN, id !== null);
+  const key = near && id !== null ? `${id}:${worksheet?.version_no ?? null}` : null;
+  const result = useBlobUrl(key, () => api.worksheetThumbnail(id!));
+  return { ref, ...result };
 }
 
 /**

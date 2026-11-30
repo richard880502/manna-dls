@@ -1,3 +1,5 @@
+import { PANE_WIDTH_KEY, readStored, writeStored } from "../../lib/storage";
+import { useMediaQuery } from "../../lib/useMediaQuery";
 import { useAction } from "../../lib/useAction";
 import { Icon } from "../Icon";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
@@ -636,19 +638,13 @@ export function MaterialContent({ materialId, material: given, annotate = true }
 
 // ---------------------------------------------------------------- the viewer
 
-const PANE_WIDTH_KEY = "manna_dls_material_pane_width";
 const PANE_MIN = 320;
 const PANE_MAX = 760;
 const PANE_DEFAULT = 448;
 
 function loadPaneWidth(): number {
-  try {
-    const stored = Number(window.localStorage.getItem(PANE_WIDTH_KEY));
-    if (Number.isFinite(stored) && stored >= PANE_MIN && stored <= PANE_MAX) return stored;
-  } catch {
-    // storage blocked: the default width is used
-  }
-  return PANE_DEFAULT;
+  const stored = Number(readStored(PANE_WIDTH_KEY));
+  return Number.isFinite(stored) && stored >= PANE_MIN && stored <= PANE_MAX ? stored : PANE_DEFAULT;
 }
 
 export interface MaterialViewerProps {
@@ -674,15 +670,6 @@ export interface MaterialViewerProps {
   annotate?: boolean;
 }
 
-/** Where the worksheet stacks its columns (worksheet.css, with the sidebar taking 248px) the pane must not be open on arrival. */
-function paneOverlaysPage(): boolean {
-  try {
-    return typeof window.matchMedia === "function" && window.matchMedia("(max-width: 75rem)").matches;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * 教材檢視: the material, readable while working on something else, with the teacher's notes.
  * One component for the lesson SOP and the worksheet generator (docs/DESIGN_OVERHAUL.md).
@@ -705,7 +692,9 @@ export function MaterialViewer({
   annotate = true,
 }: MaterialViewerProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
-  const [collapsed, setCollapsed] = useState(() => defaultCollapsed || (mode === "pane" && paneOverlaysPage()));
+  // The material pane starts closed where it would cover the worksheet on arrival.
+  const overlayWidth = useMediaQuery("(max-width: 75rem)");
+  const [collapsed, setCollapsed] = useState(() => defaultCollapsed || (mode === "pane" && overlayWidth));
   const [full, setFull] = useState(false);
   const [width, setWidth] = useState(loadPaneWidth);
   const showing = mode === "panel" ? open : !collapsed;
@@ -723,11 +712,7 @@ export function MaterialViewer({
   const resize = useCallback((next: number) => {
     const clamped = Math.min(PANE_MAX, Math.max(PANE_MIN, Math.round(next)));
     setWidth(clamped);
-    try {
-      window.localStorage.setItem(PANE_WIDTH_KEY, String(clamped));
-    } catch {
-      // storage blocked: the width lasts for this visit only
-    }
+    writeStored(PANE_WIDTH_KEY, String(clamped));
   }, []);
 
   const startDrag = (event: React.PointerEvent<HTMLDivElement>) => {

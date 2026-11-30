@@ -61,7 +61,7 @@ export function scrollToIdWhenReady(id: string, options: ScrollWhenReadyOptions 
 }
 
 /** Runs `onVisible` once, when the element first shows on screen (at once without IntersectionObserver). */
-export function whenVisible(el: Element, onVisible: () => void): () => void {
+export function whenVisible(el: Element, onVisible: () => void, options?: { rootMargin?: string }): () => void {
   if (typeof IntersectionObserver !== "function") {
     onVisible();
     return () => undefined;
@@ -71,7 +71,7 @@ export function whenVisible(el: Element, onVisible: () => void): () => void {
       io.disconnect();
       onVisible();
     }
-  });
+  }, options);
   io.observe(el);
   return () => io.disconnect();
 }

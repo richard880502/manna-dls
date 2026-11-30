@@ -1,3 +1,4 @@
+import { MY_WORK_VIEW_KEY, readStored, writeStored } from "../lib/storage";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { api, errorMessage } from "../api/client";
@@ -53,26 +54,13 @@ const KIND_TAG: Record<PrepKind, string> = {
 
 /** 卡片 (the default) or 清單; the choice is kept on this browser. */
 type View = "cards" | "list";
-const VIEW_KEY = "manna.mywork.view";
 const VIEWS: { key: View; label: string }[] = [
   { key: "cards", label: "卡片" },
   { key: "list", label: "清單" },
 ];
 
 function loadView(): View {
-  try {
-    return localStorage.getItem(VIEW_KEY) === "list" ? "list" : "cards";
-  } catch {
-    return "cards";
-  }
-}
-
-function saveView(view: View) {
-  try {
-    localStorage.setItem(VIEW_KEY, view);
-  } catch {
-    // Private windows and blocked storage: the choice just is not kept.
-  }
+  return readStored(MY_WORK_VIEW_KEY) === "list" ? "list" : "cards";
 }
 
 type Item =
@@ -222,7 +210,7 @@ export function PrepListPage() {
 
   function chooseView(v: View) {
     setView(v);
-    saveView(v);
+    writeStored(MY_WORK_VIEW_KEY, v);
   }
 
   /** A session goes with every worksheet made in it; a worksheet of its own goes alone. */

@@ -1,5 +1,6 @@
+import { useNow } from "../../lib/useNow";
 import qrcode from "qrcode-generator";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { Pairing, RemoteDevice } from "../../api/types";
 import { DEVICE_TYPE_LABELS, formatClock } from "../../lib/labels";
@@ -56,13 +57,7 @@ export function QrPanel({ runId, remotes, onChanged }: QrPanelProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!pairing) return;
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [pairing]);
+  const [now, refreshNow] = useNow(pairing !== null);
 
   async function create() {
     setBusy(true);
@@ -70,7 +65,7 @@ export function QrPanel({ runId, remotes, onChanged }: QrPanelProps) {
     setNotice(null);
     try {
       setPairing(await api.createPairing(runId));
-      setNow(Date.now());
+      refreshNow();
     } catch (err) {
       setError(errorMessage(err));
     } finally {

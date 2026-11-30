@@ -1,3 +1,4 @@
+import { useNow } from "../lib/useNow";
 import { usePoll } from "../lib/usePoll";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
@@ -37,7 +38,6 @@ export function RunConsolePage() {
   const [state, sync] = useRecordSync(runQueueScope(runId), send);
   const deviceType = useMemo(() => detectDeviceType(), []);
   const tapper = useTapper(sync, state.events, deviceType);
-  const [now, setNow] = useState(() => Date.now());
   const [showQr, setShowQr] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [ending, setEnding] = useState(false);
@@ -64,13 +64,9 @@ export function RunConsolePage() {
   }, [refresh]);
 
   const open = detail !== null && detail.ended_at === null;
+  const [now] = useNow(open);
 
   usePoll(open, refresh, RUN_POLL_MS, { scope: runId });
-  useEffect(() => {
-    if (!open) return;
-    const clock = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(clock);
-  }, [open]);
 
   useEffect(() => {
     if (open && !shownLogged.current) {
