@@ -10,6 +10,7 @@ pub mod chat;
 pub(crate) mod execution;
 pub mod fake;
 pub mod guard;
+pub mod interactions;
 pub mod openai;
 pub mod pipeline;
 pub mod schemas;

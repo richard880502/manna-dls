@@ -185,16 +185,16 @@ where
                                 // A usable output from the retry is what the teacher gets, problems and
                                 // all (the parts that failed were taken out by the check).
                                 Some(output) if passed || attempt_no == 2 => {
-                                    finish_output(db, &a, resp, "shown", report, Vec::new()).await?;
+                                    finish_output(db, &a, resp, "shown", report).await?;
                                     return Ok(Ok((output, a.id)));
                                 }
                                 Some(output) => {
-                                    finish_output(db, &a, resp, "blocked", report.clone(), Vec::new())
+                                    finish_output(db, &a, resp, "blocked", report.clone())
                                         .await?;
                                     first = Some((output, a.id, report));
                                 }
                                 None => {
-                                    finish_output(db, &a, resp, "blocked", report, Vec::new()).await?;
+                                    finish_output(db, &a, resp, "blocked", report).await?;
                                 }
                             }
                             if checked.problems.is_empty() {
@@ -205,11 +205,11 @@ where
                         }
                         Err(e) => {
                             let report = base_checks::report(&[CheckResult::fail("schema", e.to_string())]);
-                            finish_output(db, &a, resp, "blocked", report, Vec::new()).await?;
+                            finish_output(db, &a, resp, "blocked", report).await?;
                             vec!["上一次的輸出不符合指定的 JSON 格式。".to_string()]
                         }
                     },
-                    Err(e) => match finish_failure(db, &a, e).await? {
+                    Err(e) => match finish_failure(db, a.id, a.latency_ms, e).await? {
                         // The retry did not answer: what was usable in the first attempt is kept.
                         Failure::Timeout | Failure::Error(_) if first.is_some() => break,
                         Failure::Timeout => return Ok(Err(MSG_TIMEOUT.to_string())),

@@ -1291,7 +1291,7 @@ where
                 match (passed, e.output) {
                     (true, Some(output)) => {
                         let report = report_with(&results, json!(e.repairs));
-                        finish_output(db, &a1, resp, "shown", report, Vec::new()).await?;
+                        finish_output(db, &a1, resp, "shown", report).await?;
                         return Ok(StepResult::Shown {
                             interaction_id: a1.id,
                             output,
@@ -1299,7 +1299,7 @@ where
                     }
                     (_, output) => {
                         let report = base_checks::report(&results);
-                        finish_output(db, &a1, resp, "blocked", report, Vec::new()).await?;
+                        finish_output(db, &a1, resp, "blocked", report).await?;
                         problems = if e.problems.is_empty() {
                             vec!["上一次沒有交出可用的內容。".to_string()]
                         } else {
@@ -1312,11 +1312,11 @@ where
             Err(e) => {
                 let results = [CheckResult::fail("schema", e.to_string())];
                 let report = base_checks::report(&results);
-                finish_output(db, &a1, resp, "blocked", report, Vec::new()).await?;
+                finish_output(db, &a1, resp, "blocked", report).await?;
                 problems = vec!["上一次的輸出不符合指定的 JSON 格式。".to_string()];
             }
         },
-        Err(e) => match finish_failure(db, &a1, e).await? {
+        Err(e) => match finish_failure(db, a1.id, a1.latency_ms, e).await? {
             Failure::Timeout => return Ok(failed("timeout", Some(a1.id))),
             Failure::Error(kind) => return Ok(failed_with("error", Some(a1.id), kind)),
             Failure::Retryable => {
@@ -1361,22 +1361,22 @@ where
                 if let Some(output) = e.output {
                     // What still failed has been taken out by the code; that is recorded.
                     let report = report_with(&results, json!(e.repairs));
-                    finish_output(db, &a2, resp, "shown", report, Vec::new()).await?;
+                    finish_output(db, &a2, resp, "shown", report).await?;
                     return Ok(StepResult::Shown {
                         interaction_id: a2.id,
                         output,
                     });
                 }
                 let report = base_checks::report(&results);
-                finish_output(db, &a2, resp, "blocked", report, Vec::new()).await?;
+                finish_output(db, &a2, resp, "blocked", report).await?;
             }
             Err(e) => {
                 let results = [CheckResult::fail("schema", e.to_string())];
                 let report = base_checks::report(&results);
-                finish_output(db, &a2, resp, "blocked", report, Vec::new()).await?;
+                finish_output(db, &a2, resp, "blocked", report).await?;
             }
         },
-        Err(e) => match finish_failure(db, &a2, e).await? {
+        Err(e) => match finish_failure(db, a2.id, a2.latency_ms, e).await? {
             Failure::Timeout => outcome = "timeout",
             Failure::Error(k) => {
                 outcome = "error";

@@ -4,7 +4,7 @@
 use serde_json::{json, Value};
 use sqlx::PgPool;
 
-use crate::ai::pipeline::InteractionMeta;
+use crate::ai::interactions::InteractionMeta;
 
 pub(crate) async fn text(
     db: &PgPool,

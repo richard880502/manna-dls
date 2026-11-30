@@ -1,7 +1,7 @@
 //! Private, authenticated and audited per-lease model forwarding.
 use super::super::{POLICY_VERSION, SIDECAR_API_VERSION};
 use super::client::client;
-use crate::ai::pipeline::{self, Finish, InteractionMeta};
+use crate::ai::interactions::{self, elapsed_ms, Finish, InteractionMeta};
 use crate::auth::{bearer_token, sha256_hex};
 use crate::config::AiProviderKind;
 use crate::error::{AppError, AppResult};
@@ -355,7 +355,8 @@ async fn forward(
         "request": forwarded,
     });
     let id =
-        pipeline::insert_interaction(&state.db, &meta, provider, model, &snapshot, 1, None).await?;
+        interactions::insert_interaction(&state.db, &meta, provider, model, &snapshot, 1, None)
+            .await?;
     let start = Instant::now();
     let mut request = client(ai.timeout.as_secs())
         .post(format!("{}/{endpoint}", base.trim_end_matches('/')))
@@ -406,7 +407,7 @@ async fn forward(
     } else {
         output.clone()
     };
-    pipeline::finish_interaction(
+    interactions::finish_interaction(
         &state.db,
         id,
         Finish {
@@ -422,7 +423,7 @@ async fn forward(
             check_results: None,
             model_version: output["model"].as_str().map(str::to_owned),
             error_detail,
-            latency_ms: start.elapsed().as_millis().min(i32::MAX as u128) as i32,
+            latency_ms: elapsed_ms(start),
         },
     )
     .await?;
