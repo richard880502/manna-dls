@@ -473,10 +473,7 @@ pub async fn accept(
     teacher_id: i64,
 ) -> AppResult<Accepted> {
     let mut tx = db.begin().await?;
-    sqlx::query("SELECT id FROM worksheets WHERE id = $1 FOR UPDATE")
-        .bind(worksheet_id)
-        .execute(&mut *tx)
-        .await?;
+    crate::worksheet::store::lock(&mut tx, worksheet_id).await?;
     let row: Row = sqlx::query_as(&format!(
         "SELECT {COLS} FROM worksheet_block_proposals WHERE id = $1 AND worksheet_id = $2"
     ))
@@ -520,15 +517,9 @@ pub async fn accept(
     let Some(revised) = proposal.block.clone() else {
         return Err(AppError::Conflict("這個修改已經處理過了。".to_string()));
     };
-    let latest: (Value, i32) = sqlx::query_as(
-        "SELECT content, version_no FROM worksheet_versions WHERE worksheet_id = $1
-          ORDER BY version_no DESC LIMIT 1",
-    )
-    .bind(worksheet_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    let latest_no = latest.1;
-    let mut content: Content = serde_json::from_value(latest.0).unwrap_or_default();
+    let latest = store::latest(&mut *tx, worksheet_id).await?;
+    let latest_no = latest.version_no;
+    let mut content = latest.content;
     let pos = content
         .blocks
         .iter()
@@ -723,18 +714,7 @@ pub async fn record_picture_step(
         return Ok(done.version_no);
     }
     let mut tx = db.begin().await?;
-    sqlx::query("SELECT id FROM worksheets WHERE id = $1 FOR UPDATE")
-        .bind(ws_id)
-        .execute(&mut *tx)
-        .await?;
-    let latest: (Value,) = sqlx::query_as(
-        "SELECT content FROM worksheet_versions WHERE worksheet_id = $1
-          ORDER BY version_no DESC LIMIT 1",
-    )
-    .bind(ws_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    let content: Content = serde_json::from_value(latest.0).unwrap_or_default();
+    let content = store::lock_latest(&mut tx, ws_id).await?.content;
     let saved = store::insert_version_from(
         &mut tx,
         ws_id,

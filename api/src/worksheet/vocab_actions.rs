@@ -1969,16 +1969,7 @@ pub async fn apply(
     let mut version_no = None;
     {
         let mut tx = db.begin().await?;
-        sqlx::query("SELECT id FROM worksheets WHERE id = $1 FOR UPDATE")
-            .bind(ws.id)
-            .execute(&mut *tx)
-            .await?;
-        let current: i32 = sqlx::query_scalar(
-            "SELECT MAX(version_no) FROM worksheet_versions WHERE worksheet_id = $1",
-        )
-        .bind(ws.id)
-        .fetch_one(&mut *tx)
-        .await?;
+        let current = store::lock_latest(&mut tx, ws.id).await?.version_no;
         if current != req.base_version_no {
             return Err(AppError::Conflict(MSG_STALE.to_string()));
         }

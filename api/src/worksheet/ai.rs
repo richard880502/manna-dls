@@ -387,10 +387,7 @@ async fn open_run(
     queue: Option<&QueueRun<'_>>,
 ) -> AppResult<Option<(i32, HashMap<&'static str, i64>)>> {
     let mut tx = db.begin().await?;
-    sqlx::query("SELECT id FROM worksheets WHERE id = $1 FOR UPDATE")
-        .bind(worksheet_id)
-        .execute(&mut *tx)
-        .await?;
+    store::lock(&mut tx, worksheet_id).await?;
     let open: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM worksheet_jobs WHERE worksheet_id = $1 AND status <> 'done'",
     )

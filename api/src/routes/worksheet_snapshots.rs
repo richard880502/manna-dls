@@ -76,11 +76,7 @@ pub async fn create(
         return Err(AppError::Conflict(why.to_string()));
     }
     let mut tx = state.db.begin().await?;
-    sqlx::query("SELECT id FROM worksheets WHERE id = $1 FOR UPDATE")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    let latest = store::latest(&mut *tx, id).await?.version_no;
+    let latest = store::lock_latest(&mut tx, id).await?.version_no;
     if latest != req.base_version_no {
         return Err(AppError::Conflict(MSG_STALE.to_string()));
     }
