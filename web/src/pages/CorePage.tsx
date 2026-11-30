@@ -30,6 +30,7 @@ import {
 import { formatDateTime } from "../lib/labels";
 import { PREP_ROUTE_LABELS, ROUTE_CORE_HIGHLIGHTS, effectiveRoute } from "../lib/preferences";
 import { logScaffold } from "../lib/scaffold";
+import { useAutosave } from "../lib/useAutosave";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 
 const ROUTE_CORE_NOTES: Record<PrepRoute, string> = {
@@ -39,16 +40,17 @@ const ROUTE_CORE_NOTES: Record<PrepRoute, string> = {
   activity: "活動優先：可以先在課例寫活動，連結單元想法的重點後再回來補寫這裡。",
 };
 
-const AUTOSAVE_DELAY_MS = 1500;
-
-type SaveStatus = "idle" | "saving" | "saved" | "error";
 type VersionMeta = Pick<CoreVersion, "id" | "version_no" | "completed_at" | "phase">;
 
 const cellKey = (focusKey: string, q: QuestionId) => `${focusKey}:${q}`;
 
 export function CorePage() {
-  useDocumentTitle("單元想法");
   const unitId = Number(useParams().unitId);
+  return <CoreEditor key={unitId} unitId={unitId} />;
+}
+
+function CoreEditor({ unitId }: { unitId: number }) {
+  useDocumentTitle("單元想法");
   const { aiEnabled, routeChoiceEnabled } = useApp();
 
   const [unit, setUnit] = useState<Unit | null>(null);
@@ -62,15 +64,6 @@ export function CorePage() {
   const [activeFocusKey, setActiveFocusKey] = useState<string | null>(null);
   const addFocusRef = useRef<HTMLButtonElement>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
-
-  const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [savedAt, setSavedAt] = useState<Date | null>(null);
-  const [dirty, setDirty] = useState(false);
-  const editRev = useRef(0);
-  const savedRev = useRef(0);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const chainRef = useRef<Promise<unknown>>(Promise.resolve());
 
   const [completing, setCompleting] = useState(false);
   const [completeMessage, setCompleteMessage] = useState<string | null>(null);
@@ -118,76 +111,37 @@ export function CorePage() {
     setFocuses(next);
   }, []);
 
-  const saveNow = useCallback((): Promise<boolean> => {
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
+  const { dirty, saving, error: saveError, savedAt, touch, flush } = useAutosave(async () => {
+    const snapshot = focusesRef.current;
+    const version = await api.saveCoreDraft(unitId, buildDraft(snapshot));
+    const returned = [...(version.focuses ?? [])].sort((a, b) => a.position - b.position);
+    const idByKey = new Map<string, number>();
+    snapshot.forEach((focus, index) => {
+      const saved = returned[index];
+      if (focus.id === undefined && saved) idByKey.set(focus.key, saved.id);
+    });
+    if (idByKey.size > 0) {
+      setFocusesSilently((prev) =>
+        prev.map((focus) => (focus.id === undefined && idByKey.has(focus.key) ? { ...focus, id: idByKey.get(focus.key) } : focus)),
+      );
     }
-    const run = async (): Promise<boolean> => {
-      const snapshot = focusesRef.current;
-      const rev = editRev.current;
-      setSaveStatus("saving");
-      setSaveError(null);
-      try {
-        const version = await api.saveCoreDraft(unitId, buildDraft(snapshot));
-        const returned = [...(version.focuses ?? [])].sort((a, b) => a.position - b.position);
-        const idByKey = new Map<string, number>();
-        snapshot.forEach((f, i) => {
-          const r = returned[i];
-          if (f.id === undefined && r) idByKey.set(f.key, r.id);
-        });
-        if (idByKey.size > 0) {
-          setFocusesSilently((prev) =>
-            prev.map((f) => (f.id === undefined && idByKey.has(f.key) ? { ...f, id: idByKey.get(f.key) } : f)),
-          );
-        }
-        setMeta(version);
-        savedRev.current = Math.max(savedRev.current, rev);
-        setDirty(editRev.current > savedRev.current);
-        setSaveStatus("saved");
-        setSavedAt(new Date());
-        return true;
-      } catch (err) {
-        setSaveStatus("error");
-        setSaveError(`草稿儲存失敗：${errorMessage(err)}`);
-        return false;
-      }
-    };
-    const p = chainRef.current.then(run, run);
-    chainRef.current = p;
-    return p;
-  }, [unitId, setFocusesSilently]);
+    setMeta(version);
+    return new Date().toISOString();
+  }, { flushOnUnmount: true });
 
-  const saveNowRef = useRef(saveNow);
-  useEffect(() => {
-    saveNowRef.current = saveNow;
-  }, [saveNow]);
-
-  const scheduleAutosave = useCallback(() => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      timerRef.current = null;
-      void saveNowRef.current();
-    }, AUTOSAVE_DELAY_MS);
-  }, []);
-
-  // Flush pending edits when leaving the page.
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-      if (editRev.current > savedRev.current) void saveNowRef.current();
-    };
-  }, []);
+  function saveDraft() {
+    // An explicit save also creates the initial draft and allocates IDs for unsaved focus rows.
+    if (!dirty) touch();
+    return flush();
+  }
 
   const edit = useCallback(
     (updater: (prev: FocusState[]) => FocusState[]) => {
       setFocusesSilently(updater);
-      editRev.current += 1;
-      setDirty(true);
+      touch();
       setCompleteMessage(null);
-      scheduleAutosave();
     },
-    [setFocusesSilently, scheduleAutosave],
+    [setFocusesSilently, touch],
   );
 
   const updateCell = useCallback(
@@ -228,7 +182,7 @@ export function CorePage() {
     setHelpFor(key, (h) => ({ ...h, loading: true, error: null }));
     let focus = focusesRef.current.find((f) => f.key === focusKey);
     if (focus && focus.id === undefined) {
-      await saveNow();
+      await saveDraft();
       focus = focusesRef.current.find((f) => f.key === focusKey);
     }
     if (!focus || focus.id === undefined) {
@@ -336,8 +290,8 @@ export function CorePage() {
     setCompleting(true);
     setCompleteError(null);
     setCompleteMessage(null);
-    const saved = await saveNow();
-    if (!saved) {
+    const failed = await saveDraft();
+    if (failed !== null) {
       setCompleting(false);
       setCompleteError("草稿尚未儲存成功，請稍後再按一次「完成單元想法」。");
       return;
@@ -367,10 +321,12 @@ export function CorePage() {
   const helpQuestion = activeHelp ? (questions.find((q) => q.id === activeHelp.q) ?? null) : null;
 
   let saveLabel = "";
-  if (saveStatus === "saving") saveLabel = "儲存中…";
+  if (saving) saveLabel = "儲存中…";
   else if (dirty) saveLabel = "有尚未儲存的變更（會自動儲存）";
-  else if (saveStatus === "saved" && savedAt)
-    saveLabel = `已儲存 ${String(savedAt.getHours()).padStart(2, "0")}:${String(savedAt.getMinutes()).padStart(2, "0")}`;
+  else if (savedAt) {
+    const at = new Date(savedAt);
+    saveLabel = `已儲存 ${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+  }
 
   return (
     <section aria-labelledby="core-heading">
@@ -499,10 +455,10 @@ export function CorePage() {
           <div className="core-actions panel-card">
             <div className="save-state" aria-live="polite">
               {saveLabel}
-              <ErrorText message={saveError} />
+              <ErrorText message={saveError ? `草稿儲存失敗：${saveError}` : null} />
             </div>
             <div className="button-row">
-              <button type="button" className="secondary-button" onClick={() => void saveNow()}>
+              <button type="button" className="secondary-button" onClick={() => void saveDraft()}>
                 儲存草稿
               </button>
               <button type="button" className="primary-button" onClick={() => void complete()} disabled={completing}>

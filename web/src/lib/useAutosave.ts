@@ -25,7 +25,10 @@ export interface Autosave {
  * to another window or tab saves at once. Nothing is dropped silently: a failed save leaves
  * `dirty` set, so the page's leave guard still asks.
  */
-export function useAutosave(save: () => Promise<string | null>): Autosave {
+export function useAutosave(
+  save: () => Promise<string | null>,
+  { flushOnUnmount = false }: { flushOnUnmount?: boolean } = {},
+): Autosave {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,21 +44,13 @@ export function useAutosave(save: () => Promise<string | null>): Autosave {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlight = useRef<Promise<string | null> | null>(null);
   const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-      if (timer.current) clearTimeout(timer.current);
-    };
-  }, []);
-
   const runOnce = useCallback((): Promise<string | null> => {
     if (inFlight.current) return inFlight.current;
     const seq = editSeq.current;
-    setSaving(true);
+    if (alive.current) setSaving(true);
     const run = (async () => {
       try {
-        const at = await saveRef.current();
+        const at = await Promise.resolve().then(() => saveRef.current());
         savedSeq.current = seq;
         if (alive.current) {
           if (at) setSavedAt(at);
@@ -88,6 +83,18 @@ export function useAutosave(save: () => Promise<string | null>): Autosave {
     }
     return null;
   }, [runOnce]);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      if (timer.current) {
+        clearTimeout(timer.current);
+        timer.current = null;
+      }
+      if (flushOnUnmount) void flush();
+    };
+  }, [flush, flushOnUnmount]);
 
   // Looking away from the page (another tab, another window) is a good moment to save.
   useEffect(() => {
