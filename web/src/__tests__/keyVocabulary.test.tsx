@@ -40,6 +40,7 @@ const sheetWith = (vocabulary: WsSheetWord[], end_words?: WsSheetWord[]): WsShee
       title: "Warm-up",
       instructions: "",
       steps: [],
+      steps_lead: "",
       vocabulary,
       supports: [],
       items: [],

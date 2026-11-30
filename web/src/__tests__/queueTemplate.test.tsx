@@ -20,6 +20,9 @@ async function cancelQueued(user: ReturnType<typeof userEvent.setup>) {
 
 describe("template being read", () => {
   const extracting = (overrides: Partial<WsTemplateDetail> = {}): WsTemplateDetail => ({
+  scope: "personal",
+  category: "",
+  tags: [],
     id: 9,
     title: "L2 學習單版型",
     status: "extracting",

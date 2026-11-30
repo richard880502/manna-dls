@@ -18,7 +18,8 @@ export const NO_TEXT_LINE =
   "這份檔案讀不到文字（可能是掃描檔），Manna 沒辦法照它出題。請換一份，或改用貼上文字。";
 
 /** A chosen library material; `looks_like_worksheet` comes along when the server said so. */
-export type PickedMaterial = Pick<Material, "id" | "title" | "looks_like_worksheet"> & {
+export type PickedMaterial = Pick<Material, "id" | "title"> & {
+  looks_like_worksheet?: boolean;
   /** How many paragraphs it has (the long-material notice); older picks may not know. */
   paragraph_count?: number;
 };

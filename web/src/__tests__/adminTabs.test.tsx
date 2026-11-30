@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { baseRoutes, mockApi, renderApp, respond, signIn, teacher } from "../test/mockApi";
+import { piTeacher, baseRoutes, mockApi, renderApp, respond, signIn } from "../test/mockApi";
 
 const envValue = { provider: "openai_compatible", model: "gemma-4-31B-it", effort: "medium", timeout_secs: 120 };
 const aiModel = {
@@ -51,7 +51,7 @@ const info = (key: string, group: string, name: string) => ({
 function routes(extra: Record<string, unknown> = {}) {
   return {
     ...baseRoutes(),
-    "GET /api/me": { ...teacher, role: "pi" },
+    "GET /api/me": piTeacher,
     "GET /api/admin/ai-model": aiModel,
     "GET /api/admin/ai-traffic": traffic(),
     "GET /api/admin/memory-settings": { enabled: true, graph_enabled: true },

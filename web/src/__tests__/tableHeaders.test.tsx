@@ -156,11 +156,12 @@ describe("the printed preview of a table with row labels", () => {
         title: "Compare",
         instructions: "",
         steps: [],
+        steps_lead: "",
         vocabulary: [],
         supports: [],
         items: [
           {
-            no: 1,
+            id: "i-1", no: 1,
             answer_format: "表格整理",
             prompt: PI_PROMPT,
             options: [],

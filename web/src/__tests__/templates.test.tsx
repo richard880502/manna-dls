@@ -23,7 +23,7 @@ import { autosaveConfig } from "../lib/useAutosave";
 import { emptySettings } from "../lib/worksheet";
 import { worksheetContent, worksheetState, wsBlock } from "../test/fixtures/worksheet";
 import {
-  baseRoutes,
+  NO_OCR, baseRoutes,
   mockApi,
   queryOf,
   renderApp,
@@ -42,6 +42,13 @@ const EXTRACTING = "Manna 正在讀這份學習單的設計…（約 20 秒）";
 // ---------------------------------------------------------------- fixtures
 
 const material = (overrides: Partial<Material> = {}): Material => ({
+  looks_like_worksheet: false,
+  scope: "personal",
+  purpose: "material",
+  category: "",
+  tags: [],
+  ocr: NO_OCR,
+  text_source: "file",
   id: 5,
   kind: "document",
   origin: "upload",
@@ -138,6 +145,9 @@ const content = (overrides: Partial<WsTemplate> = {}): WsTemplate => ({
 });
 
 const summary = (overrides: Partial<WsTemplateSummary> = {}): WsTemplateSummary => ({
+  scope: "personal",
+  category: "",
+  tags: [],
   id: 9,
   title: "L2 學習單版型",
   status: "ready",

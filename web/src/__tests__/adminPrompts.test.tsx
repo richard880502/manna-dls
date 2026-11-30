@@ -2,9 +2,9 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { PromptInfo, PromptVersion } from "../api/types";
-import { baseRoutes, mockApi, renderApp, signIn, teacher, type MockCall } from "../test/mockApi";
+import { piTeacher, baseRoutes, mockApi, renderApp, signIn, type MockCall } from "../test/mockApi";
 
-const pi = { ...teacher, research_id: "PI-01", role: "pi" as const };
+const pi = { ...piTeacher, research_id: "PI-01" };
 
 const registry: PromptInfo[] = [
   {

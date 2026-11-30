@@ -16,7 +16,7 @@ import { prepConfig } from "../lib/prep";
 import { prepSession, prepTurn } from "../test/fixtures/prep";
 import { worksheetState } from "../test/fixtures/worksheet";
 import {
-  baseRoutes,
+  NO_OCR, baseRoutes,
   cardOf,
   emptyLibrary,
   materialBrowse,
@@ -32,6 +32,13 @@ const S7 = `${SESSIONS}/7`;
 const LONG_MESSAGE = "Manna 沒有做完：輸出太長被截斷了。";
 
 const material = (overrides: Partial<Material> = {}): Material => ({
+  looks_like_worksheet: false,
+  scope: "personal",
+  purpose: "material",
+  category: "",
+  tags: [],
+  ocr: NO_OCR,
+  text_source: "file",
   id: 5,
   kind: "document",
   origin: "upload",

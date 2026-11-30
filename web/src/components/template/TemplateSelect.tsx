@@ -32,7 +32,7 @@ export function TemplateSelect({
   onChange,
 }: {
   id: string;
-  templates: WsTemplateSummary[];
+  templates: Pick<WsTemplateSummary, "id" | "title" | "version_no">[];
   value: number | null;
   disabled?: boolean;
   describedBy?: string;

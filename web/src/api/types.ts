@@ -69,8 +69,8 @@ export interface Teacher {
   research_id: string;
   school_track: SchoolTrack;
   role: Role;
-  /** 登入回應沒有這個欄位時，前端依角色推得（lib/permissions.ts）。 */
-  capabilities?: Capability[];
+  /** 由登入及 /me 端點提供。 */
+  capabilities: Capability[];
 }
 
 export interface Unit {
@@ -270,8 +270,8 @@ export interface AppConfig {
   route_choice_enabled: boolean;
   /** 教材庫能不能上傳檔案（後端有設定儲存空間）；貼上文字不受影響 */
   uploads_enabled?: boolean;
-  /** 社群（主持人的研究開關，預設關）；關閉時網頁不顯示任何與分享有關的東西。舊伺服器沒有這個鍵 */
-  community_enabled?: boolean;
+  /** 社群（主持人的研究開關，預設關）；關閉時網頁不顯示任何與分享有關的東西 */
+  community_enabled: boolean;
 }
 
 export interface LoginResponse {
@@ -1348,7 +1348,7 @@ export interface SopJob<T = unknown> {
   /** 空字串＝整批；否則是「換一個」「這一段再建議一次」的那一項 */
   slot?: string;
   parent_job_id?: number | null;
-  /** 還在排隊時才有；舊的伺服器沒有這一欄 */
+  /** 還在排隊時才有 */
   queue?: QueueInfo;
 }
 
@@ -1450,16 +1450,16 @@ export interface Material {
   lessons: MaterialLessonUse[];
   worksheet_count: number;
   annotation_count: number;
-  /** 文字看起來像一份學習單（照我的學習單做 的範本）；舊的伺服器沒有這一欄 */
-  looks_like_worksheet?: boolean;
-  /** Phase 2.9：personal＝我的教材；platform＝教材參考（知識庫）。舊的伺服器沒有這幾欄 */
-  scope?: LibraryScope;
-  purpose?: MaterialPurpose;
-  category?: string;
-  tags?: string[];
-  /** Phase 2.10：掃描檔的文字辨識。舊的伺服器沒有這兩欄（當作沒有辨識） */
-  ocr?: MaterialOcr;
-  text_source?: TextSource;
+  /** 文字看起來像一份學習單（照我的學習單做 的範本） */
+  looks_like_worksheet: boolean;
+  /** Phase 2.9：personal＝我的教材；platform＝教材參考（知識庫） */
+  scope: LibraryScope;
+  purpose: MaterialPurpose;
+  category: string;
+  tags: string[];
+  /** Phase 2.10：掃描檔的文字辨識 */
+  ocr: MaterialOcr;
+  text_source: TextSource;
 }
 
 export interface MaterialDetail extends Material {
@@ -1976,8 +1976,8 @@ export interface WorksheetSummary {
   version_no: number;
   created_at: string;
   updated_at: string;
-  /** 從哪一次備課對話產生（docs: 備課對話）；舊的伺服器沒有這一欄 */
-  prep_session_id?: number | null;
+  /** 從哪一次備課對話產生（docs: 備課對話） */
+  prep_session_id: number | null;
 }
 
 export interface WorksheetState extends WorksheetSummary {
@@ -1991,19 +1991,19 @@ export interface WorksheetState extends WorksheetSummary {
   content: WorksheetContent;
   jobs: WsJob[];
   running: boolean;
-  /** 最近一次產生的步驟（docs/API.md「產生進度」）；在進度功能之前產生的、或還沒產生過是 null；舊的伺服器沒有這一欄 */
-  progress?: RunProgress | null;
+  /** 最近一次產生的步驟（docs/API.md「產生進度」）；在進度功能之前產生的、或還沒產生過是 null */
+  progress: RunProgress | null;
   /** 有上一版可以復原的區塊 id */
   undoable: string[];
   sop_sync: { linked: boolean; changes: number };
-  /** 照哪個版型產生（docs/WORKSHEET_TEMPLATES_CONTRACT.md）；舊的伺服器沒有這一欄 */
-  template?: WsTemplateRef | null;
-  /** 給 Manna 的要求（≤2000），送給每一步的模型；舊的伺服器沒有這一欄 */
-  request?: string;
-  /** 各圖片位置目前的圖；舊的伺服器沒有這一欄 */
-  images?: WorksheetImages;
+  /** 照哪個版型產生（docs/WORKSHEET_TEMPLATES_CONTRACT.md） */
+  template: WsTemplateRef | null;
+  /** 給 Manna 的要求（≤2000），送給每一步的模型 */
+  request: string;
+  /** 各圖片位置目前的圖 */
+  images: WorksheetImages;
   /** 「改編自 …」：拿社群裡別人分享的學習單改的；原件還在分享、開關也開著時才有，否則是 null */
-  remixed_from?: CommunityRemixSource | null;
+  remixed_from: CommunityRemixSource | null;
 }
 
 // ---- 社群（docs/COMMUNITY.md）----
@@ -2112,8 +2112,8 @@ export interface WsJobsState {
   running: boolean;
   jobs: WsJob[];
   version_no: number;
-  /** 同 WorksheetState.progress；舊的伺服器沒有這一欄 */
-  progress?: RunProgress | null;
+  /** 同 WorksheetState.progress */
+  progress: RunProgress | null;
 }
 
 /** 產生進度的一步（docs/API.md「產生進度」） */
@@ -2144,7 +2144,7 @@ export interface RunProgress {
   /** 正在做的那一步（兩部分同時進行時是第一個）；結束後是 null */
   current: number | null;
   status: "running" | "done" | "failed";
-  /** 這次產生的工作還在排隊時才有（docs/AI_REQUEST_CONTROL.md 步驟 5）；開始執行後就沒有；舊的伺服器沒有這一欄 */
+  /** 這次產生的工作還在排隊時才有（docs/AI_REQUEST_CONTROL.md 步驟 5）；開始執行後就沒有 */
   queue?: QueueInfo;
 }
 
@@ -2441,10 +2441,10 @@ export interface WsTemplateSummary {
   source_material: { id: number; title: string } | null;
   version_no: number | null;
   updated_at: string;
-  /** Phase 2.9：platform＝平台範本（唯讀，可另存成我的範本）。舊的伺服器沒有這幾欄 */
-  scope?: LibraryScope;
-  category?: string;
-  tags?: string[];
+  /** Phase 2.9：platform＝平台範本（唯讀，可另存成我的範本） */
+  scope: LibraryScope;
+  category: string;
+  tags: string[];
 }
 
 export interface WsTemplateDetail extends WsTemplateSummary {
@@ -2455,7 +2455,7 @@ export interface WsTemplateDetail extends WsTemplateSummary {
    * 而且沒有別的範本在用。false：沒有原檔，或別的範本還在用（例如另存的版本、平台範本）。
    */
   deletes_source_material: boolean;
-  /** 讀取（extracting）還在排隊時才有；舊的伺服器沒有這一欄 */
+  /** 讀取（extracting）還在排隊時才有 */
   queue?: QueueInfo;
 }
 
@@ -2505,17 +2505,17 @@ export interface MaterialCard {
   looks_like_worksheet: boolean;
   created_at: string;
   owner_label: "Manna 知識庫" | "我";
-  /** Phase 2.10；舊的伺服器沒有這兩欄 */
-  ocr?: MaterialOcr;
-  text_source?: TextSource;
+  /** Phase 2.10 */
+  ocr: MaterialOcr;
+  text_source: TextSource;
 }
 
 /** 分面只依 area 與 q 計算（每個 chip 顯示選了會有幾份） */
 export interface MaterialBrowse {
   items: MaterialCard[];
   next_cursor: string | null;
-  /** `all`：符合範圍與搜尋的全部筆數（「全部」；沒有分類的也算）。舊伺服器沒有這一欄。 */
-  facets: { all?: number; categories: FacetCount[]; tags: FacetCount[]; file_types: FacetCount[] };
+  /** `all`：符合範圍與搜尋的全部筆數（「全部」；沒有分類的也算）。 */
+  facets: { all: number; categories: FacetCount[]; tags: FacetCount[]; file_types: FacetCount[] };
   total: number;
 }
 
@@ -2556,8 +2556,8 @@ export interface TemplateCard {
 export interface TemplateBrowse {
   items: TemplateCard[];
   next_cursor: string | null;
-  /** `all`：符合範圍與搜尋的全部筆數（「全部」；沒有分類的也算）。舊伺服器沒有這一欄。 */
-  facets: { all?: number; categories: FacetCount[]; tags: FacetCount[]; langs: FacetCount[] };
+  /** `all`：符合範圍與搜尋的全部筆數（「全部」；沒有分類的也算）。 */
+  facets: { all: number; categories: FacetCount[]; tags: FacetCount[]; langs: FacetCount[] };
   total: number;
 }
 
@@ -2586,8 +2586,8 @@ export interface WsSheet {
   title: string;
   level: WsLevel;
   audience: WsAudience;
-  /** 學生版印的中性代號 "A"／"B"／"C"（不印程度名稱）；只有一個版本時是 null。舊伺服器沒有這個鍵。 */
-  version_code?: string | null;
+  /** 學生版印的中性代號 "A"／"B"／"C"（不印程度名稱）；只有一個版本時是 null。 */
+  version_code: string | null;
   /** 只有差異化學習單的教師版：分層說明 */
   tiering_note?: string;
   objectives: string[];
@@ -2614,13 +2614,13 @@ export interface WsSheetBlock {
   title: string;
   instructions: string;
   steps: string[];
-  /** 印在編號步驟上面的一行（Follow the steps below.）；沒有步驟或舊的伺服器時沒有 */
-  steps_lead?: string;
+  /** 印在編號步驟上面的一行（Follow the steps below.）；沒有步驟時是空字串 */
+  steps_lead: string;
   vocabulary: WsSheetWord[];
   supports: Array<{ type: WsScaffoldType; kind: string; heading?: string; content: string }>;
   items: Array<{
-    /** 題目在學習單裡的 id（註記錨在題目上）；舊的伺服器沒有這一欄 */
-    id?: string;
+    /** 題目在學習單裡的 id（註記錨在題目上） */
+    id: string;
     no: number;
     answer_format: string | null;
     prompt: string;
@@ -2657,10 +2657,10 @@ export interface WsVersionRow {
   version_no: number;
   cause: string;
   /** 這一版是怎麼來的（docs/API.md「版本紀錄」）；更早的版本是 null */
-  source?: Record<string, unknown> | null;
+  source: Record<string, unknown> | null;
   created_at: string;
-  /** 老師給這一版取的名字（為這一版命名）；沒有、或舊的伺服器沒有這一欄就是 null／缺 */
-  snapshot?: WsSnapshotLabel | null;
+  /** 老師給這一版取的名字（為這一版命名）；沒有名字時是 null */
+  snapshot: WsSnapshotLabel | null;
 }
 
 export interface WsSnapshotLabel {
@@ -2813,7 +2813,7 @@ export interface SiopCheck {
   interaction_id: number | null;
   created_at: string;
   finished_at: string | null;
-  /** 還在排隊時才有；舊的伺服器沒有這一欄 */
+  /** 還在排隊時才有 */
   queue?: QueueInfo;
 }
 
@@ -2951,23 +2951,23 @@ export interface WsProposal {
     title: boolean;
     instructions: boolean;
     items: WsProposalChange[];
-    /** 鷹架、字詞表、Glossary 的修改；舊的伺服器沒有這一欄 */
-    extras?: WsProposalExtraChange[];
+    /** 鷹架、字詞表、Glossary 的修改 */
+    extras: WsProposalExtraChange[];
   } | null;
-  /** 按「採用」後才會畫圖或移除圖片；舊的伺服器沒有這一欄 */
-  picture_actions?: WsPictureAction[];
-  /** 還在排隊時才有；舊的伺服器沒有這一欄 */
+  /** 按「採用」後才會畫圖或移除圖片 */
+  picture_actions: WsPictureAction[];
+  /** 還在排隊時才有 */
   queue?: QueueInfo;
-  /** 這次修改附上的圖片；舊的伺服器沒有這一欄 */
-  images?: PrepImage[];
+  /** 這次修改附上的圖片 */
+  images: PrepImage[];
   interaction_id: number | null;
   accepted_version_no: number | null;
   created_at: string;
   finished_at: string | null;
   decided_at: string | null;
-  /** 採用後又按「復原」的時間；舊的伺服器沒有這一欄 */
-  undone_at?: string | null;
-  /** 「再改一次」留下的同一輪較早的建議（舊的在前）；每一次都還可以採用。舊的伺服器沒有這一欄 */
+  /** 採用後又按「復原」的時間 */
+  undone_at: string | null;
+  /** 「再改一次」留下的同一輪較早的建議（舊的在前）；每一次都還可以採用；沒有較早的建議時省略 */
   earlier?: WsProposal[];
 }
 
@@ -3063,8 +3063,8 @@ export interface WsBlockAdopted {
 export interface WsProposalAccepted {
   proposal: WsProposal;
   worksheet: WorksheetState;
-  /** 圖片動作的結果；舊的伺服器沒有這一欄 */
-  pictures?: PictureOutcome[];
+  /** 圖片動作的結果 */
+  pictures: PictureOutcome[];
 }
 
 /** 備課對話的一輪（工具式對話，docs/PREP_CHAT.md §4）：回答，加上這一輪對學習單做的修改 */
@@ -3088,7 +3088,7 @@ export interface PrepChatResult {
   version_no: number | null;
   /** 這一輪的修改目前還能整輪復原 */
   undoable: boolean;
-  /** 老師已經復原了這一輪；舊的伺服器沒有這一欄 */
+  /** 老師已經復原了這一輪；未復原時可省略 */
   undone?: boolean;
   tool_calls: number;
 }
@@ -3109,10 +3109,10 @@ export interface PrepSessionSummary {
   template: { id: number; title: string } | null;
   turn_count: number;
   last_kind: PrepKind | null;
-  /** 我的作品卡片的預覽：這個對話最近的學習單（沒有則 null）。舊的伺服器沒有這一欄。 */
-  preview_worksheet?: { id: number; version_no: number } | null;
-  /** 沒有學習單圖片時卡片上的幾行字（≤200 字，行與行之間 \n）。舊的伺服器沒有這一欄。 */
-  preview_text?: string | null;
+  /** 我的作品卡片的預覽：這個對話最近的學習單（沒有則 null）。 */
+  preview_worksheet: { id: number; version_no: number } | null;
+  /** 沒有學習單圖片時卡片上的幾行字（≤200 字，行與行之間 \n）。 */
+  preview_text: string | null;
   updated_at: string;
   created_at: string;
 }
@@ -3125,11 +3125,11 @@ export interface PrepTurn {
   status: "running" | "done" | "failed";
   error: string | null;
   worksheet: { id: number; title: string; version_no: number; running: boolean } | null;
-  /** 照版型做的學習單：用的版型與它的狀態；extracting 時 worksheet 是 null。舊的伺服器沒有這一欄 */
-  template?: { id: number; title: string; status: WsTemplateStatus } | null;
+  /** 照版型做的學習單：用的版型與它的狀態；extracting 時 worksheet 是 null */
+  template: { id: number; title: string; status: WsTemplateStatus } | null;
   result: ActivityPlan | PrepResources | PrepAskResult | PrepReviseResult | PrepChatResult | null;
-  /** 這一輪附上的圖片；舊的伺服器沒有這一欄 */
-  images?: PrepImage[];
+  /** 這一輪附上的圖片 */
+  images: PrepImage[];
   /** 有幫助／不合用 → POST /api/ai/:interaction_id/decision { decision: "skip", thumbs } */
   interaction_id: number | null;
   created_at: string;
@@ -3140,11 +3140,11 @@ export interface PrepTurn {
   ocr?: { done_pages: number; total_pages: number };
   /**
    * 最新的 SIOP 自我檢核：學習單（完整學習單、照我的學習單做、閱讀理解題、分層練習）、課堂活動與教學套件
-   * 才有這一欄；還沒有檢核（這一輪還在跑、失敗了，或是在檢核功能之前做的）是 null。其他種類與舊的伺服器沒有這一欄
+   * 才有這一欄；還沒有檢核（這一輪還在跑、失敗了，或是在檢核功能之前做的）是 null。其他種類沒有這一欄
    */
   siop_check?: SiopCheck | null;
-  /** 這一輪的步驟（docs/API.md「產生進度」）；找教學資源、直接問 AI 與進度功能之前的輪次是 null；舊的伺服器沒有這一欄 */
-  progress?: RunProgress | null;
+  /** 這一輪的步驟（docs/API.md「產生進度」）；找教學資源、直接問 AI 與進度功能之前的輪次是 null */
+  progress: RunProgress | null;
 }
 
 /** 對話的出題選項：之後在對話裡做的每一份學習單都帶入（settings 的同名欄位）。 */
@@ -3167,12 +3167,12 @@ export interface PrepSession extends PrepSessionSummary {
   running: boolean;
   /** 伺服器建議的下一步 */
   next: PrepKind[];
-  /** 建立或 PATCH 時給的選項；舊的伺服器沒有這一欄 */
-  options?: PrepSessionOptions | null;
-  /** 教材的段落數；沒有教材是 null；舊的伺服器沒有這一欄 */
-  material_paragraphs?: number | null;
+  /** 建立或 PATCH 時給的選項；未設定時是空物件 */
+  options: PrepSessionOptions;
+  /** 教材的段落數；沒有教材是 null */
+  material_paragraphs: number | null;
   /** 有「只選要用的段落」時，選到的段落還在教材裡的有幾段；全部都用是 null */
-  material_selected?: number | null;
+  material_selected: number | null;
 }
 
 export interface PrepSessionList {
@@ -3328,9 +3328,9 @@ export interface AdminLibraryMaterial {
   looks_like_worksheet: boolean;
   created_at: string;
   owner_label: string;
-  /** Text recognition of a scanned file (Phase 2.10); absent from older servers. */
-  ocr?: MaterialOcr;
-  text_source?: TextSource;
+  /** Text recognition of a scanned file (Phase 2.10). */
+  ocr: MaterialOcr;
+  text_source: TextSource;
 }
 
 /** A platform template as the admin APIs return it (POST /api/admin/library/templates, PATCH, retry). */

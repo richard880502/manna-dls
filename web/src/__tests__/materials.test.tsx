@@ -8,7 +8,7 @@ import type { Material, MaterialAnnotation, MaterialDetail, MaterialLibrary } fr
 import { MaterialViewer } from "../components/material/MaterialViewer";
 import { segmentsFor, snapToWords } from "../lib/materials";
 import {
-  baseRoutes,
+  NO_OCR, baseRoutes,
   cardOf,
   materialBrowse,
   mockApi,
@@ -23,6 +23,13 @@ const P1 = "Mrs. Lin put an umbrella stand outside her shop.";
 const P2 = "In the first month, twelve umbrellas did disappear. However, something unexpected followed.";
 
 const summary = (overrides: Partial<Material> = {}): Material => ({
+  looks_like_worksheet: false,
+  scope: "personal",
+  purpose: "material",
+  category: "",
+  tags: [],
+  ocr: NO_OCR,
+  text_source: "file",
   id: 5,
   kind: "text",
   origin: "paste",

@@ -148,10 +148,17 @@ export const config = (overrides: Partial<AppConfig> = {}): AppConfig => ({
   ai_provider: "anthropic",
   ai_model: "claude-opus-5-5",
   route_choice_enabled: true,
+  community_enabled: false,
   ...overrides,
 });
 
-export const teacher: Teacher = { id: 1, research_id: "T-2026-001", school_track: "general", role: "teacher" };
+export const teacher: Teacher = { id: 1, research_id: "T-2026-001", school_track: "general", role: "teacher", capabilities: ["use_materials"] };
+export const piTeacher: Teacher = {
+  ...teacher, role: "pi", capabilities: ["administer", "manage_knowledge", "use_materials"],
+};
+export const kbManager: Teacher = {
+  ...teacher, role: "kb_manager", capabilities: ["manage_knowledge", "use_materials"],
+};
 
 export const unit: Unit = {
   id: 1,
@@ -344,6 +351,8 @@ export function baseRoutes(cfg: Partial<AppConfig> = {}, prefs: Preferences | nu
 
 // ---------- 平台教材、我的教材、學習單範本 (library contract) ----------
 
+export const NO_OCR = { status: "none", done_pages: 0, total_pages: 0, error: null } as const;
+
 /** One material card as GET /api/browse/materials lists it (all made up). */
 export const materialCard = (overrides: Partial<MaterialCard> = {}): MaterialCard => ({
   id: 5,
@@ -361,6 +370,8 @@ export const materialCard = (overrides: Partial<MaterialCard> = {}): MaterialCar
   looks_like_worksheet: false,
   created_at: "2026-11-14T08:00:00Z",
   owner_label: "我",
+  ocr: NO_OCR,
+  text_source: "file",
   ...overrides,
 });
 
@@ -375,7 +386,9 @@ export const cardOf = (m: Material, overrides: Partial<MaterialCard> = {}): Mate
     paragraph_count: m.paragraph_count,
     word_count: m.word_count,
     text_status: m.text_status,
-    looks_like_worksheet: m.looks_like_worksheet ?? false,
+    looks_like_worksheet: m.looks_like_worksheet,
+    ocr: m.ocr,
+    text_source: m.text_source,
     created_at: m.created_at,
     ...overrides,
   });
@@ -392,6 +405,7 @@ export const materialBrowse = (items: MaterialCard[], extra: Partial<MaterialBro
   items,
   next_cursor: null,
   facets: {
+    all: items.length,
     categories: countBy(items.map((c) => c.category)),
     tags: countBy(items.flatMap((c) => c.tags)),
     file_types: countBy(items.map((c) => c.file_type)),
@@ -422,6 +436,7 @@ export const templateBrowse = (items: TemplateCard[], extra: Partial<TemplateBro
   items,
   next_cursor: null,
   facets: {
+    all: items.length,
     categories: countBy(items.map((c) => c.category)),
     tags: countBy(items.flatMap((c) => c.tags)),
     langs: countBy(items.map((c) => c.instruction_language)),

@@ -37,7 +37,7 @@ import {
 import { prepSession, prepTurn } from "../test/fixtures/prep";
 import { worksheetContent as contentFixture, worksheetState, wsBlock as blockFixture, wsItem as itemFixture, wsSheet } from "../test/fixtures/worksheet";
 import {
-  baseRoutes,
+  NO_OCR, baseRoutes,
   cardOf,
   emptyLibrary,
   materialBrowse,
@@ -62,6 +62,13 @@ beforeEach(() => {
 // ---------------------------------------------------------------- fixtures
 
 const material = (overrides: Partial<Material> = {}): Material => ({
+  looks_like_worksheet: false,
+  scope: "personal",
+  purpose: "material",
+  category: "",
+  tags: [],
+  ocr: NO_OCR,
+  text_source: "file",
   id: 5,
   kind: "document",
   origin: "upload",
@@ -100,6 +107,8 @@ const summary = (overrides: Partial<PrepSessionSummary> = {}): PrepSessionSummar
   template: null,
   turn_count: 1,
   last_kind: "activity",
+  preview_worksheet: null,
+  preview_text: null,
   updated_at: "2026-11-15T09:00:00Z",
   created_at: "2026-11-15T08:00:00Z",
   ...overrides,
@@ -323,9 +332,10 @@ const sheet = (audience: WsAudience): WsSheet => {
         title: "Warm-up",
         instructions: "Talk with a partner.",
         steps: [],
+        steps_lead: "",
         vocabulary: [{ word: "neighbor", level: 2, definition: "a person who lives near you" }],
         supports: [],
-        items: [{ no: 1, answer_format: "簡答題", prompt: "Have you ever borrowed an umbrella?", options: [], lines: 2 }],
+        items: [{ id: "i-1", no: 1, answer_format: "簡答題", prompt: "Have you ever borrowed an umbrella?", options: [], lines: 2 }],
       },
       {
         id: "b2",
@@ -334,11 +344,12 @@ const sheet = (audience: WsAudience): WsSheet => {
         title: "Paragraph 1: Find",
         instructions: "",
         steps: ["Read paragraph 1.", "Underline the reason."],
+        steps_lead: "",
         vocabulary: [],
         supports: [],
         items: [
           {
-            no: 2,
+            id: "i-2", no: 2,
             answer_format: "簡答題",
             prompt: "Why did Mrs. Lin start the stand?",
             options: [],

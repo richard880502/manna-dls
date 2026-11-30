@@ -214,11 +214,12 @@ describe("差異化學習單: neutral codes and per-version support", () => {
             title: "Understand the Text",
             instructions: "",
             steps: ["Read the question first.", "Write your answer."],
+            steps_lead: "",
             vocabulary: [],
             supports: [],
             items: [
               {
-                no: 1,
+                id: "i-1", no: 1,
                 answer_format: "簡答題",
                 prompt: question.prompt,
                 options: [],
