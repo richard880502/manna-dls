@@ -1,5 +1,5 @@
 //! Integration-test harness: one throwaway database per test (`CREATE DATABASE test_<random>`),
-//! migrated with the embedded migrations and dropped (WITH FORCE) when the test ends, so tests
+//! cloned from the migrated template and dropped (WITH FORCE) when the test ends, so tests
 //! can run in parallel against one Postgres server.
 //!
 //! Requires `DATABASE_URL` (a role allowed to CREATE DATABASE on a server with pgvector).
@@ -13,6 +13,7 @@ pub mod memory;
 mod poll;
 pub mod storage;
 pub mod stub;
+mod template_db;
 
 use std::str::FromStr;
 
@@ -166,10 +167,16 @@ impl TestApp {
         let mut admin = sqlx::PgConnection::connect_with(&admin_opts)
             .await
             .expect("connect to DATABASE_URL");
-        sqlx::query(&format!("CREATE DATABASE \"{db_name}\""))
-            .execute(&mut admin)
-            .await
-            .expect("CREATE DATABASE");
+        if stop_after.is_some() {
+            sqlx::query(&format!("CREATE DATABASE \"{db_name}\""))
+                .execute(&mut admin)
+                .await
+                .expect("create empty database for migration test");
+        } else {
+            template_db::clone_database(&mut admin, &admin_opts, &db_name)
+                .await
+                .expect("clone migrated test database");
+        }
         admin.close().await.ok();
 
         let pool = application_db::connect_with(admin_opts.clone().database(&db_name), 5)
@@ -189,8 +196,10 @@ impl TestApp {
             };
             older.run(&pool).await.expect("older migrations");
             seed(pool.clone()).await;
+            application_db::migrate(&pool)
+                .await
+                .expect("remaining migrations");
         }
-        application_db::migrate(&pool).await.expect("migrations");
 
         let mut config = Config::for_tests(url);
         config.admin_bootstrap_code = Some(BOOTSTRAP_CODE.to_string());
