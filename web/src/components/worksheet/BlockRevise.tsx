@@ -1,4 +1,5 @@
-import { InlineConfirm } from "../InlineConfirm";
+import { NoteCard } from "../notes/NoteCard";
+import { NoteDraftForm, type NoteDraftValue } from "../notes/NoteDraftForm";
 import { usePoll } from "../../lib/usePoll";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { api, errorMessage } from "../../api/client";
@@ -19,7 +20,6 @@ import type {
 import {
   COMMENT_STATUS_LABEL,
   INSTRUCTION_MAX,
-  NOTE_MAX,
   NOTE_PLACEHOLDER,
   REVISE_PLACEHOLDER,
   blockOfNote,
@@ -263,124 +263,45 @@ export function useBlockRevise(worksheetId: number | null, options: BlockReviseO
 
 // ---------------------------------------------------------------- one note
 
-function NoteCard({ note, place, ctl }: { note: WorksheetComment; place: string; ctl: BlockRevise }) {
-  const noteRef = useRef<HTMLDivElement>(null);
-  const afterDelete = useRef<HTMLElement | null>(null);
-  const ids = useId();
-  const [editing, setEditing] = useState(false);
-  const [text, setText] = useState(note.note);
-  const done = note.status !== "open";
+function WorksheetNoteCard({ note, place, ctl }: { note: WorksheetComment; place: string; ctl: BlockRevise }) {
+  const open = note.status === "open";
   return (
-    <div
-      ref={noteRef}
-      className={`anno-note ws-note${done ? " is-done" : ""}${note.anchor.status === "lost" ? " is-lost" : ""}`}
-      role="group"
-      aria-label={`我的註記：${place}`}
-    >
-      <p className="anno-head">
-        <b>我的註記</b>
-        <span>{place}</span>
-        {note.quote && (
-          <span className="anno-quote" lang="en">
-            「{clipQuote(note.quote)}」
-          </span>
-        )}
-        <span className={`anno-flag${note.status === "open" ? "" : " is-quiet"}`}>
-          {COMMENT_STATUS_LABEL[note.status]}
-        </span>
-      </p>
-      {editing ? (
-        <form
-          className="anno-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void ctl.updateNote(note, { note: text.trim() }).then(() => setEditing(false));
-          }}
+    <NoteCard
+      className={`anno-note ws-note${open ? "" : " is-done"}${note.anchor.status === "lost" ? " is-lost" : ""}`}
+      label={`我的註記：${place}`}
+      heading={
+        <>
+          <span>{place}</span>
+          {note.quote && <span className="anno-quote" lang="en">「{clipQuote(note.quote)}」</span>}
+          <span className={`anno-flag${open ? "" : " is-quiet"}`}>{COMMENT_STATUS_LABEL[note.status]}</span>
+        </>
+      }
+      note={note.note}
+      rows={2}
+      busy={ctl.busy}
+      shared={note.share_with_ai}
+      question="刪除這則註記？學習單不會變動。"
+      onSave={(text) => ctl.updateNote(note, { note: text })}
+      onShare={(share_with_ai) => void ctl.updateNote(note, { share_with_ai })}
+      onDelete={() => ctl.deleteNote(note)}
+      focusAfterDelete={(card) =>
+        card?.closest(".ws-block")?.querySelector(".ws-block-head") ?? document.getElementById("main-content")
+      }
+      afterEditActions={
+        <button
+          type="button"
+          className="text-link is-plain"
+          disabled={ctl.busy}
+          onClick={() => void ctl.updateNote(note, { status: open ? "dismissed" : "open" })}
         >
-          <label className="sr-only" htmlFor={`${ids}-note`}>
-            註記內容
-          </label>
-          <textarea
-            id={`${ids}-note`}
-            rows={2}
-            maxLength={NOTE_MAX}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
-          <div className="anno-actions">
-            <button type="submit" className="primary-button small-button" disabled={ctl.busy}>
-              儲存註記
-            </button>
-            <button
-              type="button"
-              className="text-link is-plain"
-              onClick={() => {
-                setText(note.note);
-                setEditing(false);
-              }}
-            >
-              取消
-            </button>
-          </div>
-        </form>
-      ) : (
-        <p className="anno-text">{note.note || "（只標記，沒有寫說明）"}</p>
-      )}
-      {!editing && (
-        <div className="anno-actions">
-          <label className="anno-share">
-            <input
-              type="checkbox"
-              checked={note.share_with_ai}
-              disabled={ctl.busy}
-              onChange={(e) => void ctl.updateNote(note, { share_with_ai: e.target.checked })}
-            />
-            提供給 AI
-          </label>
-          <button type="button" className="text-link is-plain" onClick={() => setEditing(true)}>
-            修改
-          </button>
-          {note.status === "open" ? (
-            <button
-              type="button"
-              className="text-link is-plain"
-              disabled={ctl.busy}
-              onClick={() => void ctl.updateNote(note, { status: "dismissed" })}
-            >
-              略過
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="text-link is-plain"
-              disabled={ctl.busy}
-              onClick={() => void ctl.updateNote(note, { status: "open" })}
-            >
-              改回待處理
-            </button>
-          )}
-          <InlineConfirm
-            variant="ghost"
-            triggerClassName="text-link is-plain"
-            groupLabel="確認刪除註記"
-            question="刪除這則註記？學習單不會變動。"
-            disabled={ctl.busy}
-            onConfirm={() => {
-              afterDelete.current = noteRef.current?.closest(".ws-block")?.querySelector(".ws-block-head") ?? null;
-              return ctl.deleteNote(note);
-            }}
-            focusAfterConfirm={() => afterDelete.current ?? document.getElementById("main-content")}
-          />
-        </div>
-      )}
-    </div>
+          {open ? "略過" : "改回待處理"}
+        </button>
+      }
+    />
   );
 }
 
-// ---------------------------------------------------------------- forms
-
-/** A new note: where it goes is already chosen (a selection, a question or the block). */
-export function NoteDraft({
+function NoteDraft({
   draft,
   place,
   ctl,
@@ -391,75 +312,35 @@ export function NoteDraft({
   ctl: BlockRevise;
   onDone: () => void;
 }) {
-  const ids = useId();
-  const [note, setNote] = useState("");
-  const [share, setShare] = useState(true);
-  const ref = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    ref.current?.focus();
-  }, []);
-  const body: CreateWorksheetCommentRequest = {
-    block_id: draft.block_id,
-    field: draft.field,
-    ...(draft.item_id ? { item_id: draft.item_id } : {}),
-    ...(draft.start !== undefined && draft.end !== undefined ? { start: draft.start, end: draft.end } : {}),
-    ...(draft.quote ? { quote: draft.quote } : {}),
-    note: note.trim(),
-    share_with_ai: share,
-  };
-  const save = (revise: boolean) => void ctl.addNote(body, revise).then((ok) => ok && onDone());
+  function save({ note, shared }: NoteDraftValue, revise: boolean) {
+    const body: CreateWorksheetCommentRequest = {
+      block_id: draft.block_id,
+      field: draft.field,
+      ...(draft.item_id ? { item_id: draft.item_id } : {}),
+      ...(draft.start !== undefined && draft.end !== undefined ? { start: draft.start, end: draft.end } : {}),
+      ...(draft.quote ? { quote: draft.quote } : {}),
+      note,
+      share_with_ai: shared,
+    };
+    void ctl.addNote(body, revise).then((ok) => ok && onDone());
+  }
+
   return (
-    <form
-      className="anno-note is-draft"
-      aria-label="新增註記"
-      lang="zh-Hant"
-      onSubmit={(e) => {
-        e.preventDefault();
-        save(false);
-      }}
-    >
-      <p className="anno-head">
-        <b>新增註記</b>
-        <span>{place}</span>
-        {draft.quote && (
-          <span className="anno-quote" lang="en">
-            「{clipQuote(draft.quote)}」
-          </span>
-        )}
-      </p>
-      <label className="sr-only" htmlFor={`${ids}-note`}>
-        註記內容
-      </label>
-      <textarea
-        id={`${ids}-note`}
-        ref={ref}
-        rows={2}
-        maxLength={NOTE_MAX}
-        value={note}
-        placeholder={NOTE_PLACEHOLDER}
-        onChange={(e) => setNote(e.target.value)}
-      />
-      <div className="anno-actions">
-        <label className="anno-share">
-          <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} />
-          提供給 AI
-        </label>
-        <button type="submit" className="secondary-button small-button" disabled={ctl.busy}>
-          儲存註記
-        </button>
-        <button
-          type="button"
-          className="primary-button small-button"
-          disabled={ctl.busy || ctl.running || !share || note.trim() === ""}
-          onClick={() => save(true)}
-        >
-          儲存並請 Manna 改
-        </button>
-        <button type="button" className="text-link is-plain" onClick={onDone}>
-          取消
-        </button>
-      </div>
-    </form>
+    <NoteDraftForm
+      heading={
+        <>
+          <span>{place}</span>
+          {draft.quote && <span className="anno-quote" lang="en">「{clipQuote(draft.quote)}」</span>}
+        </>
+      }
+      rows={2}
+      placeholder={NOTE_PLACEHOLDER}
+      busy={ctl.busy}
+      revising={ctl.running}
+      onSave={(data) => save(data, false)}
+      onSaveAndRevise={(data) => save(data, true)}
+      onCancel={onDone}
+    />
   );
 }
 
@@ -862,7 +743,7 @@ export function BlockReviseArea({
         />
       )}
       {notes.map((n) => (
-        <NoteCard key={n.id} note={n} place={placeOf(n, numberOf)} ctl={ctl} />
+        <WorksheetNoteCard key={n.id} note={n} place={placeOf(n, numberOf)} ctl={ctl} />
       ))}
       <ErrorText message={error} />
     </div>
@@ -893,7 +774,7 @@ export function LostNotes({ ctl }: { ctl: BlockRevise }) {
     <section className="anno-lost" aria-label="找不到位置的註記" lang="zh-Hant">
       <p className="quiet-note">這些註記原本標的區塊已經不在了（例如重新產生了整份學習單）。可以刪除，或留著參考。</p>
       {lost.map((n) => (
-        <NoteCard key={n.id} note={n} place="原本的區塊" ctl={ctl} />
+        <WorksheetNoteCard key={n.id} note={n} place="原本的區塊" ctl={ctl} />
       ))}
     </section>
   );

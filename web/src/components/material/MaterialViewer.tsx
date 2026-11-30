@@ -1,9 +1,10 @@
-import { InlineConfirm } from "../InlineConfirm";
+import { NoteCard } from "../notes/NoteCard";
+import { NoteDraftForm, type NoteDraftValue } from "../notes/NoteDraftForm";
 import { PANE_WIDTH_KEY, readStored, writeStored } from "../../lib/storage";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { useAction } from "../../lib/useAction";
 import { Icon } from "../Icon";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { MaterialAnnotation, MaterialDetail, SopMaterial } from "../../api/types";
 import {
@@ -22,7 +23,6 @@ import { can } from "../../lib/permissions";
 import { ErrorText, Loading } from "../common";
 import { OcrFailed, OcrProgress, useOcrPoll, useOcrRerun } from "./Ocr";
 
-const NOTE_MAX = 2000;
 
 // ---------------------------------------------------------------- the original file
 
@@ -110,117 +110,50 @@ interface NoteProps {
  * material: editing or deleting it leaves the text alone.
  */
 function AnnotationNote({ annotation, busy, onChange, onDelete, focusAfterDelete, onPlace, placing, focused }: NoteProps) {
-  const ids = useId();
-  const [editing, setEditing] = useState(false);
-  const [text, setText] = useState(annotation.note);
   const lost = annotation.anchor.status === "lost";
-  const ref = useRef<HTMLDivElement>(null);
-  const editRef = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    if (focused) ref.current?.scrollIntoView?.({ block: "nearest" });
-  }, [focused]);
-  useEffect(() => {
-    if (editing) editRef.current?.focus();
-  }, [editing]);
-
   return (
-    <div
-      ref={ref}
+    <NoteCard
       className={`anno-note${lost ? " is-lost" : ""}${annotation.hidden ? " is-hidden" : ""}${focused ? " is-focused" : ""}`}
-      role="group"
-      aria-label={`我的註記：${clipQuote(annotation.quote, 30)}`}
-    >
-      <p className="anno-head">
-        <b>我的註記</b>
-        {lost && <span className="anno-flag">需要重新確認位置</span>}
-        {annotation.hidden && <span className="anno-flag is-quiet">已隱藏</span>}
-        <span className="anno-quote" lang="en">
-          「{clipQuote(annotation.quote)}」
-        </span>
-      </p>
-      {lost && (
+      label={`我的註記：${clipQuote(annotation.quote, 30)}`}
+      heading={
+        <>
+          {lost && <span className="anno-flag">需要重新確認位置</span>}
+          {annotation.hidden && <span className="anno-flag is-quiet">已隱藏</span>}
+          <span className="anno-quote" lang="en">「{clipQuote(annotation.quote)}」</span>
+        </>
+      }
+      beforeBody={lost && (
         <p className="anno-why">
           教材改過之後，找不到這段原本標的文字。註記還在；請重新選它要標的位置，或刪除它。
         </p>
       )}
-      {editing ? (
-        <form
-          className="anno-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            onChange({ note: text.trim() });
-            setEditing(false);
-          }}
+      note={annotation.note}
+      rows={3}
+      busy={busy}
+      shared={annotation.share_with_ai}
+      focused={focused}
+      focusOnEdit
+      question="刪除這則註記？教材不會變動。"
+      onSave={(note) => onChange({ note })}
+      onShare={(share_with_ai) => onChange({ share_with_ai })}
+      onDelete={onDelete}
+      focusAfterDelete={focusAfterDelete}
+      beforeEditActions={onPlace && (
+        <button type="button" className="text-link is-plain" aria-pressed={placing} onClick={onPlace}>
+          {placing ? "取消重新選位置" : "重新選位置"}
+        </button>
+      )}
+      afterEditActions={
+        <button
+          type="button"
+          className="text-link is-plain"
+          disabled={busy}
+          onClick={() => onChange({ hidden: !annotation.hidden })}
         >
-          <label className="sr-only" htmlFor={`${ids}-note`}>
-            註記內容
-          </label>
-          <textarea
-            id={`${ids}-note`}
-            ref={editRef}
-            rows={3}
-            maxLength={NOTE_MAX}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
-          <div className="anno-actions">
-            <button type="submit" className="primary-button small-button" disabled={busy}>
-              儲存註記
-            </button>
-            <button
-              type="button"
-              className="text-link is-plain"
-              onClick={() => {
-                setText(annotation.note);
-                setEditing(false);
-              }}
-            >
-              取消
-            </button>
-          </div>
-        </form>
-      ) : (
-        <p className="anno-text">{annotation.note || "（只標記，沒有寫說明）"}</p>
-      )}
-      {!editing && (
-        <div className="anno-actions">
-          <label className="anno-share">
-            <input
-              type="checkbox"
-              checked={annotation.share_with_ai}
-              disabled={busy}
-              onChange={(e) => onChange({ share_with_ai: e.target.checked })}
-            />
-            提供給 AI
-          </label>
-          {onPlace && (
-            <button type="button" className="text-link is-plain" aria-pressed={placing} onClick={onPlace}>
-              {placing ? "取消重新選位置" : "重新選位置"}
-            </button>
-          )}
-          <button type="button" className="text-link is-plain" onClick={() => setEditing(true)}>
-            修改
-          </button>
-          <button
-            type="button"
-            className="text-link is-plain"
-            disabled={busy}
-            onClick={() => onChange({ hidden: !annotation.hidden })}
-          >
-            {annotation.hidden ? "取消隱藏" : "隱藏"}
-          </button>
-          <InlineConfirm
-            variant="ghost"
-            triggerClassName="text-link is-plain"
-            groupLabel="確認刪除註記"
-            question="刪除這則註記？教材不會變動。"
-            disabled={busy}
-            onConfirm={onDelete}
-            focusAfterConfirm={focusAfterDelete}
-          />
-        </div>
-      )}
-    </div>
+          {annotation.hidden ? "取消隱藏" : "隱藏"}
+        </button>
+      }
+    />
   );
 }
 
@@ -241,24 +174,18 @@ export interface MaterialContentProps {
  * text to annotate (規格 §4.4(10)).
  */
 export function MaterialContent({ materialId, material: given, annotate = true }: MaterialContentProps) {
-  const ids = useId();
   const [loaded, setLoaded] = useState<MaterialDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [annotations, setAnnotations] = useState<MaterialAnnotation[] | null>(null);
   const [annotationsError, setAnnotationsError] = useState(false);
   const [reload, setReload] = useState(0);
   const [selection, setSelection] = useState<TextSelection | "multi" | null>(null);
-  const [draft, setDraft] = useState<{ position: TextSelection; note: string; share: boolean } | null>(null);
+  const [draft, setDraft] = useState<TextSelection | null>(null);
   const [placing, setPlacing] = useState<number | null>(null);
   const [showHidden, setShowHidden] = useState(false);
   const { busy, error, run } = useAction();
   const sheetRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const draftRef = useRef<HTMLTextAreaElement>(null);
-  const drafting = draft !== null;
-  useEffect(() => {
-    if (drafting) draftRef.current?.focus();
-  }, [drafting]);
 
   const base = given ?? (loaded && loaded.id === materialId ? loaded : null);
   // A scanned file being read: the material as the last poll (or 用 OCR 重新讀取) reported it,
@@ -394,15 +321,15 @@ export function MaterialContent({ materialId, material: given, annotate = true }
     focusAfterDelete: () => contentRef.current,
   });
 
-  const saveDraft = () => {
+  const saveDraft = ({ note, shared }: NoteDraftValue) => {
     if (!draft) return;
     void run(async (signal) => {
       const created = await api.createAnnotation(material.id, {
-        paragraph_id: draft.position.paragraph_id,
-        start: draft.position.start,
-        end: draft.position.end,
-        note: draft.note.trim(),
-        share_with_ai: draft.share,
+        paragraph_id: draft.paragraph_id,
+        start: draft.start,
+        end: draft.end,
+        note,
+        share_with_ai: shared,
       });
       if (signal.aborted) return;
       setAnnotations((prev) => [...(prev ?? []), created]);
@@ -519,51 +446,16 @@ export function MaterialContent({ materialId, material: given, annotate = true }
                       )}
                     </span>
                   </p>
-                  {draft && draft.position.paragraph_id === p.id && (
-                    <form
-                      className="anno-note is-draft"
-                      aria-label="新增註記"
-                      lang="zh-Hant"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        saveDraft();
-                      }}
-                    >
-                      <p className="anno-head">
-                        <b>新增註記</b>
-                        <span className="anno-quote" lang="en">
-                          「{clipQuote(draft.position.text)}」
-                        </span>
-                      </p>
-                      <label className="sr-only" htmlFor={`${ids}-draft`}>
-                        註記內容
-                      </label>
-                      <textarea
-                        id={`${ids}-draft`}
-                        ref={draftRef}
-                        rows={3}
-                        maxLength={NOTE_MAX}
-                        value={draft.note}
-                        placeholder="例如：學生常把 refuse 和 reject 搞混，想多一題辨析。"
-                        onChange={(e) => setDraft({ ...draft, note: e.target.value })}
-                      />
-                      <div className="anno-actions">
-                        <label className="anno-share">
-                          <input
-                            type="checkbox"
-                            checked={draft.share}
-                            onChange={(e) => setDraft({ ...draft, share: e.target.checked })}
-                          />
-                          提供給 AI
-                        </label>
-                        <button type="submit" className="primary-button small-button" disabled={busy}>
-                          儲存註記
-                        </button>
-                        <button type="button" className="text-link is-plain" onClick={() => setDraft(null)}>
-                          取消
-                        </button>
-                      </div>
-                    </form>
+                  {draft && draft.paragraph_id === p.id && (
+                    <NoteDraftForm
+                      heading={<span className="anno-quote" lang="en">「{clipQuote(draft.text)}」</span>}
+                      rows={3}
+                      placeholder="例如：學生常把 refuse 和 reject 搞混，想多一題辨析。"
+                      initialShare={false}
+                      busy={busy}
+                      onSave={saveDraft}
+                      onCancel={() => setDraft(null)}
+                    />
                   )}
                   {here.map((a) => (
                     <div key={a.id} lang="zh-Hant">
@@ -590,7 +482,7 @@ export function MaterialContent({ materialId, material: given, annotate = true }
                     className="primary-button small-button"
                     // Keep the selection while the button takes the click.
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => setDraft({ position: picked, note: "", share: false })}
+                    onClick={() => setDraft(picked)}
                   >
                     加註記
                   </button>
