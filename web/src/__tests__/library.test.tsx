@@ -241,7 +241,7 @@ describe("平台教材 (/reference)", () => {
       ...baseRoutes(),
       [`GET ${MATERIALS}`]: materialBrowse([paper, syllabus], {
         facets: {
-          all: 3,
+          all: 13,
           categories: [
             { key: "學測英文", count: 12 },
             { key: "課綱", count: 1 },
@@ -262,7 +262,7 @@ describe("平台教材 (/reference)", () => {
     expect(browseCalls(api, MATERIALS)).toEqual([{ area: "reference" }]);
     expect(screen.getByText("共 13 份")).toBeInTheDocument();
 
-    // Category chips: 全部 first with the sum, each with its count, in the fixed list's order.
+    // Category chips: 全部 first with the server total, each with its count, in the fixed list's order.
     const chips = within(screen.getByRole("group", { name: "分類" }));
     expect(chips.getAllByRole("button").map((b) => b.textContent)).toEqual(["全部 13", "學測英文 12", "課綱 1"]);
     expect(chips.getByRole("button", { name: "全部 13" })).toHaveAttribute("aria-pressed", "true");
