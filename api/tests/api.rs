@@ -1315,8 +1315,9 @@ async fn admin_prompts_imports_and_permissions() {
         // 0060_objectives_not_items.sql.
         // 0061_generated_question_bloom.sql also versions the three worksheet and SOP stages.
         // 0062_draft_reviews.sql adds siop_draft_check v1.
+        // 0067_prep_activity_language_category.sql updates prep_activity to v6.
         vec![
-            1, 2, 1, 1, 1, 1, 2, 2, 5, 1, 1, 5, 1, 1, 3, 1, 2, 1, 6, 1, 3, 1, 5, 2, 3, 10, 1, 7, 7,
+            1, 2, 1, 1, 1, 1, 2, 2, 6, 1, 1, 5, 1, 1, 3, 1, 2, 1, 6, 1, 3, 1, 5, 2, 3, 10, 1, 7, 7,
             2, 4, 12, 4, 3, 7, 5, 1, 1, 5
         ]
     );
