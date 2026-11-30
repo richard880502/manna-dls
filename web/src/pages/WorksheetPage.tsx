@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { MaterialTextDialog, ParagraphPickerDialog } from "../components/material/LongMaterial";
-import { Link, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
+import { api, errorMessage } from "../api/client";
 import { ErrorText, Loading } from "../components/common";
 import { MemorySuggestions } from "../components/memory/MemorySuggestions";
 import { WorksheetMaterialPane, type MaterialPaneSlot } from "../components/worksheet/MaterialPane";
@@ -69,6 +70,8 @@ function WorksheetPageBody({ id, materialPane }: { id: number; materialPane: Mat
             <p className="crumbs prep-back">
               <Link to={`/prep/${state.prep_session_id}`}>回到備課對話</Link>
             </p>
+          ) : state.generated ? (
+            <OpenChat worksheetId={id} flush={ws.flush} />
           ) : null}
           <p className="crumbs">
             <Link to="/prep">我的作品</Link>
@@ -148,5 +151,45 @@ function WorksheetPageBody({ id, materialPane }: { id: number; materialPane: Mat
         />
       )}
     </>
+  );
+}
+
+/**
+ * 用對話修改: a worksheet made outside a conversation (逐步設計, 初稿檢核, …) gets one, made the first
+ * time this is pressed (the server answers with the same one after that), and the page goes there.
+ * What is pending is saved first, so the conversation starts from the version on screen.
+ */
+function OpenChat({ worksheetId, flush }: { worksheetId: number; flush: () => Promise<string | null> }) {
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function open() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const unsaved = await flush();
+      if (unsaved) {
+        setError(`學習單的修改還沒存好，所以先不打開對話：${unsaved}`);
+        return;
+      }
+      const opened = await api.openWorksheetPrepSession(worksheetId);
+      navigate(`/prep/${opened.session_id}`);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="crumbs prep-back ws-open-chat">
+      <button type="button" className="text-link" aria-disabled={busy || undefined} onClick={() => void open()}>
+        用對話修改
+      </button>
+      <span className="quiet-note"> 在旁邊的對話請 Manna 改這份學習單</span>
+      <ErrorText message={error} />
+    </div>
   );
 }

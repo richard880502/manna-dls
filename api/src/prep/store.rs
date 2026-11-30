@@ -44,10 +44,13 @@ pub struct SessionRow {
     pub options: Json<SessionOptions>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// The worksheet the conversation was opened for (用對話修改 on a worksheet made outside a
+    /// conversation); `None` for a conversation that makes its own.
+    pub source_worksheet_id: Option<i64>,
 }
 
 const SESSION_COLS: &str = "id, teacher_id, title, material_id, topic, class_id, template_id, \
-     options, created_at, updated_at";
+     options, created_at, updated_at, source_worksheet_id";
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct TurnRow {
@@ -121,13 +124,19 @@ pub struct NewSession<'a> {
     pub options: &'a SessionOptions,
     /// The page that started the conversation (`home` or `create`), when the client said.
     pub entry: Option<&'static str>,
+    /// The worksheet the conversation is opened for ([`open_for_worksheet`]).
+    pub source_worksheet_id: Option<i64>,
 }
 
-pub async fn insert(db: &PgPool, new: NewSession<'_>) -> sqlx::Result<SessionRow> {
+pub async fn insert(
+    db: impl sqlx::PgExecutor<'_>,
+    new: NewSession<'_>,
+) -> sqlx::Result<SessionRow> {
     sqlx::query_as(&format!(
         "INSERT INTO prep_sessions
-             (teacher_id, title, material_id, topic, class_id, template_id, options, entry)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING {SESSION_COLS}"
+             (teacher_id, title, material_id, topic, class_id, template_id, options, entry,
+              source_worksheet_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING {SESSION_COLS}"
     ))
     .bind(new.teacher_id)
     .bind(new.title)
@@ -137,6 +146,7 @@ pub async fn insert(db: &PgPool, new: NewSession<'_>) -> sqlx::Result<SessionRow
     .bind(new.template_id)
     .bind(Json(new.options))
     .bind(new.entry)
+    .bind(new.source_worksheet_id)
     .fetch_one(db)
     .await
 }
@@ -606,19 +616,110 @@ pub async fn refresh(state: &AppState, session_id: i64) -> AppResult<()> {
     Ok(())
 }
 
-/// The worksheet a `revise` turn works on: the one of the latest turn that made a worksheet
-/// (any kind: worksheet, assessment, comprehension, tiered or kit), if it still exists.
+/// The worksheet a `revise` (or `chat`) turn works on: the one of the latest turn that made a
+/// worksheet (any kind: worksheet, assessment, comprehension, tiered or kit), if it still exists;
+/// otherwise the worksheet the conversation was opened for, if it still exists.
 pub async fn revise_target(db: &PgPool, session_id: i64) -> sqlx::Result<Option<i64>> {
     sqlx::query_scalar(
-        "SELECT t.worksheet_id FROM prep_turns t
-           JOIN worksheets w ON w.id = t.worksheet_id AND w.deleted_at IS NULL
-          WHERE t.session_id = $1
-            AND t.kind IN ('worksheet', 'assessment', 'comprehension', 'tiered', 'kit')
-          ORDER BY t.seq DESC LIMIT 1",
+        "SELECT COALESCE(
+                (SELECT t.worksheet_id FROM prep_turns t
+                   JOIN worksheets w ON w.id = t.worksheet_id AND w.deleted_at IS NULL
+                  WHERE t.session_id = $1
+                    AND t.kind IN ('worksheet', 'assessment', 'comprehension', 'tiered', 'kit')
+                  ORDER BY t.seq DESC LIMIT 1),
+                (SELECT w.id FROM prep_sessions s
+                   JOIN worksheets w ON w.id = s.source_worksheet_id AND w.deleted_at IS NULL
+                  WHERE s.id = $1))",
     )
     .bind(session_id)
-    .fetch_optional(db)
+    .fetch_one(db)
     .await
+}
+
+/// What [`open_for_worksheet`] answers: the conversation, and whether it was made just now.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Opened {
+    pub session_id: i64,
+    pub created: bool,
+}
+
+/// What a conversation opened for a worksheet starts with, read from the worksheet.
+pub struct ForWorksheet<'a> {
+    pub teacher_id: i64,
+    pub worksheet_id: i64,
+    pub title: &'a str,
+    /// The worksheet's library material, if the teacher can still read it.
+    pub material_id: Option<i64>,
+    /// The worksheet's class, if it is still the teacher's.
+    pub class_id: Option<i64>,
+    /// `usage_logs` `prep_session_created`, without `session_id` (added here).
+    pub log: Value,
+}
+
+/// 用對話修改: the conversation of a worksheet made outside one, made the first time it is asked
+/// for. The worksheet row is locked first, so two requests at once make one conversation (the
+/// second gets the first's); a worksheet whose conversation was deleted gets a new one. The new
+/// conversation is the worksheet's (`worksheets.prep_session_id`, so its page shows 「回到備課對話」
+/// and the chat may change it) and remembers it (`prep_sessions.source_worksheet_id`). 404 for a
+/// worksheet that is not the teacher's.
+pub async fn open_for_worksheet(db: &PgPool, new: ForWorksheet<'_>) -> AppResult<Opened> {
+    let mut tx = db.begin().await?;
+    let row: Option<(Option<i64>,)> = sqlx::query_as(
+        "SELECT prep_session_id FROM worksheets
+          WHERE id = $1 AND teacher_id = $2 AND deleted_at IS NULL
+            FOR UPDATE",
+    )
+    .bind(new.worksheet_id)
+    .bind(new.teacher_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((current,)) = row else {
+        return Err(AppError::not_found("找不到這份學習單。"));
+    };
+    if let Some(id) = current {
+        let live: Option<i64> = sqlx::query_scalar(
+            "SELECT id FROM prep_sessions
+              WHERE id = $1 AND teacher_id = $2 AND deleted_at IS NULL",
+        )
+        .bind(id)
+        .bind(new.teacher_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(session_id) = live {
+            return Ok(Opened {
+                session_id,
+                created: false,
+            });
+        }
+    }
+    let session = insert(
+        &mut *tx,
+        NewSession {
+            teacher_id: new.teacher_id,
+            title: new.title,
+            material_id: new.material_id,
+            topic: None,
+            class_id: new.class_id,
+            template_id: None,
+            options: &SessionOptions::default(),
+            entry: None,
+            source_worksheet_id: Some(new.worksheet_id),
+        },
+    )
+    .await?;
+    sqlx::query("UPDATE worksheets SET prep_session_id = $2 WHERE id = $1")
+        .bind(new.worksheet_id)
+        .bind(session.id)
+        .execute(&mut *tx)
+        .await?;
+    let mut log = new.log;
+    log["session_id"] = serde_json::json!(session.id);
+    crate::audit::log_usage(&mut *tx, new.teacher_id, "prep_session_created", log).await?;
+    tx.commit().await?;
+    Ok(Opened {
+        session_id: session.id,
+        created: true,
+    })
 }
 
 // ---------------------------------------------------------------- what the API returns
@@ -650,6 +751,9 @@ pub struct Summary {
     pub preview_worksheet: Option<PreviewWorksheet>,
     /// A few lines from the last turn for a card without a worksheet picture (≤200 chars).
     pub preview_text: Option<String>,
+    /// The worksheet the conversation was opened for (用對話修改); `null` for one that makes its
+    /// own worksheets.
+    pub source_worksheet_id: Option<i64>,
     pub updated_at: DateTime<Utc>,
     pub created_at: DateTime<Utc>,
 }
@@ -718,6 +822,7 @@ struct SummaryRow {
     plan_title: Option<String>,
     plan_steps: Option<Json<Value>>,
     answer_start: Option<String>,
+    source_worksheet_id: Option<i64>,
     updated_at: DateTime<Utc>,
     created_at: DateTime<Utc>,
 }
@@ -748,6 +853,7 @@ impl From<SummaryRow> for Summary {
                 .zip(r.preview_version_no)
                 .map(|(id, version_no)| PreviewWorksheet { id, version_no }),
             preview_text,
+            source_worksheet_id: r.source_worksheet_id,
             updated_at: r.updated_at,
             created_at: r.created_at,
         }
@@ -759,12 +865,14 @@ const SUMMARY_SELECT: &str = "SELECT s.id, s.title, s.material_id, m.title AS ma
         (SELECT COUNT(*) FROM prep_turns x WHERE x.session_id = s.id) AS turn_count,
         (SELECT x.kind FROM prep_turns x WHERE x.session_id = s.id
           ORDER BY x.seq DESC LIMIT 1) AS last_kind,
-        pw.id AS preview_worksheet_id, pw.version_no AS preview_version_no,
+        COALESCE(pw.id, sw.id) AS preview_worksheet_id,
+        CASE WHEN pw.id IS NOT NULL THEN pw.version_no ELSE sw.version_no END
+            AS preview_version_no,
         lt.kind AS turn_kind, left(lt.request, 300) AS turn_request,
         left(lt.result ->> 'title', 120) AS plan_title,
         jsonb_path_query_array(lt.result, '$.steps[0 to 2].title') AS plan_steps,
         left(lt.result ->> 'answer', 300) AS answer_start,
-        s.updated_at, s.created_at
+        s.source_worksheet_id, s.updated_at, s.created_at
    FROM prep_sessions s
    LEFT JOIN materials m ON m.id = s.material_id
    LEFT JOIN classes c ON c.id = s.class_id
@@ -776,6 +884,12 @@ const SUMMARY_SELECT: &str = "SELECT s.id, s.title, s.material_id, m.title AS ma
           FROM prep_turns x JOIN worksheets w ON w.id = x.worksheet_id
          WHERE x.session_id = s.id AND w.deleted_at IS NULL
          ORDER BY x.seq DESC LIMIT 1) pw ON TRUE
+   -- Without one: the worksheet the conversation was opened for, if it still exists.
+   LEFT JOIN LATERAL (
+        SELECT w.id, (SELECT MAX(v.version_no) FROM worksheet_versions v
+                       WHERE v.worksheet_id = w.id) AS version_no
+          FROM worksheets w
+         WHERE w.id = s.source_worksheet_id AND w.deleted_at IS NULL) sw ON TRUE
    -- The last turn: the text of a card without a worksheet picture.
    LEFT JOIN LATERAL (
         SELECT x.kind, x.request, x.result FROM prep_turns x
@@ -808,6 +922,16 @@ pub struct TurnWorksheet {
     pub title: String,
     pub version_no: i32,
     pub running: bool,
+}
+
+/// The worksheet a conversation was opened for, as it is now, and how it was made.
+#[derive(Debug, Clone, Serialize)]
+pub struct SourceWorksheet {
+    #[serde(flatten)]
+    pub worksheet: TurnWorksheet,
+    /// `worksheets.entry`: `lesson` (逐步設計), `draft_review` (初稿檢核), `direct`,
+    /// `community_remix`, …
+    pub entry: Option<String>,
 }
 
 /// The template a `worksheet` turn follows, as it is now: while it is `extracting` the turn
@@ -864,6 +988,10 @@ pub struct Turn {
 pub struct Session {
     #[serde(flatten)]
     pub summary: Summary,
+    /// The worksheet the conversation was opened for, as it is now (`null` without one, or once
+    /// it is deleted): the pane shows it until a turn makes another, and a chat turn without a
+    /// `worksheet_id` changes it while no turn made one.
+    pub source_worksheet: Option<SourceWorksheet>,
     pub turns: Vec<Turn>,
     pub running: bool,
     pub next: Vec<&'static str>,
@@ -1154,7 +1282,25 @@ pub async fn session(state: &AppState, id: i64) -> AppResult<Session> {
         v.dedup();
         v
     };
-    let worksheets = turn_worksheets(state, &ids(|r| r.worksheet_id)).await?;
+    let mut wanted_sheets = ids(|r| r.worksheet_id);
+    if let Some(source) = summary.source_worksheet_id {
+        wanted_sheets.push(source);
+    }
+    let worksheets = turn_worksheets(state, &wanted_sheets).await?;
+    let source_worksheet = match summary
+        .source_worksheet_id
+        .and_then(|id| worksheets.get(&id).cloned())
+    {
+        Some(worksheet) => {
+            let entry: Option<String> =
+                sqlx::query_scalar("SELECT entry FROM worksheets WHERE id = $1")
+                    .bind(worksheet.id)
+                    .fetch_one(&state.db)
+                    .await?;
+            Some(SourceWorksheet { worksheet, entry })
+        }
+        None => None,
+    };
     let templates = turn_templates(&state.db, &ids(|r| r.template_id)).await?;
     let waiting = ids(|r| {
         (r.status == STATUS_RUNNING && r.worksheet_id.is_none())
@@ -1295,6 +1441,7 @@ pub async fn session(state: &AppState, id: i64) -> AppResult<Session> {
         material_counts(&state.db, id, &options.paragraph_ids).await?;
     Ok(Session {
         summary,
+        source_worksheet,
         turns: out,
         running,
         next,

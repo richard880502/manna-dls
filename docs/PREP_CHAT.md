@@ -21,7 +21,7 @@
 新輪次種類 `chat`（`prep_turns.kind = 'chat'`），由 `POST /api/prep-sessions/{id}/turns { kind: "chat", request, image_ids?, worksheet_id? }` 建立（沒寫 `kind` 也是 chat），背景執行，前端照舊輪詢。
 
 - `image_ids`：照舊，從 `POST /api/prep-sessions/{id}/images` 上傳的圖片 id（最多 2 張）。
-- `worksheet_id`：只有老師選了「不是這個對話最新的學習單」時才送；沒有時用這個對話最新的學習單（最近一個做出學習單的輪次）。必須是這個老師在這個對話裡做出來的學習單，否則 404。對話還沒有學習單時 chat 只能回答，不能修改（不提供工具）。這份學習單正在產生時也一樣只回答，並告訴模型這一輪不能修改。
+- `worksheet_id`：只有老師選了「不是這個對話最新的學習單」時才送；沒有時用這個對話最新的學習單（最近一個做出學習單的輪次；還沒有時，用對話為之而開的學習單，見第 9 節）。必須是這個老師在這個對話裡的學習單，否則 404。對話還沒有學習單時 chat 只能回答，不能修改（不提供工具）。這份學習單正在產生時也一樣只回答，並告訴模型這一輪不能修改。
 - 對話裡的 `ask`／`revise` 不能再新建：`POST /turns` 與 `POST /prep-sessions` 收到這兩種 `kind` 回 400；舊輪次照舊載入與顯示。（設定 `PREP_LEGACY_TURNS=true` 可以暫時讓它們回來；測試舊流程用。）
 
 一輪的步驟：
@@ -113,3 +113,10 @@ interface PrepChatResult {
 
 - 後端：`api/src/ai/chat.rs`（訊息、工具規格、Responses API 的請求與回應、`cached_tokens`／`reasoning_tokens`、假模型的同格式往返）、`api/src/prep/chat/`（`mod.rs` 流程、一次寫版本、復原；`tools.rs` 工作副本與工具；`view.rs` 精簡版與變更清單）、`prep::fake::chat`、`0056_prep_chat.sql`（`chat` 種類、`prep_turns.chat_undo`、`ai_interactions.usage`、`prep_chat` 第 1 版）、`routes/prep.rs`（建立輪次、復原）。
 - 前端：單一輸入框（沒有改學習單／問 Manna 切換）、chat 輪次卡片（回答、追問、改了什麼、沒改成、復原這一輪）、執行中進度、舊 ask／revise 卡片照舊顯示。
+
+## 9. 用對話修改（為別處做的學習單開的對話）
+
+使用者 11/30：凡是做出學習單的，都要能用右邊的對話請 Manna 修改。逐步設計做出的學習單、初稿檢核轉入的學習單（以及自己建立、社群改編的）在學習單頁按「用對話修改」→ `POST /api/worksheets/:id/prep-session`，第一次才建立對話（`prep_sessions.source_worksheet_id`，Migration `0067`），學習單的 `prep_session_id` 指向它。對話沒有輪次也會在旁邊顯示那份學習單，chat 改它。逐步設計的七步驟工作區與初稿檢核頁本身不加對話（#130：檢核不替老師寫改寫內容，要 AI 幫忙時引導到學習單上）。
+
+固定前綴多一段「學習單來源」（`api/src/prep/chat/origin.rs`）：逐步設計的單元與課例；初稿檢核最近一次完成的 SIOP 檢核（部分符合與未見的項目、缺項、依據的位置換成學習單現在的區塊名稱與 `block_id`、老師的處理）。介面與紀錄見 docs/API.md「用對話修改」。
+

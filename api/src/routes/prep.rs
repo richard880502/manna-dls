@@ -411,6 +411,7 @@ pub async fn create(
                 template_id,
                 options: &options,
                 entry: known_entry(req.entry.as_ref()),
+                source_worksheet_id: None,
             },
         )
         .await?;
@@ -455,6 +456,126 @@ pub async fn create(
         None => {}
     }
     Ok((StatusCode::CREATED, Json(made?)))
+}
+
+/// Where a worksheet made outside a conversation came from, for the usage log of the
+/// conversation opened for it: 逐步設計 (`stepwise`, its lesson), 初稿檢核 (`draft_review`, the
+/// draft and the version converted), or how else it was made (`direct`, `community_remix`).
+async fn worksheet_source(
+    db: &sqlx::PgPool,
+    ws: &ws_store::Worksheet,
+) -> AppResult<serde_json::Value> {
+    let entry: Option<String> = sqlx::query_scalar("SELECT entry FROM worksheets WHERE id = $1")
+        .bind(ws.id)
+        .fetch_one(db)
+        .await?;
+    Ok(match entry.as_deref() {
+        Some("lesson") => {
+            let unit_id: Option<i64> = match ws.lesson_id {
+                Some(lesson) => {
+                    sqlx::query_scalar("SELECT unit_id FROM lessons WHERE id = $1")
+                        .bind(lesson)
+                        .fetch_optional(db)
+                        .await?
+                }
+                None => None,
+            };
+            json!({ "source": "stepwise", "source_id": ws.lesson_id, "lesson_id": ws.lesson_id,
+                    "unit_id": unit_id, "sop_version_id": ws.source_sop_version_id })
+        }
+        Some("draft_review") => {
+            let review: Option<(i64, i32, Option<i64>)> = sqlx::query_as(
+                "SELECT c.review_id, c.version_no, r.unit_id
+                   FROM draft_review_conversions c JOIN draft_reviews r ON r.id = c.review_id
+                  WHERE c.worksheet_id = $1 ORDER BY c.id DESC LIMIT 1",
+            )
+            .bind(ws.id)
+            .fetch_optional(db)
+            .await?;
+            let (review_id, version_no, unit_id) = match review {
+                Some((id, v, u)) => (Some(id), Some(v), u),
+                None => (None, None, None),
+            };
+            json!({ "source": "draft_review", "source_id": review_id, "review_id": review_id,
+                    "review_version_no": version_no, "unit_id": unit_id })
+        }
+        other => json!({ "source": other.unwrap_or("unknown"), "source_id": null,
+                         "lesson_id": ws.lesson_id }),
+    })
+}
+
+/// `Ok(None)` for a 404, any other error as it is.
+fn found<T>(r: AppResult<T>) -> AppResult<Option<T>> {
+    match r {
+        Ok(v) => Ok(Some(v)),
+        Err(AppError::NotFound(_)) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// `POST /api/worksheets/:id/prep-session` (用對話修改): the conversation of a worksheet made
+/// outside one (逐步設計, 初稿檢核, …), made the first time it is asked for: 201 with
+/// `{ session_id, created: true }`, then 200 with the same conversation. It starts from the
+/// worksheet (its title, its library material, its class) and has no turn; its pane shows the
+/// worksheet and the chat changes it. A worksheet made in a conversation answers with that one.
+/// Owner only (404 for anyone else's worksheet).
+pub async fn open_for_worksheet(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(worksheet_id): ApiPath<i64>,
+) -> AppResult<(StatusCode, Json<store::Opened>)> {
+    let db = &state.db;
+    let ws = ws_store::owned(db, worksheet_id, teacher.id()).await?;
+    // Already in a conversation that is still there: that one, nothing to read or log.
+    if let Some(id) = ws.prep_session_id {
+        if store::owned(db, id, teacher.id()).await.is_ok() {
+            let opened = store::Opened {
+                session_id: id,
+                created: false,
+            };
+            return Ok((StatusCode::OK, Json(opened)));
+        }
+    }
+    // A material or class the teacher can no longer use is left out (404 only).
+    let material_id = match ws.material.source.material_id {
+        Some(id) => found(material_store::readable(db, id, teacher.id()).await)?.map(|m| m.id),
+        None => None,
+    };
+    let class_id = match ws.class_id {
+        Some(id) => found(owned_class(db, id, teacher.id()).await)?.map(|c| c.id),
+        None => None,
+    };
+    let title = [ws.title.trim(), ws.material.title.trim()]
+        .into_iter()
+        .find(|t| !t.is_empty())
+        .map_or_else(
+            || "學習單".to_string(),
+            |t| clip_chars(t, MAX_TITLE_CHARS - 1),
+        );
+    let mut log = worksheet_source(db, &ws).await?;
+    log["worksheet_id"] = json!(ws.id);
+    log["material_id"] = json!(material_id);
+    log["class_id"] = json!(class_id);
+    log["entry"] = json!("worksheet");
+    log["ui_version"] = json!(4);
+    let opened = store::open_for_worksheet(
+        db,
+        store::ForWorksheet {
+            teacher_id: teacher.id(),
+            worksheet_id: ws.id,
+            title: &title,
+            material_id,
+            class_id,
+            log,
+        },
+    )
+    .await?;
+    let status = if opened.created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Json(opened)))
 }
 
 /// Before a new `worksheet` turn: a session template whose extraction failed is extracted

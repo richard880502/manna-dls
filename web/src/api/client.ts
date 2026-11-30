@@ -141,6 +141,7 @@ import type {
   PrepSession,
   PrepTurn,
   PrepSessionList,
+  OpenedPrepSession,
   CreatePrepSessionRequest,
   ObjectiveDraftProgress,
   ObjectiveDraftRequest,
@@ -632,6 +633,9 @@ export const api = {
   objectiveDraftProgress: (key: string) =>
     get<ObjectiveDraftProgress>(`/objective-drafts/progress/${encodeURIComponent(key)}`),
   getPrepSession: (id: number) => get<PrepSession>(`/prep-sessions/${id}`),
+  /** 用對話修改：這份學習單的備課對話；沒有就建立一個（201），有了就是那一個（200）。 */
+  openWorksheetPrepSession: (worksheetId: number) =>
+    post<OpenedPrepSession>(`/worksheets/${worksheetId}/prep-session`, {}),
   /** 只選要用的段落：`null` 或空陣列＝全部。教材本身不變 */
   putPrepMaterialSelection: (id: number, paragraphIds: string[] | null) =>
     put<PrepSession>(`/prep-sessions/${id}/material-selection`, { paragraph_ids: paragraphIds }),

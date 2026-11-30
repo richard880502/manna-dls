@@ -65,6 +65,9 @@ import {
   replyOf,
   resourcesOf,
   sessionTitle,
+  DRAFT_CHECK_QUESTION,
+  SOURCE_TURN_ID,
+  sourceTurn,
 } from "../lib/prep";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useWorksheetActivity } from "../lib/useWorksheetActivity";
@@ -94,10 +97,13 @@ export function PrepSessionPage() {
   return <PrepSessionView key={id} id={id} />;
 }
 
-/** For each worksheet turn, the revise turns that apply to it (the latest worksheet before them). */
-function reviseTargets(turns: PrepTurn[]): Map<number, number> {
+/**
+ * For each revise or chat turn, the worksheet it applies to: the latest worksheet before it, else the
+ * worksheet the conversation was opened for (`initial`).
+ */
+function reviseTargets(turns: PrepTurn[], initial: number | null = null): Map<number, number> {
   const target = new Map<number, number>();
-  let current: number | null = null;
+  let current: number | null = initial;
   for (const t of turns) {
     if (isWorksheetKind(t.kind) && t.worksheet) current = t.worksheet.id;
     if ((t.kind === "revise" || t.kind === "chat") && current !== null) target.set(t.id, current);
@@ -112,7 +118,9 @@ function PrepSessionView({ id }: { id: number }) {
   const templates = useReadyTemplates();
   const [session, setSession] = useState<PrepSession | null>(null);
   useDocumentTitle(session ? sessionTitle(session) : "備課對話");
-  useWorksheetActivity(session?.turns.some((turn) => isWorksheetKind(turn.kind)) ?? false);
+  useWorksheetActivity(
+    (!!session?.source_worksheet || session?.turns.some((turn) => isWorksheetKind(turn.kind))) ?? false,
+  );
   // Habit suggestions found in what the teacher typed (Manna asks; she decides): those of this
   // conversation's messages, and of 「改這一區」 on its worksheets (they carry the worksheet only,
   // so the teacher's pending ones are read and kept to this conversation below).
@@ -199,7 +207,7 @@ function PrepSessionView({ id }: { id: number }) {
       const fresh = next.turns.find((t) => !before.turns.some((p) => p.id === t.id));
       if (fresh) setArrived(fresh.id);
       if (fresh && isWorksheetKind(fresh.kind)) setPickedTurn(null);
-      const targets = reviseTargets(next.turns);
+      const targets = reviseTargets(next.turns, next.source_worksheet?.id ?? null);
       for (const t of next.turns) {
         const was = before.turns.find((p) => p.id === t.id);
         const reply = replyOf(t);
@@ -323,10 +331,17 @@ function PrepSessionView({ id }: { id: number }) {
 
   const running = session.running;
   const locked = running || sending;
-  const targets = reviseTargets(session.turns);
-  const sheetIds = new Set(session.turns.flatMap((t) => (t.worksheet ? [t.worksheet.id] : [])));
-  // The worksheets of this conversation, and the one the right pane (and the bar) works on.
-  const sheetTurns = session.turns.filter((t) => isWorksheetKind(t.kind) && (t.worksheet || t.status === "running"));
+  const source = sourceTurn(session);
+  const targets = reviseTargets(session.turns, session.source_worksheet?.id ?? null);
+  const sheetIds = new Set(
+    [...(source ? [source] : []), ...session.turns].flatMap((t) => (t.worksheet ? [t.worksheet.id] : [])),
+  );
+  // The worksheets of this conversation (the one it was opened for first), and the one the right
+  // pane (and the bar) works on.
+  const sheetTurns = [
+    ...(source ? [source] : []),
+    ...session.turns.filter((t) => isWorksheetKind(t.kind) && (t.worksheet || t.status === "running")),
+  ];
   const latestSheet = sheetTurns[sheetTurns.length - 1] ?? null;
   const sheetTurn = sheetTurns.find((t) => t.id === pickedTurn) ?? latestSheet;
   const split = sheetTurn !== null;
@@ -739,7 +754,9 @@ function PrepSessionView({ id }: { id: number }) {
               >
                 {sheetTurns.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {`第 ${t.seq} 則：${t.worksheet?.title.trim() || KIND_LABEL[t.kind]}`}
+                    {t.id === SOURCE_TURN_ID
+                      ? `原本的學習單：${t.worksheet?.title.trim() || "未命名的學習單"}`
+                      : `第 ${t.seq} 則：${t.worksheet?.title.trim() || KIND_LABEL[t.kind]}`}
                   </option>
                 ))}
               </select>
@@ -944,6 +961,16 @@ function PrepSessionView({ id }: { id: number }) {
         <ErrorText message={headError} />
       </div>
 
+      {session.source_worksheet && session.turns.length === 0 && (
+        <SourceIntro
+          draftReview={session.source_worksheet.entry === "draft_review"}
+          disabled={locked}
+          onAsk={(text) => {
+            setDraft(text);
+            setTimeout(() => draftRef.current?.focus(), 0);
+          }}
+        />
+      )}
       <ol className="prep-turns" aria-label="備課對話">
         {session.turns.map((turn) => (
           <li key={turn.id} id={`prep-turn-${turn.id}`} className="prep-turn">
@@ -1151,3 +1178,28 @@ function PrepSessionView({ id }: { id: number }) {
 }
 
 const EMPTY: ReadonlySet<string> = new Set();
+
+/**
+ * A conversation opened for a worksheet (用對話修改), before its first turn: what it can do. A
+ * worksheet converted from 初稿檢核 also says that Manna reads the draft's check, with a question to
+ * start from.
+ */
+function SourceIntro({ draftReview, disabled, onAsk }: { draftReview: boolean; disabled: boolean; onAsk: (text: string) => void }) {
+  return (
+    <div className="prep-source-intro">
+      <p>
+        說說想怎麼改這份學習單，或在學習單上按「改這一區」只改一區。Manna 改好會存成新的版本，不滿意可以整輪復原。
+      </p>
+      {draftReview && (
+        <>
+          <p>Manna 讀得到這份初稿最近一次的 SIOP 檢核（哪些項目部分符合或未見、缺什麼、在哪一區），可以照檢核結果問怎麼改。</p>
+          <div className="prep-chips" role="group" aria-label="可以這樣問">
+            <button type="button" className="prep-chip" disabled={disabled} onClick={() => onAsk(DRAFT_CHECK_QUESTION)}>
+              {DRAFT_CHECK_QUESTION}
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

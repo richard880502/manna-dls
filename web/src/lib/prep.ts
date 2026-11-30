@@ -68,9 +68,40 @@ export const sessionTitle = (s: { title: string }) => s.title.trim() || "未命�
 export const isWorksheetKind = (kind: PrepKind) =>
   kind === "worksheet" || kind === "assessment" || kind === "comprehension" || kind === "tiered" || kind === "kit";
 
-/** The session has a worksheet the bottom bar's words would revise. */
+/** The session has a worksheet the bottom bar's words would revise (one it made, or the one it was opened for). */
 export const hasWorksheet = (session: PrepSession) =>
-  session.turns.some((t) => isWorksheetKind(t.kind) && t.worksheet !== null);
+  !!session.source_worksheet || session.turns.some((t) => isWorksheetKind(t.kind) && t.worksheet !== null);
+
+/** 初稿檢核's example question in a conversation opened for a converted worksheet (filled in, not sent). */
+export const DRAFT_CHECK_QUESTION = "照 SIOP 1-2 的缺項，建議我改哪一區、怎麼改？";
+
+/** The id of the stand-in turn for the worksheet a conversation was opened for (real turns are ≥ 1). */
+export const SOURCE_TURN_ID = 0;
+
+/**
+ * The worksheet the conversation was opened for (用對話修改), as a done worksheet turn before the
+ * real ones, so the pane, the picker and the bar treat it as the conversation's first worksheet.
+ */
+export function sourceTurn(session: PrepSession): PrepTurn | null {
+  const w = session.source_worksheet;
+  if (!w) return null;
+  return {
+    id: SOURCE_TURN_ID,
+    seq: 0,
+    kind: "worksheet",
+    request: "",
+    status: "done",
+    error: null,
+    worksheet: { id: w.id, title: w.title, version_no: w.version_no, running: w.running },
+    template: null,
+    result: null,
+    images: [],
+    interaction_id: null,
+    created_at: session.created_at,
+    finished_at: session.created_at,
+    progress: null,
+  };
+}
 
 // A turn's result, read by its kind (the server sends one of four shapes).
 export function activityOf(turn: PrepTurn): ActivityPlan | null {

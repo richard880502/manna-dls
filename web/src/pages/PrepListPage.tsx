@@ -26,6 +26,17 @@ const isFilter = (v: string | null): v is Filter => FILTERS.some((f) => f.key ==
 
 const WORKSHEET_KINDS: readonly PrepKind[] = ["worksheet", "comprehension", "tiered", "kit", "assessment", "revise"];
 
+/**
+ * A conversation opened for a worksheet (用對話修改) stands for that worksheet: while it has no turn,
+ * or its last turn is a chat about it, it is a 學習單 row.
+ */
+const isWorksheetRow = (s: PrepSessionSummary) =>
+  s.source_worksheet_id != null && (s.last_kind === null || s.last_kind === "chat");
+
+/** Which filter a session falls under (null: only under 全部). */
+const filterOfSession = (s: PrepSessionSummary): Filter | null =>
+  isWorksheetRow(s) ? "worksheet" : filterOfKind(s.last_kind);
+
 /** Which filter a session's last step falls under (null: only under 全部). */
 const filterOfKind = (kind: PrepKind | null): Filter | null => {
   if (kind === null) return null;
@@ -104,7 +115,7 @@ function cardOf(item: Item): WorkCardData {
     return {
       title: sessionTitle(s),
       href: `/prep/${s.id}`,
-      tag: s.last_kind ? KIND_TAG[s.last_kind] : null,
+      tag: isWorksheetRow(s) ? TOOL_NAME.worksheet : s.last_kind ? KIND_TAG[s.last_kind] : null,
       detail: sessionDetail(s).join("，"),
       when: formatDateTime(s.updated_at),
       worksheet: s.preview_worksheet ?? null,
@@ -184,7 +195,7 @@ export function PrepListPage() {
     if (sessions === null || worksheets === null || lessons === null) return null;
     const all: Item[] = [
       ...sessions.map(
-        (s): Item => ({ type: "session", key: `s${s.id}`, at: s.updated_at, filter: filterOfKind(s.last_kind), session: s }),
+        (s): Item => ({ type: "session", key: `s${s.id}`, at: s.updated_at, filter: filterOfSession(s), session: s }),
       ),
       // A worksheet made in a prep session is that session's row, not a row of its own.
       ...worksheets
