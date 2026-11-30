@@ -1,3 +1,4 @@
+import { dateTime } from "../lib/time";
 import { usePagedList } from "../lib/usePagedList";
 import { usePoll } from "../lib/usePoll";
 import { useCallback, useEffect, useId, useState, type ChangeEvent, type FormEvent } from "react";
@@ -17,7 +18,7 @@ import { Icon } from "../components/Icon";
 import { KnowledgeGallery } from "../components/knowledge/Gallery";
 import { Tabs } from "../components/Tabs";
 import { useApp } from "../context/AppContext";
-import { ITEM_TRACK_LABELS, formatDateTime } from "../lib/labels";
+import { ITEM_TRACK_LABELS } from "../lib/labels";
 import { can } from "../lib/permissions";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { MetaList } from "../components/MetaList";
@@ -272,7 +273,7 @@ function StatusSection({
                   <MetaList
                     className="meta"
                     items={[
-                      formatDateTime(b.created_at),
+                      dateTime(b.created_at),
                       b.imported_by ?? "（帳號已移除）",
                       <>
                         檔案 SHA-256 <code className="sha">{b.file_sha256}</code>
@@ -460,7 +461,7 @@ function SemanticIndexSection({ revision }: { revision: number }) {
                 </p>
               )}
               {!running && job?.status === "done" && job.finished_at && (
-                <p className="meta">上次建立：{formatDateTime(job.finished_at)}</p>
+                <p className="meta">上次建立：{dateTime(job.finished_at)}</p>
               )}
             </div>
             <p className="side">
@@ -779,7 +780,7 @@ function ItemsBrowser({ revision }: { revision: number }) {
                     ]}
                   />
                 </div>
-                {item.retired_at && <p className="side">已停用 {formatDateTime(item.retired_at)}</p>}
+                {item.retired_at && <p className="side">已停用 {dateTime(item.retired_at)}</p>}
               </li>
             ))}
           </ul>

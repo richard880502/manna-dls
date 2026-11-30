@@ -1,9 +1,9 @@
+import { dateTime } from "../../lib/time";
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { MemoryCandidate, MemoryScopeCode, MemoryState, TeacherMemory } from "../../api/types";
 import { ErrorText, Loading, Notice } from "../common";
 import { Dialog } from "../Dialog";
-import { formatDateTime } from "../../lib/labels";
 import { MemorySuggestionCards } from "../memory/MemorySuggestions";
 
 const DEFAULT_MAX = 100;
@@ -122,7 +122,7 @@ export function TeacherMemories() {
           <h3>{g.name}<small>（{g.items.length} 項）</small></h3>
           <ul className="memory-list">
             {g.items.map((m) => <li key={m.id}>
-              <div><strong>{m.statement}</strong><small>確認於 {formatDateTime(m.valid_at)}</small></div>
+              <div><strong>{m.statement}</strong><small>確認於 {dateTime(m.valid_at)}</small></div>
               <button type="button" className="secondary-button" disabled={busy} onClick={() => {
                 setText(`之後${m.statement}`); discard(); setMessage(null); field.current?.focus();
               }}>修改<span className="sr-only">：{m.statement}</span></button>
@@ -146,7 +146,7 @@ export function TeacherMemories() {
           {history.length === 0 && <p>尚無已停止使用的版本。</p>}
           <ul className="memory-list">{history.map((m) => <li key={m.id}><div>
             <strong>{m.statement}</strong>
-            <small>{formatDateTime(m.valid_at)} 至 {formatDateTime(m.invalid_at!)}，{m.superseded_by ? "已被新習慣取代" : "已停止使用"}</small>
+            <small>{dateTime(m.valid_at)} 至 {dateTime(m.invalid_at!)}，{m.superseded_by ? "已被新習慣取代" : "已停止使用"}</small>
             {m.superseded_by && <span>後續版本：{data.memories.find((next) => next.id === m.superseded_by)?.statement}</span>}
           </div></li>)}</ul>
         </details>

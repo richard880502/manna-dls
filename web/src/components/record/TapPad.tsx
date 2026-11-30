@@ -1,5 +1,6 @@
+import { clockWithSeconds } from "../../lib/time";
 import type { Polarity } from "../../api/types";
-import { POLARITY_LABELS, formatClock } from "../../lib/labels";
+import { POLARITY_LABELS } from "../../lib/labels";
 import type { ViewEvent } from "../../lib/recordQueue";
 import { GoodIcon, StuckIcon } from "./RecordIcons";
 
@@ -31,7 +32,7 @@ export function TapPad({ onTap, onUndo, lastEvent, disabled = false, compact = f
       <div className="tap-status">
         <span aria-live="polite">
           {lastEvent
-            ? `已記下：${POLARITY_LABELS[lastEvent.polarity]} ${formatClock(lastEvent.device_ts)}`
+            ? `已記下：${POLARITY_LABELS[lastEvent.polarity]} ${clockWithSeconds(lastEvent.device_ts)}`
             : "按一下就記下時間"}
         </span>
         <button type="button" className="ghost-button small-button" onClick={onUndo} disabled={!lastEvent}>

@@ -1,3 +1,4 @@
+import { shortDateTime } from "../lib/time";
 import { useShellRecentSessions } from "../components/Layout";
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
@@ -80,7 +81,6 @@ import {
 import { objectiveOptions, type DraftDecision } from "../lib/objectives";
 import { KIND_LABEL, sessionTitle } from "../lib/prep";
 import { useAutoGrow } from "../lib/useAutoGrow";
-import { formatDateTime } from "../lib/worksheet";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { MetaList } from "../components/MetaList";
 
@@ -111,7 +111,7 @@ function RecentSessions() {
               </h3>
               <MetaList
                 className="meta"
-                items={[s.last_kind ? (KIND_LABEL[s.last_kind] ?? null) : null, formatDateTime(s.updated_at)]}
+                items={[s.last_kind ? (KIND_LABEL[s.last_kind] ?? null) : null, shortDateTime(s.updated_at)]}
               />
             </div>
           </li>

@@ -1,3 +1,4 @@
+import { date } from "../lib/time";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { adminLibraryApi, api, errorMessage } from "../api/client";
@@ -30,7 +31,6 @@ import { OncePerPage } from "../components/OncePerPage";
 import { useApp } from "../context/AppContext";
 import { mimicTemplatePath } from "../lib/create";
 import { can } from "../lib/permissions";
-import { formatDate } from "../lib/labels";
 import { ocrFailed, ocrFailedLine, ocrOpen } from "../lib/ocr";
 import { NO_TEXT_MESSAGE, TEMPLATES_INTRO, templateDeleteConsequences } from "../lib/templates";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
@@ -199,7 +199,7 @@ function OrphanSamples({
       <ul className="orphan-list">
         {samples.map((m) => {
           const title = titleOf(m);
-          const added = `${m.origin === "upload" ? "上傳" : "加入"}於 ${formatDate(m.created_at)}`;
+          const added = `${m.origin === "upload" ? "上傳" : "加入"}於 ${date(m.created_at)}`;
           const meta = m.filename && m.filename !== m.title.trim() ? [m.filename, added] : [added];
           return (
             <li key={m.id} className="orphan-row" aria-label={title}>

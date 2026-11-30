@@ -1,3 +1,4 @@
+import { date } from "../lib/time";
 import { useLoad } from "../lib/useLoad";
 import { useCallback, useId, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
@@ -10,7 +11,6 @@ import { DeleteLessonDialog, DeleteUnitDialog } from "../components/unit/DeleteD
 import { RenameDialog } from "../components/RenameDialog";
 import { UnitIdeas } from "../components/unit/UnitIdeas";
 import { usedByText, useActiveClass } from "../lib/classes";
-import { formatDate } from "../lib/labels";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import type { LibraryLocationState } from "./LibraryPage";
 
@@ -253,7 +253,7 @@ export function UnitPage() {
                     <span className="num">{i + 1}</span>
                     <Link to={`/lessons/${lesson.id}`}>{lesson.title}</Link>
                   </h3>
-                  {lesson.lesson_date && <p className="meta">{formatDate(lesson.lesson_date)}</p>}
+                  {lesson.lesson_date && <p className="meta">{date(lesson.lesson_date)}</p>}
                 </div>
                 <div className="side">
                   {runs && <span>{taughtBy(runs, lesson.id)}</span>}

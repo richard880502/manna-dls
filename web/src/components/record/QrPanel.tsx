@@ -1,9 +1,10 @@
+import { clock } from "../../lib/time";
 import { useNow } from "../../lib/useNow";
 import qrcode from "qrcode-generator";
 import { useMemo, useState } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { Pairing, RemoteDevice } from "../../api/types";
-import { DEVICE_TYPE_LABELS, formatClock } from "../../lib/labels";
+import { DEVICE_TYPE_LABELS } from "../../lib/labels";
 import { logScaffold } from "../../lib/scaffold";
 import { ErrorText, Notice } from "../common";
 import { MetaList } from "../MetaList";
@@ -135,8 +136,8 @@ export function QrPanel({ runId, remotes, onChanged }: QrPanelProps) {
               <MetaList
                 items={[
                   DEVICE_TYPE_LABELS[r.device_type],
-                  `${formatClock(r.paired_at, false)} 配對`,
-                  r.last_seen_at ? `最近連線 ${formatClock(r.last_seen_at, false)}` : null,
+                  `${clock(r.paired_at)} 配對`,
+                  r.last_seen_at ? `最近連線 ${clock(r.last_seen_at)}` : null,
                 ]}
               />
             </li>
