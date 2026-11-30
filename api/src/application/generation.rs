@@ -140,10 +140,10 @@ impl CallFailure {
 }
 
 /// The note appended to the user message of the repair attempt: what the first attempt got
-/// wrong (at most 12 problems of at most 300 characters each).
-pub(crate) fn repair_note(problems: &[String]) -> String {
+/// wrong (at most 12 problems of at most 300 characters each). `ask` follows 「完整的 JSON」.
+pub(crate) fn repair_note(problems: &[String], ask: &str) -> String {
     format!(
-        "\n\n【重要：這是第二次請求】上一次的輸出沒有通過平台的檢查。請修正下列問題後，重新輸出完整的 JSON：\n{}",
+        "\n\n【重要：這是第二次請求】上一次的輸出沒有通過平台的檢查。請修正下列問題後，重新輸出完整的 JSON{ask}：\n{}",
         problems
             .iter()
             .take(12)
@@ -270,7 +270,7 @@ where
                         Failure::Retryable => vec!["上一次沒有交出完整的輸出。".to_string()],
                     },
                 };
-                note = repair_note(&problems);
+                note = repair_note(&problems, "");
             }
             if let Some((output, id, report)) = first {
                 set_final(db, id, "shown", report).await?;
@@ -439,7 +439,10 @@ mod tests {
             crate::ai::pipeline::MSG_QUOTA
         );
         assert_eq!(said("blocked", ErrorKind::Other), MSG_UNREADABLE);
-        let note = repair_note(&(1..=14).map(|i| format!("問題 {i}")).collect::<Vec<_>>());
+        let note = repair_note(
+            &(1..=14).map(|i| format!("問題 {i}")).collect::<Vec<_>>(),
+            "",
+        );
         assert!(note.starts_with("\n\n【重要：這是第二次請求】"));
         assert!(note.contains("- 問題 12") && !note.contains("- 問題 13"));
     }
