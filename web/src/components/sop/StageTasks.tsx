@@ -5,10 +5,10 @@ type InfoFunction,
 type SopBlockSuggestion,
 type SopParagraph,
 type SopTask,
-type SopTaskBlock,
-type SopTasksSuggestion
+type SopTaskBlock
 } from "../../api/types";
 import {
+  blank,
 INFO_FUNCTIONS,
 emptyScaffolds,
 infoFunctionLabel,
@@ -23,9 +23,9 @@ import { AnswerFormatChips,StudentTaskChips } from "../worksheet/Chips";
 import { SupportChoice } from "./Choices";
 import { EnglishFix } from "./EnglishFix";
 import { AskManna,MannaWell,NoMaterialNote,Quote,RedoPending,ScaffoldFields,ScaffoldList } from "./parts";
-import { followRedo,retryRedo } from "./useSop";
+import { stageOffers, followRedo,retryRedo } from "./useSop";
 
-import { blank,union,type StageProps } from "./manualShared";
+import { union,type StageProps } from "./manualShared";
 
 // ---------------------------------------------------------------- step 5
 
@@ -289,7 +289,7 @@ function TaskView({ task, onEdit }: { task: SopTask; onEdit: () => void }) {
  * program) sit in gold under the paragraph, after the teacher's own.
  */
 export function StageTasks({ sop, onGoToStage, lessonId }: StageProps & { lessonId: number }) {
-  const { material, content, update, decide } = sop;
+  const { material, content, update } = sop;
   const paragraphs = material?.paragraphs ?? [];
   const byId = new Map(paragraphs.map((p) => [p.id, p]));
   const labels = objectiveLabels(content.objectives);
@@ -302,9 +302,6 @@ export function StageTasks({ sop, onGoToStage, lessonId }: StageProps & { lesson
     (b) => b.paragraph_ids.length > 0 && b.paragraph_ids.every((pid) => !byId.has(pid)),
   );
 
-  const job = sop.jobs.tasks;
-  const suggestion: SopTasksSuggestion | null =
-    job?.status === "done" && job.result?.status === "shown" ? (job.result.output ?? null) : null;
   const orderOf = (id: string) => paragraphs.findIndex((p) => p.id === id);
   /** The paragraph whose section shows a suggested block: the first of it (or of the teacher's block it joins). */
   const hostOf = (sb: SopBlockSuggestion): string | null => {
@@ -317,17 +314,11 @@ export function StageTasks({ sop, onGoToStage, lessonId }: StageProps & { lesson
     return members[0] ?? first;
   };
   /** Where each suggested block stands now (a 換一個 may have replaced it), at the paragraph it belongs to. */
-  const offered = (job && suggestion ? suggestion.blocks.map((block, home) => ({ block, home, ...followRedo(sop.jobs, "tasks", job, home) })) : [])
-    .filter((slot) => slot.pending || !slot.job.decided.includes(slot.index));
+  const { suggestion, slots: offered, decideOn, dismiss, swap } = stageOffers(sop, "tasks", (job, suggestion) =>
+    suggestion.blocks.map((block, home) => ({ block, home, ...followRedo(sop.jobs, "tasks", job, home) }))
+      .filter((slot) => slot.pending || !slot.job.decided.includes(slot.index)),
+  );
   type Offered = (typeof offered)[number];
-  /** The job of a decision: the whole run's, or the redo job the suggestion came from. */
-  const jobOf = (slot: Offered) => (slot.job.id === job?.id ? undefined : slot.job.id);
-
-  /** 換一個: this block is set aside (logged as 不用) and Manna designs another over the same paragraphs. */
-  function swap(slot: Offered) {
-    decide("tasks", slot.index, "reject", undefined, jobOf(slot));
-    void sop.startJob("tasks", { parent_job_id: slot.job.id, item_index: slot.index });
-  }
 
   const setBlocks = (change: (blocks: SopTaskBlock[]) => SopTaskBlock[]) =>
     update((c) => ({ ...c, task_blocks: change(c.task_blocks) }));
@@ -440,7 +431,7 @@ export function StageTasks({ sop, onGoToStage, lessonId }: StageProps & { lesson
         },
       ];
     });
-    decide("tasks", slot.index, edit ? "revise" : "adopt", edit ? tasks[0]?.text : undefined, jobOf(slot));
+    decideOn(slot.index, edit ? "revise" : "adopt", slot.job, edit ? tasks[0]?.text : undefined);
     if (edit && tasks[0]) setEditingTask(tasks[0].id);
   }
 
@@ -506,8 +497,8 @@ export function StageTasks({ sop, onGoToStage, lessonId }: StageProps & { lesson
             label={paragraphRange(members) || "問題或任務"}
             onAdopt={() => take(sb, slot, false)}
             onEdit={() => take(sb, slot, true)}
-            onDismiss={() => decide("tasks", slot.index, "reject", undefined, jobOf(slot))}
-            onAgain={() => swap(slot)}
+            onDismiss={() => dismiss(slot.index, slot.job)}
+            onAgain={() => swap(slot.index, slot.job)}
             againLabel="換一個"
           >
             {sb.reason && <p className="why">為什麼這樣設計：{sb.reason}</p>}

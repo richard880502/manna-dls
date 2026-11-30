@@ -103,6 +103,35 @@ export function followRedo<T>(
   }
 }
 
+type StageOutput<K extends SopJobKind> = NonNullable<SopJobs[K]> extends SopJob<infer T> ? T : never;
+
+/** Read the visible offers and log decisions against the run that actually produced them. */
+export function stageOffers<K extends SopJobKind, Slot = never>(
+  sop: SopController,
+  kind: K,
+  resolve?: (job: SopJob<StageOutput<K>>, suggestion: StageOutput<K>) => readonly Slot[],
+) {
+  const job = sop.jobs[kind] as SopJob<StageOutput<K>> | null;
+  const suggestion = job?.status === "done" && job.result?.status === "shown" ? job.result.output ?? null : null;
+  const slots = job && suggestion && resolve ? resolve(job, suggestion) : [];
+  const jobIdOf = (source: { id: number }) => source.id === job?.id ? undefined : source.id;
+
+  function decideOn(index: number, decision: DecisionKind, source: { id: number }, revisedContent?: string) {
+    sop.decide(kind, index, decision, revisedContent, jobIdOf(source));
+  }
+
+  function dismiss(index: number, source: { id: number }) {
+    decideOn(index, "reject", source);
+  }
+
+  function swap(index: number, source: { id: number }) {
+    dismiss(index, source);
+    void sop.startJob(kind, { parent_job_id: source.id, item_index: index });
+  }
+
+  return { job, suggestion, slots, jobIdOf, decideOn, dismiss, swap };
+}
+
 /** 再試一次 after a 換一個 that did not work: the same request again. */
 export function retryRedo(sop: SopController, kind: SopJobKind, failed: SopJob | null) {
   if (failed?.parent_job_id == null) return;

@@ -137,7 +137,7 @@ export function newId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}${idCounter.toString(36)}${random}`;
 }
 
-const blank = (s: string | null | undefined) => !s || !s.trim();
+export const blank = (s: string | null | undefined) => !s || !s.trim();
 
 /** What each step holds, in a few words for the progress rail; null when the step is still empty. */
 export function stageSummary(step: number, material: SopMaterial | null, content: SopContent): string | null {

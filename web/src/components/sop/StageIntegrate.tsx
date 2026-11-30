@@ -6,12 +6,13 @@ type SopParagraph,
 type SopParagraphGoal
 } from "../../api/types";
 import {
+  blank,
 objectiveLabels
 } from "../../lib/sop";
 import { AskManna,MannaWell,NoMaterialNote,Quote,RedoPending } from "./parts";
 import { redoFor,type SopController } from "./useSop";
 
-import { blank,union,type StageProps } from "./manualShared";
+import { union,type StageProps } from "./manualShared";
 
 // ---------------------------------------------------------------- step 4
 
