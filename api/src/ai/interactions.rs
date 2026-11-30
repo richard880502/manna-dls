@@ -11,7 +11,7 @@ use std::time::Instant;
 use serde_json::Value;
 use sqlx::PgPool;
 
-use super::chat::Usage;
+use super::Usage;
 
 pub struct InteractionMeta {
     pub teacher_id: i64,
