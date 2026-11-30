@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { api } from "../../api/client";
-import type { HomeStats as Stats, HomeStatsPeriod } from "../../api/homeStats";
+import type { HomeStats as Stats, HomeStatsPeriod } from "../../api/types";
 import { WORKSHEET_ACTIVITY_RECORDED } from "../../lib/useWorksheetActivity";
 import { DRAFT_REVIEW_TITLE } from "../../lib/draftReview";
 import { TOOL_NAME } from "../../lib/create";
