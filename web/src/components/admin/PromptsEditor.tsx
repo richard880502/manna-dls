@@ -1,6 +1,7 @@
+import { useLoad } from "../../lib/useLoad";
 import { useEffect, useId, useMemo, useState } from "react";
 import { api, errorMessage } from "../../api/client";
-import type { PromptInfo, PromptList, PromptVersion, TryResponse } from "../../api/types";
+import type { PromptInfo, PromptVersion, TryResponse } from "../../api/types";
 import { formatDateTime } from "../../lib/labels";
 import { checkVariables, lineDiff } from "../../lib/promptCheck";
 import { ErrorText, Loading, Notice } from "../common";
@@ -20,22 +21,10 @@ function matches(info: PromptInfo | undefined, p: PromptVersion, query: string):
 
 export function PromptsEditor() {
   const idBase = useId();
-  const [list, setList] = useState<PromptList | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { data: list, error, setData: setList } = useLoad(api.admin.listPrompts);
   const [query, setQuery] = useState("");
   const [newKey, setNewKey] = useState("");
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set([LEGACY_GROUP]));
-
-  useEffect(() => {
-    let alive = true;
-    api.admin
-      .listPrompts()
-      .then((l) => alive && setList(l))
-      .catch((err: unknown) => alive && setError(errorMessage(err)));
-    return () => {
-      alive = false;
-    };
-  }, []);
 
   function onSaved(saved: PromptVersion) {
     setList((prev) =>

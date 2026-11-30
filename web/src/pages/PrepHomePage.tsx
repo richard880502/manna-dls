@@ -1,9 +1,10 @@
+import { useShellRecentSessions } from "../components/Layout";
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import type { CreateCarry } from "./CreatePage";
 import { api, errorMessage } from "../api/client";
 import { DRAFT_REVIEW_TITLE, type DraftReviewStart } from "../api/draftReviews";
-import type { ObjectiveDraftKind, PrepSessionSummary } from "../api/types";
+import type { ObjectiveDraftKind } from "../api/types";
 import { ErrorText } from "../components/common";
 import { Icon } from "../components/Icon";
 import {
@@ -90,18 +91,7 @@ const MIMIC_PLACEHOLDER = "例如：照這份的樣式，題目少一點、加�
 
 /** The latest few conversations, quietly, under the tools. */
 function RecentSessions() {
-  const [sessions, setSessions] = useState<PrepSessionSummary[] | null>(null);
-  useEffect(() => {
-    let alive = true;
-    api
-      .listPrepSessions()
-      .then((res) => alive && setSessions(res.sessions))
-      // The list is a convenience: without it the page still works.
-      .catch(() => alive && setSessions([]));
-    return () => {
-      alive = false;
-    };
-  }, []);
+  const sessions = useShellRecentSessions();
   if (!sessions || sessions.length === 0) return null;
   return (
     <section className="home-recent" aria-labelledby="home-recent-heading">

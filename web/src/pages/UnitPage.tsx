@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useLoad } from "../lib/useLoad";
+import { useCallback, useId, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, errorMessage } from "../api/client";
-import type { Lesson, LessonRun, Unit } from "../api/types";
+import type { Lesson, LessonRun } from "../api/types";
 import { ErrorText, Loading } from "../components/common";
 import { Dialog, useDialogGuard } from "../components/Dialog";
 import { MoreMenu } from "../components/library/Cards";
@@ -111,11 +112,17 @@ function NewLessonForm({
 export function UnitPage() {
   const unitId = Number(useParams().unitId);
   const navigate = useNavigate();
-  const [unit, setUnit] = useState<Unit | null>(null);
+  const { data, error: loadError, setData } = useLoad(async () => {
+    const [unit, lessons] = await Promise.all([api.getUnit(unitId), api.listLessons(unitId)]);
+    return { unit, lessons };
+  }, unitId);
+  const { data: runs } = useLoad(api.listRuns, unitId, { optional: true });
+  const unit = data?.unit ?? null;
+  const lessons = data?.lessons ?? null;
   useDocumentTitle(unit?.title ?? "單元");
-  const [lessons, setLessons] = useState<Lesson[] | null>(null);
-  const [runs, setRuns] = useState<LessonRun[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const editLessons = (edit: (previous: Lesson[]) => Lesson[]) =>
+    setData((previous) => previous && { ...previous, lessons: edit(previous.lessons) });
 
   const [addingLesson, setAddingLesson] = useState(false);
   /** 新增一節課例 opens a dialog; focus goes back to the button when it closes. */
@@ -134,27 +141,6 @@ export function UnitPage() {
     () => (menuOpener.current?.isConnected ? menuOpener.current : lessonsHeading.current),
     [],
   );
-
-  useEffect(() => {
-    let alive = true;
-    Promise.all([api.getUnit(unitId), api.listLessons(unitId)])
-      .then(([u, l]) => {
-        if (!alive) return;
-        setUnit(u);
-        setLessons(l);
-      })
-      .catch((err: unknown) => {
-        if (alive) setLoadError(errorMessage(err));
-      });
-    api
-      .listRuns()
-      .then((list) => alive && setRuns(list))
-      // Only the quiet 「上過」 facts; the page works without them.
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [unitId]);
 
   const { active: activeClass } = useActiveClass(unit);
 
@@ -229,7 +215,8 @@ export function UnitPage() {
           returnFocus={backToMenu}
           onClose={() => setRenamingUnit(false)}
           onSave={async (title) => {
-            setUnit(await api.updateUnit(unit.id, { title }));
+            const saved = await api.updateUnit(unit.id, { title });
+            setData((previous) => previous && { ...previous, unit: saved });
             setRenamingUnit(false);
           }}
         />
@@ -318,7 +305,7 @@ export function UnitPage() {
             onClose={() => setRenamingLesson(null)}
             onSave={async (title) => {
               const saved = await api.updateLesson(renamingLesson.id, { title });
-              setLessons((prev) => (prev ?? []).map((l) => (l.id === saved.id ? { ...l, title: saved.title } : l)));
+              editLessons((prev) => prev.map((l) => (l.id === saved.id ? { ...l, title: saved.title } : l)));
               setRenamingLesson(null);
               setNotice(null);
             }}
@@ -330,8 +317,10 @@ export function UnitPage() {
             returnFocus={backToMenu}
             onClose={() => setDeletingLesson(null)}
             onDeleted={() => {
-              setLessons((prev) => (prev ?? []).filter((l) => l.id !== deletingLesson.id));
-              setUnit((prev) => (prev ? { ...prev, lesson_count: Math.max(0, prev.lesson_count - 1) } : prev));
+              setData((previous) => previous && {
+                unit: { ...previous.unit, lesson_count: Math.max(0, previous.unit.lesson_count - 1) },
+                lessons: previous.lessons.filter((lesson) => lesson.id !== deletingLesson.id),
+              });
               setDeletingLesson(null);
               setNotice(`已刪除課例「${deletingLesson.title}」。`);
             }}
@@ -343,7 +332,7 @@ export function UnitPage() {
               unitId={unitId}
               onCancel={() => setAddingLesson(false)}
               onCreated={(lesson) => {
-                setLessons((prev) => [...(prev ?? []), lesson]);
+                editLessons((prev) => [...prev, lesson]);
                 setAddingLesson(false);
               }}
             />
