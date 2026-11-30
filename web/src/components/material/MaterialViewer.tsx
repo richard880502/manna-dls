@@ -1,3 +1,4 @@
+import { useAction } from "../../lib/useAction";
 import { Icon } from "../Icon";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { api, errorMessage } from "../../api/client";
@@ -253,8 +254,7 @@ export function MaterialContent({ materialId, material: given, annotate = true }
   const [draft, setDraft] = useState<{ position: TextSelection; note: string; share: boolean } | null>(null);
   const [placing, setPlacing] = useState<number | null>(null);
   const [showHidden, setShowHidden] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
   const sheetRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const drafting = draft !== null;
@@ -335,18 +335,6 @@ export function MaterialContent({ materialId, material: given, annotate = true }
   const replace = (next: MaterialAnnotation) =>
     setAnnotations((prev) => (prev ?? []).map((a) => (a.id === next.id ? next : a)));
 
-  const run = useCallback(async (work: () => Promise<void>) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await work();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }, []);
-
   const placingRef = useRef(placing);
   useEffect(() => {
     placingRef.current = placing;
@@ -362,11 +350,11 @@ export function MaterialContent({ materialId, material: given, annotate = true }
         // The teacher is showing where a lost note belongs.
         setPlacing(null);
         window.getSelection()?.removeAllRanges();
-        void run(async () => {
+        void run(async (signal) => {
           const updated = await api.updateAnnotation(target, {
             anchor: { paragraph_id: current.paragraph_id, start: current.start, end: current.end },
           });
-          setAnnotations((prev) => (prev ?? []).map((a) => (a.id === updated.id ? updated : a)));
+          if (!signal.aborted) setAnnotations((prev) => (prev ?? []).map((a) => (a.id === updated.id ? updated : a)));
         });
         return;
       }
@@ -395,17 +383,20 @@ export function MaterialContent({ materialId, material: given, annotate = true }
     annotation: a,
     busy,
     onChange: (patch: { note?: string; share_with_ai?: boolean; hidden?: boolean }) =>
-      void run(async () => replace(await api.updateAnnotation(a.id, patch))),
+      void run(async (signal) => {
+        const updated = await api.updateAnnotation(a.id, patch);
+        if (!signal.aborted) replace(updated);
+      }),
     onDelete: () =>
-      void run(async () => {
+      void run(async (signal) => {
         await api.deleteAnnotation(a.id);
-        setAnnotations((prev) => (prev ?? []).filter((x) => x.id !== a.id));
+        if (!signal.aborted) setAnnotations((prev) => (prev ?? []).filter((x) => x.id !== a.id));
       }),
   });
 
   const saveDraft = () => {
     if (!draft) return;
-    void run(async () => {
+    void run(async (signal) => {
       const created = await api.createAnnotation(material.id, {
         paragraph_id: draft.position.paragraph_id,
         start: draft.position.start,
@@ -413,6 +404,7 @@ export function MaterialContent({ materialId, material: given, annotate = true }
         note: draft.note.trim(),
         share_with_ai: draft.share,
       });
+      if (signal.aborted) return;
       setAnnotations((prev) => [...(prev ?? []), created]);
       setDraft(null);
       setSelection(null);
