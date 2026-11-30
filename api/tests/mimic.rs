@@ -8,13 +8,15 @@
 #[macro_use]
 mod common;
 
-use std::path::PathBuf;
-
 use axum::http::StatusCode;
-use common::Part;
-use manna_api::config::Config;
-use manna_api::storage::StorageConfig;
 use serde_json::{json, Value};
+
+use common::db::count;
+use common::db::usage;
+use common::err_message;
+use common::fixtures::passage;
+use common::storage::TempDir;
+use common::Part;
 
 const BLOOMS: [&str; 6] = [
     "remember",
@@ -39,33 +41,6 @@ fn worksheet_text(marker: &str) -> String {
     )
 }
 
-const P: [&str; 4] = [
-    "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”",
-    "Her neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.",
-    "In the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.",
-    "Today the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.",
-];
-
-fn passage(marker: &str) -> String {
-    format!("{}\n\n{}\n\n{}\n\n{} {marker}", P[0], P[1], P[2], P[3])
-}
-
-fn err_message(v: &Value) -> &str {
-    v["error"]["message"].as_str().unwrap_or_default()
-}
-
-async fn paste(app: &common::TestApp, t: &str, title: &str, text: &str) -> Value {
-    let (s, v) = app
-        .post(
-            "/api/materials",
-            Some(t),
-            json!({ "kind": "text", "title": title, "text": text }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
-}
-
 async fn create(app: &common::TestApp, t: &str, body: Value) -> Value {
     let (s, v) = app.post("/api/prep-sessions", Some(t), body).await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
@@ -80,25 +55,15 @@ fn sid(session: &Value) -> i64 {
     session["id"].as_i64().unwrap()
 }
 
-async fn count(app: &common::TestApp, sql: &str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(&app.db).await.unwrap()
-}
-
-async fn usage(app: &common::TestApp, event: &str) -> Vec<Value> {
-    sqlx::query_scalar("SELECT payload FROM usage_logs WHERE event = $1 ORDER BY id")
-        .bind(event)
-        .fetch_all(&app.db)
-        .await
-        .unwrap()
-}
-
 // ---------------------------------------------------------------- one step from a sample
 
 #[tokio::test]
 async fn a_sample_becomes_a_template_and_the_first_turn_follows_it() {
     let app = test_app!();
     let t = app.teacher("T-MIMIC-1", "general").await;
-    let sample = paste(&app, &t, "L2 Reading Worksheet", &worksheet_text("")).await;
+    let sample = app
+        .paste(&t, "L2 Reading Worksheet", &worksheet_text(""))
+        .await;
     let sample_id = sample["id"].as_i64().unwrap();
     assert_eq!(sample["looks_like_worksheet"], true);
 
@@ -245,7 +210,9 @@ async fn a_sample_becomes_a_template_and_the_first_turn_follows_it() {
 async fn a_ready_template_of_the_sample_is_reused() {
     let app = test_app!();
     let t = app.teacher("T-MIMIC-2", "general").await;
-    let sample = paste(&app, &t, "L2 Reading Worksheet", &worksheet_text("")).await;
+    let sample = app
+        .paste(&t, "L2 Reading Worksheet", &worksheet_text(""))
+        .await;
     let sample_id = sample["id"].as_i64().unwrap();
     let (s, v) = app
         .post(
@@ -315,7 +282,7 @@ async fn a_ready_template_of_the_sample_is_reused() {
 
     // `template_id` wins: the sample is then ignored (even one that could not be used).
     let other = app.teacher("T-MIMIC-3", "general").await;
-    let theirs = paste(&app, &other, "Theirs", &worksheet_text("")).await;
+    let theirs = app.paste(&other, "Theirs", &worksheet_text("")).await;
     let s2 = create(
         &app,
         &t,
@@ -340,7 +307,9 @@ async fn a_failed_extraction_fails_the_turn_and_try_again_extracts_again() {
     let app = test_app!();
     let t = app.teacher("T-MIMIC-4", "general").await;
     // FAKE_BLOCK in the sample: both extraction calls are unreadable.
-    let sample = paste(&app, &t, "Broken Worksheet", &worksheet_text("FAKE_BLOCK")).await;
+    let sample = app
+        .paste(&t, "Broken Worksheet", &worksheet_text("FAKE_BLOCK"))
+        .await;
     let sample_id = sample["id"].as_i64().unwrap();
     let started = create(
         &app,
@@ -417,7 +386,9 @@ async fn a_failed_extraction_fails_the_turn_and_try_again_extracts_again() {
 async fn a_sample_is_only_for_the_full_worksheet_and_must_be_usable() {
     let app = test_app!();
     let t = app.teacher("T-MIMIC-5", "general").await;
-    let sample = paste(&app, &t, "L2 Reading Worksheet", &worksheet_text("")).await;
+    let sample = app
+        .paste(&t, "L2 Reading Worksheet", &worksheet_text(""))
+        .await;
     for kind in ["comprehension", "tiered", "kit", "activity", "assessment"] {
         let (s, v) = app
             .post(
@@ -435,7 +406,7 @@ async fn a_sample_is_only_for_the_full_worksheet_and_must_be_usable() {
     }
     // Someone else's material, a missing one, a link: 400, as for POST /api/worksheet-templates.
     let other = app.teacher("T-MIMIC-6", "general").await;
-    let theirs = paste(&app, &other, "Theirs", &worksheet_text("")).await;
+    let theirs = app.paste(&other, "Theirs", &worksheet_text("")).await;
     let (_, link) = app
         .post(
             "/api/materials",
@@ -475,38 +446,16 @@ async fn a_sample_is_only_for_the_full_worksheet_and_must_be_usable() {
 
 // ---------------------------------------------------------------- detection
 
-/// A storage directory that is removed when the test ends.
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new() -> Self {
-        let dir =
-            std::env::temp_dir().join(format!("manna-mimic-{}", manna_api::auth::new_token()));
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-
-    fn configure(&self) -> impl FnOnce(&mut Config) + '_ {
-        |c: &mut Config| c.storage = StorageConfig::fs(self.0.clone())
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 #[tokio::test]
 async fn materials_say_whether_they_look_like_a_worksheet() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(None, None));
     let t = app.teacher("T-MIMIC-7", "general").await;
 
     // Paste.
-    let ws = paste(&app, &t, "Worksheet", &worksheet_text("")).await;
+    let ws = app.paste(&t, "Worksheet", &worksheet_text("")).await;
     assert_eq!(ws["looks_like_worksheet"], true);
-    let text = paste(&app, &t, "Story", &passage("")).await;
+    let text = app.paste(&t, "Story", &passage("")).await;
     assert_eq!(text["looks_like_worksheet"], false);
     // Editing the text computes it again.
     let (s, edited) = app

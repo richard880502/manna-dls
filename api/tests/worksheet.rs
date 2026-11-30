@@ -11,10 +11,7 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
-const P1: &str = "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”";
-const P2: &str = "Her neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.";
-const P3: &str = "In the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.";
-const P4: &str = "Today the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.";
+use common::fixtures::passage;
 
 const FORBIDDEN: [&str; 7] = [
     "課綱議題",
@@ -26,10 +23,6 @@ const FORBIDDEN: [&str; 7] = [
     "合作活動",
 ];
 const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-
-fn passage(marker: &str) -> String {
-    format!("{P1}\n\n{P2}\n\n{P3}\n\n{P4} {marker}")
-}
 
 fn empty_settings() -> Value {
     json!({ "material_types": [], "student_tasks": [], "answer_formats": [], "generation": [],

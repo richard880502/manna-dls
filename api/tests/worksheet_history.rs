@@ -7,6 +7,8 @@ mod common;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
+use common::db::teacher_id;
+
 const TEXT: &str = "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday.\n\n\
 Her neighbors laughed at the idea. They were sure that every umbrella would be gone.\n\n\
 In the first month, twelve of the thirty umbrellas did disappear.\n\n\
@@ -28,14 +30,6 @@ async fn events(app: &common::TestApp, worksheet_id: i64) -> Vec<(String, Value)
     sqlx::query_as("SELECT event, payload FROM usage_logs WHERE worksheet_id = $1 ORDER BY id")
         .bind(worksheet_id)
         .fetch_all(&app.db)
-        .await
-        .unwrap()
-}
-
-async fn teacher_id(app: &common::TestApp, research_id: &str) -> i64 {
-    sqlx::query_scalar("SELECT id FROM teachers WHERE research_id = $1")
-        .bind(research_id)
-        .fetch_one(&app.db)
         .await
         .unwrap()
 }
@@ -165,7 +159,7 @@ async fn every_call_and_step_of_a_worksheet_names_it() {
 async fn the_history_tables_keep_every_row() {
     let app = test_app!();
     let t = app.teacher("T-KEEP", "general").await;
-    let teacher = teacher_id(&app, "T-KEEP").await;
+    let teacher = teacher_id(&app.db, "T-KEEP").await;
     let id = direct(&app, &t).await;
     let call: i64 = sqlx::query_scalar(
         "INSERT INTO ai_interactions (teacher_id, module, input_snapshot, provider, model, status,

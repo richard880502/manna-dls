@@ -5,72 +5,14 @@
 #[macro_use]
 mod common;
 
-use std::path::PathBuf;
-use std::time::Duration;
-
 use axum::http::StatusCode;
-use manna_api::config::Config;
-use manna_api::storage::StorageConfig;
 use manna_api::worksheet::images::ImageConfig;
 use serde_json::{json, Value};
 
+use common::db::usage;
+use common::storage::TempDir;
+
 // ---------------------------------------------------------------- harness
-
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("manna-hist-{}", manna_api::auth::new_token()));
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-
-    fn configure(&self) -> impl FnOnce(&mut Config) + '_ {
-        move |c: &mut Config| {
-            c.storage = StorageConfig::fs(self.0.clone());
-            c.images = ImageConfig::fake();
-        }
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-const P: [&str; 4] = [
-    "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”",
-    "Her neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.",
-    "In the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.",
-    "Today the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.",
-];
-
-async fn session_with_worksheet(app: &common::TestApp, t: &str) -> i64 {
-    let text = format!("{}\n\n{}\n\n{}\n\n{}", P[0], P[1], P[2], P[3]);
-    let (s, v) = app
-        .post(
-            "/api/prep-sessions",
-            Some(t),
-            json!({ "kind": "worksheet",
-                    "material": { "title": "The Umbrella Stand", "text": text } }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    let id = v["id"].as_i64().unwrap();
-    let mut ws = None;
-    for _ in 0..800 {
-        let (_, v) = app.get(&format!("/api/prep-sessions/{id}"), Some(t)).await;
-        if v["running"] == false {
-            ws = v["turns"][0]["worksheet"]["id"].as_i64();
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    let ws = ws.expect("the worksheet was made");
-    app.wait_images(t, ws).await;
-    ws
-}
 
 async fn worksheet(app: &common::TestApp, t: &str, id: i64) -> Value {
     let (s, v) = app.get(&format!("/api/worksheets/{id}"), Some(t)).await;
@@ -152,21 +94,13 @@ async fn restore(
     .await
 }
 
-async fn usage(app: &common::TestApp, event: &str) -> Vec<Value> {
-    sqlx::query_scalar("SELECT payload FROM usage_logs WHERE event = $1 ORDER BY id")
-        .bind(event)
-        .fetch_all(&app.db)
-        .await
-        .unwrap()
-}
-
 #[tokio::test]
 async fn versions_are_listed_readable_and_restorable_as_a_new_version() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-VER-1", "general").await;
     let other = app.teacher("T-VER-1B", "general").await;
-    let ws = session_with_worksheet(&app, &t).await;
+    let ws = app.session_with_worksheet(&t).await;
     let state = worksheet(&app, &t, ws).await;
     let (block, slot) = first_slot(&state);
     let original_block = block_json(&state, &block);
@@ -317,9 +251,9 @@ async fn versions_are_listed_readable_and_restorable_as_a_new_version() {
 #[tokio::test]
 async fn restoring_waits_while_manna_or_a_chat_turn_works() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-VER-2", "general").await;
-    let ws = session_with_worksheet(&app, &t).await;
+    let ws = app.session_with_worksheet(&t).await;
     let state = worksheet(&app, &t, ws).await;
     let (block, _) = first_slot(&state);
     edit_title(&app, &t, ws, &block, "Title two").await;

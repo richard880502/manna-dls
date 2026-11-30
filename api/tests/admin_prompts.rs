@@ -11,9 +11,7 @@ use axum::http::StatusCode;
 use manna_api::prompt_registry::check_variables;
 use serde_json::{json, Value};
 
-fn err_message(v: &Value) -> &str {
-    v["error"]["message"].as_str().unwrap_or_default()
-}
+use common::err_message;
 
 async fn post_version(app: &common::TestApp, pi: &str, body: Value) -> (StatusCode, Value) {
     app.post("/api/admin/prompts", Some(pi), body).await

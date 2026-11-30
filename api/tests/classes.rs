@@ -8,9 +8,8 @@ mod common;
 use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
 
-fn err_code(v: &Value) -> &str {
-    v["error"]["code"].as_str().unwrap_or("<none>")
-}
+use common::db::usage;
+use common::err_code;
 
 fn ids(v: &Value) -> Vec<i64> {
     v.as_array()
@@ -106,14 +105,6 @@ async fn set_p6(app: &common::TestApp, t: &str, class_profile: &str) {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-}
-
-async fn usage_events(app: &common::TestApp, event: &str) -> Vec<Value> {
-    sqlx::query_scalar("SELECT payload FROM usage_logs WHERE event = $1 ORDER BY id")
-        .bind(event)
-        .fetch_all(&app.db)
-        .await
-        .unwrap()
 }
 
 /// The data-migration block of 0006_classes.sql, exactly as the migration runs it.
@@ -365,10 +356,10 @@ async fn classes_crud_archive_and_reorder() {
         )
         .await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
-    let logged = usage_events(&app, "class_updated").await;
+    let logged = usage(&app, "class_updated").await;
     assert_eq!(logged.len(), 1);
     assert_eq!(logged[0]["fields"], json!(["name", "class_profile"]));
-    assert_eq!(usage_events(&app, "class_created").await.len(), 3);
+    assert_eq!(usage(&app, "class_created").await.len(), 3);
 
     // Reorder: listed first, the rest keep their order.
     let (s, v) = app
@@ -442,8 +433,8 @@ async fn classes_crud_archive_and_reorder() {
     assert_eq!(v["archived_at"], Value::Null);
     let (_, list) = app.get("/api/classes", Some(&t)).await;
     assert_eq!(ids(&list), vec![c, a, b]);
-    assert_eq!(usage_events(&app, "class_archived").await.len(), 1);
-    assert_eq!(usage_events(&app, "class_unarchived").await.len(), 1);
+    assert_eq!(usage(&app, "class_archived").await.len(), 1);
+    assert_eq!(usage(&app, "class_unarchived").await.len(), 1);
 }
 
 // ---------------------------------------------------------------- 取用 (many-to-many)
@@ -506,7 +497,7 @@ async fn units_are_assigned_to_classes_many_to_many() {
         .await;
     assert_eq!(unit_ids(&detail), vec![u1, u2]);
     assert_eq!(detail["units"][0]["note"], "進度較快");
-    assert_eq!(usage_events(&app, "class_unit_assigned").await.len(), 3);
+    assert_eq!(usage(&app, "class_unit_assigned").await.len(), 3);
 
     // Per-class note.
     let (s, detail) = app
@@ -628,7 +619,7 @@ async fn units_are_assigned_to_classes_many_to_many() {
         )
         .await;
     assert_eq!(s, StatusCode::OK);
-    assert_eq!(usage_events(&app, "class_unit_removed").await.len(), 1);
+    assert_eq!(usage(&app, "class_unit_removed").await.len(), 1);
     let detail = assign(&app, &t, b, u1).await;
     assert_eq!(detail["units"][1]["unit"]["id"], u1);
     assert_eq!(

@@ -7,17 +7,10 @@
 #[macro_use]
 mod common;
 
-use std::time::Duration;
-
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
-const P: [&str; 4] = [
-    "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”",
-    "Her neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.",
-    "In the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.",
-    "Today the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.",
-];
+use common::fixtures::UMBRELLA as P;
 
 const CLASSROOM: [&str; 4] = ["10", "18", "25", "26"];
 
@@ -50,15 +43,13 @@ fn check_path(session: i64, turn: i64) -> String {
 
 /// Polls a turn's check until it is no longer running.
 async fn settled(app: &common::TestApp, t: &str, session: i64, turn: i64) -> Value {
-    for _ in 0..1200 {
-        let (s, v) = app.get(&check_path(session, turn), Some(t)).await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["status"] != "running" {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("the check of turn {turn} is still running");
+    app.poll_until(
+        &check_path(session, turn),
+        t,
+        |v| v["status"] != "running",
+        "SIOP self-check",
+    )
+    .await
 }
 
 async fn calls(app: &common::TestApp) -> Vec<(i32, String, Value)> {

@@ -18,12 +18,7 @@ use manna_api::ai::{AiSettings, AiSource};
 use manna_api::config::{AiProviderKind, Config};
 use serde_json::{json, Value};
 
-const P: [&str; 4] = [
-    "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”",
-    "Her neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.",
-    "In the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.",
-    "Today the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.",
-];
+use common::fixtures::UMBRELLA as P;
 
 const ANSWER: &str =
     "{\"paragraphs\":[\"第一題問的是林太太為什麼把傘架放在外面。\"],\"follow_ups\":[]}";
@@ -168,9 +163,8 @@ async fn start_stub() -> (Stub, String) {
         .route("/v1/responses", post(responses))
         .route("/v1/chat/completions", post(chat_completions))
         .with_state(stub.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/v1", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let (url, _server) = common::stub::serve(router).await;
+    let url = format!("{url}/v1");
     (stub, url)
 }
 

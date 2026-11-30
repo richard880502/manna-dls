@@ -4,21 +4,23 @@
 #[macro_use]
 mod common;
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::{delete, get, post};
+use axum::routing::post;
 use axum::{Json, Router};
 use manna_api::ai::pipeline::InteractionMeta;
 use manna_api::ai::LlmRequest;
 use manna_api::memory::{self, graph};
 use serde_json::{json, Value};
 
-const SERVICE: &str = "service-secret";
-const PROXY: &str = "http://manna-api:8081/api/internal/memory/v1";
+use common::db::count;
+use common::db::teacher_id;
+use common::memory::{
+    configure_index, memory_config, serve_sidecar, switch, SidecarStub, PROXY, SERVICE,
+};
 
 async fn preview(app: &common::TestApp, token: &str, text: &str) -> Value {
     // Candidate extraction is a deterministic fixture; graph tests independently configure
@@ -47,24 +49,6 @@ async fn confirm(app: &common::TestApp, token: &str, c: &Value) -> i64 {
     assert_eq!(s, StatusCode::OK, "{v}");
     v["id"].as_i64().unwrap()
 }
-async fn teacher_id(app: &common::TestApp, research_id: &str) -> i64 {
-    sqlx::query_scalar("SELECT id FROM teachers WHERE research_id=$1")
-        .bind(research_id)
-        .fetch_one(&app.db)
-        .await
-        .unwrap()
-}
-async fn switch(app: &common::TestApp, on: bool) {
-    let pi = app.pi_token().await;
-    let (s, v) = app
-        .put(
-            "/api/admin/memory-settings",
-            Some(&pi),
-            json!({"enabled":on}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-}
 fn step(teacher_id: i64, module: &'static str) -> (InteractionMeta, LlmRequest) {
     (
         InteractionMeta {
@@ -86,136 +70,6 @@ fn step(teacher_id: i64, module: &'static str) -> (InteractionMeta, LlmRequest) 
         .max_tokens(100),
     )
 }
-async fn count(app: &common::TestApp, sql: &str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(&app.db).await.unwrap()
-}
-
-// ------------------------------------------------------------------ stub sidecar
-
-struct Stub {
-    api_version: AtomicU32,
-    policy: Mutex<String>,
-    graphiti: Mutex<String>,
-    health_calls: AtomicUsize,
-    index_bodies: Mutex<Vec<Value>>,
-    index_failures: AtomicUsize,
-    index_gate: AtomicBool,
-    entered: tokio::sync::Notify,
-    release: tokio::sync::Notify,
-    search_bodies: Mutex<Vec<Value>>,
-    /// `None`: rank the sent ids in reverse, group ok.
-    search_reply: Mutex<Option<Value>>,
-    groups: Mutex<Vec<String>>,
-    deleted: Mutex<Vec<String>>,
-}
-
-impl Stub {
-    fn new() -> Arc<Self> {
-        Arc::new(Self {
-            api_version: AtomicU32::new(memory::SIDECAR_API_VERSION),
-            policy: Mutex::new(memory::POLICY_VERSION.into()),
-            graphiti: Mutex::new("0.99.0".into()),
-            health_calls: AtomicUsize::new(0),
-            index_bodies: Mutex::new(vec![]),
-            index_failures: AtomicUsize::new(0),
-            index_gate: AtomicBool::new(false),
-            entered: tokio::sync::Notify::new(),
-            release: tokio::sync::Notify::new(),
-            search_bodies: Mutex::new(vec![]),
-            search_reply: Mutex::new(None),
-            groups: Mutex::new(vec![]),
-            deleted: Mutex::new(vec![]),
-        })
-    }
-    fn contract(&self) -> Value {
-        json!({"ok":true,"api_version":self.api_version.load(Ordering::SeqCst),
-            "graphiti_version":self.graphiti.lock().unwrap().clone(),
-            "policy_version":self.policy.lock().unwrap().clone()})
-    }
-}
-
-async fn serve(stub: Arc<Stub>) -> (String, tokio::task::JoinHandle<()>) {
-    let router = Router::new()
-        .route(
-            "/health",
-            get(|State(s): State<Arc<Stub>>| async move {
-                s.health_calls.fetch_add(1, Ordering::SeqCst);
-                Json(s.contract())
-            }),
-        )
-        .route(
-            "/index",
-            post(
-                |State(s): State<Arc<Stub>>, Json(v): Json<Value>| async move {
-                    s.index_bodies.lock().unwrap().push(v);
-                    if s.index_gate.load(Ordering::SeqCst) {
-                        s.entered.notify_one();
-                        s.release.notified().await;
-                    }
-                    if s.index_failures.load(Ordering::SeqCst) > 0 {
-                        s.index_failures.fetch_sub(1, Ordering::SeqCst);
-                        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"ok":false})));
-                    }
-                    (StatusCode::OK, Json(s.contract()))
-                },
-            ),
-        )
-        .route(
-            "/search",
-            post(
-                |State(s): State<Arc<Stub>>, Json(v): Json<Value>| async move {
-                    s.search_bodies.lock().unwrap().push(v.clone());
-                    let reply = s.search_reply.lock().unwrap().clone();
-                    Json(reply.unwrap_or_else(|| {
-                        let mut ids = v["memory_ids"].as_array().cloned().unwrap_or_default();
-                        ids.reverse();
-                        json!({"memory_ids": ids, "group": "ok"})
-                    }))
-                },
-            ),
-        )
-        .route(
-            "/groups",
-            get(|State(s): State<Arc<Stub>>| async move {
-                Json(json!({"groups": s.groups.lock().unwrap().clone()}))
-            }),
-        )
-        .route(
-            "/groups/{id}",
-            delete(
-                |State(s): State<Arc<Stub>>, Path(id): Path<String>| async move {
-                    s.deleted.lock().unwrap().push(id);
-                    Json(json!({"ok":true}))
-                },
-            ),
-        )
-        .with_state(stub);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    (url, server)
-}
-
-fn memory_config(url: &str) -> graph::MemoryConfig {
-    graph::MemoryConfig {
-        url: Some(url.into()),
-        token: Some(SERVICE.into()),
-        proxy_url: Some(PROXY.into()),
-        health_ttl: Duration::ZERO,
-        warning: None,
-    }
-}
-
-/// The sidecar stub never forwards model requests. A loopback closed endpoint ensures
-/// accidental upstream calls fail locally rather than reaching an external provider.
-fn configure_index(c: &mut manna_api::config::Config, url: &str) {
-    c.memory = memory_config(url);
-    c.ai_provider = manna_api::config::AiProviderKind::OpenAiCompatible;
-    c.openai_compat_base_url = Some("http://127.0.0.1:9/v1".into());
-    c.embedding.provider = manna_api::embedding::EmbeddingProviderKind::OpenAiCompatible;
-    c.embedding.base_url = Some("http://127.0.0.1:9/v1".into());
-}
-
 // ------------------------------------------------------------------ Phase 1
 
 #[tokio::test]
@@ -447,8 +301,8 @@ async fn habit_sorting_keeps_wellformed_rejections_and_classifies_failures() {
 
 #[tokio::test]
 async fn reconfirming_an_identical_active_habit_changes_nothing() {
-    let stub = Stub::new();
-    let (url, server) = serve(stub.clone()).await;
+    let stub = SidecarStub::new();
+    let (url, server) = serve_sidecar(stub.clone()).await;
     let app = test_app!(|c: &mut manna_api::config::Config| configure_index(c, &url));
     let a = app.teacher("T-SAME", "general").await;
     let id = confirm(&app, &a, &preview(&app, &a, "之後三個選項").await).await;
@@ -599,7 +453,7 @@ const NOT_RECEIVING: [&str; 13] = [
 async fn the_switch_off_leaves_every_prompt_and_check_unchanged_and_on_applies_to_listed_steps() {
     let app = test_app!();
     let a = app.teacher("T-GATE", "general").await;
-    let teacher = teacher_id(&app, "T-GATE").await;
+    let teacher = teacher_id(&app.db, "T-GATE").await;
     let ids = [
         confirm(&app, &a, &preview(&app, &a, "之後選擇題三個選項").await).await,
         confirm(&app, &a, &preview(&app, &a, "之後配對兩組").await).await,
@@ -709,7 +563,7 @@ async fn the_switch_off_leaves_every_prompt_and_check_unchanged_and_on_applies_t
     // Another teacher's habits never reach this teacher.
     let other = app.teacher("T-GATE-B", "general").await;
     let _ = other;
-    let (meta, req) = step(teacher_id(&app, "T-GATE-B").await, "worksheet_tasks");
+    let (meta, req) = step(teacher_id(&app.db, "T-GATE-B").await, "worksheet_tasks");
     let (s, r) = memory::augment(&app.state, &meta, &snapshot, &req)
         .await
         .unwrap();
@@ -784,18 +638,7 @@ async fn generate(app: &common::TestApp, t: &str, id: i64) -> Value {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    for _ in 0..600 {
-        let (_, jobs) = app
-            .get(&format!("/api/worksheets/{id}/jobs"), Some(t))
-            .await;
-        if jobs["running"] == false {
-            let (s, state) = app.get(&format!("/api/worksheets/{id}"), Some(t)).await;
-            assert_eq!(s, StatusCode::OK, "{state}");
-            return state;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("worksheet {id} did not finish");
+    app.wait_worksheet(t, id).await
 }
 
 /// Option counts of the 選擇題 in the activity blocks (the `worksheet_tasks` step).
@@ -897,11 +740,11 @@ async fn a_worksheet_run_uses_confirmed_habits_only_with_the_switch_on() {
 
 #[tokio::test]
 async fn graph_outbox_retries_publishes_and_ranking_is_metadata_only() {
-    let stub = Stub::new();
-    let (url, server) = serve(stub.clone()).await;
+    let stub = SidecarStub::new();
+    let (url, server) = serve_sidecar(stub.clone()).await;
     let app = test_app!(|c: &mut manna_api::config::Config| configure_index(c, &url));
     let a = app.teacher("T-GRAPH", "general").await;
-    let teacher = teacher_id(&app, "T-GRAPH").await;
+    let teacher = teacher_id(&app.db, "T-GRAPH").await;
     let first = confirm(&app, &a, &preview(&app, &a, "之後三個選項").await).await;
     let second = confirm(
         &app,
@@ -1008,8 +851,8 @@ async fn graph_outbox_retries_publishes_and_ranking_is_metadata_only() {
 
 #[tokio::test]
 async fn an_index_finished_after_a_newer_change_is_not_published() {
-    let stub = Stub::new();
-    let (url, server) = serve(stub.clone()).await;
+    let stub = SidecarStub::new();
+    let (url, server) = serve_sidecar(stub.clone()).await;
     let app = test_app!(|c: &mut manna_api::config::Config| configure_index(c, &url));
     let a = app.teacher("T-RACE", "general").await;
     confirm(&app, &a, &preview(&app, &a, "之後三個選項").await).await;
@@ -1057,11 +900,11 @@ async fn an_index_finished_after_a_newer_change_is_not_published() {
 
 #[tokio::test]
 async fn a_core_upgrade_or_a_missing_group_is_rebuilt_not_searched() {
-    let stub = Stub::new();
-    let (url, server) = serve(stub.clone()).await;
+    let stub = SidecarStub::new();
+    let (url, server) = serve_sidecar(stub.clone()).await;
     let app = test_app!(|c: &mut manna_api::config::Config| configure_index(c, &url));
     let a = app.teacher("T-CORE", "general").await;
-    let teacher = teacher_id(&app, "T-CORE").await;
+    let teacher = teacher_id(&app.db, "T-CORE").await;
     confirm(&app, &a, &preview(&app, &a, "之後三個選項").await).await;
     assert!(graph::sync_one(&app.state).await.unwrap());
     let active = memory::list(&app.db, teacher, false).await.unwrap();
@@ -1106,8 +949,8 @@ async fn a_core_upgrade_or_a_missing_group_is_rebuilt_not_searched() {
 
 #[tokio::test]
 async fn cleanup_never_deletes_the_published_group_and_collects_orphans() {
-    let stub = Stub::new();
-    let (url, server) = serve(stub.clone()).await;
+    let stub = SidecarStub::new();
+    let (url, server) = serve_sidecar(stub.clone()).await;
     let app = test_app!(|c: &mut manna_api::config::Config| configure_index(c, &url));
     let a = app.teacher("T-GC", "general").await;
     confirm(&app, &a, &preview(&app, &a, "之後三個選項").await).await;
@@ -1151,8 +994,8 @@ async fn cleanup_never_deletes_the_published_group_and_collects_orphans() {
 
 #[tokio::test]
 async fn sidecar_health_is_cached() {
-    let stub = Stub::new();
-    let (url, server) = serve(stub.clone()).await;
+    let stub = SidecarStub::new();
+    let (url, server) = serve_sidecar(stub.clone()).await;
     let mut cfg = memory_config(&url);
     cfg.health_ttl = Duration::from_secs(60);
     let app = test_app!(|c: &mut manna_api::config::Config| c.memory = cfg);
@@ -1168,13 +1011,13 @@ async fn sidecar_health_is_cached() {
 
 #[tokio::test]
 async fn an_incompatible_sidecar_falls_back_to_postgres_without_claiming_or_searching() {
-    let stub = Stub::new();
+    let stub = SidecarStub::new();
     stub.api_version.store(99, Ordering::SeqCst);
-    let (url, server) = serve(stub.clone()).await;
+    let (url, server) = serve_sidecar(stub.clone()).await;
     let app = test_app!(|c: &mut manna_api::config::Config| configure_index(c, &url));
     let token = app.teacher("T-INCOMPAT", "general").await;
     let id = confirm(&app, &token, &preview(&app, &token, "之後三個選項").await).await;
-    let teacher = teacher_id(&app, "T-INCOMPAT").await;
+    let teacher = teacher_id(&app.db, "T-INCOMPAT").await;
     switch(&app, true).await;
     for (api, policy) in [
         (99, memory::POLICY_VERSION),
@@ -1266,9 +1109,8 @@ async fn the_forwarder_is_internal_authenticated_first_allowlisted_and_audited()
                 }
             }),
         );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/v1", listener.local_addr().unwrap());
-    let server = tokio::spawn(async move { axum::serve(listener, stub).await.unwrap() });
+    let (url, server) = common::stub::serve(stub).await;
+    let url = format!("{url}/v1");
     let upstream_url = url.clone();
     let app = test_app!(move |c: &mut manna_api::config::Config| {
         c.ai_provider = AiProviderKind::OpenAiCompatible;
@@ -1280,7 +1122,7 @@ async fn the_forwarder_is_internal_authenticated_first_allowlisted_and_audited()
         c.memory = memory_config("http://127.0.0.1:9");
     });
     app.teacher("T-PROXY", "general").await;
-    let teacher = teacher_id(&app, "T-PROXY").await;
+    let teacher = teacher_id(&app.db, "T-PROXY").await;
     let token = manna_api::auth::new_token();
     sqlx::query(
         "INSERT INTO memory_indexes(teacher_id,token_hash,lease_until,leased_revision,leased_graphiti_version)
@@ -1458,7 +1300,7 @@ async fn the_forwarder_is_internal_authenticated_first_allowlisted_and_audited()
 async fn concurrent_confirms_and_removals_stay_consistent() {
     let app = test_app!();
     let a = app.teacher("T-CONC", "general").await;
-    let teacher = teacher_id(&app, "T-CONC").await;
+    let teacher = teacher_id(&app.db, "T-CONC").await;
     let post = |c: &Value| {
         app.post(
             "/api/me/memories",
@@ -1532,14 +1374,14 @@ async fn concurrent_confirms_and_removals_stay_consistent() {
 async fn index_readiness_follows_live_settings_without_losing_pending_work() {
     use manna_api::ai::{AiSettings, AiSource};
     use manna_api::config::AiProviderKind;
-    let stub = Stub::new();
-    let (url, server) = serve(stub.clone()).await;
+    let stub = SidecarStub::new();
+    let (url, server) = serve_sidecar(stub.clone()).await;
     let app = test_app!(|c: &mut manna_api::config::Config| {
         configure_index(c, &url);
         c.ai_provider = AiProviderKind::None;
     });
     let a = app.teacher("T-READINESS", "general").await;
-    let teacher = teacher_id(&app, "T-READINESS").await;
+    let teacher = teacher_id(&app.db, "T-READINESS").await;
     let pi = app.pi_token().await;
     confirm(&app, &a, &preview(&app, &a, "之後三個選項").await).await;
     let (_, status) = app.get("/api/admin/memory-index", Some(&pi)).await;
@@ -1645,9 +1487,8 @@ async fn the_forwarder_sends_an_openai_job_to_the_configured_address_with_its_re
             },
         ),
     );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/v1", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, stub).await.unwrap() });
+    let (url, _server) = common::stub::serve(stub).await;
+    let url = format!("{url}/v1");
     // OpenAI's own API, at the address the text model uses (a stand-in here: the forwarder used
     // to call the public address whatever the configuration said).
     let upstream_url = url.clone();
@@ -1660,7 +1501,7 @@ async fn the_forwarder_sends_an_openai_job_to_the_configured_address_with_its_re
         c.memory = memory_config("http://127.0.0.1:9");
     });
     app.teacher("T-PROXY-OPENAI", "general").await;
-    let teacher = teacher_id(&app, "T-PROXY-OPENAI").await;
+    let teacher = teacher_id(&app.db, "T-PROXY-OPENAI").await;
     let token = manna_api::auth::new_token();
     sqlx::query(
         "INSERT INTO memory_indexes(teacher_id,token_hash,lease_until,leased_revision,leased_graphiti_version)

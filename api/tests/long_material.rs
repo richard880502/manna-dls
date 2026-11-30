@@ -6,7 +6,9 @@
 mod common;
 
 use axum::http::StatusCode;
-use serde_json::{json, Value};
+use serde_json::json;
+
+use common::db::usage;
 
 /// Made-up article, hard-wrapped at about 60 characters as a PDF copy would be.
 fn wrapped_article(paragraphs: usize) -> String {
@@ -20,14 +22,6 @@ fn wrapped_article(paragraphs: usize) -> String {
         lines.push("or a place to rest.".to_string());
     }
     lines.join("\n")
-}
-
-async fn usage(app: &common::TestApp, event: &str) -> Vec<Value> {
-    sqlx::query_scalar("SELECT payload FROM usage_logs WHERE event = $1 ORDER BY id")
-        .bind(event)
-        .fetch_all(&app.db)
-        .await
-        .unwrap()
 }
 
 #[tokio::test]

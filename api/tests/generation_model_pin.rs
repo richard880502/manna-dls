@@ -41,12 +41,11 @@ async fn chat(State(stub): State<Stub>, Json(body): Json<Value>) -> Json<Value> 
 #[tokio::test]
 async fn repair_and_original_use_same_model_after_switch() {
     let stub = Stub::default();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/v1", listener.local_addr().unwrap());
     let router = Router::new()
         .route("/v1/chat/completions", post(chat))
         .with_state(stub.clone());
-    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let (url, server) = common::stub::serve(router).await;
+    let url = format!("{url}/v1");
     let app = test_app!(|c: &mut manna_api::config::Config| {
         c.ai_provider = AiProviderKind::OpenAiCompatible;
         c.ai_model = "first-model".into();
@@ -99,12 +98,11 @@ async fn repair_and_original_use_same_model_after_switch() {
 #[tokio::test]
 async fn an_objective_draft_keeps_its_model_through_its_repair() {
     let stub = Stub::default();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/v1", listener.local_addr().unwrap());
     let router = Router::new()
         .route("/v1/chat/completions", post(chat))
         .with_state(stub.clone());
-    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let (url, server) = common::stub::serve(router).await;
+    let url = format!("{url}/v1");
     let app = test_app!(|c: &mut manna_api::config::Config| {
         c.ai_provider = AiProviderKind::OpenAiCompatible;
         c.ai_model = "first-model".into();

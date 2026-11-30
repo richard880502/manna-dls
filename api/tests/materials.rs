@@ -6,70 +6,22 @@
 mod common;
 
 use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use axum::http::{Method, StatusCode};
-use common::Part;
-use manna_api::config::Config;
-use manna_api::storage::StorageConfig;
 use serde_json::{json, Value};
 
-const P1: &str = "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”";
-const P2: &str = "Her neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.";
-const P3: &str = "In the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.";
+use common::err_code;
+use common::err_message;
+use common::fixtures::{docx, pdf, png_signature as png};
+use common::fixtures::{UMBRELLA_1 as P1, UMBRELLA_2 as P2, UMBRELLA_3 as P3};
+use common::storage::TempDir;
+use common::Part;
 
 fn passage() -> String {
     format!("{P1}\n\n{P2}\n\n{P3}")
 }
 
 // ---------------------------------------------------------------- harness
-
-/// A storage directory that is removed when the test ends.
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new() -> Self {
-        let dir =
-            std::env::temp_dir().join(format!("manna-materials-{}", manna_api::auth::new_token()));
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-
-    fn files(&self) -> Vec<PathBuf> {
-        fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-            for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    walk(&path, out);
-                } else {
-                    out.push(path);
-                }
-            }
-        }
-        let mut out = Vec::new();
-        walk(&self.0, &mut out);
-        out
-    }
-
-    fn configure(&self) -> impl FnOnce(&mut Config) + '_ {
-        |c: &mut Config| c.storage = StorageConfig::fs(self.0.clone())
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn err_code(v: &Value) -> &str {
-    v["error"]["code"].as_str().unwrap_or("<none>")
-}
-
-fn err_message(v: &Value) -> &str {
-    v["error"]["message"].as_str().unwrap_or_default()
-}
 
 async fn upload(
     app: &common::TestApp,
@@ -90,18 +42,6 @@ async fn upload(
 
 async fn upload_ok(app: &common::TestApp, t: &str, filename: &str, data: &[u8]) -> Value {
     let (s, v) = upload(app, t, filename, data).await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
-}
-
-async fn paste(app: &common::TestApp, t: &str, title: &str, text: &str) -> Value {
-    let (s, v) = app
-        .post(
-            "/api/materials",
-            Some(t),
-            json!({ "kind": "text", "title": title, "source_note": "課本第三課", "text": text }),
-        )
-        .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     v
 }
@@ -144,108 +84,6 @@ fn span(text: &str, quote: &str) -> (usize, usize) {
 
 // ---------------------------------------------------------------- synthetic documents
 
-/// A minimal DOCX: a zip with `word/document.xml` holding the given paragraphs.
-fn docx(paragraphs: &[&str]) -> Vec<u8> {
-    let body: String = paragraphs
-        .iter()
-        .map(|p| {
-            let escaped = p.replace('&', "&amp;").replace('<', "&lt;");
-            format!("<w:p><w:r><w:t xml:space=\"preserve\">{escaped}</w:t></w:r></w:p>")
-        })
-        .collect();
-    let document = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\
-         <w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">\
-         <w:body>{body}</w:body></w:document>"
-    );
-    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let options = zip::write::SimpleFileOptions::default();
-    zip.start_file("[Content_Types].xml", options).unwrap();
-    zip.write_all(b"<?xml version=\"1.0\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"/>")
-        .unwrap();
-    zip.start_file("word/document.xml", options).unwrap();
-    zip.write_all(document.as_bytes()).unwrap();
-    zip.finish().unwrap().into_inner()
-}
-
-/// A minimal text PDF: one page per entry, each a list of paragraphs, each a list of lines
-/// (Helvetica 12pt; a blank line's worth of space between paragraphs). An empty page has no
-/// text operators at all, like a scanned page.
-fn pdf(pages: &[Vec<Vec<&str>>]) -> Vec<u8> {
-    let mut objects: Vec<String> = Vec::new();
-    let page_count = pages.len();
-    // 1: catalog, 2: pages, 3: font, then (page, content) pairs.
-    let kids: Vec<String> = (0..page_count)
-        .map(|i| format!("{} 0 R", 4 + i * 2))
-        .collect();
-    objects.push("<< /Type /Catalog /Pages 2 0 R >>".into());
-    objects.push(format!(
-        "<< /Type /Pages /Kids [{}] /Count {page_count} >>",
-        kids.join(" ")
-    ));
-    objects.push(
-        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".into(),
-    );
-    for (i, page) in pages.iter().enumerate() {
-        let mut stream = String::new();
-        if !page.is_empty() {
-            stream.push_str("BT\n/F1 12 Tf\n14 TL\n72 720 Td\n");
-            for (n, paragraph) in page.iter().enumerate() {
-                if n > 0 {
-                    stream.push_str("0 -28 Td\n");
-                }
-                for (k, line) in paragraph.iter().enumerate() {
-                    let escaped = line
-                        .replace('\\', "\\\\")
-                        .replace('(', "\\(")
-                        .replace(')', "\\)");
-                    if k > 0 {
-                        stream.push_str("T*\n");
-                    }
-                    stream.push_str(&format!("({escaped}) Tj\n"));
-                }
-            }
-            stream.push_str("ET\n");
-        }
-        objects.push(format!(
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
-             /Resources << /Font << /F1 3 0 R >> >> /Contents {} 0 R >>",
-            5 + i * 2
-        ));
-        objects.push(format!(
-            "<< /Length {} >>\nstream\n{stream}endstream",
-            stream.len()
-        ));
-    }
-    let mut out = b"%PDF-1.4\n".to_vec();
-    let mut offsets = Vec::new();
-    for (i, object) in objects.iter().enumerate() {
-        offsets.push(out.len());
-        out.extend_from_slice(format!("{} 0 obj\n{object}\nendobj\n", i + 1).as_bytes());
-    }
-    let xref = out.len();
-    out.extend_from_slice(
-        format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
-    );
-    for offset in offsets {
-        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
-    }
-    out.extend_from_slice(
-        format!(
-            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
-            objects.len() + 1
-        )
-        .as_bytes(),
-    );
-    out
-}
-
-fn png(extra: usize) -> Vec<u8> {
-    let mut data = b"\x89PNG\r\n\x1a\n".to_vec();
-    data.extend(std::iter::repeat_n(0u8, extra));
-    data
-}
-
 fn paragraph_texts(v: &Value) -> Vec<&str> {
     v["paragraphs"]
         .as_array()
@@ -267,7 +105,9 @@ async fn pasted_text_and_links_live_in_the_teachers_own_library() {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(me["capabilities"], json!(["use_materials"]));
 
-    let m = paste(&app, &t, "The Umbrella Stand", &passage()).await;
+    let m = app
+        .paste_with_note(&t, "The Umbrella Stand", &passage(), "課本第三課")
+        .await;
     let id = m["id"].as_i64().unwrap();
     assert_eq!(
         (m["kind"].as_str(), m["origin"].as_str()),
@@ -465,7 +305,9 @@ async fn without_storage_uploads_are_refused_clearly_and_text_still_works() {
     assert!(err_message(&v).contains("還沒有設定檔案儲存空間"), "{v}");
 
     // Pasting works, in the library and in the lesson SOP.
-    let m = paste(&app, &t, "Pasted", &passage()).await;
+    let m = app
+        .paste_with_note(&t, "Pasted", &passage(), "課本第三課")
+        .await;
     assert_eq!(m["paragraph_count"], 3);
     let id = lesson(&app, &t).await;
     let (s, sop) = app
@@ -489,7 +331,7 @@ async fn without_storage_uploads_are_refused_clearly_and_text_still_works() {
 #[tokio::test]
 async fn uploads_enforce_type_content_size_and_quota() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(None, None));
     let t = app.teacher("T-MAT-04", "general").await;
     let (_, config) = app.get("/api/config", None).await;
     assert_eq!(config["uploads_enabled"], true);
@@ -664,7 +506,7 @@ async fn uploads_enforce_type_content_size_and_quota() {
 #[tokio::test]
 async fn draft_review_imports_word_and_pdf_with_original_file_and_page_positions() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(None, None));
     let teacher = app.teacher("T-MAT-DRAFT", "general").await;
     let another = app.teacher("T-MAT-DRAFT-OTHER", "general").await;
     let word = upload_ok(
@@ -751,7 +593,7 @@ fn word_file(body: &str, styles: &str, numbering: &str) -> Vec<u8> {
 #[tokio::test]
 async fn a_word_draft_is_cut_into_one_block_per_task_with_its_table_whole() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(None, None));
     let teacher = app.teacher("T-MAT-DRAFT-TASKS", "general").await;
     let p = |props: &str, text: &str| {
         format!(
@@ -959,14 +801,14 @@ async fn a_word_draft_is_cut_into_one_block_per_task_with_its_table_whole() {
         )
         .await;
     assert_eq!(status, StatusCode::ACCEPTED, "{check}");
-    let mut detail = Value::Null;
-    for _ in 0..200 {
-        detail = app.get(&path, Some(&teacher)).await.1;
-        if detail["check"]["status"] != "running" {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    let detail = app
+        .poll_until(
+            &path,
+            &teacher,
+            |v| v["check"]["status"] != "running",
+            "draft review",
+        )
+        .await;
     assert_eq!(detail["check"]["status"], "done", "{detail}");
     let cited: Vec<&Value> = detail["check"]["items"]
         .as_array()
@@ -986,7 +828,7 @@ async fn a_word_draft_is_cut_into_one_block_per_task_with_its_table_whole() {
 #[tokio::test]
 async fn documents_are_extracted_with_positions_and_served_through_the_api() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(None, None));
     let t = app.teacher("T-MAT-05", "general").await;
 
     // DOCX: paragraphs in document order.
@@ -1150,7 +992,9 @@ async fn documents_are_extracted_with_positions_and_served_through_the_api() {
         StatusCode::UNAUTHORIZED
     );
     // A material without a file has no link.
-    let pasted = paste(&app, &t, "Pasted", "Only text.").await;
+    let pasted = app
+        .paste_with_note(&t, "Pasted", "Only text.", "課本第三課")
+        .await;
     let (s, _) = app
         .post(
             &format!("/api/materials/{}/file-link", pasted["id"]),
@@ -1176,7 +1020,9 @@ async fn documents_are_extracted_with_positions_and_served_through_the_api() {
 async fn annotations_are_separate_anchored_and_only_shared_with_ai_when_switched_on() {
     let app = test_app!();
     let t = app.teacher("T-MAT-06", "general").await;
-    let m = paste(&app, &t, "The Umbrella Stand", &passage()).await;
+    let m = app
+        .paste_with_note(&t, "The Umbrella Stand", &passage(), "課本第三課")
+        .await;
     let id = m["id"].as_i64().unwrap();
 
     // The server takes the quote from the paragraph: the client only sends where.
@@ -1436,10 +1282,12 @@ async fn annotations_are_separate_anchored_and_only_shared_with_ai_when_switched
 #[tokio::test]
 async fn the_sop_picks_library_materials_and_keeps_their_paragraphs_apart() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(None, None));
     let t = app.teacher("T-MAT-08", "general").await;
     let lesson_a = lesson(&app, &t).await;
-    let a = paste(&app, &t, "Material A", &passage()).await;
+    let a = app
+        .paste_with_note(&t, "Material A", &passage(), "課本第三課")
+        .await;
     let b = upload_ok(&app, &t, "b.docx", &docx(&["First of B.", "Second of B."])).await;
     let (a_id, b_id) = (a["id"].as_i64().unwrap(), b["id"].as_i64().unwrap());
 
@@ -1651,7 +1499,7 @@ async fn traces(app: &common::TestApp, needle: &str) -> Vec<(String, i64)> {
 #[tokio::test]
 async fn deleting_a_material_removes_the_file_the_text_the_notes_and_the_quotes() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(None, None));
     let t = app.teacher("T-MAT-09", "general").await;
     let lesson_id = lesson(&app, &t).await;
 
@@ -1873,7 +1721,7 @@ async fn deleting_a_material_removes_the_file_the_text_the_notes_and_the_quotes(
 #[tokio::test]
 async fn a_delete_that_cannot_remove_the_file_deletes_nothing() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(None, None));
     let t = app.teacher("T-MAT-10", "general").await;
     let m = upload_ok(
         &app,
@@ -2071,7 +1919,7 @@ async fn legacy_sop_materials_move_into_the_library_and_old_texts_are_dropped() 
 #[tokio::test]
 async fn a_word_draft_over_the_length_limit_is_refused_with_its_length() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(None, None));
     let teacher = app.teacher("T-MAT-DRAFT-LONG", "general").await;
     let paragraph = "word ".repeat(700);
     let file = upload_ok(

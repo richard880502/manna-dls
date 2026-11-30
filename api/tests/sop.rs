@@ -8,10 +8,11 @@ use axum::http::StatusCode;
 use manna_api::config::AiProviderKind;
 use serde_json::{json, Value};
 
-const P1: &str = "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”";
-const P2: &str = "Her neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.";
-const P3: &str = "In the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.";
-const P4: &str = "Today the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.";
+use common::db::lesson_interactions;
+use common::err_code;
+use common::fixtures::{
+    passage, UMBRELLA_1 as P1, UMBRELLA_2 as P2, UMBRELLA_3 as P3, UMBRELLA_4 as P4,
+};
 
 const CURRICULUM_CSV: &str = "item_code,category,school_track,title,content,source_doc,\
 source_version,source_page,official_code,item_kind,strand,strand_name,stage,subject,advanced,\
@@ -31,14 +32,6 @@ async fn import_curriculum(app: &common::TestApp) {
         .post_csv("/api/admin/knowledge/import", Some(&pi), CURRICULUM_CSV)
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-}
-
-fn passage(marker: &str) -> String {
-    format!("{P1}\n\n{P2}\n\n{P3}\n\n{P4} {marker}")
-}
-
-fn err_code(v: &Value) -> &str {
-    v["error"]["code"].as_str().unwrap_or("<none>")
 }
 
 async fn lesson(app: &common::TestApp, t: &str) -> i64 {
@@ -105,34 +98,6 @@ async fn run_job_with(
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{job}");
     app.wait_sop_job(t, job["id"].as_i64().unwrap()).await
-}
-
-#[derive(sqlx::FromRow, Debug)]
-struct Interaction {
-    id: i64,
-    module: String,
-    attempt: i32,
-    retry_of: Option<i64>,
-    status: String,
-    input_snapshot: Value,
-    check_results: Option<Value>,
-    prompt_key: Option<String>,
-    scaffold_code: Option<String>,
-}
-
-async fn interactions(app: &common::TestApp, lesson: i64) -> Vec<Interaction> {
-    sqlx::query_as(
-        "SELECT i.id, i.module, i.attempt, i.retry_of, i.status, i.input_snapshot,
-                i.check_results, p.prompt_key, s.scaffold_code
-           FROM ai_interactions i
-           LEFT JOIN prompt_versions p ON p.id = i.prompt_version_id
-           LEFT JOIN scaffolds s ON s.id = i.scaffold_id
-          WHERE i.lesson_id = $1 ORDER BY i.id",
-    )
-    .bind(lesson)
-    .fetch_all(&app.db)
-    .await
-    .unwrap()
 }
 
 fn failed_checks(report: &Value) -> Vec<&str> {
@@ -625,7 +590,7 @@ async fn analysis_happy_path_is_logged_and_never_written_into_the_sop() {
     assert_eq!(labels, ["教材"]);
 
     // One model call, logged through the usual pipeline with the new prompt key and scaffold.
-    let rows = interactions(&app, id).await;
+    let rows = lesson_interactions(&app, id).await;
     assert_eq!(rows.len(), 1, "{rows:?}");
     let row = &rows[0];
     assert_eq!(Some(row.id), result["interaction_id"].as_i64());
@@ -698,7 +663,7 @@ async fn analysis_asks_again_for_paragraphs_the_model_left_out() {
     assert_eq!(job["result"]["status"], "shown", "{job}");
     assert_eq!(out["paragraphs"].as_array().unwrap().len(), 4);
     assert_eq!(out["missing_paragraph_ids"], json!([]));
-    let rows = interactions(&app, id).await;
+    let rows = lesson_interactions(&app, id).await;
     assert_eq!(rows.len(), 2);
     assert_eq!((rows[0].attempt, rows[0].status.as_str()), (1, "blocked"));
     assert_eq!(
@@ -731,7 +696,7 @@ async fn analysis_asks_again_for_paragraphs_the_model_left_out() {
     assert_eq!(job["result"]["status"], "shown", "{job}");
     assert_eq!(out["paragraphs"].as_array().unwrap().len(), 2);
     assert_eq!(out["missing_paragraph_ids"], json!(["p3", "p4"]));
-    let rows = interactions(&app, id).await;
+    let rows = lesson_interactions(&app, id).await;
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[1].status, "shown");
     assert_eq!(
@@ -742,7 +707,7 @@ async fn analysis_asks_again_for_paragraphs_the_model_left_out() {
     // A teacher's second try is not the same request as the first either.
     let again = run_job(&app, &t, id, "analysis").await;
     assert_ne!(again["id"], job["id"]);
-    let rows = interactions(&app, id).await;
+    let rows = lesson_interactions(&app, id).await;
     let first_try = rows[0].input_snapshot["request"]["temperature"]
         .as_f64()
         .unwrap();
@@ -768,7 +733,7 @@ async fn spliced_evidence_is_repaired_once_and_otherwise_dropped() {
         .unwrap();
     assert!(P1.contains(evidence), "{evidence}");
     assert!(!evidence.contains("..."));
-    let rows = interactions(&app, id).await;
+    let rows = lesson_interactions(&app, id).await;
     assert_eq!(rows.len(), 2);
     assert_eq!(
         failed_checks(rows[0].check_results.as_ref().unwrap()),
@@ -823,12 +788,12 @@ async fn analysis_failures_end_the_job_without_blocking_the_teacher() {
     assert_eq!(job["result"]["status"], "timeout");
     assert_eq!(job["result"]["output"], Value::Null);
     assert!(job["result"]["message"].as_str().unwrap().contains("手動"));
-    assert_eq!(interactions(&app, id).await[0].status, "timeout");
+    assert_eq!(lesson_interactions(&app, id).await[0].status, "timeout");
 
     put_material(&app, &t, id, &passage("FAKE_BLOCK")).await;
     let job = run_job(&app, &t, id, "analysis").await;
     assert_eq!(job["result"]["status"], "blocked", "{job}");
-    let rows = interactions(&app, id).await;
+    let rows = lesson_interactions(&app, id).await;
     assert_eq!(rows.len(), 3);
     assert_eq!((rows[2].attempt, rows[2].status.as_str()), (2, "blocked"));
 
@@ -932,7 +897,7 @@ async fn a_second_request_joins_the_running_job() {
         (Some("done"), Some(""))
     );
     assert_eq!(
-        interactions(&app, id)
+        lesson_interactions(&app, id)
             .await
             .iter()
             .filter(|r| r.module == "sop_analysis")
@@ -973,7 +938,7 @@ async fn ai_off_leaves_every_stage_usable_by_hand() {
     assert_eq!(s, StatusCode::ACCEPTED, "{job}");
     assert_eq!(job["status"], "done");
     assert_eq!(job["result"]["status"], "disabled");
-    assert!(interactions(&app, id).await.is_empty());
+    assert!(lesson_interactions(&app, id).await.is_empty());
     let (s, _) = put_sop(
         &app,
         &t,
@@ -1037,7 +1002,7 @@ async fn objectives_are_linked_from_the_database_and_never_overwrite_the_teacher
         .collect();
     assert_eq!(labels, ["教材", "你已經寫的目標", "可連結的課綱條目"]);
 
-    let rows = interactions(&app, id).await;
+    let rows = lesson_interactions(&app, id).await;
     assert_eq!(rows.len(), 1);
     assert_eq!(
         (rows[0].module.as_str(), rows[0].status.as_str()),
@@ -1150,7 +1115,7 @@ async fn language_objectives_are_recommended_after_the_content_objective_is_deci
         .await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
     assert!(
-        interactions(&app, id).await.is_empty(),
+        lesson_interactions(&app, id).await.is_empty(),
         "nothing was asked of the model"
     );
 
@@ -1174,7 +1139,7 @@ async fn language_objectives_are_recommended_after_the_content_objective_is_deci
     let objectives = job["result"]["output"]["objectives"].as_array().unwrap();
     assert_eq!(objectives.len(), 2);
     assert!(objectives.iter().all(|o| o["type"] == "language"));
-    let rows = interactions(&app, id).await;
+    let rows = lesson_interactions(&app, id).await;
     assert_eq!(rows.len(), 1);
     let user = rows[0].input_snapshot["prompt"]["user"].as_str().unwrap();
     assert!(user.contains("【這次只要語言目標】"), "{user}");
@@ -1222,7 +1187,7 @@ async fn invented_curriculum_codes_never_reach_the_teacher() {
     let job = run_job(&app, &t, id, "objectives").await;
     assert_eq!(job["result"]["status"], "shown", "{job}");
     assert!(!job["result"].to_string().contains("9-V-99"));
-    let rows = interactions(&app, id).await;
+    let rows = lesson_interactions(&app, id).await;
     assert_eq!(rows.len(), 2);
     assert_eq!((rows[0].attempt, rows[0].status.as_str()), (1, "blocked"));
     assert_eq!(
@@ -1252,7 +1217,7 @@ async fn invented_curriculum_codes_never_reach_the_teacher() {
     assert!(!job["result"].to_string().contains("9-V-99"));
     assert_eq!(out["objectives"][0]["links"].as_array().unwrap().len(), 1);
     assert_eq!(out["objectives"][0]["links"][0]["item_code"], "T-G-3-V-2");
-    let rows = interactions(&app, id).await;
+    let rows = lesson_interactions(&app, id).await;
     assert_eq!(
         rows[1].check_results.as_ref().unwrap()["repairs"]["dropped_codes"],
         json!(["9-V-99"])
@@ -1294,7 +1259,7 @@ async fn objectives_unlinked_and_single_type_outputs() {
         .unwrap()
         .iter()
         .all(|o| o["link_status"] == "unlinked"));
-    assert_eq!(interactions(&app, id).await.len(), 1);
+    assert_eq!(lesson_interactions(&app, id).await.len(), 1);
 
     // 內容目標 only, twice, for a 語言目標 request: nothing of the asked kind, so nothing is shown.
     let id = lesson(&app, &t).await;
@@ -1309,7 +1274,7 @@ async fn objectives_unlinked_and_single_type_outputs() {
     let job = run_job(&app, &t, id, "objectives").await;
     assert_eq!(job["result"]["status"], "blocked", "{job}");
     assert_eq!(job["result"]["output"], Value::Null);
-    let rows = interactions(&app, id).await;
+    let rows = lesson_interactions(&app, id).await;
     assert_eq!(rows.len(), 2);
     assert!(rows.iter().all(|r| r.status == "blocked"));
     assert_eq!(
@@ -1344,7 +1309,7 @@ async fn objectives_unlinked_and_single_type_outputs() {
             .any(|c| c["label"] == "班級特性（高一 3 班）"
                 && c["preview"] == "約三分之一讀長句會卡住")
     );
-    let rows = interactions(&app, id).await;
+    let rows = lesson_interactions(&app, id).await;
     assert_eq!(
         rows[0].input_snapshot["inputs"]["class_profile"],
         "約三分之一讀長句會卡住"

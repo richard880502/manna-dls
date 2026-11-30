@@ -9,15 +9,10 @@
 #[macro_use]
 mod common;
 
-use std::time::Duration;
-
 use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
 
-const P1: &str = "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”";
-const P2: &str = "Her neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.";
-const P3: &str = "In the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.";
-const P4: &str = "Today the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.";
+use common::fixtures::{passage, UMBRELLA_1 as P1, UMBRELLA_2 as P2, UMBRELLA_3 as P3};
 
 const TITLES: [&str; 6] = [
     "Find the Facts",
@@ -35,10 +30,6 @@ const LEVELS: [&str; 6] = [
     "evaluate",
     "create",
 ];
-
-fn passage(marker: &str) -> String {
-    format!("{P1}\n\n{P2}\n\n{P3}\n\n{P4} {marker}")
-}
 
 async fn create(app: &common::TestApp, t: &str, body: Value) -> (StatusCode, Value) {
     app.post("/api/worksheets", Some(t), body).await
@@ -973,17 +964,9 @@ async fn ready_template(app: &common::TestApp, t: &str) -> i64 {
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     let id = v["id"].as_i64().unwrap();
-    for _ in 0..400 {
-        let (_, v) = app
-            .get(&format!("/api/worksheet-templates/{id}"), Some(t))
-            .await;
-        if v["status"] == "ready" {
-            return id;
-        }
-        assert_ne!(v["status"], "failed", "{v}");
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("template did not get ready");
+    let template = app.wait_template(t, id).await;
+    assert_eq!(template["status"], "ready", "{template}");
+    id
 }
 
 #[tokio::test]

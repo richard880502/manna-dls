@@ -8,6 +8,8 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
+use common::db::count;
+
 const P: [&str; 3] = [
     "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”",
     "Her neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.",
@@ -151,10 +153,6 @@ fn ids(page: &Value) -> Vec<i64> {
         .iter()
         .map(|i| i["id"].as_i64().unwrap())
         .collect()
-}
-
-async fn count(app: &common::TestApp, sql: &str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(&app.db).await.unwrap()
 }
 
 // ---------------------------------------------------------------- the switch

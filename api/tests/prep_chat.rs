@@ -5,14 +5,15 @@
 #[macro_use]
 mod common;
 
-use std::path::PathBuf;
 use std::time::Duration;
 
 use axum::http::StatusCode;
 use manna_api::config::{AiProviderKind, Config};
-use manna_api::storage::StorageConfig;
 use manna_api::worksheet::images::ImageConfig;
 use serde_json::{json, Value};
+
+use common::db::usage;
+use common::storage::{fake_images, TempDir};
 
 const P: [&str; 4] = [
     "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”",
@@ -20,31 +21,6 @@ const P: [&str; 4] = [
     "In the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.",
     "Today the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.",
 ];
-
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("manna-chat-{}", manna_api::auth::new_token()));
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-
-    fn configure(&self, change: impl FnOnce(&mut ImageConfig)) -> impl FnOnce(&mut Config) + '_ {
-        let mut images = ImageConfig::fake();
-        change(&mut images);
-        move |c: &mut Config| {
-            c.storage = StorageConfig::fs(self.0.clone());
-            c.images = images;
-        }
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 /// A session whose first turn made a worksheet: (session id, worksheet id).
 async fn session(app: &common::TestApp, t: &str) -> (i64, i64) {
@@ -111,14 +87,6 @@ fn first_block(w: &Value) -> Value {
         .find(|b| !b["items"].as_array().unwrap().is_empty())
         .unwrap()
         .clone()
-}
-
-async fn usage(app: &common::TestApp, event: &str) -> Vec<Value> {
-    sqlx::query_scalar("SELECT payload FROM usage_logs WHERE event = $1 ORDER BY id")
-        .bind(event)
-        .fetch_all(&app.db)
-        .await
-        .unwrap()
 }
 
 async fn calls(app: &common::TestApp) -> Vec<(i32, String, Value, Option<Value>)> {
@@ -476,7 +444,7 @@ async fn scaffolds_vocabulary_and_blocks_have_their_tools() {
 #[tokio::test]
 async fn a_redraw_is_queued_after_the_version_is_written() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure(|_| {}));
+    let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-CHAT-7", "general").await;
     let (id, ws) = session(&app, &t).await;
     let before = worksheet(&app, &t, ws).await;
@@ -541,7 +509,7 @@ async fn a_redraw_is_queued_after_the_version_is_written() {
 #[tokio::test]
 async fn a_redraw_beyond_the_cap_is_refused_and_listed() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure(|c| c.max_regenerations = 0));
+    let app = test_app!(dir.configure(Some(fake_images(|c| c.max_regenerations = 0)), None));
     let t = app.teacher("T-CHAT-8", "general").await;
     let (id, _) = session(&app, &t).await;
     let turn = chat(&app, &t, id, "圖重畫 FAKE_CHAT_PICTURE").await;

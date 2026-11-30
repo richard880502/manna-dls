@@ -605,8 +605,7 @@ async fn a_failing_provider_never_breaks_imports_or_retrieval() {
 #[tokio::test]
 async fn a_slow_provider_times_out_into_keyword_retrieval() {
     // Accepts connections and never answers.
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
+    let (listener, url) = common::stub::bind().await;
     tokio::spawn(async move {
         let mut held = Vec::new();
         while let Ok((socket, _)) = listener.accept().await {
@@ -614,7 +613,7 @@ async fn a_slow_provider_times_out_into_keyword_retrieval() {
         }
     });
     let app = test_app!(|c: &mut Config| {
-        c.embedding = http_provider(format!("http://{addr}/v1"));
+        c.embedding = http_provider(format!("{url}/v1"));
     });
     let pi = app.pi_token().await;
     // Rows inserted directly: no import, so no indexing run competes for the provider.
@@ -639,7 +638,7 @@ async fn a_slow_provider_times_out_into_keyword_retrieval() {
     );
     let state = AppState::new(app.db.clone(), {
         let mut c = Config::for_tests("unused");
-        c.embedding = http_provider(format!("http://{addr}/v1"));
+        c.embedding = http_provider(format!("{url}/v1"));
         c
     });
     let found = retrieval::retrieve_hybrid(&state.db, &state.embedder, "general", "短文 主旨", 8)
@@ -688,12 +687,10 @@ async fn the_http_provider_sends_batches_with_the_key_and_reads_vectors_by_index
             }
         }),
     );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    tokio::spawn(async move { axum::serve(listener, stub).await });
+    let (url, _server) = common::stub::serve(stub).await;
 
     let app = test_app!(|c: &mut Config| {
-        c.embedding = http_provider(format!("http://{addr}/v1/"));
+        c.embedding = http_provider(format!("{url}/v1/"));
     });
     let pi = app.pi_token().await;
     import(&app, &pi, &large_csv()).await;

@@ -9,12 +9,8 @@ mod common;
 use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
 
-const P: [&str; 4] = [
-    "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”",
-    "Her neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.",
-    "In the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.",
-    "Today the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.",
-];
+use common::db::usage;
+use common::fixtures::passage;
 
 const CURRICULUM_CSV: &str = "item_code,category,school_track,title,content,source_doc,\
 source_version,source_page,official_code,item_kind,strand,strand_name,stage,subject,advanced,\
@@ -24,10 +20,6 @@ T-G-3-V-10,curriculum,general,*3-Ⅴ-10 學習表現｜測試閱讀,能分析測
 ";
 
 const MSG_NO_EXTERNAL: &str = "外部資源（影片、網站）搜尋還沒有開放。";
-
-fn passage(marker: &str) -> String {
-    format!("{}\n\n{}\n\n{}\n\n{} {marker}", P[0], P[1], P[2], P[3])
-}
 
 async fn import_curriculum(app: &common::TestApp) {
     let pi = app.pi_token().await;
@@ -85,14 +77,6 @@ async fn interactions(app: &common::TestApp, module: &str) -> Vec<(i32, String, 
     .fetch_all(&app.db)
     .await
     .unwrap()
-}
-
-async fn usage(app: &common::TestApp, event: &str) -> Vec<Value> {
-    sqlx::query_scalar("SELECT payload FROM usage_logs WHERE event = $1 ORDER BY id")
-        .bind(event)
-        .fetch_all(&app.db)
-        .await
-        .unwrap()
 }
 
 // ---------------------------------------------------------------- worksheet / assessment

@@ -9,53 +9,24 @@
 #[macro_use]
 mod common;
 
-use std::path::PathBuf;
+/// The preview files kept for a worksheet.
+fn kept(dir: &TempDir, worksheet_id: i64) -> Vec<String> {
+    std::fs::read_dir(dir.path().join(format!("thumbs/worksheets/{worksheet_id}")))
+        .map(|d| {
+            d.filter_map(|e| e.ok())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
 
 use axum::http::{Method, StatusCode};
-use common::RawResponse;
-use manna_api::config::Config;
-use manna_api::storage::StorageConfig;
 use manna_api::worksheet::{store, thumbnail};
 use serde_json::{json, Value};
 
-const P: [&str; 4] = [
-    "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”",
-    "Her neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.",
-    "In the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.",
-    "Today the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.",
-];
-
-/// A storage directory that is removed when the test ends.
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("manna-card-{}", manna_api::auth::new_token()));
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-
-    fn configure(&self) -> impl FnOnce(&mut Config) + '_ {
-        |c: &mut Config| c.storage = StorageConfig::fs(self.0.clone())
-    }
-
-    /// The preview files kept for a worksheet.
-    fn kept(&self, worksheet_id: i64) -> Vec<String> {
-        std::fs::read_dir(self.0.join(format!("thumbs/worksheets/{worksheet_id}")))
-            .map(|d| {
-                d.filter_map(|e| e.ok())
-                    .map(|e| e.file_name().to_string_lossy().into_owned())
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+use common::fixtures::passage;
+use common::storage::TempDir;
+use common::RawResponse;
 
 fn has_poppler() -> bool {
     if std::process::Command::new("pdftoppm")
@@ -72,10 +43,6 @@ fn has_poppler() -> bool {
     false
 }
 
-fn passage() -> String {
-    P.join("\n\n")
-}
-
 /// A session from pasted material whose first turn is `kind`, finished.
 async fn session(app: &common::TestApp, t: &str, body: Value) -> Value {
     let (s, v) = app.post("/api/prep-sessions", Some(t), body).await;
@@ -84,7 +51,7 @@ async fn session(app: &common::TestApp, t: &str, body: Value) -> Value {
 }
 
 fn material() -> Value {
-    json!({ "title": "The Umbrella Stand", "text": passage() })
+    json!({ "title": "The Umbrella Stand", "text": passage("") })
 }
 
 /// A standalone worksheet, generated.
@@ -240,7 +207,7 @@ async fn the_list_carries_what_a_card_shows() {
 #[tokio::test]
 async fn only_the_owner_gets_a_thumbnail_and_it_is_not_an_export() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(None, None));
     let t = app.teacher("T-CARD-2", "general").await;
     let other = app.teacher("T-CARD-3", "general").await;
     let id = worksheet(&app, &t).await;
@@ -272,7 +239,7 @@ async fn only_the_owner_gets_a_thumbnail_and_it_is_not_an_export() {
             .to_rgb8();
         assert_eq!(image.width(), 480);
         assert!(image.height() > 600, "an A4 page, not a strip");
-        assert_eq!(dir.kept(id).len(), 1, "kept under the worksheet's folder");
+        assert_eq!(kept(&dir, id).len(), 1, "kept under the worksheet's folder");
 
         // Asked again: the kept one; the browser's copy is still good.
         let etag = first.header("etag").to_string();
@@ -303,12 +270,12 @@ async fn only_the_owner_gets_a_thumbnail_and_it_is_not_an_export() {
         let next = thumbnail(&app, id, Some(&t), Some(&etag)).await;
         assert_eq!(next.status, StatusCode::OK, "{}", json_of(&next));
         assert_ne!(next.header("etag"), etag);
-        assert_eq!(dir.kept(id).len(), 2);
+        assert_eq!(kept(&dir, id).len(), 2);
 
         // Deleting the worksheet removes the picture of its current state.
         let (s, _) = app.delete(&format!("/api/worksheets/{id}"), Some(&t)).await;
         assert_eq!(s, StatusCode::OK);
-        assert_eq!(dir.kept(id).len(), 1, "only the older version's is left");
+        assert_eq!(kept(&dir, id).len(), 1, "only the older version's is left");
         assert_eq!(
             thumbnail(&app, id, Some(&t), None).await.status,
             StatusCode::NOT_FOUND
@@ -334,7 +301,7 @@ async fn only_the_owner_gets_a_thumbnail_and_it_is_not_an_export() {
 #[tokio::test]
 async fn a_matching_etag_is_answered_without_rendering() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(None, None));
     let t = app.teacher("T-CARD-4", "general").await;
     let id = worksheet(&app, &t).await;
 
@@ -352,7 +319,7 @@ async fn a_matching_etag_is_answered_without_rendering() {
         r.header("cache-control"),
         "private, max-age=0, must-revalidate"
     );
-    assert!(dir.kept(id).is_empty());
+    assert!(kept(&dir, id).is_empty());
     // A list of tags works too; a tag of another state does not match.
     let list = format!("\"x\", {tag}");
     assert_eq!(
@@ -370,7 +337,7 @@ async fn a_matching_etag_is_answered_without_rendering() {
 #[tokio::test]
 async fn a_worksheet_being_made_has_no_thumbnail_yet() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(None, None));
     let t = app.teacher("T-CARD-5", "general").await;
 
     // Never generated.
@@ -402,6 +369,6 @@ async fn a_worksheet_being_made_has_no_thumbnail_yet() {
     .unwrap();
     let r = thumbnail(&app, id, Some(&t), None).await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", json_of(&r));
-    assert!(dir.kept(id).is_empty(), "nothing is rendered meanwhile");
+    assert!(kept(&dir, id).is_empty(), "nothing is rendered meanwhile");
     assert_eq!(exports_logged(&app).await, 0);
 }

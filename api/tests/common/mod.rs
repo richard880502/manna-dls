@@ -7,7 +7,12 @@
 
 #![allow(dead_code)]
 
+pub mod db;
+pub mod fixtures;
+pub mod memory;
 mod poll;
+pub mod storage;
+pub mod stub;
 
 use std::str::FromStr;
 
@@ -16,12 +21,20 @@ use axum::http::{Method, Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
 use manna_api::config::Config;
-use manna_api::{auth, build_app, build_internal_app, db, AppState};
+use manna_api::{auth, build_app, build_internal_app, db as application_db, AppState};
 use rand::RngCore;
 use serde_json::{json, Value};
 use sqlx::postgres::{PgArguments, PgConnectOptions};
 use sqlx::{ConnectOptions, Connection, PgPool};
 use tower::ServiceExt;
+
+pub fn err_code(body: &Value) -> &str {
+    body["error"]["code"].as_str().unwrap_or("<none>")
+}
+
+pub fn err_message(body: &Value) -> &str {
+    body["error"]["message"].as_str().unwrap_or_default()
+}
 
 pub const BOOTSTRAP_CODE: &str = "boot-strap-test-code";
 
@@ -159,13 +172,13 @@ impl TestApp {
             .expect("CREATE DATABASE");
         admin.close().await.ok();
 
-        let pool = db::connect_with(admin_opts.clone().database(&db_name), 5)
+        let pool = application_db::connect_with(admin_opts.clone().database(&db_name), 5)
             .await
             .expect("connect to test database");
         if let Some(stop_after) = stop_after {
             let older = sqlx::migrate::Migrator {
                 migrations: std::borrow::Cow::Owned(
-                    db::MIGRATOR
+                    application_db::MIGRATOR
                         .migrations
                         .iter()
                         .filter(|m| m.version <= stop_after)
@@ -177,7 +190,7 @@ impl TestApp {
             older.run(&pool).await.expect("older migrations");
             seed(pool.clone()).await;
         }
-        db::migrate(&pool).await.expect("migrations");
+        application_db::migrate(&pool).await.expect("migrations");
 
         let mut config = Config::for_tests(url);
         config.admin_bootstrap_code = Some(BOOTSTRAP_CODE.to_string());
@@ -395,6 +408,10 @@ impl TestApp {
 
     /// Creates an invite through the PI and logs the new teacher in.
     pub async fn teacher(&self, research_id: &str, track: &str) -> String {
+        self.teacher_with_id(research_id, track).await.0
+    }
+
+    pub async fn teacher_with_id(&self, research_id: &str, track: &str) -> (String, i64) {
         let pi = self.pi_token().await;
         let (s, v) = self
             .post(
@@ -404,7 +421,8 @@ impl TestApp {
             )
             .await;
         assert_eq!(s, StatusCode::OK, "{v}");
-        self.login(v["code"].as_str().unwrap()).await.0
+        let (token, teacher) = self.login(v["code"].as_str().unwrap()).await;
+        (token, teacher["id"].as_i64().expect("teacher id"))
     }
 
     pub async fn create_unit(&self, token: &str, title: &str) -> i64 {

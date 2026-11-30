@@ -15,19 +15,10 @@ use axum::http::StatusCode;
 use manna_api::config::AiProviderKind;
 use serde_json::{json, Value};
 
-const P: [&str; 4] = [
-    "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”",
-    "Her neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.",
-    "In the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.",
-    "Today the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.",
-];
+use common::fixtures::passage;
 
 const CONTENT: &str = "I can explain why Mrs. Lin kept the umbrella stand.";
 const LANGUAGE: &str = "I can use however to show a change in the story.";
-
-fn passage(marker: &str) -> String {
-    format!("{}\n\n{}\n\n{}\n\n{} {marker}", P[0], P[1], P[2], P[3])
-}
 
 fn material(marker: &str) -> Value {
     json!({ "title": "The Umbrella Stand", "text": passage(marker) })

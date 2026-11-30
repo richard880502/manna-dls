@@ -8,13 +8,13 @@
 #[macro_use]
 mod common;
 
-use std::path::{Path, PathBuf};
-
 use axum::http::StatusCode;
-use common::Part;
-use manna_api::config::Config;
-use manna_api::storage::StorageConfig;
 use serde_json::{json, Value};
+
+use common::db::count;
+use common::fixtures::{passage, UMBRELLA as P};
+use common::storage::TempDir;
+use common::Part;
 
 const MSG_EXTERNAL: &str = "這一區需要你提供素材（例如影片或另一篇文章），Manna 不會自己編造。";
 
@@ -28,29 +28,6 @@ fn worksheet_text(marker: &str) -> String {
          ## Watch the video and compare\nWatch the clip and write two differences.\n\n\
          ## Writing: [主題]\nWrite 80 words about trust. {marker}"
     )
-}
-
-const P: [&str; 4] = [
-    "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”",
-    "Her neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.",
-    "In the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.",
-    "Today the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.",
-];
-
-fn passage() -> String {
-    P.join("\n\n")
-}
-
-async fn paste(app: &common::TestApp, t: &str, title: &str, text: &str) -> i64 {
-    let (s, v) = app
-        .post(
-            "/api/materials",
-            Some(t),
-            json!({ "kind": "text", "title": title, "text": text }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v["id"].as_i64().unwrap()
 }
 
 async fn extract(app: &common::TestApp, t: &str, material_id: i64) -> Value {
@@ -67,7 +44,9 @@ async fn extract(app: &common::TestApp, t: &str, material_id: i64) -> Value {
 }
 
 async fn ready_template(app: &common::TestApp, t: &str) -> Value {
-    let m = paste(app, t, "L2 Reading Worksheet", &worksheet_text("")).await;
+    let m = app
+        .paste_id(t, "L2 Reading Worksheet", &worksheet_text(""))
+        .await;
     let v = extract(app, t, m).await;
     assert_eq!(v["status"], "ready", "{v}");
     v
@@ -131,7 +110,9 @@ async fn snapshots(app: &common::TestApp, module: &str) -> Vec<(i32, Option<i64>
 async fn extraction_makes_a_template_the_teacher_can_edit() {
     let app = test_app!();
     let t = app.teacher("T-TPL-1", "general").await;
-    let m = paste(&app, &t, "L2 Reading Worksheet", &worksheet_text("")).await;
+    let m = app
+        .paste_id(&t, "L2 Reading Worksheet", &worksheet_text(""))
+        .await;
     let (s, started) = app
         .post(
             "/api/worksheet-templates",
@@ -223,7 +204,9 @@ async fn extraction_makes_a_template_the_teacher_can_edit() {
     assert_eq!(origins, ["ai", "teacher"]);
 
     // Labels outside the fixed sets and impossible counts from the model are cleaned up.
-    let m2 = paste(&app, &t, "Other", &worksheet_text("FAKE_TPL_BAD_LABEL")).await;
+    let m2 = app
+        .paste_id(&t, "Other", &worksheet_text("FAKE_TPL_BAD_LABEL"))
+        .await;
     let v = extract(&app, &t, m2).await;
     assert_eq!(v["status"], "ready", "{v}");
     let s1 = &v["content"]["sections"][1];
@@ -240,7 +223,9 @@ async fn extraction_retries_once_and_a_failed_one_can_be_retried() {
     let t = app.teacher("T-TPL-2", "general").await;
 
     // A runaway on the first attempt of each call: retried once with a higher temperature.
-    let m = paste(&app, &t, "Runaway", &worksheet_text("FAKE_RUNAWAY")).await;
+    let m = app
+        .paste_id(&t, "Runaway", &worksheet_text("FAKE_RUNAWAY"))
+        .await;
     let v = extract(&app, &t, m).await;
     assert_eq!(v["status"], "ready", "{v}");
     for module in ["worksheet_template_outline", "worksheet_template_details"] {
@@ -263,7 +248,9 @@ async fn extraction_retries_once_and_a_failed_one_can_be_retried() {
     }
 
     // Unreadable twice: failed, with a Chinese message.
-    let m = paste(&app, &t, "Broken", &worksheet_text("FAKE_BLOCK")).await;
+    let m = app
+        .paste_id(&t, "Broken", &worksheet_text("FAKE_BLOCK"))
+        .await;
     let failed = extract(&app, &t, m).await;
     assert_eq!(failed["status"], "failed", "{failed}");
     let id = failed["id"].as_i64().unwrap();
@@ -295,7 +282,7 @@ async fn extraction_retries_once_and_a_failed_one_can_be_retried() {
         .post(
             "/api/worksheets",
             Some(&t),
-            json!({ "template_id": id, "material": { "text": passage() } }),
+            json!({ "template_id": id, "material": { "text": passage("") } }),
         )
         .await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
@@ -336,7 +323,9 @@ async fn extraction_retries_once_and_a_failed_one_can_be_retried() {
     assert_eq!(s, StatusCode::CONFLICT, "{v}");
 
     // A provider error fails at once, without a retry.
-    let m = paste(&app, &t, "Error", &worksheet_text("FAKE_ERROR")).await;
+    let m = app
+        .paste_id(&t, "Error", &worksheet_text("FAKE_ERROR"))
+        .await;
     let before = snapshots(&app, "worksheet_template_outline").await.len();
     let v = extract(&app, &t, m).await;
     assert_eq!(v["status"], "failed");
@@ -371,7 +360,7 @@ async fn invalid_requests_and_edits_get_chinese_400s() {
         )
         .await;
     assert_eq!(s, StatusCode::OK);
-    let m = paste(&app, &t, "W", &worksheet_text("")).await;
+    let m = app.paste_id(&t, "W", &worksheet_text("")).await;
     for (body, expect) in [
         (json!({ "material_id": link["id"] }), "沒有文字"),
         (json!({ "material_id": 999_999 }), "找不到這份教材"),
@@ -391,7 +380,7 @@ async fn invalid_requests_and_edits_get_chinese_400s() {
             "{v}"
         );
     }
-    let long = paste(&app, &t, "Long", &"word ".repeat(7_000)).await;
+    let long = app.paste_id(&t, "Long", &"word ".repeat(7_000)).await;
     let (s, v) = app
         .post(
             "/api/worksheet-templates",
@@ -516,7 +505,7 @@ async fn templates_are_the_owners_only_and_delete_is_for_good() {
     let tpl = ready_template(&app, &a).await;
     let id = tpl["id"].as_i64().unwrap();
     let material = tpl["source_material"]["id"].as_i64().unwrap();
-    let lesson_material = paste(&app, &a, "Umbrella", &passage()).await;
+    let lesson_material = app.paste_id(&a, "Umbrella", &passage("")).await;
 
     let path = format!("/api/worksheet-templates/{id}");
     let (s, _) = app.get(&path, Some(&b)).await;
@@ -618,44 +607,6 @@ async fn templates_are_the_owners_only_and_delete_is_for_good() {
 
 // ---------------------------------------------------------------- the uploaded sample goes too
 
-/// A storage directory that is removed when the test ends.
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new() -> Self {
-        let dir =
-            std::env::temp_dir().join(format!("manna-templates-{}", manna_api::auth::new_token()));
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-
-    fn files(&self) -> Vec<PathBuf> {
-        fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-            for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    walk(&path, out);
-                } else {
-                    out.push(path);
-                }
-            }
-        }
-        let mut out = Vec::new();
-        walk(&self.0, &mut out);
-        out
-    }
-
-    fn configure(&self) -> impl FnOnce(&mut Config) + '_ {
-        |c: &mut Config| c.storage = StorageConfig::fs(self.0.clone())
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 /// 上傳我的學習單: a worksheet file as a sample (never in 我的教材). `marker` keeps the files apart
 /// (the same file twice is the same material).
 async fn upload_sample(app: &common::TestApp, t: &str, filename: &str, marker: &str) -> i64 {
@@ -692,10 +643,6 @@ async fn orphans(app: &common::TestApp, t: &str) -> Vec<i64> {
         .collect()
 }
 
-async fn count(app: &common::TestApp, sql: &str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(&app.db).await.unwrap()
-}
-
 /// The deletion events written so far, oldest first.
 async fn deletion_events(app: &common::TestApp) -> Vec<(String, Value)> {
     sqlx::query_as(
@@ -710,7 +657,7 @@ async fn deletion_events(app: &common::TestApp) -> Vec<(String, Value)> {
 #[tokio::test]
 async fn deleting_my_template_deletes_the_worksheet_i_uploaded_for_it() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(None, None));
     let t = app.teacher("T-TPL-DEL-1", "general").await;
     let m = upload_sample(&app, &t, "Midterm worksheet.txt", "MIDTERM").await;
     assert_eq!(dir.files().len(), 1);
@@ -789,7 +736,7 @@ async fn deleting_my_template_deletes_the_worksheet_i_uploaded_for_it() {
 #[tokio::test]
 async fn a_sample_two_templates_use_goes_with_the_last_of_them() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(None, None));
     let t = app.teacher("T-TPL-DEL-2", "general").await;
     let m = upload_sample(&app, &t, "Shared worksheet.txt", "SHARED").await;
     let first = extract(&app, &t, m).await;
@@ -860,7 +807,7 @@ async fn a_sample_two_templates_use_goes_with_the_last_of_them() {
 #[tokio::test]
 async fn a_template_delete_that_cannot_remove_the_file_deletes_nothing() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(None, None));
     let t = app.teacher("T-TPL-DEL-3", "general").await;
     let m = upload_sample(&app, &t, "Keep me.txt", "KEEPME").await;
     let id = extract(&app, &t, m).await["id"].as_i64().unwrap();
@@ -909,7 +856,7 @@ async fn a_template_delete_that_cannot_remove_the_file_deletes_nothing() {
 #[tokio::test]
 async fn my_samples_no_template_uses_are_listed_for_me_alone_and_deleted_for_good() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(None, None));
     let a = app.teacher("T-TPL-DEL-4A", "general").await;
     let b = app.teacher("T-TPL-DEL-4B", "general").await;
     // Left behind by a template deleted under the old rule (the template went, the sample stayed).
@@ -924,7 +871,7 @@ async fn my_samples_no_template_uses_are_listed_for_me_alone_and_deleted_for_goo
     let never = upload_sample(&app, &a, "Never read.txt", "NEVER").await;
     let used = upload_sample(&app, &a, "In use.txt", "INUSE").await;
     extract(&app, &a, used).await;
-    paste(&app, &a, "Umbrella", &passage()).await;
+    app.paste_id(&a, "Umbrella", &passage("")).await;
     let theirs = upload_sample(&app, &b, "B worksheet.txt", "THEIRS").await;
 
     assert_eq!(orphans(&app, &a).await, [never, old], "newest first");
@@ -993,7 +940,7 @@ async fn a_worksheet_follows_the_template_on_a_library_material() {
     let id = tpl["id"].as_i64().unwrap();
     let (s, v) = put_content(&app, &t, id, lesson_template()).await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let lesson_material = paste(&app, &t, "The Umbrella Stand", &passage()).await;
+    let lesson_material = app.paste_id(&t, "The Umbrella Stand", &passage("")).await;
     let materials_before: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM materials")
         .fetch_one(&app.db)
         .await
@@ -1273,7 +1220,7 @@ async fn a_template_block_is_regenerated_on_its_own() {
     let id = tpl["id"].as_i64().unwrap();
     let (s, _) = put_content(&app, &t, id, lesson_template()).await;
     assert_eq!(s, StatusCode::OK);
-    let lesson_material = paste(&app, &t, "The Umbrella Stand", &passage()).await;
+    let lesson_material = app.paste_id(&t, "The Umbrella Stand", &passage("")).await;
     let (_, ws) = app
         .post(
             "/api/worksheets",
@@ -1379,7 +1326,7 @@ async fn the_template_cannot_change_while_generating() {
         .post(
             "/api/worksheets",
             Some(&t),
-            json!({ "template_id": id, "material": { "text": format!("{} FAKE_SLOW", passage()) } }),
+            json!({ "template_id": id, "material": { "text": format!("{} FAKE_SLOW", passage("")) } }),
         )
         .await;
     let ws_id = ws["id"].as_i64().unwrap();
@@ -1424,7 +1371,9 @@ fn sample_with_boxes(marker: &str) -> String {
 async fn extraction_keeps_the_samples_support_boxes() {
     let app = test_app!();
     let t = app.teacher("T-TPL-SUP-1", "general").await;
-    let m = paste(&app, &t, "Bees Analysis Worksheet", &sample_with_boxes("")).await;
+    let m = app
+        .paste_id(&t, "Bees Analysis Worksheet", &sample_with_boxes(""))
+        .await;
     let v = extract(&app, &t, m).await;
     assert_eq!(v["status"], "ready", "{v}");
     let s = &v["content"]["sections"][0];
@@ -1453,13 +1402,13 @@ async fn extraction_keeps_the_samples_support_boxes() {
 
     // Read the way it was before supports: the sharing frame comes back as a question pattern;
     // the server makes it a box again and counts one question less.
-    let m = paste(
-        &app,
-        &t,
-        "Bees Analysis Worksheet 2",
-        &sample_with_boxes("FAKE_TPL_FRAME_AS_ITEM"),
-    )
-    .await;
+    let m = app
+        .paste_id(
+            &t,
+            "Bees Analysis Worksheet 2",
+            &sample_with_boxes("FAKE_TPL_FRAME_AS_ITEM"),
+        )
+        .await;
     let v = extract(&app, &t, m).await;
     let s = &v["content"]["sections"][0];
     assert_eq!(s["item_count"], 3, "{s}");
@@ -1565,7 +1514,7 @@ async fn each_box_prints_under_the_samples_heading_and_frames_are_never_numbered
         &app,
         &t,
         id,
-        &format!("{} FAKE_TPL_BAD_SHAPES_ALWAYS", passage()),
+        &format!("{} FAKE_TPL_BAD_SHAPES_ALWAYS", passage("")),
     )
     .await;
     let state = generate(&app, &t, ws).await;
@@ -1664,7 +1613,13 @@ async fn each_box_prints_under_the_samples_heading_and_frames_are_never_numbered
     assert_eq!(nos, (1..=12).collect::<Vec<u64>>());
 
     // Repaired by the second call: its boxes are used as written.
-    let ws = worksheet_from(&app, &t, id, &format!("{} FAKE_TPL_BAD_SHAPES", passage())).await;
+    let ws = worksheet_from(
+        &app,
+        &t,
+        id,
+        &format!("{} FAKE_TPL_BAD_SHAPES", passage("")),
+    )
+    .await;
     let state = generate(&app, &t, ws).await;
     let b = &blocks(&state)[1];
     let sc = b["scaffolds"].as_array().unwrap();
@@ -1694,7 +1649,7 @@ async fn a_template_read_before_supports_prints_directions_and_the_sharing_frame
         &app,
         &t,
         id,
-        &format!("{} FAKE_TPL_BAD_SHAPES_ALWAYS", passage()),
+        &format!("{} FAKE_TPL_BAD_SHAPES_ALWAYS", passage("")),
     )
     .await;
     let state = generate(&app, &t, ws).await;
@@ -1747,7 +1702,7 @@ async fn a_question_copied_from_an_objective_is_sent_back_and_then_dropped() {
     let with_objective = |marker: &'static str| {
         json!({
             "template_id": id,
-            "material": { "title": "Bees", "text": format!("{} {marker}", passage()) },
+            "material": { "title": "Bees", "text": format!("{} {marker}", passage("")) },
             "settings": { "content_objective": OBJECTIVE },
         })
     };
@@ -1865,7 +1820,7 @@ async fn one_sheet_uses_the_templates_name_for_the_genre() {
     c["style_notes"] = json!(["每段分析 informative writing 的特徵"]);
     let (s, v) = put_content(&app, &t, id, c).await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let ws = worksheet_from(&app, &t, id, &format!("{} FAKE_TPL_TERMS", passage())).await;
+    let ws = worksheet_from(&app, &t, id, &format!("{} FAKE_TPL_TERMS", passage(""))).await;
     let state = generate(&app, &t, ws).await;
     for b in blocks(&state) {
         let instructions = b["instructions"].as_str().unwrap();
@@ -1895,7 +1850,7 @@ async fn a_template_read_before_supports_gets_its_labelled_boxes() {
     let (s, v) = put_content(&app, &t, id, c).await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert!(v["content"]["sections"][0].get("supports").is_none());
-    let ws = worksheet_from(&app, &t, id, &passage()).await;
+    let ws = worksheet_from(&app, &t, id, &passage("")).await;
     generate(&app, &t, ws).await;
     let sheet = student_sheet(&app, &t, ws).await;
     for b in sheet["blocks"].as_array().unwrap() {

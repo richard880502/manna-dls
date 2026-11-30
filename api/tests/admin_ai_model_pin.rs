@@ -35,16 +35,17 @@ async fn run_session(app: &common::TestApp, t: &str, switch: impl FnOnce()) {
     assert_eq!(s, StatusCode::CREATED, "{session}");
     switch();
     let id = session["id"].as_i64().unwrap();
-    for _ in 0..2000 {
-        let (_, v) = app.get(&format!("/api/prep-sessions/{id}"), Some(t)).await;
-        let last = v["turns"].as_array().unwrap().last().unwrap().clone();
-        let p = &last["progress"];
-        if !p.is_null() && p["status"] != "running" && last["status"] != "running" {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-    }
-    panic!("the run did not finish");
+    app.poll_until(
+        &format!("/api/prep-sessions/{id}"),
+        t,
+        |v| {
+            let last = v["turns"].as_array().unwrap().last().unwrap();
+            let progress = &last["progress"];
+            !progress.is_null() && progress["status"] != "running" && last["status"] != "running"
+        },
+        "pinned model prep run",
+    )
+    .await;
 }
 
 #[tokio::test]

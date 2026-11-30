@@ -5,48 +5,22 @@
 #[macro_use]
 mod common;
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use axum::extract::State;
 use axum::http::StatusCode;
-use axum::routing::{get, post};
-use axum::{Json, Router};
 use manna_api::ai::pipeline::InteractionMeta;
 use manna_api::ai::LlmRequest;
 use manna_api::memory::{self, graph};
 use serde_json::{json, Value};
 
-const SERVICE: &str = "service-secret";
-const PROXY: &str = "http://manna-api:8081/api/internal/memory/v1";
+use common::db::count;
+use common::db::teacher_id;
+use common::memory::{configure_index, serve_sidecar, switch, SidecarStub};
+
 const LASTING: &str = "之後 ";
 
 // ------------------------------------------------------------------ helpers
-
-async fn switch(app: &common::TestApp, on: bool) {
-    let pi = app.pi_token().await;
-    let (s, v) = app
-        .put(
-            "/api/admin/memory-settings",
-            Some(&pi),
-            json!({"enabled":on}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-}
-
-async fn teacher_id(app: &common::TestApp, research_id: &str) -> i64 {
-    sqlx::query_scalar("SELECT id FROM teachers WHERE research_id=$1")
-        .bind(research_id)
-        .fetch_one(&app.db)
-        .await
-        .unwrap()
-}
-
-async fn count(app: &common::TestApp, sql: &str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(&app.db).await.unwrap()
-}
 
 async fn preview_raw(app: &common::TestApp, t: &str, text: &str) -> (StatusCode, Value) {
     // The habit sorting is a deterministic fixture, whatever model the index tests configure.
@@ -143,14 +117,20 @@ async fn candidates(app: &common::TestApp, t: &str, query: &str) -> Vec<Value> {
 }
 
 /// The background detection takes a moment: wait for the suggestion to appear.
-async fn wait_for_candidate(app: &common::TestApp, t: &str, query: &str) -> Value {
-    for _ in 0..200 {
-        if let Some(c) = candidates(app, t, query).await.into_iter().next() {
-            return c;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("no suggestion appeared for {query}");
+async fn suggested_candidate(app: &common::TestApp, t: &str, query: &str) -> Value {
+    let data = app
+        .poll_until(
+            &format!("/api/me/memories/candidates?{query}"),
+            t,
+            |v| {
+                v["candidates"]
+                    .as_array()
+                    .is_some_and(|rows| !rows.is_empty())
+            },
+            "memory suggestion",
+        )
+        .await;
+    data["candidates"][0].clone()
 }
 
 /// Waits until the detection that was started has finished (a verdict was logged).
@@ -197,7 +177,7 @@ async fn start_chat(app: &common::TestApp, t: &str, request: &str) -> Value {
 async fn a_free_form_habit_has_a_scope_history_and_closed_kinds_still_hold_one_value() {
     let app = test_app!();
     let t = app.teacher("T-FREE", "general").await;
-    let teacher = teacher_id(&app, "T-FREE").await;
+    let teacher = teacher_id(&app.db, "T-FREE").await;
     let sentence = "每份學習單最後附一題反思問題。";
     let c = preview(
         &app,
@@ -360,7 +340,7 @@ async fn one_time_requests_personal_information_and_bad_sentences_never_become_c
 async fn at_most_one_hundred_habits_are_active_and_a_replacement_still_fits() {
     let app = test_app!();
     let t = app.teacher("T-CAP", "general").await;
-    let teacher = teacher_id(&app, "T-CAP").await;
+    let teacher = teacher_id(&app.db, "T-CAP").await;
     for i in 0..100 {
         insert_custom(&app, teacher, &format!("第{i}條習慣的句子。"), "content").await;
     }
@@ -414,13 +394,13 @@ async fn at_most_one_hundred_habits_are_active_and_a_replacement_still_fits() {
 async fn a_lasting_preference_in_a_prep_message_becomes_a_suggestion_the_teacher_decides_on() {
     let app = test_app!();
     let t = app.teacher("T-TURN", "general").await;
-    let teacher = teacher_id(&app, "T-TURN").await;
+    let teacher = teacher_id(&app.db, "T-TURN").await;
     switch(&app, true).await;
     let typed = "之後題目都要附一題反思問題 自訂：每份學習單最後附一題反思問題。";
     let session = start_chat(&app, &t, typed).await;
     let sid = session["id"].as_i64().unwrap();
     let turn_id = session["turns"][0]["id"].as_i64().unwrap();
-    let c = wait_for_candidate(&app, &t, &format!("prep_session_id={sid}")).await;
+    let c = suggested_candidate(&app, &t, &format!("prep_session_id={sid}")).await;
     assert_eq!(c["statement"], "每份學習單最後附一題反思問題。");
     assert_eq!(c["kind"], "custom");
     assert_eq!(c["scope"], "content");
@@ -540,7 +520,7 @@ async fn dismissing_and_editing_a_suggestion_are_recorded_and_an_expired_one_can
     switch(&app, true).await;
     let session = start_chat(&app, &t, "之後 自訂：題目前面先放一小段情境短文。").await;
     let sid = session["id"].as_i64().unwrap();
-    let c = wait_for_candidate(&app, &t, &format!("prep_session_id={sid}")).await;
+    let c = suggested_candidate(&app, &t, &format!("prep_session_id={sid}")).await;
     // 不用
     let (s, v) = app
         .post(
@@ -593,7 +573,7 @@ async fn dismissing_and_editing_a_suggestion_are_recorded_and_an_expired_one_can
         "之後 自訂：每份學習單附上字彙表。 FAKE_SCOPE_scaffold",
     )
     .await;
-    let c = wait_for_candidate(
+    let c = suggested_candidate(
         &app,
         &t,
         &format!("prep_session_id={}", session["id"].as_i64().unwrap()),
@@ -630,7 +610,7 @@ async fn dismissing_and_editing_a_suggestion_are_recorded_and_an_expired_one_can
     )
     .await;
     let sid = session["id"].as_i64().unwrap();
-    let c = wait_for_candidate(&app, &t, &format!("prep_session_id={sid}")).await;
+    let c = suggested_candidate(&app, &t, &format!("prep_session_id={sid}")).await;
     sqlx::query("UPDATE memory_candidates SET created_at=now()-interval '16 minutes' WHERE id=$1")
         .bind(c["id"].as_i64().unwrap())
         .execute(&app.db)
@@ -749,18 +729,7 @@ async fn a_block_revision_instruction_can_offer_a_habit() {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let mut state = Value::Null;
-    for _ in 0..600 {
-        let (_, jobs) = app
-            .get(&format!("/api/worksheets/{id}/jobs"), Some(&t))
-            .await;
-        if jobs["running"] == false {
-            let (_, st) = app.get(&format!("/api/worksheets/{id}"), Some(&t)).await;
-            state = st;
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    let state = app.wait_worksheet(&t, id).await;
     let block = state["content"]["blocks"]
         .as_array()
         .unwrap()
@@ -779,18 +748,13 @@ async fn a_block_revision_instruction_can_offer_a_habit() {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{p}");
-    for _ in 0..200 {
-        let (_, p) = app
-            .get(
-                &format!("/api/worksheets/{id}/proposals/{}", p["id"]),
-                Some(&t),
-            )
-            .await;
-        if p["status"] != "running" {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    app.poll_until(
+        &format!("/api/worksheets/{id}/proposals/{}", p["id"]),
+        &t,
+        |v| v["status"] != "running",
+        "block proposal",
+    )
+    .await;
     assert_eq!(extractions(&app).await, 0);
     // A lasting instruction: a suggestion linked to the proposal, shown on the worksheet.
     let (s, p) = app
@@ -802,7 +766,7 @@ async fn a_block_revision_instruction_can_offer_a_habit() {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{p}");
-    let c = wait_for_candidate(&app, &t, &format!("worksheet_id={id}")).await;
+    let c = suggested_candidate(&app, &t, &format!("worksheet_id={id}")).await;
     assert_eq!(c["source"], "block_revise");
     assert_eq!(c["proposal_id"], p["id"]);
     assert_eq!(c["scope"], "scaffold");
@@ -846,7 +810,7 @@ fn embedding_app(c: &mut manna_api::config::Config) {
 async fn a_step_gets_the_closed_habits_and_the_free_form_ones_of_its_scope_ranked_by_relevance() {
     let app = test_app!(embedding_app);
     let t = app.teacher("T-SELECT", "general").await;
-    let teacher = teacher_id(&app, "T-SELECT").await;
+    let teacher = teacher_id(&app.db, "T-SELECT").await;
     switch(&app, true).await;
     let closed = confirm(&app, &t, &preview(&app, &t, "之後選擇題三個選項").await).await;
     let mut content = vec![];
@@ -971,7 +935,7 @@ async fn without_embeddings_the_most_recently_confirmed_free_form_habits_are_use
     let app = test_app!();
     let t = app.teacher("T-RECENT", "general").await;
     let _ = t;
-    let teacher = teacher_id(&app, "T-RECENT").await;
+    let teacher = teacher_id(&app.db, "T-RECENT").await;
     switch(&app, true).await;
     let mut ids = vec![];
     for i in 0..15 {
@@ -1003,7 +967,7 @@ async fn few_habits_are_all_injected_without_asking_an_embedding_model() {
     let app = test_app!(embedding_app);
     let teacher = {
         app.teacher("T-FEW", "general").await;
-        teacher_id(&app, "T-FEW").await
+        teacher_id(&app.db, "T-FEW").await
     };
     switch(&app, true).await;
     for i in 0..5 {
@@ -1041,62 +1005,6 @@ async fn few_habits_are_all_injected_without_asking_an_embedding_model() {
 
 // ------------------------------------------------------------------ the incremental index
 
-struct Sidecar {
-    bodies: Mutex<Vec<Value>>,
-    conflict_deltas: AtomicBool,
-}
-
-async fn serve(stub: Arc<Sidecar>) -> (String, tokio::task::JoinHandle<()>) {
-    let router = Router::new()
-        .route(
-            "/health",
-            get(|| async {
-                Json(json!({"ok":true,"api_version":memory::SIDECAR_API_VERSION,
-                    "graphiti_version":"0.99.0","policy_version":memory::POLICY_VERSION}))
-            }),
-        )
-        .route(
-            "/index",
-            post(
-                |State(s): State<Arc<Sidecar>>, Json(v): Json<Value>| async move {
-                    let delta = v["mode"] == "delta";
-                    s.bodies.lock().unwrap().push(v);
-                    if delta && s.conflict_deltas.load(Ordering::SeqCst) {
-                        return (
-                            StatusCode::CONFLICT,
-                            Json(json!({"detail":"group missing"})),
-                        );
-                    }
-                    (
-                        StatusCode::OK,
-                        Json(json!({"ok":true,"api_version":memory::SIDECAR_API_VERSION,
-                        "graphiti_version":"0.99.0","policy_version":memory::POLICY_VERSION})),
-                    )
-                },
-            ),
-        )
-        .route("/groups", get(|| async { Json(json!({"groups": []})) }))
-        .with_state(stub);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    (url, server)
-}
-
-fn configure_index(c: &mut manna_api::config::Config, url: &str) {
-    c.memory = graph::MemoryConfig {
-        url: Some(url.into()),
-        token: Some(SERVICE.into()),
-        proxy_url: Some(PROXY.into()),
-        health_ttl: Duration::ZERO,
-        warning: None,
-    };
-    c.ai_provider = manna_api::config::AiProviderKind::OpenAiCompatible;
-    c.openai_compat_base_url = Some("http://127.0.0.1:9/v1".into());
-    c.embedding.provider = manna_api::embedding::EmbeddingProviderKind::OpenAiCompatible;
-    c.embedding.base_url = Some("http://127.0.0.1:9/v1".into());
-}
-
 fn ids(v: &Value) -> Vec<i64> {
     v.as_array()
         .unwrap()
@@ -1107,15 +1015,12 @@ fn ids(v: &Value) -> Vec<i64> {
 
 #[tokio::test]
 async fn a_change_indexes_only_the_habits_it_touched_and_the_rebuild_indexes_everything() {
-    let stub = Arc::new(Sidecar {
-        bodies: Mutex::new(vec![]),
-        conflict_deltas: AtomicBool::new(false),
-    });
-    let (url, server) = serve(stub.clone()).await;
+    let stub = SidecarStub::new();
+    let (url, server) = serve_sidecar(stub.clone()).await;
     let app = test_app!(|c: &mut manna_api::config::Config| configure_index(c, &url));
     let t = app.teacher("T-DELTA", "general").await;
-    let teacher = teacher_id(&app, "T-DELTA").await;
-    let last = || stub.bodies.lock().unwrap().last().cloned().unwrap();
+    let teacher = teacher_id(&app.db, "T-DELTA").await;
+    let last = || stub.index_bodies.lock().unwrap().last().cloned().unwrap();
     let revision = |app: &common::TestApp| {
         let db = app.db.clone();
         async move {
@@ -1188,7 +1093,7 @@ async fn a_change_indexes_only_the_habits_it_touched_and_the_rebuild_indexes_eve
     removed.sort_unstable();
     assert_eq!(removed, vec![b, gone]);
     assert_eq!(revision(&app).await.0, revision(&app).await.1);
-    let sent = stub.bodies.lock().unwrap().len();
+    let sent = stub.index_bodies.lock().unwrap().len();
 
     // The full rebuild (PI): the whole active snapshot into a new group; the old one is queued
     // for deletion.
@@ -1199,7 +1104,7 @@ async fn a_change_indexes_only_the_habits_it_touched_and_the_rebuild_indexes_eve
     assert_eq!(s, StatusCode::OK, "{v}");
     assert!(graph::sync_one(&app.state).await.unwrap());
     let body = last();
-    assert_eq!(stub.bodies.lock().unwrap().len(), sent + 1);
+    assert_eq!(stub.index_bodies.lock().unwrap().len(), sent + 1);
     assert_eq!(body["mode"], "full");
     assert_ne!(body["group_id"], group.as_str());
     assert_eq!(ids(&body["memories"]), vec![b2]);
@@ -1243,14 +1148,11 @@ async fn a_change_indexes_only_the_habits_it_touched_and_the_rebuild_indexes_eve
 
 #[tokio::test]
 async fn many_queued_changes_are_applied_in_batches_without_publishing_early() {
-    let stub = Arc::new(Sidecar {
-        bodies: Mutex::new(vec![]),
-        conflict_deltas: AtomicBool::new(false),
-    });
-    let (url, server) = serve(stub.clone()).await;
+    let stub = SidecarStub::new();
+    let (url, server) = serve_sidecar(stub.clone()).await;
     let app = test_app!(|c: &mut manna_api::config::Config| configure_index(c, &url));
     let t = app.teacher("T-BATCH", "general").await;
-    let teacher = teacher_id(&app, "T-BATCH").await;
+    let teacher = teacher_id(&app.db, "T-BATCH").await;
     remember(&app, &t, "每份學習單最後附一題反思問題。").await;
     assert!(graph::sync_one(&app.state).await.unwrap());
     for i in 0..30 {
@@ -1278,7 +1180,7 @@ async fn many_queued_changes_are_applied_in_batches_without_publishing_early() {
         .await
         .unwrap();
     assert!(graph::sync_one(&app.state).await.unwrap());
-    let body = stub.bodies.lock().unwrap().last().cloned().unwrap();
+    let body = stub.index_bodies.lock().unwrap().last().cloned().unwrap();
     assert_eq!(body["mode"], "delta");
     assert_eq!(body["memories"].as_array().unwrap().len(), 25);
     let (rev, indexed): (i64, i64) =
@@ -1293,7 +1195,7 @@ async fn many_queued_changes_are_applied_in_batches_without_publishing_early() {
         5
     );
     assert!(graph::sync_one(&app.state).await.unwrap());
-    let body = stub.bodies.lock().unwrap().last().cloned().unwrap();
+    let body = stub.index_bodies.lock().unwrap().last().cloned().unwrap();
     assert_eq!(body["memories"].as_array().unwrap().len(), 5);
     let (rev, indexed): (i64, i64) =
         sqlx::query_as("SELECT revision, indexed_revision FROM memory_indexes WHERE teacher_id=$1")

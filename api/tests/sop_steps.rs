@@ -10,14 +10,9 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
-const P1: &str = "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”";
-const P2: &str = "Her neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.";
-const P3: &str = "In the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.";
-const P4: &str = "Today the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.";
-
-fn passage(marker: &str) -> String {
-    format!("{P1}\n\n{P2}\n\n{P3}\n\n{P4} {marker}")
-}
+use common::fixtures::{
+    passage, UMBRELLA_1 as P1, UMBRELLA_2 as P2, UMBRELLA_3 as P3, UMBRELLA_4 as P4,
+};
 
 fn objectives() -> Value {
     json!([

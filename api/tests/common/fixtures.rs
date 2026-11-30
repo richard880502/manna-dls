@@ -1,0 +1,191 @@
+use std::io::{Cursor, Write};
+
+use axum::http::StatusCode;
+use serde_json::{json, Value};
+
+use super::TestApp;
+
+pub const UMBRELLA_1: &str = "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”";
+pub const UMBRELLA_2: &str = "Her neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.";
+pub const UMBRELLA_3: &str = "In the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.";
+pub const UMBRELLA_4: &str = "Today the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.";
+
+pub const UMBRELLA: [&str; 4] = [UMBRELLA_1, UMBRELLA_2, UMBRELLA_3, UMBRELLA_4];
+
+pub fn passage(marker: &str) -> String {
+    let mut text = UMBRELLA.join("\n\n");
+    if !marker.is_empty() {
+        text.push(' ');
+        text.push_str(marker);
+    }
+    text
+}
+
+pub fn png_signature(extra: usize) -> Vec<u8> {
+    let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+    bytes.resize(bytes.len() + extra, 0);
+    bytes
+}
+
+/// A real PNG of the given size (a gradient: nothing to read, the fake does not look).
+pub fn png(width: u32, height: u32) -> Vec<u8> {
+    let image = image::RgbImage::from_fn(width, height, |x, y| {
+        image::Rgb([(x % 251) as u8, (y % 241) as u8, ((x + y) % 239) as u8])
+    });
+    let mut out = Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(image)
+        .write_to(&mut out, image::ImageFormat::Png)
+        .unwrap();
+    out.into_inner()
+}
+
+/// A minimal DOCX: a zip with `word/document.xml` holding the given paragraphs.
+pub fn docx(paragraphs: &[&str]) -> Vec<u8> {
+    let body: String = paragraphs
+        .iter()
+        .map(|p| {
+            let escaped = p.replace('&', "&amp;").replace('<', "&lt;");
+            format!("<w:p><w:r><w:t xml:space=\"preserve\">{escaped}</w:t></w:r></w:p>")
+        })
+        .collect();
+    let document = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\
+         <w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">\
+         <w:body>{body}</w:body></w:document>"
+    );
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    zip.start_file("[Content_Types].xml", options).unwrap();
+    zip.write_all(b"<?xml version=\"1.0\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"/>")
+        .unwrap();
+    zip.start_file("word/document.xml", options).unwrap();
+    zip.write_all(document.as_bytes()).unwrap();
+    zip.finish().unwrap().into_inner()
+}
+
+/// A minimal text PDF: one page per entry, each a list of paragraphs, each a list of lines
+/// (Helvetica 12pt; a blank line's worth of space between paragraphs). An empty page has no
+/// text operators at all, like a scanned page.
+pub fn pdf(pages: &[Vec<Vec<&str>>]) -> Vec<u8> {
+    let mut objects: Vec<String> = Vec::new();
+    let page_count = pages.len();
+    // 1: catalog, 2: pages, 3: font, then (page, content) pairs.
+    let kids: Vec<String> = (0..page_count)
+        .map(|i| format!("{} 0 R", 4 + i * 2))
+        .collect();
+    objects.push("<< /Type /Catalog /Pages 2 0 R >>".into());
+    objects.push(format!(
+        "<< /Type /Pages /Kids [{}] /Count {page_count} >>",
+        kids.join(" ")
+    ));
+    objects.push(
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".into(),
+    );
+    for (i, page) in pages.iter().enumerate() {
+        let mut stream = String::new();
+        if !page.is_empty() {
+            stream.push_str("BT\n/F1 12 Tf\n14 TL\n72 720 Td\n");
+            for (n, paragraph) in page.iter().enumerate() {
+                if n > 0 {
+                    stream.push_str("0 -28 Td\n");
+                }
+                for (k, line) in paragraph.iter().enumerate() {
+                    let escaped = line
+                        .replace('\\', "\\\\")
+                        .replace('(', "\\(")
+                        .replace(')', "\\)");
+                    if k > 0 {
+                        stream.push_str("T*\n");
+                    }
+                    stream.push_str(&format!("({escaped}) Tj\n"));
+                }
+            }
+            stream.push_str("ET\n");
+        }
+        objects.push(format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+             /Resources << /Font << /F1 3 0 R >> >> /Contents {} 0 R >>",
+            5 + i * 2
+        ));
+        objects.push(format!(
+            "<< /Length {} >>\nstream\n{stream}endstream",
+            stream.len()
+        ));
+    }
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, object) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{object}\nendobj\n", i + 1).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+    );
+    for offset in offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+/// A page with a single paragraph of lines, or with no text at all.
+pub fn pdf_lines(pages: &[Vec<&str>]) -> Vec<u8> {
+    let paragraphs: Vec<_> = pages
+        .iter()
+        .map(|lines| {
+            if lines.is_empty() {
+                vec![]
+            } else {
+                vec![lines.clone()]
+            }
+        })
+        .collect();
+    pdf(&paragraphs)
+}
+
+impl TestApp {
+    pub async fn paste(&self, token: &str, title: &str, text: &str) -> Value {
+        self.paste_with_note(token, title, text, "").await
+    }
+
+    pub async fn paste_with_note(&self, token: &str, title: &str, text: &str, note: &str) -> Value {
+        let (status, body) = self
+            .post(
+                "/api/materials",
+                Some(token),
+                json!({"kind": "text", "title": title, "text": text, "source_note": note}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body
+    }
+
+    pub async fn paste_id(&self, token: &str, title: &str, text: &str) -> i64 {
+        self.paste(token, title, text).await["id"]
+            .as_i64()
+            .expect("pasted material id")
+    }
+
+    pub async fn session_with_worksheet(&self, token: &str) -> i64 {
+        let (status, body) = self.post(
+            "/api/prep-sessions",
+            Some(token),
+            json!({"kind": "worksheet", "material": {"title": "The Umbrella Stand", "text": passage("")}}),
+        ).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let id = body["id"].as_i64().expect("prep session id");
+        let session = self.wait_session(token, id).await;
+        let worksheet = session["turns"][0]["worksheet"]["id"]
+            .as_i64()
+            .expect("the worksheet was made");
+        self.wait_images(token, worksheet).await;
+        worksheet
+    }
+}

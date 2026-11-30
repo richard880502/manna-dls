@@ -16,15 +16,9 @@ use manna_api::queue::{self, NewJob};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 
-const LEASE: Duration = Duration::from_secs(90);
+use common::db::teacher_id;
 
-async fn teacher_id(db: &PgPool, research_id: &str) -> i64 {
-    sqlx::query_scalar("SELECT id FROM teachers WHERE research_id = $1")
-        .bind(research_id)
-        .fetch_one(db)
-        .await
-        .unwrap()
-}
+const LEASE: Duration = Duration::from_secs(90);
 
 async fn pi_id(db: &PgPool) -> i64 {
     sqlx::query_scalar("SELECT id FROM teachers WHERE role = 'pi' LIMIT 1")
