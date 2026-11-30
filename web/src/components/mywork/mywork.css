@@ -139,7 +139,7 @@
 
 /* The type, on the window's lower corner: the first thing that tells two works of one name apart.
  * It sits on the sheet in the same place whether the window shows a page or its first lines. */
-.mywork-tag.work-thumb-tag {
+.work-thumb-tag {
   position: absolute;
   bottom: var(--space-xs);
   left: var(--space-xs);

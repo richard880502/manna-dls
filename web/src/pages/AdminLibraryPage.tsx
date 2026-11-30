@@ -5,7 +5,6 @@ import { TemplatesTab } from "../components/adminLibrary/TemplatesTab";
 import { LeaveConfirm, useLeaveGuard } from "../components/LeaveGuard";
 import { useApp } from "../context/AppContext";
 import { can } from "../lib/permissions";
-import "../components/adminLibrary/adminLibrary.css";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 
 type Tab = "materials" | "templates";

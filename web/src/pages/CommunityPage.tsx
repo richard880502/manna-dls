@@ -6,7 +6,6 @@ import { COMMUNITY_TABS, type CommunityTab } from "../components/community/label
 import { MineTab } from "../components/community/MineTab";
 import { Tabs } from "../components/library/Tabs";
 import { useApp } from "../context/AppContext";
-import "../styles/community.css";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 
 const tabFromParam = (value: string | null): CommunityTab =>

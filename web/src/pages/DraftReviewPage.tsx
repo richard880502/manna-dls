@@ -24,7 +24,6 @@ import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useWorksheetActivity } from "../lib/useWorksheetActivity";
 import { usePoll } from "../lib/usePoll";
 import { formatDateTime } from "../lib/worksheet";
-import "../styles/draftReview.css";
 
 function OpenForm() {
   useWorksheetActivity();

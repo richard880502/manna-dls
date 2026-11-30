@@ -227,7 +227,7 @@
 }
 
 /* ---------------------------------------------------------------- the preview */
-.dialog.is-large.com-dialog {
+.dialog.com-dialog {
   width: min(90rem, 100%);
   height: min(100%, 64rem);
 }
