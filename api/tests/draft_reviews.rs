@@ -81,6 +81,20 @@ async fn a_teacher_can_review_record_decisions_edit_recheck_and_convert() {
     assert_eq!(item(checked, "3")["rating"], "met");
     assert_eq!(item(checked, "5")["rating"], "not_seen");
     assert_eq!(item(checked, "5")["evidence"], json!([]));
+    // Where to make the change, apart from the evidence: in a block, or a new block beside one.
+    assert_eq!(
+        item(checked, "1-2")["fix_at"],
+        json!({ "block": "A", "place": "before" })
+    );
+    assert_eq!(
+        item(checked, "4")["fix_at"],
+        json!({ "block": "A", "place": "in" })
+    );
+    assert_eq!(item(checked, "3")["fix_at"], Value::Null);
+    assert_eq!(
+        item(checked, "5")["fix_at"],
+        json!({ "block": "B", "place": "after" })
+    );
     for id in ["10", "18", "25", "26"] {
         assert_eq!(item(&detail, id)["scope"], "classroom");
         assert!(checked["items"]
@@ -175,6 +189,25 @@ async fn a_teacher_can_review_record_decisions_edit_recheck_and_convert() {
     assert_eq!(before["blocks"], detail["blocks"]);
     assert_eq!(before["decisions"].as_array().unwrap().len(), 3);
     assert_eq!(before["decisions"][1]["reason"], "課堂會另外提供圖片。");
+    // A check finished before fix_at existed still opens, without positions.
+    sqlx::query(
+        "UPDATE draft_review_checks
+            SET items = (SELECT jsonb_agg(item - 'fix_at') FROM jsonb_array_elements(items) item)
+          WHERE id = $1",
+    )
+    .bind(first)
+    .execute(&app.db)
+    .await
+    .unwrap();
+    let (status, old) = app
+        .get(
+            &format!("{path}?version_no=1&check_id={first}"),
+            Some(&teacher),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{old}");
+    assert_eq!(item(&old["check"], "1-2")["fix_at"], Value::Null);
+    assert_eq!(item(&old["check"], "1-2")["rating"], "partial");
 
     let (status, converted) = app
         .post(
