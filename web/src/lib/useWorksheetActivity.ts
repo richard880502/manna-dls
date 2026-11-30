@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { api } from "../api/client";
-import { WORKSHEET_ACTIVITY_RECORDED } from "../api/homeStats";
+export const WORKSHEET_ACTIVITY_RECORDED = "manna:worksheet-activity-recorded";
 import { loadToken } from "./storage";
 
 const IDLE_MS = 60_000;

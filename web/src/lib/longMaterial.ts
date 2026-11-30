@@ -1,9 +1,7 @@
 import { DRAFT_PREFIX, ORIGIN_PREFIX, readJson, writeJson } from "./storage";
 // 長課文與「回上一步」: the words and small rules shared by the home page, the conversation page
 // and the worksheet page when a material is long or generation fails because of it.
-import type { PrepSession } from "../api/types";
-import type { MaterialChoice } from "../components/material/MaterialChooser";
-import type { Sample } from "../components/template/SampleChooser";
+import type { MaterialChoice, PrepSession, Sample } from "../api/types";
 import { TOOL_CHIP, type HomeTool, type Tool } from "./create";
 
 /** A material with more paragraphs than this is longer than one lesson: the notice shows. */

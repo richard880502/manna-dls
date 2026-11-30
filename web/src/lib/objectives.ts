@@ -4,10 +4,10 @@
 import type {
   DecisionRequest,
   WsObjective,
-  ObjectiveCategory,
+  LanguageCategory,
   ObjectiveDraft,
   ObjectiveDraftResult,
-  ObjectiveType,
+  ObjectiveKind,
 } from "../api/types";
 
 export const OBJECTIVE_MAX = 300;
@@ -34,10 +34,15 @@ export function printedObjective(line: string): string {
   return I_CAN_LEAD.exec(line)?.[1] ?? line;
 }
 
-export const OBJECTIVE_KIND_LABEL: Record<ObjectiveType, string> = { content: "內容目標", language: "語言目標" };
+export const OBJECTIVE_KIND_LABEL: Record<ObjectiveKind, string> = { content: "內容目標", language: "語言目標" };
+export const OBJECTIVE_KIND_HINT: Record<ObjectiveKind, string> = {
+  content: "學生要理解或完成什麼",
+  language: "為了做到，需要用什麼語言",
+};
+export const OBJECTIVE_KINDS: readonly ObjectiveKind[] = ["content", "language"];
 
 /** R2's four kinds, in Manna's order (a learning strategy first). */
-export const CATEGORY_LABEL: Record<ObjectiveCategory, string> = {
+export const LANGUAGE_CATEGORY_LABEL: Record<LanguageCategory, string> = {
   strategy: "學習策略",
   function: "語言功能",
   structure: "語言結構或文法",
@@ -61,7 +66,7 @@ export const DRAFTS_CONTENT_READY_LINE = "Manna 擬了內容目標，看一下�
 export const useDrafts = (n: number, fill: boolean) => `用勾選的 ${n} 個目標${fill ? "" : "產生"}`;
 export const NOTHING_CHECKED = "還沒勾選任何目標。勾一個，或按「不用目標」。";
 export const NOTHING_CHECKED_GENERATE = "還沒勾選任何目標。勾一個，或按「不用目標，直接產生」。";
-export const useCheckboxLabel = (kind: ObjectiveType, code: string) => `使用 ${OBJECTIVE_KIND_LABEL[kind]} ${code}`;
+export const useCheckboxLabel = (kind: ObjectiveKind, code: string) => `使用 ${OBJECTIVE_KIND_LABEL[kind]} ${code}`;
 export const REDRAW_UNCHECKED = "換掉沒勾的";
 export const REDRAW_FAILED = "這次沒有換成，目標維持原樣。你可以再試一次，或自己改。";
 export const SKIP_DRAFTS = "不用目標，直接產生";
@@ -123,7 +128,7 @@ export function fieldsFrom(
   choices: Record<number, DraftChoice>,
   unchecked: ReadonlySet<number> = new Set(),
 ): { content: string; language: string } {
-  const lines = (kind: ObjectiveType) =>
+  const lines = (kind: ObjectiveKind) =>
     drafts
       .filter((d) => d.kind === kind && !unchecked.has(d.index))
       .map((d) => finalText(d, choices[d.index]))
@@ -165,7 +170,7 @@ export const isFromFields = (o: WsObjective) => o.id.startsWith("teacher-");
 
 /** The objectives of the two fields as a worksheet keeps them (the server's `teacher-c1`, `teacher-l1` …). */
 export function fieldObjectives(content: string | null | undefined, language: string | null | undefined): WsObjective[] {
-  const group = (field: string | null | undefined, type: ObjectiveType, code: string): WsObjective[] =>
+  const group = (field: string | null | undefined, type: ObjectiveKind, code: string): WsObjective[] =>
     objectiveLines(field ?? "").map((line, i) => ({
       id: `teacher-${code}${i + 1}`,
       type,
@@ -227,7 +232,7 @@ export function mergeRedraw(
 ): { drafts: ObjectiveDraft[]; fresh: Record<number, number> } {
   const norm = (t: string) => t.trim().toLowerCase();
   const keptLines = new Set(current.filter((d) => !redraw.has(d.index)).map((d) => norm(d.text)));
-  const pool: Record<ObjectiveType, ObjectiveDraft[]> = { content: [], language: [] };
+  const pool: Record<ObjectiveKind, ObjectiveDraft[]> = { content: [], language: [] };
   for (const d of incoming) if (!keptLines.has(norm(d.text))) pool[d.kind].push(d);
   let next = Math.max(-1, ...current.map((d) => d.index)) + 1;
   const drafts: ObjectiveDraft[] = [];
@@ -252,7 +257,7 @@ export function mergeRedraw(
  * (G2); the generators work with either field.
  */
 export function checkedSetNote(drafts: ObjectiveDraft[], checked: ObjectiveDraft[]): string | null {
-  const has = (list: ObjectiveDraft[], kind: ObjectiveType) => list.some((d) => d.kind === kind);
+  const has = (list: ObjectiveDraft[], kind: ObjectiveKind) => list.some((d) => d.kind === kind);
   if (checked.length === 0) return null;
   if (!has(checked, "content") && has(drafts, "content"))
     return "只勾了語言目標。SIOP 建議內容目標與語言目標各寫一個以上：語言目標是用來幫學生達成內容目標的。";

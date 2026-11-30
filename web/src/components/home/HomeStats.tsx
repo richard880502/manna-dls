@@ -1,7 +1,8 @@
 import { useEffect, useId, useState } from "react";
 import { api } from "../../api/client";
-import { WORKSHEET_ACTIVITY_RECORDED, type HomeStats as Stats, type HomeStatsPeriod } from "../../api/homeStats";
-import { DRAFT_REVIEW_TITLE } from "../../api/draftReviews";
+import type { HomeStats as Stats, HomeStatsPeriod } from "../../api/homeStats";
+import { WORKSHEET_ACTIVITY_RECORDED } from "../../lib/useWorksheetActivity";
+import { DRAFT_REVIEW_TITLE } from "../../lib/draftReview";
 import { TOOL_NAME } from "../../lib/create";
 import { KIND_LABEL } from "../../lib/prep";
 import { ErrorText, Loading } from "../common";

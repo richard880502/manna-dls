@@ -39,6 +39,8 @@ export const OUTPUT_LABEL: Record<WsOutput, string> = {
   comprehension: "閱讀理解題",
   tiered: "差異化學習單",
 };
+
+export const isOutput = (output: string): output is WsOutput => Object.hasOwn(OUTPUT_LABEL, output);
 export const OUTPUTS: readonly WsOutput[] = ["worksheet", "comprehension", "tiered"];
 
 export const outputOf = (settings: Pick<WorksheetSettings, "output"> | null | undefined): WsOutput =>
