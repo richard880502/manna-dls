@@ -1,3 +1,4 @@
+import { useNow } from "../../lib/useNow";
 import { useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import type { ExitKind, WorksheetSettings, WorksheetState, WsJob, WsLevel, WsOutput } from "../../api/types";
@@ -68,11 +69,7 @@ const OPTIONS_OBJECTIVES_HINT = "選填，一行一項，各寫一項就好。Ma
 
 /** What each step of a run is doing; the teacher can leave and come back. */
 export function ProgressPanel({ jobs }: { jobs: WsJob[] }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+  const [now] = useNow(true);
   const started = jobs
     .map((j) => (j.started_at ? new Date(j.started_at).getTime() : NaN))
     .filter((t) => !Number.isNaN(t))

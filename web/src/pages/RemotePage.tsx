@@ -1,3 +1,5 @@
+import { REMOTE_KEY, readJson, writeJson, writeStored } from "../lib/storage";
+import { usePoll } from "../lib/usePoll";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ApiError, errorMessage, remoteApi } from "../api/client";
 import type { DeviceType, RecordOp, RemoteRun } from "../api/types";
@@ -8,7 +10,6 @@ import { detectDeviceType, useRecordSync } from "../lib/recordQueue";
 import { useTapper } from "../lib/useTapper";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 
-const REMOTE_KEY = "manna_dls_remote";
 const REMOTE_POLL_MS = 30_000;
 
 export interface RemoteSession {
@@ -21,27 +22,17 @@ export interface RemoteSession {
 let memorySession: RemoteSession | null = null;
 
 export function loadRemoteSession(): RemoteSession | null {
-  try {
-    const raw = window.localStorage.getItem(REMOTE_KEY);
-    if (!raw) return memorySession;
-    const s = JSON.parse(raw) as Partial<RemoteSession>;
-    if (typeof s.token === "string" && typeof s.run_id === "number") {
-      return { token: s.token, run_id: s.run_id, lesson_title: s.lesson_title ?? "" };
-    }
-    return null;
-  } catch {
-    return memorySession;
-  }
+  const value = readJson(REMOTE_KEY, "local", memorySession);
+  if (!value || typeof value !== "object") return null;
+  const session = value as Partial<RemoteSession>;
+  return typeof session.token === "string" && typeof session.run_id === "number"
+    ? { token: session.token, run_id: session.run_id, lesson_title: session.lesson_title ?? "" }
+    : null;
 }
 
-function saveRemoteSession(s: RemoteSession | null): void {
-  try {
-    if (s) window.localStorage.setItem(REMOTE_KEY, JSON.stringify(s));
-    else window.localStorage.removeItem(REMOTE_KEY);
-    memorySession = null;
-  } catch {
-    memorySession = s;
-  }
+function saveRemoteSession(session: RemoteSession | null): void {
+  const saved = session === null ? writeStored(REMOTE_KEY, null) : writeJson(REMOTE_KEY, session);
+  memorySession = saved ? null : session;
 }
 
 /** Reads `#pair=<code>` from the QR link. */
@@ -89,24 +80,20 @@ function RemoteConsole({
   const tapper = useTapper(sync, state.events, deviceType);
   const [run, setRun] = useState<RemoteRun | null>(null);
 
-  const refresh = useCallback(() => {
+  usePoll(true, async (signal) => {
     const stamp = sync.nextStamp();
-    return remoteApi
-      .getRun(session.token)
-      .then((r) => {
-        setRun(r);
-        sync.setServerEvents(r.events, r.ended_at, stamp);
-      })
-      .catch((err: unknown) => {
-        if (err instanceof ApiError && err.status === 401) onExpired(err.message);
-      });
-  }, [session.token, sync, onExpired]);
-
-  useEffect(() => {
-    void refresh();
-    const id = setInterval(() => void refresh(), REMOTE_POLL_MS);
-    return () => clearInterval(id);
-  }, [refresh]);
+    try {
+      const next = await remoteApi.getRun(session.token);
+      if (signal.aborted) return false;
+      setRun(next);
+      sync.setServerEvents(next.events, next.ended_at, stamp);
+    } catch (err) {
+      if (!signal.aborted && err instanceof ApiError && err.status === 401) {
+        onExpired(err.message);
+        return false;
+      }
+    }
+  }, REMOTE_POLL_MS, { immediate: true, scope: session.token });
 
   const ended = (state.endedAt ?? run?.ended_at ?? null) !== null;
 

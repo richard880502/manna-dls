@@ -69,6 +69,8 @@ interface PlanSuggestion {
 interface PlanSuggestOutput { kb_empty: boolean; suggestions: PlanSuggestion[]; }  // kb_empty=true 時 suggestions 為空，前端顯示「知識庫查無」
 ```
 
+`/api/core/assist`、`/api/lessons/:id/suggestions`、`/api/units/:id/material-focuses` 每次請求最多呼叫模型兩次：輸出沒通過檢查、模型拒答、輸出讀不懂，或寫到 `max_tokens`（記成 `blocked`，`output` 留下失控的摘錄，見「輸出失控」）時重新產生一次；第 2 次是另一筆 `ai_interactions`（`attempt = 2`，`retry_of` 指向第 1 筆）。逾時與供應商錯誤不重試。每一筆都記 token 用量與自動重試的次數（`usage.transport_retries`，成功與失敗的呼叫都記）。
+
 ## 端點
 
 ### 公開
@@ -3648,7 +3650,7 @@ interface RunProgress {
 
 ## 測試用假模型
 
-教材文字裡放 `FAKE_PACED`：每一次呼叫先等 400 ms（在 `ai::execution::attempt`），測試可以一步一步看到進度（`api/tests/progress.rs`）。
+教材文字裡放 `FAKE_PACED`：每一次呼叫先等 400 ms（在 `ai::execution::call_recorded`），測試可以一步一步看到進度（`api/tests/progress.rs`）。
 
 # AI 工作佇列
 

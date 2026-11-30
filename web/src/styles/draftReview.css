@@ -1,8 +1,6 @@
 .draft-review-page {
   display: grid;
   gap: var(--space-lg);
-  max-width: 74rem;
-  margin: var(--space-md) auto var(--space-xl);
 }
 
 .draft-review-page header p {
@@ -33,8 +31,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-sm);
-  padding: 0;
-  border: 0;
 }
 
 .draft-review-method legend {
@@ -53,8 +49,6 @@
 .draft-review-results,
 .draft-review-evidence {
   list-style: none;
-  padding: 0;
-  margin: 0;
 }
 
 .draft-review-blocks > li,
@@ -79,25 +73,6 @@
 .draft-review-block-text mark {
   background: var(--color-accent-wash-2);
   color: inherit;
-}
-
-.draft-review-setup textarea,
-.draft-review-blocks textarea {
-  width: 100%;
-  resize: vertical;
-}
-
-.draft-review-rating {
-  flex-shrink: 0;
-  padding: var(--space-3xs) var(--space-xs);
-  border-radius: var(--radius-control);
-  background: var(--color-paper-2);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-strong);
-}
-
-.draft-review-rating[data-rating="met"] {
-  background: var(--color-accent-wash);
 }
 
 .draft-review-evidence blockquote {

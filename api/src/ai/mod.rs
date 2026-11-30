@@ -10,6 +10,7 @@ pub mod chat;
 pub(crate) mod execution;
 pub mod fake;
 pub mod guard;
+pub mod interactions;
 pub mod openai;
 pub mod pipeline;
 pub mod schemas;
@@ -76,12 +77,85 @@ pub struct LlmRequest {
     pub images: Vec<LlmImage>,
 }
 
+impl LlmRequest {
+    /// A first attempt with no token limit, no temperature and no pictures; the setters below
+    /// add what a call needs.
+    pub fn new(
+        system: impl Into<String>,
+        user: impl Into<String>,
+        schema_name: &'static str,
+        schema: Value,
+        fake_context: Value,
+    ) -> Self {
+        Self {
+            system: system.into(),
+            user: user.into(),
+            schema_name,
+            schema,
+            fake_context,
+            attempt: 1,
+            max_tokens: None,
+            temperature: None,
+            images: Vec::new(),
+        }
+    }
+
+    /// 1 for the first call, 2 for the single regeneration.
+    pub fn attempt(mut self, attempt: i32) -> Self {
+        self.attempt = attempt;
+        self
+    }
+
+    pub fn max_tokens(mut self, max_tokens: u32) -> Self {
+        self.max_tokens = Some(max_tokens);
+        self
+    }
+
+    pub fn temperature(mut self, temperature: f32) -> Self {
+        self.temperature = Some(temperature);
+        self
+    }
+
+    pub fn images(mut self, images: Vec<LlmImage>) -> Self {
+        self.images = images;
+        self
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct LlmResponse {
     pub json: Value,
     /// Model id echoed by the provider (`response.model`).
     pub model_version: String,
-    pub usage: Option<chat::Usage>,
+    pub usage: Option<Usage>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Usage {
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
+    /// `usage.input_tokens_details.cached_tokens`: the prompt tokens served from OpenAI's
+    /// automatic prompt cache.
+    pub cached_tokens: u64,
+    /// `usage.output_tokens_details.reasoning_tokens` (already part of `completion_tokens`).
+    pub reasoning_tokens: u64,
+    /// How many times the guard repeated the call (429 or 5xx) before it ended.
+    pub transport_retries: u64,
+}
+
+impl Usage {
+    pub fn to_json(self) -> Value {
+        let mut v = serde_json::json!({
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+            "cached_tokens": self.cached_tokens,
+            "reasoning_tokens": self.reasoning_tokens,
+        });
+        if self.transport_retries > 0 {
+            v["transport_retries"] = serde_json::json!(self.transport_retries);
+        }
+        v
+    }
 }
 
 #[derive(Debug, Clone, thiserror::Error, PartialEq)]
@@ -196,9 +270,51 @@ pub(crate) fn http_error(status: u16, body: &str, retry_after: Option<Duration>)
                 ProviderError::RateLimited { retry_after, body }
             }
         }
-        500 | 502 | 503 => ProviderError::Overloaded { status, body },
+        // 529: Anthropic's "overloaded".
+        500 | 502 | 503 | 529 => ProviderError::Overloaded { status, body },
         _ => ProviderError::Http { status, body },
     }
+}
+
+/// Posts `body` as JSON to `url` (with a bearer key and extra headers) and returns the body of a
+/// 2xx answer. Any other status is classified with [`http_error`], with the provider's
+/// `retry-after` hint, so the guard repeats and cools down the same way for every provider.
+pub(crate) async fn post_json(
+    http: &reqwest::Client,
+    url: &str,
+    bearer: Option<&str>,
+    headers: &[(&str, &str)],
+    body: &Value,
+) -> Result<String, ProviderError> {
+    let mut rb = http.post(url).json(body);
+    if let Some(key) = bearer {
+        rb = rb.bearer_auth(key);
+    }
+    for (name, value) in headers {
+        rb = rb.header(*name, *value);
+    }
+    let resp = rb.send().await.map_err(ProviderError::from_reqwest)?;
+    let status = resp.status().as_u16();
+    let delay = retry_after(resp.headers());
+    let text = resp.text().await.map_err(ProviderError::from_reqwest)?;
+    if !(200..300).contains(&status) {
+        return Err(http_error(status, &text, delay));
+    }
+    Ok(text)
+}
+
+/// The JSON a model wrote (structured output), without the NUL characters PostgreSQL refuses.
+pub(crate) fn parse_json_output(text: &str) -> Result<Value, ProviderError> {
+    let mut json: Value = serde_json::from_str(text.trim()).map_err(|e| {
+        ProviderError::InvalidOutput(format!(
+            "output is not valid JSON: {e}; raw: {}",
+            clip(text, 4000)
+        ))
+    })?;
+    // A NUL character (`\u0000`) is valid JSON but PostgreSQL refuses it in JSONB and text, which
+    // failed a whole worksheet run (gpt-5.6-sol, 2026-11-19). It never carries meaning: drop it.
+    strip_nul(&mut json);
+    Ok(json)
 }
 
 /// What a failed call means to the teacher (the rest of the errors read as "unavailable").
@@ -669,18 +785,44 @@ impl ActiveAi {
         self.kind.as_str()
     }
 
+    /// Where a chat completions body for this snapshot goes, for a caller that writes its own
+    /// body (the Graphiti forwarder): OpenAI's own API, whose reasoning models take the effort,
+    /// or the OpenAI-compatible server. `None` for the other providers, or when the server is not
+    /// set.
+    pub fn chat_completions_target(&self) -> Option<ChatCompletionsTarget<'_>> {
+        let e = &self.endpoints;
+        match self.kind {
+            AiProviderKind::OpenAi => Some(ChatCompletionsTarget {
+                base_url: &e.openai_platform_url,
+                api_key: e.openai_platform_key.as_deref(),
+                reasoning: Some(&self.effort),
+            }),
+            AiProviderKind::OpenAiCompatible => {
+                e.openai_base_url
+                    .as_deref()
+                    .map(|base_url| ChatCompletionsTarget {
+                        base_url,
+                        api_key: e.openai_api_key.as_deref(),
+                        reasoning: None,
+                    })
+            }
+            _ => None,
+        }
+    }
+
+    /// The fake provider's configured latency (`FAKE_LATENCY_MS`): a call stays in flight that
+    /// long. The markers that slow a single call (`FAKE_SLOW`, `FAKE_PACED`) are read by
+    /// [`execution::call_recorded`].
+    async fn fake_delay(&self) {
+        if !self.fake_latency.is_zero() {
+            tokio::time::sleep(self.fake_latency).await;
+        }
+    }
+
     /// One call to the provider of this snapshot, bounded by its timeout. Never retries on
     /// another model. The guard's repeats are stored in the response's `usage`.
     pub async fn complete(&self, req: &LlmRequest) -> Result<LlmResponse, ProviderError> {
-        let (result, retries) = self.complete_counted(req).await;
-        result.map(|mut resp| {
-            if retries > 0 {
-                resp.usage
-                    .get_or_insert_with(Default::default)
-                    .transport_retries = u64::from(retries);
-            }
-            resp
-        })
+        with_retries(self.complete_counted(req).await)
     }
 
     /// [`ActiveAi::complete`], also returning how many times the guard repeated the call (so a
@@ -695,9 +837,7 @@ impl ActiveAi {
                 match self.kind {
                     AiProviderKind::None => Err(ProviderError::Disabled),
                     AiProviderKind::Fake => {
-                        if !self.fake_latency.is_zero() {
-                            tokio::time::sleep(self.fake_latency).await;
-                        }
+                        self.fake_delay().await;
                         fake::complete(req, &self.model)
                     }
                     AiProviderKind::Anthropic => {
@@ -733,25 +873,58 @@ impl ActiveAi {
     }
 }
 
+/// See [`ActiveAi::chat_completions_target`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChatCompletionsTarget<'a> {
+    /// The base URL (`…/v1`) the `chat/completions` path is added to.
+    pub base_url: &'a str,
+    pub api_key: Option<&'a str>,
+    /// The reasoning effort of OpenAI's own API (`None`: an OpenAI-compatible server).
+    pub reasoning: Option<&'a str>,
+}
+
+/// A response that reports token usage, so the guard's repeats can be added to it.
+trait CountsUsage {
+    fn usage_mut(&mut self) -> &mut Option<Usage>;
+}
+
+impl CountsUsage for LlmResponse {
+    fn usage_mut(&mut self) -> &mut Option<Usage> {
+        &mut self.usage
+    }
+}
+
+impl CountsUsage for chat::ChatResponse {
+    fn usage_mut(&mut self) -> &mut Option<Usage> {
+        &mut self.usage
+    }
+}
+
+/// Stores how many times the guard repeated a call that ended well in its `usage`.
+fn with_retries<R: CountsUsage>(
+    (result, retries): (Result<R, ProviderError>, u32),
+) -> Result<R, ProviderError> {
+    result.map(|mut resp| {
+        if retries > 0 {
+            resp.usage_mut()
+                .get_or_insert_with(Default::default)
+                .transport_retries = u64::from(retries);
+        }
+        resp
+    })
+}
+
 impl ActiveAi {
     /// One call with tools (the prep chat) on OpenAI's Responses API (`POST /v1/responses`,
     /// [`chat::call`]), bounded by the snapshot's timeout and guarded like every other call
     /// (429 retries, quota cooldown). Only OpenAI's own API and the fake provider support it; the
     /// others answer with an error. The fake goes through the same request and response shapes
-    /// ([`chat::fake_call`]).
+    /// ([`fake::chat_call`]).
     pub async fn complete_chat(
         &self,
         req: &chat::ChatRequest,
     ) -> Result<chat::ChatResponse, ProviderError> {
-        let (result, retries) = self.complete_chat_counted(req).await;
-        result.map(|mut resp| {
-            if retries > 0 {
-                resp.usage
-                    .get_or_insert_with(Default::default)
-                    .transport_retries = u64::from(retries);
-            }
-            resp
-        })
+        with_retries(self.complete_chat_counted(req).await)
     }
 
     /// [`ActiveAi::complete_chat`], also returning how many times the guard repeated the call (so
@@ -765,10 +938,8 @@ impl ActiveAi {
                 match self.kind {
                     AiProviderKind::None => Err(ProviderError::Disabled),
                     AiProviderKind::Fake => {
-                        if !self.fake_latency.is_zero() {
-                            tokio::time::sleep(self.fake_latency).await;
-                        }
-                        chat::fake_call(&self.model, &self.effort, req, crate::prep::fake::chat)
+                        self.fake_delay().await;
+                        fake::chat_call(&self.model, &self.effort, req, crate::prep::fake::chat)
                     }
                     AiProviderKind::OpenAi => {
                         chat::call(
@@ -793,6 +964,21 @@ impl ActiveAi {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_request_starts_as_a_first_attempt_without_limits() {
+        let req = LlmRequest::new("s", "u", "x", Value::Null, Value::Null);
+        assert_eq!(
+            (req.attempt, req.max_tokens, req.temperature),
+            (1, None, None)
+        );
+        assert!(req.images.is_empty());
+        let req = req.attempt(2).max_tokens(300).temperature(0.6);
+        assert_eq!(
+            (req.attempt, req.max_tokens, req.temperature),
+            (2, Some(300), Some(0.6))
+        );
+    }
 
     #[test]
     fn provider_error_classification_and_retry_headers() {
@@ -927,17 +1113,7 @@ mod tests {
             effort: "low".into(),
             timeout_secs: 1,
         });
-        let req = LlmRequest {
-            system: String::new(),
-            user: String::new(),
-            schema_name: "t",
-            schema: Value::Null,
-            fake_context: Value::Null,
-            attempt: 1,
-            max_tokens: None,
-            temperature: None,
-            images: Vec::new(),
-        };
+        let req = LlmRequest::new(String::new(), String::new(), "t", Value::Null, Value::Null);
         let start = std::time::Instant::now();
         assert_eq!(snap.complete(&req).await, Err(ProviderError::Timeout));
         assert!(start.elapsed() < Duration::from_secs(5));

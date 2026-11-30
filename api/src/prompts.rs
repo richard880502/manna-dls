@@ -39,65 +39,76 @@ pub async fn latest_required(db: &PgPool, key: &str) -> AppResult<PromptVersion>
         .ok_or_else(|| AppError::Internal(anyhow::anyhow!("no prompt version for {key}")))
 }
 
+/// One piece of a template, as [`segments`] reads it.
+enum Segment<'a> {
+    /// Text outside any placeholder; an unclosed `{{` and everything after it is text too.
+    Text(&'a str),
+    /// `{{ name }}`: the name (trimmed) and the placeholder as written.
+    Placeholder { name: &'a str, raw: &'a str },
+}
+
+/// The template as text and `{{name}}` placeholders, in order. Shared by [`render`],
+/// [`has_placeholder`] and [`placeholders`], so the three read a template the same way.
+fn segments(template: &str) -> impl Iterator<Item = Segment<'_>> {
+    let mut rest = template;
+    std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
+        }
+        let Some(start) = rest.find("{{") else {
+            return Some(Segment::Text(std::mem::take(&mut rest)));
+        };
+        if start > 0 {
+            let (text, tail) = rest.split_at(start);
+            rest = tail;
+            return Some(Segment::Text(text));
+        }
+        let after = &rest[2..];
+        match after.find("}}") {
+            Some(end) => {
+                let (raw, tail) = rest.split_at(end + 4);
+                rest = tail;
+                Some(Segment::Placeholder {
+                    name: after[..end].trim(),
+                    raw,
+                })
+            }
+            None => Some(Segment::Text(std::mem::take(&mut rest))),
+        }
+    })
+}
+
 /// Replaces every `{{name}}` (surrounding spaces inside the braces allowed) with `vars[name]`.
 /// Unknown placeholders are left untouched so a typo in an edited template is visible in the
 /// logged input snapshot instead of silently disappearing. Substituted values are not
 /// re-scanned, so teacher text containing `{{...}}` cannot inject other variables.
 pub fn render(template: &str, vars: &HashMap<&str, String>) -> String {
     let mut out = String::with_capacity(template.len());
-    let mut rest = template;
-    while let Some(start) = rest.find("{{") {
-        out.push_str(&rest[..start]);
-        let after = &rest[start + 2..];
-        match after.find("}}") {
-            Some(end) => {
-                let name = after[..end].trim();
-                match vars.get(name) {
-                    Some(v) => out.push_str(v),
-                    None => out.push_str(&rest[start..start + 2 + end + 2]),
-                }
-                rest = &after[end + 2..];
-            }
-            None => {
-                out.push_str(&rest[start..]);
-                rest = "";
+    for segment in segments(template) {
+        match segment {
+            Segment::Text(text) => out.push_str(text),
+            Segment::Placeholder { name, raw } => {
+                out.push_str(vars.get(name).map_or(raw, String::as_str))
             }
         }
     }
-    out.push_str(rest);
     out
 }
 
 /// True if `template` contains the placeholder `{{name}}` (spaces inside the braces allowed).
 pub fn has_placeholder(template: &str, name: &str) -> bool {
-    let mut rest = template;
-    while let Some(start) = rest.find("{{") {
-        let after = &rest[start + 2..];
-        match after.find("}}") {
-            Some(end) => {
-                if after[..end].trim() == name {
-                    return true;
-                }
-                rest = &after[end + 2..];
-            }
-            None => return false,
-        }
-    }
-    false
+    segments(template).any(|s| matches!(s, Segment::Placeholder { name: n, .. } if n == name))
 }
 
 /// The distinct placeholder names in `template`, in order of first appearance.
 pub fn placeholders(template: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    let mut rest = template;
-    while let Some(start) = rest.find("{{") {
-        let after = &rest[start + 2..];
-        let Some(end) = after.find("}}") else { break };
-        let name = after[..end].trim();
-        if !name.is_empty() && !out.iter().any(|n| n == name) {
-            out.push(name.to_string());
+    for segment in segments(template) {
+        if let Segment::Placeholder { name, .. } = segment {
+            if !name.is_empty() && !out.iter().any(|n| n == name) {
+                out.push(name.to_string());
+            }
         }
-        rest = &after[end + 2..];
     }
     out
 }
@@ -125,6 +136,41 @@ pub fn render_user_with(
     user
 }
 
+/// A prompt rendered for the model, and the copy that is logged: the same text with the
+/// redacted variables replaced by their length and a hash ([`redacted`]).
+pub struct Rendered {
+    pub system: String,
+    pub user: String,
+    pub logged_system: String,
+    pub logged_user: String,
+    /// The variables as logged (`input_snapshot.inputs`).
+    pub logged_vars: HashMap<&'static str, String>,
+}
+
+/// Renders `prompt` with `vars` (the user message with the `required` context, see
+/// [`render_user_with`]) and its logged copy, where every `(name, label)` of `redact` is
+/// [`redacted`]. Shared by the checked calls and the 備課對話 so both log the same way.
+pub fn render_logged(
+    prompt: &PromptVersion,
+    vars: &HashMap<&'static str, String>,
+    required: &[(&str, &str)],
+    redact: &[(&'static str, &'static str)],
+) -> Rendered {
+    let mut logged_vars = vars.clone();
+    for (name, label) in redact {
+        if let Some(v) = logged_vars.get(name).cloned() {
+            logged_vars.insert(name, redacted(label, &v));
+        }
+    }
+    Rendered {
+        system: render(&prompt.system_text, vars),
+        user: render_user_with(prompt, vars, required),
+        logged_system: render(&prompt.system_text, &logged_vars),
+        logged_user: render_user_with(prompt, &logged_vars, required),
+        logged_vars,
+    }
+}
+
 /// Stand-in logged instead of text that must stay deletable (unit materials, 我的範例):
 /// AI input snapshots keep the length and a hash prefix, never the text itself.
 pub fn redacted(label: &str, text: &str) -> String {
@@ -144,6 +190,113 @@ mod tests {
 
     fn vars(pairs: &[(&'static str, &str)]) -> HashMap<&'static str, String> {
         pairs.iter().map(|(k, v)| (*k, v.to_string())).collect()
+    }
+
+    #[test]
+    fn the_three_scanners_read_a_template_the_same_way() {
+        let t = "A {{ a }} {{b}} {{ }} {{a}} {{{c}}} tail {{unclosed";
+        // Names in order, once each, without the empty one; an unclosed `{{` ends the scan.
+        assert_eq!(placeholders(t), ["a", "b", "{c"]);
+        assert!(has_placeholder(t, "a") && has_placeholder(t, "{c"));
+        assert!(
+            has_placeholder(t, ""),
+            "`{{ }}` is a placeholder with an empty name"
+        );
+        assert!(!has_placeholder(t, "unclosed"), "an unclosed `{{` is text");
+        assert_eq!(
+            render(t, &vars(&[("a", "1"), ("unclosed", "x")])),
+            "A 1 {{b}} {{ }} 1 {{{c}}} tail {{unclosed"
+        );
+        assert_eq!(render("", &vars(&[])), "");
+        assert!(placeholders("{{").is_empty() && !has_placeholder("{{x", "x"));
+    }
+
+    /// The scanners as they were before [`segments`] (#151), kept to compare against.
+    mod before {
+        use std::collections::HashMap;
+
+        pub fn render(template: &str, vars: &HashMap<&str, String>) -> String {
+            let mut out = String::with_capacity(template.len());
+            let mut rest = template;
+            while let Some(start) = rest.find("{{") {
+                out.push_str(&rest[..start]);
+                let after = &rest[start + 2..];
+                match after.find("}}") {
+                    Some(end) => {
+                        let name = after[..end].trim();
+                        match vars.get(name) {
+                            Some(v) => out.push_str(v),
+                            None => out.push_str(&rest[start..start + 2 + end + 2]),
+                        }
+                        rest = &after[end + 2..];
+                    }
+                    None => {
+                        out.push_str(&rest[start..]);
+                        rest = "";
+                    }
+                }
+            }
+            out.push_str(rest);
+            out
+        }
+
+        pub fn has_placeholder(template: &str, name: &str) -> bool {
+            let mut rest = template;
+            while let Some(start) = rest.find("{{") {
+                let after = &rest[start + 2..];
+                match after.find("}}") {
+                    Some(end) => {
+                        if after[..end].trim() == name {
+                            return true;
+                        }
+                        rest = &after[end + 2..];
+                    }
+                    None => return false,
+                }
+            }
+            false
+        }
+
+        pub fn placeholders(template: &str) -> Vec<String> {
+            let mut out: Vec<String> = Vec::new();
+            let mut rest = template;
+            while let Some(start) = rest.find("{{") {
+                let after = &rest[start + 2..];
+                let Some(end) = after.find("}}") else { break };
+                let name = after[..end].trim();
+                if !name.is_empty() && !out.iter().any(|n| n == name) {
+                    out.push(name.to_string());
+                }
+                rest = &after[end + 2..];
+            }
+            out
+        }
+    }
+
+    #[test]
+    fn the_scanners_answer_as_before_for_every_short_template() {
+        let alphabet = ['{', '}', 'a', ' ', '字'];
+        let v = vars(&[("a", "X"), ("", "E"), ("{a", "Y")]);
+        let mut templates = vec![String::new()];
+        for _ in 0..7 {
+            let longer: Vec<String> = templates
+                .iter()
+                .filter(|t| t.chars().count() == templates.last().unwrap().chars().count())
+                .flat_map(|t| alphabet.iter().map(move |c| format!("{t}{c}")))
+                .collect();
+            templates.extend(longer);
+        }
+        for t in &templates {
+            assert_eq!(render(t, &v), before::render(t, &v), "{t:?}");
+            assert_eq!(placeholders(t), before::placeholders(t), "{t:?}");
+            for name in ["a", "", "{a", "a}", " a"] {
+                assert_eq!(
+                    has_placeholder(t, name),
+                    before::has_placeholder(t, name),
+                    "{t:?} {name:?}"
+                );
+            }
+        }
     }
 
     #[test]

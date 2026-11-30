@@ -1,3 +1,4 @@
+import { usePoll } from "../lib/usePoll";
 import { useCallback, useEffect, useId, useState, type ChangeEvent, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { api, errorMessage } from "../api/client";
@@ -384,25 +385,25 @@ function SemanticIndexSection({ revision }: { revision: number }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(() => {
-    api.knowledge
-      .embeddings()
-      .then((s) => {
-        setStatus(s);
-        setError(null);
-      })
-      .catch((err: unknown) => setError(errorMessage(err)));
-  }, []);
+  const load = useCallback((signal: AbortSignal) => api.knowledge.embeddings()
+    .then((next) => {
+      if (signal.aborted) return;
+      setStatus(next);
+      setError(null);
+    })
+    .catch((err: unknown) => {
+      if (!signal.aborted) setError(errorMessage(err));
+    }), []);
 
   // Reload after every import: the import starts an indexing run in the background.
-  useEffect(() => load(), [load, revision]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load, revision]);
 
   const running = status?.running ?? false;
-  useEffect(() => {
-    if (!running) return;
-    const timer = window.setInterval(load, EMBEDDING_POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [running, load]);
+  usePoll(running, load, EMBEDDING_POLL_MS, { scope: revision });
 
   async function rebuild() {
     setBusy(true);

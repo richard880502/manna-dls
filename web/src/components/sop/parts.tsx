@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useNow } from "../../lib/useNow";
+import type { ReactNode } from "react";
 import type { ObjectiveType, SopJob, SopJobKind, SopParagraph, SopScaffolds } from "../../api/types";
 import { useApp } from "../../context/AppContext";
 import { SCAFFOLD_FIELDS, paragraphMark } from "../../lib/sop";
@@ -65,12 +66,7 @@ export function MannaWell({ label, children, onAdopt, onEdit, onDismiss, onAgain
 }
 
 function useElapsedSeconds(since: string | null | undefined, active: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [active]);
+  const [now] = useNow(active);
   const start = since ? new Date(since).getTime() : NaN;
   return Number.isNaN(start) ? 0 : Math.max(0, Math.round((now - start) / 1000));
 }

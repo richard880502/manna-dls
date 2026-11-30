@@ -58,6 +58,13 @@
   white-space: nowrap;
 }
 
+select.is-small {
+  width: auto;
+  min-height: var(--control-h-sm);
+  padding-block: 0;
+  font-size: var(--text-sm);
+}
+
 .wide {
   width: 100%;
 }
@@ -132,11 +139,6 @@
 
 :is(.send-button, .prep-send):active:not(:disabled) {
   background: var(--color-accent-press);
-}
-
-:is(.send-button, .prep-send):focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
 }
 
 :is(.send-button, .prep-send):disabled {
@@ -419,8 +421,8 @@ input[type="file"]::file-selector-button {
 }
 
 .pref-option:has(input:focus-visible) {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
 .pref-option input:focus-visible {
@@ -445,13 +447,25 @@ summary {
 .help-level {
   display: inline-flex;
   align-items: center;
-  min-height: 1.625rem;
-  padding: 0 var(--space-xs);
   border-radius: var(--radius-pill);
-  font-size: var(--text-sm);
   font-weight: var(--weight-regular);
   line-height: 1.3;
   white-space: nowrap;
+}
+
+.soft-tag,
+.status-pill,
+.optional-label {
+  min-height: 1.375rem;
+  padding: 0 0.625rem;
+  font-size: var(--text-xs);
+}
+
+.route-highlight-tag,
+.help-level {
+  min-height: 1.625rem;
+  padding: 0 var(--space-xs);
+  font-size: var(--text-sm);
 }
 
 .soft-tag {
@@ -466,7 +480,7 @@ summary {
 }
 
 .optional-label {
-  border: var(--rule-hair) solid var(--color-rule-strong);
+  padding: 0;
   color: var(--color-muted);
 }
 

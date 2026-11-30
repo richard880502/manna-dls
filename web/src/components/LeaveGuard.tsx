@@ -105,9 +105,9 @@ export function LeaveConfirm({ guard, message, onSave }: LeaveConfirmProps) {
   }
 
   return (
-    <div className="leave-confirm-layer">
+    <div className="scrim">
       <section
-        className="panel-card leave-confirm"
+        className="dialog leave-confirm"
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={`${ids}-title`}

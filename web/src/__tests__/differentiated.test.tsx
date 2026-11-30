@@ -3,7 +3,7 @@
 // shown (T3), and the teacher sees each version's answer and scoring note (T6).
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type {
   PrepTurn,
   SaveWorksheetRequest,
@@ -31,12 +31,6 @@ beforeEach(() => {
   worksheetConfig.pollMs = 20;
   prepConfig.pollMs = 20;
 });
-afterEach(() => {
-  autosaveConfig.delayMs = 1500;
-  worksheetConfig.pollMs = 2000;
-  prepConfig.pollMs = 2000;
-});
-
 const tier = (level: WsLevel, extra: Partial<WsItemTier>): WsItemTier => ({
   level,
   support_kind: "none",

@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useMediaQuery } from "../lib/useMediaQuery";
+import { useRecentSessions } from "./prep/useRecentSessions";
+import type { PrepSessionSummary } from "../api/types";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, Outlet, useLocation, useOutletContext } from "react-router";
 import { useApp } from "../context/AppContext";
@@ -12,7 +15,7 @@ const SIDEBAR_ID = "shell-sidebar";
 /** Working pages with two columns get the wider frame; the in-class console a narrower one. */
 function frameClass(pathname: string): string {
   if (/^\/runs\/\d+\/?$/.test(pathname)) return " is-console";
-  if (/^\/(lessons\/\d+|units\/\d+\/core|runs\/\d+\/review|admin|worksheets\/\d+)/.test(pathname)) return " is-wide";
+  if (/^\/(lessons\/\d+|units\/\d+\/core|runs\/\d+\/review|admin|draft-reviews(?:\/|$)|worksheets\/\d+)/.test(pathname)) return " is-wide";
   if (pathname === "/preferences") return " is-narrow";
   // 我的作品 (cards or a list): the one page whose cards need a wider frame than the list pages.
   if (pathname === "/prep") return " is-gallery";
@@ -34,23 +37,13 @@ export function autoCollapsesSidebar(pathname: string, compact: boolean): boolea
   return compact && PREP_SESSION_PATH.test(pathname);
 }
 
-function subscribeCompact(onChange: () => void): () => void {
-  if (typeof window.matchMedia !== "function") return () => {};
-  const query = window.matchMedia(COMPACT_QUERY);
-  query.addEventListener?.("change", onChange);
-  return () => query.removeEventListener?.("change", onChange);
-}
-
-function isCompact(): boolean {
-  try {
-    return typeof window.matchMedia === "function" && window.matchMedia(COMPACT_QUERY).matches;
-  } catch {
-    return false;
-  }
-}
-
 interface ShellContext {
   topSlot: HTMLElement | null;
+  recentSessions: PrepSessionSummary[] | null;
+}
+
+export function useShellRecentSessions() {
+  return useOutletContext<ShellContext | null>()?.recentSessions ?? null;
 }
 
 /**
@@ -108,11 +101,12 @@ export function Layout() {
   const { preferencesStatus } = useApp();
   const location = useLocation();
   const { pathname, hash } = location;
+  const recentSessions = useRecentSessions(pathname);
   const [topSlot, setTopSlot] = useState<HTMLElement | null>(null);
   // Her own choice (stored): null until she has used the toggle. The automatic fold on the prep page is
   // derived at render (no flash, nothing stored), so it never turns into her preference.
   const [preference, setPreference] = useState(loadSidebarPreference);
-  const compact = useSyncExternalStore(subscribeCompact, isCompact, () => false);
+  const compact = useMediaQuery(COMPACT_QUERY);
   const collapsed = preference ?? autoCollapsesSidebar(pathname, compact);
   // The drawer belongs to the location it was opened at: any navigation closes it.
   const [drawerAt, setDrawerAt] = useState<string | null>(null);
@@ -172,6 +166,7 @@ export function Layout() {
           id={SIDEBAR_ID}
           ref={sideRef}
           collapsed={collapsed}
+          sessions={recentSessions}
           onToggleCollapsed={toggleCollapsed}
           onCloseDrawer={() => {
             setDrawerAt(null);
@@ -204,7 +199,7 @@ export function Layout() {
             {preferencesStatus === "loading" ? (
               <Loading label="正在載入你的備課偏好…" />
             ) : (
-              <Outlet context={{ topSlot } satisfies ShellContext} />
+              <Outlet context={{ topSlot, recentSessions } satisfies ShellContext} />
             )}
           </main>
         </div>

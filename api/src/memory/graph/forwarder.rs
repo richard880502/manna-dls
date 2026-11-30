@@ -1,7 +1,7 @@
 //! Private, authenticated and audited per-lease model forwarding.
 use super::super::{POLICY_VERSION, SIDECAR_API_VERSION};
 use super::client::client;
-use crate::ai::pipeline::{self, Finish, InteractionMeta};
+use crate::ai::interactions::{self, elapsed_ms, Finish, InteractionMeta};
 use crate::auth::{bearer_token, sha256_hex};
 use crate::config::AiProviderKind;
 use crate::error::{AppError, AppResult};
@@ -269,44 +269,32 @@ async fn forward(
             "openai_compatible",
         )
     } else {
-        match ai.kind {
-            AiProviderKind::OpenAi => (
-                Some("https://api.openai.com/v1"),
-                c.openai_api_key.as_deref(),
-                ai.model.as_str(),
-                "openai",
-            ),
-            AiProviderKind::OpenAiCompatible => (
-                c.openai_compat_base_url.as_deref(),
-                c.openai_compat_api_key.as_deref(),
-                ai.model.as_str(),
-                "openai_compatible",
-            ),
-            _ => {
-                return Err(AppError::Unavailable(
-                    "Graphiti 需要 OpenAI 相容模型。".into(),
-                ))
-            }
+        if !matches!(
+            ai.kind,
+            AiProviderKind::OpenAi | AiProviderKind::OpenAiCompatible
+        ) {
+            return Err(AppError::Unavailable(
+                "Graphiti 需要 OpenAI 相容模型。".into(),
+            ));
         }
+        // The address, key and reasoning of the job's model, as its own calls use them (OpenAI's
+        // own API or the OpenAI-compatible server).
+        let target = ai.chat_completions_target();
+        (
+            target.map(|t| t.base_url),
+            target.and_then(|t| t.api_key),
+            ai.model.as_str(),
+            ai.provider_name(),
+        )
     };
     let base = base.ok_or_else(|| AppError::Unavailable("模型轉發尚未設定。".into()))?;
     let forwarded = if embedding {
         Value::Object(sanitize_embeddings(&body, model)?)
     } else {
         let (mut out, limit) = sanitize_chat(&body, model)?;
-        if ai.kind == AiProviderKind::OpenAi {
-            out.remove("temperature");
-            out.insert(
-                "max_completion_tokens".into(),
-                json!(limit + u64::from(crate::ai::openai::REASONING_ROOM)),
-            );
-            out.insert(
-                "reasoning_effort".into(),
-                json!(crate::ai::openai::reasoning_effort(&ai.effort)),
-            );
-        } else {
-            out.insert("max_tokens".into(), json!(limit));
-        }
+        let reasoning = ai.chat_completions_target().and_then(|t| t.reasoning);
+        let limit = u32::try_from(limit).unwrap_or(u32::MAX);
+        crate::ai::openai::apply_limits(&mut out, Some(limit), None, reasoning);
         Value::Object(out)
     };
     // One call slot, atomically with the lease (a token can not outrun its cap or lease).
@@ -355,7 +343,8 @@ async fn forward(
         "request": forwarded,
     });
     let id =
-        pipeline::insert_interaction(&state.db, &meta, provider, model, &snapshot, 1, None).await?;
+        interactions::insert_interaction(&state.db, &meta, provider, model, &snapshot, 1, None)
+            .await?;
     let start = Instant::now();
     let mut request = client(ai.timeout.as_secs())
         .post(format!("{}/{endpoint}", base.trim_end_matches('/')))
@@ -406,7 +395,7 @@ async fn forward(
     } else {
         output.clone()
     };
-    pipeline::finish_interaction(
+    interactions::finish_interaction(
         &state.db,
         id,
         Finish {
@@ -422,7 +411,7 @@ async fn forward(
             check_results: None,
             model_version: output["model"].as_str().map(str::to_owned),
             error_detail,
-            latency_ms: start.elapsed().as_millis().min(i32::MAX as u128) as i32,
+            latency_ms: elapsed_ms(start),
         },
     )
     .await?;

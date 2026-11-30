@@ -1,4 +1,5 @@
-import { useEffect, useId, useState } from "react";
+import { usePoll } from "../../lib/usePoll";
+import { useId, useState } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { PrepTurn, SiopCheck, SiopCheckItem } from "../../api/types";
 import { RATING_LABEL, SIOP_WORDS, checkGroups, checkIsStale, prepConfig } from "../../lib/prep";
@@ -61,23 +62,21 @@ export function SiopCheckPanel({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pollError, setPollError] = useState<string | null>(null);
   const check = newer(turn.siop_check ?? null, local);
   const running = check?.status === "running";
 
-  useEffect(() => {
-    if (!running) return undefined;
-    let alive = true;
-    const timer = setTimeout(() => {
-      api
-        .getSiopCheck(sessionId, turn.id)
-        .then((c) => alive && setLocal(c))
-        .catch((err: unknown) => alive && setError(errorMessage(err)));
-    }, prepConfig.pollMs);
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-    };
-  }, [running, check, sessionId, turn.id]);
+  usePoll(running && turn.status === "done", async (signal) => {
+    try {
+      const next = await api.getSiopCheck(sessionId, turn.id);
+      if (signal.aborted) return;
+      setLocal(next);
+      setPollError(null);
+      return next.status === "running";
+    } catch (err) {
+      if (!signal.aborted) setPollError(errorMessage(err));
+    }
+  }, () => prepConfig.pollMs, { scope: `${sessionId}:${turn.id}` });
 
   if (turn.siop_check === undefined || turn.status !== "done") return null;
 
@@ -182,7 +181,7 @@ export function SiopCheckPanel({
         </p>
       )}
       {body}
-      <ErrorText message={error} />
+      <ErrorText message={error ?? (running ? pollError : null)} />
     </section>
   );
 }

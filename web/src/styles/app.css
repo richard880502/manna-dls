@@ -215,12 +215,6 @@
   font-size: var(--text-sm);
 }
 
-.source-select select {
-  width: auto;
-  min-height: var(--control-h-sm);
-  font-size: var(--text-sm);
-}
-
 .core-cell.is-route-highlight .core-qid {
   color: var(--color-accent-text);
 }
@@ -401,29 +395,6 @@
 }
 
 /* ---------- 還有沒儲存的內容: the in-page confirm before leaving (R2) ---------- */
-.leave-confirm-layer {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-overlay);
-  display: grid;
-  place-items: center;
-  padding: var(--space-md);
-  background: var(--color-scrim);
-}
-
-.leave-confirm {
-  width: min(100%, 30rem);
-}
-
-/* views.css takes the frame off .panel-card; this one floats over the scrim, so it keeps the
- * sheet of a dialog (as .dialog). */
-.leave-confirm-layer > .leave-confirm {
-  padding: 1.75rem var(--space-xl);
-  border-radius: var(--radius-card);
-  background: var(--color-paper);
-  box-shadow: var(--shadow-dialog);
-}
-
 .leave-confirm > p {
   margin-top: var(--space-xs);
   color: var(--color-ink-2);
@@ -697,19 +668,19 @@
 }
 
 /* 提示詞版本：分組、收合的卡片、變數檢查、版本紀錄與差異（只給桌面版的後台用） */
-.prompt-search {
+.prompts-search {
   display: flex;
   align-items: center;
   gap: var(--space-md);
   margin-top: var(--space-md);
 }
 
-.prompt-search .field-label {
+.prompts-search .field-label {
   margin: 0;
   white-space: nowrap;
 }
 
-.prompt-search input {
+.prompts-search input {
   flex: 1;
   max-width: 28rem;
 }
@@ -764,10 +735,15 @@
 }
 
 /* Search and group chips stay in view while the long list scrolls (same offsets as .memory-suggestions.is-floating). */
-.prompt-toolbar {
+.prompts-toolbar {
   position: sticky;
-  top: calc(var(--banner-h) + var(--top-h));
+  top: var(--sticky-top);
   z-index: var(--z-sticky);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
   margin-top: var(--space-md);
   padding: var(--space-sm) 0;
   background: var(--color-paper);
@@ -776,20 +752,21 @@
   box-shadow: var(--shadow-under);
 }
 
-.prompt-toolbar .prompt-search {
+.prompts-toolbar .prompts-search {
   margin-top: 0;
 }
 
-.prompt-chips {
+.prompts-chips {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-xs);
+  min-width: 0;
   margin: var(--space-sm) 0 0;
-  padding: 0;
+  padding: var(--space-2xs) 0;
   list-style: none;
 }
 
-.prompt-chip {
+.prompts-chip {
   display: inline-flex;
   align-items: center;
   gap: var(--space-xs);
@@ -803,16 +780,16 @@
   cursor: pointer;
 }
 
-.prompt-chip:hover {
+.prompts-chip:hover {
   background: var(--color-accent-wash);
 }
 
-.prompt-chip-count {
+.prompts-chip-count {
   color: var(--color-muted);
 }
 
 .prompt-group {
-  scroll-margin-top: calc(var(--banner-h) + var(--top-h) + 7rem);
+  scroll-margin-top: calc(var(--sticky-top) + 7rem);
 }
 
 .prompt-group-body > summary {
@@ -824,7 +801,7 @@
 }
 
 @media (max-width: 40rem) {
-  .prompt-toolbar .prompt-search {
+  .prompts-toolbar .prompts-search {
     flex-wrap: wrap;
   }
 }
@@ -1068,27 +1045,94 @@
 
 
 /* Confirmed teaching habits and their immutable history. */
-.teacher-memories { margin-top: var(--space-xl); }
-.teacher-memories textarea { width: 100%; margin: var(--space-xs) 0 var(--space-md); }
-.memory-list { list-style: none; padding: 0; }
-.memory-list li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); padding: var(--space-md) 0; border-bottom: var(--rule-hair) solid var(--color-rule); }
-.memory-list li > div { flex: 1 1 15rem; }
-.memory-list small { display: block; margin-top: .35rem; }
-.memory-preview { margin: 1.25rem 0; padding: 1.25rem; border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-card); }
-.teacher-memories details { margin-top: var(--space-lg); }
+.teacher-memories {
+  margin-top: var(--space-xl);
+}
+
+.teacher-memories textarea {
+  width: 100%;
+  margin: var(--space-xs) 0 var(--space-md);
+}
+
+.memory-list {
+  list-style: none;
+  padding: 0;
+}
+
+.memory-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-md) 0;
+  border-bottom: var(--rule-hair) solid var(--color-rule);
+}
+
+.memory-list li > div {
+  flex: 1 1 15rem;
+}
+
+.memory-list small {
+  display: block;
+  margin-top: var(--space-2xs);
+}
+
+.memory-preview {
+  margin: var(--space-md) 0;
+  padding: var(--space-md);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-card);
+}
+
+.teacher-memories details {
+  margin-top: var(--space-lg);
+}
 
 /* 對話中偵測到的習慣建議（要記住這個習慣嗎？） */
-.memory-suggestions { margin: var(--space-sm) 0 var(--space-md); display: grid; gap: var(--space-sm); }
-.memory-suggestion { padding: .9rem 1.1rem; border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-card); }
-.memory-suggestion-ask { margin: 0 0 .35rem; }
-.memory-suggestion-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); margin-top: .6rem; }
+.memory-suggestions {
+  margin: var(--space-sm) 0 var(--space-md);
+  display: grid;
+  gap: var(--space-sm);
+}
+
+.memory-suggestion {
+  padding: var(--space-sm) var(--space-md);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-card);
+}
+
+.memory-suggestion-ask {
+  margin: 0 0 var(--space-2xs);
+}
+
+.memory-suggestion-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-top: var(--space-xs);
+}
+
 /* The worksheet page: 「改這一區」 is far below the top, so the question stays in view while she scrolls. */
 .memory-suggestions.is-floating {
   position: sticky;
-  top: calc(var(--banner-h) + var(--top-h) + var(--space-sm));
+  top: calc(var(--sticky-top) + var(--space-sm));
   z-index: var(--z-sticky);
 }
-.memory-suggestions.is-floating .memory-suggestion { background: var(--color-paper); }
-.memory-suggestions.is-floating > * { box-shadow: var(--shadow-float); }
-.memory-group h3 small { margin-left: .4rem; font-weight: var(--weight-regular); }
-.memory-pending { margin-bottom: var(--space-md); }
+
+.memory-suggestions.is-floating .memory-suggestion {
+  background: var(--color-paper);
+}
+
+.memory-suggestions.is-floating > * {
+  box-shadow: var(--shadow-float);
+}
+
+.memory-group h3 small {
+  margin-left: var(--space-2xs);
+  font-weight: var(--weight-regular);
+}
+
+.memory-pending {
+  margin-bottom: var(--space-md);
+}

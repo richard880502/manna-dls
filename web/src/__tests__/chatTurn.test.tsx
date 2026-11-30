@@ -27,8 +27,6 @@ beforeEach(() => {
   worksheetConfig.pollMs = 20;
 });
 afterEach(() => {
-  prepConfig.pollMs = 2000;
-  worksheetConfig.pollMs = 2000;
   vi.unstubAllGlobals();
 });
 

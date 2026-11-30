@@ -31,14 +31,14 @@
 
 .compose-card.is-quick:focus-within {
   border-color: var(--color-focus);
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
 .compose-card:not(.is-quick):has(.prompt-input:focus-visible) {
   border-color: var(--color-focus);
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
   box-shadow: var(--shadow-float);
 }
 
@@ -404,11 +404,6 @@
   font-family: var(--font-body);
   text-align: left;
   cursor: pointer;
-}
-
-.tool-tile:focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
 }
 
 /* Chosen: the teacher's ink, a clear frame and wash (not colour alone: the frame doubles). */
@@ -853,8 +848,8 @@
 }
 
 .bloom-picker-preset:has(input:focus-visible) {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
 .bloom-picker:disabled .bloom-picker-preset {
@@ -982,10 +977,6 @@
 }
 
 /* 我的版型 is an anchor (/materials#templates): it lands below whatever sticks at the top. */
-.templates-section {
-  scroll-margin-top: calc(var(--banner-h) + var(--top-h) + var(--space-md));
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .tool-switch .ui-icon {
     transition: transform var(--dur-short) var(--ease-out);

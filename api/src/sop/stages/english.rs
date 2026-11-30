@@ -134,7 +134,7 @@ pub async fn suggest_english(
     .await?;
     Ok(match outcome {
         Ok((out, id)) => result_json(AiResult::shown(id, out, Vec::new())),
-        Err(message) => failed_result(&message, Vec::new()),
+        Err(failure) => failed_result(&failure, Vec::new()),
     })
 }
 

@@ -12,7 +12,7 @@
 
 use serde_json::{json, Value};
 
-use super::{clip, LlmRequest, LlmResponse, ProviderError};
+use super::{LlmRequest, LlmResponse, ProviderError};
 
 pub const API_URL: &str = "https://api.anthropic.com/v1/messages";
 pub const API_VERSION: &str = "2026-10-21";
@@ -56,17 +56,18 @@ pub fn build_body(model: &str, effort: &str, req: &LlmRequest) -> Value {
     })
 }
 
-/// Interprets an HTTP response from the Messages API.
+/// Interprets an HTTP response from the Messages API. A failed status is classified like every
+/// other provider's ([`super::http_error`]): 429 is a rate limit (or a used-up quota), 5xx and
+/// 529 an overload, 408/504 a timeout, so the guard repeats and cools down the same way.
 pub fn parse_response(status: u16, body: &str) -> Result<LlmResponse, ProviderError> {
-    if status == 408 || status == 504 {
-        return Err(ProviderError::Timeout);
-    }
     if !(200..300).contains(&status) {
-        return Err(ProviderError::Http {
-            status,
-            body: clip(body, 2000),
-        });
+        return Err(super::http_error(status, body, None));
     }
+    parse_body(body)
+}
+
+/// Reads the body of a successful Messages call.
+fn parse_body(body: &str) -> Result<LlmResponse, ProviderError> {
     let v: Value = serde_json::from_str(body)
         .map_err(|e| ProviderError::InvalidOutput(format!("response is not JSON: {e}")))?;
     let model_version = v["model"].as_str().unwrap_or_default().to_string();
@@ -97,13 +98,7 @@ pub fn parse_response(status: u16, body: &str) -> Result<LlmResponse, ProviderEr
     if text.trim().is_empty() {
         return Err(ProviderError::InvalidOutput("no text content".into()));
     }
-    let mut json: Value = serde_json::from_str(text.trim()).map_err(|e| {
-        ProviderError::InvalidOutput(format!(
-            "output is not valid JSON: {e}; raw: {}",
-            clip(&text, 4000)
-        ))
-    })?;
-    super::strip_nul(&mut json);
+    let json = super::parse_json_output(&text)?;
     let usage = &v["usage"];
     let usage = usage["input_tokens"]
         .as_u64()
@@ -112,7 +107,7 @@ pub fn parse_response(status: u16, body: &str) -> Result<LlmResponse, ProviderEr
             // Messages reports uncached input, cache reads and cache writes separately.
             let cached_tokens = usage["cache_read_input_tokens"].as_u64().unwrap_or(0);
             let cache_write = usage["cache_creation_input_tokens"].as_u64().unwrap_or(0);
-            super::chat::Usage {
+            super::Usage {
                 prompt_tokens: input
                     .saturating_add(cached_tokens)
                     .saturating_add(cache_write),
@@ -135,18 +130,9 @@ pub async fn call(
     effort: &str,
     req: &LlmRequest,
 ) -> Result<LlmResponse, ProviderError> {
-    let resp = http
-        .post(API_URL)
-        .header("x-api-key", api_key)
-        .header("anthropic-version", API_VERSION)
-        .header("content-type", "application/json")
-        .json(&build_body(model, effort, req))
-        .send()
-        .await
-        .map_err(ProviderError::from_reqwest)?;
-    let status = resp.status().as_u16();
-    let body = resp.text().await.map_err(ProviderError::from_reqwest)?;
-    parse_response(status, &body)
+    let headers = [("x-api-key", api_key), ("anthropic-version", API_VERSION)];
+    let body = build_body(model, effort, req);
+    parse_body(&super::post_json(http, API_URL, None, &headers, &body).await?)
 }
 
 #[cfg(test)]
@@ -154,17 +140,13 @@ mod tests {
     use super::*;
 
     fn req() -> LlmRequest {
-        LlmRequest {
-            system: "sys".into(),
-            user: "hello".into(),
-            schema_name: "core_assist",
-            schema: json!({"type": "object"}),
-            fake_context: json!({}),
-            attempt: 1,
-            max_tokens: None,
-            temperature: None,
-            images: Vec::new(),
-        }
+        LlmRequest::new(
+            "sys",
+            "hello",
+            "core_assist",
+            json!({"type": "object"}),
+            json!({}),
+        )
     }
 
     #[test]
@@ -265,16 +247,32 @@ mod tests {
     }
 
     #[test]
-    fn http_errors_and_timeouts() {
+    fn http_errors_and_timeouts_are_classified_like_every_other_provider() {
         assert_eq!(parse_response(504, ""), Err(ProviderError::Timeout));
+        assert_eq!(parse_response(408, ""), Err(ProviderError::Timeout));
+        // A rate limit: the guard waits and repeats it (it used to be a plain HTTP error).
+        let limited = json!({"type": "error", "error": {"type": "rate_limit_error",
+            "message": "Number of request tokens has exceeded your per-minute rate limit"}});
         assert!(matches!(
-            parse_response(429, "{\"type\":\"error\"}"),
-            Err(ProviderError::Http { status: 429, .. })
+            parse_response(429, &limited.to_string()),
+            Err(ProviderError::RateLimited { .. })
         ));
+        let quota = json!({"type": "error", "error": {"type": "insufficient_quota",
+            "message": "quota used up"}});
         assert!(matches!(
-            parse_response(529, "overloaded"),
-            Err(ProviderError::Http { status: 529, .. })
+            parse_response(429, &quota.to_string()),
+            Err(ProviderError::QuotaExceeded { .. })
         ));
+        // Overloaded (529 is Anthropic's own) and server errors: repeated once.
+        for status in [500, 503, 529] {
+            assert!(
+                matches!(
+                    parse_response(status, "overloaded"),
+                    Err(ProviderError::Overloaded { status: s, .. }) if s == status
+                ),
+                "{status}"
+            );
+        }
         assert!(matches!(
             parse_response(400, "bad"),
             Err(ProviderError::Http { status: 400, .. })

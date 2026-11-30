@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 
 use super::RunInput;
 use crate::ai::pipeline::Links;
-use crate::application::generation::{call, nothing, Call, Checked};
+use crate::application::generation::{call, nothing, prep_snapshot, Call, CallFailure, Checked};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::text::{clip_chars, or_blank};
@@ -793,13 +793,14 @@ async fn run(state: &AppState, job: Job) -> AppResult<()> {
         fake_context,
         max_tokens: max_tokens(max) + extras.tokens(),
         temperature: BASE_TEMPERATURE + 0.1 * (round - 1).clamp(0, 6) as f32,
-        trace: json!({
+        snapshot: prep_snapshot(json!({
             "worksheet_id": ws.id, "block_id": block.id, "proposal_id": proposal_id,
             "round": round, "comment_ids": notes.iter().map(|n| n.id).collect::<Vec<_>>(),
             "scope_open": scope.open, "material_source": material.source,
             // Ids, sizes and hashes of the attached pictures; never their bytes.
             "attached_images": attached.record,
-        }),
+        })),
+        check_name: None,
         progress: None,
         images: attached.images.clone(),
         links: Links {
@@ -892,7 +893,8 @@ async fn run(state: &AppState, job: Job) -> AppResult<()> {
         },
         nothing,
     )
-    .await?;
+    .await?
+    .map_err(CallFailure::into_message);
     let (outcome, interaction_id) = match result {
         Ok(((merged, pictures, dropped, off), id)) => {
             let Merged {

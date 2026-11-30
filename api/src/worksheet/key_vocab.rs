@@ -14,13 +14,11 @@ use serde_json::json;
 
 use super::vocab_actions::{gloss_schema, RawGlosses, KEY_GLOSS, SCAFFOLD, SCHEMA_GLOSS};
 use super::{task_words, BankWord, Content, GLOSS_DEFINITION_CHARS, GLOSS_MEANING_CHARS};
-use crate::ai::pipeline::{InteractionMeta, Links};
-use crate::ai::LlmRequest;
-use crate::application::ai::{attempt, finish_failure, finish_output, Failure};
-use crate::audit::scaffold_id;
+use crate::ai::pipeline::Links;
+use crate::application::ai::{finish_failure, finish_output, Failure};
+use crate::application::generation::{self, Checked};
 use crate::checks::{self as base_checks, CheckResult};
 use crate::error::AppResult;
-use crate::prompts::{self, latest_required as prompt};
 use crate::text::clip_chars;
 use crate::vocabulary::{self, Lexicon};
 use crate::AppState;
@@ -284,61 +282,41 @@ pub async fn fill(
         .collect::<Vec<_>>()
         .join("\n");
     let target = vocabulary::DEFAULT_TARGET_LEVEL;
-    let vars: HashMap<&'static str, String> = HashMap::from([
-        ("target_level", target.to_string()),
-        ("word_count", words.len().to_string()),
-        ("words", detail.clone()),
-        ("version_label", "字詞表".to_string()),
-        ("round_note", String::new()),
-    ]);
-    let key = KEY_GLOSS;
-    let prompt = prompt(&state.db, key).await?;
-    let required = vec![("words", "要處理的字"), ("target_level", "目標級別")];
-    let system = prompts::render(&prompt.system_text, &vars);
-    let user = prompts::render_user_with(&prompt, &vars, &required);
-    // The contexts come from the teacher's material: the logged copy keeps length and a hash.
-    let mut logged = vars.clone();
-    logged.insert("words", prompts::redacted("學習單上下文", &detail));
-    let logged_user = prompts::render_user_with(&prompt, &logged, &required);
-    let schema = gloss_schema(&words);
-    let max_tokens = 300 + 120 * words.len() as u32;
-    let temperature = 0.3_f32;
-    let snapshot = json!({
-        "inputs": logged,
-        "worksheet": { "id": worksheet_id, "purpose": "key_vocabulary", "words": words },
-        "prompt": { "key": key, "version_no": prompt.version_no,
-                    "system": system, "user": logged_user },
-        "schema": SCHEMA_GLOSS,
-        "request": { "temperature": temperature, "max_tokens": max_tokens },
-    });
-    let meta = InteractionMeta {
-        teacher_id,
-        module: key,
-        unit_id: None,
-        lesson_id,
-        scaffold_id: scaffold_id(&state.db, SCAFFOLD).await?,
-        prompt_version_id: Some(prompt.id),
-        links: Links::worksheet(worksheet_id),
-    };
-    let fake_context = json!({
-        "task": key,
-        "target_level": target,
-        "words": words.iter().map(|w| json!({ "base": w, "forms": [w], "pos": "" }))
-            .collect::<Vec<_>>(),
-        "places": [],
-    });
-    let req = LlmRequest {
-        system,
-        user,
+    let call = generation::Call {
+        key: KEY_GLOSS,
+        scaffold: SCAFFOLD,
         schema_name: SCHEMA_GLOSS,
-        schema,
-        fake_context,
-        attempt: 1,
-        max_tokens: Some(max_tokens),
-        temperature: Some(temperature),
-        images: Vec::new(),
+        schema: gloss_schema(&words),
+        vars: HashMap::from([
+            ("target_level", target.to_string()),
+            ("word_count", words.len().to_string()),
+            ("words", detail),
+            ("version_label", "字詞表".to_string()),
+            ("round_note", String::new()),
+        ]),
+        required: vec![("words", "要處理的字"), ("target_level", "目標級別")],
+        // The contexts come from the teacher's material: the logged copy keeps length and a hash.
+        redact: vec![("words", "學習單上下文")],
+        fake_context: json!({
+            "task": KEY_GLOSS,
+            "target_level": target,
+            "words": words.iter().map(|w| json!({ "base": w, "forms": [w], "pos": "" }))
+                .collect::<Vec<_>>(),
+            "places": [],
+        }),
+        max_tokens: 300 + 120 * words.len() as u32,
+        temperature: 0.3,
+        snapshot: serde_json::Map::from_iter([(
+            "worksheet".to_string(),
+            json!({ "id": worksheet_id, "purpose": "key_vocabulary", "words": words }),
+        )]),
+        check_name: Some("rules"),
+        links: Links::worksheet(worksheet_id),
+        ..Default::default()
     };
-    let a = attempt(state, &meta, &snapshot, &req, None).await?;
+    // One call only: what it leaves out keeps what it had.
+    let p = generation::prepare(state, teacher_id, (None, lesson_id), call, |_| Vec::new()).await?;
+    let a = p.attempt(1, "", None).await?;
     // word → (Chinese meaning, part of speech, English meaning)
     let mut got: BTreeMap<String, (String, String, String)> = BTreeMap::new();
     match &a.response {
@@ -367,32 +345,18 @@ pub async fn fill(
                     };
                     got.insert(word, (meaning, g.pos.clone(), definition));
                 }
-                let results = if problems.is_empty() {
-                    vec![CheckResult::pass("schema"), CheckResult::pass("rules")]
-                } else {
-                    vec![
-                        CheckResult::pass("schema"),
-                        CheckResult::fail("rules", problems.join("；")),
-                    ]
-                };
                 let status = if got.is_empty() { "blocked" } else { "shown" };
-                finish_output(
-                    &state.db,
-                    &a,
-                    resp,
-                    status,
-                    base_checks::report(&results),
-                    Vec::new(),
-                )
-                .await?;
+                let output = Some(());
+                let report = p.judge(Checked { output, problems }.into()).report;
+                finish_output(&state.db, &a, resp, status, report).await?;
             }
             Err(e) => {
                 let report = base_checks::report(&[CheckResult::fail("schema", e.to_string())]);
-                finish_output(&state.db, &a, resp, "blocked", report, Vec::new()).await?;
+                finish_output(&state.db, &a, resp, "blocked", report).await?;
             }
         },
         Err(e) => {
-            let _: Failure = finish_failure(&state.db, &a, e).await?;
+            let _: Failure = finish_failure(&state.db, a.id, a.latency_ms, e).await?;
         }
     }
     let mut filled = 0;

@@ -13,7 +13,7 @@ use super::{
     candidates::Source, canonical, scope, selection, statement, Memory, CUSTOM, KINDS,
     POLICY_VERSION, VALUES,
 };
-use crate::ai::pipeline::{self, Finish, InteractionMeta};
+use crate::ai::interactions::{self, elapsed_ms, Finish, InteractionMeta};
 use crate::ai::{LlmRequest, ProviderError};
 use crate::error::{AppError, AppResult};
 use crate::AppState;
@@ -232,7 +232,7 @@ pub async fn run(
         "system": system, "user_template": prompt.user_template, "context": safe_context,
         "active_shown": shown_record, "source": source.snapshot(),
         "draft": crate::prompts::redacted("待整理文字", text)});
-    let id = pipeline::insert_interaction(
+    let id = interactions::insert_interaction(
         &state.db,
         &meta,
         ai.provider_name(),
@@ -254,11 +254,11 @@ pub async fn run(
         images: vec![],
     };
     let start = std::time::Instant::now();
-    let response = ai.complete(&req).await;
-    if let Ok(resp) = &response {
-        pipeline::record_usage(&state.db, id, resp.usage).await?;
-    }
-    let latency_ms = start.elapsed().as_millis().min(i32::MAX as u128) as i32;
+    let (response, retries) = ai.complete_counted(&req).await;
+    let latency_ms = elapsed_ms(start);
+    // The guard's repeats are kept for a failed call too, like every other feature's calls.
+    let usage = response.as_ref().ok().and_then(|r| r.usage);
+    interactions::record_usage_counted(&state.db, id, usage, retries).await?;
     let mut proposed = None;
     let mut reasons: Vec<&'static str> = Vec::new();
     let finish = match response {
@@ -351,7 +351,7 @@ pub async fn run(
         }
     };
     let status = finish.status;
-    pipeline::finish_interaction(&state.db, id, finish).await?;
+    interactions::finish_interaction(&state.db, id, finish).await?;
     Ok(Outcome {
         interaction_id: id,
         status,

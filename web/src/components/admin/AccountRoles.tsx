@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useLoad } from "../../lib/useLoad";
+import { useState } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { Account, Role } from "../../api/types";
 import { ROLE_LABELS, SCHOOL_TRACK_LABELS, formatDate } from "../../lib/labels";
@@ -8,23 +9,11 @@ import { ErrorText, Loading, Notice } from "../common";
 type RowResult = { id: number; tone: "success" | "error"; text: string };
 
 export function AccountRoles() {
-  const [accounts, setAccounts] = useState<Account[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { data: accounts, error, setData: setAccounts } = useLoad(api.admin.listAccounts);
   /** The change waiting for confirmation: the select already shows the new role. */
   const [pending, setPending] = useState<{ id: number; role: Role } | null>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<RowResult | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    api.admin
-      .listAccounts()
-      .then((list) => alive && setAccounts(list))
-      .catch((err: unknown) => alive && setError(errorMessage(err)));
-    return () => {
-      alive = false;
-    };
-  }, []);
 
   function choose(account: Account, role: Role) {
     setResult(null);

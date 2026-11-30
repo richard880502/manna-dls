@@ -56,7 +56,7 @@
 }
 
 .view-switch button:focus-visible {
-  outline: 3px solid var(--color-focus);
+  outline: var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -113,8 +113,8 @@
 }
 
 .work-card-link:focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: -3px;
+  outline: var(--focus-ring);
+  outline-offset: calc(-1 * (var(--focus-offset) + 1px));
 }
 
 /* The window: a fixed shape whatever is in it. A page is A4 (480 x 679); the window shows its
@@ -139,7 +139,7 @@
 
 /* The type, on the window's lower corner: the first thing that tells two works of one name apart.
  * It sits on the sheet in the same place whether the window shows a page or its first lines. */
-.mywork-tag.work-thumb-tag {
+.work-thumb-tag {
   position: absolute;
   bottom: var(--space-xs);
   left: var(--space-xs);

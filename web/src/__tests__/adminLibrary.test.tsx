@@ -4,7 +4,7 @@
 // Synthetic files only: names shaped like the real folders, a few bytes of content.
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type {
   AdminLibraryMaterial,
   AdminLibraryMaterialRow,
@@ -130,10 +130,6 @@ const fileRow = (path: string) => within(screen.getByRole("group", { name: path 
 
 beforeEach(() => {
   adminLibraryConfig.pollMs = 20;
-});
-
-afterEach(() => {
-  adminLibraryConfig.pollMs = 3000;
 });
 
 // ---------------------------------------------------------------- the role gate

@@ -1,3 +1,5 @@
+import { useMediaQuery } from "../lib/useMediaQuery";
+import { usePoll } from "../lib/usePoll";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Icon } from "../components/Icon";
 import { Link, useNavigate, useParams } from "react-router";
@@ -35,7 +37,8 @@ import {
 import { ClassChip, NO_CLASS_LABEL, TemplateChip, useActiveClasses } from "../components/prep/ContextChips";
 import { ActivityDownload, KitDownload } from "../components/prep/KitDownload";
 import { FOLDED_COLUMNS, useSplitResize } from "../components/prep/useSplitResize";
-import { CHAT_COLLAPSED_KEY, HEAD_OPEN_KEY, useStoredFlag } from "../components/prep/useStoredFlag";
+import { CHAT_COLLAPSED_KEY, HEAD_OPEN_KEY } from "../lib/storage";
+import { useStoredFlag } from "../lib/useStoredFlag";
 import { SiopCheckPanel } from "../components/prep/SiopCheckPanel";
 import { IMAGE_PRIVACY_NOTE } from "../lib/prepImages";
 import { scrollToEl, scrollToIdWhenReady, whenVisible } from "../lib/scroll";
@@ -67,26 +70,6 @@ import { useWorksheetActivity } from "../lib/useWorksheetActivity";
 
 /** Below this width the conversation and the worksheet are two tabs of one column (prep.css matches). */
 const NARROW_QUERY = "(max-width: 68.6875rem)";
-
-function useNarrow(): boolean {
-  const read = () => {
-    try {
-      return typeof window.matchMedia === "function" && window.matchMedia(NARROW_QUERY).matches;
-    } catch {
-      return false;
-    }
-  };
-  const [narrow, setNarrow] = useState(read);
-  useEffect(() => {
-    if (typeof window.matchMedia !== "function") return undefined;
-    const query = window.matchMedia(NARROW_QUERY);
-    const on = () => setNarrow(query.matches);
-    on();
-    query.addEventListener?.("change", on);
-    return () => query.removeEventListener?.("change", on);
-  }, []);
-  return narrow;
-}
 
 /** The worksheet's block, scrolled into view (the editor's blocks carry `sheet-block-<id>`). */
 function scrollToBlock(blockId: string) {
@@ -139,6 +122,7 @@ function PrepSessionView({ id }: { id: number }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [pollError, setPollError] = useState<string | null>(null);
   // A taller composer for long instructions (the expand corner, as in chat composers).
   const [composerTall, setComposerTall] = useState(false);
   const [draft, setDraft] = useState("");
@@ -162,7 +146,7 @@ function PrepSessionView({ id }: { id: number }) {
   const [undone, setUndone] = useState(0);
   // The worksheet shown beside the conversation: the turn the teacher chose, else the latest one.
   const [pickedTurn, setPickedTurn] = useState<number | null>(null);
-  const narrow = useNarrow();
+  const narrow = useMediaQuery(NARROW_QUERY);
   const { containerRef, share, dragging, canResize, columns, edge, min, max, dividerProps } = useSplitResize();
   const [tab, setTab] = useState<"chat" | "sheet">("chat");
   // The worksheet pane registers how to save its pending edits, so a message is sent from the
@@ -258,20 +242,17 @@ function PrepSessionView({ id }: { id: number }) {
       .then(apply)
       .catch((err: unknown) => setSendError(errorMessage(err)));
   }, [id, apply]);
-  useEffect(() => {
-    if (!following) return undefined;
-    let alive = true;
-    const timer = setTimeout(() => {
-      api
-        .getPrepSession(id)
-        .then((s) => alive && apply(s))
-        .catch((err: unknown) => alive && setSendError(errorMessage(err)));
-    }, prepConfig.pollMs);
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-    };
-  }, [id, session, following, apply]);
+  usePoll(following, async (signal) => {
+    try {
+      const next = await api.getPrepSession(id);
+      if (signal.aborted) return;
+      apply(next);
+      setPollError(null);
+      return next.running || next.turns.at(-1)?.progress?.status === "running";
+    } catch (err) {
+      if (!signal.aborted) setPollError(errorMessage(err));
+    }
+  }, () => prepConfig.pollMs, { scope: id });
 
   useEffect(() => {
     if (arrived === null) return;
@@ -1061,7 +1042,7 @@ function PrepSessionView({ id }: { id: number }) {
       <form className="prep-bottom" onSubmit={(e) => void sendDraft(e)}>
         {/* From 「改這一區」 (on a card above or from this bar): asked here, where she is typing. */}
         <MemorySuggestionCards items={reviseSuggestions} onDone={memory.drop} onRemembered={memory.reload} />
-        <ErrorText message={sendError} />
+        <ErrorText message={sendError ?? (following ? pollError : null)} />
         {/* Beside the conversation the worksheet itself is in view; only its own tab needs the name. */}
         {currentSheet && !target && (!split || narrow) && (
           <p className="prep-current-sheet">目前的學習單：{currentSheet.title}</p>

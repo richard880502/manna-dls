@@ -337,6 +337,7 @@ export function useSop(lessonId: number, classId: number | null): SopController 
   useEffect(() => {
     const ids = runningIds === "" ? [] : runningIds.split(",").map(Number);
     if (ids.length === 0) return;
+    // Each SOP job owns its own in-flight guard so a slow job cannot block the others.
     const timer = setInterval(() => {
       for (const id of ids) {
         if (pollsInFlight.current.has(id)) continue;

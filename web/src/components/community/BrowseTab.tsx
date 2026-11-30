@@ -46,7 +46,7 @@ export function BrowseTab({ kind }: { kind: "explore" | "saved" }) {
           {kind === "explore" && (
             <label className="lib-sort" htmlFor={`${ids}-sort`}>
               排序
-              <select id={`${ids}-sort`} value={sort} onChange={(e) => setSort(e.target.value as CommunitySort)}>
+              <select className="is-small" id={`${ids}-sort`} value={sort} onChange={(e) => setSort(e.target.value as CommunitySort)}>
                 <option value="newest">最新</option>
                 <option value="remixed">最多人改編</option>
                 <option value="saved">最多人收藏</option>
@@ -55,7 +55,7 @@ export function BrowseTab({ kind }: { kind: "explore" | "saved" }) {
           )}
           <label className="lib-sort" htmlFor={`${ids}-output`}>
             類型
-            <select id={`${ids}-output`} value={output} onChange={(e) => setOutput(e.target.value)}>
+            <select className="is-small" id={`${ids}-output`} value={output} onChange={(e) => setOutput(e.target.value)}>
               <option value="">全部</option>
               {Object.entries(OUTPUT_LABEL).map(([key, label]) => (
                 <option key={key} value={key}>
@@ -66,7 +66,7 @@ export function BrowseTab({ kind }: { kind: "explore" | "saved" }) {
           </label>
           <label className="lib-sort" htmlFor={`${ids}-level`}>
             版本
-            <select id={`${ids}-level`} value={level} onChange={(e) => setLevel(e.target.value)}>
+            <select className="is-small" id={`${ids}-level`} value={level} onChange={(e) => setLevel(e.target.value)}>
               <option value="">全部</option>
               {Object.entries(LEVEL_LABEL).map(([key, label]) => (
                 <option key={key} value={key}>

@@ -1,3 +1,6 @@
+import { PANE_WIDTH_KEY, readStored, writeStored } from "../../lib/storage";
+import { useMediaQuery } from "../../lib/useMediaQuery";
+import { useAction } from "../../lib/useAction";
 import { Icon } from "../Icon";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { api, errorMessage } from "../../api/client";
@@ -253,8 +256,7 @@ export function MaterialContent({ materialId, material: given, annotate = true }
   const [draft, setDraft] = useState<{ position: TextSelection; note: string; share: boolean } | null>(null);
   const [placing, setPlacing] = useState<number | null>(null);
   const [showHidden, setShowHidden] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
   const sheetRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const drafting = draft !== null;
@@ -335,18 +337,6 @@ export function MaterialContent({ materialId, material: given, annotate = true }
   const replace = (next: MaterialAnnotation) =>
     setAnnotations((prev) => (prev ?? []).map((a) => (a.id === next.id ? next : a)));
 
-  const run = useCallback(async (work: () => Promise<void>) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await work();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }, []);
-
   const placingRef = useRef(placing);
   useEffect(() => {
     placingRef.current = placing;
@@ -362,11 +352,11 @@ export function MaterialContent({ materialId, material: given, annotate = true }
         // The teacher is showing where a lost note belongs.
         setPlacing(null);
         window.getSelection()?.removeAllRanges();
-        void run(async () => {
+        void run(async (signal) => {
           const updated = await api.updateAnnotation(target, {
             anchor: { paragraph_id: current.paragraph_id, start: current.start, end: current.end },
           });
-          setAnnotations((prev) => (prev ?? []).map((a) => (a.id === updated.id ? updated : a)));
+          if (!signal.aborted) setAnnotations((prev) => (prev ?? []).map((a) => (a.id === updated.id ? updated : a)));
         });
         return;
       }
@@ -395,17 +385,20 @@ export function MaterialContent({ materialId, material: given, annotate = true }
     annotation: a,
     busy,
     onChange: (patch: { note?: string; share_with_ai?: boolean; hidden?: boolean }) =>
-      void run(async () => replace(await api.updateAnnotation(a.id, patch))),
+      void run(async (signal) => {
+        const updated = await api.updateAnnotation(a.id, patch);
+        if (!signal.aborted) replace(updated);
+      }),
     onDelete: () =>
-      void run(async () => {
+      void run(async (signal) => {
         await api.deleteAnnotation(a.id);
-        setAnnotations((prev) => (prev ?? []).filter((x) => x.id !== a.id));
+        if (!signal.aborted) setAnnotations((prev) => (prev ?? []).filter((x) => x.id !== a.id));
       }),
   });
 
   const saveDraft = () => {
     if (!draft) return;
-    void run(async () => {
+    void run(async (signal) => {
       const created = await api.createAnnotation(material.id, {
         paragraph_id: draft.position.paragraph_id,
         start: draft.position.start,
@@ -413,6 +406,7 @@ export function MaterialContent({ materialId, material: given, annotate = true }
         note: draft.note.trim(),
         share_with_ai: draft.share,
       });
+      if (signal.aborted) return;
       setAnnotations((prev) => [...(prev ?? []), created]);
       setDraft(null);
       setSelection(null);
@@ -644,19 +638,13 @@ export function MaterialContent({ materialId, material: given, annotate = true }
 
 // ---------------------------------------------------------------- the viewer
 
-const PANE_WIDTH_KEY = "manna_dls_material_pane_width";
 const PANE_MIN = 320;
 const PANE_MAX = 760;
 const PANE_DEFAULT = 448;
 
 function loadPaneWidth(): number {
-  try {
-    const stored = Number(window.localStorage.getItem(PANE_WIDTH_KEY));
-    if (Number.isFinite(stored) && stored >= PANE_MIN && stored <= PANE_MAX) return stored;
-  } catch {
-    // storage blocked: the default width is used
-  }
-  return PANE_DEFAULT;
+  const stored = Number(readStored(PANE_WIDTH_KEY));
+  return Number.isFinite(stored) && stored >= PANE_MIN && stored <= PANE_MAX ? stored : PANE_DEFAULT;
 }
 
 export interface MaterialViewerProps {
@@ -682,15 +670,6 @@ export interface MaterialViewerProps {
   annotate?: boolean;
 }
 
-/** Where the worksheet stacks its columns (worksheet.css, with the sidebar taking 248px) the pane must not be open on arrival. */
-function paneOverlaysPage(): boolean {
-  try {
-    return typeof window.matchMedia === "function" && window.matchMedia("(max-width: 75rem)").matches;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * 教材檢視: the material, readable while working on something else, with the teacher's notes.
  * One component for the lesson SOP and the worksheet generator (docs/DESIGN_OVERHAUL.md).
@@ -713,7 +692,9 @@ export function MaterialViewer({
   annotate = true,
 }: MaterialViewerProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
-  const [collapsed, setCollapsed] = useState(() => defaultCollapsed || (mode === "pane" && paneOverlaysPage()));
+  // The material pane starts closed where it would cover the worksheet on arrival.
+  const overlayWidth = useMediaQuery("(max-width: 75rem)");
+  const [collapsed, setCollapsed] = useState(() => defaultCollapsed || (mode === "pane" && overlayWidth));
   const [full, setFull] = useState(false);
   const [width, setWidth] = useState(loadPaneWidth);
   const showing = mode === "panel" ? open : !collapsed;
@@ -731,11 +712,7 @@ export function MaterialViewer({
   const resize = useCallback((next: number) => {
     const clamped = Math.min(PANE_MAX, Math.max(PANE_MIN, Math.round(next)));
     setWidth(clamped);
-    try {
-      window.localStorage.setItem(PANE_WIDTH_KEY, String(clamped));
-    } catch {
-      // storage blocked: the width lasts for this visit only
-    }
+    writeStored(PANE_WIDTH_KEY, String(clamped));
   }, []);
 
   const startDrag = (event: React.PointerEvent<HTMLDivElement>) => {

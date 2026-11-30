@@ -5,7 +5,7 @@
 // Synthetic materials only: made-up titles, a sentence of text.
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type {
   AdminLibraryMaterial,
   AdminLibraryMaterialRow,
@@ -41,12 +41,6 @@ beforeEach(() => {
   ocrConfig.pollMs = 20;
   adminLibraryConfig.pollMs = 20;
   prepConfig.pollMs = 20;
-});
-
-afterEach(() => {
-  ocrConfig.pollMs = 3000;
-  adminLibraryConfig.pollMs = 3000;
-  prepConfig.pollMs = 2000;
 });
 
 // ---------------------------------------------------------------- fixtures

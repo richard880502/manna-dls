@@ -1,3 +1,5 @@
+import { useNow } from "../lib/useNow";
+import { usePoll } from "../lib/usePoll";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, errorMessage } from "../api/client";
@@ -36,7 +38,6 @@ export function RunConsolePage() {
   const [state, sync] = useRecordSync(runQueueScope(runId), send);
   const deviceType = useMemo(() => detectDeviceType(), []);
   const tapper = useTapper(sync, state.events, deviceType);
-  const [now, setNow] = useState(() => Date.now());
   const [showQr, setShowQr] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [ending, setEnding] = useState(false);
@@ -45,35 +46,27 @@ export function RunConsolePage() {
   const usedLogged = useRef(false);
   const qrLogged = useRef(false);
 
-  const refresh = useCallback(() => {
+  const refresh = useCallback((signal?: AbortSignal) => {
     const stamp = sync.nextStamp();
     return api.getRun(runId).then((d) => {
+      if (signal?.aborted) return;
       setDetail(d);
       sync.setServerEvents(d.events, d.ended_at, stamp);
     });
   }, [runId, sync]);
 
   useEffect(() => {
-    let alive = true;
-    refresh().catch((err: unknown) => {
-      if (alive) setLoadError(errorMessage(err));
+    const controller = new AbortController();
+    refresh(controller.signal).catch((err: unknown) => {
+      if (!controller.signal.aborted) setLoadError(errorMessage(err));
     });
-    return () => {
-      alive = false;
-    };
+    return () => controller.abort();
   }, [refresh]);
 
   const open = detail !== null && detail.ended_at === null;
+  const [now] = useNow(open);
 
-  useEffect(() => {
-    if (!open) return;
-    const poll = setInterval(() => void refresh().catch(() => undefined), RUN_POLL_MS);
-    const clock = setInterval(() => setNow(Date.now()), 1000);
-    return () => {
-      clearInterval(poll);
-      clearInterval(clock);
-    };
-  }, [open, refresh]);
+  usePoll(open, refresh, RUN_POLL_MS, { scope: runId });
 
   useEffect(() => {
     if (open && !shownLogged.current) {

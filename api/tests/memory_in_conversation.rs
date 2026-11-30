@@ -123,17 +123,14 @@ fn step(teacher_id: i64, module: &'static str, user: &str) -> (InteractionMeta, 
             prompt_version_id: None,
             links: Default::default(),
         },
-        LlmRequest {
-            system: "原本的系統提示詞".into(),
-            user: user.into(),
-            schema_name: "x",
-            schema: json!({}),
-            fake_context: json!({"task": module}),
-            attempt: 1,
-            max_tokens: Some(100),
-            temperature: None,
-            images: vec![],
-        },
+        LlmRequest::new(
+            "原本的系統提示詞",
+            user,
+            "x",
+            json!({}),
+            json!({"task": module}),
+        )
+        .max_tokens(100),
     )
 }
 
@@ -192,6 +189,20 @@ async fn start_chat(app: &common::TestApp, t: &str, request: &str) -> Value {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     v
+}
+
+/// Waits until no turn of the session runs: a new turn is refused (409) while one does, and the
+/// habit suggestion can appear before the turn that it came from has finished.
+async fn wait_idle(app: &common::TestApp, t: &str, id: i64) {
+    for _ in 0..800 {
+        let (s, v) = app.get(&format!("/api/prep-sessions/{id}"), Some(t)).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        if v["running"] == false {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("prep session {id} is still running");
 }
 
 // ------------------------------------------------------------------ free-form habits
@@ -573,6 +584,7 @@ async fn dismissing_and_editing_a_suggestion_are_recorded_and_an_expired_one_can
         0
     );
     // The same words again do not ask twice.
+    wait_idle(&app, &t, sid).await;
     let before = extractions(&app).await;
     let turn: Value = {
         let (s, v) = app

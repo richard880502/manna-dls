@@ -5,7 +5,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { PrepSession, PrepTurn, ProgressStep, RunProgress, WorksheetState } from "../api/types";
 import { RunProgressPanel, RunProgressSlot } from "../components/RunProgress";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
@@ -18,11 +18,6 @@ import { baseRoutes, mockApi, renderApp, signIn } from "../test/mockApi";
 beforeEach(() => {
   prepConfig.pollMs = 20;
   worksheetConfig.pollMs = 20;
-});
-
-afterEach(() => {
-  prepConfig.pollMs = 2000;
-  worksheetConfig.pollMs = 2000;
 });
 
 const step = (key: string, label: string, status: ProgressStep["status"], extra: Partial<ProgressStep> = {}): ProgressStep => ({

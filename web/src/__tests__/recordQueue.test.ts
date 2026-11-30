@@ -117,6 +117,22 @@ describe("device storage", () => {
     window.localStorage.setItem("manna_dls_record_queue:test:4", JSON.stringify([{ nope: 1 }]));
     expect(loadQueue("test:4")).toEqual([]);
   });
+
+  it("keeps newer queued operations when storage still reads but refuses writes", () => {
+    const existing = createOp("good", "desktop");
+    const pending = createOp("stuck", "desktop");
+    saveQueue("test:full", [existing]);
+    const writes = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    try {
+      saveQueue("test:full", [existing, pending]);
+      expect(loadQueue("test:full")).toEqual([existing, pending]);
+    } finally {
+      writes.mockRestore();
+      saveQueue("test:full", []);
+    }
+  });
 });
 
 describe("RecordSync", () => {

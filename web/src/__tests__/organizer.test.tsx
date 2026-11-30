@@ -4,7 +4,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type {
   SaveWorksheetRequest,
   WorksheetContent,
@@ -41,11 +41,6 @@ beforeEach(() => {
   autosaveConfig.delayMs = 20;
   worksheetConfig.pollMs = 20;
 });
-afterEach(() => {
-  autosaveConfig.delayMs = 1500;
-  worksheetConfig.pollMs = 2000;
-});
-
 /** An organizer of `type` whose labels are 「L1」…, the first cell pre-filled everywhere, the others
  * with answers 「Key i.j」. */
 function filled(type: WsOrganizerType): WsOrganizer {

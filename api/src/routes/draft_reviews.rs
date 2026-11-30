@@ -11,6 +11,7 @@ use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
 use crate::materials::store as materials;
+use crate::prep::draft_blocks::{self, Piece};
 use crate::prep::draft_check::{self, DraftBlock, Judgement, MAX_DRAFT_CHARS};
 use crate::prep::selfcheck::{self, Rating};
 use crate::queue::handlers::KIND_DRAFT_REVIEW_CHECK;
@@ -93,7 +94,7 @@ fn check_blocks(blocks: &[DraftBlock]) -> AppResult<()> {
     }
     if blocks.len() > worksheet::MAX_BLOCKS {
         return Err(AppError::bad_request(format!(
-            "初稿最多 {} 個區塊，請合併區塊或分成幾份初稿檢核。",
+            "初稿最多 {} 個區塊。請把同一個大題放在同一個區塊（貼上文字時，空一行就會開始新區塊），或分成幾份初稿檢核。",
             worksheet::MAX_BLOCKS
         )));
     }
@@ -109,11 +110,54 @@ fn check_blocks(blocks: &[DraftBlock]) -> AppResult<()> {
         total += len;
     }
     if total > MAX_DRAFT_CHARS {
-        return Err(AppError::bad_request(format!(
-            "初稿最多 {MAX_DRAFT_CHARS} 字。"
-        )));
+        return Err(too_long(total));
     }
     Ok(())
+}
+
+/// `16000` as 「16,000」.
+fn grouped(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn too_long(chars: usize) -> AppError {
+    AppError::bad_request(format!(
+        "初稿約 {} 字，檢核最多 {} 字。請刪掉不需要檢核的部分（例如課文全文或答案），或把學習單分成幾份初稿檢核。",
+        grouped(chars),
+        grouped(MAX_DRAFT_CHARS)
+    ))
+}
+
+/// A Word draft read again from its stored file, for what only the file knows: heading styles,
+/// automatic numbering (「一、」 is often not in the text) and tables. `None` (no storage, the
+/// file is gone or its text no longer matches the stored paragraphs) falls back to those.
+async fn word_pieces(state: &AppState, row: &materials::MaterialRow) -> Option<Vec<Piece>> {
+    let storage = state.storage.clone()?;
+    let key = row.storage_key.clone()?;
+    let data = match crate::materials::thumbnail::read_all(storage.as_ref(), &key).await {
+        Ok(data) => data,
+        Err(error) => {
+            tracing::warn!(material_id = row.id, %error, "reading a Word draft again failed");
+            return None;
+        }
+    };
+    let paragraphs = tokio::task::spawn_blocking(move || crate::materials::docx::paragraphs(&data))
+        .await
+        .ok()??;
+    let same = paragraphs.len() == row.paragraphs.len()
+        && paragraphs
+            .iter()
+            .zip(row.paragraphs.iter())
+            .all(|(read, stored)| read.text == stored.text);
+    same.then(|| paragraphs.into_iter().map(Piece::from).collect())
 }
 
 fn pasted_blocks(text: &str) -> Vec<DraftBlock> {
@@ -178,28 +222,17 @@ pub(super) async fn create(
                     "無法讀取完整初稿，請改用較短的檔案或貼上文字。",
                 ));
             }
-            let mut blocks: Vec<DraftBlock> = Vec::new();
-            let mut last_group = None;
-            for paragraph in row.paragraphs.0 {
-                let group = paragraph.group;
-                let previous = blocks.last_mut().filter(|block| {
-                    group.is_some()
-                        && group == last_group
-                        && paragraph.page == block.page
-                        && block.text.chars().count() + paragraph.text.chars().count()
-                            < worksheet::MAX_TEXT_CHARS
-                });
-                if let Some(block) = previous {
-                    block.text.push('\n');
-                    block.text.push_str(&paragraph.text);
-                } else {
-                    blocks.push(DraftBlock {
-                        text: paragraph.text,
-                        page: paragraph.page,
-                    });
-                }
-                last_group = group;
+            let pieces = match row.ext.as_deref() {
+                Some("docx") => word_pieces(&state, &row).await,
+                _ => None,
+            };
+            let pieces =
+                pieces.unwrap_or_else(|| row.paragraphs.0.into_iter().map(Piece::from).collect());
+            let chars = pieces.iter().map(|p| p.text.chars().count()).sum();
+            if chars > MAX_DRAFT_CHARS {
+                return Err(too_long(chars));
             }
+            let blocks = draft_blocks::blocks(pieces);
             (row.title, blocks)
         }
         (None, Some(pasted)) => {

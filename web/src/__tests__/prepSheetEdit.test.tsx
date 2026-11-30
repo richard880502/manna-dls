@@ -25,9 +25,6 @@ beforeEach(() => {
   worksheetConfig.pollMs = 20;
 });
 afterEach(() => {
-  prepConfig.pollMs = 2000;
-  worksheetConfig.pollMs = 2000;
-  autosaveConfig.delayMs = 1500;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });

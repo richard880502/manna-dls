@@ -26,7 +26,9 @@ use super::{
     pages_to_read, MODULE, MSG_DISABLED, MSG_NOT_OCRABLE, SOURCE_OCR, STATUS_DONE, STATUS_FAILED,
     STATUS_RUNNING,
 };
-use crate::ai::pipeline::{finish_interaction, insert_interaction, Finish, InteractionMeta};
+use crate::ai::interactions::{
+    elapsed_ms, finish_interaction, insert_interaction, Finish, InteractionMeta,
+};
 use crate::audit::log_usage;
 use crate::auth::sha256_hex;
 use crate::error::AppResult;
@@ -329,7 +331,7 @@ impl PageCtx<'_> {
             .await?;
             let started = Instant::now();
             let reply = state.ocr.read_page(image, &hints).await;
-            let latency_ms = started.elapsed().as_millis().min(i32::MAX as u128) as i32;
+            let latency_ms = elapsed_ms(started);
             let finish = match &reply {
                 Ok(r) => Finish {
                     status: "shown",

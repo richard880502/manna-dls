@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import { FIRST_CLASS_SKIPPED_KEY, readFlag, writeStored } from "../lib/storage";
+import { useLoad } from "../lib/useLoad";
+import { useCallback, useRef, useState, type MouseEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { api, errorMessage } from "../api/client";
-import type { CreateClassRequest, LessonRun, SchoolClass } from "../api/types";
+import type { CreateClassRequest, SchoolClass } from "../api/types";
 import { ClassForm, emptyClassValues } from "../components/classes/ClassForm";
 import { NextLesson, useStartInClass } from "../components/classes/NextLesson";
 import { ErrorText, Loading, Notice } from "../components/common";
@@ -12,16 +14,11 @@ import { formatDate, formatShortDate } from "../lib/labels";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { MetaList } from "../components/MetaList";
 
-const FIRST_CLASS_SKIPPED_KEY = "manna.firstClassSkipped";
 /** 「上完還沒補寫」 shows the latest few; the rest are on the records page. */
 const UNREVIEWED_SHOWN = 5;
 
 function loadSkipped(): boolean {
-  try {
-    return window.sessionStorage.getItem(FIRST_CLASS_SKIPPED_KEY) === "1";
-  } catch {
-    return false;
-  }
+  return readFlag(FIRST_CLASS_SKIPPED_KEY, "session") === true;
 }
 
 /** One class as a ruled row: its name, a quiet meta line, and what is next for it. */
@@ -96,31 +93,15 @@ export function ClassesPage() {
   useDocumentTitle("班級");
   const { teacher, preferences } = useApp();
   const navigate = useNavigate();
-  const [classes, setClasses] = useState<SchoolClass[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [runs, setRuns] = useState<LessonRun[]>([]);
+  const { data: classes, error: loadError, setData: setClasses } = useLoad(() => api.listClasses(true));
+  const { data: runsData } = useLoad(api.listRuns, undefined, { optional: true });
+  const runs = runsData ?? [];
   const [adding, setAdding] = useState(false);
   const [skipped, setSkipped] = useState(loadSkipped);
   const [archiveError, setArchiveError] = useState<string | null>(null);
   /** 新增班級 opens a dialog; focus goes back to the button when it closes. */
   const opener = useRef<HTMLElement | null>(null);
   const backToOpener = useCallback(() => opener.current, []);
-
-  useEffect(() => {
-    let alive = true;
-    api
-      .listClasses(true)
-      .then((list) => alive && setClasses(list))
-      .catch((err: unknown) => alive && setLoadError(errorMessage(err)));
-    api
-      .listRuns()
-      .then((list) => alive && setRuns(list))
-      // Only which class leads the page and the 「還沒補寫」 list; the page works without them.
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, []);
 
   const active = (classes ?? []).filter((c) => c.archived_at === null);
   const archived = (classes ?? []).filter((c) => c.archived_at !== null);
@@ -141,11 +122,7 @@ export function ClassesPage() {
 
   function skip() {
     setSkipped(true);
-    try {
-      window.sessionStorage.setItem(FIRST_CLASS_SKIPPED_KEY, "1");
-    } catch {
-      // only remembered for this page view
-    }
+    writeStored(FIRST_CLASS_SKIPPED_KEY, "1", "session");
   }
 
   async function create(body: CreateClassRequest): Promise<string | null> {

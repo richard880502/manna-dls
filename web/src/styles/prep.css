@@ -865,8 +865,8 @@
 
 .prep-composer:focus-within {
   border-color: var(--color-focus);
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
 .prep-composer textarea {
@@ -917,7 +917,7 @@
 }
 
 .prep-composer-size:focus-visible {
-  outline: 3px solid var(--color-focus);
+  outline: var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -1002,7 +1002,7 @@
 }
 
 .prep-attach:focus-visible {
-  outline: 3px solid var(--color-focus);
+  outline: var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -1076,7 +1076,7 @@
 }
 
 .prep-attached-remove:focus-visible {
-  outline: 3px solid var(--color-focus);
+  outline: var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -1164,11 +1164,6 @@
 @media (max-width: 47.5rem) {
   .prep-home-head h1 {
     font-size: var(--text-2xl);
-  }
-
-  /* The bar sits above the bottom navigation. */
-  .prep-bottom {
-    bottom: var(--bottom-nav-h);
   }
 
   .prep-bubble {
@@ -1261,7 +1256,7 @@
 
 .prep-split-tabs {
   position: sticky;
-  top: calc(var(--banner-h) + var(--top-h, 0rem));
+  top: var(--sticky-top);
   z-index: var(--z-sticky);
   display: flex;
   gap: var(--space-xs);
@@ -1426,8 +1421,8 @@
   }
 
   .prep-split-divider:focus-visible {
-    outline: 3px solid var(--color-focus);
-    outline-offset: -2px;
+    outline: var(--focus-ring);
+    outline-offset: calc(-1 * var(--focus-offset));
   }
 
   /* While dragging: no text selection, and nothing under the pointer (iframes, scroll areas) takes the events. */

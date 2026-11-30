@@ -56,7 +56,7 @@ impl ImageProviderKind {
     }
 }
 
-pub const DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
+pub const DEFAULT_BASE_URL: &str = crate::ai::openai::OPENAI_BASE_URL;
 pub const DEFAULT_MODEL: &str = "gpt-image-2.5-flare";
 pub const DEFAULT_QUALITY: &str = "medium";
 /// Landscape: the shape of a picture across a worksheet column.
