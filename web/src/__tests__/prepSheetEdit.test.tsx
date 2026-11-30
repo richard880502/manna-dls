@@ -2,11 +2,12 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PrepSession, PrepTurn, SaveWorksheetRequest, WorksheetState, WsAudience, WsBlock, WsItem, WsSheet } from "../api/types";
+import type { PrepTurn, SaveWorksheetRequest, WsAudience } from "../api/types";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { autosaveConfig } from "../lib/useAutosave";
 import { prepConfig } from "../lib/prep";
-import { emptyBrief, emptySettings, emptyWorksheetContent } from "../lib/worksheet";
+import { versionedPrepChatTurn as chatTurn, versionedPrepSession as session } from "../test/fixtures/prep";
+import { versionedPrepSheet as sheet, versionedPrepWorksheet as worksheet } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, signIn, type MockCall } from "../test/mockApi";
 import { openBarPopover } from "../test/menus";
 
@@ -21,131 +22,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-});
-
-const item = (id: string, prompt: string): WsItem => ({
-  id,
-  answer_format: "簡答題",
-  prompt,
-  options: [],
-  answer: "",
-  evidence: "",
-  purpose: null,
-  levels: ["standard"],
-  origin: "ai",
-});
-
-const block = (prompt: string): WsBlock => ({
-  id: "b2",
-  kind: "activity",
-  enabled: true,
-  title: "Paragraph 1",
-  instructions: "Read it.",
-  paragraph_ids: [],
-  info_function: null,
-  student_tasks: [],
-  objective_ids: [],
-  vocabulary: [],
-  items: [item("b2-1", prompt)],
-  scaffolds: [],
-  teacher_notes: "",
-  origin: "ai",
-  message: null,
-  sop_block_id: null,
-});
-
-const worksheet = (prompt: string, version = 3, running = false): WorksheetState => ({
-  id: 11,
-  title: "學習單一",
-  filename: "學習單一",
-  lesson: null,
-  class_id: null,
-  generated: true,
-  levels: ["standard"],
-  version_no: version,
-  created_at: "2026-11-25T08:00:00Z",
-  updated_at: "2026-11-25T08:00:00Z",
-  material: {
-    title: "學習單一",
-    paragraphs: [{ id: "p1", text: "Mrs. Lin put an umbrella stand outside her shop." }],
-    source: { kind: "library", lesson_id: null, material_version_no: null, note: "", material_id: 5 },
-  },
-  settings: emptySettings(),
-  suggested: emptySettings(),
-  brief: emptyBrief(),
-  versions_count: version,
-  saved_at: "2026-11-25T08:00:00Z",
-  content: { ...emptyWorksheetContent(), levels: ["standard"], blocks: [block(prompt)] },
-  jobs: [],
-  running,
-  undoable: [],
-  sop_sync: { linked: false, changes: 0 },
-  prep_session_id: 7,
-});
-
-const sheet = (audience: WsAudience): WsSheet => ({
-  title: "學習單一",
-  level: "standard",
-  audience,
-  objectives: [],
-  blocks: [
-    {
-      id: "b2",
-      kind: "activity",
-      label: "C",
-      title: "Paragraph 1",
-      instructions: "Read it.",
-      steps: [],
-      vocabulary: [],
-      supports: [],
-      items: [{ id: "b2-1", no: 1, answer_format: "簡答題", prompt: "Why?", options: [], lines: 2 }],
-    },
-  ],
-});
-
-const chatTurn = (status: PrepTurn["status"], result: PrepTurn["result"] = null): PrepTurn => ({
-  id: 202,
-  seq: 2,
-  kind: "chat",
-  request: "改一下",
-  status,
-  error: null,
-  worksheet: null,
-  result,
-  interaction_id: null,
-  created_at: "2026-11-25T08:00:00Z",
-  finished_at: null,
-});
-
-const session = (turns: PrepTurn[]): PrepSession => ({
-  id: 7,
-  title: "The Umbrella Stand",
-  material: { id: 5, title: "The Umbrella Stand" },
-  topic: null,
-  class: null,
-  template: null,
-  turn_count: turns.length + 1,
-  last_kind: "worksheet",
-  updated_at: "2026-11-25T09:00:00Z",
-  created_at: "2026-11-25T08:00:00Z",
-  turns: [
-    {
-      id: 101,
-      seq: 1,
-      kind: "worksheet",
-      request: "做學習單",
-      status: "done",
-      error: null,
-      worksheet: { id: 11, title: "學習單一", version_no: 3, running: false },
-      result: null,
-      interaction_id: null,
-      created_at: "2026-11-25T08:00:00Z",
-      finished_at: "2026-11-25T08:01:00Z",
-    },
-    ...turns,
-  ],
-  running: turns.some((t) => t.status === "running"),
-  next: [],
 });
 
 const saved = (call: MockCall) => ({
