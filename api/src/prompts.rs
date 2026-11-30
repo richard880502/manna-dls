@@ -193,6 +193,35 @@ mod tests {
     }
 
     #[test]
+    fn the_logged_copy_never_holds_a_redacted_text() {
+        let prompt = PromptVersion {
+            id: 1,
+            prompt_key: "k".into(),
+            version_no: 1,
+            system_text: "教材：{{passage_numbered}}".into(),
+            user_template: "{{passage_numbered}}\n{{class_profile}}".into(),
+            created_at: chrono::Utc::now(),
+        };
+        let v = vars(&[
+            ("passage_numbered", "Mrs. Lin put an umbrella stand"),
+            ("class_profile", "高二"),
+        ]);
+        let r = render_logged(&prompt, &v, &[], &[("passage_numbered", "教材")]);
+        assert!(r.system.contains("umbrella") && r.user.contains("umbrella"));
+        for logged in [
+            &r.logged_system,
+            &r.logged_user,
+            &r.logged_vars["passage_numbered"],
+        ] {
+            assert!(
+                !logged.contains("umbrella") && logged.contains("［教材："),
+                "{logged}"
+            );
+        }
+        assert!(r.logged_user.ends_with("高二"));
+    }
+
+    #[test]
     fn the_three_scanners_read_a_template_the_same_way() {
         let t = "A {{ a }} {{b}} {{ }} {{a}} {{{c}}} tail {{unclosed";
         // Names in order, once each, without the empty one; an unclosed `{{` ends the scan.
