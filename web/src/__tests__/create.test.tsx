@@ -14,6 +14,7 @@ import {
 } from "../components/bloom/presets";
 import { EXEMPLAR_TEXT } from "../lib/create";
 import { CONTENT_OBJECTIVE_PLACEHOLDER } from "../lib/objectives";
+import { prepSession } from "../test/fixtures/prep";
 import {
   baseRoutes,
   cardOf,
@@ -72,21 +73,12 @@ const template: WsTemplateSummary = {
   updated_at: "2026-11-14T08:00:00Z",
 };
 
-const created: PrepSession = {
+const created: PrepSession = prepSession([], {
   id: 7,
   title: "Bees",
-  material: null,
-  topic: null,
-  class: null,
-  template: null,
-  turn_count: 0,
-  last_kind: null,
   updated_at: "2026-11-16T08:00:00Z",
   created_at: "2026-11-16T08:00:00Z",
-  turns: [],
-  running: false,
-  next: [],
-};
+});
 
 function routes(extra: Record<string, unknown> = {}) {
   return {

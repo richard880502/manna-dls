@@ -8,27 +8,19 @@ import { describe, expect, it } from "vitest";
 import type { ObjectiveDraft, ObjectiveDraftResult, PrepSession } from "../api/types";
 import { EXEMPLAR_TEXT } from "../lib/create";
 import { checkedSetNote, choiceFor, decisionsFor, fieldsFrom, mergeRedraw, objectiveLines, objectiveOptions } from "../lib/objectives";
+import { prepSession } from "../test/fixtures/prep";
 import { baseRoutes, mockApi, renderApp, respond, signIn } from "../test/mockApi";
 
 const SESSIONS = "/api/prep-sessions";
 const DRAFTS = "/api/objective-drafts";
 const DECISION = "/api/ai/41/decision";
 
-const created: PrepSession = {
+const created: PrepSession = prepSession([], {
   id: 7,
   title: "Bees",
-  material: null,
-  topic: null,
-  class: null,
-  template: null,
-  turn_count: 0,
-  last_kind: null,
   updated_at: "2026-11-16T08:00:00Z",
   created_at: "2026-11-16T08:00:00Z",
-  turns: [],
-  running: false,
-  next: [],
-};
+});
 
 const content: ObjectiveDraft = {
   index: 0,

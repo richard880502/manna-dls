@@ -13,6 +13,7 @@ import type {
   WorksheetState,
 } from "../api/types";
 import { prepConfig } from "../lib/prep";
+import { prepSession, prepTurn } from "../test/fixtures/prep";
 import { worksheetState } from "../test/fixtures/worksheet";
 import {
   baseRoutes,
@@ -64,35 +65,20 @@ const detail = (n: number, overrides: Partial<MaterialDetail> = {}): MaterialDet
 });
 
 let turnId = 300;
-const turn = (kind: PrepKind, overrides: Partial<PrepTurn> = {}): PrepTurn => ({
+const turn = (kind: PrepKind, overrides: Partial<PrepTurn> = {}): PrepTurn => prepTurn({
   id: ++turnId,
-  seq: 1,
   kind,
   request: "B1 程度的閱讀理解",
   status: "failed",
   error: LONG_MESSAGE,
-  worksheet: null,
-  result: null,
-  interaction_id: null,
-  created_at: "2026-11-15T08:00:00Z",
-  finished_at: "2026-11-15T08:01:00Z",
   ...overrides,
 });
 
-const session = (turns: PrepTurn[], overrides: Partial<PrepSession> = {}): PrepSession => ({
+const session = (turns: PrepTurn[], overrides: Partial<PrepSession> = {}) => prepSession(turns, {
   id: 7,
   title: "The Umbrella Stand",
   material: { id: 5, title: "The Umbrella Stand" },
-  topic: null,
-  class: null,
-  template: null,
-  turn_count: turns.length,
-  last_kind: turns[turns.length - 1]?.kind ?? null,
-  updated_at: "2026-11-15T09:00:00Z",
-  created_at: "2026-11-15T08:00:00Z",
-  turns: turns.map((t, i) => ({ ...t, seq: i + 1 })),
   running: false,
-  next: [],
   material_paragraphs: 52,
   material_selected: null,
   ...overrides,

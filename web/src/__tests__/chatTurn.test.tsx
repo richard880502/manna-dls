@@ -14,6 +14,7 @@ import type {
 } from "../api/types";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { prepConfig } from "../lib/prep";
+import { prepSession, prepTurn } from "../test/fixtures/prep";
 import { worksheetContent, worksheetState, wsSheet } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
 
@@ -34,16 +35,10 @@ afterEach(() => {
 // ---------------------------------------------------------------- fixtures
 
 let nextId = 500;
-const turn = (kind: PrepKind, overrides: Partial<PrepTurn> = {}): PrepTurn => ({
+const turn = (kind: PrepKind, overrides: Partial<PrepTurn> = {}): PrepTurn => prepTurn({
   id: ++nextId,
-  seq: 1,
   kind,
   request: "說明",
-  status: "done",
-  error: null,
-  worksheet: null,
-  result: null,
-  interaction_id: null,
   created_at: "2026-11-25T08:00:00Z",
   finished_at: "2026-11-25T08:01:00Z",
   ...overrides,
@@ -52,20 +47,13 @@ const turn = (kind: PrepKind, overrides: Partial<PrepTurn> = {}): PrepTurn => ({
 const sheetTurn = (id: number, title: string, version = 3): PrepTurn =>
   turn("worksheet", { id, request: "做學習單", worksheet: { id: id === 102 ? 12 : 11, title, version_no: version, running: false } });
 
-const session = (turns: PrepTurn[], overrides: Partial<PrepSession> = {}): PrepSession => ({
+const session = (turns: PrepTurn[], overrides: Partial<PrepSession> = {}) => prepSession(turns, {
   id: 7,
   title: "The Umbrella Stand",
   material: { id: 5, title: "The Umbrella Stand" },
-  topic: null,
-  class: null,
-  template: null,
-  turn_count: turns.length,
   last_kind: "worksheet",
   updated_at: "2026-11-25T09:00:00Z",
   created_at: "2026-11-25T08:00:00Z",
-  turns: turns.map((t, i) => ({ ...t, seq: i + 1 })),
-  running: turns.some((t) => t.status === "running"),
-  next: [],
   ...overrides,
 });
 

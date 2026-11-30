@@ -19,6 +19,7 @@ import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { prepConfig } from "../lib/prep";
 import { autosaveConfig } from "../lib/useAutosave";
 import { emptySettings, versionCode } from "../lib/worksheet";
+import { prepSession, prepTurn } from "../test/fixtures/prep";
 import { worksheetContent, worksheetState, wsBlock, wsItem, wsSheet } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, signIn, type MockCall } from "../test/mockApi";
 const WS = "/api/worksheets/5";
@@ -176,19 +177,14 @@ describe("差異化學習單: neutral codes and per-version support", () => {
   });
 
   it("the print preview of the session page prints Version A／B／C and never a level name", async () => {
-    const t: PrepTurn = {
+    const t: PrepTurn = prepTurn({
       id: 401,
-      seq: 1,
       kind: "tiered",
       request: "差異化學習單",
-      status: "done",
-      error: null,
       worksheet: { id: 11, title: "U", version_no: 2, running: false },
-      result: null,
-      interaction_id: null,
       created_at: "2026-11-16T08:00:00Z",
       finished_at: "2026-11-16T08:01:00Z",
-    };
+    });
     const sheet = (call: MockCall): WsSheet => {
       const params = new URL(call.url, "http://x").searchParams;
       const audience = (params.get("audience") ?? "student") as WsAudience;
@@ -238,21 +234,15 @@ describe("差異化學習單: neutral codes and per-version support", () => {
     const prepState = { ...wsState(), id: 11, prep_session_id: 7 } as WorksheetState;
     mockApi({
       ...baseRoutes(),
-      "GET /api/prep-sessions/7": {
+      "GET /api/prep-sessions/7": prepSession([t], {
         id: 7,
         title: "The Umbrella Stand",
         material: { id: 5, title: "The Umbrella Stand" },
-        topic: null,
-        class: null,
-        template: null,
-        turn_count: 1,
         last_kind: "tiered",
         updated_at: "2026-11-16T09:00:00Z",
         created_at: "2026-11-16T08:00:00Z",
-        turns: [t],
         running: false,
-        next: [],
-      },
+      }),
       "GET /api/worksheets/11": prepState,
       "GET /api/worksheets/11/sheet": sheet,
     });

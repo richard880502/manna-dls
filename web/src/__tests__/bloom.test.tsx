@@ -40,6 +40,7 @@ import {
 import { prepConfig } from "../lib/prep";
 import { autosaveConfig } from "../lib/useAutosave";
 import { emptySettings } from "../lib/worksheet";
+import { prepSession, prepTurn } from "../test/fixtures/prep";
 import { worksheetContent, worksheetState, wsBlock, wsItem, wsSheet } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, signIn, type MockCall } from "../test/mockApi";
 import { openBarPopover } from "../test/menus";
@@ -575,35 +576,22 @@ describe("settings view: 要做什麼, Bloom presets, 題數, 學習目標, 給 
 const S7 = "/api/prep-sessions/7";
 let turnId = 300;
 
-const turn = (kind: PrepKind, overrides: Partial<PrepTurn> = {}): PrepTurn => ({
+const turn = (kind: PrepKind, overrides: Partial<PrepTurn> = {}): PrepTurn => prepTurn({
   id: ++turnId,
-  seq: 1,
   kind,
   request: kind,
-  status: "done",
-  error: null,
   worksheet: { id: 11, title: "U", version_no: 2, running: false },
-  result: null,
-  interaction_id: null,
   created_at: "2026-11-16T08:00:00Z",
   finished_at: "2026-11-16T08:01:00Z",
   ...overrides,
 });
 
-const session = (turns: PrepTurn[], overrides: Partial<PrepSession> = {}): PrepSession => ({
+const session = (turns: PrepTurn[], overrides: Partial<PrepSession> = {}) => prepSession(turns, {
   id: 7,
   title: "The Umbrella Stand",
   material: { id: 5, title: "The Umbrella Stand" },
-  topic: null,
-  class: null,
-  template: null,
-  turn_count: turns.length,
-  last_kind: turns[turns.length - 1]?.kind ?? null,
   updated_at: "2026-11-16T09:00:00Z",
   created_at: "2026-11-16T08:00:00Z",
-  turns: turns.map((t, i) => ({ ...t, seq: i + 1 })),
-  running: turns.some((t) => t.status === "running"),
-  next: [],
   ...overrides,
 });
 

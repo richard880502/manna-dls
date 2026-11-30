@@ -12,13 +12,13 @@ import type {
   MaterialCard,
   MaterialDetail,
   MaterialOcr,
-  PrepSession,
   PrepTurn,
 } from "../api/types";
 import { adminLibraryConfig } from "../components/adminLibrary/prefill";
 import { MaterialViewer } from "../components/material/MaterialViewer";
 import { ocrConfig } from "../lib/ocr";
 import { prepConfig } from "../lib/prep";
+import { prepSession, prepTurn } from "../test/fixtures/prep";
 import {
   baseRoutes,
   emptyLibrary,
@@ -551,35 +551,25 @@ describe("教材與範本管理: knowledge-base uploads being read", () => {
 
 describe("a 照我的學習單做 turn waiting for its sample's OCR", () => {
   const S7 = "/api/prep-sessions/7";
-  const wsTurn = (overrides: Partial<PrepTurn> = {}): PrepTurn => ({
+  const wsTurn = (overrides: Partial<PrepTurn> = {}): PrepTurn => prepTurn({
     id: 301,
-    seq: 1,
     kind: "worksheet",
     request: "學習單",
     status: "running",
-    error: null,
-    worksheet: null,
     template: { id: 12, title: "期中學習單", status: "extracting" },
-    result: null,
-    interaction_id: null,
     created_at: "2026-11-16T08:00:00Z",
     finished_at: null,
     ...overrides,
   });
-  const session = (turn: PrepTurn): PrepSession => ({
+  const session = (turn: PrepTurn) => prepSession([turn], {
     id: 7,
     title: "Bees",
     material: { id: 5, title: "Bees" },
-    topic: null,
-    class: null,
     template: { id: 12, title: "期中學習單" },
     turn_count: 1,
     last_kind: "worksheet",
     updated_at: "2026-11-16T08:00:00Z",
     created_at: "2026-11-16T08:00:00Z",
-    turns: [turn],
-    running: turn.status === "running",
-    next: [],
   });
 
   it("says which page is being read first, then that Manna reads the design", async () => {

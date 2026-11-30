@@ -6,9 +6,7 @@ export const itemTexts = (ul: Element): string[] =>
 
 /** The items of every 「MetaList」 under `scope`, as the text of each list item. */
 export function metaItems(scope: ParentNode = document.body): string[][] {
-  return [...scope.querySelectorAll("ul.meta-list")].map((ul) =>
-    [...ul.children].map((li) => (li.textContent ?? "").replace(/\s+/g, " ").trim()),
-  );
+  return [...scope.querySelectorAll("ul.meta-list")].map(itemTexts);
 }
 
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -16,7 +14,7 @@ const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, 
 /** The MetaList under `scope` whose items are exactly `items`; throws when there is none. */
 export function getMeta(items: string[], scope: ParentNode = document.body): HTMLElement {
   const lists = [...scope.querySelectorAll<HTMLElement>("ul.meta-list")];
-  const hit = lists.find((ul) => same([...ul.children].map((li) => (li.textContent ?? "").replace(/\s+/g, " ").trim()), items));
+  const hit = lists.find((ul) => same(itemTexts(ul), items));
   if (!hit) throw new Error(`No meta list with ${JSON.stringify(items)}; found ${JSON.stringify(metaItems(scope))}`);
   return hit;
 }
