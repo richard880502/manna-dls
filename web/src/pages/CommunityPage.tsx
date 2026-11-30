@@ -4,7 +4,7 @@ import { Loading } from "../components/common";
 import { BrowseTab } from "../components/community/BrowseTab";
 import { COMMUNITY_TABS, type CommunityTab } from "../components/community/labels";
 import { MineTab } from "../components/community/MineTab";
-import { Tabs } from "../components/library/Tabs";
+import { Tabs } from "../components/Tabs";
 import { useApp } from "../context/AppContext";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 
@@ -36,7 +36,7 @@ export function CommunityPage() {
         panelId={`${ids}-panel`}
         onChange={(next) => setParams(next === "explore" ? {} : { tab: next }, { replace: true })}
       />
-      <div id={`${ids}-panel`} role="tabpanel" className="library-tabpanel">
+      <div id={`${ids}-panel`} role="tabpanel" aria-labelledby={`${ids}-panel-tab-${tab}`} className="library-tabpanel">
         <h2 className="sr-only">{COMMUNITY_TABS.find(([key]) => key === tab)?.[1]}</h2>
         {tab === "explore" && <BrowseTab kind="explore" />}
         {tab === "saved" && <BrowseTab kind="saved" />}

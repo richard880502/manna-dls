@@ -58,6 +58,13 @@
   scrollbar-width: thin;
 }
 
+.focus-tab-list {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-end;
+  gap: var(--space-2xs);
+}
+
 .focus-tab {
   flex: 0 0 auto;
   min-height: var(--control-h);

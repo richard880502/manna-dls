@@ -1,9 +1,10 @@
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router";
 import type { WsAudience, WsLevel } from "../../../api/types";
-import { AUDIENCE_LABEL, LEVEL_LABEL } from "../../../lib/worksheet";
+import { LEVEL_LABEL } from "../../../lib/worksheet";
 import { ErrorText } from "../../common";
 import { ExportMenu } from "../ExportMenu";
+import { SheetAudiencePicker } from "../SheetViewPicker";
 import type { WorksheetController } from "../useWorksheet";
 import { DisplayPopover } from "./DisplayPopover";
 import { InfoPopover } from "./InfoPopover";
@@ -11,8 +12,6 @@ import { SaveStatus } from "./SaveStatus";
 import { ToolbarPopover } from "./ToolbarPopover";
 import { VersionMenu } from "./VersionMenu";
 import type { VocabFill } from "./useVocabFill";
-
-const AUDIENCES: WsAudience[] = ["student", "teacher"];
 
 /** The dialogs the toolbar asks the workspace for, with the button focus returns to. */
 export type WorkspaceDialog = "print" | "vocab";
@@ -51,7 +50,6 @@ export function WorkspaceToolbar({
   /** The full page: 調整設定. */
   onAdjust?: () => void;
 }) {
-  const ids = useId();
   const state = ws.state;
   const [exportError, setExportError] = useState<string | null>(null);
   const [named, setNamed] = useState<{ versionNo: number; name: string } | null>(null);
@@ -66,19 +64,7 @@ export function WorkspaceToolbar({
     <div className="ws-bar-wrap">
       <div className="ws-bar" role="group" aria-label="學習單工具列" lang="zh-Hant">
         <div className="ws-bar-start">
-          <div className="ws-seg" role="radiogroup" aria-label="顯示版本">
-            {AUDIENCES.map((a) => (
-              <label key={a}>
-                <input
-                  type="radio"
-                  name={`${ids}-aud`}
-                  checked={audience === a}
-                  onChange={() => onAudience(a)}
-                />
-                <span>{AUDIENCE_LABEL[a]}</span>
-              </label>
-            ))}
-          </div>
+          <SheetAudiencePicker audience={audience} onChange={onAudience} label="顯示版本" />
           <DisplayPopover ws={ws} fill={fill} disabled={locked} />
           <button
             ref={vocabRef}

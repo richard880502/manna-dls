@@ -14,7 +14,7 @@ import type {
 import { ErrorText, Loading, Notice } from "../components/common";
 import { Icon } from "../components/Icon";
 import { KnowledgeGallery } from "../components/knowledge/Gallery";
-import { Tabs } from "../components/library/Tabs";
+import { Tabs } from "../components/Tabs";
 import { useApp } from "../context/AppContext";
 import { ITEM_TRACK_LABELS, formatDateTime } from "../lib/labels";
 import { can } from "../lib/permissions";
@@ -97,7 +97,7 @@ export function KnowledgePage() {
         panelId={`${ids}-panel`}
         onChange={(next) => setParams(next === "curriculum" ? { tab: "curriculum" } : {}, { replace: true })}
       />
-      <div id={`${ids}-panel`} role="tabpanel" className="library-tabpanel">
+      <div id={`${ids}-panel`} role="tabpanel" aria-labelledby={`${ids}-panel-tab-${tab}`} className="library-tabpanel">
         {tab === "materials" ? <KnowledgeGallery /> : <CurriculumTools />}
       </div>
     </section>

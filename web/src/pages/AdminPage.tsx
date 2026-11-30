@@ -11,7 +11,7 @@ import { MemorySettings } from "../components/admin/MemorySettings";
 import { PromptsEditor } from "../components/admin/PromptsEditor";
 import { KB_MANAGER_NOTE } from "../components/admin/roles";
 import { ErrorText } from "../components/common";
-import { Tabs } from "../components/library/Tabs";
+import { Tabs } from "../components/Tabs";
 import { useApp } from "../context/AppContext";
 import { can } from "../lib/permissions";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
@@ -56,7 +56,7 @@ export function AdminPage() {
         panelId={`${ids}-panel`}
         onChange={(next) => setParams(next === "overview" ? {} : { tab: next }, { replace: true })}
       />
-      <div id={`${ids}-panel`} role="tabpanel" className="library-tabpanel">
+      <div id={`${ids}-panel`} role="tabpanel" aria-labelledby={`${ids}-panel-tab-${tab}`} className="library-tabpanel">
         {tab === "overview" && <AdminOverview />}
         {tab === "accounts" && (
           <>

@@ -147,8 +147,23 @@ describe("差異化學習單: neutral codes and per-version support", () => {
     // No hint field for a question with versions of its own.
     expect(within(sheetA).queryByText("提示（只印在基礎版）")).not.toBeInTheDocument();
 
+    // Only the active tab is in the Tab order; arrows wrap and Home/End jump to the ends.
+    const versions = within(screen.getByRole("tablist", { name: "版本" }));
+    const basic = versions.getByRole("tab", { name: "基礎版" });
+    const advanced = versions.getByRole("tab", { name: "進階版" });
+    expect(basic).toHaveAttribute("tabindex", "0");
+    expect(advanced).toHaveAttribute("tabindex", "-1");
+    basic.focus();
+    await user.keyboard("{ArrowLeft}");
+    expect(advanced).toHaveFocus();
+    await user.keyboard("{Home}");
+    expect(basic).toHaveFocus();
+    await user.keyboard("{End}");
+    expect(advanced).toHaveFocus();
+    expect(advanced).toHaveAttribute("aria-selected", "true");
+    expect(advanced).toHaveAttribute("tabindex", "0");
+
     // 進階版: Version C, no support.
-    await user.click(within(screen.getByRole("tablist", { name: "版本" })).getByRole("tab", { name: "進階版" }));
     const sheetC = await screen.findByRole("article", { name: "C 版 學生版" });
     expect(within(sheetC).getByText("Version C")).toBeInTheDocument();
     expect(within(sheetC).getByRole("combobox", { name: "支持形式 1" })).toHaveValue("none");

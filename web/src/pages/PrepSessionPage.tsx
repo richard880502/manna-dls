@@ -1,4 +1,5 @@
 import { InlineConfirm } from "../components/InlineConfirm";
+import { Tabs } from "../components/Tabs";
 import { useMediaQuery } from "../lib/useMediaQuery";
 import { usePoll } from "../lib/usePoll";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
@@ -162,7 +163,6 @@ function PrepSessionView({ id }: { id: number }) {
   const tabScrolls = useRef<Partial<Record<"chat" | "sheet", number>>>({});
   const shownTab = useRef(tab);
   const lastScrollY = useRef(0);
-  const tabRefs = useRef<Partial<Record<"chat" | "sheet", HTMLButtonElement | null>>>({});
   useEffect(() => {
     const onScroll = () => {
       lastScrollY.current = window.scrollY;
@@ -710,36 +710,16 @@ function PrepSessionView({ id }: { id: number }) {
       style={split && !narrow ? { gridTemplateColumns: folded ? FOLDED_COLUMNS : columns } : undefined}
     >
       {split && narrow && (
-        <div className="prep-split-tabs" role="tablist" aria-label="對話或學習單">
-          {SPLIT_TABS.map(([key, label], i) => (
-            <button
-              key={key}
-              ref={(el) => {
-                tabRefs.current[key] = el;
-              }}
-              type="button"
-              role="tab"
-              id={`${ids}-tab-${key}`}
-              aria-selected={tab === key}
-              aria-controls={`${ids}-pane-${key}`}
-              tabIndex={tab === key ? 0 : -1}
-              className={tab === key ? "is-current" : ""}
-              onClick={() => setTab(key)}
-              onKeyDown={(e) => {
-                const step =
-                  e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : e.key === "Home" ? -i : e.key === "End" ? 1 - i : null;
-                if (step === null) return;
-                e.preventDefault();
-                const next = SPLIT_TABS[(i + step + SPLIT_TABS.length) % SPLIT_TABS.length];
-                if (!next) return;
-                setTab(next[0]);
-                tabRefs.current[next[0]]?.focus();
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <Tabs
+          label="對話或學習單"
+          tabs={SPLIT_TABS}
+          current={tab}
+          idPrefix={ids}
+          panelId={(pane) => `${ids}-pane-${pane}`}
+          className="prep-split-tabs"
+          tabClassName=""
+          onChange={setTab}
+        />
       )}
       {sheetTurn && (
         <aside

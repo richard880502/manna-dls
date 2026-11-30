@@ -1,3 +1,4 @@
+import { SheetViewPicker } from "./SheetViewPicker";
 import { useAutoGrow } from "../../lib/useAutoGrow";
 import { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -1216,6 +1217,7 @@ export function ResultView({
   blockTarget,
   reviseReloadKey,
 }: ResultViewProps) {
+  const sheetPanelId = useId();
   const state = ws.state;
   const levels = state?.content.levels ?? [];
   const [dragging, setDragging] = useState<string | null>(null);
@@ -1280,22 +1282,7 @@ export function ResultView({
       <SopSyncNotice ws={ws} />
 
       {/* One version only: no tab that says 「一般版」 for nothing. */}
-      {levels.length > 1 && (
-        <div className="ws-tabs" role="tablist" aria-label="版本">
-          {levels.map((l) => (
-            <button
-              key={l}
-              type="button"
-              role="tab"
-              aria-selected={l === current}
-              className={l === current ? "is-current" : ""}
-              onClick={() => onLevel(l)}
-            >
-              {LEVEL_LABEL[l]}
-            </button>
-          ))}
-        </div>
-      )}
+      <SheetViewPicker levels={levels} level={current} onLevel={onLevel} panelId={sheetPanelId} label="版本" />
 
       <WorksheetRunProgress state={state} onCancelled={() => void ws.refresh()} />
       {!state.running && <RunOutcome jobs={state.jobs} context={false} />}
@@ -1329,7 +1316,7 @@ export function ResultView({
         </section>
       )}
 
-      <article className="ws" lang="en" aria-label={sheetName}>
+      <article id={sheetPanelId} className="ws" lang="en" aria-label={sheetName}>
         <SheetTitle value={state.title} onChange={ws.setTitle} />
         <p className="ws-meta">
           <span>Class ______</span>
