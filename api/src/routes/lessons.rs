@@ -495,6 +495,15 @@ pub async fn soft_delete_lessons(
         .bind(lesson_ids)
         .execute(&mut *tx)
         .await?;
+    hide_worksheets_of(tx, teacher_id, lesson_ids).await
+}
+
+/// Hides the teacher's worksheets linked to these lessons, inside `tx`; returns them.
+async fn hide_worksheets_of(
+    tx: &mut sqlx::PgConnection,
+    teacher_id: i64,
+    lesson_ids: &[i64],
+) -> sqlx::Result<Vec<i64>> {
     sqlx::query_scalar(
         "UPDATE worksheets SET deleted_at = now()
           WHERE lesson_id = ANY($1) AND teacher_id = $2 AND deleted_at IS NULL
@@ -509,10 +518,11 @@ pub async fn soft_delete_lessons(
 /// Removes the kept previews of worksheets a delete just hid. Best effort, after the commit: a
 /// failure never undoes or blocks the delete.
 pub async fn forget_previews(state: &AppState, worksheet_ids: &[i64]) {
-    for id in worksheet_ids {
-        if let Ok(Some(ws)) = crate::worksheet::store::by_id(&state.db, *id).await {
-            crate::worksheet::thumbnail::forget(state, &ws).await;
-        }
+    let Ok(worksheets) = crate::worksheet::store::by_ids(&state.db, worksheet_ids).await else {
+        return;
+    };
+    for ws in &worksheets {
+        crate::worksheet::thumbnail::forget(state, ws).await;
     }
 }
 
@@ -537,7 +547,8 @@ pub async fn delete(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| AppError::not_found("找不到這個課例。"))?;
-    let worksheets = soft_delete_lessons(&mut tx, teacher.id(), &[id]).await?;
+    // The lesson is hidden above; its worksheets go with it.
+    let worksheets = hide_worksheets_of(&mut tx, teacher.id(), &[id]).await?;
     log_usage(
         &mut *tx,
         teacher.id(),

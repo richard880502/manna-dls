@@ -85,10 +85,16 @@ pub struct WorksheetState {
 }
 
 pub(crate) async fn state_of(state: &AppState, id: i64) -> AppResult<WorksheetState> {
-    let db = &state.db;
-    let ws = store::by_id(db, id)
+    let ws = store::by_id(&state.db, id)
         .await?
         .ok_or_else(|| AppError::not_found("找不到這份學習單。"))?;
+    state_from(state, ws).await
+}
+
+/// [`state_of`] a worksheet already read.
+async fn state_from(state: &AppState, ws: Worksheet) -> AppResult<WorksheetState> {
+    let db = &state.db;
+    let id = ws.id;
     let latest = store::latest(db, id).await?;
     let (jobs, running) = ws_ai::jobs(state, id).await?;
     let progress = ws_ai::progress(state, id, &jobs, running).await?;
@@ -119,7 +125,7 @@ pub(crate) async fn state_of(state: &AppState, id: i64) -> AppResult<WorksheetSt
     };
     Ok(WorksheetState {
         template,
-        summary: store::summary(db, id).await?,
+        summary: store::summary_of(db, &ws, &latest).await?,
         versions_count: store::versions_count(db, id).await?,
         saved_at: latest.created_at,
         content: latest.content,
@@ -186,8 +192,8 @@ pub async fn get(
     teacher: AuthTeacher,
     ApiPath(id): ApiPath<i64>,
 ) -> AppResult<Json<WorksheetState>> {
-    store::owned(&state.db, id, teacher.id()).await?;
-    Ok(Json(state_of(&state, id).await?))
+    let ws = store::owned(&state.db, id, teacher.id()).await?;
+    Ok(Json(state_from(&state, ws).await?))
 }
 
 pub async fn delete(

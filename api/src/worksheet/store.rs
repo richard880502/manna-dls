@@ -27,6 +27,8 @@ pub struct Worksheet {
     /// The teacher's template this worksheet follows, and the version it uses.
     pub template_id: Option<i64>,
     pub template_version_no: Option<i32>,
+    /// The 備課對話 that made this worksheet; cleared when it is deleted.
+    pub prep_session_id: Option<i64>,
     /// The teacher's request (「教師的要求」, ≤2000), sent to every model call; "" when none.
     pub request: String,
     pub created_at: DateTime<Utc>,
@@ -50,6 +52,7 @@ struct WorksheetRow {
     generated: bool,
     template_id: Option<i64>,
     template_version_no: Option<i32>,
+    prep_session_id: Option<i64>,
     request: String,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
@@ -75,6 +78,7 @@ impl From<WorksheetRow> for Worksheet {
             generated: r.generated,
             template_id: r.template_id,
             template_version_no: r.template_version_no,
+            prep_session_id: r.prep_session_id,
             request: r.request,
             created_at: r.created_at,
             updated_at: r.updated_at,
@@ -84,7 +88,7 @@ impl From<WorksheetRow> for Worksheet {
 
 const WORKSHEET_COLS: &str = "id, teacher_id, lesson_id, class_id, title, filename, material,
     paragraph_seq, settings, suggested, brief, source_sop_version_id, generated, template_id,
-    template_version_no, request, created_at, updated_at";
+    template_version_no, prep_session_id, request, created_at, updated_at";
 
 /// The worksheet if it exists and belongs to `teacher_id`; otherwise 404 (no existence leak).
 pub async fn owned(
@@ -102,6 +106,17 @@ pub async fn owned(
     .await?;
     row.map(Worksheet::from)
         .ok_or_else(|| AppError::not_found("找不到這份學習單。"))
+}
+
+/// The rows of these ids that exist, deleted or not.
+pub async fn by_ids(db: &PgPool, ids: &[i64]) -> sqlx::Result<Vec<Worksheet>> {
+    let rows: Vec<WorksheetRow> = sqlx::query_as(&format!(
+        "SELECT {WORKSHEET_COLS} FROM worksheets WHERE id = ANY($1)"
+    ))
+    .bind(ids)
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().map(Worksheet::from).collect())
 }
 
 /// For background work: the row by id, deleted or not.
@@ -215,12 +230,38 @@ pub async fn list(
     Ok(rows.into_iter().map(Summary::from).collect())
 }
 
-pub async fn summary(db: &PgPool, id: i64) -> sqlx::Result<Summary> {
-    let row: SummaryRow = sqlx::query_as(&format!("{SUMMARY_SELECT} WHERE w.id = $1"))
+/// The summary of a worksheet and its latest version already read: only its 課例 is read.
+pub async fn summary_of(db: &PgPool, ws: &Worksheet, latest: &Version) -> sqlx::Result<Summary> {
+    let lesson = match ws.lesson_id {
+        Some(id) => sqlx::query_as::<_, (i64, String, i64, String)>(
+            "SELECT l.id, l.title, l.unit_id, u.title FROM lessons l
+               JOIN units u ON u.id = l.unit_id
+              WHERE l.id = $1 AND l.deleted_at IS NULL",
+        )
         .bind(id)
-        .fetch_one(db)
-        .await?;
-    Ok(row.into())
+        .fetch_optional(db)
+        .await?
+        .map(|(id, title, unit_id, unit_title)| LessonInfo {
+            id,
+            title,
+            unit_id,
+            unit_title,
+        }),
+        None => None,
+    };
+    Ok(Summary {
+        id: ws.id,
+        title: ws.title.clone(),
+        filename: ws.filename.clone(),
+        lesson,
+        class_id: ws.class_id,
+        prep_session_id: ws.prep_session_id,
+        generated: ws.generated,
+        levels: latest.content.levels.clone(),
+        version_no: latest.version_no,
+        created_at: ws.created_at,
+        updated_at: ws.updated_at,
+    })
 }
 
 /// Where a worksheet was started (`worksheets.entry`, the start of its 製作歷程).
