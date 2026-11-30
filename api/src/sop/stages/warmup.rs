@@ -248,10 +248,7 @@ pub async fn run_warmup(
     );
     let context = context.into_vec();
     if vocabulary_redo && candidates.is_empty() {
-        return Ok(done::<WarmupSuggestion>(
-            Err(MSG_NO_OTHER_WORDS.to_string()),
-            context,
-        ));
+        return Ok((not_shown("blocked", MSG_NO_OTHER_WORDS, context), None));
     }
     let fake_context = json!({
         "task": "worksheet_warmup",

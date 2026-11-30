@@ -18,15 +18,11 @@ use super::{
     details_schema, from_extraction, outline_schema, RawDetails, RawOutline, WsTemplate,
     DETAILS_SCHEMA_NAME, MAX_SECTIONS, OUTLINE_SCHEMA_NAME,
 };
-use crate::ai::pipeline::InteractionMeta;
-use crate::ai::LlmRequest;
-use crate::application::ai::{attempt, finish_failure, finish_output, Failure};
-use crate::audit::{log_usage, scaffold_id};
-use crate::checks::{self as base_checks, CheckResult};
+use crate::application::generation::{self, Checked};
+use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::materials::catalog::suggest_sample_category;
 use crate::materials::store::{self as material_store, MaterialRow};
-use crate::prompts::{self, latest_required as prompt};
 use crate::AppState;
 
 pub const KEY_OUTLINE: &str = "worksheet_template_outline";
@@ -37,7 +33,6 @@ pub const SCAFFOLD_EXTRACT: &str = "SC-WS-TPL-EXTRACT";
 pub const OUTLINE_MAX_TOKENS: u32 = 2000;
 pub const DETAILS_MAX_TOKENS: u32 = 5000;
 const BASE_TEMPERATURE: f32 = 0.2;
-const RETRY_TEMPERATURE_STEP: f32 = 0.4;
 /// Longer than this is not one worksheet (the probe's longest was well under it).
 pub const MAX_SOURCE_CHARS: usize = 30_000;
 
@@ -387,37 +382,27 @@ pub async fn extract(
     run: i32,
     text: &str,
 ) -> AppResult<Result<WsTemplate, String>> {
-    let ctx = CallCtx {
-        state,
-        template_id: id,
-        teacher_id,
-        run,
-    };
     // ---- call A: outline and header facts
-    let outline: RawOutline = match ctx
-        .call(
-            Call {
-                key: KEY_OUTLINE,
-                schema_name: OUTLINE_SCHEMA_NAME,
-                schema: outline_schema(),
-                vars: HashMap::from([("worksheet_text", text.to_string())]),
-                fake_context: json!({ "task": KEY_OUTLINE, "text": text }),
-                max_tokens: OUTLINE_MAX_TOKENS,
-            },
-            |o: &RawOutline| {
-                if o.outline.is_empty() {
-                    Err("outline 是空的".to_string())
-                } else {
-                    Ok(())
-                }
-            },
-        )
+    let outline = Step {
+        key: KEY_OUTLINE,
+        schema_name: OUTLINE_SCHEMA_NAME,
+        schema: outline_schema(),
+        vars: HashMap::from([("worksheet_text", text.to_string())]),
+        fake_context: json!({ "task": KEY_OUTLINE, "text": text }),
+        max_tokens: OUTLINE_MAX_TOKENS,
+    };
+    let accept_outline = |o: &RawOutline| {
+        (!o.outline.is_empty())
+            .then_some(())
+            .ok_or("outline 是空的".to_string())
+    };
+    let mut outline: RawOutline = match outline
+        .call(state, id, teacher_id, run, accept_outline)
         .await?
     {
         Ok(o) => o,
         Err(message) => return Ok(Err(message)),
     };
-    let mut outline = outline;
     outline.outline.truncate(MAX_SECTIONS);
     let n = outline.outline.len();
 
@@ -439,35 +424,34 @@ pub async fn extract(
             )
         })
         .collect();
-    let details: RawDetails = match ctx
-        .call(
-            Call {
-                key: KEY_DETAILS,
-                schema_name: DETAILS_SCHEMA_NAME,
-                schema: details_schema(n),
-                vars: HashMap::from([
-                    ("worksheet_text", text.to_string()),
-                    ("outline_count", n.to_string()),
-                    ("outline_lines", lines.join("\n")),
-                ]),
-                fake_context: json!({
-                    "task": KEY_DETAILS,
-                    "outline": outline.outline,
-                    "text": text,
-                }),
-                max_tokens: DETAILS_MAX_TOKENS,
-            },
-            |d: &RawDetails| {
-                if d.sections.len() == n {
-                    Ok(())
-                } else {
-                    Err(format!(
-                        "sections 有 {} 項，大綱有 {n} 項",
-                        d.sections.len()
-                    ))
-                }
-            },
-        )
+    let details = Step {
+        key: KEY_DETAILS,
+        schema_name: DETAILS_SCHEMA_NAME,
+        schema: details_schema(n),
+        vars: HashMap::from([
+            ("worksheet_text", text.to_string()),
+            ("outline_count", n.to_string()),
+            ("outline_lines", lines.join("\n")),
+        ]),
+        fake_context: json!({
+            "task": KEY_DETAILS,
+            "outline": outline.outline,
+            "text": text,
+        }),
+        max_tokens: DETAILS_MAX_TOKENS,
+    };
+    let accept_details = |d: &RawDetails| {
+        if d.sections.len() == n {
+            Ok(())
+        } else {
+            Err(format!(
+                "sections 有 {} 項，大綱有 {n} 項",
+                d.sections.len()
+            ))
+        }
+    };
+    let details: RawDetails = match details
+        .call(state, id, teacher_id, run, accept_details)
         .await?
     {
         Ok(d) => d,
@@ -476,14 +460,8 @@ pub async fn extract(
     Ok(Ok(from_extraction(&outline, &details)))
 }
 
-struct CallCtx<'a> {
-    state: &'a AppState,
-    template_id: i64,
-    teacher_id: i64,
-    run: i32,
-}
-
-struct Call {
+/// One extraction call.
+struct Step {
     key: &'static str,
     schema_name: &'static str,
     schema: Value,
@@ -492,97 +470,63 @@ struct Call {
     max_tokens: u32,
 }
 
-impl CallCtx<'_> {
-    /// One extraction step: a call, and one retry with a higher temperature when the output
-    /// ran away, could not be read or fails `accept`. `Ok(Err(message))` when nothing usable
-    /// came back.
-    async fn call<R: DeserializeOwned>(
-        &self,
-        call: Call,
+impl Step {
+    /// The call through the shared checked call ([`generation::call`]): one retry, with what
+    /// `accept` found wrong, when the output ran away, could not be read or is not accepted.
+    /// `Ok(Err(message))` when nothing usable came back.
+    async fn call<R: DeserializeOwned + Clone>(
+        self,
+        state: &AppState,
+        template_id: i64,
+        teacher_id: i64,
+        run: i32,
         accept: impl Fn(&R) -> Result<(), String>,
     ) -> AppResult<Result<R, String>> {
-        let state = self.state;
-        let db = &state.db;
-        if !state.ai.enabled() {
-            return Ok(Err(MSG_DISABLED.to_string()));
-        }
-        let prompt = prompt(db, call.key).await?;
-        let system = prompts::render(&prompt.system_text, &call.vars);
-        let user = prompts::render(&prompt.user_template, &call.vars);
-        // The teacher's worksheet stays deletable: the log keeps its length and a hash only.
-        let mut logged = call.vars.clone();
-        if let Some(text) = logged.get("worksheet_text").cloned() {
-            logged.insert("worksheet_text", prompts::redacted("教師的學習單", &text));
-        }
-        let logged_user = prompts::render(&prompt.user_template, &logged);
-        let meta = InteractionMeta {
-            teacher_id: self.teacher_id,
-            module: call.key,
-            unit_id: None,
-            lesson_id: None,
-            scaffold_id: scaffold_id(db, SCAFFOLD_EXTRACT).await?,
-            prompt_version_id: Some(prompt.id),
-            links: Default::default(),
+        let c = generation::Call {
+            key: self.key,
+            scaffold: SCAFFOLD_EXTRACT,
+            schema_name: self.schema_name,
+            schema: self.schema,
+            vars: self.vars,
+            // The teacher's worksheet stays deletable: the log keeps its length and a hash only.
+            redact: vec![("worksheet_text", "教師的學習單")],
+            fake_context: self.fake_context,
+            max_tokens: self.max_tokens,
+            temperature: BASE_TEMPERATURE,
+            snapshot: serde_json::Map::from_iter([(
+                "template".to_string(),
+                json!({ "id": template_id, "extract_run": run }),
+            )]),
+            check_name: Some("shape"),
+            ..Default::default()
         };
-        let mut retry_of: Option<i64> = None;
-        for attempt_no in 1..=2 {
-            let temperature = BASE_TEMPERATURE + RETRY_TEMPERATURE_STEP * (attempt_no - 1) as f32;
-            let snapshot = json!({
-                "inputs": logged,
-                "template": { "id": self.template_id, "extract_run": self.run },
-                "prompt": { "key": call.key, "version_no": prompt.version_no,
-                            "system": system, "user": logged_user },
-                "schema": call.schema_name,
-                "request": { "temperature": temperature, "max_tokens": call.max_tokens },
-                "retry_of": retry_of,
-            });
-            let req = LlmRequest {
-                system: system.clone(),
-                user: user.clone(),
-                schema_name: call.schema_name,
-                schema: call.schema.clone(),
-                fake_context: call.fake_context.clone(),
-                attempt: attempt_no,
-                max_tokens: Some(call.max_tokens),
-                temperature: Some(temperature),
-                images: Vec::new(),
-            };
-            let a = attempt(state, &meta, &snapshot, &req, retry_of).await?;
-            retry_of = Some(a.id);
-            match &a.response {
-                Ok(resp) => {
-                    let parsed = serde_json::from_value::<R>(resp.json.clone())
-                        .map_err(|e| ("schema", e.to_string()))
-                        .and_then(|r| accept(&r).map(|()| r).map_err(|e| ("shape", e)));
-                    match parsed {
-                        Ok(r) => {
-                            let report = base_checks::report(&[
-                                CheckResult::pass("schema"),
-                                CheckResult::pass("shape"),
-                            ]);
-                            finish_output(db, &a, resp, "shown", report).await?;
-                            return Ok(Ok(r));
-                        }
-                        Err((check, detail)) => {
-                            let report = base_checks::report(&[CheckResult::fail(check, detail)]);
-                            finish_output(db, &a, resp, "blocked", report).await?;
-                        }
-                    }
-                }
-                Err(e) => match finish_failure(db, a.id, a.latency_ms, e).await? {
-                    Failure::Timeout => return Ok(Err(MSG_TIMEOUT.to_string())),
-                    Failure::Error(kind) => {
-                        let message = if matches!(e, crate::ai::ProviderError::Disabled) {
-                            MSG_DISABLED
-                        } else {
-                            kind.message(MSG_ERROR)
-                        };
-                        return Ok(Err(message.to_string()));
-                    }
-                    Failure::Retryable => {}
-                },
+        let check = |r: &R| match accept(r) {
+            Ok(()) => Checked {
+                output: Some(r.clone()),
+                problems: Vec::new(),
+            },
+            Err(problem) => Checked {
+                output: None,
+                problems: vec![problem],
+            },
+        };
+        let result = generation::call(
+            state,
+            teacher_id,
+            c,
+            |_| Vec::new(),
+            check,
+            generation::nothing,
+        )
+        .await?;
+        Ok(result.map(|(r, _)| r).map_err(|f| {
+            match f.status {
+                "disabled" => MSG_DISABLED,
+                "timeout" => MSG_TIMEOUT,
+                "error" => f.kind.message(MSG_ERROR),
+                _ => MSG_UNREADABLE,
             }
-        }
-        Ok(Err(MSG_UNREADABLE.to_string()))
+            .to_string()
+        }))
     }
 }

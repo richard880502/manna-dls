@@ -28,8 +28,7 @@ use super::{
     queue_block, queue_run, replace_block, run_step, skip, Run, RunInput, Start, StepCall,
     StepInfo, StepResult, STEP_BLOOM, STEP_BLOOM_CHECK,
 };
-use crate::audit::log_usage;
-use crate::error::{AppError, AppResult};
+use crate::error::AppResult;
 use crate::progress::{Step, Tracker};
 use crate::teaching_context::track_label;
 use crate::text::{clip_chars, or_blank};
@@ -41,11 +40,10 @@ use crate::worksheet::checks::{
     evaluate_bloom_check, evaluate_bloom_level, evaluate_tiered_level, BloomCtx, CleanBloomItem,
     CleanBloomLevel, CleanLinking, Judged,
 };
-use crate::worksheet::store;
 use crate::worksheet::tiered::{self, RawTieredLevel};
 use crate::worksheet::{
     Block, BlockKind, Chosen, Content, Item, Level, Material, Origin, Scaffold, ScaffoldType,
-    Settings, GEN_OBJECTIVES, KIND_EXAMPLE, KIND_STEPS, KIND_WORD_LIST,
+    Settings, KIND_EXAMPLE, KIND_STEPS, KIND_WORD_LIST,
 };
 use crate::AppState;
 
@@ -65,7 +63,6 @@ const fn level_step(
 ) -> StepInfo {
     StepInfo {
         key: KEY_LEVEL,
-        module: KEY_LEVEL,
         scaffold: SCAFFOLD_LEVEL,
         schema_name: LEVEL_SCHEMA_NAME,
         phase,
@@ -82,7 +79,6 @@ const fn tiered_step(
 ) -> StepInfo {
     StepInfo {
         key: KEY_TIERED,
-        module: KEY_TIERED,
         scaffold: SCAFFOLD_TIERED,
         schema_name: tiered::LEVEL_SCHEMA_NAME,
         phase,
@@ -274,7 +270,6 @@ fn formats_for(output: Output, b: Bloom, selected: &[String]) -> Vec<&'static st
 
 const CHECK: StepInfo = StepInfo {
     key: KEY_CHECK,
-    module: KEY_CHECK,
     scaffold: SCAFFOLD_CHECK,
     schema_name: CHECK_SCHEMA_NAME,
     phase: "正在檢查題目的 Bloom 層次",
@@ -1194,46 +1189,26 @@ async fn generate(run: &Run, jobs: &HashMap<&'static str, i64>) -> AppResult<()>
         })
         .collect();
     notices.extend(checked.notices);
-    let latest = store::latest(db, ws.id).await?;
-    let mut content = Content {
-        objectives: run.objectives_for(&latest.content.objectives),
+    let mut content = super::content_from_latest(run, blocks, chosen, levels, notices).await?;
+    if output == Output::Tiered {
         // T1: every version of a 差異化學習單 starts with the shared objectives.
-        show_objectives: output == Output::Tiered || chosen.settings.wants(GEN_OBJECTIVES),
-        blocks,
-        // T9: the students' codes in a random order, kept when the worksheet is regenerated.
-        student_order: if output == Output::Tiered {
-            crate::worksheet::tiered::student_order_for(&levels, &latest.content.student_order)
-        } else {
-            Vec::new()
-        },
-        levels: levels.clone(),
-        // 字詞表的位置是老師選的，重新產生也留著。
-        vocabulary_at_end: latest.content.vocabulary_at_end,
-        vocabulary_language: latest.content.vocabulary_language,
-        chosen: Some(chosen),
-        notices,
-    };
-    content.normalise().map_err(|e| {
-        AppError::Internal(anyhow::anyhow!(
-            "worksheet assembled per Bloom level failed validation: {e}"
-        ))
-    })?;
-    let saved = store::save_content(db, ws.id, &content, "generate").await?;
-    store::set_generated(db, ws.id).await?;
-    log_usage(
-        db,
-        ws.teacher_id,
-        "worksheet_generated",
+        content.show_objectives = true;
+    } else {
+        content.student_order = Vec::new();
+    }
+    let relabelled = content.notices.len();
+    // No pictures are queued for a worksheet made per Bloom level (as before #152).
+    super::save_generated(
+        run,
+        content,
+        false,
         json!({
-            "worksheet_id": ws.id, "run_no": run.run_no, "version_no": saved.version_no,
-            "blocks": content.blocks.len(), "levels": content.levels,
             "output": output.as_str(),
             "bloom": plan.iter().map(|(b, n)| json!([b.as_str(), n])).collect::<Vec<_>>(),
-            "failed_blocks": failed, "relabelled": content.notices.len(),
+            "failed_blocks": failed, "relabelled": relabelled,
         }),
     )
-    .await?;
-    Ok(())
+    .await
 }
 
 // ---------------------------------------------------------------- one block again
@@ -1425,6 +1400,7 @@ async fn regenerate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::worksheet::GEN_OBJECTIVES;
 
     #[test]
     fn chosen_reports_the_distribution() {

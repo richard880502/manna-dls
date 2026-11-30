@@ -36,17 +36,12 @@ use super::{
     Content, Level, Objective, Practice, ANSWER_FORMATS, GEN_OBJECTIVES, GEN_WARMUP,
     INSTRUCTIONAL_KINDS, PROCEDURAL_KINDS, VERBAL_KINDS,
 };
-use crate::ai::pipeline::{self, AiContextItem, ContextList, InteractionMeta, Links};
-use crate::ai::LlmRequest;
-use crate::application::ai::{
-    attempt, finish_failure, finish_output, report_with, set_final, Failure,
-};
-use crate::audit::{log_usage, scaffold_id};
-use crate::checks::{self as base_checks, CheckResult};
+use crate::ai::pipeline::{self, AiContextItem, ContextList, Links};
+use crate::application::generation::{self, Attempted};
+use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::materials::detect;
 use crate::progress::{self, Progress, Sink, Step, Stored, Tracker};
-use crate::prompts::{self, latest_required as prompt};
 use crate::teaching_context::track_label;
 use crate::text::{clip_chars, or_blank};
 use crate::vocabulary;
@@ -90,8 +85,6 @@ pub fn scaffolds_max_tokens(targets: usize) -> u32 {
     (800 + 350 * targets.min(50) as u32).clamp(2000, SCAFFOLDS_MAX_TOKENS)
 }
 const BASE_TEMPERATURE: f32 = 0.2;
-/// Added for the repair call, so it is never the request the gateway has cached.
-const REPAIR_TEMPERATURE_STEP: f32 = 0.4;
 /// Most key-word candidates put in front of the model.
 const MAX_CANDIDATES: usize = 30;
 
@@ -104,7 +97,6 @@ const MSG_NEED_MATERIAL: &str = "請先貼上教材，Manna 才有東西可以�
 
 struct StepInfo {
     key: &'static str,
-    module: &'static str,
     scaffold: &'static str,
     schema_name: &'static str,
     phase: &'static str,
@@ -118,7 +110,6 @@ struct StepInfo {
 
 const TASKS: StepInfo = StepInfo {
     key: "worksheet_tasks",
-    module: "worksheet_tasks",
     scaffold: "SC-WS-TASKS",
     schema_name: schemas::TASKS_SCHEMA_NAME,
     phase: "正在依段落設計問題與任務",
@@ -128,7 +119,6 @@ const TASKS: StepInfo = StepInfo {
 };
 const WARMUP: StepInfo = StepInfo {
     key: "worksheet_warmup",
-    module: "worksheet_warmup",
     scaffold: "SC-WS-WARMUP",
     schema_name: schemas::WARMUP_SCHEMA_NAME,
     phase: "正在設計暖身活動與關鍵字彙",
@@ -138,7 +128,6 @@ const WARMUP: StepInfo = StepInfo {
 };
 const SCAFFOLDS: StepInfo = StepInfo {
     key: "worksheet_scaffolds",
-    module: "worksheet_scaffolds",
     scaffold: "SC-WS-SCAFFOLDS",
     schema_name: schemas::SCAFFOLDS_SCHEMA_NAME,
     phase: "正在為每個區塊安排鷹架",
@@ -148,7 +137,6 @@ const SCAFFOLDS: StepInfo = StepInfo {
 };
 const EXIT: StepInfo = StepInfo {
     key: "worksheet_exit_ticket",
-    module: "worksheet_exit_ticket",
     scaffold: "SC-WS-EXIT",
     schema_name: schemas::EXIT_SCHEMA_NAME,
     phase: "正在設計 Exit ticket",
@@ -1153,13 +1141,9 @@ enum StepResult<T> {
     },
 }
 
-fn failed<T>(outcome: &'static str, interaction_id: Option<i64>) -> StepResult<T> {
-    failed_with(outcome, interaction_id, crate::ai::ErrorKind::Other)
-}
-
-/// [`failed`], saying the quota or the rate limit when that was the reason (a whole sentence,
-/// which [`close`] does not extend).
-fn failed_with<T>(
+/// A step without output: `outcome` with what the teacher is told, the quota or the rate limit
+/// when that was the reason (a whole sentence, which [`close`] does not extend).
+fn failed<T>(
     outcome: &'static str,
     interaction_id: Option<i64>,
     kind: crate::ai::ErrorKind,
@@ -1178,6 +1162,8 @@ fn failed_with<T>(
     }
 }
 
+/// One step through the shared checked call ([`generation::call_in`]): the first call, one
+/// repair with what failed, the first call's usable output when the repair has none.
 async fn run_step<R, T>(
     run: &Run,
     info: &StepInfo,
@@ -1188,212 +1174,92 @@ async fn run_step<R, T>(
 where
     R: DeserializeOwned,
 {
-    let state = &run.state;
     let db = run.db();
     mark_running(db, job_id, info.phase).await?;
     run.progress.start(info.progress).await;
-    if !state.ai.enabled() {
-        return Ok(failed("disabled", None));
-    }
-    let prompt = prompt(db, info.key).await?;
-    let mut vars = call.vars;
+    let has = |name| !call.vars.get(name).is_none_or(|v: &String| v.is_empty());
     let mut required = vec![("class_profile", "班級特性")];
     // Shared annotations reach the model even with prompt versions that do not mention them;
     // the block carries its own heading saying they are the teacher's notes.
-    if !vars
-        .get("teacher_notes_for_ai")
-        .is_none_or(|n| n.is_empty())
-    {
+    if has("teacher_notes_for_ai") {
         required.push(("teacher_notes_for_ai", "參考資料"));
     }
     // A step that asks for picture slots carries their rules (pictures on only).
-    if !vars.get("image_slot_rules").is_none_or(|n| n.is_empty()) {
+    if has("image_slot_rules") {
         required.push(("image_slot_rules", "圖片位置"));
     }
-    // A call that has the objective variables gets them under their headings whatever its
-    // version mentions (the four steps list the objectives in `{{objectives_summary}}`).
-    required.extend(crate::objectives::required(&prompt));
-    let system = prompts::render(&prompt.system_text, &vars);
-    let user = prompts::render_user_with(&prompt, &vars, &required);
     // The material must stay deletable: the logged copy keeps only its length and a hash.
-    let passage = vars.get("passage_numbered").cloned().unwrap_or_default();
-    vars.insert(
-        "passage_numbered",
-        prompts::redacted("學習單教材", &passage),
+    let mut redact = vec![("passage_numbered", "學習單教材")];
+    redact.extend(
+        [
+            "blocks_detail",
+            "tasks_summary",
+            "vocab_candidates",
+            "teacher_tasks",
+            "done_titles",
+            "earlier_questions",
+            "questions",
+        ]
+        .map(|key| (key, "由教材衍生的內容")),
     );
-    for key in [
-        "blocks_detail",
-        "tasks_summary",
-        "vocab_candidates",
-        "teacher_tasks",
-        "done_titles",
-        "earlier_questions",
-        "questions",
-    ] {
-        if let Some(v) = vars.get(key).cloned() {
-            vars.insert(key, prompts::redacted("由教材衍生的內容", &v));
-        }
-    }
-    let logged_user = prompts::render_user_with(&prompt, &vars, &required);
-    let snapshot = json!({
-        "inputs": vars,
-        "class_context": run.input.class_snapshot,
-        "worksheet": {
-            "id": run.input.worksheet.id,
-            "run_no": run.run_no,
-            "paragraph_ids": run.input.worksheet.material.paragraphs.iter()
-                .map(|p| p.id.as_str()).collect::<Vec<_>>(),
-            "material_source": run.input.worksheet.material.source,
-            "settings": run.input.worksheet.settings,
-        },
-        "prompt": { "key": info.key, "version_no": prompt.version_no,
-                    "system": system, "user": logged_user },
-        "schema": info.schema_name,
-        "request": { "temperature": run.temperature, "max_tokens": call.max_tokens },
-    });
-    let meta = InteractionMeta {
-        teacher_id: run.input.worksheet.teacher_id,
-        module: info.module,
-        unit_id: run.input.unit_id,
-        lesson_id: run.input.worksheet.lesson_id,
-        scaffold_id: scaffold_id(db, info.scaffold).await?,
-        prompt_version_id: Some(prompt.id),
+    let w = &run.input.worksheet;
+    let c = generation::Call {
+        key: info.key,
+        scaffold: info.scaffold,
+        schema_name: info.schema_name,
+        schema: call.schema,
+        vars: call.vars,
+        required,
+        redact,
+        fake_context: call.fake_context,
+        max_tokens: call.max_tokens,
+        temperature: run.temperature,
+        snapshot: serde_json::Map::from_iter([
+            ("class_context".to_string(), json!(run.input.class_snapshot)),
+            (
+                "worksheet".to_string(),
+                json!({
+                    "id": w.id,
+                    "run_no": run.run_no,
+                    "paragraph_ids": w.material.paragraphs.iter()
+                        .map(|p| p.id.as_str()).collect::<Vec<_>>(),
+                    "material_source": w.material.source,
+                    "settings": w.settings,
+                }),
+            ),
+        ]),
+        progress: info
+            .retry_note
+            .then(|| (run.progress.clone(), info.progress)),
         links: Links {
-            worksheet_id: Some(run.input.worksheet.id),
+            worksheet_id: Some(w.id),
             worksheet_job_id: Some(job_id),
             ..Links::default()
         },
+        ..Default::default()
     };
-    let mut req = LlmRequest {
-        system,
-        user: user.clone(),
-        schema_name: info.schema_name,
-        schema: call.schema,
-        fake_context: call.fake_context,
-        attempt: 1,
-        max_tokens: Some(call.max_tokens),
-        temperature: Some(run.temperature),
-        images: Vec::new(),
-    };
-
-    // ---- first call
-    let a1 = attempt(state, &meta, &snapshot, &req, None).await?;
-    // The first call's cleaned output and report, kept in case the repair call does worse.
-    let mut first: Option<(T, Vec<CheckResult>, Vec<String>)> = None;
-    let problems: Vec<String>;
-    match &a1.response {
-        Ok(resp) => match serde_json::from_value::<R>(resp.json.clone()) {
-            Ok(raw) => {
-                let e = eval(&raw);
-                let mut results = vec![CheckResult::pass("schema")];
-                results.extend(e.results.clone());
-                let passed = !e.needs_repair();
-                match (passed, e.output) {
-                    (true, Some(output)) => {
-                        let report = report_with(&results, json!(e.repairs));
-                        finish_output(db, &a1, resp, "shown", report).await?;
-                        return Ok(StepResult::Shown {
-                            interaction_id: a1.id,
-                            output,
-                        });
-                    }
-                    (_, output) => {
-                        let report = base_checks::report(&results);
-                        finish_output(db, &a1, resp, "blocked", report).await?;
-                        problems = if e.problems.is_empty() {
-                            vec!["上一次沒有交出可用的內容。".to_string()]
-                        } else {
-                            e.problems
-                        };
-                        first = output.map(|o| (o, results, e.repairs));
-                    }
-                }
+    let result = generation::call_in(
+        &run.state,
+        w.teacher_id,
+        (run.input.unit_id, w.lesson_id),
+        c,
+        crate::objectives::required,
+        eval,
+        |attempted| async move {
+            if attempted == Attempted::Retrying {
+                mark_running(db, job_id, info.repair_phase).await?;
             }
-            Err(e) => {
-                let results = [CheckResult::fail("schema", e.to_string())];
-                let report = base_checks::report(&results);
-                finish_output(db, &a1, resp, "blocked", report).await?;
-                problems = vec!["上一次的輸出不符合指定的 JSON 格式。".to_string()];
-            }
+            Ok(())
         },
-        Err(e) => match finish_failure(db, a1.id, a1.latency_ms, e).await? {
-            Failure::Timeout => return Ok(failed("timeout", Some(a1.id))),
-            Failure::Error(kind) => return Ok(failed_with("error", Some(a1.id), kind)),
-            Failure::Retryable => {
-                problems = vec!["上一次沒有交出可用的輸出。".to_string()];
-            }
-        },
-    }
-
-    // ---- repair call: the same task with what failed, and a changed request
-    mark_running(db, job_id, info.repair_phase).await?;
-    if info.retry_note {
-        run.progress
-            .note(info.progress, Some(progress::NOTE_RETRY))
-            .await;
-    }
-    let note = format!(
-        "\n\n【重要：這是第二次請求】上一次的輸出沒有通過平台的檢查。請修正下列問題後，重新輸出完整的 JSON：\n{}",
-        problems
-            .iter()
-            .take(12)
-            .map(|p| format!("- {}", clip_chars(p, 300)))
-            .collect::<Vec<_>>()
-            .join("\n")
-    );
-    let repair_temperature = run.temperature + REPAIR_TEMPERATURE_STEP;
-    req.user = format!("{user}{note}");
-    req.attempt = 2;
-    req.temperature = Some(repair_temperature);
-    let mut snapshot2 = snapshot.clone();
-    snapshot2["retry_of"] = json!(a1.id);
-    snapshot2["repair_note"] = json!(note);
-    snapshot2["request"]["temperature"] = json!(repair_temperature);
-    let a2 = attempt(state, &meta, &snapshot2, &req, Some(a1.id)).await?;
-    let mut outcome = "blocked";
-    let mut kind = crate::ai::ErrorKind::Other;
-    match &a2.response {
-        Ok(resp) => match serde_json::from_value::<R>(resp.json.clone()) {
-            Ok(raw) => {
-                let e = eval(&raw);
-                let mut results = vec![CheckResult::pass("schema")];
-                results.extend(e.results.clone());
-                if let Some(output) = e.output {
-                    // What still failed has been taken out by the code; that is recorded.
-                    let report = report_with(&results, json!(e.repairs));
-                    finish_output(db, &a2, resp, "shown", report).await?;
-                    return Ok(StepResult::Shown {
-                        interaction_id: a2.id,
-                        output,
-                    });
-                }
-                let report = base_checks::report(&results);
-                finish_output(db, &a2, resp, "blocked", report).await?;
-            }
-            Err(e) => {
-                let results = [CheckResult::fail("schema", e.to_string())];
-                let report = base_checks::report(&results);
-                finish_output(db, &a2, resp, "blocked", report).await?;
-            }
-        },
-        Err(e) => match finish_failure(db, a2.id, a2.latency_ms, e).await? {
-            Failure::Timeout => outcome = "timeout",
-            Failure::Error(k) => {
-                outcome = "error";
-                kind = k;
-            }
-            Failure::Retryable => {}
-        },
-    }
-    // The repair call gave nothing usable: fall back on what was left of the first one.
-    if let Some((output, results, repairs)) = first {
-        set_final(db, a1.id, "shown", report_with(&results, json!(repairs))).await?;
-        return Ok(StepResult::Shown {
-            interaction_id: a1.id,
+    )
+    .await?;
+    Ok(match result {
+        Ok((output, interaction_id)) => StepResult::Shown {
+            interaction_id,
             output,
-        });
-    }
-    Ok(failed_with(outcome, Some(a2.id), kind))
+        },
+        Err(f) => failed(f.status, f.interaction_id, f.kind),
+    })
 }
 
 /// Closes the job of a step and its step of the progress (`key`), and hands back its output
@@ -2182,7 +2048,7 @@ async fn queue_pictures(run: &Run, content: &Content) {
 }
 
 async fn generate(run: &Run, jobs: &HashMap<&'static str, i64>) -> AppResult<()> {
-    let db = run.db();
+    let _db = run.db();
     let ws = &run.input.worksheet;
     let material = &ws.material;
     let mut chosen = resolve(
@@ -2388,9 +2254,45 @@ async fn generate(run: &Run, jobs: &HashMap<&'static str, i64>) -> AppResult<()>
         )),
     }
 
-    // Objectives are the teacher's: take them as they are now, not as they were at the start.
-    let latest = store::latest(db, ws.id).await?;
-    let mut content = Content {
+    let mut content = content_from_latest(run, blocks, chosen, levels, notices).await?;
+    // V2: the words of the instructions, with Chinese hints, in the vocabulary section.
+    super::task_words::refresh(&mut content, run.lexicon.as_ref());
+    content.normalise().map_err(|e| {
+        AppError::Internal(anyhow::anyhow!(
+            "assembled worksheet failed validation: {e}"
+        ))
+    })?;
+    // 字詞表鷹架: the part of speech (the word list's, else one model call for all the words
+    // of the worksheet) and the meanings of each word, so the sheet can print them.
+    fill_word_banks(run, ws.teacher_id, ws.id, ws.lesson_id, &mut content).await;
+    let auto = content.chosen.as_ref().map(|c| c.auto.clone());
+    save_generated(
+        run,
+        content,
+        true,
+        json!({
+            "auto": auto,
+            "steps": {
+                "tasks": tasks.is_ok(), "warmup": warmup.as_ref().map(|w| w.is_ok()),
+                "scaffolds": !scaffold_sets.is_empty(), "exit_ticket": exit.as_ref().is_some_and(|e| e.is_ok()),
+            },
+        }),
+    )
+    .await
+}
+
+/// A generated worksheet's content: this run's blocks, levels and choices on top of what stays
+/// the teacher's in the latest version (the objectives as they are now, the order of the
+/// versions' codes, where the word list goes and its language).
+async fn content_from_latest(
+    run: &Run,
+    blocks: Vec<Block>,
+    chosen: Chosen,
+    levels: Vec<Level>,
+    notices: Vec<String>,
+) -> AppResult<Content> {
+    let latest = store::latest(run.db(), run.input.worksheet.id).await?;
+    Ok(Content {
         objectives: run.objectives_for(&latest.content.objectives),
         show_objectives: chosen.settings.wants(GEN_OBJECTIVES),
         blocks,
@@ -2402,39 +2304,38 @@ async fn generate(run: &Run, jobs: &HashMap<&'static str, i64>) -> AppResult<()>
         vocabulary_language: latest.content.vocabulary_language,
         chosen: Some(chosen),
         notices,
-    };
-    // V2: the words of the instructions, with Chinese hints, in the vocabulary section.
-    super::task_words::refresh(&mut content, run.lexicon.as_ref());
+    })
+}
+
+/// Checks and saves a generated worksheet as a new version (`generate`), marks the worksheet
+/// generated, queues its pictures when `pictures` and logs `worksheet_generated` with `extra`.
+async fn save_generated(
+    run: &Run,
+    mut content: Content,
+    pictures: bool,
+    extra: Value,
+) -> AppResult<()> {
+    let db = run.db();
+    let ws = &run.input.worksheet;
     content.normalise().map_err(|e| {
         AppError::Internal(anyhow::anyhow!(
-            "assembled worksheet failed validation: {e}"
+            "generated worksheet failed validation: {e}"
         ))
     })?;
-    // 字詞表鷹架: the part of speech (the word list's, else one model call for all the words
-    // of the worksheet) and the meanings of each word, so the sheet can print them.
-    fill_word_banks(run, ws.teacher_id, ws.id, ws.lesson_id, &mut content).await;
-    content
-        .normalise()
-        .map_err(|e| AppError::Internal(anyhow::anyhow!("word banks failed validation: {e}")))?;
     let saved = store::save_content(db, ws.id, &content, "generate").await?;
     store::set_generated(db, ws.id).await?;
-    // The blocks passed their checks and are saved: their pictures are made in the background.
-    queue_pictures(run, &content).await;
-    log_usage(
-        db,
-        ws.teacher_id,
-        "worksheet_generated",
-        json!({
-            "worksheet_id": ws.id, "run_no": run.run_no, "version_no": saved.version_no,
-            "blocks": content.blocks.len(), "levels": content.levels,
-            "auto": content.chosen.as_ref().map(|c| c.auto.clone()),
-            "steps": {
-                "tasks": tasks.is_ok(), "warmup": warmup.as_ref().map(|w| w.is_ok()),
-                "scaffolds": !scaffold_sets.is_empty(), "exit_ticket": exit.as_ref().is_some_and(|e| e.is_ok()),
-            },
-        }),
-    )
-    .await?;
+    if pictures {
+        // The blocks passed their checks and are saved: their pictures are made in the background.
+        queue_pictures(run, &content).await;
+    }
+    let mut details = json!({
+        "worksheet_id": ws.id, "run_no": run.run_no, "version_no": saved.version_no,
+        "blocks": content.blocks.len(), "levels": content.levels,
+    });
+    if let (Some(d), Value::Object(extra)) = (details.as_object_mut(), extra) {
+        d.extend(extra);
+    }
+    log_usage(db, ws.teacher_id, "worksheet_generated", details).await?;
     Ok(())
 }
 

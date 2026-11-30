@@ -65,6 +65,25 @@ impl CheckResult {
     }
 }
 
+/// What a validator made of one model output: the output with everything that failed taken
+/// out, every check it ran, what to tell the model in the repair call and what the code fixed.
+/// Shared by the worksheet steps and the checked calls of `application::generation`.
+pub struct Eval<T> {
+    /// The output with everything that failed taken out; `None` when nothing usable is left.
+    pub output: Option<T>,
+    pub results: Vec<CheckResult>,
+    /// What to tell the model in the repair call.
+    pub problems: Vec<String>,
+    /// What the code changed in `output` (logged in `check_results.repairs`).
+    pub repairs: Vec<String>,
+}
+
+impl<T> Eval<T> {
+    pub fn needs_repair(&self) -> bool {
+        self.results.iter().any(|r| !r.passed)
+    }
+}
+
 pub fn all_passed(results: &[CheckResult]) -> bool {
     results.iter().all(|r| r.passed)
 }

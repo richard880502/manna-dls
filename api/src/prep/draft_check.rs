@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use sqlx::{PgExecutor, PgPool};
 
 use super::selfcheck::{self, Rating, SiopItem};
-use crate::application::generation::{call_in, nothing, Call, Checked};
+use crate::application::generation::{call_in, nothing, prep_snapshot, Call, CallFailure, Checked};
 use crate::audit::log_usage;
 use crate::error::AppResult;
 use crate::worksheet::assemble::letter;
@@ -375,13 +375,14 @@ async fn judge(
             }),
             max_tokens: selfcheck::MAX_TOKENS,
             temperature: 0.2,
-            trace: json!({
+            snapshot: prep_snapshot(json!({
                 "draft_review_id": input.review_id,
                 "check_id": check_id,
                 "version_no": input.version_no,
                 "core_used": !core.is_empty(),
                 "items": ids,
-            }),
+            })),
+            check_name: None,
             progress: None,
             images: Vec::new(),
             links: Default::default(),
@@ -395,7 +396,8 @@ async fn judge(
             |raw| evaluate(raw, &ids, &locations),
             nothing,
         )
-        .await?;
+        .await?
+        .map_err(CallFailure::into_message);
         let (items, id) = match result {
             Ok(result) => result,
             Err(message) => return Ok(Err(message)),
