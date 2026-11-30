@@ -4,7 +4,7 @@
 // and the vocabulary-level check.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   SaveWorksheetRequest,
   SopSyncPreview,
@@ -230,11 +230,6 @@ beforeEach(() => {
   autosaveConfig.delayMs = 20;
   worksheetConfig.pollMs = 20;
 });
-afterEach(() => {
-  autosaveConfig.delayMs = 1500;
-  worksheetConfig.pollMs = 2000;
-});
-
 describe("options: the four blocks of spec §5", () => {
   it("shows exactly the four blocks with every label verbatim, the five 學生任務 sub-groups, and none of the forbidden labels", async () => {
     mockApi(routes(wsState()));

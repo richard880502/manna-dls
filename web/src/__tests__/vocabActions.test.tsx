@@ -3,7 +3,7 @@
 // applied as one new version and the page shows the new analysis; the Glossary shows in the editor.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type {
   VocabularyAnalysis,
   WorksheetContent,
@@ -24,10 +24,6 @@ beforeEach(() => {
   signIn();
   autosaveConfig.delayMs = 20;
 });
-afterEach(() => {
-  autosaveConfig.delayMs = 1500;
-});
-
 const WS = "/api/worksheets/11";
 
 const item = (id: string, prompt: string): WsItem => ({

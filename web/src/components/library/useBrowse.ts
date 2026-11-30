@@ -23,7 +23,7 @@ export interface BrowseResult<T, F> {
   error: string | null;
   loadMore: () => void;
   /** Asks again for what is shown (as many cards as are loaded, up to the page cap): polling. */
-  refresh: () => void;
+  refresh: (signal: AbortSignal) => Promise<void>;
   retry: () => void;
   /** Replaces one card in place (e.g. a template that is being read again). */
   update: (match: (item: T) => boolean, next: T) => void;
@@ -111,14 +111,14 @@ export function useBrowse<T, F>(
       .finally(() => setLoadingMore(false));
   }, [next, loadingMore]);
 
-  const refresh = useCallback(() => {
+  const refresh = useCallback((signal: AbortSignal) => {
     const mine = latest.current + 1;
     latest.current = mine;
     const limit = Math.min(libraryConfig.maxPageSize, Math.max(libraryConfig.pageSize, shown.current));
-    loadRef
+    return loadRef
       .current(null, limit)
       .then((page) => {
-        if (latest.current === mine) take(page);
+        if (!signal.aborted && latest.current === mine) take(page);
       })
       .catch(() => {
         // A missed poll is not a failure; the next one tries again.

@@ -3,7 +3,7 @@
 // polling, and where a session sits in the sidebar.
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   ActivityGoal,
   ActivityPlan,
@@ -56,11 +56,6 @@ const S7 = `${SESSIONS}/7`;
 beforeEach(() => {
   prepConfig.pollMs = 20;
   worksheetConfig.pollMs = 20;
-});
-
-afterEach(() => {
-  prepConfig.pollMs = 2000;
-  worksheetConfig.pollMs = 2000;
 });
 
 // ---------------------------------------------------------------- fixtures
@@ -771,6 +766,25 @@ describe("備課對話 (session page)", () => {
     expect(within(progress).getByText("排隊中")).toBeInTheDocument();
   });
 
+  it("recovers when the first conversation poll fails", async () => {
+    signIn();
+    const activity = turn("activity", { status: "running" });
+    let reads = 0;
+    mockApi({
+      ...baseRoutes(),
+      [`GET ${S7}`]: () => {
+        reads += 1;
+        if (reads === 1) return session([activity]);
+        if (reads === 2) return respond(503, { error: { code: "unavailable", message: "暫時無法查看備課進度。" } });
+        return session([{ ...activity, status: "done", result: planV4 }]);
+      },
+    });
+    renderApp("/prep/7");
+    expect(await screen.findByRole("region", { name: "引起動機：雨天經驗" })).toBeInTheDocument();
+    expect(screen.queryByText("暫時無法查看備課進度。")).not.toBeInTheDocument();
+    expect(reads).toBe(3);
+  });
+
   it("renders each kind of turn: worksheet, revise, activity, resources, ask and a failed one", async () => {
     signIn();
     const wsTurn = turn("worksheet", { worksheet: { id: 11, title: "U", version_no: 3, running: false } });
@@ -1450,6 +1464,24 @@ describe("課堂活動的 SIOP 欄位與 SIOP 自我檢核", () => {
     await user.click(panel.getByRole("button", { name: "再試一次" }));
     await waitFor(() => expect(api.callsTo("POST", `${S7}/turns/${activity.id}/siop-check`)).toHaveLength(1));
     expect(await panel.findByText("SIOP 自我檢核", { selector: "summary" })).toBeInTheDocument();
+  });
+
+  it("recovers when the first SIOP poll fails", async () => {
+    signIn();
+    const activity = turn("activity", { result: planV4, siop_check: siopCheck("running") });
+    let reads = 0;
+    mockApi({
+      ...baseRoutes(),
+      [`GET ${S7}`]: session([activity]),
+      [`GET ${S7}/turns/${activity.id}/siop-check`]: () => ++reads === 1
+        ? respond(503, { error: { code: "unavailable", message: "暫時無法查看檢核進度。" } })
+        : siopCheck("done"),
+    });
+    renderApp("/prep/7");
+    const panel = within(await screen.findByRole("region", { name: "SIOP 自我檢核" }));
+    expect(await panel.findByText("SIOP 自我檢核", { selector: "summary" })).toBeInTheDocument();
+    expect(panel.queryByText("暫時無法查看檢核進度。")).not.toBeInTheDocument();
+    expect(reads).toBe(2);
   });
 
   it("a worksheet revised after its check offers 重新檢核; a turn made before the check offers 開始檢核", async () => {

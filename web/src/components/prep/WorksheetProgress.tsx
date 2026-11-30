@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { usePoll } from "../../lib/usePoll";
+import { useState } from "react";
 import { api } from "../../api/client";
 import type { PrepTurn, RunProgress, WsJob } from "../../api/types";
 import { ocrPrepLine } from "../../lib/ocr";
@@ -24,25 +25,13 @@ export function WorksheetProgress({ turn, stepsShown = false }: { turn: PrepTurn
   const [wsProgress, setWsProgress] = useState<RunProgress | null>(null);
 
   // While the worksheet's jobs run: their progress, asked for as often as the session.
-  useEffect(() => {
-    if (!running || wsId === null) return undefined;
-    let alive = true;
-    const load = () =>
-      api
-        .worksheetJobs(wsId)
-        .then((res) => {
-          if (!alive) return;
-          setJobs(res.jobs);
-          setWsProgress(res.progress ?? null);
-        })
-        .catch(() => undefined);
-    void load();
-    const timer = setInterval(() => void load(), prepConfig.pollMs);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, [running, wsId]);
+  usePoll(running && wsId !== null, async (signal) => {
+    if (wsId === null) return false;
+    const result = await api.worksheetJobs(wsId);
+    if (signal.aborted) return;
+    setJobs(result.jobs);
+    setWsProgress(result.progress ?? null);
+  }, () => prepConfig.pollMs, { immediate: true, scope: wsId });
 
   if (wsId === null) {
     if (turn.status === "running" && stepsShown) return null;

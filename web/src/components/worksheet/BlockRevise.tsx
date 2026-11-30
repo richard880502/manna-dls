@@ -1,3 +1,4 @@
+import { usePoll } from "../../lib/usePoll";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { api, errorMessage } from "../../api/client";
 import type {
@@ -127,20 +128,12 @@ export function useBlockRevise(worksheetId: number | null, options: BlockReviseO
 
   const running = proposals.some((p) => p.status === "running");
   // While a revision runs, ask again until it is done.
-  useEffect(() => {
-    if (!running || worksheetId === null) return undefined;
-    let current = true;
-    const timer = setTimeout(() => {
-      api
-        .listWorksheetProposals(worksheetId)
-        .then((p) => current && setProposals(p))
-        .catch(() => undefined);
-    }, blockReviseConfig.pollMs);
-    return () => {
-      current = false;
-      clearTimeout(timer);
-    };
-  }, [running, proposals, worksheetId]);
+  usePoll(running && worksheetId !== null, async (signal) => {
+    if (worksheetId === null) return false;
+    const next = await api.listWorksheetProposals(worksheetId);
+    if (!signal.aborted) setProposals(next);
+      return next.some((proposal) => proposal.status === "running");
+  }, () => blockReviseConfig.pollMs, { scope: worksheetId });
 
   const act = useCallback(
     async (blockId: string | null, work: () => Promise<void>, before = false): Promise<boolean> => {
