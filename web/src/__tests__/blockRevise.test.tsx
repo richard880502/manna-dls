@@ -40,11 +40,6 @@ beforeEach(() => {
   memorySuggestionsConfig.pollAtMs = [];
 });
 afterEach(() => {
-  prepConfig.pollMs = 2000;
-  worksheetConfig.pollMs = 2000;
-  blockReviseConfig.pollMs = 2000;
-  autosaveConfig.delayMs = 1500;
-  memorySuggestionsConfig.pollAtMs = [2500, 7000, 18000, 40000];
   window.getSelection()?.removeAllRanges();
 });
 
@@ -290,9 +285,14 @@ describe("備課對話: the composer", () => {
 });
 
 describe("備課對話: one block of the worksheet", () => {
-  it("改這一區 targets the block from the bottom bar; the proposal waits for 採用", async () => {
+  it("改這一區 recovers from a failed first poll and the proposal waits for 採用", async () => {
     let reads = 0;
+    let requested = false;
     let accepted = false;
+    let finishPoll = () => {};
+    const secondPoll = new Promise<WsProposal[]>((resolve) => {
+      finishPoll = () => resolve([proposal("proposed")]);
+    });
     const api = mockApi({
       ...baseRoutes(),
       "GET /api/prep-sessions/7": session(),
@@ -300,11 +300,17 @@ describe("備課對話: one block of the worksheet", () => {
       [`GET ${WS}/sheet`]: (call: MockCall) => sheetRoute(accepted ? REVISED : undefined)(call),
       [`GET ${WS}/comments`]: [],
       [`GET ${WS}/proposals`]: () => {
-        if (accepted) return [];
+        if (accepted || !requested) return [];
         reads += 1;
-        return reads < 2 ? [] : reads < 4 ? [proposal("running", { comment_ids: [], instruction: "第 3 題改簡單" })] : [proposal("proposed")];
+        if (reads === 1) return [proposal("running", { instruction: "第 3 題改簡單" })];
+        return reads === 2
+          ? respond(503, { error: { code: "unavailable", message: "暫時無法查看修改進度。" } })
+          : secondPoll;
       },
-      [`POST ${WS}/blocks/b2/revise`]: proposal("running", { comment_ids: [], instruction: "第 3 題改簡單" }),
+      [`POST ${WS}/blocks/b2/revise`]: () => {
+        requested = true;
+        return proposal("running", { comment_ids: [], instruction: "第 3 題改簡單" });
+      },
       [`POST ${WS}/proposals/90/accept`]: () => {
         accepted = true;
         return { proposal: proposal("accepted"), worksheet: worksheet({ version_no: 4, undoable: ["b2"], content: content(REVISED) }) };
@@ -327,7 +333,9 @@ describe("備課對話: one block of the worksheet", () => {
     expect(screen.queryByText("針對 B 區")).not.toBeInTheDocument();
 
     expect(await prepBlock().findByText("Manna 正在改這一區…")).toBeInTheDocument();
+    finishPoll();
     const panel = within(await screen.findByRole("region", { name: "Manna 的修改建議" }));
+    expect(reads).toBe(3);
     expect(panel.getByText("已把第 3 題改簡單。")).toBeInTheDocument();
     expect(panel.getByText("Did the neighbors think the umbrellas would stay?")).toBeInTheDocument();
     expect(panel.getByText("What did the neighbors expect would happen?").tagName).toBe("DEL");

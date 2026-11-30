@@ -1,3 +1,4 @@
+import { usePoll } from "../lib/usePoll";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ApiError, errorMessage, remoteApi } from "../api/client";
 import type { DeviceType, RecordOp, RemoteRun } from "../api/types";
@@ -89,24 +90,20 @@ function RemoteConsole({
   const tapper = useTapper(sync, state.events, deviceType);
   const [run, setRun] = useState<RemoteRun | null>(null);
 
-  const refresh = useCallback(() => {
+  usePoll(true, async (signal) => {
     const stamp = sync.nextStamp();
-    return remoteApi
-      .getRun(session.token)
-      .then((r) => {
-        setRun(r);
-        sync.setServerEvents(r.events, r.ended_at, stamp);
-      })
-      .catch((err: unknown) => {
-        if (err instanceof ApiError && err.status === 401) onExpired(err.message);
-      });
-  }, [session.token, sync, onExpired]);
-
-  useEffect(() => {
-    void refresh();
-    const id = setInterval(() => void refresh(), REMOTE_POLL_MS);
-    return () => clearInterval(id);
-  }, [refresh]);
+    try {
+      const next = await remoteApi.getRun(session.token);
+      if (signal.aborted) return false;
+      setRun(next);
+      sync.setServerEvents(next.events, next.ended_at, stamp);
+    } catch (err) {
+      if (!signal.aborted && err instanceof ApiError && err.status === 401) {
+        onExpired(err.message);
+        return false;
+      }
+    }
+  }, REMOTE_POLL_MS, { immediate: true, scope: session.token });
 
   const ended = (state.endedAt ?? run?.ended_at ?? null) !== null;
 

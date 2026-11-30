@@ -22,6 +22,7 @@ import { ATTACH_LESSON_TEXT } from "../lib/create";
 import { ocrFailed, ocrOpen } from "../lib/ocr";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useWorksheetActivity } from "../lib/useWorksheetActivity";
+import { usePoll } from "../lib/usePoll";
 import { formatDateTime } from "../lib/worksheet";
 import "../styles/draftReview.css";
 
@@ -281,6 +282,8 @@ function blockLetter(index: number): string {
 
 type LocalEdit = DraftBlockEdit & { key: number; page: number | null };
 
+export const draftReviewConfig = { pollMs: 1500, retryMs: 3000 };
+
 function Review({ reviewId }: { reviewId: number }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -301,28 +304,36 @@ function Review({ reviewId }: { reviewId: number }) {
   useDocumentTitle(detail?.title ?? DRAFT_REVIEW_TITLE);
   useWorksheetActivity(detail !== null);
 
+  const [loadedSelection, setLoadedSelection] = useState<typeof selection | null>(null);
+  const pollFailed = useRef(false);
   const running = detail?.checks.some((check) => check.status === "running") ?? false;
   useEffect(() => {
     let live = true;
-    let pending = false;
-    let timer: number | undefined;
-    async function getReview() {
-      try {
-        const value = await api.draftReviews.get(reviewId, selection.version, selection.check);
-        if (!live) return;
-        setDetail(value);
-        setLoadError("");
-        pending = value.checks.some((check) => check.status === "running");
-        if (pending) timer = window.setTimeout(() => void getReview(), 1500);
-      } catch (err) {
-        if (!live) return;
-        setLoadError(errorMessage(err));
-        if (pending) timer = window.setTimeout(() => void getReview(), 3000);
-      }
-    }
-    void getReview();
-    return () => { live = false; window.clearTimeout(timer); };
+    pollFailed.current = false;
+    api.draftReviews.get(reviewId, selection.version, selection.check).then((value) => {
+      if (!live) return;
+      setDetail(value);
+      setLoadError("");
+      setLoadedSelection(selection);
+    }).catch((err: unknown) => {
+      if (live) setLoadError(errorMessage(err));
+    });
+    return () => { live = false; };
   }, [reviewId, selection]);
+
+  usePoll(running && loadedSelection === selection, async (signal) => {
+    try {
+      const value = await api.draftReviews.get(reviewId, selection.version, selection.check);
+      if (signal.aborted) return;
+      pollFailed.current = false;
+      setLoadError("");
+      setDetail(value);
+    } catch (err) {
+      if (signal.aborted) return;
+      pollFailed.current = true;
+      setLoadError(errorMessage(err));
+    }
+  }, () => pollFailed.current ? draftReviewConfig.retryMs : draftReviewConfig.pollMs, { scope: selection });
 
   if (!detail) {
     return (

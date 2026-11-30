@@ -1,3 +1,4 @@
+import { usePoll } from "../lib/usePoll";
 import { useCallback, useEffect, useId, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, errorMessage } from "../api/client";
@@ -95,27 +96,13 @@ function TemplateWorkspace({ id }: { id: number }) {
 
   // While Manna reads the worksheet, ask again every few seconds.
   const extracting = detail?.status === "extracting";
-  useEffect(() => {
-    if (!extracting) return undefined;
-    let stopped = false;
-    const timer = setInterval(() => {
-      api
-        .getWorksheetTemplate(id)
-        .then((next) => {
-          if (stopped) return;
-          // Still waiting or reading: only the queue line changes; the editor keeps what it has.
-          if (next.status !== "extracting") take(next);
-          else setDetail(next);
-        })
-        .catch(() => {
-          // A missed poll is not a failure; the next one tries again.
-        });
-    }, templateConfig.pollMs);
-    return () => {
-      stopped = true;
-      clearInterval(timer);
-    };
-  }, [extracting, id, take]);
+  usePoll(extracting, async (signal) => {
+    const next = await api.getWorksheetTemplate(id);
+    if (signal.aborted) return;
+    // While reading, only the queue line changes; keep the editor's draft.
+    if (next.status !== "extracting") take(next);
+    else setDetail(next);
+  }, () => templateConfig.pollMs, { scope: id });
 
   const content = detail?.content ?? null;
   const notes = draft ? notesFromText(draft.notesText) : [];

@@ -1,3 +1,4 @@
+import { usePoll } from "../../lib/usePoll";
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { api } from "../../api/client";
 import type {
@@ -358,11 +359,7 @@ export function MaterialBrowser({
 
   // While Manna reads a scanned file on one of the cards, ask again every few seconds.
   const reading = items?.some((c) => ocrOpen(c.ocr)) ?? false;
-  useEffect(() => {
-    if (!reading) return undefined;
-    const timer = setInterval(refresh, ocrConfig.pollMs);
-    return () => clearInterval(timer);
-  }, [reading, refresh]);
+  usePoll(reading, refresh, () => ocrConfig.pollMs, { scope: query });
 
   const narrowed = search.q !== "" || category !== "" || tags.length > 0 || fileType !== null || fitsLesson;
   const reset = () => {
@@ -482,11 +479,7 @@ export function TemplateBrowser({
 
   // While Manna reads one of my worksheets, ask again every few seconds.
   const extracting = items?.some((t) => t.status === "extracting") ?? false;
-  useEffect(() => {
-    if (!extracting) return undefined;
-    const timer = setInterval(refresh, templateConfig.pollMs);
-    return () => clearInterval(timer);
-  }, [extracting, refresh]);
+  usePoll(extracting, refresh, () => templateConfig.pollMs, { scope: query });
 
   const narrowed = search.q !== "" || category !== "" || tags.length > 0 || lang !== null;
   const reset = () => {
