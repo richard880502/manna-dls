@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 
 use super::chat::{self, ChatMessage, ChatRequest, ToolChoice};
-use super::pipeline::{self, Finish, InteractionMeta};
+use super::interactions::{self, elapsed_ms, Finish, InteractionMeta};
 use super::{ActiveAi, AiClient, AiSettings, AiSource, LlmRequest, ProviderError};
 use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
@@ -248,7 +248,7 @@ async fn recorded(
     attempt: i32,
     call: impl std::future::Future<Output = Result<Tested, ProviderError>>,
 ) -> AppResult<Result<i32, ProviderError>> {
-    let id = pipeline::insert_interaction(
+    let id = interactions::insert_interaction(
         &state.db,
         &test_meta(teacher_id),
         ai.provider_name(),
@@ -261,9 +261,9 @@ async fn recorded(
     let start = Instant::now();
     let result = call.await;
     if let Ok((_, _, usage)) = &result {
-        pipeline::record_usage(&state.db, id, *usage).await?;
+        interactions::record_usage(&state.db, id, *usage).await?;
     }
-    let latency_ms = i32::try_from(start.elapsed().as_millis()).unwrap_or(i32::MAX);
+    let latency_ms = elapsed_ms(start);
     let (outcome, finish) = match result {
         Ok((output, model_version, _)) => (
             Ok(latency_ms),
@@ -303,7 +303,7 @@ async fn recorded(
             )
         }
     };
-    pipeline::finish_interaction(&state.db, id, finish).await?;
+    interactions::finish_interaction(&state.db, id, finish).await?;
     Ok(outcome)
 }
 

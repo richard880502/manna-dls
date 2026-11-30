@@ -13,8 +13,15 @@ use std::time::Instant;
 
 use serde::Serialize;
 use serde_json::{json, Value};
-use sqlx::PgPool;
 
+use super::execution::Failure;
+use super::interactions::elapsed_ms;
+// The call log moved to `ai::interactions` (#151); these names stay here until every caller
+// imports them from there.
+pub use super::interactions::{
+    finish_interaction, insert_interaction, Finish, InteractionMeta, Links,
+};
+pub(crate) use super::interactions::{record_usage, record_usage_counted};
 use super::{ActiveAi, LlmRequest, ProviderError};
 use crate::checks::{self, CheckResult};
 use crate::error::AppResult;
@@ -131,40 +138,6 @@ impl<T: Serialize> AiResult<T> {
     }
 }
 
-pub struct InteractionMeta {
-    pub teacher_id: i64,
-    pub module: &'static str,
-    pub unit_id: Option<i64>,
-    pub lesson_id: Option<i64>,
-    pub scaffold_id: Option<i64>,
-    pub prompt_version_id: Option<i64>,
-    pub links: Links,
-}
-
-/// What a model call was made for, so that the 製作歷程 of a worksheet can list every call that
-/// made or changed it (#131). Each id is set when the caller has it; a call that belongs to no
-/// worksheet (課例 SOP, OCR, memory) keeps them empty.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Links {
-    /// The worksheet the call generates, changes or answers about.
-    pub worksheet_id: Option<i64>,
-    /// The 備課 turn (a conversation step) the call answers.
-    pub prep_turn_id: Option<i64>,
-    /// The worksheet generation run (`worksheet_jobs`) the call is a step of.
-    pub worksheet_job_id: Option<i64>,
-    /// The 改這一區 proposal the call writes.
-    pub proposal_id: Option<i64>,
-}
-
-impl Links {
-    pub fn worksheet(worksheet_id: i64) -> Self {
-        Self {
-            worksheet_id: Some(worksheet_id),
-            ..Self::default()
-        }
-    }
-}
-
 pub enum Outcome<T> {
     Shown {
         interaction_id: i64,
@@ -180,6 +153,21 @@ pub enum Outcome<T> {
         interaction_id: i64,
         kind: super::ErrorKind,
     },
+}
+
+impl<T> Outcome<T> {
+    /// What a call that ended without a usable output means for the result: a timeout, a
+    /// provider error, or (refusal, unreadable output, runaway) a blocked output.
+    pub(crate) fn from_failure(interaction_id: i64, failure: Failure) -> Self {
+        match failure {
+            Failure::Timeout => Outcome::Timeout { interaction_id },
+            Failure::Error(kind) => Outcome::Error {
+                interaction_id,
+                kind,
+            },
+            Failure::Retryable => Outcome::Blocked { interaction_id },
+        }
+    }
 }
 
 impl<T: Serialize> Outcome<T> {
@@ -245,113 +233,6 @@ pub fn parse_and_check<T: serde::de::DeserializeOwned>(
             citations: Vec::new(),
         },
     }
-}
-
-pub async fn insert_interaction(
-    db: &PgPool,
-    meta: &InteractionMeta,
-    provider: &str,
-    model: &str,
-    snapshot: &Value,
-    attempt: i32,
-    retry_of: Option<i64>,
-) -> sqlx::Result<i64> {
-    sqlx::query_scalar(
-        "INSERT INTO ai_interactions
-           (teacher_id, module, unit_id, lesson_id, scaffold_id, prompt_version_id,
-            input_snapshot, provider, model, attempt, retry_of, status,
-            worksheet_id, prep_turn_id, worksheet_job_id, proposal_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'pending', $12, $13, $14, $15)
-         RETURNING id",
-    )
-    .bind(meta.teacher_id)
-    .bind(meta.module)
-    .bind(meta.unit_id)
-    .bind(meta.lesson_id)
-    .bind(meta.scaffold_id)
-    .bind(meta.prompt_version_id)
-    .bind(snapshot)
-    .bind(provider)
-    .bind(model)
-    .bind(attempt)
-    .bind(retry_of)
-    .bind(meta.links.worksheet_id)
-    .bind(meta.links.prep_turn_id)
-    .bind(meta.links.worksheet_job_id)
-    .bind(meta.links.proposal_id)
-    .fetch_one(db)
-    .await
-}
-
-pub struct Finish<'a> {
-    pub status: &'a str,
-    pub output: Option<Value>,
-    pub citations: Vec<String>,
-    pub check_results: Option<Value>,
-    pub model_version: Option<String>,
-    pub error_detail: Option<String>,
-    pub latency_ms: i32,
-}
-
-pub async fn finish_interaction(db: &PgPool, id: i64, f: Finish<'_>) -> sqlx::Result<()> {
-    sqlx::query(
-        "UPDATE ai_interactions
-            SET status = $2, output = $3, citations = $4, check_results = $5,
-                model_version = $6, error_detail = $7, latency_ms = $8
-          WHERE id = $1",
-    )
-    .bind(id)
-    .bind(f.status)
-    .bind(f.output)
-    .bind(f.citations)
-    .bind(f.check_results)
-    .bind(f.model_version)
-    .bind(f.error_detail)
-    .bind(f.latency_ms)
-    .execute(db)
-    .await?;
-    Ok(())
-}
-
-pub(crate) async fn record_usage(
-    db: &PgPool,
-    id: i64,
-    usage: Option<super::chat::Usage>,
-) -> sqlx::Result<()> {
-    record_usage_counted(db, id, usage, 0).await
-}
-
-/// [`record_usage`] for a call whose repeats were counted separately (a failed call has no
-/// token usage, but its retries are still worth keeping).
-pub(crate) async fn record_usage_counted(
-    db: &PgPool,
-    id: i64,
-    usage: Option<super::chat::Usage>,
-    retries: u32,
-) -> sqlx::Result<()> {
-    let usage = match (usage, retries) {
-        (None, 0) => None,
-        (None, n) => Some(super::chat::Usage {
-            transport_retries: u64::from(n),
-            ..Default::default()
-        }),
-        (Some(mut u), n) => {
-            u.transport_retries = u.transport_retries.max(u64::from(n));
-            Some(u)
-        }
-    };
-    if let Some(usage) = usage {
-        sqlx::query("UPDATE ai_interactions SET usage = $2 WHERE id = $1")
-            .bind(id)
-            .bind(usage.to_json())
-            .execute(db)
-            .await?;
-    }
-    Ok(())
-}
-
-fn elapsed_ms(start: Instant) -> i32 {
-    i32::try_from(start.elapsed().as_millis()).unwrap_or(i32::MAX)
 }
 
 /// Runs attempt 1 (row `first_id`, already inserted for `ai`) and at most one regeneration. `ai`
@@ -507,6 +388,24 @@ mod tests {
         let p = preview(&long);
         assert_eq!(p.chars().count(), CONTEXT_PREVIEW_CHARS + 1);
         assert!(p.ends_with('…'));
+    }
+
+    #[test]
+    fn a_failure_becomes_the_outcome_it_stands_for() {
+        let timeout: Outcome<()> = Outcome::from_failure(7, Failure::Timeout);
+        assert!(matches!(timeout, Outcome::Timeout { interaction_id: 7 }));
+        let error: Outcome<()> =
+            Outcome::from_failure(8, Failure::Error(crate::ai::ErrorKind::Busy));
+        assert!(matches!(
+            error,
+            Outcome::Error {
+                interaction_id: 8,
+                kind: crate::ai::ErrorKind::Busy
+            }
+        ));
+        let blocked: Outcome<()> = Outcome::from_failure(9, Failure::Retryable);
+        assert!(matches!(blocked, Outcome::Blocked { interaction_id: 9 }));
+        assert_eq!(blocked.interaction_id(), 9);
     }
 
     #[test]

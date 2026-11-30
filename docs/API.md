@@ -3648,7 +3648,7 @@ interface RunProgress {
 
 ## 測試用假模型
 
-教材文字裡放 `FAKE_PACED`：每一次呼叫先等 400 ms（在 `ai::execution::attempt`），測試可以一步一步看到進度（`api/tests/progress.rs`）。
+教材文字裡放 `FAKE_PACED`：每一次呼叫先等 400 ms（在 `ai::execution::call_recorded`），測試可以一步一步看到進度（`api/tests/progress.rs`）。
 
 # AI 工作佇列
 

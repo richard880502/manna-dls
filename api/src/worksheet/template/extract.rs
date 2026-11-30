@@ -560,16 +560,16 @@ impl CallCtx<'_> {
                                 CheckResult::pass("schema"),
                                 CheckResult::pass("shape"),
                             ]);
-                            finish_output(db, &a, resp, "shown", report, Vec::new()).await?;
+                            finish_output(db, &a, resp, "shown", report).await?;
                             return Ok(Ok(r));
                         }
                         Err((check, detail)) => {
                             let report = base_checks::report(&[CheckResult::fail(check, detail)]);
-                            finish_output(db, &a, resp, "blocked", report, Vec::new()).await?;
+                            finish_output(db, &a, resp, "blocked", report).await?;
                         }
                     }
                 }
-                Err(e) => match finish_failure(db, &a, e).await? {
+                Err(e) => match finish_failure(db, a.id, a.latency_ms, e).await? {
                     Failure::Timeout => return Ok(Err(MSG_TIMEOUT.to_string())),
                     Failure::Error(kind) => {
                         let message = if matches!(e, crate::ai::ProviderError::Disabled) {
