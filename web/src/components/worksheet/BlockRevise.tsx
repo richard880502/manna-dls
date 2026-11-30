@@ -132,6 +132,7 @@ export function useBlockRevise(worksheetId: number | null, options: BlockReviseO
     if (worksheetId === null) return false;
     const next = await api.listWorksheetProposals(worksheetId);
     if (!signal.aborted) setProposals(next);
+      return next.some((proposal) => proposal.status === "running");
   }, () => blockReviseConfig.pollMs, { scope: worksheetId });
 
   const act = useCallback(

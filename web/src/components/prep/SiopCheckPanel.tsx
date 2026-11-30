@@ -72,6 +72,7 @@ export function SiopCheckPanel({
       if (signal.aborted) return;
       setLocal(next);
       setPollError(null);
+      return next.status === "running";
     } catch (err) {
       if (!signal.aborted) setPollError(errorMessage(err));
     }

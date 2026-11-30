@@ -266,6 +266,7 @@ function PrepSessionView({ id }: { id: number }) {
       if (signal.aborted) return;
       apply(next);
       setPollError(null);
+      return next.running || next.turns.at(-1)?.progress?.status === "running";
     } catch (err) {
       if (!signal.aborted) setPollError(errorMessage(err));
     }
