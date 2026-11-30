@@ -278,10 +278,11 @@ export function OptionsView({ ws, onGenerated, onBack, onEditText, onPickParagra
       <section className="ws-opt" aria-labelledby={`${ids}-what`}>
         <h2 id={`${ids}-what`}>要做什麼</h2>
         <div>
-          <div className="ws-seg ws-output" role="radiogroup" aria-labelledby={`${ids}-what`}>
+          <div className="segmented ws-seg ws-output" role="radiogroup" aria-labelledby={`${ids}-what`}>
             {OUTPUTS.map((o) => (
               <label key={o}>
                 <input
+                  className="overlay-input"
                   type="radio"
                   name={`${ids}-output`}
                   checked={output === o}
@@ -289,7 +290,7 @@ export function OptionsView({ ws, onGenerated, onBack, onEditText, onPickParagra
                   disabled={locked || (o !== "worksheet" && Boolean(state.template))}
                   onChange={() => ws.setSettings((s) => ({ ...s, output: o }))}
                 />
-                <span>{OUTPUT_LABEL[o]}</span>
+                <span className="segmented-option">{OUTPUT_LABEL[o]}</span>
               </label>
             ))}
           </div>

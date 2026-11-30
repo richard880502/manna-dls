@@ -246,7 +246,7 @@ function ItemDecisions({ item, previous, label, onSave }: {
     <div className="draft-review-decisions" role="group" aria-label={`處理 ${label}`}>
       <div className="button-row">
         {(Object.keys(DECISIONS) as DraftDecision["choice"][]).map((choice) => (
-          <button key={choice} type="button" className="tool-button" aria-pressed={previous?.choice === choice}
+          <button key={choice} type="button" className="chip is-small" aria-pressed={previous?.choice === choice}
             disabled={busy} onClick={() => {
               if (choice === "keep") {
                 setReason(previous?.reason ?? "");

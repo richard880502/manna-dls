@@ -16,11 +16,11 @@ export function SheetAudiencePicker({
 }) {
   const name = useId();
   return (
-    <div className="ws-seg" role="radiogroup" aria-label={label}>
+    <div className="segmented ws-seg" role="radiogroup" aria-label={label}>
       {AUDIENCES.map((option) => (
         <label key={option}>
-          <input type="radio" name={name} checked={audience === option} onChange={() => onChange(option)} />
-          <span>{AUDIENCE_LABEL[option]}</span>
+          <input className="overlay-input" type="radio" name={name} checked={audience === option} onChange={() => onChange(option)} />
+          <span className="segmented-option">{AUDIENCE_LABEL[option]}</span>
         </label>
       ))}
     </div>

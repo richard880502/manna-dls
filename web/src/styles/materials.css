@@ -502,22 +502,9 @@ mark.anno.is-focused {
 }
 
 .way-button {
-  min-height: var(--control-h);
-  padding: 0 var(--space-md);
-  border: var(--rule-hair) solid var(--color-rule-strong);
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--color-ink-2);
-  font-family: var(--font-body);
-  font-size: var(--text-md);
-  cursor: pointer;
-}
-
-.way-button[aria-pressed="true"] {
-  border-color: var(--color-accent);
-  background: var(--color-accent-wash);
-  color: var(--color-accent-text);
-  font-weight: var(--weight-strong);
+  --chip-bg: transparent;
+  --chip-size: var(--text-md);
+  --chip-weight: var(--weight-regular);
 }
 
 .material-head-actions {

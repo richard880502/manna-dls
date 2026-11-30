@@ -94,7 +94,7 @@ function CategoryChips({
 }) {
   return (
     <div className="lib-chips" role="group" aria-label="分類">
-      <button type="button" className="lib-chip" aria-pressed={active === ""} onClick={() => onChange("")}>
+      <button type="button" className="chip lib-chip" aria-pressed={active === ""} onClick={() => onChange("")}>
         {ALL_LABEL}
         {allCount !== null && " "}
         {allCount !== null && <span className="lib-chip-count">{allCount}</span>}
@@ -103,7 +103,7 @@ function CategoryChips({
         <button
           key={c.key}
           type="button"
-          className="lib-chip"
+          className="chip lib-chip"
           aria-pressed={active === c.key}
           onClick={() => onChange(active === c.key ? "" : c.key)}
         >
@@ -125,12 +125,12 @@ interface FilterChip {
 function FilterChips({ filters, onToggle }: { filters: FilterChip[]; onToggle: (id: string) => void }) {
   const ids = useId();
   return (
-    <div className="lib-filters" role="group" aria-labelledby={`${ids}-label`}>
-      <span className="lib-filters-label" id={`${ids}-label`}>
+    <div className="chip is-small lib-filters" role="group" aria-labelledby={`${ids}-label`}>
+      <span className="chip is-small lib-filters-label" id={`${ids}-label`}>
         {FILTER_LABEL}
       </span>
       {filters.map((f) => (
-        <button key={f.id} type="button" className="lib-filter" aria-pressed={f.pressed} onClick={() => onToggle(f.id)}>
+        <button key={f.id} type="button" className="chip is-small lib-filter" aria-pressed={f.pressed} onClick={() => onToggle(f.id)}>
           <Icon name={f.icon} />
           {f.label}
         </button>
@@ -146,15 +146,15 @@ function TagChips({ tags, active, onToggle }: { tags: FacetCount[]; active: stri
   const keys = [...active, ...offered.map((t) => t.key).filter((k) => !active.includes(k))];
   if (keys.length === 0) return null;
   return (
-    <div className="lib-filters is-tags" role="group" aria-labelledby={`${ids}-label`}>
-      <span className="lib-filters-label" id={`${ids}-label`}>
+    <div className="chip is-small lib-filters is-tags" role="group" aria-labelledby={`${ids}-label`}>
+      <span className="chip is-small lib-filters-label" id={`${ids}-label`}>
         標籤：
       </span>
       {keys.map((key) => (
         <button
           key={key}
           type="button"
-          className="lib-filter is-tag"
+          className="chip is-small lib-filter is-tag"
           aria-pressed={active.includes(key)}
           onClick={() => onToggle(key)}
         >

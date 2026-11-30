@@ -104,8 +104,9 @@ export function BloomSettings({
     <div className="bloom-settings">
       <div className="bloom-presets" role="radiogroup" aria-label="出題比例">
         {BLOOM_PRESETS.map((p) => (
-          <label key={p.id} className={`bloom-preset${value.preset === p.id ? " is-current" : ""}`}>
+          <label key={p.id} className="bloom-preset selection-card">
             <input
+              className="overlay-input"
               type="radio"
               name={`${ids}-preset`}
               checked={value.preset === p.id}

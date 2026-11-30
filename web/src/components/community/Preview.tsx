@@ -73,7 +73,7 @@ export function PreviewOverlay({
                 <button
                   key={l}
                   type="button"
-                  className="lib-filter"
+                  className="chip is-small lib-filter"
                   aria-pressed={(level ?? preview?.level ?? levels[0]) === l}
                   onClick={() => setLevel(l)}
                 >
