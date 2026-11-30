@@ -24,10 +24,10 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::checks::contains_cjk;
 use crate::prompts::{has_placeholder, PromptVersion};
-use crate::sop::checks::clean_markup;
 use crate::sop::ObjectiveType;
+use crate::text::clean_markup;
+use crate::text::{contains_cjk, one_line, NONE};
 use crate::worksheet::template::{enum_of, obj, s_max};
 use crate::worksheet::{Objective, Origin, Settings};
 
@@ -44,8 +44,6 @@ pub const LABEL_CONTENT: &str = "內容目標（教師寫的或採用的）";
 pub const LABEL_LANGUAGE: &str = "語言目標（教師寫的或採用的）";
 /// The heading the single objective has always had in the prompts.
 pub const LABEL_COMBINED: &str = "學習目標（教師寫的）";
-/// What a prompt sees for an empty field.
-pub const NONE: &str = "（沒有）";
 
 /// The objectives of one field: one per line, trimmed, blank lines dropped.
 pub fn lines(field: &str) -> Vec<String> {
@@ -520,9 +518,7 @@ fn line_problem(zh: &str, en: &str) -> Option<String> {
 }
 
 fn clean(s: &str, max: usize) -> String {
-    let c = clean_markup(s);
-    let c = c.split_whitespace().collect::<Vec<_>>().join(" ");
-    c.chars().take(max).collect::<String>().trim().to_string()
+    one_line(&clean_markup(s), max).trim().to_string()
 }
 
 /// What the rule check left of a draft output.

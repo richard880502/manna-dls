@@ -966,9 +966,9 @@ impl<'a> Work<'a> {
                 problems.push(format!(
                     "{name}沒有出現在教材或這一區裡，只能列出教材裡真的有的字"
                 ));
-            } else if definition.is_empty() || key_vocab::has_han(&definition) {
+            } else if definition.is_empty() || crate::text::contains_cjk(&definition) {
                 problems.push(format!("{name}的 definition 要是簡單的英文解釋"));
-            } else if !zh.is_empty() && !key_vocab::has_han(&zh) {
+            } else if !zh.is_empty() && !crate::text::contains_cjk(&zh) {
                 problems.push(format!("{name}的 meaning_zh 要是繁體中文（或留空字串）"));
             } else if !w.pos.trim().is_empty() && key_vocab::normalise_pos(&w.pos).is_none() {
                 problems.push(format!(

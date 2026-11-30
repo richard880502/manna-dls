@@ -31,7 +31,7 @@ use super::{
 use crate::error::AppResult;
 use crate::progress::{Step, Tracker};
 use crate::teaching_context::track_label;
-use crate::text::{clip_chars, or_blank};
+use crate::text::{clip_chars, lines_or, or_blank, or_none, NONE};
 use crate::worksheet::assemble::{auto_steps, letter};
 use crate::worksheet::bloom::{
     self as bl, Bloom, Output, RawBloomCheck, RawBloomLevel, CHECK_SCHEMA_NAME, LEVEL_SCHEMA_NAME,
@@ -280,14 +280,6 @@ const CHECK: StepInfo = StepInfo {
 
 const SKIPPED: &str = "前一步沒有成功，所以沒有執行。";
 
-fn or_none(s: &str) -> String {
-    if s.trim().is_empty() {
-        "（沒有）".to_string()
-    } else {
-        s.trim().to_string()
-    }
-}
-
 // ---------------------------------------------------------------- drafts
 
 /// One question while it is made: the level it was written for and the level it is labelled.
@@ -414,15 +406,13 @@ async fn level_call(
     } else {
         "這個層次的題目不需要原文依據，填空字串 \"\"。"
     };
-    let earlier = if r.earlier.is_empty() {
-        "（沒有）".to_string()
-    } else {
+    let earlier = lines_or(
         r.earlier
             .iter()
             .map(|p| format!("- {}", clip_chars(p, 200)))
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
+            .collect(),
+        NONE,
+    );
     let mut vars: HashMap<&'static str, String> = HashMap::from([
         ("school_track", track_label(&run.input.track).to_string()),
         ("class_profile", or_blank(&run.input.class_profile)),

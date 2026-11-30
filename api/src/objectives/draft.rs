@@ -695,7 +695,7 @@ async fn drafted(
         (
             "teacher_request",
             if input.request.trim().is_empty() {
-                super::NONE.to_string()
+                crate::text::NONE.to_string()
             } else {
                 input.request.trim().to_string()
             },

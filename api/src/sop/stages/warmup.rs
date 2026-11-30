@@ -210,14 +210,7 @@ pub async fn run_warmup(
                 "（沒有）",
             ),
         ),
-        (
-            "teacher_vocabulary",
-            if teacher_words.is_empty() {
-                "（沒有）".to_string()
-            } else {
-                teacher_words.join("、")
-            },
-        ),
+        ("teacher_vocabulary", labels_or(&teacher_words, NONE)),
         ("tasks_summary", existing_tasks_text(content, paragraphs)),
         (
             "vocab_candidates",

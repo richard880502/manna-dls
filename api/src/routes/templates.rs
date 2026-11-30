@@ -378,10 +378,7 @@ pub async fn copy(
 
 /// 「<title>（我的版本）」 within the title limit.
 pub fn copy_title(title: &str) -> String {
-    const SUFFIX: &str = "（我的版本）";
-    let room = MAX_TITLE_CHARS - SUFFIX.chars().count();
-    let base: String = title.trim().chars().take(room).collect();
-    format!("{}{SUFFIX}", base.trim_end())
+    crate::text::with_suffix(title, "（我的版本）", MAX_TITLE_CHARS)
 }
 
 #[cfg(test)]

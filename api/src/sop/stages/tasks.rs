@@ -186,7 +186,7 @@ fn to_block_suggestion(
             .filter_map(|r| code_ids.iter().find(|(c, _)| c == r))
             .map(|(_, id)| id.clone())
             .collect(),
-        reason: super::super::checks::clean_markup(&b.design_reason_zh),
+        reason: crate::text::clean_markup(&b.design_reason_zh),
         // The scaffolds belong to the block; every task of it shows them.
         tasks: core
             .iter()

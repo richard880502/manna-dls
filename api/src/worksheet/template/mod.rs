@@ -881,7 +881,7 @@ static LABELLED_BOX: LazyLock<Regex> = LazyLock::new(|| {
 
 fn labelled_box(pattern: &str) -> Option<(String, SupportRole, String)> {
     let c = LABELLED_BOX.captures(pattern)?;
-    let label = c[1].split_whitespace().collect::<Vec<_>>().join(" ");
+    let label = crate::text::collapse_ws(&c[1]);
     let key = label.to_lowercase();
     let role = if key.starts_with("direction") {
         SupportRole::Directions

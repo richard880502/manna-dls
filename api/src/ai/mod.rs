@@ -22,6 +22,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::config::{AiProviderKind, Config};
+use crate::text::clip_chars;
 
 /// A picture sent with the user message (a screenshot or photo the teacher attached). Already
 /// downscaled and re-encoded by the server; never logged (only its size is).
@@ -253,7 +254,7 @@ pub(crate) fn retry_after(headers: &reqwest::header::HeaderMap) -> Option<Durati
 
 pub(crate) fn http_error(status: u16, body: &str, retry_after: Option<Duration>) -> ProviderError {
     let value: Value = serde_json::from_str(body).unwrap_or(Value::Null);
-    let body = clip(body, 2000);
+    let body = clip_chars(body, 2000);
     match status {
         408 | 504 => ProviderError::Timeout,
         429 => {
@@ -308,7 +309,7 @@ pub(crate) fn parse_json_output(text: &str) -> Result<Value, ProviderError> {
     let mut json: Value = serde_json::from_str(text.trim()).map_err(|e| {
         ProviderError::InvalidOutput(format!(
             "output is not valid JSON: {e}; raw: {}",
-            clip(text, 4000)
+            clip_chars(text, 4000)
         ))
     })?;
     // A NUL character (`\u0000`) is valid JSON but PostgreSQL refuses it in JSONB and text, which
@@ -353,17 +354,6 @@ impl ErrorKind {
             Self::Busy => pipeline::MSG_BUSY,
             Self::Other => other,
         }
-    }
-}
-
-/// Truncates long provider bodies before they are stored in `error_detail`.
-pub(crate) fn clip(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
-        s.to_string()
-    } else {
-        let mut out: String = s.chars().take(max).collect();
-        out.push('…');
-        out
     }
 }
 

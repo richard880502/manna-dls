@@ -6,7 +6,7 @@
 //! ([`looks_hard_wrapped`]), and the test is deliberately strict: a poem, a list, a dialogue or
 //! a text that already has one sentence per line keeps one paragraph per line.
 
-use crate::retrieval::is_cjk;
+use crate::text::{collapse_ws, is_cjk};
 
 /// A line shorter than this share of the widest line may end a paragraph.
 pub const SHORT_LINE: f32 = 0.8;
@@ -38,10 +38,6 @@ pub fn ends_sentence(line: &str) -> bool {
             '.' | '?' | '!' | '"' | '”' | '’' | '。' | '？' | '！' | '」' | '』' | '…'
         )
     })
-}
-
-fn collapse_ws(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// A line that starts a list item: `- x`, `• x`, `1. x`, `2) x`, `(a) x`.

@@ -16,6 +16,7 @@ use super::extraction::{self, MAX_INPUT_CHARS};
 use super::{list, CUSTOM, MAX_ACTIVE};
 use crate::audit::log_usage;
 use crate::error::AppResult;
+use crate::text::collapse_ws;
 use crate::AppState;
 
 /// Suggestions waiting for an answer, per teacher: past this nothing new is proposed.
@@ -83,7 +84,7 @@ pub fn looks_persistent(text: &str) -> bool {
 
 /// Digest of the text (whitespace-normalised): the same words are not asked about twice.
 fn digest(text: &str) -> String {
-    let norm = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let norm = collapse_ws(text);
     hex::encode(Sha256::digest(norm.as_bytes()))
 }
 

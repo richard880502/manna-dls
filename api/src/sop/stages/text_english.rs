@@ -73,7 +73,7 @@ fn blank_count(text: &str) -> usize {
 
 fn text_lines(text: &str) -> Vec<String> {
     text.lines()
-        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+        .map(crate::text::collapse_ws)
         .filter(|l| !l.is_empty())
         .collect()
 }
@@ -88,8 +88,8 @@ pub(crate) fn evaluate_text_english(
     let lines: Vec<String> = raw
         .lines
         .iter()
-        .map(|l| super::super::checks::clean_markup(l))
-        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+        .map(|l| crate::text::clean_markup(l))
+        .map(|l| crate::text::collapse_ws(&l))
         .filter(|l| !l.is_empty())
         .collect();
     let english = lines.join("\n");
@@ -127,8 +127,8 @@ pub(crate) fn evaluate_text_english(
             problems,
         };
     }
-    let same = super::super::checks::norm(&english) == super::super::checks::norm(original);
-    let mut note = super::super::checks::clean_markup(&raw.note_zh);
+    let same = crate::text::norm(&english) == crate::text::norm(original);
+    let mut note = crate::text::clean_markup(&raw.note_zh);
     if note.is_empty() || !contains_cjk(&note) {
         note = if same {
             "這段英文已經很好，不需要改。".to_string()

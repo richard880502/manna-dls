@@ -661,7 +661,7 @@ impl From<VocabWire> for Vocab {
         };
         if v.task_word {
             let fixed = task_words::lookup(&v.word);
-            if v.meaning_zh.trim().is_empty() && key_vocab::has_han(&v.definition) {
+            if v.meaning_zh.trim().is_empty() && crate::text::contains_cjk(&v.definition) {
                 v.meaning_zh = std::mem::take(&mut v.definition);
             }
             if let Some(t) = fixed {
@@ -1879,7 +1879,7 @@ pub fn safe_filename(name: &str) -> String {
             c => c,
         })
         .collect();
-    let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    let cleaned = crate::text::collapse_ws(&cleaned);
     let cleaned: String = cleaned.trim_matches('.').chars().take(80).collect();
     if cleaned.trim().is_empty() {
         "學習單".to_string()

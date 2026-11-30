@@ -43,7 +43,7 @@ use crate::error::{AppError, AppResult};
 use crate::materials::detect;
 use crate::progress::{self, Progress, Sink, Step, Stored, Tracker};
 use crate::teaching_context::track_label;
-use crate::text::{clip_chars, or_blank};
+use crate::text::{clip_chars, labels_or, lines_or, nos_label, or_blank};
 use crate::vocabulary;
 use crate::AppState;
 
@@ -972,29 +972,6 @@ impl Run {
         }
         list.into_vec()
     }
-}
-
-fn lines_or(lines: Vec<String>, empty: &str) -> String {
-    if lines.is_empty() {
-        empty.to_string()
-    } else {
-        lines.join("\n")
-    }
-}
-
-fn labels_or(labels: &[String], empty: &str) -> String {
-    if labels.is_empty() {
-        empty.to_string()
-    } else {
-        labels.join("、")
-    }
-}
-
-fn nos_label(nos: &[i64]) -> String {
-    nos.iter()
-        .map(|n| format!("[P{n}]"))
-        .collect::<Vec<_>>()
-        .join("")
 }
 
 // ---------------------------------------------------------------- key-word candidates (from data)

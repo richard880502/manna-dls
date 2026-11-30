@@ -49,7 +49,7 @@ use crate::prompts::{self, latest_required as prompt};
 use crate::teaching_context::{
     owned_lesson, resolved_profile, track_label, LessonRef, ResolvedProfile,
 };
-use crate::text::{clip_chars, or_blank};
+use crate::text::{clip_chars, labels_or, or_blank, NONE};
 use crate::AppState;
 
 pub const KEY_ANALYSIS: &str = "sop_passage_analysis";
@@ -1197,11 +1197,7 @@ fn paragraph_redo_note(no: i32, earlier: Option<&Value>) -> String {
             "\n教師不要上一次對這一段的分析，請換一個角度看這一段（不同的寫作特色或不同的說法）：\n上一次的功能：{}\n上一次的摘要：{}\n上一次的寫作特色：{}",
             clip_chars(e["function"].as_str().unwrap_or_default(), 120),
             clip_chars(e["summary"].as_str().unwrap_or_default(), 200),
-            if features.is_empty() {
-                "（沒有）".to_string()
-            } else {
-                features.join("、")
-            }
+            labels_or(&features, NONE)
         ));
     }
     note
@@ -1222,11 +1218,7 @@ fn overall_redo_note(declined: &Value, first_no: i32) -> String {
         clip_chars(declined["text_type"].as_str().unwrap_or_default(), 40),
         clip_chars(declined["main_idea"].as_str().unwrap_or_default(), 200),
         clip_chars(declined["structure"].as_str().unwrap_or_default(), 200),
-        if focus.is_empty() {
-            "（沒有）".to_string()
-        } else {
-            focus.join("、")
-        }
+        labels_or(&focus, NONE)
     )
 }
 

@@ -188,7 +188,7 @@ fn prepare(key: &str, sample: &Sample) -> Result<Prepared, String> {
                     ("purpose", purpose.to_string()),
                     ("school_track", "普高".to_string()),
                     ("class_profile", profile_text(sample)),
-                    ("teacher_request", crate::objectives::NONE.to_string()),
+                    ("teacher_request", crate::text::NONE.to_string()),
                     ("recent_categories", "（這是第一次草擬）".to_string()),
                     ("variety_note", "第一個語言目標先考慮學習策略。".to_string()),
                     ("avoid_note", String::new()),

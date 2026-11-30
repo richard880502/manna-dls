@@ -50,7 +50,7 @@ use super::{Block, Content};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::storage::StorageError;
-use crate::text::clip_chars;
+use crate::text::{clip_chars, one_line};
 use crate::AppState;
 
 // ---------------------------------------------------------------- slots
@@ -211,12 +211,7 @@ pub fn add_slots_property(object: &mut Value, after: Option<&str>, max: usize) {
 }
 
 fn clip(s: &str, max: usize) -> String {
-    let flat = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    flat.chars()
-        .take(max)
-        .collect::<String>()
-        .trim()
-        .to_string()
+    one_line(s, max).trim().to_string()
 }
 
 /// A web address or e-mail address.
@@ -804,11 +799,7 @@ async fn retire_current(
 
 /// The teacher's note for a 重畫, trimmed; too long or with a web address is a 400.
 pub fn checked_hint(hint: Option<&str>) -> AppResult<String> {
-    let hint = hint
-        .unwrap_or_default()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let hint = crate::text::collapse_ws(hint.unwrap_or_default());
     if hint.chars().count() > HINT_CHARS {
         return Err(AppError::bad_request(format!(
             "給這張圖的說明最多 {HINT_CHARS} 字。"

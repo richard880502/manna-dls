@@ -17,6 +17,7 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::curriculum::CurriculumItem;
+use crate::text::collapse_ws;
 
 /// Upper bound for the pasted material (same as unit materials and 我的範例).
 pub const MAX_MATERIAL_CHARS: usize = 50_000;
@@ -46,10 +47,6 @@ pub struct Paragraph {
     /// Cover text of an exam paper: an unselected material (`null` selection) leaves it out.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub front: bool,
-}
-
-fn collapse_ws(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Whether a paragraph reads like a title or heading rather than prose: at most 12 words and
@@ -165,7 +162,7 @@ pub fn word_count(text: &str) -> usize {
     let mut count = 0;
     let mut in_word = false;
     for c in text.chars() {
-        if crate::retrieval::is_cjk(c) {
+        if crate::text::is_cjk(c) {
             count += 1;
             in_word = false;
         } else if c.is_alphanumeric() || c == '\'' || c == '’' || c == '-' {

@@ -43,7 +43,7 @@ use crate::prompts;
 use crate::retrieval::{self, CurriculumFilter, KbItem};
 use crate::sop::store as sop_store;
 use crate::teaching_context::resolved_profile;
-use crate::text::{clip_chars, or_blank};
+use crate::text::{clip_chars, or_blank, or_none};
 use crate::worksheet::ai::template::marked_passage;
 use crate::worksheet::ai::{self as ws_ai};
 use crate::worksheet::assemble::project;
@@ -700,15 +700,6 @@ async fn activity(
         Err(message) => progress.fail(progress::PLAN, message).await,
     }
     Ok(result.map(|(plan, id): (ActivityPlan, i64)| (Some(json!(plan)), Some(id))))
-}
-
-/// Text shown to the model for an optional teacher field that may be empty.
-pub(super) fn or_none(s: &str) -> String {
-    if s.trim().is_empty() {
-        "（沒有）".to_string()
-    } else {
-        s.trim().to_string()
-    }
 }
 
 /// 「教師的要求」 of a turn that makes something: what the teacher typed for this turn, or else

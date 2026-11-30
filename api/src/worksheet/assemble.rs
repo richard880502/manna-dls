@@ -1693,7 +1693,7 @@ pub fn text_units(sheet: &Sheet) -> Vec<TextUnit> {
     let mut lines: Vec<TextUnit> = Vec::new();
     let mut push = |place: String, text: &str, kind: UnitKind| {
         // One unit per line: line breaks inside a text become spaces.
-        let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let flat = crate::text::collapse_ws(text);
         if !flat.is_empty() {
             lines.push(TextUnit {
                 place,

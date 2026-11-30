@@ -3,7 +3,8 @@
 
 use serde_json::{json, Map, Value};
 
-use super::{clip, LlmRequest, LlmResponse, ProviderError};
+use super::{LlmRequest, LlmResponse, ProviderError};
+use crate::text::clip_chars;
 
 /// OpenAI's own API. The text model's address is fixed: only the model and key are settings.
 pub const OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
@@ -112,7 +113,7 @@ fn parse_body(body: &str) -> Result<LlmResponse, ProviderError> {
     let model_version = v["model"].as_str().unwrap_or_default().to_string();
     let choice = &v["choices"][0];
     if let Some(refusal) = choice["message"]["refusal"].as_str() {
-        return Err(ProviderError::Refusal(clip(refusal, 500)));
+        return Err(ProviderError::Refusal(clip_chars(refusal, 500)));
     }
     match choice["finish_reason"].as_str() {
         Some("length") => {

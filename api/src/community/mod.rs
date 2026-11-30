@@ -718,9 +718,7 @@ fn language_of(content: &Content) -> String {
         .map(|b| b.instructions.as_str())
         .collect::<Vec<_>>()
         .join(" ");
-    let has_han = instructions
-        .chars()
-        .any(|c| matches!(c, '\u{3400}'..='\u{9fff}'));
+    let has_han = crate::text::contains_cjk(&instructions);
     let has_latin = instructions.chars().any(|c| c.is_ascii_alphabetic());
     match (has_han, has_latin) {
         (true, true) => "中英並用",
@@ -837,10 +835,7 @@ fn template_of(settings: &Settings, content: &Content) -> AppResult<WsTemplate> 
 }
 
 fn saved_template_title(title: &str) -> String {
-    const SUFFIX: &str = "（收藏範本）";
-    let room = MAX_TITLE_CHARS - SUFFIX.chars().count();
-    let base: String = title.trim().chars().take(room).collect();
-    format!("{}{SUFFIX}", base.trim_end())
+    crate::text::with_suffix(title, "（收藏範本）", MAX_TITLE_CHARS)
 }
 
 /// Turns one still-shared worksheet in 我的收藏 into the caller's ready personal template.
