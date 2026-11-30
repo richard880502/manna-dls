@@ -518,7 +518,7 @@ pub fn evaluate_objectives(
         } else if !contains_cjk(&text) || !contains_cjk(&o.reason_zh) {
             not_zh.push(id.to_string());
             Some("not in Chinese")
-        } else if !english_only(&en) || !en.to_lowercase().starts_with("i can") {
+        } else if !english_only(&en) || crate::objectives::i_can_rest(&en).is_none() {
             not_i_can.push(format!("{id}: {}", clip(&en)));
             Some("student_facing_en")
         } else if share >= COPIED_OVERLAP {
@@ -897,6 +897,21 @@ mod tests {
         assert!(!e.has_both_types());
         assert!(e.needs_repair());
         assert_eq!(e.kept.len(), 1);
+        // "I cannot" / "I can't" is not an I can line.
+        for negative in [
+            "I cannot use however yet.",
+            "I can't use however yet.",
+            "I can not use however yet.",
+        ] {
+            let mut o = objective("O2", SIOP_LANGUAGE, "學生能用 however 說出轉折", &[]);
+            o.student_facing_en = negative.into();
+            let raw = RawObjectives {
+                objectives: vec![objective("O1", SIOP_CONTENT, "學生能說明原因", &[]), o],
+            };
+            let e = evaluate_objectives(&raw, &allowed, &paragraphs());
+            assert_eq!(e.kept.len(), 1, "{negative}");
+            assert!(e.needs_repair(), "{negative}");
+        }
         // A link the model marked "linked" but could not back up ends up unlinked.
         let raw = RawObjectives {
             objectives: vec![

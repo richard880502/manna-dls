@@ -244,16 +244,7 @@ impl Config {
                 reason: "must be greater than zero",
             });
         }
-        let ai_queue_enabled = get("AI_QUEUE_ENABLED")
-            .map(|v| {
-                v.parse::<bool>().map_err(|_| ConfigError::Invalid {
-                    var: "AI_QUEUE_ENABLED",
-                    value: v,
-                    reason: "expected true or false",
-                })
-            })
-            .transpose()?
-            .unwrap_or(false);
+        let ai_queue_enabled = parse_bool("AI_QUEUE_ENABLED", get("AI_QUEUE_ENABLED"))?;
         let rag_top_k = parse_num("RAG_TOP_K", get("RAG_TOP_K"), 8usize)?;
         if rag_top_k == 0 {
             return Err(ConfigError::Invalid {
@@ -553,6 +544,29 @@ mod tests {
         assert_eq!(o.internal_port, 8081);
         assert!(cfg(&[DB, ("INTERNAL_PORT", "8080")]).is_err());
         assert!(!o.memory.enabled());
+    }
+
+    #[test]
+    fn the_queue_switch_reads_like_every_other_switch() {
+        assert!(!cfg(&[DB]).unwrap().ai_queue_enabled);
+        for on in ["1", "TRUE", "on", "yes", " true "] {
+            let c = cfg(&[DB, ("AI_QUEUE_ENABLED", on)]).unwrap();
+            assert!(c.ai_queue_enabled, "{on:?}");
+            let c = cfg(&[DB, ("PREP_LEGACY_TURNS", on)]).unwrap();
+            assert!(c.prep_legacy_turns, "{on:?}");
+        }
+        for off in ["0", "FALSE", "off", "no"] {
+            let c = cfg(&[DB, ("AI_QUEUE_ENABLED", off)]).unwrap();
+            assert!(!c.ai_queue_enabled, "{off:?}");
+        }
+        assert_eq!(
+            cfg(&[DB, ("AI_QUEUE_ENABLED", "maybe")]).err(),
+            Some(ConfigError::Invalid {
+                var: "AI_QUEUE_ENABLED",
+                value: "maybe".into(),
+                reason: "expected true or false",
+            })
+        );
     }
 
     #[test]

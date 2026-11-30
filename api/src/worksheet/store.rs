@@ -757,9 +757,10 @@ where
 
 // ---------------------------------------------------------------- per-block history
 
-/// Keeps `block` as it is now, before a regeneration replaces it.
+/// Keeps `block` as it is now, before a regeneration replaces it. Called in the transaction
+/// that writes the new version, so the undo row and the version land together.
 pub async fn push_history(
-    db: &PgPool,
+    db: impl sqlx::PgExecutor<'_>,
     worksheet_id: i64,
     block: &Block,
     interaction_id: Option<i64>,

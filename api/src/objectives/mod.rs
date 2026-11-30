@@ -417,12 +417,29 @@ fn words(s: &str) -> Vec<String> {
         .collect()
 }
 
-/// The students' line in the form the sheet prints: "I can …". "Students will be able to …"
-/// is put in that form; anything else is `None`.
+/// What follows "I can " in a students' line written in that form (any case; the rest without
+/// its leading spaces). `None` when the line does not start so, says nothing after it, or says
+/// what the student cannot do ("I can't", "I cannot", "I can not"). Every check of an
+/// "I can" line (the objective drafts, the SOP objectives, the English fix) reads it here.
+pub fn i_can_rest(en: &str) -> Option<&str> {
+    const LEAD: &str = "i can ";
+    let t = en.trim();
+    if !t.get(..LEAD.len())?.eq_ignore_ascii_case(LEAD) {
+        return None;
+    }
+    let rest = t[LEAD.len()..].trim_start();
+    let first = rest.split_whitespace().next()?;
+    (!first.eq_ignore_ascii_case("not")).then_some(rest)
+}
+
+/// The students' line in the form the sheet prints: "I can …" ([`i_can_rest`]). "Students
+/// will be able to …" is put in that form; anything else is `None`.
 pub fn i_can_line(en: &str) -> Option<String> {
+    if let Some(rest) = i_can_rest(en) {
+        return Some(format!("I can {rest}"));
+    }
     let t = en.trim();
     for prefix in [
-        "i can ",
         "students will be able to ",
         "students will ",
         "students can ",
@@ -559,7 +576,7 @@ pub fn check_rules_after(raw: &RawDrafts, strategy_first: bool, decided: usize) 
         let en = clean(en, EN_CHARS);
         match i_can_line(&en) {
             Some(line) => {
-                if !en.to_lowercase().starts_with("i can ") {
+                if i_can_rest(&en).is_none() {
                     out.repairs.push(format!("{code}：學生版改成以 I can 開頭"));
                 }
                 Some(line)
@@ -879,6 +896,34 @@ mod tests {
 
     /// The same cases as `printedObjective` in web/src/__tests__/worksheetPrint.test.ts: the
     /// preview and the exports print a line the same way.
+    #[test]
+    fn an_i_can_line_says_what_the_student_can_do() {
+        assert_eq!(i_can_rest("I can explain why."), Some("explain why."));
+        assert_eq!(i_can_rest("  i CAN   explain why. "), Some("explain why."));
+        for bad in [
+            "I cannot explain why.",
+            "I can't explain why.",
+            "I can not explain why.",
+            "I canvas the room.",
+            "I can ",
+            "I can",
+            "",
+        ] {
+            assert_eq!(i_can_rest(bad), None, "{bad:?}");
+            assert_eq!(i_can_line(bad), None, "{bad:?}");
+        }
+        // The students' forms are still put in the I can form.
+        assert_eq!(i_can_rest("Students will explain why."), None);
+        assert_eq!(
+            i_can_line("Students will be able to explain why."),
+            Some("I can explain why.".to_string())
+        );
+        assert_eq!(
+            i_can_line("i can  explain why."),
+            Some("I can explain why.".to_string())
+        );
+    }
+
     #[test]
     fn a_printed_objective_drops_its_own_i_can() {
         for (line, printed) in [

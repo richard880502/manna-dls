@@ -101,22 +101,14 @@ pub async fn restore(
             .chain(content.blocks.iter())
             .flat_map(|b| b.image_slots.iter().map(|s| s.id.as_str()))
             .collect();
-        for slot in slots {
+        slots_touched = picture_undo::put_back(&mut tx, ws.id, &before, slots, |slot| {
             let in_target = content
                 .blocks
                 .iter()
                 .any(|b| b.image_slots.iter().any(|s| s.id == slot));
-            let want = if in_target {
-                map.get(slot).copied()
-            } else {
-                None
-            };
-            let now = before.get(slot).map(|(id, _)| *id);
-            if now != want {
-                picture_undo::set_current(&mut tx, ws.id, slot, want).await?;
-                slots_touched += 1;
-            }
-        }
+            in_target.then(|| map.get(slot).copied()).flatten()
+        })
+        .await?;
     }
     if content == latest.content && slots_touched == 0 {
         return Err(AppError::Conflict(MSG_SAME_AS_LATEST.to_string()));

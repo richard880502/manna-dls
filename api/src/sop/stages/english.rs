@@ -43,9 +43,11 @@ pub(crate) fn evaluate_english(raw: &RawEnglish, original: &str) -> Checked<Engl
     } else if contains_cjk(&english) {
         problems.push("english 只能用英文，不可以有中文。".to_string());
     } else {
-        let lower = english.to_lowercase();
-        if !lower.starts_with("i can ") {
-            problems.push("english 必須以「I can 」開頭。".to_string());
+        if crate::objectives::i_can_rest(&english).is_none() {
+            problems.push(
+                "english 必須以「I can 」開頭，說學生做得到的事（不可以是 I can't／I cannot）。"
+                    .to_string(),
+            );
         }
         let words = english.split_whitespace().count();
         if !(4..=ENGLISH_MAX_WORDS).contains(&words) {
@@ -61,7 +63,8 @@ pub(crate) fn evaluate_english(raw: &RawEnglish, original: &str) -> Checked<Engl
         };
     }
     // The opening is always written the same way.
-    english = format!("I can {}", english[6..].trim_start());
+    let rest = crate::objectives::i_can_rest(&english).unwrap_or_default();
+    english = format!("I can {rest}");
     let same = super::super::checks::norm(&english) == super::super::checks::norm(original);
     let mut note = super::super::checks::clean_markup(&raw.note_zh);
     if note.is_empty() || !contains_cjk(&note) {
@@ -166,6 +169,9 @@ mod tests {
         for bad in [
             "我可以說明原因",
             "Students explain why it happened today.",
+            "I cannot explain why it happened today.",
+            "I can't explain why it happened today.",
+            "I can not explain why it happened today.",
             "",
             &format!("I can {}", "word ".repeat(30)),
         ] {

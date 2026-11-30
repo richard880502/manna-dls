@@ -2859,15 +2859,18 @@ async fn replace_block(
     fill_word_banks(run, ws.teacher_id, ws.id, ws.lesson_id, &mut next).await;
     next.normalise()
         .map_err(|e| AppError::Internal(anyhow::anyhow!("word banks failed validation: {e}")))?;
-    store::push_history(db, ws.id, &previous, Some(interaction_id)).await?;
-    let saved = store::save_content_from(
-        db,
+    let mut tx = db.begin().await?;
+    let saved = store::save_content_in_tx(
+        &mut tx,
         ws.id,
         &next,
         "regenerate",
-        json!({ "cause": "regenerate", "interaction_id": interaction_id, "block_ids": [old.id] }),
+        None,
+        Some(json!({ "cause": "regenerate", "interaction_id": interaction_id, "block_ids": [old.id] })),
     )
     .await?;
+    store::push_history(&mut *tx, ws.id, &previous, Some(interaction_id)).await?;
+    tx.commit().await?;
     queue_pictures(run, &next).await;
     log_usage(
         db,

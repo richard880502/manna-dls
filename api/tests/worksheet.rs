@@ -947,6 +947,50 @@ async fn export_docx(app: &common::TestApp, t: &str, id: i64) -> String {
     xml
 }
 
+/// The undo row of a regenerated block is written with its version: when the version cannot be
+/// written, no undo step is left behind for a change that never happened.
+#[tokio::test]
+async fn a_regeneration_that_cannot_be_saved_leaves_no_undo_step() {
+    let app = test_app!();
+    let t = app.teacher("T-001", "general").await;
+    let id = direct(&app, &t, &passage("")).await["id"].as_i64().unwrap();
+    let state = generate(&app, &t, id).await;
+    let before = blocks(&state)[2].clone();
+    let block_id = before["id"].as_str().unwrap();
+    let versions_before = state["versions_count"].clone();
+    for sql in [
+        "CREATE FUNCTION refuse_regenerate() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+           IF NEW.cause = 'regenerate' THEN RAISE EXCEPTION 'refused in this test'; END IF;
+           RETURN NEW;
+         END $$",
+        "CREATE TRIGGER refuse_regenerate BEFORE INSERT ON worksheet_versions
+           FOR EACH ROW EXECUTE FUNCTION refuse_regenerate()",
+    ] {
+        sqlx::query(sql).execute(&app.db).await.unwrap();
+    }
+
+    let (s, v) = app
+        .post(
+            &format!("/api/worksheets/{id}/blocks/{block_id}/regenerate"),
+            Some(&t),
+            json!({}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let state = wait(&app, &t, id).await;
+    assert_eq!(blocks(&state)[2], before, "nothing was saved");
+    assert_eq!(state["versions_count"], versions_before);
+    assert_eq!(state["undoable"], json!([]), "{state}");
+    let kept: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM worksheet_block_history WHERE worksheet_id = $1")
+            .bind(id)
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    assert_eq!(kept, 0);
+}
+
 #[tokio::test]
 async fn one_block_regenerates_and_undo_brings_back_the_previous_version() {
     let app = test_app!();

@@ -146,6 +146,27 @@ pub async fn set_current(
     Ok(())
 }
 
+/// Puts an earlier step's pictures back (nothing is drawn): each of `slots` gets `want(slot)`
+/// as its current picture (`None`: no picture) where `before`, taken under the worksheet lock in
+/// the same transaction, shows another. Returns how many slots changed.
+pub async fn put_back<'s>(
+    tx: &mut Transaction<'_, Postgres>,
+    worksheet_id: i64,
+    before: &Snapshot,
+    slots: impl IntoIterator<Item = &'s str>,
+    want: impl Fn(&str) -> Option<i64>,
+) -> AppResult<usize> {
+    let mut touched = 0;
+    for slot in slots {
+        let target = want(slot);
+        if before.get(slot).map(|(id, _)| *id) != target {
+            set_current(tx, worksheet_id, slot, target).await?;
+            touched += 1;
+        }
+    }
+    Ok(touched)
+}
+
 /// Takes a step's pictures back: every touched slot gets the row that was current before.
 pub async fn revert(
     tx: &mut Transaction<'_, Postgres>,

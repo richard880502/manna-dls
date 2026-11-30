@@ -472,6 +472,66 @@ async fn the_steps_of_a_block_and_adopting_a_past_version_with_its_pictures() {
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
 
+/// Adopting reads the pictures once the worksheet is locked: a picture step that commits while
+/// the adopt waits for the lock is seen, and the version's picture still comes back.
+#[tokio::test]
+async fn adopting_reads_the_pictures_after_taking_the_worksheet() {
+    let dir = TempDir::new();
+    let app = test_app!(dir.configure());
+    let t = app.teacher("T-BH-LOCK", "general").await;
+    let ws = session_with_worksheet(&app, &t).await;
+    let state = worksheet(&app, &t, ws).await;
+    let (block, slot) = first_slot(&state);
+    let image = current_image(&wait_images(&app, &t, ws).await, &slot);
+    assert_eq!(image["status"], "done");
+    let original_no = history(&app, &t, ws, &block).await["steps"][0]["version_no"].clone();
+    edit_title(&app, &t, ws, &block, "My own title").await;
+
+    // Someone else holds the worksheet; meanwhile its slot loses its picture.
+    let mut tx = app.db.begin().await.unwrap();
+    sqlx::query("SELECT id FROM worksheets WHERE id = $1 FOR UPDATE")
+        .bind(ws)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let other = async {
+        for _ in 0..800 {
+            let waiting: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM pg_stat_activity
+                  WHERE datname = current_database() AND wait_event_type = 'Lock'
+                    AND query ILIKE '%FOR UPDATE%'",
+            )
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+            if waiting > 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        sqlx::query(
+            "UPDATE worksheet_images SET current = FALSE
+              WHERE worksheet_id = $1 AND slot_id = $2 AND current",
+        )
+        .bind(ws)
+        .bind(&slot)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    };
+    let ((s, done), ()) = tokio::join!(
+        adopt(&app, &t, ws, &block, json!({ "version_no": original_no })),
+        other
+    );
+    assert_eq!(s, StatusCode::OK, "{done}");
+    assert_eq!(
+        current_image(&done["worksheet"]["images"], &slot)["image_id"],
+        image["image_id"],
+        "the version's picture is current again"
+    );
+}
+
 #[tokio::test]
 async fn a_rejected_proposal_can_be_adopted_later_and_runs_its_picture_actions() {
     let dir = TempDir::new();
