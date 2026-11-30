@@ -5,7 +5,7 @@ import { ErrorText, Loading } from "../common";
 import { SearchField } from "../library/BrowsePanel";
 import { useSearchText } from "../library/useBrowse";
 import { Card } from "./Card";
-import { OUTPUT_LABEL } from "./labels";
+import { OUTPUT_LABEL } from "../../lib/bloom";
 import { PreviewOverlay } from "./Preview";
 import { useCardActions } from "./useCardActions";
 import { useCommunityList } from "./useCommunityList";

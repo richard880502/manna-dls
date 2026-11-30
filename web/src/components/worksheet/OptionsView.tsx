@@ -1,3 +1,4 @@
+import { OBJECTIVE_KIND_LABEL } from "../../lib/objectives";
 import { useNow } from "../../lib/useNow";
 import { useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router";
@@ -459,7 +460,7 @@ export function OptionsView({ ws, onGenerated, onBack, onEditText, onPickParagra
               <ul className="ws-carried-list">
                 {carried.map((o, i) => (
                   <li key={o.id}>
-                    <span className="soft-tag">{o.type === "content" ? "內容目標" : "語言目標"}</span>
+                    <span className="soft-tag">{OBJECTIVE_KIND_LABEL[o.type]}</span>
                     <input
                       type="text"
                       lang="en"

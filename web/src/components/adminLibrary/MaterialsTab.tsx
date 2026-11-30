@@ -1,3 +1,4 @@
+import { materialCardMeta } from "../../lib/library";
 import { date } from "../../lib/time";
 import { MannaWorking } from "../common";
 import { useCallback, useEffect, useState } from "react";
@@ -13,7 +14,6 @@ import {
   MATERIAL_EXTENSIONS,
   guessMaterialCategory,
   guessTags,
-  materialMeta,
   parseTags,
   tagsProblem,
   tagsText,
@@ -77,7 +77,7 @@ function Uploaded({ material }: { material: AdminLibraryMaterial }) {
   const unreadable = material.text_status === "no_text" || material.text_status === "failed";
   return (
     <span className={`adlib-state ${unreadable ? "is-warn" : "is-done"}`}>
-      已加入：{materialMeta(material).join("，")}
+      已加入：{materialCardMeta(material).join("，")}
     </span>
   );
 }
@@ -146,7 +146,7 @@ export function MaterialsTab({ onBusy }: { onBusy?: (busy: boolean) => void }) {
             items={[
               (ocrOpen(m.ocr) || ocrFailed(m.ocr)) && <OcrState key="ocr" material={m} />,
               m.category || "未分類",
-              ...materialMeta(m),
+              ...materialCardMeta(m),
               m.size_bytes > 0 ? formatBytes(m.size_bytes) : null,
               m.uploaded_by ? `${m.uploaded_by} 上傳` : null,
               date(m.created_at),

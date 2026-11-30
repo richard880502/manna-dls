@@ -1,5 +1,4 @@
 export type HomeStatsPeriod = "recent" | "all";
-export const WORKSHEET_ACTIVITY_RECORDED = "manna:worksheet-activity-recorded";
 
 export interface HomeStats {
   prompt_tokens: number;
