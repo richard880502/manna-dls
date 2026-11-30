@@ -93,7 +93,7 @@ pub async fn save(state: &AppState, teacher_id: i64, id: i64, req: SaveWorksheet
         Some(r) => Some(checked_request(r.as_deref().unwrap_or_default())?),
         None => None,
     };
-    if template.is_some() && ws_ai::jobs(state, id).await?.1 {
+    if template.is_some() && ws_ai::is_running(state, id).await? {
         return Err(AppError::Conflict(
             "Manna 正在產生這份學習單，好了之後再換版型。".to_string(),
         ));
@@ -126,7 +126,7 @@ pub async fn save(state: &AppState, teacher_id: i64, id: i64, req: SaveWorksheet
     // none are shown at the top (T1). Not while Manna is generating: that run keeps its own.
     let objectives_changed = settings.content_objective != ws.settings.content_objective
         || settings.language_objective != ws.settings.language_objective;
-    if objectives_changed && !ws_ai::jobs(state, id).await?.1 {
+    if objectives_changed && !ws_ai::is_running(state, id).await? {
         let had = !ws.settings.teacher_objectives().is_empty();
         if !had
             && !settings.teacher_objectives().is_empty()
@@ -145,7 +145,7 @@ pub async fn save(state: &AppState, teacher_id: i64, id: i64, req: SaveWorksheet
     }
     if let Some(c) = &mut content {
         c.normalise().map_err(AppError::bad_request)?;
-        let (_, running) = ws_ai::jobs(state, id).await?;
+        let running = ws_ai::is_running(state, id).await?;
         if running {
             return Err(AppError::Conflict(
                 "Manna 正在產生這份學習單，好了之後再改。".to_string(),
@@ -201,7 +201,7 @@ pub async fn put_material(
     let db = &state.db;
     let ws = store::owned(db, id, teacher_id).await?;
     check_pasted(&req)?;
-    let (_, running) = ws_ai::jobs(state, id).await?;
+    let running = ws_ai::is_running(state, id).await?;
     if running {
         return Err(AppError::Conflict(
             "Manna 正在產生這份學習單，好了之後再換教材。".to_string(),
@@ -240,7 +240,7 @@ pub async fn undo_block(
 ) -> AppResult<()> {
     let db = &state.db;
     store::owned(db, id, teacher_id).await?;
-    let (_, running) = ws_ai::jobs(state, id).await?;
+    let running = ws_ai::is_running(state, id).await?;
     if running {
         return Err(AppError::Conflict(
             "Manna 正在產生這份學習單，好了之後再復原。".to_string(),
@@ -358,7 +358,7 @@ pub async fn put_material_selection(
 ) -> AppResult<()> {
     let db = &state.db;
     let ws = store::owned(db, id, teacher_id).await?;
-    let (_, running) = ws_ai::jobs(state, id).await?;
+    let running = ws_ai::is_running(state, id).await?;
     if running {
         return Err(AppError::Conflict(
             "Manna 正在產生這份學習單，好了之後再改要用的段落。".to_string(),
@@ -455,7 +455,7 @@ pub async fn fill_vocabulary_meanings(
 ) -> AppResult<FilledMeanings> {
     let db = &state.db;
     let ws = store::owned(db, id, teacher_id).await?;
-    let (_, running) = ws_ai::jobs(state, id).await?;
+    let running = ws_ai::is_running(state, id).await?;
     if running {
         return Err(AppError::Conflict(
             "Manna 正在產生這份學習單，好了之後再補上中文字義。".to_string(),
@@ -511,7 +511,7 @@ pub async fn restore_word_table(
 ) -> AppResult<()> {
     let db = &state.db;
     store::owned(db, id, teacher_id).await?;
-    let (_, running) = ws_ai::jobs(state, id).await?;
+    let running = ws_ai::is_running(state, id).await?;
     if running {
         return Err(AppError::Conflict(
             "Manna 正在產生這份學習單，好了之後再恢復字詞表。".to_string(),

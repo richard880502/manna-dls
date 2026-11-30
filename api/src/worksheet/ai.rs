@@ -164,19 +164,20 @@ pub struct Job {
     pub finished_at: Option<DateTime<Utc>>,
 }
 
-/// Jobs still open long after their calls must have timed out died with the server.
-async fn expire_stale(state: &AppState, worksheet_id: i64) -> sqlx::Result<()> {
+/// Jobs still open long after their calls must have timed out died with the server (each row
+/// judged alone, so one query serves any number of worksheets).
+async fn expire_stale(state: &AppState, worksheet_ids: &[i64]) -> sqlx::Result<()> {
     let stale_after = (state.ai.longest_timeout_secs() * 8 + 60) as f64;
     sqlx::query(
-        "UPDATE worksheet_jobs
+        "UPDATE worksheet_jobs w
             SET status = 'done', outcome = 'error', message = $2, finished_at = now()
-          WHERE worksheet_id = $1 AND status <> 'done'
-            AND created_at < now() - make_interval(secs => $3)
+          WHERE w.worksheet_id = ANY($1) AND w.status <> 'done'
+            AND w.created_at < now() - make_interval(secs => $3)
             AND NOT ($4 AND EXISTS (SELECT 1 FROM ai_jobs j
-                             WHERE j.ref_kind = 'worksheet' AND j.ref_id = $1
+                             WHERE j.ref_kind = 'worksheet' AND j.ref_id = w.worksheet_id
                                AND j.status IN ('queued', 'running')))",
     )
-    .bind(worksheet_id)
+    .bind(worksheet_ids)
     .bind(MSG_STALE)
     .bind(stale_after)
     .bind(state.config.ai_queue_enabled)
@@ -187,7 +188,7 @@ async fn expire_stale(state: &AppState, worksheet_id: i64) -> sqlx::Result<()> {
 
 /// The jobs of the most recent run, in order, and whether any is still open.
 pub async fn jobs(state: &AppState, worksheet_id: i64) -> sqlx::Result<(Vec<Job>, bool)> {
-    expire_stale(state, worksheet_id).await?;
+    expire_stale(state, &[worksheet_id]).await?;
     let jobs: Vec<Job> = sqlx::query_as(
         "SELECT id, worksheet_id, run_no, step, block_id, status, outcome, phase, message,
                 interaction_id, context, started_at, finished_at
@@ -201,6 +202,30 @@ pub async fn jobs(state: &AppState, worksheet_id: i64) -> sqlx::Result<(Vec<Job>
     .await?;
     let running = jobs.iter().any(|j| j.status != "done");
     Ok((jobs, running))
+}
+
+/// Whether the worksheet's most recent run still has an open job.
+pub async fn is_running(state: &AppState, worksheet_id: i64) -> sqlx::Result<bool> {
+    Ok(!running(state, &[worksheet_id]).await?.is_empty())
+}
+
+/// Of these worksheets, the ones whose most recent run still has an open job ([`jobs`]' flag
+/// for all of them in two queries).
+pub async fn running(state: &AppState, worksheet_ids: &[i64]) -> sqlx::Result<HashSet<i64>> {
+    if worksheet_ids.is_empty() {
+        return Ok(HashSet::new());
+    }
+    expire_stale(state, worksheet_ids).await?;
+    let ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT DISTINCT j.worksheet_id FROM worksheet_jobs j
+          WHERE j.worksheet_id = ANY($1) AND j.status <> 'done'
+            AND j.run_no = (SELECT MAX(run_no) FROM worksheet_jobs
+                             WHERE worksheet_id = j.worksheet_id)",
+    )
+    .bind(worksheet_ids)
+    .fetch_all(&state.db)
+    .await?;
+    Ok(ids.into_iter().collect())
 }
 
 // ---------------------------------------------------------------- progress (docs/API.md「產生進度」)
@@ -1875,7 +1900,7 @@ pub async fn start_generation(state: &AppState, input: RunInput) -> AppResult<()
         return template::start_generation(state, input, tpl).await;
     }
     let worksheet_id = input.worksheet.id;
-    expire_stale(state, worksheet_id).await?;
+    expire_stale(state, &[worksheet_id]).await?;
     let steps = [STEP_TASKS, STEP_WARMUP, STEP_SCAFFOLDS, STEP_EXIT];
     let queue = queue_run(state, &input);
     let how = if queue.is_some() {
@@ -2377,7 +2402,7 @@ pub async fn start_block(state: &AppState, input: RunInput, block_id: &str) -> A
         return bloom::start_block(state, input, block, level).await;
     }
     let worksheet_id = input.worksheet.id;
-    expire_stale(state, worksheet_id).await?;
+    expire_stale(state, &[worksheet_id]).await?;
     let steps = block_steps(&block);
     let queue = queue_block(state, &input);
     let how = if queue.is_some() {

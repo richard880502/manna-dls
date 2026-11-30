@@ -1006,13 +1006,8 @@ pub(super) async fn recent_turns_n(
     seq: i32,
     n: usize,
 ) -> AppResult<(Vec<Value>, String)> {
-    let earlier: Vec<TurnRow> = store::turns(db, session_id)
-        .await?
-        .into_iter()
-        .filter(|t| t.seq < seq)
-        .collect();
     let mut recent = Vec::new();
-    for t in earlier.iter().rev().take(n).rev() {
+    for t in &store::recent_turns(db, session_id, seq, n).await? {
         recent.push(json!({
             "kind": t.kind,
             "request": clip_chars(&t.request, 300),
@@ -1654,8 +1649,7 @@ async fn apply_revision(
     let mut added: actions::Added = Vec::new();
     let mut outcomes: Vec<actions::PictureOutcome> = Vec::new();
     if !accepted.is_empty() || !pictures.is_empty() {
-        let (_, running) = ws_ai::jobs(state, ws.id).await?;
-        if running {
+        if ws_ai::is_running(state, ws.id).await? {
             return Ok(Err(MSG_WORKSHEET_BUSY.to_string()));
         }
         let latest = ws_store::latest(db, ws.id).await?;

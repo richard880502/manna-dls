@@ -38,7 +38,7 @@ pub async fn chat_running(state: &AppState, worksheet_id: i64) -> sqlx::Result<b
 
 /// Why the worksheet cannot be restored right now, if so (409 message).
 pub async fn busy(state: &AppState, worksheet_id: i64) -> AppResult<Option<&'static str>> {
-    if super::ai::jobs(state, worksheet_id).await?.1 {
+    if super::ai::is_running(state, worksheet_id).await? {
         return Ok(Some(MSG_GENERATING));
     }
     if chat_running(state, worksheet_id).await? {

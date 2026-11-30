@@ -629,7 +629,7 @@ pub async fn thumbnail(
     if !ws.generated {
         return Err(AppError::Conflict(thumbnail::MSG_NOT_GENERATED.to_string()));
     }
-    let (_, running) = ws_ai::jobs(&state, id).await?;
+    let running = ws_ai::is_running(&state, id).await?;
     if running {
         return Err(AppError::Conflict(thumbnail::MSG_RUNNING.to_string()));
     }

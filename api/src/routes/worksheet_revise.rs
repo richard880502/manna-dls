@@ -287,7 +287,7 @@ pub async fn accept_proposal(
 ) -> AppResult<Json<Decided>> {
     let db = &state.db;
     let ws = store::owned(db, id, teacher.id()).await?;
-    if crate::worksheet::ai::jobs(&state, id).await?.1 {
+    if crate::worksheet::ai::is_running(&state, id).await? {
         return Err(AppError::Conflict(
             "Manna 正在產生這份學習單，好了之後再採用。".to_string(),
         ));

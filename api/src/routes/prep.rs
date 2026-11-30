@@ -46,7 +46,6 @@ use crate::AppState;
 const MSG_KIND: &str =
     "kind 需為 worksheet、assessment、comprehension、tiered、kit、activity、resources 或 chat。";
 const MSG_LEGACY_KIND: &str = "「直接問」和「修改學習單」已經合併成對話：請用 kind = chat。";
-const MSG_TURN_NOT_FOUND: &str = "找不到這一輪。";
 const MSG_NOT_KIT: &str = "這一輪不是教學套件，沒有教學套件可以下載。";
 const MSG_KIT_RUNNING: &str = "教學套件還在產生，好了之後再下載。";
 const MSG_KIT_EMPTY: &str = "這個教學套件沒有完成，沒有內容可以下載。請按「再試一次」。";
@@ -815,7 +814,7 @@ pub async fn create_turn(
                     return Err(AppError::not_found("找不到可用來做差異化的學習單。"));
                 }
                 ws_store::owned(db, wid, teacher.id()).await?;
-                if ws_ai::jobs(&state, wid).await?.1 {
+                if ws_ai::is_running(&state, wid).await? {
                     return Err(AppError::Conflict(MSG_WORKSHEET_RUNNING.to_string()));
                 }
                 worksheet_id = Some(wid);
@@ -844,7 +843,7 @@ pub async fn create_turn(
             let Some(target) = store::revise_target(db, id).await? else {
                 return Err(AppError::Conflict(MSG_NO_WORKSHEET.to_string()));
             };
-            if ws_ai::jobs(&state, target).await?.1 {
+            if ws_ai::is_running(&state, target).await? {
                 return Err(AppError::Conflict(MSG_WORKSHEET_RUNNING.to_string()));
             }
             worksheet_id = Some(target);
@@ -1037,11 +1036,7 @@ async fn export_turn(
         return Err(AppError::bad_request(MSG_KIT_FORMAT));
     }
     store::refresh(state, id).await?;
-    let turn = store::turns(&state.db, id)
-        .await?
-        .into_iter()
-        .find(|t| t.id == turn_id)
-        .ok_or_else(|| AppError::not_found(MSG_TURN_NOT_FOUND))?;
+    let turn = store::turn_of(&state.db, id, turn_id).await?;
     Ok((session, turn))
 }
 
@@ -1070,11 +1065,7 @@ async fn own_turn(
     store::owned(&state.db, id, teacher.id()).await?;
     store::refresh(state, id).await?;
     selfcheck::expire_stale(state, id).await?;
-    store::turns(&state.db, id)
-        .await?
-        .into_iter()
-        .find(|t| t.id == turn_id)
-        .ok_or_else(|| AppError::not_found(MSG_TURN_NOT_FOUND))
+    store::turn_of(&state.db, id, turn_id).await
 }
 
 /// `GET /api/prep-sessions/:id/turns/:turn_id/siop-check`: the turn's latest SIOP 自我檢核
@@ -1122,8 +1113,7 @@ pub async fn undo_turn(
     teacher: AuthTeacher,
     ApiPath((id, turn_id)): ApiPath<(i64, i64)>,
 ) -> AppResult<Json<crate::prep::store::Turn>> {
-    store::owned(&state.db, id, teacher.id()).await?;
-    store::refresh(&state, id).await?;
+    // `undo` checks the owner; `session` brings the turns up to date after it.
     crate::prep::chat::undo(&state, teacher.id(), id, turn_id).await?;
     let session = store::session(&state, id).await?;
     session
@@ -1131,5 +1121,5 @@ pub async fn undo_turn(
         .into_iter()
         .find(|t| t.id == turn_id)
         .map(Json)
-        .ok_or_else(|| AppError::not_found(MSG_TURN_NOT_FOUND))
+        .ok_or_else(|| AppError::not_found(store::MSG_TURN_NOT_FOUND))
 }

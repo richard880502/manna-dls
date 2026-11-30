@@ -326,7 +326,7 @@ pub async fn run(
         .execute(db)
         .await?;
     let generating = match &ws {
-        Some(w) => ws_ai::jobs(state, w.id).await?.1,
+        Some(w) => ws_ai::is_running(state, w.id).await?,
         None => false,
     };
     let can_edit = ws.is_some() && !generating;
@@ -822,7 +822,7 @@ async fn commit(
     text_changed: bool,
 ) -> AppResult<Result<Option<i32>, String>> {
     let db = &state.db;
-    if ws_ai::jobs(state, ws.id).await?.1 {
+    if ws_ai::is_running(state, ws.id).await? {
         return fail(run::MSG_WORKSHEET_BUSY);
     }
     let mut tx = db.begin().await?;
@@ -987,11 +987,7 @@ pub async fn undo(
 ) -> AppResult<()> {
     let db = &state.db;
     store::owned(db, session_id, teacher_id).await?;
-    let turn = store::turns(db, session_id)
-        .await?
-        .into_iter()
-        .find(|t| t.id == turn_id)
-        .ok_or_else(|| AppError::not_found("找不到這一輪。"))?;
+    let turn = store::turn_of(db, session_id, turn_id).await?;
     if turn.kind != super::KIND_CHAT {
         return Err(AppError::bad_request(
             "這一輪不是對話，沒有可以復原的修改。",
@@ -1018,7 +1014,7 @@ pub async fn undo(
         }
         Err(e) => return Err(e),
     };
-    if ws_ai::jobs(state, ws.id).await?.1 {
+    if ws_ai::is_running(state, ws.id).await? {
         return Err(AppError::Conflict(
             "Manna 正在產生這份學習單，好了之後再復原。".to_string(),
         ));

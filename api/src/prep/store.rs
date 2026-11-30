@@ -1,6 +1,8 @@
 //! Reading and writing prep sessions and their turns. Deleting a session is a hard delete
 //! (turns go with it); worksheets made in it stay and only lose the link.
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::Value;
@@ -98,13 +100,15 @@ pub async fn session_row(db: &PgPool, id: i64) -> AppResult<SessionRow> {
     .ok_or_else(|| AppError::not_found(MSG_NOT_FOUND))
 }
 
+pub const MSG_TURN_NOT_FOUND: &str = "找不到這一輪。";
+
 /// A turn by id (no owner check: for background work on a turn already checked).
 pub async fn turn(db: &PgPool, id: i64) -> AppResult<TurnRow> {
     sqlx::query_as(&format!("SELECT {TURN_COLS} FROM prep_turns WHERE id = $1"))
         .bind(id)
         .fetch_optional(db)
         .await?
-        .ok_or_else(|| AppError::not_found("找不到這一輪。"))
+        .ok_or_else(|| AppError::not_found(MSG_TURN_NOT_FOUND))
 }
 
 pub struct NewSession<'a> {
@@ -455,7 +459,7 @@ pub async fn close_kit(state: &AppState, turn_id: i64) -> AppResult<()> {
     let worksheet_error = match worksheet_id {
         None => Some(MSG_KIT_NO_WORKSHEET),
         Some(ws) => {
-            if ws_ai::jobs(state, ws).await?.1 {
+            if ws_ai::is_running(state, ws).await? {
                 return Ok(());
             }
             let content = ws_store::latest(db, ws).await?.content;
@@ -484,6 +488,38 @@ pub async fn turns(db: &PgPool, session_id: i64) -> sqlx::Result<Vec<TurnRow>> {
     .bind(session_id)
     .fetch_all(db)
     .await
+}
+
+/// The last `n` turns before `seq`, in order.
+pub async fn recent_turns(
+    db: &PgPool,
+    session_id: i64,
+    seq: i32,
+    n: usize,
+) -> sqlx::Result<Vec<TurnRow>> {
+    let mut rows: Vec<TurnRow> = sqlx::query_as(&format!(
+        "SELECT {TURN_COLS} FROM prep_turns WHERE session_id = $1 AND seq < $2
+          ORDER BY seq DESC LIMIT $3"
+    ))
+    .bind(session_id)
+    .bind(seq)
+    .bind(i64::try_from(n).unwrap_or(i64::MAX))
+    .fetch_all(db)
+    .await?;
+    rows.reverse();
+    Ok(rows)
+}
+
+/// A turn of this session; otherwise 404.
+pub async fn turn_of(db: &PgPool, session_id: i64, turn_id: i64) -> AppResult<TurnRow> {
+    sqlx::query_as(&format!(
+        "SELECT {TURN_COLS} FROM prep_turns WHERE id = $1 AND session_id = $2"
+    ))
+    .bind(turn_id)
+    .bind(session_id)
+    .fetch_optional(db)
+    .await?
+    .ok_or_else(|| AppError::not_found(MSG_TURN_NOT_FOUND))
 }
 
 /// Seconds after which a running turn is reported as failed (its calls must have timed out).
@@ -840,46 +876,81 @@ pub struct Session {
     pub material_selected: Option<i32>,
 }
 
-async fn turn_worksheet(state: &AppState, worksheet_id: i64) -> AppResult<Option<TurnWorksheet>> {
-    let row: Option<(String, i32)> = sqlx::query_as(
-        "SELECT w.title, v.version_no FROM worksheets w
+/// The turns' worksheets that are not deleted, by id, read together whatever their number.
+async fn turn_worksheets(
+    state: &AppState,
+    ids: &[i64],
+) -> sqlx::Result<HashMap<i64, TurnWorksheet>> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows: Vec<(i64, String, i32)> = sqlx::query_as(
+        "SELECT w.id, w.title, v.version_no FROM worksheets w
            JOIN LATERAL (SELECT version_no FROM worksheet_versions
                           WHERE worksheet_id = w.id ORDER BY version_no DESC LIMIT 1) v ON TRUE
-          WHERE w.id = $1 AND w.deleted_at IS NULL",
+          WHERE w.id = ANY($1) AND w.deleted_at IS NULL",
     )
-    .bind(worksheet_id)
-    .fetch_optional(&state.db)
+    .bind(ids)
+    .fetch_all(&state.db)
     .await?;
-    let Some((title, version_no)) = row else {
-        return Ok(None);
-    };
-    let (_, running) = ws_ai::jobs(state, worksheet_id).await?;
-    Ok(Some(TurnWorksheet {
-        id: worksheet_id,
-        title,
-        version_no,
-        running,
-    }))
+    let found: Vec<i64> = rows.iter().map(|r| r.0).collect();
+    let running = ws_ai::running(state, &found).await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, title, version_no)| {
+            let running = running.contains(&id);
+            (
+                id,
+                TurnWorksheet {
+                    id,
+                    title,
+                    version_no,
+                    running,
+                },
+            )
+        })
+        .collect())
 }
 
-/// The OCR progress of the sample of an extracting template, while that OCR runs.
-async fn turn_ocr(db: &PgPool, template_id: i64) -> sqlx::Result<Option<TurnOcr>> {
-    sqlx::query_as(&format!(
-        "SELECT m.ocr_done_pages AS done_pages, m.ocr_total_pages AS total_pages
+/// The OCR progress of the samples of these templates that are extracting while that OCR
+/// runs, by template.
+async fn turn_ocrs(db: &PgPool, template_ids: &[i64]) -> sqlx::Result<HashMap<i64, TurnOcr>> {
+    if template_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows: Vec<(i64, i32, i32)> = sqlx::query_as(&format!(
+        "SELECT t.id, m.ocr_done_pages, m.ocr_total_pages
            FROM worksheet_templates t JOIN materials m ON m.id = t.source_material_id
-          WHERE t.id = $1 AND t.status = '{}' AND m.ocr_status IN ('queued', 'running')",
+          WHERE t.id = ANY($1) AND t.status = '{}' AND m.ocr_status IN ('queued', 'running')",
         tpl_store::STATUS_EXTRACTING
     ))
-    .bind(template_id)
-    .fetch_optional(db)
-    .await
+    .bind(template_ids)
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, done_pages, total_pages)| {
+            (
+                id,
+                TurnOcr {
+                    done_pages,
+                    total_pages,
+                },
+            )
+        })
+        .collect())
 }
 
-async fn turn_template(db: &PgPool, template_id: i64) -> sqlx::Result<Option<TurnTemplate>> {
-    sqlx::query_as("SELECT id, title, status FROM worksheet_templates WHERE id = $1")
-        .bind(template_id)
-        .fetch_optional(db)
-        .await
+async fn turn_templates(db: &PgPool, ids: &[i64]) -> sqlx::Result<HashMap<i64, TurnTemplate>> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows: Vec<TurnTemplate> =
+        sqlx::query_as("SELECT id, title, status FROM worksheet_templates WHERE id = ANY($1)")
+            .bind(ids)
+            .fetch_all(db)
+            .await?;
+    Ok(rows.into_iter().map(|t| (t.id, t)).collect())
 }
 
 // ---------------------------------------------------------------- progress (docs/API.md「產生進度」)
@@ -1075,8 +1146,22 @@ pub async fn session(state: &AppState, id: i64) -> AppResult<Session> {
     let mut pending: Vec<(Turn, Option<TurnRow>)> = Vec::with_capacity(rows.len());
     let turn_ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
     let mut attached = super::images::for_turns(&state.db, &turn_ids).await?;
-    let mut latest_content: std::collections::HashMap<i64, Option<crate::worksheet::Content>> =
-        std::collections::HashMap::new();
+    let mut latest_content: HashMap<i64, Option<crate::worksheet::Content>> = HashMap::new();
+    // The turns' worksheets, templates and OCR progress, each read once for all of them.
+    let ids = |f: fn(&TurnRow) -> Option<i64>| -> Vec<i64> {
+        let mut v: Vec<i64> = rows.iter().filter_map(f).collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    };
+    let worksheets = turn_worksheets(state, &ids(|r| r.worksheet_id)).await?;
+    let templates = turn_templates(&state.db, &ids(|r| r.template_id)).await?;
+    let waiting = ids(|r| {
+        (r.status == STATUS_RUNNING && r.worksheet_id.is_none())
+            .then_some(r.template_id)
+            .flatten()
+    });
+    let ocrs = turn_ocrs(&state.db, &waiting).await?;
     for mut r in rows {
         // 「這一輪的修改目前還能整輪復原」: the blocks it changed are still as it left them.
         if r.kind == super::KIND_CHAT && r.result.as_ref().is_some_and(|v| v["undoable"] == true) {
@@ -1108,16 +1193,10 @@ pub async fn session(state: &AppState, id: i64) -> AppResult<Session> {
                 }
             }
         }
-        let worksheet = match r.worksheet_id {
-            Some(ws) => turn_worksheet(state, ws).await?,
-            None => None,
-        };
-        let template = match r.template_id {
-            Some(t) => turn_template(&state.db, t).await?,
-            None => None,
-        };
+        let worksheet = r.worksheet_id.and_then(|id| worksheets.get(&id).cloned());
+        let template = r.template_id.and_then(|id| templates.get(&id).cloned());
         let ocr = match (r.template_id, r.status == STATUS_RUNNING, r.worksheet_id) {
-            (Some(t), true, None) => turn_ocr(&state.db, t).await?,
+            (Some(t), true, None) => ocrs.get(&t).copied(),
             _ => None,
         };
         let siop_check = selfcheck::is_checked(&r.kind).then(|| checks.remove(&r.id));
@@ -1173,8 +1252,12 @@ pub async fn session(state: &AppState, id: i64) -> AppResult<Session> {
     for (mut turn, keep) in pending {
         if let Some(r) = keep {
             let ws = turn.worksheet.as_ref().and_then(|w| ws_runs.remove(&w.id));
-            turn.progress =
-                turn_progress(&r, ws, turn.ocr, turn.siop_check.clone().flatten().as_ref());
+            turn.progress = turn_progress(
+                &r,
+                ws,
+                turn.ocr,
+                turn.siop_check.as_ref().and_then(Option::as_ref),
+            );
         }
         if turn.status == STATUS_RUNNING && state.config.ai_queue_enabled {
             queue_progress(state, &mut turn).await?;
