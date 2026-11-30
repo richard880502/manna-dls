@@ -419,19 +419,21 @@ pub async fn run(
         ("worksheet_compact", "學習單目前的內容"),
         ("picture_rules", "圖片"),
     ];
-    let mut system = prompts::render(&prompt.system_text, &vars);
-    let mut prefix = prompts::render_user_with(&prompt, &vars, &required);
-    let mut logged_vars = vars.clone();
-    for (name, label) in [
-        ("passage_numbered", "備課對話教材"),
-        ("worksheet_compact", "由教材衍生的學習單內容"),
-    ] {
-        if let Some(v) = logged_vars.get(name).cloned() {
-            logged_vars.insert(name, prompts::redacted(label, &v));
-        }
-    }
-    let mut logged_system = prompts::render(&prompt.system_text, &logged_vars);
-    let mut logged_prefix = prompts::render_user_with(&prompt, &logged_vars, &required);
+    let prompts::Rendered {
+        mut system,
+        user: mut prefix,
+        mut logged_system,
+        logged_user: mut logged_prefix,
+        ..
+    } = prompts::render_logged(
+        &prompt,
+        &vars,
+        &required,
+        &[
+            ("passage_numbered", "備課對話教材"),
+            ("worksheet_compact", "由教材衍生的學習單內容"),
+        ],
+    );
     // The teacher's habits, as every step that writes for the teacher gets them.
     let mut memory_snapshot = Value::Null;
     if let Some(ctx) = crate::memory::habit_context(

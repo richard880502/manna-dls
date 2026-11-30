@@ -136,6 +136,41 @@ pub fn render_user_with(
     user
 }
 
+/// A prompt rendered for the model, and the copy that is logged: the same text with the
+/// redacted variables replaced by their length and a hash ([`redacted`]).
+pub struct Rendered {
+    pub system: String,
+    pub user: String,
+    pub logged_system: String,
+    pub logged_user: String,
+    /// The variables as logged (`input_snapshot.inputs`).
+    pub logged_vars: HashMap<&'static str, String>,
+}
+
+/// Renders `prompt` with `vars` (the user message with the `required` context, see
+/// [`render_user_with`]) and its logged copy, where every `(name, label)` of `redact` is
+/// [`redacted`]. Shared by the checked calls and the 備課對話 so both log the same way.
+pub fn render_logged(
+    prompt: &PromptVersion,
+    vars: &HashMap<&'static str, String>,
+    required: &[(&str, &str)],
+    redact: &[(&'static str, &'static str)],
+) -> Rendered {
+    let mut logged_vars = vars.clone();
+    for (name, label) in redact {
+        if let Some(v) = logged_vars.get(name).cloned() {
+            logged_vars.insert(name, redacted(label, &v));
+        }
+    }
+    Rendered {
+        system: render(&prompt.system_text, vars),
+        user: render_user_with(prompt, vars, required),
+        logged_system: render(&prompt.system_text, &logged_vars),
+        logged_user: render_user_with(prompt, &logged_vars, required),
+        logged_vars,
+    }
+}
+
 /// Stand-in logged instead of text that must stay deletable (unit materials, 我的範例):
 /// AI input snapshots keep the length and a hash prefix, never the text itself.
 pub fn redacted(label: &str, text: &str) -> String {

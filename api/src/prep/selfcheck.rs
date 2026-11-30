@@ -33,7 +33,7 @@ use super::{
     KIND_TIERED, KIND_WORKSHEET, OPTION_NAMES_ZH, STATUS_DONE, STATUS_FAILED, STATUS_RUNNING,
 };
 use crate::ai::pipeline::Links;
-use crate::application::generation::{call, nothing, Call, Checked};
+use crate::application::generation::{call, nothing, prep_snapshot, Call, CallFailure, Checked};
 use crate::error::{AppError, AppResult};
 use crate::text::clip_chars;
 use crate::worksheet::assemble::letter;
@@ -1227,14 +1227,15 @@ async fn run(state: &AppState, check_id: i64) -> AppResult<Outcome> {
         max_tokens: MAX_TOKENS,
         // Another run of the same check is a new request (the gateway caches identical ones).
         temperature: BASE_TEMPERATURE + 0.1 * (run_no - 1).clamp(0, 4) as f32,
-        trace: json!({
+        snapshot: prep_snapshot(json!({
             "session_id": session.id,
             "turn_id": turn.id,
             "kind": turn.kind,
             "check_id": check_id,
             "run_no": run_no,
             "worksheet": page.worksheet.map(|(id, v)| json!({ "id": id, "version_no": v })),
-        }),
+        })),
+        check_name: None,
         progress: None,
         images: Vec::new(),
         links: Links {
@@ -1251,7 +1252,8 @@ async fn run(state: &AppState, check_id: i64) -> AppResult<Outcome> {
         |raw: &RawSelfCheck| evaluate(raw, &ids),
         nothing,
     )
-    .await?;
+    .await?
+    .map_err(CallFailure::into_message);
     Ok(result.map(|(items, id)| (items, Some(id))))
 }
 
