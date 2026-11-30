@@ -49,7 +49,7 @@ async fn run() -> anyhow::Result<()> {
         tracing::warn!("AI_PROVIDER=fake: AI outputs are deterministic test fixtures");
     }
 
-    let pool = db::connect(&config.database_url)
+    let pool = db::connect(&config.database_url, config.database_max_connections)
         .await
         .context("cannot connect to DATABASE_URL")?;
     db::migrate(&pool)

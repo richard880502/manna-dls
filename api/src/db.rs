@@ -8,9 +8,9 @@ use sqlx::PgPool;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
-pub async fn connect(database_url: &str) -> Result<PgPool, sqlx::Error> {
+pub async fn connect(database_url: &str, max_connections: u32) -> Result<PgPool, sqlx::Error> {
     let opts: PgConnectOptions = database_url.parse()?;
-    connect_with(opts, 10).await
+    connect_with(opts, max_connections).await
 }
 
 pub async fn connect_with(
