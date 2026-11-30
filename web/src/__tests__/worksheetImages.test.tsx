@@ -17,88 +17,62 @@ import type {
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { prepConfig } from "../lib/prep";
 import { autosaveConfig } from "../lib/useAutosave";
-import { emptyBrief, emptySettings } from "../lib/worksheet";
+import { worksheetContent, worksheetState, wsBlock, wsItem } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
 
 const WS = "/api/worksheets/5";
 
-const block = (id: string, extra: Partial<WsBlock>): WsBlock => ({
-  id,
-  kind: "activity",
-  enabled: true,
-  title: "",
-  instructions: "",
-  paragraph_ids: [],
-  info_function: null,
-  student_tasks: [],
-  objective_ids: [],
-  vocabulary: [],
+const block = (id: string, extra: Partial<WsBlock>): WsBlock => wsBlock(id, {
   items: [
-    {
-      id: `${id}-i1`,
+    wsItem(`${id}-i1`, `Question of ${id}`, {
       answer_format: "簡答題",
-      prompt: `Question of ${id}`,
-      options: [],
-      answer: "",
-      evidence: "",
-      purpose: null,
       levels: ["standard"],
-      origin: "ai",
-    },
+    }),
   ],
-  scaffolds: [],
-  teacher_notes: "",
-  origin: "ai",
-  message: null,
-  sop_block_id: null,
   ...extra,
 });
 
 function content(): WorksheetContent {
-  return {
-    objectives: [],
+  return worksheetContent([
+    block("b1", {
+      title: "Paragraph 1: Find",
+      instructions: "Read paragraph 1.",
+      image_slots: [
+        {
+          id: "b1-p1",
+          kind: "scene",
+          purpose_zh: "幫助學生想像下雨的店門口",
+          prompt_en: "A girl with an umbrella outside a small shop.",
+          alt_en: "A girl with an umbrella outside a shop",
+          caption: "Look at the umbrella stand.",
+        },
+      ],
+    }),
+    block("b2", {
+      title: "Paragraph 2: Where",
+      image_slots: [
+        {
+          id: "b2-p1",
+          kind: "photo_needed",
+          purpose_zh: "讓學生看出故事發生的城市",
+          prompt_en: "A map of the town.",
+          alt_en: "A map of the town",
+          caption: "",
+        },
+        {
+          id: "b2-p2",
+          kind: "object",
+          purpose_zh: "一把傘",
+          prompt_en: "An umbrella.",
+          alt_en: "An umbrella",
+          caption: "",
+        },
+      ],
+    }),
+  ], {
     show_objectives: false,
     levels: ["standard"],
-    chosen: null,
-    notices: [],
-    blocks: [
-      block("b1", {
-        title: "Paragraph 1: Find",
-        instructions: "Read paragraph 1.",
-        image_slots: [
-          {
-            id: "b1-p1",
-            kind: "scene",
-            purpose_zh: "幫助學生想像下雨的店門口",
-            prompt_en: "A girl with an umbrella outside a small shop.",
-            alt_en: "A girl with an umbrella outside a shop",
-            caption: "Look at the umbrella stand.",
-          },
-        ],
-      }),
-      block("b2", {
-        title: "Paragraph 2: Where",
-        image_slots: [
-          {
-            id: "b2-p1",
-            kind: "photo_needed",
-            purpose_zh: "讓學生看出故事發生的城市",
-            prompt_en: "A map of the town.",
-            alt_en: "A map of the town",
-            caption: "",
-          },
-          {
-            id: "b2-p2",
-            kind: "object",
-            purpose_zh: "一把傘",
-            prompt_en: "An umbrella.",
-            alt_en: "An umbrella",
-            caption: "",
-          },
-        ],
-      }),
-    ],
-  };
+  });
 }
 
 const slotImage = (slot_id: string, block_id: string, extra: Partial<WsSlotImage>): WsSlotImage => ({
@@ -133,12 +107,10 @@ const initialImages = () =>
   ]);
 
 function wsState(overrides: Partial<WorksheetState> = {}): WorksheetState {
-  return {
+  return worksheetState({
     id: 5,
     title: "The Umbrella Stand",
     filename: "The Umbrella Stand_學習單",
-    lesson: null,
-    class_id: null,
     generated: true,
     levels: ["standard"],
     version_no: 2,
@@ -149,19 +121,12 @@ function wsState(overrides: Partial<WorksheetState> = {}): WorksheetState {
       paragraphs: [{ id: "p1", text: "Mrs. Lin put an umbrella stand outside her shop." }],
       source: { kind: "pasted", lesson_id: null, material_version_no: null, note: "" },
     },
-    settings: emptySettings(),
-    suggested: emptySettings(),
-    brief: emptyBrief(),
     versions_count: 2,
     saved_at: "2026-11-17T08:00:00Z",
     content: content(),
-    jobs: [],
-    running: false,
-    undoable: [],
-    sop_sync: { linked: false, changes: 0 },
     images: initialImages(),
     ...overrides,
-  };
+  });
 }
 
 /** Stored pictures answer a small JPEG, shown as `blob:img-<id>`. */

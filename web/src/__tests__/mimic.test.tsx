@@ -23,7 +23,7 @@ import { NO_TEXT_LINE } from "../components/material/MaterialChooser";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { EXEMPLAR_TEXT } from "../lib/create";
 import { prepConfig } from "../lib/prep";
-import { emptyBrief, emptySettings, emptyWorksheetContent } from "../lib/worksheet";
+import { worksheetContent, worksheetState, wsSheet } from "../test/fixtures/worksheet";
 import {
   baseRoutes,
   cardOf,
@@ -902,12 +902,10 @@ const session = (turn: PrepTurn): PrepSession => ({
   running: turn.status === "running",
 });
 
-const worksheet = (): WorksheetState => ({
+const worksheet = (): WorksheetState => worksheetState({
   id: 11,
   title: "The Umbrella Stand",
   filename: "The Umbrella Stand_學習單",
-  lesson: null,
-  class_id: null,
   generated: true,
   levels: ["standard"],
   version_no: 1,
@@ -918,24 +916,15 @@ const worksheet = (): WorksheetState => ({
     paragraphs: [{ id: "p1", text: "Mrs. Lin put an umbrella stand outside her shop." }],
     source: { kind: "library", lesson_id: null, material_version_no: null, note: "", material_id: 5 },
   },
-  settings: emptySettings(),
-  suggested: emptySettings(),
-  brief: emptyBrief(),
   versions_count: 1,
   saved_at: "2026-11-16T08:00:00Z",
-  content: { ...emptyWorksheetContent(), levels: ["standard"] },
-  jobs: [],
-  running: false,
-  undoable: [],
-  sop_sync: { linked: false, changes: 0 },
+  content: worksheetContent([], { levels: ["standard"] }),
   prep_session_id: 7,
 });
 
-const sheet: WsSheet = {
+const sheet: WsSheet = wsSheet("student", {
   title: "The Umbrella Stand",
   level: "standard",
-  audience: "student",
-  objectives: [],
   blocks: [
     {
       id: "b1",
@@ -949,7 +938,7 @@ const sheet: WsSheet = {
       items: [{ no: 1, answer_format: "簡答題", prompt: "Why did Mrs. Lin start the stand?", options: [], lines: 2 }],
     },
   ],
-};
+});
 
 describe("the session page with the teacher's worksheet", () => {
   it("says Manna is reading the worksheet, then shows the progress, then whose style the worksheet follows", async () => {

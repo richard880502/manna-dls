@@ -13,7 +13,7 @@ import type {
   WorksheetState,
 } from "../api/types";
 import { prepConfig } from "../lib/prep";
-import { emptyBrief, emptySettings, emptyWorksheetContent } from "../lib/worksheet";
+import { worksheetState } from "../test/fixtures/worksheet";
 import {
   baseRoutes,
   cardOf,
@@ -507,32 +507,19 @@ describe("備課對話：修改課文與只選要用的段落", () => {
 
 describe("學習單頁", () => {
   const P = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p${i + 1}`, text: `Paragraph ${i + 1} is about umbrellas.` }));
-  const wsState = (overrides: Partial<WorksheetState> = {}): WorksheetState => ({
+  const wsState = (overrides: Partial<WorksheetState> = {}): WorksheetState => worksheetState({
     id: 5,
     title: "The Umbrella Stand",
     filename: "The Umbrella Stand_學習單",
-    lesson: null,
-    class_id: null,
     generated: false,
     levels: [],
     version_no: 1,
-    created_at: "2026-11-15T08:00:00Z",
-    updated_at: "2026-11-15T08:00:00Z",
     material: {
       title: "The Umbrella Stand",
       paragraphs: P(52),
       source: { kind: "library", lesson_id: null, material_version_no: 1, note: "", material_id: 9 },
     },
-    settings: emptySettings(),
-    suggested: emptySettings(),
-    brief: emptyBrief(),
     versions_count: 1,
-    saved_at: "2026-11-15T08:00:00Z",
-    content: emptyWorksheetContent(),
-    jobs: [],
-    running: false,
-    undoable: [],
-    sop_sync: { linked: false, changes: 0 },
     ...overrides,
   });
   const WS = "/api/worksheets/5";

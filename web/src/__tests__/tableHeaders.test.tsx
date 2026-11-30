@@ -2,6 +2,7 @@
 // asks for, a first column). The editor reads the headings a question names in its own words the way
 // the server does (api/src/worksheet/table.rs), never shows 「Column 1」 as a heading, warns about blank
 // headings and edits the row labels. An old table without labels prints as before.
+import { wsSheet } from "../test/fixtures/worksheet";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -143,12 +144,10 @@ describe("the table editor", () => {
 });
 
 describe("the printed preview of a table with row labels", () => {
-  const sheet = (): WsSheet => ({
+  const sheet = (): WsSheet => wsSheet("student", {
     title: "T",
     level: "standard",
-    audience: "student",
     version_code: null,
-    objectives: [],
     blocks: [
       {
         id: "b1",

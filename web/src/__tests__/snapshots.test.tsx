@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WsSheet, WsVersionRow } from "../api/types";
 import { NameVersionDialog, type FlushResult } from "../components/worksheet/workspace/NameVersionDialog";
 import { VersionHistoryDialog, groupVersions } from "../components/worksheet/VersionHistory";
+import { wsSheet } from "../test/fixtures/worksheet";
 import { mockApi, respond, signIn } from "../test/mockApi";
 
 const WS = "/api/worksheets/11";
@@ -109,7 +110,7 @@ const ROWS: WsVersionRow[] = [
   { version_no: 1, cause: "generate", source: null, created_at: at("15:00"), snapshot: null },
 ];
 
-const sheet: WsSheet = { title: "學習單一", level: "standard", audience: "student", objectives: [], blocks: [] };
+const sheet: WsSheet = wsSheet("student", { title: "學習單一", level: "standard" });
 
 const historyRoutes = (extra: Record<string, unknown> = {}) => {
   const routes: Record<string, unknown> = { [`GET ${WS}/versions`]: ROWS, ...extra };

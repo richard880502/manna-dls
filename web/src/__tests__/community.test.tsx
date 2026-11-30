@@ -12,17 +12,15 @@ import type {
   WorksheetState,
   WsSheet,
 } from "../api/types";
-import { emptyBrief, emptySettings } from "../lib/worksheet";
+import { worksheetContent, worksheetState, wsSheet } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, respond, signIn, teacher } from "../test/mockApi";
 
 const nav = () => within(screen.getByRole("navigation", { name: "主要導覽" }));
 
-const sheet = (title = "The Umbrella Stand"): WsSheet => ({
+const sheet = (title = "The Umbrella Stand"): WsSheet => wsSheet("student", {
   title,
   level: "standard",
-  audience: "student",
   version_code: null,
-  objectives: [],
   blocks: [
     {
       id: "b1",
@@ -441,12 +439,10 @@ describe("社群: the admin switch", () => {
 });
 
 describe("社群: 改編自", () => {
-  const wsState = (remixed: WorksheetState["remixed_from"]): WorksheetState => ({
+  const wsState = (remixed: WorksheetState["remixed_from"]): WorksheetState => worksheetState({
     id: 90,
     title: "改過的學習單",
     filename: "x",
-    lesson: null,
-    class_id: null,
     generated: true,
     levels: ["standard"],
     version_no: 1,
@@ -457,16 +453,9 @@ describe("社群: 改編自", () => {
       paragraphs: [{ id: "p1", text: "x" }],
       source: { kind: "pasted", lesson_id: null, material_version_no: null, note: "" },
     },
-    settings: emptySettings(),
-    suggested: emptySettings(),
-    brief: emptyBrief(),
     versions_count: 1,
     saved_at: "2026-11-24T08:00:00Z",
-    content: { objectives: [], show_objectives: false, levels: ["standard"], chosen: null, notices: [], blocks: [] },
-    jobs: [],
-    running: false,
-    undoable: [],
-    sop_sync: { linked: false, changes: 0 },
+    content: worksheetContent([], { show_objectives: false, levels: ["standard"] }),
     remixed_from: remixed,
   });
 

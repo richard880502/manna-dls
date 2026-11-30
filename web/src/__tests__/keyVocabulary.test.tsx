@@ -8,7 +8,8 @@ import type { WorksheetContent, WorksheetState, WsBlock, WsScaffold, WsSheet, Ws
 import { SheetPreview } from "../components/prep/SheetPreview";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { autosaveConfig } from "../lib/useAutosave";
-import { bankWithText, emptyBrief, emptySettings, parseWordList, vocabMeaning } from "../lib/worksheet";
+import { bankWithText, parseWordList, vocabMeaning } from "../lib/worksheet";
+import { worksheetContent, worksheetState, wsBlock, wsSheet } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, signIn, type MockCall } from "../test/mockApi";
 import { openBarPopover } from "../test/menus";
 
@@ -28,11 +29,9 @@ const word = (w: string, extra: Partial<WsSheetWord> = {}): WsSheetWord => ({
   ...extra,
 });
 
-const sheetWith = (vocabulary: WsSheetWord[], end_words?: WsSheetWord[]): WsSheet => ({
+const sheetWith = (vocabulary: WsSheetWord[], end_words?: WsSheetWord[]): WsSheet => wsSheet("student", {
   title: "The Umbrella Stand",
   level: "standard",
-  audience: "student",
-  objectives: [],
   blocks: [
     {
       id: "w",
@@ -109,23 +108,7 @@ describe("Key Vocabulary on the sheet", () => {
 
 const WS = "/api/worksheets/11";
 
-const block = (id: string, extra: Partial<WsBlock>): WsBlock => ({
-  id,
-  kind: "activity",
-  enabled: true,
-  title: "",
-  instructions: "",
-  paragraph_ids: [],
-  info_function: null,
-  student_tasks: [],
-  objective_ids: [],
-  vocabulary: [],
-  items: [],
-  scaffolds: [],
-  teacher_notes: "",
-  origin: "ai",
-  message: null,
-  sop_block_id: null,
+const block = (id: string, extra: Partial<WsBlock>): WsBlock => wsBlock(id, {
   ...extra,
 });
 
@@ -153,42 +136,26 @@ const bankScaffold = (extra: Partial<WsScaffold> = {}): WsScaffold => ({
   ...extra,
 });
 
-const contentOf = (b: WsBlock, extra: Partial<WorksheetContent> = {}): WorksheetContent => ({
-  objectives: [],
+const contentOf = (b: WsBlock, extra: Partial<WorksheetContent> = {}): WorksheetContent => worksheetContent([b], {
   show_objectives: false,
   levels: ["standard"],
-  chosen: null,
-  notices: [],
-  blocks: [b],
   ...extra,
 });
 
-const worksheet = (content: WorksheetContent, version_no = 3): WorksheetState => ({
+const worksheet = (content: WorksheetContent, version_no = 3): WorksheetState => worksheetState({
   id: 11,
   title: "The Umbrella Stand",
   filename: "The Umbrella Stand_學習單",
-  lesson: null,
-  class_id: null,
   generated: true,
   levels: ["standard"],
   version_no,
-  created_at: "2026-11-15T08:00:00Z",
-  updated_at: "2026-11-15T08:00:00Z",
   material: {
     title: "The Umbrella Stand",
     paragraphs: [{ id: "p1", text: "Mrs. Lin put an umbrella stand outside her shop." }],
     source: { kind: "library", lesson_id: null, material_version_no: null, note: "", material_id: 5 },
   },
-  settings: emptySettings(),
-  suggested: emptySettings(),
-  brief: emptyBrief(),
   versions_count: 3,
-  saved_at: "2026-11-15T08:00:00Z",
   content,
-  jobs: [],
-  running: false,
-  undoable: [],
-  sop_sync: { linked: false, changes: 0 },
   prep_session_id: 7,
 });
 

@@ -17,7 +17,7 @@ import type {
   WsVocabSuggestions,
 } from "../api/types";
 import { autosaveConfig } from "../lib/useAutosave";
-import { emptyBrief, emptySettings } from "../lib/worksheet";
+import { worksheetContent, worksheetState, wsBlock, wsItem } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
 
 beforeEach(() => {
@@ -26,74 +26,36 @@ beforeEach(() => {
 });
 const WS = "/api/worksheets/11";
 
-const item = (id: string, prompt: string): WsItem => ({
-  id,
+const item = (id: string, prompt: string): WsItem => wsItem(id, prompt, {
   answer_format: "簡答題",
-  prompt,
-  options: [],
-  answer: "",
-  evidence: "",
-  purpose: null,
   levels: ["basic", "standard"],
-  origin: "ai",
 });
 
-const block = (id: string, extra: Partial<WsBlock>): WsBlock => ({
-  id,
-  kind: "activity",
-  enabled: true,
+const block = (id: string, extra: Partial<WsBlock>): WsBlock => wsBlock(id, {
   title: "Part A",
-  instructions: "",
-  paragraph_ids: [],
-  info_function: null,
-  student_tasks: [],
-  objective_ids: [],
-  vocabulary: [],
-  items: [],
-  scaffolds: [],
-  teacher_notes: "",
-  origin: "ai",
-  message: null,
-  sop_block_id: null,
   ...extra,
 });
 
-const content = (extra: Partial<WsBlock> = {}): WorksheetContent => ({
-  objectives: [],
-  show_objectives: false,
-  levels: ["basic", "standard"],
-  chosen: null,
-  notices: [],
-  blocks: [block("b1", { items: [item("i1", "Why did the family abandon their enormous house?")], ...extra })],
-});
+const content = (extra: Partial<WsBlock> = {}): WorksheetContent =>
+  worksheetContent([
+    block("b1", { items: [item("i1", "Why did the family abandon their enormous house?")], ...extra }),
+  ], { show_objectives: false, levels: ["basic", "standard"] });
 
 const worksheet = (overrides: Partial<WorksheetState> = {}): WorksheetState =>
-  ({
+  worksheetState({
     id: 11,
     title: "The Farm",
     filename: "The Farm_學習單",
-    lesson: null,
-    class_id: null,
     generated: true,
     levels: ["basic", "standard"],
     version_no: 3,
-    created_at: "2026-11-15T08:00:00Z",
-    updated_at: "2026-11-15T08:00:00Z",
     material: {
       title: "The Farm",
       paragraphs: [{ id: "p1", text: "The family decided to abandon the old farm." }],
       source: { kind: "pasted", lesson_id: null, material_version_no: null, note: "" },
     },
-    settings: emptySettings(),
-    suggested: emptySettings(),
-    brief: emptyBrief(),
     versions_count: 3,
-    saved_at: "2026-11-15T08:00:00Z",
     content: content(),
-    jobs: [],
-    running: false,
-    undoable: [],
-    sop_sync: { linked: false, changes: 0 },
     ...overrides,
   }) as WorksheetState;
 

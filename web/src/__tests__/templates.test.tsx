@@ -20,7 +20,8 @@ import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { UPLOAD_WARNING } from "../lib/materials";
 import { templateConfig } from "../lib/templates";
 import { autosaveConfig } from "../lib/useAutosave";
-import { emptyBrief, emptySettings, emptyWorksheetContent } from "../lib/worksheet";
+import { emptySettings } from "../lib/worksheet";
+import { worksheetContent, worksheetState, wsBlock } from "../test/fixtures/worksheet";
 import {
   baseRoutes,
   mockApi,
@@ -718,35 +719,22 @@ describe("/templates/:id", () => {
 const P1 = "Mrs. Lin put an umbrella stand outside her shop.";
 
 function wsState(overrides: Partial<WorksheetState> = {}): WorksheetState {
-  return {
+  return worksheetState({
     id: 5,
     title: "The Umbrella Stand",
     filename: "The Umbrella Stand_學習單",
-    lesson: null,
-    class_id: null,
     generated: false,
     levels: [],
     version_no: 1,
-    created_at: "2026-11-15T08:00:00Z",
-    updated_at: "2026-11-15T08:00:00Z",
     material: {
       title: "The Umbrella Stand",
       paragraphs: [{ id: "p1", text: P1 }],
       source: { kind: "pasted", lesson_id: null, material_version_no: null, note: "" },
     },
-    settings: emptySettings(),
-    suggested: emptySettings(),
-    brief: emptyBrief(),
     versions_count: 1,
-    saved_at: "2026-11-15T08:00:00Z",
-    content: emptyWorksheetContent(),
-    jobs: [],
-    running: false,
-    undoable: [],
-    sop_sync: { linked: false, changes: 0 },
     template: null,
     ...overrides,
-  };
+  });
 }
 
 const readyAndNot = {
@@ -849,41 +837,23 @@ describe("學習單設定: 照我的版型", () => {
   });
 
   it("a block that needs the teacher's own material says so plainly", async () => {
-    const block = (id: string, extra: Partial<WsBlock>): WsBlock => ({
-      id,
-      kind: "activity",
-      enabled: true,
-      title: "",
-      instructions: "",
-      paragraph_ids: [],
-      info_function: null,
-      student_tasks: [],
-      objective_ids: [],
-      vocabulary: [],
-      items: [],
-      scaffolds: [],
-      teacher_notes: "",
-      origin: "ai",
-      message: null,
-      sop_block_id: null,
+    const block = (id: string, extra: Partial<WsBlock>): WsBlock => wsBlock(id, {
       ...extra,
     });
     const generated = withTemplate(
       wsState({
         generated: true,
         levels: ["standard"],
-        content: {
-          ...emptyWorksheetContent(),
+        content: worksheetContent([
+          block("b1", { title: "Paragraph 1: Find", instructions: "Answer." }),
+          block("b2", {
+            title: "Video talk",
+            instructions: "Watch the video.",
+            message: "這一區需要你提供素材（例如影片或另一篇文章），Manna 不會自己編造。",
+          }),
+        ], {
           levels: ["standard"],
-          blocks: [
-            block("b1", { title: "Paragraph 1: Find", instructions: "Answer." }),
-            block("b2", {
-              title: "Video talk",
-              instructions: "Watch the video.",
-              message: "這一區需要你提供素材（例如影片或另一篇文章），Manna 不會自己編造。",
-            }),
-          ],
-        },
+        }),
       }),
     );
     mockApi({ ...baseRoutes(), [`GET ${TEMPLATES}`]: readyAndNot, [`GET ${WS}`]: generated });
