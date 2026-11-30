@@ -274,15 +274,15 @@ where
                     let report = base_checks::report(&results);
                     match output {
                         Some(output) if passed || attempt_no == 2 => {
-                            finish_output(db, &a, resp, "shown", report, Vec::new()).await?;
+                            finish_output(db, &a, resp, "shown", report).await?;
                             return Ok(Called::Shown { output, id: a.id });
                         }
                         Some(output) => {
-                            finish_output(db, &a, resp, "blocked", report, Vec::new()).await?;
+                            finish_output(db, &a, resp, "blocked", report).await?;
                             first = Some((output, a.id));
                         }
                         None => {
-                            finish_output(db, &a, resp, "blocked", report, Vec::new()).await?;
+                            finish_output(db, &a, resp, "blocked", report).await?;
                         }
                     }
                     if problems.is_empty() {
@@ -293,11 +293,11 @@ where
                 }
                 Err(e) => {
                     let report = base_checks::report(&[CheckResult::fail("schema", e.to_string())]);
-                    finish_output(db, &a, resp, "blocked", report, Vec::new()).await?;
+                    finish_output(db, &a, resp, "blocked", report).await?;
                     vec!["上一次的輸出不符合指定的 JSON 格式。".to_string()]
                 }
             },
-            Err(e) => match finish_failure(db, &a, e).await? {
+            Err(e) => match finish_failure(db, a.id, a.latency_ms, e).await? {
                 Failure::Timeout | Failure::Error(_) if first.is_some() => break,
                 Failure::Timeout => {
                     return Ok(Called::Failed {

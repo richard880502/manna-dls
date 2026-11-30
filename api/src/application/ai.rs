@@ -4,9 +4,9 @@
 use serde_json::Value;
 
 pub(crate) use crate::ai::execution::{
-    finish_failure, finish_output, report_with, set_final, Attempt, Failure,
+    finish_failure, finish_output, finish_output_cited, report_with, set_final, Attempt, Failure,
 };
-use crate::ai::pipeline::InteractionMeta;
+use crate::ai::interactions::InteractionMeta;
 use crate::ai::LlmRequest;
 use crate::error::AppResult;
 use crate::AppState;

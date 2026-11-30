@@ -154,11 +154,15 @@ function OpenForm() {
           <div className="draft-review-field">
             <label className="field-label" htmlFor={`${id}-file`}>初稿檔案（.docx 或 .pdf）</label>
             <input id={`${id}-file`} type="file" accept=".docx,.pdf" disabled={busy || uploading}
+              aria-describedby={`${id}-file-hint`}
               onChange={(event) => {
                 const file = event.currentTarget.files?.[0];
                 event.currentTarget.value = "";
                 if (file) void upload(file);
               }} />
+            <p id={`${id}-file-hint`} className="field-hint">
+              會依大題（例如「一、」「Part A」「Warm-up」）分成區塊，表格整張算一塊，送出後可以再調整。初稿最多 16,000 字。
+            </p>
             {uploading && <Loading label="上傳初稿中…" />}
             {source && <p className="meta">{source.filename ?? source.title}</p>}
             {source && ocrPending &&

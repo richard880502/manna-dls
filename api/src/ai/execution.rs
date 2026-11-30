@@ -5,7 +5,9 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 
-use super::pipeline::{self, Finish, InteractionMeta};
+use super::interactions::{
+    self, elapsed_ms, finish_interaction, insert_interaction, Finish, InteractionMeta,
+};
 use super::{
     ActiveAi, ErrorKind, LlmRequest, LlmResponse, ProviderError, Runaway, RUNAWAY_EXCERPT_KEY,
 };
@@ -28,6 +30,7 @@ pub(crate) enum Failure {
     Retryable,
 }
 
+/// Inserts the row of one model call and sends it ([`call_recorded`]).
 pub(crate) async fn attempt(
     db: &PgPool,
     ai: &ActiveAi,
@@ -36,7 +39,7 @@ pub(crate) async fn attempt(
     req: &LlmRequest,
     retry_of: Option<i64>,
 ) -> AppResult<Attempt> {
-    let id = pipeline::insert_interaction(
+    let id = insert_interaction(
         db,
         meta,
         ai.provider_name(),
@@ -46,6 +49,20 @@ pub(crate) async fn attempt(
         retry_of,
     )
     .await?;
+    Ok(call_recorded(db, ai, meta, id, req).await?)
+}
+
+/// Sends the call whose row `id` is already inserted and records what every call's trace
+/// needs: the exact text for research, the latency, and the token usage with the guard's
+/// transport retries (for a failed call too). The caller closes the row from the response
+/// ([`finish_output`], [`finish_failure`]).
+pub(crate) async fn call_recorded(
+    db: &PgPool,
+    ai: &ActiveAi,
+    meta: &InteractionMeta,
+    id: i64,
+    req: &LlmRequest,
+) -> sqlx::Result<Attempt> {
     crate::research::payload::text(db, meta, id, &req.system, &req.user).await?;
     if ai.kind == AiProviderKind::Fake && req.user.contains("FAKE_SLOW") {
         tokio::time::sleep(Duration::from_secs(3)).await;
@@ -56,11 +73,9 @@ pub(crate) async fn attempt(
     }
     let start = Instant::now();
     let (response, retries) = ai.complete_counted(req).await;
-    let latency_ms = i32::try_from(start.elapsed().as_millis()).unwrap_or(i32::MAX);
-    match &response {
-        Ok(resp) => pipeline::record_usage_counted(db, id, resp.usage, retries).await?,
-        Err(_) => pipeline::record_usage_counted(db, id, None, retries).await?,
-    }
+    let latency_ms = elapsed_ms(start);
+    let usage = response.as_ref().ok().and_then(|r| r.usage);
+    interactions::record_usage_counted(db, id, usage, retries).await?;
     Ok(Attempt {
         id,
         latency_ms,
@@ -75,9 +90,20 @@ pub(crate) async fn finish_output(
     resp: &LlmResponse,
     status: &str,
     report: Value,
+) -> sqlx::Result<()> {
+    finish_output_cited(db, a, resp, status, report, Vec::new()).await
+}
+
+/// [`finish_output`] for an output that cites knowledge items (`ai_interactions.citations`).
+pub(crate) async fn finish_output_cited(
+    db: &PgPool,
+    a: &Attempt,
+    resp: &LlmResponse,
+    status: &str,
+    report: Value,
     citations: Vec<String>,
 ) -> sqlx::Result<()> {
-    pipeline::finish_interaction(
+    finish_interaction(
         db,
         a.id,
         Finish {
@@ -93,10 +119,12 @@ pub(crate) async fn finish_output(
     .await
 }
 
-/// Records a call that did not return JSON and says what kind of failure it was.
+/// Records a call (row `id`, sent in `latency_ms`) that did not return JSON and says what kind
+/// of failure it was.
 pub(crate) async fn finish_failure(
     db: &PgPool,
-    a: &Attempt,
+    id: i64,
+    latency_ms: i32,
     error: &ProviderError,
 ) -> sqlx::Result<Failure> {
     // What a runaway wrote is kept (shortened) so it can be looked at later; it is model output,
@@ -146,11 +174,11 @@ pub(crate) async fn finish_failure(
         ),
     };
     if matches!(kind, Failure::Error(_)) {
-        tracing::warn!(interaction_id = a.id, error = %error, "AI provider error");
+        tracing::warn!(interaction_id = id, error = %error, "AI provider error");
     }
-    pipeline::finish_interaction(
+    finish_interaction(
         db,
-        a.id,
+        id,
         Finish {
             status,
             output,
@@ -158,7 +186,7 @@ pub(crate) async fn finish_failure(
             check_results: check.map(|c| checks::report(&[c])),
             model_version: None,
             error_detail: detail,
-            latency_ms: a.latency_ms,
+            latency_ms,
         },
     )
     .await?;

@@ -1418,25 +1418,18 @@ pub async fn suggest(
                             ]
                         };
                         let status = if new > 0 { "shown" } else { "blocked" };
-                        finish_output(
-                            &state.db,
-                            &a,
-                            resp,
-                            status,
-                            base_checks::report(&results),
-                            Vec::new(),
-                        )
-                        .await?;
+                        finish_output(&state.db, &a, resp, status, base_checks::report(&results))
+                            .await?;
                         problems
                     }
                     Err(e) => {
                         let report = base_checks::report(&[CheckResult::fail("schema", e)]);
-                        finish_output(&state.db, &a, resp, "blocked", report, Vec::new()).await?;
+                        finish_output(&state.db, &a, resp, "blocked", report).await?;
                         vec!["上一次的輸出不符合指定的 JSON 格式。".to_string()]
                     }
                 }
             }
-            Err(e) => match finish_failure(&state.db, &a, e).await? {
+            Err(e) => match finish_failure(&state.db, a.id, a.latency_ms, e).await? {
                 Failure::Timeout => {
                     failure = Some("timeout");
                     break;

@@ -32,6 +32,20 @@ impl CheckResult {
         Self::new(name, false, Some(detail.into()))
     }
 
+    /// Passed when `ok`; otherwise failed with the detail `detail` writes (only then).
+    pub fn check(name: &'static str, ok: bool, detail: impl FnOnce() -> String) -> Self {
+        if ok {
+            Self::pass(name)
+        } else {
+            Self::fail(name, detail())
+        }
+    }
+
+    /// Passed when nothing is listed; otherwise failed with the problems joined by 「；」.
+    pub fn from_problems(name: &'static str, problems: &[String]) -> Self {
+        Self::check(name, problems.is_empty(), || problems.join("；"))
+    }
+
     /// Passed because the code fixed what was wrong; `detail` says what it changed.
     pub fn repaired(name: &'static str, detail: impl Into<String>) -> Self {
         Self::new(name, true, Some(detail.into()))
@@ -48,6 +62,25 @@ impl CheckResult {
     fn at(mut self, i: usize) -> Self {
         self.item_index = Some(i);
         self
+    }
+}
+
+/// What a validator made of one model output: the output with everything that failed taken
+/// out, every check it ran, what to tell the model in the repair call and what the code fixed.
+/// Shared by the worksheet steps and the checked calls of `application::generation`.
+pub struct Eval<T> {
+    /// The output with everything that failed taken out; `None` when nothing usable is left.
+    pub output: Option<T>,
+    pub results: Vec<CheckResult>,
+    /// What to tell the model in the repair call.
+    pub problems: Vec<String>,
+    /// What the code changed in `output` (logged in `check_results.repairs`).
+    pub repairs: Vec<String>,
+}
+
+impl<T> Eval<T> {
+    pub fn needs_repair(&self) -> bool {
+        self.results.iter().any(|r| !r.passed)
     }
 }
 
@@ -410,6 +443,23 @@ pub fn check_material_focuses(out: &MaterialFocusesOutput, material: &str) -> Ve
 mod tests {
     use super::*;
     use crate::ai::schemas::{IcapLevel, MaterialCandidate, PlanSuggestion};
+
+    #[test]
+    fn a_check_writes_its_detail_only_when_it_fails() {
+        assert_eq!(
+            CheckResult::check("x", true, || unreachable!()),
+            CheckResult::pass("x")
+        );
+        assert_eq!(
+            CheckResult::check("x", false, || "why".into()),
+            CheckResult::fail("x", "why")
+        );
+        assert_eq!(CheckResult::from_problems("y", &[]), CheckResult::pass("y"));
+        assert_eq!(
+            CheckResult::from_problems("y", &["P1".into(), "P3".into()]),
+            CheckResult::fail("y", "P1；P3")
+        );
+    }
 
     fn core(level: u8, text: &str) -> CoreAssistOutput {
         CoreAssistOutput {
