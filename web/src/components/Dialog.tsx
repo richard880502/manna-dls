@@ -68,6 +68,7 @@ export function Dialog({
   onEscape,
   size = "normal",
   initialFocus,
+  describedBy,
   role = "dialog",
   busy: busyProp = false,
   dirty: dirtyProp = false,
@@ -84,6 +85,7 @@ export function Dialog({
   size?: "normal" | "large";
   /** What takes focus when the dialog opens (a selector); by default the first field or button. */
   initialFocus?: string;
+  describedBy?: string;
   /** `alertdialog` for a confirmation that cannot be undone. */
   role?: "dialog" | "alertdialog";
   /** Same as a form's useDialogGuard, for a dialog whose state lives in its opener. */
@@ -135,7 +137,9 @@ export function Dialog({
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const first =
       (focusFirst.current ? ref.current?.querySelector<HTMLElement>(focusFirst.current) : null) ??
-      ref.current?.querySelector<HTMLElement>("input, textarea, select, button:not(.dialog-close)");
+      ref.current?.querySelector<HTMLElement>(
+        "input:not(:disabled), textarea:not(:disabled), select:not(:disabled), button:not(.dialog-close):not(:disabled)",
+      );
     (first ?? ref.current)?.focus();
     return () => {
       const back = returnFocus?.() ?? before;
@@ -200,6 +204,7 @@ export function Dialog({
         role={role}
         aria-modal="true"
         aria-labelledby={`${ids}-title`}
+        aria-describedby={describedBy}
         aria-busy={busy || undefined}
         ref={ref}
         tabIndex={-1}

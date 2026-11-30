@@ -238,9 +238,14 @@ describe("the conversation shows attached pictures", () => {
     expect(screen.getByRole("img", { name: "附上的圖片 2" })).toHaveAttribute("src", "blob:prep-6");
     await user.click(first);
     const dialog = screen.getByRole("dialog", { name: "附上的圖片" });
-    expect(within(dialog).getByRole("button", { name: "關閉" })).toBeInTheDocument();
+    expect(dialog.parentElement?.parentElement).toBe(document.body);
+    const close = within(dialog).getByRole("button", { name: "關閉" });
+    expect(close).toHaveFocus();
+    await user.tab();
+    expect(close).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "看大圖 1" })).toHaveFocus();
     await user.click(first);
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "關閉" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
