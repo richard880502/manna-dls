@@ -365,7 +365,7 @@ describe("the 備課對話 worksheet pane", () => {
   });
 
   it("asks for pictures still being made, then shows them; 重畫 works here too", async () => {
-    let polls = 0;
+    let pictureReady = false;
     const queued = images(initialImages().slots.map((s) => (s.slot_id === "b1-p1" ? { ...s, status: "queued", image_id: null } : s)));
     const done = initialImages();
     const api = mockApi({
@@ -374,7 +374,7 @@ describe("the 備課對話 worksheet pane", () => {
       "GET /api/worksheets/11": prepWorksheet(queued),
       "GET /api/worksheets/11/comments": [],
       "GET /api/worksheets/11/proposals": [],
-      "GET /api/worksheets/11/images": () => (++polls < 2 ? queued : done),
+      "GET /api/worksheets/11/images": () => (pictureReady ? done : queued),
       "POST /api/worksheets/11/image-slots/b2-p2/regenerate": images(
         initialImages().slots.map((s) => (s.slot_id === "b2-p2" ? { ...s, status: "queued", message: null } : s)),
       ),
@@ -384,6 +384,7 @@ describe("the 備課對話 worksheet pane", () => {
     renderApp("/prep/7");
     const preview = await screen.findByRole("article", { name: "一般版 學生版" });
     expect(await within(preview).findByText("Manna 正在畫這張圖…")).toBeInTheDocument();
+    pictureReady = true;
     await waitFor(() =>
       expect(within(preview).getByRole("img", { name: "A girl with an umbrella outside a shop" })).toHaveAttribute(
         "src",
