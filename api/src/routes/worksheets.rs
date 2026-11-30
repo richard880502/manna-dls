@@ -931,7 +931,7 @@ pub async fn check_vocabulary(
     if !(1..=6).contains(&target) {
         return Err(AppError::bad_request("target_level 需為 1 到 6。"));
     }
-    let check = vocab::run(&state.db, &ws, level, target as u8).await?;
+    let check = vocab::run(&state, &ws, level, target as u8).await?;
     log_usage(
         &state.db,
         teacher.id(),

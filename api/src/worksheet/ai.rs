@@ -708,7 +708,7 @@ struct Run {
     candidates: Vec<Candidate>,
     hard_share: Option<f64>,
     /// The word list, for the levels of the task words (SIOP V2).
-    lexicon: Option<vocabulary::Lexicon>,
+    lexicon: Option<Arc<vocabulary::Lexicon>>,
     /// Annotations of the material the teacher marked 「提供給 AI」, as prompt text ("" if none).
     ai_notes: String,
     ai_notes_count: usize,
@@ -760,12 +760,10 @@ impl Run {
             .enumerate()
             .map(|(i, o)| (format!("O{}", i + 1), o.clone()))
             .collect();
-        let lexicon = vocabulary::load_lexicon(&state.db, None)
-            .await?
-            .filter(|l| !l.is_empty());
+        let lexicon = crate::vocabulary::active(state).await?;
         let (candidates, hard_share) = key_word_candidates(
             &paragraphs,
-            lexicon.as_ref(),
+            lexicon.as_deref(),
             &input.worksheet.brief.vocabulary,
         );
         let notes = match input.worksheet.material.source.material_id {
@@ -2278,7 +2276,7 @@ async fn generate(run: &Run, jobs: &HashMap<&'static str, i64>) -> AppResult<()>
 
     let mut content = content_from_latest(run, blocks, chosen, levels, notices).await?;
     // V2: the words of the instructions, with Chinese hints, in the vocabulary section.
-    super::task_words::refresh(&mut content, run.lexicon.as_ref());
+    super::task_words::refresh(&mut content, run.lexicon.as_deref());
     content.normalise().map_err(|e| {
         AppError::Internal(anyhow::anyhow!(
             "assembled worksheet failed validation: {e}"
@@ -2570,7 +2568,7 @@ async fn fill_word_banks(
         worksheet_id,
         lesson_id,
         content,
-        run.lexicon.as_ref(),
+        run.lexicon.as_deref(),
         scope,
     )
     .await
@@ -2773,7 +2771,7 @@ async fn replace_block(
     let previous = std::mem::replace(slot, block);
     next.notices.extend(notices);
     // V2: the task words follow the instructions as they are now (the 完整學習單 only).
-    super::task_words::refresh(&mut next, run.lexicon.as_ref());
+    super::task_words::refresh(&mut next, run.lexicon.as_deref());
     next.normalise().map_err(|e| {
         AppError::Internal(anyhow::anyhow!("regenerated block failed validation: {e}"))
     })?;

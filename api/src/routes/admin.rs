@@ -1295,6 +1295,8 @@ pub async fn import_vocabulary(
     )
     .await?;
     tx.commit().await?;
+    // The only writer of the list: the next read sees the import.
+    state.lexicon.clear();
     Ok(import_response(
         rows.len(),
         counts,

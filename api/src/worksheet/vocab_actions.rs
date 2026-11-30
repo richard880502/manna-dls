@@ -1182,9 +1182,7 @@ pub async fn suggest(
     }
     let bases: Vec<String> = chosen.iter().map(|w| w.base.clone()).collect();
     let target = check.target_level.clamp(1, 6) as u8;
-    let lex = vocab::lexicon(&state.db).await?.ok_or_else(|| {
-        AppError::Conflict("系統尚未匯入大考中心參考詞彙表，無法分析詞彙級別。".to_string())
-    })?;
+    let lex = vocab::require_lexicon(state).await?;
     let places = if action == ACTION_REPLACE {
         let latest = store::latest(&state.db, ws.id).await?;
         let places = collect_places(
@@ -1615,22 +1613,25 @@ struct Decision {
 }
 
 /// The suggestion call `id` of this teacher: its module and output.
-async fn interaction(
+async fn interactions(
     state: &AppState,
     teacher_id: i64,
-    id: i64,
-) -> AppResult<Option<(String, Value)>> {
-    let row: Option<(String, Option<Value>)> = sqlx::query_as(
-        "SELECT module, output FROM ai_interactions
-          WHERE id = $1 AND teacher_id = $2 AND module IN ($3, $4)",
+    ids: &[i64],
+) -> AppResult<HashMap<i64, (String, Value)>> {
+    let rows: Vec<(i64, String, Option<Value>)> = sqlx::query_as(
+        "SELECT id, module, output FROM ai_interactions
+          WHERE id = ANY($1) AND teacher_id = $2 AND module IN ($3, $4)",
     )
-    .bind(id)
+    .bind(ids)
     .bind(teacher_id)
     .bind(KEY_GLOSS)
     .bind(KEY_REPLACE)
-    .fetch_optional(&state.db)
+    .fetch_all(&state.db)
     .await?;
-    Ok(row.map(|(m, o)| (m, o.unwrap_or(Value::Null))))
+    Ok(rows
+        .into_iter()
+        .map(|(id, m, o)| (id, (m, o.unwrap_or(Value::Null))))
+        .collect())
 }
 
 /// What the teacher did with a word a call suggested something for (`teacher_decisions`):
@@ -1721,9 +1722,7 @@ pub async fn apply(
     if req.words.len() > check.words.len() || req.rewrites.len() > MAX_PLACES * 5 {
         return Err(AppError::bad_request("要處理的字太多了。"));
     }
-    let lex = vocab::lexicon(db).await?.ok_or_else(|| {
-        AppError::Conflict("系統尚未匯入大考中心參考詞彙表，無法分析詞彙級別。".to_string())
-    })?;
+    let lex = vocab::require_lexicon(state).await?;
     let target = check.target_level.clamp(1, 6) as u8;
     let level = check.level;
     let latest = store::latest(db, ws.id).await?;
@@ -1841,13 +1840,20 @@ pub async fn apply(
     let mut handled = Vec::new();
     let mut decisions: Vec<Decision> = Vec::new();
     let mut research: Vec<Value> = Vec::new();
+    // The calls the words come from (usually one or two for all of them), read once.
+    let ids: Vec<i64> = choices
+        .iter()
+        .filter_map(|(c, _)| c.interaction_id)
+        .collect();
+    let suggestions = interactions(state, teacher_id, &ids).await?;
     for (choice, word) in &choices {
         let base = choice.base.clone();
         let suggestion = match choice.interaction_id {
             Some(id) => Some((
                 id,
-                interaction(state, teacher_id, id)
-                    .await?
+                suggestions
+                    .get(&id)
+                    .cloned()
                     .ok_or_else(|| AppError::not_found("找不到這筆 AI 建議。"))?,
             )),
             None => None,
@@ -2019,7 +2025,7 @@ pub async fn apply(
         .await?;
         tx.commit().await?;
     }
-    let check = vocab::run_with(db, ws, level, target, &left, &handled).await?;
+    let check = vocab::run_with(state, ws, level, target, &left, &handled).await?;
     Ok(Applied {
         version_no,
         glossed,

@@ -13,6 +13,7 @@
 //! teacher chose to leave it (kept from one check of the version to the next).
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -25,6 +26,7 @@ use super::store::{self, Worksheet};
 use super::{Audience, Content, Level};
 use crate::error::{AppError, AppResult};
 use crate::vocabulary::{self, Analysis, Lexicon};
+use crate::AppState;
 
 /// Most words a check remembers as 不處理.
 pub const MAX_KEPT: usize = 200;
@@ -53,10 +55,13 @@ pub fn relookup_levels(content: &mut Content, lexicon: Option<&Lexicon>) {
     super::key_vocab::bank_pos_from_list(content, lexicon);
 }
 
-pub async fn lexicon(db: &PgPool) -> sqlx::Result<Option<Lexicon>> {
-    Ok(vocabulary::load_lexicon(db, None)
+pub const MSG_NO_LEXICON: &str = "系統尚未匯入大考中心參考詞彙表，無法分析詞彙級別。";
+
+/// The active list, or 409 when none is imported.
+pub async fn require_lexicon(state: &AppState) -> AppResult<Arc<Lexicon>> {
+    vocabulary::active(state)
         .await?
-        .filter(|l| !l.is_empty()))
+        .ok_or_else(|| AppError::Conflict(MSG_NO_LEXICON.to_string()))
 }
 
 /// What the check suggests doing with a word above the target level.
@@ -327,23 +332,24 @@ async fn kept_words(db: &PgPool, worksheet_id: i64, level: Level) -> sqlx::Resul
 
 /// Analyses the student version of `level` as it is now and stores the result.
 pub async fn run(
-    db: &PgPool,
+    state: &AppState,
     worksheet: &Worksheet,
     level: Level,
     target_level: u8,
 ) -> AppResult<VocabCheck> {
-    run_with(db, worksheet, level, target_level, &[], &[]).await
+    run_with(state, worksheet, level, target_level, &[], &[]).await
 }
 
 /// [`run`], with words the teacher has just chosen to leave (`keep`) or to handle (`unkeep`).
 pub async fn run_with(
-    db: &PgPool,
+    state: &AppState,
     worksheet: &Worksheet,
     level: Level,
     target_level: u8,
     keep: &[String],
     unkeep: &[String],
 ) -> AppResult<VocabCheck> {
+    let db = &state.db;
     let latest = store::latest(db, worksheet.id).await?;
     if !latest.content.levels.contains(&level) {
         return Err(AppError::bad_request(format!(
@@ -351,9 +357,7 @@ pub async fn run_with(
             level.label()
         )));
     }
-    let lexicon = lexicon(db).await?.ok_or_else(|| {
-        AppError::Conflict("系統尚未匯入大考中心參考詞彙表，無法分析詞彙級別。".to_string())
-    })?;
+    let lexicon = require_lexicon(state).await?;
     let sheet = project(&worksheet.title, &latest.content, level, Audience::Student);
     let units = text_units(&sheet);
     let text = units

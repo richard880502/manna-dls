@@ -845,9 +845,7 @@ async fn run(state: &AppState, job: Job) -> AppResult<()> {
             format!("p{proposal_id}")
         }
     };
-    let lexicon = crate::vocabulary::load_lexicon(db, None)
-        .await?
-        .filter(|l| !l.is_empty());
+    let lexicon = crate::vocabulary::active(state).await?;
     let mctx = MergeCtx {
         old: &block,
         scope: &scope,
@@ -858,7 +856,7 @@ async fn run(state: &AppState, job: Job) -> AppResult<()> {
         new_prefix: &prefix,
         printed: &printed,
         max_items: max,
-        lexicon: lexicon.as_ref(),
+        lexicon: lexicon.as_deref(),
         paragraphs: &material.paragraphs,
     };
     let name_of = |_: &str| None::<String>;
