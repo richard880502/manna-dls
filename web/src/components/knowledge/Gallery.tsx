@@ -8,7 +8,6 @@ import { TagList } from "../library/Cards";
 import { cardTitle, fileTypeLabel, materialCardMeta } from "../library/labels";
 import { Dialog } from "../Dialog";
 import { MaterialContent } from "../material/MaterialViewer";
-import "./knowledge.css";
 import { MetaList } from "../MetaList";
 
 /** Uploaded PDFs and images have a preview image (docs/API.md「知識庫：教材牆與預覽圖」). */

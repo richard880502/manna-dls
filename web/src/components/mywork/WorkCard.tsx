@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { api } from "../../api/client";
-import "./mywork.css";
 
 /** What a card needs to draw itself (the page turns a session or a worksheet into this). */
 export interface WorkCardData {

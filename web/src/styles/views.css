@@ -1,6 +1,6 @@
 /* Views (docs/DESIGN_OVERHAUL.md): what the overhauled pages are built from. Sections are parted by
  * space and hairlines, never by a box; lists are ruled rows; each view has one filled action.
- * Loaded last, so it also takes the frame off the panels older screens still use. */
+ * Shared view styles load before feature-specific styles. */
 
 /* ================= page head, crumbs, quiet text ================= */
 .crumbs {

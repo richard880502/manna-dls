@@ -23,7 +23,6 @@ import { ocrFailed, ocrOpen } from "../lib/ocr";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useWorksheetActivity } from "../lib/useWorksheetActivity";
 import { formatDateTime } from "../lib/worksheet";
-import "../styles/draftReview.css";
 
 function OpenForm() {
   useWorksheetActivity();
