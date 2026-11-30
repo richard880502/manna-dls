@@ -1,3 +1,4 @@
+import { usePoll } from "../../lib/usePoll";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, errorMessage } from "../../api/client";
 import type {
@@ -287,52 +288,26 @@ export function useWorksheet(id: number): WorksheetController {
 
   // Pictures being made (after a generation or a 重畫): ask for them until none is open.
   const picturesOpen = !(state?.running ?? false) && anyOpen(state?.images);
-  useEffect(() => {
-    if (!picturesOpen) return;
-    let stopped = false;
-    const timer = setInterval(() => {
-      void api
-        .worksheetImages(id)
-        .then((images) => {
-          if (!stopped) setImages(images);
-        })
-        .catch(() => undefined);
-    }, worksheetConfig.pollMs);
-    return () => {
-      stopped = true;
-      clearInterval(timer);
-    };
-  }, [picturesOpen, id, setImages]);
+  usePoll(picturesOpen, async (signal) => {
+    const images = await api.worksheetImages(id);
+    if (!signal.aborted) setImages(images);
+  }, () => worksheetConfig.pollMs, { scope: id });
 
   // Poll while steps are queued or running; when they end, take the assembled worksheet. After the
   // text, the run's progress may still be open (its pictures): follow it until it ends.
   const running = state?.running ?? false;
   const progressOpen = state?.progress?.status === "running";
-  useEffect(() => {
-    if (!running && !progressOpen) return;
-    let stopped = false;
-    const timer = setInterval(() => {
-      void (async () => {
-        try {
-          const jobs = await api.worksheetJobs(id);
-          if (stopped) return;
-          const now = stateRef.current;
-          if (jobs.running || (now && !now.running)) {
-            if (now) put({ ...now, jobs: jobs.jobs, progress: jobs.progress ?? null });
-            return;
-          }
-          const next = await api.getWorksheet(id);
-          if (!stopped) put(next);
-        } catch {
-          // A missed poll is not a failure; the next one tries again.
-        }
-      })();
-    }, worksheetConfig.pollMs);
-    return () => {
-      stopped = true;
-      clearInterval(timer);
-    };
-  }, [running, progressOpen, id, put]);
+  usePoll(running || progressOpen, async (signal) => {
+    const jobs = await api.worksheetJobs(id);
+    if (signal.aborted) return;
+    const now = stateRef.current;
+    if (jobs.running || (now && !now.running)) {
+      if (now) put({ ...now, jobs: jobs.jobs, progress: jobs.progress ?? null });
+      return;
+    }
+    const next = await api.getWorksheet(id);
+    if (!signal.aborted) put(next);
+  }, () => worksheetConfig.pollMs, { scope: id });
 
   return {
     status,

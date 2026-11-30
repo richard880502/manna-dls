@@ -3,6 +3,23 @@ import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 import { sopConfig } from "../components/sop/useSop";
 import { autosaveConfig } from "../lib/useAutosave";
+import { adminLibraryConfig } from "../components/adminLibrary/prefill";
+import { memorySuggestionsConfig } from "../components/memory/MemorySuggestions";
+import { draftConfig } from "../components/objectives/ObjectiveDrafts";
+import { worksheetConfig } from "../components/worksheet/useWorksheet";
+import { blockReviseConfig } from "../lib/blockRevise";
+import { ocrConfig } from "../lib/ocr";
+import { prepConfig } from "../lib/prep";
+import { templateConfig } from "../lib/templates";
+import { draftReviewConfig } from "../pages/DraftReviewPage";
+
+const restoreConfigs = [
+  adminLibraryConfig, autosaveConfig, blockReviseConfig, draftConfig, draftReviewConfig,
+  memorySuggestionsConfig, ocrConfig, prepConfig, sopConfig, templateConfig, worksheetConfig,
+].map((config) => {
+  const defaults = structuredClone(config);
+  return () => Object.assign(config, defaults);
+});
 
 // jsdom does not implement scrolling.
 Object.defineProperty(window, "scrollTo", { value: () => undefined, writable: true });
@@ -23,4 +40,5 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  restoreConfigs.forEach((restore) => restore());
 });

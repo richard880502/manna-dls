@@ -38,7 +38,8 @@ use crate::ai::pipeline::{
 };
 use crate::ai::LlmRequest;
 use crate::application::ai::{
-    attempt, finish_failure, finish_output, report_with, set_final, Attempt, Failure,
+    attempt, finish_failure, finish_output, finish_output_cited, report_with, set_final, Attempt,
+    Failure,
 };
 use crate::audit::scaffold_id;
 use crate::checks::{self, CheckResult};
@@ -991,24 +992,16 @@ async fn run_analysis(
                 };
                 let mut results = vec![CheckResult::pass("schema")];
                 results.extend(eval.results.clone());
-                finish_output(db, &a1, resp, status, checks::report(&results), Vec::new()).await?;
+                finish_output(db, &a1, resp, status, checks::report(&results)).await?;
                 first_results = results;
                 first = Some(eval);
             }
             Err(e) => {
                 let results = [CheckResult::fail("schema", e.to_string())];
-                finish_output(
-                    db,
-                    &a1,
-                    resp,
-                    "blocked",
-                    checks::report(&results),
-                    Vec::new(),
-                )
-                .await?;
+                finish_output(db, &a1, resp, "blocked", checks::report(&results)).await?;
             }
         },
-        Err(e) => match finish_failure(db, &a1, e).await? {
+        Err(e) => match finish_failure(db, a1.id, a1.latency_ms, e).await? {
             Failure::Timeout => {
                 return Ok(not_shown::<AnalysisSuggestion>(
                     Outcome::Timeout {
@@ -1097,19 +1090,11 @@ async fn run_analysis(
                 }
                 Err(e) => {
                     let results = [CheckResult::fail("schema", e.to_string())];
-                    finish_output(
-                        db,
-                        &a2,
-                        resp,
-                        "blocked",
-                        checks::report(&results),
-                        Vec::new(),
-                    )
-                    .await?;
+                    finish_output(db, &a2, resp, "blocked", checks::report(&results)).await?;
                 }
             },
             Err(e) => {
-                let failure = finish_failure(db, &a2, e).await?;
+                let failure = finish_failure(db, a2.id, a2.latency_ms, e).await?;
                 last_failure = Some((a2.id, failure));
             }
         }
@@ -1128,15 +1113,7 @@ async fn run_analysis(
         Some((a2, _, results)) => {
             if let Ok(resp) = &a2.response {
                 let status = if usable { "shown" } else { "blocked" };
-                finish_output(
-                    db,
-                    a2,
-                    resp,
-                    status,
-                    report_with(results, repairs),
-                    Vec::new(),
-                )
-                .await?;
+                finish_output(db, a2, resp, status, report_with(results, repairs)).await?;
             }
             a2.id
         }
@@ -1150,12 +1127,7 @@ async fn run_analysis(
     };
     if !usable {
         let outcome = match last_failure {
-            Some((id, Failure::Timeout)) => Outcome::Timeout { interaction_id: id },
-            Some((id, Failure::Error(kind))) => Outcome::Error {
-                interaction_id: id,
-                kind,
-            },
-            Some((id, Failure::Retryable)) => Outcome::Blocked { interaction_id: id },
+            Some((id, failure)) => Outcome::from_failure(id, failure),
             None => Outcome::Blocked {
                 interaction_id: final_id,
             },
@@ -1571,7 +1543,7 @@ async fn run_objectives(
                 };
                 let mut results = vec![CheckResult::pass("schema")];
                 results.extend(eval.results_for(only));
-                finish_output(
+                finish_output_cited(
                     db,
                     &a1,
                     resp,
@@ -1584,18 +1556,10 @@ async fn run_objectives(
             }
             Err(e) => {
                 let results = [CheckResult::fail("schema", e.to_string())];
-                finish_output(
-                    db,
-                    &a1,
-                    resp,
-                    "blocked",
-                    checks::report(&results),
-                    Vec::new(),
-                )
-                .await?;
+                finish_output(db, &a1, resp, "blocked", checks::report(&results)).await?;
             }
         },
-        Err(e) => match finish_failure(db, &a1, e).await? {
+        Err(e) => match finish_failure(db, a1.id, a1.latency_ms, e).await? {
             Failure::Timeout => {
                 return Ok(not_shown::<ObjectivesSuggestion>(
                     Outcome::Timeout {
@@ -1661,19 +1625,11 @@ async fn run_objectives(
                 }
                 Err(e) => {
                     let results = [CheckResult::fail("schema", e.to_string())];
-                    finish_output(
-                        db,
-                        &a2,
-                        resp,
-                        "blocked",
-                        checks::report(&results),
-                        Vec::new(),
-                    )
-                    .await?;
+                    finish_output(db, &a2, resp, "blocked", checks::report(&results)).await?;
                 }
             },
             Err(e) => {
-                let failure = finish_failure(db, &a2, e).await?;
+                let failure = finish_failure(db, a2.id, a2.latency_ms, e).await?;
                 last_failure = Some((a2.id, failure));
             }
         }
@@ -1692,7 +1648,7 @@ async fn run_objectives(
     if let Some((a2, eval, results)) = second {
         if let Ok(resp) = &a2.response {
             let status = if second_usable { "shown" } else { "blocked" };
-            finish_output(
+            finish_output_cited(
                 db,
                 &a2,
                 resp,
@@ -1728,12 +1684,7 @@ async fn run_objectives(
         }
     }
     let outcome = match last_failure {
-        Some((id, Failure::Timeout)) => Outcome::Timeout { interaction_id: id },
-        Some((id, Failure::Error(kind))) => Outcome::Error {
-            interaction_id: id,
-            kind,
-        },
-        Some((id, Failure::Retryable)) => Outcome::Blocked { interaction_id: id },
+        Some((id, failure)) => Outcome::from_failure(id, failure),
         None => Outcome::Blocked {
             interaction_id: a1.id,
         },

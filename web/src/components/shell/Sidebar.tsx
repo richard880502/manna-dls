@@ -1,10 +1,9 @@
-import { useEffect, useState, type ReactNode, type Ref } from "react";
+import { useState, type ReactNode, type Ref } from "react";
 import { Link, useLocation } from "react-router";
-import { api } from "../../api/client";
 import type { PrepSessionSummary } from "../../api/types";
 import { useApp } from "../../context/AppContext";
 import { can } from "../../lib/permissions";
-import { PREP_SESSIONS_CHANGED, sessionTitle } from "../../lib/prep";
+import { sessionTitle } from "../../lib/prep";
 import { Icon, type IconName } from "../Icon";
 
 /** How many of the latest prep sessions the sidebar lists. */
@@ -25,33 +24,6 @@ const inMore = (p: string) =>
   p.startsWith("/lessons") ||
   p === "/record" ||
   p.startsWith("/runs/");
-
-/**
- * The teacher's latest prep sessions. Read again when a prep page opens (one may be new) and
- * when one is deleted (PREP_SESSIONS_CHANGED: 我的作品 deletes without leaving its page).
- */
-function useRecentSessions(pathname: string): PrepSessionSummary[] | null {
-  const [sessions, setSessions] = useState<PrepSessionSummary[] | null>(null);
-  const [changes, setChanges] = useState(0);
-  const key = pathname.startsWith("/prep") ? pathname : "elsewhere";
-  useEffect(() => {
-    const changed = () => setChanges((n) => n + 1);
-    window.addEventListener(PREP_SESSIONS_CHANGED, changed);
-    return () => window.removeEventListener(PREP_SESSIONS_CHANGED, changed);
-  }, []);
-  useEffect(() => {
-    let alive = true;
-    api
-      .listPrepSessions()
-      .then((res) => alive && setSessions(res.sessions.slice(0, RECENT_IN_SIDEBAR)))
-      // The list is a convenience: without it the shell still works.
-      .catch(() => alive && setSessions((s) => s ?? []));
-    return () => {
-      alive = false;
-    };
-  }, [key, changes]);
-  return sessions;
-}
 
 function SideLink({
   to,
@@ -115,6 +87,7 @@ export function Sidebar({
   id,
   ref,
   collapsed,
+  sessions,
   onToggleCollapsed,
   onCloseDrawer,
 }: {
@@ -122,13 +95,13 @@ export function Sidebar({
   ref?: Ref<HTMLDivElement>;
   /** Folded to icons (wide screens only). */
   collapsed: boolean;
+  sessions: PrepSessionSummary[] | null;
   onToggleCollapsed: () => void;
   /** Closes the drawer (narrow screens only). */
   onCloseDrawer: () => void;
 }) {
   const { teacher, logout, communityEnabled } = useApp();
   const { pathname } = useLocation();
-  const sessions = useRecentSessions(pathname);
   const [moreOpen, setMoreOpen] = useState(() => inMore(pathname));
   // Entering a page inside 更多 opens it, so the current page is visible in the list.
   const [seenPath, setSeenPath] = useState(pathname);
@@ -187,7 +160,7 @@ export function Sidebar({
               最近
             </h2>
             <ul className="side-list">
-              {sessions.map((s) => (
+              {sessions.slice(0, RECENT_IN_SIDEBAR).map((s) => (
                 <li key={s.id}>
                   <Link
                     className="side-link is-recent"

@@ -22,6 +22,7 @@ import { ATTACH_LESSON_TEXT } from "../lib/create";
 import { ocrFailed, ocrOpen } from "../lib/ocr";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useWorksheetActivity } from "../lib/useWorksheetActivity";
+import { usePoll } from "../lib/usePoll";
 import { formatDateTime } from "../lib/worksheet";
 import "../styles/draftReview.css";
 
@@ -154,11 +155,15 @@ function OpenForm() {
           <div className="draft-review-field">
             <label className="field-label" htmlFor={`${id}-file`}>初稿檔案（.docx 或 .pdf）</label>
             <input id={`${id}-file`} type="file" accept=".docx,.pdf" disabled={busy || uploading}
+              aria-describedby={`${id}-file-hint`}
               onChange={(event) => {
                 const file = event.currentTarget.files?.[0];
                 event.currentTarget.value = "";
                 if (file) void upload(file);
               }} />
+            <p id={`${id}-file-hint`} className="field-hint">
+              會依大題（例如「一、」「Part A」「Warm-up」）分成區塊，表格整張算一塊，送出後可以再調整。初稿最多 16,000 字。
+            </p>
             {uploading && <Loading label="上傳初稿中…" />}
             {source && <p className="meta">{source.filename ?? source.title}</p>}
             {source && ocrPending &&
@@ -277,6 +282,8 @@ function blockLetter(index: number): string {
 
 type LocalEdit = DraftBlockEdit & { key: number; page: number | null };
 
+export const draftReviewConfig = { pollMs: 1500, retryMs: 3000 };
+
 function Review({ reviewId }: { reviewId: number }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -297,28 +304,36 @@ function Review({ reviewId }: { reviewId: number }) {
   useDocumentTitle(detail?.title ?? DRAFT_REVIEW_TITLE);
   useWorksheetActivity(detail !== null);
 
+  const [loadedSelection, setLoadedSelection] = useState<typeof selection | null>(null);
+  const pollFailed = useRef(false);
   const running = detail?.checks.some((check) => check.status === "running") ?? false;
   useEffect(() => {
     let live = true;
-    let pending = false;
-    let timer: number | undefined;
-    async function getReview() {
-      try {
-        const value = await api.draftReviews.get(reviewId, selection.version, selection.check);
-        if (!live) return;
-        setDetail(value);
-        setLoadError("");
-        pending = value.checks.some((check) => check.status === "running");
-        if (pending) timer = window.setTimeout(() => void getReview(), 1500);
-      } catch (err) {
-        if (!live) return;
-        setLoadError(errorMessage(err));
-        if (pending) timer = window.setTimeout(() => void getReview(), 3000);
-      }
-    }
-    void getReview();
-    return () => { live = false; window.clearTimeout(timer); };
+    pollFailed.current = false;
+    api.draftReviews.get(reviewId, selection.version, selection.check).then((value) => {
+      if (!live) return;
+      setDetail(value);
+      setLoadError("");
+      setLoadedSelection(selection);
+    }).catch((err: unknown) => {
+      if (live) setLoadError(errorMessage(err));
+    });
+    return () => { live = false; };
   }, [reviewId, selection]);
+
+  usePoll(running && loadedSelection === selection, async (signal) => {
+    try {
+      const value = await api.draftReviews.get(reviewId, selection.version, selection.check);
+      if (signal.aborted) return;
+      pollFailed.current = false;
+      setLoadError("");
+      setDetail(value);
+    } catch (err) {
+      if (signal.aborted) return;
+      pollFailed.current = true;
+      setLoadError(errorMessage(err));
+    }
+  }, () => pollFailed.current ? draftReviewConfig.retryMs : draftReviewConfig.pollMs, { scope: selection });
 
   if (!detail) {
     return (
@@ -530,7 +545,7 @@ function Review({ reviewId }: { reviewId: number }) {
                     <li key={item.id}>
                       <div className="head-row">
                         <h3>{item.id}　{item.name}</h3>
-                        <span className="draft-review-rating" data-rating={judgment?.rating}>
+                        <span className={`siop-rating ${judgment ? `is-${judgment.rating}` : "is-none"}`}>
                           {judgment ? RATINGS[judgment.rating] : "AI 不評"}
                         </span>
                       </div>

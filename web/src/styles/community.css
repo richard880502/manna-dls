@@ -85,8 +85,8 @@
 }
 
 .com-cover-btn:focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
 /* A darkening toward the bottom, behind the actions that appear there. */
@@ -321,11 +321,6 @@
   background: none;
   color: var(--color-ink);
   cursor: pointer;
-}
-
-.com-switch:focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
 }
 
 .com-switch-track {

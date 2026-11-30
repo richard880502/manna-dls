@@ -368,15 +368,6 @@
   margin-top: var(--space-xs);
 }
 
-.end-confirm {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-xs);
-  color: var(--color-ink);
-  font-weight: var(--weight-strong);
-}
-
 /* ================= 課後補寫: bookmarks beside the plan ================= */
 .review-layout {
   display: grid;

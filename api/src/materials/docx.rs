@@ -1,0 +1,783 @@
+//! Word files (DOCX): the text of every paragraph, and what Word knows about where it sits.
+//!
+//! Text extraction ([`super::extract`]) only needs the text. A teacher's draft worksheet also
+//! needs its structure to be cut into tasks (`prep::draft_blocks`): the heading level of a
+//! paragraph's style, the automatic numbering Word draws before it (「一、」 is often not in the
+//! text at all), the table cell it sits in and the empty paragraphs before it.
+
+use std::collections::{HashMap, HashSet};
+use std::io::{Read, Seek};
+
+use quick_xml::events::{BytesStart, Event};
+use quick_xml::Reader;
+
+/// Each part of the zip is read up to this many bytes (a zip can inflate without bound).
+const MAX_XML_BYTES: u64 = 64 * 1024 * 1024;
+/// Word list levels run from 0 to 8.
+const LEVELS: usize = 9;
+
+/// One non-empty paragraph of a Word file.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Paragraph {
+    /// The text, whitespace collapsed (tabs and line breaks become spaces).
+    pub text: String,
+    /// Outline level, 1 for 標題 1 / Heading 1 and 標題 / Title: from the paragraph's own outline
+    /// setting or its style (following `basedOn`).
+    pub heading: Option<u8>,
+    /// The automatic numbering Word draws before the text, rendered: 「一、」, 「(1)」, 「A.」, 「•」.
+    pub label: Option<String>,
+    /// `[table, row, cell]`, from 0, in the outermost table the paragraph sits in.
+    pub cell: Option<[u32; 3]>,
+    /// An empty paragraph outside any table came right before it.
+    pub after_blank: bool,
+}
+
+impl Paragraph {
+    /// The text as Word shows it, the automatic numbering in front: 「一、Warm-up」, 「1. Why …」.
+    pub fn shown(&self) -> String {
+        match self.label.as_deref() {
+            None => self.text.clone(),
+            Some(label) if label.ends_with(['、', '，', '．', '：', '）']) => {
+                format!("{label}{}", self.text)
+            }
+            Some(label) => format!("{label} {}", self.text),
+        }
+    }
+}
+
+/// The paragraphs of a DOCX, in document order. `None` when it cannot be read (not a zip, no
+/// `word/document.xml`, broken XML). Missing or broken styles and numbering only lose the
+/// headings and labels.
+pub fn paragraphs(data: &[u8]) -> Option<Vec<Paragraph>> {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(data)).ok()?;
+    let document = part(&mut archive, "word/document.xml").ok()??;
+    let styles = part(&mut archive, "word/styles.xml")
+        .ok()
+        .flatten()
+        .and_then(|xml| Styles::parse(&xml))
+        .unwrap_or_default();
+    let numbering = part(&mut archive, "word/numbering.xml")
+        .ok()
+        .flatten()
+        .and_then(|xml| Numbering::parse(&xml))
+        .unwrap_or_default();
+    read_document(&document, &styles, &numbering)
+}
+
+/// A part of the zip: `Ok(None)` when the file has none.
+fn part<R: Read + Seek>(
+    archive: &mut zip::ZipArchive<R>,
+    name: &str,
+) -> Result<Option<Vec<u8>>, ()> {
+    let file = match archive.by_name(name) {
+        Ok(file) => file,
+        Err(zip::result::ZipError::FileNotFound) => return Ok(None),
+        Err(_) => return Err(()),
+    };
+    let mut xml = Vec::new();
+    if file.take(MAX_XML_BYTES + 1).read_to_end(&mut xml).is_err()
+        || xml.len() as u64 > MAX_XML_BYTES
+    {
+        return Err(());
+    }
+    Ok(Some(xml))
+}
+
+fn collapse_ws(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The `name` attribute (`w:val`, `w:styleId`, …), unescaped.
+fn attr(e: &BytesStart<'_>, name: &str) -> Option<String> {
+    let a = e.try_get_attribute(name).ok()??;
+    Some(match quick_xml::escape::unescape(&a.value) {
+        Ok(v) => v.into_owned(),
+        Err(_) => a.value.into_owned(),
+    })
+}
+
+fn level_attr(e: &BytesStart<'_>) -> Option<u8> {
+    attr(e, "w:val")?.trim().parse().ok()
+}
+
+// ---------------------------------------------------------------- styles
+
+#[derive(Debug, Default)]
+struct Style {
+    name: String,
+    based_on: Option<String>,
+    outline: Option<u8>,
+    num_id: Option<String>,
+    ilvl: Option<u8>,
+}
+
+/// Paragraph styles by id (`styles.xml`).
+#[derive(Debug, Default)]
+struct Styles(HashMap<String, Style>);
+
+/// The heading level a built-in style name stands for: Word writes them in English whatever the
+/// interface language ("heading 1", "Title"); other editors may write 「標題 1」.
+fn heading_name(name: &str) -> Option<u8> {
+    let name = name.trim().to_lowercase();
+    if name == "title" || name == "標題" {
+        return Some(1);
+    }
+    let rest = name
+        .strip_prefix("heading")
+        .or_else(|| name.strip_prefix("標題"))?;
+    rest.trim()
+        .parse::<u8>()
+        .ok()
+        .filter(|level| (1..=9).contains(level))
+}
+
+impl Styles {
+    fn parse(xml: &[u8]) -> Option<Self> {
+        let mut reader = Reader::from_reader(xml);
+        let mut buf = Vec::new();
+        let mut styles = HashMap::new();
+        let mut current: Option<(String, Style)> = None;
+        let mut in_ppr = false;
+        loop {
+            match reader.read_event_into(&mut buf) {
+                Ok(Event::Start(e)) => match e.name().as_ref() {
+                    "w:style" => {
+                        current = attr(&e, "w:styleId").map(|id| (id, Style::default()));
+                    }
+                    "w:pPr" => in_ppr = current.is_some(),
+                    _ => {}
+                },
+                Ok(Event::Empty(e)) => {
+                    if let Some((_, style)) = current.as_mut() {
+                        match e.name().as_ref() {
+                            "w:name" => style.name = attr(&e, "w:val").unwrap_or_default(),
+                            "w:basedOn" => style.based_on = attr(&e, "w:val"),
+                            "w:outlineLvl" if in_ppr => style.outline = level_attr(&e),
+                            "w:numId" if in_ppr => style.num_id = attr(&e, "w:val"),
+                            "w:ilvl" if in_ppr => style.ilvl = level_attr(&e),
+                            _ => {}
+                        }
+                    }
+                }
+                Ok(Event::End(e)) => match e.name().as_ref() {
+                    "w:style" => {
+                        if let Some((id, style)) = current.take() {
+                            styles.insert(id, style);
+                        }
+                    }
+                    "w:pPr" => in_ppr = false,
+                    _ => {}
+                },
+                Ok(Event::Eof) => break,
+                Ok(_) => {}
+                Err(_) => return None,
+            }
+            buf.clear();
+        }
+        Some(Self(styles))
+    }
+
+    /// The style and the ones it is based on, nearest first (a cycle stops after ten).
+    fn chain<'a>(&'a self, id: &'a str) -> impl Iterator<Item = &'a Style> + 'a {
+        let mut next = Some(id);
+        std::iter::from_fn(move || {
+            let style = self.0.get(next?)?;
+            next = style.based_on.as_deref();
+            Some(style)
+        })
+        .take(10)
+    }
+
+    fn heading(&self, id: &str) -> Option<u8> {
+        for style in self.chain(id) {
+            if let Some(level) = style.outline {
+                return (level < 9).then_some(level + 1);
+            }
+            if let Some(level) = heading_name(&style.name) {
+                return Some(level);
+            }
+        }
+        None
+    }
+
+    fn numbering(&self, id: &str) -> Option<(String, Option<u8>)> {
+        self.chain(id)
+            .find_map(|style| Some((style.num_id.clone()?, style.ilvl)))
+    }
+}
+
+// ---------------------------------------------------------------- numbering
+
+#[derive(Debug, Clone)]
+struct Level {
+    start: i64,
+    format: String,
+    text: String,
+}
+
+impl Default for Level {
+    fn default() -> Self {
+        Self {
+            start: 1,
+            format: "decimal".into(),
+            text: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct Num {
+    abstract_id: String,
+    /// `(level, start)` from `w:lvlOverride/w:startOverride`: the list restarts there.
+    restarts: Vec<(usize, i64)>,
+}
+
+/// List definitions (`numbering.xml`).
+#[derive(Debug, Default)]
+struct Numbering {
+    abstracts: HashMap<String, [Option<Level>; LEVELS]>,
+    nums: HashMap<String, Num>,
+}
+
+/// Where numbering stands while the document is read. Lists that share a definition count on
+/// together, the way Word numbers them, until a `startOverride` restarts them.
+#[derive(Debug, Default)]
+struct Counters {
+    values: HashMap<String, [Option<i64>; LEVELS]>,
+    started: HashSet<String>,
+}
+
+impl Numbering {
+    fn parse(xml: &[u8]) -> Option<Self> {
+        let mut reader = Reader::from_reader(xml);
+        let mut buf = Vec::new();
+        let mut out = Self::default();
+        let mut abstract_id: Option<String> = None;
+        let mut level: Option<(usize, Level)> = None;
+        let mut num: Option<(String, Num)> = None;
+        let mut override_level: Option<usize> = None;
+        loop {
+            match reader.read_event_into(&mut buf) {
+                Ok(Event::Start(e)) => match e.name().as_ref() {
+                    "w:abstractNum" => abstract_id = attr(&e, "w:abstractNumId"),
+                    "w:lvl" if abstract_id.is_some() && num.is_none() => {
+                        level = attr(&e, "w:ilvl")
+                            .and_then(|l| l.trim().parse::<usize>().ok())
+                            .filter(|l| *l < LEVELS)
+                            .map(|l| (l, Level::default()));
+                    }
+                    "w:num" => num = attr(&e, "w:numId").map(|id| (id, Num::default())),
+                    "w:lvlOverride" => {
+                        override_level = attr(&e, "w:ilvl").and_then(|l| l.trim().parse().ok());
+                    }
+                    _ => {}
+                },
+                Ok(Event::Empty(e)) => match e.name().as_ref() {
+                    "w:start" => {
+                        if let (Some((_, l)), Some(v)) = (level.as_mut(), attr(&e, "w:val")) {
+                            l.start = v.trim().parse().unwrap_or(1);
+                        }
+                    }
+                    "w:numFmt" => {
+                        if let (Some((_, l)), Some(v)) = (level.as_mut(), attr(&e, "w:val")) {
+                            l.format = v;
+                        }
+                    }
+                    "w:lvlText" => {
+                        if let Some((_, l)) = level.as_mut() {
+                            l.text = attr(&e, "w:val").unwrap_or_default();
+                        }
+                    }
+                    "w:abstractNumId" => {
+                        if let (Some((_, n)), Some(v)) = (num.as_mut(), attr(&e, "w:val")) {
+                            n.abstract_id = v;
+                        }
+                    }
+                    "w:startOverride" => {
+                        if let (Some((_, n)), Some(l), Some(v)) =
+                            (num.as_mut(), override_level, attr(&e, "w:val"))
+                        {
+                            if l < LEVELS {
+                                n.restarts.push((l, v.trim().parse().unwrap_or(1)));
+                            }
+                        }
+                    }
+                    _ => {}
+                },
+                Ok(Event::End(e)) => match e.name().as_ref() {
+                    "w:lvl" => {
+                        if let (Some(id), Some((l, lvl))) = (abstract_id.as_ref(), level.take()) {
+                            out.abstracts.entry(id.clone()).or_default()[l] = Some(lvl);
+                        }
+                    }
+                    "w:abstractNum" => abstract_id = None,
+                    "w:num" => {
+                        if let Some((id, n)) = num.take() {
+                            out.nums.insert(id, n);
+                        }
+                    }
+                    "w:lvlOverride" => override_level = None,
+                    _ => {}
+                },
+                Ok(Event::Eof) => break,
+                Ok(_) => {}
+                Err(_) => return None,
+            }
+            buf.clear();
+        }
+        Some(out)
+    }
+
+    /// Counts the paragraph in list `num_id` at `ilvl` and renders its label.
+    fn label(&self, counters: &mut Counters, num_id: &str, ilvl: u8) -> Option<String> {
+        let num = self.nums.get(num_id)?;
+        let levels = self.abstracts.get(&num.abstract_id)?;
+        let ilvl = usize::from(ilvl).min(LEVELS - 1);
+        let level = levels[ilvl].as_ref()?;
+        let values = counters
+            .values
+            .entry(num.abstract_id.clone())
+            .or_insert([None; LEVELS]);
+        if counters.started.insert(num_id.to_string()) {
+            for &(l, start) in &num.restarts {
+                values[l] = Some(start - 1);
+            }
+        }
+        values[ilvl] = Some(values[ilvl].map_or(level.start, |n| n + 1));
+        for value in values.iter_mut().skip(ilvl + 1) {
+            *value = None;
+        }
+        if level.format == "bullet" {
+            return Some("•".into());
+        }
+        let mut out = String::new();
+        let mut chars = level.text.chars().peekable();
+        while let Some(c) = chars.next() {
+            let placeholder = (c == '%')
+                .then(|| chars.peek().and_then(|d| d.to_digit(10)))
+                .flatten()
+                .filter(|d| (1..=LEVELS as u32).contains(d));
+            let Some(d) = placeholder else {
+                out.push(c);
+                continue;
+            };
+            chars.next();
+            let k = d as usize - 1;
+            let (start, format) = levels[k]
+                .as_ref()
+                .map_or((1, "decimal"), |l| (l.start, l.format.as_str()));
+            out.push_str(&format_number(values[k].unwrap_or(start), format));
+        }
+        let out = out.trim().to_string();
+        (!out.is_empty()).then_some(out)
+    }
+}
+
+fn chinese_number(n: i64, digits: &[char; 10], ten: char) -> Option<String> {
+    let digit = |d: i64| digits[d as usize];
+    Some(match n {
+        1..=9 => digit(n).to_string(),
+        10 => ten.to_string(),
+        11..=19 => format!("{ten}{}", digit(n - 10)),
+        20..=99 if n % 10 == 0 => format!("{}{ten}", digit(n / 10)),
+        20..=99 => format!("{}{ten}{}", digit(n / 10), digit(n % 10)),
+        _ => return None,
+    })
+}
+
+fn roman(mut n: i64) -> String {
+    const PARTS: [(i64, &str); 13] = [
+        (1000, "M"),
+        (900, "CM"),
+        (500, "D"),
+        (400, "CD"),
+        (100, "C"),
+        (90, "XC"),
+        (50, "L"),
+        (40, "XL"),
+        (10, "X"),
+        (9, "IX"),
+        (5, "V"),
+        (4, "IV"),
+        (1, "I"),
+    ];
+    let mut out = String::new();
+    for (value, part) in PARTS {
+        while n >= value {
+            out.push_str(part);
+            n -= value;
+        }
+    }
+    out
+}
+
+/// A list number in Word's `numFmt`; formats this does not know are written as digits.
+fn format_number(n: i64, format: &str) -> String {
+    const HAN: [char; 10] = ['〇', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+    const LEGAL: [char; 10] = ['零', '壹', '貳', '參', '肆', '伍', '陸', '柒', '捌', '玖'];
+    let nth = |list: &str| {
+        usize::try_from(n - 1)
+            .ok()
+            .and_then(|i| list.chars().nth(i))
+            .map(String::from)
+    };
+    let shifted = |base: u32| {
+        u32::try_from(n - 1)
+            .ok()
+            .filter(|i| *i < 20)
+            .and_then(|i| char::from_u32(base + i))
+            .map(String::from)
+    };
+    let rendered = match format {
+        "none" => Some(String::new()),
+        "upperLetter" | "lowerLetter" if n >= 1 => {
+            let letter = char::from(b'A' + ((n - 1) % 26) as u8);
+            let text = letter.to_string().repeat(((n - 1) / 26 + 1) as usize);
+            Some(if format == "lowerLetter" {
+                text.to_lowercase()
+            } else {
+                text
+            })
+        }
+        "upperRoman" if (1..4000).contains(&n) => Some(roman(n)),
+        "lowerRoman" if (1..4000).contains(&n) => Some(roman(n).to_lowercase()),
+        "decimalZero" => Some(format!("{n:02}")),
+        "decimalFullWidth" | "decimalFullWidth2" => Some(
+            n.to_string()
+                .chars()
+                .map(|c| {
+                    c.to_digit(10)
+                        .and_then(|d| char::from_u32(0xFF10 + d))
+                        .unwrap_or(c)
+                })
+                .collect(),
+        ),
+        "decimalEnclosedCircle" | "decimalEnclosedCircleChinese" => shifted(0x2460),
+        "decimalEnclosedParen" => shifted(0x2474),
+        "ideographTraditional" => nth("甲乙丙丁戊己庚辛壬癸"),
+        "ideographZodiac" => nth("子丑寅卯辰巳午未申酉戌亥"),
+        "ideographLegalTraditional" => chinese_number(n, &LEGAL, '拾'),
+        f if f.starts_with("taiwaneseCounting")
+            || f.starts_with("chineseCounting")
+            || f == "japaneseCounting" =>
+        {
+            chinese_number(n, &HAN, '十')
+        }
+        _ => None,
+    };
+    rendered.unwrap_or_else(|| n.to_string())
+}
+
+// ---------------------------------------------------------------- document
+
+#[derive(Debug, Default)]
+struct Open {
+    text: String,
+    style: Option<String>,
+    num_id: Option<String>,
+    ilvl: Option<u8>,
+    outline: Option<u8>,
+    cell: Option<[u32; 3]>,
+}
+
+/// Every non-empty `w:p` (body paragraphs, table cells, text boxes), in document order. Tabs
+/// and line breaks inside a paragraph become spaces; deleted (tracked) text is skipped.
+fn read_document(xml: &[u8], styles: &Styles, numbering: &Numbering) -> Option<Vec<Paragraph>> {
+    let mut reader = Reader::from_reader(xml);
+    let mut buf = Vec::new();
+    let mut out = Vec::new();
+    // Paragraphs can nest (a text box inside a paragraph): keep a stack.
+    let mut stack: Vec<Open> = Vec::new();
+    let mut in_text = false;
+    // Inside the innermost paragraph's own properties, but not the old ones of a tracked change.
+    let mut in_ppr = false;
+    let mut in_change = 0usize;
+    let mut table_depth = 0usize;
+    let mut tables = 0u32;
+    let mut cell = [0u32; 3];
+    let mut blank = false;
+    let mut counters = Counters::default();
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(e)) => match e.name().as_ref() {
+                "w:p" => stack.push(Open {
+                    cell: (table_depth > 0).then_some(cell),
+                    ..Open::default()
+                }),
+                "w:t" => in_text = true,
+                "w:pPr" => in_ppr = !stack.is_empty() && in_change == 0,
+                "w:pPrChange" => in_change += 1,
+                "w:tbl" => {
+                    table_depth += 1;
+                    if table_depth == 1 {
+                        // Row and cell count up from here: the first `w:tr` makes row 0.
+                        cell = [tables, u32::MAX, u32::MAX];
+                        tables += 1;
+                    }
+                }
+                "w:tr" if table_depth == 1 => {
+                    cell[1] = cell[1].wrapping_add(1);
+                    cell[2] = u32::MAX;
+                }
+                "w:tc" if table_depth == 1 => cell[2] = cell[2].wrapping_add(1),
+                _ => {}
+            },
+            Ok(Event::Empty(e)) => match e.name().as_ref() {
+                "w:tab" | "w:br" | "w:cr" => {
+                    if let Some(current) = stack.last_mut() {
+                        current.text.push(' ');
+                    }
+                }
+                "w:p" => {
+                    if table_depth == 0 && stack.is_empty() {
+                        blank = true;
+                    }
+                }
+                name if in_ppr => {
+                    if let Some(current) = stack.last_mut() {
+                        match name {
+                            "w:pStyle" => current.style = attr(&e, "w:val"),
+                            "w:numId" => current.num_id = attr(&e, "w:val"),
+                            "w:ilvl" => current.ilvl = level_attr(&e),
+                            "w:outlineLvl" => current.outline = level_attr(&e),
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            },
+            Ok(Event::End(e)) => match e.name().as_ref() {
+                "w:p" => {
+                    if let Some(open) = stack.pop() {
+                        let paragraph = finish(open, styles, numbering, &mut counters, &mut blank);
+                        match paragraph {
+                            Some(p) => out.push(p),
+                            None if table_depth == 0 && stack.is_empty() => blank = true,
+                            None => {}
+                        }
+                    }
+                }
+                "w:t" => in_text = false,
+                "w:pPr" => in_ppr = false,
+                "w:pPrChange" => in_change = in_change.saturating_sub(1),
+                "w:tbl" => table_depth = table_depth.saturating_sub(1),
+                _ => {}
+            },
+            Ok(Event::Text(t)) if in_text => {
+                if let Some(current) = stack.last_mut() {
+                    current.text.push_str(&t);
+                }
+            }
+            Ok(Event::GeneralRef(r)) if in_text => {
+                let name: String = r.to_string();
+                let resolved = match r.resolve_char_ref() {
+                    Ok(Some(c)) => Some(c.to_string()),
+                    _ => quick_xml::escape::resolve_xml_entity(&name).map(str::to_string),
+                };
+                if let (Some(current), Some(text)) = (stack.last_mut(), resolved) {
+                    current.text.push_str(&text);
+                }
+            }
+            Ok(Event::Eof) => break,
+            Ok(_) => {}
+            Err(_) => return None,
+        }
+        buf.clear();
+    }
+    Some(out)
+}
+
+/// The finished paragraph, `None` when it has no text. An empty numbered paragraph still counts
+/// in its list, as Word draws a number for it.
+fn finish(
+    open: Open,
+    styles: &Styles,
+    numbering: &Numbering,
+    counters: &mut Counters,
+    blank: &mut bool,
+) -> Option<Paragraph> {
+    let style = open.style.as_deref();
+    let heading = match open.outline {
+        Some(level) => (level < 9).then_some(level + 1),
+        None => style.and_then(|s| styles.heading(s)),
+    };
+    let (num_id, ilvl) = match open.num_id {
+        Some(id) => (Some(id), open.ilvl),
+        None => match style.and_then(|s| styles.numbering(s)) {
+            Some((id, style_ilvl)) => (Some(id), open.ilvl.or(style_ilvl)),
+            None => (None, open.ilvl),
+        },
+    };
+    let label = num_id
+        .filter(|id| id != "0")
+        .and_then(|id| numbering.label(counters, &id, ilvl.unwrap_or(0)));
+    let text = collapse_ws(&open.text);
+    if text.is_empty() {
+        return None;
+    }
+    Some(Paragraph {
+        text,
+        heading,
+        label,
+        cell: open.cell,
+        after_blank: std::mem::take(blank),
+    })
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    fn texts(xml: &str) -> Vec<String> {
+        read_document(xml.as_bytes(), &Styles::default(), &Numbering::default())
+            .unwrap()
+            .into_iter()
+            .map(|p| p.text)
+            .collect()
+    }
+
+    #[test]
+    fn paragraphs_keep_order_entities_and_skip_deleted_text() {
+        let xml = r#"<?xml version="1.0"?><w:document xmlns:w="x"><w:body>
+            <w:p><w:r><w:t>Tom &amp; Jerry</w:t></w:r><w:r><w:tab/><w:t xml:space="preserve"> ran&#x21;</w:t></w:r></w:p>
+            <w:p></w:p>
+            <w:tbl><w:tr><w:tc><w:p><w:r><w:t>Cell one</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+            <w:p><w:r><w:t>Line</w:t><w:br/><w:t>two</w:t></w:r><w:del><w:r><w:delText>gone</w:delText></w:r></w:del></w:p>
+        </w:body></w:document>"#;
+        assert_eq!(texts(xml), ["Tom & Jerry ran!", "Cell one", "Line two"]);
+        assert!(paragraphs(b"PK\x03\x04 not a zip").is_none());
+    }
+
+    const STYLES: &str = r#"<w:styles xmlns:w="x">
+        <w:style w:type="paragraph" w:default="1" w:styleId="a"><w:name w:val="Normal"/></w:style>
+        <w:style w:type="paragraph" w:styleId="1"><w:name w:val="heading 1"/><w:basedOn w:val="a"/>
+          <w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:style>
+        <w:style w:type="paragraph" w:styleId="Mine"><w:name w:val="My section"/><w:basedOn w:val="2"/></w:style>
+        <w:style w:type="paragraph" w:styleId="2"><w:name w:val="heading 2"/></w:style>
+        <w:style w:type="paragraph" w:styleId="Q"><w:name w:val="Question"/>
+          <w:pPr><w:numPr><w:numId w:val="2"/></w:numPr></w:pPr></w:style>
+    </w:styles>"#;
+
+    const NUMBERING: &str = r#"<w:numbering xmlns:w="x">
+        <w:abstractNum w:abstractNumId="0">
+          <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="taiwaneseCountingThousand"/><w:lvlText w:val="%1、"/></w:lvl>
+          <w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="taiwaneseCountingThousand"/><w:lvlText w:val="(%2)"/></w:lvl>
+        </w:abstractNum>
+        <w:abstractNum w:abstractNumId="1">
+          <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl>
+        </w:abstractNum>
+        <w:abstractNum w:abstractNumId="2">
+          <w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="&#xF0B7;"/></w:lvl>
+        </w:abstractNum>
+        <w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>
+        <w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>
+        <w:num w:numId="3"><w:abstractNumId w:val="1"/>
+          <w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>
+        <w:num w:numId="4"><w:abstractNumId w:val="2"/></w:num>
+    </w:numbering>"#;
+
+    fn p(props: &str, text: &str) -> String {
+        format!("<w:p><w:pPr>{props}</w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>")
+    }
+
+    fn numbered(num: u32, ilvl: u32) -> String {
+        format!("<w:numPr><w:ilvl w:val=\"{ilvl}\"/><w:numId w:val=\"{num}\"/></w:numPr>")
+    }
+
+    #[test]
+    fn headings_numbering_tables_and_blank_lines_are_read() {
+        let body = [
+            p(r#"<w:pStyle w:val="1"/>"#, "Lesson 3 Worksheet"),
+            "<w:p/>".to_string(),
+            p(&numbered(1, 0), "Warm-up"),
+            p(r#"<w:pStyle w:val="Q"/>"#, "What do you see?"),
+            p(r#"<w:pStyle w:val="Q"/>"#, "Who is in it?"),
+            p(&numbered(1, 1), "Pair work"),
+            "<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr></w:p>"
+                .to_string(),
+            p(&numbered(1, 0), "Reading"),
+            p(&numbered(1, 1), "Read the story"),
+            p(&numbered(3, 0), "First question"),
+            p(&numbered(4, 0), "A bullet"),
+            p(r#"<w:pStyle w:val="Mine"/>"#, "My own heading style"),
+            p(r#"<w:pStyle w:val="1"/><w:outlineLvl w:val="9"/>"#, "Not a heading after all"),
+            p(
+                r#"<w:pStyle w:val="Q"/><w:pPrChange><w:pPr><w:pStyle w:val="1"/></w:pPr></w:pPrChange>"#,
+                "Changed style",
+            ),
+            "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Who</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Why</w:t></w:r></w:p></w:tc></w:tr>\
+             <w:tr><w:tc><w:p/></w:tc><w:tc><w:p><w:r><w:t>Because</w:t></w:r></w:p>\
+             <w:tbl><w:tr><w:tc><w:p><w:r><w:t>Nested</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:tc></w:tr></w:tbl>"
+                .to_string(),
+            "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Second table</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"
+                .to_string(),
+        ]
+        .concat();
+        let xml = format!("<w:document xmlns:w=\"x\"><w:body>{body}</w:body></w:document>");
+        let styles = Styles::parse(STYLES.as_bytes()).unwrap();
+        let numbering = Numbering::parse(NUMBERING.as_bytes()).unwrap();
+        let got = read_document(xml.as_bytes(), &styles, &numbering).unwrap();
+        let shown: Vec<_> = got.iter().map(Paragraph::shown).collect();
+        assert_eq!(
+            shown,
+            [
+                "Lesson 3 Worksheet",
+                "一、Warm-up",
+                "1. What do you see?",
+                "2. Who is in it?",
+                "(一) Pair work",
+                // The empty 二、 still counts.
+                "三、Reading",
+                "(一) Read the story",
+                "1. First question",
+                "• A bullet",
+                "My own heading style",
+                "Not a heading after all",
+                "2. Changed style",
+                "Who",
+                "Why",
+                "Because",
+                "Nested",
+                "Second table",
+            ]
+        );
+        let headings: Vec<_> = got.iter().map(|p| p.heading).collect();
+        assert_eq!(headings[0], Some(1));
+        assert_eq!(headings[9], Some(2));
+        assert_eq!(headings[10], None);
+        assert_eq!(headings[11], None);
+        assert!(got[1].after_blank && !got[0].after_blank && !got[2].after_blank);
+        let cells: Vec<_> = got[12..].iter().map(|p| p.cell).collect();
+        assert_eq!(
+            cells,
+            [
+                Some([0, 0, 0]),
+                Some([0, 0, 1]),
+                Some([0, 1, 1]),
+                Some([0, 1, 1]),
+                Some([1, 0, 0])
+            ]
+        );
+        assert!(got[..12].iter().all(|p| p.cell.is_none()));
+    }
+
+    #[test]
+    fn list_numbers_follow_word_formats() {
+        assert_eq!(format_number(3, "decimal"), "3");
+        assert_eq!(format_number(12, "taiwaneseCountingThousand"), "十二");
+        assert_eq!(format_number(20, "chineseCounting"), "二十");
+        assert_eq!(format_number(23, "taiwaneseCounting"), "二十三");
+        assert_eq!(format_number(2, "ideographLegalTraditional"), "貳");
+        assert_eq!(format_number(3, "ideographTraditional"), "丙");
+        assert_eq!(format_number(4, "upperRoman"), "IV");
+        assert_eq!(format_number(28, "upperLetter"), "BB");
+        assert_eq!(format_number(2, "lowerLetter"), "b");
+        assert_eq!(format_number(1, "decimalEnclosedCircle"), "①");
+        assert_eq!(format_number(12, "decimalFullWidth"), "１２");
+        assert_eq!(format_number(7, "somethingNew"), "7");
+        assert_eq!(heading_name("Heading 3"), Some(3));
+        assert_eq!(heading_name("標題 2"), Some(2));
+        assert_eq!(heading_name("Title"), Some(1));
+        assert_eq!(heading_name("Normal"), None);
+    }
+}

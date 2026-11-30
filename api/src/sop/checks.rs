@@ -309,13 +309,6 @@ pub fn evaluate_analysis(
         .filter(|(_, p)| p.suggestion.features.is_empty() && p.bad_evidence.is_empty())
         .map(|(no, _)| format!("P{no}"))
         .collect();
-    let check = |name: &'static str, bad: &[String]| {
-        if bad.is_empty() {
-            CheckResult::pass(name)
-        } else {
-            CheckResult::fail(name, bad.join("；"))
-        }
-    };
     let mut one_to_one = Vec::new();
     if !eval.missing.is_empty() {
         one_to_one.push(format!(
@@ -331,11 +324,11 @@ pub fn evaluate_analysis(
         one_to_one.push(format!("unknown paragraph_no {}", out_of_range.join(", ")));
     }
     eval.results = vec![
-        check("paragraphs_one_to_one", &one_to_one),
-        check("each_paragraph_has_feature", &no_feature),
-        check("evidence_verbatim", &bad_evidence),
-        check("focus_evidence_verbatim", &bad_focus),
-        check(
+        CheckResult::from_problems("paragraphs_one_to_one", &one_to_one),
+        CheckResult::from_problems("each_paragraph_has_feature", &no_feature),
+        CheckResult::from_problems("evidence_verbatim", &bad_evidence),
+        CheckResult::from_problems("focus_evidence_verbatim", &bad_focus),
+        CheckResult::from_problems(
             "zh_fields_in_chinese",
             &[
                 not_zh,
@@ -559,28 +552,16 @@ pub fn evaluate_objectives(
                 .push(format!("{id}: {}", problem.unwrap_or("siop_type"))),
         }
     }
-    let check = |name: &'static str, bad: &[String]| {
-        if bad.is_empty() {
-            CheckResult::pass(name)
-        } else {
-            CheckResult::fail(name, bad.join("；"))
-        }
-    };
     eval.results = vec![
-        if eval.has_both_types() {
-            CheckResult::pass("both_siop_types_present")
-        } else {
-            CheckResult::fail(
-                "both_siop_types_present",
-                format!("{} usable objectives", eval.kept.len()),
-            )
-        },
-        check("siop_type_valid", &bad_type),
-        check("cited_codes_exist", &eval.invalid_codes),
-        check("link_status_consistent", &status_mismatch),
-        check("objective_not_copied_from_curriculum", &copied),
-        check("objective_zh_in_chinese", &not_zh),
-        check("student_facing_english_i_can", &not_i_can),
+        CheckResult::check("both_siop_types_present", eval.has_both_types(), || {
+            format!("{} usable objectives", eval.kept.len())
+        }),
+        CheckResult::from_problems("siop_type_valid", &bad_type),
+        CheckResult::from_problems("cited_codes_exist", &eval.invalid_codes),
+        CheckResult::from_problems("link_status_consistent", &status_mismatch),
+        CheckResult::from_problems("objective_not_copied_from_curriculum", &copied),
+        CheckResult::from_problems("objective_zh_in_chinese", &not_zh),
+        CheckResult::from_problems("student_facing_english_i_can", &not_i_can),
     ];
     eval
 }

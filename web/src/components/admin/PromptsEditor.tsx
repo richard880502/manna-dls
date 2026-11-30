@@ -1,6 +1,7 @@
+import { useLoad } from "../../lib/useLoad";
 import { useEffect, useId, useMemo, useState } from "react";
 import { api, errorMessage } from "../../api/client";
-import type { PromptInfo, PromptList, PromptVersion, TryResponse } from "../../api/types";
+import type { PromptInfo, PromptVersion, TryResponse } from "../../api/types";
 import { formatDateTime } from "../../lib/labels";
 import { checkVariables, lineDiff } from "../../lib/promptCheck";
 import { ErrorText, Loading, Notice } from "../common";
@@ -20,22 +21,10 @@ function matches(info: PromptInfo | undefined, p: PromptVersion, query: string):
 
 export function PromptsEditor() {
   const idBase = useId();
-  const [list, setList] = useState<PromptList | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { data: list, error, setData: setList } = useLoad(api.admin.listPrompts);
   const [query, setQuery] = useState("");
   const [newKey, setNewKey] = useState("");
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set([LEGACY_GROUP]));
-
-  useEffect(() => {
-    let alive = true;
-    api.admin
-      .listPrompts()
-      .then((l) => alive && setList(l))
-      .catch((err: unknown) => alive && setError(errorMessage(err)));
-    return () => {
-      alive = false;
-    };
-  }, []);
 
   function onSaved(saved: PromptVersion) {
     setList((prev) =>
@@ -99,13 +88,13 @@ export function PromptsEditor() {
       {!list && !error && <Loading />}
       {list && (
         <>
-          <div className="prompt-toolbar">
-            <div className="prompt-search">
-              <label className="field-label" htmlFor="prompt-search">
+          <div className="prompts-toolbar">
+            <div className="prompts-search">
+              <label className="field-label" htmlFor="prompts-search">
                 搜尋提示詞
               </label>
               <input
-                id="prompt-search"
+                id="prompts-search"
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
@@ -114,12 +103,12 @@ export function PromptsEditor() {
               {searching && <span className="soft-tag">找到 {shown} 個</span>}
             </div>
             {sections.length > 0 && (
-              <ul className="prompt-chips" aria-label="跳到分組">
+              <ul className="prompts-chips" aria-label="跳到分組">
                 {sections.map((s, i) => (
                   <li key={s.group}>
-                    <button type="button" className="prompt-chip" onClick={() => jumpTo(s.group, i)}>
+                    <button type="button" className="prompts-chip" onClick={() => jumpTo(s.group, i)}>
                       {s.group}
-                      <span className="prompt-chip-count">{s.items.length}</span>
+                      <span className="prompts-chip-count">{s.items.length}</span>
                     </button>
                   </li>
                 ))}

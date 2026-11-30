@@ -3,7 +3,7 @@
 // (edit, reorder, toggles, save as a new version, delete, failed and retry), and the 照我的版型 select on the worksheet settings view.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type {
   Material,
   MaterialDetail,
@@ -165,12 +165,6 @@ beforeEach(() => {
   autosaveConfig.delayMs = 20;
   worksheetConfig.pollMs = 20;
 });
-afterEach(() => {
-  templateConfig.pollMs = 3000;
-  autosaveConfig.delayMs = 1500;
-  worksheetConfig.pollMs = 2000;
-});
-
 const BROWSE = "/api/browse/templates";
 const MINE = "/templates?tab=mine";
 const tcard = (title: string) => within(screen.getByRole("article", { name: title }));

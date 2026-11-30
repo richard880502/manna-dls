@@ -1062,6 +1062,7 @@ function BlockSection({
                 <label>
                   <span className="sr-only">作答方式 {no}</span>
                   <select
+                    className="is-small"
                     aria-label={`作答方式 ${no}`}
                     value={item.answer_format ?? ""}
                     disabled={locked}

@@ -438,7 +438,6 @@ describe("備課對話：修改課文與只選要用的段落", () => {
     await user.click(again.getByRole("button", { name: "重新產生" }));
     await waitFor(() => expect(api.callsTo("POST", `${S7}/turns`)).toHaveLength(1));
     expect(api.lastBody("POST", `${S7}/turns`)).toEqual({ kind: "worksheet", request: "B1 程度的閱讀理解" });
-    prepConfig.pollMs = 2000;
   });
 
   it("an uploaded file's text cannot be edited: the dialog says so and offers 回上一步", async () => {

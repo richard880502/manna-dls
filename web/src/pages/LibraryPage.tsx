@@ -1,3 +1,4 @@
+import { useLoad } from "../lib/useLoad";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { api, errorMessage } from "../api/client";
@@ -165,9 +166,9 @@ export function LibraryPage() {
   const { setCurrentClassId } = useApp();
   const navigate = useNavigate();
   const location = useLocation();
-  const [units, setUnits] = useState<Unit[] | null>(null);
-  const [classes, setClasses] = useState<SchoolClass[]>([]);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const { data: units, error: loadError, setData: setUnits } = useLoad(api.listUnits);
+  const { data: classData } = useLoad(api.listClasses, undefined, { optional: true });
+  const classes = classData ?? [];
   const [adding, setAdding] = useState(false);
   /** 新增單元 opens a dialog; focus goes back to the button when it closes. */
   const opener = useRef<HTMLElement | null>(null);
@@ -198,26 +199,6 @@ export function LibraryPage() {
       navigate(location.pathname, { replace: true, state: null });
     }
   }, [location.state, location.pathname, navigate]);
-
-  useEffect(() => {
-    let alive = true;
-    api
-      .listUnits()
-      .then((list) => {
-        if (alive) setUnits(list);
-      })
-      .catch((err: unknown) => {
-        if (alive) setLoadError(errorMessage(err));
-      });
-    api
-      .listClasses()
-      .then((list) => alive && setClasses(list))
-      // Without the classes the library still lists and creates units.
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, []);
 
   function onAssignChanged(unitId: number, changedClassId: number, assigned: boolean) {
     const c = classes.find((x) => x.id === changedClassId);

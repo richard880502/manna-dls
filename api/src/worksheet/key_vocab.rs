@@ -376,23 +376,15 @@ pub async fn fill(
                     ]
                 };
                 let status = if got.is_empty() { "blocked" } else { "shown" };
-                finish_output(
-                    &state.db,
-                    &a,
-                    resp,
-                    status,
-                    base_checks::report(&results),
-                    Vec::new(),
-                )
-                .await?;
+                finish_output(&state.db, &a, resp, status, base_checks::report(&results)).await?;
             }
             Err(e) => {
                 let report = base_checks::report(&[CheckResult::fail("schema", e.to_string())]);
-                finish_output(&state.db, &a, resp, "blocked", report, Vec::new()).await?;
+                finish_output(&state.db, &a, resp, "blocked", report).await?;
             }
         },
         Err(e) => {
-            let _: Failure = finish_failure(&state.db, &a, e).await?;
+            let _: Failure = finish_failure(&state.db, a.id, a.latency_ms, e).await?;
         }
     }
     let mut filled = 0;

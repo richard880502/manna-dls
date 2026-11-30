@@ -6,7 +6,7 @@
 //    差異化學習單 changed only the select — the same lines stayed under the question.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type {
   SaveWorksheetRequest,
   WorksheetContent,
@@ -38,11 +38,6 @@ beforeEach(() => {
   autosaveConfig.delayMs = 20;
   worksheetConfig.pollMs = 20;
 });
-afterEach(() => {
-  autosaveConfig.delayMs = 1500;
-  worksheetConfig.pollMs = 2000;
-});
-
 // ---------------------------------------------------------------- fixtures
 
 const item = (id: string, prompt: string, extra: Partial<WsItem> = {}): WsItem => wsItem(id, prompt, {
