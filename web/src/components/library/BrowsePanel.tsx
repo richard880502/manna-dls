@@ -412,6 +412,7 @@ export function MaterialBrowser({
         <label className="lib-sort" htmlFor={`${sortId}-sort`}>
           排序
           <select
+            className="is-small"
             id={`${sortId}-sort`}
             value={sort}
             onChange={(e) => setSort(e.target.value === "title" ? "title" : "new")}

@@ -14,7 +14,7 @@ const SIDEBAR_ID = "shell-sidebar";
 /** Working pages with two columns get the wider frame; the in-class console a narrower one. */
 function frameClass(pathname: string): string {
   if (/^\/runs\/\d+\/?$/.test(pathname)) return " is-console";
-  if (/^\/(lessons\/\d+|units\/\d+\/core|runs\/\d+\/review|admin|worksheets\/\d+)/.test(pathname)) return " is-wide";
+  if (/^\/(lessons\/\d+|units\/\d+\/core|runs\/\d+\/review|admin|draft-reviews(?:\/|$)|worksheets\/\d+)/.test(pathname)) return " is-wide";
   if (pathname === "/preferences") return " is-narrow";
   // 我的作品 (cards or a list): the one page whose cards need a wider frame than the list pages.
   if (pathname === "/prep") return " is-gallery";

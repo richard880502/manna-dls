@@ -72,6 +72,7 @@ export function CoreCell({
           <label className="source-select">
             <span>這格內容的來源</span>
             <select
+              className="is-small"
               aria-label="內容來源"
               value={cell.contentSource}
               onChange={(e) => onSource(e.target.value as ContentSource)}

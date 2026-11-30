@@ -93,8 +93,8 @@
 
 .lib-search .lib-search-input:focus-visible {
   border-color: var(--color-focus);
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
 /* The browser's own clear button: ours is the × beside it. */
@@ -248,13 +248,6 @@
   align-items: center;
   gap: var(--space-xs);
   color: var(--color-ink-2);
-  font-size: var(--text-sm);
-}
-
-.lib-sort select {
-  width: auto;
-  min-height: var(--control-h-sm);
-  padding-block: 0;
   font-size: var(--text-sm);
 }
 

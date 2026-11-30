@@ -73,7 +73,8 @@ it("opens from the home page and reviews the teacher's draft through decisions, 
   await user.type(screen.getByRole("textbox", { name: "初稿文字" }), BEFORE);
   await user.click(screen.getByRole("button", { name: "儲存初稿並檢核" }));
 
-  expect(await screen.findByText("AI 不評")).toBeInTheDocument();
+  expect(await screen.findByText("AI 不評")).toHaveClass("siop-rating", "is-none");
+  expect(screen.getByRole("main")).toHaveClass("is-wide");
   expect(api.lastBody("POST", ROOT)).toEqual({
     unit_id: null, material: { title: "Umbrella story", text: "Two neighbors left umbrellas." },
     draft: { title: "", text: BEFORE },
@@ -103,7 +104,7 @@ it("opens from the home page and reviews the teacher's draft through decisions, 
     version_no: 1, blocks: [{ text: AFTER, from: 0 }],
   });
   await user.click(screen.getByRole("button", { name: "重新檢核" }));
-  expect(await screen.findByText("部分符合")).toBeInTheDocument();
+  expect(await screen.findByText("部分符合")).toHaveClass("siop-rating", "is-partial");
   expect(api.lastBody("POST", `${REVIEW}/checks`)).toEqual({ version_no: 2 });
   await user.selectOptions(screen.getByLabelText("初稿版本"), "1");
   expect(await screen.findByText("已記錄：保留原設計（課堂另有圖片。）")).toBeInTheDocument();

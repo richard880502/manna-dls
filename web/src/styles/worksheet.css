@@ -25,7 +25,7 @@
 
 .ws-pane-material {
   position: sticky;
-  top: calc(var(--banner-h) + var(--top-h) + var(--space-md));
+  top: calc(var(--sticky-top) + var(--space-md));
   max-height: calc(100vh - var(--banner-h) - var(--top-h) - var(--space-xl));
   max-height: calc(100dvh - var(--banner-h) - var(--top-h) - var(--space-xl));
   padding-right: var(--space-lg);
@@ -144,8 +144,8 @@
 }
 
 .ws-chip input:focus-visible + span {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
 .ws-chip input:disabled + span {
@@ -339,8 +339,8 @@
 }
 
 .ws-seg input:focus-visible + span {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
 .ws-draft-note {
@@ -383,7 +383,7 @@
 .ws .ws-title:focus-visible {
   border-color: var(--color-accent-rule);
   background: var(--color-field);
-  outline: 3px solid var(--color-focus);
+  outline: var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -662,13 +662,6 @@
   gap: var(--space-2xs) var(--space-sm);
   margin-top: var(--space-2xs);
   color: var(--color-muted);
-}
-
-.ws-item-tools select {
-  width: auto;
-  min-height: var(--control-h-sm);
-  padding-block: 0;
-  font-size: var(--text-sm);
 }
 
 .ws-levels {
@@ -1489,8 +1482,8 @@ button.bloom-seg:focus-visible {
 }
 
 .bloom-preset:has(input:focus-visible) {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
 .bloom-preset:has(input:disabled) {
@@ -1554,8 +1547,8 @@ button.bloom-seg:focus-visible {
 }
 
 .bloom-stepper button:focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: -3px;
+  outline: var(--focus-ring);
+  outline-offset: calc(-1 * (var(--focus-offset) + 1px));
 }
 
 .bloom-stepper output {
@@ -2062,8 +2055,8 @@ button.bloom-seg:focus-visible {
 }
 
 .ws-picture-upload:focus-within {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
 .ws-picture-left {
@@ -2276,13 +2269,6 @@ button.bloom-seg:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2xs);
-}
-
-.ws-org-tools select {
-  width: auto;
-  min-height: var(--control-h-sm);
-  padding-block: 0;
-  font-size: var(--text-sm);
 }
 
 .ws-org-edit-cell {

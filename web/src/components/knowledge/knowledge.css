@@ -181,8 +181,8 @@
 }
 
 .kb-card-open:focus-visible::after {
-  outline: 3px solid var(--color-focus);
-  outline-offset: -3px;
+  outline: var(--focus-ring);
+  outline-offset: calc(-1 * (var(--focus-offset) + 1px));
   border-radius: var(--radius-mark);
 }
 

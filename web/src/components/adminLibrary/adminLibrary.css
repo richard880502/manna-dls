@@ -86,8 +86,8 @@
 }
 
 .adlib-pick:focus-within {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
 /* ================= the files waiting to go ================= */
