@@ -7,11 +7,11 @@ use serde_json::{json, Value};
 use sqlx::{PgExecutor, PgPool};
 
 use super::selfcheck::{self, Rating, SiopItem};
+use crate::ai::schema::{enum_of, obj};
 use crate::application::generation::{call_in, nothing, prep_snapshot, Call, CallFailure, Checked};
 use crate::audit::log_usage;
 use crate::error::AppResult;
 use crate::worksheet::assemble::letter;
-use crate::worksheet::template::{enum_of, obj};
 use crate::worksheet::Material;
 use crate::AppState;
 
@@ -175,7 +175,7 @@ struct ModelItem {
     gap: String,
 }
 
-fn schema(ids: &[&str]) -> Value {
+pub(crate) fn schema(ids: &[&str]) -> Value {
     let ratings = Rating::ALL.map(Rating::label);
     let gaps: Vec<_> = std::iter::once("")
         .chain(ids.iter().flat_map(|id| gaps(id).iter().copied()))

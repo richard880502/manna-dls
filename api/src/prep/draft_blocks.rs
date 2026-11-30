@@ -11,7 +11,7 @@
 //!    options), common section names (Warm-up, Vocabulary, Exit ticket, 暖身, 字彙 …) and Word
 //!    heading styles. With at least two of them, every other paragraph and table joins the task
 //!    above it; without, each paragraph and table stays a block of its own as before.
-//! 3. A block never passes [`MAX_TEXT_CHARS`] or a page break: a longer task goes on in the next
+//! 3. A block never passes [`MAX_FIELD_CHARS`] or a page break: a longer task goes on in the next
 //!    block, paragraph by paragraph (one paragraph longer than that is cut between sentences).
 //! 4. Over [`MAX_BLOCKS`], neighbouring blocks are merged, the weakest boundary and then the
 //!    shortest pair first, a page break last, so 「原檔第 n 頁」 stays right.
@@ -27,7 +27,8 @@ use regex::Regex;
 use super::draft_check::DraftBlock;
 use crate::materials::docx;
 use crate::sop::{is_heading_like, Paragraph};
-use crate::worksheet::{MAX_BLOCKS, MAX_TEXT_CHARS};
+use crate::validation::MAX_FIELD_CHARS;
+use crate::worksheet::MAX_BLOCKS;
 
 /// One paragraph of an uploaded draft, with what is known about where it sits.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -329,7 +330,7 @@ fn units(pieces: Vec<Piece>) -> Vec<Unit> {
     let mut units: Vec<Unit> = Vec::new();
     let mut table: Option<(u32, u32, u32)> = None;
     for piece in pieces {
-        let lines = split_long(&piece.text, MAX_TEXT_CHARS);
+        let lines = split_long(&piece.text, MAX_FIELD_CHARS);
         if lines.is_empty() {
             continue;
         }
@@ -376,7 +377,7 @@ fn units(pieces: Vec<Piece>) -> Vec<Unit> {
         unit.lines = unit
             .lines
             .iter()
-            .flat_map(|line| split_long(line, MAX_TEXT_CHARS))
+            .flat_map(|line| split_long(line, MAX_FIELD_CHARS))
             .collect();
     }
     // 「A.」 「B.」 on neighbouring paragraphs are options, not sections.
@@ -427,7 +428,7 @@ impl Blocks {
     fn append(&mut self, line: String, page: Option<i32>) -> Result<(), String> {
         let len = line.chars().count();
         match self.blocks.last_mut() {
-            Some(b) if b.page == page && b.chars + 1 + len <= MAX_TEXT_CHARS => {
+            Some(b) if b.page == page && b.chars + 1 + len <= MAX_FIELD_CHARS => {
                 b.chars += 1 + len;
                 b.lines.push(line);
                 Ok(())
@@ -459,9 +460,9 @@ impl Blocks {
             && self
                 .blocks
                 .last()
-                .is_some_and(|b| b.chars + 1 + chars <= MAX_TEXT_CHARS);
+                .is_some_and(|b| b.chars + 1 + chars <= MAX_FIELD_CHARS);
         let mut lines = unit.lines.into_iter();
-        if new.is_none() && (fits_last || !unit.table || chars > MAX_TEXT_CHARS) {
+        if new.is_none() && (fits_last || !unit.table || chars > MAX_FIELD_CHARS) {
             for line in lines {
                 self.push(line, page);
             }
@@ -484,7 +485,7 @@ impl Blocks {
     fn fit(&mut self) {
         while self.blocks.len() > MAX_BLOCKS {
             let best = (0..self.blocks.len() - 1)
-                .filter(|&i| self.blocks[i].chars + 1 + self.blocks[i + 1].chars <= MAX_TEXT_CHARS)
+                .filter(|&i| self.blocks[i].chars + 1 + self.blocks[i + 1].chars <= MAX_FIELD_CHARS)
                 .min_by_key(|&i| {
                     (
                         self.apart[i],
@@ -523,7 +524,7 @@ fn exam_blocks(pieces: Vec<Piece>) -> Blocks {
             group.is_some()
                 && group == last_group
                 && piece.page == block.page
-                && block.chars + piece.text.chars().count() < MAX_TEXT_CHARS
+                && block.chars + piece.text.chars().count() < MAX_FIELD_CHARS
         });
         if joins {
             let block = out.blocks.last_mut().expect("checked above");
@@ -733,7 +734,7 @@ mod tests {
     #[test]
     fn a_long_task_goes_on_in_the_next_block_and_a_long_paragraph_is_cut_between_sentences() {
         let sentence = "The neighbors brought their umbrellas back every rainy morning. ";
-        let long = sentence.repeat(MAX_TEXT_CHARS / sentence.len() + 10);
+        let long = sentence.repeat(MAX_FIELD_CHARS / sentence.len() + 10);
         let pieces = vec![
             piece("一、Reading"),
             piece(&long),
@@ -744,7 +745,7 @@ mod tests {
         let blocks = blocks(pieces);
         assert!(blocks
             .iter()
-            .all(|b| b.text.chars().count() <= MAX_TEXT_CHARS));
+            .all(|b| b.text.chars().count() <= MAX_FIELD_CHARS));
         assert_eq!(blocks.len(), 3, "{:#?}", texts(&blocks));
         assert!(blocks[0].text.starts_with("一、Reading\nThe neighbors"));
         assert!(blocks[0].text.ends_with("morning."), "{}", blocks[0].text);

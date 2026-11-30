@@ -7,6 +7,8 @@
 use regex::Regex;
 use std::sync::LazyLock;
 
+use crate::text::{collapse_ws, is_cjk};
+
 pub const MAX_CHARS: usize = 120;
 
 /// Words that mark health, family, identity or grade information.
@@ -112,10 +114,6 @@ static NAMED_PERSON: LazyLock<Regex> = LazyLock::new(|| {
     .expect("person pattern")
 });
 
-fn cjk(c: char) -> bool {
-    ('\u{4e00}'..='\u{9fff}').contains(&c)
-}
-
 /// The normalised statement, or a closed reason code (stored in `check_results`; never the text).
 pub fn check(raw: &str) -> Result<String, &'static str> {
     let text = raw.trim();
@@ -125,14 +123,14 @@ pub fn check(raw: &str) -> Result<String, &'static str> {
     if text.chars().any(|c| c.is_control()) {
         return Err("statement_multiline");
     }
-    let mut text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut text = collapse_ws(text);
     if !text.ends_with(['。', '！', '？']) {
         text.push('。');
     }
     if text.chars().count() > MAX_CHARS {
         return Err("statement_too_long");
     }
-    if text.chars().filter(|c| cjk(*c)).count() < 2 {
+    if text.chars().filter(|c| is_cjk(*c)).count() < 2 {
         return Err("statement_not_chinese");
     }
     // One sentence: a terminator may only be the last character.

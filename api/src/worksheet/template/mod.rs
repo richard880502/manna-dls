@@ -25,7 +25,9 @@ use super::{
     GEN_OBJECTIVES, INSTRUCTIONAL_KINDS, KIND_EXAMPLE, KIND_FRAMES, KIND_GUIDING, KIND_STEPS,
     KIND_WORD_LIST, MAX_ID_CHARS, PROCEDURAL_KINDS, VERBAL_KINDS,
 };
+use crate::ai::schema::{b, enum_array, enum_of, obj, s_max, strings_max};
 use crate::text::clip_chars;
+use crate::validation::max_chars;
 
 // ---------------------------------------------------------------- limits and labels
 
@@ -277,14 +279,6 @@ fn keep_labels(list: &[String], allowed: &[&str]) -> Vec<String> {
     out
 }
 
-fn check_len(what: &str, s: &str, max: usize) -> Result<(), String> {
-    if s.chars().count() > max {
-        Err(format!("{what}最多 {max} 字。"))
-    } else {
-        Ok(())
-    }
-}
-
 fn trimmed_lines(list: &[String]) -> Vec<String> {
     list.iter()
         .map(|s| s.trim().to_string())
@@ -306,7 +300,7 @@ impl WsTemplate {
     /// section without an id gets a new one. Section ids must be unique.
     pub fn validate(&mut self) -> Result<(), String> {
         self.worksheet_kind = self.worksheet_kind.trim().to_string();
-        check_len("學習單類型", &self.worksheet_kind, MAX_KIND_CHARS)?;
+        max_chars("學習單類型", &self.worksheet_kind, MAX_KIND_CHARS)?;
         if !INSTRUCTION_LANGUAGES.contains(&self.instruction_language.as_str()) {
             return Err(format!(
                 "「{}」不是「指示語言」的選項（英文、中文、中英並用）。",
@@ -318,7 +312,7 @@ impl WsTemplate {
             return Err(format!("表頭欄位最多 {MAX_HEADER_FIELDS} 個。"));
         }
         for f in &self.header_fields {
-            check_len("表頭欄位", f, MAX_HEADER_FIELD_CHARS)?;
+            max_chars("表頭欄位", f, MAX_HEADER_FIELD_CHARS)?;
         }
         if self.sections.is_empty() || self.sections.len() > MAX_SECTIONS {
             return Err(format!("版型需要 1 到 {MAX_SECTIONS} 個區塊。"));
@@ -349,9 +343,9 @@ impl WsTemplate {
             if s.title_pattern.is_empty() {
                 return Err(at("標題不能是空的。".to_string()));
             }
-            check_len("標題", &s.title_pattern, MAX_TITLE_CHARS).map_err(at)?;
+            max_chars("標題", &s.title_pattern, MAX_TITLE_CHARS).map_err(at)?;
             s.purpose = s.purpose.trim().to_string();
-            check_len("用途說明", &s.purpose, MAX_PURPOSE_CHARS).map_err(at)?;
+            max_chars("用途說明", &s.purpose, MAX_PURPOSE_CHARS).map_err(at)?;
             s.student_tasks = check_labels("學生任務", &s.student_tasks, &all_tasks).map_err(at)?;
             s.answer_formats =
                 check_labels("作答方式", &s.answer_formats, &ANSWER_FORMATS).map_err(at)?;
@@ -359,7 +353,7 @@ impl WsTemplate {
                 return Err(at(format!("題數需為 1 到 {MAX_ITEM_COUNT}。")));
             }
             s.text_scope = s.text_scope.trim().to_string();
-            check_len("課文範圍", &s.text_scope, MAX_TEXT_SCOPE_CHARS).map_err(at)?;
+            max_chars("課文範圍", &s.text_scope, MAX_TEXT_SCOPE_CHARS).map_err(at)?;
             s.scaffolds = check_labels("鷹架", &s.scaffolds, &all_kinds).map_err(at)?;
             if s.supports.len() > MAX_SUPPORTS {
                 return Err(at(format!("提示框最多 {MAX_SUPPORTS} 個。")));
@@ -369,12 +363,12 @@ impl WsTemplate {
                 if sup.heading.is_empty() {
                     return Err(at("提示框的標題不能是空的。".to_string()));
                 }
-                check_len("提示框的標題", &sup.heading, MAX_SUPPORT_HEADING_CHARS).map_err(at)?;
+                max_chars("提示框的標題", &sup.heading, MAX_SUPPORT_HEADING_CHARS).map_err(at)?;
                 sup.pattern = sup.pattern.trim().to_string();
-                check_len("提示框的樣式", &sup.pattern, MAX_SUPPORT_PATTERN_CHARS).map_err(at)?;
+                max_chars("提示框的樣式", &sup.pattern, MAX_SUPPORT_PATTERN_CHARS).map_err(at)?;
             }
             s.instruction_style = s.instruction_style.trim().to_string();
-            check_len(
+            max_chars(
                 "指示語寫法",
                 &s.instruction_style,
                 MAX_INSTRUCTION_STYLE_CHARS,
@@ -385,7 +379,7 @@ impl WsTemplate {
                 return Err(at(format!("題型樣式最多 {MAX_ITEM_PATTERNS} 條。")));
             }
             for p in &s.item_patterns {
-                check_len("題型樣式", p, MAX_ITEM_PATTERN_CHARS).map_err(at)?;
+                max_chars("題型樣式", p, MAX_ITEM_PATTERN_CHARS).map_err(at)?;
             }
         }
         self.generation_options =
@@ -395,7 +389,7 @@ impl WsTemplate {
             return Err(format!("設計習慣最多 {MAX_STYLE_NOTES} 條。"));
         }
         for n in &self.style_notes {
-            check_len("設計習慣", n, MAX_STYLE_NOTE_CHARS)?;
+            max_chars("設計習慣", n, MAX_STYLE_NOTE_CHARS)?;
         }
         Ok(())
     }
@@ -538,46 +532,7 @@ fn line_list<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::E
     Ok(Lines::deserialize(d)?.list())
 }
 
-// ---------------------------------------------------------------- schemas (properties in written order)
-
-fn b() -> Value {
-    json!({ "type": "boolean" })
-}
-
-/// A string with a length cap. The gateway enforces `maxLength`/`maxItems` while decoding, which
-/// is what stops gemma's repetition runaways inside long strings (a real-model run lost about
-/// half its blocks to an answer repeating one sentence until max_tokens).
-pub(crate) fn s_max(max: usize) -> Value {
-    json!({ "type": "string", "maxLength": max })
-}
-
-pub(crate) fn strings_max(items: usize, chars: usize) -> Value {
-    json!({ "type": "array", "items": s_max(chars), "maxItems": items })
-}
-
-pub(crate) fn enum_of(labels: &[&str]) -> Value {
-    json!({ "type": "string", "enum": labels })
-}
-
-fn enum_array(labels: &[&str]) -> Value {
-    json!({ "type": "array", "items": enum_of(labels) })
-}
-
-/// An object whose properties are required, in the order written (the gateway emits fields in
-/// schema order; alphabetical order made gemma run away in whitespace).
-pub(crate) fn obj(props: Vec<(&str, Value)>) -> Value {
-    let required: Vec<&str> = props.iter().map(|(k, _)| *k).collect();
-    let mut map = serde_json::Map::new();
-    for (k, v) in props {
-        map.insert(k.to_string(), v);
-    }
-    json!({
-        "type": "object",
-        "properties": Value::Object(map),
-        "required": required,
-        "additionalProperties": false
-    })
-}
+// ---------------------------------------------------------------- schemas
 
 const BLOCK_KINDS: [&str; 3] = ["warmup", "activity", "exit_ticket"];
 
@@ -881,7 +836,7 @@ static LABELLED_BOX: LazyLock<Regex> = LazyLock::new(|| {
 
 fn labelled_box(pattern: &str) -> Option<(String, SupportRole, String)> {
     let c = LABELLED_BOX.captures(pattern)?;
-    let label = c[1].split_whitespace().collect::<Vec<_>>().join(" ");
+    let label = crate::text::collapse_ws(&c[1]);
     let key = label.to_lowercase();
     let role = if key.starts_with("direction") {
         SupportRole::Directions

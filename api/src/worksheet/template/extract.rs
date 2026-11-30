@@ -89,9 +89,7 @@ pub fn default_title(material_title: &str) -> String {
     } else {
         base
     };
-    // Room for 「版型」 within the limit.
-    let base: String = base.chars().take(super::MAX_TITLE_CHARS - 2).collect();
-    format!("{}版型", base.trim_end())
+    crate::text::with_suffix(base, "版型", super::MAX_TITLE_CHARS)
 }
 
 /// Seconds after which an open extraction is reported as failed.

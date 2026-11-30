@@ -39,6 +39,7 @@ use serde::Serialize;
 use sqlx::PgPool;
 
 use crate::embedding::{vector_literal, Embedder};
+use crate::text::is_cjk;
 
 const EN_STOPWORDS: &[&str] = &[
     "the", "and", "for", "are", "but", "not", "you", "all", "any", "can", "had", "her", "was",
@@ -59,15 +60,6 @@ const CJK_STOP_BIGRAMS: &[&str] = &[
     "這節", "節課", "希望", "能夠", "以及", "或是", "還是", "使用", "他們", "自己", "然後", "因為",
     "所以", "的是", "了解", "一下", "示範",
 ];
-
-pub fn is_cjk(c: char) -> bool {
-    matches!(c as u32,
-        0x3400..=0x4DBF   // CJK Extension A
-        | 0x4E00..=0x9FFF // CJK Unified Ideographs
-        | 0xF900..=0xFAFF // CJK Compatibility Ideographs
-        | 0x20000..=0x2EBEF // Extensions B–F
-        | 0x30000..=0x3134F) // Extension G
-}
 
 fn stem_en(word: &str) -> String {
     if word.len() > 4 && word.ends_with("ies") {

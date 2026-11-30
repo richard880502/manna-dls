@@ -27,7 +27,6 @@ use crate::application::worksheets::{
 use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
-use crate::materials::store as material_store;
 use crate::progress::Progress;
 use crate::worksheet::ai::{self as ws_ai, Job};
 use crate::worksheet::assemble::{keep_original_text, project, Sheet};
@@ -817,9 +816,7 @@ pub async fn upload_image(
     mut form: Multipart,
 ) -> AppResult<Json<WorksheetImages>> {
     let ws = store::owned(&state.db, id, teacher.id()).await?;
-    if state.storage.is_none() {
-        return Err(material_store::storage_missing());
-    }
+    state.storage()?;
     // Uploads are buffered: only a few at a time (the others wait their turn).
     let _slot = state
         .upload_slots

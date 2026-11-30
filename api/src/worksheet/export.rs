@@ -26,7 +26,7 @@ use super::organizer::SheetOrganizer;
 use super::tiered::{student_version_name, SupportKind};
 use super::{Audience, BlockKind, FMT_ORGANIZER, FMT_TABLE};
 use crate::objectives::printed_objective;
-use crate::retrieval::is_cjk;
+use crate::text::is_cjk;
 
 pub const DOCX_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document";

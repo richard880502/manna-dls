@@ -6,11 +6,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::auth::AuthTeacher;
-use crate::error::{ApiJson, AppError, AppResult};
+use crate::error::{ApiJson, AppResult};
 use crate::preferences::{
     self, PreferenceAnswers, PreferenceQuestion, Preferences, MAX_CLASS_PROFILE_CHARS,
     PREFERENCE_QUESTIONS, QUESTION_SET_VERSION,
 };
+use crate::validation::max_chars_400;
 use crate::AppState;
 
 #[derive(Serialize)]
@@ -64,11 +65,7 @@ pub async fn put_mine(
     ApiJson(req): ApiJson<PutPreferences>,
 ) -> AppResult<Json<Preferences>> {
     let answers = req.answers.normalized();
-    if answers.class_profile.chars().count() > MAX_CLASS_PROFILE_CHARS {
-        return Err(AppError::bad_request(format!(
-            "班級特性最多 {MAX_CLASS_PROFILE_CHARS} 字。"
-        )));
-    }
+    check_class_profile(&answers.class_profile)?;
     let mut tx = state.db.begin().await?;
     let saved = preferences::insert_version(
         &mut tx,
@@ -84,13 +81,7 @@ pub async fn put_mine(
 
 /// Validates an optional class profile from a unit request.
 pub fn check_class_profile(s: &str) -> AppResult<()> {
-    if s.chars().count() > MAX_CLASS_PROFILE_CHARS {
-        Err(AppError::bad_request(format!(
-            "班級特性最多 {MAX_CLASS_PROFILE_CHARS} 字。"
-        )))
-    } else {
-        Ok(())
-    }
+    max_chars_400("班級特性", s, MAX_CLASS_PROFILE_CHARS)
 }
 
 /// Summary of the preference fields that change AI behaviour, for the `context` list.

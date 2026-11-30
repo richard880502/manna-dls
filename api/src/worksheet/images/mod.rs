@@ -29,13 +29,9 @@ pub mod job;
 pub mod undo;
 
 use std::collections::{HashMap, HashSet};
-use std::io::Cursor;
 
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
-use futures_util::TryStreamExt;
-use image::codecs::jpeg::JpegEncoder;
-use image::imageops::FilterType;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -45,12 +41,12 @@ pub use client::{ImageConfig, ImageProviderKind, Images};
 use super::assemble::{Sheet, SheetImage};
 use super::export::{ExportImage, ImageBank};
 use super::store::Worksheet;
-use super::template::{enum_of, obj, s_max};
 use super::{Block, Content};
+use crate::ai::schema::{enum_of, obj, s_max};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
-use crate::storage::StorageError;
-use crate::text::clip_chars;
+use crate::text::{clip_chars, one_line};
+use crate::validation::{max_chars, max_chars_400};
 use crate::AppState;
 
 // ---------------------------------------------------------------- slots
@@ -211,12 +207,7 @@ pub fn add_slots_property(object: &mut Value, after: Option<&str>, max: usize) {
 }
 
 fn clip(s: &str, max: usize) -> String {
-    let flat = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    flat.chars()
-        .take(max)
-        .collect::<String>()
-        .trim()
-        .to_string()
+    one_line(s, max).trim().to_string()
 }
 
 /// A web address or e-mail address.
@@ -313,10 +304,10 @@ pub fn check_block_slots(block: &Block, seen: &mut HashSet<String>) -> Result<()
     }
     for s in &block.image_slots {
         let id = s.id.trim();
-        if id.is_empty() || id.chars().count() > super::MAX_ID_CHARS {
+        if id.is_empty() || id.chars().count() > crate::validation::MAX_ID_CHARS {
             return Err(format!(
                 "圖片位置的 id 需為 1 到 {} 個字元。",
-                super::MAX_ID_CHARS
+                crate::validation::MAX_ID_CHARS
             ));
         }
         if !seen.insert(id.to_string()) {
@@ -328,9 +319,7 @@ pub fn check_block_slots(block: &Block, seen: &mut HashSet<String>) -> Result<()
             ("替代文字", &s.alt_en, ALT_CHARS),
             ("圖說", &s.caption, CAPTION_CHARS),
         ] {
-            if text.chars().count() > max {
-                return Err(format!("{what}最多 {max} 字。"));
-            }
+            max_chars(what, text, max)?;
         }
     }
     Ok(())
@@ -458,24 +447,13 @@ pub struct Normalized {
 /// to [`MAX_SIDE`] and writes it as JPEG (transparency on white). Drops every piece of metadata
 /// (EXIF, GPS). CPU-bound: call it from `spawn_blocking`.
 pub fn normalize(data: &[u8]) -> Result<Normalized, String> {
-    let (mut image, orientation) =
-        crate::materials::ocr::render::decode(data).map_err(|_| MSG_UNREADABLE.to_string())?;
-    image.apply_orientation(orientation);
-    if image.width() == 0 || image.height() == 0 {
-        return Err(MSG_UNREADABLE.to_string());
-    }
-    if image.width() > MAX_SIDE || image.height() > MAX_SIDE {
-        image = image.resize(MAX_SIDE, MAX_SIDE, FilterType::Triangle);
-    }
-    let flat = crate::materials::thumbnail::on_white(&image);
-    let mut out = Cursor::new(Vec::new());
-    flat.write_with_encoder(JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY))
-        .map_err(|_| MSG_UNREADABLE.to_string())?;
-    Ok(Normalized {
-        bytes: out.into_inner(),
-        width: flat.width(),
-        height: flat.height(),
-    })
+    crate::materials::thumbnail::normalize_jpeg(data, MAX_SIDE, JPEG_QUALITY, MSG_UNREADABLE).map(
+        |(bytes, width, height)| Normalized {
+            bytes,
+            width,
+            height,
+        },
+    )
 }
 
 async fn normalize_blocking(data: Vec<u8>) -> AppResult<Result<Normalized, String>> {
@@ -490,21 +468,6 @@ fn storage_key(worksheet_id: i64, image_id: i64) -> String {
         "worksheet-images/w{worksheet_id}/{image_id}-{}.jpg",
         &token[..16]
     )
-}
-
-async fn read_all(state: &AppState, key: &str) -> Result<Vec<u8>, StorageError> {
-    let Some(storage) = state.storage.as_deref() else {
-        return Err(StorageError::NotFound);
-    };
-    storage
-        .get(key, None)
-        .await?
-        .try_fold(Vec::new(), |mut acc, chunk| async move {
-            acc.extend_from_slice(&chunk);
-            Ok(acc)
-        })
-        .await
-        .map_err(|e| StorageError::Other(e.into()))
 }
 
 // ---------------------------------------------------------------- state of the slots
@@ -804,16 +767,8 @@ async fn retire_current(
 
 /// The teacher's note for a 重畫, trimmed; too long or with a web address is a 400.
 pub fn checked_hint(hint: Option<&str>) -> AppResult<String> {
-    let hint = hint
-        .unwrap_or_default()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    if hint.chars().count() > HINT_CHARS {
-        return Err(AppError::bad_request(format!(
-            "給這張圖的說明最多 {HINT_CHARS} 字。"
-        )));
-    }
+    let hint = crate::text::collapse_ws(hint.unwrap_or_default());
+    max_chars_400("給這張圖的說明", &hint, HINT_CHARS)?;
     if names_a_resource(&hint) {
         return Err(AppError::bad_request("給這張圖的說明不能有網址。"));
     }
@@ -833,9 +788,7 @@ pub async fn regenerate(
     if !state.images.enabled() {
         return Err(AppError::Unavailable(MSG_DISABLED.into()));
     }
-    if state.storage.is_none() {
-        return Err(crate::materials::store::storage_missing());
-    }
+    state.storage()?;
     let (block_id, _slot) = slot_of(&state.db, ws.id, slot_id).await?;
     let max = i64::from(state.images.config().max_regenerations);
     let mut tx = state.db.begin().await?;
@@ -904,9 +857,7 @@ pub async fn replace_with_upload(
     filename: &str,
     data: Bytes,
 ) -> AppResult<SlotState> {
-    let Some(storage) = state.storage.clone() else {
-        return Err(crate::materials::store::storage_missing());
-    };
+    let storage = state.storage()?;
     let (block_id, _) = slot_of(&state.db, ws.id, slot_id).await?;
     let file_type = crate::materials::file_type_for_name(filename)
         .filter(|t| t.kind == crate::materials::Kind::Image)
@@ -1020,16 +971,7 @@ pub async fn stored(
 
 /// The bytes of a stored picture (404 when it is gone, 503 when storage is down).
 pub async fn bytes_of(state: &AppState, key: &str) -> AppResult<Vec<u8>> {
-    if state.storage.is_none() {
-        return Err(crate::materials::store::storage_missing());
-    }
-    read_all(state, key).await.map_err(|e| match e {
-        StorageError::NotFound => AppError::not_found("這張圖已經不在儲存空間裡了。"),
-        StorageError::Other(e) => {
-            tracing::error!(error = %e, "reading a worksheet picture failed");
-            AppError::Unavailable("圖片暫時讀不到，請稍後再試。".into())
-        }
-    })
+    crate::storage::bytes_of(state, key, "這張圖已經不在儲存空間裡了。").await
 }
 
 // ---------------------------------------------------------------- printed sheets
@@ -1101,6 +1043,9 @@ pub async fn bank_for<'a>(
     if sizes.is_empty() {
         return Ok(bank);
     }
+    let Some(storage) = state.storage.as_deref() else {
+        return Ok(bank);
+    };
     let ids: Vec<i64> = sizes.keys().copied().collect();
     let keys: Vec<(i64, String)> = sqlx::query_as(
         "SELECT id, storage_key FROM worksheet_images
@@ -1112,7 +1057,7 @@ pub async fn bank_for<'a>(
     .fetch_all(&state.db)
     .await?;
     for (id, key) in keys {
-        match read_all(state, &key).await {
+        match storage.read_all(&key).await {
             Ok(bytes) => {
                 let (width, height) = sizes[&id];
                 bank.insert(
@@ -1217,6 +1162,8 @@ pub(crate) fn failure_of(e: &client::ImageError) -> (&'static str, String) {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Cursor;
+
     use super::*;
 
     fn raw(kind: &str, prompt: &str) -> RawImageSlot {

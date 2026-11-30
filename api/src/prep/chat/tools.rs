@@ -13,6 +13,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::ai::chat::ToolSpec;
+use crate::ai::schema::{enum_of, nullable, obj, s_max, strings_max};
 use crate::prep::run::{block_name, check_block_change, is_tiered, revised_block, same_content};
 use crate::prep::{RawChange, CODE_CHARS};
 use crate::text::clip_chars;
@@ -25,8 +26,8 @@ use crate::worksheet::revise::{
 use crate::worksheet::store::Worksheet;
 use crate::worksheet::table::RawTable;
 use crate::worksheet::template::{
-    enum_of, obj, s_max, strings_max, RawOutItem, ITEM_ANSWER_CHARS, ITEM_OPTIONS,
-    ITEM_OPTION_CHARS, ITEM_PROMPT_CHARS, SECTION_INSTRUCTIONS_CHARS, SECTION_TITLE_CHARS,
+    RawOutItem, ITEM_ANSWER_CHARS, ITEM_OPTIONS, ITEM_OPTION_CHARS, ITEM_PROMPT_CHARS,
+    SECTION_INSTRUCTIONS_CHARS, SECTION_TITLE_CHARS,
 };
 use crate::worksheet::{
     key_vocab, Block, BlockKind, Content, Level, Origin, Scaffold, ScaffoldType, VocabLang,
@@ -47,10 +48,6 @@ pub const T_REMOVE: &str = "remove_block";
 pub const T_MOVE: &str = "move_block";
 
 // ---------------------------------------------------------------- the specs
-
-fn nullable(v: Value) -> Value {
-    json!({ "anyOf": [v, { "type": "null" }] })
-}
 
 fn item_schema() -> Value {
     obj(vec![
@@ -966,9 +963,9 @@ impl<'a> Work<'a> {
                 problems.push(format!(
                     "{name}沒有出現在教材或這一區裡，只能列出教材裡真的有的字"
                 ));
-            } else if definition.is_empty() || key_vocab::has_han(&definition) {
+            } else if definition.is_empty() || crate::text::contains_cjk(&definition) {
                 problems.push(format!("{name}的 definition 要是簡單的英文解釋"));
-            } else if !zh.is_empty() && !key_vocab::has_han(&zh) {
+            } else if !zh.is_empty() && !crate::text::contains_cjk(&zh) {
                 problems.push(format!("{name}的 meaning_zh 要是繁體中文（或留空字串）"));
             } else if !w.pos.trim().is_empty() && key_vocab::normalise_pos(&w.pos).is_none() {
                 problems.push(format!(

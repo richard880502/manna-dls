@@ -30,6 +30,7 @@ use serde_json::{json, Value};
 use crate::ai::{LlmRequest, ProviderError};
 use crate::checks::CheckResult;
 use crate::prompts::{self, PromptVersion};
+use crate::validation::max_chars;
 use crate::AppState;
 
 /// Keys that can be tried.
@@ -188,7 +189,7 @@ fn prepare(key: &str, sample: &Sample) -> Result<Prepared, String> {
                     ("purpose", purpose.to_string()),
                     ("school_track", "普高".to_string()),
                     ("class_profile", profile_text(sample)),
-                    ("teacher_request", crate::objectives::NONE.to_string()),
+                    ("teacher_request", crate::text::NONE.to_string()),
                     ("recent_categories", "（這是第一次草擬）".to_string()),
                     ("variety_note", "第一個語言目標先考慮學習策略。".to_string()),
                     ("avoid_note", String::new()),
@@ -312,9 +313,7 @@ pub async fn run(
     user_template: &str,
     sample: &Sample,
 ) -> Result<TryResult, String> {
-    if sample.passage.chars().count() > MAX_PASSAGE_CHARS {
-        return Err(format!("範例教材最多 {MAX_PASSAGE_CHARS} 字。"));
-    }
+    max_chars("範例教材", &sample.passage, MAX_PASSAGE_CHARS)?;
     if sample.question.chars().count() > MAX_QUESTION_CHARS
         || sample.class_profile.chars().count() > MAX_QUESTION_CHARS
     {

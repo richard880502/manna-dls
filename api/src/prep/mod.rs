@@ -27,10 +27,10 @@ use std::collections::{BTreeMap, HashSet};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Value};
 
-use crate::checks::contains_cjk;
-use crate::sop::checks::clean_markup;
+use crate::ai::schema::{enum_of, obj, s_max, strings_max};
+use crate::text::clean_markup;
+use crate::text::{contains_cjk, is_cjk};
 use crate::worksheet::bloom::{Bloom, Output};
-use crate::worksheet::template::{enum_of, obj, s_max, strings_max};
 use crate::worksheet::{Settings, SettingsPatch, ANSWER_FORMATS};
 
 pub const KIND_WORKSHEET: &str = "worksheet";
@@ -1073,7 +1073,7 @@ fn shares_meaning(a: &str, b: &str) -> bool {
         "students", "will", "able", "with", "that", "this", "their", "from",
     ];
     let bigrams = |s: &str| -> HashSet<String> {
-        let cjk: Vec<char> = s.chars().filter(|c| contains_cjk(&c.to_string())).collect();
+        let cjk: Vec<char> = s.chars().filter(|c| is_cjk(*c)).collect();
         cjk.windows(2)
             .map(|w| w.iter().collect::<String>())
             .filter(|g| g != "學生" && g != "生能")

@@ -18,8 +18,8 @@ use crate::ai::pipeline::Links;
 use crate::application::generation::{call, nothing, prep_snapshot, Call, CallFailure, Checked};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
-use crate::text::{clip_chars, or_blank};
-use crate::worksheet::ai::template::marked_passage;
+use crate::text::{clip_chars, lines_or, or_blank, or_none, NONE};
+use crate::validation::max_chars_400;
 use crate::worksheet::assemble::project;
 use crate::worksheet::bloom::{Bloom, Output};
 use crate::worksheet::checks::SectionCtx;
@@ -81,12 +81,7 @@ pub async fn start(
         ));
     }
     let instruction = req.instruction.trim().to_string();
-    if instruction.chars().count() > rv::MAX_INSTRUCTION_CHARS {
-        return Err(AppError::bad_request(format!(
-            "修改指示最多 {} 字。",
-            rv::MAX_INSTRUCTION_CHARS
-        )));
-    }
+    max_chars_400("修改指示", &instruction, rv::MAX_INSTRUCTION_CHARS)?;
     let in_block = |c: &Comment| c.anchor.block_id.as_deref().unwrap_or(&c.block_id) == block.id;
     let notes: Vec<Comment> = if req.comment_ids.is_empty() {
         if instruction.is_empty() {
@@ -292,14 +287,6 @@ fn spawn(state: &AppState, job: Job) {
             }
         }
     });
-}
-
-pub(crate) fn or_none(s: &str) -> String {
-    if s.trim().is_empty() {
-        "（沒有）".to_string()
-    } else {
-        s.trim().to_string()
-    }
 }
 
 /// Where a note is, in the words the model reads.
@@ -537,27 +524,6 @@ fn block_kind_name(kind: BlockKind) -> &'static str {
     }
 }
 
-fn objectives_summary(content: &Content) -> String {
-    let lines: Vec<String> = content
-        .objectives
-        .iter()
-        .filter(|o| !o.text.trim().is_empty() || !o.student_facing_en.trim().is_empty())
-        .map(|o| {
-            let both = [o.text.trim(), o.student_facing_en.trim()]
-                .into_iter()
-                .filter(|s| !s.is_empty())
-                .collect::<Vec<_>>()
-                .join("｜");
-            format!("- {}：{both}", o.kind.label())
-        })
-        .collect();
-    if lines.is_empty() {
-        "（沒有）".to_string()
-    } else {
-        lines.join("\n")
-    }
-}
-
 async fn run(state: &AppState, job: Job) -> AppResult<()> {
     let db = &state.db;
     let Job {
@@ -649,15 +615,13 @@ async fn run(state: &AppState, job: Job) -> AppResult<()> {
         None => Vec::new(),
     };
     let notes_for_ai = crate::materials::annotations::ai_context_block(&material_notes);
-    let block_notes = if notes.is_empty() {
-        "（沒有）".to_string()
-    } else {
+    let block_notes = lines_or(
         notes
             .iter()
             .map(|c| comments::ai_line(c, &place_of(c, &codes)))
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
+            .collect(),
+        NONE,
+    );
     let round_note = if round > 1 {
         format!(
             "\n\n這是教師第 {round} 次請你改這一區。上一次的改法教師沒有採用{}；請換一種改法。",
@@ -711,20 +675,16 @@ async fn run(state: &AppState, job: Job) -> AppResult<()> {
         ),
         ("style_note", style_note),
         ("other_blocks", other_blocks(&content, &block.id, &labels)),
-        ("objectives_summary", objectives_summary(&content)),
+        ("objectives_summary", crate::objectives::summary_lines(&content.objectives)),
         ("class_profile", or_blank(&input.class_profile)),
         ("teacher_request", or_none(&ws.request)),
         ("teacher_notes_for_ai", notes_for_ai.clone()),
         (
             "material_title",
-            if material.title.trim().is_empty() {
-                "未命名教材".to_string()
-            } else {
-                material.title.trim().to_string()
-            },
+            material.display_title(),
         ),
         ("paragraph_count", material.paragraphs.len().to_string()),
-        ("passage_numbered", marked_passage(material)),
+        ("passage_numbered", material.marked()),
         ("answer_format_labels", ANSWER_FORMATS.join("、")),
     ]);
     // 內容目標 and 語言目標 (SIOP G1), and both in one line for `{{teacher_objective}}`.

@@ -24,11 +24,12 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::checks::contains_cjk;
+use crate::ai::schema::{enum_of, obj, s_max};
 use crate::prompts::{has_placeholder, PromptVersion};
-use crate::sop::checks::clean_markup;
 use crate::sop::ObjectiveType;
-use crate::worksheet::template::{enum_of, obj, s_max};
+use crate::text::clean_markup;
+use crate::text::{contains_cjk, lines_or, one_line, NONE};
+use crate::validation::max_chars;
 use crate::worksheet::{Objective, Origin, Settings};
 
 // ---------------------------------------------------------------- G1: the two fields
@@ -44,8 +45,6 @@ pub const LABEL_CONTENT: &str = "內容目標（教師寫的或採用的）";
 pub const LABEL_LANGUAGE: &str = "語言目標（教師寫的或採用的）";
 /// The heading the single objective has always had in the prompts.
 pub const LABEL_COMBINED: &str = "學習目標（教師寫的）";
-/// What a prompt sees for an empty field.
-pub const NONE: &str = "（沒有）";
 
 /// The objectives of one field: one per line, trimmed, blank lines dropped.
 pub fn lines(field: &str) -> Vec<String> {
@@ -64,9 +63,7 @@ pub fn normalised_field(label: &str, field: Option<&str>) -> Result<Option<Strin
     if joined.is_empty() {
         return Ok(None);
     }
-    if joined.chars().count() > MAX_FIELD_CHARS {
-        return Err(format!("{label}最多 {MAX_FIELD_CHARS} 字。"));
-    }
+    max_chars(label, &joined, MAX_FIELD_CHARS)?;
     Ok(Some(joined))
 }
 
@@ -88,6 +85,23 @@ fn objective_line(o: &Objective) -> String {
         _ if text == en => text.to_string(),
         _ => format!("{text}（{en}）"),
     }
+}
+
+/// A worksheet's objectives as the prompts see them (the questions serve them): one
+/// `- kind：text｜student line` per objective, 「（沒有）」 when none has any text.
+pub fn summary_lines(objectives: &[Objective]) -> String {
+    let lines: Vec<String> = objectives
+        .iter()
+        .filter_map(|o| {
+            let both = [o.text.trim(), o.student_facing_en.trim()]
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join("｜");
+            (!both.is_empty()).then(|| format!("- {}：{both}", o.kind.label()))
+        })
+        .collect();
+    lines_or(lines, NONE)
 }
 
 impl TeacherObjectives {
@@ -520,9 +534,7 @@ fn line_problem(zh: &str, en: &str) -> Option<String> {
 }
 
 fn clean(s: &str, max: usize) -> String {
-    let c = clean_markup(s);
-    let c = c.split_whitespace().collect::<Vec<_>>().join(" ");
-    c.chars().take(max).collect::<String>().trim().to_string()
+    one_line(&clean_markup(s), max).trim().to_string()
 }
 
 /// What the rule check left of a draft output.

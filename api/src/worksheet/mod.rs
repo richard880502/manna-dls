@@ -197,12 +197,12 @@ pub const EXIT_PURPOSES: [(ExitKind, &str); 3] = [
 
 // ---------------------------------------------------------------- limits
 
+use crate::validation::{max_chars, unique_ids, MAX_FIELD_CHARS, MAX_ID_CHARS};
+
 pub const MAX_TITLE_CHARS: usize = 200;
-pub const MAX_TEXT_CHARS: usize = 4_000;
 pub const MAX_BLOCKS: usize = 60;
 pub const MAX_ITEMS: usize = 60;
 pub const MAX_LIST: usize = 60;
-pub const MAX_ID_CHARS: usize = 40;
 pub const MINUTES_RANGE: std::ops::RangeInclusive<i32> = 5..=240;
 
 // ---------------------------------------------------------------- enums
@@ -561,9 +561,7 @@ impl Brief {
             .chain(&self.vocabulary)
             .chain(self.exit_ticket.iter().map(|e| &e.text));
         for t in texts {
-            if t.chars().count() > MAX_TEXT_CHARS {
-                return Err(format!("帶入的內容每一項最多 {MAX_TEXT_CHARS} 字。"));
-            }
+            max_chars("帶入的內容每一項", t, MAX_FIELD_CHARS)?;
         }
         Ok(())
     }
@@ -661,7 +659,7 @@ impl From<VocabWire> for Vocab {
         };
         if v.task_word {
             let fixed = task_words::lookup(&v.word);
-            if v.meaning_zh.trim().is_empty() && key_vocab::has_han(&v.definition) {
+            if v.meaning_zh.trim().is_empty() && crate::text::contains_cjk(&v.definition) {
                 v.meaning_zh = std::mem::take(&mut v.definition);
             }
             if let Some(t) = fixed {
@@ -1371,27 +1369,6 @@ impl Default for Content {
 
 // ---------------------------------------------------------------- validation of a saved document
 
-fn check_text(what: &str, s: &str) -> Result<(), String> {
-    if s.chars().count() > MAX_TEXT_CHARS {
-        Err(format!("{what}最多 {MAX_TEXT_CHARS} 字。"))
-    } else {
-        Ok(())
-    }
-}
-
-fn check_ids<'a>(what: &str, ids: impl Iterator<Item = &'a str>) -> Result<(), String> {
-    let mut seen = HashSet::new();
-    for id in ids {
-        if id.trim().is_empty() || id.chars().count() > MAX_ID_CHARS {
-            return Err(format!("{what}的 id 需為 1 到 {MAX_ID_CHARS} 個字元。"));
-        }
-        if !seen.insert(id) {
-            return Err(format!("{what}的 id「{id}」重複。"));
-        }
-    }
-    Ok(())
-}
-
 /// A question's versions (差異化學習單): one per level, in level order, each within the limits.
 fn check_tiers(tiers: &mut [ItemTier]) -> Result<(), String> {
     if tiers.len() > Level::ALL.len() {
@@ -1406,11 +1383,11 @@ fn check_tiers(tiers: &mut [ItemTier]) -> Result<(), String> {
             return Err("一題的支持或字庫太多了。".to_string());
         }
         for line in t.support.iter().chain(&t.word_bank) {
-            check_text("支持", line)?;
+            max_chars("支持", line, MAX_FIELD_CHARS)?;
         }
-        check_text("範句", &t.model_sentence)?;
-        check_text("參考答案", &t.answer)?;
-        check_text("評分說明", &t.scoring)?;
+        max_chars("範句", &t.model_sentence, MAX_FIELD_CHARS)?;
+        max_chars("參考答案", &t.answer, MAX_FIELD_CHARS)?;
+        max_chars("評分說明", &t.scoring, MAX_FIELD_CHARS)?;
     }
     tiers.sort_by_key(|t| t.level);
     Ok(())
@@ -1460,13 +1437,13 @@ impl Content {
             return Err(format!("學習目標最多 {MAX_LIST} 項。"));
         }
         self.levels = normalise_levels(&self.levels);
-        check_ids("學習目標", self.objectives.iter().map(|o| o.id.as_str()))?;
+        unique_ids("學習目標", self.objectives.iter().map(|o| o.id.as_str()))?;
         for o in &self.objectives {
-            check_text("學習目標", &o.text)?;
-            check_text("學習目標", &o.student_facing_en)?;
+            max_chars("學習目標", &o.text, MAX_FIELD_CHARS)?;
+            max_chars("學習目標", &o.student_facing_en, MAX_FIELD_CHARS)?;
         }
-        check_ids("區塊", self.blocks.iter().map(|b| b.id.as_str()))?;
-        check_ids(
+        unique_ids("區塊", self.blocks.iter().map(|b| b.id.as_str()))?;
+        unique_ids(
             "題目",
             self.blocks
                 .iter()
@@ -1485,9 +1462,9 @@ impl Content {
             {
                 return Err("一個區塊裡的題目、鷹架或字詞太多了。".to_string());
             }
-            check_text("區塊標題", &b.title)?;
-            check_text("作答指示", &b.instructions)?;
-            check_text("教師備註", &b.teacher_notes)?;
+            max_chars("區塊標題", &b.title, MAX_FIELD_CHARS)?;
+            max_chars("作答指示", &b.instructions, MAX_FIELD_CHARS)?;
+            max_chars("教師備註", &b.teacher_notes, MAX_FIELD_CHARS)?;
             if b.template_section_id
                 .as_ref()
                 .is_some_and(|id| id.chars().count() > MAX_ID_CHARS)
@@ -1495,13 +1472,13 @@ impl Content {
                 return Err(format!("版型區塊的 id 最多 {MAX_ID_CHARS} 個字元。"));
             }
             b.student_tasks = normalise_labels("學生任務", &b.student_tasks, &all_tasks)?;
-            check_ids("鷹架", b.scaffolds.iter().map(|s| s.id.as_str()))?;
+            unique_ids("鷹架", b.scaffolds.iter().map(|s| s.id.as_str()))?;
             for i in &mut b.items {
-                check_text("題目", &i.prompt)?;
-                check_text("參考答案", &i.answer)?;
-                check_text("依據", &i.evidence)?;
-                check_text("提示", &i.hint)?;
-                check_text("句型框架", &i.frame)?;
+                max_chars("題目", &i.prompt, MAX_FIELD_CHARS)?;
+                max_chars("參考答案", &i.answer, MAX_FIELD_CHARS)?;
+                max_chars("依據", &i.evidence, MAX_FIELD_CHARS)?;
+                max_chars("提示", &i.hint, MAX_FIELD_CHARS)?;
+                max_chars("句型框架", &i.frame, MAX_FIELD_CHARS)?;
                 check_tiers(&mut i.tiers)?;
                 if let Some(org) = &mut i.organizer {
                     org.validate()?;
@@ -1510,7 +1487,7 @@ impl Content {
                     return Err("一題最多 12 個選項。".to_string());
                 }
                 for o in i.options.iter().chain(&i.kept_options) {
-                    check_text("選項", o)?;
+                    max_chars("選項", o, MAX_FIELD_CHARS)?;
                 }
                 if let Some(t) = &i.table {
                     if t.columns.is_empty() || t.columns.len() > MAX_TABLE_COLUMNS {
@@ -1539,15 +1516,15 @@ impl Content {
                 i.levels = normalise_levels(&i.levels);
             }
             for s in &mut b.scaffolds {
-                check_text("鷹架", &s.content)?;
+                max_chars("鷹架", &s.content, MAX_FIELD_CHARS)?;
                 if let Some(bank) = &mut s.bank {
                     bank.words.truncate(MAX_BANK_WORDS);
                     for w in &bank.words {
                         if w.word.chars().count() > 80 {
                             return Err("字詞最多 80 個字元。".to_string());
                         }
-                        check_text("字詞解釋", &w.definition)?;
-                        check_text("字詞中文解釋", &w.meaning_zh)?;
+                        max_chars("字詞解釋", &w.definition, MAX_FIELD_CHARS)?;
+                        max_chars("字詞中文解釋", &w.meaning_zh, MAX_FIELD_CHARS)?;
                     }
                 }
                 s.sync_bank();
@@ -1564,7 +1541,7 @@ impl Content {
                     return Err("一個程序鷹架最多 12 個步驟。".to_string());
                 }
                 for step in &s.steps {
-                    check_text("步驟", step)?;
+                    max_chars("步驟", step, MAX_FIELD_CHARS)?;
                 }
                 if !s.kind_type.kinds().contains(&s.kind.as_str()) {
                     return Err(format!(
@@ -1578,13 +1555,13 @@ impl Content {
                 if v.word.chars().count() > 80 {
                     return Err("字詞最多 80 個字元。".to_string());
                 }
-                check_text("字詞解釋", &v.definition)?;
-                check_text("字詞中文解釋", &v.meaning_zh)?;
+                max_chars("字詞解釋", &v.definition, MAX_FIELD_CHARS)?;
+                max_chars("字詞中文解釋", &v.meaning_zh, MAX_FIELD_CHARS)?;
                 // A part of speech is one of the fixed set (or empty), whatever the editor sent.
                 v.pos = key_vocab::normalise_pos(&v.pos)
                     .unwrap_or_default()
                     .to_string();
-                check_text("字詞例句", &v.context)?;
+                max_chars("字詞例句", &v.context, MAX_FIELD_CHARS)?;
             }
             check_glosses(&mut b.glosses)?;
         }
@@ -1879,7 +1856,7 @@ pub fn safe_filename(name: &str) -> String {
             c => c,
         })
         .collect();
-    let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    let cleaned = crate::text::collapse_ws(&cleaned);
     let cleaned: String = cleaned.trim_matches('.').chars().take(80).collect();
     if cleaned.trim().is_empty() {
         "學習單".to_string()

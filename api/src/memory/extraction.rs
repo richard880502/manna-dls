@@ -162,7 +162,7 @@ pub struct Outcome {
     pub reasons: Vec<&'static str>,
 }
 
-fn answer_schema() -> Value {
+pub(crate) fn answer_schema() -> Value {
     let mut kinds: Vec<&str> = KINDS.to_vec();
     kinds.push(CUSTOM);
     let mut values: Vec<&str> = VALUES.to_vec();

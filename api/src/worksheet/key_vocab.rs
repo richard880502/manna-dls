@@ -19,13 +19,9 @@ use crate::application::ai::{finish_failure, finish_output, Failure};
 use crate::application::generation::{self, Checked};
 use crate::checks::{self as base_checks, CheckResult};
 use crate::error::AppResult;
-use crate::text::clip_chars;
+use crate::text::{clip_chars, collapse_ws, contains_cjk};
 use crate::vocabulary::{self, Lexicon};
 use crate::AppState;
-
-pub fn has_han(s: &str) -> bool {
-    s.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
-}
 
 // ---------------------------------------------------------------- part of speech
 
@@ -325,20 +321,20 @@ pub async fn fill(
                 let mut problems = Vec::new();
                 for g in &raw.glosses {
                     let word = g.word.trim().to_lowercase();
-                    let one = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
-                    let (meaning, definition) = (one(&g.meaning_zh), one(&g.definition_en));
+                    let (meaning, definition) =
+                        (collapse_ws(&g.meaning_zh), collapse_ws(&g.definition_en));
                     if !words.contains(&word) || got.contains_key(&word) {
                         continue;
                     }
-                    if !has_han(&meaning) {
+                    if !contains_cjk(&meaning) {
                         problems.push(format!("「{word}」的 meaning_zh 要寫中文意思。"));
                     }
-                    let definition = if has_han(&definition) {
+                    let definition = if contains_cjk(&definition) {
                         String::new()
                     } else {
                         clip_chars(&definition, GLOSS_DEFINITION_CHARS)
                     };
-                    let meaning = if has_han(&meaning) {
+                    let meaning = if contains_cjk(&meaning) {
                         clip_chars(&meaning, GLOSS_MEANING_CHARS)
                     } else {
                         String::new()

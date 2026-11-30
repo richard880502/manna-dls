@@ -25,6 +25,7 @@ pub use super::interactions::{
 use super::{ActiveAi, LlmRequest};
 use crate::checks::{self, CheckResult};
 use crate::error::AppResult;
+use crate::text::{clip_chars, collapse_ws};
 use crate::AppState;
 
 pub const MSG_BLOCKED: &str = "目前暫無建議，你可以繼續手動完成。";
@@ -57,14 +58,7 @@ pub const CONTEXT_PREVIEW_CHARS: usize = 60;
 
 /// Collapses whitespace and clips to [`CONTEXT_PREVIEW_CHARS`] characters.
 pub fn preview(text: &str) -> String {
-    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if flat.chars().count() <= CONTEXT_PREVIEW_CHARS {
-        flat
-    } else {
-        let mut out: String = flat.chars().take(CONTEXT_PREVIEW_CHARS).collect();
-        out.push('…');
-        out
-    }
+    clip_chars(&collapse_ws(text), CONTEXT_PREVIEW_CHARS)
 }
 
 impl AiContextItem {

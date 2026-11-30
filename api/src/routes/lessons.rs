@@ -5,17 +5,19 @@ use std::collections::HashSet;
 use axum::extract::State;
 use axum::Json;
 use chrono::{DateTime, NaiveDate, Utc};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::ai::schemas::IcapLevel;
 use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
+use crate::serde_support::double_option;
 use crate::sop::SopContent;
 use crate::teaching_context::{
     owned_lesson, owned_unit, resolved_profile, ProfileSource, ResolvedProfile,
 };
+use crate::validation::max_chars_400;
 use crate::AppState;
 
 pub const MAX_CORE_LINKS: usize = 3;
@@ -137,13 +139,7 @@ fn parse_date(d: Option<&str>) -> AppResult<Option<NaiveDate>> {
 }
 
 fn check_my_example(s: &str) -> AppResult<()> {
-    if s.chars().count() > MAX_MY_EXAMPLE_CHARS {
-        Err(AppError::bad_request(format!(
-            "我的範例最多 {MAX_MY_EXAMPLE_CHARS} 字。"
-        )))
-    } else {
-        Ok(())
-    }
+    max_chars_400("我的範例", s, MAX_MY_EXAMPLE_CHARS)
 }
 
 pub async fn create(
@@ -372,21 +368,12 @@ pub async fn detail(
     ))
 }
 
-/// `Some(None)` for an explicit JSON null, `None` when the field is absent.
-fn nullable<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
-where
-    D: Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    Option::<T>::deserialize(d).map(Some)
-}
-
 #[derive(Debug, Deserialize)]
 pub struct UpdateLesson {
     #[serde(default)]
     pub title: Option<String>,
     /// Absent: unchanged; null or "": cleared; "YYYY-MM-DD": set.
-    #[serde(default, deserialize_with = "nullable")]
+    #[serde(default, deserialize_with = "double_option")]
     pub lesson_date: Option<Option<String>>,
     #[serde(default)]
     pub class_description: Option<String>,

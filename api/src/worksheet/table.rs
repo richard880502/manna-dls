@@ -12,9 +12,9 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::template::{obj, s_max};
 use super::{ItemTable, MAX_TABLE_COLUMNS, TABLE_ROWS};
-use crate::sop::checks::{clean_markup, english_only};
+use crate::ai::schema::{obj, s_max};
+use crate::text::{clean_markup, english_only, one_line};
 
 /// Most row labels a generated table has (the editor allows [`super::MAX_TABLE_ROWS`]).
 pub const MAX_ROW_LABELS: usize = 8;
@@ -99,15 +99,6 @@ fn re_placeholder() -> &'static Regex {
 pub fn is_placeholder(s: &str) -> bool {
     let t = s.trim();
     t.is_empty() || re_placeholder().is_match(t)
-}
-
-/// One line of model text: markup and line breaks gone, capped.
-fn line(s: &str) -> String {
-    let flat = clean_markup(s)
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    flat.chars().take(LABEL_CHARS).collect()
 }
 
 fn number_word(w: &str) -> Option<usize> {
@@ -220,7 +211,7 @@ pub fn check(raw: Option<&RawTable>, prompt: &str, english: bool, iname: &str) -
     let mut columns: Vec<String> = raw
         .columns
         .iter()
-        .map(|c| line(c))
+        .map(|c| one_line(&clean_markup(c), LABEL_CHARS))
         .take(MAX_TABLE_COLUMNS)
         .collect();
     let named = || super::columns_from_prompt(prompt).or_else(|| columns_named_in_prompt(prompt));
@@ -267,7 +258,7 @@ pub fn check(raw: Option<&RawTable>, prompt: &str, english: bool, iname: &str) -
     }
     let mut labels: Vec<String> = Vec::new();
     for l in &raw.row_labels {
-        let l = line(l);
+        let l = one_line(&clean_markup(l), LABEL_CHARS);
         if !is_placeholder(&l) && !labels.iter().any(|x| x.eq_ignore_ascii_case(&l)) {
             labels.push(l);
         }

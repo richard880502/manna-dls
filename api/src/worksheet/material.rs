@@ -57,7 +57,7 @@ pub fn clean_selection(ids: &[String]) -> Result<Option<Vec<String>>, String> {
         if id.is_empty() || out.iter().any(|x| x == id) {
             continue;
         }
-        if id.chars().count() > crate::sop::MAX_ID_CHARS || out.len() >= MAX_SELECTED {
+        if id.chars().count() > crate::validation::MAX_ID_CHARS || out.len() >= MAX_SELECTED {
             return Err(MSG_BAD_SELECTION.to_string());
         }
         out.push(id.to_string());
@@ -237,6 +237,25 @@ impl Material {
         self.paragraphs
             .iter()
             .map(|p| p.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    }
+
+    /// The title the prompts and the teacher see: 「未命名教材」 when there is none.
+    pub fn display_title(&self) -> String {
+        if self.title.trim().is_empty() {
+            "未命名教材".to_string()
+        } else {
+            self.title.trim().to_string()
+        }
+    }
+
+    /// `[第 n 段] text` paragraphs, every one of them however many there are.
+    pub fn marked(&self) -> String {
+        self.paragraphs
+            .iter()
+            .enumerate()
+            .map(|(i, p)| format!("[第 {} 段] {}", i + 1, p.text))
             .collect::<Vec<_>>()
             .join("\n\n")
     }

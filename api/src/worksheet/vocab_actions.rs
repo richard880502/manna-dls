@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::assemble::{block_name, frame_shown, hint_shown, project, text_units, Sheet};
-use super::key_vocab::{self, has_han};
+use super::key_vocab;
 use super::store::{self, Worksheet};
 use super::vocab::{self, OverLevelWord, VocabCheck, ACTION_GLOSS, ACTION_LEAVE, ACTION_REPLACE};
 use super::{
@@ -32,14 +32,14 @@ use super::{
     GLOSS_MEANING_CHARS, GLOSS_POS_CHARS,
 };
 use crate::ai::pipeline::Links;
+use crate::ai::schema::{enum_of, obj, s_max};
 use crate::application::ai::{finish_failure, finish_output, Failure};
 use crate::application::generation::{self, Checked};
 use crate::audit::log_usage;
 use crate::checks::{self as base_checks, CheckResult};
 use crate::error::{AppError, AppResult};
-use crate::text::clip_chars;
+use crate::text::{clip_chars, collapse_ws, contains_cjk};
 use crate::vocabulary::{self, Lexicon};
-use crate::worksheet::template::{enum_of, obj, s_max};
 use crate::AppState;
 
 pub const KEY_GLOSS: &str = "worksheet_vocab_gloss";
@@ -236,10 +236,6 @@ pub struct Suggestions {
 
 // ---------------------------------------------------------------- checks (pure)
 
-fn one_line(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
 /// The words of `text` above `target`, as the analysis finds them.
 fn words_above(text: &str, lex: &Lexicon, target: u8) -> Vec<String> {
     vocabulary::analyze(text, lex, target, &[])
@@ -272,15 +268,15 @@ pub fn evaluate_glosses(
         if out.contains_key(&base) {
             continue;
         }
-        let meaning = one_line(&g.meaning_zh);
-        if !has_han(&meaning) {
+        let meaning = collapse_ws(&g.meaning_zh);
+        if !contains_cjk(&meaning) {
             problems.push(format!("「{base}」的 meaning_zh 要寫中文意思。"));
             continue;
         }
         let meaning = clip_chars(&meaning, GLOSS_MEANING_CHARS);
         let mut notes = Vec::new();
-        let mut definition = one_line(&g.definition_en);
-        if has_han(&definition) {
+        let mut definition = collapse_ws(&g.definition_en);
+        if contains_cjk(&definition) {
             definition.clear();
         } else if !definition.is_empty() {
             let above = words_above(&definition, lex, target);
@@ -775,14 +771,14 @@ pub fn check_rewrite(
     rewritten: &str,
     bases: &[String],
 ) -> Result<String, String> {
-    let new = one_line(rewritten);
+    let new = collapse_ws(rewritten);
     if new.is_empty() {
         return Err("沒有寫出改寫的句子。".to_string());
     }
-    if has_han(&new) {
+    if contains_cjk(&new) {
         return Err("改寫的句子有中文。".to_string());
     }
-    if new == one_line(original) {
+    if new == collapse_ws(original) {
         return Err("句子沒有改。".to_string());
     }
     let before = vocabulary::analyze(original, lex, target, &[]);
@@ -896,7 +892,7 @@ pub fn evaluate_rewrites(
         if !bases.contains(&base) || out.hints.contains_key(&base) {
             continue;
         }
-        let hint = one_line(&w.replacement);
+        let hint = collapse_ws(&w.replacement);
         if hint.is_empty() {
             continue;
         }
@@ -926,7 +922,7 @@ pub fn evaluate_rewrites(
             Err(why) => {
                 out.problems.push(format!(
                     "{id}（{}）：{why}",
-                    clip_chars(&one_line(&s.rewritten), 120)
+                    clip_chars(&collapse_ws(&s.rewritten), 120)
                 ));
                 out.failed.insert(id.to_string(), why);
             }
@@ -1124,7 +1120,7 @@ fn places_detail(places: &[Place]) -> String {
                 p.id,
                 p.place,
                 p.bases.join("、"),
-                one_line(&p.original)
+                collapse_ws(&p.original)
             )
         })
         .collect::<Vec<_>>()
@@ -1677,7 +1673,7 @@ fn decision_for(
     }
     let (adopted, note) = if module == KEY_GLOSS {
         let same = choice.gloss.as_ref().is_some_and(|g| {
-            entry["meaning_zh"].as_str().map(one_line).as_deref() == Some(g.meaning_zh.trim())
+            entry["meaning_zh"].as_str().map(collapse_ws).as_deref() == Some(g.meaning_zh.trim())
         });
         (same, format!("詞彙級別：提供字義 {}", choice.base))
     } else {
@@ -1866,7 +1862,7 @@ pub async fn apply(
                     .gloss
                     .as_ref()
                     .ok_or_else(|| AppError::bad_request(format!("「{base}」要附上中文意思。")))?;
-                let meaning = one_line(&g.meaning_zh);
+                let meaning = collapse_ws(&g.meaning_zh);
                 if meaning.is_empty() {
                     return Err(AppError::bad_request(format!("「{base}」要附上中文意思。")));
                 }
@@ -1875,16 +1871,16 @@ pub async fn apply(
                         !a.iter().any(|e| {
                             e["word"].as_str().map(str::to_lowercase).as_deref()
                                 == Some(base.as_str())
-                                && e["meaning_zh"].as_str().map(one_line).as_deref()
+                                && e["meaning_zh"].as_str().map(collapse_ws).as_deref()
                                     == Some(meaning.as_str())
                         })
                     })
                 });
                 let gloss = Gloss {
                     word: base.clone(),
-                    pos: one_line(&g.pos),
+                    pos: collapse_ws(&g.pos),
                     meaning_zh: meaning.clone(),
-                    definition_en: one_line(&g.definition_en),
+                    definition_en: collapse_ws(&g.definition_en),
                     levels: Vec::new(),
                     origin: match (&suggestion, edited) {
                         (None, _) => Origin::Teacher,

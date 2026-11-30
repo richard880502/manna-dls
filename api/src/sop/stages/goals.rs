@@ -132,7 +132,7 @@ pub fn evaluate_goals(
             ));
             ids.truncate(GOAL_MAX_OBJECTIVES);
         }
-        let mut note = super::super::checks::clean_markup(&g.note_zh);
+        let mut note = crate::text::clean_markup(&g.note_zh);
         if note.is_empty() || !contains_cjk(&note) {
             eval.problems.push(format!(
                 "[P{}] 的 note_zh 要用繁體中文寫一兩句話{}。",

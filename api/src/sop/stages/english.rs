@@ -36,8 +36,8 @@ pub struct EnglishSuggestion {
 /// English only, short enough for students.
 pub(crate) fn evaluate_english(raw: &RawEnglish, original: &str) -> Checked<EnglishSuggestion> {
     let mut problems: Vec<String> = Vec::new();
-    let mut english = super::super::checks::clean_markup(&raw.english);
-    english = english.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut english = crate::text::clean_markup(&raw.english);
+    english = crate::text::collapse_ws(&english);
     if english.is_empty() {
         problems.push("english 是空的。".to_string());
     } else if contains_cjk(&english) {
@@ -65,8 +65,8 @@ pub(crate) fn evaluate_english(raw: &RawEnglish, original: &str) -> Checked<Engl
     // The opening is always written the same way.
     let rest = crate::objectives::i_can_rest(&english).unwrap_or_default();
     english = format!("I can {rest}");
-    let same = super::super::checks::norm(&english) == super::super::checks::norm(original);
-    let mut note = super::super::checks::clean_markup(&raw.note_zh);
+    let same = crate::text::norm(&english) == crate::text::norm(original);
+    let mut note = crate::text::clean_markup(&raw.note_zh);
     if note.is_empty() || !contains_cjk(&note) {
         note = if same {
             "這個英文版本已經很好，不需要改。".to_string()
