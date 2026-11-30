@@ -1,8 +1,7 @@
 import { useEffect,useRef } from "react";
 import {
 type ExitKind,
-type SopExitItem,
-type SopExitSuggestion
+type SopExitItem
 } from "../../api/types";
 import {
 EXIT_KINDS,
@@ -14,20 +13,17 @@ import { WorksheetChoices } from "./Choices";
 import { BloomSelect } from "../worksheet/Bloom";
 import { EnglishFix } from "./EnglishFix";
 import { AskManna,MannaWell,RedoPending } from "./parts";
-import { followRedo,retryRedo,type SopController } from "./useSop";
+import { stageOffers, followRedo,retryRedo,type SopController } from "./useSop";
 
 
 // ---------------------------------------------------------------- step 7
 
 /** Step 7, Exit ticket: a few short items for formative checking, reflection or collecting questions. */
 export function StageExit({ sop, lessonId }: { sop: SopController; lessonId: number }) {
-  const { content, update, decide } = sop;
+  const { content, update } = sop;
   const items = content.exit_ticket.items;
   const labels = objectiveLabels(content.objectives);
   const objectives = content.objectives.filter((o) => o.text.trim());
-  const job = sop.jobs.exit_ticket;
-  const suggestion: SopExitSuggestion | null =
-    job?.status === "done" && job.result?.status === "shown" ? (job.result.output ?? null) : null;
   // The field to focus once the edit just made has been drawn.
   const focusNext = useRef<string | null>(null);
   useEffect(() => {
@@ -48,16 +44,10 @@ export function StageExit({ sop, lessonId }: { sop: SopController; lessonId: num
     );
 
   /** One place for a suggested item: where it stands now (a 換一個 may have replaced it). */
-  const slots = (job && suggestion ? suggestion.items.map((_, home) => ({ home, ...followRedo(sop.jobs, "exit_ticket", job, home) })) : [])
-    .filter((slot) => slot.pending || !slot.job.decided.includes(slot.index));
-  /** The job of a decision: the whole run's, or the redo job the suggestion came from. */
-  const jobOf = (slotJob: { id: number }) => (slotJob.id === job?.id ? undefined : slotJob.id);
-
-  /** 換一個: this one is set aside (logged as 不用) and Manna thinks of another of the same kind. */
-  function swap(slot: (typeof slots)[number]) {
-    decide("exit_ticket", slot.index, "reject", undefined, jobOf(slot.job));
-    void sop.startJob("exit_ticket", { parent_job_id: slot.job.id, item_index: slot.index });
-  }
+  const { suggestion, slots, decideOn, dismiss, swap } = stageOffers(sop, "exit_ticket", (job, suggestion) =>
+    suggestion.items.map((_, home) => ({ home, ...followRedo(sop.jobs, "exit_ticket", job, home) }))
+      .filter((slot) => slot.pending || !slot.job.decided.includes(slot.index)),
+  );
 
   function take(slot: (typeof slots)[number], edit: boolean) {
     const s = slot.job.result?.output?.items[slot.index];
@@ -76,7 +66,7 @@ export function StageExit({ sop, lessonId }: { sop: SopController; lessonId: num
         bloom: s.bloom,
       },
     ]);
-    decide("exit_ticket", slot.index, edit ? "revise" : "adopt", edit ? s.text : undefined, jobOf(slot.job));
+    decideOn(slot.index, edit ? "revise" : "adopt", slot.job, edit ? s.text : undefined);
     if (edit) focusNext.current = `exit-${id}-text`;
   }
 
@@ -214,8 +204,8 @@ export function StageExit({ sop, lessonId }: { sop: SopController; lessonId: num
               label={exitKindLabel(s.kind)}
               onAdopt={() => take(slot, false)}
               onEdit={() => take(slot, true)}
-              onDismiss={() => decide("exit_ticket", slot.index, "reject", undefined, jobOf(slot.job))}
-              onAgain={() => swap(slot)}
+              onDismiss={() => dismiss(slot.index, slot.job)}
+              onAgain={() => swap(slot.index, slot.job)}
               againLabel="換一個"
             >
               <p lang="en">{s.text}</p>

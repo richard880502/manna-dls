@@ -2,8 +2,7 @@ import { useEffect,useRef } from "react";
 import {
 SOP_VOCABULARY_ITEM_INDEX,
 type SopVocabularyItem,
-type SopWarmupActivity,
-type SopWarmupSuggestion
+type SopWarmupActivity
 } from "../../api/types";
 import {
 emptyScaffolds,
@@ -13,25 +12,22 @@ import { BloomSelect } from "../worksheet/Bloom";
 import { GenerationChoice } from "./Choices";
 import { EnglishFix } from "./EnglishFix";
 import { AskManna,MannaWell,RedoPending,ScaffoldFields,ScaffoldList } from "./parts";
-import { followRedo,retryRedo,type SopController } from "./useSop";
+import { stageOffers, followRedo,retryRedo,type SopController } from "./useSop";
 
 
 // ---------------------------------------------------------------- step 6
 
 /** Step 6, 暖身: waking up background knowledge, and the key vocabulary. Both use scaffolds. */
 export function StageWarmup({ sop, lessonId }: { sop: SopController; lessonId: number }) {
-  const { content, update, decide } = sop;
+  const { content, update } = sop;
   const warmup = content.warmup;
-  const job = sop.jobs.warmup;
-  const suggestion: SopWarmupSuggestion | null =
-    job?.status === "done" && job.result?.status === "shown" ? (job.result.output ?? null) : null;
-  /** The job of a decision: the whole run's, or the redo job the suggestion came from. */
-  const jobOf = (shownJob: { id: number }) => (shownJob.id === job?.id ? undefined : shownJob.id);
-  const activitySlots = (
-    job && suggestion
-      ? suggestion.background.map((_, home) => ({ home, ...followRedo(sop.jobs, "warmup", job, home) }))
-      : []
-  ).filter((slot) => slot.pending || !slot.job.decided.includes(slot.index));
+  const { job, suggestion, slots: activitySlots, decideOn, dismiss, swap } = stageOffers(
+    sop,
+    "warmup",
+    (job, suggestion) => suggestion.background
+      .map((_, home) => ({ home, ...followRedo(sop.jobs, "warmup", job, home) }))
+      .filter((slot) => slot.pending || !slot.job.decided.includes(slot.index)),
+  );
   type ActivitySlot = (typeof activitySlots)[number];
   const vocabularySlot =
     job && suggestion && suggestion.vocabulary.length > 0
@@ -41,15 +37,8 @@ export function StageWarmup({ sop, lessonId }: { sop: SopController; lessonId: n
     ? null
     : (vocabularySlot?.job.result?.output?.vocabulary ?? null);
 
-  /** 換一個: this one is set aside (logged as 不用) and Manna thinks of another. */
-  function swapActivity(slot: ActivitySlot) {
-    decide("warmup", slot.index, "reject", undefined, jobOf(slot.job));
-    void sop.startJob("warmup", { parent_job_id: slot.job.id, item_index: slot.index });
-  }
   function swapVocabulary() {
-    if (!vocabularySlot) return;
-    decide("warmup", SOP_VOCABULARY_ITEM_INDEX, "reject", undefined, jobOf(vocabularySlot.job));
-    void sop.startJob("warmup", { parent_job_id: vocabularySlot.job.id, item_index: SOP_VOCABULARY_ITEM_INDEX });
+    if (vocabularySlot) swap(SOP_VOCABULARY_ITEM_INDEX, vocabularySlot.job);
   }
   // The field to focus once the edit just made has been drawn.
   const focusNext = useRef<string | null>(null);
@@ -78,7 +67,7 @@ export function StageWarmup({ sop, lessonId }: { sop: SopController; lessonId: n
         prompt_blooms: s.prompt_blooms,
       },
     ]);
-    decide("warmup", slot.index, edit ? "revise" : "adopt", edit ? s.text : undefined, jobOf(slot.job));
+    decideOn(slot.index, edit ? "revise" : "adopt", slot.job, edit ? s.text : undefined);
     if (edit) focusNext.current = `warmup-${id}`;
   }
 
@@ -95,12 +84,11 @@ export function StageWarmup({ sop, lessonId }: { sop: SopController; lessonId: n
         level: v.level,
       }));
     setVocabulary((list) => [...list, ...added]);
-    decide(
-      "warmup",
+    decideOn(
       SOP_VOCABULARY_ITEM_INDEX,
       edit ? "revise" : "adopt",
+      vocabularySlot.job,
       edit ? added.map((v) => v.word).join("、") : undefined,
-      jobOf(vocabularySlot.job),
     );
     if (edit && added[0]) focusNext.current = `vocab-${added[0].id}-note`;
   }
@@ -229,8 +217,8 @@ export function StageWarmup({ sop, lessonId }: { sop: SopController; lessonId: n
               label={`暖身活動 ${slot.home + 1}`}
               onAdopt={() => takeActivity(slot, false)}
               onEdit={() => takeActivity(slot, true)}
-              onDismiss={() => decide("warmup", slot.index, "reject", undefined, jobOf(slot.job))}
-              onAgain={() => swapActivity(slot)}
+              onDismiss={() => dismiss(slot.index, slot.job)}
+              onAgain={() => swap(slot.index, slot.job)}
               againLabel="換一個"
             >
               <p className="pre-line" lang="en">
@@ -316,7 +304,7 @@ export function StageWarmup({ sop, lessonId }: { sop: SopController; lessonId: n
             label="關鍵字彙"
             onAdopt={() => takeVocabulary(false)}
             onEdit={() => takeVocabulary(true)}
-            onDismiss={() => decide("warmup", SOP_VOCABULARY_ITEM_INDEX, "reject", undefined, jobOf(vocabularySlot.job))}
+            onDismiss={() => dismiss(SOP_VOCABULARY_ITEM_INDEX, vocabularySlot.job)}
             onAgain={vocabularySlot.job.result?.output?.more_words === false ? undefined : swapVocabulary}
             againLabel="換一個"
           >

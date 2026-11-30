@@ -15,7 +15,7 @@ import { LANGUAGE_AFTER_CONTENT, OBJECTIVE_TYPES, newId, objectiveTypeLabel } fr
 import { ErrorText } from "../common";
 import { GenerationChoice } from "./Choices";
 import { AskManna, MannaWell, RedoPending } from "./parts";
-import { redoFor, type SopController, type SopJobs } from "./useSop";
+import { stageOffers, redoFor, type SopController, type SopJobs } from "./useSop";
 
 /** The code a teacher knows the item by: the one printed in the curriculum. */
 const shownCode = (link: SopCurriculumLink) => link.official_code || link.item_code;
@@ -408,23 +408,12 @@ interface StageObjectivesProps {
  * knowledge base, and an objective nothing supports is marked 尚未完成課綱連結.
  */
 export function StageObjectives({ sop, todayObjective, lessonId }: StageObjectivesProps) {
-  const { content, update, decide } = sop;
-  const job = sop.jobs.objectives;
-  const suggestion = job?.status === "done" && job.result?.status === "shown" ? job.result.output : null;
-  const slots: Slot[] =
-    job && suggestion
-      ? suggestion.objectives
-          .map((_, home) => resolveSlot(sop.jobs, job, home))
-          .filter((slot): slot is Slot => slot !== null)
-      : [];
-  /** The job of a decision: the whole run's, or the redo job the suggestion came from. */
-  const jobOf = (slot: Slot) => (slot.job.id === job?.id ? undefined : slot.job.id);
-
-  /** 換一個: this one is set aside (logged as 不用) and Manna thinks of another of the same type. */
-  function swap(slot: Slot) {
-    decide("objectives", slot.index, "reject", undefined, jobOf(slot));
-    void sop.startJob("objectives", { parent_job_id: slot.job.id, item_index: slot.index });
-  }
+  const { content, update } = sop;
+  const { suggestion, slots, decideOn, dismiss, swap } = stageOffers(sop, "objectives", (job, suggestion) =>
+    suggestion.objectives
+      .map((_, home) => resolveSlot(sop.jobs, job, home))
+      .filter((slot): slot is Slot => slot !== null),
+  );
 
   /** "new", an objective id being edited, or `s<index>` for a suggestion being edited before adopting. */
   const [editing, setEditing] = useState<string | null>(null);
@@ -468,7 +457,7 @@ export function StageObjectives({ sop, todayObjective, lessonId }: StageObjectiv
         origin: edited ? "ai_edited" : "ai_adopted",
       },
     ]);
-    decide("objectives", slot.index, edited ? "revise" : "adopt", edited?.text.trim(), jobOf(slot));
+    decideOn(slot.index, edited ? "revise" : "adopt", slot.job, edited?.text.trim());
   }
 
   // The old single objective is offered here, not filed for the teacher: it never said which kind it was.
@@ -674,8 +663,8 @@ export function StageObjectives({ sop, todayObjective, lessonId }: StageObjectiv
                   label={objectiveTypeLabel(s.type)}
                   onAdopt={() => adopt(s, slot)}
                   onEdit={() => setEditing(`s${slot.home}`)}
-                  onDismiss={() => decide("objectives", slot.index, "reject", undefined, jobOf(slot))}
-                  onAgain={() => swap(slot)}
+                  onDismiss={() => dismiss(slot.index, slot.job)}
+                  onAgain={() => swap(slot.index, slot.job)}
                   againLabel="換一個"
                 >
                   <p>{s.text}</p>

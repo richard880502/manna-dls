@@ -1,3 +1,4 @@
+import { usePagedList } from "../lib/usePagedList";
 import { usePoll } from "../lib/usePoll";
 import { useCallback, useEffect, useId, useState, type ChangeEvent, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -615,43 +616,19 @@ interface Listing<T> {
   items: T[];
 }
 
-/** Loads a paged list; `key` changing (filters, a new import) starts over from the first page. */
+/** The knowledge pages use an offset and show the server's total beside the load-more button. */
 function usePaged<T>(key: string, fetchPage: (offset: number) => Promise<Listing<T>>) {
-  const [state, setState] = useState<{ key: string; list: Listing<T> } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const load = useCallback(
-    (offset: number) => {
-      let alive = true;
-      setBusy(true);
-      fetchPage(offset)
-        .then((page) => {
-          if (!alive) return;
-          setState((prev) => ({
-            key,
-            list:
-              offset > 0 && prev?.key === key
-                ? { total: page.total, items: [...prev.list.items, ...page.items] }
-                : page,
-          }));
-          setError(null);
-        })
-        .catch((err: unknown) => alive && setError(errorMessage(err)))
-        .finally(() => alive && setBusy(false));
-      return () => {
-        alive = false;
-      };
+  const page = usePagedList({
+    key,
+    first: 0,
+    fetchPage: async (offset) => {
+      const result = await fetchPage(offset);
+      const consumed = offset + result.items.length;
+      return { ...result, next: consumed < result.total ? consumed : null };
     },
-    // fetchPage is rebuilt from `key` by the caller
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [key],
-  );
-
-  useEffect(() => load(0), [load]);
-
-  const list = state?.key === key ? state.list : null;
-  return { list, error, busy, more: () => void load(list?.items.length ?? 0) };
+  });
+  const list = page.items && page.total !== undefined ? { items: page.items, total: page.total } : null;
+  return { list, error: page.error, busy: page.busy, more: page.more };
 }
 
 function ListFooter({

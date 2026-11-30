@@ -10,7 +10,7 @@ import type {
 import { newId } from "../../lib/sop";
 import { GenerationChoice } from "./Choices";
 import { AskManna, MannaWell, NoMaterialNote, Quote, RedoPending } from "./parts";
-import { followRedo, redoFor, retryRedo, type SopController } from "./useSop";
+import { stageOffers, followRedo, redoFor, retryRedo, type SopController } from "./useSop";
 
 type ParagraphSuggestion = SopAnalysisSuggestion["paragraphs"][number];
 
@@ -207,10 +207,7 @@ export function StageAnalysis({ sop, onGoToMaterial }: StageAnalysisProps) {
   const { material, content, update, decide } = sop;
   const paragraphs = material?.paragraphs ?? [];
   const analysis = content.analysis;
-  const job = sop.jobs.analysis;
-  const suggestion = job?.status === "done" && job.result?.status === "shown" ? job.result.output : null;
-  /** The job of a decision: the whole run's, or the redo job the suggestion came from. */
-  const jobOf = (shown: { id: number }) => (shown.id === job?.id ? undefined : shown.id);
+  const { job, suggestion, jobIdOf, decideOn, dismiss, swap } = stageOffers(sop, "analysis");
   /** The analysis of the whole text as it stands now (a 換一個 may have replaced it). */
   const overall = job && suggestion ? followRedo<SopAnalysisSuggestion>(sop.jobs, "analysis", job, 0) : null;
   const overallOffer = overall && !overall.pending ? overall.job.result?.output : null;
@@ -250,13 +247,12 @@ export function StageAnalysis({ sop, onGoToMaterial }: StageAnalysisProps) {
   /** 換一個 for the overall well: set aside (logged as 不用), Manna analyses the whole text again. */
   function swapOverall() {
     if (!overall) return;
-    decide("analysis", 0, "reject", undefined, jobOf(overall.job));
-    void sop.startJob("analysis", { parent_job_id: overall.job.id, item_index: 0 });
+    swap(0, overall.job);
   }
 
   /** 這一段再分析一次: the paragraph's current suggestion is set aside and Manna analyses just that paragraph. */
   function again(p: SopParagraph, offer: ParagraphOffer | null) {
-    if (offer?.kind === "entry") decide("analysis", offer.entry.paragraph_no, "reject", undefined, jobOf(offer.job));
+    if (offer?.kind === "entry") dismiss(offer.entry.paragraph_no, offer.job);
     void sop.startJob("analysis", {
       paragraph_id: p.id,
       parent_job_id: offer?.kind === "entry" ? offer.job.id : job?.id,
@@ -286,7 +282,7 @@ export function StageAnalysis({ sop, onGoToMaterial }: StageAnalysisProps) {
         },
       };
     });
-    decide("analysis", 0, decision, decision === "revise" ? suggestion.main_idea : undefined, jobOf(overall.job));
+    decideOn(0, decision, overall.job, decision === "revise" ? suggestion.main_idea : undefined);
     if (decision === "revise") document.getElementById("sop-main-idea")?.focus();
   }
 
@@ -432,7 +428,7 @@ export function StageAnalysis({ sop, onGoToMaterial }: StageAnalysisProps) {
             label="全文"
             onAdopt={() => adoptOverall("adopt")}
             onEdit={() => adoptOverall("revise")}
-            onDismiss={() => decide("analysis", 0, "reject", undefined, jobOf(overall.job))}
+            onDismiss={() => dismiss(0, overall.job)}
             onAgain={swapOverall}
             againLabel="換一個"
           >
@@ -552,17 +548,17 @@ export function StageAnalysis({ sop, onGoToMaterial }: StageAnalysisProps) {
                   label={`第 ${p.no} 段`}
                   onAdopt={() => {
                     putParagraph(withSuggestion(mine, offer.entry));
-                    decide("analysis", offer.entry.paragraph_no, "adopt", undefined, jobOf(offer.job));
+                    decideOn(offer.entry.paragraph_no, "adopt", offer.job);
                   }}
                   onEdit={() =>
                     setEditing({
                       id: p.id,
                       from: offer.entry.paragraph_no,
-                      jobId: jobOf(offer.job),
+                      jobId: jobIdOf(offer.job),
                       initial: withSuggestion(mine, offer.entry),
                     })
                   }
-                  onDismiss={() => decide("analysis", offer.entry.paragraph_no, "reject", undefined, jobOf(offer.job))}
+                  onDismiss={() => dismiss(offer.entry.paragraph_no, offer.job)}
                   onAgain={() => again(p, offer)}
                   againLabel="這一段再分析一次"
                 >

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { errorMessage } from "../../api/client";
 import type { AdminLibraryList, AdminLibraryQuery, AdminLibraryUpdate } from "../../api/types";
 import { ErrorText, Loading } from "../common";
+import { usePagedList } from "../../lib/usePagedList";
 import { AUTO_CATEGORY_LABEL, parseTags, tagsProblem, tagsText, titleProblem } from "./prefill";
 
 export interface ListItem {
@@ -28,59 +29,16 @@ export function useAdminList<T extends { id: number }>(
   revision: number,
 ) {
   const { q, category } = filters;
-  const key = JSON.stringify([q, category, revision]);
-  const [state, setState] = useState<{ key: string; items: T[]; next: string | null } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    let alive = true;
-    load({ q: q || undefined, category: category || undefined })
-      .then((res) => {
-        if (!alive) return;
-        setState({ key, items: res.items, next: res.next_cursor ?? null });
-        setError(null);
-      })
-      .catch((err: unknown) => alive && setError(errorMessage(err)));
-    return () => {
-      alive = false;
-    };
-  }, [load, q, category, key]);
-
-  // While another search loads, the rows of the last one stay (no flash of 載入中).
-  const current = state?.key === key ? state : null;
-  const next = current?.next ?? null;
-
-  const more = useCallback(() => {
-    if (!next) return;
-    setBusy(true);
-    load({ q: q || undefined, category: category || undefined, cursor: next })
-      .then((res) => {
-        setState((s) =>
-          s && s.key === key ? { key, items: [...s.items, ...res.items], next: res.next_cursor ?? null } : s,
-        );
-        setError(null);
-      })
-      .catch((err: unknown) => setError(errorMessage(err)))
-      .finally(() => setBusy(false));
-  }, [load, q, category, key, next]);
-
-  /** Maps every item; null takes it out. */
-  const patch = useCallback((fn: (item: T) => T | null) => {
-    setState((s) => {
-      if (!s) return s;
-      let changed = false;
-      const items: T[] = [];
-      for (const item of s.items) {
-        const out = fn(item);
-        if (out !== item) changed = true;
-        if (out !== null) items.push(out);
-      }
-      return changed ? { ...s, items } : s;
-    });
-  }, []);
-
-  return { items: state?.items ?? null, loading: current === null, error, busy, hasMore: next !== null, more, patch };
+  const list = usePagedList({
+    key: JSON.stringify([q, category, revision]),
+    first: null as string | null,
+    keepPrevious: true,
+    fetchPage: async (cursor) => {
+      const result = await load({ q: q || undefined, category: category || undefined, cursor: cursor ?? undefined });
+      return { items: result.items, next: result.next_cursor ?? null };
+    },
+  });
+  return { ...list, busy: !list.loading && list.busy };
 }
 
 interface Draft {
