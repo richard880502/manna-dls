@@ -236,7 +236,7 @@ fn test_meta(teacher_id: i64) -> InteractionMeta {
 }
 
 /// What a test call returned: its output, the model the provider reported, the tokens.
-type Tested = (Value, String, Option<chat::Usage>);
+type Tested = (Value, String, Option<super::Usage>);
 
 /// Runs one test call recorded as an `ai_interactions` row of module [`TEST_MODULE`] (provider
 /// and model are the candidate's, so the log stays truthful): the latency, or the error.

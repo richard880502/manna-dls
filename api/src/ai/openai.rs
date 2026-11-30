@@ -1,7 +1,7 @@
 //! OpenAI-compatible chat completions: the NCHC / 國網中心 model, and OpenAI's own API
 //! (`AI_PROVIDER=openai`, GPT-5 and later).
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use super::{clip, LlmRequest, LlmResponse, ProviderError};
 
@@ -55,24 +55,43 @@ pub fn build_body_for(model: &str, req: &LlmRequest, reasoning: Option<&str>) ->
             "json_schema": { "name": req.schema_name, "schema": req.schema, "strict": true }
         }
     });
+    if let Some(fields) = body.as_object_mut() {
+        apply_limits(fields, req.max_tokens, req.temperature, reasoning);
+    }
+    body
+}
+
+/// The token limit and sampling of a chat completions body. OpenAI's own API (`reasoning`:
+/// `Some(effort)`, GPT-5 and later) takes its own token field, which counts the reasoning too
+/// ([`REASONING_ROOM`] is added), and the reasoning effort, and no temperature; an
+/// OpenAI-compatible server (NCHC) takes `max_tokens` and the temperature. Shared by
+/// [`build_body_for`] and the Graphiti forwarder, which writes the rest of its body itself.
+pub fn apply_limits(
+    body: &mut Map<String, Value>,
+    max_tokens: Option<u32>,
+    temperature: Option<f32>,
+    reasoning: Option<&str>,
+) {
     match reasoning {
         Some(effort) => {
-            // GPT-5 and later: their own token field (reasoning included), their own sampling.
-            body["reasoning_effort"] = json!(reasoning_effort(effort));
-            if let Some(max_tokens) = req.max_tokens {
-                body["max_completion_tokens"] = json!(max_tokens.saturating_add(REASONING_ROOM));
+            body.remove("temperature");
+            body.insert("reasoning_effort".into(), json!(reasoning_effort(effort)));
+            if let Some(max_tokens) = max_tokens {
+                body.insert(
+                    "max_completion_tokens".into(),
+                    json!(max_tokens.saturating_add(REASONING_ROOM)),
+                );
             }
         }
         None => {
-            if let Some(max_tokens) = req.max_tokens {
-                body["max_tokens"] = json!(max_tokens);
+            if let Some(max_tokens) = max_tokens {
+                body.insert("max_tokens".into(), json!(max_tokens));
             }
-            if let Some(temperature) = req.temperature {
-                body["temperature"] = json!(temperature);
+            if let Some(temperature) = temperature {
+                body.insert("temperature".into(), json!(temperature));
             }
         }
     }
-    body
 }
 
 pub fn endpoint(base_url: &str) -> String {
@@ -83,6 +102,11 @@ pub fn parse_response(status: u16, body: &str) -> Result<LlmResponse, ProviderEr
     if !(200..300).contains(&status) {
         return Err(super::http_error(status, body, None));
     }
+    parse_body(body)
+}
+
+/// Reads the body of a successful chat completions call.
+fn parse_body(body: &str) -> Result<LlmResponse, ProviderError> {
     let v: Value = serde_json::from_str(body)
         .map_err(|e| ProviderError::InvalidOutput(format!("response is not JSON: {e}")))?;
     let model_version = v["model"].as_str().unwrap_or_default().to_string();
@@ -103,19 +127,11 @@ pub fn parse_response(status: u16, body: &str) -> Result<LlmResponse, ProviderEr
     let content = choice["message"]["content"]
         .as_str()
         .ok_or_else(|| ProviderError::InvalidOutput("no message content".into()))?;
-    let mut json: Value = serde_json::from_str(content.trim()).map_err(|e| {
-        ProviderError::InvalidOutput(format!(
-            "output is not valid JSON: {e}; raw: {}",
-            clip(content, 4000)
-        ))
-    })?;
-    // A NUL character (`\u0000`) is valid JSON but PostgreSQL refuses it in JSONB and text, which
-    // failed a whole worksheet run (gpt-5.6-sol, 2026-11-19). It never carries meaning: drop it.
-    super::strip_nul(&mut json);
+    let json = super::parse_json_output(content)?;
     Ok(LlmResponse {
         json,
         model_version,
-        usage: v["usage"].is_object().then(|| super::chat::Usage {
+        usage: v["usage"].is_object().then(|| super::Usage {
             prompt_tokens: v["usage"]["prompt_tokens"].as_u64().unwrap_or(0),
             completion_tokens: v["usage"]["completion_tokens"].as_u64().unwrap_or(0),
             cached_tokens: v["usage"]["prompt_tokens_details"]["cached_tokens"]
@@ -137,20 +153,8 @@ pub async fn call(
     reasoning: Option<&str>,
     req: &LlmRequest,
 ) -> Result<LlmResponse, ProviderError> {
-    let mut rb = http
-        .post(endpoint(base_url))
-        .json(&build_body_for(model, req, reasoning));
-    if let Some(key) = api_key {
-        rb = rb.bearer_auth(key);
-    }
-    let resp = rb.send().await.map_err(ProviderError::from_reqwest)?;
-    let status = resp.status().as_u16();
-    let delay = super::retry_after(resp.headers());
-    let body = resp.text().await.map_err(ProviderError::from_reqwest)?;
-    if !(200..300).contains(&status) {
-        return Err(super::http_error(status, &body, delay));
-    }
-    parse_response(status, &body)
+    let body = build_body_for(model, req, reasoning);
+    parse_body(&super::post_json(http, &endpoint(base_url), api_key, &[], &body).await?)
 }
 
 #[cfg(test)]

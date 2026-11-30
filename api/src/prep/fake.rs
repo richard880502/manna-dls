@@ -559,8 +559,9 @@ pub fn selfcheck(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value
 
 // ---------------------------------------------------------------- the tool-based chat
 
-use crate::ai::chat::{ChatMessage, ChatRequest, ChatResponse, ToolCall, ToolChoice, Usage};
+use crate::ai::chat::{ChatMessage, ChatRequest, ChatResponse, ToolCall, ToolChoice};
 use crate::ai::ProviderError;
+use crate::ai::Usage;
 
 fn chat_answer(paragraphs: Vec<String>) -> Value {
     json!({ "paragraphs": paragraphs, "follow_ups": ["再幫我改一個地方", "  "] })

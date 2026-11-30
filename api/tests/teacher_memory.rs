@@ -1624,3 +1624,88 @@ async fn index_readiness_follows_live_settings_without_losing_pending_work() {
     );
     server.abort();
 }
+
+#[tokio::test]
+async fn the_forwarder_sends_an_openai_job_to_the_configured_address_with_its_reasoning() {
+    use manna_api::config::AiProviderKind;
+    let upstream: Arc<Mutex<Vec<(Value, String)>>> = Arc::default();
+    let captured = upstream.clone();
+    let stub = Router::new().route(
+        "/v1/chat/completions",
+        post(
+            move |headers: axum::http::HeaderMap, Json(v): Json<Value>| {
+                let captured = captured.clone();
+                async move {
+                    let auth = headers
+                        .get("authorization")
+                        .and_then(|h| h.to_str().ok())
+                        .unwrap_or_default()
+                        .to_string();
+                    captured.lock().unwrap().push((v, auth));
+                    Json(json!({"id": "call-1", "model": "gpt-graph-2026-11-01",
+                        "choices": [{"message": {"content": "{}"}}]}))
+                }
+            },
+        ),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, stub).await.unwrap() });
+    // OpenAI's own API, at the address the text model uses (a stand-in here: the forwarder used
+    // to call the public address whatever the configuration said).
+    let upstream_url = url.clone();
+    let app = test_app!(move |c: &mut manna_api::config::Config| {
+        c.ai_provider = AiProviderKind::OpenAi;
+        c.ai_model = "gpt-graph".into();
+        c.ai_effort = "low".into();
+        c.openai_api_key = Some("stub-key".into());
+        c.openai_base_url = upstream_url.clone();
+        c.memory = memory_config("http://127.0.0.1:9");
+    });
+    app.teacher("T-PROXY-OPENAI", "general").await;
+    let teacher = teacher_id(&app, "T-PROXY-OPENAI").await;
+    let token = manna_api::auth::new_token();
+    sqlx::query(
+        "INSERT INTO memory_indexes(teacher_id,token_hash,lease_until,leased_revision,leased_graphiti_version)
+         VALUES($1,$2,now()+interval '1 minute',1,'0.31.2')",
+    )
+    .bind(teacher)
+    .bind(manna_api::auth::sha256_hex(&token))
+    .execute(&app.db)
+    .await
+    .unwrap();
+    let chat = format!("{}/chat/completions", graph::INTERNAL_PREFIX);
+    let bearer = format!("Bearer {token}");
+    let headers: Vec<(&str, &str)> = vec![
+        ("authorization", &bearer),
+        (graph::SERVICE_TOKEN_HEADER, SERVICE),
+        (graph::API_VERSION_HEADER, "2"),
+        (graph::GRAPHITI_VERSION_HEADER, "0.31.2"),
+        ("content-type", "application/json"),
+    ];
+    let request = json!({"model": "unapproved-model", "max_tokens": 100000, "temperature": 0.3,
+        "messages": [{"role": "user", "content": "選擇題使用 3 個選項。"}]});
+    let (s, v) = app
+        .internal_post(&chat, &headers, request.to_string().into_bytes())
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+
+    let (sent, auth) = upstream.lock().unwrap()[0].clone();
+    assert_eq!(auth, "Bearer stub-key");
+    assert_eq!(sent["model"], "gpt-graph");
+    // A reasoning model: its own token field (reasoning included), its effort, no temperature.
+    assert!(sent.get("temperature").is_none(), "{sent}");
+    assert!(sent.get("max_tokens").is_none(), "{sent}");
+    assert_eq!(
+        sent["max_completion_tokens"],
+        graph::MAX_CHAT_TOKENS + u64::from(manna_api::ai::openai::REASONING_ROOM)
+    );
+    assert_eq!(sent["reasoning_effort"], "low");
+    let (provider, model): (String, String) = sqlx::query_as(
+        "SELECT provider, model FROM ai_interactions WHERE module='memory_graph_extract'",
+    )
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    assert_eq!((provider.as_str(), model.as_str()), ("openai", "gpt-graph"));
+}
