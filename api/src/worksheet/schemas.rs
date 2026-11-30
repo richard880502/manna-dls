@@ -7,6 +7,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::ai::schema::{enum_array, enum_of, nullable, strings};
+
 use super::{
     student_tasks, Bloom, Practice, ANSWER_FORMATS, EXIT_PURPOSES, INFO_FUNCTIONS,
     INSTRUCTIONAL_KINDS, PROCEDURAL_KINDS, VERBAL_KINDS,
@@ -68,24 +70,12 @@ pub struct RawTasks {
     pub blocks: Vec<RawBlock>,
 }
 
-fn strings() -> Value {
-    json!({ "type": "array", "items": { "type": "string" } })
-}
-
-fn enum_of(labels: &[&str]) -> Value {
-    json!({ "type": "string", "enum": labels })
-}
-
 fn bloom_schema() -> Value {
     enum_of(&Bloom::ALL.map(Bloom::as_str))
 }
 
-fn enum_array(labels: &[&str]) -> Value {
-    json!({ "type": "array", "items": enum_of(labels) })
-}
-
 fn nullable_string() -> Value {
-    json!({ "anyOf": [{ "type": "string" }, { "type": "null" }] })
+    nullable(json!({ "type": "string" }))
 }
 
 pub fn tasks_schema() -> Value {

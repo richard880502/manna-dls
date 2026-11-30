@@ -27,10 +27,10 @@ use std::collections::{BTreeMap, HashSet};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Value};
 
+use crate::ai::schema::{enum_of, obj, s_max, strings_max};
 use crate::text::clean_markup;
 use crate::text::{contains_cjk, is_cjk};
 use crate::worksheet::bloom::{Bloom, Output};
-use crate::worksheet::template::{enum_of, obj, s_max, strings_max};
 use crate::worksheet::{Settings, SettingsPatch, ANSWER_FORMATS};
 
 pub const KIND_WORKSHEET: &str = "worksheet";

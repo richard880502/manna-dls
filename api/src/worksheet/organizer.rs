@@ -19,8 +19,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::template::{enum_of, obj, s_max};
 use super::Level;
+use crate::ai::schema::{enum_of, obj, s_max};
 use crate::text::clip_chars;
 use crate::text::{clean_markup, english_only, one_line};
 

@@ -13,6 +13,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::ai::chat::ToolSpec;
+use crate::ai::schema::{enum_of, nullable, obj, s_max, strings_max};
 use crate::prep::run::{block_name, check_block_change, is_tiered, revised_block, same_content};
 use crate::prep::{RawChange, CODE_CHARS};
 use crate::text::clip_chars;
@@ -25,8 +26,8 @@ use crate::worksheet::revise::{
 use crate::worksheet::store::Worksheet;
 use crate::worksheet::table::RawTable;
 use crate::worksheet::template::{
-    enum_of, obj, s_max, strings_max, RawOutItem, ITEM_ANSWER_CHARS, ITEM_OPTIONS,
-    ITEM_OPTION_CHARS, ITEM_PROMPT_CHARS, SECTION_INSTRUCTIONS_CHARS, SECTION_TITLE_CHARS,
+    RawOutItem, ITEM_ANSWER_CHARS, ITEM_OPTIONS, ITEM_OPTION_CHARS, ITEM_PROMPT_CHARS,
+    SECTION_INSTRUCTIONS_CHARS, SECTION_TITLE_CHARS,
 };
 use crate::worksheet::{
     key_vocab, Block, BlockKind, Content, Level, Origin, Scaffold, ScaffoldType, VocabLang,
@@ -47,10 +48,6 @@ pub const T_REMOVE: &str = "remove_block";
 pub const T_MOVE: &str = "move_block";
 
 // ---------------------------------------------------------------- the specs
-
-fn nullable(v: Value) -> Value {
-    json!({ "anyOf": [v, { "type": "null" }] })
-}
 
 fn item_schema() -> Value {
     obj(vec![

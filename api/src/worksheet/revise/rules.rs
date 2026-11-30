@@ -13,15 +13,15 @@ use super::super::comments::{Comment, Field};
 use super::super::images::actions::{self, RawPictureAction};
 use super::super::material::MaterialParagraph as Paragraph;
 use super::super::template::{
-    enum_of, obj, s_max, strings_max, RawOutItem, ITEM_ANSWER_CHARS, ITEM_OPTIONS,
-    ITEM_OPTION_CHARS, ITEM_PROMPT_CHARS, MSG_EXTERNAL, SECTION_INSTRUCTIONS_CHARS,
-    SECTION_TITLE_CHARS,
+    RawOutItem, ITEM_ANSWER_CHARS, ITEM_OPTIONS, ITEM_OPTION_CHARS, ITEM_PROMPT_CHARS,
+    MSG_EXTERNAL, SECTION_INSTRUCTIONS_CHARS, SECTION_TITLE_CHARS,
 };
 use super::super::{
     Block, Gloss, Item, Level, Origin, Scaffold, ScaffoldType, Vocab, ANSWER_FORMATS, FMT_TABLE,
     KIND_EXAMPLE, KIND_FRAMES, KIND_GUIDING, KIND_STEPS, KIND_WORD_LIST, MAX_ID_CHARS, MAX_ITEMS,
     MAX_LIST,
 };
+use crate::ai::schema::{enum_of, obj, s_max, strings_max};
 use crate::prep::clean_text;
 use crate::vocabulary::{self, Lexicon};
 

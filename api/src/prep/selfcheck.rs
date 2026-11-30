@@ -33,12 +33,12 @@ use super::{
     KIND_TIERED, KIND_WORKSHEET, OPTION_NAMES_ZH, STATUS_DONE, STATUS_FAILED, STATUS_RUNNING,
 };
 use crate::ai::pipeline::Links;
+use crate::ai::schema::{enum_of, obj, s_max};
 use crate::application::generation::{call, nothing, prep_snapshot, Call, CallFailure, Checked};
 use crate::error::{AppError, AppResult};
 use crate::text::clip_chars;
 use crate::worksheet::assemble::letter;
 use crate::worksheet::store as ws_store;
-use crate::worksheet::template::{enum_of, obj, s_max};
 use crate::worksheet::{
     info_function_label, Block, BlockKind, Content, Level, Settings, EXIT_PURPOSES,
 };

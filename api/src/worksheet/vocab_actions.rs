@@ -32,6 +32,7 @@ use super::{
     GLOSS_MEANING_CHARS, GLOSS_POS_CHARS,
 };
 use crate::ai::pipeline::Links;
+use crate::ai::schema::{enum_of, obj, s_max};
 use crate::application::ai::{finish_failure, finish_output, Failure};
 use crate::application::generation::{self, Checked};
 use crate::audit::log_usage;
@@ -39,7 +40,6 @@ use crate::checks::{self as base_checks, CheckResult};
 use crate::error::{AppError, AppResult};
 use crate::text::{clip_chars, collapse_ws, contains_cjk};
 use crate::vocabulary::{self, Lexicon};
-use crate::worksheet::template::{enum_of, obj, s_max};
 use crate::AppState;
 
 pub const KEY_GLOSS: &str = "worksheet_vocab_gloss";

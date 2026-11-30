@@ -12,8 +12,8 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::template::{obj, s_max};
 use super::{ItemTable, MAX_TABLE_COLUMNS, TABLE_ROWS};
+use crate::ai::schema::{obj, s_max};
 use crate::text::{clean_markup, english_only, one_line};
 
 /// Most row labels a generated table has (the editor allows [`super::MAX_TABLE_ROWS`]).

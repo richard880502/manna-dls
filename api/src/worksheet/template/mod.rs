@@ -25,6 +25,7 @@ use super::{
     GEN_OBJECTIVES, INSTRUCTIONAL_KINDS, KIND_EXAMPLE, KIND_FRAMES, KIND_GUIDING, KIND_STEPS,
     KIND_WORD_LIST, MAX_ID_CHARS, PROCEDURAL_KINDS, VERBAL_KINDS,
 };
+use crate::ai::schema::{b, enum_array, enum_of, obj, s_max, strings_max};
 use crate::text::clip_chars;
 
 // ---------------------------------------------------------------- limits and labels
@@ -538,46 +539,7 @@ fn line_list<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::E
     Ok(Lines::deserialize(d)?.list())
 }
 
-// ---------------------------------------------------------------- schemas (properties in written order)
-
-fn b() -> Value {
-    json!({ "type": "boolean" })
-}
-
-/// A string with a length cap. The gateway enforces `maxLength`/`maxItems` while decoding, which
-/// is what stops gemma's repetition runaways inside long strings (a real-model run lost about
-/// half its blocks to an answer repeating one sentence until max_tokens).
-pub(crate) fn s_max(max: usize) -> Value {
-    json!({ "type": "string", "maxLength": max })
-}
-
-pub(crate) fn strings_max(items: usize, chars: usize) -> Value {
-    json!({ "type": "array", "items": s_max(chars), "maxItems": items })
-}
-
-pub(crate) fn enum_of(labels: &[&str]) -> Value {
-    json!({ "type": "string", "enum": labels })
-}
-
-fn enum_array(labels: &[&str]) -> Value {
-    json!({ "type": "array", "items": enum_of(labels) })
-}
-
-/// An object whose properties are required, in the order written (the gateway emits fields in
-/// schema order; alphabetical order made gemma run away in whitespace).
-pub(crate) fn obj(props: Vec<(&str, Value)>) -> Value {
-    let required: Vec<&str> = props.iter().map(|(k, _)| *k).collect();
-    let mut map = serde_json::Map::new();
-    for (k, v) in props {
-        map.insert(k.to_string(), v);
-    }
-    json!({
-        "type": "object",
-        "properties": Value::Object(map),
-        "required": required,
-        "additionalProperties": false
-    })
-}
+// ---------------------------------------------------------------- schemas
 
 const BLOCK_KINDS: [&str; 3] = ["warmup", "activity", "exit_ticket"];
 
