@@ -1,8 +1,8 @@
+import { date } from "../../lib/time";
 import { MannaWorking } from "../common";
 import { useCallback, useEffect, useState } from "react";
 import { adminLibraryApi } from "../../api/client";
 import type { AdminLibraryMaterial, AdminLibraryMaterialRow } from "../../api/types";
-import { formatDate } from "../../lib/labels";
 import { formatBytes } from "../../lib/materials";
 import { ocrBadge, ocrFailed, ocrFailedLine, ocrOpen } from "../../lib/ocr";
 import { BulkUpload } from "./BulkUpload";
@@ -149,7 +149,7 @@ export function MaterialsTab({ onBusy }: { onBusy?: (busy: boolean) => void }) {
               ...materialMeta(m),
               m.size_bytes > 0 ? formatBytes(m.size_bytes) : null,
               m.uploaded_by ? `${m.uploaded_by} 上傳` : null,
-              formatDate(m.created_at),
+              date(m.created_at),
             ]}
           />
         )}

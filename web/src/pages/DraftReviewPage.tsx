@@ -1,3 +1,4 @@
+import { shortDateTime } from "../lib/time";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { api, errorMessage } from "../api/client";
@@ -23,7 +24,6 @@ import { ocrFailed, ocrOpen } from "../lib/ocr";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useWorksheetActivity } from "../lib/useWorksheetActivity";
 import { usePoll } from "../lib/usePoll";
-import { formatDateTime } from "../lib/worksheet";
 
 function OpenForm() {
   useWorksheetActivity();
@@ -187,7 +187,7 @@ function OpenForm() {
             {history.map((entry) => (
               <li className="row" key={entry.id}>
                 <Link to={`/draft-reviews/${entry.id}`}>{entry.title}</Link>
-                <span className="meta">{formatDateTime(entry.created_at)}</span>
+                <span className="meta">{shortDateTime(entry.created_at)}</span>
               </li>
             ))}
           </ul>
@@ -420,7 +420,7 @@ function Review({ reviewId }: { reviewId: number }) {
           onChange={(event) => selectVersion(Number(event.target.value))}>
           {current.versions.map((entry, i) => (
             <option key={entry.version_no} value={entry.version_no}>
-              第 {entry.version_no} 版{i === 0 ? "（最新）" : ""} · {formatDateTime(entry.created_at)}
+              第 {entry.version_no} 版{i === 0 ? "（最新）" : ""} · {shortDateTime(entry.created_at)}
             </option>
           ))}
         </select>
@@ -523,7 +523,7 @@ function Review({ reviewId }: { reviewId: number }) {
               <select id={`${id}-check`} value={displayedCheck?.id ?? ""} disabled={busy || !!edit}
                 onChange={(event) => setSelection({ version, check: Number(event.target.value) })}>
                 {checks.map((check, i) => (
-                  <option key={check.id} value={check.id}>第 {checks.length - i} 次 · {formatDateTime(check.created_at)}</option>
+                  <option key={check.id} value={check.id}>第 {checks.length - i} 次 · {shortDateTime(check.created_at)}</option>
                 ))}
               </select>
             </div>

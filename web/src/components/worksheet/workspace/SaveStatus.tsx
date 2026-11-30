@@ -1,4 +1,4 @@
-import { formatClock } from "../../../lib/worksheet";
+import { clock } from "../../../lib/time";
 import type { WorksheetController } from "../useWorksheet";
 
 /** 已自動儲存 / 儲存中… / 沒有存到，with the way on when it did not work out. */
@@ -11,7 +11,7 @@ export function SaveStatus({ ws, className = "" }: { ws: WorksheetController; cl
       ? "儲存中…"
       : ws.dirty
         ? "尚未儲存"
-        : `已自動儲存 ${formatClock(ws.savedAt ?? state.saved_at)}`;
+        : `已自動儲存 ${clock(ws.savedAt ?? state.saved_at)}`;
   return (
     <p className={`saved${className ? ` ${className}` : ""}${ws.saveError ? " is-failed" : ""}`} role="status">
       {line}

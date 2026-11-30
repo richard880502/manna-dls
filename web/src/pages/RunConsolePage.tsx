@@ -1,3 +1,4 @@
+import { clock, clockWithSeconds, elapsed } from "../lib/time";
 import { useNow } from "../lib/useNow";
 import { usePoll } from "../lib/usePoll";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -12,7 +13,7 @@ import { PipControl } from "../components/record/PipControl";
 import { QrPanel, logQrOpened } from "../components/record/QrPanel";
 import { PolarityIcon } from "../components/record/RecordIcons";
 import { TapPad } from "../components/record/TapPad";
-import { POLARITY_LABELS, formatClock, formatElapsed } from "../lib/labels";
+import { POLARITY_LABELS } from "../lib/labels";
 import { detectDeviceType, editOp, removeOp, useRecordSync } from "../lib/recordQueue";
 import { runQueueScope } from "../lib/runs";
 import { logScaffold } from "../lib/scaffold";
@@ -119,7 +120,7 @@ export function RunConsolePage() {
           <MetaList className="lead" items={context} />
         </div>
         <Notice tone="info">
-          這節課已在 {formatClock(detail.ended_at, false)} 結束。書籤可以在回顧頁補寫或更正。{" "}
+          這節課已在 {clock(detail.ended_at)} 結束。書籤可以在回顧頁補寫或更正。{" "}
           <Link to={`/runs/${runId}/review`}>前往課後補寫</Link>
         </Notice>
       </section>
@@ -163,7 +164,7 @@ export function RunConsolePage() {
           <h1 id="run-heading" tabIndex={-1}>{detail.lesson_title}</h1>
         </div>
         <time className="clock" aria-label="已上課時間">
-          {formatElapsed(now - Date.parse(detail.started_at))}
+          {elapsed(now - Date.parse(detail.started_at))}
         </time>
       </div>
 
@@ -205,8 +206,8 @@ export function RunConsolePage() {
         ) : (
           <ol className="live-log record-log">
             {[...events].reverse().map((ev) => (
-              <li key={ev.device_event_id} aria-label={`${formatClock(ev.device_ts)} ${POLARITY_LABELS[ev.polarity]}`}>
-                <time>{formatClock(ev.device_ts)}</time>
+              <li key={ev.device_event_id} aria-label={`${clockWithSeconds(ev.device_ts)} ${POLARITY_LABELS[ev.polarity]}`}>
+                <time>{clockWithSeconds(ev.device_ts)}</time>
                 <div className="event-main">
                   <span className={`record-pill record-pill-${ev.polarity}`}>
                     <PolarityIcon polarity={ev.polarity} size={16} />

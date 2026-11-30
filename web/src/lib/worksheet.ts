@@ -839,19 +839,6 @@ export function moveBlock(blocks: WsBlock[], id: string, toIndex: number): WsBlo
   return next;
 }
 
-export function formatClock(iso: string | null): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-}
-
-export function formatDateTime(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return `${d.getMonth() + 1}/${d.getDate()} ${formatClock(iso)}`;
-}
-
 export const percent = (ratio: number) => `${Math.round(ratio * 1000) / 10}%`;
 
 /**

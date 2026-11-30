@@ -1,8 +1,9 @@
+import { date } from "../../lib/time";
 import { useLoad } from "../../lib/useLoad";
 import { useState } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { Account, Role } from "../../api/types";
-import { ROLE_LABELS, SCHOOL_TRACK_LABELS, formatDate } from "../../lib/labels";
+import { ROLE_LABELS, SCHOOL_TRACK_LABELS } from "../../lib/labels";
 import { ROLES, roleChangeNote } from "./roles";
 import { ErrorText, Loading, Notice } from "../common";
 
@@ -61,7 +62,7 @@ export function AccountRoles() {
                   </h3>
                   <p className="meta">
                     {SCHOOL_TRACK_LABELS[account.school_track] ?? account.school_track} ·{" "}
-                    {formatDate(account.created_at)} 加入
+                    {date(account.created_at)} 加入
                   </p>
                 </div>
                 <div className="side">

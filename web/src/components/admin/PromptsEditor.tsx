@@ -1,8 +1,8 @@
+import { dateTime } from "../../lib/time";
 import { useLoad } from "../../lib/useLoad";
 import { useEffect, useId, useMemo, useState } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { PromptInfo, PromptVersion, TryResponse } from "../../api/types";
-import { formatDateTime } from "../../lib/labels";
 import { checkVariables, lineDiff } from "../../lib/promptCheck";
 import { ErrorText, Loading, Notice } from "../common";
 import { Icon } from "../Icon";
@@ -292,7 +292,7 @@ function PromptCard({
       <div className="card-heading">
         <strong>{prompt.prompt_key}</strong>
         <span className="soft-tag">
-          {prompt.version_no > 0 ? `v${prompt.version_no}，${formatDateTime(prompt.created_at)}` : "新 key"}
+          {prompt.version_no > 0 ? `v${prompt.version_no}，${dateTime(prompt.created_at)}` : "新 key"}
         </span>
       </div>
       {info ? (
@@ -431,7 +431,7 @@ function History({ prompt, onRestored }: { prompt: PromptVersion; onRestored: (p
                     <strong>v{v.version_no}</strong>
                     {v.version_no === prompt.version_no && <span className="soft-tag">使用中</span>}
                     <span className="version-meta">
-                      {formatDateTime(v.created_at)}，
+                      {dateTime(v.created_at)}，
                       {v.by_me ? "你" : v.created_by_research_id ? v.created_by_research_id : "初始版本"}
                       {v.restored_from ? `，還原自 v${v.restored_from}` : ""}
                     </span>
