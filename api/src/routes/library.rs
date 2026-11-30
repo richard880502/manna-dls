@@ -225,9 +225,7 @@ pub async fn upload(
     mut form: Multipart,
 ) -> AppResult<Json<serde_json::Value>> {
     teacher.require(Capability::UseMaterials)?;
-    if state.storage.is_none() {
-        return Err(store::storage_missing());
-    }
+    state.storage()?;
     // Uploads are buffered: only a few at a time (the others wait their turn).
     let _slot = state
         .upload_slots

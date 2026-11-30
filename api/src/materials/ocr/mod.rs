@@ -30,7 +30,7 @@ pub use client::{Ocr, OcrConfig, OcrProviderKind};
 
 use super::catalog::SCOPE_PLATFORM;
 use super::extract::{Extracted, TextStatus};
-use super::store::{self, MaterialRow, COLS};
+use super::store::{MaterialRow, COLS};
 use super::{FileType, Kind};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
@@ -217,9 +217,7 @@ pub async fn start_manual(state: &AppState, row: &MaterialRow) -> AppResult<Mate
     if !can_read(row) {
         return Err(AppError::bad_request(MSG_NOT_OCRABLE));
     }
-    if state.storage.is_none() {
-        return Err(store::storage_missing());
-    }
+    state.storage()?;
     check_idle(row)?;
     let total = known_pages(&row.kind, row.page_count, state.ocr.config().max_pages);
     let mut tx = state.db.begin().await?;

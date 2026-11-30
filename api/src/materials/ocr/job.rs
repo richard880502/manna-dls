@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use chrono::{DateTime, Utc};
-use futures_util::{StreamExt, TryStreamExt};
+use futures_util::StreamExt;
 use serde_json::json;
 use sqlx::types::Json;
 
@@ -136,20 +136,8 @@ async fn run_job(state: &AppState, id: i64, run: DateTime<Utc>) -> AppResult<()>
     let Some(key) = row.storage_key.clone() else {
         return Ok(fail(MSG_NOT_OCRABLE).await?);
     };
-    let data: Vec<u8> = match storage.get(&key, None).await {
-        Ok(stream) => match stream
-            .try_fold(Vec::new(), |mut acc, chunk| async move {
-                acc.extend_from_slice(&chunk);
-                Ok(acc)
-            })
-            .await
-        {
-            Ok(data) => data,
-            Err(e) => {
-                tracing::warn!(material_id = id, error = %e, "reading the file for OCR failed");
-                return Ok(fail(MSG_FILE_GONE).await?);
-            }
-        },
+    let data = match storage.read_all(&key).await {
+        Ok(data) => data,
         Err(e) => {
             tracing::warn!(material_id = id, error = %e, "reading the file for OCR failed");
             return Ok(fail(MSG_FILE_GONE).await?);

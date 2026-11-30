@@ -27,7 +27,6 @@ use crate::sop::{
     assign_paragraph_ids, namespace_paragraph_refs, scrub_material_evidence, split_paragraphs,
     word_count, Paragraph, SopContent, DELETED_MATERIAL_MARK,
 };
-use crate::storage::StorageError;
 use crate::validation::max_chars_400;
 use crate::AppState;
 
@@ -715,13 +714,6 @@ fn megabytes(bytes: u64) -> String {
     }
 }
 
-pub fn storage_missing() -> AppError {
-    AppError::Unavailable(
-        "這個環境還沒有設定檔案儲存空間，所以現在不能上傳檔案。你仍然可以貼上文字或加入網址。"
-            .into(),
-    )
-}
-
 /// An uploaded file and what the uploader said about it.
 pub struct Upload<'a> {
     pub filename: &'a str,
@@ -767,9 +759,7 @@ pub async fn create_upload(
         source_note,
         data,
     } = upload;
-    let Some(storage) = state.storage.clone() else {
-        return Err(storage_missing());
-    };
+    let storage = state.storage()?;
     check_meta(title, source_note)?;
     let filename = clean_filename(filename);
     let Some(file_type) = file_type_for_name(&filename) else {
@@ -921,7 +911,7 @@ pub async fn create_upload(
         .await
         .map_err(|e| {
             tracing::error!(error = %e, "storing an uploaded material failed");
-            AppError::Unavailable("檔案沒有存成功（儲存空間暫時無法使用），請稍後再試。".into())
+            crate::storage::write_failed()
         })?;
     let inserted: Result<MaterialRow, sqlx::Error> = async {
         let mut tx = db.begin().await?;
@@ -1313,7 +1303,7 @@ pub async fn remove_files(state: &AppState, row: &MaterialRow) -> AppResult<()> 
         // Its preview first (知識庫): a failure there also leaves everything in place.
         super::thumbnail::forget(state, row).await?;
         match storage.delete(key).await {
-            Ok(()) | Err(StorageError::NotFound) => {}
+            Ok(()) => {}
             Err(e) => {
                 tracing::error!(material_id = id, error = %e, "deleting a material object failed");
                 return Err(AppError::Unavailable(

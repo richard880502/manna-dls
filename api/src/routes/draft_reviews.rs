@@ -142,7 +142,7 @@ fn too_long(chars: usize) -> AppError {
 async fn word_pieces(state: &AppState, row: &materials::MaterialRow) -> Option<Vec<Piece>> {
     let storage = state.storage.clone()?;
     let key = row.storage_key.clone()?;
-    let data = match crate::materials::thumbnail::read_all(storage.as_ref(), &key).await {
+    let data = match storage.read_all(&key).await {
         Ok(data) => data,
         Err(error) => {
             tracing::warn!(material_id = row.id, %error, "reading a Word draft again failed");

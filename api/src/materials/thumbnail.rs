@@ -13,7 +13,6 @@
 
 use std::io::Cursor;
 
-use futures_util::TryStreamExt;
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use image::DynamicImage;
@@ -21,7 +20,7 @@ use image::DynamicImage;
 use super::ocr::render::{self, WorkDir};
 use super::store::MaterialRow;
 use crate::error::{AppError, AppResult};
-use crate::storage::{Storage, StorageError};
+use crate::storage::StorageError;
 use crate::AppState;
 
 /// Width of a preview.
@@ -69,18 +68,6 @@ pub fn etag(row: &MaterialRow) -> String {
     )
 }
 
-pub(crate) async fn read_all(storage: &dyn Storage, key: &str) -> Result<Vec<u8>, StorageError> {
-    storage
-        .get(key, None)
-        .await?
-        .try_fold(Vec::new(), |mut acc, chunk| async move {
-            acc.extend_from_slice(&chunk);
-            Ok(acc)
-        })
-        .await
-        .map_err(|e| StorageError::Other(e.into()))
-}
-
 /// The JPEG preview of `row`: the kept one, or rendered now (and kept).
 pub async fn preview(state: &AppState, row: &MaterialRow) -> AppResult<Vec<u8>> {
     let (Some(sha), Some(original)) = (row.sha256.as_deref(), row.storage_key.as_deref()) else {
@@ -93,7 +80,7 @@ pub async fn preview(state: &AppState, row: &MaterialRow) -> AppResult<Vec<u8>> 
         return Err(AppError::Unavailable(MSG_NO_STORAGE.into()));
     };
     let key = cache_key(sha);
-    match read_all(storage, &key).await {
+    match storage.read_all(&key).await {
         Ok(bytes) => return Ok(bytes),
         Err(StorageError::NotFound) => {}
         Err(e) => {
@@ -107,10 +94,10 @@ pub async fn preview(state: &AppState, row: &MaterialRow) -> AppResult<Vec<u8>> 
         .await
         .map_err(|e| anyhow::anyhow!("preview slots closed: {e}"))?;
     // Another request may have rendered it while this one waited for a slot.
-    if let Ok(bytes) = read_all(storage, &key).await {
+    if let Ok(bytes) = storage.read_all(&key).await {
         return Ok(bytes);
     }
-    let data = read_all(storage, original).await.map_err(|e| match e {
+    let data = storage.read_all(original).await.map_err(|e| match e {
         StorageError::NotFound => AppError::not_found(MSG_FILE_GONE),
         StorageError::Other(e) => {
             tracing::error!(material_id = row.id, error = %e, "reading a material for its preview failed");
@@ -167,6 +154,30 @@ pub fn shrink(data: &[u8]) -> image::ImageResult<Vec<u8>> {
     Ok(out.into_inner())
 }
 
+/// Decodes any picture, turns it upright, scales it down to `max_side` and writes JPEG
+/// (transparency on white), dropping every piece of metadata. `unreadable` is the message for
+/// anything that cannot be decoded or encoded. CPU-bound: call it from `spawn_blocking`.
+pub(crate) fn normalize_jpeg(
+    data: &[u8],
+    max_side: u32,
+    quality: u8,
+    unreadable: &str,
+) -> Result<(Vec<u8>, u32, u32), String> {
+    let (mut image, orientation) = render::decode(data).map_err(|_| unreadable.to_string())?;
+    image.apply_orientation(orientation);
+    if image.width() == 0 || image.height() == 0 {
+        return Err(unreadable.to_string());
+    }
+    if image.width() > max_side || image.height() > max_side {
+        image = image.resize(max_side, max_side, FilterType::Triangle);
+    }
+    let flat = on_white(&image);
+    let mut out = Cursor::new(Vec::new());
+    flat.write_with_encoder(JpegEncoder::new_with_quality(&mut out, quality))
+        .map_err(|_| unreadable.to_string())?;
+    Ok((out.into_inner(), flat.width(), flat.height()))
+}
+
 /// JPEG has no transparency: transparent pixels become white, not black.
 pub(crate) fn on_white(image: &DynamicImage) -> DynamicImage {
     if !image.color().has_alpha() {
@@ -207,7 +218,7 @@ pub async fn forget(state: &AppState, row: &MaterialRow) -> AppResult<()> {
         return Ok(());
     }
     match storage.delete(&cache_key(sha)).await {
-        Ok(()) | Err(StorageError::NotFound) => Ok(()),
+        Ok(()) => Ok(()),
         Err(e) => {
             tracing::error!(material_id = row.id, error = %e, "deleting a kept preview failed");
             Err(AppError::Unavailable(MSG_FORGET_FAILED.into()))

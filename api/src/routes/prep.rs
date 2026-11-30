@@ -642,9 +642,7 @@ pub async fn upload_image(
     mut form: Multipart,
 ) -> AppResult<(StatusCode, Json<prep_images::PrepImage>)> {
     store::owned(&state.db, id, teacher.id()).await?;
-    if state.storage.is_none() {
-        return Err(material_store::storage_missing());
-    }
+    state.storage()?;
     // Uploads are buffered: only a few at a time.
     let _slot = state
         .upload_slots

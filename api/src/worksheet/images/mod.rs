@@ -29,13 +29,9 @@ pub mod job;
 pub mod undo;
 
 use std::collections::{HashMap, HashSet};
-use std::io::Cursor;
 
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
-use futures_util::TryStreamExt;
-use image::codecs::jpeg::JpegEncoder;
-use image::imageops::FilterType;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -49,7 +45,6 @@ use super::{Block, Content};
 use crate::ai::schema::{enum_of, obj, s_max};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
-use crate::storage::StorageError;
 use crate::text::{clip_chars, one_line};
 use crate::validation::{max_chars, max_chars_400};
 use crate::AppState;
@@ -452,24 +447,13 @@ pub struct Normalized {
 /// to [`MAX_SIDE`] and writes it as JPEG (transparency on white). Drops every piece of metadata
 /// (EXIF, GPS). CPU-bound: call it from `spawn_blocking`.
 pub fn normalize(data: &[u8]) -> Result<Normalized, String> {
-    let (mut image, orientation) =
-        crate::materials::ocr::render::decode(data).map_err(|_| MSG_UNREADABLE.to_string())?;
-    image.apply_orientation(orientation);
-    if image.width() == 0 || image.height() == 0 {
-        return Err(MSG_UNREADABLE.to_string());
-    }
-    if image.width() > MAX_SIDE || image.height() > MAX_SIDE {
-        image = image.resize(MAX_SIDE, MAX_SIDE, FilterType::Triangle);
-    }
-    let flat = crate::materials::thumbnail::on_white(&image);
-    let mut out = Cursor::new(Vec::new());
-    flat.write_with_encoder(JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY))
-        .map_err(|_| MSG_UNREADABLE.to_string())?;
-    Ok(Normalized {
-        bytes: out.into_inner(),
-        width: flat.width(),
-        height: flat.height(),
-    })
+    crate::materials::thumbnail::normalize_jpeg(data, MAX_SIDE, JPEG_QUALITY, MSG_UNREADABLE).map(
+        |(bytes, width, height)| Normalized {
+            bytes,
+            width,
+            height,
+        },
+    )
 }
 
 async fn normalize_blocking(data: Vec<u8>) -> AppResult<Result<Normalized, String>> {
@@ -484,21 +468,6 @@ fn storage_key(worksheet_id: i64, image_id: i64) -> String {
         "worksheet-images/w{worksheet_id}/{image_id}-{}.jpg",
         &token[..16]
     )
-}
-
-async fn read_all(state: &AppState, key: &str) -> Result<Vec<u8>, StorageError> {
-    let Some(storage) = state.storage.as_deref() else {
-        return Err(StorageError::NotFound);
-    };
-    storage
-        .get(key, None)
-        .await?
-        .try_fold(Vec::new(), |mut acc, chunk| async move {
-            acc.extend_from_slice(&chunk);
-            Ok(acc)
-        })
-        .await
-        .map_err(|e| StorageError::Other(e.into()))
 }
 
 // ---------------------------------------------------------------- state of the slots
@@ -819,9 +788,7 @@ pub async fn regenerate(
     if !state.images.enabled() {
         return Err(AppError::Unavailable(MSG_DISABLED.into()));
     }
-    if state.storage.is_none() {
-        return Err(crate::materials::store::storage_missing());
-    }
+    state.storage()?;
     let (block_id, _slot) = slot_of(&state.db, ws.id, slot_id).await?;
     let max = i64::from(state.images.config().max_regenerations);
     let mut tx = state.db.begin().await?;
@@ -890,9 +857,7 @@ pub async fn replace_with_upload(
     filename: &str,
     data: Bytes,
 ) -> AppResult<SlotState> {
-    let Some(storage) = state.storage.clone() else {
-        return Err(crate::materials::store::storage_missing());
-    };
+    let storage = state.storage()?;
     let (block_id, _) = slot_of(&state.db, ws.id, slot_id).await?;
     let file_type = crate::materials::file_type_for_name(filename)
         .filter(|t| t.kind == crate::materials::Kind::Image)
@@ -1006,16 +971,7 @@ pub async fn stored(
 
 /// The bytes of a stored picture (404 when it is gone, 503 when storage is down).
 pub async fn bytes_of(state: &AppState, key: &str) -> AppResult<Vec<u8>> {
-    if state.storage.is_none() {
-        return Err(crate::materials::store::storage_missing());
-    }
-    read_all(state, key).await.map_err(|e| match e {
-        StorageError::NotFound => AppError::not_found("這張圖已經不在儲存空間裡了。"),
-        StorageError::Other(e) => {
-            tracing::error!(error = %e, "reading a worksheet picture failed");
-            AppError::Unavailable("圖片暫時讀不到，請稍後再試。".into())
-        }
-    })
+    crate::storage::bytes_of(state, key, "這張圖已經不在儲存空間裡了。").await
 }
 
 // ---------------------------------------------------------------- printed sheets
@@ -1087,6 +1043,9 @@ pub async fn bank_for<'a>(
     if sizes.is_empty() {
         return Ok(bank);
     }
+    let Some(storage) = state.storage.as_deref() else {
+        return Ok(bank);
+    };
     let ids: Vec<i64> = sizes.keys().copied().collect();
     let keys: Vec<(i64, String)> = sqlx::query_as(
         "SELECT id, storage_key FROM worksheet_images
@@ -1098,7 +1057,7 @@ pub async fn bank_for<'a>(
     .fetch_all(&state.db)
     .await?;
     for (id, key) in keys {
-        match read_all(state, &key).await {
+        match storage.read_all(&key).await {
             Ok(bytes) => {
                 let (width, height) = sizes[&id];
                 bank.insert(
@@ -1203,6 +1162,8 @@ pub(crate) fn failure_of(e: &client::ImageError) -> (&'static str, String) {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Cursor;
+
     use super::*;
 
     fn raw(kind: &str, prompt: &str) -> RawImageSlot {
