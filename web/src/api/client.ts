@@ -2,6 +2,14 @@ import { loadToken } from "../lib/storage";
 import type { HomeStats, HomeStatsPeriod } from "./homeStats";
 import type { DraftBlockEdit, DraftDecision, DraftReview, DraftReviewCreate, DraftSummary, DraftVersion } from "./draftReviews";
 import type {
+  AdminLibraryList,
+  AdminLibraryMaterial,
+  AdminLibraryMaterialRow,
+  AdminLibraryQuery,
+  AdminLibraryTemplate,
+  AdminLibraryTemplateRow,
+  AdminLibraryUpdate,
+  AdminLibraryUploadFields,
   Account,
   MemoryState, MemoryCandidate, MemorySuggestion, MemorySettings, MemoryIndexStatus,
   AdminSettings,
@@ -162,9 +170,11 @@ export class ApiError extends Error {
   }
 }
 
+export const SESSION_EXPIRED_MESSAGE = "登入已過期，請重新登入。";
+
 const FALLBACK_MESSAGES: Record<number, string> = {
   400: "送出的資料格式有誤，請檢查後再試一次。",
-  401: "登入已過期，請重新登入。",
+  401: SESSION_EXPIRED_MESSAGE,
   403: "你沒有權限執行這個動作。",
   404: "找不到這筆資料。",
   409: "資料已被更新，請重新整理後再試一次。",
@@ -193,7 +203,7 @@ interface RequestOptions {
   contentType?: string;
   /** multipart/form-data (file uploads); the browser sets the boundary header itself. */
   form?: FormData;
-  query?: Query;
+  query?: object;
   /** Skip the global 401 handler (used by login and the phone remote). */
   skipAuthHandler?: boolean;
   /** Let a short worksheet activity update finish after the page closes. */
@@ -202,28 +212,58 @@ interface RequestOptions {
   token?: string | null;
 }
 
-/** Query values; a list repeats the key (`tag=a&tag=b`). Empty values are left out. */
-type Query = Record<string, string | string[] | undefined>;
-
-function buildUrl(path: string, query?: Query): string {
-  const url = `/api${path}`;
-  if (!query) return url;
+/** Query arrays repeat their key; null, false and empty values are omitted. */
+function toQuery(query: object): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
+    if (value === undefined || value === null || value === false || value === "") continue;
     if (Array.isArray(value)) {
-      for (const one of value) if (one !== "") params.append(key, one);
-    } else if (value !== undefined && value !== "") {
-      params.set(key, value);
+      for (const item of value) if (item !== "") params.append(key, String(item));
+    } else {
+      params.set(key, String(value));
     }
   }
-  const qs = params.toString();
-  return qs ? `${url}?${qs}` : url;
+  return params.toString();
+}
+
+function buildUrl(path: string, query?: object): string {
+  const qs = query && toQuery(query);
+  return qs ? `/api${path}?${qs}` : `/api${path}`;
+}
+
+function authHeaders(token = loadToken()): Record<string, string> {
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+async function send(path: string, query: object | undefined, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(buildUrl(path, query), init);
+  } catch {
+    throw new ApiError(0, "network", NETWORK_ERROR_MESSAGE);
+  }
+}
+
+async function readJson(response: Response): Promise<unknown> {
+  try {
+    const raw = await response.text();
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function apiError(response: Response, skipAuthHandler = false): Promise<ApiError> {
+  const body = await readJson(response) as Partial<ApiErrorBody> | null;
+  if (response.status === 401 && !skipAuthHandler) unauthorizedHandler?.();
+  return new ApiError(
+    response.status,
+    body?.error?.code ?? "internal",
+    body?.error?.message || FALLBACK_MESSAGES[response.status] || SERVER_ERROR_MESSAGE,
+  );
 }
 
 async function request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
-  const headers: Record<string, string> = { Accept: "application/json" };
-  const token = options.token !== undefined ? options.token : loadToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
+  const headers: Record<string, string> = { ...authHeaders(options.token), Accept: "application/json" };
 
   let body: string | FormData | undefined;
   if (options.form !== undefined) {
@@ -236,62 +276,31 @@ async function request<T>(method: string, path: string, options: RequestOptions 
     headers["Content-Type"] = "application/json";
   }
 
-  let response: Response;
-  try {
-    response = await fetch(buildUrl(path, options.query), {
-      method, headers, body, ...(options.keepalive ? { keepalive: true } : {}),
-    });
-  } catch {
-    throw new ApiError(0, "network", NETWORK_ERROR_MESSAGE);
-  }
-
-  const raw = await response.text().catch(() => "");
-  let data: unknown = null;
-  if (raw) {
-    try {
-      data = JSON.parse(raw);
-    } catch {
-      data = null;
-    }
-  }
-
-  if (!response.ok) {
-    const errBody = data as Partial<ApiErrorBody> | null;
-    const code = errBody?.error?.code ?? "internal";
-    const message =
-      errBody?.error?.message ||
-      FALLBACK_MESSAGES[response.status] ||
-      SERVER_ERROR_MESSAGE;
-    if (response.status === 401 && !options.skipAuthHandler && unauthorizedHandler) {
-      unauthorizedHandler();
-    }
-    throw new ApiError(response.status, code, message);
-  }
-
-  return data as T;
+  const response = await send(path, options.query, {
+    method, headers, body, ...(options.keepalive ? { keepalive: true } : {}),
+  });
+  if (!response.ok) throw await apiError(response, options.skipAuthHandler);
+  return await readJson(response) as T;
 }
 
-const get = <T>(path: string, query?: Query) =>
-  request<T>("GET", path, { query });
+const get = <T>(path: string, query?: object) => request<T>("GET", path, { query });
 const post = <T>(path: string, json?: unknown) => request<T>("POST", path, { json: json ?? {} });
-const put = <T>(path: string, json: unknown, query?: Record<string, string | undefined>) =>
-  request<T>("PUT", path, { json, query });
-/** `?class_id=` for requests made in a class context. */
-const classQuery = (classId?: number | null) => (classId ? { class_id: String(classId) } : undefined);
+const put = <T>(path: string, json: unknown, query?: object) => request<T>("PUT", path, { json, query });
 const del = <T>(path: string) => request<T>("DELETE", path);
-/** Query values as strings; numbers included, undefined dropped by buildUrl. */
-const queryOf = (params: object): Record<string, string | undefined> =>
-  Object.fromEntries(
-    Object.entries(params as Record<string, unknown>).map(([k, v]) => [k, v === undefined ? undefined : String(v)]),
-  );
-/** Browse queries: lists repeat their key, `false` is left out (only `fits_lesson=true` is sent). */
-const browseQuery = (params: object): Query =>
-  Object.fromEntries(
-    Object.entries(params as Record<string, unknown>).map(([k, v]) => [
-      k,
-      v === undefined || v === null || v === false ? undefined : Array.isArray(v) ? v.map(String) : String(v),
-    ]),
-  );
+
+const blockPath = (id: number, blockId: string, suffix: string) =>
+  `/worksheets/${id}/blocks/${encodeURIComponent(blockId)}/${suffix}`;
+const slotPath = (id: number, slotId: string) => `/worksheets/${id}/image-slots/${encodeURIComponent(slotId)}`;
+
+function formOf(fields: Record<string, string | number | undefined>, file: File): FormData {
+  const form = new FormData();
+  for (const [name, value] of Object.entries(fields)) {
+    if (value) form.append(name, String(value));
+  }
+  form.append("file", file, file.name);
+  return form;
+}
+
 /** The file name of a download: RFC 5987 `filename*` first, then the plain `filename`. */
 export function dispositionFilename(header: string | null, fallback: string): string {
   if (!header) return fallback;
@@ -310,43 +319,26 @@ export function dispositionFilename(header: string | null, fallback: string): st
 /** A binary download with the teacher's token. Errors carry the server's JSON message. */
 async function download(
   path: string,
-  query: Query,
+  query: object | undefined,
   fallbackName: string,
+  skipAuthHandler = false,
 ): Promise<{ blob: Blob; filename: string }> {
-  const headers: Record<string, string> = {};
-  const token = loadToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
-  let response: Response;
-  try {
-    response = await fetch(buildUrl(path, query), { method: "GET", headers });
-  } catch {
-    throw new ApiError(0, "network", NETWORK_ERROR_MESSAGE);
-  }
-  if (!response.ok) {
-    const raw = await response.text().catch(() => "");
-    let errBody: Partial<ApiErrorBody> | null = null;
-    try {
-      errBody = raw ? (JSON.parse(raw) as Partial<ApiErrorBody>) : null;
-    } catch {
-      errBody = null;
-    }
-    if (response.status === 401 && unauthorizedHandler) unauthorizedHandler();
-    throw new ApiError(
-      response.status,
-      errBody?.error?.code ?? "internal",
-      errBody?.error?.message || FALLBACK_MESSAGES[response.status] || SERVER_ERROR_MESSAGE,
-    );
-  }
+  const response = await send(path, query, { method: "GET", headers: authHeaders() });
+  if (!response.ok) throw await apiError(response, skipAuthHandler);
   const blob = await response.blob();
   const filename = dispositionFilename(response.headers?.get?.("Content-Disposition") ?? null, fallbackName);
   return { blob, filename };
 }
 
-const importCsv = (path: string, csv: string, dryRun: boolean) =>
-  request<KnowledgeImportResult>("POST", path, {
+async function downloadBlob(path: string, fallbackName: string): Promise<Blob> {
+  return (await download(path, undefined, fallbackName)).blob;
+}
+
+const importCsv = <T>(path: string, csv: string, dryRun = false) =>
+  request<T>("POST", path, {
     text: csv,
     contentType: "text/csv",
-    query: dryRun ? { dry_run: "true" } : undefined,
+    query: { dry_run: dryRun },
   });
 
 export const api = {
@@ -362,7 +354,7 @@ export const api = {
     list: () => get<DraftSummary[]>("/draft-reviews"),
     create: (body: DraftReviewCreate) => post<{ id: number }>("/draft-reviews", body),
     get: (id: number, versionNo?: number, checkId?: number) =>
-      get<DraftReview>(`/draft-reviews/${id}`, queryOf({ version_no: versionNo, check_id: checkId })),
+      get<DraftReview>(`/draft-reviews/${id}`, { version_no: versionNo, check_id: checkId }),
     save: (id: number, version_no: number, blocks: DraftBlockEdit[]) =>
       post<DraftVersion>(`/draft-reviews/${id}/versions`, { version_no, blocks }),
     check: (id: number, version_no: number) =>
@@ -396,10 +388,10 @@ export const api = {
   communitySettings: () => get<CommunitySettings>("/admin/community-settings"),
   saveCommunitySettings: (enabled: boolean) => put<CommunitySettings>("/admin/community-settings", { enabled }),
   community: {
-    explore: (q: CommunityQuery = {}) => get<CommunityPage>("/community/worksheets", queryOf(q)),
-    saved: (q: CommunityQuery = {}) => get<CommunityPage>("/community/saves", queryOf(q)),
-    mine: (q: CommunityQuery = {}) => get<CommunityMinePage>("/community/mine", queryOf(q)),
-    preview: (id: number, level?: string) => get<CommunityPreview>(`/community/worksheets/${id}`, queryOf({ level })),
+    explore: (q: CommunityQuery = {}) => get<CommunityPage>("/community/worksheets", q),
+    saved: (q: CommunityQuery = {}) => get<CommunityPage>("/community/saves", q),
+    mine: (q: CommunityQuery = {}) => get<CommunityMinePage>("/community/mine", q),
+    preview: (id: number, level?: string) => get<CommunityPreview>(`/community/worksheets/${id}`, { level }),
     save: (id: number) => post<{ id: number; saved: boolean }>(`/community/worksheets/${id}/save`),
     unsave: (id: number) => del<{ id: number; saved: boolean }>(`/community/worksheets/${id}/save`),
     remix: (id: number) => post<{ worksheet_id: number }>(`/community/worksheets/${id}/remix`),
@@ -408,7 +400,7 @@ export const api = {
       put<CommunityShareState>(`/worksheets/${worksheetId}/share`, body),
     /** 預覽裡的一張圖（JPEG；帶老師的權杖） */
     picture: (id: number, imageId: number) =>
-      download(`/community/worksheets/${id}/images/${imageId}`, {}, "picture.jpg").then((r) => r.blob),
+      downloadBlob(`/community/worksheets/${id}/images/${imageId}`, "picture.jpg"),
   },
   memorySettings: () => get<MemorySettings>("/admin/memory-settings"),
   saveMemorySettings: (enabled: boolean) => put<MemorySettings>("/admin/memory-settings", { enabled }),
@@ -456,9 +448,9 @@ export const api = {
     post<Lesson>(`/units/${unitId}/lessons`, body),
   listStepwiseLessons: () => get<StepwiseLesson[]>("/stepwise-lessons"),
   getLesson: (lessonId: number, classId?: number | null) =>
-    get<LessonDetail>(`/lessons/${lessonId}`, classQuery(classId)),
+    get<LessonDetail>(`/lessons/${lessonId}`, { class_id: classId || undefined }),
   updateLesson: (lessonId: number, body: UpdateLessonRequest, classId?: number | null) =>
-    put<LessonDetail>(`/lessons/${lessonId}`, body, classQuery(classId)),
+    put<LessonDetail>(`/lessons/${lessonId}`, body, { class_id: classId || undefined }),
   lessonDeletePreview: (lessonId: number) => get<LessonDeletePreview>(`/lessons/${lessonId}/delete-preview`),
   /** 軟刪除：課例與連到它的學習單一起從畫面移除，研究紀錄保留 */
   deleteLesson: (lessonId: number) => del<LessonDeleted>(`/lessons/${lessonId}`),
@@ -476,7 +468,7 @@ export const api = {
   /** 建立背景工作並立刻回來；之後用 getSopJob 輪詢 */
   startSopJob: (lessonId: number, kind: SopJobKind, classId?: number | null, redo?: SopRedoRequest) =>
     post<SopJob>(`/lessons/${lessonId}/sop/${kind === "exit_ticket" ? "exit-ticket" : kind}`, {
-      ...(classId ? { class_id: classId } : {}),
+      class_id: classId || undefined,
       ...(redo ?? {}),
     }),
   /** 幫我修英文：一次短呼叫，直接回答 */
@@ -494,7 +486,7 @@ export const api = {
 
   // 學習單產生器（Phase 2.3）
   listWorksheets: (lessonId?: number) =>
-    get<WorksheetSummary[]>("/worksheets", lessonId ? { lesson_id: String(lessonId) } : undefined),
+    get<WorksheetSummary[]>("/worksheets", { lesson_id: lessonId || undefined }),
   /** 有 lesson_id：從課例帶入；沒有：直接使用 */
   createWorksheet: (body: CreateWorksheetRequest) => post<WorksheetState>("/worksheets", body),
   getWorksheet: (id: number) => get<WorksheetState>(`/worksheets/${id}`),
@@ -512,19 +504,19 @@ export const api = {
   generateWorksheet: (id: number) => post<WorksheetState>(`/worksheets/${id}/generate`),
   worksheetJobs: (id: number) => get<WsJobsState>(`/worksheets/${id}/jobs`),
   regenerateWorksheetBlock: (id: number, blockId: string) =>
-    post<WorksheetState>(`/worksheets/${id}/blocks/${encodeURIComponent(blockId)}/regenerate`),
+    post<WorksheetState>(blockPath(id, blockId, "regenerate")),
   restoreWordTable: (id: number, blockId: string) =>
-    post<WorksheetState>(`/worksheets/${id}/blocks/${encodeURIComponent(blockId)}/restore-word-table`),
+    post<WorksheetState>(blockPath(id, blockId, "restore-word-table")),
   /** 補上中文字義／字詞表鷹架的詞性與字義：只有缺的才請 Manna 寫（一次呼叫），沒有缺的不呼叫 */
   fillVocabularyMeanings: (id: number, scope: { tables?: boolean; banks?: boolean }) =>
     post<WorksheetState & { notice: string | null; filled: number }>(`/worksheets/${id}/vocabulary-meanings`, scope),
   undoWorksheetBlock: (id: number, blockId: string) =>
-    post<WorksheetState>(`/worksheets/${id}/blocks/${encodeURIComponent(blockId)}/undo`),
+    post<WorksheetState>(blockPath(id, blockId, "undo")),
   // 修改歷程
   worksheetBlockHistory: (id: number, blockId: string) =>
-    get<WsBlockHistory>(`/worksheets/${id}/blocks/${encodeURIComponent(blockId)}/history`),
+    get<WsBlockHistory>(blockPath(id, blockId, "history")),
   adoptWorksheetBlockVersion: (id: number, blockId: string, body: AdoptWsBlockVersionRequest) =>
-    post<WsBlockAdopted>(`/worksheets/${id}/blocks/${encodeURIComponent(blockId)}/adopt`, body),
+    post<WsBlockAdopted>(blockPath(id, blockId, "adopt"), body),
   // 逐區修改與註記
   listWorksheetComments: (id: number) => get<WorksheetComment[]>(`/worksheets/${id}/comments`),
   createWorksheetComment: (id: number, body: CreateWorksheetCommentRequest) =>
@@ -535,7 +527,7 @@ export const api = {
     del<{ deleted: boolean }>(`/worksheets/${id}/comments/${commentId}`),
   /** 202：在背景改這一區（status running），之後輪詢 listWorksheetProposals */
   reviseWorksheetBlock: (id: number, blockId: string, body: ReviseWorksheetBlockRequest) =>
-    post<WsProposal>(`/worksheets/${id}/blocks/${encodeURIComponent(blockId)}/revise`, body),
+    post<WsProposal>(blockPath(id, blockId, "revise"), body),
   /** 每一區還在等教師決定的那一個（running、proposed、failed、stale） */
   listWorksheetProposals: (id: number) => get<WsProposal[]>(`/worksheets/${id}/proposals`),
   /** 採用：寫成新版本；區塊之後被改過 → 409 */
@@ -564,7 +556,6 @@ export const api = {
   /** 套用老師的選擇：寫成新版本並重新分析；分析之後學習單改過 → 409 */
   applyWorksheetVocab: (id: number, checkId: number, body: WsVocabApplyRequest) =>
     post<WsVocabApplied>(`/worksheets/${id}/checks/${checkId}/apply`, body),
-  /** 後端即時產生的檔案；回傳 Blob 與檔名 */
   /** 學生版／教師版的投影（唯讀預覽用）；不給 level 時伺服器用第一個版本 */
   worksheetSheet: (id: number, audience: WsAudience, level?: WsLevel) =>
     get<WsSheet>(`/worksheets/${id}/sheet`, { level, audience }),
@@ -572,24 +563,19 @@ export const api = {
   worksheetImages: (id: number) => get<WorksheetImages>(`/worksheets/${id}/images`),
   /** 一張存好的圖（JPEG；帶老師的權杖） */
   worksheetImage: (id: number, imageId: number) =>
-    download(`/worksheets/${id}/images/${imageId}`, {}, "picture.jpg").then((r) => r.blob),
+    downloadBlob(`/worksheets/${id}/images/${imageId}`, "picture.jpg"),
   /** 重畫（可附一句說明，≤200 字）→ 202 */
   regenerateWorksheetImage: (id: number, slotId: string, hint?: string) =>
     post<WorksheetImages>(
-      `/worksheets/${id}/image-slots/${encodeURIComponent(slotId)}/regenerate`,
+      `${slotPath(id, slotId)}/regenerate`,
       hint?.trim() ? { hint: hint.trim() } : {},
     ),
   /** 換成我的圖（png、jpg、webp、gif） */
-  uploadWorksheetImage: (id: number, slotId: string, file: File) => {
-    const form = new FormData();
-    form.append("file", file);
-    return request<WorksheetImages>("POST", `/worksheets/${id}/image-slots/${encodeURIComponent(slotId)}/upload`, {
-      form,
-    });
-  },
+  uploadWorksheetImage: (id: number, slotId: string, file: File) =>
+    request<WorksheetImages>("POST", `${slotPath(id, slotId)}/upload`, { form: formOf({}, file) }),
   /** 拿掉這張圖 */
   removeWorksheetImage: (id: number, slotId: string) =>
-    del<WorksheetImages>(`/worksheets/${id}/image-slots/${encodeURIComponent(slotId)}`),
+    del<WorksheetImages>(slotPath(id, slotId)),
   worksheetVersions: (id: number) => get<WsVersionRow[]>(`/worksheets/${id}/versions`),
   /** 某一版的學習單（唯讀預覽用；圖片是當時的圖） */
   worksheetVersionSheet: (id: number, versionNo: number, audience: WsAudience, level?: WsLevel) =>
@@ -620,8 +606,6 @@ export const api = {
   setWorksheetTemplate: (id: number, templateId: number | null) =>
     put<WorksheetState>(`/worksheets/${id}`, { template_id: templateId }),
 
-  // ---- 我的學習單版型（docs/WORKSHEET_TEMPLATES_CONTRACT.md）
-  /** 新的在前 */
   // 備課對話（prep sessions）
   listPrepSessions: () => get<PrepSessionList>("/prep-sessions"),
   /** 201：第一個 turn 已開始 */
@@ -655,14 +639,11 @@ export const api = {
   exportPrepActivity: (id: number, turnId: number) =>
     download(`/prep-sessions/${id}/turns/${turnId}/activity`, { format: "docx" }, "課堂活動.docx"),
   /** 上傳一張要附在訊息上的圖（png、jpg、webp，≤5 MB）→ 201 */
-  uploadPrepImage: (id: number, file: File) => {
-    const form = new FormData();
-    form.append("file", file);
-    return request<PrepImage>("POST", `/prep-sessions/${id}/images`, { form });
-  },
+  uploadPrepImage: (id: number, file: File) =>
+    request<PrepImage>("POST", `/prep-sessions/${id}/images`, { form: formOf({}, file) }),
   /** 一張附上的圖（JPEG；帶老師的權杖） */
   prepImage: (id: number, imageId: number) =>
-    download(`/prep-sessions/${id}/images/${imageId}`, {}, "image.jpg").then((r) => r.blob),
+    downloadBlob(`/prep-sessions/${id}/images/${imageId}`, "image.jpg"),
   /** 拿掉還沒送出的圖 */
   deletePrepImage: (id: number, imageId: number) => del<OkResponse>(`/prep-sessions/${id}/images/${imageId}`),
   /** 這一輪最新的 SIOP 自我檢核（檢核中時輪詢）；還沒有 → 404 */
@@ -687,14 +668,14 @@ export const api = {
 
   // ---- 教材參考、我的教材、學習單範本（Phase 2.9 瀏覽）
   /** area=reference：知識庫的教材；area=mine：我的教材。分面只依 area 與 q 計算 */
-  browseMaterials: (query: MaterialBrowseQuery) => get<MaterialBrowse>("/browse/materials", browseQuery(query)),
+  browseMaterials: (query: MaterialBrowseQuery) => get<MaterialBrowse>("/browse/materials", query),
   /** area=platform：平台範本（ready）；area=mine：我的範本（任何狀態） */
-  browseTemplates: (query: TemplateBrowseQuery) => get<TemplateBrowse>("/browse/templates", browseQuery(query)),
+  browseTemplates: (query: TemplateBrowseQuery) => get<TemplateBrowse>("/browse/templates", query),
 
   // ---- 教材庫與註記（Phase 2.2）
   /** 自己的教材、用量與上傳限制；帶 lessonId 時只列連到那個課例的教材 */
   listLibraryMaterials: (lessonId?: number) =>
-    get<MaterialLibrary>("/materials", lessonId ? { lesson_id: String(lessonId) } : undefined),
+    get<MaterialLibrary>("/materials", { lesson_id: lessonId || undefined }),
   /** 我的範本：沒有範本在用的原檔（範本刪除了，或沒有做成範本），新到舊；刪除用 deleteLibraryMaterial */
   listOrphanedSamples: () =>
     get<MaterialLibrary>("/materials", { purpose: "worksheet_sample", orphaned: "true" }).then((l) => l.materials),
@@ -708,14 +689,10 @@ export const api = {
     file: File,
     fields: { title?: string; source_note?: string; lesson_id?: number; purpose?: MaterialPurpose } = {},
   ) => {
-    const form = new FormData();
-    if (fields.title) form.append("title", fields.title);
-    if (fields.source_note) form.append("source_note", fields.source_note);
-    if (fields.lesson_id) form.append("lesson_id", String(fields.lesson_id));
-    // 學習單範本（照我的學習單做、學習單範本頁）：不列進我的教材
-    if (fields.purpose) form.append("purpose", fields.purpose);
-    form.append("file", file, file.name);
-    return request<MaterialDetail>("POST", "/materials/upload", { form });
+    const { title, source_note, lesson_id, purpose } = fields;
+    return request<MaterialDetail>("POST", "/materials/upload", {
+      form: formOf({ title, source_note, lesson_id, purpose }, file),
+    });
   },
   updateLibraryMaterial: (id: number, body: UpdateLibraryMaterialRequest) =>
     put<MaterialDetail>(`/materials/${id}`, body),
@@ -729,9 +706,9 @@ export const api = {
   /** 給 img／audio／video 用的短時效連結（指向本站 API，不是儲存空間） */
   materialFileLink: (id: number) => post<MaterialFileLink>(`/materials/${id}/file-link`),
   /** 知識庫的預覽圖：上傳的 PDF 第 1 頁或圖片，480 px 寬的 JPEG；其他教材 404 */
-  materialThumbnail: (id: number) => download(`/materials/${id}/thumbnail`, {}, "thumbnail.jpg").then((r) => r.blob),
+  materialThumbnail: (id: number) => downloadBlob(`/materials/${id}/thumbnail`, "thumbnail.jpg"),
   /** 我的作品卡片的預覽圖：學生版第 1 頁，480 px 寬的 JPEG；還在產生（409）或做不出圖時錯誤 */
-  worksheetThumbnail: (id: number) => download(`/worksheets/${id}/thumbnail`, {}, "thumbnail.jpg").then((r) => r.blob),
+  worksheetThumbnail: (id: number) => downloadBlob(`/worksheets/${id}/thumbnail`, "thumbnail.jpg"),
   listAnnotations: (materialId: number) => get<MaterialAnnotation[]>(`/materials/${materialId}/annotations`),
   createAnnotation: (materialId: number, body: CreateAnnotationRequest) =>
     post<MaterialAnnotation>(`/materials/${materialId}/annotations`, body),
@@ -739,11 +716,11 @@ export const api = {
   deleteAnnotation: (id: number) => del<{ deleted: boolean }>(`/annotations/${id}`),
 
   // Teach & Record
-  listRuns: (classId?: number | null) => get<LessonRun[]>("/runs", classQuery(classId)),
+  listRuns: (classId?: number | null) => get<LessonRun[]>("/runs", { class_id: classId || undefined }),
   listLessonRuns: (lessonId: number) => get<LessonRun[]>(`/lessons/${lessonId}/runs`),
   /** 開始本節課（同一班已有進行中的課 → 409；單元有多個班級而沒帶班級 → 409） */
   startRun: (lessonId: number, classId?: number | null) =>
-    post<LessonRun>(`/lessons/${lessonId}/runs`, classId ? { class_id: classId } : {}),
+    post<LessonRun>(`/lessons/${lessonId}/runs`, { class_id: classId || undefined }),
   getRun: (runId: number) => get<RunDetail>(`/runs/${runId}`),
   /** 結束本節課並回顧 */
   endRun: (runId: number) => post<LessonRun>(`/runs/${runId}/end`),
@@ -758,13 +735,13 @@ export const api = {
   // 知識庫與詞彙（Phase 2.0）：教師查詢
   /** 課綱條目：依關鍵字排序；沒有關鍵字時依代碼列出。預設高中、英語相關科目。 */
   searchCurriculum: (query: CurriculumQuery = {}) =>
-    get<CurriculumSearchResult>("/knowledge/curriculum", queryOf(query)),
+    get<CurriculumSearchResult>("/knowledge/curriculum", query),
 
   // 知識庫管理（主持人或知識庫管理員）
   knowledge: {
     summary: () => get<KnowledgeSummary>("/admin/knowledge/summary"),
-    importItems: (csv: string, dryRun: boolean) => importCsv("/admin/knowledge/import", csv, dryRun),
-    importVocabulary: (csv: string, dryRun: boolean) => importCsv("/admin/vocabulary/import", csv, dryRun),
+    importItems: (csv: string, dryRun: boolean) => importCsv<KnowledgeImportResult>("/admin/knowledge/import", csv, dryRun),
+    importVocabulary: (csv: string, dryRun: boolean) => importCsv<KnowledgeImportResult>("/admin/vocabulary/import", csv, dryRun),
     /** 語意索引的涵蓋率與最近一次建立 */
     embeddings: () => get<EmbeddingStatus>("/admin/knowledge/embeddings"),
     /** 在背景建立語意索引（只補缺少或過期的；force 全部重做），回 202 */
@@ -773,9 +750,9 @@ export const api = {
     retireDemo: (dryRun: boolean) =>
       request<RetireDemoResult>("POST", "/admin/knowledge/retire-demo", { query: { dry_run: String(dryRun) } }),
     items: (query: KnowledgeItemsQuery = {}) =>
-      get<Page<KnowledgeItemRow>>("/admin/knowledge/items", queryOf(query)),
+      get<Page<KnowledgeItemRow>>("/admin/knowledge/items", query),
     vocabulary: (query: VocabularyItemsQuery = {}) =>
-      get<Page<VocabularyRow>>("/admin/vocabulary/items", queryOf(query)),
+      get<Page<VocabularyRow>>("/admin/vocabulary/items", query),
   },
 
   // 主持人
@@ -804,10 +781,7 @@ export const api = {
       post<TryResponse>(`/admin/prompts/${encodeURIComponent(key)}/try`, body),
     createPrompt: (body: CreatePromptRequest) => post<SavedPrompt>("/admin/prompts", body),
     importTeacherCases: (csv: string) =>
-      request<ImportResult>("POST", "/admin/teacher-cases/import", {
-        text: csv,
-        contentType: "text/csv",
-      }),
+      importCsv<ImportResult>("/admin/teacher-cases/import", csv),
   },
 };
 
@@ -829,27 +803,10 @@ export const remoteApi = {
 // docs/API.md「Phase 2.9：教材參考、我的教材、學習單範本」, "Admin APIs".
 // =============================================================================================
 
-// Imports are hoisted; kept here so this section merges on its own.
-import type {
-  AdminLibraryList,
-  AdminLibraryMaterial,
-  AdminLibraryMaterialRow,
-  AdminLibraryQuery,
-  AdminLibraryTemplate,
-  AdminLibraryTemplateRow,
-  AdminLibraryUpdate,
-  AdminLibraryUploadFields,
-} from "./types";
-
 /** Multipart body of an admin upload: the fields first, then the file (as the teacher upload). */
 function adminLibraryForm(file: File, fields: AdminLibraryUploadFields): FormData {
-  const form = new FormData();
-  if (fields.title) form.append("title", fields.title);
-  if (fields.category) form.append("category", fields.category);
-  if (fields.tags && fields.tags.length > 0) form.append("tags", fields.tags.join(","));
-  if (fields.source_note) form.append("source_note", fields.source_note);
-  form.append("file", file, file.name);
-  return form;
+  const { title, category, tags, source_note } = fields;
+  return formOf({ title, category, tags: tags?.join(","), source_note }, file);
 }
 
 export const adminLibraryApi = {
