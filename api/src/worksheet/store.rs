@@ -317,7 +317,7 @@ pub(crate) async fn insert_in(
     .bind(new.entry.as_str())
     .fetch_one(&mut **tx)
     .await?;
-    insert_version(tx, id, new.content, "created").await?;
+    insert_version(tx, id, new.content, &VersionSource::Created).await?;
     Ok(id)
 }
 
@@ -456,26 +456,131 @@ pub async fn version_at(
     Ok(row.map(|r| (Version::from(r.v), r.pictures)))
 }
 
+/// What made a version: `worksheet_versions.source` (tagged by `cause`) and, through
+/// [`VersionSource::column_cause`], `worksheet_versions.cause`. The version history, the home
+/// statistics and the research dashboard read both, so every key is written as it always was.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "cause", rename_all = "snake_case")]
+pub enum VersionSource {
+    Created,
+    Generate,
+    /// A save from the editor (`action` for the word-list buttons).
+    Edit {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        action: Option<&'static str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        block_ids: Option<Vec<String>>,
+    },
+    Regenerate {
+        interaction_id: i64,
+        block_ids: Vec<String>,
+    },
+    /// A 備課 turn's revision (`tool_chat` for the chat's tools).
+    PrepTurn {
+        turn_id: i64,
+        interaction_id: Option<i64>,
+        block_ids: Vec<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tool_chat: Option<bool>,
+    },
+    BlockProposal {
+        proposal_id: i64,
+        interaction_id: Option<i64>,
+        round: i32,
+        block_ids: Vec<String>,
+    },
+    BlockProposalPictures {
+        proposal_id: i64,
+        interaction_id: Option<i64>,
+        round: i32,
+        block_ids: Vec<String>,
+    },
+    /// 復原 of a step of a block's history.
+    #[serde(rename = "undo")]
+    UndoStep {
+        history_id: i64,
+        proposal_id: Option<i64>,
+        interaction_id: Option<i64>,
+        undone_version_no: Option<i32>,
+        from_version_no: i32,
+        block_ids: Vec<String>,
+    },
+    /// 復原 of a 備課對話 turn.
+    #[serde(rename = "undo")]
+    UndoTurn {
+        turn_id: i64,
+        from_version_no: i32,
+        undone_version_no: i32,
+        block_ids: Vec<String>,
+    },
+    /// 還原 of a version (`adopted_kind`: `version` for a block, `worksheet` for the whole).
+    Restore {
+        adopted_kind: &'static str,
+        adopted_version_no: i32,
+        from_version_no: i32,
+        block_ids: Vec<String>,
+    },
+    /// 還原 of a block to a 改這一區 proposal.
+    #[serde(rename = "restore")]
+    RestoreProposal {
+        adopted_kind: &'static str,
+        proposal_id: i64,
+        interaction_id: Option<i64>,
+        round: i32,
+        from_version_no: i32,
+        warned_older: bool,
+        block_ids: Vec<String>,
+    },
+    Pictures {
+        action: &'static str,
+        block_id: String,
+        block_ids: Vec<String>,
+        slot_id: String,
+        image_id: i64,
+        hint: String,
+    },
+    Vocabulary {
+        block_ids: Vec<String>,
+    },
+}
+
+impl VersionSource {
+    /// A plain save from the editor.
+    pub fn edit() -> Self {
+        Self::Edit {
+            action: None,
+            block_ids: None,
+        }
+    }
+
+    /// `worksheet_versions.cause`: the tag, except that every revision by Manna is `revise`.
+    pub fn column_cause(&self) -> &'static str {
+        match self {
+            Self::Created => "created",
+            Self::Generate => "generate",
+            Self::Edit { .. } => "edit",
+            Self::Regenerate { .. } => "regenerate",
+            Self::PrepTurn { .. }
+            | Self::BlockProposal { .. }
+            | Self::BlockProposalPictures { .. } => "revise",
+            Self::UndoStep { .. } | Self::UndoTurn { .. } => "undo",
+            Self::Restore { .. } | Self::RestoreProposal { .. } => "restore",
+            Self::Pictures { .. } => "pictures",
+            Self::Vocabulary { .. } => "vocabulary",
+        }
+    }
+}
+
+/// Appends a version in `tx`, whose worksheet row the caller has locked ([`lock`]). Versions are
+/// only ever appended.
 pub(crate) async fn insert_version(
     tx: &mut Transaction<'_, Postgres>,
     worksheet_id: i64,
     content: &Content,
-    cause: &str,
-) -> AppResult<Version> {
-    insert_version_from(tx, worksheet_id, content, cause, None).await
-}
-
-/// [`insert_version`] with what produced the version (`source`: a JSON object; `{"cause": …}`
-/// when `None`). Versions are only ever appended.
-pub(crate) async fn insert_version_from(
-    tx: &mut Transaction<'_, Postgres>,
-    worksheet_id: i64,
-    content: &Content,
-    cause: &str,
-    source: Option<serde_json::Value>,
+    source: &VersionSource,
 ) -> AppResult<Version> {
     let json = serde_json::to_value(content).map_err(anyhow::Error::from)?;
-    let source = source.unwrap_or_else(|| serde_json::json!({ "cause": cause }));
+    let source_json = serde_json::to_value(source).map_err(anyhow::Error::from)?;
     let row: VersionRow = sqlx::query_as(&format!(
         "INSERT INTO worksheet_versions (worksheet_id, version_no, content, cause, source, pictures)
          VALUES ($1, (SELECT COALESCE(MAX(version_no), 0) + 1 FROM worksheet_versions
@@ -486,8 +591,8 @@ pub(crate) async fn insert_version_from(
     ))
     .bind(worksheet_id)
     .bind(json)
-    .bind(cause)
-    .bind(source)
+    .bind(source.column_cause())
+    .bind(source_json)
     .fetch_one(&mut **tx)
     .await?;
     sqlx::query("UPDATE worksheets SET updated_at = now() WHERE id = $1")
@@ -558,70 +663,30 @@ pub async fn merge_latest_pictures(
 /// Said when an editor saves over a version it has not seen (409).
 pub const MSG_EDITED_ELSEWHERE: &str = "這份學習單在你編輯的同時有了新的版本（例如在備課對話採用了 Manna 的逐區修改），所以你最近的修改沒有存進去。請重新載入，再改一次。";
 
-/// Appends a version (already validated). Returns the latest one unchanged when the content is
-/// the same. Saves of one worksheet are serialised by locking its row.
-pub async fn save_content(
+/// Saves `content` (already validated) as a new version; the latest one unchanged when the
+/// content is the same. With `base_version_no` (the version an editor last saw): when a newer
+/// version exists and this content differs from it, nothing is saved and the answer is a 409
+/// (the editor would otherwise overwrite, for example, a block revision accepted elsewhere).
+pub async fn save(
     db: &PgPool,
     worksheet_id: i64,
     content: &Content,
-    cause: &str,
-) -> AppResult<Version> {
-    save_content_over(db, worksheet_id, content, cause, None).await
-}
-
-/// [`save_content`] that also says what produced the version.
-pub async fn save_content_from(
-    db: &PgPool,
-    worksheet_id: i64,
-    content: &Content,
-    cause: &str,
-    source: serde_json::Value,
-) -> AppResult<Version> {
-    save_content_source(db, worksheet_id, content, cause, None, Some(source)).await
-}
-
-/// [`save_content`] for an editor that last saw `base_version_no`: when a newer version exists
-/// and this content differs from it, nothing is saved and the answer is a 409 (the editor would
-/// otherwise overwrite, for example, a block revision accepted elsewhere). `None` skips the check.
-pub async fn save_content_over(
-    db: &PgPool,
-    worksheet_id: i64,
-    content: &Content,
-    cause: &str,
     base_version_no: Option<i32>,
-) -> AppResult<Version> {
-    save_content_source(db, worksheet_id, content, cause, base_version_no, None).await
-}
-
-pub(crate) async fn save_content_source(
-    db: &PgPool,
-    worksheet_id: i64,
-    content: &Content,
-    cause: &str,
-    base_version_no: Option<i32>,
-    source: Option<serde_json::Value>,
+    source: &VersionSource,
 ) -> AppResult<Version> {
     let mut tx = db.begin().await?;
-    let saved = save_content_in_tx(
-        &mut tx,
-        worksheet_id,
-        content,
-        cause,
-        base_version_no,
-        source,
-    )
-    .await?;
+    let saved = save_in_tx(&mut tx, worksheet_id, content, base_version_no, source).await?;
     tx.commit().await?;
     Ok(saved)
 }
 
-pub(crate) async fn save_content_in_tx(
+/// [`save`] inside the caller's transaction.
+pub(crate) async fn save_in_tx(
     tx: &mut Transaction<'_, Postgres>,
     worksheet_id: i64,
     content: &Content,
-    cause: &str,
     base_version_no: Option<i32>,
-    source: Option<serde_json::Value>,
+    source: &VersionSource,
 ) -> AppResult<Version> {
     lock(tx, worksheet_id).await?;
     if let Some(v) = latest_opt(&mut **tx, worksheet_id).await? {
@@ -646,8 +711,7 @@ pub(crate) async fn save_content_in_tx(
             }
         }
     }
-    let saved = insert_version_from(tx, worksheet_id, content, cause, source).await?;
-    Ok(saved)
+    insert_version(tx, worksheet_id, content, source).await
 }
 
 // ---------------------------------------------------------------- fields
@@ -883,5 +947,160 @@ mod tests {
         assert_eq!(Entry::of_created(None, None), Entry::Direct);
         assert_eq!(Entry::CommunityRemix.as_str(), "community_remix");
         assert_eq!(Entry::DraftReview.as_str(), "draft_review");
+    }
+
+    #[test]
+    fn every_version_source_is_written_as_it_always_was() {
+        use super::VersionSource as S;
+        use serde_json::json;
+        let ids = || vec!["b1".to_string()];
+        let cases = [
+            (S::Created, "created", json!({ "cause": "created" })),
+            (S::Generate, "generate", json!({ "cause": "generate" })),
+            (S::edit(), "edit", json!({ "cause": "edit" })),
+            (
+                S::Edit {
+                    action: Some("fill_vocabulary_meanings"),
+                    block_ids: None,
+                },
+                "edit",
+                json!({ "cause": "edit", "action": "fill_vocabulary_meanings" }),
+            ),
+            (
+                S::Edit {
+                    action: Some("restore_word_table"),
+                    block_ids: Some(ids()),
+                },
+                "edit",
+                json!({ "cause": "edit", "action": "restore_word_table", "block_ids": ["b1"] }),
+            ),
+            (
+                S::Regenerate {
+                    interaction_id: 7,
+                    block_ids: ids(),
+                },
+                "regenerate",
+                json!({ "cause": "regenerate", "interaction_id": 7, "block_ids": ["b1"] }),
+            ),
+            (
+                S::PrepTurn {
+                    turn_id: 3,
+                    interaction_id: Some(7),
+                    block_ids: ids(),
+                    tool_chat: None,
+                },
+                "revise",
+                json!({ "cause": "prep_turn", "turn_id": 3, "interaction_id": 7, "block_ids": ["b1"] }),
+            ),
+            (
+                S::PrepTurn {
+                    turn_id: 3,
+                    interaction_id: None,
+                    block_ids: ids(),
+                    tool_chat: Some(true),
+                },
+                "revise",
+                json!({ "cause": "prep_turn", "turn_id": 3, "interaction_id": null,
+                        "block_ids": ["b1"], "tool_chat": true }),
+            ),
+            (
+                S::BlockProposal {
+                    proposal_id: 4,
+                    interaction_id: Some(7),
+                    round: 2,
+                    block_ids: ids(),
+                },
+                "revise",
+                json!({ "cause": "block_proposal", "proposal_id": 4, "interaction_id": 7,
+                        "round": 2, "block_ids": ["b1"] }),
+            ),
+            (
+                S::BlockProposalPictures {
+                    proposal_id: 4,
+                    interaction_id: None,
+                    round: 1,
+                    block_ids: ids(),
+                },
+                "revise",
+                json!({ "cause": "block_proposal_pictures", "proposal_id": 4,
+                        "interaction_id": null, "round": 1, "block_ids": ["b1"] }),
+            ),
+            (
+                S::UndoStep {
+                    history_id: 9,
+                    proposal_id: None,
+                    interaction_id: Some(7),
+                    undone_version_no: Some(5),
+                    from_version_no: 6,
+                    block_ids: ids(),
+                },
+                "undo",
+                json!({ "cause": "undo", "history_id": 9, "proposal_id": null, "interaction_id": 7,
+                        "undone_version_no": 5, "from_version_no": 6, "block_ids": ["b1"] }),
+            ),
+            (
+                S::UndoTurn {
+                    turn_id: 3,
+                    from_version_no: 6,
+                    undone_version_no: 5,
+                    block_ids: ids(),
+                },
+                "undo",
+                json!({ "cause": "undo", "turn_id": 3, "from_version_no": 6,
+                        "undone_version_no": 5, "block_ids": ["b1"] }),
+            ),
+            (
+                S::Restore {
+                    adopted_kind: "version",
+                    adopted_version_no: 2,
+                    from_version_no: 6,
+                    block_ids: ids(),
+                },
+                "restore",
+                json!({ "cause": "restore", "adopted_kind": "version", "adopted_version_no": 2,
+                        "from_version_no": 6, "block_ids": ["b1"] }),
+            ),
+            (
+                S::RestoreProposal {
+                    adopted_kind: "proposal",
+                    proposal_id: 4,
+                    interaction_id: None,
+                    round: 1,
+                    from_version_no: 6,
+                    warned_older: true,
+                    block_ids: ids(),
+                },
+                "restore",
+                json!({ "cause": "restore", "adopted_kind": "proposal", "proposal_id": 4,
+                        "interaction_id": null, "round": 1, "from_version_no": 6,
+                        "warned_older": true, "block_ids": ["b1"] }),
+            ),
+            (
+                S::Pictures {
+                    action: "redraw",
+                    block_id: "b1".into(),
+                    block_ids: ids(),
+                    slot_id: "s1".into(),
+                    image_id: 8,
+                    hint: "畫一把傘".into(),
+                },
+                "pictures",
+                json!({ "cause": "pictures", "action": "redraw", "block_id": "b1",
+                        "block_ids": ["b1"], "slot_id": "s1", "image_id": 8, "hint": "畫一把傘" }),
+            ),
+            (
+                S::Vocabulary { block_ids: ids() },
+                "vocabulary",
+                json!({ "cause": "vocabulary", "block_ids": ["b1"] }),
+            ),
+        ];
+        for (source, column, written) in cases {
+            assert_eq!(source.column_cause(), column, "{source:?}");
+            assert_eq!(
+                serde_json::to_value(&source).unwrap(),
+                written,
+                "{source:?}"
+            );
+        }
     }
 }

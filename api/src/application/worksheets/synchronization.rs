@@ -89,7 +89,7 @@ async fn write_back(
     })?;
     content.normalise().map_err(AppError::bad_request)?;
     let saved = sop_store::save_content_in_tx(tx, lesson_id, &sop_content).await?;
-    store::save_content_in_tx(tx, ws.id, &content, "edit", None, None).await?;
+    store::save_in_tx(tx, ws.id, &content, None, &store::VersionSource::edit()).await?;
     Ok((saved.version_no, applied))
 }
 

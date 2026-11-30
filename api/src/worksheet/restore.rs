@@ -116,17 +116,13 @@ pub async fn restore(
         .filter(|b| latest.content.block(&b.id).is_some_and(|old| old != *b))
         .map(|b| b.id.clone())
         .collect();
-    let saved = store::insert_version_from(
-        &mut tx,
-        ws.id,
-        &content,
-        "restore",
-        Some(json!({
-            "cause": "restore", "adopted_kind": "worksheet", "adopted_version_no": version_no,
-            "from_version_no": latest.version_no, "block_ids": changed,
-        })),
-    )
-    .await?;
+    let source = store::VersionSource::Restore {
+        adopted_kind: "worksheet",
+        adopted_version_no: version_no,
+        from_version_no: latest.version_no,
+        block_ids: changed.clone(),
+    };
+    let saved = store::insert_version(&mut tx, ws.id, &content, &source).await?;
     // Each block that changed keeps what it was, so the block's own 修改歷程 stays complete.
     for id in &changed {
         let (Some(old), Some(new)) = (latest.content.block(id), content.block(id)) else {

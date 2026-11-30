@@ -1706,18 +1706,13 @@ async fn apply_revision(
                 .chain(slot_only.iter().map(|b| b.id.clone()))
                 .collect();
             let mut tx = db.begin().await?;
-            let saved = ws_store::save_content_in_tx(
-                &mut tx,
-                ws.id,
-                &next,
-                "revise",
-                None,
-                Some(json!({
-                    "cause": "prep_turn", "turn_id": input.turn.id,
-                    "interaction_id": interaction_id, "block_ids": block_ids,
-                })),
-            )
-            .await?;
+            let source = ws_store::VersionSource::PrepTurn {
+                turn_id: input.turn.id,
+                interaction_id: Some(interaction_id),
+                block_ids: block_ids.clone(),
+                tool_chat: None,
+            };
+            let saved = ws_store::save_in_tx(&mut tx, ws.id, &next, None, &source).await?;
             let previous = changed.iter().map(|(p, _)| p).chain(slot_only.iter());
             for previous in previous {
                 ws_store::push_history(&mut *tx, ws.id, previous, Some(interaction_id)).await?;

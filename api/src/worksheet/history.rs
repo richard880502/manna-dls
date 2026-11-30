@@ -677,19 +677,23 @@ pub async fn adopt(
     }
 
     let source = match &what {
-        What::Version { no, .. } => json!({
-            "cause": "restore", "adopted_kind": "version", "adopted_version_no": no,
-            "from_version_no": from_version_no, "block_ids": [block_id],
-        }),
-        What::Proposal(p) => json!({
-            "cause": "restore", "adopted_kind": "proposal", "proposal_id": p.id,
-            "interaction_id": p.interaction_id, "round": p.round,
-            "from_version_no": from_version_no, "warned_older": warned_older,
-            "block_ids": [block_id],
-        }),
+        What::Version { no, .. } => store::VersionSource::Restore {
+            adopted_kind: "version",
+            adopted_version_no: *no,
+            from_version_no,
+            block_ids: vec![block_id.to_string()],
+        },
+        What::Proposal(p) => store::VersionSource::RestoreProposal {
+            adopted_kind: "proposal",
+            proposal_id: p.id,
+            interaction_id: p.interaction_id,
+            round: p.round,
+            from_version_no,
+            warned_older,
+            block_ids: vec![block_id.to_string()],
+        },
     };
-    let saved =
-        store::insert_version_from(&mut tx, ws.id, &content, "restore", Some(source)).await?;
+    let saved = store::insert_version(&mut tx, ws.id, &content, &source).await?;
     let interaction_id = proposal.and_then(|p| p.interaction_id);
     let history_id: i64 = sqlx::query_scalar(
         "INSERT INTO worksheet_block_history
@@ -834,18 +838,15 @@ pub async fn record_picture_button(
             return Ok(());
         };
         let content = store::latest(&mut *tx, worksheet_id).await?.content;
-        store::insert_version_from(
-            &mut tx,
-            worksheet_id,
-            &content,
-            "pictures",
-            Some(json!({
-                "cause": "pictures", "action": button.name(), "block_id": block_id,
-                "block_ids": [block_id], "slot_id": slot_id, "image_id": image_id,
-                "hint": hint,
-            })),
-        )
-        .await?;
+        let source = store::VersionSource::Pictures {
+            action: button.name(),
+            block_ids: vec![block_id.clone()],
+            block_id,
+            slot_id: slot_id.to_string(),
+            image_id,
+            hint: hint.to_string(),
+        };
+        store::insert_version(&mut tx, worksheet_id, &content, &source).await?;
         tx.commit().await?;
         Ok(())
     }
