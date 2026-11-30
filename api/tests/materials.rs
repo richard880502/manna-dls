@@ -714,6 +714,275 @@ async fn draft_review_imports_word_and_pdf_with_original_file_and_page_positions
     }
 }
 
+/// A DOCX with a styles and a numbering part beside `body` (the `w:body` content).
+fn word_file(body: &str, styles: &str, numbering: &str) -> Vec<u8> {
+    const NS: &str = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    for (name, xml) in [
+        (
+            "[Content_Types].xml",
+            "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"/>"
+                .to_string(),
+        ),
+        (
+            "word/document.xml",
+            format!("<w:document {NS}><w:body>{body}</w:body></w:document>"),
+        ),
+        (
+            "word/styles.xml",
+            format!("<w:styles {NS}>{styles}</w:styles>"),
+        ),
+        (
+            "word/numbering.xml",
+            format!("<w:numbering {NS}>{numbering}</w:numbering>"),
+        ),
+    ] {
+        zip.start_file(name, options).unwrap();
+        zip.write_all(
+            format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>{xml}")
+                .as_bytes(),
+        )
+        .unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+#[tokio::test]
+async fn a_word_draft_is_cut_into_one_block_per_task_with_its_table_whole() {
+    let dir = TempDir::new();
+    let app = test_app!(dir.configure());
+    let teacher = app.teacher("T-MAT-DRAFT-TASKS", "general").await;
+    let p = |props: &str, text: &str| {
+        format!(
+            "<w:p><w:pPr>{props}</w:pPr><w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r></w:p>"
+        )
+    };
+    let plain = |text: &str| p("", text);
+    // Every task as the paragraphs it should come back as, its first line opening the block.
+    let mut tasks: Vec<Vec<String>> = Vec::new();
+    let mut body = String::new();
+    let mut task = |body: &mut String, xml: Vec<String>, lines: Vec<String>| {
+        body.push_str(&xml.concat());
+        tasks.push(lines);
+    };
+    // A title in Word's 標題 1 style and the name line.
+    task(
+        &mut body,
+        vec![
+            p(
+                r#"<w:pStyle w:val="1"/>"#,
+                "Lesson 3 Worksheet: Kind Neighbors",
+            ),
+            "<w:p/>".into(),
+            plain("Class: ____ Name: ____ No.: ____"),
+        ],
+        vec![
+            "Lesson 3 Worksheet: Kind Neighbors".into(),
+            "Class: ____ Name: ____ No.: ____".into(),
+        ],
+    );
+    // 「一、」 drawn by Word's automatic numbering, not typed; options as 「A.」 「B.」 paragraphs.
+    let mut xml = vec![p(
+        r#"<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>"#,
+        "Warm-up",
+    )];
+    let mut lines = vec!["一、Warm-up".to_string()];
+    for (q, question) in ["What do you do on a rainy day?", "Who helps you at school?"]
+        .iter()
+        .enumerate()
+    {
+        let text = format!("{}. {question}", q + 1);
+        xml.push(plain(&text));
+        lines.push(text);
+        for (option, choice) in ["A", "B", "C", "D"]
+            .iter()
+            .zip(["stay in", "go out", "read", "sleep"])
+        {
+            let text = format!("{option}. {choice}");
+            xml.push(plain(&text));
+            lines.push(text);
+        }
+    }
+    task(&mut body, xml, lines);
+    // A typed 「二、」 and a word list that must not open tasks of its own.
+    let mut lines = vec!["二、Vocabulary: match each word with its meaning.".to_string()];
+    lines.extend(
+        [
+            "neighbor (n.) 鄰居",
+            "borrow (v.) 借",
+            "return (v.) 歸還",
+            "stand (n.) 架子",
+            "trust (n.) 信任",
+            "share (v.) 分享",
+            "notice (v.) 注意到",
+            "kind (adj.) 好心的",
+            "missing (adj.) 不見的",
+            "review (v.) 複習",
+            "sign (n.) 告示",
+            "shop (n.) 商店",
+            "rainy (adj.) 下雨的",
+            "laugh (v.) 笑",
+            "idea (n.) 主意",
+            "month (n.) 月",
+            "surprise (n.) 驚喜",
+            "bring (v.) 帶來",
+            "grammar (n.) 文法",
+            "reading (n.) 閱讀",
+        ]
+        .map(String::from),
+    );
+    task(&mut body, lines.iter().map(|l| plain(l)).collect(), lines);
+    // "Part C" with a short made-up story and ten questions with (A)–(D) options.
+    let mut lines = vec![
+        "Part C Reading".to_string(),
+        "A shop owner put a box of pencils by her door with a note: borrow one, bring one back."
+            .into(),
+        "At first the box was empty by noon. A week later it was full again.".into(),
+    ];
+    for q in 1..=10 {
+        lines.push(format!("{q}. Question {q} about the story?"));
+        for option in ["(A) yes", "(B) no", "(C) maybe", "(D) not given"] {
+            lines.push(option.to_string());
+        }
+    }
+    task(&mut body, lines.iter().map(|l| plain(l)).collect(), lines);
+    // A table, a cell with two paragraphs and an empty cell.
+    let rows = [
+        ["Character", "Problem", "Action"],
+        ["The owner", "Pencils went missing", "She kept the box"],
+        ["The students", "", "They brought pencils back"],
+        ["You", "Write one", "Write one"],
+    ];
+    let table: String = rows
+        .iter()
+        .map(|row| {
+            let cells: String = row
+                .iter()
+                .enumerate()
+                .map(|(i, text)| {
+                    let extra = if i == 0 && *text == "The owner" {
+                        plain("(shop)")
+                    } else {
+                        String::new()
+                    };
+                    let paragraph = if text.is_empty() {
+                        "<w:p/>".to_string()
+                    } else {
+                        plain(text)
+                    };
+                    format!("<w:tc>{paragraph}{extra}</w:tc>")
+                })
+                .collect();
+            format!("<w:tr>{cells}</w:tr>")
+        })
+        .collect();
+    task(
+        &mut body,
+        vec![
+            plain("四、Graphic Organizer"),
+            plain("Fill in the table with details from the story."),
+            format!("<w:tbl>{table}</w:tbl>"),
+        ],
+        vec![
+            "四、Graphic Organizer".into(),
+            "Fill in the table with details from the story.".into(),
+            "Character | Problem | Action".into(),
+            "The owner (shop) | Pencils went missing | She kept the box".into(),
+            "The students | They brought pencils back".into(),
+            "You | Write one | Write one".into(),
+        ],
+    );
+    // A section in Word's 標題 2 style without any numbering.
+    task(
+        &mut body,
+        vec![
+            p(r#"<w:pStyle w:val="2"/>"#, "Exit ticket"),
+            plain("Write one way you can help a neighbor."),
+            plain("Share it with your partner."),
+        ],
+        vec![
+            "Exit ticket".into(),
+            "Write one way you can help a neighbor.".into(),
+            "Share it with your partner.".into(),
+        ],
+    );
+    let styles = r#"<w:style w:type="paragraph" w:default="1" w:styleId="a"><w:name w:val="Normal"/></w:style>
+        <w:style w:type="paragraph" w:styleId="1"><w:name w:val="heading 1"/><w:basedOn w:val="a"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:style>
+        <w:style w:type="paragraph" w:styleId="2"><w:name w:val="heading 2"/><w:basedOn w:val="a"/><w:pPr><w:outlineLvl w:val="1"/></w:pPr></w:style>"#;
+    let numbering = r#"<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/>
+        <w:numFmt w:val="taiwaneseCountingThousand"/><w:lvlText w:val="%1、"/></w:lvl></w:abstractNum>
+        <w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>"#;
+    let file = upload_ok(
+        &app,
+        &teacher,
+        "Lesson 3 draft.docx",
+        &word_file(&body, styles, numbering),
+    )
+    .await;
+    let paragraphs = file["paragraphs"].as_array().unwrap().len();
+    assert!(paragraphs > 80, "{paragraphs} paragraphs");
+
+    let (status, review) = app
+        .post(
+            "/api/draft-reviews",
+            Some(&teacher),
+            json!({
+                "source_material_id": file["id"],
+                "material": { "title": "Lesson text", "text": passage() },
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{review}");
+    let path = format!("/api/draft-reviews/{}", review["id"]);
+    let (_, detail) = app.get(&path, Some(&teacher)).await;
+    let blocks: Vec<Vec<&str>> = detail["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["text"].as_str().unwrap().split('\n').collect())
+        .collect();
+    assert!(blocks.len() <= 60);
+    assert_eq!(blocks, tasks, "one block per task, the table whole");
+    assert!(detail["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|b| b["page"].is_null()));
+
+    // A check cites a block and line of these blocks.
+    let (status, check) = app
+        .post(
+            &format!("{path}/checks"),
+            Some(&teacher),
+            json!({ "version_no": 1 }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{check}");
+    let mut detail = Value::Null;
+    for _ in 0..200 {
+        detail = app.get(&path, Some(&teacher)).await.1;
+        if detail["check"]["status"] != "running" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(detail["check"]["status"], "done", "{detail}");
+    let cited: Vec<&Value> = detail["check"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|item| item["evidence"].as_array().unwrap())
+        .collect();
+    assert!(!cited.is_empty());
+    for evidence in cited {
+        let block = evidence["block"].as_str().unwrap();
+        let index = usize::from(block.as_bytes()[0] - b'A');
+        let line = evidence["line"].as_u64().unwrap() as usize;
+        assert_eq!(evidence["quote"], blocks[index][line - 1], "{evidence}");
+    }
+}
+
 #[tokio::test]
 async fn documents_are_extracted_with_positions_and_served_through_the_api() {
     let dir = TempDir::new();
@@ -1808,4 +2077,35 @@ async fn legacy_sop_materials_move_into_the_library_and_old_texts_are_dropped() 
         .await
         .unwrap();
     assert_eq!(job_material, m["id"].as_i64());
+}
+
+#[tokio::test]
+async fn a_word_draft_over_the_length_limit_is_refused_with_its_length() {
+    let dir = TempDir::new();
+    let app = test_app!(dir.configure());
+    let teacher = app.teacher("T-MAT-DRAFT-LONG", "general").await;
+    let paragraph = "word ".repeat(700);
+    let file = upload_ok(
+        &app,
+        &teacher,
+        "Long draft.docx",
+        &docx(&[paragraph.trim(); 5]),
+    )
+    .await;
+    let (status, data) = app
+        .post(
+            "/api/draft-reviews",
+            Some(&teacher),
+            json!({
+                "source_material_id": file["id"],
+                "material": { "title": "Lesson text", "text": passage() },
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{data}");
+    let message = err_message(&data);
+    assert!(
+        message.contains("初稿約 17,495 字") && message.contains("檢核最多 16,000 字"),
+        "{message}"
+    );
 }
