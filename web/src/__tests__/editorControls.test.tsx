@@ -22,13 +22,12 @@ import {
   answerLines,
   buildSupport,
   columnsFromPrompt,
-  emptyBrief,
   emptySettings,
-  emptyWorksheetContent,
   newItem,
   tableOf,
   withAnswerFormat,
 } from "../lib/worksheet";
+import { worksheetContent, worksheetState, wsBlock, wsItem } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
 import { clickBlockMore } from "../test/menus";
 
@@ -46,48 +45,26 @@ afterEach(() => {
 
 // ---------------------------------------------------------------- fixtures
 
-const item = (id: string, prompt: string, extra: Partial<WsItem> = {}): WsItem => ({
-  id,
+const item = (id: string, prompt: string, extra: Partial<WsItem> = {}): WsItem => wsItem(id, prompt, {
   answer_format: "簡答題",
-  prompt,
-  options: [],
   answer: `Answer to ${id}`,
-  evidence: "",
-  purpose: null,
   levels: ["basic", "standard"],
-  origin: "ai",
   bloom: null,
   hint: "",
   ...extra,
 });
 
-const block = (id: string, title: string, items: WsItem[], extra: Partial<WsBlock> = {}): WsBlock => ({
-  id,
-  kind: "activity",
-  enabled: true,
+const block = (id: string, title: string, items: WsItem[], extra: Partial<WsBlock> = {}): WsBlock => wsBlock(id, {
   title,
-  instructions: "",
-  paragraph_ids: [],
-  info_function: null,
-  student_tasks: [],
-  objective_ids: [],
-  vocabulary: [],
   items,
-  scaffolds: [],
-  teacher_notes: "",
-  origin: "ai",
-  message: null,
-  sop_block_id: null,
   ...extra,
 });
 
 function state(content: WorksheetContent, extra: Partial<WorksheetState> = {}): WorksheetState {
-  return {
+  return worksheetState({
     id: 5,
     title: "The Umbrella Stand",
     filename: "The Umbrella Stand_學習單",
-    lesson: null,
-    class_id: null,
     generated: true,
     levels: content.levels,
     version_no: 2,
@@ -98,37 +75,28 @@ function state(content: WorksheetContent, extra: Partial<WorksheetState> = {}): 
       paragraphs: [{ id: "p1", text: "Mrs. Lin put an umbrella stand outside her shop." }],
       source: { kind: "pasted", lesson_id: null, material_version_no: null, note: "" },
     },
-    settings: emptySettings(),
-    suggested: emptySettings(),
-    brief: emptyBrief(),
     versions_count: 1,
     saved_at: "2026-11-18T08:00:00Z",
     content,
-    jobs: [],
-    running: false,
-    undoable: [],
-    sop_sync: { linked: false, changes: 0 },
     request: "",
     ...extra,
-  };
+  });
 }
 
-const plain = (): WorksheetContent => ({
-  ...emptyWorksheetContent(),
+const plain = (): WorksheetContent => worksheetContent([
+  block("b1", "Find the Facts", [
+    item("q1", "Who put the umbrella stand outside?", { bloom: "remember" }),
+    item("q2", "Which sentence comes from paragraph 1?", {
+      answer_format: "選擇題",
+      options: ["Mrs. Lin put a stand outside.", "Nobody laughed.", "It never rained.", "The shop closed."],
+      bloom: "remember",
+    }),
+  ]),
+  block("b2", "Look Closer", [item("q3", "Why did the neighbors laugh?", { bloom: "analyze" })]),
+  block("b3", "Think Further", [item("q4", "What would you do?", { bloom: "analyze" })]),
+], {
   show_objectives: false,
   levels: ["basic", "standard"],
-  blocks: [
-    block("b1", "Find the Facts", [
-      item("q1", "Who put the umbrella stand outside?", { bloom: "remember" }),
-      item("q2", "Which sentence comes from paragraph 1?", {
-        answer_format: "選擇題",
-        options: ["Mrs. Lin put a stand outside.", "Nobody laughed.", "It never rained.", "The shop closed."],
-        bloom: "remember",
-      }),
-    ]),
-    block("b2", "Look Closer", [item("q3", "Why did the neighbors laugh?", { bloom: "analyze" })]),
-    block("b3", "Think Further", [item("q4", "What would you do?", { bloom: "analyze" })]),
-  ],
 });
 
 const tier = (level: WsLevel, extra: Partial<WsItemTier>): WsItemTier => ({
@@ -144,33 +112,31 @@ const tier = (level: WsLevel, extra: Partial<WsItemTier>): WsItemTier => ({
 
 /** The question of the second report: 基礎版 has a frame cut from its model sentence, 一般版 a
  * starter written without one. */
-const tieredContent = (): WorksheetContent => ({
-  ...emptyWorksheetContent(),
+const tieredContent = (): WorksheetContent => worksheetContent([
+  block("t1", "Understand the Text", [
+    item("q1", "What did the neighbors think would happen?", {
+      levels: ["basic", "standard", "advanced"],
+      bloom: "understand",
+      tiers: [
+        tier("basic", {
+          support_kind: "sentence_frame",
+          model_sentence: "The neighbors thought the umbrellas would be gone.",
+          support: ["The neighbors thought the ___ would be ___."],
+          word_bank: ["umbrellas", "gone"],
+          answer: "umbrellas, gone",
+          scoring: "片語即可給分",
+        }),
+        tier("standard", {
+          support_kind: "sentence_starter",
+          support: ["The neighbors thought that …"],
+          answer: "They thought the umbrellas would be gone.",
+        }),
+        tier("advanced", { answer: "They were sure every umbrella would be gone." }),
+      ],
+    }),
+  ]),
+], {
   levels: ["basic", "standard", "advanced"],
-  blocks: [
-    block("t1", "Understand the Text", [
-      item("q1", "What did the neighbors think would happen?", {
-        levels: ["basic", "standard", "advanced"],
-        bloom: "understand",
-        tiers: [
-          tier("basic", {
-            support_kind: "sentence_frame",
-            model_sentence: "The neighbors thought the umbrellas would be gone.",
-            support: ["The neighbors thought the ___ would be ___."],
-            word_bank: ["umbrellas", "gone"],
-            answer: "umbrellas, gone",
-            scoring: "片語即可給分",
-          }),
-          tier("standard", {
-            support_kind: "sentence_starter",
-            support: ["The neighbors thought that …"],
-            answer: "They thought the umbrellas would be gone.",
-          }),
-          tier("advanced", { answer: "They were sure every umbrella would be gone." }),
-        ],
-      }),
-    ]),
-  ],
 });
 
 /**

@@ -2,6 +2,7 @@
 // objectives under 「Today I can …」 without their own "I can", the choices lettered (A)–(D) once,
 // and a 選擇題 answer key with the letter of its choice. The case tables are the server's
 // (api/src/objectives/mod.rs, api/src/worksheet/assemble.rs), so the preview and the DOCX/PDF agree.
+import { wsSheet } from "../test/fixtures/worksheet";
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { WsSheet } from "../api/types";
@@ -86,10 +87,9 @@ describe("printedAnswer", () => {
 });
 
 describe("the prep preview prints the sheet as the exports do", () => {
-  const sheet = (audience: "student" | "teacher"): WsSheet => ({
+  const sheet = (audience: "student" | "teacher"): WsSheet => wsSheet(audience, {
     title: "Narrative Writing",
     level: "standard",
-    audience,
     version_code: null,
     objectives: ["I can identify the key elements of the story.", "I can predict the main idea of a paragraph."],
     blocks: [

@@ -39,7 +39,8 @@ import {
 } from "../lib/bloom";
 import { prepConfig } from "../lib/prep";
 import { autosaveConfig } from "../lib/useAutosave";
-import { emptyBrief, emptySettings, emptyWorksheetContent } from "../lib/worksheet";
+import { emptySettings } from "../lib/worksheet";
+import { worksheetContent, worksheetState, wsBlock, wsItem, wsSheet } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, signIn, type MockCall } from "../test/mockApi";
 import { openBarPopover } from "../test/menus";
 import { itemTexts } from "../test/metaList";
@@ -60,63 +61,40 @@ afterEach(() => {
 
 // ---------------------------------------------------------------- fixtures
 
-const item = (id: string, prompt: string, bloom: Bloom | null, extra: Partial<WsItem> = {}): WsItem => ({
-  id,
+const item = (id: string, prompt: string, bloom: Bloom | null, extra: Partial<WsItem> = {}): WsItem => wsItem(id, prompt, {
   answer_format: "簡答題",
-  prompt,
-  options: [],
   answer: `Answer to ${id}`,
-  evidence: "",
-  purpose: null,
   levels: ["standard"],
-  origin: "ai",
   bloom,
   hint: "",
   ...extra,
 });
 
-const block = (id: string, title: string, items: WsItem[]): WsBlock => ({
-  id,
-  kind: "activity",
-  enabled: true,
+const block = (id: string, title: string, items: WsItem[]): WsBlock => wsBlock(id, {
   title,
   instructions: "Answer the questions.",
-  paragraph_ids: [],
-  info_function: null,
-  student_tasks: [],
-  objective_ids: [],
-  vocabulary: [],
   items,
-  scaffolds: [],
-  teacher_notes: "",
-  origin: "ai",
-  message: null,
-  sop_block_id: null,
 });
 
 function bloomContent(): WorksheetContent {
-  return {
-    ...emptyWorksheetContent(),
+  return worksheetContent([
+    block("b1", "Part A · Find the Facts", [
+      item("i1", "Who put the umbrella stand outside?", "remember"),
+      item("i2", "What is the main idea of paragraph 1?", "understand"),
+    ]),
+    block("b2", "Look Closer", [item("i3", "Why did the neighbors laugh?", "analyze")]),
+    block("b3", "Old block", [item("i4", "An old question without a level.", null)]),
+  ], {
     show_objectives: false,
     levels: ["standard"],
-    blocks: [
-      block("b1", "Part A · Find the Facts", [
-        item("i1", "Who put the umbrella stand outside?", "remember"),
-        item("i2", "What is the main idea of paragraph 1?", "understand"),
-      ]),
-      block("b2", "Look Closer", [item("i3", "Why did the neighbors laugh?", "analyze")]),
-      block("b3", "Old block", [item("i4", "An old question without a level.", null)]),
-    ],
-  };
+  });
 }
 
 function wsState(overrides: Partial<WorksheetState> = {}): WorksheetState {
-  return {
+  return worksheetState({
     id: 5,
     title: "The Umbrella Stand",
     filename: "The Umbrella Stand_學習單",
-    lesson: null,
-    class_id: null,
     generated: false,
     levels: [],
     version_no: 1,
@@ -127,19 +105,11 @@ function wsState(overrides: Partial<WorksheetState> = {}): WorksheetState {
       paragraphs: [{ id: "p1", text: "Mrs. Lin put an umbrella stand outside her shop." }],
       source: { kind: "pasted", lesson_id: null, material_version_no: null, note: "" },
     },
-    settings: emptySettings(),
-    suggested: emptySettings(),
-    brief: emptyBrief(),
     versions_count: 1,
     saved_at: "2026-11-16T08:00:00Z",
-    content: emptyWorksheetContent(),
-    jobs: [],
-    running: false,
-    undoable: [],
-    sop_sync: { linked: false, changes: 0 },
     request: "",
     ...overrides,
-  };
+  });
 }
 
 const generated = () => wsState({ generated: true, levels: ["standard"], version_no: 2, content: bloomContent() });
@@ -670,11 +640,9 @@ const sheetFor = (first: WsLevel) => (call: MockCall): WsSheet => {
     ...(teacher ? { answer: `Answer ${no}`, evidence: "", bloom } : {}),
     ...(level === "basic" ? { hint: `Hint for ${no}` } : {}),
   });
-  return {
+  return wsSheet(audience, {
     title: "The Umbrella Stand",
     level,
-    audience,
-    objectives: [],
     blocks: [
       {
         id: "b1",
@@ -699,7 +667,7 @@ const sheetFor = (first: WsLevel) => (call: MockCall): WsSheet => {
         items: [it(3, "Why did the neighbors laugh?", "analyze")],
       },
     ],
-  };
+  });
 };
 
 const pane = async () => within(await screen.findByRole("complementary", { name: "目前的學習單" }));

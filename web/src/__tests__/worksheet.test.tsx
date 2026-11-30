@@ -21,7 +21,8 @@ import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { newOrganizer } from "../lib/organizer";
 import { emptyContent } from "../lib/sop";
 import { autosaveConfig } from "../lib/useAutosave";
-import { emptyBrief, emptySettings, emptyWorksheetContent, projectSheet } from "../lib/worksheet";
+import { emptySettings, projectSheet } from "../lib/worksheet";
+import { worksheetContent, worksheetState, wsBlock, wsItem } from "../test/fixtures/worksheet";
 import { baseRoutes, lessonDetail, mockApi, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
 import { clickBlockMore, openBarPopover, openBlockMore } from "../test/menus";
 
@@ -29,16 +30,10 @@ const WS = "/api/worksheets/5";
 const P1 = "Mrs. Lin put an umbrella stand outside her shop. A sign said, Take one if you need it.";
 const P2 = "Her neighbors laughed. They were sure every umbrella would be gone within a week.";
 
-const item = (id: string, prompt: string, extra: Partial<WsItem> = {}): WsItem => ({
-  id,
+const item = (id: string, prompt: string, extra: Partial<WsItem> = {}): WsItem => wsItem(id, prompt, {
   answer_format: "簡答題",
-  prompt,
-  options: [],
   answer: `Answer to ${id}`,
-  evidence: "",
-  purpose: null,
   levels: ["basic", "standard"],
-  origin: "ai",
   ...extra,
 });
 
@@ -54,32 +49,58 @@ const scaffold = (id: string, extra: Partial<WsScaffold>): WsScaffold => ({
   ...extra,
 });
 
-const block = (id: string, extra: Partial<WsBlock>): WsBlock => ({
-  id,
-  kind: "activity",
-  enabled: true,
-  title: "",
-  instructions: "",
-  paragraph_ids: [],
-  info_function: null,
-  student_tasks: [],
-  objective_ids: [],
-  vocabulary: [],
-  items: [],
-  scaffolds: [],
-  teacher_notes: "",
-  origin: "ai",
-  message: null,
-  sop_block_id: null,
+const block = (id: string, extra: Partial<WsBlock>): WsBlock => wsBlock(id, {
   ...extra,
 });
 
 function generatedContent(): WorksheetContent {
-  return {
+  return worksheetContent([
+    block("warmup", {
+      kind: "warmup",
+      title: "Warm-up",
+      vocabulary: [
+        { word: "neighbor", level: 2, definition: "a person who lives near you", context: "", paragraph_id: "p2" },
+        { word: "umbrella", level: null, definition: "a thing for the rain", context: "", paragraph_id: "p1" },
+      ],
+      items: [item("w1", "Have you ever borrowed something from a stranger?")],
+      scaffolds: [
+        scaffold("ws1", {
+          type: "procedural",
+          kind: "清楚的分步指示及完成順序",
+          steps: ["Think alone for one minute.", "Tell your partner."],
+          auto: true,
+          levels: ["basic", "standard"],
+        }),
+      ],
+    }),
+    block("b1", {
+      title: "Paragraph 1: Find",
+      info_function: "discover",
+      paragraph_ids: ["p1"],
+      teacher_notes: "先確認大意。",
+      items: [
+        item("b1-1", "Why did Mrs. Lin start the umbrella stand?", { answer: "A stranger once helped her.", evidence: "A sign said" }),
+        item("b1-2", "Circle the word that means the same as shop.", { levels: ["basic"], answer: "store" }),
+      ],
+      scaffolds: [
+        scaffold("b1s1", { kind: "句型框架", content: "Mrs. Lin started the stand because ___.", levels: ["basic"] }),
+      ],
+    }),
+    block("b2", {
+      title: "Paragraph 2: Compare",
+      info_function: "compare",
+      paragraph_ids: ["p2"],
+      items: [item("b2-1", "What did the neighbors expect?", { answer: "That every umbrella would be gone." })],
+    }),
+    block("exit", {
+      kind: "exit_ticket",
+      title: "Exit ticket",
+      items: [item("e1", "One question I still have:", { purpose: "questions", answer: "" })],
+    }),
+  ], {
     objectives: [
       { id: "O1", type: "content", text: "學生能說明原因", student_facing_en: "I can explain why Mrs. Lin started the stand.", origin: "ai", sop_id: "O1" },
     ],
-    show_objectives: true,
     levels: ["basic", "standard"],
     chosen: {
       settings: { ...emptySettings(), material_types: ["閱讀文本"], levels: ["basic", "standard"] },
@@ -87,66 +108,17 @@ function generatedContent(): WorksheetContent {
       item_budget: 6,
       reasons: [],
     },
-    notices: [],
-    blocks: [
-      block("warmup", {
-        kind: "warmup",
-        title: "Warm-up",
-        vocabulary: [
-          { word: "neighbor", level: 2, definition: "a person who lives near you", context: "", paragraph_id: "p2" },
-          { word: "umbrella", level: null, definition: "a thing for the rain", context: "", paragraph_id: "p1" },
-        ],
-        items: [item("w1", "Have you ever borrowed something from a stranger?")],
-        scaffolds: [
-          scaffold("ws1", {
-            type: "procedural",
-            kind: "清楚的分步指示及完成順序",
-            steps: ["Think alone for one minute.", "Tell your partner."],
-            auto: true,
-            levels: ["basic", "standard"],
-          }),
-        ],
-      }),
-      block("b1", {
-        title: "Paragraph 1: Find",
-        info_function: "discover",
-        paragraph_ids: ["p1"],
-        teacher_notes: "先確認大意。",
-        items: [
-          item("b1-1", "Why did Mrs. Lin start the umbrella stand?", { answer: "A stranger once helped her.", evidence: "A sign said" }),
-          item("b1-2", "Circle the word that means the same as shop.", { levels: ["basic"], answer: "store" }),
-        ],
-        scaffolds: [
-          scaffold("b1s1", { kind: "句型框架", content: "Mrs. Lin started the stand because ___.", levels: ["basic"] }),
-        ],
-      }),
-      block("b2", {
-        title: "Paragraph 2: Compare",
-        info_function: "compare",
-        paragraph_ids: ["p2"],
-        items: [item("b2-1", "What did the neighbors expect?", { answer: "That every umbrella would be gone." })],
-      }),
-      block("exit", {
-        kind: "exit_ticket",
-        title: "Exit ticket",
-        items: [item("e1", "One question I still have:", { purpose: "questions", answer: "" })],
-      }),
-    ],
-  };
+  });
 }
 
 function wsState(overrides: Partial<WorksheetState> = {}): WorksheetState {
-  return {
+  return worksheetState({
     id: 5,
     title: "The Umbrella Stand",
     filename: "The Umbrella Stand_學習單",
-    lesson: null,
-    class_id: null,
     generated: false,
     levels: [],
     version_no: 1,
-    created_at: "2026-11-15T08:00:00Z",
-    updated_at: "2026-11-15T08:00:00Z",
     material: {
       title: "The Umbrella Stand",
       paragraphs: [
@@ -155,18 +127,9 @@ function wsState(overrides: Partial<WorksheetState> = {}): WorksheetState {
       ],
       source: { kind: "pasted", lesson_id: null, material_version_no: null, note: "" },
     },
-    settings: emptySettings(),
-    suggested: emptySettings(),
-    brief: emptyBrief(),
     versions_count: 1,
-    saved_at: "2026-11-15T08:00:00Z",
-    content: emptyWorksheetContent(),
-    jobs: [],
-    running: false,
-    undoable: [],
-    sop_sync: { linked: false, changes: 0 },
     ...overrides,
-  };
+  });
 }
 
 const generated = (overrides: Partial<WorksheetState> = {}) =>
@@ -356,14 +319,13 @@ describe("entries", () => {
         language_objective: "I can use because.",
       },
       suggested: { ...emptySettings(), material_types: ["閱讀文本"], student_tasks: ["理解內容"] },
-      content: {
-        ...emptyWorksheetContent(),
+      content: worksheetContent([], {
         objectives: [
           { id: "O1", type: "content", text: "學生能說明原因", student_facing_en: "I can explain why.", origin: "teacher", sop_id: "O1" },
           // From the 語言目標 field: edited there, not among what the lesson carried over.
           { id: "teacher-l1", type: "language", text: "I can use because.", student_facing_en: "I can use because.", origin: "teacher", sop_id: null },
         ],
-      },
+      }),
       brief: {
         tasks: [{ id: "t1", paragraph_ids: ["p1"], function: "discover", text: "Why did she start it?", sop_block_id: "tb1", sop_task_id: "t1" }],
         warmup: ["Talk about rainy days"],

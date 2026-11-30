@@ -34,7 +34,7 @@ import {
   reviewText,
   stepText,
 } from "../lib/prep";
-import { emptyBrief, emptySettings, emptyWorksheetContent } from "../lib/worksheet";
+import { worksheetContent as contentFixture, worksheetState, wsBlock as blockFixture, wsItem as itemFixture, wsSheet } from "../test/fixtures/worksheet";
 import {
   baseRoutes,
   cardOf,
@@ -281,88 +281,56 @@ const job = (id: number, step: WsJob["step"], extra: Partial<WsJob> = {}): WsJob
   ...extra,
 });
 
-const wsItem = (id: string, prompt: string, answer = ""): WsItem => ({
-  id,
+const wsItem = (id: string, prompt: string, answer = ""): WsItem => itemFixture(id, prompt, {
   answer_format: "簡答題",
-  prompt,
-  options: [],
   answer,
   evidence: answer ? "A stranger" : "",
-  purpose: null,
   levels: ["standard"],
-  origin: "ai",
 });
 
-const wsBlock = (id: string, kind: WsBlock["kind"], title: string, items: WsItem[], extra: Partial<WsBlock> = {}): WsBlock => ({
-  id,
+const wsBlock = (id: string, kind: WsBlock["kind"], title: string, items: WsItem[], extra: Partial<WsBlock> = {}): WsBlock => blockFixture(id, {
   kind,
-  enabled: true,
   title,
-  instructions: "",
-  paragraph_ids: [],
-  info_function: null,
-  student_tasks: [],
-  objective_ids: [],
-  vocabulary: [],
   items,
-  scaffolds: [],
-  teacher_notes: "",
-  origin: "ai",
-  message: null,
-  sop_block_id: null,
   ...extra,
 });
 
 /** A warm-up (A) and an activity block (B), as the sheet fixture below prints them. */
-const worksheetContent = () => ({
-  ...emptyWorksheetContent(),
+const worksheetContent = () => contentFixture([
+  wsBlock("w", "warmup", "Warm-up", [wsItem("w-1", "Have you ever borrowed an umbrella?")], {
+    instructions: "Talk with a partner.",
+  }),
+  wsBlock("b2", "activity", "Paragraph 1: Find", [wsItem("b2-1", "Why did Mrs. Lin start the stand?", "A stranger once helped her.")], {
+    teacher_notes: "先確認大意。",
+  }),
+], {
   levels: ["standard" as const],
-  blocks: [
-    wsBlock("w", "warmup", "Warm-up", [wsItem("w-1", "Have you ever borrowed an umbrella?")], {
-      instructions: "Talk with a partner.",
-    }),
-    wsBlock("b2", "activity", "Paragraph 1: Find", [wsItem("b2-1", "Why did Mrs. Lin start the stand?", "A stranger once helped her.")], {
-      teacher_notes: "先確認大意。",
-    }),
-  ],
 });
 
-const worksheet = (overrides: Partial<WorksheetState> = {}): WorksheetState => ({
+const worksheet = (overrides: Partial<WorksheetState> = {}): WorksheetState => worksheetState({
   id: 11,
   title: "The Umbrella Stand",
   filename: "The Umbrella Stand_學習單",
-  lesson: null,
-  class_id: null,
   generated: true,
   levels: ["standard"],
   version_no: 3,
-  created_at: "2026-11-15T08:00:00Z",
-  updated_at: "2026-11-15T08:00:00Z",
   material: {
     title: "The Umbrella Stand",
     paragraphs: [{ id: "p1", text: "Mrs. Lin put an umbrella stand outside her shop." }],
     source: { kind: "library", lesson_id: null, material_version_no: null, note: "", material_id: 5 },
   },
-  settings: emptySettings(),
-  suggested: emptySettings(),
-  brief: emptyBrief(),
   versions_count: 3,
-  saved_at: "2026-11-15T08:00:00Z",
   content: worksheetContent(),
   jobs: [job(1, "warmup", { interaction_id: 61 }), job(2, "tasks", { interaction_id: 62 })],
-  running: false,
-  undoable: [],
-  sop_sync: { linked: false, changes: 0 },
   prep_session_id: 7,
   ...overrides,
 });
 
 const sheet = (audience: WsAudience): WsSheet => {
   const teacher = audience === "teacher";
-  return {
+  return wsSheet(audience, {
     title: "The Umbrella Stand",
     level: "standard",
-    audience,
     objectives: ["I can explain why Mrs. Lin started the stand."],
     blocks: [
       {
@@ -398,7 +366,7 @@ const sheet = (audience: WsAudience): WsSheet => {
         ...(teacher ? { teacher_notes: "先確認大意。" } : {}),
       },
     ],
-  };
+  });
 };
 
 /** The activity card's 學習目標 (the worksheet preview has a 學習目標 region of its own). */

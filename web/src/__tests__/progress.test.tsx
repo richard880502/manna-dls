@@ -11,7 +11,7 @@ import { RunProgressPanel, RunProgressSlot } from "../components/RunProgress";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { prepConfig } from "../lib/prep";
 import { announcement, stepText } from "../lib/progress";
-import { emptyBrief, emptySettings, emptyWorksheetContent } from "../lib/worksheet";
+import { worksheetContent, worksheetState } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, signIn } from "../test/mockApi";
 
 beforeEach(() => {
@@ -237,24 +237,19 @@ describe("the 備課對話", () => {
       current: 1,
       status: "running",
     };
-    const regenerating: WorksheetState = {
+    const regenerating: WorksheetState = worksheetState({
       id: 11,
       title: "U",
       filename: "U",
-      lesson: null,
-      class_id: null,
       generated: true,
       levels: ["standard"],
       version_no: 2,
       created_at: "2026-11-18T05:00:00Z",
       updated_at: "2026-11-18T05:00:00Z",
       material: { title: "U", paragraphs: [], source: { kind: "library", lesson_id: null, material_version_no: null, note: "", material_id: 5 } },
-      settings: emptySettings(),
-      suggested: emptySettings(),
-      brief: emptyBrief(),
       versions_count: 2,
       saved_at: "2026-11-18T05:00:00Z",
-      content: { ...emptyWorksheetContent(), levels: ["standard"] },
+      content: worksheetContent([], { levels: ["standard"] }),
       jobs: [
         {
           id: 1,
@@ -274,10 +269,8 @@ describe("the 備課對話", () => {
       ],
       running: true,
       progress,
-      undoable: [],
-      sop_sync: { linked: false, changes: 0 },
       prep_session_id: 7,
-    };
+    });
     mockApi({
       ...baseRoutes(),
       [`GET ${S7}`]: { ...session(wsTurn), running: false },

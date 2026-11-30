@@ -12,7 +12,8 @@ import type {
 } from "../api/types";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { autosaveConfig } from "../lib/useAutosave";
-import { emptyBrief, emptySettings, emptyWorksheetContent, frameShown } from "../lib/worksheet";
+import { frameShown } from "../lib/worksheet";
+import { worksheetContent, worksheetState, wsBlock, wsItem } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
 
 const WS = "/api/worksheets/5";
@@ -29,48 +30,26 @@ afterEach(() => {
 
 // ---------------------------------------------------------------- fixtures
 
-const item = (id: string, prompt: string, extra: Partial<WsItem> = {}): WsItem => ({
-  id,
+const item = (id: string, prompt: string, extra: Partial<WsItem> = {}): WsItem => wsItem(id, prompt, {
   answer_format: "簡答題",
-  prompt,
-  options: [],
   answer: `Answer to ${id}`,
-  evidence: "",
-  purpose: null,
   levels: ["basic", "standard"],
-  origin: "ai",
   bloom: null,
   hint: "",
   ...extra,
 });
 
-const block = (id: string, title: string, items: WsItem[], extra: Partial<WsBlock> = {}): WsBlock => ({
-  id,
-  kind: "activity",
-  enabled: true,
+const block = (id: string, title: string, items: WsItem[], extra: Partial<WsBlock> = {}): WsBlock => wsBlock(id, {
   title,
-  instructions: "",
-  paragraph_ids: [],
-  info_function: null,
-  student_tasks: [],
-  objective_ids: [],
-  vocabulary: [],
   items,
-  scaffolds: [],
-  teacher_notes: "",
-  origin: "ai",
-  message: null,
-  sop_block_id: null,
   ...extra,
 });
 
 function state(content: WorksheetContent, extra: Partial<WorksheetState> = {}): WorksheetState {
-  return {
+  return worksheetState({
     id: 5,
     title: "The Umbrella Stand",
     filename: "The Umbrella Stand_學習單",
-    lesson: null,
-    class_id: null,
     generated: true,
     levels: content.levels,
     version_no: 2,
@@ -81,19 +60,12 @@ function state(content: WorksheetContent, extra: Partial<WorksheetState> = {}): 
       paragraphs: [{ id: "p1", text: "Mrs. Lin put an umbrella stand outside her shop." }],
       source: { kind: "pasted", lesson_id: null, material_version_no: null, note: "" },
     },
-    settings: emptySettings(),
-    suggested: emptySettings(),
-    brief: emptyBrief(),
     versions_count: 1,
     saved_at: "2026-11-18T08:00:00Z",
     content,
-    jobs: [],
-    running: false,
-    undoable: [],
-    sop_sync: { linked: false, changes: 0 },
     request: "",
     ...extra,
-  };
+  });
 }
 
 
@@ -135,20 +107,18 @@ async function settle() {
 
 const FRAME = "Hello, everyone. My answer to the question is ___ because ___. Thank you.";
 
-const content = (): WorksheetContent => ({
-  ...emptyWorksheetContent(),
+const content = (): WorksheetContent => worksheetContent([
+  block("b1", "Look Closer", [
+    item("q1", "Why did the neighbors laugh?", { frame: FRAME }),
+    item("q2", "Which sentence comes from paragraph 1?", {
+      answer_format: "選擇題",
+      options: ["Mrs. Lin put a stand outside.", "Nobody laughed."],
+    }),
+    item("q3", "What would you do?"),
+  ]),
+], {
   show_objectives: false,
   levels: ["basic", "standard"],
-  blocks: [
-    block("b1", "Look Closer", [
-      item("q1", "Why did the neighbors laugh?", { frame: FRAME }),
-      item("q2", "Which sentence comes from paragraph 1?", {
-        answer_format: "選擇題",
-        options: ["Mrs. Lin put a stand outside.", "Nobody laughed."],
-      }),
-      item("q3", "What would you do?"),
-    ]),
-  ],
 });
 
 const question = (no: number) => within(screen.getByRole("textbox", { name: `題目 ${no}` }).closest("li") as HTMLElement);

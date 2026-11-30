@@ -14,7 +14,7 @@ import type {
 } from "../api/types";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { prepConfig } from "../lib/prep";
-import { emptyBrief, emptySettings, emptyWorksheetContent } from "../lib/worksheet";
+import { worksheetContent, worksheetState, wsSheet } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
 
 const S7 = "/api/prep-sessions/7";
@@ -69,12 +69,10 @@ const session = (turns: PrepTurn[], overrides: Partial<PrepSession> = {}): PrepS
   ...overrides,
 });
 
-const worksheet = (id: number, title: string, version = 3): WorksheetState => ({
+const worksheet = (id: number, title: string, version = 3): WorksheetState => worksheetState({
   id,
   title,
   filename: title,
-  lesson: null,
-  class_id: null,
   generated: true,
   levels: ["standard"],
   version_no: version,
@@ -85,24 +83,15 @@ const worksheet = (id: number, title: string, version = 3): WorksheetState => ({
     paragraphs: [{ id: "p1", text: "Mrs. Lin put an umbrella stand outside her shop." }],
     source: { kind: "library", lesson_id: null, material_version_no: null, note: "", material_id: 5 },
   },
-  settings: emptySettings(),
-  suggested: emptySettings(),
-  brief: emptyBrief(),
   versions_count: version,
   saved_at: "2026-11-25T08:00:00Z",
-  content: { ...emptyWorksheetContent(), levels: ["standard"] },
-  jobs: [],
-  running: false,
-  undoable: [],
-  sop_sync: { linked: false, changes: 0 },
+  content: worksheetContent([], { levels: ["standard"] }),
   prep_session_id: 7,
 });
 
-const sheet = (title: string, audience: WsAudience): WsSheet => ({
+const sheet = (title: string, audience: WsAudience): WsSheet => wsSheet(audience, {
   title,
   level: "standard",
-  audience,
-  objectives: [],
   blocks: [
     {
       id: "b2",

@@ -30,7 +30,8 @@ import {
   withOrganizerFor,
 } from "../lib/organizer";
 import { autosaveConfig } from "../lib/useAutosave";
-import { answerLines, emptyBrief, emptySettings, emptyWorksheetContent, newItem, withAnswerFormat } from "../lib/worksheet";
+import { answerLines, newItem, withAnswerFormat } from "../lib/worksheet";
+import { worksheetContent, worksheetState, wsBlock, wsItem } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, signIn, type MockCall } from "../test/mockApi";
 
 const WS = "/api/worksheets/5";
@@ -230,54 +231,29 @@ describe("organizer editor", () => {
 });
 
 function content(items: WsItem[]): WorksheetContent {
-  return {
-    ...emptyWorksheetContent(),
+  return worksheetContent([
+    wsBlock("b1", {
+      title: "Organize",
+      items,
+    }),
+  ], {
     levels: ["standard"],
-    blocks: [
-      {
-        id: "b1",
-        kind: "activity",
-        enabled: true,
-        title: "Organize",
-        instructions: "",
-        paragraph_ids: [],
-        info_function: null,
-        student_tasks: [],
-        objective_ids: [],
-        vocabulary: [],
-        items,
-        scaffolds: [],
-        teacher_notes: "",
-        origin: "ai",
-        message: null,
-        sop_block_id: null,
-      },
-    ],
-  };
+  });
 }
 
-const question = (id: string, format: string, organizer?: WsOrganizer): WsItem => ({
-  id,
+const question = (id: string, format: string, organizer?: WsOrganizer): WsItem => wsItem(id, `Question ${id}`, {
   answer_format: format,
-  prompt: `Question ${id}`,
-  options: [],
-  answer: "",
-  evidence: "",
-  purpose: null,
   levels: ["standard"],
-  origin: "ai",
   bloom: null,
   hint: "",
   ...(organizer ? { organizer } : {}),
 });
 
 function wsState(items: WsItem[]): WorksheetState {
-  return {
+  return worksheetState({
     id: 5,
     title: "The Umbrella Stand",
     filename: "The Umbrella Stand_學習單",
-    lesson: null,
-    class_id: null,
     generated: true,
     levels: ["standard"],
     version_no: 2,
@@ -288,18 +264,11 @@ function wsState(items: WsItem[]): WorksheetState {
       paragraphs: [{ id: "p1", text: "Mrs. Lin put an umbrella stand outside her shop." }],
       source: { kind: "pasted", lesson_id: null, material_version_no: null, note: "" },
     },
-    settings: emptySettings(),
-    suggested: emptySettings(),
-    brief: emptyBrief(),
     versions_count: 1,
     saved_at: "2026-11-16T08:00:00Z",
     content: content(items),
-    jobs: [],
-    running: false,
-    undoable: [],
-    sop_sync: { linked: false, changes: 0 },
     request: "",
-  } as WorksheetState;
+  });
 }
 
 describe("organizers in the worksheet editor", () => {

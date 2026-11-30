@@ -18,7 +18,8 @@ import type {
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { prepConfig } from "../lib/prep";
 import { autosaveConfig } from "../lib/useAutosave";
-import { emptyBrief, emptySettings, emptyWorksheetContent, versionCode } from "../lib/worksheet";
+import { emptySettings, versionCode } from "../lib/worksheet";
+import { worksheetContent, worksheetState, wsBlock, wsItem, wsSheet } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, signIn, type MockCall } from "../test/mockApi";
 const WS = "/api/worksheets/5";
 const LEVEL_NAMES = ["基礎", "一般版", "進階"];
@@ -46,16 +47,10 @@ const tier = (level: WsLevel, extra: Partial<WsItemTier>): WsItemTier => ({
   ...extra,
 });
 
-const question: WsItem = {
-  id: "q1",
+const question: WsItem = wsItem("q1", "What did the neighbors think would happen?", {
   answer_format: "簡答題",
-  prompt: "What did the neighbors think would happen?",
-  options: [],
   answer: "They were sure every umbrella would be gone.",
-  evidence: "",
-  purpose: null,
   levels: ["basic", "standard", "advanced"],
-  origin: "ai",
   bloom: "understand",
   hint: "",
   tiers: [
@@ -75,12 +70,15 @@ const question: WsItem = {
     }),
     tier("advanced", { answer: "They were sure every umbrella would be gone.", scoring: "1–2 個完整句" }),
   ],
-};
+});
 
 function content(): WorksheetContent {
-  return {
-    ...emptyWorksheetContent(),
-    show_objectives: true,
+  return worksheetContent([
+    wsBlock("b1", {
+      title: "Understand the Text",
+      items: [question],
+    }),
+  ], {
     objectives: [
       {
         id: "o1",
@@ -92,36 +90,14 @@ function content(): WorksheetContent {
       },
     ],
     levels: ["basic", "standard", "advanced"],
-    blocks: [
-      {
-        id: "b1",
-        kind: "activity",
-        enabled: true,
-        title: "Understand the Text",
-        instructions: "",
-        paragraph_ids: [],
-        info_function: null,
-        student_tasks: [],
-        objective_ids: [],
-        vocabulary: [],
-        items: [question],
-        scaffolds: [],
-        teacher_notes: "",
-        origin: "ai",
-        message: null,
-        sop_block_id: null,
-      },
-    ],
-  };
+  });
 }
 
 function wsState(): WorksheetState {
-  return {
+  return worksheetState({
     id: 5,
     title: "The Umbrella Stand",
     filename: "The Umbrella Stand_學習單",
-    lesson: null,
-    class_id: null,
     generated: true,
     levels: ["basic", "standard", "advanced"],
     version_no: 2,
@@ -133,17 +109,11 @@ function wsState(): WorksheetState {
       source: { kind: "pasted", lesson_id: null, material_version_no: null, note: "" },
     },
     settings: { ...emptySettings(), output: "tiered" },
-    suggested: emptySettings(),
-    brief: emptyBrief(),
     versions_count: 1,
     saved_at: "2026-11-16T08:00:00Z",
     content: content(),
-    jobs: [],
-    running: false,
-    undoable: [],
-    sop_sync: { linked: false, changes: 0 },
     request: "",
-  } as WorksheetState;
+  });
 }
 
 describe("差異化學習單: neutral codes and per-version support", () => {
@@ -225,10 +195,9 @@ describe("差異化學習單: neutral codes and per-version support", () => {
       const level = (params.get("level") ?? "basic") as WsLevel;
       const teacher = audience === "teacher";
       const v = question.tiers!.find((x) => x.level === level)!;
-      return {
+      return wsSheet(audience, {
         title: "The Umbrella Stand",
         level,
-        audience,
         version_code: versionCode(["basic", "standard", "advanced"], level),
         ...(teacher ? { tiering_note: "差異化學習單：三個版本的學習目標、題目與 Bloom 分布相同" } : {}),
         objectives: ["I can explain what the neighbors thought."],
@@ -264,7 +233,7 @@ describe("差異化學習單: neutral codes and per-version support", () => {
             ],
           },
         ],
-      };
+      });
     };
     const prepState = { ...wsState(), id: 11, prep_session_id: 7 } as WorksheetState;
     mockApi({
