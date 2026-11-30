@@ -62,10 +62,10 @@ function Preview({ data, tagId }: { data: WorkCardData; tagId: string }) {
       />
     );
   } else if (picture) {
-    art = <span className="work-thumb-wait" aria-hidden="true" />;
+    art = <span className="work-thumb-wait skeleton-pulse" aria-hidden="true" />;
   } else {
     art = (
-      <p className="work-excerpt" aria-hidden="true">
+      <p className="work-excerpt sheet-excerpt" aria-hidden="true">
         {data.text || data.title}
       </p>
     );
@@ -103,11 +103,11 @@ export function WorkCard({ data, tools }: { data: WorkCardData; tools?: ReactNod
       >
         <Preview data={data} tagId={`${ids}-tag`} />
         <div className="work-card-body">
-          <h3 className="work-card-title" id={`${ids}-title`} title={data.title}>
+          <h3 className="work-card-title clamp-2" id={`${ids}-title`} title={data.title}>
             {data.title}
           </h3>
           {data.detail && (
-            <span className="work-card-detail" id={`${ids}-detail`}>
+            <span className="work-card-detail clamp-2" id={`${ids}-detail`}>
               {data.detail}
             </span>
           )}
@@ -127,11 +127,11 @@ export function WorkCardSkeleton() {
     <li className="work-card is-skeleton">
       <div className="work-card-link">
         <div className="work-thumb">
-          <span className="work-thumb-wait" />
+          <span className="work-thumb-wait skeleton-pulse" />
         </div>
         <div className="work-card-body">
-          <span className="work-skeleton-line is-title" />
-          <span className="work-skeleton-line" />
+          <span className="skeleton-line is-title" />
+          <span className="skeleton-line" />
         </div>
       </div>
     </li>

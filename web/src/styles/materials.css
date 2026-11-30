@@ -583,38 +583,6 @@ mark.anno.is-focused {
   max-width: 32rem;
 }
 
-.material-delete {
-  display: grid;
-  gap: var(--space-xs);
-  max-width: 44rem;
-  padding: var(--space-md);
-  border-radius: var(--radius-control);
-  background: var(--color-error-wash);
-  line-height: var(--leading-ui);
-}
-
-.danger-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--control-h);
-  padding: 0 var(--space-md);
-  border: var(--rule-hair) solid var(--color-error);
-  border-radius: var(--radius-control);
-  background: var(--color-error);
-  color: var(--color-field);
-  font-family: var(--font-body);
-  font-size: var(--text-md);
-  font-weight: var(--weight-strong);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.danger-button:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
 /* ================= narrow screens ================= */
 @media (max-width: 68.75rem) {
   /* Not wide enough for two columns: the pane lies over the page like the panel does. */

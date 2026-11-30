@@ -298,7 +298,7 @@ export function LibraryList<T extends ListItem>({
                 </form>
               )}
               {confirming === item.id && (
-                <div className="row-more adlib-delete" role="alertdialog" aria-label={`確認刪除「${titleOf(item)}」`}>
+                <div className="row-more confirm-well" role="alertdialog" aria-label={`確認刪除「${titleOf(item)}」`}>
                   <p>
                     <strong>刪除「{titleOf(item)}」？</strong>
                   </p>

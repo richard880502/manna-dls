@@ -1142,47 +1142,6 @@
   }
 }
 
-/* ================= Bloom 認知層次 (Phase 2.7) =================
- * One colour per level: a single violet ramp, light for remembering and dark for creating (the
- * --color-bloom-* tokens), so no level borrows a status, accent or Manna colour. 未標 is the
- * neutral well with a dashed edge. The pairs below keep 4.5:1 or better for the text on them. The one palette for every Bloom mark, the 建立
- * picker's (home.css) included; only custom properties here, so it styles nothing else. */
-:is(.bloom-chip, .bloom-seg, .bloom-swatch, .bloom-dot, .bloom-picker-seg).is-remember {
-  --bloom-bg: var(--color-bloom-1);
-  --bloom-ink: var(--color-ink);
-}
-
-:is(.bloom-chip, .bloom-seg, .bloom-swatch, .bloom-dot, .bloom-picker-seg).is-understand {
-  --bloom-bg: var(--color-bloom-2);
-  --bloom-ink: var(--color-ink);
-}
-
-:is(.bloom-chip, .bloom-seg, .bloom-swatch, .bloom-dot, .bloom-picker-seg).is-apply {
-  --bloom-bg: var(--color-bloom-3);
-  --bloom-ink: var(--color-ink);
-}
-
-:is(.bloom-chip, .bloom-seg, .bloom-swatch, .bloom-dot, .bloom-picker-seg).is-analyze {
-  --bloom-bg: var(--color-bloom-4);
-  --bloom-ink: var(--color-accent-ink);
-}
-
-:is(.bloom-chip, .bloom-seg, .bloom-swatch, .bloom-dot, .bloom-picker-seg).is-evaluate {
-  --bloom-bg: var(--color-bloom-5);
-  --bloom-ink: var(--color-accent-ink);
-}
-
-:is(.bloom-chip, .bloom-seg, .bloom-swatch, .bloom-dot, .bloom-picker-seg).is-create {
-  --bloom-bg: var(--color-bloom-6);
-  --bloom-ink: var(--color-accent-ink);
-}
-
-:is(.bloom-chip, .bloom-seg, .bloom-swatch, .bloom-dot, .bloom-picker-seg).is-none {
-  --bloom-bg: var(--color-paper-2);
-  --bloom-ink: var(--color-muted);
-  --bloom-edge: var(--color-field-edge);
-}
-
 .bloom-chip {
   display: inline-flex;
   align-items: center;

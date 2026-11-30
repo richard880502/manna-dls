@@ -33,7 +33,7 @@ function useThumbnail(id: number, wanted: boolean) {
 
 /** The top of a text card: its first lines (up to ~280 characters), faded where the window ends. */
 function Excerpt({ card }: { card: MaterialCardData }) {
-  if (card.excerpt) return <p className="kb-excerpt">{card.excerpt}</p>;
+  if (card.excerpt) return <p className="kb-excerpt sheet-excerpt">{card.excerpt}</p>;
   return (
     <span className="kb-excerpt-empty">
       <Icon name="file" />
@@ -84,7 +84,7 @@ function GalleryCard({ card, onOpen }: { card: MaterialCardData; onOpen: (opened
               aria-haspopup="dialog"
               onClick={(e) => onOpen({ card, thumb: url, from: e.currentTarget })}
             >
-              <span className="kb-card-title-text">{cardTitle(card)}</span>
+              <span className="kb-card-title-text clamp-2">{cardTitle(card)}</span>
             </button>
           </h3>
           <MetaList className="lib-card-meta" items={[card.category, ...materialCardMeta(card)]} />

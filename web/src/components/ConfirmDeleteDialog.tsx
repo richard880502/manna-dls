@@ -17,7 +17,7 @@ export function ConfirmDeleteDialog<P>({
   preview,
   note,
   showFinalWarning = true,
-  className = "material-delete",
+  className = "confirm-well",
   remove,
   returnFocus,
   onClose,

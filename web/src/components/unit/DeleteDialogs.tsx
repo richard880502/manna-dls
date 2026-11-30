@@ -60,7 +60,7 @@ export function DeleteUnitDialog({
     <ConfirmDeleteDialog<UnitDeletePreview>
       title={`刪除單元「${unit.title}」？`}
       confirmLabel="刪除單元"
-      className="material-delete library-delete"
+      className="confirm-well library-delete"
       preview={{
         key: unit.id,
         load: () => api.unitDeletePreview(unit.id),
@@ -98,7 +98,7 @@ export function DeleteLessonDialog({
     <ConfirmDeleteDialog<LessonDeletePreview>
       title={`刪除課例「${lesson.title}」？`}
       confirmLabel="刪除課例"
-      className="material-delete library-delete"
+      className="confirm-well library-delete"
       preview={{
         key: lesson.id,
         load: () => api.lessonDeletePreview(lesson.id),
