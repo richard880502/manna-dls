@@ -1,3 +1,4 @@
+import { InlineConfirm } from "../InlineConfirm";
 import { usePoll } from "../../lib/usePoll";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { api, errorMessage } from "../../api/client";
@@ -30,7 +31,7 @@ import {
 } from "../../lib/blockRevise";
 import { clipQuote } from "../../lib/materials";
 import { printedAnswer, printedOption } from "../../lib/worksheet";
-import { ErrorText } from "../common";
+import { ErrorText, MannaWorking } from "../common";
 import { QueueLine } from "../RunProgress";
 import { habitWordsSent } from "../memory/MemorySuggestions";
 import { PictureOutcomeList, PrepImageThumbs } from "../prep/ImageAttach";
@@ -263,13 +264,15 @@ export function useBlockRevise(worksheetId: number | null, options: BlockReviseO
 // ---------------------------------------------------------------- one note
 
 function NoteCard({ note, place, ctl }: { note: WorksheetComment; place: string; ctl: BlockRevise }) {
+  const noteRef = useRef<HTMLDivElement>(null);
+  const afterDelete = useRef<HTMLElement | null>(null);
   const ids = useId();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(note.note);
-  const [confirming, setConfirming] = useState(false);
   const done = note.status !== "open";
   return (
     <div
+      ref={noteRef}
       className={`anno-note ws-note${done ? " is-done" : ""}${note.anchor.status === "lost" ? " is-lost" : ""}`}
       role="group"
       aria-label={`我的註記：${place}`}
@@ -356,26 +359,18 @@ function NoteCard({ note, place, ctl }: { note: WorksheetComment; place: string;
               改回待處理
             </button>
           )}
-          {confirming ? (
-            <span className="confirm-row" role="group" aria-label="確認刪除註記">
-              刪除這則註記？學習單不會變動。
-              <button
-                type="button"
-                className="ghost-button small-button"
-                disabled={ctl.busy}
-                onClick={() => void ctl.deleteNote(note)}
-              >
-                確定刪除
-              </button>
-              <button type="button" className="ghost-button small-button" onClick={() => setConfirming(false)}>
-                取消
-              </button>
-            </span>
-          ) : (
-            <button type="button" className="text-link is-plain" onClick={() => setConfirming(true)}>
-              刪除
-            </button>
-          )}
+          <InlineConfirm
+            variant="ghost"
+            triggerClassName="text-link is-plain"
+            groupLabel="確認刪除註記"
+            question="刪除這則註記？學習單不會變動。"
+            disabled={ctl.busy}
+            onConfirm={() => {
+              afterDelete.current = noteRef.current?.closest(".ws-block")?.querySelector(".ws-block-head") ?? null;
+              return ctl.deleteNote(note);
+            }}
+            focusAfterConfirm={() => afterDelete.current ?? document.getElementById("main-content")}
+          />
         </div>
       )}
     </div>
@@ -636,10 +631,9 @@ export function ProposalPanel({
   }
   if (p.status === "running") {
     return (
-      <p className="manna-label prep-working ws-proposal-running" role="status" lang="zh-Hant">
-        <span className="star is-working" aria-hidden="true" />
+      <MannaWorking className="manna-label prep-working ws-proposal-running" lang="zh-Hant">
         Manna 正在改這一區…
-      </p>
+      </MannaWorking>
     );
   }
   if (p.status === "failed" || p.status === "stale") {

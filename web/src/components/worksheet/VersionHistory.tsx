@@ -1,3 +1,4 @@
+import { InlineConfirm } from "../InlineConfirm";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { WsAudience, WsLevel, WsSheet, WsVersionRestored, WsVersionRow } from "../../api/types";
@@ -117,6 +118,7 @@ export function VersionHistoryDialog({
   const [renaming, setRenaming] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
   const safe = useRef<HTMLButtonElement>(null);
+  const previewRef = useRef<HTMLElement>(null);
   const renameInput = useRef<HTMLInputElement>(null);
   const initialRef = useRef(initialVersionNo);
   const beforeRef = useRef(beforeOpen);
@@ -324,7 +326,7 @@ export function VersionHistoryDialog({
                   })}
                 </ol>
               </div>
-              <section className="ws-history-preview" aria-label={`第 ${row.version_no} 版的內容`}>
+              <section className="ws-history-preview" ref={previewRef} tabIndex={-1} aria-label={`第 ${row.version_no} 版的內容`}>
                 {row.snapshot && (
                   <div className="ws-history-snapshot">
                     {renaming !== null ? (
@@ -353,25 +355,31 @@ export function VersionHistoryDialog({
                           取消
                         </button>
                       </form>
-                    ) : removing ? (
-                      <div className="button-row" role="group" aria-label="確認移除名稱">
-                        <span>只拿掉「{row.snapshot.name}」這個名稱，這一版仍留在版本紀錄裡。</span>
-                        <button type="button" className="text-link is-danger" disabled={busy} onClick={() => void removeSnapshot()}>
-                          確定移除
-                        </button>
-                        <button type="button" className="text-link is-plain" disabled={busy} onClick={() => setRemoving(false)}>
-                          不移除
-                        </button>
-                      </div>
                     ) : (
-                      <div className="button-row">
-                        <strong>名稱：{row.snapshot.name}</strong>
-                        <button type="button" className="text-link is-plain" onClick={() => setRenaming(row.snapshot!.name)}>
-                          改名
-                        </button>
-                        <button type="button" className="text-link is-plain" onClick={() => setRemoving(true)}>
-                          移除名稱
-                        </button>
+                      <div className={removing ? undefined : "button-row"}>
+                        {!removing && (
+                          <>
+                            <strong>名稱：{row.snapshot.name}</strong>
+                            <button type="button" className="text-link is-plain" onClick={() => setRenaming(row.snapshot!.name)}>
+                              改名
+                            </button>
+                          </>
+                        )}
+                        <InlineConfirm
+                          as="div"
+                          className="button-row"
+                          triggerLabel="移除名稱"
+                          groupLabel="確認移除名稱"
+                          question={<span>只拿掉「{row.snapshot.name}」這個名稱，這一版仍留在版本紀錄裡。</span>}
+                          confirmLabel="確定移除"
+                          cancelLabel="不移除"
+                          open={removing}
+                          onOpenChange={setRemoving}
+                          disabled={busy}
+                          disableCancel={busy}
+                          onConfirm={removeSnapshot}
+                          focusAfterConfirm={() => previewRef.current}
+                        />
                       </div>
                     )}
                   </div>

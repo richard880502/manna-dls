@@ -1,3 +1,4 @@
+import { MannaWorking } from "../common";
 import { usePoll } from "../../lib/usePoll";
 import { useEffect, useId, useRef, useState } from "react";
 import { api, errorMessage } from "../../api/client";
@@ -605,10 +606,9 @@ export function ObjectiveDrafts({
             progress={state.progress}
             runKey={state.key}
             fallback={
-              <p className="manna-label" role="status">
-                <span className="star is-working" aria-hidden="true" />
+              <MannaWorking>
                 {state.stage === "language" ? DRAFTING_LANGUAGE_LINE : DRAFTING_LINE}
-              </p>
+              </MannaWorking>
             }
           />
           {!fill && (

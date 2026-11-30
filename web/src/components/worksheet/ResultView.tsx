@@ -53,7 +53,7 @@ import {
   tally,
   type BloomFilter,
 } from "../../lib/bloom";
-import { useConfirmFocus } from "../../lib/useConfirmFocus";
+import { InlineConfirm } from "../InlineConfirm";
 import { holdsBlock, type SheetSelection } from "../../lib/blockRevise";
 import { editorBlockText } from "../../lib/blockText";
 import { needsMaterial } from "../../lib/templates";
@@ -532,11 +532,7 @@ function BlockSection({
   const bloomLine = blockBloomLine(view.items.map(({ item }) => item));
   const [confirmDelete, setConfirmDelete] = useState(false);
   const toolsRef = useRef<HTMLDivElement>(null);
-  // Closing the question goes back to this block's 「更多…」 (the 刪除 item that asked is in its menu).
-  const { safeRef: deleteSafeRef } = useConfirmFocus(
-    confirmDelete,
-    () => toolsRef.current?.querySelector<HTMLElement>("[aria-controls]") ?? null,
-  );
+  const focusAfterDelete = useRef<HTMLElement | null>(null);
   const [over, setOver] = useState(false);
   const levels = ws.state?.content.levels ?? [];
   const teacher = audience === "teacher";
@@ -710,30 +706,23 @@ function BlockSection({
           </button>
           <ReviseByNotesButton blockId={block.id} ctl={revise} disabled={locked} />
         </SectionTools>
-        {confirmDelete && (
-          <span className="ws-confirm" role="group" aria-label="確認刪除">
-            確定刪除這個區塊？
-            <button
-              type="button"
-              className="text-link is-danger"
-              disabled={locked}
-              onClick={(e) => {
-                // The block (and this button) goes away: focus the next block's heading, else the previous one.
-                const heads = [...(e.currentTarget.closest("article")?.querySelectorAll<HTMLElement>(".ws-block-head") ?? [])];
-                const mine = e.currentTarget.closest(".ws-block")?.querySelector<HTMLElement>(".ws-block-head");
-                const at = mine ? heads.indexOf(mine) : -1;
-                const next = at >= 0 ? (heads[at + 1] ?? heads[at - 1]) : undefined;
-                ws.setContent((c) => ({ ...c, blocks: c.blocks.filter((b) => b.id !== block.id) }));
-                if (next) setTimeout(() => next.focus(), 0);
-              }}
-            >
-              確定刪除
-            </button>
-            <button type="button" className="text-link is-plain" ref={deleteSafeRef} onClick={() => setConfirmDelete(false)}>
-              不刪
-            </button>
-          </span>
-        )}
+        <InlineConfirm
+          triggerLabel={null}
+          className="ws-confirm"
+          question="確定刪除這個區塊？"
+          open={confirmDelete}
+          onOpenChange={setConfirmDelete}
+          disabled={locked}
+          returnFocus={() => toolsRef.current?.querySelector("[aria-controls]") ?? null}
+          onConfirm={(event) => {
+            const heads = [...(event.currentTarget.closest("article")?.querySelectorAll<HTMLElement>(".ws-block-head") ?? [])];
+            const mine = event.currentTarget.closest(".ws-block")?.querySelector<HTMLElement>(".ws-block-head");
+            const at = mine ? heads.indexOf(mine) : -1;
+            focusAfterDelete.current = at >= 0 ? (heads[at + 1] ?? heads[at - 1] ?? null) : null;
+            ws.setContent((c) => ({ ...c, blocks: c.blocks.filter((b) => b.id !== block.id) }));
+          }}
+          focusAfterConfirm={() => focusAfterDelete.current ?? document.getElementById("main-content")}
+        />
       </div>
 
       {reviseOpen && !held && (

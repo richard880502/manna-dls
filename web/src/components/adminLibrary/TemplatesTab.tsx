@@ -1,3 +1,4 @@
+import { MannaWorking } from "../common";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { adminLibraryApi, errorMessage } from "../../api/client";
@@ -48,10 +49,9 @@ function ExtractionState({
 }) {
   if (template.status === "extracting") {
     return (
-      <span className="adlib-state is-working">
-        <span className="star is-working" aria-hidden="true" />
+      <MannaWorking className="adlib-state is-working" announce={false} as="span">
         已上傳：讀取中…
-      </span>
+      </MannaWorking>
     );
   }
   if (template.status === "failed") {
@@ -163,10 +163,9 @@ export function TemplatesTab({ onBusy }: { onBusy?: (busy: boolean) => void }) {
             className="meta"
             items={[
               t.status === "extracting" && (
-                <span key="reading" className="adlib-state is-working">
-                  <span className="star is-working" aria-hidden="true" />
+                <MannaWorking key="reading" className="adlib-state is-working" announce={false} as="span">
                   讀取中…
-                </span>
+                </MannaWorking>
               ),
               t.status === "failed" && <span key="failed" className="adlib-state is-failed">沒有讀成功</span>,
               ...(t.status === "ready" ? templateMeta(t) : []),

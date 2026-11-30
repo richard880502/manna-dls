@@ -37,7 +37,7 @@ import { hasObjectives, isFromFields, syncedObjectives } from "../../lib/objecti
 import { AiContextPanel } from "../AiContextPanel";
 import { RunProgressPanel, useRunPanel } from "../RunProgress";
 import { PROGRESS_WORDS } from "../../lib/progress";
-import { ErrorText } from "../common";
+import { ErrorText, MannaWorking } from "../common";
 import { LongMaterialNotice, MaterialFixButtons } from "../material/LongMaterial";
 import { RETRY, isLongMaterial, usedParagraphCount } from "../../lib/longMaterial";
 import { ObjectiveFields } from "../objectives/ObjectiveFields";
@@ -80,10 +80,9 @@ export function ProgressPanel({ jobs }: { jobs: WsJob[] }) {
     <div className="manna-well manna-progress ws-progress">
       {/* The live region is the step list (and its title); the ticking seconds below stay out of it. */}
       <div role="status" aria-label="產生進度">
-        <p className="manna-label">
-          <span className="star is-working" aria-hidden="true" />
+        <MannaWorking announce={false}>
           Manna 正在產生
-        </p>
+        </MannaWorking>
         <ol className="ws-steps">
           {jobs.map((job) => (
             <li key={job.id} className={`is-${job.status}`}>
@@ -118,10 +117,9 @@ export function WorksheetRunProgress({
   if (!progress) return state.running ? <ProgressPanel jobs={state.jobs} /> : null;
   if (panel.visible) return <RunProgressPanel progress={progress} onClose={panel.close} onCancelled={onCancelled} className="ws-progress" />;
   return state.running ? (
-    <p className="manna-label ws-progress" role="status">
-      <span className="star is-working" aria-hidden="true" />
+    <MannaWorking className="manna-label ws-progress">
       {PROGRESS_WORDS.stillWorking}
-    </p>
+    </MannaWorking>
   ) : null;
 }
 

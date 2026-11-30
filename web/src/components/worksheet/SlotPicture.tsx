@@ -1,3 +1,4 @@
+import { MannaWorking } from "../common";
 import { useBlobUrl } from "../../lib/useBlobUrl";
 import { useId, useState } from "react";
 import { api, errorMessage } from "../../api/client";
@@ -220,10 +221,9 @@ export function SlotPicture({
       ) : (
         <div className="ws-picture-box" lang="zh-Hant" role="img" aria-label={view.alt || "圖片位置"}>
           {open && (
-            <p className="manna-label" role="status">
-              <span className="star is-working" aria-hidden="true" />
+            <MannaWorking>
               Manna 正在畫這張圖…
-            </p>
+            </MannaWorking>
           )}
           {done && !url && !failed && <p>載入圖片中…</p>}
           {done && failed && <p>這張圖暫時讀不到。</p>}

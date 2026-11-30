@@ -1,3 +1,4 @@
+import { InlineConfirm } from "../InlineConfirm";
 import { useId, useState } from "react";
 import type { Polarity } from "../../api/types";
 import { POLARITY_LABELS } from "../../lib/labels";
@@ -46,7 +47,6 @@ export function EventControls({ event, onEdit, onDelete }: EventControlsProps) {
   const noteId = useId();
   const [editing, setEditing] = useState(false);
   const [note, setNote] = useState(event.note);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const other: Polarity = event.polarity === "good" ? "stuck" : "good";
 
   return (
@@ -66,28 +66,13 @@ export function EventControls({ event, onEdit, onDelete }: EventControlsProps) {
         >
           {event.note ? "改一句話" : "加一句話"}
         </button>
-        {confirmDelete ? (
-          <span className="confirm-row">
-            確定刪除這個書籤？
-            <button
-              type="button"
-              className="ghost-button small-button"
-              onClick={() => {
-                setConfirmDelete(false);
-                onDelete();
-              }}
-            >
-              確定刪除
-            </button>
-            <button type="button" className="ghost-button small-button" onClick={() => setConfirmDelete(false)}>
-              取消
-            </button>
-          </span>
-        ) : (
-          <button type="button" className="ghost-button small-button" onClick={() => setConfirmDelete(true)}>
-            刪除
-          </button>
-        )}
+        <InlineConfirm
+          variant="ghost"
+          question="確定刪除這個書籤？"
+          closeOnConfirm
+          onConfirm={onDelete}
+          focusAfterConfirm={() => document.getElementById("run-heading")}
+        />
       </div>
       {editing && (
         <div className="event-note-edit">

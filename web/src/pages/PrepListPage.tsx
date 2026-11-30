@@ -1,3 +1,4 @@
+import { InlineConfirm } from "../components/InlineConfirm";
 import { MY_WORK_VIEW_KEY, readStored, writeStored } from "../lib/storage";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -229,7 +230,6 @@ export function PrepListPage() {
         setWorksheets((rows) => rows?.filter((r) => r.id !== id) ?? null);
       }
       setConfirming(null);
-      listRef.current?.focus();
     } catch (err) {
       setDeleteError(errorMessage(err));
     }
@@ -240,21 +240,20 @@ export function PrepListPage() {
     // A lesson is deleted on its unit page, where what goes with it (worksheets, 上課紀錄) is said first.
     if (item.type === "lesson") return undefined;
     return (
-      <DeleteControl
-        name={item.type === "session" ? sessionTitle(item.session) : worksheetName(item.worksheet)}
-        question={item.type === "session" ? DELETE_CONFIRM : "確定刪除？"}
-        confirming={confirming === item.key}
-        error={confirming === item.key ? deleteError : null}
-        onAsk={() => {
-          setDeleteError(null);
-          setConfirming(item.key);
-        }}
-        onCancel={() => {
-          setDeleteError(null);
-          setConfirming(null);
-        }}
-        onConfirm={() => void remove(item)}
-      />
+      <>
+        <InlineConfirm
+          triggerAria={`刪除 ${item.type === "session" ? sessionTitle(item.session) : worksheetName(item.worksheet)}`}
+          question={item.type === "session" ? DELETE_CONFIRM : "確定刪除？"}
+          open={confirming === item.key}
+          onOpenChange={(open) => {
+            setDeleteError(null);
+            setConfirming(open ? item.key : null);
+          }}
+          onConfirm={() => remove(item)}
+          focusAfterConfirm={() => listRef.current ?? document.getElementById("main-content")}
+        />
+        <ErrorText message={confirming === item.key ? deleteError : null} />
+      </>
     );
   }
 
@@ -406,67 +405,5 @@ function WorksheetRow({ w, tools }: { w: WorksheetSummary; tools: ReactNode }) {
       </div>
       <div className="row-tools">{tools}</div>
     </li>
-  );
-}
-
-/** 刪除 with its confirmation, in place; a failed delete is said right beside it. */
-function DeleteControl({
-  name,
-  question,
-  confirming,
-  error,
-  onAsk,
-  onCancel,
-  onConfirm,
-}: {
-  name: string;
-  /** Said before 確定刪除: what goes with it. */
-  question: string;
-  confirming: boolean;
-  /** A failed delete. */
-  error: string | null;
-  onAsk: () => void;
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
-  // The confirmation replaces 刪除 in place: focus goes to the safe 不刪, and back to 刪除 after.
-  const keepRef = useRef<HTMLButtonElement>(null);
-  const askRef = useRef<HTMLButtonElement>(null);
-  /** Set by 不刪: only then does focus go back to 刪除 (another card's 刪除 keeps its own focus). */
-  const backToAsk = useRef(false);
-  useEffect(() => {
-    if (confirming) keepRef.current?.focus();
-    else if (backToAsk.current) {
-      backToAsk.current = false;
-      askRef.current?.focus();
-    }
-  }, [confirming]);
-  return (
-    <>
-      {confirming ? (
-        <span role="group" aria-label="確認刪除">
-          {question}
-          <button type="button" className="text-link is-danger" onClick={onConfirm}>
-            確定刪除
-          </button>
-          <button
-            ref={keepRef}
-            type="button"
-            className="text-link is-plain"
-            onClick={() => {
-              backToAsk.current = true;
-              onCancel();
-            }}
-          >
-            不刪
-          </button>
-        </span>
-      ) : (
-        <button ref={askRef} type="button" className="text-link is-plain" aria-label={`刪除 ${name}`} onClick={onAsk}>
-          刪除
-        </button>
-      )}
-      <ErrorText message={error} />
-    </>
   );
 }

@@ -1,3 +1,4 @@
+import { InlineConfirm } from "../components/InlineConfirm";
 import { useMediaQuery } from "../lib/useMediaQuery";
 import { usePoll } from "../lib/usePoll";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
@@ -11,9 +12,8 @@ import type {
   UpdatePrepSessionRequest,
   WsTemplateSummary,
 } from "../api/types";
-import { ErrorText, Loading } from "../components/common";
+import { ErrorText, Loading, MannaWorking } from "../components/common";
 import { RunProgressPanel, useRunPanel } from "../components/RunProgress";
-import { useConfirmFocus } from "../lib/useConfirmFocus";
 import { MaterialViewer } from "../components/material/MaterialViewer";
 import {
   LongMaterialNotice,
@@ -128,8 +128,6 @@ function PrepSessionView({ id }: { id: number }) {
   const [draft, setDraft] = useState("");
   const [renaming, setRenaming] = useState<string | null>(null);
   const [headError, setHeadError] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const { triggerRef: deleteTriggerRef, safeRef: deleteSafeRef } = useConfirmFocus(confirmDelete);
   // The turn whose worksheet card first had its sheet (see `holdsPanel`).
   const [sheetReadyTurn, setSheetReadyTurn] = useState<number | null>(null);
   const [viewing, setViewing] = useState<number | null>(null);
@@ -605,10 +603,9 @@ function PrepSessionView({ id }: { id: number }) {
           ) : (
             turn.status === "running" &&
             !stepsShown(turn) && (
-              <p className="manna-label prep-working" role="status">
-                <span className="star is-working" aria-hidden="true" />
+              <MannaWorking className="manna-label prep-working">
                 Manna 正在規劃教學活動…
-              </p>
+              </MannaWorking>
             )
           )}
           {(turn.worksheet || turn.status === "running") && sheetSummary(turn)}
@@ -630,10 +627,9 @@ function PrepSessionView({ id }: { id: number }) {
     if (turn.status === "running") {
       if (stepsShown(turn)) return null;
       return (
-        <p className="manna-label prep-working" role="status">
-          <span className="star is-working" aria-hidden="true" />
+        <MannaWorking className="manna-label prep-working">
           {WORKING_LINE}
-        </p>
+        </MannaWorking>
       );
     }
     const plan = activityOf(turn);
@@ -958,21 +954,11 @@ function PrepSessionView({ id }: { id: number }) {
             <span className="prep-context-item">照我的版型：{session.template.title}</span>
           ) : null}
           <span className="prep-delete">
-            {confirmDelete ? (
-              <span role="group" aria-label="確認刪除">
-                {DELETE_CONFIRM}
-                <button type="button" className="text-link is-danger" onClick={() => void remove()}>
-                  確定刪除
-                </button>
-                <button type="button" className="text-link is-plain" ref={deleteSafeRef} onClick={() => setConfirmDelete(false)}>
-                  不刪
-                </button>
-              </span>
-            ) : (
-              <button type="button" className="text-link is-plain" ref={deleteTriggerRef} onClick={() => setConfirmDelete(true)}>
-                刪除
-              </button>
-            )}
+            <InlineConfirm
+              question={DELETE_CONFIRM}
+              onConfirm={remove}
+              focusAfterConfirm={() => document.getElementById("main-content")}
+            />
           </span>
         </div>
         <ErrorText message={headError} />

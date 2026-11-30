@@ -1,3 +1,4 @@
+import { InlineConfirm } from "../InlineConfirm";
 import { PANE_WIDTH_KEY, readStored, writeStored } from "../../lib/storage";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { useAction } from "../../lib/useAction";
@@ -96,7 +97,8 @@ interface NoteProps {
   annotation: MaterialAnnotation;
   busy: boolean;
   onChange: (patch: { note?: string; share_with_ai?: boolean; hidden?: boolean }) => void;
-  onDelete: () => void;
+  onDelete: () => Promise<void>;
+  focusAfterDelete: () => HTMLElement | null;
   /** Lost notes: start choosing a new place for it. */
   onPlace?: () => void;
   placing?: boolean;
@@ -107,11 +109,10 @@ interface NoteProps {
  * A teacher note, in ink blue under the paragraph it belongs to. It is never part of the
  * material: editing or deleting it leaves the text alone.
  */
-function AnnotationNote({ annotation, busy, onChange, onDelete, onPlace, placing, focused }: NoteProps) {
+function AnnotationNote({ annotation, busy, onChange, onDelete, focusAfterDelete, onPlace, placing, focused }: NoteProps) {
   const ids = useId();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(annotation.note);
-  const [confirming, setConfirming] = useState(false);
   const lost = annotation.anchor.status === "lost";
   const ref = useRef<HTMLDivElement>(null);
   const editRef = useRef<HTMLTextAreaElement>(null);
@@ -208,21 +209,15 @@ function AnnotationNote({ annotation, busy, onChange, onDelete, onPlace, placing
           >
             {annotation.hidden ? "取消隱藏" : "隱藏"}
           </button>
-          {confirming ? (
-            <span className="confirm-row" role="group" aria-label="確認刪除註記">
-              刪除這則註記？教材不會變動。
-              <button type="button" className="ghost-button small-button" disabled={busy} onClick={onDelete}>
-                確定刪除
-              </button>
-              <button type="button" className="ghost-button small-button" onClick={() => setConfirming(false)}>
-                取消
-              </button>
-            </span>
-          ) : (
-            <button type="button" className="text-link is-plain" onClick={() => setConfirming(true)}>
-              刪除
-            </button>
-          )}
+          <InlineConfirm
+            variant="ghost"
+            triggerClassName="text-link is-plain"
+            groupLabel="確認刪除註記"
+            question="刪除這則註記？教材不會變動。"
+            disabled={busy}
+            onConfirm={onDelete}
+            focusAfterConfirm={focusAfterDelete}
+          />
         </div>
       )}
     </div>
@@ -258,6 +253,7 @@ export function MaterialContent({ materialId, material: given, annotate = true }
   const [showHidden, setShowHidden] = useState(false);
   const { busy, error, run } = useAction();
   const sheetRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const drafting = draft !== null;
   useEffect(() => {
@@ -389,11 +385,13 @@ export function MaterialContent({ materialId, material: given, annotate = true }
         const updated = await api.updateAnnotation(a.id, patch);
         if (!signal.aborted) replace(updated);
       }),
-    onDelete: () =>
-      void run(async (signal) => {
+    onDelete: async () => {
+      await run(async (signal) => {
         await api.deleteAnnotation(a.id);
         if (!signal.aborted) setAnnotations((prev) => (prev ?? []).filter((x) => x.id !== a.id));
-      }),
+      });
+    },
+    focusAfterDelete: () => contentRef.current,
   });
 
   const saveDraft = () => {
@@ -427,7 +425,7 @@ export function MaterialContent({ materialId, material: given, annotate = true }
   );
 
   return (
-    <div className="material-content">
+    <div className="material-content" ref={contentRef} tabIndex={-1}>
       {lost.length > 0 && (
         <section className="anno-lost" aria-label="需要重新確認位置的註記">
           {placing !== null && (

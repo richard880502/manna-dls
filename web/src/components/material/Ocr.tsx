@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, errorMessage } from "../../api/client";
 import type { MaterialDetail, MaterialOcr } from "../../api/types";
 import { OCR_RETRY, ocrConfig, ocrFailed, ocrFailedLine, ocrOpen, ocrProgressLine } from "../../lib/ocr";
-import { ErrorText } from "../common";
+import { ErrorText, MannaWorking } from "../common";
 
 type Progress = Pick<MaterialOcr, "done_pages" | "total_pages">;
 
@@ -14,10 +14,9 @@ type Progress = Pick<MaterialOcr, "done_pages" | "total_pages">;
 export function OcrProgress({ ocr, line }: { ocr: Progress; line?: string }) {
   return (
     <div className="ocr-progress" role="status">
-      <p className="manna-label">
-        <span className="star is-working" aria-hidden="true" />
+      <MannaWorking announce={false}>
         {line ?? ocrProgressLine(ocr)}
-      </p>
+      </MannaWorking>
       {ocr.total_pages > 0 ? (
         <progress className="ocr-bar" max={ocr.total_pages} value={ocr.done_pages} aria-label="辨識進度" />
       ) : (

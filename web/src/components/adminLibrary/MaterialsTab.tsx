@@ -1,3 +1,4 @@
+import { MannaWorking } from "../common";
 import { useCallback, useEffect, useState } from "react";
 import { adminLibraryApi } from "../../api/client";
 import type { AdminLibraryMaterial, AdminLibraryMaterialRow } from "../../api/types";
@@ -53,11 +54,10 @@ function OcrState({ material, prefix = "" }: { material: AdminLibraryMaterial; p
   const { ocr } = material;
   if (ocrOpen(ocr)) {
     return (
-      <span className="adlib-state is-working">
-        <span className="star is-working" aria-hidden="true" />
+      <MannaWorking className="adlib-state is-working" announce={false} as="span">
         {prefix}
         {ocrBadge(ocr)}
-      </span>
+      </MannaWorking>
     );
   }
   if (ocr && ocrFailed(ocr)) {

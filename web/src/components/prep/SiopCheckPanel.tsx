@@ -3,7 +3,7 @@ import { useId, useState } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { PrepTurn, SiopCheck, SiopCheckItem } from "../../api/types";
 import { RATING_LABEL, SIOP_WORDS, checkGroups, checkIsStale, prepConfig } from "../../lib/prep";
-import { ErrorText } from "../common";
+import { ErrorText, MannaWorking } from "../common";
 import { QueueLine } from "../RunProgress";
 
 /** The newer of two looks at a turn's check: a later run, or the same run once it finished. */
@@ -121,10 +121,9 @@ export function SiopCheckPanel({
     body = check.queue ? (
       <QueueLine queue={check.queue} onCancelled={() => void refresh()} />
     ) : (
-      <p className="manna-label prep-working" role="status">
-        <span className="star is-working" aria-hidden="true" />
+      <MannaWorking className="manna-label prep-working">
         {SIOP_WORDS.running}
-      </p>
+      </MannaWorking>
     );
   } else if (check.status === "failed") {
     body = (
