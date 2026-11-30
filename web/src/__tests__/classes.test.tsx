@@ -802,12 +802,19 @@ describe("開始上課: the class is asked once, and only when it is not known",
     const seven = asked.getByRole("radio", { name: /高一 7 班.*11\/12 上過這一節/ });
     expect(three).toBeChecked();
     expect(three).toHaveFocus();
+    expect(dialog()).toHaveAccessibleDescription("你是從備課庫進來的，所以問一次。從班級進來會直接開始。");
+    asked.getByRole("button", { name: "取消" }).focus();
+    await user.tab();
+    expect(asked.getByRole("button", { name: "關閉" })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(asked.getByRole("button", { name: "取消" })).toHaveFocus();
     // Nothing started yet.
     expect(api.callsTo("POST", "/api/lessons/7/runs")).toHaveLength(0);
 
     // Cancel (or Escape) is possible; asking again shows the same choice.
     await user.click(asked.getByRole("button", { name: "取消" }));
     expect(dialog()).not.toBeInTheDocument();
+    expect(startButton()).toHaveFocus();
     await user.click(startButton());
     await user.keyboard("{Escape}");
     expect(dialog()).not.toBeInTheDocument();

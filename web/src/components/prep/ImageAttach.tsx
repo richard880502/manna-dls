@@ -1,3 +1,4 @@
+import { Dialog } from "../Dialog";
 import { useBlobUrl } from "../../lib/useBlobUrl";
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 import { api, errorMessage } from "../../api/client";
@@ -261,30 +262,17 @@ export function usePrepImage(sessionId: number, imageId: number) {
 }
 
 /** A larger view of one picture. */
-export function ImageDialog({ src, onClose }: { src: string; onClose: () => void }) {
-  const close = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    close.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+function ImageDialog({ src, onClose }: { src: string; onClose: () => void }) {
   return (
-    <div className="prep-image-backdrop">
-      <div
-        className="prep-image-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label="附上的圖片"
-      >
-        <img src={src} alt="附上的圖片（放大）" />
-        <button ref={close} type="button" className="secondary-button small-button" onClick={onClose}>
-          關閉
-        </button>
-      </div>
-    </div>
+    <Dialog
+      title="附上的圖片"
+      size="large"
+      className="prep-image-dialog"
+      initialFocus=".dialog-close"
+      onClose={onClose}
+    >
+      <img src={src} alt="附上的圖片（放大）" />
+    </Dialog>
   );
 }
 

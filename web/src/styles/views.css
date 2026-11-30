@@ -506,6 +506,10 @@
   margin-top: 0;
 }
 
+.dialog.start-class-dialog {
+  width: min(30rem, 100%);
+}
+
 .radio-rows {
   margin: var(--space-md) 0 1.25rem;
   border-bottom: var(--rule-hair) solid var(--color-rule);

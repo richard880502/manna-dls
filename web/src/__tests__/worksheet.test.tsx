@@ -710,9 +710,11 @@ describe("result editor", () => {
     expect(dialog.getByText("I can explain why Mrs. Lin started the stand.")).toBeInTheDocument();
     const boxes = dialog.getAllByRole("checkbox") as HTMLInputElement[];
     expect(boxes.map((b) => b.checked)).toEqual([true, true, false]);
+    expect(boxes[0]).toHaveFocus();
 
     // Cancelling sends nothing.
     await user.click(dialog.getByRole("button", { name: "取消" }));
+    expect(screen.getByRole("button", { name: "同步回課例" })).toHaveFocus();
     expect(api.callsTo("POST", `${WS}/sop-sync`)).toHaveLength(0);
 
     await user.click(screen.getByRole("button", { name: "同步回課例" }));
