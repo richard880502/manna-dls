@@ -179,7 +179,7 @@ AI 供應商 ◄──────────────┘（只經後端；�
   - **manna-dls**：Docker Compose 應用（來源 `richard880502/manna-dls` 的 `deploy` 分支），埠 `127.0.0.1:8080:8080`，只對本機開放。
   - **manna-dls-db**：獨立的 Coolify PostgreSQL 資源（`pgvector/pgvector:pg17`），不對外開 port，只在 Coolify 內部網路可見；使用 Coolify 的排程備份。
 - 應用的 Advanced 設定開啟「Connect to predefined network」，才能連到資料庫。
-- 環境變數（在 Coolify 設定，不進版本庫）：`DATABASE_URL`（資料庫資源的 Postgres URL (internal)）、`AI_PROVIDER`、`AI_MODEL`、`ANTHROPIC_API_KEY`、`DEMO_MODE`；`ADMIN_BOOTSTRAP_CODE` 由 Coolify 自動產生（`SERVICE_PASSWORD_ADMINCODE`）。
+- 環境變數（在 Coolify 設定，不進版本庫）：`DATABASE_URL`（資料庫資源的 Postgres URL (internal)）、`AI_PROVIDER`、`AI_MODEL`、`ANTHROPIC_API_KEY`、`DEMO_MODE`；`ADMIN_BOOTSTRAP_CODE` 由 Coolify 自動產生（`SERVICE_PASSWORD_ADMINCODE`）；選填 `DATABASE_MAX_CONNECTIONS`（API 連線池上限，預設 20；部署時新舊兩個容器會短暫並存，兩倍要遠低於資料庫的 `max_connections`）。
 - nginx：`manna.biobank.tw` 反向代理到 `127.0.0.1:8080`，沿用 Certbot 憑證。
 - 備份：資料庫資源每日排程備份（規格 6.2 要求每日加密備份並定期還原演練；異地備份目的地待定）。
 

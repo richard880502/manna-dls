@@ -73,6 +73,9 @@ pub const VALID_EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 #[derive(Clone)]
 pub struct Config {
     pub database_url: String,
+    /// Most connections the API keeps open (`DATABASE_MAX_CONNECTIONS`, default 20). A deploy
+    /// briefly runs two instances, so keep twice this well under the database's own limit.
+    pub database_max_connections: u32,
     /// Independent login with SELECT on research views only.
     pub research_database_url: Option<String>,
     pub port: u16,
@@ -197,6 +200,18 @@ impl Config {
         let get = |k: &str| lookup(k).filter(|v| !v.trim().is_empty());
 
         let database_url = get("DATABASE_URL").ok_or(ConfigError::Missing("DATABASE_URL"))?;
+        let database_max_connections = parse_num(
+            "DATABASE_MAX_CONNECTIONS",
+            get("DATABASE_MAX_CONNECTIONS"),
+            20u32,
+        )?;
+        if database_max_connections == 0 {
+            return Err(ConfigError::Invalid {
+                var: "DATABASE_MAX_CONNECTIONS",
+                value: "0".into(),
+                reason: "must be at least 1",
+            });
+        }
         let port = parse_num("PORT", get("PORT"), 8080u16)?;
         let internal_port = parse_num("INTERNAL_PORT", get("INTERNAL_PORT"), 8081u16)?;
         if internal_port == port {
@@ -292,6 +307,7 @@ impl Config {
 
         Ok(Self {
             database_url,
+            database_max_connections,
             research_database_url: get("RESEARCH_DATABASE_URL"),
             port,
             static_dir,
@@ -364,6 +380,7 @@ impl Config {
     pub fn for_tests(database_url: impl Into<String>) -> Self {
         Self {
             database_url: database_url.into(),
+            database_max_connections: 20,
             research_database_url: None,
             port: 0,
             static_dir: PathBuf::from("./does-not-exist-web-dist"),
@@ -431,6 +448,7 @@ mod tests {
     fn defaults() {
         let c = cfg(&[DB]).unwrap();
         assert_eq!(c.port, 8080);
+        assert_eq!(c.database_max_connections, 20);
         assert_eq!(c.ai_provider, AiProviderKind::None);
         assert!(!c.ai_enabled());
         assert_eq!(c.ai_effort, "medium");
@@ -438,6 +456,24 @@ mod tests {
         assert_eq!(c.rag_top_k, 8);
         assert!(!c.demo_mode);
         assert_eq!(c.static_dir, PathBuf::from("./web-dist"));
+    }
+
+    #[test]
+    fn the_pool_size_can_be_set_but_not_to_zero() {
+        let c = cfg(&[DB, ("DATABASE_MAX_CONNECTIONS", "30")]).unwrap();
+        assert_eq!(c.database_max_connections, 30);
+        for bad in ["0", "-1", "many"] {
+            assert!(
+                matches!(
+                    cfg(&[DB, ("DATABASE_MAX_CONNECTIONS", bad)]),
+                    Err(ConfigError::Invalid {
+                        var: "DATABASE_MAX_CONNECTIONS",
+                        ..
+                    })
+                ),
+                "{bad}"
+            );
+        }
     }
 
     #[test]
