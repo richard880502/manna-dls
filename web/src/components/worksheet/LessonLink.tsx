@@ -1,7 +1,7 @@
-import { useEffect, useId, useState } from "react";
+import { useLoad } from "../../lib/useLoad";
+import { useId, useState } from "react";
 import { Link } from "react-router";
 import { api, errorMessage } from "../../api/client";
-import type { Lesson, Unit } from "../../api/types";
 import { ErrorText } from "../common";
 import type { WorksheetController } from "./useWorksheet";
 
@@ -15,45 +15,24 @@ export function LessonLinkControls({ ws }: { ws: WorksheetController }) {
   const ids = useId();
   const state = ws.state;
   const [mode, setMode] = useState<Mode>(null);
-  const [units, setUnits] = useState<Unit[] | null>(null);
-  const [unitId, setUnitId] = useState<number | null>(null);
-  const [lessons, setLessons] = useState<Lesson[]>([]);
-  const [lessonId, setLessonId] = useState<number | null>(null);
+  const [opened, setOpened] = useState(false);
+  const [selectedUnit, setSelectedUnit] = useState<number | null>();
+  const [selectedLesson, setSelectedLesson] = useState<number | null>();
+  const { data: units, error: unitsError } = useLoad(api.listUnits, undefined, { enabled: opened });
+  const unitId = selectedUnit === undefined ? units?.[0]?.id ?? null : selectedUnit;
+  const { data: lessons, error: lessonsError } = useLoad(
+    () => api.listLessons(unitId!), unitId, { enabled: mode === "link" && unitId !== null },
+  );
+  const lessonId = lessons ? selectedLesson === undefined ? lessons[0]?.id ?? null : selectedLesson : null;
+
+  function toggle(next: Exclude<Mode, null>) {
+    setOpened(true);
+    setMode(mode === next ? null : next);
+    setSelectedLesson(undefined);
+  }
   const [title, setTitle] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (mode === null || units !== null) return;
-    let alive = true;
-    api
-      .listUnits()
-      .then((list) => {
-        if (!alive) return;
-        setUnits(list);
-        setUnitId(list[0]?.id ?? null);
-      })
-      .catch((err: unknown) => alive && setError(errorMessage(err)));
-    return () => {
-      alive = false;
-    };
-  }, [mode, units]);
-
-  useEffect(() => {
-    if (mode !== "link" || unitId === null) return;
-    let alive = true;
-    api
-      .listLessons(unitId)
-      .then((list) => {
-        if (!alive) return;
-        setLessons(list);
-        setLessonId(list[0]?.id ?? null);
-      })
-      .catch((err: unknown) => alive && setError(errorMessage(err)));
-    return () => {
-      alive = false;
-    };
-  }, [mode, unitId]);
 
   if (!state) return null;
 
@@ -98,7 +77,10 @@ export function LessonLinkControls({ ws }: { ws: WorksheetController }) {
       <select
         id={`${ids}-unit`}
         value={unitId ?? ""}
-        onChange={(e) => setUnitId(e.target.value === "" ? null : Number(e.target.value))}
+        onChange={(e) => {
+          setSelectedUnit(e.target.value === "" ? null : Number(e.target.value));
+          setSelectedLesson(undefined);
+        }}
       >
         {(units ?? []).map((u) => (
           <option key={u.id} value={u.id}>
@@ -113,10 +95,10 @@ export function LessonLinkControls({ ws }: { ws: WorksheetController }) {
     <section className="ws-link" aria-label="課例">
       <p className="quiet-note">
         這是一份獨立的學習單，沒有連結課例。
-        <button type="button" className="text-link is-plain" onClick={() => setMode(mode === "link" ? null : "link")}>
+        <button type="button" className="text-link is-plain" onClick={() => toggle("link")}>
           連結既有課例
         </button>
-        <button type="button" className="text-link is-plain" onClick={() => setMode(mode === "new" ? null : "new")}>
+        <button type="button" className="text-link is-plain" onClick={() => toggle("new")}>
           另存為新課例
         </button>
       </p>
@@ -139,16 +121,16 @@ export function LessonLinkControls({ ws }: { ws: WorksheetController }) {
             <select
               id={`${ids}-lesson`}
               value={lessonId ?? ""}
-              onChange={(e) => setLessonId(e.target.value === "" ? null : Number(e.target.value))}
+              onChange={(e) => setSelectedLesson(e.target.value === "" ? null : Number(e.target.value))}
             >
-              {lessons.map((l) => (
+              {(lessons ?? []).map((l) => (
                 <option key={l.id} value={l.id}>
                   {l.title}
                 </option>
               ))}
             </select>
           </label>
-          {lessons.length === 0 && <p className="quiet-note">這個單元還沒有課例。</p>}
+          {lessons?.length === 0 && <p className="quiet-note">這個單元還沒有課例。</p>}
           <button type="submit" className="secondary-button" disabled={sending || lessonId === null}>
             連結這個課例
           </button>
@@ -174,7 +156,7 @@ export function LessonLinkControls({ ws }: { ws: WorksheetController }) {
           </button>
         </form>
       )}
-      <ErrorText message={error} />
+      <ErrorText message={error ?? (mode !== null ? unitsError ?? lessonsError : null)} />
     </section>
   );
 }

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import { useLoad } from "../lib/useLoad";
+import { useCallback, useRef, useState, type MouseEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { api, errorMessage } from "../api/client";
-import type { CreateClassRequest, LessonRun, SchoolClass } from "../api/types";
+import type { CreateClassRequest, SchoolClass } from "../api/types";
 import { ClassForm, emptyClassValues } from "../components/classes/ClassForm";
 import { NextLesson, useStartInClass } from "../components/classes/NextLesson";
 import { ErrorText, Loading, Notice } from "../components/common";
@@ -96,31 +97,15 @@ export function ClassesPage() {
   useDocumentTitle("班級");
   const { teacher, preferences } = useApp();
   const navigate = useNavigate();
-  const [classes, setClasses] = useState<SchoolClass[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [runs, setRuns] = useState<LessonRun[]>([]);
+  const { data: classes, error: loadError, setData: setClasses } = useLoad(() => api.listClasses(true));
+  const { data: runsData } = useLoad(api.listRuns, undefined, { optional: true });
+  const runs = runsData ?? [];
   const [adding, setAdding] = useState(false);
   const [skipped, setSkipped] = useState(loadSkipped);
   const [archiveError, setArchiveError] = useState<string | null>(null);
   /** 新增班級 opens a dialog; focus goes back to the button when it closes. */
   const opener = useRef<HTMLElement | null>(null);
   const backToOpener = useCallback(() => opener.current, []);
-
-  useEffect(() => {
-    let alive = true;
-    api
-      .listClasses(true)
-      .then((list) => alive && setClasses(list))
-      .catch((err: unknown) => alive && setLoadError(errorMessage(err)));
-    api
-      .listRuns()
-      .then((list) => alive && setRuns(list))
-      // Only which class leads the page and the 「還沒補寫」 list; the page works without them.
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, []);
 
   const active = (classes ?? []).filter((c) => c.archived_at === null);
   const archived = (classes ?? []).filter((c) => c.archived_at !== null);

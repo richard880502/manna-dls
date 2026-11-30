@@ -1,27 +1,11 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useLoad } from "../../lib/useLoad";
+import { type ReactNode } from "react";
 import { Link } from "react-router";
-import { api, errorMessage } from "../../api/client";
+import { api } from "../../api/client";
 import type { AiModelSettings, AiTraffic, MemoryIndexStatus, MemorySettings } from "../../api/types";
 import { Loading } from "../common";
 
 type Load<T> = { data: T | null; error: string | null };
-
-/** Loads one thing for one row, so a slow or failing request never blocks the other rows. */
-function useLoad<T>(fetcher: () => Promise<T>): Load<T> {
-  const [state, setState] = useState<Load<T>>({ data: null, error: null });
-  useEffect(() => {
-    let alive = true;
-    fetcher()
-      .then((data) => alive && setState({ data, error: null }))
-      .catch((err: unknown) => alive && setState({ data: null, error: errorMessage(err) }));
-    return () => {
-      alive = false;
-    };
-    // The fetcher is a fresh closure each render; the rows load once when the tab opens.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  return state;
-}
 
 function modelText(s: AiModelSettings): string {
   const provider = s.providers.find((p) => p.id === s.active.provider);

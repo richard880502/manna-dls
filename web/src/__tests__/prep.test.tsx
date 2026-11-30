@@ -705,7 +705,7 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
 
   it("says the privacy reminder once (in the upload dialog while it is open), lists the tools (照我的學習單做 first) and the latest sessions", async () => {
     signIn();
-    mockApi({
+    const api = mockApi({
       ...baseRoutes(),
       [`GET ${SESSIONS}`]: {
         sessions: Array.from({ length: 7 }, (_, i) => summary({ id: i + 1, title: `備課 ${i + 1}` })),
@@ -728,6 +728,7 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
     expect(recent.getAllByRole("link").filter((a) => a.textContent?.startsWith("備課"))).toHaveLength(5);
     expect(recent.getByRole("link", { name: "備課 1" })).toHaveAttribute("href", "/prep/1");
     expect(recent.getByRole("link", { name: "全部" })).toHaveAttribute("href", "/prep");
+    expect(api.callsTo("GET", SESSIONS)).toHaveLength(1);
   });
 });
 

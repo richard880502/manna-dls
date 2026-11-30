@@ -1,6 +1,7 @@
-import { useEffect, useId, useState } from "react";
+import { useLoad } from "../lib/useLoad";
+import { useId } from "react";
 import { Link } from "react-router";
-import { api, errorMessage } from "../api/client";
+import { api } from "../api/client";
 import type { LessonRun, SchoolClass } from "../api/types";
 import { ErrorText, Loading } from "../components/common";
 import { formatShortDate } from "../lib/labels";
@@ -78,32 +79,14 @@ export function groupRunsByClass(runs: LessonRun[], classes: SchoolClass[]): Run
 export function RecordIndexPage() {
   useDocumentTitle("上課紀錄");
   const ids = useId();
-  const [runs, setRuns] = useState<LessonRun[] | null>(null);
-  const [classes, setClasses] = useState<SchoolClass[]>([]);
-  const [loadError, setLoadError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    api
-      .listRuns()
-      .then((r) => alive && setRuns(r))
-      .catch((err: unknown) => alive && setLoadError(errorMessage(err)));
-    api
-      .listClasses()
-      .then((list) => alive && setClasses(list))
-      // Without the classes the runs are still listed, in the order they come.
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, []);
-
+  const { data: runs, error: loadError } = useLoad(api.listRuns);
+  const { data: classes } = useLoad(api.listClasses, undefined, { optional: true });
   if (loadError) return <ErrorText message={loadError} />;
   if (!runs) return <Loading />;
 
   const openRuns = runs.filter((r) => r.ended_at === null);
   const pastRuns = runs.filter((r) => r.ended_at !== null);
-  const groups = groupRunsByClass(pastRuns, classes);
+  const groups = groupRunsByClass(pastRuns, classes ?? []);
 
   return (
     <>

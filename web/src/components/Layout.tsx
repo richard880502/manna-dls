@@ -1,3 +1,5 @@
+import { useRecentSessions } from "./prep/useRecentSessions";
+import type { PrepSessionSummary } from "../api/types";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, Outlet, useLocation, useOutletContext } from "react-router";
@@ -51,6 +53,11 @@ function isCompact(): boolean {
 
 interface ShellContext {
   topSlot: HTMLElement | null;
+  recentSessions: PrepSessionSummary[] | null;
+}
+
+export function useShellRecentSessions() {
+  return useOutletContext<ShellContext | null>()?.recentSessions ?? null;
 }
 
 /**
@@ -108,6 +115,7 @@ export function Layout() {
   const { preferencesStatus } = useApp();
   const location = useLocation();
   const { pathname, hash } = location;
+  const recentSessions = useRecentSessions(pathname);
   const [topSlot, setTopSlot] = useState<HTMLElement | null>(null);
   // Her own choice (stored): null until she has used the toggle. The automatic fold on the prep page is
   // derived at render (no flash, nothing stored), so it never turns into her preference.
@@ -172,6 +180,7 @@ export function Layout() {
           id={SIDEBAR_ID}
           ref={sideRef}
           collapsed={collapsed}
+          sessions={recentSessions}
           onToggleCollapsed={toggleCollapsed}
           onCloseDrawer={() => {
             setDrawerAt(null);
@@ -204,7 +213,7 @@ export function Layout() {
             {preferencesStatus === "loading" ? (
               <Loading label="正在載入你的備課偏好…" />
             ) : (
-              <Outlet context={{ topSlot } satisfies ShellContext} />
+              <Outlet context={{ topSlot, recentSessions } satisfies ShellContext} />
             )}
           </main>
         </div>
