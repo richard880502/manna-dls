@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { CoreAssistRequest, CoreDraftRequest } from "../api/types";
@@ -83,6 +83,25 @@ describe("CoRe page", () => {
       });
     });
     expect(body.focuses[0]?.responses.Q2).toEqual({ answer: "", status: "blank", content_source: "self" });
+  });
+
+  it("saves on window blur and flushes later edits when leaving the editor", async () => {
+    signIn();
+    const api = mockApi(coreRoutes());
+    const user = userEvent.setup();
+    const { unmount } = renderApp("/units/1/core");
+    const textarea = (await cell(/你希望學生學會什麼？/)).getByRole("textbox");
+    await user.type(textarea, "First draft");
+    expect(api.callsTo("PUT", DRAFT)).toHaveLength(0);
+    fireEvent.blur(window);
+    await waitFor(() => expect(api.callsTo("PUT", DRAFT)).toHaveLength(1));
+    expect(await screen.findByText(/已儲存 \d{2}:\d{2}/)).toBeInTheDocument();
+
+    await user.type(textarea, " with one last edit");
+    unmount();
+    await waitFor(() => expect(api.callsTo("PUT", DRAFT)).toHaveLength(2));
+    expect((api.lastBody("PUT", DRAFT) as CoreDraftRequest).focuses[0]?.responses.Q1?.answer)
+      .toBe("First draft with one last edit");
   });
 
   it("layered help: level 1 first, level 2 only when the teacher continues; AI text never enters the answer", async () => {
