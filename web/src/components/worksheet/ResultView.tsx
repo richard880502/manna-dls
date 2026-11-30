@@ -1263,15 +1263,14 @@ export function ResultView({
   const filter: BloomFilter = filterCount > 0 ? bloomFilter : null;
   const tiered =
     state.settings.output === "tiered" || content.blocks.some((b) => b.items.some((i) => (i.tiers ?? []).length > 0));
-  // The blocks drawn (filtering by Bloom level keeps only those with an item at that level; a
-  // switched-off one is drawn as its line): 上移／下移 move past the neighbour that is drawn.
+  // Keep switched-off lines, but omit blocks assigned to other versions. The reorder controls
+  // move past the neighbouring block that is actually shown.
   const drawn = content.blocks
-    .map((b, i) => ({ b, i }))
-    .filter(({ b }) => {
-      const view = views.get(b.id);
-      return filter === null || (view?.items.some(({ item }) => matchesFilter(item.bloom, filter)) ?? false);
-    })
-    .map(({ i }) => i);
+    .map((block, index) => ({ block, index, view: views.get(block.id) }))
+    .filter(({ block, view }) =>
+      (view || !block.enabled) &&
+      (filter === null || view?.items.some(({ item }) => matchesFilter(item.bloom, filter))),
+    );
   // T9: the student sheet carries a neutral code, never the level's name.
   const code = versionCode(levels, current, state?.content.student_order);
   const sheetName =
@@ -1381,10 +1380,7 @@ export function ResultView({
           </section>
         )}
 
-        {content.blocks.map((block, index) => {
-          const view = views.get(block.id);
-          // Filtering by level: only the blocks with an item at that level.
-          if (filter !== null && !view?.items.some(({ item }) => matchesFilter(item.bloom, filter))) return null;
+        {drawn.map(({ block, index, view }, position) => {
           if (!view) {
             const name = BLOCK_KIND_LABEL[block.kind];
             return (
@@ -1415,8 +1411,8 @@ export function ResultView({
               view={view}
               level={current}
               index={index}
-              upTo={drawn[drawn.indexOf(index) - 1] ?? null}
-              downTo={drawn[drawn.indexOf(index) + 1] ?? null}
+              upTo={drawn[position - 1]?.index ?? null}
+              downTo={drawn[position + 1]?.index ?? null}
               audience={audience}
               locked={locked}
               dragging={dragging}
