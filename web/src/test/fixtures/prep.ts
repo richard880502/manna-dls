@@ -1,0 +1,80 @@
+import type { PrepSession, PrepTurn } from "../../api/types";
+
+const STARTED_AT = "2026-11-15T08:00:00Z";
+
+export function prepTurn(overrides: Partial<PrepTurn> = {}): PrepTurn {
+  return {
+    id: 1,
+    seq: 1,
+    kind: "chat",
+    request: "",
+    status: "done",
+    error: null,
+    worksheet: null,
+    result: null,
+    interaction_id: null,
+    created_at: STARTED_AT,
+    finished_at: "2026-11-15T08:01:00Z",
+    ...overrides,
+  };
+}
+
+export function prepSession(
+  turns: PrepTurn[],
+  overrides: Partial<Omit<PrepSession, "turns">> = {},
+): PrepSession {
+  return {
+    id: 7,
+    title: "The Umbrella Stand",
+    material: null,
+    topic: null,
+    class: null,
+    template: null,
+    turn_count: turns.length,
+    last_kind: turns.at(-1)?.kind ?? null,
+    updated_at: "2026-11-15T09:00:00Z",
+    created_at: STARTED_AT,
+    turns: turns.map((turn, index) => ({ ...turn, seq: index + 1 })),
+    running: turns.some((turn) => turn.status === "running"),
+    next: [],
+    ...overrides,
+  };
+}
+
+export const umbrellaWorksheetTurn = () => prepTurn({
+  id: 101,
+  kind: "worksheet",
+  request: "做學習單",
+  worksheet: { id: 11, title: "The Umbrella Stand", version_no: 3, running: false },
+});
+
+export const umbrellaRevisionSession = () => prepSession([umbrellaWorksheetTurn()], {
+  material: { id: 5, title: "The Umbrella Stand" },
+  last_kind: "worksheet",
+});
+
+export const versionedPrepChatTurn = (status: PrepTurn["status"], result: PrepTurn["result"] = null) =>
+  prepTurn({
+    id: 202,
+    seq: 2,
+    request: "改一下",
+    status,
+    result,
+    created_at: "2026-11-25T08:00:00Z",
+    finished_at: null,
+  });
+
+export const versionedPrepSession = (turns: PrepTurn[]) => prepSession([
+  prepTurn({
+    ...umbrellaWorksheetTurn(),
+    worksheet: { id: 11, title: "學習單一", version_no: 3, running: false },
+    created_at: "2026-11-25T08:00:00Z",
+    finished_at: "2026-11-25T08:01:00Z",
+  }),
+  ...turns,
+], {
+  material: { id: 5, title: "The Umbrella Stand" },
+  last_kind: "worksheet",
+  updated_at: "2026-11-25T09:00:00Z",
+  created_at: "2026-11-25T08:00:00Z",
+});

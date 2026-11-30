@@ -5,23 +5,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   PictureOutcome,
   PrepImage,
-  PrepSession,
   PrepTurn,
-  WorksheetContent,
-  WorksheetState,
   WsAudience,
-  WsBlock,
   WsItem,
   WsPictureAction,
   WsProposal,
-  WsSheet,
 } from "../api/types";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { blockReviseConfig } from "../lib/blockRevise";
 import { prepConfig } from "../lib/prep";
 import { IMAGE_PRIVACY_NOTE } from "../lib/prepImages";
 import { autosaveConfig } from "../lib/useAutosave";
-import { emptyBrief, emptySettings } from "../lib/worksheet";
+import { umbrellaRevisionSession as session, umbrellaWorksheetTurn as wsTurn } from "../test/fixtures/prep";
+import {
+  umbrellaRevisionContent as content,
+  umbrellaRevisionItem as item,
+  umbrellaRevisionItems,
+  umbrellaRevisionSheet as sheet,
+  umbrellaRevisionWorksheet as worksheet,
+} from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
 
 beforeEach(() => {
@@ -42,125 +44,7 @@ afterEach(() => {
 
 const WS = "/api/worksheets/11";
 
-const item = (id: string, prompt: string, extra: Partial<WsItem> = {}): WsItem => ({
-  id,
-  answer_format: "簡答題",
-  prompt,
-  options: [],
-  answer: `Answer to ${id}`,
-  evidence: "",
-  purpose: null,
-  levels: ["standard"],
-  origin: "ai",
-  ...extra,
-});
-
-const block = (id: string, extra: Partial<WsBlock>): WsBlock => ({
-  id,
-  kind: "activity",
-  enabled: true,
-  title: "",
-  instructions: "",
-  paragraph_ids: [],
-  info_function: null,
-  student_tasks: [],
-  objective_ids: [],
-  vocabulary: [],
-  items: [],
-  scaffolds: [],
-  teacher_notes: "",
-  origin: "ai",
-  message: null,
-  sop_block_id: null,
-  ...extra,
-});
-
-const B2_ITEMS = [
-  item("b2-1", "Why did Mrs. Lin start the stand?"),
-  item("b2-2", "What did the neighbors expect would happen?"),
-];
-
-const content = (b2Items: WsItem[] = B2_ITEMS): WorksheetContent => ({
-  objectives: [],
-  show_objectives: false,
-  levels: ["standard"],
-  chosen: null,
-  notices: [],
-  blocks: [
-    block("w", { kind: "warmup", title: "Warm-up", items: [item("w-1", "Have you ever borrowed an umbrella?")] }),
-    block("b2", { title: "Paragraph 1: Find", instructions: "Read paragraph 1.", items: b2Items }),
-  ],
-});
-
-const worksheet = (overrides: Partial<WorksheetState> = {}): WorksheetState => ({
-  id: 11,
-  title: "The Umbrella Stand",
-  filename: "The Umbrella Stand_學習單",
-  lesson: null,
-  class_id: null,
-  generated: true,
-  levels: ["standard"],
-  version_no: 3,
-  created_at: "2026-11-15T08:00:00Z",
-  updated_at: "2026-11-15T08:00:00Z",
-  material: {
-    title: "The Umbrella Stand",
-    paragraphs: [{ id: "p1", text: "Mrs. Lin put an umbrella stand outside her shop." }],
-    source: { kind: "library", lesson_id: null, material_version_no: null, note: "", material_id: 5 },
-  },
-  settings: emptySettings(),
-  suggested: emptySettings(),
-  brief: emptyBrief(),
-  versions_count: 3,
-  saved_at: "2026-11-15T08:00:00Z",
-  content: content(),
-  jobs: [],
-  running: false,
-  undoable: [],
-  sop_sync: { linked: false, changes: 0 },
-  prep_session_id: 7,
-  ...overrides,
-});
-
-const sheet = (audience: WsAudience, b2Items: WsItem[] = B2_ITEMS): WsSheet => ({
-  title: "The Umbrella Stand",
-  level: "standard",
-  audience,
-  objectives: [],
-  blocks: [
-    {
-      id: "w",
-      kind: "warmup",
-      label: "A",
-      title: "Warm-up",
-      instructions: "",
-      steps: [],
-      vocabulary: [],
-      supports: [],
-      items: [{ id: "w-1", no: 1, answer_format: "簡答題", prompt: "Have you ever borrowed an umbrella?", options: [], lines: 2 }],
-    },
-    {
-      id: "b2",
-      kind: "activity",
-      label: "B",
-      title: "Paragraph 1: Find",
-      instructions: "Read paragraph 1.",
-      steps: [],
-      vocabulary: [],
-      supports: [],
-      items: b2Items.map((it, k) => ({
-        id: it.id,
-        no: k + 2,
-        answer_format: it.answer_format,
-        prompt: it.prompt,
-        options: [],
-        lines: 3,
-      })),
-    },
-  ],
-});
-
-const REVISED = [B2_ITEMS[0]!, item("b2-2", "Did the neighbors think the umbrellas would stay?", { origin: "ai" })];
+const REVISED = [umbrellaRevisionItems()[0]!, item("b2-2", "Did the neighbors think the umbrellas would stay?")];
 
 const proposal = (status: WsProposal["status"], overrides: Partial<WsProposal> = {}): WsProposal => {
   const before = content().blocks[1]!;
@@ -197,36 +81,6 @@ const proposal = (status: WsProposal["status"], overrides: Partial<WsProposal> =
     ...overrides,
   };
 };
-
-const wsTurn = (): PrepTurn => ({
-  id: 101,
-  seq: 1,
-  kind: "worksheet",
-  request: "做學習單",
-  status: "done",
-  error: null,
-  worksheet: { id: 11, title: "The Umbrella Stand", version_no: 3, running: false },
-  result: null,
-  interaction_id: null,
-  created_at: "2026-11-15T08:00:00Z",
-  finished_at: "2026-11-15T08:01:00Z",
-});
-
-const session = (): PrepSession => ({
-  id: 7,
-  title: "The Umbrella Stand",
-  material: { id: 5, title: "The Umbrella Stand" },
-  topic: null,
-  class: null,
-  template: null,
-  turn_count: 1,
-  last_kind: "worksheet",
-  updated_at: "2026-11-15T09:00:00Z",
-  created_at: "2026-11-15T08:00:00Z",
-  turns: [wsTurn()],
-  running: false,
-  next: [],
-});
 
 const sheetRoute = (items?: WsItem[]) => (call: MockCall) =>
   sheet(new URL(call.url, "http://x").searchParams.get("audience") as WsAudience, items);
