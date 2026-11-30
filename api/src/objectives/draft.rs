@@ -28,7 +28,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
 
@@ -37,15 +36,14 @@ use super::{
     RawDrafts, RuleOutcome, Stage, Verdict, CATEGORIES, CHECK_SCHEMA_NAME, DRAFT_SCHEMA_NAME,
     KEY_CHECK, KEY_DRAFT, STRATEGY,
 };
-use crate::ai::pipeline::{AiContextItem, ContextList, InteractionMeta};
-use crate::ai::LlmRequest;
-use crate::application::ai::{attempt, finish_failure, finish_output, set_final, Failure};
-use crate::audit::scaffold_id;
+use crate::ai::pipeline::{AiContextItem, ContextList};
+use crate::application::ai::set_final;
+use crate::application::generation::{self, Attempted, CallFailure, Checked, MSG_DISABLED};
 use crate::checks::{self as base_checks, CheckResult};
 use crate::curriculum::{self, CurriculumItem};
 use crate::error::AppResult;
 use crate::progress::{self, Step, Tracker};
-use crate::prompts::{self, latest_required as prompt};
+use crate::prompts;
 use crate::retrieval;
 use crate::sop::ObjectiveType;
 use crate::teaching_context::track_label;
@@ -58,13 +56,11 @@ pub const SCAFFOLD_CHECK: &str = "SC-OBJ-CHECK";
 pub const DRAFT_MAX_TOKENS: u32 = 1500;
 pub const CHECK_MAX_TOKENS: u32 = 900;
 const BASE_TEMPERATURE: f32 = 0.2;
-const RETRY_TEMPERATURE_STEP: f32 = 0.4;
 /// Curriculum items put in front of the model (the same as the activity plan).
 const CURRICULUM_TOP: usize = 8;
 /// Earlier drafts looked at for R2's variety within a unit.
 const RECENT_DRAFTS: i64 = 3;
 
-pub const MSG_DISABLED: &str = "這個環境沒有開啟 AI 協助。";
 pub const MSG_TIMEOUT: &str = "AI 目前沒有回應，這次沒有草擬目標。你可以自己寫，或直接產生。";
 pub const MSG_ERROR: &str = "AI 暫時無法使用，這次沒有草擬目標。你可以自己寫，或直接產生。";
 pub const MSG_NONE: &str =
@@ -145,18 +141,10 @@ impl DraftResult {
         interaction_id: Option<i64>,
         context: Vec<AiContextItem>,
     ) -> Self {
-        let message = match status {
-            "timeout" => MSG_TIMEOUT,
-            "error" => MSG_ERROR,
-            "quota" => crate::ai::pipeline::MSG_QUOTA,
-            "busy" => crate::ai::pipeline::MSG_BUSY,
-            "disabled" => MSG_DISABLED,
-            _ => MSG_NONE,
-        };
         Self {
             interaction_id,
             status,
-            message: Some(message.to_string()),
+            message: Some(failed_message(status).to_string()),
             objectives: Vec::new(),
             hidden: 0,
             context,
@@ -164,189 +152,18 @@ impl DraftResult {
     }
 }
 
-// ---------------------------------------------------------------- one call, retried once
-
-struct Spec {
-    key: &'static str,
-    scaffold: &'static str,
-    schema_name: &'static str,
-    schema: Value,
-    vars: HashMap<&'static str, String>,
-    required: Vec<(&'static str, &'static str)>,
-    fake_context: Value,
-    max_tokens: u32,
-    trace: Value,
-    /// The step of the progress this call is (its retry is said there as 「重試中」).
-    progress: Option<(Arc<Tracker>, &'static str)>,
+/// The snapshot of a draft or judge call: its trace under `"objective_draft"`.
+fn traced(trace: Value) -> serde_json::Map<String, Value> {
+    serde_json::Map::from_iter([("objective_draft".to_string(), trace)])
 }
 
-enum Called<T> {
-    Shown {
-        output: T,
-        id: i64,
-    },
-    Failed {
-        status: &'static str,
-        id: Option<i64>,
-    },
-}
-
-/// One call and, when its output could not be read or `check` reports problems, one retry
-/// with the temperature raised and the problems listed. The retry's usable output wins; when it
-/// has none, the first attempt's usable output is used.
-async fn call<R, T>(
-    state: &AppState,
-    teacher_id: i64,
-    s: Spec,
-    check: impl Fn(&R) -> (Option<T>, Vec<String>),
-    on_first: impl AsyncFnOnce(i64) -> AppResult<()>,
-) -> AppResult<Called<T>>
-where
-    R: DeserializeOwned,
-{
-    let db = &state.db;
-    let prompt = prompt(db, s.key).await?;
-    let system = prompts::render(&prompt.system_text, &s.vars);
-    let user = prompts::render_user_with(&prompt, &s.vars, &s.required);
-    let mut logged = s.vars.clone();
-    if let Some(p) = logged.get("passage_numbered").cloned() {
-        logged.insert("passage_numbered", prompts::redacted("草擬目標的教材", &p));
+/// The status of a call that produced nothing (`quota` or `busy` say which provider error).
+fn status_of(f: &CallFailure) -> &'static str {
+    if f.status == "error" {
+        f.kind.status()
+    } else {
+        f.status
     }
-    let logged_user = prompts::render_user_with(&prompt, &logged, &s.required);
-    let meta = InteractionMeta {
-        teacher_id,
-        module: s.key,
-        unit_id: None,
-        lesson_id: None,
-        scaffold_id: scaffold_id(db, s.scaffold).await?,
-        prompt_version_id: Some(prompt.id),
-        links: Default::default(),
-    };
-    let mut on_first = Some(on_first);
-    let mut retry_of: Option<i64> = None;
-    let mut note = String::new();
-    let mut first: Option<(T, i64)> = None;
-    for attempt_no in 1..=2 {
-        if attempt_no == 2 {
-            if let Some((tracker, key)) = &s.progress {
-                tracker.note(key, Some(progress::NOTE_RETRY)).await;
-            }
-        }
-        let temperature = BASE_TEMPERATURE + RETRY_TEMPERATURE_STEP * (attempt_no - 1) as f32;
-        let snapshot = json!({
-            "inputs": logged,
-            "objective_draft": s.trace,
-            "prompt": { "key": s.key, "version_no": prompt.version_no,
-                        "system": system, "user": format!("{logged_user}{note}") },
-            "schema": s.schema_name,
-            "request": { "temperature": temperature, "max_tokens": s.max_tokens },
-            "retry_of": retry_of,
-        });
-        let req = LlmRequest {
-            system: system.clone(),
-            user: format!("{user}{note}"),
-            schema_name: s.schema_name,
-            schema: s.schema.clone(),
-            fake_context: s.fake_context.clone(),
-            attempt: attempt_no,
-            max_tokens: Some(s.max_tokens),
-            temperature: Some(temperature),
-            images: Vec::new(),
-        };
-        let a = attempt(state, &meta, &snapshot, &req, retry_of).await?;
-        if let Some(f) = on_first.take() {
-            f(a.id).await?;
-        }
-        retry_of = Some(a.id);
-        let problems: Vec<String> = match &a.response {
-            Ok(resp) => match serde_json::from_value::<R>(resp.json.clone()) {
-                Ok(raw) => {
-                    let (output, problems) = check(&raw);
-                    let passed = problems.is_empty();
-                    let results = if passed {
-                        vec![CheckResult::pass("schema"), CheckResult::pass("rules")]
-                    } else {
-                        vec![
-                            CheckResult::pass("schema"),
-                            CheckResult::fail("rules", problems.join("；")),
-                        ]
-                    };
-                    let report = base_checks::report(&results);
-                    match output {
-                        Some(output) if passed || attempt_no == 2 => {
-                            finish_output(db, &a, resp, "shown", report).await?;
-                            return Ok(Called::Shown { output, id: a.id });
-                        }
-                        Some(output) => {
-                            finish_output(db, &a, resp, "blocked", report).await?;
-                            first = Some((output, a.id));
-                        }
-                        None => {
-                            finish_output(db, &a, resp, "blocked", report).await?;
-                        }
-                    }
-                    if problems.is_empty() {
-                        vec!["上一次沒有交出可用的內容。".to_string()]
-                    } else {
-                        problems
-                    }
-                }
-                Err(e) => {
-                    let report = base_checks::report(&[CheckResult::fail("schema", e.to_string())]);
-                    finish_output(db, &a, resp, "blocked", report).await?;
-                    vec!["上一次的輸出不符合指定的 JSON 格式。".to_string()]
-                }
-            },
-            Err(e) => match finish_failure(db, a.id, a.latency_ms, e).await? {
-                Failure::Timeout | Failure::Error(_) if first.is_some() => break,
-                Failure::Timeout => {
-                    return Ok(Called::Failed {
-                        status: "timeout",
-                        id: Some(a.id),
-                    })
-                }
-                Failure::Error(kind) => {
-                    let status = if matches!(e, crate::ai::ProviderError::Disabled) {
-                        "disabled"
-                    } else {
-                        kind.status()
-                    };
-                    return Ok(Called::Failed {
-                        status,
-                        id: Some(a.id),
-                    });
-                }
-                Failure::Retryable => vec!["上一次沒有交出完整的輸出。".to_string()],
-            },
-        };
-        note = format!(
-            "\n\n【重要：這是第二次請求】上一次的輸出沒有通過平台的檢查。請修正下列問題後，重新輸出完整的 JSON：\n{}",
-            problems
-                .iter()
-                .take(12)
-                .map(|p| format!("- {}", clip_chars(p, 300)))
-                .collect::<Vec<_>>()
-                .join("\n")
-        );
-    }
-    if let Some((output, id)) = first {
-        set_final(
-            db,
-            id,
-            "shown",
-            base_checks::report(&[CheckResult::pass("schema")]),
-        )
-        .await?;
-        return Ok(Called::Shown { output, id });
-    }
-    Ok(Called::Failed {
-        status: "blocked",
-        id: retry_of,
-    })
-}
-
-async fn nothing(_: i64) -> AppResult<()> {
-    Ok(())
 }
 
 // ---------------------------------------------------------------- context
@@ -580,12 +397,13 @@ async fn round(
     let retry_rules = no == 1;
     let stage = input.stage;
     let decided = ctx.decided;
-    let spec = Spec {
+    let spec = generation::Call {
         key: KEY_DRAFT,
         scaffold: SCAFFOLD_DRAFT,
         schema_name: DRAFT_SCHEMA_NAME,
         schema: draft_schema(input.stage),
         vars,
+        redact: vec![("passage_numbered", "草擬目標的教材")],
         required: vec![
             ("purpose", "這一課要做"),
             ("class_profile", "班級特性"),
@@ -605,18 +423,23 @@ async fn round(
             "decided_content": input.content,
         }),
         max_tokens: DRAFT_MAX_TOKENS,
-        trace: json!({
+        temperature: BASE_TEMPERATURE,
+        snapshot: traced(json!({
             "kind": input.kind, "round": no, "stage": input.stage.as_str(),
             "class_context": ctx.class_snapshot,
             "curriculum_codes": ctx.codes, "strategy_first": strategy_first,
-        }),
+        })),
+        check_name: Some("rules"),
         progress: Some((ctx.progress.clone(), draft_key)),
+        ..Default::default()
     };
     let logged_query = clip_chars(&prompts::redacted("草擬目標的教材", &ctx.query), 2000);
-    let drafted = call(
+    let (query, track, codes, trace) = (&logged_query, &input.track, &ctx.codes, &ctx.trace);
+    let drafted = generation::call(
         state,
         input.teacher_id,
         spec,
+        |_| Vec::new(),
         |raw: &RawDrafts| {
             let rules = check_rules_after(raw, strategy_first, decided);
             let problems = if retry_rules && !rules.complete(stage) {
@@ -630,29 +453,25 @@ async fn round(
                 Vec::new()
             };
             let usable = !rules.drafts.is_empty();
-            (usable.then_some(rules), problems)
+            Checked {
+                output: usable.then_some(rules),
+                problems,
+            }
         },
-        async |interaction_id| {
-            if no == 1 {
-                retrieval::log(
-                    db,
-                    Some(interaction_id),
-                    &logged_query,
-                    &input.track,
-                    &ctx.codes,
-                    &ctx.trace,
-                )
-                .await?;
+        move |attempted| async move {
+            if let (Attempted::First(interaction_id), 1) = (attempted, no) {
+                retrieval::log(db, Some(interaction_id), query, track, codes, trace).await?;
             }
             Ok(())
         },
     )
     .await?;
     let (rules, draft_id) = match drafted {
-        Called::Shown { output, id } => (output, id),
-        Called::Failed { status, id } => {
+        Ok(drafted) => drafted,
+        Err(f) => {
+            let status = status_of(&f);
             ctx.progress.fail(draft_key, failed_message(status)).await;
-            return Ok(Err((status, id)));
+            return Ok(Err((status, f.interaction_id)));
         }
     };
     ctx.progress.done(draft_key).await;
@@ -690,12 +509,13 @@ async fn round(
         ("material_title", ctx.vars["material_title"].clone()),
         ("passage_numbered", ctx.vars["passage_numbered"].clone()),
     ]);
-    let judge = Spec {
+    let judge = generation::Call {
         key: KEY_CHECK,
         scaffold: SCAFFOLD_CHECK,
         schema_name: CHECK_SCHEMA_NAME,
         schema: check_schema(&codes),
         vars: judge_vars,
+        redact: vec![("passage_numbered", "草擬目標的教材")],
         required: vec![("objectives", "要檢查的目標")],
         fake_context: json!({
             "task": KEY_CHECK,
@@ -705,23 +525,32 @@ async fn round(
                 .collect::<Vec<_>>(),
         }),
         max_tokens: CHECK_MAX_TOKENS,
-        trace: json!({ "kind": input.kind, "round": no, "draft_interaction_id": draft_id }),
+        temperature: BASE_TEMPERATURE,
+        snapshot: traced(
+            json!({ "kind": input.kind, "round": no, "draft_interaction_id": draft_id }),
+        ),
+        check_name: Some("rules"),
         progress: Some((ctx.progress.clone(), check_key)),
+        ..Default::default()
     };
     let drafts = rules.drafts.clone();
-    let judged = call(
+    let judged = generation::call(
         state,
         input.teacher_id,
         judge,
+        |_| Vec::new(),
         |raw: &RawCheck| {
             let (verdicts, missing) = evaluate_check(raw, &drafts);
             let problems = missing
                 .iter()
                 .map(|c| format!("{c} 沒有判斷：每一個目標都要有一筆。"))
                 .collect();
-            ((!verdicts.is_empty()).then_some(verdicts), problems)
+            Checked {
+                output: (!verdicts.is_empty()).then_some(verdicts),
+                problems,
+            }
         },
-        nothing,
+        generation::nothing,
     )
     .await?;
     let mut r = Round {
@@ -733,7 +562,7 @@ async fn round(
         judge_status: None,
     };
     match judged {
-        Called::Shown { output, .. } => {
+        Ok((output, _)) => {
             ctx.progress.done(check_key).await;
             let (shown, hidden) = passing_after(&r.rules.drafts, &output, decided);
             r.shown = shown;
@@ -741,7 +570,8 @@ async fn round(
             r.verdicts = output;
         }
         // G3: what was not judged is not shown.
-        Called::Failed { status, .. } => {
+        Err(f) => {
+            let status = status_of(&f);
             ctx.progress.fail(check_key, failed_message(status)).await;
             r.hidden = r
                 .rules
@@ -811,6 +641,15 @@ fn avoid_note(avoid: &[String], keep: &[(String, String)]) -> String {
 /// `progress` hears every step change (docs/API.md「產生進度」); the caller settles it with the
 /// result.
 pub async fn run(
+    state: &AppState,
+    input: DraftInput,
+    progress: Arc<Tracker>,
+) -> AppResult<DraftResult> {
+    // Every call of the draft (both rounds, their judges) goes to the same model.
+    state.ai.pinned(drafted(state, input, progress)).await
+}
+
+async fn drafted(
     state: &AppState,
     input: DraftInput,
     progress: Arc<Tracker>,
