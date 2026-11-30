@@ -31,13 +31,12 @@ use super::{
     Audience, Block, Content, Gloss, Level, Origin, ScaffoldType, GLOSS_DEFINITION_CHARS,
     GLOSS_MEANING_CHARS, GLOSS_POS_CHARS,
 };
-use crate::ai::pipeline::{InteractionMeta, Links};
-use crate::ai::LlmRequest;
-use crate::application::ai::{attempt, finish_failure, finish_output, Failure};
-use crate::audit::{log_usage, scaffold_id};
+use crate::ai::pipeline::Links;
+use crate::application::ai::{finish_failure, finish_output, Failure};
+use crate::application::generation::{self, Checked};
+use crate::audit::log_usage;
 use crate::checks::{self as base_checks, CheckResult};
 use crate::error::{AppError, AppResult};
-use crate::prompts::{self, latest_required as prompt};
 use crate::text::clip_chars;
 use crate::vocabulary::{self, Lexicon};
 use crate::worksheet::template::{enum_of, obj, s_max};
@@ -67,7 +66,6 @@ const MODEL_MEANING_CHARS: usize = 30;
 const MODEL_DEFINITION_CHARS: usize = 120;
 const MODEL_POS_CHARS: usize = 12;
 const BASE_TEMPERATURE: f32 = 0.3;
-const REPAIR_TEMPERATURE_STEP: f32 = 0.4;
 
 pub const MSG_STALE: &str = "學習單在這次分析之後改過了，請重新分析，再處理超出級別的字。";
 pub const MSG_RUNNING: &str = "Manna 正在產生這份學習單，好了之後再處理。";
@@ -1264,19 +1262,10 @@ pub async fn suggest(
             },
         ),
     ]);
-    let prompt = prompt(&state.db, key).await?;
     let mut required = vec![("words", "要處理的字"), ("target_level", "目標級別")];
     if action == ACTION_REPLACE {
         required.push(("sentences", "要改寫的句子"));
     }
-    let system = prompts::render(&prompt.system_text, &vars);
-    let user = prompts::render_user_with(&prompt, &vars, &required);
-    // The contexts and sentences come from the worksheet (made from the teacher's material): the
-    // logged copy keeps their length and a hash.
-    let mut logged = vars.clone();
-    logged.insert("words", prompts::redacted("學習單上下文", &detail));
-    logged.insert("sentences", prompts::redacted("學習單句子", &sentences));
-    let logged_user = prompts::render_user_with(&prompt, &logged, &required);
     let (schema_name, schema, max_tokens) = match action {
         ACTION_GLOSS => (
             SCHEMA_GLOSS,
@@ -1295,46 +1284,42 @@ pub async fn suggest(
             )
         }
     };
-    let temperature = BASE_TEMPERATURE + 0.1 * (round - 1).clamp(0, 4) as f32;
-    let snapshot = json!({
-        "inputs": logged,
-        "worksheet": { "id": ws.id, "check_id": check.id, "level": check.level,
-                       "version_no": check.version_no, "words": bases,
-                       "places": places.iter().map(|p| json!({ "id": p.id, "field": p.field,
-                           "start": p.start, "end": p.end, "bases": p.bases })).collect::<Vec<_>>() },
-        "prompt": { "key": key, "version_no": prompt.version_no,
-                    "system": system, "user": logged_user },
-        "schema": schema_name,
-        "request": { "temperature": temperature, "max_tokens": max_tokens },
-    });
-    let meta = InteractionMeta {
-        teacher_id,
-        module: key,
-        unit_id: None,
-        lesson_id: ws.lesson_id,
-        scaffold_id: scaffold_id(&state.db, SCAFFOLD).await?,
-        prompt_version_id: Some(prompt.id),
-        links: Links::worksheet(ws.id),
-    };
-    let fake_context = json!({
-        "task": key,
-        "target_level": target,
-        "words": chosen.iter().map(|w| json!({ "base": w.base, "forms": w.forms, "pos": w.pos }))
-            .collect::<Vec<_>>(),
-        "places": places.iter().map(|p| json!({ "id": p.id, "sentence": p.original, "bases": p.bases }))
-            .collect::<Vec<_>>(),
-    });
-    let mut req = LlmRequest {
-        system,
-        user: user.clone(),
+    let call = generation::Call {
+        key,
+        scaffold: SCAFFOLD,
         schema_name,
         schema,
-        fake_context,
-        attempt: 1,
-        max_tokens: Some(max_tokens),
-        temperature: Some(temperature),
-        images: Vec::new(),
+        vars,
+        required,
+        // The contexts and sentences come from the worksheet (made from the teacher's material):
+        // the logged copy keeps their length and a hash.
+        redact: vec![("words", "學習單上下文"), ("sentences", "學習單句子")],
+        fake_context: json!({
+            "task": key,
+            "target_level": target,
+            "words": chosen.iter().map(|w| json!({ "base": w.base, "forms": w.forms, "pos": w.pos }))
+                .collect::<Vec<_>>(),
+            "places": places.iter().map(|p| json!({ "id": p.id, "sentence": p.original, "bases": p.bases }))
+                .collect::<Vec<_>>(),
+        }),
+        max_tokens,
+        temperature: BASE_TEMPERATURE + 0.1 * (round - 1).clamp(0, 4) as f32,
+        snapshot: serde_json::Map::from_iter([(
+            "worksheet".to_string(),
+            json!({ "id": ws.id, "check_id": check.id, "level": check.level,
+                    "version_no": check.version_no, "words": bases,
+                    "places": places.iter().map(|p| json!({ "id": p.id, "field": p.field,
+                        "start": p.start, "end": p.end, "bases": p.bases })).collect::<Vec<_>>() }),
+        )]),
+        check_name: Some("rules"),
+        links: Links::worksheet(ws.id),
+        ..Default::default()
     };
+    let p = generation::prepare(state, teacher_id, (None, ws.lesson_id), call, |_| {
+        Vec::new()
+    })
+    .await?;
+    let mut note = String::new();
     let owned: Vec<OverLevelWord> = chosen.iter().map(|w| (*w).clone()).collect();
     // gloss: base → (suggestion, notes, interaction)
     let mut glosses: BTreeMap<String, (GlossSuggestion, Vec<String>, i64)> = BTreeMap::new();
@@ -1355,13 +1340,7 @@ pub async fn suggest(
         }
     };
     for attempt_no in 1..=2 {
-        let mut snap = snapshot.clone();
-        if attempt_no > 1 {
-            snap["retry_of"] = json!(retry_of);
-            snap["repair_note"] = json!(req.user.strip_prefix(&user).unwrap_or_default());
-            snap["request"]["temperature"] = json!(req.temperature);
-        }
-        let a = attempt(state, &meta, &snap, &req, retry_of).await?;
+        let a = p.attempt(attempt_no, &note, retry_of).await?;
         last_id = Some(a.id);
         retry_of = Some(a.id);
         let problems: Vec<String> = match &a.response {
@@ -1409,17 +1388,18 @@ pub async fn suggest(
                 };
                 match parsed {
                     Ok((new, problems)) => {
-                        let results = if problems.is_empty() {
-                            vec![CheckResult::pass("schema"), CheckResult::pass("rules")]
-                        } else {
-                            vec![
-                                CheckResult::pass("schema"),
-                                CheckResult::fail("rules", problems.join("；")),
-                            ]
-                        };
                         let status = if new > 0 { "shown" } else { "blocked" };
-                        finish_output(&state.db, &a, resp, status, base_checks::report(&results))
-                            .await?;
+                        let (output, listed) = (Some(()), problems.clone());
+                        let report = p
+                            .judge(
+                                Checked {
+                                    output,
+                                    problems: listed,
+                                }
+                                .into(),
+                            )
+                            .report;
+                        finish_output(&state.db, &a, resp, status, report).await?;
                         problems
                     }
                     Err(e) => {
@@ -1449,18 +1429,7 @@ pub async fn suggest(
             break;
         }
         failure = None;
-        let note = format!(
-            "\n\n【重要：這是第二次請求】上一次的輸出沒有通過平台的檢查。請修正下列問題後，重新輸出完整的 JSON（每一項都要有）：\n{}",
-            problems
-                .iter()
-                .take(12)
-                .map(|p| format!("- {}", clip_chars(p, 300)))
-                .collect::<Vec<_>>()
-                .join("\n")
-        );
-        req.user = format!("{user}{note}");
-        req.attempt = 2;
-        req.temperature = Some(temperature + REPAIR_TEMPERATURE_STEP);
+        note = generation::repair_note(&problems, "（每一項都要有）");
     }
     let found = if action == ACTION_GLOSS {
         glosses.len()
