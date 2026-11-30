@@ -41,4 +41,3 @@ export function materialCardMeta(c: Pick<MaterialCard, "kind" | "file_type" | "p
 
 /** 「英文指示」, 「中英並用指示」. */
 export const langLabel = (lang: string) => (lang ? `${lang}指示` : "");
-

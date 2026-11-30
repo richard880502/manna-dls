@@ -215,6 +215,7 @@ describe("defaults from file and folder names", () => {
     expect(materialCardMeta(materialCard({ file_type: "pdf", text_status: "no_text" }))).toEqual(["PDF", "沒有可選取的文字"]);
     expect(materialCardMeta(materialCard({ word_count: 455 }))).toContain("約 460 字");
     expect(templateMeta(ready())).toEqual(["4 區", "英文指示", "自學講義"]);
+    expect(templateMeta(ready({ instruction_language: "中英並用" }))).toContain("中英並用指示");
   });
 
   it("fills each row from a picked folder's paths, and leaves out what cannot be uploaded", async () => {
