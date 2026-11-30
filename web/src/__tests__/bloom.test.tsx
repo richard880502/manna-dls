@@ -305,6 +305,25 @@ describe("worksheet editor: Bloom chip, distribution and hint", () => {
     expect(screen.getAllByRole("textbox", { name: /^題目 \d$/ })).toHaveLength(4);
   });
 
+  it("omits legacy Bloom blocks from other versions and keeps the printed section numbers", async () => {
+    const state = generated();
+    state.levels = ["standard", "advanced"];
+    state.content.levels = state.levels;
+    state.content.blocks.splice(1, 0, wsBlock("advanced-only", {
+      title: "Advanced block",
+      instructions: "Compare two examples.",
+      bloom: "analyze",
+      items: [item("advanced-only-i1", "What has changed?", "analyze", { levels: ["advanced"] })],
+    }));
+    mockApi(routes(state));
+    renderApp("/worksheets/5");
+
+    const sectionB = within(await screen.findByRole("region", { name: "區塊 B" }));
+    expect(sectionB.getByRole("textbox", { name: "題目 3" })).toHaveValue("Why did the neighbors laugh?");
+    expect(screen.queryByText(/已關掉，不會印出/)).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue("Compare two examples.")).not.toBeInTheDocument();
+  });
+
   it("no bar on a worksheet without any Bloom tags", async () => {
     const old = generated();
     old.content.blocks = old.content.blocks.map((b) => ({ ...b, items: b.items.map((it) => ({ ...it, bloom: null })) }));

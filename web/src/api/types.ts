@@ -1840,6 +1840,8 @@ export interface WsBlock {
   sop_block_id: string | null;
   /** The template section this block was generated from; keep it when saving (regenerate uses it). */
   template_section_id?: string | null;
+  /** 舊的 Bloom 學習單用區塊上的認知層次區分版本。 */
+  bloom?: Bloom | null;
   /** 完整學習單逐段任務的階段：示範 → 共同練習 → 同儕練習 → 獨立應用（SIOP Q4）；其他沒有這一欄 */
   practice?: WsPractice;
   /** 這一區需要的圖（最多 2 個；伺服器寫的，存檔時原樣送回）。沒有時沒有這個欄位。 */
