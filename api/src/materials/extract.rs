@@ -6,11 +6,6 @@
 //! Positions: every block knows the page it starts on (PDF) and its order; paragraphs are then
 //! numbered by `sop::assign_paragraph_ids`, so a position is 「第 n 段（第 p 頁）」.
 
-use std::io::Read;
-
-use quick_xml::events::Event;
-use quick_xml::Reader;
-
 use super::exam::{self, normalize_line, PageLines};
 use super::{FileType, MAX_EXTRACTED_CHARS};
 use crate::sop::split_paragraphs;
@@ -171,37 +166,13 @@ fn extract_txt(data: &[u8]) -> Extracted {
 
 // ---------------------------------------------------------------- DOCX
 
-/// `word/document.xml` is read up to this many bytes (a zip can inflate without bound).
-const MAX_DOCX_XML_BYTES: u64 = 64 * 1024 * 1024;
-
-fn collapse_ws(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
 fn extract_docx(data: &[u8]) -> Extracted {
-    let Ok(mut archive) = zip::ZipArchive::new(std::io::Cursor::new(data)) else {
-        return Extracted::empty(TextStatus::Failed);
-    };
-    let mut xml = Vec::new();
-    {
-        let Ok(file) = archive.by_name("word/document.xml") else {
-            return Extracted::empty(TextStatus::Failed);
-        };
-        if file
-            .take(MAX_DOCX_XML_BYTES + 1)
-            .read_to_end(&mut xml)
-            .is_err()
-            || xml.len() as u64 > MAX_DOCX_XML_BYTES
-        {
-            return Extracted::empty(TextStatus::Failed);
-        }
-    }
-    match docx_paragraphs(&xml) {
+    match super::docx::paragraphs(data) {
         Some(paragraphs) => Extracted::from_blocks(
             paragraphs
                 .into_iter()
-                .map(|text| Block {
-                    text,
+                .map(|p| Block {
+                    text: p.text,
                     page: None,
                     ..Default::default()
                 })
@@ -210,65 +181,6 @@ fn extract_docx(data: &[u8]) -> Extracted {
         ),
         None => Extracted::empty(TextStatus::Failed),
     }
-}
-
-/// The text of every `w:p` (body paragraphs, table cells, text boxes), in document order.
-/// Tabs and line breaks inside a paragraph become spaces; deleted (tracked) text is skipped.
-fn docx_paragraphs(xml: &[u8]) -> Option<Vec<String>> {
-    let mut reader = Reader::from_reader(xml);
-    let mut buf = Vec::new();
-    let mut out = Vec::new();
-    // Paragraphs can nest (a text box inside a paragraph): keep a stack.
-    let mut stack: Vec<String> = Vec::new();
-    let mut in_text = false;
-    loop {
-        match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(e)) => match e.name().as_ref() {
-                "w:p" => stack.push(String::new()),
-                "w:t" => in_text = true,
-                _ => {}
-            },
-            Ok(Event::Empty(e)) => {
-                if matches!(e.name().as_ref(), "w:tab" | "w:br" | "w:cr") {
-                    if let Some(current) = stack.last_mut() {
-                        current.push(' ');
-                    }
-                }
-            }
-            Ok(Event::End(e)) => match e.name().as_ref() {
-                "w:p" => {
-                    if let Some(text) = stack.pop() {
-                        let text = collapse_ws(&text);
-                        if !text.is_empty() {
-                            out.push(text);
-                        }
-                    }
-                }
-                "w:t" => in_text = false,
-                _ => {}
-            },
-            Ok(Event::Text(t)) if in_text => {
-                if let Some(current) = stack.last_mut() {
-                    current.push_str(&t);
-                }
-            }
-            Ok(Event::GeneralRef(r)) if in_text => {
-                let name: String = r.to_string();
-                let resolved = match r.resolve_char_ref() {
-                    Ok(Some(c)) => Some(c.to_string()),
-                    _ => quick_xml::escape::resolve_xml_entity(&name).map(str::to_string),
-                };
-                if let (Some(current), Some(text)) = (stack.last_mut(), resolved) {
-                    current.push_str(&text);
-                }
-            }
-            Ok(Event::Eof) => break,
-            Ok(_) => {}
-            Err(_) => return None,
-        }
-        buf.clear();
-    }
-    Some(out)
 }
 
 // ---------------------------------------------------------------- PDF
@@ -402,17 +314,7 @@ mod tests {
     }
 
     #[test]
-    fn docx_paragraphs_keep_order_entities_and_skip_deleted_text() {
-        let xml = r#"<?xml version="1.0"?><w:document xmlns:w="x"><w:body>
-            <w:p><w:r><w:t>Tom &amp; Jerry</w:t></w:r><w:r><w:tab/><w:t xml:space="preserve"> ran&#x21;</w:t></w:r></w:p>
-            <w:p></w:p>
-            <w:tbl><w:tr><w:tc><w:p><w:r><w:t>Cell one</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
-            <w:p><w:r><w:t>Line</w:t><w:br/><w:t>two</w:t></w:r><w:del><w:r><w:delText>gone</w:delText></w:r></w:del></w:p>
-        </w:body></w:document>"#;
-        assert_eq!(
-            docx_paragraphs(xml.as_bytes()).unwrap(),
-            ["Tom & Jerry ran!", "Cell one", "Line two"]
-        );
+    fn a_broken_docx_fails() {
         assert_eq!(
             extract(
                 file_type_for_name("a.docx").unwrap(),

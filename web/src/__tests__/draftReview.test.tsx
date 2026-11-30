@@ -109,3 +109,14 @@ it("opens from the home page and reviews the teacher's draft through decisions, 
   expect(await screen.findByText("已記錄：保留原設計（課堂另有圖片。）")).toBeInTheDocument();
   expect(within(screen.getByRole("region", { name: "初稿內容" })).getByText(BEFORE)).toBeInTheDocument();
 });
+
+it("tells the teacher that an uploaded draft is cut by task, a table staying whole", async () => {
+  signIn();
+  mockApi({ ...baseRoutes(), [`GET ${ROOT}`]: [] });
+  renderApp("/");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("link", { name: "我已有初稿，請 Manna 檢核" }));
+  await user.click(screen.getByRole("radio", { name: "上傳 Word／PDF" }));
+  expect(screen.getByLabelText("初稿檔案（.docx 或 .pdf）"))
+    .toHaveAccessibleDescription(/依大題.*分成區塊，表格整張算一塊/);
+});
