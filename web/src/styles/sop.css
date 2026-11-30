@@ -28,7 +28,7 @@
 
 .rail {
   position: sticky;
-  top: calc(var(--banner-h) + var(--top-h) + var(--space-lg));
+  top: calc(var(--sticky-top) + var(--space-lg));
   align-self: start;
 }
 
@@ -481,7 +481,7 @@
 /* 對照教材: slides in from the left and stays beside the step. */
 .material-viewer {
   position: fixed;
-  top: calc(var(--banner-h) + var(--top-h));
+  top: var(--sticky-top);
   bottom: 0;
   left: var(--shell-left);
   z-index: var(--z-raised);
@@ -945,9 +945,58 @@
   .sop-para > input {
     width: 100%;
   }
+}
 
-  .material-viewer {
-    top: calc(var(--banner-h) + var(--top-h));
-    padding-bottom: calc(var(--bottom-nav-h) + var(--space-xl));
-  }
+/* 逐步設計：每一步的 AI 協助與產生設定 */
+.pre-line {
+  white-space: pre-line;
+}
+
+.ws-choice {
+  margin-top: var(--space-md);
+}
+
+.ws-choice .ws-chips {
+  margin-top: var(--space-2xs);
+}
+
+.ws-choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  align-items: center;
+  margin-top: var(--space-sm);
+}
+
+.ws-choice-row input[type="number"] {
+  width: 6rem;
+}
+
+.block-labels {
+  margin: var(--space-xs) 0;
+}
+
+.block-labels summary {
+  cursor: pointer;
+}
+
+.english-proposal {
+  margin-top: var(--space-xs);
+}
+
+.english-proposal .mine-english,
+.english-proposal .proposed-english {
+  margin: var(--space-2xs) 0;
+}
+
+.vocab-level {
+  margin-left: var(--space-2xs);
+}
+
+.worksheet-summary dt {
+  font-weight: var(--weight-strong);
+}
+
+.worksheet-summary dd {
+  margin: 0 0 var(--space-xs);
 }

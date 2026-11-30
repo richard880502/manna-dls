@@ -33,6 +33,8 @@
   --color-accent-wash-2: #d6e2ff;
   --color-accent-rule: #b9ccff;
   --color-focus: #1f5eff;
+  --focus-ring: 3px solid var(--color-focus);
+  --focus-offset: 2px;
 
   /* ---------- colour: Manna's gold (only anything the AI contributed; a thin edge or a small mark) ---------- */
   --color-star: #d4a72c;
@@ -147,7 +149,6 @@
   --top-bar-h: 3.5rem; /* 56: the top bar (narrow screens; the in-class console) */
   --top-h: var(--top-bar-h); /* what sticky things clear at the top: the top bar, when there is one */
   --shell-left: 0rem; /* where the page starts: fixed panels sit right of the sidebar */
-  --bottom-nav-h: 0rem; /* no bottom navigation any more; kept so older rules still compute */
   --container-narrow: 50rem; /* 800: one-column pages (the home, the create flow, the shell's narrow views) */
   --container-prep: 54rem; /* 864: the prep conversation column */
   --container: 65rem; /* 1040: list pages */
@@ -157,6 +158,7 @@
   --gutter: 2.5rem;
   --card-pad: var(--space-lg);
   --banner-h: 0rem;
+  --sticky-top: calc(var(--banner-h) + var(--top-h));
 }
 
 /* Wide screens: the sidebar instead of a top bar, unless a page takes the bar over (the console). */

@@ -392,6 +392,7 @@ export function OrganizerEditor({
         <label>
           <span>圖表類型</span>
           <select
+            className="is-small"
             aria-label={`圖表類型 ${no}`}
             value={org.type}
             disabled={disabled}

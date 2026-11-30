@@ -530,7 +530,7 @@ function Review({ reviewId }: { reviewId: number }) {
                     <li key={item.id}>
                       <div className="head-row">
                         <h3>{item.id}　{item.name}</h3>
-                        <span className="draft-review-rating" data-rating={judgment?.rating}>
+                        <span className={`siop-rating ${judgment ? `is-${judgment.rating}` : "is-none"}`}>
                           {judgment ? RATINGS[judgment.rating] : "AI 不評"}
                         </span>
                       </div>

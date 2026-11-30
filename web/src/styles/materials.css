@@ -380,7 +380,7 @@ mark.anno.is-focused {
 /* ================= the viewer as a side-by-side pane ================= */
 .material-pane {
   position: sticky;
-  top: calc(var(--banner-h) + var(--top-h) + var(--space-md));
+  top: calc(var(--sticky-top) + var(--space-md));
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
@@ -483,7 +483,7 @@ mark.anno.is-focused {
 
 .material-pane.is-full {
   position: fixed;
-  inset: calc(var(--banner-h) + var(--top-h)) 0 0 0;
+  inset: var(--sticky-top) 0 0 0;
   z-index: var(--z-overlay);
   max-width: none;
   max-height: none;
@@ -620,7 +620,7 @@ mark.anno.is-focused {
   /* Not wide enough for two columns: the pane lies over the page like the panel does. */
   .material-pane:not(.is-collapsed) {
     position: fixed;
-    top: calc(var(--banner-h) + var(--top-h));
+    top: var(--sticky-top);
     bottom: 0;
     left: var(--shell-left);
     z-index: var(--z-raised);
