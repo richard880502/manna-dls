@@ -1615,18 +1615,6 @@ async fn the_sop_picks_library_materials_and_keeps_their_paragraphs_apart() {
 
 // ---------------------------------------------------------------- hard delete
 
-async fn wait_job(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..200 {
-        let (s, job) = app.get(&format!("/api/sop-jobs/{id}"), Some(t)).await;
-        assert_eq!(s, StatusCode::OK, "{job}");
-        if job["status"] == "done" {
-            return job;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("job {id} did not finish");
-}
-
 /// How many rows anywhere in the research and content tables still contain `needle`.
 async fn traces(app: &common::TestApp, needle: &str) -> Vec<(String, i64)> {
     let mut found = Vec::new();
@@ -1679,7 +1667,7 @@ async fn deleting_a_material_removes_the_file_the_text_the_notes_and_the_quotes(
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{job}");
-    let job = wait_job(&app, &t, job["id"].as_i64().unwrap()).await;
+    let job = app.wait_sop_job(&t, job["id"].as_i64().unwrap()).await;
     let suggestion = &job["result"]["output"]["paragraphs"][0];
     let quote = suggestion["features"][0]["evidence"]
         .as_str()
@@ -1715,7 +1703,8 @@ async fn deleting_a_material_removes_the_file_the_text_the_notes_and_the_quotes(
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{objectives}");
-    wait_job(&app, &t, objectives["id"].as_i64().unwrap()).await;
+    app.wait_sop_job(&t, objectives["id"].as_i64().unwrap())
+        .await;
     let (hs, he) = span(P3, "However");
     annotate(&app, &t, id, json!({ "paragraph_id": "p3", "start": hs, "end": he, "note": "轉折", "share_with_ai": true })).await;
 

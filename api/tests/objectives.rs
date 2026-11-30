@@ -11,8 +11,6 @@
 #[macro_use]
 mod common;
 
-use std::time::Duration;
-
 use axum::http::StatusCode;
 use manna_api::config::AiProviderKind;
 use serde_json::{json, Value};
@@ -46,34 +44,6 @@ async fn interactions(app: &common::TestApp, module: &str) -> Vec<(i64, i32, Str
     .unwrap()
 }
 
-async fn wait_session(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..800 {
-        let (s, v) = app.get(&format!("/api/prep-sessions/{id}"), Some(t)).await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["running"] == false {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("prep session {id} is still running");
-}
-
-async fn wait_worksheet(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..800 {
-        let (s, v) = app
-            .get(&format!("/api/worksheets/{id}/jobs"), Some(t))
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["running"] == false {
-            let (s, state) = app.get(&format!("/api/worksheets/{id}"), Some(t)).await;
-            assert_eq!(s, StatusCode::OK, "{state}");
-            return state;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("worksheet {id} did not finish generating");
-}
-
 async fn create_worksheet(app: &common::TestApp, t: &str, marker: &str, settings: Value) -> Value {
     let (s, v) = app
         .post(
@@ -95,7 +65,7 @@ async fn generate(app: &common::TestApp, t: &str, id: i64) -> Value {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    wait_worksheet(app, t, id).await
+    app.wait_worksheet(t, id).await
 }
 
 fn objective_ids(state: &Value) -> Vec<String> {
@@ -132,7 +102,7 @@ async fn the_two_objectives_reach_the_worksheet_and_every_prompt() {
         json!({ "content_objective": CONTENT, "language_objective": LANGUAGE })
     );
     let id = session["id"].as_i64().unwrap();
-    let session = wait_session(&app, &t, id).await;
+    let session = app.wait_session(&t, id).await;
     let ws_id = session["turns"][0]["worksheet"]["id"].as_i64().unwrap();
     let (_, ws) = app.get(&format!("/api/worksheets/{ws_id}"), Some(&t)).await;
     assert_eq!(ws["settings"]["content_objective"], CONTENT);
@@ -182,7 +152,7 @@ async fn the_two_objectives_reach_the_worksheet_and_every_prompt() {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED);
-    wait_session(&app, &t, id).await;
+    app.wait_session(&t, id).await;
     let activity = interactions(&app, "prep_activity").await;
     let snap = &activity[0].3;
     assert_eq!(snap["inputs"]["teacher_content_objective"], CONTENT);
@@ -222,7 +192,7 @@ async fn a_new_prompt_version_gets_the_two_fields_under_their_headings() {
         )
         .await;
     assert_eq!(s, StatusCode::CREATED, "{session}");
-    wait_session(&app, &t, session["id"].as_i64().unwrap()).await;
+    app.wait_session(&t, session["id"].as_i64().unwrap()).await;
     let snap = &interactions(&app, "prep_activity").await[0].3;
     let user = snap["prompt"]["user"].as_str().unwrap();
     assert!(
@@ -310,7 +280,7 @@ async fn the_old_single_objective_is_read_as_the_content_objective() {
     .execute(&app.db)
     .await
     .unwrap();
-    let session = wait_session(&app, &t, sid).await;
+    let session = app.wait_session(&t, sid).await;
     assert_eq!(
         session["options"],
         json!({ "content_objective": "能說出主旨" })
@@ -511,7 +481,7 @@ async fn the_full_worksheet_checks_every_objective_and_moves_from_modelling_to_i
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED);
-    let again = wait_worksheet(&app, &t, id).await;
+    let again = app.wait_worksheet(&t, id).await;
     let warmup = again["content"]["blocks"]
         .as_array()
         .unwrap()
@@ -539,7 +509,7 @@ async fn the_full_worksheet_checks_every_objective_and_moves_from_modelling_to_i
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED);
-    let again = wait_worksheet(&app, &t, id).await;
+    let again = app.wait_worksheet(&t, id).await;
     let block = again["content"]["blocks"]
         .as_array()
         .unwrap()

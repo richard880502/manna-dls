@@ -9,7 +9,6 @@
 mod common;
 
 use std::path::PathBuf;
-use std::time::Duration;
 
 use axum::http::StatusCode;
 use common::Part;
@@ -73,32 +72,6 @@ async fn create(app: &common::TestApp, t: &str, body: Value) -> Value {
     v
 }
 
-async fn wait(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..800 {
-        let (s, v) = app.get(&format!("/api/prep-sessions/{id}"), Some(t)).await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["running"] == false {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("prep session {id} is still running");
-}
-
-async fn wait_template(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..400 {
-        let (s, v) = app
-            .get(&format!("/api/worksheet-templates/{id}"), Some(t))
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["status"] != "extracting" {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("template {id} did not finish extracting");
-}
-
 fn last(session: &Value) -> Value {
     session["turns"].as_array().unwrap().last().unwrap().clone()
 }
@@ -155,7 +128,7 @@ async fn a_sample_becomes_a_template_and_the_first_turn_follows_it() {
         json!({ "id": template_id, "title": "L2 Reading Worksheet版型", "status": "extracting" })
     );
 
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let turn = last(&done);
     assert_eq!(turn["status"], "done", "{turn}");
     assert_eq!(turn["error"], Value::Null);
@@ -251,7 +224,7 @@ async fn a_sample_becomes_a_template_and_the_first_turn_follows_it() {
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     assert_eq!(last(&v)["template"], Value::Null);
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     assert_eq!(last(&done)["status"], "done");
     assert_eq!(done["turns"][0]["template"]["id"], template_id);
     assert_eq!(done["next"], json!(["tiered"]));
@@ -263,7 +236,7 @@ async fn a_sample_becomes_a_template_and_the_first_turn_follows_it() {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     assert_eq!(last(&done)["status"], "done", "{done}");
     assert_eq!(last(&done)["template"], Value::Null);
 }
@@ -283,10 +256,7 @@ async fn a_ready_template_of_the_sample_is_reused() {
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     let template_id = v["id"].as_i64().unwrap();
-    assert_eq!(
-        wait_template(&app, &t, template_id).await["status"],
-        "ready"
-    );
+    assert_eq!(app.wait_template(&t, template_id).await["status"], "ready");
     let extractions = count(
         &app,
         "SELECT COUNT(*) FROM ai_interactions WHERE module = 'worksheet_template_outline'",
@@ -314,7 +284,7 @@ async fn a_ready_template_of_the_sample_is_reused() {
     let ws_id = first["worksheet"]["id"]
         .as_i64()
         .expect("worksheet at once");
-    let done = wait(&app, &t, sid(&started)).await;
+    let done = app.wait_session(&t, sid(&started)).await;
     assert_eq!(last(&done)["status"], "done");
 
     // No second template, no second extraction.
@@ -358,7 +328,7 @@ async fn a_ready_template_of_the_sample_is_reused() {
     )
     .await;
     assert_eq!(s2["template"]["id"], template_id);
-    wait(&app, &t, sid(&s2)).await;
+    app.wait_session(&t, sid(&s2)).await;
     assert_eq!(
         count(&app, "SELECT COUNT(*) FROM worksheet_templates").await,
         1
@@ -384,7 +354,7 @@ async fn a_failed_extraction_fails_the_turn_and_try_again_extracts_again() {
     .await;
     let id = sid(&started);
     let template_id = started["template"]["id"].as_i64().unwrap();
-    let failed = wait(&app, &t, id).await;
+    let failed = app.wait_session(&t, id).await;
     let turn = last(&failed);
     assert_eq!(turn["status"], "failed", "{turn}");
     // The turn's error is the template's error.
@@ -427,11 +397,11 @@ async fn a_failed_extraction_fails_the_turn_and_try_again_extracts_again() {
     let again = last(&v);
     assert_eq!(again["template"]["status"], "extracting");
     assert_eq!(again["worksheet"], Value::Null);
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let turn = last(&done);
     assert_eq!(turn["status"], "done", "{turn}");
     assert!(turn["worksheet"]["id"].is_i64());
-    let tpl = wait_template(&app, &t, template_id).await;
+    let tpl = app.wait_template(&t, template_id).await;
     assert_eq!(tpl["status"], "ready");
     assert_eq!(
         count(&app, "SELECT COUNT(*) FROM worksheet_templates").await,
@@ -671,7 +641,7 @@ async fn a_long_worksheet_like_text_is_no_longer_refused() {
     )
     .await;
     assert!(s1["material"]["id"].is_i64());
-    let done = wait(&app, &t, sid(&s1)).await;
+    let done = app.wait_session(&t, sid(&s1)).await;
     let error = last(&done)["error"]
         .as_str()
         .unwrap_or_default()
@@ -684,7 +654,7 @@ async fn a_long_worksheet_like_text_is_no_longer_refused() {
         json!({ "kind": "worksheet", "material": { "title": "Harbor", "text": long_passage() } }),
     )
     .await;
-    let done = wait(&app, &t, sid(&s2)).await;
+    let done = app.wait_session(&t, sid(&s2)).await;
     let error = last(&done)["error"]
         .as_str()
         .unwrap_or_default()

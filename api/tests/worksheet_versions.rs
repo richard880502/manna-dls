@@ -68,27 +68,8 @@ async fn session_with_worksheet(app: &common::TestApp, t: &str) -> i64 {
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
     let ws = ws.expect("the worksheet was made");
-    wait_images(app, t, ws).await;
+    app.wait_images(t, ws).await;
     ws
-}
-
-async fn wait_images(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..800 {
-        let (s, v) = app
-            .get(&format!("/api/worksheets/{id}/images"), Some(t))
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        let open = v["slots"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|s| s["status"] == "queued" || s["status"] == "running");
-        if !open {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("the pictures of worksheet {id} did not finish");
 }
 
 async fn worksheet(app: &common::TestApp, t: &str, id: i64) -> Value {
@@ -189,7 +170,7 @@ async fn versions_are_listed_readable_and_restorable_as_a_new_version() {
     let state = worksheet(&app, &t, ws).await;
     let (block, slot) = first_slot(&state);
     let original_block = block_json(&state, &block);
-    let image_before = current_image(&wait_images(&app, &t, ws).await, &slot);
+    let image_before = current_image(&app.wait_images(&t, ws).await, &slot);
     let first_no = state["version_no"].as_i64().unwrap();
 
     edit_title(&app, &t, ws, &block, "Title two").await;
@@ -291,7 +272,7 @@ async fn versions_are_listed_readable_and_restorable_as_a_new_version() {
     assert!(old.to_string().contains("Title three"));
     // The picture of the version is the current one again.
     assert_eq!(
-        current_image(&wait_images(&app, &t, ws).await, &slot)["image_id"],
+        current_image(&app.wait_images(&t, ws).await, &slot)["image_id"],
         image_before["image_id"]
     );
 

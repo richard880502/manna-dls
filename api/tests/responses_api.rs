@@ -8,7 +8,6 @@
 mod common;
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
@@ -197,18 +196,6 @@ fn use_model(app: &common::TestApp, model: &str, effort: &str) {
     );
 }
 
-async fn wait(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..800 {
-        let (s, v) = app.get(&format!("/api/prep-sessions/{id}"), Some(t)).await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["running"] == false {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("prep session {id} is still running");
-}
-
 /// A session whose first turn made a worksheet (with the fake provider): (session, first block).
 async fn session(app: &common::TestApp, t: &str) -> (i64, String) {
     let text = P.join("\n\n");
@@ -222,7 +209,7 @@ async fn session(app: &common::TestApp, t: &str) -> (i64, String) {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     let id = v["id"].as_i64().unwrap();
-    let done = wait(app, t, id).await;
+    let done = app.wait_session(t, id).await;
     assert_eq!(done["turns"][0]["status"], "done", "{done}");
     let ws = done["turns"][0]["worksheet"]["id"].as_i64().unwrap();
     let (_, w) = app.get(&format!("/api/worksheets/{ws}"), Some(t)).await;
@@ -247,7 +234,7 @@ async fn chat(app: &common::TestApp, t: &str, id: i64, request: &str) -> Value {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = wait(app, t, id).await;
+    let done = app.wait_session(t, id).await;
     done["turns"].as_array().unwrap().last().unwrap().clone()
 }
 

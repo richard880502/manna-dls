@@ -6,8 +6,6 @@
 #[macro_use]
 mod common;
 
-use std::time::Duration;
-
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
@@ -31,7 +29,7 @@ async fn generated(app: &common::TestApp, t: &str) -> (i64, Value) {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let st = wait_jobs(app, t, id).await;
+    let st = app.wait_worksheet(t, id).await;
     // The first activity block gets questions of the teacher's own until it has three.
     let mut content = st["content"].clone();
     let block = content["blocks"]
@@ -61,20 +59,6 @@ async fn generated(app: &common::TestApp, t: &str) -> (i64, Value) {
         .await;
     assert_eq!(s, StatusCode::OK, "{st}");
     (id, st)
-}
-
-async fn wait_jobs(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..600 {
-        let (s, v) = app
-            .get(&format!("/api/worksheets/{id}/jobs"), Some(t))
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["running"] == false {
-            return state(app, t, id).await;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("worksheet {id} did not finish generating");
 }
 
 async fn state(app: &common::TestApp, t: &str, id: i64) -> Value {
@@ -122,21 +106,17 @@ async fn revise(app: &common::TestApp, t: &str, id: i64, block: &str, body: Valu
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     assert_eq!(v["status"], "running");
-    wait_proposal(app, t, id, v["id"].as_i64().unwrap()).await
+    settled_proposal(app, t, id, v["id"].as_i64().unwrap()).await
 }
 
-async fn wait_proposal(app: &common::TestApp, t: &str, id: i64, pid: i64) -> Value {
-    for _ in 0..600 {
-        let (s, v) = app
-            .get(&format!("/api/worksheets/{id}/proposals/{pid}"), Some(t))
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["status"] != "running" {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("proposal {pid} did not finish");
+async fn settled_proposal(app: &common::TestApp, t: &str, id: i64, pid: i64) -> Value {
+    app.poll_until(
+        &format!("/api/worksheets/{id}/proposals/{pid}"),
+        t,
+        |v| v["status"] != "running",
+        "worksheet block proposal",
+    )
+    .await
 }
 
 async fn users_of(app: &common::TestApp, module: &str) -> Vec<String> {
@@ -934,7 +914,7 @@ async fn notes_and_proposals_belong_to_their_teacher_and_requests_are_checked() 
         .await;
     assert_eq!(s, StatusCode::CONFLICT, "still running");
     assert_eq!(
-        wait_proposal(&app, &t, id, slow["id"].as_i64().unwrap()).await["status"],
+        settled_proposal(&app, &t, id, slow["id"].as_i64().unwrap()).await["status"],
         "proposed"
     );
 
@@ -1049,7 +1029,7 @@ async fn open_notes_for_ai_reach_a_new_generation_of_the_worksheet() {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let st = wait_jobs(&app, &t, id).await;
+    let st = app.wait_worksheet(&t, id).await;
     let users = users_of(&app, "worksheet_tasks").await;
     let last = users.last().unwrap();
     assert!(last.contains("多一點推論題"), "{last}");

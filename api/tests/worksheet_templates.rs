@@ -9,7 +9,6 @@
 mod common;
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use axum::http::StatusCode;
 use common::Part;
@@ -54,20 +53,6 @@ async fn paste(app: &common::TestApp, t: &str, title: &str, text: &str) -> i64 {
     v["id"].as_i64().unwrap()
 }
 
-async fn wait_template(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..400 {
-        let (s, v) = app
-            .get(&format!("/api/worksheet-templates/{id}"), Some(t))
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["status"] != "extracting" {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("template {id} did not finish extracting");
-}
-
 async fn extract(app: &common::TestApp, t: &str, material_id: i64) -> Value {
     let (s, v) = app
         .post(
@@ -78,7 +63,7 @@ async fn extract(app: &common::TestApp, t: &str, material_id: i64) -> Value {
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     assert_eq!(v["status"], "extracting");
-    wait_template(app, t, v["id"].as_i64().unwrap()).await
+    app.wait_template(t, v["id"].as_i64().unwrap()).await
 }
 
 async fn ready_template(app: &common::TestApp, t: &str) -> Value {
@@ -115,22 +100,6 @@ async fn put_content(app: &common::TestApp, t: &str, id: i64, c: Value) -> (Stat
     .await
 }
 
-async fn wait_worksheet(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..800 {
-        let (s, v) = app
-            .get(&format!("/api/worksheets/{id}/jobs"), Some(t))
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["running"] == false {
-            let (s, state) = app.get(&format!("/api/worksheets/{id}"), Some(t)).await;
-            assert_eq!(s, StatusCode::OK, "{state}");
-            return state;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("worksheet {id} did not finish generating");
-}
-
 async fn generate(app: &common::TestApp, t: &str, id: i64) -> Value {
     let (s, v) = app
         .post(
@@ -140,7 +109,7 @@ async fn generate(app: &common::TestApp, t: &str, id: i64) -> Value {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    wait_worksheet(app, t, id).await
+    app.wait_worksheet(t, id).await
 }
 
 fn blocks(state: &Value) -> Vec<Value> {
@@ -180,7 +149,7 @@ async fn extraction_makes_a_template_the_teacher_can_edit() {
         json!({ "id": m, "title": "L2 Reading Worksheet" })
     );
     let id = started["id"].as_i64().unwrap();
-    let v = wait_template(&app, &t, id).await;
+    let v = app.wait_template(&t, id).await;
     assert_eq!(v["status"], "ready", "{v}");
     assert_eq!(v["error"], Value::Null);
     assert_eq!(v["title"], "L2 Reading Worksheet版型");
@@ -352,7 +321,7 @@ async fn extraction_retries_once_and_a_failed_one_can_be_retried() {
         (v["status"].as_str(), v["error"].clone()),
         (Some("extracting"), Value::Null)
     );
-    let v = wait_template(&app, &t, id).await;
+    let v = app.wait_template(&t, id).await;
     assert_eq!(v["status"], "ready", "{v}");
     assert_eq!(v["title"], "壞掉的");
     assert_eq!(v["version_no"], 1);
@@ -1332,7 +1301,7 @@ async fn a_template_block_is_regenerated_on_its_own() {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let after = wait_worksheet(&app, &t, ws_id).await;
+    let after = app.wait_worksheet(&t, ws_id).await;
     let jobs = after["jobs"].as_array().unwrap();
     assert_eq!(jobs.len(), 1);
     assert_eq!(
@@ -1430,7 +1399,7 @@ async fn the_template_cannot_change_while_generating() {
         )
         .await;
     assert_eq!(s, StatusCode::CONFLICT, "{v}");
-    let state = wait_worksheet(&app, &t, ws_id).await;
+    let state = app.wait_worksheet(&t, ws_id).await;
     assert_eq!(blocks(&state).len(), 1);
     assert_eq!(state["template"]["id"], id);
 }

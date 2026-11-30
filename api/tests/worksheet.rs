@@ -5,8 +5,6 @@
 #[macro_use]
 mod common;
 
-use std::time::Duration;
-
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
@@ -64,22 +62,6 @@ async fn put_settings(
     .await
 }
 
-async fn wait(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..600 {
-        let (s, v) = app
-            .get(&format!("/api/worksheets/{id}/jobs"), Some(t))
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["running"] == false {
-            let (s, state) = app.get(&format!("/api/worksheets/{id}"), Some(t)).await;
-            assert_eq!(s, StatusCode::OK, "{state}");
-            return state;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("worksheet {id} did not finish generating");
-}
-
 async fn generate(app: &common::TestApp, t: &str, id: i64) -> Value {
     let (s, v) = app
         .post(
@@ -89,7 +71,7 @@ async fn generate(app: &common::TestApp, t: &str, id: i64) -> Value {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    wait(app, t, id).await
+    app.wait_worksheet(t, id).await
 }
 
 async fn sheet(app: &common::TestApp, t: &str, id: i64, level: &str, audience: &str) -> Value {
@@ -978,7 +960,7 @@ async fn a_regeneration_that_cannot_be_saved_leaves_no_undo_step() {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let state = wait(&app, &t, id).await;
+    let state = app.wait_worksheet(&t, id).await;
     assert_eq!(blocks(&state)[2], before, "nothing was saved");
     assert_eq!(state["versions_count"], versions_before);
     assert_eq!(state["undoable"], json!([]), "{state}");
@@ -1014,7 +996,7 @@ async fn one_block_regenerates_and_undo_brings_back_the_previous_version() {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let state = wait(&app, &t, id).await;
+    let state = app.wait_worksheet(&t, id).await;
     let after = blocks(&state)[2].clone();
     assert_eq!(after["id"], before["id"]);
     assert_eq!(after["paragraph_ids"], before["paragraph_ids"]);

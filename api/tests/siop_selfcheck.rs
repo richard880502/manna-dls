@@ -40,18 +40,6 @@ async fn create(app: &common::TestApp, t: &str, kind: &str, marker: &str) -> Val
     v
 }
 
-async fn wait(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..1200 {
-        let (s, v) = app.get(&format!("/api/prep-sessions/{id}"), Some(t)).await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["running"] == false {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("prep session {id} is still running");
-}
-
 fn last(session: &Value) -> Value {
     session["turns"].as_array().unwrap().last().unwrap().clone()
 }
@@ -112,7 +100,7 @@ async fn an_activity_plan_is_checked_on_the_page_only() {
     if last(&session)["status"] != "done" {
         assert_eq!(last(&session)["siop_check"], Value::Null);
     }
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let turn = last(&done);
     assert_eq!(turn["status"], "done", "{turn}");
     // The check opened with the turn's closing: the page never sees the output without it.
@@ -213,7 +201,7 @@ async fn worksheets_and_kits_are_checked_with_their_version() {
     let t = app.teacher("T-SIOP-2", "general").await;
     let session = create(&app, &t, "comprehension", "").await;
     let id = session["id"].as_i64().unwrap();
-    let turn = last(&wait(&app, &t, id).await);
+    let turn = last(&app.wait_session(&t, id).await);
     assert_eq!(turn["status"], "done", "{turn}");
     let turn_id = turn["id"].as_i64().unwrap();
     let check = settled(&app, &t, id, turn_id).await;
@@ -238,7 +226,7 @@ async fn worksheets_and_kits_are_checked_with_their_version() {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let kit = last(&wait(&app, &t, id).await);
+    let kit = last(&app.wait_session(&t, id).await);
     assert_eq!(kit["status"], "done", "{kit}");
     let kit_id = kit["id"].as_i64().unwrap();
     let check = settled(&app, &t, id, kit_id).await;
@@ -268,7 +256,7 @@ async fn worksheets_and_kits_are_checked_with_their_version() {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED);
-    let resources = last(&wait(&app, &t, id).await);
+    let resources = last(&app.wait_session(&t, id).await);
     assert!(resources.get("siop_check").is_none(), "{resources}");
     let rid = resources["id"].as_i64().unwrap();
     let (s, _) = app.get(&check_path(id, rid), Some(&t)).await;
@@ -286,7 +274,7 @@ async fn a_check_that_fails_leaves_the_output_and_runs_again() {
     // The first check of the turn times out.
     let session = create(&app, &t, "activity", "FAKE_SIOP_FAIL_FIRST").await;
     let id = session["id"].as_i64().unwrap();
-    let turn = last(&wait(&app, &t, id).await);
+    let turn = last(&app.wait_session(&t, id).await);
     assert_eq!(turn["status"], "done", "the output is usable: {turn}");
     assert!(turn["result"]["steps"].is_array());
     let turn_id = turn["id"].as_i64().unwrap();
@@ -387,7 +375,9 @@ async fn a_check_is_retried_once_and_can_fail_honestly() {
     // The first call leaves out the last item: the retry is asked for it.
     let session = create(&app, &t, "activity", "FAKE_SIOP_PARTIAL_ONCE").await;
     let id = session["id"].as_i64().unwrap();
-    let turn_id = last(&wait(&app, &t, id).await)["id"].as_i64().unwrap();
+    let turn_id = last(&app.wait_session(&t, id).await)["id"]
+        .as_i64()
+        .unwrap();
     let check = settled(&app, &t, id, turn_id).await;
     assert_eq!(check["status"], "done", "{check}");
     assert_eq!(item(&check, "30")["rating"], "met");
@@ -401,7 +391,7 @@ async fn a_check_is_retried_once_and_can_fail_honestly() {
     // Nothing usable in either call: the check fails, the output stays.
     let session = create(&app, &t, "activity", "FAKE_SIOP_BLOCK").await;
     let id = session["id"].as_i64().unwrap();
-    let turn = last(&wait(&app, &t, id).await);
+    let turn = last(&app.wait_session(&t, id).await);
     assert_eq!(turn["status"], "done");
     let check = settled(&app, &t, id, turn["id"].as_i64().unwrap()).await;
     assert_eq!(check["status"], "failed");
@@ -413,7 +403,7 @@ async fn a_check_is_retried_once_and_can_fail_honestly() {
     // A turn that failed has no output to check.
     let session = create(&app, &t, "activity", "FAKE_BLOCK").await;
     let id = session["id"].as_i64().unwrap();
-    let turn = last(&wait(&app, &t, id).await);
+    let turn = last(&app.wait_session(&t, id).await);
     assert_eq!(turn["status"], "failed");
     assert_eq!(turn["siop_check"], Value::Null);
     let (s, v) = app
@@ -436,7 +426,7 @@ async fn a_turn_made_before_the_check_can_be_checked_on_request() {
     let t = app.teacher("T-SIOP-6", "general").await;
     let session = create(&app, &t, "activity", "").await;
     let id = session["id"].as_i64().unwrap();
-    let turn = last(&wait(&app, &t, id).await);
+    let turn = last(&app.wait_session(&t, id).await);
     let turn_id = turn["id"].as_i64().unwrap();
     settled(&app, &t, id, turn_id).await;
     // As if the turn had been made before the check existed, with a plan of version 3.

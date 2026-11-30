@@ -67,27 +67,8 @@ async fn session_with_worksheet(app: &common::TestApp, t: &str) -> i64 {
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
     let ws = ws.expect("the worksheet was made");
-    wait_images(app, t, ws).await;
+    app.wait_images(t, ws).await;
     ws
-}
-
-async fn wait_images(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..800 {
-        let (s, v) = app
-            .get(&format!("/api/worksheets/{id}/images"), Some(t))
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        let open = v["slots"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|s| s["status"] == "queued" || s["status"] == "running");
-        if !open {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("the pictures of worksheet {id} did not finish");
 }
 
 async fn worksheet(app: &common::TestApp, t: &str, id: i64) -> Value {

@@ -46,18 +46,6 @@ impl Drop for TempDir {
     }
 }
 
-async fn wait(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..800 {
-        let (s, v) = app.get(&format!("/api/prep-sessions/{id}"), Some(t)).await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["running"] == false {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("prep session {id} is still running");
-}
-
 /// A session whose first turn made a worksheet: (session id, worksheet id).
 async fn session(app: &common::TestApp, t: &str) -> (i64, i64) {
     let text = format!("{}\n\n{}\n\n{}\n\n{}", P[0], P[1], P[2], P[3]);
@@ -71,7 +59,7 @@ async fn session(app: &common::TestApp, t: &str) -> (i64, i64) {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     let id = v["id"].as_i64().unwrap();
-    let done = wait(app, t, id).await;
+    let done = app.wait_session(t, id).await;
     assert_eq!(done["turns"][0]["status"], "done");
     let ws = done["turns"][0]["worksheet"]["id"].as_i64().unwrap();
     // The pictures the fake model asked for are drawn (or skipped) before the tests go on.
@@ -105,7 +93,7 @@ async fn chat_raw(app: &common::TestApp, t: &str, id: i64, request: &str) -> (St
 async fn chat(app: &common::TestApp, t: &str, id: i64, request: &str) -> Value {
     let (s, v) = chat_raw(app, t, id, request).await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = wait(app, t, id).await;
+    let done = app.wait_session(t, id).await;
     done["turns"].as_array().unwrap().last().unwrap().clone()
 }
 
@@ -189,7 +177,7 @@ async fn typed_words_alone_on_the_home_page_start_a_chat_that_answers() {
     assert_eq!(s, StatusCode::CREATED, "{v}");
     assert_eq!(v["material"], Value::Null);
     let id = v["id"].as_i64().unwrap();
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let turn = &done["turns"][0];
     assert_eq!(turn["kind"], "chat");
     assert_eq!(turn["status"], "done", "{turn}");
@@ -612,7 +600,7 @@ async fn a_worksheet_changed_during_the_turn_fails_the_turn_and_applies_nothing(
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let turn = done["turns"].as_array().unwrap().last().unwrap().clone();
     assert_eq!(turn["status"], "failed", "{turn}");
     assert!(turn["error"].as_str().unwrap().contains("被改過"));
@@ -771,7 +759,7 @@ async fn ask_and_revise_cannot_be_made_any_more_but_old_turns_still_load() {
         v["turns"].as_array().unwrap().last().unwrap()["kind"],
         "chat"
     );
-    wait(&app, &t, id).await;
+    app.wait_session(&t, id).await;
     // An old ask and revise turn are shown as they were.
     sqlx::query(
         "INSERT INTO prep_turns (session_id, seq, kind, request, status, result, finished_at)
@@ -822,7 +810,7 @@ async fn the_target_worksheet_must_be_the_sessions_own() {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     assert_eq!(
         done["turns"].as_array().unwrap().last().unwrap()["result"]["tool_calls"],
         1

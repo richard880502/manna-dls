@@ -6,8 +6,6 @@
 #[macro_use]
 mod common;
 
-use std::time::Duration;
-
 use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
 
@@ -66,18 +64,6 @@ async fn pasted(app: &common::TestApp, t: &str, kind: &str, marker: &str) -> Val
     .await
 }
 
-async fn wait(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..800 {
-        let (s, v) = app.get(&format!("/api/prep-sessions/{id}"), Some(t)).await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["running"] == false {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("prep session {id} is still running");
-}
-
 async fn post_turn(app: &common::TestApp, t: &str, id: i64, body: Value) -> (StatusCode, Value) {
     app.post(&format!("/api/prep-sessions/{id}/turns"), Some(t), body)
         .await
@@ -132,7 +118,7 @@ async fn a_worksheet_turn_makes_an_ordinary_worksheet_and_waits_for_it() {
         .as_i64()
         .expect("worksheet set at once");
 
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let turn = last(&done);
     assert_eq!(turn["status"], "done", "{turn}");
     assert_eq!(turn["error"], Value::Null);
@@ -208,7 +194,7 @@ async fn an_assessment_has_its_own_title_and_settings() {
     let t = app.teacher("T-PREP-2", "general").await;
     let session = pasted(&app, &t, "assessment", "").await;
     let ws_id = last(&session)["worksheet"]["id"].as_i64().unwrap();
-    let done = wait(&app, &t, sid(&session)).await;
+    let done = app.wait_session(&t, sid(&session)).await;
     assert_eq!(last(&done)["status"], "done");
     assert_eq!(
         last(&done)["worksheet"]["title"],
@@ -257,7 +243,7 @@ async fn a_long_material_is_not_refused_and_nothing_is_dropped() {
     .await;
     assert_eq!(session["material_paragraphs"], 45);
     assert_eq!(session["material_selected"], Value::Null);
-    let done = wait(&app, &t, sid(&session)).await;
+    let done = app.wait_session(&t, sid(&session)).await;
     let turn = last(&done);
     assert!(
         !turn["error"]
@@ -313,7 +299,7 @@ async fn only_the_selected_paragraphs_are_used_and_the_material_is_unchanged() {
     .await;
     assert_eq!(session["material_paragraphs"], 45);
     assert_eq!(session["material_selected"], 3);
-    let done = wait(&app, &t, sid(&session)).await;
+    let done = app.wait_session(&t, sid(&session)).await;
     let ws_id = last(&done)["worksheet"]["id"].as_i64().unwrap();
     let (_, ws) = app.get(&format!("/api/worksheets/{ws_id}"), Some(&t)).await;
     let got: Vec<&str> = ws["material"]["paragraphs"]
@@ -386,7 +372,7 @@ async fn an_unknown_selection_is_refused_and_a_patch_keeps_the_stored_one() {
     assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
     let session = pasted(&app, &t, "worksheet", "").await;
     let id = sid(&session);
-    let _ = wait(&app, &t, id).await;
+    let _ = app.wait_session(&t, id).await;
     let path = format!("/api/prep-sessions/{id}/material-selection");
     let (s, v) = app
         .put(&path, Some(&t), json!({ "paragraph_ids": ["p1", "p2"] }))
@@ -417,7 +403,7 @@ async fn an_activity_plan_is_checked_and_feeds_the_warm_up() {
     let id = sid(&session);
     assert_eq!(last(&session)["status"], "running");
     assert_eq!(last(&session)["request"], "規劃教學活動");
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let turn = last(&done);
     assert_eq!(turn["status"], "done", "{turn}");
     assert!(turn["interaction_id"].is_i64());
@@ -549,7 +535,7 @@ async fn an_activity_plan_is_checked_and_feeds_the_warm_up() {
             "選項三：小遊戲：用三個關鍵字讓學生猜課文內容。",
         ])
     );
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     assert_eq!(last(&done)["status"], "done");
     assert_eq!(done["next"], json!(["tiered"]));
 
@@ -602,7 +588,7 @@ async fn an_activity_plan_is_checked_and_feeds_the_warm_up() {
     )
     .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{started}");
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let differentiated = last(&done);
     assert_eq!(differentiated["status"], "done", "{differentiated}");
     let created_id = differentiated["worksheet"]["id"].as_i64().unwrap();
@@ -629,7 +615,7 @@ async fn an_activity_is_retried_once_and_fails_honestly() {
     let app = test_app!();
     let t = app.teacher("T-PREP-5", "general").await;
     let once = pasted(&app, &t, "activity", "FAKE_BLOCK_ONCE").await;
-    let done = wait(&app, &t, sid(&once)).await;
+    let done = app.wait_session(&t, sid(&once)).await;
     assert_eq!(last(&done)["status"], "done", "{done}");
     let rows = interactions(&app, "prep_activity").await;
     assert_eq!(rows.len(), 2);
@@ -650,7 +636,7 @@ async fn an_activity_is_retried_once_and_fails_honestly() {
         .ends_with(note));
 
     let blocked = pasted(&app, &t, "activity", "FAKE_BLOCK").await;
-    let done = wait(&app, &t, sid(&blocked)).await;
+    let done = app.wait_session(&t, sid(&blocked)).await;
     let turn = last(&done);
     assert_eq!(turn["status"], "failed");
     assert!(
@@ -662,9 +648,12 @@ async fn an_activity_is_retried_once_and_fails_honestly() {
     assert_eq!(done["next"], json!([]));
 
     let runaway = pasted(&app, &t, "activity", "FAKE_RUNAWAY").await;
-    assert_eq!(last(&wait(&app, &t, sid(&runaway)).await)["status"], "done");
+    assert_eq!(
+        last(&app.wait_session(&t, sid(&runaway)).await)["status"],
+        "done"
+    );
     let timeout = pasted(&app, &t, "activity", "FAKE_TIMEOUT").await;
-    let turn = last(&wait(&app, &t, sid(&timeout)).await);
+    let turn = last(&app.wait_session(&t, sid(&timeout)).await);
     assert_eq!(turn["status"], "failed");
     assert!(turn["error"].as_str().unwrap().contains("AI 目前沒有回應"));
 }
@@ -685,7 +674,7 @@ async fn a_missing_goal_group_is_asked_for_again() {
     let t = app.teacher("T-PREP-5G", "general").await;
     // The first call has no 語言目標: the retry is asked for them and has both groups.
     let once = pasted(&app, &t, "activity", "FAKE_PREP_ONE_GROUP_ONCE").await;
-    let turn = last(&wait(&app, &t, sid(&once)).await);
+    let turn = last(&app.wait_session(&t, sid(&once)).await);
     assert_eq!(turn["status"], "done", "{turn}");
     assert_eq!(
         goal_kinds(&turn),
@@ -700,7 +689,7 @@ async fn a_missing_goal_group_is_asked_for_again() {
 
     // Never any 語言目標: the retry's plan is still shown, with its 內容目標 only.
     let always = pasted(&app, &t, "activity", "FAKE_PREP_ONE_GROUP").await;
-    let turn = last(&wait(&app, &t, sid(&always)).await);
+    let turn = last(&app.wait_session(&t, sid(&always)).await);
     assert_eq!(turn["status"], "done", "{turn}");
     assert_eq!(goal_kinds(&turn), ["content", "content"]);
     let rows = interactions(&app, "prep_activity").await;
@@ -716,7 +705,7 @@ async fn a_lesson_without_groupings_or_skills_is_asked_for_again() {
     // The first call has the whole class only, and reading only: the retry is asked for at
     // least two groupings and all four skills, and has them.
     let once = pasted(&app, &t, "activity", "FAKE_PREP_FLAT_ONCE").await;
-    let turn = last(&wait(&app, &t, sid(&once)).await);
+    let turn = last(&app.wait_session(&t, sid(&once)).await);
     assert_eq!(turn["status"], "done", "{turn}");
     let groupings: Vec<&str> = turn["result"]["steps"]
         .as_array()
@@ -735,7 +724,7 @@ async fn a_lesson_without_groupings_or_skills_is_asked_for_again() {
 
     // Never: the retry's plan is still shown as it is.
     let always = pasted(&app, &t, "activity", "FAKE_PREP_FLAT").await;
-    let turn = last(&wait(&app, &t, sid(&always)).await);
+    let turn = last(&app.wait_session(&t, sid(&always)).await);
     assert_eq!(turn["status"], "done", "{turn}");
     assert!(turn["result"]["steps"]
         .as_array()
@@ -777,7 +766,7 @@ async fn resources_list_curriculum_and_own_materials_without_a_model() {
         assert_eq!(s, StatusCode::OK, "{v}");
     }
     let session = pasted(&app, &t, "resources", "").await;
-    let done = wait(&app, &t, sid(&session)).await;
+    let done = app.wait_session(&t, sid(&session)).await;
     let turn = last(&done);
     assert_eq!(turn["status"], "done", "{turn}");
     assert_eq!(turn["interaction_id"], Value::Null);
@@ -810,7 +799,7 @@ async fn resources_list_curriculum_and_own_materials_without_a_model() {
     .await;
     assert_eq!(topic["title"], "量子力學");
     assert_eq!(topic["material"], Value::Null);
-    let done = wait(&app, &t, sid(&topic)).await;
+    let done = app.wait_session(&t, sid(&topic)).await;
     let r = &last(&done)["result"];
     assert_eq!(r["curriculum"], json!([]));
     assert_eq!(r["materials"], json!([]));
@@ -843,7 +832,7 @@ async fn a_question_gets_a_plain_answer_with_the_conversation_so_far() {
             .collect::<String>()
             + "…"
     );
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let turn = last(&done);
     assert_eq!(turn["status"], "done", "{turn}");
     let answer = turn["result"]["answer"].as_str().unwrap();
@@ -867,7 +856,7 @@ async fn a_question_gets_a_plain_answer_with_the_conversation_so_far() {
     .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     assert_eq!(last(&v)["kind"], "ask");
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let answer = last(&done)["result"]["answer"]
         .as_str()
         .unwrap()
@@ -885,7 +874,7 @@ async fn a_question_gets_a_plain_answer_with_the_conversation_so_far() {
                 "material": { "title": "U", "text": passage("") } }),
     )
     .await;
-    let turn = last(&wait(&app, &t, sid(&with)).await);
+    let turn = last(&app.wait_session(&t, sid(&with)).await);
     assert_eq!(turn["status"], "failed", "{turn}");
     let rows = interactions(&app, "prep_ask").await;
     assert_eq!(rows.len(), 4, "tried twice");
@@ -898,7 +887,7 @@ async fn worksheet_session(app: &common::TestApp, t: &str) -> (i64, i64, Value) 
     let session = pasted(app, t, "worksheet", "").await;
     let id = sid(&session);
     let ws_id = last(&session)["worksheet"]["id"].as_i64().unwrap();
-    let done = wait(app, t, id).await;
+    let done = app.wait_session(t, id).await;
     assert_eq!(last(&done)["status"], "done");
     (id, ws_id, done)
 }
@@ -929,7 +918,7 @@ async fn the_bottom_bar_revises_the_worksheet_in_one_version() {
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     assert_eq!(last(&v)["kind"], "revise");
     assert_eq!(last(&v)["request"], "第一題改難一點");
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let turn_v = last(&done);
     assert_eq!(turn_v["status"], "done", "{turn_v}");
     let result = &turn_v["result"];
@@ -1006,7 +995,7 @@ async fn a_revision_that_fails_its_checks_changes_nothing() {
     )
     .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let turn_v = last(&done);
     assert_eq!(turn_v["status"], "done", "{turn_v}");
     let result = &turn_v["result"];
@@ -1054,7 +1043,7 @@ async fn a_revision_sees_the_conversation_as_far_as_an_ask_does() {
     )
     .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     assert_eq!(last(&done)["status"], "done");
 
     // 改學習單 refers to what was just discussed: the model got the earlier answer.
@@ -1066,7 +1055,7 @@ async fn a_revision_sees_the_conversation_as_far_as_an_ask_does() {
     )
     .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let turn = last(&done);
     assert_eq!(turn["status"], "done", "{turn}");
     let reply = turn["result"]["reply"].as_str().unwrap();
@@ -1084,7 +1073,7 @@ async fn a_revision_sees_the_conversation_as_far_as_an_ask_does() {
     for q in ["再問一個", "再問兩個", "再問三個"] {
         let (s, v) = post_turn(&app, &t, id, json!({ "kind": "ask", "request": q })).await;
         assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-        wait(&app, &t, id).await;
+        app.wait_session(&t, id).await;
     }
     let (s, _) = post_turn(
         &app,
@@ -1094,7 +1083,7 @@ async fn a_revision_sees_the_conversation_as_far_as_an_ask_does() {
     )
     .await;
     assert_eq!(s, StatusCode::ACCEPTED);
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let reply = last(&done)["result"]["reply"].as_str().unwrap().to_string();
     assert!(reply.starts_with("參考了 3 則先前的對話"), "{reply}");
     let _ = ws_id;
@@ -1116,7 +1105,7 @@ async fn a_revision_can_place_a_table_organiser_with_headings_and_row_labels() {
     )
     .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let turn = last(&done);
     assert_eq!(turn["status"], "done", "{turn}");
     assert_eq!(turn["result"]["changed_block_ids"], json!([block_id]));
@@ -1150,7 +1139,7 @@ async fn a_revised_table_is_checked_like_a_generated_one() {
     )
     .await;
     assert_eq!(s, StatusCode::ACCEPTED);
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     assert_eq!(last(&done)["status"], "done", "{}", last(&done));
     assert_eq!(interactions(&app, "prep_revise").await.len(), 1);
     let block = first_block_with_items(&app, &t, ws_id).await;
@@ -1170,7 +1159,7 @@ async fn a_revised_table_is_checked_like_a_generated_one() {
     )
     .await;
     assert_eq!(s, StatusCode::ACCEPTED);
-    let done = wait(&app, &t, id2).await;
+    let done = app.wait_session(&t, id2).await;
     let result = &last(&done)["result"];
     assert_eq!(result["changed_block_ids"], json!([]), "{result}");
     assert!(result["reply"].as_str().unwrap().contains("沒有改成"));
@@ -1269,7 +1258,7 @@ async fn needs_rules_are_enforced() {
     // Turns of a topic-only session.
     let topic = create(&app, &t, json!({ "kind": "resources", "topic": "trust" })).await;
     let id = sid(&topic);
-    wait(&app, &t, id).await;
+    app.wait_session(&t, id).await;
     for kind in [
         "worksheet",
         "activity",
@@ -1322,7 +1311,7 @@ async fn one_turn_runs_at_a_time() {
     .await;
     assert_eq!(s, StatusCode::CONFLICT, "{v}");
     assert!(v["error"]["message"].as_str().unwrap().contains("還在處理"));
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     assert_eq!(done["turns"].as_array().unwrap().len(), 1);
 
     // A worksheet still generating cannot be revised.
@@ -1344,7 +1333,7 @@ async fn a_turn_that_outlived_a_restart_fails_on_the_next_read() {
     let t = app.teacher("T-PREP-12", "general").await;
     let session = create(&app, &t, json!({ "kind": "resources", "topic": "trust" })).await;
     let id = sid(&session);
-    wait(&app, &t, id).await;
+    app.wait_session(&t, id).await;
     // A turn left running by a server that died.
     sqlx::query(
         "INSERT INTO prep_turns (session_id, seq, kind, request, status, created_at)
@@ -1370,7 +1359,7 @@ async fn sessions_belong_to_their_teacher() {
     let other = app.teacher("T-PREP-14", "general").await;
     let session = create(&app, &t, json!({ "kind": "resources", "topic": "trust" })).await;
     let id = sid(&session);
-    wait(&app, &t, id).await;
+    app.wait_session(&t, id).await;
     let path = format!("/api/prep-sessions/{id}");
     let (s, _) = app.get(&path, Some(&other)).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
@@ -1435,9 +1424,9 @@ async fn patch_changes_the_context_and_the_list_is_newest_first() {
     )
     .await;
     assert_eq!(a["class"], json!({ "id": class_id, "name": "二年三班" }));
-    wait(&app, &t, sid(&a)).await;
+    app.wait_session(&t, sid(&a)).await;
     let b = create(&app, &t, json!({ "kind": "resources", "topic": "rain" })).await;
-    wait(&app, &t, sid(&b)).await;
+    app.wait_session(&t, sid(&b)).await;
     let (_, list) = app.get("/api/prep-sessions", Some(&t)).await;
     let ids: Vec<i64> = list["sessions"]
         .as_array()

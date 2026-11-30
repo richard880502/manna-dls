@@ -60,22 +60,6 @@ async fn made(app: &common::TestApp, t: &str, marker: &str, settings: Value, req
     v["id"].as_i64().unwrap()
 }
 
-async fn wait(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..800 {
-        let (s, v) = app
-            .get(&format!("/api/worksheets/{id}/jobs"), Some(t))
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["running"] == false {
-            let (s, state) = app.get(&format!("/api/worksheets/{id}"), Some(t)).await;
-            assert_eq!(s, StatusCode::OK, "{state}");
-            return state;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("worksheet {id} did not finish generating");
-}
-
 async fn generate(app: &common::TestApp, t: &str, id: i64) -> Value {
     let (s, v) = app
         .post(
@@ -85,7 +69,7 @@ async fn generate(app: &common::TestApp, t: &str, id: i64) -> Value {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    wait(app, t, id).await
+    app.wait_worksheet(t, id).await
 }
 
 async fn sheet(app: &common::TestApp, t: &str, id: i64, level: &str, audience: &str) -> Value {
@@ -1020,7 +1004,7 @@ async fn one_levels_block_is_regenerated_and_undone() {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let after = wait(&app, &t, id).await;
+    let after = app.wait_worksheet(&t, id).await;
     let jobs = after["jobs"].as_array().unwrap();
     assert_eq!(
         jobs.iter()
@@ -1420,7 +1404,7 @@ async fn the_full_worksheet_still_works_and_labels_its_items() {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED);
-    let after = wait(&app, &t, id).await;
+    let after = app.wait_worksheet(&t, id).await;
     let steps: Vec<&str> = after["jobs"]
         .as_array()
         .unwrap()

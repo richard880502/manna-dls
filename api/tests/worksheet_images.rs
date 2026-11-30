@@ -81,22 +81,6 @@ async fn direct(app: &common::TestApp, t: &str, text: &str) -> i64 {
     v["id"].as_i64().unwrap()
 }
 
-async fn wait_jobs(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..800 {
-        let (s, v) = app
-            .get(&format!("/api/worksheets/{id}/jobs"), Some(t))
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["running"] == false {
-            let (s, state) = app.get(&format!("/api/worksheets/{id}"), Some(t)).await;
-            assert_eq!(s, StatusCode::OK, "{state}");
-            return state;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("worksheet {id} did not finish generating");
-}
-
 async fn generate(app: &common::TestApp, t: &str, id: i64) -> Value {
     let (s, v) = app
         .post(
@@ -106,29 +90,10 @@ async fn generate(app: &common::TestApp, t: &str, id: i64) -> Value {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    wait_jobs(app, t, id).await
+    app.wait_worksheet(t, id).await
 }
 
 /// The pictures once none is queued or running any more.
-async fn wait_images(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..800 {
-        let (s, v) = app
-            .get(&format!("/api/worksheets/{id}/images"), Some(t))
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        let open = v["slots"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|s| s["status"] == "queued" || s["status"] == "running");
-        if !open {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("the pictures of worksheet {id} did not finish");
-}
-
 /// Once no picture job of `state` holds a row any more. A job writes its row's final status and
 /// lets go of the row only after logging it, so a row [`wait_images`] already saw closed can
 /// still count as held for a moment, and [`images::expire_stale`] leaves a held row open.
@@ -273,7 +238,7 @@ async fn a_generated_worksheet_gets_its_pictures_in_the_background() {
     assert_eq!(state["images"]["enabled"], true);
     assert_eq!(state["images"]["regenerations_left"], 10);
 
-    let images = wait_images(&app, &t, id).await;
+    let images = app.wait_images(&t, id).await;
     let done = slot(&images, &first_id);
     assert_eq!(done["status"], "done", "{images}");
     assert_eq!(done["source"], "generated");
@@ -482,7 +447,7 @@ async fn a_failed_picture_leaves_a_box_and_is_retried_once() {
     let id = direct(&app, &t, &format!("FAKE_IMG_FAIL {}", passage(""))).await;
     let state = generate(&app, &t, id).await;
     let slot_id = slots_of(&state)[0].1["id"].as_str().unwrap().to_string();
-    let images = wait_images(&app, &t, id).await;
+    let images = app.wait_images(&t, id).await;
     let failed = slot(&images, &slot_id);
     assert_eq!(failed["status"], "failed");
     assert_eq!(failed["image_id"], Value::Null);
@@ -512,7 +477,7 @@ async fn a_failed_picture_leaves_a_box_and_is_retried_once() {
     let id2 = direct(&app, &t, &format!("FAKE_IMG_BLOCKED {}", passage(""))).await;
     let state = generate(&app, &t, id2).await;
     let slot_id = slots_of(&state)[0].1["id"].as_str().unwrap().to_string();
-    let images = wait_images(&app, &t, id2).await;
+    let images = app.wait_images(&t, id2).await;
     let blocked = slot(&images, &slot_id);
     assert_eq!(blocked["status"], "failed");
     assert!(blocked["message"].as_str().unwrap().contains("內容檢查"));
@@ -534,7 +499,7 @@ async fn regenerate_upload_and_remove_are_the_owners() {
     let slots = slots_of(&state);
     let slot_id = slots[0].1["id"].as_str().unwrap().to_string();
     let photo_id = slots[1].1["id"].as_str().unwrap().to_string();
-    let first = wait_images(&app, &t, id).await;
+    let first = app.wait_images(&t, id).await;
     let first_image = slot(&first, &slot_id)["image_id"].as_i64().unwrap();
     let base = format!("/api/worksheets/{id}/image-slots/{slot_id}");
 
@@ -566,7 +531,7 @@ async fn regenerate_upload_and_remove_are_the_owners() {
     let status = slot(&v, &slot_id)["status"].as_str().unwrap();
     assert!(["queued", "running", "done"].contains(&status), "{status}");
     assert_eq!(v["regenerations_left"], 1);
-    let after = wait_images(&app, &t, id).await;
+    let after = app.wait_images(&t, id).await;
     let redrawn = slot(&after, &slot_id);
     assert_eq!(redrawn["status"], "done");
     assert_ne!(redrawn["image_id"].as_i64().unwrap(), first_image);
@@ -633,7 +598,7 @@ async fn regenerate_upload_and_remove_are_the_owners() {
         .await;
     assert_eq!(s, StatusCode::CONFLICT, "{v}");
     assert!(err_message(&v).contains("正在產生"));
-    wait_images(&app, &t, id).await;
+    app.wait_images(&t, id).await;
     let (s, v) = app
         .post(&format!("{base}/regenerate"), Some(&t), json!({}))
         .await;
@@ -815,7 +780,7 @@ async fn a_regenerated_block_gets_new_slots_and_undo_brings_the_old_picture_back
     let state = generate(&app, &t, id).await;
     let (block_id, old_slot) = slots_of(&state)[0].clone();
     let old_id = old_slot["id"].as_str().unwrap().to_string();
-    wait_images(&app, &t, id).await;
+    app.wait_images(&t, id).await;
 
     let (s, v) = app
         .post(
@@ -825,12 +790,12 @@ async fn a_regenerated_block_gets_new_slots_and_undo_brings_the_old_picture_back
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let state = wait_jobs(&app, &t, id).await;
+    let state = app.wait_worksheet(&t, id).await;
     let slots = slots_of(&state);
     let new_id = slots[0].1["id"].as_str().unwrap().to_string();
     assert_ne!(new_id, old_id);
     assert!(new_id.starts_with(&format!("{block_id}-r")), "{new_id}");
-    let images = wait_images(&app, &t, id).await;
+    let images = app.wait_images(&t, id).await;
     assert_eq!(slot(&images, &new_id)["status"], "done");
     // The old picture is still the old slot's.
     assert_eq!(slot(&images, &old_id)["status"], "done");
@@ -924,7 +889,7 @@ async fn template_blocks_ask_for_pictures_within_the_cap() {
         .find(|b| b["title"].as_str().unwrap().contains("video"))
         .unwrap();
     assert!(video.get("image_slots").is_none());
-    let images = wait_images(&app, &t, id).await;
+    let images = app.wait_images(&t, id).await;
     let statuses: Vec<&str> = slots
         .iter()
         .map(|(_, s)| {
@@ -966,7 +931,7 @@ async fn template_blocks_ask_for_pictures_within_the_cap() {
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     // The DOCX holds the three pictures made so far.
-    wait_images(&app, &t, id).await;
+    app.wait_images(&t, id).await;
     let docx = export(&app, &t, id, "format=docx&audience=teacher").await;
     let media = zip_names(&docx.body)
         .into_iter()
@@ -985,7 +950,7 @@ async fn open_pictures_are_resumed_or_failed_after_a_restart() {
     let id = direct(&app, &t, &passage("")).await;
     let state = generate(&app, &t, id).await;
     let slot_id = slots_of(&state)[0].1["id"].as_str().unwrap().to_string();
-    wait_images(&app, &t, id).await;
+    app.wait_images(&t, id).await;
     // The row is rewritten below as if its job had died, so no job may still hold it.
     wait_released(&app.state).await;
     let interrupt = |minutes: i32| {
@@ -1019,7 +984,7 @@ async fn open_pictures_are_resumed_or_failed_after_a_restart() {
     // At startup a new process takes it over and finishes it.
     let restarted = dir.state(&app.db, ImageConfig::fake());
     assert_eq!(images::recover(&restarted).await.unwrap(), 1);
-    let v = wait_images(&app, &t, id).await;
+    let v = app.wait_images(&t, id).await;
     assert_eq!(slot(&v, &slot_id)["status"], "done");
 
     // Without pictures after the restart, it cannot go on: failed.

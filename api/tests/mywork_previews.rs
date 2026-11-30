@@ -10,7 +10,6 @@
 mod common;
 
 use std::path::PathBuf;
-use std::time::Duration;
 
 use axum::http::{Method, StatusCode};
 use common::RawResponse;
@@ -77,37 +76,11 @@ fn passage() -> String {
     P.join("\n\n")
 }
 
-async fn wait_session(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..800 {
-        let (s, v) = app.get(&format!("/api/prep-sessions/{id}"), Some(t)).await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["running"] == false {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("prep session {id} is still running");
-}
-
-async fn wait_worksheet(app: &common::TestApp, t: &str, id: i64) {
-    for _ in 0..800 {
-        let (s, v) = app
-            .get(&format!("/api/worksheets/{id}/jobs"), Some(t))
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["running"] == false {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("worksheet {id} did not finish generating");
-}
-
 /// A session from pasted material whose first turn is `kind`, finished.
 async fn session(app: &common::TestApp, t: &str, body: Value) -> Value {
     let (s, v) = app.post("/api/prep-sessions", Some(t), body).await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
-    wait_session(app, t, v["id"].as_i64().unwrap()).await
+    app.wait_session(t, v["id"].as_i64().unwrap()).await
 }
 
 fn material() -> Value {
@@ -133,7 +106,7 @@ async fn worksheet(app: &common::TestApp, t: &str) -> i64 {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    wait_worksheet(app, t, id).await;
+    app.wait_worksheet_jobs(t, id).await;
     id
 }
 

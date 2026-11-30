@@ -7,6 +7,8 @@
 
 #![allow(dead_code)]
 
+mod poll;
+
 use std::str::FromStr;
 
 use axum::body::Body;

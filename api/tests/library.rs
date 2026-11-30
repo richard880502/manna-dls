@@ -229,20 +229,6 @@ async fn admin_template(
     v
 }
 
-async fn wait_template(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..400 {
-        let (s, v) = app
-            .get(&format!("/api/worksheet-templates/{id}"), Some(t))
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["status"] != "extracting" {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("template {id} did not finish extracting");
-}
-
 async fn paste(app: &common::TestApp, t: &str, title: &str, text: &str) -> Value {
     let (s, v) = app
         .post(
@@ -493,7 +479,7 @@ async fn the_admin_endpoints_answer_403_to_everyone_but_managers() {
     let t = app.teacher("T-LIB-403", "general").await;
     let platform = id(&admin_text_ok(&app, &kb, "課綱", "課綱", "", &passage()).await);
     let tpl = id(&admin_template(&app, &kb, "閱讀單", "閱讀理解", &worksheet_text("")).await);
-    wait_template(&app, &kb, tpl).await;
+    app.wait_template(&kb, tpl).await;
 
     let json_body = |v: Value| Some(v.to_string().into_bytes());
     let calls: Vec<(axum::http::Method, String, Option<Vec<u8>>)> = vec![
@@ -605,7 +591,7 @@ async fn teachers_use_platform_materials_and_templates_in_worksheets_and_prep_se
     assert_eq!(tpl_card["scope"], "platform");
     assert_eq!(tpl_card["owner_label"], "Manna 範本");
     let sample = tpl_card["source_material"]["id"].as_i64().unwrap();
-    let ready = wait_template(&app, &t, tpl).await;
+    let ready = app.wait_template(&t, tpl).await;
     assert_eq!(ready["status"], "ready", "{ready}");
     assert_eq!(ready["scope"], "platform");
     // Nobody chose a category: suggested from what was read (課文深度閱讀 → 閱讀理解).
@@ -767,7 +753,7 @@ async fn a_platform_template_is_copied_into_my_templates() {
     let t = app.teacher("T-LIB-COPY", "general").await;
     let other = app.teacher("T-LIB-COPY-2", "general").await;
     let tpl = id(&admin_template(&app, &kb, "寫作引導單", "寫作", &worksheet_text("")).await);
-    let platform = wait_template(&app, &t, tpl).await;
+    let platform = app.wait_template(&t, tpl).await;
     assert_eq!(platform["category"], "寫作", "a chosen category stays");
 
     let (s, copy) = app
@@ -875,7 +861,7 @@ async fn a_platform_template_is_copied_into_my_templates() {
 
     // A template that is not ready cannot be copied.
     let failed = id(&admin_template(&app, &kb, "壞掉的", "", &worksheet_text("FAKE_BLOCK")).await);
-    let failed_v = wait_template(&app, &t, failed).await;
+    let failed_v = app.wait_template(&t, failed).await;
     assert_eq!(failed_v["status"], "failed");
     let (s, _) = app
         .post(
@@ -983,7 +969,7 @@ async fn materials_with_a_template_become_samples_by_backfill_and_on_creation() 
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     assert_eq!(v["status"], "extracting");
-    let tpl = wait_template(&app, &t, id(&v)).await;
+    let tpl = app.wait_template(&t, id(&v)).await;
     assert_eq!(tpl["category"], "閱讀理解", "suggested at extraction");
     assert_eq!(list("").await, [reading]);
     assert_eq!(list("?purpose=material").await, [reading]);
@@ -1205,8 +1191,8 @@ async fn browsing_filters_counts_facets_and_pages_with_a_cursor() {
     // Templates: 平台範本 shows ready ones only; 我的範本 shows every status.
     let platform_failed =
         id(&admin_template(&app, &kb, "壞掉的範本", "", &worksheet_text("FAKE_BLOCK")).await);
-    wait_template(&app, &kb, tpl).await;
-    wait_template(&app, &kb, platform_failed).await;
+    app.wait_template(&kb, tpl).await;
+    app.wait_template(&kb, platform_failed).await;
     let mine_ws = id(&paste(&app, &t, "My worksheet", &worksheet_text("")).await);
     let (s, v) = app
         .post(
@@ -1221,7 +1207,7 @@ async fn browsing_filters_counts_facets_and_pages_with_a_cursor() {
         (v["category"].as_str(), v["tags"].clone()),
         (Some("寫作"), json!(["三民"]))
     );
-    wait_template(&app, &t, mine_tpl).await;
+    app.wait_template(&t, mine_tpl).await;
 
     let v = browse(&app, &t, "/api/browse/templates").await;
     assert_eq!(ids(&v["items"]), [tpl]);
@@ -1426,7 +1412,7 @@ async fn admins_upload_edit_and_delete_platform_materials_and_templates() {
     assert_eq!(card["source_material"]["file_type"], "docx");
     let tpl = id(&card);
     let sample_id = card["source_material"]["id"].as_i64().unwrap();
-    let ready = wait_template(&app, &t, tpl).await;
+    let ready = app.wait_template(&t, tpl).await;
     assert_eq!(ready["status"], "ready", "{ready}");
     assert_eq!(
         ready["category"], "字彙",
@@ -1520,7 +1506,7 @@ async fn admins_upload_edit_and_delete_platform_materials_and_templates() {
     // A failed platform template is retried by the admin: 202 says extracting.
     let failed = admin_template(&app, &kb, "壞掉的", "", &worksheet_text("FAKE_BLOCK")).await;
     let failed = id(&failed);
-    assert_eq!(wait_template(&app, &kb, failed).await["status"], "failed");
+    assert_eq!(app.wait_template(&kb, failed).await["status"], "failed");
     let (s, v) = app
         .post(
             &format!("/api/admin/library/templates/{failed}/retry"),
@@ -1530,7 +1516,7 @@ async fn admins_upload_edit_and_delete_platform_materials_and_templates() {
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     assert_eq!(v["status"], "extracting");
-    assert_eq!(wait_template(&app, &kb, failed).await["status"], "failed");
+    assert_eq!(app.wait_template(&kb, failed).await["status"], "failed");
 
     // Delete the template: its sample (and the sample's file) go with it.
     let files_before = dir.files().len();
@@ -1616,7 +1602,7 @@ async fn teachers_set_category_and_tags_on_their_own_templates() {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let ready = wait_template(&app, &t, tid).await;
+    let ready = app.wait_template(&t, tid).await;
     assert_eq!(ready["category"], "文法句型", "a chosen category is kept");
     assert_eq!(ready["tags"], json!(["高二", "三民"]));
     for bad in [

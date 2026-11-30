@@ -764,18 +764,6 @@ async fn a_replayed_worksheet_run_starts_over_and_finishes() {
     dispatcher.await.unwrap();
 }
 
-async fn wait_session(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..1500 {
-        let (s, v) = app.get(&format!("/api/prep-sessions/{id}"), Some(t)).await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["running"] == false {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("prep session {id} is still running");
-}
-
 /// A worksheet turn (one queue entry: its worksheet's run) and a kit (two entries that never
 /// wait for each other) both finish with a single running slot.
 #[tokio::test]
@@ -797,7 +785,7 @@ async fn worksheet_turns_and_kits_finish_through_the_queue_without_deadlock() {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     let id = v["id"].as_i64().unwrap();
-    let done = wait_session(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     assert_eq!(done["turns"][0]["status"], "done", "{done}");
     let turn: i64 = sqlx::query_scalar("SELECT id FROM prep_turns WHERE session_id = $1")
         .bind(id)
@@ -824,7 +812,7 @@ async fn worksheet_turns_and_kits_finish_through_the_queue_without_deadlock() {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = wait_session(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let kit = done["turns"].as_array().unwrap().last().unwrap().clone();
     assert_eq!(kit["kind"], "kit");
     assert_eq!(kit["status"], "done", "{kit}");
@@ -1443,7 +1431,7 @@ async fn a_turn_waiting_for_a_queued_template_extraction_follows_it() {
     assert_eq!(still["turns"][0]["template"]["status"], "extracting");
 
     let dispatcher = tokio::spawn(queue::dispatcher::run(app.state.clone()));
-    let done = wait_session(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     assert_eq!(done["turns"][0]["status"], "done", "{done}");
     assert_eq!(done["turns"][0]["template"]["status"], "ready");
     assert_eq!(

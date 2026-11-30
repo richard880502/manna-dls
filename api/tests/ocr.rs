@@ -175,15 +175,14 @@ async fn material(app: &common::TestApp, t: &str, id: i64) -> Value {
 }
 
 /// Polls the material until its OCR run is over; returns it.
-async fn wait_ocr(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..600 {
-        let v = material(app, t, id).await;
-        if !matches!(v["ocr"]["status"].as_str(), Some("queued" | "running")) {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("OCR of material {id} did not finish");
+async fn finished_ocr(app: &common::TestApp, t: &str, id: i64) -> Value {
+    app.poll_until(
+        &format!("/api/materials/{id}"),
+        t,
+        |v| !matches!(v["ocr"]["status"].as_str(), Some("queued" | "running")),
+        "material OCR",
+    )
+    .await
 }
 
 fn id_of(v: &Value) -> i64 {
@@ -270,7 +269,7 @@ async fn an_image_is_read_by_ocr_after_the_upload() {
         json!({ "status": "queued", "done_pages": 0, "total_pages": 1, "error": null })
     );
 
-    let done = wait_ocr(&app, &t, id).await;
+    let done = finished_ocr(&app, &t, id).await;
     assert_eq!(
         done["ocr"],
         json!({ "status": "done", "done_pages": 1, "total_pages": 1, "error": null })
@@ -369,7 +368,7 @@ async fn progress_and_a_run_where_nothing_can_be_read() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert!(seen_running, "the run is seen running");
-    let done = wait_ocr(&app, &t, id).await;
+    let done = finished_ocr(&app, &t, id).await;
     assert_eq!(
         (
             done["ocr"]["done_pages"].as_i64(),
@@ -381,7 +380,7 @@ async fn progress_and_a_run_where_nothing_can_be_read() {
     // Every page fails (twice: a 5xx is retried once): the run fails, the text stays.
     let down = upload(&app, &t, "broken FAKE_OCR_DOWN.png", &png(48, 48)).await;
     let down_id = id_of(&down);
-    let failed = wait_ocr(&app, &t, down_id).await;
+    let failed = finished_ocr(&app, &t, down_id).await;
     assert_eq!(failed["ocr"]["status"], "failed");
     let error = failed["ocr"]["error"].as_str().unwrap();
     assert!(error.contains("沒有一頁辨識成功"), "{error}");
@@ -410,7 +409,7 @@ async fn ocr_can_be_run_again_by_hand() {
 
     let up = upload(&app, &t, "page.png", &png(100, 80)).await;
     let id = id_of(&up);
-    let first = wait_ocr(&app, &t, id).await;
+    let first = finished_ocr(&app, &t, id).await;
     assert_eq!(first["ocr"]["status"], "done");
 
     let (s, again) = app
@@ -425,7 +424,7 @@ async fn ocr_can_be_run_again_by_hand() {
         again["text_status"], "ready",
         "the old text stays meanwhile"
     );
-    let second = wait_ocr(&app, &t, id).await;
+    let second = finished_ocr(&app, &t, id).await;
     assert_eq!(second["ocr"]["status"], "done");
     // The same text: the paragraphs keep their ids and the revision stays.
     assert_eq!(second["paragraphs"], first["paragraphs"]);
@@ -481,7 +480,7 @@ async fn ocr_can_be_run_again_by_hand() {
         err_message(&v),
         "這份檔案正在辨識文字（第 1／1 頁），完成後再試一次。"
     );
-    wait_ocr(&app, &t, id_of(&slow)).await;
+    finished_ocr(&app, &t, id_of(&slow)).await;
 
     // An environment without OCR says so.
     let off_dir = TempDir::new();
@@ -533,7 +532,7 @@ async fn a_file_being_read_is_refused_with_409() {
     assert_eq!(err_message(&v), busy);
 
     // Once it is read, the same requests go through.
-    let done = wait_ocr(&app, &t, id).await;
+    let done = finished_ocr(&app, &t, id).await;
     assert_eq!(done["text_status"], "ready");
     let (s, v) = app
         .post(
@@ -550,18 +549,6 @@ async fn a_file_being_read_is_refused_with_409() {
 }
 
 // ---------------------------------------------------------------- 照我的學習單做 waits
-
-async fn wait_session(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..800 {
-        let (s, v) = app.get(&format!("/api/prep-sessions/{id}"), Some(t)).await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["running"] == false {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("prep session {id} is still running");
-}
 
 const PASSAGE: &str = "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday.\n\n\
     Her neighbors laughed at the idea. They were sure every umbrella would be gone.\n\n\
@@ -594,7 +581,7 @@ async fn a_scanned_sample_is_read_before_its_template() {
     assert_eq!(turn["template"]["status"], "extracting");
     assert_eq!(turn["worksheet"], Value::Null);
 
-    let done = wait_session(&app, &t, id_of(&started)).await;
+    let done = app.wait_session(&t, id_of(&started)).await;
     let turn = done["turns"][0].clone();
     assert_eq!(turn["status"], "done", "{turn}");
     assert!(turn.get("phase").is_none(), "{turn}");
@@ -625,7 +612,7 @@ async fn a_scanned_sample_is_read_before_its_template() {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{started}");
     assert_eq!(started["turns"][0]["phase"], "ocr");
-    let failed = wait_session(&app, &t, id_of(&started)).await;
+    let failed = app.wait_session(&t, id_of(&started)).await;
     let turn = failed["turns"][0].clone();
     assert_eq!(turn["status"], "failed", "{turn}");
     assert!(
@@ -647,7 +634,7 @@ async fn open_runs_are_resumed_or_failed_after_a_restart() {
     let t = app.teacher("T-OCR-6", "general").await;
     let up = upload(&app, &t, "page.png", &png(50, 50)).await;
     let id = id_of(&up);
-    wait_ocr(&app, &t, id).await;
+    finished_ocr(&app, &t, id).await;
     let interrupt = |minutes: i32| {
         sqlx::query(
             "UPDATE materials SET ocr_status = 'running', ocr_done_pages = 0, ocr_pages = NULL,
@@ -670,7 +657,7 @@ async fn open_runs_are_resumed_or_failed_after_a_restart() {
     // At startup a new process takes it over and finishes it.
     let restarted = dir.state(&app.db, OcrConfig::fake());
     assert_eq!(ocr::recover(&restarted).await.unwrap(), 1);
-    let resumed = wait_ocr(&app, &t, id).await;
+    let resumed = finished_ocr(&app, &t, id).await;
     assert_eq!(resumed["ocr"]["status"], "done");
     assert_eq!(texts(&resumed), fake_page(1, ""));
 
@@ -712,9 +699,9 @@ async fn knowledge_base_files_never_read_are_started_at_startup() {
         .await;
     assert_eq!(s, StatusCode::OK, "{card}");
     let platform = id_of(&card);
-    wait_ocr(&app, &t, platform).await;
+    finished_ocr(&app, &t, platform).await;
     let own = id_of(&upload(&app, &t, "own.png", &png(40, 40)).await);
-    wait_ocr(&app, &t, own).await;
+    finished_ocr(&app, &t, own).await;
 
     // As if both had been uploaded before OCR existed.
     sqlx::query(
@@ -732,7 +719,7 @@ async fn knowledge_base_files_never_read_are_started_at_startup() {
     assert_eq!(ocr::backfill_platform(&without).await.unwrap(), 0);
     let restarted = dir.state(&app.db, OcrConfig::fake());
     assert_eq!(ocr::backfill_platform(&restarted).await.unwrap(), 1);
-    let read = wait_ocr(&app, &t, platform).await;
+    let read = finished_ocr(&app, &t, platform).await;
     assert_eq!(read["ocr"]["status"], "done");
     assert_eq!(texts(&read), fake_page(1, ""));
     assert_eq!(material(&app, &t, own).await["ocr"]["status"], "none");
@@ -803,7 +790,7 @@ async fn a_scanned_pdf_is_read_page_by_page() {
     let poor = upload(&app, &t, "thin.pdf", &pdf(&[vec!["Hi"], vec!["p. 2"]])).await;
     assert_eq!(poor["text_status"], "ready", "{poor}");
     assert_eq!(poor["ocr"]["status"], "queued");
-    let read = wait_ocr(&app, &t, id_of(&poor)).await;
+    let read = finished_ocr(&app, &t, id_of(&poor)).await;
     assert_eq!(read["text_source"], "ocr");
     assert_eq!(pages(&read), [1, 1, 1, 2, 2, 2]);
 
@@ -818,7 +805,7 @@ async fn a_scanned_pdf_is_read_page_by_page() {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let reread = wait_ocr(&app, &t, id_of(&clean)).await;
+    let reread = finished_ocr(&app, &t, id_of(&clean)).await;
     assert_eq!(reread["text_source"], "ocr");
     assert_eq!(texts(&reread), fake_page(1, ""));
 }
@@ -837,7 +824,7 @@ async fn long_pdfs_are_cut_at_the_page_limit_and_runs_resume_where_they_stopped(
     let up = upload(&app, &t, "long.pdf", &pdf(&[vec![], vec![], vec![]])).await;
     let id = id_of(&up);
     assert_eq!(up["ocr"]["total_pages"], 2);
-    let done = wait_ocr(&app, &t, id).await;
+    let done = finished_ocr(&app, &t, id).await;
     assert_eq!(done["ocr"]["error"], "這份檔案有 3 頁，只辨識了前 2 頁。");
     assert_eq!(done["text_truncated"], true);
     assert_eq!(pages(&done), [1, 1, 1, 2, 2, 2]);
@@ -859,7 +846,7 @@ async fn long_pdfs_are_cut_at_the_page_limit_and_runs_resume_where_they_stopped(
     let mut config = OcrConfig::fake();
     config.max_pages = 2;
     assert_eq!(ocr::recover(&dir.state(&app.db, config)).await.unwrap(), 1);
-    let resumed = wait_ocr(&app, &t, id).await;
+    let resumed = finished_ocr(&app, &t, id).await;
     let mut expected = vec!["Kept from before the restart.".to_string()];
     expected.extend(fake_page(2, ""));
     assert_eq!(texts(&resumed), expected);

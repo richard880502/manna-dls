@@ -4,8 +4,6 @@
 #[macro_use]
 mod common;
 
-use std::time::Duration;
-
 use axum::http::StatusCode;
 use manna_api::config::AiProviderKind;
 use serde_json::{json, Value};
@@ -92,7 +90,7 @@ async fn run_job(app: &common::TestApp, t: &str, lesson: i64, kind: &str) -> Val
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{job}");
-    wait_job(app, t, job["id"].as_i64().unwrap()).await
+    app.wait_sop_job(t, job["id"].as_i64().unwrap()).await
 }
 
 async fn run_job_with(
@@ -106,19 +104,7 @@ async fn run_job_with(
         .post(&format!("/api/lessons/{lesson}/sop/{kind}"), Some(t), body)
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{job}");
-    wait_job(app, t, job["id"].as_i64().unwrap()).await
-}
-
-async fn wait_job(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..400 {
-        let (s, job) = app.get(&format!("/api/sop-jobs/{id}"), Some(t)).await;
-        assert_eq!(s, StatusCode::OK, "{job}");
-        if job["status"] == "done" {
-            return job;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("job {id} did not finish");
+    app.wait_sop_job(t, job["id"].as_i64().unwrap()).await
 }
 
 #[derive(sqlx::FromRow, Debug)]
@@ -918,12 +904,12 @@ async fn a_second_request_joins_the_running_job() {
         "running"
     );
 
-    let done = wait_job(&app, &t, first["id"].as_i64().unwrap()).await;
+    let done = app.wait_sop_job(&t, first["id"].as_i64().unwrap()).await;
     assert_eq!(done["result"]["status"], "shown");
     assert!(done["finished_at"].is_string());
     // A finished job no longer says what it was doing.
     assert_eq!(done["phase"], "", "{done}");
-    let other_done = wait_job(&app, &t, other["id"].as_i64().unwrap()).await;
+    let other_done = app.wait_sop_job(&t, other["id"].as_i64().unwrap()).await;
     assert_eq!(other_done["phase"], "", "{other_done}");
     assert_eq!(get_sop(&app, &t, id).await["jobs"]["analysis"]["phase"], "");
     let stored: String = sqlx::query_scalar("SELECT phase FROM lesson_sop_jobs WHERE id = $1")
@@ -1350,7 +1336,7 @@ async fn objectives_unlinked_and_single_type_outputs() {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{job}");
-    let job = wait_job(&app, &t, job["id"].as_i64().unwrap()).await;
+    let job = app.wait_sop_job(&t, job["id"].as_i64().unwrap()).await;
     let context = job["result"]["context"].as_array().unwrap();
     assert!(
         context

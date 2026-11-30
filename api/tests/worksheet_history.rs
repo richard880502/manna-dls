@@ -4,8 +4,6 @@
 #[macro_use]
 mod common;
 
-use std::time::Duration;
-
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
@@ -24,20 +22,6 @@ async fn direct(app: &common::TestApp, t: &str) -> i64 {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     v["id"].as_i64().unwrap()
-}
-
-async fn wait(app: &common::TestApp, t: &str, id: i64) {
-    for _ in 0..600 {
-        let (s, v) = app
-            .get(&format!("/api/worksheets/{id}/jobs"), Some(t))
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["running"] == false {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("worksheet {id} did not finish generating");
 }
 
 async fn events(app: &common::TestApp, worksheet_id: i64) -> Vec<(String, Value)> {
@@ -76,7 +60,7 @@ async fn every_call_and_step_of_a_worksheet_names_it() {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    wait(&app, &t, id).await;
+    app.wait_worksheet_jobs(&t, id).await;
 
     // Every model call of the generation names the worksheet; the steps also name their job.
     let calls: Vec<(String, Option<i64>, Option<i64>)> = sqlx::query_as(
