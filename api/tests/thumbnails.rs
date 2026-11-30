@@ -14,41 +14,11 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
 use axum::http::{Method, StatusCode};
-use common::{Part, RawResponse};
-use manna_api::config::Config;
 use manna_api::materials::ocr::OcrConfig;
-use manna_api::storage::StorageConfig;
 use serde_json::Value;
 
-/// A storage directory that is removed when the test ends.
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new() -> Self {
-        let dir =
-            std::env::temp_dir().join(format!("manna-thumb-{}", manna_api::auth::new_token()));
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-
-    /// File storage here; OCR off (it is not what is tested).
-    fn configure(&self) -> impl FnOnce(&mut Config) + '_ {
-        |c: &mut Config| {
-            c.storage = StorageConfig::fs(self.0.clone());
-            c.ocr = OcrConfig::disabled();
-        }
-    }
-
-    fn kept(&self, sha256: &str) -> PathBuf {
-        self.0.join("thumbs/w480").join(format!("{sha256}.jpg"))
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+use common::storage::TempDir;
+use common::{Part, RawResponse};
 
 fn has_poppler() -> bool {
     let has = |bin: &str| std::process::Command::new(bin).arg("-v").output().is_ok();
@@ -189,6 +159,10 @@ fn id_of(v: &Value) -> i64 {
     v["id"].as_i64().unwrap()
 }
 
+fn kept(dir: &TempDir, sha: &str) -> PathBuf {
+    dir.path().join("thumbs/w480").join(format!("{sha}.jpg"))
+}
+
 fn exists(path: &Path) -> bool {
     path.is_file()
 }
@@ -196,7 +170,7 @@ fn exists(path: &Path) -> bool {
 #[tokio::test]
 async fn an_image_preview_is_small_kept_and_revalidated() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(None, Some(OcrConfig::disabled())));
     let pi = app.pi_token().await;
     let teacher = app.teacher("T-THUMB-1", "general").await;
 
@@ -204,7 +178,7 @@ async fn an_image_preview_is_small_kept_and_revalidated() {
     let id = id_of(&card);
     let sha = sha_of(&app, id).await;
     assert!(
-        !exists(&dir.kept(&sha)),
+        !exists(&kept(&dir, &sha)),
         "nothing is rendered before it is asked for"
     );
 
@@ -225,7 +199,7 @@ async fn an_image_preview_is_small_kept_and_revalidated() {
     assert_eq!(first.header("vary"), "Authorization");
     assert_eq!(first.header("x-content-type-options"), "nosniff");
     assert!(
-        exists(&dir.kept(&sha)),
+        exists(&kept(&dir, &sha)),
         "the preview is kept by the file's hash"
     );
 
@@ -248,7 +222,7 @@ async fn an_image_preview_is_small_kept_and_revalidated() {
 #[tokio::test]
 async fn only_readable_uploaded_pdfs_and_images_have_one() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(None, Some(OcrConfig::disabled())));
     let a = app.teacher("T-THUMB-A", "general").await;
     let b = app.teacher("T-THUMB-B", "general").await;
 
@@ -290,7 +264,7 @@ async fn only_readable_uploaded_pdfs_and_images_have_one() {
 #[tokio::test]
 async fn the_kept_preview_goes_with_the_last_material_holding_the_file() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(None, Some(OcrConfig::disabled())));
     let pi = app.pi_token().await;
     let teacher = app.teacher("T-THUMB-D", "general").await;
     let photo = png(600, 300);
@@ -302,7 +276,7 @@ async fn the_kept_preview_goes_with_the_last_material_holding_the_file() {
     assert_eq!(sha, sha_of(&app, platform).await);
     let mine = thumbnail(&app, own, Some(&teacher), None).await;
     jpeg(&mine);
-    assert!(exists(&dir.kept(&sha)));
+    assert!(exists(&kept(&dir, &sha)));
     let shared = thumbnail(&app, platform, Some(&teacher), None).await;
     assert_eq!(shared.body, mine.body);
 
@@ -311,13 +285,13 @@ async fn the_kept_preview_goes_with_the_last_material_holding_the_file() {
         .delete(&format!("/api/materials/{own}"), Some(&teacher))
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    assert!(exists(&dir.kept(&sha)), "the platform copy still uses it");
+    assert!(exists(&kept(&dir, &sha)), "the platform copy still uses it");
     let (s, v) = app
         .delete(&format!("/api/admin/library/{platform}"), Some(&pi))
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert!(
-        !exists(&dir.kept(&sha)),
+        !exists(&kept(&dir, &sha)),
         "the preview went with the last file"
     );
 }
@@ -325,7 +299,7 @@ async fn the_kept_preview_goes_with_the_last_material_holding_the_file() {
 #[tokio::test]
 async fn a_pdf_preview_is_its_first_page() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(None, Some(OcrConfig::disabled())));
     let pi = app.pi_token().await;
     let card = platform_upload(&app, &pi, "114 學測英文.pdf", &pdf("Reading Test")).await;
     let id = id_of(&card);
@@ -350,5 +324,5 @@ async fn a_pdf_preview_is_its_first_page() {
         .filter(|&(x, y)| image.get_pixel(x, y).0[0] < 100)
         .count();
     assert!(dark > 50, "the line of text is drawn ({dark} dark pixels)");
-    assert!(exists(&dir.kept(&sha_of(&app, id).await)));
+    assert!(exists(&kept(&dir, &sha_of(&app, id).await)));
 }

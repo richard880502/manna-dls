@@ -135,20 +135,9 @@ const STATUS: &str = "/api/admin/knowledge/embeddings";
 const REBUILD: &str = "/api/admin/knowledge/embeddings/rebuild";
 
 /// Polls the status until no run is in progress and `done` holds.
-async fn wait_for(app: &common::TestApp, pi: &str, done: impl Fn(&Value) -> bool) -> Value {
-    let start = Instant::now();
-    loop {
-        let (s, v) = app.get(STATUS, Some(pi)).await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["running"] == false && done(&v) {
-            return v;
-        }
-        assert!(
-            start.elapsed() < Duration::from_secs(20),
-            "indexing did not finish: {v}"
-        );
-        tokio::time::sleep(Duration::from_millis(40)).await;
-    }
+async fn indexing(app: &common::TestApp, pi: &str, done: impl Fn(&Value) -> bool) -> Value {
+    app.poll_until(STATUS, pi, |v| v["running"] == false && done(v), "indexing")
+        .await
 }
 
 fn fully_indexed(v: &Value) -> bool {
@@ -220,7 +209,7 @@ async fn items_are_embedded_after_import_and_runs_are_idempotent() {
     // The import returns at once; the index follows in the background and covers every
     // active item (the seeded demo items too), in more than one batch.
     import(&app, &pi, &large_csv()).await;
-    let v = wait_for(&app, &pi, fully_indexed).await;
+    let v = indexing(&app, &pi, fully_indexed).await;
     let active = v["active_items"].as_i64().unwrap();
     assert!(
         active > kb_embeddings::BATCH as i64,
@@ -257,7 +246,7 @@ async fn items_are_embedded_after_import_and_runs_are_idempotent() {
     let (s, v) = app.post(REBUILD, Some(&pi), json!({})).await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     assert_eq!(v["started"], true);
-    let v = wait_for(&app, &pi, |v| v["job"]["trigger"] == "manual").await;
+    let v = indexing(&app, &pi, |v| v["job"]["trigger"] == "manual").await;
     assert_eq!(
         (&v["job"]["total"], &v["job"]["status"]),
         (&json!(0), &json!("done"))
@@ -269,7 +258,7 @@ async fn items_are_embedded_after_import_and_runs_are_idempotent() {
     import(&app, &pi, &large_csv()).await;
     let changed = large_csv().replace("能寫出測試用的段落。", "能寫出測試用的完整段落。");
     import(&app, &pi, &changed).await;
-    let v = wait_for(&app, &pi, |v| {
+    let v = indexing(&app, &pi, |v| {
         v["job"]["trigger"] == "import" && fully_indexed(v)
     })
     .await;
@@ -287,7 +276,7 @@ async fn items_are_embedded_after_import_and_runs_are_idempotent() {
     // force: everything again.
     let (s, _) = app.post(REBUILD, Some(&pi), json!({ "force": true })).await;
     assert_eq!(s, StatusCode::ACCEPTED);
-    let v = wait_for(&app, &pi, |v| {
+    let v = indexing(&app, &pi, |v| {
         v["job"]["trigger"] == "manual" && v["job"]["total"] == active
     })
     .await;
@@ -308,7 +297,7 @@ async fn a_changed_model_ignores_old_vectors_until_they_are_rebuilt() {
     let app = test_app!(with_fake);
     let pi = app.pi_token().await;
     import(&app, &pi, &curriculum_csv()).await;
-    let v = wait_for(&app, &pi, fully_indexed).await;
+    let v = indexing(&app, &pi, fully_indexed).await;
     let active = v["active_items"].as_i64().unwrap();
 
     // The same database, now configured with another model of another size.
@@ -383,7 +372,7 @@ async fn hybrid_search_fuses_both_rankings_and_keeps_the_filters() {
     let pi = app.pi_token().await;
     let teacher = app.teacher("T-001", "general").await;
     import(&app, &pi, &curriculum_csv()).await;
-    wait_for(&app, &pi, fully_indexed).await;
+    indexing(&app, &pi, fully_indexed).await;
 
     // An English query shares no keyword with the Chinese items. Give it the meaning of
     // T-G-LISTEN by storing the query's own vector there, and put the same vector on an
@@ -462,7 +451,7 @@ async fn plan_suggestions_log_the_method_and_the_candidates() {
     let pi = app.pi_token().await;
     let teacher = app.teacher("T-001", "general").await;
     import(&app, &pi, &curriculum_csv()).await;
-    wait_for(&app, &pi, fully_indexed).await;
+    indexing(&app, &pi, fully_indexed).await;
 
     let lid = lesson_with_plan(
         &app,
@@ -581,7 +570,7 @@ async fn a_failing_provider_never_breaks_imports_or_retrieval() {
     let teacher = app.teacher("T-001", "general").await;
 
     import(&app, &pi, &curriculum_csv()).await;
-    let v = wait_for(&app, &pi, |v| v["job"]["status"] == "failed").await;
+    let v = indexing(&app, &pi, |v| v["job"]["status"] == "failed").await;
     assert_eq!(v["embedded"], 0);
     assert_eq!(v["job"]["embedded"], 0);
     let error = v["job"]["error"].as_str().unwrap();
@@ -616,8 +605,7 @@ async fn a_failing_provider_never_breaks_imports_or_retrieval() {
 #[tokio::test]
 async fn a_slow_provider_times_out_into_keyword_retrieval() {
     // Accepts connections and never answers.
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
+    let (listener, url) = common::stub::bind().await;
     tokio::spawn(async move {
         let mut held = Vec::new();
         while let Ok((socket, _)) = listener.accept().await {
@@ -625,7 +613,7 @@ async fn a_slow_provider_times_out_into_keyword_retrieval() {
         }
     });
     let app = test_app!(|c: &mut Config| {
-        c.embedding = http_provider(format!("http://{addr}/v1"));
+        c.embedding = http_provider(format!("{url}/v1"));
     });
     let pi = app.pi_token().await;
     // Rows inserted directly: no import, so no indexing run competes for the provider.
@@ -650,7 +638,7 @@ async fn a_slow_provider_times_out_into_keyword_retrieval() {
     );
     let state = AppState::new(app.db.clone(), {
         let mut c = Config::for_tests("unused");
-        c.embedding = http_provider(format!("http://{addr}/v1"));
+        c.embedding = http_provider(format!("{url}/v1"));
         c
     });
     let found = retrieval::retrieve_hybrid(&state.db, &state.embedder, "general", "短文 主旨", 8)
@@ -699,16 +687,14 @@ async fn the_http_provider_sends_batches_with_the_key_and_reads_vectors_by_index
             }
         }),
     );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    tokio::spawn(async move { axum::serve(listener, stub).await });
+    let (url, _server) = common::stub::serve(stub).await;
 
     let app = test_app!(|c: &mut Config| {
-        c.embedding = http_provider(format!("http://{addr}/v1/"));
+        c.embedding = http_provider(format!("{url}/v1/"));
     });
     let pi = app.pi_token().await;
     import(&app, &pi, &large_csv()).await;
-    let v = wait_for(&app, &pi, fully_indexed).await;
+    let v = indexing(&app, &pi, fully_indexed).await;
     assert_eq!(v["job"]["status"], "done", "{v}");
     assert_eq!(
         (&v["model"], &v["dims"]),
@@ -777,7 +763,7 @@ async fn only_knowledge_managers_see_or_rebuild_the_index() {
         assert_eq!(s, write, "{v}");
         if write == StatusCode::ACCEPTED {
             assert_eq!(v["running"], true);
-            wait_for(&app, &pi, fully_indexed).await;
+            indexing(&app, &pi, fully_indexed).await;
         }
     }
     let (s, v) = app
@@ -790,7 +776,7 @@ async fn only_knowledge_managers_see_or_rebuild_the_index() {
         )
         .await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
-    wait_for(&app, &pi, fully_indexed).await;
+    indexing(&app, &pi, fully_indexed).await;
 }
 
 #[tokio::test]
@@ -800,7 +786,7 @@ async fn sop_objectives_rank_curriculum_items_only_when_they_do_not_all_fit() {
     let app = test_app!(with_fake);
     let pi = app.pi_token().await;
     import(&app, &pi, &curriculum_csv()).await;
-    wait_for(&app, &pi, fully_indexed).await;
+    indexing(&app, &pi, fully_indexed).await;
     let state = AppState::new(app.db.clone(), {
         let mut c = Config::for_tests("unused");
         with_fake(&mut c);

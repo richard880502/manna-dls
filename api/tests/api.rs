@@ -10,9 +10,7 @@ use sqlx::Row;
 use manna_api::auth::sha256_hex;
 use manna_api::config::AiProviderKind;
 
-fn err_code(v: &Value) -> &str {
-    v["error"]["code"].as_str().unwrap_or("<none>")
-}
+use common::err_code;
 
 // ---------------------------------------------------------------- public
 

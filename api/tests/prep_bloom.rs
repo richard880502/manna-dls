@@ -7,21 +7,10 @@
 #[macro_use]
 mod common;
 
-use std::time::Duration;
-
 use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
 
-const P: [&str; 4] = [
-    "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”",
-    "Her neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.",
-    "In the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.",
-    "Today the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.",
-];
-
-fn passage(marker: &str) -> String {
-    format!("{}\n\n{}\n\n{}\n\n{} {marker}", P[0], P[1], P[2], P[3])
-}
+use common::fixtures::passage;
 
 fn material(marker: &str) -> Value {
     json!({ "title": "The Umbrella Stand", "text": passage(marker) })
@@ -31,18 +20,6 @@ async fn create(app: &common::TestApp, t: &str, body: Value) -> Value {
     let (s, v) = app.post("/api/prep-sessions", Some(t), body).await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     v
-}
-
-async fn wait(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..1200 {
-        let (s, v) = app.get(&format!("/api/prep-sessions/{id}"), Some(t)).await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["running"] == false {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("prep session {id} is still running");
 }
 
 async fn post_turn(app: &common::TestApp, t: &str, id: i64, body: Value) -> (StatusCode, Value) {
@@ -187,17 +164,9 @@ async fn ready_template(app: &common::TestApp, t: &str) -> i64 {
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     let id = v["id"].as_i64().unwrap();
-    for _ in 0..400 {
-        let (_, v) = app
-            .get(&format!("/api/worksheet-templates/{id}"), Some(t))
-            .await;
-        if v["status"] == "ready" {
-            return id;
-        }
-        assert_ne!(v["status"], "failed", "{v}");
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("template did not get ready");
+    let template = app.wait_template(t, id).await;
+    assert_eq!(template["status"], "ready", "{template}");
+    id
 }
 
 // ---------------------------------------------------------------- comprehension and tiered
@@ -243,7 +212,7 @@ async fn comprehension_and_tiered_turns_carry_the_options_and_the_request() {
         "the worksheet exists at once"
     );
 
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let turn = last(&done);
     assert_eq!(turn["status"], "done", "{turn}");
     assert_eq!(turn["worksheet"]["running"], false);
@@ -284,7 +253,7 @@ async fn comprehension_and_tiered_turns_carry_the_options_and_the_request() {
     let (s, v) = post_turn(&app, &t, id, json!({ "kind": "tiered" })).await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     assert_eq!(last(&v)["request"], "差異化學習單");
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let turn = last(&done);
     assert_eq!(turn["status"], "done", "{turn}");
     assert_eq!(done["next"], json!([]));
@@ -320,14 +289,14 @@ async fn comprehension_and_tiered_turns_carry_the_options_and_the_request() {
     )
     .await;
     assert_eq!(s, StatusCode::ACCEPTED);
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let ws = worksheet(&app, &t, &last(&done)).await;
     assert_eq!(ws["request"], "只要兩個層次");
 
     // The full worksheet still uses the session's template, with the options.
     let (s, _) = post_turn(&app, &t, id, json!({ "kind": "worksheet" })).await;
     assert_eq!(s, StatusCode::ACCEPTED);
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     assert_eq!(last(&done)["status"], "done", "{done}");
     let ws = worksheet(&app, &t, &last(&done)).await;
     assert_eq!(ws["template"]["id"], template_id);
@@ -352,7 +321,7 @@ async fn a_bare_label_is_no_request() {
     )
     .await;
     assert_eq!(session["options"], json!({}));
-    let done = wait(&app, &t, sid(&session)).await;
+    let done = app.wait_session(&t, sid(&session)).await;
     let turn = last(&done);
     assert_eq!(turn["request"], "分層練習");
     let ws = worksheet(&app, &t, &turn).await;
@@ -375,7 +344,7 @@ async fn a_bare_label_is_no_request() {
         json!({ "kind": "tiered", "request": "差異化學習單", "material": material("") }),
     )
     .await;
-    let done = wait(&app, &t, sid(&session)).await;
+    let done = app.wait_session(&t, sid(&session)).await;
     let ws = worksheet(&app, &t, &last(&done)).await;
     assert_eq!(ws["request"], "");
 }
@@ -449,7 +418,7 @@ async fn options_are_validated_echoed_and_patched() {
     .await;
     let id = sid(&session);
     assert_eq!(session["options"], json!({}));
-    wait(&app, &t, id).await;
+    app.wait_session(&t, id).await;
 
     let (s, v) = patch(&app, &t, id, json!({ "options": { "question_count": 6 } })).await;
     assert_eq!(s, StatusCode::OK, "{v}");
@@ -488,7 +457,7 @@ async fn options_are_validated_echoed_and_patched() {
     )
     .await;
     let id = sid(&session);
-    wait(&app, &t, id).await;
+    app.wait_session(&t, id).await;
     let (s, _) = patch(
         &app,
         &t,
@@ -499,7 +468,7 @@ async fn options_are_validated_echoed_and_patched() {
     assert_eq!(s, StatusCode::OK);
     let (s, _) = post_turn(&app, &t, id, json!({ "kind": "comprehension" })).await;
     assert_eq!(s, StatusCode::ACCEPTED);
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let ws = worksheet(&app, &t, &last(&done)).await;
     assert_eq!(ws["settings"]["bloom_counts"], json!({ "apply": 3 }));
     assert_eq!(titles(&ws), ["Use It"]);
@@ -524,7 +493,7 @@ async fn the_activity_plan_tags_its_steps_with_bloom_levels() {
     )
     .await;
     let id = sid(&session);
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let turn = last(&done);
     assert_eq!(turn["status"], "done", "{turn}");
     let steps = turn["result"]["steps"].as_array().unwrap().clone();
@@ -576,7 +545,7 @@ async fn the_activity_plan_tags_its_steps_with_bloom_levels() {
         json!({ "kind": "activity", "request": "課堂活動", "material": material("") }),
     )
     .await;
-    wait(&app, &t, sid(&plain)).await;
+    app.wait_session(&t, sid(&plain)).await;
     let rows = calls(&app, "prep_activity").await;
     assert_eq!(rows[1].2["inputs"]["teacher_objective"], "（沒有）");
     assert_eq!(rows[1].2["inputs"]["teacher_request"], "（沒有）");
@@ -594,7 +563,7 @@ async fn an_activity_downloads_as_its_teaching_flow() {
     )
     .await;
     let id = sid(&session);
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let turn = last(&done);
     assert_eq!(turn["status"], "done", "{turn}");
     let turn_id = turn["id"].as_i64().unwrap();
@@ -672,7 +641,7 @@ async fn an_activity_downloads_as_its_teaching_flow() {
     // A turn that is not a 課堂活動 has none to download.
     let (s, _) = post_turn(&app, &t, id, json!({ "kind": "comprehension" })).await;
     assert_eq!(s, StatusCode::ACCEPTED);
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let other_turn = last(&done)["id"].as_i64().unwrap();
     let r = activity_raw(&app, &t, id, other_turn, "?format=docx").await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
@@ -685,7 +654,7 @@ async fn an_activity_downloads_as_its_teaching_flow() {
     )
     .await;
     let failed_id = sid(&failed);
-    let turn = last(&wait(&app, &t, failed_id).await);
+    let turn = last(&app.wait_session(&t, failed_id).await);
     assert_eq!(turn["status"], "failed", "{turn}");
     let r = activity_raw(&app, &t, failed_id, turn["id"].as_i64().unwrap(), "").await;
     assert_eq!(r.status, StatusCode::CONFLICT);
@@ -742,7 +711,7 @@ async fn a_kit_makes_a_plan_and_a_tiered_worksheet_and_exports_them() {
     );
     assert_eq!(first["error"], Value::Null);
 
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let turn = last(&done);
     assert_eq!(turn["status"], "done", "{turn}");
     assert_eq!(turn["error"], Value::Null);
@@ -882,7 +851,7 @@ async fn a_kit_makes_a_plan_and_a_tiered_worksheet_and_exports_them() {
     .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     assert_eq!(last(&v)["kind"], "revise");
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let revised = last(&done);
     assert_eq!(revised["status"], "done", "{revised}");
     assert_eq!(
@@ -898,7 +867,7 @@ async fn a_kit_makes_a_plan_and_a_tiered_worksheet_and_exports_them() {
     // A turn that is not a kit has no kit.
     let (s, _) = post_turn(&app, &t, id, json!({ "kind": "comprehension" })).await;
     assert_eq!(s, StatusCode::ACCEPTED);
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let other_turn = last(&done)["id"].as_i64().unwrap();
     let r = kit_raw(&app, &t, id, other_turn, "?format=docx").await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
@@ -950,7 +919,7 @@ async fn a_kit_with_a_failed_part_keeps_the_other() {
     )
     .await;
     let id = sid(&session);
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let turn = last(&done);
     assert_eq!(turn["status"], "done", "{turn}");
     assert_eq!(turn["result"]["steps"].as_array().unwrap().len(), 3);
@@ -963,7 +932,7 @@ async fn a_kit_with_a_failed_part_keeps_the_other() {
     )
     .await;
     let id = sid(&session);
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let turn = last(&done);
     assert_eq!(turn["status"], "failed", "{turn}");
     let error = turn["error"].as_str().unwrap();
@@ -988,7 +957,7 @@ async fn a_kit_with_a_failed_part_keeps_the_other() {
     )
     .await;
     let id = sid(&session);
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let turn = last(&done);
     assert_eq!(turn["status"], "failed", "{turn}");
     let error = turn["error"].as_str().unwrap();
@@ -1033,7 +1002,7 @@ async fn revise_keeps_the_tiers_of_a_tiered_worksheet() {
     )
     .await;
     let id = sid(&session);
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let ws_turn = last(&done);
     let before = worksheet(&app, &t, &ws_turn).await;
     let ws_id = before["id"].as_i64().unwrap();
@@ -1053,7 +1022,7 @@ async fn revise_keeps_the_tiers_of_a_tiered_worksheet() {
     )
     .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     assert_eq!(last(&done)["status"], "done", "{}", last(&done));
     assert_eq!(
         last(&done)["result"]["changed_block_ids"],
@@ -1075,7 +1044,7 @@ async fn revise_keeps_the_tiers_of_a_tiered_worksheet() {
     )
     .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     assert_eq!(last(&done)["status"], "done", "{}", last(&done));
     let after = worksheet(&app, &t, &ws_turn).await;
     let now = item_levels(&after);

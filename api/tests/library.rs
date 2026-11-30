@@ -10,26 +10,18 @@
 mod common;
 
 use std::collections::HashSet;
-use std::io::Write;
-use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use common::Part;
 use manna_api::config::Config;
 use manna_api::storage::StorageConfig;
 use serde_json::{json, Value};
 
-const P: [&str; 4] = [
-    "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”",
-    "Her neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.",
-    "In the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.",
-    "Today the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.",
-];
-
-fn passage() -> String {
-    P.join("\n\n")
-}
+use common::err_message;
+use common::fixtures::{docx, png_signature};
+use common::fixtures::{passage, UMBRELLA as P};
+use common::storage::TempDir;
+use common::Part;
 
 /// A past worksheet as the extractor reads it; the fake model takes every `## ` line as a block.
 fn worksheet_text(marker: &str) -> String {
@@ -43,74 +35,6 @@ fn worksheet_text(marker: &str) -> String {
 
 // ---------------------------------------------------------------- harness
 
-/// A storage directory that is removed when the test ends.
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new() -> Self {
-        let dir =
-            std::env::temp_dir().join(format!("manna-library-{}", manna_api::auth::new_token()));
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-
-    fn files(&self) -> Vec<PathBuf> {
-        fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-            for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    walk(&path, out);
-                } else {
-                    out.push(path);
-                }
-            }
-        }
-        let mut out = Vec::new();
-        walk(&self.0, &mut out);
-        out
-    }
-
-    fn configure(&self) -> impl FnOnce(&mut Config) + '_ {
-        |c: &mut Config| c.storage = StorageConfig::fs(self.0.clone())
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-/// A minimal DOCX: a zip with `word/document.xml` holding the given paragraphs.
-fn docx(paragraphs: &[&str]) -> Vec<u8> {
-    let body: String = paragraphs
-        .iter()
-        .map(|p| {
-            let escaped = p.replace('&', "&amp;").replace('<', "&lt;");
-            format!("<w:p><w:r><w:t xml:space=\"preserve\">{escaped}</w:t></w:r></w:p>")
-        })
-        .collect();
-    let document = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\
-         <w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">\
-         <w:body>{body}</w:body></w:document>"
-    );
-    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let options = zip::write::SimpleFileOptions::default();
-    zip.start_file("[Content_Types].xml", options).unwrap();
-    zip.write_all(b"<?xml version=\"1.0\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"/>")
-        .unwrap();
-    zip.start_file("word/document.xml", options).unwrap();
-    zip.write_all(document.as_bytes()).unwrap();
-    zip.finish().unwrap().into_inner()
-}
-
-fn png() -> Vec<u8> {
-    let mut data = b"\x89PNG\r\n\x1a\n".to_vec();
-    data.extend_from_slice(&[0u8; 64]);
-    data
-}
-
 /// Percent-encodes a query value (Chinese text cannot go into a URI as it is).
 fn enc(s: &str) -> String {
     s.bytes()
@@ -122,10 +46,6 @@ fn enc(s: &str) -> String {
             }
         })
         .collect()
-}
-
-fn err_message(v: &Value) -> &str {
-    v["error"]["message"].as_str().unwrap_or_default()
 }
 
 fn id(v: &Value) -> i64 {
@@ -229,32 +149,6 @@ async fn admin_template(
     v
 }
 
-async fn wait_template(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..400 {
-        let (s, v) = app
-            .get(&format!("/api/worksheet-templates/{id}"), Some(t))
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["status"] != "extracting" {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("template {id} did not finish extracting");
-}
-
-async fn paste(app: &common::TestApp, t: &str, title: &str, text: &str) -> Value {
-    let (s, v) = app
-        .post(
-            "/api/materials",
-            Some(t),
-            json!({ "kind": "text", "title": title, "text": text }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
-}
-
 async fn browse(app: &common::TestApp, t: &str, path: &str) -> Value {
     let (s, v) = app.get(path, Some(t)).await;
     assert_eq!(s, StatusCode::OK, "{path}: {v}");
@@ -273,7 +167,7 @@ fn span(text: &str, quote: &str) -> (usize, usize) {
 #[tokio::test]
 async fn platform_materials_are_read_by_every_teacher_and_written_only_by_managers() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(None, None));
     let kb = kb_manager(&app, "KB-001").await;
     let a = app.teacher("T-LIB-A", "general").await;
     let b = app.teacher("T-LIB-B", "general").await;
@@ -324,7 +218,7 @@ async fn platform_materials_are_read_by_every_teacher_and_written_only_by_manage
     assert_eq!(mine["usage"]["used_bytes"], 0);
 
     // Every teacher reads it: detail, the original file, a file link.
-    let mine_a = paste(&app, &a, "A's own text", &passage()).await;
+    let mine_a = app.paste(&a, "A's own text", &passage("")).await;
     for t in [&a, &b] {
         let (s, v) = app
             .get(&format!("/api/materials/{platform}"), Some(t))
@@ -491,9 +385,9 @@ async fn the_admin_endpoints_answer_403_to_everyone_but_managers() {
     let pi = app.pi_token().await;
     let kb = kb_manager(&app, "KB-002").await;
     let t = app.teacher("T-LIB-403", "general").await;
-    let platform = id(&admin_text_ok(&app, &kb, "課綱", "課綱", "", &passage()).await);
+    let platform = id(&admin_text_ok(&app, &kb, "課綱", "課綱", "", &passage("")).await);
     let tpl = id(&admin_template(&app, &kb, "閱讀單", "閱讀理解", &worksheet_text("")).await);
-    wait_template(&app, &kb, tpl).await;
+    app.wait_template(&kb, tpl).await;
 
     let json_body = |v: Value| Some(v.to_string().into_bytes());
     let calls: Vec<(axum::http::Method, String, Option<Vec<u8>>)> = vec![
@@ -599,13 +493,13 @@ async fn teachers_use_platform_materials_and_templates_in_worksheets_and_prep_se
     let t = app.teacher("T-LIB-USE", "general").await;
     let other = app.teacher("T-LIB-OTHER", "general").await;
     let reference =
-        id(&admin_text_ok(&app, &kb, "The Umbrella Stand", "其他", "", &passage()).await);
+        id(&admin_text_ok(&app, &kb, "The Umbrella Stand", "其他", "", &passage("")).await);
     let tpl_card = admin_template(&app, &kb, "逐段閱讀單", "", &worksheet_text("")).await;
     let tpl = id(&tpl_card);
     assert_eq!(tpl_card["scope"], "platform");
     assert_eq!(tpl_card["owner_label"], "Manna 範本");
     let sample = tpl_card["source_material"]["id"].as_i64().unwrap();
-    let ready = wait_template(&app, &t, tpl).await;
+    let ready = app.wait_template(&t, tpl).await;
     assert_eq!(ready["status"], "ready", "{ready}");
     assert_eq!(ready["scope"], "platform");
     // Nobody chose a category: suggested from what was read (課文深度閱讀 → 閱讀理解).
@@ -745,7 +639,7 @@ async fn teachers_use_platform_materials_and_templates_in_worksheets_and_prep_se
         .post(
             "/api/worksheets",
             Some(&t),
-            json!({ "template_id": tpl, "material": { "text": passage() } }),
+            json!({ "template_id": tpl, "material": { "text": passage("") } }),
         )
         .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
@@ -767,7 +661,7 @@ async fn a_platform_template_is_copied_into_my_templates() {
     let t = app.teacher("T-LIB-COPY", "general").await;
     let other = app.teacher("T-LIB-COPY-2", "general").await;
     let tpl = id(&admin_template(&app, &kb, "寫作引導單", "寫作", &worksheet_text("")).await);
-    let platform = wait_template(&app, &t, tpl).await;
+    let platform = app.wait_template(&t, tpl).await;
     assert_eq!(platform["category"], "寫作", "a chosen category stays");
 
     let (s, copy) = app
@@ -875,7 +769,7 @@ async fn a_platform_template_is_copied_into_my_templates() {
 
     // A template that is not ready cannot be copied.
     let failed = id(&admin_template(&app, &kb, "壞掉的", "", &worksheet_text("FAKE_BLOCK")).await);
-    let failed_v = wait_template(&app, &t, failed).await;
+    let failed_v = app.wait_template(&t, failed).await;
     assert_eq!(failed_v["status"], "failed");
     let (s, _) = app
         .post(
@@ -962,8 +856,8 @@ async fn materials_with_a_template_become_samples_by_backfill_and_on_creation() 
 
     // Now: a template made from a pasted material moves it to the samples.
     let t = app.teacher("T-LIB-MOVE", "general").await;
-    let reading = id(&paste(&app, &t, "Reading", &passage()).await);
-    let ws = id(&paste(&app, &t, "My worksheet", &worksheet_text("")).await);
+    let reading = id(&app.paste(&t, "Reading", &passage("")).await);
+    let ws = id(&app.paste(&t, "My worksheet", &worksheet_text("")).await);
     let list = |purpose: &'static str| {
         let app = &app;
         let t = &t;
@@ -983,7 +877,7 @@ async fn materials_with_a_template_become_samples_by_backfill_and_on_creation() 
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     assert_eq!(v["status"], "extracting");
-    let tpl = wait_template(&app, &t, id(&v)).await;
+    let tpl = app.wait_template(&t, id(&v)).await;
     assert_eq!(tpl["category"], "閱讀理解", "suggested at extraction");
     assert_eq!(list("").await, [reading]);
     assert_eq!(list("?purpose=material").await, [reading]);
@@ -1017,7 +911,9 @@ async fn materials_with_a_template_become_samples_by_backfill_and_on_creation() 
     assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
 
     // 照我的學習單做 from a pasted material moves it too.
-    let another = id(&paste(&app, &t, "Another worksheet", &worksheet_text("")).await);
+    let another = id(&app
+        .paste(&t, "Another worksheet", &worksheet_text(""))
+        .await);
     let (s, v) = app
         .post(
             "/api/prep-sessions",
@@ -1032,15 +928,7 @@ async fn materials_with_a_template_become_samples_by_backfill_and_on_creation() 
     assert!(samples.contains(&another) && samples.contains(&id(&sample)));
     // Waiting for the session's extraction keeps the test from ending mid-job.
     let sid = id(&v);
-    for _ in 0..400 {
-        let (_, v) = app
-            .get(&format!("/api/prep-sessions/{sid}"), Some(&t))
-            .await;
-        if v["running"] == false {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    app.wait_session(&t, sid).await;
 }
 
 // ---------------------------------------------------------------- browsing
@@ -1060,7 +948,7 @@ async fn browsing_filters_counts_facets_and_pages_with_a_cursor() {
         "114 學測英文",
         "學測英文",
         "114, 試題",
-        &passage(),
+        &passage(""),
     )
     .await);
     let m113 = id(&admin_text_ok(
@@ -1084,7 +972,7 @@ async fn browsing_filters_counts_facets_and_pages_with_a_cursor() {
     let kegang = id(&admin_text_ok(&app, &kb, "英語文課綱", "課綱", "", &long).await);
     // A platform sample is never a 教材參考 row.
     let tpl = id(&admin_template(&app, &kb, "字彙學習單", "字彙", &worksheet_text("")).await);
-    let own = id(&paste(&app, &t, "My umbrella notes", &passage()).await);
+    let own = id(&app.paste(&t, "My umbrella notes", &passage("")).await);
 
     let v = browse(&app, &t, "/api/browse/materials?area=reference").await;
     assert_eq!(v["total"], 4);
@@ -1205,9 +1093,9 @@ async fn browsing_filters_counts_facets_and_pages_with_a_cursor() {
     // Templates: 平台範本 shows ready ones only; 我的範本 shows every status.
     let platform_failed =
         id(&admin_template(&app, &kb, "壞掉的範本", "", &worksheet_text("FAKE_BLOCK")).await);
-    wait_template(&app, &kb, tpl).await;
-    wait_template(&app, &kb, platform_failed).await;
-    let mine_ws = id(&paste(&app, &t, "My worksheet", &worksheet_text("")).await);
+    app.wait_template(&kb, tpl).await;
+    app.wait_template(&kb, platform_failed).await;
+    let mine_ws = id(&app.paste(&t, "My worksheet", &worksheet_text("")).await);
     let (s, v) = app
         .post(
             "/api/worksheet-templates",
@@ -1221,7 +1109,7 @@ async fn browsing_filters_counts_facets_and_pages_with_a_cursor() {
         (v["category"].as_str(), v["tags"].clone()),
         (Some("寫作"), json!(["三民"]))
     );
-    wait_template(&app, &t, mine_tpl).await;
+    app.wait_template(&t, mine_tpl).await;
 
     let v = browse(&app, &t, "/api/browse/templates").await;
     assert_eq!(ids(&v["items"]), [tpl]);
@@ -1284,7 +1172,7 @@ async fn browsing_filters_counts_facets_and_pages_with_a_cursor() {
 #[tokio::test]
 async fn admins_upload_edit_and_delete_platform_materials_and_templates() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(None, None));
     let kb = kb_manager(&app, "KB-006").await;
     let t = app.teacher("T-LIB-ADMIN", "general").await;
 
@@ -1426,7 +1314,7 @@ async fn admins_upload_edit_and_delete_platform_materials_and_templates() {
     assert_eq!(card["source_material"]["file_type"], "docx");
     let tpl = id(&card);
     let sample_id = card["source_material"]["id"].as_i64().unwrap();
-    let ready = wait_template(&app, &t, tpl).await;
+    let ready = app.wait_template(&t, tpl).await;
     assert_eq!(ready["status"], "ready", "{ready}");
     assert_eq!(
         ready["category"], "字彙",
@@ -1498,7 +1386,7 @@ async fn admins_upload_edit_and_delete_platform_materials_and_templates() {
         .post_multipart(
             "/api/admin/library/templates",
             Some(&kb),
-            &[Part::File("file", "photo.png", &png())],
+            &[Part::File("file", "photo.png", &png_signature(64))],
         )
         .await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
@@ -1520,7 +1408,7 @@ async fn admins_upload_edit_and_delete_platform_materials_and_templates() {
     // A failed platform template is retried by the admin: 202 says extracting.
     let failed = admin_template(&app, &kb, "壞掉的", "", &worksheet_text("FAKE_BLOCK")).await;
     let failed = id(&failed);
-    assert_eq!(wait_template(&app, &kb, failed).await["status"], "failed");
+    assert_eq!(app.wait_template(&kb, failed).await["status"], "failed");
     let (s, v) = app
         .post(
             &format!("/api/admin/library/templates/{failed}/retry"),
@@ -1530,7 +1418,7 @@ async fn admins_upload_edit_and_delete_platform_materials_and_templates() {
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     assert_eq!(v["status"], "extracting");
-    assert_eq!(wait_template(&app, &kb, failed).await["status"], "failed");
+    assert_eq!(app.wait_template(&kb, failed).await["status"], "failed");
 
     // Delete the template: its sample (and the sample's file) go with it.
     let files_before = dir.files().len();
@@ -1557,7 +1445,7 @@ async fn admins_upload_edit_and_delete_platform_materials_and_templates() {
 async fn the_platform_library_has_its_own_storage_cap() {
     let dir = TempDir::new();
     let app = test_app!(|c: &mut Config| {
-        c.storage = StorageConfig::fs(dir.0.clone());
+        c.storage = StorageConfig::fs(dir.path().to_path_buf());
         c.platform_library_bytes = 200;
     });
     let kb = kb_manager(&app, "KB-007").await;
@@ -1591,7 +1479,9 @@ async fn the_platform_library_has_its_own_storage_cap() {
 async fn teachers_set_category_and_tags_on_their_own_templates() {
     let app = test_app!();
     let t = app.teacher("T-LIB-CAT", "general").await;
-    let m = id(&paste(&app, &t, "Grammar worksheet", &worksheet_text("")).await);
+    let m = id(&app
+        .paste(&t, "Grammar worksheet", &worksheet_text(""))
+        .await);
     let (s, v) = app
         .post(
             "/api/worksheet-templates",
@@ -1616,7 +1506,7 @@ async fn teachers_set_category_and_tags_on_their_own_templates() {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let ready = wait_template(&app, &t, tid).await;
+    let ready = app.wait_template(&t, tid).await;
     assert_eq!(ready["category"], "文法句型", "a chosen category is kept");
     assert_eq!(ready["tags"], json!(["高二", "三民"]));
     for bad in [

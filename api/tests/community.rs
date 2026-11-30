@@ -8,11 +8,10 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
-const P: [&str; 3] = [
-    "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”",
-    "Her neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.",
-    "Today the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.",
-];
+use common::db::count;
+use common::fixtures::{UMBRELLA_1, UMBRELLA_2, UMBRELLA_4};
+
+const P: [&str; 3] = [UMBRELLA_1, UMBRELLA_2, UMBRELLA_4];
 
 /// Strings that only exist in the owner's private things: none may ever reach another teacher.
 const PRIVATE_REQUEST: &str = "SECRET-REQUEST-ZEBRA 請多出推論題";
@@ -21,20 +20,6 @@ const PRIVATE_LESSON: &str = "SECRET-LESSON-TITLE-HERON";
 const PRIVATE_UNIT: &str = "SECRET-UNIT-TITLE-FALCON";
 const PRIVATE_CLASS: &str = "SECRET-CLASS-NAME-BADGER";
 const PRIVATE_SEED_TASK: &str = "SECRET-SEED-TASK-LYNX";
-
-async fn wait(app: &common::TestApp, t: &str, id: i64) {
-    for _ in 0..800 {
-        let (s, v) = app
-            .get(&format!("/api/worksheets/{id}/jobs"), Some(t))
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["running"] == false {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("worksheet {id} did not finish generating");
-}
 
 /// The owner's worksheet, full of private links, generated.
 async fn private_worksheet(app: &common::TestApp, t: &str) -> i64 {
@@ -80,7 +65,7 @@ async fn private_worksheet(app: &common::TestApp, t: &str) -> i64 {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    wait(app, t, id).await;
+    app.wait_worksheet_jobs(t, id).await;
     id
 }
 
@@ -102,7 +87,7 @@ async fn simple_worksheet(app: &common::TestApp, t: &str, title: &str) -> i64 {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    wait(app, t, id).await;
+    app.wait_worksheet_jobs(t, id).await;
     let (s, v) = app
         .put(
             &format!("/api/worksheets/{id}"),
@@ -165,10 +150,6 @@ fn ids(page: &Value) -> Vec<i64> {
         .iter()
         .map(|i| i["id"].as_i64().unwrap())
         .collect()
-}
-
-async fn count(app: &common::TestApp, sql: &str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(&app.db).await.unwrap()
 }
 
 // ---------------------------------------------------------------- the switch

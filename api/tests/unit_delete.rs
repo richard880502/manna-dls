@@ -8,6 +8,8 @@ mod common;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
+use common::db::usage;
+
 async fn worksheet_for(app: &common::TestApp, t: &str, lesson: Option<i64>) -> i64 {
     let body = match lesson {
         Some(id) => json!({ "lesson_id": id }),
@@ -30,14 +32,6 @@ async fn count(app: &common::TestApp, sql: &str, id: i64) -> i64 {
     sqlx::query_scalar(sql)
         .bind(id)
         .fetch_one(&app.db)
-        .await
-        .unwrap()
-}
-
-async fn logged(app: &common::TestApp, event: &str) -> Vec<Value> {
-    sqlx::query_scalar("SELECT payload FROM usage_logs WHERE event = $1 ORDER BY id")
-        .bind(event)
-        .fetch_all(&app.db)
         .await
         .unwrap()
 }
@@ -68,8 +62,8 @@ async fn only_the_owner_renames_or_deletes_a_unit_or_lesson() {
     assert_eq!(ids(&mine), vec![unit]);
     assert_eq!(mine[0]["title"], "L3 倒裝句");
     assert_eq!(mine[0]["lesson_count"], 1);
-    assert!(logged(&app, "unit_deleted").await.is_empty());
-    assert!(logged(&app, "lesson_deleted").await.is_empty());
+    assert!(usage(&app, "unit_deleted").await.is_empty());
+    assert!(usage(&app, "lesson_deleted").await.is_empty());
 
     // The owner renames both (a blank name is refused, the old one stays).
     let (s, v) = app
@@ -178,7 +172,7 @@ async fn a_deleted_lesson_and_its_worksheets_leave_the_lists_and_the_research_re
                     WHERE event = 'lesson_created' AND (payload->>'lesson_id')::bigint = $1";
     assert_eq!(count(&app, created, gone).await, 1);
     assert_eq!(
-        logged(&app, "lesson_deleted").await,
+        usage(&app, "lesson_deleted").await,
         vec![json!({ "lesson_id": gone, "unit_id": unit, "worksheet_ids": [linked] })]
     );
 }
@@ -289,7 +283,7 @@ async fn a_deleted_unit_takes_its_lessons_and_worksheets_out_of_every_list_and_k
     assert_eq!(count(&app, assigned, unit).await, 1);
     let mut lesson_ids = vec![first, second];
     lesson_ids.sort_unstable();
-    let payload = logged(&app, "unit_deleted").await;
+    let payload = usage(&app, "unit_deleted").await;
     assert_eq!(payload.len(), 1);
     let mut logged_lessons: Vec<i64> = payload[0]["lesson_ids"]
         .as_array()

@@ -9,9 +9,10 @@ use std::sync::Arc;
 
 use axum::http::StatusCode;
 use bytes::Bytes;
-use common::Part;
 use manna_api::storage::{ByteRange, ByteStream, Storage, StorageConfig, StorageError};
 use serde_json::json;
+
+use common::Part;
 
 /// A storage that reads nothing and refuses every write.
 struct RefusesWrites;

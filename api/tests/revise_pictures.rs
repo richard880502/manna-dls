@@ -8,77 +8,19 @@
 mod common;
 
 use std::io::Cursor;
-use std::path::PathBuf;
 use std::time::Duration;
 
 use axum::http::{Method, StatusCode};
-use common::Part;
-use manna_api::config::Config;
-use manna_api::storage::StorageConfig;
 use manna_api::worksheet::images::ImageConfig;
 use serde_json::{json, Value};
 
+use common::db::usage;
+use common::err_message;
+use common::fixtures::UMBRELLA as P;
+use common::storage::{fake_images, TempDir};
+use common::Part;
+
 // ---------------------------------------------------------------- harness
-
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("manna-rev-{}", manna_api::auth::new_token()));
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-
-    /// File storage here and the fake picture provider (with `change` applied).
-    fn configure(&self, change: impl FnOnce(&mut ImageConfig)) -> impl FnOnce(&mut Config) + '_ {
-        let mut images = ImageConfig::fake();
-        change(&mut images);
-        move |c: &mut Config| {
-            c.storage = StorageConfig::fs(self.0.clone());
-            c.images = images;
-        }
-    }
-
-    /// Storage only (pictures off).
-    fn storage_only(&self) -> impl FnOnce(&mut Config) + '_ {
-        move |c: &mut Config| {
-            c.storage = StorageConfig::fs(self.0.clone());
-        }
-    }
-
-    /// The stored files under `prefix`.
-    fn files(&self, prefix: &str) -> usize {
-        fn walk(dir: &std::path::Path) -> usize {
-            std::fs::read_dir(dir)
-                .map(|rd| {
-                    rd.flatten()
-                        .map(|e| {
-                            if e.path().is_dir() {
-                                walk(&e.path())
-                            } else {
-                                1
-                            }
-                        })
-                        .sum()
-                })
-                .unwrap_or(0)
-        }
-        walk(&self.0.join(prefix))
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-const P: [&str; 4] = [
-    "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”",
-    "Her neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.",
-    "In the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.",
-    "Today the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.",
-];
 
 fn png(width: u32, height: u32) -> Vec<u8> {
     let image = image::RgbImage::from_fn(width, height, |x, y| {
@@ -180,14 +122,6 @@ async fn revise_turn(app: &common::TestApp, t: &str, session: i64, body: Value) 
     v["turns"].as_array().unwrap().last().unwrap().clone()
 }
 
-async fn usage(app: &common::TestApp, event: &str) -> Vec<Value> {
-    sqlx::query_scalar("SELECT payload FROM usage_logs WHERE event = $1 ORDER BY id")
-        .bind(event)
-        .fetch_all(&app.db)
-        .await
-        .unwrap()
-}
-
 async fn upload(
     app: &common::TestApp,
     t: &str,
@@ -203,16 +137,14 @@ async fn upload(
     .await
 }
 
-fn err_message(v: &Value) -> &str {
-    v["error"]["message"].as_str().unwrap_or_default()
-}
-
 // ---------------------------------------------------------------- turn-level revise
 
 #[tokio::test]
 async fn a_revise_turn_adds_and_redraws_pictures_with_its_text() {
     let dir = TempDir::new();
-    let app = test_app!(common::with_legacy_turns(dir.configure(|_| {})));
+    let app = test_app!(common::with_legacy_turns(
+        dir.configure(Some(ImageConfig::fake()), None)
+    ));
     let t = app.teacher("T-RP-1", "general").await;
     let (session, ws) = session_with_worksheet(&app, &t).await;
     let before = worksheet(&app, &t, ws).await;
@@ -293,7 +225,9 @@ async fn a_revise_turn_adds_and_redraws_pictures_with_its_text() {
 #[tokio::test]
 async fn a_revise_turn_removes_a_picture_and_drops_invalid_actions() {
     let dir = TempDir::new();
-    let app = test_app!(common::with_legacy_turns(dir.configure(|_| {})));
+    let app = test_app!(common::with_legacy_turns(
+        dir.configure(Some(ImageConfig::fake()), None)
+    ));
     let t = app.teacher("T-RP-2", "general").await;
     let (session, ws) = session_with_worksheet(&app, &t).await;
     let slots = slots_of(&worksheet(&app, &t, ws).await);
@@ -329,7 +263,9 @@ async fn a_revise_turn_removes_a_picture_and_drops_invalid_actions() {
 #[tokio::test]
 async fn too_many_picture_actions_are_trimmed_and_a_picture_only_revise_saves_a_version() {
     let dir = TempDir::new();
-    let app = test_app!(common::with_legacy_turns(dir.configure(|_| {})));
+    let app = test_app!(common::with_legacy_turns(
+        dir.configure(Some(ImageConfig::fake()), None)
+    ));
     let t = app.teacher("T-RP-3", "general").await;
     let (session, ws) = session_with_worksheet(&app, &t).await;
     let before = worksheet(&app, &t, ws).await;
@@ -351,7 +287,7 @@ async fn too_many_picture_actions_are_trimmed_and_a_picture_only_revise_saves_a_
 #[tokio::test]
 async fn with_pictures_off_the_actions_are_skipped_and_said_so() {
     let dir = TempDir::new();
-    let app = test_app!(common::with_legacy_turns(dir.storage_only()));
+    let app = test_app!(common::with_legacy_turns(dir.configure(None, None)));
     let t = app.teacher("T-RP-4", "general").await;
     let (session, ws) = session_with_worksheet(&app, &t).await;
     let before = slots_of(&worksheet(&app, &t, ws).await).len();
@@ -383,7 +319,7 @@ async fn with_pictures_off_the_actions_are_skipped_and_said_so() {
 async fn a_redraw_beyond_the_cap_is_skipped_with_the_reason() {
     let dir = TempDir::new();
     let app = test_app!(common::with_legacy_turns(
-        dir.configure(|c| c.max_regenerations = 0)
+        dir.configure(Some(fake_images(|c| c.max_regenerations = 0)), None)
     ));
     let t = app.teacher("T-RP-5", "general").await;
     let (session, ws) = session_with_worksheet(&app, &t).await;
@@ -431,7 +367,7 @@ async fn revise_block(app: &common::TestApp, t: &str, ws: i64, block: &str, body
 #[tokio::test]
 async fn a_block_proposal_lists_picture_actions_and_draws_nothing_until_accepted() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure(|_| {}));
+    let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-RP-6", "general").await;
     let (_, ws) = session_with_worksheet(&app, &t).await;
     let state = worksheet(&app, &t, ws).await;
@@ -502,7 +438,7 @@ async fn a_block_proposal_lists_picture_actions_and_draws_nothing_until_accepted
 #[tokio::test]
 async fn a_picture_only_proposal_can_be_accepted_or_rejected_and_rejecting_draws_nothing() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure(|_| {}));
+    let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-RP-7", "general").await;
     let (_, ws) = session_with_worksheet(&app, &t).await;
     let slots = slots_of(&worksheet(&app, &t, ws).await);
@@ -576,7 +512,7 @@ async fn a_picture_only_proposal_can_be_accepted_or_rejected_and_rejecting_draws
 #[tokio::test]
 async fn a_block_proposal_with_pictures_off_says_so_and_proposes_none() {
     let dir = TempDir::new();
-    let app = test_app!(dir.storage_only());
+    let app = test_app!(dir.configure(None, None));
     let t = app.teacher("T-RP-8", "general").await;
     let (_, ws) = session_with_worksheet(&app, &t).await;
     let state = worksheet(&app, &t, ws).await;
@@ -607,7 +543,7 @@ async fn a_block_proposal_with_pictures_off_says_so_and_proposes_none() {
 #[tokio::test]
 async fn an_upload_is_validated_reencoded_and_owner_only() {
     let dir = TempDir::new();
-    let app = test_app!(dir.storage_only());
+    let app = test_app!(dir.configure(None, None));
     let t = app.teacher("T-RP-9", "general").await;
     let other = app.teacher("T-RP-9B", "general").await;
     let (session, _) = session_with_worksheet(&app, &t).await;
@@ -726,7 +662,7 @@ async fn without_storage_an_upload_is_a_503() {
 #[tokio::test]
 async fn images_sent_with_a_revise_reach_the_model_and_are_kept_for_the_session() {
     let dir = TempDir::new();
-    let app = test_app!(common::with_legacy_turns(dir.storage_only()));
+    let app = test_app!(common::with_legacy_turns(dir.configure(None, None)));
     let t = app.teacher("T-RP-11", "general").await;
     let other = app.teacher("T-RP-11B", "general").await;
     let (session, ws) = session_with_worksheet(&app, &t).await;
@@ -875,12 +811,12 @@ async fn images_sent_with_a_revise_reach_the_model_and_are_kept_for_the_session(
     assert_eq!(r.status, StatusCode::OK);
 
     // Deleting the session removes the stored pictures and their rows.
-    assert_eq!(dir.files("prep-images"), 3);
+    assert_eq!(dir.files_under("prep-images").len(), 3);
     let (s, _) = app
         .delete(&format!("/api/prep-sessions/{session}"), Some(&t))
         .await;
     assert_eq!(s, StatusCode::OK);
-    assert_eq!(dir.files("prep-images"), 0);
+    assert_eq!(dir.files_under("prep-images").len(), 0);
     let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM prep_images WHERE session_id = $1")
         .bind(session)
         .fetch_one(&app.db)
@@ -942,7 +878,7 @@ fn current_image(images: &Value, slot_id: &str) -> Value {
 #[tokio::test]
 async fn undoing_an_accepted_proposal_gives_back_text_and_pictures_and_deletes_nothing() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure(|_| {}));
+    let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-UN-1", "general").await;
     let (_, ws) = session_with_worksheet(&app, &t).await;
     let state = worksheet(&app, &t, ws).await;
@@ -1036,7 +972,7 @@ async fn undoing_an_accepted_proposal_gives_back_text_and_pictures_and_deletes_n
 #[tokio::test]
 async fn a_picture_only_proposal_is_a_step_that_can_be_undone() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure(|_| {}));
+    let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-UN-2", "general").await;
     let (_, ws) = session_with_worksheet(&app, &t).await;
     let (block, slot) = slots_of(&worksheet(&app, &t, ws).await)[0].clone();
@@ -1077,7 +1013,7 @@ async fn a_picture_only_proposal_is_a_step_that_can_be_undone() {
 #[tokio::test]
 async fn undo_after_the_block_changed_since_accepting_is_a_409() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure(|_| {}));
+    let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-UN-3", "general").await;
     let (_, ws) = session_with_worksheet(&app, &t).await;
     let state = worksheet(&app, &t, ws).await;
