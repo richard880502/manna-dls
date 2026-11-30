@@ -1712,7 +1712,7 @@ pub async fn apply(
     if check.stale || req.base_version_no != check.version_no {
         return Err(AppError::Conflict(MSG_STALE.to_string()));
     }
-    if crate::worksheet::ai::jobs(state, ws.id).await?.1 {
+    if crate::worksheet::ai::is_running(state, ws.id).await? {
         return Err(AppError::Conflict(MSG_RUNNING.to_string()));
     }
     if req.words.is_empty() {

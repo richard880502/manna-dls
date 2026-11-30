@@ -957,7 +957,7 @@ fn chosen_for(settings: &Settings, plan: &[(Bloom, usize)]) -> Chosen {
 /// starts the work.
 pub(super) async fn start_generation(state: &AppState, input: RunInput) -> AppResult<()> {
     let worksheet_id = input.worksheet.id;
-    expire_stale(state, worksheet_id).await?;
+    expire_stale(state, &[worksheet_id]).await?;
     let queue = queue_run(state, &input);
     let how = if queue.is_some() {
         Start::Queued
@@ -1247,7 +1247,7 @@ pub(super) async fn start_block(
     level: Bloom,
 ) -> AppResult<()> {
     let worksheet_id = input.worksheet.id;
-    expire_stale(state, worksheet_id).await?;
+    expire_stale(state, &[worksheet_id]).await?;
     let queue = queue_block(state, &input);
     let how = if queue.is_some() {
         Start::Queued

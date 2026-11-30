@@ -326,7 +326,7 @@ pub async fn busy(
     worksheet_id: i64,
     block_id: &str,
 ) -> AppResult<Option<&'static str>> {
-    if crate::worksheet::ai::jobs(state, worksheet_id).await?.1 {
+    if crate::worksheet::ai::is_running(state, worksheet_id).await? {
         return Ok(Some(MSG_RUNNING));
     }
     let running: bool = sqlx::query_scalar(
