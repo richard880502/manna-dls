@@ -157,9 +157,15 @@ pub async fn save(state: &AppState, teacher_id: i64, id: i64, req: SaveWorksheet
     // The content first: a save over a newer version changes nothing at all.
     let version_no = match content {
         Some(c) => Some(
-            store::save_content_over(db, id, &c, "edit", req.base_version_no)
-                .await?
-                .version_no,
+            store::save(
+                db,
+                id,
+                &c,
+                req.base_version_no,
+                &store::VersionSource::edit(),
+            )
+            .await?
+            .version_no,
         ),
         None => None,
     };
@@ -264,18 +270,15 @@ pub async fn undo_block(
     content.blocks[pos] = step.block.clone();
     content.normalise().map_err(AppError::bad_request)?;
     images::undo::revert(&mut tx, id, &picture_undo).await?;
-    let saved = store::insert_version_from(
-        &mut tx,
-        id,
-        &content,
-        "undo",
-        Some(json!({
-            "cause": "undo", "history_id": step.id, "proposal_id": step.proposal_id,
-            "interaction_id": step.interaction_id, "undone_version_no": step.version_no,
-            "from_version_no": latest.version_no, "block_ids": [block_id],
-        })),
-    )
-    .await?;
+    let source = store::VersionSource::UndoStep {
+        history_id: step.id,
+        proposal_id: step.proposal_id,
+        interaction_id: step.interaction_id,
+        undone_version_no: step.version_no,
+        from_version_no: latest.version_no,
+        block_ids: vec![block_id.to_string()],
+    };
+    let saved = store::insert_version(&mut tx, id, &content, &source).await?;
     let pictures = images::undo::snapshot(&mut *tx, id).await?;
     store::set_version_pictures(
         &mut *tx,
@@ -473,15 +476,11 @@ pub async fn fill_vocabulary_meanings(
     .await?;
     if done.changed {
         content.normalise().map_err(AppError::bad_request)?;
-        let version = store::save_content_source(
-            db,
-            id,
-            &content,
-            "edit",
-            Some(latest.version_no),
-            Some(json!({ "cause": "edit", "action": "fill_vocabulary_meanings" })),
-        )
-        .await?;
+        let source = store::VersionSource::Edit {
+            action: Some("fill_vocabulary_meanings"),
+            block_ids: None,
+        };
+        let version = store::save(db, id, &content, Some(latest.version_no), &source).await?;
         log_usage(
             db,
             teacher_id,
@@ -543,15 +542,11 @@ pub async fn restore_word_table(
     if restored == 0 {
         return Err(AppError::Conflict(MSG_NO_WORD_TABLE.to_string()));
     }
-    store::save_content_source(
-        db,
-        id,
-        &content,
-        "edit",
-        Some(latest.version_no),
-        Some(json!({ "cause": "edit", "action": "restore_word_table", "block_ids": [block_id] })),
-    )
-    .await?;
+    let source = store::VersionSource::Edit {
+        action: Some("restore_word_table"),
+        block_ids: Some(vec![block_id.to_string()]),
+    };
+    store::save(db, id, &content, Some(latest.version_no), &source).await?;
     log_usage(
         db,
         teacher_id,

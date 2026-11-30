@@ -2319,7 +2319,7 @@ async fn save_generated(
             "generated worksheet failed validation: {e}"
         ))
     })?;
-    let saved = store::save_content(db, ws.id, &content, "generate").await?;
+    let saved = store::save(db, ws.id, &content, None, &store::VersionSource::Generate).await?;
     store::set_generated(db, ws.id).await?;
     if pictures {
         // The blocks passed their checks and are saved: their pictures are made in the background.
@@ -2758,15 +2758,11 @@ async fn replace_block(
     next.normalise()
         .map_err(|e| AppError::Internal(anyhow::anyhow!("word banks failed validation: {e}")))?;
     let mut tx = db.begin().await?;
-    let saved = store::save_content_in_tx(
-        &mut tx,
-        ws.id,
-        &next,
-        "regenerate",
-        None,
-        Some(json!({ "cause": "regenerate", "interaction_id": interaction_id, "block_ids": [old.id] })),
-    )
-    .await?;
+    let source = store::VersionSource::Regenerate {
+        interaction_id,
+        block_ids: vec![old.id.clone()],
+    };
+    let saved = store::save_in_tx(&mut tx, ws.id, &next, None, &source).await?;
     store::push_history(&mut *tx, ws.id, &previous, Some(interaction_id)).await?;
     tx.commit().await?;
     queue_pictures(run, &next).await;

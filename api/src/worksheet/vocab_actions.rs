@@ -1985,14 +1985,10 @@ pub async fn apply(
                 store::push_history(&mut *tx, ws.id, old, *interaction_id).await?;
             }
             let block_ids: Vec<&String> = changed_blocks.keys().collect();
-            let saved = store::insert_version_from(
-                &mut tx,
-                ws.id,
-                &content,
-                "vocabulary",
-                Some(serde_json::json!({ "cause": "vocabulary", "block_ids": block_ids })),
-            )
-            .await?;
+            let source = store::VersionSource::Vocabulary {
+                block_ids: block_ids.into_iter().cloned().collect(),
+            };
+            let saved = store::insert_version(&mut tx, ws.id, &content, &source).await?;
             version_no = Some(saved.version_no);
         }
         for d in &decisions {

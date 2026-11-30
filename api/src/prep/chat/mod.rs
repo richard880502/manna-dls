@@ -857,17 +857,13 @@ async fn commit(
         .map(|b| b.id.clone())
         .collect();
     block_ids.sort();
-    let saved = ws_store::insert_version_from(
-        &mut tx,
-        ws.id,
-        &work.content,
-        "revise",
-        Some(json!({
-            "cause": "prep_turn", "turn_id": turn_id, "interaction_id": interaction_id,
-            "block_ids": block_ids, "tool_chat": true,
-        })),
-    )
-    .await?;
+    let source = ws_store::VersionSource::PrepTurn {
+        turn_id,
+        interaction_id,
+        block_ids: block_ids.clone(),
+        tool_chat: Some(true),
+    };
+    let saved = ws_store::insert_version(&mut tx, ws.id, &work.content, &source).await?;
     let mut undo_blocks = Vec::new();
     for b in work
         .content
@@ -1060,18 +1056,13 @@ pub async fn undo(
         content.blocks.sort_by_key(|b| rank(&b.id));
     }
     content.normalise().map_err(AppError::bad_request)?;
-    let saved = ws_store::insert_version_from(
-        &mut tx,
-        ws.id,
-        &content,
-        "undo",
-        Some(json!({
-            "cause": "undo", "turn_id": turn_id, "from_version_no": latest.version_no,
-            "undone_version_no": undo.version_no,
-            "block_ids": undo.blocks.iter().map(|b| b.id.clone()).collect::<Vec<_>>(),
-        })),
-    )
-    .await?;
+    let source = ws_store::VersionSource::UndoTurn {
+        turn_id,
+        from_version_no: latest.version_no,
+        undone_version_no: undo.version_no,
+        block_ids: undo.blocks.iter().map(|b| b.id.clone()).collect(),
+    };
+    let saved = ws_store::insert_version(&mut tx, ws.id, &content, &source).await?;
     for u in &undo.blocks {
         if let Some(h) = u.history_id {
             ws_store::mark_undone(&mut *tx, h, saved.version_no).await?;

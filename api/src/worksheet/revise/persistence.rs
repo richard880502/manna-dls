@@ -549,17 +549,13 @@ pub async fn accept(
     // step is written once its pictures have run (`record_picture_step`), if they changed any.
     let changed = content.blocks[pos] != previous;
     let (version_no, history_id) = if changed {
-        let saved = store::insert_version_from(
-            &mut tx,
-            worksheet_id,
-            &content,
-            "revise",
-            Some(serde_json::json!({
-                "cause": "block_proposal", "proposal_id": id, "interaction_id": interaction_id,
-                "round": proposal.round, "block_ids": [proposal.block_id],
-            })),
-        )
-        .await?;
+        let source = store::VersionSource::BlockProposal {
+            proposal_id: id,
+            interaction_id,
+            round: proposal.round,
+            block_ids: vec![proposal.block_id.clone()],
+        };
+        let saved = store::insert_version(&mut tx, worksheet_id, &content, &source).await?;
         let history_id: i64 = sqlx::query_scalar(
             "INSERT INTO worksheet_block_history
                (worksheet_id, block_id, block, interaction_id, proposal_id, version_no, after_block)
@@ -715,18 +711,13 @@ pub async fn record_picture_step(
     }
     let mut tx = db.begin().await?;
     let content = store::lock_latest(&mut tx, ws_id).await?.content;
-    let saved = store::insert_version_from(
-        &mut tx,
-        ws_id,
-        &content,
-        "revise",
-        Some(serde_json::json!({
-            "cause": "block_proposal_pictures", "proposal_id": proposal.id,
-            "interaction_id": proposal.interaction_id, "round": proposal.round,
-            "block_ids": [proposal.block_id],
-        })),
-    )
-    .await?;
+    let source = store::VersionSource::BlockProposalPictures {
+        proposal_id: proposal.id,
+        interaction_id: proposal.interaction_id,
+        round: proposal.round,
+        block_ids: vec![proposal.block_id.clone()],
+    };
+    let saved = store::insert_version(&mut tx, ws_id, &content, &source).await?;
     store::set_version_pictures(&mut *tx, ws_id, saved.version_no, &snapshot).await?;
     if let Some(block) = content.block(&proposal.block_id) {
         sqlx::query(

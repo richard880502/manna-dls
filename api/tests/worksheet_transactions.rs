@@ -43,9 +43,15 @@ async fn fixture(app: &common::TestApp) -> Fixture {
         "id":"o1","type":"content","text":"說明故事","student_facing_en":"I can explain the story."
     }]}))
     .unwrap();
-    store::save_content(&app.db, worksheet, &content, "edit")
-        .await
-        .unwrap();
+    store::save(
+        &app.db,
+        worksheet,
+        &content,
+        None,
+        &store::VersionSource::edit(),
+    )
+    .await
+    .unwrap();
     sync::link(
         &app.db,
         teacher,
@@ -231,9 +237,15 @@ async fn worksheet_edits_and_relinks_invalidate_the_preview() {
     let req = request(&app, &f).await;
     let mut content = store::latest(&app.db, f.worksheet).await.unwrap().content;
     content.objectives[0].text = "The teacher changed this after preview".into();
-    store::save_content(&app.db, f.worksheet, &content, "edit")
-        .await
-        .unwrap();
+    store::save(
+        &app.db,
+        f.worksheet,
+        &content,
+        None,
+        &store::VersionSource::edit(),
+    )
+    .await
+    .unwrap();
     let before = counts(&app).await;
     let result = sync::sync_apply(
         &app.db,

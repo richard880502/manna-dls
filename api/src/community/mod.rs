@@ -971,7 +971,7 @@ pub async fn remix(state: &AppState, teacher_id: i64, id: i64) -> AppResult<i64>
     .bind(id)
     .execute(&mut *tx)
     .await?;
-    store::insert_version(&mut tx, copy, &content, "created").await?;
+    store::insert_version(&mut tx, copy, &content, &store::VersionSource::Created).await?;
     log_usage(
         &mut *tx,
         teacher_id,
