@@ -3,7 +3,8 @@ import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } f
 import { Link, useLocation, useNavigate } from "react-router";
 import type { CreateCarry } from "./CreatePage";
 import { api, errorMessage } from "../api/client";
-import { DRAFT_REVIEW_TITLE, type DraftReviewStart } from "../api/draftReviews";
+import type { DraftReviewStart } from "../api/draftReviews";
+import { DRAFT_REVIEW_TITLE } from "../lib/draftReview";
 import type { ObjectiveDraftKind } from "../api/types";
 import { ErrorText } from "../components/common";
 import { Icon } from "../components/Icon";

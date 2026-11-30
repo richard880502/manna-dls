@@ -32,7 +32,7 @@ import {
   prepConfig,
   prepareText,
   reviewText,
-  stepText,
+  planStepText,
 } from "../lib/prep";
 import { prepSession, prepTurn } from "../test/fixtures/prep";
 import { worksheetContent as contentFixture, worksheetState, wsBlock as blockFixture, wsItem as itemFixture, wsSheet } from "../test/fixtures/worksheet";
@@ -1208,7 +1208,7 @@ describe("學習目標：內容目標與語言目標", () => {
       ].join("\n"),
     );
     expect(reviewText(planV4)).toBe("複習：用字卡複習 trust 與 neighbor。\n評量：exit ticket 寫出一個原因。");
-    expect(stepText(planV4.steps[1]!)).toBe(
+    expect(planStepText(planV4.steps[1]!)).toBe(
       [
         "【發展活動】逐段找原因（25 分鐘）",
         "分組：小組｜語言技能：說、讀",
@@ -1222,7 +1222,7 @@ describe("學習目標：內容目標與語言目標", () => {
     expect(hasPrepare(plan)).toBe(false);
     expect(prepareText(plan)).toBe("");
     expect(reviewText(plan)).toBe("");
-    expect(stepText(plan.steps[1]!)).toBe("【發展活動】逐段找原因（25 分鐘）\n每段找一個原因。");
+    expect(planStepText(plan.steps[1]!)).toBe("【發展活動】逐段找原因（25 分鐘）\n每段找一個原因。");
   });
 });
 
@@ -1235,7 +1235,7 @@ describe("課堂活動：一鍵下載與複製全部", () => {
         "The Umbrella Stand：一節課的活動\n2 個步驟，共約 30 分鐘",
         `學習目標\n${goalsText(planV4)}`,
         `課前準備\n${prepareText(planV4)}`,
-        `教學流程\n${stepText(planV4.steps[0]!)}\n\n${stepText(planV4.steps[1]!)}`,
+        `教學流程\n${planStepText(planV4.steps[0]!)}\n\n${planStepText(planV4.steps[1]!)}`,
         `複習與評量\n${reviewText(planV4)}`,
         "對應的課綱條目\n5-IV-2：能讀懂簡易故事的主要內容",
       ].join("\n\n"),

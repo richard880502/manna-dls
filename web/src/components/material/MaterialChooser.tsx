@@ -1,12 +1,12 @@
 import { useId, useState } from "react";
-import type { Material, MaterialDetail, MaterialPurpose } from "../../api/types";
+import type { Material, MaterialChoice, MaterialDetail, MaterialPurpose, MaterialWay, PickedMaterial } from "../../api/types";
 import { ocrBusyLine, ocrFailed, ocrFailedLine, ocrOpen } from "../../lib/ocr";
 import { withTextOnly } from "../../lib/templates";
 import { ErrorText, Loading } from "../common";
 import { MaterialAddForm, MaterialPicker, useMaterialLibrary } from "./MaterialLibrary";
 import { OcrFollow } from "./Ocr";
 
-export type MaterialWay = "upload" | "library" | "paste";
+export type { MaterialChoice, MaterialWay, PickedMaterial } from "../../api/types";
 
 export const MATERIAL_WAYS: Array<{ key: MaterialWay; label: string }> = [
   { key: "upload", label: "上傳檔案" },
@@ -16,20 +16,6 @@ export const MATERIAL_WAYS: Array<{ key: MaterialWay; label: string }> = [
 
 export const NO_TEXT_LINE =
   "這份檔案讀不到文字（可能是掃描檔），Manna 沒辦法照它出題。請換一份，或改用貼上文字。";
-
-/** A chosen library material; `looks_like_worksheet` comes along when the server said so. */
-export type PickedMaterial = Pick<Material, "id" | "title" | "looks_like_worksheet"> & {
-  /** How many paragraphs it has (the long-material notice); older picks may not know. */
-  paragraph_count?: number;
-};
-
-/** Where the material is coming from, and what has been chosen so far. */
-export interface MaterialChoice {
-  way: MaterialWay;
-  picked: PickedMaterial | null;
-  title: string;
-  text: string;
-}
 
 /** The request fields for a choice: a library id, or pasted text; null while nothing is chosen. */
 export function materialFields(

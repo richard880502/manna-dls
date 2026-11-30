@@ -1,6 +1,6 @@
 import { useNow } from "../../lib/useNow";
 import type { ReactNode } from "react";
-import type { ObjectiveType, SopJob, SopJobKind, SopParagraph, SopScaffolds } from "../../api/types";
+import type { ObjectiveKind, SopJob, SopJobKind, SopParagraph, SopScaffolds } from "../../api/types";
 import { useApp } from "../../context/AppContext";
 import { SCAFFOLD_FIELDS, paragraphMark } from "../../lib/sop";
 import { AiContextPanel } from "../AiContextPanel";
@@ -75,7 +75,7 @@ function useElapsedSeconds(since: string | null | undefined, active: boolean): n
 export interface AskOption {
   label: string;
   /** Sent with the request (`only_type`). */
-  only: ObjectiveType;
+  only: ObjectiveKind;
   /** Not available yet: said under the button why. */
   blocked?: string | null;
 }

@@ -12,7 +12,7 @@ import { RunProgressSlot } from "../RunProgress";
 import { ocrBusyError } from "../../lib/ocr";
 import {
   ANOTHER_SET,
-  CATEGORY_LABEL,
+  LANGUAGE_CATEGORY_LABEL,
   DECIDED_CONTENT_HEADING,
   DRAFTING_LANGUAGE_LINE,
   DRAFTS_CONTENT_LEAD,
@@ -373,7 +373,7 @@ function DraftField({
         <label className="manna-label" htmlFor={id}>
           <span className="star" aria-hidden="true" />
           {name}
-          {draft.category ? `：${CATEGORY_LABEL[draft.category]}` : ""}
+          {draft.category ? `：${LANGUAGE_CATEGORY_LABEL[draft.category]}` : ""}
         </label>
         <label className="objective-draft-use">
           <input

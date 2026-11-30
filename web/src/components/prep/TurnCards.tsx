@@ -1,3 +1,4 @@
+import { LANGUAGE_CATEGORY_LABEL } from "../../lib/objectives";
 import { useRef, useState } from "react";
 import { errorMessage } from "../../api/client";
 import type {
@@ -12,7 +13,6 @@ import type {
 import { BLOOM_LABEL } from "../../lib/bloom";
 import { useConfirmFocus } from "../../lib/useConfirmFocus";
 import {
-  LANGUAGE_CATEGORY_LABEL,
   OPTION_NAMES,
   PLAN_WORDS,
   changedBlocksLine,
@@ -24,7 +24,7 @@ import {
   planText,
   prepareText,
   reviewText,
-  stepText,
+  planStepText,
 } from "../../lib/prep";
 import { BloomChips } from "../worksheet/Bloom";
 import { VersionHistoryDialog } from "../worksheet/VersionHistory";
@@ -294,7 +294,7 @@ export function ActivityCard({ plan, interactionId }: { plan: ActivityPlan; inte
                   <p className="prep-pre">{step.stuck_tip}</p>
                 </details>
               )}
-              <SectionTools name={`「${step.title}」`} text={stepText(step)} interactionId={interactionId} />
+              <SectionTools name={`「${step.title}」`} text={planStepText(step)} interactionId={interactionId} />
             </section>
           </li>
         ))}

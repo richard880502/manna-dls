@@ -1,21 +1,14 @@
 import { useCallback, useRef, useState } from "react";
 import { Link } from "react-router";
-import type { TemplateCard, WsTemplateSummary } from "../../api/types";
+import type { Sample, TemplateCard } from "../../api/types";
 import { templateTitle } from "../../lib/templates";
 import { Icon } from "../Icon";
 import { LibraryPicker } from "../library/LibraryPicker";
 import { PICK_TEMPLATE } from "../library/labels";
 import { ATTACH_LABEL, MaterialChip } from "../material/AttachDialog";
-import { LibraryStep, type PickedMaterial } from "../material/MaterialChooser";
+import { LibraryStep } from "../material/MaterialChooser";
 
-/** A ready template chosen as the sample (平台範本, 我的範本 or one made from 我的收藏). */
-export type PickedTemplate = Pick<WsTemplateSummary, "id" | "title" | "section_count">;
-
-/**
- * 照我的學習單做: the teacher's worksheet sample. A material (uploaded now) is read into a template
- * by the server; a ready template (平台範本, 我的範本 or one made from 我的收藏) is used as it is.
- */
-export type Sample = { kind: "material"; material: PickedMaterial } | { kind: "template"; template: PickedTemplate };
+export type { PickedTemplate, Sample } from "../../api/types";
 
 export type SampleWay = "upload" | "template";
 

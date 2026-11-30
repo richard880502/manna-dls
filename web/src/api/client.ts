@@ -76,7 +76,7 @@ import type {
   ScaffoldEventRequest,
   SchoolClass,
   SopContent,
-  ObjectiveType,
+  ObjectiveKind,
   SopEnglishSuggestion,
   SopTextEnglishRequest,
   SopJob,
@@ -480,7 +480,7 @@ export const api = {
       ...(redo ?? {}),
     }),
   /** 幫我修英文：一次短呼叫，直接回答 */
-  sopObjectiveEnglish: (lessonId: number, body: { type: ObjectiveType; text: string; student_facing_en: string }) =>
+  sopObjectiveEnglish: (lessonId: number, body: { type: ObjectiveKind; text: string; student_facing_en: string }) =>
     post<AiResult<SopEnglishSuggestion>>(`/lessons/${lessonId}/sop/objective-english`, body),
   /** 幫我修英文（第 5、6、7 步）：教師寫的題目、暖身活動、Exit ticket 題目；一次短呼叫 */
   sopTextEnglish: (lessonId: number, body: SopTextEnglishRequest) =>

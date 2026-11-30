@@ -663,6 +663,8 @@ export interface KnowledgeSummary {
 }
 
 /** 語意索引（Phase 2.4）：目前設定的模型下，有多少使用中的條目已建立向量。 */
+export type JobStatus = "running" | "done" | "failed";
+
 export interface EmbeddingStatus {
   /** false：沒有設定語意索引模型，檢索只用關鍵字 */
   enabled: boolean;
@@ -680,7 +682,7 @@ export interface EmbeddingStatus {
     trigger: "import" | "manual" | "startup";
     model: string;
     dims: number;
-    status: "running" | "done" | "failed";
+    status: JobStatus;
     total: number;
     embedded: number;
     error: string | null;
@@ -1011,7 +1013,11 @@ export type SopOrigin = "teacher" | "ai_adopted" | "ai_edited";
 export type InfoFunction = "discover" | "organize" | "analyze" | "compare" | "create";
 /** 形成性評量／學生反思／蒐集問題 */
 export type ExitKind = "formative" | "reflection" | "questions";
-export type ObjectiveType = "content" | "language";
+/** 學習目標的兩組（SIOP）：content＝內容目標、language＝語言目標 */
+export type ObjectiveKind = "content" | "language";
+
+/** 語言目標的四類（SIOP）；Manna 以學習策略優先，所以 strategy 排第一 */
+export type LanguageCategory = "strategy" | "function" | "structure" | "vocabulary";
 
 export interface SopParagraph {
   /** 同一段文字在教材改版後沿用原 id */
@@ -1095,7 +1101,7 @@ export interface SopCurriculumLink {
 
 export interface SopObjective {
   id: string;
-  type: ObjectiveType;
+  type: ObjectiveKind;
   text: string;
   student_facing_en: string;
   reason: string;
@@ -1222,7 +1228,7 @@ export interface SopAnalysisSuggestion {
 }
 
 export interface SopObjectiveSuggestion {
-  type: ObjectiveType;
+  type: ObjectiveKind;
   text: string;
   student_facing_en: string;
   reason: string;
@@ -1321,7 +1327,7 @@ export interface SopProceduralSteps {
 /** 換一個（每一步的單項建議）、這一段再建議一次（第 2、4 步） */
 export interface SopRedoRequest {
   /** objectives：先推薦內容目標（`content`），有了內容目標之後才依它推薦語言目標（`language`） */
-  only_type?: ObjectiveType;
+  only_type?: ObjectiveKind;
   parent_job_id?: number;
   item_index?: number;
   paragraph_id?: string;
@@ -1406,7 +1412,7 @@ export type MaterialTextStatus = "ready" | "no_text" | "failed" | "not_applicabl
 // ---- Phase 2.10：掃描檔與 OCR ----
 
 /** none：沒有辨識；queued／running：辨識中（教材暫時不能拿來做學習單、備課或版型）；done；failed */
-export type OcrStatus = "none" | "queued" | "running" | "done" | "failed";
+export type OcrStatus = "none" | "queued" | JobStatus;
 
 export interface MaterialOcr {
   status: OcrStatus;
@@ -1617,7 +1623,7 @@ export interface WorksheetMaterial {
 
 export interface WsObjective {
   id: string;
-  type: ObjectiveType;
+  type: ObjectiveKind;
   text: string;
   student_facing_en: string;
   origin: WsOrigin;
@@ -1876,7 +1882,7 @@ export interface WsImageSlot {
 }
 
 /** removed：老師拿掉了（不印）；skipped：沒有送去產圖（產圖沒開、沒有檔案儲存、到上限；舊學習單的「需要真實照片」） */
-export type WsImageStatus = "queued" | "running" | "done" | "failed" | "skipped" | "removed";
+export type WsImageStatus = "queued" | JobStatus | "skipped" | "removed";
 export type WsImageSource = "generated" | "upload" | "none";
 
 /** 一個圖片位置目前的圖 */
@@ -2122,7 +2128,7 @@ export interface ProgressStep {
   key: string;
   /** 給老師看的繁體中文：讀教材、寫逐段任務… */
   label: string;
-  status: "pending" | "running" | "done" | "failed";
+  status: "pending" | JobStatus;
   /** 進行中的補充，例如「重試中」 */
   note?: string;
   /** 由好幾件組成的一步做了幾件（配圖中 3／6） */
@@ -2143,7 +2149,7 @@ export interface RunProgress {
   steps: ProgressStep[];
   /** 正在做的那一步（兩部分同時進行時是第一個）；結束後是 null */
   current: number | null;
-  status: "running" | "done" | "failed";
+  status: JobStatus;
   /** 這次產生的工作還在排隊時才有（docs/AI_REQUEST_CONTROL.md 步驟 5）；開始執行後就沒有；舊的伺服器沒有這一欄 */
   queue?: QueueInfo;
 }
@@ -2482,6 +2488,31 @@ export type LibraryScope = "personal" | "platform";
 export type MaterialPurpose = "material" | "worksheet_sample";
 export type BrowseFileType = "pdf" | "docx" | "text" | "image" | "audio" | "video" | "link";
 
+export type MaterialWay = "upload" | "library" | "paste";
+
+/** A chosen library material; `looks_like_worksheet` comes along when the server said so. */
+export type PickedMaterial = Pick<Material, "id" | "title" | "looks_like_worksheet"> & {
+  /** How many paragraphs it has (the long-material notice); older picks may not know. */
+  paragraph_count?: number;
+};
+
+/** Where the material is coming from, and what has been chosen so far. */
+export interface MaterialChoice {
+  way: MaterialWay;
+  picked: PickedMaterial | null;
+  title: string;
+  text: string;
+}
+
+/** A ready template chosen as the sample (平台範本, 我的範本 or one made from 我的收藏). */
+export type PickedTemplate = Pick<WsTemplateSummary, "id" | "title" | "section_count">;
+
+/**
+ * 照我的學習單做: the teacher's worksheet sample. A material (uploaded now) is read into a template
+ * by the server; a ready template (平台範本, 我的範本 or one made from 我的收藏) is used as it is.
+ */
+export type Sample = { kind: "material"; material: PickedMaterial } | { kind: "template"; template: PickedTemplate };
+
 export interface FacetCount {
   key: string;
   count: number;
@@ -2702,12 +2733,6 @@ export type PrepKind =
   | "kit";
 export type PrepPhase = "引起動機" | "發展活動" | "統整與評量";
 
-/** 學習目標的兩組（SIOP）：content＝內容目標、language＝語言目標 */
-export type ActivityGoalKind = "content" | "language";
-
-/** 語言目標的四類（SIOP）；Manna 以學習策略優先，所以 strategy 排第一 */
-export type LanguageGoalCategory = "strategy" | "function" | "structure" | "vocabulary";
-
 /**
  * 課堂活動的一個學習目標。prep_activity 第 3 版起分成內容目標與語言目標，中英文並陳：
  * zh 給教師（「學生能……」），en 給學生（"Students will be able to …"）。
@@ -2717,11 +2742,11 @@ export type LanguageGoalCategory = "strategy" | "function" | "structure" | "voca
  */
 export type ActivityGoal =
   | {
-      kind: ActivityGoalKind;
+      kind: ObjectiveKind;
       zh: string;
       en: string;
       curriculum_codes: string[];
-      category?: LanguageGoalCategory;
+      category?: LanguageCategory;
       supports?: number;
       relation?: string;
       from_teacher?: boolean;
@@ -2804,7 +2829,7 @@ export interface SiopCheck {
   id: number;
   /** 這一輪的第幾次檢核 */
   run_no: number;
-  status: "running" | "done" | "failed";
+  status: JobStatus;
   error: string | null;
   /** 檢核的是學習單的第幾版（學習單與教學套件） */
   worksheet_version_no: number | null;
@@ -3122,7 +3147,7 @@ export interface PrepTurn {
   seq: number;
   kind: PrepKind;
   request: string;
-  status: "running" | "done" | "failed";
+  status: JobStatus;
   error: string | null;
   worksheet: { id: number; title: string; version_no: number; running: boolean } | null;
   /** 照版型做的學習單：用的版型與它的狀態；extracting 時 worksheet 是 null。舊的伺服器沒有這一欄 */
@@ -3251,12 +3276,10 @@ export interface ObjectiveDraftProgress {
   progress: RunProgress | null;
 }
 
-export type ObjectiveCategory = "strategy" | "function" | "structure" | "vocabulary";
-
 export interface ObjectiveDraft {
   /** 決定時的 item_index */
   index: number;
-  kind: ObjectiveType;
+  kind: ObjectiveKind;
   /** C1、C2、L1、L2 */
   code: string;
   /** 給學生的 "I can …"：採用時放進欄位的句子 */
@@ -3264,7 +3287,7 @@ export interface ObjectiveDraft {
   /** 給老師的中文 */
   zh: string;
   /** 語言目標才有 */
-  category?: ObjectiveCategory;
+  category?: LanguageCategory;
   /** 語言目標支持的內容目標代號 */
   supports?: string;
   /** 語言目標才有：「學生要用……，才能……」 */
@@ -3308,49 +3331,9 @@ export interface CreatePrepTurnRequest {
 // MaterialCard and TemplateCard; they are named apart here so this section merges on its own.
 // =============================================================================================
 
-/** A platform material as the admin APIs return it (POST /api/admin/library, PATCH). */
-export interface AdminLibraryMaterial {
-  id: number;
-  title: string;
-  scope: "personal" | "platform";
-  /** 教材參考's fixed list: 學測英文、統測英文、課綱、詞彙表、考試說明、其他 */
-  category: string;
-  tags: string[];
-  kind: string;
-  /** pdf / docx / text / image / audio / video / link */
-  file_type: string;
-  page_count: number | null;
-  paragraph_count: number;
-  word_count: number;
-  /** The first ~280 characters of the text ("" when there is none). */
-  excerpt: string;
-  text_status: string;
-  looks_like_worksheet: boolean;
-  created_at: string;
-  owner_label: string;
-  /** Text recognition of a scanned file (Phase 2.10); absent from older servers. */
-  ocr?: MaterialOcr;
-  text_source?: TextSource;
-}
-
-/** A platform template as the admin APIs return it (POST /api/admin/library/templates, PATCH, retry). */
-export interface AdminLibraryTemplate {
-  id: number;
-  title: string;
-  scope: "personal" | "platform";
-  status: "extracting" | "ready" | "failed";
-  /** The sample list (字彙、文法句型…); "" while the server has not suggested one yet. */
-  category: string;
-  tags: string[];
-  worksheet_kind: string;
-  instruction_language: string;
-  section_count: number;
-  /** The first 6 section titles. */
-  section_titles: string[];
-  source_material: { id: number; title: string; file_type: string; page_count: number | null } | null;
-  updated_at: string;
-  owner_label: string;
-}
+/** Cards returned by the admin mutation endpoints. */
+export type AdminLibraryMaterial = Omit<MaterialCard, "owner_label"> & { owner_label: string };
+export type AdminLibraryTemplate = Omit<TemplateCard, "owner_label"> & { owner_label: string };
 
 /** What the admin list adds to a card. */
 export interface AdminLibraryRowExtra {
@@ -3360,13 +3343,15 @@ export interface AdminLibraryRowExtra {
 }
 
 export type AdminLibraryMaterialRow = AdminLibraryMaterial & AdminLibraryRowExtra;
-export type AdminLibraryTemplateRow = AdminLibraryTemplate & AdminLibraryRowExtra;
+export type AdminLibraryTemplateRow = AdminLibraryTemplate & AdminLibraryRowExtra & {
+  error: string | null;
+};
 
 /** GET /api/admin/library?kind=materials|templates */
 export interface AdminLibraryList<T> {
   items: T[];
-  total?: number;
-  next_cursor?: string | null;
+  total: number;
+  next_cursor: string | null;
 }
 
 export interface AdminLibraryQuery {

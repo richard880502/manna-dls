@@ -2,7 +2,6 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { api, errorMessage } from "../api/client";
 import {
-  DRAFT_REVIEW_TITLE,
   type DraftBlockEdit, type DraftDecision, type DraftEvidence, type DraftReview,
   type DraftReviewStart, type DraftSummary,
 } from "../api/draftReviews";
@@ -18,6 +17,8 @@ import {
 import { materialFields, type MaterialChoice } from "../components/material/MaterialChooser";
 import { MaterialContent } from "../components/material/MaterialViewer";
 import { OcrFollow } from "../components/material/Ocr";
+import { DRAFT_REVIEW_TITLE } from "../lib/draftReview";
+import { RATING_LABEL } from "../lib/prep";
 import { ATTACH_LESSON_TEXT } from "../lib/create";
 import { ocrFailed, ocrOpen } from "../lib/ocr";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
@@ -216,7 +217,6 @@ const DECISIONS = {
   not_applicable: "不適用",
 } satisfies Record<DraftDecision["choice"], string>;
 
-const RATINGS = { met: "符合", partial: "部分符合", not_seen: "未見" } as const;
 
 function ItemDecisions({ item, previous, label, onSave }: {
   item: string;
@@ -545,7 +545,7 @@ function Review({ reviewId }: { reviewId: number }) {
                       <div className="head-row">
                         <h3>{item.id}　{item.name}</h3>
                         <span className={`siop-rating ${judgment ? `is-${judgment.rating}` : "is-none"}`}>
-                          {judgment ? RATINGS[judgment.rating] : "AI 不評"}
+                          {judgment ? RATING_LABEL[judgment.rating] : "AI 不評"}
                         </span>
                       </div>
                       {item.scope === "classroom" ? <p className="field-hint">{item.note}</p> : judgment && (
