@@ -3,6 +3,8 @@
 //! Unlike plans and SOP documents, materials are not append-only: a pasted text is edited in
 //! place and a delete is a real delete (see [`delete`]). That is the point of this table.
 
+use std::collections::HashMap;
+
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -70,13 +72,35 @@ pub struct MaterialRow {
     pub ocr_error: Option<String>,
     /// When the current OCR run started (it also identifies the run).
     pub ocr_started_at: Option<DateTime<Utc>>,
+    /// [`word_count`] of `text`, written with it; `None` only for rows written before migration
+    /// 0066 (computed and stored on their first list read).
+    pub word_count: Option<i32>,
+    /// How many paragraphs there are (also when a list leaves `paragraphs` out).
+    pub paragraph_count: i32,
 }
 
 pub const COLS: &str = "id, teacher_id, kind, origin, title, source_note, url, filename, ext,
     content_type, size_bytes, sha256, storage_key, text_status, text, text_truncated, paragraphs,
     paragraph_seq, page_count, revision, created_at, updated_at, looks_like_worksheet, scope,
     purpose, category, tags, text_source, ocr_status, ocr_done_pages, ocr_total_pages, ocr_error,
-    ocr_started_at";
+    ocr_started_at, word_count, jsonb_array_length(paragraphs) AS paragraph_count";
+
+/// [`COLS`] for a list: the text only while something must still be computed from it, and no
+/// paragraphs (a list shows their count only).
+fn list_cols() -> String {
+    COLS.replacen(
+        " text,",
+        " CASE WHEN word_count IS NULL OR looks_like_worksheet IS NULL THEN text ELSE '' END
+          AS text,",
+        1,
+    )
+    .replacen(" paragraphs,", " '[]'::jsonb AS paragraphs,", 1)
+}
+
+/// [`word_count`] as stored.
+pub fn words(text: &str) -> i32 {
+    i32::try_from(word_count(text)).unwrap_or(i32::MAX)
+}
 
 /// A lesson that uses a material.
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -166,8 +190,11 @@ impl MaterialRow {
             text_status: self.text_status.clone(),
             text_truncated: self.text_truncated,
             page_count: self.page_count,
-            paragraph_count: self.paragraphs.0.len(),
-            word_count: word_count(&self.text),
+            paragraph_count: usize::try_from(self.paragraph_count).unwrap_or(0),
+            word_count: self.word_count.map_or_else(
+                || word_count(&self.text),
+                |n| usize::try_from(n).unwrap_or(0),
+            ),
             revision: self.revision,
             created_at: self.created_at,
             updated_at: self.updated_at,
@@ -308,24 +335,33 @@ async fn counts(
         .await
 }
 
-/// Stores `looks_like_worksheet` for rows written before it existed (computed from their text
-/// on this first read). `updated_at` stays: the material did not change.
-async fn fill_worksheet_flags(db: &PgPool, rows: &[MaterialRow]) -> sqlx::Result<()> {
-    let (ids, flags): (Vec<i64>, Vec<bool>) = rows
+/// Stores `looks_like_worksheet` and `word_count` for rows written before they existed
+/// (computed from their text, which a list reads for those rows only).
+async fn fill_derived(db: &PgPool, rows: &[MaterialRow]) -> sqlx::Result<()> {
+    let mut ids = Vec::new();
+    let mut flags = Vec::new();
+    let mut counts = Vec::new();
+    for r in rows
         .iter()
-        .filter(|r| r.looks_like_worksheet.is_none())
-        .map(|r| (r.id, r.looks_like_worksheet()))
-        .unzip();
+        .filter(|r| r.looks_like_worksheet.is_none() || r.word_count.is_none())
+    {
+        ids.push(r.id);
+        flags.push(r.looks_like_worksheet());
+        counts.push(r.word_count.unwrap_or_else(|| words(&r.text)));
+    }
     if ids.is_empty() {
         return Ok(());
     }
     sqlx::query(
-        "UPDATE materials m SET looks_like_worksheet = x.flag
-           FROM UNNEST($1::BIGINT[], $2::BOOLEAN[]) AS x(id, flag)
-          WHERE m.id = x.id AND m.looks_like_worksheet IS NULL",
+        "UPDATE materials m
+            SET looks_like_worksheet = COALESCE(m.looks_like_worksheet, x.flag),
+                word_count = COALESCE(m.word_count, x.words)
+           FROM UNNEST($1::BIGINT[], $2::BOOLEAN[], $3::INT[]) AS x(id, flag, words)
+          WHERE m.id = x.id AND (m.looks_like_worksheet IS NULL OR m.word_count IS NULL)",
     )
     .bind(&ids)
     .bind(&flags)
+    .bind(&counts)
     .execute(db)
     .await?;
     Ok(())
@@ -334,7 +370,7 @@ async fn fill_worksheet_flags(db: &PgPool, rows: &[MaterialRow]) -> sqlx::Result
 /// The list entries as `viewer` sees them: lessons, worksheet and annotation counts are her own
 /// (a platform material is used and annotated by many teachers, each privately).
 async fn summaries(db: &PgPool, rows: &[MaterialRow], viewer: i64) -> sqlx::Result<Vec<Material>> {
-    fill_worksheet_flags(db, rows).await?;
+    fill_derived(db, rows).await?;
     let ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
     let uses = lesson_uses(db, &ids, viewer).await?;
     let worksheets = counts(
@@ -354,24 +390,19 @@ async fn summaries(db: &PgPool, rows: &[MaterialRow], viewer: i64) -> sqlx::Resu
         viewer,
     )
     .await?;
-    let count_of = |list: &[(i64, i64)], id: i64| {
-        list.iter()
-            .find(|(m, _)| *m == id)
-            .map(|(_, n)| *n)
-            .unwrap_or(0)
-    };
+    let mut lessons: HashMap<i64, Vec<LessonUse>> = HashMap::new();
+    for (m, u) in uses {
+        lessons.entry(m).or_default().push(u);
+    }
+    let worksheets: HashMap<i64, i64> = worksheets.into_iter().collect();
+    let annotations: HashMap<i64, i64> = annotations.into_iter().collect();
     Ok(rows
         .iter()
         .map(|row| {
-            let lessons = uses
-                .iter()
-                .filter(|(m, _)| *m == row.id)
-                .map(|(_, u)| u.clone())
-                .collect();
             row.summary(
-                lessons,
-                count_of(&worksheets, row.id),
-                count_of(&annotations, row.id),
+                lessons.remove(&row.id).unwrap_or_default(),
+                worksheets.get(&row.id).copied().unwrap_or(0),
+                annotations.get(&row.id).copied().unwrap_or(0),
             )
         })
         .collect())
@@ -403,7 +434,7 @@ pub async fn list(
     orphaned: bool,
 ) -> sqlx::Result<Vec<Material>> {
     let rows: Vec<MaterialRow> = sqlx::query_as(&format!(
-        "SELECT {COLS} FROM materials m
+        "SELECT {} FROM materials m
           WHERE teacher_id = $1 AND scope = '{SCOPE_PERSONAL}'
             AND ($3::TEXT IS NULL OR purpose = $3)
             AND ($2::BIGINT IS NULL OR EXISTS (
@@ -411,7 +442,8 @@ pub async fn list(
                   WHERE k.material_id = m.id AND k.target_kind = 'lesson' AND k.target_id = $2))
             AND (NOT $4 OR NOT EXISTS (
                  SELECT 1 FROM worksheet_templates t WHERE t.source_material_id = m.id))
-          ORDER BY id DESC"
+          ORDER BY id DESC",
+        list_cols()
     ))
     .bind(teacher_id)
     .bind(lesson_id)
@@ -539,8 +571,8 @@ pub async fn insert_text_placed(
     sqlx::query_as(&format!(
         "INSERT INTO materials (teacher_id, kind, origin, title, source_note, size_bytes, sha256,
                                 text_status, text, paragraphs, paragraph_seq, looks_like_worksheet,
-                                scope, purpose, category, tags)
-         VALUES ($1, 'text', 'paste', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                                scope, purpose, category, tags, word_count)
+         VALUES ($1, 'text', 'paste', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
          RETURNING {COLS}"
     ))
     .bind(teacher_id)
@@ -561,6 +593,7 @@ pub async fn insert_text_placed(
     .bind(placement.purpose)
     .bind(&placement.category)
     .bind(&placement.tags)
+    .bind(words(text))
     .fetch_one(&mut **tx)
     .await
 }
@@ -664,8 +697,8 @@ pub async fn create_link(
     let mut tx = db.begin().await?;
     let row: MaterialRow = sqlx::query_as(&format!(
         "INSERT INTO materials (teacher_id, kind, origin, title, source_note, url, text_status,
-                                looks_like_worksheet, purpose)
-         VALUES ($1, 'link', 'url', $2, $3, $4, 'not_applicable', FALSE, $5)
+                                looks_like_worksheet, purpose, word_count)
+         VALUES ($1, 'link', 'url', $2, $3, $4, 'not_applicable', FALSE, $5, 0)
          RETURNING {COLS}"
     ))
     .bind(teacher_id)
@@ -909,9 +942,10 @@ pub async fn create_upload(
             "INSERT INTO materials
                (teacher_id, kind, origin, title, source_note, filename, ext, content_type,
                 size_bytes, sha256, storage_key, text_status, text, text_truncated, paragraphs,
-                paragraph_seq, page_count, looks_like_worksheet, scope, purpose, category, tags)
+                paragraph_seq, page_count, looks_like_worksheet, scope, purpose, category, tags,
+                word_count)
              VALUES ($1, $2, 'upload', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                     $17, $18, $19, $20, $21)
+                     $17, $18, $19, $20, $21, $22)
              RETURNING {COLS}"
         ))
         .bind(teacher_id)
@@ -935,6 +969,7 @@ pub async fn create_upload(
         .bind(placement.purpose)
         .bind(&placement.category)
         .bind(&placement.tags)
+        .bind(words(&text))
         .fetch_one(&mut *tx)
         .await?;
         log_usage(
@@ -989,7 +1024,7 @@ pub async fn replace_text(
         "UPDATE materials
             SET text = $2, paragraphs = $3, paragraph_seq = $4, revision = revision + 1,
                 size_bytes = $5, sha256 = $6, text_status = $7, looks_like_worksheet = $8,
-                updated_at = now()
+                word_count = $9, updated_at = now()
           WHERE id = $1
           RETURNING {COLS}"
     ))
@@ -1005,6 +1040,7 @@ pub async fn replace_text(
         TextStatus::Ready.as_str()
     })
     .bind(detect::looks_like_worksheet(text))
+    .bind(words(text))
     .fetch_one(&mut **tx)
     .await
 }
@@ -1454,6 +1490,14 @@ pub async fn delete_rows(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_list_reads_the_text_only_while_it_must_and_never_the_paragraphs() {
+        let cols = super::list_cols();
+        assert!(cols.contains("THEN text ELSE '' END"));
+        assert!(cols.contains("'[]'::jsonb AS paragraphs,"));
+        assert!(cols.contains("AS paragraph_count"));
+    }
 
     #[test]
     fn pasted_text_without_a_title_is_named_after_its_first_line() {

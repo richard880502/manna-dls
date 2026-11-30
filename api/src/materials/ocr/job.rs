@@ -506,7 +506,7 @@ async fn finish(
             "UPDATE materials
                 SET text = $3, paragraphs = $4, paragraph_seq = $5,
                     text_status = '{ready}', text_truncated = $6, text_source = '{SOURCE_OCR}',
-                    looks_like_worksheet = $7,
+                    looks_like_worksheet = $7, word_count = $10,
                     revision = revision + CASE WHEN text = $3 THEN 0 ELSE 1 END,
                     updated_at = now(),
                     ocr_status = '{STATUS_DONE}', ocr_error = $8, ocr_pages = $9
@@ -522,6 +522,7 @@ async fn finish(
         .bind(detect::looks_like_worksheet(&text))
         .bind(&note)
         .bind(Json(&stored))
+        .bind(crate::materials::store::words(&text))
         .execute(&mut *tx)
         .await?;
         (STATUS_DONE, text.chars().count())

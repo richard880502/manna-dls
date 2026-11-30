@@ -191,7 +191,9 @@ struct MaterialCardRow {
     ext: Option<String>,
     page_count: Option<i32>,
     paragraph_count: i32,
+    /// The whole text only while the counts below are not stored yet; otherwise its start.
     text: String,
+    word_count: Option<i32>,
     text_status: String,
     looks_like_worksheet: Option<bool>,
     created_at: DateTime<Utc>,
@@ -213,7 +215,10 @@ impl MaterialCardRow {
             } else {
                 OWNER_ME
             },
-            word_count: word_count(&self.text),
+            word_count: self.word_count.map_or_else(
+                || word_count(&self.text),
+                |n| usize::try_from(n).unwrap_or(0),
+            ),
             excerpt: excerpt(&self.text),
             looks_like_worksheet: self
                 .looks_like_worksheet
@@ -249,8 +254,10 @@ impl MaterialCardRow {
 }
 
 const MATERIAL_SELECT: &str = "SELECT m.id, m.title, m.scope, m.category, m.tags, m.kind, m.ext,
-       m.page_count, jsonb_array_length(m.paragraphs) AS paragraph_count, m.text, m.text_status,
-       m.looks_like_worksheet, m.created_at, m.size_bytes, u.research_id AS uploaded_by,
+       m.page_count, jsonb_array_length(m.paragraphs) AS paragraph_count,
+       CASE WHEN m.word_count IS NULL OR m.looks_like_worksheet IS NULL THEN m.text
+            ELSE left(m.text, 4000) END AS text,
+       m.word_count, m.text_status, m.looks_like_worksheet, m.created_at, m.size_bytes, u.research_id AS uploaded_by,
        m.text_source, m.ocr_status, m.ocr_done_pages, m.ocr_total_pages, m.ocr_error
   FROM materials m JOIN teachers u ON u.id = m.teacher_id";
 

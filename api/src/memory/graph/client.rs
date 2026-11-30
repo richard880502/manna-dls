@@ -3,13 +3,13 @@ use super::super::{POLICY_VERSION, SIDECAR_API_VERSION};
 use super::MemoryConfig;
 use crate::AppState;
 use serde::{Deserialize, Serialize};
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
-pub(super) fn client(timeout: u64) -> reqwest::Client {
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(timeout))
-        .build()
-        .expect("TLS client")
+/// One connection pool for every sidecar and forwarded call; each request sets its own deadline.
+pub(super) fn client() -> &'static reqwest::Client {
+    static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
+    &CLIENT
 }
 
 /// The HTTP contract is versioned independently of the Python engine. A core
@@ -48,8 +48,9 @@ impl<'a> SidecarClient<'a> {
         path: &str,
         timeout: u64,
     ) -> reqwest::RequestBuilder {
-        client(timeout)
+        client()
             .request(method, format!("{}{}", self.cfg.base(), path))
+            .timeout(Duration::from_secs(timeout))
             .bearer_auth(self.cfg.secret())
     }
 

@@ -346,8 +346,9 @@ async fn forward(
         interactions::insert_interaction(&state.db, &meta, provider, model, &snapshot, 1, None)
             .await?;
     let start = Instant::now();
-    let mut request = client(ai.timeout.as_secs())
+    let mut request = client()
         .post(format!("{}/{endpoint}", base.trim_end_matches('/')))
+        .timeout(ai.timeout)
         .json(&forwarded);
     if let Some(key) = key {
         request = request.bearer_auth(key);
