@@ -187,18 +187,15 @@ async fn the_older_features_runner_keeps_the_retries_of_a_call_that_succeeded() 
     )
     .await
     .unwrap();
-    let req = LlmRequest {
-        system: "Answer in JSON.".into(),
-        user: "Say ok.".into(),
-        schema_name: "ok",
-        schema: json!({ "type": "object", "properties": { "ok": { "type": "boolean" } },
+    let req = LlmRequest::new(
+        "Answer in JSON.",
+        "Say ok.",
+        "ok",
+        json!({ "type": "object", "properties": { "ok": { "type": "boolean" } },
                         "required": ["ok"], "additionalProperties": false }),
-        fake_context: json!({}),
-        attempt: 1,
-        max_tokens: Some(50),
-        temperature: None,
-        images: Vec::new(),
-    };
+        json!({}),
+    )
+    .max_tokens(50);
     let outcome = pipeline::run(&app.state, &ai, &meta, first, &snapshot, req, |raw| {
         parse_and_check::<Value>(raw, |_| (Vec::new(), Vec::new()))
     })

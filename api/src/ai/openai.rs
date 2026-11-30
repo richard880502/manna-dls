@@ -163,17 +163,13 @@ mod tests {
 
     #[test]
     fn body_uses_strict_json_schema() {
-        let req = LlmRequest {
-            system: "s".into(),
-            user: "u".into(),
-            schema_name: "plan_suggestions",
-            schema: json!({"type": "object"}),
-            fake_context: json!({}),
-            attempt: 1,
-            max_tokens: None,
-            temperature: None,
-            images: Vec::new(),
-        };
+        let req = LlmRequest::new(
+            "s",
+            "u",
+            "plan_suggestions",
+            json!({"type": "object"}),
+            json!({}),
+        );
         let b = build_body("nchc-model", &req);
         assert_eq!(b["messages"][0]["role"], "system");
         assert_eq!(b["messages"][1]["content"], "u");
@@ -187,12 +183,7 @@ mod tests {
         // Neither is sent unless the caller sets it.
         assert!(b.get("max_tokens").is_none());
         assert!(b.get("temperature").is_none());
-        let bounded = LlmRequest {
-            max_tokens: Some(6000),
-            temperature: Some(0.5),
-            images: Vec::new(),
-            ..req
-        };
+        let bounded = req.max_tokens(6000).temperature(0.5);
         let b = build_body("nchc-model", &bounded);
         assert_eq!(b["max_tokens"], 6000);
         assert_eq!(b["temperature"], 0.5);
@@ -200,20 +191,17 @@ mod tests {
 
     #[test]
     fn pictures_go_after_the_text_as_image_url_parts() {
-        let req = LlmRequest {
-            system: "s".into(),
-            user: "look".into(),
-            schema_name: "prep_revise",
-            schema: json!({"type": "object"}),
-            fake_context: json!({}),
-            attempt: 1,
-            max_tokens: None,
-            temperature: None,
-            images: vec![crate::ai::LlmImage {
-                media_type: "image/jpeg",
-                data: bytes::Bytes::from_static(b"\xFF\xD8\xFF"),
-            }],
-        };
+        let req = LlmRequest::new(
+            "s",
+            "look",
+            "prep_revise",
+            json!({"type": "object"}),
+            json!({}),
+        )
+        .images(vec![crate::ai::LlmImage {
+            media_type: "image/jpeg",
+            data: bytes::Bytes::from_static(b"\xFF\xD8\xFF"),
+        }]);
         let b = build_body("m", &req);
         let content = &b["messages"][1]["content"];
         assert_eq!(content[0], json!({"type": "text", "text": "look"}));
@@ -223,10 +211,7 @@ mod tests {
             "data:image/jpeg;base64,/9j/"
         );
         // Without pictures the content stays a plain string.
-        let plain = LlmRequest {
-            images: vec![],
-            ..req
-        };
+        let plain = req.images(Vec::new());
         assert_eq!(build_body("m", &plain)["messages"][1]["content"], "look");
     }
 
@@ -269,17 +254,9 @@ mod tests {
     }
     #[test]
     fn openai_reasoning_models_get_their_own_token_field_and_no_temperature() {
-        let req = LlmRequest {
-            system: "s".into(),
-            user: "u".into(),
-            schema_name: "x",
-            schema: json!({"type": "object"}),
-            fake_context: json!({}),
-            attempt: 1,
-            max_tokens: Some(4000),
-            temperature: Some(0.4),
-            images: Vec::new(),
-        };
+        let req = LlmRequest::new("s", "u", "x", json!({"type": "object"}), json!({}))
+            .max_tokens(4000)
+            .temperature(0.4);
         let b = build_body_for("gpt-5.6-terra", &req, Some("medium"));
         assert_eq!(b["reasoning_effort"], "medium");
         assert_eq!(b["max_completion_tokens"], 4000 + REASONING_ROOM);

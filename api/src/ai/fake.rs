@@ -440,17 +440,7 @@ mod tests {
     use crate::checks;
 
     fn req(user: &str, ctx: Value, attempt: i32) -> LlmRequest {
-        LlmRequest {
-            system: String::new(),
-            user: user.into(),
-            schema_name: "x",
-            schema: json!({}),
-            fake_context: ctx,
-            attempt,
-            max_tokens: None,
-            temperature: None,
-            images: Vec::new(),
-        }
+        LlmRequest::new(String::new(), user, "x", json!({}), ctx).attempt(attempt)
     }
 
     #[test]
