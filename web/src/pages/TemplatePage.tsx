@@ -1,3 +1,4 @@
+import { useAction } from "../lib/useAction";
 import { useCallback, useEffect, useId, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, errorMessage } from "../api/client";
@@ -66,14 +67,11 @@ function TemplateWorkspace({ id }: { id: number }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadSeq, setLoadSeq] = useState(0);
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const { busy: saving, error: saveError, setError: setSaveError, run: runSave } = useAction();
   const [savedLine, setSavedLine] = useState<string | null>(null);
-  const [retrying, setRetrying] = useState(false);
-  const [retryError, setRetryError] = useState<string | null>(null);
+  const { busy: retrying, error: retryError, run: runRetry } = useAction();
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const { busy: deleting, error: deleteError, run: runDelete } = useAction();
   const [viewing, setViewing] = useState(false);
 
   /** Takes what the server says; the editor starts over from it. */
@@ -146,48 +144,28 @@ function TemplateWorkspace({ id }: { id: number }) {
       setSaveError(message);
       return message;
     }
-    setSaving(true);
-    setSaveError(null);
-    try {
-      const nextContent: WsTemplate = { ...content, sections: draft.sections, style_notes: notes };
-      const saved = await api.updateWorksheetTemplate(id, {
-        ...(titleChanged ? { title: draft.title.trim() } : {}),
-        ...(contentChanged ? { content: nextContent } : {}),
-      });
-      take(saved);
-      setSavedLine(contentChanged && saved.version_no ? `已存成第 ${saved.version_no} 版` : "已儲存名稱");
-      return null;
-    } catch (err) {
-      const message = errorMessage(err);
-      setSaveError(message);
-      return message;
-    } finally {
-      setSaving(false);
-    }
+    const nextContent: WsTemplate = { ...content, sections: draft.sections, style_notes: notes };
+    const result = await runSave(() => api.updateWorksheetTemplate(id, {
+      ...(titleChanged ? { title: draft.title.trim() } : {}),
+      ...(contentChanged ? { content: nextContent } : {}),
+    }));
+    if (!result.ok) return result.error ?? "目前無法完成儲存。";
+    const saved = result.value;
+    take(saved);
+    setSavedLine(contentChanged && saved.version_no ? `已存成第 ${saved.version_no} 版` : "已儲存名稱");
+    return null;
   }
 
   async function retry() {
-    setRetrying(true);
-    setRetryError(null);
-    try {
-      take(await api.retryWorksheetTemplate(id));
-    } catch (err) {
-      setRetryError(errorMessage(err));
-    } finally {
-      setRetrying(false);
-    }
+    const result = await runRetry(() => api.retryWorksheetTemplate(id));
+    if (result.ok) take(result.value);
   }
 
   async function remove() {
-    setDeleting(true);
-    setDeleteError(null);
-    try {
-      await api.deleteWorksheetTemplate(id);
+    const result = await runDelete(() => api.deleteWorksheetTemplate(id), { keepBusyOnSuccess: true });
+    if (result.ok) {
       guard.release();
       navigate(detail?.scope === "platform" ? "/templates" : MY_TEMPLATES);
-    } catch (err) {
-      setDeleteError(errorMessage(err));
-      setDeleting(false);
     }
   }
 
