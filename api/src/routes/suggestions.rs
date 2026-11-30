@@ -115,9 +115,7 @@ pub async fn suggest(
     if !ai.enabled() {
         return Ok(Json(AiResult::disabled()));
     }
-    let prompt = prompts::latest(&state.db, prompts::KEY_PLAN_SUGGEST)
-        .await?
-        .ok_or_else(|| AppError::Internal(anyhow::anyhow!("no prompt version for plan_suggest")))?;
+    let prompt = prompts::latest_required(&state.db, prompts::KEY_PLAN_SUGGEST).await?;
     let track = teacher.track().to_string();
     let request_note = req.request_note.unwrap_or_default();
 

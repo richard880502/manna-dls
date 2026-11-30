@@ -254,11 +254,11 @@ pub async fn run(
         images: vec![],
     };
     let start = std::time::Instant::now();
-    let response = ai.complete(&req).await;
-    if let Ok(resp) = &response {
-        interactions::record_usage(&state.db, id, resp.usage).await?;
-    }
+    let (response, retries) = ai.complete_counted(&req).await;
     let latency_ms = elapsed_ms(start);
+    // The guard's repeats are kept for a failed call too, like every other feature's calls.
+    let usage = response.as_ref().ok().and_then(|r| r.usage);
+    interactions::record_usage_counted(&state.db, id, usage, retries).await?;
     let mut proposed = None;
     let mut reasons: Vec<&'static str> = Vec::new();
     let finish = match response {

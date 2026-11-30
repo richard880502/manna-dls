@@ -3,26 +3,26 @@
 //! 1. insert `ai_interactions` (status `pending`, full input snapshot, prompt version,
 //!    scaffold, provider, model);
 //! 2. call the provider with a timeout;
-//! 3. run the automatic checks; on failure regenerate once — attempt 2 is its own
-//!    `ai_interactions` row (`attempt = 2`, `retry_of` = attempt 1), so the blocked
-//!    output of attempt 1 stays recorded;
+//! 3. run the automatic checks; an output that fails them, a refusal, an unreadable output or a
+//!    runaway to `max_tokens` regenerates once — attempt 2 is its own `ai_interactions` row
+//!    (`attempt = 2`, `retry_of` = attempt 1), so the blocked output of attempt 1 stays
+//!    recorded;
 //! 4. still failing → `blocked`; passing → `shown`; timeout → `timeout`; other provider
 //!    failures → `error`. No other model is ever tried.
-
-use std::time::Instant;
+//!
+//! Every call is sent and recorded by the same helpers as the other features
+//! ([`super::execution`], [`super::interactions`]).
 
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use super::execution::Failure;
-use super::interactions::elapsed_ms;
+use super::execution::{self, Failure};
 // The call log moved to `ai::interactions` (#151); these names stay here until every caller
 // imports them from there.
 pub use super::interactions::{
     finish_interaction, insert_interaction, Finish, InteractionMeta, Links,
 };
-pub(crate) use super::interactions::{record_usage, record_usage_counted};
-use super::{ActiveAi, LlmRequest, ProviderError};
+use super::{ActiveAi, LlmRequest};
 use crate::checks::{self, CheckResult};
 use crate::error::AppResult;
 use crate::AppState;
@@ -238,6 +238,12 @@ pub fn parse_and_check<T: serde::de::DeserializeOwned>(
 /// Runs attempt 1 (row `first_id`, already inserted for `ai`) and at most one regeneration. `ai`
 /// is the snapshot taken before that row was written: the regeneration and every row use it, so
 /// the recorded provider and model are the ones that answered even if the PI switches meanwhile.
+///
+/// Each call goes through [`execution::call_recorded`] and is closed by the shared
+/// [`execution::finish_output_cited`] / [`execution::finish_failure`], like every other feature's
+/// calls: an output that fails its checks, a refusal, an unreadable output and a runaway to
+/// `max_tokens` are recorded as `blocked` and regenerated once; a timeout or a provider error
+/// ends the run.
 pub async fn run<T, F>(
     state: &AppState,
     ai: &ActiveAi,
@@ -251,13 +257,14 @@ where
     T: Serialize,
     F: Fn(&Value) -> Checked<T>,
 {
+    let db = &state.db;
     let mut interaction_id = first_id;
     for attempt in 1..=2 {
         if attempt > 1 {
             let mut snap = snapshot.clone();
             snap["retry_of"] = json!(first_id);
             interaction_id = insert_interaction(
-                &state.db,
+                db,
                 meta,
                 ai.provider_name(),
                 &ai.model,
@@ -268,111 +275,28 @@ where
             .await?;
         }
         req.attempt = attempt;
-        crate::research::payload::text(&state.db, meta, interaction_id, &req.system, &req.user)
-            .await?;
-        let start = Instant::now();
-        let (result, retries) = ai.complete_counted(&req).await;
-        let latency_ms = elapsed_ms(start);
-        if result.is_err() && retries > 0 {
-            record_usage_counted(&state.db, interaction_id, None, retries).await?;
-        }
-
-        let (failure_results, raw_output, model_version) = match result {
+        let call = execution::call_recorded(db, ai, meta, interaction_id, &req).await?;
+        match &call.response {
             Ok(resp) => {
-                record_usage(&state.db, interaction_id, resp.usage).await?;
                 let checked = check(&resp.json);
                 let passed = checks::all_passed(&checked.results);
-                let report = checks::report(&checked.results);
                 let status = if passed { "shown" } else { "blocked" };
-                finish_interaction(
-                    &state.db,
-                    interaction_id,
-                    Finish {
-                        status,
-                        output: Some(resp.json.clone()),
-                        citations: checked.citations.clone(),
-                        check_results: Some(report),
-                        model_version: Some(resp.model_version.clone()),
-                        error_detail: None,
-                        latency_ms,
-                    },
-                )
-                .await?;
-                match (passed, checked.output) {
-                    (true, Some(output)) => {
-                        return Ok(Outcome::Shown {
-                            interaction_id,
-                            output,
-                        })
-                    }
-                    _ => {
-                        tracing::info!(interaction_id, attempt, "AI output failed checks");
-                        continue;
-                    }
+                let report = checks::report(&checked.results);
+                execution::finish_output_cited(db, &call, resp, status, report, checked.citations)
+                    .await?;
+                if let (true, Some(output)) = (passed, checked.output) {
+                    return Ok(Outcome::Shown {
+                        interaction_id,
+                        output,
+                    });
                 }
+                tracing::info!(interaction_id, attempt, "AI output failed checks");
             }
-            Err(ProviderError::Refusal(detail)) => (
-                vec![CheckResult::fail("refusal", detail)],
-                None,
-                None::<String>,
-            ),
-            Err(ProviderError::InvalidOutput(detail)) => {
-                (vec![CheckResult::fail("schema", detail)], None, None)
-            }
-            Err(ProviderError::Timeout) => {
-                finish_interaction(
-                    &state.db,
-                    interaction_id,
-                    Finish {
-                        status: "timeout",
-                        output: None,
-                        citations: Vec::new(),
-                        check_results: None,
-                        model_version: None,
-                        error_detail: Some("provider timeout".into()),
-                        latency_ms,
-                    },
-                )
-                .await?;
-                return Ok(Outcome::Timeout { interaction_id });
-            }
-            Err(e) => {
-                tracing::warn!(interaction_id, error = %e, "AI provider error");
-                finish_interaction(
-                    &state.db,
-                    interaction_id,
-                    Finish {
-                        status: "error",
-                        output: None,
-                        citations: Vec::new(),
-                        check_results: None,
-                        model_version: None,
-                        error_detail: Some(e.to_string()),
-                        latency_ms,
-                    },
-                )
-                .await?;
-                return Ok(Outcome::Error {
-                    interaction_id,
-                    kind: super::ErrorKind::of(&e),
-                });
-            }
-        };
-        // Refusal or unparseable output: recorded as a failed check, then regenerate once.
-        finish_interaction(
-            &state.db,
-            interaction_id,
-            Finish {
-                status: "blocked",
-                output: raw_output,
-                citations: Vec::new(),
-                check_results: Some(checks::report(&failure_results)),
-                model_version,
-                error_detail: None,
-                latency_ms,
+            Err(e) => match execution::finish_failure(db, call.id, call.latency_ms, e).await? {
+                Failure::Retryable => {}
+                failure => return Ok(Outcome::from_failure(interaction_id, failure)),
             },
-        )
-        .await?;
+        }
     }
     Ok(Outcome::Blocked { interaction_id })
 }
