@@ -713,7 +713,10 @@ export interface ProjectedSheet {
   blocks: SheetBlock[];
 }
 
-const letter = (i: number) => (i < 26 ? String.fromCharCode(65 + i) : `A${String.fromCharCode(65 + (i % 26))}`);
+const letter = (index: number) => {
+  const initial = String.fromCharCode(65 + (index % 26));
+  return index < 26 ? initial : `${initial}${Math.floor(index / 26) + 1}`;
+};
 
 /** Whether a block has anything to print in one version besides its heading (the server's rule). */
 function printable(block: WsBlock, items: SheetItem[], scaffolds: WsScaffold[], audience: WsAudience): boolean {
@@ -741,9 +744,10 @@ export function projectSheet(content: WorksheetContent, level: WsLevel, audience
   const blocks: SheetBlock[] = [];
   for (const block of content.blocks) {
     if (!block.enabled) continue;
-    const items = block.items
-      .filter((it) => it.levels.includes(level))
-      .map((item) => ({ item, no: ++no, lines: answerLines(item, level) }));
+    const shown = block.items.filter((item) => item.levels.includes(level));
+    // Older Bloom worksheets can assign a whole block to a different version.
+    if (block.bloom != null && block.items.length > 0 && shown.length === 0) continue;
+    const items = shown.map((item) => ({ item, no: ++no, lines: answerLines(item, level) }));
     // Steps Manna put on an exit ticket do not print (mirrors `assemble::exit_ticket_default_steps`).
     const scaffolds = block.scaffolds.filter(
       (s) =>
