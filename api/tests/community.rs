@@ -9,12 +9,9 @@ use axum::http::StatusCode;
 use serde_json::{json, Value};
 
 use common::db::count;
+use common::fixtures::{UMBRELLA_1, UMBRELLA_2, UMBRELLA_4};
 
-const P: [&str; 3] = [
-    "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”",
-    "Her neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.",
-    "Today the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.",
-];
+const P: [&str; 3] = [UMBRELLA_1, UMBRELLA_2, UMBRELLA_4];
 
 /// Strings that only exist in the owner's private things: none may ever reach another teacher.
 const PRIVATE_REQUEST: &str = "SECRET-REQUEST-ZEBRA 請多出推論題";

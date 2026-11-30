@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 
 use common::db::teacher_id;
+use common::fixtures::passage;
 
 const LEASE: Duration = Duration::from_secs(90);
 
@@ -344,14 +345,12 @@ fn queued(c: &mut Config) {
     c.ai_queue_enabled = true;
 }
 
-const TEXT: &str = "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”\n\nHer neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.\n\nIn the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.\n\nToday the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.";
-
 async fn new_worksheet(app: &common::TestApp, t: &str) -> i64 {
     let (s, v) = app
         .post(
             "/api/worksheets",
             Some(t),
-            json!({ "material": { "title": "The Umbrella Stand", "text": TEXT } }),
+            json!({ "material": { "title": "The Umbrella Stand", "text": passage("") } }),
         )
         .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
@@ -774,7 +773,7 @@ async fn worksheet_turns_and_kits_finish_through_the_queue_without_deadlock() {
         .post(
             "/api/prep-sessions",
             Some(&t),
-            json!({ "kind": "worksheet", "material": { "title": "The Umbrella Stand", "text": TEXT } }),
+            json!({ "kind": "worksheet", "material": { "title": "The Umbrella Stand", "text": passage("") } }),
         )
         .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
@@ -974,7 +973,7 @@ async fn started(app: &common::TestApp, kind: Kind, tag: &str) -> Started {
                 .put(
                     &format!("/api/lessons/{lesson}/sop/material"),
                     Some(t),
-                    json!({ "title": "The Umbrella Stand", "source_note": "", "text": TEXT }),
+                    json!({ "title": "The Umbrella Stand", "source_note": "", "text": passage("") }),
                 )
                 .await;
             assert_eq!(s, StatusCode::OK, "{v}");
@@ -996,7 +995,8 @@ async fn started(app: &common::TestApp, kind: Kind, tag: &str) -> Started {
                     Some(t),
                     json!({ "kind": "text", "title": "我的學習單", "text": format!(
                         "Name: ______\n\n## Warm-up: [主題]\nWhat do you know about umbrellas?\n\n\
-                         ## Paragraph [n]: Details\n1. What does Ms. Chen put outside?\n\n{TEXT}"
+                         ## Paragraph [n]: Details\n1. What does Ms. Chen put outside?\n\n{}",
+                        passage("")
                     ) }),
                 )
                 .await;
@@ -1017,7 +1017,7 @@ async fn started(app: &common::TestApp, kind: Kind, tag: &str) -> Started {
                 .post(
                     "/api/prep-sessions",
                     Some(t),
-                    json!({ "kind": "activity", "material": { "title": "The Umbrella Stand", "text": TEXT } }),
+                    json!({ "kind": "activity", "material": { "title": "The Umbrella Stand", "text": passage("") } }),
                 )
                 .await;
             assert_eq!(s, StatusCode::CREATED, "{v}");
@@ -1331,7 +1331,7 @@ async fn the_queue_off_path_keeps_starting_these_directly() {
         .put(
             &format!("/api/lessons/{lesson}/sop/material"),
             Some(&t),
-            json!({ "title": "The Umbrella Stand", "source_note": "", "text": TEXT }),
+            json!({ "title": "The Umbrella Stand", "source_note": "", "text": passage("") }),
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
@@ -1390,7 +1390,7 @@ async fn a_turn_waiting_for_a_queued_template_extraction_follows_it() {
             Some(&t),
             json!({
                 "kind": "worksheet",
-                "material": { "title": "The Umbrella Stand", "text": TEXT },
+                "material": { "title": "The Umbrella Stand", "text": passage("") },
                 "template_material_id": sample["id"],
             }),
         )

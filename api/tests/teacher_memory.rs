@@ -18,6 +18,7 @@ use serde_json::{json, Value};
 
 use common::db::count;
 use common::db::teacher_id;
+use common::fixtures::short_passage;
 use common::memory::{
     configure_index, memory_config, serve_sidecar, switch, SidecarStub, PROXY, SERVICE,
 };
@@ -664,7 +665,7 @@ async fn a_worksheet_run_uses_confirmed_habits_only_with_the_switch_on() {
     let app = test_app!();
     let t = app.teacher("T-RUN", "general").await;
     confirm(&app, &t, &preview(&app, &t, "之後選擇題三個選項").await).await;
-    let text = "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”\n\nHer neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.\n\nIn the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.";
+    let text = short_passage();
     let (s, ws) = app
         .post(
             "/api/worksheets",

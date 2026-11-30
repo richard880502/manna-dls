@@ -12,14 +12,11 @@ use serde_json::{json, Value};
 
 use common::err_code;
 use common::err_message;
+use common::fixtures::short_passage;
 use common::fixtures::{docx, pdf, png_signature as png};
 use common::fixtures::{UMBRELLA_1 as P1, UMBRELLA_2 as P2, UMBRELLA_3 as P3};
 use common::storage::TempDir;
 use common::Part;
-
-fn passage() -> String {
-    format!("{P1}\n\n{P2}\n\n{P3}")
-}
 
 // ---------------------------------------------------------------- harness
 
@@ -106,7 +103,7 @@ async fn pasted_text_and_links_live_in_the_teachers_own_library() {
     assert_eq!(me["capabilities"], json!(["use_materials"]));
 
     let m = app
-        .paste_with_note(&t, "The Umbrella Stand", &passage(), "課本第三課")
+        .paste_with_note(&t, "The Umbrella Stand", &short_passage(), "課本第三課")
         .await;
     let id = m["id"].as_i64().unwrap();
     assert_eq!(
@@ -122,8 +119,8 @@ async fn pasted_text_and_links_live_in_the_teachers_own_library() {
         json!({ "id": "p1", "no": 1, "text": P1 })
     );
     // SHA-256 and size of the pasted text are recorded.
-    assert_eq!(m["sha256"], manna_api::auth::sha256_hex(passage()));
-    assert_eq!(m["size_bytes"], passage().len());
+    assert_eq!(m["sha256"], manna_api::auth::sha256_hex(short_passage()));
+    assert_eq!(m["size_bytes"], short_passage().len());
     assert_eq!(m["source_note"], "課本第三課");
 
     // A link: only the address, a title and a note. Nothing is fetched.
@@ -306,7 +303,7 @@ async fn without_storage_uploads_are_refused_clearly_and_text_still_works() {
 
     // Pasting works, in the library and in the lesson SOP.
     let m = app
-        .paste_with_note(&t, "Pasted", &passage(), "課本第三課")
+        .paste_with_note(&t, "Pasted", &short_passage(), "課本第三課")
         .await;
     assert_eq!(m["paragraph_count"], 3);
     let id = lesson(&app, &t).await;
@@ -314,7 +311,7 @@ async fn without_storage_uploads_are_refused_clearly_and_text_still_works() {
         .put(
             &format!("/api/lessons/{id}/sop/material"),
             Some(&t),
-            json!({ "title": "In the SOP", "text": passage() }),
+            json!({ "title": "In the SOP", "text": short_passage() }),
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{sop}");
@@ -529,7 +526,7 @@ async fn draft_review_imports_word_and_pdf_with_original_file_and_page_positions
     for (source, expected_page) in [(&word, Value::Null), (&pdf, json!(2))] {
         let request = json!({
             "source_material_id": source["id"],
-            "material": { "title": "Lesson text", "text": passage() },
+            "material": { "title": "Lesson text", "text": short_passage() },
         });
         let path = "/api/draft-reviews";
         assert_eq!(
@@ -771,7 +768,7 @@ async fn a_word_draft_is_cut_into_one_block_per_task_with_its_table_whole() {
             Some(&teacher),
             json!({
                 "source_material_id": file["id"],
-                "material": { "title": "Lesson text", "text": passage() },
+                "material": { "title": "Lesson text", "text": short_passage() },
             }),
         )
         .await;
@@ -1021,7 +1018,7 @@ async fn annotations_are_separate_anchored_and_only_shared_with_ai_when_switched
     let app = test_app!();
     let t = app.teacher("T-MAT-06", "general").await;
     let m = app
-        .paste_with_note(&t, "The Umbrella Stand", &passage(), "課本第三課")
+        .paste_with_note(&t, "The Umbrella Stand", &short_passage(), "課本第三課")
         .await;
     let id = m["id"].as_i64().unwrap();
 
@@ -1081,7 +1078,7 @@ async fn annotations_are_separate_anchored_and_only_shared_with_ai_when_switched
 
     // Notes never alter the material.
     let (_, detail) = app.get(&format!("/api/materials/{id}"), Some(&t)).await;
-    assert_eq!(detail["text"], passage());
+    assert_eq!(detail["text"], short_passage());
     assert_eq!(detail["revision"], 1);
     assert_eq!(detail["annotation_count"], 3);
 
@@ -1286,7 +1283,7 @@ async fn the_sop_picks_library_materials_and_keeps_their_paragraphs_apart() {
     let t = app.teacher("T-MAT-08", "general").await;
     let lesson_a = lesson(&app, &t).await;
     let a = app
-        .paste_with_note(&t, "Material A", &passage(), "課本第三課")
+        .paste_with_note(&t, "Material A", &short_passage(), "課本第三課")
         .await;
     let b = upload_ok(&app, &t, "b.docx", &docx(&["First of B.", "Second of B."])).await;
     let (a_id, b_id) = (a["id"].as_i64().unwrap(), b["id"].as_i64().unwrap());
@@ -1935,7 +1932,7 @@ async fn a_word_draft_over_the_length_limit_is_refused_with_its_length() {
             Some(&teacher),
             json!({
                 "source_material_id": file["id"],
-                "material": { "title": "Lesson text", "text": passage() },
+                "material": { "title": "Lesson text", "text": short_passage() },
             }),
         )
         .await;

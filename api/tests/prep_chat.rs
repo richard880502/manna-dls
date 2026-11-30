@@ -13,13 +13,14 @@ use manna_api::worksheet::images::ImageConfig;
 use serde_json::{json, Value};
 
 use common::db::usage;
+use common::fixtures::{UMBRELLA_1, UMBRELLA_3, UMBRELLA_4};
 use common::storage::{fake_images, TempDir};
 
 const P: [&str; 4] = [
-    "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”",
+    UMBRELLA_1,
     "Her trust laughed at the idea. They were sure that every umbrella would be gone within a week.",
-    "In the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.",
-    "Today the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.",
+    UMBRELLA_3,
+    UMBRELLA_4,
 ];
 
 /// A session whose first turn made a worksheet: (session id, worksheet id).

@@ -7,16 +7,15 @@
 mod common;
 
 use axum::http::StatusCode;
+use common::fixtures::{passage, UMBRELLA_2};
 use serde_json::{json, Value};
-
-const PASSAGE: &str = "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”\n\nHer neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.\n\nIn the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.\n\nToday the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.";
 
 async fn generated(app: &common::TestApp, t: &str) -> (i64, Value) {
     let (s, v) = app
         .post(
             "/api/worksheets",
             Some(t),
-            json!({ "material": { "title": "The Umbrella Stand", "text": PASSAGE } }),
+            json!({ "material": { "title": "The Umbrella Stand", "text": passage("") } }),
         )
         .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
@@ -275,7 +274,7 @@ async fn a_note_on_one_question_revises_only_that_question_and_waits_for_the_tea
     assert!(!users[0].contains("只給我自己看"));
     assert!(users[0].contains("只能改 Q2"));
     assert!(
-        !users[0].contains(PASSAGE.split("\n\n").nth(1).unwrap()),
+        !users[0].contains(UMBRELLA_2),
         "the material is logged as a hash"
     );
 

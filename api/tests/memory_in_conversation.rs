@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 
 use common::db::count;
 use common::db::teacher_id;
+use common::fixtures::short_passage;
 use common::memory::{configure_index, serve_sidecar, switch, SidecarStub};
 
 const LASTING: &str = "之後 ";
@@ -705,8 +706,6 @@ async fn nothing_is_detected_with_the_switch_off_or_for_a_miss_and_a_one_time_re
 
 // ------------------------------------------------------------------ detection in a block revision
 
-const PASSAGE: &str = "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”\n\nHer neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.\n\nIn the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.";
-
 #[tokio::test]
 async fn a_block_revision_instruction_can_offer_a_habit() {
     let app = test_app!();
@@ -716,7 +715,7 @@ async fn a_block_revision_instruction_can_offer_a_habit() {
         .post(
             "/api/worksheets",
             Some(&t),
-            json!({ "material": { "title": "The Umbrella Stand", "text": PASSAGE } }),
+            json!({ "material": { "title": "The Umbrella Stand", "text": short_passage() } }),
         )
         .await;
     assert_eq!(s, StatusCode::CREATED, "{ws}");

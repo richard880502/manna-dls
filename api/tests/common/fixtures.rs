@@ -21,6 +21,10 @@ pub fn passage(marker: &str) -> String {
     text
 }
 
+pub fn short_passage() -> String {
+    UMBRELLA[..3].join("\n\n")
+}
+
 pub fn png_signature(extra: usize) -> Vec<u8> {
     let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
     bytes.resize(bytes.len() + extra, 0);
