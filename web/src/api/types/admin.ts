@@ -1,0 +1,246 @@
+import type { Role, SchoolTrack } from "./auth";
+import type { MaterialCard, TemplateCard } from "./materials";
+
+export interface AdminSettings {
+  route_choice_enabled: boolean;
+}
+
+/** 後台管理 → 文字模型：一組正在使用（或預設）的設定 */
+export interface AiModelValue {
+  provider: string;
+  model: string;
+  effort: string;
+  timeout_secs: number;
+}
+
+export interface AiModelProvider {
+  id: "openai" | "openai_compatible";
+  label: string;
+  /** 環境有設定這個來源的金鑰或位址才能選 */
+  available: boolean;
+  /** 建議的模型名稱（含環境變數預設的那個） */
+  models: string[];
+  /** 只有 OpenAI 會用到推理強度 */
+  uses_effort: boolean;
+}
+
+/** `GET /api/admin/ai-traffic`: queue state now, the last hour, and a seven-day trend. */
+export interface AiTraffic {
+  now: {
+    max_running: number;
+    running: number;
+    queued: number;
+    oldest_wait_secs: number;
+    queue_enabled: boolean;
+    /** Seconds until model calls resume after a quota error; null when not blocked. */
+    quota_blocked_secs: number | null;
+  };
+  last_hour: {
+    jobs: { done: number; failed: number; cancelled: number };
+    wait_secs: { p50: number; p95: number };
+    run_secs: Record<string, { p50: number; p95: number }>;
+    calls: number;
+    errors: number;
+    rate_limited: number;
+    quota: number;
+    overloaded: number;
+    tokens: { prompt: number; cached: number; completion: number; reasoning: number };
+    latency_ms: { p50: number; p95: number };
+  };
+  last_7_days: {
+    date: string;
+    calls: number;
+    jobs: number;
+    prompt_tokens: number;
+    cached_tokens: number;
+    completion_tokens: number;
+  }[];
+}
+
+export interface AiModelSettings {
+  active: AiModelValue;
+  /** env = 環境變數預設；admin = 主持人在後台設定 */
+  source: "env" | "admin";
+  changed_by: string | null;
+  changed_at: string | null;
+  env_default: AiModelValue;
+  providers: AiModelProvider[];
+  efforts: string[];
+  timeout_range: { min: number; max: number };
+  /** 只有儲存成功的回應才有：測試呼叫花的毫秒數 */
+  test_latency_ms?: number;
+}
+
+export interface AiModelRequest {
+  provider: string;
+  model: string;
+  effort?: string;
+  timeout_secs: number;
+}
+
+export interface InviteRequest {
+  research_id: string;
+  school_track: SchoolTrack;
+  role?: Role;
+}
+
+export interface InviteResponse {
+  code: string;
+}
+
+/** 帳號與角色：一個未刪除的帳號。只有研究編號，沒有姓名或 Email。 */
+export interface Account {
+  id: number;
+  research_id: string;
+  school_track: SchoolTrack;
+  role: Role;
+  created_at: string;
+  /** 目前登入的主持人自己（不能在這裡變更自己的角色） */
+  is_self: boolean;
+}
+
+export interface PromptVersion {
+  id: number;
+  prompt_key: string;
+  version_no: number;
+  system_text: string;
+  user_template: string;
+  created_at: string;
+  /** 這次改了什麼（選填，最多 200 字） */
+  note?: string | null;
+  /** 這一版是從哪一版還原的（version_no） */
+  restored_from?: number | null;
+  /** 儲存的人（研究編號）；初始版本沒有 */
+  created_by_research_id?: string | null;
+  /** 是目前登入的主持人自己存的 */
+  by_me?: boolean;
+}
+
+/** One `{{variable}}` the code fills into a prompt. */
+export interface PromptVar {
+  name: string;
+  label: string;
+  /** 程式一定會填、而且不能沒有：新版本少了它會被拒絕 */
+  required: boolean;
+  /** 缺少時程式會自動補在訊息最後 */
+  auto: boolean;
+}
+
+export interface PromptInfo {
+  key: string;
+  name_zh: string;
+  group: string;
+  description: string;
+  /** false：程式只讀 system_text，使用者範本可以留空 */
+  uses_user_template: boolean;
+  vars: PromptVar[];
+}
+
+export interface PromptList {
+  /** 每個 key 的最新版（含還沒登記的 key） */
+  prompts: PromptVersion[];
+  groups: string[];
+  registry: PromptInfo[];
+  /** 可以「試產生」的 key */
+  try_keys: string[];
+}
+
+export interface CreatePromptRequest {
+  prompt_key: string;
+  system_text: string;
+  user_template: string;
+  note?: string;
+  restored_from?: number;
+}
+
+export interface TrySample {
+  /** 英文教材（段落之間空一行） */
+  passage: string;
+  /** prep_ask：老師的問題 */
+  question?: string;
+  class_profile?: string;
+}
+
+export interface TryCheck {
+  name: string;
+  passed: boolean;
+  detail?: string;
+}
+
+/** 試產生的結果：預覽，不會存成版本、也不會給任何老師看到。 */
+export interface TryResponse {
+  run_id: number;
+  preview: true;
+  status: "ok" | "disabled" | "timeout" | "refused" | "error";
+  message: string | null;
+  /** 實際送給模型的訊息 */
+  system: string;
+  user: string;
+  /** 模型的原始 JSON（還沒經過任何檢查或修補） */
+  output: unknown;
+  checks: TryCheck[];
+  notes: string[];
+  unknown_variables: string[];
+}
+
+export interface SavedPrompt extends PromptVersion {
+  /** 存下了，但文字裡有程式不會填的 {{名稱}} */
+  unknown_variables: string[];
+}
+
+// =============================================================================================
+// 教材與範本管理（docs/API.md「Admin APIs」）。限主持人和知識庫管理員。
+// =============================================================================================
+
+/** Cards returned by the admin mutation endpoints. */
+export type AdminLibraryMaterial = Omit<MaterialCard, "owner_label"> & { owner_label: string };
+
+export type AdminLibraryTemplate = Omit<TemplateCard, "owner_label"> & { owner_label: string };
+
+/** What the admin list adds to a card. */
+export interface AdminLibraryRowExtra {
+  /** The uploading admin's research id (null if that account is gone). */
+  uploaded_by: string | null;
+  size_bytes: number;
+}
+
+export type AdminLibraryMaterialRow = AdminLibraryMaterial & AdminLibraryRowExtra;
+
+export type AdminLibraryTemplateRow = AdminLibraryTemplate & AdminLibraryRowExtra & {
+  error: string | null;
+};
+
+/** GET /api/admin/library?kind=materials|templates */
+export interface AdminLibraryList<T> {
+  items: T[];
+  total: number;
+  next_cursor: string | null;
+}
+
+export interface AdminLibraryQuery {
+  q?: string;
+  category?: string;
+  cursor?: string;
+}
+
+/** The multipart fields of an admin upload, besides the file. */
+export interface AdminLibraryUploadFields {
+  title?: string;
+  /** Required for materials; "" for a template means 自動判斷 */
+  category?: string;
+  tags?: string[];
+  source_note?: string;
+}
+
+/** PATCH /api/admin/library/:id and /api/admin/library/templates/:id */
+export interface AdminLibraryUpdate {
+  title?: string;
+  category?: string;
+  tags?: string[];
+}
+
+export interface TryPromptRequest {
+  system_text: string;
+  user_template: string;
+  sample: TrySample;
+}

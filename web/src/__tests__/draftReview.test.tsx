@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
-import type { DraftDecision, DraftReview } from "../api/draftReviews";
+import type { DraftDecision, DraftReview } from "../api/types";
 import { baseRoutes, mockApi, renderApp, signIn, type MockCall } from "../test/mockApi";
 
 const ROOT = "/api/draft-reviews";

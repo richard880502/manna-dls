@@ -1,7 +1,20 @@
 import { loadToken } from "../lib/storage";
-import type { HomeStats, HomeStatsPeriod } from "./homeStats";
-import type { DraftBlockEdit, DraftDecision, DraftReview, DraftReviewCreate, DraftSummary, DraftVersion } from "./draftReviews";
 import type {
+  TryPromptRequest,
+  UploadLibraryMaterialRequest,
+  CreateWorksheetSnapshotRequest,
+  FillVocabularyMeaningsRequest,
+  SopProceduralStepsRequest,
+  SopObjectiveEnglishRequest,
+  MemorySuggestionsQuery,
+  HomeStats,
+  HomeStatsPeriod,
+  DraftBlockEdit,
+  DraftDecision,
+  DraftReview,
+  DraftReviewCreate,
+  DraftSummary,
+  DraftVersion,
   AdminLibraryList,
   AdminLibraryMaterial,
   AdminLibraryMaterialRow,
@@ -79,12 +92,10 @@ import type {
   SaveSopMaterialRequest,
   SavedPrompt,
   TryResponse,
-  TrySample,
   SavedSop,
   ScaffoldEventRequest,
   SchoolClass,
   SopContent,
-  ObjectiveKind,
   SopEnglishSuggestion,
   SopTextEnglishRequest,
   SopJob,
@@ -127,7 +138,6 @@ import type {
   WsTemplateDetail,
   MaterialBrowse,
   MaterialBrowseQuery,
-  MaterialPurpose,
   TemplateBrowse,
   TemplateBrowseQuery,
   WsTemplateList,
@@ -378,7 +388,7 @@ export const api = {
   /** 取消預覽：伺服器記錄老師拒絕這項整理結果，之後不能再確認。 */
   /** `edit`: 老師要修改後再記住（研究紀錄為「修改」而不是「不用」）。 */
   cancelMemory: (candidate_id: number, edit = false) => post<{ ok: boolean; cancelled: boolean }>("/me/memories", edit ? { candidate_id, confirmed: false, edit: true } : { candidate_id, confirmed: false }),
-  memorySuggestions: (filter: { prep_session_id?: number; worksheet_id?: number }) =>
+  memorySuggestions: (filter: MemorySuggestionsQuery) =>
     get<{ candidates: MemorySuggestion[] }>("/me/memories/candidates", {
       prep_session_id: filter.prep_session_id ? String(filter.prep_session_id) : undefined,
       worksheet_id: filter.worksheet_id ? String(filter.worksheet_id) : undefined,
@@ -472,7 +482,7 @@ export const api = {
       ...(redo ?? {}),
     }),
   /** 幫我修英文：一次短呼叫，直接回答 */
-  sopObjectiveEnglish: (lessonId: number, body: { type: ObjectiveKind; text: string; student_facing_en: string }) =>
+  sopObjectiveEnglish: (lessonId: number, body: SopObjectiveEnglishRequest) =>
     post<AiResult<SopEnglishSuggestion>>(`/lessons/${lessonId}/sop/objective-english`, body),
   /** 幫我修英文（第 5、6、7 步）：教師寫的題目、暖身活動、Exit ticket 題目；一次短呼叫 */
   sopTextEnglish: (lessonId: number, body: SopTextEnglishRequest) =>
@@ -480,7 +490,7 @@ export const api = {
   /** 產生程序鷹架：程式依任務產生，不用模型 */
   sopProceduralSteps: (
     lessonId: number,
-    body: { paragraph_ids: string[]; student_tasks: string[]; answer_formats: string[] },
+    body: SopProceduralStepsRequest,
   ) => post<SopProceduralSteps>(`/lessons/${lessonId}/sop/procedural-steps`, body),
   getSopJob: (jobId: number) => get<SopJob>(`/sop-jobs/${jobId}`),
 
@@ -508,7 +518,7 @@ export const api = {
   restoreWordTable: (id: number, blockId: string) =>
     post<WorksheetState>(blockPath(id, blockId, "restore-word-table")),
   /** 補上中文字義／字詞表鷹架的詞性與字義：只有缺的才請 Manna 寫（一次呼叫），沒有缺的不呼叫 */
-  fillVocabularyMeanings: (id: number, scope: { tables?: boolean; banks?: boolean }) =>
+  fillVocabularyMeanings: (id: number, scope: FillVocabularyMeaningsRequest) =>
     post<WorksheetState & { notice: string | null; filled: number }>(`/worksheets/${id}/vocabulary-meanings`, scope),
   undoWorksheetBlock: (id: number, blockId: string) =>
     post<WorksheetState>(blockPath(id, blockId, "undo")),
@@ -581,7 +591,7 @@ export const api = {
   worksheetVersionSheet: (id: number, versionNo: number, audience: WsAudience, level?: WsLevel) =>
     get<WsSheet>(`/worksheets/${id}/versions/${versionNo}/sheet`, { level, audience }),
   /** 為這一版命名：把最新一版標上名字（name 不給＝預設「版本 11/25 17:30」）；base_version_no 不是最新 → 409 */
-  createWorksheetSnapshot: (id: number, body: { name?: string; base_version_no: number }) =>
+  createWorksheetSnapshot: (id: number, body: CreateWorksheetSnapshotRequest) =>
     post<WsSnapshot>(`/worksheets/${id}/snapshots`, body),
   renameWorksheetSnapshot: (id: number, snapshotId: number, name: string) =>
     request<WsSnapshot>("PATCH", `/worksheets/${id}/snapshots/${snapshotId}`, { json: { name } }),
@@ -687,7 +697,7 @@ export const api = {
   /** 上傳檔案（multipart）；後端檢查副檔名、內容、大小與用量 */
   uploadLibraryMaterial: (
     file: File,
-    fields: { title?: string; source_note?: string; lesson_id?: number; purpose?: MaterialPurpose } = {},
+    fields: UploadLibraryMaterialRequest = {},
   ) => {
     const { title, source_note, lesson_id, purpose } = fields;
     return request<MaterialDetail>("POST", "/materials/upload", {
@@ -777,7 +787,7 @@ export const api = {
     /** 一個 key 的所有版本，新的在前 */
     promptVersions: (key: string) => get<PromptVersion[]>(`/admin/prompts/${encodeURIComponent(key)}/versions`),
     /** 試產生：用還沒儲存的草稿跑一次，不存版本、不給老師看 */
-    tryPrompt: (key: string, body: { system_text: string; user_template: string; sample: TrySample }) =>
+    tryPrompt: (key: string, body: TryPromptRequest) =>
       post<TryResponse>(`/admin/prompts/${encodeURIComponent(key)}/try`, body),
     createPrompt: (body: CreatePromptRequest) => post<SavedPrompt>("/admin/prompts", body),
     importTeacherCases: (csv: string) =>
