@@ -297,7 +297,7 @@ function formOf(fields: Record<string, string | number | undefined>, file: File)
   for (const [name, value] of Object.entries(fields)) {
     if (value) form.append(name, String(value));
   }
-  form.append("file", file, file.name);
+  form.append("file", file);
   return form;
 }
 
