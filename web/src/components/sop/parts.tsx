@@ -4,7 +4,7 @@ import type { ObjectiveType, SopJob, SopJobKind, SopParagraph, SopScaffolds } fr
 import { useApp } from "../../context/AppContext";
 import { SCAFFOLD_FIELDS, paragraphMark } from "../../lib/sop";
 import { AiContextPanel } from "../AiContextPanel";
-import { AiStatusMessage, AiUnavailableNote, ErrorText } from "../common";
+import { AiStatusMessage, AiUnavailableNote, ErrorText, MannaWorking } from "../common";
 import { QueueLine } from "../RunProgress";
 import type { SopController } from "./useSop";
 
@@ -146,10 +146,9 @@ export function AskManna({ sop, kind, label, againLabel, shownNote, options }: A
       {!aiEnabled && <AiUnavailableNote />}
       {running && (
         <div className="manna-well manna-progress" role="status">
-          <p className="manna-label">
-            <span className="star is-working" aria-hidden="true" />
+          <MannaWorking announce={false}>
             Manna 正在處理
-          </p>
+          </MannaWorking>
           {job?.queue ? (
             <QueueLine queue={job.queue} onCancelled={() => void sop.refreshJob(job.id)} />
           ) : (
@@ -247,10 +246,9 @@ export function RedoPending({
   if (job.status === "running") {
     return (
       <div className="manna-well manna-progress" role="status" aria-label={`Manna 正在重新建議：${label}`}>
-        <p className="manna-label">
-          <span className="star is-working" aria-hidden="true" />
+        <MannaWorking announce={false}>
           Manna 正在重新建議：{label}
-        </p>
+        </MannaWorking>
         {job.queue ? (
           <QueueLine queue={job.queue} onCancelled={onCancelled} />
         ) : (

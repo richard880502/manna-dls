@@ -115,7 +115,7 @@ export function RunConsolePage() {
           / <Link to={`/lessons/${detail.lesson_id}`}>{detail.lesson_title}</Link>
         </p>
         <div className="page-head">
-          <h1 id="run-heading">{detail.lesson_title}</h1>
+          <h1 id="run-heading" tabIndex={-1}>{detail.lesson_title}</h1>
           <MetaList className="lead" items={context} />
         </div>
         <Notice tone="info">
@@ -160,7 +160,7 @@ export function RunConsolePage() {
       <div className="console-top">
         <div>
           <MetaList className="quiet-note" items={context} />
-          <h1 id="run-heading">{detail.lesson_title}</h1>
+          <h1 id="run-heading" tabIndex={-1}>{detail.lesson_title}</h1>
         </div>
         <time className="clock" aria-label="已上課時間">
           {formatElapsed(now - Date.parse(detail.started_at))}

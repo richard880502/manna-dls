@@ -1,3 +1,4 @@
+import { MannaWorking } from "../common";
 import { usePoll } from "../../lib/usePoll";
 import { useState } from "react";
 import { api } from "../../api/client";
@@ -16,6 +17,10 @@ import { ProgressPanel } from "../worksheet/OptionsView";
  * A worksheet made after the teacher's own worksheet (a template) first says that Manna is reading
  * that worksheet (a scanned one is recognised by OCR before that, page by page).
  */
+const GENERATING_WORKSHEET = (
+  <MannaWorking className="manna-label prep-working">Manna 正在產生這份學習單…</MannaWorking>
+);
+
 export function WorksheetProgress({ turn, stepsShown = false }: { turn: PrepTurn; stepsShown?: boolean }) {
   const ref = turn.worksheet;
   const wsId = ref?.id ?? null;
@@ -43,10 +48,9 @@ export function WorksheetProgress({ turn, stepsShown = false }: { turn: PrepTurn
       );
     }
     return turn.status === "running" ? (
-      <p className="manna-label prep-working" role="status">
-        <span className="star is-working" aria-hidden="true" />
+      <MannaWorking className="manna-label prep-working">
         {turn.template?.status === "extracting" ? READING_SAMPLE_LINE : "Manna 正在建立學習單…"}
-      </p>
+      </MannaWorking>
     ) : null;
   }
 
@@ -61,22 +65,12 @@ export function WorksheetProgress({ turn, stepsShown = false }: { turn: PrepTurn
         progress={wsProgress}
         runKey={`ws-${wsId}-${jobs[0]?.run_no ?? 0}`}
         className="prep-turn-progress"
-        fallback={
-          <p className="manna-label prep-working" role="status">
-            <span className="star is-working" aria-hidden="true" />
-            Manna 正在產生這份學習單…
-          </p>
-        }
+        fallback={GENERATING_WORKSHEET}
       />
     );
   }
   if (running && turn.progress) {
-    return (
-      <p className="manna-label prep-working" role="status">
-        <span className="star is-working" aria-hidden="true" />
-        Manna 正在產生這份學習單…
-      </p>
-    );
+    return GENERATING_WORKSHEET;
   }
   if (running) return <ProgressPanel jobs={jobs} />;
   return null;

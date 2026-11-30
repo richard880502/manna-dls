@@ -1,3 +1,4 @@
+import { InlineConfirm } from "../components/InlineConfirm";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { api, errorMessage } from "../api/client";
@@ -59,6 +60,7 @@ export function CorePage() {
   const [focuses, setFocuses] = useState<FocusState[]>([]);
   const focusesRef = useRef<FocusState[]>([]);
   const [activeFocusKey, setActiveFocusKey] = useState<string | null>(null);
+  const addFocusRef = useRef<HTMLButtonElement>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
 
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
@@ -420,6 +422,7 @@ export function CorePage() {
             ))}
             <button
               type="button"
+              ref={addFocusRef}
               className="ghost-button add-focus"
               onClick={addFocus}
               disabled={focuses.length >= MAX_FOCUSES}
@@ -442,25 +445,17 @@ export function CorePage() {
                 <label className="field-label focus-label" htmlFor={`${activeFocus.key}-big-idea`}>
                   學習重點 {activeFocusIndex + 1}
                 </label>
-                {confirmRemove === activeFocus.key ? (
-                  <span className="confirm-row">
-                    確定移除這個重點？
-                    <button type="button" className="ghost-button small-button" onClick={() => removeFocus(activeFocus.key)}>
-                      確定移除
-                    </button>
-                    <button type="button" className="ghost-button small-button" onClick={() => setConfirmRemove(null)}>
-                      取消
-                    </button>
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    className="ghost-button small-button"
-                    onClick={() => setConfirmRemove(activeFocus.key)}
-                  >
-                    移除此重點
-                  </button>
-                )}
+                <InlineConfirm
+                  variant="ghost"
+                  triggerLabel="移除此重點"
+                  groupLabel="確認移除學習重點"
+                  confirmLabel="確定移除"
+                  question="確定移除這個重點？"
+                  open={confirmRemove === activeFocus.key}
+                  onOpenChange={(open) => setConfirmRemove(open ? activeFocus.key : null)}
+                  onConfirm={() => removeFocus(activeFocus.key)}
+                  focusAfterConfirm={() => addFocusRef.current}
+                />
               </div>
               <textarea
                 id={`${activeFocus.key}-big-idea`}

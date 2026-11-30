@@ -42,6 +42,28 @@ export function AiUnavailableNote() {
   return <p className="ai-unavailable">AI 功能目前未開放，你可以繼續手動完成所有步驟。</p>;
 }
 
+/** A working status line. Pass announce={false} when the surrounding UI already announces it. */
+export function MannaWorking({
+  children,
+  className = "manna-label",
+  as: Element = "p",
+  announce = true,
+  lang,
+}: {
+  children: ReactNode;
+  className?: string;
+  as?: "p" | "span";
+  announce?: boolean;
+  lang?: string;
+}) {
+  return (
+    <Element className={className} role={announce ? "status" : undefined} lang={lang}>
+      <span className="star is-working" aria-hidden="true" />
+      {children}
+    </Element>
+  );
+}
+
 export function Loading({ label = "載入中…" }: { label?: string }) {
   return (
     <p className="loading-text" aria-live="polite">
