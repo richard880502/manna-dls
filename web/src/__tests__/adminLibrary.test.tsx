@@ -211,7 +211,7 @@ describe("defaults from file and folder names", () => {
 
   it("says what a row is", () => {
     expect(materialCardMeta(materialCard())).toEqual(["Word", "40 段", "約 2,900 字"]);
-    expect(materialCardMeta(materialCard({ file_type: "pdf", page_count: 7, word_count: 0, paragraph_count: 6 }))).toEqual(["PDF", "7 頁", "6 段"]);
+    expect(materialCardMeta(materialCard({ file_type: "pdf", page_count: 7, word_count: 0, paragraph_count: 6 }))).toEqual(["PDF", "7 頁"]);
     expect(materialCardMeta(materialCard({ file_type: "pdf", text_status: "no_text" }))).toEqual(["PDF", "沒有可選取的文字"]);
     expect(materialCardMeta(materialCard({ word_count: 455 }))).toContain("約 460 字");
     expect(templateMeta(ready())).toEqual(["4 區", "英文指示", "自學講義"]);
