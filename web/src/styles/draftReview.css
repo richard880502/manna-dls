@@ -82,11 +82,6 @@
   overflow-wrap: anywhere;
 }
 
-.draft-review-decisions [aria-pressed="true"] {
-  background: var(--color-accent-wash);
-  border-color: var(--color-accent);
-}
-
 @media (max-width: 50rem) {
   .draft-review-columns {
     grid-template-columns: minmax(0, 1fr);

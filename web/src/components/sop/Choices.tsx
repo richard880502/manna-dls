@@ -132,14 +132,13 @@ export function WorksheetChoices({ sop }: { sop: SopController }) {
       <GenerationChoice sop={sop} labels={GENERATION_SETTINGS} heading="學習單要有什麼" />
       <LevelChoice sop={sop} />
       <div className="ws-choice-row">
-        <label className="ws-chip">
-          <input
-            type="checkbox"
-            checked={exitOn}
-            onChange={() => setOptions({ exit_ticket: !exitOn })}
-          />
-          <span>學習單最後放 Exit ticket</span>
-        </label>
+        <Chip
+          label="學習單最後放 Exit ticket"
+          checked={exitOn}
+          starred={false}
+          disabled={false}
+          onChange={() => setOptions({ exit_ticket: !exitOn })}
+        />
         <label className="field-label" htmlFor={`${ids}-minutes`}>
           預計完成時間（分鐘，選填）
         </label>

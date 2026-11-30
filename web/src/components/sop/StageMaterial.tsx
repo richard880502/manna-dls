@@ -173,7 +173,7 @@ export function StageMaterial({ sop, lessonId }: { sop: SopController; lessonId:
             <button
               key={w.key}
               type="button"
-              className="way-button"
+              className="chip way-button"
               aria-pressed={w.key === "upload" ? undefined : way === w.key}
               aria-haspopup={w.key === "upload" ? "dialog" : undefined}
               onClick={(event) => {

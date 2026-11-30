@@ -66,9 +66,9 @@ export function HomeStats() {
     <section className="home-stats" aria-labelledby={`${id}-title`} aria-busy={!stats && !error}>
       <div className="home-stats-heading">
         <h2 id={`${id}-title`}>我的備課統計</h2>
-        <div className="home-stats-period" role="group" aria-label="統計期間">
+        <div className="segmented home-stats-period" role="group" aria-label="統計期間">
           {PERIODS.map(({ id, label }) => (
-            <button key={id} type="button" aria-pressed={period === id} onClick={() => {
+            <button key={id} type="button" className="segmented-option" aria-pressed={period === id} onClick={() => {
               if (period === id) return;
               setStats(null);
               setError(false);

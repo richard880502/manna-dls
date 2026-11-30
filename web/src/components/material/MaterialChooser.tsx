@@ -154,7 +154,7 @@ export function MaterialChooser({
           <button
             key={w.key}
             type="button"
-            className="way-button"
+            className="chip way-button"
             aria-pressed={way === w.key}
             onClick={() => onChange({ ...choice, way: w.key, picked: null })}
           >

@@ -303,7 +303,7 @@ export function PrepListPage() {
                 <button
                   key={f.key}
                   type="button"
-                  className="lib-chip"
+                  className="chip lib-chip"
                   aria-pressed={filter === f.key}
                   onClick={() => choose(f.key)}
                 >
@@ -311,9 +311,9 @@ export function PrepListPage() {
                 </button>
               ))}
             </div>
-            <div className="view-switch" role="group" aria-label="檢視方式">
+            <div className="segmented view-switch" role="group" aria-label="檢視方式">
               {VIEWS.map((v) => (
-                <button key={v.key} type="button" aria-pressed={view === v.key} onClick={() => chooseView(v.key)}>
+                <button key={v.key} type="button" className="segmented-option" aria-pressed={view === v.key} onClick={() => chooseView(v.key)}>
                   {v.label}
                 </button>
               ))}

@@ -620,7 +620,7 @@ function Generator({ tool }: { tool: Tool }) {
                 <button
                   key={f}
                   type="button"
-                  className="output-chip is-small"
+                  className="chip output-chip is-small"
                   aria-pressed={formats.includes(f)}
                   onClick={() => setFormats((list) => (list.includes(f) ? list.filter((x) => x !== f) : [...list, f]))}
                 >
