@@ -2,16 +2,21 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SaveWorksheetRequest, WsAudience, WsSheet, WsVersionRow } from "../api/types";
+import type { WsSheet, WsVersionRow } from "../api/types";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { prepConfig } from "../lib/prep";
-import { versionedPrepChatTurn as chatTurn, versionedPrepSession as session } from "../test/fixtures/prep";
+import {
+  VERSIONED_PREP_SESSION_API as S7,
+  VERSIONED_PREP_PROMPT as PROMPT,
+  VERSIONED_PREP_WORKSHEET_API as WS,
+  versionedPrepChatTurn as chatTurn,
+  versionedPrepRoutes,
+  versionedPrepSession as session,
+} from "../test/fixtures/prep";
 import { versionedPrepSheet as sheet, versionedPrepWorksheet as worksheet } from "../test/fixtures/worksheet";
-import { baseRoutes, mockApi, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
+import { baseRoutes, mockApi, renderApp, respond, signIn } from "../test/mockApi";
 import { openBarPopover } from "../test/menus";
 
-const S7 = "/api/prep-sessions/7";
-const WS = "/api/worksheets/11";
 const MODE_KEY = "manna.prepSheetMode";
 
 beforeEach(() => {
@@ -27,28 +32,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const saved = (call: MockCall) => ({
-  ...worksheet("x"),
-  ...(call.body as SaveWorksheetRequest),
-  version_no: 3,
-  saved_at: "2026-11-25T09:30:00Z",
-});
-
 const routes = (extra: Record<string, unknown> = {}) => ({
   ...baseRoutes(),
-  [`GET ${WS}/comments`]: [],
-  [`GET ${WS}/proposals`]: [],
-  [`GET ${WS}`]: worksheet("Why did she start it?"),
-  [`PUT ${WS}`]: saved,
-  [`GET ${WS}/sheet`]: (c: MockCall) =>
-    sheet((new URL(c.url, "http://x").searchParams.get("audience") ?? "student") as WsAudience),
-  [`GET ${S7}`]: session([]),
-  [`POST ${S7}/turns`]: session([]),
+  ...versionedPrepRoutes(),
   ...extra,
 });
 
-
-const PROMPT = "Why did she start it?";
 
 const ROWS: WsVersionRow[] = [
   { version_no: 3, cause: "edit", source: { cause: "edit" }, created_at: "2026-11-25T09:00:00Z" },
