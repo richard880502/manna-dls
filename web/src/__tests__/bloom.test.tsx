@@ -4,7 +4,7 @@
 // cards for 閱讀理解題, 差異化學習單 (formerly 分層練習) and 教學套件 (with its download).
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   ActivityPlan,
   Bloom,
@@ -52,12 +52,6 @@ beforeEach(() => {
   worksheetConfig.pollMs = 20;
   prepConfig.pollMs = 20;
 });
-afterEach(() => {
-  autosaveConfig.delayMs = 1500;
-  worksheetConfig.pollMs = 2000;
-  prepConfig.pollMs = 2000;
-});
-
 // ---------------------------------------------------------------- fixtures
 
 const item = (id: string, prompt: string, bloom: Bloom | null, extra: Partial<WsItem> = {}): WsItem => ({

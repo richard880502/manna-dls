@@ -1,3 +1,4 @@
+import { usePoll } from "../lib/usePoll";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Icon } from "../components/Icon";
 import { Link, useNavigate, useParams } from "react-router";
@@ -139,6 +140,7 @@ function PrepSessionView({ id }: { id: number }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [pollError, setPollError] = useState<string | null>(null);
   // A taller composer for long instructions (the expand corner, as in chat composers).
   const [composerTall, setComposerTall] = useState(false);
   const [draft, setDraft] = useState("");
@@ -258,20 +260,17 @@ function PrepSessionView({ id }: { id: number }) {
       .then(apply)
       .catch((err: unknown) => setSendError(errorMessage(err)));
   }, [id, apply]);
-  useEffect(() => {
-    if (!following) return undefined;
-    let alive = true;
-    const timer = setTimeout(() => {
-      api
-        .getPrepSession(id)
-        .then((s) => alive && apply(s))
-        .catch((err: unknown) => alive && setSendError(errorMessage(err)));
-    }, prepConfig.pollMs);
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-    };
-  }, [id, session, following, apply]);
+  usePoll(following, async (signal) => {
+    try {
+      const next = await api.getPrepSession(id);
+      if (signal.aborted) return;
+      apply(next);
+      setPollError(null);
+      return next.running || next.turns.at(-1)?.progress?.status === "running";
+    } catch (err) {
+      if (!signal.aborted) setPollError(errorMessage(err));
+    }
+  }, () => prepConfig.pollMs, { scope: id });
 
   useEffect(() => {
     if (arrived === null) return;
@@ -1061,7 +1060,7 @@ function PrepSessionView({ id }: { id: number }) {
       <form className="prep-bottom" onSubmit={(e) => void sendDraft(e)}>
         {/* From 「改這一區」 (on a card above or from this bar): asked here, where she is typing. */}
         <MemorySuggestionCards items={reviseSuggestions} onDone={memory.drop} onRemembered={memory.reload} />
-        <ErrorText message={sendError} />
+        <ErrorText message={sendError ?? (following ? pollError : null)} />
         {/* Beside the conversation the worksheet itself is in view; only its own tab needs the name. */}
         {currentSheet && !target && (!split || narrow) && (
           <p className="prep-current-sheet">目前的學習單：{currentSheet.title}</p>

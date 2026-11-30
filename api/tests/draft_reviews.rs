@@ -319,3 +319,39 @@ async fn draft_checks_run_with_the_durable_ai_queue_enabled() {
     app.state.queue.stop();
     worker.await.unwrap();
 }
+
+#[tokio::test]
+async fn limits_are_explained_in_words_a_teacher_can_act_on() {
+    let app = test_app!();
+    let teacher = app.teacher("T-DRAFT-LIMITS", "general").await;
+    let post = |text: String| {
+        let app = &app;
+        let teacher = &teacher;
+        async move {
+            let (status, data) = app
+                .post(ROOT, Some(teacher), json!({
+                    "material": { "title": "The Umbrella Stand", "text": "A woman put an umbrella outside her shop." },
+                    "draft": { "title": "Umbrella worksheet", "text": text },
+                }))
+                .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{data}");
+            data["error"]["message"].as_str().unwrap().to_string()
+        }
+    };
+    // Pasted text keeps its blank-line blocks: 61 of them are too many.
+    let many = (1..=61)
+        .map(|i| format!("Question {i}."))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let message = post(many).await;
+    assert!(
+        message.contains("最多 60 個區塊") && message.contains("空一行"),
+        "{message}"
+    );
+    let long = (0..5)
+        .map(|_| "word ".repeat(700))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let message = post(long).await;
+    assert!(message.contains("檢核最多 16,000 字"), "{message}");
+}

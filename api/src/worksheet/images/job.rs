@@ -22,7 +22,9 @@ use super::{
     failure_of, find_slot, normalize_blocking, picture_prompt, safety_identifier, storage_key,
     style, MIME, MODULE, MSG_GONE, MSG_INTERNAL, MSG_NO_STORAGE, MSG_STORE_FAILED, SCAFFOLD,
 };
-use crate::ai::pipeline::{finish_interaction, insert_interaction, Finish, InteractionMeta, Links};
+use crate::ai::interactions::{
+    elapsed_ms, finish_interaction, insert_interaction, Finish, InteractionMeta, Links,
+};
 use crate::audit::{log_usage, scaffold_id};
 use crate::auth::sha256_hex;
 use crate::error::AppResult;
@@ -175,7 +177,7 @@ async fn run_job(state: &AppState, id: i64, run: DateTime<Utc>) -> AppResult<()>
     let safety = safety_identifier(row.teacher_id);
     let started_at = Instant::now();
     let reply = call(state, &meta, &snapshot, &prompt, &safety).await?;
-    let latency_ms = started_at.elapsed().as_millis().min(i32::MAX as u128) as i64;
+    let latency_ms = i64::from(elapsed_ms(started_at));
     let (reply, interaction_id) = match reply {
         (Ok(r), iid) => (r, iid),
         (Err(e), iid) => {
@@ -315,7 +317,7 @@ async fn call(
         crate::research::payload::capture(db, interaction, json!({ "user": prompt })).await?;
         let started = Instant::now();
         let reply = state.images.generate(prompt, safety).await;
-        let latency_ms = started.elapsed().as_millis().min(i32::MAX as u128) as i32;
+        let latency_ms = elapsed_ms(started);
         let finish = match &reply {
             Ok(r) => Finish {
                 status: "shown",

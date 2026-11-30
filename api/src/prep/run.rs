@@ -31,7 +31,9 @@ use super::{
     MATERIALS_TOP, REPLY_CHARS, REVISE_SCHEMA_NAME,
 };
 use crate::ai::pipeline::Links;
-use crate::application::generation::{call, nothing, Call, Checked};
+use crate::application::generation::{
+    call, nothing, prep_snapshot, Attempted, Call, CallFailure, Checked,
+};
 use crate::application::worksheets::{CreateOverrides, CreateWorksheet, WorksheetService};
 use crate::curriculum::{self, CurriculumItem};
 use crate::error::{AppError, AppResult};
@@ -652,7 +654,8 @@ async fn activity(
         }),
         max_tokens: ACTIVITY_MAX_TOKENS,
         temperature: BASE_TEMPERATURE,
-        trace: trace_of(input, Some(&class_snapshot), Some(&codes)),
+        snapshot: prep_snapshot(trace_of(input, Some(&class_snapshot), Some(&codes))),
+        check_name: None,
         progress: Some((progress.clone(), progress::PLAN)),
         images: Vec::new(),
         links: input.links(),
@@ -676,20 +679,22 @@ async fn activity(
                 problems: vec![problem],
             },
         },
-        async |interaction_id| {
-            retrieval::log(
-                db,
-                Some(interaction_id),
-                &logged_query,
-                &track,
-                &codes,
-                &trace,
-            )
-            .await?;
-            Ok(())
+        {
+            let logged_query = &logged_query;
+            let track = &track;
+            let codes = &codes;
+            let trace = &trace;
+            move |attempted| async move {
+                if let Attempted::First(interaction_id) = attempted {
+                    retrieval::log(db, Some(interaction_id), logged_query, track, codes, trace)
+                        .await?;
+                }
+                Ok(())
+            }
         },
     )
-    .await?;
+    .await?
+    .map_err(CallFailure::into_message);
     match &result {
         Ok(_) => progress.done(progress::PLAN).await,
         Err(message) => progress.fail(progress::PLAN, message).await,
@@ -1094,7 +1099,8 @@ async fn ask(state: &AppState, input: &TurnInput) -> AppResult<Outcome> {
         }),
         max_tokens: ASK_MAX_TOKENS,
         temperature: BASE_TEMPERATURE,
-        trace: trace_of(input, Some(&class_snapshot), Some(&codes)),
+        snapshot: prep_snapshot(trace_of(input, Some(&class_snapshot), Some(&codes))),
+        check_name: None,
         progress: None,
         images: Vec::new(),
         links: input.links(),
@@ -1117,20 +1123,29 @@ async fn ask(state: &AppState, input: &TurnInput) -> AppResult<Outcome> {
                 problems: vec![p],
             },
         },
-        async |interaction_id| {
-            retrieval::log(
-                db,
-                Some(interaction_id),
-                &logged_question,
-                &track,
-                &codes,
-                &trace,
-            )
-            .await?;
-            Ok(())
+        {
+            let logged_question = &logged_question;
+            let track = &track;
+            let codes = &codes;
+            let trace = &trace;
+            move |attempted| async move {
+                if let Attempted::First(interaction_id) = attempted {
+                    retrieval::log(
+                        db,
+                        Some(interaction_id),
+                        logged_question,
+                        track,
+                        codes,
+                        trace,
+                    )
+                    .await?;
+                }
+                Ok(())
+            }
         },
     )
-    .await?;
+    .await?
+    .map_err(CallFailure::into_message);
     Ok(result.map(|(a, id): (Answer, i64)| (Some(json!(a)), Some(id))))
 }
 
@@ -1583,12 +1598,13 @@ async fn revise(
         }),
         max_tokens: REVISE_MAX_TOKENS,
         temperature: BASE_TEMPERATURE,
-        trace: {
+        snapshot: prep_snapshot({
             let mut trace = trace_of(input, None, None);
             // Ids, sizes and hashes of the attached pictures; never their bytes.
             trace["attached_images"] = json!(attached.record);
             trace
-        },
+        }),
+        check_name: None,
         progress: Some((progress.clone(), REVISE)),
         images: attached.images.clone(),
         links: input.links(),
@@ -1602,7 +1618,8 @@ async fn revise(
         |raw: &RawRevision| check_revision(raw, &content, &labels, &text, pictures_on),
         nothing,
     )
-    .await?;
+    .await?
+    .map_err(CallFailure::into_message);
     let (plan, interaction_id) = match result {
         Ok(r) => r,
         Err(message) => return Ok(Err(message)),

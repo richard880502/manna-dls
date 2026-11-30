@@ -1,3 +1,4 @@
+import { usePoll } from "../../lib/usePoll";
 import { useEffect, useId, useRef, useState } from "react";
 import { api, errorMessage } from "../../api/client";
 import type {
@@ -117,23 +118,13 @@ export function useObjectiveDraft() {
 
   // While Manna drafts: ask how far she is (docs/API.md「產生進度」).
   const drafting = state?.phase === "drafting" ? state.key : null;
-  useEffect(() => {
-    if (drafting === null) return undefined;
-    let alive = true;
-    const timer = setInterval(() => {
-      api
-        .objectiveDraftProgress(drafting)
-        .then((res) => {
-          if (!alive || !res.progress) return;
-          setState((now) => (now?.phase === "drafting" && now.key === drafting ? { ...now, progress: res.progress } : now));
-        })
-        .catch(() => undefined);
-    }, draftConfig.pollMs);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, [drafting]);
+  usePoll(drafting !== null, async (signal) => {
+    if (drafting === null) return false;
+    const { progress } = await api.objectiveDraftProgress(drafting);
+    if (!signal.aborted && progress) {
+      setState((now) => now?.phase === "drafting" && now.key === drafting ? { ...now, progress } : now);
+    }
+  }, () => draftConfig.pollMs, { scope: drafting });
 
   function readyFrom(result: ObjectiveDraftResult, body: ObjectiveDraftRequest): DraftState {
     rounds.current += 1;

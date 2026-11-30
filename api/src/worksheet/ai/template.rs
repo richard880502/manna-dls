@@ -21,7 +21,6 @@ use super::{
     queue_block, queue_run, replace_block, run_step, Run, RunInput, Start, StepCall, StepInfo,
     StepResult, STEP_TEMPLATE,
 };
-use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::progress::Step;
 use crate::text::or_blank;
@@ -30,15 +29,14 @@ use crate::worksheet::checks::{
     evaluate_template_section, CleanSupport, Eval, SectionCtx, SupportsCtx, TemplateSection,
 };
 use crate::worksheet::images::{self, ImageSlot, WithSlots, MAX_SLOTS_PER_BLOCK};
-use crate::worksheet::store::{self, Worksheet};
+use crate::worksheet::store::Worksheet;
 use crate::worksheet::template::store::{self as tpl_store, STATUS_READY};
 use crate::worksheet::template::{
     plan_blocks, scaffold_type_of, section_out_schema, title_for, RawSectionOut, WsTemplate,
     WsTemplateSection, MSG_EXTERNAL, SECTION_SCHEMA_NAME,
 };
 use crate::worksheet::{
-    resolve, Block, Content, Item, Level, Material, Origin, Scaffold, ScaffoldType, FMT_SHORT,
-    GEN_OBJECTIVES, KIND_GUIDING,
+    resolve, Block, Item, Level, Material, Origin, Scaffold, ScaffoldType, FMT_SHORT, KIND_GUIDING,
 };
 use crate::AppState;
 
@@ -46,7 +44,6 @@ pub const KEY_SECTION: &str = "worksheet_template_section";
 
 const SECTION: StepInfo = StepInfo {
     key: KEY_SECTION,
-    module: KEY_SECTION,
     scaffold: "SC-WS-TPL-GEN",
     schema_name: SECTION_SCHEMA_NAME,
     phase: "正在依版型產生區塊",
@@ -666,46 +663,17 @@ async fn generate(run: &Run, job_id: i64, tpl: &TemplateUse) -> AppResult<()> {
         true,
     );
 
-    // Objectives are the teacher's: take them as they are now, not as they were at the start.
-    let latest = store::latest(db, ws.id).await?;
-    let mut content = Content {
-        objectives: run.objectives_for(&latest.content.objectives),
-        show_objectives: chosen.settings.wants(GEN_OBJECTIVES),
-        blocks,
-        // T9: the students' codes of the versions in a random order (kept on regenerate).
-        student_order: crate::worksheet::tiered::student_order_for(
-            levels,
-            &latest.content.student_order,
-        ),
-        levels: levels.clone(),
-        // 字詞表的位置是老師選的，重新產生也留著。
-        vocabulary_at_end: latest.content.vocabulary_at_end,
-        vocabulary_language: latest.content.vocabulary_language,
-        chosen: Some(chosen),
-        notices,
-    };
-    content.normalise().map_err(|e| {
-        AppError::Internal(anyhow::anyhow!(
-            "worksheet assembled from a template failed validation: {e}"
-        ))
-    })?;
-    let saved = store::save_content(db, ws.id, &content, "generate").await?;
-    store::set_generated(db, ws.id).await?;
-    // The blocks passed their checks and are saved: their pictures are made in the background.
-    super::queue_pictures(run, &content).await;
-    log_usage(
-        db,
-        ws.teacher_id,
-        "worksheet_generated",
+    let content = super::content_from_latest(run, blocks, chosen, levels.clone(), notices).await?;
+    super::save_generated(
+        run,
+        content,
+        true,
         json!({
-            "worksheet_id": ws.id, "run_no": run.run_no, "version_no": saved.version_no,
-            "blocks": content.blocks.len(), "levels": content.levels,
             "template_id": tpl.id, "template_version_no": tpl.version_no,
             "failed_blocks": failed,
         }),
     )
-    .await?;
-    Ok(())
+    .await
 }
 
 // ---------------------------------------------------------------- one block again

@@ -30,21 +30,7 @@ use crate::sop::checks::{clean_markup, english_only, is_verbatim, locate_verbati
 use crate::syllables;
 use crate::text::clip_chars;
 
-pub struct Eval<T> {
-    /// The output with everything that failed taken out; `None` when nothing usable is left.
-    pub output: Option<T>,
-    pub results: Vec<CheckResult>,
-    /// What to tell the model in the repair call.
-    pub problems: Vec<String>,
-    /// What the code changed in `output` (logged in `check_results.repairs`).
-    pub repairs: Vec<String>,
-}
-
-impl<T> Eval<T> {
-    pub fn needs_repair(&self) -> bool {
-        self.results.iter().any(|r| !r.passed)
-    }
-}
+pub use crate::checks::Eval;
 
 /// Collects failures per check, in the order the checks are declared.
 struct Tally {
