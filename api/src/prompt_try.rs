@@ -30,6 +30,7 @@ use serde_json::{json, Value};
 use crate::ai::{LlmRequest, ProviderError};
 use crate::checks::CheckResult;
 use crate::prompts::{self, PromptVersion};
+use crate::validation::max_chars;
 use crate::AppState;
 
 /// Keys that can be tried.
@@ -312,9 +313,7 @@ pub async fn run(
     user_template: &str,
     sample: &Sample,
 ) -> Result<TryResult, String> {
-    if sample.passage.chars().count() > MAX_PASSAGE_CHARS {
-        return Err(format!("範例教材最多 {MAX_PASSAGE_CHARS} 字。"));
-    }
+    max_chars("範例教材", &sample.passage, MAX_PASSAGE_CHARS)?;
     if sample.question.chars().count() > MAX_QUESTION_CHARS
         || sample.class_profile.chars().count() > MAX_QUESTION_CHARS
     {

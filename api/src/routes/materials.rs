@@ -24,6 +24,7 @@ use crate::prompts;
 use crate::routes::preferences::{preference_summary, snapshot as pref_snapshot};
 use crate::teaching_context::{owned_unit, resolved_profile, track_label};
 use crate::text::or_blank;
+use crate::validation::max_chars_400;
 use crate::AppState;
 
 pub const MAX_MATERIAL_CHARS: usize = 50_000;
@@ -121,11 +122,7 @@ pub async fn create(
         .map(str::trim)
         .filter(|f| !f.is_empty())
         .unwrap_or(DEFAULT_FILENAME);
-    if filename.chars().count() > MAX_FILENAME_CHARS {
-        return Err(AppError::bad_request(format!(
-            "名稱最多 {MAX_FILENAME_CHARS} 字。"
-        )));
-    }
+    max_chars_400("名稱", filename, MAX_FILENAME_CHARS)?;
     let mut tx = state.db.begin().await?;
     let material: UnitMaterial = sqlx::query_as(&format!(
         "INSERT INTO unit_materials (unit_id, filename, text_content) VALUES ($1, $2, $3)

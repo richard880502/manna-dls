@@ -44,6 +44,7 @@ use crate::retrieval::{self, CurriculumFilter, KbItem};
 use crate::sop::store as sop_store;
 use crate::teaching_context::resolved_profile;
 use crate::text::{clip_chars, or_blank, or_none};
+use crate::validation::MAX_ID_CHARS;
 use crate::worksheet::ai::{self as ws_ai};
 use crate::worksheet::assemble::project;
 use crate::worksheet::bloom::Output;
@@ -58,7 +59,6 @@ use crate::worksheet::template::{RawOutItem, RawSectionOut};
 use crate::worksheet::{
     Audience, Block, Content, Item, ItemTable, Level, Material, Origin, Settings, ANSWER_FORMATS,
     FMT_BLANK, FMT_CHOICE, FMT_MATCHING, FMT_SHORT, FMT_TABLE, FMT_TRUE_FALSE, GEN_OBJECTIVES,
-    MAX_ID_CHARS,
 };
 use crate::AppState;
 

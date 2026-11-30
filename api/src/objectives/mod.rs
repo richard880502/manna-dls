@@ -29,6 +29,7 @@ use crate::prompts::{has_placeholder, PromptVersion};
 use crate::sop::ObjectiveType;
 use crate::text::clean_markup;
 use crate::text::{contains_cjk, lines_or, one_line, NONE};
+use crate::validation::max_chars;
 use crate::worksheet::{Objective, Origin, Settings};
 
 // ---------------------------------------------------------------- G1: the two fields
@@ -62,9 +63,7 @@ pub fn normalised_field(label: &str, field: Option<&str>) -> Result<Option<Strin
     if joined.is_empty() {
         return Ok(None);
     }
-    if joined.chars().count() > MAX_FIELD_CHARS {
-        return Err(format!("{label}最多 {MAX_FIELD_CHARS} 字。"));
-    }
+    max_chars(label, &joined, MAX_FIELD_CHARS)?;
     Ok(Some(joined))
 }
 

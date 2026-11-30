@@ -7,6 +7,7 @@ use crate::error::{AppError, AppResult};
 use crate::materials::store::{self as material_store, LinkTarget};
 use crate::serde_support::double_option;
 use crate::sop::store as sop_store;
+use crate::validation::max_chars_400;
 use crate::worksheet::ai as ws_ai;
 use crate::worksheet::material::MSG_BAD_SELECTION;
 use crate::worksheet::template::extract::{MSG_MATERIAL_NOT_FOUND, MSG_NO_TEXT};
@@ -53,11 +54,7 @@ pub async fn save(state: &AppState, teacher_id: i64, id: i64, req: SaveWorksheet
     let title = match req.title {
         Some(t) => {
             let t = t.trim().to_string();
-            if t.chars().count() > MAX_TITLE_CHARS {
-                return Err(AppError::bad_request(format!(
-                    "標題最多 {MAX_TITLE_CHARS} 字。"
-                )));
-            }
+            max_chars_400("標題", &t, MAX_TITLE_CHARS)?;
             t
         }
         None => ws.title.clone(),

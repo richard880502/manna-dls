@@ -13,6 +13,7 @@ use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, AppError, AppResult};
 use crate::routes::worksheets::{state_of, WorksheetState};
+use crate::validation::max_chars_400;
 use crate::worksheet::ai::revise::{self as block_revise, ReviseRequest};
 use crate::worksheet::comments::{
     self, AnchorInput, Comment, Patch, MAX_NOTE_CHARS, STATUS_DISMISSED, STATUS_OPEN,
@@ -48,11 +49,7 @@ pub struct CreateComment {
 }
 
 fn check_note(note: &str) -> AppResult<()> {
-    if note.chars().count() > MAX_NOTE_CHARS {
-        return Err(AppError::bad_request(format!(
-            "註記最多 {MAX_NOTE_CHARS} 字。"
-        )));
-    }
+    max_chars_400("註記", note, MAX_NOTE_CHARS)?;
     Ok(())
 }
 

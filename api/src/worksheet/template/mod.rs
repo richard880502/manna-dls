@@ -27,6 +27,7 @@ use super::{
 };
 use crate::ai::schema::{b, enum_array, enum_of, obj, s_max, strings_max};
 use crate::text::clip_chars;
+use crate::validation::max_chars;
 
 // ---------------------------------------------------------------- limits and labels
 
@@ -278,14 +279,6 @@ fn keep_labels(list: &[String], allowed: &[&str]) -> Vec<String> {
     out
 }
 
-fn check_len(what: &str, s: &str, max: usize) -> Result<(), String> {
-    if s.chars().count() > max {
-        Err(format!("{what}最多 {max} 字。"))
-    } else {
-        Ok(())
-    }
-}
-
 fn trimmed_lines(list: &[String]) -> Vec<String> {
     list.iter()
         .map(|s| s.trim().to_string())
@@ -307,7 +300,7 @@ impl WsTemplate {
     /// section without an id gets a new one. Section ids must be unique.
     pub fn validate(&mut self) -> Result<(), String> {
         self.worksheet_kind = self.worksheet_kind.trim().to_string();
-        check_len("學習單類型", &self.worksheet_kind, MAX_KIND_CHARS)?;
+        max_chars("學習單類型", &self.worksheet_kind, MAX_KIND_CHARS)?;
         if !INSTRUCTION_LANGUAGES.contains(&self.instruction_language.as_str()) {
             return Err(format!(
                 "「{}」不是「指示語言」的選項（英文、中文、中英並用）。",
@@ -319,7 +312,7 @@ impl WsTemplate {
             return Err(format!("表頭欄位最多 {MAX_HEADER_FIELDS} 個。"));
         }
         for f in &self.header_fields {
-            check_len("表頭欄位", f, MAX_HEADER_FIELD_CHARS)?;
+            max_chars("表頭欄位", f, MAX_HEADER_FIELD_CHARS)?;
         }
         if self.sections.is_empty() || self.sections.len() > MAX_SECTIONS {
             return Err(format!("版型需要 1 到 {MAX_SECTIONS} 個區塊。"));
@@ -350,9 +343,9 @@ impl WsTemplate {
             if s.title_pattern.is_empty() {
                 return Err(at("標題不能是空的。".to_string()));
             }
-            check_len("標題", &s.title_pattern, MAX_TITLE_CHARS).map_err(at)?;
+            max_chars("標題", &s.title_pattern, MAX_TITLE_CHARS).map_err(at)?;
             s.purpose = s.purpose.trim().to_string();
-            check_len("用途說明", &s.purpose, MAX_PURPOSE_CHARS).map_err(at)?;
+            max_chars("用途說明", &s.purpose, MAX_PURPOSE_CHARS).map_err(at)?;
             s.student_tasks = check_labels("學生任務", &s.student_tasks, &all_tasks).map_err(at)?;
             s.answer_formats =
                 check_labels("作答方式", &s.answer_formats, &ANSWER_FORMATS).map_err(at)?;
@@ -360,7 +353,7 @@ impl WsTemplate {
                 return Err(at(format!("題數需為 1 到 {MAX_ITEM_COUNT}。")));
             }
             s.text_scope = s.text_scope.trim().to_string();
-            check_len("課文範圍", &s.text_scope, MAX_TEXT_SCOPE_CHARS).map_err(at)?;
+            max_chars("課文範圍", &s.text_scope, MAX_TEXT_SCOPE_CHARS).map_err(at)?;
             s.scaffolds = check_labels("鷹架", &s.scaffolds, &all_kinds).map_err(at)?;
             if s.supports.len() > MAX_SUPPORTS {
                 return Err(at(format!("提示框最多 {MAX_SUPPORTS} 個。")));
@@ -370,12 +363,12 @@ impl WsTemplate {
                 if sup.heading.is_empty() {
                     return Err(at("提示框的標題不能是空的。".to_string()));
                 }
-                check_len("提示框的標題", &sup.heading, MAX_SUPPORT_HEADING_CHARS).map_err(at)?;
+                max_chars("提示框的標題", &sup.heading, MAX_SUPPORT_HEADING_CHARS).map_err(at)?;
                 sup.pattern = sup.pattern.trim().to_string();
-                check_len("提示框的樣式", &sup.pattern, MAX_SUPPORT_PATTERN_CHARS).map_err(at)?;
+                max_chars("提示框的樣式", &sup.pattern, MAX_SUPPORT_PATTERN_CHARS).map_err(at)?;
             }
             s.instruction_style = s.instruction_style.trim().to_string();
-            check_len(
+            max_chars(
                 "指示語寫法",
                 &s.instruction_style,
                 MAX_INSTRUCTION_STYLE_CHARS,
@@ -386,7 +379,7 @@ impl WsTemplate {
                 return Err(at(format!("題型樣式最多 {MAX_ITEM_PATTERNS} 條。")));
             }
             for p in &s.item_patterns {
-                check_len("題型樣式", p, MAX_ITEM_PATTERN_CHARS).map_err(at)?;
+                max_chars("題型樣式", p, MAX_ITEM_PATTERN_CHARS).map_err(at)?;
             }
         }
         self.generation_options =
@@ -396,7 +389,7 @@ impl WsTemplate {
             return Err(format!("設計習慣最多 {MAX_STYLE_NOTES} 條。"));
         }
         for n in &self.style_notes {
-            check_len("設計習慣", n, MAX_STYLE_NOTE_CHARS)?;
+            max_chars("設計習慣", n, MAX_STYLE_NOTE_CHARS)?;
         }
         Ok(())
     }

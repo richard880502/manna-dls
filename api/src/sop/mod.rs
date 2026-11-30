@@ -18,14 +18,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::curriculum::CurriculumItem;
 use crate::text::collapse_ws;
+use crate::validation::{max_chars, unique_ids, MAX_FIELD_CHARS};
 
 /// Upper bound for the pasted material (same as unit materials and 我的範例).
 pub const MAX_MATERIAL_CHARS: usize = 50_000;
-/// Upper bound for any single text field of the SOP document.
-pub const MAX_FIELD_CHARS: usize = 4_000;
 /// Upper bound for any list in the SOP document.
 pub const MAX_LIST_ITEMS: usize = 200;
-pub const MAX_ID_CHARS: usize = 40;
 pub const MAX_TITLE_CHARS: usize = 300;
 
 // ---------------------------------------------------------------- material
@@ -587,8 +585,8 @@ impl Validator {
     }
 
     fn text(&mut self, what: &str, s: &str) {
-        if s.chars().count() > MAX_FIELD_CHARS {
-            self.fail(format!("{what}最多 {MAX_FIELD_CHARS} 字。"));
+        if let Err(msg) = max_chars(what, s, MAX_FIELD_CHARS) {
+            self.fail(msg);
         }
     }
 
@@ -600,13 +598,8 @@ impl Validator {
 
     /// Ids are made by the client; they only have to be present, short and unique in their list.
     fn ids<'a>(&mut self, what: &str, ids: impl Iterator<Item = &'a str>) {
-        let mut seen = HashSet::new();
-        for id in ids {
-            if id.trim().is_empty() || id.chars().count() > MAX_ID_CHARS {
-                self.fail(format!("{what}的 id 需為 1 到 {MAX_ID_CHARS} 個字元。"));
-            } else if !seen.insert(id) {
-                self.fail(format!("{what}的 id「{id}」重複。"));
-            }
+        if let Err(msg) = unique_ids(what, ids) {
+            self.fail(msg);
         }
     }
 

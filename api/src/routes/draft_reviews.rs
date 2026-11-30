@@ -101,10 +101,10 @@ fn check_blocks(blocks: &[DraftBlock]) -> AppResult<()> {
     let mut total = 0;
     for block in blocks {
         let len = block.text.chars().count();
-        if len > worksheet::MAX_TEXT_CHARS {
+        if len > crate::validation::MAX_FIELD_CHARS {
             return Err(AppError::bad_request(format!(
                 "每個區塊最多 {} 字，請分成幾個區塊。",
-                worksheet::MAX_TEXT_CHARS
+                crate::validation::MAX_FIELD_CHARS
             )));
         }
         total += len;

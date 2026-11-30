@@ -28,6 +28,7 @@ use crate::sop::{
     word_count, Paragraph, SopContent, DELETED_MATERIAL_MARK,
 };
 use crate::storage::StorageError;
+use crate::validation::max_chars_400;
 use crate::AppState;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -504,27 +505,13 @@ async fn check_count(db: &PgPool, teacher_id: i64) -> AppResult<Usage> {
 // ---------------------------------------------------------------- creating
 
 pub fn check_meta(title: &str, source_note: &str) -> AppResult<()> {
-    if title.chars().count() > super::MAX_TITLE_CHARS {
-        return Err(AppError::bad_request(format!(
-            "教材標題最多 {} 字。",
-            super::MAX_TITLE_CHARS
-        )));
-    }
-    if source_note.chars().count() > super::MAX_SOURCE_NOTE_CHARS {
-        return Err(AppError::bad_request(format!(
-            "來源說明最多 {} 字。",
-            super::MAX_SOURCE_NOTE_CHARS
-        )));
-    }
+    max_chars_400("教材標題", title, super::MAX_TITLE_CHARS)?;
+    max_chars_400("來源說明", source_note, super::MAX_SOURCE_NOTE_CHARS)?;
     Ok(())
 }
 
 pub fn check_pasted(text: &str) -> AppResult<()> {
-    if text.chars().count() > MAX_PASTED_CHARS {
-        return Err(AppError::bad_request(format!(
-            "教材最多 {MAX_PASTED_CHARS} 字。"
-        )));
-    }
+    max_chars_400("教材", text, MAX_PASTED_CHARS)?;
     Ok(())
 }
 

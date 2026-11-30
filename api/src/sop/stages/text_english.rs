@@ -113,7 +113,7 @@ pub(crate) fn evaluate_text_english(
                 lines.len()
             ));
         }
-        let limit = (original.chars().count() * 2 + 200).min(crate::sop::MAX_FIELD_CHARS);
+        let limit = (original.chars().count() * 2 + 200).min(crate::validation::MAX_FIELD_CHARS);
         if english.chars().count() > limit {
             problems.push(format!(
                 "修改後太長了（{} 字），只修文法與用字，不要加上新的內容。",

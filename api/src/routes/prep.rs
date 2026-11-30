@@ -31,6 +31,7 @@ use crate::prep::{
 use crate::serde_support::double_option;
 use crate::teaching_context::owned_class;
 use crate::text::clip_chars;
+use crate::validation::max_chars_400;
 use crate::worksheet::ai as ws_ai;
 use crate::worksheet::bloom::Output;
 use crate::worksheet::export;
@@ -91,11 +92,7 @@ fn check_kind(state: &AppState, kind: &str) -> AppResult<()> {
 
 fn check_request(request: &str) -> AppResult<String> {
     let request = request.trim();
-    if request.chars().count() > MAX_REQUEST_CHARS {
-        return Err(AppError::bad_request(format!(
-            "內容最多 {MAX_REQUEST_CHARS} 字。"
-        )));
-    }
+    max_chars_400("內容", request, MAX_REQUEST_CHARS)?;
     Ok(request.to_string())
 }
 
@@ -293,14 +290,11 @@ pub async fn create(
         .map(str::trim)
         .filter(|t| !t.is_empty())
         .map(str::to_string);
-    if topic
-        .as_deref()
-        .is_some_and(|t| t.chars().count() > MAX_TOPIC_CHARS)
-    {
-        return Err(AppError::bad_request(format!(
-            "主題最多 {MAX_TOPIC_CHARS} 字。"
-        )));
-    }
+    max_chars_400(
+        "主題",
+        topic.as_deref().unwrap_or_default(),
+        MAX_TOPIC_CHARS,
+    )?;
     let pasted = req
         .material
         .as_ref()

@@ -51,6 +51,7 @@ use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::storage::StorageError;
 use crate::text::{clip_chars, one_line};
+use crate::validation::{max_chars, max_chars_400};
 use crate::AppState;
 
 // ---------------------------------------------------------------- slots
@@ -308,10 +309,10 @@ pub fn check_block_slots(block: &Block, seen: &mut HashSet<String>) -> Result<()
     }
     for s in &block.image_slots {
         let id = s.id.trim();
-        if id.is_empty() || id.chars().count() > super::MAX_ID_CHARS {
+        if id.is_empty() || id.chars().count() > crate::validation::MAX_ID_CHARS {
             return Err(format!(
                 "圖片位置的 id 需為 1 到 {} 個字元。",
-                super::MAX_ID_CHARS
+                crate::validation::MAX_ID_CHARS
             ));
         }
         if !seen.insert(id.to_string()) {
@@ -323,9 +324,7 @@ pub fn check_block_slots(block: &Block, seen: &mut HashSet<String>) -> Result<()
             ("替代文字", &s.alt_en, ALT_CHARS),
             ("圖說", &s.caption, CAPTION_CHARS),
         ] {
-            if text.chars().count() > max {
-                return Err(format!("{what}最多 {max} 字。"));
-            }
+            max_chars(what, text, max)?;
         }
     }
     Ok(())
@@ -800,11 +799,7 @@ async fn retire_current(
 /// The teacher's note for a 重畫, trimmed; too long or with a web address is a 400.
 pub fn checked_hint(hint: Option<&str>) -> AppResult<String> {
     let hint = crate::text::collapse_ws(hint.unwrap_or_default());
-    if hint.chars().count() > HINT_CHARS {
-        return Err(AppError::bad_request(format!(
-            "給這張圖的說明最多 {HINT_CHARS} 字。"
-        )));
-    }
+    max_chars_400("給這張圖的說明", &hint, HINT_CHARS)?;
     if names_a_resource(&hint) {
         return Err(AppError::bad_request("給這張圖的說明不能有網址。"));
     }

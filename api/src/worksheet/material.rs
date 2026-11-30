@@ -57,7 +57,7 @@ pub fn clean_selection(ids: &[String]) -> Result<Option<Vec<String>>, String> {
         if id.is_empty() || out.iter().any(|x| x == id) {
             continue;
         }
-        if id.chars().count() > crate::sop::MAX_ID_CHARS || out.len() >= MAX_SELECTED {
+        if id.chars().count() > crate::validation::MAX_ID_CHARS || out.len() >= MAX_SELECTED {
             return Err(MSG_BAD_SELECTION.to_string());
         }
         out.push(id.to_string());

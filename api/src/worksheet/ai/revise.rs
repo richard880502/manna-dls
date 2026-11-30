@@ -19,6 +19,7 @@ use crate::application::generation::{call, nothing, prep_snapshot, Call, CallFai
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::text::{clip_chars, lines_or, or_blank, or_none, NONE};
+use crate::validation::max_chars_400;
 use crate::worksheet::assemble::project;
 use crate::worksheet::bloom::{Bloom, Output};
 use crate::worksheet::checks::SectionCtx;
@@ -80,12 +81,7 @@ pub async fn start(
         ));
     }
     let instruction = req.instruction.trim().to_string();
-    if instruction.chars().count() > rv::MAX_INSTRUCTION_CHARS {
-        return Err(AppError::bad_request(format!(
-            "修改指示最多 {} 字。",
-            rv::MAX_INSTRUCTION_CHARS
-        )));
-    }
+    max_chars_400("修改指示", &instruction, rv::MAX_INSTRUCTION_CHARS)?;
     let in_block = |c: &Comment| c.anchor.block_id.as_deref().unwrap_or(&c.block_id) == block.id;
     let notes: Vec<Comment> = if req.comment_ids.is_empty() {
         if instruction.is_empty() {

@@ -17,6 +17,7 @@ use crate::auth::{self, AuthTeacher, Capability};
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
 use crate::prompt_registry;
 use crate::settings;
+use crate::validation::max_chars_400;
 use crate::AppState;
 
 // ---------------------------------------------------------------- invites
@@ -400,14 +401,11 @@ pub async fn create_prompt(
         .map(str::trim)
         .filter(|n| !n.is_empty())
         .map(str::to_string);
-    if note
-        .as_ref()
-        .is_some_and(|n| n.chars().count() > NOTE_MAX_CHARS)
-    {
-        return Err(AppError::bad_request(format!(
-            "「這次改了什麼」最多 {NOTE_MAX_CHARS} 字。"
-        )));
-    }
+    max_chars_400(
+        "「這次改了什麼」",
+        note.as_deref().unwrap_or_default(),
+        NOTE_MAX_CHARS,
+    )?;
     let unknown = variable_problems(key, &req.system_text, &req.user_template)
         .map_err(AppError::bad_request)?;
     let mut tx = state.db.begin().await?;
