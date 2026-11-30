@@ -69,11 +69,7 @@ pub async fn restore(
         .ok_or_else(|| AppError::not_found("找不到這一版。"))?;
 
     let mut tx = db.begin().await?;
-    sqlx::query("SELECT id FROM worksheets WHERE id = $1 FOR UPDATE")
-        .bind(ws.id)
-        .execute(&mut *tx)
-        .await?;
-    let latest = store::latest(&mut *tx, ws.id).await?;
+    let latest = store::lock_latest(&mut tx, ws.id).await?;
     if latest.version_no != base_version_no {
         return Err(AppError::Conflict(MSG_STALE.to_string()));
     }

@@ -356,6 +356,16 @@ impl From<VersionRow> for Version {
 const VERSION_COLS: &str = "id, version_no, content, cause, created_at";
 
 pub async fn latest(db: impl sqlx::PgExecutor<'_>, worksheet_id: i64) -> AppResult<Version> {
+    latest_opt(db, worksheet_id).await?.ok_or_else(|| {
+        AppError::Internal(anyhow::anyhow!("worksheet {worksheet_id} has no version"))
+    })
+}
+
+/// The latest version, if the worksheet has one yet.
+pub async fn latest_opt(
+    db: impl sqlx::PgExecutor<'_>,
+    worksheet_id: i64,
+) -> AppResult<Option<Version>> {
     let row: Option<VersionRow> = sqlx::query_as(&format!(
         "SELECT {VERSION_COLS} FROM worksheet_versions
           WHERE worksheet_id = $1 ORDER BY version_no DESC LIMIT 1"
@@ -363,9 +373,23 @@ pub async fn latest(db: impl sqlx::PgExecutor<'_>, worksheet_id: i64) -> AppResu
     .bind(worksheet_id)
     .fetch_optional(db)
     .await?;
-    row.map(Version::from).ok_or_else(|| {
-        AppError::Internal(anyhow::anyhow!("worksheet {worksheet_id} has no version"))
-    })
+    Ok(row.map(Version::from))
+}
+
+/// Locks the worksheet's row for the rest of the transaction. Every write of a worksheet's
+/// versions, pictures or jobs takes it first, so writers take turns.
+pub async fn lock(conn: &mut sqlx::PgConnection, worksheet_id: i64) -> sqlx::Result<()> {
+    sqlx::query("SELECT id FROM worksheets WHERE id = $1 FOR UPDATE")
+        .bind(worksheet_id)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// [`lock`], then the latest version as no one else can change it now.
+pub async fn lock_latest(conn: &mut sqlx::PgConnection, worksheet_id: i64) -> AppResult<Version> {
+    lock(conn, worksheet_id).await?;
+    latest(conn, worksheet_id).await
 }
 
 pub async fn versions_count(db: &PgPool, worksheet_id: i64) -> sqlx::Result<i64> {
@@ -599,18 +623,8 @@ pub(crate) async fn save_content_in_tx(
     base_version_no: Option<i32>,
     source: Option<serde_json::Value>,
 ) -> AppResult<Version> {
-    sqlx::query("SELECT id FROM worksheets WHERE id = $1 FOR UPDATE")
-        .bind(worksheet_id)
-        .execute(&mut **tx)
-        .await?;
-    let current: Option<VersionRow> = sqlx::query_as(&format!(
-        "SELECT {VERSION_COLS} FROM worksheet_versions
-          WHERE worksheet_id = $1 ORDER BY version_no DESC LIMIT 1"
-    ))
-    .bind(worksheet_id)
-    .fetch_optional(&mut **tx)
-    .await?;
-    if let Some(v) = current.map(Version::from) {
+    lock(tx, worksheet_id).await?;
+    if let Some(v) = latest_opt(&mut **tx, worksheet_id).await? {
         if v.content == *content {
             return Ok(v);
         }

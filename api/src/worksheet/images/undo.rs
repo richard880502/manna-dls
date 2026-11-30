@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashSet};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Transaction};
 
-use super::{lock_worksheet, retire_current};
+use super::retire_current;
 use crate::error::{AppError, AppResult};
 
 /// Said when a picture changed after the step (a redraw, an upload, a removal of its own).
@@ -176,7 +176,7 @@ pub async fn revert(
     if undo.is_empty() {
         return Ok(());
     }
-    lock_worksheet(tx, worksheet_id).await?;
+    crate::worksheet::store::lock(tx, worksheet_id).await?;
     for c in &undo.slots {
         set_current(tx, worksheet_id, &c.slot_id, c.before).await?;
     }

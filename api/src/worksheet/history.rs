@@ -27,7 +27,7 @@ use sqlx::PgPool;
 use super::images::actions::{self, PictureAction, PictureOp, PictureOutcome};
 use super::images::{self, undo as picture_undo};
 use super::revise::{self as rv, Proposal};
-use super::{store, Block, Content};
+use super::{store, Block};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::AppState;
@@ -611,21 +611,12 @@ pub async fn adopt(
     };
 
     let mut tx = db.begin().await?;
-    sqlx::query("SELECT id FROM worksheets WHERE id = $1 FOR UPDATE")
-        .bind(ws.id)
-        .execute(&mut *tx)
-        .await?;
+    crate::worksheet::store::lock(&mut tx, ws.id).await?;
     // The pictures as they are once the worksheet is ours (a step that saved meanwhile counts).
     let before = picture_undo::snapshot(&mut *tx, ws.id).await?;
-    let latest: (Value, i32) = sqlx::query_as(
-        "SELECT content, version_no FROM worksheet_versions WHERE worksheet_id = $1
-          ORDER BY version_no DESC LIMIT 1",
-    )
-    .bind(ws.id)
-    .fetch_one(&mut *tx)
-    .await?;
-    let from_version_no = latest.1;
-    let mut content: Content = serde_json::from_value(latest.0).unwrap_or_default();
+    let latest = store::latest(&mut *tx, ws.id).await?;
+    let from_version_no = latest.version_no;
+    let mut content = latest.content;
     let pos = content
         .blocks
         .iter()
@@ -830,10 +821,7 @@ pub async fn record_picture_button(
 ) {
     let result: AppResult<()> = async {
         let mut tx = db.begin().await?;
-        sqlx::query("SELECT id FROM worksheets WHERE id = $1 FOR UPDATE")
-            .bind(worksheet_id)
-            .execute(&mut *tx)
-            .await?;
+        crate::worksheet::store::lock(&mut tx, worksheet_id).await?;
         let row: Option<(i64, String)> = sqlx::query_as(
             "SELECT id, block_id FROM worksheet_images
               WHERE worksheet_id = $1 AND slot_id = $2 AND current",
@@ -845,14 +833,7 @@ pub async fn record_picture_button(
         let Some((image_id, block_id)) = row else {
             return Ok(());
         };
-        let latest: (Value,) = sqlx::query_as(
-            "SELECT content FROM worksheet_versions WHERE worksheet_id = $1
-              ORDER BY version_no DESC LIMIT 1",
-        )
-        .bind(worksheet_id)
-        .fetch_one(&mut *tx)
-        .await?;
-        let content: Content = serde_json::from_value(latest.0).unwrap_or_default();
+        let content = store::latest(&mut *tx, worksheet_id).await?.content;
         store::insert_version_from(
             &mut tx,
             worksheet_id,

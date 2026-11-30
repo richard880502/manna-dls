@@ -826,10 +826,7 @@ async fn commit(
         return fail(run::MSG_WORKSHEET_BUSY);
     }
     let mut tx = db.begin().await?;
-    sqlx::query("SELECT id FROM worksheets WHERE id = $1 FOR UPDATE")
-        .bind(ws.id)
-        .execute(&mut *tx)
-        .await?;
+    ws_store::lock(&mut tx, ws.id).await?;
     let alive: Option<i64> =
         sqlx::query_scalar("SELECT id FROM worksheets WHERE id = $1 AND deleted_at IS NULL")
             .bind(ws.id)
@@ -1031,11 +1028,7 @@ pub async fn undo(
         ));
     }
     let mut tx = db.begin().await?;
-    sqlx::query("SELECT id FROM worksheets WHERE id = $1 FOR UPDATE")
-        .bind(ws.id)
-        .execute(&mut *tx)
-        .await?;
-    let latest = ws_store::latest(&mut *tx, ws.id).await?;
+    let latest = ws_store::lock_latest(&mut tx, ws.id).await?;
     let mut content = latest.content.clone();
     let labels = run::labels(&ws, &content);
     let names = |id: &str| -> String {

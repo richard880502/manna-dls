@@ -248,18 +248,8 @@ pub async fn undo_block(
         images::undo::check(db, id, &picture_undo).await?;
     }
     let mut tx = db.begin().await?;
-    sqlx::query("SELECT id FROM worksheets WHERE id = $1 FOR UPDATE")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    let latest: (serde_json::Value, i32) = sqlx::query_as(
-        "SELECT content, version_no FROM worksheet_versions WHERE worksheet_id = $1
-          ORDER BY version_no DESC LIMIT 1",
-    )
-    .bind(id)
-    .fetch_one(&mut *tx)
-    .await?;
-    let mut content: Content = serde_json::from_value(latest.0).unwrap_or_default();
+    let latest = crate::worksheet::store::lock_latest(&mut tx, id).await?;
+    let mut content = latest.content;
     let Some(pos) = content.blocks.iter().position(|b| b.id == block_id) else {
         return Err(AppError::not_found("找不到這個區塊。"));
     };
@@ -282,7 +272,7 @@ pub async fn undo_block(
         Some(json!({
             "cause": "undo", "history_id": step.id, "proposal_id": step.proposal_id,
             "interaction_id": step.interaction_id, "undone_version_no": step.version_no,
-            "from_version_no": latest.1, "block_ids": [block_id],
+            "from_version_no": latest.version_no, "block_ids": [block_id],
         })),
     )
     .await?;
@@ -322,7 +312,7 @@ pub async fn undo_block(
         "worksheet_block_undone",
         json!({
             "worksheet_id": id, "block_id": block_id, "version_no": saved.version_no,
-            "from_version_no": latest.1, "undone_version_no": step.version_no,
+            "from_version_no": latest.version_no, "undone_version_no": step.version_no,
             "proposal_id": step.proposal_id, "interaction_id": step.interaction_id,
             "pictures_reverted": picture_undo.slots.len(),
         }),

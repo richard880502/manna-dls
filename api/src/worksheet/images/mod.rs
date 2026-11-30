@@ -662,10 +662,7 @@ pub async fn enqueue(
     }
     let config = state.images.config();
     let mut tx = state.db.begin().await?;
-    sqlx::query("SELECT id FROM worksheets WHERE id = $1 FOR UPDATE")
-        .bind(worksheet_id)
-        .execute(&mut *tx)
-        .await?;
+    super::store::lock(&mut tx, worksheet_id).await?;
     let known: HashSet<String> = sqlx::query_scalar::<_, String>(
         "SELECT DISTINCT slot_id FROM worksheet_images WHERE worksheet_id = $1",
     )
@@ -805,17 +802,6 @@ async fn retire_current(
     Ok(())
 }
 
-async fn lock_worksheet(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    worksheet_id: i64,
-) -> sqlx::Result<()> {
-    sqlx::query("SELECT id FROM worksheets WHERE id = $1 FOR UPDATE")
-        .bind(worksheet_id)
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
-}
-
 /// The teacher's note for a 重畫, trimmed; too long or with a web address is a 400.
 pub fn checked_hint(hint: Option<&str>) -> AppResult<String> {
     let hint = hint
@@ -853,7 +839,7 @@ pub async fn regenerate(
     let (block_id, _slot) = slot_of(&state.db, ws.id, slot_id).await?;
     let max = i64::from(state.images.config().max_regenerations);
     let mut tx = state.db.begin().await?;
-    lock_worksheet(&mut tx, ws.id).await?;
+    super::store::lock(&mut tx, ws.id).await?;
     let busy: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM worksheet_images
                          WHERE worksheet_id = $1 AND slot_id = $2 AND current
@@ -933,7 +919,7 @@ pub async fn replace_with_upload(
         .await?
         .map_err(AppError::bad_request)?;
     let mut tx = state.db.begin().await?;
-    lock_worksheet(&mut tx, ws.id).await?;
+    super::store::lock(&mut tx, ws.id).await?;
     retire_current(&mut tx, ws.id, slot_id).await?;
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO worksheet_images
@@ -989,7 +975,7 @@ pub async fn replace_with_upload(
 pub async fn remove(state: &AppState, ws: &Worksheet, slot_id: &str) -> AppResult<SlotState> {
     let (block_id, _) = slot_of(&state.db, ws.id, slot_id).await?;
     let mut tx = state.db.begin().await?;
-    lock_worksheet(&mut tx, ws.id).await?;
+    super::store::lock(&mut tx, ws.id).await?;
     retire_current(&mut tx, ws.id, slot_id).await?;
     sqlx::query(
         "INSERT INTO worksheet_images
