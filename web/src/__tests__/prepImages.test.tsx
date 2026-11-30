@@ -6,10 +6,7 @@ import type {
   PictureOutcome,
   PrepImage,
   PrepTurn,
-  WsAudience,
-  WsItem,
   WsPictureAction,
-  WsProposal,
 } from "../api/types";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { blockReviseConfig } from "../lib/blockRevise";
@@ -18,13 +15,11 @@ import { IMAGE_PRIVACY_NOTE } from "../lib/prepImages";
 import { autosaveConfig } from "../lib/useAutosave";
 import { umbrellaRevisionSession as session, umbrellaWorksheetTurn as wsTurn } from "../test/fixtures/prep";
 import {
-  umbrellaRevisionContent as content,
-  umbrellaRevisionItem as item,
-  umbrellaRevisionItems,
-  umbrellaRevisionSheet as sheet,
+  umbrellaRevisionProposal as proposal,
+  umbrellaRevisionSheetRoute as sheetRoute,
   umbrellaRevisionWorksheet as worksheet,
 } from "../test/fixtures/worksheet";
-import { baseRoutes, mockApi, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
+import { baseRoutes, mockApi, renderApp, respond, signIn } from "../test/mockApi";
 
 beforeEach(() => {
   signIn();
@@ -36,47 +31,6 @@ beforeEach(() => {
 // ---------------------------------------------------------------- fixtures
 
 const WS = "/api/worksheets/11";
-
-const REVISED = [umbrellaRevisionItems()[0]!, item("b2-2", "Did the neighbors think the umbrellas would stay?")];
-
-const proposal = (status: WsProposal["status"], overrides: Partial<WsProposal> = {}): WsProposal => {
-  const before = content().blocks[1]!;
-  const proposed = status === "running" || status === "failed" ? null : { ...before, items: REVISED };
-  return {
-    id: 90,
-    worksheet_id: 11,
-    block_id: "b2",
-    status,
-    instruction: "",
-    comment_ids: [41],
-    whole_block: false,
-    round: 1,
-    reply: status === "proposed" ? "已把第 3 題改簡單。" : "",
-    error: status === "failed" ? "Manna 沒有改動這一區：你想改成哪一種題型？" : null,
-    base_version_no: 3,
-    before,
-    block: proposed,
-    changes: proposed
-      ? {
-          title: false,
-          instructions: false,
-          items: [
-            { id: "b2-1", change: "kept" },
-            { id: "b2-2", change: "modified" },
-          ],
-        }
-      : null,
-    interaction_id: 300,
-    accepted_version_no: null,
-    created_at: "2026-11-15T09:00:00Z",
-    finished_at: null,
-    decided_at: null,
-    ...overrides,
-  };
-};
-
-const sheetRoute = (items?: WsItem[]) => (call: MockCall) =>
-  sheet(new URL(call.url, "http://x").searchParams.get("audience") as WsAudience, items);
 
 const IMG = (id: number): PrepImage => ({ id, session_id: 7, width: 640, height: 480, bytes: 2000 });
 const png = (name = "bee.png", type = "image/png") => new File(["x"], name, { type });

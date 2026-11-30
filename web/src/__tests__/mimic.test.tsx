@@ -23,6 +23,7 @@ import { NO_TEXT_LINE } from "../components/material/MaterialChooser";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { EXEMPLAR_TEXT } from "../lib/create";
 import { prepConfig } from "../lib/prep";
+import { prepSession, prepTurn } from "../test/fixtures/prep";
 import { worksheetContent, worksheetState, wsSheet } from "../test/fixtures/worksheet";
 import {
   baseRoutes,
@@ -101,21 +102,12 @@ const template = (overrides: Partial<WsTemplateSummary> = {}): WsTemplateSummary
   ...overrides,
 });
 
-const created: PrepSession = {
+const created: PrepSession = prepSession([], {
   id: 7,
   title: "Why Bees Matter",
-  material: null,
-  topic: null,
-  class: null,
-  template: null,
-  turn_count: 0,
-  last_kind: null,
   updated_at: "2026-11-16T08:00:00Z",
   created_at: "2026-11-16T08:00:00Z",
-  turns: [],
-  running: false,
-  next: [],
-};
+});
 
 function routes(extra: Record<string, unknown> = {}) {
   return {
@@ -876,30 +868,25 @@ async function attachFromLibrary(user: ReturnType<typeof userEvent.setup>, title
 // ---------------------------------------------------------------- the session page
 
 let turnId = 300;
-const wsTurn = (overrides: Partial<PrepTurn> = {}): PrepTurn => ({
+const wsTurn = (overrides: Partial<PrepTurn> = {}): PrepTurn => prepTurn({
   id: ++turnId,
-  seq: 1,
   kind: "worksheet",
   request: "學習單",
   status: "running",
-  error: null,
-  worksheet: null,
   template: { id: 12, title: "期中學習單", status: "extracting" },
-  result: null,
-  interaction_id: null,
   created_at: "2026-11-16T08:00:00Z",
   finished_at: null,
   ...overrides,
 });
 
-const session = (turn: PrepTurn): PrepSession => ({
-  ...created,
+const session = (turn: PrepTurn) => prepSession([turn], {
+  id: created.id,
+  title: created.title,
   material: { id: 5, title: "The Umbrella Stand" },
   template: turn.template ? { id: turn.template.id, title: turn.template.title } : null,
-  turn_count: 1,
   last_kind: "worksheet",
-  turns: [turn],
-  running: turn.status === "running",
+  updated_at: created.updated_at,
+  created_at: created.created_at,
 });
 
 const worksheet = (): WorksheetState => worksheetState({

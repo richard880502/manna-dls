@@ -11,6 +11,7 @@ import { RunProgressPanel, RunProgressSlot } from "../components/RunProgress";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { prepConfig } from "../lib/prep";
 import { announcement, stepText } from "../lib/progress";
+import { prepSession, prepTurn } from "../test/fixtures/prep";
 import { worksheetContent, worksheetState } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, signIn } from "../test/mockApi";
 
@@ -174,35 +175,24 @@ describe("when the panel shows", () => {
 
 const S7 = "/api/prep-sessions/7";
 
-const turn = (overrides: Partial<PrepTurn> = {}): PrepTurn => ({
+const turn = (overrides: Partial<PrepTurn> = {}): PrepTurn => prepTurn({
   id: 301,
-  seq: 1,
   kind: "activity",
   request: "規劃教學活動",
   status: "running",
-  error: null,
-  worksheet: null,
-  result: null,
-  interaction_id: null,
   created_at: "2026-11-18T08:00:00Z",
   finished_at: null,
   ...overrides,
 });
 
-const session = (t: PrepTurn): PrepSession => ({
+const session = (t: PrepTurn) => prepSession([t], {
   id: 7,
   title: "The Umbrella Stand",
   material: { id: 5, title: "The Umbrella Stand" },
-  topic: null,
-  class: null,
-  template: null,
   turn_count: 1,
   last_kind: t.kind,
   updated_at: "2026-11-18T08:00:00Z",
   created_at: "2026-11-18T08:00:00Z",
-  turns: [t],
-  running: t.status === "running",
-  next: [],
 });
 
 const activitySteps = (statuses: ProgressStep["status"][], current: number | null, status: RunProgress["status"]): RunProgress => ({

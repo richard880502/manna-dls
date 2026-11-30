@@ -1,4 +1,6 @@
-import type { PrepSession, PrepTurn } from "../../api/types";
+import type { PrepSession, PrepTurn, SaveWorksheetRequest, WsAudience } from "../../api/types";
+import type { MockCall } from "../mockApi";
+import { versionedPrepSheet, versionedPrepWorksheet } from "./worksheet";
 
 const STARTED_AT = "2026-11-15T08:00:00Z";
 
@@ -77,4 +79,26 @@ export const versionedPrepSession = (turns: PrepTurn[]) => prepSession([
   last_kind: "worksheet",
   updated_at: "2026-11-25T09:00:00Z",
   created_at: "2026-11-25T08:00:00Z",
+});
+
+export const VERSIONED_PREP_SESSION_API = "/api/prep-sessions/7";
+export const VERSIONED_PREP_WORKSHEET_API = "/api/worksheets/11";
+export const VERSIONED_PREP_PROMPT = "Why did she start it?";
+
+const saved = (call: MockCall) => ({
+  ...versionedPrepWorksheet("x"),
+  ...(call.body as SaveWorksheetRequest),
+  version_no: 3,
+  saved_at: "2026-11-25T09:30:00Z",
+});
+
+export const versionedPrepRoutes = () => ({
+  [`GET ${VERSIONED_PREP_WORKSHEET_API}/comments`]: [],
+  [`GET ${VERSIONED_PREP_WORKSHEET_API}/proposals`]: [],
+  [`GET ${VERSIONED_PREP_WORKSHEET_API}`]: versionedPrepWorksheet(VERSIONED_PREP_PROMPT),
+  [`PUT ${VERSIONED_PREP_WORKSHEET_API}`]: saved,
+  [`GET ${VERSIONED_PREP_WORKSHEET_API}/sheet`]: (c: MockCall) =>
+    versionedPrepSheet((new URL(c.url, "http://x").searchParams.get("audience") ?? "student") as WsAudience),
+  [`GET ${VERSIONED_PREP_SESSION_API}`]: versionedPrepSession([]),
+  [`POST ${VERSIONED_PREP_SESSION_API}/turns`]: versionedPrepSession([]),
 });

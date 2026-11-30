@@ -1,5 +1,6 @@
-import type { WorksheetContent, WorksheetState, WsAudience, WsBlock, WsItem, WsSheet } from "../../api/types";
+import type { WorksheetContent, WorksheetState, WsAudience, WsBlock, WsItem, WsProposal, WsSheet } from "../../api/types";
 import { emptyBrief, emptySettings, emptyWorksheetContent } from "../../lib/worksheet";
+import type { MockCall } from "../mockApi";
 
 const SAVED_AT = "2026-11-15T08:00:00Z";
 
@@ -93,7 +94,7 @@ export function worksheetState(overrides: Partial<WorksheetState> = {}): Workshe
 export const umbrellaRevisionItem = (id: string, prompt: string) =>
   wsItem(id, prompt, { answer_format: "簡答題", answer: `Answer to ${id}`, levels: ["standard"] });
 
-export const umbrellaRevisionItems = () => [
+const umbrellaRevisionItems = () => [
   umbrellaRevisionItem("b2-1", "Why did Mrs. Lin start the stand?"),
   umbrellaRevisionItem("b2-2", "What did the neighbors expect would happen?"),
 ];
@@ -159,6 +160,50 @@ export const umbrellaRevisionSheet = (audience: WsAudience, items = umbrellaRevi
       },
     ],
   });
+
+export const umbrellaRevisedItems = () => [
+  umbrellaRevisionItems()[0]!,
+  umbrellaRevisionItem("b2-2", "Did the neighbors think the umbrellas would stay?"),
+];
+
+export const umbrellaRevisionProposal = (status: WsProposal["status"], overrides: Partial<WsProposal> = {}): WsProposal => {
+  const before = umbrellaRevisionContent().blocks[1]!;
+  const proposed = status === "running" || status === "failed" ? null : { ...before, items: umbrellaRevisedItems() };
+  return {
+    id: 90,
+    worksheet_id: 11,
+    block_id: "b2",
+    status,
+    instruction: "",
+    comment_ids: [41],
+    whole_block: false,
+    round: 1,
+    reply: status === "proposed" ? "已把第 3 題改簡單。" : "",
+    error: status === "failed" ? "Manna 沒有改動這一區：你想改成哪一種題型？" : null,
+    base_version_no: 3,
+    before,
+    block: proposed,
+    changes: proposed
+      ? {
+          title: false,
+          instructions: false,
+          items: [
+            { id: "b2-1", change: "kept" },
+            { id: "b2-2", change: "modified" },
+          ],
+        }
+      : null,
+    interaction_id: 300,
+    accepted_version_no: null,
+    created_at: "2026-11-15T09:00:00Z",
+    finished_at: null,
+    decided_at: null,
+    ...overrides,
+  };
+};
+
+export const umbrellaRevisionSheetRoute = (items?: WsItem[]) => (call: MockCall) =>
+  umbrellaRevisionSheet(new URL(call.url, "http://x").searchParams.get("audience") as WsAudience, items);
 
 // A one-section worksheet with three saved versions, shared by the history and prep-edit tests.
 export const versionedPrepWorksheet = (prompt: string, version = 3, running = false) =>

@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { MaterialDetail, PrepSession, WsTemplate, WsTemplateDetail } from "../api/types";
 import { libraryConfig } from "../components/library/useBrowse";
 import { NO_TEXT_LINE } from "../components/material/MaterialChooser";
+import { prepSession } from "../test/fixtures/prep";
 import {
   baseRoutes,
   materialBrowse,
@@ -187,21 +188,12 @@ const templateDetail = (overrides: Partial<WsTemplateDetail> = {}): WsTemplateDe
   ...overrides,
 });
 
-const created: PrepSession = {
+const created: PrepSession = prepSession([], {
   id: 7,
   title: "示範",
-  material: null,
-  topic: null,
-  class: null,
-  template: null,
-  turn_count: 0,
-  last_kind: null,
   updated_at: "2026-11-16T08:00:00Z",
   created_at: "2026-11-16T08:00:00Z",
-  turns: [],
-  running: false,
-  next: [],
-};
+});
 
 const browseCalls = (api: ReturnType<typeof mockApi>, path: string) =>
   api.calls.filter((c) => c.path === path).map((c) => queryOf(c));

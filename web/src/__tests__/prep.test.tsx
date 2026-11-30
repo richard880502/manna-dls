@@ -34,6 +34,7 @@ import {
   reviewText,
   stepText,
 } from "../lib/prep";
+import { prepSession, prepTurn } from "../test/fixtures/prep";
 import { worksheetContent as contentFixture, worksheetState, wsBlock as blockFixture, wsItem as itemFixture, wsSheet } from "../test/fixtures/worksheet";
 import {
   baseRoutes,
@@ -105,28 +106,15 @@ const summary = (overrides: Partial<PrepSessionSummary> = {}): PrepSessionSummar
 });
 
 let turnId = 100;
-const turn = (kind: PrepKind, overrides: Partial<PrepTurn> = {}): PrepTurn => ({
+const turn = (kind: PrepKind, overrides: Partial<PrepTurn> = {}): PrepTurn => prepTurn({
   id: ++turnId,
-  seq: 1,
   kind,
   request: kind === "activity" ? "規劃教學活動" : "做學習單",
-  status: "done",
-  error: null,
-  worksheet: null,
-  result: null,
-  interaction_id: null,
-  created_at: "2026-11-15T08:00:00Z",
-  finished_at: "2026-11-15T08:01:00Z",
   ...overrides,
 });
 
-const session = (turns: PrepTurn[], overrides: Partial<PrepSession> = {}): PrepSession => ({
-  ...summary({ turn_count: turns.length }),
-  turns: turns.map((t, i) => ({ ...t, seq: i + 1 })),
-  running: turns.some((t) => t.status === "running"),
-  next: [],
-  ...overrides,
-});
+const session = (turns: PrepTurn[], overrides: Partial<PrepSession> = {}) =>
+  prepSession(turns, { ...summary({ turn_count: turns.length }), ...overrides });
 
 const plan: ActivityPlan = {
   title: "The Umbrella Stand：一節課的活動",

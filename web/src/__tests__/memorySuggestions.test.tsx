@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { MemorySuggestion, PrepSession, PrepTurn, TeacherMemory } from "../api/types";
 import { MemorySuggestions } from "../components/memory/MemorySuggestions";
 import { TeacherMemories } from "../components/prefs/TeacherMemories";
+import { prepSession, prepTurn } from "../test/fixtures/prep";
 import { baseRoutes, mockApi, renderApp, signIn } from "../test/mockApi";
 
 const suggestion = (overrides: Partial<MemorySuggestion> = {}): MemorySuggestion => ({
@@ -105,34 +106,23 @@ describe("habit suggestions found in what the teacher typed", () => {
 
   it("sits next to the message it came from in a 備課對話", async () => {
     signIn();
-    const turn = (id: number, request: string): PrepTurn => ({
+    const turn = (id: number, request: string): PrepTurn => prepTurn({
       id,
-      seq: id - 100,
       kind: "ask",
       request,
-      status: "done",
-      error: null,
-      worksheet: null,
       result: { answer: "好的。", follow_ups: [] },
-      interaction_id: null,
       created_at: "2026-11-23T08:00:00Z",
       finished_at: "2026-11-23T08:01:00Z",
     });
-    const session: PrepSession = {
+    const session: PrepSession = prepSession([turn(101, "之後題目都附反思問題"), turn(102, "謝謝")], {
       id: 7,
       title: "備課",
       material: null,
-      topic: null,
-      class: null,
-      template: null,
-      turn_count: 2,
       last_kind: "ask",
       updated_at: "2026-11-23T08:01:00Z",
       created_at: "2026-11-23T08:00:00Z",
-      turns: [turn(101, "之後題目都附反思問題"), turn(102, "謝謝")],
       running: false,
-      next: [],
-    };
+    });
     mockApi({
       ...baseRoutes(),
       "GET /api/prep-sessions/7": session,

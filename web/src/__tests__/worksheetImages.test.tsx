@@ -6,8 +6,6 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
-  PrepSession,
-  PrepTurn,
   WorksheetContent,
   WorksheetImages,
   WorksheetState,
@@ -17,6 +15,7 @@ import type {
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { prepConfig } from "../lib/prep";
 import { autosaveConfig } from "../lib/useAutosave";
+import { prepSession as sessionFixture, prepTurn as turnFixture } from "../test/fixtures/prep";
 import { worksheetContent, worksheetState, wsBlock, wsItem } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
 
@@ -318,35 +317,24 @@ describe("the editor", () => {
 
 const S7 = "/api/prep-sessions/7";
 
-const prepTurn: PrepTurn = {
+const prepTurn = turnFixture({
   id: 301,
-  seq: 1,
   kind: "worksheet",
   request: "做學習單",
-  status: "done",
-  error: null,
   worksheet: { id: 11, title: "U", version_no: 2, running: false },
-  result: null,
-  interaction_id: null,
   created_at: "2026-11-17T08:00:00Z",
   finished_at: "2026-11-17T08:01:00Z",
-};
+});
 
-const prepSession: PrepSession = {
+const prepSession = sessionFixture([prepTurn], {
   id: 7,
   title: "The Umbrella Stand",
   material: { id: 5, title: "The Umbrella Stand" },
-  topic: null,
-  class: null,
-  template: null,
-  turn_count: 1,
   last_kind: "worksheet",
   updated_at: "2026-11-17T09:00:00Z",
   created_at: "2026-11-17T08:00:00Z",
-  turns: [prepTurn],
   running: false,
-  next: [],
-};
+});
 
 const prepWorksheet = (pictures: WorksheetImages): WorksheetState => ({
   ...wsState({ id: 11, images: pictures }),
