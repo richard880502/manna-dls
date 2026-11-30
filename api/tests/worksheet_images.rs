@@ -129,6 +129,19 @@ async fn wait_images(app: &common::TestApp, t: &str, id: i64) -> Value {
     panic!("the pictures of worksheet {id} did not finish");
 }
 
+/// Once no picture job of `state` holds a row any more. A job writes its row's final status and
+/// lets go of the row only after logging it, so a row [`wait_images`] already saw closed can
+/// still count as held for a moment, and [`images::expire_stale`] leaves a held row open.
+async fn wait_released(state: &AppState) {
+    for _ in 0..800 {
+        if state.images.live_ids().is_empty() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("picture jobs still hold rows {:?}", state.images.live_ids());
+}
+
 fn slot<'a>(images: &'a Value, slot_id: &str) -> &'a Value {
     images["slots"]
         .as_array()
@@ -973,6 +986,8 @@ async fn open_pictures_are_resumed_or_failed_after_a_restart() {
     let state = generate(&app, &t, id).await;
     let slot_id = slots_of(&state)[0].1["id"].as_str().unwrap().to_string();
     wait_images(&app, &t, id).await;
+    // The row is rewritten below as if its job had died, so no job may still hold it.
+    wait_released(&app.state).await;
     let interrupt = |minutes: i32| {
         sqlx::query(
             "UPDATE worksheet_images
