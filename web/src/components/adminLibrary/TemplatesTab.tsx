@@ -1,9 +1,9 @@
+import { date } from "../../lib/time";
 import { MannaWorking } from "../common";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { adminLibraryApi, errorMessage } from "../../api/client";
 import type { AdminLibraryTemplate, AdminLibraryTemplateRow } from "../../api/types";
-import { formatDate } from "../../lib/labels";
 import { BulkUpload } from "./BulkUpload";
 import { PLATFORM_TEMPLATE_DELETE_NOTE } from "../library/PlatformDeleteDialog";
 import { LibraryList, useAdminList, type ListFilters } from "./LibraryList";
@@ -170,7 +170,7 @@ export function TemplatesTab({ onBusy }: { onBusy?: (busy: boolean) => void }) {
               t.status === "failed" && <span key="failed" className="adlib-state is-failed">沒有讀成功</span>,
               ...(t.status === "ready" ? templateMeta(t) : []),
               t.uploaded_by ? `${t.uploaded_by} 上傳` : null,
-              formatDate(t.updated_at),
+              date(t.updated_at),
               retryError?.id === t.id && <span key="retry-error" className="error-text">{retryError.message}</span>,
             ]}
           />

@@ -1,8 +1,8 @@
+import { dateTime } from "../../lib/time";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, errorMessage } from "../../api/client";
 import type { WsBlock, WsBlockAdopted, WsBlockHistory, WsHistoryPicture, WsHistoryStep } from "../../api/types";
-import { formatDateTime } from "../../lib/labels";
 import { printedAnswer, printedOption } from "../../lib/worksheet";
 import { Dialog } from "../Dialog";
 import { ErrorText } from "../common";
@@ -184,7 +184,7 @@ function BlockHistoryDialog({
                       onClick={() => go(i)}
                     >
                       <span className="ws-history-label">{s.label}</span>
-                      <span className="ws-history-time">{formatDateTime(s.at)}</span>
+                      <span className="ws-history-time">{dateTime(s.at)}</span>
                       {s.current && <span className="ws-history-now">現在這一版</span>}
                     </button>
                   </li>
@@ -319,7 +319,7 @@ function StepPreview({ worksheetId, step }: { worksheetId: number; step: WsHisto
     <div className="ws-history-step-view">
       <h3 className="ws-history-step-title">
         {step.label}
-        <span className="ws-history-time">{formatDateTime(step.at)}</span>
+        <span className="ws-history-time">{dateTime(step.at)}</span>
       </h3>
       {step.detail && <p className="ws-history-detail">{step.detail}</p>}
       {step.undone && <p className="quiet-note">這次採用後來按了「復原」。</p>}
