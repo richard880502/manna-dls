@@ -32,6 +32,20 @@ impl CheckResult {
         Self::new(name, false, Some(detail.into()))
     }
 
+    /// Passed when `ok`; otherwise failed with the detail `detail` writes (only then).
+    pub fn check(name: &'static str, ok: bool, detail: impl FnOnce() -> String) -> Self {
+        if ok {
+            Self::pass(name)
+        } else {
+            Self::fail(name, detail())
+        }
+    }
+
+    /// Passed when nothing is listed; otherwise failed with the problems joined by 「；」.
+    pub fn from_problems(name: &'static str, problems: &[String]) -> Self {
+        Self::check(name, problems.is_empty(), || problems.join("；"))
+    }
+
     /// Passed because the code fixed what was wrong; `detail` says what it changed.
     pub fn repaired(name: &'static str, detail: impl Into<String>) -> Self {
         Self::new(name, true, Some(detail.into()))
@@ -410,6 +424,23 @@ pub fn check_material_focuses(out: &MaterialFocusesOutput, material: &str) -> Ve
 mod tests {
     use super::*;
     use crate::ai::schemas::{IcapLevel, MaterialCandidate, PlanSuggestion};
+
+    #[test]
+    fn a_check_writes_its_detail_only_when_it_fails() {
+        assert_eq!(
+            CheckResult::check("x", true, || unreachable!()),
+            CheckResult::pass("x")
+        );
+        assert_eq!(
+            CheckResult::check("x", false, || "why".into()),
+            CheckResult::fail("x", "why")
+        );
+        assert_eq!(CheckResult::from_problems("y", &[]), CheckResult::pass("y"));
+        assert_eq!(
+            CheckResult::from_problems("y", &["P1".into(), "P3".into()]),
+            CheckResult::fail("y", "P1；P3")
+        );
+    }
 
     fn core(level: u8, text: &str) -> CoreAssistOutput {
         CoreAssistOutput {

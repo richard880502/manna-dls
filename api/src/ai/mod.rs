@@ -77,6 +77,51 @@ pub struct LlmRequest {
     pub images: Vec<LlmImage>,
 }
 
+impl LlmRequest {
+    /// A first attempt with no token limit, no temperature and no pictures; the setters below
+    /// add what a call needs.
+    pub fn new(
+        system: impl Into<String>,
+        user: impl Into<String>,
+        schema_name: &'static str,
+        schema: Value,
+        fake_context: Value,
+    ) -> Self {
+        Self {
+            system: system.into(),
+            user: user.into(),
+            schema_name,
+            schema,
+            fake_context,
+            attempt: 1,
+            max_tokens: None,
+            temperature: None,
+            images: Vec::new(),
+        }
+    }
+
+    /// 1 for the first call, 2 for the single regeneration.
+    pub fn attempt(mut self, attempt: i32) -> Self {
+        self.attempt = attempt;
+        self
+    }
+
+    pub fn max_tokens(mut self, max_tokens: u32) -> Self {
+        self.max_tokens = Some(max_tokens);
+        self
+    }
+
+    pub fn temperature(mut self, temperature: f32) -> Self {
+        self.temperature = Some(temperature);
+        self
+    }
+
+    pub fn images(mut self, images: Vec<LlmImage>) -> Self {
+        self.images = images;
+        self
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct LlmResponse {
     pub json: Value,
@@ -921,6 +966,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_request_starts_as_a_first_attempt_without_limits() {
+        let req = LlmRequest::new("s", "u", "x", Value::Null, Value::Null);
+        assert_eq!(
+            (req.attempt, req.max_tokens, req.temperature),
+            (1, None, None)
+        );
+        assert!(req.images.is_empty());
+        let req = req.attempt(2).max_tokens(300).temperature(0.6);
+        assert_eq!(
+            (req.attempt, req.max_tokens, req.temperature),
+            (2, Some(300), Some(0.6))
+        );
+    }
+
+    #[test]
     fn provider_error_classification_and_retry_headers() {
         use reqwest::header::{HeaderMap, HeaderValue};
         let mut h = HeaderMap::new();
@@ -1053,17 +1113,7 @@ mod tests {
             effort: "low".into(),
             timeout_secs: 1,
         });
-        let req = LlmRequest {
-            system: String::new(),
-            user: String::new(),
-            schema_name: "t",
-            schema: Value::Null,
-            fake_context: Value::Null,
-            attempt: 1,
-            max_tokens: None,
-            temperature: None,
-            images: Vec::new(),
-        };
+        let req = LlmRequest::new(String::new(), String::new(), "t", Value::Null, Value::Null);
         let start = std::time::Instant::now();
         assert_eq!(snap.complete(&req).await, Err(ProviderError::Timeout));
         assert!(start.elapsed() < Duration::from_secs(5));

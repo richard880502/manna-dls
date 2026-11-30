@@ -140,17 +140,13 @@ mod tests {
     use super::*;
 
     fn req() -> LlmRequest {
-        LlmRequest {
-            system: "sys".into(),
-            user: "hello".into(),
-            schema_name: "core_assist",
-            schema: json!({"type": "object"}),
-            fake_context: json!({}),
-            attempt: 1,
-            max_tokens: None,
-            temperature: None,
-            images: Vec::new(),
-        }
+        LlmRequest::new(
+            "sys",
+            "hello",
+            "core_assist",
+            json!({"type": "object"}),
+            json!({}),
+        )
     }
 
     #[test]

@@ -123,17 +123,14 @@ fn step(teacher_id: i64, module: &'static str, user: &str) -> (InteractionMeta, 
             prompt_version_id: None,
             links: Default::default(),
         },
-        LlmRequest {
-            system: "原本的系統提示詞".into(),
-            user: user.into(),
-            schema_name: "x",
-            schema: json!({}),
-            fake_context: json!({"task": module}),
-            attempt: 1,
-            max_tokens: Some(100),
-            temperature: None,
-            images: vec![],
-        },
+        LlmRequest::new(
+            "原本的系統提示詞",
+            user,
+            "x",
+            json!({}),
+            json!({"task": module}),
+        )
+        .max_tokens(100),
     )
 }
 
