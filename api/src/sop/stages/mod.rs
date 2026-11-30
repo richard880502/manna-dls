@@ -32,7 +32,7 @@ use super::ai::{result_json, set_phase, Done, JobInput, Swap};
 use super::{ExitKind, Objective, ObjectiveType, Paragraph, Scaffolds, SopContent};
 use crate::ai::pipeline::{AiContextItem, AiResult, ContextList};
 use crate::application::generation::{
-    self, call_in, Call, Checked, MSG_DISABLED, MSG_ERROR, MSG_TIMEOUT,
+    self, call_in, prep_snapshot, Attempted, Call, CallFailure, Checked,
 };
 use crate::checks::contains_cjk;
 use crate::error::AppResult;
@@ -142,35 +142,25 @@ fn nos_label(nos: &[i64]) -> String {
 }
 
 /// A result the page can show when a call produced nothing usable.
-fn status_of(message: &str) -> &'static str {
-    if message == MSG_TIMEOUT {
-        "timeout"
-    } else if message == MSG_ERROR
-        || message == crate::ai::pipeline::MSG_QUOTA
-        || message == crate::ai::pipeline::MSG_BUSY
-    {
-        "error"
-    } else if message == MSG_DISABLED {
-        "disabled"
-    } else {
-        "blocked"
-    }
+fn failed_result(failure: &CallFailure, context: Vec<AiContextItem>) -> Value {
+    not_shown(failure.status, failure.message(), context)
 }
 
-fn failed_result(message: &str, context: Vec<AiContextItem>) -> Value {
+/// A result without an output: `status` as an `AiResult.status`, `message` for the teacher.
+fn not_shown(status: &str, message: &str, context: Vec<AiContextItem>) -> Value {
     json!({
-        "interaction_id": null, "status": status_of(message), "message": message,
+        "interaction_id": null, "status": status, "message": message,
         "output": null, "sources": [], "context": context
     })
 }
 
-fn done<T: Serialize>(outcome: Result<(T, i64), String>, context: Vec<AiContextItem>) -> Done {
+fn done<T: Serialize>(outcome: Result<(T, i64), CallFailure>, context: Vec<AiContextItem>) -> Done {
     match outcome {
         Ok((output, id)) => (
             result_json(AiResult::shown(id, output, Vec::new()).with_context(context)),
             Some(id),
         ),
-        Err(message) => (failed_result(&message, context), None),
+        Err(failure) => (failed_result(&failure, context), None),
     }
 }
 
@@ -274,7 +264,8 @@ fn new_call(
         fake_context,
         max_tokens,
         temperature,
-        trace,
+        snapshot: prep_snapshot(trace),
+        check_name: None,
         progress: None,
         images: Vec::new(),
         links: Default::default(),
@@ -289,7 +280,7 @@ async fn run_call<R, T>(
     repair_phase: &'static str,
     call: Call,
     check: impl Fn(&R) -> Checked<T>,
-) -> AppResult<Result<(T, i64), String>>
+) -> AppResult<Result<(T, i64), CallFailure>>
 where
     R: serde::de::DeserializeOwned,
 {
@@ -301,9 +292,14 @@ where
         call,
         |_| Vec::new(),
         check,
-        async move |_id: i64| -> AppResult<()> {
-            set_phase(&db, job_id, repair_phase).await?;
-            Ok(())
+        move |attempted: Attempted| {
+            let db = db.clone();
+            async move {
+                if let Attempted::First(_) = attempted {
+                    set_phase(&db, job_id, repair_phase).await?;
+                }
+                Ok(())
+            }
         },
     )
     .await

@@ -6,7 +6,7 @@
 // Manna reads the teacher's worksheet, once it is done, and when reading failed.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type {
   Material,
   CommunityCard,
@@ -47,11 +47,6 @@ beforeEach(() => {
   signIn();
   prepConfig.pollMs = 20;
   worksheetConfig.pollMs = 20;
-});
-
-afterEach(() => {
-  prepConfig.pollMs = 2000;
-  worksheetConfig.pollMs = 2000;
 });
 
 // ---------------------------------------------------------------- fixtures (all made up)

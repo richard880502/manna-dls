@@ -28,6 +28,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::ai::{LlmRequest, ProviderError};
+use crate::checks::CheckResult;
 use crate::prompts::{self, PromptVersion};
 use crate::AppState;
 
@@ -60,22 +61,6 @@ pub struct Sample {
     pub class_profile: String,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct CheckLine {
-    pub name: String,
-    pub passed: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub detail: Option<String>,
-}
-
-fn line(name: &str, passed: bool, detail: impl Into<Option<String>>) -> CheckLine {
-    CheckLine {
-        name: name.to_string(),
-        passed,
-        detail: detail.into(),
-    }
-}
-
 /// How a try ended: `ok` (the model answered), `disabled`, `timeout`, `refused`, `error`.
 #[derive(Debug, Serialize)]
 pub struct TryResult {
@@ -86,7 +71,7 @@ pub struct TryResult {
     pub user: String,
     /// The model's raw JSON, before any check or repair.
     pub output: Option<Value>,
-    pub checks: Vec<CheckLine>,
+    pub checks: Vec<CheckResult>,
     /// What the platform's own checks would have fixed or noted (not failures).
     pub notes: Vec<String>,
     /// The lead's own confirmed habits, appended exactly as a real run appends them while the
@@ -96,16 +81,7 @@ pub struct TryResult {
     pub teacher_memory: Option<Value>,
 }
 
-/// vars, `required` appended variables, schema name, schema, fake context, max tokens.
-type Parts = (
-    HashMap<&'static str, String>,
-    Vec<(&'static str, &'static str)>,
-    &'static str,
-    Value,
-    Value,
-    u32,
-);
-
+#[derive(Default)]
 struct Prepared {
     vars: HashMap<&'static str, String>,
     required: Vec<(&'static str, &'static str)>,
@@ -171,7 +147,7 @@ fn prepare(key: &str, sample: &Sample) -> Result<Prepared, String> {
     }
     let title = "（試產生的範例教材）";
     let mut candidates = Vec::new();
-    let (vars, required, schema_name, schema, fake_context, max_tokens): Parts = match key {
+    let mut prepared = match key {
         "prep_ask" => {
             let question = sample.question.trim();
             if question.is_empty() {
@@ -182,32 +158,33 @@ fn prepare(key: &str, sample: &Sample) -> Result<Prepared, String> {
                 paragraphs.len(),
                 marked(&paragraphs, |n| format!("[第 {n} 段]"))
             );
-            (
-                HashMap::from([
+            Prepared {
+                vars: HashMap::from([
                     ("question", question.to_string()),
                     ("recent_turns", "（這是第一則訊息）".to_string()),
                     ("class_profile", profile_text(sample)),
                     ("curriculum_items", "（試產生：沒有附課綱條目）".to_string()),
                     ("passage_numbered", passage),
                 ]),
-                vec![
+                required: vec![
                     ("question", "教師的問題"),
                     ("class_profile", "班級特性"),
                     ("passage_numbered", "教材"),
                 ],
-                crate::prep::ASK_SCHEMA_NAME,
-                crate::prep::ask_schema(),
-                json!({
+                schema_name: crate::prep::ASK_SCHEMA_NAME,
+                schema: crate::prep::ask_schema(),
+                fake_context: json!({
                     "task": "prep_ask", "question": question, "has_material": true,
                     "recent": Vec::<Value>::new(), "candidates": Vec::<String>::new(),
                 }),
-                3000,
-            )
+                max_tokens: 3000,
+                ..Prepared::default()
+            }
         }
         "objective_draft" => {
             let purpose = crate::objectives::draft::purpose("worksheet");
-            (
-                HashMap::from([
+            Prepared {
+                vars: HashMap::from([
                     ("purpose", purpose.to_string()),
                     ("school_track", "普高".to_string()),
                     ("class_profile", profile_text(sample)),
@@ -234,20 +211,21 @@ fn prepare(key: &str, sample: &Sample) -> Result<Prepared, String> {
                         ),
                     ),
                 ]),
-                vec![
+                required: vec![
                     ("purpose", "這一課要做"),
                     ("class_profile", "班級特性"),
                     ("teacher_request", "教師的要求"),
                 ],
-                crate::objectives::DRAFT_SCHEMA_NAME,
-                crate::objectives::draft_schema(crate::objectives::Stage::Content),
-                json!({
+                schema_name: crate::objectives::DRAFT_SCHEMA_NAME,
+                schema: crate::objectives::draft_schema(crate::objectives::Stage::Content),
+                fake_context: json!({
                     "task": "objective_draft", "kind": "worksheet", "material_title": FAKE_TITLE,
                     "paragraphs": paragraphs, "round": 1, "avoid": Vec::<String>::new(),
                     "strategy_first": false, "stage": "content",
                 }),
-                crate::objectives::draft::DRAFT_MAX_TOKENS,
-            )
+                max_tokens: crate::objectives::draft::DRAFT_MAX_TOKENS,
+                ..Prepared::default()
+            }
         }
         "worksheet_warmup" => {
             candidates = sample_candidates(&paragraphs);
@@ -255,8 +233,8 @@ fn prepare(key: &str, sample: &Sample) -> Result<Prepared, String> {
                 .iter()
                 .map(|c| format!("{}｜未對應到詞彙表｜P{}", c.word, c.paragraph_no))
                 .collect();
-            (
-                HashMap::from([
+            Prepared {
+                vars: HashMap::from([
                     ("school_track", "普高".to_string()),
                     ("class_profile", profile_text(sample)),
                     (
@@ -292,30 +270,24 @@ fn prepare(key: &str, sample: &Sample) -> Result<Prepared, String> {
                         },
                     ),
                 ]),
-                vec![("class_profile", "班級特性")],
-                crate::worksheet::schemas::WARMUP_SCHEMA_NAME,
-                crate::worksheet::schemas::warmup_schema(),
-                json!({
+                required: vec![("class_profile", "班級特性")],
+                schema_name: crate::worksheet::schemas::WARMUP_SCHEMA_NAME,
+                schema: crate::worksheet::schemas::warmup_schema(),
+                fake_context: json!({
                     "task": "worksheet_warmup", "title": FAKE_TITLE, "vocab_count": 5,
                     "candidates": candidates.iter()
                         .map(|c| json!({ "word": c.word, "paragraph_no": c.paragraph_no, "sentence": c.sentence, "pos": c.pos }))
                         .collect::<Vec<_>>(),
                 }),
-                2000,
-            )
+                max_tokens: 2000,
+                ..Prepared::default()
+            }
         }
         _ => return Err("這個提示詞還不能試產生。".to_string()),
     };
-    Ok(Prepared {
-        vars,
-        required,
-        schema_name,
-        schema,
-        fake_context,
-        max_tokens,
-        candidates,
-        paragraphs,
-    })
+    prepared.candidates = candidates;
+    prepared.paragraphs = paragraphs;
+    Ok(prepared)
 }
 
 /// The draft as a prompt version that exists only for this call (id 0, never stored).
@@ -415,37 +387,36 @@ pub async fn run(
 }
 
 /// The platform's own checks on one output, without the repair call the real run would make.
-fn evaluate(key: &str, output: &Value, p: &Prepared, notes: &mut Vec<String>) -> Vec<CheckLine> {
+fn evaluate(key: &str, output: &Value, p: &Prepared, notes: &mut Vec<String>) -> Vec<CheckResult> {
     match key {
         "prep_ask" => match serde_json::from_value::<crate::prep::RawAnswer>(output.clone()) {
-            Err(e) => vec![line("schema", false, e.to_string())],
+            Err(e) => vec![CheckResult::fail("schema", e.to_string())],
             Ok(raw) => {
-                let mut out = vec![line("schema", true, None)];
+                let mut out = vec![CheckResult::pass("schema")];
                 match crate::prep::clean_answer(&raw) {
-                    Ok(_) => out.push(line("answer_usable", true, None)),
-                    Err(problem) => out.push(line("answer_usable", false, problem)),
+                    Ok(_) => out.push(CheckResult::pass("answer_usable")),
+                    Err(problem) => out.push(CheckResult::fail("answer_usable", problem)),
                 }
                 out
             }
         },
         "objective_draft" => {
             match serde_json::from_value::<crate::objectives::RawDrafts>(output.clone()) {
-                Err(e) => vec![line("schema", false, e.to_string())],
+                Err(e) => vec![CheckResult::fail("schema", e.to_string())],
                 Ok(raw) => {
                     let rules = crate::objectives::check_rules(&raw, false);
-                    let mut out = vec![line("schema", true, None)];
+                    let mut out = vec![CheckResult::pass("schema")];
                     let stage = crate::objectives::Stage::Content;
-                    out.push(line(
+                    out.push(CheckResult::check(
                         "has_content",
                         rules.complete(stage),
-                        (!rules.complete(stage))
-                            .then(|| "內容目標至少要有 1 個通過檢查的目標。".to_string()),
+                        || "內容目標至少要有 1 個通過檢查的目標。".to_string(),
                     ));
                     for dropped in &rules.dropped {
-                        out.push(line("rules", false, dropped.clone()));
+                        out.push(CheckResult::fail("rules", dropped.clone()));
                     }
                     if rules.dropped.is_empty() {
-                        out.push(line("rules", true, None));
+                        out.push(CheckResult::pass("rules"));
                     }
                     notes.extend(rules.repairs.iter().cloned());
                     out
@@ -454,7 +425,7 @@ fn evaluate(key: &str, output: &Value, p: &Prepared, notes: &mut Vec<String>) ->
         }
         "worksheet_warmup" => {
             match serde_json::from_value::<crate::worksheet::schemas::RawWarmup>(output.clone()) {
-                Err(e) => vec![line("schema", false, e.to_string())],
+                Err(e) => vec![CheckResult::fail("schema", e.to_string())],
                 Ok(raw) => {
                     let ctx = crate::worksheet::checks::WarmupCtx {
                         paragraphs: &p.paragraphs,
@@ -463,12 +434,12 @@ fn evaluate(key: &str, output: &Value, p: &Prepared, notes: &mut Vec<String>) ->
                     };
                     let eval = crate::worksheet::checks::evaluate_warmup(&raw, &ctx);
                     notes.extend(eval.repairs.iter().cloned());
-                    let mut out = vec![line("schema", true, None)];
-                    out.extend(
-                        eval.results
-                            .iter()
-                            .map(|r| line(r.name, r.passed, r.detail.clone())),
-                    );
+                    let mut out = vec![CheckResult::pass("schema")];
+                    // The try shows each check once, without the item it was about (as before).
+                    out.extend(eval.results.iter().map(|r| CheckResult {
+                        item_index: None,
+                        ..r.clone()
+                    }));
                     out
                 }
             }

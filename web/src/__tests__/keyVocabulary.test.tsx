@@ -3,7 +3,7 @@
 // parts of speech with the meanings the teacher ticks (api/src/worksheet/key_vocab.rs).
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { WorksheetContent, WorksheetState, WsBlock, WsScaffold, WsSheet, WsSheetWord, WsVocab } from "../api/types";
 import { SheetPreview } from "../components/prep/SheetPreview";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
@@ -18,11 +18,6 @@ beforeEach(() => {
   worksheetConfig.pollMs = 20;
   autosaveConfig.delayMs = 20;
 });
-afterEach(() => {
-  worksheetConfig.pollMs = 2000;
-  autosaveConfig.delayMs = 1500;
-});
-
 // ---------------------------------------------------------------- the printed sheet
 
 const word = (w: string, extra: Partial<WsSheetWord> = {}): WsSheetWord => ({

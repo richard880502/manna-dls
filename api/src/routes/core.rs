@@ -515,9 +515,7 @@ pub async fn assist(
     }
 
     let key = prompts::KEY_CORE_ASSIST[usize::from(req.level - 1)];
-    let prompt = prompts::latest(&state.db, key)
-        .await?
-        .ok_or_else(|| AppError::Internal(anyhow::anyhow!("no prompt version for {key}")))?;
+    let prompt = prompts::latest_required(&state.db, key).await?;
 
     let mut responses = responses_by_focus(response_rows(&state.db, &[focus.id]).await?)
         .remove(&focus.id)

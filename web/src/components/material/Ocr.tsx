@@ -1,3 +1,4 @@
+import { usePoll } from "../../lib/usePoll";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, errorMessage } from "../../api/client";
 import type { MaterialDetail, MaterialOcr } from "../../api/types";
@@ -36,35 +37,14 @@ export function useOcrPoll(
 ) {
   const open = ocrOpen(material?.ocr);
   const id = material?.id ?? null;
-  const onUpdateRef = useRef(onUpdate);
-  useEffect(() => {
-    onUpdateRef.current = onUpdate;
-  });
-  useEffect(() => {
-    if (!open || id === null) return undefined;
-    let alive = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const next = () => {
-      timer = setTimeout(() => {
-        api
-          .getLibraryMaterial(id)
-          .then((m) => {
-            if (!alive) return;
-            onUpdateRef.current(m);
-            if (ocrOpen(m.ocr)) next();
-          })
-          .catch(() => {
-            // A missed poll is not a failure; the next one tries again.
-            if (alive) next();
-          });
-      }, ocrConfig.pollMs);
-    };
-    next();
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-    };
-  }, [open, id]);
+  usePoll(open && id !== null, async (signal) => {
+    if (id === null) return false;
+    const next = await api.getLibraryMaterial(id);
+    if (signal.aborted) return false;
+    onUpdate(next);
+    return ocrOpen(next.ocr);
+  }, () => ocrConfig.pollMs, { scope: id });
+
 }
 
 /**

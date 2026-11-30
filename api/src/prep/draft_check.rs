@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use sqlx::{PgExecutor, PgPool};
 
 use super::selfcheck::{self, Rating, SiopItem};
-use crate::application::generation::{call_in, nothing, Call, Checked};
+use crate::application::generation::{call_in, nothing, prep_snapshot, Call, CallFailure, Checked};
 use crate::audit::log_usage;
 use crate::error::AppResult;
 use crate::worksheet::assemble::letter;
@@ -260,28 +260,12 @@ fn evaluate(
     Checked { output, problems }
 }
 
-#[derive(sqlx::FromRow)]
-struct Input {
-    review_id: i64,
-    teacher_id: i64,
-    unit_id: Option<i64>,
-    version_no: i32,
-    passage: sqlx::types::Json<Material>,
-    class_profile: String,
-    blocks: sqlx::types::Json<Vec<DraftBlock>>,
-    core_context: sqlx::types::Json<Vec<CoreAnswer>>,
-}
-
-type ResultItems = (Vec<Judgement>, Vec<i64>);
-
-async fn judge(
-    state: &AppState,
-    check_id: i64,
-    input: &Input,
-) -> AppResult<Result<ResultItems, String>> {
+/// The draft as the model reads it, every line keyed 「B:3」 (block letter, line in the block,
+/// the way the page shows 「區塊 B · 第 3 行」), and what each key points to.
+fn numbered(blocks: &[DraftBlock]) -> (String, BTreeMap<String, Evidence>) {
     let mut locations = BTreeMap::new();
     let mut draft = String::new();
-    for (index, block) in input.blocks.0.iter().enumerate() {
+    for (index, block) in blocks.iter().enumerate() {
         let name = letter(index);
         for (index, quote) in block.text.lines().enumerate() {
             let quote = quote.trim();
@@ -302,6 +286,29 @@ async fn judge(
             );
         }
     }
+    (draft, locations)
+}
+
+#[derive(sqlx::FromRow)]
+struct Input {
+    review_id: i64,
+    teacher_id: i64,
+    unit_id: Option<i64>,
+    version_no: i32,
+    passage: sqlx::types::Json<Material>,
+    class_profile: String,
+    blocks: sqlx::types::Json<Vec<DraftBlock>>,
+    core_context: sqlx::types::Json<Vec<CoreAnswer>>,
+}
+
+type ResultItems = (Vec<Judgement>, Vec<i64>);
+
+async fn judge(
+    state: &AppState,
+    check_id: i64,
+    input: &Input,
+) -> AppResult<Result<ResultItems, String>> {
+    let (draft, locations) = numbered(&input.blocks.0);
     let passage = crate::text::clip_chars(
         &input
             .passage
@@ -368,13 +375,14 @@ async fn judge(
             }),
             max_tokens: selfcheck::MAX_TOKENS,
             temperature: 0.2,
-            trace: json!({
+            snapshot: prep_snapshot(json!({
                 "draft_review_id": input.review_id,
                 "check_id": check_id,
                 "version_no": input.version_no,
                 "core_used": !core.is_empty(),
                 "items": ids,
-            }),
+            })),
+            check_name: None,
             progress: None,
             images: Vec::new(),
             links: Default::default(),
@@ -388,7 +396,8 @@ async fn judge(
             |raw| evaluate(raw, &ids, &locations),
             nothing,
         )
-        .await?;
+        .await?
+        .map_err(CallFailure::into_message);
         let (items, id) = match result {
             Ok(result) => result,
             Err(message) => return Ok(Err(message)),
@@ -533,5 +542,59 @@ mod tests {
         let mut rewritten = data;
         rewritten["items"][0]["replacement"] = json!("請用三句話改寫結尾。");
         assert!(serde_json::from_value::<ModelOutput>(rewritten).is_err());
+    }
+
+    #[test]
+    fn locations_point_into_merged_task_blocks() {
+        use crate::prep::draft_blocks::{blocks, Piece};
+        let piece = |text: &str, page: i32| Piece {
+            text: text.into(),
+            page: Some(page),
+            ..Piece::default()
+        };
+        let blocks = blocks(vec![
+            piece("一、Warm-up", 1),
+            piece("Look at the picture.", 1),
+            piece("二、Reading", 1),
+            piece("1. Who put out the stand?", 1),
+            piece("2. Why did the neighbors laugh?", 2),
+            piece("三、Exit ticket", 2),
+        ]);
+        let (draft, locations) = numbered(&blocks);
+        assert_eq!(
+            draft,
+            "A:1 一、Warm-up\nA:2 Look at the picture.\nB:1 二、Reading\n\
+             B:2 1. Who put out the stand?\nC:1 2. Why did the neighbors laugh?\nD:1 三、Exit ticket\n"
+        );
+        let at = |key: &str| {
+            let e = &locations[key];
+            (e.block.as_str(), e.line, e.page, e.quote.as_str())
+        };
+        assert_eq!(at("B:2"), ("B", 2, Some(1), "1. Who put out the stand?"));
+        // The question on the next page starts a block of its own, so its page is right.
+        assert_eq!(
+            at("C:1"),
+            ("C", 1, Some(2), "2. Why did the neighbors laugh?")
+        );
+        // Every block of a full draft has a key the schema accepts.
+        let full: Vec<DraftBlock> = (0..crate::worksheet::MAX_BLOCKS)
+            .map(|i| DraftBlock {
+                text: format!("Task {i}"),
+                page: None,
+            })
+            .collect();
+        let pattern = regex::Regex::new(
+            schema(&["1-2"])["properties"]["items"]["items"]["properties"]["location"]["items"]
+                ["pattern"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
+        let (_, locations) = numbered(&full);
+        assert_eq!(locations.len(), crate::worksheet::MAX_BLOCKS);
+        assert!(
+            locations.keys().all(|key| pattern.is_match(key)),
+            "{locations:?}"
+        );
     }
 }

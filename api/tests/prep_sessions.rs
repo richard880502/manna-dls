@@ -639,6 +639,15 @@ async fn an_activity_is_retried_once_and_fails_honestly() {
         rows[1].2["request"]["temperature"].as_f64().unwrap(),
         0.6000000238418579
     );
+    // Both attempts keep the 備課 trace where it was; the retry also records what it repairs.
+    assert!(rows[0].2["prep"].is_object() && rows[1].2["prep"].is_object());
+    assert!(rows[0].2.get("repair_note").is_none(), "{}", rows[0].2);
+    let note = rows[1].2["repair_note"].as_str().unwrap();
+    assert!(note.contains("這是第二次請求"), "{note}");
+    assert!(rows[1].2["prompt"]["user"]
+        .as_str()
+        .unwrap()
+        .ends_with(note));
 
     let blocked = pasted(&app, &t, "activity", "FAKE_BLOCK").await;
     let done = wait(&app, &t, sid(&blocked)).await;

@@ -31,6 +31,7 @@
 
 use serde_json::{json, Value};
 
+use super::chat::{build_body, parse_response, ChatMessage, ChatRequest, ChatResponse};
 use super::{LlmRequest, LlmResponse, ProviderError};
 
 fn has(req: &LlmRequest, marker: &str) -> bool {
@@ -309,6 +310,129 @@ fn material_focuses(ctx: &Value, invalid: bool) -> Value {
     json!({ "candidates": candidates })
 }
 
+// ---------------------------------------------------------------- tool calls (the prep chat)
+
+/// The fake provider's tool call, through the same request and response shapes as
+/// [`super::chat::call`]: the
+/// body is built and checked the way OpenAI reads it ([`check_chat_body`]; a body it would refuse is
+/// answered with HTTP 400, classified like a real one), the scripted answer is written as a
+/// Responses body (a reasoning item first, as a reasoning model returns it) and read back with
+/// [`super::chat::parse_response`]. The tool loop's tests thus send the reasoning and the calls back the way
+/// production does, without the network.
+pub(crate) fn chat_call(
+    model: &str,
+    effort: &str,
+    req: &ChatRequest,
+    script: impl FnOnce(&ChatRequest, &str) -> Result<ChatResponse, ProviderError>,
+) -> Result<ChatResponse, ProviderError> {
+    if let Err(why) = check_chat_body(&build_body(model, effort, req)) {
+        let body = json!({ "error": { "message": why, "type": "invalid_request_error" } });
+        return Err(super::http_error(400, &body.to_string(), None));
+    }
+    let answer = script(req, model)?;
+    let step = req
+        .messages
+        .iter()
+        .filter(|m| matches!(m, ChatMessage::Assistant { .. }))
+        .count();
+    parse_response(200, &chat_wire(&answer, step).to_string())
+}
+
+/// What a stateless (`store: false`) request with tools must not contain: an output with no call
+/// before it or a call with no output after it (OpenAI answers 400), reasoning sent back without
+/// its encrypted content (nothing is stored to look it up), an item that refers to a stored one
+/// by `id` (the replay rule of `chat::replay_item`: only reasoning keeps its id), a non-strict
+/// tool.
+pub(crate) fn check_chat_body(body: &Value) -> Result<(), String> {
+    if body["store"] != json!(false) {
+        return Err("store must be false".into());
+    }
+    if !body["include"]
+        .as_array()
+        .is_some_and(|i| i.contains(&json!("reasoning.encrypted_content")))
+    {
+        return Err("include must ask for reasoning.encrypted_content".into());
+    }
+    if body["reasoning"]["effort"].as_str().is_none() {
+        return Err("no reasoning effort".into());
+    }
+    for tool in body["tools"].as_array().into_iter().flatten() {
+        if tool["type"] != "function" || tool["strict"] != json!(true) {
+            return Err(format!("tool {} is not a strict function", tool["name"]));
+        }
+    }
+    let input = body["input"].as_array().cloned().unwrap_or_default();
+    let mut calls: Vec<&str> = Vec::new();
+    for (k, item) in input.iter().enumerate() {
+        let call_id = item["call_id"].as_str().unwrap_or_default();
+        match item["type"].as_str() {
+            Some("reasoning") => {
+                if item["encrypted_content"].as_str().is_none() {
+                    return Err(format!(
+                        "reasoning item {k} has no encrypted_content (items are not stored)"
+                    ));
+                }
+                continue;
+            }
+            Some("function_call") => {
+                let answered = input[k + 1..].iter().any(|later| {
+                    later["type"] == "function_call_output" && later["call_id"] == call_id
+                });
+                if !answered {
+                    return Err(format!("No tool output found for function call {call_id}."));
+                }
+                calls.push(call_id);
+            }
+            Some("function_call_output") if !calls.contains(&call_id) => {
+                return Err(format!(
+                    "No tool call found for function call output with call_id {call_id}."
+                ));
+            }
+            _ => {}
+        }
+        if item.get("id").is_some() {
+            return Err(format!("input item {k} refers to a stored item by id"));
+        }
+    }
+    Ok(())
+}
+
+/// A scripted answer as the body `POST /v1/responses` returns.
+fn chat_wire(answer: &ChatResponse, step: usize) -> Value {
+    let mut output = vec![json!({
+        "type": "reasoning", "id": format!("rs_fake_{step}"), "summary": [],
+        "encrypted_content": format!("fake-encrypted-reasoning-{step}"),
+    })];
+    if answer.tool_calls.is_empty() {
+        output.push(json!({
+            "type": "message", "id": format!("msg_fake_{step}"), "status": "completed",
+            "role": "assistant",
+            "content": [{ "type": "output_text", "annotations": [],
+                          "text": answer.content.clone().unwrap_or_default() }],
+        }));
+    }
+    output.extend(answer.tool_calls.iter().enumerate().map(|(k, c)| {
+        json!({
+            "type": "function_call", "id": format!("fc_fake_{step}_{k}"), "status": "completed",
+            "call_id": c.id, "name": c.name, "arguments": c.arguments,
+        })
+    }));
+    let mut wire = json!({
+        "id": format!("resp_fake_{step}"), "object": "response", "status": "completed",
+        "model": answer.model_version, "output": output,
+    });
+    if let Some(u) = answer.usage {
+        wire["usage"] = json!({
+            "input_tokens": u.prompt_tokens,
+            "input_tokens_details": { "cached_tokens": u.cached_tokens },
+            "output_tokens": u.completion_tokens,
+            "output_tokens_details": { "reasoning_tokens": u.reasoning_tokens },
+            "total_tokens": u.prompt_tokens + u.completion_tokens,
+        });
+    }
+    wire
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -316,17 +440,7 @@ mod tests {
     use crate::checks;
 
     fn req(user: &str, ctx: Value, attempt: i32) -> LlmRequest {
-        LlmRequest {
-            system: String::new(),
-            user: user.into(),
-            schema_name: "x",
-            schema: json!({}),
-            fake_context: ctx,
-            attempt,
-            max_tokens: None,
-            temperature: None,
-            images: Vec::new(),
-        }
+        LlmRequest::new(String::new(), user, "x", json!({}), ctx).attempt(attempt)
     }
 
     #[test]
@@ -436,5 +550,158 @@ mod tests {
         assert!(!checks::all_passed(&checks::check_material_focuses(
             &out, text
         )));
+    }
+
+    // ------------------------------------------------------------ tool calls (the prep chat)
+
+    use super::super::chat::tests::{request, second_request};
+    use super::super::chat::ToolCall;
+    use super::super::Usage;
+
+    /// The fake's scripted tool loop: one `read_block` call, then the answer.
+    fn script(req: &ChatRequest, model: &str) -> Result<ChatResponse, ProviderError> {
+        let answered = req
+            .messages
+            .iter()
+            .any(|m| matches!(m, ChatMessage::Tool { .. }));
+        let usage = Some(Usage {
+            prompt_tokens: 900,
+            completion_tokens: 40,
+            cached_tokens: if answered { 768 } else { 0 },
+            reasoning_tokens: 25,
+            transport_retries: 0,
+        });
+        Ok(if answered {
+            ChatResponse {
+                content: Some("{\"paragraphs\":[\"done\"],\"follow_ups\":[]}".into()),
+                tool_calls: vec![],
+                replay: vec![],
+                model_version: format!("{model}-1"),
+                usage,
+            }
+        } else {
+            ChatResponse {
+                content: None,
+                tool_calls: vec![ToolCall {
+                    id: "call_0".into(),
+                    name: "read_block".into(),
+                    arguments: "{\"block_id\":\"b1\"}".into(),
+                }],
+                replay: vec![],
+                model_version: format!("{model}-1"),
+                usage,
+            }
+        })
+    }
+
+    #[test]
+    fn the_fake_runs_a_two_step_tool_loop_through_the_responses_shapes() {
+        let mut req = request();
+        // 1: a function call, with the reasoning item to send back.
+        let first = chat_call("fake-model", "medium", &req, script).unwrap();
+        assert_eq!(first.content, None);
+        assert_eq!(first.tool_calls[0].id, "call_0");
+        assert_eq!(first.model_version, "fake-model-1");
+        let kinds: Vec<&str> = first
+            .replay
+            .iter()
+            .map(|i| i["type"].as_str().unwrap())
+            .collect();
+        assert_eq!(kinds, ["reasoning", "function_call"]);
+        let u = first.usage.unwrap();
+        assert_eq!((u.cached_tokens, u.reasoning_tokens), (0, 25));
+        // 2: the call and its output go back after the reasoning; the answer is the message.
+        req.messages.push(ChatMessage::Assistant {
+            content: first.content.clone(),
+            tool_calls: first.tool_calls.clone(),
+            replay: first.replay.clone(),
+        });
+        req.messages.push(ChatMessage::Tool {
+            call_id: "call_0".into(),
+            content: "區塊內容".into(),
+        });
+        let body = build_body("fake-model", "medium", &req);
+        let input = body["input"].as_array().unwrap();
+        assert_eq!(
+            input[3],
+            json!({"type": "reasoning", "id": "rs_fake_0", "summary": [],
+                   "encrypted_content": "fake-encrypted-reasoning-0"})
+        );
+        assert_eq!(
+            input[4],
+            json!({"type": "function_call", "call_id": "call_0", "name": "read_block",
+                   "arguments": "{\"block_id\":\"b1\"}"})
+        );
+        assert_eq!(
+            input[5],
+            json!({"type": "function_call_output", "call_id": "call_0", "output": "區塊內容"})
+        );
+        assert_eq!(check_chat_body(&body), Ok(()));
+        let last = chat_call("fake-model", "medium", &req, script).unwrap();
+        assert!(last.tool_calls.is_empty() && last.replay.is_empty());
+        assert_eq!(
+            last.content.as_deref(),
+            Some("{\"paragraphs\":[\"done\"],\"follow_ups\":[]}")
+        );
+        let u = last.usage.unwrap();
+        assert_eq!(
+            (
+                u.prompt_tokens,
+                u.completion_tokens,
+                u.cached_tokens,
+                u.reasoning_tokens
+            ),
+            (900, 40, 768, 25)
+        );
+    }
+
+    #[test]
+    fn the_fake_refuses_what_a_stateless_request_must_not_send() {
+        // An output whose call is missing.
+        let mut orphan = request();
+        orphan.messages.push(ChatMessage::Tool {
+            call_id: "c9".into(),
+            content: "x".into(),
+        });
+        match chat_call("m", "low", &orphan, script) {
+            Err(ProviderError::Http { status: 400, body }) => {
+                assert!(body.contains("No tool call found"), "{body}")
+            }
+            other => panic!("{other:?}"),
+        }
+        // A call whose output is missing.
+        let mut unanswered = request();
+        unanswered.messages.push(ChatMessage::Assistant {
+            content: None,
+            tool_calls: vec![ToolCall {
+                id: "c1".into(),
+                name: "read_block".into(),
+                arguments: "{}".into(),
+            }],
+            replay: vec![],
+        });
+        assert!(matches!(
+            chat_call("m", "low", &unanswered, script),
+            Err(ProviderError::Http { status: 400, .. })
+        ));
+        // Reasoning without its encrypted content, and a call that keeps its stored id.
+        let mut body = build_body("m", "low", &second_request());
+        assert_eq!(check_chat_body(&body), Ok(()));
+        body["input"][3]
+            .as_object_mut()
+            .unwrap()
+            .remove("encrypted_content");
+        assert!(check_chat_body(&body)
+            .unwrap_err()
+            .contains("encrypted_content"));
+        let mut body = build_body("m", "low", &second_request());
+        body["input"][4]["id"] = json!("fc_1");
+        assert!(check_chat_body(&body).unwrap_err().contains("by id"));
+        let mut body = build_body("m", "low", &request());
+        body["store"] = json!(true);
+        assert!(check_chat_body(&body).is_err());
+        // The scripted errors pass through unchanged.
+        let timeout = chat_call("m", "low", &request(), |_, _| Err(ProviderError::Timeout));
+        assert_eq!(timeout, Err(ProviderError::Timeout));
     }
 }
