@@ -49,11 +49,12 @@ describe("the prep preview prints the sheet as the exports do", () => {
         title: "Find the Facts",
         instructions: "",
         steps: [],
+        steps_lead: "",
         vocabulary: [],
         supports: [],
         items: [
           {
-            no: 1,
+            id: "i-1", no: 1,
             answer_format: "選擇題",
             prompt: "Where did the story begin?",
             options: ["A. Paris", "London", "Rome", "Tokyo"],

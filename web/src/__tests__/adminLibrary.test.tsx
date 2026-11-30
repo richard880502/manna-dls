@@ -22,18 +22,20 @@ import {
   templateMeta,
   titleFromPath,
 } from "../components/adminLibrary/prefill";
-import { baseRoutes, mockApi, renderApp, respond, signIn, teacher, type MockCall } from "../test/mockApi";
+import { NO_OCR, piTeacher, kbManager, baseRoutes, mockApi, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
 import { getMeta, metaItems } from "../test/metaList";
 
 const LIB = "/api/admin/library";
 const TPL = "/api/admin/library/templates";
 
-const pi = { ...teacher, research_id: "PI-01", role: "pi" as const };
-const manager = { ...teacher, research_id: "KB-01", role: "kb_manager" as const };
+const pi = { ...piTeacher, research_id: "PI-01" };
+const manager = { ...kbManager, research_id: "KB-01" };
 
 // ---------------------------------------------------------------- fixtures
 
 const materialCard = (overrides: Partial<AdminLibraryMaterial> = {}): AdminLibraryMaterial => ({
+  ocr: NO_OCR,
+  text_source: "file",
   id: 101,
   title: "114學測英文_試題",
   scope: "platform",

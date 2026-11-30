@@ -11,7 +11,7 @@ import { libraryConfig } from "../components/library/useBrowse";
 import { NO_TEXT_LINE } from "../components/material/MaterialChooser";
 import { prepSession } from "../test/fixtures/prep";
 import {
-  baseRoutes,
+  NO_OCR, kbManager, baseRoutes,
   materialBrowse,
   materialCard,
   mockApi,
@@ -19,7 +19,6 @@ import {
   renderApp,
   respond,
   signIn,
-  teacher,
   templateBrowse,
   templateCard,
   type MockCall,
@@ -98,6 +97,12 @@ const platformTemplate = templateCard({
 });
 
 const detailOf = (id: number, title: string, overrides: Partial<MaterialDetail> = {}): MaterialDetail => ({
+  looks_like_worksheet: false,
+  purpose: "material",
+  category: "",
+  tags: [],
+  ocr: NO_OCR,
+  text_source: "file",
   id,
   kind: "document",
   origin: "upload",
@@ -236,6 +241,7 @@ describe("平台教材 (/reference)", () => {
       ...baseRoutes(),
       [`GET ${MATERIALS}`]: materialBrowse([paper, syllabus], {
         facets: {
+          all: 13,
           categories: [
             { key: "學測英文", count: 12 },
             { key: "課綱", count: 1 },
@@ -256,7 +262,7 @@ describe("平台教材 (/reference)", () => {
     expect(browseCalls(api, MATERIALS)).toEqual([{ area: "reference" }]);
     expect(screen.getByText("共 13 份")).toBeInTheDocument();
 
-    // Category chips: 全部 first with the sum, each with its count, in the fixed list's order.
+    // Category chips: 全部 first with the server total, each with its count, in the fixed list's order.
     const chips = within(screen.getByRole("group", { name: "分類" }));
     expect(chips.getAllByRole("button").map((b) => b.textContent)).toEqual(["全部 13", "學測英文 12", "課綱 1"]);
     expect(chips.getByRole("button", { name: "全部 13" })).toHaveAttribute("aria-pressed", "true");
@@ -626,7 +632,7 @@ describe("a 平台範本's page", () => {
   it("a knowledge-base manager (kb_manager) edits a platform template here, and is told every teacher sees it", async () => {
     mockApi({
       ...baseRoutes(),
-      "GET /api/me": { ...teacher, role: "kb_manager" },
+      "GET /api/me": kbManager,
       "GET /api/worksheet-templates/21": templateDetail(),
     });
     renderApp("/templates/21");

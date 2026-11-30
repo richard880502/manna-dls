@@ -290,7 +290,6 @@ function BrowseFrame<T>({
   );
 }
 
-const sumOf = (list: FacetCount[] | undefined) => (list ? list.reduce((n, f) => n + f.count, 0) : null);
 const toggleIn = (list: string[], key: string) => (list.includes(key) ? list.filter((k) => k !== key) : [...list, key]);
 
 // ---------------------------------------------------------------- materials
@@ -393,7 +392,7 @@ export function MaterialBrowser({
       }
       search={search}
       categories={categoryChips(REFERENCE_CATEGORIES, facets?.categories ?? [], category)}
-      allCount={facets?.all ?? sumOf(facets?.categories)}
+      allCount={facets?.all ?? null}
       category={category}
       onCategory={setCategory}
       filters={filters}
@@ -496,7 +495,7 @@ export function TemplateBrowser({
       searchPlaceholder="搜尋範本的標題、區塊或標籤，例如：閱讀理解、三民"
       search={search}
       categories={categoryChips(SAMPLE_CATEGORIES, facets?.categories ?? [], category)}
-      allCount={facets?.all ?? sumOf(facets?.categories)}
+      allCount={facets?.all ?? null}
       category={category}
       onCategory={setCategory}
       filters={TEMPLATE_FILTERS.map((f) => ({ id: f.id, label: f.label, icon: f.icon, pressed: lang === f.lang }))}

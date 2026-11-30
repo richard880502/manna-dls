@@ -499,18 +499,11 @@ function PrepSessionView({ id }: { id: number }) {
   ]
     .filter(Boolean)
     .join("，");
-  const templateOptions: WsTemplateSummary[] =
+  const templateOptions: Pick<WsTemplateSummary, "id" | "title" | "version_no">[] =
     templates && templates.length > 0 && session.template && !templates.some((t) => t.id === session.template?.id)
       ? [
           ...templates,
-          {
-            ...session.template,
-            status: "ready",
-            section_count: 0,
-            source_material: null,
-            version_no: null,
-            updated_at: session.updated_at,
-          },
+          { ...session.template, version_no: null },
         ]
       : (templates ?? []);
 

@@ -11,7 +11,7 @@ import type {
 } from "../api/types";
 import { can } from "../lib/permissions";
 import {
-  baseRoutes,
+  NO_OCR, piTeacher, kbManager, baseRoutes,
   materialBrowse,
   materialCard,
   mockApi,
@@ -23,8 +23,8 @@ import {
 } from "../test/mockApi";
 import { getMeta, itemTexts } from "../test/metaList";
 
-const manager = { ...teacher, research_id: "KB-01", role: "kb_manager" as const };
-const pi = { ...teacher, research_id: "PI-01", role: "pi" as const };
+const manager = { ...kbManager, research_id: "KB-01" };
+const pi = { ...piTeacher, research_id: "PI-01" };
 
 // Synthetic fixtures: not real curriculum text or word-list data.
 const item = (overrides: Partial<KnowledgeItemRow> = {}): KnowledgeItemRow => ({
@@ -149,7 +149,7 @@ const knowledgeRoutes = (me: typeof manager | typeof pi = manager) => ({
 });
 
 describe("permissions", () => {
-  it("maps roles to capabilities and prefers what the server reported", () => {
+  it("uses the capabilities the server reports", () => {
     expect(can(pi, "administer")).toBe(true);
     expect(can(pi, "manage_knowledge")).toBe(true);
     expect(can(manager, "manage_knowledge")).toBe(true);
@@ -446,6 +446,12 @@ const scanning = materialCard({
 });
 
 const paperDetail = (): MaterialDetail => ({
+  looks_like_worksheet: false,
+  purpose: "material",
+  category: "",
+  tags: [],
+  ocr: NO_OCR,
+  text_source: "file",
   id: 7,
   kind: "document",
   origin: "upload",

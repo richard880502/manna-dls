@@ -142,7 +142,8 @@ async fn invite_login_flow() {
 
     let (s, me) = app.get("/api/me", Some(&t)).await;
     assert_eq!(s, StatusCode::OK);
-    assert_eq!(me["research_id"], "T-001");
+    assert_eq!(teacher["capabilities"], json!(["use_materials"]));
+    assert_eq!(me, teacher);
 
     // Logout revokes the session.
     let (s, v) = app

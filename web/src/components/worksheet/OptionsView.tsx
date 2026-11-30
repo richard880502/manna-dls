@@ -197,7 +197,7 @@ export function OptionsView({ ws, onGenerated, onBack, onEditText, onPickParagra
   const derived = planFromSettings(settings);
   const plan: BloomPlan = { ...derived, preset: presetChoice ?? derived.preset };
   const countsSet = countsTotal(fullCounts(settings.bloom_counts)) > 0;
-  const request = state.request ?? "";
+  const request = state.request;
 
   const setPlan = (next: BloomPlan) => {
     setPresetChoice(next.preset);

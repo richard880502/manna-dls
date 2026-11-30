@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { AiModelSettings } from "../components/admin/AiModelSettings";
-import { baseRoutes, mockApi, renderApp, respond, signIn, teacher } from "../test/mockApi";
+import { piTeacher, baseRoutes, mockApi, renderApp, respond, signIn } from "../test/mockApi";
 import type { AiModelSettings as Settings } from "../api/types";
 
 const envValue = { provider: "openai_compatible", model: "gemma-4-31B-it", effort: "medium", timeout_secs: 120 };
@@ -137,7 +137,7 @@ describe("文字模型 settings", () => {
     const saved: Settings = { ...base, source: "admin" };
     const api = mockApi({
       ...baseRoutes(),
-      "GET /api/me": { ...teacher, role: "pi" },
+      "GET /api/me": piTeacher,
       "GET /api/admin/ai-model": base,
       "PUT /api/admin/ai-model": () => { ready = true; return saved; },
       "DELETE /api/admin/ai-model": () => { ready = false; return base; },

@@ -632,9 +632,7 @@ const sheetFor = (first: WsLevel) => (call: MockCall): WsSheet => {
   const audience = (params.get("audience") ?? "student") as WsAudience;
   const level = (params.get("level") ?? first) as WsLevel;
   const teacher = audience === "teacher";
-  const it = (no: number, prompt: string, bloom: Bloom | null) => ({
-    no,
-    answer_format: "簡答題",
+  const it = (no: number, prompt: string, bloom: Bloom | null) => ({ id: `i-${no}`, no, answer_format: "簡答題",
     prompt,
     options: [],
     lines: 2,
@@ -652,6 +650,7 @@ const sheetFor = (first: WsLevel) => (call: MockCall): WsSheet => {
         title: "Part A · Find the Facts",
         instructions: "",
         steps: [],
+        steps_lead: "",
         vocabulary: [],
         supports: [],
         items: [it(1, "Who put the umbrella stand outside?", "remember"), it(2, "What is the main idea?", "understand")],
@@ -663,6 +662,7 @@ const sheetFor = (first: WsLevel) => (call: MockCall): WsSheet => {
         title: "Look Closer",
         instructions: "",
         steps: [],
+        steps_lead: "",
         vocabulary: [],
         supports: [],
         items: [it(3, "Why did the neighbors laugh?", "analyze")],

@@ -243,10 +243,37 @@ struct InviteRow {
     role: String,
 }
 
+#[derive(Serialize)]
+pub struct Me {
+    #[serde(flatten)]
+    teacher: Teacher,
+    capabilities: Vec<&'static str>,
+}
+
+impl From<Teacher> for Me {
+    fn from(teacher: Teacher) -> Self {
+        let capabilities = Capability::ALL
+            .into_iter()
+            .filter(|capability| role_can(&teacher.role, *capability))
+            .map(Capability::name)
+            .collect();
+        Self {
+            teacher,
+            capabilities,
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct LoginResponse {
+    token: String,
+    teacher: Me,
+}
+
 pub async fn login(
     State(state): State<AppState>,
     ApiJson(req): ApiJson<LoginRequest>,
-) -> AppResult<Json<Value>> {
+) -> AppResult<Json<LoginResponse>> {
     let invalid = || AppError::Unauthorized("邀請碼無效，請確認後再試一次。".into());
     let code = normalize_code(&req.code);
     if code.is_empty() {
@@ -298,7 +325,10 @@ pub async fn login(
     .await?;
     tx.commit().await?;
 
-    Ok(Json(json!({ "token": token, "teacher": teacher })))
+    Ok(Json(LoginResponse {
+        token,
+        teacher: teacher.into(),
+    }))
 }
 
 pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> AppResult<Json<Value>> {
@@ -314,15 +344,8 @@ pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> AppRes
 }
 
 /// The signed-in account plus the capabilities its role holds.
-pub async fn me(teacher: AuthTeacher) -> Json<serde_json::Value> {
-    let capabilities: Vec<&str> = Capability::ALL
-        .into_iter()
-        .filter(|c| teacher.can(*c))
-        .map(Capability::name)
-        .collect();
-    let mut body = serde_json::to_value(&teacher.0).unwrap_or_default();
-    body["capabilities"] = serde_json::json!(capabilities);
-    Json(body)
+pub async fn me(teacher: AuthTeacher) -> Json<Me> {
+    Json(teacher.0.into())
 }
 
 #[cfg(test)]

@@ -615,7 +615,7 @@ export function ProposalPanel({
           );
         })}
       </ol>
-      <ExtraChanges changes={changes.extras ?? []} before={s.before} after={after} />
+      <ExtraChanges changes={changes.extras} before={s.before} after={after} />
       {pictureActions.length > 0 && (
         <div className="ws-proposal-pictures" role="group" aria-label="圖片">
           <h4>圖片</h4>
