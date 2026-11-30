@@ -321,7 +321,7 @@ function TemplateWorkspace({ id }: { id: number }) {
 
       <section className="section template-danger" aria-label="刪除版型">
         {confirmDelete ? (
-          <div className="material-delete" role="alertdialog" aria-label="確認刪除版型">
+          <div className="confirm-well" role="alertdialog" aria-label="確認刪除版型">
             <p>
               <strong>刪除「{templateTitle(detail)}」？</strong>
             </p>

@@ -1444,10 +1444,6 @@
 }
 
 /* 更多…: the secondary tools of a worksheet block, opened below the block's own buttons. */
-.prep-more-popover {
-  min-width: 10rem;
-}
-
 .prep-more-popover[hidden] {
   display: none;
 }

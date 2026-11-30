@@ -161,33 +161,14 @@
   background: var(--color-paper-2);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .work-thumb-wait,
-  .work-skeleton-line {
-    animation: work-pulse 1.4s var(--ease-in-out) infinite alternate;
-  }
-}
-
-@keyframes work-pulse {
-  to {
-    opacity: 0.55;
-  }
-}
-
 /* The first lines, set like the top of a sheet (the margins of a page) and faded where the window
  * ends. */
 .work-excerpt {
-  height: 100%;
   margin: 0;
-  overflow: hidden;
   padding: var(--space-lg) var(--space-lg) 0;
-  color: var(--color-ink-2);
-  font-family: var(--font-print);
-  font-size: var(--text-xs);
   line-height: 1.6;
   overflow-wrap: anywhere;
   white-space: pre-line;
-  mask-image: linear-gradient(to bottom, #000 65%, transparent);
 }
 
 /* The words, in the order a teacher looks for them: the title (the row title of the list view:
@@ -203,25 +184,15 @@
 }
 
 .work-card-title {
-  display: -webkit-box;
-  overflow: hidden;
   line-height: var(--leading-tight);
   overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
 }
 
 .work-card-detail {
-  display: -webkit-box;
-  overflow: hidden;
   color: var(--color-ink-2);
   font-size: var(--text-sm);
   line-height: var(--leading-ui);
   overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
 }
 
 .work-card-when {
@@ -247,18 +218,7 @@
 
 /* ---------- loading: the card's own shape, still ---------- */
 .work-card.is-skeleton {
+  --skeleton-line-width: 60%;
+  --skeleton-line-bg: var(--color-paper-2);
   pointer-events: none;
-}
-
-.work-skeleton-line {
-  display: block;
-  width: 60%;
-  height: 0.875rem;
-  border-radius: var(--radius-pill);
-  background: var(--color-paper-2);
-}
-
-.work-skeleton-line.is-title {
-  width: 85%;
-  height: 1.125rem;
 }

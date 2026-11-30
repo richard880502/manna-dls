@@ -1,5 +1,5 @@
 /* 首頁 and 建立: the quick box, the tool cards, the generator (/create/:tool) with its Bloom presets,
- * and the pieces they share (the prompt card, popovers, chips, steppers, the attach dialogs).
+ * and the pieces they share (the prompt card, chips and the attach dialogs).
  * Built only from the tokens. The teacher's ink marks what she chose; Manna's gold stays for what
  * Manna made. */
 
@@ -112,40 +112,6 @@
 }
 
 /* 附上文章, 上傳檔案, 從教材庫選: quiet pills inside the card. */
-.tool-button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2xs);
-  max-width: 100%;
-  min-height: var(--control-h-sm);
-  padding: 0 var(--space-sm);
-  border: var(--rule-hair) solid var(--color-rule-strong);
-  border-radius: var(--radius-pill);
-  background: var(--color-field);
-  color: var(--color-ink-2);
-  font-family: var(--font-body);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-strong);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.tool-button .ui-icon {
-  width: 1.125rem;
-  height: 1.125rem;
-}
-
-.tool-button[aria-expanded="true"] {
-  border-color: var(--color-accent);
-  background: var(--color-accent-wash);
-  color: var(--color-accent-text);
-}
-
-.tool-button:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
 /* The round send arrow (shared look: .send-button, .prep-send in components.css). */
 .send-button {
   margin-left: auto;
@@ -212,55 +178,6 @@
   margin-top: var(--space-md);
 }
 
-/* ================= popovers ================= */
-.popover-root {
-  position: relative;
-}
-
-.popover {
-  position: absolute;
-  top: calc(100% + var(--space-2xs));
-  left: 0;
-  z-index: var(--z-raised);
-  display: grid;
-  min-width: 11rem;
-  max-width: calc(100vw - 2 * var(--gutter));
-  padding: var(--space-2xs);
-  border: var(--rule-hair) solid var(--color-rule);
-  border-radius: var(--radius-control);
-  background: var(--color-field);
-  box-shadow: var(--shadow-float);
-}
-
-.popover-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  min-height: var(--control-h);
-  padding: 0 var(--space-sm);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--color-ink);
-  font-family: var(--font-body);
-  font-size: var(--text-md);
-  font-weight: var(--weight-regular);
-  text-align: left;
-  text-decoration: none;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.popover-item .ui-icon {
-  flex: none;
-  color: var(--color-ink-2);
-}
-
-.popover-item[aria-current] {
-  color: var(--color-accent-text);
-  font-weight: var(--weight-strong);
-}
-
 /* ================= 題型 chips (/create): single or multiple choice ================= */
 .format-chips {
   display: flex;
@@ -302,15 +219,9 @@
 }
 
 @media (hover: hover) {
-  .tool-button:not(:disabled):hover,
   .output-chip:not(:disabled, [aria-pressed="true"]):hover {
     border-color: var(--color-accent-rule);
     color: var(--color-accent-text);
-  }
-
-  .popover-item:hover,
-  .attach-chip-remove:hover {
-    background: var(--color-paper-2);
   }
 
   .attach-chip-remove:hover {
@@ -755,54 +666,10 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ================= steppers ================= */
-.stepper {
-  display: inline-flex;
-  align-items: center;
-  border: var(--rule-hair) solid var(--color-field-edge);
-  border-radius: var(--radius-pill);
-  background: var(--color-field);
-}
-
-.stepper-button {
-  display: grid;
-  place-items: center;
-  width: var(--control-h);
-  height: var(--control-h-sm);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: none;
-  color: var(--color-accent-text);
-  font-family: var(--font-body);
-  font-size: var(--text-lg);
-  font-weight: var(--weight-strong);
-  line-height: 1;
-  cursor: pointer;
-}
-
-.stepper-button:disabled {
-  color: var(--color-rule-strong);
-  cursor: not-allowed;
-}
-
-.stepper-value {
-  min-width: 2.5ch;
-  font-weight: var(--weight-strong);
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
-@media (hover: hover) {
-  .stepper-button:not(:disabled):hover {
-    background: var(--color-accent-wash);
-  }
-}
-
 /* ================= 認知層次（Bloom）: preset cards with stacked bars ================= */
 /* BloomPicker on 建立, with class names of its own: the worksheet's Bloom bar and 出題比例 cards
    (worksheet.css) once shared .bloom-bar and friends, and this file, loaded later, squashed them.
-   The level colours (--bloom-bg) come from the Bloom palette in worksheet.css. */
+   The level colours (--bloom-bg) come from the shared Bloom palette. */
 .bloom-picker {
   margin-top: var(--space-md);
 }

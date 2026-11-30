@@ -48,7 +48,7 @@ const KIND_ICON: Record<string, IconName> = {
 /** The top of a material card: its first lines set as print, fading out at the bottom. */
 function MaterialPaper({ card }: { card: MaterialCardData }) {
   return (
-    <div className="lib-paper" aria-hidden="true">
+    <div className="lib-paper sheet-excerpt" aria-hidden="true">
       {card.excerpt ? (
         <p className="lib-paper-text" lang="en">
           {card.excerpt}
@@ -66,7 +66,7 @@ function MaterialPaper({ card }: { card: MaterialCardData }) {
 /** The top of a template card: its sections, numbered, on a sheet with a name line. */
 function TemplatePaper({ card }: { card: TemplateCardData }) {
   return (
-    <div className="lib-paper is-template" aria-hidden="true">
+    <div className="lib-paper sheet-excerpt is-template" aria-hidden="true">
       <span className="lib-paper-header" />
       {card.status === "ready" && card.section_titles.length > 0 ? (
         <ol className="lib-paper-sections" lang="en">
@@ -99,7 +99,7 @@ export function MaterialCard({ card, actions }: { card: MaterialCardData; action
           {ocr && <span className={`lib-badge is-ocr ${ocrOpen(card.ocr) ? "is-extracting" : "is-failed"}`}>{ocr}</span>}
         </div>
         <div className="lib-card-body">
-          <h3 className="lib-card-title" id={`${ids}-title`}>
+          <h3 className="lib-card-title clamp-2" id={`${ids}-title`}>
             {cardTitle(card)}
           </h3>
           <MetaList className="lib-card-meta" items={materialCardMeta(card)} />
@@ -133,7 +133,7 @@ export function TemplateCard({ card, actions }: { card: TemplateCardData; action
           {status && <span className={`lib-badge is-status is-${card.status}`}>{status}</span>}
         </div>
         <div className="lib-card-body">
-          <h3 className="lib-card-title" id={`${ids}-title`}>
+          <h3 className="lib-card-title clamp-2" id={`${ids}-title`}>
             {templateCardTitle(card)}
           </h3>
           <MetaList className="lib-card-meta" items={templateCardMeta(card)} />
@@ -156,10 +156,10 @@ export function SkeletonCards({ count = 6 }: { count?: number }) {
       {Array.from({ length: count }, (_, i) => (
         <li key={i} className="lib-card">
           <div className="lib-card-inner">
-            <div className="lib-thumb" />
+            <div className="lib-thumb skeleton-pulse" />
             <div className="lib-card-body">
-              <span className="lib-skeleton-line" />
-              <span className="lib-skeleton-line is-short" />
+              <span className="skeleton-line" />
+              <span className="skeleton-line is-short" />
             </div>
           </div>
         </li>

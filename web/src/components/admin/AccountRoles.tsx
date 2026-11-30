@@ -85,7 +85,7 @@ export function AccountRoles() {
                 </div>
                 {pending?.id === account.id && (
                   <div
-                    className="row-more admin-role-confirm"
+                    className="row-more confirm-well is-info"
                     role="alertdialog"
                     aria-label={`確認變更 ${account.research_id} 的角色`}
                   >

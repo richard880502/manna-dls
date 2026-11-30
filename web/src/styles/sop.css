@@ -272,41 +272,6 @@
   margin-top: var(--space-sm);
 }
 
-.manna-well {
-  margin-top: var(--space-md);
-  padding: var(--space-md) 1.25rem;
-  border-radius: var(--radius-control);
-  background: var(--color-manna-wash);
-  color: var(--color-ink);
-}
-
-.manna-well + .manna-well {
-  margin-top: var(--space-xs);
-}
-
-.manna-well .manna-label {
-  margin-bottom: var(--space-2xs);
-}
-
-.manna-well .why,
-.manna-well .src {
-  margin-top: var(--space-xs);
-  color: var(--color-ink-2);
-  font-size: var(--text-sm);
-  line-height: 1.6;
-}
-
-.manna-well .src {
-  padding-top: var(--space-xs);
-  border-top: var(--rule-hair) solid var(--color-manna-rule);
-}
-
-.manna-well .quiet-term,
-.manna-well .curriculum-source,
-.manna-well .explanation {
-  color: var(--color-ink-2);
-}
-
 .decide {
   display: flex;
   flex-wrap: wrap;
@@ -345,18 +310,6 @@
   .decide-button {
     min-height: var(--hit);
     padding: 0 var(--space-md);
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .star.is-working {
-    animation: manna-working 1.6s var(--ease-in-out) infinite;
-  }
-}
-
-@keyframes manna-working {
-  50% {
-    opacity: 0.35;
   }
 }
 
@@ -476,32 +429,6 @@
 .sop-quote::before {
   left: 0;
   font-weight: var(--weight-strong);
-}
-
-/* 對照教材: slides in from the left and stays beside the step. */
-.material-viewer {
-  position: fixed;
-  top: var(--sticky-top);
-  bottom: 0;
-  left: var(--shell-left);
-  z-index: var(--z-raised);
-  width: min(28rem, 100% - var(--shell-left));
-  padding: var(--space-lg) var(--space-lg) var(--space-3xl);
-  overflow-y: auto;
-  border-right: var(--rule-hair) solid var(--color-rule-strong);
-  background: var(--color-paper);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .material-viewer {
-    animation: viewer-in var(--dur-short) var(--ease-out);
-  }
-}
-
-@keyframes viewer-in {
-  from {
-    transform: translateX(-100%);
-  }
 }
 
 .material-viewer-head {
