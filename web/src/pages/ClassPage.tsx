@@ -1,3 +1,4 @@
+import { date, shortDate } from "../lib/time";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, errorMessage } from "../api/client";
@@ -9,7 +10,6 @@ import { Dialog, DialogCancel } from "../components/Dialog";
 import { LeaveConfirm, useLeaveGuard } from "../components/LeaveGuard";
 import { useApp } from "../context/AppContext";
 import { CLASS_NOTE_MAX_CHARS, classSubtitle, usedByText } from "../lib/classes";
-import { formatDate, formatShortDate } from "../lib/labels";
 import { CLASS_PROFILE_MAX_CHARS } from "../lib/preferences";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { MetaList } from "../components/MetaList";
@@ -68,7 +68,7 @@ function ClassUnitRow({
           className="meta"
           items={[
             progress,
-            item.last_run_at ? `最近 ${formatShortDate(item.last_run_at)}` : null,
+            item.last_run_at ? `最近 ${shortDate(item.last_run_at)}` : null,
             item.note ? `這班的備註：${item.note}` : null,
           ]}
         />
@@ -353,7 +353,7 @@ export function ClassPage() {
 
       {archived && (
         <Notice tone="warn">
-          這個班級已在 {formatDate(detail.archived_at)} 封存：資料與上課紀錄都還在，但不會出現在班級清單。{" "}
+          這個班級已在 {date(detail.archived_at)} 封存：資料與上課紀錄都還在，但不會出現在班級清單。{" "}
           <button type="button" className="text-link" onClick={() => void setArchived(false)}>
             取消封存
           </button>
@@ -506,7 +506,7 @@ export function ClassPage() {
                     <MetaList
                       className="meta"
                       items={[
-                        formatShortDate(r.started_at),
+                        shortDate(r.started_at),
                         `順利 ${r.good_count} 次`,
                         `卡住 ${r.stuck_count} 次`,
                         open ? "上課中" : r.review_completed_at ? "已補寫" : "還沒補寫",
@@ -517,7 +517,7 @@ export function ClassPage() {
                     <Link
                       className={`text-link${!open && r.review_completed_at ? " is-plain" : ""}`}
                       to={to}
-                      aria-label={`${open ? "回到課堂" : r.review_completed_at ? "回顧" : "補寫"}：${r.lesson_title} ${formatShortDate(r.started_at)}`}
+                      aria-label={`${open ? "回到課堂" : r.review_completed_at ? "回顧" : "補寫"}：${r.lesson_title} ${shortDate(r.started_at)}`}
                     >
                       {open ? "回到課堂" : r.review_completed_at ? "回顧" : "補寫"}
                     </Link>

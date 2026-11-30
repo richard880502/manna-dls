@@ -1,3 +1,4 @@
+import { clock, clockWithSeconds, dateTime } from "../lib/time";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { api, errorMessage } from "../api/client";
@@ -14,8 +15,6 @@ import {
   POLARITY_LABELS,
   STUDENT_BEHAVIORS,
   VIA_LABELS,
-  formatClock,
-  formatDateTime,
 } from "../lib/labels";
 import { editOp, removeOp, useRecordSync, type RecordSync, type ViewEvent } from "../lib/recordQueue";
 import { runQueueScope } from "../lib/runs";
@@ -113,7 +112,7 @@ function ReviewCard({ runId, event, steps, sync, register, onDirtyChange, showPr
   }, [id, dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange(id, false), [id, onDirtyChange]);
 
-  const time = formatClock(event.device_ts);
+  const time = clockWithSeconds(event.device_ts);
   const unknownStep = stepId !== "" && !steps.some((s) => String(s.id) === stepId);
 
   return (
@@ -362,7 +361,7 @@ export function RunReviewPage() {
           className="kicker"
           items={[
             detail.class_name,
-            `${formatDateTime(detail.started_at)}${detail.ended_at ? ` 到 ${formatClock(detail.ended_at, false)}` : "（進行中）"}`,
+            `${dateTime(detail.started_at)}${detail.ended_at ? ` 到 ${clock(detail.ended_at)}` : "（進行中）"}`,
           ]}
         />
         <h1 id="review-heading">{detail.lesson_title}</h1>
@@ -436,7 +435,7 @@ export function RunReviewPage() {
       <section className="review-complete" aria-label="完成課後補寫">
         {detail.review_completed_at ? (
           <Notice tone="success">
-            已在 {formatDateTime(detail.review_completed_at)} 完成課後補寫。之後仍可回來修改。
+            已在 {dateTime(detail.review_completed_at)} 完成課後補寫。之後仍可回來修改。
           </Notice>
         ) : (
           <div className="button-row">
