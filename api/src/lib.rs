@@ -89,6 +89,8 @@ pub struct AppState {
     pub memory: Arc<memory::graph::Runtime>,
     /// The AI job queue's process-local half (docs/AI_REQUEST_CONTROL.md).
     pub queue: Arc<queue::dispatcher::Queue>,
+    /// The vocabulary list most reads use, kept until the next import.
+    pub lexicon: Arc<vocabulary::LexiconCache>,
 }
 
 impl AppState {
@@ -119,6 +121,7 @@ impl AppState {
             progress: Arc::default(),
             memory: Arc::default(),
             queue: Arc::default(),
+            lexicon: Arc::default(),
         }
     }
 }

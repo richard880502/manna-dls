@@ -334,9 +334,7 @@ pub async fn run(
         Some(w) => {
             let v = ws_store::latest(db, w.id).await?;
             let imgs = images::states(state, w.id).await?;
-            let lex = crate::vocabulary::load_lexicon(db, None)
-                .await?
-                .filter(|l| !l.is_empty());
+            let lex = crate::vocabulary::active(state).await?;
             (Some(v), Some(imgs), lex)
         }
         None => (None, None, None),

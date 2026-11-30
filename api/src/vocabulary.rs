@@ -24,7 +24,7 @@
 //! the lemmatiser's accuracy has not yet been measured against hand-labelled worksheets.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use serde::Serialize;
 use sqlx::PgPool;
@@ -226,6 +226,52 @@ pub async fn load_lexicon(
     .fetch_all(db)
     .await?;
     Ok(Some(Lexicon::new(version, rows)))
+}
+
+/// The active list as [`active`] last read it, until an import changes the list.
+#[derive(Default)]
+pub struct LexiconCache {
+    /// (imports so far, the list read since the last one: `Some(None)` when there is none).
+    inner: Mutex<(u64, Option<Option<Arc<Lexicon>>>)>,
+}
+
+impl LexiconCache {
+    /// Forgets the list; called once an import has changed it.
+    pub fn clear(&self) {
+        let mut g = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        g.0 += 1;
+        g.1 = None;
+    }
+}
+
+/// The active list (the most recently imported); `None` when none is imported or it is empty.
+/// Read once and kept until the next import ([`LexiconCache::clear`]).
+pub async fn active(state: &crate::AppState) -> sqlx::Result<Option<Arc<Lexicon>>> {
+    let imports = {
+        let g = state
+            .lexicon
+            .inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(lex) = &g.1 {
+            return Ok(lex.clone());
+        }
+        g.0
+    };
+    let lex = load_lexicon(&state.db, None)
+        .await?
+        .filter(|l| !l.is_empty())
+        .map(Arc::new);
+    // A list read while an import changed it is not kept.
+    let mut g = state
+        .lexicon
+        .inner
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if g.0 == imports {
+        g.1 = Some(lex.clone());
+    }
+    Ok(lex)
 }
 
 // ---------------------------------------------------------------- lemma lookup

@@ -151,8 +151,8 @@ pub async fn save(state: &AppState, teacher_id: i64, id: i64, req: SaveWorksheet
                 "Manna 正在產生這份學習單，好了之後再改。".to_string(),
             ));
         }
-        let lexicon = vocab::lexicon(db).await?;
-        vocab::relookup_levels(c, lexicon.as_ref());
+        let lexicon = crate::vocabulary::active(state).await?;
+        vocab::relookup_levels(c, lexicon.as_deref());
     }
     // The content first: a save over a newer version changes nothing at all.
     let version_no = match content {
@@ -463,14 +463,14 @@ pub async fn fill_vocabulary_meanings(
     }
     let latest = store::latest(db, id).await?;
     let mut content = latest.content.clone();
-    let lexicon = vocab::lexicon(db).await?;
+    let lexicon = crate::vocabulary::active(state).await?;
     let done = crate::worksheet::key_vocab::fill(
         state,
         teacher_id,
         id,
         ws.lesson_id,
         &mut content,
-        lexicon.as_ref(),
+        lexicon.as_deref(),
         scope,
     )
     .await?;
@@ -528,12 +528,12 @@ pub async fn restore_word_table(
     let removed = std::mem::take(&mut block.vocabulary_removed);
     let had_task_words = removed.iter().any(|v| v.task_word);
     block.vocabulary = removed.into_iter().filter(|v| !v.task_word).collect();
-    let lexicon = vocab::lexicon(db).await?;
+    let lexicon = crate::vocabulary::active(state).await?;
     if had_task_words {
-        crate::worksheet::task_words::refresh(&mut content, lexicon.as_ref());
+        crate::worksheet::task_words::refresh(&mut content, lexicon.as_deref());
     }
     content.normalise().map_err(AppError::bad_request)?;
-    vocab::relookup_levels(&mut content, lexicon.as_ref());
+    vocab::relookup_levels(&mut content, lexicon.as_deref());
     let restored = content
         .blocks
         .iter()

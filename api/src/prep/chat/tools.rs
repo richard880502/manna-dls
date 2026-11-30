@@ -7,6 +7,7 @@
 //! fail 3 times on one block: the first try and 2 retries). Nothing reaches the database here.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -328,7 +329,7 @@ pub struct Work<'a> {
     /// The versions the worksheet has (a block of a 差異化學習單 is in all three).
     levels: Vec<Level>,
     pub passage: String,
-    pub lexicon: Option<Lexicon>,
+    pub lexicon: Option<Arc<Lexicon>>,
     pub states: Vec<SlotState>,
     pub pictures_on: bool,
     pub storage_on: bool,
@@ -354,7 +355,7 @@ impl<'a> Work<'a> {
         turn_id: i64,
         content: Content,
         passage: String,
-        lexicon: Option<Lexicon>,
+        lexicon: Option<Arc<Lexicon>>,
         states: Vec<SlotState>,
         pictures_on: bool,
         storage_on: bool,
@@ -794,7 +795,7 @@ impl<'a> Work<'a> {
         let before = self.content.clone();
         self.content.blocks[pos] = block;
         if self.lexicon.is_some() {
-            key_vocab::bank_pos_from_list(&mut self.content, self.lexicon.as_ref());
+            key_vocab::bank_pos_from_list(&mut self.content, self.lexicon.as_deref());
         }
         if let Err(r) = self.validated(before, &a.block_id) {
             return r;
@@ -998,7 +999,7 @@ impl<'a> Work<'a> {
                     })
                     .unwrap_or_default();
                 block.vocabulary.push(crate::worksheet::Vocab {
-                    level: self.lexicon.as_ref().and_then(|lex| {
+                    level: self.lexicon.as_deref().and_then(|lex| {
                         crate::vocabulary::word_level(lex, &word.to_lowercase()).level
                     }),
                     context,

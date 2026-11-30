@@ -220,7 +220,7 @@ pub async fn put(
         AppError::bad_request(format!("課綱條目「{code}」不在知識庫裡，不能連結。"))
     })?;
     // The level of a key word is the word list's, never what the client sent.
-    let lexicon = crate::worksheet::vocab::lexicon(&state.db).await?;
+    let lexicon = crate::vocabulary::active(&state).await?;
     for v in &mut content.warmup.vocabulary {
         v.level = lexicon
             .as_ref()

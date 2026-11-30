@@ -645,12 +645,19 @@ async fn vocabulary_import_and_analysis() {
         .await
         .unwrap();
     assert_eq!(n, 0);
+    // The list the hot paths read is kept in memory: none yet, then each import's own.
+    let conserve = || async {
+        let lex = manna_api::vocabulary::active(&app.state).await.unwrap();
+        lex.map(|l| manna_api::vocabulary::word_level(&l, "conserve").level)
+    };
+    assert_eq!(conserve().await, None);
 
     let (s, v) = app
         .post_csv("/api/admin/vocabulary/import", Some(&manager), &csv)
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["inserted"], 14);
+    assert_eq!(conserve().await, Some(Some(6)));
     assert_eq!(v["sha256"], manna_api::auth::sha256_hex(&csv));
     let (_, v) = app
         .post_csv("/api/admin/vocabulary/import", Some(&manager), &csv)
@@ -674,6 +681,7 @@ async fn vocabulary_import_and_analysis() {
     .await
     .unwrap();
     assert_eq!(rows, vec![(1, Some(6), false), (2, Some(5), true)]);
+    assert_eq!(conserve().await, Some(Some(5)));
 
     for (bad, needle) in [
         (

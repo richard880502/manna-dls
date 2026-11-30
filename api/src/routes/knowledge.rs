@@ -207,7 +207,7 @@ pub async fn analyze_vocabulary(
         .ok_or_else(|| {
             AppError::Conflict(match &list_version {
                 Some(v) => format!("找不到詞彙表版本「{v}」，無法分析。"),
-                None => "系統尚未匯入大考中心參考詞彙表，無法分析詞彙級別。".to_string(),
+                None => crate::worksheet::vocab::MSG_NO_LEXICON.to_string(),
             })
         })?;
     let analysis = vocabulary::analyze(&req.text, &lexicon, target as u8, &req.phrases);
