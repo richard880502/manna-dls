@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState, type KeyboardEvent } from "react";
+import { Tabs } from "../components/Tabs";
+import { useCallback, useEffect, useState } from "react";
 import { Navigate, useSearchParams } from "react-router";
 import { MaterialsTab } from "../components/adminLibrary/MaterialsTab";
 import { TemplatesTab } from "../components/adminLibrary/TemplatesTab";
@@ -9,10 +10,10 @@ import { useDocumentTitle } from "../lib/useDocumentTitle";
 
 type Tab = "materials" | "templates";
 
-const TABS: Array<{ key: Tab; label: string }> = [
-  { key: "materials", label: "知識庫教材" },
-  { key: "templates", label: "平台範本" },
-];
+const TABS = [
+  ["materials", "知識庫教材"],
+  ["templates", "平台範本"],
+] as const;
 
 /**
  * 教材與範本管理 (/admin/library): admins seed 平台教材 (past 學測／統測 papers, the curriculum, the
@@ -57,14 +58,6 @@ export function AdminLibraryPage() {
     if (!opened.has(next)) setOpened(new Set([...opened, next]));
   }
 
-  function onKeyDown(e: KeyboardEvent<HTMLButtonElement>) {
-    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-    e.preventDefault();
-    const next = tab === "materials" ? "templates" : "materials";
-    choose(next);
-    document.getElementById(`adlib-tab-${next}`)?.focus();
-  }
-
   return (
     <section aria-labelledby="adlib-heading" className="adlib-page">
       <div className="page-head">
@@ -75,36 +68,27 @@ export function AdminLibraryPage() {
         <p className="quiet-note">請不要上傳學生作業、學生姓名或成績；上傳前請確認這份內容可以提供給所有老師使用（著作權）。</p>
       </div>
 
-      <div className="adlib-tabs" role="tablist" aria-label="教材與範本">
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            id={`adlib-tab-${t.key}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.key}
-            aria-controls={`adlib-panel-${t.key}`}
-            tabIndex={tab === t.key ? 0 : -1}
-            className={tab === t.key ? "is-current" : ""}
-            onClick={() => choose(t.key)}
-            onKeyDown={onKeyDown}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        label="教材與範本"
+        tabs={TABS}
+        current={tab}
+        idPrefix="adlib"
+        className="adlib-tabs"
+        tabClassName=""
+        onChange={choose}
+      />
 
-      {TABS.map((t) => (
+      {TABS.map(([key]) => (
         <div
-          key={t.key}
-          id={`adlib-panel-${t.key}`}
+          key={key}
+          id={`adlib-panel-${key}`}
           role="tabpanel"
-          aria-labelledby={`adlib-tab-${t.key}`}
-          hidden={tab !== t.key}
+          aria-labelledby={`adlib-tab-${key}`}
+          hidden={tab !== key}
           className="adlib-panel"
         >
-          {opened.has(t.key) &&
-            (t.key === "materials" ? (
+          {opened.has(key) &&
+            (key === "materials" ? (
               <MaterialsTab onBusy={onMaterialsBusy} />
             ) : (
               <TemplatesTab onBusy={onTemplatesBusy} />

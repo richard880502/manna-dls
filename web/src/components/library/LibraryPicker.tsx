@@ -11,7 +11,7 @@ import { Cover } from "../community/Cover";
 import type { PickedMaterial } from "../material/MaterialChooser";
 import { MaterialContent } from "../material/MaterialViewer";
 import { MaterialBrowser, SearchField, TemplateBrowser } from "./BrowsePanel";
-import { Tabs } from "./Tabs";
+import { Tabs } from "../Tabs";
 import { useCommunityList } from "../community/useCommunityList";
 import { useSearchText } from "./useBrowse";
 import {
@@ -221,7 +221,7 @@ export function LibraryPicker(props: PickerProps) {
     body = (
       <>
         <Tabs label="教材從哪裡來" tabs={MATERIAL_TABS} current={materialTab} panelId={panelId} onChange={setMaterialTab} />
-        <div id={panelId} role="tabpanel" className="picker-panel" hidden={preview !== null}>
+        <div id={panelId} role="tabpanel" aria-labelledby={`${panelId}-tab-${materialTab}`} className="picker-panel" hidden={preview !== null}>
           <MaterialBrowser
             key={materialTab}
             area={materialTab}
@@ -267,7 +267,7 @@ export function LibraryPicker(props: PickerProps) {
     body = (
       <>
         <Tabs label="範本從哪裡來" tabs={TEMPLATE_TABS} current={templateTab} panelId={panelId} onChange={setTemplateTab} />
-        <div id={panelId} role="tabpanel" className="picker-panel" hidden={preview !== null}>
+        <div id={panelId} role="tabpanel" aria-labelledby={`${panelId}-tab-${templateTab}`} className="picker-panel" hidden={preview !== null}>
           {templateTab === "saved" ? (
             <SavedTemplateBrowser onPick={pick} />
           ) : (

@@ -1,15 +1,11 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import { api, errorMessage } from "../../../api/client";
 import type { WsAudience, WsLevel, WsSheet } from "../../../api/types";
-import { LEVEL_LABEL } from "../../../lib/worksheet";
 import { Dialog } from "../../Dialog";
 import { ErrorText } from "../../common";
 import { SheetPreview } from "../../prep/SheetPreview";
 
-const AUDIENCES: Array<[WsAudience, string]> = [
-  ["student", "學生版"],
-  ["teacher", "教師版"],
-];
+import { SheetViewPicker } from "../SheetViewPicker";
 
 /**
  * 列印樣式預覽: the sheet as the server assembles it (the same projection the exports use), read
@@ -61,39 +57,28 @@ export function PrintPreviewDialog({
       <div className="ws-print-preview" lang="zh-Hant">
         <p className="quiet-note">這是匯出、列印出來的樣子（只能看，要改請回學習單）。</p>
         <div className="ws-tool-row">
-          <div className="ws-seg" role="radiogroup" aria-label="學生版或教師版">
-            {AUDIENCES.map(([a, label]) => (
-              <label key={a}>
-                <input type="radio" name={`${ids}-aud`} checked={audience === a} onChange={() => setAudience(a)} />
-                <span>{label}</span>
-              </label>
-            ))}
-          </div>
-          {levels.length > 1 && (
-            <div className="ws-tabs" role="tablist" aria-label="版本程度">
-              {levels.map((l) => (
-                <button
-                  key={l}
-                  type="button"
-                  role="tab"
-                  aria-selected={l === level}
-                  className={l === level ? "is-current" : ""}
-                  onClick={() => setLevel(l)}
-                >
-                  {LEVEL_LABEL[l]}
-                </button>
-              ))}
-            </div>
+          <SheetViewPicker
+            audience={{ current: audience, onChange: setAudience }}
+            levels={levels}
+            level={level}
+            onLevel={setLevel}
+            panelId={`${ids}-sheet`}
+          />
+        </div>
+        <div
+          id={`${ids}-sheet`}
+          role={levels.length > 1 ? "tabpanel" : undefined}
+          aria-labelledby={levels.length > 1 ? `${ids}-sheet-tab-${level}` : undefined}
+        >
+          <ErrorText message={error} />
+          {!sheet && !error && <p className="quiet-note">載入中…</p>}
+          {sheet && (
+            <SheetPreview
+              sheet={sheet}
+              pictures={{ worksheetId, load: loadImage }}
+            />
           )}
         </div>
-        <ErrorText message={error} />
-        {!sheet && !error && <p className="quiet-note">載入中…</p>}
-        {sheet && (
-          <SheetPreview
-            sheet={sheet}
-            pictures={{ worksheetId, load: loadImage }}
-          />
-        )}
       </div>
     </Dialog>
   );

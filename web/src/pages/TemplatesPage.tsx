@@ -21,7 +21,7 @@ import {
   type TemplateArea,
 } from "../components/library/labels";
 import { PLATFORM_TEMPLATE_DELETE_NOTE, PlatformDeleteDialog } from "../components/library/PlatformDeleteDialog";
-import { Tabs } from "../components/library/Tabs";
+import { Tabs } from "../components/Tabs";
 import { DeleteMaterialDialog } from "../components/material/DeleteMaterialDialog";
 import { MaterialAddForm, titleOf, useMaterialLibrary } from "../components/material/MaterialLibrary";
 import { MaterialViewer } from "../components/material/MaterialViewer";
@@ -310,7 +310,7 @@ function Templates() {
       </div>
 
       <Tabs label="範本從哪裡來" tabs={TABS} current={tab} panelId={`${ids}-panel`} onChange={choose} />
-      <div id={`${ids}-panel`} role="tabpanel" className="library-tabpanel">
+      <div id={`${ids}-panel`} role="tabpanel" aria-labelledby={`${ids}-panel-tab-${tab}`} className="library-tabpanel">
         {tab === "mine" && (
           <div className="library-add">
             <p className="quiet-note">{TEMPLATES_INTRO}</p>

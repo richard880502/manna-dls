@@ -1,9 +1,9 @@
 import { InlineConfirm } from "../InlineConfirm";
+import { SheetViewPicker } from "./SheetViewPicker";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { WsAudience, WsLevel, WsSheet, WsVersionRestored, WsVersionRow } from "../../api/types";
 import { formatDateTime } from "../../lib/labels";
-import { LEVEL_LABEL } from "../../lib/worksheet";
 import { Dialog } from "../Dialog";
 import { ErrorText } from "../common";
 import { SheetPreview } from "../prep/SheetPreview";
@@ -48,11 +48,6 @@ export function versionLabel(row: Pick<WsVersionRow, "cause" | "source" | "versi
       return oldest ? "Manna 產生" : "修改";
   }
 }
-
-const AUDIENCES: Array<[WsAudience, string]> = [
-  ["student", "學生版"],
-  ["teacher", "教師版"],
-];
 
 /** One line of the list: a version, or several consecutive 手動編輯 versions folded together. */
 type Entry = { kind: "row"; row: WsVersionRow } | { kind: "group"; key: number; rows: WsVersionRow[] };
@@ -385,44 +380,28 @@ export function VersionHistoryDialog({
                   </div>
                 )}
                 <div className="ws-tool-row">
-                  <div className="ws-seg" role="radiogroup" aria-label="學生版或教師版">
-                    {AUDIENCES.map(([a, label]) => (
-                      <label key={a}>
-                        <input
-                          type="radio"
-                          name={`${ids}-aud`}
-                          checked={audience === a}
-                          onChange={() => setAudience(a)}
-                        />
-                        <span>{label}</span>
-                      </label>
-                    ))}
-                  </div>
-                  {levels.length > 1 && (
-                    <div className="ws-tabs" role="tablist" aria-label="版本程度">
-                      {levels.map((l) => (
-                        <button
-                          key={l}
-                          type="button"
-                          role="tab"
-                          aria-selected={l === (level ?? sheet?.sheet.level)}
-                          className={l === (level ?? sheet?.sheet.level) ? "is-current" : ""}
-                          onClick={() => setLevel(l)}
-                        >
-                          {LEVEL_LABEL[l]}
-                        </button>
-                      ))}
-                    </div>
+                  <SheetViewPicker
+                    audience={{ current: audience, onChange: setAudience }}
+                    levels={levels}
+                    level={level ?? sheet?.sheet.level}
+                    onLevel={setLevel}
+                    panelId={`${ids}-sheet`}
+                  />
+                </div>
+                <div
+                  id={`${ids}-sheet`}
+                  role={levels.length > 1 ? "tabpanel" : undefined}
+                  aria-labelledby={levels.length > 1 && (level ?? sheet?.sheet.level) ? `${ids}-sheet-tab-${level ?? sheet?.sheet.level}` : undefined}
+                >
+                  <ErrorText message={sheetError} />
+                  {!sheet && !sheetError && <p className="quiet-note">載入這一版…</p>}
+                  {sheet && sheet.no === picked && (
+                    <SheetPreview
+                      sheet={sheet.sheet}
+                      pictures={{ worksheetId, load: loadImage }}
+                    />
                   )}
                 </div>
-                <ErrorText message={sheetError} />
-                {!sheet && !sheetError && <p className="quiet-note">載入這一版…</p>}
-                {sheet && sheet.no === picked && (
-                  <SheetPreview
-                    sheet={sheet.sheet}
-                    pictures={{ worksheetId, load: loadImage }}
-                  />
-                )}
                 {asking ? (
                   <div className="ws-history-ask" role="alert">
                     <p>

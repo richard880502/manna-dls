@@ -1,5 +1,6 @@
 import { InlineConfirm } from "../components/InlineConfirm";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Tabs } from "../components/Tabs";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { api, errorMessage } from "../api/client";
 import type {
@@ -61,6 +62,7 @@ function CoreEditor({ unitId }: { unitId: number }) {
 
   const [focuses, setFocuses] = useState<FocusState[]>([]);
   const focusesRef = useRef<FocusState[]>([]);
+  const focusTabsId = useId();
   const [activeFocusKey, setActiveFocusKey] = useState<string | null>(null);
   const addFocusRef = useRef<HTMLButtonElement>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
@@ -362,20 +364,23 @@ function CoreEditor({ unitId }: { unitId: number }) {
 
       <div className="core-layout">
         <div className="core-main">
-          <div className="focus-tabs" role="tablist" aria-label="學習重點">
-            {focuses.map((f, i) => (
-              <button
-                key={f.key}
-                type="button"
-                role="tab"
-                aria-selected={f.key === activeFocusKey}
-                className={`focus-tab${f.key === activeFocusKey ? " is-selected" : ""}`}
-                onClick={() => setActiveFocusKey(f.key)}
-              >
-                學習重點 {i + 1}
-                {f.big_idea.trim() ? `：${f.big_idea.trim().slice(0, 12)}${f.big_idea.trim().length > 12 ? "…" : ""}` : ""}
-              </button>
-            ))}
+          <div className="focus-tabs">
+            {focuses.length > 0 && (
+              <Tabs
+                label="學習重點"
+                tabs={focuses.map((focus, index) => {
+                  const idea = focus.big_idea.trim();
+                  const summary = idea ? `：${idea.slice(0, 12)}${idea.length > 12 ? "…" : ""}` : "";
+                  return [focus.key, `學習重點 ${index + 1}${summary}`];
+                })}
+                current={activeFocusKey}
+                idPrefix={focusTabsId}
+                className="focus-tab-list"
+                tabClassName="focus-tab"
+                selectedClassName="is-selected"
+                onChange={setActiveFocusKey}
+              />
+            )}
             <button
               type="button"
               ref={addFocusRef}
@@ -393,6 +398,7 @@ function CoreEditor({ unitId }: { unitId: number }) {
 
           {activeFocus && (
             <div
+              id={`${focusTabsId}-panel-${activeFocus.key}`}
               className="panel-card focus-card"
               role="tabpanel"
               aria-label={`學習重點 ${activeFocusIndex + 1} 的八題`}
