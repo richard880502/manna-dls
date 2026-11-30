@@ -231,11 +231,7 @@ pub async fn material_focuses(
     if !ai.enabled() {
         return Ok(Json(AiResult::disabled()));
     }
-    let prompt = prompts::latest(&state.db, prompts::KEY_MATERIAL_FOCUSES)
-        .await?
-        .ok_or_else(|| {
-            AppError::Internal(anyhow::anyhow!("no prompt version for material_focuses"))
-        })?;
+    let prompt = prompts::latest_required(&state.db, prompts::KEY_MATERIAL_FOCUSES).await?;
     let prefs = preferences::latest_answers(&state.db, teacher.id()).await?;
     let track = teacher.track().to_string();
     let class_profile = profile.text.clone();
