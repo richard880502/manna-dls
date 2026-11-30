@@ -1076,31 +1076,53 @@ pub fn decorate(sheet: &mut Sheet, content: &Content, states: &[SlotState]) {
     }
 }
 
-/// The stored pictures a sheet prints, for an export. A picture that cannot be read is left
-/// out (the export prints its box instead).
-pub async fn bank_for(state: &AppState, worksheet_id: i64, sheet: &Sheet) -> AppResult<ImageBank> {
-    let mut bank = ImageBank::new();
-    for img in sheet.blocks.iter().flat_map(|b| &b.images) {
-        let Some(id) = img.image_id else { continue };
-        if bank.contains_key(&id) {
-            continue;
+/// The stored pictures the sheets print, for an export (one bank serves every file of a
+/// bundle): one read of their keys, then each picture once. A picture that cannot be read is
+/// left out (the export prints its box instead).
+pub async fn bank_for<'a>(
+    state: &AppState,
+    worksheet_id: i64,
+    sheets: impl IntoIterator<Item = &'a Sheet>,
+) -> AppResult<ImageBank> {
+    // The size each picture prints at; one without a size cannot be placed, so is not read.
+    let mut sizes: HashMap<i64, (u32, u32)> = HashMap::new();
+    for img in sheets
+        .into_iter()
+        .flat_map(|s| &s.blocks)
+        .flat_map(|b| &b.images)
+    {
+        if let (Some(id), Some(w), Some(h)) = (img.image_id, img.width, img.height) {
+            if w > 0 && h > 0 {
+                sizes.entry(id).or_insert((w as u32, h as u32));
+            }
         }
-        let Some((key, _)) = stored(&state.db, worksheet_id, id).await? else {
-            continue;
-        };
+    }
+    let mut bank = ImageBank::new();
+    if sizes.is_empty() {
+        return Ok(bank);
+    }
+    let ids: Vec<i64> = sizes.keys().copied().collect();
+    let keys: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT id, storage_key FROM worksheet_images
+          WHERE worksheet_id = $1 AND id = ANY($2) AND status = 'done'
+            AND storage_key IS NOT NULL AND sha256 IS NOT NULL",
+    )
+    .bind(worksheet_id)
+    .bind(&ids)
+    .fetch_all(&state.db)
+    .await?;
+    for (id, key) in keys {
         match read_all(state, &key).await {
             Ok(bytes) => {
-                let (w, h) = (img.width.unwrap_or(0), img.height.unwrap_or(0));
-                if w > 0 && h > 0 {
-                    bank.insert(
-                        id,
-                        ExportImage {
-                            bytes,
-                            width: w as u32,
-                            height: h as u32,
-                        },
-                    );
-                }
+                let (width, height) = sizes[&id];
+                bank.insert(
+                    id,
+                    ExportImage {
+                        bytes,
+                        width,
+                        height,
+                    },
+                );
             }
             Err(e) => {
                 tracing::warn!(worksheet_id, image_id = id, error = %e, "a picture could not be read for an export");

@@ -4,6 +4,7 @@
 //! is a 404.
 
 use std::io::{Cursor, Write};
+use std::sync::Arc;
 
 use axum::body::{Body, Bytes};
 use axum::extract::{Multipart, State};
@@ -361,17 +362,23 @@ fn sheet_for(ws: &Worksheet, content: &Content, q: &SheetQuery) -> AppResult<She
     Ok(sheet)
 }
 
-/// The projected sheet with its pictures (or their empty boxes).
-async fn sheet_with_images(
-    state: &AppState,
+/// The projected sheet with the pictures of `slots` (or their empty boxes).
+fn decorated(
     ws: &Worksheet,
     content: &Content,
     q: &SheetQuery,
+    slots: &[images::SlotState],
 ) -> AppResult<Sheet> {
     let mut sheet = sheet_for(ws, content, q)?;
-    let slots = images::states(state, ws.id).await?.slots;
-    images::decorate(&mut sheet, content, &slots);
+    images::decorate(&mut sheet, content, slots);
     Ok(sheet)
+}
+
+/// The pictures of a worksheet for a file. A file prints only the pictures that are done, so
+/// the open rows need no closing first (a dead one shows as still drawing: an empty box either
+/// way).
+async fn export_slots(state: &AppState, worksheet_id: i64) -> AppResult<Vec<images::SlotState>> {
+    Ok(images::current(&state.db, worksheet_id).await?)
 }
 
 /// The sheet of an earlier version: its pictures are the rows it recorded (the current ones for
@@ -400,7 +407,8 @@ pub async fn sheet(
 ) -> AppResult<Json<Sheet>> {
     let ws = store::owned(&state.db, id, teacher.id()).await?;
     let content = store::latest(&state.db, id).await?.content;
-    Ok(Json(sheet_with_images(&state, &ws, &content, &q).await?))
+    let slots = images::states(&state, id).await?.slots;
+    Ok(Json(decorated(&ws, &content, &q, &slots)?))
 }
 
 pub async fn versions(
@@ -425,8 +433,8 @@ pub async fn export(
     if !matches!(format, "docx" | "pdf") {
         return Err(AppError::bad_request("format 需為 docx 或 pdf。"));
     }
-    let sheet = sheet_with_images(&state, &ws, &latest.content, &q).await?;
-    let bank = images::bank_for(&state, id, &sheet).await?;
+    let sheet = decorated(&ws, &latest.content, &q, &export_slots(&state, id).await?)?;
+    let bank = images::bank_for(&state, id, [&sheet]).await?;
     let pictures = sheet.blocks.iter().map(|b| b.images.len()).sum::<usize>();
     let embedded = bank.len();
     let (level, audience) = (sheet.level, sheet.audience);
@@ -440,7 +448,7 @@ pub async fn export(
         Audience::Teacher => format!("_{}", level.label()),
     };
     let pdf = format == "pdf";
-    let (bytes, content_type) = render_export(sheet, bank, pdf).await?;
+    let (bytes, content_type) = render_export(sheet, Arc::new(bank), pdf).await?;
     let name = format!(
         "{}{version}_{}.{format}",
         if ws.filename.trim().is_empty() {
@@ -466,23 +474,37 @@ pub async fn export(
 
 async fn render_export(
     sheet: Sheet,
-    images: export::ImageBank,
+    images: Arc<export::ImageBank>,
     pdf: bool,
 ) -> AppResult<(Vec<u8>, &'static str)> {
-    tokio::task::spawn_blocking(move || {
-        if !pdf {
-            return Ok((export::docx_with_images(&sheet, &images)?, export::DOCX_TYPE));
-        }
-        match export::pdf_with_images(&sheet, &images) {
-            Ok(bytes) => Ok((bytes, export::PDF_TYPE)),
-            Err(ExportError::NoCjkFont) => Err(AppError::Conflict(
-                "這份學習單裡有中文（例如教師備註或字彙的中文提示），但伺服器沒有中文字型，無法做成 PDF。請改用 DOCX，或請管理者安裝中文字型。".to_string(),
-            )),
-            Err(ExportError::Other(e)) => Err(AppError::Internal(e)),
-        }
-    })
-    .await
-    .map_err(|e| AppError::Internal(anyhow::anyhow!(e)))?
+    if pdf {
+        return Ok((
+            render_pdf(sheet, images, MSG_PDF_NO_FONT).await?,
+            export::PDF_TYPE,
+        ));
+    }
+    let bytes = tokio::task::spawn_blocking(move || export::docx_with_images(&sheet, &images))
+        .await
+        .map_err(|e| AppError::Internal(anyhow::anyhow!(e)))??;
+    Ok((bytes, export::DOCX_TYPE))
+}
+
+const MSG_PDF_NO_FONT: &str = "這份學習單裡有中文（例如教師備註或字彙的中文提示），但伺服器沒有中文字型，無法做成 PDF。請改用 DOCX，或請管理者安裝中文字型。";
+
+/// The PDF of a sheet, made off the async threads; `no_font` answers a sheet with Chinese on a
+/// server without a CJK font.
+async fn render_pdf(
+    sheet: Sheet,
+    images: Arc<export::ImageBank>,
+    no_font: &'static str,
+) -> AppResult<Vec<u8>> {
+    tokio::task::spawn_blocking(move || export::pdf_with_images(&sheet, &images))
+        .await
+        .map_err(|e| AppError::Internal(anyhow::anyhow!(e)))?
+        .map_err(|e| match e {
+            ExportError::NoCjkFont => AppError::Conflict(no_font.to_string()),
+            ExportError::Other(e) => AppError::Internal(e),
+        })
 }
 
 fn export_download(name: &str, content_type: &str, bytes: Vec<u8>) -> Response {
@@ -561,6 +583,23 @@ pub async fn export_bundle(
             parts.push(part);
         }
     }
+    // Each audience is projected once, and every file prints from one bank of pictures.
+    let slots = export_slots(&state, id).await?;
+    let mut sheets: Vec<(&str, Sheet)> = Vec::new();
+    for part in &parts {
+        let Some((audience, _)) = part.split_once('-') else {
+            continue;
+        };
+        if !sheets.iter().any(|(a, _)| *a == audience) {
+            let q = SheetQuery {
+                level: q.level.clone(),
+                audience: Some(audience.to_string()),
+                format: None,
+            };
+            sheets.push((audience, decorated(&ws, &latest.content, &q, &slots)?));
+        }
+    }
+    let bank = Arc::new(images::bank_for(&state, id, sheets.iter().map(|(_, s)| s)).await?);
     let mut files = Vec::with_capacity(parts.len());
     for part in &parts {
         if *part == "activity" {
@@ -575,20 +614,13 @@ pub async fn export_bundle(
             continue;
         }
         let (audience, format) = part.split_once('-').expect("validated export part");
-        let sheet = sheet_with_images(
-            &state,
-            &ws,
-            &latest.content,
-            &SheetQuery {
-                level: q.level.clone(),
-                audience: Some(audience.to_string()),
-                format: None,
-            },
-        )
-        .await?;
-        let bank = images::bank_for(&state, id, &sheet).await?;
+        let (_, sheet) = sheets
+            .iter()
+            .find(|(a, _)| *a == audience)
+            .expect("projected above");
         let name = format!("{}.{format}", sheet.audience.label());
-        let (bytes, content_type) = render_export(sheet, bank, format == "pdf").await?;
+        let (bytes, content_type) =
+            render_export(sheet.clone(), bank.clone(), format == "pdf").await?;
         files.push((name, content_type, bytes));
     }
     let (name, content_type, bytes) = if files.len() == 1 {
@@ -652,18 +684,14 @@ pub async fn thumbnail(
     let key = thumbnail::cache_key(id, latest.version_no, &fingerprint);
     let bytes = thumbnail::get_or_render(&state, &key, || async {
         let q = SheetQuery::default();
-        let sheet = sheet_with_images(&state, &ws, &latest.content, &q).await?;
-        let bank = images::bank_for(&state, id, &sheet).await?;
-        let made = tokio::task::spawn_blocking(move || export::pdf_with_images(&sheet, &bank))
-            .await
-            .map_err(|e| AppError::Internal(anyhow::anyhow!(e)))?;
-        match made {
-            Ok(bytes) => Ok(bytes),
-            Err(ExportError::NoCjkFont) => Err(AppError::Conflict(
-                "這份學習單裡有中文，但伺服器沒有中文字型，做不出預覽圖。".to_string(),
-            )),
-            Err(ExportError::Other(e)) => Err(AppError::Internal(e)),
-        }
+        let sheet = decorated(&ws, &latest.content, &q, &export_slots(&state, id).await?)?;
+        let bank = images::bank_for(&state, id, [&sheet]).await?;
+        render_pdf(
+            sheet,
+            Arc::new(bank),
+            "這份學習單裡有中文，但伺服器沒有中文字型，做不出預覽圖。",
+        )
+        .await
     })
     .await?;
     response
