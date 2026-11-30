@@ -1167,7 +1167,7 @@ async fn page_of(
     let passage = match passage {
         Some(p) => p,
         None => match run::material(db, session).await? {
-            Some(m) => run::passage(&m),
+            Some(m) => m.marked(),
             None => "（教材已經刪除，只看產出本身。）".to_string(),
         },
     };

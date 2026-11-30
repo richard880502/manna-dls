@@ -27,7 +27,7 @@ use serde_json::{json, Value};
 use crate::prompts::{has_placeholder, PromptVersion};
 use crate::sop::ObjectiveType;
 use crate::text::clean_markup;
-use crate::text::{contains_cjk, one_line, NONE};
+use crate::text::{contains_cjk, lines_or, one_line, NONE};
 use crate::worksheet::template::{enum_of, obj, s_max};
 use crate::worksheet::{Objective, Origin, Settings};
 
@@ -86,6 +86,23 @@ fn objective_line(o: &Objective) -> String {
         _ if text == en => text.to_string(),
         _ => format!("{text}（{en}）"),
     }
+}
+
+/// A worksheet's objectives as the prompts see them (the questions serve them): one
+/// `- kind：text｜student line` per objective, 「（沒有）」 when none has any text.
+pub fn summary_lines(objectives: &[Objective]) -> String {
+    let lines: Vec<String> = objectives
+        .iter()
+        .filter_map(|o| {
+            let both = [o.text.trim(), o.student_facing_en.trim()]
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join("｜");
+            (!both.is_empty()).then(|| format!("- {}：{both}", o.kind.label()))
+        })
+        .collect();
+    lines_or(lines, NONE)
 }
 
 impl TeacherObjectives {

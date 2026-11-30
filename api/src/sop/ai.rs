@@ -867,20 +867,6 @@ fn not_shown<T: Serialize>(outcome: Outcome<T>, context: Vec<AiContextItem>) -> 
     )
 }
 
-fn material_label(material: &Material) -> String {
-    // Never the text itself: this label is stored with the job result.
-    let name = if material.title.trim().is_empty() {
-        "未命名教材".to_string()
-    } else {
-        material.title.trim().to_string()
-    };
-    format!(
-        "{name}（{} 段，{} 字）",
-        material.paragraphs.len(),
-        material.word_count
-    )
-}
-
 fn nos(list: &[i32]) -> String {
     list.iter()
         .map(|n| format!("[P{n}]"))
@@ -953,7 +939,7 @@ async fn run_analysis(
     };
     let mut context = ContextList::default();
     context
-        .add("教材", &material_label(&input.material))
+        .add("教材", &input.material.label())
         .add(&input.profile.context_label(), &class_profile);
     let context = context.into_vec();
     let fake_paragraphs: Vec<Value> = paragraphs
@@ -1283,21 +1269,6 @@ fn teacher_objectives(version: &Version, today: &str) -> String {
     lines.join("\n")
 }
 
-fn format_curriculum(items: &[CurriculumItem]) -> String {
-    items
-        .iter()
-        .map(|i| {
-            format!(
-                "{}｜{}｜{}",
-                i.item_code,
-                i.title,
-                clip_chars(&i.content, 600)
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 fn objective_sources(out: &ObjectivesSuggestion) -> Vec<Source> {
     let mut seen = std::collections::HashSet::new();
     out.objectives
@@ -1420,7 +1391,7 @@ async fn run_objectives(
             if items.is_empty() {
                 "（知識庫目前沒有適用的課綱條目；所有目標請填 unlinked）".to_string()
             } else {
-                format_curriculum(&items)
+                curriculum::prompt_lines(&items, 600, "")
             },
         ),
     ]);
@@ -1476,7 +1447,7 @@ async fn run_objectives(
     };
     let mut context = ContextList::default();
     context
-        .add("教材", &material_label(&input.material))
+        .add("教材", &input.material.label())
         .add(&input.profile.context_label(), &class_profile)
         .add("你已經寫的目標", &own)
         .add("你的教材分析", &analysis)

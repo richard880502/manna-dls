@@ -165,20 +165,8 @@ fn trace(input: &JobInput, extra: Value) -> Value {
 
 fn base_context(input: &JobInput) -> ContextList {
     let mut context = ContextList::default();
-    let name = if input.material.title.trim().is_empty() {
-        "未命名教材".to_string()
-    } else {
-        input.material.title.trim().to_string()
-    };
     context
-        .add(
-            "教材",
-            &format!(
-                "{name}（{} 段，{} 字）",
-                input.material.paragraphs.len(),
-                input.material.word_count
-            ),
-        )
+        .add("教材", &input.material.label())
         .add(&input.profile.context_label(), &input.profile.text);
     context
 }

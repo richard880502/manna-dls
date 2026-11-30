@@ -241,6 +241,25 @@ impl Material {
             .join("\n\n")
     }
 
+    /// The title the prompts and the teacher see: 「未命名教材」 when there is none.
+    pub fn display_title(&self) -> String {
+        if self.title.trim().is_empty() {
+            "未命名教材".to_string()
+        } else {
+            self.title.trim().to_string()
+        }
+    }
+
+    /// `[第 n 段] text` paragraphs, every one of them however many there are.
+    pub fn marked(&self) -> String {
+        self.paragraphs
+            .iter()
+            .enumerate()
+            .map(|(i, p)| format!("[第 {} 段] {}", i + 1, p.text))
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    }
+
     /// `[P1] text` lines, the form the prompts refer to.
     pub fn numbered(&self) -> String {
         self.paragraphs

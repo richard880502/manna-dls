@@ -12,9 +12,30 @@ use sqlx::PgPool;
 
 use crate::embedding::Embedder;
 use crate::retrieval::{self, CurriculumFilter, KbItem, Trace};
+use crate::text::clip_chars;
 
 /// A curriculum item as the knowledge base stores it.
 pub type CurriculumItem = KbItem;
+
+/// `code｜title｜content` lines for a prompt, each content cut at `clip` characters; `empty` when
+/// there are no items.
+pub fn prompt_lines(items: &[CurriculumItem], clip: usize, empty: &str) -> String {
+    if items.is_empty() {
+        return empty.to_string();
+    }
+    items
+        .iter()
+        .map(|i| {
+            format!(
+                "{}｜{}｜{}",
+                i.item_code,
+                i.title,
+                clip_chars(&i.content, clip)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
 
 /// More than any track has: "all of them".
 const ALL: usize = 100_000;

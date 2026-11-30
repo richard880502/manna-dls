@@ -40,14 +40,14 @@ use crate::ai::pipeline::{AiContextItem, ContextList};
 use crate::application::ai::set_final;
 use crate::application::generation::{self, Attempted, CallFailure, Checked, MSG_DISABLED};
 use crate::checks::{self as base_checks, CheckResult};
-use crate::curriculum::{self, CurriculumItem};
+use crate::curriculum;
 use crate::error::AppResult;
 use crate::progress::{self, Step, Tracker};
 use crate::prompts;
 use crate::retrieval;
 use crate::sop::ObjectiveType;
 use crate::teaching_context::track_label;
-use crate::text::{clip_chars, or_blank};
+use crate::text::{clip_chars, or_blank, or_none};
 use crate::worksheet::Material;
 use crate::AppState;
 
@@ -167,42 +167,6 @@ fn status_of(f: &CallFailure) -> &'static str {
 }
 
 // ---------------------------------------------------------------- context
-
-fn format_curriculum(items: &[CurriculumItem]) -> String {
-    if items.is_empty() {
-        return "（知識庫目前沒有適用的課綱條目）".to_string();
-    }
-    items
-        .iter()
-        .map(|i| {
-            format!(
-                "{}｜{}｜{}",
-                i.item_code,
-                i.title,
-                clip_chars(&i.content, 300)
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// Every paragraph as `[第 n 段]`: none is left out, however many there are.
-fn passage(m: &Material) -> String {
-    m.paragraphs
-        .iter()
-        .enumerate()
-        .map(|(i, p)| format!("[第 {} 段] {}", i + 1, p.text))
-        .collect::<Vec<_>>()
-        .join("\n\n")
-}
-
-fn material_title(m: &Material) -> String {
-    if m.title.trim().is_empty() {
-        "未命名教材".to_string()
-    } else {
-        m.title.trim().to_string()
-    }
-}
 
 /// The 語言目標 kinds of the teacher's latest drafts, newest first: the kind each one put first.
 async fn recent_categories(db: &sqlx::PgPool, teacher_id: i64) -> sqlx::Result<Vec<String>> {
@@ -692,25 +656,21 @@ async fn drafted(
         ("purpose", purpose(&input.kind).to_string()),
         ("school_track", track_label(&input.track).to_string()),
         ("class_profile", or_blank(&profile.text)),
-        (
-            "teacher_request",
-            if input.request.trim().is_empty() {
-                crate::text::NONE.to_string()
-            } else {
-                input.request.trim().to_string()
-            },
-        ),
+        ("teacher_request", or_none(&input.request)),
         ("recent_categories", recent_text(&recent)),
         ("variety_note", variety_note(strategy_first)),
         ("avoid_note", avoid_note),
         ("stage_note", stage_note(input.stage, &input.content)),
-        ("curriculum_items", format_curriculum(&items)),
-        ("material_title", material_title(&input.material)),
+        (
+            "curriculum_items",
+            curriculum::prompt_lines(&items, 300, "（知識庫目前沒有適用的課綱條目）"),
+        ),
+        ("material_title", input.material.display_title()),
         (
             "paragraph_count",
             input.material.paragraphs.len().to_string(),
         ),
-        ("passage_numbered", passage(&input.material)),
+        ("passage_numbered", input.material.marked()),
     ]);
     let ctx = Ctx {
         input: &input,
