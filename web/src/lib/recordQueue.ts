@@ -1,3 +1,4 @@
+import { QUEUE_PREFIX, readJson, writeJson, writeStored } from "./storage";
 // Offline-first bookmark queue (docs/API.md「Phase 1.2」, spec §4.3 / §7.1).
 //
 // Every tap / undo / edit / delete is written to the device first as an operation with its own
@@ -16,7 +17,6 @@ export const RETRY_DELAYS_MS: readonly number[] = [5_000, 10_000, 30_000, 60_000
 /** Server limit is 500 per request. */
 export const MAX_BATCH = 200;
 
-const QUEUE_PREFIX = "manna_dls_record_queue:";
 
 // ---------------------------------------------------------------- ids, device type
 
@@ -136,28 +136,18 @@ function isOp(value: unknown): value is RecordOp {
   return typeof op.op_id === "string" && typeof op.device_event_id === "string" && typeof op.kind === "string";
 }
 
-/** Pending ops for a scope. localStorage may throw (private mode, blocked storage): memory copy then. */
+/** Pending ops prefer the in-memory copy if a previous browser write failed. */
 export function loadQueue(scope: string): RecordOp[] {
   const key = QUEUE_PREFIX + scope;
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (raw === null) return memoryQueues.get(key) ?? [];
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter(isOp) : [];
-  } catch {
-    return memoryQueues.get(key) ?? [];
-  }
+  const parsed = memoryQueues.get(key) ?? readJson(key);
+  return Array.isArray(parsed) ? parsed.filter(isOp) : [];
 }
 
 export function saveQueue(scope: string, ops: readonly RecordOp[]): void {
   const key = QUEUE_PREFIX + scope;
-  try {
-    if (ops.length === 0) window.localStorage.removeItem(key);
-    else window.localStorage.setItem(key, JSON.stringify(ops));
-    memoryQueues.delete(key);
-  } catch {
-    memoryQueues.set(key, [...ops]);
-  }
+  const written = ops.length === 0 ? writeStored(key, null) : writeJson(key, ops);
+  if (written) memoryQueues.delete(key);
+  else memoryQueues.set(key, [...ops]);
 }
 
 // ---------------------------------------------------------------- sync engine

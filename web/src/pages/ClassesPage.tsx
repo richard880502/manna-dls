@@ -1,3 +1,4 @@
+import { FIRST_CLASS_SKIPPED_KEY, readFlag, writeStored } from "../lib/storage";
 import { useLoad } from "../lib/useLoad";
 import { useCallback, useRef, useState, type MouseEvent } from "react";
 import { Link, useNavigate } from "react-router";
@@ -13,16 +14,11 @@ import { formatDate, formatShortDate } from "../lib/labels";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { MetaList } from "../components/MetaList";
 
-const FIRST_CLASS_SKIPPED_KEY = "manna.firstClassSkipped";
 /** 「上完還沒補寫」 shows the latest few; the rest are on the records page. */
 const UNREVIEWED_SHOWN = 5;
 
 function loadSkipped(): boolean {
-  try {
-    return window.sessionStorage.getItem(FIRST_CLASS_SKIPPED_KEY) === "1";
-  } catch {
-    return false;
-  }
+  return readFlag(FIRST_CLASS_SKIPPED_KEY, "session") === true;
 }
 
 /** One class as a ruled row: its name, a quiet meta line, and what is next for it. */
@@ -126,11 +122,7 @@ export function ClassesPage() {
 
   function skip() {
     setSkipped(true);
-    try {
-      window.sessionStorage.setItem(FIRST_CLASS_SKIPPED_KEY, "1");
-    } catch {
-      // only remembered for this page view
-    }
+    writeStored(FIRST_CLASS_SKIPPED_KEY, "1", "session");
   }
 
   async function create(body: CreateClassRequest): Promise<string | null> {

@@ -1,3 +1,4 @@
+import { DRAFT_PREFIX, ORIGIN_PREFIX, readJson, writeJson } from "./storage";
 // 長課文與「回上一步」: the words and small rules shared by the home page, the conversation page
 // and the worksheet page when a material is long or generation fails because of it.
 import type { PrepSession } from "../api/types";
@@ -156,26 +157,6 @@ export const emptyHomeDraft = (): HomeDraft => ({
   longOk: null,
 });
 
-const DRAFT_PREFIX = "manna:home-draft:";
-const ORIGIN_PREFIX = "manna:prep-origin:";
-
-function read(key: string): unknown {
-  try {
-    const raw = window.sessionStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as unknown) : null;
-  } catch {
-    return null;
-  }
-}
-
-function write(key: string, value: unknown) {
-  try {
-    window.sessionStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Private windows and full storage: the draft just is not kept; the page still works.
-  }
-}
-
 /** A stored value is taken only when it looks like a draft (anything else reads as no draft). */
 function asDraft(value: unknown): HomeDraft | null {
   if (!value || typeof value !== "object") return null;
@@ -189,12 +170,12 @@ function asDraft(value: unknown): HomeDraft | null {
 }
 
 /** The draft of one history entry (`location.key`): Back to the home page finds it again. */
-export const saveHomeDraft = (locationKey: string, draft: HomeDraft) => write(DRAFT_PREFIX + locationKey, draft);
-export const loadHomeDraft = (locationKey: string): HomeDraft | null => asDraft(read(DRAFT_PREFIX + locationKey));
+export const saveHomeDraft = (locationKey: string, draft: HomeDraft) => writeJson(DRAFT_PREFIX + locationKey, draft, "session");
+export const loadHomeDraft = (locationKey: string): HomeDraft | null => asDraft(readJson(DRAFT_PREFIX + locationKey, "session"));
 
 /** What the home page held when it made this session: 回上一步 on the conversation page restores it. */
-export const rememberOrigin = (sessionId: number, draft: HomeDraft) => write(ORIGIN_PREFIX + sessionId, draft);
-export const loadOrigin = (sessionId: number): HomeDraft | null => asDraft(read(ORIGIN_PREFIX + sessionId));
+export const rememberOrigin = (sessionId: number, draft: HomeDraft) => writeJson(ORIGIN_PREFIX + sessionId, draft, "session");
+export const loadOrigin = (sessionId: number): HomeDraft | null => asDraft(readJson(ORIGIN_PREFIX + sessionId, "session"));
 
 /**
  * The home box as far as a conversation still tells it, for 回上一步 when the box's own draft is

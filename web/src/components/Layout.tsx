@@ -1,6 +1,7 @@
+import { useMediaQuery } from "../lib/useMediaQuery";
 import { useRecentSessions } from "./prep/useRecentSessions";
 import type { PrepSessionSummary } from "../api/types";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, Outlet, useLocation, useOutletContext } from "react-router";
 import { useApp } from "../context/AppContext";
@@ -34,21 +35,6 @@ const PREP_SESSION_PATH = /^\/prep\/\d+\/?$/;
 /** The sidebar's default on the prep page of a laptop-sized window; her own stored choice always wins over it. */
 export function autoCollapsesSidebar(pathname: string, compact: boolean): boolean {
   return compact && PREP_SESSION_PATH.test(pathname);
-}
-
-function subscribeCompact(onChange: () => void): () => void {
-  if (typeof window.matchMedia !== "function") return () => {};
-  const query = window.matchMedia(COMPACT_QUERY);
-  query.addEventListener?.("change", onChange);
-  return () => query.removeEventListener?.("change", onChange);
-}
-
-function isCompact(): boolean {
-  try {
-    return typeof window.matchMedia === "function" && window.matchMedia(COMPACT_QUERY).matches;
-  } catch {
-    return false;
-  }
 }
 
 interface ShellContext {
@@ -120,7 +106,7 @@ export function Layout() {
   // Her own choice (stored): null until she has used the toggle. The automatic fold on the prep page is
   // derived at render (no flash, nothing stored), so it never turns into her preference.
   const [preference, setPreference] = useState(loadSidebarPreference);
-  const compact = useSyncExternalStore(subscribeCompact, isCompact, () => false);
+  const compact = useMediaQuery(COMPACT_QUERY);
   const collapsed = preference ?? autoCollapsesSidebar(pathname, compact);
   // The drawer belongs to the location it was opened at: any navigation closes it.
   const [drawerAt, setDrawerAt] = useState<string | null>(null);

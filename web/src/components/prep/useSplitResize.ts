@@ -1,8 +1,8 @@
+import { SPLIT_KEY, readStored, writeStored } from "../../lib/storage";
 // 學習單（左）與對話（右）並排時，中間可拖動的分隔線：記住左邊學習單佔容器寬度的百分比。
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 export const DEFAULT_SHARE = 60; // the worksheet on the left, 3:2
-export const SPLIT_KEY = "manna.prepSplitSheetShare";
 // The panes pad 1.5rem per side (not the 2.5rem page gutter), so 22rem leaves ~19rem of conversation: the
 // composer, the goals table and the cards still fit. 24rem would leave only ~13pt of drag at 1100px.
 export const MIN_CHAT_REM = 22;
@@ -35,27 +35,15 @@ export const FOLDED_COLUMNS = "minmax(0, 1fr) 0 2.75rem";
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
-function readStored(): number {
-  try {
-    const n = parseFloat(window.localStorage.getItem(SPLIT_KEY) ?? "");
-    return Number.isFinite(n) ? n : DEFAULT_SHARE;
-  } catch {
-    return DEFAULT_SHARE;
-  }
-}
-
-function writeStored(share: number) {
-  try {
-    window.localStorage.setItem(SPLIT_KEY, String(share));
-  } catch {
-    /* storage unavailable: the split just isn't remembered */
-  }
+function readSplit(): number {
+  const share = parseFloat(readStored(SPLIT_KEY) ?? "");
+  return Number.isFinite(share) ? share : DEFAULT_SHARE;
 }
 
 /** Attach `containerRef` to the split container (it may mount late, once the page has loaded). */
 export function useSplitResize() {
   const [container, containerRef] = useState<HTMLDivElement | null>(null);
-  const [wanted, setWanted] = useState(readStored);
+  const [wanted, setWanted] = useState(readSplit);
   const [bounds, setBounds] = useState(() => boundsFor(0));
   const [dragging, setDragging] = useState(false);
 
@@ -82,7 +70,7 @@ export function useSplitResize() {
 
   const commit = useCallback((next: number) => {
     setWanted(next);
-    writeStored(next);
+    writeStored(SPLIT_KEY, String(next));
   }, []);
   const reset = () => commit(DEFAULT_SHARE);
 

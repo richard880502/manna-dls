@@ -1,3 +1,4 @@
+import { useBlobUrl } from "../../lib/useBlobUrl";
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { PictureOutcome, PrepImage } from "../../api/types";
@@ -256,24 +257,7 @@ export function AttachedThumbs({ attach }: { attach: ImageAttach }) {
 
 /** An attached picture as an object URL (fetched with the teacher's token). */
 export function usePrepImage(sessionId: number, imageId: number) {
-  const [loaded, setLoaded] = useState<{ id: number; url: string | null } | null>(null);
-  useEffect(() => {
-    let alive = true;
-    let made: string | null = null;
-    api
-      .prepImage(sessionId, imageId)
-      .then((blob) => {
-        if (!alive) return;
-        made = URL.createObjectURL(blob);
-        setLoaded({ id: imageId, url: made });
-      })
-      .catch(() => alive && setLoaded({ id: imageId, url: null }));
-    return () => {
-      alive = false;
-      release(made);
-    };
-  }, [sessionId, imageId]);
-  return loaded !== null && loaded.id === imageId ? loaded.url : null;
+  return useBlobUrl(`${sessionId}:${imageId}`, () => api.prepImage(sessionId, imageId)).url;
 }
 
 /** A larger view of one picture. */

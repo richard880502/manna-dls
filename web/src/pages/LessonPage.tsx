@@ -1,3 +1,4 @@
+import { readStored, stageStorageKey, writeStored } from "../lib/storage";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, errorMessage } from "../api/client";
@@ -19,15 +20,9 @@ import { startOrResumeRun } from "../lib/runs";
 import { STAGES, stageName, type StageKey } from "../lib/sop";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 
-const stageStorageKey = (lessonId: number) => `manna.lesson.${lessonId}.stage`;
-
 function readStoredStage(lessonId: number): StageKey | null {
-  try {
-    const step = Number(window.sessionStorage.getItem(stageStorageKey(lessonId)));
-    return STAGES.some((s) => s.step === step) ? (step as StageKey) : null;
-  } catch {
-    return null;
-  }
+  const step = Number(readStored(stageStorageKey(lessonId), "session"));
+  return STAGES.some((s) => s.step === step) ? (step as StageKey) : null;
 }
 
 /**
@@ -112,11 +107,7 @@ function LessonWorkspace({ lessonId }: { lessonId: number }) {
       movedStage.current = true;
       setChosenStage(next);
       if (next === 1) setViewerOpen(false);
-      try {
-        window.sessionStorage.setItem(stageStorageKey(lessonId), String(next));
-      } catch {
-        // private mode: the page just opens on step 1 next time
-      }
+      writeStored(stageStorageKey(lessonId), String(next), "session");
     },
     [lessonId, flushSop],
   );
