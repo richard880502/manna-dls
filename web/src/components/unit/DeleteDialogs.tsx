@@ -1,11 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { api, errorMessage } from "../../api/client";
+import { api } from "../../api/client";
 import type { Lesson, LessonDeletePreview, Unit, UnitDeletePreview } from "../../api/types";
-import { ErrorText, Loading } from "../common";
-import { Dialog } from "../Dialog";
-
-/** Said under what goes: there is no undo for the teacher (the research record keeps the rows). */
-export const DELETE_FINAL = "刪除後無法復原。";
+import { ConfirmDeleteDialog } from "../ConfirmDeleteDialog";
 
 /**
  * What deleting a unit takes with it, one item a line: its lessons, the worksheets linked to them,
@@ -30,77 +25,6 @@ export function lessonDeleteItems(preview: LessonDeletePreview): string[] {
 
 /** 「高一 3 班、高一 7 班」 */
 const classNames = (unit: Pick<Unit, "classes">) => unit.classes.map((c) => c.name).join("、");
-
-/**
- * The one confirmation both deletes use (`role="alertdialog"`): what goes is read first and said
- * in full; the delete button waits for it (a failed read still allows it, with the general line).
- */
-function ConfirmDelete<P>({
-  title,
-  confirmLabel,
-  loadPreview,
-  describe,
-  fallback,
-  remove,
-  returnFocus,
-  onClose,
-}: {
-  title: string;
-  confirmLabel: string;
-  loadPreview: () => Promise<P>;
-  describe: (preview: P) => ReactNode;
-  /** Said when the preview could not be read. */
-  fallback: string;
-  remove: () => Promise<void>;
-  returnFocus: () => HTMLElement | null;
-  onClose: () => void;
-}) {
-  const [preview, setPreview] = useState<P | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    loadPreview()
-      .then((p) => alive && setPreview(p))
-      .catch(() => alive && setLoadFailed(true));
-    return () => {
-      alive = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per opened dialog (the loader is a new closure each render)
-  }, []);
-
-  async function onConfirm() {
-    setBusy(true);
-    setError(null);
-    try {
-      await remove();
-    } catch (err) {
-      setError(errorMessage(err));
-      setBusy(false);
-    }
-  }
-
-  const ready = preview !== null || loadFailed;
-  return (
-    <Dialog title={title} role="alertdialog" returnFocus={returnFocus} onClose={onClose} busy={busy}>
-      <div className="material-delete library-delete">
-        {preview !== null ? describe(preview) : loadFailed ? <p>{fallback}</p> : <Loading />}
-        <p>{DELETE_FINAL}</p>
-        <div className="button-row">
-          <button type="button" className="danger-button" disabled={!ready || busy} onClick={() => void onConfirm()}>
-            {busy ? "刪除中…" : confirmLabel}
-          </button>
-          <button type="button" className="text-link is-plain" disabled={busy} onClick={onClose}>
-            取消
-          </button>
-        </div>
-        <ErrorText message={error} />
-      </div>
-    </Dialog>
-  );
-}
 
 function GoesWith({ items, none }: { items: string[]; none: string }) {
   if (items.length === 0) return <p>{none}</p>;
@@ -133,17 +57,21 @@ export function DeleteUnitDialog({
 }) {
   const classes = classNames(unit);
   return (
-    <ConfirmDelete<UnitDeletePreview>
+    <ConfirmDeleteDialog<UnitDeletePreview>
       title={`刪除單元「${unit.title}」？`}
       confirmLabel="刪除單元"
-      loadPreview={() => api.unitDeletePreview(unit.id)}
-      describe={(preview) => (
-        <>
-          <GoesWith items={unitDeleteItems(unit, preview)} none="這個單元還沒有課例、學習單或單元想法。" />
-          {classes && <p>也會從{classes}移除。</p>}
-        </>
-      )}
-      fallback={`單元底下的課例、連到這些課例的學習單和單元想法都會一起刪除${classes ? `，也會從${classes}移除` : ""}。`}
+      className="material-delete library-delete"
+      preview={{
+        key: unit.id,
+        load: () => api.unitDeletePreview(unit.id),
+        describe: (preview) => (
+          <>
+            <GoesWith items={unitDeleteItems(unit, preview)} none="這個單元還沒有課例、學習單或單元想法。" />
+            {classes && <p>也會從{classes}移除。</p>}
+          </>
+        ),
+      }}
+      note={`單元底下的課例、連到這些課例的學習單和單元想法都會一起刪除${classes ? `，也會從${classes}移除` : ""}。`}
       remove={async () => {
         await api.deleteUnit(unit.id);
         onDeleted();
@@ -167,14 +95,18 @@ export function DeleteLessonDialog({
   onClose: () => void;
 }) {
   return (
-    <ConfirmDelete<LessonDeletePreview>
+    <ConfirmDeleteDialog<LessonDeletePreview>
       title={`刪除課例「${lesson.title}」？`}
       confirmLabel="刪除課例"
-      loadPreview={() => api.lessonDeletePreview(lesson.id)}
-      describe={(preview) => (
-        <GoesWith items={lessonDeleteItems(preview)} none="這節課例還沒有學習單或上課紀錄。" />
-      )}
-      fallback="連到這節課例的學習單會一起刪除。"
+      className="material-delete library-delete"
+      preview={{
+        key: lesson.id,
+        load: () => api.lessonDeletePreview(lesson.id),
+        describe: (preview) => (
+          <GoesWith items={lessonDeleteItems(preview)} none="這節課例還沒有學習單或上課紀錄。" />
+        ),
+      }}
+      note="連到這節課例的學習單會一起刪除。"
       remove={async () => {
         await api.deleteLesson(lesson.id);
         onDeleted();

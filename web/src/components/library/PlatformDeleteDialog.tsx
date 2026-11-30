@@ -1,7 +1,4 @@
-import { useState } from "react";
-import { errorMessage } from "../../api/client";
-import { ErrorText } from "../common";
-import { Dialog } from "../Dialog";
+import { ConfirmDeleteDialog } from "../ConfirmDeleteDialog";
 
 /** What deleting a platform material does (教材與範本管理 and the 平台教材 cards say the same). */
 export const PLATFORM_MATERIAL_DELETE_NOTE =
@@ -30,36 +27,16 @@ export function PlatformDeleteDialog({
   onDone: () => void;
   onClose: () => void;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function onConfirm() {
-    setBusy(true);
-    setError(null);
-    try {
-      await remove();
-      onDone();
-    } catch (err) {
-      setError(errorMessage(err));
-      setBusy(false);
-    }
-  }
-
   return (
-    <Dialog title={`永久刪除「${title}」？`} role="alertdialog" returnFocus={returnFocus} onClose={onClose} busy={busy}>
-      <div className="material-delete">
-        <p>{note}</p>
-        <p>刪除後無法復原。</p>
-        <div className="button-row">
-          <button type="button" className="danger-button" disabled={busy} onClick={() => void onConfirm()}>
-            {busy ? "刪除中…" : "永久刪除"}
-          </button>
-          <button type="button" className="text-link is-plain" disabled={busy} onClick={onClose}>
-            取消
-          </button>
-        </div>
-        <ErrorText message={error} />
-      </div>
-    </Dialog>
+    <ConfirmDeleteDialog
+      title={`永久刪除「${title}」？`}
+      note={note}
+      returnFocus={returnFocus}
+      onClose={onClose}
+      remove={async () => {
+        await remove();
+        onDone();
+      }}
+    />
   );
 }

@@ -7,7 +7,7 @@ import { ErrorText, Loading } from "../components/common";
 import { Dialog, useDialogGuard } from "../components/Dialog";
 import { MoreMenu } from "../components/library/Cards";
 import { DeleteUnitDialog } from "../components/unit/DeleteDialogs";
-import { RenameDialog } from "../components/unit/RenameDialog";
+import { RenameDialog } from "../components/RenameDialog";
 import { useApp } from "../context/AppContext";
 import { usedByText } from "../lib/classes";
 import { UNIT_IDEAS_STATUS } from "../lib/labels";
