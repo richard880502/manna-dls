@@ -1,7 +1,7 @@
 // 教材與註記 (docs/API.md Phase 2.2): 我的教材 (/materials; cards since the library contract: upload
 // with the privacy warning, rename and delete with a confirmation), the material viewer with teacher
 // annotations, and the viewer as a resizable, collapsible pane for the worksheet generator.
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { Material, MaterialAnnotation, MaterialDetail, MaterialLibrary } from "../api/types";
@@ -288,9 +288,26 @@ describe("我的教材 (the material library page)", () => {
     const dialog = within(screen.getByRole("dialog", { name: "教材改名" }));
     const input = dialog.getByRole("textbox", { name: "教材標題" });
     expect(input).toHaveFocus();
-    await user.clear(input);
-    await user.type(input, "L3 The Umbrella Stand");
+    expect(input).toHaveAttribute("maxlength", "200");
     await user.click(dialog.getByRole("button", { name: "儲存標題" }));
+    expect(api.callsTo("PUT", "/api/materials/5")).toHaveLength(0);
+
+    await user.click(section.getByRole("button", { name: "更多動作「The Umbrella Stand」" }));
+    await user.click(screen.getByRole("button", { name: "改名" }));
+    const reopened = within(screen.getByRole("dialog", { name: "教材改名" }));
+    const newInput = reopened.getByRole("textbox", { name: "教材標題" });
+    await user.clear(newInput);
+    await user.type(newInput, "   ");
+    await user.click(reopened.getByRole("button", { name: "儲存標題" }));
+    expect(reopened.getByText("請輸入教材標題。")).toBeInTheDocument();
+    expect(api.callsTo("PUT", "/api/materials/5")).toHaveLength(0);
+    await user.clear(newInput);
+    await user.type(newInput, "L3 The Umbrella Stand");
+    await user.keyboard("{Escape}");
+    expect(reopened.getByText("要放棄剛才輸入的內容嗎？")).toBeInTheDocument();
+    await user.click(reopened.getByRole("button", { name: "繼續編輯" }));
+    expect(newInput).toHaveValue("L3 The Umbrella Stand");
+    await user.click(reopened.getByRole("button", { name: "儲存標題" }));
     expect(await section.findByText("已改名為「L3 The Umbrella Stand」。")).toBeInTheDocument();
     expect(api.lastBody("PUT", "/api/materials/5")).toEqual({ title: "L3 The Umbrella Stand" });
     expect(await section.findByRole("article", { name: "L3 The Umbrella Stand" })).toBeInTheDocument();
@@ -329,6 +346,49 @@ describe("我的教材 (the material library page)", () => {
     expect(await section.findByText("已永久刪除「The Umbrella Stand」。")).toBeInTheDocument();
     expect(api.callsTo("DELETE", "/api/materials/5")).toHaveLength(1);
     expect(await section.findByText(/^還沒有教材。/)).toBeInTheDocument();
+  });
+
+  it("waits for the delete preview and prevents dismissal during deletion", async () => {
+    signIn();
+    let finishPreview!: (material: MaterialDetail) => void;
+    let finishDelete!: () => void;
+    const preview = new Promise<MaterialDetail>((resolve) => { finishPreview = resolve; });
+    const deleting = new Promise<void>((resolve) => { finishDelete = resolve; });
+    const api = mockApi({
+      ...baseRoutes(),
+      "GET /api/materials": library(),
+      "GET /api/browse/materials": browse(),
+      "GET /api/materials/5": () => preview,
+      "DELETE /api/materials/5": async () => {
+        await deleting;
+        return { deleted: true, annotations: 0, lessons: [] };
+      },
+    });
+    const user = userEvent.setup();
+    const section = await openLibrary();
+    await user.click(await section.findByRole("button", { name: "更多動作「The Umbrella Stand」" }));
+    await user.click(screen.getByRole("button", { name: "刪除" }));
+    const modal = screen.getByRole("alertdialog");
+    const confirm = within(modal);
+    const remove = confirm.getByRole("button", { name: "永久刪除" });
+    expect(remove).toBeDisabled();
+    await user.click(remove);
+    expect(api.callsTo("DELETE", "/api/materials/5")).toHaveLength(0);
+
+    finishPreview(detail());
+    await waitFor(() => expect(remove).toBeEnabled());
+    await user.click(remove);
+    expect(confirm.getByRole("button", { name: "刪除中…" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    const close = confirm.getByRole("button", { name: "關閉" });
+    expect(close).toBeDisabled();
+    await user.click(close);
+    fireEvent.mouseDown(modal.parentElement!);
+    expect(modal).toBeInTheDocument();
+
+    finishDelete();
+    expect(await section.findByText("已永久刪除「The Umbrella Stand」。")).toBeInTheDocument();
+    expect(api.callsTo("DELETE", "/api/materials/5")).toHaveLength(1);
   });
 
   it("a failed delete keeps the material and says why", async () => {

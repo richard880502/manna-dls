@@ -5,9 +5,9 @@ import type {
   Material,
   MaterialDetail,
   TemplateCard as TemplateCardData,
-  WsTemplateDetail,
 } from "../api/types";
 import { ErrorText, Loading } from "../components/common";
+import { ConfirmDeleteDialog } from "../components/ConfirmDeleteDialog";
 import { Dialog, useDialogGuard } from "../components/Dialog";
 import { TemplateBrowser } from "../components/library/BrowsePanel";
 import { MoreMenu } from "../components/library/Cards";
@@ -133,62 +133,23 @@ function DeleteTemplateDialog({
   onDone: () => void;
   onClose: () => void;
 }) {
-  const [detail, setDetail] = useState<WsTemplateDetail | null>(null);
-  const [loadError, setLoadError] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    api
-      .getWorksheetTemplate(card.id)
-      .then((t) => alive && setDetail(t))
-      // Without the details the general warning is still said.
-      .catch(() => alive && setLoadError(true));
-    return () => {
-      alive = false;
-    };
-  }, [card.id]);
-
-  async function remove() {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.deleteWorksheetTemplate(card.id);
-      onDone();
-    } catch (err) {
-      setError(errorMessage(err));
-      setBusy(false);
-    }
-  }
-
   return (
-    <Dialog
+    <ConfirmDeleteDialog
       title={`永久刪除「${templateCardTitle(card)}」？`}
-      role="alertdialog"
       returnFocus={returnFocus}
       onClose={onClose}
-    >
-      <div className="material-delete">
-        {detail ? (
-          <p>{templateDeleteConsequences(detail)}</p>
-        ) : loadError ? (
-          <p>
-            刪除後無法復原：這個版型的所有版本都會刪除；原本上傳的檔案沒有別的範本在用時，也會一起永久刪除。用它做過的學習單會留著，只是不再連到版型。
-          </p>
-        ) : (
-          <Loading />
-        )}
-        <div className="button-row">
-          <button type="button" className="danger-button" disabled={busy} onClick={() => void remove()}>
-            {busy ? "刪除中…" : "永久刪除"}
-          </button>
-          <button type="button" className="text-link is-plain" disabled={busy} onClick={onClose}>
-            取消
-          </button>
-        </div>
-        <ErrorText message={error} />
-      </div>
-    </Dialog>
+      showFinalWarning={false}
+      preview={{
+        key: card.id,
+        load: () => api.getWorksheetTemplate(card.id),
+        describe: (detail) => <p>{templateDeleteConsequences(detail)}</p>,
+      }}
+      note="刪除後無法復原：這個版型的所有版本都會刪除；原本上傳的檔案沒有別的範本在用時，也會一起永久刪除。用它做過的學習單會留著，只是不再連到版型。"
+      remove={async () => {
+        await api.deleteWorksheetTemplate(card.id);
+        onDone();
+      }}
+    />
   );
 }
 

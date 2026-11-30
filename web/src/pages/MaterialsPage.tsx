@@ -1,6 +1,6 @@
-import { useCallback, useId, useRef, useState, type FormEvent } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import { Navigate, useLocation } from "react-router";
-import { api, errorMessage } from "../api/client";
+import { api } from "../api/client";
 import type { MaterialCard as MaterialCardData, MaterialDetail } from "../api/types";
 import { ErrorText } from "../components/common";
 import { MaterialBrowser } from "../components/library/BrowsePanel";
@@ -18,69 +18,12 @@ import {
 import { MaterialViewer } from "../components/material/MaterialViewer";
 import { OcrFollow } from "../components/material/Ocr";
 import { OncePerPage } from "../components/OncePerPage";
+import { RenameDialog } from "../components/RenameDialog";
 import { useApp } from "../context/AppContext";
 import { formatBytes } from "../lib/materials";
 import { ocrOpen } from "../lib/ocr";
 import { can } from "../lib/permissions";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
-
-/** 改名: the title in a small dialog. */
-function RenameDialog({
-  card,
-  returnFocus,
-  onDone,
-  onClose,
-}: {
-  card: Pick<MaterialCardData, "id" | "title">;
-  returnFocus: () => HTMLElement | null;
-  onDone: (title: string) => void;
-  onClose: () => void;
-}) {
-  const ids = useId();
-  const [title, setTitle] = useState(card.title);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      const saved = await api.updateLibraryMaterial(card.id, { title: title.trim() });
-      onDone(saved.title);
-    } catch (err) {
-      setError(errorMessage(err));
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Dialog title="教材改名" returnFocus={returnFocus} onClose={onClose}>
-      <form className="material-rename" onSubmit={(e) => void submit(e)} aria-label="教材改名">
-        <label className="field-label" htmlFor={`${ids}-title`}>
-          教材標題
-        </label>
-        <input
-          id={`${ids}-title`}
-          type="text"
-          maxLength={200}
-          value={title}
-          disabled={busy}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-        <ErrorText message={error} />
-        <div className="button-row">
-          <button type="submit" className="primary-button small-button" disabled={busy}>
-            儲存標題
-          </button>
-          <button type="button" className="text-link is-plain" disabled={busy} onClick={onClose}>
-            取消
-          </button>
-        </div>
-      </form>
-    </Dialog>
-  );
-}
 
 /**
  * 我的教材 (/materials): the teacher's own materials as cards, with 上傳檔案, 貼上文字 and 加入網址
@@ -221,12 +164,20 @@ function MyMaterials() {
 
       {renaming && (
         <RenameDialog
-          card={renaming}
+          title="教材改名"
+          label="教材標題"
+          initial={renaming.title}
+          emptyMessage="請輸入教材標題。"
+          maxLength={200}
+          formClassName="material-rename"
+          saveLabel="儲存標題"
+          saveButtonClassName="primary-button small-button"
           returnFocus={backToOpener}
           onClose={() => setRenaming(null)}
-          onDone={(title) => {
+          onSave={async (title) => {
+            const saved = await api.updateLibraryMaterial(renaming.id, { title });
             setRenaming(null);
-            listChanged(`已改名為「${titleOf({ title })}」。`);
+            listChanged(`已改名為「${titleOf(saved)}」。`);
           }}
         />
       )}
