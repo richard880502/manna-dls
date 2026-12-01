@@ -480,7 +480,7 @@ pub(super) async fn material(
     let Ok(row) = material_store::readable(db, id, session.teacher_id).await else {
         return Ok(None);
     };
-    if row.text_status != "ready" || row.paragraphs.0.is_empty() {
+    if !row.has_paragraphs() {
         return Ok(None);
     }
     let stored = sop_store::Material::from(row);

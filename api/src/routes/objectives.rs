@@ -11,17 +11,16 @@ use serde_json::json;
 use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, AppError, AppResult};
-use crate::materials::{ocr, store as material_store};
+use crate::materials::{store as material_store, PastedMaterial};
 use crate::objectives::draft::{self, DraftInput, DraftResult};
 use crate::objectives::{Stage, CONTENT_CODES, LANGUAGE_CODES};
 use crate::prep::is_bare_label;
 use crate::progress::{self, Progress, Sink, Tracker};
-use crate::sop::{store as sop_store, MAX_MATERIAL_CHARS};
+use crate::sop::store as sop_store;
 use crate::teaching_context::owned_class;
 use crate::text::clip_chars;
 use crate::validation::max_chars_400;
 use crate::worksheet::material::SOURCE_LIBRARY;
-use crate::worksheet::template::extract::{MSG_MATERIAL_NOT_FOUND, MSG_NO_TEXT};
 use crate::worksheet::{Material, MAX_TITLE_CHARS};
 use crate::AppState;
 
@@ -48,14 +47,6 @@ const MSG_STAGE_CONTENT: &str =
     "語言目標要依內容目標草擬：請先決定內容目標（content 給 1–2 項），Manna 才能依它草擬語言目標。";
 const MSG_KEEP: &str =
     "keep 的 code 需為 C1、C2、L1 或 L2，最多 3 句，每個代號一句，句子不能是空的。";
-
-#[derive(Debug, Default, Deserialize)]
-pub struct PastedMaterial {
-    #[serde(default)]
-    pub title: Option<String>,
-    #[serde(default)]
-    pub text: String,
-}
 
 /// One objective kept in a partial redraw (「換掉沒勾的」): its code in the set shown and its
 /// line as the teacher has it now.
@@ -106,13 +97,7 @@ async fn material_of(
     req: &DraftObjectives,
 ) -> AppResult<Material> {
     if let Some(id) = req.material_id {
-        let row = material_store::readable(db, id, teacher_id)
-            .await
-            .map_err(|_| AppError::bad_request(MSG_MATERIAL_NOT_FOUND))?;
-        ocr::check_idle(&row)?;
-        if row.text_status != "ready" || row.paragraphs.0.is_empty() {
-            return Err(AppError::bad_request(MSG_NO_TEXT));
-        }
+        let row = material_store::usable_text(db, id, teacher_id).await?;
         let stored = sop_store::Material::from(row);
         if let Some(ids) = req.paragraph_ids.as_deref().filter(|ids| !ids.is_empty()) {
             return Material::from_library_selection(SOURCE_LIBRARY, None, &stored, ids)
@@ -127,7 +112,7 @@ async fn material_of(
         .material
         .as_ref()
         .ok_or_else(|| AppError::bad_request(MSG_NEEDS_MATERIAL))?;
-    max_chars_400("教材", &pasted.text, MAX_MATERIAL_CHARS)?;
+    material_store::check_pasted(&pasted.text)?;
     let title = clip_chars(
         pasted.title.as_deref().unwrap_or_default().trim(),
         MAX_TITLE_CHARS - 1,

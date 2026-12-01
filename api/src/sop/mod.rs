@@ -21,7 +21,6 @@ use crate::text::collapse_ws;
 use crate::validation::{max_chars, unique_ids, MAX_FIELD_CHARS};
 
 /// Upper bound for the pasted material (same as unit materials and 我的範例).
-pub const MAX_MATERIAL_CHARS: usize = 50_000;
 /// Upper bound for any list in the SOP document.
 pub const MAX_LIST_ITEMS: usize = 200;
 pub const MAX_TITLE_CHARS: usize = 300;

@@ -19,6 +19,7 @@ use crate::audit::{log_usage, scaffold_id};
 use crate::auth::{self, AuthTeacher};
 use crate::checks;
 use crate::error::{ApiJson, ApiPath, AppError, AppResult};
+use crate::materials::MAX_PASTED_CHARS;
 use crate::preferences;
 use crate::prompts;
 use crate::routes::preferences::{preference_summary, snapshot as pref_snapshot};
@@ -27,7 +28,6 @@ use crate::text::or_blank;
 use crate::validation::max_chars_400;
 use crate::AppState;
 
-pub const MAX_MATERIAL_CHARS: usize = 50_000;
 pub const MAX_FILENAME_CHARS: usize = 200;
 pub const DEFAULT_FILENAME: &str = "貼上的教材";
 /// Target size of one stored chunk (characters).
@@ -111,9 +111,9 @@ pub async fn create(
         return Err(AppError::bad_request("請貼上教材文字。"));
     }
     let chars = req.text.chars().count();
-    if chars > MAX_MATERIAL_CHARS {
+    if chars > MAX_PASTED_CHARS {
         return Err(AppError::bad_request(format!(
-            "教材文字最多 {MAX_MATERIAL_CHARS} 字（目前 {chars} 字），請分段貼上。"
+            "教材文字最多 {MAX_PASTED_CHARS} 字（目前 {chars} 字），請分段貼上。"
         )));
     }
     let filename = req

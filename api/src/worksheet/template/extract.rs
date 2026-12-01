@@ -23,6 +23,7 @@ use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::materials::catalog::suggest_sample_category;
 use crate::materials::store::{self as material_store, MaterialRow};
+use crate::materials::{MSG_MATERIAL_NOT_FOUND, MSG_NO_TEXT};
 use crate::queue::handlers::REF_WORKSHEET_TEMPLATE;
 use crate::AppState;
 
@@ -37,11 +38,8 @@ const BASE_TEMPERATURE: f32 = 0.2;
 /// Longer than this is not one worksheet (the probe's longest was well under it).
 pub const MAX_SOURCE_CHARS: usize = 30_000;
 
-pub const MSG_NO_TEXT: &str =
-    "這份檔案讀不到文字（可能是掃描檔）。請上傳 DOCX、文字型 PDF，或直接貼上文字。";
 pub const MSG_NOT_A_DOCUMENT: &str =
     "這份教材沒有文字可以讀。請選一份學習單文件（DOCX、PDF 或貼上的文字）。";
-pub const MSG_MATERIAL_NOT_FOUND: &str = "找不到這份教材。";
 pub const MSG_STALE: &str = "這次讀取中斷了（可能是系統剛更新）。請按「重試」。";
 const MSG_UNREADABLE: &str = "Manna 這次沒有讀出這份學習單的設計（輸出不完整）。請按「重試」再試一次；一直失敗的話，可能是檔案太長或版面太亂。";
 const MSG_TIMEOUT: &str = "AI 目前沒有回應，這次沒有讀出版型。請稍後按「重試」。";
@@ -57,9 +55,7 @@ pub async fn source(
     teacher_id: i64,
     material_id: i64,
 ) -> AppResult<MaterialRow> {
-    let row = material_store::readable(db, material_id, teacher_id)
-        .await
-        .map_err(|_| AppError::bad_request(MSG_MATERIAL_NOT_FOUND))?;
+    let row = material_store::readable_or_400(db, material_id, teacher_id).await?;
     crate::materials::ocr::check_idle(&row)?;
     check_source_text(&row.text_status, &row.text)?;
     Ok(row)

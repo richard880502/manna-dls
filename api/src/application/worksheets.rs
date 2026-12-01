@@ -13,13 +13,13 @@ use sqlx::PgPool;
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::materials::store::{self as material_store, LinkTarget};
-use crate::sop::{self, store as sop_store, MAX_MATERIAL_CHARS};
+use crate::materials::PastedMaterial;
+use crate::sop::{self, store as sop_store};
 use crate::teaching_context::{owned_class, owned_lesson, resolved_profile};
 use crate::validation::max_chars_400;
 use crate::worksheet::ai::RunInput;
 use crate::worksheet::material::{MSG_BAD_SELECTION, SOURCE_LIBRARY, SOURCE_PASTED};
 use crate::worksheet::store;
-use crate::worksheet::template::extract::{MSG_MATERIAL_NOT_FOUND, MSG_NO_TEXT};
 use crate::worksheet::template::prefill_settings;
 use crate::worksheet::template::store as tpl_store;
 use crate::worksheet::{
@@ -45,16 +45,6 @@ pub(crate) fn check_template_output(has_template: bool, settings: &Settings) -> 
         return Err(AppError::bad_request(MSG_TEMPLATE_ONLY_WORKSHEET));
     }
     Ok(())
-}
-
-#[derive(Debug, Default, Deserialize)]
-pub struct PastedMaterial {
-    #[serde(default)]
-    pub title: Option<String>,
-    #[serde(default)]
-    pub text: String,
-    #[serde(default)]
-    pub source_note: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -92,28 +82,13 @@ async fn chosen_material(
     material_id: i64,
     paragraph_ids: Option<&[String]>,
 ) -> AppResult<(Material, i32)> {
-    let row = material_store::readable(db, material_id, teacher_id)
-        .await
-        .map_err(|_| AppError::bad_request(MSG_MATERIAL_NOT_FOUND))?;
-    crate::materials::ocr::check_idle(&row)?;
-    if row.text_status != "ready" || row.paragraphs.0.is_empty() {
-        return Err(AppError::bad_request(MSG_NO_TEXT));
-    }
+    let row = material_store::usable_text(db, material_id, teacher_id).await?;
     let stored = sop_store::Material::from(row);
     match paragraph_ids.filter(|ids| !ids.is_empty()) {
         Some(ids) => Material::from_library_selection(SOURCE_LIBRARY, None, &stored, ids)
             .ok_or_else(|| AppError::bad_request(MSG_BAD_SELECTION)),
         None => Ok(Material::from_library(SOURCE_LIBRARY, None, &stored)),
     }
-}
-
-pub(crate) fn check_pasted(m: &PastedMaterial) -> AppResult<()> {
-    max_chars_400("教材", &m.text, MAX_MATERIAL_CHARS)?;
-    max_chars_400(
-        "教材標題",
-        m.title.as_deref().unwrap_or_default(),
-        MAX_TITLE_CHARS,
-    )
 }
 
 /// Pasted text goes into the teacher's material library (so it can be annotated and reused) and
@@ -243,7 +218,7 @@ impl<'a> WorksheetService<'a> {
         };
         let request = checked_request(req.request.as_deref().unwrap_or_default())?;
         let pasted = req.material.unwrap_or_default();
-        check_pasted(&pasted)?;
+        pasted.check()?;
         // A library material wins over pasted text (which is then not stored).
         let pasted_material = match req.material_id {
             Some(material_id) => {

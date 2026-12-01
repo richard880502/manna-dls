@@ -230,3 +230,46 @@ async fn a_worksheet_from_pasted_text_has_no_library_selection() {
         .await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
 }
+
+#[tokio::test]
+async fn changing_paragraphs_waits_for_the_materials_ocr() {
+    let app = test_app!();
+    let t = app.teacher("T-LONG-5", "general").await;
+    let (_, m) = app
+        .post(
+            "/api/materials",
+            Some(&t),
+            json!({ "kind": "text", "title": "Busy", "text": "First part.\n\nSecond part." }),
+        )
+        .await;
+    let (s, ws) = app
+        .post(
+            "/api/worksheets",
+            Some(&t),
+            json!({ "material_id": m["id"] }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{ws}");
+    let path = format!("/api/worksheets/{}/material-selection", ws["id"]);
+    let ids = [m["paragraphs"][0]["id"].clone()];
+
+    sqlx::query("UPDATE materials SET ocr_status = 'running' WHERE id = $1")
+        .bind(m["id"].as_i64().unwrap())
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let (s, v) = app
+        .put(&path, Some(&t), json!({ "paragraph_ids": ids }))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
+
+    sqlx::query("UPDATE materials SET ocr_status = 'done' WHERE id = $1")
+        .bind(m["id"].as_i64().unwrap())
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let (s, v) = app
+        .put(&path, Some(&t), json!({ "paragraph_ids": ids }))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+}

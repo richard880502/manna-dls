@@ -1,16 +1,14 @@
 //! Teacher-owned worksheet editing commands, independent of HTTP extraction and views.
-use super::{
-    check_pasted, check_template_output, checked_request, library_material, PastedMaterial,
-};
+use super::{check_template_output, checked_request, library_material};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::materials::store::{self as material_store, LinkTarget};
+use crate::materials::PastedMaterial;
 use crate::serde_support::double_option;
 use crate::sop::store as sop_store;
 use crate::validation::max_chars_400;
 use crate::worksheet::ai as ws_ai;
 use crate::worksheet::material::MSG_BAD_SELECTION;
-use crate::worksheet::template::extract::{MSG_MATERIAL_NOT_FOUND, MSG_NO_TEXT};
 use crate::worksheet::template::{prefill_settings, store as tpl_store};
 use crate::worksheet::{
     auto_filename, auto_title, safe_filename, suggest_direct, Brief, Content, Material,
@@ -197,7 +195,7 @@ pub async fn put_material(
 ) -> AppResult<()> {
     let db = &state.db;
     let ws = store::owned(db, id, teacher_id).await?;
-    check_pasted(&req)?;
+    req.check()?;
     let running = ws_ai::is_running(state, id).await?;
     if running {
         return Err(AppError::Conflict(
@@ -370,12 +368,7 @@ pub async fn put_material_selection(
         req.paragraph_ids.as_deref().unwrap_or_default(),
     )
     .map_err(AppError::bad_request)?;
-    let row = material_store::readable(db, material_id, teacher_id)
-        .await
-        .map_err(|_| AppError::bad_request(MSG_MATERIAL_NOT_FOUND))?;
-    if row.text_status != "ready" || row.paragraphs.0.is_empty() {
-        return Err(AppError::bad_request(MSG_NO_TEXT));
-    }
+    let row = material_store::usable_text(db, material_id, teacher_id).await?;
     let stored = sop_store::Material::from(row);
     let kind = ws.material.source.kind.clone();
     let lesson_id = ws.material.source.lesson_id;

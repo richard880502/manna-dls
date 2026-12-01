@@ -14,8 +14,8 @@ use serde_json::json;
 use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
-use crate::materials::ocr;
 use crate::materials::store::{self as material_store, MaterialRow};
+use crate::materials::{ocr, PastedMaterial, MSG_NO_TEXT};
 use crate::memory;
 use crate::prep::images as prep_images;
 use crate::prep::kit::{self, KitWorksheet};
@@ -37,11 +37,10 @@ use crate::validation::max_chars_400;
 use crate::worksheet::ai as ws_ai;
 use crate::worksheet::bloom::Output;
 use crate::worksheet::export;
+use crate::worksheet::material::MSG_BAD_SELECTION;
 use crate::worksheet::safe_filename;
 use crate::worksheet::store as ws_store;
-use crate::worksheet::template::extract::{
-    self as tpl_extract, MSG_MATERIAL_NOT_FOUND, MSG_NO_TEXT,
-};
+use crate::worksheet::template::extract as tpl_extract;
 use crate::worksheet::template::store as tpl_store;
 use crate::worksheet::thumbnail as ws_thumbnail;
 use crate::AppState;
@@ -107,14 +106,6 @@ fn request_or_label(kind: &str, request: String) -> String {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
-pub struct PastedMaterial {
-    #[serde(default)]
-    pub title: Option<String>,
-    #[serde(default)]
-    pub text: String,
-}
-
 #[derive(Debug, Deserialize)]
 pub struct CreateSession {
     pub kind: String,
@@ -163,17 +154,6 @@ fn checked_options(options: Option<SessionOptions>) -> AppResult<SessionOptions>
 
 /// A library material the session can work with: the teacher's own or a platform one, with
 /// extracted text.
-async fn usable_material(db: &sqlx::PgPool, teacher_id: i64, id: i64) -> AppResult<(i64, String)> {
-    let row = material_store::readable(db, id, teacher_id)
-        .await
-        .map_err(|_| AppError::bad_request(MSG_MATERIAL_NOT_FOUND))?;
-    ocr::check_idle(&row)?;
-    if row.text_status != "ready" || row.paragraphs.0.is_empty() {
-        return Err(AppError::bad_request(MSG_NO_TEXT));
-    }
-    Ok((row.id, row.title))
-}
-
 /// A worksheet sample (照我的學習單做) and whether its OCR is still running: such a sample is
 /// waited for (docs/API.md「Phase 2.10」); any other follows the rules of
 /// `POST /api/worksheet-templates` (400 otherwise).
@@ -183,9 +163,7 @@ async fn sample_source(
     id: i64,
 ) -> AppResult<(MaterialRow, bool)> {
     // The teacher's own sample or a platform one (學習單範本).
-    let row = material_store::readable(db, id, teacher_id)
-        .await
-        .map_err(|_| AppError::bad_request(MSG_MATERIAL_NOT_FOUND))?;
+    let row = material_store::readable_or_400(db, id, teacher_id).await?;
     if ocr::is_open(&row.ocr_status) {
         return Ok((row, true));
     }
@@ -324,43 +302,31 @@ pub async fn create(
         None => None,
     };
     // A library material wins over pasted text (which is then not stored), as for worksheets.
-    let material: Option<(i64, String)> = match (req.material_id, pasted) {
-        (Some(id), _) => Some(usable_material(db, teacher.id(), id).await?),
+    let material: Option<MaterialRow> = match (req.material_id, pasted) {
+        (Some(id), _) => Some(material_store::usable_text(db, id, teacher.id()).await?),
         (None, Some(p)) => {
             let title = p.title.as_deref().unwrap_or_default().trim();
             let row = material_store::create_text(db, teacher.id(), title, "", &p.text).await?;
-            if row.text_status != "ready" || row.paragraphs.0.is_empty() {
+            if !row.has_paragraphs() {
                 return Err(AppError::bad_request(MSG_NO_TEXT));
             }
-            Some((row.id, row.title))
+            Some(row)
         }
         (None, None) => None,
     };
     // 只選要用的段落 needs a library material whose paragraphs have these ids.
     if !options.paragraph_ids.is_empty() {
-        let known = match &material {
-            Some((id, _)) => {
-                let row = material_store::readable(db, *id, teacher.id())
-                    .await
-                    .map_err(|_| AppError::bad_request(MSG_MATERIAL_NOT_FOUND))?;
-                row.paragraphs
-                    .0
-                    .iter()
-                    .filter(|p| options.paragraph_ids.contains(&p.id))
-                    .count()
-            }
-            None => 0,
+        match &material {
+            Some(row) => material_store::check_selection(row, &options.paragraph_ids)?,
+            None => return Err(AppError::bad_request(MSG_BAD_SELECTION)),
         };
-        if known != options.paragraph_ids.len() {
-            return Err(AppError::bad_request(
-                crate::worksheet::material::MSG_BAD_SELECTION,
-            ));
-        }
     }
     let typed = !request.is_empty();
     let request = request_or_label(kind, request);
     let title = match (&material, &topic) {
-        (Some((_, t)), _) if !t.trim().is_empty() => clip_chars(t.trim(), MAX_TITLE_CHARS - 1),
+        (Some(m), _) if !m.title.trim().is_empty() => {
+            clip_chars(m.title.trim(), MAX_TITLE_CHARS - 1)
+        }
         (_, Some(t)) => clip_chars(t, MAX_TITLE_CHARS - 1),
         _ => clip_chars(&request, AUTO_TITLE_CHARS),
     };
@@ -395,7 +361,7 @@ pub async fn create(
             store::NewSession {
                 teacher_id: teacher.id(),
                 title: &title,
-                material_id: material.as_ref().map(|(id, _)| *id),
+                material_id: material.as_ref().map(|m| m.id),
                 topic: topic.as_deref(),
                 class_id: req.class_id,
                 template_id,
@@ -568,21 +534,9 @@ pub async fn put_material_selection(
     )
     .map_err(AppError::bad_request)?
     .unwrap_or_default();
-    let material = material_store::readable(db, material_id, teacher.id())
-        .await
-        .map_err(|_| AppError::bad_request(MSG_MATERIAL_NOT_FOUND))?;
+    let material = material_store::readable_or_400(db, material_id, teacher.id()).await?;
     let total = material.paragraphs.0.len();
-    let known = material
-        .paragraphs
-        .0
-        .iter()
-        .filter(|p| ids.contains(&p.id))
-        .count();
-    if known != ids.len() {
-        return Err(AppError::bad_request(
-            crate::worksheet::material::MSG_BAD_SELECTION,
-        ));
-    }
+    let known = material_store::check_selection(&material, &ids)?;
     let mut options = row.options.0.clone();
     options.paragraph_ids = ids;
     store::update(db, id, None, None, None, Some(&options)).await?;

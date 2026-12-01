@@ -17,7 +17,7 @@ use serde_json::json;
 use crate::application::worksheets::{
     editing::{self, MaterialSelection, SaveWorksheet},
     synchronization::{self, lesson_sop_diff, ApplySync, LinkLesson, SaveAsLesson},
-    CreateOverrides, CreateWorksheet, PastedMaterial, WorksheetService,
+    CreateOverrides, CreateWorksheet, WorksheetService,
 };
 use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
@@ -212,7 +212,7 @@ pub async fn put_material(
     State(state): State<AppState>,
     teacher: AuthTeacher,
     ApiPath(id): ApiPath<i64>,
-    ApiJson(req): ApiJson<PastedMaterial>,
+    ApiJson(req): ApiJson<crate::materials::PastedMaterial>,
 ) -> AppResult<Json<WorksheetState>> {
     editing::put_material(&state, teacher.id(), id, req).await?;
     Ok(Json(state_of(&state, id).await?))

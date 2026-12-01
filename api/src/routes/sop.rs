@@ -13,7 +13,7 @@ use crate::error::{ApiJson, ApiJsonOrDefault, ApiPath, AppError, AppResult};
 use crate::sop::ai::{self, Job, JobInput, JobKind, Scope};
 use crate::sop::stages;
 use crate::sop::store::{self, Material, Version, VersionSummary};
-use crate::sop::{self, SopContent, MAX_MATERIAL_CHARS, MAX_TITLE_CHARS};
+use crate::sop::{self, SopContent, MAX_TITLE_CHARS};
 use crate::teaching_context::{owned_lesson, resolved_profile};
 use crate::validation::max_chars_400;
 use crate::validation::MAX_FIELD_CHARS;
@@ -168,7 +168,7 @@ pub async fn put_material(
         None => {
             let title = req.title.unwrap_or_default().trim().to_string();
             let source_note = req.source_note.unwrap_or_default().trim().to_string();
-            max_chars_400("教材", &req.text, MAX_MATERIAL_CHARS)?;
+            crate::materials::store::check_pasted(&req.text)?;
             max_chars_400("教材標題", &title, MAX_TITLE_CHARS)?;
             max_chars_400("來源說明", &source_note, MAX_FIELD_CHARS)?;
             store::save_material(&state.db, teacher.id(), id, &title, &source_note, &req.text)

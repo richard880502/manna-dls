@@ -390,7 +390,7 @@ pub async fn split_preview(
     ApiJson(req): ApiJson<SplitPreview>,
 ) -> AppResult<Json<Value>> {
     teacher.require(Capability::UseMaterials)?;
-    max_chars_400("教材", &req.text, crate::materials::MAX_PASTED_CHARS)?;
+    crate::materials::store::check_pasted(&req.text)?;
     let paragraphs = crate::sop::split_paragraphs(&req.text);
     Ok(Json(json!({ "paragraph_count": paragraphs.len() })))
 }
