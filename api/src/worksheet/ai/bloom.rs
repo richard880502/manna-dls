@@ -294,7 +294,7 @@ async fn level_call(
         "run_no": run.run_no,
         "redo": r.redo.is_some(),
     });
-    let passage = run.paragraphs.join("\n");
+    let passage = run.passage.clone();
     let objectives = run.objective_texts();
     let ctx = BloomCtx {
         bloom: b,

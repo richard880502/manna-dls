@@ -729,7 +729,7 @@ pub(super) async fn step_exit(
     ]);
     let codes = run.objective_codes();
     let objectives = run.objective_texts();
-    let passage = run.paragraphs.join("\n");
+    let passage = run.passage.clone();
     let fake_context = json!({
         "task": EXIT.key,
         "exit_count": count,

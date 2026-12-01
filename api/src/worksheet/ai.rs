@@ -515,7 +515,7 @@ async fn generate(run: &Run, jobs: &HashMap<&'static str, i64>) -> AppResult<()>
                     assemble::activity_block(&id, raw, material, &levels, &objective_ids);
                 block.sop_block_id = sop_block_for(ws, &block.paragraph_ids, &mut used_seed_blocks);
                 assemble::attach_scaffolds(&mut block, set_for(&raw.block_id), &levels, &ticked);
-                assemble::lift_frames(&mut block, &run.paragraphs.join("\n"));
+                assemble::lift_frames(&mut block, &run.passage);
                 blocks.push(block);
             }
         }
@@ -531,7 +531,7 @@ async fn generate(run: &Run, jobs: &HashMap<&'static str, i64>) -> AppResult<()>
         Some(Ok((items, _))) => {
             let mut block = assemble::exit_block(items, &levels, &objective_ids);
             assemble::attach_scaffolds(&mut block, None, &levels, &ticked);
-            assemble::lift_frames(&mut block, &run.paragraphs.join("\n"));
+            assemble::lift_frames(&mut block, &run.passage);
             blocks.push(block);
         }
         Some(Err(reason)) => blocks.push(assemble::placeholder(
@@ -944,7 +944,7 @@ async fn regenerate(run: &Run, jobs: &HashMap<&'static str, i64>, old: Block) ->
             .map(|(sets, _)| sets)
             .unwrap_or_default();
             assemble::attach_scaffolds(&mut block, sets.first(), &levels, &ticked);
-            assemble::lift_frames(&mut block, &run.paragraphs.join("\n"));
+            assemble::lift_frames(&mut block, &run.passage);
             (block, interaction_id)
         }
         BlockKind::Warmup => {
@@ -988,7 +988,7 @@ async fn regenerate(run: &Run, jobs: &HashMap<&'static str, i64>, old: Block) ->
             };
             let mut block = assemble::exit_block(&items, &levels, &objective_ids);
             assemble::attach_scaffolds(&mut block, None, &levels, &ticked);
-            assemble::lift_frames(&mut block, &run.paragraphs.join("\n"));
+            assemble::lift_frames(&mut block, &run.passage);
             let notices: Vec<String> = run.uncovered_notice(&items).into_iter().collect();
             replace_block(run, &old, block, interaction_id, notices).await?;
             return Ok(());

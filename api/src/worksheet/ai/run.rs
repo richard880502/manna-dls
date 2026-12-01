@@ -43,6 +43,8 @@ pub(super) struct Run {
     pub(super) run_no: i32,
     pub(super) temperature: f32,
     pub(super) paragraphs: Vec<String>,
+    /// The paragraphs as one text, joined once.
+    pub(super) passage: String,
     /// (code sent to the model, objective)
     pub(super) objectives: Vec<(String, Objective)>,
     pub(super) candidates: Vec<Candidate>,
@@ -158,6 +160,7 @@ impl Run {
             temperature: BASE_TEMPERATURE + 0.1 * earlier.min(6) as f32,
             input,
             run_no,
+            passage: paragraphs.join("\n"),
             paragraphs,
             objectives,
             candidates,

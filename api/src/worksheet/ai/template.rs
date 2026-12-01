@@ -227,7 +227,7 @@ async fn section_call(
         // For the fake provider's copied-objective outputs only.
         "objectives": objectives,
     });
-    let passage = run.paragraphs.join("\n");
+    let passage = run.passage.clone();
     // 圖像組織 is in the section's formats (or it names none, so any format may come).
     let organizers = r.section.answer_formats.is_empty()
         || r.section
@@ -647,11 +647,7 @@ async fn generate(run: &Run, job_id: i64, tpl: &TemplateUse) -> AppResult<()> {
     // One name per idea on the whole sheet (the blocks were written side by side): the
     // template's, then the material's.
     let template_text = serde_json::to_string(&tpl.content).unwrap_or_default();
-    assemble::unify_terms(
-        &mut blocks,
-        &[&template_text, &run.paragraphs.join("\n")],
-        true,
-    );
+    assemble::unify_terms(&mut blocks, &[&template_text, &run.passage], true);
 
     let content = super::content_from_latest(run, blocks, chosen, levels.clone(), notices).await?;
     super::save_generated(
