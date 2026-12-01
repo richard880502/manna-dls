@@ -226,22 +226,14 @@ pub async fn put_settings(
     teacher.require_pi()?;
     let value = json!(req.route_choice_enabled);
     let mut tx = state.db.begin().await?;
-    let previous = settings::set(
+    settings::set_logged(
         &mut tx,
         settings::ROUTE_CHOICE_ENABLED,
         &value,
         teacher.id(),
+        json!({}),
     )
     .await?;
-    if previous.as_ref() != Some(&value) {
-        log_usage(
-            &mut *tx,
-            teacher.id(),
-            "setting_changed",
-            json!({ "key": settings::ROUTE_CHOICE_ENABLED, "from": previous, "to": value }),
-        )
-        .await?;
-    }
     tx.commit().await?;
     Ok(Json(
         json!({ "route_choice_enabled": req.route_choice_enabled }),

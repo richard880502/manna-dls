@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use crate::auth::AuthTeacher;
 use crate::community::{self, Page, Preview, Query, ShareRequest, ShareState};
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppResult};
+use crate::settings::EnabledSwitch;
 use crate::AppState;
 
 pub async fn explore(
@@ -113,12 +114,6 @@ pub async fn share(
     ))
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Settings {
-    pub enabled: bool,
-}
-
 pub async fn settings_get(
     State(state): State<AppState>,
     teacher: AuthTeacher,
@@ -133,23 +128,17 @@ pub async fn settings_get(
 pub async fn settings_put(
     State(state): State<AppState>,
     teacher: AuthTeacher,
-    ApiJson(req): ApiJson<Settings>,
+    ApiJson(req): ApiJson<EnabledSwitch>,
 ) -> AppResult<Json<Value>> {
     teacher.require_pi()?;
     let mut tx = state.db.begin().await?;
     let value = json!(req.enabled);
-    let previous = crate::settings::set(
+    crate::settings::set_logged(
         &mut tx,
         crate::settings::COMMUNITY_ENABLED,
         &value,
         teacher.id(),
-    )
-    .await?;
-    crate::audit::log_usage(
-        &mut *tx,
-        teacher.id(),
-        "setting_changed",
-        json!({"key": crate::settings::COMMUNITY_ENABLED, "from": previous, "to": value}),
+        json!({}),
     )
     .await?;
     tx.commit().await?;
