@@ -38,7 +38,9 @@ function time(seconds: number): string {
 export function HomeStats() {
   const id = useId();
   const [period, setPeriod] = useState<HomeStatsPeriod>("recent");
-  const [stats, setStats] = useState<Stats | null>(null);
+  // The figures last shown and the period they are for: a switch keeps them on screen, faded,
+  // until the other period arrives, so the card keeps its size and nothing below it moves.
+  const [shown, setShown] = useState<{ period: HomeStatsPeriod; stats: Stats } | null>(null);
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
 
@@ -52,7 +54,7 @@ export function HomeStats() {
     let mounted = true;
     void api.homeStats(period).then((value) => {
       if (mounted) {
-        setStats(value);
+        setShown({ period, stats: value });
         setError(false);
       }
     }).catch(() => {
@@ -61,17 +63,18 @@ export function HomeStats() {
     return () => { mounted = false; };
   }, [period, retry]);
 
+  const stats = shown?.stats;
+  const stale = shown?.period !== period;
   const tokens = (stats?.prompt_tokens ?? 0) + (stats?.completion_tokens ?? 0);
   const highest = stats?.features[0]?.count ?? 1;
   return (
-    <section className="home-stats" aria-labelledby={`${id}-title`} aria-busy={!stats && !error}>
+    <section className="home-stats" aria-labelledby={`${id}-title`} aria-busy={stale && !error}>
       <div className="home-stats-heading">
         <h2 id={`${id}-title`}>我的備課統計</h2>
         <div className="segmented home-stats-period" role="group" aria-label="統計期間">
           {PERIODS.map(({ id, label }) => (
             <button key={id} type="button" className="segmented-option" aria-pressed={period === id} onClick={() => {
               if (period === id) return;
-              setStats(null);
               setError(false);
               setPeriod(id);
             }}>{label}</button>
@@ -87,7 +90,7 @@ export function HomeStats() {
           }}>重試統計</button>
         </div>
       ) : !stats ? <Loading label="讀取備課統計…" /> : (
-        <div className="home-stats-content">
+        <div className={`home-stats-content${stale ? " is-stale" : ""}`}>
           <dl className="home-stats-metrics">
             <div>
               <dt>AI Token</dt>
