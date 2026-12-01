@@ -136,6 +136,17 @@ pub async fn forget(state: &AppState, ws: &Worksheet) {
     }
 }
 
+/// Removes the kept previews of worksheets a delete just hid. Best effort, after the commit: a
+/// failure never undoes or blocks the delete.
+pub async fn forget_many(state: &AppState, worksheet_ids: &[i64]) {
+    let Ok(worksheets) = store::by_ids(&state.db, worksheet_ids).await else {
+        return;
+    };
+    for ws in &worksheets {
+        forget(state, ws).await;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

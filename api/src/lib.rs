@@ -18,6 +18,7 @@ pub mod error;
 pub(crate) mod jobs;
 pub mod kb_embeddings;
 pub(crate) mod kb_import;
+pub mod lesson_store;
 pub mod materials;
 pub mod memory;
 pub mod objectives;

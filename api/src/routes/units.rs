@@ -9,9 +9,9 @@ use serde_json::json;
 use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, AppError, AppResult};
+use crate::lesson_store;
 use crate::preferences::{self, check_class_profile, PrepRoute};
 use crate::routes::classes::assign_unit;
-use crate::routes::lessons;
 use crate::settings;
 use crate::teaching_context::{active_class, owned_unit};
 use crate::AppState;
@@ -369,7 +369,7 @@ pub async fn delete_preview(
     owned_unit(&state.db, id, teacher.id()).await?;
     let lesson_ids = live_lesson_ids(&state.db, id).await?;
     let (worksheets, runs) =
-        lessons::count_dependents(&state.db, teacher.id(), &lesson_ids).await?;
+        lesson_store::count_dependents(&state.db, teacher.id(), &lesson_ids).await?;
     Ok(Json(UnitDeletePreview {
         lessons: lesson_ids.len() as i64,
         worksheets,
@@ -401,7 +401,7 @@ pub async fn delete(
         return Err(AppError::not_found("找不到這個單元。"));
     }
     let lesson_ids = live_lesson_ids(&mut *tx, id).await?;
-    let worksheets = lessons::soft_delete_lessons(&mut tx, teacher.id(), &lesson_ids).await?;
+    let worksheets = lesson_store::soft_delete_lessons(&mut tx, teacher.id(), &lesson_ids).await?;
     log_usage(
         &mut *tx,
         teacher.id(),
@@ -410,7 +410,7 @@ pub async fn delete(
     )
     .await?;
     tx.commit().await?;
-    lessons::forget_previews(&state, &worksheets).await;
+    crate::worksheet::thumbnail::forget_many(&state, &worksheets).await;
     Ok(Json(json!({
         "ok": true,
         "lessons_deleted": lesson_ids.len(),

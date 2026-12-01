@@ -678,11 +678,7 @@ pub async fn delete(
     prep_images::purge_session(&state, id).await?;
     let worksheets = store::delete(&state.db, id, teacher.id()).await?;
     // Their kept previews go too; a failure there never undoes or blocks the delete.
-    for ws_id in &worksheets {
-        if let Ok(Some(ws)) = ws_store::by_id(&state.db, *ws_id).await {
-            ws_thumbnail::forget(&state, &ws).await;
-        }
-    }
+    ws_thumbnail::forget_many(&state, &worksheets).await;
     Ok(Json(
         json!({ "ok": true, "worksheets_deleted": worksheets.len() }),
     ))
