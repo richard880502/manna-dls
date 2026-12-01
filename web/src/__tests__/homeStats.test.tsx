@@ -14,10 +14,13 @@ afterEach(() => {
 
 it("shows personal metrics and lets the teacher switch to the cumulative view", async () => {
   signIn();
+  let answerCumulative = () => {};
+  const cumulative = new Promise<void>((resolve) => { answerCumulative = resolve; });
   mockApi({
     ...baseRoutes(),
-    [`GET ${STATS}`]: (call: MockCall) => {
+    [`GET ${STATS}`]: async (call: MockCall) => {
       const all = call.url.endsWith("period=all");
+      if (all) await cumulative;
       return {
         prompt_tokens: 4100, completion_tokens: 2000, reported_calls: 2, total_calls: 3,
         worksheet_count: all ? 12 : 3, active_seconds: 4021,
@@ -38,8 +41,14 @@ it("shows personal metrics and lets the teacher switch to the cumulative view", 
     .toHaveTextContent("改這一區8 次");
   expect(stats.getByRole("button", { name: "近 30 天" })).toHaveAttribute("aria-pressed", "true");
   await userEvent.click(stats.getByRole("button", { name: "累計" }));
-  expect(await stats.findByText("12")).toBeInTheDocument();
+  // While the other period loads, the last figures stay where they were instead of a loading line.
   expect(stats.getByRole("button", { name: "累計" })).toHaveAttribute("aria-pressed", "true");
+  expect(section).toHaveAttribute("aria-busy", "true");
+  expect(stats.queryByText("讀取備課統計…")).not.toBeInTheDocument();
+  expect(stats.getByText("3")).toBeInTheDocument();
+  answerCumulative();
+  expect(await stats.findByText("12")).toBeInTheDocument();
+  expect(section).toHaveAttribute("aria-busy", "false");
 });
 
 it("records intervals only after foreground activity and stops at idle or blur", async () => {

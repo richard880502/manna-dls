@@ -360,6 +360,22 @@
   gap: var(--space-md);
 }
 
+/* The other period is on its way: the old figures stay put, faded, so the card does not jump. */
+.home-stats-content.is-stale {
+  opacity: 0.45;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .home-stats-content {
+    transition: opacity var(--dur-short) var(--ease-out);
+  }
+
+  /* A quick answer swaps the figures without a flicker of fading. */
+  .home-stats-content.is-stale {
+    transition-delay: var(--dur-micro);
+  }
+}
+
 .home-stats-metrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
