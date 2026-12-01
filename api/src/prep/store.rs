@@ -541,13 +541,7 @@ pub async fn refresh(state: &AppState, session_id: i64) -> AppResult<()> {
             .fetch_optional(db)
             .await?;
     if let Some(teacher_id) = teacher_id {
-        tpl_store::expire_stale(
-            db,
-            teacher_id,
-            tpl_extract::stale_after(state),
-            state.config.ai_queue_enabled,
-        )
-        .await?;
+        tpl_extract::expire_stale(state, teacher_id).await?;
     }
     // A turn that waited for its template's sample to be read by OCR counts from when the
     // extraction proper started (the waiting template keeps `extract_started_at` current).

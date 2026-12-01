@@ -423,34 +423,6 @@ pub async fn made_from(
     Ok((rows.len() as i64, titles))
 }
 
-/// Extractions still open long after their calls must have timed out died with the server: the
-/// teacher's own, and the platform's (every teacher reads those).
-/// One whose job waits in the AI queue (or runs from it) is not stale while `queued` says the
-/// queue is on: the queue's leases tell whether its server is alive.
-pub async fn expire_stale(
-    db: &PgPool,
-    teacher_id: i64,
-    stale_secs: f64,
-    queued: bool,
-) -> sqlx::Result<()> {
-    sqlx::query(&format!(
-        "UPDATE worksheet_templates t
-            SET status = '{STATUS_FAILED}', error = $2, updated_at = now()
-          WHERE (t.teacher_id = $1 OR t.scope = '{SCOPE_PLATFORM}') AND t.status = '{STATUS_EXTRACTING}'
-            AND t.extract_started_at < now() - make_interval(secs => $3)
-            AND NOT ($4 AND EXISTS (SELECT 1 FROM ai_jobs j
-                             WHERE j.ref_kind = 'worksheet_template' AND j.ref_id = t.id
-                               AND j.status IN ('queued', 'running')))"
-    ))
-    .bind(teacher_id)
-    .bind(super::extract::MSG_STALE)
-    .bind(stale_secs)
-    .bind(queued)
-    .execute(db)
-    .await?;
-    Ok(())
-}
-
 // ---------------------------------------------------------------- what the API returns
 
 #[derive(Debug, Clone, Serialize)]

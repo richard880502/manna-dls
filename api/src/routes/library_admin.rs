@@ -30,7 +30,7 @@ use crate::materials::Kind;
 use crate::routes::templates::{self, TagsInput};
 use crate::routes::upload::{any_material, multipart_error, read_file_field, upload_slot};
 use crate::validation::max_chars_400;
-use crate::worksheet::template::extract::{self as tpl_extract, check_source_text, stale_after};
+use crate::worksheet::template::extract::{self as tpl_extract, check_source_text};
 use crate::worksheet::template::store::{self as tpl_store, NewTemplate};
 use crate::worksheet::template::MAX_TITLE_CHARS as MAX_TEMPLATE_TITLE_CHARS;
 use crate::AppState;
@@ -55,13 +55,7 @@ pub async fn list(
         }
         Some("templates") => {
             let query = TemplateQuery::admin(&params)?;
-            tpl_store::expire_stale(
-                &state.db,
-                teacher.id(),
-                stale_after(&state),
-                state.config.ai_queue_enabled,
-            )
-            .await?;
+            tpl_extract::expire_stale(&state, teacher.id()).await?;
             Ok(Json(browse::templates(&state.db, &query).await?).into_response())
         }
         Some(_) => Err(AppError::bad_request("kind 需為 materials 或 templates。")),
@@ -379,13 +373,7 @@ pub async fn retry_template(
 ) -> AppResult<(StatusCode, Json<TemplateCard>)> {
     teacher.require(Capability::ManageKnowledge)?;
     let db = &state.db;
-    tpl_store::expire_stale(
-        db,
-        teacher.id(),
-        stale_after(&state),
-        state.config.ai_queue_enabled,
-    )
-    .await?;
+    tpl_extract::expire_stale(&state, teacher.id()).await?;
     let row = tpl_store::platform(db, id).await?;
     let (row, text) = templates::begin_retry(&state, &row).await?;
     // Read the answer before the job starts.

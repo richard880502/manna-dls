@@ -3,7 +3,7 @@ use super::super::images::actions::{self, Added, PictureAction};
 use super::super::{store, Block, Content};
 use super::rules::{changes, Changes};
 use super::{
-    MSG_ANOTHER_RUNNING, MSG_CHANGED_MEANWHILE, MSG_EARLIER_CHANGED, MSG_STALE_RUN, STATUS_FAILED,
+    MSG_ANOTHER_RUNNING, MSG_CHANGED_MEANWHILE, MSG_EARLIER_CHANGED, STATUS_FAILED,
     STATUS_PROPOSED, STATUS_REJECTED, STATUS_RUNNING,
 };
 use crate::error::{AppError, AppResult};
@@ -127,33 +127,6 @@ impl From<Row> for Proposal {
             queue: None,
         }
     }
-}
-
-/// A revision still `running` long after its calls must have timed out died with the server.
-/// One whose job waits in the AI queue (or runs from it) is not stale, while `queued` says the
-/// queue is on: the queue's leases tell whether its server is alive.
-pub async fn expire_stale(
-    db: &PgPool,
-    worksheet_id: i64,
-    after_secs: u64,
-    queued: bool,
-) -> sqlx::Result<()> {
-    sqlx::query(
-        "UPDATE worksheet_block_proposals p
-            SET status = 'failed', error = $2, finished_at = now()
-          WHERE p.worksheet_id = $1 AND p.status = 'running'
-            AND p.created_at < now() - make_interval(secs => $3)
-            AND NOT ($4 AND EXISTS (SELECT 1 FROM ai_jobs j
-                             WHERE j.ref_kind = 'worksheet_proposal' AND j.ref_id = p.id
-                               AND j.status IN ('queued', 'running')))",
-    )
-    .bind(worksheet_id)
-    .bind(MSG_STALE_RUN)
-    .bind(after_secs as f64)
-    .bind(queued)
-    .execute(db)
-    .await?;
-    Ok(())
 }
 
 /// The latest proposal of every block that still waits for the teacher: running, proposed, or

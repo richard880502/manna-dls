@@ -370,13 +370,7 @@ pub async fn create(
     // that is extracted once the OCR is done; the turn waits for it as for any extraction.
     let (template_id, extraction) = match sample {
         Some((m, after_ocr)) => {
-            tpl_store::expire_stale(
-                db,
-                teacher.id(),
-                tpl_extract::stale_after(&state),
-                state.config.ai_queue_enabled,
-            )
-            .await?;
+            tpl_extract::expire_stale(&state, teacher.id()).await?;
             let reusable = if after_ocr {
                 tpl_store::extracting_for_material(db, teacher.id(), m.id).await?
             } else {
@@ -466,13 +460,7 @@ async fn template_to_retry(
     let Some(template_id) = session.template_id else {
         return Ok(None);
     };
-    tpl_store::expire_stale(
-        db,
-        teacher_id,
-        tpl_extract::stale_after(state),
-        state.config.ai_queue_enabled,
-    )
-    .await?;
+    tpl_extract::expire_stale(state, teacher_id).await?;
     let Some(t) = tpl_store::find(db, template_id, teacher_id).await? else {
         return Ok(None);
     };

@@ -54,9 +54,27 @@ pub struct ReviseRequest {
     pub image_ids: Vec<i64>,
 }
 
-/// After this many seconds a running revision died with the server: two attempts and a margin.
-pub fn stale_after(state: &AppState) -> u64 {
-    state.ai.longest_timeout_secs() * 2 + 60
+/// A revision still `running` after two attempts and a margin died with the server. One whose
+/// job waits in the AI queue (or runs from it) is not stale while the queue is on: the queue's
+/// leases tell whether its server is alive.
+pub async fn expire_stale(state: &AppState, worksheet_id: i64) -> sqlx::Result<()> {
+    let after_secs = (state.ai.longest_timeout_secs() * 2 + 60) as f64;
+    sqlx::query(
+        "UPDATE worksheet_block_proposals p
+            SET status = 'failed', error = $2, finished_at = now()
+          WHERE p.worksheet_id = $1 AND p.status = 'running'
+            AND p.created_at < now() - make_interval(secs => $3)
+            AND NOT ($4 AND EXISTS (SELECT 1 FROM ai_jobs j
+                             WHERE j.ref_kind = 'worksheet_proposal' AND j.ref_id = p.id
+                               AND j.status IN ('queued', 'running')))",
+    )
+    .bind(worksheet_id)
+    .bind(rv::MSG_STALE_RUN)
+    .bind(after_secs)
+    .bind(state.config.ai_queue_enabled)
+    .execute(&state.db)
+    .await?;
+    Ok(())
 }
 
 /// Checks the request while it can still be answered with a 4xx, opens a `running` proposal and
@@ -136,7 +154,7 @@ pub async fn start(
         };
         crate::prep::images::check_ids(db, ws.teacher_id, session_id, &req.image_ids).await?
     };
-    rv::expire_stale(db, ws.id, stale_after(state), state.config.ai_queue_enabled).await?;
+    expire_stale(state, ws.id).await?;
     // Checked before the block's open proposal is set aside (the insert checks again).
     if rv::any_running(db, ws.id).await? {
         return Err(AppError::Conflict(rv::MSG_ANOTHER_RUNNING.to_string()));

@@ -92,9 +92,29 @@ pub fn default_title(material_title: &str) -> String {
     crate::text::with_suffix(base, "版型", super::MAX_TITLE_CHARS)
 }
 
-/// Seconds after which an open extraction is reported as failed.
-pub fn stale_after(state: &AppState) -> f64 {
-    (state.ai.longest_timeout_secs() * 6 + 60) as f64
+/// Extractions still open long after their calls must have timed out died with the server: the
+/// teacher's own, and the platform's (every teacher reads those). One whose job waits in the AI
+/// queue (or runs from it) is not stale while the queue is on: the queue's leases tell whether
+/// its server is alive.
+pub async fn expire_stale(state: &AppState, teacher_id: i64) -> sqlx::Result<()> {
+    let stale_secs = (state.ai.longest_timeout_secs() * 6 + 60) as f64;
+    sqlx::query(&format!(
+        "UPDATE worksheet_templates t
+            SET status = '{STATUS_FAILED}', error = $2, updated_at = now()
+          WHERE (t.teacher_id = $1 OR t.scope = '{}') AND t.status = '{STATUS_EXTRACTING}'
+            AND t.extract_started_at < now() - make_interval(secs => $3)
+            AND NOT ($4 AND EXISTS (SELECT 1 FROM ai_jobs j
+                             WHERE j.ref_kind = 'worksheet_template' AND j.ref_id = t.id
+                               AND j.status IN ('queued', 'running')))",
+        crate::materials::catalog::SCOPE_PLATFORM
+    ))
+    .bind(teacher_id)
+    .bind(MSG_STALE)
+    .bind(stale_secs)
+    .bind(state.config.ai_queue_enabled)
+    .execute(&state.db)
+    .await?;
+    Ok(())
 }
 
 /// Starts the extraction of `row` (already `extracting`) on `text`: as a `template_extract` job

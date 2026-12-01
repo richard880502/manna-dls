@@ -409,13 +409,7 @@ async fn wait_for_template(
         if status.as_deref() != Some(super::STATUS_RUNNING) {
             return Ok(Waited::Abandoned);
         }
-        tpl_store::expire_stale(
-            db,
-            teacher_id,
-            tpl_extract::stale_after(state),
-            state.config.ai_queue_enabled,
-        )
-        .await?;
+        tpl_extract::expire_stale(state, teacher_id).await?;
         let Some(t) = tpl_store::find(db, template_id, teacher_id).await? else {
             return Ok(Waited::Failed(MSG_TEMPLATE_GONE.to_string()));
         };

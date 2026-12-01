@@ -234,13 +234,7 @@ pub async fn list_proposals(
 ) -> AppResult<Json<Vec<Proposal>>> {
     let db = &state.db;
     store::owned(db, id, teacher.id()).await?;
-    rv::expire_stale(
-        db,
-        id,
-        block_revise::stale_after(&state),
-        state.config.ai_queue_enabled,
-    )
-    .await?;
+    crate::worksheet::ai::revise::expire_stale(&state, id).await?;
     let mut proposals = rv::open(db, id).await?;
     for p in &mut proposals {
         with_queue(&state, p).await?;
@@ -255,13 +249,7 @@ pub async fn get_proposal(
 ) -> AppResult<Json<Proposal>> {
     let db = &state.db;
     store::owned(db, id, teacher.id()).await?;
-    rv::expire_stale(
-        db,
-        id,
-        block_revise::stale_after(&state),
-        state.config.ai_queue_enabled,
-    )
-    .await?;
+    crate::worksheet::ai::revise::expire_stale(&state, id).await?;
     let mut proposal = rv::get(db, id, proposal_id).await?;
     with_queue(&state, &mut proposal).await?;
     Ok(Json(proposal))
