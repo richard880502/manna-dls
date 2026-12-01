@@ -218,7 +218,7 @@ impl<'a> WorksheetService<'a> {
         };
         let request = checked_request(req.request.as_deref().unwrap_or_default())?;
         let pasted = req.material.unwrap_or_default();
-        pasted.check()?;
+        pasted.check(MAX_TITLE_CHARS)?;
         // A library material wins over pasted text (which is then not stored).
         let pasted_material = match req.material_id {
             Some(material_id) => {

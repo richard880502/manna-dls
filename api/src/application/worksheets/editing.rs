@@ -195,7 +195,7 @@ pub async fn put_material(
 ) -> AppResult<()> {
     let db = &state.db;
     let ws = store::owned(db, id, teacher_id).await?;
-    req.check()?;
+    req.check(MAX_TITLE_CHARS)?;
     let running = ws_ai::is_running(state, id).await?;
     if running {
         return Err(AppError::Conflict(

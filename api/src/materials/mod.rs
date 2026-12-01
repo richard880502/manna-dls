@@ -40,10 +40,11 @@ pub struct PastedMaterial {
 }
 
 impl PastedMaterial {
-    /// Title and text within their limits.
-    pub fn check(&self) -> crate::error::AppResult<()> {
-        store::check_meta(self.title.as_deref().unwrap_or_default(), "")?;
-        store::check_pasted(&self.text)
+    /// Text and title within their limits; the title's depends on where it is pasted.
+    pub fn check(&self, max_title: usize) -> crate::error::AppResult<()> {
+        store::check_pasted(&self.text)?;
+        let title = self.title.as_deref().unwrap_or_default();
+        crate::validation::max_chars_400("教材標題", title, max_title)
     }
 }
 /// Text taken out of an uploaded document. Longer documents are cut here and marked
@@ -320,5 +321,17 @@ mod tests {
         ] {
             assert!(!valid_link(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_pasted_title_is_held_to_the_limit_of_where_it_is_pasted() {
+        let pasted = PastedMaterial {
+            title: Some("題".repeat(201)),
+            text: "Plants need light.".into(),
+            source_note: None,
+        };
+        let err = pasted.check(200).unwrap_err();
+        assert_eq!(err.user_message(), Some("教材標題最多 200 字。"));
+        assert!(pasted.check(MAX_TITLE_CHARS).is_ok());
     }
 }

@@ -195,7 +195,7 @@ pub(super) async fn create(
             }
         }
         (None, Some(pasted)) => {
-            pasted.check()?;
+            pasted.check(crate::materials::MAX_TITLE_CHARS)?;
             let title = pasted.title.as_deref().unwrap_or_default();
             Material::pasted(None, 0, title, &pasted.text, "")
         }
