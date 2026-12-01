@@ -433,10 +433,8 @@ async fn build_prefix<'a>(
             l.latest.content.clone(),
             material.as_ref().map(|m| m.text()).unwrap_or_default(),
             l.lexicon.clone(),
-            l.images.slots.clone(),
-            l.images.enabled,
+            l.images.clone(),
             state.storage.is_some(),
-            l.images.regenerations_left,
         )
     });
     let compact = match &work {
