@@ -172,6 +172,31 @@ jobs:
           FALKORDB_PASSWORD: ci-falkordb
       - run: docker build -t manna-memory-test memory-sidecar
 
+  # Lines of code and comments added/removed per part of the repo, in the run's summary page.
+  # Informational only: nothing waits on it, and a failure to count leaves a warning, not a red X.
+  stats:
+    name: Code size
+    needs: [changes]
+    if: >-
+      needs.changes.outputs.app == 'true' || needs.changes.outputs.memory == 'true' ||
+      needs.changes.outputs.ci == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Count lines
+        env:
+          # A PR is checked out as its merge into the base branch, so this is the PR's change and
+          # the size after merging. On main it is what this push added.
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+          LABEL: ${{ github.event_name == 'pull_request' && format('`{0}`', github.base_ref) || '上一版 main' }}
+        run: |
+          python3 .github/scripts/code_stats.py --base "$BASE" --label "$LABEL" >> "$GITHUB_STEP_SUMMARY" \
+            || echo "::warning::Could not count lines of code for this run."
+
   docker:
     name: Docker image builds
     needs: [changes, web, api, memory]
