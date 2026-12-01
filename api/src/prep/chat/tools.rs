@@ -14,12 +14,14 @@ use serde_json::{json, Value};
 
 use crate::ai::chat::ToolSpec;
 use crate::ai::schema::{enum_of, nullable, obj, s_max, strings_max};
-use crate::prep::run::{block_name, check_block_change, revised_block, same_content};
+use crate::prep::revision::{
+    block_name, check_block_change, revised_block, same_content, sheet_objectives,
+};
 use crate::prep::{RawChange, CODE_CHARS};
 use crate::text::clip_chars;
 use crate::vocabulary::Lexicon;
 use crate::worksheet::checks::{frame_format, item_frame, item_hint};
-use crate::worksheet::images::{self, SlotState};
+use crate::worksheet::images::{self, SlotState, WorksheetImages};
 use crate::worksheet::revise::{
     occurs_in, valid_word, MAX_STEPS, MEANING_CHARS, SCAFFOLD_STEP_CHARS, WORD_CHARS,
 };
@@ -347,17 +349,14 @@ pub struct Work<'a> {
 }
 
 impl<'a> Work<'a> {
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         ws: &'a Worksheet,
         turn_id: i64,
         content: Content,
         passage: String,
         lexicon: Option<Arc<Lexicon>>,
-        states: Vec<SlotState>,
-        pictures_on: bool,
+        images: WorksheetImages,
         storage_on: bool,
-        regenerations_left: i64,
     ) -> Self {
         let levels = revision_levels(ws, &content);
         let mut work = Self {
@@ -368,10 +367,10 @@ impl<'a> Work<'a> {
             levels,
             passage,
             lexicon,
-            states,
-            pictures_on,
+            states: images.slots,
+            pictures_on: images.enabled,
             storage_on,
-            regenerations_left,
+            regenerations_left: images.regenerations_left,
             labels: HashMap::new(),
             original_labels: HashMap::new(),
             printed: HashMap::new(),
@@ -621,7 +620,7 @@ impl<'a> Work<'a> {
         change: RawChange,
         no: usize,
     ) -> Result<Block, Vec<String>> {
-        let objectives = crate::prep::run::sheet_objectives(&self.content);
+        let objectives = sheet_objectives(&self.content);
         let out = check_block_change(&change, old, &self.passage, &objectives)?;
         Ok(revised_block(old, &out, &self.levels, self.turn_id, no))
     }

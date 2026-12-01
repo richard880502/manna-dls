@@ -14,6 +14,7 @@ use bytes::Bytes;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::application::templates::{begin_retry, remove, spawn_retry, TagsInput};
 use crate::audit::log_usage;
 use crate::auth::{AuthTeacher, Capability};
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
@@ -27,7 +28,6 @@ use crate::materials::catalog::{
 use crate::materials::extract::Extracted;
 use crate::materials::store::{self as material_store, Deleted, MaterialRow, Upload};
 use crate::materials::Kind;
-use crate::routes::templates::{self, TagsInput};
 use crate::routes::upload::{any_material, multipart_error, read_file_field, upload_slot};
 use crate::validation::max_chars_400;
 use crate::worksheet::template::extract::{self as tpl_extract, check_source_text};
@@ -360,7 +360,7 @@ pub async fn delete_template(
 ) -> AppResult<Json<Value>> {
     teacher.require(Capability::ManageKnowledge)?;
     let row = tpl_store::platform(&state.db, id).await?;
-    templates::remove(&state, teacher.id(), &row).await?;
+    remove(&state, teacher.id(), &row).await?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -375,9 +375,9 @@ pub async fn retry_template(
     let db = &state.db;
     tpl_extract::expire_stale(&state, teacher.id()).await?;
     let row = tpl_store::platform(db, id).await?;
-    let (row, text) = templates::begin_retry(&state, &row).await?;
+    let (row, text) = begin_retry(&state, &row).await?;
     // Read the answer before the job starts.
     let card = browse::template_card(db, id, true).await?;
-    templates::spawn_retry(&state, teacher.id(), &row, text).await?;
+    spawn_retry(&state, teacher.id(), &row, text).await?;
     Ok((StatusCode::ACCEPTED, Json(card)))
 }

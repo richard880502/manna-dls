@@ -84,6 +84,17 @@ pub async fn owned_class(db: &PgPool, class_id: i64, teacher_id: i64) -> AppResu
     .ok_or_else(|| AppError::not_found("找不到這個班級。"))
 }
 
+pub const MSG_CLASS_ARCHIVED: &str = "這個班級已經封存，請先取消封存。";
+
+/// [`owned_class`] for a write: an archived class is a 409.
+pub async fn active_class(db: &PgPool, class_id: i64, teacher_id: i64) -> AppResult<ClassRef> {
+    let class = owned_class(db, class_id, teacher_id).await?;
+    if class.archived {
+        return Err(AppError::Conflict(MSG_CLASS_ARCHIVED.into()));
+    }
+    Ok(class)
+}
+
 /// The class a request works in (`class_id` is optional everywhere); someone else's class → 404.
 pub async fn class_context(
     db: &PgPool,

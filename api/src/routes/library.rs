@@ -226,7 +226,7 @@ pub async fn upload(
     State(state): State<AppState>,
     teacher: AuthTeacher,
     mut form: Multipart,
-) -> AppResult<Json<serde_json::Value>> {
+) -> AppResult<Json<Uploaded>> {
     teacher.require(Capability::UseMaterials)?;
     state.storage()?;
     let _slot = upload_slot(&state).await?;
@@ -285,12 +285,19 @@ pub async fn upload(
         ocr::spawn_for(&state, &row);
     }
     // The same file she already had (for this purpose): that one again, said so.
-    let mut body = serde_json::to_value(&detail)
-        .map_err(|e| AppError::Internal(anyhow::anyhow!("material detail: {e}")))?;
-    if uploaded.reused {
-        body["reused"] = serde_json::Value::Bool(true);
-    }
-    Ok(Json(body))
+    Ok(Json(Uploaded {
+        detail,
+        reused: uploaded.reused,
+    }))
+}
+
+/// The upload answer: the material, plus `reused: true` when it was already in her library.
+#[derive(Debug, Serialize)]
+pub struct Uploaded {
+    #[serde(flatten)]
+    pub detail: MaterialDetail,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub reused: bool,
 }
 
 /// `POST /api/materials/:id/ocr` (「用 OCR 重新讀取」): reads an uploaded PDF or image again

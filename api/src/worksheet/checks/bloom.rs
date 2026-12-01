@@ -1,0 +1,387 @@
+//! Questions of one Bloom level, and the Bloom judge.
+
+use super::*;
+use crate::syllables;
+use crate::text::clip_chars;
+use crate::worksheet::bloom::{Bloom, RawBloomCheck, RawBloomLevel, HINT_CHARS, REASON_CHARS};
+use crate::worksheet::organizer::RawOrganizer;
+use crate::worksheet::table::RawTable;
+use crate::worksheet::{ItemTier, Level, FMT_TRUE_FALSE};
+
+// ---------------------------------------------------------------- questions of one Bloom level
+
+/// One call of `worksheet_bloom_level` (or `worksheet_tiered_level`): the level, the formats it
+/// may use, the material and how many questions were asked for.
+pub struct BloomCtx<'a> {
+    pub bloom: Bloom,
+    pub formats: &'a [&'static str],
+    /// The material, paragraphs joined.
+    pub passage: &'a str,
+    /// "P1"…, in material order.
+    pub paragraph_codes: &'a [String],
+    pub count: usize,
+    /// The sheet's learning objectives ([`objective_lines`]): no question may copy one so that it
+    /// gives the answer away ([`copied_objective`], [`CHECK_NOT_AN_OBJECTIVE`]).
+    pub objectives: &'a [String],
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CleanBloomItem {
+    /// Format, prompt, options, answer and the verbatim evidence (if any). For a 差異化學習單
+    /// question the answer is 進階版's (the full one).
+    pub item: CleanSectionItem,
+    /// 1-based paragraph numbers the question is about.
+    pub paragraph_nos: Vec<usize>,
+    pub hint: String,
+    /// 差異化學習單: the three versions, in level order; empty otherwise.
+    pub tiers: Vec<ItemTier>,
+}
+
+/// Linking words for one language function, cumulative per version (T5).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CleanLinking {
+    pub function: String,
+    pub basic: Vec<String>,
+    /// 基礎版's words and the ones 一般版 adds.
+    pub standard: Vec<String>,
+    /// 一般版's words and the more formal ones 進階版 adds.
+    pub advanced: Vec<String>,
+}
+
+impl CleanLinking {
+    pub fn words(&self, level: Level) -> &[String] {
+        match level {
+            Level::Basic => &self.basic,
+            Level::Standard => &self.standard,
+            Level::Advanced => &self.advanced,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CleanBloomLevel {
+    /// The one sentence of prompt version 1 (kept for a prompt edited back to it).
+    pub instructions: String,
+    /// The written steps, in the order students work (R5); empty when the model gave fewer than
+    /// two usable ones (the program writes its own).
+    pub steps: Vec<String>,
+    /// A worked or partly worked example on a question that is not on the sheet ("" for none).
+    pub example: String,
+    /// 差異化學習單 only.
+    pub linking: Option<CleanLinking>,
+    pub items: Vec<CleanBloomItem>,
+}
+
+pub(super) const BLOOM_CHECKS: [&str; 10] = [
+    "labels_from_spec_sets",
+    "items_wellformed",
+    "organizer_wellformed",
+    "answer_not_in_prompt",
+    CHECK_NOT_AN_OBJECTIVE,
+    "evidence_verbatim",
+    "item_count_within_plan",
+    "has_items",
+    "syllables_match_dictionary",
+    "steps_written",
+];
+
+/// What a tiered level checks besides [`BLOOM_CHECKS`].
+pub(super) const TIERED_EXTRA_CHECKS: [&str; 5] = [
+    "support_forms_by_version",
+    "support_wellformed",
+    "no_answer_location",
+    "answers_per_version",
+    "linking_words_graded",
+];
+
+/// The parts of a question that every version shares, as the model wrote them.
+pub(super) struct SharedRaw<'a> {
+    pub(super) answer_format: &'a str,
+    pub(super) prompt: &'a str,
+    pub(super) options: &'a [String],
+    pub(super) answer: &'a str,
+    pub(super) evidence: &'a str,
+    pub(super) paragraph_ids: &'a [String],
+    pub(super) organizer: Option<&'a RawOrganizer>,
+    pub(super) table: Option<&'a RawTable>,
+    /// 差異化學習單: cells are pre-filled per version.
+    pub(super) tiered: bool,
+}
+
+/// The checks of a question's shared part, the way a template block is checked (the level's
+/// formats only, well-formed closed items, no answer in the stem, the dictionary's syllables),
+/// plus: a fill-in item has a blank, and a remember / understand question quotes the text word
+/// for word as its evidence (cut down to its longest verbatim piece of five words or more; with
+/// none the question fails). Other levels need no evidence: one that is not verbatim is cleared.
+/// Returns the cleaned item and its paragraph numbers, or `None` when it is dropped.
+pub(super) fn shared_item(
+    raw: SharedRaw<'_>,
+    iname: &str,
+    (ctx, copy): (&BloomCtx<'_>, &ObjectiveCopy<'_>),
+    t: &mut Tally,
+) -> Option<(CleanSectionItem, Vec<usize>)> {
+    let format = raw.answer_format.trim().to_string();
+    if !ctx.formats.contains(&format.as_str()) {
+        t.fail(
+            "labels_from_spec_sets",
+            format!(
+                "{iname} 的 answer_format「{}」不能用在這個層次；只能用：{}。",
+                raw.answer_format,
+                ctx.formats.join("、")
+            ),
+            "拿掉這一題",
+        );
+        return None;
+    }
+    let mut item = CleanSectionItem {
+        answer_format: format,
+        prompt: clean_prompt(raw.prompt),
+        options: clean_all(raw.options),
+        answer: clean(raw.answer),
+        evidence: None,
+        // The level is the call's, not the item's (see `CleanBloomItem`).
+        bloom: None,
+        organizer: None,
+        table: None,
+    };
+    if item.answer_format == FMT_TRUE_FALSE && item.options.is_empty() {
+        item.options = vec!["True".to_string(), "False".to_string()];
+    }
+    if !item_checks(&mut item, iname, t) {
+        return None;
+    }
+    if !objective_check(
+        (&item.answer_format, &item.prompt, &item.answer),
+        iname,
+        copy,
+        t,
+    ) {
+        return None;
+    }
+    let mode = if ctx.bloom.needs_evidence() {
+        Evidence::Required
+    } else {
+        Evidence::Optional
+    };
+    item.evidence = checked_evidence(raw.evidence, ctx.passage, iname, mode, t).ok()?;
+    if syllables::mentions_syllables(&item.prompt)
+        && !syllable_answer_from_dictionary(&mut item, iname, t)
+    {
+        return None;
+    }
+    item.organizer = organizer_of(
+        &item.answer_format,
+        raw.organizer,
+        iname,
+        (
+            raw.tiered,
+            false,
+            ctx.formats.contains(&crate::worksheet::FMT_ORGANIZER),
+        ),
+        t,
+    );
+    item.table = table_of(
+        &item.answer_format,
+        raw.table,
+        &item.prompt,
+        iname,
+        (false, ctx.formats.contains(&crate::worksheet::FMT_TABLE)),
+        t,
+    );
+    let mut paragraph_nos: Vec<usize> = raw
+        .paragraph_ids
+        .iter()
+        .filter_map(|code| ctx.paragraph_codes.iter().position(|c| c == code.trim()))
+        .map(|i| i + 1)
+        .collect();
+    paragraph_nos.sort_unstable();
+    paragraph_nos.dedup();
+    Some((item, paragraph_nos))
+}
+
+/// The written steps (R5): trimmed, empty ones and ones that give an answer away dropped, at
+/// most five. Fewer than two usable steps is a failed check (the program then writes its own).
+pub(super) fn clean_steps(raw: &[String], answers: &[&str], t: &mut Tally) -> Vec<String> {
+    let mut steps: Vec<String> = Vec::new();
+    for s in raw {
+        let s = clean(s);
+        if s.is_empty() {
+            continue;
+        }
+        if answers.iter().any(|a| contains_answer(&s, a)) {
+            t.fixed(
+                "steps_written",
+                format!("步驟「{}」寫出了題目的答案。", clip_chars(&s, 80)),
+                "拿掉這一步",
+            );
+            continue;
+        }
+        steps.push(s);
+    }
+    steps.truncate(crate::worksheet::tiered::MAX_STEPS);
+    if steps.len() < crate::worksheet::tiered::MIN_STEPS {
+        t.fail(
+            "steps_written",
+            format!(
+                "steps 要依學生實際作答的順序寫 {} 到 {} 個步驟（每個步驟一個陣列元素）。",
+                crate::worksheet::tiered::MIN_STEPS,
+                crate::worksheet::tiered::MAX_STEPS
+            ),
+            "",
+        );
+        return Vec::new();
+    }
+    steps
+}
+
+/// A worked example must not be one of the sheet's answers.
+pub(super) fn clean_example(raw: &str, answers: &[&str], t: &mut Tally) -> String {
+    let example = clean(raw);
+    if !example.is_empty() && answers.iter().any(|a| contains_answer(&example, a)) {
+        t.fixed(
+            "steps_written",
+            format!("example「{}」寫出了題目的答案。", clip_chars(&example, 80)),
+            "拿掉範例",
+        );
+        return String::new();
+    }
+    example
+}
+
+/// Checks the questions of one level (閱讀理解題): every question's shared checks
+/// ([`shared_item`]), its hint, the written steps and the example. More questions than asked
+/// for are cut.
+pub fn evaluate_bloom_level(raw: &RawBloomLevel, ctx: &BloomCtx<'_>) -> Eval<CleanBloomLevel> {
+    let mut t = Tally::new(BLOOM_CHECKS);
+    let copy = ObjectiveCopy::new(ctx.objectives, ctx.passage);
+    let mut out = CleanBloomLevel {
+        instructions: clean(&raw.instructions),
+        ..CleanBloomLevel::default()
+    };
+    for (ii, it) in raw.items.iter().enumerate() {
+        let iname = format!("第 {} 題", ii + 1);
+        let shared = SharedRaw {
+            answer_format: &it.answer_format,
+            prompt: &it.prompt,
+            options: &it.options,
+            answer: &it.answer,
+            evidence: &it.evidence,
+            paragraph_ids: &it.paragraph_ids,
+            organizer: it.organizer.as_ref(),
+            table: it.table.as_ref(),
+            tiered: false,
+        };
+        let Some((item, paragraph_nos)) = shared_item(shared, &iname, (ctx, &copy), &mut t) else {
+            continue;
+        };
+        out.items.push(CleanBloomItem {
+            item,
+            paragraph_nos,
+            hint: clean(&it.hint).chars().take(HINT_CHARS).collect(),
+            tiers: Vec::new(),
+        });
+    }
+    cut_to_count(&mut out, ctx, &mut t);
+    let answers: Vec<String> = out.items.iter().map(|i| i.item.answer.clone()).collect();
+    let answers: Vec<&str> = answers.iter().map(String::as_str).collect();
+    // Version 1 wrote one sentence of instructions and no steps: that is not a failure.
+    if !(raw.steps.is_empty() && !out.instructions.is_empty()) {
+        out.steps = clean_steps(&raw.steps, &answers, &mut t);
+    }
+    out.example = clean_example(&raw.example, &answers, &mut t);
+    if out.items.is_empty() {
+        t.fail(
+            "has_items",
+            "沒有交出可以用的題目；至少要有 1 題。".to_string(),
+            "",
+        );
+        return t.finish(None);
+    }
+    t.finish(Some(out))
+}
+
+pub(super) fn cut_to_count(out: &mut CleanBloomLevel, ctx: &BloomCtx<'_>, t: &mut Tally) {
+    if out.items.len() > ctx.count {
+        t.fixed(
+            "item_count_within_plan",
+            format!("交出 {} 題，這個層次要 {} 題。", out.items.len(), ctx.count),
+            "只留前面幾題",
+        );
+        out.items.truncate(ctx.count);
+    }
+}
+
+/// One question's level as the judge classified it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Judged {
+    /// Index into the ids the judge was given.
+    pub index: usize,
+    pub bloom: Bloom,
+    pub reason: String,
+}
+
+const BLOOM_CHECK_CHECKS: [&str; 2] = ["ids_valid", "every_item_judged"];
+
+/// Checks the judge's output: every id it was given, once, with a level from the fixed set.
+/// Unknown ids and levels are dropped, a repeated id keeps its first judgement; a question left
+/// out is a failure (one repair call), after which it simply stays unjudged.
+pub fn evaluate_bloom_check(raw: &RawBloomCheck, ids: &[String]) -> Eval<Vec<Judged>> {
+    let mut t = Tally::new(BLOOM_CHECK_CHECKS);
+    let mut out: Vec<Judged> = Vec::new();
+    for j in &raw.items {
+        let Some(index) = ids.iter().position(|id| id == j.id.trim()) else {
+            t.fail(
+                "ids_valid",
+                format!("「{}」不是要判斷的題號。", clip_chars(&j.id, 20)),
+                "拿掉這一筆",
+            );
+            continue;
+        };
+        let Some(bloom) = Bloom::parse(&j.bloom) else {
+            t.fail(
+                "ids_valid",
+                format!(
+                    "{} 的 bloom「{}」不是六個層次之一。",
+                    ids[index],
+                    clip_chars(&j.bloom, 20)
+                ),
+                "拿掉這一筆",
+            );
+            continue;
+        };
+        if out.iter().any(|o| o.index == index) {
+            t.fixed(
+                "ids_valid",
+                format!("{} 判斷了兩次。", ids[index]),
+                "只留第一次的判斷",
+            );
+            continue;
+        }
+        out.push(Judged {
+            index,
+            bloom,
+            reason: clean(&j.reason).chars().take(REASON_CHARS).collect(),
+        });
+    }
+    let missing: Vec<&str> = ids
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !out.iter().any(|o| o.index == *i))
+        .map(|(_, id)| id.as_str())
+        .collect();
+    if !missing.is_empty() {
+        t.fail(
+            "every_item_judged",
+            format!(
+                "這些題目沒有判斷：{}。每一題都要有一筆。",
+                missing.join("、")
+            ),
+            "",
+        );
+    }
+    out.sort_by_key(|j| j.index);
+    if out.is_empty() {
+        return t.finish(None);
+    }
+    t.finish(Some(out))
+}

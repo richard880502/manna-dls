@@ -17,7 +17,7 @@ use super::detect;
 use super::extract::{self, Extracted, TextStatus};
 use super::ocr::{self, MaterialOcr};
 use super::{
-    allowed_extensions_label, clean_filename, content_matches, file_type_for_name, Kind,
+    allowed_extensions_label, clean_filename, content_matches, file_type_for_name, FileType, Kind,
     MAX_PASTED_CHARS, MSG_MATERIAL_NOT_FOUND, MSG_NO_TEXT, TEACHER_MAX_MATERIALS,
     TEACHER_QUOTA_BYTES,
 };
@@ -800,6 +800,89 @@ pub async fn create_upload(
         data,
     } = upload;
     let storage = state.storage()?;
+    let (filename, file_type) = validate_upload(filename, title, source_note, &data)?;
+    let size = data.len() as u64;
+    let db = &state.db;
+    check_room(state, teacher_id, placement, size).await?;
+
+    let (sha256, extracted) = {
+        let data = data.clone();
+        tokio::task::spawn_blocking(move || {
+            let sha256 = sha256_hex(&data);
+            // Not a document: `extract` answers `NotApplicable`.
+            (sha256, extract::extract(file_type, &data))
+        })
+        .await
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("extraction task failed: {e}")))?
+    };
+    if let Some(row) = find_duplicate(db, teacher_id, placement, &sha256).await? {
+        return Ok(Uploaded { row, reused: true });
+    }
+    accept(file_type.kind, &extracted)?;
+
+    let text = extracted.text();
+    let (mut paragraphs, seq) = assign_paragraph_ids(
+        &[],
+        0,
+        extracted.blocks.iter().map(|b| b.text.clone()).collect(),
+    );
+    for (p, block) in paragraphs.iter_mut().zip(&extracted.blocks) {
+        p.page = block.page;
+        p.group = block.group.clone();
+        p.front = block.front;
+    }
+    let title = if title.trim().is_empty() {
+        filename
+            .rsplit_once('.')
+            .map(|(stem, _)| stem.to_string())
+            .unwrap_or_else(|| filename.clone())
+    } else {
+        title.to_string()
+    };
+
+    let key = object_key(teacher_id, placement, file_type.ext);
+    storage
+        .put(&key, file_type.content_type, data)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "storing an uploaded material failed");
+            crate::storage::write_failed()
+        })?;
+    let new = NewUpload {
+        teacher_id,
+        file_type,
+        title: &title,
+        source_note,
+        filename: &filename,
+        size,
+        sha256: &sha256,
+        key: &key,
+        extracted: &extracted,
+        text: &text,
+        paragraphs: &paragraphs,
+        seq,
+        placement,
+    };
+    match insert_upload_row(state, &new).await {
+        Ok(row) => Ok(Uploaded { row, reused: false }),
+        Err(e) => {
+            // The row is what makes the object reachable and deletable: without it, remove it.
+            if let Err(cleanup) = storage.delete(&key).await {
+                tracing::error!(key, error = %cleanup, "orphaned object after a failed insert");
+            }
+            Err(e.into())
+        }
+    }
+}
+
+/// The cleaned file name and type of an upload, after the checks on its metadata, type, size
+/// and content.
+fn validate_upload(
+    filename: &str,
+    title: &str,
+    source_note: &str,
+    data: &[u8],
+) -> AppResult<(String, FileType)> {
     check_meta(title, source_note)?;
     let filename = clean_filename(filename);
     let Some(file_type) = file_type_for_name(&filename) else {
@@ -820,12 +903,22 @@ pub async fn create_upload(
             megabytes(size)
         )));
     }
-    if !content_matches(file_type, &data) {
+    if !content_matches(file_type, data) {
         return Err(AppError::bad_request(format!(
             "檔案內容不是 .{} 格式，可能是副檔名被改過或檔案已損壞。",
             file_type.ext
         )));
     }
+    Ok((filename, file_type))
+}
+
+/// The quota: the platform library's for a platform row, the teacher's own otherwise.
+async fn check_room(
+    state: &AppState,
+    teacher_id: i64,
+    placement: &Placement,
+    size: u64,
+) -> AppResult<()> {
     let db = &state.db;
     if placement.is_platform() {
         let used = platform_used_bytes(db).await?.max(0) as u64;
@@ -849,29 +942,18 @@ pub async fn create_upload(
             )));
         }
     }
+    Ok(())
+}
 
-    let (sha256, extracted) = {
-        let data = data.clone();
-        tokio::task::spawn_blocking(move || {
-            let sha256 = sha256_hex(&data);
-            let extracted = if file_type.kind == Kind::Document {
-                extract::extract(file_type, &data)
-            } else {
-                Extracted {
-                    status: TextStatus::NotApplicable,
-                    blocks: Vec::new(),
-                    page_count: None,
-                    truncated: false,
-                    poor_text: false,
-                }
-            };
-            (sha256, extracted)
-        })
-        .await
-        .map_err(|e| AppError::Internal(anyhow::anyhow!("extraction task failed: {e}")))?
-    };
-    // The same file twice in one library: the teacher's own, or the platform's. One with the same
-    // purpose first.
+/// The same file twice in one library: the teacher's own, or the platform's. One with the same
+/// purpose first. The teacher's own copy for the same purpose is returned to be used again; the
+/// platform's copy is a 409; her own copy for another purpose is stored again, as this purpose.
+async fn find_duplicate(
+    db: &PgPool,
+    teacher_id: i64,
+    placement: &Placement,
+    sha256: &str,
+) -> AppResult<Option<MaterialRow>> {
     let existing: Option<(i64, String, String)> = sqlx::query_as(
         "SELECT id, title, purpose FROM materials
           WHERE sha256 = $2 AND storage_key IS NOT NULL
@@ -881,20 +963,18 @@ pub async fn create_upload(
           LIMIT 1",
     )
     .bind(teacher_id)
-    .bind(&sha256)
+    .bind(sha256)
     .bind(placement.scope)
     .bind(placement.purpose)
     .fetch_optional(db)
     .await?;
     let existing = match existing {
-        // Her own copy for the same purpose: use it again.
         Some((id, _, purpose)) if !placement.is_platform() && purpose == placement.purpose => {
             if let Some(row) = by_id(db, id).await? {
-                return Ok(Uploaded { row, reused: true });
+                return Ok(Some(row));
             }
             None
         }
-        // Her own copy for another purpose: stored again, as this purpose.
         Some(_) if !placement.is_platform() => None,
         Some((_, title, _)) => Some(title),
         None => None,
@@ -914,116 +994,103 @@ pub async fn create_upload(
             }
         )));
     }
-    accept(file_type.kind, &extracted)?;
+    Ok(None)
+}
 
-    let text = extracted.text();
-    let looks_like_worksheet = detect::looks_like_worksheet(&text);
-    let (mut paragraphs, seq) = assign_paragraph_ids(
-        &[],
-        0,
-        extracted.blocks.iter().map(|b| b.text.clone()).collect(),
-    );
-    for (p, block) in paragraphs.iter_mut().zip(&extracted.blocks) {
-        p.page = block.page;
-        p.group = block.group.clone();
-        p.front = block.front;
-    }
-    let title = if title.trim().is_empty() {
-        filename
-            .rsplit_once('.')
-            .map(|(stem, _)| stem.to_string())
-            .unwrap_or_else(|| filename.clone())
+/// A fresh storage key under the platform's or the teacher's prefix.
+fn object_key(teacher_id: i64, placement: &Placement, ext: &str) -> String {
+    if placement.is_platform() {
+        format!("platform/{}.{ext}", crate::auth::new_token())
     } else {
-        title.to_string()
-    };
+        format!("t{teacher_id}/{}.{ext}", crate::auth::new_token())
+    }
+}
 
-    let key = if placement.is_platform() {
-        format!("platform/{}.{}", crate::auth::new_token(), file_type.ext)
+/// Everything the row of an upload is made of.
+struct NewUpload<'a> {
+    teacher_id: i64,
+    file_type: FileType,
+    title: &'a str,
+    source_note: &'a str,
+    filename: &'a str,
+    size: u64,
+    sha256: &'a str,
+    key: &'a str,
+    extracted: &'a Extracted,
+    text: &'a str,
+    paragraphs: &'a [Paragraph],
+    seq: i32,
+    placement: &'a Placement,
+}
+
+/// The row, its usage log and, for a scan or a broken text layer, the queued OCR run: one
+/// transaction.
+async fn insert_upload_row(state: &AppState, new: &NewUpload<'_>) -> sqlx::Result<MaterialRow> {
+    let NewUpload {
+        teacher_id,
+        file_type,
+        extracted,
+        placement,
+        ..
+    } = *new;
+    let mut tx = state.db.begin().await?;
+    let row: MaterialRow = sqlx::query_as(&format!(
+        "INSERT INTO materials
+           (teacher_id, kind, origin, title, source_note, filename, ext, content_type,
+            size_bytes, sha256, storage_key, text_status, text, text_truncated, paragraphs,
+            paragraph_seq, page_count, looks_like_worksheet, scope, purpose, category, tags,
+            word_count)
+         VALUES ($1, $2, 'upload', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+                 $17, $18, $19, $20, $21, $22)
+         RETURNING {COLS}"
+    ))
+    .bind(teacher_id)
+    .bind(file_type.kind.as_str())
+    .bind(new.title)
+    .bind(new.source_note)
+    .bind(new.filename)
+    .bind(file_type.ext)
+    .bind(file_type.content_type)
+    .bind(new.size as i64)
+    .bind(new.sha256)
+    .bind(new.key)
+    .bind(extracted.status.as_str())
+    .bind(new.text)
+    .bind(extracted.truncated)
+    .bind(Json(new.paragraphs))
+    .bind(new.seq)
+    .bind(extracted.page_count)
+    .bind(detect::looks_like_worksheet(new.text))
+    .bind(placement.scope)
+    .bind(placement.purpose)
+    .bind(&placement.category)
+    .bind(&placement.tags)
+    .bind(words(new.text))
+    .fetch_one(&mut *tx)
+    .await?;
+    log_usage(
+        &mut *tx,
+        teacher_id,
+        "material_created",
+        json!({ "material_id": row.id, "kind": row.kind, "origin": "upload",
+                "ext": file_type.ext, "size_bytes": new.size, "text_status": row.text_status,
+                "scope": row.scope, "purpose": row.purpose }),
+    )
+    .await?;
+    // A scan, a photo or a broken text layer: OCR is queued now and started by the route
+    // once it has read its response (docs/API.md「Phase 2.10」).
+    let row = if state.ocr.enabled() && ocr::wants_auto(file_type, extracted) {
+        let pages = ocr::known_pages(
+            file_type.kind.as_str(),
+            extracted.page_count,
+            state.ocr.config().max_pages,
+        );
+        ocr::open_run(&mut *tx, row.id, pages).await?.unwrap_or(row)
     } else {
-        format!(
-            "t{teacher_id}/{}.{}",
-            crate::auth::new_token(),
-            file_type.ext
-        )
+        row
     };
-    storage
-        .put(&key, file_type.content_type, data)
-        .await
-        .map_err(|e| {
-            tracing::error!(error = %e, "storing an uploaded material failed");
-            crate::storage::write_failed()
-        })?;
-    let inserted: Result<MaterialRow, sqlx::Error> = async {
-        let mut tx = db.begin().await?;
-        let row: MaterialRow = sqlx::query_as(&format!(
-            "INSERT INTO materials
-               (teacher_id, kind, origin, title, source_note, filename, ext, content_type,
-                size_bytes, sha256, storage_key, text_status, text, text_truncated, paragraphs,
-                paragraph_seq, page_count, looks_like_worksheet, scope, purpose, category, tags,
-                word_count)
-             VALUES ($1, $2, 'upload', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                     $17, $18, $19, $20, $21, $22)
-             RETURNING {COLS}"
-        ))
-        .bind(teacher_id)
-        .bind(file_type.kind.as_str())
-        .bind(&title)
-        .bind(source_note)
-        .bind(&filename)
-        .bind(file_type.ext)
-        .bind(file_type.content_type)
-        .bind(size as i64)
-        .bind(&sha256)
-        .bind(&key)
-        .bind(extracted.status.as_str())
-        .bind(&text)
-        .bind(extracted.truncated)
-        .bind(Json(&paragraphs))
-        .bind(seq)
-        .bind(extracted.page_count)
-        .bind(looks_like_worksheet)
-        .bind(placement.scope)
-        .bind(placement.purpose)
-        .bind(&placement.category)
-        .bind(&placement.tags)
-        .bind(words(&text))
-        .fetch_one(&mut *tx)
-        .await?;
-        log_usage(
-            &mut *tx,
-            teacher_id,
-            "material_created",
-            json!({ "material_id": row.id, "kind": row.kind, "origin": "upload",
-                    "ext": file_type.ext, "size_bytes": size, "text_status": row.text_status,
-                    "scope": row.scope, "purpose": row.purpose }),
-        )
-        .await?;
-        // A scan, a photo or a broken text layer: OCR is queued now and started by the route
-        // once it has read its response (docs/API.md「Phase 2.10」).
-        let row = if state.ocr.enabled() && ocr::wants_auto(file_type, &extracted) {
-            let pages = ocr::known_pages(
-                file_type.kind.as_str(),
-                extracted.page_count,
-                state.ocr.config().max_pages,
-            );
-            ocr::open_run(&mut *tx, row.id, pages).await?.unwrap_or(row)
-        } else {
-            row
-        };
-        tx.commit().await?;
-        Ok(row)
-    }
-    .await;
-    match inserted {
-        Ok(row) => Ok(Uploaded { row, reused: false }),
-        Err(e) => {
-            // The row is what makes the object reachable and deletable: without it, remove it.
-            if let Err(cleanup) = storage.delete(&key).await {
-                tracing::error!(key, error = %cleanup, "orphaned object after a failed insert");
-            }
-            Err(e.into())
-        }
-    }
+    tx.commit().await?;
+    Ok(row)
 }
 
 // ---------------------------------------------------------------- changing

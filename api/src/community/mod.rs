@@ -10,7 +10,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::{PgPool, Row};
+use sqlx::PgPool;
 
 use crate::audit::log_usage;
 use crate::db::escape_like;
@@ -294,14 +294,27 @@ fn owner_name(code: Option<String>) -> String {
     code.unwrap_or_else(|| ANONYMOUS_NAME.to_string())
 }
 
-const CARD_COLUMNS: &str = "w.id, w.title, w.shared_at, w.share_allow_remix AS allow_remix,
-        CASE WHEN w.share_name = 'code' THEN t.research_id END AS owner_code,
+/// The research id of the owner `w` (aliased `t` for its teacher) when it chose to show one.
+macro_rules! owner_code {
+    () => {
+        "CASE WHEN w.share_name = 'code' THEN t.research_id END"
+    };
+}
+
+const OWNER_CODE: &str = owner_code!();
+
+const CARD_COLUMNS: &str = concat!(
+    "w.id, w.title, w.shared_at, w.share_allow_remix AS allow_remix,
+        ",
+    owner_code!(),
+    " AS owner_code,
         (w.teacher_id = $1) AS is_mine, w.settings ->> 'output' AS output,
         (SELECT COUNT(*) FROM worksheet_saves s WHERE s.worksheet_id = w.id) AS saves,
         (SELECT COUNT(*) FROM worksheets r WHERE r.remixed_from = w.id) AS remixes,
         EXISTS (SELECT 1 FROM worksheet_saves s
                  WHERE s.worksheet_id = w.id AND s.teacher_id = $1) AS saved,
-        v.content";
+        v.content"
+);
 
 const CARD_FROM: &str = "FROM worksheets w
         JOIN teachers t ON t.id = w.teacher_id
@@ -309,35 +322,62 @@ const CARD_FROM: &str = "FROM worksheets w
                        WHERE worksheet_id = w.id ORDER BY version_no DESC LIMIT 1) v ON TRUE";
 
 /// Shared, not deleted: the only worksheets the community ever shows.
-const VISIBLE: &str = "w.shared_at IS NOT NULL AND w.deleted_at IS NULL";
+/// `alias` is empty for a query over `worksheets` alone.
+fn visible(alias: &str) -> String {
+    let p = if alias.is_empty() {
+        String::new()
+    } else {
+        format!("{alias}.")
+    };
+    format!("{p}shared_at IS NOT NULL AND {p}deleted_at IS NULL")
+}
 
+#[derive(sqlx::FromRow)]
 struct CardRow {
+    id: i64,
+    title: String,
+    owner_code: Option<String>,
+    shared_at: DateTime<Utc>,
+    saves: i64,
+    remixes: i64,
+    is_mine: bool,
+    saved: bool,
+    allow_remix: bool,
+    output: Option<String>,
+    content: serde_json::Value,
+    saved_at: Option<DateTime<Utc>>,
+    total: i64,
+}
+
+struct CardParts {
     meta: Meta,
     content: Content,
     saved_at: Option<DateTime<Utc>>,
     total: i64,
 }
 
-fn card_row(r: &sqlx::postgres::PgRow) -> sqlx::Result<CardRow> {
-    let content = content_of(r.try_get("content")?);
-    Ok(CardRow {
-        meta: Meta {
-            id: r.try_get("id")?,
-            title: r.try_get("title")?,
-            owner_name: owner_name(r.try_get("owner_code")?),
-            shared_at: r.try_get("shared_at")?,
-            saves: r.try_get("saves")?,
-            remixes: r.try_get("remixes")?,
-            is_mine: r.try_get("is_mine")?,
-            saved: r.try_get("saved")?,
-            allow_remix: r.try_get("allow_remix")?,
-            output: r.try_get("output")?,
-            levels: content.levels.clone(),
-        },
-        saved_at: r.try_get("saved_at")?,
-        total: r.try_get("total")?,
-        content,
-    })
+impl CardRow {
+    fn parts(self) -> CardParts {
+        let content = content_of(self.content);
+        CardParts {
+            meta: Meta {
+                id: self.id,
+                title: self.title,
+                owner_name: owner_name(self.owner_code),
+                shared_at: self.shared_at,
+                saves: self.saves,
+                remixes: self.remixes,
+                is_mine: self.is_mine,
+                saved: self.saved,
+                allow_remix: self.allow_remix,
+                output: self.output,
+                levels: content.levels.clone(),
+            },
+            saved_at: self.saved_at,
+            total: self.total,
+            content,
+        }
+    }
 }
 
 fn clamp(q: &Query) -> (i64, i64) {
@@ -385,16 +425,17 @@ async fn page(db: &PgPool, viewer: i64, q: &Query, saved_only: bool) -> AppResul
     } else {
         ("NULL::timestamptz", "")
     };
+    let visible_sql = visible("w");
     let sql = format!(
         "SELECT {CARD_COLUMNS}, {saved_col} AS saved_at, COUNT(*) OVER () AS total
            {CARD_FROM} {saved_join}
-          WHERE {VISIBLE}
+          WHERE {visible_sql}
             AND ($2::TEXT IS NULL OR w.title ILIKE $2 ESCAPE '\\')
             AND ($3::TEXT IS NULL OR w.settings ->> 'output' = $3)
             AND ($4::TEXT IS NULL OR jsonb_exists(v.content -> 'levels', $4))
           ORDER BY {order} LIMIT $5 OFFSET $6"
     );
-    let rows = sqlx::query(&sql)
+    let rows: Vec<CardRow> = sqlx::query_as(&sql)
         .bind(viewer)
         .bind(pattern)
         .bind(output)
@@ -405,8 +446,8 @@ async fn page(db: &PgPool, viewer: i64, q: &Query, saved_only: bool) -> AppResul
         .await?;
     let mut total = 0;
     let mut items = Vec::with_capacity(rows.len());
-    for r in &rows {
-        let row = card_row(r)?;
+    for r in rows {
+        let row = r.parts();
         total = row.total;
         let cover = cover(&row.meta.title, &row.content);
         items.push(Card {
@@ -418,9 +459,13 @@ async fn page(db: &PgPool, viewer: i64, q: &Query, saved_only: bool) -> AppResul
     let unavailable = if saved_only {
         Some(
             sqlx::query_scalar(
-                "SELECT COUNT(*) FROM worksheet_saves ss
+                format!(
+                    "SELECT COUNT(*) FROM worksheet_saves ss
                    JOIN worksheets w ON w.id = ss.worksheet_id
-                  WHERE ss.teacher_id = $1 AND NOT (w.shared_at IS NOT NULL AND w.deleted_at IS NULL)",
+                  WHERE ss.teacher_id = $1 AND NOT ({})",
+                    visible("w")
+                )
+                .as_str(),
             )
             .bind(viewer)
             .fetch_one(db)
@@ -477,12 +522,27 @@ pub struct MinePage {
     pub offset: i64,
 }
 
+#[derive(sqlx::FromRow)]
+struct MineRow {
+    id: i64,
+    title: String,
+    updated_at: DateTime<Utc>,
+    shared_at: Option<DateTime<Utc>>,
+    share_name: Option<String>,
+    share_allow_remix: bool,
+    output: Option<String>,
+    saves: i64,
+    remixes: i64,
+    content: serde_json::Value,
+    total: i64,
+}
+
 /// The caller's worksheets that have content (the ones that can be shared), newest edit first.
 pub async fn mine(state: &AppState, teacher_id: i64, q: &Query) -> AppResult<MinePage> {
     require_enabled(&state.db).await?;
     let (pattern, _, _) = check_query(q)?;
     let (limit, offset) = clamp(q);
-    let rows = sqlx::query(
+    let rows: Vec<MineRow> = sqlx::query_as(
         "SELECT w.id, w.title, w.updated_at, w.shared_at, w.share_name, w.share_allow_remix,
                 w.settings ->> 'output' AS output,
                 (SELECT COUNT(*) FROM worksheet_saves s WHERE s.worksheet_id = w.id) AS saves,
@@ -503,24 +563,21 @@ pub async fn mine(state: &AppState, teacher_id: i64, q: &Query) -> AppResult<Min
     .await?;
     let mut total = 0;
     let mut items = Vec::with_capacity(rows.len());
-    for r in &rows {
-        total = r.try_get("total")?;
-        let content = content_of(r.try_get("content")?);
-        let title: String = r.try_get("title")?;
-        let shared_at: Option<DateTime<Utc>> = r.try_get("shared_at")?;
-        let name: Option<String> = r.try_get("share_name")?;
+    for r in rows {
+        total = r.total;
+        let content = content_of(r.content);
         items.push(Mine {
-            id: r.try_get("id")?,
-            cover: cover(&title, &content),
-            title,
-            updated_at: r.try_get("updated_at")?,
-            shared: shared_at.is_some(),
-            shared_at,
-            name: name.as_deref().and_then(ShareName::parse),
-            allow_remix: r.try_get("share_allow_remix")?,
-            saves: r.try_get("saves")?,
-            remixes: r.try_get("remixes")?,
-            output: r.try_get("output")?,
+            id: r.id,
+            cover: cover(&r.title, &content),
+            title: r.title,
+            updated_at: r.updated_at,
+            shared: r.shared_at.is_some(),
+            shared_at: r.shared_at,
+            name: r.share_name.as_deref().and_then(ShareName::parse),
+            allow_remix: r.share_allow_remix,
+            saves: r.saves,
+            remixes: r.remixes,
+            output: r.output,
             levels: content.levels,
         });
     }
@@ -546,15 +603,16 @@ pub struct Preview {
 async fn visible_meta(db: &PgPool, viewer: i64, id: i64) -> AppResult<(Meta, Content)> {
     let sql = format!(
         "SELECT {CARD_COLUMNS}, NULL::timestamptz AS saved_at, 1::BIGINT AS total
-           {CARD_FROM} WHERE w.id = $2 AND {VISIBLE}"
+           {CARD_FROM} WHERE w.id = $2 AND {}",
+        visible("w")
     );
-    let row = sqlx::query(&sql)
+    let row: CardRow = sqlx::query_as(&sql)
         .bind(viewer)
         .bind(id)
         .fetch_optional(db)
         .await?
         .ok_or_else(|| AppError::not_found(MSG_NOT_FOUND))?;
-    let row = card_row(&row)?;
+    let row = row.parts();
     Ok((row.meta, row.content))
 }
 
@@ -599,10 +657,10 @@ pub async fn preview(
 /// A picture of a shared worksheet that its sheet prints: the storage key and SHA-256.
 pub async fn picture(state: &AppState, id: i64, image_id: i64) -> AppResult<(String, String)> {
     require_enabled(&state.db).await?;
-    let shared: Option<i64> = sqlx::query_scalar(
-        "SELECT id FROM worksheets w WHERE w.id = $1 AND w.shared_at IS NOT NULL
-            AND w.deleted_at IS NULL",
-    )
+    let shared: Option<i64> = sqlx::query_scalar(&format!(
+        "SELECT id FROM worksheets w WHERE w.id = $1 AND {}",
+        visible("w")
+    ))
     .bind(id)
     .fetch_optional(&state.db)
     .await?;
@@ -630,10 +688,10 @@ pub async fn picture(state: &AppState, id: i64, image_id: i64) -> AppResult<(Str
 /// The owner of a shared worksheet (to refuse saving and remixing one's own) and whether it may
 /// be remixed. 404 when it is not shared or deleted.
 async fn shared_owner(db: &PgPool, id: i64) -> AppResult<(i64, bool)> {
-    sqlx::query_as(
-        "SELECT teacher_id, share_allow_remix FROM worksheets
-          WHERE id = $1 AND shared_at IS NOT NULL AND deleted_at IS NULL",
-    )
+    sqlx::query_as(&format!(
+        "SELECT teacher_id, share_allow_remix FROM worksheets WHERE id = $1 AND {}",
+        visible("")
+    ))
     .bind(id)
     .fetch_optional(db)
     .await?
@@ -831,13 +889,13 @@ pub async fn use_as_template(
     id: i64,
 ) -> AppResult<template_store::Detail> {
     require_enabled(&state.db).await?;
-    let saved_and_visible: bool = sqlx::query_scalar(
+    let saved_and_visible: bool = sqlx::query_scalar(&format!(
         "SELECT EXISTS (
            SELECT 1 FROM worksheet_saves s
            JOIN worksheets w ON w.id = s.worksheet_id
-          WHERE s.teacher_id = $1 AND s.worksheet_id = $2
-            AND w.shared_at IS NOT NULL AND w.deleted_at IS NULL)",
-    )
+          WHERE s.teacher_id = $1 AND s.worksheet_id = $2 AND {})",
+        visible("w")
+    ))
     .bind(teacher_id)
     .bind(id)
     .fetch_one(&state.db)
@@ -907,10 +965,10 @@ pub async fn remix(state: &AppState, teacher_id: i64, id: i64) -> AppResult<i64>
 
     let mut tx = db.begin().await?;
     // Re-check inside the transaction: a withdrawal that came in meanwhile wins.
-    let still: Option<bool> = sqlx::query_scalar(
-        "SELECT share_allow_remix FROM worksheets
-          WHERE id = $1 AND shared_at IS NOT NULL AND deleted_at IS NULL FOR SHARE",
-    )
+    let still: Option<bool> = sqlx::query_scalar(&format!(
+        "SELECT share_allow_remix FROM worksheets WHERE id = $1 AND {} FOR SHARE",
+        visible("")
+    ))
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
@@ -977,13 +1035,14 @@ pub async fn remix_source(db: &PgPool, worksheet_id: i64) -> AppResult<Option<Re
     if !crate::settings::community_enabled(db).await? {
         return Ok(None);
     }
-    let row: Option<(i64, String, Option<String>)> = sqlx::query_as(
-        "SELECT o.id, o.title, CASE WHEN o.share_name = 'code' THEN t.research_id END
+    let row: Option<(i64, String, Option<String>)> = sqlx::query_as(&format!(
+        "SELECT w.id, w.title, {OWNER_CODE}
            FROM worksheets c
-           JOIN worksheets o ON o.id = c.remixed_from
-           JOIN teachers t ON t.id = o.teacher_id
-          WHERE c.id = $1 AND o.shared_at IS NOT NULL AND o.deleted_at IS NULL",
-    )
+           JOIN worksheets w ON w.id = c.remixed_from
+           JOIN teachers t ON t.id = w.teacher_id
+          WHERE c.id = $1 AND {}",
+        visible("w")
+    ))
     .bind(worksheet_id)
     .fetch_optional(db)
     .await?;

@@ -24,9 +24,9 @@ use futures_util::stream::{self, StreamExt, TryStreamExt};
 use serde_json::json;
 
 use super::{
-    close, drive, empty_message, expire_stale, mark_done, mark_held, open_progress, open_run,
-    queue_block, queue_run, replace_block, run_step, skip, Run, RunInput, Start, StepCall,
-    StepInfo, StepResult, SKIPPED, STEP_BLOOM, STEP_BLOOM_CHECK,
+    close, drive, empty_message, expire_stale, mark_outcome, open_progress, open_run, queue_block,
+    queue_run, replace_block, run_step, skip, Close, Run, RunInput, Start, StepCall, StepInfo,
+    StepResult, SKIPPED, STEP_BLOOM, STEP_BLOOM_CHECK,
 };
 use crate::error::AppResult;
 use crate::progress::{Step, Tracker};
@@ -294,7 +294,7 @@ async fn level_call(
         "run_no": run.run_no,
         "redo": r.redo.is_some(),
     });
-    let passage = run.paragraphs.join("\n");
+    let passage = run.passage.clone();
     let objectives = run.objective_texts();
     let ctx = BloomCtx {
         bloom: b,
@@ -962,7 +962,16 @@ async fn generate(run: &Run, jobs: &HashMap<&'static str, i64>) -> AppResult<()>
         ("Bloom 層次", bl::summary(&plan)),
         ("題數", format!("{total} 題")),
     ]);
-    mark_done(db, level_job, outcome, message.as_deref(), None, &context).await?;
+    mark_outcome(
+        db,
+        level_job,
+        Close::Done,
+        outcome,
+        message.as_deref(),
+        None,
+        &context,
+    )
+    .await?;
 
     // ---- the judge
     let first_no = first_numbers(&drafts, 1);
@@ -973,9 +982,10 @@ async fn generate(run: &Run, jobs: &HashMap<&'static str, i64>) -> AppResult<()>
         "要檢查的題目",
         format!("{} 題", drafts.iter().map(|d| d.items.len()).sum::<usize>()),
     )]);
-    mark_held(
+    mark_outcome(
         db,
         check_job,
+        Close::Held,
         checked.outcome,
         checked.message.as_deref(),
         checked.interaction_id,
@@ -1207,9 +1217,10 @@ async fn regenerate(
     .await?;
     record_check(&run.progress, &checked).await;
     let context = run.context(&[("要檢查的題目", format!("{} 題", drafts[0].items.len()))]);
-    mark_held(
+    mark_outcome(
         db,
         jobs[STEP_BLOOM_CHECK],
+        Close::Held,
         checked.outcome,
         checked.message.as_deref(),
         checked.interaction_id,

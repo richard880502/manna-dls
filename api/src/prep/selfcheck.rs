@@ -26,7 +26,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{PgConnection, PgPool};
 
-use super::run::{self, BASE_TEMPERATURE};
+use super::context;
+use super::run::BASE_TEMPERATURE;
 use super::store::{SessionRow, TurnRow};
 use super::{
     clean_text, ActivityPlan, GoalKind, Step, KIND_ACTIVITY, KIND_COMPREHENSION, KIND_KIT,
@@ -1165,7 +1166,7 @@ async fn page_of(
     }
     let passage = match passage {
         Some(p) => p,
-        None => match run::material(db, session).await? {
+        None => match context::material(db, session).await? {
             Some(m) => m.marked(),
             None => "（教材已經刪除，只看產出本身。）".to_string(),
         },
@@ -1194,7 +1195,7 @@ async fn run(state: &AppState, check_id: i64) -> AppResult<Outcome> {
     if let Some((ws_id, version_no)) = page.worksheet {
         set_version(db, check_id, ws_id, version_no).await?;
     }
-    let (profile, _) = run::class_profile(state, &session).await?;
+    let (profile, _) = context::class_profile(state, &session).await?;
     let ids = judged_ids();
     let output = output_label(&turn.kind, page.has_template);
     let vars: HashMap<&'static str, String> = HashMap::from([

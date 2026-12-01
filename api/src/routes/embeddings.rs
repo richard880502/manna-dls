@@ -4,7 +4,7 @@
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::audit::log_usage;
@@ -32,7 +32,7 @@ pub async fn rebuild(
     State(state): State<AppState>,
     teacher: AuthTeacher,
     ApiJsonOrDefault(req): ApiJsonOrDefault<RebuildRequest>,
-) -> AppResult<(StatusCode, Json<Value>)> {
+) -> AppResult<(StatusCode, Json<Rebuilt>)> {
     teacher.require(Capability::ManageKnowledge)?;
     // The body is optional: an empty one means `{}`.
     if !state.embedder.enabled() {
@@ -51,8 +51,15 @@ pub async fn rebuild(
         .await?;
     }
     let mut status = kb_embeddings::status(&state).await?;
-    status["started"] = json!(started);
     // The job row is written by the background task; until then report the run as running.
     status["running"] = json!(true);
-    Ok((StatusCode::ACCEPTED, Json(status)))
+    Ok((StatusCode::ACCEPTED, Json(Rebuilt { status, started })))
+}
+
+/// The index status as it stands after the request, then whether this request began a run.
+#[derive(Debug, Serialize)]
+pub struct Rebuilt {
+    #[serde(flatten)]
+    pub status: Value,
+    pub started: bool,
 }

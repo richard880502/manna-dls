@@ -36,7 +36,9 @@ use crate::application::generation::{
 };
 use crate::error::AppResult;
 use crate::teaching_context::track_label;
-use crate::text::{clip_chars, contains_cjk, labels_or, lines_or, nos_label, or_blank, NONE};
+use crate::text::{
+    clip_chars, contains_cjk, labels_or, lines_or, nos_label, or_blank, paragraph_labels, NONE,
+};
 use crate::worksheet::{
     self, exit_kind_from_label, exit_kind_label, info_function_from_label, student_tasks,
     BlockKind, ANSWER_FORMATS, INSTRUCTIONAL_KINDS, PROCEDURAL_KINDS, VERBAL_KINDS,
@@ -277,6 +279,16 @@ where
     .await
 }
 
+impl<T> From<crate::worksheet::checks::Eval<T>> for Checked<T> {
+    /// The validator's own results and repairs are not kept here.
+    fn from(eval: crate::worksheet::checks::Eval<T>) -> Self {
+        Checked {
+            output: eval.output,
+            problems: eval.problems,
+        }
+    }
+}
+
 fn eval_to_checked<T, U>(
     eval: crate::worksheet::checks::Eval<T>,
     map: impl FnOnce(T) -> U,
@@ -285,6 +297,41 @@ fn eval_to_checked<T, U>(
         output: eval.output.map(map),
         problems: eval.problems,
     }
+}
+
+/// A short call answered in the request (no job): the `AiResult` JSON of the checked output.
+async fn answer_now<R, T: Serialize>(
+    state: &AppState,
+    teacher_id: i64,
+    lesson: &crate::teaching_context::LessonRef,
+    call: Call,
+    check: impl Fn(&R) -> Checked<T>,
+) -> AppResult<Value>
+where
+    R: serde::de::DeserializeOwned,
+{
+    let outcome = call_in(
+        state,
+        teacher_id,
+        (Some(lesson.unit_id), Some(lesson.id)),
+        call,
+        |_| Vec::new(),
+        check,
+        generation::nothing,
+    )
+    .await?;
+    Ok(match outcome {
+        Ok((out, id)) => result_json(AiResult::shown(id, out, Vec::new())),
+        Err(failure) => failed_result(&failure, Vec::new()),
+    })
+}
+
+/// `(code, objective id)` of every objective code.
+fn code_ids(codes: &[(String, &Objective)]) -> Vec<(String, String)> {
+    codes
+        .iter()
+        .map(|(c, o)| (c.clone(), o.id.clone()))
+        .collect()
 }
 
 fn code_names_of(code_ids: &[(String, String)]) -> Vec<String> {

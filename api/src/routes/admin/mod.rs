@@ -1,0 +1,18 @@
+//! Management endpoints. Invites, accounts and roles, platform settings, prompt versions and the
+//! teacher-case import are PI-only ([`Capability::Administer`]); the knowledge-base and
+//! vocabulary imports, their status and the demo retirement need
+//! [`Capability::ManageKnowledge`] (PI or 知識庫管理員).
+//! Contract: docs/API.md「Phase 2.0：知識庫與詞彙」and「帳號與角色」.
+
+mod accounts;
+mod imports;
+mod prompts;
+mod settings;
+
+pub use accounts::{create_invite, list_accounts, update_account_role};
+pub use imports::{
+    import_knowledge, import_teacher_cases, import_vocabulary, knowledge_summary,
+    retire_demo_knowledge,
+};
+pub use prompts::{create_prompt, list_prompt_versions, list_prompts, try_prompt};
+pub use settings::{get_settings, put_settings};

@@ -3276,7 +3276,7 @@ interface Account {
 
 ## 程式進入點
 
-`routes::admin`（`list_accounts`、`update_account_role`、`role_change_conflict`）、`auth::require_role`；測試 `api/tests/accounts.rs`、`web/src/__tests__/admin.test.tsx`。
+`routes::admin::accounts`（`list_accounts`、`update_account_role`、`role_change_conflict`）、`auth::require_role`；測試 `api/tests/accounts.rs`、`web/src/__tests__/admin.test.tsx`。
 
 ---
 

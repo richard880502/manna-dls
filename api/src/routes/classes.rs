@@ -16,10 +16,9 @@ use sqlx::PgPool;
 use crate::audit::log_usage;
 use crate::auth::{valid_track, AuthTeacher};
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
-use crate::preferences;
-use crate::routes::preferences::check_class_profile;
-use crate::routes::units::{self, Unit};
-use crate::teaching_context::{owned_class, owned_unit};
+use crate::preferences::{self, check_class_profile};
+use crate::teaching_context::{active_class, owned_class, owned_unit};
+use crate::unit_store::{self, assign_unit, Unit};
 use crate::validation::max_chars_400;
 use crate::AppState;
 
@@ -27,8 +26,6 @@ pub const MAX_CLASS_NAME_CHARS: usize = 60;
 pub const MAX_CLASS_LABEL_CHARS: usize = 60;
 pub const MAX_CLASS_SHORT_CHARS: usize = 20;
 pub const MAX_CLASS_NOTE_CHARS: usize = 500;
-
-pub const MSG_CLASS_ARCHIVED: &str = "這個班級已經封存，請先取消封存。";
 
 // ---------------------------------------------------------------- shapes
 
@@ -268,7 +265,7 @@ async fn load_detail(db: &PgPool, teacher_id: i64, class_id: i64) -> AppResult<C
     .fetch_all(db)
     .await?;
     let unit_ids: Vec<i64> = rows.iter().map(|r| r.unit_id).collect();
-    let mut loaded = units::load_many(db, teacher_id, &unit_ids).await?;
+    let mut loaded = unit_store::load_many(db, teacher_id, &unit_ids).await?;
     let mut out = Vec::with_capacity(rows.len());
     for r in rows {
         let Some(at) = loaded.iter().position(|u| u.id == r.unit_id) else {
@@ -652,57 +649,6 @@ pub async fn reorder(
 
 // ---------------------------------------------------------------- 取用: units in a class
 
-/// Assigns `unit_id` to `class_id` at the end of the class's order, inside `tx`. Already
-/// assigned: nothing changes, except the note when one is given. Ownership is the caller's job.
-pub async fn assign_unit(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    teacher_id: i64,
-    class_id: i64,
-    unit_id: i64,
-    note: Option<&str>,
-) -> AppResult<()> {
-    // Serialize assignments to this class (position, the partial unique index).
-    sqlx::query("SELECT id FROM classes WHERE id = $1 FOR UPDATE")
-        .bind(class_id)
-        .execute(&mut **tx)
-        .await?;
-    let existing: Option<i64> = sqlx::query_scalar(
-        "SELECT id FROM class_units WHERE class_id = $1 AND unit_id = $2 AND removed_at IS NULL",
-    )
-    .bind(class_id)
-    .bind(unit_id)
-    .fetch_optional(&mut **tx)
-    .await?;
-    if let Some(row_id) = existing {
-        if let Some(note) = note {
-            sqlx::query("UPDATE class_units SET note = $2 WHERE id = $1")
-                .bind(row_id)
-                .bind(note)
-                .execute(&mut **tx)
-                .await?;
-        }
-        return Ok(());
-    }
-    sqlx::query(
-        "INSERT INTO class_units (class_id, unit_id, note, position)
-         VALUES ($1, $2, $3, COALESCE((SELECT MAX(position) FROM class_units
-                                        WHERE class_id = $1 AND removed_at IS NULL), 0) + 1)",
-    )
-    .bind(class_id)
-    .bind(unit_id)
-    .bind(note.unwrap_or_default())
-    .execute(&mut **tx)
-    .await?;
-    log_usage(
-        &mut **tx,
-        teacher_id,
-        "class_unit_assigned",
-        json!({ "class_id": class_id, "unit_id": unit_id }),
-    )
-    .await?;
-    Ok(())
-}
-
 #[derive(Debug, Deserialize)]
 pub struct AssignUnit {
     pub unit_id: i64,
@@ -717,10 +663,7 @@ pub async fn add_unit(
     ApiPath(class_id): ApiPath<i64>,
     ApiJson(req): ApiJson<AssignUnit>,
 ) -> AppResult<Json<ClassDetail>> {
-    let class = owned_class(&state.db, class_id, teacher.id()).await?;
-    if class.archived {
-        return Err(AppError::Conflict(MSG_CLASS_ARCHIVED.into()));
-    }
+    active_class(&state.db, class_id, teacher.id()).await?;
     owned_unit(&state.db, req.unit_id, teacher.id()).await?;
     let note = req.note.as_deref().map(str::trim);
     if let Some(n) = note {

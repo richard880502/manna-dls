@@ -43,6 +43,63 @@ fn application_and_domain_code_do_not_import_http_routes() {
     }
 }
 
+/// Route modules that others may import: they hold HTTP-only helpers.
+const SHARED_ROUTE_HELPERS: [&str; 2] = ["http", "upload"];
+
+#[test]
+fn route_modules_do_not_import_other_route_modules() {
+    let routes = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/routes");
+    let mut files = Vec::new();
+    rust_files(&routes, &mut files);
+    let siblings: Vec<String> = std::fs::read_dir(&routes)
+        .expect("routes directory")
+        .map(|e| e.expect("routes entry").path())
+        .filter_map(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
+        .filter(|name| name != "mod" && !SHARED_ROUTE_HELPERS.contains(&name.as_str()))
+        .collect();
+    for path in files {
+        let relative = path.strip_prefix(&routes).unwrap();
+        if relative == Path::new("mod.rs") {
+            continue;
+        }
+        let own = relative.iter().next().unwrap().to_string_lossy();
+        let own = own.trim_end_matches(".rs");
+        let source = code(&path);
+        let mut targets: Vec<String> = Vec::new();
+        for part in source.split("crate::routes::").skip(1) {
+            // `crate::routes::{a, b::c}` lists several modules; otherwise one path follows.
+            let names = match part.strip_prefix('{') {
+                Some(group) => group.split('}').next().unwrap_or_default(),
+                None => part,
+            };
+            targets.extend(
+                names
+                    .split(',')
+                    .map(|n| n.split(|c: char| !c.is_alphanumeric() && c != '_').next())
+                    .map(|n| n.unwrap_or_default().to_string())
+                    .take(if part.starts_with('{') { usize::MAX } else { 1 }),
+            );
+        }
+        // A top-level route file may also name a sibling through `super::`.
+        if relative.components().count() == 1 {
+            for sibling in &siblings {
+                if source.contains(&format!("super::{sibling}::"))
+                    || source.contains(&format!("usesuper::{sibling};"))
+                {
+                    targets.push(sibling.clone());
+                }
+            }
+        }
+        for target in targets {
+            assert!(
+                target == own || SHARED_ROUTE_HELPERS.contains(&target.as_str()),
+                "routes/{} imports routes::{target}; move the shared logic below the transport layer",
+                relative.display()
+            );
+        }
+    }
+}
+
 #[test]
 fn provider_execution_has_no_application_or_feature_dependencies() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ai/execution.rs");

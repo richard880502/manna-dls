@@ -33,7 +33,8 @@ use super::run::{self, Outcome, TurnInput};
 use super::store;
 use super::KEY_CHAT;
 use super::{ask_schema, clean_paragraphs, RawAnswer};
-use crate::ai::chat::{ChatMessage, ChatRequest, ToolCall, ToolChoice};
+use super::{context, revision};
+use crate::ai::chat::{ChatMessage, ChatRequest, ToolCall, ToolChoice, ToolSpec};
 use crate::ai::interactions::{self, elapsed_ms, Finish, InteractionMeta, Links};
 use crate::ai::ProviderError;
 use crate::application::generation::{MSG_DISABLED, MSG_ERROR, MSG_TIMEOUT, MSG_UNREADABLE};
@@ -42,6 +43,7 @@ use crate::config::AiProviderKind;
 use crate::error::{AppError, AppResult};
 use crate::progress::{self, Step, Tracker};
 use crate::prompts;
+use crate::vocabulary::Lexicon;
 use crate::worksheet::ai as ws_ai;
 use crate::worksheet::images;
 use crate::worksheet::store::{self as ws_store, Worksheet};
@@ -292,15 +294,49 @@ fn fail<T>(message: &str) -> AppResult<Result<T, String>> {
     Ok(Err(message.to_string()))
 }
 
+/// The worksheet a turn works on and what rides with it.
+struct Loaded {
+    ws: Worksheet,
+    latest: ws_store::Version,
+    images: images::WorksheetImages,
+    lexicon: Option<Arc<Lexicon>>,
+    /// Manna is still generating the worksheet: the turn may only answer.
+    generating: bool,
+}
+
+/// Everything the loop needs once the fixed prefix is built.
+struct Prefix<'a> {
+    work: Option<Work<'a>>,
+    calls: Calls<'a>,
+    messages: Vec<ChatMessage>,
+    logged: Vec<Value>,
+    specs: Vec<ToolSpec>,
+    fake_blocks: Value,
+    can_edit: bool,
+}
+
+/// What the model calls ended with.
+struct Looped {
+    final_answer: Option<String>,
+    last_interaction: Option<i64>,
+    tool_calls: u32,
+    model_calls: u32,
+    limit_hit: bool,
+}
+
+/// What was written to the worksheet.
+struct Applied {
+    changes: Vec<Change>,
+    not_applied: Vec<NotApplied>,
+    version_no: Option<i32>,
+}
+
 /// `Ok(Err(message))`: the turn failed and nothing was applied.
 pub async fn run(
     state: &AppState,
     input: &TurnInput,
     progress: &Arc<Tracker>,
 ) -> AppResult<Outcome> {
-    let db = &state.db;
-    let session = &input.session;
-    let turn = &input.turn;
     let ai = state.ai.active();
     if !ai.enabled() {
         return Ok(Err(MSG_DISABLED.to_string()));
@@ -308,70 +344,109 @@ pub async fn run(
     if !matches!(ai.kind, AiProviderKind::OpenAi | AiProviderKind::Fake) {
         return Ok(Err(MSG_NEEDS_OPENAI.to_string()));
     }
-    let request = turn.request.trim().to_string();
+    let request = input.turn.request.trim().to_string();
+    let loaded = match load(state, input, progress).await? {
+        Ok(loaded) => loaded,
+        Err(message) => return Ok(Err(message)),
+    };
+    let worksheet_id = loaded.as_ref().map(|l| l.ws.id);
+    let mut prefix = build_prefix(state, input, &ai, &request, loaded.as_ref()).await?;
+    let looped =
+        match tool_loop(state, input, progress, &request, worksheet_id, &mut prefix).await? {
+            Ok(looped) => looped,
+            Err(message) => return Ok(Err(message)),
+        };
+    let applied = match apply(state, input, loaded.as_ref(), &mut prefix, &looped).await? {
+        Ok(applied) => applied,
+        Err(message) => return Ok(Err(message)),
+    };
+    let result = finish(state, input, worksheet_id, &looped, applied).await;
+    progress.done("answer").await;
+    Ok(Ok((Some(json!(result)), looped.last_interaction)))
+}
 
-    // The worksheet the turn works on (none: the chat only answers).
+/// The worksheet the turn works on (none: the chat only answers), its latest version, pictures
+/// and word list.
+async fn load(
+    state: &AppState,
+    input: &TurnInput,
+    progress: &Arc<Tracker>,
+) -> AppResult<Result<Option<Loaded>, String>> {
+    let db = &state.db;
     let ws: Option<Worksheet> = match input.worksheet_id {
-        Some(id) => match ws_store::owned(db, id, session.teacher_id).await {
+        Some(id) => match ws_store::owned(db, id, input.session.teacher_id).await {
             Ok(ws) => Some(ws),
             Err(AppError::NotFound(_)) => return Ok(Err(run::MSG_WORKSHEET_GONE.to_string())),
             Err(e) => return Err(e),
         },
         None => None,
     };
-    let worksheet_id = ws.as_ref().map(|w| w.id);
     sqlx::query("UPDATE prep_turns SET chat_worksheet_id = $2 WHERE id = $1")
-        .bind(turn.id)
-        .bind(worksheet_id)
+        .bind(input.turn.id)
+        .bind(ws.as_ref().map(|w| w.id))
         .execute(db)
         .await?;
-    let generating = match &ws {
-        Some(w) => ws_ai::is_running(state, w.id).await?,
-        None => false,
-    };
-    let can_edit = ws.is_some() && !generating;
-    let (latest, ws_images, lexicon) = match &ws {
-        Some(w) => {
-            let v = ws_store::latest(db, w.id).await?;
-            let imgs = images::states(state, w.id).await?;
-            let lex = crate::vocabulary::active(state).await?;
-            (Some(v), Some(imgs), lex)
+    let loaded = match ws {
+        Some(ws) => {
+            let generating = ws_ai::is_running(state, ws.id).await?;
+            Some(Loaded {
+                latest: ws_store::latest(db, ws.id).await?,
+                images: images::states(state, ws.id).await?,
+                lexicon: crate::vocabulary::active(state).await?,
+                generating,
+                ws,
+            })
         }
-        None => (None, None, None),
+        None => None,
     };
     progress.done(progress::READ).await;
+    Ok(Ok(loaded))
+}
 
-    // ---- the fixed prefix
-    let material = match &ws {
+/// The messages in their fixed order (the prefix, the recent turns, this request), the working
+/// copy and the logging context of the calls.
+async fn build_prefix<'a>(
+    state: &'a AppState,
+    input: &TurnInput,
+    ai: &crate::ai::ActiveAi,
+    request: &str,
+    loaded: Option<&'a Loaded>,
+) -> AppResult<Prefix<'a>> {
+    let db = &state.db;
+    let session = &input.session;
+    let turn = &input.turn;
+    let ws = loaded.map(|l| &l.ws);
+    let worksheet_id = ws.map(|w| w.id);
+    let generating = loaded.is_some_and(|l| l.generating);
+    let can_edit = loaded.is_some() && !generating;
+
+    let material = match ws {
         Some(w) => Some(w.material.clone()),
-        None => run::material(db, session).await?,
+        None => context::material(db, session).await?,
     };
-    let (profile, class_snapshot) = run::class_profile(state, session).await?;
+    let (profile, class_snapshot) = context::class_profile(state, session).await?;
     let passage_text = material.as_ref().map(|m| m.marked());
-    let mut work = match (&ws, &latest, &ws_images) {
-        (Some(w), Some(v), Some(imgs)) => Some(Work::new(
-            w,
+    let work = loaded.map(|l| {
+        Work::new(
+            &l.ws,
             turn.id,
-            v.content.clone(),
+            l.latest.content.clone(),
             material.as_ref().map(|m| m.text()).unwrap_or_default(),
-            lexicon,
-            imgs.slots.clone(),
-            imgs.enabled,
+            l.lexicon.clone(),
+            l.images.clone(),
             state.storage.is_some(),
-            imgs.regenerations_left,
-        )),
-        _ => None,
-    };
-    let compact = match (&work, &ws_images) {
-        (Some(w), Some(imgs)) => view::compact(&w.content, &w.labels, w.printed(), &imgs.slots),
-        _ => "（這個備課對話還沒有學習單，所以這一輪只能回答問題，不能修改。）".to_string(),
+        )
+    });
+    let compact = match &work {
+        Some(w) => view::compact(&w.content, &w.labels, w.printed(), &w.states),
+        None => "（這個備課對話還沒有學習單，所以這一輪只能回答問題，不能修改。）".to_string(),
     };
     let compact = if generating {
         format!("{compact}\n\n（Manna 正在產生這份學習單，這一輪不能修改，只能回答問題。）")
     } else {
         compact
     };
-    let picture_rules = match &ws_images {
+    let picture_rules = match loaded.map(|l| &l.images) {
         Some(i) if i.enabled && state.storage.is_some() => format!(
             "圖片：可以用 redraw_picture 重畫一張圖（這份學習單還可以重畫 {} 次）。",
             i.regenerations_left
@@ -405,8 +480,7 @@ pub async fn run(
         ),
         (
             "worksheet_title",
-            ws.as_ref()
-                .map_or("（還沒有學習單）".to_string(), |w| w.title.clone()),
+            ws.map_or("（還沒有學習單）".to_string(), |w| w.title.clone()),
         ),
         ("worksheet_compact", compact.clone()),
         ("picture_rules", picture_rules),
@@ -434,7 +508,7 @@ pub async fn run(
     );
     // A conversation opened for a worksheet made elsewhere: where it came from (逐步設計's unit
     // and lesson, or 初稿檢核's latest completed check), part of the fixed prefix.
-    let origin = match (&ws, &work) {
+    let origin = match (ws, &work) {
         (Some(w), Some(work)) => origin::read(db, session.source_worksheet_id, w, work).await?,
         _ => None,
     };
@@ -464,8 +538,8 @@ pub async fn run(
         memory_snapshot = crate::memory::snapshot_for(state, session.teacher_id, &ctx).await;
     }
 
-    // ---- the recent turns and this turn's request
-    let (_, recent_text) = run::recent_turns_n(db, session.id, turn.seq, RECENT_TURNS).await?;
+    // The recent turns and this turn's request.
+    let (_, recent_text) = context::recent_turns_n(db, session.id, turn.seq, RECENT_TURNS).await?;
     let recent_message = format!("先前的對話（最近 {RECENT_TURNS} 輪以內）：\n{recent_text}");
     let attached = super::images::load(state, Some(turn.id), None).await?;
     let request_text = if request.is_empty() {
@@ -473,7 +547,7 @@ pub async fn run(
     } else {
         format!("{request}{}", attached.note())
     };
-    let mut messages = vec![
+    let messages = vec![
         ChatMessage::System(system),
         ChatMessage::User {
             text: prefix,
@@ -488,7 +562,7 @@ pub async fn run(
             images: attached.images.clone(),
         },
     ];
-    let mut logged: Vec<Value> = messages.iter().map(describe).collect();
+    let logged: Vec<Value> = messages.iter().map(describe).collect();
 
     let specs = if can_edit { tools::specs() } else { Vec::new() };
     let tool_names: Vec<&'static str> = specs.iter().map(|t| t.name).collect();
@@ -521,7 +595,7 @@ pub async fn run(
             },
             "prep": {
                 "session_id": session.id, "turn_id": turn.id, "kind": turn.kind,
-                "material_id": session.material_id, "worksheet_id": ws.as_ref().map(|w| w.id),
+                "material_id": session.material_id, "worksheet_id": worksheet_id,
                 "class_context": class_snapshot, "attached_images": attached.record,
                 "can_edit": can_edit,
                 "source_worksheet_id": session.source_worksheet_id,
@@ -535,8 +609,38 @@ pub async fn run(
         tool_names,
         paced: ai.kind == AiProviderKind::Fake && request.contains("FAKE_CHAT_PACED"),
     };
+    Ok(Prefix {
+        work,
+        calls,
+        messages,
+        logged,
+        specs,
+        fake_blocks,
+        can_edit,
+    })
+}
 
-    // ---- the loop
+/// Calls the model until it answers (or the limits are hit), running its tool calls on the
+/// working copy.
+async fn tool_loop(
+    state: &AppState,
+    input: &TurnInput,
+    progress: &Arc<Tracker>,
+    request: &str,
+    worksheet_id: Option<i64>,
+    prefix: &mut Prefix<'_>,
+) -> AppResult<Result<Looped, String>> {
+    let session = &input.session;
+    let turn = &input.turn;
+    let Prefix {
+        work,
+        calls,
+        messages,
+        logged,
+        specs,
+        fake_blocks,
+        can_edit,
+    } = prefix;
     let mut tool_calls: u32 = 0;
     let mut model_calls: u32 = 0;
     let mut limit_hit = false;
@@ -561,7 +665,7 @@ pub async fn run(
                 "can_edit": can_edit,
             }),
         };
-        let answered = match calls.call(model_calls, &req, &logged).await? {
+        let answered = match calls.call(model_calls, &req, logged).await? {
             Ok(a) => a,
             Err(message) => return Ok(Err(message)),
         };
@@ -631,38 +735,50 @@ pub async fn run(
         .add(Step::new("answer", "整理回答").with_status(progress::StepStatus::Pending))
         .await;
     progress.start("answer").await;
+    Ok(Ok(Looped {
+        final_answer: final_answer.map(|(text, _)| text),
+        last_interaction,
+        tool_calls,
+        model_calls,
+        limit_hit,
+    }))
+}
 
-    // ---- the answer
-    let (answer, follow_ups) = match &final_answer {
-        Some((text, _)) => parse_answer(text),
-        None => (String::new(), Vec::new()),
+/// Writes the turn's one new version, then queues the redrawn pictures.
+async fn apply(
+    state: &AppState,
+    input: &TurnInput,
+    loaded: Option<&Loaded>,
+    prefix: &mut Prefix<'_>,
+    looped: &Looped,
+) -> AppResult<Result<Applied, String>> {
+    let db = &state.db;
+    let mut applied = Applied {
+        changes: Vec::new(),
+        not_applied: Vec::new(),
+        version_no: None,
     };
-
-    // ---- apply
-    let mut not_applied: Vec<NotApplied> = Vec::new();
-    let mut changes: Vec<Change> = Vec::new();
-    let mut version_no: Option<i32> = None;
-    if let (Some(w), Some(ws)) = (work.as_mut(), &ws) {
+    if let (Some(w), Some(Loaded { ws, latest, .. })) = (prefix.work.as_mut(), loaded) {
         let text_changed = w.content != w.original;
         if text_changed || !w.redraws.is_empty() {
             match commit(
                 state,
                 ws,
                 w,
-                latest.as_ref().map_or(0, |v| v.version_no),
-                turn.id,
-                last_interaction,
+                latest.version_no,
+                input.turn.id,
+                looped.last_interaction,
                 text_changed,
             )
             .await?
             {
-                Ok(no) => version_no = no,
+                Ok(no) => applied.version_no = no,
                 Err(message) => return Ok(Err(message)),
             }
         }
-        changes = view::changes(w);
+        applied.changes = view::changes(w);
         for ((_, _), (label, reason)) in &w.failed {
-            not_applied.push(NotApplied {
+            applied.not_applied.push(NotApplied {
                 label: label.clone(),
                 reason: reason.clone(),
             });
@@ -679,14 +795,14 @@ pub async fn run(
                         .block(&r.block_id)
                         .and_then(|b| b.image_slots.iter().position(|s| s.id == r.slot_id))
                         .map_or(1, |p| p + 1);
-                    changes.push(Change {
+                    applied.changes.push(Change {
                         target: "picture".into(),
                         block_id: Some(r.block_id.clone()),
                         label: format!("{name}的圖"),
                         summary: format!("重畫第 {k} 張圖（畫好會自動出現）"),
                     });
                 }
-                Err(e) => not_applied.push(NotApplied {
+                Err(e) => applied.not_applied.push(NotApplied {
                     label: format!("{name}的圖"),
                     reason: match e {
                         AppError::Internal(_) => "圖片這一步發生錯誤，沒有處理。".to_string(),
@@ -695,12 +811,30 @@ pub async fn run(
                 }),
             }
         }
-        if let (Some(no), true) = (version_no, queued > 0) {
+        if let (Some(no), true) = (applied.version_no, queued > 0) {
             ws_store::snapshot_version_pictures(db, ws.id, no).await?;
         }
     }
+    Ok(Ok(applied))
+}
 
-    let mut answer = answer;
+/// The turn's result: the answer (or a line that says what happened) and the usage record.
+async fn finish(
+    state: &AppState,
+    input: &TurnInput,
+    worksheet_id: Option<i64>,
+    looped: &Looped,
+    applied: Applied,
+) -> ChatResult {
+    let Applied {
+        changes,
+        not_applied,
+        version_no,
+    } = applied;
+    let (mut answer, follow_ups) = match &looped.final_answer {
+        Some(text) => parse_answer(text),
+        None => (String::new(), Vec::new()),
+    };
     if answer.trim().is_empty() {
         answer = if !changes.is_empty() {
             "已依你的要求處理，改了哪些地方列在下面。".to_string()
@@ -710,7 +844,7 @@ pub async fn run(
             "這一輪處理完了，沒有修改學習單。".to_string()
         };
     }
-    if limit_hit {
+    if looped.limit_hit {
         answer = format!("{answer}\n\n{MSG_LIMIT}");
     }
     let result = ChatResult {
@@ -720,15 +854,15 @@ pub async fn run(
         changes,
         not_applied,
         version_no,
-        tool_calls,
+        tool_calls: looped.tool_calls,
     };
     if let Err(e) = log_usage(
-        db,
-        session.teacher_id,
+        &state.db,
+        input.session.teacher_id,
         "prep_chat_turn",
         json!({
-            "turn_id": turn.id, "worksheet_id": worksheet_id, "version_no": result.version_no,
-            "tool_calls": tool_calls, "model_calls": model_calls,
+            "turn_id": input.turn.id, "worksheet_id": worksheet_id, "version_no": result.version_no,
+            "tool_calls": looped.tool_calls, "model_calls": looped.model_calls,
             "changed": !result.changes.is_empty(), "changes": result.changes.len(),
             "not_applied": result.not_applied.len(), "undone": false,
         }),
@@ -737,8 +871,7 @@ pub async fn run(
     {
         tracing::warn!(error = %e, "could not log the prep chat turn");
     }
-    progress.done("answer").await;
-    Ok(Ok((Some(json!(result)), last_interaction)))
+    result
 }
 
 async fn log_tool(
@@ -1023,10 +1156,10 @@ pub async fn undo(
     let mut tx = db.begin().await?;
     let latest = ws_store::lock_latest(&mut tx, ws.id).await?;
     let mut content = latest.content.clone();
-    let labels = run::labels(&ws, &content);
+    let labels = revision::labels(&ws, &content);
     let names = |id: &str| -> String {
         match content.block(id) {
-            Some(b) => run::block_name(labels.get(id).map_or("", String::as_str), &b.title),
+            Some(b) => revision::block_name(labels.get(id).map_or("", String::as_str), &b.title),
             None => "有一區".to_string(),
         }
     };

@@ -8,12 +8,12 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::application::worksheets::query::{state_of, WorksheetState};
 use crate::application::worksheets::WorksheetService;
 use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, AppError, AppResult};
 use crate::queue::handlers::REF_WORKSHEET_PROPOSAL;
-use crate::routes::worksheets::{state_of, WorksheetState};
 use crate::validation::max_chars_400;
 use crate::worksheet::ai::revise::{self as block_revise, ReviseRequest};
 use crate::worksheet::comments::{

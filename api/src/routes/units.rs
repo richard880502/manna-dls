@@ -2,64 +2,18 @@
 
 use axum::extract::State;
 use axum::Json;
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, AppError, AppResult};
-use crate::preferences::{self, PrepRoute};
-use crate::routes::classes::{assign_unit, MSG_CLASS_ARCHIVED};
-use crate::routes::lessons;
-use crate::routes::preferences::check_class_profile;
+use crate::lesson_store;
+use crate::preferences::{self, check_class_profile, PrepRoute};
 use crate::settings;
-use crate::teaching_context::{owned_class, owned_unit};
+use crate::teaching_context::{active_class, owned_unit};
+use crate::unit_store::{assign_unit, Unit, UNIT_SELECT};
 use crate::AppState;
-
-#[derive(Debug, Serialize, sqlx::FromRow)]
-pub struct Unit {
-    pub id: i64,
-    pub title: String,
-    pub created_at: DateTime<Utc>,
-    pub core_status: String,
-    pub lesson_count: i64,
-    pub prep_route: String,
-    pub class_profile: String,
-    /// Where the class profile came from when the unit was created (`teacher`, `previous_unit`,
-    /// `preference`, `none`); NULL for units created before this was recorded.
-    pub class_profile_source: Option<String>,
-    /// The (non-archived) classes this unit design is assigned to, in the teacher's class order.
-    pub classes: sqlx::types::Json<Vec<UnitClassRef>>,
-}
-
-/// A class that uses a unit design (docs/API.md Phase 1.4).
-#[derive(Debug, Serialize, Deserialize)]
-pub struct UnitClassRef {
-    pub id: i64,
-    pub name: String,
-    pub course_label: String,
-    pub class_profile: String,
-    /// The per-class note of this assignment.
-    pub note: String,
-}
-
-const UNIT_SELECT: &str = "
-    SELECT u.id, u.title, u.created_at,
-           COALESCE((SELECT CASE WHEN cv.completed_at IS NOT NULL THEN 'completed' ELSE 'draft' END
-                       FROM core_versions cv
-                      WHERE cv.unit_id = u.id AND cv.phase = 'pre'
-                      ORDER BY cv.version_no DESC LIMIT 1), 'none') AS core_status,
-           (SELECT COUNT(*) FROM lessons l WHERE l.unit_id = u.id AND l.deleted_at IS NULL) AS lesson_count,
-           u.prep_route, u.class_profile, u.class_profile_source,
-           COALESCE((SELECT json_agg(json_build_object(
-                                'id', c.id, 'name', c.name, 'course_label', c.course_label,
-                                'class_profile', c.class_profile, 'note', cu.note) ORDER BY c.position, c.id)
-                       FROM class_units cu JOIN classes c ON c.id = cu.class_id
-                      WHERE cu.unit_id = u.id AND cu.removed_at IS NULL
-                        AND c.archived_at IS NULL), '[]'::json) AS classes
-      FROM units u
-     WHERE u.teacher_id = $1 AND u.deleted_at IS NULL";
 
 pub const MSG_ROUTE_LOCKED: &str = "目前平台採固定的備課順序，無法切換備課菜單。";
 
@@ -83,15 +37,6 @@ async fn load(state: &AppState, teacher_id: i64, unit_id: i64) -> AppResult<Unit
         .fetch_optional(&state.db)
         .await?
         .ok_or_else(|| AppError::not_found("找不到這個單元。"))
-}
-
-/// The teacher's units among `ids` (any order).
-pub async fn load_many(db: &sqlx::PgPool, teacher_id: i64, ids: &[i64]) -> AppResult<Vec<Unit>> {
-    Ok(sqlx::query_as(&format!("{UNIT_SELECT} AND u.id = ANY($2)"))
-        .bind(teacher_id)
-        .bind(ids)
-        .fetch_all(db)
-        .await?)
 }
 
 pub async fn get_one(
@@ -238,12 +183,7 @@ pub async fn create(
         PrepRoute::Goal
     };
     if let Some(class_id) = req.class_id {
-        if owned_class(&state.db, class_id, teacher.id())
-            .await?
-            .archived
-        {
-            return Err(AppError::Conflict(MSG_CLASS_ARCHIVED.into()));
-        }
+        active_class(&state.db, class_id, teacher.id()).await?;
     }
     let (class_profile, source, source_unit_id) = match req.class_profile {
         Some(c) => (c.trim().to_string(), ClassProfileSource::Teacher, None),
@@ -375,7 +315,7 @@ pub async fn delete_preview(
     owned_unit(&state.db, id, teacher.id()).await?;
     let lesson_ids = live_lesson_ids(&state.db, id).await?;
     let (worksheets, runs) =
-        lessons::count_dependents(&state.db, teacher.id(), &lesson_ids).await?;
+        lesson_store::count_dependents(&state.db, teacher.id(), &lesson_ids).await?;
     Ok(Json(UnitDeletePreview {
         lessons: lesson_ids.len() as i64,
         worksheets,
@@ -407,7 +347,7 @@ pub async fn delete(
         return Err(AppError::not_found("找不到這個單元。"));
     }
     let lesson_ids = live_lesson_ids(&mut *tx, id).await?;
-    let worksheets = lessons::soft_delete_lessons(&mut tx, teacher.id(), &lesson_ids).await?;
+    let worksheets = lesson_store::soft_delete_lessons(&mut tx, teacher.id(), &lesson_ids).await?;
     log_usage(
         &mut *tx,
         teacher.id(),
@@ -416,7 +356,7 @@ pub async fn delete(
     )
     .await?;
     tx.commit().await?;
-    lessons::forget_previews(&state, &worksheets).await;
+    crate::worksheet::thumbnail::forget_many(&state, &worksheets).await;
     Ok(Json(json!({
         "ok": true,
         "lessons_deleted": lesson_ids.len(),
