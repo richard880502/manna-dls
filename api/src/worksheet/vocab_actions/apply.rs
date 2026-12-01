@@ -16,8 +16,8 @@ use crate::worksheet::{Block, Gloss, Level, Origin};
 use crate::AppState;
 
 use super::{
-    add_gloss, check_rewrite, collect_places, field_mut, prune_glosses, FieldKey, GlossScope,
-    KEY_GLOSS, KEY_REPLACE, MAX_PLACES, MSG_RUNNING, MSG_STALE,
+    add_gloss, check_rewrite, collect_places, field_mut, over_level_word, prune_glosses, FieldKey,
+    GlossScope, KEY_GLOSS, KEY_REPLACE, MAX_PLACES, MSG_RUNNING, MSG_STALE,
 };
 
 // ---------------------------------------------------------------- apply
@@ -229,12 +229,7 @@ pub async fn apply(
     let mut choices: Vec<(WordChoice, &OverLevelWord)> = Vec::new();
     for choice in &req.words {
         let base = choice.base.trim().to_lowercase();
-        let Some(word) = check.words.iter().find(|w| w.base == base) else {
-            return Err(AppError::bad_request(format!(
-                "「{}」不是這次分析中超出級別的字。",
-                clip_chars(&base, 40)
-            )));
-        };
+        let word = over_level_word(check, &base)?;
         if choices.iter().any(|(c, _)| c.base == base) {
             return Err(AppError::bad_request(format!("「{base}」重複了。")));
         }

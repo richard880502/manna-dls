@@ -135,6 +135,20 @@ pub struct WordSuggestion {
     pub notes: Vec<String>,
 }
 
+impl WordSuggestion {
+    /// A word with nothing suggested for it yet.
+    pub(super) fn new(base: &str) -> Self {
+        Self {
+            base: base.to_string(),
+            interaction_id: None,
+            gloss: None,
+            replacement: None,
+            places: Vec::new(),
+            notes: Vec::new(),
+        }
+    }
+}
+
 /// One sentence 換字 rewrites, before → after.
 #[derive(Debug, Clone, Serialize)]
 pub struct PlaceSuggestion {

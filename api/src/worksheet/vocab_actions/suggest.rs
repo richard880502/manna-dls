@@ -15,10 +15,10 @@ use crate::worksheet::vocab::{self, OverLevelWord, VocabCheck, ACTION_GLOSS, ACT
 use crate::AppState;
 
 use super::{
-    collect_places, evaluate_glosses, evaluate_rewrites, gloss_schema, replace_schema,
-    GlossSuggestion, Place, PlaceSuggestion, RawGlosses, RawReplace, Suggestions, WordSuggestion,
-    BASE_TEMPERATURE, KEY_GLOSS, KEY_REPLACE, MAX_PLACES, MAX_WORDS, MSG_STALE, SCAFFOLD,
-    SCHEMA_GLOSS, SCHEMA_REPLACE,
+    collect_places, evaluate_glosses, evaluate_rewrites, gloss_schema, over_level_word,
+    replace_schema, GlossSuggestion, Place, PlaceSuggestion, RawGlosses, RawReplace, Suggestions,
+    WordSuggestion, BASE_TEMPERATURE, KEY_GLOSS, KEY_REPLACE, MAX_PLACES, MAX_WORDS, MSG_STALE,
+    SCAFFOLD, SCHEMA_GLOSS, SCHEMA_REPLACE,
 };
 
 // ---------------------------------------------------------------- the model call
@@ -111,12 +111,7 @@ pub async fn suggest(
     let mut chosen: Vec<&OverLevelWord> = Vec::new();
     for b in bases {
         let b = b.trim().to_lowercase();
-        let Some(w) = check.words.iter().find(|w| w.base == b) else {
-            return Err(AppError::bad_request(format!(
-                "「{}」不是這次分析中超出級別的字。",
-                clip_chars(&b, 40)
-            )));
-        };
+        let w = over_level_word(check, &b)?;
         if !chosen.iter().any(|c| c.base == w.base) {
             chosen.push(w);
         }
@@ -174,16 +169,12 @@ pub async fn suggest(
         words: chosen
             .iter()
             .map(|w| WordSuggestion {
-                base: w.base.clone(),
-                interaction_id: None,
-                gloss: None,
-                replacement: None,
                 places: places
                     .iter()
                     .filter(|p| p.bases.contains(&w.base))
                     .map(|p| p.id.clone())
                     .collect(),
-                notes: Vec::new(),
+                ..WordSuggestion::new(&w.base)
             })
             .collect(),
         places: places
@@ -433,20 +424,14 @@ pub async fn suggest(
             if action == ACTION_GLOSS {
                 return match glosses.remove(&w.base) {
                     Some((g, n, id)) => WordSuggestion {
-                        base: w.base.clone(),
                         interaction_id: Some(id),
                         gloss: Some(g),
-                        replacement: None,
-                        places: Vec::new(),
                         notes: n,
+                        ..WordSuggestion::new(&w.base)
                     },
                     None => WordSuggestion {
-                        base: w.base.clone(),
-                        interaction_id: None,
-                        gloss: None,
-                        replacement: None,
-                        places: Vec::new(),
                         notes: vec!["這個字這次沒有可用的字義。".to_string()],
+                        ..WordSuggestion::new(&w.base)
                     },
                 };
             }
@@ -459,14 +444,13 @@ pub async fn suggest(
                 word_notes.push("這個字的句子都沒有可用的改寫，可以改用提供字義。".to_string());
             }
             WordSuggestion {
-                base: w.base.clone(),
                 interaction_id: mine
                     .iter()
                     .find_map(|p| rewritten.get(&p.id).map(|(_, id)| *id)),
-                gloss: None,
                 replacement: hints.get(&w.base).cloned(),
                 places: mine.iter().map(|p| p.id.clone()).collect(),
                 notes: word_notes,
+                ..WordSuggestion::new(&w.base)
             }
         })
         .collect();

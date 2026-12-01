@@ -2,11 +2,12 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
+use crate::error::{AppError, AppResult};
 use crate::text::{clip_chars, collapse_ws, contains_cjk};
 use crate::vocabulary::{self, Lexicon};
 use crate::worksheet::assemble::{project, text_units, Sheet};
 use crate::worksheet::key_vocab;
-use crate::worksheet::vocab::{self, OverLevelWord};
+use crate::worksheet::vocab::{self, OverLevelWord, VocabCheck};
 use crate::worksheet::{
     Audience, Content, Gloss, Level, GLOSS_DEFINITION_CHARS, GLOSS_MEANING_CHARS, GLOSS_POS_CHARS,
 };
@@ -17,6 +18,20 @@ use super::{
 };
 
 // ---------------------------------------------------------------- checks (pure)
+
+/// The word of `check` named `base` (trimmed and lower-cased), or the error both handlers give
+/// for a word the analysis did not find above the level.
+pub(super) fn over_level_word<'a>(
+    check: &'a VocabCheck,
+    base: &str,
+) -> AppResult<&'a OverLevelWord> {
+    check.words.iter().find(|w| w.base == base).ok_or_else(|| {
+        AppError::bad_request(format!(
+            "「{}」不是這次分析中超出級別的字。",
+            clip_chars(base, 40)
+        ))
+    })
+}
 
 /// The words of `text` above `target`, as the analysis finds them.
 pub(super) fn words_above(text: &str, lex: &Lexicon, target: u8) -> Vec<String> {
