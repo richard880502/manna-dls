@@ -2,7 +2,6 @@
 //! post-lesson review (課後補寫) and QR pairing for the phone remote (spec §4.3, §6.4;
 //! contract: docs/API.md「Phase 1.2」). The phone remote's own endpoints are in `routes::remote`.
 
-use axum::body::Bytes;
 use axum::extract::State;
 use axum::Json;
 use chrono::{DateTime, Utc};
@@ -11,7 +10,7 @@ use serde_json::{json, Value};
 use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
 
 use crate::auth::{new_token, sha256_hex, AuthTeacher};
-use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
+use crate::error::{ApiJson, ApiJsonOrDefault, ApiPath, ApiQuery, AppError, AppResult};
 use crate::record::{
     self, normalize_behaviors, remote_create_allowed, valid_handling, Actor, RecordOp, Rejection,
     MAX_FOLLOWUP_CHARS, MAX_OPS_PER_SYNC, PAIRING_MINUTES,
@@ -272,14 +271,8 @@ pub async fn start(
     State(state): State<AppState>,
     teacher: AuthTeacher,
     ApiPath(lesson_id): ApiPath<i64>,
-    body: Bytes,
+    ApiJsonOrDefault(req): ApiJsonOrDefault<StartRequest>,
 ) -> AppResult<Json<LessonRun>> {
-    let req: StartRequest = if body.iter().all(u8::is_ascii_whitespace) {
-        StartRequest::default()
-    } else {
-        serde_json::from_slice(&body)
-            .map_err(|e| AppError::bad_request(format!("請求內容格式不正確：{e}")))?
-    };
     let lesson = owned_lesson(&state.db, lesson_id, teacher.id()).await?;
     let using: Vec<i64> = sqlx::query_scalar(
         "SELECT c.id FROM class_units cu JOIN classes c ON c.id = cu.class_id

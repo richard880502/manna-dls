@@ -36,6 +36,7 @@ use crate::ai::pipeline::Links;
 use crate::ai::schema::{enum_of, obj, s_max};
 use crate::application::generation::{call, nothing, prep_snapshot, Call, CallFailure, Checked};
 use crate::error::{AppError, AppResult};
+use crate::queue::handlers::REF_SIOP_CHECK;
 use crate::text::clip_chars;
 use crate::worksheet::assemble::letter;
 use crate::worksheet::store as ws_store;
@@ -846,7 +847,7 @@ impl From<CheckRow> for SiopCheck {
 /// Says where a running check stands when it waits in the AI queue.
 pub async fn with_queue(state: &AppState, check: &mut SiopCheck) -> sqlx::Result<()> {
     if check.status == STATUS_RUNNING && state.config.ai_queue_enabled {
-        check.queue = crate::queue::info_for_ref(state, "siop_check", check.id).await?;
+        check.queue = crate::queue::info_for_ref(state, REF_SIOP_CHECK, check.id).await?;
     }
     Ok(())
 }
@@ -882,7 +883,7 @@ pub async fn expire_stale(state: &AppState, session_id: i64) -> sqlx::Result<()>
            -- A check that waits in the AI queue (or runs from it) is not stale: the queue's
            -- leases tell whether its server is alive. (Only while the queue is on.)
            AND NOT ($4 AND EXISTS (SELECT 1 FROM ai_jobs j
-                            WHERE j.ref_kind = 'siop_check' AND j.ref_id = c.id
+                            WHERE j.ref_kind = '{REF_SIOP_CHECK}' AND j.ref_id = c.id
                               AND j.status IN ('queued', 'running')))"
     ))
     .bind(session_id)
@@ -1047,7 +1048,7 @@ async fn enqueue(state: &AppState, check_id: i64) {
             teacher_id,
             priority: 2,
             params: json!({ "check_id": check_id }),
-            ref_kind: "siop_check",
+            ref_kind: REF_SIOP_CHECK,
             ref_id: check_id,
         },
         state.config.ai_max_queued_per_teacher,

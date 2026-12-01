@@ -5,16 +5,15 @@
 //! ManageKnowledge (403 for everyone else). Annotations are personal on every material.
 
 use axum::body::Body;
-use axum::extract::{Multipart, Query, State};
+use axum::extract::{Multipart, State};
 use axum::http::header::{
-    ACCEPT_RANGES, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE,
-    CONTENT_SECURITY_POLICY, CONTENT_TYPE, ETAG, IF_NONE_MATCH, RANGE, VARY,
-    X_CONTENT_TYPE_OPTIONS,
+    ACCEPT_RANGES, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE,
+    RANGE,
 };
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::Response;
 use axum::Json;
-use bytes::{Bytes, BytesMut};
+use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -26,8 +25,12 @@ use crate::materials::catalog::{self, Placement, PURPOSE_MATERIAL, PURPOSE_SAMPL
 use crate::materials::ocr;
 use crate::materials::store::{self, Deleted, Material, MaterialDetail, Upload, Usage};
 use crate::materials::thumbnail;
-use crate::materials::{self, file_type_for_name, Kind, FILE_TYPES};
-use crate::storage::{ByteRange, StorageError};
+use crate::materials::{self, Kind, FILE_TYPES};
+use crate::routes::http::{
+    content_disposition, parse_range, private_bytes, sandboxed, Unsatisfiable,
+};
+use crate::routes::upload::{any_material, multipart_error, read_file_field, upload_slot};
+use crate::storage::StorageError;
 use crate::teaching_context::owned_lesson;
 use crate::validation::max_chars_400;
 use crate::worksheet::template::store as template_store;
@@ -226,31 +229,23 @@ pub async fn upload(
 ) -> AppResult<Json<serde_json::Value>> {
     teacher.require(Capability::UseMaterials)?;
     state.storage()?;
-    // Uploads are buffered: only a few at a time (the others wait their turn).
-    let _slot = state
-        .upload_slots
-        .clone()
-        .acquire_owned()
-        .await
-        .map_err(|e| AppError::Internal(anyhow::anyhow!("upload slots closed: {e}")))?;
+    let _slot = upload_slot(&state).await?;
 
-    let bad_form = |e: axum::extract::multipart::MultipartError| {
-        AppError::bad_request(format!("上傳的內容讀不出來：{}", e.body_text()))
-    };
     let mut title = String::new();
     let mut source_note = String::new();
     let mut lesson_id: Option<i64> = None;
     let mut purpose = PURPOSE_MATERIAL;
     let mut file: Option<(String, Bytes)> = None;
-    while let Some(mut field) = form.next_field().await.map_err(bad_form)? {
+    while let Some(mut field) = form.next_field().await.map_err(multipart_error)? {
         match field.name().unwrap_or_default() {
-            "title" => title = field.text().await.map_err(bad_form)?,
+            "title" => title = field.text().await.map_err(multipart_error)?,
             "purpose" => {
-                purpose = catalog::parse_purpose(Some(&field.text().await.map_err(bad_form)?))?
+                purpose =
+                    catalog::parse_purpose(Some(&field.text().await.map_err(multipart_error)?))?
             }
-            "source_note" => source_note = field.text().await.map_err(bad_form)?,
+            "source_note" => source_note = field.text().await.map_err(multipart_error)?,
             "lesson_id" => {
-                let raw = field.text().await.map_err(bad_form)?;
+                let raw = field.text().await.map_err(multipart_error)?;
                 if !raw.trim().is_empty() {
                     lesson_id = Some(
                         raw.trim()
@@ -259,7 +254,7 @@ pub async fn upload(
                     );
                 }
             }
-            "file" => file = Some(read_file_field(&mut field).await?),
+            "file" => file = Some(read_file_field(&mut field, any_material).await?),
             _ => {}
         }
     }
@@ -296,38 +291,6 @@ pub async fn upload(
         body["reused"] = serde_json::Value::Bool(true);
     }
     Ok(Json(body))
-}
-
-/// Reads the `file` field of an upload form: its name and bytes. The size is checked against
-/// the limit of its kind while it arrives, so an oversized upload is refused before it is all
-/// received; an extension that is not on the list is refused at once.
-pub async fn read_file_field(
-    field: &mut axum::extract::multipart::Field<'_>,
-) -> AppResult<(String, Bytes)> {
-    let filename = field.file_name().unwrap_or_default().to_string();
-    let Some(file_type) = file_type_for_name(&filename) else {
-        return Err(AppError::bad_request(format!(
-            "不支援這種檔案。可以上傳：{}。",
-            materials::allowed_extensions_label()
-        )));
-    };
-    let max = file_type.kind.max_bytes();
-    let mut data = BytesMut::new();
-    while let Some(chunk) = field
-        .chunk()
-        .await
-        .map_err(|e| AppError::bad_request(format!("上傳的內容讀不出來：{}", e.body_text())))?
-    {
-        if (data.len() + chunk.len()) as u64 > max {
-            return Err(AppError::bad_request(format!(
-                "{}檔案最大 {} MB，這個檔案超過了。",
-                file_type.kind.label(),
-                max / (1024 * 1024)
-            )));
-        }
-        data.extend_from_slice(&chunk);
-    }
-    Ok((filename, data.freeze()))
 }
 
 /// `POST /api/materials/:id/ocr` (「用 OCR 重新讀取」): reads an uploaded PDF or image again
@@ -427,7 +390,7 @@ pub async fn split_preview(
     ApiJson(req): ApiJson<SplitPreview>,
 ) -> AppResult<Json<Value>> {
     teacher.require(Capability::UseMaterials)?;
-    max_chars_400("教材", &req.text, crate::materials::MAX_PASTED_CHARS)?;
+    crate::materials::store::check_pasted(&req.text)?;
     let paragraphs = crate::sop::split_paragraphs(&req.text);
     Ok(Json(json!({ "paragraph_count": paragraphs.len() })))
 }
@@ -561,72 +524,6 @@ pub struct FileQuery {
     pub download: Option<String>,
 }
 
-/// The requested range lies outside the file (HTTP 416).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Unsatisfiable;
-
-/// `Range: bytes=a-b`, `a-` or `-n` for a file of `size` bytes. `Err` when it cannot be
-/// satisfied; `Ok(None)` when there is no (usable single) range and the whole file is sent.
-pub fn parse_range(header: Option<&str>, size: u64) -> Result<Option<ByteRange>, Unsatisfiable> {
-    let Some(spec) = header.and_then(|h| h.trim().strip_prefix("bytes=")) else {
-        return Ok(None);
-    };
-    if spec.contains(',') {
-        return Ok(None);
-    }
-    let Some((a, b)) = spec.split_once('-') else {
-        return Err(Unsatisfiable);
-    };
-    let (a, b) = (a.trim(), b.trim());
-    let range = if a.is_empty() {
-        let n: u64 = b.parse().map_err(|_| Unsatisfiable)?;
-        if n == 0 || size == 0 {
-            return Err(Unsatisfiable);
-        }
-        ByteRange {
-            start: size.saturating_sub(n),
-            end: size - 1,
-        }
-    } else {
-        let start: u64 = a.parse().map_err(|_| Unsatisfiable)?;
-        let end = if b.is_empty() {
-            size.saturating_sub(1)
-        } else {
-            b.parse::<u64>()
-                .map_err(|_| Unsatisfiable)?
-                .min(size.saturating_sub(1))
-        };
-        if start >= size || start > end {
-            return Err(Unsatisfiable);
-        }
-        ByteRange { start, end }
-    };
-    Ok(Some(range))
-}
-
-/// `filename*=UTF-8''…` (RFC 5987) plus an ASCII fallback.
-fn content_disposition(disposition: &str, filename: &str) -> String {
-    let ascii: String = filename
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    let mut encoded = String::new();
-    for b in filename.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_') {
-            encoded.push(b as char);
-        } else {
-            encoded.push_str(&format!("%{b:02X}"));
-        }
-    }
-    format!("{disposition}; filename=\"{ascii}\"; filename*=UTF-8''{encoded}")
-}
-
 /// Streams the original file through the API after the ownership check. Authentication is
 /// either the usual bearer header or a link from [`file_link`]. Supports `Range` so audio and
 /// video can seek. The response can never run as a page of this site: the type comes from the
@@ -634,7 +531,7 @@ fn content_disposition(disposition: &str, filename: &str) -> String {
 pub async fn file(
     State(state): State<AppState>,
     ApiPath(id): ApiPath<i64>,
-    Query(q): Query<FileQuery>,
+    ApiQuery(q): ApiQuery<FileQuery>,
     headers: HeaderMap,
 ) -> AppResult<Response> {
     let teacher = match (crate::auth::bearer_token(&headers), q.t.as_deref()) {
@@ -681,7 +578,7 @@ pub async fn file(
             .iter()
             .any(|k| k.as_str() == kind);
     let filename = row.filename.clone().unwrap_or_else(|| "material".into());
-    let mut response = Response::builder()
+    let mut response = sandboxed(Response::builder())
         .header(
             CONTENT_TYPE,
             row.content_type
@@ -689,8 +586,6 @@ pub async fn file(
                 .unwrap_or("application/octet-stream"),
         )
         .header(ACCEPT_RANGES, "bytes")
-        .header(X_CONTENT_TYPE_OPTIONS, "nosniff")
-        .header(CONTENT_SECURITY_POLICY, "default-src 'none'; sandbox")
         .header(CACHE_CONTROL, "private, no-store")
         .header(
             CONTENT_DISPOSITION,
@@ -717,16 +612,6 @@ pub async fn file(
 /// How long a browser keeps a preview before asking again (with `If-None-Match`).
 const THUMBNAIL_MAX_AGE_SECS: u32 = 3600;
 
-/// Whether `If-None-Match` names this validator (or `*`).
-pub(crate) fn etag_matches(header: Option<&str>, etag: &str) -> bool {
-    header.is_some_and(|h| {
-        h.split(',').any(|t| {
-            let t = t.trim();
-            t == "*" || t.strip_prefix("W/").unwrap_or(t) == etag
-        })
-    })
-}
-
 /// A small preview of an uploaded PDF (its first page) or image, for the 知識庫 gallery
 /// (docs/API.md「知識庫：教材牆與預覽圖」). Read like the original file: the material must be
 /// readable by this teacher. Rendered once per file and kept ([`thumbnail::preview`]); the
@@ -743,33 +628,14 @@ pub async fn thumbnail(
     if !thumbnail::has_preview(&row) {
         return Err(AppError::not_found(thumbnail::MSG_NONE));
     }
-    let etag = thumbnail::etag(&row);
-    let response = Response::builder()
-        .header(
-            CACHE_CONTROL,
-            format!("private, max-age={THUMBNAIL_MAX_AGE_SECS}"),
-        )
-        .header(ETAG, &etag)
-        .header(VARY, "Authorization");
-    let fresh = etag_matches(
-        headers.get(IF_NONE_MATCH).and_then(|v| v.to_str().ok()),
-        &etag,
-    );
-    if fresh {
-        return response
-            .status(StatusCode::NOT_MODIFIED)
-            .body(Body::empty())
-            .map_err(|e| AppError::Internal(e.into()));
-    }
-    let bytes = thumbnail::preview(&state, &row).await?;
-    response
-        .status(StatusCode::OK)
-        .header(CONTENT_TYPE, thumbnail::MIME)
-        .header(CONTENT_LENGTH, bytes.len())
-        .header(X_CONTENT_TYPE_OPTIONS, "nosniff")
-        .header(CONTENT_SECURITY_POLICY, "default-src 'none'; sandbox")
-        .body(Body::from(bytes))
-        .map_err(|e| AppError::Internal(e.into()))
+    private_bytes(
+        &headers,
+        thumbnail::MIME,
+        format!("private, max-age={THUMBNAIL_MAX_AGE_SECS}"),
+        &thumbnail::etag(&row),
+        thumbnail::preview(&state, &row),
+    )
+    .await
 }
 
 // ---------------------------------------------------------------- annotations
@@ -966,66 +832,5 @@ mod tests {
             sample_in_use(1, &[]),
             "這份檔案還有範本在用，所以不能在這裡刪除。"
         );
-    }
-
-    #[test]
-    fn ranges() {
-        let r = |h: &str| parse_range(Some(h), 1000);
-        assert_eq!(parse_range(None, 1000), Ok(None));
-        assert_eq!(r("bytes=0-99"), Ok(Some(ByteRange { start: 0, end: 99 })));
-        assert_eq!(
-            r("bytes=900-"),
-            Ok(Some(ByteRange {
-                start: 900,
-                end: 999
-            }))
-        );
-        assert_eq!(
-            r("bytes=-100"),
-            Ok(Some(ByteRange {
-                start: 900,
-                end: 999
-            }))
-        );
-        assert_eq!(
-            r("bytes=990-5000"),
-            Ok(Some(ByteRange {
-                start: 990,
-                end: 999
-            }))
-        );
-        assert_eq!(r("bytes=0-0"), Ok(Some(ByteRange { start: 0, end: 0 })));
-        // Several ranges: the whole file is simpler than multipart/byteranges.
-        assert_eq!(r("bytes=0-1,5-6"), Ok(None));
-        assert_eq!(r("items=0-1"), Ok(None));
-        for bad in [
-            "bytes=1000-",
-            "bytes=5-2",
-            "bytes=abc-",
-            "bytes=-0",
-            "bytes=7",
-        ] {
-            assert_eq!(r(bad), Err(Unsatisfiable), "{bad}");
-        }
-        assert_eq!(parse_range(Some("bytes=0-"), 0), Err(Unsatisfiable));
-    }
-
-    #[test]
-    fn download_names_survive_chinese_and_quotes() {
-        let d = content_disposition("attachment", "第三課 閱讀.pdf");
-        assert!(d.starts_with("attachment; filename=\"___ __.pdf\""), "{d}");
-        assert!(d.contains("filename*=UTF-8''%E7%AC%AC"), "{d}");
-        assert!(d.is_ascii());
-    }
-
-    #[test]
-    fn if_none_match() {
-        let tag = "\"ab12-w480\"";
-        assert!(etag_matches(Some("\"ab12-w480\""), tag));
-        assert!(etag_matches(Some("W/\"ab12-w480\""), tag));
-        assert!(etag_matches(Some("\"x\", \"ab12-w480\""), tag));
-        assert!(etag_matches(Some("*"), tag));
-        assert!(!etag_matches(Some("\"ab12-w360\""), tag));
-        assert!(!etag_matches(None, tag));
     }
 }

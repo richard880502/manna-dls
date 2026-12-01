@@ -14,7 +14,6 @@ use crate::worksheet::assemble::Sheet;
 use crate::worksheet::history::{self, History, Target};
 use crate::worksheet::images::actions::PictureOutcome;
 use crate::worksheet::restore;
-use crate::worksheet::revise as rv;
 use crate::worksheet::store;
 use crate::AppState;
 
@@ -26,13 +25,7 @@ pub async fn block_history(
 ) -> AppResult<Json<History>> {
     let db = &state.db;
     store::owned(db, id, teacher.id()).await?;
-    rv::expire_stale(
-        db,
-        id,
-        crate::worksheet::ai::revise::stale_after(&state),
-        state.config.ai_queue_enabled,
-    )
-    .await?;
+    crate::worksheet::ai::revise::expire_stale(&state, id).await?;
     let latest = store::latest(db, id).await?;
     let current = latest
         .content

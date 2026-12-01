@@ -17,93 +17,123 @@ pub const KIND_TEMPLATE_EXTRACT: &str = "template_extract";
 pub const KIND_SIOP_CHECK: &str = "siop_check";
 pub const KIND_DRAFT_REVIEW_CHECK: &str = "draft_review_check";
 
+// What `ai_jobs.ref_kind` says a job was for: the row `ref_id` points at.
+pub const REF_PREP_TURN: &str = "prep_turn";
+pub const REF_WORKSHEET: &str = "worksheet";
+pub const REF_WORKSHEET_PROPOSAL: &str = "worksheet_proposal";
+pub const REF_WORKSHEET_TEMPLATE: &str = "worksheet_template";
+pub const REF_SOP_JOB: &str = "sop_job";
+pub const REF_SIOP_CHECK: &str = "siop_check";
+pub const REF_DRAFT_REVIEW_CHECK: &str = "draft_review_check";
+
+type Run = fn(AppState, Job) -> BoxFuture<'static, AppResult<()>>;
+/// Closes the rows of a job that cannot finish; `ref_id` is the job's.
+type Fail = for<'a> fn(&'a AppState, &'a Job, i64, &'a str) -> BoxFuture<'a, sqlx::Result<()>>;
+
 pub struct Handler {
+    pub kind: &'static str,
     /// Whether a job lost with its server may simply run again from the start.
     pub replayable: bool,
-    pub run: fn(AppState, Job) -> BoxFuture<'static, AppResult<()>>,
+    pub run: Run,
+    pub fail: Fail,
 }
 
-static PREP_TURN: Handler = Handler {
-    // A turn writes its result once, at its end (a chat turn's tool edits are one version).
-    replayable: true,
-    run: |state, job| Box::pin(async move { prep_turn(state, job).await }),
-};
-
-static WORKSHEET_RUN: Handler = Handler {
-    // The run starts over from its first step (see `worksheet::ai::run_queued`).
-    replayable: true,
-    run: |state, job| Box::pin(async move { worksheet_run(state, job).await }),
-};
-
-static BLOCK_REGENERATE: Handler = Handler {
-    // Starts over from the block's first step; the new block is written once, at the end.
-    replayable: true,
-    run: |state, job| Box::pin(async move { block_regenerate(state, job).await }),
-};
-
-static BLOCK_REVISE: Handler = Handler {
-    // The result is a proposal row that only an adoption writes into the worksheet.
-    replayable: true,
-    run: |state, job| Box::pin(async move { block_revise(state, job).await }),
-};
-
-static SOP_STEP: Handler = Handler {
-    // One stage's result is written once, at its end, into the job's own row.
-    replayable: true,
-    run: |state, job| Box::pin(async move { sop_step(state, job).await }),
-};
-
-static TEMPLATE_EXTRACT: Handler = Handler {
-    // Reads the sample again and writes a new template version once, at its end.
-    replayable: true,
-    run: |state, job| Box::pin(async move { template_extract(state, job).await }),
-};
-
-static SIOP_CHECK: Handler = Handler {
-    // A check reads the finished output and writes its judgements once.
-    replayable: true,
-    run: |state, job| Box::pin(async move { siop_check(state, job).await }),
-};
-
-static DRAFT_REVIEW_CHECK: Handler = Handler {
-    replayable: true,
-    run: |state, job| {
-        Box::pin(async move {
-            let check_id = id_param(&job, "check_id")?;
-            crate::prep::draft_check::run(&state, check_id).await
-        })
+/// Every job kind: adding one takes a row here and a `KIND_` constant.
+static HANDLERS: [Handler; 8] = [
+    Handler {
+        kind: KIND_PREP_TURN,
+        // A turn writes its result once, at its end (a chat turn's tool edits are one version).
+        replayable: true,
+        run: |s, j| Box::pin(prep_turn(s, j)),
+        fail: |s, _, id, m| {
+            Box::pin(async move {
+                crate::prep::store::finish(&s.db, id, Err(m.into()))
+                    .await
+                    .map(|_| ())
+            })
+        },
     },
-};
-
-pub fn handler(kind: &str) -> Option<&'static Handler> {
-    match kind {
-        KIND_PREP_TURN => Some(&PREP_TURN),
-        KIND_WORKSHEET_RUN => Some(&WORKSHEET_RUN),
-        KIND_BLOCK_REGENERATE => Some(&BLOCK_REGENERATE),
-        KIND_BLOCK_REVISE => Some(&BLOCK_REVISE),
-        KIND_SOP_STEP => Some(&SOP_STEP),
-        KIND_TEMPLATE_EXTRACT => Some(&TEMPLATE_EXTRACT),
-        KIND_SIOP_CHECK => Some(&SIOP_CHECK),
-        KIND_DRAFT_REVIEW_CHECK => Some(&DRAFT_REVIEW_CHECK),
-        _ => None,
-    }
-}
-
-const ALL_KINDS: [&str; 8] = [
-    KIND_PREP_TURN,
-    KIND_WORKSHEET_RUN,
-    KIND_BLOCK_REGENERATE,
-    KIND_BLOCK_REVISE,
-    KIND_SOP_STEP,
-    KIND_TEMPLATE_EXTRACT,
-    KIND_SIOP_CHECK,
-    KIND_DRAFT_REVIEW_CHECK,
+    Handler {
+        kind: KIND_WORKSHEET_RUN,
+        // The run starts over from its first step (see `worksheet::ai::run_queued`).
+        replayable: true,
+        run: |s, j| Box::pin(worksheet_run(s, j)),
+        fail: |s, j, id, m| Box::pin(close_run_failed(s, j, id, m)),
+    },
+    Handler {
+        kind: KIND_BLOCK_REGENERATE,
+        // Starts over from the block's first step; the new block is written once, at the end.
+        replayable: true,
+        run: |s, j| Box::pin(block_regenerate(s, j)),
+        fail: |s, j, id, m| Box::pin(close_run_failed(s, j, id, m)),
+    },
+    Handler {
+        kind: KIND_BLOCK_REVISE,
+        // The result is a proposal row that only an adoption writes into the worksheet.
+        replayable: true,
+        run: |s, j| Box::pin(block_revise(s, j)),
+        fail: |s, _, id, m| {
+            Box::pin(async move {
+                crate::worksheet::revise::finish(&s.db, id, Err(m.to_string()), None)
+                    .await
+                    .map(|_| ())
+            })
+        },
+    },
+    Handler {
+        kind: KIND_SOP_STEP,
+        // One stage's result is written once, at its end, into the job's own row.
+        replayable: true,
+        run: |s, j| Box::pin(sop_step(s, j)),
+        fail: |s, _, id, m| Box::pin(crate::sop::ai::close_failed(&s.db, id, m)),
+    },
+    Handler {
+        kind: KIND_TEMPLATE_EXTRACT,
+        // Reads the sample again and writes a new template version once, at its end.
+        replayable: true,
+        run: |s, j| Box::pin(template_extract(s, j)),
+        fail: |s, j, id, m| {
+            Box::pin(async move {
+                let Some(run) = j.params["run"].as_i64() else {
+                    return Ok(());
+                };
+                let run = i32::try_from(run).unwrap_or(0);
+                crate::worksheet::template::extract::close_failed(s, id, j.teacher_id, run, m)
+                    .await
+                    .map_err(|e| sqlx::Error::Protocol(e.to_string()))
+            })
+        },
+    },
+    Handler {
+        kind: KIND_SIOP_CHECK,
+        // A check reads the finished output and writes its judgements once.
+        replayable: true,
+        run: |s, j| Box::pin(siop_check(s, j)),
+        fail: |s, _, id, m| Box::pin(crate::prep::selfcheck::close_failed(&s.db, id, m)),
+    },
+    Handler {
+        kind: KIND_DRAFT_REVIEW_CHECK,
+        replayable: true,
+        run: |s, j| Box::pin(draft_review_check(s, j)),
+        fail: |s, _, id, m| {
+            Box::pin(async move {
+                crate::prep::draft_check::close_failed(&s.db, id, m)
+                    .await
+                    .map(|_| ())
+            })
+        },
+    },
 ];
 
+pub fn handler(kind: &str) -> Option<&'static Handler> {
+    HANDLERS.iter().find(|h| h.kind == kind)
+}
+
 pub fn replayable_kinds() -> Vec<&'static str> {
-    ALL_KINDS
-        .into_iter()
-        .filter(|k| handler(k).is_some_and(|h| h.replayable))
+    HANDLERS
+        .iter()
+        .filter(|h| h.replayable)
+        .map(|h| h.kind)
         .collect()
 }
 
@@ -191,69 +221,36 @@ async fn siop_check(state: AppState, job: Job) -> AppResult<()> {
     crate::prep::selfcheck::run_queued(&state, check_id).await
 }
 
+async fn draft_review_check(state: AppState, job: Job) -> AppResult<()> {
+    let check_id = id_param(&job, "check_id")?;
+    crate::prep::draft_check::run(&state, check_id).await
+}
+
+async fn close_run_failed(
+    state: &AppState,
+    job: &Job,
+    worksheet_id: i64,
+    message: &str,
+) -> sqlx::Result<()> {
+    let run_no = job.params["run_no"]
+        .as_i64()
+        .and_then(|n| i32::try_from(n).ok());
+    match run_no {
+        Some(run_no) => {
+            crate::worksheet::ai::close_run_failed(&state.db, worksheet_id, run_no, message).await
+        }
+        None => Ok(()),
+    }
+}
+
 /// Closes the rows a job was for when the job cannot finish (lost with its server, an error
 /// the handler did not settle, an unknown kind): the page then shows the failure and offers
 /// 再試一次 instead of waiting.
 pub async fn fail_feature(state: &AppState, job: &Job, message: &str) {
-    let result = match job.kind.as_str() {
-        KIND_PREP_TURN => match job.ref_id {
-            Some(turn_id) => crate::prep::store::finish(&state.db, turn_id, Err(message.into()))
-                .await
-                .map(|_| ()),
-            None => Ok(()),
-        },
-        KIND_BLOCK_REVISE => match job.ref_id {
-            Some(proposal_id) => crate::worksheet::revise::finish(
-                &state.db,
-                proposal_id,
-                Err(message.to_string()),
-                None,
-            )
-            .await
-            .map(|_| ()),
-            None => Ok(()),
-        },
-        KIND_SOP_STEP => match job.ref_id {
-            Some(id) => crate::sop::ai::close_failed(&state.db, id, message).await,
-            None => Ok(()),
-        },
-        KIND_TEMPLATE_EXTRACT => match (job.ref_id, job.params["run"].as_i64()) {
-            (Some(id), Some(run)) => crate::worksheet::template::extract::close_failed(
-                state,
-                id,
-                job.teacher_id,
-                i32::try_from(run).unwrap_or(0),
-                message,
-            )
-            .await
-            .map_err(|e| sqlx::Error::Protocol(e.to_string())),
-            _ => Ok(()),
-        },
-        KIND_SIOP_CHECK => match job.ref_id {
-            Some(id) => crate::prep::selfcheck::close_failed(&state.db, id, message).await,
-            None => Ok(()),
-        },
-        KIND_DRAFT_REVIEW_CHECK => match job.ref_id {
-            Some(id) => crate::prep::draft_check::close_failed(&state.db, id, message)
-                .await
-                .map(|_| ()),
-            None => Ok(()),
-        },
-        KIND_WORKSHEET_RUN | KIND_BLOCK_REGENERATE => {
-            let run_no = job.params["run_no"]
-                .as_i64()
-                .and_then(|n| i32::try_from(n).ok());
-            match (job.ref_id, run_no) {
-                (Some(worksheet_id), Some(run_no)) => {
-                    crate::worksheet::ai::close_run_failed(&state.db, worksheet_id, run_no, message)
-                        .await
-                }
-                _ => Ok(()),
-            }
-        }
-        _ => Ok(()),
+    let (Some(handler), Some(ref_id)) = (handler(&job.kind), job.ref_id) else {
+        return;
     };
-    if let Err(e) = result {
+    if let Err(e) = (handler.fail)(state, job, ref_id, message).await {
         tracing::error!(job_id = job.id, error = %e, "could not close the rows of an AI job");
     }
 }

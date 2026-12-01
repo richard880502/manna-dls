@@ -27,10 +27,10 @@ use crate::materials::catalog::{
 use crate::materials::extract::Extracted;
 use crate::materials::store::{self as material_store, Deleted, MaterialRow, Upload};
 use crate::materials::Kind;
-use crate::routes::library::read_file_field;
 use crate::routes::templates::{self, TagsInput};
+use crate::routes::upload::{any_material, multipart_error, read_file_field, upload_slot};
 use crate::validation::max_chars_400;
-use crate::worksheet::template::extract::{self as tpl_extract, check_source_text, stale_after};
+use crate::worksheet::template::extract::{self as tpl_extract, check_source_text};
 use crate::worksheet::template::store::{self as tpl_store, NewTemplate};
 use crate::worksheet::template::MAX_TITLE_CHARS as MAX_TEMPLATE_TITLE_CHARS;
 use crate::AppState;
@@ -55,13 +55,7 @@ pub async fn list(
         }
         Some("templates") => {
             let query = TemplateQuery::admin(&params)?;
-            tpl_store::expire_stale(
-                &state.db,
-                teacher.id(),
-                stale_after(&state),
-                state.config.ai_queue_enabled,
-            )
-            .await?;
+            tpl_extract::expire_stale(&state, teacher.id()).await?;
             Ok(Json(browse::templates(&state.db, &query).await?).into_response())
         }
         Some(_) => Err(AppError::bad_request("kind 需為 materials 或 templates。")),
@@ -82,19 +76,28 @@ struct UploadForm {
 }
 
 async fn read_form(mut form: Multipart) -> AppResult<UploadForm> {
-    let bad_form = |e: axum::extract::multipart::MultipartError| {
-        AppError::bad_request(format!("上傳的內容讀不出來：{}", e.body_text()))
-    };
     let mut out = UploadForm::default();
-    while let Some(mut field) = form.next_field().await.map_err(bad_form)? {
+    while let Some(mut field) = form.next_field().await.map_err(multipart_error)? {
         match field.name().unwrap_or_default() {
-            "file" => out.file = Some(read_file_field(&mut field).await?),
-            "text" => out.text = field.text().await.map_err(bad_form)?,
-            "title" => out.title = field.text().await.map_err(bad_form)?.trim().to_string(),
-            "category" => out.category = field.text().await.map_err(bad_form)?,
-            "tags" => out.tags = field.text().await.map_err(bad_form)?,
+            "file" => out.file = Some(read_file_field(&mut field, any_material).await?),
+            "text" => out.text = field.text().await.map_err(multipart_error)?,
+            "title" => {
+                out.title = field
+                    .text()
+                    .await
+                    .map_err(multipart_error)?
+                    .trim()
+                    .to_string()
+            }
+            "category" => out.category = field.text().await.map_err(multipart_error)?,
+            "tags" => out.tags = field.text().await.map_err(multipart_error)?,
             "source_note" => {
-                out.source_note = field.text().await.map_err(bad_form)?.trim().to_string()
+                out.source_note = field
+                    .text()
+                    .await
+                    .map_err(multipart_error)?
+                    .trim()
+                    .to_string()
             }
             _ => {}
         }
@@ -138,15 +141,6 @@ async fn create_material(
         }
         None => Err(AppError::bad_request("請選擇要上傳的檔案，或貼上文字。")),
     }
-}
-
-async fn upload_slot(state: &AppState) -> AppResult<tokio::sync::OwnedSemaphorePermit> {
-    state
-        .upload_slots
-        .clone()
-        .acquire_owned()
-        .await
-        .map_err(|e| AppError::Internal(anyhow::anyhow!("upload slots closed: {e}")))
 }
 
 /// `POST /api/admin/library` (multipart): `file` (or `text` with `title`), `title?`,
@@ -379,13 +373,7 @@ pub async fn retry_template(
 ) -> AppResult<(StatusCode, Json<TemplateCard>)> {
     teacher.require(Capability::ManageKnowledge)?;
     let db = &state.db;
-    tpl_store::expire_stale(
-        db,
-        teacher.id(),
-        stale_after(&state),
-        state.config.ai_queue_enabled,
-    )
-    .await?;
+    tpl_extract::expire_stale(&state, teacher.id()).await?;
     let row = tpl_store::platform(db, id).await?;
     let (row, text) = templates::begin_retry(&state, &row).await?;
     // Read the answer before the job starts.

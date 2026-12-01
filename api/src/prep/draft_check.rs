@@ -12,6 +12,7 @@ use crate::ai::schema::{enum_of, obj};
 use crate::application::generation::{call_in, nothing, prep_snapshot, Call, CallFailure, Checked};
 use crate::audit::log_usage;
 use crate::error::AppResult;
+use crate::queue::handlers::REF_DRAFT_REVIEW_CHECK;
 use crate::worksheet::assemble::letter;
 use crate::worksheet::Material;
 use crate::AppState;
@@ -587,15 +588,15 @@ pub(crate) fn spawn(state: &AppState, check_id: i64) {
 }
 
 pub(crate) async fn expire_stale(db: &PgPool, review_id: i64, seconds: f64) -> sqlx::Result<()> {
-    sqlx::query(
+    sqlx::query(&format!(
         "UPDATE draft_review_checks c SET status = 'failed', error = $3, finished_at = now()
           WHERE c.review_id = $1 AND c.status = 'running'
             AND c.created_at < now() - make_interval(secs => $2)
             AND NOT EXISTS (
-                SELECT 1 FROM ai_jobs j WHERE j.ref_kind = 'draft_review_check' AND j.ref_id = c.id
+                SELECT 1 FROM ai_jobs j WHERE j.ref_kind = '{REF_DRAFT_REVIEW_CHECK}' AND j.ref_id = c.id
                   AND j.status IN ('queued', 'running')
-            )",
-    )
+            )"
+    ))
     .bind(review_id)
     .bind(seconds)
     .bind(crate::queue::MSG_LOST)

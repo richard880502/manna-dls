@@ -103,7 +103,12 @@ pub fn check_idle(row: &MaterialRow) -> AppResult<()> {
 
 /// An uploaded PDF or image with its file.
 pub fn can_read(row: &MaterialRow) -> bool {
-    row.storage_key.is_some() && (row.ext.as_deref() == Some("pdf") || row.kind == "image")
+    ocr_readable(&row.kind, row.ext.as_deref(), row.storage_key.is_some())
+}
+
+/// [`can_read`] from the columns: a stored PDF or image.
+fn ocr_readable(kind: &str, ext: Option<&str>, has_file: bool) -> bool {
+    has_file && (ext == Some("pdf") || kind == "image")
 }
 
 // ---------------------------------------------------------------- when OCR runs by itself
@@ -292,8 +297,7 @@ pub async fn recover(state: &AppState) -> sqlx::Result<usize> {
     .await?;
     let mut resumed = 0;
     for run in open.into_iter().filter(|r| !live.contains(&r.id)) {
-        let readable =
-            run.storage_key.is_some() && (run.ext.as_deref() == Some("pdf") || run.kind == "image");
+        let readable = ocr_readable(&run.kind, run.ext.as_deref(), run.storage_key.is_some());
         if !state.ocr.enabled() || state.storage.is_none() || !readable {
             sqlx::query(&format!(
                 "UPDATE materials SET ocr_status = '{STATUS_FAILED}', ocr_error = $2

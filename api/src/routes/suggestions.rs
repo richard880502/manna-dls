@@ -2,7 +2,6 @@
 
 use std::collections::HashMap;
 
-use axum::body::Bytes;
 use axum::extract::State;
 use axum::Json;
 use serde::Deserialize;
@@ -15,7 +14,7 @@ use crate::audit::scaffold_id;
 use crate::auth::AuthTeacher;
 use crate::checks::{self, RetrievedRef};
 use crate::core_questions::CORE_QUESTIONS;
-use crate::error::{ApiPath, AppError, AppResult};
+use crate::error::{ApiJsonOrDefault, ApiPath, AppResult};
 use crate::preferences::{self, Hardest};
 use crate::prompts;
 use crate::retrieval::{self, Scored};
@@ -95,14 +94,8 @@ pub async fn suggest(
     State(state): State<AppState>,
     teacher: AuthTeacher,
     ApiPath(id): ApiPath<i64>,
-    body: Bytes,
+    ApiJsonOrDefault(req): ApiJsonOrDefault<SuggestRequest>,
 ) -> AppResult<Json<AiResult<PlanSuggestOutput>>> {
-    let req: SuggestRequest = if body.iter().all(u8::is_ascii_whitespace) {
-        SuggestRequest::default()
-    } else {
-        serde_json::from_slice(&body)
-            .map_err(|e| AppError::bad_request(format!("請求內容格式不正確：{e}")))?
-    };
     let lesson = owned_lesson(&state.db, id, teacher.id()).await?;
     let profile = resolved_profile(
         &state.db,

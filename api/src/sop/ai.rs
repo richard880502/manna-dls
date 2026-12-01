@@ -46,6 +46,7 @@ use crate::checks::{self, CheckResult};
 use crate::curriculum::{self, CurriculumItem};
 use crate::error::{AppError, AppResult};
 use crate::prompts::{self, latest_required as prompt};
+use crate::queue::handlers::REF_SOP_JOB;
 use crate::teaching_context::{
     owned_lesson, resolved_profile, track_label, LessonRef, ResolvedProfile,
 };
@@ -272,7 +273,7 @@ const JOB_SELECT: &str = "SELECT j.id, j.lesson_id, j.kind, j.status, j.phase, j
 async fn into_job(state: &AppState, row: JobRow) -> sqlx::Result<Job> {
     let db = &state.db;
     let queue = if row.status == "running" {
-        crate::queue::info_for_ref(state, "sop_job", row.id).await?
+        crate::queue::info_for_ref(state, REF_SOP_JOB, row.id).await?
     } else {
         None
     };
@@ -328,16 +329,16 @@ fn stale_after(state: &AppState) -> f64 {
 }
 
 async fn expire_stale(state: &AppState, lesson_id: i64) -> sqlx::Result<()> {
-    sqlx::query(
+    sqlx::query(&format!(
         "UPDATE lesson_sop_jobs s SET status = 'done', phase = '', finished_at = now(), result = $2
           WHERE s.lesson_id = $1 AND s.status = 'running'
             AND s.created_at < now() - make_interval(secs => $3)
             -- A job that waits in the AI queue (or runs from it) is not stale: the queue's
             -- leases tell whether its server is alive. (Only while the queue is on.)
             AND NOT ($4 AND EXISTS (SELECT 1 FROM ai_jobs j
-                             WHERE j.ref_kind = 'sop_job' AND j.ref_id = s.id
-                               AND j.status IN ('queued', 'running')))",
-    )
+                             WHERE j.ref_kind = '{REF_SOP_JOB}' AND j.ref_id = s.id
+                               AND j.status IN ('queued', 'running')))"
+    ))
     .bind(lesson_id)
     .bind(error_result(MSG_STALE))
     .bind(stale_after(state))
@@ -506,7 +507,7 @@ pub async fn start(state: &AppState, input: JobInput) -> AppResult<i64> {
                     "sop_job_id": job_id, "class_id": input.profile.class.as_ref().map(|c| c.id),
                     "track": input.track,
                 }),
-                ref_kind: "sop_job",
+                ref_kind: REF_SOP_JOB,
                 ref_id: job_id,
             },
             state.config.ai_max_queued_per_teacher,

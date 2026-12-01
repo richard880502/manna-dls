@@ -7,6 +7,7 @@ use super::candidates::{self, Dismissal, Filter};
 use super::{dirty, extract, list, IndexChange, MAX_ACTIVE};
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
+use crate::settings::EnabledSwitch;
 use crate::AppState;
 
 pub async fn get(State(state): State<AppState>, teacher: AuthTeacher) -> AppResult<Json<Value>> {
@@ -197,12 +198,6 @@ pub async fn rebuild(
     Ok(Json(json!({"ok":true})))
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Settings {
-    pub enabled: bool,
-}
-
 pub async fn settings_get(
     State(state): State<AppState>,
     teacher: AuthTeacher,
@@ -217,24 +212,17 @@ pub async fn settings_get(
 pub async fn settings_put(
     State(state): State<AppState>,
     teacher: AuthTeacher,
-    ApiJson(req): ApiJson<Settings>,
+    ApiJson(req): ApiJson<EnabledSwitch>,
 ) -> AppResult<Json<Value>> {
     teacher.require_pi()?;
     let mut tx = state.db.begin().await?;
     let value = json!(req.enabled);
-    let previous = crate::settings::set(
+    crate::settings::set_logged(
         &mut tx,
         crate::settings::TEACHER_MEMORY_ENABLED,
         &value,
         teacher.id(),
-    )
-    .await?;
-    crate::audit::log_usage(
-        &mut *tx,
-        teacher.id(),
-        "setting_changed",
-        json!({
-        "key":crate::settings::TEACHER_MEMORY_ENABLED,"from":previous,"to":value}),
+        json!({}),
     )
     .await?;
     tx.commit().await?;

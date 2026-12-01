@@ -22,8 +22,31 @@ pub mod ocr;
 pub mod store;
 pub mod thumbnail;
 
-/// Pasted text (same bound as before for the lesson SOP).
-pub const MAX_PASTED_CHARS: usize = crate::sop::MAX_MATERIAL_CHARS;
+/// Pasted text, wherever it is pasted (library, lesson SOP, worksheets, prep, objectives).
+pub const MAX_PASTED_CHARS: usize = 50_000;
+pub const MSG_MATERIAL_NOT_FOUND: &str = "找不到這份教材。";
+pub const MSG_NO_TEXT: &str =
+    "這份檔案讀不到文字（可能是掃描檔）。請上傳 DOCX、文字型 PDF，或直接貼上文字。";
+
+/// A text pasted into a request instead of picked from the library.
+#[derive(Debug, Default, serde::Deserialize)]
+pub struct PastedMaterial {
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub source_note: Option<String>,
+}
+
+impl PastedMaterial {
+    /// Text and title within their limits; the title's depends on where it is pasted.
+    pub fn check(&self, max_title: usize) -> crate::error::AppResult<()> {
+        store::check_pasted(&self.text)?;
+        let title = self.title.as_deref().unwrap_or_default();
+        crate::validation::max_chars_400("教材標題", title, max_title)
+    }
+}
 /// Text taken out of an uploaded document. Longer documents are cut here and marked
 /// `text_truncated`; the original file is kept whole.
 pub const MAX_EXTRACTED_CHARS: usize = 300_000;
@@ -298,5 +321,17 @@ mod tests {
         ] {
             assert!(!valid_link(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_pasted_title_is_held_to_the_limit_of_where_it_is_pasted() {
+        let pasted = PastedMaterial {
+            title: Some("題".repeat(201)),
+            text: "Plants need light.".into(),
+            source_note: None,
+        };
+        let err = pasted.check(200).unwrap_err();
+        assert_eq!(err.user_message(), Some("教材標題最多 200 字。"));
+        assert!(pasted.check(MAX_TITLE_CHARS).is_ok());
     }
 }

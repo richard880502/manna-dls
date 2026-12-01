@@ -11,8 +11,7 @@ use crate::materials::browse::{
     self, MaterialCard, MaterialFacets, MaterialQuery, Page, Params, TemplateCard, TemplateFacets,
     TemplateQuery,
 };
-use crate::worksheet::template::extract::stale_after;
-use crate::worksheet::template::store as tpl_store;
+use crate::worksheet::template::extract as tpl_extract;
 use crate::AppState;
 
 pub async fn materials(
@@ -32,12 +31,6 @@ pub async fn templates(
 ) -> AppResult<Json<Page<TemplateCard, TemplateFacets>>> {
     let query = TemplateQuery::teacher(&Params(pairs), teacher.id())?;
     // An extraction that died with the server shows as failed, not as extracting forever.
-    tpl_store::expire_stale(
-        &state.db,
-        teacher.id(),
-        stale_after(&state),
-        state.config.ai_queue_enabled,
-    )
-    .await?;
+    tpl_extract::expire_stale(&state, teacher.id()).await?;
     Ok(Json(browse::templates(&state.db, &query).await?))
 }

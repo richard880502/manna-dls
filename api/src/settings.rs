@@ -11,18 +11,32 @@ pub const COMMUNITY_ENABLED: &str = "community_enabled";
 /// environment's `AI_*` values apply.
 pub const AI_TEXT_MODEL: &str = "ai_text_model";
 
-pub async fn teacher_memory_enabled(db: &PgPool) -> sqlx::Result<bool> {
-    Ok(get(db, TEACHER_MEMORY_ENABLED)
+/// A boolean switch; `default` applies while it is unset or not a boolean.
+async fn flag(db: &PgPool, key: &str, default: bool) -> sqlx::Result<bool> {
+    Ok(get(db, key)
         .await?
         .and_then(|v| v.as_bool())
-        .unwrap_or(false))
+        .unwrap_or(default))
+}
+
+pub async fn teacher_memory_enabled(db: &PgPool) -> sqlx::Result<bool> {
+    flag(db, TEACHER_MEMORY_ENABLED, false).await
 }
 
 pub async fn community_enabled(db: &PgPool) -> sqlx::Result<bool> {
-    Ok(get(db, COMMUNITY_ENABLED)
-        .await?
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false))
+    flag(db, COMMUNITY_ENABLED, false).await
+}
+
+/// D1: whether teachers may choose among the four prep routes (default true).
+pub async fn route_choice_enabled(db: &PgPool) -> sqlx::Result<bool> {
+    flag(db, ROUTE_CHOICE_ENABLED, true).await
+}
+
+/// Body of a PUT that flips one switch.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EnabledSwitch {
+    pub enabled: bool,
 }
 
 async fn get(db: &PgPool, key: &str) -> sqlx::Result<Option<Value>> {
@@ -65,14 +79,6 @@ pub async fn delete(
         .await
 }
 
-/// D1: whether teachers may choose among the four prep routes (default true).
-pub async fn route_choice_enabled(db: &PgPool) -> sqlx::Result<bool> {
-    Ok(get(db, ROUTE_CHOICE_ENABLED)
-        .await?
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true))
-}
-
 /// Upserts a setting and returns the previous value (None when it was unset).
 pub async fn set(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -95,5 +101,25 @@ pub async fn set(
     .bind(updated_by)
     .execute(&mut **tx)
     .await?;
+    Ok(previous)
+}
+
+/// [`set`], and a `setting_changed` row in `usage_logs` (`key`, `from`, `to`, and the fields of
+/// `extra`) only when the value actually changed. Returns the previous value.
+pub async fn set_logged(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    key: &str,
+    value: &Value,
+    teacher_id: i64,
+    extra: Value,
+) -> sqlx::Result<Option<Value>> {
+    let previous = set(tx, key, value, teacher_id).await?;
+    if previous.as_ref() != Some(value) {
+        let mut payload = serde_json::json!({ "key": key, "from": previous, "to": value });
+        if let (Some(payload), Value::Object(extra)) = (payload.as_object_mut(), extra) {
+            payload.extend(extra);
+        }
+        crate::audit::log_usage(&mut **tx, teacher_id, "setting_changed", payload).await?;
+    }
     Ok(previous)
 }

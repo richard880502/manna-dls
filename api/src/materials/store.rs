@@ -18,7 +18,8 @@ use super::extract::{self, Extracted, TextStatus};
 use super::ocr::{self, MaterialOcr};
 use super::{
     allowed_extensions_label, clean_filename, content_matches, file_type_for_name, Kind,
-    MAX_PASTED_CHARS, TEACHER_MAX_MATERIALS, TEACHER_QUOTA_BYTES,
+    MAX_PASTED_CHARS, MSG_MATERIAL_NOT_FOUND, MSG_NO_TEXT, TEACHER_MAX_MATERIALS,
+    TEACHER_QUOTA_BYTES,
 };
 use crate::audit::log_usage;
 use crate::auth::{sha256_hex, AuthTeacher, Capability};
@@ -28,6 +29,7 @@ use crate::sop::{
     word_count, Paragraph, SopContent, DELETED_MATERIAL_MARK,
 };
 use crate::validation::max_chars_400;
+use crate::worksheet::material::MSG_BAD_SELECTION;
 use crate::AppState;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -162,6 +164,11 @@ pub struct MaterialDetail {
 }
 
 impl MaterialRow {
+    /// Text has been extracted and split into paragraphs.
+    pub fn has_paragraphs(&self) -> bool {
+        self.text_status == "ready" && !self.paragraphs.0.is_empty()
+    }
+
     /// Whether the text looks like a worksheet: the stored value, or computed now for a row
     /// written before it was stored.
     pub fn looks_like_worksheet(&self) -> bool {
@@ -251,6 +258,39 @@ pub async fn readable(db: &PgPool, id: i64, teacher_id: i64) -> AppResult<Materi
     .fetch_optional(db)
     .await?
     .ok_or_else(|| AppError::not_found(MSG_NOT_FOUND))
+}
+
+/// [`readable`] for a request that names the material: a missing one is the 400 a teacher can
+/// act on; a database error stays a 500.
+pub async fn readable_or_400(db: &PgPool, id: i64, teacher_id: i64) -> AppResult<MaterialRow> {
+    match readable(db, id, teacher_id).await {
+        Err(AppError::NotFound(_)) => Err(AppError::bad_request(MSG_MATERIAL_NOT_FOUND)),
+        other => other,
+    }
+}
+
+/// A readable material that is not being read by OCR and has text to work with (409 / 400).
+pub async fn usable_text(db: &PgPool, id: i64, teacher_id: i64) -> AppResult<MaterialRow> {
+    let row = readable_or_400(db, id, teacher_id).await?;
+    ocr::check_idle(&row)?;
+    if !row.has_paragraphs() {
+        return Err(AppError::bad_request(MSG_NO_TEXT));
+    }
+    Ok(row)
+}
+
+/// How many of `ids` are paragraphs of the material; 400 unless all of them are.
+pub fn check_selection(row: &MaterialRow, ids: &[String]) -> AppResult<usize> {
+    let known = row
+        .paragraphs
+        .0
+        .iter()
+        .filter(|p| ids.contains(&p.id))
+        .count();
+    if known != ids.len() {
+        return Err(AppError::bad_request(MSG_BAD_SELECTION));
+    }
+    Ok(known)
 }
 
 /// A material the teacher may change or delete: her own personal one, or a platform one when

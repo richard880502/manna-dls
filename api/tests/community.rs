@@ -282,6 +282,21 @@ async fn with_the_switch_off_every_endpoint_refuses_and_nothing_is_written() {
 }
 
 #[tokio::test]
+async fn putting_the_same_value_again_logs_no_second_change() {
+    let app = test_app!();
+    switch(&app, true).await;
+    switch(&app, true).await;
+    let logged: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM usage_logs WHERE event = 'setting_changed'
+          AND payload ->> 'key' = 'community_enabled'",
+    )
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(logged, 1);
+}
+
+#[tokio::test]
 async fn switching_off_hides_what_was_shared_and_on_again_brings_it_back() {
     let app = test_app!();
     switch(&app, true).await;

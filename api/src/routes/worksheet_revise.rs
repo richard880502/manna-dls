@@ -12,6 +12,7 @@ use crate::application::worksheets::WorksheetService;
 use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, AppError, AppResult};
+use crate::queue::handlers::REF_WORKSHEET_PROPOSAL;
 use crate::routes::worksheets::{state_of, WorksheetState};
 use crate::validation::max_chars_400;
 use crate::worksheet::ai::revise::{self as block_revise, ReviseRequest};
@@ -222,7 +223,7 @@ pub async fn revise_block(
 async fn with_queue(state: &AppState, proposal: &mut Proposal) -> AppResult<()> {
     if proposal.status == rv::STATUS_RUNNING {
         proposal.queue =
-            crate::queue::info_for_ref(state, "worksheet_proposal", proposal.id).await?;
+            crate::queue::info_for_ref(state, REF_WORKSHEET_PROPOSAL, proposal.id).await?;
     }
     Ok(())
 }
@@ -234,13 +235,7 @@ pub async fn list_proposals(
 ) -> AppResult<Json<Vec<Proposal>>> {
     let db = &state.db;
     store::owned(db, id, teacher.id()).await?;
-    rv::expire_stale(
-        db,
-        id,
-        block_revise::stale_after(&state),
-        state.config.ai_queue_enabled,
-    )
-    .await?;
+    crate::worksheet::ai::revise::expire_stale(&state, id).await?;
     let mut proposals = rv::open(db, id).await?;
     for p in &mut proposals {
         with_queue(&state, p).await?;
@@ -255,13 +250,7 @@ pub async fn get_proposal(
 ) -> AppResult<Json<Proposal>> {
     let db = &state.db;
     store::owned(db, id, teacher.id()).await?;
-    rv::expire_stale(
-        db,
-        id,
-        block_revise::stale_after(&state),
-        state.config.ai_queue_enabled,
-    )
-    .await?;
+    crate::worksheet::ai::revise::expire_stale(&state, id).await?;
     let mut proposal = rv::get(db, id, proposal_id).await?;
     with_queue(&state, &mut proposal).await?;
     Ok(Json(proposal))

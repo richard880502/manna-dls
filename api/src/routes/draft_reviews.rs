@@ -11,10 +11,11 @@ use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
 use crate::materials::store as materials;
+use crate::materials::PastedMaterial;
 use crate::prep::draft_blocks::{self, Piece};
 use crate::prep::draft_check::{self, DraftBlock, Judgement, MAX_DRAFT_CHARS};
 use crate::prep::selfcheck::{self, Rating};
-use crate::queue::handlers::KIND_DRAFT_REVIEW_CHECK;
+use crate::queue::handlers::{KIND_DRAFT_REVIEW_CHECK, REF_DRAFT_REVIEW_CHECK};
 use crate::teaching_context::owned_unit;
 use crate::worksheet::{self, Block, Brief, Content, Material, Origin};
 use crate::AppState;
@@ -67,20 +68,13 @@ pub(super) async fn list(
 }
 
 #[derive(Deserialize)]
-pub(super) struct Pasted {
-    #[serde(default)]
-    title: String,
-    text: String,
-}
-
-#[derive(Deserialize)]
 pub(super) struct Create {
     unit_id: Option<i64>,
     material_id: Option<i64>,
-    material: Option<Pasted>,
+    material: Option<PastedMaterial>,
     paragraph_ids: Option<Vec<String>>,
     source_material_id: Option<i64>,
-    draft: Option<Pasted>,
+    draft: Option<PastedMaterial>,
 }
 
 #[derive(Serialize)]
@@ -201,9 +195,9 @@ pub(super) async fn create(
             }
         }
         (None, Some(pasted)) => {
-            materials::check_meta(&pasted.title, "")?;
-            materials::check_pasted(&pasted.text)?;
-            Material::pasted(None, 0, &pasted.title, &pasted.text, "")
+            pasted.check(crate::materials::MAX_TITLE_CHARS)?;
+            let title = pasted.title.as_deref().unwrap_or_default();
+            Material::pasted(None, 0, title, &pasted.text, "")
         }
         _ => return Err(AppError::bad_request("請附上一份本課的課文。")),
     };
@@ -236,10 +230,9 @@ pub(super) async fn create(
             (row.title, blocks)
         }
         (None, Some(pasted)) => {
-            let title = if pasted.title.trim().is_empty() {
-                "學習單初稿".to_string()
-            } else {
-                pasted.title.trim().to_string()
+            let title = match pasted.title.as_deref().map(str::trim) {
+                Some(t) if !t.is_empty() => t.to_string(),
+                _ => "學習單初稿".to_string(),
             };
             (title, pasted_blocks(&pasted.text))
         }
@@ -555,7 +548,7 @@ pub(super) async fn start_check(
                 teacher_id: teacher.id(),
                 priority: 1,
                 params: json!({ "check_id": check_id }),
-                ref_kind: KIND_DRAFT_REVIEW_CHECK,
+                ref_kind: REF_DRAFT_REVIEW_CHECK,
                 ref_id: check_id,
             },
             state.config.ai_max_queued_per_teacher,

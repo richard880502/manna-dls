@@ -476,17 +476,12 @@ pub async fn put(
     state.ai.clear_quota_cooldown();
     let value = candidate.to_json();
     let mut tx = state.db.begin().await?;
-    let previous = settings::set(&mut tx, settings::AI_TEXT_MODEL, &value, teacher.id()).await?;
-    log_usage(
-        &mut *tx,
+    settings::set_logged(
+        &mut tx,
+        settings::AI_TEXT_MODEL,
+        &value,
         teacher.id(),
-        "setting_changed",
-        json!({
-            "key": settings::AI_TEXT_MODEL,
-            "from": previous,
-            "to": value,
-            "test_latency_ms": latency_ms,
-        }),
+        json!({ "test_latency_ms": latency_ms }),
     )
     .await?;
     tx.commit().await?;

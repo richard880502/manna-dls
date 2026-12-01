@@ -4,9 +4,9 @@
 //! else's id is a 404.
 
 use axum::extract::{Multipart, State};
-use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
+use axum::http::header::CONTENT_TYPE;
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -14,8 +14,8 @@ use serde_json::json;
 use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
-use crate::materials::ocr;
 use crate::materials::store::{self as material_store, MaterialRow};
+use crate::materials::{ocr, PastedMaterial, MSG_NO_TEXT};
 use crate::memory;
 use crate::prep::images as prep_images;
 use crate::prep::kit::{self, KitWorksheet};
@@ -28,6 +28,8 @@ use crate::prep::{
     KIND_WORKSHEET, MAX_REQUEST_CHARS, MAX_TITLE_CHARS, MAX_TOPIC_CHARS, STATUS_DONE,
     STATUS_RUNNING,
 };
+use crate::routes::http::{download, sandboxed};
+use crate::routes::upload::{single_file, upload_slot};
 use crate::serde_support::double_option;
 use crate::teaching_context::owned_class;
 use crate::text::clip_chars;
@@ -35,11 +37,10 @@ use crate::validation::max_chars_400;
 use crate::worksheet::ai as ws_ai;
 use crate::worksheet::bloom::Output;
 use crate::worksheet::export;
+use crate::worksheet::material::MSG_BAD_SELECTION;
 use crate::worksheet::safe_filename;
 use crate::worksheet::store as ws_store;
-use crate::worksheet::template::extract::{
-    self as tpl_extract, MSG_MATERIAL_NOT_FOUND, MSG_NO_TEXT,
-};
+use crate::worksheet::template::extract as tpl_extract;
 use crate::worksheet::template::store as tpl_store;
 use crate::worksheet::thumbnail as ws_thumbnail;
 use crate::AppState;
@@ -105,14 +106,6 @@ fn request_or_label(kind: &str, request: String) -> String {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
-pub struct PastedMaterial {
-    #[serde(default)]
-    pub title: Option<String>,
-    #[serde(default)]
-    pub text: String,
-}
-
 #[derive(Debug, Deserialize)]
 pub struct CreateSession {
     pub kind: String,
@@ -161,17 +154,6 @@ fn checked_options(options: Option<SessionOptions>) -> AppResult<SessionOptions>
 
 /// A library material the session can work with: the teacher's own or a platform one, with
 /// extracted text.
-async fn usable_material(db: &sqlx::PgPool, teacher_id: i64, id: i64) -> AppResult<(i64, String)> {
-    let row = material_store::readable(db, id, teacher_id)
-        .await
-        .map_err(|_| AppError::bad_request(MSG_MATERIAL_NOT_FOUND))?;
-    ocr::check_idle(&row)?;
-    if row.text_status != "ready" || row.paragraphs.0.is_empty() {
-        return Err(AppError::bad_request(MSG_NO_TEXT));
-    }
-    Ok((row.id, row.title))
-}
-
 /// A worksheet sample (照我的學習單做) and whether its OCR is still running: such a sample is
 /// waited for (docs/API.md「Phase 2.10」); any other follows the rules of
 /// `POST /api/worksheet-templates` (400 otherwise).
@@ -181,9 +163,7 @@ async fn sample_source(
     id: i64,
 ) -> AppResult<(MaterialRow, bool)> {
     // The teacher's own sample or a platform one (學習單範本).
-    let row = material_store::readable(db, id, teacher_id)
-        .await
-        .map_err(|_| AppError::bad_request(MSG_MATERIAL_NOT_FOUND))?;
+    let row = material_store::readable_or_400(db, id, teacher_id).await?;
     if ocr::is_open(&row.ocr_status) {
         return Ok((row, true));
     }
@@ -322,43 +302,31 @@ pub async fn create(
         None => None,
     };
     // A library material wins over pasted text (which is then not stored), as for worksheets.
-    let material: Option<(i64, String)> = match (req.material_id, pasted) {
-        (Some(id), _) => Some(usable_material(db, teacher.id(), id).await?),
+    let material: Option<MaterialRow> = match (req.material_id, pasted) {
+        (Some(id), _) => Some(material_store::usable_text(db, id, teacher.id()).await?),
         (None, Some(p)) => {
             let title = p.title.as_deref().unwrap_or_default().trim();
             let row = material_store::create_text(db, teacher.id(), title, "", &p.text).await?;
-            if row.text_status != "ready" || row.paragraphs.0.is_empty() {
+            if !row.has_paragraphs() {
                 return Err(AppError::bad_request(MSG_NO_TEXT));
             }
-            Some((row.id, row.title))
+            Some(row)
         }
         (None, None) => None,
     };
     // 只選要用的段落 needs a library material whose paragraphs have these ids.
     if !options.paragraph_ids.is_empty() {
-        let known = match &material {
-            Some((id, _)) => {
-                let row = material_store::readable(db, *id, teacher.id())
-                    .await
-                    .map_err(|_| AppError::bad_request(MSG_MATERIAL_NOT_FOUND))?;
-                row.paragraphs
-                    .0
-                    .iter()
-                    .filter(|p| options.paragraph_ids.contains(&p.id))
-                    .count()
-            }
-            None => 0,
+        match &material {
+            Some(row) => material_store::check_selection(row, &options.paragraph_ids)?,
+            None => return Err(AppError::bad_request(MSG_BAD_SELECTION)),
         };
-        if known != options.paragraph_ids.len() {
-            return Err(AppError::bad_request(
-                crate::worksheet::material::MSG_BAD_SELECTION,
-            ));
-        }
     }
     let typed = !request.is_empty();
     let request = request_or_label(kind, request);
     let title = match (&material, &topic) {
-        (Some((_, t)), _) if !t.trim().is_empty() => clip_chars(t.trim(), MAX_TITLE_CHARS - 1),
+        (Some(m), _) if !m.title.trim().is_empty() => {
+            clip_chars(m.title.trim(), MAX_TITLE_CHARS - 1)
+        }
         (_, Some(t)) => clip_chars(t, MAX_TITLE_CHARS - 1),
         _ => clip_chars(&request, AUTO_TITLE_CHARS),
     };
@@ -368,13 +336,7 @@ pub async fn create(
     // that is extracted once the OCR is done; the turn waits for it as for any extraction.
     let (template_id, extraction) = match sample {
         Some((m, after_ocr)) => {
-            tpl_store::expire_stale(
-                db,
-                teacher.id(),
-                tpl_extract::stale_after(&state),
-                state.config.ai_queue_enabled,
-            )
-            .await?;
+            tpl_extract::expire_stale(&state, teacher.id()).await?;
             let reusable = if after_ocr {
                 tpl_store::extracting_for_material(db, teacher.id(), m.id).await?
             } else {
@@ -399,7 +361,7 @@ pub async fn create(
             store::NewSession {
                 teacher_id: teacher.id(),
                 title: &title,
-                material_id: material.as_ref().map(|(id, _)| *id),
+                material_id: material.as_ref().map(|m| m.id),
                 topic: topic.as_deref(),
                 class_id: req.class_id,
                 template_id,
@@ -464,13 +426,7 @@ async fn template_to_retry(
     let Some(template_id) = session.template_id else {
         return Ok(None);
     };
-    tpl_store::expire_stale(
-        db,
-        teacher_id,
-        tpl_extract::stale_after(state),
-        state.config.ai_queue_enabled,
-    )
-    .await?;
+    tpl_extract::expire_stale(state, teacher_id).await?;
     let Some(t) = tpl_store::find(db, template_id, teacher_id).await? else {
         return Ok(None);
     };
@@ -578,21 +534,9 @@ pub async fn put_material_selection(
     )
     .map_err(AppError::bad_request)?
     .unwrap_or_default();
-    let material = material_store::readable(db, material_id, teacher.id())
-        .await
-        .map_err(|_| AppError::bad_request(MSG_MATERIAL_NOT_FOUND))?;
+    let material = material_store::readable_or_400(db, material_id, teacher.id()).await?;
     let total = material.paragraphs.0.len();
-    let known = material
-        .paragraphs
-        .0
-        .iter()
-        .filter(|p| ids.contains(&p.id))
-        .count();
-    if known != ids.len() {
-        return Err(AppError::bad_request(
-            crate::worksheet::material::MSG_BAD_SELECTION,
-        ));
-    }
+    let known = material_store::check_selection(&material, &ids)?;
     let mut options = row.options.0.clone();
     options.paragraph_ids = ids;
     store::update(db, id, None, None, None, Some(&options)).await?;
@@ -643,43 +587,23 @@ pub async fn upload_image(
 ) -> AppResult<(StatusCode, Json<prep_images::PrepImage>)> {
     store::owned(&state.db, id, teacher.id()).await?;
     state.storage()?;
-    // Uploads are buffered: only a few at a time.
-    let _slot = state
-        .upload_slots
-        .clone()
-        .acquire_owned()
-        .await
-        .map_err(|e| AppError::Internal(anyhow::anyhow!("upload slots closed: {e}")))?;
-    let bad_form = |e: axum::extract::multipart::MultipartError| {
-        AppError::bad_request(format!("上傳的內容讀不出來：{}", e.body_text()))
-    };
-    let mut file: Option<(String, bytes::BytesMut)> = None;
-    while let Some(mut field) = form.next_field().await.map_err(bad_form)? {
-        if field.name() != Some("file") {
-            continue;
-        }
-        let filename = field.file_name().unwrap_or_default().to_string();
-        // The type is checked before the body is read.
-        if !matches!(
-            crate::materials::file_type_for_name(&filename).map(|t| t.ext),
-            Some("png" | "jpg" | "webp")
-        ) {
-            return Err(AppError::bad_request(prep_images::MSG_TYPE));
-        }
-        let mut data = bytes::BytesMut::new();
-        while let Some(chunk) = field.chunk().await.map_err(bad_form)? {
-            if (data.len() + chunk.len()) as u64 > prep_images::MAX_BYTES {
-                return Err(AppError::bad_request(prep_images::MSG_TOO_BIG));
+    let _slot = upload_slot(&state).await?;
+    // The type is checked before the body is read.
+    let file = single_file(
+        &mut form,
+        |name| match crate::materials::file_type_for_name(name).map(|t| t.ext) {
+            Some("png" | "jpg" | "webp") => {
+                Ok((prep_images::MAX_BYTES, prep_images::MSG_TOO_BIG.to_string()))
             }
-            data.extend_from_slice(&chunk);
-        }
-        file = Some((filename, data));
-    }
+            _ => Err(AppError::bad_request(prep_images::MSG_TYPE)),
+        },
+    )
+    .await?;
     let Some((filename, data)) = file else {
         return Err(AppError::bad_request("請選擇要附上的圖片。"));
     };
     let original = data.len();
-    let image = prep_images::upload(&state, teacher.id(), id, &filename, data.freeze()).await?;
+    let image = prep_images::upload(&state, teacher.id(), id, &filename, data).await?;
     log_usage(
         &state.db,
         teacher.id(),
@@ -700,17 +624,11 @@ pub async fn image_file(
     store::owned(&state.db, id, teacher.id()).await?;
     let row = prep_images::find(&state.db, id, image_id).await?;
     let bytes = prep_images::bytes_of(&state, &row.storage_key).await?;
-    Response::builder()
-        .status(StatusCode::OK)
+    sandboxed(Response::builder().status(StatusCode::OK))
         .header(axum::http::header::CACHE_CONTROL, "private, max-age=3600")
         .header(axum::http::header::VARY, "Authorization")
         .header(CONTENT_TYPE, prep_images::MIME)
         .header(axum::http::header::CONTENT_LENGTH, bytes.len())
-        .header(axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff")
-        .header(
-            axum::http::header::CONTENT_SECURITY_POLICY,
-            "default-src 'none'; sandbox",
-        )
         .body(axum::body::Body::from(bytes))
         .map_err(|e| AppError::Internal(e.into()))
 }
@@ -975,7 +893,7 @@ pub async fn kit(
         }),
     )
     .await?;
-    Ok(docx_download(&name, made))
+    Ok(download(&name, export::DOCX_TYPE, made))
 }
 
 /// `GET /api/prep-sessions/:id/turns/:turn_id/activity?format=docx`: a 課堂活動 as one DOCX, the
@@ -1011,7 +929,7 @@ pub async fn activity(
         json!({ "session_id": id, "turn_id": turn_id, "bytes": made.len() }),
     )
     .await?;
-    Ok(docx_download(&name, made))
+    Ok(download(&name, export::DOCX_TYPE, made))
 }
 
 /// The session and the turn a download asks for, the session brought up to date first: 404 for
@@ -1030,18 +948,6 @@ async fn export_turn(
     store::refresh(state, id).await?;
     let turn = store::turn_of(&state.db, id, turn_id).await?;
     Ok((session, turn))
-}
-
-/// A DOCX as a download named `name`.
-fn docx_download(name: &str, made: Vec<u8>) -> Response {
-    (
-        [
-            (CONTENT_TYPE, export::DOCX_TYPE.to_string()),
-            (CONTENT_DISPOSITION, export::content_disposition(name)),
-        ],
-        made,
-    )
-        .into_response()
 }
 
 // ---------------------------------------------------------------- SIOP 自我檢核

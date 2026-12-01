@@ -15,8 +15,9 @@ use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, AppError, AppResult};
 use crate::materials::catalog::{self, SAMPLE_CATEGORIES};
 use crate::materials::store as material_store;
+use crate::queue::handlers::REF_WORKSHEET_TEMPLATE;
 use crate::validation::max_chars_400;
-use crate::worksheet::template::extract::{self, stale_after};
+use crate::worksheet::template::extract;
 use crate::worksheet::template::store::{
     self, Detail, Summary, TemplateRow, STATUS_EXTRACTING, STATUS_FAILED, STATUS_READY,
 };
@@ -32,13 +33,7 @@ pub async fn list(
     State(state): State<AppState>,
     teacher: AuthTeacher,
 ) -> AppResult<Json<TemplateList>> {
-    store::expire_stale(
-        &state.db,
-        teacher.id(),
-        stale_after(&state),
-        state.config.ai_queue_enabled,
-    )
-    .await?;
+    extract::expire_stale(&state, teacher.id()).await?;
     Ok(Json(TemplateList {
         templates: store::list(&state.db, teacher.id()).await?,
     }))
@@ -131,17 +126,11 @@ pub async fn get(
     teacher: AuthTeacher,
     ApiPath(id): ApiPath<i64>,
 ) -> AppResult<Json<Detail>> {
-    store::expire_stale(
-        &state.db,
-        teacher.id(),
-        stale_after(&state),
-        state.config.ai_queue_enabled,
-    )
-    .await?;
+    extract::expire_stale(&state, teacher.id()).await?;
     store::readable(&state.db, id, teacher.id()).await?;
     let mut detail = store::detail(&state.db, id).await?;
     if detail.summary.status == STATUS_EXTRACTING {
-        detail.queue = crate::queue::info_for_ref(&state, "worksheet_template", id).await?;
+        detail.queue = crate::queue::info_for_ref(&state, REF_WORKSHEET_TEMPLATE, id).await?;
     }
     Ok(Json(detail))
 }
@@ -166,13 +155,7 @@ pub async fn save(
     ApiJson(req): ApiJson<SaveTemplate>,
 ) -> AppResult<Json<Detail>> {
     let db = &state.db;
-    store::expire_stale(
-        db,
-        teacher.id(),
-        stale_after(&state),
-        state.config.ai_queue_enabled,
-    )
-    .await?;
+    extract::expire_stale(&state, teacher.id()).await?;
     let row = store::writable(db, id, &teacher).await?;
     let category = req
         .category
@@ -235,13 +218,7 @@ pub async fn retry(
     ApiPath(id): ApiPath<i64>,
 ) -> AppResult<(StatusCode, Json<Detail>)> {
     let db = &state.db;
-    store::expire_stale(
-        db,
-        teacher.id(),
-        stale_after(&state),
-        state.config.ai_queue_enabled,
-    )
-    .await?;
+    extract::expire_stale(&state, teacher.id()).await?;
     let row = store::writable(db, id, &teacher).await?;
     let (row, text) = begin_retry(&state, &row).await?;
     // Read the answer before the job starts: a fast extraction could otherwise finish first.
@@ -345,13 +322,7 @@ pub async fn copy(
     ApiPath(id): ApiPath<i64>,
 ) -> AppResult<(StatusCode, Json<Detail>)> {
     let db = &state.db;
-    store::expire_stale(
-        db,
-        teacher.id(),
-        stale_after(&state),
-        state.config.ai_queue_enabled,
-    )
-    .await?;
+    extract::expire_stale(&state, teacher.id()).await?;
     let source = store::readable(db, id, teacher.id()).await?;
     let content = match store::latest_version(db, id).await? {
         Some((_, content)) if source.status == STATUS_READY => content,

@@ -86,7 +86,7 @@ pub async fn list_accounts(
     State(state): State<AppState>,
     teacher: AuthTeacher,
 ) -> AppResult<Json<Vec<Account>>> {
-    teacher.require(Capability::Administer)?;
+    teacher.require_pi()?;
     let rows = sqlx::query_as(&format!(
         "SELECT {ACCOUNT_COLUMNS} FROM teachers
           WHERE deleted_at IS NULL ORDER BY created_at, id"
@@ -137,7 +137,7 @@ pub async fn update_account_role(
     ApiPath(id): ApiPath<i64>,
     ApiJson(req): ApiJson<RoleChangeRequest>,
 ) -> AppResult<Json<Account>> {
-    teacher.require(Capability::Administer)?;
+    teacher.require_pi()?;
     if !auth::valid_role(&req.role) {
         return Err(AppError::bad_request("角色不正確。"));
     }
@@ -226,22 +226,14 @@ pub async fn put_settings(
     teacher.require_pi()?;
     let value = json!(req.route_choice_enabled);
     let mut tx = state.db.begin().await?;
-    let previous = settings::set(
+    settings::set_logged(
         &mut tx,
         settings::ROUTE_CHOICE_ENABLED,
         &value,
         teacher.id(),
+        json!({}),
     )
     .await?;
-    if previous.as_ref() != Some(&value) {
-        log_usage(
-            &mut *tx,
-            teacher.id(),
-            "setting_changed",
-            json!({ "key": settings::ROUTE_CHOICE_ENABLED, "from": previous, "to": value }),
-        )
-        .await?;
-    }
     tx.commit().await?;
     Ok(Json(
         json!({ "route_choice_enabled": req.route_choice_enabled }),

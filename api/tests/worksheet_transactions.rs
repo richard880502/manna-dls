@@ -3,9 +3,10 @@
 mod common;
 
 use manna_api::application::worksheets::{
-    synchronization as sync, CreateOverrides, CreateWorksheet, PastedMaterial, WorksheetService,
+    synchronization as sync, CreateOverrides, CreateWorksheet, WorksheetService,
 };
 use manna_api::error::AppError;
+use manna_api::materials::PastedMaterial;
 use manna_api::worksheet::{store, Content};
 use serde_json::{json, Value};
 use sqlx::postgres::PgPoolOptions;

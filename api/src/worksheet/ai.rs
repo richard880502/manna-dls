@@ -43,6 +43,7 @@ use crate::error::{AppError, AppResult};
 use crate::materials::detect;
 use crate::objectives::LABEL_COMBINED;
 use crate::progress::{self, Progress, Sink, Step, Stored, Tracker};
+use crate::queue::handlers::REF_WORKSHEET;
 use crate::teaching_context::track_label;
 use crate::text::{clip_chars, labels_or, lines_or, nos_label, or_blank};
 use crate::vocabulary;
@@ -170,15 +171,15 @@ pub struct Job {
 /// judged alone, so one query serves any number of worksheets).
 async fn expire_stale(state: &AppState, worksheet_ids: &[i64]) -> sqlx::Result<()> {
     let stale_after = (state.ai.longest_timeout_secs() * 8 + 60) as f64;
-    sqlx::query(
+    sqlx::query(&format!(
         "UPDATE worksheet_jobs w
             SET status = 'done', outcome = 'error', message = $2, finished_at = now()
           WHERE w.worksheet_id = ANY($1) AND w.status <> 'done'
             AND w.created_at < now() - make_interval(secs => $3)
             AND NOT ($4 AND EXISTS (SELECT 1 FROM ai_jobs j
-                             WHERE j.ref_kind = 'worksheet' AND j.ref_id = w.worksheet_id
-                               AND j.status IN ('queued', 'running')))",
-    )
+                             WHERE j.ref_kind = '{REF_WORKSHEET}' AND j.ref_id = w.worksheet_id
+                               AND j.status IN ('queued', 'running')))"
+    ))
     .bind(worksheet_ids)
     .bind(MSG_STALE)
     .bind(stale_after)
@@ -398,7 +399,7 @@ pub async fn progress(
         .await?
         .and_then(|(steps, open)| Progress::of(steps, open));
     if let Some(p) = progress.as_mut().filter(|_| running) {
-        p.queue = crate::queue::info_for_ref(state, "worksheet", worksheet_id).await?;
+        p.queue = crate::queue::info_for_ref(state, REF_WORKSHEET, worksheet_id).await?;
     }
     Ok(progress)
 }
@@ -454,7 +455,7 @@ async fn open_run(
                 teacher_id,
                 priority: q.priority,
                 params: json!({ "worksheet_id": worksheet_id, "run_no": run_no, "track": q.track }),
-                ref_kind: "worksheet",
+                ref_kind: REF_WORKSHEET,
                 ref_id: worksheet_id,
             },
             q.max_queued,

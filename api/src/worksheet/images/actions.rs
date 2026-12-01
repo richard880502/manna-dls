@@ -467,15 +467,9 @@ pub fn add_slots(content: &mut Content, actions: &[PictureAction], tag: &str) ->
 }
 
 fn reason(e: &AppError) -> String {
-    match e {
-        AppError::BadRequest(m)
-        | AppError::NotFound(m)
-        | AppError::Conflict(m)
-        | AppError::Forbidden(m)
-        | AppError::Unauthorized(m)
-        | AppError::Unavailable(m) => m.clone(),
-        AppError::Internal(_) => "圖片這一步發生錯誤，沒有處理。".to_string(),
-    }
+    e.user_message()
+        .unwrap_or("圖片這一步發生錯誤，沒有處理。")
+        .to_string()
 }
 
 fn skipped(a: &PictureAction, message: impl Into<String>) -> PictureOutcome {

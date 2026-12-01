@@ -1315,3 +1315,44 @@ async fn objectives_unlinked_and_single_type_outputs() {
         "約三分之一讀長句會卡住"
     );
 }
+
+#[tokio::test]
+async fn the_step_segment_starts_jobs_and_leaves_the_fixed_sop_routes_alone() {
+    let app = test_app!();
+    let t = app.teacher("T-SOP-01", "general").await;
+    let id = lesson(&app, &t).await;
+    let sop = format!("/api/lessons/{id}/sop");
+
+    let (s, v) = app
+        .post(&format!("{sop}/no-such-step"), Some(&t), json!({}))
+        .await;
+    assert_eq!(
+        (s, err_code(&v)),
+        (StatusCode::NOT_FOUND, "not_found"),
+        "{v}"
+    );
+    for step in [
+        "analysis",
+        "objectives",
+        "goals",
+        "tasks",
+        "warmup",
+        "exit-ticket",
+    ] {
+        let (s, v) = app
+            .post(&format!("{sop}/{step}"), Some(&t), json!({}))
+            .await;
+        assert_ne!(err_code(&v), "not_found", "{step}: {s} {v}");
+    }
+    // The fixed routes next to `{step}` still win.
+    let (s, v) = app.get(&format!("{sop}/versions"), Some(&t)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, v) = app
+        .post(&format!("{sop}/text-english"), Some(&t), json!({}))
+        .await;
+    assert_eq!(
+        (s, err_code(&v)),
+        (StatusCode::BAD_REQUEST, "bad_request"),
+        "{v}"
+    );
+}

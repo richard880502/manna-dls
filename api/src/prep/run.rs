@@ -40,6 +40,7 @@ use crate::error::{AppError, AppResult};
 use crate::materials::store as material_store;
 use crate::progress::{self, Sink, Step, Tracker};
 use crate::prompts;
+use crate::queue::handlers::REF_PREP_TURN;
 use crate::retrieval::{self, CurriculumFilter, KbItem};
 use crate::sop::store as sop_store;
 use crate::teaching_context::resolved_profile;
@@ -186,7 +187,7 @@ async fn enqueue_kit_plan(
                 "turn_id": input.turn.id, "track": input.track,
                 "worksheet_error": worksheet_error,
             }),
-            ref_kind: "prep_turn",
+            ref_kind: REF_PREP_TURN,
             ref_id: input.turn.id,
         },
         state.config.ai_max_queued_per_teacher,
@@ -278,15 +279,7 @@ fn worksheet_failure(input: &TurnInput, e: &AppError) -> String {
 }
 
 pub(super) fn teacher_message(e: &AppError) -> String {
-    match e {
-        AppError::BadRequest(m)
-        | AppError::NotFound(m)
-        | AppError::Conflict(m)
-        | AppError::Forbidden(m)
-        | AppError::Unauthorized(m)
-        | AppError::Unavailable(m) => m.clone(),
-        AppError::Internal(_) => MSG_INTERNAL.to_string(),
-    }
+    e.user_message().unwrap_or(MSG_INTERNAL).to_string()
 }
 
 pub(super) type Outcome = Result<(Option<Value>, Option<i64>), String>;
@@ -409,13 +402,7 @@ async fn wait_for_template(
         if status.as_deref() != Some(super::STATUS_RUNNING) {
             return Ok(Waited::Abandoned);
         }
-        tpl_store::expire_stale(
-            db,
-            teacher_id,
-            tpl_extract::stale_after(state),
-            state.config.ai_queue_enabled,
-        )
-        .await?;
+        tpl_extract::expire_stale(state, teacher_id).await?;
         let Some(t) = tpl_store::find(db, template_id, teacher_id).await? else {
             return Ok(Waited::Failed(MSG_TEMPLATE_GONE.to_string()));
         };
@@ -493,7 +480,7 @@ pub(super) async fn material(
     let Ok(row) = material_store::readable(db, id, session.teacher_id).await else {
         return Ok(None);
     };
-    if row.text_status != "ready" || row.paragraphs.0.is_empty() {
+    if !row.has_paragraphs() {
         return Ok(None);
     }
     let stored = sop_store::Material::from(row);

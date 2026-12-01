@@ -6,14 +6,9 @@
 use std::io::{Cursor, Write};
 use std::sync::Arc;
 
-use axum::body::{Body, Bytes};
 use axum::extract::{Multipart, State};
-use axum::http::header::{
-    CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, CONTENT_TYPE,
-    ETAG, IF_NONE_MATCH, VARY, X_CONTENT_TYPE_OPTIONS,
-};
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::Json;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -22,12 +17,14 @@ use serde_json::json;
 use crate::application::worksheets::{
     editing::{self, MaterialSelection, SaveWorksheet},
     synchronization::{self, lesson_sop_diff, ApplySync, LinkLesson, SaveAsLesson},
-    CreateOverrides, CreateWorksheet, PastedMaterial, WorksheetService,
+    CreateOverrides, CreateWorksheet, WorksheetService,
 };
 use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
-use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
+use crate::error::{ApiJson, ApiJsonOrDefault, ApiPath, ApiQuery, AppError, AppResult};
 use crate::progress::Progress;
+use crate::routes::http::{download, private_bytes, serve_image};
+use crate::routes::upload::{any_material, single_file, upload_slot};
 use crate::worksheet::ai::{self as ws_ai, Job};
 use crate::worksheet::assemble::{keep_original_text, project, Sheet};
 use crate::worksheet::export::{self, ExportError};
@@ -164,14 +161,8 @@ pub async fn list(
 pub async fn create(
     State(state): State<AppState>,
     teacher: AuthTeacher,
-    body: Bytes,
+    ApiJsonOrDefault(req): ApiJsonOrDefault<CreateWorksheet>,
 ) -> AppResult<(StatusCode, Json<WorksheetState>)> {
-    let req: CreateWorksheet = if body.iter().all(u8::is_ascii_whitespace) {
-        CreateWorksheet::default()
-    } else {
-        serde_json::from_slice(&body)
-            .map_err(|e| AppError::bad_request(format!("請求內容格式不正確：{e}")))?
-    };
     // 「教師的要求」 typed when the worksheet is made (not the autosaves of later edits).
     let typed = req.request.clone().unwrap_or_default();
     let id = WorksheetService::new(&state.db)
@@ -221,7 +212,7 @@ pub async fn put_material(
     State(state): State<AppState>,
     teacher: AuthTeacher,
     ApiPath(id): ApiPath<i64>,
-    ApiJson(req): ApiJson<PastedMaterial>,
+    ApiJson(req): ApiJson<crate::materials::PastedMaterial>,
 ) -> AppResult<Json<WorksheetState>> {
     editing::put_material(&state, teacher.id(), id, req).await?;
     Ok(Json(state_of(&state, id).await?))
@@ -326,7 +317,7 @@ pub async fn fill_vocabulary_meanings(
     State(state): State<AppState>,
     teacher: AuthTeacher,
     ApiPath(id): ApiPath<i64>,
-    Json(scope): Json<crate::worksheet::key_vocab::Scope>,
+    ApiJson(scope): ApiJson<crate::worksheet::key_vocab::Scope>,
 ) -> AppResult<Json<FilledMeaningsReply>> {
     let done = editing::fill_vocabulary_meanings(&state, teacher.id(), id, scope).await?;
     Ok(Json(FilledMeaningsReply {
@@ -474,7 +465,7 @@ pub async fn export(
         }),
     )
     .await?;
-    Ok(export_download(&name, content_type, bytes))
+    Ok(download(&name, content_type, bytes))
 }
 
 async fn render_export(
@@ -510,17 +501,6 @@ async fn render_pdf(
             ExportError::NoCjkFont => AppError::Conflict(no_font.to_string()),
             ExportError::Other(e) => AppError::Internal(e),
         })
-}
-
-fn export_download(name: &str, content_type: &str, bytes: Vec<u8>) -> Response {
-    (
-        [
-            (CONTENT_TYPE, content_type.to_string()),
-            (CONTENT_DISPOSITION, export::content_disposition(name)),
-        ],
-        bytes,
-    )
-        .into_response()
 }
 
 /// The latest available class activity (including a legacy kit's plan) of this worksheet's
@@ -648,7 +628,7 @@ pub async fn export_bundle(
     log_usage(db, teacher.id(), "worksheet_bundle_exported", json!({
         "worksheet_id": id, "version_no": latest.version_no, "parts": parts, "bytes": bytes.len(),
     })).await?;
-    Ok(export_download(&name, content_type, bytes))
+    Ok(download(&name, content_type, bytes))
 }
 
 /// `GET /api/worksheets/:id/thumbnail`: page 1 of the student PDF (default level, pictures
@@ -672,41 +652,25 @@ pub async fn thumbnail(
     }
     let latest = store::latest(db, id).await?;
     let fingerprint = thumbnail::fingerprint(db, &ws).await?;
-    let etag = thumbnail::etag(id, latest.version_no, &fingerprint);
-    let response = Response::builder()
-        .header(CACHE_CONTROL, "private, max-age=0, must-revalidate")
-        .header(ETAG, &etag)
-        .header(VARY, "Authorization");
-    if crate::routes::library::etag_matches(
-        headers.get(IF_NONE_MATCH).and_then(|v| v.to_str().ok()),
-        &etag,
-    ) {
-        return response
-            .status(StatusCode::NOT_MODIFIED)
-            .body(Body::empty())
-            .map_err(|e| AppError::Internal(e.into()));
-    }
     let key = thumbnail::cache_key(id, latest.version_no, &fingerprint);
-    let bytes = thumbnail::get_or_render(&state, &key, || async {
-        let q = SheetQuery::default();
-        let sheet = decorated(&ws, &latest.content, &q, &export_slots(&state, id).await?)?;
-        let bank = images::bank_for(&state, id, [&sheet]).await?;
-        render_pdf(
-            sheet,
-            Arc::new(bank),
-            "這份學習單裡有中文，但伺服器沒有中文字型，做不出預覽圖。",
-        )
-        .await
-    })
-    .await?;
-    response
-        .status(StatusCode::OK)
-        .header(CONTENT_TYPE, thumbnail::CONTENT_TYPE)
-        .header(CONTENT_LENGTH, bytes.len())
-        .header(X_CONTENT_TYPE_OPTIONS, "nosniff")
-        .header(CONTENT_SECURITY_POLICY, "default-src 'none'; sandbox")
-        .body(Body::from(bytes))
-        .map_err(|e| AppError::Internal(e.into()))
+    private_bytes(
+        &headers,
+        thumbnail::CONTENT_TYPE,
+        "private, max-age=0, must-revalidate".to_string(),
+        &thumbnail::etag(id, latest.version_no, &fingerprint),
+        thumbnail::get_or_render(&state, &key, || async {
+            let q = SheetQuery::default();
+            let sheet = decorated(&ws, &latest.content, &q, &export_slots(&state, id).await?)?;
+            let bank = images::bank_for(&state, id, [&sheet]).await?;
+            render_pdf(
+                sheet,
+                Arc::new(bank),
+                "這份學習單裡有中文，但伺服器沒有中文字型，做不出預覽圖。",
+            )
+            .await
+        }),
+    )
+    .await
 }
 
 // ---------------------------------------------------------------- pictures
@@ -721,10 +685,6 @@ pub async fn images_state(
     Ok(Json(images::states(&state, id).await?))
 }
 
-/// How long a browser keeps a picture before asking again (`If-None-Match`). A picture never
-/// changes: a new one has a new id.
-const IMAGE_MAX_AGE_SECS: u32 = 3600;
-
 /// `GET /api/worksheets/:id/images/:image_id`: one stored picture (JPEG) of the teacher's own
 /// worksheet. ETag = its SHA-256; `Cache-Control: private`; `Vary: Authorization`.
 pub async fn image_file(
@@ -738,43 +698,6 @@ pub async fn image_file(
         .await?
         .ok_or_else(|| AppError::not_found("找不到這張圖。"))?;
     serve_image(&state, &key, &sha, &headers).await
-}
-
-/// A stored picture as a response (JPEG, ETag = its SHA-256, 304 on `If-None-Match`); the caller
-/// has already checked who may read it.
-pub(crate) async fn serve_image(
-    state: &AppState,
-    key: &str,
-    sha: &str,
-    headers: &HeaderMap,
-) -> AppResult<Response> {
-    let etag = format!("\"{sha}\"");
-    let response = Response::builder()
-        .header(
-            CACHE_CONTROL,
-            format!("private, max-age={IMAGE_MAX_AGE_SECS}"),
-        )
-        .header(ETAG, &etag)
-        .header(VARY, "Authorization");
-    let fresh = crate::routes::library::etag_matches(
-        headers.get(IF_NONE_MATCH).and_then(|v| v.to_str().ok()),
-        &etag,
-    );
-    if fresh {
-        return response
-            .status(StatusCode::NOT_MODIFIED)
-            .body(Body::empty())
-            .map_err(|e| AppError::Internal(e.into()));
-    }
-    let bytes = images::bytes_of(state, key).await?;
-    response
-        .status(StatusCode::OK)
-        .header(CONTENT_TYPE, images::MIME)
-        .header(CONTENT_LENGTH, bytes.len())
-        .header(X_CONTENT_TYPE_OPTIONS, "nosniff")
-        .header(CONTENT_SECURITY_POLICY, "default-src 'none'; sandbox")
-        .body(Body::from(bytes))
-        .map_err(|e| AppError::Internal(e.into()))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -817,30 +740,17 @@ pub async fn upload_image(
 ) -> AppResult<Json<WorksheetImages>> {
     let ws = store::owned(&state.db, id, teacher.id()).await?;
     state.storage()?;
-    // Uploads are buffered: only a few at a time (the others wait their turn).
-    let _slot = state
-        .upload_slots
-        .clone()
-        .acquire_owned()
-        .await
-        .map_err(|e| AppError::Internal(anyhow::anyhow!("upload slots closed: {e}")))?;
-    let bad_form = |e: axum::extract::multipart::MultipartError| {
-        AppError::bad_request(format!("上傳的內容讀不出來：{}", e.body_text()))
-    };
-    let mut file: Option<(String, Bytes)> = None;
-    while let Some(mut field) = form.next_field().await.map_err(bad_form)? {
-        if field.name() != Some("file") {
-            continue;
-        }
-        let is_image = crate::materials::file_type_for_name(field.file_name().unwrap_or_default())
-            .is_some_and(|t| t.kind == crate::materials::Kind::Image);
-        if !is_image {
-            return Err(AppError::bad_request(
+    let _slot = upload_slot(&state).await?;
+    let file = single_file(
+        &mut form,
+        |name| match crate::materials::file_type_for_name(name) {
+            Some(t) if t.kind == crate::materials::Kind::Image => any_material(name),
+            _ => Err(AppError::bad_request(
                 "只能上傳圖片（.png、.jpg、.webp、.gif）。",
-            ));
-        }
-        file = Some(crate::routes::library::read_file_field(&mut field).await?);
-    }
+            )),
+        },
+    )
+    .await?;
     let Some((filename, data)) = file else {
         return Err(AppError::bad_request("請選擇要上傳的圖片。"));
     };

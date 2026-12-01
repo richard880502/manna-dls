@@ -10,6 +10,7 @@ mod draft_reviews;
 pub mod embeddings;
 pub mod feedback;
 mod home_stats;
+pub mod http;
 pub mod knowledge;
 pub mod lessons;
 pub mod library;
@@ -24,6 +25,7 @@ pub mod sop;
 pub mod suggestions;
 pub mod templates;
 pub mod units;
+pub mod upload;
 pub mod worksheet_history;
 pub mod worksheet_revise;
 pub mod worksheet_snapshots;
@@ -40,6 +42,9 @@ use serde_json::json;
 use crate::auth;
 use crate::error::{AppError, AppResult};
 use crate::AppState;
+
+/// Largest body of a knowledge, vocabulary or teacher-case import.
+const IMPORT_BODY_LIMIT: usize = 20 * 1024 * 1024;
 
 pub fn api_router() -> Router<AppState> {
     Router::new()
@@ -184,15 +189,7 @@ pub fn api_router() -> Router<AppState> {
         .route("/lessons/{id}/sop/material", put(sop::put_material))
         .route("/lessons/{id}/sop/versions", get(sop::versions))
         .route("/lessons/{id}/sop/versions/{version_no}", get(sop::version))
-        .route("/lessons/{id}/sop/analysis", post(sop::start_analysis))
-        .route("/lessons/{id}/sop/objectives", post(sop::start_objectives))
-        .route("/lessons/{id}/sop/goals", post(sop::start_goals))
-        .route("/lessons/{id}/sop/tasks", post(sop::start_tasks))
-        .route("/lessons/{id}/sop/warmup", post(sop::start_warmup))
-        .route(
-            "/lessons/{id}/sop/exit-ticket",
-            post(sop::start_exit_ticket),
-        )
+        .route("/lessons/{id}/sop/{step}", post(sop::start_job))
         .route(
             "/lessons/{id}/sop/objective-english",
             post(sop::objective_english),
@@ -477,11 +474,11 @@ pub fn api_router() -> Router<AppState> {
         // knowledge-base management (PI or 知識庫管理員)
         .route(
             "/admin/knowledge/import",
-            post(admin::import_knowledge).layer(DefaultBodyLimit::max(20 * 1024 * 1024)),
+            post(admin::import_knowledge).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
         )
         .route(
             "/admin/vocabulary/import",
-            post(admin::import_vocabulary).layer(DefaultBodyLimit::max(20 * 1024 * 1024)),
+            post(admin::import_vocabulary).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
         )
         .route("/admin/knowledge/summary", get(admin::knowledge_summary))
         .route("/admin/knowledge/embeddings", get(embeddings::status))
@@ -548,7 +545,7 @@ pub fn api_router() -> Router<AppState> {
         .route("/admin/prompts/{key}/try", post(admin::try_prompt))
         .route(
             "/admin/teacher-cases/import",
-            post(admin::import_teacher_cases).layer(DefaultBodyLimit::max(20 * 1024 * 1024)),
+            post(admin::import_teacher_cases).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
         )
         .fallback(api_not_found)
 }
