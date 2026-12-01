@@ -33,10 +33,6 @@ use crate::AppState;
 /// Most actions one revision may carry; the rest are dropped.
 pub const MAX_ACTIONS: usize = 3;
 
-pub const STATUS_OUTCOME_QUEUED: &str = "queued";
-pub const STATUS_OUTCOME_REMOVED: &str = "removed";
-pub const STATUS_OUTCOME_SKIPPED: &str = "skipped";
-
 /// What the model is told when pictures are off.
 pub const RULES_OFF: &str = "這個環境沒有開啟 AI 產圖：picture_actions 一律給空陣列，不要幫教師加圖、重畫或移除圖片；教師要求圖片時，在 reply 說明目前沒有開啟產圖。";
 
@@ -476,7 +472,7 @@ fn skipped(a: &PictureAction, message: impl Into<String>) -> PictureOutcome {
     PictureOutcome {
         action: a.action,
         text: a.text.clone(),
-        status: STATUS_OUTCOME_SKIPPED.to_string(),
+        status: STATUS_SKIPPED.to_string(),
         message: Some(message.into()),
     }
 }
@@ -516,7 +512,7 @@ pub async fn run(
                     Some(_) => PictureOutcome {
                         action: a.action,
                         text: a.text.clone(),
-                        status: STATUS_OUTCOME_QUEUED.to_string(),
+                        status: STATUS_QUEUED.to_string(),
                         message: None,
                     },
                     None => skipped(a, "這張圖沒有排入繪圖。"),
@@ -529,7 +525,7 @@ pub async fn run(
                     Ok(_) => PictureOutcome {
                         action: a.action,
                         text: a.text.clone(),
-                        status: STATUS_OUTCOME_QUEUED.to_string(),
+                        status: STATUS_QUEUED.to_string(),
                         message: None,
                     },
                     Err(e) => skipped(a, reason(&e)),
@@ -539,7 +535,7 @@ pub async fn run(
                 Ok(_) => PictureOutcome {
                     action: a.action,
                     text: a.text.clone(),
-                    status: STATUS_OUTCOME_REMOVED.to_string(),
+                    status: STATUS_REMOVED.to_string(),
                     message: None,
                 },
                 Err(e) => skipped(a, reason(&e)),
@@ -562,18 +558,18 @@ pub fn summary(outcomes: &[PictureOutcome]) -> String {
     };
     let mut done = Vec::new();
     for (op, word) in [(PictureOp::Add, "加了"), (PictureOp::Redraw, "重畫了")] {
-        let n = count(op, STATUS_OUTCOME_QUEUED);
+        let n = count(op, STATUS_QUEUED);
         if n > 0 {
             done.push(format!("{word} {n} 張圖"));
         }
     }
-    let removed = count(PictureOp::Remove, STATUS_OUTCOME_REMOVED);
+    let removed = count(PictureOp::Remove, STATUS_REMOVED);
     if removed > 0 {
         done.push(format!("移除了 {removed} 張圖"));
     }
     let skipped_n = outcomes
         .iter()
-        .filter(|o| o.status == STATUS_OUTCOME_SKIPPED)
+        .filter(|o| o.status == STATUS_SKIPPED)
         .count();
     let mut parts = Vec::new();
     if !done.is_empty() {
@@ -582,7 +578,7 @@ pub fn summary(outcomes: &[PictureOutcome]) -> String {
     if skipped_n > 0 {
         let first = outcomes
             .iter()
-            .find(|o| o.status == STATUS_OUTCOME_SKIPPED)
+            .find(|o| o.status == STATUS_SKIPPED)
             .and_then(|o| o.message.clone())
             .unwrap_or_default();
         parts.push(format!("有 {skipped_n} 個圖片動作沒有做：{first}"));
@@ -608,8 +604,8 @@ pub async fn log_applied(
         json!({
             "worksheet_id": worksheet_id, "source": source, "ref": reference,
             "add": n(PictureOp::Add), "redraw": n(PictureOp::Redraw), "remove": n(PictureOp::Remove),
-            "queued": status(STATUS_OUTCOME_QUEUED), "removed": status(STATUS_OUTCOME_REMOVED),
-            "skipped": status(STATUS_OUTCOME_SKIPPED),
+            "queued": status(STATUS_QUEUED), "removed": status(STATUS_REMOVED),
+            "skipped": status(STATUS_SKIPPED),
         }),
     )
     .await;
