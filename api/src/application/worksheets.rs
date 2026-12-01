@@ -15,6 +15,7 @@ use crate::error::{AppError, AppResult};
 use crate::materials::store::{self as material_store, LinkTarget};
 use crate::sop::{self, store as sop_store, MAX_MATERIAL_CHARS};
 use crate::teaching_context::{owned_class, owned_lesson, resolved_profile};
+use crate::validation::max_chars_400;
 use crate::worksheet::ai::RunInput;
 use crate::worksheet::material::{MSG_BAD_SELECTION, SOURCE_LIBRARY, SOURCE_PASTED};
 use crate::worksheet::store;
@@ -34,11 +35,7 @@ pub const MSG_TEMPLATE_ONLY_WORKSHEET: &str = "版型只適用於完整學習單
 /// The teacher's request, trimmed; too long is a 400.
 pub fn checked_request(request: &str) -> AppResult<String> {
     let request = request.trim();
-    if request.chars().count() > MAX_REQUEST_CHARS {
-        return Err(AppError::bad_request(format!(
-            "給 Manna 的要求最多 {MAX_REQUEST_CHARS} 字。"
-        )));
-    }
+    max_chars_400("給 Manna 的要求", request, MAX_REQUEST_CHARS)?;
     Ok(request.to_string())
 }
 
@@ -111,17 +108,12 @@ async fn chosen_material(
 }
 
 pub(crate) fn check_pasted(m: &PastedMaterial) -> AppResult<()> {
-    if m.text.chars().count() > MAX_MATERIAL_CHARS {
-        return Err(AppError::bad_request(format!(
-            "教材最多 {MAX_MATERIAL_CHARS} 字。"
-        )));
-    }
-    if m.title.as_deref().unwrap_or_default().chars().count() > MAX_TITLE_CHARS {
-        return Err(AppError::bad_request(format!(
-            "教材標題最多 {MAX_TITLE_CHARS} 字。"
-        )));
-    }
-    Ok(())
+    max_chars_400("教材", &m.text, MAX_MATERIAL_CHARS)?;
+    max_chars_400(
+        "教材標題",
+        m.title.as_deref().unwrap_or_default(),
+        MAX_TITLE_CHARS,
+    )
 }
 
 /// Pasted text goes into the teacher's material library (so it can be annotated and reused) and

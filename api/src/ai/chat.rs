@@ -9,7 +9,8 @@
 use serde_json::{json, Value};
 
 use super::openai::REASONING_ROOM;
-use super::{clip, LlmImage, ProviderError, Usage};
+use super::{LlmImage, ProviderError, Usage};
+use crate::text::clip_chars;
 
 /// `input_snapshot.request.api` of a tool call: which OpenAI API it went to.
 pub const API: &str = "responses";
@@ -316,7 +317,7 @@ fn parse_body(body: &str) -> Result<ChatResponse, ProviderError> {
         text = v["output_text"].as_str().unwrap_or_default().to_string();
     }
     if let Some(r) = refusal {
-        return Err(ProviderError::Refusal(clip(&r, 500)));
+        return Err(ProviderError::Refusal(clip_chars(&r, 500)));
     }
     match v["status"].as_str() {
         Some("incomplete") => {
@@ -329,7 +330,7 @@ fn parse_body(body: &str) -> Result<ChatResponse, ProviderError> {
             let msg = v["error"]["message"]
                 .as_str()
                 .unwrap_or("the response failed");
-            return Err(ProviderError::InvalidOutput(clip(msg, 500)));
+            return Err(ProviderError::InvalidOutput(clip_chars(msg, 500)));
         }
         _ => {}
     }

@@ -20,6 +20,8 @@ use manna_api::ai::{AiSettings, AiSource, LlmRequest};
 use manna_api::config::{AiProviderKind, Config};
 use serde_json::{json, Value};
 
+use common::db::teacher_id;
+
 /// A stand-in for OpenAI's chat completions: `gpt-busy-once` answers 429 (a rate limit, with
 /// `retry-after-ms`) once and then `{"ok":true}`; `gpt-always-busy` answers 429 every time.
 #[derive(Clone, Default)]
@@ -56,9 +58,8 @@ async fn start_stub() -> String {
     let router = Router::new()
         .route("/v1/chat/completions", post(chat_completions))
         .with_state(Stub::default());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/v1", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let (url, _server) = common::stub::serve(router).await;
+    let url = format!("{url}/v1");
     url
 }
 
@@ -81,14 +82,6 @@ fn use_model(app: &common::TestApp, model: &str) {
         },
         AiSource::Admin,
     );
-}
-
-async fn teacher_id(app: &common::TestApp, research_id: &str) -> i64 {
-    sqlx::query_scalar("SELECT id FROM teachers WHERE research_id = $1")
-        .bind(research_id)
-        .fetch_one(&app.db)
-        .await
-        .unwrap()
 }
 
 /// `(id, attempt, retry_of, status, output, check_results, usage)` of a call.
@@ -163,7 +156,7 @@ async fn the_older_features_runner_keeps_the_retries_of_a_call_that_succeeded() 
     let url = start_stub().await;
     let app = test_app!(openai(&url));
     app.teacher("T-LOG-2", "general").await;
-    let teacher = teacher_id(&app, "T-LOG-2").await;
+    let teacher = teacher_id(&app.db, "T-LOG-2").await;
     use_model(&app, "gpt-busy-once");
     let ai = app.state.ai.active();
     let meta = InteractionMeta {
@@ -217,7 +210,7 @@ async fn a_habit_extraction_that_stayed_busy_keeps_its_retries() {
     let url = start_stub().await;
     let app = test_app!(openai(&url));
     let t = app.teacher("T-LOG-3", "general").await;
-    let teacher = teacher_id(&app, "T-LOG-3").await;
+    let teacher = teacher_id(&app.db, "T-LOG-3").await;
     use_model(&app, "gpt-always-busy");
 
     let (s, v) = app

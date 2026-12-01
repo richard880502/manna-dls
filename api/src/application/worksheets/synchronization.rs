@@ -5,6 +5,7 @@ use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::sop::{self, store as sop_store};
 use crate::teaching_context::{owned_lesson, owned_unit};
+use crate::validation::max_chars_400;
 use crate::worksheet::store::{self, Worksheet};
 use crate::worksheet::sync::{self, Preview};
 use crate::worksheet::{Content, MAX_TITLE_CHARS};
@@ -242,11 +243,7 @@ pub async fn save_as_lesson(
     } else {
         req.title.trim().to_string()
     };
-    if title.chars().count() > MAX_TITLE_CHARS {
-        return Err(AppError::bad_request(format!(
-            "課例名稱最多 {MAX_TITLE_CHARS} 字。"
-        )));
-    }
+    max_chars_400("課例名稱", &title, MAX_TITLE_CHARS)?;
     let lesson_id: i64 = sqlx::query_scalar(
         "INSERT INTO lessons (unit_id, title, class_description, my_example)
          VALUES ($1, $2, '', '') RETURNING id",

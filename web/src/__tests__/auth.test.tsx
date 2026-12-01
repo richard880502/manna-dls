@@ -8,7 +8,7 @@ describe("login", () => {
   it("logs in with an invite code, stores the token and uses it for later requests", async () => {
     const api = mockApi({
       ...baseRoutes(),
-      "POST /api/auth/login": { token: "tok-123", teacher },
+      "POST /api/auth/login": { token: "tok-123", teacher: { ...teacher, capabilities: ["use_materials", "manage_knowledge"] } },
       "POST /api/auth/logout": { ok: true },
     });
     const user = userEvent.setup();
@@ -18,6 +18,8 @@ describe("login", () => {
     await user.click(screen.getByRole("button", { name: "登入" }));
 
     expect(await screen.findByRole("heading", { name: "今天想準備什麼？" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "知識庫" })).toBeInTheDocument();
+    expect(api.callsTo("GET", "/api/me")).toHaveLength(0);
     expect(api.callsTo("POST", "/api/auth/login")[0]?.body).toEqual({ code: "INVITE-42" });
     expect(window.localStorage.getItem(TOKEN_STORAGE_KEY)).toBe("tok-123");
 

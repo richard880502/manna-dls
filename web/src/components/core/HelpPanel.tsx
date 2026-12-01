@@ -115,7 +115,7 @@ export function HelpPanel({
                 <div className="ai-decision">
                   <button
                     type="button"
-                    className={`decision-button${entry.decision === "answer" ? " is-selected" : ""}`}
+                    className="decision-button"
                     aria-pressed={entry.decision === "answer"}
                     onClick={() => onDecision(index, "answer")}
                   >
@@ -123,7 +123,7 @@ export function HelpPanel({
                   </button>
                   <button
                     type="button"
-                    className={`decision-button${entry.decision === "skip" ? " is-selected" : ""}`}
+                    className="decision-button"
                     aria-pressed={entry.decision === "skip"}
                     onClick={() => onDecision(index, "skip")}
                   >
@@ -132,7 +132,7 @@ export function HelpPanel({
                   <span className="thumbs-label">這個提示有幫助嗎？（選填）</span>
                   <button
                     type="button"
-                    className={`decision-button thumb${entry.thumbs === "up" ? " is-selected" : ""}`}
+                    className="decision-button thumb"
                     aria-label="有幫助"
                     aria-pressed={entry.thumbs === "up"}
                     onClick={() => onThumbs(index, "up")}
@@ -141,7 +141,7 @@ export function HelpPanel({
                   </button>
                   <button
                     type="button"
-                    className={`decision-button thumb${entry.thumbs === "down" ? " is-selected" : ""}`}
+                    className="decision-button thumb"
                     aria-label="沒有幫助"
                     aria-pressed={entry.thumbs === "down"}
                     onClick={() => onThumbs(index, "down")}

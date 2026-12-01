@@ -1,9 +1,11 @@
+import { shortDateTime } from "../lib/time";
 import { useShellRecentSessions } from "../components/Layout";
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { Link, useLocation, useNavigate } from "react-router";
+import { useCallback,useEffect,useId,useRef,useState,type KeyboardEvent } from "react";
+import { Link,useLocation,useNavigate } from "react-router";
 import type { CreateCarry } from "./CreatePage";
-import { api, errorMessage } from "../api/client";
-import { DRAFT_REVIEW_TITLE, type DraftReviewStart } from "../api/draftReviews";
+import { api,errorMessage } from "../api/client";
+import type { DraftReviewStart } from "../api/types";
+import { DRAFT_REVIEW_TITLE } from "../lib/draftReview";
 import type { ObjectiveDraftKind } from "../api/types";
 import { ErrorText } from "../components/common";
 import { Icon } from "../components/Icon";
@@ -16,7 +18,7 @@ import {
   choiceTitle,
   type AttachWay,
 } from "../components/material/AttachDialog";
-import { materialFields, type MaterialChoice, type PickedMaterial } from "../components/material/MaterialChooser";
+import { materialFields,type MaterialChoice,type PickedMaterial } from "../components/material/MaterialChooser";
 import { WorksheetNotice } from "../components/material/WorksheetNotice";
 import {
   LongMaterialNotice,
@@ -26,12 +28,12 @@ import {
   SelectionLine,
 } from "../components/material/LongMaterial";
 import { type DraftOutcome } from "../components/objectives/ObjectiveDrafts";
-import { StartDrafts, useStartFlow } from "../components/start/useStartFlow";
+import { StartDrafts,useStartFlow } from "../components/start/useStartFlow";
 import { StepwiseDialog } from "../components/home/StepwiseDialog";
 import { HomeStats } from "../components/home/HomeStats";
 import { OncePerPage } from "../components/OncePerPage";
 import { usePopover } from "../components/Popover";
-import { LibraryPicker, pickedOf } from "../components/library/LibraryPicker";
+import { LibraryPicker,pickedOf } from "../components/library/LibraryPicker";
 import {
   SAMPLE_ATTACH,
   sampleFields,
@@ -76,10 +78,9 @@ import {
   type HomeDraft,
   type HomeRestore,
 } from "../lib/longMaterial";
-import { objectiveOptions, type DraftDecision } from "../lib/objectives";
-import { KIND_LABEL, sessionTitle } from "../lib/prep";
+import { objectiveOptions,type DraftDecision } from "../lib/objectives";
+import { KIND_LABEL,sessionTitle } from "../lib/prep";
 import { useAutoGrow } from "../lib/useAutoGrow";
-import { formatDateTime } from "../lib/worksheet";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { MetaList } from "../components/MetaList";
 
@@ -110,7 +111,7 @@ function RecentSessions() {
               </h3>
               <MetaList
                 className="meta"
-                items={[s.last_kind ? (KIND_LABEL[s.last_kind] ?? null) : null, formatDateTime(s.updated_at)]}
+                items={[s.last_kind ? (KIND_LABEL[s.last_kind] ?? null) : null, shortDateTime(s.updated_at)]}
               />
             </div>
           </li>

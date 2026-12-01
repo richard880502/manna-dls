@@ -1,7 +1,7 @@
+import { dateTime } from "../../lib/time";
 import { useEffect, useState } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { AiModelProvider, AiModelSettings as Settings } from "../../api/types";
-import { formatDateTime } from "../../lib/labels";
 import { ErrorText, Loading, Notice } from "../common";
 
 const OTHER = "__other__";
@@ -131,7 +131,7 @@ export function AiModelSettings({ onChanged }: { onChanged?: () => void } = {}) 
       </p>
       <p className="field-hint">
         {fromAdmin
-          ? `由 ${settings.changed_by ?? "主持人"} 於 ${formatDateTime(settings.changed_at)} 設定；預設是 ${describe(settings, settings.env_default)}。`
+          ? `由 ${settings.changed_by ?? "主持人"} 於 ${dateTime(settings.changed_at)} 設定；預設是 ${describe(settings, settings.env_default)}。`
           : "目前用的是部署時設定的預設值。"}
       </p>
       <p className="field-hint">套用後，新開始的 AI 工作立刻使用新模型；已經在跑的工作（例如正在產生的學習單）會用開始時的模型跑完。</p>

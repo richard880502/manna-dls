@@ -1,3 +1,4 @@
+import { clock, dateTime } from "../lib/time";
 import { InlineConfirm } from "../components/InlineConfirm";
 import { Tabs } from "../components/Tabs";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -28,7 +29,6 @@ import {
   type CellState,
   type FocusState,
 } from "../lib/core";
-import { formatDateTime } from "../lib/labels";
 import { PREP_ROUTE_LABELS, ROUTE_CORE_HIGHLIGHTS, effectiveRoute } from "../lib/preferences";
 import { logScaffold } from "../lib/scaffold";
 import { useAutosave } from "../lib/useAutosave";
@@ -302,7 +302,7 @@ function CoreEditor({ unitId }: { unitId: number }) {
       const version = await api.completeCore(unitId);
       setMeta(version);
       setCompleteMessage(
-        `已完成單元想法${version.completed_at ? `（${formatDateTime(version.completed_at)}）` : ""}。之後仍可回來修改。`,
+        `已完成單元想法${version.completed_at ? `（${dateTime(version.completed_at)}）` : ""}。之後仍可回來修改。`,
       );
     } catch (err) {
       setCompleteError(errorMessage(err));
@@ -325,10 +325,7 @@ function CoreEditor({ unitId }: { unitId: number }) {
   let saveLabel = "";
   if (saving) saveLabel = "儲存中…";
   else if (dirty) saveLabel = "有尚未儲存的變更（會自動儲存）";
-  else if (savedAt) {
-    const at = new Date(savedAt);
-    saveLabel = `已儲存 ${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
-  }
+  else if (savedAt) saveLabel = `已儲存 ${clock(savedAt)}`;
 
   return (
     <section aria-labelledby="core-heading">
@@ -351,7 +348,7 @@ function CoreEditor({ unitId }: { unitId: number }) {
         <p className="core-pre-question">{CORE_PRE_QUESTION}</p>
         <p className="quiet-note">
           八題都可以留白，想到再寫；會自動儲存。
-          {meta.completed_at ? `已在 ${formatDateTime(meta.completed_at)} 標為寫好。` : ""}
+          {meta.completed_at ? `已在 ${dateTime(meta.completed_at)} 標為寫好。` : ""}
         </p>
       </div>
 

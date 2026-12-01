@@ -82,11 +82,6 @@
   overflow-wrap: anywhere;
 }
 
-.draft-review-decisions [aria-pressed="true"] {
-  background: var(--color-accent-wash);
-  border-color: var(--color-accent);
-}
-
 /* Where the check suggests a change: tags on a block, and a marker where a new block would go. */
 .draft-review-fix-row,
 .draft-review-insert {

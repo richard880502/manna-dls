@@ -41,9 +41,10 @@ use crate::application::generation::{self, Attempted};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::materials::detect;
+use crate::objectives::LABEL_COMBINED;
 use crate::progress::{self, Progress, Sink, Step, Stored, Tracker};
 use crate::teaching_context::track_label;
-use crate::text::{clip_chars, or_blank};
+use crate::text::{clip_chars, labels_or, lines_or, nos_label, or_blank};
 use crate::vocabulary;
 use crate::AppState;
 
@@ -90,8 +91,9 @@ const MAX_CANDIDATES: usize = 30;
 
 pub const MSG_STALE: &str = "這次產生中斷了（可能是系統剛更新）。請再按一次。";
 const MSG_BLOCKED: &str = "Manna 交出的內容沒有通過檢查";
-/// How the teacher's objective and request are named in every prompt.
-pub const OBJECTIVE_HEADING: &str = "學習目標（教師寫的）";
+/// What a step shows when the step before it failed.
+pub(super) const SKIPPED: &str = "前一步沒有成功，所以沒有執行。";
+/// How the teacher's request is named in every prompt.
 pub const REQUEST_HEADING: &str = "教師的要求";
 const MSG_NEED_MATERIAL: &str = "請先貼上教材，Manna 才有東西可以設計。";
 
@@ -860,7 +862,7 @@ impl Run {
         }
         let objectives = self.teacher.combined();
         if with_objectives && !objectives.is_empty() {
-            parts.push(format!("{OBJECTIVE_HEADING}：{objectives}"));
+            parts.push(format!("{LABEL_COMBINED}：{objectives}"));
         }
         if !self.request.is_empty() {
             parts.push(format!("{REQUEST_HEADING}：{}", self.request));
@@ -965,36 +967,13 @@ impl Run {
                 &format!("{} 則", self.ai_notes_count),
             );
         }
-        list.add(OBJECTIVE_HEADING, &clip_chars(&self.teacher.combined(), 80))
+        list.add(LABEL_COMBINED, &clip_chars(&self.teacher.combined(), 80))
             .add(REQUEST_HEADING, &clip_chars(&self.request, 80));
         for (label, text) in extra {
             list.add(label, text);
         }
         list.into_vec()
     }
-}
-
-fn lines_or(lines: Vec<String>, empty: &str) -> String {
-    if lines.is_empty() {
-        empty.to_string()
-    } else {
-        lines.join("\n")
-    }
-}
-
-fn labels_or(labels: &[String], empty: &str) -> String {
-    if labels.is_empty() {
-        empty.to_string()
-    } else {
-        labels.join("、")
-    }
-}
-
-fn nos_label(nos: &[i64]) -> String {
-    nos.iter()
-        .map(|n| format!("[P{n}]"))
-        .collect::<Vec<_>>()
-        .join("")
 }
 
 // ---------------------------------------------------------------- key-word candidates (from data)
@@ -2618,8 +2597,6 @@ async fn regenerate(run: &Run, jobs: &HashMap<&'static str, i64>, old: Block) ->
         .iter()
         .flat_map(|b| b.items.iter().map(|i| i.prompt.clone()))
         .collect();
-    const SKIPPED: &str = "前一步沒有成功，所以沒有執行。";
-
     let (block, interaction_id) = match old.kind {
         BlockKind::Activity => {
             let mut nos: Vec<i64> = old

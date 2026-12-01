@@ -583,10 +583,7 @@ mod tests {
                 "{}",
                 t.word
             );
-            assert!(t
-                .meaning_zh
-                .chars()
-                .any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)));
+            assert!(t.meaning_zh.chars().any(crate::text::is_cjk));
         }
     }
 }

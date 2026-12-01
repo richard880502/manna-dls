@@ -5,10 +5,10 @@
 #[macro_use]
 mod common;
 
-use std::time::Duration;
-
 use axum::http::StatusCode;
-use serde_json::{json, Value};
+use serde_json::json;
+
+use common::db::usage;
 
 /// Made-up article, hard-wrapped at about 60 characters as a PDF copy would be.
 fn wrapped_article(paragraphs: usize) -> String {
@@ -22,25 +22,6 @@ fn wrapped_article(paragraphs: usize) -> String {
         lines.push("or a place to rest.".to_string());
     }
     lines.join("\n")
-}
-
-async fn wait_idle(app: &common::TestApp, t: &str, ws: i64) {
-    for _ in 0..800 {
-        let (_, v) = app.get(&format!("/api/worksheets/{ws}"), Some(t)).await;
-        if v["running"] == false {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("worksheet {ws} is still running");
-}
-
-async fn usage(app: &common::TestApp, event: &str) -> Vec<Value> {
-    sqlx::query_scalar("SELECT payload FROM usage_logs WHERE event = $1 ORDER BY id")
-        .bind(event)
-        .fetch_all(&app.db)
-        .await
-        .unwrap()
 }
 
 #[tokio::test]
@@ -174,7 +155,7 @@ async fn a_worksheet_can_use_only_some_paragraphs_of_a_long_material() {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    wait_idle(&app, &t, wid).await;
+    app.wait_worksheet_jobs(&t, wid).await;
 
     // Pick paragraphs 10..=15 for this worksheet.
     let chosen: Vec<&String> = ids[9..15].iter().collect();
@@ -200,7 +181,7 @@ async fn a_worksheet_can_use_only_some_paragraphs_of_a_long_material() {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    wait_idle(&app, &t, wid).await;
+    app.wait_worksheet_jobs(&t, wid).await;
     // The library material is untouched.
     let (_, again) = app
         .get(&format!("/api/materials/{}", m["id"]), Some(&t))

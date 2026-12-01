@@ -136,12 +136,6 @@ pub struct TeacherCase {
     pub details: String,
 }
 
-pub(crate) fn escape_like(s: &str) -> String {
-    s.replace('\\', "\\\\")
-        .replace('%', "\\%")
-        .replace('_', "\\_")
-}
-
 /// Approved cases for the teacher's track (or `both`), optionally filtered by keyword.
 pub async fn teacher_cases(
     State(state): State<AppState>,
@@ -152,7 +146,7 @@ pub async fn teacher_cases(
         .q
         .map(|q| q.trim().to_string())
         .filter(|q| !q.is_empty())
-        .map(|q| format!("%{}%", escape_like(&q)));
+        .map(|q| format!("%{}%", crate::db::escape_like(&q)));
     let rows = sqlx::query_as(
         "SELECT case_code, school_track, grade, topic, summary, details
            FROM teacher_cases
@@ -167,14 +161,4 @@ pub async fn teacher_cases(
     .fetch_all(&state.db)
     .await?;
     Ok(Json(rows))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::escape_like;
-
-    #[test]
-    fn like_wildcards_are_escaped() {
-        assert_eq!(escape_like("50%_a\\b"), "50\\%\\_a\\\\b");
-    }
 }

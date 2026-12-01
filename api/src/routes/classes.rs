@@ -20,6 +20,7 @@ use crate::preferences;
 use crate::routes::preferences::check_class_profile;
 use crate::routes::units::{self, Unit};
 use crate::teaching_context::{owned_class, owned_unit};
+use crate::validation::max_chars_400;
 use crate::AppState;
 
 pub const MAX_CLASS_NAME_CHARS: usize = 60;
@@ -292,19 +293,11 @@ async fn load_detail(db: &PgPool, teacher_id: i64, class_id: i64) -> AppResult<C
 
 // ---------------------------------------------------------------- validation
 
-fn check_len(value: &str, max: usize, what: &str) -> AppResult<()> {
-    if value.chars().count() > max {
-        Err(AppError::bad_request(format!("{what}最多 {max} 字。")))
-    } else {
-        Ok(())
-    }
-}
-
 fn check_name(name: &str) -> AppResult<()> {
     if name.is_empty() {
         return Err(AppError::bad_request("請輸入班級名稱。"));
     }
-    check_len(name, MAX_CLASS_NAME_CHARS, "班級名稱")
+    max_chars_400("班級名稱", name, MAX_CLASS_NAME_CHARS)
 }
 
 fn check_track(track: &str) -> AppResult<()> {
@@ -316,7 +309,7 @@ fn check_track(track: &str) -> AppResult<()> {
 }
 
 pub fn check_note(note: &str) -> AppResult<()> {
-    check_len(note, MAX_CLASS_NOTE_CHARS, "這個班級的備註")
+    max_chars_400("這個班級的備註", note, MAX_CLASS_NOTE_CHARS)
 }
 
 // ---------------------------------------------------------------- classes
@@ -374,10 +367,10 @@ pub async fn create(
     let course_label = req.course_label.as_deref().unwrap_or_default().trim();
     let school_year = req.school_year.as_deref().unwrap_or_default().trim();
     let term = req.term.as_deref().unwrap_or_default().trim();
-    check_len(grade, MAX_CLASS_SHORT_CHARS, "年級")?;
-    check_len(course_label, MAX_CLASS_LABEL_CHARS, "課程名稱")?;
-    check_len(school_year, MAX_CLASS_SHORT_CHARS, "學年度")?;
-    check_len(term, MAX_CLASS_SHORT_CHARS, "學期")?;
+    max_chars_400("年級", grade, MAX_CLASS_SHORT_CHARS)?;
+    max_chars_400("課程名稱", course_label, MAX_CLASS_LABEL_CHARS)?;
+    max_chars_400("學年度", school_year, MAX_CLASS_SHORT_CHARS)?;
+    max_chars_400("學期", term, MAX_CLASS_SHORT_CHARS)?;
     let track = req
         .school_track
         .unwrap_or_else(|| teacher.track().to_string());
@@ -480,16 +473,16 @@ pub async fn update(
         check_name(n)?;
     }
     if let Some(v) = &grade {
-        check_len(v, MAX_CLASS_SHORT_CHARS, "年級")?;
+        max_chars_400("年級", v, MAX_CLASS_SHORT_CHARS)?;
     }
     if let Some(v) = &course_label {
-        check_len(v, MAX_CLASS_LABEL_CHARS, "課程名稱")?;
+        max_chars_400("課程名稱", v, MAX_CLASS_LABEL_CHARS)?;
     }
     if let Some(v) = &school_year {
-        check_len(v, MAX_CLASS_SHORT_CHARS, "學年度")?;
+        max_chars_400("學年度", v, MAX_CLASS_SHORT_CHARS)?;
     }
     if let Some(v) = &term {
-        check_len(v, MAX_CLASS_SHORT_CHARS, "學期")?;
+        max_chars_400("學期", v, MAX_CLASS_SHORT_CHARS)?;
     }
     if let Some(t) = &req.school_track {
         check_track(t)?;

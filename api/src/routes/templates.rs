@@ -15,6 +15,7 @@ use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, AppError, AppResult};
 use crate::materials::catalog::{self, SAMPLE_CATEGORIES};
 use crate::materials::store as material_store;
+use crate::validation::max_chars_400;
 use crate::worksheet::template::extract::{self, stale_after};
 use crate::worksheet::template::store::{
     self, Detail, Summary, TemplateRow, STATUS_EXTRACTING, STATUS_FAILED, STATUS_READY,
@@ -48,11 +49,7 @@ fn check_title(title: &str) -> AppResult<String> {
     if title.is_empty() {
         return Err(AppError::bad_request("版型名稱不能是空的。"));
     }
-    if title.chars().count() > MAX_TITLE_CHARS {
-        return Err(AppError::bad_request(format!(
-            "版型名稱最多 {MAX_TITLE_CHARS} 字。"
-        )));
-    }
+    max_chars_400("版型名稱", title, MAX_TITLE_CHARS)?;
     Ok(title.to_string())
 }
 
@@ -378,10 +375,7 @@ pub async fn copy(
 
 /// 「<title>（我的版本）」 within the title limit.
 pub fn copy_title(title: &str) -> String {
-    const SUFFIX: &str = "（我的版本）";
-    let room = MAX_TITLE_CHARS - SUFFIX.chars().count();
-    let base: String = title.trim().chars().take(room).collect();
-    format!("{}{SUFFIX}", base.trim_end())
+    crate::text::with_suffix(title, "（我的版本）", MAX_TITLE_CHARS)
 }
 
 #[cfg(test)]

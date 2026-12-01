@@ -112,7 +112,7 @@ fn pick_one_item(
                 .push(format!("這次只要「{label}」，purpose 一定是「{label}」。"));
             continue;
         }
-        if not_again.contains(&super::super::checks::norm(&item.prompt_en).to_lowercase()) {
+        if not_again.contains(&crate::text::norm(&item.prompt_en).to_lowercase()) {
             eval.problems
                 .push("這一題和被換掉的或其他題目一樣，請換一個問法。".to_string());
             continue;
@@ -158,7 +158,7 @@ pub async fn run_exit(
             std::iter::once(&r.declined)
                 .chain(&r.others)
                 .filter_map(|v| v["text"].as_str())
-                .map(|t| super::super::checks::norm(t).to_lowercase())
+                .map(|t| crate::text::norm(t).to_lowercase())
                 .collect()
         })
         .unwrap_or_default();

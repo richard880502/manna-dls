@@ -1,29 +1,30 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router";
-import { api, errorMessage } from "../api/client";
+import { shortDateTime } from "../lib/time";
+import { useEffect,useId,useRef,useState,type FormEvent } from "react";
+import { Link,useLocation,useNavigate,useParams } from "react-router";
+import { api,errorMessage } from "../api/client";
 import {
-  DRAFT_REVIEW_TITLE,
-  type DraftBlockEdit, type DraftCheckItem, type DraftDecision, type DraftEvidence, type DraftFixAt,
-  type DraftReview, type DraftReviewStart, type DraftSummary,
-} from "../api/draftReviews";
-import type { MaterialDetail, Unit } from "../api/types";
+  type DraftBlockEdit,type DraftCheckItem,type DraftDecision,type DraftEvidence,type DraftFixAt,
+  type DraftReview,type DraftReviewStart,type DraftSummary,
+} from "../api/types";
+import type { MaterialDetail,Unit } from "../api/types";
 import { Dialog } from "../components/Dialog";
 import { OncePerPage } from "../components/OncePerPage";
 import { usePopover } from "../components/Popover";
-import { ErrorText, Loading } from "../components/common";
-import { LibraryPicker, pickedOf } from "../components/library/LibraryPicker";
+import { ErrorText,Loading } from "../components/common";
+import { LibraryPicker,pickedOf } from "../components/library/LibraryPicker";
 import {
-  ARTICLE_WAYS, AttachDialog, AttachMenu, MaterialChip, PrivacyReminder, choiceTitle, type AttachWay,
+  ARTICLE_WAYS,AttachDialog,AttachMenu,MaterialChip,PrivacyReminder,choiceTitle,type AttachWay,
 } from "../components/material/AttachDialog";
-import { materialFields, type MaterialChoice } from "../components/material/MaterialChooser";
+import { materialFields,type MaterialChoice } from "../components/material/MaterialChooser";
 import { MaterialContent } from "../components/material/MaterialViewer";
 import { OcrFollow } from "../components/material/Ocr";
+import { DRAFT_REVIEW_TITLE } from "../lib/draftReview";
+import { RATING_LABEL } from "../lib/prep";
 import { ATTACH_LESSON_TEXT } from "../lib/create";
-import { ocrFailed, ocrOpen } from "../lib/ocr";
+import { ocrFailed,ocrOpen } from "../lib/ocr";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useWorksheetActivity } from "../lib/useWorksheetActivity";
 import { usePoll } from "../lib/usePoll";
-import { formatDateTime } from "../lib/worksheet";
 
 function OpenForm() {
   useWorksheetActivity();
@@ -187,7 +188,7 @@ function OpenForm() {
             {history.map((entry) => (
               <li className="row" key={entry.id}>
                 <Link to={`/draft-reviews/${entry.id}`}>{entry.title}</Link>
-                <span className="meta">{formatDateTime(entry.created_at)}</span>
+                <span className="meta">{shortDateTime(entry.created_at)}</span>
               </li>
             ))}
           </ul>
@@ -216,7 +217,6 @@ const DECISIONS = {
   not_applicable: "不適用",
 } satisfies Record<DraftDecision["choice"], string>;
 
-const RATINGS = { met: "符合", partial: "部分符合", not_seen: "未見" } as const;
 
 const MAX_BLOCKS = 60;
 
@@ -277,7 +277,7 @@ function ItemDecisions({ item, previous, label, onSave }: {
     <div className="draft-review-decisions" role="group" aria-label={`處理 ${label}`}>
       <div className="button-row">
         {(Object.keys(DECISIONS) as DraftDecision["choice"][]).map((choice) => (
-          <button key={choice} type="button" className="tool-button" aria-pressed={previous?.choice === choice}
+          <button key={choice} type="button" className="chip is-small" aria-pressed={previous?.choice === choice}
             disabled={busy} onClick={() => {
               if (choice === "keep") {
                 setReason(previous?.reason ?? "");
@@ -494,7 +494,7 @@ function Review({ reviewId }: { reviewId: number }) {
   const fixTags = (items: DraftCheckItem[]) => items.map((item) => (
     <li key={item.id}>
       <button type="button" className={`siop-rating is-${item.rating}`} onClick={() => showItem(item.id)}>
-        {`${item.id} ${criterion(item.id)} · ${RATINGS[item.rating]}`}
+        {`${item.id} ${criterion(item.id)} · ${RATING_LABEL[item.rating]}`}
       </button>
     </li>
   ));
@@ -531,7 +531,7 @@ function Review({ reviewId }: { reviewId: number }) {
           onChange={(event) => selectVersion(Number(event.target.value))}>
           {current.versions.map((entry, i) => (
             <option key={entry.version_no} value={entry.version_no}>
-              第 {entry.version_no} 版{i === 0 ? "（最新）" : ""} · {formatDateTime(entry.created_at)}
+              第 {entry.version_no} 版{i === 0 ? "（最新）" : ""} · {shortDateTime(entry.created_at)}
             </option>
           ))}
         </select>
@@ -646,7 +646,7 @@ function Review({ reviewId }: { reviewId: number }) {
               <select id={`${id}-check`} value={displayedCheck?.id ?? ""} disabled={busy || !!edit}
                 onChange={(event) => setSelection({ version, check: Number(event.target.value) })}>
                 {checks.map((check, i) => (
-                  <option key={check.id} value={check.id}>第 {checks.length - i} 次 · {formatDateTime(check.created_at)}</option>
+                  <option key={check.id} value={check.id}>第 {checks.length - i} 次 · {shortDateTime(check.created_at)}</option>
                 ))}
               </select>
             </div>
@@ -671,7 +671,7 @@ function Review({ reviewId }: { reviewId: number }) {
                           else itemHeads.current.delete(item.id);
                         }}>{item.id}　{item.name}</h3>
                         <span className={`siop-rating ${judgment ? `is-${judgment.rating}` : "is-none"}`}>
-                          {judgment ? RATINGS[judgment.rating] : "AI 不評"}
+                          {judgment ? RATING_LABEL[judgment.rating] : "AI 不評"}
                         </span>
                       </div>
                       {item.scope === "classroom" ? <p className="field-hint">{item.note}</p> : judgment && (

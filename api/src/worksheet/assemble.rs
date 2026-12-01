@@ -1693,7 +1693,7 @@ pub fn text_units(sheet: &Sheet) -> Vec<TextUnit> {
     let mut lines: Vec<TextUnit> = Vec::new();
     let mut push = |place: String, text: &str, kind: UnitKind| {
         // One unit per line: line breaks inside a text become spaces.
-        let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let flat = crate::text::collapse_ws(text);
         if !flat.is_empty() {
             lines.push(TextUnit {
                 place,
@@ -1821,62 +1821,219 @@ mod tests {
             .collect()
     }
 
-    /// The same cases as `printedOption` / `printedAnswer` in
-    /// web/src/__tests__/worksheetPrint.test.ts: the preview and the exports letter alike.
-    #[test]
-    fn choices_print_lettered_once() {
-        for (text, index, printed) in [
-            ("Paris", 0, "(A) Paris"),
-            ("London", 1, "(B) London"),
-            ("A. Paris", 0, "(A) Paris"),
-            ("(A) Paris", 0, "(A) Paris"),
-            ("（B）London", 1, "(B) London"),
-            ("( c ) Rome", 2, "(C) Rome"),
-            ("b) London", 1, "(B) London"),
-            ("D: Tokyo", 3, "(D) Tokyo"),
-            ("C．Rome", 2, "(C) Rome"),
-            ("C、Rome", 2, "(C) Rome"),
-            // Not its own position, no space after the dot, or nothing after the label: kept.
-            ("B. London", 0, "(A) B. London"),
-            ("A.D. 1066", 0, "(A) A.D. 1066"),
-            ("A lot of rain", 0, "(A) A lot of rain"),
-            ("A.", 0, "(A) A."),
-            ("(A)", 0, "(A) (A)"),
-            ("True", 0, "(A) True"),
-        ] {
-            assert_eq!(printed_option(text, index), printed, "{text:?} at {index}");
-        }
-        assert_eq!(option_label(0), "(A)");
-        assert_eq!(option_label(11), "(L)");
+    #[derive(serde::Deserialize)]
+    struct TextCase<T> {
+        text: String,
+        expected: T,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct LabelCase {
+        index: usize,
+        expected: String,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct OptionCase {
+        index: usize,
+        #[serde(flatten)]
+        printed: TextCase<String>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct AnswerCase {
+        format: Option<String>,
+        answer: String,
+        options: Vec<String>,
+        expected: String,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct LinesCase {
+        format: Option<String>,
+        level: Level,
+        expected: u8,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct ReferenceCase {
+        numbers: HashMap<usize, usize>,
+        #[serde(flatten)]
+        printed: TextCase<String>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct ProjectionBlock {
+        id: String,
+        bloom: Option<crate::worksheet::Bloom>,
+        instructions: String,
+        item_levels: Vec<Level>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct ProjectionCase {
+        level: Level,
+        expected: Vec<(String, String, Vec<usize>)>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct BloomProjection {
+        blocks: Vec<ProjectionBlock>,
+        cases: Vec<ProjectionCase>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Rules {
+        option_labels: Vec<LabelCase>,
+        printed_options: Vec<OptionCase>,
+        printed_answers: Vec<AnswerCase>,
+        columns: Vec<TextCase<Option<Vec<String>>>>,
+        placeholder_headings: Vec<TextCase<bool>>,
+        answer_lines: Vec<LinesCase>,
+        question_numbers: Vec<TextCase<String>>,
+        references: Vec<ReferenceCase>,
+        word_lists: Vec<TextCase<Option<Vec<String>>>>,
+        block_letters: Vec<LabelCase>,
+        bloom_projection: BloomProjection,
+    }
+
+    fn rules() -> Rules {
+        serde_json::from_str(include_str!("../../tests/fixtures/worksheet_rules.json"))
+            .expect("worksheet rules shared with Vitest")
     }
 
     #[test]
-    fn a_choice_answer_prints_with_its_letter() {
-        let options: Vec<String> = ["Paris", "London", "Rome", "Tokyo"]
-            .map(String::from)
-            .to_vec();
-        let lettered: Vec<String> = ["A. Paris", "B. London", "C. Rome", "D. Tokyo"]
-            .map(String::from)
-            .to_vec();
-        for (format, answer, opts, printed) in [
-            (Some(FMT_CHOICE), "London", &options, "(B) London"),
-            (Some(FMT_CHOICE), " london ", &options, "(B) London"),
-            (Some(FMT_CHOICE), "B. London", &options, "(B) London"),
-            (Some(FMT_CHOICE), "(D) Tokyo", &options, "(D) Tokyo"),
-            (Some(FMT_CHOICE), "Rome", &lettered, "(C) Rome"),
-            // Not one of the choices (or only a letter): as written.
-            (Some(FMT_CHOICE), "Berlin", &options, "Berlin"),
-            (Some(FMT_CHOICE), "B", &options, "B"),
-            // Other formats keep their answer.
-            (Some(FMT_TRUE_FALSE), "True", &options, "True"),
-            (Some("簡答題"), "London", &options, "London"),
-            (None, "London", &options, "London"),
-        ] {
+    fn choices_and_answers_follow_the_shared_rules() {
+        let rules = rules();
+        for case in rules.option_labels {
+            assert_eq!(option_label(case.index), case.expected);
+        }
+        for OptionCase { index, printed } in rules.printed_options {
             assert_eq!(
-                printed_answer(format, answer, opts),
-                printed,
-                "{format:?} {answer:?}"
+                printed_option(&printed.text, index),
+                printed.expected,
+                "{:?}",
+                printed.text
             );
+        }
+        for case in rules.printed_answers {
+            assert_eq!(
+                printed_answer(case.format.as_deref(), &case.answer, &case.options),
+                case.expected,
+                "{:?} {:?}",
+                case.format,
+                case.answer,
+            );
+        }
+    }
+
+    #[test]
+    fn tables_and_word_lists_follow_the_shared_rules() {
+        let rules = rules();
+        for case in rules.columns {
+            assert_eq!(
+                super::super::columns_from_prompt(&case.text),
+                case.expected,
+                "{:?}",
+                case.text
+            );
+        }
+        for case in rules.placeholder_headings {
+            assert_eq!(
+                super::super::table::is_placeholder(&case.text),
+                case.expected,
+                "{:?}",
+                case.text
+            );
+        }
+        for case in rules.word_lists {
+            assert_eq!(
+                super::super::parse_word_list(&case.text),
+                case.expected,
+                "{:?}",
+                case.text
+            );
+        }
+    }
+
+    #[test]
+    fn question_numbers_and_lines_follow_the_shared_rules() {
+        let rules = rules();
+        for case in rules.answer_lines {
+            assert_eq!(
+                answer_lines(case.format.as_deref(), case.level),
+                case.expected,
+                "{:?} {:?}",
+                case.format,
+                case.level
+            );
+        }
+        for case in rules.question_numbers {
+            assert_eq!(
+                without_own_number(&case.text),
+                case.expected,
+                "{:?}",
+                case.text
+            );
+        }
+        for ReferenceCase { numbers, printed } in rules.references {
+            assert_eq!(
+                renumber_refs(&printed.text, &numbers),
+                printed.expected,
+                "{:?}",
+                printed.text
+            );
+        }
+    }
+
+    #[test]
+    fn block_letters_and_bloom_projection_follow_the_shared_rules() {
+        let rules = rules();
+        for case in rules.block_letters {
+            assert_eq!(letter(case.index), case.expected, "index {}", case.index);
+        }
+        let projection = rules.bloom_projection;
+        let content = Content {
+            levels: Level::ALL.to_vec(),
+            blocks: projection
+                .blocks
+                .into_iter()
+                .map(|block| {
+                    let items = if block.item_levels.is_empty() {
+                        vec![]
+                    } else {
+                        vec![item(
+                            &format!("{}-i1", block.id),
+                            &block.item_levels,
+                            "簡答題",
+                        )]
+                    };
+                    Block {
+                        id: block.id,
+                        enabled: true,
+                        bloom: block.bloom,
+                        instructions: block.instructions,
+                        items,
+                        ..Block::default()
+                    }
+                })
+                .collect(),
+            ..Content::default()
+        };
+        for case in projection.cases {
+            let sheet = project("Worksheet", &content, case.level, Audience::Student);
+            let actual: Vec<_> = sheet
+                .blocks
+                .into_iter()
+                .map(|block| {
+                    (
+                        block.id,
+                        block.label,
+                        block.items.iter().map(|item| item.no).collect::<Vec<_>>(),
+                    )
+                })
+                .collect();
+            assert_eq!(actual, case.expected, "{:?}", case.level);
         }
     }
 

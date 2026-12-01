@@ -11,11 +11,11 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Value};
 
-use super::template::{enum_of, obj, s_max, strings_max};
 use super::{
     Settings, ANSWER_FORMATS, FMT_BLANK, FMT_CHOICE, FMT_MATCHING, FMT_ORGANIZER, FMT_PARAGRAPH,
     FMT_SHORT, FMT_TABLE, FMT_TRUE_FALSE, GEN_FRAMES, GEN_WARMUP, GEN_WORD_LIST,
 };
+use crate::ai::schema::{enum_of, obj, s_max, strings_max};
 use crate::text::clip_chars;
 
 // ---------------------------------------------------------------- the six levels

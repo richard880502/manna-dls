@@ -29,6 +29,7 @@ use crate::materials::store::{self as material_store, Deleted, MaterialRow, Uplo
 use crate::materials::Kind;
 use crate::routes::library::read_file_field;
 use crate::routes::templates::{self, TagsInput};
+use crate::validation::max_chars_400;
 use crate::worksheet::template::extract::{self as tpl_extract, check_source_text, stale_after};
 use crate::worksheet::template::store::{self as tpl_store, NewTemplate};
 use crate::worksheet::template::MAX_TITLE_CHARS as MAX_TEMPLATE_TITLE_CHARS;
@@ -235,11 +236,7 @@ fn check_template_title(raw: &str) -> AppResult<Option<String>> {
     if title.is_empty() {
         return Ok(None);
     }
-    if title.chars().count() > MAX_TEMPLATE_TITLE_CHARS {
-        return Err(AppError::bad_request(format!(
-            "範本名稱最多 {MAX_TEMPLATE_TITLE_CHARS} 字。"
-        )));
-    }
+    max_chars_400("範本名稱", title, MAX_TEMPLATE_TITLE_CHARS)?;
     Ok(Some(title.to_string()))
 }
 

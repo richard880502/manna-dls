@@ -1,0 +1,51 @@
+export type SchoolTrack = "general" | "vocational" | "comprehensive";
+
+/** kb_manager（知識庫管理員）管理課綱條目與詞彙表，沒有主持人的其他權限。 */
+export type Role = "teacher" | "pi" | "kb_manager" | "ra" | "rater" | "engineer";
+
+/** 角色擁有的權限（GET /api/me 的 capabilities）。 */
+export type Capability = "administer" | "manage_knowledge" | "use_materials";
+
+export interface Teacher {
+  id: number;
+  research_id: string;
+  school_track: SchoolTrack;
+  role: Role;
+  /** 由登入及 /me 端點提供。 */
+  capabilities: Capability[];
+}
+
+// ---- Request / response shapes for endpoints ----
+
+export interface AppConfig {
+  demo_mode: boolean;
+  ai_enabled: boolean;
+  ai_provider: string;
+  ai_model: string;
+  route_choice_enabled: boolean;
+  /** 教材庫能不能上傳檔案（後端有設定儲存空間）；貼上文字不受影響 */
+  uploads_enabled?: boolean;
+  /** 社群（主持人的研究開關，預設關）；關閉時網頁不顯示任何與分享有關的東西 */
+  community_enabled: boolean;
+}
+
+export interface LoginResponse {
+  token: string;
+  teacher: Teacher;
+}
+
+export interface OkResponse {
+  ok: true;
+}
+
+export type ApiErrorCode =
+  | "bad_request"
+  | "unauthorized"
+  | "forbidden"
+  | "not_found"
+  | "conflict"
+  | "internal";
+
+export interface ApiErrorBody {
+  error: { code: ApiErrorCode; message: string };
+}

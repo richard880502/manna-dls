@@ -13,7 +13,7 @@ import type {
   WsSheet,
 } from "../api/types";
 import { worksheetContent, worksheetState, wsSheet } from "../test/fixtures/worksheet";
-import { baseRoutes, mockApi, renderApp, respond, signIn, teacher } from "../test/mockApi";
+import { piTeacher, baseRoutes, mockApi, renderApp, respond, signIn } from "../test/mockApi";
 
 const nav = () => within(screen.getByRole("navigation", { name: "主要導覽" }));
 
@@ -29,9 +29,10 @@ const sheet = (title = "The Umbrella Stand"): WsSheet => wsSheet("student", {
       title: "Paragraph 1: Find",
       instructions: "Read paragraph 1.",
       steps: [],
+      steps_lead: "",
       vocabulary: [],
       supports: [],
-      items: [{ no: 1, answer_format: "簡答題", prompt: "Who put the stand outside?", options: [], lines: 2 }],
+      items: [{ id: "i-1", no: 1, answer_format: "簡答題", prompt: "Who put the stand outside?", options: [], lines: 2 }],
     },
   ],
 });
@@ -396,7 +397,7 @@ describe("社群: 我的分享", () => {
 });
 
 describe("社群: the admin switch", () => {
-  const pi = { ...teacher, role: "pi" as const };
+  const pi = piTeacher;
 
   it("has a card in 模型與研究設定 and a row in 總覽", async () => {
     signIn();

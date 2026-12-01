@@ -10,19 +10,14 @@
 //! hashes only.
 
 use std::collections::HashMap;
-use std::io::Cursor;
 
 use bytes::Bytes;
-use futures_util::TryStreamExt;
-use image::codecs::jpeg::JpegEncoder;
-use image::imageops::FilterType;
 use serde::Serialize;
 use serde_json::{json, Value};
 use sqlx::PgPool;
 
 use crate::ai::LlmImage;
 use crate::error::{AppError, AppResult};
-use crate::storage::StorageError;
 use crate::AppState;
 
 /// Images one message may carry.
@@ -81,40 +76,12 @@ fn accepted(filename: &str) -> Option<crate::materials::FileType> {
 
 /// Decodes, turns upright, scales down and writes JPEG (transparency on white). CPU-bound.
 pub fn normalize(data: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
-    let (mut image, orientation) =
-        crate::materials::ocr::render::decode(data).map_err(|_| MSG_UNREADABLE.to_string())?;
-    image.apply_orientation(orientation);
-    if image.width() == 0 || image.height() == 0 {
-        return Err(MSG_UNREADABLE.to_string());
-    }
-    if image.width() > MAX_SIDE || image.height() > MAX_SIDE {
-        image = image.resize(MAX_SIDE, MAX_SIDE, FilterType::Triangle);
-    }
-    let flat = crate::materials::thumbnail::on_white(&image);
-    let mut out = Cursor::new(Vec::new());
-    flat.write_with_encoder(JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY))
-        .map_err(|_| MSG_UNREADABLE.to_string())?;
-    Ok((out.into_inner(), flat.width(), flat.height()))
+    crate::materials::thumbnail::normalize_jpeg(data, MAX_SIDE, JPEG_QUALITY, MSG_UNREADABLE)
 }
 
 fn storage_key(session_id: i64) -> String {
     let token = crate::auth::new_token();
     format!("prep-images/s{session_id}/{}.jpg", &token[..24])
-}
-
-async fn read_all(state: &AppState, key: &str) -> Result<Vec<u8>, StorageError> {
-    let Some(storage) = state.storage.as_deref() else {
-        return Err(StorageError::NotFound);
-    };
-    storage
-        .get(key, None)
-        .await?
-        .try_fold(Vec::new(), |mut acc, chunk| async move {
-            acc.extend_from_slice(&chunk);
-            Ok(acc)
-        })
-        .await
-        .map_err(|e| StorageError::Other(e.into()))
 }
 
 async fn forget_objects(state: &AppState, keys: &[String]) {
@@ -123,7 +90,7 @@ async fn forget_objects(state: &AppState, keys: &[String]) {
     };
     for key in keys {
         match storage.delete(key).await {
-            Ok(()) | Err(StorageError::NotFound) => {}
+            Ok(()) => {}
             Err(e) => tracing::warn!(key, error = %e, "removing an attached image failed"),
         }
     }
@@ -158,9 +125,7 @@ pub async fn upload(
     filename: &str,
     data: Bytes,
 ) -> AppResult<PrepImage> {
-    let Some(storage) = state.storage.clone() else {
-        return Err(crate::materials::store::storage_missing());
-    };
+    let storage = state.storage()?;
     let file_type = accepted(filename).ok_or_else(|| AppError::bad_request(MSG_TYPE))?;
     if data.len() as u64 > MAX_BYTES {
         return Err(AppError::bad_request(MSG_TOO_BIG));
@@ -190,7 +155,7 @@ pub async fn upload(
         .await
         .map_err(|e| {
             tracing::error!(session_id, error = %e, "storing an attached image failed");
-            crate::materials::store::storage_missing()
+            crate::storage::write_failed()
         })?;
     let row: Result<PrepImage, sqlx::Error> = sqlx::query_as(
         "INSERT INTO prep_images
@@ -233,16 +198,7 @@ pub async fn find(db: &PgPool, session_id: i64, image_id: i64) -> AppResult<Stor
 
 /// The bytes of a stored image.
 pub async fn bytes_of(state: &AppState, key: &str) -> AppResult<Vec<u8>> {
-    if state.storage.is_none() {
-        return Err(crate::materials::store::storage_missing());
-    }
-    read_all(state, key).await.map_err(|e| match e {
-        StorageError::NotFound => AppError::not_found(MSG_NOT_FOUND),
-        StorageError::Other(e) => {
-            tracing::error!(error = %e, "reading an attached image failed");
-            AppError::Unavailable("圖片暫時讀不到，請稍後再試。".into())
-        }
-    })
+    crate::storage::bytes_of(state, key, MSG_NOT_FOUND).await
 }
 
 /// 移除 an image that was not sent yet.
@@ -421,8 +377,11 @@ pub async fn load(
     .fetch_all(&state.db)
     .await?;
     let mut out = Attached::none();
+    let Some(storage) = state.storage.as_deref() else {
+        return Ok(out);
+    };
     for r in rows {
-        match read_all(state, &r.storage_key).await {
+        match storage.read_all(&r.storage_key).await {
             Ok(data) => {
                 out.images.push(LlmImage {
                     media_type: MIME,
@@ -460,7 +419,7 @@ pub async fn purge_session(state: &AppState, session_id: i64) -> AppResult<()> {
     };
     for key in &keys {
         match storage.delete(key).await {
-            Ok(()) | Err(StorageError::NotFound) => {}
+            Ok(()) => {}
             Err(e) => {
                 tracing::error!(session_id, error = %e, "deleting an attached image failed");
                 return Err(AppError::Unavailable(
@@ -475,6 +434,8 @@ pub async fn purge_session(state: &AppState, session_id: i64) -> AppResult<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Cursor;
+
     use super::*;
 
     fn png(w: u32, h: u32) -> Vec<u8> {

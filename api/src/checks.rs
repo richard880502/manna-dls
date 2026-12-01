@@ -11,7 +11,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::ai::schemas::{CoreAssistOutput, MaterialFocusesOutput, PlanSuggestOutput};
-use crate::retrieval::is_cjk;
+use crate::text::contains_cjk;
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct CheckResult {
@@ -90,10 +90,6 @@ pub fn all_passed(results: &[CheckResult]) -> bool {
 
 pub fn report(results: &[CheckResult]) -> Value {
     json!({ "passed": all_passed(results), "checks": results })
-}
-
-pub fn contains_cjk(s: &str) -> bool {
-    s.chars().any(is_cjk)
 }
 
 // ---------------------------------------------------------------- level mapping
@@ -470,16 +466,6 @@ mod tests {
 
     fn failed(r: &[CheckResult]) -> Vec<&'static str> {
         r.iter().filter(|c| !c.passed).map(|c| c.name).collect()
-    }
-
-    #[test]
-    fn cjk_detection() {
-        assert!(contains_cjk("Think-Pair-Share 活動"));
-        assert!(!contains_cjk("Think-Pair-Share, 100%!"));
-        assert!(
-            !contains_cjk("（）。，"),
-            "punctuation alone is not Chinese text"
-        );
     }
 
     #[test]

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ApiError, api, setUnauthorizedHandler } from "../api/client";
+import { ApiError, api, setUnauthorizedHandler, SESSION_EXPIRED_MESSAGE } from "../api/client";
 import type { AppConfig, Preferences, Teacher } from "../api/types";
 import { clearToken, loadCurrentClass, loadToken, saveCurrentClass, saveToken } from "../lib/storage";
 
@@ -78,7 +78,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    setUnauthorizedHandler(() => dropSession("登入已過期，請重新登入。"));
+    setUnauthorizedHandler(() => dropSession(SESSION_EXPIRED_MESSAGE));
     return () => setUnauthorizedHandler(null);
   }, [dropSession]);
 
@@ -96,7 +96,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       .catch((err: unknown) => {
         if (!alive) return;
         if (err instanceof ApiError && err.status === 401) {
-          dropSession("登入已過期，請重新登入。");
+          dropSession(SESSION_EXPIRED_MESSAGE);
         } else {
           setAuthError(err instanceof ApiError ? err.message : "無法取得登入資訊，請稍後再試。");
           setAuthChecked(true);

@@ -38,6 +38,7 @@ pub mod storage;
 pub mod syllables;
 pub mod teaching_context;
 pub mod text;
+pub mod validation;
 pub mod vocabulary;
 pub mod worksheet;
 
@@ -57,6 +58,7 @@ use tower_http::trace::TraceLayer;
 use crate::ai::AiClient;
 use crate::config::Config;
 use crate::embedding::Embedder;
+use crate::error::AppResult;
 use crate::kb_embeddings::EmbedJobs;
 use crate::materials::access::LinkSigner;
 use crate::storage::Storage;
@@ -123,6 +125,11 @@ impl AppState {
             queue: Arc::default(),
             lexicon: Arc::default(),
         }
+    }
+
+    /// The object storage, or the teacher-facing "not configured" error.
+    pub fn storage(&self) -> AppResult<Arc<dyn Storage>> {
+        self.storage.clone().ok_or_else(storage::missing)
     }
 }
 

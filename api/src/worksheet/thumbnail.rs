@@ -21,7 +21,7 @@ use sqlx::PgPool;
 use crate::error::{AppError, AppResult};
 use crate::materials::ocr::render::{self, WorkDir};
 use crate::materials::thumbnail::{
-    read_all, shrink, MIME, MSG_NO_PDFTOPPM, MSG_NO_STORAGE, MSG_UNREADABLE, WIDTH,
+    shrink, MIME, MSG_NO_PDFTOPPM, MSG_NO_STORAGE, MSG_UNREADABLE, WIDTH,
 };
 use crate::storage::StorageError;
 use crate::worksheet::store::{self, Worksheet};
@@ -71,7 +71,7 @@ where
     let Some(storage) = state.storage.as_deref() else {
         return Err(AppError::Unavailable(MSG_NO_STORAGE.into()));
     };
-    match read_all(storage, key).await {
+    match storage.read_all(key).await {
         Ok(bytes) => return Ok(bytes),
         Err(StorageError::NotFound) => {}
         Err(e) => tracing::warn!(key, error = %e, "reading a kept worksheet preview failed"),
@@ -85,7 +85,7 @@ where
         .await
         .map_err(|e| anyhow::anyhow!("preview slots closed: {e}"))?;
     // Another request may have rendered it while this one waited for a slot.
-    if let Ok(bytes) = read_all(storage, key).await {
+    if let Ok(bytes) = storage.read_all(key).await {
         return Ok(bytes);
     }
     let pdf = make_pdf().await?;
@@ -126,7 +126,7 @@ pub async fn forget(state: &AppState, ws: &Worksheet) {
         let fp = fingerprint(&state.db, ws).await?;
         let key = cache_key(ws.id, latest.version_no, &fp);
         match storage.delete(&key).await {
-            Ok(()) | Err(StorageError::NotFound) => Ok(()),
+            Ok(()) => Ok(()),
             Err(e) => Err(AppError::Internal(e.into())),
         }
     }

@@ -101,10 +101,10 @@ fn check_blocks(blocks: &[DraftBlock]) -> AppResult<()> {
     let mut total = 0;
     for block in blocks {
         let len = block.text.chars().count();
-        if len > worksheet::MAX_TEXT_CHARS {
+        if len > crate::validation::MAX_FIELD_CHARS {
             return Err(AppError::bad_request(format!(
                 "每個區塊最多 {} 字，請分成幾個區塊。",
-                worksheet::MAX_TEXT_CHARS
+                crate::validation::MAX_FIELD_CHARS
             )));
         }
         total += len;
@@ -142,7 +142,7 @@ fn too_long(chars: usize) -> AppError {
 async fn word_pieces(state: &AppState, row: &materials::MaterialRow) -> Option<Vec<Piece>> {
     let storage = state.storage.clone()?;
     let key = row.storage_key.clone()?;
-    let data = match crate::materials::thumbnail::read_all(storage.as_ref(), &key).await {
+    let data = match storage.read_all(&key).await {
         Ok(data) => data,
         Err(error) => {
             tracing::warn!(material_id = row.id, %error, "reading a Word draft again failed");

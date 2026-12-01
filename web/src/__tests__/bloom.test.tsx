@@ -305,6 +305,25 @@ describe("worksheet editor: Bloom chip, distribution and hint", () => {
     expect(screen.getAllByRole("textbox", { name: /^題目 \d$/ })).toHaveLength(4);
   });
 
+  it("omits legacy Bloom blocks from other versions and keeps the printed section numbers", async () => {
+    const state = generated();
+    state.levels = ["standard", "advanced"];
+    state.content.levels = state.levels;
+    state.content.blocks.splice(1, 0, wsBlock("advanced-only", {
+      title: "Advanced block",
+      instructions: "Compare two examples.",
+      bloom: "analyze",
+      items: [item("advanced-only-i1", "What has changed?", "analyze", { levels: ["advanced"] })],
+    }));
+    mockApi(routes(state));
+    renderApp("/worksheets/5");
+
+    const sectionB = within(await screen.findByRole("region", { name: "區塊 B" }));
+    expect(sectionB.getByRole("textbox", { name: "題目 3" })).toHaveValue("Why did the neighbors laugh?");
+    expect(screen.queryByText(/已關掉，不會印出/)).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue("Compare two examples.")).not.toBeInTheDocument();
+  });
+
   it("no bar on a worksheet without any Bloom tags", async () => {
     const old = generated();
     old.content.blocks = old.content.blocks.map((b) => ({ ...b, items: b.items.map((it) => ({ ...it, bloom: null })) }));
@@ -613,9 +632,7 @@ const sheetFor = (first: WsLevel) => (call: MockCall): WsSheet => {
   const audience = (params.get("audience") ?? "student") as WsAudience;
   const level = (params.get("level") ?? first) as WsLevel;
   const teacher = audience === "teacher";
-  const it = (no: number, prompt: string, bloom: Bloom | null) => ({
-    no,
-    answer_format: "簡答題",
+  const it = (no: number, prompt: string, bloom: Bloom | null) => ({ id: `i-${no}`, no, answer_format: "簡答題",
     prompt,
     options: [],
     lines: 2,
@@ -633,6 +650,7 @@ const sheetFor = (first: WsLevel) => (call: MockCall): WsSheet => {
         title: "Part A · Find the Facts",
         instructions: "",
         steps: [],
+        steps_lead: "",
         vocabulary: [],
         supports: [],
         items: [it(1, "Who put the umbrella stand outside?", "remember"), it(2, "What is the main idea?", "understand")],
@@ -644,6 +662,7 @@ const sheetFor = (first: WsLevel) => (call: MockCall): WsSheet => {
         title: "Look Closer",
         instructions: "",
         steps: [],
+        steps_lead: "",
         vocabulary: [],
         supports: [],
         items: [it(3, "Why did the neighbors laugh?", "analyze")],

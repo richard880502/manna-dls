@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Lesson, LessonDeletePreview, UnitDeletePreview } from "../api/types";
 import {
-  baseRoutes,
+  piTeacher, baseRoutes,
   classRef,
   coreVersion,
   materialBrowse,
@@ -285,7 +285,7 @@ describe("教材平台: 刪除 for those who manage the knowledge base", () => {
     let deleted = false;
     const api = mockApi({
       ...baseRoutes(),
-      "GET /api/me": { ...teacher, role: "pi" },
+      "GET /api/me": piTeacher,
       "GET /api/browse/materials": () => materialBrowse(deleted ? [] : [paper]),
       "DELETE /api/admin/library/31": () => {
         deleted = true;

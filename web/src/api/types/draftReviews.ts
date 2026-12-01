@@ -1,6 +1,6 @@
-import type { MaterialChoice } from "../components/material/MaterialChooser";
-
-export const DRAFT_REVIEW_TITLE = "我已有初稿，請 Manna 檢核";
+import type { JobStatus } from "./common";
+import type { MaterialChoice } from "./materials";
+import type { SiopCheckItem, SiopRating } from "./siop";
 
 export interface DraftReviewStart {
   article: MaterialChoice | null;
@@ -60,24 +60,18 @@ export interface DraftFixAt {
 
 export interface DraftCheckItem {
   id: string;
-  rating: "met" | "partial" | "not_seen";
+  rating: SiopRating;
   evidence: DraftEvidence[];
   gap: string;
   fix_at: DraftFixAt | null;
 }
 
-export interface DraftCriterion {
-  id: string;
-  name: string;
-  question: string;
-  scope: "page" | "partial" | "classroom";
-  note: string;
-}
+export type DraftCriterion = Pick<SiopCheckItem, "id" | "name" | "question" | "scope" | "note">;
 
 export interface DraftCheckSummary {
   id: number;
   version_no: number;
-  status: "running" | "done" | "failed";
+  status: JobStatus;
   created_at: string;
 }
 

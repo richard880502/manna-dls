@@ -19,6 +19,7 @@ use crate::progress::{self, Progress, Sink, Tracker};
 use crate::sop::{store as sop_store, MAX_MATERIAL_CHARS};
 use crate::teaching_context::owned_class;
 use crate::text::clip_chars;
+use crate::validation::max_chars_400;
 use crate::worksheet::material::SOURCE_LIBRARY;
 use crate::worksheet::template::extract::{MSG_MATERIAL_NOT_FOUND, MSG_NO_TEXT};
 use crate::worksheet::{Material, MAX_TITLE_CHARS};
@@ -126,11 +127,7 @@ async fn material_of(
         .material
         .as_ref()
         .ok_or_else(|| AppError::bad_request(MSG_NEEDS_MATERIAL))?;
-    if pasted.text.chars().count() > MAX_MATERIAL_CHARS {
-        return Err(AppError::bad_request(format!(
-            "教材最多 {MAX_MATERIAL_CHARS} 字。"
-        )));
-    }
+    max_chars_400("教材", &pasted.text, MAX_MATERIAL_CHARS)?;
     let title = clip_chars(
         pasted.title.as_deref().unwrap_or_default().trim(),
         MAX_TITLE_CHARS - 1,
@@ -153,11 +150,7 @@ pub async fn draft(
         return Err(AppError::bad_request(MSG_KIND));
     }
     let request = req.request.as_deref().unwrap_or_default().trim();
-    if request.chars().count() > MAX_REQUEST_CHARS {
-        return Err(AppError::bad_request(format!(
-            "內容最多 {MAX_REQUEST_CHARS} 字。"
-        )));
-    }
+    max_chars_400("內容", request, MAX_REQUEST_CHARS)?;
     let request = if is_bare_label(request) {
         String::new()
     } else {

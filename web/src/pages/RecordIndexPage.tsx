@@ -1,10 +1,10 @@
+import { shortDate } from "../lib/time";
 import { useLoad } from "../lib/useLoad";
 import { useId } from "react";
 import { Link } from "react-router";
 import { api } from "../api/client";
 import type { LessonRun, SchoolClass } from "../api/types";
 import { ErrorText, Loading } from "../components/common";
-import { formatShortDate } from "../lib/labels";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { MetaList } from "../components/MetaList";
 
@@ -24,7 +24,7 @@ function RunRow({ run, showClass }: { run: LessonRun; showClass: boolean }) {
         <MetaList
           className="meta"
           items={[
-            formatShortDate(run.started_at),
+            shortDate(run.started_at),
             `順利 ${run.good_count} 次`,
             `卡住 ${run.stuck_count} 次`,
             open ? "上課中" : run.review_completed_at ? "已補寫" : "還沒補寫",
@@ -35,7 +35,7 @@ function RunRow({ run, showClass }: { run: LessonRun; showClass: boolean }) {
         <Link
           className={`text-link${action === "回顧" ? " is-plain" : ""}`}
           to={to}
-          aria-label={`${action}：${run.lesson_title} ${formatShortDate(run.started_at)}`}
+          aria-label={`${action}：${run.lesson_title} ${shortDate(run.started_at)}`}
         >
           {action}
         </Link>

@@ -13,6 +13,9 @@ export function prepTurn(overrides: Partial<PrepTurn> = {}): PrepTurn {
     status: "done",
     error: null,
     worksheet: null,
+    template: null,
+    images: [],
+    progress: null,
     result: null,
     interaction_id: null,
     created_at: STARTED_AT,
@@ -39,6 +42,11 @@ export function prepSession(
     turns: turns.map((turn, index) => ({ ...turn, seq: index + 1 })),
     running: turns.some((turn) => turn.status === "running"),
     next: [],
+    options: {},
+    preview_worksheet: null,
+    preview_text: null,
+    material_paragraphs: null,
+    material_selected: null,
     ...overrides,
   };
 }

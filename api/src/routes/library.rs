@@ -29,6 +29,7 @@ use crate::materials::thumbnail;
 use crate::materials::{self, file_type_for_name, Kind, FILE_TYPES};
 use crate::storage::{ByteRange, StorageError};
 use crate::teaching_context::owned_lesson;
+use crate::validation::max_chars_400;
 use crate::worksheet::template::store as template_store;
 use crate::AppState;
 
@@ -224,9 +225,7 @@ pub async fn upload(
     mut form: Multipart,
 ) -> AppResult<Json<serde_json::Value>> {
     teacher.require(Capability::UseMaterials)?;
-    if state.storage.is_none() {
-        return Err(store::storage_missing());
-    }
+    state.storage()?;
     // Uploads are buffered: only a few at a time (the others wait their turn).
     let _slot = state
         .upload_slots
@@ -428,12 +427,7 @@ pub async fn split_preview(
     ApiJson(req): ApiJson<SplitPreview>,
 ) -> AppResult<Json<Value>> {
     teacher.require(Capability::UseMaterials)?;
-    if req.text.chars().count() > crate::materials::MAX_PASTED_CHARS {
-        return Err(AppError::bad_request(format!(
-            "教材最多 {} 字。",
-            crate::materials::MAX_PASTED_CHARS
-        )));
-    }
+    max_chars_400("教材", &req.text, crate::materials::MAX_PASTED_CHARS)?;
     let paragraphs = crate::sop::split_paragraphs(&req.text);
     Ok(Json(json!({ "paragraph_count": paragraphs.len() })))
 }
@@ -811,12 +805,7 @@ pub struct CreateAnnotation {
 }
 
 fn check_note(note: &str) -> AppResult<()> {
-    if note.chars().count() > annotations::MAX_NOTE_CHARS {
-        return Err(AppError::bad_request(format!(
-            "註記最多 {} 字。",
-            annotations::MAX_NOTE_CHARS
-        )));
-    }
+    max_chars_400("註記", note, annotations::MAX_NOTE_CHARS)?;
     Ok(())
 }
 

@@ -16,8 +16,8 @@ export function Chip({
 }) {
   return (
     <label className={`ws-chip${starred ? " is-suggested" : ""}`}>
-      <input type="checkbox" checked={checked} disabled={disabled} onChange={onChange} />
-      <span>
+      <input className="overlay-input" type="checkbox" checked={checked} disabled={disabled} onChange={onChange} />
+      <span className="chip is-small">
         {starred && <span className="star" aria-hidden="true" />}
         {label}
         {starred && <span className="sr-only">（Manna 先選的）</span>}

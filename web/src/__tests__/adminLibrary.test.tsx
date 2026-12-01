@@ -1,3 +1,4 @@
+import { materialCardMeta } from "../lib/library";
 // 教材與範本管理 (docs/API.md「Phase 2.9」, "Frontend: admin side"): the role gate, what a bulk
 // upload fills in from file and folder names, 全部上傳 two at a time with each row's progress,
 // error and retry, edit and delete in the admin list, and polling while templates are being read.
@@ -16,24 +17,25 @@ import {
   guessMaterialCategory,
   guessTags,
   isSystemFile,
-  materialMeta,
   parseTags,
   tagsProblem,
   templateMeta,
   titleFromPath,
 } from "../components/adminLibrary/prefill";
-import { baseRoutes, mockApi, renderApp, respond, signIn, teacher, type MockCall } from "../test/mockApi";
+import { NO_OCR, piTeacher, kbManager, baseRoutes, mockApi, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
 import { getMeta, metaItems } from "../test/metaList";
 
 const LIB = "/api/admin/library";
 const TPL = "/api/admin/library/templates";
 
-const pi = { ...teacher, research_id: "PI-01", role: "pi" as const };
-const manager = { ...teacher, research_id: "KB-01", role: "kb_manager" as const };
+const pi = { ...piTeacher, research_id: "PI-01" };
+const manager = { ...kbManager, research_id: "KB-01" };
 
 // ---------------------------------------------------------------- fixtures
 
 const materialCard = (overrides: Partial<AdminLibraryMaterial> = {}): AdminLibraryMaterial => ({
+  ocr: NO_OCR,
+  text_source: "file",
   id: 101,
   title: "114學測英文_試題",
   scope: "platform",
@@ -77,6 +79,7 @@ const templateCard = (overrides: Partial<AdminLibraryTemplate> = {}): AdminLibra
 });
 
 const templateRow = (overrides: Partial<AdminLibraryTemplateRow> = {}): AdminLibraryTemplateRow => ({
+  error: null,
   ...templateCard(),
   uploaded_by: "KB-01",
   size_bytes: 4096,
@@ -209,10 +212,12 @@ describe("defaults from file and folder names", () => {
   });
 
   it("says what a row is", () => {
-    expect(materialMeta(materialCard())).toEqual(["Word", "約 2,900 字"]);
-    expect(materialMeta(materialCard({ file_type: "pdf", page_count: 7, word_count: 0, paragraph_count: 6 }))).toEqual(["PDF", "7 頁", "6 段"]);
-    expect(materialMeta(materialCard({ file_type: "pdf", text_status: "no_text" }))).toEqual(["PDF", "讀不到文字（可能是掃描檔）"]);
+    expect(materialCardMeta(materialCard())).toEqual(["Word", "40 段", "約 2,900 字"]);
+    expect(materialCardMeta(materialCard({ file_type: "pdf", page_count: 7, word_count: 0, paragraph_count: 6 }))).toEqual(["PDF", "7 頁"]);
+    expect(materialCardMeta(materialCard({ file_type: "pdf", text_status: "no_text" }))).toEqual(["PDF", "沒有可選取的文字"]);
+    expect(materialCardMeta(materialCard({ word_count: 455 }))).toContain("約 460 字");
     expect(templateMeta(ready())).toEqual(["4 區", "英文指示", "自學講義"]);
+    expect(templateMeta(ready({ instruction_language: "中英並用" }))).toContain("中英並用指示");
   });
 
   it("fills each row from a picked folder's paths, and leaves out what cannot be uploaded", async () => {
@@ -379,7 +384,7 @@ describe("全部上傳", () => {
     await answer(added("112 學測英文 試題"));
     // A slot is free: the third goes; never more than two at once.
     await waitFor(() => expect(formsTo(api, LIB)).toHaveLength(3));
-    expect(first.getByText("已加入：Word，約 2,900 字")).toBeInTheDocument();
+    expect(first.getByText("已加入：Word，40 段，約 2,900 字")).toBeInTheDocument();
     await answer(respond(413, { error: { code: "platform_quota", message: "平台空間已滿，請先刪除不用的檔案。" } }));
     const tve = fileRow("113統測_英文_標準答案.pdf");
     expect(await tve.findByText("上傳失敗")).toBeInTheDocument();
@@ -456,7 +461,7 @@ describe("全部上傳", () => {
     await user.upload(tab.getByLabelText("選擇檔案"), [fileAt("114學測英文_試題.pdf")]);
     await user.click(tab.getByRole("button", { name: "全部上傳" }));
     expect(
-      await fileRow("114學測英文_試題.pdf").findByText("已加入：PDF，3 頁，讀不到文字（可能是掃描檔）"),
+      await fileRow("114學測英文_試題.pdf").findByText("已加入：PDF，3 頁，沒有可選取的文字"),
     ).toBeInTheDocument();
   });
 });
@@ -489,8 +494,8 @@ describe("the admin list", () => {
     expect(list.getByRole("heading", { name: "114學測英文_試題" })).toBeInTheDocument();
     // (The date is local time, so only its shape is checked.)
     const facts = metaItems(await screen.findByRole("list", { name: "知識庫教材" }))[0]!;
-    expect(facts.slice(0, 5)).toEqual(["學測英文", "Word", "約 2,900 字", "1.5 MB", "PI-01 上傳"]);
-    expect(facts[5]).toMatch(/^\d{4}\/\d{2}\/\d{2}$/);
+    expect(facts.slice(0, 6)).toEqual(["學測英文", "Word", "40 段", "約 2,900 字", "1.5 MB", "PI-01 上傳"]);
+    expect(facts[6]).toMatch(/^\d{4}\/\d{2}\/\d{2}$/);
     expect(list.getByText("試題")).toHaveClass("soft-tag");
 
     // Search and the category filter go to the server.
@@ -521,7 +526,7 @@ describe("the admin list", () => {
     expect(list.getByRole("heading", { name: "114 學測英文試題" })).toBeInTheDocument();
     expect(list.getByText("閱讀")).toBeInTheDocument();
     // The admin fields stay.
-    getMeta(["學測英文", "Word", "約 2,900 字", "1.5 MB", "PI-01 上傳", facts[5]!]);
+    getMeta(["學測英文", "Word", "40 段", "約 2,900 字", "1.5 MB", "PI-01 上傳", facts[6]!]);
 
     // Change the category.
     await user.click(list.getByRole("button", { name: "編輯「114 學測英文試題」" }));

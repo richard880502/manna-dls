@@ -10,14 +10,9 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
-const P1: &str = "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”";
-const P2: &str = "Her neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.";
-const P3: &str = "In the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.";
-const P4: &str = "Today the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.";
-
-fn passage(marker: &str) -> String {
-    format!("{P1}\n\n{P2}\n\n{P3}\n\n{P4} {marker}")
-}
+use common::fixtures::{
+    passage, UMBRELLA_1 as P1, UMBRELLA_2 as P2, UMBRELLA_3 as P3, UMBRELLA_4 as P4,
+};
 
 fn objectives() -> Value {
     json!([
@@ -84,22 +79,10 @@ async fn start(
         .await
 }
 
-async fn wait_job(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..600 {
-        let (s, job) = app.get(&format!("/api/sop-jobs/{id}"), Some(t)).await;
-        assert_eq!(s, StatusCode::OK, "{job}");
-        if job["status"] == "done" {
-            return job;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("job {id} did not finish");
-}
-
 async fn run_job(app: &common::TestApp, t: &str, lesson: i64, path: &str, body: Value) -> Value {
     let (s, job) = start(app, t, lesson, path, body).await;
     assert_eq!(s, StatusCode::ACCEPTED, "{job}");
-    wait_job(app, t, job["id"].as_i64().unwrap()).await
+    app.wait_sop_job(t, job["id"].as_i64().unwrap()).await
 }
 
 #[derive(sqlx::FromRow, Debug)]
@@ -347,11 +330,11 @@ async fn one_paragraph_can_be_suggested_again_and_a_second_click_joins() {
         .iter()
         .any(|j| j["id"] == first["id"] && j["status"] == "running"));
 
-    let done = wait_job(&app, &t, first["id"].as_i64().unwrap()).await;
+    let done = app.wait_sop_job(&t, first["id"].as_i64().unwrap()).await;
     let paragraphs = done["result"]["output"]["paragraphs"].as_array().unwrap();
     assert_eq!(paragraphs.len(), 1);
     assert_eq!(paragraphs[0]["paragraph_id"], "p2");
-    wait_job(&app, &t, other["id"].as_i64().unwrap()).await;
+    app.wait_sop_job(&t, other["id"].as_i64().unwrap()).await;
     // The whole run is still the stage's latest job.
     let state = get_sop(&app, &t, id).await;
     assert_eq!(state["jobs"]["goals"]["id"], whole["id"]);
@@ -959,21 +942,6 @@ async fn adopted_items_keep_their_origin_and_older_documents_still_read() {
 
 // ---------------------------------------------------------------- the worksheet made from the SOP
 
-async fn wait_worksheet(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..800 {
-        let (s, v) = app
-            .get(&format!("/api/worksheets/{id}/jobs"), Some(t))
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["running"] == false {
-            let (_, state) = app.get(&format!("/api/worksheets/{id}"), Some(t)).await;
-            return state;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("worksheet {id} did not finish");
-}
-
 #[tokio::test]
 async fn a_worksheet_from_the_sop_uses_the_choices_made_in_the_steps_and_asks_nothing_again() {
     let app = test_app!();
@@ -1065,7 +1033,7 @@ async fn a_worksheet_from_the_sop_uses_the_choices_made_in_the_steps_and_asks_no
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = wait_worksheet(&app, &t, ws_id).await;
+    let done = app.wait_worksheet(&t, ws_id).await;
     for block in done["content"]["blocks"].as_array().unwrap() {
         let items = block["items"].as_array().unwrap();
         assert!(!items.is_empty(), "{block}");
@@ -1108,7 +1076,7 @@ async fn a_worksheet_from_the_sop_uses_the_choices_made_in_the_steps_and_asks_no
         json!({}),
     )
     .await;
-    let direct_done = wait_worksheet(&app, &t, direct_id).await;
+    let direct_done = app.wait_worksheet(&t, direct_id).await;
     let direct_kinds: Vec<&str> = direct_done["content"]["blocks"]
         .as_array()
         .unwrap()
@@ -1202,7 +1170,7 @@ async fn a_run_without_an_exit_ticket_is_running_until_its_worksheet_is_saved() 
     assert_ne!(exit["status"], "done", "{exit}");
 
     lock.rollback().await.unwrap();
-    let done = wait_worksheet(&app, &t, ws_id).await;
+    let done = app.wait_worksheet(&t, ws_id).await;
     assert_eq!(done["progress"]["status"], "done", "{}", done["progress"]);
     let kinds: Vec<&str> = done["content"]["blocks"]
         .as_array()

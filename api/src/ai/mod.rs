@@ -13,6 +13,7 @@ pub mod guard;
 pub mod interactions;
 pub mod openai;
 pub mod pipeline;
+pub(crate) mod schema;
 pub mod schemas;
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -22,6 +23,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::config::{AiProviderKind, Config};
+use crate::text::clip_chars;
 
 /// A picture sent with the user message (a screenshot or photo the teacher attached). Already
 /// downscaled and re-encoded by the server; never logged (only its size is).
@@ -253,7 +255,7 @@ pub(crate) fn retry_after(headers: &reqwest::header::HeaderMap) -> Option<Durati
 
 pub(crate) fn http_error(status: u16, body: &str, retry_after: Option<Duration>) -> ProviderError {
     let value: Value = serde_json::from_str(body).unwrap_or(Value::Null);
-    let body = clip(body, 2000);
+    let body = clip_chars(body, 2000);
     match status {
         408 | 504 => ProviderError::Timeout,
         429 => {
@@ -308,7 +310,7 @@ pub(crate) fn parse_json_output(text: &str) -> Result<Value, ProviderError> {
     let mut json: Value = serde_json::from_str(text.trim()).map_err(|e| {
         ProviderError::InvalidOutput(format!(
             "output is not valid JSON: {e}; raw: {}",
-            clip(text, 4000)
+            clip_chars(text, 4000)
         ))
     })?;
     // A NUL character (`\u0000`) is valid JSON but PostgreSQL refuses it in JSONB and text, which
@@ -353,17 +355,6 @@ impl ErrorKind {
             Self::Busy => pipeline::MSG_BUSY,
             Self::Other => other,
         }
-    }
-}
-
-/// Truncates long provider bodies before they are stored in `error_detail`.
-pub(crate) fn clip(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
-        s.to_string()
-    } else {
-        let mut out: String = s.chars().take(max).collect();
-        out.push('…');
-        out
     }
 }
 
@@ -1119,14 +1110,32 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(5));
     }
 
-    /// Every structured output the server asks for.
-    fn all_schemas() -> Vec<(&'static str, Value)> {
-        vec![
+    /// Every structured output the server asks for, with sample arguments for the schemas that
+    /// depend on the request (ids, counts, formats), and every parameter list of the chat tools.
+    fn all_schemas() -> Vec<(String, Value)> {
+        use crate::worksheet::bloom as ws_bloom;
+        use crate::worksheet::revise::Extras;
+        use crate::worksheet::template::WsTemplateSupport;
+        use crate::worksheet::{images, organizer, table, tiered, vocab_actions};
+        let ids = vec!["p1".to_string(), "p2".to_string()];
+        let id_refs = ["p1", "p2"];
+        let formats = ["選擇題", "簡答題"];
+        let support = vec![WsTemplateSupport {
+            heading: "Sentence frames".into(),
+            ..Default::default()
+        }];
+        let mut schemas: Vec<(String, Value)> = vec![
             ("core_assist", schemas::core_assist_schema()),
             ("plan_suggest", schemas::plan_suggest_schema()),
             ("material_focuses", schemas::material_focuses_schema()),
             ("sop_analysis", crate::sop::schemas::analysis_schema()),
             ("sop_objectives", crate::sop::schemas::objectives_schema()),
+            ("sop_goals", crate::sop::stages::goals_schema()),
+            ("sop_english", crate::sop::stages::english_schema()),
+            (
+                "sop_text_english",
+                crate::sop::stages::text_english_schema(),
+            ),
             ("worksheet_tasks", crate::worksheet::schemas::tasks_schema()),
             (
                 "worksheet_warmup",
@@ -1137,7 +1146,94 @@ mod tests {
                 crate::worksheet::schemas::scaffolds_schema(),
             ),
             ("worksheet_exit", crate::worksheet::schemas::exit_schema()),
+            ("worksheet_table", table::schema()),
+            ("worksheet_organizer", organizer::schema(false)),
+            ("worksheet_organizer_tiered", organizer::schema(true)),
+            (
+                "worksheet_bloom_level",
+                ws_bloom::level_schema(&formats, &ids, 3),
+            ),
+            ("worksheet_bloom_check", ws_bloom::check_schema(&ids)),
+            (
+                "worksheet_tiered_level",
+                tiered::level_schema(&formats, &ids, 3),
+            ),
+            ("worksheet_vocab_gloss", vocab_actions::gloss_schema(&ids)),
+            (
+                "worksheet_vocab_replace",
+                vocab_actions::replace_schema(&ids, &[]),
+            ),
+            ("worksheet_picture_slots", images::slots_schema(3)),
+            (
+                "worksheet_picture_actions",
+                images::actions::schema(&ids, &ids, 3),
+            ),
+            (
+                "worksheet_block_revise",
+                crate::worksheet::revise::schema(
+                    3,
+                    5,
+                    "p1",
+                    &ids,
+                    2,
+                    &Extras {
+                        scaffolds: 1,
+                        kinds: vec!["steps".into()],
+                        words: 2,
+                        glosses: 2,
+                    },
+                ),
+            ),
+            (
+                "template_outline",
+                crate::worksheet::template::outline_schema(),
+            ),
+            (
+                "template_details",
+                crate::worksheet::template::details_schema(2),
+            ),
+            (
+                "template_section_plain",
+                crate::worksheet::template::section_out_schema(3, (false, false), &[]),
+            ),
+            (
+                "template_section_rich",
+                crate::worksheet::template::section_out_schema(3, (true, true), &support),
+            ),
+            (
+                "objective_draft_content",
+                crate::objectives::draft_schema(crate::objectives::Stage::Content),
+            ),
+            (
+                "objective_draft_language",
+                crate::objectives::draft_schema(crate::objectives::Stage::Language),
+            ),
+            ("objective_check", crate::objectives::check_schema(&ids)),
+            (
+                "memory_extraction",
+                crate::memory::extraction::answer_schema(),
+            ),
+            (
+                "prep_activity",
+                crate::prep::activity_schema(&ids, &Default::default()),
+            ),
+            ("prep_ask", crate::prep::ask_schema()),
+            ("prep_revise", crate::prep::revise_schema(&ids, &ids, 2)),
+            ("prep_selfcheck", crate::prep::selfcheck::schema(&ids)),
+            (
+                "prep_draft_check",
+                crate::prep::draft_check::schema(&id_refs, &["A".into(), "B".into()]),
+            ),
         ]
+        .into_iter()
+        .map(|(n, v)| (n.to_string(), v))
+        .collect();
+        schemas.extend(
+            crate::prep::chat::tools::specs()
+                .into_iter()
+                .map(|t| (format!("chat_tool_{}", t.name), t.parameters)),
+        );
+        schemas
     }
 
     fn check_order(path: &str, v: &Value, problems: &mut Vec<String>) {
@@ -1175,7 +1271,7 @@ mod tests {
     fn schemas_keep_their_written_property_order() {
         let mut problems = Vec::new();
         for (name, schema) in all_schemas() {
-            check_order(name, &schema, &mut problems);
+            check_order(&name, &schema, &mut problems);
             // And the serialised body keeps it too.
             let s = schema.to_string();
             let back: Value = serde_json::from_str(&s).unwrap();

@@ -86,6 +86,7 @@ const sheet = (title: string, audience: WsAudience): WsSheet => wsSheet(audience
       title: "Paragraph 1",
       instructions: "Read it.",
       steps: [],
+      steps_lead: "",
       vocabulary: [],
       supports: [],
       items: [{ id: "b2-1", no: 1, answer_format: "簡答題", prompt: "Why?", options: [], lines: 2 }],

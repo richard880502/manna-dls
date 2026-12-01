@@ -1,3 +1,4 @@
+import { langLabel } from "../../lib/library";
 // 教材與範本管理: the fixed lists and what a bulk upload fills in from a file's name and the folders
 // it came from (docs/API.md「Phase 2.9」, "Frontend: admin side"). The server validates again.
 
@@ -158,49 +159,10 @@ export function titleProblem(title: string): string | null {
 
 // ---------------------------------------------------------------- what a row says
 
-const FILE_TYPE_LABEL: Record<string, string> = {
-  pdf: "PDF",
-  docx: "Word",
-  text: "文字",
-  image: "圖片",
-  audio: "音訊",
-  video: "影片",
-  link: "網址",
-};
-
-export const fileTypeLabel = (t: string) => FILE_TYPE_LABEL[t] ?? t.toUpperCase();
-
-/** 2,912 → 「約 2,900 字」; short texts keep their count. */
-function aboutWords(n: number): string {
-  const rounded = n >= 1000 ? Math.round(n / 100) * 100 : n;
-  return `約 ${rounded.toLocaleString("en-US")} 字`;
-}
-
-/** 「PDF」「7 頁」「約 2,900 字」, one item each, or what is wrong with the text. */
-export function materialMeta(m: {
-  file_type: string;
-  page_count: number | null;
-  paragraph_count: number;
-  word_count: number;
-  text_status: string;
-  ocr?: { status: string };
-}): string[] {
-  const parts = [fileTypeLabel(m.file_type)];
-  if (m.page_count) parts.push(`${m.page_count} 頁`);
-  if (m.text_status === "ready") parts.push(m.word_count > 0 ? aboutWords(m.word_count) : `${m.paragraph_count} 段`);
-  // While OCR reads a scan, its row says 「辨識中」 instead.
-  const reading = m.ocr?.status === "queued" || m.ocr?.status === "running";
-  if (m.text_status === "no_text" && !reading) parts.push("讀不到文字（可能是掃描檔）");
-  if (m.text_status === "failed") parts.push("文字讀不出來");
-  return parts;
-}
-
-const LANG_LABEL: Record<string, string> = { 英文: "英文指示", 中文: "中文指示", 中英並用: "中英並用" };
-
 /** 「4 區」「英文指示」「閱讀理解」, one item each. */
 export function templateMeta(t: { section_count: number; instruction_language: string; category: string }): string[] {
   const parts = [`${t.section_count} 區`];
-  if (t.instruction_language) parts.push(LANG_LABEL[t.instruction_language] ?? t.instruction_language);
+  if (t.instruction_language) parts.push(langLabel(t.instruction_language));
   parts.push(t.category || AUTO_CATEGORY_LABEL);
   return parts;
 }

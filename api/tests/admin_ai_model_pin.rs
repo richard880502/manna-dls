@@ -5,12 +5,11 @@
 mod common;
 
 use axum::http::StatusCode;
+use common::fixtures::passage;
 use manna_api::ai::{AiSettings, AiSource};
 use manna_api::config::AiProviderKind;
 use serde_json::json;
 use sqlx::PgPool;
-
-const PASSAGE: &str = "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”\n\nHer neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.\n\nIn the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.\n\nToday the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella. FAKE_PACED";
 
 /// `(module, provider, model)` of every `ai_interactions` row, oldest first.
 async fn interactions(db: &PgPool) -> Vec<(String, String, String)> {
@@ -28,23 +27,24 @@ async fn run_session(app: &common::TestApp, t: &str, switch: impl FnOnce()) {
             "/api/prep-sessions",
             Some(t),
             json!({ "kind": "tiered", "request": "差異化學習單",
-                    "material": { "title": "The Umbrella Stand", "text": PASSAGE },
+                    "material": { "title": "The Umbrella Stand", "text": passage("FAKE_PACED") },
                     "options": { "bloom": ["remember", "understand", "analyze"] } }),
         )
         .await;
     assert_eq!(s, StatusCode::CREATED, "{session}");
     switch();
     let id = session["id"].as_i64().unwrap();
-    for _ in 0..2000 {
-        let (_, v) = app.get(&format!("/api/prep-sessions/{id}"), Some(t)).await;
-        let last = v["turns"].as_array().unwrap().last().unwrap().clone();
-        let p = &last["progress"];
-        if !p.is_null() && p["status"] != "running" && last["status"] != "running" {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-    }
-    panic!("the run did not finish");
+    app.poll_until(
+        &format!("/api/prep-sessions/{id}"),
+        t,
+        |v| {
+            let last = v["turns"].as_array().unwrap().last().unwrap();
+            let progress = &last["progress"];
+            !progress.is_null() && progress["status"] != "running" && last["status"] != "running"
+        },
+        "pinned model prep run",
+    )
+    .await;
 }
 
 #[tokio::test]

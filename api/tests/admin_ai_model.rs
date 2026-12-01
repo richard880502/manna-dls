@@ -19,6 +19,8 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use tokio::sync::Notify;
 
+use common::err_message;
+
 /// A stand-in for the NCHC gateway. `bad-model` answers 404 (a typo in the model name);
 /// `slow-model` holds its answer until the test lets it go.
 #[derive(Clone, Default)]
@@ -61,14 +63,9 @@ async fn start_stub() -> (Stub, String) {
     let router = Router::new()
         .route("/v1/chat/completions", post(chat))
         .with_state(stub.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/v1", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let (url, _server) = common::stub::serve(router).await;
+    let url = format!("{url}/v1");
     (stub, url)
-}
-
-fn msg(v: &Value) -> &str {
-    v["error"]["message"].as_str().unwrap_or_default()
 }
 
 fn put_body(provider: &str, model: &str) -> Value {
@@ -227,7 +224,7 @@ async fn refuses_what_the_pi_may_not_choose_and_saves_nothing() {
             put_body("openai", "gpt-5.6-sol"),
         )
         .await;
-    assert!(msg(&v).contains("還沒有設定"), "{v}");
+    assert!(err_message(&v).contains("還沒有設定"), "{v}");
     assert!(
         stub.models().is_empty(),
         "a refused change never calls a model"
@@ -250,8 +247,11 @@ async fn a_failed_test_call_saves_and_changes_nothing() {
         )
         .await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
-    assert!(msg(&v).contains("設定沒有儲存"), "{v}");
-    assert!(msg(&v).contains("模型名稱"), "names the likely cause: {v}");
+    assert!(err_message(&v).contains("設定沒有儲存"), "{v}");
+    assert!(
+        err_message(&v).contains("模型名稱"),
+        "names the likely cause: {v}"
+    );
     assert_eq!(stub.models(), ["bad-model"]);
     assert!(override_row(&app.db).await.is_none());
     assert!(changes(&app.db).await.is_empty());

@@ -3,8 +3,6 @@
 #[macro_use]
 mod common;
 
-use std::time::Duration;
-
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
@@ -33,15 +31,13 @@ async fn start(app: &common::TestApp, token: &str, path: &str, version: i32) -> 
 }
 
 async fn settled(app: &common::TestApp, token: &str, path: &str) -> Value {
-    for _ in 0..200 {
-        let (status, data) = app.get(path, Some(token)).await;
-        assert_eq!(status, StatusCode::OK, "{data}");
-        if data["check"]["status"] != "running" {
-            return data;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("draft review is still running");
+    app.poll_until(
+        path,
+        token,
+        |v| v["check"]["status"] != "running",
+        "draft review",
+    )
+    .await
 }
 
 fn item<'a>(check: &'a Value, id: &str) -> &'a Value {

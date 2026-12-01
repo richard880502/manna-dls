@@ -241,7 +241,7 @@ pub fn text_english(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Va
         return json!({ "lines": ["請和同學討論。"], "changed": true, "note_zh": "" });
     }
     let original = ctx["english"].as_str().unwrap_or_default();
-    if original.chars().any(crate::retrieval::is_cjk) {
+    if original.chars().any(crate::text::is_cjk) {
         return json!({
             "lines": ["Underline the sentence that shows the main idea."],
             "changed": true,
@@ -251,7 +251,7 @@ pub fn text_english(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Va
     let lose_blanks = has("FAKE_SOP_TEXT_BLANK_ONCE") && attempt == 1;
     let lines: Vec<String> = original
         .lines()
-        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+        .map(crate::text::collapse_ws)
         .filter(|l| !l.is_empty())
         .map(|l| {
             let mut chars = l.chars();

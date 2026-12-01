@@ -49,7 +49,7 @@ use crate::prompts::{self, latest_required as prompt};
 use crate::teaching_context::{
     owned_lesson, resolved_profile, track_label, LessonRef, ResolvedProfile,
 };
-use crate::text::{clip_chars, or_blank};
+use crate::text::{clip_chars, labels_or, or_blank, NONE};
 use crate::AppState;
 
 pub const KEY_ANALYSIS: &str = "sop_passage_analysis";
@@ -867,20 +867,6 @@ fn not_shown<T: Serialize>(outcome: Outcome<T>, context: Vec<AiContextItem>) -> 
     )
 }
 
-fn material_label(material: &Material) -> String {
-    // Never the text itself: this label is stored with the job result.
-    let name = if material.title.trim().is_empty() {
-        "未命名教材".to_string()
-    } else {
-        material.title.trim().to_string()
-    };
-    format!(
-        "{name}（{} 段，{} 字）",
-        material.paragraphs.len(),
-        material.word_count
-    )
-}
-
 fn nos(list: &[i32]) -> String {
     list.iter()
         .map(|n| format!("[P{n}]"))
@@ -953,7 +939,7 @@ async fn run_analysis(
     };
     let mut context = ContextList::default();
     context
-        .add("教材", &material_label(&input.material))
+        .add("教材", &input.material.label())
         .add(&input.profile.context_label(), &class_profile);
     let context = context.into_vec();
     let fake_paragraphs: Vec<Value> = paragraphs
@@ -1197,11 +1183,7 @@ fn paragraph_redo_note(no: i32, earlier: Option<&Value>) -> String {
             "\n教師不要上一次對這一段的分析，請換一個角度看這一段（不同的寫作特色或不同的說法）：\n上一次的功能：{}\n上一次的摘要：{}\n上一次的寫作特色：{}",
             clip_chars(e["function"].as_str().unwrap_or_default(), 120),
             clip_chars(e["summary"].as_str().unwrap_or_default(), 200),
-            if features.is_empty() {
-                "（沒有）".to_string()
-            } else {
-                features.join("、")
-            }
+            labels_or(&features, NONE)
         ));
     }
     note
@@ -1222,11 +1204,7 @@ fn overall_redo_note(declined: &Value, first_no: i32) -> String {
         clip_chars(declined["text_type"].as_str().unwrap_or_default(), 40),
         clip_chars(declined["main_idea"].as_str().unwrap_or_default(), 200),
         clip_chars(declined["structure"].as_str().unwrap_or_default(), 200),
-        if focus.is_empty() {
-            "（沒有）".to_string()
-        } else {
-            focus.join("、")
-        }
+        labels_or(&focus, NONE)
     )
 }
 
@@ -1289,21 +1267,6 @@ fn teacher_objectives(version: &Version, today: &str) -> String {
         lines.push(format!("・教師寫的「今天要教什麼」：{}", today.trim()));
     }
     lines.join("\n")
-}
-
-fn format_curriculum(items: &[CurriculumItem]) -> String {
-    items
-        .iter()
-        .map(|i| {
-            format!(
-                "{}｜{}｜{}",
-                i.item_code,
-                i.title,
-                clip_chars(&i.content, 600)
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 fn objective_sources(out: &ObjectivesSuggestion) -> Vec<Source> {
@@ -1428,7 +1391,7 @@ async fn run_objectives(
             if items.is_empty() {
                 "（知識庫目前沒有適用的課綱條目；所有目標請填 unlinked）".to_string()
             } else {
-                format_curriculum(&items)
+                curriculum::prompt_lines(&items, 600, "")
             },
         ),
     ]);
@@ -1484,7 +1447,7 @@ async fn run_objectives(
     };
     let mut context = ContextList::default();
     context
-        .add("教材", &material_label(&input.material))
+        .add("教材", &input.material.label())
         .add(&input.profile.context_label(), &class_profile)
         .add("你已經寫的目標", &own)
         .add("你的教材分析", &analysis)
