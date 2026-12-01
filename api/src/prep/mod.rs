@@ -141,11 +141,25 @@ pub fn is_bare_label(request: &str) -> bool {
 }
 
 /// Kinds whose turn makes a worksheet (a kit makes one beside its activity plan).
+pub const WORKSHEET_KINDS: [&str; 5] = [
+    KIND_WORKSHEET,
+    KIND_ASSESSMENT,
+    KIND_COMPREHENSION,
+    KIND_TIERED,
+    KIND_KIT,
+];
+
+/// [`WORKSHEET_KINDS`] without the kit: the turn is `running` exactly while its worksheet
+/// generates.
+pub const WORKSHEET_ONLY_KINDS: [&str; 4] = [
+    KIND_WORKSHEET,
+    KIND_ASSESSMENT,
+    KIND_COMPREHENSION,
+    KIND_TIERED,
+];
+
 pub fn is_worksheet_kind(kind: &str) -> bool {
-    matches!(
-        kind,
-        KIND_WORKSHEET | KIND_ASSESSMENT | KIND_COMPREHENSION | KIND_TIERED | KIND_KIT
-    )
+    WORKSHEET_KINDS.contains(&kind)
 }
 
 /// What the worksheet of a turn of `kind` makes: `None` for the full worksheet (`worksheet`,

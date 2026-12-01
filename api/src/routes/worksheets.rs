@@ -517,12 +517,13 @@ async fn export_activity(
          JOIN prep_turns t ON t.session_id = s.id
          WHERE w.id = $1 AND w.teacher_id = $2 AND s.teacher_id = $2
            AND w.deleted_at IS NULL AND s.deleted_at IS NULL
-           AND t.kind IN ('activity', 'kit') AND t.status <> 'running'
+           AND t.kind = ANY($3) AND t.status <> 'running'
            AND jsonb_typeof(t.result->'steps') = 'array'
          ORDER BY t.seq DESC LIMIT 1",
     )
     .bind(worksheet_id)
     .bind(teacher_id)
+    .bind([crate::prep::KIND_ACTIVITY, crate::prep::KIND_KIT].as_slice())
     .fetch_optional(db)
     .await?;
     Ok(row.map(|(title, plan)| (title, plan.0)))

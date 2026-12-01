@@ -1224,10 +1224,11 @@ pub fn assessment_settings() -> Settings {
 async fn plan_warmup(db: &sqlx::PgPool, session_id: i64) -> AppResult<Vec<String>> {
     let result: Option<Value> = sqlx::query_scalar(
         "SELECT result FROM prep_turns
-          WHERE session_id = $1 AND kind = 'activity' AND status = 'done' AND result IS NOT NULL
+          WHERE session_id = $1 AND kind = $2 AND status = 'done' AND result IS NOT NULL
           ORDER BY seq DESC LIMIT 1",
     )
     .bind(session_id)
+    .bind(KIND_ACTIVITY)
     .fetch_optional(db)
     .await?;
     Ok(result

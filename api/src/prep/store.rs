@@ -12,7 +12,8 @@ use sqlx::PgPool;
 use super::selfcheck::{self, SiopCheck};
 use super::{
     is_worksheet_kind, kit_error, SessionOptions, KIND_ACTIVITY, KIND_KIT, KIND_REVISE,
-    KIND_TIERED, KIND_WORKSHEET, STATUS_DONE, STATUS_FAILED, STATUS_RUNNING,
+    KIND_TIERED, KIND_WORKSHEET, STATUS_DONE, STATUS_FAILED, STATUS_RUNNING, WORKSHEET_KINDS,
+    WORKSHEET_ONLY_KINDS,
 };
 use crate::error::{AppError, AppResult};
 use crate::progress::{self, Progress, RunStatus, Step, StepStatus, Stored};
@@ -30,9 +31,6 @@ pub const MSG_STALE: &str = "這次處理中斷了（可能是系統剛更新）
 const MSG_KIT_NO_WORKSHEET: &str = "差異化學習單沒有建立起來。請按「再試一次」。";
 const MSG_KIT_NO_ITEMS: &str =
     "差異化學習單沒有產生任何題目。可以打開學習單按「產生」再試一次，或按「再試一次」。";
-
-/// Kinds whose turn is `running` exactly while its worksheet generates.
-const WORKSHEET_ONLY_KINDS: &str = "('worksheet', 'assessment', 'comprehension', 'tiered')";
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct SessionRow {
@@ -457,9 +455,10 @@ pub async fn close_kit(state: &AppState, turn_id: i64) -> AppResult<()> {
     let db = &state.db;
     let row: Option<(Option<Value>, Option<String>, Option<i64>)> = sqlx::query_as(&format!(
         "SELECT result, error, worksheet_id FROM prep_turns
-          WHERE id = $1 AND kind = 'kit' AND status = '{STATUS_RUNNING}'"
+          WHERE id = $1 AND kind = $2 AND status = '{STATUS_RUNNING}'"
     ))
     .bind(turn_id)
+    .bind(KIND_KIT)
     .fetch_optional(db)
     .await?;
     let Some((result, plan_error, worksheet_id)) = row else {
@@ -582,9 +581,10 @@ pub async fn refresh(state: &AppState, session_id: i64) -> AppResult<()> {
     let open: Vec<(i64, i64)> = sqlx::query_as(&format!(
         "SELECT id, worksheet_id FROM prep_turns
           WHERE session_id = $1 AND status = '{STATUS_RUNNING}'
-            AND kind IN {WORKSHEET_ONLY_KINDS} AND worksheet_id IS NOT NULL"
+            AND kind = ANY($2) AND worksheet_id IS NOT NULL"
     ))
     .bind(session_id)
+    .bind(WORKSHEET_ONLY_KINDS.as_slice())
     .fetch_all(db)
     .await?;
     for (turn_id, worksheet_id) in open {
@@ -600,10 +600,11 @@ pub async fn refresh(state: &AppState, session_id: i64) -> AppResult<()> {
     }
     let kits: Vec<i64> = sqlx::query_scalar(&format!(
         "SELECT id FROM prep_turns
-          WHERE session_id = $1 AND status = '{STATUS_RUNNING}' AND kind = 'kit'
+          WHERE session_id = $1 AND status = '{STATUS_RUNNING}' AND kind = $2
             AND worksheet_id IS NOT NULL"
     ))
     .bind(session_id)
+    .bind(KIND_KIT)
     .fetch_all(db)
     .await?;
     for turn_id in kits {
@@ -612,7 +613,7 @@ pub async fn refresh(state: &AppState, session_id: i64) -> AppResult<()> {
     Ok(())
 }
 
-/// The worksheet a `revise` (or `chat`) turn works on: the one of the latest turn that made a
+/// The worksheet a `chat` turn works on: the one of the latest turn that made a
 /// worksheet (any kind: worksheet, assessment, comprehension, tiered or kit), if it still exists;
 /// otherwise the worksheet the conversation was opened for, if it still exists.
 pub async fn revise_target(db: &PgPool, session_id: i64) -> sqlx::Result<Option<i64>> {
@@ -621,13 +622,14 @@ pub async fn revise_target(db: &PgPool, session_id: i64) -> sqlx::Result<Option<
                 (SELECT t.worksheet_id FROM prep_turns t
                    JOIN worksheets w ON w.id = t.worksheet_id AND w.deleted_at IS NULL
                   WHERE t.session_id = $1
-                    AND t.kind IN ('worksheet', 'assessment', 'comprehension', 'tiered', 'kit')
+                    AND t.kind = ANY($2)
                   ORDER BY t.seq DESC LIMIT 1),
                 (SELECT w.id FROM prep_sessions s
                    JOIN worksheets w ON w.id = s.source_worksheet_id AND w.deleted_at IS NULL
                   WHERE s.id = $1))",
     )
     .bind(session_id)
+    .bind(WORKSHEET_KINDS.as_slice())
     .fetch_one(db)
     .await
 }
