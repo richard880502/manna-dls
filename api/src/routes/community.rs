@@ -62,7 +62,7 @@ pub async fn picture(
     headers: HeaderMap,
 ) -> AppResult<Response> {
     let (key, sha) = community::picture(&state, id, image_id).await?;
-    crate::routes::worksheets::serve_image(&state, &key, &sha, &headers).await
+    crate::routes::http::serve_image(&state, &key, &sha, &headers).await
 }
 
 pub async fn save(

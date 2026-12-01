@@ -4,9 +4,9 @@
 //! else's id is a 404.
 
 use axum::extract::{Multipart, State};
-use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
+use axum::http::header::CONTENT_TYPE;
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -28,6 +28,8 @@ use crate::prep::{
     KIND_WORKSHEET, MAX_REQUEST_CHARS, MAX_TITLE_CHARS, MAX_TOPIC_CHARS, STATUS_DONE,
     STATUS_RUNNING,
 };
+use crate::routes::http::{download, sandboxed};
+use crate::routes::upload::{single_file, upload_slot};
 use crate::serde_support::double_option;
 use crate::teaching_context::owned_class;
 use crate::text::clip_chars;
@@ -643,43 +645,23 @@ pub async fn upload_image(
 ) -> AppResult<(StatusCode, Json<prep_images::PrepImage>)> {
     store::owned(&state.db, id, teacher.id()).await?;
     state.storage()?;
-    // Uploads are buffered: only a few at a time.
-    let _slot = state
-        .upload_slots
-        .clone()
-        .acquire_owned()
-        .await
-        .map_err(|e| AppError::Internal(anyhow::anyhow!("upload slots closed: {e}")))?;
-    let bad_form = |e: axum::extract::multipart::MultipartError| {
-        AppError::bad_request(format!("上傳的內容讀不出來：{}", e.body_text()))
-    };
-    let mut file: Option<(String, bytes::BytesMut)> = None;
-    while let Some(mut field) = form.next_field().await.map_err(bad_form)? {
-        if field.name() != Some("file") {
-            continue;
-        }
-        let filename = field.file_name().unwrap_or_default().to_string();
-        // The type is checked before the body is read.
-        if !matches!(
-            crate::materials::file_type_for_name(&filename).map(|t| t.ext),
-            Some("png" | "jpg" | "webp")
-        ) {
-            return Err(AppError::bad_request(prep_images::MSG_TYPE));
-        }
-        let mut data = bytes::BytesMut::new();
-        while let Some(chunk) = field.chunk().await.map_err(bad_form)? {
-            if (data.len() + chunk.len()) as u64 > prep_images::MAX_BYTES {
-                return Err(AppError::bad_request(prep_images::MSG_TOO_BIG));
+    let _slot = upload_slot(&state).await?;
+    // The type is checked before the body is read.
+    let file = single_file(
+        &mut form,
+        |name| match crate::materials::file_type_for_name(name).map(|t| t.ext) {
+            Some("png" | "jpg" | "webp") => {
+                Ok((prep_images::MAX_BYTES, prep_images::MSG_TOO_BIG.to_string()))
             }
-            data.extend_from_slice(&chunk);
-        }
-        file = Some((filename, data));
-    }
+            _ => Err(AppError::bad_request(prep_images::MSG_TYPE)),
+        },
+    )
+    .await?;
     let Some((filename, data)) = file else {
         return Err(AppError::bad_request("請選擇要附上的圖片。"));
     };
     let original = data.len();
-    let image = prep_images::upload(&state, teacher.id(), id, &filename, data.freeze()).await?;
+    let image = prep_images::upload(&state, teacher.id(), id, &filename, data).await?;
     log_usage(
         &state.db,
         teacher.id(),
@@ -700,17 +682,11 @@ pub async fn image_file(
     store::owned(&state.db, id, teacher.id()).await?;
     let row = prep_images::find(&state.db, id, image_id).await?;
     let bytes = prep_images::bytes_of(&state, &row.storage_key).await?;
-    Response::builder()
-        .status(StatusCode::OK)
+    sandboxed(Response::builder().status(StatusCode::OK))
         .header(axum::http::header::CACHE_CONTROL, "private, max-age=3600")
         .header(axum::http::header::VARY, "Authorization")
         .header(CONTENT_TYPE, prep_images::MIME)
         .header(axum::http::header::CONTENT_LENGTH, bytes.len())
-        .header(axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff")
-        .header(
-            axum::http::header::CONTENT_SECURITY_POLICY,
-            "default-src 'none'; sandbox",
-        )
         .body(axum::body::Body::from(bytes))
         .map_err(|e| AppError::Internal(e.into()))
 }
@@ -975,7 +951,7 @@ pub async fn kit(
         }),
     )
     .await?;
-    Ok(docx_download(&name, made))
+    Ok(download(&name, export::DOCX_TYPE, made))
 }
 
 /// `GET /api/prep-sessions/:id/turns/:turn_id/activity?format=docx`: a 課堂活動 as one DOCX, the
@@ -1011,7 +987,7 @@ pub async fn activity(
         json!({ "session_id": id, "turn_id": turn_id, "bytes": made.len() }),
     )
     .await?;
-    Ok(docx_download(&name, made))
+    Ok(download(&name, export::DOCX_TYPE, made))
 }
 
 /// The session and the turn a download asks for, the session brought up to date first: 404 for
@@ -1030,18 +1006,6 @@ async fn export_turn(
     store::refresh(state, id).await?;
     let turn = store::turn_of(&state.db, id, turn_id).await?;
     Ok((session, turn))
-}
-
-/// A DOCX as a download named `name`.
-fn docx_download(name: &str, made: Vec<u8>) -> Response {
-    (
-        [
-            (CONTENT_TYPE, export::DOCX_TYPE.to_string()),
-            (CONTENT_DISPOSITION, export::content_disposition(name)),
-        ],
-        made,
-    )
-        .into_response()
 }
 
 // ---------------------------------------------------------------- SIOP 自我檢核

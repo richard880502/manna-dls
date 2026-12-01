@@ -2632,29 +2632,6 @@ pub fn pdf_with_images(sheet: &Sheet, images: &ImageBank) -> Result<Vec<u8>, Exp
         .map_err(|e| ExportError::Other(anyhow::anyhow!("PDF: {e:?}")))
 }
 
-/// `Content-Disposition` for a download, with the UTF-8 name (RFC 5987) and an ASCII fallback.
-pub fn content_disposition(filename: &str) -> String {
-    let ascii: String = filename
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    let mut encoded = String::new();
-    for b in filename.as_bytes() {
-        if b.is_ascii_alphanumeric() || matches!(*b, b'.' | b'-' | b'_' | b'~') {
-            encoded.push(*b as char);
-        } else {
-            encoded.push_str(&format!("%{b:02X}"));
-        }
-    }
-    format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{encoded}")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3263,13 +3240,6 @@ mod tests {
             Err(ExportError::NoCjkFont) => assert!(!pdf_supports_cjk()),
             Err(e) => panic!("{e}"),
         }
-    }
-
-    #[test]
-    fn disposition_has_an_ascii_and_a_utf8_name() {
-        let d = content_disposition("雨傘 學習單_一般版.pdf");
-        assert!(d.starts_with("attachment; filename=\""));
-        assert!(d.contains("filename*=UTF-8''%E9%9B%A8"));
     }
 
     // ------------------------------------------------------------ Key Vocabulary
