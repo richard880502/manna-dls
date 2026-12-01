@@ -33,6 +33,7 @@ use super::run::{self, Outcome, TurnInput};
 use super::store;
 use super::KEY_CHAT;
 use super::{ask_schema, clean_paragraphs, RawAnswer};
+use super::{context, revision};
 use crate::ai::chat::{ChatMessage, ChatRequest, ToolCall, ToolChoice};
 use crate::ai::interactions::{self, elapsed_ms, Finish, InteractionMeta, Links};
 use crate::ai::ProviderError;
@@ -344,9 +345,9 @@ pub async fn run(
     // ---- the fixed prefix
     let material = match &ws {
         Some(w) => Some(w.material.clone()),
-        None => run::material(db, session).await?,
+        None => context::material(db, session).await?,
     };
-    let (profile, class_snapshot) = run::class_profile(state, session).await?;
+    let (profile, class_snapshot) = context::class_profile(state, session).await?;
     let passage_text = material.as_ref().map(|m| m.marked());
     let mut work = match (&ws, &latest, &ws_images) {
         (Some(w), Some(v), Some(imgs)) => Some(Work::new(
@@ -465,7 +466,7 @@ pub async fn run(
     }
 
     // ---- the recent turns and this turn's request
-    let (_, recent_text) = run::recent_turns_n(db, session.id, turn.seq, RECENT_TURNS).await?;
+    let (_, recent_text) = context::recent_turns_n(db, session.id, turn.seq, RECENT_TURNS).await?;
     let recent_message = format!("先前的對話（最近 {RECENT_TURNS} 輪以內）：\n{recent_text}");
     let attached = super::images::load(state, Some(turn.id), None).await?;
     let request_text = if request.is_empty() {
@@ -1023,10 +1024,10 @@ pub async fn undo(
     let mut tx = db.begin().await?;
     let latest = ws_store::lock_latest(&mut tx, ws.id).await?;
     let mut content = latest.content.clone();
-    let labels = run::labels(&ws, &content);
+    let labels = revision::labels(&ws, &content);
     let names = |id: &str| -> String {
         match content.block(id) {
-            Some(b) => run::block_name(labels.get(id).map_or("", String::as_str), &b.title),
+            Some(b) => revision::block_name(labels.get(id).map_or("", String::as_str), &b.title),
             None => "有一區".to_string(),
         }
     };

@@ -12,7 +12,9 @@
 //! Every string and array the model writes has a cap in its JSON schema: the gateway enforces
 //! `maxLength` / `maxItems` while decoding, which is what stops a runaway.
 
+pub mod activity;
 pub mod chat;
+pub mod context;
 pub(crate) mod draft_blocks;
 pub(crate) mod draft_check;
 pub mod fake;
@@ -21,9 +23,12 @@ pub mod kind;
 pub mod kit;
 pub mod options;
 pub mod plan;
+pub mod resources;
+pub mod revision;
 pub mod run;
 pub mod selfcheck;
 pub mod store;
+pub mod worksheet;
 
 pub use kind::*;
 pub use kit::kit_error;

@@ -14,7 +14,9 @@ use serde_json::{json, Value};
 
 use crate::ai::chat::ToolSpec;
 use crate::ai::schema::{enum_of, nullable, obj, s_max, strings_max};
-use crate::prep::run::{block_name, check_block_change, revised_block, same_content};
+use crate::prep::revision::{
+    block_name, check_block_change, revised_block, same_content, sheet_objectives,
+};
 use crate::prep::{RawChange, CODE_CHARS};
 use crate::text::clip_chars;
 use crate::vocabulary::Lexicon;
@@ -621,7 +623,7 @@ impl<'a> Work<'a> {
         change: RawChange,
         no: usize,
     ) -> Result<Block, Vec<String>> {
-        let objectives = crate::prep::run::sheet_objectives(&self.content);
+        let objectives = sheet_objectives(&self.content);
         let out = check_block_change(&change, old, &self.passage, &objectives)?;
         Ok(revised_block(old, &out, &self.levels, self.turn_id, no))
     }
