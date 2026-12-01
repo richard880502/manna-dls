@@ -82,6 +82,50 @@
   overflow-wrap: anywhere;
 }
 
+/* Where the check suggests a change: tags on a block, and a marker where a new block would go. */
+.draft-review-fix-row,
+.draft-review-insert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2xs) var(--space-xs);
+}
+
+.draft-review-fix-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+  list-style: none;
+}
+
+.draft-review-fix-tags button {
+  border: 0;
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.draft-review-fix-tags button:hover {
+  text-decoration: underline;
+}
+
+.draft-review-insert {
+  padding: var(--space-2xs) var(--space-xs);
+  border: var(--rule-hair) dashed var(--color-rule-strong);
+  border-radius: var(--radius-sm);
+}
+
+.draft-review-blocks + .draft-review-insert {
+  margin-top: var(--space-xs);
+}
+
+.draft-review-blocks > li.is-spot,
+.draft-review-results > li.is-spot,
+.draft-review-insert.is-spot {
+  border-radius: var(--radius-sm);
+  background: var(--color-accent-wash);
+}
+
 @media (max-width: 50rem) {
   .draft-review-columns {
     grid-template-columns: minmax(0, 1fr);

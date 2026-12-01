@@ -3,8 +3,8 @@ import { useEffect,useId,useRef,useState,type FormEvent } from "react";
 import { Link,useLocation,useNavigate,useParams } from "react-router";
 import { api,errorMessage } from "../api/client";
 import {
-  type DraftBlockEdit,type DraftDecision,type DraftEvidence,type DraftReview,
-  type DraftReviewStart,type DraftSummary,
+  type DraftBlockEdit,type DraftCheckItem,type DraftDecision,type DraftEvidence,type DraftFixAt,
+  type DraftReview,type DraftReviewStart,type DraftSummary,
 } from "../api/types";
 import type { MaterialDetail,Unit } from "../api/types";
 import { Dialog } from "../components/Dialog";
@@ -218,6 +218,37 @@ const DECISIONS = {
 } satisfies Record<DraftDecision["choice"], string>;
 
 
+const MAX_BLOCKS = 60;
+
+/** Where the check suggests the change, apart from the evidence it saw. A position only. */
+function fixLabel(fix: DraftFixAt): string {
+  return fix.place === "in"
+    ? `建議改在區塊 ${fix.block}`
+    : `建議在區塊 ${fix.block} ${fix.place === "before" ? "前" : "後"}新增一塊`;
+}
+
+/**
+ * The items still open, placed on the draft: by the block to change, and by the gap to add a
+ * block in (0 is before the first block, `blockCount` after the last).
+ */
+function placeFixes(blockCount: number, items: DraftCheckItem[]) {
+  const letters = Array.from({ length: blockCount }, (_, index) => blockLetter(index));
+  const inBlock = new Map<string, DraftCheckItem[]>();
+  const inserts = new Map<number, DraftCheckItem[]>();
+  for (const item of items) {
+    const fix = item.fix_at;
+    const at = fix ? letters.indexOf(fix.block) : -1;
+    if (!fix || at < 0 || item.rating === "met") continue;
+    if (fix.place === "in") {
+      inBlock.set(fix.block, [...(inBlock.get(fix.block) ?? []), item]);
+    } else {
+      const gap = fix.place === "before" ? at : at + 1;
+      inserts.set(gap, [...(inserts.get(gap) ?? []), item]);
+    }
+  }
+  return { inBlock, inserts };
+}
+
 function ItemDecisions({ item, previous, label, onSave }: {
   item: string;
   previous?: DraftDecision;
@@ -290,9 +321,23 @@ function Review({ reviewId }: { reviewId: number }) {
   const [detail, setDetail] = useState<DraftReview | null>(null);
   const [selection, setSelection] = useState<{ version?: number; check?: number }>({});
   const [highlight, setHighlight] = useState<{ block: string; line: number } | null>(null);
+  /** The check item, and the place on the draft (「block:B」 or 「insert:0」), last brought into view. */
+  const [spot, setSpot] = useState<string | null>(null);
+  const [place, setPlace] = useState<string | null>(null);
+  const itemHeads = useRef(new Map<string, HTMLElement>());
+  const markers = useRef(new Map<number, HTMLElement>());
   const [edit, setEdit] = useState<LocalEdit[] | null>(null);
   const nextKey = useRef(0);
   const focus = useRef(new Map<string, HTMLElement>());
+  // What to focus once the editor is on screen. Run after the commit, not in a requestAnimationFrame,
+  // which can fire before React swaps the read-only blocks for textareas and focus a node about to go.
+  const afterEditOpens = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (!edit || !afterEditOpens.current) return;
+    const run = afterEditOpens.current;
+    afterEditOpens.current = null;
+    run();
+  }, [edit]);
   const originalButton = useRef<HTMLButtonElement>(null);
   const [showOriginal, setShowOriginal] = useState(false);
   const [showConvert, setShowConvert] = useState(false);
@@ -369,8 +414,8 @@ function Review({ reviewId }: { reviewId: number }) {
 
   function startEditing(evidence?: DraftEvidence) {
     if (!latest || edit) return;
+    afterEditOpens.current = evidence ? () => pointTo(evidence) : null;
     setEdit(current.blocks.map((block, index) => ({ ...block, from: index, key: nextKey.current++ })));
-    if (evidence) window.requestAnimationFrame(() => pointTo(evidence));
   }
 
   function pointTo(evidence: DraftEvidence) {
@@ -386,6 +431,49 @@ function Review({ reviewId }: { reviewId: number }) {
     }
   }
 
+  function bringIntoView(target: HTMLElement | undefined) {
+    if (!target) return;
+    target.focus();
+    target.scrollIntoView?.({ block: "center" });
+  }
+
+  function showItem(itemId: string) {
+    setSpot(itemId);
+    bringIntoView(itemHeads.current.get(itemId));
+  }
+
+  function showFix(fix: DraftFixAt) {
+    setHighlight(null);
+    const at = current.blocks.findIndex((_, index) => blockLetter(index) === fix.block);
+    if (at < 0) return;
+    if (fix.place === "in") {
+      setPlace(`block:${fix.block}`);
+      bringIntoView(focus.current.get(fix.block));
+    } else {
+      const gap = fix.place === "before" ? at : at + 1;
+      setPlace(`insert:${gap}`);
+      bringIntoView(markers.current.get(gap));
+    }
+  }
+
+  /** 我會修改 on an item with a suggested place: edit that block, or a new empty block put there. */
+  function editAt(fix: DraftFixAt) {
+    if (!latest || edit) return;
+    const blocks: LocalEdit[] = current.blocks.map((block, index) => ({ ...block, from: index, key: nextKey.current++ }));
+    let at = blocks.findIndex((_, index) => blockLetter(index) === fix.block);
+    if (at < 0) {
+      startEditing();
+      return;
+    }
+    if (fix.place !== "in" && blocks.length < MAX_BLOCKS) {
+      if (fix.place === "after") at += 1;
+      blocks.splice(at, 0, { text: "", from: null, page: null, key: nextKey.current++ });
+    }
+    afterEditOpens.current = () => bringIntoView(focus.current.get(blockLetter(at)));
+    setEdit(blocks);
+    setHighlight(null);
+  }
+
   async function decide(decision: DraftDecision) {
     if (!displayedCheck) return;
     const saved = await api.draftReviews.decide(reviewId, displayedCheck.id, decision);
@@ -394,17 +482,49 @@ function Review({ reviewId }: { reviewId: number }) {
       decisions: [...current.decisions.filter((item) => item.item_id !== saved.item_id), saved],
     } : current);
     if (decision.choice === "revise" && !edit) {
-      startEditing(displayedCheck.items.find((item) => item.id === decision.item_id)?.evidence[0]);
+      const judged = displayedCheck.items.find((item) => item.id === decision.item_id);
+      if (judged?.fix_at) editAt(judged.fix_at);
+      else startEditing(judged?.evidence[0]);
     }
   }
 
   function selectVersion(next: number) {
     setError("");
     setHighlight(null);
+    setSpot(null);
+    setPlace(null);
     setSelection({ version: next });
   }
 
   const visibleBlocks = edit ?? current.blocks.map((block, index) => ({ ...block, key: index, from: index }));
+  // The positions belong to the saved version the check read: hidden while it is being edited.
+  const fixes = !edit && displayedCheck?.status === "done" ? placeFixes(current.blocks.length, displayedCheck.items) : null;
+  const criterion = (itemId: string) => current.items.find((entry) => entry.id === itemId)?.name ?? "";
+  const fixTags = (items: DraftCheckItem[]) => items.map((item) => (
+    <li key={item.id}>
+      <button type="button" className={`siop-rating is-${item.rating}`} onClick={() => showItem(item.id)}>
+        {`${item.id} ${criterion(item.id)} · ${RATING_LABEL[item.rating]}`}
+      </button>
+    </li>
+  ));
+  const insertHint = (at: number) => {
+    const items = fixes?.inserts.get(at);
+    if (!items?.length) return null;
+    const label = at < current.blocks.length
+      ? `建議在區塊 ${blockLetter(at)} 前新增一塊`
+      : `建議在區塊 ${blockLetter(at - 1)} 後新增一塊`;
+    return (
+      <div role="group" aria-label={label} tabIndex={-1}
+        className={`draft-review-insert${place === `insert:${at}` ? " is-spot" : ""}`}
+        ref={(node) => {
+          if (node) markers.current.set(at, node);
+          else markers.current.delete(at);
+        }}>
+        <span className="meta">建議在這裡新增一塊：</span>
+        <ul className="draft-review-fix-tags">{fixTags(items)}</ul>
+      </div>
+    );
+  };
 
   return (
     <div className="draft-review-page">
@@ -442,6 +562,9 @@ function Review({ reviewId }: { reviewId: number }) {
               onClick={() => startEditing()}>編輯初稿</button>}
           </div>
           {edit && <p className="field-hint">儲存後會新增一版，原稿可從上方版本選單查看。</p>}
+          {fixes && (fixes.inBlock.size > 0 || fixes.inserts.size > 0) && (
+            <p className="field-hint">標籤是 SIOP 檢核建議修改或新增內容的位置，點標籤可以看那一項。</p>
+          )}
           <ol className="draft-review-blocks">
             {visibleBlocks.map((block, index) => {
               const letter = blockLetter(index);
@@ -451,8 +574,10 @@ function Review({ reviewId }: { reviewId: number }) {
                 if (node) focus.current.set(letter, node);
                 else focus.current.delete(letter);
               };
+              const tags = fixes?.inBlock.get(letter);
               return (
-                <li key={block.key}>
+                <li key={block.key} className={!edit && place === `block:${letter}` ? "is-spot" : undefined}>
+                  {insertHint(index)}
                   <div className="head-row">
                     <h3 ref={edit ? undefined : target} tabIndex={edit ? undefined : -1}
                       id={`${id}-block-${letter}`}>區塊 {letter}</h3>
@@ -461,6 +586,12 @@ function Review({ reviewId }: { reviewId: number }) {
                       aria-label={`移除區塊 ${letter}`}
                       onClick={() => setEdit(edit.filter((entry) => entry.key !== block.key))}>移除</button>}
                   </div>
+                  {tags && (
+                    <div className="draft-review-fix-row">
+                      <span className="meta">建議在這一塊修改：</span>
+                      <ul className="draft-review-fix-tags" aria-label={`建議改在區塊 ${letter} 的項目`}>{fixTags(tags)}</ul>
+                    </div>
+                  )}
                   {edit ? (
                     <textarea ref={target} aria-labelledby={`${id}-block-${letter}`} rows={5}
                       maxLength={4000} disabled={busy} value={block.text}
@@ -481,6 +612,7 @@ function Review({ reviewId }: { reviewId: number }) {
               );
             })}
           </ol>
+          {insertHint(current.blocks.length)}
           {edit && (
             <div className="button-row">
               <button type="button" className="primary-button" disabled={busy || edit.some((block) => !block.text.trim())}
@@ -490,7 +622,7 @@ function Review({ reviewId }: { reviewId: number }) {
                   setHighlight(null);
                   setSelection({ version: saved.version_no });
                 })}>儲存新版本</button>
-              <button type="button" className="tool-button" disabled={busy || edit.length >= 60}
+              <button type="button" className="tool-button" disabled={busy || edit.length >= MAX_BLOCKS}
                 onClick={() => setEdit([...edit, { text: "", from: null, page: null, key: nextKey.current++ }])}>新增區塊</button>
               <button type="button" className="text-link is-plain" disabled={busy} onClick={() => setEdit(null)}>取消編輯</button>
             </div>
@@ -541,9 +673,12 @@ function Review({ reviewId }: { reviewId: number }) {
                   const judgment = displayedCheck.items.find((result) => result.id === item.id);
                   const previous = current.decisions.find((decision) => decision.item_id === item.id);
                   return (
-                    <li key={item.id}>
+                    <li key={item.id} className={spot === item.id ? "is-spot" : undefined}>
                       <div className="head-row">
-                        <h3>{item.id}　{item.name}</h3>
+                        <h3 tabIndex={-1} ref={(node) => {
+                          if (node) itemHeads.current.set(item.id, node);
+                          else itemHeads.current.delete(item.id);
+                        }}>{item.id}　{item.name}</h3>
                         <span className={`siop-rating ${judgment ? `is-${judgment.rating}` : "is-none"}`}>
                           {judgment ? RATING_LABEL[judgment.rating] : "AI 不評"}
                         </span>
@@ -566,6 +701,14 @@ function Review({ reviewId }: { reviewId: number }) {
                             </ul>
                           ) : <p>初稿全文未見這項的書面依據。</p>}
                           {judgment.gap && <p>書面依據仍缺少「{judgment.gap}」。</p>}
+                          {judgment.fix_at && (
+                            <p>
+                              <button type="button" className="text-link is-plain" disabled={!!edit}
+                                onClick={() => judgment.fix_at && showFix(judgment.fix_at)}>
+                                {fixLabel(judgment.fix_at)}
+                              </button>
+                            </p>
+                          )}
                           {judgment.rating !== "met" && canDecide ? (
                             <ItemDecisions item={item.id} previous={previous} label={item.name} onSave={decide} />
                           ) : previous && <p className="meta">已記錄：{DECISIONS[previous.choice]}{previous.reason && `（${previous.reason}）`}</p>}

@@ -48,11 +48,22 @@ export interface DraftEvidence {
   quote: string;
 }
 
+/**
+ * Where the check suggests the teacher make the change: in a block, or in a new block before or
+ * after one. Only a position (the check never writes the text); null when met, and on checks made
+ * before positions were asked for.
+ */
+export interface DraftFixAt {
+  block: string;
+  place: "in" | "before" | "after";
+}
+
 export interface DraftCheckItem {
   id: string;
   rating: SiopRating;
   evidence: DraftEvidence[];
   gap: string;
+  fix_at: DraftFixAt | null;
 }
 
 export type DraftCriterion = Pick<SiopCheckItem, "id" | "name" | "question" | "scope" | "note">;
