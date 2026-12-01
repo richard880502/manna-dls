@@ -686,7 +686,7 @@ pub fn scaffolds(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value
                 .enumerate()
                 // A run that tests the block's one box of frames has no frames of its own.
                 .filter(|_| !has("FAKE_WS_FRAME_STEPS") && !has("FAKE_WS_FRAME_STEPS_ALWAYS"))
-                .filter(|(_, f)| f.as_str() == FMT_SHORT || f.as_str() == FMT_PARAGRAPH)
+                .filter(|(_, f)| super::checks::frame_format(Some(f)))
                 .map(|(k, _)| {
                     let n = k + 1;
                     let frame = if frame_bad && n == 1 {
