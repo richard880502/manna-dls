@@ -13,8 +13,8 @@ use sqlx::PgPool;
 
 use crate::auth::{bearer_token, new_token, sha256_hex};
 use crate::error::{ApiJson, AppError, AppResult};
+use crate::record::sync::{run_events, sync_ops, RecordEvent, SyncRequest, SyncResponse};
 use crate::record::{remote_token_alive, valid_device_type, Actor};
-use crate::routes::runs::{run_events, sync_ops, RecordEvent, SyncRequest, SyncResponse};
 use crate::AppState;
 
 /// A request authenticated with a remote token.
