@@ -2519,10 +2519,11 @@ pub struct ExitCtx<'a> {
     pub objectives: &'a [String],
 }
 
-const EXIT_CHECKS: [&str; 10] = [
+const EXIT_CHECKS: [&str; 11] = [
     "labels_from_spec_sets",
     "english_only",
     "items_wellformed",
+    "answer_not_in_prompt",
     CHECK_NOT_AN_OBJECTIVE,
     "not_a_repeat_of_main_task",
     "item_count_2_4",
@@ -2637,10 +2638,34 @@ pub fn evaluate_exit_items(
             continue;
         }
         frame_check(&item.prompt_en, ctx.passage, &name, "prompt_en", &mut t);
-        if item.answer_format == FMT_CHOICE && item.options.len() < 2 {
+        // A reflection has no sample answer: only an answer that is there has to be an option.
+        if item.answer_format == FMT_CHOICE {
+            let wrong = match choice_rule(
+                &item.options,
+                item.sample_answer_en.as_deref(),
+                ChoiceRule::AtLeast(2),
+            ) {
+                Ok(()) => None,
+                Err(ChoiceFault::Options) if item.options.len() < 2 => {
+                    Some("是選擇題，options 要列出選項。")
+                }
+                Err(ChoiceFault::Options) => Some("是選擇題，options 不可以有重複的選項。"),
+                Err(ChoiceFault::Answer) => {
+                    Some("是選擇題，sample_answer_en 必須與其中一個選項完全相同。")
+                }
+            };
+            if let Some(wrong) = wrong {
+                t.fail("items_wellformed", format!("{name} {wrong}"), "拿掉這一題");
+                continue;
+            }
+        }
+        if contains_answer(
+            &item.prompt_en,
+            item.sample_answer_en.as_deref().unwrap_or_default(),
+        ) {
             t.fail(
-                "items_wellformed",
-                format!("{name} 是選擇題，options 要列出選項。"),
+                "answer_not_in_prompt",
+                format!("{name} 的題幹直接寫出了答案。"),
                 "拿掉這一題",
             );
             continue;
@@ -5191,6 +5216,80 @@ mod tests {
             sample_answer_en: answer.map(str::to_string),
             bloom: Some("understand".into()),
         }
+    }
+
+    /// What `evaluate_exit_items` makes of one exit-ticket item (the checks of a whole ticket
+    /// left out), as its failed checks and whether it is kept.
+    fn exit_verdict(item: RawExitItem) -> (Vec<&'static str>, bool) {
+        let raw = RawExit {
+            estimated_minutes: 3,
+            items: vec![item],
+        };
+        let e = evaluate_exit_items(
+            &raw,
+            &ExitCtx {
+                objective_ids: &[],
+                task_prompts: &[],
+                passage: "",
+                objectives: &[],
+            },
+            false,
+        );
+        (failed(&e.results), e.output.is_some())
+    }
+
+    #[test]
+    fn exit_choice_items_are_as_strict_as_the_other_flows() {
+        let choice = |purpose: &str, options: &[&str], answer: Option<&str>| {
+            let mut it = exit_item("E1", purpose, "Which word fits the text best?", answer);
+            it.answer_format = FMT_CHOICE.into();
+            it.options = options.iter().map(|o| o.to_string()).collect();
+            it
+        };
+        let good = ["umbrella", "stand", "rain"];
+        let (names, kept) = exit_verdict(choice("形成性評量", &good, Some("stand")));
+        assert!(names.is_empty() && kept, "{names:?}");
+        // Repeated options and an answer that is none of them are sent back.
+        let (names, kept) = exit_verdict(choice(
+            "形成性評量",
+            &["stand", "rain", "stand"],
+            Some("rain"),
+        ));
+        assert_eq!(names[0], "items_wellformed");
+        assert!(!kept);
+        let (names, kept) = exit_verdict(choice("形成性評量", &good, Some("shop")));
+        assert_eq!(names[0], "items_wellformed");
+        assert!(!kept);
+        // A reflection has no sample answer, so there is nothing to match; options still count.
+        let (names, kept) = exit_verdict(choice("學生反思", &good, None));
+        assert!(names.is_empty() && kept, "{names:?}");
+        let (names, _) = exit_verdict(choice("學生反思", &["stand", "stand"], None));
+        assert_eq!(names[0], "items_wellformed");
+        let (names, _) = exit_verdict(choice("學生反思", &["stand"], None));
+        assert_eq!(names[0], "items_wellformed");
+    }
+
+    #[test]
+    fn an_exit_question_that_states_its_answer_is_sent_back() {
+        let mut item = exit_item(
+            "E1",
+            "形成性評量",
+            "Why is this true? The neighbors began to return the umbrellas after a month.",
+            Some("the neighbors began to return the umbrellas after a month"),
+        );
+        item.answer_format = FMT_SHORT.into();
+        let (names, kept) = exit_verdict(item);
+        assert_eq!(names[0], "answer_not_in_prompt");
+        assert!(!kept);
+        let mut ok = exit_item(
+            "E1",
+            "形成性評量",
+            "What did the neighbors do?",
+            Some("They returned them."),
+        );
+        ok.answer_format = FMT_SHORT.into();
+        let (names, kept) = exit_verdict(ok);
+        assert!(names.is_empty() && kept, "{names:?}");
     }
 
     #[test]
