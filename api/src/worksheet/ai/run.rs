@@ -19,7 +19,7 @@ use crate::worksheet::store::Worksheet;
 use crate::worksheet::{student_tasks, Content, Objective, ANSWER_FORMATS};
 use crate::AppState;
 
-use super::{key_word_candidates, mark_done, mark_held, REQUEST_HEADING};
+use super::{key_word_candidates, mark_outcome, Close, REQUEST_HEADING};
 
 pub(super) const BASE_TEMPERATURE: f32 = 0.2;
 
@@ -172,7 +172,7 @@ impl Run {
     }
 
     /// Records how a step ended (shown, failed or skipped) on its job. The run's last job
-    /// (`hold`) only gets its outcome and stays open ([`mark_held`]): [`spawn_run`] closes it
+    /// (`hold`) only gets its outcome and stays open ([`Close::Held`]): [`spawn_run`] closes it
     /// once the work has returned, so no page sees the run over before its worksheet is saved.
     pub(super) async fn record_outcome(
         &self,
@@ -182,11 +182,13 @@ impl Run {
         interaction_id: Option<i64>,
         context: &[AiContextItem],
     ) -> sqlx::Result<()> {
-        if self.hold == Some(job_id) {
-            mark_held(self.db(), job_id, outcome, message, interaction_id, context).await
+        let close = if self.hold == Some(job_id) {
+            Close::Held
         } else {
-            mark_done(self.db(), job_id, outcome, message, interaction_id, context).await
-        }
+            Close::Done
+        };
+        let db = self.db();
+        mark_outcome(db, job_id, close, outcome, message, interaction_id, context).await
     }
 
     /// The block of shared context for prompts that predate `{{teacher_objective}}` and

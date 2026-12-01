@@ -17,9 +17,9 @@ use futures_util::stream::{self, StreamExt, TryStreamExt};
 use serde_json::json;
 
 use super::{
-    close, drive, empty_message, expire_stale, mark_held, open_progress, open_run, pictures_step,
-    queue_block, queue_run, replace_block, run_step, Run, RunInput, Start, StepCall, StepInfo,
-    StepResult, STEP_TEMPLATE,
+    close, drive, empty_message, expire_stale, mark_outcome, open_progress, open_run,
+    pictures_step, queue_block, queue_run, replace_block, run_step, Close, Run, RunInput, Start,
+    StepCall, StepInfo, StepResult, STEP_TEMPLATE,
 };
 use crate::error::{AppError, AppResult};
 use crate::progress::Step;
@@ -632,7 +632,16 @@ async fn generate(run: &Run, job_id: i64, tpl: &TemplateUse) -> AppResult<()> {
         (true, Some(m)) => run.progress.fail(STEP_TEMPLATE, m).await,
         _ => run.progress.done(STEP_TEMPLATE).await,
     }
-    mark_held(db, job_id, outcome, message.as_deref(), None, &context).await?;
+    mark_outcome(
+        db,
+        job_id,
+        Close::Held,
+        outcome,
+        message.as_deref(),
+        None,
+        &context,
+    )
+    .await?;
     let failed = failures.len();
     let mut blocks: Vec<Block> = made.into_iter().map(|(b, _)| b).collect();
     // One name per idea on the whole sheet (the blocks were written side by side): the

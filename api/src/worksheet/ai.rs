@@ -55,8 +55,8 @@ pub use jobs::{is_running, jobs, progress, run_steps, running, runs_steps, Job, 
 pub use run::RunInput;
 
 use jobs::{
-    drive, expire_stale, mark_done, mark_held, mark_running, open_progress, open_run,
-    pictures_step, queue_block, queue_run, Start,
+    drive, expire_stale, mark_outcome, mark_running, open_progress, open_run, pictures_step,
+    queue_block, queue_run, Close, Start,
 };
 use run::Run;
 use steps::{

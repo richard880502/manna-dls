@@ -396,47 +396,35 @@ pub(super) async fn mark_running(db: &PgPool, job_id: i64, phase: &str) -> sqlx:
     Ok(())
 }
 
-pub(super) async fn mark_done(
-    db: &PgPool,
-    job_id: i64,
-    outcome: &str,
-    message: Option<&str>,
-    interaction_id: Option<i64>,
-    context: &[AiContextItem],
-) -> sqlx::Result<()> {
-    let context = crate::memory::context(db, interaction_id, context).await?;
-    sqlx::query(
-        "UPDATE worksheet_jobs
-            SET status = 'done', outcome = $2, message = $3, interaction_id = $4, context = $5,
-                phase = '', finished_at = now()
-          WHERE id = $1 AND status <> 'done'",
-    )
-    .bind(job_id)
-    .bind(outcome)
-    .bind(message)
-    .bind(interaction_id)
-    .bind(json!(context))
-    .execute(db)
-    .await?;
-    Ok(())
+/// How a step's outcome is recorded on its job.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Close {
+    /// The step is over.
+    Done,
+    /// The outcome of the last step of a run, which stays open: the run is only over once the
+    /// worksheet has been assembled and saved, so a page that sees nothing running anymore
+    /// always finds the new version.
+    Held,
 }
 
-/// Records the outcome of the last step of a run but keeps it open: the run is only over once
-/// the worksheet has been assembled and saved, so a page that sees nothing running anymore
-/// always finds the new version.
-pub(super) async fn mark_held(
+/// Records how a step ended on its job: shown, failed or skipped.
+pub(super) async fn mark_outcome(
     db: &PgPool,
     job_id: i64,
+    close: Close,
     outcome: &str,
     message: Option<&str>,
     interaction_id: Option<i64>,
     context: &[AiContextItem],
 ) -> sqlx::Result<()> {
     let context = crate::memory::context(db, interaction_id, context).await?;
+    let held = close == Close::Held;
     sqlx::query(
         "UPDATE worksheet_jobs
-            SET outcome = $2, message = $3, interaction_id = $4, context = $5,
-                phase = '正在把結果組合成學習單'
+            SET status = CASE WHEN $6 THEN status ELSE 'done' END,
+                outcome = $2, message = $3, interaction_id = $4, context = $5,
+                phase = CASE WHEN $6 THEN '正在把結果組合成學習單' ELSE '' END,
+                finished_at = CASE WHEN $6 THEN finished_at ELSE now() END
           WHERE id = $1 AND status <> 'done'",
     )
     .bind(job_id)
@@ -444,6 +432,7 @@ pub(super) async fn mark_held(
     .bind(message)
     .bind(interaction_id)
     .bind(json!(context))
+    .bind(held)
     .execute(db)
     .await?;
     Ok(())
