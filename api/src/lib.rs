@@ -40,6 +40,7 @@ pub mod storage;
 pub mod syllables;
 pub mod teaching_context;
 pub mod text;
+pub mod unit_store;
 pub mod validation;
 pub mod vocabulary;
 pub mod worksheet;
