@@ -21,15 +21,14 @@ use crate::error::{AppError, AppResult};
 use crate::queue::handlers::REF_WORKSHEET_PROPOSAL;
 use crate::text::{clip_chars, lines_or, or_blank, or_none, NONE};
 use crate::validation::max_chars_400;
-use crate::worksheet::assemble::project;
-use crate::worksheet::bloom::{Bloom, Output};
+use crate::worksheet::bloom::Bloom;
 use crate::worksheet::checks::SectionCtx;
 use crate::worksheet::comments::{self, Comment, Field, STATUS_OPEN};
 use crate::worksheet::images::actions;
 use crate::worksheet::revise::{
-    self as rv, code, gloss_code, max_items, max_tokens, merge, scaffold_code, word_code, Extras,
-    MergeCtx, Merged, NewProposal, Proposal, RawBlockRevision, Scope, KEY_BLOCK_REVISE, SCAFFOLD,
-    SCHEMA_NAME,
+    self as rv, code, current_output, gloss_code, max_items, max_tokens, merge, revision_levels,
+    scaffold_code, sheet_index, word_code, Extras, MergeCtx, Merged, NewProposal, Proposal,
+    RawBlockRevision, Scope, KEY_BLOCK_REVISE, SCAFFOLD, SCHEMA_NAME,
 };
 use crate::worksheet::template::MSG_EXTERNAL;
 use crate::worksheet::{
@@ -560,30 +559,10 @@ async fn run(state: &AppState, job: Job) -> AppResult<()> {
     let material = &ws.material;
 
     // The worksheet's first version as the student sheet prints it: letters and numbers.
-    let output = content
-        .chosen
-        .as_ref()
-        .map_or(ws.settings.output, |c| c.settings.output);
-    let tiered = output == Output::Tiered;
-    let levels: Vec<Level> = if !content.levels.is_empty() {
-        content.levels.clone()
-    } else if tiered {
-        Level::ALL.to_vec()
-    } else {
-        vec![Level::Standard]
-    };
+    let output = current_output(ws, &content);
+    let levels = revision_levels(ws, &content);
     let first = levels.first().copied().unwrap_or(Level::Standard);
-    let sheet = project(&ws.title, &content, first, Audience::Student);
-    let labels: HashMap<String, String> = sheet
-        .blocks
-        .iter()
-        .map(|b| (b.id.clone(), b.label.clone()))
-        .collect();
-    let printed: HashMap<String, usize> = sheet
-        .blocks
-        .iter()
-        .flat_map(|b| b.items.iter().map(|i| (i.id.clone(), i.no)))
-        .collect();
+    let (labels, printed) = sheet_index(&ws.title, &content, first, Audience::Student);
     let codes: HashMap<String, String> = block
         .items
         .iter()

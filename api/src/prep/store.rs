@@ -9,6 +9,7 @@ use serde_json::Value;
 use sqlx::types::Json;
 use sqlx::PgPool;
 
+use super::run::Queued;
 use super::selfcheck::{self, SiopCheck};
 use super::{
     is_worksheet_kind, kit_error, SessionOptions, KIND_ACTIVITY, KIND_KIT, KIND_REVISE,
@@ -260,21 +261,13 @@ pub async fn start_turn(
         .await?;
     // The turn and its queue entry are one commit: an accepted turn is never without its job.
     if let (Some(q), Some(teacher_id)) = (queue, teacher_id) {
-        crate::queue::enqueue_tx(
-            &mut tx,
-            crate::queue::NewJob {
-                kind: crate::queue::handlers::KIND_PREP_TURN,
-                teacher_id,
-                priority: 0,
-                params: serde_json::json!({
-                    "turn_id": row.id, "track": q.track, "worksheet_id": q.worksheet_id,
-                }),
-                ref_kind: REF_PREP_TURN,
-                ref_id: row.id,
-            },
-            q.max_queued,
-        )
-        .await?;
+        let queued = Queued {
+            turn_id: row.id,
+            track: q.track.to_string(),
+            worksheet_id: q.worksheet_id,
+            worksheet_error: None,
+        };
+        crate::queue::enqueue_tx(&mut tx, queued.job(teacher_id), q.max_queued).await?;
     }
     tx.commit().await?;
     Ok(row)
@@ -284,7 +277,7 @@ pub async fn start_turn(
 pub struct QueueTurn<'a> {
     pub max_queued: usize,
     pub track: &'a str,
-    /// `revise`: the worksheet to change.
+    /// `chat`: the worksheet to work on.
     pub worksheet_id: Option<i64>,
 }
 
@@ -447,6 +440,13 @@ async fn close_kit_turn(
     Ok(check)
 }
 
+/// Starts the SIOP self-check of a turn that was just closed, with the model settings the turn
+/// started with (`check` is its id), and lets go of that pin.
+pub fn start_selfcheck(state: &AppState, turn_id: i64, check: i64) {
+    state.ai.in_turn(turn_id, || selfcheck::spawn(state, check));
+    state.ai.forget_turn(turn_id);
+}
+
 /// Closes a running kit turn once both parts are over: the plan's outcome is recorded and the
 /// worksheet's generation has ended. `done` when the plan was made and the worksheet has
 /// questions; otherwise `failed` with what went wrong, whatever succeeded staying visible.
@@ -486,8 +486,7 @@ pub async fn close_kit(state: &AppState, turn_id: i64) -> AppResult<()> {
     )
     .await?
     {
-        state.ai.in_turn(turn_id, || selfcheck::spawn(state, check));
-        state.ai.forget_turn(turn_id);
+        start_selfcheck(state, turn_id, check);
     }
     Ok(())
 }
@@ -593,8 +592,7 @@ pub async fn refresh(state: &AppState, session_id: i64) -> AppResult<()> {
         // start that fails closes the turn itself).
         if !jobs.is_empty() && !running {
             if let Some(check) = finish(db, turn_id, Ok((None, None))).await? {
-                state.ai.in_turn(turn_id, || selfcheck::spawn(state, check));
-                state.ai.forget_turn(turn_id);
+                start_selfcheck(state, turn_id, check);
             }
         }
     }

@@ -39,5 +39,55 @@ pub const MSG_ANOTHER_RUNNING: &str = "Manna 正在改另一區，好了之後�
 mod persistence;
 mod rules;
 
+use std::collections::HashMap;
+
+use super::assemble::project;
+use super::bloom::Output;
+use super::store::Worksheet;
+use super::{Audience, Content, Level};
+
+/// What the worksheet's current questions were made as (the generation's settings; before any
+/// generation, the worksheet's own).
+pub fn current_output(ws: &Worksheet, content: &Content) -> Output {
+    content
+        .chosen
+        .as_ref()
+        .map_or(ws.settings.output, |c| c.settings.output)
+}
+
+/// The versions a rewritten question may appear in: the worksheet's own, else all three for
+/// tiered practice, else the standard one.
+pub fn revision_levels(ws: &Worksheet, content: &Content) -> Vec<Level> {
+    if !content.levels.is_empty() {
+        content.levels.clone()
+    } else if current_output(ws, content) == Output::Tiered {
+        Level::ALL.to_vec()
+    } else {
+        vec![Level::Standard]
+    }
+}
+
+/// The letter of every block and the printed number of every question, as the sheet of `level`
+/// prints them for `audience`.
+pub fn sheet_index(
+    title: &str,
+    content: &Content,
+    level: Level,
+    audience: Audience,
+) -> (HashMap<String, String>, HashMap<String, usize>) {
+    let sheet = project(title, content, level, audience);
+    let labels = sheet
+        .blocks
+        .iter()
+        .map(|b| (b.id.clone(), b.label.clone()))
+        .collect();
+    let printed = sheet
+        .blocks
+        .iter()
+        .flat_map(|b| b.items.iter().map(|i| (i.id.clone(), i.no)))
+        .collect();
+    (labels, printed)
+}
+
 pub use persistence::*;
 pub use rules::*;

@@ -16,6 +16,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use serde::Serialize;
 use serde_json::{json, Value};
 
 use super::store::{self, SessionRow, TurnRow};
@@ -23,9 +24,9 @@ use super::RawChange;
 use super::{
     activity_schema, chip_label, clean_plan, is_bare_label, is_worksheet_kind, output_of,
     warmup_ideas, ActivityPlan, CurriculumRef, MaterialRef, RawPlan, ResourceItem, Resources,
-    TeacherObjectives, ACTIVITY_SCHEMA_NAME, CHANGE_ITEMS_MAX, CURRICULUM_TOP, KEY_ACTIVITY,
-    KIND_ACTIVITY, KIND_ASK, KIND_ASSESSMENT, KIND_CHAT, KIND_KIT, KIND_RESOURCES, KIND_TIERED,
-    KIND_WORKSHEET, MATERIALS_TOP,
+    ACTIVITY_SCHEMA_NAME, CHANGE_ITEMS_MAX, CURRICULUM_TOP, KEY_ACTIVITY, KIND_ACTIVITY, KIND_ASK,
+    KIND_ASSESSMENT, KIND_CHAT, KIND_KIT, KIND_RESOURCES, KIND_TIERED, KIND_WORKSHEET,
+    MATERIALS_TOP,
 };
 use crate::ai::pipeline::Links;
 use crate::application::generation::{call, prep_snapshot, Attempted, Call, CallFailure, Checked};
@@ -35,7 +36,7 @@ use crate::error::{AppError, AppResult};
 use crate::materials::store as material_store;
 use crate::progress::{self, Sink, Step, Tracker};
 use crate::prompts;
-use crate::queue::handlers::REF_PREP_TURN;
+use crate::queue::handlers::{KIND_PREP_TURN, REF_PREP_TURN};
 use crate::retrieval::{self, CurriculumFilter, KbItem};
 use crate::sop::store as sop_store;
 use crate::teaching_context::resolved_profile;
@@ -43,9 +44,9 @@ use crate::text::{clip_chars, or_blank, or_none};
 use crate::validation::MAX_ID_CHARS;
 use crate::worksheet::ai::{self as ws_ai};
 use crate::worksheet::assemble::project;
-use crate::worksheet::bloom::Output;
 use crate::worksheet::checks::{evaluate_section, CleanSection, CleanSectionItem, SectionCtx};
 use crate::worksheet::material::SOURCE_LIBRARY;
+use crate::worksheet::revise::sheet_index;
 use crate::worksheet::store::{self as ws_store, Worksheet};
 use crate::worksheet::table::{self, RawTable};
 use crate::worksheet::template::extract as tpl_extract;
@@ -167,19 +168,15 @@ async fn enqueue_kit_plan(
     input: &TurnInput,
     worksheet_error: Option<String>,
 ) -> AppResult<()> {
+    let queued = Queued {
+        turn_id: input.turn.id,
+        track: input.track.clone(),
+        worksheet_id: None,
+        worksheet_error,
+    };
     crate::queue::enqueue(
         &state.db,
-        crate::queue::NewJob {
-            kind: crate::queue::handlers::KIND_PREP_TURN,
-            teacher_id: input.session.teacher_id,
-            priority: 0,
-            params: json!({
-                "turn_id": input.turn.id, "track": input.track,
-                "worksheet_error": worksheet_error,
-            }),
-            ref_kind: REF_PREP_TURN,
-            ref_id: input.turn.id,
-        },
+        queued.job(input.session.teacher_id),
         state.config.ai_max_queued_per_teacher,
     )
     .await?;
@@ -187,13 +184,29 @@ async fn enqueue_kit_plan(
     Ok(())
 }
 
-/// What a queued `prep_turn` job carries (ids and fixed system text only).
+/// What a queued `prep_turn` job carries (ids and fixed system text only). The keys of its
+/// `params` are what the handler reads back (`queue::handlers`), and what stored jobs have.
+#[derive(Serialize)]
 pub struct Queued {
     pub turn_id: i64,
     pub track: String,
     pub worksheet_id: Option<i64>,
     /// A kit whose worksheet could not start: why.
     pub worksheet_error: Option<String>,
+}
+
+impl Queued {
+    /// The queue entry of this turn's work.
+    pub fn job(&self, teacher_id: i64) -> crate::queue::NewJob<'static> {
+        crate::queue::NewJob {
+            kind: KIND_PREP_TURN,
+            teacher_id,
+            priority: 0,
+            params: json!(self),
+            ref_kind: REF_PREP_TURN,
+            ref_id: self.turn_id,
+        }
+    }
 }
 
 /// Runs a queued turn to its end (the dispatcher's `prep_turn` handler): what [`spawn`] and
@@ -276,33 +289,34 @@ fn spawn(state: &AppState, input: TurnInput, tracker: Arc<Tracker>) {
     tokio::spawn(async move { execute(&state, input, tracker).await });
 }
 
+/// Runs `work` in its own task (a panic there still reaches the caller as a failure) with the
+/// turn's model settings, and ends the progress with its outcome.
+async fn run_pinned(
+    state: &AppState,
+    turn_id: i64,
+    tracker: &Tracker,
+    work: impl std::future::Future<Output = AppResult<Outcome>> + Send + 'static,
+) -> Outcome {
+    let work = state.ai.clone().pinned_turn(turn_id, work);
+    let outcome = settle(crate::jobs::run("prep_turn", turn_id, work).await);
+    tracker
+        .finish(outcome.as_ref().err().map(String::as_str))
+        .await;
+    outcome
+}
+
 /// The work of a turn, up to closing it.
 async fn execute(state: &AppState, input: TurnInput, tracker: Arc<Tracker>) {
     let turn_id = input.turn.id;
-    {
-        // The work runs in its own task so that a panic there still closes the turn.
-        let work = {
-            let state = state.clone();
-            let tracker = tracker.clone();
-            state
-                .ai
-                .clone()
-                .pinned_turn(turn_id, async move { run(&state, &input, &tracker).await })
-        };
-        let outcome = settle(crate::jobs::run("prep_turn", turn_id, work).await);
-        tracker
-            .finish(outcome.as_ref().err().map(String::as_str))
-            .await;
-        match store::finish(&state.db, turn_id, outcome).await {
-            Ok(Some(check)) => {
-                state
-                    .ai
-                    .in_turn(turn_id, || super::selfcheck::spawn(state, check));
-                state.ai.forget_turn(turn_id);
-            }
-            Ok(None) => {}
-            Err(e) => tracing::error!(turn_id, error = %e, "could not close the prep turn"),
-        }
+    let outcome = run_pinned(state, turn_id, &tracker, {
+        let (state, tracker) = (state.clone(), tracker.clone());
+        async move { run(&state, &input, &tracker).await }
+    })
+    .await;
+    match store::finish(&state.db, turn_id, outcome).await {
+        Ok(Some(check)) => store::start_selfcheck(state, turn_id, check),
+        Ok(None) => {}
+        Err(e) => tracing::error!(turn_id, error = %e, "could not close the prep turn"),
     }
 }
 
@@ -327,30 +341,22 @@ async fn execute_kit(
     tracker: Arc<Tracker>,
 ) {
     let turn_id = input.turn.id;
-    {
-        let work = {
-            let state = state.clone();
-            let tracker = tracker.clone();
-            state.ai.clone().pinned_turn(turn_id, async move {
-                activity(&state, &input, &tracker).await
-            })
-        };
-        let outcome = settle(crate::jobs::run("prep_turn", turn_id, work).await);
-        tracker
-            .finish(outcome.as_ref().err().map(String::as_str))
-            .await;
-        let closed = match worksheet_error {
-            Some(w) => store::close_kit_without_worksheet(&state.db, turn_id, &outcome, &w)
-                .await
-                .map_err(AppError::from),
-            None => match store::record_plan(&state.db, turn_id, &outcome).await {
-                Ok(()) => store::close_kit(state, turn_id).await,
-                Err(e) => Err(e.into()),
-            },
-        };
-        if let Err(e) = closed {
-            tracing::error!(turn_id, error = %e, "could not record the kit's activity plan");
-        }
+    let outcome = run_pinned(state, turn_id, &tracker, {
+        let (state, tracker) = (state.clone(), tracker.clone());
+        async move { activity(&state, &input, &tracker).await }
+    })
+    .await;
+    let closed = match worksheet_error {
+        Some(w) => store::close_kit_without_worksheet(&state.db, turn_id, &outcome, &w)
+            .await
+            .map_err(AppError::from),
+        None => match store::record_plan(&state.db, turn_id, &outcome).await {
+            Ok(()) => store::close_kit(state, turn_id).await,
+            Err(e) => Err(e.into()),
+        },
+    };
+    if let Err(e) = closed {
+        tracing::error!(turn_id, error = %e, "could not record the kit's activity plan");
     }
 }
 
@@ -547,7 +553,7 @@ async fn activity(
     progress.done(progress::CURRICULUM).await;
     let candidates: Vec<CurriculumRef> = items.iter().map(curriculum_ref).collect();
     let codes: Vec<String> = candidates.iter().map(|c| c.code.clone()).collect();
-    let teacher = TeacherObjectives::of(&session.options.0);
+    let teacher = session.options.0.teacher_objectives();
     let request = teacher_request(db, input).await?;
     let mut vars: HashMap<&'static str, String> = HashMap::from([
         ("class_profile", or_blank(&profile)),
@@ -565,7 +571,7 @@ async fn activity(
         ("passage_numbered", m.marked()),
     ]);
     // 內容目標 and 語言目標 (their headings are added by `call` for the version in use).
-    vars.extend(session.options.0.teacher_objectives().vars());
+    vars.extend(teacher.vars());
     let logged_query = logged_material_query(&query);
     let c = Call {
         key: KEY_ACTIVITY,
@@ -584,8 +590,8 @@ async fn activity(
             "material_title": m.title,
             "paragraphs": m.paragraphs.iter().map(|p| p.text.clone()).collect::<Vec<_>>(),
             "candidates": codes,
-            "teacher_content": teacher.content,
-            "teacher_language": teacher.language,
+            "teacher_content": teacher.content_text(),
+            "teacher_language": teacher.language_text(),
         }),
         max_tokens: ACTIVITY_MAX_TOKENS,
         temperature: BASE_TEMPERATURE,
@@ -960,14 +966,10 @@ pub(super) fn block_name(label: &str, title: &str) -> String {
     }
 }
 
-/// Letters of the blocks as the student sheet of the worksheet's first level shows them.
+/// Letters of the blocks as the sheet of the worksheet's first level shows them.
 pub(super) fn labels(ws: &Worksheet, content: &Content) -> HashMap<String, String> {
     let level = content.levels.first().copied().unwrap_or(Level::Standard);
-    project(&ws.title, content, level, Audience::Teacher)
-        .blocks
-        .into_iter()
-        .map(|b| (b.id, b.label))
-        .collect()
+    sheet_index(&ws.title, content, level, Audience::Teacher).0
 }
 
 /// One block change of a revision, checked like a template block: fixed answer-format labels,
@@ -1165,16 +1167,6 @@ pub(super) fn revised_block(
         .collect();
     block.message = None;
     block
-}
-
-/// Whether the worksheet's current questions were made as tiered practice (the generation's
-/// settings; before any generation, the worksheet's own).
-pub(super) fn is_tiered(ws: &Worksheet, content: &Content) -> bool {
-    content
-        .chosen
-        .as_ref()
-        .map_or(ws.settings.output, |c| c.settings.output)
-        == Output::Tiered
 }
 
 pub(super) fn same_content(a: &Block, b: &Block) -> bool {

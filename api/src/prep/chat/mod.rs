@@ -32,7 +32,7 @@ use self::view::{Change, NotApplied};
 use super::run::{self, Outcome, TurnInput};
 use super::store;
 use super::KEY_CHAT;
-use super::{ask_schema, clean_text, RawAnswer, ANSWER_CHARS, FOLLOW_UPS_MAX, FOLLOW_UP_CHARS};
+use super::{ask_schema, clean_paragraphs, RawAnswer};
 use crate::ai::chat::{ChatMessage, ChatRequest, ToolCall, ToolChoice};
 use crate::ai::interactions::{self, elapsed_ms, Finish, InteractionMeta, Links};
 use crate::ai::ProviderError;
@@ -42,7 +42,6 @@ use crate::config::AiProviderKind;
 use crate::error::{AppError, AppResult};
 use crate::progress::{self, Step, Tracker};
 use crate::prompts;
-use crate::text::clip_chars;
 use crate::worksheet::ai as ws_ai;
 use crate::worksheet::images;
 use crate::worksheet::store::{self as ws_store, Worksheet};
@@ -805,20 +804,7 @@ fn parse_answer(text: &str) -> (String, Vec<String>) {
         Some(r) => (r.paragraphs, r.follow_ups),
         None => (text.split("\n\n").map(str::to_string).collect(), Vec::new()),
     };
-    let joined = paragraphs
-        .iter()
-        .map(|p| clean_text(p, 800))
-        .filter(|p| !p.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n\n");
-    let answer = clip_chars(&joined, ANSWER_CHARS);
-    let follow_ups = follow_ups
-        .iter()
-        .map(|f| clean_text(f, FOLLOW_UP_CHARS))
-        .filter(|f| !f.is_empty())
-        .take(FOLLOW_UPS_MAX)
-        .collect();
-    (answer, follow_ups)
+    clean_paragraphs(&paragraphs, &follow_ups, "\n\n")
 }
 
 // ---------------------------------------------------------------- one new version
@@ -1098,4 +1084,21 @@ pub async fn undo(
     .await?;
     tx.commit().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_answer_shows_no_markdown_whether_it_is_json_or_plain_text() {
+        let (answer, follow_ups) = parse_answer(
+            r###"{"paragraphs": ["## 重點", "* 第一點"], "follow_ups": ["再問？", " "]}"###,
+        );
+        assert_eq!(answer, "重點\n\n・第一點");
+        assert_eq!(follow_ups, ["再問？"]);
+        let (answer, follow_ups) = parse_answer("# 標題\n\n**粗體**的文字");
+        assert_eq!(answer, "標題\n\n粗體的文字");
+        assert!(follow_ups.is_empty());
+    }
 }

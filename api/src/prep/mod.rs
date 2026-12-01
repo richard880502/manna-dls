@@ -28,7 +28,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Value};
 
 use crate::ai::schema::{enum_of, obj, s_max, strings_max};
-use crate::text::clean_markup;
+use crate::objectives::TeacherObjectives;
+use crate::text::{clean_markup, clip_chars};
 use crate::text::{contains_cjk, is_cjk};
 use crate::worksheet::bloom::{Bloom, Output};
 use crate::worksheet::{Settings, SettingsPatch};
@@ -249,8 +250,8 @@ impl SessionOptions {
     }
 
     /// The teacher's 內容目標 and 語言目標, one line per objective.
-    pub fn teacher_objectives(&self) -> crate::objectives::TeacherObjectives {
-        crate::objectives::TeacherObjectives::from_fields(
+    pub fn teacher_objectives(&self) -> TeacherObjectives {
+        TeacherObjectives::from_fields(
             self.content_objective.as_deref(),
             self.language_objective.as_deref(),
         )
@@ -569,39 +570,11 @@ pub struct ActivityPlan {
 
 // ---------------------------------------------------------------- the teacher's objectives
 
-/// The objectives the teacher gave or adopted for the lesson. They reach `prep_activity` as the
-/// variables `{{teacher_content_objective}}`, `{{teacher_language_objective}}` and the combined
-/// line `{{teacher_objective}}`; a plan uses the first two word for word as its goals. Empty is
-/// none: the model drafts its own goals.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct TeacherObjectives {
-    pub content: String,
-    pub language: String,
-    pub combined: String,
-}
-
-impl TeacherObjectives {
-    /// From a session's 出題選項: the teacher's 內容目標 and 語言目標 fields (two objectives in
-    /// one field are joined with 「；」), and the combined line older prompt versions read.
-    pub fn of(options: &SessionOptions) -> Self {
-        let fields = options.teacher_objectives();
-        TeacherObjectives {
-            content: fields.content_text(),
-            language: fields.language_text(),
-            combined: if fields.is_empty() {
-                String::new()
-            } else {
-                fields.combined()
-            },
-        }
-    }
-
-    /// The objective of a goal group ("" when the teacher gave none).
-    pub fn of_kind(&self, kind: GoalKind) -> &str {
-        match kind {
-            GoalKind::Content => self.content.trim(),
-            GoalKind::Language => self.language.trim(),
-        }
+/// The teacher's objective of a goal group, their lines joined ("" when they gave none).
+fn teacher_text(teacher: &TeacherObjectives, kind: GoalKind) -> String {
+    match kind {
+        GoalKind::Content => teacher.content_text(),
+        GoalKind::Language => teacher.language_text(),
     }
 }
 
@@ -782,7 +755,7 @@ fn array_of(items: Value, min: usize, max: usize) -> Value {
 /// How many goals a group may have: exactly one when the teacher gave it (kept word for word),
 /// otherwise 1–2.
 fn group_max(teacher: &TeacherObjectives, kind: GoalKind) -> usize {
-    if teacher.of_kind(kind).is_empty() {
+    if teacher_text(teacher, kind).is_empty() {
         GOAL_GROUP_MAX
     } else {
         1
@@ -1351,12 +1324,12 @@ pub fn clean_plan(
     let allowed: HashSet<&str> = candidates.iter().map(|c| c.code.as_str()).collect();
     let (content, map) = clean_content_goals(
         &raw.content_goals,
-        teacher.of_kind(GoalKind::Content),
+        &teacher_text(teacher, GoalKind::Content),
         &allowed,
     );
     let language = clean_language_goals(
         &raw.language_goals,
-        teacher.of_kind(GoalKind::Language),
+        &teacher_text(teacher, GoalKind::Language),
         &allowed,
         &content,
         &map,
@@ -1398,7 +1371,7 @@ pub fn clean_plan(
         .iter()
         .filter(|g| g.kind == Some(GoalKind::Language))
         .collect();
-    if teacher.of_kind(GoalKind::Language).is_empty()
+    if teacher.language.is_empty()
         && !language_goals.is_empty()
         && !language_goals
             .iter()
@@ -1474,24 +1447,32 @@ pub fn clean_plan(
     Ok((plan, missing))
 }
 
-/// The checked answer: the paragraphs joined one per line, plain text, capped; follow-ups
-/// cleaned, empty ones dropped.
-pub fn clean_answer(raw: &RawAnswer) -> Result<Answer, String> {
-    let joined = raw
-        .paragraphs
+/// The answer of `prep_ask` and the chat as text: each paragraph plain (no Markdown) and capped,
+/// the empty ones dropped, joined with `sep` and capped as a whole; follow-ups cleaned, empty
+/// ones dropped.
+pub fn clean_paragraphs(
+    paragraphs: &[String],
+    follow_ups: &[String],
+    sep: &str,
+) -> (String, Vec<String>) {
+    let kept: Vec<String> = paragraphs
         .iter()
-        .map(|p| p.trim())
+        .map(|p| clean_text(&strip_markdown(p.trim()), ANSWER_PARAGRAPH_CHARS))
         .filter(|p| !p.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n");
-    let answer = clean_text(&strip_markdown(&joined), ANSWER_CHARS);
+        .collect();
+    (
+        clip_chars(&kept.join(sep), ANSWER_CHARS),
+        clean_lines(follow_ups, FOLLOW_UPS_MAX, FOLLOW_UP_CHARS),
+    )
+}
+
+/// The checked answer: the paragraphs one per line ([`clean_paragraphs`]); an empty one fails.
+pub fn clean_answer(raw: &RawAnswer) -> Result<Answer, String> {
+    let (answer, follow_ups) = clean_paragraphs(&raw.paragraphs, &raw.follow_ups, "\n");
     if answer.is_empty() {
         return Err("answer 是空的。".to_string());
     }
-    Ok(Answer {
-        answer,
-        follow_ups: clean_lines(&raw.follow_ups, FOLLOW_UPS_MAX, FOLLOW_UP_CHARS),
-    })
+    Ok(Answer { answer, follow_ups })
 }
 
 /// Markdown the prompt asks the model not to write: heading marks and bullet stars at the
@@ -2006,11 +1987,10 @@ mod tests {
 
     #[test]
     fn the_teachers_objectives_are_the_goals_word_for_word() {
-        let teacher = TeacherObjectives {
-            content: "  學生能說明作者用哪些例子支持論點  ".into(),
-            language: "Students will be able to use for example to point to examples.".into(),
-            combined: "合併的一行".into(),
-        };
+        let teacher = TeacherObjectives::from_fields(
+            Some("  學生能說明作者用哪些例子支持論點  "),
+            Some("Students will be able to use for example to point to examples."),
+        );
         let raw = plan_with(
             vec![
                 raw_goal(
@@ -2072,7 +2052,7 @@ mod tests {
 
         // Only the content objective: the model derives the 語言目標 from it.
         let only_content = TeacherObjectives {
-            language: String::new(),
+            language: Vec::new(),
             ..teacher
         };
         let raw = plan_with(
@@ -2417,11 +2397,7 @@ mod tests {
             json!(["analyze", "evaluate", "create"])
         );
         // A group the teacher gave: exactly one goal (kept word for word), C1 only.
-        let teacher = TeacherObjectives {
-            content: "學生能說出主旨".into(),
-            language: "學生能重讀".into(),
-            combined: String::new(),
-        };
+        let teacher = TeacherObjectives::from_fields(Some("學生能說出主旨"), Some("學生能重讀"));
         let schema = activity_schema(&[], &teacher);
         for key in ["content_goals", "language_goals"] {
             assert_eq!(schema["properties"][key]["maxItems"], 1, "{key}");
@@ -2563,6 +2539,21 @@ mod tests {
         .is_err());
     }
 
+    #[test]
+    fn paragraphs_are_plain_and_capped_one_by_one() {
+        let long = "字".repeat(ANSWER_PARAGRAPH_CHARS + 50);
+        let (answer, follow_ups) = clean_paragraphs(
+            &["# 標題".into(), long, "* 重點".into()],
+            &["追問".into(), "  ".into()],
+            "\n\n",
+        );
+        let parts: Vec<&str> = answer.split("\n\n").collect();
+        assert_eq!(parts[0], "標題");
+        assert_eq!(parts[1].chars().count(), ANSWER_PARAGRAPH_CHARS);
+        assert_eq!(parts[2], "・重點");
+        assert_eq!(follow_ups, ["追問"]);
+    }
+
     fn caps(v: &Value, path: &str, problems: &mut Vec<String>) {
         match v.get("type").and_then(Value::as_str) {
             Some("string") if v.get("enum").is_none() && v.get("maxLength").is_none() => {
@@ -2591,14 +2582,7 @@ mod tests {
             ("activity_no_kb", activity_schema(&[], &none())),
             (
                 "activity_teacher",
-                activity_schema(
-                    &[],
-                    &TeacherObjectives {
-                        content: "c".into(),
-                        language: "l".into(),
-                        combined: String::new(),
-                    },
-                ),
+                activity_schema(&[], &TeacherObjectives::from_fields(Some("c"), Some("l"))),
             ),
             ("selfcheck", selfcheck::schema(&selfcheck::judged_ids())),
             ("ask", ask_schema()),
