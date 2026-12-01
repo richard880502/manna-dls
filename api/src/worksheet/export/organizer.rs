@@ -882,12 +882,7 @@ mod tests {
     }
 
     fn fonts() -> Fonts {
-        Fonts {
-            regular: Face::new(LIBERTINUS_REGULAR).unwrap(),
-            bold: Face::new(LIBERTINUS_BOLD).unwrap(),
-            italic: Face::new(LIBERTINUS_ITALIC).unwrap(),
-            cjk: None,
-        }
+        Fonts::new(None).unwrap()
     }
 
     /// The PDF drawing of a sheet: every text drawn, and how many boxes, lines and ellipses.

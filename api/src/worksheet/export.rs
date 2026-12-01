@@ -12,6 +12,7 @@
 //!   文泉驛微米黑). Without one, a sheet that contains Chinese is refused with a clear message
 //!   instead of printing empty boxes.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::Write as _;
 use std::sync::OnceLock;
@@ -1397,9 +1398,21 @@ struct Fonts {
     bold: Face,
     italic: Face,
     cjk: Option<Face>,
+    /// Set by `pick` when a CJK character met no CJK font: the sheet cannot be printed.
+    missing_cjk: Cell<bool>,
 }
 
 impl Fonts {
+    fn new(cjk: Option<&'static [u8]>) -> anyhow::Result<Self> {
+        Ok(Self {
+            regular: Face::new(LIBERTINUS_REGULAR)?,
+            bold: Face::new(LIBERTINUS_BOLD)?,
+            italic: Face::new(LIBERTINUS_ITALIC)?,
+            cjk: cjk.map(Face::new).transpose()?,
+            missing_cjk: Cell::new(false),
+        })
+    }
+
     fn face(&self, w: Weight) -> &Face {
         match w {
             Weight::Regular => &self.regular,
@@ -1417,7 +1430,12 @@ impl Fonts {
         }
         match &self.cjk {
             Some(cjk) if cjk.has(c) => (3, cjk),
-            _ => (w as u8, latin),
+            _ => {
+                if self.cjk.is_none() && is_cjk(c) {
+                    self.missing_cjk.set(true);
+                }
+                (w as u8, latin)
+            }
         }
     }
 
@@ -2411,72 +2429,6 @@ fn layout_sheet(l: &mut Layout<'_>, sheet: &Sheet) {
     pdf_words(l, &sheet.end_words, teacher, body);
 }
 
-fn sheet_has_cjk(sheet: &Sheet) -> bool {
-    serde_json::to_string(sheet).map(|s| s.chars().any(is_cjk)).unwrap_or(false)
-        // the serialised form also holds the scaffold kinds (Chinese labels that are not printed)
-        && printed_text(sheet).chars().any(is_cjk)
-}
-
-fn printed_text(sheet: &Sheet) -> String {
-    let mut out = vec![sheet.title.clone(), meta_line(sheet)];
-    out.extend(sheet.tiering_note.iter().cloned());
-    out.extend(sheet.objectives.iter().cloned());
-    out.extend(
-        sheet
-            .end_words
-            .iter()
-            .flat_map(|v| [v.word.clone(), v.definition.clone()]),
-    );
-    for b in &sheet.blocks {
-        out.extend([
-            b.title.clone(),
-            b.instructions.clone(),
-            b.steps_lead.clone(),
-        ]);
-        out.extend(b.steps.iter().cloned());
-        out.extend(
-            b.vocabulary
-                .iter()
-                .flat_map(|v| [v.word.clone(), v.definition.clone()]),
-        );
-        out.extend(b.original_text.iter().cloned());
-        out.extend(b.supports.iter().map(|s| s.content.clone()));
-        out.extend(b.bloom_summary.iter().cloned());
-        for img in &b.images {
-            out.push(img.caption.clone());
-            out.push(placeholder_text(img));
-        }
-        for it in &b.items {
-            out.push(it.prompt.clone());
-            out.extend(bloom_tag(it));
-            out.extend(it.hint.iter().cloned());
-            out.extend(it.frame.iter().cloned());
-            if let Some(s) = &it.support {
-                out.extend(s.lines.iter().cloned());
-                out.extend(s.word_bank.iter().cloned());
-            }
-            out.extend(it.scoring.iter().cloned());
-            if let Some(o) = &it.organizer {
-                out.extend(o.texts().into_iter().map(str::to_string));
-            }
-            out.extend(it.options.iter().cloned());
-            out.extend(
-                it.table
-                    .iter()
-                    .flat_map(|t| t.columns.iter().chain(&t.row_labels).cloned()),
-            );
-            out.extend(it.answer.iter().cloned());
-            out.extend(it.evidence.iter().cloned());
-        }
-        out.extend(b.teacher_notes.iter().cloned());
-        for g in &b.glosses {
-            out.push(g.word.clone());
-            out.push(g.text());
-        }
-    }
-    out.join("\n")
-}
-
 pub fn pdf(sheet: &Sheet) -> Result<Vec<u8>, ExportError> {
     pdf_with_images(sheet, &ImageBank::new())
 }
@@ -2484,21 +2436,12 @@ pub fn pdf(sheet: &Sheet) -> Result<Vec<u8>, ExportError> {
 /// The PDF of a sheet with its pictures (a picture missing from `images`, or one that cannot be
 /// read, prints as a box).
 pub fn pdf_with_images(sheet: &Sheet, images: &ImageBank) -> Result<Vec<u8>, ExportError> {
-    let cjk = cjk_font_data();
-    if cjk.is_none() && sheet_has_cjk(sheet) {
-        return Err(ExportError::NoCjkFont);
-    }
-    let fonts = Fonts {
-        regular: Face::new(LIBERTINUS_REGULAR)?,
-        bold: Face::new(LIBERTINUS_BOLD)?,
-        italic: Face::new(LIBERTINUS_ITALIC)?,
-        cjk: match cjk {
-            Some(data) => Some(Face::new(data)?),
-            None => None,
-        },
-    };
+    let fonts = Fonts::new(cjk_font_data())?;
     let mut layout = Layout::new(&fonts, images);
     layout_sheet(&mut layout, sheet);
+    if fonts.missing_cjk.get() {
+        return Err(ExportError::NoCjkFont);
+    }
     let total = layout.pages.len();
     let footer = Style {
         size: 9.0,
@@ -2858,8 +2801,8 @@ mod tests {
         // PDF: the student version has no Chinese, so no CJK font is needed for it.
         let pdf_bytes = pdf(&sheet(Level::Basic, Audience::Student)).unwrap();
         assert!(pdf_bytes.starts_with(b"%PDF-"));
-        assert!(sheet_has_cjk(&sheet(Level::Standard, Audience::Teacher)));
-        assert!(!sheet_has_cjk(&sheet(Level::Basic, Audience::Student)));
+        assert!(needs_cjk(&sheet(Level::Standard, Audience::Teacher)));
+        assert!(!needs_cjk(&sheet(Level::Basic, Audience::Student)));
     }
 
     #[test]
@@ -2891,7 +2834,7 @@ mod tests {
             let label = xml.find("Sentence frame: ").unwrap();
             assert!(at < label, "the frame is under the question");
             assert!(xml.contains("My answer is ___ because ___."));
-            assert!(printed_text(&sheet).contains(frame));
+            assert!(pdf_texts(&sheet).iter().any(|t| t.3.contains(frame)));
             assert!(pdf(&sheet).unwrap().starts_with(b"%PDF-"));
         }
     }
@@ -3014,8 +2957,7 @@ mod tests {
         );
         assert!(xml.contains("(v.) 拋棄 — to leave and not come back"));
         // The PDF prints the same entries: they are part of what needs the CJK font.
-        assert!(printed_text(&s).contains("abandon\n(v.) 拋棄 — to leave and not come back"));
-        assert!(sheet_has_cjk(&s));
+        assert!(needs_cjk(&s));
         if pdf_supports_cjk() {
             assert!(pdf(&s).unwrap().starts_with(b"%PDF-"));
         } else {
@@ -3095,12 +3037,7 @@ mod tests {
 
     #[test]
     fn wrapping_keeps_every_word_and_breaks_chinese() {
-        let fonts = Fonts {
-            regular: Face::new(LIBERTINUS_REGULAR).unwrap(),
-            bold: Face::new(LIBERTINUS_BOLD).unwrap(),
-            italic: Face::new(LIBERTINUS_ITALIC).unwrap(),
-            cjk: None,
-        };
+        let fonts = Fonts::new(None).unwrap();
         let bank = ImageBank::new();
         let l = Layout::new(&fonts, &bank);
         let text = "one two three four five six seven eight nine ten eleven twelve";
@@ -3300,12 +3237,7 @@ mod tests {
 
     /// Every drawn piece of text of the PDF layout: (page, x, y, text).
     fn pdf_texts(sheet: &Sheet) -> Vec<(usize, f32, f32, String)> {
-        let fonts = Fonts {
-            regular: Face::new(LIBERTINUS_REGULAR).unwrap(),
-            bold: Face::new(LIBERTINUS_BOLD).unwrap(),
-            italic: Face::new(LIBERTINUS_ITALIC).unwrap(),
-            cjk: cjk_font_data().map(|d| Face::new(d).unwrap()),
-        };
+        let fonts = Fonts::new(cjk_font_data()).unwrap();
         let bank = ImageBank::new();
         let mut layout = Layout::new(&fonts, &bank);
         layout_sheet(&mut layout, sheet);
@@ -3318,6 +3250,49 @@ mod tests {
             }
         }
         out
+    }
+
+    /// Whether laying `sheet` out without a CJK font meets a Chinese character.
+    fn needs_cjk(sheet: &Sheet) -> bool {
+        let fonts = Fonts::new(None).unwrap();
+        let bank = ImageBank::new();
+        layout_sheet(&mut Layout::new(&fonts, &bank), sheet);
+        fonts.missing_cjk.get()
+    }
+
+    #[test]
+    fn every_printed_field_with_chinese_needs_the_cjk_font() {
+        type Edit = fn(&mut Sheet);
+        let edits: [(&str, Edit); 5] = [
+            ("support box title", |s| {
+                s.blocks[0].supports[0].heading = "句型".into()
+            }),
+            ("part of speech", |s| {
+                s.blocks[0].vocabulary[0].pos = "名".into()
+            }),
+            ("block letter", |s| s.blocks[0].label = "甲".into()),
+            ("support box text", |s| {
+                s.blocks[0].supports[0].content = "因為___".into()
+            }),
+            ("end word", |s| {
+                s.end_words.push(SheetWord {
+                    word: "w".into(),
+                    level: None,
+                    pos: "名".into(),
+                    definition: "d".into(),
+                    task_word: false,
+                })
+            }),
+        ];
+        assert!(!needs_cjk(&sheet(Audience::Student)));
+        for (name, edit) in edits {
+            let mut s = sheet(Audience::Student);
+            edit(&mut s);
+            assert!(needs_cjk(&s), "{name}");
+            if !pdf_supports_cjk() {
+                assert!(matches!(pdf(&s), Err(ExportError::NoCjkFont)), "{name}");
+            }
+        }
     }
 
     #[test]
@@ -3366,7 +3341,7 @@ mod tests {
         assert!(!xml.contains("to look at how things are the same"));
         // "trust" has no Chinese meaning yet: its English one stays
         assert!(xml.contains("to believe someone is honest"));
-        assert!(printed_text(&s).contains("雨傘"));
+        assert!(needs_cjk(&s));
         if pdf_supports_cjk() {
             assert!(pdf(&s).unwrap().starts_with(b"%PDF-"));
         } else {
