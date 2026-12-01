@@ -202,6 +202,35 @@ struct RunStyle {
     size: Option<u32>,
 }
 
+impl RunStyle {
+    const BOLD: Self = Self {
+        bold: true,
+        italic: false,
+        color: None,
+        size: None,
+    };
+    const ITALIC: Self = Self {
+        bold: false,
+        italic: true,
+        color: None,
+        size: None,
+    };
+
+    const fn color(self, c: &'static str) -> Self {
+        Self {
+            color: Some(c),
+            ..self
+        }
+    }
+
+    const fn size(self, half_points: u32) -> Self {
+        Self {
+            size: Some(half_points),
+            ..self
+        }
+    }
+}
+
 fn run(text: &str, s: RunStyle) -> String {
     let mut props = String::new();
     if s.bold {
@@ -235,6 +264,74 @@ struct ParaStyle {
     centre: bool,
 }
 
+impl ParaStyle {
+    /// A Heading 2 paragraph, kept with what follows.
+    fn heading2() -> Self {
+        Self::default().styled("Heading2").keep_next()
+    }
+
+    fn styled(self, name: &'static str) -> Self {
+        Self {
+            style: Some(name),
+            ..self
+        }
+    }
+
+    /// A numbered line: hanging indent, little space after.
+    fn numbered() -> Self {
+        Self::default().indent(400).hanging(400).after(40)
+    }
+
+    fn indent(self, twips: u32) -> Self {
+        Self {
+            indent: twips,
+            ..self
+        }
+    }
+
+    fn hanging(self, twips: u32) -> Self {
+        Self {
+            hanging: twips,
+            ..self
+        }
+    }
+
+    fn before(self, twips: u32) -> Self {
+        Self {
+            before: twips,
+            ..self
+        }
+    }
+
+    fn after(self, twips: u32) -> Self {
+        Self {
+            after: twips,
+            ..self
+        }
+    }
+
+    fn keep_next(self) -> Self {
+        Self {
+            keep_next: true,
+            ..self
+        }
+    }
+
+    fn rule_below(self) -> Self {
+        Self {
+            border_bottom: true,
+            ..self
+        }
+    }
+
+    fn centre(self) -> Self {
+        Self {
+            centre: true,
+            ..self
+        }
+    }
+}
+
 fn para(runs: &[String], p: &ParaStyle) -> String {
     let mut props = String::new();
     if let Some(s) = p.style {
@@ -244,10 +341,10 @@ fn para(runs: &[String], p: &ParaStyle) -> String {
         props.push_str("<w:keepNext/>");
     }
     if p.border_bottom {
-        props.push_str(
-            "<w:pBdr><w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"8C8C8C\"/>\
-             <w:between w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"8C8C8C\"/></w:pBdr>",
-        );
+        props.push_str(&format!(
+            "<w:pBdr><w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"{RULE_INK}\"/>\
+             <w:between w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"{RULE_INK}\"/></w:pBdr>"
+        ));
     }
     props.push_str(&format!(
         "<w:spacing w:before=\"{}\" w:after=\"{}\"/>",
@@ -271,7 +368,7 @@ fn table(cols: &[u32], rows: &[Vec<String>], height: Option<u32>, header: bool) 
         .map(|w| format!("<w:gridCol w:w=\"{w}\"/>"))
         .collect();
     let border = |side: &str| {
-        format!("<w:{side} w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"8C8C8C\"/>")
+        format!("<w:{side} w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"{RULE_INK}\"/>")
     };
     let borders: String = ["top", "left", "bottom", "right", "insideH", "insideV"]
         .iter()
@@ -290,9 +387,10 @@ fn table(cols: &[u32], rows: &[Vec<String>], height: Option<u32>, header: bool) 
         }
         for (ci, cell) in row.iter().enumerate() {
             let w = cols.get(ci).copied().unwrap_or(2000);
-            let style = RunStyle {
-                bold: header && ri == 0,
-                ..RunStyle::default()
+            let style = if header && ri == 0 {
+                RunStyle::BOLD
+            } else {
+                RunStyle::default()
             };
             out.push_str(&format!(
                 "<w:tc><w:tcPr><w:tcW w:w=\"{w}\" w:type=\"dxa\"/></w:tcPr>{}</w:tc>",
@@ -311,6 +409,8 @@ fn table(cols: &[u32], rows: &[Vec<String>], height: Option<u32>, header: bool) 
 const DOCX_WIDTH: u32 = 9638;
 const TEACHER_INK: &str = "7A5200";
 const MUTED_INK: &str = "595959";
+/// Table, rule and box lines; the PDF's `RULE` in hex.
+const RULE_INK: &str = "8C8C8C";
 
 /// The Bloom tag printed after a question in the teacher version.
 fn bloom_tag(it: &SheetItem) -> Option<String> {
@@ -319,107 +419,54 @@ fn bloom_tag(it: &SheetItem) -> Option<String> {
 
 fn docx_item(out: &mut String, it: &SheetItem, teacher: bool) {
     let mut runs = vec![
-        run(
-            &format!("{}.\t", it.no),
-            RunStyle {
-                bold: true,
-                ..RunStyle::default()
-            },
-        ),
+        run(&format!("{}.\t", it.no), RunStyle::BOLD),
         run(&it.prompt, RunStyle::default()),
     ];
     if let Some(tag) = bloom_tag(it).filter(|_| teacher) {
         runs.push(run(
             &format!(" {tag}"),
-            RunStyle {
-                color: Some(TEACHER_INK),
-                size: Some(20),
-                ..RunStyle::default()
-            },
+            RunStyle::default().color(TEACHER_INK).size(20),
         ));
     }
     out.push_str(&para(
         &runs,
-        &ParaStyle {
-            indent: 400,
-            hanging: 400,
-            before: 120,
-            after: 40,
-            ..ParaStyle::default()
-        },
+        &ParaStyle::default()
+            .indent(400)
+            .hanging(400)
+            .before(120)
+            .after(40),
     ));
     for (i, o) in it.options.iter().enumerate() {
         out.push_str(&para(
             &[run(&printed_option(o, i), RunStyle::default())],
-            &ParaStyle {
-                indent: 700,
-                ..ParaStyle::default()
-            },
+            &ParaStyle::default().indent(700),
         ));
     }
     for (label, text) in it.support.iter().flat_map(support_lines) {
         out.push_str(&para(
-            &[
-                run(
-                    &label,
-                    RunStyle {
-                        bold: true,
-                        ..RunStyle::default()
-                    },
-                ),
-                run(&text, RunStyle::default()),
-            ],
-            &ParaStyle {
-                indent: if label.is_empty() { 700 } else { 400 },
-                before: 40,
-                ..ParaStyle::default()
-            },
+            &[run(&label, RunStyle::BOLD), run(&text, RunStyle::default())],
+            &ParaStyle::default()
+                .indent(if label.is_empty() { 700 } else { 400 })
+                .before(40),
         ));
     }
+    let labelled = ParaStyle::default().indent(400).before(40);
     if let Some(h) = &it.hint {
         out.push_str(&para(
             &[
-                run(
-                    "Hint: ",
-                    RunStyle {
-                        bold: true,
-                        color: Some(MUTED_INK),
-                        ..RunStyle::default()
-                    },
-                ),
-                run(
-                    h,
-                    RunStyle {
-                        italic: true,
-                        color: Some(MUTED_INK),
-                        ..RunStyle::default()
-                    },
-                ),
+                run("Hint: ", RunStyle::BOLD.color(MUTED_INK)),
+                run(h, RunStyle::ITALIC.color(MUTED_INK)),
             ],
-            &ParaStyle {
-                indent: 400,
-                before: 40,
-                ..ParaStyle::default()
-            },
+            &labelled,
         ));
     }
     if let Some(f) = &it.frame {
         out.push_str(&para(
             &[
-                run(
-                    "Sentence frame: ",
-                    RunStyle {
-                        bold: true,
-                        ..RunStyle::default()
-                    },
-                ),
+                run("Sentence frame: ", RunStyle::BOLD),
                 run(f, RunStyle::default()),
             ],
-            &ParaStyle {
-                indent: 400,
-                before: 40,
-                ..ParaStyle::default()
-            },
+            &labelled,
         ));
     }
     match answer_space(it) {
@@ -451,58 +498,32 @@ fn docx_item(out: &mut String, it: &SheetItem, teacher: bool) {
             for _ in 0..lines {
                 out.push_str(&para(
                     &[run(" ", RunStyle::default())],
-                    &ParaStyle {
-                        indent: 400,
-                        before: 160,
-                        border_bottom: true,
-                        ..ParaStyle::default()
-                    },
+                    &ParaStyle::default().indent(400).before(160).rule_below(),
                 ));
             }
         }
     }
     if teacher {
-        let gold = RunStyle {
-            color: Some(TEACHER_INK),
-            ..RunStyle::default()
-        };
-        let gold_bold = RunStyle { bold: true, ..gold };
+        let gold = RunStyle::default().color(TEACHER_INK);
+        let gold_bold = RunStyle::BOLD.color(TEACHER_INK);
+        let note = ParaStyle::default().indent(400);
         if let Some(a) = &it.answer {
             let a = printed_answer(it.answer_format.as_deref(), a, &it.options);
             out.push_str(&para(
                 &[run("Answer: ", gold_bold), run(&a, gold)],
-                &ParaStyle {
-                    indent: 400,
-                    before: 60,
-                    ..ParaStyle::default()
-                },
+                &ParaStyle::default().indent(400).before(60),
             ));
         }
         if let Some(sc) = &it.scoring {
-            out.push_str(&para(
-                &[run("Scoring: ", gold_bold), run(sc, gold)],
-                &ParaStyle {
-                    indent: 400,
-                    ..ParaStyle::default()
-                },
-            ));
+            out.push_str(&para(&[run("Scoring: ", gold_bold), run(sc, gold)], &note));
         }
         if let Some(e) = &it.evidence {
             out.push_str(&para(
                 &[
                     run("Evidence: ", gold_bold),
-                    run(
-                        &format!("“{e}”"),
-                        RunStyle {
-                            italic: true,
-                            ..gold
-                        },
-                    ),
+                    run(&format!("“{e}”"), RunStyle::ITALIC.color(TEACHER_INK)),
                 ],
-                &ParaStyle {
-                    indent: 400,
-                    ..ParaStyle::default()
-                },
+                &note,
             ));
         }
     }
@@ -579,21 +600,14 @@ const DOCX_BOX_H: u32 = 2600;
 /// picture goes, with `text` (the purpose, teacher version) inside.
 fn docx_box(text: &str) -> String {
     let border = |side: &str| {
-        format!("<w:{side} w:val=\"dashed\" w:sz=\"6\" w:space=\"0\" w:color=\"8C8C8C\"/>")
+        format!("<w:{side} w:val=\"dashed\" w:sz=\"6\" w:space=\"0\" w:color=\"{RULE_INK}\"/>")
     };
     let borders: String = ["top", "left", "bottom", "right"]
         .iter()
         .map(|s| border(s))
         .collect();
     let inner = para(
-        &[run(
-            text,
-            RunStyle {
-                color: Some(MUTED_INK),
-                size: Some(20),
-                ..RunStyle::default()
-            },
-        )],
+        &[run(text, RunStyle::default().color(MUTED_INK).size(20))],
         &ParaStyle::default(),
     );
     format!(
@@ -609,9 +623,9 @@ fn docx_box(text: &str) -> String {
 
 /// A centred paragraph of one run.
 fn centred(text: &str, style: RunStyle) -> String {
-    format!(
-        "<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"60\"/><w:jc w:val=\"center\"/></w:pPr>{}</w:p>",
-        run(text, style)
+    para(
+        &[run(text, style)],
+        &ParaStyle::default().after(60).centre(),
     )
 }
 
@@ -632,23 +646,12 @@ fn docx_image(out: &mut String, img: &SheetImage, teacher: bool, media: &mut Med
         None => out.push_str(&docx_box(&placeholder_text(img))),
     }
     if !img.caption.trim().is_empty() {
-        out.push_str(&centred(
-            img.caption.trim(),
-            RunStyle {
-                italic: true,
-                size: Some(20),
-                ..RunStyle::default()
-            },
-        ));
+        out.push_str(&centred(img.caption.trim(), RunStyle::ITALIC.size(20)));
     }
     if teacher && img.ai_generated && picture.is_some() {
         out.push_str(&centred(
             AI_LABEL,
-            RunStyle {
-                color: Some(TEACHER_INK),
-                size: Some(16),
-                ..RunStyle::default()
-            },
+            RunStyle::default().color(TEACHER_INK).size(16),
         ));
     }
 }
@@ -701,19 +704,8 @@ fn docx_vocab_table(group: &[&SheetWord], teacher: bool, width: u32) -> String {
 
 fn docx_group_title(title: &str) -> String {
     para(
-        &[run(
-            title,
-            RunStyle {
-                bold: true,
-                ..RunStyle::default()
-            },
-        )],
-        &ParaStyle {
-            before: 40,
-            after: 40,
-            keep_next: true,
-            ..ParaStyle::default()
-        },
+        &[run(title, RunStyle::BOLD)],
+        &ParaStyle::default().before(40).after(40).keep_next(),
     )
 }
 
@@ -725,18 +717,8 @@ fn docx_words(body: &mut String, words: &[SheetWord], teacher: bool) {
         return;
     }
     body.push_str(&para(
-        &[run(
-            "Key Vocabulary",
-            RunStyle {
-                bold: true,
-                ..RunStyle::default()
-            },
-        )],
-        &ParaStyle {
-            before: 120,
-            keep_next: true,
-            ..ParaStyle::default()
-        },
+        &[run("Key Vocabulary", RunStyle::BOLD)],
+        &ParaStyle::default().before(120).keep_next(),
     ));
     let groups = vocab_groups(words);
     if let [(title, group)] = groups.as_slice() {
@@ -774,120 +756,60 @@ fn sheet_body(sheet: &Sheet, banner: Option<&str>, media: &mut Media<'_>) -> Str
     let mut body = String::new();
     body.push_str(&para(
         &[run(&sheet.title, RunStyle::default())],
-        &ParaStyle {
-            style: Some("Title"),
-            after: 80,
-            ..ParaStyle::default()
-        },
+        &ParaStyle::default().styled("Title").after(80),
     ));
     if teacher {
-        body.push_str(&para(
-            &[run(
-                &banner.map_or_else(|| teacher_banner(sheet), str::to_string),
-                RunStyle {
-                    color: Some(TEACHER_INK),
-                    size: Some(18),
-                    ..RunStyle::default()
-                },
-            )],
-            &ParaStyle {
-                after: 60,
-                ..ParaStyle::default()
-            },
+        let note = |text: &str| {
+            para(
+                &[run(text, RunStyle::default().color(TEACHER_INK).size(18))],
+                &ParaStyle::default().after(60),
+            )
+        };
+        body.push_str(&note(
+            &banner.map_or_else(|| teacher_banner(sheet), str::to_string),
         ));
-        if let Some(note) = &sheet.tiering_note {
-            body.push_str(&para(
-                &[run(
-                    note,
-                    RunStyle {
-                        color: Some(TEACHER_INK),
-                        size: Some(18),
-                        ..RunStyle::default()
-                    },
-                )],
-                &ParaStyle {
-                    after: 60,
-                    ..ParaStyle::default()
-                },
-            ));
+        if let Some(n) = &sheet.tiering_note {
+            body.push_str(&note(n));
         }
     }
     body.push_str(&para(
         &[run(
             &meta_line(sheet),
-            RunStyle {
-                color: Some(MUTED_INK),
-                size: Some(20),
-                ..RunStyle::default()
-            },
+            RunStyle::default().color(MUTED_INK).size(20),
         )],
-        &ParaStyle {
-            after: 200,
-            border_bottom: true,
-            ..ParaStyle::default()
-        },
+        &ParaStyle::default().after(200).rule_below(),
     ));
     if !sheet.objectives.is_empty() {
         body.push_str(&para(
             &[run("Today I can …", RunStyle::default())],
-            &ParaStyle {
-                style: Some("Heading2"),
-                keep_next: true,
-                ..ParaStyle::default()
-            },
+            &ParaStyle::heading2(),
         ));
         for (i, o) in sheet.objectives.iter().enumerate() {
             let o = printed_objective(o);
             body.push_str(&para(
                 &[run(&format!("{}.\t{o}", i + 1), RunStyle::default())],
-                &ParaStyle {
-                    indent: 400,
-                    hanging: 400,
-                    after: 40,
-                    ..ParaStyle::default()
-                },
+                &ParaStyle::numbered(),
             ));
         }
     }
     for b in &sheet.blocks {
         body.push_str(&para(
             &[run(&heading(b), RunStyle::default())],
-            &ParaStyle {
-                style: Some("Heading2"),
-                keep_next: true,
-                ..ParaStyle::default()
-            },
+            &ParaStyle::heading2(),
         ));
         if let Some(summary) = &b.bloom_summary {
             body.push_str(&para(
                 &[run(
                     summary,
-                    RunStyle {
-                        color: Some(TEACHER_INK),
-                        size: Some(20),
-                        ..RunStyle::default()
-                    },
+                    RunStyle::default().color(TEACHER_INK).size(20),
                 )],
-                &ParaStyle {
-                    after: 60,
-                    keep_next: true,
-                    ..ParaStyle::default()
-                },
+                &ParaStyle::default().after(60).keep_next(),
             ));
         }
         if !b.instructions.is_empty() {
             body.push_str(&para(
-                &[run(
-                    &b.instructions,
-                    RunStyle {
-                        italic: true,
-                        ..RunStyle::default()
-                    },
-                )],
-                &ParaStyle {
-                    after: 60,
-                    ..ParaStyle::default()
-                },
+                &[run(&b.instructions, RunStyle::ITALIC)],
+                &ParaStyle::default().after(60),
             ));
         }
         for img in &b.images {
@@ -896,10 +818,7 @@ fn sheet_body(sheet: &Sheet, banner: Option<&str>, media: &mut Media<'_>) -> Str
         if !b.steps_lead.is_empty() {
             body.push_str(&para(
                 &[run(&b.steps_lead, RunStyle::default())],
-                &ParaStyle {
-                    after: 20,
-                    ..ParaStyle::default()
-                },
+                &ParaStyle::default().after(20),
             ));
         }
         for (i, s) in b.steps.iter().enumerate() {
@@ -909,44 +828,20 @@ fn sheet_body(sheet: &Sheet, banner: Option<&str>, media: &mut Media<'_>) -> Str
                 format!("Step {}: {s}", i + 1)
             };
             body.push_str(&para(
-                &[run(
-                    &text,
-                    RunStyle {
-                        color: Some(MUTED_INK),
-                        ..RunStyle::default()
-                    },
-                )],
-                &ParaStyle {
-                    indent: 200,
-                    after: 20,
-                    ..ParaStyle::default()
-                },
+                &[run(&text, RunStyle::default().color(MUTED_INK))],
+                &ParaStyle::default().indent(200).after(20),
             ));
         }
         docx_words(&mut body, &b.vocabulary, teacher);
         if !b.original_text.is_empty() {
             body.push_str(&para(
-                &[run(
-                    ORIGINAL_TEXT,
-                    RunStyle {
-                        bold: true,
-                        ..RunStyle::default()
-                    },
-                )],
-                &ParaStyle {
-                    before: 120,
-                    keep_next: true,
-                    ..ParaStyle::default()
-                },
+                &[run(ORIGINAL_TEXT, RunStyle::BOLD)],
+                &ParaStyle::default().before(120).keep_next(),
             ));
             for p in &b.original_text {
                 body.push_str(&para(
                     &[run(p, RunStyle::default())],
-                    &ParaStyle {
-                        indent: 200,
-                        after: 60,
-                        ..ParaStyle::default()
-                    },
+                    &ParaStyle::default().indent(200).after(60),
                 ));
             }
         }
@@ -954,29 +849,15 @@ fn sheet_body(sheet: &Sheet, banner: Option<&str>, media: &mut Media<'_>) -> Str
             let (first, rest) = box_lines(&s.content);
             body.push_str(&para(
                 &[
-                    run(
-                        &format!("{}: ", s.heading),
-                        RunStyle {
-                            bold: true,
-                            ..RunStyle::default()
-                        },
-                    ),
+                    run(&format!("{}: ", s.heading), RunStyle::BOLD),
                     run(first, RunStyle::default()),
                 ],
-                &ParaStyle {
-                    before: 80,
-                    after: 40,
-                    ..ParaStyle::default()
-                },
+                &ParaStyle::default().before(80).after(40),
             ));
             for line in rest {
                 body.push_str(&para(
                     &[run(line, RunStyle::default())],
-                    &ParaStyle {
-                        indent: 200,
-                        after: 40,
-                        ..ParaStyle::default()
-                    },
+                    &ParaStyle::default().indent(200).after(40),
                 ));
             }
         }
@@ -985,18 +866,8 @@ fn sheet_body(sheet: &Sheet, banner: Option<&str>, media: &mut Media<'_>) -> Str
         }
         if !b.glosses.is_empty() {
             body.push_str(&para(
-                &[run(
-                    GLOSSARY,
-                    RunStyle {
-                        bold: true,
-                        ..RunStyle::default()
-                    },
-                )],
-                &ParaStyle {
-                    before: 160,
-                    keep_next: true,
-                    ..ParaStyle::default()
-                },
+                &[run(GLOSSARY, RunStyle::BOLD)],
+                &ParaStyle::default().before(160).keep_next(),
             ));
             let mut rows = vec![vec!["Word".to_string(), "Meaning".to_string()]];
             for g in &b.glosses {
@@ -1007,26 +878,10 @@ fn sheet_body(sheet: &Sheet, banner: Option<&str>, media: &mut Media<'_>) -> Str
         if let Some(n) = &b.teacher_notes {
             body.push_str(&para(
                 &[
-                    run(
-                        "Teacher notes: ",
-                        RunStyle {
-                            bold: true,
-                            color: Some(TEACHER_INK),
-                            ..RunStyle::default()
-                        },
-                    ),
-                    run(
-                        n,
-                        RunStyle {
-                            color: Some(TEACHER_INK),
-                            ..RunStyle::default()
-                        },
-                    ),
+                    run("Teacher notes: ", RunStyle::BOLD.color(TEACHER_INK)),
+                    run(n, RunStyle::default().color(TEACHER_INK)),
                 ],
-                &ParaStyle {
-                    before: 80,
-                    ..ParaStyle::default()
-                },
+                &ParaStyle::default().before(80),
             ));
         }
     }
@@ -1186,68 +1041,26 @@ pub enum Part<'a> {
 fn line_xml(l: &Line) -> String {
     let small = |text: &str, color: &'static str| {
         para(
-            &[run(
-                text,
-                RunStyle {
-                    color: Some(color),
-                    size: Some(20),
-                    ..RunStyle::default()
-                },
-            )],
-            &ParaStyle {
-                after: 60,
-                ..ParaStyle::default()
-            },
+            &[run(text, RunStyle::default().color(color).size(20))],
+            &ParaStyle::default().after(60),
         )
     };
     match l {
-        Line::Heading(t) => para(
-            &[run(t, RunStyle::default())],
-            &ParaStyle {
-                style: Some("Heading2"),
-                keep_next: true,
-                ..ParaStyle::default()
-            },
-        ),
+        Line::Heading(t) => para(&[run(t, RunStyle::default())], &ParaStyle::heading2()),
         Line::Labelled(label, t) => para(
             &[
-                run(
-                    &format!("{label}："),
-                    RunStyle {
-                        bold: true,
-                        ..RunStyle::default()
-                    },
-                ),
+                run(&format!("{label}："), RunStyle::BOLD),
                 run(t, RunStyle::default()),
             ],
-            &ParaStyle {
-                before: 40,
-                after: 40,
-                ..ParaStyle::default()
-            },
+            &ParaStyle::default().before(40).after(40),
         ),
         Line::Numbered(n, t) => para(
             &[run(&format!("{n}.\t{t}"), RunStyle::default())],
-            &ParaStyle {
-                indent: 400,
-                hanging: 400,
-                after: 40,
-                ..ParaStyle::default()
-            },
+            &ParaStyle::numbered(),
         ),
         Line::Script(t) => para(
-            &[run(
-                t,
-                RunStyle {
-                    italic: true,
-                    ..RunStyle::default()
-                },
-            )],
-            &ParaStyle {
-                indent: 600,
-                after: 20,
-                ..ParaStyle::default()
-            },
+            &[run(t, RunStyle::ITALIC)],
+            &ParaStyle::default().indent(600).after(20),
         ),
         Line::Muted(t) => small(t, MUTED_INK),
         Line::Teacher(t) => small(t, TEACHER_INK),
@@ -1265,11 +1078,7 @@ pub fn combined_docx(title: &str, parts: &[Part<'_>]) -> anyhow::Result<Vec<u8>>
     let mut body = String::new();
     body.push_str(&para(
         &[run(title, RunStyle::default())],
-        &ParaStyle {
-            style: Some("Title"),
-            after: 200,
-            ..ParaStyle::default()
-        },
+        &ParaStyle::default().styled("Title").after(200),
     ));
     for (i, part) in parts.iter().enumerate() {
         if i > 0 {
@@ -1280,11 +1089,7 @@ pub fn combined_docx(title: &str, parts: &[Part<'_>]) -> anyhow::Result<Vec<u8>>
         };
         body.push_str(&para(
             &[run(heading, RunStyle::default())],
-            &ParaStyle {
-                style: Some("Heading1"),
-                keep_next: true,
-                ..ParaStyle::default()
-            },
+            &ParaStyle::default().styled("Heading1").keep_next(),
         ));
         match part {
             Part::Lines { lines, .. } => {
