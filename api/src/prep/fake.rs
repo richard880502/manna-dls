@@ -12,18 +12,6 @@
 //! | `FAKE_PREP_ONE_GROUP_ONCE` | activity: no 語言目標 in the first call, the retry has both groups |
 //! | `FAKE_PREP_FLAT`       | activity: every step 全班, no roles, only 讀 in both calls (retried; the retry's plan is shown as it is) |
 //! | `FAKE_PREP_FLAT_ONCE`  | activity: the same in the first call only; the retry has three groupings and all four skills |
-//! | `FAKE_PREP_BAD_REVISE` | revise: the change uses an answer format outside the fixed labels in both calls (it is dropped and the reply says so) |
-//! | `FAKE_PREP_REVISE_ADD` | revise: changes the **last** block that has items and adds one new item at its end |
-//! | `FAKE_PREP_REVISE_RECENT` | revise: the reply echoes how many earlier turns the request carried and the result line of the last one |
-//! | `FAKE_PREP_REVISE_TABLE` | revise: the first item of the first block with items becomes a 表格整理 question with real headings and row labels |
-//! | `FAKE_PREP_REVISE_TABLE_FIX` | revise: the same, with 「Column 1」 headings over a question that names its columns (repaired without a second call) |
-//! | `FAKE_PREP_REVISE_TABLE_BAD` | revise: the same, with 「Column 1」 headings, no labels and a question that names nothing (refused in both calls) |
-//! | `FAKE_PREP_PIC_ADD`    | revise: also proposes a picture for the first block that has items (picture_actions) |
-//! | `FAKE_PREP_PIC_REDRAW` | revise: also redraws the first picture the request listed ("no text in the picture") |
-//! | `FAKE_PREP_PIC_REMOVE` | revise: also removes the last picture the request listed |
-//! | `FAKE_PREP_PIC_BAD`    | revise: four invalid picture actions (unknown block, unknown slot twice, a web address) |
-//! | `FAKE_PREP_PIC_MANY`   | revise: two new pictures for every block with items (more than the server keeps) |
-//! | `FAKE_PREP_PIC_ONLY`   | revise: no text changes (only the picture actions) |
 //! | `FAKE_CHAT_ASK`        | chat: no tool call, only an answer (the answer says how many earlier turns the model was shown) |
 //! | `FAKE_CHAT_EDIT`       | chat: `edit_block` on the first block with items (first question gets " (revised)"), then the answer |
 //! | `FAKE_CHAT_EDIT_PICTURE` | chat: the edit, then `redraw_picture` of the first picture |
@@ -50,14 +38,15 @@
 //! carries Bloom levels, out of order, repeated and one too many on 發展活動 (the server keeps
 //! three, in Bloom order). When the teacher's 內容目標 or 語言目標 is given (`teacher_content`,
 //! `teacher_language` in the context), the plan has one goal in that group, reworded with
-//! 「（模型改寫）」 (the server keeps the teacher's words). The revision changes the first block
-//! that has items: its first item's prompt gets " (revised)".
+//! 「（模型改寫）」 (the server keeps the teacher's words).
 //!
 //! The self-check judges every item it is given, in order: item `3` is 部分符合, `17` is 未見, the
 //! rest 符合, each with a one-sentence reason that names the output kind.
 
 use super::LanguageCategory;
 use serde_json::{json, Value};
+
+use crate::ai::fake::support::strings;
 
 use crate::worksheet::{FMT_SHORT, FMT_TABLE};
 
@@ -68,17 +57,6 @@ fn unusable(attempt: i32, has: &dyn Fn(&str) -> bool) -> bool {
     } else {
         has("FAKE_BLOCK")
     }
-}
-
-fn strings(v: &Value) -> Vec<String> {
-    v.as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 /// Whether a `_ONCE` marker or its always-on form applies to this attempt (the `_ONCE` form
@@ -334,200 +312,6 @@ pub fn ask(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value {
         ],
         "follow_ups": ["幫我做一張學習單", "再給我三個暖身活動", "  "],
     })
-}
-
-pub fn revise(ctx: &Value, _attempt: i32, has: &dyn Fn(&str) -> bool) -> Value {
-    let bad = has("FAKE_PREP_BAD_REVISE");
-    let add = has("FAKE_PREP_REVISE_ADD");
-    let blocks = ctx["blocks"].as_array().cloned().unwrap_or_default();
-    let with_items = |b: &&Value| b["items"].as_array().is_some_and(|i| !i.is_empty());
-    let found = if add {
-        blocks.iter().rev().find(with_items)
-    } else {
-        blocks.iter().find(with_items)
-    };
-    let Some(block) = found else {
-        return json!({ "reply": "這份學習單還沒有題目可以修改。（測試）", "changes": [] });
-    };
-    let label = block["label"].as_str().unwrap_or_default();
-    let mut items: Vec<Value> = block["items"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default()
-        .into_iter()
-        .enumerate()
-        .map(|(k, it)| {
-            let format = if bad {
-                "連連看".to_string()
-            } else {
-                it["answer_format"]
-                    .as_str()
-                    .unwrap_or(FMT_SHORT)
-                    .to_string()
-            };
-            let prompt = it["prompt"].as_str().unwrap_or_default();
-            json!({
-                "answer_format": format,
-                "prompt": if k == 0 { format!("{prompt} (revised)") } else { prompt.to_string() },
-                "options": it["options"].clone(),
-                "answer": it["answer"].clone(),
-                "table": it["table"].clone(),
-            })
-        })
-        .collect();
-    if let Some(first) = items.first_mut().filter(|_| has("FAKE_PREP_REVISE_TABLE")) {
-        *first = table_item(has);
-    }
-    if add {
-        items.push(json!({
-            "answer_format": FMT_SHORT,
-            "prompt": "What would you add to the story? (added)",
-            "options": [],
-            "answer": "Answers will vary.",
-            "table": null,
-        }));
-    }
-    let pictures = picture_actions(&blocks, has);
-    let changes = if has("FAKE_PREP_PIC_ONLY") {
-        json!([])
-    } else {
-        json!([{
-            "block_id": block["block_id"].clone(),
-            "title": block["title"].clone(),
-            "instructions": block["instructions"].clone(),
-            "items": items,
-        }])
-    };
-    let mut reply = format!("已修改 {label} 區的第 1 題。（測試）");
-    if has("FAKE_PREP_REVISE_RECENT") {
-        let recent = ctx["recent"].as_array().cloned().unwrap_or_default();
-        let last = recent
-            .last()
-            .and_then(|r| r["summary"].as_str())
-            .unwrap_or_default();
-        reply = format!("參考了 {} 則先前的對話；上一則：{last}", recent.len());
-    }
-    json!({
-        "reply": reply,
-        "changes": changes,
-        "picture_actions": pictures,
-    })
-}
-
-/// The 表格整理 question of the table markers.
-fn table_item(has: &dyn Fn(&str) -> bool) -> Value {
-    let (prompt, columns, labels) = if has("FAKE_PREP_REVISE_TABLE_BAD") {
-        ("Complete the table.", ["Column 1", "Column 2"], vec![])
-    } else if has("FAKE_PREP_REVISE_TABLE_FIX") {
-        (
-            "Complete a T-chart with two columns: Reading One and Reading Two. For each reading, record its claim.",
-            ["Column 1", "Column 2"],
-            vec!["Claim", "Supporting detail"],
-        )
-    } else {
-        (
-            "Complete a T-chart with two columns: Reading One and Reading Two.",
-            ["Reading One", "Reading Two"],
-            vec!["Claim", "Supporting detail"],
-        )
-    };
-    json!({
-        "answer_format": FMT_TABLE,
-        "prompt": prompt,
-        "options": [],
-        "answer": "Answers will vary.",
-        "table": { "columns": columns, "row_labels": labels },
-    })
-}
-
-fn picture(action: &str, block_id: &str, slot_id: &str, purpose: &str, prompt: &str) -> Value {
-    json!({
-        "action": action, "block_id": block_id, "slot_id": slot_id, "kind": "scene",
-        "purpose_zh": purpose, "prompt_en": prompt, "caption": "",
-    })
-}
-
-/// The picture actions of the markers (see the module documentation), from the blocks and the
-/// pictures the request showed.
-fn picture_actions(blocks: &[Value], has: &dyn Fn(&str) -> bool) -> Vec<Value> {
-    let mut out = Vec::new();
-    let first_with_items = blocks
-        .iter()
-        .find(|b| b["items"].as_array().is_some_and(|i| !i.is_empty()));
-    let slots: Vec<(String, String)> = blocks
-        .iter()
-        .flat_map(|b| {
-            b["pictures"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default()
-                .into_iter()
-                .map(|p| {
-                    (
-                        b["block_id"].as_str().unwrap_or_default().to_string(),
-                        p["slot_id"].as_str().unwrap_or_default().to_string(),
-                    )
-                })
-        })
-        .collect();
-    if has("FAKE_PREP_PIC_ADD") {
-        if let Some(b) = first_with_items {
-            out.push(picture(
-                "add",
-                b["block_id"].as_str().unwrap_or_default(),
-                "",
-                "蜜蜂停在花上",
-                "A honey bee sitting on a yellow flower in a sunny garden",
-            ));
-        }
-    }
-    if has("FAKE_PREP_PIC_REDRAW") {
-        if let Some((_, slot)) = slots.first() {
-            out.push(picture(
-                "redraw",
-                "",
-                slot,
-                "不要有文字",
-                "no text in the picture",
-            ));
-        }
-    }
-    if has("FAKE_PREP_PIC_REMOVE") {
-        if let Some((_, slot)) = slots.last() {
-            out.push(picture("remove", "", slot, "", ""));
-        }
-    }
-    if has("FAKE_PREP_PIC_BAD") {
-        out.push(picture("add", "no-such-block", "", "不存在的區", "A bee"));
-        out.push(picture("redraw", "", "no-such-slot", "x", "x"));
-        out.push(picture("remove", "", "no-such-slot", "", ""));
-        out.push(picture(
-            "add",
-            first_with_items
-                .and_then(|b| b["block_id"].as_str())
-                .unwrap_or("b1"),
-            "",
-            "網址",
-            "see https://example.com/bee.png",
-        ));
-    }
-    if has("FAKE_PREP_PIC_MANY") {
-        for b in blocks
-            .iter()
-            .filter(|b| b["items"].as_array().is_some_and(|i| !i.is_empty()))
-        {
-            for k in 1..=2 {
-                out.push(picture(
-                    "add",
-                    b["block_id"].as_str().unwrap_or_default(),
-                    "",
-                    "一張圖",
-                    &format!("A calm scene number {k} for block {}", b["block_id"]),
-                ));
-            }
-        }
-    }
-    out
 }
 
 /// The SIOP self-check (`siop_selfcheck`): every item of `items`, in order.

@@ -18,7 +18,7 @@
 //! Regenerating one of those blocks re-runs its level call and judges that block only.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use futures_util::stream::{self, StreamExt, TryStreamExt};
 use serde_json::json;
@@ -32,7 +32,7 @@ use crate::error::AppResult;
 use crate::progress::{Step, Tracker};
 use crate::teaching_context::track_label;
 use crate::text::{clip_chars, lines_or, or_blank, or_none, NONE};
-use crate::worksheet::assemble::{auto_steps, letter};
+use crate::worksheet::assemble::{auto_steps, option_label};
 use crate::worksheet::bloom::{
     self as bl, Bloom, Output, RawBloomCheck, RawBloomLevel, CHECK_SCHEMA_NAME, LEVEL_SCHEMA_NAME,
 };
@@ -53,40 +53,6 @@ pub const KEY_CHECK: &str = "worksheet_bloom_check";
 const SCAFFOLD_LEVEL: &str = "SC-WS-BLOOM";
 const SCAFFOLD_TIERED: &str = "SC-WS-TIERED";
 const SCAFFOLD_CHECK: &str = "SC-WS-BLOOM-CHECK";
-
-/// `progress`: the level's step of the run's progress (`bloom:<level>`); the calls that rewrite
-/// questions the judge rated as another level belong to the judge's step.
-const fn level_step(
-    progress: &'static str,
-    phase: &'static str,
-    repair_phase: &'static str,
-) -> StepInfo {
-    StepInfo {
-        key: KEY_LEVEL,
-        scaffold: SCAFFOLD_LEVEL,
-        schema_name: LEVEL_SCHEMA_NAME,
-        phase,
-        repair_phase,
-        progress,
-        retry_note: true,
-    }
-}
-
-const fn tiered_step(
-    progress: &'static str,
-    phase: &'static str,
-    repair_phase: &'static str,
-) -> StepInfo {
-    StepInfo {
-        key: KEY_TIERED,
-        scaffold: SCAFFOLD_TIERED,
-        schema_name: tiered::LEVEL_SCHEMA_NAME,
-        phase,
-        repair_phase,
-        progress,
-        retry_note: true,
-    }
-}
 
 /// The step of a level in the run's progress.
 pub(super) fn level_key(b: Bloom) -> &'static str {
@@ -115,149 +81,55 @@ fn level_label(output: Output, b: Bloom, again: bool) -> String {
     }
 }
 
-/// One per level, in Bloom order: the phase names the level being written.
-const LEVEL_STEPS: [StepInfo; 6] = [
-    level_step(
-        "bloom:remember",
-        "正在出『記憶』層次的題目",
-        "『記憶』層次有題目沒有通過檢查，正在修正",
-    ),
-    level_step(
-        "bloom:understand",
-        "正在出『理解』層次的題目",
-        "『理解』層次有題目沒有通過檢查，正在修正",
-    ),
-    level_step(
-        "bloom:apply",
-        "正在出『應用』層次的題目",
-        "『應用』層次有題目沒有通過檢查，正在修正",
-    ),
-    level_step(
-        "bloom:analyze",
-        "正在出『分析』層次的題目",
-        "『分析』層次有題目沒有通過檢查，正在修正",
-    ),
-    level_step(
-        "bloom:evaluate",
-        "正在出『評鑑』層次的題目",
-        "『評鑑』層次有題目沒有通過檢查，正在修正",
-    ),
-    level_step(
-        "bloom:create",
-        "正在出『創造』層次的題目",
-        "『創造』層次有題目沒有通過檢查，正在修正",
-    ),
-];
-
-/// The same call, rewriting the questions the judge rated as another level.
-const REDO_STEPS: [StepInfo; 6] = [
-    level_step(
-        "bloom_check",
-        "正在重出層次不符的『記憶』題目",
-        "正在修正重出的『記憶』題目",
-    ),
-    level_step(
-        "bloom_check",
-        "正在重出層次不符的『理解』題目",
-        "正在修正重出的『理解』題目",
-    ),
-    level_step(
-        "bloom_check",
-        "正在重出層次不符的『應用』題目",
-        "正在修正重出的『應用』題目",
-    ),
-    level_step(
-        "bloom_check",
-        "正在重出層次不符的『分析』題目",
-        "正在修正重出的『分析』題目",
-    ),
-    level_step(
-        "bloom_check",
-        "正在重出層次不符的『評鑑』題目",
-        "正在修正重出的『評鑑』題目",
-    ),
-    level_step(
-        "bloom_check",
-        "正在重出層次不符的『創造』題目",
-        "正在修正重出的『創造』題目",
-    ),
-];
-
-/// 差異化學習單: one per level, in Bloom order.
-const TIERED_STEPS: [StepInfo; 6] = [
-    tiered_step(
-        "bloom:remember",
-        "正在出『記憶』層次的題目與三個版本的支持",
-        "『記憶』層次有題目沒有通過檢查，正在修正",
-    ),
-    tiered_step(
-        "bloom:understand",
-        "正在出『理解』層次的題目與三個版本的支持",
-        "『理解』層次有題目沒有通過檢查，正在修正",
-    ),
-    tiered_step(
-        "bloom:apply",
-        "正在出『應用』層次的題目與三個版本的支持",
-        "『應用』層次有題目沒有通過檢查，正在修正",
-    ),
-    tiered_step(
-        "bloom:analyze",
-        "正在出『分析』層次的題目與三個版本的支持",
-        "『分析』層次有題目沒有通過檢查，正在修正",
-    ),
-    tiered_step(
-        "bloom:evaluate",
-        "正在出『評鑑』層次的題目與三個版本的支持",
-        "『評鑑』層次有題目沒有通過檢查，正在修正",
-    ),
-    tiered_step(
-        "bloom:create",
-        "正在出『創造』層次的題目與三個版本的支持",
-        "『創造』層次有題目沒有通過檢查，正在修正",
-    ),
-];
-
-const TIERED_REDO_STEPS: [StepInfo; 6] = [
-    tiered_step(
-        "bloom_check",
-        "正在重出層次不符的『記憶』題目",
-        "正在修正重出的『記憶』題目",
-    ),
-    tiered_step(
-        "bloom_check",
-        "正在重出層次不符的『理解』題目",
-        "正在修正重出的『理解』題目",
-    ),
-    tiered_step(
-        "bloom_check",
-        "正在重出層次不符的『應用』題目",
-        "正在修正重出的『應用』題目",
-    ),
-    tiered_step(
-        "bloom_check",
-        "正在重出層次不符的『分析』題目",
-        "正在修正重出的『分析』題目",
-    ),
-    tiered_step(
-        "bloom_check",
-        "正在重出層次不符的『評鑑』題目",
-        "正在修正重出的『評鑑』題目",
-    ),
-    tiered_step(
-        "bloom_check",
-        "正在重出層次不符的『創造』題目",
-        "正在修正重出的『創造』題目",
-    ),
-];
-
 /// The level call of an output (`redo`: rewriting questions the judge rated as another level).
+/// Built once: the phase names the level being written.
 fn step_for(output: Output, b: Bloom, redo: bool) -> &'static StepInfo {
-    match (output, redo) {
-        (Output::Tiered, false) => &TIERED_STEPS[b.rank()],
-        (Output::Tiered, true) => &TIERED_REDO_STEPS[b.rank()],
-        (_, false) => &LEVEL_STEPS[b.rank()],
-        (_, true) => &REDO_STEPS[b.rank()],
-    }
+    static STEPS: LazyLock<Vec<StepInfo>> = LazyLock::new(|| {
+        let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+        let mut steps = Vec::new();
+        for tiered in [false, true] {
+            for redo in [false, true] {
+                for b in Bloom::ALL {
+                    let l = b.label();
+                    let (key, scaffold, schema_name) = if tiered {
+                        (KEY_TIERED, SCAFFOLD_TIERED, tiered::LEVEL_SCHEMA_NAME)
+                    } else {
+                        (KEY_LEVEL, SCAFFOLD_LEVEL, LEVEL_SCHEMA_NAME)
+                    };
+                    let (progress, phase, repair_phase) = if redo {
+                        (
+                            STEP_BLOOM_CHECK,
+                            format!("正在重出層次不符的『{l}』題目"),
+                            format!("正在修正重出的『{l}』題目"),
+                        )
+                    } else {
+                        let tail = if tiered {
+                            "與三個版本的支持"
+                        } else {
+                            ""
+                        };
+                        (
+                            LEVEL_KEYS[b.rank()],
+                            format!("正在出『{l}』層次的題目{tail}"),
+                            format!("『{l}』層次有題目沒有通過檢查，正在修正"),
+                        )
+                    };
+                    steps.push(StepInfo {
+                        key,
+                        scaffold,
+                        schema_name,
+                        phase: leak(phase),
+                        repair_phase: leak(repair_phase),
+                        progress,
+                        retry_note: true,
+                    });
+                }
+            }
+        }
+        steps
+    });
+    let kind = usize::from(output == Output::Tiered) * 2 + usize::from(redo);
+    &STEPS[kind * 6 + b.rank()]
 }
 
 /// The answer formats a level may use: a 差異化學習單 only uses the open ones.
@@ -476,7 +348,7 @@ fn question_text(code: &str, item: &CleanBloomItem) -> String {
             it.options
                 .iter()
                 .enumerate()
-                .map(|(i, o)| format!("({}) {}", letter(i), clip_chars(o, 120)))
+                .map(|(i, o)| format!("{} {}", option_label(i), clip_chars(o, 120)))
                 .collect::<Vec<_>>()
                 .join(" ")
         ));
@@ -724,16 +596,8 @@ fn level_scaffolds(
         draft.steps.clone()
     };
     let mut out = vec![Scaffold {
-        id: format!("{}-sp", block.id),
-        kind_type: ScaffoldType::Procedural,
-        kind: KIND_STEPS.to_string(),
-        content: String::new(),
-        steps,
-        levels: levels.to_vec(),
         auto: draft.steps.is_empty(),
-        origin: Origin::Ai,
-        heading: None,
-        bank: None,
+        ..Scaffold::procedural(format!("{}-sp", block.id), KIND_STEPS, steps, levels)
     }];
     if !draft.example.trim().is_empty() {
         let shown: Vec<Level> = match output {
@@ -745,18 +609,13 @@ fn level_scaffolds(
             _ => levels.to_vec(),
         };
         if !shown.is_empty() {
-            out.push(Scaffold {
-                id: format!("{}-sx", block.id),
-                kind_type: ScaffoldType::Verbal,
-                kind: KIND_EXAMPLE.to_string(),
-                content: draft.example.clone(),
-                steps: Vec::new(),
-                levels: shown,
-                auto: false,
-                origin: Origin::Ai,
-                heading: None,
-                bank: None,
-            });
+            out.push(Scaffold::support(
+                format!("{}-sx", block.id),
+                ScaffoldType::Verbal,
+                KIND_EXAMPLE,
+                draft.example.clone(),
+                shown,
+            ));
         }
     }
     if let Some(linking) = &draft.linking {
@@ -770,18 +629,13 @@ fn level_scaffolds(
             } else {
                 format!("Linking words for {}", linking.function.trim())
             };
-            out.push(Scaffold {
-                id: format!("{}-sl{}", block.id, level.as_str()),
-                kind_type: ScaffoldType::Verbal,
-                kind: KIND_WORD_LIST.to_string(),
-                content: format!("{lead}: {}", words.join(", ")),
-                steps: Vec::new(),
-                levels: vec![*level],
-                auto: false,
-                origin: Origin::Ai,
-                heading: None,
-                bank: None,
-            });
+            out.push(Scaffold::support(
+                format!("{}-sl{}", block.id, level.as_str()),
+                ScaffoldType::Verbal,
+                KIND_WORD_LIST,
+                format!("{lead}: {}", words.join(", ")),
+                vec![*level],
+            ));
         }
     }
     out
@@ -1370,6 +1224,167 @@ async fn regenerate(
 mod tests {
     use super::*;
     use crate::worksheet::GEN_OBJECTIVES;
+
+    /// The progress strings the four per-level tables held before they were built from the
+    /// level's label.
+    #[test]
+    fn level_steps_keep_their_progress_text() {
+        let old: [(Output, bool, [[&str; 3]; 6]); 4] = [
+            (
+                Output::Worksheet,
+                false,
+                [
+                    [
+                        "bloom:remember",
+                        "正在出『記憶』層次的題目",
+                        "『記憶』層次有題目沒有通過檢查，正在修正",
+                    ],
+                    [
+                        "bloom:understand",
+                        "正在出『理解』層次的題目",
+                        "『理解』層次有題目沒有通過檢查，正在修正",
+                    ],
+                    [
+                        "bloom:apply",
+                        "正在出『應用』層次的題目",
+                        "『應用』層次有題目沒有通過檢查，正在修正",
+                    ],
+                    [
+                        "bloom:analyze",
+                        "正在出『分析』層次的題目",
+                        "『分析』層次有題目沒有通過檢查，正在修正",
+                    ],
+                    [
+                        "bloom:evaluate",
+                        "正在出『評鑑』層次的題目",
+                        "『評鑑』層次有題目沒有通過檢查，正在修正",
+                    ],
+                    [
+                        "bloom:create",
+                        "正在出『創造』層次的題目",
+                        "『創造』層次有題目沒有通過檢查，正在修正",
+                    ],
+                ],
+            ),
+            (
+                Output::Worksheet,
+                true,
+                [
+                    [
+                        "bloom_check",
+                        "正在重出層次不符的『記憶』題目",
+                        "正在修正重出的『記憶』題目",
+                    ],
+                    [
+                        "bloom_check",
+                        "正在重出層次不符的『理解』題目",
+                        "正在修正重出的『理解』題目",
+                    ],
+                    [
+                        "bloom_check",
+                        "正在重出層次不符的『應用』題目",
+                        "正在修正重出的『應用』題目",
+                    ],
+                    [
+                        "bloom_check",
+                        "正在重出層次不符的『分析』題目",
+                        "正在修正重出的『分析』題目",
+                    ],
+                    [
+                        "bloom_check",
+                        "正在重出層次不符的『評鑑』題目",
+                        "正在修正重出的『評鑑』題目",
+                    ],
+                    [
+                        "bloom_check",
+                        "正在重出層次不符的『創造』題目",
+                        "正在修正重出的『創造』題目",
+                    ],
+                ],
+            ),
+            (
+                Output::Tiered,
+                false,
+                [
+                    [
+                        "bloom:remember",
+                        "正在出『記憶』層次的題目與三個版本的支持",
+                        "『記憶』層次有題目沒有通過檢查，正在修正",
+                    ],
+                    [
+                        "bloom:understand",
+                        "正在出『理解』層次的題目與三個版本的支持",
+                        "『理解』層次有題目沒有通過檢查，正在修正",
+                    ],
+                    [
+                        "bloom:apply",
+                        "正在出『應用』層次的題目與三個版本的支持",
+                        "『應用』層次有題目沒有通過檢查，正在修正",
+                    ],
+                    [
+                        "bloom:analyze",
+                        "正在出『分析』層次的題目與三個版本的支持",
+                        "『分析』層次有題目沒有通過檢查，正在修正",
+                    ],
+                    [
+                        "bloom:evaluate",
+                        "正在出『評鑑』層次的題目與三個版本的支持",
+                        "『評鑑』層次有題目沒有通過檢查，正在修正",
+                    ],
+                    [
+                        "bloom:create",
+                        "正在出『創造』層次的題目與三個版本的支持",
+                        "『創造』層次有題目沒有通過檢查，正在修正",
+                    ],
+                ],
+            ),
+            (
+                Output::Tiered,
+                true,
+                [
+                    [
+                        "bloom_check",
+                        "正在重出層次不符的『記憶』題目",
+                        "正在修正重出的『記憶』題目",
+                    ],
+                    [
+                        "bloom_check",
+                        "正在重出層次不符的『理解』題目",
+                        "正在修正重出的『理解』題目",
+                    ],
+                    [
+                        "bloom_check",
+                        "正在重出層次不符的『應用』題目",
+                        "正在修正重出的『應用』題目",
+                    ],
+                    [
+                        "bloom_check",
+                        "正在重出層次不符的『分析』題目",
+                        "正在修正重出的『分析』題目",
+                    ],
+                    [
+                        "bloom_check",
+                        "正在重出層次不符的『評鑑』題目",
+                        "正在修正重出的『評鑑』題目",
+                    ],
+                    [
+                        "bloom_check",
+                        "正在重出層次不符的『創造』題目",
+                        "正在修正重出的『創造』題目",
+                    ],
+                ],
+            ),
+        ];
+        for (output, redo, rows) in old {
+            for (b, [progress, phase, repair]) in Bloom::ALL.into_iter().zip(rows) {
+                let info = step_for(output, b, redo);
+                assert_eq!(
+                    (info.progress, info.phase, info.repair_phase),
+                    (progress, phase, repair)
+                );
+            }
+        }
+    }
 
     #[test]
     fn chosen_reports_the_distribution() {

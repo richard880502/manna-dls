@@ -385,10 +385,7 @@ impl Organizer {
                 if long(&c.answer, MAX_CELL_CHARS) || long(&c.given, MAX_CELL_CHARS) {
                     return Err(format!("圖像組織的每個空格最多 {MAX_CELL_CHARS} 字。"));
                 }
-                c.prefilled = Level::ALL
-                    .into_iter()
-                    .filter(|l| c.prefilled.contains(l))
-                    .collect();
+                c.prefilled = super::normalise_levels(&c.prefilled);
             }
         }
         Ok(())

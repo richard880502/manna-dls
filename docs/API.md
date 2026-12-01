@@ -2089,7 +2089,7 @@ interface WorksheetSummary { /* …既有欄位… */ prep_session_id: number | 
 
 **建立對話**
 
-- `kind` 不可以是 `revise`（400）。`request` 選填（≤2000）；沒有時記成按鈕名稱（做學習單、設計評量、規劃教學活動、找教學資源）。
+- `kind` 不可以是 `ask` 或 `revise`（400「…請用 kind = chat」）。`request` 選填（≤2000）；沒有時記成按鈕名稱（做學習單、設計評量、規劃教學活動、找教學資源）。
 - 教材：`material_id` 必須是自己教材庫裡、已擷取到文字的教材（不是自己的 → 400「找不到這份教材。」；讀不到文字 → 400「這份檔案讀不到文字（可能是掃描檔）…」）。`material`（貼上的文字）先存進教材庫（和建立學習單時一樣），再當作 `material_id`；兩者都給時以 `material_id` 為準。
 - `class_id` 不是自己的 → 404；`template_id` 必須是自己的、`ready` 的版型 → 否則 400。
 - **需要什麼（400，訊息為中文）**：`worksheet`、`assessment`、`comprehension`、`tiered`、`kit`、`activity` 需要教材；`resources` 需要教材或 `topic`；`chat` 需要 `request`、不需要教材（首頁只打字、沒有選工具也沒有附文章時就是 `chat`）。
@@ -2099,7 +2099,7 @@ interface WorksheetSummary { /* …既有欄位… */ prep_session_id: number | 
 **新增一輪**
 
 - 沒有 `kind`（底部輸入框）→ `chat`（有學習單時改最新的一份，否則只回答；舊回答下的追問晶片也送 `chat`）。`chat` 需要 `request`；其他 kind 沒有 `request` 時記成按鈕名稱。需要什麼的規則同上，用的是對話目前的教材、主題、班級與版型。
-- 409：另一輪還在跑（「Manna 還在處理上一個請求…」）；`revise` 但對話裡沒有學習單；`revise` 但那份學習單正在產生。
+- 409：另一輪還在跑（「Manna 還在處理上一個請求…」）。`ask`、`revise` 一律 400。
 
 **背景與輪詢**：每一輪都在背景執行，前端在有輪次 `running` 時每 2 秒 `GET /api/prep-sessions/:id`。伺服器重啟會中斷工作：`running` 超過 `8 × AI_TIMEOUT_SECS + 60` 秒的輪次，下次讀取時改成 `failed`（「這次處理中斷了…請按「再試一次」」）。失敗的輪次可以用同樣的 `kind` 與 `request` 再送一次。
 
@@ -2162,19 +2162,9 @@ interface WorksheetSummary { /* …既有欄位… */ prep_session_id: number | 
 
 不呼叫模型。混合檢索：有教材時用「教材標題＋前兩段」，否則用 `topic`，取前 8 個課綱條目（知識庫課綱搜尋的同一套檢索，只列出有關聯的條目）。另外以關鍵字比對老師自己教材庫的教材（標題與內文），取前 5 份，不含這個對話的教材。兩者都沒有時 `note` =「知識庫裡沒有找到相關條目。」；`note` 最後一律是「外部資源（影片、網站）搜尋還沒有開放。」。`interaction_id` 為 null。
 
-### `ask`（直接問 AI）
+### 舊的 `ask` 與 `revise`（唯讀）
 
-一次呼叫（`prep_ask`，`max_tokens` 3000）。輸入：問題；教材（有的話，同樣加段落標記）；班級特性；以問題做混合檢索得到的前 5 個課綱條目；這個對話前 3 輪的 `{kind, request, 摘要}`（摘要是回覆文字；學習單是它的區塊標題；活動規劃是標題與各步驟；資源是找到的代碼）。輸出 `{ answer ≤1500, follow_ups ≤3（每個 ≤40） }`。純文字：伺服器拿掉 Markdown 的標題記號與粗體，空的 `follow_ups` 拿掉。答案是空的、輸出失控或讀不懂時重試一次。
-
-### `revise`（用一句話修改學習單）
-
-套用在對話裡最新一個做出學習單的輪次（`worksheet`、`assessment`、`comprehension`、`tiered`、`kit`）的學習單。一次呼叫（`prep_revise`，`max_tokens` 6000）。輸入：老師的指示、加段落標記的教材（學習單自己的教材快照）、學習單目前的區塊 `{block_id, label（學生版上的 A、B…）, kind, title, instructions, items[{answer_format, prompt, options, answer}]}`。輸出 `{ reply ≤300, changes ≤6: [{ block_id（enum）, title, instructions, items ≤12 }] }`。
-
-- 每個 change 用照版型產生時的同一個檢查（`evaluate_section`，題數上限 12、不需要外部素材）：作答方式只能用固定標籤、選擇題的答案必須是選項之一、題幹不可含答案、音節題依字典修正…。有 change 沒通過時重試一次（附上沒通過的區塊與原因）；重試後還沒通過的 change 不套用，`reply` 後面加上「（B 區沒有改成：修改沒有通過學習單的檢查，維持原樣。）」。
-- 通過的 change 取代該區塊的 `title`、`instructions` 與 `items`：新題目 `origin = "ai"`；出口卡的 `purpose`、題目的 `bloom`、`hint` 與 **`levels`（出現在哪些版本）依位置保留**（取代同一個位置的題目）；多出來的新題目 `bloom` = 區塊的層次（依 Bloom 層次產生的區塊才有），出現在學習單的所有版本（差異化學習單每一題都在三個版本）（保留的版本只取學習單現有的版本，一個都不剩時也是所有版本）；鷹架與字詞保留。被取代的區塊先放進 `worksheet_block_history`（編輯器的「復原」照常可用），全部改動寫成**一個**新版本（`cause = "revise"`）。內容沒有實際改變的區塊不算。
-- 沒有改動 → 不新增版本（`reply` 本身就是回答，例如一個澄清問題）。`result = { reply, changed_block_ids, version_no }`。
-- 呼叫期間學習單開始產生時，這一輪 `failed`，不套用。
-- `revise` 只改學習單；活動規劃（包括學習目標）不會被改動，`activity`／`kit` 存的 `result` 原樣保留。
+這兩種輪次已經不能新建（`POST /turns` 與 `POST /prep-sessions` 回 400），被「對話」（`chat`）取代，舊輪次照舊載入與顯示。`ask` 存的 `result` 是 `{ answer, follow_ups }`；`revise` 存的是 `{ reply, changed_block_ids, version_no, pictures }`，兩者存下來的 `progress` 也照舊顯示。後台 `prep_ask`、`prep_revise` 兩個提示詞與它們的 `ai_interactions` 紀錄保留（`prep_ask` 仍可在後台試產生）。
 
 ## 對話（`kind = "chat"`，Migration `0056_prep_chat.sql`）
 
@@ -2199,7 +2189,6 @@ interface PrepChatResult {
 - `POST /api/prep-sessions/:id/turns/:turn_id/undo`：整輪復原，寫成一個新版本（`cause = "undo"`），回傳更新後的 `PrepTurn`。404 別人的對話；409（`{ error: { message } }`）沒有可復原的修改、或被改的區塊之後又改過。圖不復原。
 - 模型：只用 OpenAI。AI 設定是國網（或示範用的 Anthropic）時，chat 輪次 `failed`，「這個功能需要 OpenAI 模型。…」。
 - 紀錄：`ai_interactions`（`module = prep_chat`，每次模型呼叫一列，走 OpenAI Responses API；`input_snapshot.request` 記 `api: "responses"` 與實際送出的 `reasoning_effort`；`usage.cached_tokens`、`usage.reasoning_tokens`）；`usage_logs`：`prep_chat_tool`、`prep_chat_turn`、`prep_chat_undo`。
-- 設定 `PREP_LEGACY_TURNS=true` 讓 `ask`／`revise` 可以再新建（測試舊流程用；預設關）。
 
 ## 測試用假模型（`AI_PROVIDER=fake`）
 
@@ -2207,18 +2196,16 @@ interface PrepChatResult {
 |---|---|
 | `FAKE_BLOCK` | activity／ask：兩次都交出不能用的輸出 → `failed` |
 | `FAKE_BLOCK_ONCE` | activity／ask：第一次不能用，重試成功 |
-| `FAKE_PREP_BAD_REVISE` | revise：兩次的 change 都用了固定標籤以外的作答方式 → 不套用，`reply` 說明 |
 | `FAKE_PREP_NO_PLAN` | activity／kit：活動規劃兩次都不能用（不影響學習單的呼叫）→ `activity` 是 `failed`；`kit` 是 `failed`、學習單保留 |
 | `FAKE_PREP_ONE_GROUP` | activity：兩次都沒有語言目標 → 重試後仍照樣 `done`，規劃只有內容目標 |
 | `FAKE_PREP_ONE_GROUP_ONCE` | activity：第一次沒有語言目標，重試兩組都有 |
 | `FAKE_PREP_FLAT` | activity：兩次都是每一步全班、沒有分工、只有「讀」→ 重試後仍照樣 `done` |
 | `FAKE_PREP_FLAT_ONCE` | activity：第一次如上，重試有三種分組與聽說讀寫 |
-| `FAKE_PREP_REVISE_ADD` | revise：改的是**最後一個**有題目的區塊，並在最後加一題 |
 | `FAKE_SIOP_BLOCK` | SIOP 自我檢核：兩次都不能用 → 檢核 `failed`（產出不受影響） |
 | `FAKE_SIOP_PARTIAL_ONCE` | SIOP 自我檢核：第一次漏了最後一項，重試補齊 |
 | `FAKE_SIOP_FAIL_FIRST` | SIOP 自我檢核：這一輪的第一次檢核逾時；之後再檢核（再試一次）就成功 |
 
-假模型的活動規劃（第 4 版）有 3 個內容目標，第 2 個用「了解」開頭（伺服器拿掉）；5 個語言目標中伺服器留 2 個、學習策略排第一：一個支持被拿掉的內容目標、一個 `en` 寫成中文、一個的 `relation` 不是「學生要用……，才能……」，都拿掉。第一個內容目標引用第一個候選代碼和一個不存在的代碼（伺服器拿掉），發展活動寫 80 分鐘（限制成 50），只有引起動機以外的步驟也帶了選項（伺服器拿掉）；三步依序是兩人一組（兩人各做什麼）、小組（4 個角色與教師巡視）、個人（帶了一個角色，伺服器拿掉），合起來聽說讀寫都有；每一步的 `bloom` 順序打亂、有重複，發展活動寫了 4 個（伺服器留前 3 個並排序）；關鍵字彙有一個大小寫不同的重複字與一個中文字（伺服器拿掉），高層次問題有一題 remember（伺服器拿掉）。`fake_context` 帶了教師的內容目標或語言目標時，那一組只寫 1 個、文字前面加「（模型改寫）」（伺服器換回教師的原文）。假模型的自我檢核依序判斷每一項：第 3 項「部分符合」、第 17 項「未見」、其餘「符合」，理由提到產出種類。假模型的 revise 修改第一個有題目的區塊：第一題的題幹後面加上 " (revised)"。既有的 `FAKE_TIMEOUT`、`FAKE_ERROR`、`FAKE_RUNAWAY`、`FAKE_SLOW` 照舊（寫在教材裡的標記也會出現在自我檢核的訊息裡）。
+假模型的活動規劃（第 4 版）有 3 個內容目標，第 2 個用「了解」開頭（伺服器拿掉）；5 個語言目標中伺服器留 2 個、學習策略排第一：一個支持被拿掉的內容目標、一個 `en` 寫成中文、一個的 `relation` 不是「學生要用……，才能……」，都拿掉。第一個內容目標引用第一個候選代碼和一個不存在的代碼（伺服器拿掉），發展活動寫 80 分鐘（限制成 50），只有引起動機以外的步驟也帶了選項（伺服器拿掉）；三步依序是兩人一組（兩人各做什麼）、小組（4 個角色與教師巡視）、個人（帶了一個角色，伺服器拿掉），合起來聽說讀寫都有；每一步的 `bloom` 順序打亂、有重複，發展活動寫了 4 個（伺服器留前 3 個並排序）；關鍵字彙有一個大小寫不同的重複字與一個中文字（伺服器拿掉），高層次問題有一題 remember（伺服器拿掉）。`fake_context` 帶了教師的內容目標或語言目標時，那一組只寫 1 個、文字前面加「（模型改寫）」（伺服器換回教師的原文）。假模型的自我檢核依序判斷每一項：第 3 項「部分符合」、第 17 項「未見」、其餘「符合」，理由提到產出種類。既有的 `FAKE_TIMEOUT`、`FAKE_ERROR`、`FAKE_RUNAWAY`、`FAKE_SLOW` 照舊（寫在教材裡的標記也會出現在自我檢核的訊息裡）。
 
 ## usage_logs 新事件
 
@@ -2272,7 +2259,7 @@ interface SiopCheck {
 
 ## 試用真模型
 
-prompt key：`prep_activity`（第 4 版）、`prep_ask`、`prep_revise`、`siop_selfcheck`（可在管理頁改版本）。程式進入點：`prep::run::start`（各輪次）、`prep::selfcheck::spawn`（自我檢核）；JSON schema 在 `prep::activity_schema`、`prep::ask_schema`、`prep::revise_schema`、`prep::selfcheck::schema`；教學套件與課堂活動的 DOCX 在 `prep::kit`（`docx`、`activity_docx`，用 `worksheet::export::combined_docx`）。
+prompt key：`prep_activity`（第 4 版）、`prep_ask`、`prep_revise`、`siop_selfcheck`（可在管理頁改版本）。程式進入點：`prep::run::start`（各輪次）、`prep::selfcheck::spawn`（自我檢核）；JSON schema 在 `prep::activity_schema`、`prep::ask_schema`、`prep::selfcheck::schema`；教學套件與課堂活動的 DOCX 在 `prep::kit`（`docx`、`activity_docx`，用 `worksheet::export::combined_docx`）。
 
 ---
 
@@ -2468,7 +2455,7 @@ prompt key：`worksheet_bloom_level`、`worksheet_bloom_check`、`worksheet_task
 - `prep_activity` 第 2 版：每一步多了 `bloom`（≤3，enum，依 Bloom 順序），prompt 多了 `{{teacher_objective}}`、`{{teacher_request}}`。
 - 「接下來可以」只建議 `tiered`。建立該輪可帶同一備課的 `worksheet_id`，以已完成的一般版題目為設計參考。
 - 教學套件下載：`GET /api/prep-sessions/:id/turns/:turn_id/kit?format=docx`，一份 DOCX：教學流程、每個版本的學生版、教師版（答案與 Bloom 標記）。
-- `revise` 適用最新一份任何種類的學習單；改過的題目保留原本的版本（改版前的分層練習不會變成三個版本都有）。
+- 對話（`chat`）適用最新一份任何種類的學習單；改過的題目保留原本的版本（改版前的分層練習不會變成三個版本都有）。
 - 資料：`prep_sessions.options`（JSONB，預設 `{}`）；`prep_turns.kind` 多三個值；`prompt_versions` 新增 `prep_activity` 第 2 版（第 1 版保留）。
 
 ---
@@ -2555,7 +2542,7 @@ interface WsItemTier {
 - **判斷層次**：每一題只判斷一次（三版題目相同，Bloom 分布也相同）；重出用同一個 `worksheet_tiered_level` 呼叫。
 - **組裝**：每個層次一個區塊；題目 `levels` = 三個版本、`tiers` = 三個版本、`hint = ""`；區塊 `instructions = ""`，作答步驟是程序鷹架（`steps`，三個版本都印，`auto = false`；模型沒給時程式寫，`auto = true`）；範例是「作答示例」鷹架（基礎版、一般版）；轉折詞見上。`content.chosen.reasons` 加分層說明：「差異化學習單：三個版本的學習目標、題目與 Bloom 分布相同，只差在支持的多寡。…」。
 - 單一區塊重新產生照舊（重跑 `worksheet_tiered_level`）。
-- **修改學習單（`revise`）**：新加的題目出現在三個版本；改過的題目只有在題目文字沒變時保留各版本的支持，題目變了就沒有 `tiers`（三版印同樣的題目、沒有支持），可以重新產生那一區。
+- **用對話修改學習單**：新加的題目出現在三個版本；改過的題目只有在題目文字沒變時保留各版本的支持，題目變了就沒有 `tiers`（三版印同樣的題目、沒有支持），可以重新產生那一區。
 
 ## 學生版只印 A／B／C（T0、T9）
 
@@ -2701,7 +2688,7 @@ organizer: { type: enum(八種), title: ≤80, center: ≤60,
 - 每個版本至少留一格給學生寫：某個版本每一格都預填時，預填版本最少的那一格（同樣少時取最後一格）改成不預填。
 - 不是圖像組織的題目帶了 `organizer` → 拿掉。圖像組織的題目沒有 `organizer` → 照舊印空白方框。
 - 完整學習單（`worksheet_tasks`）的圖表含中文 → `english_only` 不通過（會修正一次），拿掉圖表印成方框。照版型的區塊依版型的指示語言，不檢查。
-- 修改學習單（`worksheet_block_revise`、`revise`）的 schema 沒有 `organizer`：題目保留原本的圖表。
+- 修改學習單（`worksheet_block_revise`）的 schema 沒有 `organizer`：題目保留原本的圖表。
 
 ## 編輯器
 
@@ -3399,7 +3386,7 @@ interface WsProposal {
 
 - 逐區修改：只有這次用到的註記（見上）。
 - **重新產生整份學習單**：所有待處理、提供給 AI 的註記，接在教材註記之後，標題寫明是「教師在上一版學習單上的註記…不是教材原文…不得寫進學生版」，每則寫出它的區塊標題與題號。Job 的「Manna 已帶入的資訊」把它算進「教師註記（提供給 AI）」。重新產生後原本的區塊不在了，註記的 `anchor.block_id` 變成 `null`，前端列在「找不到位置的註記」。
-- 備課對話底部「改學習單」（`prep_revise`，整份）沒有變，不讀學習單註記。
+- 備課對話底部的對話（`prep_chat`）沒有變，不讀學習單註記。
 
 ## 編輯器存檔的版本檢查
 

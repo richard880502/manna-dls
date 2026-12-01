@@ -15,7 +15,7 @@
 
 use super::{
     para, run, Layout, Op, ParaStyle, RunStyle, Style, Weight, CONTENT_W, DOCX_WIDTH, GOLD, INK,
-    MARGIN, RULE, TEACHER_INK,
+    MARGIN, MUTED_INK, RULE, TEACHER_INK,
 };
 use crate::worksheet::organizer::{
     web_rows, web_slots, Family, SheetOrgCell, SheetOrganizer, CHAIN_PER_ROW,
@@ -128,11 +128,12 @@ fn org_table(rows: &[(Option<u32>, Vec<Td>)]) -> String {
 }
 
 fn small(bold: bool) -> RunStyle {
-    RunStyle {
-        bold,
-        size: Some(20),
-        ..RunStyle::default()
+    if bold {
+        RunStyle::BOLD
+    } else {
+        RunStyle::default()
     }
+    .size(20)
 }
 
 fn label_para(text: &str, centre: bool) -> String {
@@ -140,8 +141,7 @@ fn label_para(text: &str, centre: bool) -> String {
         &[run(text, small(true))],
         &ParaStyle {
             centre,
-            after: 40,
-            ..ParaStyle::default()
+            ..ParaStyle::default().after(40)
         },
     )
 }
@@ -154,25 +154,13 @@ fn cells_xml(cells: &[SheetOrgCell], lines: bool) -> String {
             out.push_str(&para(&[run(&c.given, small(false))], &ParaStyle::default()));
         } else if let Some(a) = &c.answer {
             out.push_str(&para(
-                &[run(
-                    a,
-                    RunStyle {
-                        italic: true,
-                        color: Some(TEACHER_INK),
-                        size: Some(20),
-                        ..RunStyle::default()
-                    },
-                )],
+                &[run(a, RunStyle::ITALIC.color(TEACHER_INK).size(20))],
                 &ParaStyle::default(),
             ));
         } else if lines {
             out.push_str(&para(
                 &[run(" ", small(false))],
-                &ParaStyle {
-                    before: 200,
-                    border_bottom: true,
-                    ..ParaStyle::default()
-                },
+                &ParaStyle::default().before(200).rule_below(),
             ));
         } else {
             out.push_str(&para(&[], &ParaStyle::default()));
@@ -193,43 +181,22 @@ fn chain_box(no: usize, label: &str, cells: &[SheetOrgCell]) -> String {
 
 fn arrow_para(arrow: &str) -> String {
     para(
-        &[run(
-            arrow,
-            RunStyle {
-                bold: true,
-                color: Some(MUTED_HEX),
-                size: Some(28),
-                ..RunStyle::default()
-            },
-        )],
-        &ParaStyle {
-            centre: true,
-            ..ParaStyle::default()
-        },
+        &[run(arrow, RunStyle::BOLD.color(MUTED_INK).size(28))],
+        &ParaStyle::default().centre(),
     )
 }
-
-const MUTED_HEX: &str = "595959";
 
 /// The organizer of an item, after its prompt (and support), in place of answer lines.
 pub(super) fn docx_organizer(out: &mut String, o: &SheetOrganizer) {
     let width = DOCX_WIDTH - DOCX_INDENT;
     if !o.title.is_empty() {
         out.push_str(&para(
-            &[run(
-                &o.title,
-                RunStyle {
-                    bold: true,
-                    ..RunStyle::default()
-                },
-            )],
-            &ParaStyle {
-                indent: DOCX_INDENT,
-                before: 80,
-                after: 60,
-                keep_next: true,
-                ..ParaStyle::default()
-            },
+            &[run(&o.title, RunStyle::BOLD)],
+            &ParaStyle::default()
+                .indent(DOCX_INDENT)
+                .before(80)
+                .after(60)
+                .keep_next(),
         ));
     }
     let n = o.sections.len().max(1) as u32;
@@ -882,12 +849,7 @@ mod tests {
     }
 
     fn fonts() -> Fonts {
-        Fonts {
-            regular: Face::new(LIBERTINUS_REGULAR).unwrap(),
-            bold: Face::new(LIBERTINUS_BOLD).unwrap(),
-            italic: Face::new(LIBERTINUS_ITALIC).unwrap(),
-            cjk: None,
-        }
+        Fonts::new(None).unwrap()
     }
 
     /// The PDF drawing of a sheet: every text drawn, and how many boxes, lines and ellipses.

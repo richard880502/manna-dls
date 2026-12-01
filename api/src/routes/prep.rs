@@ -59,7 +59,6 @@ const MSG_NEEDS_MATERIAL: &str = "這個動作需要教材：請上傳檔案、�
 const MSG_NEEDS_MATERIAL_OR_TOPIC: &str = "找教學資源需要教材或主題。";
 const MSG_NEEDS_REQUEST: &str = "請寫下你想問或想改的內容。";
 const MSG_MATERIAL_DELETED: &str = "這個備課對話的教材已經刪除了，請開一個新的備課對話。";
-const MSG_NO_WORKSHEET: &str = "這個備課對話還沒有學習單可以修改。";
 const MSG_WORKSHEET_RUNNING: &str = "Manna 正在產生這份學習單，好了之後再改。";
 const MSG_SAMPLE_KIND: &str = "範本只適用於完整學習單";
 const MSG_SAMPLE_DELETED: &str = "原本的學習單檔案已經刪除，無法重試；請重新上傳。";
@@ -79,13 +78,12 @@ pub async fn list(
 }
 
 /// A kind the server makes turns of. `ask` and `revise` were replaced by `chat`: earlier turns
-/// still load, but no new ones are made (unless `PREP_LEGACY_TURNS` is on, which the tests of the
-/// old paths use).
-fn check_kind(state: &AppState, kind: &str) -> AppResult<()> {
+/// still load, but no new ones are made.
+fn check_kind(kind: &str) -> AppResult<()> {
     if !KINDS.contains(&kind) {
         return Err(AppError::bad_request(MSG_KIND));
     }
-    if matches!(kind, KIND_ASK | KIND_REVISE) && !state.config.prep_legacy_turns {
+    if matches!(kind, KIND_ASK | KIND_REVISE) {
         return Err(AppError::bad_request(MSG_LEGACY_KIND));
     }
     Ok(())
@@ -249,12 +247,7 @@ pub async fn create(
 ) -> AppResult<(StatusCode, Json<Session>)> {
     let db = &state.db;
     let kind = req.kind.trim();
-    check_kind(&state, kind)?;
-    if kind == KIND_REVISE {
-        return Err(AppError::bad_request(
-            "新的備課對話不能從「修改」開始；請先做學習單或設計評量。",
-        ));
-    }
+    check_kind(kind)?;
     // The worksheet sample (照我的學習單做); a template given as well wins.
     let sample_id = req
         .template_material_id
@@ -281,13 +274,13 @@ pub async fn create(
         .filter(|m| !m.text.trim().is_empty() || m.title.is_some());
     let has_material = req.material_id.is_some() || pasted.is_some();
     match kind {
-        KIND_ASK | KIND_CHAT if request.is_empty() => {
+        KIND_CHAT if request.is_empty() => {
             return Err(AppError::bad_request("請寫下你想問 Manna 的問題。"))
         }
         KIND_RESOURCES if !has_material && topic.is_none() => {
             return Err(AppError::bad_request(MSG_NEEDS_MATERIAL_OR_TOPIC))
         }
-        KIND_ASK | KIND_CHAT | KIND_RESOURCES => {}
+        KIND_CHAT | KIND_RESOURCES => {}
         _ if !has_material => return Err(AppError::bad_request(MSG_NEEDS_MATERIAL)),
         _ => {}
     }
@@ -773,7 +766,7 @@ pub struct CreateTurn {
     #[serde(default)]
     pub request: Option<String>,
     /// Pictures uploaded with `POST /api/prep-sessions/:id/images` to send with this request
-    /// (at most 2; only a revise takes them).
+    /// (at most 2; only a chat message takes them).
     #[serde(default)]
     pub image_ids: Vec<i64>,
     /// `chat`: the target worksheet. `tiered`: the completed worksheet to differentiate.
@@ -795,15 +788,15 @@ pub async fn create_turn(
     let turns = store::turns(db, id).await?;
     let kind = match req.kind.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
         Some(k) => {
-            check_kind(&state, k)?;
+            check_kind(k)?;
             k.to_string()
         }
-        // The bottom bar: a revision once there is a worksheet, otherwise a question.
+        // The bottom bar.
         None => KIND_CHAT.to_string(),
     };
     let kind = kind.as_str();
-    // Pictures go with a revision only (the other turns do not read them).
-    if !req.image_ids.is_empty() && kind != KIND_REVISE && kind != KIND_CHAT {
+    // Pictures go with a chat message only (the other turns do not read them).
+    if !req.image_ids.is_empty() && kind != KIND_CHAT {
         return Err(AppError::bad_request("只有對話的訊息可以附上圖片。"));
     }
     if req.worksheet_id.is_some() && !matches!(kind, KIND_CHAT | KIND_TIERED) {
@@ -819,9 +812,7 @@ pub async fn create_turn(
         .is_some_and(|t| !t.trim().is_empty());
     let mut worksheet_id = None;
     match kind {
-        KIND_ASK | KIND_REVISE | KIND_CHAT if request.is_empty() => {
-            return Err(AppError::bad_request(MSG_NEEDS_REQUEST))
-        }
+        KIND_CHAT if request.is_empty() => return Err(AppError::bad_request(MSG_NEEDS_REQUEST)),
         KIND_RESOURCES if !has_material && !has_topic => {
             return Err(AppError::bad_request(MSG_NEEDS_MATERIAL_OR_TOPIC))
         }
@@ -869,15 +860,6 @@ pub async fn create_turn(
                 }
                 None => store::revise_target(db, id).await?,
             };
-        }
-        KIND_REVISE => {
-            let Some(target) = store::revise_target(db, id).await? else {
-                return Err(AppError::Conflict(MSG_NO_WORKSHEET.to_string()));
-            };
-            if ws_ai::is_running(&state, target).await? {
-                return Err(AppError::Conflict(MSG_WORKSHEET_RUNNING.to_string()));
-            }
-            worksheet_id = Some(target);
         }
         _ => {}
     }

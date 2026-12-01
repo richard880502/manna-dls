@@ -23,7 +23,7 @@ use super::super::{
 };
 use crate::ai::schema::{enum_of, obj, s_max, strings_max};
 use crate::prep::clean_text;
-use crate::vocabulary::{self, Lexicon};
+use crate::vocabulary::Lexicon;
 
 // ---------------------------------------------------------------- what the model writes
 
@@ -663,16 +663,20 @@ pub(crate) fn occurs_in(word: &str, text: &str) -> bool {
     if word.contains(' ') || word.contains('-') {
         return text.contains(&word);
     }
-    let stem: String = word
-        .chars()
-        .take(word.chars().count().saturating_sub(2).max(3))
-        .collect();
+    let stem = stem_of(&word);
     text.split(|c: char| !(c.is_alphabetic() || c == '\'' || c == '’'))
         .any(|t| t == word || (word.chars().count() >= 5 && t.starts_with(&stem)))
 }
 
+/// The start of a word that its endings share (signals, signalled).
+pub(crate) fn stem_of(word: &str) -> String {
+    let word = word.to_lowercase();
+    let n = word.chars().count().saturating_sub(2).max(3);
+    word.chars().take(n).collect()
+}
+
 /// The sentence of the paragraph that has the word, for the row's example.
-fn sentence_with(word: &str, text: &str) -> String {
+pub(crate) fn sentence_with(word: &str, text: &str) -> String {
     text.split_inclusive(['.', '?', '!', '。'])
         .find(|s| occurs_in(word, s))
         .map(|s| crate::text::clip_chars(s.trim(), 300))
@@ -754,32 +758,15 @@ fn merge_words(raw: &[RawWordEdit], m: &MergeCtx<'_>, out: &mut ExtrasOut) {
             continue;
         }
         added += 1;
-        let at = m.paragraphs.iter().find(|p| occurs_in(&word, &p.text));
-        out.vocabulary.push(Vocab {
-            // The level is the word list's, never the model's.
-            level: m
-                .lexicon
-                .and_then(|lex| vocabulary::word_level(lex, &word.to_lowercase()).level),
-            context: at
-                .map(|p| sentence_with(&word, &p.text))
-                .unwrap_or_default(),
-            paragraph_id: at.map(|p| p.id.clone()),
-            // The part of speech only when the word list gives exactly one; the Chinese meaning
-            // is filled when the teacher switches the table to Chinese.
-            pos: m
-                .lexicon
-                .map(|lex| {
-                    super::super::key_vocab::resolve_pos(
-                        "",
-                        &super::super::key_vocab::listed_pos_of(lex, &word),
-                    )
-                })
-                .unwrap_or_default(),
-            meaning_zh: String::new(),
+        out.vocabulary.push(Vocab::from_material(
             word,
-            definition: meaning,
-            task_word: false,
-        });
+            meaning,
+            String::new(),
+            "",
+            None,
+            m.paragraphs,
+            m.lexicon,
+        ));
     }
 }
 

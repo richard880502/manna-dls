@@ -29,14 +29,12 @@
 //!   material is short; none for an empty material); `FAKE_BLOCK` yields an English big idea
 //!   with an excerpt that is not in the material.
 
+pub(crate) mod support;
+
 use serde_json::{json, Value};
 
 use super::chat::{build_body, parse_response, ChatMessage, ChatRequest, ChatResponse};
 use super::{LlmRequest, LlmResponse, ProviderError};
-
-fn has(req: &LlmRequest, marker: &str) -> bool {
-    req.user.contains(marker) || req.fake_context.to_string().contains(marker)
-}
 
 fn excerpt(s: &str, n: usize) -> String {
     s.chars()
@@ -48,26 +46,28 @@ fn excerpt(s: &str, n: usize) -> String {
 }
 
 pub fn complete(req: &LlmRequest, model: &str) -> Result<LlmResponse, ProviderError> {
-    if has(req, "FAKE_TIMEOUT") {
+    let context_text = req.fake_context.to_string();
+    let has = |marker: &str| req.user.contains(marker) || context_text.contains(marker);
+    if has("FAKE_TIMEOUT") {
         return Err(ProviderError::Timeout);
     }
-    if has(req, "FAKE_ERROR") {
+    if has("FAKE_ERROR") {
         return Err(ProviderError::Http {
             status: 500,
             body: "fake provider error".into(),
         });
     }
-    if has(req, "FAKE_REFUSAL") {
+    if has("FAKE_REFUSAL") {
         return Err(ProviderError::Refusal("fake refusal".into()));
     }
     // The SIOP self-check of a turn times out the first time it runs (see `prep::fake`).
     if req.fake_context["task"] == "siop_selfcheck"
         && req.fake_context["run_no"] == 1
-        && has(req, "FAKE_SIOP_FAIL_FIRST")
+        && has("FAKE_SIOP_FAIL_FIRST")
     {
         return Err(ProviderError::Timeout);
     }
-    if has(req, "FAKE_RUNAWAY") && req.attempt == 1 {
+    if has("FAKE_RUNAWAY") && req.attempt == 1 {
         // What gemma does when constrained decoding leaves it nothing it wants to write: an
         // unfinished object, then whitespace until max_tokens.
         return Err(ProviderError::MaxTokens {
@@ -79,93 +79,74 @@ pub fn complete(req: &LlmRequest, model: &str) -> Result<LlmResponse, ProviderEr
         });
     }
     // FAKE_BLOCK_ONCE contains FAKE_BLOCK, so test it first.
-    let invalid = if has(req, "FAKE_BLOCK_ONCE") {
+    let invalid = if has("FAKE_BLOCK_ONCE") {
         req.attempt == 1
     } else {
-        has(req, "FAKE_BLOCK")
+        has("FAKE_BLOCK")
     };
     let ctx = &req.fake_context;
     let json = match ctx["task"].as_str() {
         Some("teacher_memory_extract") => crate::memory::fake_extract(ctx),
         Some("core_assist") => core_assist(ctx, invalid),
-        Some("plan_suggest") => plan_suggest(
-            ctx,
-            invalid,
-            has(req, "FAKE_KB_EMPTY"),
-            has(req, "FAKE_NO_DIFF"),
-        ),
+        Some("plan_suggest") => {
+            plan_suggest(ctx, invalid, has("FAKE_KB_EMPTY"), has("FAKE_NO_DIFF"))
+        }
         Some("material_focuses") => material_focuses(ctx, invalid),
         // The lesson SOP stages have their own markers (see `sop::fake`).
-        Some("sop_passage_analysis") => {
-            crate::sop::fake::analysis(ctx, req.attempt, &|m| has(req, m))
-        }
-        Some("sop_objectives") => crate::sop::fake::objectives(ctx, req.attempt, &|m| has(req, m)),
-        Some("sop_paragraph_goals") => crate::sop::fake::goals(ctx, req.attempt, &|m| has(req, m)),
-        Some("sop_objective_english") => {
-            crate::sop::fake::english(ctx, req.attempt, &|m| has(req, m))
-        }
+        Some("sop_passage_analysis") => crate::sop::fake::analysis(ctx, req.attempt, &has),
+        Some("sop_objectives") => crate::sop::fake::objectives(ctx, req.attempt, &has),
+        Some("sop_paragraph_goals") => crate::sop::fake::goals(ctx, req.attempt, &has),
+        Some("sop_objective_english") => crate::sop::fake::english(ctx, req.attempt, &has),
         // The worksheet steps (see `worksheet::fake`).
-        Some("worksheet_tasks") => {
-            crate::worksheet::fake::tasks(ctx, req.attempt, &|m| has(req, m))
-        }
-        Some("worksheet_warmup") => {
-            crate::worksheet::fake::warmup(ctx, req.attempt, &|m| has(req, m))
-        }
-        Some("worksheet_scaffolds") => {
-            crate::worksheet::fake::scaffolds(ctx, req.attempt, &|m| has(req, m))
-        }
+        Some("worksheet_tasks") => crate::worksheet::fake::tasks(ctx, req.attempt, &has),
+        Some("worksheet_warmup") => crate::worksheet::fake::warmup(ctx, req.attempt, &has),
+        Some("worksheet_scaffolds") => crate::worksheet::fake::scaffolds(ctx, req.attempt, &has),
         Some("worksheet_exit_ticket") => {
-            crate::worksheet::fake::exit_ticket(ctx, req.attempt, &|m| has(req, m))
+            crate::worksheet::fake::exit_ticket(ctx, req.attempt, &has)
         }
         // Worksheet templates (see `worksheet::fake`).
         Some("worksheet_template_outline") => {
-            crate::worksheet::fake::template_outline(ctx, req.attempt, &|m| has(req, m))
+            crate::worksheet::fake::template_outline(ctx, req.attempt, &has)
         }
         Some("worksheet_template_details") => {
-            crate::worksheet::fake::template_details(ctx, req.attempt, &|m| has(req, m))
+            crate::worksheet::fake::template_details(ctx, req.attempt, &has)
         }
         Some("worksheet_template_section") => {
-            crate::worksheet::fake::template_section(ctx, req.attempt, &|m| has(req, m))
+            crate::worksheet::fake::template_section(ctx, req.attempt, &has)
         }
         // 閱讀理解題／分層練習 (see `worksheet::fake`).
         Some("worksheet_bloom_level") => {
-            crate::worksheet::fake::bloom_level(ctx, req.attempt, &|m| has(req, m))
+            crate::worksheet::fake::bloom_level(ctx, req.attempt, &has)
         }
         // 差異化學習單 (see `worksheet::fake::tiered_level`).
         Some("worksheet_tiered_level") => {
-            crate::worksheet::fake::tiered_level(ctx, req.attempt, &|m| has(req, m))
+            crate::worksheet::fake::tiered_level(ctx, req.attempt, &has)
         }
         Some("worksheet_bloom_check") => {
-            crate::worksheet::fake::bloom_check(ctx, req.attempt, &|m| has(req, m))
+            crate::worksheet::fake::bloom_check(ctx, req.attempt, &has)
         }
-        // 詞彙級別檢查：字義與換字 (see `worksheet::vocab_actions::fake`).
+        // 詞彙級別檢查：字義與換字 (see `worksheet::fake::vocab`).
         Some("worksheet_vocab_gloss") => {
-            crate::worksheet::vocab_actions::fake::gloss(ctx, req.attempt, &|m| has(req, m))
+            crate::worksheet::fake::vocab::gloss(ctx, req.attempt, &has)
         }
         Some("worksheet_vocab_replace") => {
-            crate::worksheet::vocab_actions::fake::replace(ctx, req.attempt, &|m| has(req, m))
+            crate::worksheet::fake::vocab::replace(ctx, req.attempt, &has)
         }
         // 逐區修改 (see `worksheet::fake`).
         Some("worksheet_block_revise") => {
-            crate::worksheet::fake::block_revise(ctx, req.attempt, &|m| has(req, m))
+            crate::worksheet::fake::block_revise(ctx, req.attempt, &has)
         }
         // 備課對話 (see `prep::fake`).
-        Some("prep_activity") => crate::prep::fake::activity(ctx, req.attempt, &|m| has(req, m)),
-        Some("prep_ask") => crate::prep::fake::ask(ctx, req.attempt, &|m| has(req, m)),
-        Some("prep_revise") => crate::prep::fake::revise(ctx, req.attempt, &|m| has(req, m)),
+        Some("prep_activity") => crate::prep::fake::activity(ctx, req.attempt, &has),
+        Some("prep_ask") => crate::prep::fake::ask(ctx, req.attempt, &has),
         // 內容目標與語言目標的草擬與審查 (see `objectives::fake`).
-        Some("objective_draft") => {
-            crate::objectives::fake::draft(ctx, req.attempt, &|m| has(req, m))
-        }
-        Some("objective_check") => {
-            crate::objectives::fake::check(ctx, req.attempt, &|m| has(req, m))
-        }
+        Some("objective_draft") => crate::objectives::fake::draft(ctx, req.attempt, &has),
+        Some("objective_check") => crate::objectives::fake::check(ctx, req.attempt, &has),
         // SIOP 自我檢核 (see `prep::fake`).
-        Some("siop_selfcheck") => crate::prep::fake::selfcheck(ctx, req.attempt, &|m| has(req, m)),
+        Some("siop_selfcheck") => crate::prep::fake::selfcheck(ctx, req.attempt, &has),
         Some("siop_draft_check") => crate::prep::draft_check::fake(
             ctx,
-            has(req, "[[draft-rewrite-always]]")
-                || (req.attempt == 1 && has(req, "[[draft-rewrite-once]]")),
+            has("[[draft-rewrite-always]]") || (req.attempt == 1 && has("[[draft-rewrite-once]]")),
         ),
         other => {
             return Err(ProviderError::InvalidOutput(format!(

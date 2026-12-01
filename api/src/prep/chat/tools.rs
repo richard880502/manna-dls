@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 use crate::ai::chat::ToolSpec;
 use crate::ai::schema::{enum_of, nullable, obj, s_max, strings_max};
-use crate::prep::run::{block_name, check_block_change, is_tiered, revised_block, same_content};
+use crate::prep::run::{block_name, check_block_change, revised_block, same_content};
 use crate::prep::{RawChange, CODE_CHARS};
 use crate::text::clip_chars;
 use crate::vocabulary::Lexicon;
@@ -23,6 +23,7 @@ use crate::worksheet::images::{self, SlotState};
 use crate::worksheet::revise::{
     occurs_in, valid_word, MAX_STEPS, MEANING_CHARS, SCAFFOLD_STEP_CHARS, WORD_CHARS,
 };
+use crate::worksheet::revise::{revision_levels, sheet_index};
 use crate::worksheet::store::Worksheet;
 use crate::worksheet::table::RawTable;
 use crate::worksheet::template::{
@@ -358,14 +359,7 @@ impl<'a> Work<'a> {
         storage_on: bool,
         regenerations_left: i64,
     ) -> Self {
-        let tiered = is_tiered(ws, &content);
-        let levels: Vec<Level> = if !content.levels.is_empty() {
-            content.levels.clone()
-        } else if tiered {
-            Level::ALL.to_vec()
-        } else {
-            vec![Level::Standard]
-        };
+        let levels = revision_levels(ws, &content);
         let mut work = Self {
             ws,
             turn_id,
@@ -400,22 +394,12 @@ impl<'a> Work<'a> {
             .first()
             .copied()
             .unwrap_or(Level::Standard);
-        let sheet = crate::worksheet::assemble::project(
+        (self.labels, self.printed) = sheet_index(
             &self.ws.title,
             &self.content,
             level,
             crate::worksheet::Audience::Teacher,
         );
-        self.labels = sheet
-            .blocks
-            .iter()
-            .map(|b| (b.id.clone(), b.label.clone()))
-            .collect();
-        self.printed = sheet
-            .blocks
-            .iter()
-            .flat_map(|b| b.items.iter().map(|i| (i.id.clone(), i.no)))
-            .collect();
     }
 
     pub fn printed(&self) -> &HashMap<String, usize> {
@@ -946,11 +930,6 @@ impl<'a> Work<'a> {
             let zh = crate::prep::clean_text(&w.meaning_zh, 60)
                 .trim()
                 .to_string();
-            let listed = self
-                .lexicon
-                .as_ref()
-                .map(|lex| key_vocab::listed_pos_of(lex, &word))
-                .unwrap_or_default();
             if !valid_word(&word) {
                 problems.push(format!("{name}要是英文字或片語"));
             } else if block
@@ -973,40 +952,18 @@ impl<'a> Work<'a> {
                     key_vocab::POS_SET.join(" ")
                 ));
             } else {
-                let at = self.passage_paragraph(&word).or_else(|| {
-                    self.ws
-                        .material
-                        .paragraphs
-                        .iter()
-                        .find(|p| occurs_in(&word, &p.text))
-                        .map(|p| p.id.clone())
-                });
-                let context = self
-                    .ws
-                    .material
-                    .paragraphs
-                    .iter()
-                    .find(|p| occurs_in(&word, &p.text))
-                    .map(|p| {
-                        p.text
-                            .split_inclusive(['.', '?', '!', '。'])
-                            .find(|s| occurs_in(&word, s))
-                            .map(|s| clip_chars(s.trim(), 300))
-                            .unwrap_or_default()
-                    })
-                    .unwrap_or_default();
-                block.vocabulary.push(crate::worksheet::Vocab {
-                    level: self.lexicon.as_deref().and_then(|lex| {
-                        crate::vocabulary::word_level(lex, &word.to_lowercase()).level
-                    }),
-                    context,
-                    paragraph_id: at,
-                    pos: key_vocab::resolve_pos(&w.pos, &listed),
-                    meaning_zh: zh,
-                    word,
-                    definition,
-                    task_word: false,
-                });
+                let hint = self.passage_paragraph(&word);
+                block
+                    .vocabulary
+                    .push(crate::worksheet::Vocab::from_material(
+                        word,
+                        definition,
+                        zh,
+                        &w.pos,
+                        hint,
+                        &self.ws.material.paragraphs,
+                        self.lexicon.as_deref(),
+                    ));
             }
         }
         if block.vocabulary.len() > crate::worksheet::MAX_LIST {

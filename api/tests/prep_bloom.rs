@@ -691,7 +691,7 @@ async fn an_activity_downloads_as_its_teaching_flow() {
 
 #[tokio::test]
 async fn a_kit_makes_a_plan_and_a_tiered_worksheet_and_exports_them() {
-    let app = test_app!(common::legacy_turns);
+    let app = test_app!();
     let t = app.teacher("T-PB-5", "general").await;
     let other = app.teacher("T-PB-6", "general").await;
     let session = create(
@@ -840,17 +840,17 @@ async fn a_kit_makes_a_plan_and_a_tiered_worksheet_and_exports_them() {
     assert!(at("學生能說出林太太設置傘架的原因。") < at("學生能用課文句型寫出兩句話。"));
     assert!(!xml.contains("內容目標") && !xml.contains("語言目標"));
 
-    // The bottom bar revises the kit's worksheet.
+    // The bottom bar edits the kit's worksheet.
     let ws_id = ws["id"].as_i64().unwrap();
     let (s, v) = post_turn(
         &app,
         &t,
         id,
-        json!({ "kind": "revise", "request": "第一題改難一點" }),
+        json!({ "kind": "chat", "request": "第一題改難一點 FAKE_CHAT_EDIT" }),
     )
     .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    assert_eq!(last(&v)["kind"], "revise");
+    assert_eq!(last(&v)["kind"], "chat");
     let done = app.wait_session(&t, id).await;
     let revised = last(&done);
     assert_eq!(revised["status"], "done", "{revised}");
@@ -969,7 +969,7 @@ async fn a_kit_with_a_failed_part_keeps_the_other() {
     assert_eq!(r.status, StatusCode::CONFLICT);
 }
 
-// ---------------------------------------------------------------- revise on a tiered worksheet
+// ---------------------------------------------------------------- a chat edit on a tiered worksheet
 
 fn item_levels(ws: &Value) -> Vec<Vec<(String, Value, Value)>> {
     blocks(ws)
@@ -992,8 +992,8 @@ fn item_levels(ws: &Value) -> Vec<Vec<(String, Value, Value)>> {
 }
 
 #[tokio::test]
-async fn revise_keeps_the_tiers_of_a_tiered_worksheet() {
-    let app = test_app!(common::legacy_turns);
+async fn a_chat_edit_keeps_the_tiers_of_a_tiered_worksheet() {
+    let app = test_app!();
     let t = app.teacher("T-PB-9", "general").await;
     let session = create(
         &app,
@@ -1005,7 +1005,6 @@ async fn revise_keeps_the_tiers_of_a_tiered_worksheet() {
     let done = app.wait_session(&t, id).await;
     let ws_turn = last(&done);
     let before = worksheet(&app, &t, &ws_turn).await;
-    let ws_id = before["id"].as_i64().unwrap();
     let tiers = item_levels(&before);
     assert_eq!(
         tiers[0][0].1,
@@ -1018,15 +1017,15 @@ async fn revise_keeps_the_tiers_of_a_tiered_worksheet() {
         &app,
         &t,
         id,
-        json!({ "kind": "revise", "request": "第一題改難一點" }),
+        json!({ "kind": "chat", "request": "第一題改難一點 FAKE_CHAT_EDIT" }),
     )
     .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     let done = app.wait_session(&t, id).await;
     assert_eq!(last(&done)["status"], "done", "{}", last(&done));
     assert_eq!(
-        last(&done)["result"]["changed_block_ids"],
-        json!([blocks(&before)[0]["id"]])
+        last(&done)["result"]["changes"][0]["block_id"],
+        blocks(&before)[0]["id"]
     );
     let after = worksheet(&app, &t, &ws_turn).await;
     assert_eq!(item_levels(&after), tiers, "the tiers stay");
@@ -1034,46 +1033,6 @@ async fn revise_keeps_the_tiers_of_a_tiered_worksheet() {
         .as_str()
         .unwrap()
         .ends_with(" (revised)"));
-
-    // The last block (創造) gets a new item: in every version, with the block's level.
-    let (s, v) = post_turn(
-        &app,
-        &t,
-        id,
-        json!({ "kind": "revise", "request": "最後一區加一題 FAKE_PREP_REVISE_ADD" }),
-    )
-    .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = app.wait_session(&t, id).await;
-    assert_eq!(last(&done)["status"], "done", "{}", last(&done));
-    let after = worksheet(&app, &t, &ws_turn).await;
-    let now = item_levels(&after);
-    let last_block = now.last().unwrap();
-    assert_eq!(last_block.len(), tiers.last().unwrap().len() + 1);
-    let added = last_block.last().unwrap();
-    assert_eq!(added.0, "create");
-    assert_eq!(added.1, json!(["basic", "standard", "advanced"]));
-    assert_eq!(added.2, "");
-    assert_eq!(
-        &last_block[..last_block.len() - 1],
-        &tiers.last().unwrap()[..],
-        "the replaced items keep theirs"
-    );
-    // So the 基礎版 prints it too.
-    let (_, sheet) = app
-        .get(
-            &format!("/api/worksheets/{ws_id}/sheet?level=basic&audience=student"),
-            Some(&t),
-        )
-        .await;
-    assert!(sheet.to_string().contains("(added)"));
-    let (_, sheet) = app
-        .get(
-            &format!("/api/worksheets/{ws_id}/sheet?level=advanced&audience=student"),
-            Some(&t),
-        )
-        .await;
-    assert!(sheet.to_string().contains("(added)"));
 }
 
 /// T9: a generated 差異化學習單 stores its students' codes in a random order. Checks that the order

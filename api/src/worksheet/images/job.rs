@@ -21,6 +21,7 @@ use super::client::{ImageError, ImageReply, MODERATION, OUTPUT_COMPRESSION, OUTP
 use super::{
     failure_of, find_slot, normalize_blocking, picture_prompt, safety_identifier, storage_key,
     style, MIME, MODULE, MSG_GONE, MSG_INTERNAL, MSG_NO_STORAGE, MSG_STORE_FAILED, SCAFFOLD,
+    STATUS_DONE, STATUS_FAILED, STATUS_SKIPPED,
 };
 use crate::ai::interactions::{
     elapsed_ms, finish_interaction, insert_interaction, Finish, InteractionMeta, Links,
@@ -45,7 +46,16 @@ pub fn spawn(state: &AppState, image_id: i64, run: DateTime<Utc>) {
             .await
             .is_err();
         if failed {
-            if let Err(e) = close(&state, image_id, run, "failed", "internal", MSG_INTERNAL).await {
+            if let Err(e) = close(
+                &state,
+                image_id,
+                run,
+                STATUS_FAILED,
+                "internal",
+                MSG_INTERNAL,
+            )
+            .await
+            {
                 tracing::error!(image_id, error = %e, "could not close the picture row");
             }
         }
@@ -109,18 +119,26 @@ async fn run_job(state: &AppState, id: i64, run: DateTime<Utc>) -> AppResult<()>
         return Ok(());
     };
     if !state.images.enabled() {
-        close(state, id, run, "failed", "disabled", super::MSG_DISABLED).await?;
+        close(
+            state,
+            id,
+            run,
+            STATUS_FAILED,
+            "disabled",
+            super::MSG_DISABLED,
+        )
+        .await?;
         return Ok(());
     }
     let Some(storage) = state.storage.clone() else {
-        close(state, id, run, "failed", "storage", MSG_NO_STORAGE).await?;
+        close(state, id, run, STATUS_FAILED, "storage", MSG_NO_STORAGE).await?;
         return Ok(());
     };
     // The slot as it is now: a block regenerated meanwhile has new slots, and this one is not
     // worth paying for any more.
     let latest = super::super::store::latest(db, row.worksheet_id).await?;
     let Some((_, slot)) = find_slot(&latest.content, &row.slot_id) else {
-        close(state, id, run, "skipped", "gone", MSG_GONE).await?;
+        close(state, id, run, STATUS_SKIPPED, "gone", MSG_GONE).await?;
         return Ok(());
     };
     let slot = slot.clone();
@@ -190,7 +208,7 @@ async fn run_job(state: &AppState, id: i64, run: DateTime<Utc>) -> AppResult<()>
             .bind(iid)
             .execute(db)
             .await?;
-            if close(state, id, run, "failed", kind, &message).await? {
+            if close(state, id, run, STATUS_FAILED, kind, &message).await? {
                 tracing::info!(
                     image_id = id,
                     worksheet_id = row.worksheet_id,
@@ -198,7 +216,7 @@ async fn run_job(state: &AppState, id: i64, run: DateTime<Utc>) -> AppResult<()>
                     latency_ms,
                     "worksheet picture failed"
                 );
-                finished_log(state, &row, id, "failed", Some(kind), 0, latency_ms).await?;
+                finished_log(state, &row, id, STATUS_FAILED, Some(kind), 0, latency_ms).await?;
             }
             return Ok(());
         }
@@ -211,7 +229,7 @@ async fn run_job(state: &AppState, id: i64, run: DateTime<Utc>) -> AppResult<()>
                 state,
                 id,
                 run,
-                "failed",
+                STATUS_FAILED,
                 "invalid",
                 &ImageError::Invalid(String::new()).slot_message(),
             )
@@ -222,7 +240,7 @@ async fn run_job(state: &AppState, id: i64, run: DateTime<Utc>) -> AppResult<()>
     let key = storage_key(row.worksheet_id, id);
     if let Err(e) = storage.put(&key, MIME, picture.bytes.clone().into()).await {
         tracing::error!(image_id = id, error = %e, "storing a worksheet picture failed");
-        close(state, id, run, "failed", "storage", MSG_STORE_FAILED).await?;
+        close(state, id, run, STATUS_FAILED, "storage", MSG_STORE_FAILED).await?;
         return Ok(());
     }
     let stored = sqlx::query(&format!(
@@ -260,7 +278,7 @@ async fn run_job(state: &AppState, id: i64, run: DateTime<Utc>) -> AppResult<()>
         state,
         &row,
         id,
-        "done",
+        STATUS_DONE,
         None,
         picture.bytes.len(),
         latency_ms,

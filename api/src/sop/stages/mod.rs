@@ -38,8 +38,8 @@ use crate::error::AppResult;
 use crate::teaching_context::track_label;
 use crate::text::{clip_chars, contains_cjk, labels_or, lines_or, nos_label, or_blank, NONE};
 use crate::worksheet::{
-    self, info_function_from_label, student_tasks, BlockKind, ANSWER_FORMATS, EXIT_PURPOSES,
-    INSTRUCTIONAL_KINDS, PROCEDURAL_KINDS, VERBAL_KINDS,
+    self, exit_kind_from_label, exit_kind_label, info_function_from_label, student_tasks,
+    BlockKind, ANSWER_FORMATS, INSTRUCTIONAL_KINDS, PROCEDURAL_KINDS, VERBAL_KINDS,
 };
 use crate::AppState;
 

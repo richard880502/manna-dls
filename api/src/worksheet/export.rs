@@ -12,6 +12,7 @@
 //!   文泉驛微米黑). Without one, a sheet that contains Chinese is refused with a clear message
 //!   instead of printing empty boxes.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::Write as _;
 use std::sync::OnceLock;
@@ -111,6 +112,67 @@ const ORIGINAL_TEXT: &str = "Original text (read this first; the simplified text
 /// Heading of a block's Glossary (詞彙級別檢查「提供字義」), printed at the end of the block.
 pub const GLOSSARY: &str = "Glossary";
 
+/// The printed labels both formats share.
+mod label {
+    pub const HINT: &str = "Hint: ";
+    pub const FRAME: &str = "Sentence frame: ";
+    pub const ANSWER: &str = "Answer: ";
+    pub const SCORING: &str = "Scoring: ";
+    pub const EVIDENCE: &str = "Evidence: ";
+    pub const TEACHER_NOTES: &str = "Teacher notes: ";
+    pub const KEY_VOCAB: &str = "Key Vocabulary";
+    pub const TODAY_I_CAN: &str = "Today I can …";
+}
+
+/// A step as printed: "Step 2: …", unless the text already starts with "Step".
+fn step_text(i: usize, s: &str) -> String {
+    if s.to_lowercase().starts_with("step") {
+        s.to_string()
+    } else {
+        format!("Step {}: {s}", i + 1)
+    }
+}
+
+/// A line of the teacher's notes under a question: its bold label and text; the evidence
+/// quote prints in italics.
+struct Extra {
+    label: &'static str,
+    text: String,
+    italic: bool,
+}
+
+/// What the teacher version prints under a question: the answer, scoring and evidence.
+fn item_extras(it: &SheetItem, teacher: bool) -> Vec<Extra> {
+    let mut out = Vec::new();
+    if !teacher {
+        return out;
+    }
+    let mut add = |label, text, italic| {
+        out.push(Extra {
+            label,
+            text,
+            italic,
+        })
+    };
+    if let Some(a) = &it.answer {
+        let a = printed_answer(it.answer_format.as_deref(), a, &it.options);
+        add(label::ANSWER, a, false);
+    }
+    if let Some(sc) = &it.scoring {
+        add(label::SCORING, sc.clone(), false);
+    }
+    if let Some(e) = &it.evidence {
+        add(label::EVIDENCE, format!("“{e}”"), true);
+    }
+    out
+}
+
+/// The answer lines of a block that has no questions to hold them: an exit ticket is a free
+/// reflection on two lines.
+fn block_answer_lines(b: &SheetBlock) -> Option<u8> {
+    (b.kind == BlockKind::ExitTicket && b.items.is_empty()).then_some(2)
+}
+
 /// The name line, with the version's neutral code when the worksheet has several: students see
 /// 「Version A」, never the level's name (T9).
 fn meta_line(sheet: &Sheet) -> String {
@@ -201,6 +263,35 @@ struct RunStyle {
     size: Option<u32>,
 }
 
+impl RunStyle {
+    const BOLD: Self = Self {
+        bold: true,
+        italic: false,
+        color: None,
+        size: None,
+    };
+    const ITALIC: Self = Self {
+        bold: false,
+        italic: true,
+        color: None,
+        size: None,
+    };
+
+    const fn color(self, c: &'static str) -> Self {
+        Self {
+            color: Some(c),
+            ..self
+        }
+    }
+
+    const fn size(self, half_points: u32) -> Self {
+        Self {
+            size: Some(half_points),
+            ..self
+        }
+    }
+}
+
 fn run(text: &str, s: RunStyle) -> String {
     let mut props = String::new();
     if s.bold {
@@ -234,6 +325,74 @@ struct ParaStyle {
     centre: bool,
 }
 
+impl ParaStyle {
+    /// A Heading 2 paragraph, kept with what follows.
+    fn heading2() -> Self {
+        Self::default().styled("Heading2").keep_next()
+    }
+
+    fn styled(self, name: &'static str) -> Self {
+        Self {
+            style: Some(name),
+            ..self
+        }
+    }
+
+    /// A numbered line: hanging indent, little space after.
+    fn numbered() -> Self {
+        Self::default().indent(400).hanging(400).after(40)
+    }
+
+    fn indent(self, twips: u32) -> Self {
+        Self {
+            indent: twips,
+            ..self
+        }
+    }
+
+    fn hanging(self, twips: u32) -> Self {
+        Self {
+            hanging: twips,
+            ..self
+        }
+    }
+
+    fn before(self, twips: u32) -> Self {
+        Self {
+            before: twips,
+            ..self
+        }
+    }
+
+    fn after(self, twips: u32) -> Self {
+        Self {
+            after: twips,
+            ..self
+        }
+    }
+
+    fn keep_next(self) -> Self {
+        Self {
+            keep_next: true,
+            ..self
+        }
+    }
+
+    fn rule_below(self) -> Self {
+        Self {
+            border_bottom: true,
+            ..self
+        }
+    }
+
+    fn centre(self) -> Self {
+        Self {
+            centre: true,
+            ..self
+        }
+    }
+}
+
 fn para(runs: &[String], p: &ParaStyle) -> String {
     let mut props = String::new();
     if let Some(s) = p.style {
@@ -243,10 +402,10 @@ fn para(runs: &[String], p: &ParaStyle) -> String {
         props.push_str("<w:keepNext/>");
     }
     if p.border_bottom {
-        props.push_str(
-            "<w:pBdr><w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"8C8C8C\"/>\
-             <w:between w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"8C8C8C\"/></w:pBdr>",
-        );
+        props.push_str(&format!(
+            "<w:pBdr><w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"{RULE_INK}\"/>\
+             <w:between w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"{RULE_INK}\"/></w:pBdr>"
+        ));
     }
     props.push_str(&format!(
         "<w:spacing w:before=\"{}\" w:after=\"{}\"/>",
@@ -270,7 +429,7 @@ fn table(cols: &[u32], rows: &[Vec<String>], height: Option<u32>, header: bool) 
         .map(|w| format!("<w:gridCol w:w=\"{w}\"/>"))
         .collect();
     let border = |side: &str| {
-        format!("<w:{side} w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"8C8C8C\"/>")
+        format!("<w:{side} w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"{RULE_INK}\"/>")
     };
     let borders: String = ["top", "left", "bottom", "right", "insideH", "insideV"]
         .iter()
@@ -289,9 +448,10 @@ fn table(cols: &[u32], rows: &[Vec<String>], height: Option<u32>, header: bool) 
         }
         for (ci, cell) in row.iter().enumerate() {
             let w = cols.get(ci).copied().unwrap_or(2000);
-            let style = RunStyle {
-                bold: header && ri == 0,
-                ..RunStyle::default()
+            let style = if header && ri == 0 {
+                RunStyle::BOLD
+            } else {
+                RunStyle::default()
             };
             out.push_str(&format!(
                 "<w:tc><w:tcPr><w:tcW w:w=\"{w}\" w:type=\"dxa\"/></w:tcPr>{}</w:tc>",
@@ -310,115 +470,74 @@ fn table(cols: &[u32], rows: &[Vec<String>], height: Option<u32>, header: bool) 
 const DOCX_WIDTH: u32 = 9638;
 const TEACHER_INK: &str = "7A5200";
 const MUTED_INK: &str = "595959";
+/// Table, rule and box lines; the PDF's `RULE` in hex.
+const RULE_INK: &str = "8C8C8C";
 
 /// The Bloom tag printed after a question in the teacher version.
 fn bloom_tag(it: &SheetItem) -> Option<String> {
     it.bloom.flatten().map(|b| b.tag())
 }
 
+/// `n` empty ruled lines to write on.
+fn docx_answer_lines(out: &mut String, n: u8, indent: u32) {
+    for _ in 0..n {
+        out.push_str(&para(
+            &[run(" ", RunStyle::default())],
+            &ParaStyle::default().indent(indent).before(160).rule_below(),
+        ));
+    }
+}
+
 fn docx_item(out: &mut String, it: &SheetItem, teacher: bool) {
     let mut runs = vec![
-        run(
-            &format!("{}.\t", it.no),
-            RunStyle {
-                bold: true,
-                ..RunStyle::default()
-            },
-        ),
+        run(&format!("{}.\t", it.no), RunStyle::BOLD),
         run(&it.prompt, RunStyle::default()),
     ];
     if let Some(tag) = bloom_tag(it).filter(|_| teacher) {
         runs.push(run(
             &format!(" {tag}"),
-            RunStyle {
-                color: Some(TEACHER_INK),
-                size: Some(20),
-                ..RunStyle::default()
-            },
+            RunStyle::default().color(TEACHER_INK).size(20),
         ));
     }
     out.push_str(&para(
         &runs,
-        &ParaStyle {
-            indent: 400,
-            hanging: 400,
-            before: 120,
-            after: 40,
-            ..ParaStyle::default()
-        },
+        &ParaStyle::default()
+            .indent(400)
+            .hanging(400)
+            .before(120)
+            .after(40),
     ));
     for (i, o) in it.options.iter().enumerate() {
         out.push_str(&para(
             &[run(&printed_option(o, i), RunStyle::default())],
-            &ParaStyle {
-                indent: 700,
-                ..ParaStyle::default()
-            },
+            &ParaStyle::default().indent(700),
         ));
     }
     for (label, text) in it.support.iter().flat_map(support_lines) {
         out.push_str(&para(
-            &[
-                run(
-                    &label,
-                    RunStyle {
-                        bold: true,
-                        ..RunStyle::default()
-                    },
-                ),
-                run(&text, RunStyle::default()),
-            ],
-            &ParaStyle {
-                indent: if label.is_empty() { 700 } else { 400 },
-                before: 40,
-                ..ParaStyle::default()
-            },
+            &[run(&label, RunStyle::BOLD), run(&text, RunStyle::default())],
+            &ParaStyle::default()
+                .indent(if label.is_empty() { 700 } else { 400 })
+                .before(40),
         ));
     }
+    let labelled = ParaStyle::default().indent(400).before(40);
     if let Some(h) = &it.hint {
         out.push_str(&para(
             &[
-                run(
-                    "Hint: ",
-                    RunStyle {
-                        bold: true,
-                        color: Some(MUTED_INK),
-                        ..RunStyle::default()
-                    },
-                ),
-                run(
-                    h,
-                    RunStyle {
-                        italic: true,
-                        color: Some(MUTED_INK),
-                        ..RunStyle::default()
-                    },
-                ),
+                run(label::HINT, RunStyle::BOLD.color(MUTED_INK)),
+                run(h, RunStyle::ITALIC.color(MUTED_INK)),
             ],
-            &ParaStyle {
-                indent: 400,
-                before: 40,
-                ..ParaStyle::default()
-            },
+            &labelled,
         ));
     }
     if let Some(f) = &it.frame {
         out.push_str(&para(
             &[
-                run(
-                    "Sentence frame: ",
-                    RunStyle {
-                        bold: true,
-                        ..RunStyle::default()
-                    },
-                ),
+                run(label::FRAME, RunStyle::BOLD),
                 run(f, RunStyle::default()),
             ],
-            &ParaStyle {
-                indent: 400,
-                before: 40,
-                ..ParaStyle::default()
-            },
+            &labelled,
         ));
     }
     match answer_space(it) {
@@ -446,64 +565,24 @@ fn docx_item(out: &mut String, it: &SheetItem, teacher: bool) {
             Some(2000),
             false,
         )),
-        AnswerSpace::Lines(lines) => {
-            for _ in 0..lines {
-                out.push_str(&para(
-                    &[run(" ", RunStyle::default())],
-                    &ParaStyle {
-                        indent: 400,
-                        before: 160,
-                        border_bottom: true,
-                        ..ParaStyle::default()
-                    },
-                ));
-            }
-        }
+        AnswerSpace::Lines(lines) => docx_answer_lines(out, lines, 400),
     }
-    if teacher {
-        let gold = RunStyle {
-            color: Some(TEACHER_INK),
-            ..RunStyle::default()
+    for x in item_extras(it, teacher) {
+        let gold = RunStyle::default().color(TEACHER_INK);
+        let text = if x.italic {
+            RunStyle::ITALIC.color(TEACHER_INK)
+        } else {
+            gold
         };
-        let gold_bold = RunStyle { bold: true, ..gold };
-        if let Some(a) = &it.answer {
-            let a = printed_answer(it.answer_format.as_deref(), a, &it.options);
-            out.push_str(&para(
-                &[run("Answer: ", gold_bold), run(&a, gold)],
-                &ParaStyle {
-                    indent: 400,
-                    before: 60,
-                    ..ParaStyle::default()
-                },
-            ));
-        }
-        if let Some(sc) = &it.scoring {
-            out.push_str(&para(
-                &[run("Scoring: ", gold_bold), run(sc, gold)],
-                &ParaStyle {
-                    indent: 400,
-                    ..ParaStyle::default()
-                },
-            ));
-        }
-        if let Some(e) = &it.evidence {
-            out.push_str(&para(
-                &[
-                    run("Evidence: ", gold_bold),
-                    run(
-                        &format!("“{e}”"),
-                        RunStyle {
-                            italic: true,
-                            ..gold
-                        },
-                    ),
-                ],
-                &ParaStyle {
-                    indent: 400,
-                    ..ParaStyle::default()
-                },
-            ));
-        }
+        out.push_str(&para(
+            &[
+                run(x.label, RunStyle::BOLD.color(TEACHER_INK)),
+                run(&x.text, text),
+            ],
+            &ParaStyle::default()
+                .indent(400)
+                .before(if x.label == label::ANSWER { 60 } else { 0 }),
+        ));
     }
 }
 
@@ -578,21 +657,14 @@ const DOCX_BOX_H: u32 = 2600;
 /// picture goes, with `text` (the purpose, teacher version) inside.
 fn docx_box(text: &str) -> String {
     let border = |side: &str| {
-        format!("<w:{side} w:val=\"dashed\" w:sz=\"6\" w:space=\"0\" w:color=\"8C8C8C\"/>")
+        format!("<w:{side} w:val=\"dashed\" w:sz=\"6\" w:space=\"0\" w:color=\"{RULE_INK}\"/>")
     };
     let borders: String = ["top", "left", "bottom", "right"]
         .iter()
         .map(|s| border(s))
         .collect();
     let inner = para(
-        &[run(
-            text,
-            RunStyle {
-                color: Some(MUTED_INK),
-                size: Some(20),
-                ..RunStyle::default()
-            },
-        )],
+        &[run(text, RunStyle::default().color(MUTED_INK).size(20))],
         &ParaStyle::default(),
     );
     format!(
@@ -608,9 +680,9 @@ fn docx_box(text: &str) -> String {
 
 /// A centred paragraph of one run.
 fn centred(text: &str, style: RunStyle) -> String {
-    format!(
-        "<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"60\"/><w:jc w:val=\"center\"/></w:pPr>{}</w:p>",
-        run(text, style)
+    para(
+        &[run(text, style)],
+        &ParaStyle::default().after(60).centre(),
     )
 }
 
@@ -631,23 +703,12 @@ fn docx_image(out: &mut String, img: &SheetImage, teacher: bool, media: &mut Med
         None => out.push_str(&docx_box(&placeholder_text(img))),
     }
     if !img.caption.trim().is_empty() {
-        out.push_str(&centred(
-            img.caption.trim(),
-            RunStyle {
-                italic: true,
-                size: Some(20),
-                ..RunStyle::default()
-            },
-        ));
+        out.push_str(&centred(img.caption.trim(), RunStyle::ITALIC.size(20)));
     }
     if teacher && img.ai_generated && picture.is_some() {
         out.push_str(&centred(
             AI_LABEL,
-            RunStyle {
-                color: Some(TEACHER_INK),
-                size: Some(16),
-                ..RunStyle::default()
-            },
+            RunStyle::default().color(TEACHER_INK).size(16),
         ));
     }
 }
@@ -700,19 +761,8 @@ fn docx_vocab_table(group: &[&SheetWord], teacher: bool, width: u32) -> String {
 
 fn docx_group_title(title: &str) -> String {
     para(
-        &[run(
-            title,
-            RunStyle {
-                bold: true,
-                ..RunStyle::default()
-            },
-        )],
-        &ParaStyle {
-            before: 40,
-            after: 40,
-            keep_next: true,
-            ..ParaStyle::default()
-        },
+        &[run(title, RunStyle::BOLD)],
+        &ParaStyle::default().before(40).after(40).keep_next(),
     )
 }
 
@@ -724,18 +774,8 @@ fn docx_words(body: &mut String, words: &[SheetWord], teacher: bool) {
         return;
     }
     body.push_str(&para(
-        &[run(
-            "Key Vocabulary",
-            RunStyle {
-                bold: true,
-                ..RunStyle::default()
-            },
-        )],
-        &ParaStyle {
-            before: 120,
-            keep_next: true,
-            ..ParaStyle::default()
-        },
+        &[run(label::KEY_VOCAB, RunStyle::BOLD)],
+        &ParaStyle::default().before(120).keep_next(),
     ));
     let groups = vocab_groups(words);
     if let [(title, group)] = groups.as_slice() {
@@ -773,120 +813,60 @@ fn sheet_body(sheet: &Sheet, banner: Option<&str>, media: &mut Media<'_>) -> Str
     let mut body = String::new();
     body.push_str(&para(
         &[run(&sheet.title, RunStyle::default())],
-        &ParaStyle {
-            style: Some("Title"),
-            after: 80,
-            ..ParaStyle::default()
-        },
+        &ParaStyle::default().styled("Title").after(80),
     ));
     if teacher {
-        body.push_str(&para(
-            &[run(
-                &banner.map_or_else(|| teacher_banner(sheet), str::to_string),
-                RunStyle {
-                    color: Some(TEACHER_INK),
-                    size: Some(18),
-                    ..RunStyle::default()
-                },
-            )],
-            &ParaStyle {
-                after: 60,
-                ..ParaStyle::default()
-            },
+        let note = |text: &str| {
+            para(
+                &[run(text, RunStyle::default().color(TEACHER_INK).size(18))],
+                &ParaStyle::default().after(60),
+            )
+        };
+        body.push_str(&note(
+            &banner.map_or_else(|| teacher_banner(sheet), str::to_string),
         ));
-        if let Some(note) = &sheet.tiering_note {
-            body.push_str(&para(
-                &[run(
-                    note,
-                    RunStyle {
-                        color: Some(TEACHER_INK),
-                        size: Some(18),
-                        ..RunStyle::default()
-                    },
-                )],
-                &ParaStyle {
-                    after: 60,
-                    ..ParaStyle::default()
-                },
-            ));
+        if let Some(n) = &sheet.tiering_note {
+            body.push_str(&note(n));
         }
     }
     body.push_str(&para(
         &[run(
             &meta_line(sheet),
-            RunStyle {
-                color: Some(MUTED_INK),
-                size: Some(20),
-                ..RunStyle::default()
-            },
+            RunStyle::default().color(MUTED_INK).size(20),
         )],
-        &ParaStyle {
-            after: 200,
-            border_bottom: true,
-            ..ParaStyle::default()
-        },
+        &ParaStyle::default().after(200).rule_below(),
     ));
     if !sheet.objectives.is_empty() {
         body.push_str(&para(
-            &[run("Today I can …", RunStyle::default())],
-            &ParaStyle {
-                style: Some("Heading2"),
-                keep_next: true,
-                ..ParaStyle::default()
-            },
+            &[run(label::TODAY_I_CAN, RunStyle::default())],
+            &ParaStyle::heading2(),
         ));
         for (i, o) in sheet.objectives.iter().enumerate() {
             let o = printed_objective(o);
             body.push_str(&para(
                 &[run(&format!("{}.\t{o}", i + 1), RunStyle::default())],
-                &ParaStyle {
-                    indent: 400,
-                    hanging: 400,
-                    after: 40,
-                    ..ParaStyle::default()
-                },
+                &ParaStyle::numbered(),
             ));
         }
     }
     for b in &sheet.blocks {
         body.push_str(&para(
             &[run(&heading(b), RunStyle::default())],
-            &ParaStyle {
-                style: Some("Heading2"),
-                keep_next: true,
-                ..ParaStyle::default()
-            },
+            &ParaStyle::heading2(),
         ));
         if let Some(summary) = &b.bloom_summary {
             body.push_str(&para(
                 &[run(
                     summary,
-                    RunStyle {
-                        color: Some(TEACHER_INK),
-                        size: Some(20),
-                        ..RunStyle::default()
-                    },
+                    RunStyle::default().color(TEACHER_INK).size(20),
                 )],
-                &ParaStyle {
-                    after: 60,
-                    keep_next: true,
-                    ..ParaStyle::default()
-                },
+                &ParaStyle::default().after(60).keep_next(),
             ));
         }
         if !b.instructions.is_empty() {
             body.push_str(&para(
-                &[run(
-                    &b.instructions,
-                    RunStyle {
-                        italic: true,
-                        ..RunStyle::default()
-                    },
-                )],
-                &ParaStyle {
-                    after: 60,
-                    ..ParaStyle::default()
-                },
+                &[run(&b.instructions, RunStyle::ITALIC)],
+                &ParaStyle::default().after(60),
             ));
         }
         for img in &b.images {
@@ -895,57 +875,25 @@ fn sheet_body(sheet: &Sheet, banner: Option<&str>, media: &mut Media<'_>) -> Str
         if !b.steps_lead.is_empty() {
             body.push_str(&para(
                 &[run(&b.steps_lead, RunStyle::default())],
-                &ParaStyle {
-                    after: 20,
-                    ..ParaStyle::default()
-                },
+                &ParaStyle::default().after(20),
             ));
         }
         for (i, s) in b.steps.iter().enumerate() {
-            let text = if s.to_lowercase().starts_with("step") {
-                s.clone()
-            } else {
-                format!("Step {}: {s}", i + 1)
-            };
             body.push_str(&para(
-                &[run(
-                    &text,
-                    RunStyle {
-                        color: Some(MUTED_INK),
-                        ..RunStyle::default()
-                    },
-                )],
-                &ParaStyle {
-                    indent: 200,
-                    after: 20,
-                    ..ParaStyle::default()
-                },
+                &[run(&step_text(i, s), RunStyle::default().color(MUTED_INK))],
+                &ParaStyle::default().indent(200).after(20),
             ));
         }
         docx_words(&mut body, &b.vocabulary, teacher);
         if !b.original_text.is_empty() {
             body.push_str(&para(
-                &[run(
-                    ORIGINAL_TEXT,
-                    RunStyle {
-                        bold: true,
-                        ..RunStyle::default()
-                    },
-                )],
-                &ParaStyle {
-                    before: 120,
-                    keep_next: true,
-                    ..ParaStyle::default()
-                },
+                &[run(ORIGINAL_TEXT, RunStyle::BOLD)],
+                &ParaStyle::default().before(120).keep_next(),
             ));
             for p in &b.original_text {
                 body.push_str(&para(
                     &[run(p, RunStyle::default())],
-                    &ParaStyle {
-                        indent: 200,
-                        after: 60,
-                        ..ParaStyle::default()
-                    },
+                    &ParaStyle::default().indent(200).after(60),
                 ));
             }
         }
@@ -953,49 +901,28 @@ fn sheet_body(sheet: &Sheet, banner: Option<&str>, media: &mut Media<'_>) -> Str
             let (first, rest) = box_lines(&s.content);
             body.push_str(&para(
                 &[
-                    run(
-                        &format!("{}: ", s.heading),
-                        RunStyle {
-                            bold: true,
-                            ..RunStyle::default()
-                        },
-                    ),
+                    run(&format!("{}: ", s.heading), RunStyle::BOLD),
                     run(first, RunStyle::default()),
                 ],
-                &ParaStyle {
-                    before: 80,
-                    after: 40,
-                    ..ParaStyle::default()
-                },
+                &ParaStyle::default().before(80).after(40),
             ));
             for line in rest {
                 body.push_str(&para(
                     &[run(line, RunStyle::default())],
-                    &ParaStyle {
-                        indent: 200,
-                        after: 40,
-                        ..ParaStyle::default()
-                    },
+                    &ParaStyle::default().indent(200).after(40),
                 ));
             }
+        }
+        if let Some(n) = block_answer_lines(b) {
+            docx_answer_lines(&mut body, n, 0);
         }
         for it in &b.items {
             docx_item(&mut body, it, teacher);
         }
         if !b.glosses.is_empty() {
             body.push_str(&para(
-                &[run(
-                    GLOSSARY,
-                    RunStyle {
-                        bold: true,
-                        ..RunStyle::default()
-                    },
-                )],
-                &ParaStyle {
-                    before: 160,
-                    keep_next: true,
-                    ..ParaStyle::default()
-                },
+                &[run(GLOSSARY, RunStyle::BOLD)],
+                &ParaStyle::default().before(160).keep_next(),
             ));
             let mut rows = vec![vec!["Word".to_string(), "Meaning".to_string()]];
             for g in &b.glosses {
@@ -1006,26 +933,10 @@ fn sheet_body(sheet: &Sheet, banner: Option<&str>, media: &mut Media<'_>) -> Str
         if let Some(n) = &b.teacher_notes {
             body.push_str(&para(
                 &[
-                    run(
-                        "Teacher notes: ",
-                        RunStyle {
-                            bold: true,
-                            color: Some(TEACHER_INK),
-                            ..RunStyle::default()
-                        },
-                    ),
-                    run(
-                        n,
-                        RunStyle {
-                            color: Some(TEACHER_INK),
-                            ..RunStyle::default()
-                        },
-                    ),
+                    run(label::TEACHER_NOTES, RunStyle::BOLD.color(TEACHER_INK)),
+                    run(n, RunStyle::default().color(TEACHER_INK)),
                 ],
-                &ParaStyle {
-                    before: 80,
-                    ..ParaStyle::default()
-                },
+                &ParaStyle::default().before(80),
             ));
         }
     }
@@ -1185,68 +1096,26 @@ pub enum Part<'a> {
 fn line_xml(l: &Line) -> String {
     let small = |text: &str, color: &'static str| {
         para(
-            &[run(
-                text,
-                RunStyle {
-                    color: Some(color),
-                    size: Some(20),
-                    ..RunStyle::default()
-                },
-            )],
-            &ParaStyle {
-                after: 60,
-                ..ParaStyle::default()
-            },
+            &[run(text, RunStyle::default().color(color).size(20))],
+            &ParaStyle::default().after(60),
         )
     };
     match l {
-        Line::Heading(t) => para(
-            &[run(t, RunStyle::default())],
-            &ParaStyle {
-                style: Some("Heading2"),
-                keep_next: true,
-                ..ParaStyle::default()
-            },
-        ),
+        Line::Heading(t) => para(&[run(t, RunStyle::default())], &ParaStyle::heading2()),
         Line::Labelled(label, t) => para(
             &[
-                run(
-                    &format!("{label}："),
-                    RunStyle {
-                        bold: true,
-                        ..RunStyle::default()
-                    },
-                ),
+                run(&format!("{label}："), RunStyle::BOLD),
                 run(t, RunStyle::default()),
             ],
-            &ParaStyle {
-                before: 40,
-                after: 40,
-                ..ParaStyle::default()
-            },
+            &ParaStyle::default().before(40).after(40),
         ),
         Line::Numbered(n, t) => para(
             &[run(&format!("{n}.\t{t}"), RunStyle::default())],
-            &ParaStyle {
-                indent: 400,
-                hanging: 400,
-                after: 40,
-                ..ParaStyle::default()
-            },
+            &ParaStyle::numbered(),
         ),
         Line::Script(t) => para(
-            &[run(
-                t,
-                RunStyle {
-                    italic: true,
-                    ..RunStyle::default()
-                },
-            )],
-            &ParaStyle {
-                indent: 600,
-                after: 20,
-                ..ParaStyle::default()
-            },
+            &[run(t, RunStyle::ITALIC)],
+            &ParaStyle::default().indent(600).after(20),
         ),
         Line::Muted(t) => small(t, MUTED_INK),
         Line::Teacher(t) => small(t, TEACHER_INK),
@@ -1264,11 +1133,7 @@ pub fn combined_docx(title: &str, parts: &[Part<'_>]) -> anyhow::Result<Vec<u8>>
     let mut body = String::new();
     body.push_str(&para(
         &[run(title, RunStyle::default())],
-        &ParaStyle {
-            style: Some("Title"),
-            after: 200,
-            ..ParaStyle::default()
-        },
+        &ParaStyle::default().styled("Title").after(200),
     ));
     for (i, part) in parts.iter().enumerate() {
         if i > 0 {
@@ -1279,11 +1144,7 @@ pub fn combined_docx(title: &str, parts: &[Part<'_>]) -> anyhow::Result<Vec<u8>>
         };
         body.push_str(&para(
             &[run(heading, RunStyle::default())],
-            &ParaStyle {
-                style: Some("Heading1"),
-                keep_next: true,
-                ..ParaStyle::default()
-            },
+            &ParaStyle::default().styled("Heading1").keep_next(),
         ));
         match part {
             Part::Lines { lines, .. } => {
@@ -1397,9 +1258,21 @@ struct Fonts {
     bold: Face,
     italic: Face,
     cjk: Option<Face>,
+    /// Set by `pick` when a CJK character met no CJK font: the sheet cannot be printed.
+    missing_cjk: Cell<bool>,
 }
 
 impl Fonts {
+    fn new(cjk: Option<&'static [u8]>) -> anyhow::Result<Self> {
+        Ok(Self {
+            regular: Face::new(LIBERTINUS_REGULAR)?,
+            bold: Face::new(LIBERTINUS_BOLD)?,
+            italic: Face::new(LIBERTINUS_ITALIC)?,
+            cjk: cjk.map(Face::new).transpose()?,
+            missing_cjk: Cell::new(false),
+        })
+    }
+
     fn face(&self, w: Weight) -> &Face {
         match w {
             Weight::Regular => &self.regular,
@@ -1417,7 +1290,12 @@ impl Fonts {
         }
         match &self.cjk {
             Some(cjk) if cjk.has(c) => (3, cjk),
-            _ => (w as u8, latin),
+            _ => {
+                if self.cjk.is_none() && is_cjk(c) {
+                    self.missing_cjk.set(true);
+                }
+                (w as u8, latin)
+            }
         }
     }
 
@@ -2122,7 +2000,7 @@ fn pdf_item(l: &mut Layout<'_>, it: &SheetItem, teacher: bool) {
     }
     if let Some(h) = &it.hint {
         l.labelled(
-            "Hint: ",
+            label::HINT,
             h,
             Style {
                 weight: Weight::Italic,
@@ -2137,7 +2015,7 @@ fn pdf_item(l: &mut Layout<'_>, it: &SheetItem, teacher: bool) {
     }
     if let Some(f) = &it.frame {
         l.labelled(
-            "Sentence frame: ",
+            label::FRAME,
             f,
             Style {
                 size: 10.5,
@@ -2155,33 +2033,24 @@ fn pdf_item(l: &mut Layout<'_>, it: &SheetItem, teacher: bool) {
         AnswerSpace::Box => l.grid(indent, 1, 1, 96.0, &[]),
         AnswerSpace::Lines(n) => l.answer_lines(n, indent),
     }
-    if teacher {
-        let gold = Style {
-            color: GOLD,
-            indent,
-            size: 10.5,
-            before: 2.0,
-            after: 1.0,
-            ..body
+    let gold = Style {
+        color: GOLD,
+        indent,
+        size: 10.5,
+        before: 2.0,
+        after: 1.0,
+        ..body
+    };
+    for x in item_extras(it, teacher) {
+        let style = if x.italic {
+            Style {
+                weight: Weight::Italic,
+                ..gold
+            }
+        } else {
+            gold
         };
-        if let Some(a) = &it.answer {
-            let a = printed_answer(it.answer_format.as_deref(), a, &it.options);
-            l.labelled("Answer: ", &a, gold, Weight::Bold);
-        }
-        if let Some(sc) = &it.scoring {
-            l.labelled("Scoring: ", sc, gold, Weight::Bold);
-        }
-        if let Some(e) = &it.evidence {
-            l.labelled(
-                "Evidence: ",
-                &format!("“{e}”"),
-                Style {
-                    weight: Weight::Italic,
-                    ..gold
-                },
-                Weight::Bold,
-            );
-        }
+        l.labelled(x.label, &x.text, style, Weight::Bold);
     }
 }
 
@@ -2192,7 +2061,7 @@ fn pdf_words(l: &mut Layout<'_>, words: &[SheetWord], teacher: bool, body: Style
         return;
     }
     l.paragraph(
-        "Key Vocabulary",
+        label::KEY_VOCAB,
         Style {
             weight: Weight::Bold,
             before: 6.0,
@@ -2258,7 +2127,7 @@ fn layout_sheet(l: &mut Layout<'_>, sheet: &Sheet) {
     };
     if !sheet.objectives.is_empty() {
         l.ensure(60.0);
-        l.paragraph("Today I can …", heading_style);
+        l.paragraph(label::TODAY_I_CAN, heading_style);
         for (i, o) in sheet.objectives.iter().enumerate() {
             l.labelled(
                 &format!("{}. ", i + 1),
@@ -2303,13 +2172,8 @@ fn layout_sheet(l: &mut Layout<'_>, sheet: &Sheet) {
             l.paragraph(&b.steps_lead, Style { after: 1.0, ..body });
         }
         for (i, s) in b.steps.iter().enumerate() {
-            let text = if s.to_lowercase().starts_with("step") {
-                s.clone()
-            } else {
-                format!("Step {}: {s}", i + 1)
-            };
             l.paragraph(
-                &text,
+                &step_text(i, s),
                 Style {
                     color: MUTED,
                     size: 10.5,
@@ -2364,8 +2228,8 @@ fn layout_sheet(l: &mut Layout<'_>, sheet: &Sheet) {
                 );
             }
         }
-        if b.kind == BlockKind::ExitTicket && b.items.is_empty() {
-            l.answer_lines(2, 0.0);
+        if let Some(n) = block_answer_lines(b) {
+            l.answer_lines(n, 0.0);
         }
         for it in &b.items {
             pdf_item(l, it, teacher);
@@ -2396,7 +2260,7 @@ fn layout_sheet(l: &mut Layout<'_>, sheet: &Sheet) {
         }
         if let Some(n) = &b.teacher_notes {
             l.labelled(
-                "Teacher notes: ",
+                label::TEACHER_NOTES,
                 n,
                 Style {
                     color: GOLD,
@@ -2411,72 +2275,6 @@ fn layout_sheet(l: &mut Layout<'_>, sheet: &Sheet) {
     pdf_words(l, &sheet.end_words, teacher, body);
 }
 
-fn sheet_has_cjk(sheet: &Sheet) -> bool {
-    serde_json::to_string(sheet).map(|s| s.chars().any(is_cjk)).unwrap_or(false)
-        // the serialised form also holds the scaffold kinds (Chinese labels that are not printed)
-        && printed_text(sheet).chars().any(is_cjk)
-}
-
-fn printed_text(sheet: &Sheet) -> String {
-    let mut out = vec![sheet.title.clone(), meta_line(sheet)];
-    out.extend(sheet.tiering_note.iter().cloned());
-    out.extend(sheet.objectives.iter().cloned());
-    out.extend(
-        sheet
-            .end_words
-            .iter()
-            .flat_map(|v| [v.word.clone(), v.definition.clone()]),
-    );
-    for b in &sheet.blocks {
-        out.extend([
-            b.title.clone(),
-            b.instructions.clone(),
-            b.steps_lead.clone(),
-        ]);
-        out.extend(b.steps.iter().cloned());
-        out.extend(
-            b.vocabulary
-                .iter()
-                .flat_map(|v| [v.word.clone(), v.definition.clone()]),
-        );
-        out.extend(b.original_text.iter().cloned());
-        out.extend(b.supports.iter().map(|s| s.content.clone()));
-        out.extend(b.bloom_summary.iter().cloned());
-        for img in &b.images {
-            out.push(img.caption.clone());
-            out.push(placeholder_text(img));
-        }
-        for it in &b.items {
-            out.push(it.prompt.clone());
-            out.extend(bloom_tag(it));
-            out.extend(it.hint.iter().cloned());
-            out.extend(it.frame.iter().cloned());
-            if let Some(s) = &it.support {
-                out.extend(s.lines.iter().cloned());
-                out.extend(s.word_bank.iter().cloned());
-            }
-            out.extend(it.scoring.iter().cloned());
-            if let Some(o) = &it.organizer {
-                out.extend(o.texts().into_iter().map(str::to_string));
-            }
-            out.extend(it.options.iter().cloned());
-            out.extend(
-                it.table
-                    .iter()
-                    .flat_map(|t| t.columns.iter().chain(&t.row_labels).cloned()),
-            );
-            out.extend(it.answer.iter().cloned());
-            out.extend(it.evidence.iter().cloned());
-        }
-        out.extend(b.teacher_notes.iter().cloned());
-        for g in &b.glosses {
-            out.push(g.word.clone());
-            out.push(g.text());
-        }
-    }
-    out.join("\n")
-}
-
 pub fn pdf(sheet: &Sheet) -> Result<Vec<u8>, ExportError> {
     pdf_with_images(sheet, &ImageBank::new())
 }
@@ -2484,21 +2282,12 @@ pub fn pdf(sheet: &Sheet) -> Result<Vec<u8>, ExportError> {
 /// The PDF of a sheet with its pictures (a picture missing from `images`, or one that cannot be
 /// read, prints as a box).
 pub fn pdf_with_images(sheet: &Sheet, images: &ImageBank) -> Result<Vec<u8>, ExportError> {
-    let cjk = cjk_font_data();
-    if cjk.is_none() && sheet_has_cjk(sheet) {
-        return Err(ExportError::NoCjkFont);
-    }
-    let fonts = Fonts {
-        regular: Face::new(LIBERTINUS_REGULAR)?,
-        bold: Face::new(LIBERTINUS_BOLD)?,
-        italic: Face::new(LIBERTINUS_ITALIC)?,
-        cjk: match cjk {
-            Some(data) => Some(Face::new(data)?),
-            None => None,
-        },
-    };
+    let fonts = Fonts::new(cjk_font_data())?;
     let mut layout = Layout::new(&fonts, images);
     layout_sheet(&mut layout, sheet);
+    if fonts.missing_cjk.get() {
+        return Err(ExportError::NoCjkFont);
+    }
     let total = layout.pages.len();
     let footer = Style {
         size: 9.0,
@@ -2713,6 +2502,39 @@ mod tests {
     }
 
     #[test]
+    fn an_exit_ticket_without_questions_prints_two_answer_lines_in_docx_and_pdf() {
+        let ruled = |s: &Sheet| document(docx(s).unwrap()).matches("<w:pBdr>").count();
+        let drawn = |s: &Sheet| {
+            let fonts = Fonts::new(None).unwrap();
+            let bank = ImageBank::new();
+            let mut l = Layout::new(&fonts, &bank);
+            layout_sheet(&mut l, s);
+            l.pages
+                .iter()
+                .flatten()
+                .filter(|op| matches!(op, Op::Line { .. }))
+                .count()
+        };
+        let mut s = sheet(Audience::Student);
+        s.blocks[0].items.clear();
+        // The name line has the only rule.
+        let (docx_before, pdf_before) = (ruled(&s), drawn(&s));
+        assert_eq!(docx_before, 1);
+        s.blocks[0].kind = BlockKind::ExitTicket;
+        assert_eq!(ruled(&s), docx_before + 2);
+        assert_eq!(drawn(&s), pdf_before + 2);
+        // With a question, the question holds its own lines.
+        let mut with_item = sheet(Audience::Student);
+        with_item.blocks[0].kind = BlockKind::ExitTicket;
+        with_item.blocks[0].items.truncate(1);
+        with_item.blocks[0].items[0].lines = 0;
+        with_item.blocks[0].items[0].answer_format = Some("簡答題".into());
+        with_item.blocks[0].items[0].table = None;
+        assert_eq!(ruled(&with_item), 1);
+        assert_eq!(drawn(&with_item), pdf_before);
+    }
+
+    #[test]
     fn a_table_prints_its_headings_over_empty_rows() {
         let xml = document(docx(&sheet(Audience::Student)).unwrap());
         // Question 3 names its columns: one heading row in bold, then three empty rows.
@@ -2858,8 +2680,8 @@ mod tests {
         // PDF: the student version has no Chinese, so no CJK font is needed for it.
         let pdf_bytes = pdf(&sheet(Level::Basic, Audience::Student)).unwrap();
         assert!(pdf_bytes.starts_with(b"%PDF-"));
-        assert!(sheet_has_cjk(&sheet(Level::Standard, Audience::Teacher)));
-        assert!(!sheet_has_cjk(&sheet(Level::Basic, Audience::Student)));
+        assert!(needs_cjk(&sheet(Level::Standard, Audience::Teacher)));
+        assert!(!needs_cjk(&sheet(Level::Basic, Audience::Student)));
     }
 
     #[test]
@@ -2891,7 +2713,7 @@ mod tests {
             let label = xml.find("Sentence frame: ").unwrap();
             assert!(at < label, "the frame is under the question");
             assert!(xml.contains("My answer is ___ because ___."));
-            assert!(printed_text(&sheet).contains(frame));
+            assert!(pdf_texts(&sheet).iter().any(|t| t.3.contains(frame)));
             assert!(pdf(&sheet).unwrap().starts_with(b"%PDF-"));
         }
     }
@@ -3014,8 +2836,7 @@ mod tests {
         );
         assert!(xml.contains("(v.) 拋棄 — to leave and not come back"));
         // The PDF prints the same entries: they are part of what needs the CJK font.
-        assert!(printed_text(&s).contains("abandon\n(v.) 拋棄 — to leave and not come back"));
-        assert!(sheet_has_cjk(&s));
+        assert!(needs_cjk(&s));
         if pdf_supports_cjk() {
             assert!(pdf(&s).unwrap().starts_with(b"%PDF-"));
         } else {
@@ -3095,12 +2916,7 @@ mod tests {
 
     #[test]
     fn wrapping_keeps_every_word_and_breaks_chinese() {
-        let fonts = Fonts {
-            regular: Face::new(LIBERTINUS_REGULAR).unwrap(),
-            bold: Face::new(LIBERTINUS_BOLD).unwrap(),
-            italic: Face::new(LIBERTINUS_ITALIC).unwrap(),
-            cjk: None,
-        };
+        let fonts = Fonts::new(None).unwrap();
         let bank = ImageBank::new();
         let l = Layout::new(&fonts, &bank);
         let text = "one two three four five six seven eight nine ten eleven twelve";
@@ -3300,12 +3116,7 @@ mod tests {
 
     /// Every drawn piece of text of the PDF layout: (page, x, y, text).
     fn pdf_texts(sheet: &Sheet) -> Vec<(usize, f32, f32, String)> {
-        let fonts = Fonts {
-            regular: Face::new(LIBERTINUS_REGULAR).unwrap(),
-            bold: Face::new(LIBERTINUS_BOLD).unwrap(),
-            italic: Face::new(LIBERTINUS_ITALIC).unwrap(),
-            cjk: cjk_font_data().map(|d| Face::new(d).unwrap()),
-        };
+        let fonts = Fonts::new(cjk_font_data()).unwrap();
         let bank = ImageBank::new();
         let mut layout = Layout::new(&fonts, &bank);
         layout_sheet(&mut layout, sheet);
@@ -3318,6 +3129,49 @@ mod tests {
             }
         }
         out
+    }
+
+    /// Whether laying `sheet` out without a CJK font meets a Chinese character.
+    fn needs_cjk(sheet: &Sheet) -> bool {
+        let fonts = Fonts::new(None).unwrap();
+        let bank = ImageBank::new();
+        layout_sheet(&mut Layout::new(&fonts, &bank), sheet);
+        fonts.missing_cjk.get()
+    }
+
+    #[test]
+    fn every_printed_field_with_chinese_needs_the_cjk_font() {
+        type Edit = fn(&mut Sheet);
+        let edits: [(&str, Edit); 5] = [
+            ("support box title", |s| {
+                s.blocks[0].supports[0].heading = "句型".into()
+            }),
+            ("part of speech", |s| {
+                s.blocks[0].vocabulary[0].pos = "名".into()
+            }),
+            ("block letter", |s| s.blocks[0].label = "甲".into()),
+            ("support box text", |s| {
+                s.blocks[0].supports[0].content = "因為___".into()
+            }),
+            ("end word", |s| {
+                s.end_words.push(SheetWord {
+                    word: "w".into(),
+                    level: None,
+                    pos: "名".into(),
+                    definition: "d".into(),
+                    task_word: false,
+                })
+            }),
+        ];
+        assert!(!needs_cjk(&sheet(Audience::Student)));
+        for (name, edit) in edits {
+            let mut s = sheet(Audience::Student);
+            edit(&mut s);
+            assert!(needs_cjk(&s), "{name}");
+            if !pdf_supports_cjk() {
+                assert!(matches!(pdf(&s), Err(ExportError::NoCjkFont)), "{name}");
+            }
+        }
     }
 
     #[test]
@@ -3366,7 +3220,7 @@ mod tests {
         assert!(!xml.contains("to look at how things are the same"));
         // "trust" has no Chinese meaning yet: its English one stays
         assert!(xml.contains("to believe someone is honest"));
-        assert!(printed_text(&s).contains("雨傘"));
+        assert!(needs_cjk(&s));
         if pdf_supports_cjk() {
             assert!(pdf(&s).unwrap().starts_with(b"%PDF-"));
         } else {

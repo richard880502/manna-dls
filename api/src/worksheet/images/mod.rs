@@ -34,7 +34,7 @@ use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sqlx::PgPool;
+use sqlx::{PgExecutor, PgPool};
 
 pub use client::{ImageConfig, ImageProviderKind, Images};
 
@@ -583,7 +583,14 @@ async fn slot_state(
     Ok(row.map(SlotState::from))
 }
 
-async fn regenerations_used(db: &PgPool, worksheet_id: i64) -> sqlx::Result<i64> {
+/// The slot's picture row after a write; a missing one is a bug, not a teacher mistake.
+async fn slot_state_after(db: &PgPool, worksheet_id: i64, slot_id: &str) -> AppResult<SlotState> {
+    slot_state(db, worksheet_id, slot_id)
+        .await?
+        .ok_or_else(|| AppError::Internal(anyhow::anyhow!("picture row vanished")))
+}
+
+async fn regenerations_used(db: impl PgExecutor<'_>, worksheet_id: i64) -> sqlx::Result<i64> {
     sqlx::query_scalar(
         "SELECT COUNT(*) FROM worksheet_images WHERE worksheet_id = $1 AND regeneration",
     )
@@ -805,12 +812,7 @@ pub async fn regenerate(
     if busy {
         return Err(AppError::Conflict(MSG_BUSY.into()));
     }
-    let used: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM worksheet_images WHERE worksheet_id = $1 AND regeneration",
-    )
-    .bind(ws.id)
-    .fetch_one(&mut *tx)
-    .await?;
+    let used = regenerations_used(&mut *tx, ws.id).await?;
     if used >= max {
         return Err(AppError::Conflict(format!(
             "這份學習單的圖已經重畫 {max} 次，到上限了；可以上傳自己的圖。"
@@ -841,9 +843,7 @@ pub async fn regenerate(
     .await?;
     tx.commit().await?;
     // Read the answer before the job starts: a fast job could otherwise finish first.
-    let answer = slot_state(&state.db, ws.id, slot_id)
-        .await?
-        .ok_or_else(|| AppError::Internal(anyhow::anyhow!("picture row vanished")))?;
+    let answer = slot_state_after(&state.db, ws.id, slot_id).await?;
     job::spawn(state, id, run);
     Ok(answer)
 }
@@ -916,9 +916,7 @@ pub async fn replace_with_upload(
     )
     .await?;
     tx.commit().await?;
-    slot_state(&state.db, ws.id, slot_id)
-        .await?
-        .ok_or_else(|| AppError::Internal(anyhow::anyhow!("picture row vanished")))
+    slot_state_after(&state.db, ws.id, slot_id).await
 }
 
 /// 「拿掉」: the slot keeps its place in the block but prints nothing; 重畫 or an upload brings
@@ -947,9 +945,7 @@ pub async fn remove(state: &AppState, ws: &Worksheet, slot_id: &str) -> AppResul
     )
     .await?;
     tx.commit().await?;
-    slot_state(&state.db, ws.id, slot_id)
-        .await?
-        .ok_or_else(|| AppError::Internal(anyhow::anyhow!("picture row vanished")))
+    slot_state_after(&state.db, ws.id, slot_id).await
 }
 
 /// A stored picture of the worksheet: its storage key and SHA-256 (the ETag).

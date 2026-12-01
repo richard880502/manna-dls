@@ -1,7 +1,6 @@
 //! Phase 2.6 (docs/API.md「備課對話」): sessions and their turns with the fake provider: each
-//! kind polled to `done`, the needs-rules, the 409s, owner isolation, the bottom bar's revise
-//! (one version, block history, undo), a revision that fails its checks
-//! (`FAKE_PREP_BAD_REVISE`), PATCH, restart recovery and the hard delete that keeps worksheets.
+//! kind polled to `done`, the needs-rules, the 409s, owner isolation, PATCH, restart recovery
+//! and the hard delete that keeps worksheets. The conversation itself is in `prep_chat.rs`.
 
 #[macro_use]
 mod common;
@@ -213,7 +212,7 @@ async fn an_assessment_has_its_own_title_and_settings() {
 
 #[tokio::test]
 async fn a_long_material_is_not_refused_and_nothing_is_dropped() {
-    let app = test_app!(common::legacy_turns);
+    let app = test_app!();
     let t = app.teacher("T-PREP-3", "general").await;
     // More paragraphs than one lesson: no 40-paragraph refusal any more.
     let long: Vec<String> = (1..=45)
@@ -240,15 +239,17 @@ async fn a_long_material_is_not_refused_and_nothing_is_dropped() {
     let (s, ws) = app.get(&format!("/api/worksheets/{ws_id}"), Some(&t)).await;
     assert_eq!(s, StatusCode::OK, "{ws}");
     assert_eq!(ws["material"]["paragraphs"].as_array().unwrap().len(), 45);
-    // An ask with the whole material shows every paragraph to the model.
+    // A chat message with the whole material is accepted and answered.
     let (s, v) = post_turn(
         &app,
         &t,
         sid(&session),
-        json!({ "kind": "ask", "request": "What is this about?" }),
+        json!({ "kind": "chat", "request": "What is this about?" }),
     )
     .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let done = app.wait_session(&t, sid(&session)).await;
+    assert_eq!(last(&done)["status"], "done", "{}", last(&done));
 }
 
 #[tokio::test]
@@ -795,77 +796,7 @@ async fn resources_list_curriculum_and_own_materials_without_a_model() {
     assert_eq!(done["next"], json!([]));
 }
 
-// ---------------------------------------------------------------- ask
-
-#[tokio::test]
-async fn a_question_gets_a_plain_answer_with_the_conversation_so_far() {
-    let app = test_app!(common::legacy_turns);
-    let t = app.teacher("T-PREP-7", "general").await;
-    let session = create(
-        &app,
-        &t,
-        json!({ "kind": "ask", "request": "幫我想三個這一課的暖身活動，要很有趣，最好可以讓學生動起來的那種，而且不需要太多準備時間" }),
-    )
-    .await;
-    let id = sid(&session);
-    assert_eq!(
-        session["title"],
-        "幫我想三個這一課的暖身活動，要很有趣，最好可以讓學生動起來的那種，而且不需要太多準備時間"
-            .chars()
-            .take(40)
-            .collect::<String>()
-            + "…"
-    );
-    let done = app.wait_session(&t, id).await;
-    let turn = last(&done);
-    assert_eq!(turn["status"], "done", "{turn}");
-    let answer = turn["result"]["answer"].as_str().unwrap();
-    assert!(!answer.contains("**") && !answer.contains('#'), "{answer}");
-    assert!(answer.contains("參考了 0 則先前的對話"), "{answer}");
-    assert!(!answer.contains("參考了你的教材"));
-    assert_eq!(
-        turn["result"]["follow_ups"],
-        json!(["幫我做一張學習單", "再給我三個暖身活動"])
-    );
-    assert!(turn["interaction_id"].is_i64());
-    assert_eq!(done["next"], json!([]), "no material, no topic");
-
-    // The bottom bar without a worksheet asks again; the earlier turn is in the context.
-    let (s, v) = post_turn(
-        &app,
-        &t,
-        id,
-        json!({ "kind": "ask", "request": "再多一個" }),
-    )
-    .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    assert_eq!(last(&v)["kind"], "ask");
-    let done = app.wait_session(&t, id).await;
-    let answer = last(&done)["result"]["answer"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    assert!(answer.contains("參考了 1 則先前的對話"), "{answer}");
-    let rows = interactions(&app, "prep_ask").await;
-    assert_eq!(rows.len(), 2);
-    assert!(rows[1].2["inputs"]["question"] == "再多一個");
-
-    // With material, and an unusable output.
-    let with = create(
-        &app,
-        &t,
-        json!({ "kind": "ask", "request": "這課的主旨是什麼？ FAKE_BLOCK",
-                "material": { "title": "U", "text": passage("") } }),
-    )
-    .await;
-    let turn = last(&app.wait_session(&t, sid(&with)).await);
-    assert_eq!(turn["status"], "failed", "{turn}");
-    let rows = interactions(&app, "prep_ask").await;
-    assert_eq!(rows.len(), 4, "tried twice");
-    assert!(!rows[3].2.to_string().contains("umbrella stand outside"));
-}
-
-// ---------------------------------------------------------------- revise
+// ---------------------------------------------------------------- a finished worksheet session
 
 async fn worksheet_session(app: &common::TestApp, t: &str) -> (i64, i64, Value) {
     let session = pasted(app, t, "worksheet", "").await;
@@ -876,288 +807,7 @@ async fn worksheet_session(app: &common::TestApp, t: &str) -> (i64, i64, Value) 
     (id, ws_id, done)
 }
 
-#[tokio::test]
-async fn the_bottom_bar_revises_the_worksheet_in_one_version() {
-    let app = test_app!(common::legacy_turns);
-    let t = app.teacher("T-PREP-8", "general").await;
-    let (id, ws_id, _) = worksheet_session(&app, &t).await;
-    let (_, before) = app.get(&format!("/api/worksheets/{ws_id}"), Some(&t)).await;
-    let versions_before = before["versions_count"].as_i64().unwrap();
-    let target = before["content"]["blocks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|b| !b["items"].as_array().unwrap().is_empty())
-        .unwrap()
-        .clone();
-    let block_id = target["id"].as_str().unwrap();
-
-    let (s, v) = post_turn(
-        &app,
-        &t,
-        id,
-        json!({ "kind": "revise", "request": "第一題改難一點" }),
-    )
-    .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    assert_eq!(last(&v)["kind"], "revise");
-    assert_eq!(last(&v)["request"], "第一題改難一點");
-    let done = app.wait_session(&t, id).await;
-    let turn_v = last(&done);
-    assert_eq!(turn_v["status"], "done", "{turn_v}");
-    let result = &turn_v["result"];
-    assert_eq!(result["changed_block_ids"], json!([block_id]));
-    assert_eq!(result["version_no"], versions_before + 1);
-    assert!(
-        result["reply"].as_str().unwrap().contains("已修改"),
-        "{result}"
-    );
-
-    let (_, after) = app.get(&format!("/api/worksheets/{ws_id}"), Some(&t)).await;
-    assert_eq!(after["versions_count"], versions_before + 1);
-    let (_, versions) = app
-        .get(&format!("/api/worksheets/{ws_id}/versions"), Some(&t))
-        .await;
-    assert_eq!(versions[0]["cause"], "revise");
-    let block = after["content"]["blocks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|b| b["id"] == block_id)
-        .unwrap()
-        .clone();
-    let first = block["items"][0].clone();
-    assert!(first["prompt"].as_str().unwrap().ends_with(" (revised)"));
-    assert_eq!(first["origin"], "ai");
-    assert_eq!(first["levels"], after["content"]["levels"]);
-    assert_eq!(
-        block["scaffolds"], target["scaffolds"],
-        "scaffolds are kept"
-    );
-    assert_eq!(block["vocabulary"], target["vocabulary"]);
-    assert_eq!(after["undoable"], json!([block_id]));
-    assert_eq!(
-        turn_v["worksheet"],
-        Value::Null,
-        "a revise turn has no worksheet of its own"
-    );
-
-    // The per-block undo brings the block back.
-    let (s, undone) = app
-        .post(
-            &format!("/api/worksheets/{ws_id}/blocks/{block_id}/undo"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{undone}");
-    let restored = undone["content"]["blocks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|b| b["id"] == block_id)
-        .unwrap()
-        .clone();
-    assert_eq!(restored, target);
-
-    let rows = interactions(&app, "prep_revise").await;
-    assert_eq!(rows.len(), 1);
-    assert!(!rows[0].2.to_string().contains("umbrella stand outside"));
-}
-
-#[tokio::test]
-async fn a_revision_that_fails_its_checks_changes_nothing() {
-    let app = test_app!(common::legacy_turns);
-    let t = app.teacher("T-PREP-9", "general").await;
-    let (id, ws_id, _) = worksheet_session(&app, &t).await;
-    let (_, before) = app.get(&format!("/api/worksheets/{ws_id}"), Some(&t)).await;
-    let (s, v) = post_turn(
-        &app,
-        &t,
-        id,
-        json!({ "kind": "revise", "request": "改成連連看 FAKE_PREP_BAD_REVISE" }),
-    )
-    .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = app.wait_session(&t, id).await;
-    let turn_v = last(&done);
-    assert_eq!(turn_v["status"], "done", "{turn_v}");
-    let result = &turn_v["result"];
-    assert_eq!(result["changed_block_ids"], json!([]));
-    assert_eq!(result["version_no"], Value::Null);
-    let reply = result["reply"].as_str().unwrap();
-    assert!(reply.contains("沒有改成"), "{reply}");
-    assert!(reply.contains("區"), "{reply}");
-    let (_, after) = app.get(&format!("/api/worksheets/{ws_id}"), Some(&t)).await;
-    assert_eq!(after["versions_count"], before["versions_count"]);
-    assert_eq!(after["content"], before["content"]);
-    assert_eq!(after["undoable"], json!([]));
-    // Tried twice; the retry listed the problem.
-    let rows = interactions(&app, "prep_revise").await;
-    assert_eq!(rows.len(), 2);
-    assert!(rows[1].2["prompt"]["user"]
-        .as_str()
-        .unwrap()
-        .contains("第二次請求"));
-}
-
-// ---------------------------------------------------------------- apply a discussion
-
-async fn first_block_with_items(app: &common::TestApp, t: &str, ws_id: i64) -> Value {
-    let (_, ws) = app.get(&format!("/api/worksheets/{ws_id}"), Some(t)).await;
-    ws["content"]["blocks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|b| !b["items"].as_array().unwrap().is_empty())
-        .unwrap()
-        .clone()
-}
-
-#[tokio::test]
-async fn a_revision_sees_the_conversation_as_far_as_an_ask_does() {
-    let app = test_app!(common::legacy_turns);
-    let t = app.teacher("T-PREP-RC", "general").await;
-    let (id, ws_id, _) = worksheet_session(&app, &t).await;
-    let (s, v) = post_turn(
-        &app,
-        &t,
-        id,
-        json!({ "kind": "ask", "request": "比較兩種詮釋 DISCUSSED-SENTINEL" }),
-    )
-    .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = app.wait_session(&t, id).await;
-    assert_eq!(last(&done)["status"], "done");
-
-    // 改學習單 refers to what was just discussed: the model got the earlier answer.
-    let (s, v) = post_turn(
-        &app,
-        &t,
-        id,
-        json!({ "kind": "revise", "request": "把剛才討論的放進來 FAKE_PREP_REVISE_RECENT" }),
-    )
-    .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = app.wait_session(&t, id).await;
-    let turn = last(&done);
-    assert_eq!(turn["status"], "done", "{turn}");
-    let reply = turn["result"]["reply"].as_str().unwrap();
-    // The worksheet turn and the ask turn; the ask's answer is the line of its result.
-    assert!(reply.starts_with("參考了 2 則先前的對話"), "{reply}");
-    assert!(reply.contains("參考了 1 則先前的對話"), "{reply}");
-    // The conversation is redacted in the snapshot, as the ask path does.
-    let rows = interactions(&app, "prep_revise").await;
-    let snapshot = rows.last().unwrap().2.to_string();
-    assert!(!snapshot.contains("DISCUSSED-SENTINEL"), "{snapshot}");
-    assert!(!snapshot.contains("參考了 1 則先前的對話"), "{snapshot}");
-    assert!(snapshot.contains("先前的對話"), "{snapshot}");
-
-    // Never more than the last three turns, the same as an ask.
-    for q in ["再問一個", "再問兩個", "再問三個"] {
-        let (s, v) = post_turn(&app, &t, id, json!({ "kind": "ask", "request": q })).await;
-        assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-        app.wait_session(&t, id).await;
-    }
-    let (s, _) = post_turn(
-        &app,
-        &t,
-        id,
-        json!({ "kind": "revise", "request": "再改一次 FAKE_PREP_REVISE_RECENT" }),
-    )
-    .await;
-    assert_eq!(s, StatusCode::ACCEPTED);
-    let done = app.wait_session(&t, id).await;
-    let reply = last(&done)["result"]["reply"].as_str().unwrap().to_string();
-    assert!(reply.starts_with("參考了 3 則先前的對話"), "{reply}");
-    let _ = ws_id;
-}
-
-#[tokio::test]
-async fn a_revision_can_place_a_table_organiser_with_headings_and_row_labels() {
-    let app = test_app!(common::legacy_turns);
-    let t = app.teacher("T-PREP-RT", "general").await;
-    let (id, ws_id, _) = worksheet_session(&app, &t).await;
-    let before = first_block_with_items(&app, &t, ws_id).await;
-    let block_id = before["id"].as_str().unwrap().to_string();
-
-    let (s, v) = post_turn(
-        &app,
-        &t,
-        id,
-        json!({ "kind": "revise", "request": "放進比較表 FAKE_PREP_REVISE_TABLE" }),
-    )
-    .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = app.wait_session(&t, id).await;
-    let turn = last(&done);
-    assert_eq!(turn["status"], "done", "{turn}");
-    assert_eq!(turn["result"]["changed_block_ids"], json!([block_id]));
-    let block = first_block_with_items(&app, &t, ws_id).await;
-    let item = &block["items"][0];
-    assert_eq!(item["answer_format"], "表格整理");
-    assert_eq!(
-        item["table"]["columns"],
-        json!(["Reading One", "Reading Two"])
-    );
-    assert_eq!(
-        item["table"]["row_labels"],
-        json!(["Claim", "Supporting detail"])
-    );
-    assert_eq!(item["table"]["rows"], 2);
-}
-
-#[tokio::test]
-async fn a_revised_table_is_checked_like_a_generated_one() {
-    let app = test_app!(common::legacy_turns);
-    let t = app.teacher("T-PREP-RV", "general").await;
-    let (id, ws_id, _) = worksheet_session(&app, &t).await;
-    let before = first_block_with_items(&app, &t, ws_id).await;
-
-    // 「Column 1」 headings over a question that names its columns: repaired, no second call.
-    let (s, _) = post_turn(
-        &app,
-        &t,
-        id,
-        json!({ "kind": "revise", "request": "放進比較表 FAKE_PREP_REVISE_TABLE_FIX" }),
-    )
-    .await;
-    assert_eq!(s, StatusCode::ACCEPTED);
-    let done = app.wait_session(&t, id).await;
-    assert_eq!(last(&done)["status"], "done", "{}", last(&done));
-    assert_eq!(interactions(&app, "prep_revise").await.len(), 1);
-    let block = first_block_with_items(&app, &t, ws_id).await;
-    assert_eq!(
-        block["items"][0]["table"]["columns"],
-        json!(["Reading One", "Reading Two"])
-    );
-
-    // Placeholder headings, no labels, nothing in the question to repair them from: refused.
-    let (id2, ws2, _) = worksheet_session(&app, &t).await;
-    let (_, unchanged) = app.get(&format!("/api/worksheets/{ws2}"), Some(&t)).await;
-    let (s, _) = post_turn(
-        &app,
-        &t,
-        id2,
-        json!({ "kind": "revise", "request": "放進比較表 FAKE_PREP_REVISE_TABLE_BAD" }),
-    )
-    .await;
-    assert_eq!(s, StatusCode::ACCEPTED);
-    let done = app.wait_session(&t, id2).await;
-    let result = &last(&done)["result"];
-    assert_eq!(result["changed_block_ids"], json!([]), "{result}");
-    assert!(result["reply"].as_str().unwrap().contains("沒有改成"));
-    let (_, after) = app.get(&format!("/api/worksheets/{ws2}"), Some(&t)).await;
-    assert_eq!(after["content"], unchanged["content"]);
-    let _ = before;
-    // The retry told the model what was wrong with the table.
-    let rows = interactions(&app, "prep_revise").await;
-    assert_eq!(rows.len(), 3, "one for the repair test, two here");
-    assert!(rows[2].2["prompt"]["user"]
-        .as_str()
-        .unwrap()
-        .contains("第二次請求"));
-}
+// ---------------------------------------------------------------- prompts
 
 #[tokio::test]
 async fn the_revise_prompt_gets_the_conversation_and_the_table_rules() {
@@ -1178,7 +828,7 @@ async fn the_revise_prompt_gets_the_conversation_and_the_table_rules() {
 
 #[tokio::test]
 async fn needs_rules_are_enforced() {
-    let app = test_app!(common::legacy_turns);
+    let app = test_app!();
     let t = app.teacher("T-PREP-10", "general").await;
     let bad = |body: Value| {
         let app = &app;
@@ -1196,12 +846,14 @@ async fn needs_rules_are_enforced() {
     assert!(bad(json!({ "kind": "resources" }))
         .await
         .contains("教材或主題"));
-    assert!(bad(json!({ "kind": "ask", "request": "  " }))
+    assert!(bad(json!({ "kind": "chat", "request": "  " }))
         .await
         .contains("問題"));
-    assert!(bad(json!({ "kind": "revise", "request": "x" }))
-        .await
-        .contains("修改"));
+    // `ask` and `revise` are not made any more, whatever else the request says.
+    for kind in ["ask", "revise"] {
+        let m = bad(json!({ "kind": kind, "request": "x" })).await;
+        assert!(m.contains("kind = chat"), "{kind}: {m}");
+    }
     assert!(bad(json!({ "kind": "bogus", "request": "x" }))
         .await
         .contains("kind"));
@@ -1209,7 +861,7 @@ async fn needs_rules_are_enforced() {
         let m = bad(json!({ "kind": kind, "topic": "trust" })).await;
         assert!(m.contains("需要教材"), "{kind}: {m}");
     }
-    assert!(bad(json!({ "kind": "ask", "request": "x".repeat(2001) }))
+    assert!(bad(json!({ "kind": "chat", "request": "x".repeat(2001) }))
         .await
         .contains("2000"));
     assert!(
@@ -1254,20 +906,16 @@ async fn needs_rules_are_enforced() {
         let (s, v) = turn_req(&app, &t, id, kind).await;
         assert_eq!(s, StatusCode::BAD_REQUEST, "{kind} {v}");
     }
-    let (s, v) = post_turn(&app, &t, id, json!({ "kind": "ask" })).await;
+    let (s, v) = post_turn(&app, &t, id, json!({ "kind": "chat" })).await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
-    let (s, v) = post_turn(
-        &app,
-        &t,
-        id,
-        json!({ "kind": "revise", "request": "改短一點" }),
-    )
-    .await;
-    assert_eq!(s, StatusCode::CONFLICT, "no worksheet: {v}");
-    assert!(v["error"]["message"]
-        .as_str()
-        .unwrap()
-        .contains("還沒有學習單"));
+    for kind in ["ask", "revise"] {
+        let (s, v) = post_turn(&app, &t, id, json!({ "kind": kind, "request": "改短一點" })).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{kind}: {v}");
+        assert!(v["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("kind = chat"));
+    }
     // A chip again: the request is the chip's label.
     let (s, v) = turn_req(&app, &t, id, "resources").await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
@@ -1276,21 +924,18 @@ async fn needs_rules_are_enforced() {
 
 #[tokio::test]
 async fn one_turn_runs_at_a_time() {
-    let app = test_app!(common::legacy_turns);
+    // A chat call does not read FAKE_SLOW: every fake call waits instead, so the first turn is
+    // surely still running when the second one is asked for.
+    let app = test_app!(|c: &mut manna_api::config::Config| c.fake_latency_ms = 1500);
     let t = app.teacher("T-PREP-11", "general").await;
-    let session = create(
-        &app,
-        &t,
-        json!({ "kind": "ask", "request": "慢一點 FAKE_SLOW" }),
-    )
-    .await;
+    let session = create(&app, &t, json!({ "kind": "chat", "request": "慢一點" })).await;
     let id = sid(&session);
     assert_eq!(session["running"], true);
     let (s, v) = post_turn(
         &app,
         &t,
         id,
-        json!({ "kind": "ask", "request": "還有呢？" }),
+        json!({ "kind": "chat", "request": "還有呢？" }),
     )
     .await;
     assert_eq!(s, StatusCode::CONFLICT, "{v}");
@@ -1298,17 +943,17 @@ async fn one_turn_runs_at_a_time() {
     let done = app.wait_session(&t, id).await;
     assert_eq!(done["turns"].as_array().unwrap().len(), 1);
 
-    // A worksheet still generating cannot be revised.
+    // A worksheet still generating keeps its session busy too.
     let slow = pasted(&app, &t, "worksheet", "FAKE_SLOW").await;
     let (s, v) = post_turn(
         &app,
         &t,
         sid(&slow),
-        json!({ "kind": "revise", "request": "改短一點" }),
+        json!({ "kind": "chat", "request": "改短一點" }),
     )
     .await;
     assert_eq!(s, StatusCode::CONFLICT, "{v}");
-    assert!(v["error"]["message"].as_str().unwrap().contains("正在產生"));
+    assert!(v["error"]["message"].as_str().unwrap().contains("還在處理"));
 }
 
 #[tokio::test]
@@ -1449,7 +1094,7 @@ async fn patch_changes_the_context_and_the_list_is_newest_first() {
 
 #[tokio::test]
 async fn deleting_a_session_hides_it_with_its_worksheets() {
-    let app = test_app!(common::legacy_turns);
+    let app = test_app!();
     let t = app.teacher("T-PREP-16", "general").await;
     let (id, ws_id, _) = worksheet_session(&app, &t).await;
     // A worksheet made elsewhere stays.
@@ -1488,7 +1133,7 @@ async fn deleting_a_session_hides_it_with_its_worksheets() {
         &app,
         &t,
         id,
-        json!({ "kind": "revise", "request": "再改一次" }),
+        json!({ "kind": "chat", "request": "再改一次" }),
     )
     .await;
     assert_eq!(s, StatusCode::NOT_FOUND);

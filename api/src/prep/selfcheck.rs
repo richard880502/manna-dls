@@ -38,10 +38,10 @@ use crate::application::generation::{call, nothing, prep_snapshot, Call, CallFai
 use crate::error::{AppError, AppResult};
 use crate::queue::handlers::REF_SIOP_CHECK;
 use crate::text::clip_chars;
-use crate::worksheet::assemble::letter;
+use crate::worksheet::assemble::{letter, option_label};
 use crate::worksheet::store as ws_store;
 use crate::worksheet::{
-    info_function_label, Block, BlockKind, Content, Level, Settings, EXIT_PURPOSES,
+    exit_kind_label, info_function_label, Block, BlockKind, Content, Level, Settings,
 };
 use crate::AppState;
 
@@ -663,9 +663,7 @@ fn block_text(no: usize, b: &Block, several: bool, out: &mut Vec<String>) {
             tags.push(format!("版本：{}", levels_text(&it.levels)));
         }
         if let Some(p) = it.purpose {
-            if let Some((_, label)) = EXIT_PURPOSES.iter().find(|(k, _)| *k == p) {
-                tags.push(label.to_string());
-            }
+            tags.push(exit_kind_label(p).to_string());
         }
         let tags = if tags.is_empty() {
             String::new()
@@ -681,7 +679,7 @@ fn block_text(no: usize, b: &Block, several: bool, out: &mut Vec<String>) {
                 .options
                 .iter()
                 .enumerate()
-                .map(|(i, o)| format!("({}) {}", letter(i), clip_chars(o.trim(), 100)))
+                .map(|(i, o)| format!("{} {}", option_label(i), clip_chars(o.trim(), 100)))
                 .collect();
             push_line(out, 2, "選項：", &options.join(" "));
         }
@@ -1154,7 +1152,7 @@ async fn page_of(
             text
         });
         judged = Some((ws.id, v.version_no));
-        passage = Some(ws.material.numbered());
+        passage = Some(ws.material.marked());
         has_template = ws.template_id.is_some();
     }
     match turn.kind.as_str() {
@@ -1511,6 +1509,70 @@ mod tests {
         let text = render_plan(&old);
         assert!(text.contains("  目標1：學生能說出主旨"), "{text}");
         assert!(!text.contains("背景連結"));
+    }
+
+    /// `render_plan` (the self-check's text) and `kit::plan_lines` (the DOCX) each draw a plan on
+    /// their own, so a new text field has to be added to both: every text of a filled plan must
+    /// show in each.
+    #[test]
+    fn every_text_of_a_plan_is_drawn_by_both_renderings() {
+        fn texts(v: &Value, out: &mut Vec<String>) {
+            match v {
+                Value::String(s) if s.starts_with("zz-") => out.push(s.clone()),
+                Value::Array(a) => a.iter().for_each(|x| texts(x, out)),
+                Value::Object(o) => o.values().for_each(|x| texts(x, out)),
+                _ => {}
+            }
+        }
+        let step = |phase: &str, n: &str| {
+            json!({
+                "phase": phase, "title": format!("zz-title-{n}"), "minutes": 5,
+                "idea": format!("zz-idea-{n}"),
+                "options": [{ "title": format!("zz-opt-title-{n}"),
+                              "idea": format!("zz-opt-idea-{n}"),
+                              "script": [format!("zz-opt-script-{n}")], "minutes": 5 }],
+                "script": [format!("zz-script-{n}")], "stuck_tip": format!("zz-stuck-{n}"),
+                "bloom": ["understand"], "grouping": "兩人一組",
+                "roles": [{ "role": format!("zz-role-{n}"), "task": format!("zz-task-{n}") }],
+                "monitoring": format!("zz-monitor-{n}"), "skills": ["聽", "說"],
+                "scaffolding": format!("zz-scaffold-{n}"),
+            })
+        };
+        let plan: ActivityPlan = serde_json::from_value(json!({
+            "title": "zz-title",
+            "goals": [
+                { "kind": "content", "zh": "zz-goal-zh-c", "en": "zz-goal-en-c",
+                  "curriculum_codes": [] },
+                { "kind": "language", "zh": "zz-goal-zh-l", "en": "zz-goal-en-l",
+                  "curriculum_codes": [], "category": "strategy", "supports": 1,
+                  "relation": "zz-relation", "from_teacher": true },
+            ],
+            "key_vocabulary": [{ "word": "zz-word", "zh": "zz-word-zh" }],
+            "materials": ["zz-material"],
+            "higher_order_questions": [{ "question": "zz-question", "bloom": "evaluate" }],
+            "background": "zz-background",
+            "steps": [step(PHASE_WARMUP, "1"), step(PHASE_DEVELOP, "2")],
+            "review": "zz-review", "assessment": "zz-assessment",
+            "curriculum": [{ "code": "zz-code", "text": "zz-code-text" }],
+        }))
+        .unwrap();
+        let mut expected = Vec::new();
+        texts(&serde_json::to_value(&plan).unwrap(), &mut expected);
+        assert!(
+            expected.len() > 30,
+            "the plan is filled: {}",
+            expected.len()
+        );
+        let docx = format!("{:?}", crate::prep::kit::plan_lines(&plan));
+        let missing: Vec<&String> = expected.iter().filter(|t| !docx.contains(*t)).collect();
+        assert!(missing.is_empty(), "plan_lines leaves out {missing:?}");
+        // The self-check does not read the cited curriculum items (a list for the teacher).
+        let selfcheck = render_plan(&plan);
+        let missing: Vec<&String> = expected
+            .iter()
+            .filter(|t| !t.starts_with("zz-code") && !selfcheck.contains(*t))
+            .collect();
+        assert!(missing.is_empty(), "render_plan leaves out {missing:?}");
     }
 
     #[test]
