@@ -1,0 +1,264 @@
+//! Automatic checks of the four worksheet steps, ported from
+//! research/sop-validation/chain/checks.py (docs/LLM_VALIDATION.md section 5).
+//!
+//! Every `evaluate_*` does two things at once: it reports which checks failed (a failure sends
+//! the output back to the model once, with the problems listed), and it returns the output with
+//! the offending parts taken out. After the repair call the cleaned output is what the teacher
+//! gets, so one bad item never costs the whole step; only an output with nothing usable left is
+//! blocked.
+
+use std::collections::BTreeMap;
+
+use crate::checks::CheckResult;
+use crate::text::clip_chars;
+use crate::text::{clean_markup, locate_verbatim, norm};
+use crate::worksheet::bloom::Bloom;
+
+pub use crate::checks::Eval;
+
+mod bloom;
+mod exit;
+mod items;
+mod objective;
+mod scaffolds;
+mod section;
+mod supports;
+mod tasks;
+#[cfg(test)]
+mod tests;
+mod tiered;
+mod warmup;
+
+pub use super::frames::*;
+pub use bloom::*;
+pub use exit::*;
+pub use items::*;
+pub use objective::*;
+pub use scaffolds::*;
+pub use section::*;
+pub use supports::*;
+pub use tasks::*;
+pub use tiered::*;
+pub use warmup::*;
+
+/// Collects failures per check, in the order the checks are declared.
+struct Tally {
+    names: Vec<&'static str>,
+    failures: BTreeMap<&'static str, Vec<String>>,
+    /// Problems the code fixed completely: reported, but no reason for a repair call.
+    fixed: BTreeMap<&'static str, Vec<String>>,
+    problems: Vec<String>,
+    repairs: Vec<String>,
+}
+
+fn joined(list: &[String]) -> String {
+    list.iter()
+        .take(5)
+        .map(|s| clip_chars(s, 160))
+        .collect::<Vec<_>>()
+        .join("；")
+}
+
+impl Tally {
+    fn new(names: impl IntoIterator<Item = &'static str>) -> Self {
+        Self {
+            names: names.into_iter().collect(),
+            failures: BTreeMap::new(),
+            fixed: BTreeMap::new(),
+            problems: Vec::new(),
+            repairs: Vec::new(),
+        }
+    }
+
+    /// Records a failed check, what to tell the model and what the code does about it.
+    fn fail(&mut self, name: &'static str, problem: String, repair: &str) {
+        debug_assert!(self.names.contains(&name), "undeclared check {name}");
+        self.failures.entry(name).or_default().push(problem.clone());
+        if !repair.is_empty() {
+            self.repairs
+                .push(format!("{repair}：{}", clip_chars(&problem, 160)));
+        }
+        self.problems.push(problem);
+    }
+
+    /// Records a problem the code has fully repaired (`repair` says how). The check still
+    /// passes: on its own it never costs a repair call, but if one is made for another reason
+    /// the model is told about this too.
+    fn fixed(&mut self, name: &'static str, problem: String, repair: &str) {
+        debug_assert!(self.names.contains(&name), "undeclared check {name}");
+        let note = format!("{repair}：{}", clip_chars(&problem, 160));
+        self.fixed.entry(name).or_default().push(note.clone());
+        self.repairs.push(note);
+        self.problems.push(problem);
+    }
+
+    fn finish<T>(self, output: Option<T>) -> Eval<T> {
+        let results = self
+            .names
+            .iter()
+            .map(
+                |name| match (self.failures.get(name), self.fixed.get(name)) {
+                    (Some(list), _) => CheckResult::fail(name, joined(list)),
+                    (None, Some(list)) => CheckResult::repaired(name, joined(list)),
+                    (None, None) => CheckResult::pass(name),
+                },
+            )
+            .collect();
+        Eval {
+            output,
+            results,
+            problems: self.problems,
+            repairs: self.repairs,
+        }
+    }
+}
+
+pub(super) fn clean(s: &str) -> String {
+    clean_markup(s)
+}
+
+/// A question's prompt, cleaned, without a number of its own at the start: the sheet numbers
+/// its questions ([`crate::worksheet::assemble::without_own_number`]).
+fn clean_prompt(s: &str) -> String {
+    crate::worksheet::frames::without_own_number(&clean(s)).to_string()
+}
+
+fn clean_all(list: &[String]) -> Vec<String> {
+    list.iter()
+        .map(|s| clean(s))
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+fn checked_bloom(raw: Option<&str>, question: &str, tally: &mut Tally) -> Option<Bloom> {
+    let bloom = raw.and_then(Bloom::parse);
+    if bloom.is_none() {
+        tally.fail(
+            "labels_from_spec_sets",
+            format!("{question} 缺少有效的 bloom 層次。"),
+            "依這一題實際要求的認知活動補上 bloom",
+        );
+    }
+    bloom
+}
+
+/// Shorter pieces of a spliced quote are fragments, not evidence.
+pub const MIN_EVIDENCE_WORDS: usize = 5;
+
+/// How a flow treats an item's evidence quote.
+#[derive(Clone, Copy, PartialEq)]
+enum Evidence {
+    /// A note for the teacher: cut down or dropped in code, never costs a repair call.
+    Note,
+    /// Not shown as a requirement: a quote that is not verbatim is cut down or cleared.
+    Optional,
+    /// Every item needs one: none (or none verbatim) fails the item.
+    Required,
+}
+
+/// The evidence of one item: cleaned, located in `passage` (cut down to its longest verbatim
+/// piece when it is spliced), what the code repaired noted in `t`. `Err` when the item has to be
+/// dropped ([`Evidence::Required`] with no usable quote).
+fn checked_evidence(
+    raw: &str,
+    passage: &str,
+    iname: &str,
+    mode: Evidence,
+    t: &mut Tally,
+) -> Result<Option<String>, ()> {
+    let evidence = clean(raw);
+    if evidence.is_empty() && mode != Evidence::Required {
+        return Ok(None);
+    }
+    let span = locate_verbatim(&evidence, passage).filter(|_| !evidence.is_empty());
+    if mode == Evidence::Note && span.is_some() {
+        return Ok(span);
+    }
+    let found =
+        span.or_else(|| verbatim_piece(&evidence, passage).filter(|_| !evidence.is_empty()));
+    let quoted = clip_chars(&evidence, 120);
+    let cut = if found.is_some() {
+        "只留下其中逐字的一段"
+    } else {
+        "清空這一題的依據"
+    };
+    match (mode, &found) {
+        (Evidence::Note, _) => t.fixed(
+            "evidence_verbatim",
+            format!(
+                "{iname} 的 evidence「{quoted}」不是教材的連續片段。請逐字複製一段連續文字，不可用「...」省略或拼接；找不到就填 null。"
+            ),
+            cut,
+        ),
+        (Evidence::Required, None) => {
+            t.fail(
+                "evidence_verbatim",
+                if evidence.is_empty() {
+                    format!("{iname} 沒有 evidence；這個層次的每一題都要從教材逐字複製一段連續文字當作依據。")
+                } else {
+                    format!(
+                        "{iname} 的 evidence「{quoted}」不是教材的連續片段。請逐字複製一段連續文字（至少 5 個英文字），不可改寫，不可用「...」省略或拼接。"
+                    )
+                },
+                "拿掉這一題",
+            );
+            return Err(());
+        }
+        (Evidence::Required, Some(piece)) if *piece != evidence => t.fixed(
+            "evidence_verbatim",
+            format!("{iname} 的 evidence「{quoted}」不完全是教材的連續片段。"),
+            cut,
+        ),
+        (Evidence::Optional, _) if found.as_deref() != Some(evidence.as_str()) => t.fixed(
+            "evidence_verbatim",
+            format!("{iname} 的 evidence「{quoted}」不是教材的連續片段。"),
+            cut,
+        ),
+        _ => {}
+    }
+    Ok(found)
+}
+
+/// The longest piece of a quote that is word for word in `passage` and at least five words
+/// long ([`MIN_EVIDENCE_WORDS`]). The quote is cut where the model joined pieces: at "..." / "…"
+/// and at sentence ends.
+pub fn verbatim_piece(quote: &str, passage: &str) -> Option<String> {
+    let mut pieces: Vec<String> = Vec::new();
+    for part in quote.replace('…', "...").split("...") {
+        // Where sentences may end; every run of consecutive sentences is a candidate (so an
+        // abbreviation such as "Mrs." does not cut a sentence in two).
+        let mut cuts = vec![0];
+        let chars: Vec<(usize, char)> = part.char_indices().collect();
+        for (k, (i, c)) in chars.iter().enumerate() {
+            let next_is_space = chars.get(k + 1).is_none_or(|(_, n)| n.is_whitespace());
+            if matches!(c, '.' | '!' | '?' | ';') && next_is_space {
+                cuts.push(i + c.len_utf8());
+            }
+        }
+        if cuts.last() != Some(&part.len()) {
+            cuts.push(part.len());
+        }
+        for a in 0..cuts.len() {
+            for b in a + 1..cuts.len() {
+                pieces.push(part[cuts[a]..cuts[b]].to_string());
+            }
+        }
+    }
+    pieces
+        .into_iter()
+        .map(|p| {
+            p.trim()
+                .trim_matches(|c: char| c == '"' || c == '\'' || c == '“' || c == '”')
+                .trim()
+                .to_string()
+        })
+        .filter(|p| word_count(p) >= MIN_EVIDENCE_WORDS)
+        .filter_map(|p| locate_verbatim(&p, passage))
+        .max_by_key(|p| p.chars().count())
+}
+
+/// An answer of four words or more that appears word for word in `text`.
+pub(crate) fn contains_answer(text: &str, answer: &str) -> bool {
+    let a = norm(answer).to_lowercase();
+    word_count(&a) >= 4 && norm(text).to_lowercase().contains(&a)
+}

@@ -9,7 +9,10 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
-use super::checks::{frame_format, CleanWarmup, CleanWord};
+use super::checks::{CleanWarmup, CleanWord};
+use super::frames::{
+    frame_format, greeting_frame, sentence_frame_only, without_own_number, FRAME_TASK,
+};
 use super::schemas::{
     RawBlock, RawExitItem, RawScaffoldSet, TARGET_WARMUP, TIER_CHALLENGE, TIER_SUPPORT,
 };
@@ -287,16 +290,13 @@ pub fn attach_scaffolds(
 
 // ---------------------------------------------------------------- sentence frames are not questions
 
-/// What a question that was only a sentence frame asks once the frame is in the block's box.
-pub const FRAME_TASK: &str = "Use the sentence frame above to write your answer.";
-
-/// A generated question that is only a sentence frame ([`super::checks::sentence_frame_only`],
+/// A generated question that is only a sentence frame ([`sentence_frame_only`],
 /// still so after the repair call) is a language scaffold, not a question: the frame goes into
 /// the block's 句型框架 scaffold, printed un-numbered in the 「Sentence frames」 box above the
 /// questions, in the versions the question was in. Right after an open question (簡答題,
 /// 段落寫作) it is that question's frame and its number goes; otherwise the question stays and
 /// asks to use the frame ([`FRAME_TASK`], a 簡答題 so it prints lines). A greeting-led frame
-/// wrapped in a task (「Write … using the frame: Hi! …」, [`super::checks::greeting_frame`]) is
+/// wrapped in a task (「Write … using the frame: Hi! …」, [`greeting_frame`]) is
 /// lifted the same way, without the wrapper. The teacher's own questions are never touched.
 /// Returns how many frames were moved.
 pub fn lift_frames(block: &mut Block, passage: &str) -> usize {
@@ -306,10 +306,10 @@ pub fn lift_frames(block: &mut Block, passage: &str) -> usize {
     for mut item in std::mem::take(&mut block.items) {
         let frame = if item.origin != Origin::Ai {
             None
-        } else if super::checks::sentence_frame_only(&item.prompt, passage) {
+        } else if sentence_frame_only(&item.prompt, passage) {
             Some(item.prompt.trim().to_string())
         } else {
-            super::checks::greeting_frame(&item.prompt, passage)
+            greeting_frame(&item.prompt, passage)
         };
         let Some(frame) = frame else {
             items.push(item);
@@ -1194,29 +1194,6 @@ fn renumber_refs(text: &str, printed: &HashMap<usize, usize>) -> String {
             format!("{}{}{}", &c[1], &c[2], numbers)
         })
         .into_owned()
-}
-
-static OWN_NUMBER: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-    regex::Regex::new(r"^\s*(?:[(（]\s*[0-9]{1,3}\s*[)）]|[0-9]{1,3}\s*[.)．、）])")
-        .expect("valid regex")
-});
-
-/// The prompt without a question number of its own at the start (「1. ______(n.) 峰會」,
-/// 「(2) Why …」, 「3) …」, 「4、…」): the sheet numbers its questions itself, so the paper
-/// printed 「1. 1. ______」 (template sheets, where the model copied the sample's numbers). A
-/// number that starts the sentence (「3.5 million …」) or a prompt that is only a number stays.
-pub fn without_own_number(prompt: &str) -> &str {
-    let Some(m) = OWN_NUMBER.find(prompt) else {
-        return prompt;
-    };
-    let rest = &prompt[m.end()..];
-    if rest.starts_with(|c: char| c.is_ascii_digit()) {
-        return prompt;
-    }
-    match rest.trim_start() {
-        "" => prompt,
-        rest => rest,
-    }
 }
 
 /// Steps Manna put on an exit ticket (older sheets have 「Answer on your own…」「Hand in your

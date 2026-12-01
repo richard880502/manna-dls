@@ -1,0 +1,401 @@
+//! Sentence-frame helpers shared by the checks and the assembly.
+
+use crate::text::norm;
+// ---------------------------------------------------------------- 填空題: a blank to write in
+
+/// The blank the prompts ask a fill-in item to show where the answer goes.
+pub const BLANK: &str = "______";
+
+/// A place to write in a prompt: three underscores or more (「______」, what every prompt asks
+/// for; full-width 「＿＿＿」 too) or empty brackets 「( )」「（　）」「（）」.
+pub(crate) static BLANK_MARKER: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"_{3,}|＿{3,}|\([ \t\x{3000}]+\)|（[ \t\x{3000}]*）")
+            .expect("valid regex")
+    });
+
+/// Whether a prompt has a blank for the student to write in.
+pub(crate) fn has_blank_marker(prompt: &str) -> bool {
+    BLANK_MARKER.is_match(prompt)
+}
+
+// ---------------------------------------------------------------- 句型框架 written as a question
+
+/// Words a sentence starts with when it asks the student to do something (an instruction or a
+/// question word): a prompt with such a sentence is a question, even when it carries a frame.
+const INSTRUCTION_WORDS: [&str; 64] = [
+    "add",
+    "answer",
+    "ask",
+    "change",
+    "check",
+    "choose",
+    "circle",
+    "compare",
+    "complete",
+    "copy",
+    "correct",
+    "create",
+    "decide",
+    "describe",
+    "design",
+    "discuss",
+    "draw",
+    "explain",
+    "fill",
+    "find",
+    "finish",
+    "give",
+    "highlight",
+    "how",
+    "identify",
+    "imagine",
+    "introduce",
+    "label",
+    "list",
+    "look",
+    "make",
+    "mark",
+    "match",
+    "name",
+    "note",
+    "number",
+    "order",
+    "pick",
+    "practice",
+    "predict",
+    "present",
+    "put",
+    "read",
+    "report",
+    "respond",
+    "retell",
+    "rewrite",
+    "say",
+    "select",
+    "share",
+    "show",
+    "sort",
+    "state",
+    "summarize",
+    "talk",
+    "tell",
+    "think",
+    "underline",
+    "use",
+    "what",
+    "when",
+    "where",
+    "why",
+    "write",
+];
+
+/// Whether `prompt` is written in the student's voice ("I …", "my …", "we …").
+fn first_person(prompt: &str) -> bool {
+    prompt
+        .split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '’'))
+        .any(|w| {
+            let w = w.replace('’', "'");
+            matches!(w.as_str(), "I" | "I'm" | "I've" | "I'd" | "I'll")
+                || matches!(
+                    w.to_lowercase().as_str(),
+                    "my" | "me" | "myself" | "we" | "our"
+                )
+        })
+}
+
+/// Whether a sentence of `prompt` starts with an instruction or a question word.
+fn gives_instruction(prompt: &str) -> bool {
+    prompt
+        .split(['.', '!', '?', ':', ';', '\n', '：', '。'])
+        .filter_map(|sentence| {
+            sentence
+                .split(|c: char| !c.is_alphabetic())
+                .find(|w| !w.is_empty())
+                .map(str::to_lowercase)
+        })
+        .any(|w| INSTRUCTION_WORDS.contains(&w.as_str()))
+}
+
+/// Whether the text between the blanks of `prompt` is quoted from the material (three words or
+/// more word for word): a cloze of the text, not a frame written for the student.
+fn quotes_material(prompt: &str, passage: &str) -> bool {
+    let passage = norm(passage).to_lowercase();
+    BLANK_MARKER.split(prompt).any(|piece| {
+        let piece = piece.trim_matches(|c: char| !c.is_alphanumeric());
+        word_count(piece) >= 3 && passage.contains(&norm(piece).to_lowercase())
+    })
+}
+
+/// Whether a question is nothing but a sentence frame: a language scaffold in the student's voice
+/// with blanks to complete (「I think ___ because ___.」, 「Hi! In the 3rd paragraph, the author
+/// describes ______. … I identified ______ as …」), with no question or instruction of its own,
+/// and not quoted from the material (a cloze of a first-person text is a real question). On the
+/// sheet a frame supports a task; numbered as a question of its own it reads as one (SIOP Q2, T4).
+pub(crate) fn sentence_frame_only(prompt: &str, passage: &str) -> bool {
+    has_blank_marker(prompt)
+        && !prompt.contains(['?', '？'])
+        && first_person(prompt)
+        && !gives_instruction(prompt)
+        && !quotes_material(prompt, passage)
+}
+
+/// A greeting that opens a frame for sharing aloud: 「Hi!」「Hello,」「Hey」「Good morning」.
+static GREETING: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(
+        r"(?i)^(?:hi|hello|hey|greetings|good\s+(?:morning|afternoon|evening)|dear\s+(?:classmates|friends|everyone|all|class|teacher))\b",
+    )
+    .expect("valid regex")
+});
+
+/// The greeting-led fill-in frame in `prompt`, if it is one: a frame for sharing aloud
+/// (「Hi! In Paragraph 2, the author describes ______. … I identified ______ as …」), at the start
+/// of the prompt or wrapped in a task after a colon (「Write a short analysis paragraph using the
+/// frame: Hi! …」, 「Complete the analysis paragraph: Hi! …」). The frame must have a blank and
+/// not be quoted from the material (a cloze of a letter in the text is a real question). Returns
+/// the frame without the wrapper. A frame like this is a support, never a numbered question.
+pub(crate) fn greeting_frame(prompt: &str, passage: &str) -> Option<String> {
+    let prompt = prompt.trim();
+    if !has_blank_marker(prompt) {
+        return None;
+    }
+    let starts = std::iter::once(0).chain(
+        prompt
+            .char_indices()
+            .filter(|(_, c)| matches!(c, ':' | '：' | '\n'))
+            .map(|(i, c)| i + c.len_utf8()),
+    );
+    for start in starts {
+        let rest = prompt[start..]
+            .trim_start()
+            .trim_start_matches(['"', '“', '\'', '‘'])
+            .trim_start();
+        if GREETING.is_match(rest) && has_blank_marker(rest) && !quotes_material(rest, passage) {
+            let frame = rest.trim_end().trim_end_matches(['"', '”']).trim_end();
+            return Some(frame.to_string());
+        }
+    }
+    None
+}
+
+/// Verbs a direction (an imperative step written for the student) starts with.
+const DIRECTION_VERBS: [&str; 70] = [
+    "add",
+    "answer",
+    "ask",
+    "begin",
+    "check",
+    "choose",
+    "circle",
+    "cite",
+    "compare",
+    "complete",
+    "connect",
+    "consider",
+    "copy",
+    "count",
+    "cross",
+    "decide",
+    "describe",
+    "discuss",
+    "draw",
+    "explain",
+    "fill",
+    "find",
+    "focus",
+    "follow",
+    "give",
+    "go",
+    "highlight",
+    "identify",
+    "include",
+    "jot",
+    "label",
+    "list",
+    "listen",
+    "look",
+    "make",
+    "mark",
+    "match",
+    "mention",
+    "name",
+    "note",
+    "notice",
+    "number",
+    "pay",
+    "pick",
+    "point",
+    "put",
+    "quote",
+    "read",
+    "refer",
+    "remember",
+    "reread",
+    "retell",
+    "review",
+    "rewrite",
+    "say",
+    "scan",
+    "search",
+    "select",
+    "share",
+    "show",
+    "skim",
+    "sort",
+    "start",
+    "state",
+    "summarize",
+    "support",
+    "take",
+    "talk",
+    "underline",
+    "use",
+];
+
+/// A leading bullet, number or 「Step 1:」 before a line of a support box.
+static LINE_BULLET: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"(?i)^\s*(?:[-•*·▪]\s*|\(?\d{1,2}[.)]\s+|step\s*\d{1,2}\s*[:.)\-–]?\s*)")
+        .expect("valid regex")
+});
+
+/// A lead that only points at the frame after it (「Use this frame:」「Complete the sentence
+/// frame:」): in a box of sentence frames it says nothing the heading does not.
+static FRAME_LEAD: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(
+        r"(?i)^\s*(?:please\s+)?(?:use|try|complete|fill\s+in|follow)\s+(?:this|these|the|the\s+following|a)\s+(?:sentence\s+)?(?:frames?|starters?|sentence\s+starters?|patterns?)(?:\s+below)?\s*[:：]\s*",
+    )
+    .expect("valid regex")
+});
+
+/// A line of a support box without its bullet or step number.
+fn without_bullet(line: &str) -> &str {
+    let line = line.trim();
+    match LINE_BULLET.find(line) {
+        Some(m) if m.end() < line.len() => line[m.end()..].trim(),
+        _ => line,
+    }
+}
+
+/// Whether `text` is a direction: an imperative step with no blank to write in and no question
+/// (「Identify the common idea about bees in the first sentence.」).
+pub(crate) fn direction_line(text: &str) -> bool {
+    let text = without_bullet(text);
+    if has_blank_marker(text) || text.contains(['?', '？']) {
+        return false;
+    }
+    text.split(|c: char| !c.is_alphabetic())
+        .find(|w| !w.is_empty())
+        .is_some_and(|w| DIRECTION_VERBS.contains(&w.to_lowercase().as_str()))
+}
+
+/// The sentences of one line: cut after 「.」「!」「?」 followed by a space and a capital letter or a
+/// quote. 「Hi! In Paragraph 2, …」 is two sentences that stay together in a frame.
+fn sentences(line: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    let chars: Vec<(usize, char)> = line.char_indices().collect();
+    for (k, &(i, c)) in chars.iter().enumerate() {
+        if !matches!(c, '.' | '!' | '?') {
+            continue;
+        }
+        let next = chars[k + 1..].iter().find(|(_, c)| !c.is_whitespace());
+        let spaced = chars.get(k + 1).is_some_and(|(_, c)| c.is_whitespace());
+        if spaced && next.is_some_and(|(_, c)| c.is_uppercase() || "\"“'‘".contains(*c)) {
+            let end = i + c.len_utf8();
+            out.push(line[start..end].trim());
+            start = end;
+        }
+    }
+    out.push(line[start..].trim());
+    out.retain(|s| !s.is_empty());
+    out
+}
+
+/// A box of sentence frames, sorted: the frames (without a 「Use this frame:」 lead) and the
+/// directions written among them (imperative steps without a blank, whole lines or sentences of
+/// a line), which belong in a Directions box. Lines that are neither stay with the frames.
+pub(crate) fn split_frames(lines: &[String]) -> (Vec<String>, Vec<String>) {
+    let mut frames = Vec::new();
+    let mut directions = Vec::new();
+    for line in lines.iter().flat_map(|l| l.lines()) {
+        let body = without_bullet(line);
+        if body.is_empty() {
+            continue;
+        }
+        if direction_line(body) {
+            // One step per sentence.
+            directions.extend(sentences(body).into_iter().map(str::to_string));
+            continue;
+        }
+        let mut kept: Vec<&str> = Vec::new();
+        for s in sentences(body) {
+            if direction_line(s) {
+                directions.push(s.to_string());
+            } else {
+                kept.push(s);
+            }
+        }
+        let frame = kept.join(" ");
+        let frame = FRAME_LEAD.replace(&frame, "").trim().to_string();
+        if !frame.is_empty() {
+            frames.push(frame);
+        }
+    }
+    (frames, directions)
+}
+
+/// A box of directions, sorted: the steps and the frames written among them (lines with a
+/// blank, without a 「Use this frame:」 lead).
+pub(crate) fn split_directions(lines: &[String]) -> (Vec<String>, Vec<String>) {
+    let mut directions = Vec::new();
+    let mut frames = Vec::new();
+    for line in lines.iter().flat_map(|l| l.lines()) {
+        let body = without_bullet(line);
+        if body.is_empty() {
+            continue;
+        }
+        if has_blank_marker(body) {
+            frames.push(FRAME_LEAD.replace(body, "").trim().to_string());
+        } else {
+            directions.push(body.to_string());
+        }
+    }
+    (directions, frames)
+}
+
+/// Whether a question of this format wants a spoken or written answer of its own words, so that
+/// a sentence frame under it helps: 簡答題 and 段落寫作 (a choice, a table or a cloze has
+/// nothing to say aloud).
+pub fn frame_format(format: Option<&str>) -> bool {
+    matches!(format, Some(f) if f == crate::worksheet::FMT_SHORT || f == crate::worksheet::FMT_PARAGRAPH)
+}
+
+/// What a question that was only a sentence frame asks once the frame is in the block's box.
+pub const FRAME_TASK: &str = "Use the sentence frame above to write your answer.";
+
+static OWN_NUMBER: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"^\s*(?:[(（]\s*[0-9]{1,3}\s*[)）]|[0-9]{1,3}\s*[.)．、）])")
+        .expect("valid regex")
+});
+
+/// The prompt without a question number of its own at the start (「1. ______(n.) 峰會」,
+/// 「(2) Why …」, 「3) …」, 「4、…」): the sheet numbers its questions itself, so the paper
+/// printed 「1. 1. ______」 (template sheets, where the model copied the sample's numbers). A
+/// number that starts the sentence (「3.5 million …」) or a prompt that is only a number stays.
+pub fn without_own_number(prompt: &str) -> &str {
+    let Some(m) = OWN_NUMBER.find(prompt) else {
+        return prompt;
+    };
+    let rest = &prompt[m.end()..];
+    if rest.starts_with(|c: char| c.is_ascii_digit()) {
+        return prompt;
+    }
+    match rest.trim_start() {
+        "" => prompt,
+        rest => rest,
+    }
+}
+
+pub(crate) fn word_count(s: &str) -> usize {
+    s.split_whitespace().count()
+}
