@@ -112,6 +112,67 @@ const ORIGINAL_TEXT: &str = "Original text (read this first; the simplified text
 /// Heading of a block's Glossary (詞彙級別檢查「提供字義」), printed at the end of the block.
 pub const GLOSSARY: &str = "Glossary";
 
+/// The printed labels both formats share.
+mod label {
+    pub const HINT: &str = "Hint: ";
+    pub const FRAME: &str = "Sentence frame: ";
+    pub const ANSWER: &str = "Answer: ";
+    pub const SCORING: &str = "Scoring: ";
+    pub const EVIDENCE: &str = "Evidence: ";
+    pub const TEACHER_NOTES: &str = "Teacher notes: ";
+    pub const KEY_VOCAB: &str = "Key Vocabulary";
+    pub const TODAY_I_CAN: &str = "Today I can …";
+}
+
+/// A step as printed: "Step 2: …", unless the text already starts with "Step".
+fn step_text(i: usize, s: &str) -> String {
+    if s.to_lowercase().starts_with("step") {
+        s.to_string()
+    } else {
+        format!("Step {}: {s}", i + 1)
+    }
+}
+
+/// A line of the teacher's notes under a question: its bold label and text; the evidence
+/// quote prints in italics.
+struct Extra {
+    label: &'static str,
+    text: String,
+    italic: bool,
+}
+
+/// What the teacher version prints under a question: the answer, scoring and evidence.
+fn item_extras(it: &SheetItem, teacher: bool) -> Vec<Extra> {
+    let mut out = Vec::new();
+    if !teacher {
+        return out;
+    }
+    let mut add = |label, text, italic| {
+        out.push(Extra {
+            label,
+            text,
+            italic,
+        })
+    };
+    if let Some(a) = &it.answer {
+        let a = printed_answer(it.answer_format.as_deref(), a, &it.options);
+        add(label::ANSWER, a, false);
+    }
+    if let Some(sc) = &it.scoring {
+        add(label::SCORING, sc.clone(), false);
+    }
+    if let Some(e) = &it.evidence {
+        add(label::EVIDENCE, format!("“{e}”"), true);
+    }
+    out
+}
+
+/// The answer lines of a block that has no questions to hold them: an exit ticket is a free
+/// reflection on two lines.
+fn block_answer_lines(b: &SheetBlock) -> Option<u8> {
+    (b.kind == BlockKind::ExitTicket && b.items.is_empty()).then_some(2)
+}
+
 /// The name line, with the version's neutral code when the worksheet has several: students see
 /// 「Version A」, never the level's name (T9).
 fn meta_line(sheet: &Sheet) -> String {
@@ -454,7 +515,7 @@ fn docx_item(out: &mut String, it: &SheetItem, teacher: bool) {
     if let Some(h) = &it.hint {
         out.push_str(&para(
             &[
-                run("Hint: ", RunStyle::BOLD.color(MUTED_INK)),
+                run(label::HINT, RunStyle::BOLD.color(MUTED_INK)),
                 run(h, RunStyle::ITALIC.color(MUTED_INK)),
             ],
             &labelled,
@@ -463,7 +524,7 @@ fn docx_item(out: &mut String, it: &SheetItem, teacher: bool) {
     if let Some(f) = &it.frame {
         out.push_str(&para(
             &[
-                run("Sentence frame: ", RunStyle::BOLD),
+                run(label::FRAME, RunStyle::BOLD),
                 run(f, RunStyle::default()),
             ],
             &labelled,
@@ -503,29 +564,22 @@ fn docx_item(out: &mut String, it: &SheetItem, teacher: bool) {
             }
         }
     }
-    if teacher {
+    for x in item_extras(it, teacher) {
         let gold = RunStyle::default().color(TEACHER_INK);
-        let gold_bold = RunStyle::BOLD.color(TEACHER_INK);
-        let note = ParaStyle::default().indent(400);
-        if let Some(a) = &it.answer {
-            let a = printed_answer(it.answer_format.as_deref(), a, &it.options);
-            out.push_str(&para(
-                &[run("Answer: ", gold_bold), run(&a, gold)],
-                &ParaStyle::default().indent(400).before(60),
-            ));
-        }
-        if let Some(sc) = &it.scoring {
-            out.push_str(&para(&[run("Scoring: ", gold_bold), run(sc, gold)], &note));
-        }
-        if let Some(e) = &it.evidence {
-            out.push_str(&para(
-                &[
-                    run("Evidence: ", gold_bold),
-                    run(&format!("“{e}”"), RunStyle::ITALIC.color(TEACHER_INK)),
-                ],
-                &note,
-            ));
-        }
+        let text = if x.italic {
+            RunStyle::ITALIC.color(TEACHER_INK)
+        } else {
+            gold
+        };
+        out.push_str(&para(
+            &[
+                run(x.label, RunStyle::BOLD.color(TEACHER_INK)),
+                run(&x.text, text),
+            ],
+            &ParaStyle::default()
+                .indent(400)
+                .before(if x.label == label::ANSWER { 60 } else { 0 }),
+        ));
     }
 }
 
@@ -717,7 +771,7 @@ fn docx_words(body: &mut String, words: &[SheetWord], teacher: bool) {
         return;
     }
     body.push_str(&para(
-        &[run("Key Vocabulary", RunStyle::BOLD)],
+        &[run(label::KEY_VOCAB, RunStyle::BOLD)],
         &ParaStyle::default().before(120).keep_next(),
     ));
     let groups = vocab_groups(words);
@@ -781,7 +835,7 @@ fn sheet_body(sheet: &Sheet, banner: Option<&str>, media: &mut Media<'_>) -> Str
     ));
     if !sheet.objectives.is_empty() {
         body.push_str(&para(
-            &[run("Today I can …", RunStyle::default())],
+            &[run(label::TODAY_I_CAN, RunStyle::default())],
             &ParaStyle::heading2(),
         ));
         for (i, o) in sheet.objectives.iter().enumerate() {
@@ -822,13 +876,8 @@ fn sheet_body(sheet: &Sheet, banner: Option<&str>, media: &mut Media<'_>) -> Str
             ));
         }
         for (i, s) in b.steps.iter().enumerate() {
-            let text = if s.to_lowercase().starts_with("step") {
-                s.clone()
-            } else {
-                format!("Step {}: {s}", i + 1)
-            };
             body.push_str(&para(
-                &[run(&text, RunStyle::default().color(MUTED_INK))],
+                &[run(&step_text(i, s), RunStyle::default().color(MUTED_INK))],
                 &ParaStyle::default().indent(200).after(20),
             ));
         }
@@ -878,7 +927,7 @@ fn sheet_body(sheet: &Sheet, banner: Option<&str>, media: &mut Media<'_>) -> Str
         if let Some(n) = &b.teacher_notes {
             body.push_str(&para(
                 &[
-                    run("Teacher notes: ", RunStyle::BOLD.color(TEACHER_INK)),
+                    run(label::TEACHER_NOTES, RunStyle::BOLD.color(TEACHER_INK)),
                     run(n, RunStyle::default().color(TEACHER_INK)),
                 ],
                 &ParaStyle::default().before(80),
@@ -1945,7 +1994,7 @@ fn pdf_item(l: &mut Layout<'_>, it: &SheetItem, teacher: bool) {
     }
     if let Some(h) = &it.hint {
         l.labelled(
-            "Hint: ",
+            label::HINT,
             h,
             Style {
                 weight: Weight::Italic,
@@ -1960,7 +2009,7 @@ fn pdf_item(l: &mut Layout<'_>, it: &SheetItem, teacher: bool) {
     }
     if let Some(f) = &it.frame {
         l.labelled(
-            "Sentence frame: ",
+            label::FRAME,
             f,
             Style {
                 size: 10.5,
@@ -1978,33 +2027,24 @@ fn pdf_item(l: &mut Layout<'_>, it: &SheetItem, teacher: bool) {
         AnswerSpace::Box => l.grid(indent, 1, 1, 96.0, &[]),
         AnswerSpace::Lines(n) => l.answer_lines(n, indent),
     }
-    if teacher {
-        let gold = Style {
-            color: GOLD,
-            indent,
-            size: 10.5,
-            before: 2.0,
-            after: 1.0,
-            ..body
+    let gold = Style {
+        color: GOLD,
+        indent,
+        size: 10.5,
+        before: 2.0,
+        after: 1.0,
+        ..body
+    };
+    for x in item_extras(it, teacher) {
+        let style = if x.italic {
+            Style {
+                weight: Weight::Italic,
+                ..gold
+            }
+        } else {
+            gold
         };
-        if let Some(a) = &it.answer {
-            let a = printed_answer(it.answer_format.as_deref(), a, &it.options);
-            l.labelled("Answer: ", &a, gold, Weight::Bold);
-        }
-        if let Some(sc) = &it.scoring {
-            l.labelled("Scoring: ", sc, gold, Weight::Bold);
-        }
-        if let Some(e) = &it.evidence {
-            l.labelled(
-                "Evidence: ",
-                &format!("“{e}”"),
-                Style {
-                    weight: Weight::Italic,
-                    ..gold
-                },
-                Weight::Bold,
-            );
-        }
+        l.labelled(x.label, &x.text, style, Weight::Bold);
     }
 }
 
@@ -2015,7 +2055,7 @@ fn pdf_words(l: &mut Layout<'_>, words: &[SheetWord], teacher: bool, body: Style
         return;
     }
     l.paragraph(
-        "Key Vocabulary",
+        label::KEY_VOCAB,
         Style {
             weight: Weight::Bold,
             before: 6.0,
@@ -2081,7 +2121,7 @@ fn layout_sheet(l: &mut Layout<'_>, sheet: &Sheet) {
     };
     if !sheet.objectives.is_empty() {
         l.ensure(60.0);
-        l.paragraph("Today I can …", heading_style);
+        l.paragraph(label::TODAY_I_CAN, heading_style);
         for (i, o) in sheet.objectives.iter().enumerate() {
             l.labelled(
                 &format!("{}. ", i + 1),
@@ -2126,13 +2166,8 @@ fn layout_sheet(l: &mut Layout<'_>, sheet: &Sheet) {
             l.paragraph(&b.steps_lead, Style { after: 1.0, ..body });
         }
         for (i, s) in b.steps.iter().enumerate() {
-            let text = if s.to_lowercase().starts_with("step") {
-                s.clone()
-            } else {
-                format!("Step {}: {s}", i + 1)
-            };
             l.paragraph(
-                &text,
+                &step_text(i, s),
                 Style {
                     color: MUTED,
                     size: 10.5,
@@ -2187,8 +2222,8 @@ fn layout_sheet(l: &mut Layout<'_>, sheet: &Sheet) {
                 );
             }
         }
-        if b.kind == BlockKind::ExitTicket && b.items.is_empty() {
-            l.answer_lines(2, 0.0);
+        if let Some(n) = block_answer_lines(b) {
+            l.answer_lines(n, 0.0);
         }
         for it in &b.items {
             pdf_item(l, it, teacher);
@@ -2219,7 +2254,7 @@ fn layout_sheet(l: &mut Layout<'_>, sheet: &Sheet) {
         }
         if let Some(n) = &b.teacher_notes {
             l.labelled(
-                "Teacher notes: ",
+                label::TEACHER_NOTES,
                 n,
                 Style {
                     color: GOLD,
