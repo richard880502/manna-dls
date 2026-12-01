@@ -11,6 +11,7 @@
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::sync::LazyLock;
 
 use super::{ItemTable, MAX_TABLE_COLUMNS, TABLE_ROWS};
 use crate::ai::schema::{obj, s_max};
@@ -118,14 +119,16 @@ fn number_word(w: &str) -> Option<usize> {
 /// end of the sentence, split at 「/」, 「|」, 「;」 or commas, else at a single 「and」. A stated
 /// number (「two columns」) must match what was found. Two to six short headings, else `None`.
 pub fn columns_named_in_prompt(prompt: &str) -> Option<Vec<String>> {
-    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    let re = RE.get_or_init(|| {
+    static RE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
             r"(?i)\b(?:(\w+)\s+)?columns?\s*(?:(?:labell?ed|titled|called|headed|named)\b\s*[:：]?|[:：])\s*([^\n]+)",
         )
         .expect("columns regex")
     });
-    let caps = re.captures(prompt)?;
+    // The list ends where the sentence does (a period followed by a space and a capital).
+    static SENTENCE_END: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"[.!?](?:\s+\p{Lu}|\s*$)").expect("sentence end regex"));
+    let caps = RE.captures(prompt)?;
     let stated = caps.get(1).and_then(|m| number_word(m.as_str()));
     // A closing 「(Question 3)」 is not part of the list.
     let mut rest = caps.get(2)?.as_str().trim_end();
@@ -134,11 +137,7 @@ pub fn columns_named_in_prompt(prompt: &str) -> Option<Vec<String>> {
             rest = rest[..i].trim_end();
         }
     }
-    // The list ends where the sentence does (a period followed by a space and a capital).
-    let end = Regex::new(r"[.!?](?:\s+\p{Lu}|\s*$)")
-        .ok()?
-        .find(rest)
-        .map_or(rest.len(), |m| m.start());
+    let end = SENTENCE_END.find(rest).map_or(rest.len(), |m| m.start());
     let list = rest[..end].trim().trim_end_matches(['.', '。']);
     let mut parts: Vec<String> = list
         .split(['/', '|', '／', ';', '；', ','])
@@ -169,6 +168,11 @@ pub fn columns_named_in_prompt(prompt: &str) -> Option<Vec<String>> {
                 && !is_placeholder(p)
         });
     fits.then_some(parts)
+}
+
+/// The headings a question names: its own list ([`super::columns_from_prompt`]) or its words.
+pub fn named_columns(prompt: &str) -> Option<Vec<String>> {
+    super::columns_from_prompt(prompt).or_else(|| columns_named_in_prompt(prompt))
 }
 
 /// What [`check`] found: the cleaned table (`None`: use the one the question's words give, or
@@ -214,7 +218,7 @@ pub fn check(raw: Option<&RawTable>, prompt: &str, english: bool, iname: &str) -
         .map(|c| one_line(&clean_markup(c), LABEL_CHARS))
         .take(MAX_TABLE_COLUMNS)
         .collect();
-    let named = || super::columns_from_prompt(prompt).or_else(|| columns_named_in_prompt(prompt));
+    let named = || named_columns(prompt);
     let bad: Vec<usize> = columns
         .iter()
         .enumerate()

@@ -21,14 +21,6 @@ pub struct ExitSuggestion {
     pub uncovered_objective_ids: Vec<String>,
 }
 
-fn exit_kind(label: &str) -> ExitKind {
-    EXIT_PURPOSES
-        .iter()
-        .find(|(_, l)| *l == label)
-        .map(|(k, _)| *k)
-        .unwrap_or(ExitKind::Formative)
-}
-
 fn to_exit_suggestion(items: &[RawExitItem], code_ids: &[(String, String)]) -> ExitSuggestion {
     let id_of = |code: &str| {
         code_ids
@@ -38,19 +30,22 @@ fn to_exit_suggestion(items: &[RawExitItem], code_ids: &[(String, String)]) -> E
     };
     let mapped: Vec<ExitItemSuggestion> = items
         .iter()
-        .map(|i| ExitItemSuggestion {
-            kind: exit_kind(&i.purpose),
-            text: i.prompt_en.clone(),
-            objective_id: if exit_kind(&i.purpose) == ExitKind::Formative {
-                i.objective_refs
-                    .iter()
-                    .find_map(|r| id_of(r))
-                    .unwrap_or_default()
-            } else {
-                String::new()
-            },
-            answer: i.sample_answer_en.clone().unwrap_or_default(),
-            bloom: i.bloom.as_deref().and_then(worksheet::Bloom::parse),
+        .map(|i| {
+            let kind = exit_kind_from_label(&i.purpose).unwrap_or_default();
+            ExitItemSuggestion {
+                kind,
+                text: i.prompt_en.clone(),
+                objective_id: if kind == ExitKind::Formative {
+                    i.objective_refs
+                        .iter()
+                        .find_map(|r| id_of(r))
+                        .unwrap_or_default()
+                } else {
+                    String::new()
+                },
+                answer: i.sample_answer_en.clone().unwrap_or_default(),
+                bloom: i.bloom.as_deref().and_then(worksheet::Bloom::parse),
+            }
         })
         .collect();
     let checked: HashSet<&str> = items
@@ -67,17 +62,9 @@ fn to_exit_suggestion(items: &[RawExitItem], code_ids: &[(String, String)]) -> E
     }
 }
 
-fn exit_label(kind: ExitKind) -> &'static str {
-    EXIT_PURPOSES
-        .iter()
-        .find(|(k, _)| *k == kind)
-        .map(|(_, l)| *l)
-        .unwrap_or(EXIT_PURPOSES[0].1)
-}
-
 /// What a 換一個 job tells the model on top of the exit-ticket prompt (`redo_note`).
 fn exit_redo_note(redo: &super::super::ai::ItemRedo, kind: ExitKind) -> String {
-    let label = exit_label(kind);
+    let label = exit_kind_label(kind);
     let text_of = |v: &Value| clip_chars(v["text"].as_str().unwrap_or_default().trim(), 300);
     format!(
         "【這次只要 1 題】教師不要下面這一題，請另外想 1 題「{label}」，換一個不同的問法或角度：\n被換掉的題目：{}\n不要與下列題目重複：\n{}\nitems 只輸出 1 筆，purpose 一定是「{label}」{}。",
@@ -101,7 +88,7 @@ fn pick_one_item(
     kind: ExitKind,
     not_again: &[String],
 ) {
-    let label = exit_label(kind);
+    let label = exit_kind_label(kind);
     let Some(items) = eval.output.take() else {
         return;
     };
@@ -211,14 +198,14 @@ pub async fn run_exit(
             "task": "worksheet_exit_ticket", "exit_count": count, "objective_ids": code_names,
             "sop": true,
             // 換一個: the one kind asked for, worded differently from the one it replaces.
-            "one_purpose": wanted.map(exit_label),
+            "one_purpose": wanted.map(exit_kind_label),
             "redo": redo.map(|_| job_id),
         }),
         worksheet::ai::EXIT_MAX_TOKENS,
         temperature,
         trace(
             input,
-            json!({ "exit_count": count, "one_purpose": wanted.map(exit_label) }),
+            json!({ "exit_count": count, "one_purpose": wanted.map(exit_kind_label) }),
         ),
     );
     if redo.is_some() {
@@ -246,7 +233,7 @@ pub async fn run_exit(
             }
             // The SOP wants the formative item tied to an objective, with its answer.
             if let Some(items) = &eval.output {
-                let formative = EXIT_PURPOSES[0].1;
+                let formative = exit_kind_label(ExitKind::Formative);
                 if !code_names.is_empty()
                     && items
                         .iter()

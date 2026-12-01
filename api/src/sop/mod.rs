@@ -229,6 +229,19 @@ pub enum InfoFunction {
     Create,
 }
 
+impl InfoFunction {
+    /// The verb of a block title for this function (「Find」 for 發現資訊).
+    pub fn verb(self) -> &'static str {
+        match self {
+            Self::Discover => "Find",
+            Self::Organize => "Organize",
+            Self::Analyze => "Analyze",
+            Self::Compare => "Compare",
+            Self::Create => "Create",
+        }
+    }
+}
+
 /// What an exit-ticket item is for (spec §2 step 7).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]

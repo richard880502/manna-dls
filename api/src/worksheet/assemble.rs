@@ -15,13 +15,12 @@ use super::schemas::{
 };
 use super::tiered::{self, SupportKind};
 use super::{
-    info_function_from_label, uses_choices, Audience, BankWord, Block, BlockKind, Bloom, Content,
-    Item, Level, Material, Origin, Practice, Scaffold, ScaffoldType, Settings, Vocab, VocabLang,
-    WordBank, EXIT_PURPOSES, FMT_BLANK, FMT_CHOICE, FMT_MATCHING, FMT_ORGANIZER, FMT_PARAGRAPH,
-    FMT_TABLE, FMT_TRUE_FALSE, GEN_EXAMPLE, GEN_FRAMES, GEN_GUIDING, GEN_WORD_LIST, KIND_EXAMPLE,
-    KIND_FRAMES, KIND_GUIDING, KIND_STEPS, KIND_WORD_LIST,
+    exit_kind_from_label, info_function_from_label, normalise_levels, pick_meaning, uses_choices,
+    Audience, BankWord, Block, BlockKind, Bloom, Content, Item, Level, Material, Origin, Practice,
+    Scaffold, ScaffoldType, Settings, Vocab, WordBank, FMT_BLANK, FMT_CHOICE, FMT_MATCHING,
+    FMT_ORGANIZER, FMT_PARAGRAPH, FMT_TABLE, FMT_TRUE_FALSE, GEN_EXAMPLE, GEN_FRAMES, GEN_GUIDING,
+    GEN_WORD_LIST, KIND_EXAMPLE, KIND_FRAMES, KIND_GUIDING, KIND_STEPS, KIND_WORD_LIST,
 };
-use crate::sop::ExitKind;
 
 pub const WARMUP_ID: &str = "warmup";
 pub const EXIT_ID: &str = "exit";
@@ -191,18 +190,12 @@ pub fn auto_steps(block: &Block) -> Vec<String> {
 }
 
 fn auto_procedural(block: &Block, levels: &[Level]) -> Scaffold {
-    Scaffold {
-        id: format!("{}-sp", block.id),
-        kind_type: ScaffoldType::Procedural,
-        kind: KIND_STEPS.to_string(),
-        content: String::new(),
-        steps: auto_steps(block),
-        levels: levels.to_vec(),
-        auto: true,
-        origin: Origin::Ai,
-        heading: None,
-        bank: None,
-    }
+    Scaffold::procedural(
+        format!("{}-sp", block.id),
+        KIND_STEPS,
+        auto_steps(block),
+        levels,
+    )
 }
 
 /// Puts the scaffolds of one target on its block. Without a usable procedural scaffold from the
@@ -216,18 +209,12 @@ pub fn attach_scaffolds(
     block.scaffolds.clear();
     if let Some(set) = set {
         for (i, p) in set.procedural.iter().enumerate() {
-            block.scaffolds.push(Scaffold {
-                id: format!("{}-sp{}", block.id, i + 1),
-                kind_type: ScaffoldType::Procedural,
-                kind: p.kind.clone(),
-                content: String::new(),
-                steps: p.steps_en.clone(),
-                levels: levels.to_vec(),
-                auto: true,
-                origin: Origin::Ai,
-                heading: None,
-                bank: None,
-            });
+            block.scaffolds.push(Scaffold::procedural(
+                format!("{}-sp{}", block.id, i + 1),
+                &p.kind,
+                p.steps_en.clone(),
+                levels,
+            ));
         }
         // (A question's number is the one in its id: questions that are not in every version
         // are not all in the block.)
@@ -271,18 +258,13 @@ pub fn attach_scaffolds(
             );
         for (i, (kind_type, prefix, s)) in supports.enumerate() {
             if let Some(shown) = scaffold_levels(kind_type, &s.kind, levels, ticked) {
-                block.scaffolds.push(Scaffold {
-                    id: format!("{}-{prefix}{}", block.id, i + 1),
+                block.scaffolds.push(Scaffold::support(
+                    format!("{}-{prefix}{}", block.id, i + 1),
                     kind_type,
-                    kind: s.kind.clone(),
-                    content: s.content_en.clone(),
-                    steps: Vec::new(),
-                    levels: shown,
-                    auto: false,
-                    origin: Origin::Ai,
-                    heading: None,
-                    bank: None,
-                });
+                    &s.kind,
+                    s.content_en.clone(),
+                    shown,
+                ));
             }
         }
     }
@@ -335,12 +317,7 @@ pub fn lift_frames(block: &mut Block, passage: &str) -> usize {
         };
         frames.push(frame);
         levels.extend(item.levels.iter().copied());
-        let open = |i: &Item| {
-            matches!(
-                i.answer_format.as_deref(),
-                Some(f) if f == super::FMT_SHORT || f == FMT_PARAGRAPH
-            )
-        };
+        let open = |i: &Item| frame_format(i.answer_format.as_deref());
         if items.last().is_some_and(open) {
             continue;
         }
@@ -354,27 +331,19 @@ pub fn lift_frames(block: &mut Block, passage: &str) -> usize {
     if frames.is_empty() {
         return 0;
     }
-    let levels: Vec<Level> = Level::ALL
-        .into_iter()
-        .filter(|l| levels.contains(l))
-        .collect();
+    let levels = normalise_levels(&levels);
     let content = frames.join("\n");
     match block.scaffolds.iter_mut().find(|s| {
         s.kind_type == ScaffoldType::Verbal && s.kind == KIND_FRAMES && s.levels == levels
     }) {
         Some(s) => s.content = format!("{}\n{content}", s.content.trim_end()),
-        None => block.scaffolds.push(Scaffold {
-            id: format!("{}-sf1", block.id),
-            kind_type: ScaffoldType::Verbal,
-            kind: KIND_FRAMES.to_string(),
+        None => block.scaffolds.push(Scaffold::support(
+            format!("{}-sf1", block.id),
+            ScaffoldType::Verbal,
+            KIND_FRAMES,
             content,
-            steps: Vec::new(),
             levels,
-            auto: false,
-            origin: Origin::Ai,
-            heading: None,
-            bank: None,
-        }),
+        )),
     }
     frames.len()
 }
@@ -556,19 +525,15 @@ pub fn activity_block(
                 options: it.options.clone(),
                 answer: it.answer_en.clone(),
                 evidence: it.evidence.clone().unwrap_or_default(),
-                purpose: None,
                 levels: shown,
                 origin: Origin::Ai,
                 bloom: it.bloom.as_deref().and_then(Bloom::parse),
-                hint: String::new(),
-                frame: String::new(),
-                tiers: Vec::new(),
                 table: it.table.as_ref().map(|t| t.to_item_table()),
-                kept_options: Vec::new(),
                 organizer: it
                     .organizer
                     .as_ref()
                     .map(|o| super::organizer::from_raw(o, false).0),
+                ..Item::default()
             })
         })
         .collect();
@@ -671,13 +636,7 @@ pub fn exit_block(
     levels: &[Level],
     objective_ids: &HashMap<String, String>,
 ) -> Block {
-    let purpose = |label: &str| -> ExitKind {
-        EXIT_PURPOSES
-            .iter()
-            .find(|(_, l)| *l == label)
-            .map(|(k, _)| *k)
-            .unwrap_or_default()
-    };
+    let purpose = |label: &str| exit_kind_from_label(label).unwrap_or_default();
     let mut student_tasks: Vec<String> = Vec::new();
     let mut objectives: Vec<String> = Vec::new();
     for it in items {
@@ -1549,23 +1508,19 @@ pub fn bank_text(bank: &WordBank) -> String {
         "" => w.word.trim().to_string(),
         pos => format!("{} ({pos})", w.word.trim()),
     };
-    let meaning = |w: &BankWord| {
-        let (en, zh) = (w.definition.trim(), w.meaning_zh.trim());
-        let shown = match bank.lang {
-            VocabLang::Zh if !zh.is_empty() => zh,
-            _ if !en.is_empty() => en,
-            _ => zh,
-        };
-        shown.to_string()
-    };
     if !bank.words.iter().any(|w| w.show_meaning) {
         return bank.words.iter().map(label).collect::<Vec<_>>().join(", ");
     }
     bank.words
         .iter()
-        .map(|w| match (w.show_meaning, meaning(w)) {
-            (true, m) if !m.is_empty() => format!("{}: {m}", label(w)),
-            _ => label(w),
+        .map(|w| {
+            match (
+                w.show_meaning,
+                pick_meaning(&w.definition, &w.meaning_zh, bank.lang),
+            ) {
+                (true, m) if !m.is_empty() => format!("{}: {m}", label(w)),
+                _ => label(w),
+            }
         })
         .collect::<Vec<_>>()
         .join("\n")

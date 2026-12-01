@@ -724,16 +724,8 @@ fn level_scaffolds(
         draft.steps.clone()
     };
     let mut out = vec![Scaffold {
-        id: format!("{}-sp", block.id),
-        kind_type: ScaffoldType::Procedural,
-        kind: KIND_STEPS.to_string(),
-        content: String::new(),
-        steps,
-        levels: levels.to_vec(),
         auto: draft.steps.is_empty(),
-        origin: Origin::Ai,
-        heading: None,
-        bank: None,
+        ..Scaffold::procedural(format!("{}-sp", block.id), KIND_STEPS, steps, levels)
     }];
     if !draft.example.trim().is_empty() {
         let shown: Vec<Level> = match output {
@@ -745,18 +737,13 @@ fn level_scaffolds(
             _ => levels.to_vec(),
         };
         if !shown.is_empty() {
-            out.push(Scaffold {
-                id: format!("{}-sx", block.id),
-                kind_type: ScaffoldType::Verbal,
-                kind: KIND_EXAMPLE.to_string(),
-                content: draft.example.clone(),
-                steps: Vec::new(),
-                levels: shown,
-                auto: false,
-                origin: Origin::Ai,
-                heading: None,
-                bank: None,
-            });
+            out.push(Scaffold::support(
+                format!("{}-sx", block.id),
+                ScaffoldType::Verbal,
+                KIND_EXAMPLE,
+                draft.example.clone(),
+                shown,
+            ));
         }
     }
     if let Some(linking) = &draft.linking {
@@ -770,18 +757,13 @@ fn level_scaffolds(
             } else {
                 format!("Linking words for {}", linking.function.trim())
             };
-            out.push(Scaffold {
-                id: format!("{}-sl{}", block.id, level.as_str()),
-                kind_type: ScaffoldType::Verbal,
-                kind: KIND_WORD_LIST.to_string(),
-                content: format!("{lead}: {}", words.join(", ")),
-                steps: Vec::new(),
-                levels: vec![*level],
-                auto: false,
-                origin: Origin::Ai,
-                heading: None,
-                bank: None,
-            });
+            out.push(Scaffold::support(
+                format!("{}-sl{}", block.id, level.as_str()),
+                ScaffoldType::Verbal,
+                KIND_WORD_LIST,
+                format!("{lead}: {}", words.join(", ")),
+                vec![*level],
+            ));
         }
     }
     out

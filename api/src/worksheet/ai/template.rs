@@ -315,16 +315,15 @@ fn template_scaffolds(
             let shown = scaffold_levels(s.kind_type, &s.kind, levels, &[s.kind.as_str()])
                 .unwrap_or_else(|| levels.to_vec());
             Scaffold {
-                id: format!("{block_id}-s{}", i + 1),
-                kind_type: s.kind_type,
-                kind: s.kind.clone(),
-                content,
                 steps,
-                levels: shown,
-                auto: false,
-                origin: Origin::Ai,
                 heading: s.heading.clone(),
-                bank: None,
+                ..Scaffold::support(
+                    format!("{block_id}-s{}", i + 1),
+                    s.kind_type,
+                    &s.kind,
+                    content,
+                    shown,
+                )
             }
         })
         .collect()

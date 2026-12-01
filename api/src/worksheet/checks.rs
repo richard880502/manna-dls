@@ -20,12 +20,14 @@ use super::table::{self, RawTable};
 use super::template::{SupportRole, WsTemplateSupport};
 use super::tiered::{RawLinkingWords, RawTieredLevel, RawVersion};
 use super::{
-    info_function_from_label, student_tasks, ItemTier, Level, Practice, ScaffoldType,
-    ANSWER_FORMATS, EXIT_PURPOSES, FMT_BLANK, FMT_CHOICE, FMT_MATCHING, FMT_SHORT, FMT_TABLE,
-    FMT_TRUE_FALSE, INSTRUCTIONAL_KINDS, KIND_FRAMES, KIND_STEPS, PROCEDURAL_KINDS, VERBAL_KINDS,
+    exit_kind_from_label, exit_kind_label, info_function_from_label, student_tasks, ItemTier,
+    Level, Practice, ScaffoldType, ANSWER_FORMATS, FMT_BLANK, FMT_CHOICE, FMT_MATCHING, FMT_SHORT,
+    FMT_TABLE, FMT_TRUE_FALSE, INSTRUCTIONAL_KINDS, KIND_FRAMES, KIND_STEPS, PROCEDURAL_KINDS,
+    VERBAL_KINDS,
 };
 use crate::checks::CheckResult;
 use crate::memory::OptionHabits;
+use crate::sop::{ExitKind, InfoFunction};
 use crate::syllables;
 use crate::text::clip_chars;
 use crate::text::{clean_markup, english_only, is_verbatim, locate_verbatim, norm};
@@ -51,9 +53,9 @@ fn joined(list: &[String]) -> String {
 }
 
 impl Tally {
-    fn new(names: &[&'static str]) -> Self {
+    fn new(names: impl IntoIterator<Item = &'static str>) -> Self {
         Self {
-            names: names.to_vec(),
+            names: names.into_iter().collect(),
             failures: BTreeMap::new(),
             fixed: BTreeMap::new(),
             problems: Vec::new(),
@@ -287,21 +289,8 @@ const TASK_CHECKS: [&str; 11] = [
     "blocks_in_paragraph_order",
     "at_least_3_info_functions",
 ];
-const TASK_CHECKS_WITH_BUDGET: [&str; 13] = [
-    "labels_from_spec_sets",
-    "english_only",
-    "evidence_verbatim",
-    "items_wellformed",
-    "organizer_wellformed",
-    "answer_not_in_prompt",
-    CHECK_NOT_AN_OBJECTIVE,
-    "objective_refs_valid",
-    "all_paragraphs_covered",
-    "blocks_in_paragraph_order",
-    "at_least_3_info_functions",
-    "item_count_within_budget",
-    "practice_in_order",
-];
+/// The checks only a whole design has (a single-block regeneration has no budget or stages).
+const WHOLE_DESIGN_CHECKS: [&str; 2] = ["item_count_within_budget", "practice_in_order"];
 
 /// SIOP Q4 on a whole design (blocks in their final order): when the stages do not go
 /// 示範 → 共同練習 → 同儕練習 → 獨立應用 ([`Practice::in_order`]), a failure for the repair
@@ -1098,6 +1087,60 @@ fn open_answer(answer: &str) -> bool {
 /// A question about the text that shares words with an objective but whose answer the
 /// objective does not give (「Mrs. Lin kept the umbrella stand because ______.」 under 「I can
 /// explain why Mrs. Lin kept the umbrella stand.」) is not a copy.
+pub(crate) struct ObjectiveCopy<'o> {
+    objectives: &'o [String],
+    /// The words of each objective, and of the material (spaced), split once for a whole check.
+    targets: Vec<Vec<String>>,
+    passage: String,
+}
+
+impl<'o> ObjectiveCopy<'o> {
+    pub(crate) fn new(objectives: &'o [String], passage: &str) -> Self {
+        Self {
+            objectives,
+            targets: objectives
+                .iter()
+                .map(|o| copy_words(o).into_iter().flatten().collect())
+                .collect(),
+            passage: if objectives.is_empty() {
+                String::new()
+            } else {
+                spaced_words(passage)
+            },
+        }
+    }
+
+    /// The objective the question copies, if it does.
+    pub(crate) fn find(&self, format: &str, prompt: &str, answer: &str) -> Option<&'o str> {
+        if self.objectives.is_empty() || open_answer(answer) {
+            return None;
+        }
+        let words = copy_words(prompt);
+        let plain: Vec<CopyWord> = words.iter().map(|w| (w.clone(), w.is_none())).collect();
+        let filled = filled_words(&words, answer);
+        let prompt_weight: usize = words.iter().flatten().map(|w| copy_weight(w)).sum();
+        let answer_words: Vec<String> = copy_words(answer).into_iter().flatten().collect();
+        let at = self.targets.iter().position(|target| {
+            let runs: Vec<SharedRun> = std::iter::once(plain.as_slice())
+                .chain(filled.as_deref())
+                .filter_map(|p| shared_run(p, target, &self.passage))
+                .collect();
+            let Some(heaviest) = runs.iter().map(|r| r.weight).max() else {
+                return false;
+            };
+            let blank_in_run = runs.iter().any(|r| r.answer);
+            let from_objective = !answer_words.is_empty()
+                && answer_words.iter().map(|w| copy_weight(w)).sum::<usize>() <= 8
+                && answer_words.iter().all(|w| target.contains(w));
+            let statement = format.trim() == FMT_TRUE_FALSE && heaviest * 3 >= prompt_weight * 2;
+            blank_in_run || from_objective || statement
+        })?;
+        Some(self.objectives[at].as_str())
+    }
+}
+
+/// [`ObjectiveCopy::find`] for one question (the tests'; the checks split the words once).
+#[cfg(test)]
 pub(crate) fn copied_objective<'o>(
     format: &str,
     prompt: &str,
@@ -1105,31 +1148,7 @@ pub(crate) fn copied_objective<'o>(
     objectives: &'o [String],
     passage: &str,
 ) -> Option<&'o str> {
-    if objectives.is_empty() || open_answer(answer) {
-        return None;
-    }
-    let words = copy_words(prompt);
-    let plain: Vec<CopyWord> = words.iter().map(|w| (w.clone(), w.is_none())).collect();
-    let filled = filled_words(&words, answer);
-    let prompt_weight: usize = words.iter().flatten().map(|w| copy_weight(w)).sum();
-    let answer_words: Vec<String> = copy_words(answer).into_iter().flatten().collect();
-    let passage = spaced_words(passage);
-    objectives.iter().map(String::as_str).find(|objective| {
-        let target: Vec<String> = copy_words(objective).into_iter().flatten().collect();
-        let runs: Vec<SharedRun> = std::iter::once(plain.as_slice())
-            .chain(filled.as_deref())
-            .filter_map(|p| shared_run(p, &target, &passage))
-            .collect();
-        let Some(heaviest) = runs.iter().map(|r| r.weight).max() else {
-            return false;
-        };
-        let blank_in_run = runs.iter().any(|r| r.answer);
-        let from_objective = !answer_words.is_empty()
-            && answer_words.iter().map(|w| copy_weight(w)).sum::<usize>() <= 8
-            && answer_words.iter().all(|w| target.contains(w));
-        let statement = format.trim() == FMT_TRUE_FALSE && heaviest * 3 >= prompt_weight * 2;
-        blank_in_run || from_objective || statement
-    })
+    ObjectiveCopy::new(objectives, passage).find(format, prompt, answer)
 }
 
 /// The repair note of a question copied from a learning objective.
@@ -1146,10 +1165,10 @@ pub fn objective_copy_note(iname: &str, objective: &str) -> String {
 fn objective_check(
     (format, prompt, answer): (&str, &str, &str),
     iname: &str,
-    (objectives, passage): (&[String], &str),
+    copy: &ObjectiveCopy<'_>,
     t: &mut Tally,
 ) -> bool {
-    let Some(objective) = copied_objective(format, prompt, answer, objectives, passage) else {
+    let Some(objective) = copy.find(format, prompt, answer) else {
         return true;
     };
     t.fail(
@@ -1446,15 +1465,8 @@ fn paragraph_label(nos: &[i64]) -> String {
     }
 }
 
-pub fn default_block_title(nos: &[i64], function_label: &str) -> String {
-    let verb = match function_label {
-        "發現資訊" => "Find",
-        "整理資訊" => "Organize",
-        "分析資訊" => "Analyze",
-        "比較資訊" => "Compare",
-        "創造資訊" => "Create",
-        _ => "Read and answer",
-    };
+pub fn default_block_title(nos: &[i64], function: Option<InfoFunction>) -> String {
+    let verb = function.map_or("Read and answer", InfoFunction::verb);
     format!("{}: {verb}", paragraph_label(nos))
 }
 
@@ -1462,11 +1474,14 @@ pub fn evaluate_tasks(raw: &RawTasks, ctx: &TasksCtx<'_>) -> Eval<Vec<RawBlock>>
     let n = ctx.paragraphs.len() as i64;
     let passage = ctx.paragraphs.join("\n");
     let all_tasks = student_tasks();
-    let mut t = Tally::new(if ctx.only.is_some() {
-        &TASK_CHECKS
-    } else {
-        &TASK_CHECKS_WITH_BUDGET
-    });
+    let copy = ObjectiveCopy::new(ctx.objectives, &passage);
+    let mut t = Tally::new(
+        TASK_CHECKS.into_iter().chain(
+            WHOLE_DESIGN_CHECKS
+                .into_iter()
+                .filter(|_| ctx.only.is_none()),
+        ),
+    );
     let mut blocks: Vec<RawBlock> = Vec::new();
 
     for (bi, b) in raw.blocks.iter().enumerate() {
@@ -1537,7 +1552,10 @@ pub fn evaluate_tasks(raw: &RawTasks, ctx: &TasksCtx<'_>) -> Eval<Vec<RawBlock>>
                     "改用預設標題",
                 );
             }
-            block.title_en = default_block_title(&block.paragraph_nos, &block.info_function);
+            block.title_en = default_block_title(
+                &block.paragraph_nos,
+                info_function_from_label(&block.info_function),
+            );
         }
         if !english_only(&block.instructions_en) {
             t.fail(
@@ -1625,7 +1643,7 @@ pub fn evaluate_tasks(raw: &RawTasks, ctx: &TasksCtx<'_>) -> Eval<Vec<RawBlock>>
             if !objective_check(
                 (&item.answer_format, &item.prompt_en, &item.answer_en),
                 &iname,
-                (ctx.objectives, &passage),
+                &copy,
                 &mut t,
             ) {
                 continue;
@@ -1875,7 +1893,7 @@ const WARMUP_CHECKS: [&str; 5] = [
 ];
 
 pub fn evaluate_warmup(raw: &RawWarmup, ctx: &WarmupCtx<'_>) -> Eval<CleanWarmup> {
-    let mut t = Tally::new(&WARMUP_CHECKS);
+    let mut t = Tally::new(WARMUP_CHECKS);
     let all_tasks = student_tasks();
     let mut activities = Vec::new();
     for (i, a) in raw.background_activities.iter().enumerate() {
@@ -2104,7 +2122,7 @@ pub fn item_frame(raw: &str, answer: &str) -> Result<String, String> {
         return Err("句型框架直接寫出了參考答案".to_string());
     }
     let (_, directions) = split_frames(std::slice::from_ref(&text));
-    if !directions.is_empty() && directions.len() > 1 {
+    if directions.len() > 1 {
         return Err("句型框架裡寫了作答步驟；只寫有空格的句子".to_string());
     }
     Ok(text)
@@ -2167,7 +2185,7 @@ pub fn canonical_target(written: &str, targets: &[String]) -> Option<String> {
 }
 
 pub fn evaluate_scaffolds(raw: &RawScaffolds, ctx: &ScaffoldsCtx<'_>) -> Eval<Vec<RawScaffoldSet>> {
-    let mut t = Tally::new(&SCAFFOLD_CHECKS);
+    let mut t = Tally::new(SCAFFOLD_CHECKS);
     let mut sets: Vec<RawScaffoldSet> = Vec::new();
     for s in &raw.scaffolds {
         let written = s.target.trim().to_string();
@@ -2259,8 +2277,24 @@ pub fn evaluate_scaffolds(raw: &RawScaffolds, ctx: &ScaffoldsCtx<'_>) -> Eval<Ve
         let mut verbal = support(&s.verbal, &VERBAL_KINDS, "語言鷹架");
         let instructional = support(&s.instructional, &INSTRUCTIONAL_KINDS, "教學鷹架");
         let directions = frames_without_directions(&target, &mut verbal, &mut t);
-        let item_frames = item_frames_of(&target, &s.item_frames, ctx, &mut t);
-        let item_hints = item_hints_of(&target, &s.item_hints, ctx, &mut t);
+        let frames: Vec<(i64, &str)> = s
+            .item_frames
+            .iter()
+            .map(|f| (f.item_no, f.frame_en.as_str()))
+            .collect();
+        let item_frames = per_item(&target, &frames, ctx, &ITEM_FRAMES, &mut t)
+            .into_iter()
+            .map(|(item_no, frame_en)| super::schemas::RawItemFrame { item_no, frame_en })
+            .collect();
+        let hints: Vec<(i64, &str)> = s
+            .item_hints
+            .iter()
+            .map(|h| (h.item_no, h.hint_en.as_str()))
+            .collect();
+        let item_hints = per_item(&target, &hints, ctx, &ITEM_HINTS, &mut t)
+            .into_iter()
+            .map(|(item_no, hint_en)| super::schemas::RawItemHint { item_no, hint_en })
+            .collect();
         let mut procedural = Vec::new();
         for p in &s.procedural {
             let mut steps = clean_all(&p.steps_en);
@@ -2302,9 +2336,7 @@ pub fn evaluate_scaffolds(raw: &RawScaffolds, ctx: &ScaffoldsCtx<'_>) -> Eval<Ve
             match procedural.get_mut(at) {
                 Some(p) => {
                     for d in directions {
-                        if !p.steps_en.iter().any(|x| norm(x) == norm(&d)) {
-                            p.steps_en.push(d);
-                        }
+                        push_new(&mut p.steps_en, d);
                     }
                     p.steps_en.truncate(MAX_STEPS_WITH_DIRECTIONS);
                 }
@@ -2355,119 +2387,85 @@ pub fn evaluate_scaffolds(raw: &RawScaffolds, ctx: &ScaffoldsCtx<'_>) -> Eval<Ve
     t.finish(output)
 }
 
-/// The sentence frames of one target's questions that may stay: a frame goes only to a question
-/// that wants a spoken or written answer ([`frame_format`]); one for another question, or for a
-/// question that is not there, is dropped; one that is not a frame ([`item_frame`]) fails
-/// `supports_wellformed`, and so asks for the repair call. One frame per question (the first).
-fn item_frames_of(
+/// What differs between the per-question frames and hints of a target.
+struct PerItem {
+    noun: &'static str,
+    /// Valid text for the question's answer, or why it is not.
+    check: fn(&str, &str) -> Result<String, String>,
+    /// A frame goes only to a question that wants a spoken or written answer ([`frame_format`]).
+    frame_formats_only: bool,
+}
+
+const ITEM_FRAMES: PerItem = PerItem {
+    noun: "句型框架",
+    check: item_frame,
+    frame_formats_only: true,
+};
+const ITEM_HINTS: PerItem = PerItem {
+    noun: "提示",
+    check: item_hint,
+    frame_formats_only: false,
+};
+
+/// The per-question frames ([`ITEM_FRAMES`]) or hints ([`ITEM_HINTS`]) of one target that may
+/// stay, as (question number, text). One for a question that is not there is dropped; so is a
+/// second for the same question (the first stays); a frame for a question that wants no frame
+/// too. One that is not valid ([`item_frame`], [`item_hint`]) fails `supports_wellformed`, and
+/// so asks for the repair call.
+fn per_item(
     target: &str,
-    raw: &[super::schemas::RawItemFrame],
+    raw: &[(i64, &str)],
     ctx: &ScaffoldsCtx<'_>,
+    kind: &PerItem,
     t: &mut Tally,
-) -> Vec<super::schemas::RawItemFrame> {
+) -> Vec<(i64, String)> {
+    let noun = kind.noun;
     let items: &[(String, String)] = ctx
         .items
         .iter()
         .find(|x| x.target == target)
         .map_or(&[], |x| x.items.as_slice());
-    let mut out: Vec<super::schemas::RawItemFrame> = Vec::new();
-    for f in raw {
-        let at = usize::try_from(f.item_no)
+    let mut out: Vec<(i64, String)> = Vec::new();
+    for &(item_no, text) in raw {
+        let at = usize::try_from(item_no)
             .ok()
             .filter(|n| (1..=items.len()).contains(n));
         let Some(n) = at else {
             if !items.is_empty() {
                 t.fixed(
                     "supports_wellformed",
-                    format!("{target} 沒有第 {} 題，句型框架不能放在那裡。", f.item_no),
-                    "拿掉這個句型框架",
+                    format!("{target} 沒有第 {item_no} 題，{noun}不能放在那裡。"),
+                    &format!("拿掉這個{noun}"),
                 );
             }
             continue;
         };
         let (format, answer) = &items[n - 1];
-        if !frame_format(Some(format)) {
+        if kind.frame_formats_only && !frame_format(Some(format)) {
             t.fixed(
                 "supports_wellformed",
-                format!("{target} 的第 {n} 題是{format}，不需要口說或書寫的句型框架。"),
-                "拿掉這個句型框架",
+                format!("{target} 的第 {n} 題是{format}，不需要口說或書寫的{noun}。"),
+                &format!("拿掉這個{noun}"),
             );
             continue;
         }
-        if out.iter().any(|o| o.item_no == f.item_no) {
+        if out.iter().any(|(no, _)| *no == item_no) {
             t.fixed(
                 "supports_wellformed",
-                format!("{target} 的第 {n} 題有兩個句型框架。"),
+                format!("{target} 的第 {n} 題有兩個{noun}。"),
                 "只留第一個",
             );
             continue;
         }
-        match item_frame(&f.frame_en, answer) {
-            Ok(frame) => out.push(super::schemas::RawItemFrame {
-                item_no: f.item_no,
-                frame_en: frame,
-            }),
+        match (kind.check)(text, answer) {
+            Ok(text) => out.push((item_no, text)),
             Err(why) => t.fail(
                 "supports_wellformed",
                 format!(
-                    "{target} 第 {n} 題的句型框架（「{}」）有問題：{why}。",
-                    clip_chars(&f.frame_en, 80)
+                    "{target} 第 {n} 題的{noun}（「{}」）有問題：{why}。",
+                    clip_chars(text, 80)
                 ),
-                "拿掉這個句型框架",
-            ),
-        }
-    }
-    out
-}
-
-/// The hints of one target's questions that may stay: for a question that is there, one per
-/// question (the first); one that is not a hint ([`item_hint`]) fails `supports_wellformed`.
-fn item_hints_of(
-    target: &str,
-    raw: &[super::schemas::RawItemHint],
-    ctx: &ScaffoldsCtx<'_>,
-    t: &mut Tally,
-) -> Vec<super::schemas::RawItemHint> {
-    let items: &[(String, String)] = ctx
-        .items
-        .iter()
-        .find(|x| x.target == target)
-        .map_or(&[], |x| x.items.as_slice());
-    let mut out: Vec<super::schemas::RawItemHint> = Vec::new();
-    for h in raw {
-        let at = usize::try_from(h.item_no)
-            .ok()
-            .filter(|n| (1..=items.len()).contains(n));
-        let Some(n) = at else {
-            if !items.is_empty() {
-                t.fixed(
-                    "supports_wellformed",
-                    format!("{target} 沒有第 {} 題，提示不能放在那裡。", h.item_no),
-                    "拿掉這個提示",
-                );
-            }
-            continue;
-        };
-        if out.iter().any(|o| o.item_no == h.item_no) {
-            t.fixed(
-                "supports_wellformed",
-                format!("{target} 的第 {n} 題有兩個提示。"),
-                "只留第一個",
-            );
-            continue;
-        }
-        match item_hint(&h.hint_en, &items[n - 1].1) {
-            Ok(hint) => out.push(super::schemas::RawItemHint {
-                item_no: h.item_no,
-                hint_en: hint,
-            }),
-            Err(why) => t.fail(
-                "supports_wellformed",
-                format!(
-                    "{target} 第 {n} 題的提示（「{}」）有問題：{why}。",
-                    clip_chars(&h.hint_en, 80)
-                ),
-                "拿掉這個提示",
+                &format!("拿掉這個{noun}"),
             ),
         }
     }
@@ -2554,18 +2552,19 @@ pub fn evaluate_exit_items(
     ctx: &ExitCtx<'_>,
     whole_set: bool,
 ) -> Eval<Vec<RawExitItem>> {
-    let mut t = Tally::new(&EXIT_CHECKS);
+    let mut t = Tally::new(EXIT_CHECKS);
+    let copy = ObjectiveCopy::new(ctx.objectives, ctx.passage);
     let all_tasks = student_tasks();
     let prompts: HashSet<String> = ctx
         .task_prompts
         .iter()
         .map(|p| norm(p).to_lowercase())
         .collect();
-    let formative = EXIT_PURPOSES[0].1;
+    let formative = exit_kind_label(ExitKind::Formative);
     let mut items: Vec<RawExitItem> = Vec::new();
     for (i, it) in raw.items.iter().enumerate() {
         let name = format!("第 {} 題", i + 1);
-        if !EXIT_PURPOSES.iter().any(|(_, l)| *l == it.purpose)
+        if exit_kind_from_label(&it.purpose).is_none()
             || !ANSWER_FORMATS.contains(&it.answer_format.as_str())
         {
             t.fail(
@@ -2631,7 +2630,7 @@ pub fn evaluate_exit_items(
                     item.sample_answer_en.as_deref().unwrap_or_default(),
                 ),
                 &name,
-                (ctx.objectives, ctx.passage),
+                &copy,
                 &mut t,
             )
         {
@@ -2955,7 +2954,7 @@ pub fn evaluate_section(
     raw: &crate::worksheet::template::RawSectionOut,
     ctx: &SectionCtx<'_>,
 ) -> Eval<CleanSection> {
-    let mut t = Tally::new(&SECTION_CHECKS);
+    let mut t = Tally::new(SECTION_CHECKS);
     let (out, _) = section_core(raw, ctx, &mut t);
     finish_section(out, ctx, t, |out| out)
 }
@@ -2985,9 +2984,10 @@ fn section_core(
         ctx,
         t,
     );
+    let copy = ObjectiveCopy::new(ctx.objectives, ctx.passage);
     for (ii, it) in raw.items.iter().enumerate() {
         let iname = format!("第 {} 題", ii + 1);
-        if let Some(item) = section_item(it, &iname, syllable_section, ctx, t) {
+        if let Some(item) = section_item(it, &iname, syllable_section, (ctx, &copy), t) {
             out.items.push(item);
         }
     }
@@ -3108,7 +3108,7 @@ pub fn evaluate_template_section(
     ctx: &SectionCtx<'_>,
     sup: &SupportsCtx<'_>,
 ) -> Eval<TemplateSection> {
-    let mut t = Tally::new(&TEMPLATE_SECTION_CHECKS);
+    let mut t = Tally::new(TEMPLATE_SECTION_CHECKS);
     let (mut out, syllable_section) = section_core(raw, ctx, &mut t);
     let mut supports = supports_of(raw, &out.scaffold, sup, syllable_section, ctx, &mut t);
     sort_supports(&mut supports, &mut t);
@@ -3345,9 +3345,7 @@ fn lift_template_frames(
     passage: &str,
     t: &mut Tally,
 ) {
-    let open = |i: &CleanSectionItem| {
-        i.answer_format == FMT_SHORT || i.answer_format == super::FMT_PARAGRAPH
-    };
+    let open = |i: &CleanSectionItem| frame_format(Some(&i.answer_format));
     let mut kept: Vec<CleanSectionItem> = Vec::new();
     for (k, mut item) in std::mem::take(items).into_iter().enumerate() {
         let iname = format!("第 {} 題", k + 1);
@@ -3434,7 +3432,7 @@ fn section_item(
     it: &crate::worksheet::template::RawOutItem,
     iname: &str,
     syllable_section: bool,
-    ctx: &SectionCtx<'_>,
+    (ctx, copy): (&SectionCtx<'_>, &ObjectiveCopy<'_>),
     t: &mut Tally,
 ) -> Option<CleanSectionItem> {
     let format = it.answer_format.trim().to_string();
@@ -3466,7 +3464,7 @@ fn section_item(
     if !objective_check(
         (&item.answer_format, &item.prompt, &item.answer),
         iname,
-        (ctx.objectives, ctx.passage),
+        copy,
         t,
     ) {
         return None;
@@ -3547,7 +3545,7 @@ pub struct CleanRevision {
 /// keeping the position of every item so the caller can tell which change failed (and keep the
 /// original there). There is no item-count or has-items check: the kept items are the block's.
 pub fn evaluate_revision(draft: &RevisionDraft<'_>, ctx: &SectionCtx<'_>) -> Eval<CleanRevision> {
-    let mut t = Tally::new(&REVISION_CHECKS);
+    let mut t = Tally::new(REVISION_CHECKS);
     let mut title = draft.title.map(clean);
     let mut instructions = draft.instructions.map(clean);
     let syllable_section =
@@ -3570,10 +3568,11 @@ pub fn evaluate_revision(draft: &RevisionDraft<'_>, ctx: &SectionCtx<'_>) -> Eva
         ctx,
         &mut t,
     );
+    let copy = ObjectiveCopy::new(ctx.objectives, ctx.passage);
     let items = draft
         .items
         .iter()
-        .map(|(name, it)| section_item(it, name, syllable_section, ctx, &mut t))
+        .map(|(name, it)| section_item(it, name, syllable_section, (ctx, &copy), &mut t))
         .collect();
     t.finish(Some(CleanRevision {
         title,
@@ -3659,17 +3658,8 @@ const BLOOM_CHECKS: [&str; 10] = [
     "steps_written",
 ];
 
-const TIERED_CHECKS: [&str; 15] = [
-    "labels_from_spec_sets",
-    "items_wellformed",
-    "organizer_wellformed",
-    "answer_not_in_prompt",
-    CHECK_NOT_AN_OBJECTIVE,
-    "evidence_verbatim",
-    "item_count_within_plan",
-    "has_items",
-    "syllables_match_dictionary",
-    "steps_written",
+/// What a tiered level checks besides [`BLOOM_CHECKS`].
+const TIERED_EXTRA_CHECKS: [&str; 5] = [
     "support_forms_by_version",
     "support_wellformed",
     "no_answer_location",
@@ -3700,7 +3690,7 @@ struct SharedRaw<'a> {
 fn shared_item(
     raw: SharedRaw<'_>,
     iname: &str,
-    ctx: &BloomCtx<'_>,
+    (ctx, copy): (&BloomCtx<'_>, &ObjectiveCopy<'_>),
     t: &mut Tally,
 ) -> Option<(CleanSectionItem, Vec<usize>)> {
     let format = raw.answer_format.trim().to_string();
@@ -3736,7 +3726,7 @@ fn shared_item(
     if !objective_check(
         (&item.answer_format, &item.prompt, &item.answer),
         iname,
-        (ctx.objectives, ctx.passage),
+        copy,
         t,
     ) {
         return None;
@@ -3835,7 +3825,8 @@ fn clean_example(raw: &str, answers: &[&str], t: &mut Tally) -> String {
 /// ([`shared_item`]), its hint, the written steps and the example. More questions than asked
 /// for are cut.
 pub fn evaluate_bloom_level(raw: &RawBloomLevel, ctx: &BloomCtx<'_>) -> Eval<CleanBloomLevel> {
-    let mut t = Tally::new(&BLOOM_CHECKS);
+    let mut t = Tally::new(BLOOM_CHECKS);
+    let copy = ObjectiveCopy::new(ctx.objectives, ctx.passage);
     let mut out = CleanBloomLevel {
         instructions: clean(&raw.instructions),
         ..CleanBloomLevel::default()
@@ -3853,7 +3844,7 @@ pub fn evaluate_bloom_level(raw: &RawBloomLevel, ctx: &BloomCtx<'_>) -> Eval<Cle
             table: it.table.as_ref(),
             tiered: false,
         };
-        let Some((item, paragraph_nos)) = shared_item(shared, &iname, ctx, &mut t) else {
+        let Some((item, paragraph_nos)) = shared_item(shared, &iname, (ctx, &copy), &mut t) else {
             continue;
         };
         out.items.push(CleanBloomItem {
@@ -4148,7 +4139,8 @@ fn linking_of(raw: &RawLinkingWords, t: &mut Tally) -> Option<CleanLinking> {
 /// model sentence with its word bank (T4), an answer and a scoring note per version, full
 /// sentences above 基礎版 (T6). Then the steps (R5), the example and the linking words (T5).
 pub fn evaluate_tiered_level(raw: &RawTieredLevel, ctx: &BloomCtx<'_>) -> Eval<CleanBloomLevel> {
-    let mut t = Tally::new(&TIERED_CHECKS);
+    let mut t = Tally::new(BLOOM_CHECKS.into_iter().chain(TIERED_EXTRA_CHECKS));
+    let copy = ObjectiveCopy::new(ctx.objectives, ctx.passage);
     let mut out = CleanBloomLevel::default();
     let no_options: Vec<String> = Vec::new();
     'items: for (ii, it) in raw.items.iter().enumerate() {
@@ -4164,7 +4156,7 @@ pub fn evaluate_tiered_level(raw: &RawTieredLevel, ctx: &BloomCtx<'_>) -> Eval<C
             table: it.table.as_ref(),
             tiered: true,
         };
-        let Some((item, paragraph_nos)) = shared_item(shared, &iname, ctx, &mut t) else {
+        let Some((item, paragraph_nos)) = shared_item(shared, &iname, (ctx, &copy), &mut t) else {
             continue;
         };
         let mut tiers: Vec<ItemTier> = Vec::new();
@@ -4248,7 +4240,7 @@ const BLOOM_CHECK_CHECKS: [&str; 2] = ["ids_valid", "every_item_judged"];
 /// Unknown ids and levels are dropped, a repeated id keeps its first judgement; a question left
 /// out is a failure (one repair call), after which it simply stays unjudged.
 pub fn evaluate_bloom_check(raw: &RawBloomCheck, ids: &[String]) -> Eval<Vec<Judged>> {
-    let mut t = Tally::new(&BLOOM_CHECK_CHECKS);
+    let mut t = Tally::new(BLOOM_CHECK_CHECKS);
     let mut out: Vec<Judged> = Vec::new();
     for j in &raw.items {
         let Some(index) = ids.iter().position(|id| id == j.id.trim()) else {

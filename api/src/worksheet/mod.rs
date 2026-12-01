@@ -195,6 +195,20 @@ pub const EXIT_PURPOSES: [(ExitKind, &str); 3] = [
     (ExitKind::Questions, "蒐集問題"),
 ];
 
+pub fn exit_kind_label(kind: ExitKind) -> &'static str {
+    EXIT_PURPOSES
+        .iter()
+        .find(|(k, _)| *k == kind)
+        .map_or("", |(_, l)| *l)
+}
+
+pub fn exit_kind_from_label(label: &str) -> Option<ExitKind> {
+    EXIT_PURPOSES
+        .iter()
+        .find(|(_, l)| *l == label)
+        .map(|(k, _)| *k)
+}
+
 // ---------------------------------------------------------------- limits
 
 use crate::validation::{max_chars, unique_ids, MAX_FIELD_CHARS, MAX_ID_CHARS};
@@ -436,7 +450,7 @@ fn normalise_labels(
         .collect())
 }
 
-fn normalise_levels(levels: &[Level]) -> Vec<Level> {
+pub(crate) fn normalise_levels(levels: &[Level]) -> Vec<Level> {
     Level::ALL
         .into_iter()
         .filter(|l| levels.contains(l))
@@ -681,16 +695,21 @@ impl<'de> Deserialize<'de> for Vocab {
     }
 }
 
+/// The meaning printed in `lang` out of the English and the Chinese one (see [`Vocab::meaning`]).
+pub(crate) fn pick_meaning<'a>(en: &'a str, zh: &'a str, lang: VocabLang) -> &'a str {
+    let (en, zh) = (en.trim(), zh.trim());
+    match lang {
+        VocabLang::Zh if !zh.is_empty() => zh,
+        _ if !en.is_empty() => en,
+        _ => zh,
+    }
+}
+
 impl Vocab {
     /// The meaning printed in `lang`: the Chinese one when asked for and written, else the
     /// English one; and the other way round when the English one is empty.
     pub fn meaning(&self, lang: VocabLang) -> &str {
-        let (en, zh) = (self.definition.trim(), self.meaning_zh.trim());
-        match lang {
-            VocabLang::Zh if !zh.is_empty() => zh,
-            _ if !en.is_empty() => en,
-            _ => zh,
-        }
+        pick_meaning(&self.definition, &self.meaning_zh, lang)
     }
 
     /// Whether the Chinese meaning is still to be written.
@@ -811,7 +830,7 @@ impl ItemTable {
     pub fn without_placeholders(mut self, prompt: &str) -> Self {
         let is_bad = |c: &String| !c.trim().is_empty() && table::is_placeholder(c);
         if self.columns.iter().any(is_bad) {
-            match columns_from_prompt(prompt).or_else(|| table::columns_named_in_prompt(prompt)) {
+            match table::named_columns(prompt) {
                 Some(named) => self.columns = named,
                 None => {
                     for c in self.columns.iter_mut().filter(|c| is_bad(c)) {
@@ -828,9 +847,7 @@ impl ItemTable {
     /// columns without headings (the grid the sheet has always printed).
     pub fn for_prompt(prompt: &str) -> Self {
         Self {
-            columns: columns_from_prompt(prompt)
-                .or_else(|| table::columns_named_in_prompt(prompt))
-                .unwrap_or_else(|| vec![String::new(); 2]),
+            columns: table::named_columns(prompt).unwrap_or_else(|| vec![String::new(); 2]),
             rows: TABLE_ROWS,
             row_labels: Vec::new(),
         }
@@ -957,7 +974,7 @@ pub fn parse_word_list(text: &str) -> Option<Vec<String>> {
 }
 
 /// What is stored (and what the editor sends): [`Scaffold`] before its word bank is read.
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 #[serde(default)]
 struct ScaffoldWire {
     id: String,
@@ -971,24 +988,6 @@ struct ScaffoldWire {
     origin: Origin,
     heading: Option<String>,
     bank: Option<WordBank>,
-}
-
-impl Default for ScaffoldWire {
-    fn default() -> Self {
-        let s = Scaffold::default();
-        Self {
-            id: s.id,
-            kind_type: s.kind_type,
-            kind: s.kind,
-            content: s.content,
-            steps: s.steps,
-            levels: s.levels,
-            auto: s.auto,
-            origin: s.origin,
-            heading: s.heading,
-            bank: None,
-        }
-    }
 }
 
 impl From<ScaffoldWire> for Scaffold {
@@ -1020,7 +1019,49 @@ impl<'de> Deserialize<'de> for Scaffold {
 /// Longest heading a scaffold may print over it.
 pub const MAX_SCAFFOLD_HEADING_CHARS: usize = 80;
 
+/// A word bank's words as the comma-separated list its `content` holds.
+fn bank_content(bank: &WordBank) -> String {
+    bank.words
+        .iter()
+        .map(|w| w.word.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 impl Scaffold {
+    /// A procedural scaffold the system adds (spec §3.3), written by Manna.
+    pub fn procedural(id: String, kind: &str, steps: Vec<String>, levels: &[Level]) -> Self {
+        Self {
+            id,
+            kind_type: ScaffoldType::Procedural,
+            kind: kind.to_string(),
+            steps,
+            levels: levels.to_vec(),
+            auto: true,
+            origin: Origin::Ai,
+            ..Self::default()
+        }
+    }
+
+    /// A verbal or instructional support Manna wrote (`Origin::Ai`, not added on its own).
+    pub fn support(
+        id: String,
+        kind_type: ScaffoldType,
+        kind: &str,
+        content: String,
+        levels: Vec<Level>,
+    ) -> Self {
+        Self {
+            id,
+            kind_type,
+            kind: kind.to_string(),
+            content,
+            levels,
+            origin: Origin::Ai,
+            ..Self::default()
+        }
+    }
+
     /// Whether this is a 字詞表 (「Word bank」) scaffold.
     pub fn is_word_bank(&self) -> bool {
         self.kind_type == ScaffoldType::Verbal && self.kind == KIND_WORD_LIST
@@ -1047,12 +1088,7 @@ impl Scaffold {
                     seen.push(key);
                     keep
                 });
-                self.content = b
-                    .words
-                    .iter()
-                    .map(|w| w.word.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ");
+                self.content = bank_content(&b);
                 self.bank = Some(b);
             }
             _ => {
@@ -1067,12 +1103,7 @@ impl Scaffold {
                         .collect(),
                 });
                 if let Some(b) = &self.bank {
-                    self.content = b
-                        .words
-                        .iter()
-                        .map(|w| w.word.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ");
+                    self.content = bank_content(b);
                 }
             }
         }

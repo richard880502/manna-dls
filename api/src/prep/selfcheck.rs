@@ -41,7 +41,7 @@ use crate::text::clip_chars;
 use crate::worksheet::assemble::{letter, option_label};
 use crate::worksheet::store as ws_store;
 use crate::worksheet::{
-    info_function_label, Block, BlockKind, Content, Level, Settings, EXIT_PURPOSES,
+    exit_kind_label, info_function_label, Block, BlockKind, Content, Level, Settings,
 };
 use crate::AppState;
 
@@ -663,9 +663,7 @@ fn block_text(no: usize, b: &Block, several: bool, out: &mut Vec<String>) {
             tags.push(format!("版本：{}", levels_text(&it.levels)));
         }
         if let Some(p) = it.purpose {
-            if let Some((_, label)) = EXIT_PURPOSES.iter().find(|(k, _)| *k == p) {
-                tags.push(label.to_string());
-            }
+            tags.push(exit_kind_label(p).to_string());
         }
         let tags = if tags.is_empty() {
             String::new()
