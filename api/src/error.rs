@@ -36,6 +36,27 @@ impl AppError {
         Self::NotFound(msg.into())
     }
 
+    /// What the teacher may read; `None` for an internal error, whose detail stays in the log.
+    pub fn user_message(&self) -> Option<&str> {
+        match self {
+            Self::BadRequest(m)
+            | Self::Unauthorized(m)
+            | Self::Forbidden(m)
+            | Self::NotFound(m)
+            | Self::Conflict(m)
+            | Self::Unavailable(m) => Some(m),
+            Self::Internal(_) => None,
+        }
+    }
+
+    /// [`Self::user_message`] as a value, the error itself back when it is internal.
+    pub fn into_user_message(self) -> Result<String, Self> {
+        match self.user_message() {
+            Some(m) => Ok(m.to_string()),
+            None => Err(self),
+        }
+    }
+
     fn status_and_code(&self) -> (StatusCode, &'static str) {
         match self {
             Self::BadRequest(_) => (StatusCode::BAD_REQUEST, "bad_request"),
@@ -76,17 +97,12 @@ impl From<QueryRejection> for AppError {
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let (status, code) = self.status_and_code();
-        let message = match &self {
-            Self::Internal(e) => {
-                tracing::error!(error = %format!("{e:#}"), "internal error");
+        let message = match self.user_message() {
+            Some(m) => m.to_string(),
+            None => {
+                tracing::error!(error = %self, "internal error");
                 "伺服器發生錯誤，請稍後再試。".to_string()
             }
-            Self::BadRequest(m)
-            | Self::Unauthorized(m)
-            | Self::Forbidden(m)
-            | Self::NotFound(m)
-            | Self::Conflict(m)
-            | Self::Unavailable(m) => m.clone(),
         };
         (
             status,

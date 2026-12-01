@@ -278,15 +278,7 @@ fn worksheet_failure(input: &TurnInput, e: &AppError) -> String {
 }
 
 pub(super) fn teacher_message(e: &AppError) -> String {
-    match e {
-        AppError::BadRequest(m)
-        | AppError::NotFound(m)
-        | AppError::Conflict(m)
-        | AppError::Forbidden(m)
-        | AppError::Unauthorized(m)
-        | AppError::Unavailable(m) => m.clone(),
-        AppError::Internal(_) => MSG_INTERNAL.to_string(),
-    }
+    e.user_message().unwrap_or(MSG_INTERNAL).to_string()
 }
 
 pub(super) type Outcome = Result<(Option<Value>, Option<i64>), String>;

@@ -186,15 +186,7 @@ pub async fn run_queued(state: &AppState, id: i64, run: i32) -> AppResult<()> {
                     tracing::error!(template_id = id, error = %e, "template extraction failed");
                     Err(MSG_INTERNAL.to_string())
                 }),
-            Err(
-                AppError::BadRequest(m)
-                | AppError::Conflict(m)
-                | AppError::NotFound(m)
-                | AppError::Unavailable(m)
-                | AppError::Forbidden(m)
-                | AppError::Unauthorized(m),
-            ) => Err(m),
-            Err(e) => return Err(e),
+            Err(e) => Err(e.into_user_message()?),
         },
     };
     finish(state, id, teacher_id, run, outcome).await
@@ -311,15 +303,7 @@ async fn after_ocr(
     }
     let material = match source(db, teacher_id, material_id).await {
         Ok(m) => m,
-        Err(
-            AppError::BadRequest(m)
-            | AppError::Conflict(m)
-            | AppError::NotFound(m)
-            | AppError::Unavailable(m)
-            | AppError::Forbidden(m)
-            | AppError::Unauthorized(m),
-        ) => return Ok(Some(Err(m))),
-        Err(e) => return Err(e),
+        Err(e) => return Ok(Some(Err(e.into_user_message()?))),
     };
     if state.config.ai_queue_enabled {
         // The extraction proper waits in the queue; the job closes the template.

@@ -232,15 +232,10 @@ async fn work(state: &AppState, job: Job) {
 }
 
 fn failure_message(error: &AppError) -> String {
-    match error {
-        AppError::BadRequest(m)
-        | AppError::NotFound(m)
-        | AppError::Conflict(m)
-        | AppError::Forbidden(m)
-        | AppError::Unauthorized(m)
-        | AppError::Unavailable(m) => m.clone(),
-        AppError::Internal(_) => "處理這個請求時發生錯誤。請按「再試一次」。".to_string(),
-    }
+    error
+        .user_message()
+        .unwrap_or("處理這個請求時發生錯誤。請按「再試一次」。")
+        .to_string()
 }
 
 /// `usage_logs` `ai_job_finished`: when it waited and how long it ran (no content).
