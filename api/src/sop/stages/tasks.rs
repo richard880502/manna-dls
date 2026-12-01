@@ -272,11 +272,8 @@ pub async fn run_tasks(
     let paragraphs = &input.material.paragraphs;
     let content = &input.version.content;
     let codes = objective_codes(content);
-    let code_ids: Vec<(String, String)> = codes
-        .iter()
-        .map(|(c, o)| (c.clone(), o.id.clone()))
-        .collect();
-    let code_names: Vec<String> = code_ids.iter().map(|(c, _)| c.clone()).collect();
+    let code_ids = code_ids(&codes);
+    let code_names = code_names_of(&code_ids);
     let objectives = objective_texts(&codes);
     let passages = texts(paragraphs);
     // 換一個: the one block again, over the same paragraphs, with about as many tasks.
@@ -348,7 +345,7 @@ pub async fn run_tasks(
         "item_budget": budget,
         "selected_student_tasks": [],
         "selected_answer_formats": [],
-        "objective_ids": code_names,
+        "objective_ids": &code_names,
         "only": only,
         // A redo is worded differently from the block it replaces.
         "run_no": if redo.is_some() { job_id % 50 + 2 } else { 1 },
@@ -365,7 +362,6 @@ pub async fn run_tasks(
         temperature,
         trace(input, json!({ "step": "tasks", "only": only })),
     );
-    let check_codes = code_names_of(&code_ids);
     let tasks = run_call(
         state,
         input,
@@ -373,20 +369,18 @@ pub async fn run_tasks(
         PHASE_TASKS_REPAIR,
         call,
         |raw: &RawTasks| {
-            eval_to_checked(
-                evaluate_tasks(
-                    raw,
-                    &TasksCtx {
-                        paragraphs: &passages,
-                        objective_ids: &check_codes,
-                        item_budget: budget,
-                        only: only.as_deref(),
-                        habits,
-                        objectives: &objectives,
-                    },
-                ),
-                |blocks| blocks,
+            evaluate_tasks(
+                raw,
+                &TasksCtx {
+                    paragraphs: &passages,
+                    objective_ids: &code_names,
+                    item_budget: budget,
+                    only: only.as_deref(),
+                    habits,
+                    objectives: &objectives,
+                },
             )
+            .into()
         },
     )
     .await?;
@@ -449,17 +443,15 @@ pub async fn run_tasks(
         PHASE_SCAFFOLDS_REPAIR,
         scaffold_call,
         |raw: &RawScaffolds| {
-            eval_to_checked(
-                evaluate_scaffolds(
-                    raw,
-                    &ScaffoldsCtx {
-                        targets: &names,
-                        answers: &answers,
-                        items: &[],
-                    },
-                ),
-                |sets| sets,
+            evaluate_scaffolds(
+                raw,
+                &ScaffoldsCtx {
+                    targets: &names,
+                    answers: &answers,
+                    items: &[],
+                },
             )
+            .into()
         },
     )
     .await?;

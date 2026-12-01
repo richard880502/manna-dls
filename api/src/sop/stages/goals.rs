@@ -91,11 +91,7 @@ pub fn evaluate_goals(
         if !targets.contains(&p.no) {
             eval.problems.push(format!(
                 "這次只需要輸出 {}，不要輸出 [P{}]。",
-                targets
-                    .iter()
-                    .map(|n| format!("[P{n}]"))
-                    .collect::<Vec<_>>()
-                    .join("、"),
+                paragraph_labels(targets, "、"),
                 p.no
             ));
             continue;
@@ -169,11 +165,7 @@ pub fn evaluate_goals(
     if !eval.missing.is_empty() {
         eval.problems.push(format!(
             "沒有輸出這些段落：{}。每一段都要有一筆。",
-            eval.missing
-                .iter()
-                .map(|n| format!("[P{n}]"))
-                .collect::<Vec<_>>()
-                .join("、")
+            paragraph_labels(&eval.missing, "、")
         ));
     }
     eval
@@ -248,10 +240,7 @@ pub async fn run_goals(
     let paragraphs = &input.material.paragraphs;
     let content = &input.version.content;
     let codes = objective_codes(content);
-    let code_ids: Vec<(String, String)> = codes
-        .iter()
-        .map(|(c, o)| (c.clone(), o.id.clone()))
-        .collect();
+    let code_ids = code_ids(&codes);
     let all: Vec<i32> = paragraphs.iter().map(|p| p.no).collect();
     let targets: Vec<i32> = match input.scope.paragraph_id() {
         Some(id) => paragraphs
@@ -264,11 +253,7 @@ pub async fn run_goals(
     let only = if input.scope.paragraph_id().is_some() {
         format!(
             "這次只需要輸出的段落：{}。paragraphs 只輸出這些段落，每段一筆。",
-            targets
-                .iter()
-                .map(|n| format!("[P{n}]"))
-                .collect::<Vec<_>>()
-                .join("、")
+            paragraph_labels(&targets, "、")
         )
     } else {
         String::new()
@@ -286,7 +271,7 @@ pub async fn run_goals(
             if analysis.is_empty() {
                 "（教師還沒有做教材分析）".to_string()
             } else {
-                analysis
+                analysis.clone()
             },
         ),
         (
@@ -302,10 +287,7 @@ pub async fn run_goals(
     ]);
     let mut context = base_context(input);
     context
-        .add(
-            "你的教材分析",
-            &super::super::ai::analysis_summary(&input.version, paragraphs),
-        )
+        .add("你的教材分析", &analysis)
         .add("第 3 步的目標", &format!("{} 項", codes.len()));
     let context = context.into_vec();
     let mut call = new_call(

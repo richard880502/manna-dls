@@ -39,12 +39,17 @@ pub fn labels_or(labels: &[String], empty: &str) -> String {
     }
 }
 
-/// Paragraph numbers as `[P1][P2]`.
-pub fn nos_label(nos: &[i64]) -> String {
+/// Paragraph numbers as `[P1]<sep>[P2]`.
+pub fn paragraph_labels<N: std::fmt::Display>(nos: &[N], sep: &str) -> String {
     nos.iter()
         .map(|n| format!("[P{n}]"))
         .collect::<Vec<_>>()
-        .join("")
+        .join(sep)
+}
+
+/// Paragraph numbers as `[P1][P2]`.
+pub fn nos_label(nos: &[i64]) -> String {
+    paragraph_labels(nos, "")
 }
 
 /// Clips to `max` characters, adding an ellipsis when something was cut.

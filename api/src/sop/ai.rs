@@ -869,10 +869,7 @@ fn not_shown<T: Serialize>(outcome: Outcome<T>, context: Vec<AiContextItem>) -> 
 }
 
 fn nos(list: &[i32]) -> String {
-    list.iter()
-        .map(|n| format!("[P{n}]"))
-        .collect::<Vec<_>>()
-        .join("、")
+    crate::text::paragraph_labels(list, "、")
 }
 
 // ---------------------------------------------------------------- (a) passage analysis

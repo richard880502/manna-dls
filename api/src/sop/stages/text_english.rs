@@ -203,20 +203,10 @@ pub async fn suggest_text_english(
         Vec::new()
     };
     let original = text.trim().to_string();
-    let outcome = generation::call_in(
-        state,
-        teacher_id,
-        (Some(lesson.unit_id), Some(lesson.id)),
-        call,
-        |_| Vec::new(),
-        |raw: &RawTextEnglish| evaluate_text_english(raw, &original),
-        generation::nothing,
-    )
-    .await?;
-    Ok(match outcome {
-        Ok((out, id)) => result_json(AiResult::shown(id, out, Vec::new())),
-        Err(failure) => failed_result(&failure, Vec::new()),
+    answer_now(state, teacher_id, lesson, call, |raw: &RawTextEnglish| {
+        evaluate_text_english(raw, &original)
     })
+    .await
 }
 
 #[cfg(test)]

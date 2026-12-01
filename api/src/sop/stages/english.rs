@@ -122,20 +122,10 @@ pub async fn suggest_english(
     // The teacher's own words are the input here, not the material: nothing is redacted.
     call.redact = Vec::new();
     let original = english.trim().to_string();
-    let outcome = generation::call_in(
-        state,
-        teacher_id,
-        (Some(lesson.unit_id), Some(lesson.id)),
-        call,
-        |_| Vec::new(),
-        |raw: &RawEnglish| evaluate_english(raw, &original),
-        generation::nothing,
-    )
-    .await?;
-    Ok(match outcome {
-        Ok((out, id)) => result_json(AiResult::shown(id, out, Vec::new())),
-        Err(failure) => failed_result(&failure, Vec::new()),
+    answer_now(state, teacher_id, lesson, call, |raw: &RawEnglish| {
+        evaluate_english(raw, &original)
     })
+    .await
 }
 
 #[cfg(test)]

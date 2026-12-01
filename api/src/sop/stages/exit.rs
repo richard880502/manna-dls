@@ -120,10 +120,7 @@ pub async fn run_exit(
     let paragraphs = &input.material.paragraphs;
     let content = &input.version.content;
     let codes = objective_codes(content);
-    let code_ids: Vec<(String, String)> = codes
-        .iter()
-        .map(|(c, o)| (c.clone(), o.id.clone()))
-        .collect();
+    let code_ids = code_ids(&codes);
     let code_names = code_names_of(&code_ids);
     let objectives = objective_texts(&codes);
     let passage = texts(paragraphs).join("\n");
