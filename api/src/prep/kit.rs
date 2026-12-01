@@ -390,6 +390,17 @@ pub fn activity_docx(title: &str, plan: &ActivityPlan) -> anyhow::Result<Vec<u8>
     )
 }
 
+/// Why a 教學套件 turn failed, from what went wrong with each part; `None` when both parts
+/// succeeded.
+pub fn kit_error(activity: Option<&str>, worksheet: Option<&str>) -> Option<String> {
+    match (activity, worksheet) {
+        (None, None) => None,
+        (Some(a), None) => Some(format!("教學套件的課堂活動沒有完成：{a}")),
+        (None, Some(w)) => Some(format!("教學套件的差異化學習單沒有完成：{w}")),
+        (Some(a), Some(w)) => Some(format!("教學套件沒有完成。課堂活動：{a}差異化學習單：{w}")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
