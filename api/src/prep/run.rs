@@ -18,22 +18,17 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use super::images;
 use super::store::{self, SessionRow, TurnRow};
 use super::RawChange;
 use super::{
-    activity_schema, ask_schema, chip_label, clean_answer, clean_plan, clean_text, is_bare_label,
-    is_worksheet_kind, output_of, revise_schema, warmup_ideas, ActivityPlan, Answer, CurriculumRef,
-    MaterialRef, RawAnswer, RawPlan, RawRevision, ResourceItem, Resources, Revision,
-    TeacherObjectives, ACTIVITY_SCHEMA_NAME, ASK_CURRICULUM_TOP, ASK_SCHEMA_NAME, CHANGES_MAX,
-    CHANGE_ITEMS_MAX, CURRICULUM_TOP, KEY_ACTIVITY, KEY_ASK, KEY_REVISE, KIND_ACTIVITY, KIND_ASK,
-    KIND_ASSESSMENT, KIND_CHAT, KIND_KIT, KIND_RESOURCES, KIND_REVISE, KIND_TIERED, KIND_WORKSHEET,
-    MATERIALS_TOP, REPLY_CHARS, REVISE_SCHEMA_NAME,
+    activity_schema, chip_label, clean_plan, is_bare_label, is_worksheet_kind, output_of,
+    warmup_ideas, ActivityPlan, CurriculumRef, MaterialRef, RawPlan, ResourceItem, Resources,
+    TeacherObjectives, ACTIVITY_SCHEMA_NAME, CHANGE_ITEMS_MAX, CURRICULUM_TOP, KEY_ACTIVITY,
+    KIND_ACTIVITY, KIND_ASK, KIND_ASSESSMENT, KIND_CHAT, KIND_KIT, KIND_RESOURCES, KIND_TIERED,
+    KIND_WORKSHEET, MATERIALS_TOP,
 };
 use crate::ai::pipeline::Links;
-use crate::application::generation::{
-    call, nothing, prep_snapshot, Attempted, Call, CallFailure, Checked,
-};
+use crate::application::generation::{call, prep_snapshot, Attempted, Call, CallFailure, Checked};
 use crate::application::worksheets::{CreateOverrides, CreateWorksheet, WorksheetService};
 use crate::curriculum::{self, CurriculumItem};
 use crate::error::{AppError, AppResult};
@@ -50,7 +45,6 @@ use crate::worksheet::ai::{self as ws_ai};
 use crate::worksheet::assemble::project;
 use crate::worksheet::bloom::Output;
 use crate::worksheet::checks::{evaluate_section, CleanSection, CleanSectionItem, SectionCtx};
-use crate::worksheet::images::actions::{self, PictureAction};
 use crate::worksheet::material::SOURCE_LIBRARY;
 use crate::worksheet::store::{self as ws_store, Worksheet};
 use crate::worksheet::table::{self, RawTable};
@@ -58,20 +52,16 @@ use crate::worksheet::template::extract as tpl_extract;
 use crate::worksheet::template::store as tpl_store;
 use crate::worksheet::template::{RawOutItem, RawSectionOut};
 use crate::worksheet::{
-    Audience, Block, Content, Item, ItemTable, Level, Material, Origin, Settings, ANSWER_FORMATS,
-    FMT_BLANK, FMT_CHOICE, FMT_MATCHING, FMT_SHORT, FMT_TABLE, FMT_TRUE_FALSE, GEN_OBJECTIVES,
+    Audience, Block, Content, Item, ItemTable, Level, Material, Origin, Settings, FMT_BLANK,
+    FMT_CHOICE, FMT_MATCHING, FMT_SHORT, FMT_TABLE, FMT_TRUE_FALSE, GEN_OBJECTIVES,
 };
 use crate::AppState;
 
 pub const SCAFFOLD_ACTIVITY: &str = "SC-PREP-ACTIVITY";
-pub const SCAFFOLD_ASK: &str = "SC-PREP-ASK";
-pub const SCAFFOLD_REVISE: &str = "SC-PREP-REVISE";
 
 /// Output budgets. A budget only matters on a runaway; the schema caps keep a normal output
 /// well below them.
 pub const ACTIVITY_MAX_TOKENS: u32 = 8000;
-pub const ASK_MAX_TOKENS: u32 = 3000;
-pub const REVISE_MAX_TOKENS: u32 = 6000;
 pub(super) const BASE_TEMPERATURE: f32 = 0.2;
 
 pub const MSG_NO_KB: &str = "知識庫裡沒有找到相關條目。";
@@ -169,7 +159,7 @@ pub async fn start(state: &AppState, input: TurnInput) -> AppResult<()> {
 /// kinds have no job of their own (their generation is a `worksheet_run` job), `kit` makes its
 /// plan's job after its worksheet, and `resources` calls no text model.
 pub fn queued_kind(kind: &str) -> bool {
-    matches!(kind, KIND_ACTIVITY | KIND_ASK | KIND_REVISE | KIND_CHAT)
+    matches!(kind, KIND_ACTIVITY | KIND_CHAT)
 }
 
 async fn enqueue_kit_plan(
@@ -238,13 +228,9 @@ pub async fn run_queued(state: &AppState, q: Queued) -> AppResult<()> {
 // ---------------------------------------------------------------- progress (docs/API.md「產生進度」)
 
 pub const L_READ_WORKSHEET: &str = "讀學習單";
-pub const L_REVISE: &str = "照你的指示修改";
-pub const L_SAVE: &str = "存成新版本";
-const REVISE: &str = "revise";
-const SAVE: &str = "save";
 
 /// The steps a turn of `kind` runs itself. `None` for the kinds whose work is their worksheet's
-/// generation (the worksheet keeps its own steps) and for the short ones (找教學資源、直接問 AI).
+/// generation (the worksheet keeps its own steps) and for the short ones (找教學資源).
 pub fn own_steps(kind: &str) -> Option<Vec<Step>> {
     match kind {
         KIND_ACTIVITY | KIND_KIT => Some(vec![
@@ -253,11 +239,6 @@ pub fn own_steps(kind: &str) -> Option<Vec<Step>> {
             Step::new(progress::PLAN, progress::L_PLAN),
         ]),
         KIND_CHAT => Some(vec![Step::new(progress::READ, L_READ_WORKSHEET)]),
-        KIND_REVISE => Some(vec![
-            Step::new(progress::READ, L_READ_WORKSHEET),
-            Step::new(REVISE, L_REVISE),
-            Step::new(SAVE, L_SAVE),
-        ]),
         _ => None,
     }
 }
@@ -457,8 +438,6 @@ async fn run(state: &AppState, input: &TurnInput, progress: &Arc<Tracker>) -> Ap
     match input.turn.kind.as_str() {
         KIND_ACTIVITY => activity(state, input, progress).await,
         KIND_RESOURCES => resources(state, input).await,
-        KIND_ASK => ask(state, input).await,
-        KIND_REVISE => revise(state, input, progress).await,
         KIND_CHAT => super::chat::run(state, input, progress).await,
         other => Err(AppError::Internal(anyhow::anyhow!(
             "prep turn kind {other} is not run in the background"
@@ -831,7 +810,7 @@ async fn own_materials(
         .collect())
 }
 
-// ---------------------------------------------------------------- 直接問 AI
+// ---------------------------------------------------------------- 先前的輪次
 
 /// A worksheet in a line: its block titles.
 async fn worksheet_summary(db: &sqlx::PgPool, worksheet_id: Option<i64>) -> String {
@@ -935,18 +914,8 @@ async fn turn_summary(db: &sqlx::PgPool, t: &TurnRow) -> AppResult<String> {
     ))
 }
 
-/// The last three turns before `seq` as the model reads them (what the teacher asked and a line
-/// of what came back), as values for the trace and as text for the prompt. `prep_ask` and
-/// `prep_revise` send the same, so a result worked out in one can be used in the other.
-async fn recent_turns(
-    db: &sqlx::PgPool,
-    session_id: i64,
-    seq: i32,
-) -> AppResult<(Vec<Value>, String)> {
-    recent_turns_n(db, session_id, seq, 3).await
-}
-
-/// [`recent_turns`] with the last `n` turns (the chat reads six).
+/// The last `n` turns before `seq` as the model reads them (what the teacher asked and a line
+/// of what came back), as values for the trace and as text for the prompt.
 pub(super) async fn recent_turns_n(
     db: &sqlx::PgPool,
     session_id: i64,
@@ -980,117 +949,6 @@ pub(super) async fn recent_turns_n(
     Ok((recent, text))
 }
 
-async fn ask(state: &AppState, input: &TurnInput) -> AppResult<Outcome> {
-    let db = &state.db;
-    let session = &input.session;
-    let question = input.turn.request.trim().to_string();
-    let m = material(db, session).await?;
-    let (profile, class_snapshot) = class_profile(state, session).await?;
-    let found = retrieval::retrieve_curriculum_hybrid(
-        db,
-        &state.embedder,
-        &input.track,
-        &CurriculumFilter::default(),
-        &question,
-        ASK_CURRICULUM_TOP,
-    )
-    .await?;
-    let items: Vec<CurriculumItem> = found.items.iter().map(|s| s.item.clone()).collect();
-    let codes: Vec<String> = items.iter().map(|i| i.item_code.clone()).collect();
-    let (recent, recent_text) = recent_turns(db, session.id, input.turn.seq).await?;
-    let passage_text = match &m {
-        Some(m) => format!(
-            "{}（共 {} 段）\n\n{}",
-            m.display_title(),
-            m.paragraphs.len(),
-            m.marked()
-        ),
-        None => "（教師沒有提供教材）".to_string(),
-    };
-    let vars: HashMap<&'static str, String> = HashMap::from([
-        ("question", question.clone()),
-        ("recent_turns", recent_text),
-        ("class_profile", or_blank(&profile)),
-        (
-            "curriculum_items",
-            curriculum::prompt_lines(&items, 400, "（知識庫裡沒有找到相關的課綱條目）"),
-        ),
-        ("passage_numbered", passage_text),
-    ]);
-    let c = Call {
-        key: KEY_ASK,
-        scaffold: SCAFFOLD_ASK,
-        schema_name: ASK_SCHEMA_NAME,
-        schema: ask_schema(),
-        vars,
-        required: vec![
-            ("question", "教師的問題"),
-            ("class_profile", "班級特性"),
-            ("passage_numbered", "教材"),
-        ],
-        redact: vec![
-            ("passage_numbered", "備課對話教材"),
-            ("recent_turns", "先前的對話"),
-        ],
-        fake_context: json!({
-            "task": KEY_ASK,
-            "question": question,
-            "has_material": m.is_some(),
-            "recent": recent,
-            "candidates": codes,
-        }),
-        max_tokens: ASK_MAX_TOKENS,
-        temperature: BASE_TEMPERATURE,
-        snapshot: prep_snapshot(trace_of(input, Some(&class_snapshot), Some(&codes))),
-        check_name: None,
-        progress: None,
-        images: Vec::new(),
-        links: input.links(),
-    };
-    let track = input.track.clone();
-    let trace = found.trace.clone();
-    let logged_question = clip_chars(&question, 2000);
-    let result = call(
-        state,
-        session.teacher_id,
-        c,
-        crate::objectives::required,
-        |raw: &RawAnswer| match clean_answer(raw) {
-            Ok(a) => Checked {
-                output: Some(a),
-                problems: Vec::new(),
-            },
-            Err(p) => Checked {
-                output: None,
-                problems: vec![p],
-            },
-        },
-        {
-            let logged_question = &logged_question;
-            let track = &track;
-            let codes = &codes;
-            let trace = &trace;
-            move |attempted| async move {
-                if let Attempted::First(interaction_id) = attempted {
-                    retrieval::log(
-                        db,
-                        Some(interaction_id),
-                        logged_question,
-                        track,
-                        codes,
-                        trace,
-                    )
-                    .await?;
-                }
-                Ok(())
-            }
-        },
-    )
-    .await?
-    .map_err(CallFailure::into_message);
-    Ok(result.map(|(a, id): (Answer, i64)| (Some(json!(a)), Some(id))))
-}
-
 // ---------------------------------------------------------------- 修改學習單
 
 /// A block's name in the reply: 「B 區」, or its title when it is not lettered.
@@ -1110,24 +968,6 @@ pub(super) fn labels(ws: &Worksheet, content: &Content) -> HashMap<String, Strin
         .into_iter()
         .map(|b| (b.id, b.label))
         .collect()
-}
-
-struct Accepted {
-    block_id: String,
-    section: CleanSection,
-}
-
-struct RevisePlan {
-    reply: String,
-    accepted: Vec<Accepted>,
-    /// Blocks whose change did not pass the checks, with the reason.
-    dropped: Vec<String>,
-    /// The picture actions that passed the checks (applied with the text changes).
-    pictures: Vec<PictureAction>,
-    /// How many the model wrote that did not (told to the teacher).
-    pictures_dropped: usize,
-    /// The model wrote some while pictures are off.
-    pictures_off: bool,
 }
 
 /// One block change of a revision, checked like a template block: fixed answer-format labels,
@@ -1195,80 +1035,6 @@ pub(crate) fn sheet_objectives(content: &Content) -> Vec<String> {
     )
 }
 
-/// Checks every change like a template block (fixed labels, well-formed closed items, no
-/// answer in the stem, dictionary syllables, at most 12 items), and the picture actions
-/// ([`actions::check`]; a dropped action is not a reason for a second call).
-fn check_revision(
-    raw: &RawRevision,
-    content: &Content,
-    labels: &HashMap<String, String>,
-    passage: &str,
-    pictures_on: bool,
-) -> Checked<RevisePlan> {
-    let name_of = |id: &str| -> Option<String> {
-        labels
-            .get(id)
-            .filter(|l| !l.is_empty())
-            .map(|l| format!("{l} 區"))
-    };
-    let (pictures, picture_notes) = actions::check(
-        &raw.picture_actions,
-        &actions::CheckCtx {
-            content,
-            only_block: None,
-            name_of: &name_of,
-        },
-        pictures_on,
-    );
-    let mut plan = RevisePlan {
-        reply: clean_text(&raw.reply, REPLY_CHARS),
-        accepted: Vec::new(),
-        dropped: Vec::new(),
-        pictures_dropped: if pictures_on {
-            raw.picture_actions.len().saturating_sub(pictures.len())
-        } else {
-            0
-        },
-        pictures_off: !pictures_on && !raw.picture_actions.is_empty(),
-        pictures,
-    };
-    if !picture_notes.is_empty() {
-        tracing::debug!(notes = ?picture_notes, "picture actions were trimmed");
-    }
-    let objectives = sheet_objectives(content);
-    let mut problems = Vec::new();
-    let mut seen = HashSet::new();
-    for change in raw.changes.iter().take(CHANGES_MAX) {
-        let id = change.block_id.trim();
-        if !seen.insert(id.to_string()) {
-            continue;
-        }
-        let Some(block) = content.block(id) else {
-            problems.push(format!(
-                "block_id「{}」不在這份學習單裡。",
-                clip_chars(id, 40)
-            ));
-            continue;
-        };
-        let label = labels.get(id).cloned().unwrap_or_default();
-        let name = block_name(&label, &block.title);
-        match check_block_change(change, block, passage, &objectives) {
-            Ok(out) => plan.accepted.push(Accepted {
-                block_id: id.to_string(),
-                section: out,
-            }),
-            Err(reasons) => {
-                problems.push(format!("{name}（block_id {id}）：{}", reasons.join("；")));
-                plan.dropped.push(name);
-            }
-        }
-    }
-    Checked {
-        output: Some(plan),
-        problems,
-    }
-}
-
 /// A 表格整理 question the model copies back without a table (it is only changing something
 /// else) keeps the table it has, as long as the question is the same and the table is fit to
 /// print. Otherwise the table is checked like a generated one: a new question names its own
@@ -1288,38 +1054,6 @@ fn keep_table_when_left_out(it: &mut RawOutItem, old: Option<&Item>) {
     if table.columns.len() >= 2 && !table.columns.iter().any(|c| table::is_placeholder(c)) {
         it.table = Some(RawTable::from(table));
     }
-}
-
-/// The worksheet's blocks as the model sees them.
-fn blocks_for_model(
-    content: &Content,
-    labels: &HashMap<String, String>,
-    states: &[crate::worksheet::images::SlotState],
-) -> Vec<Value> {
-    content
-        .blocks
-        .iter()
-        .filter(|b| b.enabled)
-        .map(|b| {
-            json!({
-                "block_id": b.id,
-                "label": labels.get(&b.id).cloned().unwrap_or_default(),
-                "kind": b.kind,
-                "title": b.title,
-                "instructions": b.instructions,
-                // The pictures the block has (slot ids a picture action may name).
-                "pictures": actions::describe(b, states),
-                "items": b.items.iter().map(|i| json!({
-                    "answer_format": i.answer_format,
-                    "prompt": i.prompt,
-                    "options": i.options,
-                    "answer": i.answer,
-                    // 表格整理: the headings and row labels (null for other formats).
-                    "table": i.table.as_ref().map(RawTable::from),
-                })).collect::<Vec<_>>(),
-            })
-        })
-        .collect()
 }
 
 /// An item id unique in the worksheet (≤ 40 characters).
@@ -1458,278 +1192,6 @@ pub(super) fn same_content(a: &Block, b: &Block) -> bool {
             .collect()
     };
     a.title == b.title && a.instructions == b.instructions && items(a) == items(b)
-}
-
-/// A failed step ends the turn: the step that was running when it returns is the one that
-/// failed (`spawn` settles the progress with the turn's error).
-async fn revise(
-    state: &AppState,
-    input: &TurnInput,
-    progress: &Arc<Tracker>,
-) -> AppResult<Outcome> {
-    let db = &state.db;
-    let session = &input.session;
-    let Some(worksheet_id) = input.worksheet_id else {
-        return Ok(Err(MSG_WORKSHEET_GONE.to_string()));
-    };
-    let ws = match ws_store::owned(db, worksheet_id, session.teacher_id).await {
-        Ok(ws) => ws,
-        Err(AppError::NotFound(_)) => return Ok(Err(MSG_WORKSHEET_GONE.to_string())),
-        Err(e) => return Err(e),
-    };
-    let content = ws_store::latest(db, worksheet_id).await?.content;
-    progress.done(progress::READ).await;
-    let labels = labels(&ws, &content);
-    let states = crate::worksheet::images::current(db, worksheet_id).await?;
-    let blocks = blocks_for_model(&content, &labels, &states);
-    let block_ids: Vec<String> = content
-        .blocks
-        .iter()
-        .filter(|b| b.enabled)
-        .map(|b| b.id.clone())
-        .collect();
-    let pictures_on = state.images.enabled();
-    let slot_ids = actions::slot_ids(&content, None);
-    let attached = images::load(state, Some(input.turn.id), None).await?;
-    let m = &ws.material;
-    let text = m.text();
-    let instruction = input.turn.request.trim().to_string();
-    let (recent, recent_text) = recent_turns(db, session.id, input.turn.seq).await?;
-    let blocks_json = serde_json::to_string_pretty(&blocks).map_err(anyhow::Error::from)?;
-    let vars: HashMap<&'static str, String> = HashMap::from([
-        ("instruction", instruction.clone()),
-        ("recent_turns", recent_text),
-        ("worksheet_title", ws.title.clone()),
-        ("blocks_json", blocks_json),
-        ("picture_rules", actions::rules(state).await?),
-        (
-            "pictures_note",
-            "目前的圖片寫在上面每個區塊的 pictures 裡（slot_id 就是 redraw、remove 要寫的 id）。"
-                .to_string(),
-        ),
-        ("attachments_note", attached.note()),
-        ("material_title", m.display_title()),
-        ("paragraph_count", m.paragraphs.len().to_string()),
-        ("passage_numbered", m.marked()),
-        ("answer_format_labels", ANSWER_FORMATS.join("、")),
-    ]);
-    let c = Call {
-        key: KEY_REVISE,
-        scaffold: SCAFFOLD_REVISE,
-        schema_name: REVISE_SCHEMA_NAME,
-        schema: revise_schema(
-            &block_ids,
-            &slot_ids,
-            if pictures_on { actions::MAX_ACTIONS } else { 0 },
-        ),
-        vars,
-        required: vec![
-            ("instruction", "教師的修改指示"),
-            ("blocks_json", "學習單目前的區塊"),
-        ],
-        redact: vec![
-            ("passage_numbered", "學習單教材"),
-            ("blocks_json", "由教材衍生的內容"),
-            ("recent_turns", "先前的對話"),
-        ],
-        fake_context: json!({
-            "task": KEY_REVISE,
-            "instruction": instruction,
-            "recent": recent,
-            "blocks": blocks,
-        }),
-        max_tokens: REVISE_MAX_TOKENS,
-        temperature: BASE_TEMPERATURE,
-        snapshot: prep_snapshot({
-            let mut trace = trace_of(input, None, None);
-            // Ids, sizes and hashes of the attached pictures; never their bytes.
-            trace["attached_images"] = json!(attached.record);
-            trace
-        }),
-        check_name: None,
-        progress: Some((progress.clone(), REVISE)),
-        images: attached.images.clone(),
-        links: input.links(),
-    };
-    progress.start(REVISE).await;
-    let result = call(
-        state,
-        session.teacher_id,
-        c,
-        crate::objectives::required,
-        |raw: &RawRevision| check_revision(raw, &content, &labels, &text, pictures_on),
-        nothing,
-    )
-    .await?
-    .map_err(CallFailure::into_message);
-    let (plan, interaction_id) = match result {
-        Ok(r) => r,
-        Err(message) => return Ok(Err(message)),
-    };
-    progress.done(REVISE).await;
-    progress.start(SAVE).await;
-    apply_revision(state, input, &ws, plan, interaction_id).await
-}
-
-/// Writes the accepted changes into the worksheet as it is now: each replaced block goes to
-/// the block history first, and all of them make one version (`cause = "revise"`).
-async fn apply_revision(
-    state: &AppState,
-    input: &TurnInput,
-    ws: &Worksheet,
-    plan: RevisePlan,
-    interaction_id: i64,
-) -> AppResult<Outcome> {
-    let db = &state.db;
-    let RevisePlan {
-        reply,
-        accepted,
-        mut dropped,
-        pictures,
-        pictures_dropped,
-        pictures_off,
-    } = plan;
-    let mut changed: Vec<(Block, Block)> = Vec::new();
-    let mut version_no = None;
-    // Blocks that only got a picture slot (their previous state goes to the history too).
-    let mut slot_only: Vec<Block> = Vec::new();
-    let mut added: actions::Added = Vec::new();
-    let mut outcomes: Vec<actions::PictureOutcome> = Vec::new();
-    if !accepted.is_empty() || !pictures.is_empty() {
-        if ws_ai::is_running(state, ws.id).await? {
-            return Ok(Err(MSG_WORKSHEET_BUSY.to_string()));
-        }
-        let latest = ws_store::latest(db, ws.id).await?;
-        let mut next = latest.content.clone();
-        let tiered = is_tiered(ws, &next);
-        let levels: Vec<Level> = if !next.levels.is_empty() {
-            next.levels.clone()
-        } else if tiered {
-            Level::ALL.to_vec()
-        } else {
-            vec![Level::Standard]
-        };
-        for (no, a) in accepted.iter().enumerate() {
-            let Some(slot) = next.blocks.iter_mut().find(|b| b.id == a.block_id) else {
-                dropped.push(format!("「{}」", a.block_id));
-                continue;
-            };
-            let block = revised_block(slot, &a.section, &levels, input.turn.id, no + 1);
-            if same_content(slot, &block) {
-                continue;
-            }
-            let previous = std::mem::replace(slot, block.clone());
-            changed.push((previous, block));
-        }
-        // Pictures to add are part of the version (a new slot in the block); the pictures
-        // themselves are queued once it is saved. Redraws and removals only touch the pictures.
-        for a in pictures
-            .iter()
-            .filter(|a| a.action == actions::PictureOp::Add)
-        {
-            if !changed.iter().any(|(p, _)| p.id == a.block_id)
-                && !slot_only.iter().any(|b| b.id == a.block_id)
-            {
-                if let Some(b) = next.block(&a.block_id) {
-                    slot_only.push(b.clone());
-                }
-            }
-        }
-        added = actions::add_slots(&mut next, &pictures, &format!("t{}", input.turn.id));
-        let slots_added = added.iter().any(|(_, r)| r.is_ok());
-        if !changed.is_empty() || slots_added {
-            next.normalise().map_err(|e| {
-                AppError::Internal(anyhow::anyhow!("revised worksheet failed validation: {e}"))
-            })?;
-            let block_ids: Vec<String> = changed
-                .iter()
-                .map(|(p, _)| p.id.clone())
-                .chain(slot_only.iter().map(|b| b.id.clone()))
-                .collect();
-            let mut tx = db.begin().await?;
-            let source = ws_store::VersionSource::PrepTurn {
-                turn_id: input.turn.id,
-                interaction_id: Some(interaction_id),
-                block_ids: block_ids.clone(),
-                tool_chat: None,
-            };
-            let saved = ws_store::save_in_tx(&mut tx, ws.id, &next, None, &source).await?;
-            let previous = changed.iter().map(|(p, _)| p).chain(slot_only.iter());
-            for previous in previous {
-                ws_store::push_history(&mut *tx, ws.id, previous, Some(interaction_id)).await?;
-            }
-            tx.commit().await?;
-            version_no = Some(saved.version_no);
-            crate::audit::log_usage(
-                db,
-                ws.teacher_id,
-                "worksheet_revised_in_prep",
-                json!({
-                    "worksheet_id": ws.id, "turn_id": input.turn.id,
-                    "interaction_id": interaction_id, "version_no": saved.version_no,
-                    "block_ids": block_ids,
-                }),
-            )
-            .await?;
-        }
-        outcomes = actions::run(state, ws, &pictures, &added, &next).await;
-        if let Some(no) = version_no.filter(|_| !outcomes.is_empty()) {
-            // The pictures the turn drew, redrew or removed belong to its step.
-            ws_store::snapshot_version_pictures(db, ws.id, no).await?;
-        }
-        if !outcomes.is_empty() {
-            actions::log_applied(
-                state,
-                ws.teacher_id,
-                ws.id,
-                "prep_turn",
-                json!({ "turn_id": input.turn.id, "interaction_id": interaction_id }),
-                &outcomes,
-            )
-            .await;
-        }
-    }
-    let mut changed_ids: Vec<String> = changed.iter().map(|(p, _)| p.id.clone()).collect();
-    for (i, r) in &added {
-        if r.is_ok() {
-            if let Some(a) = pictures.get(*i) {
-                if !changed_ids.contains(&a.block_id) {
-                    changed_ids.push(a.block_id.clone());
-                }
-            }
-        }
-    }
-    let mut reply = reply;
-    if reply.trim().is_empty() {
-        reply = if changed_ids.is_empty() && outcomes.is_empty() {
-            "這次沒有修改學習單。".to_string()
-        } else {
-            "已依你的指示修改學習單。".to_string()
-        };
-    }
-    if !dropped.is_empty() {
-        reply = format!(
-            "{reply}（{} 沒有改成：修改沒有通過學習單的檢查，維持原樣。）",
-            dropped.join("、")
-        );
-    }
-    let summary = actions::summary(&outcomes);
-    if !summary.is_empty() {
-        reply = format!("{reply}（{summary}）");
-    }
-    if pictures_dropped > 0 {
-        reply = format!("{reply}（有 {pictures_dropped} 個圖片動作沒有通過檢查，沒有做。）");
-    }
-    if pictures_off {
-        reply = format!("{reply}（這個環境沒有開啟 AI 產圖，圖片的部分沒有處理。）");
-    }
-    let result = Revision {
-        reply,
-        changed_block_ids: changed_ids,
-        version_no,
-        pictures: outcomes,
-    };
-    Ok(Ok((Some(json!(result)), Some(interaction_id))))
 }
 
 // ---------------------------------------------------------------- 做學習單／設計評量
@@ -1907,49 +1369,37 @@ mod tests {
         }
     }
 
-    fn change(format: &str) -> RawRevision {
-        RawRevision {
-            reply: "改好了".into(),
-            changes: vec![super::super::RawChange {
-                block_id: "b1".into(),
-                title: "Details".into(),
-                instructions: "Answer.".into(),
-                items: vec![RawOutItem {
-                    answer_format: format.into(),
-                    prompt: "Why did she put it there? (revised)".into(),
-                    options: vec![],
-                    answer: "To help people.".into(),
-                    bloom: None,
-                    organizer: None,
-                    table: None,
-                }],
+    fn change(format: &str) -> RawChange {
+        RawChange {
+            block_id: "b1".into(),
+            title: "Details".into(),
+            instructions: "Answer.".into(),
+            items: vec![RawOutItem {
+                answer_format: format.into(),
+                prompt: "Why did she put it there? (revised)".into(),
+                options: vec![],
+                answer: "To help people.".into(),
+                bloom: None,
+                organizer: None,
+                table: None,
             }],
-            picture_actions: Vec::new(),
         }
     }
 
     #[test]
-    fn a_change_with_a_label_outside_the_set_is_dropped() {
-        let labels = HashMap::from([("b1".to_string(), "A".to_string())]);
-        let ok = check_revision(&change(FMT_SHORT), &content(), &labels, "text", true);
-        assert!(ok.problems.is_empty(), "{:?}", ok.problems);
-        assert_eq!(ok.output.as_ref().unwrap().accepted.len(), 1);
-        let bad = check_revision(&change("連連看"), &content(), &labels, "text", true);
-        let plan = bad.output.unwrap();
-        assert!(plan.accepted.is_empty());
-        assert_eq!(plan.dropped, ["A 區"]);
-        assert!(bad.problems[0].contains("A 區"), "{:?}", bad.problems);
+    fn a_change_with_a_label_outside_the_set_is_refused() {
+        let c = content();
+        assert!(check_block_change(&change(FMT_SHORT), &c.blocks[0], "text", &[]).is_ok());
+        let reasons = check_block_change(&change("連連看"), &c.blocks[0], "text", &[]).unwrap_err();
+        assert!(!reasons.is_empty());
     }
 
     #[test]
     fn revised_items_get_new_ids_and_keep_their_versions() {
         let c = content();
-        let labels = HashMap::new();
-        let plan = check_revision(&change(FMT_SHORT), &c, &labels, "text", true)
-            .output
-            .unwrap();
+        let section = check_block_change(&change(FMT_SHORT), &c.blocks[0], "text", &[]).unwrap();
         let levels = [Level::Basic, Level::Standard];
-        let b = revised_block(&c.blocks[0], &plan.accepted[0].section, &levels, 7, 1);
+        let b = revised_block(&c.blocks[0], &section, &levels, 7, 1);
         assert_eq!(b.items[0].id, "b1-v7i1");
         assert_eq!(b.items[0].levels, [Level::Standard], "by position");
         assert_eq!(b.items[0].origin, Origin::Ai);

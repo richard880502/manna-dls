@@ -1218,7 +1218,6 @@ mod tests {
                 crate::prep::activity_schema(&ids, &Default::default()),
             ),
             ("prep_ask", crate::prep::ask_schema()),
-            ("prep_revise", crate::prep::revise_schema(&ids, &ids, 2)),
             ("prep_selfcheck", crate::prep::selfcheck::schema(&ids)),
             (
                 "prep_draft_check",

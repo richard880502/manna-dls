@@ -259,8 +259,8 @@ export interface PrepSessionList {
 }
 
 export interface CreatePrepSessionRequest {
-  /** 不能是 revise */
-  kind: Exclude<PrepKind, "revise">;
+  /** ask、revise 已不能新建（伺服器回 400）；沒有選工具、只打字時送 chat */
+  kind: Exclude<PrepKind, "ask" | "revise">;
   request?: string;
   material_id?: number;
   /** 貼上的文字：先存進教材庫 */
@@ -370,11 +370,11 @@ export interface UpdatePrepSessionRequest {
 }
 
 export interface CreatePrepTurnRequest {
-  /** 省略（下方輸入列）：有學習單就是 revise，否則 ask */
+  /** 省略（下方輸入列）＝chat；ask、revise 已不能新建（伺服器回 400） */
   kind?: PrepKind;
   request: string;
   /** chat：要改的學習單（那份學習單的 id）；省略＝這個對話最新的一份 */
   worksheet_id?: number;
-  /** 先用 POST /prep-sessions/:id/images 上傳；只用在修改學習單 */
+  /** 先用 POST /prep-sessions/:id/images 上傳；只用在 chat */
   image_ids?: number[];
 }

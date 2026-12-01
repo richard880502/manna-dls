@@ -139,7 +139,6 @@ pub fn complete(req: &LlmRequest, model: &str) -> Result<LlmResponse, ProviderEr
         // 備課對話 (see `prep::fake`).
         Some("prep_activity") => crate::prep::fake::activity(ctx, req.attempt, &has),
         Some("prep_ask") => crate::prep::fake::ask(ctx, req.attempt, &has),
-        Some("prep_revise") => crate::prep::fake::revise(ctx, req.attempt, &has),
         // 內容目標與語言目標的草擬與審查 (see `objectives::fake`).
         Some("objective_draft") => crate::objectives::fake::draft(ctx, req.attempt, &has),
         Some("objective_check") => crate::objectives::fake::check(ctx, req.attempt, &has),

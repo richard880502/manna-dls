@@ -8,7 +8,7 @@ mod common;
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use manna_api::config::{AiProviderKind, Config};
+use manna_api::config::AiProviderKind;
 use manna_api::worksheet::images::ImageConfig;
 use serde_json::{json, Value};
 
@@ -130,8 +130,8 @@ async fn a_question_gets_an_answer_and_no_new_version() {
     assert_eq!(turn_log[0]["model_calls"], 1);
 }
 
-/// The home page's box with typed words only (no tool, no article) starts a chat, with the
-/// configuration as deployed (`PREP_LEGACY_TURNS` off). It used to send `ask` and got a 400.
+/// The home page's box with typed words only (no tool, no article) starts a chat. It used to
+/// send `ask` and got a 400.
 #[tokio::test]
 async fn typed_words_alone_on_the_home_page_start_a_chat_that_answers() {
     let app = test_app!();
@@ -693,7 +693,7 @@ async fn a_turn_is_undone_as_a_whole_until_a_block_is_edited_again() {
 
 #[tokio::test]
 async fn ask_and_revise_cannot_be_made_any_more_but_old_turns_still_load() {
-    let app = test_app!(|c: &mut Config| c.prep_legacy_turns = false);
+    let app = test_app!();
     let t = app.teacher("T-CHAT-13", "general").await;
     let (id, ws) = session(&app, &t).await;
     for kind in ["ask", "revise"] {
@@ -731,15 +731,19 @@ async fn ask_and_revise_cannot_be_made_any_more_but_old_turns_still_load() {
     app.wait_session(&t, id).await;
     // An old ask and revise turn are shown as they were.
     sqlx::query(
-        "INSERT INTO prep_turns (session_id, seq, kind, request, status, result, finished_at)
-         VALUES ($1, 90, 'ask', '舊的問題', 'done', $2, now()),
-                ($1, 91, 'revise', '舊的修改', 'done', $3, now())",
+        "INSERT INTO prep_turns (session_id, seq, kind, request, status, result, progress, finished_at)
+         VALUES ($1, 90, 'ask', '舊的問題', 'done', $2, NULL, now()),
+                ($1, 91, 'revise', '舊的修改', 'done', $3, $4, now())",
     )
     .bind(id)
     .bind(json!({ "answer": "舊的回答", "follow_ups": [] }))
     .bind(
         json!({ "reply": "舊的回覆", "changed_block_ids": [], "version_no": null, "pictures": [] }),
     )
+    .bind(json!({ "steps": [
+        { "key": "read", "label": "讀學習單", "status": "done" },
+        { "key": "revise", "label": "照你的指示修改", "status": "done" },
+    ], "finished": true }))
     .execute(&app.db)
     .await
     .unwrap();
@@ -751,6 +755,11 @@ async fn ask_and_revise_cannot_be_made_any_more_but_old_turns_still_load() {
     assert!(turns
         .iter()
         .any(|t| t["kind"] == "revise" && t["result"]["reply"] == "舊的回覆"));
+    // The steps a revise turn stored are still shown.
+    let old = turns.iter().find(|t| t["kind"] == "revise").unwrap();
+    let steps = old["progress"]["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 2, "{old}");
+    assert_eq!(steps[1]["label"], "照你的指示修改");
     // The chat sees them in the conversation.
     let turn = chat(&app, &t, id, "再問 FAKE_CHAT_ASK").await;
     assert_eq!(turn["status"], "done");

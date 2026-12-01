@@ -31,7 +31,7 @@ use crate::ai::schema::{enum_of, obj, s_max, strings_max};
 use crate::text::clean_markup;
 use crate::text::{contains_cjk, is_cjk};
 use crate::worksheet::bloom::{Bloom, Output};
-use crate::worksheet::{Settings, SettingsPatch, ANSWER_FORMATS};
+use crate::worksheet::{Settings, SettingsPatch};
 
 pub const KIND_WORKSHEET: &str = "worksheet";
 pub const KIND_ASSESSMENT: &str = "assessment";
@@ -330,15 +330,11 @@ pub const ANSWER_PARAGRAPH_CHARS: usize = 400;
 pub const FOLLOW_UPS_MAX: usize = 3;
 pub const FOLLOW_UP_CHARS: usize = 40;
 
-pub const REPLY_CHARS: usize = 300;
-pub const CHANGES_MAX: usize = 6;
 /// Items of one revised block (the `item_count` its changes are checked against).
 pub const CHANGE_ITEMS_MAX: usize = 12;
 
 /// Curriculum candidates put in front of the model (activity) and listed (resources).
 pub const CURRICULUM_TOP: usize = 8;
-/// Curriculum candidates for a direct question.
-pub const ASK_CURRICULUM_TOP: usize = 5;
 /// The teacher's own materials listed by 找教學資源.
 pub const MATERIALS_TOP: usize = 5;
 
@@ -633,17 +629,6 @@ pub struct RawAnswer {
     pub follow_ups: Vec<String>,
 }
 
-/// A revision (`result` of a `revise` turn).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct Revision {
-    pub reply: String,
-    pub changed_block_ids: Vec<String>,
-    pub version_no: Option<i32>,
-    /// What happened to the picture actions (docs/API.md「改圖片」); empty without any.
-    #[serde(default)]
-    pub pictures: Vec<crate::worksheet::images::actions::PictureOutcome>,
-}
-
 // ---------------------------------------------------------------- what the model writes
 
 /// A goal as the model writes it; its group is the array it is in. A 語言目標 (version 4) also
@@ -752,19 +737,10 @@ pub struct RawChange {
     pub items: Vec<crate::worksheet::template::RawOutItem>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-pub struct RawRevision {
-    pub reply: String,
-    pub changes: Vec<RawChange>,
-    #[serde(default)]
-    pub picture_actions: Vec<crate::worksheet::images::actions::RawPictureAction>,
-}
-
 // ---------------------------------------------------------------- schemas (properties in written order)
 
 pub const ACTIVITY_SCHEMA_NAME: &str = "prep_activity";
 pub const ASK_SCHEMA_NAME: &str = "prep_ask";
-pub const REVISE_SCHEMA_NAME: &str = "prep_revise";
 
 fn int() -> Value {
     json!({ "type": "integer" })
@@ -923,49 +899,6 @@ pub fn ask_schema() -> Value {
             }),
         ),
         ("follow_ups", strings_max(FOLLOW_UPS_MAX, FOLLOW_UP_CHARS)),
-    ])
-}
-
-/// `prep_revise`: `block_id` only from the worksheet's blocks; items capped like a template block.
-pub fn revise_schema(block_ids: &[String], slot_ids: &[String], picture_max: usize) -> Value {
-    use crate::worksheet::template::{
-        ITEM_ANSWER_CHARS, ITEM_OPTIONS, ITEM_OPTION_CHARS, ITEM_PROMPT_CHARS,
-        SECTION_INSTRUCTIONS_CHARS, SECTION_TITLE_CHARS,
-    };
-    let block_id = if block_ids.is_empty() {
-        s_max(CODE_CHARS)
-    } else {
-        let ids: Vec<&str> = block_ids.iter().map(String::as_str).collect();
-        enum_of(&ids)
-    };
-    let item = obj(vec![
-        ("answer_format", enum_of(&ANSWER_FORMATS)),
-        ("prompt", s_max(ITEM_PROMPT_CHARS)),
-        ("options", strings_max(ITEM_OPTIONS, ITEM_OPTION_CHARS)),
-        ("answer", s_max(ITEM_ANSWER_CHARS)),
-        // 表格整理 only (null for the other formats): what the table compares.
-        ("table", crate::worksheet::table::schema()),
-    ]);
-    let change = obj(vec![
-        ("block_id", block_id),
-        ("title", s_max(SECTION_TITLE_CHARS)),
-        ("instructions", s_max(SECTION_INSTRUCTIONS_CHARS)),
-        (
-            "items",
-            json!({ "type": "array", "items": item, "maxItems": CHANGE_ITEMS_MAX }),
-        ),
-    ]);
-    let max_changes = if block_ids.is_empty() { 0 } else { CHANGES_MAX };
-    obj(vec![
-        ("reply", s_max(REPLY_CHARS)),
-        (
-            "changes",
-            json!({ "type": "array", "items": change, "maxItems": max_changes }),
-        ),
-        (
-            "picture_actions",
-            crate::worksheet::images::actions::schema(block_ids, slot_ids, picture_max),
-        ),
     ])
 }
 
@@ -2655,11 +2588,6 @@ mod tests {
             ),
             ("selfcheck", selfcheck::schema(&selfcheck::judged_ids())),
             ("ask", ask_schema()),
-            (
-                "revise",
-                revise_schema(&["b1".into()], &["b1-p1".into()], 3),
-            ),
-            ("revise_empty", revise_schema(&[], &[], 0)),
         ] {
             caps(&schema, name, &mut problems);
         }

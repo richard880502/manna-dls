@@ -39,20 +39,6 @@ pub fn err_message(body: &Value) -> &str {
 
 pub const BOOTSTRAP_CODE: &str = "boot-strap-test-code";
 
-/// New `ask` and `revise` turns (`PREP_LEGACY_TURNS`, off as deployed): only the tests of those
-/// earlier paths make them. `test_app!(common::legacy_turns)`.
-pub fn legacy_turns(c: &mut Config) {
-    c.prep_legacy_turns = true;
-}
-
-/// `customize`, then [`legacy_turns`].
-pub fn with_legacy_turns(customize: impl FnOnce(&mut Config)) -> impl FnOnce(&mut Config) {
-    move |c: &mut Config| {
-        customize(c);
-        legacy_turns(c);
-    }
-}
-
 pub struct TestApp {
     pub app: Router,
     /// The internal listener's router (only the memory forwarder).
