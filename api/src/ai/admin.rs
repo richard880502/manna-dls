@@ -14,7 +14,7 @@ use std::time::Instant;
 
 use axum::extract::State;
 use axum::Json;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 
@@ -454,7 +454,7 @@ pub async fn put(
     State(state): State<AppState>,
     teacher: AuthTeacher,
     ApiJson(req): ApiJson<ModelRequest>,
-) -> AppResult<Json<Value>> {
+) -> AppResult<Json<Saved>> {
     teacher.require_pi()?;
     let candidate = validate(
         &state.ai,
@@ -486,9 +486,18 @@ pub async fn put(
     .await?;
     tx.commit().await?;
     state.ai.set_active(candidate, AiSource::Admin);
-    let mut body = status(&state).await?;
-    body["test_latency_ms"] = json!(latency_ms);
-    Ok(Json(body))
+    Ok(Json(Saved {
+        status: status(&state).await?,
+        test_latency_ms: latency_ms,
+    }))
+}
+
+/// The status after a save, plus how long the test call took.
+#[derive(Debug, Serialize)]
+pub struct Saved {
+    #[serde(flatten)]
+    pub status: Value,
+    pub test_latency_ms: i32,
 }
 
 /// Removes the PI's override: the environment's settings apply again.
