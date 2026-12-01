@@ -1147,6 +1147,19 @@ async fn browsing_filters_counts_facets_and_pages_with_a_cursor() {
     // The admin list: every platform template, with who uploaded it and why it failed.
     let v = browse(&app, &kb, "/api/admin/library?kind=templates").await;
     assert_eq!(ids(&v["items"]), [platform_failed, tpl]);
+    // Pages by cursor, newest first.
+    let first = browse(&app, &kb, "/api/admin/library?kind=templates&limit=1").await;
+    assert_eq!(ids(&first["items"]), [platform_failed]);
+    assert_eq!(first["total"], 2);
+    let cursor = first["next_cursor"].as_str().unwrap().to_string();
+    let second = browse(
+        &app,
+        &kb,
+        &format!("/api/admin/library?kind=templates&limit=1&cursor={cursor}"),
+    )
+    .await;
+    assert_eq!(ids(&second["items"]), [tpl]);
+    assert_eq!(second["next_cursor"], Value::Null);
     assert_eq!(v["items"][0]["status"], "failed");
     assert!(v["items"][0]["error"].is_string());
     assert_eq!(v["items"][1]["error"], Value::Null);

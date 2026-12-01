@@ -498,6 +498,131 @@ async fn facet_counts(
         .collect())
 }
 
+/// The keyset condition of a page after `cursor`, for rows aliased `a`.
+fn push_keyset(qb: &mut QueryBuilder<'_, Postgres>, a: &str, cursor: &Option<Cursor>) {
+    match cursor {
+        Some(Cursor::New(at, id)) => {
+            qb.push(format!(" AND ({a}.created_at, {a}.id) < ("));
+            qb.push_bind(*at);
+            qb.push(", ");
+            qb.push_bind(*id);
+            qb.push(")");
+        }
+        Some(Cursor::Title(title, id)) => {
+            qb.push(format!(" AND ({a}.title, {a}.id) > ("));
+            qb.push_bind(title.clone());
+            qb.push(", ");
+            qb.push_bind(*id);
+            qb.push(")");
+        }
+        None => {}
+    }
+}
+
+/// `ORDER BY` for `sort` and a `LIMIT` of one row more than the page (to see a next page).
+fn push_order(qb: &mut QueryBuilder<'_, Postgres>, a: &str, sort: Sort, limit: i64) {
+    qb.push(match sort {
+        Sort::New => format!(" ORDER BY {a}.created_at DESC, {a}.id DESC"),
+        Sort::Title => format!(" ORDER BY {a}.title ASC, {a}.id ASC"),
+    });
+    qb.push(" LIMIT ");
+    qb.push_bind(limit + 1);
+}
+
+/// Cuts the extra row off and encodes the cursor of the last row kept.
+fn split_page<R>(
+    mut rows: Vec<R>,
+    limit: i64,
+    cursor_of: impl Fn(&R) -> Cursor,
+) -> (Vec<R>, Option<String>) {
+    if rows.len() as i64 > limit {
+        rows.truncate(limit as usize);
+        let next = rows.last().map(|r| cursor_of(r).encode());
+        (rows, next)
+    } else {
+        (rows, None)
+    }
+}
+
+/// ` AND (` a case-insensitive match of `q` in any of the `exprs`, or in a tag of alias `a`.
+fn push_search(qb: &mut QueryBuilder<'_, Postgres>, a: &str, q: &str, exprs: &[&str]) {
+    let q = q.to_lowercase();
+    qb.push(" AND (");
+    for (i, expr) in exprs.iter().enumerate() {
+        if i > 0 {
+            qb.push(" OR ");
+        }
+        qb.push(format!("strpos(lower({expr}), "));
+        qb.push_bind(q.clone());
+        qb.push(") > 0");
+    }
+    qb.push(format!(
+        " OR EXISTS (SELECT 1 FROM unnest({a}.tags) AS tg WHERE strpos(lower(tg), "
+    ));
+    qb.push_bind(q);
+    qb.push(") > 0))");
+}
+
+/// The total, the 「全部」 count and the three facets of a list.
+struct Counts {
+    total: i64,
+    all: i64,
+    categories: Vec<FacetCount>,
+    tags: Vec<FacetCount>,
+    third: Vec<FacetCount>,
+}
+
+/// Counts over `from` (the rows aliased `a`): `base` is the area and the search, `filters` the
+/// rest; `third` is the key of the list's own facet. The queries are independent and run together.
+async fn facets(
+    db: &PgPool,
+    a: &str,
+    from: &str,
+    third: &str,
+    base: impl Fn(&mut QueryBuilder<'_, Postgres>),
+    filters: impl Fn(&mut QueryBuilder<'_, Postgres>),
+) -> sqlx::Result<Counts> {
+    let (base, filters) = (&base, &filters);
+    let count = |with_filters: bool| async move {
+        let mut qb = QueryBuilder::new(format!("SELECT COUNT(*){from}"));
+        base(&mut qb);
+        if with_filters {
+            filters(&mut qb);
+        }
+        qb.build_query_scalar::<i64>().fetch_one(db).await
+    };
+    let by = |select: String, tail: String| async move {
+        let mut qb = QueryBuilder::new(select);
+        base(&mut qb);
+        facet_counts(db, qb, &tail).await
+    };
+    let (total, all, categories, tags, third) = tokio::try_join!(
+        count(true),
+        count(false),
+        by(
+            format!("SELECT {a}.category AS key, COUNT(*) AS count{from}"),
+            format!(" GROUP BY {a}.category")
+        ),
+        by(
+            format!(
+                "SELECT tg AS key, COUNT(*) AS count{from} CROSS JOIN LATERAL unnest({a}.tags) AS tg"
+            ),
+            format!(" GROUP BY tg ORDER BY COUNT(*) DESC, tg LIMIT {MAX_TAG_FACETS}")
+        ),
+        by(
+            format!("SELECT {third} AS key, COUNT(*) AS count{from}"),
+            " GROUP BY 1".to_string()
+        ),
+    )?;
+    Ok(Counts {
+        total,
+        all,
+        categories,
+        tags,
+        third,
+    })
+}
+
 // ---------------------------------------------------------------- materials
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -578,16 +703,7 @@ impl MaterialQuery {
             }
         }
         if !self.q.is_empty() {
-            let q = self.q.to_lowercase();
-            qb.push(" AND (strpos(lower(m.title), ");
-            qb.push_bind(q.clone());
-            qb.push(") > 0 OR strpos(lower(m.source_note), ");
-            qb.push_bind(q.clone());
-            qb.push(") > 0 OR strpos(lower(m.text), ");
-            qb.push_bind(q.clone());
-            qb.push(") > 0 OR EXISTS (SELECT 1 FROM unnest(m.tags) AS tg WHERE strpos(lower(tg), ");
-            qb.push_bind(q);
-            qb.push(") > 0))");
+            push_search(qb, "m", &self.q, &["m.title", "m.source_note", "m.text"]);
         }
     }
 
@@ -623,65 +739,27 @@ pub async fn materials(
     let mut qb = QueryBuilder::new(MATERIAL_SELECT);
     query.push_base(&mut qb);
     query.push_filters(&mut qb);
-    match &query.cursor {
-        Some(Cursor::New(at, id)) => {
-            qb.push(" AND (m.created_at, m.id) < (");
-            qb.push_bind(*at);
-            qb.push(", ");
-            qb.push_bind(*id);
-            qb.push(")");
-        }
-        Some(Cursor::Title(title, id)) => {
-            qb.push(" AND (m.title, m.id) > (");
-            qb.push_bind(title.clone());
-            qb.push(", ");
-            qb.push_bind(*id);
-            qb.push(")");
-        }
-        None => {}
-    }
-    qb.push(match query.sort {
-        Sort::New => " ORDER BY m.created_at DESC, m.id DESC",
-        Sort::Title => " ORDER BY m.title ASC, m.id ASC",
-    });
-    qb.push(" LIMIT ");
-    qb.push_bind(query.limit + 1);
-    let mut rows: Vec<MaterialCardRow> = qb.build_query_as().fetch_all(db).await?;
-    let next_cursor = if rows.len() as i64 > query.limit {
-        rows.truncate(query.limit as usize);
-        rows.last().map(|r| r.cursor(query.sort).encode())
-    } else {
-        None
-    };
-
-    let mut total = QueryBuilder::new("SELECT COUNT(*) FROM materials m");
-    query.push_base(&mut total);
-    query.push_filters(&mut total);
-    let total: i64 = total.build_query_scalar().fetch_one(db).await?;
-
-    let mut all = QueryBuilder::new("SELECT COUNT(*) FROM materials m");
-    query.push_base(&mut all);
-    let all: i64 = all.build_query_scalar().fetch_one(db).await?;
-
-    let mut categories =
-        QueryBuilder::new("SELECT m.category AS key, COUNT(*) AS count FROM materials m");
-    query.push_base(&mut categories);
-    let categories = facet_counts(db, categories, " GROUP BY m.category").await?;
-    let mut tags = QueryBuilder::new(
-        "SELECT tg AS key, COUNT(*) AS count FROM materials m CROSS JOIN LATERAL unnest(m.tags) AS tg",
-    );
-    query.push_base(&mut tags);
-    let tags = facet_counts(
-        db,
+    push_keyset(&mut qb, "m", &query.cursor);
+    push_order(&mut qb, "m", query.sort, query.limit);
+    let (rows, counts) = tokio::try_join!(
+        async { qb.build_query_as::<MaterialCardRow>().fetch_all(db).await },
+        facets(
+            db,
+            "m",
+            " FROM materials m",
+            FILE_TYPE_SQL,
+            |qb| query.push_base(qb),
+            |qb| query.push_filters(qb),
+        ),
+    )?;
+    let (rows, next_cursor) = split_page(rows, query.limit, |r| r.cursor(query.sort));
+    let Counts {
+        total,
+        all,
+        categories,
         tags,
-        &format!(" GROUP BY tg ORDER BY COUNT(*) DESC, tg LIMIT {MAX_TAG_FACETS}"),
-    )
-    .await?;
-    let mut file_types = QueryBuilder::new(format!(
-        "SELECT {FILE_TYPE_SQL} AS key, COUNT(*) AS count FROM materials m"
-    ));
-    query.push_base(&mut file_types);
-    let file_types = facet_counts(db, file_types, " GROUP BY 1").await?;
+        third: file_types,
+    } = counts;
 
     Ok(Page {
         items: rows.into_iter().map(|r| r.card(admin)).collect(),
@@ -774,18 +852,17 @@ impl TemplateQuery {
             }
         }
         if !self.q.is_empty() {
-            let q = self.q.to_lowercase();
-            qb.push(" AND (strpos(lower(t.title), ");
-            qb.push_bind(q.clone());
-            qb.push(") > 0 OR strpos(lower(t.category), ");
-            qb.push_bind(q.clone());
-            qb.push(") > 0 OR strpos(lower(COALESCE(v.content ->> 'worksheet_kind', '')), ");
-            qb.push_bind(q.clone());
-            qb.push(") > 0 OR strpos(lower(COALESCE(m.title, '')), ");
-            qb.push_bind(q.clone());
-            qb.push(") > 0 OR EXISTS (SELECT 1 FROM unnest(t.tags) AS tg WHERE strpos(lower(tg), ");
-            qb.push_bind(q);
-            qb.push(") > 0))");
+            push_search(
+                qb,
+                "t",
+                &self.q,
+                &[
+                    "t.title",
+                    "t.category",
+                    "COALESCE(v.content ->> 'worksheet_kind', '')",
+                    "COALESCE(m.title, '')",
+                ],
+            );
         }
     }
 
@@ -814,66 +891,27 @@ pub async fn templates(
     let mut qb = QueryBuilder::new(format!("{TEMPLATE_COLUMNS}{TEMPLATE_FROM}"));
     query.push_base(&mut qb);
     query.push_filters(&mut qb);
-    match &query.cursor {
-        Some(Cursor::New(at, id)) => {
-            qb.push(" AND (t.created_at, t.id) < (");
-            qb.push_bind(*at);
-            qb.push(", ");
-            qb.push_bind(*id);
-            qb.push(")");
-        }
-        Some(Cursor::Title(title, id)) => {
-            qb.push(" AND (t.title, t.id) > (");
-            qb.push_bind(title.clone());
-            qb.push(", ");
-            qb.push_bind(*id);
-            qb.push(")");
-        }
-        None => {}
-    }
-    qb.push(match query.sort {
-        Sort::New => " ORDER BY t.created_at DESC, t.id DESC",
-        Sort::Title => " ORDER BY t.title ASC, t.id ASC",
-    });
-    qb.push(" LIMIT ");
-    qb.push_bind(query.limit + 1);
-    let mut rows: Vec<TemplateCardRow> = qb.build_query_as().fetch_all(db).await?;
-    let next_cursor = if rows.len() as i64 > query.limit {
-        rows.truncate(query.limit as usize);
-        rows.last().map(|r| r.cursor(query.sort).encode())
-    } else {
-        None
-    };
-
-    let mut total = QueryBuilder::new(format!("SELECT COUNT(*){TEMPLATE_FROM}"));
-    query.push_base(&mut total);
-    query.push_filters(&mut total);
-    let total: i64 = total.build_query_scalar().fetch_one(db).await?;
-
-    let mut all = QueryBuilder::new(format!("SELECT COUNT(*){TEMPLATE_FROM}"));
-    query.push_base(&mut all);
-    let all: i64 = all.build_query_scalar().fetch_one(db).await?;
-
-    let mut categories = QueryBuilder::new(format!(
-        "SELECT t.category AS key, COUNT(*) AS count{TEMPLATE_FROM}"
-    ));
-    query.push_base(&mut categories);
-    let categories = facet_counts(db, categories, " GROUP BY t.category").await?;
-    let mut tags = QueryBuilder::new(format!(
-        "SELECT tg AS key, COUNT(*) AS count{TEMPLATE_FROM} CROSS JOIN LATERAL unnest(t.tags) AS tg"
-    ));
-    query.push_base(&mut tags);
-    let tags = facet_counts(
-        db,
+    push_keyset(&mut qb, "t", &query.cursor);
+    push_order(&mut qb, "t", query.sort, query.limit);
+    let (rows, counts) = tokio::try_join!(
+        async { qb.build_query_as::<TemplateCardRow>().fetch_all(db).await },
+        facets(
+            db,
+            "t",
+            TEMPLATE_FROM,
+            "v.content ->> 'instruction_language'",
+            |qb| query.push_base(qb),
+            |qb| query.push_filters(qb),
+        ),
+    )?;
+    let (rows, next_cursor) = split_page(rows, query.limit, |r| r.cursor(query.sort));
+    let Counts {
+        total,
+        all,
+        categories,
         tags,
-        &format!(" GROUP BY tg ORDER BY COUNT(*) DESC, tg LIMIT {MAX_TAG_FACETS}"),
-    )
-    .await?;
-    let mut langs = QueryBuilder::new(format!(
-        "SELECT v.content ->> 'instruction_language' AS key, COUNT(*) AS count{TEMPLATE_FROM}"
-    ));
-    query.push_base(&mut langs);
-    let langs = facet_counts(db, langs, " GROUP BY 1").await?;
+        third: langs,
+    } = counts;
 
     Ok(Page {
         items: rows.into_iter().map(|r| r.card(admin)).collect(),
