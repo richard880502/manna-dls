@@ -10,13 +10,15 @@ use axum::extract::{Multipart, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::Json;
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::application::worksheets::query::{
+    sheet_for, state_from, state_of, SheetQuery, WorksheetState,
+};
 use crate::application::worksheets::{
     editing::{self, MaterialSelection, SaveWorksheet},
-    synchronization::{self, lesson_sop_diff, ApplySync, LinkLesson, SaveAsLesson},
+    synchronization::{self, ApplySync, LinkLesson, SaveAsLesson},
     CreateOverrides, CreateWorksheet, WorksheetService,
 };
 use crate::audit::log_usage;
@@ -26,120 +28,16 @@ use crate::progress::Progress;
 use crate::routes::http::{download, private_bytes, serve_image};
 use crate::routes::upload::{any_material, single_file, upload_slot};
 use crate::worksheet::ai::{self as ws_ai, Job};
-use crate::worksheet::assemble::{keep_original_text, project, Sheet};
+use crate::worksheet::assemble::Sheet;
 use crate::worksheet::export::{self, ExportError};
 use crate::worksheet::history;
 use crate::worksheet::images::{self, WorksheetImages};
 use crate::worksheet::store::{self, Summary, Worksheet};
-use crate::worksheet::sync::{self, Preview};
+use crate::worksheet::sync::Preview;
 use crate::worksheet::thumbnail;
 use crate::worksheet::vocab::{self, VocabCheck};
-use crate::worksheet::{Audience, Brief, Content, Level, Material, Settings};
+use crate::worksheet::{Audience, Content, Level};
 use crate::AppState;
-
-// ---------------------------------------------------------------- state
-
-#[derive(Debug, Serialize)]
-pub struct SopSyncState {
-    pub linked: bool,
-    pub changes: usize,
-}
-
-/// The template a worksheet follows (「照我的版型」).
-#[derive(Debug, Serialize)]
-pub struct TemplateRef {
-    pub id: i64,
-    pub title: String,
-    pub version_no: i32,
-}
-
-#[derive(Debug, Serialize)]
-pub struct WorksheetState {
-    #[serde(flatten)]
-    pub summary: Summary,
-    pub material: Material,
-    pub settings: Settings,
-    pub suggested: Settings,
-    pub brief: Brief,
-    pub versions_count: i64,
-    pub saved_at: DateTime<Utc>,
-    pub content: Content,
-    pub jobs: Vec<Job>,
-    pub running: bool,
-    /// The steps of the latest run (docs/API.md「產生進度」); `null` for a run made before they
-    /// were kept, or a worksheet never generated.
-    pub progress: Option<Progress>,
-    pub undoable: Vec<String>,
-    pub sop_sync: SopSyncState,
-    pub template: Option<TemplateRef>,
-    /// 「教師的要求」 ("" when none).
-    pub request: String,
-    /// The pictures of the blocks' slots (docs/API.md「學習單的圖片」).
-    pub images: WorksheetImages,
-    /// 「改編自 …」: the shared worksheet this one was remixed from, while it is still shared and
-    /// the 社群 switch is on; otherwise `null`.
-    pub remixed_from: Option<crate::community::RemixSource>,
-}
-
-pub(crate) async fn state_of(state: &AppState, id: i64) -> AppResult<WorksheetState> {
-    let ws = store::by_id(&state.db, id)
-        .await?
-        .ok_or_else(|| AppError::not_found("找不到這份學習單。"))?;
-    state_from(state, ws).await
-}
-
-/// [`state_of`] a worksheet already read.
-async fn state_from(state: &AppState, ws: Worksheet) -> AppResult<WorksheetState> {
-    let db = &state.db;
-    let id = ws.id;
-    let latest = store::latest(db, id).await?;
-    let (jobs, running) = ws_ai::jobs(state, id).await?;
-    let progress = ws_ai::progress(state, id, &jobs, running).await?;
-    let sop_sync = match lesson_sop_diff(&state.db, &ws, &latest.content).await? {
-        Some((_, _, changes)) => SopSyncState {
-            linked: true,
-            changes: sync::pending(&changes),
-        },
-        None => SopSyncState {
-            linked: false,
-            changes: 0,
-        },
-    };
-    let template = match ws.template_id {
-        Some(template_id) => {
-            let title: Option<String> =
-                sqlx::query_scalar("SELECT title FROM worksheet_templates WHERE id = $1")
-                    .bind(template_id)
-                    .fetch_optional(db)
-                    .await?;
-            title.map(|title| TemplateRef {
-                id: template_id,
-                title,
-                version_no: ws.template_version_no.unwrap_or(1),
-            })
-        }
-        None => None,
-    };
-    Ok(WorksheetState {
-        template,
-        summary: store::summary_of(db, &ws, &latest).await?,
-        versions_count: store::versions_count(db, id).await?,
-        saved_at: latest.created_at,
-        content: latest.content,
-        undoable: store::undoable(db, id).await?,
-        jobs,
-        running,
-        progress,
-        sop_sync,
-        material: ws.material,
-        settings: ws.settings,
-        suggested: ws.suggested,
-        brief: ws.brief,
-        request: ws.request,
-        images: images::states(state, id).await?,
-        remixed_from: crate::community::remix_source(db, id).await?,
-    })
-}
 
 // ---------------------------------------------------------------- list, create, read
 
@@ -329,35 +227,6 @@ pub async fn fill_vocabulary_meanings(
 
 // ---------------------------------------------------------------- sheets and versions
 
-#[derive(Debug, Default, Deserialize)]
-pub struct SheetQuery {
-    pub level: Option<String>,
-    pub audience: Option<String>,
-    pub format: Option<String>,
-}
-
-fn sheet_for(ws: &Worksheet, content: &Content, q: &SheetQuery) -> AppResult<Sheet> {
-    let level = match q.level.as_deref() {
-        Some(l) => Level::parse(l)
-            .ok_or_else(|| AppError::bad_request("level 需為 basic、standard 或 advanced。"))?,
-        None => content.levels.first().copied().unwrap_or(Level::Standard),
-    };
-    if !content.levels.contains(&level) {
-        return Err(AppError::bad_request(format!(
-            "這份學習單沒有{}。",
-            level.label()
-        )));
-    }
-    let audience = match q.audience.as_deref() {
-        Some(a) => Audience::parse(a)
-            .ok_or_else(|| AppError::bad_request("audience 需為 student 或 teacher。"))?,
-        None => Audience::Student,
-    };
-    let mut sheet = project(&ws.title, content, level, audience);
-    keep_original_text(&mut sheet, content, &ws.material);
-    Ok(sheet)
-}
-
 /// The projected sheet with the pictures of `slots` (or their empty boxes).
 fn decorated(
     ws: &Worksheet,
@@ -375,24 +244,6 @@ fn decorated(
 /// way).
 async fn export_slots(state: &AppState, worksheet_id: i64) -> AppResult<Vec<images::SlotState>> {
     Ok(images::current(&state.db, worksheet_id).await?)
-}
-
-/// The sheet of an earlier version: its pictures are the rows it recorded (the current ones for
-/// a version from before pictures were kept).
-pub(crate) async fn sheet_of_version(
-    state: &AppState,
-    ws: &Worksheet,
-    content: &Content,
-    pictures: Option<&serde_json::Value>,
-    q: &SheetQuery,
-) -> AppResult<Sheet> {
-    let mut sheet = sheet_for(ws, content, q)?;
-    let slots = match pictures {
-        Some(p) => images::of_version(&state.db, ws.id, p).await?,
-        None => images::states(state, ws.id).await?.slots,
-    };
-    images::decorate(&mut sheet, content, &slots);
-    Ok(sheet)
 }
 
 pub async fn sheet(

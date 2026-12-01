@@ -6,9 +6,9 @@ use axum::extract::State;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
+use crate::application::worksheets::query::{state_of, WorksheetState};
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, AppResult};
-use crate::routes::worksheets::{state_of, WorksheetState};
 use crate::worksheet::store;
 use crate::worksheet::vocab;
 use crate::worksheet::vocab_actions::{self, Applied, ApplyRequest, Suggestions};
