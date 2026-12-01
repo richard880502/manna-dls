@@ -109,6 +109,7 @@ const summary = (overrides: Partial<PrepSessionSummary> = {}): PrepSessionSummar
   last_kind: "activity",
   preview_worksheet: null,
   preview_text: null,
+  source_worksheet_id: null,
   updated_at: "2026-11-15T09:00:00Z",
   created_at: "2026-11-15T08:00:00Z",
   ...overrides,

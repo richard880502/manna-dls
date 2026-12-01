@@ -12,10 +12,13 @@ import type { RefObject } from "react";
 const FLASH_MS = 4000;
 const FLASH_FALLBACK_MS = 60_000;
 
-/** For each worksheet turn, the revise turns that apply to it (the latest worksheet before them). */
-export function reviseTargets(turns: PrepTurn[]): Map<number, number> {
+/**
+ * For each revise or chat turn, the worksheet it applies to: the latest worksheet before it, else the
+ * worksheet the conversation was opened for (`initial`).
+ */
+export function reviseTargets(turns: PrepTurn[], initial: number | null = null): Map<number, number> {
   const target = new Map<number, number>();
-  let current: number | null = null;
+  let current: number | null = initial;
   for (const t of turns) {
     if (isWorksheetKind(t.kind) && t.worksheet) current = t.worksheet.id;
     if ((t.kind === "revise" || t.kind === "chat") && current !== null) target.set(t.id, current);
@@ -45,7 +48,7 @@ export function usePrepSession(id: number, editFlush: RefObject<SheetFlush | nul
       const fresh = next.turns.find((t) => !before.turns.some((p) => p.id === t.id));
       if (fresh) setArrived(fresh.id);
       if (fresh && isWorksheetKind(fresh.kind)) setPickedTurn(null);
-      const targets = reviseTargets(next.turns);
+      const targets = reviseTargets(next.turns, next.source_worksheet?.id ?? null);
       for (const t of next.turns) {
         const was = before.turns.find((p) => p.id === t.id);
         const reply = replyOf(t);

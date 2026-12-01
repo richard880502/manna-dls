@@ -368,6 +368,10 @@ pub fn api_router() -> Router<AppState> {
         )
         .route("/prep-sessions/{id}/turns", post(prep::create_turn))
         .route(
+            "/worksheets/{id}/prep-session",
+            post(prep::open_for_worksheet),
+        )
+        .route(
             "/prep-sessions/{id}/material-selection",
             put(prep::put_material_selection),
         )

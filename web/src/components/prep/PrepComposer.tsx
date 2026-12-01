@@ -20,6 +20,7 @@ export function PrepComposer({
   id,
   ids,
   draftRef,
+  prefill = null,
   target,
   setTarget,
   canAttach,
@@ -32,6 +33,8 @@ export function PrepComposer({
   id: number;
   ids: string;
   draftRef: RefObject<HTMLTextAreaElement | null>;
+  /** Words put in the bar from outside it (filled in, not sent); a new `seq` puts them again. */
+  prefill?: { text: string; seq: number } | null;
   target: PrepTarget | null;
   setTarget: (target: PrepTarget | null) => void;
   canAttach: boolean;
@@ -49,6 +52,12 @@ export function PrepComposer({
   // A taller composer for long instructions (the expand corner, as in chat composers).
   const [composerTall, setComposerTall] = useState(false);
   const [draft, setDraft] = useState("");
+  // New words from outside the bar replace the draft (adjusted while rendering, not in an effect).
+  const [seenPrefill, setSeenPrefill] = useState(prefill);
+  if (prefill !== seenPrefill) {
+    setSeenPrefill(prefill);
+    if (prefill) setDraft(prefill.text);
+  }
   const attach = useImageAttach(id);
   const drop = useImageDrop(canAttach && !locked, attach.add);
 

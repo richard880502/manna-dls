@@ -165,8 +165,30 @@ export interface PrepSessionSummary {
   preview_worksheet: { id: number; version_no: number } | null;
   /** 沒有學習單圖片時卡片上的幾行字（≤200 字，行與行之間 \n）。 */
   preview_text: string | null;
+  /** 為哪份學習單開的對話（學習單頁的「用對話修改」）；對話自己做學習單的是 null。 */
+  source_worksheet_id: number | null;
   updated_at: string;
   created_at: string;
+}
+
+/** 一輪（或對話）的學習單，現在的樣子。 */
+export interface PrepTurnWorksheet {
+  id: number;
+  title: string;
+  version_no: number;
+  running: boolean;
+}
+
+/** 對話是為哪份學習單開的：它現在的樣子，和它怎麼做出來的。 */
+export interface PrepSourceWorksheet extends PrepTurnWorksheet {
+  /** lesson＝逐步設計、draft_review＝初稿檢核轉入；其他是 direct、community_remix 等 */
+  entry: string | null;
+}
+
+/** POST /api/worksheets/:id/prep-session：這份學習單的備課對話（第一次會建立）。 */
+export interface OpenedPrepSession {
+  session_id: number;
+  created: boolean;
 }
 
 export interface PrepTurn {
@@ -176,7 +198,7 @@ export interface PrepTurn {
   request: string;
   status: JobStatus;
   error: string | null;
-  worksheet: { id: number; title: string; version_no: number; running: boolean } | null;
+  worksheet: PrepTurnWorksheet | null;
   /** 照版型做的學習單：用的版型與它的狀態；extracting 時 worksheet 是 null */
   template: { id: number; title: string; status: WsTemplateStatus } | null;
   result: ActivityPlan | PrepResources | PrepAskResult | PrepReviseResult | PrepChatResult | null;
@@ -214,6 +236,11 @@ export interface PrepSessionOptions {
 }
 
 export interface PrepSession extends PrepSessionSummary {
+  /**
+   * 為哪份學習單開的對話：那份學習單現在的樣子（刪掉了就是 null）。還沒有輪次做出學習單時，旁邊顯示的就是它，
+   * 對話也改它。
+   */
+  source_worksheet: PrepSourceWorksheet | null;
   /** seq 順序 */
   turns: PrepTurn[];
   running: boolean;

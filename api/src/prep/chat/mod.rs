@@ -17,6 +17,7 @@
 //! the same). It is read like an `ask` answer; a message that is not that JSON is used as
 //! plain text, so a turn never fails for the shape of its last message.
 
+pub mod origin;
 pub mod tools;
 pub mod view;
 
@@ -432,6 +433,19 @@ pub async fn run(
             ("worksheet_compact", "由教材衍生的學習單內容"),
         ],
     );
+    // A conversation opened for a worksheet made elsewhere: where it came from (逐步設計's unit
+    // and lesson, or 初稿檢核's latest completed check), part of the fixed prefix.
+    let origin = match (&ws, &work) {
+        (Some(w), Some(work)) => origin::read(db, session.source_worksheet_id, w, work).await?,
+        _ => None,
+    };
+    if let Some(o) = &origin {
+        prefix.push_str(&format!("\n\n{}", o.text));
+        logged_prefix.push_str(&format!(
+            "\n\n{}",
+            prompts::redacted("學習單來源與初稿檢核", &o.text)
+        ));
+    }
     // The teacher's habits, as every step that writes for the teacher gets them.
     let mut memory_snapshot = Value::Null;
     if let Some(ctx) = crate::memory::habit_context(
@@ -504,12 +518,15 @@ pub async fn run(
                 "recent_turns": prompts::redacted("先前的對話", &recent_text),
                 "passage_numbered": prompts::redacted("備課對話教材", &passage_text.clone().unwrap_or_default()),
                 "worksheet_compact": prompts::redacted("由教材衍生的學習單內容", &compact),
+                "worksheet_origin": origin.as_ref().map(|o| prompts::redacted("學習單來源與初稿檢核", &o.text)),
             },
             "prep": {
                 "session_id": session.id, "turn_id": turn.id, "kind": turn.kind,
                 "material_id": session.material_id, "worksheet_id": ws.as_ref().map(|w| w.id),
                 "class_context": class_snapshot, "attached_images": attached.record,
                 "can_edit": can_edit,
+                "source_worksheet_id": session.source_worksheet_id,
+                "worksheet_origin": origin.as_ref().map(|o| o.record.clone()),
             },
             "prompt": { "key": KEY_CHAT, "version_no": prompt.version_no,
                         "system": logged_system, "user": logged_prefix },

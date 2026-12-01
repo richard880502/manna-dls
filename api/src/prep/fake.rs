@@ -34,7 +34,7 @@
 //! | `FAKE_CHAT_PICTURE`    | chat: `redraw_picture` of the first picture the worksheet has |
 //! | `FAKE_CHAT_SCAFFOLD`   | chat: `edit_scaffolds` gives the first 簡答題 a sentence frame and the block a hint |
 //! | `FAKE_CHAT_VOCAB`      | chat: `edit_key_vocabulary` adds "trust" and switches the meanings to Chinese |
-//! | `FAKE_CHAT_BLOCKS`     | chat: `add_block` after the first block, then `move_block` of it to the front |
+//! | `FAKE_CHAT_BLOCKS`     | chat: `add_block` after the first block with items (or the first block, when none has items), then `move_block` of it to the front |
 //! | `FAKE_CHAT_PACED`      | chat: 400 ms before every model call (the test changes the worksheet meanwhile) |
 //! | `FAKE_SIOP_BLOCK`      | SIOP self-check: unusable output in both calls (the check fails)      |
 //! | `FAKE_SIOP_PARTIAL_ONCE` | SIOP self-check: the first call leaves out the last item, the retry has them all |
@@ -668,7 +668,15 @@ pub fn chat(req: &ChatRequest, model: &str) -> Result<ChatResponse, ProviderErro
         )
     };
     let forced = req.tool_choice == ToolChoice::None || req.tools.is_empty();
-    let tool: Option<ToolCall> = if forced || first_id.is_none() {
+    // Adding a block needs no questions to start from: any first block will do.
+    let after_id = first_id.clone().or_else(|| {
+        blocks
+            .first()
+            .and_then(|b| b["block_id"].as_str())
+            .map(str::to_string)
+    });
+    let blocks_only = has("FAKE_CHAT_BLOCKS") && after_id.is_some();
+    let tool: Option<ToolCall> = if forced || (first_id.is_none() && !blocks_only) {
         None
     } else if has("FAKE_CHAT_LOOP") {
         Some(call(
@@ -757,7 +765,7 @@ pub fn chat(req: &ChatRequest, model: &str) -> Result<ChatResponse, ProviderErro
         match steps {
             0 => Some(call(
                 "add_block",
-                json!({ "after_block_id": first_id.clone(), "title": "Extra practice",
+                json!({ "after_block_id": after_id.clone(), "title": "Extra practice",
                         "instructions": "Answer in one sentence.",
                         "items": [{ "answer_format": FMT_SHORT, "prompt": "Why did Mrs. Lin put the stand outside?",
                                     "options": [], "answer": "To help people on rainy days.", "table": null }] }),

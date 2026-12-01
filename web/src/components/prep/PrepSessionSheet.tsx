@@ -2,7 +2,7 @@ import type { PrepTurn } from "../../api/types";
 import { RunProgressPanel } from "../RunProgress";
 import { PrepSheetPane, type SheetFlush } from "./PrepSheetPane";
 import { WorksheetProgress } from "./WorksheetProgress";
-import { KIND_LABEL, chatResult } from "../../lib/prep";
+import { KIND_LABEL, SOURCE_TURN_ID, chatResult } from "../../lib/prep";
 import type { MutableRefObject } from "react";
 import type { PrepTarget } from "./PrepComposer";
 
@@ -100,7 +100,9 @@ export function PrepSessionSheet({
           >
             {sheetTurns.map((t) => (
               <option key={t.id} value={t.id}>
-                {`第 ${t.seq} 則：${t.worksheet?.title.trim() || KIND_LABEL[t.kind]}`}
+                {t.id === SOURCE_TURN_ID
+                  ? `原本的學習單：${t.worksheet?.title.trim() || "未命名的學習單"}`
+                  : `第 ${t.seq} 則：${t.worksheet?.title.trim() || KIND_LABEL[t.kind]}`}
               </option>
             ))}
           </select>

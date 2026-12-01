@@ -30,12 +30,13 @@ import { PrepImageThumbs } from "../components/prep/ImageAttach";
 import type { SheetFlush } from "../components/prep/PrepSheetPane";
 import { MemorySuggestionCards, useMemorySuggestions } from "../components/memory/MemorySuggestions";
 import { useReadyTemplates } from "../components/template/TemplateSelect";
-import { AI_DISCLAIMER, KIND_LABEL, hasWorksheet, isWorksheetKind, sessionTitle } from "../lib/prep";
+import { AI_DISCLAIMER, KIND_LABEL, hasWorksheet, isWorksheetKind, sessionTitle, sourceTurn } from "../lib/prep";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useWorksheetActivity } from "../lib/useWorksheetActivity";
 import { PrepComposer, type PrepTarget } from "../components/prep/PrepComposer";
 import { PrepSessionHead } from "../components/prep/PrepSessionHead";
 import { PrepSessionSheet } from "../components/prep/PrepSessionSheet";
+import { SourceIntro } from "../components/prep/SourceIntro";
 import { TurnResult } from "../components/prep/TurnResult";
 import { reviseTargets, usePrepSession } from "../lib/usePrepSession";
 import { useTabScrollMemory } from "../lib/useTabScrollMemory";
@@ -75,7 +76,9 @@ function PrepSessionView({ id }: { id: number }) {
     undoTurn, undone, afterVersionRestore,
   } = usePrepSession(id, editFlush);
   useDocumentTitle(session ? sessionTitle(session) : "備課對話");
-  useWorksheetActivity(session?.turns.some((turn) => isWorksheetKind(turn.kind)) ?? false);
+  useWorksheetActivity(
+    (!!session?.source_worksheet || session?.turns.some((turn) => isWorksheetKind(turn.kind))) ?? false,
+  );
   // Habit suggestions found in what the teacher typed (Manna asks; she decides): those of this
   // conversation's messages, and of 「改這一區」 on its worksheets (they carry the worksheet only,
   // so the teacher's pending ones are read and kept to this conversation below).
@@ -101,6 +104,8 @@ function PrepSessionView({ id }: { id: number }) {
   const wasRunning = useRef(false);
   const [proposalsKey, setProposalsKey] = useState<Record<number, number>>({});
   const draftRef = useRef<HTMLTextAreaElement>(null);
+  // Words put in the bar from outside it (the intro's example question); `seq` makes a repeat count.
+  const [prefill, setPrefill] = useState<{ text: string; seq: number } | null>(null);
   // 修改課文 / 只選要用的段落 open here; `materialChanged`: the next try uses what was changed.
   const [fix, setFix] = useState<"edit" | "pick" | null>(null);
   const [materialChanged, setMaterialChanged] = useState(false);
@@ -142,10 +147,17 @@ function PrepSessionView({ id }: { id: number }) {
 
   const running = session.running;
   const locked = running || sending;
-  const targets = reviseTargets(session.turns);
-  const sheetIds = new Set(session.turns.flatMap((t) => (t.worksheet ? [t.worksheet.id] : [])));
-  // The worksheets of this conversation, and the one the right pane (and the bar) works on.
-  const sheetTurns = session.turns.filter((t) => isWorksheetKind(t.kind) && (t.worksheet || t.status === "running"));
+  const source = sourceTurn(session);
+  const targets = reviseTargets(session.turns, session.source_worksheet?.id ?? null);
+  const sheetIds = new Set(
+    [...(source ? [source] : []), ...session.turns].flatMap((t) => (t.worksheet ? [t.worksheet.id] : [])),
+  );
+  // The worksheets of this conversation (the one it was opened for first), and the one the right
+  // pane (and the bar) works on.
+  const sheetTurns = [
+    ...(source ? [source] : []),
+    ...session.turns.filter((t) => isWorksheetKind(t.kind) && (t.worksheet || t.status === "running")),
+  ];
   const latestSheet = sheetTurns[sheetTurns.length - 1] ?? null;
   const sheetTurn = sheetTurns.find((t) => t.id === pickedTurn) ?? latestSheet;
   const split = sheetTurn !== null;
@@ -344,6 +356,16 @@ function PrepSessionView({ id }: { id: number }) {
           actions={{ apply, setViewing, setFix }}
         />
 
+        {session.source_worksheet && session.turns.length === 0 && (
+          <SourceIntro
+            draftReview={session.source_worksheet.entry === "draft_review"}
+            disabled={locked}
+            onAsk={(text) => {
+              setPrefill((p) => ({ text, seq: (p?.seq ?? 0) + 1 }));
+              setTimeout(() => draftRef.current?.focus(), 0);
+            }}
+          />
+        )}
         <ol className="prep-turns" aria-label="備課對話">
           {session.turns.map((turn) => {
             const worksheetId = targets.get(turn.id) ?? null;
@@ -420,6 +442,7 @@ function PrepSessionView({ id }: { id: number }) {
           id={id}
           ids={ids}
           draftRef={draftRef}
+          prefill={prefill}
           target={target}
           setTarget={setTarget}
           canAttach={hasWorksheet(session)}

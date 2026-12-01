@@ -45,6 +45,8 @@ export function prepSession(
     options: {},
     preview_worksheet: null,
     preview_text: null,
+    source_worksheet_id: null,
+    source_worksheet: null,
     material_paragraphs: null,
     material_selected: null,
     ...overrides,
