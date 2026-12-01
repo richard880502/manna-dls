@@ -924,14 +924,11 @@ async fn needs_rules_are_enforced() {
 
 #[tokio::test]
 async fn one_turn_runs_at_a_time() {
-    let app = test_app!();
+    // A chat call does not read FAKE_SLOW: every fake call waits instead, so the first turn is
+    // surely still running when the second one is asked for.
+    let app = test_app!(|c: &mut manna_api::config::Config| c.fake_latency_ms = 1500);
     let t = app.teacher("T-PREP-11", "general").await;
-    let session = create(
-        &app,
-        &t,
-        json!({ "kind": "chat", "request": "慢一點 FAKE_SLOW" }),
-    )
-    .await;
+    let session = create(&app, &t, json!({ "kind": "chat", "request": "慢一點" })).await;
     let id = sid(&session);
     assert_eq!(session["running"], true);
     let (s, v) = post_turn(
