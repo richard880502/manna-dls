@@ -140,6 +140,80 @@ fn checked_bloom(raw: Option<&str>, question: &str, tally: &mut Tally) -> Option
 /// Shorter pieces of a spliced quote are fragments, not evidence.
 pub const MIN_EVIDENCE_WORDS: usize = 5;
 
+/// How a flow treats an item's evidence quote.
+#[derive(Clone, Copy, PartialEq)]
+enum Evidence {
+    /// A note for the teacher: cut down or dropped in code, never costs a repair call.
+    Note,
+    /// Not shown as a requirement: a quote that is not verbatim is cut down or cleared.
+    Optional,
+    /// Every item needs one: none (or none verbatim) fails the item.
+    Required,
+}
+
+/// The evidence of one item: cleaned, located in `passage` (cut down to its longest verbatim
+/// piece when it is spliced), what the code repaired noted in `t`. `Err` when the item has to be
+/// dropped ([`Evidence::Required`] with no usable quote).
+fn checked_evidence(
+    raw: &str,
+    passage: &str,
+    iname: &str,
+    mode: Evidence,
+    t: &mut Tally,
+) -> Result<Option<String>, ()> {
+    let evidence = clean(raw);
+    if evidence.is_empty() && mode != Evidence::Required {
+        return Ok(None);
+    }
+    let span = locate_verbatim(&evidence, passage).filter(|_| !evidence.is_empty());
+    if mode == Evidence::Note && span.is_some() {
+        return Ok(span);
+    }
+    let found =
+        span.or_else(|| verbatim_piece(&evidence, passage).filter(|_| !evidence.is_empty()));
+    let quoted = clip_chars(&evidence, 120);
+    let cut = if found.is_some() {
+        "只留下其中逐字的一段"
+    } else {
+        "清空這一題的依據"
+    };
+    match (mode, &found) {
+        (Evidence::Note, _) => t.fixed(
+            "evidence_verbatim",
+            format!(
+                "{iname} 的 evidence「{quoted}」不是教材的連續片段。請逐字複製一段連續文字，不可用「...」省略或拼接；找不到就填 null。"
+            ),
+            cut,
+        ),
+        (Evidence::Required, None) => {
+            t.fail(
+                "evidence_verbatim",
+                if evidence.is_empty() {
+                    format!("{iname} 沒有 evidence；這個層次的每一題都要從教材逐字複製一段連續文字當作依據。")
+                } else {
+                    format!(
+                        "{iname} 的 evidence「{quoted}」不是教材的連續片段。請逐字複製一段連續文字（至少 5 個英文字），不可改寫，不可用「...」省略或拼接。"
+                    )
+                },
+                "拿掉這一題",
+            );
+            return Err(());
+        }
+        (Evidence::Required, Some(piece)) if *piece != evidence => t.fixed(
+            "evidence_verbatim",
+            format!("{iname} 的 evidence「{quoted}」不完全是教材的連續片段。"),
+            cut,
+        ),
+        (Evidence::Optional, _) if found.as_deref() != Some(evidence.as_str()) => t.fixed(
+            "evidence_verbatim",
+            format!("{iname} 的 evidence「{quoted}」不是教材的連續片段。"),
+            cut,
+        ),
+        _ => {}
+    }
+    Ok(found)
+}
+
 /// The longest piece of a quote that is word for word in `passage` and at least five words
 /// long ([`MIN_EVIDENCE_WORDS`]). The quote is cut where the model joined pieces: at "..." / "…"
 /// and at sentence ends.
@@ -1187,29 +1261,67 @@ fn true_false_check(
     }
 }
 
+/// How many options a choice item may have.
+#[derive(Clone, Copy)]
+enum ChoiceRule {
+    /// 4, or the teacher's habit count as well.
+    Exactly(Option<usize>),
+    AtLeast(usize),
+}
+
+/// What is wrong with a choice item; each caller words it for its own step.
+enum ChoiceFault {
+    Options,
+    Answer,
+}
+
+/// Distinct options in the allowed number, and (when there is an answer to check) an answer that
+/// is one of them.
+fn choice_rule(
+    options: &[String],
+    answer: Option<&str>,
+    rule: ChoiceRule,
+) -> Result<(), ChoiceFault> {
+    let distinct: HashSet<&str> = options.iter().map(|o| o.trim()).collect();
+    let counted = match rule {
+        ChoiceRule::Exactly(habit) => options.len() == 4 || habit == Some(options.len()),
+        ChoiceRule::AtLeast(n) => options.len() >= n,
+    };
+    if !counted || distinct.len() != options.len() {
+        Err(ChoiceFault::Options)
+    } else if answer.is_some_and(|a| !options.iter().any(|o| o.trim() == a.trim())) {
+        Err(ChoiceFault::Answer)
+    } else {
+        Ok(())
+    }
+}
+
+/// A matching item needs at least `min` options.
+fn matching_rule(options: &[String], min: usize) -> bool {
+    options.len() >= min
+}
+
 /// The default rules: 選擇題 exactly 4 distinct options, 配對題 at least 3. A teacher's confirmed
 /// option-count habit (only while the PI switch is on, [`crate::memory::option_habits`])
 /// additionally allows that count; nothing else changes.
 fn item_wellformed(it: &RawItem, habits: OptionHabits) -> Result<(), Cow<'static, str>> {
     match it.answer_format.as_str() {
-        f if f == FMT_CHOICE => {
-            let distinct: HashSet<&str> = it.options.iter().map(|o| o.trim()).collect();
-            let allowed = |n: usize| n == 4 || habits.choice_options == Some(n);
-            if !allowed(it.options.len()) || distinct.len() != it.options.len() {
-                Err(match habits.choice_options.filter(|n| *n != 4) {
-                    None => Cow::Borrowed("選擇題要有 4 個不重複的選項"),
-                    Some(n) => Cow::Owned(format!(
-                        "選擇題要有 4 個或 {n} 個（老師確認的習慣）不重複的選項"
-                    )),
-                })
-            } else if !it.options.iter().any(|o| o.trim() == it.answer_en.trim()) {
-                Err(Cow::Borrowed(
-                    "選擇題的 answer_en 必須與其中一個選項完全相同",
-                ))
-            } else {
-                Ok(())
-            }
-        }
+        f if f == FMT_CHOICE => match choice_rule(
+            &it.options,
+            Some(&it.answer_en),
+            ChoiceRule::Exactly(habits.choice_options),
+        ) {
+            Ok(()) => Ok(()),
+            Err(ChoiceFault::Options) => Err(match habits.choice_options.filter(|n| *n != 4) {
+                None => Cow::Borrowed("選擇題要有 4 個不重複的選項"),
+                Some(n) => Cow::Owned(format!(
+                    "選擇題要有 4 個或 {n} 個（老師確認的習慣）不重複的選項"
+                )),
+            }),
+            Err(ChoiceFault::Answer) => Err(Cow::Borrowed(
+                "選擇題的 answer_en 必須與其中一個選項完全相同",
+            )),
+        },
         f if f == FMT_TRUE_FALSE => {
             if matches!(it.answer_en.trim(), "True" | "False") {
                 Ok(())
@@ -1219,7 +1331,7 @@ fn item_wellformed(it: &RawItem, habits: OptionHabits) -> Result<(), Cow<'static
         }
         f if f == FMT_MATCHING => {
             let min = habits.matching_pairs.map_or(3, |n| n.min(3));
-            if it.options.len() >= min {
+            if matching_rule(&it.options, min) {
                 Ok(())
             } else if min == 3 {
                 Err(Cow::Borrowed("配對題的 options 至少要 3 個"))
@@ -1554,27 +1666,14 @@ pub fn evaluate_tasks(raw: &RawTasks, ctx: &TasksCtx<'_>) -> Eval<Vec<RawBlock>>
             // Evidence is only a note for the teacher: one that is not verbatim is cut down to
             // its longest verbatim piece, or dropped, in code (as the SOP analysis drops it).
             // It never costs the step a repair call on its own.
-            item.evidence = match it.evidence.as_deref().map(clean) {
-                Some(e) if e.is_empty() => None,
-                Some(e) if is_verbatim(&e, &passage) => locate_verbatim(&e, &passage),
-                Some(e) => {
-                    let piece = verbatim_piece(&e, &passage);
-                    t.fixed(
-                        "evidence_verbatim",
-                        format!(
-                            "{iname} 的 evidence「{}」不是教材的連續片段。請逐字複製一段連續文字，不可用「...」省略或拼接；找不到就填 null。",
-                            clip_chars(&e, 120)
-                        ),
-                        if piece.is_some() {
-                            "只留下其中逐字的一段"
-                        } else {
-                            "清空這一題的依據"
-                        },
-                    );
-                    piece
-                }
-                None => None,
-            };
+            item.evidence = checked_evidence(
+                it.evidence.as_deref().unwrap_or_default(),
+                &passage,
+                &iname,
+                Evidence::Note,
+                &mut t,
+            )
+            .unwrap_or_default();
             if ![TIER_CORE, TIER_SUPPORT, TIER_CHALLENGE].contains(&item.tier.as_str()) {
                 item.tier = TIER_CORE.to_string();
             }
@@ -2789,38 +2888,21 @@ fn item_checks(item: &mut CleanSectionItem, iname: &str, t: &mut Tally) -> bool 
     );
     if item.answer_format == FMT_CHOICE {
         normalize_choice(&mut item.options, &mut item.answer);
-        let distinct: HashSet<&str> = item.options.iter().map(|o| o.trim()).collect();
-        let letter = item
-            .answer
-            .trim()
-            .trim_matches(|c| c == '(' || c == ')' || c == '.');
-        let matches = item.options.iter().any(|o| o.trim() == item.answer.trim());
-        if !matches && letter.len() == 1 {
-            if let Some(c) = letter.chars().next().filter(char::is_ascii_alphabetic) {
-                let idx = (c.to_ascii_uppercase() as u8 - b'A') as usize;
-                if let Some(option) = item.options.get(idx) {
-                    item.answer = option.clone();
-                }
-            }
-        }
-        if item.options.len() < 2 || distinct.len() != item.options.len() {
+        let wrong = match choice_rule(&item.options, Some(&item.answer), ChoiceRule::AtLeast(2)) {
+            Ok(()) => None,
+            Err(ChoiceFault::Options) => Some("要有至少 2 個不重複的選項"),
+            Err(ChoiceFault::Answer) => Some("的 answer 必須與其中一個選項完全相同"),
+        };
+        if let Some(wrong) = wrong {
             t.fail(
                 "items_wellformed",
-                format!("{iname}（選擇題）要有至少 2 個不重複的選項。"),
-                "拿掉這一題",
-            );
-            return false;
-        }
-        if !item.options.iter().any(|o| o.trim() == item.answer.trim()) {
-            t.fail(
-                "items_wellformed",
-                format!("{iname}（選擇題）的 answer 必須與其中一個選項完全相同。"),
+                format!("{iname}（選擇題）{wrong}。"),
                 "拿掉這一題",
             );
             return false;
         }
     }
-    if item.answer_format == FMT_MATCHING && item.options.len() < 2 {
+    if item.answer_format == FMT_MATCHING && !matching_rule(&item.options, 2) {
         t.fail(
             "items_wellformed",
             format!("{iname}（配對題）的 options 至少要 2 個。"),
@@ -3634,55 +3716,12 @@ fn shared_item(
     ) {
         return None;
     }
-    let evidence = clean(raw.evidence);
-    item.evidence = if evidence.is_empty() {
-        None
-    } else if let Some(span) = locate_verbatim(&evidence, ctx.passage) {
-        Some(span)
+    let mode = if ctx.bloom.needs_evidence() {
+        Evidence::Required
     } else {
-        verbatim_piece(&evidence, ctx.passage)
+        Evidence::Optional
     };
-    if ctx.bloom.needs_evidence() {
-        match &item.evidence {
-            None => {
-                t.fail(
-                    "evidence_verbatim",
-                    if evidence.is_empty() {
-                        format!("{iname} 沒有 evidence；這個層次的每一題都要從教材逐字複製一段連續文字當作依據。")
-                    } else {
-                        format!(
-                            "{iname} 的 evidence「{}」不是教材的連續片段。請逐字複製一段連續文字（至少 5 個英文字），不可改寫，不可用「...」省略或拼接。",
-                            clip_chars(&evidence, 120)
-                        )
-                    },
-                    "拿掉這一題",
-                );
-                return None;
-            }
-            Some(piece) if *piece != evidence => t.fixed(
-                "evidence_verbatim",
-                format!(
-                    "{iname} 的 evidence「{}」不完全是教材的連續片段。",
-                    clip_chars(&evidence, 120)
-                ),
-                "只留下其中逐字的一段",
-            ),
-            Some(_) => {}
-        }
-    } else if !evidence.is_empty() && item.evidence.as_deref() != Some(evidence.as_str()) {
-        t.fixed(
-            "evidence_verbatim",
-            format!(
-                "{iname} 的 evidence「{}」不是教材的連續片段。",
-                clip_chars(&evidence, 120)
-            ),
-            if item.evidence.is_some() {
-                "只留下其中逐字的一段"
-            } else {
-                "清空這一題的依據"
-            },
-        );
-    }
+    item.evidence = checked_evidence(raw.evidence, ctx.passage, iname, mode, t).ok()?;
     if syllables::mentions_syllables(&item.prompt)
         && !syllable_answer_from_dictionary(&mut item, iname, t)
     {

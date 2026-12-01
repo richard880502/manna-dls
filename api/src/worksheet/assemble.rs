@@ -1111,7 +1111,12 @@ pub fn without_heading<'a>(content: &'a str, heading: &str) -> &'a str {
 /// The label printed before the `index`-th choice of a question: 「(A)」「(B)」… (the sheet's
 /// convention: DOCX, PDF, the editor and the preview all print it; options are stored without it).
 pub fn option_label(index: usize) -> String {
-    format!("({})", (b'A' + (index % 26) as u8) as char)
+    format!("({})", label_char(index))
+}
+
+/// The capital letter of the `index`-th choice, wrapping after Z.
+fn label_char(index: usize) -> char {
+    (b'A' + (index % 26) as u8) as char
 }
 
 /// A letter label at the start of a choice the model (or a teacher) wrote: 「(A) …」「（A）…」,
@@ -1135,7 +1140,7 @@ fn split_option_label(text: &str) -> Option<(char, &str)> {
 /// 「Paris」), so that it is not lettered twice. Only the label of its own position goes: 「B. 1066」
 /// as the first choice, or 「A.D. 1066」 (no space after the dot), stays as it is.
 pub fn without_option_label(text: &str, index: usize) -> &str {
-    let own = (b'A' + (index % 26) as u8) as char;
+    let own = label_char(index);
     match split_option_label(text) {
         Some((letter, rest)) if letter == own => rest,
         _ => text,
@@ -1174,7 +1179,7 @@ pub fn printed_answer(format: Option<&str>, answer: &str, options: &[String]) ->
 }
 
 pub(crate) fn letter(index: usize) -> String {
-    let c = (b'A' + (index % 26) as u8) as char;
+    let c = label_char(index);
     if index < 26 {
         c.to_string()
     } else {

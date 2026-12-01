@@ -38,7 +38,7 @@ use crate::application::generation::{call, nothing, prep_snapshot, Call, CallFai
 use crate::error::{AppError, AppResult};
 use crate::queue::handlers::REF_SIOP_CHECK;
 use crate::text::clip_chars;
-use crate::worksheet::assemble::letter;
+use crate::worksheet::assemble::{letter, option_label};
 use crate::worksheet::store as ws_store;
 use crate::worksheet::{
     info_function_label, Block, BlockKind, Content, Level, Settings, EXIT_PURPOSES,
@@ -681,7 +681,7 @@ fn block_text(no: usize, b: &Block, several: bool, out: &mut Vec<String>) {
                 .options
                 .iter()
                 .enumerate()
-                .map(|(i, o)| format!("({}) {}", letter(i), clip_chars(o.trim(), 100)))
+                .map(|(i, o)| format!("{} {}", option_label(i), clip_chars(o.trim(), 100)))
                 .collect();
             push_line(out, 2, "選項：", &options.join(" "));
         }

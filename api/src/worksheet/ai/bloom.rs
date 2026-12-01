@@ -32,7 +32,7 @@ use crate::error::AppResult;
 use crate::progress::{Step, Tracker};
 use crate::teaching_context::track_label;
 use crate::text::{clip_chars, lines_or, or_blank, or_none, NONE};
-use crate::worksheet::assemble::{auto_steps, letter};
+use crate::worksheet::assemble::{auto_steps, option_label};
 use crate::worksheet::bloom::{
     self as bl, Bloom, Output, RawBloomCheck, RawBloomLevel, CHECK_SCHEMA_NAME, LEVEL_SCHEMA_NAME,
 };
@@ -476,7 +476,7 @@ fn question_text(code: &str, item: &CleanBloomItem) -> String {
             it.options
                 .iter()
                 .enumerate()
-                .map(|(i, o)| format!("({}) {}", letter(i), clip_chars(o, 120)))
+                .map(|(i, o)| format!("{} {}", option_label(i), clip_chars(o, 120)))
                 .collect::<Vec<_>>()
                 .join(" ")
         ));
