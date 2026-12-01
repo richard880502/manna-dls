@@ -59,6 +59,8 @@
 use super::LanguageCategory;
 use serde_json::{json, Value};
 
+use crate::ai::fake::support::strings;
+
 use crate::worksheet::{FMT_SHORT, FMT_TABLE};
 
 fn unusable(attempt: i32, has: &dyn Fn(&str) -> bool) -> bool {
@@ -68,17 +70,6 @@ fn unusable(attempt: i32, has: &dyn Fn(&str) -> bool) -> bool {
     } else {
         has("FAKE_BLOCK")
     }
-}
-
-fn strings(v: &Value) -> Vec<String> {
-    v.as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 /// Whether a `_ONCE` marker or its always-on form applies to this attempt (the `_ONCE` form

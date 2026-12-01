@@ -13,7 +13,7 @@
 //! | `FAKE_SOP_UNLINKED`      | objectives: nothing is linked                                     |
 //! | `FAKE_SOP_ONE_TYPE`      | objectives: only content objectives (a run with no `only_type`)   |
 //! | `FAKE_BLOCK`             | all stages: output that fails every check                         |
-//! | `FAKE_SLOW`              | each call waits three seconds first (handled in `application::ai`) |
+//! | `FAKE_SLOW`              | each call waits three seconds first (handled in `ai::execution`) |
 //! | `FAKE_SOP_GOALS_INVENT`  | step 4: call 1 cites an objective code that does not exist; call 2 does not |
 //! | `FAKE_SOP_GOALS_INVENT_ALWAYS` | step 4: both calls cite it                                  |
 //! | `FAKE_SOP_GOALS_SKIP`    | step 4: call 1 leaves out paragraph 2; call 2 delivers it          |
@@ -32,30 +32,12 @@
 
 use serde_json::{json, Value};
 
+use crate::ai::fake::support::{self, first_sentence};
+
 pub const INVENTED_CODE: &str = "9-V-99";
 
-/// The first sentence of `text` (through its closing mark), a verbatim piece of it.
-fn first_sentence(text: &str) -> &str {
-    for (i, c) in text.char_indices() {
-        if matches!(c, '.' | '!' | '?') && i >= 12 {
-            return text[..i + c.len_utf8()].trim();
-        }
-    }
-    text.trim()
-}
-
 fn spliced(text: &str) -> String {
-    let words: Vec<&str> = text.split_whitespace().collect();
-    let head = words.iter().take(3).copied().collect::<Vec<_>>().join(" ");
-    let tail = words
-        .iter()
-        .rev()
-        .take(3)
-        .rev()
-        .copied()
-        .collect::<Vec<_>>()
-        .join(" ");
-    format!("{head} ... {tail}")
+    support::spliced(text, 3)
 }
 
 pub fn analysis(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value {

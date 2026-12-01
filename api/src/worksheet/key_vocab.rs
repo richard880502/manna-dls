@@ -12,8 +12,10 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde_json::json;
 
+use super::material::MaterialParagraph;
+use super::revise::{occurs_in, sentence_with};
 use super::vocab_actions::{gloss_schema, RawGlosses, KEY_GLOSS, SCAFFOLD, SCHEMA_GLOSS};
-use super::{task_words, BankWord, Content, GLOSS_DEFINITION_CHARS, GLOSS_MEANING_CHARS};
+use super::{task_words, BankWord, Content, Vocab, GLOSS_DEFINITION_CHARS, GLOSS_MEANING_CHARS};
 use crate::ai::pipeline::Links;
 use crate::application::ai::{finish_failure, finish_output, Failure};
 use crate::application::generation::{self, Checked};
@@ -96,6 +98,38 @@ pub fn listed_pos_of(lex: &Lexicon, word: &str) -> String {
     vocabulary::lookup(lex, &key)
         .map(|h| lex.listed_pos(&h.base))
         .unwrap_or_default()
+}
+
+impl Vocab {
+    /// A Key Vocabulary row for a word the material has: the first paragraph with the word gives
+    /// the example and (unless `paragraph_hint` names one) the paragraph; the level and the part
+    /// of speech come from the word list (`model_pos` when it agrees with it).
+    pub fn from_material(
+        word: String,
+        definition: String,
+        meaning_zh: String,
+        model_pos: &str,
+        paragraph_hint: Option<String>,
+        paragraphs: &[MaterialParagraph],
+        lexicon: Option<&Lexicon>,
+    ) -> Vocab {
+        let at = paragraphs.iter().find(|p| occurs_in(&word, &p.text));
+        let listed = lexicon
+            .map(|lex| listed_pos_of(lex, &word))
+            .unwrap_or_default();
+        Vocab {
+            level: lexicon.and_then(|lex| vocabulary::word_level(lex, &word.to_lowercase()).level),
+            context: at
+                .map(|p| sentence_with(&word, &p.text))
+                .unwrap_or_default(),
+            paragraph_id: paragraph_hint.or_else(|| at.map(|p| p.id.clone())),
+            pos: resolve_pos(model_pos, &listed),
+            meaning_zh,
+            word,
+            definition,
+            task_word: false,
+        }
+    }
 }
 
 // ---------------------------------------------------------------- Chinese meanings

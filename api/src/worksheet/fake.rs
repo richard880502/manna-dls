@@ -26,8 +26,8 @@
 //! | `FAKE_WS_FRAME_STEPS_ALWAYS` | scaffolds: the same in both calls (the directions join the block's steps, the lead goes) |
 //! | `FAKE_BLOCK`             | every step: output with nothing usable                              |
 //! | `FAKE_RUNAWAY`           | every step: call 1 runs to `max_tokens` in whitespace (see `ai::fake`) |
-//! | `FAKE_SLOW`              | each call waits three seconds first (handled in `sop::ai`)          |
-//! | `FAKE_PACED`             | each call waits 400 ms first (handled in `sop::ai`; tests that watch the progress) |
+//! | `FAKE_SLOW`              | each call waits three seconds first (handled in `ai::execution`)          |
+//! | `FAKE_PACED`             | each call waits 400 ms first (handled in `ai::execution`; tests that watch the progress) |
 //!
 //! `FAKE_WS_SPLICE_ALWAYS` evidence has no verbatim piece of five words, so it is cleared.
 //!
@@ -115,6 +115,10 @@
 //! |--------------------------|---------------------------------------------------------------------|
 //! | `FAKE_TABLE_PLACEHOLDER` | every table has the headings 「Column 1」 and 「Column 2」 (the server repairs them from the prompt) |
 
+pub mod vocab;
+
+use crate::ai::fake::support::{self, strings};
+
 use serde_json::{json, Value};
 
 use super::schemas::TARGET_WARMUP;
@@ -123,17 +127,6 @@ use super::{
     FMT_SHORT, FMT_TABLE, FMT_TRUE_FALSE, INFO_FUNCTIONS, KIND_EXAMPLE, KIND_FRAMES, KIND_GUIDING,
     KIND_STEPS, KIND_WORD_LIST,
 };
-
-fn strings(v: &Value) -> Vec<String> {
-    v.as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
-}
 
 /// The picture markers present in the request, for the slot descriptions.
 fn picture_markers(has: &dyn Fn(&str) -> bool) -> String {
@@ -163,27 +156,11 @@ fn scene_slot(label: &str, sentence: &str, markers: &str) -> Value {
 
 /// The first sentence of `text`, a verbatim piece of it, without markers.
 fn first_sentence(text: &str) -> String {
-    let text = text.trim();
-    for (i, c) in text.char_indices() {
-        if matches!(c, '.' | '!' | '?') && i >= 12 {
-            return text[..i + c.len_utf8()].trim().to_string();
-        }
-    }
-    text.to_string()
+    support::first_sentence(text.trim()).to_string()
 }
 
 fn spliced(text: &str) -> String {
-    let words: Vec<&str> = text.split_whitespace().collect();
-    let head = words.iter().take(3).copied().collect::<Vec<_>>().join(" ");
-    let tail = words
-        .iter()
-        .rev()
-        .take(2)
-        .rev()
-        .copied()
-        .collect::<Vec<_>>()
-        .join(" ");
-    format!("{head} ... {tail}")
+    support::spliced(text, 2)
 }
 
 /// One item of a format about paragraph(s) `label`, built from its first sentence.
@@ -1234,44 +1211,27 @@ fn blanked_objective(objective: &str) -> Option<(String, String)> {
 /// question has a hint; then three written steps and an example (prompt version 2, R5). A redo
 /// (questions the judge rated as another level) is marked "redo".
 pub fn bloom_level(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value {
-    let bloom = ctx["bloom"].as_str().unwrap_or("remember");
-    let count = ctx["count"].as_u64().unwrap_or(1).max(1) as usize;
-    let formats = strings(&ctx["formats"]);
-    let run_no = ctx["run_no"].as_i64().unwrap_or(1);
-    let redo = ctx["redo"] == true;
-    let paragraphs: Vec<(String, String)> = ctx["paragraphs"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .map(|p| {
-                    (
-                        p["code"].as_str().unwrap_or("P1").to_string(),
-                        p["text"].as_str().unwrap_or_default().to_string(),
-                    )
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    if has("FAKE_BLOCK") || formats.is_empty() || paragraphs.is_empty() {
+    let lv = LevelCtx::read(ctx);
+    let bloom = lv.bloom;
+    if lv.unusable(has) {
         return json!({ "items": [{
             "answer_format": "探究", "prompt": "請討論。", "options": [], "answer": "",
             "evidence": "", "paragraph_ids": [], "hint": "",
         }], "steps": [], "example": "" });
     }
     let quotes = matches!(bloom, "remember" | "understand");
-    let no_evidence = has("FAKE_BLOOM_NO_EVIDENCE") && attempt == 1 && bloom == "remember" && !redo;
-    let tag = if redo {
-        format!("[{bloom} v{run_no} redo]")
-    } else {
-        format!("[{bloom} v{run_no}]")
-    };
-    let items: Vec<Value> = (0..count)
+    let no_evidence =
+        has("FAKE_BLOOM_NO_EVIDENCE") && attempt == 1 && bloom == "remember" && !lv.redo;
+    let tag = lv.tag();
+    let items: Vec<Value> = (0..lv.count)
         .map(|k| {
-            let (code, text) = &paragraphs[k % paragraphs.len()];
-            let sentence = first_sentence(text);
-            let label = format!("paragraph {}", k % paragraphs.len() + 1);
-            let format = formats[k % formats.len()].as_str();
-            let raw = item(format, &label, &sentence, k + 1, "core");
+            let Row {
+                code,
+                sentence,
+                label,
+                format,
+                raw,
+            } = lv.row(k);
             let evidence = if no_evidence && k == 0 {
                 "This line was never written in the story at all.".to_string()
             } else if quotes {
@@ -1310,6 +1270,76 @@ pub fn bloom_level(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Val
         ],
         "example": "Q: Who is the story about? A: It is about a shop owner and her neighbors.",
     })
+}
+
+/// What a level call (閱讀理解題 and 差異化學習單) asks, read from `fake_context`.
+struct LevelCtx<'a> {
+    bloom: &'a str,
+    count: usize,
+    formats: Vec<String>,
+    run_no: i64,
+    redo: bool,
+    /// (code, text)
+    paragraphs: Vec<(String, String)>,
+}
+
+/// One question of a level: the paragraph it is about and its format.
+struct Row<'a> {
+    code: &'a str,
+    sentence: String,
+    label: String,
+    format: &'a str,
+    raw: Value,
+}
+
+impl<'a> LevelCtx<'a> {
+    fn read(ctx: &'a Value) -> Self {
+        let paragraph = |p: &Value| {
+            (
+                p["code"].as_str().unwrap_or("P1").to_string(),
+                p["text"].as_str().unwrap_or_default().to_string(),
+            )
+        };
+        LevelCtx {
+            bloom: ctx["bloom"].as_str().unwrap_or("remember"),
+            count: ctx["count"].as_u64().unwrap_or(1).max(1) as usize,
+            formats: strings(&ctx["formats"]),
+            run_no: ctx["run_no"].as_i64().unwrap_or(1),
+            redo: ctx["redo"] == true,
+            paragraphs: ctx["paragraphs"]
+                .as_array()
+                .map(|a| a.iter().map(paragraph).collect())
+                .unwrap_or_default(),
+        }
+    }
+
+    fn unusable(&self, has: &dyn Fn(&str) -> bool) -> bool {
+        has("FAKE_BLOCK") || self.formats.is_empty() || self.paragraphs.is_empty()
+    }
+
+    fn tag(&self) -> String {
+        let (bloom, v) = (self.bloom, self.run_no);
+        if self.redo {
+            format!("[{bloom} v{v} redo]")
+        } else {
+            format!("[{bloom} v{v}]")
+        }
+    }
+
+    fn row(&self, k: usize) -> Row<'_> {
+        let (code, text) = &self.paragraphs[k % self.paragraphs.len()];
+        let sentence = first_sentence(text);
+        let label = format!("paragraph {}", k % self.paragraphs.len() + 1);
+        let format = self.formats[k % self.formats.len()].as_str();
+        let raw = item(format, &label, &sentence, k + 1, "core");
+        Row {
+            code,
+            sentence,
+            label,
+            format,
+            raw,
+        }
+    }
 }
 
 /// The judge rates every question at its target level (`fake_context` carries the targets;
@@ -1682,30 +1712,14 @@ fn fake_version(kind: &str, sentence: &str, level: &str) -> Value {
 /// | `FAKE_TIER_FLAT`      | first attempt: the first question's 一般版 has as much support as its 基礎版 (repaired) |
 /// | `FAKE_BLOCK`          | only formats outside the level's (the level fails)                  |
 pub fn tiered_level(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value {
-    let bloom = ctx["bloom"].as_str().unwrap_or("remember");
-    let count = ctx["count"].as_u64().unwrap_or(1).max(1) as usize;
-    let formats = strings(&ctx["formats"]);
-    let run_no = ctx["run_no"].as_i64().unwrap_or(1);
-    let redo = ctx["redo"] == true;
-    let paragraphs: Vec<(String, String)> = ctx["paragraphs"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .map(|p| {
-                    (
-                        p["code"].as_str().unwrap_or("P1").to_string(),
-                        p["text"].as_str().unwrap_or_default().to_string(),
-                    )
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let lv = LevelCtx::read(ctx);
+    let bloom = lv.bloom;
     let steps = json!([
         "Read the question first.",
         "Read the text again and underline the words that help you.",
         "Write your answer. Use the support under the question if you need it."
     ]);
-    if has("FAKE_BLOCK") || formats.is_empty() || paragraphs.is_empty() {
+    if lv.unusable(has) {
         return json!({ "items": [{
             "answer_format": "探究", "prompt": "請討論。", "evidence": "", "paragraph_ids": [],
             "advanced": fake_version("none", "", "advanced"),
@@ -1715,18 +1729,16 @@ pub fn tiered_level(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Va
         "linking_words": { "function": "", "basic": [], "standard_more": [], "advanced_more": [] } });
     }
     let quotes = matches!(bloom, "remember" | "understand");
-    let tag = if redo {
-        format!("[{bloom} v{run_no} redo]")
-    } else {
-        format!("[{bloom} v{run_no}]")
-    };
-    let items: Vec<Value> = (0..count)
+    let tag = lv.tag();
+    let items: Vec<Value> = (0..lv.count)
         .map(|k| {
-            let (code, text) = &paragraphs[k % paragraphs.len()];
-            let sentence = first_sentence(text);
-            let label = format!("paragraph {}", k % paragraphs.len() + 1);
-            let format = formats[k % formats.len()].as_str();
-            let raw = item(format, &label, &sentence, k + 1, "core");
+            let Row {
+                code,
+                sentence,
+                label,
+                format,
+                raw,
+            } = lv.row(k);
             let (basic, standard, advanced) = FAKE_FORMS[k % FAKE_FORMS.len()];
             let standard = if k == 0 && has("FAKE_TIER_FLAT") && attempt == 1 {
                 basic

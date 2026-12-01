@@ -946,11 +946,6 @@ impl<'a> Work<'a> {
             let zh = crate::prep::clean_text(&w.meaning_zh, 60)
                 .trim()
                 .to_string();
-            let listed = self
-                .lexicon
-                .as_ref()
-                .map(|lex| key_vocab::listed_pos_of(lex, &word))
-                .unwrap_or_default();
             if !valid_word(&word) {
                 problems.push(format!("{name}要是英文字或片語"));
             } else if block
@@ -973,40 +968,18 @@ impl<'a> Work<'a> {
                     key_vocab::POS_SET.join(" ")
                 ));
             } else {
-                let at = self.passage_paragraph(&word).or_else(|| {
-                    self.ws
-                        .material
-                        .paragraphs
-                        .iter()
-                        .find(|p| occurs_in(&word, &p.text))
-                        .map(|p| p.id.clone())
-                });
-                let context = self
-                    .ws
-                    .material
-                    .paragraphs
-                    .iter()
-                    .find(|p| occurs_in(&word, &p.text))
-                    .map(|p| {
-                        p.text
-                            .split_inclusive(['.', '?', '!', '。'])
-                            .find(|s| occurs_in(&word, s))
-                            .map(|s| clip_chars(s.trim(), 300))
-                            .unwrap_or_default()
-                    })
-                    .unwrap_or_default();
-                block.vocabulary.push(crate::worksheet::Vocab {
-                    level: self.lexicon.as_deref().and_then(|lex| {
-                        crate::vocabulary::word_level(lex, &word.to_lowercase()).level
-                    }),
-                    context,
-                    paragraph_id: at,
-                    pos: key_vocab::resolve_pos(&w.pos, &listed),
-                    meaning_zh: zh,
-                    word,
-                    definition,
-                    task_word: false,
-                });
+                let hint = self.passage_paragraph(&word);
+                block
+                    .vocabulary
+                    .push(crate::worksheet::Vocab::from_material(
+                        word,
+                        definition,
+                        zh,
+                        &w.pos,
+                        hint,
+                        &self.ws.material.paragraphs,
+                        self.lexicon.as_deref(),
+                    ));
             }
         }
         if block.vocabulary.len() > crate::worksheet::MAX_LIST {
