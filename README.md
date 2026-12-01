@@ -15,6 +15,7 @@ api/        Rust（axum + sqlx）後端，migrations 在 api/migrations
 Dockerfile  單一映像：前端靜態檔由後端提供
 docker-compose.yml  Coolify 部署用（只有 app；資料庫是 Coolify 獨立的 PostgreSQL 資源，見 docs/BLUEPRINT.md §10）
 .github/workflows/ci.yml  CI：前端、後端測試、Docker 建置，main 通過後觸發 Coolify 部署
+.github/scripts/code_stats.py  CI 的「Code size」：每次改動的程式碼／註解行數，寫在該次執行的摘要頁
 ```
 
 ## 本機開發
@@ -164,7 +165,7 @@ GRANT SELECT ON ALL TABLES IN SCHEMA research TO manna_research;
 ### 開發流程（一律走 PR）
 
 1. 從 `main` 開分支開發，推上去開 PR。
-2. PR 會跑 CI 與 Coolify 連線檢查；**全部通過才合併**。CI 只跑有變動的部分：改 `web/` 才跑前端、改 `api/` 才跑後端，只改文件則全部跳過；Docker 建置只在 PR 上跑。
+2. PR 會跑 CI 與 Coolify 連線檢查；**全部通過才合併**。CI 只跑有變動的部分：改 `web/` 才跑前端、改 `api/` 才跑後端，只改文件則全部跳過；Docker 建置只在 PR 上跑。改到程式時，「Code size」會在該次執行的摘要頁列出各區塊增刪的程式碼和註解行數（只供參考，不擋合併）。
 3. 合併進 `main` 後，CI 再跑一次相關測試（不重建 Docker 映像），全過且這次有改到程式或部署設定，才把該 commit 快轉到 `deploy` 分支；只改文件不會重新部署。
 4. Coolify（manna 主機）監看 **`deploy` 分支**，一有更新就自動部署。
 5. CI 會等 Coolify 部署完成，並用 `coolify-deployments-richard` App 在 GitHub 建立 Deployment 紀錄（repo 首頁右側的 Deployments）。
