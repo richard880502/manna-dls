@@ -184,15 +184,7 @@ pub fn api_router() -> Router<AppState> {
         .route("/lessons/{id}/sop/material", put(sop::put_material))
         .route("/lessons/{id}/sop/versions", get(sop::versions))
         .route("/lessons/{id}/sop/versions/{version_no}", get(sop::version))
-        .route("/lessons/{id}/sop/analysis", post(sop::start_analysis))
-        .route("/lessons/{id}/sop/objectives", post(sop::start_objectives))
-        .route("/lessons/{id}/sop/goals", post(sop::start_goals))
-        .route("/lessons/{id}/sop/tasks", post(sop::start_tasks))
-        .route("/lessons/{id}/sop/warmup", post(sop::start_warmup))
-        .route(
-            "/lessons/{id}/sop/exit-ticket",
-            post(sop::start_exit_ticket),
-        )
+        .route("/lessons/{id}/sop/{step}", post(sop::start_job))
         .route(
             "/lessons/{id}/sop/objective-english",
             post(sop::objective_english),

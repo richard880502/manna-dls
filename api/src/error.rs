@@ -110,3 +110,24 @@ pub struct ApiPath<T>(pub T);
 #[derive(axum::extract::FromRequestParts)]
 #[from_request(via(axum::extract::Query), rejection(AppError))]
 pub struct ApiQuery<T>(pub T);
+
+/// A JSON body that may be left out: an empty (or whitespace-only) body means `T::default()`.
+pub struct ApiJsonOrDefault<T>(pub T);
+
+impl<S: Send + Sync, T: serde::de::DeserializeOwned + Default> axum::extract::FromRequest<S>
+    for ApiJsonOrDefault<T>
+{
+    type Rejection = AppError;
+
+    async fn from_request(req: axum::extract::Request, state: &S) -> Result<Self, AppError> {
+        let body = axum::body::Bytes::from_request(req, state)
+            .await
+            .map_err(|e| AppError::bad_request(format!("請求內容格式不正確：{e}")))?;
+        if body.iter().all(u8::is_ascii_whitespace) {
+            return Ok(Self(T::default()));
+        }
+        serde_json::from_slice(&body)
+            .map(Self)
+            .map_err(|e| AppError::bad_request(format!("請求內容格式不正確：{e}")))
+    }
+}

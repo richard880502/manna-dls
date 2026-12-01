@@ -6,7 +6,7 @@
 mod common;
 
 use axum::body::Body;
-use axum::http::{Request, StatusCode};
+use axum::http::{Method, Request, StatusCode};
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
@@ -2558,4 +2558,22 @@ async fn a_word_list_that_repeats_key_vocabulary_is_not_printed_but_one_with_an_
     assert!(export_docx(&app, &t, id)
         .await
         .contains("umbrella, trust, forest"));
+}
+
+#[tokio::test]
+async fn a_malformed_vocabulary_meanings_body_is_a_json_400() {
+    let app = test_app!();
+    let t = app.teacher("T-001", "general").await;
+    let id = direct(&app, &t, &passage("")).await["id"].as_i64().unwrap();
+    let (s, v) = app
+        .send(
+            Method::POST,
+            &format!("/api/worksheets/{id}/vocabulary-meanings"),
+            Some(&t),
+            Some("application/json"),
+            b"{not json".to_vec(),
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+    assert_eq!(v["error"]["code"], "bad_request", "{v}");
 }

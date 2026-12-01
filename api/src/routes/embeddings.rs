@@ -1,7 +1,6 @@
 //! The semantic index of the knowledge base, for knowledge-base managers
 //! ([`Capability::ManageKnowledge`]: PI or 知識庫管理員). docs/API.md「Phase 2.4」.
 
-use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
@@ -10,7 +9,7 @@ use serde_json::{json, Value};
 
 use crate::audit::log_usage;
 use crate::auth::{AuthTeacher, Capability};
-use crate::error::{AppError, AppResult};
+use crate::error::{ApiJsonOrDefault, AppError, AppResult};
 use crate::kb_embeddings;
 use crate::AppState;
 
@@ -32,16 +31,10 @@ pub struct RebuildRequest {
 pub async fn rebuild(
     State(state): State<AppState>,
     teacher: AuthTeacher,
-    body: Bytes,
+    ApiJsonOrDefault(req): ApiJsonOrDefault<RebuildRequest>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
     teacher.require(Capability::ManageKnowledge)?;
     // The body is optional: an empty one means `{}`.
-    let req: RebuildRequest = if body.iter().all(u8::is_ascii_whitespace) {
-        RebuildRequest::default()
-    } else {
-        serde_json::from_slice(&body)
-            .map_err(|e| AppError::bad_request(format!("請求內容格式不正確：{e}")))?
-    };
     if !state.embedder.enabled() {
         return Err(AppError::Conflict(
             "尚未設定語意索引模型（EMBEDDING_PROVIDER），目前只用關鍵字檢索。".into(),

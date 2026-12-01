@@ -26,7 +26,7 @@ use crate::application::worksheets::{
 };
 use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
-use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
+use crate::error::{ApiJson, ApiJsonOrDefault, ApiPath, ApiQuery, AppError, AppResult};
 use crate::progress::Progress;
 use crate::worksheet::ai::{self as ws_ai, Job};
 use crate::worksheet::assemble::{keep_original_text, project, Sheet};
@@ -164,14 +164,8 @@ pub async fn list(
 pub async fn create(
     State(state): State<AppState>,
     teacher: AuthTeacher,
-    body: Bytes,
+    ApiJsonOrDefault(req): ApiJsonOrDefault<CreateWorksheet>,
 ) -> AppResult<(StatusCode, Json<WorksheetState>)> {
-    let req: CreateWorksheet = if body.iter().all(u8::is_ascii_whitespace) {
-        CreateWorksheet::default()
-    } else {
-        serde_json::from_slice(&body)
-            .map_err(|e| AppError::bad_request(format!("請求內容格式不正確：{e}")))?
-    };
     // 「教師的要求」 typed when the worksheet is made (not the autosaves of later edits).
     let typed = req.request.clone().unwrap_or_default();
     let id = WorksheetService::new(&state.db)
@@ -326,7 +320,7 @@ pub async fn fill_vocabulary_meanings(
     State(state): State<AppState>,
     teacher: AuthTeacher,
     ApiPath(id): ApiPath<i64>,
-    Json(scope): Json<crate::worksheet::key_vocab::Scope>,
+    ApiJson(scope): ApiJson<crate::worksheet::key_vocab::Scope>,
 ) -> AppResult<Json<FilledMeaningsReply>> {
     let done = editing::fill_vocabulary_meanings(&state, teacher.id(), id, scope).await?;
     Ok(Json(FilledMeaningsReply {

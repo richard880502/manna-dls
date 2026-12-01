@@ -1,7 +1,6 @@
 //! 課例 SOP endpoints (docs/API.md「Phase 2.1」): the versioned document, its material, and the
 //! two AI stages as background jobs.
 
-use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
@@ -10,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::auth::AuthTeacher;
 use crate::curriculum;
-use crate::error::{ApiJson, ApiPath, AppError, AppResult};
+use crate::error::{ApiJson, ApiJsonOrDefault, ApiPath, AppError, AppResult};
 use crate::sop::ai::{self, Job, JobInput, JobKind, Scope};
 use crate::sop::stages;
 use crate::sop::store::{self, Material, Version, VersionSummary};
@@ -276,18 +275,22 @@ pub struct StartJob {
     pub only_type: Option<String>,
 }
 
-async fn start_job(
-    state: AppState,
+/// `POST /lessons/{id}/sop/{step}`: one handler for the six AI steps. The static routes next to
+/// it (`material`, `versions`, `text-english`, …) win over the `{step}` segment.
+pub async fn start_job(
+    State(state): State<AppState>,
     teacher: AuthTeacher,
-    id: i64,
-    body: Bytes,
-    kind: JobKind,
+    ApiPath((id, step)): ApiPath<(i64, String)>,
+    ApiJsonOrDefault(req): ApiJsonOrDefault<StartJob>,
 ) -> AppResult<(StatusCode, Json<Job>)> {
-    let req: StartJob = if body.iter().all(u8::is_ascii_whitespace) {
-        StartJob::default()
-    } else {
-        serde_json::from_slice(&body)
-            .map_err(|e| AppError::bad_request(format!("請求內容格式不正確：{e}")))?
+    let kind = match step.as_str() {
+        "analysis" => JobKind::Analysis,
+        "objectives" => JobKind::Objectives,
+        "goals" => JobKind::Goals,
+        "tasks" => JobKind::Tasks,
+        "warmup" => JobKind::Warmup,
+        "exit-ticket" => JobKind::ExitTicket,
+        _ => return Err(AppError::not_found("找不到這個步驟")),
     };
     let lesson = owned_lesson(&state.db, id, teacher.id()).await?;
     let profile = resolved_profile(
@@ -394,51 +397,6 @@ async fn start_job(
         .await?
         .ok_or_else(|| AppError::Internal(anyhow::anyhow!("job {job_id} vanished")))?;
     Ok((StatusCode::ACCEPTED, Json(job)))
-}
-
-pub async fn start_analysis(
-    State(state): State<AppState>,
-    teacher: AuthTeacher,
-    ApiPath(id): ApiPath<i64>,
-    body: Bytes,
-) -> AppResult<(StatusCode, Json<Job>)> {
-    start_job(state, teacher, id, body, JobKind::Analysis).await
-}
-
-pub async fn start_goals(
-    State(state): State<AppState>,
-    teacher: AuthTeacher,
-    ApiPath(id): ApiPath<i64>,
-    body: Bytes,
-) -> AppResult<(StatusCode, Json<Job>)> {
-    start_job(state, teacher, id, body, JobKind::Goals).await
-}
-
-pub async fn start_tasks(
-    State(state): State<AppState>,
-    teacher: AuthTeacher,
-    ApiPath(id): ApiPath<i64>,
-    body: Bytes,
-) -> AppResult<(StatusCode, Json<Job>)> {
-    start_job(state, teacher, id, body, JobKind::Tasks).await
-}
-
-pub async fn start_warmup(
-    State(state): State<AppState>,
-    teacher: AuthTeacher,
-    ApiPath(id): ApiPath<i64>,
-    body: Bytes,
-) -> AppResult<(StatusCode, Json<Job>)> {
-    start_job(state, teacher, id, body, JobKind::Warmup).await
-}
-
-pub async fn start_exit_ticket(
-    State(state): State<AppState>,
-    teacher: AuthTeacher,
-    ApiPath(id): ApiPath<i64>,
-    body: Bytes,
-) -> AppResult<(StatusCode, Json<Job>)> {
-    start_job(state, teacher, id, body, JobKind::ExitTicket).await
 }
 
 #[derive(Debug, Deserialize)]
@@ -582,15 +540,6 @@ pub async fn procedural_steps(
         text: stages::steps_text(&steps),
         steps,
     }))
-}
-
-pub async fn start_objectives(
-    State(state): State<AppState>,
-    teacher: AuthTeacher,
-    ApiPath(id): ApiPath<i64>,
-    body: Bytes,
-) -> AppResult<(StatusCode, Json<Job>)> {
-    start_job(state, teacher, id, body, JobKind::Objectives).await
 }
 
 pub async fn job(

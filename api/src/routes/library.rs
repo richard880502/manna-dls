@@ -5,7 +5,7 @@
 //! ManageKnowledge (403 for everyone else). Annotations are personal on every material.
 
 use axum::body::Body;
-use axum::extract::{Multipart, Query, State};
+use axum::extract::{Multipart, State};
 use axum::http::header::{
     ACCEPT_RANGES, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE,
     CONTENT_SECURITY_POLICY, CONTENT_TYPE, ETAG, IF_NONE_MATCH, RANGE, VARY,
@@ -634,7 +634,7 @@ fn content_disposition(disposition: &str, filename: &str) -> String {
 pub async fn file(
     State(state): State<AppState>,
     ApiPath(id): ApiPath<i64>,
-    Query(q): Query<FileQuery>,
+    ApiQuery(q): ApiQuery<FileQuery>,
     headers: HeaderMap,
 ) -> AppResult<Response> {
     let teacher = match (crate::auth::bearer_token(&headers), q.t.as_deref()) {
