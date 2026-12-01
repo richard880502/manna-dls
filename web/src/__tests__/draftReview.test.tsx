@@ -113,6 +113,12 @@ it("opens from the home page and reviews the teacher's draft through decisions, 
 
 it("shows on the draft's blocks where each open item suggests a change, and opens the editor there", async () => {
   signIn();
+  // A frame can come before React has swapped the blocks for textareas (it did in CI under load).
+  // Run frames at once, so focusing the opened editor cannot lean on one.
+  vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+    callback(0);
+    return 0;
+  });
   const WARM_UP = "Warm-up\nThink of a choice you made.";
   const READING = "Reading\n1. Where is the speaker?";
   const review: DraftReview = {

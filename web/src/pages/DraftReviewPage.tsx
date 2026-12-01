@@ -329,6 +329,15 @@ function Review({ reviewId }: { reviewId: number }) {
   const [edit, setEdit] = useState<LocalEdit[] | null>(null);
   const nextKey = useRef(0);
   const focus = useRef(new Map<string, HTMLElement>());
+  // What to focus once the editor is on screen. Run after the commit, not in a requestAnimationFrame,
+  // which can fire before React swaps the read-only blocks for textareas and focus a node about to go.
+  const afterEditOpens = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (!edit || !afterEditOpens.current) return;
+    const run = afterEditOpens.current;
+    afterEditOpens.current = null;
+    run();
+  }, [edit]);
   const originalButton = useRef<HTMLButtonElement>(null);
   const [showOriginal, setShowOriginal] = useState(false);
   const [showConvert, setShowConvert] = useState(false);
@@ -405,8 +414,8 @@ function Review({ reviewId }: { reviewId: number }) {
 
   function startEditing(evidence?: DraftEvidence) {
     if (!latest || edit) return;
+    afterEditOpens.current = evidence ? () => pointTo(evidence) : null;
     setEdit(current.blocks.map((block, index) => ({ ...block, from: index, key: nextKey.current++ })));
-    if (evidence) window.requestAnimationFrame(() => pointTo(evidence));
   }
 
   function pointTo(evidence: DraftEvidence) {
@@ -460,9 +469,9 @@ function Review({ reviewId }: { reviewId: number }) {
       if (fix.place === "after") at += 1;
       blocks.splice(at, 0, { text: "", from: null, page: null, key: nextKey.current++ });
     }
+    afterEditOpens.current = () => bringIntoView(focus.current.get(blockLetter(at)));
     setEdit(blocks);
     setHighlight(null);
-    window.requestAnimationFrame(() => bringIntoView(focus.current.get(blockLetter(at))));
   }
 
   async function decide(decision: DraftDecision) {
