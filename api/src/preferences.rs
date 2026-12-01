@@ -2,7 +2,11 @@
 //! teacher's latest answers change AI behaviour (docs/API.md Phase 1.1).
 
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use sqlx::PgPool;
+
+use crate::error::AppResult;
+use crate::validation::max_chars_400;
 
 /// Bump when the wording or options of [`PREFERENCE_QUESTIONS`] change; each saved
 /// preference version records the set it answered.
@@ -298,6 +302,23 @@ pub async fn insert_version(
     .fetch_one(&mut **tx)
     .await?;
     Ok(row.into_prefs())
+}
+
+/// Validates an optional class profile from a unit request.
+pub fn check_class_profile(s: &str) -> AppResult<()> {
+    max_chars_400("班級特性", s, MAX_CLASS_PROFILE_CHARS)
+}
+
+/// Summary of the preference fields that change AI behaviour, for the `context` list.
+pub fn preference_summary(a: &PreferenceAnswers, extra: &[&str]) -> String {
+    let mut parts = vec![format!("建議長度：{}", detail_label(a.detail))];
+    parts.extend(extra.iter().map(|s| s.to_string()));
+    parts.join("；")
+}
+
+/// JSON copy of the answers used in AI input snapshots.
+pub fn snapshot(a: &PreferenceAnswers) -> Value {
+    json!({ "detail": a.detail, "hardest": a.hardest })
 }
 
 #[cfg(test)]
