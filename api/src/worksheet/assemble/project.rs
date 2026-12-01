@@ -4,9 +4,9 @@ use std::collections::HashMap;
 
 use super::*;
 use crate::worksheet::frames::without_own_number;
-use crate::worksheet::tiered::{self};
+use crate::worksheet::tiered;
 use crate::worksheet::{
-    uses_choices, Audience, Block, BlockKind, Bloom, Content, Level, Origin, Scaffold,
+    uses_choices, Audience, Block, BlockKind, Bloom, Content, Item, Level, Origin, Scaffold,
     ScaffoldType, FMT_TABLE,
 };
 
@@ -109,6 +109,90 @@ fn with_full_stops(options: Vec<String>) -> Vec<String> {
         .collect()
 }
 
+/// One question as a version and audience print it.
+fn project_item(
+    i: &Item,
+    no: usize,
+    level: Level,
+    teacher: bool,
+    content: &Content,
+    refs: &dyn Fn(&str) -> String,
+) -> SheetItem {
+    // A 差異化學習單 question: this version's support, answer and scoring note.
+    let tier = i.tier(level);
+    let answer = tier.map_or(i.answer.trim(), |t| t.answer.trim());
+    let organizer = i.printed_organizer().map(|o| o.project(level, teacher));
+    SheetItem {
+        id: i.id.clone(),
+        no,
+        answer_format: i.answer_format.clone(),
+        prompt: refs(without_own_number(i.prompt.trim())),
+        options: if uses_choices(i.answer_format.as_deref()) {
+            with_full_stops(
+                i.options
+                    .iter()
+                    .map(|o| refs(o.trim()))
+                    .filter(|o| !o.is_empty())
+                    .collect(),
+            )
+        } else {
+            Vec::new()
+        },
+        lines: answer_lines(i.answer_format.as_deref(), level),
+        table: (i.answer_format.as_deref() == Some(FMT_TABLE))
+            .then(|| SheetTable::of(&i.table_or_default())),
+        answer: (teacher && !answer.is_empty()).then(|| refs(answer)),
+        evidence: (teacher && !i.evidence.trim().is_empty()).then(|| refs(i.evidence.trim())),
+        bloom: teacher.then_some(i.bloom),
+        hint: (tier.is_none() && hint_shown(level, &content.levels) && !i.hint.trim().is_empty())
+            .then(|| refs(i.hint.trim())),
+        frame: (tier.is_none()
+            && frame_shown(level, &content.levels)
+            && !i.frame.trim().is_empty())
+        .then(|| refs(i.frame.trim())),
+        support: tier.and_then(item_support),
+        scoring: tier
+            .filter(|t| teacher && !t.scoring.trim().is_empty())
+            .map(|t| t.scoring.trim().to_string()),
+        organizer,
+    }
+}
+
+/// The boxes of a block: a heading and its text, from the scaffolds that print one.
+fn project_supports(scaffolds: &[&Scaffold], refs: &dyn Fn(&str) -> String) -> Vec<SheetSupport> {
+    scaffolds
+        .iter()
+        .filter(|s| s.kind_type != ScaffoldType::Procedural || s.own_heading().is_some())
+        .filter_map(|s| {
+            let heading = s.own_heading().unwrap_or_else(|| support_heading(&s.kind));
+            let text = if let Some(bank) = &s.bank {
+                bank_text(bank)
+            } else if s.kind_type == ScaffoldType::Procedural {
+                s.steps
+                    .iter()
+                    .map(|l| l.trim())
+                    .filter(|l| !l.is_empty())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            } else {
+                s.content.clone()
+            };
+            let content = without_heading(&text, heading);
+            (!content.is_empty()).then(|| SheetSupport {
+                kind_type: s.kind_type,
+                kind: s.kind.clone(),
+                words: s
+                    .bank
+                    .iter()
+                    .flat_map(|b| b.words.iter().map(|w| w.word.clone()))
+                    .collect(),
+                heading: heading.to_string(),
+                content: refs(content),
+            })
+        })
+        .collect()
+}
+
 /// The sheet one audience gets for one version. Switched-off blocks and blocks with nothing to
 /// print in this version are left out, items and scaffolds follow their `levels`, items are
 /// numbered through the whole sheet (and references to a block's questions by number follow
@@ -142,47 +226,7 @@ pub fn project(title: &str, content: &Content, level: Level, audience: Audience)
             .filter(|i| shown(&i.levels))
             .map(|i| {
                 no += 1;
-                // A 差異化學習單 question: this version's support, answer and scoring note.
-                let tier = i.tier(level);
-                let answer = tier.map_or(i.answer.trim(), |t| t.answer.trim());
-                let organizer = i.printed_organizer().map(|o| o.project(level, teacher));
-                SheetItem {
-                    id: i.id.clone(),
-                    no,
-                    answer_format: i.answer_format.clone(),
-                    prompt: refs(without_own_number(i.prompt.trim())),
-                    options: if uses_choices(i.answer_format.as_deref()) {
-                        with_full_stops(
-                            i.options
-                                .iter()
-                                .map(|o| refs(o.trim()))
-                                .filter(|o| !o.is_empty())
-                                .collect(),
-                        )
-                    } else {
-                        Vec::new()
-                    },
-                    lines: answer_lines(i.answer_format.as_deref(), level),
-                    table: (i.answer_format.as_deref() == Some(FMT_TABLE))
-                        .then(|| SheetTable::of(&i.table_or_default())),
-                    answer: (teacher && !answer.is_empty()).then(|| refs(answer)),
-                    evidence: (teacher && !i.evidence.trim().is_empty())
-                        .then(|| refs(i.evidence.trim())),
-                    bloom: teacher.then_some(i.bloom),
-                    hint: (tier.is_none()
-                        && hint_shown(level, &content.levels)
-                        && !i.hint.trim().is_empty())
-                    .then(|| refs(i.hint.trim())),
-                    frame: (tier.is_none()
-                        && frame_shown(level, &content.levels)
-                        && !i.frame.trim().is_empty())
-                    .then(|| refs(i.frame.trim())),
-                    support: tier.and_then(item_support),
-                    scoring: tier
-                        .filter(|t| teacher && !t.scoring.trim().is_empty())
-                        .map(|t| t.scoring.trim().to_string()),
-                    organizer,
-                }
+                project_item(i, no, level, teacher, content, &refs)
             })
             .collect::<Vec<SheetItem>>();
         let bloom_summary = teacher
@@ -233,37 +277,7 @@ pub fn project(title: &str, content: &Content, level: Level, audience: Audience)
                 .collect(),
             // The one place a support's heading meets its text: every printed form (preview,
             // 複製, DOCX, PDF) shows the heading once.
-            supports: scaffolds
-                .iter()
-                .filter(|s| s.kind_type != ScaffoldType::Procedural || s.own_heading().is_some())
-                .filter_map(|s| {
-                    let heading = s.own_heading().unwrap_or_else(|| support_heading(&s.kind));
-                    let text = if let Some(bank) = &s.bank {
-                        bank_text(bank)
-                    } else if s.kind_type == ScaffoldType::Procedural {
-                        s.steps
-                            .iter()
-                            .map(|l| l.trim())
-                            .filter(|l| !l.is_empty())
-                            .collect::<Vec<_>>()
-                            .join("\n")
-                    } else {
-                        s.content.clone()
-                    };
-                    let content = without_heading(&text, heading);
-                    (!content.is_empty()).then(|| SheetSupport {
-                        kind_type: s.kind_type,
-                        kind: s.kind.clone(),
-                        words: s
-                            .bank
-                            .iter()
-                            .flat_map(|b| b.words.iter().map(|w| w.word.clone()))
-                            .collect(),
-                        heading: heading.to_string(),
-                        content: refs(content),
-                    })
-                })
-                .collect(),
+            supports: project_supports(&scaffolds, &refs),
             items,
             teacher_notes: (teacher && !b.teacher_notes.trim().is_empty())
                 .then(|| b.teacher_notes.trim().to_string()),
