@@ -143,10 +143,8 @@ pub fn embed_in_background(state: &AppState, memory_id: i64, statement: String) 
     }
     let state = state.clone();
     tokio::spawn(async move {
-        let embedder = state.embedder.clone();
         let text = vec![statement.clone()];
-        let timeout = Duration::from_secs(embedder.config().batch_timeout_secs);
-        match embedder.embed(&text, timeout).await {
+        match state.embedder.embed_documents(&text).await {
             Ok(mut v) => {
                 if let Some(vector) = v.pop() {
                     if let Err(e) = store_vector(&state, memory_id, &statement, &vector).await {
