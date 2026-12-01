@@ -10,10 +10,10 @@ use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, AppError, AppResult};
 use crate::preferences::{self, check_class_profile, PrepRoute};
-use crate::routes::classes::{assign_unit, MSG_CLASS_ARCHIVED};
+use crate::routes::classes::assign_unit;
 use crate::routes::lessons;
 use crate::settings;
-use crate::teaching_context::{owned_class, owned_unit};
+use crate::teaching_context::{active_class, owned_unit};
 use crate::AppState;
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
@@ -237,12 +237,7 @@ pub async fn create(
         PrepRoute::Goal
     };
     if let Some(class_id) = req.class_id {
-        if owned_class(&state.db, class_id, teacher.id())
-            .await?
-            .archived
-        {
-            return Err(AppError::Conflict(MSG_CLASS_ARCHIVED.into()));
-        }
+        active_class(&state.db, class_id, teacher.id()).await?;
     }
     let (class_profile, source, source_unit_id) = match req.class_profile {
         Some(c) => (c.trim().to_string(), ClassProfileSource::Teacher, None),

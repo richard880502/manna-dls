@@ -18,7 +18,7 @@ use crate::auth::{valid_track, AuthTeacher};
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
 use crate::preferences::{self, check_class_profile};
 use crate::routes::units::{self, Unit};
-use crate::teaching_context::{owned_class, owned_unit};
+use crate::teaching_context::{active_class, owned_class, owned_unit};
 use crate::validation::max_chars_400;
 use crate::AppState;
 
@@ -26,8 +26,6 @@ pub const MAX_CLASS_NAME_CHARS: usize = 60;
 pub const MAX_CLASS_LABEL_CHARS: usize = 60;
 pub const MAX_CLASS_SHORT_CHARS: usize = 20;
 pub const MAX_CLASS_NOTE_CHARS: usize = 500;
-
-pub const MSG_CLASS_ARCHIVED: &str = "這個班級已經封存，請先取消封存。";
 
 // ---------------------------------------------------------------- shapes
 
@@ -716,10 +714,7 @@ pub async fn add_unit(
     ApiPath(class_id): ApiPath<i64>,
     ApiJson(req): ApiJson<AssignUnit>,
 ) -> AppResult<Json<ClassDetail>> {
-    let class = owned_class(&state.db, class_id, teacher.id()).await?;
-    if class.archived {
-        return Err(AppError::Conflict(MSG_CLASS_ARCHIVED.into()));
-    }
+    active_class(&state.db, class_id, teacher.id()).await?;
     owned_unit(&state.db, req.unit_id, teacher.id()).await?;
     let note = req.note.as_deref().map(str::trim);
     if let Some(n) = note {

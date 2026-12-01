@@ -17,8 +17,7 @@ use crate::record::sync::{
 use crate::record::{
     normalize_behaviors, valid_handling, Actor, MAX_FOLLOWUP_CHARS, PAIRING_MINUTES,
 };
-use crate::routes::classes::MSG_CLASS_ARCHIVED;
-use crate::teaching_context::{owned_class, owned_lesson};
+use crate::teaching_context::{active_class, owned_class, owned_lesson};
 use crate::validation::max_chars_400;
 use crate::AppState;
 
@@ -221,12 +220,7 @@ pub async fn start(
     .await?;
     let class_id = match req.class_id {
         Some(class_id) => {
-            if owned_class(&state.db, class_id, teacher.id())
-                .await?
-                .archived
-            {
-                return Err(AppError::Conflict(MSG_CLASS_ARCHIVED.into()));
-            }
+            active_class(&state.db, class_id, teacher.id()).await?;
             if !using.contains(&class_id) {
                 return Err(AppError::Conflict(MSG_UNIT_NOT_IN_CLASS.into()));
             }
