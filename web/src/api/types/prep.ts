@@ -1,0 +1,380 @@
+import type { AiContextItem } from "./ai";
+import type { JobStatus } from "./common";
+import type { SiopCheck } from "./siop";
+import type { LanguageCategory, ObjectiveKind } from "./sop";
+import type { Bloom, BloomCounts } from "./worksheet";
+import type { RunProgress } from "./worksheetRequests";
+import type { PictureOutcome } from "./worksheetRevisions";
+import type { WsTemplateStatus } from "./worksheetTemplates";
+
+// ---- 備課對話（prep sessions）----
+
+/**
+ * comprehension／tiered：output 為閱讀理解題／差異化學習單的學習單（像 worksheet）。
+ * kit：教學套件＝活動流程（result）＋差異化學習單（worksheet），兩者都好才 done。
+ */
+export type PrepKind =
+  | "worksheet"
+  | "assessment"
+  | "activity"
+  | "resources"
+  | "ask"
+  | "revise"
+  | "chat"
+  | "comprehension"
+  | "tiered"
+  | "kit";
+
+export type PrepPhase = "引起動機" | "發展活動" | "統整與評量";
+
+/**
+ * 課堂活動的一個學習目標。prep_activity 第 3 版起分成內容目標與語言目標，中英文並陳：
+ * zh 給教師（「學生能……」），en 給學生（"Students will be able to …"）。
+ * 第 4 版起語言目標多了 category、supports（支持第幾個內容目標，從 1 起）與 relation
+ * （「學生要用……，才能……」）；教師提供的目標一字不改，from_teacher 為 true（zh 或 en 可能是 ""）。
+ * 之前做的規劃每個目標只有一行中文 text、沒有 kind，照舊顯示成一張清單。
+ */
+export type ActivityGoal =
+  | {
+      kind: ObjectiveKind;
+      zh: string;
+      en: string;
+      curriculum_codes: string[];
+      category?: LanguageCategory;
+      supports?: number;
+      relation?: string;
+      from_teacher?: boolean;
+    }
+  | { kind?: undefined; text: string; curriculum_codes: string[] };
+
+/** 分組方式（SIOP A2） */
+export type ActivityGrouping = "全班" | "兩人一組" | "小組" | "個人";
+
+/** 語言技能（SIOP A3） */
+export type LanguageSkill = "聽" | "說" | "讀" | "寫";
+
+export interface ActivityStep {
+  phase: PrepPhase;
+  title: string;
+  minutes: number;
+  /** 教學思路 */
+  idea: string;
+  /** 只有引起動機：選項一／二／三 */
+  options: Array<{ title: string; idea: string; script: string[]; minutes: number }>;
+  /** 老師說的話（英文課室用語） */
+  script: string[];
+  /** 卡住了怎麼辦；可能是 "" */
+  stuck_tip: string;
+  /** 這一步練到的 Bloom 層次（≤3）；prep_activity 第 1 版的規劃沒有 */
+  bloom?: Bloom[];
+  /** 第 4 版起（舊的規劃沒有或是 ""）：分組方式 */
+  grouping?: ActivityGrouping | "";
+  /** 兩人一組：兩人各做什麼；小組：成員角色與責任；其他是 [] */
+  roles?: Array<{ role: string; task: string }>;
+  /** 教師巡視；可能是 "" */
+  monitoring?: string;
+  /** 聽說讀寫，依這個順序 */
+  skills?: LanguageSkill[];
+  /** 鷹架方式；可能是 "" */
+  scaffolding?: string;
+}
+
+export interface ActivityPlan {
+  title: string;
+  /** 先內容目標、再語言目標（第 3 版；第 4 版各 1–2 個）；舊的規劃是一張沒有 kind 的清單 */
+  goals: ActivityGoal[];
+  /** 第 4 版起（SIOP A6）；舊的規劃沒有這些欄位 */
+  key_vocabulary?: Array<{ word: string; zh: string }>;
+  /** 教材與教具 */
+  materials?: string[];
+  /** 高層次問題（英文），層次只會是 analyze／evaluate／create */
+  higher_order_questions?: Array<{ question: string; bloom: Bloom }>;
+  /** 背景連結：引起動機連結的學生經驗或舊知 */
+  background?: string;
+  steps: ActivityStep[];
+  /** 複習 */
+  review?: string;
+  /** 評量 */
+  assessment?: string;
+  curriculum: Array<{ code: string; text: string }>;
+}
+
+export interface PrepResources {
+  curriculum: Array<{ code: string; text: string; school_track: string | null; similarity: number | null }>;
+  materials: Array<{ id: number; title: string }>;
+  note: string;
+}
+
+export interface PrepAskResult {
+  answer: string;
+  follow_ups: string[];
+}
+
+/** 備課對話裡附上的圖片（一律 JPEG）：GET /prep-sessions/{session_id}/images/{id} */
+export interface PrepImage {
+  id: number;
+  session_id: number;
+  width: number;
+  height: number;
+  bytes: number;
+}
+
+/** 備課對話的一輪（工具式對話，docs/PREP_CHAT.md §4）：回答，加上這一輪對學習單做的修改 */
+export interface PrepChatChange {
+  target: "block" | "picture" | "vocabulary";
+  block_id: string | null;
+  /** 「C 區」「C 區的圖」「Key Vocabulary」 */
+  label: string;
+  /** 中文一句：改了標題、第 2 題改成表格題… */
+  summary: string;
+}
+
+export interface PrepChatResult {
+  /** 段落以 \n\n 分隔 */
+  answer: string;
+  /** ≤3 */
+  follow_ups: string[];
+  changes: PrepChatChange[];
+  not_applied: Array<{ label: string; reason: string }>;
+  /** 這一輪寫成的版本；沒有修改是 null */
+  version_no: number | null;
+  /** 這一輪的修改目前還能整輪復原 */
+  undoable: boolean;
+  /** 老師已經復原了這一輪；未復原時可省略 */
+  undone?: boolean;
+  tool_calls: number;
+}
+
+export interface PrepReviseResult {
+  reply: string;
+  changed_block_ids: string[];
+  version_no: number | null;
+  pictures?: PictureOutcome[];
+}
+
+export interface PrepSessionSummary {
+  id: number;
+  title: string;
+  material: { id: number; title: string } | null;
+  topic: string | null;
+  class: { id: number; name: string } | null;
+  template: { id: number; title: string } | null;
+  turn_count: number;
+  last_kind: PrepKind | null;
+  /** 我的作品卡片的預覽：這個對話最近的學習單（沒有則 null）。 */
+  preview_worksheet: { id: number; version_no: number } | null;
+  /** 沒有學習單圖片時卡片上的幾行字（≤200 字，行與行之間 \n）。 */
+  preview_text: string | null;
+  /** 為哪份學習單開的對話（學習單頁的「用對話修改」）；對話自己做學習單的是 null。 */
+  source_worksheet_id: number | null;
+  updated_at: string;
+  created_at: string;
+}
+
+/** 一輪（或對話）的學習單，現在的樣子。 */
+export interface PrepTurnWorksheet {
+  id: number;
+  title: string;
+  version_no: number;
+  running: boolean;
+}
+
+/** 對話是為哪份學習單開的：它現在的樣子，和它怎麼做出來的。 */
+export interface PrepSourceWorksheet extends PrepTurnWorksheet {
+  /** lesson＝逐步設計、draft_review＝初稿檢核轉入；其他是 direct、community_remix 等 */
+  entry: string | null;
+}
+
+/** POST /api/worksheets/:id/prep-session：這份學習單的備課對話（第一次會建立）。 */
+export interface OpenedPrepSession {
+  session_id: number;
+  created: boolean;
+}
+
+export interface PrepTurn {
+  id: number;
+  seq: number;
+  kind: PrepKind;
+  request: string;
+  status: JobStatus;
+  error: string | null;
+  worksheet: PrepTurnWorksheet | null;
+  /** 照版型做的學習單：用的版型與它的狀態；extracting 時 worksheet 是 null */
+  template: { id: number; title: string; status: WsTemplateStatus } | null;
+  result: ActivityPlan | PrepResources | PrepAskResult | PrepReviseResult | PrepChatResult | null;
+  /** 這一輪附上的圖片 */
+  images: PrepImage[];
+  /** 有幫助／不合用 → POST /api/ai/:interaction_id/decision { decision: "skip", thumbs } */
+  interaction_id: number | null;
+  created_at: string;
+  finished_at: string | null;
+  /** 這一輪在等學習單範本的 OCR；其他時候沒有這一欄（Phase 2.10） */
+  phase?: "ocr";
+  /** 與 phase 一起出現 */
+  ocr?: { done_pages: number; total_pages: number };
+  /**
+   * 最新的 SIOP 自我檢核：學習單（完整學習單、照我的學習單做、閱讀理解題、分層練習）、課堂活動與教學套件
+   * 才有這一欄；還沒有檢核（這一輪還在跑、失敗了，或是在檢核功能之前做的）是 null。其他種類沒有這一欄
+   */
+  siop_check?: SiopCheck | null;
+  /** 這一輪的步驟（docs/API.md「產生進度」）；找教學資源、直接問 AI 與進度功能之前的輪次是 null */
+  progress: RunProgress | null;
+}
+
+/** 對話的出題選項：之後在對話裡做的每一份學習單都帶入（settings 的同名欄位）。 */
+export interface PrepSessionOptions {
+  bloom?: Bloom[];
+  question_count?: number;
+  bloom_counts?: BloomCounts;
+  answer_formats?: string[];
+  /** 內容目標（一行一項）；舊的對話的 objective 讀成這一欄 */
+  content_objective?: string;
+  /** 語言目標（一行一項） */
+  language_objective?: string;
+  /** 只選要用的段落：教材的段落 id；省略＝全部（用 putPrepMaterialSelection 改） */
+  paragraph_ids?: string[];
+}
+
+export interface PrepSession extends PrepSessionSummary {
+  /**
+   * 為哪份學習單開的對話：那份學習單現在的樣子（刪掉了就是 null）。還沒有輪次做出學習單時，旁邊顯示的就是它，
+   * 對話也改它。
+   */
+  source_worksheet: PrepSourceWorksheet | null;
+  /** seq 順序 */
+  turns: PrepTurn[];
+  running: boolean;
+  /** 伺服器建議的下一步 */
+  next: PrepKind[];
+  /** 建立或 PATCH 時給的選項；未設定時是空物件 */
+  options: PrepSessionOptions;
+  /** 教材的段落數；沒有教材是 null */
+  material_paragraphs: number | null;
+  /** 有「只選要用的段落」時，選到的段落還在教材裡的有幾段；全部都用是 null */
+  material_selected: number | null;
+}
+
+export interface PrepSessionList {
+  sessions: PrepSessionSummary[];
+}
+
+export interface CreatePrepSessionRequest {
+  /** 不能是 revise */
+  kind: Exclude<PrepKind, "revise">;
+  request?: string;
+  material_id?: number;
+  /** 貼上的文字：先存進教材庫 */
+  material?: { title?: string; text: string };
+  topic?: string;
+  class_id?: number;
+  template_id?: number;
+  /**
+   * 照我的學習單做：老師的一份有文字的教材（學習單範本）。只用於 kind worksheet；伺服器沿用或建立
+   * 它的版型。同時給 template_id 時以 template_id 為準。
+   */
+  template_material_id?: number;
+  /** 哪一頁開始的（只寫進研究紀錄；其他值伺服器會忽略） */
+  entry?: "home" | "create";
+  /** 帶進這次備課做的每一份學習單（省略＝全部層次、自動題數） */
+  options?: {
+    bloom?: Array<"remember" | "understand" | "apply" | "analyze" | "evaluate" | "create">;
+    question_count?: number;
+    /** 每個層次的題數（0–12，合計 3–30）；有它就不看 bloom 與 question_count */
+    bloom_counts?: Partial<Record<"remember" | "understand" | "apply" | "analyze" | "evaluate" | "create", number>>;
+    /** 固定標籤（選擇題、是非題…）；省略＝自動 */
+    answer_formats?: string[];
+    /** 內容目標（≤300，一行一項） */
+    content_objective?: string;
+    /** 語言目標（≤300，一行一項） */
+    language_objective?: string;
+    /** 只選要用的段落（教材庫那份教材的段落 id）；省略＝全部 */
+    paragraph_ids?: string[];
+  };
+}
+
+// =============================================================================================
+// 內容目標與語言目標的草擬（SIOP G2、G3）。docs/API.md「SIOP 目標」。
+// =============================================================================================
+
+/** 草擬目標的工具（照我的學習單做是 worksheet） */
+export type ObjectiveDraftKind = "comprehension" | "tiered" | "activity" | "kit" | "worksheet";
+
+/** POST /api/objective-drafts */
+export interface ObjectiveDraftRequest {
+  kind: ObjectiveDraftKind;
+  material_id?: number;
+  /** 貼上的文字：只用來草擬，不存進教材庫 */
+  material?: { title?: string; text: string };
+  /** 只選要用的段落（與 material_id 一起）：只讀這些段落 */
+  paragraph_ids?: string[];
+  class_id?: number;
+  request?: string;
+  /**
+   * 先決定內容目標，再依它擬語言目標：`content`（預設）只擬內容目標；`language` 只擬語言目標，
+   * 並用 `content` 帶上教師已決定的內容目標。
+   */
+  stage?: "content" | "language";
+  /** `stage: "language"`：教師已決定的內容目標（1–2 項），語言目標由它們推導 */
+  content?: string[];
+  /** 「換一組」：上一組的句子，不要重複 */
+  avoid?: string[];
+  /** 「換掉沒勾的」：教師留下來的目標（代號是目前這一組的 C1、C2、L1、L2，句子是她現在的版本）；新的要和它們搭配 */
+  keep?: { code: string; text: string }[];
+  /** 頁面自己取的鍵（8–64 個英數、- 或 _），等待時用 GET /api/objective-drafts/progress/:key 看進度 */
+  progress_id?: string;
+}
+
+/** GET /api/objective-drafts/progress/:key */
+export interface ObjectiveDraftProgress {
+  /** 還沒開始、別人的鍵、或結束很久之後是 null */
+  progress: RunProgress | null;
+}
+
+export interface ObjectiveDraft {
+  /** 決定時的 item_index */
+  index: number;
+  kind: ObjectiveKind;
+  /** C1、C2、L1、L2 */
+  code: string;
+  /** 給學生的 "I can …"：採用時放進欄位的句子 */
+  text: string;
+  /** 給老師的中文 */
+  zh: string;
+  /** 語言目標才有 */
+  category?: LanguageCategory;
+  /** 語言目標支持的內容目標代號 */
+  supports?: string;
+  /** 語言目標才有：「學生要用……，才能……」 */
+  relation_zh?: string;
+  /** 下課前怎麼檢核 */
+  check_zh: string;
+}
+
+export interface ObjectiveDraftResult {
+  /** 決定記在這一筆：POST /api/ai/:interaction_id/decision */
+  interaction_id: number | null;
+  status: "shown" | "blocked" | "timeout" | "error" | "disabled";
+  message: string | null;
+  /** 通過 R1 與 R3 檢查的草稿：內容目標在前 */
+  objectives: ObjectiveDraft[];
+  /** 沒有通過檢查、沒有列出的數量 */
+  hidden: number;
+  context: AiContextItem[];
+}
+
+export interface UpdatePrepSessionRequest {
+  title?: string;
+  class_id?: number | null;
+  template_id?: number | null;
+  options?: PrepSessionOptions;
+}
+
+export interface CreatePrepTurnRequest {
+  /** 省略（下方輸入列）：有學習單就是 revise，否則 ask */
+  kind?: PrepKind;
+  request: string;
+  /** chat：要改的學習單（那份學習單的 id）；省略＝這個對話最新的一份 */
+  worksheet_id?: number;
+  /** 先用 POST /prep-sessions/:id/images 上傳；只用在修改學習單 */
+  image_ids?: number[];
+}

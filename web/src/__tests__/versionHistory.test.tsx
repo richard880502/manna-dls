@@ -38,9 +38,9 @@ const routes = (extra: Record<string, unknown> = {}) => ({
 
 
 const ROWS: WsVersionRow[] = [
-  { version_no: 3, cause: "edit", source: { cause: "edit" }, created_at: "2026-11-25T09:00:00Z" },
-  { version_no: 2, cause: "regenerate", source: { cause: "regenerate" }, created_at: "2026-11-25T08:30:00Z" },
-  { version_no: 1, cause: "generate", source: null, created_at: "2026-11-25T08:00:00Z" },
+  { version_no: 3, cause: "edit", source: { cause: "edit" }, snapshot: null, created_at: "2026-11-25T09:00:00Z" },
+  { version_no: 2, cause: "regenerate", source: { cause: "regenerate" }, snapshot: null, created_at: "2026-11-25T08:30:00Z" },
+  { version_no: 1, cause: "generate", source: null, snapshot: null, created_at: "2026-11-25T08:00:00Z" },
 ];
 
 const versionSheet = (no: number): WsSheet => {

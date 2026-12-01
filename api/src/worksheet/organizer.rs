@@ -19,10 +19,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::template::{enum_of, obj, s_max};
 use super::Level;
-use crate::sop::checks::{clean_markup, english_only};
+use crate::ai::schema::{enum_of, obj, s_max};
 use crate::text::clip_chars;
+use crate::text::{clean_markup, english_only, one_line};
 
 // ---------------------------------------------------------------- the types
 
@@ -650,15 +650,6 @@ pub fn schema(tiered: bool) -> Value {
     json!({ "anyOf": [organizer, { "type": "null" }] })
 }
 
-/// One line of model text: markup and line breaks gone, capped.
-fn line(s: &str, max: usize) -> String {
-    let flat = clean_markup(s)
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    flat.chars().take(max).collect()
-}
-
 /// The type a model output without a valid one gets: a mind map when it wrote a centre, a
 /// T-chart for two sections or fewer, a sequence otherwise (the type that holds what it wrote).
 pub fn fallback_kind(raw: &RawOrganizer) -> OrganizerKind {
@@ -704,18 +695,18 @@ pub fn from_raw(raw: &RawOrganizer, tiered: bool) -> (Organizer, Fixes) {
     };
     let mut org = Organizer {
         kind,
-        title: line(&raw.title, TITLE_CHARS),
-        center: line(&raw.center, CENTER_CHARS),
+        title: one_line(&clean_markup(&raw.title), TITLE_CHARS),
+        center: one_line(&clean_markup(&raw.center), CENTER_CHARS),
         sections: raw
             .sections
             .iter()
             .map(|s| OrgSection {
-                label: line(&s.label, LABEL_CHARS),
+                label: one_line(&clean_markup(&s.label), LABEL_CHARS),
                 cells: s
                     .cells
                     .iter()
                     .map(|c| {
-                        let answer = line(&c.answer, CELL_CHARS);
+                        let answer = one_line(&clean_markup(&c.answer), CELL_CHARS);
                         let prefilled = if answer.is_empty() {
                             Vec::new()
                         } else if tiered {

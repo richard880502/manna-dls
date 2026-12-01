@@ -26,7 +26,7 @@ import { prepConfig } from "../lib/prep";
 import { prepSession, prepTurn } from "../test/fixtures/prep";
 import { worksheetContent, worksheetState, wsSheet } from "../test/fixtures/worksheet";
 import {
-  baseRoutes,
+  NO_OCR, baseRoutes,
   cardOf,
   emptyLibrary,
   materialBrowse,
@@ -53,6 +53,12 @@ beforeEach(() => {
 // ---------------------------------------------------------------- fixtures (all made up)
 
 const material = (overrides: Partial<Material> = {}): Material => ({
+  scope: "personal",
+  purpose: "material",
+  category: "",
+  tags: [],
+  ocr: NO_OCR,
+  text_source: "file",
   id: 5,
   kind: "document",
   origin: "upload",
@@ -92,6 +98,9 @@ const detail = (m: Material): MaterialDetail => ({
 const library = (materials: Material[]): MaterialLibrary => ({ ...emptyLibrary(), materials });
 
 const template = (overrides: Partial<WsTemplateSummary> = {}): WsTemplateSummary => ({
+  scope: "personal",
+  category: "",
+  tags: [],
   id: 9,
   title: "L2 學習單版型",
   status: "ready",
@@ -920,9 +929,10 @@ const sheet: WsSheet = wsSheet("student", {
       title: "Paragraph 1: Find",
       instructions: "",
       steps: [],
+      steps_lead: "",
       vocabulary: [],
       supports: [],
-      items: [{ no: 1, answer_format: "簡答題", prompt: "Why did Mrs. Lin start the stand?", options: [], lines: 2 }],
+      items: [{ id: "i-1", no: 1, answer_format: "簡答題", prompt: "Why did Mrs. Lin start the stand?", options: [], lines: 2 }],
     },
   ],
 });

@@ -26,9 +26,9 @@ use super::{
 };
 use crate::checks::CheckResult;
 use crate::memory::OptionHabits;
-use crate::sop::checks::{clean_markup, english_only, is_verbatim, locate_verbatim, norm};
 use crate::syllables;
 use crate::text::clip_chars;
+use crate::text::{clean_markup, english_only, is_verbatim, locate_verbatim, norm};
 
 pub use crate::checks::Eval;
 
@@ -868,7 +868,7 @@ fn copy_words(text: &str) -> Vec<Option<String>> {
         if c == '\u{1}' {
             flush(&mut word, &mut out);
             out.push(None);
-        } else if crate::retrieval::is_cjk(c) {
+        } else if crate::text::is_cjk(c) {
             flush(&mut word, &mut out);
             out.push(Some(c.to_string()));
         } else if c.is_alphanumeric() {
@@ -889,7 +889,7 @@ fn copy_words(text: &str) -> Vec<Option<String>> {
 /// An English word weighs 2, a CJK character 1: a run of [`OBJECTIVE_COPY_WORDS`] words is
 /// twice that weight.
 fn copy_weight(word: &str) -> usize {
-    if word.chars().all(crate::retrieval::is_cjk) {
+    if word.chars().all(crate::text::is_cjk) {
         1
     } else {
         2
@@ -1909,7 +1909,7 @@ pub fn evaluate_warmup(raw: &RawWarmup, ctx: &WarmupCtx<'_>) -> Eval<CleanWarmup
             word: candidate.word.clone(),
             level: candidate.level,
             pos: super::key_vocab::resolve_pos(&v.pos, &candidate.pos),
-            meaning_zh: if super::key_vocab::has_han(&meaning_zh) {
+            meaning_zh: if crate::text::contains_cjk(&meaning_zh) {
                 meaning_zh
             } else {
                 String::new()

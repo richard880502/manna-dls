@@ -26,6 +26,7 @@ use crate::auth::AuthTeacher;
 use crate::config::{AiProviderKind, VALID_EFFORTS};
 use crate::error::{ApiJson, AppError, AppResult};
 use crate::settings;
+use crate::text::clip_chars;
 use crate::AppState;
 
 pub const TIMEOUT_MIN_SECS: u64 = 30;
@@ -285,9 +286,9 @@ async fn recorded(
             };
             let detail = match &e {
                 ProviderError::Http { status, body } => {
-                    format!("HTTP {status}: {}", super::clip(body, 500))
+                    format!("HTTP {status}: {}", clip_chars(body, 500))
                 }
-                other => super::clip(&other.to_string(), 500),
+                other => clip_chars(&other.to_string(), 500),
             };
             (
                 Err(e),

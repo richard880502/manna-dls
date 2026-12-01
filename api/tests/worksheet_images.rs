@@ -8,66 +8,22 @@
 mod common;
 
 use std::io::Cursor;
-use std::path::PathBuf;
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use common::Part;
 use manna_api::config::Config;
-use manna_api::storage::StorageConfig;
 use manna_api::worksheet::images::{self, ImageConfig};
 use manna_api::AppState;
 use serde_json::{json, Value};
 
+use common::db::interactions;
+use common::err_message;
+use common::fixtures::passage;
+use common::fixtures::png;
+use common::storage::{fake_images, TempDir};
+use common::Part;
+
 // ---------------------------------------------------------------- harness
-
-/// A storage directory that is removed when the test ends.
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("manna-img-{}", manna_api::auth::new_token()));
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-
-    /// File storage here and the fake picture provider (with `change` applied).
-    fn configure(&self, change: impl FnOnce(&mut ImageConfig)) -> impl FnOnce(&mut Config) + '_ {
-        let mut images = ImageConfig::fake();
-        change(&mut images);
-        move |c: &mut Config| {
-            c.storage = StorageConfig::fs(self.0.clone());
-            c.images = images;
-        }
-    }
-
-    /// The same, as a second process would see it (restart recovery).
-    fn state(&self, db: &sqlx::PgPool, images: ImageConfig) -> AppState {
-        let mut config = Config::for_tests("postgres://unused");
-        config.storage = StorageConfig::fs(self.0.clone());
-        config.images = images;
-        AppState::new(db.clone(), config)
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-const P1: &str = "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”";
-const P2: &str = "Her neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.";
-const P3: &str = "In the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.";
-const P4: &str = "Today the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.";
-
-fn passage(marker: &str) -> String {
-    format!("{P1}\n\n{P2}\n\n{P3}\n\n{P4} {marker}")
-}
-
-fn err_message(v: &Value) -> &str {
-    v["error"]["message"].as_str().unwrap_or_default()
-}
 
 async fn direct(app: &common::TestApp, t: &str, text: &str) -> i64 {
     let (s, v) = app
@@ -81,22 +37,6 @@ async fn direct(app: &common::TestApp, t: &str, text: &str) -> i64 {
     v["id"].as_i64().unwrap()
 }
 
-async fn wait_jobs(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..800 {
-        let (s, v) = app
-            .get(&format!("/api/worksheets/{id}/jobs"), Some(t))
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["running"] == false {
-            let (s, state) = app.get(&format!("/api/worksheets/{id}"), Some(t)).await;
-            assert_eq!(s, StatusCode::OK, "{state}");
-            return state;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("worksheet {id} did not finish generating");
-}
-
 async fn generate(app: &common::TestApp, t: &str, id: i64) -> Value {
     let (s, v) = app
         .post(
@@ -106,31 +46,12 @@ async fn generate(app: &common::TestApp, t: &str, id: i64) -> Value {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    wait_jobs(app, t, id).await
+    app.wait_worksheet(t, id).await
 }
 
 /// The pictures once none is queued or running any more.
-async fn wait_images(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..800 {
-        let (s, v) = app
-            .get(&format!("/api/worksheets/{id}/images"), Some(t))
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        let open = v["slots"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|s| s["status"] == "queued" || s["status"] == "running");
-        if !open {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("the pictures of worksheet {id} did not finish");
-}
-
 /// Once no picture job of `state` holds a row any more. A job writes its row's final status and
-/// lets go of the row only after logging it, so a row [`wait_images`] already saw closed can
+/// lets go of the row only after logging it, so a row [`common::TestApp::wait_images`] already saw closed can
 /// still count as held for a moment, and [`images::expire_stale`] leaves a held row open.
 async fn wait_released(state: &AppState) {
     for _ in 0..800 {
@@ -215,43 +136,12 @@ fn zip_names(bytes: &[u8]) -> Vec<String> {
         .collect()
 }
 
-fn png(width: u32, height: u32) -> Vec<u8> {
-    let image = image::RgbImage::from_fn(width, height, |x, y| {
-        image::Rgb([(x % 251) as u8, (y % 241) as u8, 90])
-    });
-    let mut out = Cursor::new(Vec::new());
-    image::DynamicImage::ImageRgb8(image)
-        .write_to(&mut out, image::ImageFormat::Png)
-        .unwrap();
-    out.into_inner()
-}
-
-#[derive(sqlx::FromRow, Debug)]
-struct Interaction {
-    attempt: i32,
-    retry_of: Option<i64>,
-    status: String,
-    input_snapshot: Value,
-    output: Option<Value>,
-    error_detail: Option<String>,
-}
-
-async fn picture_calls(app: &common::TestApp) -> Vec<Interaction> {
-    sqlx::query_as(
-        "SELECT attempt, retry_of, status, input_snapshot, output, error_detail
-           FROM ai_interactions WHERE module = 'worksheet_image' ORDER BY id",
-    )
-    .fetch_all(&app.db)
-    .await
-    .unwrap()
-}
-
 // ---------------------------------------------------------------- generation
 
 #[tokio::test]
 async fn a_generated_worksheet_gets_its_pictures_in_the_background() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure(|_| {}));
+    let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-IMG-1", "general").await;
     let other = app.teacher("T-IMG-1B", "general").await;
     let id = direct(&app, &t, &passage("FAKE_IMG_PHOTO")).await;
@@ -273,7 +163,7 @@ async fn a_generated_worksheet_gets_its_pictures_in_the_background() {
     assert_eq!(state["images"]["enabled"], true);
     assert_eq!(state["images"]["regenerations_left"], 10);
 
-    let images = wait_images(&app, &t, id).await;
+    let images = app.wait_images(&t, id).await;
     let done = slot(&images, &first_id);
     assert_eq!(done["status"], "done", "{images}");
     assert_eq!(done["source"], "generated");
@@ -390,7 +280,7 @@ async fn a_generated_worksheet_gets_its_pictures_in_the_background() {
     );
 
     // Logged calls (the map was tried twice and failed): counts and hashes, never the prompt.
-    let calls = picture_calls(&app).await;
+    let calls = interactions(&app, "worksheet_image").await;
     assert_eq!(
         calls.len(),
         3,
@@ -477,18 +367,18 @@ async fn with_pictures_off_nothing_changes() {
 #[tokio::test]
 async fn a_failed_picture_leaves_a_box_and_is_retried_once() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure(|_| {}));
+    let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-IMG-2", "general").await;
     let id = direct(&app, &t, &format!("FAKE_IMG_FAIL {}", passage(""))).await;
     let state = generate(&app, &t, id).await;
     let slot_id = slots_of(&state)[0].1["id"].as_str().unwrap().to_string();
-    let images = wait_images(&app, &t, id).await;
+    let images = app.wait_images(&t, id).await;
     let failed = slot(&images, &slot_id);
     assert_eq!(failed["status"], "failed");
     assert_eq!(failed["image_id"], Value::Null);
     assert!(failed["message"].as_str().unwrap().contains("HTTP 503"));
     // Tried twice (a 5xx), the second pointing at the first; the error keeps only the status.
-    let calls = picture_calls(&app).await;
+    let calls = interactions(&app, "worksheet_image").await;
     assert_eq!(calls.len(), 2);
     assert_eq!((calls[0].attempt, calls[1].attempt), (1, 2));
     assert!(calls[1].retry_of.is_some());
@@ -512,11 +402,11 @@ async fn a_failed_picture_leaves_a_box_and_is_retried_once() {
     let id2 = direct(&app, &t, &format!("FAKE_IMG_BLOCKED {}", passage(""))).await;
     let state = generate(&app, &t, id2).await;
     let slot_id = slots_of(&state)[0].1["id"].as_str().unwrap().to_string();
-    let images = wait_images(&app, &t, id2).await;
+    let images = app.wait_images(&t, id2).await;
     let blocked = slot(&images, &slot_id);
     assert_eq!(blocked["status"], "failed");
     assert!(blocked["message"].as_str().unwrap().contains("內容檢查"));
-    let calls = picture_calls(&app).await;
+    let calls = interactions(&app, "worksheet_image").await;
     assert_eq!(calls.len(), 3, "no retry after a refusal");
     assert_eq!(calls[2].status, "blocked");
 }
@@ -526,7 +416,7 @@ async fn a_failed_picture_leaves_a_box_and_is_retried_once() {
 #[tokio::test]
 async fn regenerate_upload_and_remove_are_the_owners() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure(|c| c.max_regenerations = 2));
+    let app = test_app!(dir.configure(Some(fake_images(|c| c.max_regenerations = 2)), None));
     let t = app.teacher("T-IMG-3", "general").await;
     let other = app.teacher("T-IMG-3B", "general").await;
     let id = direct(&app, &t, &passage("FAKE_IMG_PHOTO")).await;
@@ -534,7 +424,7 @@ async fn regenerate_upload_and_remove_are_the_owners() {
     let slots = slots_of(&state);
     let slot_id = slots[0].1["id"].as_str().unwrap().to_string();
     let photo_id = slots[1].1["id"].as_str().unwrap().to_string();
-    let first = wait_images(&app, &t, id).await;
+    let first = app.wait_images(&t, id).await;
     let first_image = slot(&first, &slot_id)["image_id"].as_i64().unwrap();
     let base = format!("/api/worksheets/{id}/image-slots/{slot_id}");
 
@@ -566,12 +456,12 @@ async fn regenerate_upload_and_remove_are_the_owners() {
     let status = slot(&v, &slot_id)["status"].as_str().unwrap();
     assert!(["queued", "running", "done"].contains(&status), "{status}");
     assert_eq!(v["regenerations_left"], 1);
-    let after = wait_images(&app, &t, id).await;
+    let after = app.wait_images(&t, id).await;
     let redrawn = slot(&after, &slot_id);
     assert_eq!(redrawn["status"], "done");
     assert_ne!(redrawn["image_id"].as_i64().unwrap(), first_image);
     // The note went into the prompt (a different picture), and only its length into the log.
-    let calls = picture_calls(&app).await;
+    let calls = interactions(&app, "worksheet_image").await;
     let last = &calls.last().unwrap().input_snapshot;
     assert_eq!(last["regeneration"], true);
     assert_eq!(last["teacher_note"]["chars"], 13);
@@ -633,7 +523,7 @@ async fn regenerate_upload_and_remove_are_the_owners() {
         .await;
     assert_eq!(s, StatusCode::CONFLICT, "{v}");
     assert!(err_message(&v).contains("正在產生"));
-    wait_images(&app, &t, id).await;
+    app.wait_images(&t, id).await;
     let (s, v) = app
         .post(&format!("{base}/regenerate"), Some(&t), json!({}))
         .await;
@@ -809,13 +699,13 @@ async fn without_pictures_or_storage_the_actions_say_so() {
 #[tokio::test]
 async fn a_regenerated_block_gets_new_slots_and_undo_brings_the_old_picture_back() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure(|_| {}));
+    let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-IMG-5", "general").await;
     let id = direct(&app, &t, &passage("")).await;
     let state = generate(&app, &t, id).await;
     let (block_id, old_slot) = slots_of(&state)[0].clone();
     let old_id = old_slot["id"].as_str().unwrap().to_string();
-    wait_images(&app, &t, id).await;
+    app.wait_images(&t, id).await;
 
     let (s, v) = app
         .post(
@@ -825,12 +715,12 @@ async fn a_regenerated_block_gets_new_slots_and_undo_brings_the_old_picture_back
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let state = wait_jobs(&app, &t, id).await;
+    let state = app.wait_worksheet(&t, id).await;
     let slots = slots_of(&state);
     let new_id = slots[0].1["id"].as_str().unwrap().to_string();
     assert_ne!(new_id, old_id);
     assert!(new_id.starts_with(&format!("{block_id}-r")), "{new_id}");
-    let images = wait_images(&app, &t, id).await;
+    let images = app.wait_images(&t, id).await;
     assert_eq!(slot(&images, &new_id)["status"], "done");
     // The old picture is still the old slot's.
     assert_eq!(slot(&images, &old_id)["status"], "done");
@@ -853,29 +743,17 @@ async fn a_regenerated_block_gets_new_slots_and_undo_brings_the_old_picture_back
 
 // ---------------------------------------------------------------- 照我的版型
 
-async fn paste(app: &common::TestApp, t: &str, title: &str, text: &str) -> i64 {
-    let (s, v) = app
-        .post(
-            "/api/materials",
-            Some(t),
-            json!({ "kind": "text", "title": title, "text": text }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v["id"].as_i64().unwrap()
-}
-
 #[tokio::test]
 async fn template_blocks_ask_for_pictures_within_the_cap() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure(|c| c.max_per_worksheet = 3));
+    let app = test_app!(dir.configure(Some(fake_images(|c| c.max_per_worksheet = 3)), None));
     let t = app.teacher("T-IMG-6", "general").await;
     let sample = "Name: ______ No: ______\n\n\
         ## Warm-up: [主題]\nWhat do you know about umbrellas?\n\n\
         ## Paragraph [n]: Details\n1. What does she put outside?\n\n\
         ## Watch the video and compare\nWatch the clip and write two differences.\n\n\
         ## Writing: [主題]\nWrite 80 words about trust.";
-    let m = paste(&app, &t, "L2 Reading Worksheet", sample).await;
+    let m = app.paste_id(&t, "L2 Reading Worksheet", sample).await;
     let (s, v) = app
         .post(
             "/api/worksheet-templates",
@@ -885,16 +763,8 @@ async fn template_blocks_ask_for_pictures_within_the_cap() {
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     let tpl = v["id"].as_i64().unwrap();
-    for _ in 0..400 {
-        let (_, v) = app
-            .get(&format!("/api/worksheet-templates/{tpl}"), Some(&t))
-            .await;
-        if v["status"] != "extracting" {
-            assert_eq!(v["status"], "ready", "{v}");
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    let template = app.wait_template(&t, tpl).await;
+    assert_eq!(template["status"], "ready", "{template}");
     // As if the sample had been scanned: OCR counted two pictures on it.
     sqlx::query(
         r#"UPDATE materials SET ocr_pages = '[{"page": 1, "blocks": [], "pictures": 2}]' WHERE id = $1"#,
@@ -924,7 +794,7 @@ async fn template_blocks_ask_for_pictures_within_the_cap() {
         .find(|b| b["title"].as_str().unwrap().contains("video"))
         .unwrap();
     assert!(video.get("image_slots").is_none());
-    let images = wait_images(&app, &t, id).await;
+    let images = app.wait_images(&t, id).await;
     let statuses: Vec<&str> = slots
         .iter()
         .map(|(_, s)| {
@@ -966,7 +836,7 @@ async fn template_blocks_ask_for_pictures_within_the_cap() {
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     // The DOCX holds the three pictures made so far.
-    wait_images(&app, &t, id).await;
+    app.wait_images(&t, id).await;
     let docx = export(&app, &t, id, "format=docx&audience=teacher").await;
     let media = zip_names(&docx.body)
         .into_iter()
@@ -980,12 +850,12 @@ async fn template_blocks_ask_for_pictures_within_the_cap() {
 #[tokio::test]
 async fn open_pictures_are_resumed_or_failed_after_a_restart() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure(|_| {}));
+    let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-IMG-7", "general").await;
     let id = direct(&app, &t, &passage("")).await;
     let state = generate(&app, &t, id).await;
     let slot_id = slots_of(&state)[0].1["id"].as_str().unwrap().to_string();
-    wait_images(&app, &t, id).await;
+    app.wait_images(&t, id).await;
     // The row is rewritten below as if its job had died, so no job may still hold it.
     wait_released(&app.state).await;
     let interrupt = |minutes: i32| {
@@ -1017,14 +887,14 @@ async fn open_pictures_are_resumed_or_failed_after_a_restart() {
     assert_eq!(slot(&v, &slot_id)["status"], "running");
 
     // At startup a new process takes it over and finishes it.
-    let restarted = dir.state(&app.db, ImageConfig::fake());
+    let restarted = dir.state(&app.db, Some(ImageConfig::fake()), None);
     assert_eq!(images::recover(&restarted).await.unwrap(), 1);
-    let v = wait_images(&app, &t, id).await;
+    let v = app.wait_images(&t, id).await;
     assert_eq!(slot(&v, &slot_id)["status"], "done");
 
     // Without pictures after the restart, it cannot go on: failed.
     interrupt(1).execute(&app.db).await.unwrap();
-    let without = dir.state(&app.db, ImageConfig::disabled());
+    let without = dir.state(&app.db, Some(ImageConfig::disabled()), None);
     assert_eq!(images::recover(&without).await.unwrap(), 0);
     let (_, v) = app
         .get(&format!("/api/worksheets/{id}/images"), Some(&t))

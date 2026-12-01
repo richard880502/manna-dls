@@ -26,12 +26,12 @@ use serde_json::json;
 use super::{
     close, drive, empty_message, expire_stale, mark_done, mark_held, open_progress, open_run,
     queue_block, queue_run, replace_block, run_step, skip, Run, RunInput, Start, StepCall,
-    StepInfo, StepResult, STEP_BLOOM, STEP_BLOOM_CHECK,
+    StepInfo, StepResult, SKIPPED, STEP_BLOOM, STEP_BLOOM_CHECK,
 };
 use crate::error::AppResult;
 use crate::progress::{Step, Tracker};
 use crate::teaching_context::track_label;
-use crate::text::{clip_chars, or_blank};
+use crate::text::{clip_chars, lines_or, or_blank, or_none, NONE};
 use crate::worksheet::assemble::{auto_steps, letter};
 use crate::worksheet::bloom::{
     self as bl, Bloom, Output, RawBloomCheck, RawBloomLevel, CHECK_SCHEMA_NAME, LEVEL_SCHEMA_NAME,
@@ -42,8 +42,8 @@ use crate::worksheet::checks::{
 };
 use crate::worksheet::tiered::{self, RawTieredLevel};
 use crate::worksheet::{
-    Block, BlockKind, Chosen, Content, Item, Level, Material, Origin, Scaffold, ScaffoldType,
-    Settings, KIND_EXAMPLE, KIND_STEPS, KIND_WORD_LIST,
+    Block, BlockKind, Chosen, Item, Level, Material, Origin, Scaffold, ScaffoldType, Settings,
+    KIND_EXAMPLE, KIND_STEPS, KIND_WORD_LIST,
 };
 use crate::AppState;
 
@@ -278,16 +278,6 @@ const CHECK: StepInfo = StepInfo {
     retry_note: true,
 };
 
-const SKIPPED: &str = "前一步沒有成功，所以沒有執行。";
-
-fn or_none(s: &str) -> String {
-    if s.trim().is_empty() {
-        "（沒有）".to_string()
-    } else {
-        s.trim().to_string()
-    }
-}
-
 // ---------------------------------------------------------------- drafts
 
 /// One question while it is made: the level it was written for and the level it is labelled.
@@ -365,28 +355,6 @@ fn purpose_line(output: Output) -> &'static str {
     }
 }
 
-/// The worksheet's objectives as the prompts see them (T1: the questions serve them), one per
-/// line; 「（沒有）」 when there are none.
-fn objectives_text(content: &Content) -> String {
-    let lines: Vec<String> = content
-        .objectives
-        .iter()
-        .filter_map(|o| {
-            let both = [o.text.trim(), o.student_facing_en.trim()]
-                .into_iter()
-                .filter(|s| !s.is_empty())
-                .collect::<Vec<_>>()
-                .join("｜");
-            (!both.is_empty()).then(|| format!("- {}：{both}", o.kind.label()))
-        })
-        .collect();
-    if lines.is_empty() {
-        "（沒有）".to_string()
-    } else {
-        lines.join("\n")
-    }
-}
-
 struct LevelRequest<'a> {
     /// What the block is for (the generation's settings: a regenerated block keeps them).
     output: Output,
@@ -414,19 +382,20 @@ async fn level_call(
     } else {
         "這個層次的題目不需要原文依據，填空字串 \"\"。"
     };
-    let earlier = if r.earlier.is_empty() {
-        "（沒有）".to_string()
-    } else {
+    let earlier = lines_or(
         r.earlier
             .iter()
             .map(|p| format!("- {}", clip_chars(p, 200)))
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
+            .collect(),
+        NONE,
+    );
     let mut vars: HashMap<&'static str, String> = HashMap::from([
         ("school_track", track_label(&run.input.track).to_string()),
         ("class_profile", or_blank(&run.input.class_profile)),
-        ("objectives", objectives_text(&run.input.content)),
+        (
+            "objectives",
+            crate::objectives::summary_lines(&run.input.content.objectives),
+        ),
         ("teacher_request", or_none(&run.request)),
         ("teacher_notes_for_ai", run.ai_notes.clone()),
         ("bloom_id", b.as_str().to_string()),

@@ -5,58 +5,23 @@
 #[macro_use]
 mod common;
 
-use std::path::PathBuf;
 use std::time::Duration;
 
 use axum::http::StatusCode;
 use manna_api::config::{AiProviderKind, Config};
-use manna_api::storage::StorageConfig;
 use manna_api::worksheet::images::ImageConfig;
 use serde_json::{json, Value};
 
+use common::db::usage;
+use common::fixtures::{UMBRELLA_1, UMBRELLA_3, UMBRELLA_4};
+use common::storage::{fake_images, TempDir};
+
 const P: [&str; 4] = [
-    "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”",
+    UMBRELLA_1,
     "Her trust laughed at the idea. They were sure that every umbrella would be gone within a week.",
-    "In the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.",
-    "Today the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.",
+    UMBRELLA_3,
+    UMBRELLA_4,
 ];
-
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("manna-chat-{}", manna_api::auth::new_token()));
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-
-    fn configure(&self, change: impl FnOnce(&mut ImageConfig)) -> impl FnOnce(&mut Config) + '_ {
-        let mut images = ImageConfig::fake();
-        change(&mut images);
-        move |c: &mut Config| {
-            c.storage = StorageConfig::fs(self.0.clone());
-            c.images = images;
-        }
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-async fn wait(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..800 {
-        let (s, v) = app.get(&format!("/api/prep-sessions/{id}"), Some(t)).await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["running"] == false {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("prep session {id} is still running");
-}
 
 /// A session whose first turn made a worksheet: (session id, worksheet id).
 async fn session(app: &common::TestApp, t: &str) -> (i64, i64) {
@@ -71,7 +36,7 @@ async fn session(app: &common::TestApp, t: &str) -> (i64, i64) {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     let id = v["id"].as_i64().unwrap();
-    let done = wait(app, t, id).await;
+    let done = app.wait_session(t, id).await;
     assert_eq!(done["turns"][0]["status"], "done");
     let ws = done["turns"][0]["worksheet"]["id"].as_i64().unwrap();
     // The pictures the fake model asked for are drawn (or skipped) before the tests go on.
@@ -105,7 +70,7 @@ async fn chat_raw(app: &common::TestApp, t: &str, id: i64, request: &str) -> (St
 async fn chat(app: &common::TestApp, t: &str, id: i64, request: &str) -> Value {
     let (s, v) = chat_raw(app, t, id, request).await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = wait(app, t, id).await;
+    let done = app.wait_session(t, id).await;
     done["turns"].as_array().unwrap().last().unwrap().clone()
 }
 
@@ -123,14 +88,6 @@ fn first_block(w: &Value) -> Value {
         .find(|b| !b["items"].as_array().unwrap().is_empty())
         .unwrap()
         .clone()
-}
-
-async fn usage(app: &common::TestApp, event: &str) -> Vec<Value> {
-    sqlx::query_scalar("SELECT payload FROM usage_logs WHERE event = $1 ORDER BY id")
-        .bind(event)
-        .fetch_all(&app.db)
-        .await
-        .unwrap()
 }
 
 async fn calls(app: &common::TestApp) -> Vec<(i32, String, Value, Option<Value>)> {
@@ -189,7 +146,7 @@ async fn typed_words_alone_on_the_home_page_start_a_chat_that_answers() {
     assert_eq!(s, StatusCode::CREATED, "{v}");
     assert_eq!(v["material"], Value::Null);
     let id = v["id"].as_i64().unwrap();
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let turn = &done["turns"][0];
     assert_eq!(turn["kind"], "chat");
     assert_eq!(turn["status"], "done", "{turn}");
@@ -488,7 +445,7 @@ async fn scaffolds_vocabulary_and_blocks_have_their_tools() {
 #[tokio::test]
 async fn a_redraw_is_queued_after_the_version_is_written() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure(|_| {}));
+    let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-CHAT-7", "general").await;
     let (id, ws) = session(&app, &t).await;
     let before = worksheet(&app, &t, ws).await;
@@ -553,7 +510,7 @@ async fn a_redraw_is_queued_after_the_version_is_written() {
 #[tokio::test]
 async fn a_redraw_beyond_the_cap_is_refused_and_listed() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure(|c| c.max_regenerations = 0));
+    let app = test_app!(dir.configure(Some(fake_images(|c| c.max_regenerations = 0)), None));
     let t = app.teacher("T-CHAT-8", "general").await;
     let (id, _) = session(&app, &t).await;
     let turn = chat(&app, &t, id, "圖重畫 FAKE_CHAT_PICTURE").await;
@@ -612,7 +569,7 @@ async fn a_worksheet_changed_during_the_turn_fails_the_turn_and_applies_nothing(
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let turn = done["turns"].as_array().unwrap().last().unwrap().clone();
     assert_eq!(turn["status"], "failed", "{turn}");
     assert!(turn["error"].as_str().unwrap().contains("被改過"));
@@ -771,7 +728,7 @@ async fn ask_and_revise_cannot_be_made_any_more_but_old_turns_still_load() {
         v["turns"].as_array().unwrap().last().unwrap()["kind"],
         "chat"
     );
-    wait(&app, &t, id).await;
+    app.wait_session(&t, id).await;
     // An old ask and revise turn are shown as they were.
     sqlx::query(
         "INSERT INTO prep_turns (session_id, seq, kind, request, status, result, finished_at)
@@ -822,7 +779,7 @@ async fn the_target_worksheet_must_be_the_sessions_own() {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = wait(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     assert_eq!(
         done["turns"].as_array().unwrap().last().unwrap()["result"]["tool_calls"],
         1

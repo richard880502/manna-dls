@@ -1,10 +1,11 @@
+import { shortDateTime } from "../../lib/time";
 import { useEffect, useId, useState } from "react";
 import { Link } from "react-router";
 import { api, errorMessage } from "../../api/client";
 import type { VocabularyListed, WorksheetState, WsLevel, WsVocabApplied, WsVocabCheck } from "../../api/types";
 import { ErrorText } from "../common";
 import { VocabActions, appliedSummary } from "./VocabActions";
-import { LEVEL_LABEL, formatDateTime, percent } from "../../lib/worksheet";
+import { LEVEL_LABEL, percent } from "../../lib/worksheet";
 
 const DEFAULT_TARGET = 4;
 
@@ -135,7 +136,7 @@ export function VocabCheckPanel({ id, ctl, inDialog = false }: { id: number; ctl
       {check && (
         <>
           {" "}
-          分析的是「{LEVEL_LABEL[check.level]}」學生版第 {check.version_no} 版（{formatDateTime(check.checked_at)}）。
+          分析的是「{LEVEL_LABEL[check.level]}」學生版第 {check.version_no} 版（{shortDateTime(check.checked_at)}）。
         </>
       )}
     </p>

@@ -1,11 +1,19 @@
 //! Integration-test harness: one throwaway database per test (`CREATE DATABASE test_<random>`),
-//! migrated with the embedded migrations and dropped (WITH FORCE) when the test ends, so tests
+//! cloned from the migrated template and dropped (WITH FORCE) when the test ends, so tests
 //! can run in parallel against one Postgres server.
 //!
 //! Requires `DATABASE_URL` (a role allowed to CREATE DATABASE on a server with pgvector).
 //! Without it tests are skipped locally, but fail when `CI` is set.
 
 #![allow(dead_code)]
+
+pub mod db;
+pub mod fixtures;
+pub mod memory;
+mod poll;
+pub mod storage;
+pub mod stub;
+mod template_db;
 
 use std::str::FromStr;
 
@@ -14,12 +22,20 @@ use axum::http::{Method, Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
 use manna_api::config::Config;
-use manna_api::{auth, build_app, build_internal_app, db, AppState};
+use manna_api::{auth, build_app, build_internal_app, db as application_db, AppState};
 use rand::RngCore;
 use serde_json::{json, Value};
 use sqlx::postgres::{PgArguments, PgConnectOptions};
 use sqlx::{ConnectOptions, Connection, PgPool};
 use tower::ServiceExt;
+
+pub fn err_code(body: &Value) -> &str {
+    body["error"]["code"].as_str().unwrap_or("<none>")
+}
+
+pub fn err_message(body: &Value) -> &str {
+    body["error"]["message"].as_str().unwrap_or_default()
+}
 
 pub const BOOTSTRAP_CODE: &str = "boot-strap-test-code";
 
@@ -151,19 +167,25 @@ impl TestApp {
         let mut admin = sqlx::PgConnection::connect_with(&admin_opts)
             .await
             .expect("connect to DATABASE_URL");
-        sqlx::query(&format!("CREATE DATABASE \"{db_name}\""))
-            .execute(&mut admin)
-            .await
-            .expect("CREATE DATABASE");
+        if stop_after.is_some() {
+            sqlx::query(&format!("CREATE DATABASE \"{db_name}\""))
+                .execute(&mut admin)
+                .await
+                .expect("create empty database for migration test");
+        } else {
+            template_db::clone_database(&mut admin, &admin_opts, &db_name)
+                .await
+                .expect("clone migrated test database");
+        }
         admin.close().await.ok();
 
-        let pool = db::connect_with(admin_opts.clone().database(&db_name), 5)
+        let pool = application_db::connect_with(admin_opts.clone().database(&db_name), 5)
             .await
             .expect("connect to test database");
         if let Some(stop_after) = stop_after {
             let older = sqlx::migrate::Migrator {
                 migrations: std::borrow::Cow::Owned(
-                    db::MIGRATOR
+                    application_db::MIGRATOR
                         .migrations
                         .iter()
                         .filter(|m| m.version <= stop_after)
@@ -174,8 +196,10 @@ impl TestApp {
             };
             older.run(&pool).await.expect("older migrations");
             seed(pool.clone()).await;
+            application_db::migrate(&pool)
+                .await
+                .expect("remaining migrations");
         }
-        db::migrate(&pool).await.expect("migrations");
 
         let mut config = Config::for_tests(url);
         config.admin_bootstrap_code = Some(BOOTSTRAP_CODE.to_string());
@@ -393,6 +417,10 @@ impl TestApp {
 
     /// Creates an invite through the PI and logs the new teacher in.
     pub async fn teacher(&self, research_id: &str, track: &str) -> String {
+        self.teacher_with_id(research_id, track).await.0
+    }
+
+    pub async fn teacher_with_id(&self, research_id: &str, track: &str) -> (String, i64) {
         let pi = self.pi_token().await;
         let (s, v) = self
             .post(
@@ -402,7 +430,8 @@ impl TestApp {
             )
             .await;
         assert_eq!(s, StatusCode::OK, "{v}");
-        self.login(v["code"].as_str().unwrap()).await.0
+        let (token, teacher) = self.login(v["code"].as_str().unwrap()).await;
+        (token, teacher["id"].as_i64().expect("teacher id"))
     }
 
     pub async fn create_unit(&self, token: &str, title: &str) -> i64 {

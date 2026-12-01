@@ -145,17 +145,6 @@ pub(super) async fn for_block(
 
 // ---------------------------------------------------------------- one block: one call
 
-/// `[第 n 段] text` paragraphs, the material markers the probe used.
-pub(crate) fn marked_passage(material: &Material) -> String {
-    material
-        .paragraphs
-        .iter()
-        .enumerate()
-        .map(|(i, p)| format!("[第 {} 段] {}", i + 1, p.text))
-        .collect::<Vec<_>>()
-        .join("\n\n")
-}
-
 struct SectionRequest<'a> {
     template: &'a WsTemplate,
     section: &'a WsTemplateSection,
@@ -208,16 +197,9 @@ async fn section_call(
                 r.finished_titles.join("、")
             },
         ),
-        (
-            "material_title",
-            if material.title.trim().is_empty() {
-                "未命名教材".to_string()
-            } else {
-                material.title.trim().to_string()
-            },
-        ),
+        ("material_title", material.display_title()),
         ("paragraph_count", material.paragraphs.len().to_string()),
-        ("passage_numbered", marked_passage(material)),
+        ("passage_numbered", material.marked()),
         ("class_profile", or_blank(&run.input.class_profile)),
         ("teacher_notes_for_ai", run.notes_for_ai(true)),
     ]);

@@ -60,6 +60,22 @@ impl From<MaterialRow> for Material {
     }
 }
 
+impl Material {
+    /// 「name（N 段，M 字）」: never the text itself, since the label is stored with job results.
+    pub fn label(&self) -> String {
+        let name = if self.title.trim().is_empty() {
+            "未命名教材"
+        } else {
+            self.title.trim()
+        };
+        format!(
+            "{name}（{} 段，{} 字）",
+            self.paragraphs.len(),
+            self.word_count
+        )
+    }
+}
+
 /// One stored SOP version.
 #[derive(Debug, Clone)]
 pub struct Version {

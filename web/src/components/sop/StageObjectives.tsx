@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { api, errorMessage } from "../../api/client";
 import type {
   KnowledgeItem,
-  ObjectiveType,
+  ObjectiveKind,
   SopCurriculumLink,
   SopJob,
   SopObjective,
@@ -175,7 +175,7 @@ function CurriculumPicker({
 }
 
 interface ObjectiveDraft {
-  type: ObjectiveType;
+  type: ObjectiveKind;
   text: string;
   student_facing_en: string;
 }
@@ -357,7 +357,7 @@ function ObjectiveForm({
 interface Slot {
   /** Index in the stage's whole run: where the slot lives on the page. */
   home: number;
-  kind: ObjectiveType;
+  kind: ObjectiveKind;
   /** The job the visible suggestion comes from (the whole run, or a redo job). */
   job: SopJob<SopObjectivesSuggestion>;
   /** `item_index` of the suggestion in that job. */

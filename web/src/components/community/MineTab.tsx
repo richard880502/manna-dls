@@ -1,8 +1,8 @@
+import { date } from "../../lib/time";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { api, errorMessage } from "../../api/client";
 import type { CommunityMine, CommunityShareState } from "../../api/types";
-import { formatDate } from "../../lib/labels";
 import { ErrorText, Loading } from "../common";
 import { Counts } from "./Counts";
 import { Cover } from "./Cover";
@@ -100,7 +100,7 @@ export function MineTab() {
                     <Link to={`/worksheets/${item.id}`}>{item.title || "未命名的學習單"}</Link>
                   </h3>
                   <p className="com-row-meta">
-                    {kind && <span className="soft-tag">{kind}</span>} 修改於 {formatDate(item.updated_at)}
+                    {kind && <span className="soft-tag">{kind}</span>} 修改於 {date(item.updated_at)}
                   </p>
                   {item.shared && (
                     <>

@@ -1,3 +1,4 @@
+import { clock, date } from "../lib/time";
 import { readStored, stageStorageKey, writeStored } from "../lib/storage";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
@@ -18,7 +19,6 @@ import { StageTasks } from "../components/sop/StageTasks";
 import { StageWarmup } from "../components/sop/StageWarmup";
 import { useSop } from "../components/sop/useSop";
 import { useActiveClass } from "../lib/classes";
-import { formatClock, formatDate } from "../lib/labels";
 import { startOrResumeRun } from "../lib/runs";
 import { STAGES, stageName, type StageKey } from "../lib/sop";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
@@ -277,7 +277,7 @@ function LessonWorkspace({ lessonId }: { lessonId: number }) {
       : sop.dirty
         ? "尚未儲存"
         : sop.savedAt
-          ? `已自動儲存 ${formatClock(sop.savedAt, false)}`
+          ? `已自動儲存 ${clock(sop.savedAt)}`
           : "會自動儲存";
 
   function renderStep(step: StageKey) {
@@ -330,7 +330,7 @@ function LessonWorkspace({ lessonId }: { lessonId: number }) {
             / <Link to={`/units/${lesson.unit_id}`}>{unit?.title ?? "單元"}</Link>
           </p>
           <h1 id="lesson-heading">{lesson.title}</h1>
-          {lesson.lesson_date && <p className="lead">上課日期 {formatDate(lesson.lesson_date)}</p>}
+          {lesson.lesson_date && <p className="lead">上課日期 {date(lesson.lesson_date)}</p>}
         </div>
         <div className="lesson-head-side">
           <p className={`saved${saveFailed ? " is-failed" : ""}`} role="status">

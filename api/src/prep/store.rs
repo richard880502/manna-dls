@@ -16,6 +16,7 @@ use super::{
 };
 use crate::error::{AppError, AppResult};
 use crate::progress::{self, Progress, RunStatus, Step, StepStatus, Stored};
+use crate::text::collapse_ws;
 use crate::worksheet::ai as ws_ai;
 use crate::worksheet::store as ws_store;
 use crate::worksheet::template::extract as tpl_extract;
@@ -789,7 +790,7 @@ fn preview_text(row: &SummaryRow) -> Option<String> {
     }
     let text = lines
         .iter()
-        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+        .map(|l| collapse_ws(l))
         .filter(|l| !l.is_empty())
         .collect::<Vec<_>>()
         .join("\n");

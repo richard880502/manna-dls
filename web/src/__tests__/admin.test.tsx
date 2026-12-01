@@ -4,9 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 import { api as client } from "../api/client";
 import { logScaffold } from "../lib/scaffold";
 import type { Account } from "../api/types";
-import { baseRoutes, mockApi, renderApp, respond, signIn, teacher, type MockCall } from "../test/mockApi";
+import { piTeacher, baseRoutes, mockApi, renderApp, respond, signIn, teacher, type MockCall } from "../test/mockApi";
 
-const pi = { ...teacher, research_id: "PI-01", role: "pi" as const };
+const pi = { ...piTeacher, research_id: "PI-01" };
 
 const accounts: Account[] = [
   { id: 1, research_id: "PI-01", school_track: "general", role: "pi", created_at: "2026-11-01T08:00:00Z", is_self: true },

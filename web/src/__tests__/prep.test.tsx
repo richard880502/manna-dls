@@ -32,12 +32,12 @@ import {
   prepConfig,
   prepareText,
   reviewText,
-  stepText,
+  planStepText,
 } from "../lib/prep";
 import { prepSession, prepTurn } from "../test/fixtures/prep";
 import { worksheetContent as contentFixture, worksheetState, wsBlock as blockFixture, wsItem as itemFixture, wsSheet } from "../test/fixtures/worksheet";
 import {
-  baseRoutes,
+  NO_OCR, baseRoutes,
   cardOf,
   emptyLibrary,
   materialBrowse,
@@ -62,6 +62,13 @@ beforeEach(() => {
 // ---------------------------------------------------------------- fixtures
 
 const material = (overrides: Partial<Material> = {}): Material => ({
+  looks_like_worksheet: false,
+  scope: "personal",
+  purpose: "material",
+  category: "",
+  tags: [],
+  ocr: NO_OCR,
+  text_source: "file",
   id: 5,
   kind: "document",
   origin: "upload",
@@ -100,6 +107,9 @@ const summary = (overrides: Partial<PrepSessionSummary> = {}): PrepSessionSummar
   template: null,
   turn_count: 1,
   last_kind: "activity",
+  preview_worksheet: null,
+  preview_text: null,
+  source_worksheet_id: null,
   updated_at: "2026-11-15T09:00:00Z",
   created_at: "2026-11-15T08:00:00Z",
   ...overrides,
@@ -323,9 +333,10 @@ const sheet = (audience: WsAudience): WsSheet => {
         title: "Warm-up",
         instructions: "Talk with a partner.",
         steps: [],
+        steps_lead: "",
         vocabulary: [{ word: "neighbor", level: 2, definition: "a person who lives near you" }],
         supports: [],
-        items: [{ no: 1, answer_format: "簡答題", prompt: "Have you ever borrowed an umbrella?", options: [], lines: 2 }],
+        items: [{ id: "i-1", no: 1, answer_format: "簡答題", prompt: "Have you ever borrowed an umbrella?", options: [], lines: 2 }],
       },
       {
         id: "b2",
@@ -334,11 +345,12 @@ const sheet = (audience: WsAudience): WsSheet => {
         title: "Paragraph 1: Find",
         instructions: "",
         steps: ["Read paragraph 1.", "Underline the reason."],
+        steps_lead: "",
         vocabulary: [],
         supports: [],
         items: [
           {
-            no: 2,
+            id: "i-2", no: 2,
             answer_format: "簡答題",
             prompt: "Why did Mrs. Lin start the stand?",
             options: [],
@@ -1208,7 +1220,7 @@ describe("學習目標：內容目標與語言目標", () => {
       ].join("\n"),
     );
     expect(reviewText(planV4)).toBe("複習：用字卡複習 trust 與 neighbor。\n評量：exit ticket 寫出一個原因。");
-    expect(stepText(planV4.steps[1]!)).toBe(
+    expect(planStepText(planV4.steps[1]!)).toBe(
       [
         "【發展活動】逐段找原因（25 分鐘）",
         "分組：小組｜語言技能：說、讀",
@@ -1222,7 +1234,7 @@ describe("學習目標：內容目標與語言目標", () => {
     expect(hasPrepare(plan)).toBe(false);
     expect(prepareText(plan)).toBe("");
     expect(reviewText(plan)).toBe("");
-    expect(stepText(plan.steps[1]!)).toBe("【發展活動】逐段找原因（25 分鐘）\n每段找一個原因。");
+    expect(planStepText(plan.steps[1]!)).toBe("【發展活動】逐段找原因（25 分鐘）\n每段找一個原因。");
   });
 });
 
@@ -1235,7 +1247,7 @@ describe("課堂活動：一鍵下載與複製全部", () => {
         "The Umbrella Stand：一節課的活動\n2 個步驟，共約 30 分鐘",
         `學習目標\n${goalsText(planV4)}`,
         `課前準備\n${prepareText(planV4)}`,
-        `教學流程\n${stepText(planV4.steps[0]!)}\n\n${stepText(planV4.steps[1]!)}`,
+        `教學流程\n${planStepText(planV4.steps[0]!)}\n\n${planStepText(planV4.steps[1]!)}`,
         `複習與評量\n${reviewText(planV4)}`,
         "對應的課綱條目\n5-IV-2：能讀懂簡易故事的主要內容",
       ].join("\n\n"),

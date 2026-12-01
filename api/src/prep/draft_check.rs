@@ -1,17 +1,18 @@
-//! Teacher-draft SIOP checks. The model can select positions and ratings only.
+//! Teacher-draft SIOP checks. The model can select positions and ratings only: where the
+//! evidence is, what is missing, and where the teacher would make the change, never the text.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{PgExecutor, PgPool};
 
 use super::selfcheck::{self, Rating, SiopItem};
+use crate::ai::schema::{enum_of, obj};
 use crate::application::generation::{call_in, nothing, prep_snapshot, Call, CallFailure, Checked};
 use crate::audit::log_usage;
 use crate::error::AppResult;
 use crate::worksheet::assemble::letter;
-use crate::worksheet::template::{enum_of, obj};
 use crate::worksheet::Material;
 use crate::AppState;
 
@@ -78,7 +79,23 @@ pub(crate) fn fake(context: &Value, invalid: bool) -> Value {
             } else {
                 gaps(id.as_str().unwrap_or_default())[0]
             };
-            json!({ "id": id, "location": location, "rating": rating.label(), "gap": gap })
+            // One of each kind of position: a new block before the first, a change in the first,
+            // a new block after the last.
+            let first = context["blocks"][0].as_str().unwrap_or("A");
+            let last = context["blocks"]
+                .as_array()
+                .and_then(|blocks| blocks.last())
+                .and_then(Value::as_str)
+                .unwrap_or(first);
+            let fix_at = match (rating, id.as_str()) {
+                (Rating::Met, _) => String::new(),
+                (Rating::NotSeen, _) => format!("after:{last}"),
+                (_, Some("1-2")) => format!("before:{first}"),
+                _ => first.to_string(),
+            };
+            json!({
+                "id": id, "location": location, "rating": rating.label(), "gap": gap, "fix_at": fix_at,
+            })
         })
         .collect();
     let mut output = json!({ "items": items });
@@ -152,12 +169,62 @@ pub(crate) struct Evidence {
     quote: String,
 }
 
+/// Where the teacher would make the change for an item: in a block of the draft, or in a new
+/// block before or after one. Only a position, never what to write there (#130).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Place {
+    In,
+    Before,
+    After,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct FixAt {
+    block: String,
+    place: Place,
+}
+
+impl FixAt {
+    /// The model's choice (「B」, 「before:B」 or 「after:B」), if it names a block of the draft.
+    fn parse(choice: &str, blocks: &BTreeSet<&str>) -> Option<Self> {
+        let (place, block) = match choice.split_once(':') {
+            None => (Place::In, choice),
+            Some(("before", block)) => (Place::Before, block),
+            Some(("after", block)) => (Place::After, block),
+            Some(_) => return None,
+        };
+        blocks.contains(block).then(|| FixAt {
+            block: block.to_string(),
+            place,
+        })
+    }
+}
+
+/// The positions the model can choose for `fix_at`: every block of the draft, and a new block
+/// before or after each one.
+fn fix_choices(blocks: &[String]) -> Vec<String> {
+    blocks
+        .iter()
+        .flat_map(|block| {
+            [
+                block.clone(),
+                format!("before:{block}"),
+                format!("after:{block}"),
+            ]
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Judgement {
     pub id: String,
     pub rating: Rating,
     pub evidence: Vec<Evidence>,
     gap: String,
+    /// Checks finished before this was asked for have none.
+    #[serde(default)]
+    fix_at: Option<FixAt>,
 }
 
 #[derive(Deserialize)]
@@ -173,12 +240,17 @@ struct ModelItem {
     location: Vec<String>,
     rating: String,
     gap: String,
+    fix_at: String,
 }
 
-fn schema(ids: &[&str]) -> Value {
+pub(crate) fn schema(ids: &[&str], blocks: &[String]) -> Value {
     let ratings = Rating::ALL.map(Rating::label);
     let gaps: Vec<_> = std::iter::once("")
         .chain(ids.iter().flat_map(|id| gaps(id).iter().copied()))
+        .collect();
+    let fixes = fix_choices(blocks);
+    let fixes: Vec<_> = std::iter::once("")
+        .chain(fixes.iter().map(String::as_str))
         .collect();
     obj(vec![(
         "items",
@@ -193,6 +265,7 @@ fn schema(ids: &[&str]) -> Value {
                 })),
                 ("rating", enum_of(&ratings)),
                 ("gap", enum_of(&gaps)),
+                ("fix_at", enum_of(&fixes)),
             ])
         }),
     )])
@@ -203,6 +276,10 @@ fn evaluate(
     ids: &[&str],
     locations: &BTreeMap<String, Evidence>,
 ) -> Checked<Vec<Judgement>> {
+    let blocks: BTreeSet<&str> = locations
+        .values()
+        .map(|entry| entry.block.as_str())
+        .collect();
     let mut accepted = BTreeMap::new();
     let mut problems = Vec::new();
     for item in &raw.items {
@@ -223,6 +300,18 @@ fn evaluate(
             ));
             continue;
         }
+        let fix_at = if rating == Rating::Met {
+            item.fix_at.is_empty().then_some(None)
+        } else {
+            FixAt::parse(&item.fix_at, &blocks).map(Some)
+        };
+        let Some(fix_at) = fix_at else {
+            problems.push(format!(
+                "項目 {}：符合請將 fix_at 留空，其餘請填教師該動手的位置：要改的區塊代號，或用 before:／after: 加區塊代號表示在那一塊前後新增一塊。",
+                item.id
+            ));
+            continue;
+        };
         let evidence: Option<Vec<_>> = item
             .location
             .iter()
@@ -247,6 +336,7 @@ fn evaluate(
                 rating,
                 evidence,
                 gap: item.gap.clone(),
+                fix_at,
             },
         );
     }
@@ -309,6 +399,15 @@ async fn judge(
     input: &Input,
 ) -> AppResult<Result<ResultItems, String>> {
     let (draft, locations) = numbered(&input.blocks.0);
+    // The blocks the model sees (a block with no text has no line to read).
+    let blocks: Vec<String> = input
+        .blocks
+        .0
+        .iter()
+        .enumerate()
+        .filter(|(_, block)| block.text.lines().any(|line| !line.trim().is_empty()))
+        .map(|(index, _)| letter(index))
+        .collect();
     let passage = crate::text::clip_chars(
         &input
             .passage
@@ -338,7 +437,7 @@ async fn judge(
             key: KEY,
             scaffold: "SC-SIOP-DRAFT-CHECK",
             schema_name: KEY,
-            schema: schema(&ids),
+            schema: schema(&ids, &blocks),
             vars: HashMap::from([
                 ("passage", passage.clone()),
                 ("class_profile", input.class_profile.clone()),
@@ -371,7 +470,7 @@ async fn judge(
                 ("core", "單元 CoRe"),
             ],
             fake_context: json!({
-                "task": KEY, "items": ids, "location": locations.keys().next(),
+                "task": KEY, "items": ids, "location": locations.keys().next(), "blocks": blocks,
             }),
             max_tokens: selfcheck::MAX_TOKENS,
             temperature: 0.2,
@@ -512,11 +611,14 @@ mod tests {
     #[test]
     fn the_schema_and_validator_accept_only_grounded_ratings_and_closed_fields() {
         let ids = ["1-2"];
-        let item = &schema(&ids)["properties"]["items"]["items"];
+        let item = &schema(&ids, &["A".into()])["properties"]["items"]["items"];
         assert_eq!(item["additionalProperties"], false);
-        assert_eq!(item["required"], json!(["id", "location", "rating", "gap"]));
+        assert_eq!(
+            item["required"],
+            json!(["id", "location", "rating", "gap", "fix_at"])
+        );
         let data = json!({ "items": [{
-            "id": "1-2", "location": ["C:1"], "rating": "部分符合", "gap": "語言目標",
+            "id": "1-2", "location": ["C:1"], "rating": "部分符合", "gap": "語言目標", "fix_at": "A",
         }] });
         let locations = BTreeMap::from([(
             "A:1".to_string(),
@@ -584,8 +686,8 @@ mod tests {
             })
             .collect();
         let pattern = regex::Regex::new(
-            schema(&["1-2"])["properties"]["items"]["items"]["properties"]["location"]["items"]
-                ["pattern"]
+            schema(&["1-2"], &[])["properties"]["items"]["items"]["properties"]["location"]
+                ["items"]["pattern"]
                 .as_str()
                 .unwrap(),
         )
@@ -596,5 +698,82 @@ mod tests {
             locations.keys().all(|key| pattern.is_match(key)),
             "{locations:?}"
         );
+    }
+    #[test]
+    fn fix_at_names_only_a_block_of_the_draft_or_a_new_block_beside_one() {
+        let ids = ["1-2", "3", "5"];
+        let blocks = ["A".to_string(), "B".to_string()];
+        assert_eq!(
+            schema(&ids, &blocks)["properties"]["items"]["items"]["properties"]["fix_at"]["enum"],
+            json!(["", "A", "before:A", "after:A", "B", "before:B", "after:B"])
+        );
+        let locations: BTreeMap<_, _> = ["A:1", "B:1"]
+            .into_iter()
+            .map(|key| {
+                let evidence = Evidence {
+                    block: key[..1].into(),
+                    line: 1,
+                    page: None,
+                    quote: format!("line {key}"),
+                };
+                (key.to_string(), evidence)
+            })
+            .collect();
+        let run = |fixes: [&str; 3]| {
+            let raw = serde_json::from_value(json!({ "items": [
+                { "id": "1-2", "location": ["B:1"], "rating": "部分符合", "gap": "語言目標", "fix_at": fixes[0] },
+                { "id": "3", "location": ["A:1"], "rating": "符合", "gap": "", "fix_at": fixes[1] },
+                { "id": "5", "location": [], "rating": "未見", "gap": "程度分層", "fix_at": fixes[2] },
+            ] }))
+            .unwrap();
+            evaluate(&raw, &ids, &locations)
+        };
+        let checked = run(["before:A", "", "after:B"]);
+        let fixes: Vec<_> = checked
+            .output
+            .unwrap()
+            .into_iter()
+            .map(|item| item.fix_at)
+            .collect();
+        let at = |block: &str, place| {
+            Some(FixAt {
+                block: block.into(),
+                place,
+            })
+        };
+        // The evidence of 1-2 is in B, but the change belongs before A: the two are kept apart.
+        assert_eq!(fixes, [at("A", Place::Before), None, at("B", Place::After)]);
+        assert_eq!(
+            run(["B", "", "A"]).output.unwrap()[0].fix_at,
+            at("B", Place::In)
+        );
+        // A block the draft does not have, a sentence, a position on a 符合 item or none on a
+        // 未見 one is sent back to the model.
+        for fixes in [
+            ["C", "", "A"],
+            ["before:C", "", "A"],
+            ["inside:A", "", "A"],
+            ["請在區塊 A 前加上語言目標", "", "A"],
+            ["A", "B", "A"],
+            ["A", "", ""],
+        ] {
+            let checked = run(fixes);
+            assert!(checked.output.is_none(), "{fixes:?}");
+            assert!(
+                checked.problems.iter().any(|p| p.contains("fix_at")),
+                "{fixes:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn checks_saved_before_fix_at_still_read() {
+        let old = json!({
+            "id": "1-2", "rating": "partial", "gap": "語言目標",
+            "evidence": [{ "block": "A", "line": 1, "page": null, "quote": "Objectives" }],
+        });
+        let item: Judgement = serde_json::from_value(old).unwrap();
+        assert_eq!(item.fix_at, None);
+        assert_eq!(serde_json::to_value(&item).unwrap()["fix_at"], Value::Null);
     }
 }

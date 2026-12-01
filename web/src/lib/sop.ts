@@ -1,7 +1,8 @@
+import { OBJECTIVE_KINDS, OBJECTIVE_KIND_HINT, OBJECTIVE_KIND_LABEL } from "./objectives";
 import type {
   ExitKind,
   InfoFunction,
-  ObjectiveType,
+  ObjectiveKind,
   SopContent,
   SopMaterial,
   SopOptions,
@@ -53,12 +54,13 @@ export const exitKindLabel = (value: ExitKind): string => EXIT_KINDS.find((k) =>
 /** Why the 語言目標 cannot be asked for yet: they are derived from a 內容目標 the teacher decided on. */
 export const LANGUAGE_AFTER_CONTENT = "先決定內容目標（自己新增，或採用 Manna 的建議），才能請 Manna 依它推薦語言目標。";
 
-export const OBJECTIVE_TYPES: ReadonlyArray<{ value: ObjectiveType; label: string; hint: string }> = [
-  { value: "content", label: "內容目標", hint: "學生要理解或完成什麼" },
-  { value: "language", label: "語言目標", hint: "為了做到內容目標，需要用什麼語言（讀、聽、說、寫）" },
-];
+export const OBJECTIVE_TYPES = OBJECTIVE_KINDS.map((value) => ({
+  value,
+  label: OBJECTIVE_KIND_LABEL[value],
+  hint: value === "content" ? OBJECTIVE_KIND_HINT.content : "為了做到內容目標，需要用什麼語言（讀、聽、說、寫）",
+}));
 
-export const objectiveTypeLabel = (value: ObjectiveType): string => (value === "content" ? "內容目標" : "語言目標");
+export const objectiveTypeLabel = (value: ObjectiveKind): string => OBJECTIVE_KIND_LABEL[value];
 
 export const SCAFFOLD_FIELDS: ReadonlyArray<{ key: keyof SopScaffolds; label: string; hint: string }> = [
   { key: "verbal", label: "語言鷹架", hint: "句型框架、提示與追問、字詞表、作答示例" },
@@ -185,7 +187,7 @@ export function hasSopContent(material: SopMaterial | null, content: SopContent)
 /** 「內容目標 1」「語言目標 2」: how an objective is referred to from the other steps. */
 export function objectiveLabels(objectives: SopObjective[]): Map<string, string> {
   const labels = new Map<string, string>();
-  const counts: Record<ObjectiveType, number> = { content: 0, language: 0 };
+  const counts: Record<ObjectiveKind, number> = { content: 0, language: 0 };
   for (const o of objectives) {
     counts[o.type] += 1;
     labels.set(o.id, `${objectiveTypeLabel(o.type)} ${counts[o.type]}`);

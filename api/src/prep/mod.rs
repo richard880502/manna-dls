@@ -27,10 +27,10 @@ use std::collections::{BTreeMap, HashSet};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Value};
 
-use crate::checks::contains_cjk;
-use crate::sop::checks::clean_markup;
+use crate::ai::schema::{enum_of, obj, s_max, strings_max};
+use crate::text::clean_markup;
+use crate::text::{contains_cjk, is_cjk};
 use crate::worksheet::bloom::{Bloom, Output};
-use crate::worksheet::template::{enum_of, obj, s_max, strings_max};
 use crate::worksheet::{Settings, SettingsPatch, ANSWER_FORMATS};
 
 pub const KIND_WORKSHEET: &str = "worksheet";
@@ -384,7 +384,7 @@ pub enum LanguageCategory {
     Strategy,
     /// 語言功能 (describe, compare, predict, explain causes…).
     Function,
-    /// 句型文法.
+    /// 語言結構或文法.
     Structure,
     /// 學術字彙.
     Vocabulary,
@@ -400,16 +400,21 @@ impl LanguageCategory {
     ];
 
     pub fn label(self) -> &'static str {
-        match self {
-            LanguageCategory::Strategy => "學習策略",
-            LanguageCategory::Function => "語言功能",
-            LanguageCategory::Structure => "句型文法",
-            LanguageCategory::Vocabulary => "學術字彙",
-        }
+        let key = match self {
+            LanguageCategory::Strategy => "strategy",
+            LanguageCategory::Function => "function",
+            LanguageCategory::Structure => "structure",
+            LanguageCategory::Vocabulary => "vocabulary",
+        };
+        crate::objectives::category_label(key)
     }
 
     pub fn from_label(s: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|c| c.label() == s.trim())
+        let label = s.trim();
+        if label == "句型文法" {
+            return Some(Self::Structure);
+        }
+        Self::ALL.into_iter().find(|c| c.label() == label)
     }
 }
 
@@ -1073,7 +1078,7 @@ fn shares_meaning(a: &str, b: &str) -> bool {
         "students", "will", "able", "with", "that", "this", "their", "from",
     ];
     let bigrams = |s: &str| -> HashSet<String> {
-        let cjk: Vec<char> = s.chars().filter(|c| contains_cjk(&c.to_string())).collect();
+        let cjk: Vec<char> = s.chars().filter(|c| is_cjk(*c)).collect();
         cjk.windows(2)
             .map(|w| w.iter().collect::<String>())
             .filter(|g| g != "學生" && g != "生能")
@@ -1975,7 +1980,7 @@ mod tests {
             vec![
                 raw_language(
                     "C1",
-                    "句型文法",
+                    "語言結構或文法",
                     "學生能用 first、next 排出順序",
                     "Students will be able to use first and next.",
                     "這個目標很重要。",
@@ -2001,6 +2006,15 @@ mod tests {
     }
 
     #[test]
+    fn language_category_reads_the_previous_structure_label() {
+        assert_eq!(
+            LanguageCategory::from_label("句型文法"),
+            Some(LanguageCategory::Structure)
+        );
+        assert_eq!(LanguageCategory::Structure.label(), "語言結構或文法");
+    }
+
+    #[test]
     fn language_goals_are_strategy_first() {
         let function = raw_language(
             "C1",
@@ -2011,7 +2025,7 @@ mod tests {
         );
         let structure = raw_language(
             "C1",
-            "句型文法",
+            "語言結構或文法",
             "學生能用 not only … but also 寫句子",
             "Students will be able to write sentences with not only … but also.",
             "學生要用 not only … but also，才能說出各段的重點",
@@ -2415,7 +2429,7 @@ mod tests {
         assert_eq!(goal["properties"]["supports"]["enum"], json!(["C1", "C2"]));
         assert_eq!(
             goal["properties"]["category"]["enum"],
-            json!(["學習策略", "語言功能", "句型文法", "學術字彙"]),
+            json!(["學習策略", "語言功能", "語言結構或文法", "學術字彙"]),
             "the strategy first"
         );
         assert_eq!(goal["properties"]["relation"]["maxLength"], RELATION_CHARS);

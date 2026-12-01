@@ -4219,7 +4219,7 @@ interface LessonDeletePreview { worksheets: number; runs: number; }
 - 刪除對話照舊連同學習單一起刪除（「我的作品」裡那一列代表兩者）。
 - 對話讀到的學習單來源（只有對話為之而開的那份，放在固定前綴的最後，習慣之前；`input_snapshot.prep.worksheet_origin` 記 id 與數量，`prompt.user` 只記字數與雜湊）：
   - 逐步設計：單元與課例名稱。
-  - 初稿檢核：那份初稿**最近一次完成**的 SIOP 檢核（轉入的那一版；那一版沒有檢核時用更早、最近一次完成的，並註明），逐項列出部分符合與未見：項目、缺項 `gap`、依據的位置與原文，以及老師在檢核頁記錄的處理（我會修改／保留原設計與理由／不適用）；符合的只列編號。依據的區塊字母換成學習單現在對應的區塊名稱與 `block_id`（轉入時初稿第 k 區就是 `b{k}`；改過字母、關閉或刪掉的照實寫）。所以老師可以問「照 SIOP 1-2 的缺項，建議我改哪一區、怎麼改」。這是對話的 context 而不是工具：內容短、整場對話都一樣（命中提示快取），而且正是這個對話要回答的問題，不必多花一次呼叫去拿。
+  - 初稿檢核：那份初稿**最近一次完成**的 SIOP 檢核（轉入的那一版；那一版沒有檢核時用更早、最近一次完成的，並註明），逐項列出部分符合與未見：項目、缺項 `gap`、依據的位置與原文、檢核建議修改或新增的位置（`fix_at`；舊的檢核沒有），以及老師在檢核頁記錄的處理（我會修改／保留原設計與理由／不適用）；符合的只列編號。依據與建議位置的區塊字母換成學習單現在對應的區塊名稱與 `block_id`（轉入時初稿第 k 區就是 `b{k}`；改過字母、關閉或刪掉的照實寫）。所以老師可以問「照 SIOP 1-2 的缺項，建議我改哪一區、怎麼改」。這是對話的 context 而不是工具：內容短、整場對話都一樣（命中提示快取），而且正是這個對話要回答的問題，不必多花一次呼叫去拿。
 - `usage_logs` `prep_session_created`（為學習單開的對話）：`session_id`、`worksheet_id`、`source`（`stepwise`、`draft_review`，其他照 `worksheets.entry`）、`source_id`（逐步設計是 `lesson_id`，初稿檢核是 `review_id`）、`lesson_id`／`unit_id`／`sop_version_id`（逐步設計）或 `review_id`／`review_version_no`／`unit_id`（初稿檢核）、`material_id`、`class_id`、`entry: "worksheet"`、`ui_version`。`draft_review_conversions` 不變。
 - 假模型：`FAKE_CHAT_BLOCKS` 在沒有任何區塊有題目時（轉入的初稿）加在第一區後面。
 

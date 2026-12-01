@@ -1,3 +1,4 @@
+import { Chip } from "../components/worksheet/Chips";
 import { usePoll } from "../lib/usePoll";
 import { useCallback, useEffect, useId, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
@@ -592,17 +593,16 @@ function SectionCard({ section: s, index, count, disabled, onChange, onMove, onD
         <p className="ws-sub">作答方式</p>
         <div className="ws-chips">
           {ANSWER_FORMATS.map((label) => (
-            <label key={label} className="ws-chip">
-              <input
-                type="checkbox"
-                checked={s.answer_formats.includes(label)}
-                disabled={disabled}
-                onChange={() =>
-                  onChange((x) => ({ ...x, answer_formats: toggleIn(x.answer_formats, label, ANSWER_FORMATS) }))
-                }
-              />
-              <span>{label}</span>
-            </label>
+            <Chip
+              key={label}
+              label={label}
+              checked={s.answer_formats.includes(label)}
+              starred={false}
+              disabled={disabled}
+              onChange={() =>
+                onChange((current) => ({ ...current, answer_formats: toggleIn(current.answer_formats, label, ANSWER_FORMATS) }))
+              }
+            />
           ))}
         </div>
       </div>

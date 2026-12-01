@@ -43,8 +43,8 @@ use crate::prompts;
 use crate::retrieval::{self, CurriculumFilter, KbItem};
 use crate::sop::store as sop_store;
 use crate::teaching_context::resolved_profile;
-use crate::text::{clip_chars, or_blank};
-use crate::worksheet::ai::template::marked_passage;
+use crate::text::{clip_chars, or_blank, or_none};
+use crate::validation::MAX_ID_CHARS;
 use crate::worksheet::ai::{self as ws_ai};
 use crate::worksheet::assemble::project;
 use crate::worksheet::bloom::Output;
@@ -59,7 +59,6 @@ use crate::worksheet::template::{RawOutItem, RawSectionOut};
 use crate::worksheet::{
     Audience, Block, Content, Item, ItemTable, Level, Material, Origin, Settings, ANSWER_FORMATS,
     FMT_BLANK, FMT_CHOICE, FMT_MATCHING, FMT_SHORT, FMT_TABLE, FMT_TRUE_FALSE, GEN_OBJECTIVES,
-    MAX_ID_CHARS,
 };
 use crate::AppState;
 
@@ -514,19 +513,6 @@ pub(super) async fn material(
     ))
 }
 
-pub(super) fn material_title(m: &Material) -> String {
-    if m.title.trim().is_empty() {
-        "未命名教材".to_string()
-    } else {
-        m.title.trim().to_string()
-    }
-}
-
-/// `[第 n 段]` paragraphs: every one of them, however many there are.
-pub(super) fn passage(m: &Material) -> String {
-    marked_passage(m)
-}
-
 pub(super) async fn class_profile(
     state: &AppState,
     session: &SessionRow,
@@ -553,24 +539,6 @@ fn curriculum_ref(i: &CurriculumItem) -> CurriculumRef {
         code: i.item_code.clone(),
         text: clip_chars(text, 300),
     }
-}
-
-fn format_curriculum(items: &[CurriculumItem], empty: &str) -> String {
-    if items.is_empty() {
-        return empty.to_string();
-    }
-    items
-        .iter()
-        .map(|i| {
-            format!(
-                "{}｜{}｜{}",
-                i.item_code,
-                i.title,
-                clip_chars(&i.content, 400)
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 /// Material title and its first two paragraphs: the query for curriculum retrieval.
@@ -620,14 +588,15 @@ async fn activity(
         ("teacher_request", or_none(&request)),
         (
             "curriculum_items",
-            format_curriculum(
+            curriculum::prompt_lines(
                 &items,
+                400,
                 "（知識庫目前沒有適用的課綱條目；curriculum_codes 一律給空陣列）",
             ),
         ),
-        ("material_title", material_title(&m)),
+        ("material_title", m.display_title()),
         ("paragraph_count", m.paragraphs.len().to_string()),
-        ("passage_numbered", passage(&m)),
+        ("passage_numbered", m.marked()),
     ]);
     // 內容目標 and 語言目標 (their headings are added by `call` for the version in use).
     vars.extend(session.options.0.teacher_objectives().vars());
@@ -700,15 +669,6 @@ async fn activity(
         Err(message) => progress.fail(progress::PLAN, message).await,
     }
     Ok(result.map(|(plan, id): (ActivityPlan, i64)| (Some(json!(plan)), Some(id))))
-}
-
-/// Text shown to the model for an optional teacher field that may be empty.
-pub(super) fn or_none(s: &str) -> String {
-    if s.trim().is_empty() {
-        "（沒有）".to_string()
-    } else {
-        s.trim().to_string()
-    }
 }
 
 /// 「教師的要求」 of a turn that makes something: what the teacher typed for this turn, or else
@@ -1054,9 +1014,9 @@ async fn ask(state: &AppState, input: &TurnInput) -> AppResult<Outcome> {
     let passage_text = match &m {
         Some(m) => format!(
             "{}（共 {} 段）\n\n{}",
-            material_title(m),
+            m.display_title(),
             m.paragraphs.len(),
-            passage(m)
+            m.marked()
         ),
         None => "（教師沒有提供教材）".to_string(),
     };
@@ -1066,7 +1026,7 @@ async fn ask(state: &AppState, input: &TurnInput) -> AppResult<Outcome> {
         ("class_profile", or_blank(&profile)),
         (
             "curriculum_items",
-            format_curriculum(&items, "（知識庫裡沒有找到相關的課綱條目）"),
+            curriculum::prompt_lines(&items, 400, "（知識庫裡沒有找到相關的課綱條目）"),
         ),
         ("passage_numbered", passage_text),
     ]);
@@ -1561,9 +1521,9 @@ async fn revise(
                 .to_string(),
         ),
         ("attachments_note", attached.note()),
-        ("material_title", material_title(m)),
+        ("material_title", m.display_title()),
         ("paragraph_count", m.paragraphs.len().to_string()),
-        ("passage_numbered", passage(m)),
+        ("passage_numbered", m.marked()),
         ("answer_format_labels", ANSWER_FORMATS.join("、")),
     ]);
     let c = Call {

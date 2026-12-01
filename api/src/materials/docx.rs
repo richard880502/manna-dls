@@ -11,6 +11,8 @@ use std::io::{Read, Seek};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::Reader;
 
+use crate::text::collapse_ws;
+
 /// Each part of the zip is read up to this many bytes (a zip can inflate without bound).
 const MAX_XML_BYTES: u64 = 64 * 1024 * 1024;
 /// Word list levels run from 0 to 8.
@@ -81,10 +83,6 @@ fn part<R: Read + Seek>(
         return Err(());
     }
     Ok(Some(xml))
-}
-
-fn collapse_ws(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// The `name` attribute (`w:val`, `w:styleId`, …), unescaped.

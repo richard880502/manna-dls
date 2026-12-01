@@ -1,0 +1,102 @@
+{
+  "option_labels": [
+    { "index": 0, "expected": "(A)" },
+    { "index": 11, "expected": "(L)" }
+  ],
+  "printed_options": [
+    { "text": "Paris", "index": 0, "expected": "(A) Paris" },
+    { "text": "London", "index": 1, "expected": "(B) London" },
+    { "text": "A. Paris", "index": 0, "expected": "(A) Paris" },
+    { "text": "(A) Paris", "index": 0, "expected": "(A) Paris" },
+    { "text": "（B）London", "index": 1, "expected": "(B) London" },
+    { "text": "( c ) Rome", "index": 2, "expected": "(C) Rome" },
+    { "text": "b) London", "index": 1, "expected": "(B) London" },
+    { "text": "D: Tokyo", "index": 3, "expected": "(D) Tokyo" },
+    { "text": "C．Rome", "index": 2, "expected": "(C) Rome" },
+    { "text": "C、Rome", "index": 2, "expected": "(C) Rome" },
+    { "text": "B. London", "index": 0, "expected": "(A) B. London" },
+    { "text": "A.D. 1066", "index": 0, "expected": "(A) A.D. 1066" },
+    { "text": "A lot of rain", "index": 0, "expected": "(A) A lot of rain" },
+    { "text": "A.", "index": 0, "expected": "(A) A." },
+    { "text": "(A)", "index": 0, "expected": "(A) (A)" },
+    { "text": "True", "index": 0, "expected": "(A) True" }
+  ],
+  "printed_answers": [
+    { "format": "選擇題", "answer": "London", "options": ["Paris", "London", "Rome", "Tokyo"], "expected": "(B) London" },
+    { "format": "選擇題", "answer": " london ", "options": ["Paris", "London", "Rome", "Tokyo"], "expected": "(B) London" },
+    { "format": "選擇題", "answer": "B. London", "options": ["Paris", "London", "Rome", "Tokyo"], "expected": "(B) London" },
+    { "format": "選擇題", "answer": "(D) Tokyo", "options": ["Paris", "London", "Rome", "Tokyo"], "expected": "(D) Tokyo" },
+    { "format": "選擇題", "answer": "Rome", "options": ["A. Paris", "B. London", "C. Rome", "D. Tokyo"], "expected": "(C) Rome" },
+    { "format": "選擇題", "answer": "Berlin", "options": ["Paris", "London", "Rome", "Tokyo"], "expected": "Berlin" },
+    { "format": "選擇題", "answer": "B", "options": ["Paris", "London", "Rome", "Tokyo"], "expected": "B" },
+    { "format": "是非題", "answer": "True", "options": ["Paris", "London", "Rome", "Tokyo"], "expected": "True" },
+    { "format": "簡答題", "answer": "London", "options": ["Paris", "London", "Rome", "Tokyo"], "expected": "London" },
+    { "format": null, "answer": "London", "options": ["Paris", "London", "Rome", "Tokyo"], "expected": "London" }
+  ],
+  "columns": [
+    { "text": "Complete the table: Who? / What happened? / Why? (Question 3)", "expected": ["Who?", "What happened?", "Why?"] },
+    { "text": "填表：原因／結果。", "expected": ["原因", "結果"] },
+    { "text": "Record: Cause | Effect.", "expected": ["Cause", "Effect"] },
+    { "text": "Complete the table: Cause / ", "expected": null },
+    { "text": "No column headings", "expected": null },
+    { "text": "Columns: A / B / C / D / E / F / G", "expected": null }
+  ],
+  "placeholder_headings": [
+    { "text": "", "expected": true },
+    { "text": "Col #3", "expected": true },
+    { "text": "Header", "expected": true },
+    { "text": "欄 1", "expected": true },
+    { "text": "N/A", "expected": true },
+    { "text": "Who?", "expected": false },
+    { "text": "Unconventional Path", "expected": false }
+  ],
+  "answer_lines": [
+    { "format": null, "level": "basic", "expected": 2 },
+    { "format": "簡答題", "level": "standard", "expected": 3 },
+    { "format": "簡答題", "level": "advanced", "expected": 4 },
+    { "format": "段落寫作", "level": "advanced", "expected": 6 },
+    { "format": "選擇題", "level": "standard", "expected": 0 },
+    { "format": "表格整理", "level": "basic", "expected": 0 }
+  ],
+  "question_numbers": [
+    { "text": "1. Read the passage.", "expected": "Read the passage." },
+    { "text": "（2） Why was it raining?", "expected": "Why was it raining?" },
+    { "text": "4、Write a summary.", "expected": "Write a summary." },
+    { "text": "3.5 million people", "expected": "3.5 million people" },
+    { "text": "2.", "expected": "2." }
+  ],
+  "references": [
+    { "text": "Answer questions 2 and 3; then use item 1.", "numbers": { "1": 4, "2": 5 }, "expected": "Answer questions 5 and 3; then use item 4." },
+    { "text": "Use question 2 and paragraph 2.", "numbers": { "2": 5 }, "expected": "Use question 5 and paragraph 2." },
+    { "text": "Answer Q1.", "numbers": { "1": 1 }, "expected": "Answer Q1." }
+  ],
+  "word_lists": [
+    { "text": "Word bank: Reason, result/reason；however.", "expected": ["Reason", "result", "however"] },
+    { "text": "give up / don't / long-term", "expected": ["give up", "don't", "long-term"] },
+    { "text": "Word bank:", "expected": null },
+    { "text": "cause／effect", "expected": null },
+    { "text": "reason: why; result", "expected": null },
+    { "text": "This is one full sentence.", "expected": null }
+  ],
+  "block_letters": [
+    { "index": 0, "expected": "A" },
+    { "index": 25, "expected": "Z" },
+    { "index": 26, "expected": "A2" },
+    { "index": 27, "expected": "B2" },
+    { "index": 51, "expected": "Z2" },
+    { "index": 52, "expected": "A3" },
+    { "index": 59, "expected": "H3" }
+  ],
+  "bloom_projection": {
+    "blocks": [
+      { "id": "warm-up", "bloom": null, "instructions": "Start here.", "item_levels": [] },
+      { "id": "advanced-only", "bloom": "analyze", "instructions": "Compare two examples.", "item_levels": ["advanced"] },
+      { "id": "standard-only", "bloom": "understand", "instructions": "Summarize one example.", "item_levels": ["standard"] },
+      { "id": "last", "bloom": null, "instructions": "Share your results.", "item_levels": ["standard", "advanced"] }
+    ],
+    "cases": [
+      { "level": "standard", "expected": [["warm-up", "A", []], ["standard-only", "B", [1]], ["last", "C", [2]]] },
+      { "level": "advanced", "expected": [["warm-up", "A", []], ["advanced-only", "B", [1]], ["last", "C", [2]]] }
+    ]
+  }
+}

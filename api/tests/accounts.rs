@@ -6,11 +6,9 @@
 mod common;
 
 use axum::http::StatusCode;
-use serde_json::{json, Value};
+use serde_json::json;
 
-fn err_code(v: &Value) -> &str {
-    v["error"]["code"].as_str().unwrap_or("<none>")
-}
+use common::err_code;
 
 /// Invites `research_id` with `role` through the PI and logs the account in.
 async fn account(app: &common::TestApp, pi: &str, research_id: &str, role: &str) -> (String, i64) {

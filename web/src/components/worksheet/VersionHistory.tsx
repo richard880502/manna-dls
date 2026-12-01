@@ -1,9 +1,9 @@
+import { clock, dateTime } from "../../lib/time";
 import { InlineConfirm } from "../InlineConfirm";
 import { SheetViewPicker } from "./SheetViewPicker";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { WsAudience, WsLevel, WsSheet, WsVersionRestored, WsVersionRow } from "../../api/types";
-import { formatDateTime } from "../../lib/labels";
 import { Dialog } from "../Dialog";
 import { ErrorText } from "../common";
 import { SheetPreview } from "../prep/SheetPreview";
@@ -52,7 +52,6 @@ export function versionLabel(row: Pick<WsVersionRow, "cause" | "source" | "versi
 /** One line of the list: a version, or several consecutive 手動編輯 versions folded together. */
 type Entry = { kind: "row"; row: WsVersionRow } | { kind: "group"; key: number; rows: WsVersionRow[] };
 
-const clock = (iso: string) => formatDateTime(iso).slice(-5);
 
 /**
  * Consecutive manual edits (`cause = "edit"`, no snapshot) become one group, so autosave does not
@@ -254,7 +253,7 @@ export function VersionHistoryDialog({
               {r.snapshot.name}
             </span>
           )}
-          <span className="ws-history-time">{formatDateTime(r.created_at)}</span>
+          <span className="ws-history-time">{dateTime(r.created_at)}</span>
           {r.version_no === latest && <span className="ws-history-now">目前</span>}
         </button>
       </li>

@@ -18,6 +18,7 @@ use crate::record::{
 };
 use crate::routes::classes::MSG_CLASS_ARCHIVED;
 use crate::teaching_context::{owned_class, owned_lesson};
+use crate::validation::max_chars_400;
 use crate::AppState;
 
 // ---------------------------------------------------------------- shapes
@@ -722,11 +723,7 @@ pub async fn review(
         }
     }
     let followup_text = req.followup_text.trim().to_string();
-    if followup_text.chars().count() > MAX_FOLLOWUP_CHARS {
-        return Err(AppError::bad_request(format!(
-            "補寫最多 {MAX_FOLLOWUP_CHARS} 字。"
-        )));
-    }
+    max_chars_400("補寫", &followup_text, MAX_FOLLOWUP_CHARS)?;
     if let Some(step_id) = req.activity_step_id {
         let ok: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM lesson_steps s

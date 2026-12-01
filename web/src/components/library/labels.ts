@@ -1,3 +1,5 @@
+import { langLabel } from "../../lib/library";
+export { fileTypeLabel, materialCardMeta } from "../../lib/library";
 // 平台教材、我的教材、學習單範本 (library contract, "Frontend: teacher side"): the fixed lists, the
 // filter chips and what a card says. The server validates the lists again; the labels are the
 // contract's, word for word.
@@ -79,46 +81,8 @@ export const TEMPLATE_FILTERS: ReadonlyArray<{ id: string; label: string; icon: 
   { id: "zh", label: "中文指示", icon: "speech", lang: "中文" },
 ];
 
-/** The badge in a card's corner. */
-export const FILE_TYPE_LABEL: Record<string, string> = {
-  pdf: "PDF",
-  docx: "Word",
-  text: "文字",
-  image: "圖片",
-  audio: "音訊",
-  video: "影片",
-  link: "網址",
-};
-
-export const fileTypeLabel = (fileType: string): string => FILE_TYPE_LABEL[fileType] ?? fileType.toUpperCase();
-
-/** 「約 2,900 字」: rounded, since it is a count of words read from a file. */
-export function aboutWords(n: number): string {
-  const rounded = n < 100 ? n : n < 1000 ? Math.round(n / 10) * 10 : Math.round(n / 100) * 100;
-  return `約 ${rounded.toLocaleString("en-US")} 字`;
-}
-
 export const cardTitle = (c: { title: string }) => c.title.trim() || "未命名教材";
 export const templateCardTitle = (c: { title: string }) => c.title.trim() || "未命名的範本";
-
-/** The facts a card lists, one item each: 「PDF」「7 頁」「約 2,900 字」; 「貼上的文字」「6 段」; 「圖片」. */
-export function materialCardMeta(c: MaterialCard): string[] {
-  const hasText = c.text_status === "ready";
-  if (c.kind === "text") return ["貼上的文字", hasText ? `${c.paragraph_count} 段` : ""].filter(Boolean);
-  const parts: string[] = [];
-  if (c.kind === "document" && c.file_type === "text") parts.push("文字檔");
-  else parts.push(fileTypeLabel(c.file_type));
-  if (c.page_count) parts.push(`${c.page_count} 頁`);
-  else if (hasText && c.paragraph_count > 0) parts.push(`${c.paragraph_count} 段`);
-  if (hasText && c.word_count > 0) parts.push(aboutWords(c.word_count));
-  // While Manna reads a scan, the badge says so; 「沒有可選取的文字」 would soon be wrong.
-  if (c.text_status === "no_text" && !ocrOpen(c.ocr)) parts.push("沒有可選取的文字");
-  if (c.text_status === "failed") parts.push("文字讀不出來");
-  return parts;
-}
-
-/** 「英文指示」, 「中英並用指示」. */
-export const langLabel = (lang: string) => (lang ? `${lang}指示` : "");
 
 /** 「4 區」「英文指示」「閱讀理解」, one item each; 「讀取中」 and 「沒有讀成功」 while it is not ready. */
 export function templateCardMeta(c: TemplateCard): string[] {

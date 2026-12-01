@@ -87,6 +87,16 @@ struct CheckItem {
     evidence: Vec<CheckEvidence>,
     #[serde(default)]
     gap: String,
+    /// Where the teacher would make the change (checks before #203 have none).
+    #[serde(default)]
+    fix_at: Option<CheckFixAt>,
+}
+
+/// `fix_at` as stored: a draft block, and `in` it or a new block `before`／`after` it.
+#[derive(Deserialize)]
+struct CheckFixAt {
+    block: String,
+    place: String,
 }
 
 #[derive(Deserialize)]
@@ -192,11 +202,15 @@ async fn draft_review(db: &PgPool, ws: &Worksheet, work: &Work<'_>) -> AppResult
         .map(|(item, choice, reason)| (item, (choice, reason)))
         .collect();
     let same_version = checked == converted;
-    let place = |e: &CheckEvidence| -> String {
-        let block = match (same_version, draft_index(&e.block)) {
+    // A draft block as the worksheet names it now (the draft's letter when the versions differ).
+    let named = |letter: &str| -> String {
+        match (same_version, draft_index(letter)) {
             (true, Some(i)) => block_name(work, &format!("b{}", i + 1)),
-            _ => format!("初稿 {} 區", e.block),
-        };
+            _ => format!("初稿 {letter} 區"),
+        }
+    };
+    let place = |e: &CheckEvidence| -> String {
+        let block = named(&e.block);
         let quote = e.quote.trim();
         if quote.is_empty() {
             format!("{block}第 {} 行", e.line)
@@ -227,6 +241,14 @@ async fn draft_review(db: &PgPool, ws: &Worksheet, work: &Work<'_>) -> AppResult
             let places: Vec<String> = item.evidence.iter().map(place).collect();
             line.push_str(&format!("；依據：{}", places.join("、")));
         }
+        if let Some(fix) = &item.fix_at {
+            let block = named(&fix.block);
+            match fix.place.as_str() {
+                "before" => line.push_str(&format!("；檢核建議在{block}前面新增一區")),
+                "after" => line.push_str(&format!("；檢核建議在{block}後面新增一區")),
+                _ => line.push_str(&format!("；檢核建議修改{block}")),
+            }
+        }
         if let Some(d) = decisions
             .get(&item.id)
             .and_then(|(choice, reason)| decision_text(choice, reason))
@@ -243,7 +265,7 @@ async fn draft_review(db: &PgPool, ws: &Worksheet, work: &Work<'_>) -> AppResult
         )
     };
     let mut text = format!(
-        "這份學習單的來源：老師的初稿從「初稿檢核」轉入。以下是這份初稿最近一次完成的 SIOP 檢核{version_note}。檢核只指出缺項，不替老師寫改寫內容；老師問要怎麼改時，再依學習單目前的內容建議改哪一區、怎麼改。依據是檢核當時初稿上的位置與原文，已換成這份學習單對應的區塊；學習單之後可能又改過。\n"
+        "這份學習單的來源：老師的初稿從「初稿檢核」轉入。以下是這份初稿最近一次完成的 SIOP 檢核{version_note}。檢核只指出缺項，不替老師寫改寫內容；老師問要怎麼改時，再依學習單目前的內容建議改哪一區、怎麼改。依據與檢核建議的位置都是檢核當時的初稿，已換成這份學習單對應的區塊；學習單之後可能又改過。\n"
     );
     if lines.is_empty() {
         text.push_str("部分符合或未見的項目：沒有。\n");

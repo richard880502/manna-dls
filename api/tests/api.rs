@@ -10,9 +10,7 @@ use sqlx::Row;
 use manna_api::auth::sha256_hex;
 use manna_api::config::AiProviderKind;
 
-fn err_code(v: &Value) -> &str {
-    v["error"]["code"].as_str().unwrap_or("<none>")
-}
+use common::err_code;
 
 // ---------------------------------------------------------------- public
 
@@ -142,7 +140,8 @@ async fn invite_login_flow() {
 
     let (s, me) = app.get("/api/me", Some(&t)).await;
     assert_eq!(s, StatusCode::OK);
-    assert_eq!(me["research_id"], "T-001");
+    assert_eq!(teacher["capabilities"], json!(["use_materials"]));
+    assert_eq!(me, teacher);
 
     // Logout revokes the session.
     let (s, v) = app
@@ -1314,9 +1313,10 @@ async fn admin_prompts_imports_and_permissions() {
         // worksheet_template_section v7, worksheet_tiered_level v5 and worksheet_warmup v4 since
         // 0060_objectives_not_items.sql.
         // 0061_generated_question_bloom.sql also versions the three worksheet and SOP stages.
-        // 0062_draft_reviews.sql adds siop_draft_check v1.
+        // 0062_draft_reviews.sql adds siop_draft_check v1, and 0068_draft_check_fix_at.sql v2.
+        // 0067_prep_activity_language_category.sql updates prep_activity to v6.
         vec![
-            1, 2, 1, 1, 1, 1, 2, 2, 5, 1, 1, 5, 1, 1, 3, 1, 2, 1, 6, 1, 3, 1, 5, 2, 3, 10, 1, 7, 7,
+            1, 2, 1, 1, 1, 1, 2, 2, 6, 1, 1, 5, 2, 1, 3, 1, 2, 1, 6, 1, 3, 1, 5, 2, 3, 10, 1, 7, 7,
             2, 4, 12, 4, 3, 7, 5, 1, 1, 5
         ]
     );

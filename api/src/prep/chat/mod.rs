@@ -348,7 +348,7 @@ pub async fn run(
         None => run::material(db, session).await?,
     };
     let (profile, class_snapshot) = run::class_profile(state, session).await?;
-    let passage_text = material.as_ref().map(run::passage);
+    let passage_text = material.as_ref().map(|m| m.marked());
     let mut work = match (&ws, &latest, &ws_images) {
         (Some(w), Some(v), Some(imgs)) => Some(Work::new(
             w,
@@ -389,7 +389,7 @@ pub async fn run(
             "material_title",
             material
                 .as_ref()
-                .map_or("（沒有教材）".to_string(), run::material_title),
+                .map_or("（沒有教材）".to_string(), |m| m.display_title()),
         ),
         (
             "paragraph_count",

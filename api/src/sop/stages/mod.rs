@@ -34,10 +34,9 @@ use crate::ai::pipeline::{AiContextItem, AiResult, ContextList};
 use crate::application::generation::{
     self, call_in, prep_snapshot, Attempted, Call, CallFailure, Checked,
 };
-use crate::checks::contains_cjk;
 use crate::error::AppResult;
 use crate::teaching_context::track_label;
-use crate::text::{clip_chars, or_blank};
+use crate::text::{clip_chars, contains_cjk, labels_or, lines_or, nos_label, or_blank, NONE};
 use crate::worksheet::{
     self, info_function_from_label, student_tasks, BlockKind, ANSWER_FORMATS, EXIT_PURPOSES,
     INSTRUCTIONAL_KINDS, PROCEDURAL_KINDS, VERBAL_KINDS,
@@ -126,21 +125,6 @@ fn objectives_summary(codes: &[(String, &Objective)]) -> String {
         .join("\n")
 }
 
-fn lines_or(lines: Vec<String>, empty: &str) -> String {
-    if lines.is_empty() {
-        empty.to_string()
-    } else {
-        lines.join("\n")
-    }
-}
-
-fn nos_label(nos: &[i64]) -> String {
-    nos.iter()
-        .map(|n| format!("[P{n}]"))
-        .collect::<Vec<_>>()
-        .join("")
-}
-
 /// A result the page can show when a call produced nothing usable.
 fn failed_result(failure: &CallFailure, context: Vec<AiContextItem>) -> Value {
     not_shown(failure.status, failure.message(), context)
@@ -181,20 +165,8 @@ fn trace(input: &JobInput, extra: Value) -> Value {
 
 fn base_context(input: &JobInput) -> ContextList {
     let mut context = ContextList::default();
-    let name = if input.material.title.trim().is_empty() {
-        "未命名教材".to_string()
-    } else {
-        input.material.title.trim().to_string()
-    };
     context
-        .add(
-            "教材",
-            &format!(
-                "{name}（{} 段，{} 字）",
-                input.material.paragraphs.len(),
-                input.material.word_count
-            ),
-        )
+        .add("教材", &input.material.label())
         .add(&input.profile.context_label(), &input.profile.text);
     context
 }
@@ -327,15 +299,13 @@ pub fn swap_note(swap: &Swap) -> String {
         "\n\n【這次只要 1 項】教師不要下面這一項建議，請另外想「1 項{}」，換一個不同的角度或做法：\n被換掉的建議：{}\n教師已經有、或其他建議裡已經有的目標（不要重複）：\n{}\nobjectives 只輸出 1 筆，siop_type 一定是「{}」。",
         swap.kind.label(),
         clip_chars(&swap.declined, 300),
-        if swap.avoid.is_empty() {
-            "（沒有）".to_string()
-        } else {
+        lines_or(
             swap.avoid
                 .iter()
                 .map(|a| format!("- {}", clip_chars(a, 200)))
-                .collect::<Vec<_>>()
-                .join("\n")
-        },
+                .collect(),
+            NONE
+        ),
         swap.kind.label()
     )
 }

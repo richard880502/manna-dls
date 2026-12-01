@@ -99,47 +99,6 @@ export const HANDLING_LABELS: Record<Handling, string> = {
   defer: "稍後處理",
 };
 
-/** HH:MM:SS in local time (bookmark device timestamps). */
-export function formatClock(value: string | null | undefined, withSeconds = true): string {
-  if (!value) return "";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return value;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  return withSeconds ? `${hm}:${pad(d.getSeconds())}` : hm;
-}
-
-/** Elapsed time as HH:MM:SS. */
-export function formatElapsed(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(Math.floor(total / 3600))}:${pad(Math.floor((total % 3600) / 60))}:${pad(total % 60)}`;
-}
-
-export function formatDateTime(value: string | null | undefined): string {
-  if (!value) return "";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return value;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-export function formatDate(value: string | null | undefined): string {
-  if (!value) return "";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return value;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
-}
-
-/** 「11/12」: a date in a meta line, where the year only adds noise. */
-export function formatShortDate(value: string | null | undefined): string {
-  if (!value) return "";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return value;
-  return `${d.getMonth() + 1}/${d.getDate()}`;
-}
-
 /** 單元想法 (CoRe) in a meta line: how far the teacher has got, never a requirement. */
 export const UNIT_IDEAS_STATUS: Record<Unit["core_status"], string> = {
   none: "單元想法還沒寫",

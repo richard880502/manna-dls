@@ -33,17 +33,13 @@ export function TemplateOption({ ws, locked }: { ws: WorksheetController; locked
   if (ready.length === 0 && !current) return null;
 
   // The worksheet's template is always offered, even if it is not in the ready list any more.
-  const options: WsTemplateSummary[] =
+  const options: Pick<WsTemplateSummary, "id" | "title" | "version_no">[] =
     current && !ready.some((t) => t.id === current.id)
       ? [
           {
             id: current.id,
             title: current.title,
-            status: "ready",
-            section_count: 0,
-            source_material: null,
             version_no: current.version_no,
-            updated_at: "",
           },
           ...ready,
         ]

@@ -112,7 +112,7 @@ fn block_tasks(block: &Block) -> Vec<Task> {
 }
 
 fn clip(s: &str) -> String {
-    s.chars().take(sop::MAX_FIELD_CHARS).collect()
+    s.chars().take(crate::validation::MAX_FIELD_CHARS).collect()
 }
 
 fn task_texts(tasks: &[Task]) -> String {
@@ -256,7 +256,10 @@ pub fn pending(changes: &[Change]) -> usize {
 }
 
 fn unique_id(wanted: &str, taken: &HashSet<String>) -> String {
-    let base: String = wanted.chars().take(sop::MAX_ID_CHARS - 4).collect();
+    let base: String = wanted
+        .chars()
+        .take(crate::validation::MAX_ID_CHARS - 4)
+        .collect();
     if !taken.contains(&base) {
         return base;
     }

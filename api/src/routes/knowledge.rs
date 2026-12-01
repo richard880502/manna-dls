@@ -13,9 +13,9 @@ use serde_json::{json, Value};
 
 use crate::audit::log_usage;
 use crate::auth::{valid_track, AuthTeacher, Capability};
+use crate::db::escape_like;
 use crate::error::{ApiJson, ApiQuery, AppError, AppResult};
 use crate::retrieval::{self, CurriculumFilter, ANY};
-use crate::routes::feedback::escape_like;
 use crate::vocabulary;
 use crate::AppState;
 

@@ -1,11 +1,12 @@
+import { LANGUAGE_CATEGORY_LABEL, OBJECTIVE_KINDS, OBJECTIVE_KIND_HINT, OBJECTIVE_KIND_LABEL } from "./objectives";
 // 備課對話 (prep sessions): the words the home page and the session page use, and small helpers
 // that read a turn's result. The chip labels are the spec's, word for word.
 import type {
   ActivityGoal,
-  ActivityGoalKind,
+  ObjectiveKind,
   ActivityPlan,
   ActivityStep,
-  LanguageGoalCategory,
+  LanguageCategory,
   PrepAskResult,
   PrepChatResult,
   PrepKind,
@@ -172,14 +173,6 @@ export const PLAN_WORDS = {
   supports: (n: number) => `支持內容目標 ${n}`,
 } as const;
 
-/** 語言目標的四類（SIOP），學習策略優先。 */
-export const LANGUAGE_CATEGORY_LABEL: Record<LanguageGoalCategory, string> = {
-  strategy: "學習策略",
-  function: "語言功能",
-  structure: "句型文法",
-  vocabulary: "學術字彙",
-};
-
 /** Whether a plan has any of what version 4 adds before the steps. */
 export function hasPrepare(plan: ActivityPlan): boolean {
   return (
@@ -218,7 +211,7 @@ export function reviewText(plan: ActivityPlan): string {
 }
 
 /** One plan step as plain text, for 複製. */
-export function stepText(step: ActivityStep): string {
+export function planStepText(step: ActivityStep): string {
   const bloom = BLOOM_ORDER.filter((l) => step.bloom?.includes(l)).map((l) => BLOOM_LABEL[l]);
   const lines = [`【${step.phase}】${step.title}（${step.minutes} 分鐘）`];
   const tags = [
@@ -242,10 +235,9 @@ export function stepText(step: ActivityStep): string {
 }
 
 /** 學習目標的兩組（SIOP），依顯示順序；說明沿用課例 SOP 第 3 步的字眼。 */
-export const GOAL_GROUPS: ReadonlyArray<{ kind: ActivityGoalKind; label: string; hint: string }> = [
-  { kind: "content", label: "內容目標", hint: "學生要理解或完成什麼" },
-  { kind: "language", label: "語言目標", hint: "為了做到，需要用什麼語言" },
-];
+export const GOAL_GROUPS = OBJECTIVE_KINDS.map((kind) => ({
+  kind, label: OBJECTIVE_KIND_LABEL[kind], hint: OBJECTIVE_KIND_HINT[kind],
+}));
 
 /**
  * A goal as shown: the Chinese line, the English line ("" for a plan made before), its codes; a
@@ -256,7 +248,7 @@ export interface ShownGoal {
   zh: string;
   en: string;
   curriculum_codes: string[];
-  category: LanguageGoalCategory | null;
+  category: LanguageCategory | null;
   supports: number | null;
   relation: string;
   fromTeacher: boolean;
@@ -264,7 +256,7 @@ export interface ShownGoal {
 
 /** One group of goals as shown; `kind`, `label` and `hint` are null for the goals of a plan made before the groups. */
 export interface GoalGroup {
-  kind: ActivityGoalKind | null;
+  kind: ObjectiveKind | null;
   label: string | null;
   hint: string | null;
   goals: ShownGoal[];
@@ -341,7 +333,7 @@ export function planText(plan: ActivityPlan): string {
     [plan.title.trim(), `${plan.steps.length} 個步驟，共約 ${minutes} 分鐘`].filter(Boolean).join("\n"),
     part(PLAN_TEXT_HEADINGS.goals, goalsText(plan)),
     part(PLAN_WORDS.prepare, prepareText(plan)),
-    part(PLAN_TEXT_HEADINGS.steps, plan.steps.map(stepText).join("\n\n")),
+    part(PLAN_TEXT_HEADINGS.steps, plan.steps.map(planStepText).join("\n\n")),
     part(PLAN_WORDS.reviewAssessment, reviewText(plan)),
     part(PLAN_TEXT_HEADINGS.curriculum, plan.curriculum.map((c) => `${c.code}：${c.text}`).join("\n")),
   ]

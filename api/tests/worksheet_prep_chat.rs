@@ -401,6 +401,10 @@ async fn a_converted_draft_gets_a_conversation_that_reads_its_check() {
         "- 1-2 內容目標與語言目標：部分符合；缺項：內容目標；依據：A 區（block_id: b1）第 1 行「Content objective」",
         "- 5 依程度調整：未見；缺項：程度分層；依據：初稿上沒有可引用的位置",
         "老師選了「保留原設計」，理由：課堂會另外提供圖片。",
+        // Where the check suggests the change (#203), named the same way.
+        "第 1 行「Content objective」；檢核建議在A 區（block_id: b1）前面新增一區",
+        "；檢核建議修改A 區（block_id: b1）；老師選了「保留原設計」",
+        "依據：初稿上沒有可引用的位置；檢核建議在B 區（block_id: b2）後面新增一區",
         "符合的項目：3",
     ] {
         assert!(prompt.contains(expected), "{expected}\n{prompt}");

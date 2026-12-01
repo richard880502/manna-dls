@@ -56,6 +56,7 @@
 //! The self-check judges every item it is given, in order: item `3` is 部分符合, `17` is 未見, the
 //! rest 符合, each with a one-sentence reason that names the output kind.
 
+use super::LanguageCategory;
 use serde_json::{json, Value};
 
 use crate::worksheet::{FMT_SHORT, FMT_TABLE};
@@ -200,7 +201,7 @@ pub fn activity(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value 
                 "curriculum_codes": [],
             },
             {
-                "supports": "C1", "category": "句型文法",
+                "supports": "C1", "category": LanguageCategory::Structure.label(),
                 "zh": "學生能說出三個描述心情的形容詞。",
                 "en": "學生能說出三個形容詞。",
                 "relation": "學生要用形容詞，才能說出各段的重點。",

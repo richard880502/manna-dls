@@ -1,6 +1,6 @@
-import type { MaterialChoice } from "../components/material/MaterialChooser";
-
-export const DRAFT_REVIEW_TITLE = "我已有初稿，請 Manna 檢核";
+import type { JobStatus } from "./common";
+import type { MaterialChoice } from "./materials";
+import type { SiopCheckItem, SiopRating } from "./siop";
 
 export interface DraftReviewStart {
   article: MaterialChoice | null;
@@ -48,25 +48,30 @@ export interface DraftEvidence {
   quote: string;
 }
 
-export interface DraftCheckItem {
-  id: string;
-  rating: "met" | "partial" | "not_seen";
-  evidence: DraftEvidence[];
-  gap: string;
+/**
+ * Where the check suggests the teacher make the change: in a block, or in a new block before or
+ * after one. Only a position (the check never writes the text); null when met, and on checks made
+ * before positions were asked for.
+ */
+export interface DraftFixAt {
+  block: string;
+  place: "in" | "before" | "after";
 }
 
-export interface DraftCriterion {
+export interface DraftCheckItem {
   id: string;
-  name: string;
-  question: string;
-  scope: "page" | "partial" | "classroom";
-  note: string;
+  rating: SiopRating;
+  evidence: DraftEvidence[];
+  gap: string;
+  fix_at: DraftFixAt | null;
 }
+
+export type DraftCriterion = Pick<SiopCheckItem, "id" | "name" | "question" | "scope" | "note">;
 
 export interface DraftCheckSummary {
   id: number;
   version_no: number;
-  status: "running" | "done" | "failed";
+  status: JobStatus;
   created_at: string;
 }
 

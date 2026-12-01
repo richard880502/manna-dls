@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vitest";
-import type { DraftDecision, DraftReview } from "../api/draftReviews";
+import { expect, it, vi } from "vitest";
+import type { DraftDecision, DraftReview } from "../api/types";
 import { baseRoutes, mockApi, renderApp, signIn, type MockCall } from "../test/mockApi";
 
 const ROOT = "/api/draft-reviews";
@@ -30,9 +30,9 @@ it("opens from the home page and reviews the teacher's draft through decisions, 
       check: number <= lastCheck ? {
         id: 20 + number, status: "done", core_used: false, error: null,
         items: [
-          { id: "1-2", rating: "partial", gap: "語言目標", evidence: [{ block: "A", line: 1, page: null, quote }] },
-          { id: "4", rating: "not_seen", gap: "與任務搭配的輔助教材", evidence: [] },
-          { id: "5", rating: "not_seen", gap: "程度分層", evidence: [] },
+          { id: "1-2", rating: "partial", gap: "語言目標", fix_at: null, evidence: [{ block: "A", line: 1, page: null, quote }] },
+          { id: "4", rating: "not_seen", gap: "與任務搭配的輔助教材", fix_at: null, evidence: [] },
+          { id: "5", rating: "not_seen", gap: "程度分層", fix_at: null, evidence: [] },
         ],
       } : null,
       decisions: number === 1 ? decisions : [],
@@ -109,6 +109,103 @@ it("opens from the home page and reviews the teacher's draft through decisions, 
   await user.selectOptions(screen.getByLabelText("初稿版本"), "1");
   expect(await screen.findByText("已記錄：保留原設計（課堂另有圖片。）")).toBeInTheDocument();
   expect(within(screen.getByRole("region", { name: "初稿內容" })).getByText(BEFORE)).toBeInTheDocument();
+});
+
+it("shows on the draft's blocks where each open item suggests a change, and opens the editor there", async () => {
+  signIn();
+  // A frame can come before React has swapped the blocks for textareas (it did in CI under load).
+  // Run frames at once, so focusing the opened editor cannot lean on one.
+  vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+    callback(0);
+    return 0;
+  });
+  const WARM_UP = "Warm-up\nThink of a choice you made.";
+  const READING = "Reading\n1. Where is the speaker?";
+  const review: DraftReview = {
+    id: 7, title: "Road worksheet", passage_title: "The Road", unit_id: null, source_material_id: null,
+    version_no: 1, worksheet_id: null,
+    blocks: [{ text: WARM_UP, page: null }, { text: READING, page: null }],
+    versions: [{ version_no: 1, created_at: SAVED_AT }],
+    checks: [{ id: 31, version_no: 1, status: "done", created_at: SAVED_AT }],
+    check: {
+      id: 31, status: "done", core_used: false, error: null,
+      items: [
+        // The evidence of 1-2 is a question in B, but the objectives belong before A.
+        {
+          id: "1-2", rating: "partial", gap: "語言目標", fix_at: { block: "A", place: "before" },
+          evidence: [{ block: "B", line: 2, page: null, quote: "1. Where is the speaker?" }],
+        },
+        {
+          id: "3", rating: "met", gap: "", fix_at: null,
+          evidence: [{ block: "A", line: 2, page: null, quote: "Think of a choice you made." }],
+        },
+        { id: "4", rating: "partial", gap: "與任務搭配的輔助教材", fix_at: { block: "B", place: "in" }, evidence: [] },
+        { id: "30", rating: "not_seen", gap: "結尾評量", fix_at: { block: "B", place: "after" }, evidence: [] },
+      ],
+    },
+    decisions: [],
+    items: [
+      { id: "1-2", name: "內容目標與語言目標", question: "是否寫出兩種目標？", scope: "page", note: "" },
+      { id: "3", name: "概念符合程度", question: "概念是否適合學生？", scope: "page", note: "" },
+      { id: "4", name: "補充教材", question: "是否有輔助教材？", scope: "page", note: "" },
+      { id: "30", name: "評量", question: "是否評量目標？", scope: "page", note: "" },
+    ],
+  };
+  mockApi({
+    ...baseRoutes(),
+    [`GET ${REVIEW}`]: review,
+    ...Object.fromEntries(["1-2", "4", "30"].map((item_id) => [
+      `PUT ${REVIEW}/checks/31/decisions/${item_id}`,
+      (call: MockCall) => ({ item_id, ...call.body as Omit<DraftDecision, "item_id"> }),
+    ])),
+  });
+  renderApp("/draft-reviews/7");
+  const user = userEvent.setup();
+  const draft = within(await screen.findByRole("region", { name: "初稿內容" }));
+  const results = within(screen.getByRole("region", { name: "SIOP 檢核" }));
+
+  // On the blocks: a tag on B, and markers where a new block would go, before A and after B.
+  const onB = within(draft.getByRole("list", { name: "建議改在區塊 B 的項目" }));
+  expect(onB.getByRole("button", { name: "4 補充教材 · 部分符合" })).toHaveClass("siop-rating", "is-partial");
+  expect(draft.queryByRole("list", { name: "建議改在區塊 A 的項目" })).not.toBeInTheDocument();
+  const beforeA = draft.getByRole("group", { name: "建議在區塊 A 前新增一塊" });
+  const afterB = draft.getByRole("group", { name: "建議在區塊 B 後新增一塊" });
+  expect(within(afterB).getByRole("button", { name: "30 評量 · 未見" })).toBeInTheDocument();
+  // A met item has no place, and no tag.
+  expect(draft.queryByRole("button", { name: /^3 / })).not.toBeInTheDocument();
+  expect(results.queryByRole("button", { name: /建議.*區塊 A$/ })).not.toBeInTheDocument();
+
+  // Both ways: a tag brings its item into view, and an item's place brings the block or marker.
+  await user.click(within(beforeA).getByRole("button", { name: "1-2 內容目標與語言目標 · 部分符合" }));
+  const objectives = results.getByRole("heading", { name: "1-2　內容目標與語言目標" });
+  expect(objectives).toHaveFocus();
+  expect(objectives.closest("li")).toHaveClass("is-spot");
+  await user.click(results.getByRole("button", { name: "建議改在區塊 B" }));
+  expect(draft.getByRole("heading", { name: "區塊 B" })).toHaveFocus();
+  expect(draft.getByRole("heading", { name: "區塊 B" }).closest("li")).toHaveClass("is-spot");
+  await user.click(results.getByRole("button", { name: "建議在區塊 B 後新增一塊" }));
+  expect(afterB).toHaveFocus();
+  expect(afterB).toHaveClass("is-spot");
+
+  // 我會修改 opens the editor at the place: a new empty block before A, the tags gone meanwhile.
+  await user.click(within(screen.getByRole("group", { name: "處理 內容目標與語言目標" }))
+    .getByRole("button", { name: "我會修改" }));
+  const added = await draft.findByRole("textbox", { name: "區塊 A" });
+  expect(added).toHaveValue("");
+  await vi.waitFor(() => expect(added).toHaveFocus());
+  expect(draft.getByRole("textbox", { name: "區塊 B" })).toHaveValue(WARM_UP);
+  expect(draft.queryByRole("group", { name: /新增一塊/ })).not.toBeInTheDocument();
+  expect(draft.queryByRole("list", { name: /的項目$/ })).not.toBeInTheDocument();
+  expect(results.getByRole("button", { name: "建議改在區塊 B" })).toBeDisabled();
+  await user.click(draft.getByRole("button", { name: "取消編輯" }));
+
+  // An item to change in a block opens that block, with nothing added.
+  await user.click(within(screen.getByRole("group", { name: "處理 補充教材" }))
+    .getByRole("button", { name: "我會修改" }));
+  const reading = await draft.findByRole("textbox", { name: "區塊 B" });
+  expect(reading).toHaveValue(READING);
+  await vi.waitFor(() => expect(reading).toHaveFocus());
+  expect(draft.getAllByRole("textbox")).toHaveLength(2);
 });
 
 it("tells the teacher that an uploaded draft is cut by task, a table staying whole", async () => {

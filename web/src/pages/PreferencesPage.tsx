@@ -1,3 +1,4 @@
+import { dateTime } from "../lib/time";
 import { TeacherMemories } from "../components/prefs/TeacherMemories";
 import { useState } from "react";
 import { api, errorMessage } from "../api/client";
@@ -6,7 +7,6 @@ import { ErrorText, Loading, Notice } from "../components/common";
 import { PreferenceField } from "../components/prefs/PreferenceField";
 import { usePreferenceQuestions } from "../components/prefs/usePreferenceQuestions";
 import { useApp } from "../context/AppContext";
-import { formatDateTime } from "../lib/labels";
 import { PREFERENCE_SOURCE_LABELS, answersFrom } from "../lib/preferences";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { MetaList } from "../components/MetaList";
@@ -55,7 +55,7 @@ export function PreferencesPage() {
     ? [
         `目前第 ${preferences.version_no} 版`,
         <time key="saved" dateTime={preferences.created_at}>
-          {formatDateTime(preferences.created_at)}
+          {dateTime(preferences.created_at)}
         </time>,
         PREFERENCE_SOURCE_LABELS[preferences.source] ?? preferences.source,
         preferences.skipped ? "當時略過" : null,

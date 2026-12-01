@@ -1,3 +1,4 @@
+import { shortDateTime } from "../lib/time";
 import { InlineConfirm } from "../components/InlineConfirm";
 import { MY_WORK_VIEW_KEY, readStored, writeStored } from "../lib/storage";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -9,7 +10,7 @@ import { WorkCard, WorkCardSkeleton, type WorkCardData } from "../components/myw
 import { STEPWISE_TAG, TOOL_NAME } from "../lib/create";
 import { stepwiseProgress } from "../lib/sop";
 import { DELETE_CONFIRM, NEXT_LABEL, PREP_SESSIONS_CHANGED, sessionTitle } from "../lib/prep";
-import { LEVEL_LABEL, formatDateTime } from "../lib/worksheet";
+import { LEVEL_LABEL } from "../lib/worksheet";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { MetaList } from "../components/MetaList";
 
@@ -117,7 +118,7 @@ function cardOf(item: Item): WorkCardData {
       href: `/prep/${s.id}`,
       tag: isWorksheetRow(s) ? TOOL_NAME.worksheet : s.last_kind ? KIND_TAG[s.last_kind] : null,
       detail: sessionDetail(s).join("，"),
-      when: formatDateTime(s.updated_at),
+      when: shortDateTime(s.updated_at),
       worksheet: s.preview_worksheet ?? null,
       text: s.preview_text ?? null,
     };
@@ -129,7 +130,7 @@ function cardOf(item: Item): WorkCardData {
       href: `/lessons/${l.id}`,
       tag: STEPWISE_TAG,
       detail: lessonDetail(l).join("，"),
-      when: formatDateTime(l.updated_at),
+      when: shortDateTime(l.updated_at),
       worksheet: null,
       // No page to show: the preview says where the lesson stands.
       text: stepwiseProgress(l.next_step),
@@ -141,7 +142,7 @@ function cardOf(item: Item): WorkCardData {
     href: `/worksheets/${w.id}`,
     tag: TOOL_NAME.worksheet,
     detail: worksheetDetail(w).join("，"),
-    when: formatDateTime(w.updated_at),
+    when: shortDateTime(w.updated_at),
     // Only a generated worksheet has a first page.
     worksheet: w.generated ? { id: w.id, version_no: w.version_no } : null,
     text: null,
@@ -314,7 +315,7 @@ export function PrepListPage() {
                 <button
                   key={f.key}
                   type="button"
-                  className="lib-chip"
+                  className="chip lib-chip"
                   aria-pressed={filter === f.key}
                   onClick={() => choose(f.key)}
                 >
@@ -322,9 +323,9 @@ export function PrepListPage() {
                 </button>
               ))}
             </div>
-            <div className="view-switch" role="group" aria-label="檢視方式">
+            <div className="segmented view-switch" role="group" aria-label="檢視方式">
               {VIEWS.map((v) => (
-                <button key={v.key} type="button" aria-pressed={view === v.key} onClick={() => chooseView(v.key)}>
+                <button key={v.key} type="button" className="segmented-option" aria-pressed={view === v.key} onClick={() => chooseView(v.key)}>
                   {v.label}
                 </button>
               ))}
@@ -377,7 +378,7 @@ function SessionRow({ s, tools }: { s: PrepSessionSummary; tools: ReactNode }) {
           items={[
             s.last_kind && <span key="tag" className="mywork-tag">{KIND_TAG[s.last_kind]}</span>,
             ...sessionDetail(s),
-            formatDateTime(s.updated_at),
+            shortDateTime(s.updated_at),
           ]}
         />
       </div>
@@ -395,7 +396,7 @@ function LessonRow({ l }: { l: StepwiseLesson }) {
         </h3>
         <MetaList
           className="meta"
-          items={[<span key="tag" className="mywork-tag">{STEPWISE_TAG}</span>, ...lessonDetail(l), formatDateTime(l.updated_at)]}
+          items={[<span key="tag" className="mywork-tag">{STEPWISE_TAG}</span>, ...lessonDetail(l), shortDateTime(l.updated_at)]}
         />
       </div>
     </li>
@@ -411,7 +412,7 @@ function WorksheetRow({ w, tools }: { w: WorksheetSummary; tools: ReactNode }) {
         </h3>
         <MetaList
           className="meta"
-          items={[<span key="tag" className="mywork-tag">{TOOL_NAME.worksheet}</span>, ...worksheetDetail(w), formatDateTime(w.updated_at)]}
+          items={[<span key="tag" className="mywork-tag">{TOOL_NAME.worksheet}</span>, ...worksheetDetail(w), shortDateTime(w.updated_at)]}
         />
       </div>
       <div className="row-tools">{tools}</div>

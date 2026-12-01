@@ -20,7 +20,7 @@ import { ocrConfig } from "../lib/ocr";
 import { prepConfig } from "../lib/prep";
 import { prepSession, prepTurn } from "../test/fixtures/prep";
 import {
-  baseRoutes,
+  piTeacher, kbManager, baseRoutes,
   emptyLibrary,
   materialBrowse,
   materialCard,
@@ -28,7 +28,6 @@ import {
   renderApp,
   respond,
   signIn,
-  teacher,
   type MockCall,
 } from "../test/mockApi";
 import { getMeta } from "../test/metaList";
@@ -54,6 +53,7 @@ const ocr = (status: MaterialOcr["status"], done_pages = 0, total_pages = 0, err
 
 /** A scanned PDF as the server returns it (no text yet unless given). */
 const scan = (overrides: Partial<MaterialDetail> = {}): MaterialDetail => ({
+  looks_like_worksheet: false,
   id: 9,
   kind: "document",
   origin: "upload",
@@ -274,7 +274,7 @@ describe("用 OCR 重新讀取", () => {
     const platform = read({ id: 31, title: "114 學測英文（掃描）", scope: "platform", text_source: "file" });
     mockApi({
       ...baseRoutes(),
-      "GET /api/me": { ...teacher, role: "kb_manager" },
+      "GET /api/me": kbManager,
       "GET /api/browse/materials": materialBrowse([
         materialCard({ id: 31, title: platform.title, scope: "platform", file_type: "pdf", owner_label: "Manna 知識庫" }),
       ]),
@@ -458,7 +458,7 @@ describe("cards while OCR reads them", () => {
 
 describe("教材與範本管理: knowledge-base uploads being read", () => {
   const LIB = "/api/admin/library";
-  const pi = { ...teacher, research_id: "PI-01", role: "pi" as const };
+  const pi = { ...piTeacher, research_id: "PI-01" };
   const adminCard = (overrides: Partial<AdminLibraryMaterial> = {}): AdminLibraryMaterial => ({
     id: 101,
     title: "114學測英文_試題",

@@ -1,3 +1,4 @@
+import { date, shortDate } from "../lib/time";
 import { FIRST_CLASS_SKIPPED_KEY, readFlag, writeStored } from "../lib/storage";
 import { useLoad } from "../lib/useLoad";
 import { useCallback, useRef, useState, type MouseEvent } from "react";
@@ -10,7 +11,6 @@ import { ErrorText, Loading, Notice } from "../components/common";
 import { Dialog } from "../components/Dialog";
 import { useApp } from "../context/AppContext";
 import { classSubtitle, focalClass, nextLine } from "../lib/classes";
-import { formatDate, formatShortDate } from "../lib/labels";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { MetaList } from "../components/MetaList";
 
@@ -158,7 +158,7 @@ export function ClassesPage() {
             focalNext.kind === "resume_run"
               ? "這節課還沒結束。"
               : lastTaught
-                ? `上一節 ${formatShortDate(lastTaught.started_at)} 上完。`
+                ? `上一節 ${shortDate(lastTaught.started_at)} 上完。`
                 : "這班還沒上過課。"
           }
           headingId="home-heading"
@@ -256,7 +256,7 @@ export function ClassesPage() {
                   </h3>
                   <MetaList
                     className="meta"
-                    items={[`${formatShortDate(r.started_at)} 上課`, `順利 ${r.good_count} 次`, `卡住 ${r.stuck_count} 次`]}
+                    items={[`${shortDate(r.started_at)} 上課`, `順利 ${r.good_count} 次`, `卡住 ${r.stuck_count} 次`]}
                   />
                 </div>
                 <p className="side">
@@ -292,7 +292,7 @@ export function ClassesPage() {
                   <h3>
                     <Link to={`/classes/${c.id}`}>{c.name}</Link>
                   </h3>
-                  <p className="meta">封存於 {formatDate(c.archived_at)}</p>
+                  <p className="meta">封存於 {date(c.archived_at)}</p>
                 </div>
                 <p className="side">
                   <button

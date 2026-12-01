@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { PrepSession, PrepSessionSummary, WorksheetSummary, WsAudience } from "../api/types";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { DRAFT_CHECK_QUESTION, prepConfig } from "../lib/prep";
-import { prepSession } from "../test/fixtures/prep";
+import { prepSession, prepTurn } from "../test/fixtures/prep";
 import { versionedPrepSheet, versionedPrepWorksheet } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
 
@@ -109,19 +109,12 @@ describe("用對話修改 on a worksheet made outside a conversation", () => {
   });
 
   it("once a turn made another worksheet, the one it was opened for is still in the picker", async () => {
-    const made = {
+    const made = prepTurn({
       id: 101,
-      seq: 1,
-      kind: "worksheet" as const,
+      kind: "worksheet",
       request: "做學習單",
-      status: "done" as const,
-      error: null,
       worksheet: { id: 12, title: "新的學習單", version_no: 1, running: false },
-      result: null,
-      interaction_id: null,
-      created_at: "2026-11-15T08:00:00Z",
-      finished_at: "2026-11-15T08:01:00Z",
-    };
+    });
     const conversation = { ...opened(), turns: [made], last_kind: "worksheet" as const };
     const api = mockApi({
       ...routes(7, conversation),

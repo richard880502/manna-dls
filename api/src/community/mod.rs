@@ -13,7 +13,9 @@ use serde_json::json;
 use sqlx::{PgPool, Row};
 
 use crate::audit::log_usage;
+use crate::db::escape_like;
 use crate::error::{AppError, AppResult};
+use crate::validation::max_chars_400;
 use crate::worksheet::assemble::{project, Sheet};
 use crate::worksheet::images::{self, SlotState};
 use crate::worksheet::material::{MaterialSource, SOURCE_PASTED};
@@ -266,18 +268,6 @@ pub struct Query {
     pub offset: Option<i64>,
 }
 
-fn like_pattern(q: &str) -> String {
-    let mut out = String::from("%");
-    for c in q.chars() {
-        if matches!(c, '\\' | '%' | '_') {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out.push('%');
-    out
-}
-
 /// The student sheet of the first version, cut to the top of the page.
 fn cover(title: &str, content: &Content) -> Option<Sheet> {
     let level = *content.levels.first()?;
@@ -359,11 +349,7 @@ fn clamp(q: &Query) -> (i64, i64) {
 
 fn check_query(q: &Query) -> AppResult<(Option<String>, Option<&str>, Option<&str>)> {
     let text = q.q.as_deref().map(str::trim).filter(|t| !t.is_empty());
-    if text.is_some_and(|t| t.chars().count() > MAX_QUERY_CHARS) {
-        return Err(AppError::bad_request(format!(
-            "搜尋字最多 {MAX_QUERY_CHARS} 字。"
-        )));
-    }
+    max_chars_400("搜尋字", text.unwrap_or_default(), MAX_QUERY_CHARS)?;
     let output = q.output.as_deref().filter(|o| !o.is_empty());
     if output.is_some_and(|o| crate::worksheet::Output::parse(o).is_none()) {
         return Err(AppError::bad_request(
@@ -376,7 +362,7 @@ fn check_query(q: &Query) -> AppResult<(Option<String>, Option<&str>, Option<&st
             "level 需為 basic、standard 或 advanced。",
         ));
     }
-    Ok((text.map(like_pattern), output, level))
+    Ok((text.map(|t| format!("%{}%", escape_like(t))), output, level))
 }
 
 async fn page(db: &PgPool, viewer: i64, q: &Query, saved_only: bool) -> AppResult<Page> {
@@ -718,9 +704,7 @@ fn language_of(content: &Content) -> String {
         .map(|b| b.instructions.as_str())
         .collect::<Vec<_>>()
         .join(" ");
-    let has_han = instructions
-        .chars()
-        .any(|c| matches!(c, '\u{3400}'..='\u{9fff}'));
+    let has_han = crate::text::contains_cjk(&instructions);
     let has_latin = instructions.chars().any(|c| c.is_ascii_alphabetic());
     match (has_han, has_latin) {
         (true, true) => "中英並用",
@@ -837,10 +821,7 @@ fn template_of(settings: &Settings, content: &Content) -> AppResult<WsTemplate> 
 }
 
 fn saved_template_title(title: &str) -> String {
-    const SUFFIX: &str = "（收藏範本）";
-    let room = MAX_TITLE_CHARS - SUFFIX.chars().count();
-    let base: String = title.trim().chars().take(room).collect();
-    format!("{}{SUFFIX}", base.trim_end())
+    crate::text::with_suffix(title, "（收藏範本）", MAX_TITLE_CHARS)
 }
 
 /// Turns one still-shared worksheet in 我的收藏 into the caller's ready personal template.

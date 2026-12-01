@@ -14,8 +14,10 @@ use crate::error::{ApiJson, ApiPath, AppError, AppResult};
 use crate::sop::ai::{self, Job, JobInput, JobKind, Scope};
 use crate::sop::stages;
 use crate::sop::store::{self, Material, Version, VersionSummary};
-use crate::sop::{self, SopContent, MAX_FIELD_CHARS, MAX_MATERIAL_CHARS, MAX_TITLE_CHARS};
+use crate::sop::{self, SopContent, MAX_MATERIAL_CHARS, MAX_TITLE_CHARS};
 use crate::teaching_context::{owned_lesson, resolved_profile};
+use crate::validation::max_chars_400;
+use crate::validation::MAX_FIELD_CHARS;
 use crate::worksheet::Settings;
 use crate::AppState;
 
@@ -167,21 +169,9 @@ pub async fn put_material(
         None => {
             let title = req.title.unwrap_or_default().trim().to_string();
             let source_note = req.source_note.unwrap_or_default().trim().to_string();
-            if req.text.chars().count() > MAX_MATERIAL_CHARS {
-                return Err(AppError::bad_request(format!(
-                    "教材最多 {MAX_MATERIAL_CHARS} 字。"
-                )));
-            }
-            if title.chars().count() > MAX_TITLE_CHARS {
-                return Err(AppError::bad_request(format!(
-                    "教材標題最多 {MAX_TITLE_CHARS} 字。"
-                )));
-            }
-            if source_note.chars().count() > MAX_FIELD_CHARS {
-                return Err(AppError::bad_request(format!(
-                    "來源說明最多 {MAX_FIELD_CHARS} 字。"
-                )));
-            }
+            max_chars_400("教材", &req.text, MAX_MATERIAL_CHARS)?;
+            max_chars_400("教材標題", &title, MAX_TITLE_CHARS)?;
+            max_chars_400("來源說明", &source_note, MAX_FIELD_CHARS)?;
             store::save_material(&state.db, teacher.id(), id, &title, &source_note, &req.text)
                 .await?
         }
@@ -515,11 +505,7 @@ pub async fn text_english(
     if req.text.trim().is_empty() {
         return Err(AppError::bad_request("請先寫一些文字，Manna 才能幫你修。"));
     }
-    if req.text.chars().count() > MAX_FIELD_CHARS {
-        return Err(AppError::bad_request(format!(
-            "這一段最多 {MAX_FIELD_CHARS} 字。"
-        )));
-    }
+    max_chars_400("這一段", &req.text, MAX_FIELD_CHARS)?;
     if req.paragraph_ids.len() > sop::MAX_LIST_ITEMS {
         return Err(AppError::bad_request("項目太多。"));
     }

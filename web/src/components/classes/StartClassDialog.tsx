@@ -1,6 +1,6 @@
+import { shortDate } from "../../lib/time";
 import { useId, useState } from "react";
 import type { LessonRun, UnitClassRef } from "../../api/types";
-import { formatShortDate } from "../../lib/labels";
 import { Dialog } from "../Dialog";
 
 interface StartClassDialogProps {
@@ -58,7 +58,7 @@ export function StartClassDialog({ classes, runs, starting, onStart, onCancel }:
                   {open
                     ? "這節課正在上，會回到課堂"
                     : last
-                      ? `${formatShortDate(last.started_at)} 上過這一節`
+                      ? `${shortDate(last.started_at)} 上過這一節`
                       : "還沒上過這一節"}
                 </span>
               </span>

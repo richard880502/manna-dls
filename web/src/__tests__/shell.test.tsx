@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PrepSessionSummary } from "../api/types";
 import {
-  baseRoutes,
+  piTeacher, baseRoutes,
   classRef,
   emptyLibrary,
   lessonDetail,
@@ -15,7 +15,6 @@ import {
   renderApp,
   schoolClass,
   signIn,
-  teacher,
   unitWith,
 } from "../test/mockApi";
 
@@ -39,6 +38,9 @@ const summary = (id: number, title: string): PrepSessionSummary => ({
   template: null,
   turn_count: 1,
   last_kind: "ask",
+  preview_worksheet: null,
+  preview_text: null,
+  source_worksheet_id: null,
   updated_at: "2026-11-15T09:00:00Z",
   created_at: "2026-11-15T08:00:00Z",
 });
@@ -109,7 +111,7 @@ describe("app shell: the sidebar", () => {
 
   it("gives the project lead the knowledge base and admin pages", async () => {
     signIn();
-    mockApi({ ...baseRoutes(), "GET /api/me": { ...teacher, role: "pi" } });
+    mockApi({ ...baseRoutes(), "GET /api/me": piTeacher });
     renderApp("/");
     expect(await screen.findByRole("link", { name: "後台管理" })).toHaveAttribute("href", "/admin");
     expect(screen.getByRole("link", { name: "知識庫" })).toHaveAttribute("href", "/knowledge");

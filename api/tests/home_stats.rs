@@ -8,19 +8,11 @@ use serde_json::{json, Value};
 const STATS: &str = "/api/home-stats";
 const ACTIVITY: &str = "/api/home-stats/worksheet-activity";
 
-async fn teacher_id(app: &common::TestApp, token: &str) -> i64 {
-    let (status, person) = app.get("/api/me", Some(token)).await;
-    assert_eq!(status, StatusCode::OK, "{person}");
-    person["id"].as_i64().unwrap()
-}
-
 #[tokio::test]
 async fn statistics_use_provider_totals_rank_teacher_actions_and_respect_the_selected_dates() {
     let app = test_app!();
-    let token = app.teacher("T-STATS", "general").await;
-    let other = app.teacher("T-STATS-OTHER", "general").await;
-    let id = teacher_id(&app, &token).await;
-    let other_id = teacher_id(&app, &other).await;
+    let (token, id) = app.teacher_with_id("T-STATS", "general").await;
+    let (other, other_id) = app.teacher_with_id("T-STATS-OTHER", "general").await;
     let now = Utc::now();
     let old = now - TimeDelta::days(60);
 

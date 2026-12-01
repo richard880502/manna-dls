@@ -16,7 +16,7 @@ import { EXEMPLAR_TEXT } from "../lib/create";
 import { CONTENT_OBJECTIVE_PLACEHOLDER } from "../lib/objectives";
 import { prepSession } from "../test/fixtures/prep";
 import {
-  baseRoutes,
+  NO_OCR, baseRoutes,
   cardOf,
   emptyLibrary,
   materialBrowse,
@@ -39,6 +39,13 @@ const counts = (...n: number[]): BloomCounts => {
 const pct = (id: string) => BLOOM_PRESETS.find((p) => p.id === id)!.pct;
 
 const material: Material = {
+  looks_like_worksheet: false,
+  scope: "personal",
+  purpose: "material",
+  category: "",
+  tags: [],
+  ocr: NO_OCR,
+  text_source: "file",
   id: 5,
   kind: "document",
   origin: "upload",
@@ -64,6 +71,9 @@ const material: Material = {
 };
 
 const template: WsTemplateSummary = {
+  scope: "personal",
+  category: "",
+  tags: [],
   id: 9,
   title: "L2 學習單版型",
   status: "ready",

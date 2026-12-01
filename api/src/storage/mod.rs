@@ -14,7 +14,10 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use bytes::Bytes;
-use futures_util::Stream;
+use futures_util::{Stream, TryStreamExt};
+
+use crate::error::{AppError, AppResult};
+use crate::AppState;
 
 pub type ByteStream = Pin<Box<dyn Stream<Item = std::io::Result<Bytes>> + Send>>;
 
@@ -53,6 +56,43 @@ pub trait Storage: Send + Sync {
     /// Removes the object for good. Deleting an object that is not there is not an error.
     async fn delete(&self, key: &str) -> Result<(), StorageError>;
     async fn exists(&self, key: &str) -> Result<bool, StorageError>;
+
+    /// The whole object in memory.
+    async fn read_all(&self, key: &str) -> Result<Vec<u8>, StorageError> {
+        self.get(key, None)
+            .await?
+            .try_fold(Vec::new(), |mut acc, chunk| async move {
+                acc.extend_from_slice(&chunk);
+                Ok(acc)
+            })
+            .await
+            .map_err(|e| StorageError::Other(e.into()))
+    }
+}
+
+/// What a teacher is told when an upload needs storage and none is configured.
+pub fn missing() -> AppError {
+    AppError::Unavailable(
+        "這個環境還沒有設定檔案儲存空間，所以現在不能上傳檔案。你仍然可以貼上文字或加入網址。"
+            .into(),
+    )
+}
+
+/// What a teacher is told when storing an uploaded file failed.
+pub fn write_failed() -> AppError {
+    AppError::Unavailable("檔案沒有存成功（儲存空間暫時無法使用），請稍後再試。".into())
+}
+
+/// The bytes of a stored picture: 404 with `gone` when the object is not there, 503 when the
+/// storage is down.
+pub async fn bytes_of(state: &AppState, key: &str, gone: &'static str) -> AppResult<Vec<u8>> {
+    state.storage()?.read_all(key).await.map_err(|e| match e {
+        StorageError::NotFound => AppError::not_found(gone),
+        StorageError::Other(e) => {
+            tracing::error!(error = %e, "reading a stored picture failed");
+            AppError::Unavailable("圖片暫時讀不到，請稍後再試。".into())
+        }
+    })
 }
 
 /// Keys are made by the server (`t<teacher>/<random>.<ext>`); this is the last line of defence

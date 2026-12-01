@@ -7,9 +7,7 @@ mod common;
 use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
 
-fn err_code(v: &Value) -> &str {
-    v["error"]["code"].as_str().unwrap_or("<none>")
-}
+use common::err_code;
 
 fn answers(start_from: Value, hardest: Value, detail: Value, class_profile: &str) -> Value {
     json!({

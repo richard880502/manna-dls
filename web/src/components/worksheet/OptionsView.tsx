@@ -1,3 +1,4 @@
+import { OBJECTIVE_KIND_LABEL } from "../../lib/objectives";
 import { useNow } from "../../lib/useNow";
 import { useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router";
@@ -196,7 +197,7 @@ export function OptionsView({ ws, onGenerated, onBack, onEditText, onPickParagra
   const derived = planFromSettings(settings);
   const plan: BloomPlan = { ...derived, preset: presetChoice ?? derived.preset };
   const countsSet = countsTotal(fullCounts(settings.bloom_counts)) > 0;
-  const request = state.request ?? "";
+  const request = state.request;
 
   const setPlan = (next: BloomPlan) => {
     setPresetChoice(next.preset);
@@ -278,10 +279,11 @@ export function OptionsView({ ws, onGenerated, onBack, onEditText, onPickParagra
       <section className="ws-opt" aria-labelledby={`${ids}-what`}>
         <h2 id={`${ids}-what`}>要做什麼</h2>
         <div>
-          <div className="ws-seg ws-output" role="radiogroup" aria-labelledby={`${ids}-what`}>
+          <div className="segmented ws-seg ws-output" role="radiogroup" aria-labelledby={`${ids}-what`}>
             {OUTPUTS.map((o) => (
               <label key={o}>
                 <input
+                  className="overlay-input"
                   type="radio"
                   name={`${ids}-output`}
                   checked={output === o}
@@ -289,7 +291,7 @@ export function OptionsView({ ws, onGenerated, onBack, onEditText, onPickParagra
                   disabled={locked || (o !== "worksheet" && Boolean(state.template))}
                   onChange={() => ws.setSettings((s) => ({ ...s, output: o }))}
                 />
-                <span>{OUTPUT_LABEL[o]}</span>
+                <span className="segmented-option">{OUTPUT_LABEL[o]}</span>
               </label>
             ))}
           </div>
@@ -458,7 +460,7 @@ export function OptionsView({ ws, onGenerated, onBack, onEditText, onPickParagra
               <ul className="ws-carried-list">
                 {carried.map((o, i) => (
                   <li key={o.id}>
-                    <span className="soft-tag">{o.type === "content" ? "內容目標" : "語言目標"}</span>
+                    <span className="soft-tag">{OBJECTIVE_KIND_LABEL[o.type]}</span>
                     <input
                       type="text"
                       lang="en"

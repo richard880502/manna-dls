@@ -8,7 +8,7 @@ import type { Material, MaterialAnnotation, MaterialDetail, MaterialLibrary } fr
 import { MaterialViewer } from "../components/material/MaterialViewer";
 import { segmentsFor, snapToWords } from "../lib/materials";
 import {
-  baseRoutes,
+  NO_OCR, baseRoutes,
   cardOf,
   materialBrowse,
   mockApi,
@@ -23,6 +23,13 @@ const P1 = "Mrs. Lin put an umbrella stand outside her shop.";
 const P2 = "In the first month, twelve umbrellas did disappear. However, something unexpected followed.";
 
 const summary = (overrides: Partial<Material> = {}): Material => ({
+  looks_like_worksheet: false,
+  scope: "personal",
+  purpose: "material",
+  category: "",
+  tags: [],
+  ocr: NO_OCR,
+  text_source: "file",
   id: 5,
   kind: "text",
   origin: "paste",
@@ -557,14 +564,14 @@ describe("material viewer and annotations", () => {
     await waitFor(() => expect(viewer.queryByText("需要重新確認位置")).not.toBeInTheDocument());
   });
 
-  it("previews an image through a short-lived API link and says when a PDF has no text", async () => {
+  it("previews an image through a short-lived link and explains a read-only PDF has no text", async () => {
     signIn();
     mockApi({
       ...baseRoutes(),
       "GET /api/materials/9": detail({ id: 9, kind: "image", origin: "upload", has_file: true, filename: "board.png", title: "Board", text_status: "not_applicable", paragraphs: [], text: "" }),
       "GET /api/materials/9/annotations": [],
       "POST /api/materials/9/file-link": { url: "/api/materials/9/file?t=123.1.abc", expires_at: "2026-11-15T10:00:00Z" },
-      "GET /api/materials/10": detail({ id: 10, kind: "document", origin: "upload", has_file: true, filename: "scan.pdf", title: "Scan", text_status: "no_text", page_count: 2, paragraphs: [], text: "" }),
+      "GET /api/materials/10": detail({ id: 10, kind: "document", origin: "upload", has_file: true, filename: "scan.pdf", title: "Scan", scope: "platform", text_status: "no_text", page_count: 2, paragraphs: [], text: "" }),
       "GET /api/materials/10/annotations": [],
       "POST /api/materials/10/file-link": { url: "/api/materials/10/file?t=123.1.def", expires_at: "2026-11-15T10:00:00Z" },
     });
@@ -573,7 +580,7 @@ describe("material viewer and annotations", () => {
     expect(screen.getByRole("link", { name: "下載原檔" })).toHaveAttribute("href", "/api/materials/9/file?t=123.1.abc&download=1");
     first.unmount();
     render(<MaterialViewer mode="pane" materialId={10} />);
-    // A server without OCR (no `ocr` on the material): nothing to start, so no 用 OCR 重新讀取.
+    // A teacher cannot start OCR for a read-only platform material.
     expect(await screen.findByText(/沒有可以選取的文字（可能是掃描檔），所以還不能在上面加註記.*你可以下載原檔對照/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "用 OCR 重新讀取" })).not.toBeInTheDocument();
     expect(screen.queryByText(/選取文字就能加註記/)).not.toBeInTheDocument();

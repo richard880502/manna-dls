@@ -20,8 +20,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::bloom::Bloom;
-use super::template::{enum_of, obj, s_max, strings_max};
 use super::{Level, FMT_ORGANIZER, FMT_PARAGRAPH, FMT_SHORT, FMT_TABLE};
+use crate::ai::schema::{enum_of, obj, s_max, strings_max};
 
 // ---------------------------------------------------------------- support forms (T3)
 

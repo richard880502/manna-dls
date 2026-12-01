@@ -28,7 +28,7 @@ pub const MAX_PASTED_CHARS: usize = crate::sop::MAX_MATERIAL_CHARS;
 /// `text_truncated`; the original file is kept whole.
 pub const MAX_EXTRACTED_CHARS: usize = 300_000;
 pub const MAX_TITLE_CHARS: usize = crate::sop::MAX_TITLE_CHARS;
-pub const MAX_SOURCE_NOTE_CHARS: usize = crate::sop::MAX_FIELD_CHARS;
+pub const MAX_SOURCE_NOTE_CHARS: usize = crate::validation::MAX_FIELD_CHARS;
 pub const MAX_URL_CHARS: usize = 2_000;
 
 const MB: u64 = 1024 * 1024;

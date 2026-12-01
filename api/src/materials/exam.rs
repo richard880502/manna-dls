@@ -29,8 +29,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::extract::Block;
-use crate::retrieval::is_cjk;
 use crate::sop::wrap::{ends_sentence, join_wrapped, join_wrapped_within, line_width, SHORT_LINE};
+use crate::text::is_cjk;
 
 /// The lines of one page in reading order (from OCR: one paragraph per line).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -185,9 +185,7 @@ fn is_structural(line: &str) -> bool {
 /// A line compared across pages: spaces collapsed and digits blanked, so 「英文考科 第 2 頁」 on
 /// page 2 matches 「英文考科 第 3 頁」 on page 3.
 fn furniture_key(line: &str) -> String {
-    line.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    crate::text::collapse_ws(line)
         .chars()
         .map(|c| if c.is_ascii_digit() { '#' } else { c })
         .collect()
@@ -785,10 +783,7 @@ mod tests {
         let b = rebuild(&[page(1, &text)], true).expect("an exam");
         let g = in_group(&b, "3-5");
         assert_eq!(g.len(), 4, "{b:#?}");
-        assert_eq!(
-            g[0],
-            passage.split_whitespace().collect::<Vec<_>>().join(" ")
-        );
+        assert_eq!(g[0], crate::text::collapse_ws(passage));
         assert!(g[1].starts_with("3. When") && g[2].starts_with("4. Who"));
         // Questions 1 and 2 have no passage: no group.
         assert!(b

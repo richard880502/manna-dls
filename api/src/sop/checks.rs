@@ -8,8 +8,9 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::checks::{contains_cjk, CheckResult};
+use crate::checks::CheckResult;
 use crate::curriculum::CurriculumItem;
+use crate::text::{clean_markup, contains_cjk, english_only, is_cjk, is_verbatim};
 
 use super::schemas::{
     AnalysisSuggestion, FeatureSuggestion, FocusSuggestion, ObjectiveSuggestion,
@@ -25,120 +26,8 @@ pub const MAX_FOCUS: usize = 6;
 /// An objective that shares this share of its CJK bigrams with one curriculum item was copied.
 pub const COPIED_OVERLAP: f64 = 0.8;
 
-// ---------------------------------------------------------------- text helpers
-
-/// Whitespace and typographic normalisation used for verbatim comparison (case is kept).
-pub fn norm(s: &str) -> String {
-    let s: String = s
-        .chars()
-        .map(|c| match c {
-            '’' | '‘' => '\'',
-            '“' | '”' => '"',
-            '—' | '–' => '-',
-            '\u{a0}' => ' ',
-            c => c,
-        })
-        .collect();
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// True when `quote` is one continuous piece of `source`. Surrounding quotation marks and a
-/// trailing punctuation mark are forgiven; a quote spliced with "..." is not a substring.
-pub fn is_verbatim(quote: &str, source: &str) -> bool {
-    locate_verbatim(quote, source).is_some()
-}
-
-/// The piece of `source` that `quote` copies, exactly as `source` writes it. Besides what
-/// [`is_verbatim`] forgives, double quotation marks are ignored on both sides: the model copies
-/// `the words "Trust Stand" on the side` as `the words Trust Stand on the side` (real-model run:
-/// such quotes failed the check, cost a repair call, and some questions were dropped).
-pub fn locate_verbatim(quote: &str, source: &str) -> Option<String> {
-    // Normalised characters, each with the byte range it came from in `source`.
-    fn chars(s: &str) -> Vec<(char, usize, usize)> {
-        let mut out: Vec<(char, usize, usize)> = Vec::new();
-        for (i, c) in s.char_indices() {
-            let end = i + c.len_utf8();
-            let c = match c {
-                '\u{2019}' | '\u{2018}' => '\'',
-                '\u{201c}' | '\u{201d}' | '"' => continue,
-                '\u{2014}' | '\u{2013}' => '-',
-                c if c.is_whitespace() => ' ',
-                c => c,
-            };
-            if c == ' ' && out.last().is_none_or(|(p, _, _)| *p == ' ') {
-                continue;
-            }
-            out.push((c, i, end));
-        }
-        while out.last().is_some_and(|(c, _, _)| *c == ' ') {
-            out.pop();
-        }
-        out
-    }
-    let q: String = chars(quote).into_iter().map(|(c, _, _)| c).collect();
-    let q = q.trim_matches(|c| c == ' ' || c == '\'');
-    // A trailing punctuation mark is forgiven, but kept when the source has it too.
-    let punct = q
-        .chars()
-        .last()
-        .filter(|c| matches!(c, '.' | ',' | ';' | ':' | '!' | '?'));
-    let q = q
-        .trim_end_matches(['.', ',', ';', ':', '!', '?'])
-        .trim_end();
-    let needle: Vec<char> = q.chars().collect();
-    if needle.len() < 3 {
-        return None;
-    }
-    let hay = chars(source);
-    let at = hay
-        .windows(needle.len())
-        .position(|w| w.iter().zip(&needle).all(|((c, _, _), n)| c == n))?;
-    let (start, mut end) = (hay[at].1, hay[at + needle.len() - 1].2);
-    if let Some(p) = punct.filter(|p| source[end..].starts_with(*p)) {
-        end += p.len_utf8();
-    }
-    // Keep a closing quotation mark that belongs to the copied words.
-    let tail = source[end..]
-        .chars()
-        .next()
-        .filter(|c| matches!(c, '"' | '\u{201d}'));
-    let opens = source[start..end].matches(['"', '\u{201c}']).count();
-    let closes = source[start..end].matches(['"', '\u{201d}']).count();
-    let end = match tail {
-        Some(c)
-            if opens > closes
-                || (opens == closes && source[start..end].matches('"').count() % 2 == 1) =>
-        {
-            end + c.len_utf8()
-        }
-        _ => end,
-    };
-    Some(source[start..end].to_string())
-}
-
-pub fn english_only(s: &str) -> bool {
-    !contains_cjk(s)
-}
-
-/// Removes the LaTeX and Markdown leftovers the model sometimes writes (`$\rightarrow$`, which
-/// JSON-decodes to a carriage return plus `ightarrow$`; `**`).
-pub fn clean_markup(s: &str) -> String {
-    let mut out = s.to_string();
-    for arrow in [
-        "$\\rightarrow$",
-        "$\rightarrow$",
-        "\\rightarrow",
-        "\rightarrow",
-        "$\\to$",
-    ] {
-        out = out.replace(arrow, "→");
-    }
-    out = out.replace("**", "").replace(['\r', '\u{8}', '\u{c}'], "");
-    out.trim().to_string()
-}
-
 fn cjk_bigrams(s: &str) -> HashSet<(char, char)> {
-    let chars: Vec<char> = s.chars().filter(|c| crate::retrieval::is_cjk(*c)).collect();
+    let chars: Vec<char> = s.chars().filter(|c| is_cjk(*c)).collect();
     chars.windows(2).map(|w| (w[0], w[1])).collect()
 }
 
@@ -594,48 +483,6 @@ mod tests {
                 front: false,
             },
         ]
-    }
-
-    #[test]
-    fn verbatim_forgives_quotes_and_punctuation_but_not_splices() {
-        assert!(is_verbatim("Take one if you need it.", P1));
-        assert!(is_verbatim(
-            "\"A sign said, \"Take one if you need it.\"",
-            P1
-        ));
-        assert!(is_verbatim("  umbrella   stand outside ", P1));
-        assert!(!is_verbatim(
-            "Mrs. Lin put an umbrella stand ... Take one if you need it",
-            P1
-        ));
-        assert!(!is_verbatim(
-            "Mrs. Lin put an umbrella stand… A sign said",
-            P1
-        ));
-        assert!(!is_verbatim("mrs. lin put an umbrella stand", P1));
-        assert!(!is_verbatim("it", P1));
-        assert!(!is_verbatim("However, something unexpected followed", P1));
-    }
-
-    #[test]
-    fn quotation_marks_inside_a_copy_are_forgiven_and_the_source_is_returned() {
-        let src = "The noodle seller painted the words \"Trust Stand\" on the side. \u{201c}Science is about noticing a problem,\u{201d} she says.";
-        assert_eq!(
-            locate_verbatim("painted the words Trust Stand on the side", src).as_deref(),
-            Some("painted the words \"Trust Stand\" on the side")
-        );
-        assert_eq!(
-            locate_verbatim("Science is about noticing a problem, she says", src).as_deref(),
-            Some("Science is about noticing a problem,\u{201d} she says")
-        );
-        assert!(locate_verbatim("painted the words Trust Shop on the side", src).is_none());
-    }
-
-    #[test]
-    fn markup_leftovers_are_removed() {
-        assert_eq!(clean_markup("原因 $\\rightarrow$ 結果"), "原因 → 結果");
-        assert_eq!(clean_markup("原因 $\rightarrow$ 結果"), "原因 → 結果");
-        assert_eq!(clean_markup(" **重點** "), "重點");
     }
 
     fn feature(evidence: &str) -> RawFeature {

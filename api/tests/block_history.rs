@@ -5,91 +5,16 @@
 #[macro_use]
 mod common;
 
-use std::path::PathBuf;
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use manna_api::config::Config;
-use manna_api::storage::StorageConfig;
 use manna_api::worksheet::images::ImageConfig;
 use serde_json::{json, Value};
 
+use common::db::usage;
+use common::storage::TempDir;
+
 // ---------------------------------------------------------------- harness
-
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("manna-hist-{}", manna_api::auth::new_token()));
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-
-    fn configure(&self) -> impl FnOnce(&mut Config) + '_ {
-        move |c: &mut Config| {
-            c.storage = StorageConfig::fs(self.0.clone());
-            c.images = ImageConfig::fake();
-        }
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-const P: [&str; 4] = [
-    "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”",
-    "Her neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.",
-    "In the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.",
-    "Today the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.",
-];
-
-async fn session_with_worksheet(app: &common::TestApp, t: &str) -> i64 {
-    let text = format!("{}\n\n{}\n\n{}\n\n{}", P[0], P[1], P[2], P[3]);
-    let (s, v) = app
-        .post(
-            "/api/prep-sessions",
-            Some(t),
-            json!({ "kind": "worksheet",
-                    "material": { "title": "The Umbrella Stand", "text": text } }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    let id = v["id"].as_i64().unwrap();
-    let mut ws = None;
-    for _ in 0..800 {
-        let (_, v) = app.get(&format!("/api/prep-sessions/{id}"), Some(t)).await;
-        if v["running"] == false {
-            ws = v["turns"][0]["worksheet"]["id"].as_i64();
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    let ws = ws.expect("the worksheet was made");
-    wait_images(app, t, ws).await;
-    ws
-}
-
-async fn wait_images(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..800 {
-        let (s, v) = app
-            .get(&format!("/api/worksheets/{id}/images"), Some(t))
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        let open = v["slots"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|s| s["status"] == "queued" || s["status"] == "running");
-        if !open {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("the pictures of worksheet {id} did not finish");
-}
 
 async fn worksheet(app: &common::TestApp, t: &str, id: i64) -> Value {
     let (s, v) = app.get(&format!("/api/worksheets/{id}"), Some(t)).await;
@@ -153,16 +78,13 @@ async fn revise_block(
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     let pid = v["id"].as_i64().unwrap();
-    for _ in 0..800 {
-        let (_, v) = app
-            .get(&format!("/api/worksheets/{ws}/proposals/{pid}"), Some(t))
-            .await;
-        if v["status"] != "running" {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("proposal {pid} did not finish");
+    app.poll_until(
+        &format!("/api/worksheets/{ws}/proposals/{pid}"),
+        t,
+        |v| v["status"] != "running",
+        "block proposal",
+    )
+    .await
 }
 
 async fn decide(app: &common::TestApp, t: &str, ws: i64, pid: i64, what: &str) -> Value {
@@ -219,14 +141,6 @@ async fn count(app: &common::TestApp, table: &str) -> i64 {
         .unwrap()
 }
 
-async fn usage(app: &common::TestApp, event: &str) -> Vec<Value> {
-    sqlx::query_scalar("SELECT payload FROM usage_logs WHERE event = $1 ORDER BY id")
-        .bind(event)
-        .fetch_all(&app.db)
-        .await
-        .unwrap()
-}
-
 /// The editor saving the block with another title (a manual edit).
 async fn edit_title(app: &common::TestApp, t: &str, ws: i64, block: &str, title: &str) -> Value {
     let st = worksheet(app, t, ws).await;
@@ -252,14 +166,14 @@ async fn edit_title(app: &common::TestApp, t: &str, ws: i64, block: &str, title:
 #[tokio::test]
 async fn the_steps_of_a_block_and_adopting_a_past_version_with_its_pictures() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-BH-1", "general").await;
     let other = app.teacher("T-BH-1B", "general").await;
-    let ws = session_with_worksheet(&app, &t).await;
+    let ws = app.session_with_worksheet(&t).await;
     let state = worksheet(&app, &t, ws).await;
     let (block, slot) = first_slot(&state);
     let block_before = block_json(&state, &block);
-    let image_before = current_image(&wait_images(&app, &t, ws).await, &slot);
+    let image_before = current_image(&app.wait_images(&t, ws).await, &slot);
     assert_eq!(image_before["status"], "done");
 
     // Only the original so far.
@@ -291,7 +205,7 @@ async fn the_steps_of_a_block_and_adopting_a_past_version_with_its_pictures() {
     assert_eq!(p["status"], "proposed", "{p}");
     let pid = p["id"].as_i64().unwrap();
     decide(&app, &t, ws, pid, "accept").await;
-    let after_images = wait_images(&app, &t, ws).await;
+    let after_images = app.wait_images(&t, ws).await;
     let redrawn = current_image(&after_images, &slot);
     assert_ne!(redrawn["image_id"], image_before["image_id"]);
     let accepted_block = block_json(&worksheet(&app, &t, ws).await, &block);
@@ -324,7 +238,7 @@ async fn the_steps_of_a_block_and_adopting_a_past_version_with_its_pictures() {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let button_images = wait_images(&app, &t, ws).await;
+    let button_images = app.wait_images(&t, ws).await;
     let button_image = current_image(&button_images, &slot);
     assert_ne!(button_image["image_id"], redrawn["image_id"]);
     let h = history(&app, &t, ws, &block).await;
@@ -477,12 +391,12 @@ async fn the_steps_of_a_block_and_adopting_a_past_version_with_its_pictures() {
 #[tokio::test]
 async fn adopting_reads_the_pictures_after_taking_the_worksheet() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-BH-LOCK", "general").await;
-    let ws = session_with_worksheet(&app, &t).await;
+    let ws = app.session_with_worksheet(&t).await;
     let state = worksheet(&app, &t, ws).await;
     let (block, slot) = first_slot(&state);
-    let image = current_image(&wait_images(&app, &t, ws).await, &slot);
+    let image = current_image(&app.wait_images(&t, ws).await, &slot);
     assert_eq!(image["status"], "done");
     let original_no = history(&app, &t, ws, &block).await["steps"][0]["version_no"].clone();
     edit_title(&app, &t, ws, &block, "My own title").await;
@@ -535,9 +449,9 @@ async fn adopting_reads_the_pictures_after_taking_the_worksheet() {
 #[tokio::test]
 async fn a_rejected_proposal_can_be_adopted_later_and_runs_its_picture_actions() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-BH-2", "general").await;
-    let ws = session_with_worksheet(&app, &t).await;
+    let ws = app.session_with_worksheet(&t).await;
     let state = worksheet(&app, &t, ws).await;
     let (block, _slot) = first_slot(&state);
     let slots_before = state["images"]["slots"].as_array().unwrap().len();
@@ -598,7 +512,7 @@ async fn a_rejected_proposal_can_be_adopted_later_and_runs_its_picture_actions()
     let adopted = block_json(&done["worksheet"], &block);
     assert!(adopted["title"].as_str().unwrap().contains("(touched)"));
     assert_eq!(adopted["image_slots"].as_array().unwrap().len(), 2);
-    wait_images(&app, &t, ws).await;
+    app.wait_images(&t, ws).await;
     assert!(
         count(&app, "worksheet_images").await > rows,
         "its pictures were drawn now"
@@ -666,13 +580,13 @@ async fn a_rejected_proposal_can_be_adopted_later_and_runs_its_picture_actions()
 #[tokio::test]
 async fn picture_buttons_are_steps_and_do_not_stop_the_editor_from_saving() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-BH-3", "general").await;
-    let ws = session_with_worksheet(&app, &t).await;
+    let ws = app.session_with_worksheet(&t).await;
     let state = worksheet(&app, &t, ws).await;
     let (block, slot) = first_slot(&state);
     let block_before = block_json(&state, &block);
-    let image_before = current_image(&wait_images(&app, &t, ws).await, &slot);
+    let image_before = current_image(&app.wait_images(&t, ws).await, &slot);
     let seen = state["version_no"].as_i64().unwrap();
 
     let (s, v) = app
@@ -683,7 +597,7 @@ async fn picture_buttons_are_steps_and_do_not_stop_the_editor_from_saving() {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    wait_images(&app, &t, ws).await;
+    app.wait_images(&t, ws).await;
     let (s, v) = app
         .delete(
             &format!("/api/worksheets/{ws}/image-slots/{slot}"),
@@ -748,9 +662,9 @@ async fn picture_buttons_are_steps_and_do_not_stop_the_editor_from_saving() {
 #[tokio::test]
 async fn regeneration_and_undo_are_steps_and_adopting_waits_while_manna_works() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-BH-4", "general").await;
-    let ws = session_with_worksheet(&app, &t).await;
+    let ws = app.session_with_worksheet(&t).await;
     let state = worksheet(&app, &t, ws).await;
     let (block, _slot) = first_slot(&state);
     let block_before = block_json(&state, &block);
@@ -762,16 +676,8 @@ async fn regeneration_and_undo_are_steps_and_adopting_waits_while_manna_works() 
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    for _ in 0..800 {
-        let (_, v) = app
-            .get(&format!("/api/worksheets/{ws}/jobs"), Some(&t))
-            .await;
-        if v["running"] == false {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    wait_images(&app, &t, ws).await;
+    app.wait_worksheet_jobs(&t, ws).await;
+    app.wait_images(&t, ws).await;
     let h = history(&app, &t, ws, &block).await;
     assert_eq!(kinds(&h)[0], "regenerate", "{h}");
     assert_eq!(h["steps"][0]["label"], "Manna 重新產生");

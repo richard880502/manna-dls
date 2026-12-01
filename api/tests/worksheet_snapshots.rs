@@ -4,91 +4,14 @@
 #[macro_use]
 mod common;
 
-use std::path::PathBuf;
-use std::time::Duration;
-
 use axum::http::StatusCode;
-use manna_api::config::Config;
-use manna_api::storage::StorageConfig;
 use manna_api::worksheet::images::ImageConfig;
 use serde_json::{json, Value};
 
+use common::db::usage;
+use common::storage::TempDir;
+
 // ---------------------------------------------------------------- harness
-
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("manna-hist-{}", manna_api::auth::new_token()));
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-
-    fn configure(&self) -> impl FnOnce(&mut Config) + '_ {
-        move |c: &mut Config| {
-            c.storage = StorageConfig::fs(self.0.clone());
-            c.images = ImageConfig::fake();
-        }
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-const P: [&str; 4] = [
-    "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”",
-    "Her neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.",
-    "In the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.",
-    "Today the stand holds more umbrellas than it did at the start. Mrs. Lin says trust is like an umbrella.",
-];
-
-async fn session_with_worksheet(app: &common::TestApp, t: &str) -> i64 {
-    let text = format!("{}\n\n{}\n\n{}\n\n{}", P[0], P[1], P[2], P[3]);
-    let (s, v) = app
-        .post(
-            "/api/prep-sessions",
-            Some(t),
-            json!({ "kind": "worksheet",
-                    "material": { "title": "The Umbrella Stand", "text": text } }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    let id = v["id"].as_i64().unwrap();
-    let mut ws = None;
-    for _ in 0..800 {
-        let (_, v) = app.get(&format!("/api/prep-sessions/{id}"), Some(t)).await;
-        if v["running"] == false {
-            ws = v["turns"][0]["worksheet"]["id"].as_i64();
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    let ws = ws.expect("the worksheet was made");
-    wait_images(app, t, ws).await;
-    ws
-}
-
-async fn wait_images(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..800 {
-        let (s, v) = app
-            .get(&format!("/api/worksheets/{id}/images"), Some(t))
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        let open = v["slots"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|s| s["status"] == "queued" || s["status"] == "running");
-        if !open {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("the pictures of worksheet {id} did not finish");
-}
 
 async fn worksheet(app: &common::TestApp, t: &str, id: i64) -> Value {
     let (s, v) = app.get(&format!("/api/worksheets/{id}"), Some(t)).await;
@@ -135,14 +58,6 @@ async fn edit_title(app: &common::TestApp, t: &str, ws: i64, block: &str, title:
     v
 }
 
-async fn usage(app: &common::TestApp, event: &str) -> Vec<Value> {
-    sqlx::query_scalar("SELECT payload FROM usage_logs WHERE event = $1 ORDER BY id")
-        .bind(event)
-        .fetch_all(&app.db)
-        .await
-        .unwrap()
-}
-
 async fn snap(
     app: &common::TestApp,
     t: &str,
@@ -169,10 +84,10 @@ async fn versions(app: &common::TestApp, t: &str, ws: i64) -> Value {
 #[tokio::test]
 async fn snapshots_label_the_latest_version_and_show_in_the_list() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-SNAP-1", "general").await;
     let other = app.teacher("T-SNAP-1B", "general").await;
-    let ws = session_with_worksheet(&app, &t).await;
+    let ws = app.session_with_worksheet(&t).await;
     let state = worksheet(&app, &t, ws).await;
     let (block, _) = first_slot(&state);
     let first_no = state["version_no"].as_i64().unwrap();
@@ -317,9 +232,9 @@ async fn snapshots_label_the_latest_version_and_show_in_the_list() {
 #[tokio::test]
 async fn snapshots_wait_while_manna_or_a_chat_turn_works() {
     let dir = TempDir::new();
-    let app = test_app!(dir.configure());
+    let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-SNAP-2", "general").await;
-    let ws = session_with_worksheet(&app, &t).await;
+    let ws = app.session_with_worksheet(&t).await;
     let no = worksheet(&app, &t, ws).await["version_no"]
         .as_i64()
         .unwrap();

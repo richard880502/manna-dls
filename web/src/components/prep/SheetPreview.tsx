@@ -77,7 +77,7 @@ export function SheetPreview({
 }) {
   const teacher = sheet.audience === "teacher";
   // T9: a student sheet is named by its neutral code, never by the level.
-  const code = sheet.version_code ?? null;
+  const code = sheet.version_code;
   const name =
     !teacher && code ? `${versionLabel(code)} ${AUDIENCE_LABEL.student}` : `${LEVEL_LABEL[sheet.level]} ${AUDIENCE_LABEL[sheet.audience]}`;
   return (
