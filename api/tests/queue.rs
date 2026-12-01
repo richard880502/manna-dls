@@ -551,14 +551,7 @@ async fn ten_worksheets_all_finish_and_never_more_than_two_run() {
             .as_array()
             .is_some_and(|b| !b.is_empty()));
     }
-    let logged: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM usage_logs WHERE event = 'ai_job_finished'
-            AND payload ->> 'kind' = 'worksheet_run' AND payload ->> 'status' = 'done'",
-    )
-    .fetch_one(&app.db)
-    .await
-    .unwrap();
-    assert_eq!(logged, 10);
+    assert_finished_logged(&app.db, "worksheet_run", 10).await;
     app.state.queue.stop();
     dispatcher.await.unwrap();
 }
@@ -1188,6 +1181,27 @@ async fn page_queue(app: &common::TestApp, s: &Started) -> Value {
     }
 }
 
+/// Asserts `expected` `ai_job_finished` rows (status done) for `kind`. The row is written just
+/// after the job's own status, so a test that has seen the job end may be a moment early.
+async fn assert_finished_logged(db: &PgPool, kind: &str, expected: i64) {
+    let mut logged = 0;
+    for _ in 0..500 {
+        logged = sqlx::query_scalar(
+            "SELECT count(*) FROM usage_logs WHERE event = 'ai_job_finished'
+                AND payload ->> 'kind' = $1 AND payload ->> 'status' = 'done'",
+        )
+        .bind(kind)
+        .fetch_one(db)
+        .await
+        .unwrap();
+        if logged >= expected {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(logged, expected, "{kind}");
+}
+
 fn expire_lease(job: i64, attempts: i32) -> String {
     format!(
         "UPDATE ai_jobs SET status = 'running', attempts = {attempts}, started_at = now(),
@@ -1247,15 +1261,7 @@ async fn every_other_kind_is_queued_with_its_priority_and_runs_to_the_end() {
         assert_eq!(job_of(&app.db, kind.ref_kind(), s.ref_id).await.1, "done");
         assert_eq!(feature(&app, &s).await, Feature::Done, "{kind:?}");
         assert!(page_queue(&app, &s).await.is_null(), "{kind:?}");
-        let logged: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM usage_logs WHERE event = 'ai_job_finished'
-                AND payload ->> 'kind' = $1 AND payload ->> 'status' = 'done'",
-        )
-        .bind(kind.job_kind())
-        .fetch_one(&app.db)
-        .await
-        .unwrap();
-        assert_eq!(logged, 1, "{kind:?}");
+        assert_finished_logged(&app.db, kind.job_kind(), 1).await;
     }
 }
 
