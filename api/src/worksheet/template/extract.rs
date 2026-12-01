@@ -23,6 +23,7 @@ use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::materials::catalog::suggest_sample_category;
 use crate::materials::store::{self as material_store, MaterialRow};
+use crate::queue::handlers::REF_WORKSHEET_TEMPLATE;
 use crate::AppState;
 
 pub const KEY_OUTLINE: &str = "worksheet_template_outline";
@@ -104,7 +105,7 @@ pub async fn expire_stale(state: &AppState, teacher_id: i64) -> sqlx::Result<()>
           WHERE (t.teacher_id = $1 OR t.scope = '{}') AND t.status = '{STATUS_EXTRACTING}'
             AND t.extract_started_at < now() - make_interval(secs => $3)
             AND NOT ($4 AND EXISTS (SELECT 1 FROM ai_jobs j
-                             WHERE j.ref_kind = 'worksheet_template' AND j.ref_id = t.id
+                             WHERE j.ref_kind = '{REF_WORKSHEET_TEMPLATE}' AND j.ref_id = t.id
                                AND j.status IN ('queued', 'running')))",
         crate::materials::catalog::SCOPE_PLATFORM
     ))
@@ -138,7 +139,7 @@ async fn enqueue(state: &AppState, id: i64, teacher_id: i64, run: i32) {
             teacher_id,
             priority: 1,
             params: json!({ "template_id": id, "run": run }),
-            ref_kind: "worksheet_template",
+            ref_kind: REF_WORKSHEET_TEMPLATE,
             ref_id: id,
         },
         state.config.ai_max_queued_per_teacher,

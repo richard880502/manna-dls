@@ -16,6 +16,7 @@ use super::{
 };
 use crate::error::{AppError, AppResult};
 use crate::progress::{self, Progress, RunStatus, Step, StepStatus, Stored};
+use crate::queue::handlers::{REF_PREP_TURN, REF_WORKSHEET, REF_WORKSHEET_TEMPLATE};
 use crate::text::collapse_ws;
 use crate::worksheet::ai as ws_ai;
 use crate::worksheet::store as ws_store;
@@ -260,7 +261,7 @@ pub async fn start_turn(
                 params: serde_json::json!({
                     "turn_id": row.id, "track": q.track, "worksheet_id": q.worksheet_id,
                 }),
-                ref_kind: "prep_turn",
+                ref_kind: REF_PREP_TURN,
                 ref_id: row.id,
             },
             q.max_queued,
@@ -557,9 +558,9 @@ pub async fn refresh(state: &AppState, session_id: i64) -> AppResult<()> {
             -- (Only while the queue is on: jobs left in it by an earlier run do not count.)
             AND NOT ($4 AND EXISTS (SELECT 1 FROM ai_jobs j
                              WHERE j.status IN ('queued', 'running')
-                               AND ((j.ref_kind = 'prep_turn' AND j.ref_id = p.id)
-                                 OR (j.ref_kind = 'worksheet' AND j.ref_id = p.worksheet_id)
-                                 OR (j.ref_kind = 'worksheet_template'
+                               AND ((j.ref_kind = '{REF_PREP_TURN}' AND j.ref_id = p.id)
+                                 OR (j.ref_kind = '{REF_WORKSHEET}' AND j.ref_id = p.worksheet_id)
+                                 OR (j.ref_kind = '{REF_WORKSHEET_TEMPLATE}'
                                      AND j.ref_id = p.template_id))))"
     ))
     .bind(session_id)
@@ -1107,10 +1108,10 @@ fn turn_progress(
 /// While a running turn's job (or its worksheet's) waits in the AI queue, its progress says where
 /// it stands. A short turn that has no progress of its own gets a one-step one for the wait.
 async fn queue_progress(state: &AppState, turn: &mut Turn) -> sqlx::Result<()> {
-    let mut info = crate::queue::info_for_ref(state, "prep_turn", turn.id).await?;
+    let mut info = crate::queue::info_for_ref(state, REF_PREP_TURN, turn.id).await?;
     if info.is_none() {
         if let Some(w) = &turn.worksheet {
-            info = crate::queue::info_for_ref(state, "worksheet", w.id).await?;
+            info = crate::queue::info_for_ref(state, REF_WORKSHEET, w.id).await?;
         }
     }
     let Some(info) = info else {

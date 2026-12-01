@@ -15,6 +15,7 @@ use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, AppError, AppResult};
 use crate::materials::catalog::{self, SAMPLE_CATEGORIES};
 use crate::materials::store as material_store;
+use crate::queue::handlers::REF_WORKSHEET_TEMPLATE;
 use crate::validation::max_chars_400;
 use crate::worksheet::template::extract;
 use crate::worksheet::template::store::{
@@ -129,7 +130,7 @@ pub async fn get(
     store::readable(&state.db, id, teacher.id()).await?;
     let mut detail = store::detail(&state.db, id).await?;
     if detail.summary.status == STATUS_EXTRACTING {
-        detail.queue = crate::queue::info_for_ref(&state, "worksheet_template", id).await?;
+        detail.queue = crate::queue::info_for_ref(&state, REF_WORKSHEET_TEMPLATE, id).await?;
     }
     Ok(Json(detail))
 }

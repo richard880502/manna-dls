@@ -40,6 +40,7 @@ use crate::error::{AppError, AppResult};
 use crate::materials::store as material_store;
 use crate::progress::{self, Sink, Step, Tracker};
 use crate::prompts;
+use crate::queue::handlers::REF_PREP_TURN;
 use crate::retrieval::{self, CurriculumFilter, KbItem};
 use crate::sop::store as sop_store;
 use crate::teaching_context::resolved_profile;
@@ -186,7 +187,7 @@ async fn enqueue_kit_plan(
                 "turn_id": input.turn.id, "track": input.track,
                 "worksheet_error": worksheet_error,
             }),
-            ref_kind: "prep_turn",
+            ref_kind: REF_PREP_TURN,
             ref_id: input.turn.id,
         },
         state.config.ai_max_queued_per_teacher,

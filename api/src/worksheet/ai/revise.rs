@@ -18,6 +18,7 @@ use crate::ai::pipeline::Links;
 use crate::application::generation::{call, nothing, prep_snapshot, Call, CallFailure, Checked};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
+use crate::queue::handlers::REF_WORKSHEET_PROPOSAL;
 use crate::text::{clip_chars, lines_or, or_blank, or_none, NONE};
 use crate::validation::max_chars_400;
 use crate::worksheet::assemble::project;
@@ -59,15 +60,15 @@ pub struct ReviseRequest {
 /// leases tell whether its server is alive.
 pub async fn expire_stale(state: &AppState, worksheet_id: i64) -> sqlx::Result<()> {
     let after_secs = (state.ai.longest_timeout_secs() * 2 + 60) as f64;
-    sqlx::query(
+    sqlx::query(&format!(
         "UPDATE worksheet_block_proposals p
             SET status = 'failed', error = $2, finished_at = now()
           WHERE p.worksheet_id = $1 AND p.status = 'running'
             AND p.created_at < now() - make_interval(secs => $3)
             AND NOT ($4 AND EXISTS (SELECT 1 FROM ai_jobs j
-                             WHERE j.ref_kind = 'worksheet_proposal' AND j.ref_id = p.id
-                               AND j.status IN ('queued', 'running')))",
-    )
+                             WHERE j.ref_kind = '{REF_WORKSHEET_PROPOSAL}' AND j.ref_id = p.id
+                               AND j.status IN ('queued', 'running')))"
+    ))
     .bind(worksheet_id)
     .bind(rv::MSG_STALE_RUN)
     .bind(after_secs)

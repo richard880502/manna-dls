@@ -43,6 +43,9 @@ use crate::auth;
 use crate::error::{AppError, AppResult};
 use crate::AppState;
 
+/// Largest body of a knowledge, vocabulary or teacher-case import.
+const IMPORT_BODY_LIMIT: usize = 20 * 1024 * 1024;
+
 pub fn api_router() -> Router<AppState> {
     Router::new()
         .nest("/research", crate::research::router())
@@ -471,11 +474,11 @@ pub fn api_router() -> Router<AppState> {
         // knowledge-base management (PI or 知識庫管理員)
         .route(
             "/admin/knowledge/import",
-            post(admin::import_knowledge).layer(DefaultBodyLimit::max(20 * 1024 * 1024)),
+            post(admin::import_knowledge).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
         )
         .route(
             "/admin/vocabulary/import",
-            post(admin::import_vocabulary).layer(DefaultBodyLimit::max(20 * 1024 * 1024)),
+            post(admin::import_vocabulary).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
         )
         .route("/admin/knowledge/summary", get(admin::knowledge_summary))
         .route("/admin/knowledge/embeddings", get(embeddings::status))
@@ -542,7 +545,7 @@ pub fn api_router() -> Router<AppState> {
         .route("/admin/prompts/{key}/try", post(admin::try_prompt))
         .route(
             "/admin/teacher-cases/import",
-            post(admin::import_teacher_cases).layer(DefaultBodyLimit::max(20 * 1024 * 1024)),
+            post(admin::import_teacher_cases).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
         )
         .fallback(api_not_found)
 }

@@ -14,7 +14,7 @@ use crate::materials::store as materials;
 use crate::prep::draft_blocks::{self, Piece};
 use crate::prep::draft_check::{self, DraftBlock, Judgement, MAX_DRAFT_CHARS};
 use crate::prep::selfcheck::{self, Rating};
-use crate::queue::handlers::KIND_DRAFT_REVIEW_CHECK;
+use crate::queue::handlers::{KIND_DRAFT_REVIEW_CHECK, REF_DRAFT_REVIEW_CHECK};
 use crate::teaching_context::owned_unit;
 use crate::worksheet::{self, Block, Brief, Content, Material, Origin};
 use crate::AppState;
@@ -555,7 +555,7 @@ pub(super) async fn start_check(
                 teacher_id: teacher.id(),
                 priority: 1,
                 params: json!({ "check_id": check_id }),
-                ref_kind: KIND_DRAFT_REVIEW_CHECK,
+                ref_kind: REF_DRAFT_REVIEW_CHECK,
                 ref_id: check_id,
             },
             state.config.ai_max_queued_per_teacher,

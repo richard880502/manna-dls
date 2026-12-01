@@ -7,6 +7,7 @@ use super::{
     STATUS_PROPOSED, STATUS_REJECTED, STATUS_RUNNING,
 };
 use crate::error::{AppError, AppResult};
+use crate::queue::handlers::REF_WORKSHEET_PROPOSAL;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::Value;
@@ -363,7 +364,7 @@ pub async fn insert_running(db: &PgPool, new: NewProposal<'_>) -> AppResult<Prop
                         teacher_id: new.teacher_id,
                         priority: 0,
                         params: serde_json::json!({ "proposal_id": r.id, "track": q.track }),
-                        ref_kind: "worksheet_proposal",
+                        ref_kind: REF_WORKSHEET_PROPOSAL,
                         ref_id: r.id,
                     },
                     q.max_queued,
