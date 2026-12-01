@@ -478,6 +478,16 @@ fn bloom_tag(it: &SheetItem) -> Option<String> {
     it.bloom.flatten().map(|b| b.tag())
 }
 
+/// `n` empty ruled lines to write on.
+fn docx_answer_lines(out: &mut String, n: u8, indent: u32) {
+    for _ in 0..n {
+        out.push_str(&para(
+            &[run(" ", RunStyle::default())],
+            &ParaStyle::default().indent(indent).before(160).rule_below(),
+        ));
+    }
+}
+
 fn docx_item(out: &mut String, it: &SheetItem, teacher: bool) {
     let mut runs = vec![
         run(&format!("{}.\t", it.no), RunStyle::BOLD),
@@ -555,14 +565,7 @@ fn docx_item(out: &mut String, it: &SheetItem, teacher: bool) {
             Some(2000),
             false,
         )),
-        AnswerSpace::Lines(lines) => {
-            for _ in 0..lines {
-                out.push_str(&para(
-                    &[run(" ", RunStyle::default())],
-                    &ParaStyle::default().indent(400).before(160).rule_below(),
-                ));
-            }
-        }
+        AnswerSpace::Lines(lines) => docx_answer_lines(out, lines, 400),
     }
     for x in item_extras(it, teacher) {
         let gold = RunStyle::default().color(TEACHER_INK);
@@ -909,6 +912,9 @@ fn sheet_body(sheet: &Sheet, banner: Option<&str>, media: &mut Media<'_>) -> Str
                     &ParaStyle::default().indent(200).after(40),
                 ));
             }
+        }
+        if let Some(n) = block_answer_lines(b) {
+            docx_answer_lines(&mut body, n, 0);
         }
         for it in &b.items {
             docx_item(&mut body, it, teacher);
@@ -2493,6 +2499,39 @@ mod tests {
         std::io::Read::read_to_string(&mut zip.by_name("word/document.xml").unwrap(), &mut xml)
             .unwrap();
         assert!(xml.contains("Answer: ") && xml.contains("先找出關鍵句"));
+    }
+
+    #[test]
+    fn an_exit_ticket_without_questions_prints_two_answer_lines_in_docx_and_pdf() {
+        let ruled = |s: &Sheet| document(docx(s).unwrap()).matches("<w:pBdr>").count();
+        let drawn = |s: &Sheet| {
+            let fonts = Fonts::new(None).unwrap();
+            let bank = ImageBank::new();
+            let mut l = Layout::new(&fonts, &bank);
+            layout_sheet(&mut l, s);
+            l.pages
+                .iter()
+                .flatten()
+                .filter(|op| matches!(op, Op::Line { .. }))
+                .count()
+        };
+        let mut s = sheet(Audience::Student);
+        s.blocks[0].items.clear();
+        // The name line has the only rule.
+        let (docx_before, pdf_before) = (ruled(&s), drawn(&s));
+        assert_eq!(docx_before, 1);
+        s.blocks[0].kind = BlockKind::ExitTicket;
+        assert_eq!(ruled(&s), docx_before + 2);
+        assert_eq!(drawn(&s), pdf_before + 2);
+        // With a question, the question holds its own lines.
+        let mut with_item = sheet(Audience::Student);
+        with_item.blocks[0].kind = BlockKind::ExitTicket;
+        with_item.blocks[0].items.truncate(1);
+        with_item.blocks[0].items[0].lines = 0;
+        with_item.blocks[0].items[0].answer_format = Some("簡答題".into());
+        with_item.blocks[0].items[0].table = None;
+        assert_eq!(ruled(&with_item), 1);
+        assert_eq!(drawn(&with_item), pdf_before);
     }
 
     #[test]
