@@ -122,17 +122,17 @@ cd web && pnpm install && pnpm dev
 
 | 環境變數 | 說明 |
 |---|---|
-| `STORAGE_BACKEND` | `s3`、`fs` 或 `none`。後端程式沒設時是 `fs`；`docker-compose.yml` 預設 `s3`（同一份 compose 裡的 `minio` 服務）。`none` 時上傳回「還沒有設定檔案儲存空間」，貼上文字與網址照常可用。設定有誤（例如少了 `S3_BUCKET`）也只會關掉上傳，不會讓後端起不來 |
+| `STORAGE_BACKEND` | `s3`、`fs` 或 `none`。後端程式沒設時是 `fs`；`docker-compose.yml` 預設 `s3`（正式環境是 Coolify 裡獨立的 MinIO 資源 `manna-dls-minio`）。`none` 時上傳回「還沒有設定檔案儲存空間」，貼上文字與網址照常可用。設定有誤（例如少了 `S3_BUCKET`）也只會關掉上傳，不會讓後端起不來 |
 | `STORAGE_DIR` | `fs` 用的資料夾（預設 `./data/materials`；映像內是 `/app/data/materials`） |
-| `S3_ENDPOINT` | compose 預設 `http://minio:9000`（同一份 compose 的內部網址；path-style） |
+| `S3_ENDPOINT` | 正式環境在 Coolify 設成 MinIO 資源的內部網址 `http://minio-<資源 uuid>:9000`（path-style）。compose 沒有預設值，漏設時上傳關閉 |
 | `S3_BUCKET` | 例如 `manna-materials`。私有、**不要開版本保留（versioning）**，刪除才是真的刪除 |
 | `S3_REGION` | 預設 `us-east-1`（MinIO 不在意，但簽章需要） |
-| `S3_ACCESS_KEY`、`S3_SECRET_KEY` | compose 裡接 Coolify 自動產生的 `SERVICE_USER_MINIO`／`SERVICE_PASSWORD_MINIO`（MinIO 的帳密），不進版本庫、不用手打 |
+| `S3_ACCESS_KEY`、`S3_SECRET_KEY` | MinIO 裡只能用 `manna-materials` 的帳號（列出、讀、寫、刪；不是 root 帳密），由管理者在 Coolify 輸入，不進版本庫。受限帳號建不了 bucket，所以 bucket 要先用 root 帳號建好（不開 versioning）。設定方式見 `docs/BLUEPRINT.md` §13.3 |
 | `PLATFORM_LIBRARY_BYTES` | 平台教材庫（教材參考與學習單範本，Phase 2.9）所有原檔合計的上限，單位 byte；預設 5 GB（`5368709120`）。教師個人的 1 GB 額度不包含平台教材 |
 
 主機 nginx（`/etc/nginx/sites-available/manna-dls`）要允許大檔：`client_max_body_size 105m;`（nginx 預設 1 MB，超過時上傳會在 nginx 被擋成 413）。
 
-後端啟動時會在日誌寫一行儲存方式，`s3` 時另外檢查 bucket 連得到（連不到只記錯誤，不會停機）。
+後端啟動時會在日誌寫一行儲存方式，`s3` 時另外檢查 bucket 連得到（`S3 bucket is ready`；連不到只記錯誤，不會停機）。bucket 不存在時後端會試著建立，但正式環境的受限帳號沒有這個權限。
 
 本機試 S3 後端：`minio/minio` 映像已不在 Docker Hub，用 Coolify 自己的版本：
 

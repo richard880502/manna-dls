@@ -11,9 +11,10 @@
 # to that resource's "Postgres URL (internal)", and keep "Connect to predefined
 # network" enabled (Advanced) so the app can reach it.
 #
-# MinIO (material files) is a standalone Coolify resource as well ("manna-dls-minio", same
-# project and environment, internal network only); see S3_* below. The `minio` service left in
-# this file is the old store and is about to be removed.
+# MinIO (material files) is not part of this file either: it is a standalone Coolify
+# resource ("manna-dls-minio", same project and environment, console off, no published
+# ports) on the same internal network. Its volume belongs to that resource, so redeploying or
+# recreating this application does not touch the files. See S3_* below.
 #
 # The app port is bound to 127.0.0.1 only; host nginx terminates TLS for
 # manna.biobank.tw and proxies to it.
@@ -102,8 +103,6 @@ services:
       # bucket. No defaults on purpose: a missing value turns uploads off (startup log) instead
       # of quietly pointing at an old store. The bucket exists already, without versioning, so
       # hard delete is real.
-      # The `minio` service below is the old store. Nothing reads it any more; it stays for one
-      # deploy so the last files can be copied over, then it goes.
       STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
       S3_ENDPOINT: ${S3_ENDPOINT}
       S3_BUCKET: ${S3_BUCKET:-manna-materials}
@@ -116,33 +115,8 @@ services:
       default: {}
       memory-link:
         aliases: [manna-api]
-    depends_on:
-      minio:
-        condition: service_started
     ports:
       - "127.0.0.1:8080:8080"
-
-  # The OLD teaching-material store, replaced by the standalone "manna-dls-minio" resource. The
-  # app no longer talks to it; it runs for one more deploy so files uploaded during the switch
-  # can be copied over. Its volume is kept after the service is removed.
-  minio:
-    image: ghcr.io/coollabsio/minio:RELEASE.2025-10-15T17-29-55Z
-    command: server /data
-    restart: unless-stopped
-    environment:
-      MINIO_ROOT_USER: ${SERVICE_USER_MINIO}
-      MINIO_ROOT_PASSWORD: ${SERVICE_PASSWORD_MINIO}
-      MINIO_BROWSER: "off"
-    volumes:
-      - minio-data:/data
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 5s
-      timeout: 5s
-      retries: 12
-
-volumes:
-  minio-data:
 
 # Set MEMORY_NETWORK_EXTERNAL=true and MEMORY_NETWORK_NAME=manna-memory to connect
 # the independent memory resource. By default compose creates its own network
