@@ -33,6 +33,7 @@ pub mod record;
 pub mod research;
 pub mod retrieval;
 pub mod routes;
+pub mod search;
 pub mod serde_support;
 pub mod settings;
 pub mod sop;

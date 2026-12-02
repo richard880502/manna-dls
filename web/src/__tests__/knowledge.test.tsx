@@ -185,7 +185,17 @@ describe("知識庫：課綱條目與詞彙", () => {
 
   it("shows what is in the knowledge base and lists items and words read-only", async () => {
     signIn();
-    const api = mockApi(knowledgeRoutes(pi));
+    const api = mockApi({
+      ...knowledgeRoutes(pi),
+      "GET /api/admin/knowledge/items": (call: { url: string }) => ({
+        total: 1,
+        items: [
+          call.url.includes("q=%E7%9F%AD%E6%96%87")
+            ? item({ match: { fields: ["text"], snippet: "…能讀懂測試用的短文…" } })
+            : item(),
+        ],
+      }),
+    });
     const user = userEvent.setup();
     const { router } = renderApp("/knowledge");
 
@@ -210,11 +220,10 @@ describe("知識庫：課綱條目與詞彙", () => {
     expect(words.getByText("第 6 級")).toBeInTheDocument();
 
     // filters go to the server
-    const search = within(screen.getByRole("search", { name: "搜尋條目" }));
-    await user.type(search.getByLabelText("代碼或文字"), "3-V-2");
+    const search = within(screen.getByRole("group", { name: "篩選條目" }));
+    await user.type(search.getByRole("searchbox", { name: "搜尋條目" }), "3-V-2{Enter}");
     await user.selectOptions(search.getByLabelText("學校類型"), "綜高");
     await user.selectOptions(search.getByLabelText("狀態"), "已停用");
-    await user.click(search.getByRole("button", { name: "搜尋" }));
     await waitFor(() => {
       const last = api.callsTo("GET", "/api/admin/knowledge/items").at(-1);
       const params = new URLSearchParams(last?.url.split("?")[1]);
@@ -226,11 +235,20 @@ describe("知識庫：課綱條目與詞彙", () => {
         offset: "0",
       });
     });
-    const vocab = within(screen.getByRole("search", { name: "搜尋詞彙表" }));
+    const vocab = within(screen.getByRole("group", { name: "篩選詞彙表" }));
+    await user.type(vocab.getByRole("searchbox", { name: "搜尋詞彙表（單字開頭）" }), "conserv{Enter}");
+    await waitFor(() =>
+      expect(api.callsTo("GET", "/api/admin/vocabulary/items").at(-1)?.url).toContain("q=conserv"),
+    );
     await user.selectOptions(vocab.getByLabelText("級別"), "附錄（未分級）");
     await waitFor(() =>
       expect(api.callsTo("GET", "/api/admin/vocabulary/items").at(-1)?.url).toContain("level=appendix"),
     );
+    // A hit in the text says so under the title.
+    await user.clear(search.getByRole("searchbox", { name: "搜尋條目" }));
+    await user.type(search.getByRole("searchbox", { name: "搜尋條目" }), "短文{Enter}");
+    const noted = (await screen.findByText("內文：")).closest("p")!;
+    expect(noted.querySelector("mark")?.textContent).toBe("短文");
     // nothing on the page edits an item
     expect(screen.queryByRole("button", { name: /修改|刪除/ })).not.toBeInTheDocument();
   });

@@ -15,3 +15,14 @@ export interface Page<T> {
   total: number;
   items: T[];
 }
+
+/**
+ * Why a row is in a search's results (docs/SEARCH.md). Present only while the search text has
+ * terms. `fields` names where a term occurred (title, category, tags, note, kind, material, code,
+ * topic, summary, details, text…); `snippet` is the passage of the full text around the first hit
+ * (「…」 where it is cut), or null.
+ */
+export interface SearchMatch {
+  fields: string[];
+  snippet: string | null;
+}

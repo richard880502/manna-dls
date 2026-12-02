@@ -103,7 +103,7 @@ interface PlanSuggestOutput { kb_empty: boolean; suggestions: PlanSuggestion[]; 
 | POST | `/api/lessons/:id/suggestions` | `{ request_note?: string }` | `AiResult<PlanSuggestOutput>` |
 | POST | `/api/ai/:interaction_id/decision` | `{ item_index?: number; decision: "adopt" \| "revise" \| "reject" \| "answer" \| "skip"; revised_content?: string; reason?: "source_problem" \| "curriculum_mismatch" \| "not_feasible" \| "unclear" \| "better_idea" \| "other"; reason_note?: string; thumbs?: "up" \| "down" }` | `{ ok: true }` |
 | POST | `/api/scaffold-events` | `{ scaffold_code: string; action: "show" \| "expand" \| "use" \| "skip"; trigger?: string; dwell_ms?: number }` | `{ ok: true }` |
-| GET | `/api/teacher-cases` | query：`q?`（關鍵字） | `Array<{ case_code: string; school_track: "general" \| "vocational" \| "both"; grade: string; topic: string; summary: string; details: string }>`（只回已核准；依教師學校類型過濾，含 both） |
+| GET | `/api/teacher-cases` | query：`q?`（搜尋字，規則見 `docs/SEARCH.md`：以空白或 `、，,；;。` 分詞，每個詞都要出現在某個欄位；英文單字要完整、其餘照片段比對） | `Array<{ case_code: string; school_track: "general" \| "vocational" \| "both"; grade: string; topic: string; summary: string; details: string; match?: { fields: string[]; snippet: string \| null } }>`（只回已核准；依教師學校類型過濾，含 both）。搜尋欄位與權重：`code`＝case_code 8、`topic` 5、`grade` 3、`summary` 2、`details` 1。有搜尋字時依相關程度（高到低）再依 `case_code` 排；沒有時依 `case_code`。`match` 只在有搜尋字時出現：`{ fields: string[]; snippet: string \| null }`，`fields` 是有詞出現的欄位名，`snippet` 是 `details` 第一個命中處前後約 110 字（沒有命中為 null） |
 
 ### 主持人（role = pi）
 | 方法 | 路徑 | 請求 | 回應 |
@@ -668,7 +668,7 @@ interface Listed { word: string; count: number; occurrences: { line: number; col
 | POST | `/api/admin/vocabulary/import` | `Content-Type: text/csv`；query：`dry_run?=true`。欄位：`word, headword, level, pos, kind, appendix_category, list_version, source_doc, source_page, source_sha256` | `ImportResult` |
 | GET | `/api/admin/knowledge/summary` | – | `{ knowledge: { active; real_active; demo_active; groups: { school_track; category; item_kind; demo; count }[] }; vocabulary: { active_forms; groups: { list_version; level \| null; forms; entries }[] }; recent_batches: { id; kind; file_sha256; row_count; inserted; updated; unchanged; imported_by; created_at }[] }` |
 | POST | `/api/admin/knowledge/retire-demo` | query：`dry_run?=true` | `{ dry_run; demo_active; demo_by_category; real_active; categories_left_empty: string[]; retired }`；沒有任何正式條目時 `409` |
-| GET | `/api/admin/knowledge/items` | query：`q?`（代碼、標題或內文）、`category?`、`track?`、`kind?`、`status?`（`active` 預設 \| `retired` \| `all`）、`limit?`、`offset?` | `{ total; items: (KnowledgeItem & { source_sha256; import_batch_id; created_at; retired_at })[] }` |
+| GET | `/api/admin/knowledge/items` | query：`q?`（搜尋字，規則見 `docs/SEARCH.md`）、`category?`、`track?`、`kind?`、`status?`（`active` 預設 \| `retired` \| `all`）、`limit?`、`offset?` | `{ total; items: (KnowledgeItem & { source_sha256; import_batch_id; created_at; retired_at; match?: { fields: string[]; snippet: string \| null } })[] }`。搜尋欄位與權重：`code`＝item_code 與 official_code 8、`title` 5、`category` 3、`text`＝content 1。有搜尋字時依相關程度再依原本順序排。`match` 只在有搜尋字時出現：`{ fields: ("code"\|"title"\|"category"\|"text")[]; snippet: string \| null }`，`snippet` 是內文第一個命中處前後約 110 字 |
 | GET | `/api/admin/vocabulary/items` | query：`q?`（詞形或詞條的開頭）、`level?`（`1`–`6` \| `appendix`）、`status?`、`limit?`、`offset?` | `{ total; items: VocabularyRow[] }` |
 
 ```ts
@@ -2841,6 +2841,7 @@ interface MaterialCard {
   owner_label: "Manna 知識庫" | "我";
   uploaded_by?: string;       // 只有管理清單：上傳者的研究編號
   size_bytes?: number;        // 只有管理清單
+  match?: { fields: string[]; snippet: string | null };  // 只在搜尋有詞時
 }
 interface TemplateCard {
   id: number; title: string; scope: "personal" | "platform"; status: "extracting" | "ready" | "failed";
@@ -2850,6 +2851,7 @@ interface TemplateCard {
   source_material: { id: number; title: string; file_type: string; page_count: number | null } | null;
   updated_at: string; owner_label: "Manna 範本" | "我";
   uploaded_by?: string; size_bytes?: number;               // 只有管理清單（size_bytes 是範例原檔的大小）
+  match?: { fields: string[]; snippet: string | null };   // 只在搜尋有詞時
   error?: string | null;                                   // 只有管理清單：讀取失敗的原因
 }
 interface Facet { key: string; count: number }
@@ -2862,16 +2864,21 @@ type TemplateBrowse = BrowsePage<TemplateCard, { categories: Facet[]; tags: Face
 
 | Method | Path | 查詢參數 | 回應 |
 |---|---|---|---|
-| GET | `/api/browse/materials` | `area=reference\|mine`（預設 `reference`）、`q`、`category`、`tag`（可重複，全部都要符合）、`file_type`、`fits_lesson=true`、`sort=new\|title`（預設 `new`）、`cursor`、`limit`（預設 24，最多 60） | `MaterialBrowse` |
-| GET | `/api/browse/templates` | `area=platform\|mine`（預設 `platform`）、`q`、`category`、`tag`、`lang=英文\|中文\|中英並用`、`sort`、`cursor`、`limit` | `TemplateBrowse` |
+| GET | `/api/browse/materials` | `area=reference\|mine`（預設 `reference`）、`q`、`category`、`tag`（可重複，全部都要符合）、`file_type`、`fits_lesson=true`、`sort=relevance\|new\|title`（有搜尋字時預設 `relevance`，否則 `new`）、`cursor`、`limit`（預設 24，最多 60） | `MaterialBrowse` |
+| GET | `/api/browse/templates` | `area=platform\|mine`（預設 `platform`）、`q`、`category`、`tag`、`lang=英文\|中文\|中英並用`、`sort`（同上）、`cursor`、`limit` | `TemplateBrowse` |
 
 - 列：`reference` = 平台 + `material`；`mine` = 自己的個人 + `material`。`platform` = 平台範本中 `ready` 的；`mine` = 自己的範本（任何狀態）。
 - `fits_lesson=true`：有文字（`text_status = ready`）且至少 1 段。段數不設上限（以前是 1–40 段）；網頁的篩選名稱是「有文字、可直接出題」。
-- **搜尋** `q`（最多 200 字）：不分大小寫的子字串。教材比對標題、`source_note`、標籤與全文；範本比對標題、分類、標籤、`worksheet_kind` 與範例教材的標題。
+- **搜尋** `q`（最多 200 字）：規則同 `docs/SEARCH.md`。在空白與 `、，,；;。` 切成最多 8 個詞，**每個詞都要出現在某個欄位**（不同詞可在不同欄位，所以「115 試題」找得到標題 115、標籤試題的教材）；含英文字母的 ASCII 詞要整個單字相符（可加 `s`／`es`：`ai` 不會中 daily），其他詞（中文、數字）是不分大小寫的子字串。
+  - 教材欄位：`title`（標題）、`category`（分類）、`tags`、`note`（`source_note`）、`text`（全文）。
+  - 範本欄位：`title`、`category`、`tags`、`kind`（`worksheet_kind`）、`material`（範例教材的標題）；不比對全文。
+  - 相關度＝每個詞取它出現的最重欄位的權重後加總（標題 5、分類／標籤／`kind` 3、`note`／`material` 2、全文 1）。
+- **排序** `sort`：`relevance`（分數高到低，再 `created_at, id` 由新到舊）、`new`、`title`。`q` 有詞且沒給 `sort` 時預設 `relevance`；沒有詞時預設 `new`，明說 `relevance` 也當作 `new`。
+- **`match`**（卡片欄位，只在 `q` 有詞時出現）：`{ fields: string[]; snippet: string | null }`。`fields` 是有命中的欄位名（教材依 `title`、`category`、`note`、`tags`、`text` 的順序；範本依 `title`、`category`、`kind`、`material`、`tags`）；`snippet` 是全文第一個命中處前後約 110 字（前後被截斷以「…」表示），教材全文沒命中以及範本一律為 `null`。
 - **facets** 只依 `area` 與 `q` 計算（不看其他篩選），所以每個籤顯示選它會有幾筆。分類依上面的固定清單順序（再來是其他值；空字串不列）；標籤依數量多到少（最多 40 個）；`file_types` 依 pdf、docx、text、image、audio、video、link；`langs` 依 英文、中文、中英並用。只列數量大於 0 的。`facets.all`＝符合 `area` 與 `q` 的全部筆數（「全部」籤；沒有分類的也算，所以可能大於各分類的和）。
 - `total`：符合 `area`、`q` 與所有篩選的總數。
-- **cursor**：穩定的 keyset（`new` 依 `created_at, id` 由新到舊；`title` 依 `title, id`）。不透明字串，照 `next_cursor` 原樣送回；換了 `sort` 的 cursor → 400。
-- 參數值不合（`area`、`file_type`、`lang`、`sort`、`limit` 不是數字、`fits_lesson` 不是 true/false、cursor 讀不懂）→ 400。
+- **cursor**：`new` 依 `created_at, id` 由新到舊、`title` 依 `title, id` 的穩定 keyset；`relevance` 用略過筆數（`r.<offset>`，清單不大）。不透明字串，照 `next_cursor` 原樣送回；換了 `sort` 的 cursor → 400。
+- 參數值不合（`area`、`file_type`、`lang`、`sort`（需為 relevance、new 或 title）、`limit` 不是數字、`fits_lesson` 不是 true/false、cursor 讀不懂）→ 400。
 
 ## 版型
 
@@ -4100,9 +4107,9 @@ interface WsTemplateDetail { /* …既有欄位… */
 |---|---|
 | `GET`／`PUT /api/admin/community-settings` | PI；`{enabled}`，預設 false；改動寫 `usage_logs`（`setting_changed`）。其他人 403 |
 | `PUT /api/worksheets/{id}/share` | 只有擁有者（別人 404）。`{shared: true, name: "code"｜"anonymous", allow_remix?: bool}` 分享或改選項（第一次分享 `name` 必填，沒有預設；沒有內容的學習單 409；`allow_remix` 沒給：新分享為 true、改選項時維持原值）。`{shared: false}` 取消分享（立即生效，重複取消無害）。→ `{id, shared, shared_at, name, allow_remix}` |
-| `GET /api/community/worksheets` | 探索：所有分享中、未刪除的學習單（含自己的，`is_mine`）。查詢：`q`（標題，≤100 字，`%`、`_` 當一般字元）、`sort` = `newest`（預設）／`remixed`／`saved`、`output` = `worksheet`／`comprehension`／`tiered`、`level` = `basic`／`standard`／`advanced`（有這個版本）、`limit`（預設 24，最多 60）、`offset`。→ `{items: [Card], total, limit, offset}` |
-| `GET /api/community/saves` | 我的收藏，最新收藏在前；同樣的查詢（沒有 `sort`）。→ 同上，每項多 `saved_at`，另有 `unavailable`（已取消分享或刪除、現在看不到的收藏數） |
-| `GET /api/community/mine` | 我的分享：自己有內容的學習單，最近修改在前（`q`、`limit`、`offset`）。→ `{items: [{id, title, updated_at, shared, shared_at, name, allow_remix, saves, remixes, output, levels, cover}], total, limit, offset}` |
+| `GET /api/community/worksheets` | 探索：所有分享中、未刪除的學習單（含自己的，`is_mine`）。查詢：`q`（搜尋字，≤200 字，規則見 `docs/SEARCH.md`；比對標題 5、素材類型與學生任務 `labels` 3、內容／語言目標 `objectives` 2，不搜學習單內文；`%`、`_` 當一般字元）、`sort` = `relevance`（有 `q` 時的預設，相關程度高到低再依分享時間新到舊）／`newest`（沒有 `q` 時的預設）／`remixed`／`saved`（明確指定的排序優先；`relevance` 沒有搜尋字時等同 `newest`）、`output` = `worksheet`／`comprehension`／`tiered`、`level` = `basic`／`standard`／`advanced`（有這個版本）、`limit`（預設 24，最多 60）、`offset`。→ `{items: [Card], total, limit, offset}`。有搜尋字時每張 Card 多 `match: {fields: ("title"\|"labels"\|"objectives")[], snippet: null}`，沒有搜尋字時沒有 `match` |
+| `GET /api/community/saves` | 我的收藏，最新收藏在前；同樣的查詢；有搜尋字時先依相關程度（其他 `sort` 值照舊被忽略）。→ 同上（含 `match`），每項多 `saved_at`，另有 `unavailable`（已取消分享或刪除、現在看不到的收藏數） |
+| `GET /api/community/mine` | 我的分享：自己有內容的學習單，最近修改在前（`q`、`limit`、`offset`；`q` 規則與欄位同探索，有搜尋字時先依相關程度）。→ `{items: [{id, title, updated_at, shared, shared_at, name, allow_remix, saves, remixes, output, levels, cover, match?}], total, limit, offset}` |
 | `GET /api/community/worksheets/{id}` | 預覽（唯讀）：`?level=` 選版本（預設第一個）。→ 下面的 `Meta` 加 `level` 與 `sheet`（學生版 `WsSheet`，含它印的圖）。不在分享中、已刪除 404。記 `community_view` |
 | `GET /api/community/worksheets/{id}/images/{image_id}` | 預覽裡的一張圖（JPEG）；只有分享中、該位置目前的圖 |
 | `POST`／`DELETE /api/community/worksheets/{id}/save` | 收藏／取消收藏 → `{id, saved}`。不能收藏自己的（400）；不在分享中 404（取消收藏不受限）；重複無害 |

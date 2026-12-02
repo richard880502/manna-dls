@@ -10,12 +10,14 @@ use axum::extract::State;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sqlx::{Postgres, QueryBuilder};
 
 use crate::audit::log_usage;
 use crate::auth::{valid_track, AuthTeacher, Capability};
 use crate::db::escape_like;
 use crate::error::{ApiJson, ApiQuery, AppError, AppResult};
 use crate::retrieval::{self, CurriculumFilter, ANY};
+use crate::search;
 use crate::vocabulary;
 use crate::AppState;
 
@@ -263,6 +265,13 @@ struct BrowseItem {
     import_batch_id: Option<i64>,
     created_at: chrono::DateTime<chrono::Utc>,
     retired_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// The passage of `content` around the first search hit (selected only to build `match`).
+    #[serde(skip)]
+    content_snippet: Option<String>,
+    /// Why the item is in the results; only while a search is active.
+    #[serde(rename = "match", skip_serializing_if = "Option::is_none")]
+    #[sqlx(skip)]
+    matched: Option<search::Match>,
 }
 
 fn status_of(status: Option<String>) -> AppResult<Option<bool>> {
@@ -276,7 +285,49 @@ fn status_of(status: Option<String>) -> AppResult<Option<bool>> {
     }
 }
 
-/// Read-only list of knowledge items (every category), filtered and paged.
+/// The searched fields of a knowledge item (docs/SEARCH.md). Both codes are the `code` field.
+const ITEM_FIELDS: [search::Field<'static>; 5] = [
+    search::Field::text("code", "item_code", search::weight::CODE),
+    search::Field::text("code", "official_code", search::weight::CODE),
+    search::Field::text("title", "title", search::weight::TITLE),
+    search::Field::text("category", "category", search::weight::LABEL),
+    search::Field::text("text", "content", search::weight::BODY),
+];
+
+struct ItemFilter<'a> {
+    retired: Option<bool>,
+    category: Option<&'a str>,
+    track: Option<&'a str>,
+    kind: Option<&'a str>,
+}
+
+/// ` WHERE ...` of the browse list: the filters, then the search words.
+fn push_item_where<'a>(
+    qb: &mut QueryBuilder<'a, Postgres>,
+    f: &ItemFilter<'a>,
+    words: &search::Query,
+) {
+    qb.push(" WHERE (");
+    qb.push_bind(f.retired);
+    qb.push("::bool IS NULL OR (retired_at IS NOT NULL) = ");
+    qb.push_bind(f.retired);
+    for (value, column) in [
+        (f.category, "category"),
+        (f.track, "school_track"),
+        (f.kind, "item_kind"),
+    ] {
+        qb.push(") AND (");
+        qb.push_bind(value);
+        qb.push(format!("::text IS NULL OR {column} = "));
+        qb.push_bind(value);
+    }
+    qb.push(")");
+    words.push_filter(qb, &ITEM_FIELDS);
+}
+
+/// Read-only list of knowledge items (every category), filtered and paged. With search words
+/// every word must occur in the codes, title, category or text; the best matches come first,
+/// then the import order.
 pub async fn browse_items(
     State(state): State<AppState>,
     teacher: AuthTeacher,
@@ -284,41 +335,48 @@ pub async fn browse_items(
 ) -> AppResult<Json<Value>> {
     teacher.require(Capability::ManageKnowledge)?;
     let retired = status_of(q.status)?;
-    let pattern = some_text(q.q).map(|s| format!("%{}%", escape_like(&s)));
+    let words = search::Query::parse(q.q.as_deref().unwrap_or_default());
     let (category, track, kind) = (some_text(q.category), some_text(q.track), some_text(q.kind));
-    const WHERE: &str = "($1::bool IS NULL OR (retired_at IS NOT NULL) = $1)
-        AND ($2::text IS NULL OR item_code ILIKE $2 OR official_code ILIKE $2
-             OR title ILIKE $2 OR content ILIKE $2)
-        AND ($3::text IS NULL OR category = $3)
-        AND ($4::text IS NULL OR school_track = $4)
-        AND ($5::text IS NULL OR item_kind = $5)";
-    let total: i64 = sqlx::query_scalar(&format!(
-        "SELECT COUNT(*) FROM knowledge_items WHERE {WHERE}"
-    ))
-    .bind(retired)
-    .bind(&pattern)
-    .bind(&category)
-    .bind(&track)
-    .bind(&kind)
-    .fetch_one(&state.db)
-    .await?;
-    let items: Vec<BrowseItem> = sqlx::query_as(&format!(
+    let filter = ItemFilter {
+        retired,
+        category: category.as_deref(),
+        track: track.as_deref(),
+        kind: kind.as_deref(),
+    };
+    let mut count = QueryBuilder::<Postgres>::new("SELECT COUNT(*) FROM knowledge_items");
+    push_item_where(&mut count, &filter, &words);
+    let total: i64 = count.build_query_scalar().fetch_one(&state.db).await?;
+    let mut list = QueryBuilder::<Postgres>::new(
         "SELECT item_code, version, category, school_track, title, content, official_code,
                 item_kind, strand_name, stage, subject, advanced, recurring, source_doc,
                 source_version, source_page, source_sha256, import_batch_id, created_at,
-                retired_at
-           FROM knowledge_items WHERE {WHERE}
-          ORDER BY id LIMIT $6 OFFSET $7"
-    ))
-    .bind(retired)
-    .bind(&pattern)
-    .bind(&category)
-    .bind(&track)
-    .bind(&kind)
-    .bind(limit_of(q.limit))
-    .bind(q.offset.unwrap_or(0).max(0))
-    .fetch_all(&state.db)
-    .await?;
+                retired_at, ",
+    );
+    words.push_snippet(&mut list, &ITEM_FIELDS, "text");
+    list.push(" AS content_snippet FROM knowledge_items");
+    push_item_where(&mut list, &filter, &words);
+    list.push(" ORDER BY ");
+    if !words.is_empty() {
+        words.push_score(&mut list, &ITEM_FIELDS);
+        list.push(" DESC, ");
+    }
+    list.push("id LIMIT ");
+    list.push_bind(limit_of(q.limit));
+    list.push(" OFFSET ");
+    list.push_bind(q.offset.unwrap_or(0).max(0));
+    let mut items: Vec<BrowseItem> = list.build_query_as().fetch_all(&state.db).await?;
+    for item in &mut items {
+        let codes = format!("{} {}", item.item_code, item.official_code);
+        item.matched = words.explain(
+            &[
+                ("code", codes.as_str()),
+                ("title", item.title.as_str()),
+                ("category", item.category.as_str()),
+            ],
+            &[],
+            Some(("text", item.content_snippet.take())),
+        );
+    }
     Ok(Json(json!({ "total": total, "items": items })))
 }
 

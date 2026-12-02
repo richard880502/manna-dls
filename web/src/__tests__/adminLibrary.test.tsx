@@ -469,6 +469,31 @@ describe("全部上傳", () => {
 // ---------------------------------------------------------------- the admin list
 
 describe("the admin list", () => {
+  it("shows where a search matched: the title's words marked and the passage of the text", async () => {
+    signIn();
+    const api = mockApi({
+      ...libraryRoutes(manager, {
+        materials: () => [
+          materialRow({
+            match: { fields: ["title", "text"], snippet: "…第二段說明蜜蜂的工作，並附上試題範例…" },
+          }),
+        ],
+      }),
+    });
+    const user = userEvent.setup();
+    renderApp("/admin/library");
+    const list = within(await screen.findByRole("list", { name: "知識庫教材" }));
+    await user.type(screen.getByRole("searchbox", { name: "搜尋知識庫教材" }), "試題");
+    await waitFor(() =>
+      expect(new URL(api.callsTo("GET", LIB).at(-1)?.url ?? "", "http://x").searchParams.get("q")).toBe("試題"),
+    );
+    // The debounced request carried q, and the title shows the word marked.
+    await waitFor(() => expect(list.getByRole("heading").querySelector("mark")?.textContent).toBe("試題"));
+    const note = list.getByText("內文：").closest("p")!;
+    expect(note.textContent).toBe("內文：…第二段說明蜜蜂的工作，並附上試題範例…");
+    expect(note.querySelector("mark")?.textContent).toBe("試題");
+  });
+
   it("searches, edits title, category and tags, and deletes after confirming", async () => {
     signIn();
     let rows = [
@@ -499,10 +524,8 @@ describe("the admin list", () => {
     expect(list.getByText("試題")).toHaveClass("soft-tag");
 
     // Search and the category filter go to the server.
-    const search = within(screen.getByRole("search", { name: "搜尋知識庫教材" }));
-    await user.type(search.getByLabelText("標題、標籤或文字"), "試題");
-    await user.click(search.getByRole("button", { name: "搜尋" }));
-    await user.selectOptions(search.getByLabelText("類別"), "學測英文");
+    await user.type(screen.getByRole("searchbox", { name: "搜尋知識庫教材" }), "試題");
+    await user.selectOptions(screen.getByLabelText("類別"), "學測英文");
     await waitFor(() => {
       const last = api.callsTo("GET", LIB).at(-1);
       const query = new URL(last?.url ?? "", "http://x").searchParams;

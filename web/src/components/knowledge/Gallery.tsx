@@ -11,6 +11,8 @@ import { cardTitle, fileTypeLabel, materialCardMeta } from "../library/labels";
 import { Dialog } from "../Dialog";
 import { MaterialContent } from "../material/MaterialViewer";
 import { MetaList } from "../MetaList";
+import { Highlighted } from "../search/Highlighted";
+import { MatchNote } from "../search/MatchNote";
 
 /** Uploaded PDFs and images have a preview image (docs/API.md「知識庫：教材牆與預覽圖」). */
 export const hasThumbnail = (card: Pick<MaterialCardData, "file_type">) =>
@@ -56,7 +58,7 @@ interface Opened {
  * most (the button that opens the preview: the whole card is its target), category and meta on
  * one line, one row of tags.
  */
-function GalleryCard({ card, onOpen }: { card: MaterialCardData; onOpen: (opened: Opened) => void }) {
+function GalleryCard({ card, q, onOpen }: { card: MaterialCardData; q: string; onOpen: (opened: Opened) => void }) {
   const ids = useId();
   const wanted = hasThumbnail(card);
   const { ref, url, failed } = useThumbnail(card.id, wanted);
@@ -84,10 +86,13 @@ function GalleryCard({ card, onOpen }: { card: MaterialCardData; onOpen: (opened
               aria-haspopup="dialog"
               onClick={(e) => onOpen({ card, thumb: url, from: e.currentTarget })}
             >
-              <span className="kb-card-title-text clamp-2">{cardTitle(card)}</span>
+              <span className="kb-card-title-text clamp-2">
+                <Highlighted text={cardTitle(card)} q={q} />
+              </span>
             </button>
           </h3>
           <MetaList className="lib-card-meta" items={[card.category, ...materialCardMeta(card)]} />
+          <MatchNote match={card.match} q={q} />
           <div className="kb-card-tags">
             <TagList tags={card.tags} />
           </div>
@@ -154,7 +159,7 @@ export function KnowledgeGallery() {
           list: "知識庫教材",
         }}
         empty={<p className="empty-line">知識庫還沒有教材。按「上傳教材」放進第一份。</p>}
-        renderCard={(card) => <GalleryCard key={card.id} card={card} onOpen={setOpened} />}
+        renderCard={(card, q) => <GalleryCard key={card.id} card={card} q={q} onOpen={setOpened} />}
       />
       {opened && <PreviewDialog opened={opened} onClose={close} />}
     </>

@@ -1,3 +1,4 @@
+import type { SearchMatch } from "./common";
 import type { WsLevel } from "./worksheet";
 import type { WsSheet } from "./worksheetVersions";
 
@@ -15,6 +16,8 @@ export type CommunityShareName = "code" | "anonymous";
 /** 探索、我的收藏的一張卡片，以及預覽的標頭 */
 export interface CommunityMeta {
   id: number;
+  /** Only while a search is active. */
+  match?: SearchMatch | null;
   title: string;
   /** 作者的研究代號，或「一位老師」（作者選匿名時絕不是代號） */
   owner_name: string;
@@ -45,7 +48,7 @@ export interface CommunityPage {
   unavailable?: number;
 }
 
-export type CommunitySort = "newest" | "remixed" | "saved";
+export type CommunitySort = "newest" | "remixed" | "saved" | "relevance";
 
 export interface CommunityQuery {
   q?: string;

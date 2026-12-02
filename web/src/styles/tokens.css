@@ -44,6 +44,9 @@
   --color-manna-ink: #6b4a0c;
   --color-manna-mark: #a8841c; /* gold for a stripe that is the only cue Manna changed something (3.5:1 on white) */
 
+  /* ---------- colour: a found search word (a light highlighter, not the AI's gold) ---------- */
+  --color-mark: #fff0b3;
+
   /* ---------- colour: Bloom levels (one violet ramp, light to dark; 1-3 take dark ink, 4-6 white) ---------- */
   --color-bloom-1: #beaae5; /* 記憶 */
   --color-bloom-2: #aa90da; /* 理解 */
