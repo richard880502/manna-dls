@@ -19,7 +19,8 @@ export interface Page<T> {
 /**
  * Why a row is in a search's results (docs/SEARCH.md). Present only while the search text has
  * terms. `fields` names where a term occurred (title, category, tags, note, kind, material, code,
- * topic, summary, details, text…); `snippet` is the passage of the full text around the first hit
+ * topic, summary, details, text…; `similar` = no word matched but the text is close in meaning, and
+ * `snippet` is then its closest passage); `snippet` is the passage of the full text around the first hit
  * (「…」 where it is cut), or null.
  */
 export interface SearchMatch {

@@ -55,20 +55,30 @@ export interface EmbeddingStatus {
   /** 舊模型或其他維度的向量：檢索不使用，重建後取代 */
   other_model: number;
   running: boolean;
-  job: {
-    id: number;
-    trigger: "import" | "manual" | "startup";
-    model: string;
-    dims: number;
-    status: JobStatus;
-    total: number;
+  /** 平台教材的語意索引（只有平台教材會被索引，老師自己的教材不會） */
+  materials: {
+    platform_materials: number;
+    /** 有目前模型索引的平台教材 */
     embedded: number;
-    error: string | null;
-    created_at: string;
-    finished_at: string | null;
-  } | null;
+    chunks: number;
+    job: EmbeddingJob | null;
+  };
+  job: EmbeddingJob | null;
   /** 只有 rebuild 的回應有：false 表示已有一次建立在進行 */
   started?: boolean;
+}
+
+export interface EmbeddingJob {
+  id: number;
+  trigger: "import" | "manual" | "startup" | "edit";
+  model: string;
+  dims: number;
+  status: JobStatus;
+  total: number;
+  embedded: number;
+  error: string | null;
+  created_at: string;
+  finished_at: string | null;
 }
 
 export interface RetireDemoResult {

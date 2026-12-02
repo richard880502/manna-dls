@@ -39,6 +39,7 @@ use serde::Serialize;
 use sqlx::PgPool;
 
 use crate::embedding::{vector_literal, Embedder};
+use crate::search;
 use crate::text::is_cjk;
 
 const EN_STOPWORDS: &[&str] = &[
@@ -350,12 +351,7 @@ pub fn rank(query: &str, items: Vec<KbItem>, top_k: usize) -> Vec<Scored> {
 
 // ---------------------------------------------------------------- hybrid retrieval (Phase 2.4)
 
-/// Reciprocal-rank-fusion constant (the usual 60).
-pub const RRF_K: f64 = 60.0;
-/// Weights of the two rankings in [`fuse`]. Tuned in docs/RETRIEVAL_EVAL.md: other settings
-/// were within noise of these.
-pub const KEYWORD_WEIGHT: f64 = 1.0;
-pub const VECTOR_WEIGHT: f64 = 1.0;
+pub use crate::search::{KEYWORD_WEIGHT, RRF_K, VECTOR_WEIGHT};
 
 /// One fused candidate, as logged in `retrieval_logs.candidates`. Ranks start at 1.
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -368,56 +364,21 @@ pub struct Candidate {
     pub fused: f64,
 }
 
-/// Weighted reciprocal rank fusion of a keyword ranking and a vector ranking, both best first.
-///
-/// `fused = KEYWORD_WEIGHT · (score / best score) / (RRF_K + keyword rank)
-///        + VECTOR_WEIGHT / (RRF_K + vector rank)`
-///
-/// * Keyword ranks are competition ranks: items with the same keyword score share the rank of
-///   the first of them, so the item_code tie-break of [`rank`] carries no weight.
-/// * The keyword term is scaled by the item's score relative to the best keyword score: an
-///   item sharing one bigram with the query must not count like the item matching ten.
-/// * Ties in the fused score: higher similarity first, then item_code.
+/// Weighted reciprocal rank fusion of a keyword ranking and a vector ranking, both best first,
+/// keyed by item_code (the rules are those of [`search::fuse`]; ties in the fused score go to
+/// the higher similarity, then the smaller item_code).
 pub fn fuse(keyword: &[(String, usize)], vector: &[(String, f32)]) -> Vec<Candidate> {
-    let mut by_code: HashMap<&str, Candidate> = HashMap::new();
-    let blank = |code: &str| Candidate {
-        item_code: code.to_string(),
-        keyword_rank: None,
-        keyword_score: 0,
-        vector_rank: None,
-        similarity: None,
-        fused: 0.0,
-    };
-    let best = keyword.first().map_or(1, |(_, s)| (*s).max(1)) as f64;
-    let (mut rank, mut prev) = (0usize, None);
-    for (i, (code, score)) in keyword.iter().enumerate() {
-        if prev != Some(*score) {
-            rank = i + 1;
-            prev = Some(*score);
-        }
-        let c = by_code.entry(code).or_insert_with(|| blank(code));
-        c.keyword_rank = Some(rank);
-        c.keyword_score = *score;
-        c.fused += KEYWORD_WEIGHT * (*score as f64 / best) / (RRF_K + rank as f64);
-    }
-    for (i, (code, similarity)) in vector.iter().enumerate() {
-        let c = by_code.entry(code).or_insert_with(|| blank(code));
-        c.vector_rank = Some(i + 1);
-        c.similarity = Some(*similarity);
-        c.fused += VECTOR_WEIGHT / (RRF_K + (i + 1) as f64);
-    }
-    let mut out: Vec<Candidate> = by_code.into_values().collect();
-    out.sort_by(|a, b| {
-        b.fused
-            .total_cmp(&a.fused)
-            .then_with(|| {
-                b.similarity
-                    .unwrap_or(f32::MIN)
-                    .total_cmp(&a.similarity.unwrap_or(f32::MIN))
-            })
-            .then_with(|| a.item_code.cmp(&b.item_code))
-    });
-    out
+    search::fuse(keyword, vector)
+        .into_iter()
+        .map(|c| Candidate {
+            item_code: c.key,
+            keyword_rank: c.keyword_rank,
+            keyword_score: c.keyword_score,
+            vector_rank: c.vector_rank,
+            similarity: c.similarity,
+            fused: c.fused,
+        })
+        .collect()
 }
 
 /// Pure hybrid ranking of already-loaded items: keyword ranking over all of them, vector

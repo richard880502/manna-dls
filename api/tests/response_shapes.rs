@@ -104,6 +104,7 @@ async fn a_rebuild_reports_the_status_then_started() {
             "other_model",
             "running",
             "job",
+            "materials",
             "started",
         ]
     );

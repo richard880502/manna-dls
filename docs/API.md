@@ -1551,7 +1551,7 @@ interface WsGloss { word: string; pos: string; meaning_zh: string; definition_en
 
 - `knowledge_items.embedding`（`vector(1024)`，從未使用）**移除**。
 - `knowledge_embeddings`（新）：每個 `knowledge_items` 列（＝一個版本）一筆：`model`、`dims`、`content_hash`（嵌入文字與版本標記的 SHA-256）、`embedding`（`vector`，不固定維度）。檢索**只讀目前設定的 `model`＋`dims`** 的列；換模型時舊向量自動被忽略，重新建立後取代。768 維的列有 HNSW 索引（cosine）；目前的檢索在已過濾的候選內精確計算相似度（幾千條只要數毫秒，也不會因近似搜尋漏掉過濾後的條目）。
-- `embedding_jobs`（新）：每次建立索引一筆：`trigger`（`import` \| `manual` \| `startup`）、`model`、`dims`、`status`（`running` \| `done` \| `failed`）、`total`、`embedded`、`error`、`started_by`、時間。
+- `embedding_jobs`（新）：每次建立索引一筆：`target`（`knowledge` \| `materials`，預設 `knowledge`）、`trigger`（`import` \| `edit`＝平台教材變動 \| `manual` \| `startup`）、`model`、`dims`、`status`（`running` \| `done` \| `failed`）、`total`、`embedded`、`error`、`started_by`、時間。
 - `retrieval_logs` 新增：`method`（`keyword` \| `hybrid` \| `all`＝全部條目都給模型、沒有排序）、`embedding_model`、`fallback_reason`（有設定模型卻沒用上的原因：`empty_query`、`embedding_timeout`、`embedding_failed`、`no_vectors`、`vector_lookup_failed`）、`candidates`（回傳的條目依序：`{ item_code, keyword_rank, keyword_score, vector_rank, similarity, fused }`）。
 
 ## 建立索引
@@ -1560,6 +1560,13 @@ interface WsGloss { word: string; pos: string; meaning_zh: string; definition_en
 - **冪等**：一列的 `model`、`dims`、`content_hash` 都相符就不再嵌入。沒有變動的重複匯入不會開始建立。
 - **可續做**：每批 32 條，每批存一次；失敗的批次重試 2 次，仍失敗就停下並記在 `embedding_jobs.error`，已存的保留，下次從缺少的繼續。
 - 同時只有一個建立在跑；跑的期間又有匯入，結束時會再掃一次。停用（舊版本）條目的向量會被刪除。
+
+## 平台教材的語意索引
+
+平台教材（`scope = platform`、`purpose = material`、有文字）另外建立索引，供教材搜尋找出內容相近的教材（`docs/SEARCH.md`「語意搜尋」）。**老師自己的教材不建索引**，也不會送到嵌入服務。
+
+- `material_chunks`：每份教材切成約 600 字的段落（`start_char`、`char_len` 是字元位置），每段一個向量；`material_embedding_state`：每份教材的 `model`、`dims`、`content_hash`（版本標記、標題、類別、全文的 SHA-256）、`chunk_count`。刪除教材時一併刪除。沒有向量索引，精確掃描（約一千五百列）。
+- 觸發：啟動時、管理員新增或修改（標題、類別、標籤）平台教材之後、平台教材 OCR 完成之後、知識庫頁的「建立語意索引」（`rebuild`，`force` 同時重做教材）。和知識庫共用同一個「一次只跑一個」的背景工作，知識庫先、教材後；每份教材一個交易（刪舊段落、寫新段落、更新狀態），每批 32 段，失敗重試 2 次；連續 3 份失敗就停下，錯誤記在 `embedding_jobs`，下次從沒做完的繼續。
 
 ## 端點
 
@@ -1579,7 +1586,13 @@ interface EmbeddingStatus {
   embedded: number;              // 有目前模型向量的使用中條目
   other_model: number;           // 舊模型或其他維度的向量（檢索不用）
   running: boolean;
-  job: { id; trigger; model; dims; status; total; embedded; error: string | null; created_at; finished_at } | null;  // 最近一次
+  job: { id; trigger; model; dims; status; total; embedded; error: string | null; created_at; finished_at } | null;  // 最近一次（知識庫）
+  materials: {                   // 平台教材的語意索引
+    platform_materials: number;  // 有文字的平台教材（purpose = material）
+    embedded: number;            // 有目前模型索引的
+    chunks: number;              // 它們的段落數
+    job: { …同上，total／embedded 以教材份數計 } | null;  // 最近一次教材的建立
+  };
 }
 ```
 
@@ -2864,7 +2877,7 @@ type TemplateBrowse = BrowsePage<TemplateCard, { categories: Facet[]; tags: Face
 
 | Method | Path | 查詢參數 | 回應 |
 |---|---|---|---|
-| GET | `/api/browse/materials` | `area=reference\|mine`（預設 `reference`）、`q`、`category`、`tag`（可重複，全部都要符合）、`file_type`、`fits_lesson=true`、`sort=relevance\|new\|title`（有搜尋字時預設 `relevance`，否則 `new`）、`cursor`、`limit`（預設 24，最多 60） | `MaterialBrowse` |
+| GET | `/api/browse/materials` | `area=reference\|mine`（預設 `reference`）、`q`、`category`、`tag`（可重複，全部都要符合）、`file_type`、`fits_lesson=true`、`sort=relevance\|new\|title`（有搜尋字時預設 `relevance`，否則 `new`）、`cursor`、`limit`（預設 24，最多 60） | `MaterialBrowse`。`area=reference` 有搜尋字且語意索引可用時，還會找出**內容相近**的平台教材（規則見 `docs/SEARCH.md`「語意搜尋」）：它們也算在 `total` 與 facets 裡，`match` 是 `{ fields: ["similar"], snippet }`（`snippet` 是最相近的一段，約 110 字，超過加「…」）；`sort=relevance` 時關鍵字排名與向量排名融合，`new`、`title` 照指定排序。嵌入失敗、逾時或沒設定模型時只用關鍵字，不回錯誤。`area=mine` 不做語意搜尋 |
 | GET | `/api/browse/templates` | `area=platform\|mine`（預設 `platform`）、`q`、`category`、`tag`、`lang=英文\|中文\|中英並用`、`sort`（同上）、`cursor`、`limit` | `TemplateBrowse` |
 
 - 列：`reference` = 平台 + `material`；`mine` = 自己的個人 + `material`。`platform` = 平台範本中 `ready` 的；`mine` = 自己的範本（任何狀態）。
@@ -2896,10 +2909,10 @@ type TemplateBrowse = BrowsePage<TemplateCard, { categories: Facet[]; tags: Face
 
 | Method | Path | 請求 | 回應 |
 |---|---|---|---|
-| GET | `/api/admin/library` | `kind=materials\|templates`（預設 materials）、`q`、`category`，另可用瀏覽的 `tag`、`file_type`、`lang`、`sort`、`cursor`、`limit` | `MaterialBrowse` 或 `TemplateBrowse`，卡片多 `uploaded_by`、`size_bytes`（範本另有 `error`）。教材是所有平台教材（不含範例）；範本是所有平台範本（任何狀態） |
-| POST | `/api/admin/library` | multipart：`file`（或 `text`，可配 `title`）、`title?`、`category`（平台教材清單，必填）、`tags?`（逗號分隔，`,`、`，`、`、` 都可以）、`source_note?` | `MaterialCard`（含管理欄位）。平台教材，`purpose = material`；擷取和教師上傳相同 |
+| GET | `/api/admin/library` | `kind=materials\|templates`（預設 materials）、`q`、`category`，另可用瀏覽的 `tag`、`file_type`、`lang`、`sort`、`cursor`、`limit` | `MaterialBrowse` 或 `TemplateBrowse`，卡片多 `uploaded_by`、`size_bytes`（範本另有 `error`）。教材是所有平台教材（不含範例），搜尋同上（也找內容相近的教材）；範本是所有平台範本（任何狀態） |
+| POST | `/api/admin/library` | multipart：`file`（或 `text`，可配 `title`）、`title?`、`category`（平台教材清單，必填）、`tags?`（逗號分隔，`,`、`，`、`、` 都可以）、`source_note?` | `MaterialCard`（含管理欄位）。平台教材，`purpose = material`；擷取和教師上傳相同。回應之後在背景建立這份教材的語意索引 |
 | POST | `/api/admin/library/templates` | multipart：`file`（或 `text`）、`title?`、`category?`（範本清單；空的 = 讀完後建議）、`tags?` | 202 `TemplateCard`（`status: "extracting"`，回應在抽取開始之前讀出）。建立平台範例教材（`purpose = worksheet_sample`）與平台範本，抽版型和 `POST /api/worksheet-templates` 相同 |
-| PATCH | `/api/admin/library/:id` | `{ title?, category?, tags? }`（`tags` 是陣列或逗號分隔字串） | `MaterialCard`。分類依那份教材的用途檢查；標題不可空白 |
+| PATCH | `/api/admin/library/:id` | `{ title?, category?, tags? }`（`tags` 是陣列或逗號分隔字串） | `MaterialCard`。分類依那份教材的用途檢查；標題不可空白。標題或分類變了就在背景重建這份教材的語意索引 |
 | DELETE | `/api/admin/library/:id` | – | `{ deleted, annotations, lessons }`（同教師刪除，真的刪除）。用它做的版型繼續可用，`source_material` 變成 null |
 | PATCH | `/api/admin/library/templates/:id` | `{ title?, category?, tags? }` | `TemplateCard`。分類送 `""` 而版型已有內容時，立刻依內容建議 |
 | DELETE | `/api/admin/library/templates/:id` | – | `{ ok: true }`。真的刪除；它的平台範例教材（沒有其他版型在用時）與原檔一起刪 |

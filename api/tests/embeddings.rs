@@ -830,3 +830,419 @@ async fn sop_objectives_rank_curriculum_items_only_when_they_do_not_all_fit() {
     assert_eq!(items[0].item_code, "T-G-WRITE");
     assert_eq!(items.len(), 2);
 }
+
+// ---------------------------------------------------------------- platform materials
+
+const MATERIALS: &str = "/api/browse/materials";
+const QUERY: &str = "校園腳踏車 zzzqq";
+
+/// `POST /api/admin/library` with pasted text; the answer is the card's id.
+async fn upload_material(app: &common::TestApp, token: &str, title: &str, text: &str) -> i64 {
+    let (s, v) = app
+        .post_multipart(
+            "/api/admin/library",
+            Some(token),
+            &[
+                common::Part::Text("title", title),
+                common::Part::Text("category", "其他"),
+                common::Part::Text("text", text),
+            ],
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    v["id"].as_i64().unwrap()
+}
+
+/// Waits until `n` platform materials are indexed and no run is in progress.
+async fn materials_indexed(app: &common::TestApp, pi: &str, n: i64) -> Value {
+    indexing(app, pi, |v| {
+        v["materials"]["platform_materials"] == n
+            && v["materials"]["embedded"] == n
+            && !v["materials"]["job"].is_null()
+    })
+    .await
+}
+
+/// A unit vector whose cosine similarity with the unit vector `q` is `cosine`.
+fn at_similarity(q: &[f32], cosine: f32) -> Vec<f32> {
+    let mut u = vec![0f32; q.len()];
+    u[0] = 1.0;
+    let dot: f32 = q[0];
+    u.iter_mut().zip(q).for_each(|(x, qi)| *x -= dot * qi);
+    let norm = u.iter().map(|x| x * x).sum::<f32>().sqrt();
+    let sin = (1.0 - cosine * cosine).sqrt();
+    q.iter()
+        .zip(&u)
+        .map(|(qi, ui)| cosine * qi + sin * ui / norm)
+        .collect()
+}
+
+async fn set_chunk_vectors(app: &common::TestApp, material_id: i64, vector: &[f32]) {
+    let done =
+        sqlx::query("UPDATE material_chunks SET embedding = $2::vector WHERE material_id = $1")
+            .bind(material_id)
+            .bind(vector_literal(vector))
+            .execute(&app.db)
+            .await
+            .unwrap();
+    assert!(
+        done.rows_affected() > 0,
+        "material {material_id} has chunks"
+    );
+}
+
+fn result_ids(v: &Value) -> Vec<i64> {
+    v["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["id"].as_i64().unwrap())
+        .collect()
+}
+
+fn card(v: &Value, id: i64) -> &Value {
+    v["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == id)
+        .unwrap_or_else(|| panic!("material {id} is not in {v}"))
+}
+
+#[tokio::test]
+async fn platform_materials_are_embedded_in_chunks_and_kept_current() {
+    let app = test_app!(with_fake);
+    let pi = app.pi_token().await;
+    let teacher = app.teacher("T-001", "general").await;
+
+    // Three platform materials (one long, one with too little text for a passage) and one
+    // personal material, which is never embedded.
+    let long: String = (1..=20)
+        .map(|i| format!("第{i}段：") + &"這是一段測試用的長文，內容很多。".repeat(8))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let big = upload_material(&app, &pi, "長篇測試教材", &long).await;
+    let small = upload_material(
+        &app,
+        &pi,
+        "短篇測試教材",
+        "這是一段夠長的測試用文字，足以成為一個段落。",
+    )
+    .await;
+    let tiny = upload_material(&app, &pi, "極短測試教材", "太短了").await;
+    app.paste(&teacher, "我的筆記", &long).await;
+
+    let v = materials_indexed(&app, &pi, 3).await;
+    assert_eq!(v["materials"]["job"]["trigger"], "edit");
+    assert_eq!(v["materials"]["job"]["status"], "done");
+    // The knowledge base status does not see the materials' runs: its job covers the seeded
+    // knowledge items only.
+    assert_eq!(v["job"]["total"], v["active_items"], "{v}");
+    let expected = manna_api::material_embeddings::chunk_spans(&long).len() as i64;
+    assert!(expected > 3);
+    let count = |id: i64| {
+        let db = app.db.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(*) FROM material_chunks WHERE material_id = $1",
+            )
+            .bind(id)
+            .fetch_one(&db)
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(count(big).await, expected);
+    assert_eq!(count(small).await, 1);
+    assert_eq!(count(tiny).await, 0);
+    assert_eq!(v["materials"]["chunks"], expected + 1);
+    let personal: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM material_embedding_state s JOIN materials m ON m.id = s.material_id
+          WHERE m.scope = 'personal'",
+    )
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(personal, 0);
+    let (start, len): (i32, i32) = sqlx::query_as(
+        "SELECT start_char, char_len FROM material_chunks WHERE material_id = $1 AND seq = 1",
+    )
+    .bind(big)
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    let spans = manna_api::material_embeddings::chunk_spans(&long);
+    assert_eq!((start as usize, len as usize), spans[1]);
+
+    // Asking again rebuilds nothing.
+    let stamp = || async {
+        sqlx::query_scalar::<_, chrono::DateTime<chrono::Utc>>(
+            "SELECT MAX(embedded_at) FROM material_embedding_state",
+        )
+        .fetch_one(&app.db)
+        .await
+        .unwrap()
+    };
+    let first = stamp().await;
+    let (s, _) = app.post(REBUILD, Some(&pi), json!({})).await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    let v = indexing(&app, &pi, |v| v["materials"]["job"]["trigger"] == "manual").await;
+    assert_eq!(v["materials"]["job"]["total"], 0);
+    assert_eq!(stamp().await, first);
+
+    // Editing the title rebuilds exactly that material.
+    let before = v["materials"]["job"]["id"].as_i64().unwrap();
+    let (s, v) = app
+        .patch(
+            &format!("/api/admin/library/{small}"),
+            Some(&pi),
+            json!({ "title": "改過標題的教材" }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let v = indexing(&app, &pi, |v| {
+        v["materials"]["job"]["id"].as_i64().unwrap() > before
+    })
+    .await;
+    assert_eq!(
+        (
+            &v["materials"]["job"]["trigger"],
+            &v["materials"]["job"]["total"]
+        ),
+        (&json!("edit"), &json!(1))
+    );
+    assert!(stamp().await > first);
+
+    // force: all of them; deleting a material takes its chunks along.
+    let (s, _) = app.post(REBUILD, Some(&pi), json!({ "force": true })).await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    let v = indexing(&app, &pi, |v| {
+        v["materials"]["job"]["trigger"] == "manual" && v["materials"]["job"]["total"] == 3
+    })
+    .await;
+    assert_eq!(v["materials"]["job"]["embedded"], 3);
+    let (s, _) = app
+        .delete(&format!("/api/admin/library/{big}"), Some(&pi))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(count(big).await, 0);
+}
+
+#[tokio::test]
+async fn similar_materials_join_a_small_keyword_result_within_the_margin_and_say_so() {
+    let app = test_app!(with_fake);
+    let pi = app.pi_token().await;
+    let teacher = app.teacher("T-001", "general").await;
+    let dims = EmbeddingConfig::fake().dims;
+    let long_text = "停放規定說明".repeat(30);
+
+    let keyword = upload_material(
+        &app,
+        &pi,
+        "校園規則",
+        "zzzqq 校園腳踏車必須停放在指定的區域內。",
+    )
+    .await;
+    let best = upload_material(&app, &pi, "停車須知甲", &long_text).await;
+    let near = upload_material(
+        &app,
+        &pi,
+        "停車須知乙",
+        "另一份關於停放車輛的說明文字，內容不太一樣。",
+    )
+    .await;
+    let outside = upload_material(
+        &app,
+        &pi,
+        "停車須知丙",
+        "第三份關於停放車輛的說明文字，內容也不一樣。",
+    )
+    .await;
+    let far = upload_material(
+        &app,
+        &pi,
+        "完全無關",
+        "這是一份和停車完全無關的說明文字，講的是別的事情。",
+    )
+    .await;
+    materials_indexed(&app, &pi, 5).await;
+    let query = fake_embedding(QUERY, dims);
+    set_chunk_vectors(&app, best, &at_similarity(&query, 1.0)).await;
+    set_chunk_vectors(&app, near, &at_similarity(&query, 0.97)).await;
+    // 0.93 is more than the margin (0.05) below the best candidate, 1.0.
+    set_chunk_vectors(&app, outside, &at_similarity(&query, 0.93)).await;
+    set_chunk_vectors(&app, far, &at_similarity(&query, -0.5)).await;
+    set_chunk_vectors(&app, keyword, &at_similarity(&query, 0.90)).await;
+
+    let path = format!("{MATERIALS}?q={}", urlencode(QUERY));
+    let v = search_materials(&app, &teacher, &path).await;
+    // The keyword match leads (it also has a vector rank); the two near ones follow.
+    assert_eq!(result_ids(&v), [keyword, best, near]);
+    assert_eq!(v["total"], 3);
+    assert_eq!(v["facets"]["all"], 3);
+    assert_eq!(card(&v, best)["match"]["fields"], json!(["similar"]));
+    let snippet = card(&v, best)["match"]["snippet"].as_str().unwrap();
+    assert_eq!(snippet.chars().count(), 111);
+    assert!(snippet.ends_with('…') && snippet.starts_with("停放規定說明"));
+    assert_eq!(card(&v, near)["match"]["fields"], json!(["similar"]));
+    assert!(!card(&v, keyword)["match"]["fields"]
+        .to_string()
+        .contains("similar"));
+
+    // The admin list is the same search; other sorts keep the semantic hits in the set.
+    let admin = format!("/api/admin/library?q={}", urlencode(QUERY));
+    assert_eq!(
+        result_ids(&search_materials(&app, &pi, &admin).await),
+        [keyword, best, near]
+    );
+    let by_title = search_materials(&app, &teacher, &format!("{path}&sort=title")).await;
+    assert_eq!(by_title["total"], 3);
+    assert_eq!(by_title["items"].as_array().unwrap().len(), 3);
+
+    // Paging by relevance continues the fused order.
+    let first = search_materials(&app, &teacher, &format!("{path}&limit=2")).await;
+    assert_eq!(result_ids(&first), [keyword, best]);
+    let cursor = first["next_cursor"].as_str().unwrap();
+    let second = search_materials(&app, &teacher, &format!("{path}&limit=2&cursor={cursor}")).await;
+    assert_eq!(result_ids(&second), [near]);
+    assert!(second["next_cursor"].is_null());
+
+    // A filter applies to the semantic hits as well.
+    let none = search_materials(
+        &app,
+        &teacher,
+        &format!("{path}&category={}", urlencode("課綱")),
+    )
+    .await;
+    assert!(result_ids(&none).is_empty());
+
+    // Three keyword matches are enough: nothing joins by similarity any more.
+    for title in ["校園規則二", "校園規則三"] {
+        upload_material(
+            &app,
+            &pi,
+            title,
+            "zzzqq 校園腳踏車的另一份規則說明，寫得夠長一些。",
+        )
+        .await;
+    }
+    materials_indexed(&app, &pi, 7).await;
+    let v = search_materials(&app, &teacher, &path).await;
+    assert_eq!(v["total"], 3);
+    assert!(!result_ids(&v).contains(&best) && !result_ids(&v).contains(&near));
+    assert!(!v.to_string().contains("similar"), "{v}");
+
+    // A teacher's own materials are not searched by similarity.
+    let mine = app.paste_id(&teacher, "我的停車筆記", &long_text).await;
+    let v = search_materials(
+        &app,
+        &teacher,
+        &format!("{MATERIALS}?area=mine&q={}", urlencode(QUERY)),
+    )
+    .await;
+    assert!(!result_ids(&v).contains(&mine));
+    assert!(!v.to_string().contains("similar"), "{v}");
+}
+
+async fn search_materials(app: &common::TestApp, token: &str, path: &str) -> Value {
+    let (s, v) = app.get(path, Some(token)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    v
+}
+
+#[tokio::test]
+async fn material_search_is_keyword_only_without_embeddings() {
+    let app = test_app!();
+    let pi = app.pi_token().await;
+    let teacher = app.teacher("T-001", "general").await;
+    let keyword = upload_material(
+        &app,
+        &pi,
+        "校園規則",
+        "zzzqq 校園腳踏車必須停放在指定的區域內。",
+    )
+    .await;
+    upload_material(
+        &app,
+        &pi,
+        "停車須知",
+        "另一份關於停放車輛的說明文字，內容不太一樣。",
+    )
+    .await;
+    let path = format!("{MATERIALS}?q={}", urlencode(QUERY));
+    let v = search_materials(&app, &teacher, &path).await;
+    assert_eq!(result_ids(&v), [keyword]);
+    assert!(!v.to_string().contains("similar"));
+    let chunks: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM material_chunks")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(chunks, 0);
+}
+
+#[tokio::test]
+async fn a_query_that_cannot_be_embedded_searches_by_keyword_only() {
+    use axum::routing::post;
+    use axum::{Json, Router};
+
+    let failing = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = failing.clone();
+    let stub = Router::new().route(
+        "/v1/embeddings",
+        post(move |Json(body): Json<Value>| {
+            let flag = flag.clone();
+            async move {
+                if flag.load(Ordering::SeqCst) {
+                    return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({})));
+                }
+                let data: Vec<Value> = body["input"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .enumerate()
+                    .map(|(i, t)| {
+                        json!({ "index": i, "embedding": fake_embedding(t.as_str().unwrap(), 16) })
+                    })
+                    .collect();
+                (
+                    StatusCode::OK,
+                    Json(json!({ "model": "test-model", "data": data })),
+                )
+            }
+        }),
+    );
+    let (url, _server) = common::stub::serve(stub).await;
+    let app = test_app!(|c: &mut Config| {
+        c.embedding = http_provider(format!("{url}/v1"));
+    });
+    let pi = app.pi_token().await;
+    let teacher = app.teacher("T-001", "general").await;
+    let keyword = upload_material(
+        &app,
+        &pi,
+        "校園規則",
+        "zzzqq 校園腳踏車必須停放在指定的區域內。",
+    )
+    .await;
+    let similar = upload_material(
+        &app,
+        &pi,
+        "停車須知",
+        "另一份關於停放車輛的說明文字，內容不太一樣。",
+    )
+    .await;
+    materials_indexed(&app, &pi, 2).await;
+    set_chunk_vectors(&app, similar, &fake_embedding(QUERY, 16)).await;
+
+    let path = format!("{MATERIALS}?q={}", urlencode(QUERY));
+    let v = search_materials(&app, &teacher, &path).await;
+    assert_eq!(result_ids(&v), [keyword, similar]);
+
+    // The same terms typed another way (so the cached query vector is not used) while the
+    // provider fails: the keyword result, not an error.
+    failing.store(true, Ordering::SeqCst);
+    let path = format!("{MATERIALS}?q={}", urlencode("zzzqq 校園腳踏車"));
+    let v = search_materials(&app, &teacher, &path).await;
+    assert_eq!(result_ids(&v), [keyword]);
+    assert!(!v.to_string().contains("similar"));
+}
