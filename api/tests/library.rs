@@ -996,6 +996,7 @@ async fn browsing_filters_counts_facets_and_pages_with_a_cursor() {
     assert_eq!(first["page_count"], Value::Null);
     assert!(first.get("uploaded_by").is_none(), "admin fields stay out");
     assert!(first.get("size_bytes").is_none());
+    assert!(first.get("match").is_none(), "no search, no match");
 
     // Filters narrow the rows; the facets still count over area + search.
     let v = browse(
@@ -1041,6 +1042,10 @@ async fn browsing_filters_counts_facets_and_pages_with_a_cursor() {
     assert_eq!(ids(&v["items"]), [m113]);
     let v = browse(&app, &t, "/api/browse/materials?q=%E7%B5%B1%E6%B8%AC").await;
     assert_eq!(ids(&v["items"]), [tong], "統測 in the title");
+    assert_eq!(
+        v["items"][0]["match"]["fields"],
+        json!(["title", "category"])
+    );
 
     // Pages: a stable keyset cursor, newest first and by title.
     let mut seen = Vec::new();
@@ -1178,6 +1183,163 @@ async fn browsing_filters_counts_facets_and_pages_with_a_cursor() {
     assert_eq!(v["items"][0]["uploaded_by"], "KB-005");
     let (s, _) = app.get("/api/admin/library?kind=lessons", Some(&kb)).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn library_search_splits_terms_ranks_by_relevance_and_says_why_a_card_matched() {
+    let app = test_app!();
+    let kb = kb_manager(&app, "KB-006").await;
+    let t = app.teacher("T-LIB-SEARCH", "general").await;
+    let exam = id(&admin_text_ok(
+        &app,
+        &kb,
+        "115 學測英文_試題",
+        "學測英文",
+        "115, 試題",
+        "Read the passage and choose.",
+    )
+    .await);
+    let key = id(&admin_text_ok(
+        &app,
+        &kb,
+        "115 學測英文_答案",
+        "學測英文",
+        "115",
+        "Answers to the 試題 of this year.",
+    )
+    .await);
+    let mention = id(&admin_text_ok(
+        &app,
+        &kb,
+        "Reading practice",
+        "其他",
+        "",
+        "Please check the 答案 at the end of the unit.",
+    )
+    .await);
+    let curriculum =
+        id(&admin_text_ok(&app, &kb, "十二年國教 課程綱要", "課綱", "", "Overview.").await);
+    let ai = id(&admin_text_ok(&app, &kb, "AI literacy unit", "其他", "", "Short text.").await);
+    let daily = id(&admin_text_ok(
+        &app,
+        &kb,
+        "Journal",
+        "其他",
+        "",
+        "A daily railroad journal.",
+    )
+    .await);
+    let tpl = id(&admin_template(&app, &kb, "字彙學習單", "字彙", &worksheet_text("")).await);
+    app.wait_template(&kb, tpl).await;
+    let q = |path: &str, q: &str| {
+        format!(
+            "{path}{}{}",
+            if path.contains('?') { "&q=" } else { "?q=" },
+            enc(q)
+        )
+    };
+    let materials = "/api/browse/materials";
+
+    // Terms are split and may hit different fields: 115 in the title, 試題 in a tag or the text.
+    let v = browse(&app, &t, &q(materials, "115 試題")).await;
+    assert_eq!(ids(&v["items"]), [exam, key]);
+    assert_eq!(v["total"], 2);
+    assert_eq!(v["items"][0]["match"]["fields"], json!(["title", "tags"]));
+    assert_eq!(
+        v["items"][1]["match"]["fields"],
+        json!(["title", "tags", "text"])
+    );
+    let v = browse(&app, &t, &q(materials, "115、試題，答案")).await;
+    assert_eq!(ids(&v["items"]), [key], "every term must occur");
+
+    // The category is searched: 課綱 is no part of the title.
+    let v = browse(&app, &t, &q(materials, "課綱")).await;
+    assert_eq!(ids(&v["items"]), [curriculum]);
+    assert_eq!(v["items"][0]["match"]["fields"], json!(["category"]));
+    assert_eq!(v["items"][0]["match"]["snippet"], Value::Null);
+
+    // An English word stands alone: ai finds AI but not daily or railroad.
+    let v = browse(&app, &t, &q(materials, "ai")).await;
+    assert_eq!(ids(&v["items"]), [ai]);
+    assert!(!ids(&v["items"]).contains(&daily));
+
+    // Relevance is the default while searching: the title hit comes before the newer mention
+    // that has the word in its text only.
+    let v = browse(&app, &t, &q(materials, "答案")).await;
+    assert_eq!(ids(&v["items"]), [key, mention]);
+    assert_eq!(v["items"][0]["match"]["fields"], json!(["title"]));
+    assert_eq!(v["items"][1]["match"]["fields"], json!(["text"]));
+    assert_eq!(
+        v["items"][1]["match"]["snippet"],
+        "Please check the 答案 at the end of the unit."
+    );
+    let by_relevance = q(&format!("{materials}?sort=relevance"), "答案");
+    assert_eq!(
+        ids(&browse(&app, &t, &by_relevance).await["items"]),
+        [key, mention]
+    );
+    let newest = q(&format!("{materials}?sort=new"), "答案");
+    let v = browse(&app, &t, &newest).await;
+    assert_eq!(ids(&v["items"]), [mention, key], "an explicit sort wins");
+    // Without terms there is no relevance and no match, and the order stays newest first.
+    let v = browse(&app, &t, &format!("{materials}?sort=relevance&q=%20")).await;
+    assert_eq!(ids(&v["items"])[0], ai.max(daily));
+    assert!(v["items"][0].get("match").is_none());
+
+    // Paging by relevance carries an offset cursor that only relevance accepts.
+    let v = browse(&app, &t, &q(&format!("{materials}?limit=1"), "答案")).await;
+    assert_eq!(ids(&v["items"]), [key]);
+    let cursor = v["next_cursor"].as_str().unwrap().to_string();
+    assert_eq!(cursor, "r.1");
+    let v = browse(
+        &app,
+        &t,
+        &q(&format!("{materials}?limit=1&cursor={cursor}"), "答案"),
+    )
+    .await;
+    assert_eq!(ids(&v["items"]), [mention]);
+    assert_eq!(v["next_cursor"], Value::Null);
+    assert_eq!(v["total"], 2);
+    for bad in [
+        q(&format!("{materials}?sort=new&cursor={cursor}"), "答案"),
+        q(&format!("{materials}?cursor=n.1.1"), "答案"),
+        format!("{materials}?cursor={cursor}"),
+        q(&format!("{materials}?sort=best"), "答案"),
+        q(&format!("{materials}?sort=relevance&cursor=r.x"), "答案"),
+    ] {
+        let (s, v) = app.get(&bad, Some(&t)).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{bad}: {v}");
+    }
+
+    // Facets count over the area and the search.
+    let v = browse(&app, &t, &q(materials, "115")).await;
+    assert_eq!(keys(&v["facets"]["categories"]), kv(&[("學測英文", 2)]));
+
+    // Templates: the kind and the title are searched, there is no text snippet.
+    let templates = "/api/browse/templates";
+    let v = browse(&app, &t, &q(templates, "字彙 三民")).await;
+    assert_eq!(ids(&v["items"]), [tpl]);
+    assert_eq!(
+        v["items"][0]["match"],
+        json!({ "fields": ["title", "category", "material", "tags"], "snippet": null })
+    );
+    let v = browse(&app, &t, &q(templates, "課文深度")).await;
+    assert_eq!(v["items"][0]["match"]["fields"], json!(["kind"]));
+    let v = browse(&app, &t, &q(templates, "字彙 不存在")).await;
+    assert_eq!(v["total"], 0);
+    let v = browse(&app, &t, templates).await;
+    assert!(v["items"][0].get("match").is_none());
+
+    // The admin list shares the queries.
+    let v = browse(&app, &kb, &q("/api/admin/library?kind=materials", "課綱")).await;
+    assert_eq!(ids(&v["items"]), [curriculum]);
+    assert_eq!(v["items"][0]["match"]["fields"], json!(["category"]));
+    let v = browse(&app, &kb, &q("/api/admin/library?kind=templates", "字彙")).await;
+    assert_eq!(ids(&v["items"]), [tpl]);
+    assert_eq!(
+        v["items"][0]["match"]["fields"],
+        json!(["title", "category", "material"])
+    );
 }
 
 // ---------------------------------------------------------------- admin uploads, edits, deletes

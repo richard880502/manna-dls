@@ -1,6 +1,6 @@
 //! Browsing the library areas (docs/API.md「Phase 2.9」): the marketplace-style picker and pages.
-//! Material cards (教材參考, 我的教材) and template cards (平台範本, 我的範本), with a search,
-//! filters, facet counts and a keyset cursor. The admin lists use the same queries over all
+//! Material cards (教材參考, 我的教材) and template cards (平台範本, 我的範本), with a search
+//! (the shared core of docs/SEARCH.md), filters, facet counts and a cursor. The admin lists use the same queries over all
 //! platform rows and add who uploaded each and its size.
 //!
 //! Facets are counted over the rows that match the area and the search only (not the other
@@ -15,13 +15,12 @@ use super::catalog::{
     OWNER_PLATFORM_TEMPLATE, REFERENCE_CATEGORIES, SAMPLE_CATEGORIES, SCOPE_PLATFORM,
 };
 use crate::error::{AppError, AppResult};
+use crate::search::{self, weight, Field, Query};
 use crate::sop::word_count;
 use crate::worksheet::template::WsTemplate;
 
 pub const DEFAULT_LIMIT: i64 = 24;
 pub const MAX_LIMIT: i64 = 60;
-/// A longer search is cut here.
-pub const MAX_QUERY_CHARS: usize = 200;
 /// At most this many tags are counted in the facets (the most used first).
 pub const MAX_TAG_FACETS: i64 = 40;
 /// How many section titles a template card shows.
@@ -57,10 +56,8 @@ impl Params {
         out
     }
 
-    fn search(&self) -> String {
-        self.get("q")
-            .map(|q| q.chars().take(MAX_QUERY_CHARS).collect::<String>())
-            .unwrap_or_default()
+    fn search(&self) -> Query {
+        Query::parse(self.get("q").unwrap_or_default())
     }
 
     fn tags(&self) -> Vec<String> {
@@ -77,11 +74,17 @@ impl Params {
         }
     }
 
-    fn sort(&self) -> AppResult<Sort> {
+    /// A search with terms defaults to relevance, a plain list to newest first; relevance
+    /// without terms has nothing to rank by and orders like `new`.
+    fn sort(&self, q: &Query) -> AppResult<Sort> {
+        let searching = !q.is_empty();
         match self.get("sort") {
+            None if searching => Ok(Sort::Relevance),
             None | Some("new") => Ok(Sort::New),
             Some("title") => Ok(Sort::Title),
-            Some(_) => Err(AppError::bad_request("sort 需為 new 或 title。")),
+            Some("relevance") if searching => Ok(Sort::Relevance),
+            Some("relevance") => Ok(Sort::New),
+            Some(_) => Err(AppError::bad_request("sort 需為 relevance、new 或 title。")),
         }
     }
 
@@ -109,6 +112,8 @@ pub enum Sort {
     New,
     /// By title (`title, id` ascending).
     Title,
+    /// Best match first (score, then newest); only while the search has terms.
+    Relevance,
 }
 
 /// Where the next page starts: after the last row of this one.
@@ -116,6 +121,9 @@ pub enum Sort {
 pub enum Cursor {
     New(DateTime<Utc>, i64),
     Title(String, i64),
+    /// Rows to skip: a relevance order has no stable key to continue after, and the lists
+    /// are small enough for an offset.
+    Relevance(i64),
 }
 
 impl Cursor {
@@ -124,10 +132,17 @@ impl Cursor {
         match self {
             Self::New(at, id) => format!("n.{}.{id}", at.timestamp_micros()),
             Self::Title(title, id) => format!("t.{}.{id}", hex::encode(title.as_bytes())),
+            Self::Relevance(skip) => format!("r.{skip}"),
         }
     }
 
     pub fn parse(raw: &str, sort: Sort) -> Option<Self> {
+        if let Some(skip) = raw.strip_prefix("r.") {
+            return match sort {
+                Sort::Relevance => skip.parse().ok().filter(|n| *n >= 0).map(Self::Relevance),
+                _ => None,
+            };
+        }
         let mut parts = raw.splitn(3, '.');
         let (tag, key, id) = (parts.next()?, parts.next()?, parts.next()?);
         let id: i64 = id.parse().ok()?;
@@ -178,6 +193,9 @@ pub struct MaterialCard {
     /// Admin lists only: bytes of the stored file (the text's bytes for pasted text).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub size_bytes: Option<i64>,
+    /// Why the card is in a search (docs/SEARCH.md); only while the search has terms.
+    #[serde(rename = "match", skip_serializing_if = "Option::is_none")]
+    pub matched: Option<search::Match>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -204,11 +222,24 @@ struct MaterialCardRow {
     ocr_done_pages: i32,
     ocr_total_pages: i32,
     ocr_error: Option<String>,
+    source_note: String,
+    /// The passage of the full text around the first hit (NULL without a search).
+    snippet: Option<String>,
 }
 
 impl MaterialCardRow {
-    fn card(self, admin: bool) -> MaterialCard {
+    fn card(self, admin: bool, q: &Query) -> MaterialCard {
+        let matched = q.explain(
+            &[
+                ("title", &self.title),
+                ("category", &self.category),
+                ("note", &self.source_note),
+            ],
+            &[("tags", &self.tags)],
+            Some(("text", self.snippet)),
+        );
         MaterialCard {
+            matched,
             file_type: catalog::file_type(&self.kind, self.ext.as_deref()),
             owner_label: if self.scope == SCOPE_PLATFORM {
                 OWNER_PLATFORM_MATERIAL
@@ -245,21 +276,25 @@ impl MaterialCardRow {
         }
     }
 
-    fn cursor(&self, sort: Sort) -> Cursor {
+    /// `skipped` is the offset the next relevance page starts at.
+    fn cursor(&self, sort: Sort, skipped: i64) -> Cursor {
         match sort {
             Sort::New => Cursor::New(self.created_at, self.id),
             Sort::Title => Cursor::Title(self.title.clone(), self.id),
+            Sort::Relevance => Cursor::Relevance(skipped),
         }
     }
 }
 
-const MATERIAL_SELECT: &str = "SELECT m.id, m.title, m.scope, m.category, m.tags, m.kind, m.ext,
+const MATERIAL_COLUMNS: &str = "SELECT m.id, m.title, m.scope, m.category, m.tags, m.kind, m.ext,
        m.page_count, jsonb_array_length(m.paragraphs) AS paragraph_count,
        CASE WHEN m.word_count IS NULL OR m.looks_like_worksheet IS NULL THEN m.text
             ELSE left(m.text, 4000) END AS text,
        m.word_count, m.text_status, m.looks_like_worksheet, m.created_at, m.size_bytes, u.research_id AS uploaded_by,
-       m.text_source, m.ocr_status, m.ocr_done_pages, m.ocr_total_pages, m.ocr_error
-  FROM materials m JOIN teachers u ON u.id = m.teacher_id";
+       m.text_source, m.ocr_status, m.ocr_done_pages, m.ocr_total_pages, m.ocr_error,
+       COALESCE(m.source_note, '') AS source_note";
+
+const MATERIAL_FROM: &str = " FROM materials m JOIN teachers u ON u.id = m.teacher_id";
 
 /// The original file of a template (its sample material), on a template card.
 #[derive(Debug, Clone, Serialize)]
@@ -299,6 +334,9 @@ pub struct TemplateCard {
     /// Admin lists only: why the extraction failed (null otherwise).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<Option<String>>,
+    /// Why the card is in a search (docs/SEARCH.md); only while the search has terms.
+    #[serde(rename = "match", skip_serializing_if = "Option::is_none")]
+    pub matched: Option<search::Match>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -323,8 +361,25 @@ struct TemplateCardRow {
 }
 
 impl TemplateCardRow {
-    fn card(self, admin: bool) -> TemplateCard {
+    fn card(self, admin: bool, q: &Query) -> TemplateCard {
         let content: Option<WsTemplate> = self.content.and_then(|c| serde_json::from_value(c).ok());
+        let worksheet_kind = content
+            .as_ref()
+            .map(|c| c.worksheet_kind.clone())
+            .unwrap_or_default();
+        let matched = q.explain(
+            &[
+                ("title", &self.title),
+                ("category", &self.category),
+                ("kind", &worksheet_kind),
+                (
+                    "material",
+                    self.material_title.as_deref().unwrap_or_default(),
+                ),
+            ],
+            &[("tags", &self.tags)],
+            None,
+        );
         let source_material = match (self.material_id, self.material_title) {
             (Some(id), Some(title)) => Some(CardSource {
                 id,
@@ -343,10 +398,8 @@ impl TemplateCardRow {
             } else {
                 OWNER_ME
             },
-            worksheet_kind: content
-                .as_ref()
-                .map(|c| c.worksheet_kind.clone())
-                .unwrap_or_default(),
+            worksheet_kind,
+            matched,
             instruction_language: content
                 .as_ref()
                 .map(|c| c.instruction_language.clone())
@@ -376,10 +429,12 @@ impl TemplateCardRow {
         }
     }
 
-    fn cursor(&self, sort: Sort) -> Cursor {
+    /// `skipped` is the offset the next relevance page starts at.
+    fn cursor(&self, sort: Sort, skipped: i64) -> Cursor {
         match sort {
             Sort::New => Cursor::New(self.created_at, self.id),
             Sort::Title => Cursor::Title(self.title.clone(), self.id),
+            Sort::Relevance => Cursor::Relevance(skipped),
         }
     }
 }
@@ -398,12 +453,13 @@ const TEMPLATE_COLUMNS: &str = "SELECT t.id, t.title, t.scope, t.status, t.error
 
 /// One material's card (for the admin's create and edit answers).
 pub async fn material_card(db: &PgPool, id: i64, admin: bool) -> AppResult<MaterialCard> {
-    let row: Option<MaterialCardRow> =
-        sqlx::query_as(&format!("{MATERIAL_SELECT} WHERE m.id = $1"))
-            .bind(id)
-            .fetch_optional(db)
-            .await?;
-    row.map(|r| r.card(admin))
+    let row: Option<MaterialCardRow> = sqlx::query_as(&format!(
+        "{MATERIAL_COLUMNS}, NULL::text AS snippet{MATERIAL_FROM} WHERE m.id = $1"
+    ))
+    .bind(id)
+    .fetch_optional(db)
+    .await?;
+    row.map(|r| r.card(admin, &Query::default()))
         .ok_or_else(|| AppError::not_found("找不到這份教材。"))
 }
 
@@ -415,7 +471,7 @@ pub async fn template_card(db: &PgPool, id: i64, admin: bool) -> AppResult<Templ
     .bind(id)
     .fetch_optional(db)
     .await?;
-    row.map(|r| r.card(admin))
+    row.map(|r| r.card(admin, &Query::default()))
         .ok_or_else(|| AppError::not_found("找不到這個版型。"))
 }
 
@@ -515,18 +571,48 @@ fn push_keyset(qb: &mut QueryBuilder<'_, Postgres>, a: &str, cursor: &Option<Cur
             qb.push_bind(*id);
             qb.push(")");
         }
-        None => {}
+        // A relevance page is cut by an offset, see `push_order`.
+        Some(Cursor::Relevance(_)) | None => {}
     }
 }
 
-/// `ORDER BY` for `sort` and a `LIMIT` of one row more than the page (to see a next page).
-fn push_order(qb: &mut QueryBuilder<'_, Postgres>, a: &str, sort: Sort, limit: i64) {
-    qb.push(match sort {
-        Sort::New => format!(" ORDER BY {a}.created_at DESC, {a}.id DESC"),
-        Sort::Title => format!(" ORDER BY {a}.title ASC, {a}.id ASC"),
-    });
+/// The rows a relevance cursor skips (0 for any other cursor).
+fn skipped(cursor: &Option<Cursor>) -> i64 {
+    match cursor {
+        Some(Cursor::Relevance(n)) => *n,
+        _ => 0,
+    }
+}
+
+/// `ORDER BY` for `sort` (`score` pushes the relevance expression), a `LIMIT` of one row more
+/// than the page (to see a next page) and the offset of a relevance cursor.
+fn push_order(
+    qb: &mut QueryBuilder<'_, Postgres>,
+    a: &str,
+    sort: Sort,
+    limit: i64,
+    cursor: &Option<Cursor>,
+    score: impl FnOnce(&mut QueryBuilder<'_, Postgres>),
+) {
+    match sort {
+        Sort::New => {
+            qb.push(format!(" ORDER BY {a}.created_at DESC, {a}.id DESC"));
+        }
+        Sort::Title => {
+            qb.push(format!(" ORDER BY {a}.title ASC, {a}.id ASC"));
+        }
+        Sort::Relevance => {
+            qb.push(" ORDER BY ");
+            score(qb);
+            qb.push(format!(" DESC, {a}.created_at DESC, {a}.id DESC"));
+        }
+    }
     qb.push(" LIMIT ");
     qb.push_bind(limit + 1);
+    if sort == Sort::Relevance {
+        qb.push(" OFFSET ");
+        qb.push_bind(skipped(cursor));
+    }
 }
 
 /// Cuts the extra row off and encodes the cursor of the last row kept.
@@ -542,25 +628,6 @@ fn split_page<R>(
     } else {
         (rows, None)
     }
-}
-
-/// ` AND (` a case-insensitive match of `q` in any of the `exprs`, or in a tag of alias `a`.
-fn push_search(qb: &mut QueryBuilder<'_, Postgres>, a: &str, q: &str, exprs: &[&str]) {
-    let q = q.to_lowercase();
-    qb.push(" AND (");
-    for (i, expr) in exprs.iter().enumerate() {
-        if i > 0 {
-            qb.push(" OR ");
-        }
-        qb.push(format!("strpos(lower({expr}), "));
-        qb.push_bind(q.clone());
-        qb.push(") > 0");
-    }
-    qb.push(format!(
-        " OR EXISTS (SELECT 1 FROM unnest({a}.tags) AS tg WHERE strpos(lower(tg), "
-    ));
-    qb.push_bind(q);
-    qb.push(") > 0))");
 }
 
 /// The total, the 「全部」 count and the three facets of a list.
@@ -638,7 +705,7 @@ pub enum MaterialArea {
 #[derive(Debug, Clone)]
 pub struct MaterialQuery {
     pub area: MaterialArea,
-    pub q: String,
+    pub q: Query,
     pub category: Option<String>,
     pub tags: Vec<String>,
     pub file_type: Option<String>,
@@ -648,10 +715,21 @@ pub struct MaterialQuery {
     pub limit: i64,
 }
 
+/// What a material search looks in. A category or a tag says what the file is, so it weighs
+/// more than the note and the text.
+const MATERIAL_FIELDS: [Field<'static>; 5] = [
+    Field::text("title", "m.title", weight::TITLE),
+    Field::text("category", "m.category", weight::LABEL),
+    Field::tags("tags", "m.tags", weight::LABEL),
+    Field::text("note", "COALESCE(m.source_note, '')", weight::SUMMARY),
+    Field::text("text", "m.text", weight::BODY),
+];
+
 impl MaterialQuery {
     /// `GET /api/browse/materials`: `area=reference|mine` (default `reference`), `q`, `category`,
-    /// `tag` (repeatable; all must match), `file_type`, `fits_lesson=true`, `sort=new|title`,
-    /// `cursor`, `limit` (24; at most 60).
+    /// `tag` (repeatable; all must match), `file_type`, `fits_lesson=true`,
+    /// `sort=relevance|new|title` (relevance while `q` has terms, else new), `cursor`,
+    /// `limit` (24; at most 60).
     pub fn teacher(params: &Params, teacher_id: i64) -> AppResult<Self> {
         let area = match params.get("area") {
             None | Some("reference") => MaterialArea::Reference,
@@ -676,10 +754,11 @@ impl MaterialQuery {
                 )));
             }
         }
-        let sort = params.sort()?;
+        let q = params.search();
+        let sort = params.sort(&q)?;
         Ok(Self {
             area,
-            q: params.search(),
+            q,
             category: params.get("category").map(str::to_string),
             tags: params.tags(),
             file_type,
@@ -702,9 +781,7 @@ impl MaterialQuery {
                 qb.push_bind(teacher_id);
             }
         }
-        if !self.q.is_empty() {
-            push_search(qb, "m", &self.q, &["m.title", "m.source_note", "m.text"]);
-        }
+        self.q.push_filter(qb, &MATERIAL_FIELDS);
     }
 
     /// The other filters.
@@ -736,11 +813,17 @@ pub async fn materials(
     query: &MaterialQuery,
 ) -> AppResult<Page<MaterialCard, MaterialFacets>> {
     let admin = query.area == MaterialArea::Admin;
-    let mut qb = QueryBuilder::new(MATERIAL_SELECT);
+    let mut qb = QueryBuilder::new(MATERIAL_COLUMNS);
+    qb.push(", ");
+    query.q.push_snippet(&mut qb, "m.text");
+    qb.push(" AS snippet");
+    qb.push(MATERIAL_FROM);
     query.push_base(&mut qb);
     query.push_filters(&mut qb);
     push_keyset(&mut qb, "m", &query.cursor);
-    push_order(&mut qb, "m", query.sort, query.limit);
+    push_order(&mut qb, "m", query.sort, query.limit, &query.cursor, |qb| {
+        query.q.push_score(qb, &MATERIAL_FIELDS)
+    });
     let (rows, counts) = tokio::try_join!(
         async { qb.build_query_as::<MaterialCardRow>().fetch_all(db).await },
         facets(
@@ -752,7 +835,8 @@ pub async fn materials(
             |qb| query.push_filters(qb),
         ),
     )?;
-    let (rows, next_cursor) = split_page(rows, query.limit, |r| r.cursor(query.sort));
+    let next_skip = skipped(&query.cursor) + query.limit;
+    let (rows, next_cursor) = split_page(rows, query.limit, |r| r.cursor(query.sort, next_skip));
     let Counts {
         total,
         all,
@@ -762,7 +846,7 @@ pub async fn materials(
     } = counts;
 
     Ok(Page {
-        items: rows.into_iter().map(|r| r.card(admin)).collect(),
+        items: rows.into_iter().map(|r| r.card(admin, &query.q)).collect(),
         next_cursor,
         facets: MaterialFacets {
             all,
@@ -789,7 +873,7 @@ pub enum TemplateArea {
 #[derive(Debug, Clone)]
 pub struct TemplateQuery {
     pub area: TemplateArea,
-    pub q: String,
+    pub q: Query,
     pub category: Option<String>,
     pub tags: Vec<String>,
     pub lang: Option<String>,
@@ -798,9 +882,23 @@ pub struct TemplateQuery {
     pub limit: i64,
 }
 
+/// What a template search looks in (no full text): the title first, then what it is filed
+/// under, then the file it was made from.
+const TEMPLATE_FIELDS: [Field<'static>; 5] = [
+    Field::text("title", "t.title", weight::TITLE),
+    Field::text("category", "t.category", weight::LABEL),
+    Field::tags("tags", "t.tags", weight::LABEL),
+    Field::text(
+        "kind",
+        "COALESCE(v.content ->> 'worksheet_kind', '')",
+        weight::LABEL,
+    ),
+    Field::text("material", "COALESCE(m.title, '')", weight::SUMMARY),
+];
+
 impl TemplateQuery {
     /// `GET /api/browse/templates`: `area=platform|mine` (default `platform`), `q`, `category`,
-    /// `tag` (repeatable), `lang=英文|中文|中英並用`, `sort=new|title`, `cursor`, `limit`.
+    /// `tag` (repeatable), `lang=英文|中文|中英並用`, `sort=relevance|new|title`, `cursor`, `limit`.
     pub fn teacher(params: &Params, teacher_id: i64) -> AppResult<Self> {
         let area = match params.get("area") {
             None | Some("platform") => TemplateArea::Platform,
@@ -824,10 +922,11 @@ impl TemplateQuery {
                 )));
             }
         }
-        let sort = params.sort()?;
+        let q = params.search();
+        let sort = params.sort(&q)?;
         Ok(Self {
             area,
-            q: params.search(),
+            q,
             category: params.get("category").map(str::to_string),
             tags: params.tags(),
             lang,
@@ -851,19 +950,7 @@ impl TemplateQuery {
                 qb.push_bind(teacher_id);
             }
         }
-        if !self.q.is_empty() {
-            push_search(
-                qb,
-                "t",
-                &self.q,
-                &[
-                    "t.title",
-                    "t.category",
-                    "COALESCE(v.content ->> 'worksheet_kind', '')",
-                    "COALESCE(m.title, '')",
-                ],
-            );
-        }
+        self.q.push_filter(qb, &TEMPLATE_FIELDS);
     }
 
     fn push_filters(&self, qb: &mut QueryBuilder<'_, Postgres>) {
@@ -892,7 +979,9 @@ pub async fn templates(
     query.push_base(&mut qb);
     query.push_filters(&mut qb);
     push_keyset(&mut qb, "t", &query.cursor);
-    push_order(&mut qb, "t", query.sort, query.limit);
+    push_order(&mut qb, "t", query.sort, query.limit, &query.cursor, |qb| {
+        query.q.push_score(qb, &TEMPLATE_FIELDS)
+    });
     let (rows, counts) = tokio::try_join!(
         async { qb.build_query_as::<TemplateCardRow>().fetch_all(db).await },
         facets(
@@ -904,7 +993,8 @@ pub async fn templates(
             |qb| query.push_filters(qb),
         ),
     )?;
-    let (rows, next_cursor) = split_page(rows, query.limit, |r| r.cursor(query.sort));
+    let next_skip = skipped(&query.cursor) + query.limit;
+    let (rows, next_cursor) = split_page(rows, query.limit, |r| r.cursor(query.sort, next_skip));
     let Counts {
         total,
         all,
@@ -914,7 +1004,7 @@ pub async fn templates(
     } = counts;
 
     Ok(Page {
-        items: rows.into_iter().map(|r| r.card(admin)).collect(),
+        items: rows.into_iter().map(|r| r.card(admin, &query.q)).collect(),
         next_cursor,
         facets: TemplateFacets {
             all,
@@ -945,6 +1035,13 @@ mod tests {
         let c = Cursor::New(at, 42);
         assert_eq!(Cursor::parse(&c.encode(), Sort::New), Some(c.clone()));
         assert_eq!(Cursor::parse(&c.encode(), Sort::Title), None);
+        let r = Cursor::Relevance(48);
+        assert_eq!(r.encode(), "r.48");
+        assert_eq!(Cursor::parse("r.48", Sort::Relevance), Some(r));
+        assert_eq!(Cursor::parse("r.48", Sort::New), None);
+        assert_eq!(Cursor::parse(&c.encode(), Sort::Relevance), None);
+        assert_eq!(Cursor::parse("r.-1", Sort::Relevance), None);
+        assert_eq!(Cursor::parse("r.x", Sort::Relevance), None);
         let t = Cursor::Title("學測 114. 英文".into(), 7);
         assert_eq!(Cursor::parse(&t.encode(), Sort::Title), Some(t));
         for junk in ["", "n", "n.1", "n.x.1", "t.zz.1", "x.1.1", "n.1.y"] {
@@ -970,7 +1067,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(q.area, MaterialArea::Mine(9));
-        assert_eq!(q.q, "trust");
+        assert_eq!(q.q, Query::parse("trust"));
+        assert_eq!(q.sort, Sort::Relevance);
         assert_eq!(q.tags, ["114", "試題"]);
         assert_eq!(q.limit, MAX_LIMIT);
         assert!(q.fits_lesson);
@@ -979,6 +1077,12 @@ mod tests {
             (d.area, d.limit, d.sort, d.fits_lesson),
             (MaterialArea::Reference, DEFAULT_LIMIT, Sort::New, false)
         );
+        let sorted =
+            |pairs: &[(&str, &str)]| MaterialQuery::teacher(&params(pairs), 9).unwrap().sort;
+        assert_eq!(sorted(&[("q", "a"), ("sort", "new")]), Sort::New);
+        assert_eq!(sorted(&[("q", "a"), ("sort", "title")]), Sort::Title);
+        assert_eq!(sorted(&[("sort", "relevance")]), Sort::New);
+        assert_eq!(sorted(&[("q", "、"), ("sort", "relevance")]), Sort::New);
         for bad in [
             ("area", "all"),
             ("file_type", "doc"),

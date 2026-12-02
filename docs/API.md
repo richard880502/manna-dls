@@ -2841,6 +2841,7 @@ interface MaterialCard {
   owner_label: "Manna 知識庫" | "我";
   uploaded_by?: string;       // 只有管理清單：上傳者的研究編號
   size_bytes?: number;        // 只有管理清單
+  match?: { fields: string[]; snippet: string | null };  // 只在搜尋有詞時
 }
 interface TemplateCard {
   id: number; title: string; scope: "personal" | "platform"; status: "extracting" | "ready" | "failed";
@@ -2850,6 +2851,7 @@ interface TemplateCard {
   source_material: { id: number; title: string; file_type: string; page_count: number | null } | null;
   updated_at: string; owner_label: "Manna 範本" | "我";
   uploaded_by?: string; size_bytes?: number;               // 只有管理清單（size_bytes 是範例原檔的大小）
+  match?: { fields: string[]; snippet: string | null };   // 只在搜尋有詞時
   error?: string | null;                                   // 只有管理清單：讀取失敗的原因
 }
 interface Facet { key: string; count: number }
@@ -2862,16 +2864,21 @@ type TemplateBrowse = BrowsePage<TemplateCard, { categories: Facet[]; tags: Face
 
 | Method | Path | 查詢參數 | 回應 |
 |---|---|---|---|
-| GET | `/api/browse/materials` | `area=reference\|mine`（預設 `reference`）、`q`、`category`、`tag`（可重複，全部都要符合）、`file_type`、`fits_lesson=true`、`sort=new\|title`（預設 `new`）、`cursor`、`limit`（預設 24，最多 60） | `MaterialBrowse` |
-| GET | `/api/browse/templates` | `area=platform\|mine`（預設 `platform`）、`q`、`category`、`tag`、`lang=英文\|中文\|中英並用`、`sort`、`cursor`、`limit` | `TemplateBrowse` |
+| GET | `/api/browse/materials` | `area=reference\|mine`（預設 `reference`）、`q`、`category`、`tag`（可重複，全部都要符合）、`file_type`、`fits_lesson=true`、`sort=relevance\|new\|title`（有搜尋字時預設 `relevance`，否則 `new`）、`cursor`、`limit`（預設 24，最多 60） | `MaterialBrowse` |
+| GET | `/api/browse/templates` | `area=platform\|mine`（預設 `platform`）、`q`、`category`、`tag`、`lang=英文\|中文\|中英並用`、`sort`（同上）、`cursor`、`limit` | `TemplateBrowse` |
 
 - 列：`reference` = 平台 + `material`；`mine` = 自己的個人 + `material`。`platform` = 平台範本中 `ready` 的；`mine` = 自己的範本（任何狀態）。
 - `fits_lesson=true`：有文字（`text_status = ready`）且至少 1 段。段數不設上限（以前是 1–40 段）；網頁的篩選名稱是「有文字、可直接出題」。
-- **搜尋** `q`（最多 200 字）：不分大小寫的子字串。教材比對標題、`source_note`、標籤與全文；範本比對標題、分類、標籤、`worksheet_kind` 與範例教材的標題。
+- **搜尋** `q`（最多 200 字）：規則同 `docs/SEARCH.md`。在空白與 `、，,；;。` 切成最多 8 個詞，**每個詞都要出現在某個欄位**（不同詞可在不同欄位，所以「115 試題」找得到標題 115、標籤試題的教材）；含英文字母的 ASCII 詞要整個單字相符（可加 `s`／`es`：`ai` 不會中 daily），其他詞（中文、數字）是不分大小寫的子字串。
+  - 教材欄位：`title`（標題）、`category`（分類）、`tags`、`note`（`source_note`）、`text`（全文）。
+  - 範本欄位：`title`、`category`、`tags`、`kind`（`worksheet_kind`）、`material`（範例教材的標題）；不比對全文。
+  - 相關度＝每個詞取它出現的最重欄位的權重後加總（標題 5、分類／標籤／`kind` 3、`note`／`material` 2、全文 1）。
+- **排序** `sort`：`relevance`（分數高到低，再 `created_at, id` 由新到舊）、`new`、`title`。`q` 有詞且沒給 `sort` 時預設 `relevance`；沒有詞時預設 `new`，明說 `relevance` 也當作 `new`。
+- **`match`**（卡片欄位，只在 `q` 有詞時出現）：`{ fields: string[]; snippet: string | null }`。`fields` 是有命中的欄位名（教材依 `title`、`category`、`note`、`tags`、`text` 的順序；範本依 `title`、`category`、`kind`、`material`、`tags`）；`snippet` 是全文第一個命中處前後約 110 字（前後被截斷以「…」表示），教材全文沒命中以及範本一律為 `null`。
 - **facets** 只依 `area` 與 `q` 計算（不看其他篩選），所以每個籤顯示選它會有幾筆。分類依上面的固定清單順序（再來是其他值；空字串不列）；標籤依數量多到少（最多 40 個）；`file_types` 依 pdf、docx、text、image、audio、video、link；`langs` 依 英文、中文、中英並用。只列數量大於 0 的。`facets.all`＝符合 `area` 與 `q` 的全部筆數（「全部」籤；沒有分類的也算，所以可能大於各分類的和）。
 - `total`：符合 `area`、`q` 與所有篩選的總數。
-- **cursor**：穩定的 keyset（`new` 依 `created_at, id` 由新到舊；`title` 依 `title, id`）。不透明字串，照 `next_cursor` 原樣送回；換了 `sort` 的 cursor → 400。
-- 參數值不合（`area`、`file_type`、`lang`、`sort`、`limit` 不是數字、`fits_lesson` 不是 true/false、cursor 讀不懂）→ 400。
+- **cursor**：`new` 依 `created_at, id` 由新到舊、`title` 依 `title, id` 的穩定 keyset；`relevance` 用略過筆數（`r.<offset>`，清單不大）。不透明字串，照 `next_cursor` 原樣送回；換了 `sort` 的 cursor → 400。
+- 參數值不合（`area`、`file_type`、`lang`、`sort`（需為 relevance、new 或 title）、`limit` 不是數字、`fits_lesson` 不是 true/false、cursor 讀不懂）→ 400。
 
 ## 版型
 
