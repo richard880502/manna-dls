@@ -433,8 +433,10 @@ docker exec <falkordb 容器> sh -c 'REDISCLI_AUTH= redis-cli ping'   # 應回 N
 ### 本機分開啟動與獨立升級
 
 ```sh
-# 建好網路及環境變數後，兩條命令屬於不同資源；不要合併成同一個 compose 專案。
-MEMORY_NETWORK_EXTERNAL=true MEMORY_NETWORK_NAME=manna-memory docker compose up -d --build
+# 建好網路及環境變數後，app 與記憶服務屬於不同資源；不要合併成同一個 compose 專案。
+# app 的映像平常從 GHCR 拉（正式站那一版）；要跑本機的程式碼，先建同名映像，再用 --pull never 啟動。
+docker build -t ghcr.io/richard880502/manna-dls:deploy .
+MEMORY_NETWORK_EXTERNAL=true MEMORY_NETWORK_NAME=manna-memory docker compose up -d --pull never
 # 第二個命令只部署 memory + falkordb（需要 GRAPHITI_TOKEN 與 SERVICE_PASSWORD_FALKORDB）。
 docker compose --project-directory memory-sidecar -f memory-sidecar/docker-compose.yml up -d --build
 ```

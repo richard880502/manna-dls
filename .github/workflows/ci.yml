@@ -13,8 +13,8 @@ concurrency:
 # Jobs run only when their part of the repo changed (docs-only changes run nothing).
 # The Docker image builds on PRs and main, beside the tests. Main seeds the default-branch
 # cache, which every PR can read (PR-only GHA caches are isolated to that PR's merge ref), and
-# pushes the image to GHCR (ghcr.io/<repo>:<commit>). Coolify still builds its own image for
-# now and deploys it after the tests pass.
+# pushes the image to GHCR (ghcr.io/<repo>:<commit>). Once the tests pass, the deploy job tags
+# that image `deploy` and Coolify pulls it: nothing is compiled on the production host.
 jobs:
   changes:
     name: Detect changed paths
@@ -200,7 +200,7 @@ jobs:
   docker:
     name: Docker image builds
     # Not behind the tests: on main the image is ready by the time they pass. Nothing is deployed
-    # from here; the deploy job still waits for the tests.
+    # from here; the deploy job waits for the tests and for this image.
     needs: [changes]
     if: needs.changes.outputs.app == 'true' || needs.changes.outputs.ci == 'true'
     runs-on: ubuntu-latest
@@ -243,9 +243,9 @@ jobs:
   #   variable COOLIFY_URL, COOLIFY_APP_UUIDS, DEPLOY_APP_ID, DEPLOY_ENV_NAME, DEPLOY_ENV_URL
   deploy:
     name: Deploy (Coolify)
-    needs: [changes, web, api, memory]
+    needs: [changes, web, api, memory, docker]
     # Only when the app changed (docs/CI-only merges do not redeploy), and only
-    # if the tests that ran passed.
+    # if the tests that ran passed and this commit's image was pushed.
     if: >-
       always() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       needs.changes.outputs.app == 'true' &&
@@ -254,6 +254,7 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: write
+      packages: write   # moves the `deploy` tag on GHCR
     concurrency:
       group: deploy-production
       cancel-in-progress: false
@@ -300,6 +301,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      # Coolify pulls `:deploy` (docker-compose.yml), so the tag moves before the branch does.
+      # Runs one at a time (deploy-production), so the tag and the branch always agree.
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag this commit's image as the one to deploy
+        run: docker buildx imagetools create --tag "ghcr.io/${GITHUB_REPOSITORY}:deploy" "ghcr.io/${GITHUB_REPOSITORY}:${SHA}"
 
       - name: Fast-forward the deploy branch to this commit
         run: git push origin "${SHA}:refs/heads/deploy"
@@ -369,12 +382,17 @@ jobs:
             body=$(curl -fsS -m 10 "$ENV_URL/api/health" || true)
             echo "attempt $i: ${body:-no response}"
             if [ "$(jq -r '.ok // false' <<<"${body:-{}}" 2>/dev/null)" = "true" ]; then
-              echo "Live site is healthy"
-              exit 0
+              # The image has its commit baked in: an old image still running means the pull failed.
+              live=$(jq -r '.commit // ""' <<<"$body" 2>/dev/null || true)
+              if [ "$live" = "$SHA" ]; then
+                echo "Live site is healthy and runs ${SHA:0:7}"
+                exit 0
+              fi
+              echo "healthy, but still running ${live:0:7}; waiting for ${SHA:0:7}"
             fi
             sleep 10
           done
-          echo "::error::$ENV_URL/api/health did not report ok within 4 minutes after the Coolify deployment finished. Check the app container logs in Coolify (for example an empty DATABASE_URL)."
+          echo "::error::$ENV_URL/api/health did not report ok for ${SHA:0:7} within 4 minutes after the Coolify deployment finished. Check the Coolify log (image pull) and the app container logs (for example an empty DATABASE_URL)."
           exit 1
 
       - name: Create GitHub App token (for the final status)
