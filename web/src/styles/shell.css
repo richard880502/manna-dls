@@ -111,8 +111,11 @@
   padding-left: var(--space-sm);
 }
 
+/* minmax(0, 1fr): a long 最近 title must not widen the column past the sidebar; it is cut with
+   an ellipsis instead, and every row keeps its inset from the edge. */
 .side-nav {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--space-md);
   flex: 1 1 auto;
@@ -121,13 +124,13 @@
 .side-list,
 .side-sublist {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3xs);
   list-style: none;
 }
 
 .side-sublist {
   margin-top: var(--space-3xs);
-  padding-left: var(--space-sm);
 }
 
 .side-sublist[hidden] {
@@ -180,9 +183,21 @@
   font-weight: var(--weight-strong);
 }
 
+/* 更多 reads like the small labels over the other groups (教材與範本, 管理), with its chevron
+   right after the word; the ··· icon is only for the icon rail. */
 .side-group-toggle {
-  color: var(--color-ink);
+  min-height: var(--control-h-sm);
+  color: var(--color-muted);
+  font-size: var(--text-xs);
   font-weight: var(--weight-strong);
+}
+
+.side-group-toggle .side-label {
+  flex: 0 1 auto;
+}
+
+.side-group-toggle .side-rail-icon {
+  display: none;
 }
 
 .side-link .side-chevron {
@@ -205,8 +220,10 @@
   line-height: var(--leading-ui);
 }
 
+/* Titles start where the other names do (after the icon column); 最近 itself sits over the icons. */
 .side-link.is-recent {
   min-height: 2.125rem;
+  padding-left: calc(2 * var(--space-sm) + 1.25rem);
   font-size: var(--text-sm);
 }
 
@@ -215,6 +232,11 @@
   gap: var(--space-xs);
   padding-top: var(--space-sm);
   border-top: var(--rule-hair) solid var(--color-rule);
+}
+
+/* 管理 sits a step below 備課偏好, the same way the groups above are spaced. */
+.side-foot > .side-section {
+  margin-top: var(--space-xs);
 }
 
 .side-user {
@@ -325,8 +347,13 @@
     display: none;
   }
 
-  .shell.is-collapsed .side-sublist {
-    padding-left: 0;
+  .shell.is-collapsed .side-group-toggle {
+    min-height: var(--control-h);
+    color: var(--color-ink-2);
+  }
+
+  .shell.is-collapsed .side-group-toggle .side-rail-icon {
+    display: block;
   }
 
   .shell.is-collapsed .side-collapse .ui-icon {
