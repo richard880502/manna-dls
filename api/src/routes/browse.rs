@@ -21,7 +21,9 @@ pub async fn materials(
 ) -> AppResult<Json<Page<MaterialCard, MaterialFacets>>> {
     teacher.require(Capability::UseMaterials)?;
     let query = MaterialQuery::teacher(&Params(pairs), teacher.id())?;
-    Ok(Json(browse::materials(&state.db, &query).await?))
+    Ok(Json(
+        browse::materials(&state.db, &state.embedder, &query).await?,
+    ))
 }
 
 pub async fn templates(

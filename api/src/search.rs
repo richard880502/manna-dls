@@ -15,6 +15,11 @@
 //! * **Why it matched**: [`Query::hits`] tells which short fields a term occurs in, and when
 //!   they do not hold every term, [`Query::push_snippet`] cuts the passage of the full text
 //!   around the first missing one, so a card can say why it is there.
+//! * **Semantic ranking**: lists that also have embeddings merge the keyword ranking with a
+//!   vector ranking by [`fuse`] (docs/SEARCH.md「語意搜尋」).
+
+use std::collections::HashMap;
+use std::hash::Hash;
 
 use serde::Serialize;
 use sqlx::{Postgres, QueryBuilder};
@@ -382,6 +387,81 @@ pub fn tidy_snippet(raw: Option<String>) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
+// ---------------------------------------------------------------- fusing two rankings
+
+/// Reciprocal-rank-fusion constant (the usual 60).
+pub const RRF_K: f64 = 60.0;
+/// Weights of the two rankings in [`fuse`]. Tuned in docs/RETRIEVAL_EVAL.md: other settings
+/// were within noise of these.
+pub const KEYWORD_WEIGHT: f64 = 1.0;
+pub const VECTOR_WEIGHT: f64 = 1.0;
+
+/// One fused candidate. Ranks start at 1.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fused<K> {
+    pub key: K,
+    pub keyword_rank: Option<usize>,
+    pub keyword_score: usize,
+    pub vector_rank: Option<usize>,
+    pub similarity: Option<f32>,
+    pub fused: f64,
+}
+
+/// Weighted reciprocal rank fusion of a keyword ranking and a vector ranking, both best first.
+///
+/// `fused = KEYWORD_WEIGHT · (score / best score) / (RRF_K + keyword rank)
+///        + VECTOR_WEIGHT / (RRF_K + vector rank)`
+///
+/// * Keyword ranks are competition ranks: rows with the same keyword score share the rank of
+///   the first of them, so the order the keyword list happens to give them carries no weight.
+/// * The keyword term is scaled by the row's score relative to the best keyword score: a row
+///   sharing one word with the query must not count like the row matching ten.
+/// * Ties in the fused score: higher similarity first, then the smaller key.
+pub fn fuse<K: Clone + Eq + Hash + Ord>(
+    keyword: &[(K, usize)],
+    vector: &[(K, f32)],
+) -> Vec<Fused<K>> {
+    let mut by_key: HashMap<&K, Fused<K>> = HashMap::new();
+    let blank = |key: &K| Fused {
+        key: key.clone(),
+        keyword_rank: None,
+        keyword_score: 0,
+        vector_rank: None,
+        similarity: None,
+        fused: 0.0,
+    };
+    let best = keyword.first().map_or(1, |(_, s)| (*s).max(1)) as f64;
+    let (mut rank, mut prev) = (0usize, None);
+    for (i, (key, score)) in keyword.iter().enumerate() {
+        if prev != Some(*score) {
+            rank = i + 1;
+            prev = Some(*score);
+        }
+        let c = by_key.entry(key).or_insert_with(|| blank(key));
+        c.keyword_rank = Some(rank);
+        c.keyword_score = *score;
+        c.fused += KEYWORD_WEIGHT * (*score as f64 / best) / (RRF_K + rank as f64);
+    }
+    for (i, (key, similarity)) in vector.iter().enumerate() {
+        let c = by_key.entry(key).or_insert_with(|| blank(key));
+        c.vector_rank = Some(i + 1);
+        c.similarity = Some(*similarity);
+        c.fused += VECTOR_WEIGHT / (RRF_K + (i + 1) as f64);
+    }
+    let mut out: Vec<Fused<K>> = by_key.into_values().collect();
+    out.sort_by(|a, b| {
+        b.fused
+            .total_cmp(&a.fused)
+            .then_with(|| {
+                b.similarity
+                    .unwrap_or(f32::MIN)
+                    .total_cmp(&a.similarity.unwrap_or(f32::MIN))
+            })
+            .then_with(|| a.key.cmp(&b.key))
+    });
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -522,5 +602,16 @@ mod tests {
         );
         assert_eq!(tidy_snippet(Some(" \n".into())), None);
         assert_eq!(tidy_snippet(None), None);
+    }
+
+    #[test]
+    fn fusion_works_over_any_key_and_breaks_ties_by_similarity_then_key() {
+        // 7 leads the keyword list, 9 the vector list; each is absent from the other, so
+        // they tie on the fused score and the one with a similarity goes first.
+        let f = fuse(&[(7i64, 3), (8, 1)], &[(9i64, 0.9), (8, 0.8)]);
+        let keys: Vec<i64> = f.iter().map(|c| c.key).collect();
+        assert_eq!(keys, vec![8, 9, 7]);
+        assert_eq!((f[0].keyword_rank, f[0].vector_rank), (Some(2), Some(2)));
+        assert!(fuse::<i64>(&[], &[]).is_empty());
     }
 }

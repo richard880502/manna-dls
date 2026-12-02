@@ -124,6 +124,7 @@ const embeddings = (overrides: Partial<EmbeddingStatus> = {}): EmbeddingStatus =
   embedded: 1352,
   other_model: 0,
   running: false,
+  materials: { platform_materials: 85, embedded: 85, chunks: 1500, job: null },
   job: {
     id: 1,
     trigger: "import",
@@ -351,6 +352,7 @@ describe("知識庫：課綱條目與詞彙", () => {
     expect(index.getByText(/test-embedding-model（768 維）/)).toBeInTheDocument();
     // fully indexed: only a quiet re-check
     expect(index.getByRole("button", { name: "重新檢查" })).toBeInTheDocument();
+    expect(index.getByRole("heading", { name: "85 份平台教材中 85 份已建立語意索引" })).toBeInTheDocument();
   });
 
   it("builds the missing part of the index and follows its progress", async () => {

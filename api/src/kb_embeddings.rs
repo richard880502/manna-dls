@@ -12,6 +12,8 @@
 //!   the job twice does nothing the second time.
 //! * **Resumable**: vectors are stored batch by batch. A run that stops (provider down,
 //!   restart) leaves what it stored; the next run continues with what is still missing.
+//! * **The platform materials** ([`crate::material_embeddings`]) are indexed by the same
+//!   background task right after the knowledge base, under the same one-run-at-a-time guard.
 //! * **Never in the way**: the job runs in a background task after an import has committed, at
 //!   startup, or when a manager asks. Its failures are recorded in `embedding_jobs` and logged;
 //!   retrieval keeps working by keyword for items without a current vector.
@@ -25,6 +27,7 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 
 use crate::embedding::{vector_literal, EmbedError, Embedder};
+use crate::material_embeddings;
 use crate::AppState;
 
 /// Part of the content hash: bump it when [`embed_text`] changes so every item is re-embedded.
@@ -140,7 +143,7 @@ async fn pending(db: &PgPool, embedder: &Embedder, force: bool) -> sqlx::Result<
         .collect())
 }
 
-async fn embed_with_retries(
+pub(crate) async fn embed_with_retries(
     embedder: &Embedder,
     texts: &[String],
 ) -> Result<Vec<Vec<f32>>, EmbedError> {
@@ -195,7 +198,7 @@ async fn store_batch(
     tx.commit().await
 }
 
-async fn finish(db: &PgPool, job_id: i64, error: Option<&str>) -> sqlx::Result<()> {
+pub(crate) async fn finish(db: &PgPool, job_id: i64, error: Option<&str>) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE embedding_jobs
             SET status = CASE WHEN $2::text IS NULL THEN 'done' ELSE 'failed' END,
@@ -269,8 +272,10 @@ async fn run_once(
 }
 
 /// Starts an indexing run in the background. Returns `false` when embeddings are off or a run
-/// is already in progress (an `import` or `startup` request then makes that run scan once more
-/// when it finishes, so nothing committed meanwhile is missed).
+/// is already in progress (any request but a manual one then makes that run scan once more
+/// when it finishes, so nothing committed meanwhile is missed). One run covers the knowledge
+/// base and then the platform materials; `trigger` is `import` (knowledge import), `edit` (a
+/// platform material changed), `startup` or `manual`.
 pub fn spawn_sync(
     state: &AppState,
     trigger: &'static str,
@@ -293,13 +298,24 @@ pub fn spawn_sync(
             if let Err(e) = run_once(&state.db, &state.embedder, trigger, started_by, force).await {
                 tracing::warn!(error = %e, "knowledge embedding job failed");
             }
+            if let Err(e) = material_embeddings::run_once(
+                &state.db,
+                &state.embedder,
+                trigger,
+                started_by,
+                force,
+            )
+            .await
+            {
+                tracing::warn!(error = %e, "material embedding job failed");
+            }
             state.embed_jobs.running.store(false, Ordering::SeqCst);
             let again = state.embed_jobs.rerun.swap(false, Ordering::SeqCst)
                 && !state.embed_jobs.running.swap(true, Ordering::SeqCst);
             if !again {
                 break;
             }
-            (trigger, started_by, force) = ("import", None, false);
+            (trigger, started_by, force) = ("edit", None, false);
         }
     });
     true
@@ -336,7 +352,7 @@ pub async fn status(state: &AppState) -> sqlx::Result<Value> {
     .await?;
     let job: Option<JobRow> = sqlx::query_as(
         "SELECT id, trigger, model, dims, status, total, embedded, error, created_at, finished_at
-           FROM embedding_jobs ORDER BY id DESC LIMIT 1",
+           FROM embedding_jobs WHERE target = 'knowledge' ORDER BY id DESC LIMIT 1",
     )
     .fetch_optional(&state.db)
     .await?;
@@ -353,6 +369,8 @@ pub async fn status(state: &AppState) -> sqlx::Result<Value> {
         "other_model": if enabled { other } else { embedded + other },
         "running": state.embed_jobs.is_running(),
         "job": job,
+        // The platform materials' index (docs/SEARCH.md「語意搜尋」).
+        "materials": material_embeddings::status(state).await?,
     }))
 }
 

@@ -18,6 +18,7 @@ use crate::application::templates::{begin_retry, remove, spawn_retry, TagsInput}
 use crate::audit::log_usage;
 use crate::auth::{AuthTeacher, Capability};
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
+use crate::kb_embeddings;
 use crate::materials::browse::{
     self, MaterialCard, MaterialQuery, Params, TemplateCard, TemplateQuery,
 };
@@ -51,7 +52,7 @@ pub async fn list(
     match params.get("kind") {
         None | Some("materials") => {
             let query = MaterialQuery::admin(&params)?;
-            Ok(Json(browse::materials(&state.db, &query).await?).into_response())
+            Ok(Json(browse::materials(&state.db, &state.embedder, &query).await?).into_response())
         }
         Some("templates") => {
             let query = TemplateQuery::admin(&params)?;
@@ -169,6 +170,8 @@ pub async fn upload(
     // Read the answer first: a fast job could otherwise finish before it.
     let card = browse::material_card(&state.db, row.id, true).await?;
     crate::materials::ocr::spawn_for(&state, &row);
+    // Its passages are embedded in the background (docs/SEARCH.md「語意搜尋」).
+    kb_embeddings::spawn_sync(&state, "edit", Some(teacher.id()), false);
     Ok(Json(card))
 }
 
@@ -279,6 +282,8 @@ pub async fn patch_material(
         None => row.tags.clone(),
     };
     material_store::set_catalog(db, id, &title, &category, &tags).await?;
+    // The title and the category are part of every passage's embedded text.
+    kb_embeddings::spawn_sync(&state, "edit", Some(teacher.id()), false);
     log_usage(
         db,
         teacher.id(),

@@ -5,6 +5,12 @@
 //!
 //! Facets are counted over the rows that match the area and the search only (not the other
 //! filters), so each chip shows how many rows choosing it would give.
+//!
+//! A material search of the platform library (`reference` and the admin list) is also
+//! semantic when embeddings are on (docs/SEARCH.md「語意搜尋」): materials whose text is near
+//! the query join the keyword matches, and the relevance order fuses both rankings.
+
+use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -14,7 +20,9 @@ use super::catalog::{
     self, excerpt, FILE_TYPES, FILE_TYPE_SQL, OWNER_ME, OWNER_PLATFORM_MATERIAL,
     OWNER_PLATFORM_TEMPLATE, REFERENCE_CATEGORIES, SAMPLE_CATEGORIES, SCOPE_PLATFORM,
 };
+use crate::embedding::Embedder;
 use crate::error::{AppError, AppResult};
+use crate::material_embeddings::{self, Similar};
 use crate::search::{self, weight, Field, Query};
 use crate::sop::word_count;
 use crate::worksheet::template::WsTemplate;
@@ -706,6 +714,8 @@ pub enum MaterialArea {
 pub struct MaterialQuery {
     pub area: MaterialArea,
     pub q: Query,
+    /// The search text as typed (trimmed), for the query embedding.
+    pub q_text: String,
     pub category: Option<String>,
     pub tags: Vec<String>,
     pub file_type: Option<String>,
@@ -759,6 +769,12 @@ impl MaterialQuery {
         Ok(Self {
             area,
             q,
+            q_text: params
+                .get("q")
+                .unwrap_or_default()
+                .chars()
+                .take(search::MAX_QUERY_CHARS)
+                .collect(),
             category: params.get("category").map(str::to_string),
             tags: params.tags(),
             file_type,
@@ -769,8 +785,9 @@ impl MaterialQuery {
         })
     }
 
-    /// `WHERE` for the area and the search (what the facets count over).
-    fn push_base(&self, qb: &mut QueryBuilder<'_, Postgres>) {
+    /// `WHERE` for the area and the search (what the facets count over). `similar` are the
+    /// materials that join the keyword matches by similarity.
+    fn push_base(&self, qb: &mut QueryBuilder<'_, Postgres>, similar: &[i64]) {
         qb.push(" WHERE m.purpose = 'material' AND ");
         match self.area {
             MaterialArea::Reference | MaterialArea::Admin => {
@@ -781,7 +798,16 @@ impl MaterialQuery {
                 qb.push_bind(teacher_id);
             }
         }
-        self.q.push_filter(qb, &MATERIAL_FIELDS);
+        if similar.is_empty() {
+            self.q.push_filter(qb, &MATERIAL_FIELDS);
+        } else {
+            // `true AND (keywords) OR id = ANY(..)`: AND binds first.
+            qb.push(" AND (true");
+            self.q.push_filter(qb, &MATERIAL_FIELDS);
+            qb.push(" OR m.id = ANY(");
+            qb.push_bind(similar.to_vec());
+            qb.push("))");
+        }
     }
 
     /// The other filters.
@@ -807,36 +833,100 @@ impl MaterialQuery {
     }
 }
 
+/// The semantic side of a platform material search.
+struct Semantic {
+    /// The nearest materials, best first (all of them take part in the vector ranking).
+    hits: Vec<Similar>,
+    /// Those that join the results without matching by keyword.
+    only: Vec<Similar>,
+}
+
+impl MaterialQuery {
+    /// The nearest materials to the search text, when this search is semantic: platform
+    /// materials, a search with terms, embeddings on and usable. Any failure means `None`
+    /// (keyword search only), never an error.
+    async fn semantic(&self, db: &PgPool, embedder: &Embedder) -> Option<Semantic> {
+        if self.q.is_empty() || !matches!(self.area, MaterialArea::Reference | MaterialArea::Admin)
+        {
+            return None;
+        }
+        let hits = material_embeddings::similar(db, embedder, &self.q_text).await?;
+        // How many materials the keywords find, and which of the candidates are among them.
+        let mut qb = QueryBuilder::new("SELECT m.id FROM materials m WHERE m.id = ANY(");
+        qb.push_bind(hits.iter().map(|h| h.id).collect::<Vec<i64>>());
+        qb.push(")");
+        self.q.push_filter(&mut qb, &MATERIAL_FIELDS);
+        let mut count = QueryBuilder::new("SELECT COUNT(*) FROM materials m");
+        count.push(" WHERE m.purpose = 'material' AND m.scope = 'platform'");
+        self.q.push_filter(&mut count, &MATERIAL_FIELDS);
+        let found = tokio::try_join!(
+            qb.build_query_scalar::<i64>().fetch_all(db),
+            count.build_query_scalar::<i64>().fetch_one(db),
+        );
+        let (matched, total) = match found {
+            Ok((ids, total)) => (ids.into_iter().collect::<HashSet<i64>>(), total),
+            Err(e) => {
+                tracing::warn!(error = %e, "material search: keyword check failed; keyword only");
+                return None;
+            }
+        };
+        let only = material_embeddings::semantic_only(&hits, &matched, total);
+        Some(Semantic { hits, only })
+    }
+}
+
+/// A card's `match` when it is in the results by similarity only.
+fn similar_match(passage: &str) -> search::Match {
+    search::Match {
+        fields: vec!["similar"],
+        snippet: material_embeddings::passage_snippet(passage),
+    }
+}
+
 /// One page of material cards with the facets and the total.
 pub async fn materials(
     db: &PgPool,
+    embedder: &Embedder,
     query: &MaterialQuery,
 ) -> AppResult<Page<MaterialCard, MaterialFacets>> {
     let admin = query.area == MaterialArea::Admin;
-    let mut qb = QueryBuilder::new(MATERIAL_COLUMNS);
-    qb.push(", ");
-    query.q.push_snippet(&mut qb, &MATERIAL_FIELDS, "text");
-    qb.push(" AS snippet");
-    qb.push(MATERIAL_FROM);
-    query.push_base(&mut qb);
-    query.push_filters(&mut qb);
-    push_keyset(&mut qb, "m", &query.cursor);
-    push_order(&mut qb, "m", query.sort, query.limit, &query.cursor, |qb| {
-        query.q.push_score(qb, &MATERIAL_FIELDS)
+    let semantic = query.semantic(db, embedder).await;
+    let similar: Vec<i64> = semantic
+        .as_ref()
+        .map(|s| s.only.iter().map(|h| h.id).collect())
+        .unwrap_or_default();
+    let base = |qb: &mut QueryBuilder<'_, Postgres>| query.push_base(qb, &similar);
+    let counts = facets(db, "m", " FROM materials m", FILE_TYPE_SQL, &base, |qb| {
+        query.push_filters(qb)
     });
-    let (rows, counts) = tokio::try_join!(
-        async { qb.build_query_as::<MaterialCardRow>().fetch_all(db).await },
-        facets(
-            db,
-            "m",
-            " FROM materials m",
-            FILE_TYPE_SQL,
-            |qb| query.push_base(qb),
-            |qb| query.push_filters(qb),
-        ),
-    )?;
-    let next_skip = skipped(&query.cursor) + query.limit;
-    let (rows, next_cursor) = split_page(rows, query.limit, |r| r.cursor(query.sort, next_skip));
+    let (rows, next_cursor, counts) = match (&semantic, query.sort) {
+        (Some(semantic), Sort::Relevance) => {
+            let (page, counts) = tokio::try_join!(fused_page(db, query, semantic, &base), async {
+                counts.await.map_err(AppError::from)
+            })?;
+            (page.0, page.1, counts)
+        }
+        _ => {
+            let mut qb = QueryBuilder::new(MATERIAL_COLUMNS);
+            qb.push(", ");
+            query.q.push_snippet(&mut qb, &MATERIAL_FIELDS, "text");
+            qb.push(" AS snippet");
+            qb.push(MATERIAL_FROM);
+            base(&mut qb);
+            query.push_filters(&mut qb);
+            push_keyset(&mut qb, "m", &query.cursor);
+            push_order(&mut qb, "m", query.sort, query.limit, &query.cursor, |qb| {
+                query.q.push_score(qb, &MATERIAL_FIELDS)
+            });
+            let (rows, counts) = tokio::try_join!(
+                async { qb.build_query_as::<MaterialCardRow>().fetch_all(db).await },
+                counts,
+            )?;
+            let next_skip = skipped(&query.cursor) + query.limit;
+            let (rows, next) = split_page(rows, query.limit, |r| r.cursor(query.sort, next_skip));
+            (rows, next, counts)
+        }
+    };
     let Counts {
         total,
         all,
@@ -844,9 +934,24 @@ pub async fn materials(
         tags,
         third: file_types,
     } = counts;
+    let passages: HashMap<i64, &str> = semantic
+        .iter()
+        .flat_map(|s| s.only.iter())
+        .map(|h| (h.id, h.passage.as_str()))
+        .collect();
 
     Ok(Page {
-        items: rows.into_iter().map(|r| r.card(admin, &query.q)).collect(),
+        items: rows
+            .into_iter()
+            .map(|r| {
+                let passage = passages.get(&r.id).copied();
+                let mut card = r.card(admin, &query.q);
+                if let Some(passage) = passage {
+                    card.matched = Some(similar_match(passage));
+                }
+                card
+            })
+            .collect(),
         next_cursor,
         facets: MaterialFacets {
             all,
@@ -856,6 +961,65 @@ pub async fn materials(
         },
         total,
     })
+}
+
+/// A relevance page of a semantic search. Lists are small, so every matching row is read
+/// (id, keyword score, date), ordered in Rust by fusing the keyword ranking (score, then
+/// newest) with the vector ranking, cut at the cursor's offset, and only then are the cards
+/// of the page fetched, in that order.
+async fn fused_page(
+    db: &PgPool,
+    query: &MaterialQuery,
+    semantic: &Semantic,
+    base: &impl Fn(&mut QueryBuilder<'_, Postgres>),
+) -> AppResult<(Vec<MaterialCardRow>, Option<String>)> {
+    let mut qb = QueryBuilder::new("SELECT m.id, ");
+    query.q.push_score(&mut qb, &MATERIAL_FIELDS);
+    qb.push(" AS score, m.created_at FROM materials m");
+    base(&mut qb);
+    query.push_filters(&mut qb);
+    let mut found: Vec<(i64, i32, DateTime<Utc>)> = qb.build_query_as().fetch_all(db).await?;
+
+    let in_results: HashSet<i64> = found.iter().map(|r| r.0).collect();
+    let by_similarity: HashSet<i64> = semantic.only.iter().map(|h| h.id).collect();
+    found.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.cmp(&a.2)).then(b.0.cmp(&a.0)));
+    // A row found by similarity only may still contain some of the words; it is not a
+    // keyword match.
+    let keyword: Vec<(i64, usize)> = found
+        .iter()
+        .filter(|r| !by_similarity.contains(&r.0))
+        .map(|r| (r.0, r.1.max(0) as usize))
+        .collect();
+    let vector: Vec<(i64, f32)> = semantic
+        .hits
+        .iter()
+        .filter(|h| in_results.contains(&h.id))
+        .map(|h| (h.id, h.similarity))
+        .collect();
+    let order: Vec<i64> = search::fuse(&keyword, &vector)
+        .into_iter()
+        .map(|c| c.key)
+        .collect();
+
+    let skip = skipped(&query.cursor) as usize;
+    let end = (skip + query.limit as usize).min(order.len());
+    let ids: Vec<i64> = order.get(skip..end).unwrap_or_default().to_vec();
+    let next = (order.len() > end).then(|| Cursor::Relevance(end as i64).encode());
+    if ids.is_empty() {
+        return Ok((Vec::new(), None));
+    }
+
+    let mut qb = QueryBuilder::new(MATERIAL_COLUMNS);
+    qb.push(", ");
+    query.q.push_snippet(&mut qb, &MATERIAL_FIELDS, "text");
+    qb.push(" AS snippet");
+    qb.push(MATERIAL_FROM);
+    qb.push(" WHERE m.id = ANY(");
+    qb.push_bind(ids.clone());
+    qb.push(")");
+    let mut rows: Vec<MaterialCardRow> = qb.build_query_as().fetch_all(db).await?;
+    rows.sort_by_key(|r| ids.iter().position(|id| *id == r.id));
+    Ok((rows, next))
 }
 
 // ---------------------------------------------------------------- templates
