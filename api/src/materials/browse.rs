@@ -1,7 +1,7 @@
 //! Browsing the library areas (docs/API.md「Phase 2.9」): the marketplace-style picker and pages.
 //! Material cards (教材參考, 我的教材) and template cards (平台範本, 我的範本), with a search
-//! (the shared core of docs/SEARCH.md), filters, facet counts and a cursor. The admin lists use the same queries over all
-//! platform rows and add who uploaded each and its size.
+//! (the shared rules of docs/SEARCH.md), filters, facet counts and a cursor. The admin lists
+//! use the same queries over all platform rows and add who uploaded each and its size.
 //!
 //! Facets are counted over the rows that match the area and the search only (not the other
 //! filters), so each chip shows how many rows choosing it would give.
