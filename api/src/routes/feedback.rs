@@ -4,10 +4,12 @@ use axum::extract::State;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sqlx::{Postgres, QueryBuilder};
 
 use crate::audit::scaffold_id;
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
+use crate::search;
 use crate::AppState;
 
 #[derive(Debug, Deserialize)]
@@ -126,7 +128,7 @@ pub struct CaseQuery {
     pub q: Option<String>,
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize)]
 pub struct TeacherCase {
     pub case_code: String,
     pub school_track: String,
@@ -134,31 +136,77 @@ pub struct TeacherCase {
     pub topic: String,
     pub summary: String,
     pub details: String,
+    /// Why the case is in the results; only while a search is active.
+    #[serde(rename = "match", skip_serializing_if = "Option::is_none")]
+    pub matched: Option<search::Match>,
 }
 
-/// Approved cases for the teacher's track (or `both`), optionally filtered by keyword.
+#[derive(sqlx::FromRow)]
+struct CaseRow {
+    case_code: String,
+    school_track: String,
+    grade: String,
+    topic: String,
+    summary: String,
+    details: String,
+    details_snippet: Option<String>,
+}
+
+/// The searched fields of a teacher case (docs/SEARCH.md).
+const CASE_FIELDS: [search::Field<'static>; 5] = [
+    search::Field::text("code", "case_code", search::weight::CODE),
+    search::Field::text("topic", "topic", search::weight::TITLE),
+    search::Field::text("grade", "grade", search::weight::LABEL),
+    search::Field::text("summary", "summary", search::weight::SUMMARY),
+    search::Field::text("details", "details", search::weight::BODY),
+];
+
+/// Approved cases for the teacher's track (or `both`), filtered by the search words (every word
+/// in some field) and ordered by relevance, then case code.
 pub async fn teacher_cases(
     State(state): State<AppState>,
     teacher: AuthTeacher,
     ApiQuery(query): ApiQuery<CaseQuery>,
 ) -> AppResult<Json<Vec<TeacherCase>>> {
-    let pattern = query
-        .q
-        .map(|q| q.trim().to_string())
-        .filter(|q| !q.is_empty())
-        .map(|q| format!("%{}%", crate::db::escape_like(&q)));
-    let rows = sqlx::query_as(
-        "SELECT case_code, school_track, grade, topic, summary, details
-           FROM teacher_cases
-          WHERE approved AND school_track IN ($1, 'both')
-            AND ($2::text IS NULL
-                 OR topic ILIKE $2 OR summary ILIKE $2 OR details ILIKE $2 OR grade ILIKE $2
-                 OR case_code ILIKE $2)
-          ORDER BY case_code",
-    )
-    .bind(teacher.track())
-    .bind(pattern)
-    .fetch_all(&state.db)
-    .await?;
-    Ok(Json(rows))
+    let q = search::Query::parse(query.q.as_deref().unwrap_or_default());
+    let mut qb = QueryBuilder::<Postgres>::new(
+        "SELECT case_code, school_track, grade, topic, summary, details, ",
+    );
+    q.push_snippet(&mut qb, "details");
+    qb.push(" AS details_snippet FROM teacher_cases WHERE approved AND school_track IN (");
+    qb.push_bind(teacher.track().to_string());
+    qb.push(", 'both')");
+    q.push_filter(&mut qb, &CASE_FIELDS);
+    qb.push(" ORDER BY ");
+    if !q.is_empty() {
+        q.push_score(&mut qb, &CASE_FIELDS);
+        qb.push(" DESC, ");
+    }
+    qb.push("case_code");
+    let rows: Vec<CaseRow> = qb.build_query_as().fetch_all(&state.db).await?;
+    let items = rows
+        .into_iter()
+        .map(|r| {
+            let matched = q.explain(
+                &[
+                    ("code", r.case_code.as_str()),
+                    ("topic", r.topic.as_str()),
+                    ("grade", r.grade.as_str()),
+                    ("summary", r.summary.as_str()),
+                ],
+                &[],
+                Some(("details", r.details_snippet)),
+            );
+            TeacherCase {
+                case_code: r.case_code,
+                school_track: r.school_track,
+                grade: r.grade,
+                topic: r.topic,
+                summary: r.summary,
+                details: r.details,
+                matched,
+            }
+        })
+        .collect();
+    Ok(Json(items))
 }

@@ -388,6 +388,69 @@ async fn curriculum_import_is_idempotent_versioned_and_logged() {
         .get("/api/admin/knowledge/items?status=gone", Some(&manager))
         .await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    // Search words: every word somewhere, English words whole, the best match first.
+    let get = |query: &'static str| {
+        let (app, manager) = (&app, &manager);
+        async move {
+            let (s, v) = app
+                .get(&format!("/api/admin/knowledge/items{query}"), Some(manager))
+                .await;
+            assert_eq!(s, StatusCode::OK, "{v}");
+            v
+        }
+    };
+    let plain = get("?category=curriculum").await;
+    assert!(plain["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|i| i.get("match").is_none()));
+    // 測試閱讀 is in four titles; 短文 is in every text, so each word may sit in another field.
+    let list = get("?q=%E6%B8%AC%E8%A9%A6%E9%96%B1%E8%AE%80+%E7%9F%AD%E6%96%87").await;
+    assert_eq!(list["total"], 4);
+    assert_eq!(
+        codes(&list),
+        vec!["T-G-3-V-10", "T-G-3-IV-1", "T-C-3-V-2", "T-G-3-V-2"],
+        "equal scores keep the row order (T-G-3-V-2 was re-imported as a newer version)"
+    );
+    assert_eq!(
+        list["items"][0]["match"]["fields"],
+        json!(["title", "text"])
+    );
+    let snippet = list["items"][0]["match"]["snippet"].as_str().unwrap();
+    assert!(snippet.contains("短文"), "{snippet}");
+    // Codes: a whole English word, found in the item code and the official code.
+    let list = get("?q=ae").await;
+    assert_eq!(codes(&list), vec!["T-G-Ae-V-1"]);
+    assert_eq!(
+        list["items"][0]["match"]["fields"],
+        json!(["code", "title"])
+    );
+    assert!(list["items"][0]["match"]["snippet"].is_null());
+    assert_eq!(
+        get("?q=t-g-a").await["total"],
+        0,
+        "`t-g-a` is not a whole word"
+    );
+    assert_eq!(get("?q=%E7%9F%AD%E6%96%87+nope").await["total"], 0);
+    // A title hit outranks a text hit, whatever the import order.
+    let extra = format!(
+        "{CURRICULUM_HEADER}T-G-Story-1,curriculum,general,故事教學 學習內容｜測試,內容一,測試領綱.pdf,測試版,40,Story-1,learning_content,Ae,測試篇章,V,英語文,False,False,{SHA_A}\n"
+    );
+    let (s, v) = app
+        .post_csv("/api/admin/knowledge/import", Some(&manager), &extra)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let list = get("?q=%E6%95%85%E4%BA%8B").await; // 故事
+    assert_eq!(codes(&list), vec!["T-G-Story-1", "T-G-Ae-V-1"]);
+    assert_eq!(list["items"][0]["match"]["fields"], json!(["title"]));
+    assert_eq!(list["items"][1]["match"]["fields"], json!(["text"]));
+    let paged = get("?q=%E6%95%85%E4%BA%8B&limit=1&offset=1").await;
+    assert_eq!(
+        (codes(&paged), &paged["total"]),
+        (vec!["T-G-Ae-V-1".to_string()], &json!(2))
+    );
 }
 
 #[tokio::test]

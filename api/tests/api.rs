@@ -1455,6 +1455,41 @@ async fn admin_prompts_imports_and_permissions() {
         .await; // 角色
     assert_eq!(list.as_array().unwrap().len(), 1);
     assert_eq!(list[0]["case_code"], "C-2");
+    assert_eq!(list[0]["match"]["fields"], json!(["summary"]));
+    assert!(list[0]["match"]["snippet"].is_null());
+    let (_, plain) = app.get("/api/teacher-cases", Some(&voc)).await;
+    assert!(plain
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|c| c.get("match").is_none()));
+    // Several words, each in a different field; a code is searched as a word; the details have a snippet.
+    let (_, list) = app
+        .get(
+            "/api/teacher-cases?q=%E9%AB%98%E4%B8%80%E3%80%81%E5%8F%A3%E8%AA%AA", // 高一、口說
+            Some(&voc),
+        )
+        .await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    assert_eq!(list[0]["match"]["fields"], json!(["topic", "grade"]));
+    let (_, list) = app.get("/api/teacher-cases?q=c-2", Some(&voc)).await;
+    assert_eq!(list[0]["case_code"], "C-2");
+    assert_eq!(list[0]["match"]["fields"], json!(["code"]));
+    let (_, none) = app.get("/api/teacher-cases?q=c-2+c-1", Some(&voc)).await;
+    assert_eq!(none.as_array().unwrap().len(), 0, "every word must occur");
+    let (_, list) = app
+        .get("/api/teacher-cases?q=%E7%B4%B0%E7%AF%80", Some(&voc)) // 細節
+        .await;
+    assert_eq!(
+        list.as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["case_code"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        vec!["C-1", "C-2"]
+    );
+    assert_eq!(list[0]["match"]["fields"], json!(["details"]));
+    assert_eq!(list[0]["match"]["snippet"], "細節一");
     let in_rag: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM teacher_cases WHERE in_rag")
         .fetch_one(&app.db)
         .await
