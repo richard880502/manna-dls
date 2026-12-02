@@ -165,9 +165,9 @@ GRANT SELECT ON ALL TABLES IN SCHEMA research TO manna_research;
 ### 開發流程（一律走 PR）
 
 1. 從 `main` 開分支開發，推上去開 PR。
-2. PR 會跑 CI 與 Coolify 連線檢查；**全部通過才合併**。CI 只跑有變動的部分：改 `web/` 才跑前端、改 `api/` 才跑後端，只改文件則全部跳過；Docker 建置只在 PR 上跑。改到程式時，「Code size」會在該次執行的摘要頁列出各區塊增刪的程式碼和註解行數（只供參考，不擋合併）。
-3. 合併進 `main` 後，CI 再跑一次相關測試（不重建 Docker 映像），全過且這次有改到程式或部署設定，才把該 commit 快轉到 `deploy` 分支；只改文件不會重新部署。
-4. Coolify（manna 主機）監看 **`deploy` 分支**，一有更新就自動部署。
+2. PR 會跑 CI 與 Coolify 連線檢查；**全部通過才合併**。CI 只跑有變動的部分：改 `web/` 才跑前端、改 `api/` 才跑後端，只改文件則全部跳過；Docker 映像在 PR 和 main 上都會建置（和測試同時跑），main 上建好的會推到 GHCR（`ghcr.io/richard880502/manna-dls:<commit>`）。改到程式時，「Code size」會在該次執行的摘要頁列出各區塊增刪的程式碼和註解行數（只供參考，不擋合併）。
+3. 合併進 `main` 後，CI 再跑一次相關測試，全過且這次有改到程式或部署設定，才把該 commit 快轉到 `deploy` 分支；只改文件不會重新部署。
+4. Coolify（manna 主機）監看 **`deploy` 分支**，一有更新就自動部署。目前 Coolify 仍在主機上自己建置映像，還沒用到 GHCR 上的版本。
 5. CI 會等 Coolify 部署完成，並用 `coolify-deployments-richard` App 在 GitHub 建立 Deployment 紀錄（repo 首頁右側的 Deployments）。
 
 不要直接推 `main` 或 `deploy`。私有 repo 在 GitHub 免費方案無法設分支保護，所以「CI 過了才合併」靠慣例；`deploy` 分支是保底：即使誤推 `main`，CI 沒過網站也不會更新。
