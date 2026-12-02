@@ -16,6 +16,7 @@
 //!   long field, and [`Query::hits`] tells which short fields a term occurs in, so a card can
 //!   say why it is there.
 
+use serde::Serialize;
 use sqlx::{Postgres, QueryBuilder};
 
 /// A longer search text is cut here.
@@ -195,6 +196,17 @@ pub mod weight {
     pub const BODY: i32 = 1;
 }
 
+/// Why a row is in the results: the fields a term occurs in, and the passage of the full text
+/// around the first hit. Cards carry it as `match` while a search is active.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Match {
+    /// Field names (as the list declares them), in the order the list gives them.
+    pub fields: Vec<&'static str>,
+    /// From [`Query::push_snippet`] through [`tidy_snippet`]; `None` when the full text has
+    /// no hit (or the list has no full text).
+    pub snippet: Option<String>,
+}
+
 /// The parsed search text of a list.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Query {
@@ -241,6 +253,39 @@ impl Query {
         self.terms
             .iter()
             .all(|t| texts.iter().any(|text| t.occurs_in(text)))
+    }
+
+    /// The card's `match`: which of the short `texts` and `tag_lists` a term occurs in, then
+    /// `body` (the full-text field's name and its raw snippet) when the snippet is not empty.
+    /// `None` for an empty query.
+    pub fn explain(
+        &self,
+        texts: &[(&'static str, &str)],
+        tag_lists: &[(&'static str, &[String])],
+        body: Option<(&'static str, Option<String>)>,
+    ) -> Option<Match> {
+        if self.is_empty() {
+            return None;
+        }
+        let mut fields: Vec<&'static str> = texts
+            .iter()
+            .filter(|(_, text)| self.hits(text))
+            .map(|(name, _)| *name)
+            .collect();
+        fields.extend(
+            tag_lists
+                .iter()
+                .filter(|(_, tags)| self.hits_any(tags))
+                .map(|(name, _)| *name),
+        );
+        let snippet = body.and_then(|(name, raw)| {
+            let snippet = tidy_snippet(raw);
+            if snippet.is_some() {
+                fields.push(name);
+            }
+            snippet
+        });
+        Some(Match { fields, snippet })
     }
 
     /// ` AND (...)`: every term occurs in one of the `fields`. Nothing for an empty query.
@@ -416,6 +461,26 @@ mod tests {
         let mut qb = QueryBuilder::<Postgres>::new("SELECT ");
         Query::default().push_score(&mut qb, &fields);
         assert_eq!(qb.sql(), "SELECT 0");
+    }
+
+    #[test]
+    fn explain_names_the_fields_that_matched() {
+        let q = Query::parse("115 climate");
+        let tags = vec!["115".to_string(), "試題".to_string()];
+        let m = q
+            .explain(
+                &[("title", "115學測英文_試題"), ("category", "學測英文")],
+                &[("tags", &tags)],
+                Some(("text", Some("…the  climate change…".into()))),
+            )
+            .unwrap();
+        assert_eq!(m.fields, vec!["title", "tags", "text"]);
+        assert_eq!(m.snippet.as_deref(), Some("…the climate change…"));
+        let m = q
+            .explain(&[("title", "x")], &[], Some(("text", None)))
+            .unwrap();
+        assert!(m.fields.is_empty() && m.snippet.is_none());
+        assert_eq!(Query::default().explain(&[("title", "x")], &[], None), None);
     }
 
     #[test]
