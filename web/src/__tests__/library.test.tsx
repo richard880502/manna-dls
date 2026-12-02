@@ -268,11 +268,11 @@ describe("平台教材 (/reference)", () => {
     expect(chips.getByRole("button", { name: "全部 13" })).toHaveAttribute("aria-pressed", "true");
 
     await user.type(screen.getByRole("searchbox", { name: "搜尋平台教材" }), "bees");
-    await waitFor(() => expect(lastBrowse(api, MATERIALS)).toEqual({ area: "reference", q: "bees" }));
+    await waitFor(() => expect(lastBrowse(api, MATERIALS)).toEqual({ area: "reference", q: "bees", sort: "relevance" }));
 
     await user.click(chips.getByRole("button", { name: "學測英文 12" }));
     expect(chips.getByRole("button", { name: "學測英文 12" })).toHaveAttribute("aria-pressed", "true");
-    await waitFor(() => expect(lastBrowse(api, MATERIALS)).toEqual({ area: "reference", q: "bees", category: "學測英文" }));
+    await waitFor(() => expect(lastBrowse(api, MATERIALS)).toEqual({ area: "reference", q: "bees", sort: "relevance", category: "學測英文" }));
 
     const tags = within(screen.getByRole("group", { name: "標籤：" }));
     await user.click(tags.getByRole("button", { name: "114" }));
@@ -281,6 +281,7 @@ describe("平台教材 (/reference)", () => {
       expect(lastBrowse(api, MATERIALS)).toEqual({
         area: "reference",
         q: "bees",
+        sort: "relevance",
         category: "學測英文",
         tag: ["114", "試題"],
       }),
@@ -305,6 +306,46 @@ describe("平台教材 (/reference)", () => {
         sort: "title",
       }),
     );
+  });
+
+  it("chooses 最相關 by itself while searching, goes back when cleared, and keeps a sort picked meanwhile", async () => {
+    const api = mockApi({
+      ...baseRoutes(),
+      [`GET ${MATERIALS}`]: (call: MockCall) =>
+        materialBrowse([
+          queryOf(call).q
+            ? {
+                ...paper,
+                match: { fields: ["text"], snippet: "…Bees do a much bigger job than most people think…" },
+              }
+            : paper,
+        ]),
+    });
+    const user = userEvent.setup();
+    renderApp("/reference");
+    await screen.findByRole("article", { name: paper.title });
+    const sort = screen.getByRole("combobox", { name: "排序" });
+    expect(within(sort).queryByRole("option", { name: "最相關" })).not.toBeInTheDocument();
+
+    await user.type(screen.getByRole("searchbox", { name: "搜尋平台教材" }), "bees");
+    await waitFor(() => expect(lastBrowse(api, MATERIALS)).toEqual({ area: "reference", q: "bees", sort: "relevance" }));
+    expect(sort).toHaveValue("relevance");
+    // The words found in the text, under the title, marked.
+    const note = (await screen.findByText("內文：")).closest("p")!;
+    expect(note.textContent).toBe("內文：…Bees do a much bigger job than most people think…");
+    expect(note.querySelector("mark")?.textContent).toBe("Bees");
+
+    // Clearing the search while still on 最相關 goes back to the normal order.
+    await user.click(screen.getByRole("button", { name: "清除搜尋" }));
+    await waitFor(() => expect(lastBrowse(api, MATERIALS)).toEqual({ area: "reference" }));
+    expect(sort).toHaveValue("new");
+
+    // A sort picked during a search is kept, also when the words change.
+    await user.type(screen.getByRole("searchbox", { name: "搜尋平台教材" }), "bees");
+    await waitFor(() => expect(sort).toHaveValue("relevance"));
+    await user.selectOptions(sort, "標題");
+    await user.type(screen.getByRole("searchbox", { name: "搜尋平台教材" }), " job");
+    await waitFor(() => expect(lastBrowse(api, MATERIALS)).toEqual({ area: "reference", q: "bees job", sort: "title" }));
   });
 
   it("載入更多 asks with the cursor and adds the next cards", async () => {

@@ -30,55 +30,14 @@ import {
   type MaterialArea,
   type TemplateArea,
 } from "./labels";
-import { libraryConfig, useBrowse, useSearchText, type BrowseResult } from "./useBrowse";
+import { SearchField } from "../search/SearchField";
+import { useSearchText, type SearchText } from "../search/useSearchText";
+import { useSearchSort } from "../search/useSearchSort";
+import { libraryConfig, useBrowse, type BrowseResult } from "./useBrowse";
 
 const TAGS_OFFERED = 10;
 
 // ---------------------------------------------------------------- the controls
-
-/** The big search field. Typing searches once it rests; Enter searches at once. */
-export function SearchField({
-  label,
-  placeholder,
-  search,
-}: {
-  label: string;
-  placeholder: string;
-  search: ReturnType<typeof useSearchText>;
-}) {
-  const ids = useId();
-  return (
-    <form
-      className="lib-search"
-      role="search"
-      onSubmit={(event) => {
-        event.preventDefault();
-        search.submit();
-      }}
-    >
-      <label className="sr-only" htmlFor={`${ids}-q`}>
-        {label}
-      </label>
-      <Icon name="search" className="lib-search-icon" />
-      <input
-        id={`${ids}-q`}
-        className="lib-search-input"
-        type="search"
-        enterKeyHint="search"
-        autoComplete="off"
-        maxLength={200}
-        value={search.text}
-        placeholder={placeholder}
-        onChange={(e) => search.setText(e.target.value)}
-      />
-      {search.text !== "" && (
-        <button type="button" className="lib-search-clear" aria-label="清除搜尋" onClick={search.clear}>
-          <Icon name="close" />
-        </button>
-      )}
-    </form>
-  );
-}
 
 /** 「全部 120」 then each category with its count; the chosen one is filled. */
 function CategoryChips({
@@ -170,7 +129,7 @@ function TagChips({ tags, active, onToggle }: { tags: FacetCount[]; active: stri
 interface FrameProps<T> {
   searchLabel: string;
   searchPlaceholder: string;
-  search: ReturnType<typeof useSearchText>;
+  search: SearchText;
   categories: FacetCount[];
   allCount: number | null;
   category: string;
@@ -314,7 +273,7 @@ export function MaterialBrowser({
   /** The actions under each standard card. */
   renderActions?: (card: MaterialCardData) => ReactNode;
   /** A card of the caller's own instead of the standard one (an `<li>`). */
-  renderCard?: (card: MaterialCardData) => ReactNode;
+  renderCard?: (card: MaterialCardData, q: string) => ReactNode;
   layout?: "grid" | "wall";
   /** What the search field and the list are called (by default after the area). */
   labels?: { search: string; placeholder: string; list: string };
@@ -327,7 +286,7 @@ export function MaterialBrowser({
   const [tags, setTags] = useState<string[]>([]);
   const [fileType, setFileType] = useState<BrowseFileType | null>(null);
   const [fitsLesson, setFitsLesson] = useState(false);
-  const [sort, setSort] = useState<"new" | "title">("new");
+  const [sort, setSort, searching] = useSearchSort<"new" | "title">(search.q, "new");
 
   const query = useMemo<MaterialBrowseQuery>(
     () => ({
@@ -414,15 +373,20 @@ export function MaterialBrowser({
             className="is-small"
             id={`${sortId}-sort`}
             value={sort}
-            onChange={(e) => setSort(e.target.value === "title" ? "title" : "new")}
+            onChange={(e) => setSort(e.target.value === "title" ? "title" : e.target.value === "relevance" ? "relevance" : "new")}
           >
+            {searching && <option value="relevance">最相關</option>}
             <option value="new">最新</option>
             <option value="title">標題</option>
           </select>
         </label>
       }
       renderCard={(card) =>
-        renderCard ? renderCard(card) : <MaterialCard key={card.id} card={card} actions={renderActions?.(card)} />
+        renderCard ? (
+          renderCard(card, search.q)
+        ) : (
+          <MaterialCard key={card.id} card={card} q={search.q} actions={renderActions?.(card)} />
+        )
       }
     />
   );
@@ -516,6 +480,7 @@ export function TemplateBrowser({
         <TemplateCard
           key={card.id}
           card={card}
+          q={search.q}
           actions={renderActions(card, (next) => update((t) => t.id === next.id, next))}
         />
       )}

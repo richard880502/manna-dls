@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { MemoryCandidate, MemoryScopeCode, MemoryState, TeacherMemory } from "../../api/types";
 import { ErrorText, Loading, Notice } from "../common";
+import { matchesAll } from "../../lib/search";
 import { Dialog } from "../Dialog";
 import { MemorySuggestionCards } from "../memory/MemorySuggestions";
 
@@ -89,8 +90,8 @@ export function TeacherMemories() {
   const reload = async () => setData(await api.memories());
   const max = data?.max_active ?? DEFAULT_MAX;
   const active = data?.memories.filter((m) => !m.invalid_at) ?? [];
-  const needle = search.trim().toLowerCase();
-  const matching = needle ? active.filter((m) => m.statement.toLowerCase().includes(needle)) : active;
+  const needle = search.trim();
+  const matching = needle ? active.filter((m) => matchesAll([m.statement], needle)) : active;
   // 固定類型 first, then the free-form habits by where they apply.
   const groups: { name: string; items: TeacherMemory[] }[] = [
     { name: CLOSED_GROUP, items: matching.filter((m) => !m.scope) },

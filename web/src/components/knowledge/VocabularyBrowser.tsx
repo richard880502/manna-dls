@@ -1,50 +1,32 @@
-import { useId,useState,type FormEvent } from "react";
+import { useId, useState } from "react";
 import { api } from "../../api/client";
 import type {
   VocabularyRow
 } from "../../api/types";
 import { ErrorText,Loading } from "../common";
 import { MetaList } from "../MetaList";
+import { SearchField } from "../search/SearchField";
+import { useSearchText } from "../search/useSearchText";
 import { usePaged } from "./paged";
 import { ListFooter } from "./paged";
 import { PAGE_SIZE } from "./knowledgeLabels";
 
 export function VocabularyBrowser({ revision }: { revision: number }) {
   const ids = useId();
-  const [draft, setDraft] = useState("");
-  const [q, setQ] = useState("");
+  const search = useSearchText();
+  const q = search.q;
   const [level, setLevel] = useState("");
   const key = JSON.stringify([q, level, revision]);
   const { list, error, busy, more } = usePaged<VocabularyRow>(key, (offset) =>
     api.knowledge.vocabulary({ q: q || undefined, level: level || undefined, limit: PAGE_SIZE, offset }),
   );
 
-  function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    setQ(draft.trim());
-  }
-
   return (
     <section className="section" aria-labelledby={`${ids}-heading`}>
       <h2 id={`${ids}-heading`}>查看詞彙表</h2>
-      <form className="kb-filters" onSubmit={onSubmit} role="search" aria-label="搜尋詞彙表">
+      <div className="kb-filters" role="group" aria-label="篩選詞彙表">
         <div className="kb-filter-wide">
-          <label className="field-label" htmlFor={`${ids}-q`}>
-            單字開頭
-          </label>
-          <div className="inline-form">
-            <input
-              id={`${ids}-q`}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder="例如：conserv"
-              autoCapitalize="none"
-              spellCheck={false}
-            />
-            <button type="submit" className="secondary-button">
-              搜尋
-            </button>
-          </div>
+          <SearchField label="搜尋詞彙表（單字開頭）" placeholder="單字開頭，例如：conserv" search={search} />
         </div>
         <div>
           <label className="field-label" htmlFor={`${ids}-level`}>
@@ -60,7 +42,7 @@ export function VocabularyBrowser({ revision }: { revision: number }) {
             <option value="appendix">附錄（未分級）</option>
           </select>
         </div>
-      </form>
+      </div>
       <ErrorText message={error} />
       {!list && !error && <Loading />}
       {list && list.items.length === 0 && <p className="empty-line">沒有符合的詞。</p>}

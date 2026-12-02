@@ -1,12 +1,17 @@
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { errorMessage } from "../../api/client";
-import type { AdminLibraryList, AdminLibraryQuery, AdminLibraryUpdate } from "../../api/types";
+import type { AdminLibraryList, AdminLibraryQuery, AdminLibraryUpdate, SearchMatch } from "../../api/types";
 import { ErrorText, Loading } from "../common";
+import { Highlighted } from "../search/Highlighted";
+import { MatchNote } from "../search/MatchNote";
+import { SearchField } from "../search/SearchField";
+import { useSearchText } from "../search/useSearchText";
 import { usePagedList } from "../../lib/usePagedList";
 import { AUTO_CATEGORY_LABEL, parseTags, tagsProblem, tagsText, titleProblem } from "./prefill";
 
 export interface ListItem {
   id: number;
+  match?: SearchMatch | null;
   title: string;
   category: string;
   tags: string[];
@@ -82,18 +87,22 @@ export function LibraryList<T extends ListItem>({
   deleteNote: string;
 }) {
   const ids = useId();
-  const [draftQ, setDraftQ] = useState(filters.q);
+  const search = useSearchText();
+  // The debounced search words go up to the tab, which asks for the list.
+  const filtersRef = useRef({ filters, onFilters });
+  useEffect(() => {
+    filtersRef.current = { filters, onFilters };
+  });
+  useEffect(() => {
+    const now = filtersRef.current;
+    if (now.filters.q !== search.q) now.onFilters({ ...now.filters, q: search.q });
+  }, [search.q]);
   const [editing, setEditing] = useState<Draft | null>(null);
   const [confirming, setConfirming] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [rowError, setRowError] = useState<{ id: number; message: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const { items } = list;
-
-  function onSearch(e: FormEvent) {
-    e.preventDefault();
-    onFilters({ ...filters, q: draftQ.trim() });
-  }
 
   async function onSave(e: FormEvent, item: T) {
     e.preventDefault();
@@ -144,17 +153,9 @@ export function LibraryList<T extends ListItem>({
   return (
     <section className="section adlib-list" aria-labelledby={`${ids}-heading`}>
       <h2 id={`${ids}-heading`}>已上傳的{label}</h2>
-      <form className="adlib-filters" onSubmit={onSearch} role="search" aria-label={`搜尋${label}`}>
+      <div className="adlib-filters">
         <div className="adlib-filter-q">
-          <label className="field-label" htmlFor={`${ids}-q`}>
-            標題、標籤或文字
-          </label>
-          <div className="inline-form">
-            <input id={`${ids}-q`} value={draftQ} onChange={(e) => setDraftQ(e.target.value)} />
-            <button type="submit" className="secondary-button">
-              搜尋
-            </button>
-          </div>
+          <SearchField label={`搜尋${label}`} placeholder="標題、標籤或文字" search={search} />
         </div>
         <div>
           <label className="field-label" htmlFor={`${ids}-category`}>
@@ -173,7 +174,7 @@ export function LibraryList<T extends ListItem>({
             ))}
           </select>
         </div>
-      </form>
+      </div>
 
       <ErrorText message={list.error} />
       {notice && (
@@ -192,7 +193,10 @@ export function LibraryList<T extends ListItem>({
           {items.map((item) => (
             <li key={item.id} className="row">
               <div>
-                <h3>{titleOf(item)}</h3>
+                <h3>
+                  <Highlighted text={titleOf(item)} q={filters.q} />
+                </h3>
+                <MatchNote match={item.match} q={filters.q} />
                 {renderMeta(item)}
                 {item.tags.length > 0 && (
                   <p className="adlib-tags">
