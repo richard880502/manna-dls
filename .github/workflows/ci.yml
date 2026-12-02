@@ -10,11 +10,11 @@ concurrency:
   # Never cancel a run on main: a cancelled run would skip its deployment.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Saving Actions minutes (private repo, 2,000 free minutes/month per account):
-#   * jobs run only when their part of the repo changed (docs-only changes run nothing);
-#   * Docker builds on PRs and main. Main seeds the default-branch cache, which
-#     every PR can read (PR-only GHA caches are isolated to that PR's merge ref).
-#     Coolify still builds and deploys independently after the tests pass.
+# Jobs run only when their part of the repo changed (docs-only changes run nothing).
+# The Docker image builds on PRs and main, beside the tests. Main seeds the default-branch
+# cache, which every PR can read (PR-only GHA caches are isolated to that PR's merge ref), and
+# pushes the image to GHCR (ghcr.io/<repo>:<commit>). Coolify still builds its own image for
+# now and deploys it after the tests pass.
 jobs:
   changes:
     name: Detect changed paths
@@ -199,20 +199,33 @@ jobs:
 
   docker:
     name: Docker image builds
-    needs: [changes, web, api, memory]
-    # Main also builds to seed a shared cache; skipped tests are fine, failures are not.
-    if: >-
-      always() &&
-      (needs.changes.outputs.app == 'true' || needs.changes.outputs.ci == 'true') &&
-      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    # Not behind the tests: on main the image is ready by the time they pass. Nothing is deployed
+    # from here; the deploy job still waits for the tests.
+    needs: [changes]
+    if: needs.changes.outputs.app == 'true' || needs.changes.outputs.ci == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write   # main pushes the image to GHCR with the workflow's own token
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
+      - name: Log in to GHCR
+        if: github.event_name == 'push'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@v6
         with:
           context: .
-          push: false
+          # PRs only check that the image builds; main publishes it, tagged with the commit.
+          push: ${{ github.event_name == 'push' }}
+          tags: ghcr.io/${{ github.repository }}:${{ github.sha }}
+          # Baked in as BUILD_COMMIT and reported by /api/health.
+          build-args: SOURCE_COMMIT=${{ github.sha }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
           # Use the same scope on main and PRs. mode=max includes cargo-chef's
           # intermediate dependency layer, not just the final runtime image.
           cache-from: type=gha,scope=manna-image
