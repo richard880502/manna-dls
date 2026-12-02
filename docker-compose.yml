@@ -11,9 +11,10 @@
 # to that resource's "Postgres URL (internal)", and keep "Connect to predefined
 # network" enabled (Advanced) so the app can reach it.
 #
-# MinIO (material files) is not part of this file either: it is a standalone Coolify
-# resource ("manna-dls-minio", same project and environment, console off, no published
-# ports) on the same internal network. Its volume belongs to that resource, so redeploying or
+# The object store (material files) is not part of this file either: it is a standalone Coolify
+# resource ("manna-rustfs", RustFS, same project and environment, no published ports) on the
+# same internal network. (It replaces the MinIO resource "manna-dls-minio", which is kept
+# until the move is confirmed.) Its volume belongs to that resource, so redeploying or
 # recreating this application does not touch the files. See S3_* below.
 #
 # The app port is bound to 127.0.0.1 only; host nginx terminates TLS for
@@ -96,11 +97,10 @@ services:
       ADMIN_BOOTSTRAP_CODE: ${SERVICE_PASSWORD_ADMINCODE}
       RUST_LOG: ${RUST_LOG:-info}
       # Material files (docs/API.md「Phase 2.2」, docs/BLUEPRINT.md §13.3) go to the standalone
-      # Coolify MinIO resource "manna-dls-minio" in the same project (internal network only).
+      # Coolify RustFS resource "manna-rustfs" in the same project (internal network only).
       # Set all three in this application's Coolify variables, never in this file:
-      # S3_ENDPOINT = that resource's internal URL (http://minio-<resource uuid>:9000), and
-      # S3_ACCESS_KEY / S3_SECRET_KEY = its account that may only use the manna-materials
-      # bucket. No defaults on purpose: a missing value turns uploads off (startup log) instead
+      # S3_ENDPOINT = that resource's internal URL (http://rustfs-<resource uuid>:9000), and
+      # S3_ACCESS_KEY / S3_SECRET_KEY = its access key pair. No defaults on purpose: a missing value turns uploads off (startup log) instead
       # of quietly pointing at an old store. The bucket exists already, without versioning, so
       # hard delete is real.
       STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
