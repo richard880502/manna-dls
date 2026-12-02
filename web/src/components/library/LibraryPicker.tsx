@@ -10,10 +10,13 @@ import { Dialog } from "../Dialog";
 import { Cover } from "../community/Cover";
 import type { PickedMaterial } from "../material/MaterialChooser";
 import { MaterialContent } from "../material/MaterialViewer";
-import { MaterialBrowser, SearchField, TemplateBrowser } from "./BrowsePanel";
+import { MaterialBrowser, TemplateBrowser } from "./BrowsePanel";
+import { Highlighted } from "../search/Highlighted";
+import { MatchNote } from "../search/MatchNote";
+import { SearchField } from "../search/SearchField";
+import { useSearchText } from "../search/useSearchText";
 import { Tabs } from "../Tabs";
 import { useCommunityList } from "../community/useCommunityList";
-import { useSearchText } from "./useBrowse";
 import {
   CHOOSE,
   MATERIAL_AREA_LABEL,
@@ -164,8 +167,9 @@ function SavedTemplateBrowser({
                 </div>
               </div>
               <h3 className="com-title" title={card.title}>
-                {card.title || "未命名的學習單"}
+                <Highlighted text={card.title || "未命名的學習單"} q={search.q} />
               </h3>
+              <MatchNote match={card.match} q={search.q} className="clamp-2" />
               <p className="com-by">
                 <span className="com-owner">{card.owner_name}</span>
               </p>

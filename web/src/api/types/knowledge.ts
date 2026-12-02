@@ -1,5 +1,5 @@
 import type { SchoolTrack } from "./auth";
-import type { ImportResult, ItemTrack, JobStatus } from "./common";
+import type { ImportResult, ItemTrack, JobStatus, SearchMatch } from "./common";
 
 // ---- Phase 2.0：知識庫與詞彙 ----
 
@@ -104,6 +104,8 @@ export interface KnowledgeItem {
 
 /** 管理頁看到的條目：多了來源雜湊、匯入批次與停用時間。 */
 export interface KnowledgeItemRow extends KnowledgeItem {
+  /** Only while a search is active. */
+  match?: SearchMatch | null;
   source_sha256: string;
   import_batch_id: number | null;
   created_at: string;

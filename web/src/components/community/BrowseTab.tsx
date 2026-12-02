@@ -2,8 +2,9 @@ import { useId, useState } from "react";
 import type { CommunityCard, CommunityMeta, CommunitySort } from "../../api/types";
 import { LEVEL_LABEL } from "../../lib/worksheet";
 import { ErrorText, Loading } from "../common";
-import { SearchField } from "../library/BrowsePanel";
-import { useSearchText } from "../library/useBrowse";
+import { SearchField } from "../search/SearchField";
+import { useSearchText } from "../search/useSearchText";
+import { useSearchSort } from "../search/useSearchSort";
 import { Card } from "./Card";
 import { OUTPUT_LABEL } from "../../lib/bloom";
 import { PreviewOverlay } from "./Preview";
@@ -17,7 +18,7 @@ import { useCommunityList } from "./useCommunityList";
 export function BrowseTab({ kind }: { kind: "explore" | "saved" }) {
   const ids = useId();
   const search = useSearchText();
-  const [sort, setSort] = useState<CommunitySort>("newest");
+  const [sort, setSort, searching] = useSearchSort<CommunitySort>(search.q, "newest");
   const [output, setOutput] = useState("");
   const [level, setLevel] = useState("");
   const list = useCommunityList(kind, {
@@ -47,6 +48,7 @@ export function BrowseTab({ kind }: { kind: "explore" | "saved" }) {
             <label className="lib-sort" htmlFor={`${ids}-sort`}>
               排序
               <select className="is-small" id={`${ids}-sort`} value={sort} onChange={(e) => setSort(e.target.value as CommunitySort)}>
+                {searching && <option value="relevance">最相關</option>}
                 <option value="newest">最新</option>
                 <option value="remixed">最多人改編</option>
                 <option value="saved">最多人收藏</option>
@@ -111,6 +113,7 @@ export function BrowseTab({ kind }: { kind: "explore" | "saved" }) {
             <Card
               key={card.id}
               card={card}
+              q={search.q}
               busy={actions.busyId === card.id}
               onOpen={setOpen}
               onToggleSave={(c) => void actions.toggleSave(c)}

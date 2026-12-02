@@ -1,4 +1,6 @@
 import type { CommunityCard } from "../../api/types";
+import { Highlighted } from "../search/Highlighted";
+import { MatchNote } from "../search/MatchNote";
 import { Counts } from "./Counts";
 import { Cover } from "./Cover";
 import { outputLabel } from "./labels";
@@ -14,7 +16,9 @@ export function Card({
   onOpen,
   onToggleSave,
   onRemix,
+  q,
 }: {
+  q?: string;
   card: CommunityCard;
   busy: boolean;
   onOpen: (card: CommunityCard) => void;
@@ -57,8 +61,9 @@ export function Card({
         </div>
       </div>
       <h3 className="com-title" title={card.title}>
-        {card.title || "未命名的學習單"}
+        <Highlighted text={card.title || "未命名的學習單"} q={q} />
       </h3>
+      <MatchNote match={card.match} q={q} className="clamp-2" />
       <p className="com-by">
         <span className="com-owner">{card.is_mine ? `${card.owner_name}（你）` : card.owner_name}</span>
         {kind && <span className="sr-only">，{kind}</span>}

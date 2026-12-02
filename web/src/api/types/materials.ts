@@ -1,4 +1,4 @@
-import type { JobStatus } from "./common";
+import type { JobStatus, SearchMatch } from "./common";
 import type { SopParagraph } from "./sop";
 import type { WsInstructionLanguage, WsTemplateStatus, WsTemplateSummary } from "./worksheetTemplates";
 
@@ -206,6 +206,8 @@ export interface FacetCount {
 /** GET /api/browse/materials 的一張卡 */
 export interface MaterialCard {
   id: number;
+  /** Only while a search is active. */
+  match?: SearchMatch | null;
   title: string;
   scope: LibraryScope;
   category: string;
@@ -245,7 +247,8 @@ export interface MaterialBrowseQuery {
   /** 有文字（段數不限） */
   fits_lesson?: boolean;
   /** 預設 new */
-  sort?: "new" | "title";
+  /** 預設 new；有搜尋字且沒指定時，伺服器用 relevance */
+  sort?: "new" | "title" | "relevance";
   cursor?: string;
   /** 預設 24，最多 60 */
   limit?: number;
@@ -254,6 +257,8 @@ export interface MaterialBrowseQuery {
 /** GET /api/browse/templates 的一張卡 */
 export interface TemplateCard {
   id: number;
+  /** Only while a search is active. */
+  match?: SearchMatch | null;
   title: string;
   scope: LibraryScope;
   status: WsTemplateStatus;

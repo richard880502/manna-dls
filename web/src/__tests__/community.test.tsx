@@ -143,6 +143,35 @@ describe("社群: tabs and explore", () => {
     await waitFor(() => expect(api.calls.at(-1)?.url).toContain("output=tiered"));
   });
 
+  it("sorts by 最相關 while searching and shows where the words were found", async () => {
+    signIn();
+    const api = mockApi(
+      on({
+        "GET /api/community/worksheets": (call: { url: string }) =>
+          page([
+            call.url.includes("q=")
+              ? card({ match: { fields: ["title", "text"], snippet: "…雨天把雨傘放進雨傘架…" } })
+              : card(),
+          ]),
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/community");
+    await screen.findByRole("list", { name: "分享的學習單" });
+    expect(screen.queryByRole("option", { name: "最相關" })).not.toBeInTheDocument();
+
+    await user.type(screen.getByRole("searchbox"), "雨傘{Enter}");
+    await waitFor(() => expect(api.calls.at(-1)?.url).toContain("sort=relevance"));
+    expect(screen.getByLabelText("排序")).toHaveValue("relevance");
+    const note = (await screen.findByText("內文：")).closest("p")!;
+    expect(note.querySelector("mark")?.textContent).toBe("雨傘");
+    expect(screen.getByRole("heading", { name: "雨傘架的故事" }).querySelector("mark")?.textContent).toBe("雨傘");
+
+    await user.click(screen.getByRole("button", { name: "清除搜尋" }));
+    await waitFor(() => expect(api.calls.at(-1)?.url).not.toContain("sort=relevance"));
+    expect(screen.getByLabelText("排序")).toHaveValue("newest");
+  });
+
   it("says so when nothing matches", async () => {
     signIn();
     mockApi(on({ "GET /api/community/worksheets": page([]) }));

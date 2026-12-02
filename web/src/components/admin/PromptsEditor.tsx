@@ -3,6 +3,7 @@ import { useLoad } from "../../lib/useLoad";
 import { useEffect, useId, useMemo, useState } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { PromptInfo, PromptVersion, TryResponse } from "../../api/types";
+import { matchesAll } from "../../lib/search";
 import { checkVariables, lineDiff } from "../../lib/promptCheck";
 import { ErrorText, Loading, Notice } from "../common";
 import { Icon } from "../Icon";
@@ -13,10 +14,7 @@ const NOTE_MAX = 200;
 const LEGACY_GROUP = "單元與課例（舊流程）";
 
 function matches(info: PromptInfo | undefined, p: PromptVersion, query: string): boolean {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  const hay = [p.prompt_key, info?.name_zh, info?.description, info?.group].join("\n").toLowerCase();
-  return q.split(/\s+/).every((word) => hay.includes(word));
+  return matchesAll([p.prompt_key, info?.name_zh, info?.description, info?.group], query);
 }
 
 export function PromptsEditor() {

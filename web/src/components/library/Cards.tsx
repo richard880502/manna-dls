@@ -15,6 +15,8 @@ import {
   templateCardTitle,
 } from "./labels";
 import { MetaList } from "../MetaList";
+import { Highlighted } from "../search/Highlighted";
+import { MatchNote } from "../search/MatchNote";
 
 const TAGS_SHOWN = 3;
 
@@ -86,7 +88,7 @@ function TemplatePaper({ card }: { card: TemplateCardData }) {
  * A material as a card: a paper preview of its first lines with the file type (and 學習單？ when
  * Manna thinks it is one) in the corners, the title, a meta line, tags, whose it is, and actions.
  */
-export function MaterialCard({ card, actions }: { card: MaterialCardData; actions?: ReactNode }) {
+export function MaterialCard({ card, actions, q }: { card: MaterialCardData; actions?: ReactNode; q?: string }) {
   const ids = useId();
   const ocr = ocrBadge(card.ocr);
   return (
@@ -100,8 +102,9 @@ export function MaterialCard({ card, actions }: { card: MaterialCardData; action
         </div>
         <div className="lib-card-body">
           <h3 className="lib-card-title clamp-2" id={`${ids}-title`}>
-            {cardTitle(card)}
+            <Highlighted text={cardTitle(card)} q={q} />
           </h3>
+          <MatchNote match={card.match} q={q} />
           <MetaList className="lib-card-meta" items={materialCardMeta(card)} />
           <TagList tags={card.tags} />
           <p className="lib-card-foot">
@@ -119,7 +122,7 @@ export function MaterialCard({ card, actions }: { card: MaterialCardData; action
  * A template as a card: its sections on paper with 平台範本／我的 (and 讀取中／失敗) in the
  * corners, the title, 「4 區」「英文指示」「閱讀理解」, tags, and actions.
  */
-export function TemplateCard({ card, actions }: { card: TemplateCardData; actions: ReactNode }) {
+export function TemplateCard({ card, actions, q }: { card: TemplateCardData; actions: ReactNode; q?: string }) {
   const ids = useId();
   const status = card.status === "extracting" ? "讀取中" : card.status === "failed" ? "失敗" : null;
   return (
@@ -134,8 +137,9 @@ export function TemplateCard({ card, actions }: { card: TemplateCardData; action
         </div>
         <div className="lib-card-body">
           <h3 className="lib-card-title clamp-2" id={`${ids}-title`}>
-            {templateCardTitle(card)}
+            <Highlighted text={templateCardTitle(card)} q={q} />
           </h3>
+          <MatchNote match={card.match} q={q} />
           <MetaList className="lib-card-meta" items={templateCardMeta(card)} />
           <TagList tags={card.tags} />
           <p className="lib-card-foot">
