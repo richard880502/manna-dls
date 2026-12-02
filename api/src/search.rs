@@ -1,0 +1,430 @@
+//! Keyword search shared by every list with a search box (docs/SEARCH.md). One set of rules,
+//! so a teacher's words find the same things in the library, the community and the knowledge
+//! base, and the server and the browser agree on what matched (`web/src/lib/search.ts`).
+//!
+//! * **Terms**: the text is split at spaces (half- or full-width) and 、，,；; into at most
+//!   [`MAX_TERMS`] distinct terms, lowercased. A row matches when **every** term occurs in at
+//!   least one of the searched fields; different terms may occur in different fields.
+//! * **How a term occurs**: an ASCII term with a letter (`ai`, `climate`, `e-mail`) is an
+//!   English word and must stand as a whole word, optionally followed by `s` or `es` (`ai`
+//!   finds 「AI」 and 「AI-powered」 but not 「daily」). Every other term — Chinese, numbers,
+//!   codes, mixed — occurs anywhere as a substring (`115` finds 「115學測」).
+//! * **Relevance**: each field has a weight; a term scores the weight of the heaviest field it
+//!   occurs in, and a row's score is the sum over the terms. Lists order by it (then their own
+//!   order) while a search is active.
+//! * **Why it matched**: [`Query::push_snippet`] cuts the passage around the first hit in a
+//!   long field, and [`Query::hits`] tells which short fields a term occurs in, so a card can
+//!   say why it is there.
+
+use sqlx::{Postgres, QueryBuilder};
+
+/// A longer search text is cut here.
+pub const MAX_QUERY_CHARS: usize = 200;
+/// Terms after this many are ignored.
+pub const MAX_TERMS: usize = 8;
+/// Characters of a snippet before the hit.
+pub const SNIPPET_BEFORE: i32 = 30;
+/// Characters of a snippet in all.
+pub const SNIPPET_CHARS: i32 = 110;
+
+/// Characters that separate terms besides whitespace.
+const SEPARATORS: [char; 6] = ['、', '，', ',', '；', ';', '。'];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Term {
+    /// An English word, matched as a whole word (plural `s`/`es` allowed).
+    Word(String),
+    /// Anything else, matched as a substring.
+    Text(String),
+}
+
+impl Term {
+    fn new(lowered: String) -> Self {
+        if lowered.is_ascii() && lowered.chars().any(|c| c.is_ascii_alphabetic()) {
+            Self::Word(lowered)
+        } else {
+            Self::Text(lowered)
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Word(s) | Self::Text(s) => s,
+        }
+    }
+
+    /// The Postgres regular expression of a word: not preceded or followed by an ASCII letter
+    /// or digit (so a Chinese character next to it is a boundary).
+    pub fn word_pattern(word: &str) -> String {
+        let mut out = String::from("(?<![a-z0-9])");
+        for c in word.chars() {
+            if "\\.^$|?*+()[]{}".contains(c) {
+                out.push('\\');
+            }
+            out.push(c);
+        }
+        out.push_str("(?:e?s)?(?![a-z0-9])");
+        out
+    }
+
+    /// Whether the term occurs in `text` (any case).
+    pub fn occurs_in(&self, text: &str) -> bool {
+        let hay = text.to_lowercase();
+        match self {
+            Self::Text(t) => hay.contains(t.as_str()),
+            Self::Word(w) => word_at(&hay, w).is_some(),
+        }
+    }
+
+    /// ` <condition>` that the term occurs in the text expression `expr`.
+    fn push_in_text(&self, qb: &mut QueryBuilder<'_, Postgres>, expr: &str) {
+        match self {
+            Self::Text(t) => {
+                qb.push(format!("strpos(lower({expr}), "));
+                qb.push_bind(t.clone());
+                qb.push(") > 0");
+            }
+            Self::Word(w) => {
+                qb.push(format!("lower({expr}) ~ "));
+                qb.push_bind(Self::word_pattern(w));
+            }
+        }
+    }
+
+    /// ` <condition>` that the term occurs in the field.
+    fn push_in(&self, qb: &mut QueryBuilder<'_, Postgres>, field: &Field) {
+        match field.kind {
+            FieldKind::Text => self.push_in_text(qb, field.expr),
+            FieldKind::Tags => {
+                qb.push(format!(
+                    "EXISTS (SELECT 1 FROM unnest({}) AS search_tag WHERE ",
+                    field.expr
+                ));
+                self.push_in_text(qb, "search_tag");
+                qb.push(")");
+            }
+        }
+    }
+
+    /// The 1-based character position of the first occurrence in `expr` (0 when none).
+    fn push_position(&self, qb: &mut QueryBuilder<'_, Postgres>, expr: &str) {
+        match self {
+            Self::Text(t) => {
+                qb.push(format!("strpos(lower({expr}), "));
+                qb.push_bind(t.clone());
+                qb.push(")");
+            }
+            Self::Word(w) => {
+                qb.push(format!("regexp_instr(lower({expr}), "));
+                qb.push_bind(Self::word_pattern(w));
+                qb.push(")");
+            }
+        }
+    }
+}
+
+/// The byte offset of `word` standing as a whole word in the lowercased `hay`.
+fn word_at(hay: &str, word: &str) -> Option<usize> {
+    let alnum = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric());
+    let mut from = 0;
+    while let Some(found) = hay[from..].find(word) {
+        let start = from + found;
+        let mut end = start + word.len();
+        let rest = &hay[end..];
+        if rest.starts_with("es") && !alnum(rest[2..].chars().next()) {
+            end += 2;
+        } else if rest.starts_with('s') && !alnum(rest[1..].chars().next()) {
+            end += 1;
+        }
+        if !alnum(hay[..start].chars().next_back()) && !alnum(hay[end..].chars().next()) {
+            return Some(start);
+        }
+        from = start + word.len();
+    }
+    None
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldKind {
+    /// A text expression.
+    Text,
+    /// A `TEXT[]` expression: the term occurs in one of its elements.
+    Tags,
+}
+
+/// A searched field: an SQL expression over the list's rows, how much a hit in it weighs, and
+/// the name a card gives it when saying why it matched.
+#[derive(Debug, Clone, Copy)]
+pub struct Field<'a> {
+    pub name: &'static str,
+    pub expr: &'a str,
+    pub kind: FieldKind,
+    pub weight: i32,
+}
+
+impl<'a> Field<'a> {
+    pub const fn text(name: &'static str, expr: &'a str, weight: i32) -> Self {
+        Self {
+            name,
+            expr,
+            kind: FieldKind::Text,
+            weight,
+        }
+    }
+
+    pub const fn tags(name: &'static str, expr: &'a str, weight: i32) -> Self {
+        Self {
+            name,
+            expr,
+            kind: FieldKind::Tags,
+            weight,
+        }
+    }
+}
+
+/// Field weights every list uses, so 「標題中了」 means the same everywhere.
+pub mod weight {
+    /// An exact identifier (a curriculum code, a case code).
+    pub const CODE: i32 = 8;
+    pub const TITLE: i32 = 5;
+    /// Category, tags, kind: what the row is filed under.
+    pub const LABEL: i32 = 3;
+    /// A short description (a summary, a source note).
+    pub const SUMMARY: i32 = 2;
+    /// The full text.
+    pub const BODY: i32 = 1;
+}
+
+/// The parsed search text of a list.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Query {
+    terms: Vec<Term>,
+}
+
+impl Query {
+    pub fn parse(raw: &str) -> Self {
+        let raw: String = raw.chars().take(MAX_QUERY_CHARS).collect();
+        let mut terms: Vec<Term> = Vec::new();
+        for part in raw.split(|c: char| c.is_whitespace() || SEPARATORS.contains(&c)) {
+            if part.is_empty() || terms.len() == MAX_TERMS {
+                continue;
+            }
+            let term = Term::new(part.to_lowercase());
+            if !terms.contains(&term) {
+                terms.push(term);
+            }
+        }
+        Self { terms }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.terms.is_empty()
+    }
+
+    pub fn terms(&self) -> &[Term] {
+        &self.terms
+    }
+
+    /// Whether any term occurs in `text` (for saying which short fields matched).
+    pub fn hits(&self, text: &str) -> bool {
+        self.terms.iter().any(|t| t.occurs_in(text))
+    }
+
+    /// Whether any term occurs in one of `tags`.
+    pub fn hits_any(&self, tags: &[String]) -> bool {
+        tags.iter().any(|t| self.hits(t))
+    }
+
+    /// Whether every term occurs in one of `texts` (the browser's rule for lists it filters
+    /// itself; here for tests and small in-memory lists).
+    pub fn matches(&self, texts: &[&str]) -> bool {
+        self.terms
+            .iter()
+            .all(|t| texts.iter().any(|text| t.occurs_in(text)))
+    }
+
+    /// ` AND (...)`: every term occurs in one of the `fields`. Nothing for an empty query.
+    pub fn push_filter(&self, qb: &mut QueryBuilder<'_, Postgres>, fields: &[Field]) {
+        if self.is_empty() || fields.is_empty() {
+            return;
+        }
+        qb.push(" AND (");
+        for (i, term) in self.terms.iter().enumerate() {
+            if i > 0 {
+                qb.push(" AND ");
+            }
+            qb.push("(");
+            for (j, field) in fields.iter().enumerate() {
+                if j > 0 {
+                    qb.push(" OR ");
+                }
+                term.push_in(qb, field);
+            }
+            qb.push(")");
+        }
+        qb.push(")");
+    }
+
+    /// An integer expression: the row's relevance (0 for an empty query).
+    pub fn push_score(&self, qb: &mut QueryBuilder<'_, Postgres>, fields: &[Field]) {
+        if self.is_empty() || fields.is_empty() {
+            qb.push("0");
+            return;
+        }
+        let mut by_weight: Vec<&Field> = fields.iter().collect();
+        by_weight.sort_by_key(|f| -f.weight);
+        qb.push("(");
+        for (i, term) in self.terms.iter().enumerate() {
+            if i > 0 {
+                qb.push(" + ");
+            }
+            qb.push("CASE");
+            for field in &by_weight {
+                qb.push(" WHEN ");
+                term.push_in(qb, field);
+                qb.push(format!(" THEN {}", field.weight));
+            }
+            qb.push(" ELSE 0 END");
+        }
+        qb.push(")");
+    }
+
+    /// A text expression: the passage of `expr` around the first term found in it, with 「…」
+    /// where it is cut, or NULL when no term occurs in it (or the query is empty). Pass it
+    /// through [`tidy_snippet`] before showing it.
+    pub fn push_snippet(&self, qb: &mut QueryBuilder<'_, Postgres>, expr: &str) {
+        if self.is_empty() {
+            qb.push("NULL::text");
+            return;
+        }
+        qb.push(format!(
+            "(SELECT CASE WHEN hit.at IS NULL THEN NULL ELSE \
+             (CASE WHEN hit.at > {before} + 1 THEN '…' ELSE '' END) || \
+             substr({expr}, greatest(hit.at - {before}, 1), {chars}) || \
+             (CASE WHEN greatest(hit.at - {before}, 1) + {chars} <= length({expr}) THEN '…' ELSE '' END) \
+             END FROM (SELECT COALESCE(",
+            before = SNIPPET_BEFORE,
+            chars = SNIPPET_CHARS,
+        ));
+        for (i, term) in self.terms.iter().enumerate() {
+            if i > 0 {
+                qb.push(", ");
+            }
+            qb.push("NULLIF(");
+            term.push_position(qb, expr);
+            qb.push(", 0)");
+        }
+        qb.push(") AS at) AS hit)");
+    }
+}
+
+/// A snippet from [`Query::push_snippet`] with its whitespace collapsed; `None` stays `None`.
+pub fn tidy_snippet(raw: Option<String>) -> Option<String> {
+    raw.map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|s| !s.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn terms(raw: &str) -> Vec<Term> {
+        Query::parse(raw).terms().to_vec()
+    }
+
+    #[test]
+    fn splits_at_spaces_and_chinese_separators_lowercased_without_repeats() {
+        assert_eq!(
+            terms(" 115　試題、AI,ai；參考答案 "),
+            vec![
+                Term::Text("115".into()),
+                Term::Text("試題".into()),
+                Term::Word("ai".into()),
+                Term::Text("參考答案".into()),
+            ]
+        );
+        assert!(Query::parse("  、 ").is_empty());
+        assert_eq!(terms("a b c d e f g h i j").len(), MAX_TERMS);
+        assert_eq!(
+            terms("115學測 e-mail"),
+            vec![Term::Text("115學測".into()), Term::Word("e-mail".into()),]
+        );
+    }
+
+    #[test]
+    fn an_english_word_stands_alone_and_may_be_plural() {
+        let ai = Term::Word("ai".into());
+        assert!(ai.occurs_in("AI tools"));
+        assert!(ai.occurs_in("AI-powered"));
+        assert!(ai.occurs_in("AI科技"));
+        assert!(ai.occurs_in("生成式ai"));
+        assert!(ai.occurs_in("many AIs"));
+        assert!(!ai.occurs_in("daily railroad remain"));
+        assert!(!ai.occurs_in("aid"));
+        let class = Term::Word("class".into());
+        assert!(class.occurs_in("two classes"));
+        assert!(!class.occurs_in("classroom"));
+        // A later occurrence counts when the first is inside a word.
+        assert!(ai.occurs_in("said: ai"));
+    }
+
+    #[test]
+    fn other_terms_are_substrings() {
+        assert!(Term::Text("115".into()).occurs_in("115學測英文_試題"));
+        assert!(Term::Text("課綱".into()).occurs_in("十二年國教課綱"));
+        assert!(!Term::Text("課綱".into()).occurs_in("課程綱要"));
+    }
+
+    #[test]
+    fn every_term_must_occur_somewhere() {
+        let q = Query::parse("115 試題");
+        assert!(q.matches(&["115學測英文_試題"]));
+        assert!(q.matches(&["學測英文", "115、試題"]));
+        assert!(!q.matches(&["115學測英文_答案"]));
+        assert!(Query::default().matches(&["anything"]));
+    }
+
+    #[test]
+    fn the_word_pattern_escapes_regex_characters() {
+        assert_eq!(
+            Term::word_pattern("c++"),
+            "(?<![a-z0-9])c\\+\\+(?:e?s)?(?![a-z0-9])"
+        );
+    }
+
+    #[test]
+    fn the_sql_binds_every_term() {
+        let q = Query::parse("ai 課綱");
+        let fields = [
+            Field::text("title", "m.title", weight::TITLE),
+            Field::tags("tags", "m.tags", weight::LABEL),
+        ];
+        let mut qb = QueryBuilder::<Postgres>::new("SELECT 1 FROM m WHERE true");
+        q.push_filter(&mut qb, &fields);
+        assert_eq!(
+            qb.sql(),
+            "SELECT 1 FROM m WHERE true AND ((lower(m.title) ~ $1 OR EXISTS (SELECT 1 FROM \
+             unnest(m.tags) AS search_tag WHERE lower(search_tag) ~ $2)) AND (strpos(lower(m.title), \
+             $3) > 0 OR EXISTS (SELECT 1 FROM unnest(m.tags) AS search_tag WHERE \
+             strpos(lower(search_tag), $4) > 0)))"
+        );
+        let mut qb = QueryBuilder::<Postgres>::new("SELECT ");
+        q.push_score(&mut qb, &fields);
+        assert!(qb
+            .sql()
+            .starts_with("SELECT (CASE WHEN lower(m.title) ~ $1 THEN 5 WHEN EXISTS"));
+        let mut qb = QueryBuilder::<Postgres>::new("SELECT ");
+        Query::default().push_score(&mut qb, &fields);
+        assert_eq!(qb.sql(), "SELECT 0");
+    }
+
+    #[test]
+    fn snippets_collapse_whitespace() {
+        assert_eq!(
+            tidy_snippet(Some("…the  climate\n change …".into())).as_deref(),
+            Some("…the climate change …")
+        );
+        assert_eq!(tidy_snippet(Some(" \n".into())), None);
+        assert_eq!(tidy_snippet(None), None);
+    }
+}
