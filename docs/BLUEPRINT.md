@@ -178,11 +178,11 @@ AI 供應商 ◄──────────────┘（只經後端；�
 - Coolify 專案 `manna-dls`（production 環境）內的主要資源：
   - **manna-dls**：Docker Compose 應用（來源 `richard880502/manna-dls` 的 `deploy` 分支），埠 `127.0.0.1:8080:8080`，只對本機開放。
   - **manna-dls-db**：獨立的 Coolify PostgreSQL 資源（`pgvector/pgvector:pg17`），不對外開 port，只在 Coolify 內部網路可見；使用 Coolify 的排程備份。
-  - **manna-dls-minio**：獨立的 Coolify MinIO 資源（教材原檔、學習單圖片），不對外開 port、不設網域、關閉主控台，只在 Coolify 內部網路可見；資料卷屬於這個資源，重新部署或重建應用不會動到檔案。**目前沒有備份**（見 §13.3）。
+  - **manna-dls-minio**：獨立的 Coolify MinIO 資源（教材原檔、學習單圖片），不對外開 port、不設網域、關閉主控台，只在 Coolify 內部網路可見；資料卷屬於這個資源，重新部署或重建應用不會動到檔案；使用 Coolify 的排程備份（資料卷，見 §13.3）。
 - 應用與 MinIO 資源都開啟「Connect to predefined network」，應用才能連到資料庫與 MinIO。
 - 環境變數（在 Coolify 設定，不進版本庫）：`DATABASE_URL`（資料庫資源的 Postgres URL (internal)）、`AI_PROVIDER`、`AI_MODEL`、`ANTHROPIC_API_KEY`、`DEMO_MODE`；`ADMIN_BOOTSTRAP_CODE` 由 Coolify 自動產生（`SERVICE_PASSWORD_ADMINCODE`）；`S3_ENDPOINT`、`S3_ACCESS_KEY`、`S3_SECRET_KEY`（MinIO 資源的內部網址與只限 `manna-materials` 的帳號，見 §13.3）；選填 `DATABASE_MAX_CONNECTIONS`（API 連線池上限，預設 20；部署時新舊兩個容器會短暫並存，兩倍要遠低於資料庫的 `max_connections`）。
 - nginx：`manna.biobank.tw` 反向代理到 `127.0.0.1:8080`，沿用 Certbot 憑證。
-- 備份：資料庫資源每日排程備份（規格 6.2 要求每日加密備份並定期還原演練；異地備份目的地待定）。
+- 備份：資料庫資源與 MinIO 資料卷都用 Coolify 的每日排程備份，只存在主機本機（規格 6.2 要求每日加密備份並定期還原演練；異地備份目的地待定）。
 
 ## 11. 時程（對應規格里程碑）
 
@@ -250,7 +250,7 @@ API 合約見 `docs/API.md`「Phase 2.2：教材與註記」；給規格 §12 �
 - **瀏覽器不碰儲存空間**：預覽與下載一律走 `GET /api/materials/:id/file`，先檢查擁有者再由後端串流（支援 Range，影音可以拖曳）。`<img>`／`<audio>`／`<video>` 帶不了登入權杖，所以後端發 60 分鐘有效、只對一份教材與一位教師有效、以程序內隨機金鑰簽章的**本站**連結（不是 MinIO 的 presigned URL）：連結即使外流也只能在擁有者仍擁有該教材時使用，教材刪除後立即失效；後端重啟後舊連結失效，前端會自動重拿。代價是檔案流量經過後端，以 2 核心主機與教材檔大小（≤100 MB、Range 分段）而言可以接受。
 - **刪除是真的刪除**：先刪物件，失敗就整個不刪並告訴教師（不會留下沒人管得到的原檔）；成功後在同一個交易裡刪掉教材列（文字、段落）、註記與連結，課例 SOP 各版本改標「教材已刪除」並把從教材逐字引用的片段換成「［教材已刪除］」，AI 紀錄（`ai_interactions.output`、`lesson_sop_jobs.result`）中的逐字引文同樣移除。教師自己寫的分析、目標、任務保留。
 - AI 紀錄的輸入快照原本就只存教材字數與雜湊；第 3 步課綱檢索的查詢字串過去含教材前 2,000 字，`0009` 起改存字數與雜湊，舊紀錄在 migration 中一併改寫。
-- **資料庫備份**：備份檔仍可能含有已刪除教材的文字，直到備份輪替過期。正式環境的備份保留天數由主持人決定（§12）；MinIO 不做版本保留，物件沒有備份副本。
+- **備份與刪除**：資料庫備份仍可能含有已刪除教材的文字，MinIO 資料卷的備份也仍含已刪除的原檔，兩者都要等備份輪替過期才真正消失。正式環境的備份保留天數由主持人決定（§12）；MinIO 本身不做版本保留。
 - 對應規格 4.5：教材只屬於該教師，不進共用知識庫、不給其他教師、不用於訓練；只在核准環境處理。上傳畫面提醒不得上傳學生作業、姓名、成績、照片，以及著作權。
 - 上限（2 核心／8 GB 主機）：文件（.txt .docx .pdf）20 MB、圖片（.png .jpg .webp .gif）10 MB、音訊（.mp3 .m4a .wav）30 MB、影片（.mp4 .webm）100 MB；每位教師檔案合計 1 GB、教材 300 份；同時最多 2 個上傳在記憶體中處理。副檔名之外也檢查檔頭（magic bytes），內容不符就拒收；回應的 Content-Type 由伺服器決定，並加 `nosniff` 與 sandbox CSP。
 - 單元的「教材優先」菜單（`unit_materials`）仍是獨立的貼上文字功能，尚未併入教材庫（見 `docs/ENGINEERING_REPLY.md` 待辦）。
@@ -261,7 +261,7 @@ API 合約見 `docs/API.md`「Phase 2.2：教材與註記」；給規格 §12 �
 - **bucket**：`manna-materials` 由管理者用 root 帳號建立（不開 versioning）。後端啟動時只用 `HEAD` 確認 bucket 存在；受限帳號建不了 bucket，所以換新的 MinIO 時要先建好 bucket。
 - **搬遷**：用 `mc mirror` 從舊的複製到新的，逐一核對物件數、總大小、每個物件的 SHA-256 與 Content-Type，再切換 app 的三個變數；切換後從舊的補拷貝一次。舊資料卷保留到確認沒問題才刪。
 - 主機 nginx 的 manna 站台已設 `client_max_body_size 105m;`。
-- **待辦**：MinIO 資料卷不在任何備份內（Coolify 的排程備份只涵蓋資料庫），備份方式與異地備份一起由主持人決定（§12）。
+- **備份**（2026-12-02 起）：`manna-dls-minio` 資源的 Backups 設了資料卷的排程備份（整卷 tar.gz）：每天 03:30 UTC，排在資料庫備份（03:00 UTC）之後，所以還原時檔案會涵蓋資料庫備份當下引用的所有檔案。封存時 MinIO 照常運作（不停容器）；只存在主機本機，保留 14 份／30 天／5 GB，與資料庫備份相同；連續 2 天沒有備份會發通知。2026-12-02 做過還原演練：把備份檔解開，起一個不接網路的 MinIO，211 個物件的清單與每個物件的 SHA-256 都與正式環境一致。還原時把備份解到新的資料卷再起 MinIO，或起臨時 MinIO 後用 `mc mirror` 複製回去。**待辦**：沒有異地備份，目的地與資料庫備份一起由主持人決定（§12）。
 
 ### 13.4 其他延後項目
 
