@@ -352,7 +352,7 @@ pub async fn browse_items(
                 source_version, source_page, source_sha256, import_batch_id, created_at,
                 retired_at, ",
     );
-    words.push_snippet(&mut list, "content");
+    words.push_snippet(&mut list, &ITEM_FIELDS, "text");
     list.push(" AS content_snippet FROM knowledge_items");
     push_item_where(&mut list, &filter, &words);
     list.push(" ORDER BY ");

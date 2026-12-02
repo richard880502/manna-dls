@@ -12,9 +12,9 @@
 //! * **Relevance**: each field has a weight; a term scores the weight of the heaviest field it
 //!   occurs in, and a row's score is the sum over the terms. Lists order by it (then their own
 //!   order) while a search is active.
-//! * **Why it matched**: [`Query::push_snippet`] cuts the passage around the first hit in a
-//!   long field, and [`Query::hits`] tells which short fields a term occurs in, so a card can
-//!   say why it is there.
+//! * **Why it matched**: [`Query::hits`] tells which short fields a term occurs in, and when
+//!   they do not hold every term, [`Query::push_snippet`] cuts the passage of the full text
+//!   around the first missing one, so a card can say why it is there.
 
 use serde::Serialize;
 use sqlx::{Postgres, QueryBuilder};
@@ -310,10 +310,11 @@ impl Query {
         qb.push(")");
     }
 
-    /// An integer expression: the row's relevance (0 for an empty query).
+    /// An integer expression: the row's relevance (0 for an empty query, written `0::int` so
+    /// that `ORDER BY` does not read it as a column position).
     pub fn push_score(&self, qb: &mut QueryBuilder<'_, Postgres>, fields: &[Field]) {
         if self.is_empty() || fields.is_empty() {
-            qb.push("0");
+            qb.push("0::int");
             return;
         }
         let mut by_weight: Vec<&Field> = fields.iter().collect();
@@ -334,14 +335,21 @@ impl Query {
         qb.push(")");
     }
 
-    /// A text expression: the passage of `expr` around the first term found in it, with 「…」
-    /// where it is cut, or NULL when no term occurs in it (or the query is empty). Pass it
-    /// through [`tidy_snippet`] before showing it.
-    pub fn push_snippet(&self, qb: &mut QueryBuilder<'_, Postgres>, expr: &str) {
+    /// A text expression: the passage of the full-text field `body` (one of `fields`, by name)
+    /// around the first term that none of the other fields contains, with 「…」 where it is cut.
+    /// NULL when the other fields already contain every term (the title or the tags say why
+    /// the row is there; a passage would only repeat it), when the body has none of the
+    /// missing terms, or when the query is empty. Pass it through [`tidy_snippet`].
+    pub fn push_snippet(&self, qb: &mut QueryBuilder<'_, Postgres>, fields: &[Field], body: &str) {
+        let Some(expr) = fields.iter().find(|f| f.name == body).map(|f| f.expr) else {
+            qb.push("NULL::text");
+            return;
+        };
         if self.is_empty() {
             qb.push("NULL::text");
             return;
         }
+        let others: Vec<&Field> = fields.iter().filter(|f| f.name != body).collect();
         qb.push(format!(
             "(SELECT CASE WHEN hit.at IS NULL THEN NULL ELSE \
              (CASE WHEN hit.at > {before} + 1 THEN '…' ELSE '' END) || \
@@ -355,9 +363,14 @@ impl Query {
             if i > 0 {
                 qb.push(", ");
             }
-            qb.push("NULLIF(");
+            qb.push("CASE WHEN NOT (false");
+            for field in &others {
+                qb.push(" OR ");
+                term.push_in(qb, field);
+            }
+            qb.push(") THEN NULLIF(");
             term.push_position(qb, expr);
-            qb.push(", 0)");
+            qb.push(", 0) END");
         }
         qb.push(") AS at) AS hit)");
     }
@@ -460,7 +473,7 @@ mod tests {
             .starts_with("SELECT (CASE WHEN lower(m.title) ~ $1 THEN 5 WHEN EXISTS"));
         let mut qb = QueryBuilder::<Postgres>::new("SELECT ");
         Query::default().push_score(&mut qb, &fields);
-        assert_eq!(qb.sql(), "SELECT 0");
+        assert_eq!(qb.sql(), "SELECT 0::int");
     }
 
     #[test]
@@ -481,6 +494,24 @@ mod tests {
             .unwrap();
         assert!(m.fields.is_empty() && m.snippet.is_none());
         assert_eq!(Query::default().explain(&[("title", "x")], &[], None), None);
+    }
+
+    #[test]
+    fn a_snippet_is_only_cut_for_terms_the_other_fields_lack() {
+        let fields = [
+            Field::text("title", "m.title", weight::TITLE),
+            Field::text("text", "m.text", weight::BODY),
+        ];
+        let mut qb = QueryBuilder::<Postgres>::new("SELECT ");
+        Query::parse("課綱").push_snippet(&mut qb, &fields, "text");
+        let sql = qb.sql();
+        assert!(sql.contains(
+            "COALESCE(CASE WHEN NOT (false OR strpos(lower(m.title), $1) > 0) THEN \
+             NULLIF(strpos(lower(m.text), $2), 0) END)"
+        ));
+        let mut qb = QueryBuilder::<Postgres>::new("SELECT ");
+        Query::parse("課綱").push_snippet(&mut qb, &fields, "missing");
+        assert_eq!(qb.sql(), "SELECT NULL::text");
     }
 
     #[test]

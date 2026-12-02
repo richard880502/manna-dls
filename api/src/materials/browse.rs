@@ -815,7 +815,7 @@ pub async fn materials(
     let admin = query.area == MaterialArea::Admin;
     let mut qb = QueryBuilder::new(MATERIAL_COLUMNS);
     qb.push(", ");
-    query.q.push_snippet(&mut qb, "m.text");
+    query.q.push_snippet(&mut qb, &MATERIAL_FIELDS, "text");
     qb.push(" AS snippet");
     qb.push(MATERIAL_FROM);
     query.push_base(&mut qb);

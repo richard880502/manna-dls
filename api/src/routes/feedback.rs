@@ -172,7 +172,7 @@ pub async fn teacher_cases(
     let mut qb = QueryBuilder::<Postgres>::new(
         "SELECT case_code, school_track, grade, topic, summary, details, ",
     );
-    q.push_snippet(&mut qb, "details");
+    q.push_snippet(&mut qb, &CASE_FIELDS, "details");
     qb.push(" AS details_snippet FROM teacher_cases WHERE approved AND school_track IN (");
     qb.push_bind(teacher.track().to_string());
     qb.push(", 'both')");
