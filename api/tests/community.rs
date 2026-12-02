@@ -692,6 +692,124 @@ async fn explore_lists_shared_worksheets_with_search_sort_and_counts() {
     );
 }
 
+#[tokio::test]
+async fn explore_search_finds_words_across_fields_and_orders_by_relevance() {
+    let app = test_app!();
+    switch(&app, true).await;
+    let a = app.teacher("T-AAA", "general").await;
+    let c = app.teacher("T-CCC", "general").await;
+    // Oldest to newest. `title` has the words in its title, `label` in a material kind,
+    // `goal` in its objective, `plain` nowhere.
+    let title = simple_worksheet(&app, &a, "Climate Change Reading").await;
+    let label = simple_worksheet(&app, &a, "Weekend Plans").await;
+    let goal = simple_worksheet(&app, &a, "Daily Routines").await;
+    let plain = simple_worksheet(&app, &a, "Classroom Rules").await;
+    for id in [title, label, goal, plain] {
+        share(&app, &a, id, "code", true).await;
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+    sqlx::query(
+        "UPDATE worksheets SET settings = settings
+             || '{\"material_types\": [\"影片素材\"]}'::jsonb WHERE id = $1",
+    )
+    .bind(label)
+    .execute(&app.db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE worksheets SET settings = settings
+             || '{\"content_objective\": \"能說明 climate 與日常生活的關係\"}'::jsonb
+         WHERE id = $1",
+    )
+    .bind(goal)
+    .execute(&app.db)
+    .await
+    .unwrap();
+
+    // Without search words there is no `match` and the order is newest first.
+    let all = explore(&app, &c, "").await;
+    assert_eq!(ids(&all), vec![plain, goal, label, title]);
+    assert!(all["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|i| i.get("match").is_none()));
+
+    // A whole English word: found in the title and the objective, not inside another word.
+    let r = explore(&app, &c, "?q=climate").await;
+    assert_eq!(ids(&r), vec![title, goal], "title (5) before objective (2)");
+    assert_eq!(r["items"][0]["match"]["fields"], json!(["title"]));
+    assert_eq!(r["items"][1]["match"]["fields"], json!(["objectives"]));
+    assert!(r["items"][0]["match"]["snippet"].is_null());
+    assert_eq!(r["total"], 2);
+    assert!(explore(&app, &c, "?q=clim").await["items"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    assert!(explore(&app, &c, "?q=day").await["items"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+
+    // Every word must occur, each in any field: a title word and a material kind.
+    let r = explore(&app, &c, "?q=weekend%E3%80%81%E5%BD%B1%E7%89%87").await; // weekend、影片
+    assert_eq!(ids(&r), vec![label]);
+    assert_eq!(r["items"][0]["match"]["fields"], json!(["title", "labels"]));
+    assert!(explore(&app, &c, "?q=weekend+climate").await["items"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+
+    // Relevance is the default with words; an explicit sort wins.
+    let r = explore(&app, &c, "?q=climate+%E6%97%A5%E5%B8%B8").await; // climate 日常
+    assert_eq!(ids(&r), vec![goal], "日常 is only in the objective");
+    let by_default = explore(&app, &c, "?q=reading+climate").await;
+    assert_eq!(ids(&by_default), vec![title]);
+    let r = explore(&app, &c, "?q=climate&sort=newest").await;
+    assert_eq!(ids(&r), vec![goal, title], "newest first, not by relevance");
+    assert!(r["items"][0].get("match").is_some());
+    let r = explore(&app, &c, "?q=climate&sort=relevance").await;
+    assert_eq!(ids(&r), vec![title, goal]);
+    let r = explore(&app, &c, "?sort=relevance").await;
+    assert_eq!(ids(&r), vec![plain, goal, label, title], "no words: newest");
+    // Paging keeps the relevance order.
+    let r = explore(&app, &c, "?q=climate&limit=1&offset=1").await;
+    assert_eq!((ids(&r), r["total"].as_i64()), (vec![goal], Some(2)));
+
+    // The text inside the worksheet is not searched.
+    assert!(explore(&app, &c, "?q=umbrella").await["items"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+
+    // 我的分享 searches the same fields, and 我的收藏 too.
+    let (s, mine) = app.get("/api/community/mine?q=climate", Some(&a)).await;
+    assert_eq!(s, StatusCode::OK, "{mine}");
+    let mine_ids: Vec<i64> = mine["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(mine_ids, vec![title, goal]);
+    assert_eq!(mine["items"][0]["match"]["fields"], json!(["title"]));
+    let (_, mine) = app.get("/api/community/mine", Some(&a)).await;
+    assert!(mine["items"][0].get("match").is_none());
+    for id in [goal, title] {
+        let (s, _) = app
+            .post(
+                &format!("/api/community/worksheets/{id}/save"),
+                Some(&c),
+                json!({}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK);
+    }
+    let (s, saved) = app.get("/api/community/saves?q=climate", Some(&c)).await;
+    assert_eq!(s, StatusCode::OK, "{saved}");
+    assert_eq!(ids(&saved), vec![title, goal]);
+}
+
 // ---------------------------------------------------------------- privacy
 
 /// Every string that is only the owner's: the research id of an anonymous owner, their ids and

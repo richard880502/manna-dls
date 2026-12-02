@@ -10,11 +10,11 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::PgPool;
+use sqlx::{PgPool, Postgres, QueryBuilder};
 
 use crate::audit::log_usage;
-use crate::db::escape_like;
 use crate::error::{AppError, AppResult};
+use crate::search;
 use crate::validation::max_chars_400;
 use crate::worksheet::assemble::{project, Sheet};
 use crate::worksheet::images::{self, SlotState};
@@ -232,6 +232,10 @@ pub struct Card {
     /// 我的收藏 only: when the teacher saved it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub saved_at: Option<DateTime<Utc>>,
+    /// Why the card is in the results (the fields the search words occur in); only while a
+    /// search is active.
+    #[serde(rename = "match", skip_serializing_if = "Option::is_none")]
+    pub matched: Option<search::Match>,
 }
 
 #[derive(Debug, Serialize)]
@@ -252,13 +256,17 @@ pub enum Sort {
     Newest,
     Remixed,
     Saved,
+    /// Best match first (needs search words; without them it is `newest`).
+    Relevance,
 }
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Query {
-    /// A part of the title.
+    /// Search words (docs/SEARCH.md): every word must occur in the title, the material kinds,
+    /// tasks or the objectives.
     pub q: Option<String>,
+    /// Default: `relevance` while `q` has words, `newest` otherwise.
     pub sort: Option<Sort>,
     /// `worksheet`, `comprehension` or `tiered`.
     pub output: Option<String>,
@@ -347,6 +355,11 @@ struct CardRow {
     content: serde_json::Value,
     saved_at: Option<DateTime<Utc>>,
     total: i64,
+    /// Selected by the list only: the labels and the objectives the search looks in.
+    #[sqlx(default)]
+    labels: Vec<String>,
+    #[sqlx(default)]
+    objectives: String,
 }
 
 struct CardParts {
@@ -354,6 +367,8 @@ struct CardParts {
     content: Content,
     saved_at: Option<DateTime<Utc>>,
     total: i64,
+    labels: Vec<String>,
+    objectives: String,
 }
 
 impl CardRow {
@@ -375,6 +390,8 @@ impl CardRow {
             },
             saved_at: self.saved_at,
             total: self.total,
+            labels: self.labels,
+            objectives: self.objectives,
             content,
         }
     }
@@ -387,7 +404,21 @@ fn clamp(q: &Query) -> (i64, i64) {
     )
 }
 
-fn check_query(q: &Query) -> AppResult<(Option<String>, Option<&str>, Option<&str>)> {
+/// The searched fields of a worksheet card (docs/SEARCH.md). `w` is the worksheet; only its
+/// short descriptive fields, never the document text.
+const LABELS: &str = "ARRAY(SELECT jsonb_array_elements_text(
+        COALESCE(w.settings -> 'material_types', '[]'::jsonb)
+        || COALESCE(w.settings -> 'student_tasks', '[]'::jsonb)))";
+const OBJECTIVES: &str = "concat_ws(' ', COALESCE(w.settings ->> 'content_objective',
+                                     w.settings ->> 'objective'),
+                          w.settings ->> 'language_objective')";
+const FIELDS: [search::Field<'static>; 3] = [
+    search::Field::text("title", "w.title", search::weight::TITLE),
+    search::Field::tags("labels", LABELS, search::weight::LABEL),
+    search::Field::text("objectives", OBJECTIVES, search::weight::SUMMARY),
+];
+
+fn check_query(q: &Query) -> AppResult<(search::Query, Option<&str>, Option<&str>)> {
     let text = q.q.as_deref().map(str::trim).filter(|t| !t.is_empty());
     max_chars_400("搜尋字", text.unwrap_or_default(), MAX_QUERY_CHARS)?;
     let output = q.output.as_deref().filter(|o| !o.is_empty());
@@ -402,21 +433,41 @@ fn check_query(q: &Query) -> AppResult<(Option<String>, Option<&str>, Option<&st
             "level 需為 basic、standard 或 advanced。",
         ));
     }
-    Ok((text.map(|t| format!("%{}%", escape_like(t))), output, level))
+    Ok((
+        search::Query::parse(text.unwrap_or_default()),
+        output,
+        level,
+    ))
+}
+
+fn explain(
+    words: &search::Query,
+    title: &str,
+    labels: &[String],
+    objectives: &str,
+) -> Option<search::Match> {
+    words.explain(
+        &[("title", title), ("objectives", objectives)],
+        &[("labels", labels)],
+        None,
+    )
 }
 
 async fn page(db: &PgPool, viewer: i64, q: &Query, saved_only: bool) -> AppResult<Page> {
-    let (pattern, output, level) = check_query(q)?;
+    let (words, output, level) = check_query(q)?;
     let (limit, offset) = clamp(q);
+    let relevance = !words.is_empty() && q.sort.is_none_or(|sort| sort == Sort::Relevance);
     let order = if saved_only {
         "ss.created_at DESC, w.id DESC"
     } else {
         match q.sort.unwrap_or_default() {
-            Sort::Newest => "w.shared_at DESC, w.id DESC",
+            Sort::Newest | Sort::Relevance => "w.shared_at DESC, w.id DESC",
             Sort::Remixed => "remixes DESC, w.shared_at DESC, w.id DESC",
             Sort::Saved => "saves DESC, w.shared_at DESC, w.id DESC",
         }
     };
+    // The viewer is a number, so it goes in as text and the columns keep their `$1`.
+    let me = viewer.to_string();
     let (saved_col, saved_join) = if saved_only {
         (
             "ss.created_at",
@@ -426,34 +477,46 @@ async fn page(db: &PgPool, viewer: i64, q: &Query, saved_only: bool) -> AppResul
         ("NULL::timestamptz", "")
     };
     let visible_sql = visible("w");
-    let sql = format!(
-        "SELECT {CARD_COLUMNS}, {saved_col} AS saved_at, COUNT(*) OVER () AS total
+    let head = format!(
+        "SELECT {CARD_COLUMNS}, {saved_col} AS saved_at, {LABELS} AS labels,
+                {OBJECTIVES} AS objectives, COUNT(*) OVER () AS total
            {CARD_FROM} {saved_join}
-          WHERE {visible_sql}
-            AND ($2::TEXT IS NULL OR w.title ILIKE $2 ESCAPE '\\')
-            AND ($3::TEXT IS NULL OR w.settings ->> 'output' = $3)
-            AND ($4::TEXT IS NULL OR jsonb_exists(v.content -> 'levels', $4))
-          ORDER BY {order} LIMIT $5 OFFSET $6"
-    );
-    let rows: Vec<CardRow> = sqlx::query_as(&sql)
-        .bind(viewer)
-        .bind(pattern)
-        .bind(output)
-        .bind(level)
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(db)
-        .await?;
+          WHERE {visible_sql} AND ("
+    )
+    .replace("$1", &me);
+    let mut qb = QueryBuilder::<Postgres>::new(head);
+    qb.push_bind(output);
+    qb.push("::TEXT IS NULL OR w.settings ->> 'output' = ");
+    qb.push_bind(output);
+    qb.push(") AND (");
+    qb.push_bind(level);
+    qb.push("::TEXT IS NULL OR jsonb_exists(v.content -> 'levels', ");
+    qb.push_bind(level);
+    qb.push("))");
+    words.push_filter(&mut qb, &FIELDS);
+    qb.push(" ORDER BY ");
+    if relevance {
+        words.push_score(&mut qb, &FIELDS);
+        qb.push(" DESC, ");
+    }
+    qb.push(order);
+    qb.push(" LIMIT ");
+    qb.push_bind(limit);
+    qb.push(" OFFSET ");
+    qb.push_bind(offset);
+    let rows: Vec<CardRow> = qb.build_query_as().fetch_all(db).await?;
     let mut total = 0;
     let mut items = Vec::with_capacity(rows.len());
     for r in rows {
         let row = r.parts();
         total = row.total;
         let cover = cover(&row.meta.title, &row.content);
+        let matched = explain(&words, &row.meta.title, &row.labels, &row.objectives);
         items.push(Card {
             meta: row.meta,
             cover,
             saved_at: row.saved_at,
+            matched,
         });
     }
     let unavailable = if saved_only {
@@ -512,6 +575,9 @@ pub struct Mine {
     pub output: Option<String>,
     pub levels: Vec<Level>,
     pub cover: Option<Sheet>,
+    /// Why the worksheet is in the results; only while a search is active.
+    #[serde(rename = "match", skip_serializing_if = "Option::is_none")]
+    pub matched: Option<search::Match>,
 }
 
 #[derive(Debug, Serialize)]
@@ -534,38 +600,47 @@ struct MineRow {
     saves: i64,
     remixes: i64,
     content: serde_json::Value,
+    labels: Vec<String>,
+    objectives: String,
     total: i64,
 }
 
 /// The caller's worksheets that have content (the ones that can be shared), newest edit first.
 pub async fn mine(state: &AppState, teacher_id: i64, q: &Query) -> AppResult<MinePage> {
     require_enabled(&state.db).await?;
-    let (pattern, _, _) = check_query(q)?;
+    let (words, _, _) = check_query(q)?;
     let (limit, offset) = clamp(q);
-    let rows: Vec<MineRow> = sqlx::query_as(
+    let mut qb = QueryBuilder::<Postgres>::new(format!(
         "SELECT w.id, w.title, w.updated_at, w.shared_at, w.share_name, w.share_allow_remix,
                 w.settings ->> 'output' AS output,
                 (SELECT COUNT(*) FROM worksheet_saves s WHERE s.worksheet_id = w.id) AS saves,
                 (SELECT COUNT(*) FROM worksheets r WHERE r.remixed_from = w.id) AS remixes,
-                v.content, COUNT(*) OVER () AS total
+                v.content, {LABELS} AS labels, {OBJECTIVES} AS objectives,
+                COUNT(*) OVER () AS total
            FROM worksheets w
            JOIN LATERAL (SELECT content FROM worksheet_versions
                           WHERE worksheet_id = w.id ORDER BY version_no DESC LIMIT 1) v ON TRUE
-          WHERE w.teacher_id = $1 AND w.deleted_at IS NULL AND w.generated
-            AND ($2::TEXT IS NULL OR w.title ILIKE $2 ESCAPE '\\')
-          ORDER BY w.updated_at DESC, w.id DESC LIMIT $3 OFFSET $4",
-    )
-    .bind(teacher_id)
-    .bind(pattern)
-    .bind(limit)
-    .bind(offset)
-    .fetch_all(&state.db)
-    .await?;
+          WHERE w.teacher_id = "
+    ));
+    qb.push_bind(teacher_id);
+    qb.push(" AND w.deleted_at IS NULL AND w.generated");
+    words.push_filter(&mut qb, &FIELDS);
+    qb.push(" ORDER BY ");
+    if !words.is_empty() {
+        words.push_score(&mut qb, &FIELDS);
+        qb.push(" DESC, ");
+    }
+    qb.push("w.updated_at DESC, w.id DESC LIMIT ");
+    qb.push_bind(limit);
+    qb.push(" OFFSET ");
+    qb.push_bind(offset);
+    let rows: Vec<MineRow> = qb.build_query_as().fetch_all(&state.db).await?;
     let mut total = 0;
     let mut items = Vec::with_capacity(rows.len());
     for r in rows {
         total = r.total;
         let content = content_of(r.content);
+        let matched = explain(&words, &r.title, &r.labels, &r.objectives);
         items.push(Mine {
             id: r.id,
             cover: cover(&r.title, &content),
@@ -579,6 +654,7 @@ pub async fn mine(state: &AppState, teacher_id: i64, q: &Query) -> AppResult<Min
             remixes: r.remixes,
             output: r.output,
             levels: content.levels,
+            matched,
         });
     }
     Ok(MinePage {
