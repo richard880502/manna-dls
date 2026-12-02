@@ -13,8 +13,8 @@
 #
 # The object store (material files) is not part of this file either: it is a standalone Coolify
 # resource ("manna-rustfs", RustFS, same project and environment, no published ports) on the
-# same internal network. (It replaces the MinIO resource "manna-dls-minio", which is kept
-# until the move is confirmed.) Its volume belongs to that resource, so redeploying or
+# same internal network. (It replaced the MinIO resource "manna-dls-minio", stopped on
+# 2026-12-02 with its volume kept.) Its volume belongs to that resource, so redeploying or
 # recreating this application does not touch the files. See S3_* below.
 #
 # The app port is bound to 127.0.0.1 only; host nginx terminates TLS for
