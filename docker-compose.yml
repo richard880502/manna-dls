@@ -1,5 +1,9 @@
 # Used by Coolify on the manna host (Docker Compose build pack).
 #
+# Nothing is built on the host: CI builds the app image on main, pushes it to GHCR tagged with
+# the commit, and just before it moves the `deploy` branch points the `deploy` tag at that
+# image. Coolify then deploys this file and pulls the image (`pull_policy: always`).
+#
 # The database is NOT part of this compose file: it is a standalone Coolify
 # PostgreSQL resource (image pgvector/pgvector:pg17, "manna-dls-db") in the same
 # project and environment, private to Coolify's internal network, with Coolify's
@@ -13,12 +17,9 @@
 # manna.biobank.tw and proxies to it.
 services:
   app:
-    build:
-      context: .
-      args:
-        # Baked into the image as BUILD_COMMIT and reported by /api/health. Coolify sets
-        # SOURCE_COMMIT for the build only with "Include Source Commit in Build" on (README「部署」).
-        SOURCE_COMMIT: ${SOURCE_COMMIT:-}
+    # The image of the commit on the `deploy` branch; CI baked that commit in for /api/health.
+    image: ghcr.io/richard880502/manna-dls:deploy
+    pull_policy: always
     restart: unless-stopped
     # Docker waits only 10 s by default before killing the container. The API drains running
     # AI jobs for up to AI_SHUTDOWN_GRACE_SECS (60 s) on SIGTERM, so give it longer than that.

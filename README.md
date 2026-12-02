@@ -166,9 +166,11 @@ GRANT SELECT ON ALL TABLES IN SCHEMA research TO manna_research;
 
 1. 從 `main` 開分支開發，推上去開 PR。
 2. PR 會跑 CI 與 Coolify 連線檢查；**全部通過才合併**。CI 只跑有變動的部分：改 `web/` 才跑前端、改 `api/` 才跑後端，只改文件則全部跳過；Docker 映像在 PR 和 main 上都會建置（和測試同時跑），main 上建好的會推到 GHCR（`ghcr.io/richard880502/manna-dls:<commit>`）。改到程式時，「Code size」會在該次執行的摘要頁列出各區塊增刪的程式碼和註解行數（只供參考，不擋合併）。
-3. 合併進 `main` 後，CI 再跑一次相關測試，全過且這次有改到程式或部署設定，才把該 commit 快轉到 `deploy` 分支；只改文件不會重新部署。
-4. Coolify（manna 主機）監看 **`deploy` 分支**，一有更新就自動部署。目前 Coolify 仍在主機上自己建置映像，還沒用到 GHCR 上的版本。
-5. CI 會等 Coolify 部署完成，並用 `coolify-deployments-richard` App 在 GitHub 建立 Deployment 紀錄（repo 首頁右側的 Deployments）。
+3. 合併進 `main` 後，CI 再跑一次相關測試，全過、映像也推上去了，而且這次有改到程式或部署設定，才把該 commit 的映像標成 `deploy`，再把 commit 快轉到 `deploy` 分支；只改文件不會重新部署。
+4. Coolify（manna 主機）監看 **`deploy` 分支**，一有更新就自動部署：照 `docker-compose.yml` 從 GHCR 拉 `ghcr.io/richard880502/manna-dls:deploy`（每次部署都重新拉），主機上不編譯。
+5. CI 會等 Coolify 部署完成，確認 `/api/health` 回報的就是這次的 commit，並用 `coolify-deployments-richard` App 在 GitHub 建立 Deployment 紀錄（repo 首頁右側的 Deployments）。
+
+要退回上一版：照常 revert 那個 PR 再合併，等 CI 重新部署。急的時候也可以直接把 `deploy` 標籤指回舊的 commit，再在 Coolify 按 Redeploy：`docker buildx imagetools create --tag ghcr.io/richard880502/manna-dls:deploy ghcr.io/richard880502/manna-dls:<舊 commit>`（需要先 `docker login ghcr.io`）。下次合併時 CI 會再把標籤指回 main。
 
 不要直接推 `main` 或 `deploy`。私有 repo 在 GitHub 免費方案無法設分支保護，所以「CI 過了才合併」靠慣例；`deploy` 分支是保底：即使誤推 `main`，CI 沒過網站也不會更新。
 
@@ -189,11 +191,11 @@ Actions 設定（Settings → Secrets and variables → Actions）：
 
 `GET /api/health` 回 `{"ok", "db", "commit"}`，`commit` 是正在跑的映像是從哪個 commit 建的，用來確認部署真的上線了。來源依序是：
 
-1. **建置時寫進映像的 `BUILD_COMMIT`**：`docker-compose.yml` 把 `SOURCE_COMMIT` 當 build argument 傳給 Dockerfile，Dockerfile 最後一層存成 `BUILD_COMMIT`（放最後一層，換 commit 不會讓其他層的快取失效）。
+1. **建置時寫進映像的 `BUILD_COMMIT`**：CI 建映像時把 commit 當 build argument `SOURCE_COMMIT` 傳給 Dockerfile，Dockerfile 最後一層存成 `BUILD_COMMIT`（放最後一層，換 commit 不會讓其他層的快取失效）。
 2. **執行時的 `SOURCE_COMMIT` 環境變數**（備援）。
 3. 兩者都沒有（或不是 commit hash，例如空字串、`unknown`、`HEAD`）時才回 `"unknown"`。
 
-Coolify 預設**不會**在建置時提供 `SOURCE_COMMIT`（它會讓 Docker 快取失效）。執行時也靠不住：compose 檔引用了 `${SOURCE_COMMIT}`，Coolify 就會在這個應用程式的環境變數清單自動建一個同名變數，而清單裡有 `SOURCE_COMMIT` 時 Coolify 不再填入自己的值。所以正式環境要在 Coolify 這個應用程式的設定（Advanced 頁）打開 **Include Source Commit in Build**；之後從 `deploy` 分支部署的映像就帶著 commit。清單裡自動出現的 `SOURCE_COMMIT` 保持空白，不要手填（填了會蓋過真正的值）。部署後可用 `curl -s https://manna.biobank.tw/api/health` 對照 `deploy` 分支最新的 commit。
+映像由 CI 建置，commit 一定寫在映像裡，所以 Coolify 的 **Include Source Commit in Build** 已經用不到，開或關都沒有影響。部署後可用 `curl -s https://manna.biobank.tw/api/health` 對照 `deploy` 分支最新的 commit；CI 的部署步驟也會自動比對，不一致就失敗。
 
 本機 `docker build .` 不用帶參數（`commit` 會是 `unknown`）；要帶就用 `docker build --build-arg SOURCE_COMMIT=$(git rev-parse HEAD) .`。
 
