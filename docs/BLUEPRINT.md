@@ -178,7 +178,8 @@ AI 供應商 ◄──────────────┘（只經後端；�
 - Coolify 專案 `manna-dls`（production 環境）內的主要資源：
   - **manna-dls**：Docker Compose 應用（來源 `richard880502/manna-dls` 的 `deploy` 分支），埠 `127.0.0.1:8080:8080`，只對本機開放。
   - **manna-dls-db**：獨立的 Coolify PostgreSQL 資源（`pgvector/pgvector:pg17`），不對外開 port，只在 Coolify 內部網路可見；使用 Coolify 的排程備份。
-  - **manna-dls-minio**：獨立的 Coolify MinIO 資源（教材原檔、學習單圖片），不對外開 port、不設網域、關閉主控台，只在 Coolify 內部網路可見；資料卷屬於這個資源，重新部署或重建應用不會動到檔案；使用 Coolify 的排程備份（資料卷，見 §13.3）。
+  - **manna-rustfs**（2026-12-02 起）：獨立的 Coolify RustFS 資源（`rustfs/rustfs:1.0.6`，S3 相容；取代下面的 MinIO），教材原檔與學習單圖片搬到這裡；不對外開 port、不設網域，只在 Coolify 內部網路可見（內部網址 `http://rustfs-<資源 uuid>:9000`）；資料卷屬於這個資源。app 的 `S3_ENDPOINT` 指到它之後，下面的 MinIO 只保留到確認沒問題才退役。
+  - **manna-dls-minio**（舊，待退役）：獨立的 Coolify MinIO 資源（教材原檔、學習單圖片），不對外開 port、不設網域、關閉主控台，只在 Coolify 內部網路可見；資料卷屬於這個資源，重新部署或重建應用不會動到檔案；使用 Coolify 的排程備份（資料卷，見 §13.3）。
 - 應用與 MinIO 資源都開啟「Connect to predefined network」，應用才能連到資料庫與 MinIO。
 - 環境變數（在 Coolify 設定，不進版本庫）：`DATABASE_URL`（資料庫資源的 Postgres URL (internal)）、`AI_PROVIDER`、`AI_MODEL`、`ANTHROPIC_API_KEY`、`DEMO_MODE`；`ADMIN_BOOTSTRAP_CODE` 由 Coolify 自動產生（`SERVICE_PASSWORD_ADMINCODE`）；`S3_ENDPOINT`、`S3_ACCESS_KEY`、`S3_SECRET_KEY`（MinIO 資源的內部網址與只限 `manna-materials` 的帳號，見 §13.3）；選填 `DATABASE_MAX_CONNECTIONS`（API 連線池上限，預設 20；部署時新舊兩個容器會短暫並存，兩倍要遠低於資料庫的 `max_connections`）。
 - nginx：`manna.biobank.tw` 反向代理到 `127.0.0.1:8080`，沿用 Certbot 憑證。
@@ -254,6 +255,8 @@ API 合約見 `docs/API.md`「Phase 2.2：教材與註記」；給規格 §12 �
 - 對應規格 4.5：教材只屬於該教師，不進共用知識庫、不給其他教師、不用於訓練；只在核准環境處理。上傳畫面提醒不得上傳學生作業、姓名、成績、照片，以及著作權。
 - 上限（2 核心／8 GB 主機）：文件（.txt .docx .pdf）20 MB、圖片（.png .jpg .webp .gif）10 MB、音訊（.mp3 .m4a .wav）30 MB、影片（.mp4 .webm）100 MB；每位教師檔案合計 1 GB、教材 300 份；同時最多 2 個上傳在記憶體中處理。副檔名之外也檢查檔頭（magic bytes），內容不符就拒收；回應的 Content-Type 由伺服器決定，並加 `nosniff` 與 sandbox CSP。
 - 單元的「教材優先」菜單（`unit_materials`）仍是獨立的貼上文字功能，尚未併入教材庫（見 `docs/ENGINEERING_REPLY.md` 待辦）。
+
+**換成 RustFS（2026-12-02）**：物件儲存改由獨立的 Coolify 資源 `manna-rustfs`（RustFS 1.0.6、開網頁主控台但不對外、同在 Coolify 內部網路）提供，同一台 manna 主機上，資料不出主機。以 `mc mirror --preserve` 從 MinIO 複製 `manna-materials`（211 個物件、105,008,619 bytes），逐一核對 ETag 與大小皆相同，bucket 同為 private。RustFS 的 access key 沿用 app 原本的 `S3_ACCESS_KEY`／`S3_SECRET_KEY`（所以它是 RustFS 的 root 金鑰，不再是只限單一 bucket 的受限帳號；之後可在 RustFS 另建受限使用者再換）。切換時 app 只需改 `S3_ENDPOINT`（compose 不變），並從舊 MinIO 補拷貝一次。舊的 MinIO 與資料卷保留到使用者確認沒問題才退役；備份排程也要在 `manna-rustfs` 補設。以下「部署方式」以後的描述在退役前仍以 MinIO 為準。
 
 **部署方式**：2026-11-15 上線時 MinIO 寫在 app 同一份 `docker-compose.yml`；2026-12-02 拆成 Coolify 裡獨立的資源 `manna-dls-minio`，做法比照資料庫：Docker Compose 服務，映像釘在 `ghcr.io/coollabsio/minio:RELEASE.2025-10-15T17-29-55Z`，不開對外埠、不設網域、關閉網頁主控台，開「Connect to predefined network」與 app、資料庫同在 Coolify 內部網路。資料卷屬於這個資源，重建或刪除 app 資源不會帶走檔案。
 
