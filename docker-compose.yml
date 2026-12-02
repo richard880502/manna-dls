@@ -11,7 +11,9 @@
 # to that resource's "Postgres URL (internal)", and keep "Connect to predefined
 # network" enabled (Advanced) so the app can reach it.
 #
-# MinIO (material files) runs beside the app in this file; see the `minio` service.
+# MinIO (material files) is a standalone Coolify resource as well ("manna-dls-minio", same
+# project and environment, internal network only); see S3_* below. The `minio` service left in
+# this file is the old store and is about to be removed.
 #
 # The app port is bound to 127.0.0.1 only; host nginx terminates TLS for
 # manna.biobank.tw and proxies to it.
@@ -92,16 +94,22 @@ services:
       DEMO_MODE: ${DEMO_MODE:-true}
       ADMIN_BOOTSTRAP_CODE: ${SERVICE_PASSWORD_ADMINCODE}
       RUST_LOG: ${RUST_LOG:-info}
-      # Material files (docs/API.md「Phase 2.2」, docs/BLUEPRINT.md §13.3) go to the `minio`
-      # service below. Its credentials are Coolify magic variables: generated once by Coolify,
-      # shared by both services, never written in this file or typed by hand. The app creates
-      # the bucket (no versioning, so hard delete is real) on first start.
+      # Material files (docs/API.md「Phase 2.2」, docs/BLUEPRINT.md §13.3) go to the standalone
+      # Coolify MinIO resource "manna-dls-minio" in the same project (internal network only).
+      # Set all three in this application's Coolify variables, never in this file:
+      # S3_ENDPOINT = that resource's internal URL (http://minio-<resource uuid>:9000), and
+      # S3_ACCESS_KEY / S3_SECRET_KEY = its account that may only use the manna-materials
+      # bucket. No defaults on purpose: a missing value turns uploads off (startup log) instead
+      # of quietly pointing at an old store. The bucket exists already, without versioning, so
+      # hard delete is real.
+      # The `minio` service below is the old store. Nothing reads it any more; it stays for one
+      # deploy so the last files can be copied over, then it goes.
       STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
-      S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
+      S3_ENDPOINT: ${S3_ENDPOINT}
       S3_BUCKET: ${S3_BUCKET:-manna-materials}
       S3_REGION: ${S3_REGION:-us-east-1}
-      S3_ACCESS_KEY: ${SERVICE_USER_MINIO}
-      S3_SECRET_KEY: ${SERVICE_PASSWORD_MINIO}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
       # Fallback for /api/health when the image has no commit baked in (see `build.args`).
       SOURCE_COMMIT: ${SOURCE_COMMIT:-}
     networks:
@@ -114,9 +122,9 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
 
-  # Teaching-material files. Internal network only: no ports, not exposed through nginx; the
-  # app streams files to signed-in users. The volume is NOT covered by Coolify's database
-  # backups (see docs/BLUEPRINT.md §10).
+  # The OLD teaching-material store, replaced by the standalone "manna-dls-minio" resource. The
+  # app no longer talks to it; it runs for one more deploy so files uploaded during the switch
+  # can be copied over. Its volume is kept after the service is removed.
   minio:
     image: ghcr.io/coollabsio/minio:RELEASE.2025-10-15T17-29-55Z
     command: server /data
