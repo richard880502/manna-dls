@@ -99,9 +99,14 @@ describe("app shell: the sidebar", () => {
     expect(screen.getByRole("link", { name: "備課偏好" })).toHaveAttribute("href", "/preferences");
     expect(screen.getByText("T-2026-001")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "登出" })).toBeInTheDocument();
-    // A teacher does not see the admin entries.
+    // A teacher does not see the admin entries, nor their 管理 label.
     expect(screen.queryByRole("link", { name: "後台管理" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "知識庫" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "管理" })).not.toBeInTheDocument();
+    // With the names showing, no link repeats its name in a hover tooltip.
+    expect(nav().getAllByRole("link").filter((a) => a.hasAttribute("title"))).toEqual([]);
+    expect(more).not.toHaveAttribute("title");
+    expect(screen.getByRole("button", { name: "登出" })).not.toHaveAttribute("title");
 
     // Nothing unbuilt is offered, and nothing is addressed to developers.
     for (const gone of [/Reflect/, /Share/, /履歷/, /社群動能地圖/, /Teach & Record/, /Phase/, /本輪平台範圍/]) {
@@ -109,12 +114,25 @@ describe("app shell: the sidebar", () => {
     }
   });
 
-  it("gives the project lead the knowledge base and admin pages", async () => {
+  it("gives the project lead the knowledge base and admin pages, under a small label 「管理」", async () => {
     signIn();
     mockApi({ ...baseRoutes(), "GET /api/me": piTeacher });
     renderApp("/");
     expect(await screen.findByRole("link", { name: "後台管理" })).toHaveAttribute("href", "/admin");
     expect(screen.getByRole("link", { name: "知識庫" })).toHaveAttribute("href", "/knowledge");
+    expect(
+      within(screen.getByRole("list", { name: "管理" }))
+        .getAllByRole("link")
+        .map((a) => [a.textContent, a.getAttribute("href")]),
+    ).toEqual([
+      ["知識庫", "/knowledge"],
+      ["教材與範本管理", "/admin/library"],
+      ["後台管理", "/admin"],
+      ["研究儀表板", "/dashboard"],
+    ]);
+    // 備課偏好 is the teacher's own, not one of the admin tools.
+    expect(within(screen.getByRole("list", { name: "管理" })).queryByRole("link", { name: "備課偏好" }))
+      .not.toBeInTheDocument();
   });
 
   it("最近 lists the three latest sessions by title and marks the open one", async () => {
@@ -171,9 +189,14 @@ describe("app shell: the sidebar", () => {
     await screen.findByRole("heading", { name: HOME, level: 1 });
     const toggle = screen.getByRole("button", { name: "側邊欄" });
     expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(nav().getByRole("link", { name: "我的作品" })).not.toHaveAttribute("title");
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(document.querySelector(".shell")).toHaveClass("is-collapsed");
+    // Folded to icons, each one names itself on hover.
+    expect(nav().getByRole("link", { name: "我的作品" })).toHaveAttribute("title", "我的作品");
+    expect(nav().getByRole("button", { name: "更多" })).toHaveAttribute("title", "更多");
+    expect(screen.getByRole("button", { name: "登出" })).toHaveAttribute("title", "登出");
     unmount();
 
     mockApi(baseRoutes());
