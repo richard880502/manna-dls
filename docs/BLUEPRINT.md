@@ -175,11 +175,12 @@ AI 供應商 ◄──────────────┘（只經後端；�
 
 ## 10. 部署（manna）
 
-- Coolify 專案 `manna-dls`（production 環境）內有兩個資源：
+- Coolify 專案 `manna-dls`（production 環境）內的主要資源：
   - **manna-dls**：Docker Compose 應用（來源 `richard880502/manna-dls` 的 `deploy` 分支），埠 `127.0.0.1:8080:8080`，只對本機開放。
   - **manna-dls-db**：獨立的 Coolify PostgreSQL 資源（`pgvector/pgvector:pg17`），不對外開 port，只在 Coolify 內部網路可見；使用 Coolify 的排程備份。
-- 應用的 Advanced 設定開啟「Connect to predefined network」，才能連到資料庫。
-- 環境變數（在 Coolify 設定，不進版本庫）：`DATABASE_URL`（資料庫資源的 Postgres URL (internal)）、`AI_PROVIDER`、`AI_MODEL`、`ANTHROPIC_API_KEY`、`DEMO_MODE`；`ADMIN_BOOTSTRAP_CODE` 由 Coolify 自動產生（`SERVICE_PASSWORD_ADMINCODE`）；選填 `DATABASE_MAX_CONNECTIONS`（API 連線池上限，預設 20；部署時新舊兩個容器會短暫並存，兩倍要遠低於資料庫的 `max_connections`）。
+  - **manna-dls-minio**：獨立的 Coolify MinIO 資源（教材原檔、學習單圖片），不對外開 port、不設網域、關閉主控台，只在 Coolify 內部網路可見；資料卷屬於這個資源，重新部署或重建應用不會動到檔案。**目前沒有備份**（見 §13.3）。
+- 應用與 MinIO 資源都開啟「Connect to predefined network」，應用才能連到資料庫與 MinIO。
+- 環境變數（在 Coolify 設定，不進版本庫）：`DATABASE_URL`（資料庫資源的 Postgres URL (internal)）、`AI_PROVIDER`、`AI_MODEL`、`ANTHROPIC_API_KEY`、`DEMO_MODE`；`ADMIN_BOOTSTRAP_CODE` 由 Coolify 自動產生（`SERVICE_PASSWORD_ADMINCODE`）；`S3_ENDPOINT`、`S3_ACCESS_KEY`、`S3_SECRET_KEY`（MinIO 資源的內部網址與只限 `manna-materials` 的帳號，見 §13.3）；選填 `DATABASE_MAX_CONNECTIONS`（API 連線池上限，預設 20；部署時新舊兩個容器會短暫並存，兩倍要遠低於資料庫的 `max_connections`）。
 - nginx：`manna.biobank.tw` 反向代理到 `127.0.0.1:8080`，沿用 Certbot 憑證。
 - 備份：資料庫資源每日排程備份（規格 6.2 要求每日加密備份並定期還原演練；異地備份目的地待定）。
 
@@ -240,7 +241,7 @@ API 合約見 `docs/API.md`「Phase 2.2：教材與註記」；給規格 §12 �
 
 | 放在哪 | 存什麼 |
 |---|---|
-| **物件儲存**（`STORAGE_BACKEND=s3`：Coolify 的 MinIO 服務，與資料庫同專案、只開內部網路；`fs`：本機資料夾，開發與 CI） | 只有上傳的原檔，一份教材一個物件，名稱是 `t<教師 id>/<隨機 64 字元>.<副檔名>`（不含檔名或任何內容）。私有 bucket、**不開版本保留**，刪除即實際刪除 |
+| **物件儲存**（`STORAGE_BACKEND=s3`：Coolify 的獨立 MinIO 資源 `manna-dls-minio`，與資料庫同專案、只開內部網路；`fs`：本機資料夾，開發與 CI） | 只有上傳的原檔，一份教材一個物件，名稱是 `t<教師 id>/<隨機 64 字元>.<副檔名>`（不含檔名或任何內容）。私有 bucket、**不開版本保留**，刪除即實際刪除 |
 | **PostgreSQL**（`materials`） | 擁有者、類型、標題、來源說明、原始檔名、大小、SHA-256、擷取的文字與段落（含 PDF 頁碼）、修訂次數 |
 | PostgreSQL（`material_links`） | 教材用在哪些課例、學習單（多對多，一份教材可重複使用） |
 | PostgreSQL（`material_annotations`） | 教師註記：段落 id＋位置＋引文與前後文、註記、提供給 AI、隱藏 |
@@ -254,7 +255,13 @@ API 合約見 `docs/API.md`「Phase 2.2：教材與註記」；給規格 §12 �
 - 上限（2 核心／8 GB 主機）：文件（.txt .docx .pdf）20 MB、圖片（.png .jpg .webp .gif）10 MB、音訊（.mp3 .m4a .wav）30 MB、影片（.mp4 .webm）100 MB；每位教師檔案合計 1 GB、教材 300 份；同時最多 2 個上傳在記憶體中處理。副檔名之外也檢查檔頭（magic bytes），內容不符就拒收；回應的 Content-Type 由伺服器決定，並加 `nosniff` 與 sandbox CSP。
 - 單元的「教材優先」菜單（`unit_materials`）仍是獨立的貼上文字功能，尚未併入教材庫（見 `docs/ENGINEERING_REPLY.md` 待辦）。
 
-**部署方式（2026-11-15 上線）**：MinIO 寫在 app 同一份 `docker-compose.yml`（服務 `minio`，映像釘在 `ghcr.io/coollabsio/minio:RELEASE.2025-10-15T17-29-55Z`），不開任何對外埠、關閉網頁主控台，只有 app 在內部網路連得到。帳密用 Coolify 的魔法變數 `SERVICE_USER_MINIO`／`SERVICE_PASSWORD_MINIO`：由 Coolify 產生一次、兩個服務共用，沒有人經手。bucket `manna-materials` 由後端第一次啟動時自動建立（MinIO 新 bucket 預設不開 versioning）。後端用的是 MinIO 的 root 帳密而不是只限這個 bucket 的帳號：MinIO 只服務這一個 bucket、不對外，風險可接受；之後若有其他服務共用 MinIO 再拆出受限帳號。主機 nginx 的 manna 站台已設 `client_max_body_size 105m;`。**待辦**：MinIO 資料卷（`minio-data`）不在 Coolify 的資料庫備份內，要納入主機備份規劃（與異地備份一起由主持人決定，§12）。
+**部署方式**：2026-11-15 上線時 MinIO 寫在 app 同一份 `docker-compose.yml`；2026-12-02 拆成 Coolify 裡獨立的資源 `manna-dls-minio`，做法比照資料庫：Docker Compose 服務，映像釘在 `ghcr.io/coollabsio/minio:RELEASE.2025-10-15T17-29-55Z`，不開對外埠、不設網域、關閉網頁主控台，開「Connect to predefined network」與 app、資料庫同在 Coolify 內部網路。資料卷屬於這個資源，重建或刪除 app 資源不會帶走檔案。
+
+- **帳號**：MinIO 的 root 帳密是該資源的 Coolify 魔法變數，只用來管理。後端用的是只對 `manna-materials` 有列出、讀、寫、刪權限的帳號（policy `manna-materials-rw`：bucket 上 `s3:ListBucket`、`s3:GetBucketLocation`，物件上 `s3:GetObject`、`s3:PutObject`、`s3:DeleteObject`），不能建 bucket、改版本保留或做管理動作。app 的 `S3_ENDPOINT`、`S3_ACCESS_KEY`、`S3_SECRET_KEY` 由管理者在 Coolify 輸入，compose 不給預設值：漏設時只會關掉上傳並在啟動日誌寫明原因，不會悄悄連到舊的儲存空間。
+- **bucket**：`manna-materials` 由管理者用 root 帳號建立（不開 versioning）。後端啟動時只用 `HEAD` 確認 bucket 存在；受限帳號建不了 bucket，所以換新的 MinIO 時要先建好 bucket。
+- **搬遷**：用 `mc mirror` 從舊的複製到新的，逐一核對物件數、總大小、每個物件的 SHA-256 與 Content-Type，再切換 app 的三個變數；切換後從舊的補拷貝一次。舊資料卷保留到確認沒問題才刪。
+- 主機 nginx 的 manna 站台已設 `client_max_body_size 105m;`。
+- **待辦**：MinIO 資料卷不在任何備份內（Coolify 的排程備份只涵蓋資料庫），備份方式與異地備份一起由主持人決定（§12）。
 
 ### 13.4 其他延後項目
 
