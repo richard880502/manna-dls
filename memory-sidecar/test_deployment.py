@@ -14,7 +14,7 @@ FALKORDB = "falkordb/falkordb:v4.12.0@sha256:7927eb194df0fadf70e2deb6c20c8178743
 class DeploymentTests(unittest.TestCase):
     def config(self, directory, enabled=False):
         env = {**os.environ, "DATABASE_URL":"postgres://fixture", "SERVICE_PASSWORD_ADMINCODE":"fixture",
-               "SERVICE_USER_MINIO":"fixture", "SERVICE_PASSWORD_MINIO":"fixture", "GRAPHITI_TOKEN":"fixture",
+               "S3_ENDPOINT":"http://fixture:9000", "S3_ACCESS_KEY":"fixture", "S3_SECRET_KEY":"fixture", "GRAPHITI_TOKEN":"fixture",
                "SERVICE_PASSWORD_FALKORDB":"fixture-falkordb",
                "MEMORY_NETWORK_EXTERNAL":"true" if enabled else "false", "MEMORY_NETWORK_NAME":"manna-memory"}
         if not enabled:
@@ -29,7 +29,7 @@ class DeploymentTests(unittest.TestCase):
     def test_resources_share_only_the_explicit_network_and_have_no_cross_build_dependency(self):
         main = self.config(ROOT, True)
         memory = self.config(ROOT / "memory-sidecar")
-        self.assertEqual(set(main["services"]), {"app","minio"})
+        self.assertEqual(set(main["services"]), {"app"})
         self.assertEqual(set(memory["services"]), {"memory","falkordb"})
         for config in (main,memory):
             self.assertEqual(config["networks"]["memory-link"]["name"],"manna-memory")
@@ -41,7 +41,7 @@ class DeploymentTests(unittest.TestCase):
             self.assertFalse(service.get("ports"))
             self.assertNotIn("container_name",service)
         self.assertEqual(Path(memory["services"]["memory"]["build"]["context"]),ROOT / "memory-sidecar")
-        self.assertNotIn("memory-graph",main["volumes"])
+        self.assertNotIn("memory-graph",main.get("volumes", {}))
 
     def test_falkordb_is_only_on_the_private_network_hardened_and_persisted(self):
         memory = self.config(ROOT / "memory-sidecar")
