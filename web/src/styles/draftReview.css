@@ -75,6 +75,11 @@
   color: inherit;
 }
 
+/* 「這一行已經改過」 after the link of a carried check's evidence. */
+.draft-review-evidence button + .meta {
+  margin-inline-start: var(--space-xs);
+}
+
 .draft-review-evidence blockquote {
   margin: var(--space-3xs) 0 var(--space-xs);
   padding-inline-start: var(--space-xs);
@@ -139,6 +144,12 @@
  * overflow, so it follows this rule.
  */
 @media not all and (max-width: 50rem) {
+  /* The page ends right under the panels: with the workspace's bottom padding below them the
+   * page could scroll further than the sticky row can follow, and push the panel heads off screen. */
+  .draft-review-page:has(.draft-review-columns) {
+    margin-bottom: calc(var(--space-sm) - var(--space-4xl));
+  }
+
   .draft-review-columns {
     --draft-pane-top: calc(var(--sticky-top) + var(--space-sm));
     position: sticky;
