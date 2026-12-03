@@ -74,6 +74,16 @@ export function PreviewOverlay({
           </p>
           <Counts saves={card.saves} remixes={card.remixes} />
           {preview && <PostExtras note={preview.note} links={preview.links} images={preview.images} label="作者的說明" />}
+          {preview?.resources && preview.resources.length > 0 && (
+            <div className="com-ov-resources">
+              <p className="field-hint">搭配這份學習單的資源（在社群的「資源」可以找到）：</p>
+              <ul>
+                {preview.resources.map((r) => (
+                  <li key={r.id}>{r.title}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           {levels.length > 1 && (
             <div className="com-levels" role="group" aria-label="版本">
               {levels.map((l) => (

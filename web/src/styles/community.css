@@ -925,3 +925,9 @@
   border-radius: var(--radius-card);
   background: var(--color-paper-2);
 }
+
+/* Resources shared with a worksheet, listed in its preview. */
+.com-ov-resources ul {
+  margin: 0;
+  padding-left: var(--space-md);
+}

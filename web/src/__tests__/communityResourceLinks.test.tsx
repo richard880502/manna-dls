@@ -181,6 +181,7 @@ describe("the resource detail", () => {
           note: "",
           links: [],
           images: [],
+          resources: [{ id: 51, title: "光合作用影片" }],
         },
       }),
     );
@@ -191,7 +192,10 @@ describe("the resource detail", () => {
     expect(await within(dialog).findByText(/用在這一課：「第三課 動物園」（動物單元）/)).toBeInTheDocument();
     expect(within(dialog).getByText(/搭配學習單：「動物學習單」/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "看學習單" }));
-    expect(await screen.findByRole("dialog", { name: "動物學習單" })).toBeInTheDocument();
+    const peek = await screen.findByRole("dialog", { name: "動物學習單" });
+    // The worksheet's preview lists the resources shared with it.
+    expect(await within(peek).findByText(/搭配這份學習單的資源/)).toBeInTheDocument();
+    expect(within(peek).getByRole("listitem")).toHaveTextContent("光合作用影片");
     // The resource's dialog gave way to it, and comes back when it is closed.
     expect(screen.queryByRole("dialog", { name: "光合作用影片" })).toBeNull();
     await user.keyboard("{Escape}");
