@@ -375,6 +375,15 @@ async fn a_converted_draft_gets_a_conversation_that_reads_its_check() {
     let id = opened["session_id"].as_i64().unwrap();
     let (_, session) = app.get(&format!("/api/prep-sessions/{id}"), Some(&t)).await;
     assert_eq!(session["source_worksheet"]["entry"], "draft_review");
+    assert_eq!(
+        session["source_worksheet"]["draft_review"],
+        json!({"review_id": review, "version_no": 1, "title": "Umbrella worksheet"})
+    );
+    let (_, sessions) = app.get("/api/prep-sessions", Some(&t)).await;
+    assert_eq!(
+        sessions["sessions"][0]["source_worksheet_entry"],
+        "draft_review"
+    );
     assert_eq!(session["title"], "Umbrella worksheet");
 
     // The chat reads the check: what is missing, where (named as the worksheet names the block

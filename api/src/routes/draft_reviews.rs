@@ -70,7 +70,7 @@ pub(super) async fn list(
                     (SELECT w.id FROM draft_review_conversions c
                        JOIN worksheets w ON w.id = c.worksheet_id
                       WHERE c.review_id = r.id AND w.deleted_at IS NULL
-                      ORDER BY c.id DESC LIMIT 1) AS worksheet_id
+                      ORDER BY c.version_no DESC, c.id DESC LIMIT 1) AS worksheet_id
                FROM draft_reviews r WHERE r.teacher_id = $1 ORDER BY r.id DESC",
         )
         .bind(teacher.id())
@@ -415,6 +415,7 @@ pub(super) struct Detail {
     check: Option<Check>,
     decisions: Vec<Decision>,
     worksheet_id: Option<i64>,
+    latest_conversion: Option<Converted>,
     items: &'static [selfcheck::SiopItem],
     /// How an uploaded PDF was read, when the teacher should know (`prep::draft_ocr::notice`);
     /// only on version 1, the one cut from the file.
@@ -516,7 +517,8 @@ pub(super) async fn get(
     } else {
         (None, Vec::new())
     };
-    let worksheet_id = converted_worksheet(db, id, version_no).await?;
+    let converted = find_conversion(db, id, Some(version_no)).await?;
+    let latest_conversion = find_conversion(db, id, None).await?;
     Ok(Json(Detail {
         id: review.id,
         title: review.title,
@@ -535,7 +537,8 @@ pub(super) async fn get(
         checks,
         check,
         decisions,
-        worksheet_id,
+        worksheet_id: converted.map(|value| value.worksheet_id),
+        latest_conversion,
         items: &selfcheck::ITEMS,
         // How the file was read concerns version 1, the one cut from it, not her later edits.
         notice: review
@@ -768,20 +771,98 @@ pub(super) async fn decide(
     }))
 }
 
-#[derive(Serialize)]
-pub(super) struct Converted {
-    worksheet_id: i64,
+#[derive(Deserialize, Serialize, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+enum HelpMode {
+    Direction,
+    Manna,
 }
 
-async fn converted_worksheet(
+#[derive(Deserialize)]
+pub(super) struct RevisionHelpRequest {
+    version_no: i32,
+    mode: HelpMode,
+}
+
+#[derive(Serialize)]
+pub(super) struct RevisionHelp {
+    direction: Option<&'static str>,
+}
+
+pub(super) async fn revision_help(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath((id, check_id, item_id)): ApiPath<(i64, i64, String)>,
+    ApiJson(req): ApiJson<RevisionHelpRequest>,
+) -> AppResult<Json<RevisionHelp>> {
+    let mut tx = state.db.begin().await?;
+    owned(&mut *tx, id, teacher.id(), true).await?;
+    assert_latest(&mut *tx, id, req.version_no).await?;
+    // Use the same check the latest version shows: its own newest check, or the carried result.
+    let check: Option<(i64, String, DbJson<Vec<Judgement>>)> = sqlx::query_as(
+        "SELECT id, status, items FROM draft_review_checks
+          WHERE review_id = $1 AND (version_no = $2 OR (version_no < $2 AND status = 'done'))
+          ORDER BY (version_no = $2) DESC, id DESC LIMIT 1",
+    )
+    .bind(id)
+    .bind(req.version_no)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((_, _, items)) = check.filter(|(id, status, _)| *id == check_id && status == "done")
+    else {
+        return Err(AppError::bad_request("檢核結果已更新，請重新載入初稿。"));
+    };
+    let item = items
+        .iter()
+        .find(|item| item.id == item_id && item.rating != Rating::Met)
+        .ok_or_else(|| AppError::bad_request("只有部分符合或未見的項目可以查看修改協助。"))?;
+    let choice: Option<String> = sqlx::query_scalar(
+        "SELECT choice FROM draft_review_decisions
+          WHERE check_id = $1 AND item_id = $2 ORDER BY id DESC LIMIT 1",
+    )
+    .bind(check_id)
+    .bind(&item_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if choice.as_deref() != Some("revise") {
+        return Err(AppError::bad_request("請先選擇「我會修改」。"));
+    }
+    let conversion = find_conversion(&mut *tx, id, Some(req.version_no)).await?;
+    log_usage(
+        &mut *tx,
+        teacher.id(),
+        "draft_review_revision_help",
+        json!({
+            "review_id": id, "version_no": req.version_no, "check_id": check_id,
+            "item_id": item_id, "mode": req.mode,
+            "worksheet_id": conversion.map(|value| value.worksheet_id),
+        }),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(RevisionHelp {
+        direction: matches!(req.mode, HelpMode::Direction)
+            .then(|| draft_check::revision_direction(item)),
+    }))
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub(super) struct Converted {
+    worksheet_id: i64,
+    version_no: i32,
+}
+
+async fn find_conversion(
     db: impl PgExecutor<'_>,
     id: i64,
-    version_no: i32,
-) -> sqlx::Result<Option<i64>> {
-    sqlx::query_scalar(
-        "SELECT w.id FROM draft_review_conversions c JOIN worksheets w ON w.id = c.worksheet_id
-          WHERE c.review_id = $1 AND c.version_no = $2 AND w.deleted_at IS NULL
-          ORDER BY c.id DESC LIMIT 1",
+    version_no: Option<i32>,
+) -> sqlx::Result<Option<Converted>> {
+    sqlx::query_as(
+        "SELECT w.id AS worksheet_id, c.version_no
+           FROM draft_review_conversions c JOIN worksheets w ON w.id = c.worksheet_id
+          WHERE c.review_id = $1 AND ($2::integer IS NULL OR c.version_no = $2)
+            AND w.deleted_at IS NULL
+          ORDER BY c.version_no DESC, c.id DESC LIMIT 1",
     )
     .bind(id)
     .bind(version_no)
@@ -797,8 +878,8 @@ pub(super) async fn convert(
 ) -> AppResult<Json<Converted>> {
     let mut tx = state.db.begin().await?;
     let review = owned(&mut *tx, id, teacher.id(), true).await?;
-    if let Some(worksheet_id) = converted_worksheet(&mut *tx, id, req.version_no).await? {
-        return Ok(Json(Converted { worksheet_id }));
+    if let Some(converted) = find_conversion(&mut *tx, id, Some(req.version_no)).await? {
+        return Ok(Json(converted));
     }
     assert_latest(&mut *tx, id, req.version_no).await?;
     let blocks = version_blocks(&mut *tx, id, req.version_no).await?;
@@ -872,5 +953,8 @@ pub(super) async fn convert(
     )
     .await?;
     tx.commit().await?;
-    Ok(Json(Converted { worksheet_id }))
+    Ok(Json(Converted {
+        worksheet_id,
+        version_no: req.version_no,
+    }))
 }

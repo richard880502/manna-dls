@@ -37,6 +37,7 @@ export function PrepSessionHead({
   };
 }) {
   const id = session.id;
+  const draftReview = session.source_worksheet?.draft_review;
   const navigate = useNavigate();
   const [headOpenWide, setHeadOpenWide] = useStoredFlag(HEAD_OPEN_KEY, false);
   const headOpen = !compactHead || headOpenWide;
@@ -91,6 +92,7 @@ export function PrepSessionHead({
       <div className="prep-head-top">
         <p className="crumbs">
           <Link to="/prep">我的作品</Link>
+          {draftReview && <> / <Link to={`/draft-reviews/${draftReview.review_id}`}>回 SIOP 檢核</Link></>}
         </p>
         {compactHead && (
           <button

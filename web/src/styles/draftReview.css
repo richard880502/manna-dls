@@ -60,9 +60,17 @@
 }
 
 .draft-review-blocks,
-.draft-review-results,
-.draft-review-convert {
+.draft-review-results {
   margin-top: var(--space-sm);
+}
+
+.draft-review-panel-head > .button-row {
+  justify-content: flex-end;
+}
+
+.draft-revision-help {
+  display: grid;
+  gap: var(--space-xs);
 }
 
 .draft-review-block-text {
@@ -182,9 +190,6 @@
     background: var(--color-field);
   }
 
-  .draft-review-convert {
-    padding-bottom: var(--space-md);
-  }
 }
 
 /* The check beside a worksheet (DraftCheckSide): the review page's list, without its panel box. */

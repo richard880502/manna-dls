@@ -22,41 +22,11 @@ pub(crate) const MSG_FAILED: &str = "初稿檢核沒有完成，請再試一次�
 pub(crate) const MAX_DRAFT_CHARS: usize = selfcheck::OUTPUT_CHARS;
 const CORE_ITEMS: [&str; 3] = ["1-2", "23-24", "30"];
 
-fn gaps(id: &str) -> &'static [&'static str] {
-    match id {
-        "1-2" => &[
-            "內容目標",
-            "語言目標",
-            "可觀察的表現",
-            "語言目標與內容目標的連結",
-        ],
-        "3" => &["符合程度的概念", "完整的核心概念"],
-        "4" => &["與任務搭配的輔助教材"],
-        "5" => &[
-            "程度分層",
-            "各版本共同的目標與思考層次",
-            "各版本不同的支持程度",
-        ],
-        "6" => &["生活經驗或真實用途", "與任務相連的語言練習"],
-        "7-8" => &["與生活經驗的連結", "與先前學習內容的連結"],
-        "9" => &["關鍵字彙", "關鍵字彙在任務中的複現"],
-        "11" => &["逐步作答指示"],
-        "12" => &["讓概念更清楚的書面視覺輔助"],
-        "13" => &["可實際使用的學習策略"],
-        "14" => &["任務中的鷹架", "從示範到獨立完成的安排"],
-        "15" => &["分析、評鑑或創造的問題", "各版本都有高層次問題"],
-        "16" => &["學生之間的討論或合作任務"],
-        "17" => &["明確的分組方式", "兩種以上的分組方式"],
-        "19" => &["需要處的母語說明或提示"],
-        "20" => &["學生動手操作的任務"],
-        "21" => &["新學內容的應用", "新學語言的應用"],
-        "22" => &["聽的活動", "說的活動", "讀的活動", "寫的活動"],
-        "23-24" => &["流程對應內容目標", "流程對應語言目標"],
-        "27-28" => &["關鍵字彙複習", "核心概念複習"],
-        "29" => &["給學生回饋的時機"],
-        "30" => &["結尾評量", "評量對應內容目標", "評量對應語言目標"],
-        _ => &[],
-    }
+mod directions;
+use directions::gaps;
+
+pub(crate) fn revision_direction(item: &Judgement) -> &'static str {
+    directions::for_gap(&item.id, &item.gap)
 }
 
 pub(crate) fn fake(context: &Value, invalid: bool) -> Value {
@@ -78,7 +48,7 @@ pub(crate) fn fake(context: &Value, invalid: bool) -> Value {
             let gap = if rating == Rating::Met {
                 ""
             } else {
-                gaps(id.as_str().unwrap_or_default())[0]
+                gaps(id.as_str().unwrap_or_default()).next().unwrap_or_default()
             };
             // One of each kind of position: a new block before the first, a change in the first,
             // a new block after the last.
@@ -266,7 +236,7 @@ struct ModelItem {
 pub(crate) fn schema(ids: &[&str], blocks: &[String]) -> Value {
     let ratings = Rating::ALL.map(Rating::label);
     let gaps: Vec<_> = std::iter::once("")
-        .chain(ids.iter().flat_map(|id| gaps(id).iter().copied()))
+        .chain(ids.iter().flat_map(|id| gaps(id)))
         .collect();
     let fixes = fix_choices(blocks);
     let fixes: Vec<_> = std::iter::once("")
@@ -312,7 +282,7 @@ fn evaluate(
             continue;
         };
         if (rating == Rating::Met && !item.gap.is_empty())
-            || (rating != Rating::Met && !gaps(&item.id).contains(&item.gap.as_str()))
+            || (rating != Rating::Met && !gaps(&item.id).any(|gap| gap == item.gap))
         {
             problems.push(format!(
                 "項目 {}：符合請將 gap 留空，其餘請從該項的缺項選單選一個。",
@@ -472,7 +442,11 @@ async fn judge(
                         selfcheck::format_items(&items),
                         items
                             .iter()
-                            .map(|item| format!("{}｜{}", item.id, gaps(item.id).join("／")))
+                            .map(|item| format!(
+                                "{}｜{}",
+                                item.id,
+                                gaps(item.id).collect::<Vec<_>>().join("／")
+                            ))
                             .collect::<Vec<_>>()
                             .join("\n")
                     ),

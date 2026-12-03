@@ -107,6 +107,8 @@ function worksheetDetail(w: WorksheetSummary): string[] {
 
 const lessonDetail = (l: StepwiseLesson): string[] => [l.unit_title, stepwiseProgress(l.next_step)];
 
+const DRAFT_ORIGIN_TAG = "來自初稿檢核";
+
 const worksheetName = (w: WorksheetSummary) => w.title || "未命名的學習單";
 
 /** What a card shows of an item. */
@@ -116,7 +118,7 @@ function cardOf(item: Item): WorkCardData {
     return {
       title: sessionTitle(s),
       href: `/prep/${s.id}`,
-      tag: isWorksheetRow(s) ? TOOL_NAME.worksheet : s.last_kind ? KIND_TAG[s.last_kind] : null,
+      tag: sessionTag(s),
       detail: sessionDetail(s).join("，"),
       when: shortDateTime(s.updated_at),
       worksheet: s.preview_worksheet ?? null,
@@ -140,7 +142,7 @@ function cardOf(item: Item): WorkCardData {
   return {
     title: worksheetName(w),
     href: `/worksheets/${w.id}`,
-    tag: TOOL_NAME.worksheet,
+    tag: worksheetTag(w),
     detail: worksheetDetail(w).join("，"),
     when: shortDateTime(w.updated_at),
     // Only a generated worksheet has a first page.
@@ -148,6 +150,12 @@ function cardOf(item: Item): WorkCardData {
     text: null,
   };
 }
+
+const sessionTag = (s: PrepSessionSummary) =>
+  s.source_worksheet_entry === "draft_review" ? DRAFT_ORIGIN_TAG
+    : isWorksheetRow(s) ? TOOL_NAME.worksheet : s.last_kind ? KIND_TAG[s.last_kind] : null;
+
+const worksheetTag = (w: WorksheetSummary) => w.entry === "draft_review" ? DRAFT_ORIGIN_TAG : TOOL_NAME.worksheet;
 
 const time = (iso: string) => {
   const t = Date.parse(iso);
@@ -367,6 +375,7 @@ export function PrepListPage() {
 }
 
 function SessionRow({ s, tools }: { s: PrepSessionSummary; tools: ReactNode }) {
+  const tag = sessionTag(s);
   return (
     <li className="row">
       <div>
@@ -376,7 +385,7 @@ function SessionRow({ s, tools }: { s: PrepSessionSummary; tools: ReactNode }) {
         <MetaList
           className="meta"
           items={[
-            s.last_kind && <span key="tag" className="mywork-tag">{KIND_TAG[s.last_kind]}</span>,
+            tag && <span key="tag" className="mywork-tag">{tag}</span>,
             ...sessionDetail(s),
             shortDateTime(s.updated_at),
           ]}
@@ -412,7 +421,7 @@ function WorksheetRow({ w, tools }: { w: WorksheetSummary; tools: ReactNode }) {
         </h3>
         <MetaList
           className="meta"
-          items={[<span key="tag" className="mywork-tag">{TOOL_NAME.worksheet}</span>, ...worksheetDetail(w), shortDateTime(w.updated_at)]}
+          items={[<span key="tag" className="mywork-tag">{worksheetTag(w)}</span>, ...worksheetDetail(w), shortDateTime(w.updated_at)]}
         />
       </div>
       <div className="row-tools">{tools}</div>

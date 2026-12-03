@@ -95,6 +95,11 @@ export interface DraftDecision {
   reason: string;
 }
 
+export interface DraftConversion {
+  worksheet_id: number;
+  version_no: number;
+}
+
 export interface DraftReview {
   id: number;
   title: string;
@@ -113,6 +118,8 @@ export interface DraftReview {
   };
   decisions: DraftDecision[];
   worksheet_id: number | null;
+  /** The newest converted draft version whose worksheet still exists. */
+  latest_conversion?: DraftConversion | null;
   /** 上傳的 PDF 可能讀漏、或改用檔案裡的文字分區塊時，給教師的一句話；其他時候省略 */
   notice?: string;
   items: DraftCriterion[];
