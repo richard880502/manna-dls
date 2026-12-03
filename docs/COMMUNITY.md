@@ -132,6 +132,15 @@
   查看與調整順序的視窗、「合成一份學習單」。錯誤用伺服器的話顯示在視窗裡；來源被取消分享或隱藏時可一鍵從組合籃拿掉。
   組合籃裡的版本不一致時視窗提醒一次。
 
+### 請 Manna 配合新課文調整（引擎）
+
+合成時選「配合新課文調整」，Manna 會一區一區把挑來的區塊改成新課文，**結果由伺服器自己採用**，老師不用逐區按採用
+（平台擁有者的決定：改錯了可以用版本紀錄回去）。每一區都是「改這一區」的 proposal（`origin = compose_adapt`），
+一次一區；失敗的區塊維持原內容、不採用，結束時橫幅說明哪幾區沒有成功，可以按「改這一區」再試。進行中學習單唯讀，
+老師自己的修改與重新產生回 409，可以按「停止調整」（沒輪到的區塊維持原樣，正在改的那一區照常完成）。
+合成當下的版本就是「調整前」，在版本紀錄找得到。端點與規則見 API.md「學習單：請 Manna 配合新課文調整」。
+研究紀錄只記編號與數量，不記指示、題目或教材的任何文字。
+
 ## 研究紀錄（`usage_logs`）
 
 只記編號、布林值與固定標籤，不記任何自由文字。事件的 `teacher_id` 是做這個動作的老師。
@@ -153,6 +162,8 @@
 | `community_remix` | 做出副本 | `worksheet_id`（原件）、`copy_id` |
 | `community_compose` | 挑大題合成做出學習單 | `copy_id`、`sources`（來源編號，依序）、`blocks`（個數） |
 | `community_template_created` | 把收藏做成自己的版型 | `worksheet_id`（原件）、`template_id` |
+| `worksheet_block_revise_accepted`（`origin: "compose_adapt"`） | Manna 配合新課文調整，伺服器自己採用一區 | 同「改這一區」，`auto: true`，沒有文字 |
+| `community_compose_adapt_finished` | 配合新課文調整結束（做完或停止） | `worksheet_id`、`total`、`proposed`、`applied`、`failed`、`skipped`、`cancelled` |
 
 瀏覽探索清單與搜尋目前**不**記錄。副本另外不寫 `worksheet_created`。
 

@@ -157,6 +157,7 @@ async fn check_material(db: &PgPool, worksheet: &Worksheet) -> AppResult<()> {
 
 /// Creates the four jobs of a generation (or joins the run in progress) and starts the work.
 pub async fn start_generation(state: &AppState, input: RunInput) -> AppResult<()> {
+    adapt::ensure_not_adapting(&state.db, input.worksheet.id).await?;
     check_material(&state.db, &input.worksheet).await?;
     // Reading comprehension and tiered practice are made per Bloom level.
     if input.worksheet.settings.output.by_bloom() {
@@ -654,6 +655,7 @@ fn sop_block_for(
 /// Creates the jobs for regenerating one block (or joins the run in progress) and starts the
 /// work. The block must exist in the latest version.
 pub async fn start_block(state: &AppState, input: RunInput, block_id: &str) -> AppResult<()> {
+    adapt::ensure_not_adapting(&state.db, input.worksheet.id).await?;
     check_material(&state.db, &input.worksheet).await?;
     let block = input
         .content

@@ -188,6 +188,7 @@ export const umbrellaRevisionProposal = (status: WsProposal["status"], overrides
     instruction: "",
     comment_ids: [41],
     whole_block: false,
+    origin: "teacher",
     round: 1,
     reply: status === "proposed" ? "已把第 3 題改簡單。" : "",
     error: status === "failed" ? "Manna 沒有改動這一區：你想改成哪一種題型？" : null,

@@ -4,6 +4,7 @@
 //! and synchronization commands live in submodules. None depend on HTTP extractors or views.
 
 pub mod editing;
+pub mod proposals;
 pub mod query;
 pub mod synchronization;
 

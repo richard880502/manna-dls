@@ -196,6 +196,7 @@ pub async fn put_material(
     let db = &state.db;
     let ws = store::owned(db, id, teacher_id).await?;
     req.check(MAX_TITLE_CHARS)?;
+    ws_ai::adapt::ensure_not_adapting(db, id).await?;
     let running = ws_ai::is_running(state, id).await?;
     if running {
         return Err(AppError::Conflict(
@@ -353,6 +354,7 @@ pub async fn put_material_selection(
 ) -> AppResult<()> {
     let db = &state.db;
     let ws = store::owned(db, id, teacher_id).await?;
+    ws_ai::adapt::ensure_not_adapting(db, id).await?;
     let running = ws_ai::is_running(state, id).await?;
     if running {
         return Err(AppError::Conflict(

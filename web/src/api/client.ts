@@ -1,5 +1,6 @@
 import { loadToken } from "../lib/storage";
 import type {
+  ComposeAdaptation,
   TryPromptRequest,
   UploadLibraryMaterialRequest,
   CreateWorksheetSnapshotRequest,
@@ -586,6 +587,10 @@ export const api = {
   /** 放棄（failed／stale 時是「知道了」） */
   rejectWorksheetProposal: (id: number, proposalId: number) =>
     post<WsProposal>(`/worksheets/${id}/proposals/${proposalId}/reject`),
+  // 請 Manna 配合新課文調整
+  composeAdaptation: (id: number) => get<ComposeAdaptation | null>(`/worksheets/${id}/compose-adaptation`),
+  cancelComposeAdaptation: (id: number) =>
+    post<{ cancelled: boolean }>(`/worksheets/${id}/compose-adaptation/cancel`),
   worksheetSopSyncPreview: (id: number) => get<SopSyncPreview>(`/worksheets/${id}/sop-sync`),
   /** 只有教師按了確認才呼叫 */
   applyWorksheetSopSync: (id: number, keys: string[], preview: Pick<SopSyncPreview, "sop_version_no" | "worksheet_version_no" | "worksheet_updated_at" | "lesson_id">) =>

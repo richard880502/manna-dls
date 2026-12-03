@@ -3431,7 +3431,7 @@ interface WsProposal {
 
 ## usage_logs 新事件
 
-`worksheet_comment_created`（`worksheet_id`、`comment_id`、`field`、`selection`、`share_with_ai`）、`worksheet_block_revise_started`（`worksheet_id`、`block_id`、`proposal_id`、`round`、`comments`、`instruction`（布林）、`whole_block`）、`worksheet_block_revise_accepted`（加 `version_no`）、`worksheet_block_revise_rejected`（加 `status`）。不含內容。
+`worksheet_comment_created`（`worksheet_id`、`comment_id`、`field`、`selection`、`share_with_ai`）、`worksheet_block_revise_started`（`worksheet_id`、`block_id`、`proposal_id`、`round`、`comments`、`instruction`（布林）、`whole_block`、`origin`）、`worksheet_block_revise_accepted`（加 `version_no`、`origin`、`auto`）、`worksheet_block_revise_rejected`（加 `status`、`origin`）。不含內容。
 
 ## 前端
 
@@ -3442,6 +3442,19 @@ interface WsProposal {
 ## 程式進入點
 
 `routes::worksheet_revise`；`worksheet::comments`（錨點與註記）、`worksheet::revise`（schema、範圍、`merge`、建議的存取與 `accept`）、`worksheet::ai::revise`（背景呼叫與 prompt 內容）、`worksheet::checks::evaluate_revision`；`store::save_content_over`（存檔的版本檢查）。測試 `api/tests/worksheet_revise.rs`、`web/src/__tests__/blockRevise.test.tsx`。
+
+# 學習單：請 Manna 配合新課文調整
+
+挑大題合成時選「請 Manna 配合新課文調整」（`mode: "adapt"`，見 [COMMUNITY.md](COMMUNITY.md)）後，合成的學習單每一區都標成 `pending`（`worksheet_compose_blocks.adapt`），Manna 一區一區用「改這一區」改成新課文，**每一區改好由伺服器自己採用**（同「採用」的函式，寫成新版本；老師不用按）。Migration `0077_worksheet_compose_adapt.sql`。
+
+- **做法**：重用逐區修改，沒有新的提示詞或工作種類。每一區開一筆 proposal：`origin = "compose_adapt"`、`whole_block = true`、`instruction` 是伺服器固定的一段話（保留題型、題數與鷹架種類，內容改依新課文；網頁不顯示它，也不當成老師的習慣記進記憶）。一次一區（同一份學習單同時只有一筆 `running`，佇列開著時 job 在同一個交易建立）。proposal 結束後（`revise::run` 在 `finish` 之後、佇列工作失敗時、`GET` 輪詢時）伺服器依序：把 `proposed` 的採用、再開下一區。採用失敗或區塊在這期間被改過（`stale`）→ 那一區維持原樣，算「沒有成功」。區塊已不在最新版本 → `skipped`。全部處理完 → `status = "done"`。
+- **`WsProposal.origin`**：`"teacher"`（預設）或 `"compose_adapt"`。建議卡把後者標成「配合新課文調整」。
+- **`GET /api/worksheets/:id/compose-adaptation`**（只有擁有者，別人 404）→ `null`（不是這樣合成的）或 `{ status, finished, total, pending, running_block_id, adjusted, failed, failed_block_ids, skipped }`：`status` = `running`／`done`／`cancelled`；`finished` 為真才算結束（停止後要等正在改的那一區完成）；`adjusted` 是已採用寫進學習單的區數；`failed` 與 `failed_block_ids` 是沒有成功、內容維持原樣的區（可以按「改這一區」再試）；`skipped` 是被刪掉或停止前還沒輪到的區。網頁每 2 秒問一次，這個 GET 也會在沒有別的東西推進時開始下一區（伺服器重啟後的保險）。
+- **`POST /api/worksheets/:id/compose-adaptation/cancel`**（只有擁有者）→ `{ cancelled: bool }`：`pending` 全標 `skipped`；正在改的那一區照常完成並採用。沒有在跑時什麼都不做（`cancelled: false`）。
+- **守門**：調整進行中（`finished` 之前，含停止後等最後一區），老師自己的「改這一區」、整份產生、區塊重新產生、換教材、改段落選擇都回 409「Manna 正在配合新課文調整這份學習單，完成或停止後再試。」；對已完成的建議按採用／放棄不受限。網頁在這段期間把學習單設成唯讀，每一區寫入後重新載入。
+- **回到調整前**：每一區是一個新版本，也可以用該區的「復原」；合成當下的版本就是調整前，在版本紀錄找得到（結束橫幅會提示）。
+- **研究紀錄**：`worksheet_block_revise_started`／`_accepted`／`_rejected` 多 `origin`；`_accepted` 多 `auto`（伺服器自己採用為 `true`）；`community_compose_adapt_finished`：`worksheet_id`、`total`、`proposed`（有結果的區數）、`applied`（已採用）、`failed`、`skipped`、`cancelled`。都沒有任何文字。
+- **fake provider**：新課文含 `FAKE_REVISE_NOTHING` → 每一區都失敗、內容不變、`status = "done"`；`FAKE_ERROR`、`FAKE_TIMEOUT` 同樣讓每一區失敗。測試：`api/tests/community_compose_adapt.rs`。
 
 # SIOP 目標：內容目標與語言目標（G1–G3）與完整學習單的 E1、Q4、V2
 
