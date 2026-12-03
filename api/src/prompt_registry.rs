@@ -88,10 +88,10 @@ pub const GROUPS: [&str; 9] = [
     G_LEGACY,
 ];
 
-// Shared pieces. `worksheet/ai.rs` `Run::common_vars` fills these seven for the four steps of a
+// Shared pieces. `worksheet/ai.rs` `Run::common_vars` fills these eight for the four steps of a
 // worksheet generation (tasks, warmup, scaffolds, exit ticket).
 #[cfg(test)]
-const WS_COMMON: [VarSpec; 7] = [
+const WS_COMMON: [VarSpec; 8] = [
     opt("school_track", "學校類型（普高／技高）"),
     auto("class_profile", "班級特性"),
     req("objectives_summary", "學習目標（含代號）"),
@@ -99,6 +99,7 @@ const WS_COMMON: [VarSpec; 7] = [
     opt("student_task_labels", "學生任務的可選種類"),
     opt("answer_format_labels", "作答方式的可選種類"),
     auto("teacher_notes_for_ai", "老師給 AI 的教材註記（有才附上）"),
+    auto("unit_core", "單元想法（CoRe，有寫才附上）"),
 ];
 
 macro_rules! vars {
@@ -112,6 +113,7 @@ const BLOOM_VARS: &[VarSpec] = vars![
     req("objectives", "學習目標（含代號）"),
     opt("teacher_request", "老師的要求"),
     auto("teacher_notes_for_ai", "老師給 AI 的教材註記（有才附上）"),
+    auto("unit_core", "單元想法（CoRe，有寫才附上）"),
     opt("bloom_id", "層次代號（remember…）"),
     opt("bloom_label", "層次名稱"),
     opt("bloom_definition", "層次的定義"),
@@ -179,6 +181,7 @@ pub static REGISTRY: &[PromptInfo] = &[
             opt("student_task_labels", "學生任務的可選種類"),
             opt("answer_format_labels", "作答方式的可選種類"),
             auto("teacher_notes_for_ai", "老師給 AI 的教材註記（有才附上）"),
+            auto("unit_core", "單元想法（CoRe，有寫才附上）"),
             opt("material_types", "老師勾選的教材類型"),
             opt("minutes", "預計完成時間"),
             req("item_budget", "題數上限"),
@@ -203,6 +206,7 @@ pub static REGISTRY: &[PromptInfo] = &[
             opt("student_task_labels", "學生任務的可選種類"),
             opt("answer_format_labels", "作答方式的可選種類"),
             auto("teacher_notes_for_ai", "老師給 AI 的教材註記（有才附上）"),
+            auto("unit_core", "單元想法（CoRe，有寫才附上）"),
             opt("vocab_count", "關鍵字彙的數量範圍"),
             opt("teacher_warmup", "老師自己寫的暖身"),
             opt("teacher_vocabulary", "老師指定的字彙"),
@@ -224,6 +228,7 @@ pub static REGISTRY: &[PromptInfo] = &[
             opt("student_task_labels", "學生任務的可選種類"),
             opt("answer_format_labels", "作答方式的可選種類"),
             auto("teacher_notes_for_ai", "老師給 AI 的教材註記（有才附上）"),
+            auto("unit_core", "單元想法（CoRe，有寫才附上）"),
             opt("verbal_kinds", "語言鷹架的種類"),
             opt("instructional_kinds", "教學鷹架的種類"),
             opt("procedural_kinds", "程序鷹架的種類"),
@@ -245,6 +250,7 @@ pub static REGISTRY: &[PromptInfo] = &[
             opt("student_task_labels", "學生任務的可選種類"),
             opt("answer_format_labels", "作答方式的可選種類"),
             auto("teacher_notes_for_ai", "老師給 AI 的教材註記（有才附上）"),
+            auto("unit_core", "單元想法（CoRe，有寫才附上）"),
             req("exit_count", "出場票題數"),
             opt("exit_minutes", "作答分鐘數"),
             opt("teacher_exit", "老師自己寫的出場票"),
@@ -319,6 +325,7 @@ pub static REGISTRY: &[PromptInfo] = &[
             opt("class_profile", "班級特性"),
             opt("teacher_notes_for_ai", "老師給 AI 的教材註記"),
             opt("image_slot_rules", "圖片位置的規則（開啟圖片時才有）"),
+            auto("unit_core", "單元想法（CoRe，有寫才附上）"),
         ],
     },
     // ------------------------------------------------------------ 逐區與對話修改

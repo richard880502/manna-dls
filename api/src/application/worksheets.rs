@@ -18,6 +18,7 @@ use crate::materials::store::{self as material_store, LinkTarget};
 use crate::materials::PastedMaterial;
 use crate::sop::{self, store as sop_store};
 use crate::teaching_context::{owned_class, owned_lesson, resolved_profile};
+use crate::unit_core;
 use crate::validation::max_chars_400;
 use crate::worksheet::ai::RunInput;
 use crate::worksheet::material::{MSG_BAD_SELECTION, SOURCE_LIBRARY, SOURCE_PASTED};
@@ -398,6 +399,8 @@ impl<'a> WorksheetService<'a> {
             .map(|l| l.unit_class_profile.clone())
             .unwrap_or_default();
         let profile = resolved_profile(db, teacher_id, ws.class_id, &unit_profile).await?;
+        let core_unit = unit_core::unit_of_worksheet(db, ws.id).await?;
+        let core = unit_core::for_worksheet(db, teacher_id, core_unit).await?;
         Ok(RunInput {
             content,
             track: track.to_string(),
@@ -405,6 +408,7 @@ impl<'a> WorksheetService<'a> {
             class_profile_label: profile.context_label(),
             class_snapshot: profile.snapshot(),
             unit_id: lesson.map(|l| l.unit_id),
+            core,
             worksheet: ws,
         })
     }

@@ -24,6 +24,7 @@ use super::{
 use crate::error::{AppError, AppResult};
 use crate::progress::Step;
 use crate::text::or_blank;
+use crate::unit_core;
 use crate::worksheet::assemble::{self, scaffold_levels};
 use crate::worksheet::checks::{
     evaluate_template_section, CleanSupport, Eval, SectionCtx, SupportsCtx, TemplateSection,
@@ -202,6 +203,7 @@ async fn section_call(
         ("passage_numbered", material.marked()),
         ("class_profile", or_blank(&run.input.class_profile)),
         ("teacher_notes_for_ai", run.notes_for_ai(true)),
+        (unit_core::VAR, run.core_text()),
     ]);
     // Pictures on: the model decides per block whether it needs one. Templates do not record
     // where the sample had pictures yet (a later phase); the number OCR counted on a scanned

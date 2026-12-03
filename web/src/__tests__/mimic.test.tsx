@@ -19,6 +19,7 @@ import type {
   WsTemplateSummary,
   WsTemplateDetail,
 } from "../api/types";
+import { UNIT_PICK_LABEL } from "../components/home/UnitPick";
 import { NO_TEXT_LINE } from "../components/material/MaterialChooser";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { EXEMPLAR_TEXT } from "../lib/create";
@@ -403,6 +404,7 @@ describe("a worksheet in the article slot", () => {
     await waitFor(() => expect(heading()).toHaveTextContent("來做一份 閱讀理解題"));
     await user.type(screen.getByRole("textbox", { name: "內容目標（選填）" }), "學生能分析作者的論點");
     await user.selectOptions(screen.getByRole("combobox", { name: "班級／程度" }), "高一 3 班");
+    await user.selectOptions(await screen.findByRole("combobox", { name: UNIT_PICK_LABEL }), "1");
 
     // A material without the mark shows no notice.
     await user.click(screen.getByRole("button", { name: "從教材挑選" }));
@@ -426,6 +428,7 @@ describe("a worksheet in the article slot", () => {
     expect(lessonCard().queryByRole("button", { name: /^移除/ })).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "內容目標（選填）" })).toHaveValue("學生能分析作者的論點");
     expect(screen.getByRole("combobox", { name: "班級／程度" })).toHaveDisplayValue("高一 3 班");
+    expect(screen.getByRole("combobox", { name: UNIT_PICK_LABEL })).toHaveValue("1");
     expect(notice()).not.toBeInTheDocument();
     // The title came along: nothing more was asked for.
     expect(api.callsTo("GET", "/api/materials/4")).toHaveLength(0);
@@ -439,6 +442,7 @@ describe("a worksheet in the article slot", () => {
       request: "學習單",
       material: { title: "", text: EXEMPLAR_TEXT },
       class_id: 3,
+      unit_id: 1,
       template_material_id: 4,
       options: { content_objective: "學生能分析作者的論點" },
     });
@@ -483,6 +487,7 @@ describe("a worksheet in the article slot", () => {
     const user = userEvent.setup();
     const { router } = renderApp("/");
     await screen.findByRole("heading", { name: "今天想準備什麼？", level: 1 });
+    await user.selectOptions(await screen.findByRole("combobox", { name: UNIT_PICK_LABEL }), "1");
     await attachFromLibrary(user, "The Umbrella Stand");
     expect(notice()).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "移除「The Umbrella Stand」" }));
@@ -508,6 +513,7 @@ describe("a worksheet in the article slot", () => {
       request: "學習單",
       material_id: 5,
       template_material_id: 4,
+      unit_id: 1,
     });
     expect(api.callsTo("GET", "/api/materials/4")).toHaveLength(0);
   });

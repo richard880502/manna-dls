@@ -32,6 +32,7 @@ use crate::error::AppResult;
 use crate::progress::{Step, Tracker};
 use crate::teaching_context::track_label;
 use crate::text::{clip_chars, lines_or, or_blank, or_none, NONE};
+use crate::unit_core;
 use crate::worksheet::assemble::{auto_steps, option_label};
 use crate::worksheet::bloom::{
     self as bl, Bloom, Output, RawBloomCheck, RawBloomLevel, CHECK_SCHEMA_NAME, LEVEL_SCHEMA_NAME,
@@ -264,6 +265,7 @@ async fn level_call(
     let mut vars: HashMap<&'static str, String> = HashMap::from([
         ("school_track", track_label(&run.input.track).to_string()),
         ("class_profile", or_blank(&run.input.class_profile)),
+        (unit_core::VAR, run.core_text()),
         (
             "objectives",
             crate::objectives::summary_lines(&run.input.content.objectives),
@@ -978,7 +980,7 @@ async fn generate(run: &Run, jobs: &HashMap<&'static str, i64>) -> AppResult<()>
     let checked =
         judge_and_fix(run, check_job, output, &mut drafts, &first_no, formats, &[]).await?;
     record_check(&run.progress, &checked).await;
-    let context = run.context(&[(
+    let context = run.check_context(&[(
         "要檢查的題目",
         format!("{} 題", drafts.iter().map(|d| d.items.len()).sum::<usize>()),
     )]);
@@ -1216,7 +1218,7 @@ async fn regenerate(
     )
     .await?;
     record_check(&run.progress, &checked).await;
-    let context = run.context(&[("要檢查的題目", format!("{} 題", drafts[0].items.len()))]);
+    let context = run.check_context(&[("要檢查的題目", format!("{} 題", drafts[0].items.len()))]);
     mark_outcome(
         db,
         jobs[STEP_BLOOM_CHECK],

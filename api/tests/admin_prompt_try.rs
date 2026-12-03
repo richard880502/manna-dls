@@ -123,6 +123,52 @@ async fn the_stored_try_keeps_the_sample_only_as_a_summary() {
 }
 
 #[tokio::test]
+async fn a_warmup_draft_can_be_tried_with_and_without_unit_ideas() {
+    let app = test_app!();
+    let pi = app.pi_token().await;
+    let saved = latest(&app, &pi, "worksheet_warmup").await;
+    let (system, user) = (
+        saved["system_text"].as_str().unwrap(),
+        saved["user_template"].as_str().unwrap(),
+    );
+    let tried = |sample: Value| async {
+        app.post(
+            "/api/admin/prompts/worksheet_warmup/try",
+            Some(&pi),
+            body(system, user, sample),
+        )
+        .await
+    };
+    let (s, without) = tried(json!({ "passage": PASSAGE })).await;
+    assert_eq!(s, StatusCode::OK, "{without}");
+    assert!(
+        !without["user"]
+            .as_str()
+            .unwrap()
+            .contains("單元想法（CoRe）"),
+        "{without}"
+    );
+
+    let notes = "Q5 學生可能怎麼想或誤解？ZZ-IDEA 以為蜜蜂靠聲音溝通";
+    let (s, with) = tried(json!({ "passage": PASSAGE, "unit_core": notes })).await;
+    assert_eq!(s, StatusCode::OK, "{with}");
+    let sent = with["user"].as_str().unwrap();
+    assert!(sent.contains("單元想法（CoRe）："), "{sent}");
+    assert!(sent.contains(notes), "{sent}");
+    assert!(sent.contains("老師的備課筆記"), "{sent}");
+    let sample: Value = sqlx::query_scalar("SELECT sample FROM prompt_try_runs WHERE id = $1")
+        .bind(with["run_id"].as_i64().unwrap())
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(sample["unit_core_chars"], notes.chars().count());
+    assert!(!sample.to_string().contains("ZZ-IDEA"), "{sample}");
+
+    let (s, v) = tried(json!({ "passage": PASSAGE, "unit_core": "長".repeat(3601) })).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+}
+
+#[tokio::test]
 async fn refuses_what_cannot_be_tried_and_what_would_not_work() {
     let app = test_app!();
     let pi = app.pi_token().await;

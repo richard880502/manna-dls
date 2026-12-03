@@ -314,6 +314,11 @@
   font-size: var(--text-sm);
 }
 
+/* 「這是哪個單元的？」 under the quick box. */
+.compose-card.is-quick + .unit-pick {
+  margin-top: var(--space-sm);
+}
+
 .home-ideas,
 .home-recent {
   margin-top: var(--space-2xl);

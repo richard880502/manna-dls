@@ -541,11 +541,13 @@ function TryRun({
   const [passage, setPassage] = useState("");
   const [question, setQuestion] = useState("");
   const [profile, setProfile] = useState("");
+  const [core, setCore] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<TryResponse | null>(null);
   const idBase = `try-${promptKey}`;
   const needsQuestion = promptKey === "prep_ask";
+  const takesCore = promptKey === "worksheet_warmup";
   const ready = passage.trim() !== "" && (!needsQuestion || question.trim() !== "");
 
   async function run() {
@@ -561,6 +563,7 @@ function TryRun({
             passage,
             ...(needsQuestion ? { question } : {}),
             ...(profile.trim() ? { class_profile: profile } : {}),
+            ...(takesCore && core.trim() ? { unit_core: core } : {}),
           },
         }),
       );
@@ -599,6 +602,24 @@ function TryRun({
         班級描述（選填）
       </label>
       <input id={`${idBase}-profile`} value={profile} onChange={(e) => setProfile(e.target.value)} />
+      {takesCore && (
+        <>
+          <label className="field-label" htmlFor={`${idBase}-core`}>
+            單元想法 CoRe（選填）
+          </label>
+          <p className="field-hint" id={`${idBase}-core-hint`}>
+            老師做單元裡的學習單時，Manna 會附上老師寫的單元想法。貼幾句試試，再和留空的結果比一比。
+          </p>
+          <textarea
+            id={`${idBase}-core`}
+            aria-describedby={`${idBase}-core-hint`}
+            rows={4}
+            value={core}
+            onChange={(e) => setCore(e.target.value)}
+            placeholder={"Q5 學生可能怎麼想或誤解？…\nQ8 你怎麼知道學生懂了？…"}
+          />
+        </>
+      )}
       <div className="button-row">
         <button
           type="button"

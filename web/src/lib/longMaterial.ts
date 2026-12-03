@@ -143,6 +143,8 @@ export interface HomeDraft {
   selection: string[] | null;
   /** The teacher saw the long-material notice and said 照樣產生 (the material's id). */
   longOk: number | null;
+  /** 「這是哪個單元的？」; `null`: none picked. */
+  unitId: number | null;
 }
 
 export const emptyHomeDraft = (): HomeDraft => ({
@@ -153,6 +155,7 @@ export const emptyHomeDraft = (): HomeDraft => ({
   keptAsText: [],
   selection: null,
   longOk: null,
+  unitId: null,
 });
 
 /** A stored value is taken only when it looks like a draft (anything else reads as no draft). */
@@ -164,6 +167,7 @@ function asDraft(value: unknown): HomeDraft | null {
     ...emptyHomeDraft(),
     ...v,
     keptAsText: Array.isArray(v.keptAsText) ? v.keptAsText : [],
+    unitId: typeof v.unitId === "number" ? v.unitId : null,
   };
 }
 

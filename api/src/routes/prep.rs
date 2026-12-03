@@ -31,8 +31,9 @@ use crate::prep::{
 use crate::routes::http::{download, sandboxed};
 use crate::routes::upload::{single_file, upload_slot};
 use crate::serde_support::double_option;
-use crate::teaching_context::owned_class;
+use crate::teaching_context::{owned_class, owned_unit};
 use crate::text::clip_chars;
+use crate::unit_core;
 use crate::validation::max_chars_400;
 use crate::worksheet::ai as ws_ai;
 use crate::worksheet::bloom::Output;
@@ -117,6 +118,10 @@ pub struct CreateSession {
     pub topic: Option<String>,
     #[serde(default)]
     pub class_id: Option<i64>,
+    /// 「這是哪個單元的？」: the teacher's unit, whose 單元想法 (CoRe) the worksheets made in the
+    /// conversation are designed with. Optional.
+    #[serde(default)]
+    pub unit_id: Option<i64>,
     #[serde(default)]
     pub template_id: Option<i64>,
     /// A worksheet sample (one of the teacher's materials with text): its template is reused or
@@ -287,6 +292,9 @@ pub async fn create(
     if let Some(class_id) = req.class_id {
         owned_class(db, class_id, teacher.id()).await?;
     }
+    if let Some(unit_id) = req.unit_id {
+        owned_unit(db, unit_id, teacher.id()).await?;
+    }
     if let Some(template_id) = req.template_id {
         tpl_store::ready_for_use(db, teacher.id(), template_id).await?;
     }
@@ -361,6 +369,7 @@ pub async fn create(
                 options: &options,
                 entry: known_entry(req.entry.as_ref()),
                 source_worksheet_id: None,
+                unit_id: req.unit_id,
             },
         )
         .await?;
@@ -370,7 +379,8 @@ pub async fn create(
             "prep_session_created",
             json!({
                 "session_id": session.id, "kind": kind, "material_id": session.material_id,
-                "class_id": session.class_id, "template_id": session.template_id,
+                "class_id": session.class_id, "unit_id": session.unit_id,
+                "template_id": session.template_id,
                 "template_material_id": sample_id,
                 "entry": known_entry(req.entry.as_ref()), "ui_version": 4,
             }),
@@ -501,8 +511,18 @@ pub async fn open_for_worksheet(
             || "學習單".to_string(),
             |t| clip_chars(t, MAX_TITLE_CHARS - 1),
         );
+    let unit_id = unit_core::unit_of_worksheet(db, ws.id).await?;
+    // A deleted unit is left out, like a class that is gone.
+    let unit_id = match unit_id {
+        Some(id) => found(owned_unit(db, id, teacher.id()).await)?.map(|u| u.id),
+        None => None,
+    };
     let mut log = worksheet_source(db, &ws).await?;
     log["worksheet_id"] = json!(ws.id);
+    // 逐步設計 and 初稿檢核 already name their source's unit.
+    if log.get("unit_id").is_none() {
+        log["unit_id"] = json!(unit_id);
+    }
     log["material_id"] = json!(material_id);
     log["class_id"] = json!(class_id);
     log["entry"] = json!("worksheet");
@@ -515,6 +535,7 @@ pub async fn open_for_worksheet(
             title: &title,
             material_id,
             class_id,
+            unit_id,
             log,
         },
     )

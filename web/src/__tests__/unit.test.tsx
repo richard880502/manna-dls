@@ -94,7 +94,7 @@ describe("unit page", () => {
     const ideas = within(details);
     // CoRe stays in small print; nothing here is required.
     expect(ideas.getByText("CoRe")).toBeInTheDocument();
-    expect(ideas.getByText("想到再寫，不影響備課。")).toBeInTheDocument();
+    expect(ideas.getByText("你寫下的想法，Manna 設計學習單時會參考。寫一點就好，沒有對錯。")).toBeInTheDocument();
     expect(ideas.getByText("要學會什麼：用倒裝句強調，不只讀懂字面。")).toBeInTheDocument();
     expect(ideas.getByText("可能哪裡難教：助動詞要搬到主詞前面。")).toBeInTheDocument();
     expect(ideas.getByRole("link", { name: "Q2 為什麼重要：寫一點" })).toHaveAttribute("href", "/units/1/core");

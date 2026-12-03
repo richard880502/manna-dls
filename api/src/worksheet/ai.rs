@@ -621,6 +621,7 @@ async fn save_generated(
     let mut details = json!({
         "worksheet_id": ws.id, "run_no": run.run_no, "version_no": saved.version_no,
         "blocks": content.blocks.len(), "levels": content.levels,
+        "core_used": run.input.core.is_some(),
     });
     if let (Some(d), Value::Object(extra)) = (details.as_object_mut(), extra) {
         d.extend(extra);
@@ -1065,6 +1066,7 @@ async fn replace_block(
         json!({
             "worksheet_id": ws.id, "block_id": old.id, "kind": old.kind,
             "run_no": run.run_no, "version_no": saved.version_no,
+            "core_used": run.input.core.is_some(),
         }),
     )
     .await?;

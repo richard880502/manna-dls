@@ -13,6 +13,7 @@ use crate::application::generation::{call_in, nothing, prep_snapshot, Call, Call
 use crate::audit::log_usage;
 use crate::error::AppResult;
 use crate::queue::handlers::REF_DRAFT_REVIEW_CHECK;
+use crate::unit_core::{self, CoreAnswer};
 use crate::worksheet::assemble::letter;
 use crate::worksheet::Material;
 use crate::AppState;
@@ -94,54 +95,16 @@ impl DraftBlock {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
-pub(crate) struct CoreAnswer {
-    version_id: i64,
-    focus_id: i64,
-    big_idea: String,
-    question_id: Option<String>,
-    answer: Option<String>,
-}
+/// What 初稿檢核 reads of a CoRe: what the teacher wants learned, what students may find hard,
+/// how it is taught and how it is checked.
+const CORE_QUESTION_IDS: [&str; 4] = ["Q1", "Q5", "Q7", "Q8"];
 
 pub(crate) async fn core_context(
     db: impl PgExecutor<'_>,
+    teacher_id: i64,
     unit_id: Option<i64>,
 ) -> sqlx::Result<Vec<CoreAnswer>> {
-    let Some(unit_id) = unit_id else {
-        return Ok(Vec::new());
-    };
-    sqlx::query_as(
-        "SELECT f.core_version_id AS version_id, f.id AS focus_id, btrim(f.big_idea) AS big_idea,
-                r.question_id, btrim(r.answer) AS answer
-           FROM core_focuses f
-           LEFT JOIN core_responses r ON r.core_focus_id = f.id
-             AND r.question_id IN ('Q1', 'Q5', 'Q7', 'Q8')
-             AND btrim(r.answer) <> ''
-          WHERE f.core_version_id = (
-              SELECT v.id FROM core_versions v JOIN units u ON u.id = v.unit_id
-               WHERE u.id = $1 AND u.deleted_at IS NULL AND v.phase = 'pre'
-               ORDER BY v.version_no DESC LIMIT 1
-          ) AND f.deleted_at IS NULL AND (btrim(f.big_idea) <> '' OR r.answer IS NOT NULL)
-          ORDER BY f.position, f.id, r.question_id",
-    )
-    .bind(unit_id)
-    .fetch_all(db)
-    .await
-}
-
-fn render_core(answers: &[CoreAnswer]) -> String {
-    let mut text = Vec::new();
-    let mut last = None;
-    for row in answers {
-        if last != Some(row.focus_id) {
-            text.push(format!("學習重點：{}", row.big_idea));
-            last = Some(row.focus_id);
-        }
-        if let (Some(question), Some(answer)) = (&row.question_id, &row.answer) {
-            text.push(format!("{question}：{answer}"));
-        }
-    }
-    text.join("\n")
+    unit_core::answers(db, teacher_id, unit_id, &CORE_QUESTION_IDS).await
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -410,7 +373,7 @@ async fn judge(
             .join("\n"),
         selfcheck::OUTPUT_CHARS,
     );
-    let core = render_core(&input.core_context);
+    let core = unit_core::lines(&input.core_context);
     let items = selfcheck::judged_items();
     // Physically omit CoRe from the model request for unrelated items.
     let groups: Vec<(&str, Vec<&SiopItem>)> = if core.is_empty() {

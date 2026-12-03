@@ -171,14 +171,16 @@ pub fn render_logged(
     }
 }
 
-/// Stand-in logged instead of text that must stay deletable (unit materials, 我的範例):
-/// AI input snapshots keep the length and a hash prefix, never the text itself.
+/// Stand-in the operational records (AI input snapshots, logs) keep for teacher text such as
+/// materials, 我的範例 and 單元想法: the length and a hash prefix, never the text itself. It says
+/// nothing about other copies: the research copy of a model call ([`crate::research`]) holds the
+/// exact prompt, and only deleting a library material that prompt came from clears it.
 pub fn redacted(label: &str, text: &str) -> String {
     if text.trim().is_empty() {
         return text.to_string();
     }
     format!(
-        "［{label}：{} 字，sha256 {}；原文不寫入紀錄，教師刪除即實際刪除］",
+        "［{label}：{} 字，sha256 {}；原文不寫入這筆紀錄］",
         text.chars().count(),
         &crate::auth::sha256_hex(text)[..16]
     )

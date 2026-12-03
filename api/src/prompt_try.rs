@@ -30,6 +30,7 @@ use serde_json::{json, Value};
 use crate::ai::{LlmRequest, ProviderError};
 use crate::checks::CheckResult;
 use crate::prompts::{self, PromptVersion};
+use crate::unit_core;
 use crate::validation::max_chars;
 use crate::AppState;
 
@@ -60,6 +61,10 @@ pub struct Sample {
     /// Optional class description, stands in for the 班級特性.
     #[serde(default)]
     pub class_profile: String,
+    /// `worksheet_warmup`, optional: stands in for a unit's 單元想法 (CoRe), so a draft can be
+    /// tried with and without it.
+    #[serde(default)]
+    pub unit_core: String,
 }
 
 /// How a try ended: `ok` (the model answered), `disabled`, `timeout`, `refused`, `error`.
@@ -234,8 +239,19 @@ fn prepare(key: &str, sample: &Sample) -> Result<Prepared, String> {
                 .iter()
                 .map(|c| format!("{}｜未對應到詞彙表｜P{}", c.word, c.paragraph_no))
                 .collect();
+            let notes = sample.unit_core.trim();
+            let (core, mut required) = if notes.is_empty() {
+                (String::new(), Vec::new())
+            } else {
+                (
+                    unit_core::guided(notes),
+                    vec![(unit_core::VAR, unit_core::LABEL)],
+                )
+            };
+            required.insert(0, ("class_profile", "班級特性"));
             Prepared {
                 vars: HashMap::from([
+                    (unit_core::VAR, core),
                     ("school_track", "普高".to_string()),
                     ("class_profile", profile_text(sample)),
                     (
@@ -271,7 +287,7 @@ fn prepare(key: &str, sample: &Sample) -> Result<Prepared, String> {
                         },
                     ),
                 ]),
-                required: vec![("class_profile", "班級特性")],
+                required,
                 schema_name: crate::worksheet::schemas::WARMUP_SCHEMA_NAME,
                 schema: crate::worksheet::schemas::warmup_schema(),
                 fake_context: json!({
@@ -319,6 +335,7 @@ pub async fn run(
     {
         return Err(format!("問題與班級描述各最多 {MAX_QUESTION_CHARS} 字。"));
     }
+    max_chars("單元想法", &sample.unit_core, unit_core::MAX_TEXT_CHARS)?;
     let p = prepare(key, sample)?;
     let draft = draft_version(key, system_text, user_template);
     let req = LlmRequest {
@@ -454,5 +471,6 @@ pub fn sample_summary(sample: &Sample) -> Value {
         "passage_sha256": crate::auth::sha256_hex(&sample.passage),
         "question_chars": sample.question.chars().count(),
         "class_profile_chars": sample.class_profile.chars().count(),
+        "unit_core_chars": sample.unit_core.chars().count(),
     })
 }
