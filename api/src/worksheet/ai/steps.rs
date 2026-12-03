@@ -171,7 +171,8 @@ where
         ]
         .map(|key| (key, "由教材衍生的內容")),
     );
-    // So must the teacher's 單元想法.
+    // The 單元想法 stays out of the snapshot too. The research copy of the call holds the whole
+    // prompt, 單元想法 included, and deleting the unit does not clear it.
     redact.push((unit_core::VAR, "單元想法"));
     let w = &run.input.worksheet;
     let c = generation::Call {

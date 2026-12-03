@@ -519,6 +519,10 @@ pub async fn open_for_worksheet(
     };
     let mut log = worksheet_source(db, &ws).await?;
     log["worksheet_id"] = json!(ws.id);
+    // 逐步設計 and 初稿檢核 already name their source's unit.
+    if log.get("unit_id").is_none() {
+        log["unit_id"] = json!(unit_id);
+    }
     log["material_id"] = json!(material_id);
     log["class_id"] = json!(class_id);
     log["entry"] = json!("worksheet");

@@ -280,6 +280,30 @@ async fn a_lesson_worksheet_reads_its_units_answers_when_there_are_any() {
     assert_eq!(s, StatusCode::CREATED, "{opened}");
     let session = opened["session_id"].as_i64().unwrap();
     assert_eq!(session_unit(&app, session).await, Some(unit));
+    assert_eq!(
+        event(&app, id, "prep_session_created").await["unit_id"],
+        unit
+    );
+
+    // The research copy of the calls holds what was sent, and deleting the unit leaves it.
+    let copies = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM research_model_payloads r
+               JOIN ai_interactions a ON a.id = r.interaction_id
+              WHERE a.worksheet_id = $1 AND r.purged_at IS NULL
+                AND strpos(r.prompt::text, $2) > 0",
+        )
+        .bind(id)
+        .bind(LATER)
+        .fetch_one(&app.db)
+        .await
+        .unwrap()
+    };
+    let held = copies().await;
+    assert!(held > 0);
+    let (s, v) = app.delete(&format!("/api/units/{unit}"), Some(&t)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(copies().await, held);
 }
 
 #[tokio::test]

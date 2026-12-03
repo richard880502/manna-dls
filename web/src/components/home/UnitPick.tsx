@@ -6,9 +6,13 @@ export const UNIT_PICK_LABEL = "這是哪個單元的？（可以不選）";
 export const UNIT_PICK_NONE = "不選";
 export const UNIT_PICK_HINT = "選了單元，Manna 設計學習單時會參考你寫的單元想法。";
 
-/** The picked unit while it is one of the listed ones (a kept choice may name a unit since deleted). */
+/**
+ * The unit to send. A choice stands while the list is still coming or did not come (the server
+ * refuses a unit that is not hers); once the list is here, a kept choice of a unit since deleted
+ * is dropped, as the field then shows.
+ */
 export const pickedUnit = (units: Unit[] | null, id: number | null): number | null =>
-  id !== null && units?.some((u) => u.id === id) ? id : null;
+  units === null || units.some((u) => u.id === id) ? id : null;
 
 /**
  * 「這是哪個單元的？」 where a 備課對話 starts: the unit whose 單元想法 the worksheets made in it are

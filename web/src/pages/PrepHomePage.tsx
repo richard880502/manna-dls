@@ -163,7 +163,7 @@ function QuickBox({ units }: { units: Unit[] | null }) {
   const [selection, setSelection] = useState<string[] | null>(initial?.selection ?? null);
   /** The long-material notice was answered with 照樣產生 for this material (its id; pasted: -1). */
   const [longOk, setLongOk] = useState<number | null>(initial?.longOk ?? null);
-  /** 「這是哪個單元的？」, as picked (it counts only while the unit is listed). */
+  /** 「這是哪個單元的？」, as picked. */
   const [unitPick, setUnitPick] = useState<number | null>(initial?.unitId ?? null);
   /** How many paragraphs pasted text would become (asked of the server, which owns the rule). */
   const [counted, setCounted] = useState<{ text: string; count: number } | null>(null);
@@ -378,7 +378,8 @@ function QuickBox({ units }: { units: Unit[] | null }) {
    * filled in instead of asking for it again.
    */
   const fullFormPath = tool ? `/create/${tool}` : null;
-  const carry: CreateCarry = { carry: { choice, sample: mimic ? sample : null, unitId } };
+  // The unit goes as picked: the form decides for itself whether its tool asks.
+  const carry: CreateCarry = { carry: { choice, sample: mimic ? sample : null, unitId: unitPick } };
 
   function chooseSample(next: Sample) {
     setSample(next);

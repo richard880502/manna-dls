@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import { emptyHomeDraft, saveHomeDraft } from "../lib/longMaterial";
 import { prepSession } from "../test/fixtures/prep";
-import { baseRoutes, mockApi, renderApp, signIn, unitWith } from "../test/mockApi";
+import { baseRoutes, mockApi, renderApp, respond, signIn, unitWith } from "../test/mockApi";
 
 const PICK = "這是哪個單元的？（可以不選）";
 const SESSIONS = "/api/prep-sessions";
@@ -102,6 +102,33 @@ describe("「這是哪個單元的？」", () => {
     await screen.findByRole("textbox", { name: "文章或主題" });
     await screen.findByRole("combobox", { name: "班級／程度" });
     expect(asks()).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["is still coming", () => new Promise(() => {})],
+    ["did not come", () => respond(500, { error: { code: "internal", message: "讀取失敗" } })],
+  ])("keeps the pick while the unit list %s: 更多設定 carries it and sends it", async (_, list) => {
+    const api = mockApi(routes({ "GET /api/units": list }));
+    const user = userEvent.setup();
+    saveHomeDraft("default", { ...emptyHomeDraft(), unitId: 1 });
+    renderApp("/");
+    await user.click(await screen.findByRole("radio", { name: "AI 幫我設計" }));
+    await user.click(screen.getByRole("link", { name: /更多設定/ }));
+    await user.type(await screen.findByRole("textbox", { name: "文章或主題" }), "Bees are busy.");
+    await user.type(screen.getByRole("textbox", { name: "內容目標（選填）" }), "目標");
+    await user.click(screen.getByRole("button", { name: "產生" }));
+    await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));
+    expect(api.lastBody("POST", SESSIONS)).toMatchObject({ entry: "create", unit_id: 1 });
+  });
+
+  it("sends the kept pick from the home page while the unit list is still coming", async () => {
+    const api = mockApi(routes({ "GET /api/units": () => new Promise(() => {}) }));
+    const user = userEvent.setup();
+    saveHomeDraft("default", { ...emptyHomeDraft(), text: "怎麼讓學生開口？", unitId: 1 });
+    renderApp("/");
+    await user.click(await screen.findByRole("button", { name: "送出" }));
+    await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));
+    expect(api.lastBody("POST", SESSIONS)).toMatchObject({ entry: "home", unit_id: 1 });
   });
 
   it("forgets a kept pick of a unit that is gone", async () => {

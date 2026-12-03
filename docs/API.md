@@ -3998,11 +3998,11 @@ Phase 1 的確認／修改／停止使用與不可覆寫歷程，以及 Phase 2 
 
 **帶什麼**：最新的課前版本裡、有寫內容的回答（「不知道」與空白不算；只有學習重點、沒有任何回答也不帶），每個學習重點一組，各題附題目。每則回答最多 240 字，合計最多 3600 字。前面附一句說明：這是老師的備課筆記，供設計時參考，不要抄進學生看到的內容。每次產生都讀當下的回答。
 
-**帶到哪些步驟**：一般學習單四步（`worksheet_tasks`、`worksheet_warmup`、`worksheet_scaffolds`、`worksheet_exit_ticket`）、Bloom／差異化各層次（`worksheet_bloom_level`、`worksheet_tiered_level`）、照我的學習單做各區（`worksheet_template_section`）。Bloom 層次檢查（評審）、讀範本、逐區修改與對話修改（`worksheet_block_revise`，含社群的改寫）**不**帶。
+**帶到哪些步驟**：一般學習單四步（`worksheet_tasks`、`worksheet_warmup`、`worksheet_scaffolds`、`worksheet_exit_ticket`）、Bloom／差異化各層次（`worksheet_bloom_level`、`worksheet_tiered_level`）、照我的學習單做各區（`worksheet_template_section`）。Bloom 層次檢查（評審）、讀範本、逐區修改與對話修改（`worksheet_block_revise`，含社群的改寫）**不**帶。逐步設計第 2–7 步的 AI（`sop_passage_analysis`、`sop_objectives`、`sop_objective_english`、`sop_paragraph_goals`、`sop_paragraph_tasks`、`sop_scaffolds`、`sop_warmup`、`sop_exit_ticket`、`sop_text_english`）目前也**不帶 CoRe**。
 
 **提示詞**：變數 `{{unit_core}}`（`auto`）：版本裡沒有這個佔位時，附在訊息最後「單元想法（CoRe）：…」，主持人改過的提示詞照樣收得到。
 
-**紀錄**：`ai_interactions.input_snapshot` 裡這一段只留字數與雜湊，`worksheet.core_used` 記有沒有帶入；`worksheet_generated`、`worksheet_block_regenerated` 有 `core_used`。研究資料的模型原文（`research_model_payloads`）照既有做法保存實際送出的完整提示詞。產生步驟的「Manna 已帶入的資訊」多一項「單元想法：單元名稱（n 則回答）」。
+**紀錄**：`ai_interactions.input_snapshot` 裡這一段只留字數與雜湊，`worksheet.core_used` 記有沒有帶入；`worksheet_generated`、`worksheet_block_regenerated` 有 `core_used`。研究資料的模型原文（`research_model_payloads`）照既有做法保存實際送出的完整提示詞，**包含這段單元想法的文字**（見「學習單製作歷程（研究儀表板）」）。產生步驟的「Manna 已帶入的資訊」多一項「單元想法：單元名稱（n 則回答）」。
 
 **資料表**：`prep_sessions.unit_id`（migration 0079，可為空）。
 
@@ -4025,6 +4025,8 @@ Phase 1 的確認／修改／停止使用與不可覆寫歷程，以及 Phase 2 
 列表接受 `offset` 及 `limit`，回傳 `{ items, next_offset }`，每頁最多 100 筆。匯出每批最多 500 筆，JSONL 另受 8 MiB 限制，檔案中包含匯出者及時間。回應的 `X-Content-SHA256` 是檔案檢查碼，`X-Next-Offset` 表示下一批。研究查閱和匯出分別寫入稽核表。
 
 歷程使用研究代號。舊紀錄只有在對應到同一位老師唯一涵蓋該次呼叫的學習單工作時間時才標為「推估」。新捕捉的提示詞留存實際傳送的文字，較舊的紀錄依當時的欄位顯示。備課對話留存文字和工具交換。伺服器刪除相關來源教材時，清除研究用的原始提示詞與對話回應副本。
+
+提示詞裡帶的單元想法（CoRe）文字（產生學習單、初稿檢核、CoRe 協助）是研究資料：留在這份原始副本裡，研究儀表板的事件詳情與 JSONL 匯出看得到。**刪除單元不會清除它**（刪除單元是軟刪除，CoRe 本身也保留）；只有提示詞用到的教材庫教材被刪除時，那一次呼叫的原始提示詞與回應副本才整份清掉。
 
 # 逐步設計（首頁第三張卡片）
 
@@ -4369,7 +4371,7 @@ interface LessonDeletePreview { worksheets: number; runs: number; }
 - 對話讀到的學習單來源（只有對話為之而開的那份，放在固定前綴的最後，習慣之前；`input_snapshot.prep.worksheet_origin` 記 id 與數量，`prompt.user` 只記字數與雜湊）：
   - 逐步設計：單元與課例名稱。
   - 初稿檢核：那份初稿**最近一次完成**的 SIOP 檢核（轉入的那一版；那一版沒有檢核時用更早、最近一次完成的，並註明），逐項列出部分符合與未見：項目、缺項 `gap`、依據的位置與原文、檢核建議修改或新增的位置（`fix_at`；舊的檢核沒有），以及老師在檢核頁記錄的處理（我會修改／保留原設計與理由／不適用）；符合的只列編號。依據與建議位置的區塊字母換成學習單現在對應的區塊名稱與 `block_id`（轉入時初稿第 k 區就是 `b{k}`；改過字母、關閉或刪掉的照實寫）。所以老師可以問「照 SIOP 1-2 的缺項，建議我改哪一區、怎麼改」。這是對話的 context 而不是工具：內容短、整場對話都一樣（命中提示快取），而且正是這個對話要回答的問題，不必多花一次呼叫去拿。
-- `usage_logs` `prep_session_created`（為學習單開的對話）：`session_id`、`worksheet_id`、`source`（`stepwise`、`draft_review`，其他照 `worksheets.entry`）、`source_id`（逐步設計是 `lesson_id`，初稿檢核是 `review_id`）、`lesson_id`／`unit_id`／`sop_version_id`（逐步設計）或 `review_id`／`review_version_no`／`unit_id`（初稿檢核）、`material_id`、`class_id`、`entry: "worksheet"`、`ui_version`。`draft_review_conversions` 不變。
+- `usage_logs` `prep_session_created`（為學習單開的對話）：`session_id`、`worksheet_id`、`source`（`stepwise`、`draft_review`，其他照 `worksheets.entry`）、`source_id`（逐步設計是 `lesson_id`，初稿檢核是 `review_id`）、`lesson_id`／`sop_version_id`（逐步設計）或 `review_id`／`review_version_no`（初稿檢核）、`unit_id`（逐步設計與初稿檢核記來源的單元；其他記這個對話的單元；沒有是 `null`）、`material_id`、`class_id`、`entry: "worksheet"`、`ui_version`。`draft_review_conversions` 不變。
 - 假模型：`FAKE_CHAT_BLOCKS` 在沒有任何區塊有題目時（轉入的初稿）加在第一區後面。
 
 # 初稿檢核：上傳的初稿怎麼分區塊
