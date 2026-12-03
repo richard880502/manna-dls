@@ -425,6 +425,16 @@ interface UnitClassRef { id: number; name: string; course_label: string; class_p
 // Unit 新增（GET /api/units 即備課庫清單）
 interface Unit { /* 原欄位… */ classes: UnitClassRef[]; }   // 取用這個單元、未封存的班級，依教師的班級順序
 
+// Unit 再新增（首頁的「單元想法」）
+interface Unit {
+  /* 原欄位… */
+  core_filled: number;       // 0–8：最新的單元前版本裡，第一個學習重點（依 position、id，不含已移除）有寫內容的題數。
+                             // 同單元頁的算法：status = "filled" 且不是只有空白；「目前沒有想法」不算。
+  last_activity_at: string;  // 這個單元最近一次動到的時間：建立單元、CoRe 回答、課例（建立、教案存檔、七步存檔、
+                             // 課例的學習單、上課）。已刪除的課例與學習單、已移除學習重點裡的回答不算；
+                             // 只改學習重點（名稱、順序、新增、移除）或按單元想法的「完成」也不算。
+}
+
 type ClassProfileOrigin = "teacher" | "preference" | "migration" | "none";
 // teacher＝建立時教師填的；preference＝第一個班級沿用偏好 P6；migration＝0006 由舊單元帶入；none＝空白
 
@@ -3968,6 +3978,10 @@ Phase 1 的確認／修改／停止使用與不可覆寫歷程，以及 Phase 2 
 - Token 使用已結束模型呼叫的回報欄位。快取和推理 Token 已含在對應的輸入與輸出中。只有回報有用量的呼叫會列入 `reported_calls`。
 - 學習單依首次產出時間計入，僅統計教師保留的學習單。常用功能依既有使用紀錄排序，備課對話內建立的學習單僅計入對話的操作。
 - `POST /api/home-stats/worksheet-activity` 接受 UTC 時戳 `{ started_at, ended_at }`，每次最多 30 秒，成功回傳 `204`。客戶端只在有互動的前景學習單工作頁記錄。伺服器按登入教師與台灣日期合併重疊區間。製作時間從上線後開始累計。
+
+# 首頁的單元想法
+
+首頁在快速框與「最近的備課」之間有「單元想法」（CoRe）一區：說明一句、最近動過的 3 個單元（依 `last_activity_at` 新到舊），每個單元寫「還沒寫」或「寫了 n/8 題」（`core_filled`），並有直接到 `/units/:id/core` 的「開始寫」（0 題）或「繼續寫」。單元超過 3 個時多一個「全部單元」（`/units`）；一個單元都沒有時改寫「還沒有單元。」與「到備課庫新增單元」。只讀 `GET /api/units`：首頁**不**呼叫 `GET /api/units/:id/core`（那個端點第一次呼叫會建立空白版本），`GET /api/units` 與 `GET /api/units/:id` 也不寫任何資料。沒有資料表變動。
 
 # 學習單製作歷程（研究儀表板）
 

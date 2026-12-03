@@ -21,6 +21,10 @@ export interface Unit {
   class_profile: string;
   /** Where the class profile came from when the unit was created; null for older units. */
   class_profile_source: ClassProfileSource | null;
+  /** 單元想法: how many of the eight questions the first learning focus has an answer for (0–8). */
+  core_filled: number;
+  /** The latest work on the unit (its creation, 單元想法, lessons, plans, worksheets, classes). */
+  last_activity_at: string;
   /** 取用這個單元、未封存的班級（依教師的班級順序）。 */
   classes: UnitClassRef[];
 }
