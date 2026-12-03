@@ -290,9 +290,9 @@ it("waits while Manna reads a PDF draft's layout, then saves it without another 
   expect(screen.queryByText(/檔案裡的文字分區塊/)).not.toBeInTheDocument();
   await user.click(save);
 
-  const notice = await screen.findByRole("note");
-  expect(notice).toHaveTextContent("Manna 讀這份檔案時可能漏了一些文字，請對照原檔檢查。");
-  expect(within(screen.getByRole("region", { name: "初稿內容" })).getByRole("note")).toBe(notice);
+  // The upload form has a note of its own: wait for the review page's region, then its note.
+  const blocks = await screen.findByRole("region", { name: "初稿內容" });
+  expect(within(blocks).getByRole("note")).toHaveTextContent("Manna 讀這份檔案時可能漏了一些文字，請對照原檔檢查。");
   expect(api.lastBody("POST", ROOT)).toMatchObject({ source_material_id: 6 });
   expect(api.callsTo("POST", "/api/materials/upload")).toHaveLength(1);
 });
