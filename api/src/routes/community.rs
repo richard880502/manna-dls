@@ -9,7 +9,7 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::auth::AuthTeacher;
+use crate::auth::{AuthTeacher, Capability};
 use crate::community::resources::{self, CreateRequest, UpdateRequest};
 use crate::community::{self, attachments, moderation};
 use crate::community::{Page, Preview, Query, ShareRequest, ShareState};
@@ -54,7 +54,14 @@ pub async fn preview(
     ApiQuery(q): ApiQuery<PreviewQuery>,
 ) -> AppResult<Json<Preview>> {
     Ok(Json(
-        community::preview(&state, teacher.id(), id, q.level.as_deref()).await?,
+        community::preview(
+            &state,
+            teacher.id(),
+            id,
+            q.level.as_deref(),
+            !teacher.can(Capability::Administer),
+        )
+        .await?,
     ))
 }
 
@@ -234,7 +241,10 @@ pub async fn resource_detail(
     teacher: AuthTeacher,
     ApiPath(id): ApiPath<i64>,
 ) -> AppResult<Json<resources::Detail>> {
-    Ok(Json(resources::detail(&state, teacher.id(), id).await?))
+    let log_view = !teacher.can(Capability::Administer);
+    Ok(Json(
+        resources::detail(&state, teacher.id(), id, log_view).await?,
+    ))
 }
 
 pub async fn resource_update(

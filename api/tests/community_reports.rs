@@ -548,3 +548,34 @@ async fn research_events_have_ids_and_labels_never_the_note() {
     .await;
     assert_eq!(everything, 0);
 }
+
+/// The PI looking at a post (to decide on a report) is moderation, not a teacher's use of the
+/// wall: no view is logged for her, while a teacher's look still is.
+#[tokio::test]
+async fn the_pis_look_at_a_post_is_not_logged_as_a_view() {
+    let Some(app) = app_on().await else { return };
+    let owner = app.teacher("T-PV-OWNER", "general").await;
+    let reader = app.teacher("T-PV-READER", "general").await;
+    let pi = app.pi_token().await;
+    let r = resource(&app, &owner, "code").await;
+    let (ws, _) = shared_worksheet(&app, &owner, "code").await;
+    for t in [&pi, &reader] {
+        let (s, v) = app
+            .get(&format!("/api/community/resources/{r}"), Some(t))
+            .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        let (s, v) = app
+            .get(&format!("/api/community/worksheets/{ws}"), Some(t))
+            .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+    }
+    assert_eq!(usage(&app, "community_resource_view").await.len(), 1);
+    assert_eq!(usage(&app, "community_view").await.len(), 1);
+    let pis: i64 = count(
+        &app,
+        "SELECT count(*) FROM usage_logs u JOIN teachers t ON t.id = u.teacher_id
+          WHERE t.role = 'pi' AND u.event IN ('community_view', 'community_resource_view')",
+    )
+    .await;
+    assert_eq!(pis, 0);
+}

@@ -586,17 +586,20 @@ async fn detail_of(db: &PgPool, viewer: i64, id: i64) -> AppResult<Detail> {
     })
 }
 
-/// One 資源 in full. Logged as `community_resource_view`.
-pub async fn detail(state: &AppState, viewer: i64, id: i64) -> AppResult<Detail> {
+/// One 資源 in full. Logged as `community_resource_view` unless `log_view` is false (the PI,
+/// as for [`super::preview`]).
+pub async fn detail(state: &AppState, viewer: i64, id: i64, log_view: bool) -> AppResult<Detail> {
     require_resources(&state.db).await?;
     let detail = detail_of(&state.db, viewer, id).await?;
-    log_usage(
-        &state.db,
-        viewer,
-        "community_resource_view",
-        json!({"post_id": id, "own": detail.card.is_mine}),
-    )
-    .await?;
+    if log_view {
+        log_usage(
+            &state.db,
+            viewer,
+            "community_resource_view",
+            json!({"post_id": id, "own": detail.card.is_mine}),
+        )
+        .await?;
+    }
     Ok(detail)
 }
 

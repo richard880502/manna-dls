@@ -951,12 +951,15 @@ async fn visible_meta(db: &PgPool, viewer: i64, id: i64) -> AppResult<(Meta, Con
 }
 
 /// Read-only content of one shared worksheet: its student sheet at `level` (the first version
-/// when none is asked for), with the pictures it prints. Logged as `community_view`.
+/// when none is asked for), with the pictures it prints. Logged as `community_view` unless
+/// `log_view` is false (the PI: her look at a post, often a reported one, is moderation, not a
+/// teacher's use of the wall, and would count as a peer's view in the research timeline).
 pub async fn preview(
     state: &AppState,
     viewer: i64,
     id: i64,
     level: Option<&str>,
+    log_view: bool,
 ) -> AppResult<Preview> {
     require_enabled(&state.db).await?;
     let (meta, content, post_id) = visible_meta(&state.db, viewer, id).await?;
@@ -989,13 +992,15 @@ pub async fn preview(
     }
     let slots: Vec<SlotState> = images::current(&state.db, id).await?;
     images::decorate(&mut sheet, &content, &slots);
-    log_usage(
-        &state.db,
-        viewer,
-        "community_view",
-        json!({"worksheet_id": id, "own": meta.is_mine, "level": level}),
-    )
-    .await?;
+    if log_view {
+        log_usage(
+            &state.db,
+            viewer,
+            "community_view",
+            json!({"worksheet_id": id, "own": meta.is_mine, "level": level}),
+        )
+        .await?;
+    }
     let blocks = compose::printed_blocks(&sheet);
     Ok(Preview {
         meta,

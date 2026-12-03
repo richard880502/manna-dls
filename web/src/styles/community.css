@@ -913,7 +913,8 @@
 /* A reference for the teacher only: it never reaches paper. */
 @media print {
   .ws-resources,
-  .ws-block-resources {
+  .ws-block-resources,
+  .ws-block-source {
     display: none;
   }
 }
