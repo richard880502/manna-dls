@@ -1,0 +1,50 @@
+import type { PostLink, PostLinkKind } from "../../api/types";
+
+/** The limits of B3 (docs/COMMUNITY.md): the server checks them again. */
+export const MAX_NOTE = 2000;
+export const MAX_TITLE = 80;
+export const MAX_LINKS = 5;
+export const MAX_IMAGES = 4;
+export const MAX_LABEL = 80;
+export const MAX_URL = 500;
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
+
+/** Shown in both dialogs: free text is read by every teacher. */
+export const PRIVACY_LINE = "說明、連結和圖片所有老師都看得到，請不要放學生的姓名、照片或成績。";
+
+export const LINK_KIND_LABEL: Record<PostLinkKind, string> = { video: "影片", article: "文章", other: "其他" };
+export const LINK_KINDS: ReadonlyArray<PostLinkKind> = ["video", "article", "other"];
+
+/** An http(s) URL with a host and no user-info; anything else is never turned into a link. */
+export function safeHttpUrl(raw: string): URL | null {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (url.hostname === "" || url.username !== "" || url.password !== "") return null;
+  return url;
+}
+
+/** The site's name for a link without a label (no 「www.」). */
+export const hostOf = (raw: string): string => safeHttpUrl(raw)?.hostname.replace(/^www\./, "") ?? raw;
+
+const VIDEO_HOSTS = ["youtube.com", "youtu.be", "vimeo.com"];
+
+/** A first guess of the type from the host; the teacher can change it. */
+export function guessLinkKind(raw: string): PostLinkKind {
+  const host = hostOf(raw);
+  return VIDEO_HOSTS.some((h) => host === h || host.endsWith(`.${h}`)) ? "video" : "other";
+}
+
+export const linkText = (link: PostLink): string => link.label.trim() || hostOf(link.url);
+
+/** Why a picked file cannot be a picture of a post (null: fine). */
+export function imageProblem(file: File): string | null {
+  if (!IMAGE_TYPES.includes(file.type)) return "圖片只能是 PNG、JPEG 或 WebP。";
+  if (file.size > MAX_IMAGE_BYTES) return "每張圖片不能超過 5 MB。";
+  return null;
+}
