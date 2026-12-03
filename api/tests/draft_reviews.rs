@@ -384,3 +384,254 @@ async fn limits_are_explained_in_words_a_teacher_can_act_on() {
     let message = post(long).await;
     assert!(message.contains("檢核最多 16,000 字"), "{message}");
 }
+
+/// A review of three blocks (A: two lines, B, C) with its first check finished.
+async fn checked_three_blocks(app: &common::TestApp, token: &str) -> (String, i64) {
+    let unit = app.create_unit(token, "Carry unit").await;
+    let (status, data) = app.post(ROOT, Some(token), json!({
+        "unit_id": unit,
+        "material": { "title": "The Umbrella Stand", "text": "A woman put an umbrella outside her shop." },
+        "draft": { "title": "Carry worksheet", "text": "Content objective\nStudents explain why.\n\nRead the story.\n\nWrite one reason." },
+    })).await;
+    assert_eq!(status, StatusCode::CREATED, "{data}");
+    let path = format!("{ROOT}/{}", data["id"]);
+    let check = start(app, token, &path, 1).await;
+    settled(app, token, &path).await;
+    (path, check)
+}
+
+async fn save_blocks(app: &common::TestApp, token: &str, path: &str, version: i32, blocks: Value) {
+    let (status, body) = app
+        .post(
+            &format!("{path}/versions"),
+            Some(token),
+            json!({ "version_no": version, "blocks": blocks }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["version_no"], version + 1);
+}
+
+#[tokio::test]
+async fn a_new_version_shows_the_last_check_with_positions_moved_onto_it() {
+    let app = test_app!();
+    let teacher = app.teacher("T-DRAFT-CARRY", "general").await;
+    let (path, first) = checked_three_blocks(&app, &teacher).await;
+
+    // Saving the same text again (even with `from` filled in) makes no new version.
+    let (status, same) = app
+        .post(
+            &format!("{path}/versions"),
+            Some(&teacher),
+            json!({ "version_no": 1, "blocks": [
+                { "text": "Content objective\nStudents explain why.", "from": 0 },
+                { "text": "Read the story.", "from": 1 },
+                { "text": "Write one reason.", "from": 2 },
+            ]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{same}");
+    assert_eq!(same["version_no"], 1);
+
+    // Version 2: a new block first. Everything moves down one letter.
+    save_blocks(
+        &app,
+        &teacher,
+        &path,
+        1,
+        json!([
+            { "text": "Warm up together." },
+            { "text": "Content objective\nStudents explain why.", "from": 0 },
+            { "text": "Read the story.", "from": 1 },
+            { "text": "Write one reason.", "from": 2 },
+        ]),
+    )
+    .await;
+    let (_, v2) = app.get(&path, Some(&teacher)).await;
+    assert_eq!(v2["version_no"], 2);
+    assert_eq!(v2["checks"].as_array().unwrap().len(), 1);
+    let carried = &v2["check"];
+    assert_eq!(carried["id"], first);
+    assert_eq!(carried["version_no"], 1);
+    assert_eq!(carried["status"], "done");
+    assert_eq!(
+        item(carried, "1-2")["evidence"],
+        json!([{ "block": "B", "line": 1, "page": null, "quote": "Content objective", "changed": false }])
+    );
+    assert_eq!(
+        item(carried, "1-2")["fix_at"],
+        json!({ "block": "B", "place": "before" })
+    );
+    assert_eq!(
+        item(carried, "4")["fix_at"],
+        json!({ "block": "B", "place": "in" })
+    );
+    assert_eq!(
+        item(carried, "5")["fix_at"],
+        json!({ "block": "D", "place": "after" })
+    );
+    // The stored check is untouched.
+    let stored: Value = sqlx::query_scalar("SELECT items FROM draft_review_checks WHERE id = $1")
+        .bind(first)
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(stored[0]["evidence"][0]["block"], "A");
+    assert!(stored[0]["evidence"][0].get("changed").is_none());
+    // The page never sees where blocks came from.
+    assert!(v2["blocks"][1].get("from").is_none());
+
+    // A decision on the carried check is accepted and comes back with it.
+    let (status, body) = app
+        .put(
+            &format!("{path}/checks/{first}/decisions/4"),
+            Some(&teacher),
+            json!({ "choice": "revise" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    // Version 3: the objective line moves to the second line, the new block and C are removed.
+    save_blocks(
+        &app,
+        &teacher,
+        &path,
+        2,
+        json!([
+            { "text": "Class warm up\nContent objective\nStudents explain why.", "from": 1 },
+            { "text": "Read the story.", "from": 2 },
+        ]),
+    )
+    .await;
+    let (_, v3) = app.get(&path, Some(&teacher)).await;
+    let carried = &v3["check"];
+    assert_eq!(carried["id"], first);
+    assert_eq!(
+        v3["decisions"],
+        json!([{ "item_id": "4", "choice": "revise", "reason": "" }])
+    );
+    assert_eq!(
+        item(carried, "1-2")["evidence"][0],
+        json!({ "block": "A", "line": 2, "page": null, "quote": "Content objective", "changed": false })
+    );
+    assert_eq!(item(carried, "5")["fix_at"], Value::Null);
+
+    // Version 4: that line is rewritten (changed, still linked to its block), block A removed
+    // (gone), and the check shown for an older version keeps working.
+    save_blocks(
+        &app,
+        &teacher,
+        &path,
+        3,
+        json!([
+            { "text": "Class warm up\nObjective rewritten\nStudents explain why.", "from": 0 },
+            { "text": "Read the story.", "from": 1 },
+        ]),
+    )
+    .await;
+    let (_, v4) = app.get(&path, Some(&teacher)).await;
+    assert_eq!(
+        item(&v4["check"], "1-2")["evidence"][0],
+        json!({ "block": "A", "line": 1, "page": null, "quote": "Content objective", "changed": true })
+    );
+    save_blocks(
+        &app,
+        &teacher,
+        &path,
+        4,
+        json!([
+            { "text": "Read the story.", "from": 1 },
+        ]),
+    )
+    .await;
+    let (_, v5) = app.get(&path, Some(&teacher)).await;
+    let gone = &item(&v5["check"], "1-2")["evidence"][0];
+    assert_eq!(gone["gone"], true);
+    assert_eq!(gone["changed"], false);
+    assert_eq!(item(&v5["check"], "1-2")["fix_at"], Value::Null);
+    assert_eq!(item(&v5["check"], "4")["fix_at"], Value::Null);
+    // Another check on the latest version replaces the carried one.
+    let own = start(&app, &teacher, &path, 5).await;
+    let after = settled(&app, &teacher, &path).await;
+    assert_eq!(after["check"]["id"], own);
+    assert_eq!(after["check"]["version_no"], 5);
+    assert!(after["check"]["items"][0]["evidence"][0]
+        .get("changed")
+        .is_none());
+    // An earlier version looks only at checks before it, and asking for a check by id never carries.
+    let (_, old) = app
+        .get(&format!("{path}?version_no=2"), Some(&teacher))
+        .await;
+    assert_eq!(old["check"]["id"], first);
+    assert_eq!(item(&old["check"], "1-2")["evidence"][0]["block"], "B");
+    assert_eq!(
+        app.get(
+            &format!("{path}?version_no=2&check_id={first}"),
+            Some(&teacher)
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn nothing_is_carried_before_a_check_has_finished() {
+    let app = test_app!();
+    let teacher = app.teacher("T-DRAFT-NOCARRY", "general").await;
+    let unit = app.create_unit(&teacher, "Unit").await;
+    let path = create(&app, &teacher, unit, "").await;
+    save_blocks(
+        &app,
+        &teacher,
+        &path,
+        1,
+        json!([
+            { "text": "Only block.", "from": 0 },
+        ]),
+    )
+    .await;
+    let (_, detail) = app.get(&path, Some(&teacher)).await;
+    assert_eq!(detail["check"], Value::Null);
+    assert_eq!(detail["decisions"], json!([]));
+    // A failed check is not carried either.
+    sqlx::query(
+        "INSERT INTO draft_review_checks (review_id, version_no, status, core_context) SELECT id, 1, 'failed', '[]' FROM draft_reviews ORDER BY id DESC LIMIT 1",
+    )
+    .execute(&app.db)
+    .await
+    .unwrap();
+    let (_, detail) = app.get(&path, Some(&teacher)).await;
+    assert_eq!(detail["check"], Value::Null);
+}
+
+#[tokio::test]
+async fn versions_saved_before_blocks_remembered_their_origin_fall_back_to_identical_text() {
+    let app = test_app!();
+    let teacher = app.teacher("T-DRAFT-OLDFROM", "general").await;
+    let (path, first) = checked_three_blocks(&app, &teacher).await;
+    // Version 2 as an older release stored it: block C removed, the others swapped, no `from`.
+    sqlx::query(
+        "INSERT INTO draft_review_versions (review_id, version_no, blocks)
+         SELECT id, 2, $1 FROM draft_reviews ORDER BY id DESC LIMIT 1",
+    )
+    .bind(json!([
+        { "text": "Read the story.", "page": null },
+        { "text": "Content objective\nStudents explain why.", "page": null },
+    ]))
+    .execute(&app.db)
+    .await
+    .unwrap();
+    let (_, detail) = app.get(&path, Some(&teacher)).await;
+    let carried = &detail["check"];
+    assert_eq!(carried["id"], first);
+    assert_eq!(
+        item(carried, "1-2")["evidence"][0],
+        json!({ "block": "B", "line": 1, "page": null, "quote": "Content objective", "changed": false })
+    );
+    assert_eq!(
+        item(carried, "4")["fix_at"],
+        json!({ "block": "B", "place": "in" })
+    );
+    assert_eq!(item(carried, "5")["fix_at"], Value::Null);
+}

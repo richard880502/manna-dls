@@ -16,6 +16,7 @@ pub mod activity;
 pub mod chat;
 pub mod context;
 pub(crate) mod draft_blocks;
+pub(crate) mod draft_carry;
 pub(crate) mod draft_check;
 pub mod fake;
 pub mod images;

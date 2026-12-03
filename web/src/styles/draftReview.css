@@ -131,3 +131,47 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/*
+ * Two columns: both panels stay in view and scroll on their own, so following a link from one
+ * to the other never costs the teacher her place. One column keeps the page scroll.
+ * The 50rem line is the one above; `scrollToTarget` in the page reads the panel's computed
+ * overflow, so it follows this rule.
+ */
+@media not all and (max-width: 50rem) {
+  .draft-review-columns {
+    --draft-pane-top: calc(var(--sticky-top) + var(--space-sm));
+    position: sticky;
+    top: var(--draft-pane-top);
+  }
+
+  .draft-review-panel {
+    max-height: calc(100dvh - var(--draft-pane-top) - var(--space-sm));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    /* Sticky rows stick to the panel's edge, not its padding: the padding moves into the rows. */
+    padding-block: 0;
+  }
+
+  .draft-review-panel-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding-block: var(--space-md) var(--space-xs);
+    background: var(--color-field);
+  }
+
+  .draft-review-edit-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    padding-block: var(--space-xs) var(--space-md);
+    border-top: var(--rule-hair) solid var(--color-rule-strong);
+    background: var(--color-field);
+  }
+
+  .draft-review-convert {
+    padding-bottom: var(--space-md);
+  }
+}

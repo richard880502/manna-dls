@@ -13,6 +13,7 @@ use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
 use crate::materials::store as materials;
 use crate::materials::PastedMaterial;
 use crate::prep::draft_blocks::{self, Piece};
+use crate::prep::draft_carry;
 use crate::prep::draft_check::{self, DraftBlock, Judgement, MAX_DRAFT_CHARS};
 use crate::prep::selfcheck::{self, Rating};
 use crate::queue::handlers::{KIND_DRAFT_REVIEW_CHECK, REF_DRAFT_REVIEW_CHECK};
@@ -163,6 +164,7 @@ fn pasted_blocks(text: &str) -> Vec<DraftBlock> {
         .map(|lines| DraftBlock {
             text: lines.join("\n").trim().to_string(),
             page: None,
+            from: None,
         })
         .collect()
 }
@@ -302,6 +304,9 @@ struct CheckSummary {
 #[derive(Serialize, sqlx::FromRow)]
 struct Check {
     id: i64,
+    /// The version the check read. A check shown on a later version has its positions moved
+    /// onto that version (`draft_carry`).
+    version_no: i32,
     status: String,
     error: Option<String>,
     core_used: bool,
@@ -315,6 +320,13 @@ pub(super) struct Decision {
     reason: String,
 }
 
+/// A block as the page sees it; `from` is bookkeeping for carried checks.
+#[derive(Serialize)]
+struct ShownBlock {
+    text: String,
+    page: Option<i32>,
+}
+
 #[derive(Serialize)]
 pub(super) struct Detail {
     id: i64,
@@ -324,7 +336,7 @@ pub(super) struct Detail {
     passage_title: String,
     version_no: i32,
     versions: Vec<VersionSummary>,
-    blocks: Vec<DraftBlock>,
+    blocks: Vec<ShownBlock>,
     checks: Vec<CheckSummary>,
     check: Option<Check>,
     decisions: Vec<Decision>,
@@ -382,19 +394,44 @@ pub(super) async fn get(
     if selection.check_id.is_some() && selected.is_none() {
         return Err(AppError::not_found("找不到這次檢核。"));
     }
-    let (check, decisions) = if let Some(selected) = selected {
-        let check = sqlx::query_as(
-            "SELECT id, status, error, items, jsonb_array_length(core_context) > 0 AS core_used
+    // An edit makes a new version with no check of its own. Until it is checked again, show the
+    // newest finished check of an earlier version, so the teacher can keep working through it.
+    let carried = selected.is_none() && selection.check_id.is_none();
+    let source = selected.or_else(|| {
+        carried
+            .then(|| {
+                checks
+                    .iter()
+                    .find(|c| c.status == "done" && c.version_no < version_no)
+            })
+            .flatten()
+    });
+    let (check, decisions) = if let Some(source) = source {
+        let mut check: Check = sqlx::query_as(
+            "SELECT id, version_no, status, error, items, jsonb_array_length(core_context) > 0 AS core_used
                FROM draft_review_checks WHERE id = $1",
         )
-        .bind(selected.id)
+        .bind(source.id)
         .fetch_one(db)
         .await?;
+        if check.version_no != version_no {
+            let chain: Vec<DbJson<Vec<DraftBlock>>> = sqlx::query_scalar(
+                "SELECT blocks FROM draft_review_versions
+                  WHERE review_id = $1 AND version_no BETWEEN $2 AND $3 ORDER BY version_no",
+            )
+            .bind(id)
+            .bind(check.version_no)
+            .bind(version_no)
+            .fetch_all(db)
+            .await?;
+            let chain: Vec<Vec<DraftBlock>> = chain.into_iter().map(|b| b.0).collect();
+            check.items = DbJson(draft_carry::carry(check.items.0, &chain));
+        }
         let decisions = sqlx::query_as(
             "SELECT DISTINCT ON (item_id) item_id, choice, reason FROM draft_review_decisions
               WHERE check_id = $1 ORDER BY item_id, id DESC",
         )
-        .bind(selected.id)
+        .bind(source.id)
         .fetch_all(db)
         .await?;
         (Some(check), decisions)
@@ -410,7 +447,13 @@ pub(super) async fn get(
         passage_title: review.passage.0.title,
         version_no,
         versions,
-        blocks,
+        blocks: blocks
+            .into_iter()
+            .map(|b| ShownBlock {
+                text: b.text,
+                page: b.page,
+            })
+            .collect(),
         checks,
         check,
         decisions,
@@ -464,10 +507,13 @@ pub(super) async fn save(
         .map(|b| DraftBlock {
             text: b.text.replace("\r\n", "\n").trim().to_string(),
             page: b.from.and_then(|i| previous.get(i)).and_then(|b| b.page),
+            from: b.from.filter(|i| *i < previous.len()),
         })
         .collect();
     check_blocks(&blocks)?;
-    let version_no = if blocks == previous {
+    let unchanged = blocks.len() == previous.len()
+        && blocks.iter().zip(&previous).all(|(a, b)| a.same_content(b));
+    let version_no = if unchanged {
         req.version_no
     } else {
         let no = req.version_no + 1;
