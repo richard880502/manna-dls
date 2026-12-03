@@ -1,12 +1,12 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { api, errorMessage } from "../../api/client";
-import type { CommunityMine, CommunityShareName, CommunityShareState, PostImage } from "../../api/types";
+import type { CommunityMine, CommunityShareName, CommunityShareState } from "../../api/types";
 import { useApp } from "../../context/AppContext";
 import { Dialog, DialogCancel } from "../Dialog";
 import { ErrorText } from "../common";
 import { ANONYMOUS_NAME } from "./labels";
 import { LinksField, NoteField, PicturesField, linksPayload, linksProblem, newLinkRow } from "./PostFields";
-import { PRIVACY_LINE } from "./post";
+import { PI_SEES_LINE, PRIVACY_LINE } from "./post";
 import { usePostPictures } from "./usePostPictures";
 
 /**
@@ -16,31 +16,22 @@ import { usePostPictures } from "./usePostPictures";
  * Opened again for a shared worksheet it changes those two options.
  *
  * With the second research switch on (說明與資源) it also takes a note, links and pictures for the
- * other teachers; pictures go to the server as soon as they are picked, and `onPicturesChanged`
- * tells the list so that closing the dialog without sharing does not leave it out of date.
+ * other teachers. A picked picture is uploaded at once but nobody else sees it until 分享／儲存設定
+ * sends the list of pictures to keep; 取消 leaves the wall as it was (usePostPictures).
  */
 export function ShareDialog({
   item,
   onClose,
   onShared,
-  onPicturesChanged,
 }: {
   item: CommunityMine;
   onClose: () => void;
   onShared: (state: CommunityShareState) => void;
-  onPicturesChanged?: (images: PostImage[]) => void;
 }) {
   const { teacher, communityResourcesEnabled: posts } = useApp();
   const [note, setNote] = useState(item.note ?? "");
   const [links, setLinks] = useState(() => (item.links ?? []).map(newLinkRow));
   const pictures = usePostPictures(item.images ?? [], (file) => api.community.addShareImage(item.id, file));
-  const uploaded = pictures.pics.flatMap((p) => (p.image ? [p.image] : []));
-  const uploadedIds = uploaded.map((i) => i.id).join(",");
-  useEffect(() => {
-    if (posts) onPicturesChanged?.(uploaded);
-    // `uploaded` is derived from the ids that are compared here.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [uploadedIds]);
   const [name, setName] = useState<CommunityShareName>(item.name ?? "anonymous");
   const [allowRemix, setAllowRemix] = useState(item.shared ? item.allow_remix : true);
   const [busy, setBusy] = useState(false);
@@ -60,8 +51,9 @@ export function ShareDialog({
         name,
         allow_remix: allowRemix,
         // Only while the switch is on: with it off the request is what it always was.
-        ...(posts ? { note: note.trim(), links: linksPayload(links) } : {}),
+        ...(posts ? { note: note.trim(), links: linksPayload(links), images: pictures.ids() } : {}),
       });
+      pictures.saved();
       onShared(state);
     } catch (err) {
       setError(errorMessage(err));
@@ -112,6 +104,7 @@ export function ShareDialog({
             匿名：顯示「{ANONYMOUS_NAME}」
           </label>
         </fieldset>
+        <p className="field-hint">{PI_SEES_LINE}</p>
 
         {posts && (
           <>
@@ -135,7 +128,7 @@ export function ShareDialog({
         </label>
         {allowRemix && (
           <p className="field-hint">
-            改編的老師會得到一份自己的副本，裡面有教材原文和參考答案，但沒有你的名字和你的其他資料。之後你取消分享，已經做好的副本會留在他們那裡。
+            改編的老師會得到一份自己的副本，裡面有教材原文和參考答案，但沒有你的教師備註、你的名字和你的其他資料。之後你取消分享，已經做好的副本會留在他們那裡。
           </p>
         )}
         <p className="field-hint">隨時都可以撤回：取消分享後，其他老師馬上就看不到了。</p>

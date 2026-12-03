@@ -39,6 +39,9 @@
 - 分享的是這份學習單的**目前版本**：老師之後修改，別人看到的也跟著變。取消分享立即生效（每一次讀取都檢查貼文）。
 - 分享時還可以附 說明文字（≤ 2000 字）、連結（≤ 5 個，只收 `http`／`https`）和圖片（≤ 4 張）；需要第二個開關。
   這些**所有老師都看得到**，網頁會提醒不要放學生的姓名、照片或成績。說明文字、連結名稱都不進研究紀錄。
+  圖片在按下「分享」／「儲存設定」時才上牆，按「取消」什麼都不變（見「圖片」）。
+- 名稱選匿名，是對**其他老師**匿名：主持人（研究團隊）管理社群時看得到每則貼文是誰分享的（見「主持人隱藏貼文」），
+  兩個分享視窗在名稱選項下都明講。
 - 已經做出的副本留在各自的老師那裡；取消分享不會收回。
 
 ## 別人能看到什麼
@@ -47,6 +50,7 @@
 `is_mine`、`saved`、`allow_remix`、學習單類型（`output`）與版本（`levels`）、封面或預覽的**學生版學習單**（印在學習單上的內容）。
 
 - 預覽是學生版的投影：沒有參考答案、依據、教師備註、評分說明；教材只出現在「該版本自己會印的原文」。
+- 貼文的圖片只有**已儲存**（`published`）的，而且只在貼文在牆上時；擁有者正在編輯、還沒按分享／儲存的圖片別人讀不到（404）。
   不回教材庫的資料、`material`、段落、教師的要求、備課對話、記憶、AI 呼叫紀錄，也不回任何擁有者的內部編號
   （`teacher_id`、`lesson_id`、`class_id`、`prep_session_id`、`interaction_id`、`material_id`…）。
 - 匿名分享時，研究代號在查詢裡就不會被選出來（`CASE WHEN share_name = 'code'`），不只是回應時遮掉。
@@ -70,18 +74,20 @@
 替呼叫者做一份**私人副本**（不公開，`remixed_from` 指回原件）。權限在交易裡重新檢查，並以 `FOR SHARE`
 鎖住學習單和它的貼文（和「挑大題合成」同一個做法）：已經在進行中的取消分享或主持人隱藏以取消為準。
 
-副本帶走：標題、教材文字（段落，沒有它副本無法重新產生或改寫）、學習單設定、最新版本的內容與圖片
-（圖片檔共用同一個儲存物件，各自有自己的資料列）。
+副本帶走：標題、教材文字（段落，沒有它副本無法重新產生或改寫）、學習單設定、最新版本的內容（含參考答案、依據、
+評分說明）與圖片（圖片檔共用同一個儲存物件，各自有自己的資料列）。
 
 副本**不帶**：課例、班級、備課對話、版型、課例 SOP 版本、教材庫來源（`material_id`、教材來源備註）、
-教師的要求、教師寫的備課想法（brief）、註記／建議／修改歷程，以及內容裡指向原作者 SOP 與版型的編號。
+教師的要求、教師寫的備課想法（brief）、註記／建議／修改歷程，以及內容裡指向原作者 SOP 與版型的編號；
+區塊的**教師備註**（`teacher_notes`，分享視窗承諾其他老師看不到）和區塊的 `message`（原作者自己產生時留給她的提示：
+哪一步沒產生成功、這區要她提供素材，屬於她帳號的 AI 呼叫結果）都清空（`drop_author_notes`）。
 檔名重新依教材產生。副本的版本紀錄從 1 開始。
 
 副本的學習單頁顯示「改編自「標題」（顯示名稱）」，只在原件還在牆上（分享中、沒被主持人隱藏）、開關也開著時顯示；
 之後原件取消分享或被隱藏，副本就不再提它。顯示名稱和其他地方同一條規則：依原件貼文**現在**的 `share_name`，匿名時查詢不選研究代號。
 原件只累計「被改編幾次」（含副本之後被刪除的），沒有名單。
 
-> 取捨：允許改編就代表改編的老師會拿到教材文字與參考答案；分享說明視窗有明講。不想給就把「允許改編」關掉。
+> 取捨：允許改編就代表改編的老師會拿到教材文字與參考答案（但沒有教師備註）；分享說明視窗有明講。不想給就把「允許改編」關掉。
 
 ## 挑大題合成
 
@@ -95,7 +101,8 @@
   權限在交易裡重新檢查並以 `FOR SHARE` 鎖住學習單**和貼文**那一列（分享狀態在貼文上）：中途送進來的取消分享或主持人隱藏
   要等合成完成；已經在進行中的則以取消為準（鎖定的那一列本身也寫上「在牆上」的條件，等待後重新檢查時看的是新的值）。
 - 做法與「拿來改」同一個原則：只帶走印在學習單上的內容，不帶任何屬於原作者的東西（課例、班級、備課對話、版型、SOP、
-  教材庫來源、教師的要求、brief、註記與歷程），檔名重新依標題產生，版本紀錄從 1 開始。因為是「組」出來的，
+  教材庫來源、教師的要求、brief、教師備註與區塊 `message`、註記與歷程），檔名重新依標題產生，版本紀錄從 1 開始。
+  例外：從**自己**分享中的學習單挑的區塊保留自己的教師備註（那本來就是她的）。因為是「組」出來的，
   只在單一來源裡唯一的編號都重新編：
   - **區塊**：`b1…bN`（依序）；區塊內的題目與鷹架沿用原本的尾碼（`r1b3-i2` → `b3-i2`，題目文字裡的「Question 2」仍對得上），
     圖片位置 `b3-p1…`；`sop_block_id`、`template_section_id` 清空。
@@ -115,7 +122,9 @@
   三個版本的區塊放進單一版本的學習單，只留一般版（沒有就第一個版本）的內容，不會留下孤兒的 tiers；
   只在別的版本才有的題目會被拿掉。拿掉之後在新學習單的任何版本都沒有內容可印的區塊 400（訊息帶學習單標題）。
 - 記錄來源：`worksheet_compose_sources(worksheet_id, source_id, blocks, position)`，`worksheets.entry = 'community_compose'`，
-  `remixed_from` 維持 `NULL`。來源的「被改編數」（`remixes`）每份合成學習單算一次（與拿來改的副本合計）；擁有者看不到誰合成。
+  `remixed_from` 維持 `NULL`。來源的「被改編數」（`remixes`）每份合成學習單算一次（與拿來改的副本合計），
+  **只算別的老師合成的**：老師可以從自己分享中的學習單合成，但那不會讓自己的改編數變多（拿來改本來就不能改自己的）；
+  擁有者看不到誰合成。
   合成的學習單頁顯示「改編自「A」（名稱）、「B」（名稱）」，只列仍在牆上、開關開著的來源（`composed_from`），
   名稱規則同「拿來改」（依來源貼文現在的 `share_name`）。
 - 預覽（`GET /api/community/worksheets/{id}`）多 `blocks`：所選版本會印的區塊，網頁的「挑大題」用它。
@@ -130,17 +139,17 @@
 | 事件 | 時機 | payload |
 |---|---|---|
 | `setting_changed` | 主持人改開關 | `key` = `community_enabled` 或 `community_resources_enabled`、`from`、`to` |
-| `community_share` | 分享，或分享中改選項 | `worksheet_id`、`post_id`、`name`（`code`／`anonymous`）、`allow_remix`、`update`（是改選項）、`note`（有沒有說明）、`links`（個數）、`images`（張數） |
+| `community_share` | 分享，或分享中改選項 | `worksheet_id`、`post_id`、`name`（`code`／`anonymous`）、`allow_remix`、`update`（是改選項）、`note`（有沒有說明）、`links`（個數）、`images`（儲存後上牆的張數，不含沒留下的上傳） |
 | `community_unshare` | 取消分享（沒有分享時不記） | `worksheet_id`、`post_id` |
-| `community_resource_shared` | 資源上牆，或分享中改內容 | `post_id`、`name`、`update`、`body`（有沒有內容）、`links`、`images` |
+| `community_resource_shared` | 資源上牆，或分享中改內容 | `post_id`、`name`、`update`、`body`（有沒有內容）、`links`、`images`（儲存後上牆的張數） |
 | `community_resource_unshared` | 資源取消分享 | `post_id` |
-| `community_resource_deleted` | 刪除資源 | `post_id`、`images` |
+| `community_resource_deleted` | 刪除資源 | `post_id`、`images`（上牆的張數） |
 | `community_resource_view` | 打開資源詳情 | `post_id`、`own` |
 | `community_resource_save`／`community_resource_unsave` | 收藏／取消收藏資源 | `post_id` |
 | `community_post_hidden` | 主持人隱藏或恢復貼文（狀態有變才記） | `post_id`、`kind`、`hidden` |
 | `community_view` | 打開預覽（含擁有者看自己的） | `worksheet_id`、`own`、`level` |
-| `community_save` | 收藏（已收藏不重記） | `worksheet_id` |
-| `community_unsave` | 取消收藏（沒有收藏不記） | `worksheet_id` |
+| `community_save` | 收藏（已收藏不重記） | `worksheet_id`、`post_id` |
+| `community_unsave` | 取消收藏（沒有收藏不記） | `worksheet_id`、`post_id` |
 | `community_remix` | 做出副本 | `worksheet_id`（原件）、`copy_id` |
 | `community_compose` | 挑大題合成做出學習單 | `copy_id`、`sources`（來源編號，依序）、`blocks`（個數） |
 | `community_template_created` | 把收藏做成自己的版型 | `worksheet_id`（原件）、`template_id` |
@@ -150,28 +159,47 @@
 ## 資源
 
 不是學習單的貼文（`kind = 'resource'`）：標題（1–80 字）、內容（≤ 2000 字）、連結、圖片。分享時和學習單一樣選名字（`code`／`anonymous`），
-匿名時查詢裡不選研究代號。草稿可以只有標題；**上牆**（`shared: true`）時要有名字，而且內容、連結、圖片至少一項
-（帶圖片的貼文先建草稿再分享，因為圖片要貼文存在才能上傳）。分享中的資源若沒有文字和連結，最後一張圖不能刪。
+匿名時查詢裡不選研究代號。草稿可以只有標題；**上牆**（`shared: true`）時要有名字，而且內容、連結、已儲存的圖片至少一項
+（帶圖片的貼文先建草稿、上傳圖片，再用一個更新同時帶 `images` 分享，因為圖片要貼文存在才能上傳）。
+分享中的資源若沒有文字和連結，儲存時不能把圖片全部拿掉（400）。
 擁有者可以編輯、取消分享、刪除（連同連結、圖片檔和收藏）。資源牆的搜尋用共用搜尋核心（`docs/SEARCH.md`）：標題、連結名稱、內容。
 
 ## 圖片
 
 上傳的 PNG／JPEG／WebP（≤ 5 MB）一律由伺服器解碼後重新編碼成 JPEG（長邊 ≤ 1568 px、轉正），所以手機照片的 EXIF／GPS
-等中繼資料不會留下；存在 `community/` 底下。讀圖（`GET /api/community/post-images/{id}`）：擁有者隨時可以；
-其他人只有在貼文在牆上（沒取消分享、沒被隱藏，學習單貼文還要學習單沒被刪）時可以，其他一律 404。
-刪除圖片或貼文時，儲存的檔案在交易提交後盡力刪除（失敗只記錄，不復原）。
+等中繼資料不會留下；存在 `community/` 底下。
+
+**按下分享／儲存才上牆**：老師在視窗裡挑或貼上的圖片會馬上上傳（縮圖、錯誤看得到），但存成**未發佈**
+（`community_post_images.published = false`），其他老師讀不到、任何清單（包括擁有者的「我的分享」）都不列。
+「分享」／「儲存設定」（`PUT /api/worksheets/{id}/share`）或資源的「分享」／「儲存」（`PUT /api/community/resources/{id}`）
+帶 `images`：要留下的圖片編號，依序。伺服器在**同一個交易**裡把它們設成已發佈（依序編位置）、刪掉這則貼文其他的圖片
+（沒列的新上傳，和老師在視窗裡移除的舊圖），檢查最多 4 張；被刪的檔案在提交後盡力刪除。沒帶 `images`＝圖片不變。
+
+- **取消**：網頁把這次上傳、還沒儲存的圖片逐一 `DELETE`（盡力而為），已在牆上的圖完全沒動，所以牆上和打開前一樣。
+  在視窗裡移除一張已在牆上的圖只是從清單拿掉，要等儲存才真的刪；`DELETE /api/community/post-images/{id}`
+  只刪未發佈的圖，已發佈的回 409。
+- **清掃**：取消時沒刪掉的（網路斷了、直接關分頁），同一位老師下次上傳或儲存時，超過一天的未發佈圖片連檔案一起刪掉；
+  另外同一則貼文下次儲存時本來就會刪掉沒列的。不需要排程工作。上傳時每則貼文最多 8 張未發佈的（一個視窗的 4 張加上清掃前的餘裕），超過 409。
+- 讀圖（`GET /api/community/post-images/{id}`）：擁有者隨時可以（視窗縮圖要讀未發佈的）；
+  其他人只有已發佈、而且貼文在牆上（沒取消分享、沒被隱藏，學習單貼文還要學習單沒被刪）時可以，其他一律 404。
+  回應是 `Cache-Control: private, no-cache` 加 ETag：瀏覽器每次都要問，貼文一取消分享、被隱藏或圖被移除就讀不到，
+  不會留著一小時的快取；問的成本低（304，不傳內容）。**先檢查權限再比對 ETag**，所以讀不到的人拿到 404，不會拿到 304。
+- 刪除貼文時，儲存的檔案（已發佈與未發佈的）在交易提交後盡力刪除（失敗只記錄，不復原）。
 
 ## 主持人隱藏貼文
 
-PI 可以列出牆上和被隱藏的貼文（學習單與資源，看得到擁有者的研究代號）並隱藏／恢復一則。被隱藏的貼文對所有人下架
-（連圖片），擁有者在「我的分享」看到 `hidden: true`，編輯或重新分享都不會解除隱藏。收藏和內容都保留，恢復後原樣回來。
+PI 可以列出牆上和被隱藏的貼文（學習單與資源，看得到擁有者的研究代號，**匿名貼文也是**：要下架、要聯絡老師都需要知道是誰）
+並隱藏／恢復一則。所以兩個分享視窗在名稱選項下都寫「不論選哪一種，主持人（研究團隊）管理社群時都看得到是誰分享的。」
+清單不列圖片。被隱藏的貼文對所有人下架（連圖片），擁有者在「我的分享」看到 `hidden: true`，編輯或重新分享都不會解除隱藏。
+收藏和內容都保留，恢復後原樣回來。
 
 ## 資料表
 
 - `community_posts`（`0071_community_posts.sql`）：`teacher_id`、`kind`、`worksheet_id`（唯一，只有學習單貼文）、`title`、`body`、
   `share_name`、`allow_remix`、`shared_at`、`hidden_at`、`hidden_by`、`created_at`、`updated_at`。
 - `community_post_links`：`post_id`（刪貼文時跟著刪）、`position`、`url`、`label`、`kind`（`video`／`article`／`other`）。
-- `community_post_images`：`post_id`、`position`、`storage_key`、`content_type`、`bytes`、`width`、`height`、`sha256`。
+- `community_post_images`：`post_id`、`position`、`storage_key`、`content_type`、`bytes`、`width`、`height`、`sha256`、
+  `published`（預設 false：上傳後、儲存前；見「圖片」）、`created_at`（清掃用）。
 - `community_saves(teacher_id, post_id)`：收藏。
 - `worksheets.remixed_from`（`0052`）：副本指回原件，仍在使用。
 - `worksheet_compose_sources`（`0072_worksheet_compose.sql`）：`worksheet_id`、`source_id`、`blocks`、`position`
@@ -180,6 +208,33 @@ PI 可以列出牆上和被隱藏的貼文（學習單與資源，看得到擁�
 - **已退役、不再讀寫**：`worksheets.shared_at`、`share_name`、`share_allow_remix`（與它們的限制和索引）和資料表 `worksheet_saves`。
   `0071` 把現有資料搬進貼文（每份分享中的學習單一筆；沒分享但有人收藏的學習單一筆已取消分享的貼文；收藏搬到 `community_saves`），
   但**沒有**刪除舊欄位和舊表：部署時舊版本的容器還會服務一小段時間。之後的 migration 才會刪掉它們。
+
+## 部署與回復
+
+`0071` 是**單向**的。它之後分享狀態只在 `community_posts`；更早的版本只讀已退役的 `worksheets.shared_at` 等欄位和
+`worksheet_saves`，完全不看貼文。所以**不能退回 0071 之前的版本**：退回去，主持人隱藏的貼文和老師之後取消分享的學習單
+（舊欄位還記著「分享中」）會重新出現在牆上，之後新分享的、說明、資源、圖片與收藏則全部看不到。出問題時往前修（roll forward）。
+
+部署空窗：新容器跑完 `0071` 到舊容器停掉之間，舊版本寫的分享、取消分享、收藏還是寫進舊欄位與舊表，新版本看不到
+（最要緊的是**取消分享**：老師以為撤回了，貼文其實還在牆上）。部署後用這個唯讀查詢找出這段時間舊版本寫的事件：
+新版本的這四種事件一定帶 `post_id`，舊版本的沒有。
+
+```sql
+-- 0071 之後、沒有 post_id 的分享／取消分享／收藏事件＝部署空窗裡舊版本寫的（唯讀）
+SELECT u.id, u.created_at, u.event, u.teacher_id, u.worksheet_id,
+       p.id AS post_id, (p.shared_at IS NOT NULL) AS post_shared_now
+  FROM usage_logs u
+  LEFT JOIN community_posts p ON p.worksheet_id = u.worksheet_id
+ WHERE u.event IN ('community_share', 'community_unshare', 'community_save', 'community_unsave')
+   AND NOT (u.payload ? 'post_id')
+   AND u.created_at >= (SELECT installed_on FROM _sqlx_migrations WHERE version = 71)
+ ORDER BY u.created_at;
+```
+
+沒有任何一列＝空窗裡沒有舊版本的寫入。有的話逐筆比對：`community_unshare` 而 `post_shared_now` 為真的要優先處理
+（請老師在「我的分享」再撤回一次，或由主持人先隱藏）；`community_share` 而貼文沒在牆上的，請老師再分享一次；
+`community_save`／`community_unsave` 只影響那位老師的收藏清單。（`usage_logs.created_at` 是交易開始的時間，
+跨過 migration 那一刻才提交的寫入可能早幾毫秒而漏列；空窗很短，必要時把時間往前放寬一點再看。）
 
 ## 還沒做
 

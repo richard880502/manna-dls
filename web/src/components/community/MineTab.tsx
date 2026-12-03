@@ -2,7 +2,7 @@ import { date } from "../../lib/time";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { api, errorMessage } from "../../api/client";
-import type { CommunityMine, CommunityShareState, PostImage } from "../../api/types";
+import type { CommunityMine, CommunityShareState } from "../../api/types";
 import { useApp } from "../../context/AppContext";
 import { ErrorText, Loading } from "../common";
 import { Counts } from "./Counts";
@@ -72,9 +72,6 @@ export function MineTab() {
           : i,
       ),
     );
-
-  const picturesChanged = (id: number, images: PostImage[]) =>
-    setItems((list) => (list ?? []).map((i) => (i.id === id ? { ...i, images } : i)));
 
   async function unshare(item: CommunityMine) {
     setBusyId(item.id);
@@ -164,7 +161,6 @@ export function MineTab() {
       {dialog && (
         <ShareDialog
           item={dialog}
-          onPicturesChanged={(images) => picturesChanged(dialog.id, images)}
           onClose={() => setDialog(null)}
           onShared={(state) => {
             applied(state);

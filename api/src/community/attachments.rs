@@ -2,9 +2,10 @@
 //! up to five links and up to four pictures, for worksheet posts and 資源 posts alike.
 //!
 //! Pictures are re-encoded by the server (JPEG, upright, ≤ [`MAX_SIDE`] px, every metadata block
-//! dropped: a phone photo carries its GPS position) and stored under `community/`. A post's
-//! pictures are readable by its owner always and by the others only while the post is on the
-//! wall ([`image_for`]).
+//! dropped: a phone photo carries its GPS position) and stored under `community/`. A picture is
+//! uploaded unpublished while the owner's dialog is open and only the 分享／儲存 that lists it
+//! publishes it ([`keep_images`]), so 取消 leaves the wall as it was. Its owner can always read
+//! it; the others only a published one of a post on the wall ([`image_for`]).
 
 use std::collections::HashMap;
 
@@ -21,6 +22,11 @@ pub const MAX_LINKS: usize = 5;
 pub const MAX_URL_CHARS: usize = 500;
 pub const MAX_LABEL_CHARS: usize = 80;
 pub const MAX_IMAGES: i64 = 4;
+/// Unpublished uploads one post may hold: a dialog has at most [`MAX_IMAGES`]; the rest is room
+/// for uploads a closed dialog could not discard, until they are swept.
+const MAX_PENDING: i64 = 2 * MAX_IMAGES;
+/// Unpublished uploads older than this belong to a dialog that was closed without saving.
+const PENDING_TTL: &str = "1 day";
 /// Largest upload (before re-encoding).
 pub const MAX_IMAGE_BYTES: u64 = 5 * 1024 * 1024;
 /// Longest side of a stored picture.
@@ -33,7 +39,8 @@ pub const MSG_IMAGE_TOO_BIG: &str = "圖片最大 5 MB，這張超過了。";
 const MSG_IMAGE_UNREADABLE: &str = "這張圖讀不出來（可能已損壞），請換一張。";
 const MSG_IMAGE_COUNT: &str = "每則分享最多附 4 張圖片。";
 pub const MSG_IMAGE_NOT_FOUND: &str = "找不到這張圖。";
-const MSG_NOTHING_LEFT: &str = "分享中的資源至少要留下說明文字、連結或圖片其中一項。";
+const MSG_IMAGE_GONE: &str = "有一張圖片已經不在了，請把它移除後再加一次。";
+const MSG_IMAGE_PUBLISHED: &str = "已分享的圖片請在編輯視窗移除，按「分享」或「儲存」後才會拿掉。";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -201,14 +208,16 @@ pub async fn links_of<'e, E: sqlx::PgExecutor<'e>>(
     Ok(out)
 }
 
-/// The pictures of these posts, in order.
+/// The published pictures of these posts, in order. Every list, the owner's included, shows only
+/// these: an upload of a dialog that was never saved is nobody's to see, and a dialog opened
+/// again must not offer to publish it.
 pub async fn images_of<'e, E: sqlx::PgExecutor<'e>>(
     db: E,
     post_ids: &[i64],
 ) -> sqlx::Result<HashMap<i64, Vec<ImageRef>>> {
     let rows: Vec<(i64, i64, i32, i32)> = sqlx::query_as(
         "SELECT post_id, id, width, height FROM community_post_images
-          WHERE post_id = ANY($1) ORDER BY post_id, position, id",
+          WHERE post_id = ANY($1) AND published ORDER BY post_id, position, id",
     )
     .bind(post_ids)
     .fetch_all(db)
@@ -234,12 +243,90 @@ pub async fn forget_objects(state: &AppState, keys: &[String]) {
     }
 }
 
-/// The stored objects of these posts' pictures (read before the posts are deleted).
+/// The stored objects of a post's pictures, published or not (read before the post is deleted).
 pub async fn keys_of(conn: &mut PgConnection, post_id: i64) -> sqlx::Result<Vec<String>> {
     sqlx::query_scalar("SELECT storage_key FROM community_post_images WHERE post_id = $1")
         .bind(post_id)
         .fetch_all(&mut *conn)
         .await
+}
+
+/// How many published pictures a post has.
+pub async fn published_count(conn: &mut PgConnection, post_id: i64) -> sqlx::Result<i64> {
+    sqlx::query_scalar(
+        "SELECT COUNT(*) FROM community_post_images WHERE post_id = $1 AND published",
+    )
+    .bind(post_id)
+    .fetch_one(&mut *conn)
+    .await
+}
+
+/// The owner's 分享／儲存 of a post's pictures: `ids` (in order) become its published pictures and
+/// every other picture of the post, published or not, is deleted, in the caller's transaction.
+/// Returns the number published and the stored objects to remove once the transaction commits.
+pub async fn keep_images(
+    conn: &mut PgConnection,
+    post_id: i64,
+    ids: &[i64],
+) -> AppResult<(i64, Vec<String>)> {
+    if ids.len() as i64 > MAX_IMAGES {
+        return Err(AppError::bad_request(MSG_IMAGE_COUNT));
+    }
+    let mut distinct = ids.to_vec();
+    distinct.sort_unstable();
+    distinct.dedup();
+    if distinct.len() != ids.len() {
+        return Err(AppError::bad_request("同一張圖片不能放兩次。"));
+    }
+    // The post row serialises this with an upload to the same post (`insert_image`).
+    sqlx::query("SELECT id FROM community_posts WHERE id = $1 FOR UPDATE")
+        .bind(post_id)
+        .execute(&mut *conn)
+        .await?;
+    // Every id must be a picture of this post: another post's (or a swept one) is refused.
+    let found: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM community_post_images WHERE post_id = $1 AND id = ANY($2)",
+    )
+    .bind(post_id)
+    .bind(ids)
+    .fetch_one(&mut *conn)
+    .await?;
+    if found != ids.len() as i64 {
+        return Err(AppError::bad_request(MSG_IMAGE_GONE));
+    }
+    sqlx::query(
+        "UPDATE community_post_images i SET published = TRUE, position = k.ord - 1
+           FROM UNNEST($2::BIGINT[]) WITH ORDINALITY AS k(id, ord)
+          WHERE i.id = k.id AND i.post_id = $1",
+    )
+    .bind(post_id)
+    .bind(ids)
+    .execute(&mut *conn)
+    .await?;
+    let removed: Vec<String> = sqlx::query_scalar(
+        "DELETE FROM community_post_images WHERE post_id = $1 AND id <> ALL($2)
+         RETURNING storage_key",
+    )
+    .bind(post_id)
+    .bind(ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok((ids.len() as i64, removed))
+}
+
+/// Deletes the owner's unpublished uploads older than [`PENDING_TTL`] (a dialog closed without
+/// saving whose 取消 could not discard them) and returns their stored objects, to be removed once
+/// the transaction commits. Cheap enough to run on every upload and save: no job needed.
+pub async fn sweep_pending(conn: &mut PgConnection, teacher_id: i64) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar(&format!(
+        "DELETE FROM community_post_images i USING community_posts p
+          WHERE p.id = i.post_id AND p.teacher_id = $1 AND NOT i.published
+            AND i.created_at < now() - INTERVAL '{PENDING_TTL}'
+         RETURNING i.storage_key"
+    ))
+    .bind(teacher_id)
+    .fetch_all(&mut *conn)
+    .await
 }
 
 /// What an uploaded file may be, checked before the body is read: the size limit and the
@@ -251,7 +338,8 @@ pub fn accept_upload(filename: &str) -> AppResult<(u64, String)> {
     }
 }
 
-/// Adds one picture to the owner's post. `data` is within [`MAX_IMAGE_BYTES`] already.
+/// Adds one picture to the owner's post, unpublished: nobody else sees it until the owner's
+/// 分享／儲存 lists it ([`keep_images`]). `data` is within [`MAX_IMAGE_BYTES`] already.
 pub async fn add_image(
     state: &AppState,
     teacher_id: i64,
@@ -301,7 +389,10 @@ pub async fn add_image(
     )
     .await;
     match inserted {
-        Ok(image) => Ok(image),
+        Ok((image, swept)) => {
+            forget_objects(state, &swept).await;
+            Ok(image)
+        }
         Err(e) => {
             forget_objects(state, &[key]).await;
             Err(e)
@@ -317,7 +408,7 @@ async fn insert_image(
     bytes: &[u8],
     width: i32,
     height: i32,
-) -> AppResult<ImageRef> {
+) -> AppResult<(ImageRef, Vec<String>)> {
     let mut tx = state.db.begin().await?;
     // The post row serialises two uploads, so the limit cannot be passed by a race.
     let owned: Option<i64> = sqlx::query_scalar(
@@ -330,14 +421,17 @@ async fn insert_image(
     if owned.is_none() {
         return Err(AppError::not_found("找不到這則分享。"));
     }
-    let (count, next): (i64, i32) = sqlx::query_as(
-        "SELECT COUNT(*), COALESCE(MAX(position) + 1, 0)
+    let swept = sweep_pending(&mut tx, teacher_id).await?;
+    // The four-picture limit is the published set's, checked when it is saved; an upload is only
+    // held to the room of one dialog (plus slack for uploads a closed dialog left behind).
+    let (pending, next): (i64, i32) = sqlx::query_as(
+        "SELECT COUNT(*) FILTER (WHERE NOT published), COALESCE(MAX(position) + 1, 0)
            FROM community_post_images WHERE post_id = $1",
     )
     .bind(post_id)
     .fetch_one(&mut *tx)
     .await?;
-    if count >= MAX_IMAGES {
+    if pending >= MAX_PENDING {
         return Err(AppError::Conflict(MSG_IMAGE_COUNT.into()));
     }
     let image: ImageRef = sqlx::query_as(
@@ -355,51 +449,35 @@ async fn insert_image(
     .bind(crate::auth::sha256_hex(bytes))
     .fetch_one(&mut *tx)
     .await?;
-    sqlx::query("UPDATE community_posts SET updated_at = now() WHERE id = $1")
-        .bind(post_id)
-        .execute(&mut *tx)
-        .await?;
+    // `updated_at` stays: nothing anybody sees has changed until the owner saves.
     tx.commit().await?;
-    Ok(image)
+    Ok((image, swept))
 }
 
-/// 移除 a picture (owner only). A shared 資源 must keep something to show: the last picture of
-/// one that has no words and no link cannot go.
+/// Discards an unpublished upload (owner only): a picture removed from an open dialog, or every
+/// new one when the dialog is cancelled. A published picture is only removed by the 分享／儲存
+/// that leaves it out ([`keep_images`]), so that 取消 brings it back: 409.
 pub async fn delete_image(state: &AppState, teacher_id: i64, image_id: i64) -> AppResult<()> {
     let mut tx = state.db.begin().await?;
-    let row: Option<(i64, String, String, bool, bool)> = sqlx::query_as(
-        "SELECT p.id, i.storage_key, p.kind, p.shared_at IS NOT NULL,
-                (p.body <> '' OR EXISTS (SELECT 1 FROM community_post_links l WHERE l.post_id = p.id))
+    let row: Option<(String, bool)> = sqlx::query_as(
+        "SELECT i.storage_key, i.published
            FROM community_post_images i
            JOIN community_posts p ON p.id = i.post_id
           WHERE i.id = $1 AND p.teacher_id = $2
-          FOR UPDATE OF p",
+          FOR UPDATE OF i",
     )
     .bind(image_id)
     .bind(teacher_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((post_id, key, kind, shared, has_words)) = row else {
+    let Some((key, published)) = row else {
         return Err(AppError::not_found(MSG_IMAGE_NOT_FOUND));
     };
-    if kind == "resource" && shared && !has_words {
-        let others: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM community_post_images WHERE post_id = $1 AND id <> $2",
-        )
-        .bind(post_id)
-        .bind(image_id)
-        .fetch_one(&mut *tx)
-        .await?;
-        if others == 0 {
-            return Err(AppError::Conflict(MSG_NOTHING_LEFT.into()));
-        }
+    if published {
+        return Err(AppError::Conflict(MSG_IMAGE_PUBLISHED.into()));
     }
     sqlx::query("DELETE FROM community_post_images WHERE id = $1")
         .bind(image_id)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("UPDATE community_posts SET updated_at = now() WHERE id = $1")
-        .bind(post_id)
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
@@ -407,9 +485,10 @@ pub async fn delete_image(state: &AppState, teacher_id: i64, image_id: i64) -> A
     Ok(())
 }
 
-/// The storage key and SHA-256 of a picture `viewer` may read: the owner's own, or one of a post
-/// that is on the wall (not withdrawn, not hidden by the PI, and for a worksheet post the
-/// worksheet is not deleted). Anybody else gets a 404, whatever the reason.
+/// The storage key and SHA-256 of a picture `viewer` may read: the owner's own (published or not,
+/// for the dialog's thumbnails), or a published one of a post that is on the wall (not withdrawn,
+/// not hidden by the PI, and for a worksheet post the worksheet is not deleted). Anybody else gets
+/// a 404, whatever the reason.
 pub async fn image_for(
     state: &AppState,
     viewer: i64,
@@ -422,7 +501,7 @@ pub async fn image_for(
            LEFT JOIN worksheets w ON w.id = p.worksheet_id
           WHERE i.id = $1
             AND (p.teacher_id = $2
-                 OR (p.shared_at IS NOT NULL AND p.hidden_at IS NULL
+                 OR (i.published AND p.shared_at IS NOT NULL AND p.hidden_at IS NULL
                      AND (p.kind = 'resource' OR w.deleted_at IS NULL)))",
     )
     .bind(image_id)

@@ -116,6 +116,8 @@ export interface CommunityShareRequest {
   /** 只在「說明與資源」開關開啟時才送；不送＝不變，送了就整份取代 */
   note?: string;
   links?: PostLink[];
+  /** 要留下的圖片（依序）：這些在儲存時才公開，貼文其他的圖片（沒列的新上傳、被移除的）一起刪掉；不送＝不變 */
+  images?: number[];
 }
 
 export interface CommunityShareState {
@@ -234,6 +236,8 @@ export interface ResourceRequest {
   links?: PostLink[];
   name?: CommunityShareName;
   shared?: boolean;
+  /** 只有更新時：要留下的圖片（依序），同分享學習單的 `images` */
+  images?: number[];
 }
 
 /** 主持人的「社群貼文」清單裡的一列（兩種貼文都有） */

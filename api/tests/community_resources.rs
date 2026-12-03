@@ -201,17 +201,18 @@ async fn with_the_second_switch_off_text_is_refused_and_nothing_stored_is_delete
     let other = app.teacher("T-OFF2", "general").await;
     let ws = simple_worksheet(&app, &t, "Off Sheet").await;
     let share = format!("/api/worksheets/{ws}/share");
+    let (s, img) = upload(&app, &format!("{share}/images"), &t, "a.png", &png()).await;
+    assert_eq!(s, StatusCode::CREATED, "{img}");
     let (s, v) = app
         .put(
             &share,
             Some(&t),
             json!({"shared": true, "name": "code", "note": NOTE,
-                   "links": [{"url": LINK, "label": "影片", "kind": "video"}]}),
+                   "links": [{"url": LINK, "label": "影片", "kind": "video"}],
+                   "images": [img["id"]]}),
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let (s, img) = upload(&app, &format!("{share}/images"), &t, "a.png", &png()).await;
-    assert_eq!(s, StatusCode::CREATED, "{img}");
     let r = resource(
         &app,
         &t,
@@ -265,11 +266,19 @@ async fn with_the_second_switch_off_text_is_refused_and_nothing_stored_is_delete
         )
         .await;
     assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
+    let (s, _) = app
+        .put(
+            &share,
+            Some(&t),
+            json!({"shared": true, "name": "code", "images": [img["id"]]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
     let (s, v) = app
         .put(
             &share,
             Some(&t),
-            json!({"shared": true, "name": "code", "note": "", "links": []}),
+            json!({"shared": true, "name": "code", "note": "", "links": [], "images": []}),
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
@@ -337,8 +346,9 @@ async fn a_shared_worksheet_carries_a_note_links_and_pictures() {
         image_status(&app, &other, image).await,
         StatusCode::NOT_FOUND
     );
+    // Not saved yet: not even the owner's lists show it (her dialog holds it).
     let (_, mine) = app.get("/api/community/mine", Some(&owner)).await;
-    assert_eq!(mine["items"][0]["images"][0]["id"], image);
+    assert_eq!(mine["items"][0]["images"], json!([]));
     assert_eq!(mine["items"][0]["shared"], false);
 
     let (s, v) = app
@@ -347,7 +357,8 @@ async fn a_shared_worksheet_carries_a_note_links_and_pictures() {
             Some(&owner),
             json!({"shared": true, "name": "anonymous", "note": format!("  {NOTE}\r\n第二行 "),
                    "links": [{"url": LINK, "label": "示範影片", "kind": "video"},
-                             {"url": "https://example.org/a"}]}),
+                             {"url": "https://example.org/a"}],
+                   "images": [image]}),
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
@@ -437,10 +448,15 @@ async fn a_shared_worksheet_carries_a_note_links_and_pictures() {
             .unwrap();
     assert!(key.starts_with("community/"), "{key}");
     assert_eq!(dir.files_under("community").len(), 1);
+    // A published picture is removed by the save that leaves it out, not by DELETE.
     let (s, v) = app
         .delete(&format!("/api/community/post-images/{image}"), Some(&owner))
         .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
+    let (s, v) = app
+        .put(&share, Some(&owner), json!({"shared": true, "images": []}))
+        .await;
+    assert_eq!((s, &v["images"]), (StatusCode::OK, &json!([])), "{v}");
     assert!(dir.files_under("community").is_empty());
     assert_eq!(
         image_status(&app, &owner, image).await,
@@ -451,6 +467,12 @@ async fn a_shared_worksheet_carries_a_note_links_and_pictures() {
     let (s, img) = upload(&app, &format!("{share}/images"), &owner, "p.jpg", &jpeg()).await;
     assert_eq!(s, StatusCode::CREATED, "{img}");
     let image = img["id"].as_i64().unwrap();
+    app.put(
+        &share,
+        Some(&owner),
+        json!({"shared": true, "images": [image]}),
+    )
+    .await;
     assert_eq!(image_status(&app, &other, image).await, StatusCode::OK);
     let (s, _) = app
         .delete(&format!("/api/worksheets/{ws}"), Some(&owner))
@@ -524,12 +546,46 @@ async fn limits_and_validation_of_notes_links_and_pictures() {
     assert_eq!(s, StatusCode::BAD_REQUEST);
     let (s, _) = upload(&app, &path, &t, "a.png", &vec![0u8; 5 * 1024 * 1024 + 1]).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
-    for _ in 0..4 {
+    // Uploads wait for the save: room for one dialog's four and as many left behind.
+    let mut uploaded = Vec::new();
+    for _ in 0..8 {
         let (s, v) = upload(&app, &path, &t, "a.png", &png()).await;
         assert_eq!(s, StatusCode::CREATED, "{v}");
+        uploaded.push(v["id"].as_i64().unwrap());
     }
     let (s, _) = upload(&app, &path, &t, "a.png", &png()).await;
     assert_eq!(s, StatusCode::CONFLICT);
+    // Four on the wall at most; each once; only this post's.
+    let (s, _) = put(with("images", json!(uploaded[..5]))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, _) = put(with("images", json!([uploaded[0], uploaded[0]]))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let r = resource(&app, &t, json!({"title": "別的貼文"})).await;
+    let (_, elsewhere) = upload(
+        &app,
+        &format!("/api/community/resources/{}/images", r["id"]),
+        &t,
+        "a.png",
+        &png(),
+    )
+    .await;
+    let (s, _) = put(with("images", json!([uploaded[0], elsewhere["id"]]))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    // The saved four are published in the order given; the four left out are gone.
+    let (s, v) = put(with(
+        "images",
+        json!([uploaded[3], uploaded[0], uploaded[1], uploaded[2]]),
+    ))
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let order: Vec<i64> = v["images"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(order, [uploaded[3], uploaded[0], uploaded[1], uploaded[2]]);
+    assert_eq!(dir.files_under("community").len(), 4 + 1);
 }
 
 #[tokio::test]
@@ -566,6 +622,229 @@ async fn pictures_lose_their_metadata() {
     );
 }
 
+fn image_ids(list: &Value) -> Vec<i64> {
+    list.as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["id"].as_i64().unwrap())
+        .collect()
+}
+
+async fn preview_images(app: &TestApp, t: &str, ws: i64) -> Vec<i64> {
+    let (s, v) = app
+        .get(&format!("/api/community/worksheets/{ws}"), Some(t))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    image_ids(&v["images"])
+}
+
+async fn get_image(app: &TestApp, t: &str, image: i64, etag: Option<&str>) -> common::RawResponse {
+    let auth = format!("Bearer {t}");
+    let mut headers = vec![("authorization", auth.as_str())];
+    if let Some(etag) = etag {
+        headers.push(("if-none-match", etag));
+    }
+    app.send_raw(
+        Method::GET,
+        &format!("/api/community/post-images/{image}"),
+        &headers,
+        Vec::new(),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_picture_is_seen_by_others_only_once_the_dialog_is_saved() {
+    let dir = TempDir::new();
+    let Some(app) = resources_app(&dir).await else {
+        return;
+    };
+    let owner = app.teacher("T-PUB-OWNER", "general").await;
+    let other = app.teacher("T-PUB-OTHER", "general").await;
+    let ws = simple_worksheet(&app, &owner, "Publish Sheet").await;
+    let share = format!("/api/worksheets/{ws}/share");
+    let pics = format!("{share}/images");
+    let id_of = |v: &Value| v["id"].as_i64().unwrap();
+
+    // On the wall with one picture.
+    let (_, a) = upload(&app, &pics, &owner, "a.png", &png()).await;
+    let a = id_of(&a);
+    let (s, v) = app
+        .put(
+            &share,
+            Some(&owner),
+            json!({"shared": true, "name": "code", "images": [a]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+
+    // The dialog is opened again and a picture is picked: it is on the server, but not on the
+    // wall, while the post itself is shared.
+    let (_, b) = upload(&app, &pics, &owner, "b.png", &png()).await;
+    let b = id_of(&b);
+    assert_eq!(image_status(&app, &other, b).await, StatusCode::NOT_FOUND);
+    assert_eq!(image_status(&app, &owner, b).await, StatusCode::OK);
+    assert_eq!(preview_images(&app, &other, ws).await, [a]);
+    let (_, mine) = app.get("/api/community/mine", Some(&owner)).await;
+    assert_eq!(image_ids(&mine["items"][0]["images"]), [a]);
+    // Removing the old one in the dialog waits for the save: DELETE refuses a published picture.
+    let (s, _) = app
+        .delete(&format!("/api/community/post-images/{a}"), Some(&owner))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert_eq!(image_status(&app, &other, a).await, StatusCode::OK);
+
+    // 取消: the dialog discards its own upload, and the wall is exactly as it was.
+    let (s, _) = app
+        .delete(&format!("/api/community/post-images/{b}"), Some(&owner))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(image_status(&app, &owner, b).await, StatusCode::NOT_FOUND);
+    assert_eq!(preview_images(&app, &other, ws).await, [a]);
+    assert_eq!(dir.files_under("community").len(), 1);
+
+    // Again, and saved this time: the new picture in place of the old one.
+    let (_, c) = upload(&app, &pics, &owner, "c.png", &png()).await;
+    let c = id_of(&c);
+    let (s, v) = app
+        .put(&share, Some(&owner), json!({"shared": true, "images": [c]}))
+        .await;
+    assert_eq!((s, image_ids(&v["images"])), (StatusCode::OK, vec![c]));
+    assert_eq!(image_status(&app, &other, c).await, StatusCode::OK);
+    assert_eq!(image_status(&app, &other, a).await, StatusCode::NOT_FOUND);
+    assert_eq!(image_status(&app, &owner, a).await, StatusCode::NOT_FOUND);
+    assert_eq!(preview_images(&app, &other, ws).await, [c]);
+    assert_eq!(dir.files_under("community").len(), 1);
+
+    // A dialog that was closed without saving and could not discard its upload: a day later the
+    // owner's next upload or save sweeps it (a younger upload of another post stays).
+    let r = resource(&app, &owner, json!({"title": "草稿"})).await;
+    let (_, e) = upload(
+        &app,
+        &format!("/api/community/resources/{}/images", r["id"]),
+        &owner,
+        "e.png",
+        &png(),
+    )
+    .await;
+    let e = id_of(&e);
+    let (_, d) = upload(&app, &pics, &owner, "d.png", &png()).await;
+    let d = id_of(&d);
+    sqlx::query(
+        "UPDATE community_post_images SET created_at = now() - INTERVAL '2 days' WHERE id = $1",
+    )
+    .bind(d)
+    .execute(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(dir.files_under("community").len(), 3);
+    let (s, _) = app
+        .put(
+            &share,
+            Some(&owner),
+            json!({"shared": true, "allow_remix": false}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(image_status(&app, &owner, d).await, StatusCode::NOT_FOUND);
+    assert_eq!(image_status(&app, &owner, e).await, StatusCode::OK);
+    assert_eq!(dir.files_under("community").len(), 2);
+    assert_eq!(preview_images(&app, &other, ws).await, [c]);
+
+    // The share events count what went on the wall, never the uploads that did not.
+    let counts: Vec<Value> = usage(&app, "community_share")
+        .await
+        .iter()
+        .map(|e| e["images"].clone())
+        .collect();
+    assert_eq!(counts, [json!(1), json!(1), json!(1)]);
+}
+
+#[tokio::test]
+async fn a_resource_picture_waits_for_the_save_too() {
+    let dir = TempDir::new();
+    let Some(app) = resources_app(&dir).await else {
+        return;
+    };
+    let owner = app.teacher("T-RPUB-OWNER", "general").await;
+    let other = app.teacher("T-RPUB-OTHER", "general").await;
+    let r = resource(
+        &app,
+        &owner,
+        json!({"title": "圖", "body": "b", "name": "code", "shared": true}),
+    )
+    .await;
+    let path = format!("/api/community/resources/{}", r["id"]);
+    let (_, p) = upload(&app, &format!("{path}/images"), &owner, "p.png", &png()).await;
+    let p = p["id"].as_i64().unwrap();
+    let (_, detail) = app.get(&path, Some(&other)).await;
+    assert_eq!(detail["images"], json!([]));
+    let (_, wall) = app.get("/api/community/resources", Some(&other)).await;
+    assert_eq!(wall["items"][0]["images"], json!([]));
+    assert_eq!(image_status(&app, &other, p).await, StatusCode::NOT_FOUND);
+
+    let (s, v) = app.put(&path, Some(&owner), json!({"images": [p]})).await;
+    assert_eq!((s, image_ids(&v["images"])), (StatusCode::OK, vec![p]));
+    let (_, detail) = app.get(&path, Some(&other)).await;
+    assert_eq!(image_ids(&detail["images"]), [p]);
+    assert_eq!(image_status(&app, &other, p).await, StatusCode::OK);
+
+    // A save without `images` leaves them as they are; the one that lists another replaces it.
+    let (_, q) = upload(&app, &format!("{path}/images"), &owner, "q.png", &png()).await;
+    let q = q["id"].as_i64().unwrap();
+    app.put(&path, Some(&owner), json!({"title": "新標題"}))
+        .await;
+    assert_eq!(image_status(&app, &other, p).await, StatusCode::OK);
+    assert_eq!(image_status(&app, &other, q).await, StatusCode::NOT_FOUND);
+    let (s, v) = app.put(&path, Some(&owner), json!({"images": [q]})).await;
+    assert_eq!((s, image_ids(&v["images"])), (StatusCode::OK, vec![q]));
+    assert_eq!(image_status(&app, &other, p).await, StatusCode::NOT_FOUND);
+    assert_eq!(image_status(&app, &other, q).await, StatusCode::OK);
+    assert_eq!(dir.files_under("community").len(), 1);
+    let counts: Vec<Value> = usage(&app, "community_resource_shared")
+        .await
+        .iter()
+        .map(|e| e["images"].clone())
+        .collect();
+    assert_eq!(counts, [json!(0), json!(1), json!(1), json!(1)]);
+}
+
+#[tokio::test]
+async fn post_pictures_are_checked_every_time_and_a_304_needs_access() {
+    let dir = TempDir::new();
+    let Some(app) = resources_app(&dir).await else {
+        return;
+    };
+    let owner = app.teacher("T-ETAG-OWNER", "general").await;
+    let other = app.teacher("T-ETAG-OTHER", "general").await;
+    let ws = simple_worksheet(&app, &owner, "Etag Sheet").await;
+    let share = format!("/api/worksheets/{ws}/share");
+    let (_, img) = upload(&app, &format!("{share}/images"), &owner, "a.png", &png()).await;
+    let image = img["id"].as_i64().unwrap();
+    app.put(
+        &share,
+        Some(&owner),
+        json!({"shared": true, "name": "code", "images": [image]}),
+    )
+    .await;
+
+    let res = get_image(&app, &other, image, None).await;
+    assert_eq!(res.status, StatusCode::OK);
+    assert_eq!(res.header("cache-control"), "private, no-cache");
+    let etag = res.header("etag").to_string();
+    assert!(etag.starts_with('"'), "{etag}");
+    let res = get_image(&app, &other, image, Some(&etag)).await;
+    assert_eq!((res.status, res.body.len()), (StatusCode::NOT_MODIFIED, 0));
+
+    // Withdrawn: the same question gets a 404, not a 304; the owner still gets her 304.
+    app.put(&share, Some(&owner), json!({"shared": false}))
+        .await;
+    let res = get_image(&app, &other, image, Some(&etag)).await;
+    assert_eq!(res.status, StatusCode::NOT_FOUND);
+    let res = get_image(&app, &owner, image, Some(&etag)).await;
+    assert_eq!(res.status, StatusCode::NOT_MODIFIED);
+}
+
 // ---------------------------------------------------------------- 資源 posts
 
 #[tokio::test]
@@ -593,14 +872,26 @@ async fn a_resource_is_created_edited_shared_and_deleted_by_its_owner() {
         .put(&path, Some(&owner), json!({"shared": true, "body": "內容"}))
         .await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "no name");
-    // A picture is enough to share.
+    // A picture is enough to share, once the save publishes it.
     let (s, img) = upload(&app, &format!("{path}/images"), &owner, "a.png", &png()).await;
     assert_eq!(s, StatusCode::CREATED, "{img}");
-    let (s, v) = app
+    let (s, _) = app
         .put(
             &path,
             Some(&owner),
             json!({"shared": true, "name": "anonymous"}),
+        )
+        .await;
+    assert_eq!(
+        s,
+        StatusCode::BAD_REQUEST,
+        "an unsaved upload is not content"
+    );
+    let (s, v) = app
+        .put(
+            &path,
+            Some(&owner),
+            json!({"shared": true, "name": "anonymous", "images": [img["id"]]}),
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
@@ -609,6 +900,8 @@ async fn a_resource_is_created_edited_shared_and_deleted_by_its_owner() {
         (Some(true), Some("anonymous"))
     );
     // The last picture of a picture-only shared post cannot go.
+    let (s, _) = app.put(&path, Some(&owner), json!({"images": []})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
     let (s, _) = app
         .delete(
             &format!("/api/community/post-images/{}", img["id"]),
@@ -616,6 +909,10 @@ async fn a_resource_is_created_edited_shared_and_deleted_by_its_owner() {
         )
         .await;
     assert_eq!(s, StatusCode::CONFLICT);
+    assert_eq!(
+        image_status(&app, &other, img["id"].as_i64().unwrap()).await,
+        StatusCode::OK
+    );
 
     // Validation.
     for body in [
@@ -909,6 +1206,13 @@ async fn the_pi_hides_a_post_and_the_owner_cannot_put_it_back() {
     .await;
     assert_eq!(s, StatusCode::CREATED);
     let image = img["id"].as_i64().unwrap();
+    app.put(
+        &format!("/api/community/resources/{rid}"),
+        Some(&owner),
+        json!({"images": [image]}),
+    )
+    .await;
+    assert_eq!(image_status(&app, &other, image).await, StatusCode::OK);
 
     // Only the PI lists and hides; the list names the research id even of an anonymous post.
     let (s, _) = app.get("/api/admin/community/posts", Some(&owner)).await;
@@ -1051,12 +1355,14 @@ async fn research_events_carry_ids_counts_and_labels_never_free_text() {
     let other = app.teacher("T-LOG2", "general").await;
     let ws = simple_worksheet(&app, &t, "Log Sheet").await;
     let share = format!("/api/worksheets/{ws}/share");
-    upload(&app, &format!("{share}/images"), &t, "a.png", &png()).await;
+    let (_, img) = upload(&app, &format!("{share}/images"), &t, "a.png", &png()).await;
+    // An upload that is not kept is not counted: `images` is what went on the wall.
+    upload(&app, &format!("{share}/images"), &t, "b.png", &png()).await;
     let (_, v) = app
         .put(
             &share,
             Some(&t),
-            json!({"shared": true, "name": "code", "note": NOTE,
+            json!({"shared": true, "name": "code", "note": NOTE, "images": [img["id"]],
                                       "links": [{"url": LINK, "label": "SECRET-LABEL-WORDS"}]}),
         )
         .await;

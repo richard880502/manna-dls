@@ -311,7 +311,9 @@ pub async fn share_image_upload(
     add_image(&state, teacher.id(), post, form).await
 }
 
-/// `GET /api/community/post-images/{image_id}`: the owner's own, or one of a post on the wall.
+/// `GET /api/community/post-images/{image_id}`: the owner's own, or a published one of a post on
+/// the wall. Who may read it is checked first, the ETag only after: a teacher who can no longer
+/// see the post gets a 404, never a 304.
 pub async fn post_image(
     State(state): State<AppState>,
     teacher: AuthTeacher,
@@ -320,10 +322,10 @@ pub async fn post_image(
 ) -> AppResult<Response> {
     community::require_resources(&state.db).await?;
     let (key, sha) = attachments::image_for(&state, teacher.id(), image_id).await?;
-    crate::routes::http::serve_image(&state, &key, &sha, &headers).await
+    crate::routes::http::serve_post_image(&state, &key, &sha, &headers).await
 }
 
-/// `DELETE /api/community/post-images/{image_id}` (owner).
+/// `DELETE /api/community/post-images/{image_id}` (owner): discards an unpublished upload.
 pub async fn post_image_delete(
     State(state): State<AppState>,
     teacher: AuthTeacher,

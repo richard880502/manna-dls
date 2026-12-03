@@ -356,6 +356,9 @@ describe("社群: 我的分享", () => {
     expect(within(dialog).getByRole("radio", { name: /代號：顯示你的研究代號（T-2026-001）/ })).toBeInTheDocument();
     expect(within(dialog).getByRole("radio", { name: /匿名：顯示「一位老師」/ })).toBeChecked();
     expect(within(dialog).getByRole("checkbox", { name: "允許其他老師改編" })).toBeChecked();
+    // 匿名 hides the research id from the other teachers, not from the research team.
+    expect(within(dialog).getByText("不論選哪一種，主持人（研究團隊）管理社群時都看得到是誰分享的。")).toBeInTheDocument();
+    expect(within(dialog).getByText(/有教材原文和參考答案，但沒有你的教師備註/)).toBeInTheDocument();
 
     await user.click(within(dialog).getByRole("radio", { name: /代號/ }));
     await user.click(within(dialog).getByRole("checkbox", { name: "允許其他老師改編" }));

@@ -6,7 +6,7 @@ import { Dialog, DialogCancel } from "../Dialog";
 import { ErrorText } from "../common";
 import { ANONYMOUS_NAME } from "./labels";
 import { LinksField, NoteField, PicturesField, linksPayload, linksProblem, newLinkRow } from "./PostFields";
-import { MAX_NOTE, MAX_TITLE, PRIVACY_LINE } from "./post";
+import { MAX_NOTE, MAX_TITLE, PI_SEES_LINE, PRIVACY_LINE } from "./post";
 import { usePostPictures } from "./usePostPictures";
 
 /**
@@ -16,7 +16,9 @@ import { usePostPictures } from "./usePostPictures";
  * Pictures need a post to hang on. In a new resource they wait in the list; saving first creates
  * the post as a draft (`shared: false`), sends the pictures, and only then publishes it, so a
  * failed upload never leaves a half-finished post on the wall. If something fails after the post
- * exists the dialog keeps its id and the next try continues from there.
+ * exists the dialog keeps its id and the next try continues from there. In an existing resource a
+ * picture is uploaded at once, but like a removal it only reaches the wall with 分享／儲存, whose
+ * request carries the pictures to keep; 取消 leaves the post as it was (usePostPictures).
  */
 export function ResourceDialog({
   item,
@@ -45,7 +47,7 @@ export function ResourceDialog({
     title !== (item?.title ?? "") ||
     body !== (item?.body ?? "") ||
     JSON.stringify(linksPayload(links)) !== JSON.stringify(item?.links ?? []) ||
-    pictures.pics.length !== (item?.images.length ?? 0) ||
+    pictures.changed ||
     postId !== (item?.id ?? null);
 
   async function submit(publish: boolean) {
@@ -76,22 +78,26 @@ export function ResourceDialog({
         });
         id = made.id;
         setPostId(id);
-        if (!waiting) return onSaved();
-      } else {
-        await api.community.resources.update(id, {
-          title: cleanTitle,
-          body: body.trim(),
-          links: payload,
-          ...(target && !waiting ? { shared: true, name } : {}),
-        });
+        if (!waiting) {
+          pictures.saved();
+          return onSaved();
+        }
       }
       const postForPictures = id;
       if (waiting && !(await pictures.flush((file) => api.community.resources.addImage(postForPictures, file)))) {
-        setError("有圖片沒有傳成功。你的文字已經存好了，請處理圖片後再按一次。");
+        setError("有圖片沒有傳成功。請處理圖片後再按一次。");
         setBusy(false);
         return;
       }
-      if (waiting && target) await api.community.resources.update(id, { shared: true, name });
+      // One request: the words, and the pictures to keep (published now, the others removed).
+      await api.community.resources.update(id, {
+        title: cleanTitle,
+        body: body.trim(),
+        links: payload,
+        images: pictures.ids(),
+        ...(target ? { shared: true, name } : {}),
+      });
+      pictures.saved();
       onSaved();
     } catch (err) {
       setError(errorMessage(err));
@@ -144,6 +150,7 @@ export function ResourceDialog({
             匿名：顯示「{ANONYMOUS_NAME}」
           </label>
         </fieldset>
+        <p className="field-hint">{PI_SEES_LINE}</p>
         <p className="com-privacy">{PRIVACY_LINE}</p>
         <p className="field-hint">隨時都可以撤回：取消分享後，其他老師馬上就看不到了。</p>
         <ErrorText message={error} />

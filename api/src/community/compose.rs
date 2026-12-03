@@ -2,8 +2,9 @@
 //! worksheets and gets ONE private worksheet made of them.
 //!
 //! Like [`super::remix`] the result is the printed document and nothing that belongs to the
-//! owners: no lesson, class, 備課對話, template, SOP, library material, 教師的要求, brief, comments
-//! or history, and every id that points into an owner's SOP or templates is cleared. Unlike a
+//! owners: no lesson, class, 備課對話, template, SOP, library material, 教師的要求, brief,
+//! 教師備註 ([`super::drop_author_notes`]), comments or history, and every id that points into an
+//! owner's SOP or templates is cleared. Unlike a
 //! remix it is built, not copied, so every id that is only unique inside one source (blocks,
 //! questions, paragraphs, objectives, picture slots) is made again, in one pass ([`build`]).
 //!
@@ -143,6 +144,8 @@ fn check_request(req: &ComposeRequest) -> AppResult<Picks> {
 struct Source {
     id: i64,
     title: String,
+    /// The caller's own shared worksheet: her own 教師備註 may come along.
+    own: bool,
 }
 
 /// The sources of a composition, read and locked: the worksheets and the posts that carry their
@@ -177,6 +180,7 @@ async fn lock_sources(
         out.push(Source {
             id: *id,
             title: title.clone(),
+            own: *owner == caller,
         });
     }
     Ok(out)
@@ -244,6 +248,8 @@ pub async fn sources_of(db: &PgPool, worksheet_id: i64) -> AppResult<Vec<RemixSo
 pub(super) struct SourceDoc {
     pub id: i64,
     pub title: String,
+    /// The composing teacher's own worksheet (her notes on it are hers to keep).
+    pub own: bool,
     pub material: Material,
     pub settings: Settings,
     pub content: Content,
@@ -489,6 +495,9 @@ pub(super) fn build(sources: &[SourceDoc], picks: &Picks) -> AppResult<Composed>
         let new_id = format!("b{}", k + 1);
         let source = &sources[*index];
         let mut block = (*old).clone();
+        if !source.own {
+            super::drop_author_notes(&mut block);
+        }
         adapt_levels(&mut block, &source.content.levels, &first.content.levels);
         counts[*index].1 += 1;
 
@@ -641,6 +650,7 @@ pub async fn compose(state: &AppState, teacher_id: i64, req: ComposeRequest) -> 
         docs.push(SourceDoc {
             id: source.id,
             title: source.title,
+            own: source.own,
             material,
             settings,
             content,

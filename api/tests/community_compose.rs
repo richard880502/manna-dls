@@ -18,6 +18,9 @@ const PRIVATE_LESSON: &str = "SECRET-LESSON-TITLE-HERON";
 const PRIVATE_CLASS: &str = "SECRET-CLASS-NAME-BADGER";
 const PRIVATE_SEED_TASK: &str = "SECRET-SEED-TASK-LYNX";
 const THREE: [&str; 3] = ["basic", "standard", "advanced"];
+/// The author's 教師備註 on a block, and the note her own generation left on one.
+const PRIVATE_TEACHER_NOTE: &str = "SECRET-TEACHER-NOTE-MARTEN";
+const PRIVATE_BLOCK_MESSAGE: &str = "SECRET-BLOCK-MESSAGE-PLOVER";
 
 // ---------------------------------------------------------------- helpers
 
@@ -269,6 +272,8 @@ async fn blocks_of_several_worksheets_become_one_private_worksheet() {
         let b1 = block_mut(c, "r1b1");
         b1["sop_block_id"] = json!("sop-b1");
         b1["template_section_id"] = json!("tpl-s1");
+        b1["teacher_notes"] = json!(PRIVATE_TEACHER_NOTE);
+        b1["message"] = json!(PRIVATE_BLOCK_MESSAGE);
     })
     .await;
     share(&app, &a_owner, a, "anonymous", true).await;
@@ -290,6 +295,16 @@ async fn blocks_of_several_worksheets_become_one_private_worksheet() {
             "Sheet B/exit"
         ]
     );
+    // The authors' notes stay theirs; the answer keys come along.
+    let text = content.to_string();
+    for secret in [PRIVATE_TEACHER_NOTE, PRIVATE_BLOCK_MESSAGE] {
+        assert!(!text.contains(secret), "{secret} in the composed sheet");
+    }
+    assert!(content["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|b| b["teacher_notes"] == "" && b["message"].is_null()));
     let mut item_ids = HashSet::new();
     for (k, b) in content["blocks"].as_array().unwrap().iter().enumerate() {
         assert!(b["sop_block_id"].is_null() && b["template_section_id"].is_null());
@@ -502,6 +517,40 @@ async fn composed_sheets_count_as_remixes_of_each_source() {
         .await;
     assert_eq!(sorted["items"][0]["id"], a);
     assert!(!mine.to_string().contains("T-CNT-ME"));
+
+    // The owner may compose from her own shared worksheets (keeping her own 教師備註), but that
+    // does not raise their count.
+    edit(&app, &owner, a, |c| {
+        block_mut(c, "r1b1")["teacher_notes"] = json!(PRIVATE_TEACHER_NOTE);
+    })
+    .await;
+    let own = composed(&app, &owner, &[(a, &["r1b1"]), (b, &["r1b2"])]).await;
+    assert_eq!(
+        state(&app, &owner, own).await["content"]["blocks"][0]["teacher_notes"],
+        PRIVATE_TEACHER_NOTE
+    );
+    let (_, page) = app.get("/api/community/worksheets", Some(&me)).await;
+    let count_of = |id: i64| {
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["id"] == id)
+            .unwrap()["remixes"]
+            .clone()
+    };
+    assert_eq!((count_of(a), count_of(b)), (json!(2), json!(1)));
+    let (_, mine) = app.get("/api/community/mine", Some(&owner)).await;
+    let mine_count = |id: i64| {
+        mine["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["id"] == id)
+            .unwrap()["remixes"]
+            .clone()
+    };
+    assert_eq!((mine_count(a), mine_count(b)), (json!(2), json!(1)));
 }
 
 #[tokio::test]

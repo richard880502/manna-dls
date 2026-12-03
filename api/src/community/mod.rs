@@ -120,6 +120,11 @@ pub struct ShareRequest {
     /// The whole list of links (≤ 5). Absent: unchanged. Needs the resources switch unless empty.
     #[serde(default)]
     pub links: Option<Vec<LinkInput>>,
+    /// The pictures to keep, in order (≤ 4): these are published, every other picture of the post
+    /// (an upload left out, or a published one the owner removed) is deleted. Absent: unchanged.
+    /// Needs the resources switch unless empty.
+    #[serde(default)]
+    pub images: Option<Vec<i64>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -220,7 +225,8 @@ async fn text_of(
 
 /// Shares, updates or withdraws one of the caller's own worksheets. Unsharing is immediate: every
 /// read of the community checks the post. The post row stays when it is withdrawn, so its note,
-/// links, pictures and saves are there when it is shared again.
+/// links, pictures and saves are there when it is shared again. The pictures uploaded while the
+/// dialog was open are published here, in the same transaction ([`attachments::keep_images`]).
 pub async fn set_share(
     state: &AppState,
     teacher_id: i64,
@@ -240,15 +246,16 @@ pub async fn set_share(
         .map(attachments::check_links)
         .transpose()?;
     let has_text = note.as_deref().is_some_and(|n| !n.is_empty())
-        || links.as_deref().is_some_and(|l| !l.is_empty());
+        || links.as_deref().is_some_and(|l| !l.is_empty())
+        || req.images.as_deref().is_some_and(|i| !i.is_empty());
     if has_text && !resources_on {
         return Err(AppError::Unavailable(MSG_RESOURCES_DISABLED.into()));
     }
     // Off: an empty note or list changes nothing, since nothing stored is deleted.
-    let (note, links) = if resources_on {
-        (note, links)
+    let (note, links, keep) = if resources_on {
+        (note, links, req.images)
     } else {
-        (None, None)
+        (None, None, None)
     };
 
     let mut tx = state.db.begin().await?;
@@ -307,7 +314,7 @@ pub async fn set_share(
         .await?;
         (Some(at), Some(chosen), allow)
     } else {
-        if note.is_some() || links.is_some() {
+        if note.is_some() || links.is_some() || keep.is_some() {
             post_id = Some(ensure_post(&mut tx, teacher_id, id).await?);
         }
         if let Some(post) = post_id {
@@ -327,6 +334,11 @@ pub async fn set_share(
     if let (Some(post), Some(links)) = (post_id, links.as_deref()) {
         attachments::replace_links(&mut tx, post, links).await?;
     }
+    let mut forget = attachments::sweep_pending(&mut tx, teacher_id).await?;
+    if let (Some(post), Some(keep)) = (post_id, keep.as_deref()) {
+        forget.extend(attachments::keep_images(&mut tx, post, keep).await?.1);
+    }
+    // `images` in the event is the published count, never anything of the pictures themselves.
     let (note_now, links_now, images_now) = text_of(&mut tx, resources_on, post_id).await?;
     if req.shared {
         log_usage(
@@ -348,6 +360,7 @@ pub async fn set_share(
         .await?;
     }
     tx.commit().await?;
+    attachments::forget_objects(state, &forget).await;
     Ok(ShareState {
         id,
         post_id,
@@ -473,6 +486,21 @@ macro_rules! owner_code {
 
 pub(crate) const OWNER_CODE: &str = owner_code!();
 
+/// 被改編幾次 of the worksheet `w`: its copies (拿來改 refuses one's own) plus the composed
+/// worksheets that took blocks from it, those only when someone else composed them. A teacher may
+/// compose from her own shared worksheet, but that is not another teacher using it, and it must
+/// not let her raise her own count.
+macro_rules! remixes_sql {
+    () => {
+        "((SELECT COUNT(*) FROM worksheets r WHERE r.remixed_from = w.id)
+          + (SELECT COUNT(*) FROM worksheet_compose_sources c
+               JOIN worksheets cw ON cw.id = c.worksheet_id
+              WHERE c.source_id = w.id AND cw.teacher_id <> w.teacher_id))"
+    };
+}
+
+const REMIXES: &str = remixes_sql!();
+
 const CARD_COLUMNS: &str = concat!(
     "w.id, cp.id AS post_id, w.title, cp.shared_at, cp.allow_remix,
         ",
@@ -480,8 +508,9 @@ const CARD_COLUMNS: &str = concat!(
     " AS owner_code,
         (w.teacher_id = $1) AS is_mine, w.settings ->> 'output' AS output,
         (SELECT COUNT(*) FROM community_saves s WHERE s.post_id = cp.id) AS saves,
-        (SELECT COUNT(*) FROM worksheets r WHERE r.remixed_from = w.id)
-          + (SELECT COUNT(*) FROM worksheet_compose_sources c WHERE c.source_id = w.id) AS remixes,
+        ",
+    remixes_sql!(),
+    " AS remixes,
         EXISTS (SELECT 1 FROM community_saves s
                  WHERE s.post_id = cp.id AND s.teacher_id = $1) AS saved,
         (cp.body <> '') AS has_note,
@@ -817,8 +846,7 @@ pub async fn mine(state: &AppState, teacher_id: i64, q: &Query) -> AppResult<Min
                 (p.hidden_at IS NOT NULL) AS hidden, COALESCE(p.body, '') AS body,
                 w.settings ->> 'output' AS output,
                 (SELECT COUNT(*) FROM community_saves s WHERE s.post_id = p.id) AS saves,
-                (SELECT COUNT(*) FROM worksheets r WHERE r.remixed_from = w.id)
-                  + (SELECT COUNT(*) FROM worksheet_compose_sources c WHERE c.source_id = w.id) AS remixes,
+                {REMIXES} AS remixes,
                 v.content, {LABELS} AS labels, {OBJECTIVES} AS objectives,
                 COUNT(*) OVER () AS total
            FROM worksheets w
@@ -1024,22 +1052,23 @@ pub async fn save(state: &AppState, teacher_id: i64, id: i64) -> AppResult<()> {
         return Err(AppError::bad_request("這是你自己的學習單，不必收藏。"));
     }
     let mut tx = state.db.begin().await?;
-    let inserted = sqlx::query(
+    let inserted: Option<i64> = sqlx::query_scalar(
         "INSERT INTO community_saves (teacher_id, post_id)
          SELECT $1, id FROM community_posts WHERE worksheet_id = $2
-         ON CONFLICT DO NOTHING",
+         ON CONFLICT DO NOTHING RETURNING post_id",
     )
     .bind(teacher_id)
     .bind(id)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    if inserted > 0 {
+    .fetch_optional(&mut *tx)
+    .await?;
+    // `post_id` also tells this release's events from the previous one's (docs/COMMUNITY.md
+    // 「部署與回復」).
+    if let Some(post_id) = inserted {
         log_usage(
             &mut *tx,
             teacher_id,
             "community_save",
-            json!({"worksheet_id": id}),
+            json!({"worksheet_id": id, "post_id": post_id}),
         )
         .await?;
     }
@@ -1051,22 +1080,22 @@ pub async fn save(state: &AppState, teacher_id: i64, id: i64) -> AppResult<()> {
 pub async fn unsave(state: &AppState, teacher_id: i64, id: i64) -> AppResult<()> {
     require_enabled(&state.db).await?;
     let mut tx = state.db.begin().await?;
-    let removed = sqlx::query(
+    let removed: Option<i64> = sqlx::query_scalar(
         "DELETE FROM community_saves
           WHERE teacher_id = $1
-            AND post_id = (SELECT id FROM community_posts WHERE worksheet_id = $2)",
+            AND post_id = (SELECT id FROM community_posts WHERE worksheet_id = $2)
+         RETURNING post_id",
     )
     .bind(teacher_id)
     .bind(id)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    if removed > 0 {
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(post_id) = removed {
         log_usage(
             &mut *tx,
             teacher_id,
             "community_unsave",
-            json!({"worksheet_id": id}),
+            json!({"worksheet_id": id, "post_id": post_id}),
         )
         .await?;
     }
@@ -1249,12 +1278,22 @@ pub async fn use_as_template(
 
 // ---------------------------------------------------------------- remix
 
+/// What a copy (拿來改, 挑大題合成) never takes from a block of someone else's worksheet: the
+/// author's 教師備註 (the share dialog promises other teachers never see it) and `message`, the
+/// note her own generation left her on the block (why a step failed in her account, or that it
+/// waits for her material); neither is printed on the student sheet. The answer keys (參考答案,
+/// 依據, 評分說明) do come along: the dialog says a remix includes the 參考答案.
+pub(crate) fn drop_author_notes(block: &mut crate::worksheet::Block) {
+    block.teacher_notes.clear();
+    block.message = None;
+}
+
 /// 拿來改: a private copy of a shared worksheet for the caller. Returns the copy's id.
 ///
 /// The copy is the printed document (material text, settings and the latest version, with its
-/// pictures) and nothing that belongs to the owner: no lesson, class, 備課對話, template, SOP,
-/// library material, 教師的要求 or brief, no comments, proposals or history, and the ids that
-/// point into the owner's SOP and templates are cleared. It starts private. `remixed_from` is
+/// pictures and answer keys) and nothing that belongs to the owner: no lesson, class, 備課對話,
+/// template, SOP, library material, 教師的要求 or brief, 教師備註, no comments, proposals or
+/// history, and the ids that point into the owner's SOP and templates are cleared. It starts private. `remixed_from` is
 /// the only link back.
 pub async fn remix(state: &AppState, teacher_id: i64, id: i64) -> AppResult<i64> {
     let db = &state.db;
@@ -1278,6 +1317,7 @@ pub async fn remix(state: &AppState, teacher_id: i64, id: i64) -> AppResult<i64>
     for block in &mut content.blocks {
         block.sop_block_id = None;
         block.template_section_id = None;
+        drop_author_notes(block);
     }
     let mut material = source.material.clone();
     material.source = MaterialSource {

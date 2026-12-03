@@ -13,6 +13,12 @@ export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
 /** Shown in both dialogs: free text is read by every teacher. */
 export const PRIVACY_LINE = "說明、連結和圖片所有老師都看得到，請不要放學生的姓名、照片或成績。";
 
+/**
+ * Shown under 「名稱要怎麼顯示？」 in both dialogs: 匿名 hides the research id from the other
+ * teachers, not from the PI, whose post list names the owner so that a post can be taken down.
+ */
+export const PI_SEES_LINE = "不論選哪一種，主持人（研究團隊）管理社群時都看得到是誰分享的。";
+
 export const LINK_KIND_LABEL: Record<PostLinkKind, string> = { video: "影片", article: "文章", other: "其他" };
 export const LINK_KINDS: ReadonlyArray<PostLinkKind> = ["video", "article", "other"];
 

@@ -1,3 +1,8 @@
+-- ONE-WAY: after this migration the share state lives only in `community_posts`. A release from
+-- before it reads the retired `worksheets.shared_at` / `share_name` and `worksheet_saves` and
+-- ignores this table, so rolling back would bring back posts the PI hid or the teacher withdrew
+-- since, and drop the new ones. Roll forward instead (docs/COMMUNITY.md「部署與回復」).
+--
 -- 社群 posts (docs/COMMUNITY.md): one table holds everything that is on the community wall, so
 -- later features (comments, likes, follows) have one thing to point at. A post is either a
 -- shared worksheet (`kind = 'worksheet'`, one per worksheet) or a 資源 that is not a worksheet
@@ -44,6 +49,11 @@ CREATE TABLE community_post_links (
 CREATE INDEX community_post_links_post_idx ON community_post_links (post_id, position);
 
 -- Pictures: always re-encoded by the server (no metadata), stored under `community/`.
+--   published  FALSE: uploaded while the owner's dialog is open, seen by nobody else. The
+--              分享／儲存 that lists it sets it TRUE (and deletes the post's pictures it does not
+--              list), so 取消 leaves the wall as it was. Others see a published picture only while
+--              its post is on the wall. Unpublished ones older than a day are swept when the owner
+--              next uploads or saves.
 CREATE TABLE community_post_images (
     id            BIGSERIAL PRIMARY KEY,
     post_id       BIGINT NOT NULL REFERENCES community_posts (id) ON DELETE CASCADE,
@@ -54,6 +64,7 @@ CREATE TABLE community_post_images (
     width         INT NOT NULL,
     height        INT NOT NULL,
     sha256        TEXT NOT NULL,
+    published     BOOLEAN NOT NULL DEFAULT FALSE,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX community_post_images_post_idx ON community_post_images (post_id, position);

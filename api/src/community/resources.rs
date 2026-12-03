@@ -36,7 +36,8 @@ pub struct CreateRequest {
     #[serde(default)]
     pub name: Option<ShareName>,
     /// Put on the wall now (needs `name`). A post with pictures is first made with `false`,
-    /// because the pictures can only be added to a post that exists.
+    /// because the pictures can only be added to a post that exists, and then shared by the
+    /// update that publishes them.
     #[serde(default)]
     pub shared: bool,
 }
@@ -51,6 +52,9 @@ pub struct UpdateRequest {
     /// The name to show; only read while the post is shared (or becomes shared).
     pub name: Option<ShareName>,
     pub shared: Option<bool>,
+    /// The pictures to keep, in order (≤ 4): these are published and every other picture of the
+    /// post is deleted ([`attachments::keep_images`]). Absent: unchanged.
+    pub images: Option<Vec<i64>>,
 }
 
 /// The wall, 我的收藏 and the search: what a card says about a post. No id of anybody.
@@ -502,11 +506,17 @@ pub async fn update(
             .get(&id)
             .map_or(0, Vec::len),
     };
-    let images: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM community_post_images WHERE post_id = $1")
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await?;
+    // The pictures the dialog kept are published with the save, in this transaction: until now
+    // nobody else saw the new ones, and the removed ones were still on the wall.
+    let mut forget = attachments::sweep_pending(&mut tx, teacher_id).await?;
+    let images = match req.images.as_deref() {
+        Some(keep) => {
+            let (published, removed) = attachments::keep_images(&mut tx, id, keep).await?;
+            forget.extend(removed);
+            published
+        }
+        None => attachments::published_count(&mut tx, id).await?,
+    };
     let name = if now_shared {
         let name = req
             .name
@@ -556,6 +566,7 @@ pub async fn update(
         .await?;
     }
     tx.commit().await?;
+    attachments::forget_objects(state, &forget).await;
     detail_of(&state.db, teacher_id, id).await
 }
 
@@ -575,6 +586,7 @@ pub async fn delete(state: &AppState, teacher_id: i64, id: i64) -> AppResult<()>
         return Err(AppError::not_found(MSG_NOT_FOUND));
     }
     let keys = attachments::keys_of(&mut tx, id).await?;
+    let published = attachments::published_count(&mut tx, id).await?;
     sqlx::query("DELETE FROM community_posts WHERE id = $1")
         .bind(id)
         .execute(&mut *tx)
@@ -583,7 +595,7 @@ pub async fn delete(state: &AppState, teacher_id: i64, id: i64) -> AppResult<()>
         &mut *tx,
         teacher_id,
         "community_resource_deleted",
-        json!({"post_id": id, "images": keys.len()}),
+        json!({"post_id": id, "images": published}),
     )
     .await?;
     tx.commit().await?;

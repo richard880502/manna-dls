@@ -163,6 +163,7 @@ describe("社群貼文: the share dialog", () => {
       allow_remix: true,
       note: "第一節課用，很順。\n第二行",
       links: [{ url: "https://vimeo.com/1", label: "示範", kind: "article" }],
+      images: [],
     });
   });
 
@@ -183,7 +184,7 @@ describe("社群貼文: the share dialog", () => {
     expect(within(dialog).getAllByRole("group", { name: /^連結 \d$/ })).toHaveLength(5);
   });
 
-  it("uploads a picture pasted into the note at once, and removes it on the server", async () => {
+  it("uploads a picture pasted into the note at once, and discards that upload when it is removed", async () => {
     signIn();
     const api = mockApi(
       on({
@@ -203,7 +204,64 @@ describe("社群貼文: the share dialog", () => {
     await waitFor(() => expect(remove).toBeEnabled());
     await user.click(remove);
     await waitFor(() => expect(within(dialog).queryByRole("button", { name: "移除圖片 1" })).toBeNull());
-    expect(api.callsTo("DELETE", "/api/community/post-images/900")).toHaveLength(1);
+    await waitFor(() => expect(api.callsTo("DELETE", "/api/community/post-images/900")).toHaveLength(1));
+  });
+
+  it("puts new pictures on the wall and takes removed ones off only with 儲存設定", async () => {
+    signIn();
+    const shared = mine({ shared: true, name: "code", images: [{ id: 5, width: 10, height: 10 }] });
+    const api = mockApi(
+      on({
+        "GET /api/community/mine": page([shared]),
+        "POST /api/worksheets/31/share/images": { id: 901, width: 40, height: 30 },
+        "PUT /api/worksheets/31/share": { ...state, name: "code", images: [{ id: 901, width: 40, height: 30 }] },
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/community?tab=mine");
+    await user.click(await screen.findByRole("button", { name: "分享設定" }));
+    const dialog = await screen.findByRole("dialog", { name: "分享設定" });
+    expect(within(dialog).getByText(/加入或移除的圖片，按「分享」或「儲存」後才算數/)).toBeInTheDocument();
+    await user.upload(within(dialog).getByLabelText("選擇圖片檔"), png());
+    await waitFor(() => expect(api.callsTo("POST", "/api/worksheets/31/share/images")).toHaveLength(1));
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "移除圖片 2" })).toBeEnabled());
+    // The picture on the wall leaves the list, not the server.
+    await user.click(within(dialog).getByRole("button", { name: "移除圖片 1" }));
+    expect(within(dialog).getAllByRole("button", { name: /^移除圖片/ })).toHaveLength(1);
+    expect(api.callsTo("DELETE", "/api/community/post-images/5")).toHaveLength(0);
+    await user.click(within(dialog).getByRole("button", { name: "儲存設定" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.lastBody("PUT", "/api/worksheets/31/share")).toMatchObject({ shared: true, images: [901] });
+    // Saved: nothing of it is thrown away when the dialog goes.
+    expect(api.calls.filter((c) => c.method === "DELETE")).toEqual([]);
+  });
+
+  it("取消 leaves the wall as it was: the new upload is thrown away, the removed picture stays", async () => {
+    signIn();
+    const shared = mine({ shared: true, name: "code", images: [{ id: 5, width: 10, height: 10 }] });
+    const api = mockApi(
+      on({
+        "GET /api/community/mine": page([shared]),
+        "POST /api/worksheets/31/share/images": { id: 902, width: 40, height: 30 },
+        "DELETE /api/community/post-images/902": { id: 902, deleted: true },
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/community?tab=mine");
+    await user.click(await screen.findByRole("button", { name: "分享設定" }));
+    const dialog = await screen.findByRole("dialog", { name: "分享設定" });
+    await user.upload(within(dialog).getByLabelText("選擇圖片檔"), png());
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "移除圖片 2" })).toBeEnabled());
+    await user.click(within(dialog).getByRole("button", { name: "移除圖片 1" }));
+    await user.click(within(dialog).getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(api.callsTo("DELETE", "/api/community/post-images/902")).toHaveLength(1));
+    expect(api.callsTo("DELETE", "/api/community/post-images/5")).toHaveLength(0);
+    expect(api.callsTo("PUT", "/api/worksheets/31/share")).toHaveLength(0);
+    // Opened again, it shows what is on the wall.
+    await user.click(screen.getByRole("button", { name: "分享設定" }));
+    const again = await screen.findByRole("dialog", { name: "分享設定" });
+    expect(within(again).getAllByRole("button", { name: /^移除圖片/ })).toHaveLength(1);
   });
 
   it("shows the server's words when a picture is refused, and offers another try", async () => {
@@ -407,10 +465,11 @@ describe("社群貼文: 分享資源", () => {
 
   it("creates a draft first when there are pictures, sends them, then publishes", async () => {
     signIn();
+    let uploads = 0;
     const api = mockApi(
       on({
         "POST /api/community/resources": respond(201, { id: 70 }),
-        "POST /api/community/resources/70/images": { id: 1, width: 4, height: 4 },
+        "POST /api/community/resources/70/images": () => ({ id: ++uploads, width: 4, height: 4 }),
         "PUT /api/community/resources/70": {},
       }),
     );
@@ -430,7 +489,15 @@ describe("社群貼文: 分享資源", () => {
       shared: false,
     });
     expect(api.callsTo("POST", "/api/community/resources/70/images")).toHaveLength(2);
-    expect(api.lastBody("PUT", "/api/community/resources/70")).toEqual({ shared: true, name: "anonymous" });
+    // The publishing request names the pictures: only it puts them on the wall.
+    expect(api.lastBody("PUT", "/api/community/resources/70")).toEqual({
+      title: "板書照片",
+      body: "",
+      links: [],
+      images: [1, 2],
+      shared: true,
+      name: "anonymous",
+    });
     // Order: draft, pictures, publish.
     const order = api.calls
       .filter((c) => c.path.startsWith("/api/community/resources/70") || (c.method === "POST" && c.path === "/api/community/resources"))
@@ -467,7 +534,14 @@ describe("社群貼文: 分享資源", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     // One post only: the second try updated it.
     expect(api.callsTo("POST", "/api/community/resources")).toHaveLength(1);
-    expect(api.lastBody("PUT", "/api/community/resources/70")).toEqual({ shared: true, name: "anonymous" });
+    expect(api.lastBody("PUT", "/api/community/resources/70")).toEqual({
+      title: "板書照片",
+      body: "",
+      links: [],
+      images: [1],
+      shared: true,
+      name: "anonymous",
+    });
   });
 });
 
@@ -512,7 +586,7 @@ describe("社群貼文: 我的分享 for resources", () => {
     expect(api.callsTo("PUT", "/api/community/resources/64")).toHaveLength(0);
     await user.click(within(dialog).getByRole("button", { name: "只儲存，先不分享" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(api.lastBody("PUT", "/api/community/resources/64")).toEqual({ title: "只有標題", body: "", links: [] });
+    expect(api.lastBody("PUT", "/api/community/resources/64")).toEqual({ title: "只有標題", body: "", links: [], images: [] });
   });
 
   it("edits, unshares and deletes after a confirmation", async () => {
@@ -545,6 +619,7 @@ describe("社群貼文: 我的分享 for resources", () => {
       title: "改過的標題",
       body: "分組討論前先寫便利貼。",
       links: [],
+      images: [],
       shared: true,
       name: "anonymous",
     });

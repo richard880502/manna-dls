@@ -4126,23 +4126,26 @@ interface WsTemplateDetail { /* …既有欄位… */
 `url` 要能解析、只收 `http`／`https`、要有主機、不能含帳號密碼、≤ 500 字元，`label` ≤ 80 字（可空），
 `kind` = `video`／`article`／`other`（預設 `other`）；請求的 `links` 整份取代原有的。
 圖片最多 4 張、PNG／JPEG／WebP、每張 ≤ 5 MB；伺服器重新編碼成 JPEG（長邊 ≤ 1568 px），不留 EXIF／GPS 等中繼資料，
-存在 `community/` 底下。
+存在 `community/` 底下。上傳的圖片是**未發佈**的：只有擁有者讀得到，任何清單都不列；分享／儲存的請求帶
+`images: [image_id…]`（要留下的圖片，依序，≤ 4、不重複、都要是這則貼文的，否則 400）時，伺服器在同一個交易裡發佈它們，
+並刪掉這則貼文其他所有圖片（未發佈的上傳、擁有者移除的舊圖）與檔案；沒帶＝不變。所以按「取消」牆上什麼都不變
+（細節與清掃見 COMMUNITY.md「圖片」）。回應裡的 `images` 都是已發佈的。
 
 `link` = `{url, label, kind}`；`image` = `{id, width, height}`（用 `GET /api/community/post-images/{id}` 讀）。
 
 | 方法／路徑 | 說明 |
 |---|---|
 | `GET`／`PUT /api/admin/community-settings` | PI。`GET` → `{enabled, resources_enabled}`（開關本身的值）。`PUT {enabled?, resources_enabled?}`（至少一個，否則 400）→ 同樣兩欄。`enabled` 預設 false、`resources_enabled` 預設 true；每個改動寫 `usage_logs`（`setting_changed`）。其他人 403 |
-| `PUT /api/worksheets/{id}/share` | 只有擁有者（別人 404）。`{shared: true, name: "code"｜"anonymous", allow_remix?: bool}` 分享或改選項（第一次分享 `name` 必填，沒有預設；沒有內容的學習單 409；`allow_remix` 沒給：新分享為 true、改選項時維持原值）。`{shared: false}` 取消分享（立即生效，重複取消無害；貼文、說明、連結、圖片和收藏都留著）。另可帶 `note?`（≤ 2000 字）、`links?: [{url, label?, kind?}]`（沒帶＝不變；非空時需要第二個開關）。→ `{id, post_id, shared, shared_at, name, allow_remix, hidden, note, links, images}`（`id` 是學習單；`post_id` 在還沒有貼文時是 `null`；`hidden`＝主持人已隱藏，仍是 `shared` 但沒有人看得到） |
-| ★ `POST /api/worksheets/{id}/share/images` | multipart 欄位 `file`；只有擁有者（別人 404）。替這份學習單的貼文加一張圖，還沒有貼文時先建立一筆沒有分享的貼文。→ 201 `image`；第 5 張 409；格式不對／太大／壞檔 400 |
+| `PUT /api/worksheets/{id}/share` | 只有擁有者（別人 404）。`{shared: true, name: "code"｜"anonymous", allow_remix?: bool}` 分享或改選項（第一次分享 `name` 必填，沒有預設；沒有內容的學習單 409；`allow_remix` 沒給：新分享為 true、改選項時維持原值）。`{shared: false}` 取消分享（立即生效，重複取消無害；貼文、說明、連結、圖片和收藏都留著）。另可帶 `note?`（≤ 2000 字）、`links?: [{url, label?, kind?}]`、`images?: [image_id…]`（沒帶＝不變；非空時需要第二個開關）。→ `{id, post_id, shared, shared_at, name, allow_remix, hidden, note, links, images}`（`id` 是學習單；`post_id` 在還沒有貼文時是 `null`；`hidden`＝主持人已隱藏，仍是 `shared` 但沒有人看得到） |
+| ★ `POST /api/worksheets/{id}/share/images` | multipart 欄位 `file`；只有擁有者（別人 404）。替這份學習單的貼文上傳一張**未發佈**的圖（分享請求的 `images` 列了才上牆），還沒有貼文時先建立一筆沒有分享的貼文。→ 201 `image`；這則貼文已有 8 張未發佈的 409；格式不對／太大／壞檔 400 |
 | `GET /api/community/worksheets` | 探索：所有分享中、未刪除的學習單（含自己的，`is_mine`）。查詢：`q`（搜尋字，≤ 100 字，規則見 `docs/SEARCH.md`；比對標題 5、素材類型與學生任務 `labels` 3、內容／語言目標 `objectives` 2，不搜學習單內文；`%`、`_` 當一般字元）、`sort` = `relevance`（有 `q` 時的預設，相關程度高到低再依分享時間新到舊）／`newest`（沒有 `q` 時的預設）／`remixed`／`saved`（明確指定的排序優先；`relevance` 沒有搜尋字時等同 `newest`）、`output` = `worksheet`／`comprehension`／`tiered`、`level` = `basic`／`standard`／`advanced`（有這個版本）、`limit`（預設 24，最多 60）、`offset`。→ `{items: [Card], total, limit, offset}`。有搜尋字時每張 Card 多 `match: {fields: ("title"\|"labels"\|"objectives")[], snippet: null}`，沒有搜尋字時沒有 `match` |
 | `GET /api/community/saves` | 我的收藏，最新收藏在前；同樣的查詢；有搜尋字時先依相關程度（其他 `sort` 值照舊被忽略）。→ 同上（含 `match`），每項多 `saved_at`，另有 `unavailable`（已取消分享或刪除、現在看不到的收藏數） |
 | `GET /api/community/mine` | 我的分享：自己有內容的學習單，最近修改在前（`q`、`limit`、`offset`；`q` 規則與欄位同探索，有搜尋字時先依相關程度）。→ `{items: [{id, title, updated_at, shared, shared_at, name, allow_remix, saves, remixes, output, levels, cover, hidden, note, links, images, match?}], total, limit, offset}`（`hidden`＝主持人隱藏了；`note`／`links`／`images` 是自己的貼文內容，第二個開關關閉時為空） |
 | `GET /api/community/worksheets/{id}` | 預覽（唯讀）：`?level=` 選版本（預設第一個）。→ 下面的 `Meta` 加 `level`、`sheet`（學生版 `WsSheet`，含它印的圖）與 `note`、`links`、`images`（擁有者的說明、連結、圖片）。不在分享中、已刪除、被主持人隱藏 404。記 `community_view` |
 | `GET /api/community/worksheets/{id}/images/{image_id}` | 預覽裡的一張圖（JPEG）；只有分享中、該位置目前的圖 |
 | `POST`／`DELETE /api/community/worksheets/{id}/save` | 收藏／取消收藏 → `{id, saved}`。不能收藏自己的（400）；不在分享中 404（取消收藏不受限）；重複無害 |
-| `POST /api/community/worksheets/{id}/remix` | 拿來改 → 201 `{worksheet_id}`（副本）。`allow_remix` 為 false 403；自己的 400；不在分享中 404 |
-| `POST /api/community/compose` | 挑大題合成：`{title?: 1–80 字（沒給或空白：「組合學習單」）, parts: [{worksheet_id, block_ids: [id…]}]}` → 201 `{worksheet_id}`（呼叫者自己的私人學習單）。`parts` 與 `block_ids` 的順序就是新學習單裡區塊的順序，同一份學習單可以出現在不同的 part；最多 6 份不同的學習單、共 20 個區塊、同一區塊不能挑兩次、每個 part 至少一個區塊（違反 400）。來源要在牆上（貼文分享中、沒被主持人隱藏、學習單沒刪）且開放改編，自己分享中的也行（不在牆上、已刪除、不存在 404；沒開放改編 403，訊息都不帶標題）。挑到不存在、已關閉或不印在學生版的區塊 400，訊息帶學習單標題；挑的區塊在新學習單的版本裡沒有任何內容可印也是 400。版本不同不算錯誤：新學習單的版本以第一份為準，其他來源的區塊改成對應的版本（見 COMMUNITY.md）。記 `community_compose`；`worksheets.entry = 'community_compose'` |
+| `POST /api/community/worksheets/{id}/remix` | 拿來改 → 201 `{worksheet_id}`（副本：內容含參考答案，但區塊的 `teacher_notes` 清空、`message` 為 `null`）。`allow_remix` 為 false 403；自己的 400；不在分享中 404 |
+| `POST /api/community/compose` | 挑大題合成：`{title?: 1–80 字（沒給或空白：「組合學習單」）, parts: [{worksheet_id, block_ids: [id…]}]}` → 201 `{worksheet_id}`（呼叫者自己的私人學習單）。`parts` 與 `block_ids` 的順序就是新學習單裡區塊的順序，同一份學習單可以出現在不同的 part；最多 6 份不同的學習單、共 20 個區塊、同一區塊不能挑兩次、每個 part 至少一個區塊（違反 400）。來源要在牆上（貼文分享中、沒被主持人隱藏、學習單沒刪）且開放改編，自己分享中的也行（不在牆上、已刪除、不存在 404；沒開放改編 403，訊息都不帶標題）。挑到不存在、已關閉或不印在學生版的區塊 400，訊息帶學習單標題；挑的區塊在新學習單的版本裡沒有任何內容可印也是 400。版本不同不算錯誤：新學習單的版本以第一份為準，其他來源的區塊改成對應的版本（見 COMMUNITY.md）。別人的區塊不帶 `teacher_notes`／`message`（自己的保留）。記 `community_compose`；`worksheets.entry = 'community_compose'` |
 | `POST /api/community/compose/availability` | `{worksheet_ids: [id…]}`（最多 100）→ `{available: [id…], unavailable: [id…]}`：現在還能取用的（在牆上、開放改編或是自己的）與不能的（取消分享、被隱藏、刪除、不開放、不存在），順序同請求。不記錄。網頁用它在合成失敗時找出要從組合籃拿掉的學習單 |
 | `POST /api/community/worksheets/{id}/template` | 把「我的收藏」中仍在分享的學習單做成自己的 ready 版型 → 201（`WsTemplateDetail`）。未收藏、已取消分享或已刪除皆 404；只從公開的學習單內容重建版型，不讀原作者的私人版型或教材庫資料 |
 
@@ -4156,7 +4159,8 @@ interface WsTemplateDetail { /* …既有欄位… */
 這份是拿社群的學習單改的，且原件仍在牆上（分享中、沒被主持人隱藏）、開關開著；否則 `null`。另有 `composed_from: [{id, title, owner_name}]`：
 挑大題合成的學習單，列出仍在牆上的來源（依合成時第一次出現的順序；開關關著、沒有來源或都已取消分享／被隱藏時是 `[]`）。
 兩者的 `owner_name` 和 `Meta` 同一條規則，依來源貼文**現在**的 `share_name`。
-合成的學習單 `remixed_from` 是 `null`。來源的 `remixes`（改編數）也算合成的學習單，每份合成一次。
+合成的學習單 `remixed_from` 是 `null`。來源的 `remixes`（改編數）也算合成的學習單，每份合成一次，但只算別的老師合成的
+（擁有者從自己的學習單合成不算）。
 
 ### 資源與貼文圖片（★ 需要兩個開關）
 
@@ -4169,12 +4173,12 @@ interface WsTemplateDetail { /* …既有欄位… */
 | ★ `GET /api/community/resources/mine` | 自己的資源（草稿、分享中、已取消、被隱藏），最近修改在前；`q`、`limit`、`offset`。→ `{items: [{id, title, body, links, images, name, shared, shared_at, hidden, saves, updated_at}], total, limit, offset}` |
 | ★ `POST /api/community/resources` | `{title, body?, links?, name?, shared?}` → 201 `ResourceDetail`。`shared` 預設 false；`shared: true` 需要 `name`（`code`／`anonymous`）而且 `body`、`links` 至少一項（圖片要先有貼文才能上傳，所以帶圖片的貼文先以 `shared: false` 建立再分享）。草稿可以只有標題 |
 | ★ `GET /api/community/resources/{id}` | `ResourceDetail`：分享中的（沒被隱藏），或擁有者自己的任何狀態；其他 404。記 `community_resource_view` |
-| ★ `PUT /api/community/resources/{id}` | 擁有者：`{title?, body?, links?, name?, shared?}` → `ResourceDetail`。分享（或維持分享）時需要 `name` 與內容（文字、連結或圖片）；`shared: false` 取消分享。被隱藏的貼文編輯、再分享都不會解除隱藏 |
+| ★ `PUT /api/community/resources/{id}` | 擁有者：`{title?, body?, links?, name?, shared?, images?}` → `ResourceDetail`。`images` 同上（發佈列出的、刪掉其他的）。分享（或維持分享）時需要 `name` 與內容（文字、連結或已發佈的圖片；400）；`shared: false` 取消分享。被隱藏的貼文編輯、再分享都不會解除隱藏 |
 | ★ `DELETE /api/community/resources/{id}` | 擁有者：刪掉貼文、連結、圖片（含儲存的檔案）與收藏 → `{id, deleted: true}` |
 | ★ `POST`／`DELETE /api/community/resources/{id}/save` | 收藏／取消收藏 → `{id, saved}`；自己的 400；不在牆上 404（取消收藏不受限） |
-| ★ `POST /api/community/resources/{id}/images` | multipart 欄位 `file`，擁有者 → 201 `image`（規則同學習單的圖片） |
-| ★ `GET /api/community/post-images/{image_id}` | 圖片（JPEG，ETag）。擁有者隨時可讀；其他人只在貼文在牆上時（學習單貼文還要學習單沒被刪），否則 404 |
-| ★ `DELETE /api/community/post-images/{image_id}` | 擁有者 → `{id, deleted: true}`。分享中的資源若沒有文字和連結，最後一張圖不能刪（409） |
+| ★ `POST /api/community/resources/{id}/images` | multipart 欄位 `file`，擁有者 → 201 `image`（未發佈；規則同學習單的圖片） |
+| ★ `GET /api/community/post-images/{image_id}` | 圖片（JPEG，`Cache-Control: private, no-cache` 加 ETag：每次都重新確認，304 不傳內容）。擁有者隨時可讀（含未發佈的）；其他人只有已發佈、而且貼文在牆上時（學習單貼文還要學習單沒被刪），否則 404。先檢查權限再比對 ETag：讀不到的人帶 `If-None-Match` 也是 404 |
+| ★ `DELETE /api/community/post-images/{image_id}` | 擁有者丟掉一張**未發佈**的上傳（視窗裡移除新圖、按取消）→ `{id, deleted: true}`。已發佈的圖 409：要在分享／儲存的 `images` 裡拿掉 |
 
 `ResourceCard` = `{id, title, owner_name, shared_at, saves, is_mine, saved, excerpt, links, images, match?}`
 （`excerpt` 是內容的前 140 字；`match` 只在搜尋時有，內容命中時 `snippet` 是片段；`shared_at` 在自己的草稿是 `null`）。
@@ -4185,11 +4189,11 @@ interface WsTemplateDetail { /* …既有欄位… */
 
 | 方法／路徑 | 說明 |
 |---|---|
-| `GET /api/admin/community/posts` | 分享中的貼文（學習單與資源）和已隱藏的貼文，新到舊。`?hidden=true` 只列隱藏的、`?hidden=false` 只列沒隱藏的、不帶＝全部；`limit`、`offset`。→ `{items: [{post_id, kind, title, research_id, name, shared_at, hidden, hidden_at}], total, limit, offset}`（`research_id` 是擁有者的研究代號，匿名貼文也列；學習單貼文的 `title` 是學習單標題）。其他人 403 |
+| `GET /api/admin/community/posts` | 分享中的貼文（學習單與資源）和已隱藏的貼文，新到舊。`?hidden=true` 只列隱藏的、`?hidden=false` 只列沒隱藏的、不帶＝全部；`limit`、`offset`。→ `{items: [{post_id, kind, title, research_id, name, shared_at, hidden, hidden_at}], total, limit, offset}`（`research_id` 是擁有者的研究代號，匿名貼文也列，兩個分享視窗都告訴老師主持人看得到；學習單貼文的 `title` 是學習單標題；不列圖片）。其他人 403 |
 | `PUT /api/admin/community/posts/{post_id}/hidden` | `{hidden: bool}` → `{id, hidden}`。隱藏的貼文對所有人（包括圖片）都下架，擁有者在「我的分享」看到 `hidden: true`，也無法自行再上架；不存在 404；其他人 403。狀態改變時記 `community_post_hidden` |
 
-`usage_logs` 新事件：`community_share`（多 `post_id`、`note`、`links`、`images`）、`community_unshare`（多 `post_id`）、
-`community_view`、`community_save`、`community_unsave`、`community_remix`、`community_compose`、
+`usage_logs` 新事件：`community_share`（多 `post_id`、`note`、`links`、`images`＝上牆的張數）、`community_unshare`（多 `post_id`）、
+`community_view`、`community_save`、`community_unsave`（兩者多 `post_id`）、`community_remix`、`community_compose`、
 `community_resource_shared`、`community_resource_unshared`、`community_resource_deleted`、`community_resource_view`、
 `community_resource_save`、`community_resource_unsave`、`community_post_hidden`
 （只記編號、布林值、數量與固定標籤，欄位見 COMMUNITY.md）。
