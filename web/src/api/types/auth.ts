@@ -27,6 +27,8 @@ export interface AppConfig {
   uploads_enabled?: boolean;
   /** 社群（主持人的研究開關，預設關）；關閉時網頁不顯示任何與分享有關的東西 */
   community_enabled: boolean;
+  /** 說明文字、連結、圖片與資源分享（第二個研究開關）；社群關閉時伺服器一定回 false，舊伺服器沒有這個欄位 */
+  community_resources_enabled?: boolean;
 }
 
 export interface LoginResponse {

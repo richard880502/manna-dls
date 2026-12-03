@@ -431,6 +431,301 @@
   }
 }
 
+/* ---------------------------------------------------------------- notes, links and pictures */
+.com-extras {
+  display: grid;
+  gap: var(--space-sm);
+  min-width: 0;
+  padding-top: var(--space-sm);
+  border-top: var(--rule-hair) solid var(--color-rule);
+}
+
+/* Text as typed: line breaks kept, long words and addresses wrap instead of widening the box. */
+.com-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: var(--text-sm-plus);
+  line-height: var(--leading-body);
+}
+
+.com-links {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.com-links li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.com-links a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.com-pics {
+  display: grid;
+  gap: var(--space-xs);
+}
+
+.com-pic-big {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-paper-2);
+  cursor: zoom-out;
+}
+
+.com-pic-big img {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+  margin: 0 auto;
+  object-fit: contain;
+}
+
+.com-pic-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr));
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.com-pic-btn {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-paper-2);
+  cursor: zoom-in;
+}
+
+.com-pic-btn:focus-visible,
+.com-pic-big:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.com-pic-btn img,
+.com-rcover-img,
+.com-thumb-img img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.com-pic-loading,
+.com-pic-missing {
+  display: grid;
+  width: 100%;
+  min-height: 3rem;
+  place-items: center;
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+}
+
+.com-rcover-img {
+  position: absolute;
+  inset: 0;
+}
+
+/* The one short privacy line of both dialogs. */
+.com-privacy {
+  margin: 0;
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-sm);
+  background: var(--color-paper-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+}
+
+/* ---------------------------------------------------------------- editing a post */
+.com-fieldset {
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.com-fieldset legend {
+  padding: 0;
+  font-weight: var(--weight-strong);
+}
+
+.com-fieldset > .field-hint,
+.com-fieldset > p {
+  margin: 0;
+}
+
+.com-fieldset > button {
+  justify-self: start;
+}
+
+.com-link-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) 6rem auto;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.com-thumbs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.com-thumb {
+  display: grid;
+  gap: var(--space-3xs);
+  min-width: 0;
+  font-size: var(--text-xs);
+}
+
+.com-thumb-img {
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--color-paper-2);
+}
+
+.com-thumb.is-uploading .com-thumb-img,
+.com-thumb.is-queued .com-thumb-img {
+  opacity: 0.6;
+}
+
+.com-thumb-state {
+  margin: 0;
+  min-height: 1.2em;
+  color: var(--color-muted);
+}
+
+.com-thumb.is-failed .com-thumb-state {
+  color: var(--color-error);
+}
+
+.com-thumb-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+/* ---------------------------------------------------------------- the resource wall */
+.com-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-sm);
+}
+
+.com-rcard .com-cover {
+  display: block;
+}
+
+.com-excerpt,
+.com-rcard .match-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--color-ink-2);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.com-chips {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.com-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs);
+  min-width: 0;
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+}
+
+.com-chip-text {
+  overflow: hidden;
+  max-width: 10rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.com-rd {
+  display: grid;
+  gap: var(--space-sm);
+  margin-top: var(--space-md);
+}
+
+/* ---------------------------------------------------------------- my resources, the PI's list */
+.com-subhead {
+  margin: var(--space-xl) 0 0;
+  font-size: var(--text-lg);
+}
+
+.com-row-resource .com-row-cover .com-cover {
+  display: block;
+}
+
+.com-hidden {
+  color: var(--color-warn-ink);
+  font-weight: var(--weight-strong);
+}
+
+.admin-subswitch {
+  display: grid;
+  gap: var(--space-xs);
+  margin-top: var(--space-sm);
+}
+
+.admin-post-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: var(--space-xs) 0;
+}
+
+.admin-post-row p {
+  margin: 0;
+}
+
+@media (max-width: 47.5rem) {
+  .com-link-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .com-link-row > label:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .com-hover-acts,
   .com-cover-wrap::after,

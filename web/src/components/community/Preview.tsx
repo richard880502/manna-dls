@@ -6,6 +6,7 @@ import { Dialog } from "../Dialog";
 import { ErrorText, Loading } from "../common";
 import { SheetPreview } from "../prep/SheetPreview";
 import { Counts } from "./Counts";
+import { PostExtras } from "./PostText";
 import { outputLabel } from "./labels";
 
 
@@ -67,6 +68,7 @@ export function PreviewOverlay({
             {kind && <span className="soft-tag">{kind}</span>}
           </p>
           <Counts saves={card.saves} remixes={card.remixes} />
+          {preview && <PostExtras note={preview.note} links={preview.links} images={preview.images} label="作者的說明" />}
           {levels.length > 1 && (
             <div className="com-levels" role="group" aria-label="版本">
               {levels.map((l) => (

@@ -37,6 +37,13 @@ import type {
   CommunityPreview,
   CommunityQuery,
   CommunityShareRequest,
+  AdminCommunityPost,
+  PostImage,
+  ResourceDetail,
+  ResourceMinePage,
+  ResourcePage,
+  ResourceQuery,
+  ResourceRequest,
   CommunityShareState,
   CommunitySettings,
   ClassDetail,
@@ -397,7 +404,15 @@ export const api = {
   memorySuggestionShown: (id: number) => post<OkResponse>(`/me/memories/candidates/${id}/shown`, {}),
   removeMemory: (id: number) => del<OkResponse>(`/me/memories/${id}`),
   communitySettings: () => get<CommunitySettings>("/admin/community-settings"),
-  saveCommunitySettings: (enabled: boolean) => put<CommunitySettings>("/admin/community-settings", { enabled }),
+  saveCommunitySettings: (change: { enabled?: boolean; resources_enabled?: boolean }) =>
+    put<CommunitySettings>("/admin/community-settings", change),
+  /** 主持人的社群貼文清單；`hidden` 不給＝全部。伺服器回陣列或 { items }，兩種都收。 */
+  communityPosts: async (hidden?: boolean) => {
+    const result = await get<AdminCommunityPost[] | { items: AdminCommunityPost[] }>("/admin/community/posts", { hidden });
+    return Array.isArray(result) ? result : result.items;
+  },
+  hideCommunityPost: (postId: number, hidden: boolean) =>
+    put<unknown>(`/admin/community/posts/${postId}/hidden`, { hidden }),
   community: {
     explore: (q: CommunityQuery = {}) => get<CommunityPage>("/community/worksheets", q),
     saved: (q: CommunityQuery = {}) => get<CommunityPage>("/community/saves", q),
@@ -412,6 +427,25 @@ export const api = {
     /** 預覽裡的一張圖（JPEG；帶老師的權杖） */
     picture: (id: number, imageId: number) =>
       downloadBlob(`/community/worksheets/${id}/images/${imageId}`, "picture.jpg"),
+    /** 貼文的一張圖（任何一種貼文；帶老師的權杖） */
+    postImage: (imageId: number) => downloadBlob(`/community/post-images/${imageId}`, "picture.jpg"),
+    deletePostImage: (imageId: number) => del<unknown>(`/community/post-images/${imageId}`),
+    /** 分享學習單時附上的圖片；貼文還沒有時由伺服器先建一則「不公開」的 */
+    addShareImage: (worksheetId: number, file: File) =>
+      request<PostImage>("POST", `/worksheets/${worksheetId}/share/images`, { form: formOf({}, file) }),
+    resources: {
+      explore: (q: ResourceQuery = {}) => get<ResourcePage>("/community/resources", q),
+      saved: (q: ResourceQuery = {}) => get<ResourcePage>("/community/resources/saves", q),
+      mine: (q: { limit?: number; offset?: number } = {}) => get<ResourceMinePage>("/community/resources/mine", q),
+      get: (id: number) => get<ResourceDetail>(`/community/resources/${id}`),
+      create: (body: ResourceRequest) => post<{ id: number }>("/community/resources", body),
+      update: (id: number, body: ResourceRequest) => put<unknown>(`/community/resources/${id}`, body),
+      remove: (id: number) => del<unknown>(`/community/resources/${id}`),
+      save: (id: number) => post<{ id: number; saved: boolean }>(`/community/resources/${id}/save`),
+      unsave: (id: number) => del<{ id: number; saved: boolean }>(`/community/resources/${id}/save`),
+      addImage: (id: number, file: File) =>
+        request<PostImage>("POST", `/community/resources/${id}/images`, { form: formOf({}, file) }),
+    },
   },
   memorySettings: () => get<MemorySettings>("/admin/memory-settings"),
   saveMemorySettings: (enabled: boolean) => put<MemorySettings>("/admin/memory-settings", { enabled }),

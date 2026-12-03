@@ -5,6 +5,7 @@ import { AccountRoles } from "../components/admin/AccountRoles";
 import { AdminOverview } from "../components/admin/AdminOverview";
 import { AiModelSettings } from "../components/admin/AiModelSettings";
 import { CommunitySettings, PlatformSettings } from "../components/admin/AdminSwitchCard";
+import { CommunityPosts } from "../components/admin/CommunityPosts";
 import { CsvImport } from "../components/admin/CsvImport";
 import { InviteForm } from "../components/admin/InviteForm";
 import { MemorySettings } from "../components/admin/MemorySettings";
@@ -32,7 +33,7 @@ function tabFromParam(value: string | null): AdminTab {
 /** 後台管理 (/admin, pi): tabs kept in `?tab=` — 總覽 (no param), accounts, settings, prompts, import. */
 export function AdminPage() {
   useDocumentTitle("後台管理");
-  const { teacher } = useApp();
+  const { teacher, communityResourcesEnabled } = useApp();
   const ids = useId();
   const [params, setParams] = useSearchParams();
   const [modelRevision, setModelRevision] = useState(0);
@@ -76,6 +77,7 @@ export function AdminPage() {
             <AiModelSettings onChanged={() => setModelRevision((value) => value + 1)} />
             <MemorySettings refreshVersion={modelRevision} />
             <CommunitySettings />
+            {communityResourcesEnabled && <CommunityPosts />}
             <PlatformSettings />
           </>
         )}
