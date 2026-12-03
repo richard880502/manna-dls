@@ -42,6 +42,7 @@ pub const STEP_BLOOM: &str = "bloom";
 /// … and one for the judge (and the regeneration of mismatched questions).
 pub const STEP_BLOOM_CHECK: &str = "bloom_check";
 
+pub mod adapt;
 pub mod bloom;
 mod candidates;
 mod jobs;
