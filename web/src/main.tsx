@@ -27,6 +27,11 @@ import "./components/knowledge/knowledge.css";
 import "./components/mywork/mywork.css";
 
 import { App } from "./App";
+import { watchInstallPrompt } from "./pwa/install";
+import { registerServiceWorker } from "./pwa/register";
+
+watchInstallPrompt();
+registerServiceWorker();
 
 // A data router (one splat route, the app keeps its own <Routes>) so pages can hold an
 // in-app navigation while they have unsaved changes (useBlocker).

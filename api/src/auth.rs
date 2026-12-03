@@ -15,7 +15,10 @@ use sqlx::PgPool;
 use crate::error::{ApiJson, AppError, AppResult};
 use crate::AppState;
 
+/// How long a session lasts after it was last renewed.
 pub const SESSION_DAYS: i64 = 30;
+/// A session in use is pushed back to [`SESSION_DAYS`] from now at most this often.
+pub const SESSION_RENEW_AFTER_HOURS: i64 = 24;
 pub const BOOTSTRAP_RESEARCH_ID: &str = "PI-001";
 
 pub fn sha256_hex(data: impl AsRef<[u8]>) -> String {
@@ -179,20 +182,59 @@ impl FromRequestParts<AppState> for AuthTeacher {
     }
 }
 
-/// The teacher a session token belongs to; 401 when it is unknown, revoked or expired.
+#[derive(sqlx::FromRow)]
+struct SessionRow {
+    #[sqlx(flatten)]
+    teacher: Teacher,
+    renewal_due: bool,
+}
+
+/// The teacher a session token belongs to; 401 when it is unknown, revoked or expired. Using a
+/// session renews it ([`renew_session`]).
 pub async fn authenticate(db: &PgPool, token: &str) -> AppResult<AuthTeacher> {
-    let teacher: Option<Teacher> = sqlx::query_as(
-        "SELECT t.id, t.research_id, t.school_track, t.role
+    let token_hash = sha256_hex(token);
+    let session: Option<SessionRow> = sqlx::query_as(
+        "SELECT t.id, t.research_id, t.school_track, t.role,
+                s.expires_at < now() + make_interval(days => $2) - make_interval(hours => $3)
+                    AS renewal_due
            FROM sessions s JOIN teachers t ON t.id = s.teacher_id
           WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()
             AND t.deleted_at IS NULL",
     )
-    .bind(sha256_hex(token))
+    .bind(&token_hash)
+    .bind(SESSION_DAYS as i32)
+    .bind(SESSION_RENEW_AFTER_HOURS as i32)
     .fetch_optional(db)
     .await?;
-    teacher
-        .map(AuthTeacher)
-        .ok_or_else(|| AppError::Unauthorized("登入已失效，請重新登入。".into()))
+    let session =
+        session.ok_or_else(|| AppError::Unauthorized("登入已失效，請重新登入。".into()))?;
+    if session.renewal_due {
+        // The request is already allowed: a failed renewal only means the next one tries again.
+        if let Err(error) = renew_session(db, &token_hash).await {
+            tracing::warn!(%error, "session renewal failed");
+        }
+    }
+    Ok(AuthTeacher(session.teacher))
+}
+
+/// Sliding expiry, so a teacher who keeps using the app (the installed one above all) stays
+/// signed in. Never revives an expired or logged-out session, and stops once every invite code
+/// of the account is revoked: such a session then ends at the date it already has.
+async fn renew_session(db: &PgPool, token_hash: &str) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE sessions s SET expires_at = now() + make_interval(days => $2)
+          WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()
+            AND s.expires_at < now() + make_interval(days => $2) - make_interval(hours => $3)
+            AND EXISTS (SELECT 1 FROM teachers t
+                          JOIN invite_codes i ON i.research_id = t.research_id
+                         WHERE t.id = s.teacher_id AND i.revoked_at IS NULL)",
+    )
+    .bind(token_hash)
+    .bind(SESSION_DAYS as i32)
+    .bind(SESSION_RENEW_AFTER_HOURS as i32)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 /// Looks up a teacher by id for requests authenticated another way (a signed file link).

@@ -50,9 +50,11 @@ pub mod worksheet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use axum::extract::Request;
 use axum::handler::HandlerWithoutStateExt;
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
-use axum::http::{StatusCode, Uri};
+use axum::http::{HeaderValue, StatusCode, Uri};
+use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
@@ -180,7 +182,24 @@ pub fn build_app(state: AppState) -> Router {
         )
         .route("/dashboard.html", get(|| async { StatusCode::NOT_FOUND }))
         .fallback_service(files)
+        .layer(axum::middleware::from_fn(revalidate_app_files))
         .layer(TraceLayer::new_for_http())
+}
+
+/// The files with a fixed name that update the installed app (docs/API.md「安裝成 app 與離線」).
+const APP_FILES: [&str; 4] = ["/", "/index.html", "/sw.js", "/manifest.webmanifest"];
+
+/// `Cache-Control: no-cache` on [`APP_FILES`], so no browser or proxy keeps an old copy past a
+/// deploy without asking. `/assets/*` names carry a content hash and are left alone.
+async fn revalidate_app_files(request: Request, next: Next) -> Response {
+    let app_file = APP_FILES.contains(&request.uri().path());
+    let mut response = next.run(request).await;
+    if app_file {
+        response
+            .headers_mut()
+            .insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    }
+    response
 }
 
 /// True for paths that name a file (anything under `/assets/`, or a last segment with an

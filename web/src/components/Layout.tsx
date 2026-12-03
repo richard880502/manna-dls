@@ -6,15 +6,19 @@ import { createPortal } from "react-dom";
 import { Link, Outlet, useLocation, useOutletContext } from "react-router";
 import { useApp } from "../context/AppContext";
 import { loadSidebarPreference, saveSidebarCollapsed } from "../lib/storage";
+import { usePendingUploads } from "../lib/usePendingUploads";
 import { DemoBanner, Loading } from "./common";
 import { Icon } from "./Icon";
+import { ResumeRun } from "./record/ResumeRun";
 import { Sidebar } from "./shell/Sidebar";
 
 const SIDEBAR_ID = "shell-sidebar";
 
+const RUN_CONSOLE_PATH = /^\/runs\/\d+\/?$/;
+
 /** Working pages with two columns get the wider frame; the in-class console a narrower one. */
 function frameClass(pathname: string): string {
-  if (/^\/runs\/\d+\/?$/.test(pathname)) return " is-console";
+  if (RUN_CONSOLE_PATH.test(pathname)) return " is-console";
   if (/^\/(lessons\/\d+|units\/\d+\/core|runs\/\d+\/review|admin|draft-reviews(?:\/|$)|worksheets\/\d+)/.test(pathname)) return " is-wide";
   if (pathname === "/preferences") return " is-narrow";
   // 我的作品 (cards or a list): the one page whose cards need a wider frame than the list pages.
@@ -115,6 +119,7 @@ export function Layout() {
   const sideRef = useRef<HTMLDivElement>(null);
 
   useScrollOnNavigate(pathname, hash);
+  usePendingUploads(pathname);
 
   // The open drawer: Escape or a tap outside closes it. It does not hold focus in.
   useEffect(() => {
@@ -196,7 +201,9 @@ export function Layout() {
           </header>
 
           <main id="main-content" tabIndex={-1} className={`workspace${frameClass(pathname)}`}>
-            {preferencesStatus === "loading" ? (
+            <ResumeRun />
+            {/* The class console needs no preferences, and a weak network must not hold it back. */}
+            {preferencesStatus === "loading" && !RUN_CONSOLE_PATH.test(pathname) ? (
               <Loading label="正在載入你的備課偏好…" />
             ) : (
               <Outlet context={{ topSlot, recentSessions } satisfies ShellContext} />

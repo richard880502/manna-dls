@@ -860,6 +860,13 @@
   }
 }
 
+/* A tablet held in the hand: the two marks take more of the screen. */
+@media (min-width: 47.5625rem) and (pointer: coarse) {
+  .is-console .tap-button {
+    min-height: clamp(12.5rem, 36vh, 22rem);
+  }
+}
+
 /* The top bar already says 「已同步」; the chip only appears when there is something to say. */
 .is-console .sync-status.sync-ok {
   display: none;

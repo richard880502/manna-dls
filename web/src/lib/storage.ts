@@ -1,3 +1,5 @@
+import type { Teacher } from "../api/types";
+
 type Scope = "local" | "session";
 
 export const TOKEN_STORAGE_KEY = "manna_dls_token";
@@ -10,6 +12,10 @@ export const PANE_WIDTH_KEY = "manna_dls_material_pane_width";
 export const MY_WORK_VIEW_KEY = "manna.mywork.view";
 export const FIRST_CLASS_SKIPPED_KEY = "manna.firstClassSkipped";
 export const REMOTE_KEY = "manna_dls_remote";
+/** Who is signed in on this device, and the lessons in progress as it last saw them (offline reopening). */
+export const TEACHER_STORAGE_KEY = "manna_dls_teacher";
+export const RUN_SNAPSHOT_PREFIX = "manna_dls_run:";
+export const INSTALL_HINT_KEY = "manna.installHintDismissed";
 export const QUEUE_PREFIX = "manna_dls_record_queue:";
 export const DRAFT_PREFIX = "manna:home-draft:";
 export const ORIGIN_PREFIX = "manna:prep-origin:";
@@ -40,18 +46,23 @@ export function writeStored(key: string, value: string | null, scope: Scope = "l
   }
 }
 
-/** Removes every entry whose key starts with `prefix`, except `keep`. */
-export function removeStoredWithPrefix(prefix: string, keep?: string): void {
+/** The keys starting with `prefix`; none while storage is blocked. */
+export function storedKeys(prefix: string): string[] {
   try {
-    const stale: string[] = [];
+    const keys: string[] = [];
     for (let i = 0; i < window.localStorage.length; i++) {
       const key = window.localStorage.key(i);
-      if (key?.startsWith(prefix) && key !== keep) stale.push(key);
+      if (key?.startsWith(prefix)) keys.push(key);
     }
-    stale.forEach((key) => window.localStorage.removeItem(key));
+    return keys;
   } catch {
-    // Blocked storage: nothing was kept, so there is nothing to remove.
+    return [];
   }
+}
+
+/** Removes every entry whose key starts with `prefix`, except `keep`. */
+export function removeStoredWithPrefix(prefix: string, keep?: string): void {
+  for (const key of storedKeys(prefix)) if (key !== keep) writeStored(key, null);
 }
 
 export function readJson(key: string, scope: Scope = "local", fallback: unknown = null): unknown {
@@ -89,11 +100,33 @@ export function loadToken(): string | null {
 export function saveToken(token: string): void {
   memoryToken = token;
   writeStored(TOKEN_STORAGE_KEY, token);
+  forgetAccountCopies();
 }
 
 export function clearToken(): void {
   memoryToken = null;
   writeStored(TOKEN_STORAGE_KEY, null);
+  forgetAccountCopies();
+}
+
+/**
+ * Drops the copies kept for offline use when the account on this device changes. Bookmarks still
+ * waiting to be uploaded stay: they are never thrown away, and the server checks whose they are.
+ */
+function forgetAccountCopies(): void {
+  writeStored(TEACHER_STORAGE_KEY, null);
+  removeStoredWithPrefix(RUN_SNAPSHOT_PREFIX);
+}
+
+export function loadTeacher(): Teacher | null {
+  const value = readJson(TEACHER_STORAGE_KEY) as Partial<Teacher> | null;
+  return value && typeof value.id === "number" && typeof value.role === "string" && Array.isArray(value.capabilities)
+    ? (value as Teacher)
+    : null;
+}
+
+export function saveTeacher(teacher: Teacher): void {
+  writeJson(TEACHER_STORAGE_KEY, teacher);
 }
 
 /** The current class belongs to the tab, so two tabs can work with different classes. */
