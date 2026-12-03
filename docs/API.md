@@ -4110,7 +4110,7 @@ interface WsTemplateDetail { /* …既有欄位… */
 | `worksheet_material_selection` | `PUT /api/worksheets/:id/material-selection` | `worksheet_id`、`material_id`、`total`、`selected`、`all` |
 | `objectives_drafted` | （既有）多一欄 `selected`：是否只讀選的段落 | |
 
-## 社群（Migration `0052_community.sql`、`0071_community_posts.sql`）
+## 社群（Migration `0052_community.sql`、`0072_community_posts.sql`）
 
 設計、隱私與研究紀錄見 [COMMUNITY.md](COMMUNITY.md)。全部需要登入。主持人的研究開關 `community_enabled` 預設關閉：
 關閉時下列教師端點（包括分享與取消分享）一律回 **503**「社群功能目前沒有開放。」，什麼都不讀不寫。

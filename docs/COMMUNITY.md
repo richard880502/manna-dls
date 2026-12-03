@@ -195,39 +195,39 @@ PI 可以列出牆上和被隱藏的貼文（學習單與資源，看得到擁�
 
 ## 資料表
 
-- `community_posts`（`0071_community_posts.sql`）：`teacher_id`、`kind`、`worksheet_id`（唯一，只有學習單貼文）、`title`、`body`、
+- `community_posts`（`0072_community_posts.sql`）：`teacher_id`、`kind`、`worksheet_id`（唯一，只有學習單貼文）、`title`、`body`、
   `share_name`、`allow_remix`、`shared_at`、`hidden_at`、`hidden_by`、`created_at`、`updated_at`。
 - `community_post_links`：`post_id`（刪貼文時跟著刪）、`position`、`url`、`label`、`kind`（`video`／`article`／`other`）。
 - `community_post_images`：`post_id`、`position`、`storage_key`、`content_type`、`bytes`、`width`、`height`、`sha256`、
   `published`（預設 false：上傳後、儲存前；見「圖片」）、`created_at`（清掃用）。
 - `community_saves(teacher_id, post_id)`：收藏。
 - `worksheets.remixed_from`（`0052`）：副本指回原件，仍在使用。
-- `worksheet_compose_sources`（`0072_worksheet_compose.sql`）：`worksheet_id`、`source_id`、`blocks`、`position`
-  （來源 `ON DELETE CASCADE`）；`worksheets.entry` 多 `community_compose`。0072 只碰這兩樣，不讀已退役的欄位，
-  在 0071 的搬移之後執行。
+- `worksheet_compose_sources`（`0073_worksheet_compose.sql`）：`worksheet_id`、`source_id`、`blocks`、`position`
+  （來源 `ON DELETE CASCADE`）；`worksheets.entry` 多 `community_compose`。0073 只碰這兩樣，不讀已退役的欄位，
+  在 0072 的搬移之後執行。
 - **已退役、不再讀寫**：`worksheets.shared_at`、`share_name`、`share_allow_remix`（與它們的限制和索引）和資料表 `worksheet_saves`。
-  `0071` 把現有資料搬進貼文（每份分享中的學習單一筆；沒分享但有人收藏的學習單一筆已取消分享的貼文；收藏搬到 `community_saves`），
+  `0072` 把現有資料搬進貼文（每份分享中的學習單一筆；沒分享但有人收藏的學習單一筆已取消分享的貼文；收藏搬到 `community_saves`），
   但**沒有**刪除舊欄位和舊表：部署時舊版本的容器還會服務一小段時間。之後的 migration 才會刪掉它們。
 
 ## 部署與回復
 
-`0071` 是**單向**的。它之後分享狀態只在 `community_posts`；更早的版本只讀已退役的 `worksheets.shared_at` 等欄位和
-`worksheet_saves`，完全不看貼文。所以**不能退回 0071 之前的版本**：退回去，主持人隱藏的貼文和老師之後取消分享的學習單
+`0072` 是**單向**的。它之後分享狀態只在 `community_posts`；更早的版本只讀已退役的 `worksheets.shared_at` 等欄位和
+`worksheet_saves`，完全不看貼文。所以**不能退回 0072 之前的版本**：退回去，主持人隱藏的貼文和老師之後取消分享的學習單
 （舊欄位還記著「分享中」）會重新出現在牆上，之後新分享的、說明、資源、圖片與收藏則全部看不到。出問題時往前修（roll forward）。
 
-部署空窗：新容器跑完 `0071` 到舊容器停掉之間，舊版本寫的分享、取消分享、收藏還是寫進舊欄位與舊表，新版本看不到
+部署空窗：新容器跑完 `0072` 到舊容器停掉之間，舊版本寫的分享、取消分享、收藏還是寫進舊欄位與舊表，新版本看不到
 （最要緊的是**取消分享**：老師以為撤回了，貼文其實還在牆上）。部署後用這個唯讀查詢找出這段時間舊版本寫的事件：
 新版本的這四種事件一定帶 `post_id`，舊版本的沒有。
 
 ```sql
--- 0071 之後、沒有 post_id 的分享／取消分享／收藏事件＝部署空窗裡舊版本寫的（唯讀）
+-- 0072 之後、沒有 post_id 的分享／取消分享／收藏事件＝部署空窗裡舊版本寫的（唯讀）
 SELECT u.id, u.created_at, u.event, u.teacher_id, u.worksheet_id,
        p.id AS post_id, (p.shared_at IS NOT NULL) AS post_shared_now
   FROM usage_logs u
   LEFT JOIN community_posts p ON p.worksheet_id = u.worksheet_id
  WHERE u.event IN ('community_share', 'community_unshare', 'community_save', 'community_unsave')
    AND NOT (u.payload ? 'post_id')
-   AND u.created_at >= (SELECT installed_on FROM _sqlx_migrations WHERE version = 71)
+   AND u.created_at >= (SELECT installed_on FROM _sqlx_migrations WHERE version = 72)
  ORDER BY u.created_at;
 ```
 

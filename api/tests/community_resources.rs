@@ -1549,7 +1549,7 @@ async fn the_migration_moves_share_state_into_posts_and_keeps_the_old_columns() 
         2
     );
 
-    // The migrations after the backfill (0072 組合學習單) ran over the same rows.
+    // The migrations after the backfill (0073 組合學習單) ran over the same rows.
     assert_eq!(
         count(&app, "SELECT COUNT(*) FROM worksheet_compose_sources").await,
         0
