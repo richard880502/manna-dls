@@ -476,7 +476,14 @@ async fn the_owner_reads_the_share_of_one_worksheet_and_her_list_says_which_are_
     let (_, list) = app.get("/api/worksheets", Some(&owner)).await;
     assert_eq!(listed(&list), false);
 
-    share(&app, &owner, ws, "code", false).await;
+    let (s, shared) = app
+        .put(
+            &path,
+            Some(&owner),
+            json!({"shared": true, "name": "code", "allow_remix": false}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{shared}");
     let (_, item) = app.get(&path, Some(&owner)).await;
     assert_eq!(
         (&item["shared"], &item["name"], &item["allow_remix"]),
@@ -488,6 +495,25 @@ async fn the_owner_reads_the_share_of_one_worksheet_and_her_list_says_which_are_
         .get(&format!("/api/worksheets/{ws}"), Some(&owner))
         .await;
     assert_eq!(state["shared"], true);
+
+    // Hidden by the PI: still shared for her, and the dialog is told.
+    let pi = app.pi_token().await;
+    let post = shared["post_id"].as_i64().unwrap();
+    let (s, v) = app
+        .put(
+            &format!("/api/admin/community/posts/{post}/hidden"),
+            Some(&pi),
+            json!({"hidden": true}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (_, item) = app.get(&path, Some(&owner)).await;
+    assert_eq!(
+        (&item["shared"], &item["hidden"]),
+        (&json!(true), &json!(true))
+    );
+    let (_, list) = app.get("/api/worksheets", Some(&owner)).await;
+    assert_eq!(listed(&list), true);
 
     // Somebody else's worksheet and one without content are a 404, like sharing them.
     let (s, _) = app.get(&path, Some(&other)).await;

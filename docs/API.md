@@ -1169,7 +1169,7 @@ interface WsJob {
 interface WorksheetSummary {
   id: number; title: string; filename: string;
   lesson: { id: number; title: string; unit_id: number; unit_title: string } | null;
-  class_id: number | null; generated: boolean; levels: WsLevel[];
+  class_id: number | null; generated: boolean; shared: boolean; levels: WsLevel[];
   version_no: number; created_at: string; updated_at: string;
 }
 interface WorksheetState extends WorksheetSummary {

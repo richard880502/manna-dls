@@ -167,6 +167,30 @@ describe("我的作品: 分享", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("opens the dialog for the last 分享 pressed, even when an earlier answer comes later", async () => {
+    signIn();
+    let answerFirst: (value: CommunityMine) => void = () => undefined;
+    mockApi(
+      routes(worksheets(), {
+        "GET /api/worksheets/21/share": () => new Promise<CommunityMine>((resolve) => (answerFirst = resolve)),
+        "GET /api/worksheets/22/share": mine({ id: 22, title: "屬於備課 7 的學習單" }),
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/prep");
+    await screen.findByRole("list", { name: "我的作品" });
+    const first = card("獨立的學習單").getByRole("button", { name: "分享 獨立的學習單" });
+    await user.click(first);
+    expect(first).toHaveAttribute("aria-disabled", "true");
+    await user.click(card("The Umbrella Stand").getByRole("button", { name: "分享 屬於備課 7 的學習單" }));
+    const dialog = await screen.findByRole("dialog", { name: "分享這份學習單" });
+    expect(within(dialog).getByText("屬於備課 7 的學習單")).toBeInTheDocument();
+    answerFirst(mine());
+    await waitFor(() => expect(first).not.toHaveAttribute("aria-disabled"));
+    expect(within(screen.getByRole("dialog")).getByText("屬於備課 7 的學習單")).toBeInTheDocument();
+    expect(within(screen.getByRole("dialog")).queryByText("獨立的學習單")).toBeNull();
+  });
+
   it("has no 分享 while the community is off", async () => {
     signIn();
     const api = mockApi(routes(worksheets({ shared: true }), {}, false));

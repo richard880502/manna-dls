@@ -205,6 +205,8 @@ export function PrepListPage() {
   /** The item whose 分享 is reading the worksheet's share, and the item whose reading failed. */
   const [opening, setOpening] = useState<string | null>(null);
   const [shareError, setShareError] = useState<{ key: string; message: string } | null>(null);
+  /** Bumped by every 分享: only the latest click's answer opens the dialog. */
+  const shareRequest = useRef(0);
   /** After a delete the card (and the focused button) is gone: focus goes to the list. */
   const listRef = useRef<HTMLUListElement>(null);
 
@@ -282,14 +284,18 @@ export function PrepListPage() {
   }
 
   async function openShare(key: string, worksheetId: number) {
+    if (opening === key) return;
+    const request = ++shareRequest.current;
     setShareError(null);
     setOpening(key);
     try {
-      setSharing(await api.community.shareState(worksheetId));
+      const item = await api.community.shareState(worksheetId);
+      // A later click on another item wins: an earlier answer must not swap the dialog's worksheet.
+      if (request === shareRequest.current) setSharing(item);
     } catch (err) {
-      setShareError({ key, message: errorMessage(err) });
+      if (request === shareRequest.current) setShareError({ key, message: errorMessage(err) });
     } finally {
-      setOpening(null);
+      if (request === shareRequest.current) setOpening(null);
     }
   }
 
@@ -310,7 +316,8 @@ export function PrepListPage() {
           type="button"
           className="text-link is-plain"
           aria-label={w.shared ? `已分享 ${name}：分享設定` : `分享 ${name}`}
-          disabled={opening === item.key}
+          // aria-disabled, not disabled: the button keeps focus, so closing the dialog returns to it.
+          aria-disabled={opening === item.key || undefined}
           onClick={() => void openShare(item.key, w.id)}
         >
           {w.shared ? "已分享" : "分享"}
@@ -448,6 +455,7 @@ export function PrepListPage() {
       )}
       {sharing && (
         <ShareDialog
+          key={sharing.id}
           item={sharing}
           onClose={() => setSharing(null)}
           onShared={shareChanged}
