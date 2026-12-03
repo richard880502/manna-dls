@@ -89,7 +89,15 @@ export function PreviewOverlay({
               ))}
             </div>
           )}
-          {preview && !review && <BlockPicker card={card} preview={preview} />}
+          {preview && !review && (card.allow_remix || card.is_mine) && (
+            <BlockPicker
+              worksheetId={card.id}
+              title={card.title}
+              ownerName={card.is_mine ? `${card.owner_name}（你）` : card.owner_name}
+              levels={card.levels}
+              blocks={preview.blocks}
+            />
+          )}
           {review ? null : card.is_mine ? (
             <p className="field-hint">這是你分享的學習單，其他老師看到的就是這個樣子。</p>
           ) : (

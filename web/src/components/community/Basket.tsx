@@ -3,7 +3,8 @@ import { useNavigate } from "react-router";
 import { api, errorMessage } from "../../api/client";
 import type { CommunityComposeRequest } from "../../api/types";
 import { Dialog, useDialogGuard } from "../Dialog";
-import { ErrorText } from "../common";
+import { ErrorText, Loading } from "../common";
+import { MaterialPicker, titleOf, useMaterialLibrary } from "../material/MaterialLibrary";
 import { useBasket, type BasketBlock } from "./useBasket";
 
 export const DEFAULT_COMPOSE_TITLE = "組合學習單";
@@ -18,6 +19,12 @@ export function partsOf(blocks: BasketBlock[]): CommunityComposeRequest["parts"]
   }
   return parts;
 }
+
+/** What happens to the picked blocks' content: as they are, or adapted to a new text. */
+export type ComposeHow =
+  | { mode: "as_is" }
+  | { mode: "adapt"; materialId: number }
+  | { mode: "adapt"; title: string; text: string };
 
 /** Makes the worksheet; on success the basket is emptied and the teacher goes to it. */
 function useCompose() {
@@ -39,12 +46,17 @@ function useCompose() {
   }, [worksheetIds]);
 
   const run = useCallback(
-    async (title: string) => {
+    async (title: string, how: ComposeHow = { mode: "as_is" }) => {
       setBusy(true);
       setError(null);
       try {
         const body: CommunityComposeRequest = { parts: partsOf(basket.blocks) };
         if (title.trim()) body.title = title.trim();
+        if (how.mode === "adapt") {
+          body.mode = "adapt";
+          if ("materialId" in how) body.material_id = how.materialId;
+          else body.material = how.title.trim() ? { title: how.title.trim(), text: how.text } : { text: how.text };
+        }
         const { worksheet_id } = await api.community.compose(body);
         basket.clear();
         void navigate(`/worksheets/${worksheet_id}`);
@@ -106,7 +118,21 @@ function BasketDialog({ compose, onClose }: { compose: ReturnType<typeof useComp
   const ids = useId();
   const basket = useBasket();
   const [title, setTitle] = useState("");
+  const [adapt, setAdapt] = useState(false);
+  const [way, setWay] = useState<"library" | "paste">("library");
+  const [chosen, setChosen] = useState<{ id: number; title: string } | null>(null);
+  const [pastedTitle, setPastedTitle] = useState("");
+  const [pasted, setPasted] = useState("");
   const { check } = compose;
+  const how: ComposeHow | null = !adapt
+    ? { mode: "as_is" }
+    : way === "library"
+      ? chosen
+        ? { mode: "adapt", materialId: chosen.id }
+        : null
+      : pasted.trim()
+        ? { mode: "adapt", title: pastedTitle, text: pasted }
+        : null;
   useEffect(() => {
     void check();
   }, [check]);
@@ -188,6 +214,47 @@ function BasketDialog({ compose, onClose }: { compose: ReturnType<typeof useComp
             })}
           </ol>
         )}
+        <fieldset className="com-adapt" disabled={compose.busy}>
+          <legend>內容要怎麼處理？</legend>
+          <label className="check-row">
+            <input type="radio" name={`${ids}-how`} checked={!adapt} onChange={() => setAdapt(false)} />
+            照原樣搬過來
+          </label>
+          <label className="check-row">
+            <input type="radio" name={`${ids}-how`} checked={adapt} onChange={() => setAdapt(true)} />
+            請 Manna 配合新課文調整
+          </label>
+          {adapt && (
+            <>
+              <p className="field-hint">
+                合成之後，Manna 會一區一區把這幾個大題改成配合你選的課文，並自己套用，你不用一個一個按採用。沒有調整成功的區塊會維持原本的內容；合成當下的版本會留在版本紀錄，想先看看調整前的樣子可以到那裡找。
+              </p>
+              <div className="com-levels" role="group" aria-label="課文從哪裡來">
+                <button type="button" className="chip is-small lib-filter" aria-pressed={way === "library"} onClick={() => setWay("library")}>
+                  從教材庫選
+                </button>
+                <button type="button" className="chip is-small lib-filter" aria-pressed={way === "paste"} onClick={() => setWay("paste")}>
+                  貼上課文
+                </button>
+              </div>
+              {way === "library" ? (
+                <AdaptLibrary chosen={chosen} onPick={setChosen} />
+              ) : (
+                <>
+                  <label className="field-label" htmlFor={`${ids}-ptitle`}>
+                    課文標題（可以不填）
+                  </label>
+                  <input id={`${ids}-ptitle`} value={pastedTitle} onChange={(e) => setPastedTitle(e.target.value)} />
+                  <label className="field-label" htmlFor={`${ids}-ptext`}>
+                    課文
+                  </label>
+                  <textarea id={`${ids}-ptext`} rows={6} value={pasted} onChange={(e) => setPasted(e.target.value)} />
+                  <p className="field-hint">貼上的課文會放進你的教材庫。</p>
+                </>
+              )}
+            </>
+          )}
+        </fieldset>
         <label className="field-label" htmlFor={`${ids}-title`}>
           標題
         </label>
@@ -203,10 +270,10 @@ function BasketDialog({ compose, onClose }: { compose: ReturnType<typeof useComp
           <button
             type="button"
             className="primary-button"
-            disabled={compose.busy || basket.blocks.length === 0}
-            onClick={() => void compose.run(title)}
+            disabled={compose.busy || basket.blocks.length === 0 || how === null}
+            onClick={() => how && void compose.run(title, how)}
           >
-            {compose.busy ? "合成中…" : "合成"}
+            {compose.busy ? "合成中…" : adapt ? "合成並調整" : "合成"}
           </button>
           <button type="button" className="text-link is-plain" disabled={compose.busy} onClick={onClose}>
             關閉
@@ -214,5 +281,38 @@ function BasketDialog({ compose, onClose }: { compose: ReturnType<typeof useComp
         </div>
       </div>
     </Dialog>
+  );
+}
+
+/** 從教材庫選: the teacher's library, one 選用 each; the chosen one is named. */
+function AdaptLibrary({
+  chosen,
+  onPick,
+}: {
+  chosen: { id: number; title: string } | null;
+  onPick: (material: { id: number; title: string }) => void;
+}) {
+  const { library, error, reload } = useMaterialLibrary();
+  if (error) {
+    return (
+      <div>
+        <ErrorText message={error} />
+        <button type="button" className="text-link is-plain" onClick={reload}>
+          再試一次
+        </button>
+      </div>
+    );
+  }
+  if (!library) return <Loading />;
+  return (
+    <>
+      {chosen ? <p className="field-hint">已選：「{chosen.title}」</p> : <p className="field-hint">請先選一篇課文。</p>}
+      <MaterialPicker
+        library={library}
+        currentId={chosen?.id ?? null}
+        busy={false}
+        onPick={(m) => onPick({ id: m.id, title: titleOf(m) })}
+      />
+    </>
   );
 }

@@ -1,36 +1,45 @@
 import { useId } from "react";
-import type { CommunityMeta, CommunityPreview } from "../../api/types";
+import type { CommunityPreviewBlock, WsLevel } from "../../api/types";
 import { MAX_BASKET_BLOCKS, useBasket, type BasketBlock } from "./useBasket";
 
+/** The worksheet the blocks are of, as the basket shows it. */
+export interface PickSource {
+  worksheetId: number;
+  title: string;
+  ownerName: string;
+  levels: WsLevel[];
+  blocks: CommunityPreviewBlock[];
+}
+
 /**
- * 「挑大題」 in the preview's side column: the blocks the shown version prints, each with a
- * checkbox that puts it in (or takes it out of) the 組合籃. Only for a worksheet the teacher may
- * take blocks from (open to remixing, or her own).
+ * 「挑大題」: the blocks of one worksheet (the preview's shown version, or the student sheet of
+ * the teacher's own), each with a checkbox that puts it in (or takes it out of) the 組合籃. The
+ * caller decides whether the worksheet may be taken from at all.
  */
-export function BlockPicker({ card, preview }: { card: CommunityMeta; preview: CommunityPreview }) {
+export function BlockPicker({ worksheetId, title, ownerName, levels, blocks }: PickSource) {
   const ids = useId();
   const basket = useBasket();
-  if ((!card.allow_remix && !card.is_mine) || preview.blocks.length === 0) return null;
+  if (blocks.length === 0) return null;
 
-  const entry = (b: CommunityPreview["blocks"][number]): BasketBlock => ({
-    worksheet_id: card.id,
+  const entry = (b: CommunityPreviewBlock): BasketBlock => ({
+    worksheet_id: worksheetId,
     block_id: b.id,
     label: b.label,
     title: b.title,
-    worksheet_title: card.title,
-    owner_name: card.is_mine ? `${card.owner_name}（你）` : card.owner_name,
-    levels: card.levels,
+    worksheet_title: title,
+    owner_name: ownerName,
+    levels,
   });
-  const picked = preview.blocks.filter((b) => basket.has(card.id, b.id));
-  const all = picked.length === preview.blocks.length;
+  const picked = blocks.filter((b) => basket.has(worksheetId, b.id));
+  const all = picked.length === blocks.length;
   const full = basket.blocks.length >= MAX_BASKET_BLOCKS;
   const toggleAll = () =>
     all
       ? basket.remove(
-          card.id,
-          preview.blocks.map((b) => b.id),
+          worksheetId,
+          blocks.map((b) => b.id),
         )
-      : basket.add(preview.blocks.slice(0, Math.max(0, MAX_BASKET_BLOCKS - basket.blocks.length + picked.length)).map(entry));
+      : basket.add(blocks.slice(0, Math.max(0, MAX_BASKET_BLOCKS - basket.blocks.length + picked.length)).map(entry));
 
   return (
     <fieldset className="com-pick" aria-describedby={`${ids}-hint`}>
@@ -39,15 +48,15 @@ export function BlockPicker({ card, preview }: { card: CommunityMeta; preview: C
         <input type="checkbox" checked={all} onChange={toggleAll} />
         全選
       </label>
-      {preview.blocks.map((b) => {
-        const on = basket.has(card.id, b.id);
+      {blocks.map((b) => {
+        const on = basket.has(worksheetId, b.id);
         return (
           <label key={b.id} className="check-row">
             <input
               type="checkbox"
               checked={on}
               disabled={!on && full}
-              onChange={() => (on ? basket.remove(card.id, [b.id]) : basket.add([entry(b)]))}
+              onChange={() => (on ? basket.remove(worksheetId, [b.id]) : basket.add([entry(b)]))}
             />
             {b.label ? `${b.label}　` : ""}
             {b.title.trim() || "（沒有標題）"}

@@ -826,3 +826,22 @@
   display: flex;
   gap: var(--space-xs);
 }
+
+/* 「來源」 line under a block's heading in a composed worksheet. */
+.ws-block-source {
+  margin: 0 0 var(--space-xs);
+}
+
+.com-adapt {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: var(--space-sm);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+}
+
+.com-adapt legend {
+  padding: 0 var(--space-xs);
+  font-weight: 600;
+}

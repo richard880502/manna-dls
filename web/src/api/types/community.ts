@@ -273,6 +273,19 @@ export interface AdminCommunityPostPage {
 export interface CommunityComposeRequest {
   title?: string;
   parts: { worksheet_id: number; block_ids: string[] }[];
+  /** 預設 as_is（照原樣搬過來）；adapt 要同時給 material_id 或 material */
+  mode?: "as_is" | "adapt";
+  /** adapt：教材庫裡的一篇（只用其中某幾段時再給 paragraph_ids） */
+  material_id?: number;
+  paragraph_ids?: string[];
+  /** adapt：貼上的課文（會放進教材庫） */
+  material?: { title?: string; text: string };
+}
+
+/** 合成的回應：adapting 為 true 時 Manna 接著一區一區配合新課文調整 */
+export interface CommunityComposeResult {
+  worksheet_id: number;
+  adapting: boolean;
 }
 
 export interface CommunityAvailability {

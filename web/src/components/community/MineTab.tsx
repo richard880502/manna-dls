@@ -9,6 +9,7 @@ import { Counts } from "./Counts";
 import { Cover } from "./Cover";
 import { ANONYMOUS_NAME, SHARE_NAME_LABEL, outputLabel } from "./labels";
 import { MyResources } from "./MyResources";
+import { OwnPicker } from "./OwnPicker";
 import { ShareDialog } from "./ShareDialog";
 
 /** 我的分享: every worksheet of the teacher's with a plain 不公開／已分享 switch. */
@@ -18,6 +19,7 @@ export function MineTab() {
   const [total, setTotal] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<CommunityMine | null>(null);
+  const [picking, setPicking] = useState<CommunityMine | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
 
@@ -144,6 +146,16 @@ export function MineTab() {
                       分享設定
                     </button>
                   )}
+                  {item.cover && (
+                    <button
+                      type="button"
+                      className="text-link is-plain"
+                      aria-label={`挑大題：${item.title || "未命名的學習單"}`}
+                      onClick={() => setPicking(item)}
+                    >
+                      挑大題
+                    </button>
+                  )}
                 </div>
               </li>
             );
@@ -158,6 +170,7 @@ export function MineTab() {
         </p>
       )}
       {communityResourcesEnabled && <MyResources />}
+      {picking && <OwnPicker item={picking} onClose={() => setPicking(null)} />}
       {dialog && (
         <ShareDialog
           item={dialog}
