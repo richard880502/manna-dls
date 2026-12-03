@@ -153,6 +153,8 @@ pub struct Summary {
     /// The 備課對話 that made this worksheet (「回到備課對話」); cleared when it is deleted.
     pub prep_session_id: Option<i64>,
     pub generated: bool,
+    /// On the community wall (我的作品 says 已分享); still true while the PI hides it.
+    pub shared: bool,
     pub levels: Vec<Level>,
     pub version_no: i32,
     pub created_at: DateTime<Utc>,
@@ -172,6 +174,7 @@ struct SummaryRow {
     class_id: Option<i64>,
     prep_session_id: Option<i64>,
     generated: bool,
+    shared: bool,
     levels: Option<serde_json::Value>,
     version_no: i32,
     created_at: DateTime<Utc>,
@@ -198,6 +201,7 @@ impl From<SummaryRow> for Summary {
             class_id: r.class_id,
             prep_session_id: r.prep_session_id,
             generated: r.generated,
+            shared: r.shared,
             levels: r
                 .levels
                 .and_then(|v| serde_json::from_value(v).ok())
@@ -211,9 +215,10 @@ impl From<SummaryRow> for Summary {
 
 const SUMMARY_SELECT: &str = "SELECT w.id, w.title, w.entry, w.filename, l.id AS lesson_id,
         l.title AS lesson_title, l.unit_id, u.title AS unit_title, w.class_id, w.prep_session_id,
-        w.generated,
+        w.generated, (p.shared_at IS NOT NULL) AS shared,
         v.content -> 'levels' AS levels, v.version_no, w.created_at, w.updated_at
    FROM worksheets w
+   LEFT JOIN community_posts p ON p.worksheet_id = w.id
    LEFT JOIN lessons l ON l.id = w.lesson_id AND l.deleted_at IS NULL
    LEFT JOIN units u ON u.id = l.unit_id
    JOIN LATERAL (SELECT version_no, content FROM worksheet_versions
@@ -237,7 +242,8 @@ pub async fn list(
     Ok(rows.into_iter().map(Summary::from).collect())
 }
 
-/// The summary of a worksheet and its latest version already read: only its 課例 is read.
+/// The summary of a worksheet and its latest version already read: only its 課例 and whether it
+/// is shared are read.
 pub async fn summary_of(db: &PgPool, ws: &Worksheet, latest: &Version) -> sqlx::Result<Summary> {
     let lesson = match ws.lesson_id {
         Some(id) => sqlx::query_as::<_, (i64, String, i64, String)>(
@@ -256,6 +262,13 @@ pub async fn summary_of(db: &PgPool, ws: &Worksheet, latest: &Version) -> sqlx::
         }),
         None => None,
     };
+    let shared: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM community_posts
+                         WHERE worksheet_id = $1 AND shared_at IS NOT NULL)",
+    )
+    .bind(ws.id)
+    .fetch_one(db)
+    .await?;
     Ok(Summary {
         id: ws.id,
         title: ws.title.clone(),
@@ -265,6 +278,7 @@ pub async fn summary_of(db: &PgPool, ws: &Worksheet, latest: &Version) -> sqlx::
         class_id: ws.class_id,
         prep_session_id: ws.prep_session_id,
         generated: ws.generated,
+        shared,
         levels: latest.content.levels.clone(),
         version_no: latest.version_no,
         created_at: ws.created_at,

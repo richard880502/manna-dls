@@ -1169,7 +1169,7 @@ interface WsJob {
 interface WorksheetSummary {
   id: number; title: string; filename: string;
   lesson: { id: number; title: string; unit_id: number; unit_title: string } | null;
-  class_id: number | null; generated: boolean; levels: WsLevel[];
+  class_id: number | null; generated: boolean; shared: boolean; levels: WsLevel[];
   version_no: number; created_at: string; updated_at: string;
 }
 interface WorksheetState extends WorksheetSummary {
@@ -1205,7 +1205,7 @@ interface WsSheet {
 
 | Method | Path | 請求 | 回應 |
 |---|---|---|---|
-| GET | `/api/worksheets` | `?lesson_id=` | `WorksheetSummary[]`，新到舊 |
+| GET | `/api/worksheets` | `?lesson_id=` | `WorksheetSummary[]`，新到舊。`shared`：在社群分享中（主持人隱藏的也是 true），「我的作品」顯示「已分享」 |
 | POST | `/api/worksheets` | `{ lesson_id?, class_id?, material?: { title?, text, source_note? } }` | 201 `WorksheetState`。有 `lesson_id`：從課例 SOP 帶入教材、目標、任務、暖身、Exit ticket 與建議選項（沒有 SOP 內容也可以）。沒有：直接使用，`material.text` 可以先空著 |
 | GET | `/api/worksheets/:id` | – | `WorksheetState` |
 | PUT | `/api/worksheets/:id` | `{ title?, filename?, settings?, brief?, content?, base_version_no? }` | `WorksheetState`。`content` 與最新版本不同才新增一個版本（只增不改）。標籤不在規格集合內 → 400；產生中送 `content` → 409（產生完會整份取代）；`base_version_no`（編輯器上次看到的版本）不是最新版本、而 `content` 又和最新版本不同 → 409，什麼都不存（見「學習單：逐區修改與註記」） |
@@ -1508,7 +1508,7 @@ interface WsGloss { word: string; pos: string; meaning_zh: string; definition_en
 
 ## 前端
 
-- `/prep`「我的作品」：一份清單，依 `updated_at` 新到舊，含每一次備課對話（連到 `/prep/:id`）和不屬於任何備課對話的獨立學習單（`prep_session_id` 為空，連到 `/worksheets/:id`，可刪除）；屬於備課對話的學習單不另列。上方篩選晶片「全部／學習單／課堂活動／問 Manna」（單選，記在 `?type=worksheet|activity|ask`；學習單包含 kind 為 worksheet、comprehension、tiered、kit、assessment、revise 的備課對話與獨立學習單；問 Manna 包含最後一輪是 chat 或舊的 ask 的備課對話）。`/worksheets`（清單）轉到 `/prep`；已沒有「直接做一份」的表單，新的學習單一律從首頁的備課開始（`POST /api/worksheets` 仍供課例頁「產生學習單」使用）。`/worksheets/:id`：還沒產生過→設定頁（教材在左、四個區塊在右）；產生過→結果頁（版本分頁、學生版／教師參考版、區塊工具）。`/worksheets/:id/check`：詞彙級別檢查。課例頁的「產生學習單」會建立並開啟一份連結這個課例的學習單。
+- `/prep`「我的作品」：一份清單，依 `updated_at` 新到舊，含每一次備課對話（連到 `/prep/:id`）和不屬於任何備課對話的獨立學習單（`prep_session_id` 為空，連到 `/worksheets/:id`，可刪除）；屬於備課對話的學習單不另列。社群打開時，有內容的學習單（備課對話則是卡片上的那份）另有「分享」／「已分享」（見 docs/COMMUNITY.md「分享什麼」）。上方篩選晶片「全部／學習單／課堂活動／問 Manna」（單選，記在 `?type=worksheet|activity|ask`；學習單包含 kind 為 worksheet、comprehension、tiered、kit、assessment、revise 的備課對話與獨立學習單；問 Manna 包含最後一輪是 chat 或舊的 ask 的備課對話）。`/worksheets`（清單）轉到 `/prep`；已沒有「直接做一份」的表單，新的學習單一律從首頁的備課開始（`POST /api/worksheets` 仍供課例頁「產生學習單」使用）。`/worksheets/:id`：還沒產生過→設定頁（教材在左、四個區塊在右）；產生過→結果頁（版本分頁、學生版／教師參考版、區塊工具）。`/worksheets/:id/check`：詞彙級別檢查。課例頁的「產生學習單」會建立並開啟一份連結這個課例的學習單。
 - 教材欄是一個可替換的插槽（`materialPane`）：這一版放唯讀的教材檢視；教材庫分支的 `MaterialViewer`（含註記）之後接在同一個位置。
 
 ---
@@ -4151,6 +4151,7 @@ interface WsTemplateDetail { /* …既有欄位… */
 | 方法／路徑 | 說明 |
 |---|---|
 | `GET`／`PUT /api/admin/community-settings` | PI。`GET` → `{enabled, resources_enabled}`（開關本身的值）。`PUT {enabled?, resources_enabled?}`（至少一個，否則 400）→ 同樣兩欄。`enabled` 預設 false、`resources_enabled` 預設 true；每個改動寫 `usage_logs`（`setting_changed`）。其他人 403 |
+| `GET /api/worksheets/{id}/share` | 只有擁有者；別人的、已刪除的或還沒有內容的學習單 404。→ 這份學習單在「我的分享」的那一列（形狀同 `GET /api/community/mine` 的 `items[]`，不含 `match`）。「我的作品」的「分享」用它打開分享視窗 |
 | `PUT /api/worksheets/{id}/share` | 只有擁有者（別人 404）。`{shared: true, name: "code"｜"anonymous", allow_remix?: bool}` 分享或改選項（第一次分享 `name` 必填，沒有預設；沒有內容的學習單 409；`allow_remix` 沒給：新分享為 true、改選項時維持原值）。`{shared: false}` 取消分享（立即生效，重複取消無害；貼文、說明、連結、圖片和收藏都留著）。另可帶 `note?`（≤ 2000 字）、`links?: [{url, label?, kind?}]`、`images?: [image_id…]`（沒帶＝不變；非空時需要第二個開關）。→ `{id, post_id, shared, shared_at, name, allow_remix, hidden, note, links, images}`（`id` 是學習單；`post_id` 在還沒有貼文時是 `null`；`hidden`＝主持人已隱藏，仍是 `shared` 但沒有人看得到） |
 | ★ `POST /api/worksheets/{id}/share/images` | multipart 欄位 `file`；只有擁有者（別人 404）。替這份學習單的貼文上傳一張**未發佈**的圖（分享請求的 `images` 列了才上牆），還沒有貼文時先建立一筆沒有分享的貼文。→ 201 `image`；這則貼文已有 8 張未發佈的 409；格式不對／太大／壞檔 400 |
 | `GET /api/community/worksheets` | 探索：所有分享中、未刪除的學習單（含自己的，`is_mine`）。查詢：`q`（搜尋字，≤ 100 字，規則見 `docs/SEARCH.md`；比對標題 5、素材類型與學生任務 `labels` 3、內容／語言目標 `objectives` 2，不搜學習單內文；`%`、`_` 當一般字元）、`sort` = `relevance`（有 `q` 時的預設，相關程度高到低再依分享時間新到舊）／`newest`（沒有 `q` 時的預設）／`remixed`／`saved`（明確指定的排序優先；`relevance` 沒有搜尋字時等同 `newest`）、`output` = `worksheet`／`comprehension`／`tiered`、`level` = `basic`／`standard`／`advanced`（有這個版本）、`limit`（預設 24，最多 60）、`offset`。→ `{items: [Card], total, limit, offset}`。有搜尋字時每張 Card 多 `match: {fields: ("title"\|"labels"\|"objectives")[], snippet: null}`，沒有搜尋字時沒有 `match` |

@@ -13,7 +13,8 @@ import { usePostPictures } from "./usePostPictures";
  * Sharing a worksheet is the teacher's choice and nothing is shared before this dialog is
  * answered: it says what others will see and what they never will, asks how the name is shown
  * (代號 or 匿名) and whether others may remix it, and says it can be withdrawn at any time.
- * Opened again for a shared worksheet it changes those two options.
+ * Opened again for a shared worksheet it changes those two options, and with `onUnshared` it
+ * also withdraws the share (我的作品, which has no switch of its own).
  *
  * With the second research switch on (說明與資源) it also takes a note, links and pictures for the
  * other teachers. A picked picture is uploaded at once but nobody else sees it until 分享／儲存設定
@@ -23,10 +24,13 @@ export function ShareDialog({
   item,
   onClose,
   onShared,
+  onUnshared,
 }: {
   item: CommunityMine;
   onClose: () => void;
   onShared: (state: CommunityShareState) => void;
+  /** Given: a shared worksheet's dialog has 撤回分享. */
+  onUnshared?: (state: CommunityShareState) => void;
 }) {
   const { teacher, communityResourcesEnabled: posts } = useApp();
   const [note, setNote] = useState(item.note ?? "");
@@ -61,12 +65,25 @@ export function ShareDialog({
     }
   }
 
+  // This dialog's own uploads are not kept (`saved` is not called): withdrawing is not a save.
+  async function unshare(done: (state: CommunityShareState) => void) {
+    setError(null);
+    setBusy(true);
+    try {
+      done(await api.community.share(item.id, { shared: false }));
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  }
+
   return (
     <Dialog title={item.shared ? "分享設定" : "分享這份學習單"} onClose={onClose} busy={busy || pictures.uploading}>
       <div className="com-share">
         <p>
           <strong>{item.title || "未命名的學習單"}</strong>
         </p>
+        {item.hidden && <p className="com-hidden">主持人已將這則分享隱藏，其他老師現在看不到。</p>}
         <div className="com-share-lists">
           <div>
             <h3>其他老師看得到</h3>
@@ -139,6 +156,16 @@ export function ShareDialog({
             {item.shared ? "儲存設定" : "分享"}
           </button>
           <DialogCancel disabled={busy} />
+          {item.shared && onUnshared && (
+            <button
+              type="button"
+              className="text-link is-danger"
+              disabled={busy || pictures.uploading}
+              onClick={() => void unshare(onUnshared)}
+            >
+              撤回分享
+            </button>
+          )}
         </div>
       </div>
     </Dialog>

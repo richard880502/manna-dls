@@ -435,6 +435,8 @@ export interface WorksheetSummary {
   lesson: { id: number; title: string; unit_id: number; unit_title: string } | null;
   class_id: number | null;
   generated: boolean;
+  /** 在社群分享中（主持人隱藏時也是 true）；我的作品顯示「已分享」 */
+  shared?: boolean;
   levels: WsLevel[];
   version_no: number;
   created_at: string;

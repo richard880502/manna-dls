@@ -277,6 +277,7 @@ async fn with_the_switch_off_every_endpoint_refuses_and_nothing_is_written() {
         "/api/community/saves".to_string(),
         "/api/community/mine".to_string(),
         format!("/api/community/worksheets/{ws}"),
+        format!("/api/worksheets/{ws}/share"),
     ] {
         let (s, v) = app.get(&path, Some(&other)).await;
         assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE, "{path} {v}");
@@ -447,6 +448,101 @@ async fn only_the_owner_shares_and_a_new_worksheet_is_private() {
         (&v["name"], &v["allow_remix"]),
         (&json!("anonymous"), &json!(false))
     );
+}
+
+/// 我的作品's 分享: the share of one worksheet as 我的分享 lists it, and 已分享 in the list.
+#[tokio::test]
+async fn the_owner_reads_the_share_of_one_worksheet_and_her_list_says_which_are_shared() {
+    let app = test_app!();
+    switch(&app, true).await;
+    let owner = app.teacher("T-OWNER", "general").await;
+    let other = app.teacher("T-OTHER", "general").await;
+    let ws = simple_worksheet(&app, &owner, "Shared From My Work").await;
+    let path = format!("/api/worksheets/{ws}/share");
+    let listed = |list: &Value| -> Value {
+        let row = list.as_array().unwrap().iter().find(|w| w["id"] == ws);
+        row.expect("listed")["shared"].clone()
+    };
+
+    // Private: the same item 我的分享 lists.
+    let (s, item) = app.get(&path, Some(&owner)).await;
+    assert_eq!(s, StatusCode::OK, "{item}");
+    assert_eq!(
+        (&item["title"], &item["shared"], &item["allow_remix"]),
+        (&json!("Shared From My Work"), &json!(false), &json!(true))
+    );
+    let (_, page) = app.get("/api/community/mine", Some(&owner)).await;
+    assert_eq!(page["items"][0], item);
+    let (_, list) = app.get("/api/worksheets", Some(&owner)).await;
+    assert_eq!(listed(&list), false);
+
+    let (s, shared) = app
+        .put(
+            &path,
+            Some(&owner),
+            json!({"shared": true, "name": "code", "allow_remix": false}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{shared}");
+    let (_, item) = app.get(&path, Some(&owner)).await;
+    assert_eq!(
+        (&item["shared"], &item["name"], &item["allow_remix"]),
+        (&json!(true), &json!("code"), &json!(false))
+    );
+    let (_, list) = app.get("/api/worksheets", Some(&owner)).await;
+    assert_eq!(listed(&list), true);
+    let (_, state) = app
+        .get(&format!("/api/worksheets/{ws}"), Some(&owner))
+        .await;
+    assert_eq!(state["shared"], true);
+
+    // Hidden by the PI: still shared for her, and the dialog is told.
+    let pi = app.pi_token().await;
+    let post = shared["post_id"].as_i64().unwrap();
+    let (s, v) = app
+        .put(
+            &format!("/api/admin/community/posts/{post}/hidden"),
+            Some(&pi),
+            json!({"hidden": true}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (_, item) = app.get(&path, Some(&owner)).await;
+    assert_eq!(
+        (&item["shared"], &item["hidden"]),
+        (&json!(true), &json!(true))
+    );
+    let (_, list) = app.get("/api/worksheets", Some(&owner)).await;
+    assert_eq!(listed(&list), true);
+
+    // Somebody else's worksheet and one without content are a 404, like sharing them.
+    let (s, _) = app.get(&path, Some(&other)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, v) = app
+        .post(
+            "/api/worksheets",
+            Some(&owner),
+            json!({"material": {"title": "x", "text": P.join("\n\n")}}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let empty = v["id"].as_i64().unwrap();
+    let (s, _) = app
+        .get(&format!("/api/worksheets/{empty}/share"), Some(&owner))
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    unshare(&app, &owner, ws).await;
+    let (_, list) = app.get("/api/worksheets", Some(&owner)).await;
+    assert_eq!(listed(&list), false);
+
+    // A deleted worksheet is gone here too.
+    let (s, _) = app
+        .delete(&format!("/api/worksheets/{ws}"), Some(&owner))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _) = app.get(&path, Some(&owner)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

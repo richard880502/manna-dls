@@ -4,8 +4,17 @@ import { MY_WORK_VIEW_KEY, readStored, writeStored } from "../lib/storage";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { api, errorMessage } from "../api/client";
-import type { PrepKind, PrepSessionSummary, StepwiseLesson, WorksheetSummary } from "../api/types";
+import type {
+  CommunityMine,
+  CommunityShareState,
+  PrepKind,
+  PrepSessionSummary,
+  StepwiseLesson,
+  WorksheetSummary,
+} from "../api/types";
 import { ErrorText, Loading } from "../components/common";
+import { ShareDialog } from "../components/community/ShareDialog";
+import { useApp } from "../context/AppContext";
 import { WorkCard, WorkCardSkeleton, type WorkCardData } from "../components/mywork/WorkCard";
 import { STEPWISE_TAG, TOOL_NAME } from "../lib/create";
 import { stepwiseProgress } from "../lib/sop";
@@ -157,6 +166,16 @@ const sessionTag = (s: PrepSessionSummary) =>
 
 const worksheetTag = (w: WorksheetSummary) => w.entry === "draft_review" ? DRAFT_ORIGIN_TAG : TOOL_NAME.worksheet;
 
+/**
+ * The worksheet 分享 on an item shares: a worksheet's own row, or the one a session's card shows
+ * (its newest). None without content (a worksheet not yet made, a 課堂活動, a question).
+ */
+function shareable(item: Item, worksheets: WorksheetSummary[]): WorksheetSummary | null {
+  if (item.type === "lesson") return null;
+  const id = item.type === "worksheet" ? item.worksheet.id : item.session.preview_worksheet?.id;
+  return worksheets.find((w) => w.id === id && w.generated) ?? null;
+}
+
 const time = (iso: string) => {
   const t = Date.parse(iso);
   return Number.isNaN(t) ? 0 : t;
@@ -164,10 +183,12 @@ const time = (iso: string) => {
 
 /**
  * 我的作品: every prep session and every worksheet made outside one, newest first, as cards or a
- * list. Every item has 刪除; a session's takes its worksheets with it.
+ * list. Every item has 刪除; a session's takes its worksheets with it. While the community is on,
+ * an item with a worksheet also has 分享 (已分享 once shared): the dialog of 社群 → 我的分享.
  */
 export function PrepListPage() {
   useDocumentTitle("我的作品");
+  const { communityEnabled } = useApp();
   const [params, setParams] = useSearchParams();
   const [sessions, setSessions] = useState<PrepSessionSummary[] | null>(null);
   const [worksheets, setWorksheets] = useState<WorksheetSummary[] | null>(null);
@@ -179,6 +200,13 @@ export function PrepListPage() {
   const [confirming, setConfirming] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [view, setView] = useState<View>(loadView);
+  /** The share dialog's worksheet, as 我的分享 lists it. */
+  const [sharing, setSharing] = useState<CommunityMine | null>(null);
+  /** The item whose 分享 is reading the worksheet's share, and the item whose reading failed. */
+  const [opening, setOpening] = useState<string | null>(null);
+  const [shareError, setShareError] = useState<{ key: string; message: string } | null>(null);
+  /** Bumped by every 分享: only the latest click's answer opens the dialog. */
+  const shareRequest = useRef(0);
   /** After a delete the card (and the focused button) is gone: focus goes to the list. */
   const listRef = useRef<HTMLUListElement>(null);
 
@@ -253,6 +281,61 @@ export function PrepListPage() {
     } catch (err) {
       setDeleteError(errorMessage(err));
     }
+  }
+
+  async function openShare(key: string, worksheetId: number) {
+    if (opening === key) return;
+    const request = ++shareRequest.current;
+    setShareError(null);
+    setOpening(key);
+    try {
+      const item = await api.community.shareState(worksheetId);
+      // A later click on another item wins: an earlier answer must not swap the dialog's worksheet.
+      if (request === shareRequest.current) setSharing(item);
+    } catch (err) {
+      if (request === shareRequest.current) setShareError({ key, message: errorMessage(err) });
+    } finally {
+      if (request === shareRequest.current) setOpening(null);
+    }
+  }
+
+  /** Shared, changed or withdrawn: every row showing that worksheet says so. */
+  function shareChanged(state: CommunityShareState) {
+    setWorksheets((rows) => rows?.map((w) => (w.id === state.id ? { ...w, shared: state.shared } : w)) ?? null);
+    setSharing(null);
+  }
+
+  /** 分享 or 已分享, the same in both views. */
+  function shareControl(item: Item) {
+    const w = communityEnabled && worksheets ? shareable(item, worksheets) : null;
+    if (!w) return null;
+    const name = worksheetName(w);
+    return (
+      <>
+        <button
+          type="button"
+          className="text-link is-plain"
+          aria-label={w.shared ? `已分享 ${name}：分享設定` : `分享 ${name}`}
+          // aria-disabled, not disabled: the button keeps focus, so closing the dialog returns to it.
+          aria-disabled={opening === item.key || undefined}
+          onClick={() => void openShare(item.key, w.id)}
+        >
+          {w.shared ? "已分享" : "分享"}
+        </button>
+        <ErrorText message={shareError?.key === item.key ? shareError.message : null} />
+      </>
+    );
+  }
+
+  /** What an item has besides its link: 分享 and 刪除 (a 逐步設計 lesson has neither). */
+  function tools(item: Item) {
+    if (item.type === "lesson") return undefined;
+    return (
+      <>
+        {shareControl(item)}
+        {deleteControl(item)}
+      </>
+    );
   }
 
   /** The delete controls of an item: the same in both views (none for a 逐步設計 lesson). */
@@ -351,7 +434,7 @@ export function PrepListPage() {
           {shown.length > 0 && view === "cards" && (
             <ul className="work-grid" aria-label="我的作品" ref={listRef} tabIndex={-1}>
               {shown.map((item) => (
-                <WorkCard key={item.key} data={cardOf(item)} tools={deleteControl(item)} />
+                <WorkCard key={item.key} data={cardOf(item)} tools={tools(item)} />
               ))}
             </ul>
           )}
@@ -359,16 +442,25 @@ export function PrepListPage() {
             <ul className="rows mywork-rows" aria-label="我的作品" ref={listRef} tabIndex={-1}>
               {shown.map((item) =>
                 item.type === "session" ? (
-                  <SessionRow key={item.key} s={item.session} tools={deleteControl(item)} />
+                  <SessionRow key={item.key} s={item.session} tools={tools(item)} />
                 ) : item.type === "lesson" ? (
                   <LessonRow key={item.key} l={item.lesson} />
                 ) : (
-                  <WorksheetRow key={item.key} w={item.worksheet} tools={deleteControl(item)} />
+                  <WorksheetRow key={item.key} w={item.worksheet} tools={tools(item)} />
                 ),
               )}
             </ul>
           )}
         </>
+      )}
+      {sharing && (
+        <ShareDialog
+          key={sharing.id}
+          item={sharing}
+          onClose={() => setSharing(null)}
+          onShared={shareChanged}
+          onUnshared={shareChanged}
+        />
       )}
     </>
   );
