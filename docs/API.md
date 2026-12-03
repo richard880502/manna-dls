@@ -4127,18 +4127,23 @@ interface WsTemplateDetail { /* …既有欄位… */
 | `GET /api/community/worksheets/{id}/images/{image_id}` | 預覽裡的一張圖（JPEG）；只有分享中、該位置目前的圖 |
 | `POST`／`DELETE /api/community/worksheets/{id}/save` | 收藏／取消收藏 → `{id, saved}`。不能收藏自己的（400）；不在分享中 404（取消收藏不受限）；重複無害 |
 | `POST /api/community/worksheets/{id}/remix` | 拿來改 → 201 `{worksheet_id}`（副本）。`allow_remix` 為 false 403；自己的 400；不在分享中 404 |
+| `POST /api/community/compose` | 挑大題合成：`{title?: 1–80 字（沒給或空白：「組合學習單」）, parts: [{worksheet_id, block_ids: [id…]}]}` → 201 `{worksheet_id}`（呼叫者自己的私人學習單）。`parts` 與 `block_ids` 的順序就是新學習單裡區塊的順序，同一份學習單可以出現在不同的 part；最多 6 份不同的學習單、共 20 個區塊、同一區塊不能挑兩次、每個 part 至少一個區塊（違反 400）。來源要在分享中且開放改編，自己分享中的也行（不在分享中、已刪除、不存在 404；沒開放改編 403，訊息都不帶標題）。挑到不存在、已關閉或不印在學生版的區塊 400，訊息帶學習單標題；挑的區塊在新學習單的版本裡沒有任何內容可印也是 400。版本不同不算錯誤：新學習單的版本以第一份為準，其他來源的區塊改成對應的版本（見 COMMUNITY.md）。記 `community_compose`；`worksheets.entry = 'community_compose'` |
+| `POST /api/community/compose/availability` | `{worksheet_ids: [id…]}`（最多 100）→ `{available: [id…], unavailable: [id…]}`：現在還能取用的（在分享中、開放改編或是自己的）與不能的（取消分享、刪除、不開放、不存在），順序同請求。不記錄。網頁用它在合成失敗時找出要從組合籃拿掉的學習單 |
 | `POST /api/community/worksheets/{id}/template` | 把「我的收藏」中仍在分享的學習單做成自己的 ready 版型 → 201（`WsTemplateDetail`）。未收藏、已取消分享或已刪除皆 404；只從公開的學習單內容重建版型，不讀原作者的私人版型或教材庫資料 |
 
 `Meta`（探索、收藏、預覽的標頭，**沒有任何人的編號**）：
 `{id, title, owner_name, shared_at, saves, remixes, is_mine, saved, allow_remix, output, levels}`。
 `owner_name` 依 `share_name`：`code` 是研究代號，`anonymous` 是「一位老師」（匿名時絕不回代號）。
+`Preview`（預覽）另有 `blocks: [{id, label, title}]`：所選版本會印的區塊（學生版，依序；`label` 是印出的 A、B…，結語卡是 `""`），給「挑大題」用。
 `Card` = `Meta` + `cover`（學生版 `WsSheet` 的開頭：最多 2 區、每區 3 題、沒有圖，沒有內容時 `null`）。
 
 `WorksheetState`（`GET /api/worksheets/{id}` 等）多一欄 `remixed_from: {id, title, owner_name} | null`：
-這份是拿社群的學習單改的，且原件仍在分享、開關開著；否則 `null`。
+這份是拿社群的學習單改的，且原件仍在分享、開關開著；否則 `null`。另有 `composed_from: [{id, title, owner_name}]`：
+挑大題合成的學習單，列出仍在分享的來源（依合成時第一次出現的順序；開關關著、沒有來源或都已取消分享時是 `[]`）。
+合成的學習單 `remixed_from` 是 `null`。來源的 `remixes`（改編數）也算合成的學習單，每份合成一次。
 
 `usage_logs` 新事件：`community_share`、`community_unshare`、`community_view`、`community_save`、`community_unsave`、
-`community_remix`（只記編號與固定標籤，欄位見 COMMUNITY.md）。
+`community_remix`、`community_compose`（只記編號與固定標籤，欄位見 COMMUNITY.md）。
 
 
 ## 有名字的版本
@@ -4222,7 +4227,7 @@ interface LessonDeletePreview { worksheets: number; runs: number; }
   - 之後 → 200 `{ session_id, created: false }`，同一個對話。同時按兩次也只會有一個（鎖住學習單那一列；`prep_sessions (source_worksheet_id)` 對未刪除的對話有唯一索引）。在對話裡做的學習單回傳那個對話。
   - 別人的學習單、已刪除的學習單 → 404。
 - 第一次按下才建立：如果每份逐步設計或轉入的學習單都先建好，「我的作品」會多出一堆空的對話（對話是「我的作品」的一列，學習單綁定之後就由對話那一列代表），首頁統計則不受影響（只數輪次與學習單）。
-- `PrepSession.source_worksheet`：`{ id, title, version_no, running, entry }`（`entry` 是學習單怎麼來的：`lesson`＝逐步設計、`draft_review`＝初稿檢核、`direct`、`community_remix`…）；學習單刪掉了是 `null`。`PrepSessionSummary.source_worksheet_id`（對話自己做學習單的是 `null`）。還沒有輪次做出學習單時，旁邊的窗格顯示這份；`chat` 沒有 `worksheet_id` 時改這份（輪次做出別的學習單後改最新的，選單第一項是「原本的學習單」）。卡片的預覽圖在沒有輪次的學習單時也用它。
+- `PrepSession.source_worksheet`：`{ id, title, version_no, running, entry }`（`entry` 是學習單怎麼來的：`lesson`＝逐步設計、`draft_review`＝初稿檢核、`direct`、`community_remix`、`community_compose`…）；學習單刪掉了是 `null`。`PrepSessionSummary.source_worksheet_id`（對話自己做學習單的是 `null`）。還沒有輪次做出學習單時，旁邊的窗格顯示這份；`chat` 沒有 `worksheet_id` 時改這份（輪次做出別的學習單後改最新的，選單第一項是「原本的學習單」）。卡片的預覽圖在沒有輪次的學習單時也用它。
 - 刪除對話照舊連同學習單一起刪除（「我的作品」裡那一列代表兩者）。
 - 對話讀到的學習單來源（只有對話為之而開的那份，放在固定前綴的最後，習慣之前；`input_snapshot.prep.worksheet_origin` 記 id 與數量，`prompt.user` 只記字數與雜湊）：
   - 逐步設計：單元與課例名稱。

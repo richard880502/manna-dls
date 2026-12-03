@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { Navigate, useSearchParams } from "react-router";
 import { Loading } from "../components/common";
+import { BasketBar } from "../components/community/Basket";
 import { BrowseTab } from "../components/community/BrowseTab";
 import { COMMUNITY_TABS, type CommunityTab } from "../components/community/labels";
 import { MineTab } from "../components/community/MineTab";
@@ -42,6 +43,7 @@ export function CommunityPage() {
         {tab === "saved" && <BrowseTab kind="saved" />}
         {tab === "mine" && <MineTab />}
       </div>
+      <BasketBar />
     </section>
   );
 }

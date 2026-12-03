@@ -36,6 +36,8 @@ import type {
   CommunityPage,
   CommunityPreview,
   CommunityQuery,
+  CommunityAvailability,
+  CommunityComposeRequest,
   CommunityShareRequest,
   CommunityShareState,
   CommunitySettings,
@@ -407,6 +409,9 @@ export const api = {
     unsave: (id: number) => del<{ id: number; saved: boolean }>(`/community/worksheets/${id}/save`),
     remix: (id: number) => post<{ worksheet_id: number }>(`/community/worksheets/${id}/remix`),
     useAsTemplate: (id: number) => post<WsTemplateDetail>(`/community/worksheets/${id}/template`),
+    compose: (body: CommunityComposeRequest) => post<{ worksheet_id: number }>("/community/compose", body),
+    composeAvailability: (worksheetIds: number[]) =>
+      post<CommunityAvailability>("/community/compose/availability", { worksheet_ids: worksheetIds }),
     share: (worksheetId: number, body: CommunityShareRequest) =>
       put<CommunityShareState>(`/worksheets/${worksheetId}/share`, body),
     /** 預覽裡的一張圖（JPEG；帶老師的權杖） */

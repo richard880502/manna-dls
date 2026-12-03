@@ -63,6 +63,42 @@
 
 > 取捨：允許改編就代表改編的老師會拿到教材文字與參考答案；分享說明視窗有明講。不想給就把「允許改編」關掉。
 
+## 挑大題合成
+
+`POST /api/community/compose`：老師在幾份分享中的學習單裡勾選**大題（區塊）**，合成**一份**自己的私人學習單
+（端點見 [API.md](API.md)）。規則：
+
+- 1–6 份不同的來源、共 1–20 個區塊、同一區塊不能挑兩次；順序就是新學習單裡區塊的順序。
+  來源必須在分享中且開放改編（自己分享中的學習單也可以，不論有沒有開放）；只能挑學生版會印的區塊
+  （已關閉或不存在的區塊 400，訊息帶學習單標題）。權限在交易裡重新檢查並鎖定，中途取消分享的以取消為準。
+- 做法與「拿來改」同一個原則：只帶走印在學習單上的內容，不帶任何屬於原作者的東西（課例、班級、備課對話、版型、SOP、
+  教材庫來源、教師的要求、brief、註記與歷程），檔名重新依標題產生，版本紀錄從 1 開始。因為是「組」出來的，
+  只在單一來源裡唯一的編號都重新編：
+  - **區塊**：`b1…bN`（依序）；區塊內的題目與鷹架沿用原本的尾碼（`r1b3-i2` → `b3-i2`，題目文字裡的「Question 2」仍對得上），
+    圖片位置 `b3-p1…`；`sop_block_id`、`template_section_id` 清空。
+  - **教材段落**：只複製被挑的區塊用到的段落，來源接著來源，各給新編號 `p1…pN`（`paragraph_seq` = N）；字詞列的
+    `paragraph_id` 跟著改（沒帶來的段落變 `null`）。**區塊沒寫段落（空的 `paragraph_ids`）代表「整篇」**：
+    這種區塊帶走該來源的全部段落，並明確列出它們，免得它在新學習單裡變成「所有來源的整篇」。
+    教材標題＝新學習單標題，來源種類 `pasted`。限制：題目或指示文字裡寫的「paragraph 3」是原本的段落編號，合成後不會改，
+    要請老師自己檢查。
+  - **學習目標**：只帶被挑的區塊指到的，新編號 `o1…`，`sop_id` 清空。
+  - **圖片**：被挑的區塊的圖（完成或已移除的）複製成自己的資料列，指向同一個儲存物件，換成新的區塊與位置編號。
+  - **設定**：第一份來源的，但清掉內容目標與語言目標（它們只描述那一份；學習目標以上面帶來的為準）。
+    `chosen` 清空、沒有 `notices`；標題＝給的標題（1–80 字）或「組合學習單」。
+- **版本**：新學習單的版本（`content.levels`、`student_order`）以**第一份來源**為準，來源的版本不同不算錯。
+  其他來源的區塊要改成對應的版本：新學習單的每個版本 T，內容取來源的 T，沒有 T 就取來源的一般版，再沒有就取來源的第一個版本；
+  區塊裡所有按版本分的欄位都照這個對應改（題目與鷹架與字義註解的 `levels`、題目的 `tiers`（每個版本複製對應版本的那一份，
+  版本改成 T）、圖像組織格子的 `prefilled`）。結果：單一版本的區塊放進三個版本的學習單，每個版本印一樣的內容；
+  三個版本的區塊放進單一版本的學習單，只留一般版（沒有就第一個版本）的內容，不會留下孤兒的 tiers；
+  只在別的版本才有的題目會被拿掉。拿掉之後在新學習單的任何版本都沒有內容可印的區塊 400（訊息帶學習單標題）。
+- 記錄來源：`worksheet_compose_sources(worksheet_id, source_id, blocks, position)`，`worksheets.entry = 'community_compose'`，
+  `remixed_from` 維持 `NULL`。來源的「被改編數」（`remixes`）每份合成學習單算一次（與拿來改的副本合計）；擁有者看不到誰合成。
+  合成的學習單頁顯示「改編自「A」（名稱）、「B」（名稱）」，只列仍在分享、開關開著的來源（`composed_from`）。
+- 預覽（`GET /api/community/worksheets/{id}`）多 `blocks`：所選版本會印的區塊，網頁的「挑大題」用它。
+- 網頁：預覽側欄的「挑大題」勾選（允許改編或自己的）、頁面底部的「組合籃」（存在這台瀏覽器的 localStorage，依老師分開）、
+  查看與調整順序的視窗、「合成一份學習單」。錯誤用伺服器的話顯示在視窗裡；來源被取消分享時可一鍵從組合籃拿掉。
+  組合籃裡的版本不一致時視窗提醒一次。
+
 ## 研究紀錄（`usage_logs`）
 
 只記編號、布林值與固定標籤，不記任何自由文字。事件的 `teacher_id` 是做這個動作的老師。
@@ -76,6 +112,7 @@
 | `community_save` | 收藏（已收藏不重記） | `worksheet_id` |
 | `community_unsave` | 取消收藏（沒有收藏不記） | `worksheet_id` |
 | `community_remix` | 做出副本 | `worksheet_id`（原件）、`copy_id` |
+| `community_compose` | 挑大題合成做出學習單 | `copy_id`、`sources`（來源編號，依序）、`blocks`（個數） |
 | `community_template_created` | 把收藏做成自己的版型 | `worksheet_id`（原件）、`template_id` |
 
 瀏覽探索清單與搜尋目前**不**記錄。副本另外不寫 `worksheet_created`。
@@ -84,6 +121,9 @@
 
 `worksheets` 加 `shared_at`、`share_name`（`code`／`anonymous`，與 `shared_at` 同時有或同時沒有）、
 `share_allow_remix`（預設 true）、`remixed_from`（`ON DELETE SET NULL`）；新表 `worksheet_saves`。
+
+`0072_worksheet_compose.sql`：`worksheets.entry` 多 `community_compose`；新表 `worksheet_compose_sources`
+（`worksheet_id`、`source_id`、`blocks`、`position`；來源 `ON DELETE CASCADE`）。
 
 ## 第一期不做
 

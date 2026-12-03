@@ -55,6 +55,9 @@ pub struct WorksheetState {
     /// 「改編自 …」: the shared worksheet this one was remixed from, while it is still shared and
     /// the 社群 switch is on; otherwise `null`.
     pub remixed_from: Option<crate::community::RemixSource>,
+    /// 「改編自 …」 of a worksheet made by 挑大題合成: the shared worksheets it took blocks from
+    /// that are still shared (empty otherwise).
+    pub composed_from: Vec<crate::community::RemixSource>,
 }
 
 pub(crate) async fn state_of(state: &AppState, id: i64) -> AppResult<WorksheetState> {
@@ -114,6 +117,7 @@ pub(crate) async fn state_from(state: &AppState, ws: Worksheet) -> AppResult<Wor
         request: ws.request,
         images: images::states(state, id).await?,
         remixed_from: crate::community::remix_source(db, id).await?,
+        composed_from: crate::community::compose::sources_of(db, id).await?,
     })
 }
 
