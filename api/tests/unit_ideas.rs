@@ -163,7 +163,7 @@ async fn last_activity_follows_work_on_the_unit() {
     assert!(activity(&listed(&app, &t, newer).await) > activity(&listed(&app, &t, older).await));
 
     // A CoRe answer.
-    save(
+    let core = save(
         &app,
         &t,
         older,
@@ -172,6 +172,33 @@ async fn last_activity_follows_work_on_the_unit() {
     .await;
     let after_idea = listed(&app, &t, older).await;
     assert!(activity(&after_idea) > activity(&listed(&app, &t, newer).await));
+
+    // Editing the 學習重點 alone, or 完成, is not activity.
+    let focus = core["focuses"][0]["id"].as_i64().unwrap();
+    save(
+        &app,
+        &t,
+        older,
+        json!([{ "id": focus, "position": 1, "big_idea": "改了名稱" }]),
+    )
+    .await;
+    let (s, v) = app
+        .post(
+            &format!("/api/units/{older}/core/complete"),
+            Some(&t),
+            json!({}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(
+        activity(&listed(&app, &t, older).await),
+        activity(&after_idea)
+    );
+
+    // The answers of a removed 學習重點 no longer count.
+    save(&app, &t, older, json!([])).await;
+    let gone = listed(&app, &t, older).await;
+    assert_eq!(activity(&gone), time(&gone, "created_at"));
 
     // A lesson in the other unit.
     let lesson = app.create_lesson(&t, newer, "L1").await;

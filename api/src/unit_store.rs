@@ -40,6 +40,9 @@ pub struct UnitClassRef {
     pub note: String,
 }
 
+// `core_filled` trusts status 'filled': saving 單元想法 (`routes::core::normalize_cell`) stores an
+// answer that is only white space as blank. The latest version of a lesson is read by its
+// (lesson_id, version_no) index, not by scanning every autosave.
 pub(crate) const UNIT_SELECT: &str = "
     SELECT u.id, u.title, u.created_at,
            COALESCE((SELECT CASE WHEN cv.completed_at IS NOT NULL THEN 'completed' ELSE 'draft' END
@@ -48,7 +51,7 @@ pub(crate) const UNIT_SELECT: &str = "
                       ORDER BY cv.version_no DESC LIMIT 1), 'none') AS core_status,
            (SELECT COUNT(*) FROM lessons l WHERE l.unit_id = u.id AND l.deleted_at IS NULL) AS lesson_count,
            (SELECT COUNT(*) FROM core_responses r
-             WHERE r.status = 'filled' AND r.answer ~ '[^[:space:]]'
+             WHERE r.status = 'filled'
                AND r.core_focus_id = (
                    SELECT f.id FROM core_focuses f
                     WHERE f.deleted_at IS NULL
@@ -58,8 +61,10 @@ pub(crate) const UNIT_SELECT: &str = "
                     ORDER BY f.position, f.id LIMIT 1)) AS core_filled,
            GREATEST(u.created_at,
                     (SELECT MAX(GREATEST(l.created_at,
-                                (SELECT MAX(v.created_at) FROM lesson_versions v WHERE v.lesson_id = l.id),
-                                (SELECT MAX(s.created_at) FROM lesson_sop_versions s WHERE s.lesson_id = l.id),
+                                (SELECT v.created_at FROM lesson_versions v WHERE v.lesson_id = l.id
+                                  ORDER BY v.version_no DESC LIMIT 1),
+                                (SELECT s.created_at FROM lesson_sop_versions s WHERE s.lesson_id = l.id
+                                  ORDER BY s.version_no DESC LIMIT 1),
                                 (SELECT MAX(w.updated_at) FROM worksheets w
                                   WHERE w.lesson_id = l.id AND w.deleted_at IS NULL),
                                 (SELECT MAX(x.started_at) FROM lesson_runs x WHERE x.lesson_id = l.id)))
@@ -67,7 +72,7 @@ pub(crate) const UNIT_SELECT: &str = "
                     (SELECT MAX(r.updated_at) FROM core_responses r
                        JOIN core_focuses f ON f.id = r.core_focus_id
                        JOIN core_versions cv ON cv.id = f.core_version_id
-                      WHERE cv.unit_id = u.id)) AS last_activity_at,
+                      WHERE cv.unit_id = u.id AND f.deleted_at IS NULL)) AS last_activity_at,
            u.prep_route, u.class_profile, u.class_profile_source,
            COALESCE((SELECT json_agg(json_build_object(
                                 'id', c.id, 'name', c.name, 'course_label', c.course_label,

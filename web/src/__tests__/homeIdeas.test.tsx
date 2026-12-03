@@ -46,7 +46,8 @@ describe("單元想法 on the home page", () => {
       },
     });
     renderApp("/");
-    const ideas = await screen.findByRole("region", { name: /單元想法/ });
+    // Read aloud as two words.
+    const ideas = await screen.findByRole("region", { name: "單元想法 CoRe" });
     const box = screen.getByRole("region", { name: "快速開始" });
     const recent = await screen.findByRole("region", { name: "最近的備課" });
     expect(box.compareDocumentPosition(ideas) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

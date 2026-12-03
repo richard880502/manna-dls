@@ -27,7 +27,7 @@ export function HomeIdeas() {
     <section className="home-ideas" aria-labelledby={`${id}-title`}>
       <div className="head-row">
         <h2 id={`${id}-title`}>
-          單元想法<small className="en">CoRe</small>
+          單元想法 <small className="en">CoRe</small>
         </h2>
         {units && units.length > SHOWN && (
           <Link className="text-link is-plain" to="/units">

@@ -431,7 +431,8 @@ interface Unit {
   core_filled: number;       // 0–8：最新的單元前版本裡，第一個學習重點（依 position、id，不含已移除）有寫內容的題數。
                              // 同單元頁的算法：status = "filled" 且不是只有空白；「目前沒有想法」不算。
   last_activity_at: string;  // 這個單元最近一次動到的時間：建立單元、CoRe 回答、課例（建立、教案存檔、七步存檔、
-                             // 課例的學習單、上課）。已刪除的課例與學習單不算。
+                             // 課例的學習單、上課）。已刪除的課例與學習單、已移除學習重點裡的回答不算；
+                             // 只改學習重點（名稱、順序、新增、移除）或按單元想法的「完成」也不算。
 }
 
 type ClassProfileOrigin = "teacher" | "preference" | "migration" | "none";
