@@ -275,7 +275,7 @@ pub async fn reject_proposal(
 ) -> AppResult<Json<Proposal>> {
     let db = &state.db;
     store::owned(db, id, teacher.id()).await?;
-    let proposal = rv::reject(db, id, proposal_id, teacher.id()).await?;
+    let proposal = rv::reject(db, id, proposal_id, teacher.id(), true).await?;
     log_usage(
         db,
         teacher.id(),

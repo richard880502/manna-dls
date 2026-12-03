@@ -81,17 +81,15 @@ pub async fn ensure_not_adapting(db: &PgPool, worksheet_id: i64) -> AppResult<()
     Ok(())
 }
 
-/// Called when a proposal has ended (proposed or failed): one of the adaptation's own is applied
-/// right away, then the next block starts. Any other proposal is none of its business.
+/// Called when a proposal has ended (proposed or failed): for one of the adaptation's own, the
+/// next step applies it and starts the next block. Any other proposal is none of its business.
 pub async fn after_revise(state: &AppState, proposal_id: i64) {
-    let row: sqlx::Result<Option<(i64, i64, String, String)>> = sqlx::query_as(
-        "SELECT worksheet_id, teacher_id, origin, status FROM worksheet_block_proposals
-          WHERE id = $1",
-    )
-    .bind(proposal_id)
-    .fetch_optional(&state.db)
-    .await;
-    let (worksheet_id, teacher_id, origin, status) = match row {
+    let row: sqlx::Result<Option<(i64, String)>> =
+        sqlx::query_as("SELECT worksheet_id, origin FROM worksheet_block_proposals WHERE id = $1")
+            .bind(proposal_id)
+            .fetch_optional(&state.db)
+            .await;
+    let (worksheet_id, origin) = match row {
         Ok(Some(row)) => row,
         Ok(None) => return,
         Err(e) => {
@@ -102,17 +100,14 @@ pub async fn after_revise(state: &AppState, proposal_id: i64) {
     if origin != rv::ORIGIN_COMPOSE_ADAPT {
         return;
     }
-    if status == rv::STATUS_PROPOSED {
-        apply(state, teacher_id, worksheet_id, proposal_id).await;
-    }
     advance(state, worksheet_id).await;
 }
 
 /// Applies a finished proposal of the adaptation. A block that changed meanwhile (stale) or a
 /// failed write leaves the block as it was; the proposal is then closed, so that the block counts
-/// among the ones that did not succeed instead of keeping the adaptation open. Called both by the
-/// proposal's own end and by the poll (a server restarted between the two); whoever is second
-/// finds it done.
+/// among the ones that did not succeed instead of keeping the adaptation open. Called by the step
+/// (under the worksheet's lock) for the proposals the adaptation recorded, whether the proposal's
+/// own end or the page's poll got there first (a server restarted in between).
 async fn apply(state: &AppState, teacher_id: i64, worksheet_id: i64, proposal_id: i64) {
     let Err(e) = proposals::accept(state, teacher_id, worksheet_id, proposal_id, true).await else {
         return;
@@ -124,13 +119,38 @@ async fn apply(state: &AppState, teacher_id: i64, worksheet_id: i64, proposal_id
             .await;
     if matches!(status, Ok(Some(s)) if s == rv::STATUS_PROPOSED) {
         tracing::warn!(proposal_id, error = %e, "could not apply an adapted block");
-        if let Err(e) = rv::reject(&state.db, worksheet_id, proposal_id, teacher_id).await {
+        // Closed by the server: no decision of hers is recorded.
+        if let Err(e) = rv::reject(&state.db, worksheet_id, proposal_id, teacher_id, false).await {
             tracing::error!(proposal_id, error = %e, "could not close an adapted block");
         }
     }
 }
 
+/// One step at a time per worksheet, and never beside 停止調整: from choosing the next block to
+/// recording its proposal, nothing else may start a block or end the adaptation. Without it, a
+/// step that had picked a block could start it after 停止 had already ended the adaptation (the
+/// block would then be rewritten after she was told it had stopped), or two steps could start
+/// the same block twice. The lock is held by a transaction of its own, released at its end.
+async fn lock(db: &PgPool, worksheet_id: i64) -> sqlx::Result<Transaction<'static, Postgres>> {
+    let mut tx = db.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('worksheet_compose_adaptations'), $1::int)")
+        .bind(worksheet_id as i32)
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
 async fn step(state: &AppState, worksheet_id: i64) -> AppResult<()> {
+    if !is_adapting(&state.db, worksheet_id).await? {
+        return Ok(());
+    }
+    let held = lock(&state.db, worksheet_id).await?;
+    let result = locked_step(state, worksheet_id).await;
+    held.commit().await?;
+    result
+}
+
+async fn locked_step(state: &AppState, worksheet_id: i64) -> AppResult<()> {
     let db = &state.db;
     let open: Option<(i64, String, String)> = sqlx::query_as(
         "SELECT teacher_id, track, status FROM worksheet_compose_adaptations
@@ -143,12 +163,15 @@ async fn step(state: &AppState, worksheet_id: i64) -> AppResult<()> {
         return Ok(());
     };
     block_revise::expire_stale(state, worksheet_id).await?;
+    // Only a proposal the adaptation recorded for one of its blocks is applied by the server;
+    // any other stays a suggestion for her to take or leave.
     let waiting: Vec<i64> = sqlx::query_scalar(
-        "SELECT id FROM worksheet_block_proposals
-          WHERE worksheet_id = $1 AND origin = $2 AND status = 'proposed' ORDER BY id",
+        "SELECT p.id FROM worksheet_block_proposals p
+           JOIN worksheet_compose_blocks cb
+             ON cb.worksheet_id = p.worksheet_id AND cb.adapt_proposal_id = p.id
+          WHERE p.worksheet_id = $1 AND p.status = 'proposed' ORDER BY p.id",
     )
     .bind(worksheet_id)
-    .bind(rv::ORIGIN_COMPOSE_ADAPT)
     .fetch_all(db)
     .await?;
     for id in waiting {
@@ -250,6 +273,7 @@ async fn mark(
 /// started the last block between this one's look and now.
 async fn finish(state: &AppState, worksheet_id: i64) -> AppResult<()> {
     let db = &state.db;
+    let mut tx = db.begin().await?;
     let ended: Option<(String, i64, i32)> = sqlx::query_as(
         "UPDATE worksheet_compose_adaptations
             SET status = CASE WHEN status = 'cancelled' THEN 'cancelled' ELSE 'done' END,
@@ -258,20 +282,21 @@ async fn finish(state: &AppState, worksheet_id: i64) -> AppResult<()> {
             AND NOT EXISTS (SELECT 1 FROM worksheet_compose_blocks
                              WHERE worksheet_id = $1 AND adapt = 'pending')
             AND NOT EXISTS (SELECT 1 FROM worksheet_block_proposals
-                             WHERE worksheet_id = $1
-                               AND (status = 'running'
-                                    OR (origin = 'compose_adapt' AND status = 'proposed')))
+                             WHERE worksheet_id = $1 AND status = 'running')
+            AND NOT EXISTS (SELECT 1 FROM worksheet_compose_blocks cb
+                              JOIN worksheet_block_proposals p ON p.id = cb.adapt_proposal_id
+                             WHERE cb.worksheet_id = $1 AND p.status = 'proposed')
           RETURNING status, teacher_id, total",
     )
     .bind(worksheet_id)
-    .fetch_optional(db)
+    .fetch_optional(&mut *tx)
     .await?;
     let Some((status, teacher_id, total)) = ended else {
         return Ok(());
     };
     let counts = counts(db, worksheet_id).await?;
     log_usage(
-        db,
+        &mut *tx,
         teacher_id,
         "community_compose_adapt_finished",
         json!({
@@ -282,6 +307,7 @@ async fn finish(state: &AppState, worksheet_id: i64) -> AppResult<()> {
         }),
     )
     .await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -380,7 +406,8 @@ pub async fn state(db: &PgPool, worksheet_id: i64) -> sqlx::Result<Option<Adapta
 /// 停止調整: the blocks that have not started are left as they are; the one being revised
 /// finishes (and is applied) as usual. Nothing running or already ended: nothing changes.
 pub async fn cancel(state: &AppState, worksheet_id: i64) -> AppResult<()> {
-    let mut tx = state.db.begin().await?;
+    // Waits for a step that is starting a block: that block then runs to its end and lands.
+    let mut tx = lock(&state.db, worksheet_id).await?;
     let stopped = sqlx::query(
         "UPDATE worksheet_compose_adaptations SET status = 'cancelled'
           WHERE worksheet_id = $1 AND status = 'running' AND finished_at IS NULL",

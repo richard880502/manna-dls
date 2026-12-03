@@ -245,6 +245,17 @@ async fn every_block_is_revised_in_turn_and_applied(app: common::TestApp) {
         );
         assert!(!text.contains("Umbrella"), "text in an event: {text}");
     }
+    // She chose nothing: the research record of teacher decisions has no row for these.
+    let decisions: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM teacher_decisions d
+           JOIN worksheet_block_proposals p ON p.interaction_id = d.ai_interaction_id
+          WHERE p.worksheet_id = $1",
+    )
+    .bind(ws)
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(decisions, 0, "an automatic 採用 recorded as her decision");
     // Calling it again after the end changes nothing and logs nothing more.
     adapt::advance(&app.state, ws).await;
     assert_eq!(
@@ -591,4 +602,52 @@ async fn a_proposal_of_the_teacher_is_untouched_by_the_engine() {
     assert!(usage(&app, "worksheet_block_revise_accepted")
         .await
         .is_empty());
+}
+
+/// A proposal the adaptation did not record for its block (one a step started while 停止 ended
+/// the adaptation) is never applied by the server and does not keep the adaptation open: it is
+/// an ordinary suggestion she can take or leave.
+#[tokio::test]
+async fn a_proposal_the_adaptation_did_not_record_is_left_to_her() {
+    let app = test_app!(queued);
+    let (t, tid) = app.teacher_with_id("T-AD-ORPHAN", "general").await;
+    let (ws, blocks) = generated(&app, &t, 2).await;
+    new_passage(&app, &t, ws, "").await;
+    begin(&app, ws, tid, &blocks).await;
+    let v = adaptation(&app, &t, ws).await;
+    assert_eq!(v["running_block_id"], blocks[0].as_str());
+    let (s, v) = app
+        .post(
+            &format!("/api/worksheets/{ws}/compose-adaptation/cancel"),
+            Some(&t),
+            json!({}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    // As if the step that started it had not recorded it.
+    sqlx::query(
+        "UPDATE worksheet_compose_blocks SET adapt_proposal_id = NULL
+          WHERE worksheet_id = $1 AND block_id = $2",
+    )
+    .bind(ws)
+    .bind(&blocks[0])
+    .execute(&app.db)
+    .await
+    .unwrap();
+    let before = state(&app, &t, ws).await;
+
+    let done = until_ended(&app, &t, ws).await;
+    assert_eq!(done["status"], "cancelled", "{done}");
+    assert!(!adapt::is_adapting(&app.db, ws).await.unwrap());
+    let status: String = sqlx::query_scalar(
+        "SELECT status FROM worksheet_block_proposals WHERE worksheet_id = $1 AND block_id = $2",
+    )
+    .bind(ws)
+    .bind(&blocks[0])
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(status, "proposed", "applied by the server");
+    let after = state(&app, &t, ws).await;
+    assert_eq!(block(&before, &blocks[0]), block(&after, &blocks[0]));
 }

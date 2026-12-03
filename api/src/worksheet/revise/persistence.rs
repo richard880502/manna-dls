@@ -448,11 +448,15 @@ pub enum Accepted {
 /// 採用: in one transaction, checks that the block in the latest version is still exactly the
 /// one the proposal was made from, keeps it in the block history, writes the revised block as a
 /// new version, marks the notes it was made from `applied` and records the decision.
+///
+/// `auto`: the server adopts it by itself (配合新課文調整). The research record of teacher
+/// decisions (`teacher_decisions`) then gets nothing: she made no choice.
 pub async fn accept(
     db: &PgPool,
     worksheet_id: i64,
     id: i64,
     teacher_id: i64,
+    auto: bool,
 ) -> AppResult<Accepted> {
     let mut tx = db.begin().await?;
     crate::worksheet::store::lock(&mut tx, worksheet_id).await?;
@@ -601,14 +605,16 @@ pub async fn accept(
         .bind(other)
         .execute(&mut *tx)
         .await?;
-        decision(
-            &mut *tx,
-            other_interaction,
-            teacher_id,
-            "reject",
-            "學習單：採用了同一輪的另一次建議",
-        )
-        .await?;
+        if !auto {
+            decision(
+                &mut *tx,
+                other_interaction,
+                teacher_id,
+                "reject",
+                "學習單：採用了同一輪的另一次建議",
+            )
+            .await?;
+        }
     }
     sqlx::query(
         "UPDATE worksheet_block_proposals SET round_closed_at = now()
@@ -638,14 +644,16 @@ pub async fn accept(
     .bind(STATUS_OPEN)
     .execute(&mut *tx)
     .await?;
-    decision(
-        &mut *tx,
-        interaction_id,
-        teacher_id,
-        "adopt",
-        "學習單：採用逐區修改",
-    )
-    .await?;
+    if !auto {
+        decision(
+            &mut *tx,
+            interaction_id,
+            teacher_id,
+            "adopt",
+            "學習單：採用逐區修改",
+        )
+        .await?;
+    }
     tx.commit().await?;
     Ok(Accepted::Done {
         proposal: Box::new(get(db, worksheet_id, id).await?),
@@ -737,11 +745,14 @@ pub struct PicturesDone {
 }
 
 /// 放棄 (or, for a failed or stale one, 知道了): nothing is written; the notes stay open.
+/// `by_teacher` is false when the server closes one it could not apply (配合新課文調整): no
+/// decision of hers is recorded then.
 pub async fn reject(
     db: &PgPool,
     worksheet_id: i64,
     id: i64,
     teacher_id: i64,
+    by_teacher: bool,
 ) -> AppResult<Proposal> {
     let p = get(db, worksheet_id, id).await?;
     if p.status == STATUS_RUNNING {
@@ -772,7 +783,7 @@ pub async fn reject(
     .bind(id)
     .execute(db)
     .await?;
-    if p.status == STATUS_PROPOSED {
+    if p.status == STATUS_PROPOSED && by_teacher {
         decision(
             db,
             p.interaction_id,

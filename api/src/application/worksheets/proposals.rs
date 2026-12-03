@@ -42,7 +42,7 @@ pub async fn accept(
     }
     let before = images::undo::snapshot(db, id).await?;
     let (proposal, added, saved, done, attempt, round_ids) =
-        match rv::accept(db, id, proposal_id, teacher_id).await? {
+        match rv::accept(db, id, proposal_id, teacher_id, auto).await? {
             Accepted::Done {
                 proposal,
                 added,
