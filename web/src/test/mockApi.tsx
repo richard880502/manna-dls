@@ -169,6 +169,8 @@ export const unit: Unit = {
   prep_route: "goal",
   class_profile: "",
   class_profile_source: null,
+  core_filled: 0,
+  last_activity_at: "2026-11-10T08:00:00Z",
   classes: [],
 };
 

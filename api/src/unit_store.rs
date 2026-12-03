@@ -19,6 +19,12 @@ pub struct Unit {
     /// Where the class profile came from when the unit was created (`teacher`, `previous_unit`,
     /// `preference`, `none`); NULL for units created before this was recorded.
     pub class_profile_source: Option<String>,
+    /// How many of the eight CoRe questions are answered for the first learning focus of the
+    /// latest pre-unit version (0–8), counted as the unit page counts them.
+    pub core_filled: i64,
+    /// The latest work on the unit: its creation, a CoRe answer, a lesson, a saved lesson plan,
+    /// a worksheet or a class run. The home page orders its units by it.
+    pub last_activity_at: DateTime<Utc>,
     /// The (non-archived) classes this unit design is assigned to, in the teacher's class order.
     pub classes: sqlx::types::Json<Vec<UnitClassRef>>,
 }
@@ -41,6 +47,27 @@ pub(crate) const UNIT_SELECT: &str = "
                       WHERE cv.unit_id = u.id AND cv.phase = 'pre'
                       ORDER BY cv.version_no DESC LIMIT 1), 'none') AS core_status,
            (SELECT COUNT(*) FROM lessons l WHERE l.unit_id = u.id AND l.deleted_at IS NULL) AS lesson_count,
+           (SELECT COUNT(*) FROM core_responses r
+             WHERE r.status = 'filled' AND r.answer ~ '[^[:space:]]'
+               AND r.core_focus_id = (
+                   SELECT f.id FROM core_focuses f
+                    WHERE f.deleted_at IS NULL
+                      AND f.core_version_id = (SELECT cv.id FROM core_versions cv
+                                                WHERE cv.unit_id = u.id AND cv.phase = 'pre'
+                                                ORDER BY cv.version_no DESC LIMIT 1)
+                    ORDER BY f.position, f.id LIMIT 1)) AS core_filled,
+           GREATEST(u.created_at,
+                    (SELECT MAX(GREATEST(l.created_at,
+                                (SELECT MAX(v.created_at) FROM lesson_versions v WHERE v.lesson_id = l.id),
+                                (SELECT MAX(s.created_at) FROM lesson_sop_versions s WHERE s.lesson_id = l.id),
+                                (SELECT MAX(w.updated_at) FROM worksheets w
+                                  WHERE w.lesson_id = l.id AND w.deleted_at IS NULL),
+                                (SELECT MAX(x.started_at) FROM lesson_runs x WHERE x.lesson_id = l.id)))
+                       FROM lessons l WHERE l.unit_id = u.id AND l.deleted_at IS NULL),
+                    (SELECT MAX(r.updated_at) FROM core_responses r
+                       JOIN core_focuses f ON f.id = r.core_focus_id
+                       JOIN core_versions cv ON cv.id = f.core_version_id
+                      WHERE cv.unit_id = u.id)) AS last_activity_at,
            u.prep_route, u.class_profile, u.class_profile_source,
            COALESCE((SELECT json_agg(json_build_object(
                                 'id', c.id, 'name', c.name, 'course_label', c.course_label,

@@ -30,6 +30,7 @@ import {
 import { type DraftOutcome } from "../components/objectives/ObjectiveDrafts";
 import { StartDrafts,useStartFlow } from "../components/start/useStartFlow";
 import { StepwiseDialog } from "../components/home/StepwiseDialog";
+import { HomeIdeas } from "../components/home/HomeIdeas";
 import { HomeStats } from "../components/home/HomeStats";
 import { OncePerPage } from "../components/OncePerPage";
 import { usePopover } from "../components/Popover";
@@ -643,7 +644,8 @@ function QuickBox() {
 }
 
 /**
- * 首頁: personal stats, prep tools and the draft-review entry, followed by recent prep sessions.
+ * 首頁: personal stats, prep tools and the draft-review entry, followed by 單元想法 of the units
+ * worked on last and the recent prep sessions.
  */
 export function PrepHomePage() {
   useDocumentTitle(HOME_HEADING);
@@ -657,6 +659,8 @@ export function PrepHomePage() {
       <HomeStats />
 
       <QuickBox />
+
+      <HomeIdeas />
 
       <RecentSessions />
     </OncePerPage>

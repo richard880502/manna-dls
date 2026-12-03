@@ -15,6 +15,11 @@ export const IDEA_LABELS: Record<QuestionId, string> = {
   Q8: "怎麼知道學生懂了",
 };
 
+/** 「還沒寫」 or 「寫了 n/8 題」, said the same way wherever 單元想法 is summed up. */
+export function ideasProgress(written: number): string {
+  return written === 0 ? "還沒寫" : `寫了 ${written}/${QUESTION_IDS.length} 題`;
+}
+
 function answerOf(focus: CoreFocus | null, q: QuestionId): string {
   const response = focus?.responses[q];
   return response && response.status === "filled" ? response.answer.trim() : "";
@@ -55,7 +60,7 @@ export function UnitIdeas({ unit }: { unit: Unit }) {
       <summary>
         <span className="unit-ideas-title">單元想法</span>
         <span className="unit-ideas-count">
-          ：{loading ? "載入中…" : written === 0 ? "還沒寫" : `寫了 ${written}/${total} 題`}
+          ：{loading ? "載入中…" : ideasProgress(written)}
         </span>
         <small className="en">CoRe</small>
       </summary>
