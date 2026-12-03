@@ -15,8 +15,8 @@ export function Tabs<K extends string>({
   label: string;
   tabs: ReadonlyArray<readonly [K, string]>;
   current: K | null | undefined;
-  /** Use a shared panel ID or map each tab to a panel with an existing ID. */
-  panelId?: string | ((key: K) => string);
+  /** Use a shared panel ID or map each tab to a panel with an existing ID (undefined: none yet, no `aria-controls`). */
+  panelId?: string | ((key: K) => string | undefined);
   /** For individual panels, use `${idPrefix}-panel-${key}`. */
   idPrefix?: string;
   className?: string;

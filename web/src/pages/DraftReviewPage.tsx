@@ -191,7 +191,7 @@ function OpenForm() {
               <li className="row" key={entry.id}>
                 <Link to={`/draft-reviews/${entry.id}`}>{entry.title}</Link>
                 <span className="meta">{shortDateTime(entry.created_at)}</span>
-                {entry.worksheet_id !== null && (
+                {entry.worksheet_id != null && (
                   <span className="meta draft-review-converted">
                     已轉入學習單　<Link className="text-link" to={`/worksheets/${entry.worksheet_id}`}>開啟學習單</Link>
                   </span>

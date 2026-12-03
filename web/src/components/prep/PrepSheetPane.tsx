@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { ErrorText, Loading } from "../common";
-import { DraftCheckSide } from "../draftReview/DraftCheckSide";
-import { SideTabs, sidePanelProps, type SideView } from "../draftReview/SideTabs";
+import { DraftCheckSide, sheetBlockNames } from "../draftReview/DraftCheckSide";
+import { SideTabs, sidePanelProps, sideTabId, type SideView } from "../draftReview/SideTabs";
 import { useBlockSpot } from "../../lib/useBlockSpot";
 import { WorksheetWorkspace, type WorkspaceChat } from "../worksheet/workspace/WorksheetWorkspace";
 import { useFlushOnUnmount, useWorksheet } from "../worksheet/useWorksheet";
@@ -40,9 +40,22 @@ export function PrepSheetPane({
   const sideIds = useId();
   const [view, setView] = useState<SideView>("main");
   const [checkOpened, setCheckOpened] = useState(false);
+  const checkSlot = useRef<HTMLDivElement>(null);
   const spot = useBlockSpot();
   const { highlight: chatLit } = chat;
   const lit = useMemo(() => new Set([...chatLit, ...spot.lit]), [chatLit, spot.lit]);
+
+  // A chat turn changed blocks: the page scrolls to them and lights them, which is only seen with
+  // the worksheet showing, so the column goes back to it. Focus that was in the check goes to the
+  // 學習單 tab rather than falling back to the page when the check is hidden.
+  const shownLit = useRef(chatLit);
+  useEffect(() => {
+    if (chatLit === shownLit.current) return;
+    shownLit.current = chatLit;
+    if (chatLit.size === 0) return;
+    if (checkSlot.current?.contains(document.activeElement)) document.getElementById(sideTabId(sideIds, "main"))?.focus();
+    setView("main");
+  }, [chatLit, sideIds]);
   const flush = ws.flush;
   useEffect(() => {
     flushRef.current = flush;
@@ -99,17 +112,18 @@ export function PrepSheetPane({
   if (!draftReview) return workspace;
   return (
     <>
-      <SideTabs ids={sideIds} mainLabel="學習單" view={view}
+      <SideTabs ids={sideIds} mainLabel="學習單" view={view} checkMounted={checkOpened}
         onChange={(next) => { setView(next); if (next === "check") setCheckOpened(true); }} />
       <div className="prep-sheet-slot" hidden={view !== "main"} {...sidePanelProps(sideIds, "main")}>{workspace}</div>
       {checkOpened && (
-        <div className="prep-check-slot" hidden={view !== "check"} {...sidePanelProps(sideIds, "check")}>
+        <div ref={checkSlot} className="prep-check-slot" hidden={view !== "check"} {...sidePanelProps(sideIds, "check")}>
           <DraftCheckSide
             source={draftReview}
-            blockIds={ws.state.content.blocks.map((block) => block.id)}
+            blocks={sheetBlockNames(ws.state.content)}
             onShowBlock={(blockId) => {
+              // The link is in the check, which this hides: focus follows to the block (or the tab).
               setView("main");
-              spot.show(blockId, 80);
+              spot.show(blockId, 80, { fallback: () => document.getElementById(sideTabId(sideIds, "main")) });
             }}
           />
         </div>

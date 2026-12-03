@@ -3,7 +3,7 @@ import { MaterialTextDialog, ParagraphPickerDialog } from "../components/materia
 import { Link, useNavigate, useParams } from "react-router";
 import { api, errorMessage } from "../api/client";
 import { ErrorText, Loading } from "../components/common";
-import { DraftCheckSide } from "../components/draftReview/DraftCheckSide";
+import { DraftCheckSide, sheetBlockNames } from "../components/draftReview/DraftCheckSide";
 import { SideTabs, sidePanelProps, type SideView } from "../components/draftReview/SideTabs";
 import { MemorySuggestions } from "../components/memory/MemorySuggestions";
 import { WorksheetMaterialPane, type MaterialPaneSlot } from "../components/worksheet/MaterialPane";
@@ -125,7 +125,8 @@ function WorksheetPageBody({ id, materialPane }: { id: number; materialPane: Mat
         <div className="ws-pane-material">
           {draftReview ? (
             <>
-              <SideTabs ids={sideIds} mainLabel="課文" view={side} onChange={(next) => { setSide(next); if (next === "check") setCheckOpened(true); }} />
+              <SideTabs ids={sideIds} mainLabel="課文" view={side} checkMounted={checkOpened}
+                onChange={(next) => { setSide(next); if (next === "check") setCheckOpened(true); }} />
               <div className="ws-material-slot" hidden={side !== "main"} {...sidePanelProps(sideIds, "main")}>
                 {material}
               </div>
@@ -133,7 +134,7 @@ function WorksheetPageBody({ id, materialPane }: { id: number; materialPane: Mat
                 <div className="ws-check-slot" hidden={side !== "check"} {...sidePanelProps(sideIds, "check")}>
                   <DraftCheckSide
                     source={draftReview}
-                    blockIds={state.content.blocks.map((block) => block.id)}
+                    blocks={sheetBlockNames(state.content)}
                     onShowBlock={(blockId) => {
                       const hidden = shown === "options";
                       if (hidden) setView("result");

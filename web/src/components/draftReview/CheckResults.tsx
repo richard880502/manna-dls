@@ -24,11 +24,27 @@ export function letterIndex(letter: string): number {
   return round < 0 ? -1 : round * 26 + (match[1]!.charCodeAt(0) - 65);
 }
 
+/**
+ * What a place on the draft (a block's letter) is on the worksheet the check sits beside: `note`
+ * follows the draft's name when the worksheet calls the block otherwise (「學習單 D 區」) or no
+ * longer has it, and `linked` says whether there is a block to go to.
+ */
+export interface PlaceOnSheet {
+  note: string | null;
+  linked: boolean;
+}
+
+/** 「區塊 C」, with what the worksheet calls it when that differs: 「區塊 C（學習單 D 區）」. */
+function blockName(letter: string, note: string | null): string {
+  return note ? `區塊 ${letter}（${note}）` : `區塊 ${letter}`;
+}
+
 /** Where the check suggests the change, apart from the evidence it saw. A position only. */
-export function fixLabel(fix: DraftFixAt): string {
+export function fixLabel(fix: DraftFixAt, note: string | null = null): string {
+  const block = blockName(fix.block, note);
   return fix.place === "in"
-    ? `建議改在區塊 ${fix.block}`
-    : `建議在區塊 ${fix.block} ${fix.place === "before" ? "前" : "後"}新增一塊`;
+    ? `建議改在${block}`
+    : `建議在${block}${note ? "" : " "}${fix.place === "before" ? "前" : "後"}新增一塊`;
 }
 
 /** 我會修改／保留原設計／不適用 for one item, with the one-sentence reason 保留原設計 asks for. */
@@ -90,6 +106,23 @@ export function ItemDecisions({ item, previous, label, onSave }: {
 
 export type DoneDraftCheck = NonNullable<DraftReview["check"]>;
 
+/** 「建議改在區塊 X」: a link to that place when there is somewhere to go. */
+function FixPlace({ fix, at, disabled, onFix }: {
+  fix: DraftFixAt;
+  at: PlaceOnSheet;
+  disabled: boolean;
+  onFix?: (fix: DraftFixAt) => void;
+}) {
+  const label = fixLabel(fix, at.note);
+  return (
+    <p>
+      {onFix && at.linked ? (
+        <button type="button" className="text-link is-plain" disabled={disabled} onClick={() => onFix(fix)}>{label}</button>
+      ) : <span className="meta">{label}</span>}
+    </p>
+  );
+}
+
 /**
  * Every SIOP item with its rating, the gap, the evidence quoted from the draft and where the
  * check suggests the change, and 我會修改／保留原設計／不適用. Shared by the review page (beside
@@ -106,7 +139,7 @@ export function CheckResults({
   onDecide,
   onEvidence,
   onFix,
-  linkable,
+  place,
 }: {
   detail: DraftReview;
   check: DoneDraftCheck;
@@ -122,9 +155,10 @@ export function CheckResults({
   onEvidence?: (evidence: DraftEvidence) => void;
   /** Makes 「建議改在區塊 X」 a link. */
   onFix?: (fix: DraftFixAt) => void;
-  /** Whether a place (a draft block's letter) has somewhere to go: a worksheet block still there. */
-  linkable?: (letter: string) => boolean;
+  /** Beside a worksheet: what each place (a draft block's letter) is there; the review page has none. */
+  place?: (letter: string) => PlaceOnSheet;
 }): ReactNode {
+  const where = (letter: string): PlaceOnSheet => place?.(letter) ?? { note: null, linked: true };
   const [onlyOpen, setOnlyOpen] = useState(false);
   const decided = new Set(detail.decisions.map((decision) => decision.item_id));
   /** Rated partial or not seen, and nothing recorded for it on this check. */
@@ -163,17 +197,18 @@ export function CheckResults({
                 {judgment.evidence.length ? (
                   <ul className="draft-review-evidence">
                     {judgment.evidence.map((evidence, index) => {
-                      const place = `區塊 ${evidence.block} · 第 ${evidence.line} 行${evidence.page !== null ? `（原檔第 ${evidence.page} 頁）` : ""}`;
+                      const at = where(evidence.block);
+                      const line = `${blockName(evidence.block, at.note)} · 第 ${evidence.line} 行${evidence.page != null ? `（原檔第 ${evidence.page} 頁）` : ""}`;
                       return (
                         <li key={`${index}:${evidence.block}:${evidence.line}`}>
                           {evidence.gone ? (
                             <span className="meta">原本的區塊已經移除</span>
                           ) : (
                             <>
-                              {onEvidence && (!linkable || linkable(evidence.block)) ? (
+                              {onEvidence && at.linked ? (
                                 <button type="button" className="text-link is-plain" disabled={disabled}
-                                  onClick={() => onEvidence(evidence)}>{place}</button>
-                              ) : <span className="meta">{place}</span>}
+                                  onClick={() => onEvidence(evidence)}>{line}</button>
+                              ) : <span className="meta">{line}</span>}
                               {evidence.changed && <span className="meta">這一行已經改過</span>}
                             </>
                           )}
@@ -185,14 +220,7 @@ export function CheckResults({
                 ) : <p>初稿全文未見這項的書面依據。</p>}
                 {judgment.gap && <p>書面依據仍缺少「{judgment.gap}」。</p>}
                 {judgment.fix_at && (
-                  <p>
-                    {onFix && (!linkable || linkable(judgment.fix_at.block)) ? (
-                      <button type="button" className="text-link is-plain" disabled={disabled}
-                        onClick={() => judgment.fix_at && onFix(judgment.fix_at)}>
-                        {fixLabel(judgment.fix_at)}
-                      </button>
-                    ) : <span className="meta">{fixLabel(judgment.fix_at)}</span>}
-                  </p>
+                  <FixPlace fix={judgment.fix_at} at={where(judgment.fix_at.block)} disabled={disabled} onFix={onFix} />
                 )}
                 {judgment.rating !== "met" && canDecide ? (
                   <ItemDecisions item={item.id} previous={previous} label={item.name} onSave={onDecide} />

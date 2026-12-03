@@ -7,41 +7,53 @@ import { MaterialContent } from "../material/MaterialViewer";
 /** The server shows this many pages of a PDF at most (`materials::pages::MAX_PAGES`). */
 export const MAX_PAGES = 60;
 
-/** The page as a picture, fetched when it is about to be seen (a long PDF is not all loaded at once). */
+/** The nearest ancestor that scrolls (the dialog's body): "near" is measured there. Null: the page. */
+function scroller(node: HTMLElement): HTMLElement | null {
+  for (let at = node.parentElement; at; at = at.parentElement) {
+    const { overflowY } = getComputedStyle(at);
+    if (overflowY === "auto" || overflowY === "scroll") return at;
+  }
+  return null;
+}
+
+/**
+ * The page as a picture, fetched only while it is near the part of the list on screen (a long PDF
+ * is not all loaded at once). Each page is rendered on the server, a few at a time for everyone:
+ * a request still waiting is stopped when its page moves far out of view again or the dialog
+ * closes, so scrolling past twenty pages, or closing at once, does not leave them queued there.
+ */
 function PageImage({ materialId, page, total }: { materialId: number; page: number; total: number }) {
   const holder = useRef<HTMLElement>(null);
   const [near, setNear] = useState(typeof IntersectionObserver === "undefined");
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const [attempt, setAttempt] = useState(0);
 
+  // Watched until the picture is in: coming near starts the request, going far again stops it.
   useEffect(() => {
     const node = holder.current;
-    if (near || !node) return undefined;
+    if (url || !node || typeof IntersectionObserver === "undefined") return undefined;
     const watcher = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) setNear(true);
-    }, { rootMargin: "600px 0px" });
+      const last = entries[entries.length - 1];
+      if (last) setNear(last.isIntersecting);
+    }, { root: scroller(node), rootMargin: "600px 0px" });
     watcher.observe(node);
     return () => watcher.disconnect();
-  }, [near]);
+  }, [url]);
 
   useEffect(() => {
-    if (!near) return undefined;
-    let live = true;
-    let made: string | null = null;
-    api.materialPage(materialId, page).then((blob) => {
-      if (!live) return;
-      made = URL.createObjectURL(blob);
-      setUrl(made);
+    if (!near || url || error) return undefined;
+    const request = new AbortController();
+    api.materialPage(materialId, page, request.signal).then((blob) => {
+      if (!request.signal.aborted) setUrl(URL.createObjectURL(blob));
     }).catch((err: unknown) => {
-      if (live) setError(errorMessage(err));
+      if (!request.signal.aborted) setError(errorMessage(err));
     });
-    return () => {
-      live = false;
-      if (made) URL.revokeObjectURL(made);
-      setUrl(null);
-    };
-  }, [materialId, page, near, attempt]);
+    return () => request.abort();
+  }, [materialId, page, near, url, error]);
+
+  useEffect(() => () => {
+    if (url) URL.revokeObjectURL(url);
+  }, [url]);
 
   return (
     <figure className="original-page" ref={holder}>
@@ -51,7 +63,7 @@ function PageImage({ materialId, page, total }: { materialId: number; page: numb
           {error ? (
             <>
               <ErrorText message={error} />
-              <button type="button" className="text-link is-plain" onClick={() => { setError(""); setAttempt((n) => n + 1); }}>再試一次</button>
+              <button type="button" className="text-link is-plain" onClick={() => setError("")}>再試一次</button>
             </>
           ) : near && <Loading label={`載入第 ${page} 頁…`} />}
         </div>
@@ -100,7 +112,7 @@ export function OriginalFile({ materialId }: { materialId: number }) {
         {pages > shown && <p className="field-hint">只顯示前 {shown} 頁（共 {pages} 頁）。</p>}
         <div className="original-pages">
           {Array.from({ length: shown }, (_, index) => (
-            <PageImage key={index} materialId={materialId} page={index + 1} total={pages} />
+            <PageImage key={`${materialId}:${index}`} materialId={materialId} page={index + 1} total={pages} />
           ))}
         </div>
       </div>

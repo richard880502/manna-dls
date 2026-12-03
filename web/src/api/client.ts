@@ -333,16 +333,17 @@ async function download(
   query: object | undefined,
   fallbackName: string,
   skipAuthHandler = false,
+  signal?: AbortSignal,
 ): Promise<{ blob: Blob; filename: string }> {
-  const response = await send(path, query, { method: "GET", headers: authHeaders() });
+  const response = await send(path, query, { method: "GET", headers: authHeaders(), ...(signal ? { signal } : {}) });
   if (!response.ok) throw await apiError(response, skipAuthHandler);
   const blob = await response.blob();
   const filename = dispositionFilename(response.headers?.get?.("Content-Disposition") ?? null, fallbackName);
   return { blob, filename };
 }
 
-async function downloadBlob(path: string, fallbackName: string): Promise<Blob> {
-  return (await download(path, undefined, fallbackName)).blob;
+async function downloadBlob(path: string, fallbackName: string, signal?: AbortSignal): Promise<Blob> {
+  return (await download(path, undefined, fallbackName, false, signal)).blob;
 }
 
 const importCsv = <T>(path: string, csv: string, dryRun = false) =>
@@ -719,9 +720,10 @@ export const api = {
   runMaterialOcr: (id: number) => post<MaterialDetail>(`/materials/${id}/ocr`),
   /** 給 img／audio／video 用的短時效連結（指向本站 API，不是儲存空間） */
   materialFileLink: (id: number) => post<MaterialFileLink>(`/materials/${id}/file-link`),
+  /** One page of an uploaded PDF as a picture (JPEG), for looking at the original file; `signal` stops it. */
+  materialPage: (id: number, page: number, signal?: AbortSignal) =>
+    downloadBlob(`/materials/${id}/pages/${page}`, "page.jpg", signal),
   /** 知識庫的預覽圖：上傳的 PDF 第 1 頁或圖片，480 px 寬的 JPEG；其他教材 404 */
-  /** One page of an uploaded PDF as a picture (JPEG), for looking at the original file. */
-  materialPage: (id: number, page: number) => downloadBlob(`/materials/${id}/pages/${page}`, "page.jpg"),
   materialThumbnail: (id: number) => downloadBlob(`/materials/${id}/thumbnail`, "thumbnail.jpg"),
   /** 我的作品卡片的預覽圖：學生版第 1 頁，480 px 寬的 JPEG；還在產生（409）或做不出圖時錯誤 */
   worksheetThumbnail: (id: number) => downloadBlob(`/worksheets/${id}/thumbnail`, "thumbnail.jpg"),

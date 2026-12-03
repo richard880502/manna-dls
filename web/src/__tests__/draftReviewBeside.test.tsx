@@ -1,9 +1,10 @@
 // 初稿檢核留在學習單旁邊 (#234, #238), 看原檔 (#236), 還沒處理的項目 (#241).
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
-import type { DraftDecision, DraftReview, MaterialDetail } from "../api/types";
+import type { DraftDecision, DraftReview, MaterialDetail, WsBlock } from "../api/types";
 import { api } from "../api/client";
+import { draftCheckSideConfig } from "../components/draftReview/DraftCheckSide";
 import { OriginalFile } from "../components/draftReview/OriginalFile";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { autosaveConfig } from "../lib/useAutosave";
@@ -17,6 +18,7 @@ beforeEach(() => {
   signIn();
   autosaveConfig.delayMs = 20;
   worksheetConfig.pollMs = 20;
+  draftCheckSideConfig.pollMs = 20;
   Element.prototype.scrollIntoView = vi.fn();
 });
 
@@ -46,10 +48,15 @@ function review(overrides: Partial<DraftReview> = {}): DraftReview {
   };
 }
 
-function sheet(blockIds = ["b1", "b2"]) {
+/** A block that prints (so the worksheet letters it A, B, … in order). */
+function printed(id: string, overrides: Partial<WsBlock> = {}) {
+  return wsBlock(id, { kind: "activity", title: `Block ${id}`, instructions: "Do the task.", origin: "teacher", ...overrides });
+}
+
+function sheet(blocks: WsBlock[] = [printed("b1"), printed("b2")]) {
   return worksheetState({
     generated: true,
-    content: worksheetContent(blockIds.map((id) => wsBlock(id, { kind: "activity", title: `Block ${id}`, origin: "teacher" }))),
+    content: worksheetContent(blocks),
     draft_review: { review_id: 7, version_no: 1, title: "Umbrella worksheet" },
   });
 }
@@ -81,13 +88,15 @@ it("keeps the SIOP check beside the worksheet and jumps to the block it names", 
   expect(api.calls.some((call) => call.method === "GET" && call.url.startsWith(REVIEW))).toBe(true);
   expect(screen.getByText("還有 2 項部分符合或未見的項目還沒處理")).toBeInTheDocument();
 
-  // B ↔ b2: the block is lit; C ↔ b3 is not in the worksheet, so it is only named.
+  // B ↔ b2: the block is lit; C ↔ b3 is not in the worksheet, so it is only named, and says so.
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "建議改在區塊 B" }));
   await waitFor(() => expect(document.getElementById("sheet-block-b2")).toHaveClass("is-changed"));
   expect(document.getElementById("sheet-block-b1")).not.toHaveClass("is-changed");
-  expect(screen.queryByRole("button", { name: "建議改在區塊 C" })).not.toBeInTheDocument();
-  expect(screen.getByText("建議改在區塊 C")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /建議改在區塊 C/ })).not.toBeInTheDocument();
+  expect(screen.getByText("建議改在區塊 C（學習單裡已經沒有這一區）")).toBeInTheDocument();
+  // The check panel stays in view here, so focus stays on the link that was followed.
+  expect(screen.getByRole("button", { name: "建議改在區塊 B" })).toHaveFocus();
 
   // Recording a decision works here, and the count follows.
   const group = within(screen.getByRole("group", { name: "處理 內容目標與語言目標" }));
@@ -104,6 +113,77 @@ it("keeps the SIOP check beside the worksheet and jumps to the block it names", 
   // The text is still one tab away.
   await user.click(screen.getByRole("tab", { name: "課文" }));
   expect(screen.getByRole("tab", { name: "課文" })).toHaveAttribute("aria-selected", "true");
+});
+
+it("names a place as the worksheet letters it now when the teacher has added or switched off blocks", async () => {
+  // A new block before b2: the draft's B (b2) now prints as C; A (b1) is still A.
+  mockApi(routes(sheet([printed("b1"), printed("n1", { title: "Teacher's block" }), printed("b2")])));
+  const { unmount } = renderApp("/worksheets/5");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "建議改在區塊 B（學習單 C 區）" }));
+  await waitFor(() => expect(document.getElementById("sheet-block-b2")).toHaveClass("is-changed"));
+  expect(screen.getByRole("button", { name: "區塊 A · 第 1 行" })).toBeInTheDocument();
+  expect(screen.getByText("建議改在區塊 C（學習單裡已經沒有這一區）")).toBeInTheDocument();
+  unmount();
+
+  // b1 switched off: not drawn, so its place is named, not linked; b2 now prints as A.
+  mockApi(routes(sheet([printed("b1", { enabled: false }), printed("b2")])));
+  renderApp("/worksheets/5");
+  expect(await screen.findByText("區塊 A（學習單「Block b1」，已關掉） · 第 1 行")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /區塊 A（/ })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "建議改在區塊 B（學習單 A 區）" })).toBeInTheDocument();
+});
+
+it("keeps the earlier results beside the worksheet when a newer check failed", async () => {
+  const failed = review({
+    checks: [
+      { id: 22, version_no: 1, status: "failed", created_at: "2026-11-29T08:00:00Z" },
+      { id: 21, version_no: 1, status: "done", created_at: "2026-11-28T08:00:00Z" },
+    ],
+    check: { id: 22, version_no: 1, status: "failed", core_used: false, error: "AI 服務暫時無法使用", items: [] },
+  });
+  const done = review({ checks: failed.checks });
+  const calls = mockApi(routes(sheet(), failed, {
+    [`GET ${REVIEW}`]: (call: MockCall) => call.url.includes("check_id=21") ? done : failed,
+  })).calls;
+  renderApp("/worksheets/5");
+  const note = (await screen.findByText(/較新的一次檢核沒有完成，這裡先顯示上一次完成的結果。/)).closest("p")!;
+  expect(within(note).getByRole("link", { name: "回到初稿檢核" })).toHaveAttribute("href", "/draft-reviews/7");
+  expect(calls.some((call) => call.url.includes("version_no=1") && call.url.includes("check_id=21"))).toBe(true);
+  // The earlier results are all there; they are read-only, as on the review page.
+  expect(screen.getByRole("heading", { name: /內容目標與語言目標/ })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "建議改在區塊 B" })).toBeInTheDocument();
+  expect(screen.queryByRole("group", { name: "處理 內容目標與語言目標" })).not.toBeInTheDocument();
+  expect(screen.queryByText("AI 服務暫時無法使用")).not.toBeInTheDocument();
+});
+
+it("keeps the earlier results while a newer check runs, then shows the new one", async () => {
+  const checks = (status: "running" | "done") => [
+    { id: 22, version_no: 1, status, created_at: "2026-11-29T08:00:00Z" },
+    { id: 21, version_no: 1, status: "done" as const, created_at: "2026-11-28T08:00:00Z" },
+  ];
+  let newest = review({
+    checks: checks("running"),
+    check: { id: 22, version_no: 1, status: "running", core_used: false, error: null, items: [] },
+  });
+  const earlier = review({ checks: checks("running") });
+  mockApi(routes(sheet(), newest, {
+    [`GET ${REVIEW}`]: (call: MockCall) => call.url.includes("check_id=21") ? earlier : newest,
+  }));
+  renderApp("/worksheets/5");
+  expect(await screen.findByText(/較新的一次檢核還在進行，這裡先顯示上一次完成的結果。/)).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: /補充教材/ })).toBeInTheDocument();
+  expect(screen.queryByText("Manna 正在檢核初稿…")).not.toBeInTheDocument();
+
+  // The new check finishes: the panel follows it and takes decisions again.
+  const finished = review().check!;
+  newest = review({
+    checks: checks("done"),
+    check: { ...finished, id: 22, items: finished.items.filter((item) => item.id !== "4") },
+  });
+  await waitFor(() => expect(screen.queryByText(/較新的一次檢核還在進行/)).not.toBeInTheDocument());
+  expect(screen.getByRole("group", { name: "處理 內容目標與語言目標" })).toBeInTheDocument();
+  expect(screen.getByText("還有 1 項部分符合或未見的項目還沒處理")).toBeInTheDocument();
 });
 
 it("does not link to worksheet blocks when the draft was edited after it was converted", async () => {
@@ -163,9 +243,23 @@ it("shows the pages of an uploaded PDF as pictures", async () => {
   render(<OriginalFile materialId={3} />);
   expect(await screen.findByRole("img", { name: "原檔第 1 頁" })).toBeInTheDocument();
   expect(await screen.findByRole("img", { name: "原檔第 2 頁" })).toBeInTheDocument();
-  expect(page).toHaveBeenCalledWith(3, 1);
-  expect(page).toHaveBeenCalledWith(3, 2);
+  expect(page).toHaveBeenCalledWith(3, 1, expect.any(AbortSignal));
+  expect(page).toHaveBeenCalledWith(3, 2, expect.any(AbortSignal));
   expect(screen.getByText(/只能看、不能改/)).toBeInTheDocument();
+});
+
+it("stops the page requests still waiting when the original is closed", async () => {
+  vi.spyOn(api, "getLibraryMaterial").mockResolvedValue(material({}));
+  const signals: AbortSignal[] = [];
+  vi.spyOn(api, "materialPage").mockImplementation((_id, _page, signal) => {
+    if (signal) signals.push(signal);
+    return new Promise<Blob>(() => undefined);
+  });
+  const { unmount } = render(<OriginalFile materialId={3} />);
+  await waitFor(() => expect(signals).toHaveLength(2));
+  expect(signals.some((signal) => signal.aborted)).toBe(false);
+  unmount();
+  expect(signals.every((signal) => signal.aborted)).toBe(true);
 });
 
 it("keeps the text view for a Word file and says its layout cannot be shown", async () => {
@@ -177,25 +271,64 @@ it("keeps the text view for a Word file and says its layout cannot be shown", as
   expect(page).not.toHaveBeenCalled();
 });
 
-it("offers the check beside the conversation as a tab of the worksheet column", async () => {
+const chatOf = (overrides: { busy?: boolean; highlight?: ReadonlySet<string> } = {}) => ({
+  busy: false, highlight: new Set<string>(), interactionId: null, onLabels: () => undefined,
+  blockTarget: { blockId: null, onTarget: () => undefined },
+  ...overrides,
+});
+
+async function renderPrepPane(chat = chatOf()) {
   const { PrepSheetPane } = await import("../components/prep/PrepSheetPane");
   const { MemoryRouter } = await import("react-router");
-  mockApi(routes());
-  const chat = {
-    busy: false, highlight: new Set<string>(), interactionId: null, onLabels: () => undefined,
-    blockTarget: { blockId: null, onTarget: () => undefined },
-  };
-  render(
+  const pane = (value: ReturnType<typeof chatOf>) => (
     <MemoryRouter>
-      <PrepSheetPane worksheetId={5} chat={chat} versionKey="1" flushRef={{ current: null }} />
-    </MemoryRouter>,
+      <PrepSheetPane worksheetId={5} chat={value} versionKey="1" flushRef={{ current: null }} />
+    </MemoryRouter>
   );
+  const view = render(pane(chat));
+  return { rerender: (value: ReturnType<typeof chatOf>) => view.rerender(pane(value)) };
+}
+
+it("offers the check beside the conversation as a tab of the worksheet column", async () => {
+  mockApi(routes());
+  await renderPrepPane();
   const user = userEvent.setup();
   const tab = await screen.findByRole("tab", { name: "SIOP 檢核" });
   expect(screen.getByRole("tab", { name: "學習單" })).toHaveAttribute("aria-selected", "true");
+  // The check's panel is not in the page until it is first opened: the tab points at nothing yet.
+  expect(tab).not.toHaveAttribute("aria-controls");
   await user.click(tab);
+  expect(document.getElementById(tab.getAttribute("aria-controls") ?? "")).toHaveAttribute("role", "tabpanel");
   await user.click(await screen.findByRole("button", { name: "建議改在區塊 B" }));
-  // Following the place goes back to the worksheet and lights the block.
+  // Following the place goes back to the worksheet, lights the block and gives it focus (the link
+  // that had it is hidden now).
   await waitFor(() => expect(screen.getByRole("tab", { name: "學習單" })).toHaveAttribute("aria-selected", "true"));
-  await waitFor(() => expect(document.getElementById("sheet-block-b2")).toHaveClass("is-changed"));
+  const block = document.getElementById("sheet-block-b2")!;
+  await waitFor(() => expect(block).toHaveClass("is-changed"));
+  await waitFor(() => expect(block).toHaveFocus());
+});
+
+it("goes back to the worksheet beside the conversation when a chat turn changed it", async () => {
+  mockApi(routes());
+  const { rerender } = await renderPrepPane();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("tab", { name: "SIOP 檢核" }));
+  // The teacher was in the check (say, about to record a decision) when the turn ended.
+  const group = within(await screen.findByRole("group", { name: "處理 內容目標與語言目標" }));
+  group.getByRole("button", { name: "不適用" }).focus();
+  rerender(chatOf({ busy: true }));
+  expect(screen.getByRole("tab", { name: "SIOP 檢核" })).toHaveAttribute("aria-selected", "true");
+
+  // The turn ends having changed b2: the worksheet is shown, so its highlight is seen.
+  act(() => rerender(chatOf({ highlight: new Set(["b2"]) })));
+  const main = screen.getByRole("tab", { name: "學習單" });
+  await waitFor(() => expect(main).toHaveAttribute("aria-selected", "true"));
+  expect(document.getElementById("sheet-block-b2")).toHaveClass("is-changed");
+  expect(main).toHaveFocus();
+
+  // A turn that changed nothing leaves the check open.
+  await user.click(screen.getByRole("tab", { name: "SIOP 檢核" }));
+  rerender(chatOf({ busy: true }));
+  rerender(chatOf());
+  expect(screen.getByRole("tab", { name: "SIOP 檢核" })).toHaveAttribute("aria-selected", "true");
 });
