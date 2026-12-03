@@ -300,7 +300,8 @@ it("offers no answers on a carried check once the draft is not the latest versio
   });
   renderApp("/draft-reviews/7");
   const results = within(await screen.findByRole("region", { name: "SIOP 檢核" }));
-  expect(await results.findByText(/初稿已經改到第 3 版/)).toBeInTheDocument();
+  expect(await results.findByText(/這是第 1 版的檢核結果，第 \d+ 版沒有自己的檢核。/)).toBeInTheDocument();
+  expect(results.queryByText(/重新檢核」/)).not.toBeInTheDocument();
   expect(screen.queryByRole("group", { name: /^處理 / })).not.toBeInTheDocument();
 });
 

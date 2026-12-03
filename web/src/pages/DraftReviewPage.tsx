@@ -563,7 +563,8 @@ function Review({ reviewId }: { reviewId: number }) {
     if (decision.choice === "revise" && !edit) {
       const judged = displayedCheck.items.find((item) => item.id === decision.item_id);
       if (judged?.fix_at) editAt(judged.fix_at);
-      else startEditing(judged?.evidence[0]);
+      // A carried check: a line that was edited or whose block is gone no longer says where to go.
+      else startEditing(judged?.evidence.find((entry) => !entry.gone && !entry.changed));
     }
   }
 
@@ -713,6 +714,8 @@ function Review({ reviewId }: { reviewId: number }) {
                   setEdit(null);
                   setRestored(false);
                   setHighlight(null);
+                  // The letters belong to the version just left: a block inserted above shifts them.
+                  setPlace(null);
                   keepSpotFor.current = saved.version_no;
                   setSelection({ version: saved.version_no });
                 })}>儲存新版本</button>
@@ -761,7 +764,9 @@ function Review({ reviewId }: { reviewId: number }) {
             <>
               {carried && (
                 <p className="field-hint">
-                  這是第 {displayedCheck.version_no} 版的檢核結果。初稿已經改到第 {current.versions[0]?.version_no ?? version} 版，全部改完後可以按「重新檢核」。
+                  {latest
+                    ? `這是第 ${displayedCheck.version_no} 版的檢核結果。初稿已經改到第 ${version} 版，全部改完後可以按「重新檢核」。`
+                    : `這是第 ${displayedCheck.version_no} 版的檢核結果，第 ${version} 版沒有自己的檢核。`}
                 </p>
               )}
               {displayedCheck.core_used &&
