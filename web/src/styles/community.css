@@ -716,6 +716,25 @@
   margin: 0;
 }
 
+.com-report {
+  display: grid;
+  flex-basis: 100%;
+  gap: var(--space-sm);
+  margin-top: var(--space-sm);
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--color-rule);
+}
+
+.admin-post-reports {
+  flex-basis: 100%;
+  margin: 0;
+  padding-left: var(--space-md);
+}
+
+.admin-post-reports li {
+  padding: var(--space-xs) 0;
+}
+
 @media (max-width: 47.5rem) {
   .com-link-row {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

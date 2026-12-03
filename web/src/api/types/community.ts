@@ -244,6 +244,8 @@ export interface ResourceRequest {
 export interface AdminCommunityPost {
   post_id: number;
   kind: "worksheet" | "resource";
+  /** 學習單的編號（開預覽用）；資源是 null */
+  worksheet_id: number | null;
   /** 資源的標題，或學習單的標題（可能是空的） */
   title: string;
   /** 作者的研究代號（主持人在各個儀表板本來就看得到；匿名貼文也列） */
@@ -254,6 +256,10 @@ export interface AdminCommunityPost {
   shared_at: string | null;
   hidden: boolean;
   hidden_at: string | null;
+  /** 還沒處理的回報數與各原因的數量（只有主持人看得到） */
+  reports_open: number;
+  report_reasons: Record<CommunityReportReason, number>;
+  last_reported_at: string | null;
 }
 
 export interface AdminCommunityPostPage {
@@ -272,4 +278,30 @@ export interface CommunityComposeRequest {
 export interface CommunityAvailability {
   available: number[];
   unavailable: number[];
+}
+
+/** 回報（docs/COMMUNITY.md「回報」）：三個固定原因，加上只有主持人看得到的說明 */
+export type CommunityReportReason = "broken_link" | "inappropriate" | "copyright";
+
+export interface CommunityReportRequest {
+  reason: CommunityReportReason;
+  /** 可以不填，最多 300 字 */
+  note?: string;
+}
+
+/** 重複回報時 `already` 是 true，什麼也沒有存；不透露處理的結果 */
+export interface CommunityReported {
+  reported: boolean;
+  already: boolean;
+}
+
+/** 主持人看到的一筆回報 */
+export interface AdminCommunityReport {
+  id: number;
+  reason: CommunityReportReason;
+  note: string;
+  /** 回報者的研究代號 */
+  research_id: string;
+  status: "open" | "hidden" | "dismissed";
+  created_at: string;
 }

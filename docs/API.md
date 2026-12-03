@@ -4191,8 +4191,17 @@ interface WsTemplateDetail { /* …既有欄位… */
 
 | 方法／路徑 | 說明 |
 |---|---|
-| `GET /api/admin/community/posts` | 分享中的貼文（學習單與資源）和已隱藏的貼文，新到舊。`?hidden=true` 只列隱藏的、`?hidden=false` 只列沒隱藏的、不帶＝全部；`limit`、`offset`。→ `{items: [{post_id, kind, title, research_id, name, shared_at, hidden, hidden_at}], total, limit, offset}`（`research_id` 是擁有者的研究代號，匿名貼文也列，兩個分享視窗都告訴老師主持人看得到；學習單貼文的 `title` 是學習單標題；不列圖片）。其他人 403 |
+| `GET /api/admin/community/posts` | 分享中的貼文（學習單與資源）和已隱藏的貼文，新到舊。`?hidden=true` 只列隱藏的、`?hidden=false` 只列沒隱藏的、不帶＝全部；`limit`、`offset`。→ `{items: [{post_id, kind, worksheet_id, title, research_id, name, shared_at, hidden, hidden_at, reports_open, report_reasons: {broken_link, inappropriate, copyright}, last_reported_at}], total, limit, offset}`（`worksheet_id` 只有學習單貼文有，資源是 null；`reports_open` 等是未處理的回報數；`?reported=true` 只列有未處理回報的、最近回報的在前）（`research_id` 是擁有者的研究代號，匿名貼文也列，兩個分享視窗都告訴老師主持人看得到；學習單貼文的 `title` 是學習單標題；不列圖片）。其他人 403 |
 | `PUT /api/admin/community/posts/{post_id}/hidden` | `{hidden: bool}` → `{id, hidden}`。隱藏的貼文對所有人（包括圖片）都下架，擁有者在「我的分享」看到 `hidden: true`，也無法自行再上架；不存在 404；其他人 403。狀態改變時記 `community_post_hidden` |
+
+### 回報（需要主開關；資源另需第二個開關）
+
+| 方法／路徑 | 說明 |
+|---|---|
+| `POST /api/community/worksheets/{id}/report` | `{reason: "broken_link"｜"inappropriate"｜"copyright", note?: string(≤300 字)}` → `{reported: true, already: bool}`。學習單要在牆上，否則 404；自己的 400；超過 300 字 400；同一人對同一則只存一筆，再回報時 `already: true`（不寫列、不記事件）；每人 24 小時最多 10 筆，超過 409。不會自動下架，作者與其他老師的任何回應都沒有回報資訊。記 `community_report`（只有 `has_note`，不記說明） |
+| `POST /api/community/resources/{id}/report` | 同上，對牆上的資源（需要第二個開關，關著 503） |
+| `GET /api/admin/community/posts/{post_id}/reports` | （PI）→ `{items: [{id, reason, note, research_id, status, created_at}]}`，未處理的在前，再新到舊；`research_id` 是回報者的；貼文不存在 404；其他人 403 |
+| `PUT /api/admin/community/posts/{post_id}/reports` | （PI）`{action: "dismiss"}` → `{id, dismissed: n}`（把未處理的回報結案為 `dismissed`；沒有未處理的是 0，不記事件）。隱藏貼文（`…/hidden`）會在同一交易把未處理的回報標成 `hidden`。有結案時記 `community_report_resolved`（`action`、`reports`） |
 
 `usage_logs` 新事件：`community_share`（多 `post_id`、`note`、`links`、`images`＝上牆的張數）、`community_unshare`（多 `post_id`）、
 `community_view`、`community_save`、`community_unsave`（兩者多 `post_id`）、`community_remix`、`community_compose`、
