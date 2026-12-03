@@ -750,6 +750,9 @@ pub struct Summary {
     /// The worksheet the conversation was opened for (用對話修改); `null` for one that makes its
     /// own worksheets.
     pub source_worksheet_id: Option<i64>,
+    pub source_worksheet_entry: Option<String>,
+    #[serde(skip)]
+    teacher_id: i64,
     pub updated_at: DateTime<Utc>,
     pub created_at: DateTime<Utc>,
 }
@@ -819,6 +822,8 @@ struct SummaryRow {
     plan_steps: Option<Json<Value>>,
     answer_start: Option<String>,
     source_worksheet_id: Option<i64>,
+    source_worksheet_entry: Option<String>,
+    teacher_id: i64,
     updated_at: DateTime<Utc>,
     created_at: DateTime<Utc>,
 }
@@ -850,6 +855,8 @@ impl From<SummaryRow> for Summary {
                 .map(|(id, version_no)| PreviewWorksheet { id, version_no }),
             preview_text,
             source_worksheet_id: r.source_worksheet_id,
+            source_worksheet_entry: r.source_worksheet_entry,
+            teacher_id: r.teacher_id,
             updated_at: r.updated_at,
             created_at: r.created_at,
         }
@@ -868,7 +875,7 @@ const SUMMARY_SELECT: &str = "SELECT s.id, s.title, s.material_id, m.title AS ma
         left(lt.result ->> 'title', 120) AS plan_title,
         jsonb_path_query_array(lt.result, '$.steps[0 to 2].title') AS plan_steps,
         left(lt.result ->> 'answer', 300) AS answer_start,
-        s.source_worksheet_id, s.updated_at, s.created_at
+        s.source_worksheet_id, sw.entry AS source_worksheet_entry, s.teacher_id, s.updated_at, s.created_at
    FROM prep_sessions s
    LEFT JOIN materials m ON m.id = s.material_id
    LEFT JOIN classes c ON c.id = s.class_id
@@ -882,7 +889,7 @@ const SUMMARY_SELECT: &str = "SELECT s.id, s.title, s.material_id, m.title AS ma
          ORDER BY x.seq DESC LIMIT 1) pw ON TRUE
    -- Without one: the worksheet the conversation was opened for, if it still exists.
    LEFT JOIN LATERAL (
-        SELECT w.id, (SELECT MAX(v.version_no) FROM worksheet_versions v
+        SELECT w.id, w.entry, (SELECT MAX(v.version_no) FROM worksheet_versions v
                        WHERE v.worksheet_id = w.id) AS version_no
           FROM worksheets w
          WHERE w.id = s.source_worksheet_id AND w.deleted_at IS NULL) sw ON TRUE
@@ -928,6 +935,7 @@ pub struct SourceWorksheet {
     /// `worksheets.entry`: `lesson` (逐步設計), `draft_review` (初稿檢核), `direct`,
     /// `community_remix`, …
     pub entry: Option<String>,
+    pub draft_review: Option<super::draft_origin::DraftReviewRef>,
 }
 
 /// The template a `worksheet` turn follows, as it is now: while it is `extracting` the turn
@@ -1288,12 +1296,18 @@ pub async fn session(state: &AppState, id: i64) -> AppResult<Session> {
         .and_then(|id| worksheets.get(&id).cloned())
     {
         Some(worksheet) => {
-            let entry: Option<String> =
-                sqlx::query_scalar("SELECT entry FROM worksheets WHERE id = $1")
-                    .bind(worksheet.id)
-                    .fetch_one(&state.db)
-                    .await?;
-            Some(SourceWorksheet { worksheet, entry })
+            let entry = summary.source_worksheet_entry.clone();
+            let draft_review = if entry.as_deref() == Some("draft_review") {
+                super::draft_origin::of_worksheet(&state.db, worksheet.id, summary.teacher_id)
+                    .await?
+            } else {
+                None
+            };
+            Some(SourceWorksheet {
+                worksheet,
+                entry,
+                draft_review,
+            })
         }
         None => None,
     };

@@ -1,5 +1,5 @@
 import { shortDateTime } from "../lib/time";
-import { useEffect,useId,useRef,useState,type FormEvent } from "react";
+import { useCallback,useEffect,useId,useRef,useState,type FormEvent } from "react";
 import { Link,useLocation,useNavigate,useParams } from "react-router";
 import { api,errorMessage } from "../api/client";
 import {
@@ -25,6 +25,7 @@ import {
 import { RATING_LABEL } from "../lib/prep";
 import { ATTACH_LESSON_TEXT } from "../lib/create";
 import { canRunOcr,ocrFailed,ocrOpen } from "../lib/ocr";
+import { useMediaQuery } from "../lib/useMediaQuery";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useWorksheetActivity } from "../lib/useWorksheetActivity";
 import { draftEditKey,DRAFT_EDIT_PREFIX,readJson,removeStoredWithPrefix,writeJson,writeStored } from "../lib/storage";
@@ -294,7 +295,8 @@ function placeFixes(blockCount: number, items: DraftCheckItem[]) {
   return { inBlock, inserts };
 }
 
-type LocalEdit = DraftBlockEdit & { key: number; page: number | null };
+type LocalEdit = DraftBlockEdit & { key: number; page: number | null; forItem?: string };
+type ConvertMode = { kind: "complete" } | { kind: "manna"; itemId?: string };
 
 export const draftReviewConfig = { pollMs: 1500, retryMs: 3000 };
 
@@ -302,6 +304,7 @@ function Review({ reviewId }: { reviewId: number }) {
   const location = useLocation();
   const navigate = useNavigate();
   const id = useId();
+  const narrow = useMediaQuery("(max-width: 50rem)");
   const [detail, setDetail] = useState<DraftReview | null>(null);
   const [selection, setSelection] = useState<{ version?: number; check?: number }>({});
   const [highlight, setHighlight] = useState<{ block: string; line: number } | null>(null);
@@ -329,8 +332,9 @@ function Review({ reviewId }: { reviewId: number }) {
   }, [edit]);
   const originalButton = useRef<HTMLButtonElement>(null);
   const [showOriginal, setShowOriginal] = useState(false);
-  const [showConvert, setShowConvert] = useState(false);
-  const convertButton = useRef<HTMLButtonElement>(null);
+  const [convertMode, setConvertMode] = useState<ConvertMode | null>(null);
+  const convertTrigger = useRef<HTMLElement | null>(null);
+  const returnToConvertTrigger = useCallback(() => convertTrigger.current, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>((location.state as { startError?: string } | null)?.startError ?? "");
   const [loadError, setLoadError] = useState("");
@@ -361,10 +365,11 @@ function Review({ reviewId }: { reviewId: number }) {
   const isLatest = detail !== null && detail.versions[0]?.version_no === shownVersion;
   useEffect(() => {
     if (!edit || shownVersion === undefined || !shownBlocks) return;
-    const changed = edit.length !== shownBlocks.length
-      || edit.some((block, index) => block.text !== shownBlocks[index]?.text);
+    const touched = edit.filter((block) => !block.forItem || block.text.trim());
+    const changed = touched.length !== shownBlocks.length
+      || touched.some((block, index) => block.from !== index || block.text !== shownBlocks[index]?.text);
     const key = draftEditKey(reviewId, shownVersion);
-    if (changed) writeJson(key, edit.map(({ text, from, page }) => ({ text, from, page })));
+    if (changed) writeJson(key, touched.map(({ text, from, page }) => ({ text, from, page })));
     else writeStored(key, null);
   }, [edit, reviewId, shownVersion, shownBlocks]);
   useEffect(() => {
@@ -440,9 +445,10 @@ function Review({ reviewId }: { reviewId: number }) {
     }
   }
 
-  function startEditing(evidence?: DraftEvidence) {
+  function startEditing(evidence?: DraftEvidence, focusAfterOpen = false) {
     if (!latest || edit) return;
-    afterEditOpens.current = evidence ? () => pointTo(evidence) : null;
+    afterEditOpens.current = evidence ? () => pointTo(evidence)
+      : focusAfterOpen ? () => bringIntoView(focus.current.get("A")) : null;
     setEdit(current.blocks.map((block, index) => ({ ...block, from: index, key: nextKey.current++ })));
   }
 
@@ -486,19 +492,19 @@ function Review({ reviewId }: { reviewId: number }) {
   }
 
   /** 我會修改 on an item with a suggested place: edit that block, or a new empty block put there. */
-  function editAt(fix: DraftFixAt) {
+  function editAt(fix: DraftFixAt, focusAfterOpen: boolean, itemId: string) {
     if (!latest || edit) return;
     const blocks: LocalEdit[] = current.blocks.map((block, index) => ({ ...block, from: index, key: nextKey.current++ }));
     let at = blocks.findIndex((_, index) => blockLetter(index) === fix.block);
     if (at < 0) {
-      startEditing();
+      startEditing(undefined, focusAfterOpen);
       return;
     }
     if (fix.place !== "in" && blocks.length < MAX_BLOCKS) {
       if (fix.place === "after") at += 1;
-      blocks.splice(at, 0, { text: "", from: null, page: null, key: nextKey.current++ });
+      blocks.splice(at, 0, { text: "", from: null, page: null, key: nextKey.current++, forItem: itemId });
     }
-    afterEditOpens.current = () => bringIntoView(focus.current.get(blockLetter(at)));
+    afterEditOpens.current = focusAfterOpen ? () => bringIntoView(focus.current.get(blockLetter(at))) : null;
     setEdit(blocks);
     setHighlight(null);
   }
@@ -510,18 +516,41 @@ function Review({ reviewId }: { reviewId: number }) {
       ...current,
       decisions: [...current.decisions.filter((item) => item.item_id !== saved.item_id), saved],
     } : current);
-    if (decision.choice === "revise" && !edit) {
-      const judged = displayedCheck.items.find((item) => item.id === decision.item_id);
-      if (judged?.fix_at) editAt(judged.fix_at);
-      // A carried check: a line that was edited or whose block is gone no longer says where to go.
-      else startEditing(judged?.evidence.find((entry) => !entry.gone && !entry.changed));
+    if (decision.choice === "revise") setSpot(decision.item_id);
+    if (decision.choice === "revise" && !edit) editFor(decision.item_id, !narrow);
+  }
+
+  function editFor(itemId: string, focusAfterOpen: boolean) {
+    const judged = displayedCheck?.items.find((item) => item.id === itemId);
+    const evidence = judged?.evidence.find((entry) => !entry.gone && !entry.changed);
+    if (!edit) {
+      if (judged?.fix_at) editAt(judged.fix_at, focusAfterOpen, itemId);
+      // A carried check may have lost its place and evidence to subsequent edits.
+      else startEditing(focusAfterOpen ? evidence : undefined, focusAfterOpen);
+      return;
     }
+    const letter = judged?.fix_at?.block ?? evidence?.block;
+    const from = current.blocks.findIndex((_, index) => blockLetter(index) === letter);
+    const draftBlock = edit.find((block) => block.forItem === itemId) ?? edit.find((block) => block.from === from);
+    const at = draftBlock ? edit.indexOf(draftBlock) : 0;
+    bringIntoView(focus.current.get(blockLetter(at)));
   }
 
   function closeEditor() {
     writeStored(draftEditKey(reviewId, version), null);
     setEdit(null);
     setRestored(false);
+  }
+
+  async function saveBlocks(blocks: LocalEdit[]) {
+    const saved = await api.draftReviews.save(reviewId, version, blocks.map(({ text, from }) => ({ text, from })));
+    closeEditor();
+    setHighlight(null);
+    // The letters belong to the version just left: a block inserted above shifts them.
+    setPlace(null);
+    keepSpotFor.current = saved.version_no;
+    setSelection({ version: saved.version_no });
+    return saved.version_no;
   }
 
   function selectVersion(next: number) {
@@ -536,6 +565,33 @@ function Review({ reviewId }: { reviewId: number }) {
   // The positions belong to the saved version the check read: hidden while it is being edited.
   const fixes = !edit && displayedCheck?.status === "done" ? placeFixes(current.blocks.length, displayedCheck.items) : null;
   const criterion = (itemId: string) => current.items.find((entry) => entry.id === itemId)?.name ?? "";
+  const existing = current.latest_conversion ?? (current.worksheet_id === null
+    ? null
+    : { worksheet_id: current.worksheet_id, version_no: version });
+  const pendingBlocks = (edit ?? []).filter((block) => !block.forItem || block.text.trim());
+  const hasUnsavedChanges = edit !== null && (pendingBlocks.length !== current.blocks.length
+    || pendingBlocks.some((block, index) => block.from !== index || block.text !== current.blocks[index]?.text));
+  const needsNewWorksheet = hasUnsavedChanges || current.worksheet_id === null;
+  const invalidBlocks = hasUnsavedChanges && (!pendingBlocks.length || pendingBlocks.some((block) => !block.text.trim()));
+  const mannaItem = convertMode?.kind === "manna"
+    ? displayedCheck?.items.find((item) => item.id === convertMode.itemId)
+    : undefined;
+  const mannaFix = mannaItem?.fix_at?.place === "in" ? mannaItem.fix_at : null;
+
+  function openWorksheet(worksheetId: number, sourceVersion: number, savedEdits = false) {
+    const originalIndex = mannaFix ? current.blocks.findIndex((_, index) => blockLetter(index) === mannaFix.block) : -1;
+    const at = !mannaFix || originalIndex === -1 ? -1
+      : savedEdits ? pendingBlocks.findIndex((block) => block.from === originalIndex)
+      : sourceVersion === version ? originalIndex : -1;
+    navigate(`/worksheets/${worksheetId}`, at < 0 ? undefined : { state: { draftBlock: `b${at + 1}` } });
+  }
+
+  async function convertLatest() {
+    const sourceVersion = hasUnsavedChanges ? await saveBlocks(pendingBlocks) : version;
+    const result = await api.draftReviews.convert(reviewId, sourceVersion);
+    openWorksheet(result.worksheet_id, result.version_no ?? sourceVersion, hasUnsavedChanges);
+  }
+
   const fixTags = (items: DraftCheckItem[]) => items.map((item) => (
     <li key={item.id}>
       <button type="button" className={`siop-rating is-${item.rating}`} onClick={() => showItem(item.id)}>
@@ -594,8 +650,14 @@ function Review({ reviewId }: { reviewId: number }) {
         <section className="draft-review-panel" aria-labelledby={`${id}-blocks`}>
           <div className="head-row draft-review-panel-head">
             <h2 id={`${id}-blocks`}>初稿內容</h2>
-            {latest && !edit && <button className="text-link is-plain" type="button" disabled={busy}
-              onClick={() => startEditing()}>編輯初稿</button>}
+            {latest && <div className="button-row">
+              {!edit && <button className="text-link is-plain" type="button" disabled={busy}
+                onClick={() => startEditing()}>編輯初稿</button>}
+              <button className="text-link is-plain" type="button" disabled={busy || loadedSelection !== selection}
+                onClick={(event) => { convertTrigger.current = event.currentTarget; setError(""); setConvertMode({ kind: "manna" }); }}>
+                想請 Manna 幫我改
+              </button>
+            </div>}
           </div>
           {current.notice && <p className="material-warning" role="note">{current.notice}</p>}
           {edit && <p className="field-hint">儲存後會新增一版，原稿可從上方版本選單查看。</p>}
@@ -659,44 +721,35 @@ function Review({ reviewId }: { reviewId: number }) {
           {edit && (
             <div className="button-row draft-review-edit-actions">
               <button type="button" className="primary-button" disabled={busy || edit.some((block) => !block.text.trim())}
-                onClick={() => void action(async () => {
-                  const saved = await api.draftReviews.save(reviewId, version, edit.map(({ text, from }) => ({ text, from })));
-                  writeStored(draftEditKey(reviewId, version), null);
-                  setEdit(null);
-                  setRestored(false);
-                  setHighlight(null);
-                  // The letters belong to the version just left: a block inserted above shifts them.
-                  setPlace(null);
-                  keepSpotFor.current = saved.version_no;
-                  setSelection({ version: saved.version_no });
-                })}>儲存新版本</button>
+                onClick={() => void action(async () => { await saveBlocks(edit); })}>儲存新版本</button>
               <button type="button" className="tool-button" disabled={busy || edit.length >= MAX_BLOCKS}
                 onClick={() => setEdit([...edit, { text: "", from: null, page: null, key: nextKey.current++ }])}>新增區塊</button>
               <button type="button" className="text-link is-plain" disabled={busy} onClick={closeEditor}>取消編輯</button>
             </div>
           )}
-          <div className="draft-review-convert">
-            {current.worksheet_id !== null ? (
-              <Link className="text-link" to={`/worksheets/${current.worksheet_id}`}>開啟已轉入的學習單</Link>
-            ) : latest && !edit && (
-              <button ref={convertButton} type="button" className="text-link is-plain" disabled={busy}
-                onClick={() => setShowConvert(true)}>想請 Manna 幫我改</button>
-            )}
-          </div>
         </section>
         <section className="draft-review-panel" aria-labelledby={`${id}-checks`}>
           <div className="head-row draft-review-panel-head">
             <h2 id={`${id}-checks`}>SIOP 檢核</h2>
-            {latest && (
-              <button type="button" className="primary-button" disabled={busy || running || !!edit}
-                onClick={() => void action(async () => {
-                  const check = await api.draftReviews.check(reviewId, version);
-                  setSelection({ version, check: check.id });
-                })}>
-                {current.checks.length ? "重新檢核" : "開始檢核"}
-              </button>
+            {latest ? (
+              <div className="button-row">
+                <button type="button" className="secondary-button" disabled={busy || running || !!edit}
+                  onClick={() => void action(async () => {
+                    const check = await api.draftReviews.check(reviewId, version);
+                    setSelection({ version, check: check.id });
+                  })}>
+                  {current.checks.length ? "重新檢核" : "開始檢核"}
+                </button>
+                <button type="button" className="primary-button" disabled={busy || loadedSelection !== selection}
+                  onClick={(event) => { convertTrigger.current = event.currentTarget; setError(""); setConvertMode({ kind: "complete" }); }}>
+                  完成，轉成學習單
+                </button>
+              </div>
+            ) : current.worksheet_id !== null && (
+              <Link className="text-link" to={`/worksheets/${current.worksheet_id}`}>開啟第 {version} 版轉成的學習單</Link>
             )}
           </div>
+          {latest && existing && <p className="meta">已用第 {existing.version_no} 版轉成學習單。</p>}
           {checks.length > 1 && (
             <div className="draft-review-field">
               <label className="field-label" htmlFor={`${id}-check`}>檢核紀錄</label>
@@ -728,7 +781,9 @@ function Review({ reviewId }: { reviewId: number }) {
                   if (node) itemHeads.current.set(itemId, node);
                   else itemHeads.current.delete(itemId);
                 }}
-                onDecide={decide} onEvidence={pointTo} onFix={showFix} />
+                onDecide={decide} onEvidence={pointTo} onFix={showFix}
+                onManualEdit={narrow ? (itemId) => editFor(itemId, true) : undefined}
+                onManna={(itemId, trigger) => { convertTrigger.current = trigger; setError(""); setConvertMode({ kind: "manna", itemId }); }} />
             </>
           )}
         </section>
@@ -738,16 +793,31 @@ function Review({ reviewId }: { reviewId: number }) {
           <OriginalFile materialId={current.source_material_id} />
         </Dialog>
       )}
-      {showConvert && (
-        <Dialog title="到學習單使用「改這一區」" returnFocus={() => convertButton.current}
-          onClose={() => { if (!busy) setShowConvert(false); }}>
-          <p>把第 {version} 版的區塊帶到學習單後，找到要改的區塊，再按「改這一區」提出你的要求。</p>
+      {convertMode && (
+        <Dialog title={convertMode.kind === "manna" ? "到學習單使用「改這一區」" : "完成，轉成學習單"}
+          busy={busy} returnFocus={returnToConvertTrigger} onClose={() => setConvertMode(null)}>
+          {mannaItem && <p>正在處理 SIOP 項目 {mannaItem.id}「{criterion(mannaItem.id)}」。開啟學習單後，可以在要改的區塊按「改這一區」。</p>}
+          {convertMode.kind === "manna" && !mannaItem && <p>開啟學習單後，可以在要改的區塊按「改這一區」。</p>}
+          {existing && <p>已用第 {existing.version_no} 版轉成學習單。</p>}
+          {hasUnsavedChanges ? (
+            <p>先把目前的修改存成新版本，再用新版本轉成學習單。</p>
+          ) : needsNewWorksheet && <p>將用第 {version} 版轉成學習單。</p>}
+          {existing && needsNewWorksheet && <p>新版會另存成一份學習單，保留先前學習單的編輯。</p>}
+          {invalidBlocks && <p className="field-hint">請先填寫或移除空白區塊，再轉成學習單。</p>}
           <ErrorText message={error} />
           <div className="button-row">
-            <button type="button" className="primary-button" disabled={busy} onClick={() => void action(async () => {
-              const result = await api.draftReviews.convert(reviewId, version);
-              navigate(`/worksheets/${result.worksheet_id}`);
-            })}>{busy ? "轉入中…" : "轉入學習單"}</button>
+            {needsNewWorksheet && (
+              <button type="button" className="primary-button" disabled={busy || invalidBlocks}
+                onClick={() => void action(convertLatest)}>
+                {busy ? "處理中…" : hasUnsavedChanges ? "儲存並轉成學習單" : existing ? "用最新版另建學習單" : "轉成學習單"}
+              </button>
+            )}
+            {existing && (
+              <button type="button" className={needsNewWorksheet ? "secondary-button" : "primary-button"} disabled={busy}
+                onClick={() => openWorksheet(existing.worksheet_id, existing.version_no)}>
+                {needsNewWorksheet ? `保留並開啟第 ${existing.version_no} 版的學習單` : "開啟這份學習單"}
+              </button>
+            )}
           </div>
         </Dialog>
       )}

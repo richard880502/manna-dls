@@ -150,6 +150,47 @@ async fn a_teacher_can_review_record_decisions_edit_recheck_and_convert() {
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["choice"], choice);
     }
+    let help = format!("{path}/checks/{first}/revision-help/1-2");
+    let direction = json!({ "version_no": 1, "mode": "direction" });
+    assert_eq!(
+        app.post(&help, Some(&another), direction.clone()).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let (status, help_text) = app.post(&help, Some(&teacher), direction).await;
+    assert_eq!(status, StatusCode::OK, "{help_text}");
+    assert!(help_text["direction"]
+        .as_str()
+        .unwrap()
+        .contains("這一課最重要的概念"));
+    let (status, handoff) = app
+        .post(
+            &help,
+            Some(&teacher),
+            json!({ "version_no": 1, "mode": "manna" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{handoff}");
+    assert_eq!(handoff, json!({ "direction": null }));
+    assert_eq!(
+        app.post(
+            &format!("{path}/checks/{first}/revision-help/4"),
+            Some(&teacher),
+            json!({ "version_no": 1, "mode": "direction" }),
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    let (status, old_conversion) = app
+        .post(
+            &format!("{path}/convert"),
+            Some(&teacher),
+            json!({ "version_no": 1 }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let old_sheet_id = old_conversion["worksheet_id"].as_i64().unwrap();
+
     let save = json!({
         "version_no": 1,
         "blocks": [
@@ -166,6 +207,29 @@ async fn a_teacher_can_review_record_decisions_edit_recheck_and_convert() {
         app.post(&format!("{path}/versions"), Some(&teacher), save)
             .await
             .0,
+        StatusCode::CONFLICT
+    );
+    let (_, carried) = app.get(&path, Some(&teacher)).await;
+    assert_eq!(carried["latest_conversion"], old_conversion);
+    assert_eq!(carried["worksheet_id"], Value::Null);
+    assert_eq!(
+        app.post(
+            &help,
+            Some(&teacher),
+            json!({ "version_no": 2, "mode": "direction" })
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        app.post(
+            &help,
+            Some(&teacher),
+            json!({ "version_no": 1, "mode": "direction" })
+        )
+        .await
+        .0,
         StatusCode::CONFLICT
     );
     let rerun = start(&app, &teacher, &path, 2).await;
@@ -224,11 +288,22 @@ async fn a_teacher_can_review_record_decisions_edit_recheck_and_convert() {
         )
         .await;
     assert_eq!(converted, repeated);
+    assert_eq!(converted["version_no"], 2);
+    assert_ne!(converted["worksheet_id"], old_sheet_id);
+    let (_, old_worksheet) = app
+        .get(&format!("/api/worksheets/{old_sheet_id}"), Some(&teacher))
+        .await;
+    assert_eq!(old_worksheet["draft_review"]["version_no"], 1);
+    assert!(old_worksheet["content"]["blocks"][1]["instructions"]
+        .as_str()
+        .unwrap()
+        .starts_with("Read the story"));
     let worksheet_id = converted["worksheet_id"].as_i64().unwrap();
     let (_, worksheet) = app
         .get(&format!("/api/worksheets/{worksheet_id}"), Some(&teacher))
         .await;
     assert_eq!(worksheet["generated"], true, "{worksheet}");
+    assert_eq!(worksheet["entry"], "draft_review");
     assert_eq!(
         worksheet["content"]["blocks"][1]["instructions"], "Read and mark the clues.",
         "{worksheet}"
@@ -247,13 +322,15 @@ async fn a_teacher_can_review_record_decisions_edit_recheck_and_convert() {
         .get(&format!("/api/worksheets/{worksheet_id}"), Some(&another))
         .await;
     assert!(other_view.get("draft_review").is_none(), "{other_view}");
-    // Gone with the worksheet: the list no longer points at it.
+    // When the latest worksheet is deleted, the previous copy remains available.
     let (status, _) = app
         .delete(&format!("/api/worksheets/{worksheet_id}"), Some(&teacher))
         .await;
     assert_eq!(status, StatusCode::OK);
     let (_, listed) = app.get(ROOT, Some(&teacher)).await;
-    assert_eq!(listed[0]["worksheet_id"], Value::Null, "{listed}");
+    assert_eq!(listed[0]["worksheet_id"], old_sheet_id, "{listed}");
+    let (_, details) = app.get(&path, Some(&teacher)).await;
+    assert_eq!(details["latest_conversion"], old_conversion);
     let events: Vec<(String, Value)> = sqlx::query_as(
         "SELECT event, payload FROM usage_logs WHERE event LIKE 'draft_review_%' ORDER BY id",
     )
@@ -268,6 +345,19 @@ async fn a_teacher_can_review_record_decisions_edit_recheck_and_convert() {
     assert!(events
         .iter()
         .any(|(event, p)| event == "draft_review_converted" && p["worksheet_id"] == worksheet_id));
+    let modes: Vec<_> = events
+        .iter()
+        .filter(|(event, _)| event == "draft_review_revision_help")
+        .map(|(_, p)| (&p["mode"], &p["item_id"], &p["version_no"]))
+        .collect();
+    assert_eq!(
+        modes,
+        [
+            (&json!("direction"), &json!("1-2"), &json!(1)),
+            (&json!("manna"), &json!("1-2"), &json!(1)),
+            (&json!("direction"), &json!("1-2"), &json!(2)),
+        ]
+    );
 }
 
 #[tokio::test]

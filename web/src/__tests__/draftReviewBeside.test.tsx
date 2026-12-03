@@ -85,8 +85,9 @@ it("keeps the SIOP check beside the worksheet and jumps to the block it names", 
   expect(tab).toHaveAttribute("aria-selected", "true");
   expect(screen.getByRole("tab", { name: "課文" })).toHaveAttribute("aria-selected", "false");
   expect(await screen.findByRole("link", { name: "回到初稿檢核" })).toHaveAttribute("href", "/draft-reviews/7");
+  expect(screen.getByRole("link", { name: "回 SIOP 檢核" })).toHaveAttribute("href", "/draft-reviews/7");
   expect(api.calls.some((call) => call.method === "GET" && call.url.startsWith(REVIEW))).toBe(true);
-  expect(screen.getByText("還有 2 項部分符合或未見的項目還沒處理")).toBeInTheDocument();
+  expect(await screen.findByText("還有 2 項部分符合或未見的項目還沒處理")).toBeInTheDocument();
 
   // B ↔ b2: the block is lit; C ↔ b3 is not in the worksheet, so it is only named, and says so.
   const user = userEvent.setup();
@@ -331,4 +332,45 @@ it("goes back to the worksheet beside the conversation when a chat turn changed 
   rerender(chatOf({ busy: true }));
   rerender(chatOf());
   expect(screen.getByRole("tab", { name: "SIOP 檢核" })).toHaveAttribute("aria-selected", "true");
+});
+
+it("offers item-specific revision direction and Manna handoff after recording revise", async () => {
+  const decisions: DraftDecision[] = [];
+  const requests = mockApi(routes(sheet(), review(), {
+    [`PUT ${REVIEW}/checks/21/decisions/1-2`]: (call: MockCall) => {
+      const decision = { item_id: "1-2", ...call.body as Omit<DraftDecision, "item_id"> };
+      decisions.push(decision);
+      return decision;
+    },
+    [`POST ${REVIEW}/checks/21/revision-help/1-2`]: { direction: "加入學生可以使用的句型。" },
+  }));
+  renderApp("/draft-reviews/7");
+  const user = userEvent.setup();
+  await user.click(within(await screen.findByRole("group", { name: "處理 內容目標與語言目標" })).getByRole("button", { name: "我會修改" }));
+  const item = (await screen.findByRole("heading", { name: /內容目標與語言目標/ })).closest("li")!;
+  await user.click(await within(item).findByRole("button", { name: "看修改方向" }));
+  expect(await within(item).findByText("加入學生可以使用的句型。")).toBeInTheDocument();
+  expect(requests.lastBody("POST", `${REVIEW}/checks/21/revision-help/1-2`)).toEqual({ version_no: 1, mode: "direction" });
+  await user.click(within(item).getByRole("button", { name: "收起修改方向" }));
+  await user.click(within(item).getByRole("button", { name: "看修改方向" }));
+  expect(requests.calls.filter((call) => call.method === "POST" && call.url.includes("revision-help"))).toHaveLength(1);
+  await user.click(within(item).getByRole("button", { name: "請 Manna 幫我改" }));
+  expect(requests.lastBody("POST", `${REVIEW}/checks/21/revision-help/1-2`)).toEqual({ version_no: 1, mode: "manna" });
+  expect(await screen.findByRole("dialog", { name: "到學習單使用「改這一區」" })).toHaveTextContent("1-2");
+  expect(decisions).toEqual([{ item_id: "1-2", choice: "revise", reason: "" }]);
+});
+
+it("offers both the earlier worksheet and a new conversion when the draft has advanced", async () => {
+  mockApi(routes(sheet(), review({
+    version_no: 2, worksheet_id: null,
+    latest_conversion: { worksheet_id: 5, version_no: 1 },
+    versions: [{ version_no: 2, created_at: "2026-11-29T08:00:00Z" }, { version_no: 1, created_at: "2026-11-28T08:00:00Z" }],
+  })));
+  renderApp("/draft-reviews/7");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "完成，轉成學習單" }));
+  const dialog = within(screen.getByRole("dialog", { name: "完成，轉成學習單" }));
+  expect(dialog.getByText("已用第 1 版轉成學習單。")).toBeInTheDocument();
+  expect(dialog.getByRole("button", { name: "保留並開啟第 1 版的學習單" })).toBeInTheDocument();
+  expect(dialog.getByRole("button", { name: "用最新版另建學習單" })).toBeInTheDocument();
 });

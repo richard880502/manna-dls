@@ -1,6 +1,6 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { MaterialTextDialog, ParagraphPickerDialog } from "../components/material/LongMaterial";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { api, errorMessage } from "../api/client";
 import { ErrorText, Loading } from "../components/common";
 import { DraftCheckSide, sheetBlockNames } from "../components/draftReview/DraftCheckSide";
@@ -50,7 +50,15 @@ function WorksheetPageBody({ id, materialPane }: { id: number; materialPane: Mat
   const sideIds = useId();
   const [side, setSide] = useState<SideView>("check");
   const [checkOpened, setCheckOpened] = useState(true);
-  const spot = useBlockSpot();
+  const { lit, show } = useBlockSpot();
+  const location = useLocation();
+  const blockToShow = useRef((location.state as { draftBlock?: string } | null)?.draftBlock);
+  useEffect(() => {
+    const block = blockToShow.current;
+    if (!block || !state?.draft_review || !state.generated) return;
+    blockToShow.current = undefined;
+    if (state.content.blocks.some((entry) => entry.id === block && entry.enabled)) show(block);
+  }, [state, show]);
 
   // Whatever is still pending is saved when the page is left.
   useFlushOnUnmount(ws.flush);
@@ -94,6 +102,7 @@ function WorksheetPageBody({ id, materialPane }: { id: number; materialPane: Mat
           ) : null}
           <p className="crumbs">
             <Link to="/prep">我的作品</Link>
+            {draftReview && <> / <Link to={`/draft-reviews/${draftReview.review_id}`}>回 SIOP 檢核</Link></>}
             {state.lesson && (
               <>
                 {" "}
@@ -103,6 +112,7 @@ function WorksheetPageBody({ id, materialPane }: { id: number; materialPane: Mat
             )}
           </p>
           <h1>{shown === "options" ? "做一份學習單" : state.title || "未命名的學習單"}</h1>
+          {draftReview && <p className="quiet-note">已用初稿第 {draftReview.version_no} 版轉成學習單。</p>}
           {state.remixed_from && (
             <p className="quiet-note ws-remix-line">
               改編自「{state.remixed_from.title.trim() || "未命名的學習單"}」（{state.remixed_from.owner_name}）
@@ -146,7 +156,7 @@ function WorksheetPageBody({ id, materialPane }: { id: number; materialPane: Mat
                     onShowBlock={(blockId) => {
                       const hidden = shown === "options";
                       if (hidden) setView("result");
-                      spot.show(blockId, hidden ? 120 : 0);
+                      show(blockId, hidden ? 120 : 0);
                     }}
                   />
                 </div>
@@ -163,7 +173,7 @@ function WorksheetPageBody({ id, materialPane }: { id: number; materialPane: Mat
               {...(libraryId ? { onEditText: () => setFix("edit"), onPickParagraphs: () => setFix("pick") } : {})}
             />
           ) : (
-            <WorksheetWorkspace ws={ws} onAdjust={() => setView("options")} highlight={spot.lit} />
+            <WorksheetWorkspace ws={ws} onAdjust={() => setView("options")} highlight={lit} />
           )}
         </div>
       </div>

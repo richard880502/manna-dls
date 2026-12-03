@@ -313,3 +313,115 @@ async fn the_reader_serves_real_history_and_writes_audit_and_checksum_rows() {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn revision_help_appears_on_applicable_converted_worksheets_once() {
+    let app = test_app!();
+    let owner = app.teacher("T-RES-REVISION", "general").await;
+    let other = app.teacher("T-RES-OTHER", "general").await;
+    let owner_id = get_id(&app, &owner).await;
+    let other_id = get_id(&app, &other).await;
+    let mut worksheets = Vec::new();
+    for _ in 0..3 {
+        let (status, worksheet) = app.post("/api/worksheets", Some(&owner), json!({})).await;
+        assert_eq!(status, StatusCode::CREATED);
+        worksheets.push(worksheet["id"].as_i64().unwrap());
+    }
+    let review: i64 = sqlx::query_scalar(
+        "INSERT INTO draft_reviews (teacher_id,title,passage,passage_seq,class_profile)
+         VALUES ($1,'draft','{}',1,'') RETURNING id",
+    )
+    .bind(owner_id)
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    for version in 1..=3 {
+        sqlx::query(
+            "INSERT INTO draft_review_versions (review_id,version_no,blocks) VALUES ($1,$2,'[]')",
+        )
+        .bind(review)
+        .bind(version)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    }
+    for (version, worksheet) in [
+        (1, worksheets[0]),
+        (2, worksheets[1]),
+        (3, worksheets[2]),
+        (3, worksheets[2]),
+    ] {
+        sqlx::query("INSERT INTO draft_review_conversions (review_id,version_no,worksheet_id) VALUES ($1,$2,$3)")
+            .bind(review).bind(version).bind(worksheet).execute(&app.db).await.unwrap();
+    }
+    let payload = json!({"review_id": review, "version_no": 2, "check_id": 42,
+                         "item_id": "1", "mode": "direction", "worksheet_id": null});
+    let insert = |teacher: i64, event: &'static str, payload: Value, worksheet: Option<i64>| {
+        sqlx::query_scalar::<_, i64>("INSERT INTO usage_logs (teacher_id,event,payload,worksheet_id) VALUES ($1,$2,$3,$4) RETURNING id")
+            .bind(teacher).bind(event).bind(payload).bind(worksheet)
+    };
+    let before = insert(
+        owner_id,
+        "draft_review_revision_help",
+        payload.clone(),
+        None,
+    )
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    let linked = insert(
+        owner_id,
+        "draft_review_revision_help",
+        payload.clone(),
+        Some(worksheets[1]),
+    )
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    let wrong_teacher = insert(
+        other_id,
+        "draft_review_revision_help",
+        payload.clone(),
+        None,
+    )
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    let other_event = insert(owner_id, "other_event", payload, None)
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    insert(
+        owner_id,
+        "draft_review_revision_help",
+        json!({"review_id":"bad","version_no":"bad"}),
+        None,
+    )
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    let rows: Vec<(i64, i64, Value)> = sqlx::query_as(
+        "SELECT worksheet_id,event_id,details FROM research.timeline
+         WHERE kind='operation' AND event_id = ANY($1) ORDER BY worksheet_id,event_id",
+    )
+    .bind(vec![before, linked, wrong_teacher, other_event])
+    .fetch_all(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    assert_eq!(
+        rows.iter()
+            .filter(|row| row.1 == before)
+            .map(|row| row.0)
+            .collect::<Vec<_>>(),
+        vec![worksheets[1], worksheets[2]]
+    );
+    assert_eq!(
+        rows.iter()
+            .filter(|row| row.1 == linked)
+            .map(|row| row.0)
+            .collect::<Vec<_>>(),
+        vec![worksheets[1]]
+    );
+    assert_eq!(rows[0].2["mode"], "direction");
+}
