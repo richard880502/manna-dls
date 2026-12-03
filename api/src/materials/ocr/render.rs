@@ -98,30 +98,98 @@ pub async fn render_pdf_page(pdf: &Path, dir: &Path, page: i32) -> Result<Vec<u8
     render_pdf_page_at(pdf, dir, page, PAGE_WIDTH_PX).await
 }
 
-/// Page `page` (from 1) of `pdf` as a PNG `width` pixels wide (the 知識庫 previews are small).
+/// Page `page` (from 1) of `pdf` as a PNG `width` pixels wide, however tall the page makes it:
+/// OCR ([`render_pdf_page`]) and the previews of worksheets, whose PDFs this server made itself.
 pub async fn render_pdf_page_at(
     pdf: &Path,
     dir: &Path,
     page: i32,
     width: u32,
 ) -> Result<Vec<u8>, String> {
+    pdftoppm(
+        pdf,
+        dir,
+        page,
+        &scale_args(Scale::Width { width, crop: None }),
+    )
+    .await
+}
+
+/// Page `page` (from 1) of `pdf` as a PNG `width` pixels wide, with its long side at most
+/// `max_side` (the 知識庫 previews and the pages of 看原檔, which any teacher can ask for). At a
+/// fixed width a page 10 pt wide and 1000 pt tall is 100 000 px tall, about 400 MB in poppler; so
+/// the first pass crops the render at `max_side` × `max_side` (poppler then draws only that
+/// slice), and a page that reaches the crop is rendered again whole, scaled down to `max_side` on
+/// its long side. An ordinary page takes one pass and comes out exactly as
+/// [`render_pdf_page_at`] draws it.
+pub async fn render_pdf_page_within(
+    pdf: &Path,
+    dir: &Path,
+    page: i32,
+    width: u32,
+    max_side: u32,
+) -> Result<Vec<u8>, String> {
+    let crop = Some(max_side);
+    let first = pdftoppm(pdf, dir, page, &scale_args(Scale::Width { width, crop })).await?;
+    if png_size(&first).is_some_and(|size| !reaches(size, max_side)) {
+        return Ok(first);
+    }
+    pdftoppm(pdf, dir, page, &scale_args(Scale::LongSide(max_side))).await
+}
+
+/// How `pdftoppm` sizes a page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Scale {
+    /// `width` px wide (height to match), optionally cropped to `crop` × `crop` px.
+    Width { width: u32, crop: Option<u32> },
+    /// The long side this many px (the page's shape kept).
+    LongSide(u32),
+}
+
+fn scale_args(scale: Scale) -> Vec<String> {
+    match scale {
+        Scale::Width { width, crop } => {
+            let mut args = vec![
+                "-scale-to-x".to_string(),
+                width.to_string(),
+                "-scale-to-y".to_string(),
+                "-1".to_string(),
+            ];
+            if let Some(side) = crop {
+                args.extend(["-W".to_string(), side.to_string()]);
+                args.extend(["-H".to_string(), side.to_string()]);
+            }
+            args
+        }
+        Scale::LongSide(side) => vec!["-scale-to".to_string(), side.to_string()],
+    }
+}
+
+/// Whether a render of this size may have been cut by the crop at `max_side`.
+fn reaches((width, height): (u32, u32), max_side: u32) -> bool {
+    width >= max_side || height >= max_side
+}
+
+/// Width and height of a PNG, from its header.
+fn png_size(png: &[u8]) -> Option<(u32, u32)> {
+    let signature = png.get(..8)? == b"\x89PNG\r\n\x1a\n";
+    let header = png.get(12..16)? == b"IHDR";
+    let number = |at: usize| Some(u32::from_be_bytes(png.get(at..at + 4)?.try_into().ok()?));
+    (signature && header).then_some((number(16)?, number(20)?))
+}
+
+async fn pdftoppm(pdf: &Path, dir: &Path, page: i32, scale: &[String]) -> Result<Vec<u8>, String> {
     let prefix = dir.join(format!("page-{page}"));
     let page_arg = page.to_string();
-    let width = width.to_string();
-    let args: Vec<&std::ffi::OsStr> = vec![
+    let mut args: Vec<&std::ffi::OsStr> = vec![
         "-png".as_ref(),
         "-f".as_ref(),
         page_arg.as_ref(),
         "-l".as_ref(),
         page_arg.as_ref(),
-        "-scale-to-x".as_ref(),
-        width.as_ref(),
-        "-scale-to-y".as_ref(),
-        "-1".as_ref(),
-        "-singlefile".as_ref(),
-        pdf.as_os_str(),
-        prefix.as_os_str(),
     ];
+    args.extend(scale.iter().map(std::ffi::OsStr::new));
+    args.extend(["-singlefile".as_ref(), pdf.as_os_str(), prefix.as_os_str()]);
     let out = run("pdftoppm", &args).await?;
     let file = prefix.with_extension("png");
     let bytes = tokio::fs::read(&file).await;
@@ -250,6 +318,45 @@ mod tests {
             prepare_image(&big_junk, "png"),
             Err(MSG_IMAGE_UNREADABLE.to_string())
         );
+    }
+
+    #[test]
+    fn a_bounded_render_crops_first_and_scales_the_long_side_after() {
+        assert_eq!(
+            scale_args(Scale::Width {
+                width: 1000,
+                crop: Some(2000)
+            }),
+            [
+                "-scale-to-x",
+                "1000",
+                "-scale-to-y",
+                "-1",
+                "-W",
+                "2000",
+                "-H",
+                "2000"
+            ]
+        );
+        assert_eq!(
+            scale_args(Scale::Width {
+                width: 1400,
+                crop: None
+            }),
+            ["-scale-to-x", "1400", "-scale-to-y", "-1"]
+        );
+        assert_eq!(scale_args(Scale::LongSide(2000)), ["-scale-to", "2000"]);
+        // An A4 page at 1000 px wide is drawn once; a tall or turned page reaches the crop.
+        assert!(!reaches((1000, 1416), 2000));
+        assert!(reaches((1000, 2000), 2000));
+        assert!(reaches((2000, 1000), 2000));
+    }
+
+    #[test]
+    fn png_size_reads_the_header() {
+        assert_eq!(png_size(&png(37, 21)), Some((37, 21)));
+        assert_eq!(png_size(b"\x89PNG\r\n\x1a\n short"), None);
+        assert_eq!(png_size(b"GIF89a not a png at all, long enough"), None);
     }
 
     #[test]

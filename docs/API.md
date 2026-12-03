@@ -4260,8 +4260,8 @@ interface LessonDeletePreview { worksheets: number; runs: number; }
 
 ## `GET /api/materials/:id/pages/:page`（看原檔）
 
-- 上傳的 PDF 第 `page` 頁（從 1 起）的圖片：`image/jpeg`，寬 1000 px，由 `pdftoppm`（正式映像已有 poppler-utils）現場轉出。讀取權限同原檔（自己的或平台教材，需 `UseMaterials`）；不是 PDF、沒有原檔、超過 `page_count` 或超過 60 頁 → 404；沒有儲存空間或沒裝 `pdftoppm` → 503。
-- 標頭同預覽圖：`ETag`（原檔 SHA-256＋頁碼＋寬度，`If-None-Match` → 304）、`Cache-Control: private, max-age=3600`、`Vary: Authorization`，以及 `X-Content-Type-Options: nosniff` 與 `Content-Security-Policy: default-src 'none'; sandbox`。不存放轉出的圖（瀏覽器自己快取），所以刪除教材時沒有東西要清。
+- 上傳的 PDF 第 `page` 頁（從 1 起）的圖片：`image/jpeg`，寬 1000 px，由 `pdftoppm`（正式映像已有 poppler-utils）轉出；不論頁面形狀，長邊都不超過 2000 px（比寬度兩倍還長或橫放的頁面，整頁縮到長邊 2000 px；先以 2000×2000 裁切轉一次，碰到邊才整頁重轉，所以 poppler 的記憶體有上限）。讀取權限同原檔（自己的或平台教材，需 `UseMaterials`）；不是 PDF、沒有原檔、超過 `page_count` 或超過 60 頁 → 404；沒有儲存空間或沒裝 `pdftoppm` → 503。
+- 標頭同預覽圖：`ETag`（原檔 SHA-256＋頁碼＋寬度，`If-None-Match` → 304）、`Cache-Control: private, max-age=3600`、`Vary: Authorization`，以及 `X-Content-Type-Options: nosniff` 與 `Content-Security-Policy: default-src 'none'; sandbox`。每個檔案的每一頁只轉一次：存在檔案儲存空間 `pages/w1000/<原檔 SHA-256>/p<頁>.jpg`，同一個檔案的教材共用；最後一份持有這個檔案的教材永久刪除時一起刪掉（同預覽圖：刪不掉就不刪教材、回 503）。同時轉檔最多 2 頁，名額與知識庫預覽圖分開；原檔串流寫進暫存檔，不整份讀進記憶體。
 - 為什麼不直接 `inline` 送 PDF：瀏覽器內建的 PDF 檢視器不能在這個 sandbox CSP 下執行，放寬它就等於拿掉所有檔案共用的保護；手機的瀏覽器也不會在頁面裡顯示 PDF。所以仍只有圖片離開 API，`/file` 照舊是下載。
 
 ## 頁面

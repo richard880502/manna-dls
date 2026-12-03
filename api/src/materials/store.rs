@@ -1395,9 +1395,10 @@ pub async fn delete(state: &AppState, actor_id: i64, row: MaterialRow) -> AppRes
     Ok(deleted)
 }
 
-/// Step 1 of [`delete`]: removes the original object and its preview from the store. On an
-/// error (503, said in Chinese) the caller deletes no rows. An object that is already gone is
-/// not an error, so a delete whose rows failed after this step can simply be tried again.
+/// Step 1 of [`delete`]: removes the original object, its preview and its kept pages from the
+/// store. On an error (503, said in Chinese) the caller deletes no rows. An object that is
+/// already gone is not an error, so a delete whose rows failed after this step can simply be
+/// tried again.
 pub async fn remove_files(state: &AppState, row: &MaterialRow) -> AppResult<()> {
     let id = row.id;
     if let Some(key) = &row.storage_key {
@@ -1407,8 +1408,10 @@ pub async fn remove_files(state: &AppState, row: &MaterialRow) -> AppResult<()> 
                     .into(),
             ));
         };
-        // Its preview first (知識庫): a failure there also leaves everything in place.
+        // Its preview (知識庫) and kept pages (看原檔) first: a failure there also leaves
+        // everything in place.
         super::thumbnail::forget(state, row).await?;
+        super::pages::forget(state, row).await?;
         match storage.delete(key).await {
             Ok(()) => {}
             Err(e) => {
