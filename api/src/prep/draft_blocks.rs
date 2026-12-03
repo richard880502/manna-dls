@@ -583,6 +583,7 @@ impl Blocks {
             .map(|b| DraftBlock {
                 text: b.lines.join("\n"),
                 page: b.page,
+                from: None,
             })
             .collect()
     }

@@ -13,6 +13,9 @@ export const REMOTE_KEY = "manna_dls_remote";
 export const QUEUE_PREFIX = "manna_dls_record_queue:";
 export const DRAFT_PREFIX = "manna:home-draft:";
 export const ORIGIN_PREFIX = "manna:prep-origin:";
+export const DRAFT_EDIT_PREFIX = "manna.draftReview.edit:";
+/** Blocks being edited on a draft review: one entry per review and the version they started from. */
+export const draftEditKey = (reviewId: number, version: number) => `${DRAFT_EDIT_PREFIX}${reviewId}:${version}`;
 export const stageStorageKey = (lessonId: number) => `manna.lesson.${lessonId}.stage`;
 
 function storage(scope: Scope): Storage {
@@ -34,6 +37,20 @@ export function writeStored(key: string, value: string | null, scope: Scope = "l
     return true;
   } catch {
     return false;
+  }
+}
+
+/** Removes every entry whose key starts with `prefix`, except `keep`. */
+export function removeStoredWithPrefix(prefix: string, keep?: string): void {
+  try {
+    const stale: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (key?.startsWith(prefix) && key !== keep) stale.push(key);
+    }
+    stale.forEach((key) => window.localStorage.removeItem(key));
+  } catch {
+    // Blocked storage: nothing was kept, so there is nothing to remove.
   }
 }
 

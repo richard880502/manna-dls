@@ -4268,3 +4268,21 @@ interface LessonDeletePreview { worksheets: number; runs: number; }
 ## 測試
 
 `FAKE_OCR_WORKSHEET`（Phase 2.10「測試用假 OCR」）回傳一份有版面標籤的虛構學習單。`api/tests/ocr.rs` 用合成的「整頁一行」文字層測：辨識中 409、讀好後依版面分出的區塊（頁首、大題、表格、清單）與校正過的單字、網址、頁碼，以及覆蓋率高、低、很低三種情況與提醒；`api/tests/materials.rs` 測 OCR 關閉時照文字層分區塊、沒有提醒。單元測試在 `prep::draft_blocks`、`prep::draft_ocr` 與 `materials::ocr`（沒有行結構的門檻）。前端在 `web/src/__tests__/draftReview.test.tsx`。
+
+# 初稿檢核頁：兩欄各自捲動、檢核結果跟著新版本、沒存的修改不會不見
+
+## `GET /api/draft-reviews/:id?version_no=&check_id=` 的變動
+
+- `check.version_no`：這次檢核讀的是第幾版（舊的欄位 `id`、`status`、`error`、`core_used`、`items` 不變）。
+- **檢核跟著新版本**：老師修改初稿、儲存新版本後，新的版本還沒有檢核。這時（沒帶 `check_id`、所顯示的版本自己沒有任何檢核）`check` 回**較早版本中最近一次 `done` 的檢核**，連同它的 `decisions`；`check.version_no` 小於 `version_no` 就是這種情形。所顯示的版本有自己的檢核（不論進行中或失敗）就用它，不再帶前一版的；帶了 `check_id` 只找那一版自己的檢核（找不到 404）。`checks`（紀錄清單）仍只有真的跑過的檢核。
+- **位置換算**：帶過來的檢核，每筆 `evidence.block`／`evidence.line`／`evidence.page` 和 `fix_at.block` 都換成**所顯示的版本**的位置。回應時才算，資料庫裡存的檢核不改。
+  - `save` 在新版本每個區塊記下 `from`（它來自上一版的第幾塊，從 0 起算；新區塊與這次改動前存的版本沒有）。區塊 JSON 因此多一個選填欄位 `from`，不需要 migration；`GET` 的 `blocks` 不回 `from`。前後兩版文字與頁碼都一樣時仍不產生新版本（`from` 不算內容）。
+  - 隔了幾版就沿著每一版的 `from` 一步一步追。追不到（區塊被移除，或那一版沒有 `from`）時，在下一版找文字完全相同的區塊；也沒有就算移除：evidence 多 `gone: true`（區塊字母是舊的，不可當連結用），`fix_at` 變 `null`。
+  - 每筆 evidence 多 `changed: boolean`：引文不在對應區塊的那一行了（比對的方式跟檢核產生 `quote` 時一樣：去頭尾空白、最多 180 字）。同一個區塊裡這一行只是移到別行時，`line` 改成新行號、`changed` 為 `false`。`gone` 的 evidence 是 `changed: false, gone: true`。自己版本的檢核沒有 `changed`、`gone` 這兩個欄位。
+- `POST /api/draft-reviews/:id/checks/:check_id/decisions/:item_id` 不變：只要求是這份初稿的 `done` 檢核，所以帶過來的檢核可以照樣記錄處理方式。
+
+## 頁面（`web/src/pages/DraftReviewPage.tsx`）
+
+- 寬螢幕（兩欄，> 50rem）：「初稿內容」「SIOP 檢核」兩個面板各自有垂直捲軸（`max-height` 用 `--sticky-top`，同 `.help-panel`），標題列在面板內黏在最上面；編輯時「儲存新版本／新增區塊／取消編輯」黏在左面板最下面。點依據、「建議改在區塊 X」或標籤只捲動**目標所在的那個面板**（大致置中），不動正在讀的面板、也不動整頁；`focus()` 用 `preventScroll`。窄螢幕（一欄）照舊捲整頁（`scrollIntoView`）。
+- `check.version_no !== version` 時，清單上方有一行「這是第 n 版的檢核結果。初稿已經改到第 m 版，全部改完後可以按「重新檢核」。」（畫面上是舊版時改寫成「這是第 n 版的檢核結果，第 m 版沒有自己的檢核。」）。`changed` 的依據保留連結並加註「這一行已經改過」（不再標出該行）；`gone` 的依據沒有連結，引文旁寫「原本的區塊已經移除」。草稿上的標籤與「建議改在區塊 X」用換算後的位置。「這個版本還沒有檢核結果。」只在沒有自己的、也沒有帶過來的檢核時出現。`canDecide`：帶過來的檢核是最新一次 `done` 的檢核、且畫面上是最新版時才可以記錄處理方式。儲存新版本後，正在處理的項目維持標示並捲到可見。
+- **沒存的修改**：編輯器開著時，正在編輯的區塊（只在跟已存版本不同時）存在 `localStorage`，鍵是 `manna.draftReview.edit:{review_id}:{起始版本}`，值 `[{ text, from, page }]`（讀寫都包 try/catch）。同一份初稿同一版再開時，直接開著編輯器放回這些區塊並顯示「已還原上次還沒儲存的修改。」與「捨棄」。儲存新版本、取消編輯、捨棄、以及開啟時起始版本已不是最新版（同一份初稿其他版本的鍵）都會清掉。
