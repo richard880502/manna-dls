@@ -243,6 +243,7 @@ describe("社群貼文: the preview and the tiles", () => {
         { url: "javascript:alert(1)", label: "壞連結", kind: "other" },
       ],
       images: [{ id: 5, width: 10, height: 10 }],
+      blocks: [],
     };
     mockApi(on({ "GET /api/community/worksheets": page([c]), "GET /api/community/worksheets/11": p }));
     const user = userEvent.setup();
