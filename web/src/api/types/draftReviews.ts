@@ -24,6 +24,16 @@ export interface DraftSummary {
   id: number;
   title: string;
   created_at: string;
+  /** The newest worksheet this draft was turned into, while it still exists. */
+  worksheet_id: number | null;
+}
+
+/** On a worksheet made by 「轉入學習單」: the draft review it came from. */
+export interface WorksheetDraftReview {
+  review_id: number;
+  /** The version whose blocks became the worksheet's blocks `b1…bn` (A ↔ b1, B ↔ b2, …). */
+  version_no: number;
+  title: string;
 }
 
 export interface DraftVersion {
@@ -103,5 +113,7 @@ export interface DraftReview {
   };
   decisions: DraftDecision[];
   worksheet_id: number | null;
+  /** 上傳的 PDF 可能讀漏、或改用檔案裡的文字分區塊時，給教師的一句話；其他時候省略 */
+  notice?: string;
   items: DraftCriterion[];
 }

@@ -1,9 +1,10 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
-import type { DraftDecision, DraftReview } from "../api/types";
+import type { DraftDecision, DraftReview, MaterialDetail, MaterialOcr, UploadedMaterial } from "../api/types";
+import { ocrConfig } from "../lib/ocr";
 import { draftEditKey, readStored } from "../lib/storage";
-import { baseRoutes, mockApi, renderApp, signIn, type MockCall } from "../test/mockApi";
+import { baseRoutes, mockApi, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
 
 const ROOT = "/api/draft-reviews";
 const REVIEW = `${ROOT}/7`;
@@ -218,6 +219,169 @@ it("tells the teacher that an uploaded draft is cut by task, a table staying who
   await user.click(screen.getByRole("radio", { name: "上傳 Word／PDF" }));
   expect(screen.getByLabelText("初稿檔案（.docx 或 .pdf）"))
     .toHaveAccessibleDescription(/依大題.*分成區塊，表格整張算一塊/);
+});
+
+// ---------------------------------------------------------------- a PDF draft read by OCR
+
+const DRAFT_TEXT = "My Ideal Pet";
+
+/** An uploaded PDF draft as the server returns it (synthetic: a title line of text). */
+const pdfDraft = (ocr: MaterialOcr, overrides: Partial<MaterialDetail> = {}): MaterialDetail => ({
+  looks_like_worksheet: false, id: 6, kind: "document", origin: "upload", title: "ideal-pet",
+  source_note: "", url: null, filename: "ideal-pet.pdf", content_type: "application/pdf",
+  size_bytes: 4096, sha256: "ab".repeat(32), has_file: true, text_status: "ready", text_truncated: false,
+  page_count: 1, paragraph_count: 1, word_count: 3, revision: 1,
+  created_at: SAVED_AT, updated_at: SAVED_AT, lessons: [], worksheet_count: 0, annotation_count: 0,
+  scope: "personal", purpose: "material", category: "", tags: [], ocr, text_source: "file",
+  text: DRAFT_TEXT, paragraphs: [{ id: "p1", no: 1, text: DRAFT_TEXT, page: 1 }],
+  ...overrides,
+});
+const ocrState = (status: MaterialOcr["status"], done_pages = 0, total_pages = 0, error: string | null = null) =>
+  ({ status, done_pages, total_pages, error });
+
+/** From the home page to the upload form, a passage attached and `name` chosen as the draft. */
+async function uploadDraft(user: ReturnType<typeof userEvent.setup>, name: string) {
+  renderApp("/");
+  await user.click(await screen.findByRole("link", { name: "我已有初稿，請 Manna 檢核" }));
+  await user.click(screen.getByRole("button", { name: "附上課文" }));
+  await user.click(screen.getByRole("button", { name: "貼上文字" }));
+  const article = within(screen.getByRole("dialog"));
+  await user.type(article.getByRole("textbox", { name: "貼上教材文字" }), "Pets live in many places.");
+  await user.click(article.getByRole("button", { name: "附上" }));
+  await user.click(screen.getByRole("radio", { name: "上傳 Word／PDF" }));
+  const input = screen.getByLabelText("初稿檔案（.docx 或 .pdf）");
+  expect(input).toHaveAccessibleDescription(/上傳的 PDF 會先用文字辨識服務讀取版面，再由 Manna 分成區塊。/);
+  await user.upload(input, new File(["%PDF-1.4"], name, { type: "application/pdf" }));
+}
+
+it("waits while Manna reads a PDF draft's layout, then saves it without another upload", async () => {
+  signIn();
+  ocrConfig.pollMs = 20;
+  let server = pdfDraft(ocrState("queued", 0, 2), { text_status: "ready" });
+  const review: DraftReview = {
+    id: 7, title: "ideal-pet", passage_title: "", unit_id: null, source_material_id: 6,
+    version_no: 1, worksheet_id: null, blocks: [{ text: DRAFT_TEXT, page: 1 }],
+    versions: [{ version_no: 1, created_at: SAVED_AT }], checks: [], check: null, decisions: [], items: [],
+    notice: "Manna 讀這份檔案時可能漏了一些文字，請對照原檔檢查。",
+  };
+  const api = mockApi({
+    ...baseRoutes(),
+    [`GET ${ROOT}`]: [],
+    "POST /api/materials/upload": () => server,
+    "GET /api/materials/6": () => server,
+    [`POST ${ROOT}`]: { id: 7 },
+    [`POST ${REVIEW}/checks`]: { id: 21 },
+    [`GET ${REVIEW}`]: review,
+  });
+  const user = userEvent.setup({ applyAccept: false });
+  await uploadDraft(user, "ideal-pet.pdf");
+
+  // Only this form asks for the layout to be read.
+  const sent = api.fetchMock.mock.calls.find(([url]) => String(url) === "/api/materials/upload")?.[1]?.body as FormData;
+  expect(sent.get("read_layout")).toBe("true");
+  expect(await screen.findByText("Manna 正在讀初稿的版面（第 1／2 頁）…")).toBeInTheDocument();
+  expect(screen.getByText("讀好就可以按「儲存初稿並檢核」，不用重新上傳。")).toBeInTheDocument();
+  const save = screen.getByRole("button", { name: "儲存初稿並檢核" });
+  expect(save).toBeDisabled();
+
+  server = pdfDraft(ocrState("done", 2, 2), { text_source: "ocr", revision: 2 });
+  await vi.waitFor(() => expect(save).toBeEnabled());
+  expect(screen.queryByText(/讀初稿的版面/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/檔案裡的文字分區塊/)).not.toBeInTheDocument();
+  await user.click(save);
+
+  // The upload form has a note of its own: wait for the review page's region, then its note.
+  const blocks = await screen.findByRole("region", { name: "初稿內容" });
+  expect(within(blocks).getByRole("note")).toHaveTextContent("Manna 讀這份檔案時可能漏了一些文字，請對照原檔檢查。");
+  expect(api.lastBody("POST", ROOT)).toMatchObject({ source_material_id: 6 });
+  expect(api.callsTo("POST", "/api/materials/upload")).toHaveLength(1);
+});
+
+it("says when a PDF draft is cut from the file's own text: OCR failed or not on here", async () => {
+  signIn();
+  ocrConfig.pollMs = 20;
+  let server = pdfDraft(ocrState("queued", 0, 1));
+  mockApi({
+    ...baseRoutes(),
+    [`GET ${ROOT}`]: [],
+    "POST /api/materials/upload": () => server,
+    "GET /api/materials/6": () => server,
+    "POST /api/materials/6/ocr": () => {
+      server = pdfDraft(ocrState("queued", 0, 1));
+      return respond(202, server);
+    },
+  });
+  const user = userEvent.setup({ applyAccept: false });
+  await uploadDraft(user, "ideal-pet.pdf");
+  const save = screen.getByRole("button", { name: "儲存初稿並檢核" });
+  expect(await screen.findByText("Manna 正在讀初稿的版面（第 1／1 頁）…")).toBeInTheDocument();
+
+  // Failed: why, 再試一次, and the file's text may be used at once.
+  server = pdfDraft(ocrState("failed", 1, 1, "這一頁沒有辨識成功。"));
+  expect(await screen.findByText("辨識沒有成功：這一頁沒有辨識成功。")).toBeInTheDocument();
+  expect(screen.getByText("也可以直接送出，Manna 會改用檔案裡的文字分區塊。")).toBeInTheDocument();
+  expect(save).toBeEnabled();
+  // Started again: held back until it is read.
+  await user.click(screen.getByRole("button", { name: "再試一次" }));
+  expect(await screen.findByText("Manna 正在讀初稿的版面（第 1／1 頁）…")).toBeInTheDocument();
+  expect(save).toBeDisabled();
+
+  // OCR not on here: another upload comes back unread, and is cut from its text.
+  server = pdfDraft(ocrState("none"), { id: 8, filename: "other.pdf" });
+  await user.upload(screen.getByLabelText("初稿檔案（.docx 或 .pdf）"),
+    new File(["%PDF-1.4"], "other.pdf", { type: "application/pdf" }));
+  expect(await screen.findByText("這次沒有用文字辨識，會直接用檔案裡的文字分區塊。")).toBeInTheDocument();
+  expect(save).toBeEnabled();
+  expect(screen.queryByText(/讀初稿的版面/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/辨識沒有成功/)).not.toBeInTheDocument();
+});
+
+it("says what happens to a PDF draft that is not read for its layout", async () => {
+  signIn();
+  const PAGES = "這份 PDF 有 45 頁，文字辨識最多讀 40 頁，所以這次不用文字辨識讀版面，會直接用檔案裡的文字分區塊。";
+  let server: UploadedMaterial = { ...pdfDraft(ocrState("none"), { page_count: 45 }),
+    draft_note: { reason: "too_many_pages", message: PAGES } };
+  mockApi({
+    ...baseRoutes(),
+    [`GET ${ROOT}`]: [],
+    "POST /api/materials/upload": () => server,
+  });
+  const user = userEvent.setup({ applyAccept: false });
+  await uploadDraft(user, "deck.pdf");
+  const save = screen.getByRole("button", { name: "儲存初稿並檢核" });
+  const input = screen.getByLabelText("初稿檔案（.docx 或 .pdf）");
+  const again = async (name: string) =>
+    user.upload(input, new File(["%PDF-1.4"], name, { type: "application/pdf" }));
+
+  // More pages than OCR reads: the file's text, and the reason.
+  expect(await screen.findByText(PAGES)).toBeInTheDocument();
+  expect(screen.queryByText("這次沒有用文字辨識，會直接用檔案裡的文字分區塊。")).not.toBeInTheDocument();
+  expect(save).toBeEnabled();
+
+  // The same file already in use in her library.
+  const IN_USE = "這份檔案已經在你的教材庫裡，而且有課例、學習單或註記用到它。為了不改動它，這次不用文字辨識讀版面，會直接用檔案裡的文字分區塊。";
+  server = { ...pdfDraft(ocrState("none"), { id: 8 }), reused: true, draft_note: { reason: "in_use", message: IN_USE } };
+  await again("story.pdf");
+  expect(await screen.findByText(IN_USE)).toBeInTheDocument();
+  expect(screen.queryByText(PAGES)).not.toBeInTheDocument();
+  expect(save).toBeEnabled();
+
+  // Longer than a review takes: said at once, nothing to send.
+  const LONG = "初稿約 20,000 字，檢核最多 16,000 字。請刪掉不需要檢核的部分（例如課文全文或答案），或把學習單分成幾份初稿檢核。";
+  server = { ...pdfDraft(ocrState("none"), { id: 9 }), draft_note: { reason: "too_long", message: LONG } };
+  await again("long.pdf");
+  expect(await screen.findByText(LONG)).toBeInTheDocument();
+  expect(screen.queryByText(/檔案裡的文字分區塊/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/沒有完整的可讀文字/)).not.toBeInTheDocument();
+  expect(save).toBeDisabled();
+
+  // OCR ran and read nothing: the file's text, not 「沒有用文字辨識」.
+  server = pdfDraft(ocrState("done", 1, 1, "辨識完成，但沒有找到文字。"), { id: 10 });
+  await again("blank.pdf");
+  expect(await screen.findByText("文字辨識沒有讀到文字，會直接用檔案裡的文字分區塊。")).toBeInTheDocument();
+  expect(screen.queryByText("這次沒有用文字辨識，會直接用檔案裡的文字分區塊。")).not.toBeInTheDocument();
+  expect(screen.queryByText(LONG)).not.toBeInTheDocument();
+  expect(save).toBeEnabled();
 });
 
 const CRITERIA: DraftReview["items"] = [

@@ -10,11 +10,14 @@ use sqlx::PgExecutor;
 use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
+use crate::materials::ocr::html::OcrPage;
 use crate::materials::store as materials;
 use crate::materials::PastedMaterial;
 use crate::prep::draft_blocks::{self, Piece};
 use crate::prep::draft_carry;
 use crate::prep::draft_check::{self, DraftBlock, Judgement, MAX_DRAFT_CHARS};
+use crate::prep::draft_ocr::{self, DraftRead};
+use crate::prep::draft_upload::{self, draft_chars};
 use crate::prep::selfcheck::{self, Rating};
 use crate::queue::handlers::{KIND_DRAFT_REVIEW_CHECK, REF_DRAFT_REVIEW_CHECK};
 use crate::teaching_context::owned_unit;
@@ -29,14 +32,15 @@ struct Review {
     title: String,
     passage: DbJson<Material>,
     passage_seq: i32,
+    read_note: Option<String>,
 }
 
 async fn owned(db: impl PgExecutor<'_>, id: i64, teacher_id: i64, lock: bool) -> AppResult<Review> {
     let query = if lock {
-        "SELECT id, unit_id, source_material_id, title, passage, passage_seq
+        "SELECT id, unit_id, source_material_id, title, passage, passage_seq, read_note
            FROM draft_reviews WHERE id = $1 AND teacher_id = $2 FOR UPDATE"
     } else {
-        "SELECT id, unit_id, source_material_id, title, passage, passage_seq
+        "SELECT id, unit_id, source_material_id, title, passage, passage_seq, read_note
            FROM draft_reviews WHERE id = $1 AND teacher_id = $2"
     };
     sqlx::query_as(query)
@@ -52,6 +56,8 @@ pub(super) struct ReviewSummary {
     id: i64,
     title: String,
     created_at: DateTime<Utc>,
+    /// The newest worksheet (any version) this review was converted into and that still exists.
+    worksheet_id: Option<i64>,
 }
 
 pub(super) async fn list(
@@ -60,7 +66,12 @@ pub(super) async fn list(
 ) -> AppResult<Json<Vec<ReviewSummary>>> {
     Ok(Json(
         sqlx::query_as(
-            "SELECT id, title, created_at FROM draft_reviews WHERE teacher_id = $1 ORDER BY id DESC",
+            "SELECT r.id, r.title, r.created_at,
+                    (SELECT w.id FROM draft_review_conversions c
+                       JOIN worksheets w ON w.id = c.worksheet_id
+                      WHERE c.review_id = r.id AND w.deleted_at IS NULL
+                      ORDER BY c.id DESC LIMIT 1) AS worksheet_id
+               FROM draft_reviews r WHERE r.teacher_id = $1 ORDER BY r.id DESC",
         )
         .bind(teacher.id())
         .fetch_all(&state.db)
@@ -110,25 +121,8 @@ fn check_blocks(blocks: &[DraftBlock]) -> AppResult<()> {
     Ok(())
 }
 
-/// `16000` as 「16,000」.
-fn grouped(n: usize) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
-
 fn too_long(chars: usize) -> AppError {
-    AppError::bad_request(format!(
-        "初稿約 {} 字，檢核最多 {} 字。請刪掉不需要檢核的部分（例如課文全文或答案），或把學習單分成幾份初稿檢核。",
-        grouped(chars),
-        grouped(MAX_DRAFT_CHARS)
-    ))
+    AppError::bad_request(draft_upload::too_long_message(chars))
 }
 
 /// A Word draft read again from its stored file, for what only the file knows: heading styles,
@@ -153,6 +147,68 @@ async fn word_pieces(state: &AppState, row: &materials::MaterialRow) -> Option<V
             .zip(row.paragraphs.iter())
             .all(|(read, stored)| read.text == stored.text);
     same.then(|| paragraphs.into_iter().map(Piece::from).collect())
+}
+
+fn stored_pieces(row: &materials::MaterialRow) -> Vec<Piece> {
+    row.paragraphs.0.iter().cloned().map(Piece::from).collect()
+}
+
+/// A PDF draft read by OCR, from the layout-labelled blocks kept with it (`ocr_pages`): headings,
+/// tables and lists in reading order, which the paragraphs alone no longer show; with those
+/// blocks. `None` (not read by OCR, no blocks, or blocks that no longer give the stored
+/// paragraphs) falls back to the paragraphs.
+async fn ocr_pieces(
+    db: &sqlx::PgPool,
+    row: &materials::MaterialRow,
+) -> sqlx::Result<Option<(Vec<Piece>, Vec<OcrPage>)>> {
+    if row.text_source != crate::materials::ocr::SOURCE_OCR {
+        return Ok(None);
+    }
+    let pages: Option<DbJson<Vec<OcrPage>>> =
+        sqlx::query_scalar("SELECT ocr_pages FROM materials WHERE id = $1")
+            .bind(row.id)
+            .fetch_optional(db)
+            .await?
+            .flatten();
+    Ok(pages.and_then(|pages| {
+        draft_blocks::ocr_pieces(&pages.0, &row.paragraphs.0).map(|pieces| (pieces, pages.0))
+    }))
+}
+
+/// A PDF draft: cut by what OCR read and checked against the PDF's text layer, read again from
+/// the stored file (`prep::draft_ocr`). Not read by OCR (OCR off, or its run failed): its
+/// paragraphs, as before.
+async fn pdf_read(state: &AppState, row: &materials::MaterialRow) -> AppResult<DraftRead> {
+    let Some((pieces, pages)) = ocr_pieces(&state.db, row).await? else {
+        let read_by = if row.text_source == crate::materials::ocr::SOURCE_OCR {
+            draft_ocr::READ_BY_OCR
+        } else {
+            draft_ocr::READ_BY_TEXT
+        };
+        return Ok(DraftRead {
+            pieces: stored_pieces(row),
+            read_by,
+            coverage: None,
+            note: None,
+        });
+    };
+    let data = match (state.storage.clone(), row.storage_key.clone()) {
+        (Some(storage), Some(key)) => match storage.read_all(&key).await {
+            Ok(data) => Some(data),
+            Err(error) => {
+                tracing::warn!(material_id = row.id, %error, "reading a PDF draft again failed");
+                None
+            }
+        },
+        _ => None,
+    };
+    let checked = tokio::task::spawn_blocking(move || {
+        let layer = data.and_then(|data| crate::materials::extract::pdf_layer(&data));
+        draft_ocr::check(pieces, &pages, layer.as_ref())
+    })
+    .await
+    .map_err(|e| AppError::Internal(anyhow::anyhow!("draft check task failed: {e}")))?;
+    Ok(checked)
 }
 
 fn pasted_blocks(text: &str) -> Vec<DraftBlock> {
@@ -206,7 +262,8 @@ pub(super) async fn create(
     if passage.paragraphs.is_empty() {
         return Err(AppError::bad_request("這份課文沒有可讀取的文字。"));
     }
-    let (title, blocks) = match (req.source_material_id, req.draft) {
+    // How an uploaded draft was read: `read_by`, the coverage and the note (`prep::draft_ocr`).
+    let (title, blocks, how) = match (req.source_material_id, req.draft) {
         (Some(id), None) => {
             let row = materials::owned(db, id, teacher.id()).await?;
             if !matches!(row.ext.as_deref(), Some("docx" | "pdf")) {
@@ -218,34 +275,48 @@ pub(super) async fn create(
                     "無法讀取完整初稿，請改用較短的檔案或貼上文字。",
                 ));
             }
-            let pieces = match row.ext.as_deref() {
-                Some("docx") => word_pieces(&state, &row).await,
-                _ => None,
-            };
-            let pieces =
-                pieces.unwrap_or_else(|| row.paragraphs.0.into_iter().map(Piece::from).collect());
-            let chars = pieces.iter().map(|p| p.text.chars().count()).sum();
+            // Its length first: a PDF is read again and compared with OCR only for a draft that
+            // can be checked. (Cut from its text layer instead, it is measured again below.)
+            let chars = draft_chars(&row);
             if chars > MAX_DRAFT_CHARS {
                 return Err(too_long(chars));
             }
-            let blocks = draft_blocks::blocks(pieces);
-            (row.title, blocks)
+            let read = match row.ext.as_deref() {
+                Some("docx") => DraftRead {
+                    pieces: match word_pieces(&state, &row).await {
+                        Some(pieces) => pieces,
+                        None => stored_pieces(&row),
+                    },
+                    read_by: draft_ocr::READ_BY_TEXT,
+                    coverage: None,
+                    note: None,
+                },
+                _ => pdf_read(&state, &row).await?,
+            };
+            let chars = read.pieces.iter().map(|p| p.text.chars().count()).sum();
+            if chars > MAX_DRAFT_CHARS {
+                return Err(too_long(chars));
+            }
+            let blocks = draft_blocks::blocks(read.pieces);
+            let how = Some((read.read_by, read.coverage, read.note));
+            (row.title, blocks, how)
         }
         (None, Some(pasted)) => {
             let title = match pasted.title.as_deref().map(str::trim) {
                 Some(t) if !t.is_empty() => t.to_string(),
                 _ => "學習單初稿".to_string(),
             };
-            (title, pasted_blocks(&pasted.text))
+            (title, pasted_blocks(&pasted.text), None)
         }
         _ => return Err(AppError::bad_request("請上傳檔案或貼上初稿。")),
     };
+    let read_note = how.and_then(|(_, _, note)| note);
     materials::check_meta(&title, "")?;
     check_blocks(&blocks)?;
     let mut tx = db.begin().await?;
     let id = sqlx::query_scalar(
-        "INSERT INTO draft_reviews (teacher_id, unit_id, source_material_id, title, passage, passage_seq, class_profile)
-          VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
+        "INSERT INTO draft_reviews (teacher_id, unit_id, source_material_id, title, passage, passage_seq, class_profile, read_note)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
     )
     .bind(teacher.id())
     .bind(req.unit_id)
@@ -254,12 +325,15 @@ pub(super) async fn create(
     .bind(DbJson(&passage))
     .bind(passage_seq)
     .bind(class_profile.trim())
+    .bind(read_note)
     .fetch_one(&mut *tx)
     .await?;
     insert_version(&mut *tx, id, 1, &blocks).await?;
+    // Numbers and codes only: never the draft's text.
     log_usage(&mut *tx, teacher.id(), "draft_review_created", json!({
         "review_id": id, "version_no": 1, "unit_id": req.unit_id,
         "source_material_id": req.source_material_id, "passage_material_id": passage.source.material_id,
+        "read_by": how.map(|(read_by, ..)| read_by), "coverage": how.and_then(|(_, coverage, _)| coverage),
     })).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(Created { id })))
@@ -342,6 +416,10 @@ pub(super) struct Detail {
     decisions: Vec<Decision>,
     worksheet_id: Option<i64>,
     items: &'static [selfcheck::SiopItem],
+    /// How an uploaded PDF was read, when the teacher should know (`prep::draft_ocr::notice`);
+    /// only on version 1, the one cut from the file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    notice: Option<&'static str>,
 }
 
 #[derive(Deserialize)]
@@ -459,6 +537,12 @@ pub(super) async fn get(
         decisions,
         worksheet_id,
         items: &selfcheck::ITEMS,
+        // How the file was read concerns version 1, the one cut from it, not her later edits.
+        notice: review
+            .read_note
+            .as_deref()
+            .filter(|_| version_no == 1)
+            .and_then(draft_ocr::notice),
     }))
 }
 

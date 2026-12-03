@@ -1,6 +1,6 @@
 //! Text extraction for uploaded documents: TXT, DOCX and text-based PDF, all in pure Rust.
 //! A scanned PDF has no text layer and ends as `no_text`; it, a PDF whose text layer looks
-//! broken (`poor_text`) and every image are then read by OCR in the background
+//! broken (`poor_text`, `unbroken_text`) and every image are then read by OCR in the background
 //! (`super::ocr`). Audio and video are stored and previewed, never analysed.
 //!
 //! Positions: every block knows the page it starts on (PDF) and its order; paragraphs are then
@@ -55,6 +55,9 @@ pub struct Extracted {
     pub truncated: bool,
     /// A PDF whose text layer looks broken ([`super::ocr::poor_text`]): read again by OCR.
     pub poor_text: bool,
+    /// A PDF whose text layer has lost its line structure ([`super::ocr::unbroken_text`]): read
+    /// again by OCR when OCR reads all of its pages ([`super::ocr::wants_auto`]).
+    pub unbroken_text: bool,
 }
 
 impl Extracted {
@@ -65,6 +68,7 @@ impl Extracted {
             page_count: None,
             truncated: false,
             poor_text: false,
+            unbroken_text: false,
         }
     }
 
@@ -91,6 +95,7 @@ impl Extracted {
             page_count,
             truncated,
             poor_text: false,
+            unbroken_text: false,
         }
     }
 
@@ -186,13 +191,46 @@ fn extract_docx(data: &[u8]) -> Extracted {
 // ---------------------------------------------------------------- PDF
 
 fn extract_pdf(data: &[u8]) -> Extracted {
-    let pages = match pdf_extract::extract_text_from_mem_by_pages(data) {
-        Ok(pages) => pages,
+    match pdf_extract::extract_text_from_mem_by_pages(data) {
+        Ok(pages) => pdf_blocks(&pages),
         Err(e) => {
             tracing::info!(error = %e, "PDF text extraction failed");
-            return Extracted::empty(TextStatus::Failed);
+            Extracted::empty(TextStatus::Failed)
         }
+    }
+}
+
+/// A PDF's text layer as the extractor gives it: the raw text of every page (lines intact, in
+/// drawing order) and what an upload makes of it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PdfLayer {
+    pub pages: Vec<String>,
+    pub extracted: Extracted,
+}
+
+impl PdfLayer {
+    /// Whether its characters can be trusted (whatever their order): there is text, and none of
+    /// the rules of [`super::ocr::poor_text`] holds.
+    pub fn readable(&self) -> bool {
+        self.extracted.status == TextStatus::Ready
+            && !super::ocr::poor_text(&self.pages.join("\n"), self.pages.len())
+    }
+}
+
+/// The text layer of a stored PDF, read again (an uploaded draft compares OCR with it). CPU-bound:
+/// call it from `spawn_blocking`. `None` when the PDF cannot be read; never panics outward.
+pub fn pdf_layer(data: &[u8]) -> Option<PdfLayer> {
+    let run = || {
+        let pages = pdf_extract::extract_text_from_mem_by_pages(data).ok()?;
+        let extracted = pdf_blocks(&pages);
+        Some(PdfLayer { pages, extracted })
     };
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(run))
+        .ok()
+        .flatten()
+}
+
+fn pdf_blocks(pages: &[String]) -> Extracted {
     let page_count = i32::try_from(pages.len()).ok();
     let lines: Vec<PageLines> = pages
         .iter()
@@ -219,8 +257,9 @@ fn extract_pdf(data: &[u8]) -> Extracted {
             .collect()
     });
     let mut extracted = Extracted::from_blocks(blocks, page_count);
-    extracted.poor_text = extracted.status == TextStatus::Ready
-        && super::ocr::poor_text(&pages.join("\n"), pages.len());
+    let ready = extracted.status == TextStatus::Ready;
+    extracted.poor_text = ready && super::ocr::poor_text(&pages.join("\n"), pages.len());
+    extracted.unbroken_text = ready && super::ocr::unbroken_text(pages);
     extracted
 }
 

@@ -362,14 +362,20 @@ pub struct Assembled {
     pub read_pages: usize,
 }
 
-/// The pages in page order (one entry per page; the first wins).
-pub fn assemble(pages: &[OcrPage]) -> Assembled {
+/// The stored pages in page order, one entry per page (the first wins). What [`assemble`] reads,
+/// and what a draft goes back to for the layout labels (`prep::draft_blocks::ocr_pieces`).
+pub fn in_order(pages: &[OcrPage]) -> Vec<&OcrPage> {
     let mut sorted: Vec<&OcrPage> = pages.iter().collect();
     sorted.sort_by_key(|p| p.page);
     sorted.dedup_by_key(|p| p.page);
+    sorted
+}
+
+/// The pages in page order (one entry per page; the first wins).
+pub fn assemble(pages: &[OcrPage]) -> Assembled {
     let mut out = Assembled::default();
     let mut read = Vec::new();
-    for p in sorted {
+    for p in in_order(pages) {
         if p.error.is_some() {
             out.failed_pages.push(p.page);
             continue;

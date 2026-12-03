@@ -1,6 +1,7 @@
 import type { AiContextItem } from "./ai";
 import type { JobStatus } from "./common";
 import type { CommunityRemixSource } from "./community";
+import type { WorksheetDraftReview } from "./draftReviews";
 import type { WsTemplateRef } from "./materials";
 import type { ExitKind, InfoFunction, ObjectiveKind } from "./sop";
 import type { RunProgress } from "./worksheetRequests";
@@ -467,4 +468,6 @@ export interface WorksheetState extends WorksheetSummary {
   remixed_from: CommunityRemixSource | null;
   /** 挑大題合成的學習單：仍在分享的來源（依合成順序）；其他是 [] */
   composed_from: CommunityRemixSource[];
+  /** 「回到初稿檢核」：由初稿檢核「轉入學習單」做出來的，那份初稿檢核還在時才有，否則是 null */
+  draft_review: WorksheetDraftReview | null;
 }
