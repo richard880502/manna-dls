@@ -430,6 +430,7 @@ export interface WsJob {
 export interface WorksheetSummary {
   id: number;
   title: string;
+  entry?: string | null;
   filename: string;
   lesson: { id: number; title: string; unit_id: number; unit_title: string } | null;
   class_id: number | null;

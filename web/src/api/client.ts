@@ -11,7 +11,7 @@ import type {
   HomeStats,
   HomeStatsPeriod,
   DraftBlockEdit,
-  DraftDecision,
+  DraftConversion, DraftDecision,
   DraftReview,
   DraftReviewCreate,
   DraftSummary,
@@ -390,8 +390,10 @@ export const api = {
       post<{ id: number }>(`/draft-reviews/${id}/checks`, { version_no }),
     decide: (id: number, checkId: number, { item_id, ...decision }: DraftDecision) =>
       put<DraftDecision>(`/draft-reviews/${id}/checks/${checkId}/decisions/${item_id}`, decision),
+    revisionHelp: (id: number, version_no: number, checkId: number, itemId: string, mode: "direction" | "manna") =>
+      post<{ direction: string | null }>(`/draft-reviews/${id}/checks/${checkId}/revision-help/${itemId}`, { version_no, mode }),
     convert: (id: number, version_no: number) =>
-      post<{ worksheet_id: number }>(`/draft-reviews/${id}/convert`, { version_no }),
+      post<DraftConversion>(`/draft-reviews/${id}/convert`, { version_no }),
   },
   // 公開
   config: () => get<AppConfig>("/config"),

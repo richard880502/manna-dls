@@ -16,6 +16,7 @@ pub struct Worksheet {
     pub lesson_id: Option<i64>,
     pub class_id: Option<i64>,
     pub title: String,
+    pub entry: Option<String>,
     pub filename: String,
     pub material: Material,
     pub paragraph_seq: i32,
@@ -42,6 +43,7 @@ struct WorksheetRow {
     lesson_id: Option<i64>,
     class_id: Option<i64>,
     title: String,
+    entry: Option<String>,
     filename: String,
     material: serde_json::Value,
     paragraph_seq: i32,
@@ -68,6 +70,7 @@ impl From<WorksheetRow> for Worksheet {
             lesson_id: r.lesson_id,
             class_id: r.class_id,
             title: r.title,
+            entry: r.entry,
             filename: r.filename,
             material: serde_json::from_value(r.material).unwrap_or_default(),
             paragraph_seq: r.paragraph_seq,
@@ -86,7 +89,8 @@ impl From<WorksheetRow> for Worksheet {
     }
 }
 
-const WORKSHEET_COLS: &str = "id, teacher_id, lesson_id, class_id, title, filename, material,
+const WORKSHEET_COLS: &str =
+    "id, teacher_id, lesson_id, class_id, title, entry, filename, material,
     paragraph_seq, settings, suggested, brief, source_sop_version_id, generated, template_id,
     template_version_no, prep_session_id, request, created_at, updated_at";
 
@@ -142,6 +146,7 @@ pub struct LessonInfo {
 pub struct Summary {
     pub id: i64,
     pub title: String,
+    pub entry: Option<String>,
     pub filename: String,
     pub lesson: Option<LessonInfo>,
     pub class_id: Option<i64>,
@@ -158,6 +163,7 @@ pub struct Summary {
 struct SummaryRow {
     id: i64,
     title: String,
+    entry: Option<String>,
     filename: String,
     lesson_id: Option<i64>,
     lesson_title: Option<String>,
@@ -186,6 +192,7 @@ impl From<SummaryRow> for Summary {
         Self {
             id: r.id,
             title: r.title,
+            entry: r.entry,
             filename: r.filename,
             lesson,
             class_id: r.class_id,
@@ -202,7 +209,7 @@ impl From<SummaryRow> for Summary {
     }
 }
 
-const SUMMARY_SELECT: &str = "SELECT w.id, w.title, w.filename, l.id AS lesson_id,
+const SUMMARY_SELECT: &str = "SELECT w.id, w.title, w.entry, w.filename, l.id AS lesson_id,
         l.title AS lesson_title, l.unit_id, u.title AS unit_title, w.class_id, w.prep_session_id,
         w.generated,
         v.content -> 'levels' AS levels, v.version_no, w.created_at, w.updated_at
@@ -252,6 +259,7 @@ pub async fn summary_of(db: &PgPool, ws: &Worksheet, latest: &Version) -> sqlx::
     Ok(Summary {
         id: ws.id,
         title: ws.title.clone(),
+        entry: ws.entry.clone(),
         filename: ws.filename.clone(),
         lesson,
         class_id: ws.class_id,

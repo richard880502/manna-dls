@@ -3,6 +3,7 @@ import { errorMessage } from "../../api/client";
 import type { DraftDecision, DraftEvidence, DraftFixAt, DraftReview } from "../../api/types";
 import { RATING_LABEL } from "../../lib/prep";
 import { ErrorText } from "../common";
+import { RevisionHelp } from "./RevisionHelp";
 
 export const DECISIONS = {
   revise: "我會修改",
@@ -139,6 +140,8 @@ export function CheckResults({
   onDecide,
   onEvidence,
   onFix,
+  onManna,
+  onManualEdit,
   place,
 }: {
   detail: DraftReview;
@@ -155,11 +158,22 @@ export function CheckResults({
   onEvidence?: (evidence: DraftEvidence) => void;
   /** Makes 「建議改在區塊 X」 a link. */
   onFix?: (fix: DraftFixAt) => void;
+  onManna?: (itemId: string, trigger: HTMLElement | null) => void;
+  onManualEdit?: (itemId: string) => void;
   /** Beside a worksheet: what each place (a draft block's letter) is there; the review page has none. */
   place?: (letter: string) => PlaceOnSheet;
 }): ReactNode {
   const where = (letter: string): PlaceOnSheet => place?.(letter) ?? { note: null, linked: true };
   const [onlyOpen, setOnlyOpen] = useState(false);
+  const [workingOn, setWorkingOn] = useState<{ checkId: number; itemId: string } | null>(null);
+
+  async function decide(decision: DraftDecision) {
+    if (onManna && decision.choice === "revise") setWorkingOn({ checkId: check.id, itemId: decision.item_id });
+    await onDecide(decision);
+    if (onManna && decision.choice !== "revise") {
+      setWorkingOn((current) => current?.itemId === decision.item_id ? null : current);
+    }
+  }
   const decided = new Set(detail.decisions.map((decision) => decision.item_id));
   /** Rated partial or not seen, and nothing recorded for it on this check. */
   const isOpen = (itemId: string) => {
@@ -175,11 +189,11 @@ export function CheckResults({
           : "部分符合或未見的項目都處理過了，改完可以按「重新檢核」。"}
       </p>
       <label className="draft-review-only-open">
-        <input type="checkbox" checked={onlyOpen} onChange={(event) => setOnlyOpen(event.target.checked)} />{" "}
+        <input type="checkbox" checked={onlyOpen} onChange={(event) => { setOnlyOpen(event.target.checked); setWorkingOn(null); }} />{" "}
         只看還沒處理的
       </label>
     <ul className="draft-review-results" key={check.id}>
-      {detail.items.filter((item) => !onlyOpen || isOpen(item.id)).map((item) => {
+      {detail.items.filter((item) => !onlyOpen || isOpen(item.id) || (workingOn?.checkId === check.id && workingOn.itemId === item.id)).map((item) => {
         const judgment = check.items.find((result) => result.id === item.id);
         const previous = detail.decisions.find((decision) => decision.item_id === item.id);
         return (
@@ -223,8 +237,13 @@ export function CheckResults({
                   <FixPlace fix={judgment.fix_at} at={where(judgment.fix_at.block)} disabled={disabled} onFix={onFix} />
                 )}
                 {judgment.rating !== "met" && canDecide ? (
-                  <ItemDecisions item={item.id} previous={previous} label={item.name} onSave={onDecide} />
+                  <ItemDecisions item={item.id} previous={previous} label={item.name} onSave={decide} />
                 ) : previous && <p className="meta">已記錄：{DECISIONS[previous.choice]}{previous.reason && `（${previous.reason}）`}</p>}
+                {canDecide && judgment.rating !== "met" && previous?.choice === "revise" && onManna && (
+                  <RevisionHelp key={`${detail.version_no}:${check.id}`} reviewId={detail.id} version={detail.version_no}
+                    checkId={check.id} itemId={item.id} onManna={(trigger) => onManna(item.id, trigger)}
+                    onManualEdit={onManualEdit ? () => onManualEdit(item.id) : undefined} />
+                )}
               </>
             )}
           </li>

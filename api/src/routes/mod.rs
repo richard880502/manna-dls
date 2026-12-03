@@ -77,6 +77,10 @@ pub fn api_router() -> Router<AppState> {
             "/draft-reviews/{id}/checks/{check_id}/decisions/{item_id}",
             put(draft_reviews::decide),
         )
+        .route(
+            "/draft-reviews/{id}/checks/{check_id}/revision-help/{item_id}",
+            post(draft_reviews::revision_help),
+        )
         .route("/draft-reviews/{id}/convert", post(draft_reviews::convert))
         .route(
             "/admin/memory-settings",

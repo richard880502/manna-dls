@@ -1,3 +1,4 @@
+import type { WorksheetDraftReview } from "./draftReviews";
 import type { AiContextItem } from "./ai";
 import type { JobStatus } from "./common";
 import type { SiopCheck } from "./siop";
@@ -167,6 +168,7 @@ export interface PrepSessionSummary {
   preview_text: string | null;
   /** 為哪份學習單開的對話（學習單頁的「用對話修改」）；對話自己做學習單的是 null。 */
   source_worksheet_id: number | null;
+  source_worksheet_entry?: string | null;
   updated_at: string;
   created_at: string;
 }
@@ -183,6 +185,7 @@ export interface PrepTurnWorksheet {
 export interface PrepSourceWorksheet extends PrepTurnWorksheet {
   /** lesson＝逐步設計、draft_review＝初稿檢核轉入；其他是 direct、community_remix 等 */
   entry: string | null;
+  draft_review?: WorksheetDraftReview | null;
 }
 
 /** POST /api/worksheets/:id/prep-session：這份學習單的備課對話（第一次會建立）。 */

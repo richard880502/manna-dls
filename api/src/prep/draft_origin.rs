@@ -5,7 +5,7 @@ use serde::Serialize;
 use sqlx::PgExecutor;
 
 /// The draft review a worksheet was converted from (`docs/API.md`「初稿檢核留在學習單旁邊」).
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct DraftReviewRef {
     pub review_id: i64,
     /// The version whose blocks became the worksheet's blocks `b1…bn`.

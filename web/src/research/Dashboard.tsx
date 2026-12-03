@@ -18,7 +18,8 @@ const labelOf: Record<string, string> = {
   worksheet_created: "建立學習單", worksheet_generated: "產出學習單",
   worksheet_edited: "手動編輯學習單", worksheet_exported: "匯出學習單",
   worksheet_bundle_exported: "匯出學習單組合", prep_turn_created: "送出備課對話",
-  draft_review_converted: "初稿轉入學習單", worksheet_block_revise_started: "送出區塊修訂",
+  draft_review_converted: "初稿轉入學習單", draft_review_revision_help: "選擇初稿修改協助",
+  worksheet_block_revise_started: "送出區塊修訂",
   worksheet_block_regenerated: "重新產出區塊",
 };
 

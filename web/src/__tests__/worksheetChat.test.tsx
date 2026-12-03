@@ -98,10 +98,11 @@ describe("用對話修改 on a worksheet made outside a conversation", () => {
   });
 
   it("a worksheet converted from 初稿檢核 offers to ask by its SIOP check", async () => {
-    mockApi(routes(7, opened("draft_review")));
+    mockApi(routes(7, opened("draft_review", { source_worksheet: { id: 11, title: "學習單一", version_no: 3, running: false, entry: "draft_review", draft_review: { review_id: 7, version_no: 1, title: "初稿" } } })));
     const user = userEvent.setup();
     renderApp("/prep/7");
     expect(await screen.findByText(/Manna 讀得到這份初稿最近一次的 SIOP 檢核/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "回 SIOP 檢核" })).toHaveAttribute("href", "/draft-reviews/7");
     const ask = within(screen.getByRole("group", { name: "可以這樣問" }));
     await user.click(ask.getByRole("button", { name: DRAFT_CHECK_QUESTION }));
     // Filled in, not sent: the teacher picks the item first.
@@ -171,6 +172,20 @@ describe("我的作品", () => {
     updated_at: "2026-11-10T09:00:00Z",
     prep_session_id: 7,
   };
+
+  it("labels draft review worksheets and their conversations in My Works", async () => {
+    mockApi({
+      ...baseRoutes(),
+      "GET /api/prep-sessions": { sessions: [summary({ source_worksheet_entry: "draft_review" })] },
+      "GET /api/worksheets": [{ ...sheet, id: 12, title: "初稿學習單", prep_session_id: null, entry: "draft_review" }],
+      "GET /api/stepwise-lessons": [],
+    });
+    renderApp("/prep");
+    const list = within(await screen.findByRole("list", { name: "我的作品" }));
+    for (const name of ["學習單一", "初稿學習單"]) {
+      expect(within(list.getByRole("link", { name }).closest("li")!).getByText("來自初稿檢核")).toBeInTheDocument();
+    }
+  });
 
   it("lists a conversation opened for a worksheet as that worksheet's 學習單 row, while it only chats about it", async () => {
     mockApi({
