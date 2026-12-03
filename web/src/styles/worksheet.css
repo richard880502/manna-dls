@@ -2440,8 +2440,12 @@ button.bloom-seg:focus-visible {
 
 @media (min-width: 75.0625rem) {
   .ws-check-slot {
-    /* The column is as wide as its content when the material is a library viewer. */
-    width: clamp(20rem, 32vw, 34rem);
     max-height: calc(100dvh - var(--banner-h) - var(--top-h) - var(--space-xl) - 3.5rem);
+  }
+
+  /* Only beside a library viewer is the column as wide as its content (`auto`): there the check
+   * needs a width of its own. In the fixed column of a pasted text it must not pass the column. */
+  .ws-pane-material:has(> .ws-material-slot > .ws-material-library) > .ws-check-slot {
+    width: clamp(20rem, 32vw, 34rem);
   }
 }
