@@ -1,3 +1,7 @@
+use std::future::Future;
+use std::time::Duration;
+
+use axum::http::StatusCode;
 use serde_json::Value;
 
 use super::TestApp;
@@ -74,4 +78,48 @@ pub async fn material_ocr_interactions(app: &TestApp, material: i64) -> Vec<Inte
     .fetch_all(&app.db)
     .await
     .unwrap()
+}
+
+/// Runs `request` while the owner's withdrawal of the shared worksheet `id` is under way: it holds
+/// its locks the way `set_share` takes them (the worksheet row, then its post) and commits only
+/// once the request waits for them, so the request first read the post as still shared.
+pub async fn while_withdrawing<F>(app: &TestApp, id: i64, request: F) -> (StatusCode, Value)
+where
+    F: Future<Output = (StatusCode, Value)>,
+{
+    let mut tx = app.db.begin().await.unwrap();
+    sqlx::query("SELECT id FROM worksheets WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE community_posts SET shared_at = NULL, share_name = NULL WHERE worksheet_id = $1",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let commit = async {
+        let mut waited = false;
+        for _ in 0..250 {
+            let waiting: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM pg_stat_activity
+                  WHERE datname = current_database() AND wait_event_type = 'Lock'",
+            )
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+            if waiting > 0 {
+                waited = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        tx.commit().await.unwrap();
+        waited
+    };
+    let (result, waited) = tokio::join!(request, commit);
+    assert!(waited, "the request never waited for the withdrawal");
+    result
 }

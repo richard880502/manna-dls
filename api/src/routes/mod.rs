@@ -107,6 +107,47 @@ pub fn api_router() -> Router<AppState> {
             post(community::use_as_template),
         )
         .route("/worksheets/{id}/share", put(community::share))
+        .route(
+            "/worksheets/{id}/share/images",
+            post(community::share_image_upload).layer(DefaultBodyLimit::max(
+                (crate::community::attachments::MAX_IMAGE_BYTES + 1024 * 1024) as usize,
+            )),
+        )
+        // 資源 and the pictures of every post (both switches)
+        .route(
+            "/community/resources",
+            get(community::resources_explore).post(community::resource_create),
+        )
+        .route(
+            "/community/resources/saves",
+            get(community::resources_saved),
+        )
+        .route("/community/resources/mine", get(community::resources_mine))
+        .route(
+            "/community/resources/{id}",
+            get(community::resource_detail)
+                .put(community::resource_update)
+                .delete(community::resource_delete),
+        )
+        .route(
+            "/community/resources/{id}/save",
+            post(community::resource_save).delete(community::resource_unsave),
+        )
+        .route(
+            "/community/resources/{id}/images",
+            post(community::resource_image_upload).layer(DefaultBodyLimit::max(
+                (crate::community::attachments::MAX_IMAGE_BYTES + 1024 * 1024) as usize,
+            )),
+        )
+        .route(
+            "/community/post-images/{image_id}",
+            get(community::post_image).delete(community::post_image_delete),
+        )
+        .route("/admin/community/posts", get(community::admin_posts))
+        .route(
+            "/admin/community/posts/{post_id}/hidden",
+            put(community::admin_post_hidden),
+        )
         .route("/me", get(auth::me))
         .route(
             "/me/memories",
@@ -608,6 +649,9 @@ async fn public_config(State(state): State<AppState>) -> AppResult<Json<serde_js
         "route_choice_enabled": crate::settings::route_choice_enabled(&state.db).await?,
         // 社群: the PI's switch (off: the web shows nothing about it).
         "community_enabled": crate::settings::community_enabled(&state.db).await?,
+        // 社群's second switch (notes, links, pictures, 資源); false while 社群 itself is off.
+        "community_resources_enabled":
+            crate::settings::community_resources_enabled(&state.db).await?,
         // Whether files can be uploaded to the material library (pasting always works).
         "uploads_enabled": state.storage.is_some(),
     })))

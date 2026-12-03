@@ -8,7 +8,9 @@
 //! questions, paragraphs, objectives, picture slots) is made again, in one pass ([`build`]).
 //!
 //! What is on the wall, and may be taken, is read in ONE place ([`lock_sources`], [`available`],
-//! [`sources_of`]): they are the only functions here that read the share state.
+//! [`sources_of`]): they are the only functions here that read the share state, which lives in
+//! the worksheet's row of `community_posts` (shared, not hidden by the PI, open to remix, under
+//! which name), like everywhere else in the community.
 
 use std::collections::{HashMap, HashSet};
 
@@ -17,7 +19,7 @@ use serde_json::json;
 use sqlx::types::Json;
 use sqlx::{PgPool, Postgres, Transaction};
 
-use super::{owner_name, require_enabled, visible, RemixSource, OWNER_CODE};
+use super::{owner_name, post_on_wall, require_enabled, visible, RemixSource, OWNER_CODE};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::worksheet::assemble::{project, Sheet};
@@ -143,19 +145,23 @@ struct Source {
     title: String,
 }
 
-/// The sources of a composition, read and locked (`FOR SHARE`: a withdrawal that comes in
-/// meanwhile waits for the transaction, so what was checked still holds when the copy is made).
-/// Each must be on the wall and open to remix; the caller's own shared worksheets are always open.
-/// The answers do not name the worksheet: the caller may pass any id.
+/// The sources of a composition, read and locked: the worksheets and the posts that carry their
+/// share state (`FOR SHARE`: a withdrawal or a PI hide that comes in meanwhile waits for the
+/// transaction, so what was checked still holds when the copy is made; one that was already
+/// under way wins, see [`post_on_wall`]). Each must be on the wall and open to remix; the
+/// caller's own shared worksheets are always open. The answers do not name the worksheet: the
+/// caller may pass any id.
 async fn lock_sources(
     tx: &mut Transaction<'_, Postgres>,
     caller: i64,
     ids: &[i64],
 ) -> AppResult<Vec<Source>> {
     let rows: Vec<(i64, i64, String, bool)> = sqlx::query_as(&format!(
-        "SELECT w.id, w.teacher_id, w.title, w.share_allow_remix FROM worksheets w
-          WHERE w.id = ANY($1) AND {} FOR SHARE OF w",
-        visible("w")
+        "SELECT w.id, w.teacher_id, w.title, cp.allow_remix FROM worksheets w
+           JOIN community_posts cp ON cp.worksheet_id = w.id
+          WHERE w.id = ANY($1) AND {} AND {} FOR SHARE OF w, cp",
+        visible("w"),
+        post_on_wall("cp")
     ))
     .bind(ids)
     .fetch_all(&mut **tx)
@@ -188,7 +194,8 @@ pub async fn available(
     }
     let open: Vec<i64> = sqlx::query_scalar(&format!(
         "SELECT w.id FROM worksheets w
-          WHERE w.id = ANY($1) AND {} AND (w.share_allow_remix OR w.teacher_id = $2)",
+           JOIN community_posts cp ON cp.worksheet_id = w.id
+          WHERE w.id = ANY($1) AND {} AND (cp.allow_remix OR w.teacher_id = $2)",
         visible("w")
     ))
     .bind(&req.worksheet_ids)
@@ -212,6 +219,7 @@ pub async fn sources_of(db: &PgPool, worksheet_id: i64) -> AppResult<Vec<RemixSo
         "SELECT w.id, w.title, {OWNER_CODE}
            FROM worksheet_compose_sources s
            JOIN worksheets w ON w.id = s.source_id
+           JOIN community_posts cp ON cp.worksheet_id = w.id
            JOIN teachers t ON t.id = w.teacher_id
           WHERE s.worksheet_id = $1 AND {}
           ORDER BY s.position, w.id",

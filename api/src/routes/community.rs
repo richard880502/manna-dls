@@ -2,7 +2,7 @@
 //! `crate::community`. Every endpoint refuses (503) while the PI's `community_enabled` switch is
 //! off.
 
-use axum::extract::State;
+use axum::extract::{Multipart, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::Json;
@@ -10,9 +10,11 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::auth::AuthTeacher;
-use crate::community::{self, Page, Preview, Query, ShareRequest, ShareState};
-use crate::error::{ApiJson, ApiPath, ApiQuery, AppResult};
-use crate::settings::EnabledSwitch;
+use crate::community::resources::{self, CreateRequest, UpdateRequest};
+use crate::community::{self, attachments, moderation};
+use crate::community::{Page, Preview, Query, ShareRequest, ShareState};
+use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
+use crate::routes::upload::{single_file, upload_slot};
 use crate::AppState;
 
 pub async fn explore(
@@ -135,33 +137,229 @@ pub async fn share(
     ))
 }
 
+/// `GET /api/admin/community-settings` (PI): both switches as set.
 pub async fn settings_get(
     State(state): State<AppState>,
     teacher: AuthTeacher,
 ) -> AppResult<Json<Value>> {
     teacher.require_pi()?;
-    Ok(Json(
-        json!({"enabled": crate::settings::community_enabled(&state.db).await?}),
-    ))
+    settings_json(&state).await
 }
 
-/// `PUT /api/admin/community-settings` (PI): the research switch, logged like the memory switch.
+async fn settings_json(state: &AppState) -> AppResult<Json<Value>> {
+    Ok(Json(json!({
+        "enabled": crate::settings::community_enabled(&state.db).await?,
+        "resources_enabled": crate::settings::community_resources_switch(&state.db).await?,
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsRequest {
+    pub enabled: Option<bool>,
+    pub resources_enabled: Option<bool>,
+}
+
+/// `PUT /api/admin/community-settings` (PI): the research switches, logged like the memory
+/// switch. At least one of the two; both are returned.
 pub async fn settings_put(
     State(state): State<AppState>,
     teacher: AuthTeacher,
-    ApiJson(req): ApiJson<EnabledSwitch>,
+    ApiJson(req): ApiJson<SettingsRequest>,
 ) -> AppResult<Json<Value>> {
     teacher.require_pi()?;
+    if req.enabled.is_none() && req.resources_enabled.is_none() {
+        return Err(AppError::bad_request(
+            "請至少帶 enabled 或 resources_enabled 其中一個。",
+        ));
+    }
     let mut tx = state.db.begin().await?;
-    let value = json!(req.enabled);
-    crate::settings::set_logged(
-        &mut tx,
-        crate::settings::COMMUNITY_ENABLED,
-        &value,
-        teacher.id(),
-        json!({}),
-    )
-    .await?;
+    for (key, value) in [
+        (crate::settings::COMMUNITY_ENABLED, req.enabled),
+        (
+            crate::settings::COMMUNITY_RESOURCES_ENABLED,
+            req.resources_enabled,
+        ),
+    ] {
+        if let Some(value) = value {
+            crate::settings::set_logged(&mut tx, key, &json!(value), teacher.id(), json!({}))
+                .await?;
+        }
+    }
     tx.commit().await?;
-    Ok(Json(json!({"enabled": req.enabled})))
+    settings_json(&state).await
+}
+
+// ---------------------------------------------------------------- 資源
+
+pub async fn resources_explore(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiQuery(q): ApiQuery<resources::Query>,
+) -> AppResult<Json<resources::Page>> {
+    Ok(Json(resources::explore(&state, teacher.id(), &q).await?))
+}
+
+pub async fn resources_saved(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiQuery(q): ApiQuery<resources::Query>,
+) -> AppResult<Json<resources::Page>> {
+    Ok(Json(resources::saved(&state, teacher.id(), &q).await?))
+}
+
+pub async fn resources_mine(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiQuery(q): ApiQuery<resources::Query>,
+) -> AppResult<Json<resources::MinePage>> {
+    Ok(Json(resources::mine(&state, teacher.id(), &q).await?))
+}
+
+pub async fn resource_create(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiJson(req): ApiJson<CreateRequest>,
+) -> AppResult<(StatusCode, Json<resources::Detail>)> {
+    let detail = resources::create(&state, teacher.id(), req).await?;
+    Ok((StatusCode::CREATED, Json(detail)))
+}
+
+pub async fn resource_detail(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(id): ApiPath<i64>,
+) -> AppResult<Json<resources::Detail>> {
+    Ok(Json(resources::detail(&state, teacher.id(), id).await?))
+}
+
+pub async fn resource_update(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(id): ApiPath<i64>,
+    ApiJson(req): ApiJson<UpdateRequest>,
+) -> AppResult<Json<resources::Detail>> {
+    Ok(Json(
+        resources::update(&state, teacher.id(), id, req).await?,
+    ))
+}
+
+pub async fn resource_delete(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(id): ApiPath<i64>,
+) -> AppResult<Json<Value>> {
+    resources::delete(&state, teacher.id(), id).await?;
+    Ok(Json(json!({"id": id, "deleted": true})))
+}
+
+pub async fn resource_save(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(id): ApiPath<i64>,
+) -> AppResult<Json<Value>> {
+    resources::save(&state, teacher.id(), id).await?;
+    Ok(Json(json!({"id": id, "saved": true})))
+}
+
+pub async fn resource_unsave(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(id): ApiPath<i64>,
+) -> AppResult<Json<Value>> {
+    resources::unsave(&state, teacher.id(), id).await?;
+    Ok(Json(json!({"id": id, "saved": false})))
+}
+
+/// The `file` field of an image upload (PNG, JPEG or WebP, ≤ 5 MB), stored on `post_id`.
+async fn add_image(
+    state: &AppState,
+    teacher_id: i64,
+    post_id: i64,
+    mut form: Multipart,
+) -> AppResult<(StatusCode, Json<attachments::ImageRef>)> {
+    state.storage()?;
+    let _slot = upload_slot(state).await?;
+    // The type is checked before the body is read.
+    let Some((filename, data)) = single_file(&mut form, attachments::accept_upload).await? else {
+        return Err(AppError::bad_request("請選擇要附上的圖片。"));
+    };
+    let image = attachments::add_image(state, teacher_id, post_id, &filename, data).await?;
+    Ok((StatusCode::CREATED, Json(image)))
+}
+
+/// `POST /api/community/resources/{id}/images` (multipart `file`, owner).
+pub async fn resource_image_upload(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(id): ApiPath<i64>,
+    form: Multipart,
+) -> AppResult<(StatusCode, Json<attachments::ImageRef>)> {
+    let post = resources::post_for_upload(&state, teacher.id(), id).await?;
+    add_image(&state, teacher.id(), post, form).await
+}
+
+/// `POST /api/worksheets/{id}/share/images` (multipart `file`, owner): a picture for the
+/// worksheet's post, which is made (not shared) when the worksheet has none yet.
+pub async fn share_image_upload(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(id): ApiPath<i64>,
+    form: Multipart,
+) -> AppResult<(StatusCode, Json<attachments::ImageRef>)> {
+    let post = community::post_for_upload(&state, teacher.id(), id).await?;
+    add_image(&state, teacher.id(), post, form).await
+}
+
+/// `GET /api/community/post-images/{image_id}`: the owner's own, or one of a post on the wall.
+pub async fn post_image(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(image_id): ApiPath<i64>,
+    headers: HeaderMap,
+) -> AppResult<Response> {
+    community::require_resources(&state.db).await?;
+    let (key, sha) = attachments::image_for(&state, teacher.id(), image_id).await?;
+    crate::routes::http::serve_image(&state, &key, &sha, &headers).await
+}
+
+/// `DELETE /api/community/post-images/{image_id}` (owner).
+pub async fn post_image_delete(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(image_id): ApiPath<i64>,
+) -> AppResult<Json<Value>> {
+    community::require_resources(&state.db).await?;
+    attachments::delete_image(&state, teacher.id(), image_id).await?;
+    Ok(Json(json!({"id": image_id, "deleted": true})))
+}
+
+// ---------------------------------------------------------------- moderation
+
+/// `GET /api/admin/community/posts?hidden=` (PI).
+pub async fn admin_posts(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiQuery(q): ApiQuery<moderation::Query>,
+) -> AppResult<Json<moderation::Page>> {
+    teacher.require_pi()?;
+    Ok(Json(moderation::list(&state, &q).await?))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HiddenRequest {
+    pub hidden: bool,
+}
+
+/// `PUT /api/admin/community/posts/{post_id}/hidden` (PI).
+pub async fn admin_post_hidden(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(post_id): ApiPath<i64>,
+    ApiJson(req): ApiJson<HiddenRequest>,
+) -> AppResult<Json<Value>> {
+    teacher.require_pi()?;
+    moderation::set_hidden(&state, teacher.id(), post_id, req.hidden).await?;
+    Ok(Json(json!({"id": post_id, "hidden": req.hidden})))
 }

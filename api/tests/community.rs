@@ -8,7 +8,7 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
-use common::db::count;
+use common::db::{count, while_withdrawing};
 use common::fixtures::{UMBRELLA_1, UMBRELLA_2, UMBRELLA_4};
 
 const P: [&str; 3] = [UMBRELLA_1, UMBRELLA_2, UMBRELLA_4];
@@ -231,7 +231,7 @@ async fn with_the_switch_off_every_endpoint_refuses_and_nothing_is_written() {
     assert_eq!(
         count(
             &app,
-            "SELECT COUNT(*) FROM worksheets WHERE shared_at IS NOT NULL"
+            "SELECT COUNT(*) FROM community_posts WHERE shared_at IS NOT NULL"
         )
         .await,
         0
@@ -270,7 +270,7 @@ async fn with_the_switch_off_every_endpoint_refuses_and_nothing_is_written() {
         )
         .await;
     assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(count(&app, "SELECT COUNT(*) FROM worksheet_saves").await, 0);
+    assert_eq!(count(&app, "SELECT COUNT(*) FROM community_saves").await, 0);
     assert_eq!(
         count(
             &app,
@@ -347,7 +347,7 @@ async fn only_the_owner_shares_and_a_new_worksheet_is_private() {
     assert_eq!(
         count(
             &app,
-            "SELECT COUNT(*) FROM worksheets WHERE shared_at IS NOT NULL"
+            "SELECT COUNT(*) FROM community_posts WHERE shared_at IS NOT NULL"
         )
         .await,
         0
@@ -1003,7 +1003,9 @@ async fn the_remix_is_a_private_copy_with_none_of_the_owners_links() {
     assert_eq!(state["template"], Value::Null);
     // It is private: not shared, not in the explore list, and has its own history.
     let row: (bool, Option<i64>, i64) = sqlx::query_as(
-        "SELECT shared_at IS NOT NULL, lesson_id, teacher_id FROM worksheets WHERE id = $1",
+        "SELECT EXISTS (SELECT 1 FROM community_posts p
+                         WHERE p.worksheet_id = w.id AND p.shared_at IS NOT NULL),
+                lesson_id, teacher_id FROM worksheets w WHERE id = $1",
     )
     .bind(copy)
     .fetch_one(&app.db)
@@ -1065,6 +1067,28 @@ async fn the_remix_is_a_private_copy_with_none_of_the_owners_links() {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(state["remixed_from"], Value::Null);
     assert!(!state["content"]["blocks"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_withdrawal_under_way_wins_over_a_remix() {
+    let app = test_app!();
+    switch(&app, true).await;
+    let owner = app.teacher("T-RACE-O", "general").await;
+    let other = app.teacher("T-RACE-X", "general").await;
+    let ws = simple_worksheet(&app, &owner, "Racing").await;
+    share(&app, &owner, ws, "code", true).await;
+    let path = format!("/api/community/worksheets/{ws}/remix");
+    let remix = app.post(&path, Some(&other), json!({}));
+    let (s, v) = while_withdrawing(&app, ws, remix).await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
+    assert_eq!(
+        count(
+            &app,
+            "SELECT COUNT(*) FROM worksheets WHERE entry = 'community_remix'"
+        )
+        .await,
+        0
+    );
 }
 
 #[tokio::test]
@@ -1269,7 +1293,8 @@ async fn research_events_carry_ids_and_labels_only() {
     let share = &rows[0].1;
     assert_eq!(
         share,
-        &json!({"worksheet_id": ws, "name": "code", "allow_remix": true, "update": false})
+        &json!({"worksheet_id": ws, "post_id": share["post_id"], "name": "code",
+                "allow_remix": true, "update": false, "note": false, "links": 0, "images": 0})
     );
     assert_eq!(rows[4].1, json!({"worksheet_id": ws, "copy_id": copy}));
     for (_, payload, _) in &rows {

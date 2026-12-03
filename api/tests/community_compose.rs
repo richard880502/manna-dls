@@ -8,7 +8,7 @@ use axum::http::StatusCode;
 use manna_api::worksheet::images::ImageConfig;
 use serde_json::{json, Value};
 
-use common::db::count;
+use common::db::{count, while_withdrawing};
 use common::fixtures::passage;
 use common::storage::TempDir;
 
@@ -126,6 +126,24 @@ async fn share(app: &common::TestApp, t: &str, id: i64, name: &str, remix: bool)
             &format!("/api/worksheets/{id}/share"),
             Some(t),
             json!({"shared": true, "name": name, "allow_remix": remix}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+}
+
+/// The PI takes the worksheet's post off the wall (or puts it back).
+async fn hide(app: &common::TestApp, id: i64, hidden: bool) {
+    let post: i64 = sqlx::query_scalar("SELECT id FROM community_posts WHERE worksheet_id = $1")
+        .bind(id)
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    let pi = app.pi_token().await;
+    let (s, v) = app
+        .put(
+            &format!("/api/admin/community/posts/{post}/hidden"),
+            Some(&pi),
+            json!({"hidden": hidden}),
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
@@ -824,6 +842,87 @@ async fn only_blocks_on_the_wall_and_open_to_remix_can_be_taken() {
 }
 
 #[tokio::test]
+async fn a_source_the_pi_hides_cannot_be_taken_and_is_not_named() {
+    let app = test_app!();
+    switch(&app, true).await;
+    let owner = app.teacher("T-HID-O", "general").await;
+    let me = app.teacher("T-HID-ME", "general").await;
+    let a = make(&app, &owner, "Hidden A").await;
+    let b = make(&app, &owner, "Shown B").await;
+    share(&app, &owner, a, "anonymous", true).await;
+    share(&app, &owner, b, "code", true).await;
+    let copy = composed(&app, &me, &[(a, &["r1b1"]), (b, &["r1b1"])]).await;
+    let names = |st: &Value| -> Vec<(i64, String)> {
+        st["composed_from"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| {
+                (
+                    s["id"].as_i64().unwrap(),
+                    s["owner_name"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        names(&state(&app, &me, copy).await),
+        vec![(a, "一位老師".to_string()), (b, "T-HID-O".to_string())]
+    );
+
+    // Taken down by the PI: still shared by its owner, but off the wall for everybody.
+    hide(&app, a, true).await;
+    let (s, v) = compose(&app, &me, json!({"parts": parts(&[(a, &["r1b1"])])})).await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
+    assert!(!v.to_string().contains("Hidden A"));
+    let (_, v) = app
+        .post(
+            "/api/community/compose/availability",
+            Some(&me),
+            json!({"worksheet_ids": [a, b]}),
+        )
+        .await;
+    assert_eq!(v, json!({"available": [b], "unavailable": [a]}));
+    assert_eq!(
+        names(&state(&app, &me, copy).await),
+        vec![(b, "T-HID-O".to_string())]
+    );
+    // Not even its owner may take blocks of it while it is hidden.
+    let (s, _) = compose(&app, &owner, json!({"parts": parts(&[(a, &["r1b1"])])})).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // Put back, and shown by the name the owner chose since: the post's choice is what counts.
+    hide(&app, a, false).await;
+    share(&app, &owner, a, "code", true).await;
+    assert_eq!(
+        names(&state(&app, &me, copy).await),
+        vec![(a, "T-HID-O".to_string()), (b, "T-HID-O".to_string())]
+    );
+    composed(&app, &me, &[(a, &["r1b1"])]).await;
+}
+
+#[tokio::test]
+async fn a_withdrawal_under_way_wins_over_a_composition() {
+    let app = test_app!();
+    switch(&app, true).await;
+    let owner = app.teacher("T-RACE-O", "general").await;
+    let me = app.teacher("T-RACE-ME", "general").await;
+    let a = make(&app, &owner, "Racing A").await;
+    share(&app, &owner, a, "code", true).await;
+    let body = json!({"parts": parts(&[(a, &["r1b1"])])});
+    let (s, v) = while_withdrawing(&app, a, compose(&app, &me, body)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
+    assert_eq!(
+        count(
+            &app,
+            "SELECT COUNT(*) FROM worksheets WHERE entry = 'community_compose'"
+        )
+        .await,
+        0
+    );
+}
+
+#[tokio::test]
 async fn the_request_is_checked_before_anything_is_made() {
     let app = test_app!();
     switch(&app, true).await;
@@ -1107,7 +1206,8 @@ async fn nothing_that_belongs_to_the_owners_comes_along() {
         bool,
     ) = sqlx::query_as(
         "SELECT lesson_id, class_id, template_id, source_sop_version_id, brief,
-                shared_at IS NOT NULL FROM worksheets WHERE id = $1",
+                EXISTS (SELECT 1 FROM community_posts p WHERE p.worksheet_id = w.id)
+           FROM worksheets w WHERE w.id = $1",
     )
     .bind(copy)
     .fetch_one(&app.db)

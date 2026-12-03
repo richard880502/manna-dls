@@ -1,13 +1,15 @@
-//! 社群 (phase 1, docs/COMMUNITY.md): a teacher opts in to share a worksheet; the other teachers
-//! can browse it, save it and remix it into a private copy.
+//! 社群 (docs/COMMUNITY.md): a teacher opts in to share a worksheet; the other teachers can
+//! browse it, save it and remix it into a private copy. What is on the wall lives in
+//! `community_posts` (one row per shared worksheet, one per 資源): this file is the worksheet
+//! side, [`resources`] the 資源 side, [`attachments`] the note, links and pictures both share and
+//! [`moderation`] the PI's power to take a post down. The retired columns `worksheets.shared_at`,
+//! `share_name`, `share_allow_remix` and the table `worksheet_saves` are never read or written.
 //!
 //! What this module never hands out, whatever the caller asks: the owner's `teacher_id`, the
 //! research id of an owner who shares anonymously, the owner's other worksheets, lessons, classes,
 //! material library, requests, 備課對話, memory or AI logs. A shared worksheet is only ever read
 //! as its student sheet (what is printed), and a remix copies the document without any of those
 //! links ([`remix`]).
-
-pub mod compose;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -34,7 +36,15 @@ use crate::worksheet::{
 };
 use crate::AppState;
 
+pub mod attachments;
+pub mod compose;
+pub mod moderation;
+pub mod resources;
+
+use attachments::{ImageRef, Link, LinkInput};
+
 pub const MSG_DISABLED: &str = "社群功能目前沒有開放。";
+pub const MSG_RESOURCES_DISABLED: &str = "說明文字與資源分享目前沒有開放。";
 pub const MSG_NOT_FOUND: &str = "找不到這份分享的學習單，它可能已經取消分享。";
 /// What a worksheet's owner is called when they chose to be anonymous.
 pub const ANONYMOUS_NAME: &str = "一位老師";
@@ -53,6 +63,17 @@ pub async fn require_enabled(db: &PgPool) -> AppResult<()> {
         Ok(())
     } else {
         Err(AppError::Unavailable(MSG_DISABLED.into()))
+    }
+}
+
+/// Every endpoint of the free-text parts (notes, links, pictures, 資源) calls this first: the
+/// main switch and the second one must both be on.
+pub async fn require_resources(db: &PgPool) -> AppResult<()> {
+    require_enabled(db).await?;
+    if crate::settings::community_resources_enabled(db).await? {
+        Ok(())
+    } else {
+        Err(AppError::Unavailable(MSG_RESOURCES_DISABLED.into()))
     }
 }
 
@@ -93,27 +114,113 @@ pub struct ShareRequest {
     /// Default: allowed for a new share, unchanged for a share that is updated.
     #[serde(default)]
     pub allow_remix: Option<bool>,
+    /// 說明文字 (≤ 2000 characters). Absent: unchanged. Needs the resources switch unless empty.
+    #[serde(default)]
+    pub note: Option<String>,
+    /// The whole list of links (≤ 5). Absent: unchanged. Needs the resources switch unless empty.
+    #[serde(default)]
+    pub links: Option<Vec<LinkInput>>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct ShareState {
+    /// The worksheet's id.
     pub id: i64,
+    /// The post that carries the share state, notes and pictures; `None` until there is one.
+    pub post_id: Option<i64>,
     pub shared: bool,
     pub shared_at: Option<DateTime<Utc>>,
     pub name: Option<ShareName>,
     pub allow_remix: bool,
+    /// The PI took the post down: it is `shared` but nobody sees it on the wall.
+    pub hidden: bool,
+    pub note: String,
+    pub links: Vec<Link>,
+    pub images: Vec<ImageRef>,
 }
 
 #[derive(sqlx::FromRow)]
 struct ShareRow {
     generated: bool,
+    post_id: Option<i64>,
     shared_at: Option<DateTime<Utc>>,
     share_name: Option<String>,
     allow_remix: bool,
+    hidden: bool,
+}
+
+/// The post of a worksheet, made as a row that is not on the wall when there is none yet.
+async fn ensure_post(
+    conn: &mut sqlx::PgConnection,
+    teacher_id: i64,
+    worksheet_id: i64,
+) -> sqlx::Result<i64> {
+    // The no-op update is what lets `RETURNING` give the id of a row that already exists.
+    sqlx::query_scalar(
+        "INSERT INTO community_posts (teacher_id, kind, worksheet_id)
+         VALUES ($1, 'worksheet', $2)
+         ON CONFLICT (worksheet_id) DO UPDATE SET worksheet_id = EXCLUDED.worksheet_id
+         RETURNING id",
+    )
+    .bind(teacher_id)
+    .bind(worksheet_id)
+    .fetch_one(conn)
+    .await
+}
+
+/// The post a picture of the caller's worksheet goes to (made when it does not exist yet).
+/// 404 for anybody else's worksheet.
+pub async fn post_for_upload(
+    state: &AppState,
+    teacher_id: i64,
+    worksheet_id: i64,
+) -> AppResult<i64> {
+    require_resources(&state.db).await?;
+    let mut tx = state.db.begin().await?;
+    let owned: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM worksheets WHERE id = $1 AND teacher_id = $2 AND deleted_at IS NULL
+         FOR UPDATE",
+    )
+    .bind(worksheet_id)
+    .bind(teacher_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if owned.is_none() {
+        return Err(AppError::not_found("找不到這份學習單。"));
+    }
+    let post = ensure_post(&mut tx, teacher_id, worksheet_id).await?;
+    tx.commit().await?;
+    Ok(post)
+}
+
+/// The words, links and pictures of a post as its owner sees them. With the resources switch off
+/// they are not shown (and nothing stored is deleted).
+async fn text_of(
+    db: &mut sqlx::PgConnection,
+    resources_on: bool,
+    post_id: Option<i64>,
+) -> AppResult<(String, Vec<Link>, Vec<ImageRef>)> {
+    let Some(post_id) = post_id.filter(|_| resources_on) else {
+        return Ok((String::new(), Vec::new(), Vec::new()));
+    };
+    let body: String = sqlx::query_scalar("SELECT body FROM community_posts WHERE id = $1")
+        .bind(post_id)
+        .fetch_one(&mut *db)
+        .await?;
+    let links = attachments::links_of(&mut *db, &[post_id])
+        .await?
+        .remove(&post_id)
+        .unwrap_or_default();
+    let images = attachments::images_of(&mut *db, &[post_id])
+        .await?
+        .remove(&post_id)
+        .unwrap_or_default();
+    Ok((body, links, images))
 }
 
 /// Shares, updates or withdraws one of the caller's own worksheets. Unsharing is immediate: every
-/// read of the community checks `shared_at`.
+/// read of the community checks the post. The post row stays when it is withdrawn, so its note,
+/// links, pictures and saves are there when it is shared again.
 pub async fn set_share(
     state: &AppState,
     teacher_id: i64,
@@ -121,11 +228,37 @@ pub async fn set_share(
     req: ShareRequest,
 ) -> AppResult<ShareState> {
     require_enabled(&state.db).await?;
+    let resources_on = crate::settings::community_resources_enabled(&state.db).await?;
+    let note = req
+        .note
+        .as_deref()
+        .map(|n| attachments::clean_text("說明文字", n, attachments::MAX_BODY_CHARS))
+        .transpose()?;
+    let links = req
+        .links
+        .as_deref()
+        .map(attachments::check_links)
+        .transpose()?;
+    let has_text = note.as_deref().is_some_and(|n| !n.is_empty())
+        || links.as_deref().is_some_and(|l| !l.is_empty());
+    if has_text && !resources_on {
+        return Err(AppError::Unavailable(MSG_RESOURCES_DISABLED.into()));
+    }
+    // Off: an empty note or list changes nothing, since nothing stored is deleted.
+    let (note, links) = if resources_on {
+        (note, links)
+    } else {
+        (None, None)
+    };
+
     let mut tx = state.db.begin().await?;
     // Only the owner finds it (a 404 for anybody else, like every other worksheet endpoint).
     let current: Option<ShareRow> = sqlx::query_as(
-        "SELECT generated, shared_at, share_name, share_allow_remix AS allow_remix FROM worksheets
-          WHERE id = $1 AND teacher_id = $2 AND deleted_at IS NULL FOR UPDATE",
+        "SELECT w.generated, p.id AS post_id, p.shared_at, p.share_name,
+                COALESCE(p.allow_remix, TRUE) AS allow_remix, (p.hidden_at IS NOT NULL) AS hidden
+           FROM worksheets w
+           LEFT JOIN community_posts p ON p.worksheet_id = w.id
+          WHERE w.id = $1 AND w.teacher_id = $2 AND w.deleted_at IS NULL FOR UPDATE OF w",
     )
     .bind(id)
     .bind(teacher_id)
@@ -133,75 +266,99 @@ pub async fn set_share(
     .await?;
     let Some(ShareRow {
         generated,
+        mut post_id,
         shared_at,
         share_name: name,
         allow_remix,
+        hidden,
     }) = current
     else {
         return Err(AppError::not_found("找不到這份學習單。"));
     };
     let name = name.as_deref().and_then(ShareName::parse);
-    if !req.shared {
-        if shared_at.is_some() {
-            sqlx::query("UPDATE worksheets SET shared_at = NULL, share_name = NULL WHERE id = $1")
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
-            log_usage(
-                &mut *tx,
-                teacher_id,
-                "community_unshare",
-                json!({"worksheet_id": id}),
+    let update = shared_at.is_some();
+    let (shared_now, name_now, allow_now) = if req.shared {
+        if !generated {
+            return Err(AppError::Conflict(
+                "這份學習單還沒有內容，產生之後才能分享。".into(),
+            ));
+        }
+        let Some(chosen) = req.name.or(name) else {
+            return Err(AppError::bad_request(
+                "分享時請選擇顯示的名字：name 需為 code 或 anonymous。",
+            ));
+        };
+        let allow = req
+            .allow_remix
+            .unwrap_or(if update { allow_remix } else { true });
+        let post = ensure_post(&mut tx, teacher_id, id).await?;
+        post_id = Some(post);
+        let at: DateTime<Utc> = sqlx::query_scalar(
+            "UPDATE community_posts
+                SET shared_at = COALESCE(shared_at, now()), share_name = $2, allow_remix = $3,
+                    body = COALESCE($4, body), updated_at = now()
+              WHERE id = $1 RETURNING shared_at",
+        )
+        .bind(post)
+        .bind(chosen.as_str())
+        .bind(allow)
+        .bind(note.as_deref())
+        .fetch_one(&mut *tx)
+        .await?;
+        (Some(at), Some(chosen), allow)
+    } else {
+        if note.is_some() || links.is_some() {
+            post_id = Some(ensure_post(&mut tx, teacher_id, id).await?);
+        }
+        if let Some(post) = post_id {
+            sqlx::query(
+                "UPDATE community_posts
+                    SET shared_at = NULL, share_name = NULL, body = COALESCE($2, body),
+                        updated_at = now()
+                  WHERE id = $1",
             )
+            .bind(post)
+            .bind(note.as_deref())
+            .execute(&mut *tx)
             .await?;
         }
-        tx.commit().await?;
-        return Ok(ShareState {
-            id,
-            shared: false,
-            shared_at: None,
-            name: None,
-            allow_remix,
-        });
-    }
-    if !generated {
-        return Err(AppError::Conflict(
-            "這份學習單還沒有內容，產生之後才能分享。".into(),
-        ));
-    }
-    let update = shared_at.is_some();
-    let Some(name) = req.name.or(name) else {
-        return Err(AppError::bad_request(
-            "分享時請選擇顯示的名字：name 需為 code 或 anonymous。",
-        ));
+        (None, None, allow_remix)
     };
-    let allow_remix = req
-        .allow_remix
-        .unwrap_or(if update { allow_remix } else { true });
-    let shared_at: DateTime<Utc> = sqlx::query_scalar(
-        "UPDATE worksheets SET shared_at = COALESCE(shared_at, now()), share_name = $2,
-                share_allow_remix = $3
-          WHERE id = $1 RETURNING shared_at",
-    )
-    .bind(id)
-    .bind(name.as_str())
-    .bind(allow_remix)
-    .fetch_one(&mut *tx)
-    .await?;
-    log_usage(
-        &mut *tx,
-        teacher_id,
-        "community_share",
-        json!({"worksheet_id": id, "name": name, "allow_remix": allow_remix, "update": update}),
-    )
-    .await?;
+    if let (Some(post), Some(links)) = (post_id, links.as_deref()) {
+        attachments::replace_links(&mut tx, post, links).await?;
+    }
+    let (note_now, links_now, images_now) = text_of(&mut tx, resources_on, post_id).await?;
+    if req.shared {
+        log_usage(
+            &mut *tx,
+            teacher_id,
+            "community_share",
+            json!({"worksheet_id": id, "post_id": post_id, "name": name_now,
+                   "allow_remix": allow_now, "update": update, "note": !note_now.is_empty(),
+                   "links": links_now.len(), "images": images_now.len()}),
+        )
+        .await?;
+    } else if update {
+        log_usage(
+            &mut *tx,
+            teacher_id,
+            "community_unshare",
+            json!({"worksheet_id": id, "post_id": post_id}),
+        )
+        .await?;
+    }
     tx.commit().await?;
     Ok(ShareState {
         id,
-        shared: true,
-        shared_at: Some(shared_at),
-        name: Some(name),
-        allow_remix,
+        post_id,
+        shared: shared_now.is_some(),
+        shared_at: shared_now,
+        name: name_now,
+        allow_remix: allow_now,
+        hidden,
+        note: note_now,
+        links: links_now,
+        images: images_now,
     })
 }
 
@@ -231,6 +388,8 @@ pub struct Card {
     pub meta: Meta,
     /// The top of the student sheet (a few questions, no answers, no pictures), to be drawn small.
     pub cover: Option<Sheet>,
+    /// The owner wrote a 說明 (only while the resources switch is on).
+    pub has_note: bool,
     /// 我的收藏 only: when the teacher saved it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub saved_at: Option<DateTime<Utc>>,
@@ -304,48 +463,66 @@ pub(crate) fn owner_name(code: Option<String>) -> String {
     code.unwrap_or_else(|| ANONYMOUS_NAME.to_string())
 }
 
-/// The research id of the owner `w` (aliased `t` for its teacher) when it chose to show one.
+/// The research id of the owner of the post `cp` (its teacher aliased `t`) when it chose to show
+/// one: for an anonymous post the id is not even selected.
 macro_rules! owner_code {
     () => {
-        "CASE WHEN w.share_name = 'code' THEN t.research_id END"
+        "CASE WHEN cp.share_name = 'code' THEN t.research_id END"
     };
 }
 
 pub(crate) const OWNER_CODE: &str = owner_code!();
 
 const CARD_COLUMNS: &str = concat!(
-    "w.id, w.title, w.shared_at, w.share_allow_remix AS allow_remix,
+    "w.id, cp.id AS post_id, w.title, cp.shared_at, cp.allow_remix,
         ",
     owner_code!(),
     " AS owner_code,
         (w.teacher_id = $1) AS is_mine, w.settings ->> 'output' AS output,
-        (SELECT COUNT(*) FROM worksheet_saves s WHERE s.worksheet_id = w.id) AS saves,
+        (SELECT COUNT(*) FROM community_saves s WHERE s.post_id = cp.id) AS saves,
         (SELECT COUNT(*) FROM worksheets r WHERE r.remixed_from = w.id)
           + (SELECT COUNT(*) FROM worksheet_compose_sources c WHERE c.source_id = w.id) AS remixes,
-        EXISTS (SELECT 1 FROM worksheet_saves s
-                 WHERE s.worksheet_id = w.id AND s.teacher_id = $1) AS saved,
+        EXISTS (SELECT 1 FROM community_saves s
+                 WHERE s.post_id = cp.id AND s.teacher_id = $1) AS saved,
+        (cp.body <> '') AS has_note,
         v.content"
 );
 
 const CARD_FROM: &str = "FROM worksheets w
+        JOIN community_posts cp ON cp.worksheet_id = w.id
         JOIN teachers t ON t.id = w.teacher_id
         JOIN LATERAL (SELECT content FROM worksheet_versions
                        WHERE worksheet_id = w.id ORDER BY version_no DESC LIMIT 1) v ON TRUE";
 
-/// Shared, not deleted: the only worksheets the community ever shows.
-/// `alias` is empty for a query over `worksheets` alone.
+/// On the wall: not deleted, and its post is shared and not hidden by the PI. The only
+/// worksheets the community ever shows. `alias` is the worksheets table's alias in the query
+/// (empty for a query over `worksheets` alone).
 pub(crate) fn visible(alias: &str) -> String {
     let p = if alias.is_empty() {
-        String::new()
+        "worksheets.".to_string()
     } else {
         format!("{alias}.")
     };
-    format!("{p}shared_at IS NOT NULL AND {p}deleted_at IS NULL")
+    format!(
+        "{p}deleted_at IS NULL AND EXISTS (
+            SELECT 1 FROM community_posts vp WHERE vp.worksheet_id = {p}id AND {})",
+        post_on_wall("vp")
+    )
+}
+
+/// The post `alias` is on the wall: shared and not taken down by the PI. A query that locks the
+/// post row (`FOR SHARE OF …`) states this on that row itself, not only through [`visible`]'s
+/// sub-query: when a withdrawal or a PI hide commits while the lock waits, Postgres re-checks the
+/// locked row's own conditions on its new version, but not a sub-query's, so only then does the
+/// withdrawal win.
+pub(crate) fn post_on_wall(alias: &str) -> String {
+    format!("{alias}.shared_at IS NOT NULL AND {alias}.hidden_at IS NULL")
 }
 
 #[derive(sqlx::FromRow)]
 struct CardRow {
     id: i64,
+    post_id: i64,
     title: String,
     owner_code: Option<String>,
     shared_at: DateTime<Utc>,
@@ -354,6 +531,7 @@ struct CardRow {
     is_mine: bool,
     saved: bool,
     allow_remix: bool,
+    has_note: bool,
     output: Option<String>,
     content: serde_json::Value,
     saved_at: Option<DateTime<Utc>>,
@@ -367,6 +545,8 @@ struct CardRow {
 
 struct CardParts {
     meta: Meta,
+    post_id: i64,
+    has_note: bool,
     content: Content,
     saved_at: Option<DateTime<Utc>>,
     total: i64,
@@ -378,6 +558,8 @@ impl CardRow {
     fn parts(self) -> CardParts {
         let content = content_of(self.content);
         CardParts {
+            post_id: self.post_id,
+            has_note: self.has_note,
             meta: Meta {
                 id: self.id,
                 title: self.title,
@@ -401,9 +583,14 @@ impl CardRow {
 }
 
 fn clamp(q: &Query) -> (i64, i64) {
+    clamp_paging(q.limit, q.offset)
+}
+
+/// The page size and the offset a list asks for, within the limits.
+pub fn clamp_paging(limit: Option<i64>, offset: Option<i64>) -> (i64, i64) {
     (
-        q.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT),
-        q.offset.unwrap_or(0).max(0),
+        limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT),
+        offset.unwrap_or(0).max(0),
     )
 }
 
@@ -460,13 +647,14 @@ async fn page(db: &PgPool, viewer: i64, q: &Query, saved_only: bool) -> AppResul
     let (words, output, level) = check_query(q)?;
     let (limit, offset) = clamp(q);
     let relevance = !words.is_empty() && q.sort.is_none_or(|sort| sort == Sort::Relevance);
+    let notes_on = crate::settings::community_resources_enabled(db).await?;
     let order = if saved_only {
         "ss.created_at DESC, w.id DESC"
     } else {
         match q.sort.unwrap_or_default() {
-            Sort::Newest | Sort::Relevance => "w.shared_at DESC, w.id DESC",
-            Sort::Remixed => "remixes DESC, w.shared_at DESC, w.id DESC",
-            Sort::Saved => "saves DESC, w.shared_at DESC, w.id DESC",
+            Sort::Newest | Sort::Relevance => "cp.shared_at DESC, w.id DESC",
+            Sort::Remixed => "remixes DESC, cp.shared_at DESC, w.id DESC",
+            Sort::Saved => "saves DESC, cp.shared_at DESC, w.id DESC",
         }
     };
     // The viewer is a number, so it goes in as text and the columns keep their `$1`.
@@ -474,7 +662,7 @@ async fn page(db: &PgPool, viewer: i64, q: &Query, saved_only: bool) -> AppResul
     let (saved_col, saved_join) = if saved_only {
         (
             "ss.created_at",
-            "JOIN worksheet_saves ss ON ss.worksheet_id = w.id AND ss.teacher_id = $1",
+            "JOIN community_saves ss ON ss.post_id = cp.id AND ss.teacher_id = $1",
         )
     } else {
         ("NULL::timestamptz", "")
@@ -519,6 +707,7 @@ async fn page(db: &PgPool, viewer: i64, q: &Query, saved_only: bool) -> AppResul
             meta: row.meta,
             cover,
             saved_at: row.saved_at,
+            has_note: row.has_note && notes_on,
             matched,
         });
     }
@@ -526,8 +715,9 @@ async fn page(db: &PgPool, viewer: i64, q: &Query, saved_only: bool) -> AppResul
         Some(
             sqlx::query_scalar(
                 format!(
-                    "SELECT COUNT(*) FROM worksheet_saves ss
-                   JOIN worksheets w ON w.id = ss.worksheet_id
+                    "SELECT COUNT(*) FROM community_saves ss
+                   JOIN community_posts cp ON cp.id = ss.post_id
+                   JOIN worksheets w ON w.id = cp.worksheet_id
                   WHERE ss.teacher_id = $1 AND NOT ({})",
                     visible("w")
                 )
@@ -578,6 +768,11 @@ pub struct Mine {
     pub output: Option<String>,
     pub levels: Vec<Level>,
     pub cover: Option<Sheet>,
+    /// The PI took the share down (it is `shared`, but nobody sees it).
+    pub hidden: bool,
+    pub note: String,
+    pub links: Vec<Link>,
+    pub images: Vec<ImageRef>,
     /// Why the worksheet is in the results; only while a search is active.
     #[serde(rename = "match", skip_serializing_if = "Option::is_none")]
     pub matched: Option<search::Match>,
@@ -594,11 +789,14 @@ pub struct MinePage {
 #[derive(sqlx::FromRow)]
 struct MineRow {
     id: i64,
+    post_id: Option<i64>,
     title: String,
     updated_at: DateTime<Utc>,
     shared_at: Option<DateTime<Utc>>,
     share_name: Option<String>,
-    share_allow_remix: bool,
+    allow_remix: bool,
+    hidden: bool,
+    body: String,
     output: Option<String>,
     saves: i64,
     remixes: i64,
@@ -614,14 +812,17 @@ pub async fn mine(state: &AppState, teacher_id: i64, q: &Query) -> AppResult<Min
     let (words, _, _) = check_query(q)?;
     let (limit, offset) = clamp(q);
     let mut qb = QueryBuilder::<Postgres>::new(format!(
-        "SELECT w.id, w.title, w.updated_at, w.shared_at, w.share_name, w.share_allow_remix,
+        "SELECT w.id, p.id AS post_id, w.title, w.updated_at, p.shared_at, p.share_name,
+                COALESCE(p.allow_remix, TRUE) AS allow_remix,
+                (p.hidden_at IS NOT NULL) AS hidden, COALESCE(p.body, '') AS body,
                 w.settings ->> 'output' AS output,
-                (SELECT COUNT(*) FROM worksheet_saves s WHERE s.worksheet_id = w.id) AS saves,
+                (SELECT COUNT(*) FROM community_saves s WHERE s.post_id = p.id) AS saves,
                 (SELECT COUNT(*) FROM worksheets r WHERE r.remixed_from = w.id)
                   + (SELECT COUNT(*) FROM worksheet_compose_sources c WHERE c.source_id = w.id) AS remixes,
                 v.content, {LABELS} AS labels, {OBJECTIVES} AS objectives,
                 COUNT(*) OVER () AS total
            FROM worksheets w
+           LEFT JOIN community_posts p ON p.worksheet_id = w.id
            JOIN LATERAL (SELECT content FROM worksheet_versions
                           WHERE worksheet_id = w.id ORDER BY version_no DESC LIMIT 1) v ON TRUE
           WHERE w.teacher_id = "
@@ -639,10 +840,21 @@ pub async fn mine(state: &AppState, teacher_id: i64, q: &Query) -> AppResult<Min
     qb.push(" OFFSET ");
     qb.push_bind(offset);
     let rows: Vec<MineRow> = qb.build_query_as().fetch_all(&state.db).await?;
+    let notes_on = crate::settings::community_resources_enabled(&state.db).await?;
+    let post_ids: Vec<i64> = rows.iter().filter_map(|r| r.post_id).collect();
+    let (mut links, mut images) = if notes_on {
+        (
+            attachments::links_of(&state.db, &post_ids).await?,
+            attachments::images_of(&state.db, &post_ids).await?,
+        )
+    } else {
+        Default::default()
+    };
     let mut total = 0;
     let mut items = Vec::with_capacity(rows.len());
     for r in rows {
         total = r.total;
+        let post = r.post_id.unwrap_or_default();
         let content = content_of(r.content);
         let matched = explain(&words, &r.title, &r.labels, &r.objectives);
         items.push(Mine {
@@ -653,11 +865,15 @@ pub async fn mine(state: &AppState, teacher_id: i64, q: &Query) -> AppResult<Min
             shared: r.shared_at.is_some(),
             shared_at: r.shared_at,
             name: r.share_name.as_deref().and_then(ShareName::parse),
-            allow_remix: r.share_allow_remix,
+            allow_remix: r.allow_remix,
             saves: r.saves,
             remixes: r.remixes,
             output: r.output,
             levels: content.levels,
+            hidden: r.hidden,
+            note: if notes_on { r.body } else { String::new() },
+            links: links.remove(&post).unwrap_or_default(),
+            images: images.remove(&post).unwrap_or_default(),
             matched,
         });
     }
@@ -680,9 +896,13 @@ pub struct Preview {
     pub sheet: Sheet,
     /// The blocks that version prints, in order: what 挑大題 offers (compose.rs).
     pub blocks: Vec<compose::PrintedBlock>,
+    /// The owner's 說明, links and pictures (empty while the resources switch is off).
+    pub note: String,
+    pub links: Vec<Link>,
+    pub images: Vec<ImageRef>,
 }
 
-async fn visible_meta(db: &PgPool, viewer: i64, id: i64) -> AppResult<(Meta, Content)> {
+async fn visible_meta(db: &PgPool, viewer: i64, id: i64) -> AppResult<(Meta, Content, i64)> {
     let sql = format!(
         "SELECT {CARD_COLUMNS}, NULL::timestamptz AS saved_at, 1::BIGINT AS total
            {CARD_FROM} WHERE w.id = $2 AND {}",
@@ -695,7 +915,7 @@ async fn visible_meta(db: &PgPool, viewer: i64, id: i64) -> AppResult<(Meta, Con
         .await?
         .ok_or_else(|| AppError::not_found(MSG_NOT_FOUND))?;
     let row = row.parts();
-    Ok((row.meta, row.content))
+    Ok((row.meta, row.content, row.post_id))
 }
 
 /// Read-only content of one shared worksheet: its student sheet at `level` (the first version
@@ -707,7 +927,13 @@ pub async fn preview(
     level: Option<&str>,
 ) -> AppResult<Preview> {
     require_enabled(&state.db).await?;
-    let (meta, content) = visible_meta(&state.db, viewer, id).await?;
+    let (meta, content, post_id) = visible_meta(&state.db, viewer, id).await?;
+    let notes_on = crate::settings::community_resources_enabled(&state.db).await?;
+    let (note, links, images) = if notes_on {
+        text_of(&mut *state.db.acquire().await?, true, Some(post_id)).await?
+    } else {
+        Default::default()
+    };
     let level = match level.filter(|l| !l.is_empty()) {
         Some(l) => Level::parse(l)
             .ok_or_else(|| AppError::bad_request("level 需為 basic、standard 或 advanced。"))?,
@@ -739,6 +965,9 @@ pub async fn preview(
         level,
         sheet,
         blocks,
+        note,
+        links,
+        images,
     })
 }
 
@@ -777,8 +1006,10 @@ pub async fn picture(state: &AppState, id: i64, image_id: i64) -> AppResult<(Str
 /// be remixed. 404 when it is not shared or deleted.
 async fn shared_owner(db: &PgPool, id: i64) -> AppResult<(i64, bool)> {
     sqlx::query_as(&format!(
-        "SELECT teacher_id, share_allow_remix FROM worksheets WHERE id = $1 AND {}",
-        visible("")
+        "SELECT w.teacher_id, p.allow_remix
+           FROM worksheets w JOIN community_posts p ON p.worksheet_id = w.id
+          WHERE w.id = $1 AND {}",
+        visible("w")
     ))
     .bind(id)
     .fetch_optional(db)
@@ -794,7 +1025,8 @@ pub async fn save(state: &AppState, teacher_id: i64, id: i64) -> AppResult<()> {
     }
     let mut tx = state.db.begin().await?;
     let inserted = sqlx::query(
-        "INSERT INTO worksheet_saves (teacher_id, worksheet_id) VALUES ($1, $2)
+        "INSERT INTO community_saves (teacher_id, post_id)
+         SELECT $1, id FROM community_posts WHERE worksheet_id = $2
          ON CONFLICT DO NOTHING",
     )
     .bind(teacher_id)
@@ -819,13 +1051,16 @@ pub async fn save(state: &AppState, teacher_id: i64, id: i64) -> AppResult<()> {
 pub async fn unsave(state: &AppState, teacher_id: i64, id: i64) -> AppResult<()> {
     require_enabled(&state.db).await?;
     let mut tx = state.db.begin().await?;
-    let removed =
-        sqlx::query("DELETE FROM worksheet_saves WHERE teacher_id = $1 AND worksheet_id = $2")
-            .bind(teacher_id)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
+    let removed = sqlx::query(
+        "DELETE FROM community_saves
+          WHERE teacher_id = $1
+            AND post_id = (SELECT id FROM community_posts WHERE worksheet_id = $2)",
+    )
+    .bind(teacher_id)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
     if removed > 0 {
         log_usage(
             &mut *tx,
@@ -979,9 +1214,10 @@ pub async fn use_as_template(
     require_enabled(&state.db).await?;
     let saved_and_visible: bool = sqlx::query_scalar(&format!(
         "SELECT EXISTS (
-           SELECT 1 FROM worksheet_saves s
-           JOIN worksheets w ON w.id = s.worksheet_id
-          WHERE s.teacher_id = $1 AND s.worksheet_id = $2 AND {})",
+           SELECT 1 FROM community_saves s
+           JOIN community_posts p ON p.id = s.post_id
+           JOIN worksheets w ON w.id = p.worksheet_id
+          WHERE s.teacher_id = $1 AND p.worksheet_id = $2 AND {})",
         visible("w")
     ))
     .bind(teacher_id)
@@ -1054,8 +1290,11 @@ pub async fn remix(state: &AppState, teacher_id: i64, id: i64) -> AppResult<i64>
     let mut tx = db.begin().await?;
     // Re-check inside the transaction: a withdrawal that came in meanwhile wins.
     let still: Option<bool> = sqlx::query_scalar(&format!(
-        "SELECT share_allow_remix FROM worksheets WHERE id = $1 AND {} FOR SHARE",
-        visible("")
+        "SELECT p.allow_remix FROM worksheets w
+           JOIN community_posts p ON p.worksheet_id = w.id
+          WHERE w.id = $1 AND {} AND {} FOR SHARE OF w, p",
+        visible("w"),
+        post_on_wall("p")
     ))
     .bind(id)
     .fetch_optional(&mut *tx)
@@ -1127,6 +1366,7 @@ pub async fn remix_source(db: &PgPool, worksheet_id: i64) -> AppResult<Option<Re
         "SELECT w.id, w.title, {OWNER_CODE}
            FROM worksheets c
            JOIN worksheets w ON w.id = c.remixed_from
+           JOIN community_posts cp ON cp.worksheet_id = w.id
            JOIN teachers t ON t.id = w.teacher_id
           WHERE c.id = $1 AND {}",
         visible("w")

@@ -7,6 +7,9 @@ pub const ROUTE_CHOICE_ENABLED: &str = "route_choice_enabled";
 pub const TEACHER_MEMORY_ENABLED: &str = "teacher_memory_enabled";
 /// 社群 (docs/COMMUNITY.md): teachers may share worksheets with each other. Default off.
 pub const COMMUNITY_ENABLED: &str = "community_enabled";
+/// 社群's second switch: every free-text part (notes, links, pictures, 資源 posts). Default ON (no stored row);
+/// only meaningful while `community_enabled` is on.
+pub const COMMUNITY_RESOURCES_ENABLED: &str = "community_resources_enabled";
 /// The PI's override of the text model: `{provider, model, effort, timeout_secs}`. Absent: the
 /// environment's `AI_*` values apply.
 pub const AI_TEXT_MODEL: &str = "ai_text_model";
@@ -25,6 +28,16 @@ pub async fn teacher_memory_enabled(db: &PgPool) -> sqlx::Result<bool> {
 
 pub async fn community_enabled(db: &PgPool) -> sqlx::Result<bool> {
     flag(db, COMMUNITY_ENABLED, false).await
+}
+
+/// The second switch as the PI set it (what the admin page shows), whatever the first one says.
+pub async fn community_resources_switch(db: &PgPool) -> sqlx::Result<bool> {
+    flag(db, COMMUNITY_RESOURCES_ENABLED, true).await
+}
+
+/// Whether notes, links, pictures and 資源 posts are open: both community switches are on.
+pub async fn community_resources_enabled(db: &PgPool) -> sqlx::Result<bool> {
+    Ok(community_enabled(db).await? && community_resources_switch(db).await?)
 }
 
 /// D1: whether teachers may choose among the four prep routes (default true).
