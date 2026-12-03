@@ -3445,7 +3445,7 @@ interface WsProposal {
 
 # 學習單：請 Manna 配合新課文調整
 
-挑大題合成時選「請 Manna 配合新課文調整」（`mode: "adapt"`，見 [COMMUNITY.md](COMMUNITY.md)）後，合成的學習單每一區都標成 `pending`（`worksheet_compose_blocks.adapt`），Manna 一區一區用「改這一區」改成新課文，**每一區改好由伺服器自己採用**（同「採用」的函式，寫成新版本；老師不用按）。Migration `0077_worksheet_compose_adapt.sql`。
+挑大題合成時選「請 Manna 配合新課文調整」（`mode: "adapt"`，見 [COMMUNITY.md](COMMUNITY.md)）後，合成的學習單每一區都標成 `pending`（`worksheet_compose_blocks.adapt`），Manna 一區一區用「改這一區」改成新課文，**每一區改好由伺服器自己採用**（同「採用」的函式，寫成新版本；老師不用按）。Migration `0078_worksheet_compose_adapt.sql`。
 
 - **做法**：重用逐區修改，沒有新的提示詞或工作種類。每一區開一筆 proposal：`origin = "compose_adapt"`、`whole_block = true`、`instruction` 是伺服器固定的一段話（保留題型、題數與鷹架種類，內容改依新課文；網頁不顯示它，也不當成老師的習慣記進記憶）。一次一區（同一份學習單同時只有一筆 `running`，佇列開著時 job 在同一個交易建立）。proposal 結束後（`revise::run` 在 `finish` 之後、佇列工作失敗時、`GET` 輪詢時）伺服器依序：把 `proposed` 的採用、再開下一區。採用失敗或區塊在這期間被改過（`stale`）→ 那一區維持原樣，算「沒有成功」。區塊已不在最新版本 → `skipped`。全部處理完 → `status = "done"`。
 - **`WsProposal.origin`**：`"teacher"`（預設）或 `"compose_adapt"`。建議卡把後者標成「配合新課文調整」。

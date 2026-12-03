@@ -271,7 +271,7 @@ PI 可以列出牆上和被隱藏的貼文（學習單與資源，看得到擁�
   視窗（沒有收藏、拿來改、挑大題、回報）；「隱藏」在同一個交易把未處理的回報標成 `hidden`（恢復不會重開）；「不處理」標成 `dismissed`。
 - 已知限制：主持人看不到已隱藏貼文的內容（隱藏的貼文對所有人下架，查看按鈕不出現）；作者自己撤回的貼文不在清單上，
   它未處理的回報會留著，貼文重新分享時又出現在「有回報」。
-- 資料表 `community_reports`（`0075_community_reports.sql`）：`post_id`（刪貼文時跟著刪）、`reporter_id`、`reason`、`note`、`status`
+- 資料表 `community_reports`（`0076_community_reports.sql`）：`post_id`（刪貼文時跟著刪）、`reporter_id`、`reason`、`note`、`status`
   （`open`／`hidden`／`dismissed`）、`created_at`、`resolved_at`、`resolved_by`；`(post_id, reporter_id)` 唯一。
 
 ## 資料表
@@ -282,7 +282,7 @@ PI 可以列出牆上和被隱藏的貼文（學習單與資源，看得到擁�
 - `community_post_images`：`post_id`、`position`、`storage_key`、`content_type`、`bytes`、`width`、`height`、`sha256`、
   `published`（預設 false：上傳後、儲存前；見「圖片」）、`created_at`（清掃用）。
 - `community_saves(teacher_id, post_id)`：收藏。
-- `community_posts.linked_lesson_id`／`linked_worksheet_id`（`0074`）：資源的關聯；`worksheet_resources(worksheet_id, post_id, block_id, teacher_id)`：
+- `community_posts.linked_lesson_id`／`linked_worksheet_id`（`0075`）：資源的關聯；`worksheet_resources(worksheet_id, post_id, block_id, teacher_id)`：
   掛在學習單上的資源（貼文刪除時跟著刪）。
 - `worksheets.remixed_from`（`0052`）：副本指回原件，仍在使用。
 - `worksheet_compose_sources`（`0073_worksheet_compose.sql`）：`worksheet_id`、`source_id`、`blocks`、`position`
