@@ -101,6 +101,12 @@ export function MyResources() {
                   <span className="soft-tag">{item.shared ? "已分享" : "不公開"}</span> 修改於 {date(item.updated_at)}
                 </p>
                 {item.hidden && <p className="com-row-meta com-hidden">主持人已將這則分享隱藏</p>}
+                {item.link && (
+                  <p className="com-row-meta">
+                    連到{item.link.kind === "lesson" ? "課例" : "學習單"}：{item.link.title}
+                    {item.link.shown_to_others || !item.shared ? "" : "（其他老師暫時看不到）"}
+                  </p>
+                )}
                 {item.links.length > 0 && (
                   <p className="com-row-meta">
                     {item.links.map((l) => `${LINK_KIND_LABEL[l.kind]}：${linkText(l)}`).join("、")}

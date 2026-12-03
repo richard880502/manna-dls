@@ -6,7 +6,7 @@ import { Dialog, DialogCancel } from "../Dialog";
 import { ErrorText } from "../common";
 import { ANONYMOUS_NAME } from "./labels";
 import { LinksField, NoteField, PicturesField, linksPayload, linksProblem, newLinkRow } from "./PostFields";
-import { PI_SEES_LINE, PRIVACY_LINE } from "./post";
+import { COPYRIGHT_LINE, PI_SEES_LINE, PRIVACY_LINE } from "./post";
 import { usePostPictures } from "./usePostPictures";
 
 /**
@@ -117,6 +117,7 @@ export function ShareDialog({
             />
             <p className="field-hint">例如：怎麼用、用在哪個班、哪裡好用。</p>
             <LinksField rows={links} onChange={setLinks} />
+            <p className="field-hint">{COPYRIGHT_LINE}</p>
             <PicturesField pictures={pictures} />
             <p className="com-privacy">{PRIVACY_LINE}</p>
           </>

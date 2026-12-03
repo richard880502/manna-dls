@@ -174,10 +174,12 @@
 | `setting_changed` | 主持人改開關 | `key` = `community_enabled` 或 `community_resources_enabled`、`from`、`to` |
 | `community_share` | 分享，或分享中改選項 | `worksheet_id`、`post_id`、`name`（`code`／`anonymous`）、`allow_remix`、`update`（是改選項）、`note`（有沒有說明）、`links`（個數）、`images`（儲存後上牆的張數，不含沒留下的上傳） |
 | `community_unshare` | 取消分享（沒有分享時不記） | `worksheet_id`、`post_id` |
-| `community_resource_shared` | 資源上牆，或分享中改內容 | `post_id`、`name`、`update`、`body`（有沒有內容）、`links`、`images`（儲存後上牆的張數） |
+| `community_resource_shared` | 資源上牆，或分享中改內容 | `post_id`、`name`、`update`、`body`（有沒有內容）、`links`、`images`（儲存後上牆的張數）、`link`（`none`／`lesson`／`worksheet`）、`linked_lesson_id`、`linked_worksheet_id` |
 | `community_resource_unshared` | 資源取消分享 | `post_id` |
 | `community_resource_deleted` | 刪除資源 | `post_id`、`images`（上牆的張數） |
 | `community_resource_view` | 打開資源詳情 | `post_id`、`own` |
+| `community_resource_used` | 資源掛到自己的學習單（換區塊也記，沒變不記） | `post_id`、`worksheet_id`、`own`、`saved`、`block`（有沒有指定區）、`block_kind`（區塊類型或 `null`） |
+| `community_resource_unused` | 從學習單拿掉資源（原本沒掛不記） | `post_id`、`worksheet_id` |
 | `community_resource_save`／`community_resource_unsave` | 收藏／取消收藏資源 | `post_id` |
 | `community_post_hidden` | 主持人隱藏或恢復貼文（狀態有變才記） | `post_id`、`kind`、`hidden` |
 | `community_report` | 老師回報一則貼文（重複回報不記） | `post_id`、`kind`、`reason`（`broken_link`／`inappropriate`／`copyright`）、`has_note`（有沒有補充說明；說明的文字**不記**） |
@@ -200,6 +202,30 @@
 （帶圖片的貼文先建草稿、上傳圖片，再用一個更新同時帶 `images` 分享，因為圖片要貼文存在才能上傳）。
 分享中的資源若沒有文字和連結，儲存時不能把圖片全部拿掉（400）。
 擁有者可以編輯、取消分享、刪除（連同連結、圖片檔和收藏）。資源牆的搜尋用共用搜尋核心（`docs/SEARCH.md`）：標題、連結名稱、內容。
+
+### 關聯（資源連到課例或學習單）
+
+資源可以連到擁有者自己的一個課例或一份學習單（`community_posts.linked_lesson_id`／`linked_worksheet_id`，兩者最多一個，只有資源能連）。
+
+- **課例**：其他老師看得到**課名（加上單元名稱）**，這是平台擁有者的決定：資源連到某一課時，視窗裡明說「其他老師會看到那一課的名稱」。
+  仍然**不給**課例編號、課例內容、班級、備註或任何連結，只給名稱字串。匿名資源照樣顯示課名（課名不是身分），但不顯示作者代號。
+  課例刪除後關聯就不再顯示。（「看不到你的課例」的承諾只對分享學習單成立。）
+- **學習單**：規則同「別人能看到什麼」，要同時：資源在牆上、那份學習單在牆上、兩者的顯示名稱模式相同（匿名資源配代號學習單會洩漏匿名者是誰，所以不顯示）、
+  主開關開著。預覽反向列出連到它的資源標題。
+- 擁有者自己看得到關聯與 `shown_to_others`，以及名稱模式不同時的提醒。
+
+### 著作權提醒
+
+資源與分享視窗在連結和圖片欄位旁顯示一句提醒：「著作權提醒：圖片請只放你自己拍的、畫的或做的；別人的影片、文章、圖片或講義請貼連結，不要截圖或上傳。」
+只有文字，沒有勾選框，也沒有 API 變動。#244 原本寫「只能分享連結」，平台擁有者決定保留自己的圖片功能；上傳本來就只收圖片，
+別人的檔案（PDF 等）傳不上來。
+
+### 搭配資源（用在學習單）
+
+學習單沒有網址欄位；把別人的連結複製進教材庫或印到學生版，都等於留下一份撤回後仍在的副本。所以「使用」＝把資源**掛在自己的學習單上當教師端參考**
+（`worksheet_resources`），可以選掛在某一區。它是活的參照：不複製、不印、不匯出，也不跟著分享預覽、拿來改、挑大題走；
+資源取消分享或被主持人隱藏後，所有學習單上都看不到它（只在「已下架 n 則」計數），重新分享後又回來。每份學習單最多 10 則。
+入口：資源詳情的「用在我的學習單」、學習單編輯頁教材欄下的「搭配資源」。端點見 `docs/API.md`「資源的關聯、搭配學習單」。
 
 ## 圖片
 
@@ -256,6 +282,8 @@ PI 可以列出牆上和被隱藏的貼文（學習單與資源，看得到擁�
 - `community_post_images`：`post_id`、`position`、`storage_key`、`content_type`、`bytes`、`width`、`height`、`sha256`、
   `published`（預設 false：上傳後、儲存前；見「圖片」）、`created_at`（清掃用）。
 - `community_saves(teacher_id, post_id)`：收藏。
+- `community_posts.linked_lesson_id`／`linked_worksheet_id`（`0074`）：資源的關聯；`worksheet_resources(worksheet_id, post_id, block_id, teacher_id)`：
+  掛在學習單上的資源（貼文刪除時跟著刪）。
 - `worksheets.remixed_from`（`0052`）：副本指回原件，仍在使用。
 - `worksheet_compose_sources`（`0073_worksheet_compose.sql`）：`worksheet_id`、`source_id`、`blocks`、`position`
   （來源 `ON DELETE CASCADE`）；`worksheets.entry` 多 `community_compose`。0073 只碰這兩樣，不讀已退役的欄位，

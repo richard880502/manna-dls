@@ -107,6 +107,8 @@ export interface CommunityPreview extends CommunityMeta {
   note: string;
   links: PostLink[];
   images: PostImage[];
+  /** 連到這份學習單的資源（只有標題） */
+  resources?: { id: number; title: string }[];
 }
 
 export interface CommunityShareRequest {
@@ -175,9 +177,38 @@ export interface ResourceCard {
   excerpt: string;
   links: PostLink[];
   images: PostImage[];
+  /** 作者連到的課例：只有名稱（課名、單元名稱），沒有編號或連結 */
+  related_lesson?: ResourceRelatedLesson | null;
+  /** 作者連到的學習單：在牆上、顯示名稱相同才有 */
+  related_worksheet?: ResourceRelatedWorksheet | null;
   match?: SearchMatch | null;
   /** 只有我的收藏 */
   saved_at?: string;
+}
+
+export interface ResourceRelatedLesson {
+  title: string;
+  unit_title?: string;
+}
+
+export interface ResourceRelatedWorksheet {
+  id: number;
+  title: string;
+}
+
+export type ResourceLinkKind = "lesson" | "worksheet";
+
+/** 送給伺服器的關聯；`null`（只有更新）＝取消 */
+export interface ResourceLinkRef {
+  kind: ResourceLinkKind;
+  id: number;
+}
+
+/** 作者自己看到的關聯：多了編號，和其他老師現在看不看得到 */
+export interface ResourceOwnLink extends ResourceLinkRef {
+  title: string;
+  unit_title?: string;
+  shown_to_others: boolean;
 }
 
 export interface ResourceDetail extends ResourceCard {
@@ -188,6 +219,8 @@ export interface ResourceDetail extends ResourceCard {
   hidden: boolean;
   /** 自己選的顯示方式：只有作者本人拿得到 */
   name?: CommunityShareName;
+  /** 只有作者本人拿得到 */
+  link?: ResourceOwnLink;
 }
 
 export interface ResourcePage {
@@ -221,6 +254,7 @@ export interface ResourceMine {
   hidden: boolean;
   saves: number;
   updated_at: string;
+  link?: ResourceOwnLink;
 }
 
 export interface ResourceMinePage {
@@ -238,6 +272,22 @@ export interface ResourceRequest {
   shared?: boolean;
   /** 只有更新時：要留下的圖片（依序），同分享學習單的 `images` */
   images?: number[];
+  /** 連到自己的課例或學習單；更新時不帶＝不變，`null`＝取消 */
+  link?: ResourceLinkRef | null;
+}
+
+/** 掛在學習單上的一則資源（教師端參考） */
+export interface WorksheetResource {
+  post_id: number;
+  /** `null`＝整份 */
+  block_id: string | null;
+  resource: ResourceCard;
+}
+
+export interface WorksheetResourcePage {
+  items: WorksheetResource[];
+  /** 已取消分享或被隱藏的數量 */
+  unavailable: number;
 }
 
 /** 主持人的「社群貼文」清單裡的一列（兩種貼文都有） */

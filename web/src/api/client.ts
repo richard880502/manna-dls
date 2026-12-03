@@ -51,6 +51,8 @@ import type {
   ResourcePage,
   ResourceQuery,
   ResourceRequest,
+  WorksheetResource,
+  WorksheetResourcePage,
   CommunityShareState,
   CommunitySettings,
   ClassDetail,
@@ -467,6 +469,14 @@ export const api = {
       addImage: (id: number, file: File) =>
         request<PostImage>("POST", `/community/resources/${id}/images`, { form: formOf({}, file) }),
     },
+  },
+  /** 搭配資源：掛在自己的學習單上的教師端參考（docs/API.md「資源的關聯、搭配學習單」） */
+  worksheetResources: {
+    list: (worksheetId: number) => get<WorksheetResourcePage>(`/worksheets/${worksheetId}/resources`),
+    add: (worksheetId: number, body: { post_id: number; block_id?: string | null }) =>
+      post<WorksheetResource>(`/worksheets/${worksheetId}/resources`, body),
+    remove: (worksheetId: number, postId: number) =>
+      del<{ post_id: number; used: boolean }>(`/worksheets/${worksheetId}/resources/${postId}`),
   },
   memorySettings: () => get<MemorySettings>("/admin/memory-settings"),
   saveMemorySettings: (enabled: boolean) => put<MemorySettings>("/admin/memory-settings", { enabled }),

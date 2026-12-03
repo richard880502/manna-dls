@@ -6,6 +6,7 @@ import { ErrorText, Loading } from "../components/common";
 import { DraftCheckSide, sheetBlockNames } from "../components/draftReview/DraftCheckSide";
 import { SideTabs, sidePanelProps, type SideView } from "../components/draftReview/SideTabs";
 import { MemorySuggestions } from "../components/memory/MemorySuggestions";
+import { ResourcesPanel } from "../components/worksheet/ResourcesPanel";
 import { WorksheetMaterialPane, type MaterialPaneSlot } from "../components/worksheet/MaterialPane";
 import { OptionsView } from "../components/worksheet/OptionsView";
 import { SaveStatus } from "../components/worksheet/workspace/SaveStatus";
@@ -153,6 +154,7 @@ function WorksheetPageBody({ id, materialPane }: { id: number; materialPane: Mat
               )}
             </>
           ) : material}
+          <ResourcesPanel worksheetId={id} blocks={sheetBlockNames(state.content)} />
         </div>
         <div className="ws-main">
           {shown === "options" ? (
