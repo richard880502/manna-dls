@@ -22,6 +22,7 @@ import { LibraryPicker, pickedOf } from "../components/library/LibraryPicker";
 import { AttachDialog, MaterialChip, PrivacyReminder, choiceTitle } from "../components/material/AttachDialog";
 import { NO_TEXT_LINE, materialFields, type MaterialChoice } from "../components/material/MaterialChooser";
 import { WorksheetNotice, type MimicState } from "../components/material/WorksheetNotice";
+import { UnitPick, pickedUnit } from "../components/home/UnitPick";
 import { OncePerPage } from "../components/OncePerPage";
 import { usePopover } from "../components/Popover";
 import type { DraftOutcome } from "../components/objectives/ObjectiveDrafts";
@@ -66,6 +67,7 @@ import {
   type Tool,
 } from "../lib/create";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
+import { useLoad } from "../lib/useLoad";
 import { useWorksheetActivity } from "../lib/useWorksheetActivity";
 
 /** 「8 題，記憶 1、理解 2、應用 2、分析 2、評鑑 1，約 20 分鐘」 */
@@ -89,11 +91,11 @@ export function summaryLine(total: number, counts: BloomCounts): string {
  * open the bar's 產生 is hidden, so the page has one primary button.
  */
 /**
- * What the home page's 更多設定 hands over (history state): the article already attached there and,
- * for 照我的學習單做, the sample. The form starts filled in with them.
+ * What the home page's 更多設定 hands over (history state): the article already attached there, the
+ * unit picked and, for 照我的學習單做, the sample. The form starts filled in with them.
  */
 export interface CreateCarry {
-  carry?: { choice: MaterialChoice | null; sample: Sample | null };
+  carry?: { choice: MaterialChoice | null; sample: Sample | null; unitId?: number | null };
 }
 
 function Generator({ tool }: { tool: Tool }) {
@@ -124,6 +126,12 @@ function Generator({ tool }: { tool: Tool }) {
   const [dialog, setDialog] = useState<"upload" | "library" | null>(null);
   /** undefined: follow the current class (if it is one of the teacher's). */
   const [classPick, setClassPick] = useState<number | null | undefined>(undefined);
+  /** A teacher without the list simply is not asked. */
+  const units = useLoad(api.listUnits, undefined, { optional: true }).data;
+  const [unitPick, setUnitPick] = useState<number | null>(carried?.unitId ?? null);
+  /** 課堂活動 makes no worksheet. */
+  const asksUnit = tool !== "activity";
+  const unitId = asksUnit ? pickedUnit(units, unitPick) : null;
   const [preset, setPreset] = useState<PresetId>(DEFAULT_PRESET);
   const [custom, setCustom] = useState<BloomCounts | null>(null);
   /** null: the tool's default (8, or 12 for 分層練習). */
@@ -359,6 +367,7 @@ function Generator({ tool }: { tool: Tool }) {
           entry: "create",
           ...material,
           ...(classId !== null ? { class_id: classId } : {}),
+          ...(unitId !== null ? { unit_id: unitId } : {}),
           ...(fields.template && templateId !== null ? { template_id: templateId } : {}),
           ...(mimic && sample ? sampleFields(sample) : {}),
           ...(Object.keys(options).length > 0 ? { options } : {}),
@@ -586,6 +595,8 @@ function Generator({ tool }: { tool: Tool }) {
         <h2 id={`${ids}-settings`}>設定</h2>
 
         {classField}
+
+        {asksUnit && <UnitPick units={units} value={unitId} disabled={busy} onChange={setUnitPick} />}
 
         {mimic && <div className="create-field">{objectiveField}</div>}
 

@@ -9,6 +9,7 @@ use crate::ai::pipeline::{AiContextItem, Links};
 use crate::application::generation::{self, Attempted};
 use crate::error::AppResult;
 use crate::text::{clip_chars, labels_or, lines_or, nos_label};
+use crate::unit_core;
 use crate::worksheet::assemble::{self};
 use crate::worksheet::checks::{
     evaluate_exit, evaluate_scaffolds, evaluate_tasks, evaluate_warmup, CleanWarmup, Eval, ExitCtx,
@@ -151,6 +152,11 @@ where
     if has("image_slot_rules") {
         required.push(("image_slot_rules", "圖片位置"));
     }
+    // The unit's 單元想法 (steps that design blocks), also when the prompt does not name it.
+    let core_used = has(unit_core::VAR);
+    if core_used {
+        required.push((unit_core::VAR, unit_core::LABEL));
+    }
     // The material must stay deletable: the logged copy keeps only its length and a hash.
     let mut redact = vec![("passage_numbered", "學習單教材")];
     redact.extend(
@@ -165,6 +171,8 @@ where
         ]
         .map(|key| (key, "由教材衍生的內容")),
     );
+    // So must the teacher's 單元想法.
+    redact.push((unit_core::VAR, "單元想法"));
     let w = &run.input.worksheet;
     let c = generation::Call {
         key: info.key,
@@ -188,6 +196,7 @@ where
                         .map(|p| p.id.as_str()).collect::<Vec<_>>(),
                     "material_source": w.material.source,
                     "settings": w.settings,
+                    "core_used": core_used,
                 }),
             ),
         ]),

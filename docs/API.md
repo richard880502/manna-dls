@@ -113,7 +113,7 @@ interface PlanSuggestOutput { kb_empty: boolean; suggestions: PlanSuggestion[]; 
 | GET | `/api/admin/prompts/{key}/versions` | – | `PromptRow[]`：這個 key 的所有版本，新的在前；沒有這個 key → 404 |
 | POST | `/api/admin/prompts` | `{ prompt_key; system_text; user_template; note?: string（≤200 字，這次改了什麼）; restored_from?: number（還原自哪一版）}` | 新版本（version_no + 1；從不修改或刪除舊版）＋ `unknown_variables: string[]`（程式不會填的 `{{名稱}}`，只警告、照樣儲存）。系統提示詞空白、使用者範本空白（`uses_user_template = false` 的 key 除外）、note 太長、`restored_from` 不存在 → 400；少了 registry 標為 `required` 的變數 → 400（訊息列出變數）。寫入 `usage_logs` 事件 `prompt_version_created`（`prompt_key`、`version_no`、`restored_from`） |
 
-| POST | `/api/admin/prompts/{key}/try` | `{ system_text; user_template; sample: { passage; question?; class_profile? } }` | **試產生**（預覽）：用還沒儲存的草稿對貼上的短文跑一次真的模型呼叫，回 `{ run_id; preview: true; status: ok｜disabled｜timeout｜refused｜error; message; system; user（實際送出的訊息）; output（模型原始 JSON，未經修補）; checks: [{ name; passed; detail? }]; notes; unknown_variables }`。只支援 `try_keys`（`GET /api/admin/prompts` 回傳）：`prep_ask`、`objective_draft`、`worksheet_warmup`，其他 key → 400；草稿少了必要變數、空白、教材空白 → 400；每位主持人每小時最多 30 次 → 409。**不寫 `ai_interactions`、學習單、`prompt_versions`**，只在 `prompt_try_runs`（`preview` 恆為 true；範例教材只存字數與雜湊） |
+| POST | `/api/admin/prompts/{key}/try` | `{ system_text; user_template; sample: { passage; question?; class_profile?; unit_core? } }` | **試產生**（預覽）：用還沒儲存的草稿對貼上的短文跑一次真的模型呼叫，回 `{ run_id; preview: true; status: ok｜disabled｜timeout｜refused｜error; message; system; user（實際送出的訊息）; output（模型原始 JSON，未經修補）; checks: [{ name; passed; detail? }]; notes; unknown_variables }`。只支援 `try_keys`（`GET /api/admin/prompts` 回傳）：`prep_ask`、`objective_draft`、`worksheet_warmup`，其他 key → 400；`unit_core`（只有 `worksheet_warmup` 用，最多 3600 字）代替單元的單元想法（CoRe），照正式產生的方式附在訊息裡；草稿少了必要變數、空白、教材空白 → 400；每位主持人每小時最多 30 次 → 409。**不寫 `ai_interactions`、學習單、`prompt_versions`**，只在 `prompt_try_runs`（`preview` 恆為 true；範例教材只存字數與雜湊） |
 `PromptRow` = `{ id; prompt_key; version_no; system_text; user_template; created_at; note; restored_from; created_by_research_id（只給研究編號，不給姓名）; by_me }`。
 | POST | `/api/admin/knowledge/import` | `Content-Type: text/csv`，欄位：`item_code,category,school_track,title,content,source_doc,source_version,source_page` | `{ imported: number; sha256: string }`（Phase 2.0 起多了選填欄位、`dry_run` 與更多回應欄位，並開放給 `kb_manager`） |
 | POST | `/api/admin/teacher-cases/import` | `Content-Type: text/csv`，欄位：`case_code,school_track,grade,topic,summary,details,approved` | `{ imported: number; sha256: string }` |
@@ -1514,7 +1514,7 @@ interface WsGloss { word: string; pos: string; meaning_zh: string; definition_en
 
 ## usage_logs 新事件
 
-`worksheet_created`、`worksheet_generated`、`worksheet_block_regenerated`、`worksheet_block_undone`（含復原採用：`proposal_id`、`undone_version_no`、`pictures_reverted`）、`worksheet_sop_synced`、`worksheet_linked`、`worksheet_vocabulary_checked`、`worksheet_vocabulary_applied`、`worksheet_exported`（payload 只有 id、版本、格式等，不含內容）。
+`worksheet_created`、`worksheet_generated`、`worksheet_block_regenerated`、`worksheet_block_undone`（含復原採用：`proposal_id`、`undone_version_no`、`pictures_reverted`）、`worksheet_sop_synced`、`worksheet_linked`、`worksheet_vocabulary_checked`、`worksheet_vocabulary_applied`、`worksheet_exported`（payload 只有 id、版本、格式等，不含內容）。`worksheet_generated` 與 `worksheet_block_regenerated` 另有 `core_used`（這次有沒有帶入單元想法；不記回答內容）。
 
 ## 前端
 
@@ -2098,7 +2098,7 @@ interface WorksheetSummary { /* …既有欄位… */ prep_session_id: number | 
 | Method | Path | 請求 | 回應 |
 |---|---|---|---|
 | GET | `/api/prep-sessions` | – | `{ sessions: PrepSessionSummary[] }`，依 `updated_at` 新到舊 |
-| POST | `/api/prep-sessions` | `{ kind, request?, material_id?, material?: { title?, text }, topic?, class_id?, template_id?, options?: PrepSessionOptions }` | 201 `PrepSession`（第一輪已開始） |
+| POST | `/api/prep-sessions` | `{ kind, request?, material_id?, material?: { title?, text }, topic?, class_id?, unit_id?, template_id?, options?: PrepSessionOptions }` | 201 `PrepSession`（第一輪已開始） |
 | GET | `/api/prep-sessions/:id` | – | `PrepSession`（輪詢用） |
 | PATCH | `/api/prep-sessions/:id` | `{ title?, class_id?: number \| null, template_id?: number \| null, options?: PrepSessionOptions \| null }` | `PrepSession`（之後的輪次才會用到） |
 | DELETE | `/api/prep-sessions/:id` | – | `{ ok: true, worksheets_deleted }`：對話和它的學習單一起刪除（隱藏，資料保留；見上） |
@@ -2115,6 +2115,7 @@ interface WorksheetSummary { /* …既有欄位… */ prep_session_id: number | 
 - `kind` 不可以是 `ask` 或 `revise`（400「…請用 kind = chat」）。`request` 選填（≤2000）；沒有時記成按鈕名稱（做學習單、設計評量、規劃教學活動、找教學資源）。
 - 教材：`material_id` 必須是自己教材庫裡、已擷取到文字的教材（不是自己的 → 400「找不到這份教材。」；讀不到文字 → 400「這份檔案讀不到文字（可能是掃描檔）…」）。`material`（貼上的文字）先存進教材庫（和建立學習單時一樣），再當作 `material_id`；兩者都給時以 `material_id` 為準。
 - `class_id` 不是自己的 → 404；`template_id` 必須是自己的、`ready` 的版型 → 否則 400。
+- `unit_id`（「這是哪個單元的？」，選填）：自己的單元，否則 404「找不到這個單元。」。對話裡做的學習單會讀這個單元的單元想法（見「產生學習單時讀單元想法」）。
 - **需要什麼（400，訊息為中文）**：`worksheet`、`assessment`、`comprehension`、`tiered`、`kit`、`activity` 需要教材；`resources` 需要教材或 `topic`；`chat` 需要 `request`、不需要教材（首頁只打字、沒有選工具也沒有附文章時就是 `chat`）。
 - **出題選項 `options`**：用學習單設定的同一套規則檢查（400，訊息同「Phase 2.7」的驗證：「題數需為 3 到 30 題；也可以不填。」「每個 Bloom 層次的題數需為 0 到 12 題，合計 3 到 30 題。」「學習目標最多 300 字。」、作答方式不是固定標籤、Bloom id 不在表內），任何一個不合格就整個請求 400，什麼都不建立。各鍵可以省略或送 `null`（＝沒有設定）；`objective` 空字串＝沒有。存起來的是整理過的值（層次依 Bloom 順序、作答方式依標籤順序），`PrepSession.options` 原樣回傳。
 - PATCH 的 `options` **整份取代**（`null` 或 `{}` 清空）；沒給 `options` 就不變。之後的輪次才會用到。
@@ -2232,7 +2233,7 @@ interface PrepChatResult {
 
 ## usage_logs 新事件
 
-`prep_session_created`（`session_id`、`kind`、`material_id`、`class_id`、`template_id`、`entry`、`ui_version`）、`prep_session_deleted`（`session_id`、`worksheet_ids`：一起刪除的學習單）、`prep_turn_created`（`session_id`、`turn_id`、`kind`）、`prep_kit_exported`（`session_id`、`turn_id`、`worksheet_id`、`version_no`、`has_plan`、`bytes`）、`prep_activity_exported`（`session_id`、`turn_id`、`bytes`）、`siop_check_rerun`（`session_id`、`turn_id`、`run_no`：教師按了再試一次、重新檢核或開始檢核）。對話做出的學習單照常記 `worksheet_created`（多了 `prep_session_id`）與 `worksheet_generated`。
+`prep_session_created`（`session_id`、`kind`、`material_id`、`class_id`、`unit_id`、`template_id`、`entry`、`ui_version`）、`prep_session_deleted`（`session_id`、`worksheet_ids`：一起刪除的學習單）、`prep_turn_created`（`session_id`、`turn_id`、`kind`）、`prep_kit_exported`（`session_id`、`turn_id`、`worksheet_id`、`version_no`、`has_plan`、`bytes`）、`prep_activity_exported`（`session_id`、`turn_id`、`bytes`）、`siop_check_rerun`（`session_id`、`turn_id`、`run_no`：教師按了再試一次、重新檢核或開始檢核）。對話做出的學習單照常記 `worksheet_created`（多了 `prep_session_id`）與 `worksheet_generated`。
 
 ## SIOP 自我檢核
 
@@ -3982,6 +3983,28 @@ Phase 1 的確認／修改／停止使用與不可覆寫歷程，以及 Phase 2 
 # 首頁的單元想法
 
 首頁在快速框與「最近的備課」之間有「單元想法」（CoRe）一區：說明一句、最近動過的 3 個單元（依 `last_activity_at` 新到舊），每個單元寫「還沒寫」或「寫了 n/8 題」（`core_filled`），並有直接到 `/units/:id/core` 的「開始寫」（0 題）或「繼續寫」。單元超過 3 個時多一個「全部單元」（`/units`）；一個單元都沒有時改寫「還沒有單元。」與「到備課庫新增單元」。只讀 `GET /api/units`：首頁**不**呼叫 `GET /api/units/:id/core`（那個端點第一次呼叫會建立空白版本），`GET /api/units` 與 `GET /api/units/:id` 也不寫任何資料。沒有資料表變動。
+
+# 產生學習單時讀單元想法
+
+產生學習單和單區「重新產生」時，Manna 會讀這份學習單所屬單元的單元想法（CoRe）。
+
+**哪個單元**（依序，取第一個有的）：
+
+1. 學習單連結課例（`lesson_id`）：課例的單元。
+2. 從初稿檢核轉成的學習單：那份初稿的「對照單元」。
+3. 備課對話做的學習單：建立對話時選的單元（`unit_id`）。「用對話修改」另開的對話沿用那份學習單的單元。
+
+單元不是這位老師的、已刪除，或都沒有，就不帶任何東西。
+
+**帶什麼**：最新的課前版本裡、有寫內容的回答（「不知道」與空白不算；只有學習重點、沒有任何回答也不帶），每個學習重點一組，各題附題目。每則回答最多 240 字，合計最多 3600 字。前面附一句說明：這是老師的備課筆記，供設計時參考，不要抄進學生看到的內容。每次產生都讀當下的回答。
+
+**帶到哪些步驟**：一般學習單四步（`worksheet_tasks`、`worksheet_warmup`、`worksheet_scaffolds`、`worksheet_exit_ticket`）、Bloom／差異化各層次（`worksheet_bloom_level`、`worksheet_tiered_level`）、照我的學習單做各區（`worksheet_template_section`）。Bloom 層次檢查（評審）、讀範本、逐區修改與對話修改（`worksheet_block_revise`，含社群的改寫）**不**帶。
+
+**提示詞**：變數 `{{unit_core}}`（`auto`）：版本裡沒有這個佔位時，附在訊息最後「單元想法（CoRe）：…」，主持人改過的提示詞照樣收得到。
+
+**紀錄**：`ai_interactions.input_snapshot` 裡這一段只留字數與雜湊，`worksheet.core_used` 記有沒有帶入；`worksheet_generated`、`worksheet_block_regenerated` 有 `core_used`。研究資料的模型原文（`research_model_payloads`）照既有做法保存實際送出的完整提示詞。產生步驟的「Manna 已帶入的資訊」多一項「單元想法：單元名稱（n 則回答）」。
+
+**資料表**：`prep_sessions.unit_id`（migration 0079，可為空）。
 
 # 學習單製作歷程（研究儀表板）
 

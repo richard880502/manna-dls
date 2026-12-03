@@ -48,10 +48,12 @@ pub struct SessionRow {
     /// The worksheet the conversation was opened for (用對話修改 on a worksheet made outside a
     /// conversation); `None` for a conversation that makes its own.
     pub source_worksheet_id: Option<i64>,
+    /// The unit it is about, if the teacher said: its 單元想法 goes into the worksheets made here.
+    pub unit_id: Option<i64>,
 }
 
 const SESSION_COLS: &str = "id, teacher_id, title, material_id, topic, class_id, template_id, \
-     options, created_at, updated_at, source_worksheet_id";
+     options, created_at, updated_at, source_worksheet_id, unit_id";
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct TurnRow {
@@ -127,6 +129,8 @@ pub struct NewSession<'a> {
     pub entry: Option<&'static str>,
     /// The worksheet the conversation is opened for ([`open_for_worksheet`]).
     pub source_worksheet_id: Option<i64>,
+    /// The teacher's unit it is about (the caller checks that it is theirs).
+    pub unit_id: Option<i64>,
 }
 
 pub async fn insert(
@@ -136,8 +140,8 @@ pub async fn insert(
     sqlx::query_as(&format!(
         "INSERT INTO prep_sessions
              (teacher_id, title, material_id, topic, class_id, template_id, options, entry,
-              source_worksheet_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING {SESSION_COLS}"
+              source_worksheet_id, unit_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING {SESSION_COLS}"
     ))
     .bind(new.teacher_id)
     .bind(new.title)
@@ -148,6 +152,7 @@ pub async fn insert(
     .bind(Json(new.options))
     .bind(new.entry)
     .bind(new.source_worksheet_id)
+    .bind(new.unit_id)
     .fetch_one(db)
     .await
 }
@@ -648,6 +653,9 @@ pub struct ForWorksheet<'a> {
     pub material_id: Option<i64>,
     /// The worksheet's class, if it is still the teacher's.
     pub class_id: Option<i64>,
+    /// The worksheet's unit ([`crate::unit_core::unit_of_worksheet`]), so that what is made from
+    /// it in the conversation reads the same 單元想法.
+    pub unit_id: Option<i64>,
     /// `usage_logs` `prep_session_created`, without `session_id` (added here).
     pub log: Value,
 }
@@ -700,6 +708,7 @@ pub async fn open_for_worksheet(db: &PgPool, new: ForWorksheet<'_>) -> AppResult
             options: &SessionOptions::default(),
             entry: None,
             source_worksheet_id: Some(new.worksheet_id),
+            unit_id: new.unit_id,
         },
     )
     .await?;

@@ -12,6 +12,7 @@ use crate::objectives::LABEL_COMBINED;
 use crate::progress::{self, Tracker};
 use crate::teaching_context::track_label;
 use crate::text::{clip_chars, or_blank};
+use crate::unit_core::{self, WorksheetCore};
 use crate::vocabulary;
 use crate::worksheet::checks::{self, Candidate};
 use crate::worksheet::schemas::RawExitItem;
@@ -34,7 +35,11 @@ pub struct RunInput {
     pub class_profile: String,
     pub class_profile_label: String,
     pub class_snapshot: Value,
+    /// The unit of the worksheet's lesson, which its AI calls are recorded under.
     pub unit_id: Option<i64>,
+    /// The 單元想法 (CoRe) the blocks are designed with; `None` without a unit
+    /// ([`unit_core::unit_of_worksheet`]) or without an answer.
+    pub core: Option<WorksheetCore>,
 }
 
 pub(super) struct Run {
@@ -294,15 +299,49 @@ impl Run {
             ("student_task_labels", student_tasks().join("、")),
             ("answer_format_labels", ANSWER_FORMATS.join("、")),
             ("teacher_notes_for_ai", self.notes_for_ai(false)),
+            (unit_core::VAR, self.core_text()),
         ])
     }
 
+    /// The value of `{{unit_core}}` for the steps that design blocks ("" without 單元想法).
+    pub(super) fn core_text(&self) -> String {
+        self.input
+            .core
+            .as_ref()
+            .map(|core| core.text.clone())
+            .unwrap_or_default()
+    }
+
+    /// 「Manna 已帶入的資訊」 of a step that designs blocks.
     pub(super) fn context(&self, extra: &[(&str, String)]) -> Vec<AiContextItem> {
+        self.context_list(self.input.core.as_ref(), extra)
+    }
+
+    /// The same for the judge, which does not read 單元想法.
+    pub(super) fn check_context(&self, extra: &[(&str, String)]) -> Vec<AiContextItem> {
+        self.context_list(None, extra)
+    }
+
+    fn context_list(
+        &self,
+        core: Option<&WorksheetCore>,
+        extra: &[(&str, String)],
+    ) -> Vec<AiContextItem> {
         let mut list = ContextList::default();
         list.add("教材", &self.input.worksheet.material.label())
             .add(&self.input.class_profile_label, &self.input.class_profile);
         if !self.objectives.is_empty() {
             list.add("學習目標", &format!("{} 項", self.objectives.len()));
+        }
+        if let Some(core) = core {
+            list.add(
+                "單元想法",
+                &format!(
+                    "{}（{} 則回答）",
+                    clip_chars(&core.unit_title, 40),
+                    core.answered
+                ),
+            );
         }
         if self.ai_notes_count > 0 {
             list.add(

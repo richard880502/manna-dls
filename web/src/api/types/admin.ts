@@ -159,6 +159,8 @@ export interface TrySample {
   /** prep_ask：老師的問題 */
   question?: string;
   class_profile?: string;
+  /** worksheet_warmup：代替單元的單元想法（CoRe） */
+  unit_core?: string;
 }
 
 export interface TryCheck {

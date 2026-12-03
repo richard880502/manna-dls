@@ -646,7 +646,7 @@ pub(super) async fn start_check(
             "初稿檢核正在進行，完成後可以再檢核。".into(),
         ));
     }
-    let core = draft_check::core_context(&mut *tx, review.unit_id).await?;
+    let core = draft_check::core_context(&mut *tx, teacher.id(), review.unit_id).await?;
     let check_id: i64 = sqlx::query_scalar(
         "INSERT INTO draft_review_checks (review_id, version_no, core_context)
           VALUES ($1, $2, $3) RETURNING id",

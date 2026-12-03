@@ -4,7 +4,7 @@ import { useCallback,useEffect,useId,useRef,useState,type KeyboardEvent } from "
 import { Link,useLocation,useNavigate } from "react-router";
 import type { CreateCarry } from "./CreatePage";
 import { api,errorMessage } from "../api/client";
-import type { DraftReviewStart } from "../api/types";
+import type { DraftReviewStart,Unit } from "../api/types";
 import { DRAFT_REVIEW_TITLE } from "../lib/draftReview";
 import type { ObjectiveDraftKind } from "../api/types";
 import { ErrorText } from "../components/common";
@@ -31,6 +31,7 @@ import { type DraftOutcome } from "../components/objectives/ObjectiveDrafts";
 import { StartDrafts,useStartFlow } from "../components/start/useStartFlow";
 import { StepwiseDialog } from "../components/home/StepwiseDialog";
 import { HomeIdeas } from "../components/home/HomeIdeas";
+import { UnitPick, pickedUnit } from "../components/home/UnitPick";
 import { HomeStats } from "../components/home/HomeStats";
 import { OncePerPage } from "../components/OncePerPage";
 import { usePopover } from "../components/Popover";
@@ -83,6 +84,7 @@ import { objectiveOptions,type DraftDecision } from "../lib/objectives";
 import { KIND_LABEL,sessionTitle } from "../lib/prep";
 import { useAutoGrow } from "../lib/useAutoGrow";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
+import { useLoad } from "../lib/useLoad";
 import { MetaList } from "../components/MetaList";
 
 const RECENT_SHOWN = 5;
@@ -141,7 +143,7 @@ const PASTED_KEY = -1;
  * 完整學習單 in the sample's style, as /create/mimic does. A worksheet put in the article slot under
  * another tile offers 把它當範本, which moves it into the 範本 slot here.
  */
-function QuickBox() {
+function QuickBox({ units }: { units: Unit[] | null }) {
   const ids = useId();
   const navigate = useNavigate();
   const location = useLocation();
@@ -161,6 +163,8 @@ function QuickBox() {
   const [selection, setSelection] = useState<string[] | null>(initial?.selection ?? null);
   /** The long-material notice was answered with 照樣產生 for this material (its id; pasted: -1). */
   const [longOk, setLongOk] = useState<number | null>(initial?.longOk ?? null);
+  /** 「這是哪個單元的？」, as picked (it counts only while the unit is listed). */
+  const [unitPick, setUnitPick] = useState<number | null>(initial?.unitId ?? null);
   /** How many paragraphs pasted text would become (asked of the server, which owns the rule). */
   const [counted, setCounted] = useState<{ text: string; count: number } | null>(null);
   const [dialog, setDialog] = useState<QuickDialog | null>(null);
@@ -175,8 +179,8 @@ function QuickBox() {
   useAutoGrow(boxRef, text);
 
   const draftNow = useCallback(
-    (): HomeDraft => ({ text, choice, sample, clicked, keptAsText: [...keptAsText], selection, longOk }),
-    [text, choice, sample, clicked, keptAsText, selection, longOk],
+    (): HomeDraft => ({ text, choice, sample, clicked, keptAsText: [...keptAsText], selection, longOk, unitId: unitPick }),
+    [text, choice, sample, clicked, keptAsText, selection, longOk, unitPick],
   );
   // Kept per history entry: Back finds the box as it was, even after the page was left for a session.
   useEffect(() => {
@@ -205,6 +209,9 @@ function QuickBox() {
   const stepwise = isStepwise(tile);
   const tool: Tool | null = isStepwise(tile) ? null : tile;
   const mimic = tool === "mimic";
+  /** Asked where worksheets may come of it: 逐步設計 asks for its unit itself, 課堂活動 makes none. */
+  const asksUnit = !stepwise && tool !== "activity";
+  const unitId = asksUnit ? pickedUnit(units, unitPick) : null;
   const material = choice ? materialFields(choice) : null;
   const attachedKey = JSON.stringify([material, mimic && sample ? sampleFields(sample) : null]);
   // 送出 refused while a material is still being read is said beside the arrow, while the same ones are attached.
@@ -275,6 +282,7 @@ function QuickBox() {
           ...(material ?? {}),
           ...(mimic && sample ? sampleFields(sample) : {}),
           ...(Object.keys(options).length > 0 ? { options } : {}),
+          ...(unitId !== null ? { unit_id: unitId } : {}),
           entry: "home",
         }),
       );
@@ -370,7 +378,7 @@ function QuickBox() {
    * filled in instead of asking for it again.
    */
   const fullFormPath = tool ? `/create/${tool}` : null;
-  const carry: CreateCarry = { carry: { choice, sample: mimic ? sample : null } };
+  const carry: CreateCarry = { carry: { choice, sample: mimic ? sample : null, unitId } };
 
   function chooseSample(next: Sample) {
     setSample(next);
@@ -470,6 +478,8 @@ function QuickBox() {
           </button>
         </div>
       </section>
+
+      {asksUnit && <UnitPick units={units} value={unitId} disabled={busy} onChange={setUnitPick} />}
 
       {longShown && paragraphCount !== null && (
         <LongMaterialNotice
@@ -649,6 +659,7 @@ function QuickBox() {
  */
 export function PrepHomePage() {
   useDocumentTitle(HOME_HEADING);
+  const units = useLoad(api.listUnits);
   return (
     <OncePerPage>
       <div className="home-head">
@@ -658,9 +669,9 @@ export function PrepHomePage() {
 
       <HomeStats />
 
-      <QuickBox />
+      <QuickBox units={units.data} />
 
-      <HomeIdeas />
+      <HomeIdeas load={units} />
 
       <RecentSessions />
     </OncePerPage>

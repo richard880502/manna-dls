@@ -15,6 +15,9 @@ export const IDEA_LABELS: Record<QuestionId, string> = {
   Q8: "怎麼知道學生懂了",
 };
 
+/** What writing 單元想法 is for, said where the teacher is invited to. */
+export const IDEAS_HINT = "你寫下的想法，Manna 設計學習單時會參考。寫一點就好，沒有對錯。";
+
 /** 「還沒寫」 or 「寫了 n/8 題」, said the same way wherever 單元想法 is summed up. */
 export function ideasProgress(written: number): string {
   return written === 0 ? "還沒寫" : `寫了 ${written}/${QUESTION_IDS.length} 題`;
@@ -64,7 +67,7 @@ export function UnitIdeas({ unit }: { unit: Unit }) {
         </span>
         <small className="en">CoRe</small>
       </summary>
-      <p className="quiet-note">想到再寫，不影響備課。</p>
+      <p className="quiet-note">{IDEAS_HINT}</p>
       {focus?.big_idea && <p className="companion-focus">學習重點：{focus.big_idea}</p>}
       <ol className="ledger">
         {QUESTION_IDS.map((q) => {

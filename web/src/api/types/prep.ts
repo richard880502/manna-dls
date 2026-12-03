@@ -270,6 +270,8 @@ export interface CreatePrepSessionRequest {
   material?: { title?: string; text: string };
   topic?: string;
   class_id?: number;
+  /** 「這是哪個單元的？」：這次備課做的學習單會參考這個單元的單元想法 */
+  unit_id?: number;
   template_id?: number;
   /**
    * 照我的學習單做：老師的一份有文字的教材（學習單範本）。只用於 kind worksheet；伺服器沿用或建立
