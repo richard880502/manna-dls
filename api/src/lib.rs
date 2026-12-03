@@ -50,9 +50,11 @@ pub mod worksheet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use axum::extract::Request;
 use axum::handler::HandlerWithoutStateExt;
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
-use axum::http::{StatusCode, Uri};
+use axum::http::{HeaderValue, StatusCode, Uri};
+use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
@@ -165,8 +167,13 @@ pub fn build_app(state: AppState) -> Router {
     let index = static_dir.join("index.html");
     let spa_fallback = move |uri: Uri| spa_index(index.clone(), uri);
     let files = ServeDir::new(&static_dir).fallback(spa_fallback.into_service());
+    let (worker, shell) = (static_dir.join("sw.js"), static_dir.join("index.html"));
     Router::new()
         .nest("/api", routes::api_router().with_state(state))
+        .route(
+            "/sw.js",
+            get(move || service_worker(worker.clone(), shell.clone())),
+        )
         .route(
             "/dashboard",
             get({
@@ -180,7 +187,44 @@ pub fn build_app(state: AppState) -> Router {
         )
         .route("/dashboard.html", get(|| async { StatusCode::NOT_FOUND }))
         .fallback_service(files)
+        .layer(axum::middleware::from_fn(revalidate_app_files))
         .layer(TraceLayer::new_for_http())
+}
+
+/// The files with a fixed name that update the installed app (docs/API.md「安裝成 app 與離線」).
+const APP_FILES: [&str; 4] = ["/", "/index.html", "/sw.js", "/manifest.webmanifest"];
+
+/// `Cache-Control: no-cache` on [`APP_FILES`], so no browser or proxy keeps an old copy past a
+/// deploy without asking. `/assets/*` names carry a content hash and are left alone.
+async fn revalidate_app_files(request: Request, next: Next) -> Response {
+    let app_file = APP_FILES.contains(&request.uri().path());
+    let mut response = next.run(request).await;
+    if app_file {
+        response
+            .headers_mut()
+            .insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    }
+    response
+}
+
+/// Removes the service worker browsers still have, in a build that ships none.
+const RETIRE_WORKER: &str = include_str!("retire_sw.js");
+
+/// `/sw.js`: the frontend build's service worker, or [`RETIRE_WORKER`] when the build has none. A
+/// frontend that is missing altogether is a broken deploy, not that decision: 404, so installed
+/// apps keep what they saved.
+async fn service_worker(built: PathBuf, index: PathBuf) -> Response {
+    let script = match tokio::fs::read(&built).await {
+        Ok(script) => script,
+        Err(error)
+            if error.kind() == std::io::ErrorKind::NotFound
+                && tokio::fs::try_exists(&index).await.unwrap_or(false) =>
+        {
+            RETIRE_WORKER.as_bytes().to_vec()
+        }
+        Err(_) => return StatusCode::NOT_FOUND.into_response(),
+    };
+    ([(CONTENT_TYPE, "text/javascript; charset=utf-8")], script).into_response()
 }
 
 /// True for paths that name a file (anything under `/assets/`, or a last segment with an

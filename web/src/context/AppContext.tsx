@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ApiError, api, setUnauthorizedHandler, SESSION_EXPIRED_MESSAGE } from "../api/client";
 import type { AppConfig, Preferences, Teacher } from "../api/types";
-import { clearToken, loadCurrentClass, loadToken, saveCurrentClass, saveToken } from "../lib/storage";
+import { isUnreachable, offlineConfig } from "../lib/offline";
+import { clearToken, loadCurrentClass, loadTeacher, loadToken, saveCurrentClass, saveTeacher, saveToken } from "../lib/storage";
 
 interface AppContextValue {
   config: AppConfig | null;
@@ -9,6 +10,8 @@ interface AppContextValue {
   aiEnabled: boolean;
   token: string | null;
   teacher: Teacher | null;
+  /** `teacher` is the account remembered on this device: the server has not confirmed it yet. */
+  teacherFromDevice: boolean;
   authChecked: boolean;
   authError: string | null;
   sessionNotice: string | null;
@@ -41,6 +44,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [token, setToken] = useState<string | null>(() => loadToken());
   const [teacher, setTeacher] = useState<Teacher | null>(null);
+  const [teacherFromDevice, setTeacherFromDevice] = useState(false);
+  /** Counts the returns of the server after running on the device's copy: what failed then is read again. */
+  const [reconnects, setReconnects] = useState(0);
   const [authChecked, setAuthChecked] = useState<boolean>(() => !loadToken());
   const [authError, setAuthError] = useState<string | null>(null);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
@@ -67,12 +73,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [reconnects]);
 
   const dropSession = useCallback((notice: string | null) => {
     clearToken();
     setToken(null);
     setTeacher(null);
+    setTeacherFromDevice(false);
     setAuthChecked(true);
     setSessionNotice(notice);
     saveCurrentClass(null);
@@ -88,10 +95,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!token || teacher) return;
     let alive = true;
+    // A weak or missing network must not keep her out of the lesson she is teaching: after a
+    // failed or slow check, go on as the account remembered on this device. The server still
+    // checks every request.
+    const saved = loadTeacher();
+    const useSaved = () => {
+      if (!alive || !saved) return;
+      setTeacher(saved);
+      setTeacherFromDevice(true);
+      setAuthChecked(true);
+    };
+    const slow = saved ? window.setTimeout(useSaved, offlineConfig.waitMs) : undefined;
     api
       .me()
       .then((t) => {
         if (!alive) return;
+        saveTeacher(t);
         setTeacher(t);
         setAuthChecked(true);
       })
@@ -99,15 +118,45 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (!alive) return;
         if (err instanceof ApiError && err.status === 401) {
           dropSession(SESSION_EXPIRED_MESSAGE);
+        } else if (saved && isUnreachable(err)) {
+          useSaved();
         } else {
           setAuthError(err instanceof ApiError ? err.message : "無法取得登入資訊，請稍後再試。");
           setAuthChecked(true);
         }
-      });
+      })
+      .finally(() => window.clearTimeout(slow));
     return () => {
       alive = false;
+      window.clearTimeout(slow);
     };
   }, [token, teacher, authAttempt, dropSession]);
+
+  // Running on the device's copy: ask the server again until it answers. A 401 signs out.
+  useEffect(() => {
+    if (!teacherFromDevice) return;
+    let alive = true;
+    const confirm = () => {
+      api
+        .me()
+        .then((t) => {
+          if (!alive) return;
+          saveTeacher(t);
+          setTeacher(t);
+          setTeacherFromDevice(false);
+          setReconnects((n) => n + 1);
+        })
+        .catch(() => undefined);
+    };
+    confirm();
+    window.addEventListener("online", confirm);
+    const timer = window.setInterval(confirm, offlineConfig.retryMs);
+    return () => {
+      alive = false;
+      window.removeEventListener("online", confirm);
+      window.clearInterval(timer);
+    };
+  }, [teacherFromDevice]);
 
   // Load the latest preferences once per signed-in teacher.
   const teacherId = teacher?.id ?? null;
@@ -132,7 +181,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => {
       alive = false;
     };
-  }, [teacherId]);
+  }, [teacherId, reconnects]);
 
   const setPreferences = useCallback(
     (prefs: Preferences) => {
@@ -157,6 +206,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const login = useCallback(async (code: string) => {
     const res = await api.login(code);
     saveToken(res.token);
+    saveTeacher(res.teacher);
+    setTeacherFromDevice(false);
     setSessionNotice(null);
     setAuthError(null);
     setTeacher(res.teacher);
@@ -185,6 +236,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       aiEnabled: config ? config.ai_enabled : true,
       token,
       teacher,
+      teacherFromDevice,
       authChecked,
       authError,
       sessionNotice,
@@ -205,6 +257,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       config,
       token,
       teacher,
+      teacherFromDevice,
       authChecked,
       authError,
       sessionNotice,

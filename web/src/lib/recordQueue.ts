@@ -1,4 +1,4 @@
-import { QUEUE_PREFIX, readJson, writeJson, writeStored } from "./storage";
+import { QUEUE_PREFIX, RUN_SNAPSHOT_PREFIX, readJson, removeStoredWithPrefix, storedKeys, writeJson, writeStored } from "./storage";
 // Offline-first bookmark queue (docs/API.md「Phase 1.2」, spec §4.3 / §7.1).
 //
 // Every tap / undo / edit / delete is written to the device first as an operation with its own
@@ -145,9 +145,22 @@ export function loadQueue(scope: string): RecordOp[] {
 
 export function saveQueue(scope: string, ops: readonly RecordOp[]): void {
   const key = QUEUE_PREFIX + scope;
-  const written = ops.length === 0 ? writeStored(key, null) : writeJson(key, ops);
+  let written = ops.length === 0 ? writeStored(key, null) : writeJson(key, ops);
+  if (!written && ops.length > 0) {
+    // Storage is full: unsent bookmarks matter more than the copies for reading offline.
+    removeStoredWithPrefix(RUN_SNAPSHOT_PREFIX);
+    written = writeJson(key, ops);
+  }
   if (written) memoryQueues.delete(key);
   else memoryQueues.set(key, [...ops]);
+}
+
+/** The scopes starting with `prefix` that still hold operations on this device. */
+export function pendingScopes(prefix: string): string[] {
+  const keys = new Set([...storedKeys(QUEUE_PREFIX), ...memoryQueues.keys()]);
+  return [...keys]
+    .map((key) => key.slice(QUEUE_PREFIX.length))
+    .filter((scope) => scope.startsWith(prefix) && loadQueue(scope).length > 0);
 }
 
 // ---------------------------------------------------------------- sync engine
@@ -264,6 +277,25 @@ export class RecordSync {
     this.notify();
   }
 
+  /**
+   * What this device saw last time, shown until the server answers. It never replaces or
+   * outranks an answer from the server.
+   */
+  setSavedEvents(events: RecordEvent[], endedAt: string | null): void {
+    if (this.appliedStamp > 0) return;
+    this.server = events;
+    this.endedAt = endedAt;
+    this.notify();
+  }
+
+  /**
+   * The server's side of the view, without the operations still waiting here; null until the
+   * server has answered.
+   */
+  confirmed(): { events: RecordEvent[]; ended_at: string | null } | null {
+    return this.appliedStamp > 0 ? { events: this.server, ended_at: this.endedAt } : null;
+  }
+
   /** Replaces one server event (e.g. after saving its review). */
   upsertServerEvent(event: RecordEvent): void {
     const others = this.server.filter((e) => e.device_event_id !== event.device_event_id);
@@ -370,6 +402,29 @@ export function useRecordSync(scope: string, send: Sender): [SyncState, RecordSy
   }, [sync]);
   const state = useSyncExternalStore(sync.subscribe, sync.getSnapshot);
   return [state, sync];
+}
+
+/**
+ * Delivers what a page that is no longer open left on this device. Only what the server took is
+ * removed; a rejected operation stays so that the run's own page can say why, and its id goes
+ * into `refused`, which is not sent. The queue is read again before writing, so nothing tapped
+ * meanwhile is lost. Throws when sending fails.
+ */
+export async function uploadStoredOps(scope: string, send: Sender, refused: Set<string> = new Set()): Promise<void> {
+  for (;;) {
+    const batch = loadQueue(scope)
+      .filter((op) => !refused.has(op.op_id))
+      .slice(0, MAX_BATCH);
+    if (batch.length === 0) return;
+    const { results } = await send(batch);
+    if (results.length === 0) return;
+    for (const r of results) if (r.status === "rejected") refused.add(r.op_id);
+    const taken = new Set(results.filter((r) => r.status !== "rejected").map((r) => r.op_id));
+    saveQueue(
+      scope,
+      loadQueue(scope).filter((op) => !taken.has(op.op_id)),
+    );
+  }
 }
 
 // ---------------------------------------------------------------- op builders

@@ -7,6 +7,7 @@ import { nextLessonTitle } from "../../lib/classes";
 import { startOrResumeRun } from "../../lib/runs";
 import { ErrorText } from "../common";
 import { MetaList } from "../MetaList";
+import { InstallHint } from "../record/InstallHint";
 
 /** Starts a lesson in a class, which is already known here: nothing is asked. */
 export function useStartInClass(classId: number) {
@@ -50,40 +51,43 @@ export function NextLesson({ classId, kicker, next, detail, headingId }: NextLes
   const enter = () => setCurrentClassId(classId);
 
   return (
-    <section className="next" aria-labelledby={headingId}>
-      <div>
-        <MetaList className="kicker" items={kicker} />
-        <h1 id={headingId}>{next.kind === "plan_unit" ? next.unit_title : nextLessonTitle(next)}</h1>
-        {next.kind === "plan_unit" ? <p>這個單元還沒有課例。先備第一節課。</p> : detail ? <p>{detail}</p> : null}
-        <ErrorText message={error} />
-      </div>
-      <div className="actions">
-        {next.kind === "plan_unit" ? (
-          <Link className="primary-button big-button link-button" to={`/units/${next.unit_id}`} onClick={enter}>
-            去備課
-          </Link>
-        ) : (
-          <>
-            <Link className="text-link" to={`/lessons/${next.lesson_id}`} onClick={enter}>
-              {next.kind === "resume_run" ? "看教案" : "繼續備課"}
+    <>
+      <section className="next" aria-labelledby={headingId}>
+        <div>
+          <MetaList className="kicker" items={kicker} />
+          <h1 id={headingId}>{next.kind === "plan_unit" ? next.unit_title : nextLessonTitle(next)}</h1>
+          {next.kind === "plan_unit" ? <p>這個單元還沒有課例。先備第一節課。</p> : detail ? <p>{detail}</p> : null}
+          <ErrorText message={error} />
+        </div>
+        <div className="actions">
+          {next.kind === "plan_unit" ? (
+            <Link className="primary-button big-button link-button" to={`/units/${next.unit_id}`} onClick={enter}>
+              去備課
             </Link>
-            {next.kind === "resume_run" ? (
-              <Link className="primary-button big-button link-button" to={`/runs/${next.run_id}`} onClick={enter}>
-                回到課堂
+          ) : (
+            <>
+              <Link className="text-link" to={`/lessons/${next.lesson_id}`} onClick={enter}>
+                {next.kind === "resume_run" ? "看教案" : "繼續備課"}
               </Link>
-            ) : (
-              <button
-                type="button"
-                className="primary-button big-button"
-                disabled={starting}
-                onClick={() => void start(next.lesson_id)}
-              >
-                {starting ? "開始中…" : "開始上課"}
-              </button>
-            )}
-          </>
-        )}
-      </div>
-    </section>
+              {next.kind === "resume_run" ? (
+                <Link className="primary-button big-button link-button" to={`/runs/${next.run_id}`} onClick={enter}>
+                  回到課堂
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  className="primary-button big-button"
+                  disabled={starting}
+                  onClick={() => void start(next.lesson_id)}
+                >
+                  {starting ? "開始中…" : "開始上課"}
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </section>
+      {next.kind !== "plan_unit" && <InstallHint />}
+    </>
   );
 }

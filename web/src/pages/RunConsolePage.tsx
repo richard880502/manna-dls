@@ -3,18 +3,21 @@ import { useNow } from "../lib/useNow";
 import { usePoll } from "../lib/usePoll";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { api, errorMessage } from "../api/client";
+import { ApiError, api, errorMessage } from "../api/client";
 import type { Polarity, RunDetail } from "../api/types";
 import { ErrorText, Loading, Notice } from "../components/common";
 import { TopBarSlot } from "../components/Layout";
 import { EventControls, SyncStatus } from "../components/record/EventControls";
+import { InstallHint } from "../components/record/InstallHint";
 import { NoteField } from "../components/record/NoteField";
 import { PipControl } from "../components/record/PipControl";
 import { QrPanel, logQrOpened } from "../components/record/QrPanel";
 import { PolarityIcon } from "../components/record/RecordIcons";
 import { TapPad } from "../components/record/TapPad";
 import { POLARITY_LABELS } from "../lib/labels";
+import { isUnreachable } from "../lib/offline";
 import { detectDeviceType, editOp, removeOp, useRecordSync } from "../lib/recordQueue";
+import { loadRunSnapshot, removeRunSnapshot, saveRunSnapshot } from "../lib/runSnapshot";
 import { runQueueScope } from "../lib/runs";
 import { logScaffold } from "../lib/scaffold";
 import { useTapper } from "../lib/useTapper";
@@ -32,9 +35,15 @@ const RUN_POLL_MS = 20_000;
 export function RunConsolePage() {
   const runId = Number(useParams().runId);
   const navigate = useNavigate();
-  const [detail, setDetail] = useState<RunDetail | null>(null);
+  const [fetched, setFetched] = useState<RunDetail | null>(null);
+  // What this device saw last time is on screen until the server answers, so a weak or missing
+  // network never hides the two buttons.
+  const saved = useMemo(() => loadRunSnapshot(runId), [runId]);
+  const detail = fetched?.id === runId ? fetched : saved;
   useDocumentTitle(detail?.lesson_title ?? "上課");
   const [loadError, setLoadError] = useState<string | null>(null);
+  /** The server could not be reached, so the page shows what this device saw last. */
+  const [unreached, setUnreached] = useState(false);
   const send = useCallback((ops: Parameters<typeof api.syncRunEvents>[1]) => api.syncRunEvents(runId, ops), [runId]);
   const [state, sync] = useRecordSync(runQueueScope(runId), send);
   const deviceType = useMemo(() => detectDeviceType(), []);
@@ -51,18 +60,31 @@ export function RunConsolePage() {
     const stamp = sync.nextStamp();
     return api.getRun(runId).then((d) => {
       if (signal?.aborted) return;
-      setDetail(d);
+      setFetched(d);
+      setUnreached(false);
       sync.setServerEvents(d.events, d.ended_at, stamp);
     });
   }, [runId, sync]);
 
   useEffect(() => {
     const controller = new AbortController();
+    if (saved) sync.setSavedEvents(saved.events, saved.ended_at);
     refresh(controller.signal).catch((err: unknown) => {
-      if (!controller.signal.aborted) setLoadError(errorMessage(err));
+      if (controller.signal.aborted) return;
+      if (saved && isUnreachable(err)) {
+        setUnreached(true);
+        return;
+      }
+      if (err instanceof ApiError && (err.status === 403 || err.status === 404)) removeRunSnapshot(runId);
+      setLoadError(errorMessage(err));
     });
     return () => controller.abort();
-  }, [refresh]);
+  }, [refresh, runId, saved, sync]);
+
+  useEffect(() => {
+    const server = sync.confirmed();
+    if (server && detail?.id === runId) saveRunSnapshot({ ...detail, ...server });
+  }, [detail, state, runId, sync]);
 
   const open = detail !== null && detail.ended_at === null;
   const [now] = useNow(open);
@@ -90,6 +112,7 @@ export function RunConsolePage() {
     await sync.flush().catch(() => undefined);
     try {
       await api.endRun(runId);
+      removeRunSnapshot(runId);
       navigate(`/runs/${runId}/review`);
     } catch (err) {
       setEndError(`${errorMessage(err)} 書籤都還保存在這台裝置，連上網路後再按一次。`);
@@ -168,9 +191,14 @@ export function RunConsolePage() {
         </time>
       </div>
 
-      <SyncStatus state={state} onRetry={() => void sync.retry()} />
-
       <TapPad onTap={(p) => tap(p)} onUndo={tapper.undo} lastEvent={tapper.lastEvent} />
+      {/* Below the buttons: a status that appears on each tap must not move them under her thumb. */}
+      <SyncStatus state={state} onRetry={() => void sync.retry()} />
+      {unreached && (
+        <p className="quiet-note" role="status">
+          目前連不上伺服器，畫面是這台裝置上次看到的內容；按下的紀錄會先存在這裡。
+        </p>
+      )}
       <NoteField target={tapper.noteTarget} onCommit={tapper.commitNote} />
 
       <section className="console-log" aria-labelledby="log-heading">
@@ -226,9 +254,10 @@ export function RunConsolePage() {
           </ol>
         )}
         <p className="quiet-note console-foot">
-          現在按一下就好，細節下課後再補寫。上課中不會呼叫 AI，也不錄音、不拍照。只記錄整體課堂觀察。書籤先存在這台裝置；Safari
-          久未使用會清除網站暫存，建議「加入主畫面」並在下課後連上網路。
+          現在按一下就好，細節下課後再補寫。上課中不會呼叫 AI，也不錄音、不拍照。只記錄整體課堂觀察。書籤先存在這台裝置，下課後請連上網路、打開
+          Manna 讓它傳完。
         </p>
+        <InstallHint />
       </section>
     </section>
   );

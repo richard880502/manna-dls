@@ -1,9 +1,11 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
+import { serviceWorker } from "./src/pwa/vitePlugin.ts";
 
 export default defineConfig({
   plugins: [
     react(),
+    serviceWorker(),
     {
       name: "research-dashboard-path",
       configureServer(server) {

@@ -19,4 +19,5 @@ export async function startOrResumeRun(lessonId: number, classId?: number | null
 }
 
 /** Scope of the device-side queue for a run (shared by the console, PiP and review page). */
-export const runQueueScope = (runId: number) => `run:${runId}`;
+export const RUN_SCOPE_PREFIX = "run:";
+export const runQueueScope = (runId: number) => `${RUN_SCOPE_PREFIX}${runId}`;

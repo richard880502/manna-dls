@@ -9,13 +9,14 @@ import { draftConfig } from "../components/objectives/ObjectiveDrafts";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { blockReviseConfig } from "../lib/blockRevise";
 import { ocrConfig } from "../lib/ocr";
+import { offlineConfig } from "../lib/offline";
 import { prepConfig } from "../lib/prep";
 import { templateConfig } from "../lib/templates";
 import { draftReviewConfig } from "../pages/DraftReviewPage";
 
 const restoreConfigs = [
   adminLibraryConfig, autosaveConfig, blockReviseConfig, draftConfig, draftReviewConfig,
-  memorySuggestionsConfig, ocrConfig, prepConfig, sopConfig, templateConfig, worksheetConfig,
+  memorySuggestionsConfig, ocrConfig, offlineConfig, prepConfig, sopConfig, templateConfig, worksheetConfig,
 ].map((config) => {
   const defaults = structuredClone(config);
   return () => Object.assign(config, defaults);

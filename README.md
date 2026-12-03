@@ -170,6 +170,10 @@ GRANT SELECT ON ALL TABLES IN SCHEMA research TO manna_research;
 4. Coolify（manna 主機）監看 **`deploy` 分支**，一有更新就自動部署：照 `docker-compose.yml` 從 GHCR 拉 `ghcr.io/richard880502/manna-dls:deploy`（每次部署都重新拉），主機上不編譯。
 5. CI 會等 Coolify 部署完成，確認 `/api/health` 回報的就是這次的 commit，並用 `coolify-deployments-richard` App 在 GitHub 建立 Deployment 紀錄（repo 首頁右側的 Deployments）。
 
+已「加入主畫面」或開著網站的瀏覽器，部署後在下次打開時換成新版：網站的 service worker 與固定檔名的檔案由 API 回 `Cache-Control: no-cache`，反向代理不要另外替它們加快取（見 `docs/API.md`「安裝成 app 與離線」）。
+
+要撤掉離線功能（service worker）：只還原 `web/` 的部分，**保留 API 的 `/sw.js` 自毀版**（建置裡沒有 `sw.js` 時自動回它，已安裝的瀏覽器下次打開就清掉舊 worker 與快取）。整個 revert 加入 PWA 的那個 PR，或把 `deploy` 指回更早的映像，API 也沒有自毀版，裝過的瀏覽器會留著舊 worker（網路正常時仍拿到伺服器上的版本，網路很慢或斷線時會打開它存下的新版畫面）；要清掉就再部署一版帶自毀版、前端沒有 `sw.js` 的映像。細節見 `docs/API.md`「安裝成 app 與離線」。
+
 要退回上一版：照常 revert 那個 PR 再合併，等 CI 重新部署。急的時候也可以直接把 `deploy` 標籤指回舊的 commit，再在 Coolify 按 Redeploy：`docker buildx imagetools create --tag ghcr.io/richard880502/manna-dls:deploy ghcr.io/richard880502/manna-dls:<舊 commit>`（需要先 `docker login ghcr.io`）。下次合併時 CI 會再把標籤指回 main。
 
 不要直接推 `main` 或 `deploy`。私有 repo 在 GitHub 免費方案無法設分支保護，所以「CI 過了才合併」靠慣例；`deploy` 分支是保底：即使誤推 `main`，CI 沒過網站也不會更新。
