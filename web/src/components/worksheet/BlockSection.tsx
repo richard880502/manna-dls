@@ -210,6 +210,7 @@ export function BlockSection({
         )}
       </h3>
       <BlockSource ws={ws} blockId={block.id} />
+      <BlockResources worksheetId={ws.state?.id ?? 0} blockId={block.id} />
       {teacher && bloomLine && (
         <p className="ws-bloom-line" lang="zh-Hant">
           {bloomLine}
@@ -289,7 +290,6 @@ export function BlockSection({
         />
       ))}
 
-      <BlockResources worksheetId={ws.state?.id ?? 0} blockId={block.id} />
       {!ws.state?.content.vocabulary_at_end && <WordTable ws={ws} block={block} name={name} locked={locked} />}
       <RestoreWordTable ws={ws} block={block} name={name} locked={locked} />
 
