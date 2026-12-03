@@ -218,7 +218,7 @@ export function PicturesField({ pictures }: { pictures: PostPictures }) {
     <fieldset className="com-fieldset">
       <legend>圖片</legend>
       <p className="field-hint" id={`${id}-hint`}>
-        最多 {MAX_IMAGES} 張，PNG、JPEG 或 WebP，每張 5 MB 以內。也可以直接在說明裡貼上圖片。加入或移除的圖片，按「分享」或「儲存」後才算數。
+        最多 {MAX_IMAGES} 張，PNG、JPEG 或 WebP，每張 5 MB 以內。也可以直接在說明裡貼上圖片。加入或移除的圖片，按「分享」或「儲存」後才算數。圖片請只放你自己的。
       </p>
       {pictures.pics.length > 0 && (
         <ul className="com-thumbs" aria-label="已附的圖片">

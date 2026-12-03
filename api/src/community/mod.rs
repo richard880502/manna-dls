@@ -40,6 +40,7 @@ pub mod attachments;
 pub mod compose;
 pub mod moderation;
 pub mod resources;
+pub mod usage;
 
 use attachments::{ImageRef, Link, LinkInput};
 
@@ -928,6 +929,8 @@ pub struct Preview {
     pub note: String,
     pub links: Vec<Link>,
     pub images: Vec<ImageRef>,
+    /// 資源 linked to this worksheet (on the wall under the same name): titles only.
+    pub resources: Vec<resources::RelatedResource>,
 }
 
 async fn visible_meta(db: &PgPool, viewer: i64, id: i64) -> AppResult<(Meta, Content, i64)> {
@@ -961,6 +964,11 @@ pub async fn preview(
         text_of(&mut *state.db.acquire().await?, true, Some(post_id)).await?
     } else {
         Default::default()
+    };
+    let resources = if notes_on {
+        resources::linked_to_worksheet(&state.db, post_id).await?
+    } else {
+        Vec::new()
     };
     let level = match level.filter(|l| !l.is_empty()) {
         Some(l) => Level::parse(l)
@@ -996,6 +1004,7 @@ pub async fn preview(
         note,
         links,
         images,
+        resources,
     })
 }
 

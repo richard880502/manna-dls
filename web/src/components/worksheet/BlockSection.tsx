@@ -19,6 +19,7 @@ import { SheetText } from "./SheetText";
 import { BlockReviseArea, ReviseForm, type BlockRevise } from "./BlockRevise";
 import { GlossaryBox } from "./Glossary";
 import { SlotPicture } from "./SlotPicture";
+import { BlockResources } from "./ResourcesPanel";
 import type { WorksheetController } from "./useWorksheet";
 import { blockPatch } from "./blockPatch";
 import { BlockTools } from "./BlockTools";
@@ -286,6 +287,7 @@ export function BlockSection({
         />
       ))}
 
+      <BlockResources worksheetId={ws.state?.id ?? 0} blockId={block.id} />
       {!ws.state?.content.vocabulary_at_end && <WordTable ws={ws} block={block} name={name} locked={locked} />}
       <RestoreWordTable ws={ws} block={block} name={name} locked={locked} />
 

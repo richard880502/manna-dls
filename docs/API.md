@@ -4187,6 +4187,26 @@ interface WsTemplateDetail { /* …既有欄位… */
 `ResourceDetail` = `ResourceCard` + `{body, shared, hidden, name?}`（`name` 只有擁有者看得到）。
 匿名貼文不回研究代號；任何回應都沒有任何人的內部編號。
 
+#### 資源的關聯、搭配學習單（★ 需要兩個開關）
+
+- `POST`／`PUT /api/community/resources` 多 `link`：`{kind: "lesson"|"worksheet", id}` 或 `null`（只有 `PUT`：不帶＝不變，`null`＝取消關聯）。
+  只能連自己的、沒刪除的課例或學習單，其他一律 404（「找不到這個課例。」／「找不到這份學習單。」）；未知欄位或 `kind` 被拒絕。
+- 擁有者的 `ResourceDetail`、`mine` 的每一項多 `link?: {kind, id, title, unit_title?, shown_to_others}`（`shown_to_others`：其他老師現在看不看得到）。
+- `ResourceCard`（所有人都有）多 `related_lesson: {title, unit_title?} | null` 與 `related_worksheet: {id, title} | null`：
+  - `related_lesson` 只有名稱字串（課名，加上單元名稱），**沒有課例編號、內容或連結**；匿名資源照樣回課名，不回作者代號。只在資源在牆上時回。
+  - `related_worksheet` 要同時：資源在牆上、那份學習單在牆上且沒被刪、兩者的 `share_name` 相同；否則 `null`。
+- `GET /api/community/worksheets/{id}`（預覽）多 `resources: [{id, title}]`：連到這份學習單、在牆上、名稱模式相同的資源（最多 20，新的在前；第二個開關關著時 `[]`）。
+- 研究事件 `community_resource_shared` 多 `link`（`none`／`lesson`／`worksheet`）、`linked_lesson_id`、`linked_worksheet_id`。
+
+| 方法／路徑 | 說明 |
+|---|---|
+| ★ `GET /api/worksheets/{id}/resources` | 這份學習單上掛的資源（教師端參考），先掛的在前。→ `{items: [{post_id, block_id, resource: ResourceCard}], unavailable}`。`block_id` 是 `null`＝整份。已取消分享或被隱藏、且不是自己的資源不回內容，只計入 `unavailable`；自己的資源任何狀態都回。別人的學習單 404 |
+| ★ `POST /api/worksheets/{id}/resources` | `{post_id, block_id?}` → 201 `{post_id, block_id, resource}`。資源要是在牆上的資源或自己的，否則 404「找不到這則資源，它可能已經取消分享。」；`block_id` 要在最新版本裡，否則 400；每份最多 10 則，超過 409；已經掛上的再呼叫只改 `block_id` |
+| ★ `DELETE /api/worksheets/{id}/resources/{post_id}` | 拿掉 → `{post_id, used: false}`（沒有掛也是 200；資源已下架照樣拿得掉） |
+
+掛上的資源是活的參照：不複製進學習單、版本、學生版、匯出、分享預覽、拿來改或挑大題的結果。研究事件 `community_resource_used`
+`{post_id, worksheet_id, own, saved, block, block_kind}`（新掛上或換區塊時才記）與 `community_resource_unused {post_id, worksheet_id}`，沒有任何文字。
+
 ### 主持人隱藏貼文（PI；需要主開關）
 
 | 方法／路徑 | 說明 |

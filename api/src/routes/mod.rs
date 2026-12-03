@@ -27,6 +27,7 @@ pub mod templates;
 pub mod units;
 pub mod upload;
 pub mod worksheet_history;
+pub mod worksheet_resources;
 pub mod worksheet_revise;
 pub mod worksheet_snapshots;
 pub mod worksheet_vocab;
@@ -132,6 +133,14 @@ pub fn api_router() -> Router<AppState> {
         .route(
             "/community/resources/{id}/save",
             post(community::resource_save).delete(community::resource_unsave),
+        )
+        .route(
+            "/worksheets/{id}/resources",
+            get(worksheet_resources::list).post(worksheet_resources::add),
+        )
+        .route(
+            "/worksheets/{id}/resources/{post_id}",
+            delete(worksheet_resources::remove),
         )
         .route(
             "/community/resources/{id}/images",
