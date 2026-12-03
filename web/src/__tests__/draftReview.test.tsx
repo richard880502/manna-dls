@@ -2,6 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import type { DraftDecision, DraftReview } from "../api/types";
+import { draftEditKey, readStored } from "../lib/storage";
 import { baseRoutes, mockApi, renderApp, signIn, type MockCall } from "../test/mockApi";
 
 const ROOT = "/api/draft-reviews";
@@ -28,7 +29,7 @@ it("opens from the home page and reviews the teacher's draft through decisions, 
         id: 20 + n, version_no: n, status: "done", created_at: SAVED_AT,
       })),
       check: number <= lastCheck ? {
-        id: 20 + number, status: "done", core_used: false, error: null,
+        id: 20 + number, version_no: number, status: "done", core_used: false, error: null,
         items: [
           { id: "1-2", rating: "partial", gap: "語言目標", fix_at: null, evidence: [{ block: "A", line: 1, page: null, quote }] },
           { id: "4", rating: "not_seen", gap: "與任務搭配的輔助教材", fix_at: null, evidence: [] },
@@ -128,7 +129,7 @@ it("shows on the draft's blocks where each open item suggests a change, and open
     versions: [{ version_no: 1, created_at: SAVED_AT }],
     checks: [{ id: 31, version_no: 1, status: "done", created_at: SAVED_AT }],
     check: {
-      id: 31, status: "done", core_used: false, error: null,
+      id: 31, version_no: 1, status: "done", core_used: false, error: null,
       items: [
         // The evidence of 1-2 is a question in B, but the objectives belong before A.
         {
@@ -217,4 +218,221 @@ it("tells the teacher that an uploaded draft is cut by task, a table staying who
   await user.click(screen.getByRole("radio", { name: "上傳 Word／PDF" }));
   expect(screen.getByLabelText("初稿檔案（.docx 或 .pdf）"))
     .toHaveAccessibleDescription(/依大題.*分成區塊，表格整張算一塊/);
+});
+
+const CRITERIA: DraftReview["items"] = [
+  { id: "1-2", name: "內容目標與語言目標", question: "是否寫出兩種目標？", scope: "page", note: "" },
+  { id: "4", name: "補充教材", question: "是否有輔助教材？", scope: "page", note: "" },
+  { id: "5", name: "依程度調整", question: "是否提供不同程度的支持？", scope: "page", note: "" },
+];
+
+/** Version 2 of a draft, with the check that only read version 1. */
+function carriedReview(over: Partial<DraftReview> = {}): DraftReview {
+  return {
+    id: 7, title: "Road worksheet", passage_title: "The Road", unit_id: null, source_material_id: null,
+    version_no: 2, worksheet_id: null,
+    blocks: [{ text: "Warm-up", page: null }, { text: "Objective now rewritten\nReading", page: null }],
+    versions: [{ version_no: 2, created_at: SAVED_AT }, { version_no: 1, created_at: SAVED_AT }],
+    checks: [{ id: 31, version_no: 1, status: "done", created_at: SAVED_AT }],
+    check: {
+      id: 31, version_no: 1, status: "done", core_used: false, error: null,
+      items: [
+        {
+          id: "1-2", rating: "partial", gap: "語言目標", fix_at: { block: "B", place: "in" },
+          evidence: [
+            { block: "B", line: 1, page: null, quote: "Objective", changed: true },
+            { block: "A", line: 1, page: null, quote: "Removed line", gone: true },
+          ],
+        },
+        {
+          id: "4", rating: "not_seen", gap: "與任務搭配的輔助教材", fix_at: { block: "B", place: "after" },
+          evidence: [{ block: "B", line: 2, page: null, quote: "Reading", changed: false }],
+        },
+        { id: "5", rating: "not_seen", gap: "程度分層", fix_at: null, evidence: [] },
+      ],
+    },
+    decisions: [], items: CRITERIA,
+    ...over,
+  };
+}
+
+it("keeps showing the last check after an edit, says which version it read, and marks what changed", async () => {
+  signIn();
+  const decided: unknown[] = [];
+  mockApi({
+    ...baseRoutes(),
+    [`GET ${REVIEW}`]: carriedReview(),
+    [`PUT ${REVIEW}/checks/31/decisions/4`]: (call: MockCall) => {
+      decided.push(call.body);
+      return { item_id: "4", ...call.body as object };
+    },
+  });
+  renderApp("/draft-reviews/7");
+  const user = userEvent.setup();
+  const draft = within(await screen.findByRole("region", { name: "初稿內容" }));
+  const results = within(screen.getByRole("region", { name: "SIOP 檢核" }));
+  expect(results.getByText("這是第 1 版的檢核結果。初稿已經改到第 2 版，全部改完後可以按「重新檢核」。"))
+    .toHaveClass("field-hint");
+  expect(screen.queryByText("這個版本還沒有檢核結果。")).not.toBeInTheDocument();
+  // A changed line keeps its link and says so; a removed block has no link, only the words.
+  expect(results.getByRole("button", { name: "區塊 B · 第 1 行" })).toBeInTheDocument();
+  expect(results.getByText("這一行已經改過")).toHaveClass("meta");
+  expect(results.getByText("原本的區塊已經移除")).toBeInTheDocument();
+  expect(results.getByText("Removed line")).toBeInTheDocument();
+  expect(results.queryByRole("button", { name: "區塊 A · 第 1 行" })).not.toBeInTheDocument();
+  expect(results.getAllByText("這一行已經改過")).toHaveLength(1);
+  // The tags on the draft use the mapped positions.
+  expect(draft.getByRole("list", { name: "建議改在區塊 B 的項目" })).toBeInTheDocument();
+  expect(draft.getByRole("group", { name: "建議在區塊 B 後新增一塊" })).toBeInTheDocument();
+  // The newest finished check can still be answered while the draft is on a later version.
+  await user.click(within(screen.getByRole("group", { name: "處理 補充教材" })).getByRole("button", { name: "不適用" }));
+  expect(await screen.findByText("已記錄：不適用")).toBeInTheDocument();
+  expect(decided).toEqual([{ choice: "not_applicable", reason: "" }]);
+});
+
+it("offers no answers on a carried check once the draft is not the latest version", async () => {
+  signIn();
+  mockApi({
+    ...baseRoutes(),
+    [`GET ${REVIEW}`]: carriedReview({
+      versions: [{ version_no: 3, created_at: SAVED_AT }, { version_no: 2, created_at: SAVED_AT }, { version_no: 1, created_at: SAVED_AT }],
+    }),
+  });
+  renderApp("/draft-reviews/7");
+  const results = within(await screen.findByRole("region", { name: "SIOP 檢核" }));
+  expect(await results.findByText(/這是第 1 版的檢核結果，第 \d+ 版沒有自己的檢核。/)).toBeInTheDocument();
+  expect(results.queryByText(/重新檢核」/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("group", { name: /^處理 / })).not.toBeInTheDocument();
+});
+
+it("scrolls only the panel that holds the target, never the page or the panel being read", async () => {
+  signIn();
+  // jsdom lays nothing out: give the panels a scrollbar and the target a place to scroll to.
+  const style = document.createElement("style");
+  style.textContent = ".draft-review-panel { overflow-y: auto; }";
+  document.head.append(style);
+  const scrollIntoView = vi.fn();
+  Element.prototype.scrollIntoView = scrollIntoView;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const box = this.classList.contains("draft-review-panel") ? { top: 100, height: 600 }
+      : this.tagName === "H3" ? { top: 900, height: 40 } : { top: 0, height: 0 };
+    return { ...box, bottom: box.top + box.height, left: 0, right: 0, width: 0, x: 0, y: box.top, toJSON: () => ({}) };
+  });
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+    configurable: true,
+    get(this: HTMLElement) { return this.classList.contains("draft-review-panel") ? 600 : 0; },
+  });
+  try {
+    mockApi({ ...baseRoutes(), [`GET ${REVIEW}`]: carriedReview() });
+    renderApp("/draft-reviews/7");
+    const user = userEvent.setup();
+    const draft = await screen.findByRole("region", { name: "初稿內容" });
+    const results = screen.getByRole("region", { name: "SIOP 檢核" });
+    results.scrollTop = 123;
+    await user.click(within(results).getByRole("button", { name: "建議改在區塊 B" }));
+    expect(within(draft).getByRole("heading", { name: "區塊 B" })).toHaveFocus();
+    // 900 - 100 = 800 down the panel; centred in 600 with a 40 high target: 800 - 280.
+    expect(draft.scrollTop).toBe(520);
+    expect(results.scrollTop).toBe(123);
+    results.scrollTop = 0;
+    // And back: a tag on the draft scrolls the results, leaving the draft where it was.
+    await user.click(within(draft).getByRole("button", { name: "1-2 內容目標與語言目標 · 部分符合" }));
+    expect(results.scrollTop).toBe(520);
+    expect(draft.scrollTop).toBe(520);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  } finally {
+    style.remove();
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    delete (HTMLElement.prototype as { clientHeight?: unknown }).clientHeight;
+    vi.restoreAllMocks();
+  }
+});
+
+it("keeps one column scrolling the page: with no panel scrollbar the target scrolls into view", async () => {
+  signIn();
+  const scrollIntoView = vi.fn();
+  Element.prototype.scrollIntoView = scrollIntoView;
+  try {
+    mockApi({ ...baseRoutes(), [`GET ${REVIEW}`]: carriedReview() });
+    renderApp("/draft-reviews/7");
+    const user = userEvent.setup();
+    const results = within(await screen.findByRole("region", { name: "SIOP 檢核" }));
+    await user.click(results.getByRole("button", { name: "建議改在區塊 B" }));
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "center" });
+  } finally {
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  }
+});
+
+it("keeps the item being worked on in the results after saving a new version", async () => {
+  signIn();
+  let saved = false;
+  mockApi({
+    ...baseRoutes(),
+    [`GET ${REVIEW}`]: () => saved ? carriedReview() : carriedReview({
+      version_no: 1, blocks: [{ text: "Warm-up", page: null }, { text: "Objective", page: null }],
+      versions: [{ version_no: 1, created_at: SAVED_AT }],
+      check: { ...carriedReview().check!, items: carriedReview().check!.items.map((item) => ({ ...item, evidence: [] })) },
+    }),
+    [`POST ${REVIEW}/versions`]: () => { saved = true; return { version_no: 2, created_at: SAVED_AT }; },
+  });
+  renderApp("/draft-reviews/7");
+  const user = userEvent.setup();
+  const results = within(await screen.findByRole("region", { name: "SIOP 檢核" }));
+  await user.click(within(screen.getByRole("region", { name: "初稿內容" }))
+    .getByRole("button", { name: "1-2 內容目標與語言目標 · 部分符合" }));
+  const objectives = results.getByRole("heading", { name: "1-2　內容目標與語言目標" });
+  expect(objectives.closest("li")).toHaveClass("is-spot");
+  await user.click(screen.getByRole("button", { name: "編輯初稿" }));
+  await user.type(await screen.findByRole("textbox", { name: "區塊 B" }), "!");
+  await user.click(screen.getByRole("button", { name: "儲存新版本" }));
+  expect(await screen.findByText(/初稿已經改到第 2 版/)).toBeInTheDocument();
+  expect(results.getByRole("heading", { name: "1-2　內容目標與語言目標" }).closest("li")).toHaveClass("is-spot");
+});
+
+it("keeps unsaved edits for the next visit and offers to discard them", async () => {
+  signIn();
+  const blocks = [{ text: "Warm-up", page: null }, { text: "Objective", page: null }];
+  mockApi({
+    ...baseRoutes(),
+    [`GET ${REVIEW}`]: carriedReview({ version_no: 1, blocks, versions: [{ version_no: 1, created_at: SAVED_AT }], check: null, checks: [] }),
+  });
+  const first = renderApp("/draft-reviews/7");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "編輯初稿" }));
+  // Nothing changed yet, so nothing is kept.
+  expect(readStored(draftEditKey(7, 1))).toBeNull();
+  const editor = await screen.findByRole("textbox", { name: "區塊 B" });
+  await user.type(editor, " and more");
+  expect(JSON.parse(readStored(draftEditKey(7, 1)) ?? "null")).toEqual([
+    { text: "Warm-up", from: 0, page: null }, { text: "Objective and more", from: 1, page: null },
+  ]);
+  first.unmount();
+
+  renderApp("/draft-reviews/7");
+  expect(await screen.findByRole("textbox", { name: "區塊 B" })).toHaveValue("Objective and more");
+  expect(screen.getByText("已還原上次還沒儲存的修改。")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "捨棄" }));
+  expect(screen.queryByRole("textbox", { name: "區塊 B" })).not.toBeInTheDocument();
+  expect(screen.getByText("Objective")).toBeInTheDocument();
+  expect(readStored(draftEditKey(7, 1))).toBeNull();
+});
+
+it("clears kept edits on cancel, and ignores ones begun on a version that has since been replaced", async () => {
+  signIn();
+  const kept = (version: number) => JSON.stringify([{ text: `Kept for ${version}`, from: 0, page: null }]);
+  window.localStorage.setItem(draftEditKey(7, 1), kept(1));
+  mockApi({
+    ...baseRoutes(),
+    [`GET ${REVIEW}`]: carriedReview({ check: null, checks: [] }),
+  });
+  renderApp("/draft-reviews/7");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "編輯初稿" }));
+  expect(screen.queryByText("已還原上次還沒儲存的修改。")).not.toBeInTheDocument();
+  expect(readStored(draftEditKey(7, 1))).toBeNull();
+  await user.type(await screen.findByRole("textbox", { name: "區塊 B" }), "x");
+  expect(readStored(draftEditKey(7, 2))).not.toBeNull();
+  await user.click(screen.getByRole("button", { name: "取消編輯" }));
+  expect(readStored(draftEditKey(7, 2))).toBeNull();
 });

@@ -24,6 +24,7 @@ import { ATTACH_LESSON_TEXT } from "../lib/create";
 import { ocrFailed,ocrOpen } from "../lib/ocr";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useWorksheetActivity } from "../lib/useWorksheetActivity";
+import { draftEditKey,DRAFT_EDIT_PREFIX,readJson,removeStoredWithPrefix,writeJson,writeStored } from "../lib/storage";
 import { usePoll } from "../lib/usePoll";
 
 function OpenForm() {
@@ -220,6 +221,39 @@ const DECISIONS = {
 
 const MAX_BLOCKS = 60;
 
+/**
+ * Brings `target` into view by scrolling only the panel that holds it. On wide screens each panel
+ * has its own scrollbar, so the page and the panel the teacher is reading stay where they are;
+ * on one column the panels do not scroll and the page does, as it always did.
+ */
+function scrollToTarget(target: HTMLElement) {
+  const panel = target.closest<HTMLElement>(".draft-review-panel");
+  if (!panel || !/auto|scroll/.test(getComputedStyle(panel).overflowY)) {
+    target.scrollIntoView?.({ block: "center" });
+    return;
+  }
+  // The panel's heading row sticks over the top of what scrolls, so centre in what is left.
+  const head = panel.querySelector<HTMLElement>(".draft-review-panel-head")?.offsetHeight ?? 0;
+  const room = panel.clientHeight - head;
+  const height = target.getBoundingClientRect().height;
+  const offset = target.getBoundingClientRect().top - panel.getBoundingClientRect().top - panel.clientTop + panel.scrollTop;
+  panel.scrollTop = Math.max(0, height < room ? offset - head - (room - height) / 2 : offset - head - 8);
+}
+
+/** The blocks being edited, kept so a closed tab or a reload does not lose them. */
+function storedEdit(reviewId: number, version: number): Omit<LocalEdit, "key">[] | null {
+  const value = readJson(draftEditKey(reviewId, version));
+  if (!Array.isArray(value) || !value.length || value.length > MAX_BLOCKS) return null;
+  const blocks: Omit<LocalEdit, "key">[] = [];
+  for (const entry of value as unknown[]) {
+    const block = entry as Partial<LocalEdit> | null;
+    if (typeof block?.text !== "string" || typeof block.from !== "number" && block.from !== null
+      || typeof block.page !== "number" && block.page !== null) return null;
+    blocks.push({ text: block.text, from: block.from, page: block.page });
+  }
+  return blocks;
+}
+
 /** Where the check suggests the change, apart from the evidence it saw. A position only. */
 function fixLabel(fix: DraftFixAt): string {
   return fix.place === "in"
@@ -327,6 +361,11 @@ function Review({ reviewId }: { reviewId: number }) {
   const itemHeads = useRef(new Map<string, HTMLElement>());
   const markers = useRef(new Map<number, HTMLElement>());
   const [edit, setEdit] = useState<LocalEdit[] | null>(null);
+  /** The editor was opened with blocks kept from an earlier visit. */
+  const [restored, setRestored] = useState(false);
+  const restoreChecked = useRef(false);
+  /** The version just saved: once it is shown, the item being worked on is brought back into view. */
+  const keepSpotFor = useRef<number | null>(null);
   const nextKey = useRef(0);
   const focus = useRef(new Map<string, HTMLElement>());
   // What to focus once the editor is on screen. Run after the commit, not in a requestAnimationFrame,
@@ -365,6 +404,41 @@ function Review({ reviewId }: { reviewId: number }) {
     return () => { live = false; };
   }, [reviewId, selection]);
 
+  // Unsaved edits: kept while the editor is open (only when they differ from the saved blocks),
+  // offered again when the same version of this review is opened later.
+  const shownVersion = detail?.version_no;
+  const shownBlocks = detail?.blocks;
+  const isLatest = detail !== null && detail.versions[0]?.version_no === shownVersion;
+  useEffect(() => {
+    if (!edit || shownVersion === undefined || !shownBlocks) return;
+    const changed = edit.length !== shownBlocks.length
+      || edit.some((block, index) => block.text !== shownBlocks[index]?.text);
+    const key = draftEditKey(reviewId, shownVersion);
+    if (changed) writeJson(key, edit.map(({ text, from, page }) => ({ text, from, page })));
+    else writeStored(key, null);
+  }, [edit, reviewId, shownVersion, shownBlocks]);
+  useEffect(() => {
+    if (shownVersion === undefined || !shownBlocks || !isLatest || restoreChecked.current) return;
+    restoreChecked.current = true;
+    // A draft started on a version that has since been replaced no longer fits anything.
+    removeStoredWithPrefix(`${DRAFT_EDIT_PREFIX}${reviewId}:`, draftEditKey(reviewId, shownVersion));
+    const kept = storedEdit(reviewId, shownVersion);
+    if (!kept) {
+      writeStored(draftEditKey(reviewId, shownVersion), null);
+      return;
+    }
+    setEdit(kept.map((block) => ({ ...block, key: nextKey.current++ })));
+    setRestored(true);
+  }, [reviewId, shownVersion, shownBlocks, isLatest]);
+  useEffect(() => {
+    if (keepSpotFor.current === null || shownVersion !== keepSpotFor.current) return;
+    keepSpotFor.current = null;
+    if (spot) {
+      const head = itemHeads.current.get(spot);
+      if (head) scrollToTarget(head);
+    }
+  }, [shownVersion, spot]);
+
   usePoll(running && loadedSelection === selection, async (signal) => {
     try {
       const value = await api.draftReviews.get(reviewId, selection.version, selection.check);
@@ -398,7 +472,11 @@ function Review({ reviewId }: { reviewId: number }) {
   const latest = current.versions[0]?.version_no === version;
   const checks = current.checks.filter((check) => check.version_no === version);
   const displayedCheck = current.check;
-  const canDecide = latest && displayedCheck?.id === checks[0]?.id;
+  /** A check of an earlier version, with its positions mapped onto this one. */
+  const carried = displayedCheck !== null && displayedCheck.version_no !== version;
+  const canDecide = latest && (carried
+    ? displayedCheck.id === current.checks.find((check) => check.status === "done")?.id
+    : displayedCheck?.id === checks[0]?.id);
 
   async function action(operation: () => Promise<void>) {
     setBusy(true);
@@ -421,9 +499,10 @@ function Review({ reviewId }: { reviewId: number }) {
   function pointTo(evidence: DraftEvidence) {
     const target = focus.current.get(evidence.block);
     if (!target) return;
-    setHighlight({ block: evidence.block, line: evidence.line });
-    target.focus();
-    target.scrollIntoView?.({ block: "center" });
+    // A line that was edited since the check is no longer the one to mark.
+    setHighlight(evidence.changed ? null : { block: evidence.block, line: evidence.line });
+    target.focus({ preventScroll: true });
+    scrollToTarget(target);
     if (target instanceof HTMLTextAreaElement) {
       const lines = target.value.split("\n");
       const start = lines.slice(0, evidence.line - 1).reduce((total, line) => total + line.length + 1, 0);
@@ -433,8 +512,8 @@ function Review({ reviewId }: { reviewId: number }) {
 
   function bringIntoView(target: HTMLElement | undefined) {
     if (!target) return;
-    target.focus();
-    target.scrollIntoView?.({ block: "center" });
+    target.focus({ preventScroll: true });
+    scrollToTarget(target);
   }
 
   function showItem(itemId: string) {
@@ -484,8 +563,15 @@ function Review({ reviewId }: { reviewId: number }) {
     if (decision.choice === "revise" && !edit) {
       const judged = displayedCheck.items.find((item) => item.id === decision.item_id);
       if (judged?.fix_at) editAt(judged.fix_at);
-      else startEditing(judged?.evidence[0]);
+      // A carried check: a line that was edited or whose block is gone no longer says where to go.
+      else startEditing(judged?.evidence.find((entry) => !entry.gone && !entry.changed));
     }
+  }
+
+  function closeEditor() {
+    writeStored(draftEditKey(reviewId, version), null);
+    setEdit(null);
+    setRestored(false);
   }
 
   function selectVersion(next: number) {
@@ -556,12 +642,18 @@ function Review({ reviewId }: { reviewId: number }) {
       )}
       <div className="draft-review-columns">
         <section className="draft-review-panel" aria-labelledby={`${id}-blocks`}>
-          <div className="head-row">
+          <div className="head-row draft-review-panel-head">
             <h2 id={`${id}-blocks`}>初稿內容</h2>
             {latest && !edit && <button className="text-link is-plain" type="button" disabled={busy}
               onClick={() => startEditing()}>編輯初稿</button>}
           </div>
           {edit && <p className="field-hint">儲存後會新增一版，原稿可從上方版本選單查看。</p>}
+          {edit && restored && (
+            <p className="field-hint" role="status">
+              已還原上次還沒儲存的修改。{" "}
+              <button type="button" className="text-link is-plain" disabled={busy} onClick={closeEditor}>捨棄</button>
+            </p>
+          )}
           {fixes && (fixes.inBlock.size > 0 || fixes.inserts.size > 0) && (
             <p className="field-hint">標籤是 SIOP 檢核建議修改或新增內容的位置，點標籤可以看那一項。</p>
           )}
@@ -614,17 +706,22 @@ function Review({ reviewId }: { reviewId: number }) {
           </ol>
           {insertHint(current.blocks.length)}
           {edit && (
-            <div className="button-row">
+            <div className="button-row draft-review-edit-actions">
               <button type="button" className="primary-button" disabled={busy || edit.some((block) => !block.text.trim())}
                 onClick={() => void action(async () => {
                   const saved = await api.draftReviews.save(reviewId, version, edit.map(({ text, from }) => ({ text, from })));
+                  writeStored(draftEditKey(reviewId, version), null);
                   setEdit(null);
+                  setRestored(false);
                   setHighlight(null);
+                  // The letters belong to the version just left: a block inserted above shifts them.
+                  setPlace(null);
+                  keepSpotFor.current = saved.version_no;
                   setSelection({ version: saved.version_no });
                 })}>儲存新版本</button>
               <button type="button" className="tool-button" disabled={busy || edit.length >= MAX_BLOCKS}
                 onClick={() => setEdit([...edit, { text: "", from: null, page: null, key: nextKey.current++ }])}>新增區塊</button>
-              <button type="button" className="text-link is-plain" disabled={busy} onClick={() => setEdit(null)}>取消編輯</button>
+              <button type="button" className="text-link is-plain" disabled={busy} onClick={closeEditor}>取消編輯</button>
             </div>
           )}
           <div className="draft-review-convert">
@@ -637,7 +734,7 @@ function Review({ reviewId }: { reviewId: number }) {
           </div>
         </section>
         <section className="draft-review-panel" aria-labelledby={`${id}-checks`}>
-          <div className="head-row">
+          <div className="head-row draft-review-panel-head">
             <h2 id={`${id}-checks`}>SIOP 檢核</h2>
             {latest && (
               <button type="button" className="primary-button" disabled={busy || running || !!edit}
@@ -665,6 +762,13 @@ function Review({ reviewId }: { reviewId: number }) {
           {!displayedCheck && <p className="field-hint">這個版本還沒有檢核結果。</p>}
           {displayedCheck?.status === "done" && (
             <>
+              {carried && (
+                <p className="field-hint">
+                  {latest
+                    ? `這是第 ${displayedCheck.version_no} 版的檢核結果。初稿已經改到第 ${version} 版，全部改完後可以按「重新檢核」。`
+                    : `這是第 ${displayedCheck.version_no} 版的檢核結果，第 ${version} 版沒有自己的檢核。`}
+                </p>
+              )}
               {displayedCheck.core_used &&
                 <p className="field-hint">已用單元 CoRe 對照項目 1–2、23–24、30。</p>}
               {edit && <p className="field-hint">下列依據來自已儲存的第 {version} 版。</p>}
@@ -689,12 +793,19 @@ function Review({ reviewId }: { reviewId: number }) {
                           {item.scope === "partial" && <p className="meta">{item.note}</p>}
                           {judgment.evidence.length ? (
                             <ul className="draft-review-evidence">
-                              {judgment.evidence.map((evidence) => (
-                                <li key={`${evidence.block}:${evidence.line}`}>
-                                  <button type="button" className="text-link is-plain" disabled={!!edit}
-                                    onClick={() => pointTo(evidence)}>
-                                    區塊 {evidence.block} · 第 {evidence.line} 行{evidence.page !== null && `（原檔第 ${evidence.page} 頁）`}
-                                  </button>
+                              {judgment.evidence.map((evidence, index) => (
+                                <li key={`${index}:${evidence.block}:${evidence.line}`}>
+                                  {evidence.gone ? (
+                                    <span className="meta">原本的區塊已經移除</span>
+                                  ) : (
+                                    <>
+                                      <button type="button" className="text-link is-plain" disabled={!!edit}
+                                        onClick={() => pointTo(evidence)}>
+                                        區塊 {evidence.block} · 第 {evidence.line} 行{evidence.page !== null && `（原檔第 ${evidence.page} 頁）`}
+                                      </button>
+                                      {evidence.changed && <span className="meta">這一行已經改過</span>}
+                                    </>
+                                  )}
                                   <blockquote>{evidence.quote}</blockquote>
                                 </li>
                               ))}

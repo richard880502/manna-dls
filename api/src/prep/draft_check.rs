@@ -106,10 +106,22 @@ pub(crate) fn fake(context: &Value, invalid: bool) -> Value {
     output
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct DraftBlock {
     pub text: String,
     pub page: Option<i32>,
+    /// Position of this block in the version it was edited from; lets a check of an earlier
+    /// version find its blocks again (`draft_carry`). Absent for new blocks and for versions
+    /// saved before this existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<usize>,
+}
+
+impl DraftBlock {
+    /// Same text and page; where the block came from is history, not content.
+    pub fn same_content(&self, other: &Self) -> bool {
+        self.text == other.text && self.page == other.page
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
@@ -164,10 +176,17 @@ fn render_core(answers: &[CoreAnswer]) -> String {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Evidence {
-    block: String,
-    line: usize,
-    page: Option<i32>,
-    quote: String,
+    pub(crate) block: String,
+    pub(crate) line: usize,
+    pub(crate) page: Option<i32>,
+    pub(crate) quote: String,
+    /// Only set when the check is shown on a later version of the draft (`draft_carry`), never
+    /// stored: the quoted line is no longer at that place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) changed: Option<bool>,
+    /// Only set the same way: the block the evidence was in is gone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) gone: Option<bool>,
 }
 
 /// Where the teacher would make the change for an item: in a block of the draft, or in a new
@@ -182,8 +201,8 @@ pub(crate) enum Place {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct FixAt {
-    block: String,
-    place: Place,
+    pub(crate) block: String,
+    pub(crate) place: Place,
 }
 
 impl FixAt {
@@ -222,10 +241,10 @@ pub(crate) struct Judgement {
     pub id: String,
     pub rating: Rating,
     pub evidence: Vec<Evidence>,
-    gap: String,
+    pub(crate) gap: String,
     /// Checks finished before this was asked for have none.
     #[serde(default)]
-    fix_at: Option<FixAt>,
+    pub(crate) fix_at: Option<FixAt>,
 }
 
 #[derive(Deserialize)]
@@ -373,6 +392,8 @@ fn numbered(blocks: &[DraftBlock]) -> (String, BTreeMap<String, Evidence>) {
                     line,
                     page: block.page,
                     quote: crate::text::clip_chars(quote, 180),
+                    changed: None,
+                    gone: None,
                 },
             );
         }
@@ -628,6 +649,8 @@ mod tests {
                 line: 1,
                 page: None,
                 quote: "老師的原始內容".into(),
+                changed: None,
+                gone: None,
             },
         )]);
         let raw = serde_json::from_value(data.clone()).unwrap();
@@ -684,6 +707,7 @@ mod tests {
             .map(|i| DraftBlock {
                 text: format!("Task {i}"),
                 page: None,
+                from: None,
             })
             .collect();
         let pattern = regex::Regex::new(
@@ -716,6 +740,8 @@ mod tests {
                     line: 1,
                     page: None,
                     quote: format!("line {key}"),
+                    changed: None,
+                    gone: None,
                 };
                 (key.to_string(), evidence)
             })
