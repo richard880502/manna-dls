@@ -87,7 +87,7 @@ it("keeps the SIOP check beside the worksheet and jumps to the block it names", 
   expect(await screen.findByRole("link", { name: "回到初稿檢核" })).toHaveAttribute("href", "/draft-reviews/7");
   expect(screen.getByRole("link", { name: "回 SIOP 檢核" })).toHaveAttribute("href", "/draft-reviews/7");
   expect(api.calls.some((call) => call.method === "GET" && call.url.startsWith(REVIEW))).toBe(true);
-  expect(screen.getByText("還有 2 項部分符合或未見的項目還沒處理")).toBeInTheDocument();
+  expect(await screen.findByText("還有 2 項部分符合或未見的項目還沒處理")).toBeInTheDocument();
 
   // B ↔ b2: the block is lit; C ↔ b3 is not in the worksheet, so it is only named, and says so.
   const user = userEvent.setup();
