@@ -1,5 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, type MutableRefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { ErrorText, Loading } from "../common";
+import { DraftCheckSide } from "../draftReview/DraftCheckSide";
+import { SideTabs, sidePanelProps, type SideView } from "../draftReview/SideTabs";
+import { useBlockSpot } from "../../lib/useBlockSpot";
 import { WorksheetWorkspace, type WorkspaceChat } from "../worksheet/workspace/WorksheetWorkspace";
 import { useFlushOnUnmount, useWorksheet } from "../worksheet/useWorksheet";
 
@@ -32,6 +35,14 @@ export function PrepSheetPane({
   onReady?: () => void;
 }) {
   const ws = useWorksheet(worksheetId);
+  // A worksheet made from 初稿檢核 can show that check in this column instead of the worksheet (the
+  // conversation takes the other half, so there is no room for a third column).
+  const sideIds = useId();
+  const [view, setView] = useState<SideView>("main");
+  const [checkOpened, setCheckOpened] = useState(false);
+  const spot = useBlockSpot();
+  const { highlight: chatLit } = chat;
+  const lit = useMemo(() => new Set([...chatLit, ...spot.lit]), [chatLit, spot.lit]);
   const flush = ws.flush;
   useEffect(() => {
     flushRef.current = flush;
@@ -79,9 +90,30 @@ export function PrepSheetPane({
   if (!ws.state.generated && !ws.state.running) {
     return <p className="quiet-note">這份學習單還沒做好，做好之後就能在這裡編輯。</p>;
   }
-  return (
+  const draftReview = ws.state.draft_review;
+  const workspace = (
     <div className="prep-sheet-wrap is-arriving">
-      <WorksheetWorkspace ws={ws} chat={chat} />
+      <WorksheetWorkspace ws={ws} chat={{ ...chat, highlight: lit }} />
     </div>
+  );
+  if (!draftReview) return workspace;
+  return (
+    <>
+      <SideTabs ids={sideIds} mainLabel="學習單" view={view}
+        onChange={(next) => { setView(next); if (next === "check") setCheckOpened(true); }} />
+      <div className="prep-sheet-slot" hidden={view !== "main"} {...sidePanelProps(sideIds, "main")}>{workspace}</div>
+      {checkOpened && (
+        <div className="prep-check-slot" hidden={view !== "check"} {...sidePanelProps(sideIds, "check")}>
+          <DraftCheckSide
+            source={draftReview}
+            blockIds={ws.state.content.blocks.map((block) => block.id)}
+            onShowBlock={(blockId) => {
+              setView("main");
+              spot.show(blockId, 80);
+            }}
+          />
+        </div>
+      )}
+    </>
   );
 }

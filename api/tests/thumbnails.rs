@@ -326,3 +326,79 @@ async fn a_pdf_preview_is_its_first_page() {
     assert!(dark > 50, "the line of text is drawn ({dark} dark pixels)");
     assert!(exists(&kept(&dir, &sha_of(&app, id).await)));
 }
+
+async fn page(
+    app: &common::TestApp,
+    id: i64,
+    n: i32,
+    token: Option<&str>,
+    if_none_match: Option<&str>,
+) -> RawResponse {
+    let bearer = token.map(|t| format!("Bearer {t}"));
+    let mut headers: Vec<(&str, &str)> = Vec::new();
+    if let Some(b) = &bearer {
+        headers.push(("authorization", b));
+    }
+    if let Some(tag) = if_none_match {
+        headers.push(("if-none-match", tag));
+    }
+    app.send_raw(
+        Method::GET,
+        &format!("/api/materials/{id}/pages/{n}"),
+        &headers,
+        Vec::new(),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_pdf_page_is_a_sandboxed_picture_only_its_owner_reads() {
+    let dir = TempDir::new();
+    let app = test_app!(dir.configure(None, Some(OcrConfig::disabled())));
+    let owner = app.teacher("T-PAGE-1", "general").await;
+    let other = app.teacher("T-PAGE-2", "general").await;
+    let pdf_id = id_of(&own_upload(&app, &owner, "draft.pdf", &pdf("Reading Test")).await);
+    let image_id = id_of(&own_upload(&app, &owner, "photo.png", &png(40, 40)).await);
+
+    // Nobody else, nobody signed out, and nothing that is not a PDF.
+    assert_eq!(
+        page(&app, pdf_id, 1, None, None).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        page(&app, pdf_id, 1, Some(&other), None).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        page(&app, image_id, 1, Some(&owner), None).await.status,
+        StatusCode::NOT_FOUND
+    );
+    // Past the last page, and page 0.
+    assert_eq!(
+        page(&app, pdf_id, 0, Some(&owner), None).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        page(&app, pdf_id, 2, Some(&owner), None).await.status,
+        StatusCode::NOT_FOUND
+    );
+
+    let response = page(&app, pdf_id, 1, Some(&owner), None).await;
+    if !has_poppler() {
+        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
+        return;
+    }
+    let image = jpeg(&response);
+    assert_eq!(image.width(), 1000);
+    // The page is a picture, never a document that could run: sandboxed, no sniffing, not a
+    // download of the PDF itself.
+    assert!(response
+        .header("content-security-policy")
+        .contains("sandbox"));
+    assert_eq!(response.header("x-content-type-options"), "nosniff");
+    assert_eq!(response.header("vary"), "Authorization");
+    assert!(response.header("cache-control").starts_with("private"));
+    let etag = response.header("etag").to_string();
+    let again = page(&app, pdf_id, 1, Some(&owner), Some(&etag)).await;
+    assert_eq!(again.status, StatusCode::NOT_MODIFIED);
+}

@@ -1558,3 +1558,9 @@
   }
 }
 
+
+/* 學習單｜SIOP 檢核 beside the conversation (a worksheet made from 初稿檢核). */
+.prep-sheet-slot[hidden],
+.prep-check-slot[hidden] {
+  display: none;
+}

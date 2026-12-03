@@ -1,14 +1,17 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { MaterialTextDialog, ParagraphPickerDialog } from "../components/material/LongMaterial";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, errorMessage } from "../api/client";
 import { ErrorText, Loading } from "../components/common";
+import { DraftCheckSide } from "../components/draftReview/DraftCheckSide";
+import { SideTabs, sidePanelProps, type SideView } from "../components/draftReview/SideTabs";
 import { MemorySuggestions } from "../components/memory/MemorySuggestions";
 import { WorksheetMaterialPane, type MaterialPaneSlot } from "../components/worksheet/MaterialPane";
 import { OptionsView } from "../components/worksheet/OptionsView";
 import { SaveStatus } from "../components/worksheet/workspace/SaveStatus";
 import { WorksheetWorkspace } from "../components/worksheet/workspace/WorksheetWorkspace";
 import { useFlushOnUnmount, useWorksheet } from "../components/worksheet/useWorksheet";
+import { useBlockSpot } from "../lib/useBlockSpot";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useWorksheetActivity } from "../lib/useWorksheetActivity";
 
@@ -39,6 +42,15 @@ function WorksheetPageBody({ id, materialPane }: { id: number; materialPane: Mat
   const [view, setView] = useState<"options" | "result" | null>(null);
   /** 修改課文 / 只選要用的段落, opened from the material column or from a message about the material. */
   const [fix, setFix] = useState<"edit" | "pick" | null>(null);
+  /**
+   * A worksheet made from 初稿檢核 shows that check beside it (left column: 課文｜SIOP 檢核). It
+   * opens on the check: that is what the teacher came to work through. Once opened it stays
+   * mounted, so its place and what she typed stay when she looks at the text and comes back.
+   */
+  const sideIds = useId();
+  const [side, setSide] = useState<SideView>("check");
+  const [checkOpened, setCheckOpened] = useState(true);
+  const spot = useBlockSpot();
 
   // Whatever is still pending is saved when the page is left.
   useFlushOnUnmount(ws.flush);
@@ -61,6 +73,13 @@ function WorksheetPageBody({ id, materialPane }: { id: number; materialPane: Mat
   const shown = view ?? (state.generated ? "result" : "options");
   /** The library entry the material came from: its text can be edited and paragraphs chosen. */
   const libraryId = state.material.source.material_id ?? null;
+  const draftReview = state.draft_review;
+  const material = materialPane({
+    material: state.material,
+    onReplace: ws.saveMaterial,
+    locked: state.running || ws.busy,
+    ...(libraryId ? { onEditText: () => setFix("edit"), onPickParagraphs: () => setFix("pick") } : {}),
+  });
 
   return (
     <>
@@ -104,12 +123,27 @@ function WorksheetPageBody({ id, materialPane }: { id: number; materialPane: Mat
 
       <div className="ws-split">
         <div className="ws-pane-material">
-          {materialPane({
-            material: state.material,
-            onReplace: ws.saveMaterial,
-            locked: state.running || ws.busy,
-            ...(libraryId ? { onEditText: () => setFix("edit"), onPickParagraphs: () => setFix("pick") } : {}),
-          })}
+          {draftReview ? (
+            <>
+              <SideTabs ids={sideIds} mainLabel="課文" view={side} onChange={(next) => { setSide(next); if (next === "check") setCheckOpened(true); }} />
+              <div className="ws-material-slot" hidden={side !== "main"} {...sidePanelProps(sideIds, "main")}>
+                {material}
+              </div>
+              {checkOpened && (
+                <div className="ws-check-slot" hidden={side !== "check"} {...sidePanelProps(sideIds, "check")}>
+                  <DraftCheckSide
+                    source={draftReview}
+                    blockIds={state.content.blocks.map((block) => block.id)}
+                    onShowBlock={(blockId) => {
+                      const hidden = shown === "options";
+                      if (hidden) setView("result");
+                      spot.show(blockId, hidden ? 120 : 0);
+                    }}
+                  />
+                </div>
+              )}
+            </>
+          ) : material}
         </div>
         <div className="ws-main">
           {shown === "options" ? (
@@ -120,7 +154,7 @@ function WorksheetPageBody({ id, materialPane }: { id: number; materialPane: Mat
               {...(libraryId ? { onEditText: () => setFix("edit"), onPickParagraphs: () => setFix("pick") } : {})}
             />
           ) : (
-            <WorksheetWorkspace ws={ws} onAdjust={() => setView("options")} />
+            <WorksheetWorkspace ws={ws} onAdjust={() => setView("options")} highlight={spot.lit} />
           )}
         </div>
       </div>

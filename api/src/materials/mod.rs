@@ -19,6 +19,7 @@ pub mod docx;
 pub mod exam;
 pub mod extract;
 pub mod ocr;
+pub mod pages;
 pub mod store;
 pub mod thumbnail;
 

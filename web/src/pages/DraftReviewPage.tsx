@@ -8,6 +8,7 @@ import {
 } from "../api/types";
 import type { MaterialDetail,Unit } from "../api/types";
 import { Dialog } from "../components/Dialog";
+import { CheckResults,blockLetter } from "../components/draftReview/CheckResults";
 import { OncePerPage } from "../components/OncePerPage";
 import { usePopover } from "../components/Popover";
 import { ErrorText,Loading } from "../components/common";
@@ -16,7 +17,7 @@ import {
   ARTICLE_WAYS,AttachDialog,AttachMenu,MaterialChip,PrivacyReminder,choiceTitle,type AttachWay,
 } from "../components/material/AttachDialog";
 import { materialFields,type MaterialChoice } from "../components/material/MaterialChooser";
-import { MaterialContent } from "../components/material/MaterialViewer";
+import { OriginalFile } from "../components/draftReview/OriginalFile";
 import { OcrFollow } from "../components/material/Ocr";
 import { DRAFT_REVIEW_TITLE } from "../lib/draftReview";
 import { RATING_LABEL } from "../lib/prep";
@@ -190,6 +191,11 @@ function OpenForm() {
               <li className="row" key={entry.id}>
                 <Link to={`/draft-reviews/${entry.id}`}>{entry.title}</Link>
                 <span className="meta">{shortDateTime(entry.created_at)}</span>
+                {entry.worksheet_id !== null && (
+                  <span className="meta draft-review-converted">
+                    已轉入學習單　<Link className="text-link" to={`/worksheets/${entry.worksheet_id}`}>開啟學習單</Link>
+                  </span>
+                )}
               </li>
             ))}
           </ul>
@@ -211,13 +217,6 @@ export function DraftReviewOpenPage() {
   useDocumentTitle(DRAFT_REVIEW_TITLE);
   return <OncePerPage><OpenForm /></OncePerPage>;
 }
-
-const DECISIONS = {
-  revise: "我會修改",
-  keep: "保留原設計",
-  not_applicable: "不適用",
-} satisfies Record<DraftDecision["choice"], string>;
-
 
 const MAX_BLOCKS = 60;
 
@@ -254,13 +253,6 @@ function storedEdit(reviewId: number, version: number): Omit<LocalEdit, "key">[]
   return blocks;
 }
 
-/** Where the check suggests the change, apart from the evidence it saw. A position only. */
-function fixLabel(fix: DraftFixAt): string {
-  return fix.place === "in"
-    ? `建議改在區塊 ${fix.block}`
-    : `建議在區塊 ${fix.block} ${fix.place === "before" ? "前" : "後"}新增一塊`;
-}
-
 /**
  * The items still open, placed on the draft: by the block to change, and by the gap to add a
  * block in (0 is before the first block, `blockCount` after the last).
@@ -281,67 +273,6 @@ function placeFixes(blockCount: number, items: DraftCheckItem[]) {
     }
   }
   return { inBlock, inserts };
-}
-
-function ItemDecisions({ item, previous, label, onSave }: {
-  item: string;
-  previous?: DraftDecision;
-  label: string;
-  onSave: (decision: DraftDecision) => Promise<void>;
-}) {
-  const id = useId();
-  const [keepOpen, setKeepOpen] = useState(false);
-  const [reason, setReason] = useState(previous?.reason ?? "");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  async function save(choice: DraftDecision["choice"]) {
-    setBusy(true);
-    setError("");
-    try {
-      await onSave({ item_id: item, choice, reason: choice === "keep" ? reason.trim() : "" });
-      setKeepOpen(false);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <div className="draft-review-decisions" role="group" aria-label={`處理 ${label}`}>
-      <div className="button-row">
-        {(Object.keys(DECISIONS) as DraftDecision["choice"][]).map((choice) => (
-          <button key={choice} type="button" className="chip is-small" aria-pressed={previous?.choice === choice}
-            disabled={busy} onClick={() => {
-              if (choice === "keep") {
-                setReason(previous?.reason ?? "");
-                setKeepOpen(true);
-              } else {
-                void save(choice);
-              }
-            }}>{DECISIONS[choice]}</button>
-        ))}
-      </div>
-      {previous && <p className="meta" role="status">已記錄：{DECISIONS[previous.choice]}{previous.reason && `（${previous.reason}）`}</p>}
-      {keepOpen && (
-        <form className="draft-review-field" onSubmit={(event) => { event.preventDefault(); void save("keep"); }}>
-          <label htmlFor={id} className="field-label">保留理由（一句話）</label>
-          <input id={id} value={reason} maxLength={240} disabled={busy}
-            onChange={(event) => setReason(event.target.value)} />
-          <div className="button-row">
-            <button className="primary-button" disabled={busy || !reason.trim()}>儲存理由</button>
-            <button type="button" className="text-link is-plain" disabled={busy} onClick={() => setKeepOpen(false)}>取消</button>
-          </div>
-        </form>
-      )}
-      <ErrorText message={error} />
-    </div>
-  );
-}
-
-function blockLetter(index: number): string {
-  const letter = String.fromCharCode(65 + index % 26);
-  return index < 26 ? letter : `${letter}${Math.floor(index / 26) + 1}`;
 }
 
 type LocalEdit = DraftBlockEdit & { key: number; page: number | null };
@@ -772,70 +703,19 @@ function Review({ reviewId }: { reviewId: number }) {
               {displayedCheck.core_used &&
                 <p className="field-hint">已用單元 CoRe 對照項目 1–2、23–24、30。</p>}
               {edit && <p className="field-hint">下列依據來自已儲存的第 {version} 版。</p>}
-              <ul className="draft-review-results" key={displayedCheck.id}>
-                {current.items.map((item) => {
-                  const judgment = displayedCheck.items.find((result) => result.id === item.id);
-                  const previous = current.decisions.find((decision) => decision.item_id === item.id);
-                  return (
-                    <li key={item.id} className={spot === item.id ? "is-spot" : undefined}>
-                      <div className="head-row">
-                        <h3 tabIndex={-1} ref={(node) => {
-                          if (node) itemHeads.current.set(item.id, node);
-                          else itemHeads.current.delete(item.id);
-                        }}>{item.id}　{item.name}</h3>
-                        <span className={`siop-rating ${judgment ? `is-${judgment.rating}` : "is-none"}`}>
-                          {judgment ? RATING_LABEL[judgment.rating] : "AI 不評"}
-                        </span>
-                      </div>
-                      {item.scope === "classroom" ? <p className="field-hint">{item.note}</p> : judgment && (
-                        <>
-                          <p className="field-hint">{item.question}</p>
-                          {item.scope === "partial" && <p className="meta">{item.note}</p>}
-                          {judgment.evidence.length ? (
-                            <ul className="draft-review-evidence">
-                              {judgment.evidence.map((evidence, index) => (
-                                <li key={`${index}:${evidence.block}:${evidence.line}`}>
-                                  {evidence.gone ? (
-                                    <span className="meta">原本的區塊已經移除</span>
-                                  ) : (
-                                    <>
-                                      <button type="button" className="text-link is-plain" disabled={!!edit}
-                                        onClick={() => pointTo(evidence)}>
-                                        區塊 {evidence.block} · 第 {evidence.line} 行{evidence.page !== null && `（原檔第 ${evidence.page} 頁）`}
-                                      </button>
-                                      {evidence.changed && <span className="meta">這一行已經改過</span>}
-                                    </>
-                                  )}
-                                  <blockquote>{evidence.quote}</blockquote>
-                                </li>
-                              ))}
-                            </ul>
-                          ) : <p>初稿全文未見這項的書面依據。</p>}
-                          {judgment.gap && <p>書面依據仍缺少「{judgment.gap}」。</p>}
-                          {judgment.fix_at && (
-                            <p>
-                              <button type="button" className="text-link is-plain" disabled={!!edit}
-                                onClick={() => judgment.fix_at && showFix(judgment.fix_at)}>
-                                {fixLabel(judgment.fix_at)}
-                              </button>
-                            </p>
-                          )}
-                          {judgment.rating !== "met" && canDecide ? (
-                            <ItemDecisions item={item.id} previous={previous} label={item.name} onSave={decide} />
-                          ) : previous && <p className="meta">已記錄：{DECISIONS[previous.choice]}{previous.reason && `（${previous.reason}）`}</p>}
-                        </>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
+              <CheckResults detail={current} check={displayedCheck} canDecide={canDecide} disabled={!!edit} spot={spot}
+                headRef={(itemId, node) => {
+                  if (node) itemHeads.current.set(itemId, node);
+                  else itemHeads.current.delete(itemId);
+                }}
+                onDecide={decide} onEvidence={pointTo} onFix={showFix} />
             </>
           )}
         </section>
       </div>
       {showOriginal && current.source_material_id !== null && (
-        <Dialog title="上傳的初稿原檔" returnFocus={() => originalButton.current} onClose={() => setShowOriginal(false)}>
-          <MaterialContent materialId={current.source_material_id} annotate={false} />
+        <Dialog title="上傳的初稿原檔" size="large" returnFocus={() => originalButton.current} onClose={() => setShowOriginal(false)}>
+          <OriginalFile materialId={current.source_material_id} />
         </Dialog>
       )}
       {showConvert && (

@@ -720,6 +720,8 @@ export const api = {
   /** 給 img／audio／video 用的短時效連結（指向本站 API，不是儲存空間） */
   materialFileLink: (id: number) => post<MaterialFileLink>(`/materials/${id}/file-link`),
   /** 知識庫的預覽圖：上傳的 PDF 第 1 頁或圖片，480 px 寬的 JPEG；其他教材 404 */
+  /** One page of an uploaded PDF as a picture (JPEG), for looking at the original file. */
+  materialPage: (id: number, page: number) => downloadBlob(`/materials/${id}/pages/${page}`, "page.jpg"),
   materialThumbnail: (id: number) => downloadBlob(`/materials/${id}/thumbnail`, "thumbnail.jpg"),
   /** 我的作品卡片的預覽圖：學生版第 1 頁，480 px 寬的 JPEG；還在產生（409）或做不出圖時錯誤 */
   worksheetThumbnail: (id: number) => downloadBlob(`/worksheets/${id}/thumbnail`, "thumbnail.jpg"),
