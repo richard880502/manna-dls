@@ -46,6 +46,10 @@ export interface DraftEvidence {
   line: number;
   page: number | null;
   quote: string;
+  /** Only on a check shown on a later version: the quoted line is no longer at that place. */
+  changed?: boolean;
+  /** Only on a check shown on a later version: the block it was in has been removed. */
+  gone?: boolean;
 }
 
 /**
@@ -91,7 +95,8 @@ export interface DraftReview {
   versions: DraftVersion[];
   blocks: DraftBlock[];
   checks: DraftCheckSummary[];
-  check: null | Pick<DraftCheckSummary, "id" | "status"> & {
+  /** `check.version_no` is the version the check read; later than that, the positions are mapped onto `version_no`. */
+  check: null | Pick<DraftCheckSummary, "id" | "status" | "version_no"> & {
     error: string | null;
     core_used: boolean;
     items: DraftCheckItem[];
