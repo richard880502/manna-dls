@@ -7,7 +7,7 @@ import {
 const labelOf: Record<string, string> = {
   prep: "備課對話", lesson: "課例", direct: "獨立學習單", draft_review: "初稿檢核",
   home: "首頁備課對話", create: "建立學習單",
-  community_remix: "社群改編", unknown: "未記錄",
+  community_remix: "社群改編", community_compose: "社群合成", unknown: "未記錄",
   operation: "老師操作", version: "學習單版本", model: "AI 呼叫", decision: "採用紀錄",
   request: "老師的要求", block_request: "改這一區", siop: "SIOP 檢核", draft_version: "初稿版本",
   draft_check: "初稿檢核", draft_decision: "初稿處理",

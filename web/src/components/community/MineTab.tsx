@@ -3,14 +3,17 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { api, errorMessage } from "../../api/client";
 import type { CommunityMine, CommunityShareState } from "../../api/types";
+import { useApp } from "../../context/AppContext";
 import { ErrorText, Loading } from "../common";
 import { Counts } from "./Counts";
 import { Cover } from "./Cover";
 import { ANONYMOUS_NAME, SHARE_NAME_LABEL, outputLabel } from "./labels";
+import { MyResources } from "./MyResources";
 import { ShareDialog } from "./ShareDialog";
 
 /** 我的分享: every worksheet of the teacher's with a plain 不公開／已分享 switch. */
 export function MineTab() {
+  const { communityResourcesEnabled } = useApp();
   const [items, setItems] = useState<CommunityMine[] | null>(null);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +58,17 @@ export function MineTab() {
     setItems((list) =>
       (list ?? []).map((i) =>
         i.id === state.id
-          ? { ...i, shared: state.shared, shared_at: state.shared_at, name: state.name, allow_remix: state.allow_remix }
+          ? {
+              ...i,
+              shared: state.shared,
+              shared_at: state.shared_at,
+              name: state.name,
+              allow_remix: state.allow_remix,
+              hidden: state.hidden,
+              note: state.note,
+              links: state.links,
+              images: state.images,
+            }
           : i,
       ),
     );
@@ -102,6 +115,7 @@ export function MineTab() {
                   <p className="com-row-meta">
                     {kind && <span className="soft-tag">{kind}</span>} 修改於 {date(item.updated_at)}
                   </p>
+                  {item.hidden && <p className="com-row-meta com-hidden">主持人已將這則分享隱藏</p>}
                   {item.shared && (
                     <>
                       <p className="com-row-meta">
@@ -143,6 +157,7 @@ export function MineTab() {
           </button>
         </p>
       )}
+      {communityResourcesEnabled && <MyResources />}
       {dialog && (
         <ShareDialog
           item={dialog}

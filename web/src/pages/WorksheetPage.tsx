@@ -108,6 +108,14 @@ function WorksheetPageBody({ id, materialPane }: { id: number; materialPane: Mat
               改編自「{state.remixed_from.title.trim() || "未命名的學習單"}」（{state.remixed_from.owner_name}）
             </p>
           )}
+          {state.composed_from.length > 0 && (
+            <p className="quiet-note ws-remix-line">
+              改編自
+              {state.composed_from
+                .map((from) => `「${from.title.trim() || "未命名的學習單"}」（${from.owner_name}）`)
+                .join("、")}
+            </p>
+          )}
           {state.template && (
             <p className="quiet-note ws-template-line">
               依版型：<Link to={`/templates/${state.template.id}`}>{state.template.title.trim() || "未命名的版型"}</Link>{" "}

@@ -723,6 +723,7 @@ describe("照我的學習單做 on the home quick box", () => {
       allow_remix: false,
       output: "worksheet",
       levels: ["standard"],
+      has_note: false,
       cover: null,
       saved_at: "2026-11-21T08:00:00Z",
     };

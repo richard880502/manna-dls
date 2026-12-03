@@ -5,7 +5,9 @@ import { LEVEL_LABEL } from "../../lib/worksheet";
 import { Dialog } from "../Dialog";
 import { ErrorText, Loading } from "../common";
 import { SheetPreview } from "../prep/SheetPreview";
+import { BlockPicker } from "./BlockPicker";
 import { Counts } from "./Counts";
+import { PostExtras } from "./PostText";
 import { outputLabel } from "./labels";
 
 
@@ -67,6 +69,7 @@ export function PreviewOverlay({
             {kind && <span className="soft-tag">{kind}</span>}
           </p>
           <Counts saves={card.saves} remixes={card.remixes} />
+          {preview && <PostExtras note={preview.note} links={preview.links} images={preview.images} label="作者的說明" />}
           {levels.length > 1 && (
             <div className="com-levels" role="group" aria-label="版本">
               {levels.map((l) => (
@@ -82,6 +85,7 @@ export function PreviewOverlay({
               ))}
             </div>
           )}
+          {preview && <BlockPicker card={card} preview={preview} />}
           {card.is_mine ? (
             <p className="field-hint">這是你分享的學習單，其他老師看到的就是這個樣子。</p>
           ) : (

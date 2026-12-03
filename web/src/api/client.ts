@@ -36,7 +36,16 @@ import type {
   CommunityPage,
   CommunityPreview,
   CommunityQuery,
+  CommunityAvailability,
+  CommunityComposeRequest,
   CommunityShareRequest,
+  AdminCommunityPostPage,
+  PostImage,
+  ResourceDetail,
+  ResourceMinePage,
+  ResourcePage,
+  ResourceQuery,
+  ResourceRequest,
   CommunityShareState,
   CommunitySettings,
   ClassDetail,
@@ -399,7 +408,13 @@ export const api = {
   memorySuggestionShown: (id: number) => post<OkResponse>(`/me/memories/candidates/${id}/shown`, {}),
   removeMemory: (id: number) => del<OkResponse>(`/me/memories/${id}`),
   communitySettings: () => get<CommunitySettings>("/admin/community-settings"),
-  saveCommunitySettings: (enabled: boolean) => put<CommunitySettings>("/admin/community-settings", { enabled }),
+  saveCommunitySettings: (change: { enabled?: boolean; resources_enabled?: boolean }) =>
+    put<CommunitySettings>("/admin/community-settings", change),
+  /** 主持人的社群貼文清單，新到舊；`hidden` 不給＝全部（分頁：`limit` 最多 60）。 */
+  communityPosts: (q: { hidden?: boolean; limit?: number; offset?: number } = {}) =>
+    get<AdminCommunityPostPage>("/admin/community/posts", q),
+  hideCommunityPost: (postId: number, hidden: boolean) =>
+    put<{ id: number; hidden: boolean }>(`/admin/community/posts/${postId}/hidden`, { hidden }),
   community: {
     explore: (q: CommunityQuery = {}) => get<CommunityPage>("/community/worksheets", q),
     saved: (q: CommunityQuery = {}) => get<CommunityPage>("/community/saves", q),
@@ -409,11 +424,33 @@ export const api = {
     unsave: (id: number) => del<{ id: number; saved: boolean }>(`/community/worksheets/${id}/save`),
     remix: (id: number) => post<{ worksheet_id: number }>(`/community/worksheets/${id}/remix`),
     useAsTemplate: (id: number) => post<WsTemplateDetail>(`/community/worksheets/${id}/template`),
+    compose: (body: CommunityComposeRequest) => post<{ worksheet_id: number }>("/community/compose", body),
+    composeAvailability: (worksheetIds: number[]) =>
+      post<CommunityAvailability>("/community/compose/availability", { worksheet_ids: worksheetIds }),
     share: (worksheetId: number, body: CommunityShareRequest) =>
       put<CommunityShareState>(`/worksheets/${worksheetId}/share`, body),
     /** 預覽裡的一張圖（JPEG；帶老師的權杖） */
     picture: (id: number, imageId: number) =>
       downloadBlob(`/community/worksheets/${id}/images/${imageId}`, "picture.jpg"),
+    /** 貼文的一張圖（任何一種貼文；帶老師的權杖） */
+    postImage: (imageId: number) => downloadBlob(`/community/post-images/${imageId}`, "picture.jpg"),
+    deletePostImage: (imageId: number) => del<{ id: number; deleted: boolean }>(`/community/post-images/${imageId}`),
+    /** 分享學習單時附上的圖片；貼文還沒有時由伺服器先建一則「不公開」的 */
+    addShareImage: (worksheetId: number, file: File) =>
+      request<PostImage>("POST", `/worksheets/${worksheetId}/share/images`, { form: formOf({}, file) }),
+    resources: {
+      explore: (q: ResourceQuery = {}) => get<ResourcePage>("/community/resources", q),
+      saved: (q: ResourceQuery = {}) => get<ResourcePage>("/community/resources/saves", q),
+      mine: (q: { limit?: number; offset?: number } = {}) => get<ResourceMinePage>("/community/resources/mine", q),
+      get: (id: number) => get<ResourceDetail>(`/community/resources/${id}`),
+      create: (body: ResourceRequest) => post<ResourceDetail>("/community/resources", body),
+      update: (id: number, body: ResourceRequest) => put<ResourceDetail>(`/community/resources/${id}`, body),
+      remove: (id: number) => del<{ id: number; deleted: boolean }>(`/community/resources/${id}`),
+      save: (id: number) => post<{ id: number; saved: boolean }>(`/community/resources/${id}/save`),
+      unsave: (id: number) => del<{ id: number; saved: boolean }>(`/community/resources/${id}/save`),
+      addImage: (id: number, file: File) =>
+        request<PostImage>("POST", `/community/resources/${id}/images`, { form: formOf({}, file) }),
+    },
   },
   memorySettings: () => get<MemorySettings>("/admin/memory-settings"),
   saveMemorySettings: (enabled: boolean) => put<MemorySettings>("/admin/memory-settings", { enabled }),

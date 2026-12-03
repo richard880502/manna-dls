@@ -70,10 +70,41 @@ pub async fn serve_image(
     sha: &str,
     headers: &HeaderMap,
 ) -> AppResult<Response> {
+    image_response(
+        state,
+        key,
+        sha,
+        headers,
+        format!("private, max-age={IMAGE_MAX_AGE_SECS}"),
+    )
+    .await
+}
+
+/// A picture of a community post: like [`serve_image`], but the browser asks again every time
+/// (`no-cache`), because a post picture stops being readable as soon as its post is withdrawn or
+/// hidden by the PI, or the owner removes it, and a cached copy must not outlive that. The ETag
+/// keeps the question cheap (304, no bytes). The caller checks who may read it BEFORE this runs,
+/// so a 304 only ever goes to someone who may still see the picture.
+pub async fn serve_post_image(
+    state: &AppState,
+    key: &str,
+    sha: &str,
+    headers: &HeaderMap,
+) -> AppResult<Response> {
+    image_response(state, key, sha, headers, "private, no-cache".to_string()).await
+}
+
+async fn image_response(
+    state: &AppState,
+    key: &str,
+    sha: &str,
+    headers: &HeaderMap,
+    cache_control: String,
+) -> AppResult<Response> {
     private_bytes(
         headers,
         images::MIME,
-        format!("private, max-age={IMAGE_MAX_AGE_SECS}"),
+        cache_control,
         &format!("\"{sha}\""),
         images::bytes_of(state, key),
     )

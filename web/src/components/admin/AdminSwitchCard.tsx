@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api, errorMessage } from "../../api/client";
 import { useApp } from "../../context/AppContext";
 import { useAction } from "../../lib/useAction";
@@ -17,10 +17,12 @@ interface SwitchProps {
   offLine: string;
   description: string;
   showLoading?: boolean;
+  /** More of the same card (a second switch). */
+  children?: ReactNode;
 }
 
 function AdminSwitchCard({
-  title, headingId, load, save, configKey, label, onTag, offTag, onLine, offLine, description, showLoading,
+  title, headingId, load, save, configKey, label, onTag, offTag, onLine, offLine, description, showLoading, children,
 }: SwitchProps) {
   const { patchConfig } = useApp();
   const [enabled, setEnabled] = useState<boolean | null>(null);
@@ -62,6 +64,7 @@ function AdminSwitchCard({
         </label>
       )}
       {!community && <p className="field-hint">{description}</p>}
+      {children}
       {message && <Notice tone="success">{message}</Notice>}
       <ErrorText message={error ?? loadError} />
     </section>
@@ -71,7 +74,7 @@ function AdminSwitchCard({
 const loadRoutes = async () => (await api.admin.getSettings()).route_choice_enabled;
 const saveRoutes = async (value: boolean) => (await api.admin.updateSettings({ route_choice_enabled: value })).route_choice_enabled;
 const loadCommunity = async () => (await api.communitySettings()).enabled;
-const saveCommunity = async (value: boolean) => (await api.saveCommunitySettings(value)).enabled;
+const saveCommunity = async (value: boolean) => (await api.saveCommunitySettings({ enabled: value })).enabled;
 
 export function PlatformSettings() {
   return (
@@ -92,6 +95,49 @@ export function PlatformSettings() {
   );
 }
 
+/**
+ * The second switch of the 社群 card: 說明文字、連結、圖片 and resources that are not worksheets.
+ * It only shows when the server reports it (an older server has no such setting).
+ */
+function ResourcesSwitch() {
+  const { patchConfig } = useApp();
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
+
+  useEffect(() => {
+    let current = true;
+    api.communitySettings().then((value) => {
+      if (current && value.resources_enabled !== undefined) setEnabled(value.resources_enabled);
+    }).catch(() => undefined);
+    return () => { current = false; };
+  }, []);
+
+  async function toggle(next: boolean) {
+    const result = await run(() => api.saveCommunitySettings({ resources_enabled: next }), { onStart: () => setMessage(null) });
+    if (!result.ok) return;
+    const value = result.value.resources_enabled === true;
+    setEnabled(value);
+    patchConfig({ community_resources_enabled: value });
+    setMessage(value ? "已開放說明文字與資源分享。" : "已關閉說明文字與資源分享：老師不能再寫說明、附連結與圖片，也看不到資源分享；已經寫的內容不會刪除。");
+  }
+
+  if (enabled === null) return null;
+  return (
+    <div className="admin-subswitch">
+      <label className="check-row">
+        <input type="checkbox" checked={enabled} disabled={busy} onChange={(e) => void toggle(e.target.checked)} />
+        說明文字與資源分享
+      </label>
+      <p className="field-hint">
+        平常是開啟的：老師分享時可以寫說明、附連結與圖片，也可以分享學習單以外的資源（影片、文章、圖片）。這些都是老師自己寫的文字，所有老師都看得到，你可以在下方「社群貼文」隱藏不適合的內容。關閉後老師就不能再寫說明、附連結與圖片，也看不到資源分享；已經寫的內容不會刪除，再開啟就會回來。
+      </p>
+      {message && <Notice tone="success">{message}</Notice>}
+      <ErrorText message={error} />
+    </div>
+  );
+}
+
 export function CommunitySettings() {
   return (
     <AdminSwitchCard
@@ -106,6 +152,8 @@ export function CommunitySettings() {
       onLine="已開放社群：老師的側邊欄會出現「社群」，可以自己決定要不要分享學習單。"
       offLine="已關閉社群：側邊欄的「社群」和所有分享都看不到了。老師分享的設定會保留，再開啟就會回來。"
       description="預設關閉。開啟後老師可以自己選擇分享學習單，其他老師可以瀏覽、收藏，或拿來改成自己的副本。分享的人只顯示老師自己選的研究代號或「一位老師」；每次分享、取消、瀏覽、收藏和改編都會記錄（只記編號，不記內容）。"
-    />
+    >
+      <ResourcesSwitch />
+    </AdminSwitchCard>
   );
 }

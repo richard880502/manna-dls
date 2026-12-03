@@ -67,6 +67,7 @@ export function Card({
       <p className="com-by">
         <span className="com-owner">{card.is_mine ? `${card.owner_name}（你）` : card.owner_name}</span>
         {kind && <span className="sr-only">，{kind}</span>}
+        {card.has_note && <span className="soft-tag">有說明</span>}
       </p>
       <Counts saves={card.saves} remixes={card.remixes} />
     </li>

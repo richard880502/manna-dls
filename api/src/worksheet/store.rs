@@ -277,6 +277,8 @@ pub enum Entry {
     DraftReview,
     /// Copied from a worksheet shared in 社群.
     CommunityRemix,
+    /// Made of blocks of several worksheets shared in 社群 (挑大題合成).
+    CommunityCompose,
 }
 
 impl Entry {
@@ -287,6 +289,7 @@ impl Entry {
             Entry::Direct => "direct",
             Entry::DraftReview => "draft_review",
             Entry::CommunityRemix => "community_remix",
+            Entry::CommunityCompose => "community_compose",
         }
     }
 
@@ -988,6 +991,7 @@ mod tests {
         assert_eq!(Entry::of_created(None, None), Entry::Direct);
         assert_eq!(Entry::CommunityRemix.as_str(), "community_remix");
         assert_eq!(Entry::DraftReview.as_str(), "draft_review");
+        assert_eq!(Entry::CommunityCompose.as_str(), "community_compose");
     }
 
     #[test]

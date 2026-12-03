@@ -8,7 +8,7 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
-use common::db::count;
+use common::db::{count, while_withdrawing};
 use common::fixtures::{UMBRELLA_1, UMBRELLA_2, UMBRELLA_4};
 
 const P: [&str; 3] = [UMBRELLA_1, UMBRELLA_2, UMBRELLA_4];
@@ -20,6 +20,41 @@ const PRIVATE_LESSON: &str = "SECRET-LESSON-TITLE-HERON";
 const PRIVATE_UNIT: &str = "SECRET-UNIT-TITLE-FALCON";
 const PRIVATE_CLASS: &str = "SECRET-CLASS-NAME-BADGER";
 const PRIVATE_SEED_TASK: &str = "SECRET-SEED-TASK-LYNX";
+/// The author's 教師備註 on a block, and the note her own generation left on one.
+const PRIVATE_TEACHER_NOTE: &str = "SECRET-TEACHER-NOTE-MARTEN";
+const PRIVATE_BLOCK_MESSAGE: &str = "SECRET-BLOCK-MESSAGE-PLOVER";
+
+/// Writes a 教師備註 and a block message on the first block of the owner's worksheet.
+async fn write_author_notes(app: &common::TestApp, t: &str, id: i64) {
+    let (s, v) = app.get(&format!("/api/worksheets/{id}"), Some(t)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let mut content = v["content"].clone();
+    content["blocks"][0]["teacher_notes"] = json!(PRIVATE_TEACHER_NOTE);
+    content["blocks"][0]["message"] = json!(PRIVATE_BLOCK_MESSAGE);
+    let (s, v) = app
+        .put(
+            &format!("/api/worksheets/{id}"),
+            Some(t),
+            json!({"content": content}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (_, v) = app.get(&format!("/api/worksheets/{id}"), Some(t)).await;
+    assert_eq!(
+        v["content"]["blocks"][0]["teacher_notes"],
+        PRIVATE_TEACHER_NOTE
+    );
+    assert_eq!(v["content"]["blocks"][0]["message"], PRIVATE_BLOCK_MESSAGE);
+}
+
+/// `content` without what a copy never takes from the author's blocks.
+fn without_author_notes(mut content: Value) -> Value {
+    for b in content["blocks"].as_array_mut().unwrap() {
+        b["teacher_notes"] = json!("");
+        b["message"] = Value::Null;
+    }
+    content
+}
 
 /// The owner's worksheet, full of private links, generated.
 async fn private_worksheet(app: &common::TestApp, t: &str) -> i64 {
@@ -231,7 +266,7 @@ async fn with_the_switch_off_every_endpoint_refuses_and_nothing_is_written() {
     assert_eq!(
         count(
             &app,
-            "SELECT COUNT(*) FROM worksheets WHERE shared_at IS NOT NULL"
+            "SELECT COUNT(*) FROM community_posts WHERE shared_at IS NOT NULL"
         )
         .await,
         0
@@ -270,7 +305,7 @@ async fn with_the_switch_off_every_endpoint_refuses_and_nothing_is_written() {
         )
         .await;
     assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(count(&app, "SELECT COUNT(*) FROM worksheet_saves").await, 0);
+    assert_eq!(count(&app, "SELECT COUNT(*) FROM community_saves").await, 0);
     assert_eq!(
         count(
             &app,
@@ -347,7 +382,7 @@ async fn only_the_owner_shares_and_a_new_worksheet_is_private() {
     assert_eq!(
         count(
             &app,
-            "SELECT COUNT(*) FROM worksheets WHERE shared_at IS NOT NULL"
+            "SELECT COUNT(*) FROM community_posts WHERE shared_at IS NOT NULL"
         )
         .await,
         0
@@ -925,6 +960,7 @@ async fn the_remix_is_a_private_copy_with_none_of_the_owners_links() {
     let owner = app.teacher("T-REMIX-OWNER", "general").await;
     let me = app.teacher("T-REMIXER", "general").await;
     let ws = private_worksheet(&app, &owner).await;
+    write_author_notes(&app, &owner, ws).await;
 
     // Not shared: nothing to remix. Shared without remix: refused.
     let (s, _) = app
@@ -984,18 +1020,24 @@ async fn the_remix_is_a_private_copy_with_none_of_the_owners_links() {
     assert_eq!(s, StatusCode::NOT_FOUND);
     assert_eq!(state["generated"], true);
     assert!(!state["content"]["blocks"].as_array().unwrap().is_empty());
-    assert_eq!(
-        state["content"],
-        app.get(&format!("/api/worksheets/{ws}"), Some(&owner))
-            .await
-            .1["content"]
+    // The document as printed, answer keys included, but not the author's notes on it.
+    let original = app
+        .get(&format!("/api/worksheets/{ws}"), Some(&owner))
+        .await
+        .1["content"]
+        .clone();
+    assert_eq!(state["content"], without_author_notes(original.clone()));
+    assert!(original.to_string().contains("\"answer\""));
+    assert!(state["content"].to_string().contains("\"answer\""));
+    assert_no_private_text(
+        &state,
+        &["T-REMIX-OWNER", PRIVATE_TEACHER_NOTE, PRIVATE_BLOCK_MESSAGE],
     );
     // 「改編自」: the title and how the owner chose to be shown, nothing more.
     assert_eq!(state["remixed_from"]["id"], ws);
     assert_eq!(state["remixed_from"]["owner_name"], "一位老師");
     assert!(!state["remixed_from"].to_string().contains("T-REMIX-OWNER"));
     // None of the owner's private things came along.
-    assert_no_private_text(&state, &["T-REMIX-OWNER"]);
     assert_eq!(state["lesson"], Value::Null);
     assert_eq!(state["class_id"], Value::Null);
     assert_eq!(state["request"], "");
@@ -1003,7 +1045,9 @@ async fn the_remix_is_a_private_copy_with_none_of_the_owners_links() {
     assert_eq!(state["template"], Value::Null);
     // It is private: not shared, not in the explore list, and has its own history.
     let row: (bool, Option<i64>, i64) = sqlx::query_as(
-        "SELECT shared_at IS NOT NULL, lesson_id, teacher_id FROM worksheets WHERE id = $1",
+        "SELECT EXISTS (SELECT 1 FROM community_posts p
+                         WHERE p.worksheet_id = w.id AND p.shared_at IS NOT NULL),
+                lesson_id, teacher_id FROM worksheets w WHERE id = $1",
     )
     .bind(copy)
     .fetch_one(&app.db)
@@ -1065,6 +1109,28 @@ async fn the_remix_is_a_private_copy_with_none_of_the_owners_links() {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(state["remixed_from"], Value::Null);
     assert!(!state["content"]["blocks"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_withdrawal_under_way_wins_over_a_remix() {
+    let app = test_app!();
+    switch(&app, true).await;
+    let owner = app.teacher("T-RACE-O", "general").await;
+    let other = app.teacher("T-RACE-X", "general").await;
+    let ws = simple_worksheet(&app, &owner, "Racing").await;
+    share(&app, &owner, ws, "code", true).await;
+    let path = format!("/api/community/worksheets/{ws}/remix");
+    let remix = app.post(&path, Some(&other), json!({}));
+    let (s, v) = while_withdrawing(&app, ws, remix).await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
+    assert_eq!(
+        count(
+            &app,
+            "SELECT COUNT(*) FROM worksheets WHERE entry = 'community_remix'"
+        )
+        .await,
+        0
+    );
 }
 
 #[tokio::test]
@@ -1269,9 +1335,18 @@ async fn research_events_carry_ids_and_labels_only() {
     let share = &rows[0].1;
     assert_eq!(
         share,
-        &json!({"worksheet_id": ws, "name": "code", "allow_remix": true, "update": false})
+        &json!({"worksheet_id": ws, "post_id": share["post_id"], "name": "code",
+                "allow_remix": true, "update": false, "note": false, "links": 0, "images": 0})
     );
     assert_eq!(rows[4].1, json!({"worksheet_id": ws, "copy_id": copy}));
+    // Saves name the post too: what tells this release's events from the previous one's.
+    for row in &rows[2..4] {
+        assert_eq!(
+            row.1,
+            json!({"worksheet_id": ws, "post_id": share["post_id"]})
+        );
+    }
+    assert_eq!(rows[5].1["post_id"], share["post_id"]);
     for (_, payload, _) in &rows {
         // Numbers, booleans and fixed labels; no free text.
         for (k, v) in payload.as_object().unwrap() {
