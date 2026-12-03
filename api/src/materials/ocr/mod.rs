@@ -3,7 +3,8 @@
 //! * **When**: in the background after the upload response, for every image, for a PDF
 //!   without a text layer (`no_text`) or whose text layer the parser cannot read (`failed`),
 //!   and for a PDF whose text layer looks broken ([`poor_text`]) or has lost its line structure
-//!   ([`unbroken_text`]); and on request (`POST /api/materials/:id/ocr`). DOCX and TXT never.
+//!   ([`unbroken_text`], only when OCR reads all of its pages); and on request
+//!   (`POST /api/materials/:id/ocr`). DOCX and TXT never.
 //!   Knowledge-base files uploaded before OCR get their run at startup ([`backfill_platform`]).
 //! * **How**: one page image per request ([`render`], [`client`]), at most `OCR_CONCURRENCY`
 //!   pages at a time across the server, each page retried once on a timeout or a 5xx; a page
@@ -195,15 +196,23 @@ pub fn unbroken_text<S: AsRef<str>>(pages: &[S]) -> bool {
 }
 
 /// Whether an upload is read by OCR right away: images always, PDFs without a text layer or
-/// with a broken one. Never DOCX or TXT.
-pub fn wants_auto(file_type: FileType, extracted: &Extracted) -> bool {
+/// with a broken one. Never DOCX or TXT. `max_pages` is `OCR_MAX_PAGES`.
+pub fn wants_auto(file_type: FileType, extracted: &Extracted, max_pages: usize) -> bool {
     match (file_type.kind, file_type.ext) {
         (Kind::Image, _) => true,
         (Kind::Document, "pdf") => match extracted.status {
             // No text layer, or one the PDF parser cannot read (Word exports with CID fonts
             // that `pdf_extract` gives up on, while the pages still render).
             TextStatus::NoText | TextStatus::Failed => true,
-            TextStatus::Ready => extracted.poor_text,
+            // A text layer without lines still has every character: OCR's text replaces it only
+            // when OCR reads every page, or a long book would keep its first pages only.
+            TextStatus::Ready => {
+                extracted.poor_text
+                    || (extracted.unbroken_text
+                        && extracted
+                            .page_count
+                            .is_some_and(|n| n > 0 && n as usize <= max_pages))
+            }
             TextStatus::NotApplicable => false,
         },
         _ => false,
@@ -277,8 +286,9 @@ pub async fn start_manual(state: &AppState, row: &MaterialRow) -> AppResult<Mate
 
 /// A PDF uploaded as a draft for 初稿檢核 (`read_layout`) is read by OCR whatever its text layer
 /// looks like: its layout decides the draft's blocks, and the text layer only checks the
-/// characters (docs/API.md「初稿檢核」). Opens a run on a stored PDF that OCR never read (also one
-/// reused from an earlier upload); `None` when OCR or storage is off, or OCR has run on it.
+/// characters (docs/API.md「初稿檢核」). Opens a run on a stored PDF that OCR never read; `None`
+/// when OCR or storage is off, or OCR has run on it. What else keeps a draft from this run
+/// (its length, its pages, a reused file in use) is the draft form's (`prep::draft_upload`).
 pub async fn open_layout_run(
     state: &AppState,
     row: &MaterialRow,
@@ -553,40 +563,37 @@ mod tests {
             page_count: Some(1),
             truncated: false,
             poor_text,
+            unbroken_text: false,
         };
-        assert!(wants_auto(
-            ty("a.png"),
+        let wants = |name: &str, extracted: &Extracted| wants_auto(ty(name), extracted, 40);
+        assert!(wants("a.png", &extracted(TextStatus::NotApplicable, false)));
+        assert!(wants("a.gif", &extracted(TextStatus::NotApplicable, false)));
+        assert!(wants("a.pdf", &extracted(TextStatus::NoText, false)));
+        assert!(wants("a.pdf", &extracted(TextStatus::Ready, true)));
+        assert!(!wants("a.pdf", &extracted(TextStatus::Ready, false)));
+        assert!(wants("a.pdf", &extracted(TextStatus::Failed, false)));
+        assert!(!wants("a.docx", &extracted(TextStatus::NoText, true)));
+        assert!(!wants("a.txt", &extracted(TextStatus::Ready, true)));
+        assert!(!wants(
+            "a.mp4",
             &extracted(TextStatus::NotApplicable, false)
         ));
-        assert!(wants_auto(
-            ty("a.gif"),
-            &extracted(TextStatus::NotApplicable, false)
-        ));
-        assert!(wants_auto(
-            ty("a.pdf"),
-            &extracted(TextStatus::NoText, false)
-        ));
-        assert!(wants_auto(ty("a.pdf"), &extracted(TextStatus::Ready, true)));
-        assert!(!wants_auto(
-            ty("a.pdf"),
-            &extracted(TextStatus::Ready, false)
-        ));
-        assert!(wants_auto(
-            ty("a.pdf"),
-            &extracted(TextStatus::Failed, false)
-        ));
-        assert!(!wants_auto(
-            ty("a.docx"),
-            &extracted(TextStatus::NoText, true)
-        ));
-        assert!(!wants_auto(
-            ty("a.txt"),
-            &extracted(TextStatus::Ready, true)
-        ));
-        assert!(!wants_auto(
-            ty("a.mp4"),
-            &extracted(TextStatus::NotApplicable, false)
-        ));
+        // A text layer without lines: read by OCR only when OCR reads all of its pages.
+        let unbroken = |pages| Extracted {
+            unbroken_text: true,
+            page_count: pages,
+            ..extracted(TextStatus::Ready, false)
+        };
+        assert!(wants("a.pdf", &unbroken(Some(1))));
+        assert!(wants("a.pdf", &unbroken(Some(40))));
+        assert!(!wants("a.pdf", &unbroken(Some(41))));
+        assert!(!wants("a.pdf", &unbroken(Some(120))));
+        assert!(!wants("a.pdf", &unbroken(None)));
+        let both = Extracted {
+            poor_text: true,
+            ..unbroken(Some(120))
+        };
+        assert!(wants("a.pdf", &both), "a broken one still is");
     }
 
     #[test]

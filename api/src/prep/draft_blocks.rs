@@ -8,10 +8,11 @@
 //! 1. A table is one unit: a line per row, its cells joined by 「 | 」.
 //! 2. A paragraph that opens a task starts a block ([`marker`]): 一、 (一) 第一部分, Roman
 //!    numerals, Part / Section / Unit / Lesson, Task / Activity / Step, A. B. … (but not a run of
-//!    options), circled numbers ❶ ① ➀ ⓵ … (but not a run of items, nor a second style of them),
-//!    common section names (Warm-up, Vocabulary, Exit ticket, 暖身, 字彙 …), Word heading styles
-//!    and OCR's `Section-Header`. With at least two of them, every other paragraph and table joins
-//!    the task above it; without, each paragraph and table stays a block of its own as before.
+//!    options), common section names (Warm-up, Vocabulary, Exit ticket, 暖身, 字彙 …), Word heading
+//!    styles, OCR's `Section-Header`, and circled numbers ❶ ① ➀ ⓵ … where they number the tasks
+//!    rather than the questions in them ([`circled_tasks`]). With at least two of them, every other
+//!    paragraph and table joins the task above it; without, each paragraph and table stays a block
+//!    of its own as before.
 //! 3. A block never passes [`MAX_FIELD_CHARS`] or a page break: a longer task goes on in the next
 //!    block, paragraph by paragraph (one paragraph longer than that is cut between sentences).
 //! 4. Over [`MAX_BLOCKS`], neighbouring blocks are merged, the weakest boundary and then the
@@ -24,13 +25,15 @@
 //! only step 4 applies to it. Each paragraph (table row) is a line of its block, which is what a
 //! check's 「區塊 X 第 n 行」 counts.
 
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use regex::Regex;
 
 use super::draft_check::DraftBlock;
 use crate::materials::ocr::html::{
-    OcrPage, LABEL_LIST, LABEL_SECTION_HEADER, LABEL_TABLE, SKIPPED_LABELS,
+    OcrPage, LABEL_LIST, LABEL_SECTION_HEADER, LABEL_TABLE, PICTURE_LABELS, SKIPPED_LABELS,
 };
 use crate::materials::ocr::job::in_order;
 use crate::materials::{docx, extract};
@@ -53,6 +56,9 @@ pub(crate) struct Piece {
     pub cell: Option<[u32; 3]>,
     /// An empty paragraph came before it (Word).
     pub after_blank: bool,
+    /// A picture OCR found came before it on its page: something was between it and the paragraph
+    /// above, though no text.
+    pub after_picture: bool,
 }
 
 impl From<Paragraph> for Piece {
@@ -154,6 +160,9 @@ fn circled(c: char) -> Option<(u8, u8)> {
         .find(|(first, last, ..)| (*first..=*last).contains(&c))
         .map(|&(first, _, style, n)| (style, n + (c as u32 - first as u32) as u8))
 }
+
+/// A blank to fill in: 「____」 「＿＿」 「( )」 「（　）」.
+static BLANK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"__|＿|[(（][\s　]*[)）]").unwrap());
 
 /// The circled number a paragraph starts with, unless another of the same style follows in it:
 /// 「① apple ② pear」 is a line of options.
@@ -312,6 +321,30 @@ fn named(text: &str) -> bool {
         })
 }
 
+/// Whether a paragraph opens a task in its own words or numbers (「一、」 「Part A」 「(一)」
+/// 「Task 1」 「Warm-up」), not by a heading style or a layout label. 「A.」 is decided with its
+/// neighbours ([`units`]).
+fn written_marker(text: &str) -> bool {
+    let text = text.trim();
+    text.chars().count() <= 200
+        && (TASK_MARK.is_match(text) || SUBTASK_MARK.is_match(text) || named(text))
+}
+
+/// Whether a paragraph that starts with a circled number reads like a task's title or
+/// instruction (「❶ Look and say.」 「❸ Write.」 「① 暖身」) rather than a question, a blank to fill
+/// in or an option (「① Who is Ben?」 「② Ben lives in a ____.」 「③ cat」).
+fn task_like(text: &str) -> bool {
+    let text = text.trim_start();
+    let rest = text[text.chars().next().map_or(0, char::len_utf8)..].trim();
+    let sentence = rest.ends_with(['.', '!', ':', '：', '。', '！']);
+    let words = rest.split_whitespace().count();
+    let wide = rest.chars().filter(|c| crate::text::is_cjk(*c)).count();
+    !rest.ends_with(['?', '？'])
+        && !BLANK.is_match(rest)
+        && rest.chars().count() <= 80
+        && (sentence || words >= 2 || wide >= 2)
+}
+
 fn marker(text: &str, heading: Option<u8>) -> Option<Marker> {
     let text = text.trim();
     if text.chars().count() > 200 {
@@ -339,8 +372,11 @@ struct Unit {
     marker: Option<Marker>,
     /// The circled number it starts with, also when a heading style opens it.
     circled: Option<(u8, u8)>,
+    /// It opens a task in its own words or numbers ([`written_marker`], a section 「A.」).
+    written: bool,
     table: bool,
     after_blank: bool,
+    after_picture: bool,
 }
 
 impl Unit {
@@ -414,8 +450,10 @@ fn units(pieces: Vec<Piece>) -> Vec<Unit> {
                         page: piece.page,
                         marker: None,
                         circled: None,
+                        written: false,
                         table: true,
                         after_blank: piece.after_blank,
+                        after_picture: piece.after_picture,
                     }),
                 }
                 table = Some((t, row, cell));
@@ -425,10 +463,12 @@ fn units(pieces: Vec<Piece>) -> Vec<Unit> {
                 units.push(Unit {
                     marker: marker(&piece.text, piece.heading),
                     circled: leading_circled(&piece.text),
+                    written: written_marker(&piece.text),
                     lines,
                     page: piece.page,
                     table: false,
                     after_blank: piece.after_blank,
+                    after_picture: piece.after_picture,
                 });
             }
         }
@@ -454,23 +494,82 @@ fn units(pieces: Vec<Piece>) -> Vec<Unit> {
             let before = i.checked_sub(1).and_then(|j| letters[j]) == Some(c.wrapping_sub(1));
             let after = letters.get(i + 1).copied().flatten() == Some(c + 1);
             unit.marker = (!before && !after).then_some(Marker::Opens(SUBTASK));
+            unit.written = unit.marker.is_some();
         }
     }
-    // 「①」 「②」 on neighbouring paragraphs number items (questions, options), not tasks. And a
-    // draft numbers its tasks in one style, set by the first circled number that is not such an
-    // item: ❶ tasks keep the ① questions inside them.
-    let numbers: Vec<Option<(u8, u8)>> = units.iter().map(|u| u.circled).collect();
-    let mut style = None;
-    for (i, unit) in units.iter_mut().enumerate() {
-        let Some((own, n)) = numbers[i] else { continue };
-        let next_to = |j: usize, m: u8| numbers.get(j).copied().flatten() == Some((own, m));
-        let item = (i > 0 && next_to(i - 1, n.wrapping_sub(1))) || next_to(i + 1, n + 1);
-        let task = !item && *style.get_or_insert(own) == own;
+    let tasks = circled_tasks(&units);
+    for (unit, task) in units.iter_mut().zip(tasks) {
         if matches!(unit.marker, Some(Marker::Circled(..))) {
             unit.marker = task.then_some(Marker::Opens(TASK));
         }
     }
     units
+}
+
+/// Which units' circled numbers open a task. Worksheets number their tasks with them (「❶ Sentence
+/// Check」) as often as the questions and options in a task (「① Who is Ben?」), so they open
+/// tasks only
+///
+/// 1. when the draft has fewer than two other task markers written in it (「一、」 「Part A」
+///    「(一)」 「Warm-up」 …): with two, those are its tasks and the circled numbers number the
+///    questions in them. One such line (a title 「Unit 2」, a 「Learning objectives」 box) does not
+///    cut a draft. Heading styles and OCR's `Section-Header` do not count: OCR labels one task's
+///    title a heading and the next one's plain text;
+/// 2. in a style used at least twice that counts up: one that starts again (① after ②) numbers
+///    the questions of each task. Of two such styles, the one with something between its numbers
+///    (a task's text, a table, a picture OCR found) wins, else the first: ❶ tasks keep their ①
+///    questions, and a stray 「① Bring your book.」 decides nothing;
+/// 3. except in a run on neighbouring paragraphs counting on by one (「① Who?」 「② Where?」, a
+///    question per paragraph), unless every number in the run reads like a task's title or
+///    instruction ([`task_like`]): without its pictures, which OCR leaves out, one task can end
+///    right where the next begins (「❶ Look and say.」 「❷ Listen and circle.」).
+fn circled_tasks(units: &[Unit]) -> Vec<bool> {
+    let mut opens = vec![false; units.len()];
+    if units.iter().filter(|u| u.written).count() >= 2 {
+        return opens;
+    }
+    // Each style's numbers in order, as (unit, number).
+    let mut styles: BTreeMap<u8, Vec<(usize, u8)>> = BTreeMap::new();
+    for (i, unit) in units.iter().enumerate() {
+        if let Some((style, n)) = unit.circled {
+            styles.entry(style).or_default().push((i, n));
+        }
+    }
+    // The style that numbers the tasks, ranked (something between its numbers, the first), and
+    // the units it opens.
+    let mut best_rank: Option<(bool, Reverse<usize>)> = None;
+    let mut best = Vec::new();
+    for numbers in styles.into_values() {
+        if numbers.len() < 2 || numbers.windows(2).any(|w| w[1].1 <= w[0].1) {
+            continue;
+        }
+        let mut runs: Vec<Vec<usize>> = Vec::new();
+        for (k, &(i, n)) in numbers.iter().enumerate() {
+            let next_to = k > 0 && {
+                let (j, m) = numbers[k - 1];
+                j + 1 == i && m + 1 == n && !units[i].after_picture
+            };
+            match runs.last_mut() {
+                Some(run) if next_to => run.push(i),
+                _ => runs.push(vec![i]),
+            }
+        }
+        let apart = runs.iter().any(|run| run.len() == 1);
+        let tasks: Vec<usize> = runs
+            .into_iter()
+            .filter(|run| run.len() == 1 || run.iter().all(|&i| task_like(&units[i].lines[0])))
+            .flatten()
+            .collect();
+        let rank = (apart, Reverse(numbers[0].0));
+        if !tasks.is_empty() && best_rank.is_none_or(|best| rank > best) {
+            best_rank = Some(rank);
+            best = tasks;
+        }
+    }
+    for i in best {
+        opens[i] = true;
+    }
+    opens
 }
 
 #[derive(Debug)]
@@ -622,18 +721,21 @@ fn exam_blocks(pieces: Vec<Piece>) -> Blocks {
 /// The paragraphs of a draft read by OCR, from the layout-labelled blocks kept with it
 /// (`materials.ocr_pages`), in chandra's reading order and with their pages: a `Section-Header` is
 /// a heading; the rows of a `Table` and the items of a `List-Group` stay together as one unit, a
-/// line each, like a Word table. `None` when those blocks no longer give the material's
+/// line each, like a Word table; a picture is noted on the paragraph after it. A paragraph keeps
+/// its 題組 and exam cover (`materials::exam`, set when OCR's text was stored), so an exam paper
+/// is still cut by its groups. `None` when those blocks no longer give the material's
 /// paragraphs (an exam paper rebuilt across its pages, a text changed since): the caller then
 /// uses the paragraphs, like a Word draft whose file no longer matches.
 pub(crate) fn ocr_pieces(pages: &[OcrPage], paragraphs: &[Paragraph]) -> Option<Vec<Piece>> {
     let mut pieces = Vec::new();
     let mut tables = 0u32;
     for page in in_order(pages).into_iter().filter(|p| p.error.is_none()) {
-        let blocks = page
-            .blocks
-            .iter()
-            .filter(|b| !SKIPPED_LABELS.contains(&b.label.as_str()));
-        for block in blocks {
+        let mut picture = false;
+        for block in &page.blocks {
+            if SKIPPED_LABELS.contains(&block.label.as_str()) {
+                picture |= PICTURE_LABELS.contains(&block.label.as_str());
+                continue;
+            }
             // The same lines `materials::ocr::html::paragraphs` made the material's paragraphs of.
             let lines: Vec<&str> = block
                 .text
@@ -641,6 +743,9 @@ pub(crate) fn ocr_pieces(pages: &[OcrPage], paragraphs: &[Paragraph]) -> Option<
                 .map(str::trim)
                 .filter(|l| !l.is_empty())
                 .collect();
+            if lines.is_empty() {
+                continue;
+            }
             let rows = matches!(block.label.as_str(), LABEL_TABLE | LABEL_LIST) && lines.len() > 1;
             let heading = (block.label == LABEL_SECTION_HEADER).then_some(2);
             for (row, line) in lines.into_iter().enumerate() {
@@ -649,9 +754,11 @@ pub(crate) fn ocr_pieces(pages: &[OcrPage], paragraphs: &[Paragraph]) -> Option<
                     page: Some(page.page),
                     heading,
                     cell: rows.then_some([tables, row as u32, 0]),
+                    after_picture: row == 0 && picture,
                     ..Piece::default()
                 });
             }
+            picture = false;
             tables += u32::from(rows);
         }
     }
@@ -660,7 +767,17 @@ pub(crate) fn ocr_pieces(pages: &[OcrPage], paragraphs: &[Paragraph]) -> Option<
             .iter()
             .zip(paragraphs)
             .all(|(piece, stored)| piece.text == stored.text);
-    same.then_some(pieces)
+    same.then(|| {
+        pieces
+            .into_iter()
+            .zip(paragraphs)
+            .map(|(piece, stored)| Piece {
+                group: stored.group.clone(),
+                front: stored.front,
+                ..piece
+            })
+            .collect()
+    })
 }
 
 /// The blocks of an uploaded draft (see the module documentation). The caller checks the
@@ -900,6 +1017,271 @@ mod tests {
                 .collect(),
         );
         assert_eq!(blocks.len(), 4);
+    }
+
+    fn cut(lines: &[&str]) -> Vec<String> {
+        blocks(lines.iter().map(|text| piece(text)).collect())
+            .into_iter()
+            .map(|b| b.text)
+            .collect()
+    }
+
+    #[test]
+    fn circled_numbers_under_other_task_markers_number_their_questions() {
+        // 「一、」 「二、」 are the tasks: ① ② are questions in the first one (two blocks, as before
+        // circled numbers were read).
+        assert_eq!(
+            cut(&[
+                "一、閱讀理解",
+                "閱讀短文，回答問題。",
+                "① Who is Ben?",
+                "答：________",
+                "② Where does he live?",
+                "答：________",
+                "二、寫作",
+                "寫三句話。",
+            ]),
+            [
+                "一、閱讀理解\n閱讀短文，回答問題。\n① Who is Ben?\n答：________\n② Where does he live?\n答：________",
+                "二、寫作\n寫三句話。",
+            ]
+        );
+        assert_eq!(
+            cut(&[
+                "Part A Reading",
+                "Read and answer.",
+                "① Who is Ben?",
+                "________",
+                "② Where does he live?",
+                "________",
+                "Part B Writing",
+                "Write three sentences.",
+            ]),
+            [
+                "Part A Reading\nRead and answer.\n① Who is Ben?\n________\n② Where does he live?\n________",
+                "Part B Writing\nWrite three sentences.",
+            ]
+        );
+        // One such line, a title, does not make them questions.
+        assert_eq!(
+            cut(&[
+                "Unit 2 My Pets",
+                "Name: ____",
+                "❶ Read",
+                "Read the story.",
+                "❷ Write",
+                "Write a story."
+            ]),
+            [
+                "Unit 2 My Pets\nName: ____",
+                "❶ Read\nRead the story.",
+                "❷ Write\nWrite a story.",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_circled_style_that_starts_again_or_is_used_once_numbers_no_tasks() {
+        // ① after ②: the questions of each part, numbered again. No other marker: every
+        // paragraph stays a block.
+        let lines = [
+            "Read the story.",
+            "① Who is Ben?",
+            "________",
+            "② Where does he live?",
+            "________",
+            "Write about your pet.",
+            "① My pet is ________",
+            "② It likes ________",
+        ];
+        assert_eq!(cut(&lines), lines);
+        // A stray ① does not decide the style: the ❶ tasks still open blocks.
+        assert_eq!(
+            cut(&[
+                "My Pets",
+                "① Bring your book.",
+                "❶ Read",
+                "Read the story.",
+                "❷ Write",
+                "Write a story."
+            ]),
+            [
+                "My Pets\n① Bring your book.",
+                "❶ Read\nRead the story.",
+                "❷ Write\nWrite a story.",
+            ]
+        );
+        // Two styles: the one with text between its numbers numbers the tasks, also when the
+        // other one's run reads like instructions.
+        assert_eq!(
+            cut(&[
+                "❶ Read",
+                "Read the story.",
+                "① Look at the picture.",
+                "② Say the words.",
+                "❷ Write",
+                "Write a story.",
+            ]),
+            [
+                "❶ Read\nRead the story.\n① Look at the picture.\n② Say the words.",
+                "❷ Write\nWrite a story.",
+            ]
+        );
+    }
+
+    #[test]
+    fn tasks_next_to_each_other_open_blocks_when_they_read_like_tasks() {
+        // OCR left out each task's picture: the instructions are next to each other.
+        assert_eq!(
+            cut(&[
+                "My Pets",
+                "Name: ____",
+                "❶ Look and say.",
+                "❷ Listen and circle.",
+                "❸ Write.",
+                "I like cats."
+            ]),
+            [
+                "My Pets\nName: ____",
+                "❶ Look and say.",
+                "❷ Listen and circle.",
+                "❸ Write.\nI like cats.",
+            ]
+        );
+        // Questions, blanks and options one per paragraph stay items: every paragraph a block.
+        for items in [
+            [
+                "Answer the questions.",
+                "① Who?",
+                "② Where?",
+                "③ Why?",
+                "Draw your pet.",
+            ],
+            [
+                "Fill in the blanks.",
+                "① Ben has a ____.",
+                "② Kim feeds the ( ).",
+                "③ 他住在哪裡？",
+                "Draw your pet.",
+            ],
+            ["Circle one.", "① cat", "② dog", "③ 貓", "Draw your pet."],
+        ] {
+            assert_eq!(cut(&items), items);
+        }
+        // A picture OCR found between two numbers separates them like text does.
+        use crate::materials::ocr::html::OcrBlock;
+        let block = |label: &str, text: &str| OcrBlock {
+            label: label.into(),
+            text: text.into(),
+            bbox: None,
+        };
+        let pages = vec![OcrPage {
+            page: 1,
+            blocks: vec![
+                block("Section-Header", "My Pets"),
+                block("Text", "Name: ____"),
+                block("Text", "❶ Look"),
+                block("Picture", ""),
+                block("Text", "❷ Listen"),
+                block("Figure", ""),
+                block("Page-Footer", "1"),
+                block("Text", "❸ Circle"),
+                block("Picture", ""),
+                block("Text", "I like cats."),
+            ],
+            pictures: 3,
+            error: None,
+        }];
+        let read: Vec<String> = crate::materials::ocr::job::assemble(&pages)
+            .blocks
+            .into_iter()
+            .map(|b| b.text)
+            .collect();
+        let (paragraphs, _) = crate::sop::assign_paragraph_ids(&[], 0, read);
+        let pieces = ocr_pieces(&pages, &paragraphs).expect("the blocks give the paragraphs");
+        assert_eq!(
+            pieces.iter().map(|p| p.after_picture).collect::<Vec<_>>(),
+            [false, false, false, true, true, true]
+        );
+        assert_eq!(
+            texts(&blocks(pieces)),
+            [
+                "My Pets\nName: ____",
+                "❶ Look",
+                "❷ Listen",
+                "❸ Circle\nI like cats."
+            ]
+        );
+        // The same lines with nothing between them are a run of options.
+        assert_eq!(
+            cut(&[
+                "My Pets",
+                "Name: ____",
+                "❶ Look",
+                "❷ Listen",
+                "❸ Circle",
+                "I like cats."
+            ])
+            .len(),
+            6
+        );
+    }
+
+    #[test]
+    fn an_exam_read_by_ocr_keeps_its_groups() {
+        use crate::materials::ocr::html::OcrBlock;
+        let block = |label: &str, text: String| OcrBlock {
+            label: label.into(),
+            text,
+            bbox: None,
+        };
+        let mut read = vec![
+            block(
+                "Section-Header",
+                "112學年度第一學期 期中考 英語科試題".into(),
+            ),
+            block("Text", "考試時間：50分鐘 請將答案寫在答案卡".into()),
+            block("Text", "一、單選題".into()),
+        ];
+        for i in 1..=8 {
+            read.push(block(
+                "Text",
+                format!("{i}. ( ) Which one is a pet number {i}? (A) cat (B) desk (C) pen (D) cup"),
+            ));
+        }
+        let pages = vec![OcrPage {
+            page: 1,
+            blocks: read,
+            pictures: 0,
+            error: None,
+        }];
+        // The material's paragraphs as the OCR job stores them, with their groups and cover.
+        let assembled = crate::materials::ocr::job::assemble(&pages);
+        let (mut paragraphs, _) = crate::sop::assign_paragraph_ids(
+            &[],
+            0,
+            assembled.blocks.iter().map(|b| b.text.clone()).collect(),
+        );
+        for (p, b) in paragraphs.iter_mut().zip(&assembled.blocks) {
+            p.page = b.page;
+            p.group = b.group.clone();
+            p.front = b.front;
+        }
+        assert!(paragraphs.iter().any(|p| p.group.is_some() || p.front));
+        let pieces = ocr_pieces(&pages, &paragraphs).expect("the blocks give the paragraphs");
+        assert_eq!(
+            pieces
+                .iter()
+                .map(|p| (p.group.clone(), p.front))
+                .collect::<Vec<_>>(),
+            paragraphs
+                .iter()
+                .map(|p| (p.group.clone(), p.front))
+                .collect::<Vec<_>>()
+        );
+        let from_paragraphs = blocks(paragraphs.iter().cloned().map(Piece::from).collect());
+        assert_eq!(texts(&blocks(pieces)), texts(&from_paragraphs));
+        assert_eq!(from_paragraphs.len(), 11, "{:#?}", texts(&from_paragraphs));
     }
 
     #[test]

@@ -1709,7 +1709,7 @@ interface MaterialAnnotation {
 |---|---|---|---|
 | GET | `/api/materials` | `?lesson_id=`（選填：只列連到該課例的） | `{ materials: Material[], usage: { used_bytes, quota_bytes, count, max_count }, limits: { files: [{ ext, kind, max_bytes }], max_pasted_chars, max_note_chars }, storage: "s3"\|"fs"\|"none", uploads_enabled }`，新到舊 |
 | POST | `/api/materials` | `{ kind: "text", title?, source_note?, text, lesson_id? }` 或 `{ kind: "link", title?, source_note?, url, lesson_id? }` | `MaterialDetail` |
-| POST | `/api/materials/upload` | `multipart/form-data`：`file`（必填）、`title`、`source_note`、`lesson_id`；`read_layout=true` 只有初稿檢核的上傳會送（PDF 一律先用 OCR 讀版面，見「初稿檢核：上傳的初稿怎麼分區塊」） | `MaterialDetail`。`title` 空白時用檔名。儲存未設定 → 503 `unavailable`「這個環境還沒有設定檔案儲存空間…」 |
+| POST | `/api/materials/upload` | `multipart/form-data`：`file`（必填）、`title`、`source_note`、`lesson_id`；`read_layout=true` 只有初稿檢核的上傳會送（PDF 一律先用 OCR 讀版面，見「初稿檢核：上傳的初稿怎麼分區塊」） | `MaterialDetail`，同一份檔案已在教材庫時加 `reused: true`；`read_layout=true` 而沒有讀版面時加 `draft_note: { reason, message }`（見「初稿檢核」的「上傳表單」）。`title` 空白時用檔名。儲存未設定 → 503 `unavailable`「這個環境還沒有設定檔案儲存空間…」 |
 | GET | `/api/materials/:id` | – | `MaterialDetail` |
 | PUT | `/api/materials/:id` | `{ title?, source_note?, text?, url? }` | `MaterialDetail`。`text` 只限貼上的教材（不能改成空白：不要了請刪除），`url` 只限網址教材 |
 | DELETE | `/api/materials/:id` | – | `{ deleted: true, annotations: number, lessons: number[] }`（見「刪除」） |
@@ -2960,8 +2960,8 @@ type TemplateBrowse = BrowsePage<TemplateCard, { categories: Facet[]; tags: Face
    - 平均每頁可見字元（不含空白、控制與格式字元）**少於** 80；
    - 非空白行中，長度 1–2 字（去掉頭尾空白與格式字元）的行**超過** 40%；
    - 取代字元 U+FFFD **超過** 5 個；
-   - **沒有行結構**（`materials::ocr::unbroken_text`）：有些匯出程式（例如用文字方塊排版的 Word、Canva 學習單）放字的方式解析器跟不上，整頁變成一行、照畫的順序排、跨行的字黏在一起，上面各條都量不出來（字元本身沒壞）。一頁有**至少** 400 個可見字元、而且平均每個非空白行**超過** 300 字，算這一頁沒有行結構；這樣的頁占全份可見字元**至少** 25% 就辨識。印刷的一行約 100 字，橫式小字或被併成一行的雙欄約 200 字，所以一般 PDF 不會觸發；一本長書裡偶爾一頁這樣也不觸發（OCR 最多讀 `OCR_MAX_PAGES` 頁，換掉整本的文字反而會少內容）。一行一題的考卷不會觸發，考卷重建（`materials::exam`）照舊。
-4. **初稿檢核的上傳**（`read_layout=true`）：PDF 一律辨識，不看文字層，用來讀版面（見「初稿檢核：上傳的初稿怎麼分區塊」）。上傳表單寫明「上傳的 PDF 會先用文字辨識服務讀取版面，再由 Manna 分成區塊。」。同一份檔案重新上傳時沿用原本的教材：沒辨識過的照樣開始，辨識過（`done`／`failed`）的不重跑。
+   - **沒有行結構**（`materials::ocr::unbroken_text`）：有些匯出程式（例如用文字方塊排版的 Word、Canva 學習單）放字的方式解析器跟不上，整頁變成一行、照畫的順序排、跨行的字黏在一起，上面各條都量不出來（字元本身沒壞）。一頁有**至少** 400 個可見字元、而且平均每個非空白行**超過** 300 字，算這一頁沒有行結構；這樣的頁占全份可見字元**至少** 25% 就辨識。印刷的一行約 100 字，橫式小字或被併成一行的雙欄約 200 字，所以一般 PDF 不會觸發；一本長書裡偶爾一頁這樣也不觸發。頁數**超過** `OCR_MAX_PAGES` 的 PDF 不因這一條辨識：OCR 只讀前 `OCR_MAX_PAGES` 頁，換掉文字反而會少內容（字元本身是對的，只是順序亂）；字元壞掉的（上面幾條）照樣辨識。一行一題的考卷不會觸發，考卷重建（`materials::exam`）照舊。
+4. **初稿檢核的上傳**（`read_layout=true`）：PDF 一律辨識，不看文字層，用來讀版面（見「初稿檢核：上傳的初稿怎麼分區塊」）。上傳表單寫明「上傳的 PDF 會先用文字辨識服務讀取版面，再由 Manna 分成區塊。」。辨識過（`done`／`failed`，例如重新上傳同一份已有 OCR 文字的檔案）的不重跑。**不辨識**、回應帶 `draft_note` 的情況（`prep::draft_upload::read_layout`）：初稿文字已超過檢核上限（辨識完也會被拒）；頁數超過 `OCR_MAX_PAGES`（只讀得到前幾頁，檢核會因內容不完整被拒，文字層卻是完整的）；同一份檔案已在教材庫、而且有東西建立在它的段落上（註記、連到的課例、引用它的 SOP、對話、範本、以它為課文的學習單或初稿檢核，`materials::store::in_use`）：辨識會換掉它的文字與段落 id。後兩種照文字層分區塊，和以前一樣。
 5. **手動**：`POST /api/materials/:id/ocr`（「用 OCR 重新讀取」，文字看起來不對時）。
 6. **啟動時補跑（知識庫）**：每次啟動（接手未完成的工作之後），`scope = "platform"`、從沒跑過 OCR（`ocr.status = "none"`）、而且今天上傳會自動辨識的檔案——`no_text`／`failed` 的 PDF 與圖片——各開一次辨識（`materials::ocr::backfill_platform`），例如 OCR 上線前已上傳的知識庫考卷。老師自己的檔案不補跑，用「用 OCR 重新讀取」。辨識過（`done`／`failed`）的不會再跑。
 
@@ -4234,7 +4234,7 @@ interface LessonDeletePreview { worksheets: number; runs: number; }
 
 # 初稿檢核：上傳的初稿怎麼分區塊
 
-以下為**新增**；既有端點只多了一個上傳欄位與一個回應欄位。Migration `0071_draft_review_read_note.sql`。
+以下為**新增**；既有端點只多了一個上傳欄位與兩個回應欄位（上傳的 `draft_note`、初稿的 `notice`）。Migration `0071_draft_review_read_note.sql`。
 
 「我已有初稿，請 Manna 檢核」上傳的 Word 或 PDF 初稿，由 `POST /api/draft-reviews` 的 `source_material_id` 切成區塊（一個大題一塊），檢核時引用「區塊 B 第 3 行」。Word 從檔案本身讀標題、表格與段落。PDF 的文字層常常字都對、順序不對：文字方塊與表格多的學習單，解析器照畫的順序吐字、跨行的字黏在一起，有時整頁只有一行，切出來就只剩「區塊 A」。所以 **PDF 初稿一律先用 OCR 讀版面**，再拿文字層核對字，不另外呼叫語言模型。教材庫的其他上傳照舊：文字層優先，看起來壞掉才辨識（Phase 2.10「什麼時候辨識」）。
 
@@ -4245,29 +4245,42 @@ interface LessonDeletePreview { worksheets: number; runs: number; }
 - **辨識中**：「Manna 正在讀初稿的版面（第 n／m 頁）…」與「讀好就可以按「儲存初稿並檢核」，不用重新上傳。」，每幾秒問一次；按鈕停用（這時伺服器對 `POST /api/draft-reviews` 回 409，同 Phase 2.10）。讀好後就能送出，不必重新上傳。
 - **辨識失敗**：原因與「再試一次」，加上「也可以直接送出，Manna 會改用檔案裡的文字分區塊。」；送出就用文字層，和以前一樣。
 - **OCR 沒有開啟**（`ocr.status` 仍是 `none`，文字來自檔案）：「這次沒有用文字辨識，會直接用檔案裡的文字分區塊。」，分法和以前一樣。
+- **辨識完但沒有讀到字**（`ocr.status = "done"`，文字仍來自檔案）：「文字辨識沒有讀到文字，會直接用檔案裡的文字分區塊。」。
+- **伺服器沒有開始辨識**，上傳回應帶 `draft_note: { reason, message }`，表單照 `message` 說（Phase 2.10「什麼時候辨識」第 4 點）：
+  - `too_long`：初稿文字已超過 16,000 字（Word 也會說），訊息同送出時的 400「初稿約 n 字，檢核最多 16,000 字。…」，以錯誤顯示、按鈕停用；不會先辨識一輪再被拒。
+  - `too_many_pages`：「這份 PDF 有 n 頁，文字辨識最多讀 m 頁，所以這次不用文字辨識讀版面，會直接用檔案裡的文字分區塊。」。
+  - `in_use`：「這份檔案已經在你的教材庫裡，而且有課例、學習單或註記用到它。為了不改動它，這次不用文字辨識讀版面，會直接用檔案裡的文字分區塊。」。同一份檔案已有 OCR 文字時直接沿用，沒有東西用到它時照常辨識，都沒有 `draft_note`。
 
 ## PDF 怎麼分區塊（`prep::draft_blocks`、`prep::draft_ocr`）
 
-1. **順序與結構看 OCR**（`draft_blocks::ocr_pieces`）：`text_source = "ocr"` 時從 `materials.ocr_pages` 的版面區塊讀，依頁碼排好；`Page-Header`、`Page-Footer`、`Picture` 等和段落一樣略過。每一行一段、記頁碼；`Section-Header` 當標題；兩行以上的 `Table`（一列一行）與 `List-Group`（一項一行）整個當一個單位，和 Word 的表格一樣不拆。這些行必須和教材現在的段落一字不差，否則（例如辨識結果之後換過）改用段落，和以前一樣。
-2. **大題標記**（`draft_blocks::marker`，Word 與 PDF 共用）：原有的「一、」「(一)」「第一部分」、羅馬數字、Part／Section／Unit／Lesson、Task／Activity／Step、A. B.（連成一串的選項不算）、常見段名（Warm-up、Vocabulary、Exit ticket、暖身、字彙…）、Word 標題樣式與 `Section-Header`，再加上**圈號數字**：①–㊿、❶–⓴、⓵–⓾、➀–➉、➊–➓、㊀–㊉。相鄰段落連號（① ② ③ 一題一段），或同一段裡還有同一種圈號，是題目，不開新區塊；一份初稿只認第一種用來開大題的圈號，另一種圈號的題目留在大題裡。⑴、⒈ 這類括號與句點數字不算。至少有兩個大題標記時，其他段落併進上一個大題；沒有時照以前一段一塊。
+1. **順序與結構看 OCR**（`draft_blocks::ocr_pieces`）：`text_source = "ocr"` 時從 `materials.ocr_pages` 的版面區塊讀，依頁碼排好；`Page-Header`、`Page-Footer`、`Picture` 等和段落一樣略過，但圖片（`Picture`、`Image`、`Figure`）記在它後面那一段上（第 2 點的圈號用得到）。每一行一段、記頁碼；`Section-Header` 當標題；兩行以上的 `Table`（一列一行）與 `List-Group`（一項一行）整個當一個單位，和 Word 的表格一樣不拆。這些行必須和教材現在的段落一字不差，否則（例如辨識結果之後換過）改用段落，和以前一樣。段落的考卷題組與封面（`materials::exam`）跟著帶過來，所以 OCR 讀的考卷照舊一個題組一塊。
+2. **大題標記**（`draft_blocks::marker`，Word 與 PDF 共用）：原有的「一、」「(一)」「第一部分」、羅馬數字、Part／Section／Unit／Lesson、Task／Activity／Step、A. B.（連成一串的選項不算）、常見段名（Warm-up、Vocabulary、Exit ticket、暖身、字彙…）、Word 標題樣式與 `Section-Header`，再加上**圈號數字**：①–㊿、❶–⓴、⓵–⓾、➀–➉、➊–➓、㊀–㊉（⑴、⒈ 這類括號與句點數字不算；同一段裡還有同一種圈號是一行選項，也不算）。圈號常常是大題裡的題號，所以只在下列條件都成立時開新區塊（`draft_blocks::circled_tasks`）：
+   - 初稿裡**寫出來的**其他大題標記（「一、」「Part A」「(一)」「Task 1」、段名、A. B. 段）少於兩個；有兩個以上時那些才是大題，圈號是裡面的題號。只有一個（例如標題「Unit 2」、表頭的「Learning objectives」）不算數。Word 標題樣式與 `Section-Header` 不算，因為 OCR 常把一個大題的標題標成 `Section-Header`、下一個標成一般文字。
+   - 同一種圈號至少出現兩次，而且一路往上數；又從 ① 數起（① 在 ② 之後）的，是每個大題各自的題號。兩種圈號都符合時，選號碼之間隔著內容（大題的文字、表格、OCR 讀到的圖）的那一種，再不然選先出現的：❶ 大題裡的 ① 題目留在大題裡，開頭一句零散的「① Bring your book.」也決定不了。
+   - 相鄰段落連號（「① Who?」「② Where?」一題一段）是題目；除非那一串每一段讀起來都像大題的標題或指示（不是問句、沒有填空底線或括號、不是單一個字）：OCR 略過大題的圖片後，「❶ Look and say.」「❷ Listen and circle.」可能就相鄰了。中間有 OCR 讀到的圖片時本來就不算相鄰。
+
+   至少有兩個大題標記時，其他段落併進上一個大題；沒有時照以前一段一塊。
 3. **字看文字層**：伺服器從存檔的 PDF 重新擷取文字層（`materials::extract::pdf_layer`）。文字層可讀（`ready`，而且字元本身沒壞：`materials::ocr::poor_text` 不成立；沒有行結構不算壞，那正是要對照的情況）時：
-   - **校正**（`draft_ocr::correct`）：只改形狀明確的字，而且只改成文字層裡有的寫法。網址與 e-mail：編輯距離 1（12 字以上可到 2）。數字：只差 OCR 常見的形近字（O、o → 0；l、I → 1）或破折號、波浪號。英文單字：至少 5 個字母、只差一個字母、而且只有一個候選。文字層原本就有的寫法不改，有兩個以上候選的不改，**也從不拿文字層的整段話**（那正是黏住、亂序的部分）。
+   - **校正**（`draft_ocr::correct`）：只改 OCR 因**字形相近**而讀錯的字（`draft_ocr::shape`：l、I、1、i、| 一類，O、o、0 一類，rn 與 m、cl 與 d、vv 與 w），而且只改成文字層裡有的寫法；其他字母或數字不同就是另一個字，從不改（「horse」不會變成文字層的「house」，「unit14」不會變成「unit13」）。網址與 e-mail：只差這些形近字。數字：只差 O、o → 0；l、I → 1 或破折號、波浪號。英文單字：至少 5 個字母、只差這些形近字（「0bjective」「earIy」）、只有一個候選，**而且它旁邊的字在文字層裡也緊鄰著它**（前一個或後一個，黏住也算）：OCR 從圖片讀到的字不在文字層裡，不會被「校正」成文字層的另一個字。網址裡的字與數字不另外校正。文字層原本就有的寫法不改，有兩個以上候選的不改，**也從不拿文字層的整段話**（那正是黏住、亂序的部分）。
    - **覆蓋率**（`draft_ocr::coverage`）：文字層的字母與數字有幾成出現在 OCR 讀到的全部文字（含頁首頁尾）裡，取整數百分比。先做 NFKC、轉小寫，在空白、標點、小寫轉大寫、字母與數字交界處切開，短於 2 個字元的不算；中日韓字元一個字一個字算。空白、標點、項目符號、作答底線都不算，所以文字層黏住的「thepets」在 OCR 的「the pets」裡找得到。文字層的字母數字少於 100 時不算覆蓋率。
    - 覆蓋率 **低於 90**：照 OCR 分區塊，檢核頁提醒「Manna 讀這份檔案時可能漏了一些文字，請對照原檔檢查。」（`read_note = "ocr_partial"`）。
-   - 覆蓋率 **低於 60**：OCR 讀到的不是這份檔案的內容（某頁失敗、輸出被截斷、整頁被當成圖），改用文字層分區塊，提醒「文字辨識讀到的內容和檔案裡的文字差很多，這次改用檔案裡的文字分區塊，順序可能和原檔不同，請對照原檔檢查。」（`read_note = "text_fallback"`）。
+   - 覆蓋率 **低於 60**：OCR 讀到的不是這份檔案的內容（某頁失敗、輸出被截斷、整頁被當成圖），改用文字層分區塊，提醒「文字辨識讀到的內容和檔案裡的文字差很多，這次改用檔案裡的文字分區塊，順序可能和原檔不同，請對照原檔檢查。」（`read_note = "text_fallback"`）。**例外**，照 OCR 分區塊、提醒同低於 90（`ocr_partial`）：文字層**沒有行結構**（`materials::ocr::unbroken_text`，改用它就又只剩一個區塊），或文字層**每段字都有兩份**（例如 Canva 的陰影字畫了兩次：文字層的每個字都在 OCR 結果裡找得到，只是次數少一半；判斷方式是每個字只算一次的覆蓋率 `Coverage::distinct` 至少 90）。
    - 門檻的理由：原生數位的頁面轉成圖後，OCR 幾乎逐字讀對，校正後剩下的（讀錯的短字、符號）只差幾個百分點；少了一成以上，表示有文字方塊、段落或整頁沒讀到。正式環境的實際數字看 `draft_review_created` 的 `coverage`。
    - 文字層沒有、或字元本身壞掉（掃描檔、零寬字元）時沒有可對照的：直接用 OCR 的結果，不算覆蓋率。原檔讀不到時也一樣。
+   - 每一段只校正一次；覆蓋率一次掃過 OCR 的文字就把文字層所有的字算完（Aho–Corasick），不會隨字數相乘變慢。
 4. 之後照原有規則：區塊不超過欄位長度、不跨頁，超過 60 塊時合併相鄰的。考卷（`materials::exam`）的題組照舊一組一塊。
+
+`POST /api/draft-reviews` 先用教材現在的段落檢查長度（超過 16,000 字就 400，不再重讀原檔、不比對），才做第 3 點；改用文字層時再檢查一次。
 
 ## 回應、資料與紀錄
 
-- `GET /api/draft-reviews/:id` 多一個選填欄位 `notice: string`（上面兩句提醒之一；沒有時省略），檢核頁顯示在「初稿內容」標題下。
+- `GET /api/draft-reviews/:id` 多一個選填欄位 `notice: string`（上面兩句提醒之一；沒有時省略），檢核頁顯示在「初稿內容」標題下。只有第 1 版（從檔案切出的那一版）有；教師編輯後的版本是她自己的內容，不再提醒。
 - 資料（`0071_draft_review_read_note.sql`）：`draft_reviews.read_note`，`ocr_partial`｜`text_fallback`｜`NULL`。只存代號，句子在程式裡（`prep::draft_ocr::notice`）。
 - `usage_logs` `draft_review_created` 多 `read_by`（`ocr`｜`text`；貼上的初稿是 `null`）與 `coverage`（0–100；沒有算時是 `null`）。只有數字與代號，**從不記初稿的文字**。
 
 ## 測試
 
-`FAKE_OCR_WORKSHEET`（Phase 2.10「測試用假 OCR」）回傳一份有版面標籤的虛構學習單。`api/tests/ocr.rs` 用合成的「整頁一行」文字層測：辨識中 409、讀好後依版面分出的區塊（頁首、大題、表格、清單）與校正過的單字、網址、頁碼，以及覆蓋率高、低、很低三種情況與提醒；`api/tests/materials.rs` 測 OCR 關閉時照文字層分區塊、沒有提醒。單元測試在 `prep::draft_blocks`、`prep::draft_ocr` 與 `materials::ocr`（沒有行結構的門檻）。前端在 `web/src/__tests__/draftReview.test.tsx`。
+`FAKE_OCR_WORKSHEET`（Phase 2.10「測試用假 OCR」）回傳一份有版面標籤的虛構學習單。`api/tests/ocr.rs` 用合成的「整頁一行」文字層測：辨識中 409、讀好後依版面分出的區塊（頁首、大題、表格、清單）與校正過的單字、網址、頁碼，覆蓋率高、低、很低三種情況與提醒（編輯後的版本不再提醒），以及不辨識的三種 `draft_note`（頁數、太長、已被註記用到的同一份檔案；沒人用到的照常辨識）和教材庫裡沒有行結構、頁數超過上限的 PDF 不自動辨識；`api/tests/materials.rs` 測 OCR 關閉時照文字層分區塊、沒有提醒。單元測試在 `prep::draft_blocks`（圈號：大題裡的題號、重新數起、零散的一個、相鄰但像大題、中間有圖片；OCR 讀的考卷題組）、`prep::draft_ocr`（只改形近字、要鄰字吻合、網址、圖片裡的字不被改、文字層沒有行結構或有兩份時不退回、覆蓋率與 `str::matches` 一致）與 `materials::ocr`（沒有行結構的門檻與頁數）。前端在 `web/src/__tests__/draftReview.test.tsx`。
 
 # 初稿檢核頁：兩欄各自捲動、檢核結果跟著新版本、沒存的修改不會不見
 

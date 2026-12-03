@@ -19,6 +19,7 @@ pub(crate) mod draft_blocks;
 pub(crate) mod draft_carry;
 pub(crate) mod draft_check;
 pub(crate) mod draft_ocr;
+pub mod draft_upload;
 pub mod fake;
 pub mod images;
 pub mod kind;

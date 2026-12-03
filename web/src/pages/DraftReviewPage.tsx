@@ -6,7 +6,7 @@ import {
   type DraftBlockEdit,type DraftCheckItem,type DraftDecision,type DraftEvidence,type DraftFixAt,
   type DraftReview,type DraftReviewStart,type DraftSummary,
 } from "../api/types";
-import type { MaterialDetail,Unit } from "../api/types";
+import type { DraftUploadNote,MaterialDetail,Unit } from "../api/types";
 import { Dialog } from "../components/Dialog";
 import { OncePerPage } from "../components/OncePerPage";
 import { usePopover } from "../components/Popover";
@@ -19,7 +19,7 @@ import { materialFields,type MaterialChoice } from "../components/material/Mater
 import { MaterialContent } from "../components/material/MaterialViewer";
 import { OcrFollow } from "../components/material/Ocr";
 import {
-  DRAFT_LAYOUT_WAIT,DRAFT_OCR_FAILED,DRAFT_OCR_OFF,DRAFT_PDF_PRIVACY,DRAFT_REVIEW_TITLE,draftLayoutLine,
+  DRAFT_LAYOUT_WAIT,DRAFT_OCR_EMPTY,DRAFT_OCR_FAILED,DRAFT_OCR_OFF,DRAFT_PDF_PRIVACY,DRAFT_REVIEW_TITLE,draftLayoutLine,
 } from "../lib/draftReview";
 import { RATING_LABEL } from "../lib/prep";
 import { ATTACH_LESSON_TEXT } from "../lib/create";
@@ -48,6 +48,7 @@ function OpenForm() {
   const [title, setTitle] = useState("");
   const [draft, setDraft] = useState("");
   const [source, setSource] = useState<MaterialDetail | null>(null);
+  const [draftNote, setDraftNote] = useState<DraftUploadNote | null>(null);
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -65,8 +66,13 @@ function OpenForm() {
   // before, so only a run still going holds the form back.
   const ocrReading = !!source && ocrOpen(source.ocr);
   const ocrDown = !!source && ocrFailed(source.ocr);
-  const sourceReady = source?.text_status === "ready" && !source.text_truncated && !ocrReading;
+  // Over the review's limit already (`draft_note`): said now, not after a submit.
+  const tooLong = draftNote?.reason === "too_long";
+  const sourceReady = source?.text_status === "ready" && !source.text_truncated && !ocrReading && !tooLong;
   const fromFileText = sourceReady && canRunOcr(source) && source.text_source !== "ocr";
+  // Why the file's own text is cut: the server's reason first; a run that read nothing is done.
+  const fileTextLine = draftNote?.message
+    ?? (ocrDown ? DRAFT_OCR_FAILED : source?.ocr?.status === "done" ? DRAFT_OCR_EMPTY : DRAFT_OCR_OFF);
   const draftInput = method === "paste"
     ? draft.trim() && { draft: { title, text: draft } }
     : sourceReady && { source_material_id: source.id };
@@ -74,13 +80,16 @@ function OpenForm() {
   async function upload(file: File) {
     setError("");
     setSource(null);
+    setDraftNote(null);
     if (!/\.(docx|pdf)$/i.test(file.name)) {
       setError("請選 Word（.docx）或 PDF 檔。");
       return;
     }
     setUploading(true);
     try {
-      setSource(await api.uploadLibraryMaterial(file, { read_layout: true }));
+      const uploaded = await api.uploadLibraryMaterial(file, { read_layout: true });
+      setSource(uploaded);
+      setDraftNote(uploaded.draft_note ?? null);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -177,8 +186,9 @@ function OpenForm() {
             {source && (ocrReading || ocrDown) && <OcrFollow key={source.id} material={source}
               line={draftLayoutLine} onDone={setSource} onUpdate={setSource} />}
             {ocrReading && <p className="field-hint">{DRAFT_LAYOUT_WAIT}</p>}
-            {fromFileText && <p className="field-hint">{ocrDown ? DRAFT_OCR_FAILED : DRAFT_OCR_OFF}</p>}
-            {source && !ocrReading && !ocrDown && !sourceReady &&
+            {fromFileText && <p className="field-hint">{fileTextLine}</p>}
+            {tooLong && <ErrorText message={draftNote.message} />}
+            {source && !ocrReading && !ocrDown && !sourceReady && !tooLong &&
               <ErrorText message="這份檔案沒有完整的可讀文字，請換一份檔案或貼上初稿。" />}
           </div>
         )}

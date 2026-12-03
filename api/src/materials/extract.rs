@@ -53,9 +53,11 @@ pub struct Extracted {
     pub page_count: Option<i32>,
     /// The document had more text than [`MAX_EXTRACTED_CHARS`]; the rest was left out.
     pub truncated: bool,
-    /// A PDF whose text layer looks broken ([`super::ocr::poor_text`]) or has lost its line
-    /// structure ([`super::ocr::unbroken_text`]): read again by OCR.
+    /// A PDF whose text layer looks broken ([`super::ocr::poor_text`]): read again by OCR.
     pub poor_text: bool,
+    /// A PDF whose text layer has lost its line structure ([`super::ocr::unbroken_text`]): read
+    /// again by OCR when OCR reads all of its pages ([`super::ocr::wants_auto`]).
+    pub unbroken_text: bool,
 }
 
 impl Extracted {
@@ -66,6 +68,7 @@ impl Extracted {
             page_count: None,
             truncated: false,
             poor_text: false,
+            unbroken_text: false,
         }
     }
 
@@ -92,6 +95,7 @@ impl Extracted {
             page_count,
             truncated,
             poor_text: false,
+            unbroken_text: false,
         }
     }
 
@@ -253,9 +257,9 @@ fn pdf_blocks(pages: &[String]) -> Extracted {
             .collect()
     });
     let mut extracted = Extracted::from_blocks(blocks, page_count);
-    extracted.poor_text = extracted.status == TextStatus::Ready
-        && (super::ocr::poor_text(&pages.join("\n"), pages.len())
-            || super::ocr::unbroken_text(pages));
+    let ready = extracted.status == TextStatus::Ready;
+    extracted.poor_text = ready && super::ocr::poor_text(&pages.join("\n"), pages.len());
+    extracted.unbroken_text = ready && super::ocr::unbroken_text(pages);
     extracted
 }
 

@@ -17,6 +17,7 @@ use crate::prep::draft_blocks::{self, Piece};
 use crate::prep::draft_carry;
 use crate::prep::draft_check::{self, DraftBlock, Judgement, MAX_DRAFT_CHARS};
 use crate::prep::draft_ocr::{self, DraftRead};
+use crate::prep::draft_upload::{self, draft_chars};
 use crate::prep::selfcheck::{self, Rating};
 use crate::queue::handlers::{KIND_DRAFT_REVIEW_CHECK, REF_DRAFT_REVIEW_CHECK};
 use crate::teaching_context::owned_unit;
@@ -113,25 +114,8 @@ fn check_blocks(blocks: &[DraftBlock]) -> AppResult<()> {
     Ok(())
 }
 
-/// `16000` as 「16,000」.
-fn grouped(n: usize) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
-
 fn too_long(chars: usize) -> AppError {
-    AppError::bad_request(format!(
-        "初稿約 {} 字，檢核最多 {} 字。請刪掉不需要檢核的部分（例如課文全文或答案），或把學習單分成幾份初稿檢核。",
-        grouped(chars),
-        grouped(MAX_DRAFT_CHARS)
-    ))
+    AppError::bad_request(draft_upload::too_long_message(chars))
 }
 
 /// A Word draft read again from its stored file, for what only the file knows: heading styles,
@@ -284,6 +268,12 @@ pub(super) async fn create(
                     "無法讀取完整初稿，請改用較短的檔案或貼上文字。",
                 ));
             }
+            // Its length first: a PDF is read again and compared with OCR only for a draft that
+            // can be checked. (Cut from its text layer instead, it is measured again below.)
+            let chars = draft_chars(&row);
+            if chars > MAX_DRAFT_CHARS {
+                return Err(too_long(chars));
+            }
             let read = match row.ext.as_deref() {
                 Some("docx") => DraftRead {
                     pieces: match word_pieces(&state, &row).await {
@@ -419,7 +409,8 @@ pub(super) struct Detail {
     decisions: Vec<Decision>,
     worksheet_id: Option<i64>,
     items: &'static [selfcheck::SiopItem],
-    /// How an uploaded PDF was read, when the teacher should know (`prep::draft_ocr::notice`).
+    /// How an uploaded PDF was read, when the teacher should know (`prep::draft_ocr::notice`);
+    /// only on version 1, the one cut from the file.
     #[serde(skip_serializing_if = "Option::is_none")]
     notice: Option<&'static str>,
 }
@@ -539,7 +530,12 @@ pub(super) async fn get(
         decisions,
         worksheet_id,
         items: &selfcheck::ITEMS,
-        notice: review.read_note.as_deref().and_then(draft_ocr::notice),
+        // How the file was read concerns version 1, the one cut from it, not her later edits.
+        notice: review
+            .read_note
+            .as_deref()
+            .filter(|_| version_no == 1)
+            .and_then(draft_ocr::notice),
     }))
 }
 

@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
-import type { DraftDecision, DraftReview, MaterialDetail, MaterialOcr } from "../api/types";
+import type { DraftDecision, DraftReview, MaterialDetail, MaterialOcr, UploadedMaterial } from "../api/types";
 import { ocrConfig } from "../lib/ocr";
 import { draftEditKey, readStored } from "../lib/storage";
 import { baseRoutes, mockApi, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
@@ -334,6 +334,54 @@ it("says when a PDF draft is cut from the file's own text: OCR failed or not on 
   expect(save).toBeEnabled();
   expect(screen.queryByText(/讀初稿的版面/)).not.toBeInTheDocument();
   expect(screen.queryByText(/辨識沒有成功/)).not.toBeInTheDocument();
+});
+
+it("says what happens to a PDF draft that is not read for its layout", async () => {
+  signIn();
+  const PAGES = "這份 PDF 有 45 頁，文字辨識最多讀 40 頁，所以這次不用文字辨識讀版面，會直接用檔案裡的文字分區塊。";
+  let server: UploadedMaterial = { ...pdfDraft(ocrState("none"), { page_count: 45 }),
+    draft_note: { reason: "too_many_pages", message: PAGES } };
+  mockApi({
+    ...baseRoutes(),
+    [`GET ${ROOT}`]: [],
+    "POST /api/materials/upload": () => server,
+  });
+  const user = userEvent.setup({ applyAccept: false });
+  await uploadDraft(user, "deck.pdf");
+  const save = screen.getByRole("button", { name: "儲存初稿並檢核" });
+  const input = screen.getByLabelText("初稿檔案（.docx 或 .pdf）");
+  const again = async (name: string) =>
+    user.upload(input, new File(["%PDF-1.4"], name, { type: "application/pdf" }));
+
+  // More pages than OCR reads: the file's text, and the reason.
+  expect(await screen.findByText(PAGES)).toBeInTheDocument();
+  expect(screen.queryByText("這次沒有用文字辨識，會直接用檔案裡的文字分區塊。")).not.toBeInTheDocument();
+  expect(save).toBeEnabled();
+
+  // The same file already in use in her library.
+  const IN_USE = "這份檔案已經在你的教材庫裡，而且有課例、學習單或註記用到它。為了不改動它，這次不用文字辨識讀版面，會直接用檔案裡的文字分區塊。";
+  server = { ...pdfDraft(ocrState("none"), { id: 8 }), reused: true, draft_note: { reason: "in_use", message: IN_USE } };
+  await again("story.pdf");
+  expect(await screen.findByText(IN_USE)).toBeInTheDocument();
+  expect(screen.queryByText(PAGES)).not.toBeInTheDocument();
+  expect(save).toBeEnabled();
+
+  // Longer than a review takes: said at once, nothing to send.
+  const LONG = "初稿約 20,000 字，檢核最多 16,000 字。請刪掉不需要檢核的部分（例如課文全文或答案），或把學習單分成幾份初稿檢核。";
+  server = { ...pdfDraft(ocrState("none"), { id: 9 }), draft_note: { reason: "too_long", message: LONG } };
+  await again("long.pdf");
+  expect(await screen.findByText(LONG)).toBeInTheDocument();
+  expect(screen.queryByText(/檔案裡的文字分區塊/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/沒有完整的可讀文字/)).not.toBeInTheDocument();
+  expect(save).toBeDisabled();
+
+  // OCR ran and read nothing: the file's text, not 「沒有用文字辨識」.
+  server = pdfDraft(ocrState("done", 1, 1, "辨識完成，但沒有找到文字。"), { id: 10 });
+  await again("blank.pdf");
+  expect(await screen.findByText("文字辨識沒有讀到文字，會直接用檔案裡的文字分區塊。")).toBeInTheDocument();
+  expect(screen.queryByText("這次沒有用文字辨識，會直接用檔案裡的文字分區塊。")).not.toBeInTheDocument();
+  expect(screen.queryByText(LONG)).not.toBeInTheDocument();
+  expect(save).toBeEnabled();
 });
 
 const CRITERIA: DraftReview["items"] = [

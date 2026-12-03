@@ -875,6 +875,28 @@ pub async fn create_upload(
     }
 }
 
+/// Whether anything is built on a material's paragraphs: annotations, lessons it is linked to
+/// or whose SOP quotes it, prep sessions, worksheet templates, and worksheets or draft reviews that
+/// took it as their text. Replacing its text (an OCR run) would move or break their references.
+/// Worksheets and reviews are looked up among the owner's: nobody else uses her materials.
+pub async fn in_use(db: &PgPool, id: i64, teacher_id: i64) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM material_annotations WHERE material_id = $1)
+             OR EXISTS (SELECT 1 FROM material_links WHERE material_id = $1)
+             OR EXISTS (SELECT 1 FROM lesson_sop_versions WHERE material_id = $1)
+             OR EXISTS (SELECT 1 FROM prep_sessions WHERE material_id = $1)
+             OR EXISTS (SELECT 1 FROM worksheet_templates WHERE source_material_id = $1)
+             OR EXISTS (SELECT 1 FROM worksheets
+                         WHERE teacher_id = $2 AND material #>> '{source,material_id}' = $1::text)
+             OR EXISTS (SELECT 1 FROM draft_reviews
+                         WHERE teacher_id = $2 AND passage #>> '{source,material_id}' = $1::text)",
+    )
+    .bind(id)
+    .bind(teacher_id)
+    .fetch_one(db)
+    .await
+}
+
 /// The cleaned file name and type of an upload, after the checks on its metadata, type, size
 /// and content.
 fn validate_upload(
@@ -1079,12 +1101,9 @@ async fn insert_upload_row(state: &AppState, new: &NewUpload<'_>) -> sqlx::Resul
     .await?;
     // A scan, a photo or a broken text layer: OCR is queued now and started by the route
     // once it has read its response (docs/API.md「Phase 2.10」).
-    let row = if state.ocr.enabled() && ocr::wants_auto(file_type, extracted) {
-        let pages = ocr::known_pages(
-            file_type.kind.as_str(),
-            extracted.page_count,
-            state.ocr.config().max_pages,
-        );
+    let max_pages = state.ocr.config().max_pages;
+    let row = if state.ocr.enabled() && ocr::wants_auto(file_type, extracted, max_pages) {
+        let pages = ocr::known_pages(file_type.kind.as_str(), extracted.page_count, max_pages);
         ocr::open_run(&mut *tx, row.id, pages).await?.unwrap_or(row)
     } else {
         row

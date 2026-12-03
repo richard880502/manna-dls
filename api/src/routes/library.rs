@@ -26,6 +26,7 @@ use crate::materials::ocr;
 use crate::materials::store::{self, Deleted, Material, MaterialDetail, Upload, Usage};
 use crate::materials::thumbnail;
 use crate::materials::{self, Kind, FILE_TYPES};
+use crate::prep::draft_upload::{self, DraftNote};
 use crate::routes::http::{
     content_disposition, parse_range, private_bytes, sandboxed, Unsatisfiable,
 };
@@ -221,8 +222,9 @@ pub async fn create(
 /// `multipart/form-data` with the fields `file` (required), `title`, `source_note`,
 /// `lesson_id`, `purpose` (`material`, the default, or `worksheet_sample`; optional) and
 /// `read_layout` (`true` from the 初稿檢核 form: a PDF is read by OCR whatever its text layer,
-/// [`ocr::open_layout_run`]). The file is read into memory while its size is checked against the
-/// limit of its kind, so an oversized upload is refused before it is all received.
+/// unless `draft_note` in the answer says why not, [`draft_upload::read_layout`]). The file is
+/// read into memory while its size is checked against the limit of its kind, so an oversized
+/// upload is refused before it is all received.
 pub async fn upload(
     State(state): State<AppState>,
     teacher: AuthTeacher,
@@ -284,11 +286,9 @@ pub async fn upload(
     .await?;
     let mut row = uploaded.row;
     let mut opened = false;
+    let mut draft_note = None;
     if read_layout {
-        if let Some(open) = ocr::open_layout_run(&state, &row).await? {
-            row = open;
-            opened = true;
-        }
+        (row, opened, draft_note) = draft_upload::read_layout(&state, row, uploaded.reused).await?;
     }
     link_new(&state, teacher.id(), row.id, lesson_id).await?;
     // Read the answer before OCR starts: a fast job could otherwise finish first.
@@ -301,16 +301,20 @@ pub async fn upload(
     Ok(Json(Uploaded {
         detail,
         reused: uploaded.reused,
+        draft_note,
     }))
 }
 
-/// The upload answer: the material, plus `reused: true` when it was already in her library.
+/// The upload answer: the material, plus `reused: true` when it was already in her library, and
+/// for the draft form (`read_layout`) why a PDF is not read for its layout.
 #[derive(Debug, Serialize)]
 pub struct Uploaded {
     #[serde(flatten)]
     pub detail: MaterialDetail,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub reused: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub draft_note: Option<DraftNote>,
 }
 
 /// `POST /api/materials/:id/ocr` (「用 OCR 重新讀取」): reads an uploaded PDF or image again
