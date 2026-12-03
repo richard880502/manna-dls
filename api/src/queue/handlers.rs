@@ -74,9 +74,10 @@ static HANDLERS: [Handler; 8] = [
         run: |s, j| Box::pin(block_revise(s, j)),
         fail: |s, _, id, m| {
             Box::pin(async move {
-                crate::worksheet::revise::finish(&s.db, id, Err(m.to_string()), None)
-                    .await
-                    .map(|_| ())
+                crate::worksheet::revise::finish(&s.db, id, Err(m.to_string()), None).await?;
+                // A lost 配合新課文調整 block must not stall the blocks after it.
+                crate::worksheet::ai::adapt::after_revise(s, id).await;
+                Ok(())
             })
         },
     },

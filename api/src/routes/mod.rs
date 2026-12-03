@@ -27,6 +27,7 @@ pub mod suggestions;
 pub mod templates;
 pub mod units;
 pub mod upload;
+pub mod worksheet_adapt;
 pub mod worksheet_history;
 pub mod worksheet_revise;
 pub mod worksheet_snapshots;
@@ -330,6 +331,15 @@ pub fn api_router() -> Router<AppState> {
         .route(
             "/worksheets/{id}/proposals/{proposal_id}/reject",
             post(worksheet_revise::reject_proposal),
+        )
+        // 請 Manna 配合新課文調整
+        .route(
+            "/worksheets/{id}/compose-adaptation",
+            get(worksheet_adapt::get),
+        )
+        .route(
+            "/worksheets/{id}/compose-adaptation/cancel",
+            post(worksheet_adapt::cancel),
         )
         .route("/worksheets/{id}/sheet", get(worksheets::sheet))
         .route("/worksheets/{id}/versions", get(worksheets::versions))

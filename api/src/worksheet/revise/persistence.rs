@@ -25,6 +25,9 @@ pub struct Proposal {
     pub instruction: String,
     pub comment_ids: Vec<i64>,
     pub whole_block: bool,
+    /// Who asked: `teacher` (「改這一區」) or `compose_adapt` (Manna adapting a composed
+    /// worksheet to a new text; its `instruction` is the server's fixed one, not the teacher's).
+    pub origin: String,
     /// The how-many-th proposal for this block (「再改一次」 asks again with the next one).
     pub round: i32,
     /// What Manna says it changed (or its question, when it changed nothing).
@@ -73,6 +76,7 @@ struct Row {
     instruction: String,
     comment_ids: Vec<i64>,
     whole_block: bool,
+    origin: String,
     round: i32,
     status: String,
     proposed: Option<Value>,
@@ -91,7 +95,7 @@ struct Row {
 }
 
 const COLS: &str = "id, worksheet_id, block_id, base_version_no, base_block, instruction,
-    comment_ids, whole_block, round, status, proposed, reply, error, interaction_id,
+    comment_ids, whole_block, origin, round, status, proposed, reply, error, interaction_id,
     accepted_version_no, created_at, finished_at, decided_at, picture_actions, undone_at,
     set_aside_at, round_closed_at, adopted_later_at, adopted_later_version_no";
 
@@ -110,6 +114,7 @@ impl From<Row> for Proposal {
             instruction: r.instruction,
             comment_ids: r.comment_ids,
             whole_block: r.whole_block,
+            origin: r.origin,
             round: r.round,
             reply: r.reply,
             error: r.error,
@@ -327,6 +332,8 @@ pub struct NewProposal<'a> {
     pub instruction: &'a str,
     pub comment_ids: &'a [i64],
     pub whole_block: bool,
+    /// [`super::ORIGIN_TEACHER`] or [`super::ORIGIN_COMPOSE_ADAPT`].
+    pub origin: &'a str,
     pub round: i32,
     pub queue: Option<ProposalQueue<'a>>,
 }
@@ -339,8 +346,8 @@ pub async fn insert_running(db: &PgPool, new: NewProposal<'_>) -> AppResult<Prop
     let row: Result<Row, sqlx::Error> = sqlx::query_as(&format!(
         "INSERT INTO worksheet_block_proposals
            (worksheet_id, teacher_id, block_id, base_version_no, base_block, instruction,
-            comment_ids, whole_block, round, status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'running')
+            comment_ids, whole_block, round, status, origin)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'running', $10)
          RETURNING {COLS}"
     ))
     .bind(new.worksheet_id)
@@ -352,6 +359,7 @@ pub async fn insert_running(db: &PgPool, new: NewProposal<'_>) -> AppResult<Prop
     .bind(new.comment_ids)
     .bind(new.whole_block)
     .bind(new.round)
+    .bind(new.origin)
     .fetch_one(&mut *tx)
     .await;
     match row {

@@ -22,6 +22,10 @@ pub const MAX_INSTRUCTION_CHARS: usize = 2000;
 /// What a new code for a question added by the model is called in the schema.
 pub const NEW: &str = "new";
 
+/// Who asked for a proposal (`worksheet_block_proposals.origin`).
+pub const ORIGIN_TEACHER: &str = "teacher";
+pub const ORIGIN_COMPOSE_ADAPT: &str = "compose_adapt";
+
 pub const STATUS_RUNNING: &str = "running";
 pub const STATUS_PROPOSED: &str = "proposed";
 pub const STATUS_ACCEPTED: &str = "accepted";

@@ -104,6 +104,8 @@ export interface WsProposal {
   instruction: string;
   comment_ids: number[];
   whole_block: boolean;
+  /** 誰要求的：老師按「改這一區」，或 Manna 配合新課文調整（`instruction` 是系統的固定文字，不要顯示） */
+  origin: "teacher" | "compose_adapt";
   /** 這一區第幾次請 Manna 改 */
   round: number;
   reply: string;
@@ -232,4 +234,22 @@ export interface WsProposalAccepted {
   worksheet: WorksheetState;
   /** 圖片動作的結果 */
   pictures: PictureOutcome[];
+}
+
+/** GET /api/worksheets/{id}/compose-adaptation：請 Manna 配合新課文調整做到哪裡（不是這樣合成的學習單回 null） */
+export interface ComposeAdaptation {
+  /** cancelled：按了「停止調整」；還在改的那一區仍會完成 */
+  status: "running" | "done" | "cancelled";
+  /** 結束了（停止後最後一區也完成了）：不用再輪詢 */
+  finished: boolean;
+  total: number;
+  pending: number;
+  running_block_id: string | null;
+  /** 已調整並寫進學習單的區數 */
+  adjusted: number;
+  /** 沒有成功的區，內容維持原樣 */
+  failed: number;
+  failed_block_ids: string[];
+  /** 沒有調整的區（被刪掉了，或停止前還沒輪到） */
+  skipped: number;
 }
