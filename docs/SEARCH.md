@@ -29,6 +29,7 @@
 | 教材：平台教材、我的教材、教材牆、管理頁（`/api/browse/materials`、`/api/admin/library?kind=materials`） | `title` 標題（5）、`category` 類別（3）、`tags` 標籤（3）、`note` 來源說明（2）、`text` 全文（1） | `text` | `sort` 未指定時為 `relevance`：分數 → 新到舊 |
 | 範本：平台範本、我的範本、管理頁（`/api/browse/templates`、`/api/admin/library?kind=templates`） | `title`（5）、`category`（3）、`tags`（3）、`kind` 學習單種類（3）、`material` 原始教材標題（2） | 無 | 同上 |
 | 社群：探索、我的收藏、我的分享（`/api/community/…`） | `title`（5）、`labels` 教材類型與學生任務（3）、`objectives` 內容與語言目標（2） | 無 | 探索：`sort` 未指定時為 `relevance`，指定其他排序則照指定；收藏與我的分享：分數 → 原本順序 |
+| 社群資源：資源牆、我的收藏、我的資源（`/api/community/resources…`） | `title`（5）、`labels` 連結名稱（3）、`body` 內容（1） | `body` | 資源牆：`sort` 未指定時為 `relevance`，指定其他排序則照指定；收藏與我的資源：分數 → 原本順序 |
 | 知識庫條目（`/api/admin/knowledge/items`） | `code` 條目代碼與官方代碼（8）、`title`（5）、`category`（3）、`text` 條文（1） | `text` | 分數 → 原本順序 |
 | 教師案例（`/api/teacher-cases`） | `code` 案例代碼（8）、`topic` 主題（5）、`grade` 年級（3）、`summary` 摘要（2）、`details` 內容（1） | `details` | 分數 → 案例代碼 |
 

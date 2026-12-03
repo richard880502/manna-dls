@@ -231,7 +231,7 @@ async fn with_the_switch_off_every_endpoint_refuses_and_nothing_is_written() {
     assert_eq!(
         count(
             &app,
-            "SELECT COUNT(*) FROM worksheets WHERE shared_at IS NOT NULL"
+            "SELECT COUNT(*) FROM community_posts WHERE shared_at IS NOT NULL"
         )
         .await,
         0
@@ -270,7 +270,7 @@ async fn with_the_switch_off_every_endpoint_refuses_and_nothing_is_written() {
         )
         .await;
     assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(count(&app, "SELECT COUNT(*) FROM worksheet_saves").await, 0);
+    assert_eq!(count(&app, "SELECT COUNT(*) FROM community_saves").await, 0);
     assert_eq!(
         count(
             &app,
@@ -347,7 +347,7 @@ async fn only_the_owner_shares_and_a_new_worksheet_is_private() {
     assert_eq!(
         count(
             &app,
-            "SELECT COUNT(*) FROM worksheets WHERE shared_at IS NOT NULL"
+            "SELECT COUNT(*) FROM community_posts WHERE shared_at IS NOT NULL"
         )
         .await,
         0
@@ -1003,7 +1003,9 @@ async fn the_remix_is_a_private_copy_with_none_of_the_owners_links() {
     assert_eq!(state["template"], Value::Null);
     // It is private: not shared, not in the explore list, and has its own history.
     let row: (bool, Option<i64>, i64) = sqlx::query_as(
-        "SELECT shared_at IS NOT NULL, lesson_id, teacher_id FROM worksheets WHERE id = $1",
+        "SELECT EXISTS (SELECT 1 FROM community_posts p
+                         WHERE p.worksheet_id = w.id AND p.shared_at IS NOT NULL),
+                lesson_id, teacher_id FROM worksheets w WHERE id = $1",
     )
     .bind(copy)
     .fetch_one(&app.db)
