@@ -97,6 +97,11 @@ pub fn api_router() -> Router<AppState> {
             post(community::save).delete(community::unsave),
         )
         .route("/community/worksheets/{id}/remix", post(community::remix))
+        .route("/community/compose", post(community::compose))
+        .route(
+            "/community/compose/availability",
+            post(community::compose_availability),
+        )
         .route(
             "/community/worksheets/{id}/template",
             post(community::use_as_template),

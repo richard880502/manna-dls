@@ -90,8 +90,17 @@ export interface CommunityMinePage {
   offset: number;
 }
 
+/** 預覽裡所選版本會印的一個區塊（「挑大題」的選項） */
+export interface CommunityPreviewBlock {
+  id: string;
+  /** 印出的 A、B…；結語卡是 "" */
+  label: string;
+  title: string;
+}
+
 export interface CommunityPreview extends CommunityMeta {
   level: WsLevel;
+  blocks: CommunityPreviewBlock[];
   /** 學生版：學習單上印出來的內容，沒有別的 */
   sheet: WsSheet;
   note?: string;
@@ -224,4 +233,15 @@ export interface AdminCommunityPost {
   research_id: string;
   shared_at: string;
   hidden: boolean;
+}
+
+/** 挑大題合成（POST /api/community/compose）：順序就是新學習單裡區塊的順序 */
+export interface CommunityComposeRequest {
+  title?: string;
+  parts: { worksheet_id: number; block_ids: string[] }[];
+}
+
+export interface CommunityAvailability {
+  available: number[];
+  unavailable: number[];
 }

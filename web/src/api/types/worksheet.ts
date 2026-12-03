@@ -465,4 +465,6 @@ export interface WorksheetState extends WorksheetSummary {
   images: WorksheetImages;
   /** 「改編自 …」：拿社群裡別人分享的學習單改的；原件還在分享、開關也開著時才有，否則是 null */
   remixed_from: CommunityRemixSource | null;
+  /** 挑大題合成的學習單：仍在分享的來源（依合成順序）；其他是 [] */
+  composed_from: CommunityRemixSource[];
 }

@@ -7,6 +7,8 @@
 //! as its student sheet (what is printed), and a remix copies the document without any of those
 //! links ([`remix`]).
 
+pub mod compose;
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -298,7 +300,7 @@ fn content_of(value: serde_json::Value) -> Content {
     serde_json::from_value(value).unwrap_or_default()
 }
 
-fn owner_name(code: Option<String>) -> String {
+pub(crate) fn owner_name(code: Option<String>) -> String {
     code.unwrap_or_else(|| ANONYMOUS_NAME.to_string())
 }
 
@@ -309,7 +311,7 @@ macro_rules! owner_code {
     };
 }
 
-const OWNER_CODE: &str = owner_code!();
+pub(crate) const OWNER_CODE: &str = owner_code!();
 
 const CARD_COLUMNS: &str = concat!(
     "w.id, w.title, w.shared_at, w.share_allow_remix AS allow_remix,
@@ -318,7 +320,8 @@ const CARD_COLUMNS: &str = concat!(
     " AS owner_code,
         (w.teacher_id = $1) AS is_mine, w.settings ->> 'output' AS output,
         (SELECT COUNT(*) FROM worksheet_saves s WHERE s.worksheet_id = w.id) AS saves,
-        (SELECT COUNT(*) FROM worksheets r WHERE r.remixed_from = w.id) AS remixes,
+        (SELECT COUNT(*) FROM worksheets r WHERE r.remixed_from = w.id)
+          + (SELECT COUNT(*) FROM worksheet_compose_sources c WHERE c.source_id = w.id) AS remixes,
         EXISTS (SELECT 1 FROM worksheet_saves s
                  WHERE s.worksheet_id = w.id AND s.teacher_id = $1) AS saved,
         v.content"
@@ -331,7 +334,7 @@ const CARD_FROM: &str = "FROM worksheets w
 
 /// Shared, not deleted: the only worksheets the community ever shows.
 /// `alias` is empty for a query over `worksheets` alone.
-fn visible(alias: &str) -> String {
+pub(crate) fn visible(alias: &str) -> String {
     let p = if alias.is_empty() {
         String::new()
     } else {
@@ -614,7 +617,8 @@ pub async fn mine(state: &AppState, teacher_id: i64, q: &Query) -> AppResult<Min
         "SELECT w.id, w.title, w.updated_at, w.shared_at, w.share_name, w.share_allow_remix,
                 w.settings ->> 'output' AS output,
                 (SELECT COUNT(*) FROM worksheet_saves s WHERE s.worksheet_id = w.id) AS saves,
-                (SELECT COUNT(*) FROM worksheets r WHERE r.remixed_from = w.id) AS remixes,
+                (SELECT COUNT(*) FROM worksheets r WHERE r.remixed_from = w.id)
+                  + (SELECT COUNT(*) FROM worksheet_compose_sources c WHERE c.source_id = w.id) AS remixes,
                 v.content, {LABELS} AS labels, {OBJECTIVES} AS objectives,
                 COUNT(*) OVER () AS total
            FROM worksheets w
@@ -674,6 +678,8 @@ pub struct Preview {
     pub level: Level,
     /// The student version: what is printed on the worksheet, nothing else.
     pub sheet: Sheet,
+    /// The blocks that version prints, in order: what 挑大題 offers (compose.rs).
+    pub blocks: Vec<compose::PrintedBlock>,
 }
 
 async fn visible_meta(db: &PgPool, viewer: i64, id: i64) -> AppResult<(Meta, Content)> {
@@ -727,7 +733,13 @@ pub async fn preview(
         json!({"worksheet_id": id, "own": meta.is_mine, "level": level}),
     )
     .await?;
-    Ok(Preview { meta, level, sheet })
+    let blocks = compose::printed_blocks(&sheet);
+    Ok(Preview {
+        meta,
+        level,
+        sheet,
+        blocks,
+    })
 }
 
 /// A picture of a shared worksheet that its sheet prints: the storage key and SHA-256.

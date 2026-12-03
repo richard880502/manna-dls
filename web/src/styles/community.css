@@ -734,3 +734,76 @@
     transition: none;
   }
 }
+
+/* ---------------------------------------------------------------- 挑大題 and 組合籃 */
+.com-pick {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: var(--space-sm);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+}
+
+.com-pick legend {
+  padding: 0 var(--space-xs);
+  font-weight: 600;
+}
+
+.com-basket {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  margin-top: var(--space-lg);
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-paper-2);
+}
+
+.com-basket-text {
+  margin: 0;
+  font-weight: 600;
+}
+
+.com-basket-dialog {
+  display: grid;
+  gap: var(--space-sm);
+}
+
+.com-basket-list {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.com-basket-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-top: var(--space-sm);
+}
+
+.com-basket-block {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-card);
+  background: var(--color-paper-2);
+}
+
+.com-basket-acts {
+  display: flex;
+  gap: var(--space-xs);
+}

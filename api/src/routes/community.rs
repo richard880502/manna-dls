@@ -93,6 +93,27 @@ pub async fn remix(
     Ok((StatusCode::CREATED, Json(json!({"worksheet_id": copy}))))
 }
 
+/// `POST /api/community/compose`: one private worksheet from blocks of several shared ones.
+pub async fn compose(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiJson(req): ApiJson<community::compose::ComposeRequest>,
+) -> AppResult<(StatusCode, Json<Value>)> {
+    let copy = community::compose::compose(&state, teacher.id(), req).await?;
+    Ok((StatusCode::CREATED, Json(json!({"worksheet_id": copy}))))
+}
+
+/// `POST /api/community/compose/availability`: which worksheets can still be taken from.
+pub async fn compose_availability(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiJson(req): ApiJson<community::compose::AvailabilityRequest>,
+) -> AppResult<Json<community::compose::Availability>> {
+    Ok(Json(
+        community::compose::available(&state, teacher.id(), &req).await?,
+    ))
+}
+
 pub async fn use_as_template(
     State(state): State<AppState>,
     teacher: AuthTeacher,

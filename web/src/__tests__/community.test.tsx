@@ -73,7 +73,7 @@ const mine = (overrides: Partial<CommunityMine> = {}): CommunityMine => ({
 
 const preview = (c: CommunityCard): CommunityPreview => {
   const { cover: _cover, saved_at: _saved, ...meta } = c;
-  return { ...meta, level: "standard", sheet: sheet(c.title) };
+  return { ...meta, level: "standard", sheet: sheet(c.title), blocks: [] };
 };
 
 const on = (extra: Record<string, unknown> = {}) => ({
@@ -469,7 +469,10 @@ describe("社群: the admin switch", () => {
 });
 
 describe("社群: 改編自", () => {
-  const wsState = (remixed: WorksheetState["remixed_from"]): WorksheetState => worksheetState({
+  const wsState = (
+    remixed: WorksheetState["remixed_from"],
+    composed: WorksheetState["composed_from"] = [],
+  ): WorksheetState => worksheetState({
     id: 90,
     title: "改過的學習單",
     filename: "x",
@@ -487,6 +490,7 @@ describe("社群: 改編自", () => {
     saved_at: "2026-11-24T08:00:00Z",
     content: worksheetContent([], { show_objectives: false, levels: ["standard"] }),
     remixed_from: remixed,
+    composed_from: composed,
   });
 
   it("names the original and how its owner chose to be shown, and only while it is available", async () => {
@@ -502,5 +506,18 @@ describe("社群: 改編自", () => {
     renderApp("/worksheets/91");
     await screen.findByRole("heading", { name: "改過的學習單", level: 1 });
     expect(screen.queryByText(/改編自/)).toBeNull();
+  });
+
+  it("names every source of a composed worksheet that is still shared", async () => {
+    signIn();
+    mockApi({
+      ...baseRoutes({ community_enabled: true }),
+      "GET /api/worksheets/90": wsState(null, [
+        { id: 11, title: "雨傘架的故事", owner_name: "一位老師" },
+        { id: 12, title: "第二份", owner_name: "T-2026-007" },
+      ]),
+    });
+    renderApp("/worksheets/90");
+    expect(await screen.findByText("改編自「雨傘架的故事」（一位老師）、「第二份」（T-2026-007）")).toBeInTheDocument();
   });
 });

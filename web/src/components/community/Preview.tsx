@@ -5,6 +5,7 @@ import { LEVEL_LABEL } from "../../lib/worksheet";
 import { Dialog } from "../Dialog";
 import { ErrorText, Loading } from "../common";
 import { SheetPreview } from "../prep/SheetPreview";
+import { BlockPicker } from "./BlockPicker";
 import { Counts } from "./Counts";
 import { PostExtras } from "./PostText";
 import { outputLabel } from "./labels";
@@ -84,6 +85,7 @@ export function PreviewOverlay({
               ))}
             </div>
           )}
+          {preview && <BlockPicker card={card} preview={preview} />}
           {card.is_mine ? (
             <p className="field-hint">這是你分享的學習單，其他老師看到的就是這個樣子。</p>
           ) : (
