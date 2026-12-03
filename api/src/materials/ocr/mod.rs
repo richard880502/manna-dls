@@ -2,9 +2,9 @@
 //!
 //! * **When**: in the background after the upload response, for every image, for a PDF
 //!   without a text layer (`no_text`) or whose text layer the parser cannot read (`failed`),
-//!   and for a PDF whose text layer looks broken ([`poor_text`]); and on request
-//!   (`POST /api/materials/:id/ocr`). DOCX and TXT never. Knowledge-base files uploaded before
-//!   OCR get their run at startup ([`backfill_platform`]).
+//!   and for a PDF whose text layer looks broken ([`poor_text`]) or has lost its line structure
+//!   ([`unbroken_text`]); and on request (`POST /api/materials/:id/ocr`). DOCX and TXT never.
+//!   Knowledge-base files uploaded before OCR get their run at startup ([`backfill_platform`]).
 //! * **How**: one page image per request ([`render`], [`client`]), at most `OCR_CONCURRENCY`
 //!   pages at a time across the server, each page retried once on a timeout or a 5xx; a page
 //!   that still fails is recorded and the others go on ([`job`]).
@@ -159,6 +159,41 @@ pub fn poor_text(text: &str, pages: usize) -> bool {
     text.chars().filter(|c| *c == '\u{FFFD}').count() > MAX_REPLACEMENT_CHARS
 }
 
+/// A page has lost its line structure when it has at least this many visible characters…
+pub const UNBROKEN_PAGE_CHARS: usize = 400;
+/// …and its non-empty lines average more than this many. A printed line holds about 100 (A4
+/// landscape at a small size, or two columns the extractor puts on one line, about 200): past
+/// this the extractor found no line breaks, and the text is in the order it was drawn, not read.
+pub const UNBROKEN_LINE_CHARS: usize = 300;
+/// Such pages holding at least this share of the visible characters make the text layer broken:
+/// a long book with one odd page keeps its text layer (OCR reads at most `OCR_MAX_PAGES`).
+pub const UNBROKEN_SHARE: f64 = 0.25;
+
+/// Whether a PDF's text layer has lost its line structure (deterministic; thresholds above). The
+/// extractor cannot follow how some exporting programs place their text: it then returns a page
+/// as one long line in drawing order, with words glued where lines met, and every rule of
+/// [`poor_text`] passes because the characters themselves are fine. `pages` is the extractor's
+/// raw text, one entry per page.
+pub fn unbroken_text<S: AsRef<str>>(pages: &[S]) -> bool {
+    let visible = |s: &str| {
+        s.chars()
+            .filter(|c| !c.is_whitespace() && !c.is_control() && !html::is_format_char(*c))
+            .count()
+    };
+    let mut total = 0;
+    let mut unbroken = 0;
+    for page in pages {
+        let page = page.as_ref();
+        let chars = visible(page);
+        let lines = page.lines().filter(|l| visible(l) > 0).count();
+        total += chars;
+        if chars >= UNBROKEN_PAGE_CHARS && chars > UNBROKEN_LINE_CHARS * lines.max(1) {
+            unbroken += chars;
+        }
+    }
+    unbroken > 0 && unbroken as f64 >= total as f64 * UNBROKEN_SHARE
+}
+
 /// Whether an upload is read by OCR right away: images always, PDFs without a text layer or
 /// with a broken one. Never DOCX or TXT.
 pub fn wants_auto(file_type: FileType, extracted: &Extracted) -> bool {
@@ -238,6 +273,22 @@ pub async fn start_manual(state: &AppState, row: &MaterialRow) -> AppResult<Mate
     .await?;
     tx.commit().await?;
     Ok(opened)
+}
+
+/// A PDF uploaded as a draft for 初稿檢核 (`read_layout`) is read by OCR whatever its text layer
+/// looks like: its layout decides the draft's blocks, and the text layer only checks the
+/// characters (docs/API.md「初稿檢核」). Opens a run on a stored PDF that OCR never read (also one
+/// reused from an earlier upload); `None` when OCR or storage is off, or OCR has run on it.
+pub async fn open_layout_run(
+    state: &AppState,
+    row: &MaterialRow,
+) -> sqlx::Result<Option<MaterialRow>> {
+    let pdf = row.ext.as_deref() == Some("pdf") && row.storage_key.is_some();
+    if !state.ocr.enabled() || state.storage.is_none() || !pdf || row.ocr_status != STATUS_NONE {
+        return Ok(None);
+    }
+    let total = known_pages(&row.kind, row.page_count, state.ocr.config().max_pages);
+    open_run(&state.db, row.id, total).await
 }
 
 /// Starts the job of a run opened by [`open_run`] (no-op for a row without an open run).
@@ -428,6 +479,69 @@ mod tests {
         assert!(!poor_text(&format!("{base}{}", "\u{FFFD}".repeat(5)), 1));
         assert!(poor_text(&format!("{base}{}", "\u{FFFD}".repeat(6)), 1));
         assert!(poor_text("", 1));
+    }
+
+    /// The shape of a page whose text layer lost its lines (made-up words): options, a question
+    /// and the name line in drawing order, words glued where lines met, blanks turned into dots.
+    fn glued_page() -> String {
+        [
+            "1.2.3.4.\u{2022}a      for the cage \u{2192}     / bus driver little \u{2192}  / ",
+            "Q3. What does the horse do every morning?2. Look at the pets in the story and circle ",
+            "thepets you like. Which one is myideal pet?Name:Class:No.:Unit 2 Lesson 5 Owners at ",
+            "Home p.40~41Read and Answer \u{2014} Find out who feeds the pets.Q1. Where does Ben ",
+            "live?Q2. Why does Kim get up early?Circle, Match & Say!\u{2022}\u{2022}\u{2022}",
+            "\u{2022}\u{2022}\u{2022}\u{2022}Content Objective: I will name pets and say what ",
+            "owners do at home.Language Objective: I will use \"He/She feeds it ...\" to talk ",
+            "about a pet and \"I want a pet ... because ...\" to talk about my ideal pet.........",
+        ]
+        .concat()
+    }
+
+    #[test]
+    fn a_page_without_line_breaks_has_lost_its_lines() {
+        let page = glued_page();
+        assert!(!page.contains('\n'));
+        assert!(unbroken_text(&[page.as_str()]));
+        // The same page broken into lines of print is not.
+        let printed: Vec<String> = page
+            .split_inclusive(['?', '!', '.'])
+            .collect::<Vec<_>>()
+            .chunks(3)
+            .map(|c| c.concat())
+            .collect();
+        assert!(!unbroken_text(&[printed.join("\n")]));
+        // The other rules do not see it: the characters are fine.
+        assert!(!poor_text(&page, 1));
+    }
+
+    #[test]
+    fn unbroken_pages_need_enough_text_long_lines_and_a_quarter_of_the_document() {
+        let words = |n: usize| "abcd ".repeat(n / 4);
+        // 400 visible characters on one line: the page is long enough to judge.
+        assert!(unbroken_text(&[words(400)]));
+        assert!(!unbroken_text(&[words(396)]), "a short page is left alone");
+        // Lines averaging 300 visible characters are not yet past the limit; 304 are.
+        let two = |n: usize| format!("{}\n\n{}", words(n), words(n));
+        assert!(!unbroken_text(&[two(300)]));
+        assert!(unbroken_text(&[two(304)]));
+        // Blank lines and whitespace do not count as lines or characters.
+        assert!(unbroken_text(&[format!("{}\n \n\t\n", words(800))]));
+        // Long lines of print, wide table rows and two columns on one line stay under it.
+        let row = "Mrs. Lin | an umbrella stand | outside her shop | on a rainy Monday morning \
+            | twelve of thirty umbrellas | brought back by spring | 12 | 30";
+        assert!(!unbroken_text(&[[row; 12].join("\n")]));
+        // In a longer document such pages must hold a quarter of the text.
+        let normal = |lines: usize| {
+            vec!["Mrs. Lin put an umbrella stand outside her shop on a rainy Monday."; lines]
+                .join("\n")
+        };
+        let glued = glued_page();
+        assert!(unbroken_text(&[glued.clone(), normal(10)]));
+        let mut book = vec![normal(40); 10];
+        book.insert(3, glued);
+        assert!(!unbroken_text(&book), "one odd page of a book");
+        assert!(!unbroken_text::<&str>(&[]));
+        assert!(!unbroken_text(&["", "  "]));
     }
 
     #[test]

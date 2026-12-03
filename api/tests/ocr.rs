@@ -731,3 +731,181 @@ async fn long_pdfs_are_cut_at_the_page_limit_and_runs_resume_where_they_stopped(
     assert_eq!(calls.len(), before + 1, "only page 2 was read again");
     assert_eq!(calls.last().unwrap().input_snapshot["page"], 2);
 }
+
+// ---------------------------------------------------------------- 初稿檢核: a PDF draft (pdftoppm)
+
+/// The text layer of a made-up one-page worksheet (the fake's `FAKE_WORKSHEET`) that lost its
+/// lines: one line in drawing order, the reading order lost, words glued where lines met, answer
+/// lines and bullets turned into dots and stars.
+const DRAFT_LAYER: &str = "1.2.a. cage*b. stable*rabbit horse Pet Place Q2. Why does Kim get up \
+    early?2. Write about your ideal pet on p.40~41.Name:........Class:....No.:....Unit 2 Owners \
+    at HomeMy Ideal PetLearn and Write Sentence Check - Find out who feeds the pets.Q1. Where \
+    does Ben live?Circle, Match & Say!***Content Objective: I can name five pets and say what \
+    owners do at home.1. Watch the video at https://example.org/pets-video and look at thepets \
+    in it.";
+
+/// Text the layer has and OCR does not read (a fifth of the letters).
+const UNREAD: &str = " Language Objective: I can say which pet I want and tell my partner why \
+    I like that pet very much.";
+
+/// The blocks of that worksheet: the header part, then one per task, in reading order, with
+/// OCR's slips (earIy, vide0, 4O) spelled as in the text layer.
+const DRAFT_BLOCKS: [&str; 4] = [
+    "My Ideal Pet\nName: ________ Class: ____ No.: ____\nContent Objective: I can name five pets and say what owners do at home.",
+    "❶ Sentence Check — Find out who feeds the pets.\nQ1. Where does Ben live?\nQ2. Why does Kim get up early?",
+    "❷ Circle, Match & Say!\nPet | Place\n1. rabbit | a. cage\n2. horse | b. stable",
+    "Learn and Write\n1. Watch the video at https://example.org/pets-video and look at the pets in it.\n2. Write about your ideal pet on p.40~41.",
+];
+
+/// An upload from the 初稿檢核 form: `read_layout=true`.
+async fn upload_draft(app: &common::TestApp, t: &str, filename: &str, data: &[u8]) -> Value {
+    let (s, v) = app
+        .post_multipart(
+            "/api/materials/upload",
+            Some(t),
+            &[
+                Part::Text("read_layout", "true"),
+                Part::File("file", filename, data),
+            ],
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    v
+}
+
+fn open_review(id: i64) -> Value {
+    json!({
+        "source_material_id": id,
+        "material": { "title": "Lesson text", "text": PASSAGE },
+    })
+}
+
+/// A draft review of the uploaded draft: its detail, and what `draft_review_created` logged.
+async fn review(app: &common::TestApp, t: &str, id: i64) -> (Value, Value) {
+    let (s, created) = app
+        .post("/api/draft-reviews", Some(t), open_review(id))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{created}");
+    let (s, detail) = app
+        .get(&format!("/api/draft-reviews/{}", created["id"]), Some(t))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{detail}");
+    let logged: Value = sqlx::query_scalar(
+        "SELECT payload FROM usage_logs
+          WHERE event = 'draft_review_created' AND payload->>'review_id' = $1",
+    )
+    .bind(created["id"].to_string())
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    (detail, logged)
+}
+
+fn block_texts(detail: &Value) -> Vec<String> {
+    detail["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["text"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_draft_pdf_is_read_by_ocr_cut_by_its_layout_and_checked_against_its_text_layer() {
+    let dir = TempDir::new();
+    let app = test_app!(dir.configure(None, Some(OcrConfig::fake())));
+    if !poppler() {
+        return;
+    }
+    let t = app.teacher("T-OCR-DRAFT", "general").await;
+
+    // Its text layer looks fine to the library's rules, but from the draft form it is read by OCR
+    // anyway. While it is read, the review waits for it (no new upload needed).
+    let layer = pdf(&[vec![DRAFT_LAYER]]);
+    let library = upload(
+        &app,
+        &t,
+        "ideal pets.pdf",
+        &pdf(&[vec![&format!("{DRAFT_LAYER} ")]]),
+    )
+    .await;
+    assert_eq!(library["ocr"]["status"], "none", "{library}");
+    let up = upload_draft(
+        &app,
+        &t,
+        "ideal pets FAKE_OCR_WORKSHEET FAKE_OCR_SLOW.pdf",
+        &layer,
+    )
+    .await;
+    assert_eq!(up["text_status"], "ready");
+    assert_eq!(up["ocr"]["status"], "queued", "{up}");
+    let id = id_of(&up);
+    let (s, v) = app
+        .post("/api/draft-reviews", Some(&t), open_review(id))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
+    assert!(err_message(&v).contains("正在辨識文字"), "{v}");
+    let read = finished_ocr(&app, &t, id).await;
+    assert_eq!(read["text_source"], "ocr");
+    let (detail, logged) = review(&app, &t, id).await;
+    assert_eq!(block_texts(&detail), DRAFT_BLOCKS);
+    assert!(detail["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|b| b["page"] == 1));
+    assert!(detail.get("notice").is_none(), "{detail}");
+    assert_eq!(logged["read_by"], "ocr");
+    assert_eq!(logged["coverage"], 100);
+    assert!(
+        !logged.to_string().contains("Ideal"),
+        "numbers only: {logged}"
+    );
+    // The same file again from the draft form: the material already read is used.
+    let again = upload_draft(
+        &app,
+        &t,
+        "ideal pets FAKE_OCR_WORKSHEET FAKE_OCR_SLOW.pdf",
+        &layer,
+    )
+    .await;
+    assert_eq!(
+        (again["id"].as_i64(), again["reused"].as_bool()),
+        (Some(id), Some(true))
+    );
+    assert_eq!(again["ocr"]["status"], "done");
+
+    // A text layer with a line OCR did not read: the review says something may be missing. This
+    // one has lost its lines (one line of 449 letters), so even the library reads it by OCR.
+    let longer = pdf(&[vec![&format!("{DRAFT_LAYER}{UNREAD}")]]);
+    let up = upload(&app, &t, "partial FAKE_OCR_WORKSHEET.pdf", &longer).await;
+    assert_eq!(up["ocr"]["status"], "queued", "{up}");
+    finished_ocr(&app, &t, id_of(&up)).await;
+    let (detail, logged) = review(&app, &t, id_of(&up)).await;
+    assert_eq!(block_texts(&detail), DRAFT_BLOCKS);
+    assert_eq!(
+        detail["notice"],
+        "Manna 讀這份檔案時可能漏了一些文字，請對照原檔檢查。"
+    );
+    assert_eq!(logged["read_by"], "ocr");
+    let coverage = logged["coverage"].as_i64().unwrap();
+    assert!((60..90).contains(&coverage), "{logged}");
+
+    // OCR read something else than the file holds: the draft is cut from its text layer.
+    let other = pdf(&[LINES.to_vec()]);
+    let up = upload_draft(&app, &t, "story FAKE_OCR_WORKSHEET.pdf", &other).await;
+    finished_ocr(&app, &t, id_of(&up)).await;
+    let (detail, logged) = review(&app, &t, id_of(&up)).await;
+    assert_eq!(logged["read_by"], "text");
+    assert!(logged["coverage"].as_i64().unwrap() < 60, "{logged}");
+    assert!(detail["notice"]
+        .as_str()
+        .unwrap()
+        .contains("改用檔案裡的文字"));
+    let texts = block_texts(&detail).join("\n");
+    assert!(
+        texts.starts_with("Mrs. Lin put an umbrella stand"),
+        "{texts}"
+    );
+    assert!(!texts.contains("Ideal"), "{texts}");
+}

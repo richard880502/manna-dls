@@ -305,4 +305,6 @@ export interface UploadLibraryMaterialRequest {
   source_note?: string;
   lesson_id?: number;
   purpose?: MaterialPurpose;
+  /** 初稿檢核的上傳：PDF 一律先用 OCR 讀版面（docs/API.md「初稿檢核」）；其他上傳不送 */
+  read_layout?: boolean;
 }

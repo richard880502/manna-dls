@@ -219,9 +219,10 @@ pub async fn create(
 }
 
 /// `multipart/form-data` with the fields `file` (required), `title`, `source_note`,
-/// `lesson_id` and `purpose` (`material`, the default, or `worksheet_sample`; optional). The
-/// file is read into memory while its size is checked against the limit of its kind, so an
-/// oversized upload is refused before it is all received.
+/// `lesson_id`, `purpose` (`material`, the default, or `worksheet_sample`; optional) and
+/// `read_layout` (`true` from the 初稿檢核 form: a PDF is read by OCR whatever its text layer,
+/// [`ocr::open_layout_run`]). The file is read into memory while its size is checked against the
+/// limit of its kind, so an oversized upload is refused before it is all received.
 pub async fn upload(
     State(state): State<AppState>,
     teacher: AuthTeacher,
@@ -235,10 +236,14 @@ pub async fn upload(
     let mut source_note = String::new();
     let mut lesson_id: Option<i64> = None;
     let mut purpose = PURPOSE_MATERIAL;
+    let mut read_layout = false;
     let mut file: Option<(String, Bytes)> = None;
     while let Some(mut field) = form.next_field().await.map_err(multipart_error)? {
         match field.name().unwrap_or_default() {
             "title" => title = field.text().await.map_err(multipart_error)?,
+            "read_layout" => {
+                read_layout = field.text().await.map_err(multipart_error)?.trim() == "true"
+            }
             "purpose" => {
                 purpose =
                     catalog::parse_purpose(Some(&field.text().await.map_err(multipart_error)?))?
@@ -277,11 +282,19 @@ pub async fn upload(
         &store::accept_any,
     )
     .await?;
-    let row = uploaded.row;
+    let mut row = uploaded.row;
+    let mut opened = false;
+    if read_layout {
+        if let Some(open) = ocr::open_layout_run(&state, &row).await? {
+            row = open;
+            opened = true;
+        }
+    }
     link_new(&state, teacher.id(), row.id, lesson_id).await?;
     // Read the answer before OCR starts: a fast job could otherwise finish first.
     let detail = store::detail(&state.db, row.clone(), teacher.id()).await?;
-    if !uploaded.reused {
+    // A reused file's run (if any) already has its job.
+    if !uploaded.reused || opened {
         ocr::spawn_for(&state, &row);
     }
     // The same file she already had (for this purpose): that one again, said so.

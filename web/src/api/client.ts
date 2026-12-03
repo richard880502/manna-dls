@@ -703,9 +703,9 @@ export const api = {
     file: File,
     fields: UploadLibraryMaterialRequest = {},
   ) => {
-    const { title, source_note, lesson_id, purpose } = fields;
+    const { title, source_note, lesson_id, purpose, read_layout } = fields;
     return request<MaterialDetail>("POST", "/materials/upload", {
-      form: formOf({ title, source_note, lesson_id, purpose }, file),
+      form: formOf({ title, source_note, lesson_id, purpose, read_layout: read_layout ? "true" : undefined }, file),
     });
   },
   updateLibraryMaterial: (id: number, body: UpdateLibraryMaterialRequest) =>

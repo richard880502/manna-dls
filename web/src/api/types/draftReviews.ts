@@ -98,5 +98,7 @@ export interface DraftReview {
   };
   decisions: DraftDecision[];
   worksheet_id: number | null;
+  /** 上傳的 PDF 可能讀漏、或改用檔案裡的文字分區塊時，給教師的一句話；其他時候省略 */
+  notice?: string;
   items: DraftCriterion[];
 }

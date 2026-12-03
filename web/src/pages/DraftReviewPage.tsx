@@ -18,10 +18,12 @@ import {
 import { materialFields,type MaterialChoice } from "../components/material/MaterialChooser";
 import { MaterialContent } from "../components/material/MaterialViewer";
 import { OcrFollow } from "../components/material/Ocr";
-import { DRAFT_REVIEW_TITLE } from "../lib/draftReview";
+import {
+  DRAFT_LAYOUT_WAIT,DRAFT_OCR_FAILED,DRAFT_OCR_OFF,DRAFT_PDF_PRIVACY,DRAFT_REVIEW_TITLE,draftLayoutLine,
+} from "../lib/draftReview";
 import { RATING_LABEL } from "../lib/prep";
 import { ATTACH_LESSON_TEXT } from "../lib/create";
-import { ocrFailed,ocrOpen } from "../lib/ocr";
+import { canRunOcr,ocrFailed,ocrOpen } from "../lib/ocr";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useWorksheetActivity } from "../lib/useWorksheetActivity";
 import { usePoll } from "../lib/usePoll";
@@ -58,8 +60,12 @@ function OpenForm() {
   }, []);
 
   const passage = article && materialFields(article);
-  const ocrPending = source && (ocrOpen(source.ocr) || ocrFailed(source.ocr));
-  const sourceReady = source?.text_status === "ready" && !source.text_truncated && !ocrPending;
+  // A PDF draft is read by OCR first; when that run fails the server cuts the file's own text as
+  // before, so only a run still going holds the form back.
+  const ocrReading = !!source && ocrOpen(source.ocr);
+  const ocrDown = !!source && ocrFailed(source.ocr);
+  const sourceReady = source?.text_status === "ready" && !source.text_truncated && !ocrReading;
+  const fromFileText = sourceReady && canRunOcr(source) && source.text_source !== "ocr";
   const draftInput = method === "paste"
     ? draft.trim() && { draft: { title, text: draft } }
     : sourceReady && { source_material_id: source.id };
@@ -73,7 +79,7 @@ function OpenForm() {
     }
     setUploading(true);
     try {
-      setSource(await api.uploadLibraryMaterial(file));
+      setSource(await api.uploadLibraryMaterial(file, { read_layout: true }));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -155,7 +161,7 @@ function OpenForm() {
           <div className="draft-review-field">
             <label className="field-label" htmlFor={`${id}-file`}>初稿檔案（.docx 或 .pdf）</label>
             <input id={`${id}-file`} type="file" accept=".docx,.pdf" disabled={busy || uploading}
-              aria-describedby={`${id}-file-hint`}
+              aria-describedby={`${id}-file-hint ${id}-file-reading`}
               onChange={(event) => {
                 const file = event.currentTarget.files?.[0];
                 event.currentTarget.value = "";
@@ -164,11 +170,14 @@ function OpenForm() {
             <p id={`${id}-file-hint`} className="field-hint">
               會依大題（例如「一、」「Part A」「Warm-up」）分成區塊，表格整張算一塊，送出後可以再調整。初稿最多 16,000 字。
             </p>
+            <p id={`${id}-file-reading`} className="field-hint">{DRAFT_PDF_PRIVACY}</p>
             {uploading && <Loading label="上傳初稿中…" />}
             {source && <p className="meta">{source.filename ?? source.title}</p>}
-            {source && ocrPending &&
-              <OcrFollow key={source.id} material={source} onDone={setSource} />}
-            {source && !ocrPending && !sourceReady &&
+            {source && (ocrReading || ocrDown) && <OcrFollow key={source.id} material={source}
+              line={draftLayoutLine} onDone={setSource} onUpdate={setSource} />}
+            {ocrReading && <p className="field-hint">{DRAFT_LAYOUT_WAIT}</p>}
+            {fromFileText && <p className="field-hint">{ocrDown ? DRAFT_OCR_FAILED : DRAFT_OCR_OFF}</p>}
+            {source && !ocrReading && !ocrDown && !sourceReady &&
               <ErrorText message="這份檔案沒有完整的可讀文字，請換一份檔案或貼上初稿。" />}
           </div>
         )}
@@ -561,6 +570,7 @@ function Review({ reviewId }: { reviewId: number }) {
             {latest && !edit && <button className="text-link is-plain" type="button" disabled={busy}
               onClick={() => startEditing()}>編輯初稿</button>}
           </div>
+          {current.notice && <p className="material-warning" role="note">{current.notice}</p>}
           {edit && <p className="field-hint">儲存後會新增一版，原稿可從上方版本選單查看。</p>}
           {fixes && (fixes.inBlock.size > 0 || fixes.inserts.size > 0) && (
             <p className="field-hint">標籤是 SIOP 檢核建議修改或新增內容的位置，點標籤可以看那一項。</p>
