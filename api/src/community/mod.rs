@@ -842,6 +842,38 @@ pub async fn mine(state: &AppState, teacher_id: i64, q: &Query) -> AppResult<Min
     require_enabled(&state.db).await?;
     let (words, _, _) = check_query(q)?;
     let (limit, offset) = clamp(q);
+    let rows = mine_rows(&state.db, teacher_id, &words, None, limit, offset).await?;
+    let total = rows.first().map_or(0, |r| r.total);
+    let items = mine_items(&state.db, rows, &words).await?;
+    Ok(MinePage {
+        items,
+        total,
+        limit,
+        offset,
+    })
+}
+
+/// One of the caller's worksheets as 我的分享 lists it: what 分享 on 我的作品 opens the dialog
+/// with. Only hers, not deleted and with content (the ones that can be shared); a 404 otherwise,
+/// like `PUT /worksheets/{id}/share`.
+pub async fn mine_one(state: &AppState, teacher_id: i64, worksheet_id: i64) -> AppResult<Mine> {
+    require_enabled(&state.db).await?;
+    let words = search::Query::parse("");
+    let rows = mine_rows(&state.db, teacher_id, &words, Some(worksheet_id), 1, 0).await?;
+    mine_items(&state.db, rows, &words)
+        .await?
+        .pop()
+        .ok_or_else(|| AppError::not_found("找不到這份學習單。"))
+}
+
+async fn mine_rows(
+    db: &PgPool,
+    teacher_id: i64,
+    words: &search::Query,
+    only: Option<i64>,
+    limit: i64,
+    offset: i64,
+) -> AppResult<Vec<MineRow>> {
     let mut qb = QueryBuilder::<Postgres>::new(format!(
         "SELECT w.id, p.id AS post_id, w.title, w.updated_at, p.shared_at, p.share_name,
                 COALESCE(p.allow_remix, TRUE) AS allow_remix,
@@ -859,6 +891,10 @@ pub async fn mine(state: &AppState, teacher_id: i64, q: &Query) -> AppResult<Min
     ));
     qb.push_bind(teacher_id);
     qb.push(" AND w.deleted_at IS NULL AND w.generated");
+    if let Some(id) = only {
+        qb.push(" AND w.id = ");
+        qb.push_bind(id);
+    }
     words.push_filter(&mut qb, &FIELDS);
     qb.push(" ORDER BY ");
     if !words.is_empty() {
@@ -869,24 +905,29 @@ pub async fn mine(state: &AppState, teacher_id: i64, q: &Query) -> AppResult<Min
     qb.push_bind(limit);
     qb.push(" OFFSET ");
     qb.push_bind(offset);
-    let rows: Vec<MineRow> = qb.build_query_as().fetch_all(&state.db).await?;
-    let notes_on = crate::settings::community_resources_enabled(&state.db).await?;
+    Ok(qb.build_query_as().fetch_all(db).await?)
+}
+
+async fn mine_items(
+    db: &PgPool,
+    rows: Vec<MineRow>,
+    words: &search::Query,
+) -> AppResult<Vec<Mine>> {
+    let notes_on = crate::settings::community_resources_enabled(db).await?;
     let post_ids: Vec<i64> = rows.iter().filter_map(|r| r.post_id).collect();
     let (mut links, mut images) = if notes_on {
         (
-            attachments::links_of(&state.db, &post_ids).await?,
-            attachments::images_of(&state.db, &post_ids).await?,
+            attachments::links_of(db, &post_ids).await?,
+            attachments::images_of(db, &post_ids).await?,
         )
     } else {
         Default::default()
     };
-    let mut total = 0;
     let mut items = Vec::with_capacity(rows.len());
     for r in rows {
-        total = r.total;
         let post = r.post_id.unwrap_or_default();
         let content = content_of(r.content);
-        let matched = explain(&words, &r.title, &r.labels, &r.objectives);
+        let matched = explain(words, &r.title, &r.labels, &r.objectives);
         items.push(Mine {
             id: r.id,
             cover: cover(&r.title, &content),
@@ -907,12 +948,7 @@ pub async fn mine(state: &AppState, teacher_id: i64, q: &Query) -> AppResult<Min
             matched,
         });
     }
-    Ok(MinePage {
-        items,
-        total,
-        limit,
-        offset,
-    })
+    Ok(items)
 }
 
 // ---------------------------------------------------------------- preview

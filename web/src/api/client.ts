@@ -33,6 +33,7 @@ import type {
   AiResult,
   ApiErrorBody,
   AppConfig,
+  CommunityMine,
   CommunityMinePage,
   CommunityPage,
   CommunityPreview,
@@ -442,6 +443,8 @@ export const api = {
     compose: (body: CommunityComposeRequest) => post<CommunityComposeResult>("/community/compose", body),
     composeAvailability: (worksheetIds: number[]) =>
       post<CommunityAvailability>("/community/compose/availability", { worksheet_ids: worksheetIds }),
+    /** 一份自己的學習單的分享狀態（和「我的分享」的一列相同）：我的作品的「分享」用它打開分享視窗 */
+    shareState: (worksheetId: number) => get<CommunityMine>(`/worksheets/${worksheetId}/share`),
     share: (worksheetId: number, body: CommunityShareRequest) =>
       put<CommunityShareState>(`/worksheets/${worksheetId}/share`, body),
     /** 預覽裡的一張圖（JPEG；帶老師的權杖） */

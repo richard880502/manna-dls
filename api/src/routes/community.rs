@@ -136,6 +136,16 @@ pub async fn use_as_template(
     Ok((StatusCode::CREATED, Json(template)))
 }
 
+/// `GET /api/worksheets/{id}/share`: the owner's share of one worksheet, as 我的分享 lists it
+/// (分享 on 我的作品 opens the dialog with it).
+pub async fn share_state(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(id): ApiPath<i64>,
+) -> AppResult<Json<community::Mine>> {
+    Ok(Json(community::mine_one(&state, teacher.id(), id).await?))
+}
+
 /// `PUT /api/worksheets/{id}/share`: the owner shares, updates or withdraws.
 pub async fn share(
     State(state): State<AppState>,

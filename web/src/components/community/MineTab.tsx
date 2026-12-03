@@ -179,6 +179,10 @@ export function MineTab() {
             applied(state);
             setDialog(null);
           }}
+          onUnshared={(state) => {
+            applied(state);
+            setDialog(null);
+          }}
         />
       )}
     </div>

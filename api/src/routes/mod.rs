@@ -113,7 +113,10 @@ pub fn api_router() -> Router<AppState> {
             "/community/worksheets/{id}/template",
             post(community::use_as_template),
         )
-        .route("/worksheets/{id}/share", put(community::share))
+        .route(
+            "/worksheets/{id}/share",
+            get(community::share_state).put(community::share),
+        )
         .route(
             "/worksheets/{id}/share/images",
             post(community::share_image_upload).layer(DefaultBodyLimit::max(
