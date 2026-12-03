@@ -6,8 +6,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { RecordOp, RunDetail } from "../api/types";
 import { offlineConfig } from "../lib/offline";
 import { createOp, editOp, loadQueue, RecordSync, saveQueue, uploadStoredOps } from "../lib/recordQueue";
-import { loadRunSnapshot, saveRunSnapshot } from "../lib/runSnapshot";
-import { loadTeacher, saveTeacher, TOKEN_STORAGE_KEY } from "../lib/storage";
+import { listRunSnapshots, loadRunSnapshot, saveRunSnapshot } from "../lib/runSnapshot";
+import { loadTeacher, QUEUE_PREFIX, RUN_SNAPSHOT_PREFIX, saveTeacher, storedKeys, TOKEN_STORAGE_KEY } from "../lib/storage";
 import { installPlatform, watchInstallPrompt } from "../pwa/install";
 import { fakeRecordServer, recordEvent } from "../test/fakeRecordServer";
 import { baseRoutes, mockApi, renderApp, respond, signIn, teacher, type MockCall } from "../test/mockApi";
@@ -151,6 +151,30 @@ describe("bookmarks left behind", () => {
     expect(server.events.size).toBe(2);
   });
 
+  it("what the server refused is not asked again while the app is open", async () => {
+    signIn();
+    saveQueue("run:9", [editOp("never-created", { note: "x" })]);
+    saveQueue("run:12", [createOp("good", "phone")]);
+    const { routes } = serverRoutes();
+    const api = mockApi({
+      ...routes,
+      "POST /api/runs/12/events/sync": respond(404, { error: { code: "not_found", message: "找不到這節課" } }),
+    });
+    renderApp("/classes");
+    await waitFor(() => expect(api.callsTo("POST", SYNC)).toHaveLength(1));
+    await waitFor(() => expect(api.callsTo("POST", "/api/runs/12/events/sync")).toHaveLength(1));
+
+    for (let i = 0; i < 2; i++) {
+      await act(async () => {
+        window.dispatchEvent(new Event("online"));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+    }
+    expect(api.callsTo("POST", SYNC)).toHaveLength(1);
+    expect(api.callsTo("POST", "/api/runs/12/events/sync")).toHaveLength(1);
+    expect(loadQueue("run:12")).toHaveLength(1);
+  });
+
   it("a tap made while they are being sent is not lost", async () => {
     const first = createOp("good", "phone");
     const meanwhile = createOp("stuck", "phone");
@@ -178,6 +202,34 @@ describe("bookmarks left behind", () => {
     sync.setSavedEvents([recordEvent("old", "2026-11-12T01:00:00Z")], null);
     expect(sync.getSnapshot().events).toHaveLength(0);
     expect(sync.confirmed()).toEqual({ events: [], ended_at: null });
+  });
+});
+
+describe("room for the unsent bookmarks", () => {
+  it("keeps copies of the last two lessons only", () => {
+    let now = Date.parse("2026-11-12T01:00:00Z");
+    vi.spyOn(Date, "now").mockImplementation(() => (now += 1000));
+    for (const id of [1, 2, 3]) saveRunSnapshot(runDetail({ id }));
+    expect(storedKeys(RUN_SNAPSHOT_PREFIX).sort()).toEqual([`${RUN_SNAPSHOT_PREFIX}2`, `${RUN_SNAPSHOT_PREFIX}3`]);
+    saveRunSnapshot(runDetail({ id: 2 }));
+    saveRunSnapshot(runDetail({ id: 4 }));
+    expect(listRunSnapshots().map((run) => run.id).sort()).toEqual([2, 4]);
+  });
+
+  it("gives up those copies when storage is too full for a bookmark", () => {
+    saveRunSnapshot(runDetail());
+    const setItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key.startsWith(QUEUE_PREFIX) && storedKeys(RUN_SNAPSHOT_PREFIX).length > 0) {
+        throw new DOMException("full", "QuotaExceededError");
+      }
+      setItem.call(this, key, value);
+    });
+    const tap = createOp("stuck", "phone");
+    saveQueue("run:9", [tap]);
+    // On the device itself, not only in memory: it survives the app being closed.
+    expect(JSON.parse(window.localStorage.getItem(`${QUEUE_PREFIX}run:9`) ?? "[]")).toEqual([tap]);
+    expect(storedKeys(RUN_SNAPSHOT_PREFIX)).toEqual([]);
   });
 });
 

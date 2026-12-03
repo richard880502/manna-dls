@@ -6,7 +6,7 @@ mod common;
 
 use axum::http::{Method, StatusCode};
 use chrono::{DateTime, Utc};
-use manna_api::auth::{sha256_hex, SESSION_DAYS};
+use manna_api::auth::{sha256_hex, SESSION_DAYS, SESSION_MAX_DAYS};
 
 use common::TestApp;
 
@@ -101,6 +101,82 @@ async fn renewal_never_revives_a_session_or_outlives_its_invite() {
         .unwrap();
     assert_eq!(me(&app, &withdrawn).await, StatusCode::OK);
     assert_eq!(expires_at(&app, &withdrawn).await, fixed);
+}
+
+/// Moves the login `days` back, with `hours` of the session left.
+async fn logged_in_days_ago(app: &TestApp, token: &str, days: i64, hours: i32) {
+    sqlx::query(
+        "UPDATE sessions SET created_at = now() - make_interval(days => $2) WHERE token_hash = $1",
+    )
+    .bind(sha256_hex(token))
+    .bind(days as i32)
+    .execute(&app.db)
+    .await
+    .unwrap();
+    leave_hours(app, token, hours).await;
+}
+
+async fn ends_at_the_cap(app: &TestApp, token: &str) -> bool {
+    sqlx::query_scalar(
+        "SELECT expires_at = created_at + make_interval(days => $2) FROM sessions WHERE token_hash = $1",
+    )
+    .bind(sha256_hex(token))
+    .bind(SESSION_MAX_DAYS as i32)
+    .fetch_one(&app.db)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn use_never_takes_a_session_past_its_cap_and_it_can_be_ended_everywhere() {
+    let app = test_app!();
+    let token = app.teacher("T-SLIDE-5", "general").await;
+
+    // Five days before the cap, with two left: renewed only as far as the cap.
+    logged_in_days_ago(&app, &token, SESSION_MAX_DAYS - 5, 48).await;
+    assert_eq!(me(&app, &token).await, StatusCode::OK);
+    assert!(ends_at_the_cap(&app, &token).await);
+    let last = expires_at(&app, &token).await;
+    assert!((4 * 24..=5 * 24).contains(&hours_left(last)));
+    assert_eq!(me(&app, &token).await, StatusCode::OK);
+    assert_eq!(expires_at(&app, &token).await, last);
+
+    // The statement in docs/API.md「保持登入」 signs the account out on every device at once.
+    sqlx::query(
+        "UPDATE sessions SET revoked_at = now()
+          WHERE revoked_at IS NULL
+            AND teacher_id = (SELECT id FROM teachers WHERE research_id = 'T-SLIDE-5')",
+    )
+    .execute(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(me(&app, &token).await, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_build_without_a_service_worker_retires_the_one_browsers_have() {
+    let dir = std::env::temp_dir().join(format!("manna-pwa-{}", manna_api::auth::new_token()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let static_dir = dir.clone();
+    let app = test_app!(move |c: &mut manna_api::config::Config| c.static_dir = static_dir);
+
+    // No frontend at all is a broken deploy, not a decision: installed apps keep their copy.
+    let nothing = app.send_raw(Method::GET, "/sw.js", &[], Vec::new()).await;
+    assert_eq!(nothing.status, StatusCode::NOT_FOUND);
+
+    std::fs::write(dir.join("index.html"), "<html>manna-index</html>").unwrap();
+    let retire = app.send_raw(Method::GET, "/sw.js", &[], Vec::new()).await;
+    assert_eq!(retire.status, StatusCode::OK);
+    assert!(retire.header("content-type").contains("javascript"));
+    assert_eq!(retire.header("cache-control"), "no-cache");
+    let script = String::from_utf8_lossy(&retire.body);
+    assert!(script.contains("registration.unregister()"));
+    assert!(script.contains("caches.delete"));
+
+    std::fs::write(dir.join("sw.js"), "// built worker").unwrap();
+    let built = app.send_raw(Method::GET, "/sw.js", &[], Vec::new()).await;
+    assert_eq!(built.body, b"// built worker");
+    std::fs::remove_dir_all(dir).ok();
 }
 
 #[tokio::test]

@@ -19,6 +19,8 @@ use crate::AppState;
 pub const SESSION_DAYS: i64 = 30;
 /// A session in use is pushed back to [`SESSION_DAYS`] from now at most this often.
 pub const SESSION_RENEW_AFTER_HOURS: i64 = 24;
+/// However much it is used, renewal never takes a session past this long after its login.
+pub const SESSION_MAX_DAYS: i64 = 180;
 pub const BOOTSTRAP_RESEARCH_ID: &str = "PI-001";
 
 pub fn sha256_hex(data: impl AsRef<[u8]>) -> String {
@@ -193,10 +195,16 @@ struct SessionRow {
 /// session renews it ([`renew_session`]).
 pub async fn authenticate(db: &PgPool, token: &str) -> AppResult<AuthTeacher> {
     let token_hash = sha256_hex(token);
+    // Due: a day or more of its term used up, still short of the cap, and the account has an
+    // invite code left. CASE keeps the invite lookup to the requests that could renew.
     let session: Option<SessionRow> = sqlx::query_as(
         "SELECT t.id, t.research_id, t.school_track, t.role,
-                s.expires_at < now() + make_interval(days => $2) - make_interval(hours => $3)
-                    AS renewal_due
+                CASE WHEN s.expires_at < now() + make_interval(days => $2) - make_interval(hours => $3)
+                          AND s.expires_at < s.created_at + make_interval(days => $4)
+                     THEN EXISTS (SELECT 1 FROM invite_codes i
+                                   WHERE i.research_id = t.research_id AND i.revoked_at IS NULL)
+                     ELSE false
+                END AS renewal_due
            FROM sessions s JOIN teachers t ON t.id = s.teacher_id
           WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()
             AND t.deleted_at IS NULL",
@@ -204,6 +212,7 @@ pub async fn authenticate(db: &PgPool, token: &str) -> AppResult<AuthTeacher> {
     .bind(&token_hash)
     .bind(SESSION_DAYS as i32)
     .bind(SESSION_RENEW_AFTER_HOURS as i32)
+    .bind(SESSION_MAX_DAYS as i32)
     .fetch_optional(db)
     .await?;
     let session =
@@ -218,20 +227,22 @@ pub async fn authenticate(db: &PgPool, token: &str) -> AppResult<AuthTeacher> {
 }
 
 /// Sliding expiry, so a teacher who keeps using the app (the installed one above all) stays
-/// signed in. Never revives an expired or logged-out session, and stops once every invite code
-/// of the account is revoked: such a session then ends at the date it already has.
+/// signed in, up to [`SESSION_MAX_DAYS`] after the login. Never revives an expired or logged-out
+/// session. [`authenticate`] also stops asking once every invite code of the account is revoked:
+/// such a session then ends at the date it already has.
 async fn renew_session(db: &PgPool, token_hash: &str) -> sqlx::Result<()> {
     sqlx::query(
-        "UPDATE sessions s SET expires_at = now() + make_interval(days => $2)
-          WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()
-            AND s.expires_at < now() + make_interval(days => $2) - make_interval(hours => $3)
-            AND EXISTS (SELECT 1 FROM teachers t
-                          JOIN invite_codes i ON i.research_id = t.research_id
-                         WHERE t.id = s.teacher_id AND i.revoked_at IS NULL)",
+        "UPDATE sessions
+            SET expires_at = LEAST(now() + make_interval(days => $2),
+                                   created_at + make_interval(days => $4))
+          WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now()
+            AND expires_at < now() + make_interval(days => $2) - make_interval(hours => $3)
+            AND expires_at < created_at + make_interval(days => $4)",
     )
     .bind(token_hash)
     .bind(SESSION_DAYS as i32)
     .bind(SESSION_RENEW_AFTER_HOURS as i32)
+    .bind(SESSION_MAX_DAYS as i32)
     .execute(db)
     .await?;
     Ok(())

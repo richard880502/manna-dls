@@ -1,7 +1,7 @@
 // sw.js run against a stand-in browser, and the list of files the build gives it.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import source from "../pwa/sw.js?raw";
-import { PUBLIC_SHELL, shellFiles } from "../pwa/vitePlugin";
+import { missingShellFiles, PUBLIC_SHELL, shellFiles } from "../pwa/vitePlugin";
 
 const ORIGIN = "https://app.test";
 
@@ -20,9 +20,13 @@ function answer(from: string, status = 200): Answer {
 const pathOf = (target: string | { url: string }) =>
   new URL(typeof target === "string" ? target : target.url, ORIGIN).pathname;
 
-function installWorker(network: (path: string) => Promise<Answer>) {
+/** One build's worker in a browser whose caches are `stores`. */
+function installWorker(
+  network: (path: string) => Promise<Answer>,
+  version = "new",
+  stores = new Map<string, Map<string, Answer>>(),
+) {
   const handlers: Record<string, (event: never) => void> = {};
-  const stores = new Map<string, Map<string, Answer>>();
   const store = (name: string) => {
     const found = stores.get(name) ?? new Map<string, Answer>();
     stores.set(name, found);
@@ -41,6 +45,7 @@ function installWorker(network: (path: string) => Promise<Answer>) {
       put: async (request: { url: string }, response: Answer) => void store(name).set(pathOf(request), response),
       keys: async () => [...store(name).keys()].map((url) => ({ url })),
       delete: async (request: { url: string }) => store(name).delete(pathOf(request)),
+      match: async (target: string) => store(name).get(pathOf(target)),
     }),
     keys: async () => [...stores.keys()],
     delete: async (name: string) => stores.delete(name),
@@ -50,7 +55,7 @@ function installWorker(network: (path: string) => Promise<Answer>) {
     },
   };
   const self = {
-    __MANNA_SHELL__: { version: "new", precache: ["/index.html", "/assets/main-1.js", "/manifest.webmanifest"] },
+    __MANNA_SHELL__: { version, precache: ["/index.html", "/assets/main-1.js", "/manifest.webmanifest"] },
     location: { origin: ORIGIN },
     addEventListener: (type: string, handler: (event: never) => void) => {
       handlers[type] = handler;
@@ -137,13 +142,36 @@ describe("service worker", () => {
     expect((await opened)?.from).toBe("network /index.html");
   });
 
-  it("keeps a font once used, and drops the shell of the build before", async () => {
+  it("keeps the shell of the build before for one more round", async () => {
+    const net = network();
+    const stores = new Map<string, Map<string, Answer>>();
+    const deploy = async (version: string) => {
+      const worker = installWorker(net.fetch, version, stores);
+      await worker.lifecycle("install");
+      await worker.lifecycle("activate");
+      return worker;
+    };
+    const shells = () => [...stores.keys()].filter((name) => name.startsWith("manna-shell-")).sort();
+
+    await deploy("a");
+    await deploy("b");
+    expect(shells()).toEqual(["manna-shell-a", "manna-shell-b"]);
+    await deploy("c");
+    expect(shells()).toEqual(["manna-shell-b", "manna-shell-c"]);
+
+    // A build whose install failed never ran, so it is not "the one before".
+    net.set("broken");
+    await expect(installWorker(net.fetch, "d", stores).lifecycle("install")).rejects.toThrow();
+    net.set("up");
+    await deploy("e");
+    expect(shells()).toEqual(["manna-shell-c", "manna-shell-e"]);
+  });
+
+  it("keeps a font once used", async () => {
     const net = network();
     const worker = installWorker(net.fetch);
-    worker.stores.set("manna-shell-old", new Map([["/index.html", answer("old")]]));
     await worker.lifecycle("install");
     await worker.lifecycle("activate");
-    expect([...worker.stores.keys()].sort()).toEqual(["manna-assets", "manna-shell-new"]);
 
     await worker.request("/assets/font-7.woff2");
     await Promise.resolve();
@@ -175,6 +203,15 @@ describe("the saved shell of a build", () => {
       "/assets/shared-2.js",
       ...PUBLIC_SHELL,
     ]);
+  });
+
+  it("stops the build when a public file it saves is gone", async () => {
+    const there = async () => undefined;
+    expect(await missingShellFiles("/public", there)).toEqual([]);
+    const gone = async (path: string) => {
+      if (path === "/public/icon-192.png") throw new Error("ENOENT");
+    };
+    expect(await missingShellFiles("/public", gone)).toEqual(["/icon-192.png"]);
   });
 
   it("has a new version when the page changes", () => {

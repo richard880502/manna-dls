@@ -11,6 +11,25 @@ export const PUBLIC_SHELL = [
   "/icon-maskable-512.png",
 ];
 
+/**
+ * The names of [`PUBLIC_SHELL`] that `exists` cannot find. One missing file would make every
+ * device's install fail without a word, so the build stops instead.
+ */
+export async function missingShellFiles(
+  publicDir: string,
+  exists: (path: string) => Promise<unknown>,
+): Promise<string[]> {
+  const found = await Promise.all(
+    PUBLIC_SHELL.map((name) =>
+      exists(`${publicDir}${name}`).then(
+        () => null,
+        () => name,
+      ),
+    ),
+  );
+  return found.filter((name) => name !== null);
+}
+
 interface BuiltFile {
   type: "chunk" | "asset";
   fileName: string;
@@ -54,11 +73,17 @@ function fingerprint(text: string): string {
 
 /** Builds `src/pwa/sw.js` to `/sw.js` with the list of this build's files above it. */
 export function serviceWorker(): Plugin {
+  let publicDir = "";
   return {
     name: "manna-service-worker",
     apply: "build",
     enforce: "post",
-    buildStart() {
+    configResolved(config) {
+      publicDir = config.publicDir;
+    },
+    async buildStart() {
+      const missing = await missingShellFiles(publicDir, (path) => this.fs.stat(path));
+      if (missing.length > 0) this.error(`service worker: ${publicDir} has no ${missing.join(", ")}`);
       this.emitFile({ type: "chunk", id: "src/pwa/sw.js", fileName: "sw.js" });
     },
     generateBundle: {

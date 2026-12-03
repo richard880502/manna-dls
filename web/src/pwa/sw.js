@@ -6,11 +6,13 @@
 //   with a server error or is too slow (a weak classroom network).
 // - /assets/* (content-hashed names): the saved copy first.
 // - The manifest and icons: the network first, the saved copy as a fallback.
-// - /api/* and the research dashboard are never touched: no teacher data is cached here.
+// - /api/* and the research dashboard's pages are never touched (its scripts and styles are
+//   ordinary /assets/ files), so no teacher or research data is cached here.
 
 const { version, precache } = self.__MANNA_SHELL__;
 const SHELL = `manna-shell-${version}`;
 const ASSETS = "manna-assets";
+const STATE = "manna-state";
 const ASSET_LIMIT = 300;
 const PAGE_WAIT_MS = 4000;
 
@@ -31,9 +33,14 @@ self.addEventListener("activate", (event) => {
 });
 
 async function cleanUp() {
+  // The shell of the worker before this one stays one more round: a page opened from it may
+  // still ask for its files.
+  const state = await caches.open(STATE);
+  const previous = await (await state.match("/active-shell"))?.text();
   for (const name of await caches.keys()) {
-    if (name.startsWith("manna-shell-") && name !== SHELL) await caches.delete(name);
+    if (name.startsWith("manna-shell-") && name !== SHELL && name !== previous) await caches.delete(name);
   }
+  await state.put("/active-shell", new Response(SHELL));
   // Fonts are saved as pages need them; the oldest go once there are too many.
   const assets = await caches.open(ASSETS);
   const saved = await assets.keys();

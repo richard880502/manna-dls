@@ -167,8 +167,13 @@ pub fn build_app(state: AppState) -> Router {
     let index = static_dir.join("index.html");
     let spa_fallback = move |uri: Uri| spa_index(index.clone(), uri);
     let files = ServeDir::new(&static_dir).fallback(spa_fallback.into_service());
+    let (worker, shell) = (static_dir.join("sw.js"), static_dir.join("index.html"));
     Router::new()
         .nest("/api", routes::api_router().with_state(state))
+        .route(
+            "/sw.js",
+            get(move || service_worker(worker.clone(), shell.clone())),
+        )
         .route(
             "/dashboard",
             get({
@@ -200,6 +205,26 @@ async fn revalidate_app_files(request: Request, next: Next) -> Response {
             .insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     }
     response
+}
+
+/// Removes the service worker browsers still have, in a build that ships none.
+const RETIRE_WORKER: &str = include_str!("retire_sw.js");
+
+/// `/sw.js`: the frontend build's service worker, or [`RETIRE_WORKER`] when the build has none. A
+/// frontend that is missing altogether is a broken deploy, not that decision: 404, so installed
+/// apps keep what they saved.
+async fn service_worker(built: PathBuf, index: PathBuf) -> Response {
+    let script = match tokio::fs::read(&built).await {
+        Ok(script) => script,
+        Err(error)
+            if error.kind() == std::io::ErrorKind::NotFound
+                && tokio::fs::try_exists(&index).await.unwrap_or(false) =>
+        {
+            RETIRE_WORKER.as_bytes().to_vec()
+        }
+        Err(_) => return StatusCode::NOT_FOUND.into_response(),
+    };
+    ([(CONTENT_TYPE, "text/javascript; charset=utf-8")], script).into_response()
 }
 
 /// True for paths that name a file (anything under `/assets/`, or a last segment with an
