@@ -1,5 +1,6 @@
 import { loadToken } from "../lib/storage";
 import type {
+  ComposeAdaptation,
   TryPromptRequest,
   UploadLibraryMaterialRequest,
   CreateWorksheetSnapshotRequest,
@@ -38,14 +39,20 @@ import type {
   CommunityQuery,
   CommunityAvailability,
   CommunityComposeRequest,
+  CommunityComposeResult,
   CommunityShareRequest,
   AdminCommunityPostPage,
+  AdminCommunityReport,
+  CommunityReported,
+  CommunityReportRequest,
   PostImage,
   ResourceDetail,
   ResourceMinePage,
   ResourcePage,
   ResourceQuery,
   ResourceRequest,
+  WorksheetResource,
+  WorksheetResourcePage,
   CommunityShareState,
   CommunitySettings,
   ClassDetail,
@@ -413,10 +420,16 @@ export const api = {
   saveCommunitySettings: (change: { enabled?: boolean; resources_enabled?: boolean }) =>
     put<CommunitySettings>("/admin/community-settings", change),
   /** 主持人的社群貼文清單，新到舊；`hidden` 不給＝全部（分頁：`limit` 最多 60）。 */
-  communityPosts: (q: { hidden?: boolean; limit?: number; offset?: number } = {}) =>
+  communityPosts: (q: { hidden?: boolean; reported?: boolean; limit?: number; offset?: number } = {}) =>
     get<AdminCommunityPostPage>("/admin/community/posts", q),
   hideCommunityPost: (postId: number, hidden: boolean) =>
     put<{ id: number; hidden: boolean }>(`/admin/community/posts/${postId}/hidden`, { hidden }),
+  /** 一則貼文的回報（含回報者代號和說明），主持人專用 */
+  communityReports: (postId: number) =>
+    get<{ items: AdminCommunityReport[] }>(`/admin/community/posts/${postId}/reports`),
+  /** 「不處理」：把這則貼文還沒處理的回報都結案 */
+  dismissCommunityReports: (postId: number) =>
+    put<{ id: number; dismissed: number }>(`/admin/community/posts/${postId}/reports`, { action: "dismiss" }),
   community: {
     explore: (q: CommunityQuery = {}) => get<CommunityPage>("/community/worksheets", q),
     saved: (q: CommunityQuery = {}) => get<CommunityPage>("/community/saves", q),
@@ -426,7 +439,7 @@ export const api = {
     unsave: (id: number) => del<{ id: number; saved: boolean }>(`/community/worksheets/${id}/save`),
     remix: (id: number) => post<{ worksheet_id: number }>(`/community/worksheets/${id}/remix`),
     useAsTemplate: (id: number) => post<WsTemplateDetail>(`/community/worksheets/${id}/template`),
-    compose: (body: CommunityComposeRequest) => post<{ worksheet_id: number }>("/community/compose", body),
+    compose: (body: CommunityComposeRequest) => post<CommunityComposeResult>("/community/compose", body),
     composeAvailability: (worksheetIds: number[]) =>
       post<CommunityAvailability>("/community/compose/availability", { worksheet_ids: worksheetIds }),
     share: (worksheetId: number, body: CommunityShareRequest) =>
@@ -437,6 +450,11 @@ export const api = {
     /** 貼文的一張圖（任何一種貼文；帶老師的權杖） */
     postImage: (imageId: number) => downloadBlob(`/community/post-images/${imageId}`, "picture.jpg"),
     deletePostImage: (imageId: number) => del<{ id: number; deleted: boolean }>(`/community/post-images/${imageId}`),
+    /** 回報一份分享的學習單或一則資源（作者不會知道） */
+    reportWorksheet: (id: number, body: CommunityReportRequest) =>
+      post<CommunityReported>(`/community/worksheets/${id}/report`, body),
+    reportResource: (id: number, body: CommunityReportRequest) =>
+      post<CommunityReported>(`/community/resources/${id}/report`, body),
     /** 分享學習單時附上的圖片；貼文還沒有時由伺服器先建一則「不公開」的 */
     addShareImage: (worksheetId: number, file: File) =>
       request<PostImage>("POST", `/worksheets/${worksheetId}/share/images`, { form: formOf({}, file) }),
@@ -453,6 +471,14 @@ export const api = {
       addImage: (id: number, file: File) =>
         request<PostImage>("POST", `/community/resources/${id}/images`, { form: formOf({}, file) }),
     },
+  },
+  /** 搭配資源：掛在自己的學習單上的教師端參考（docs/API.md「資源的關聯、搭配學習單」） */
+  worksheetResources: {
+    list: (worksheetId: number) => get<WorksheetResourcePage>(`/worksheets/${worksheetId}/resources`),
+    add: (worksheetId: number, body: { post_id: number; block_id?: string | null }) =>
+      post<WorksheetResource>(`/worksheets/${worksheetId}/resources`, body),
+    remove: (worksheetId: number, postId: number) =>
+      del<{ post_id: number; used: boolean }>(`/worksheets/${worksheetId}/resources/${postId}`),
   },
   memorySettings: () => get<MemorySettings>("/admin/memory-settings"),
   saveMemorySettings: (enabled: boolean) => put<MemorySettings>("/admin/memory-settings", { enabled }),
@@ -588,6 +614,10 @@ export const api = {
   /** 放棄（failed／stale 時是「知道了」） */
   rejectWorksheetProposal: (id: number, proposalId: number) =>
     post<WsProposal>(`/worksheets/${id}/proposals/${proposalId}/reject`),
+  // 請 Manna 配合新課文調整
+  composeAdaptation: (id: number) => get<ComposeAdaptation | null>(`/worksheets/${id}/compose-adaptation`),
+  cancelComposeAdaptation: (id: number) =>
+    post<{ cancelled: boolean }>(`/worksheets/${id}/compose-adaptation/cancel`),
   worksheetSopSyncPreview: (id: number) => get<SopSyncPreview>(`/worksheets/${id}/sop-sync`),
   /** 只有教師按了確認才呼叫 */
   applyWorksheetSopSync: (id: number, keys: string[], preview: Pick<SopSyncPreview, "sop_version_no" | "worksheet_version_no" | "worksheet_updated_at" | "lesson_id">) =>

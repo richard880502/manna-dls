@@ -4,6 +4,7 @@
 //! and synchronization commands live in submodules. None depend on HTTP extractors or views.
 
 pub mod editing;
+pub mod proposals;
 pub mod query;
 pub mod synchronization;
 
@@ -77,7 +78,7 @@ pub struct CreateWorksheet {
 
 /// A library material the teacher chose (her own, or a platform one from 教材參考), as the
 /// worksheet's material snapshot: deleting the material later does not change the worksheet.
-async fn chosen_material(
+pub(crate) async fn chosen_material(
     db: &sqlx::PgPool,
     teacher_id: i64,
     material_id: i64,

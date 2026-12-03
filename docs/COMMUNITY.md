@@ -132,6 +132,42 @@
   查看與調整順序的視窗、「合成一份學習單」。錯誤用伺服器的話顯示在視窗裡；來源被取消分享或隱藏時可一鍵從組合籃拿掉。
   組合籃裡的版本不一致時視窗提醒一次。
 
+### 來源、逐區來源與「配合新課文調整」（#243）
+
+- **自己的學習單一律可挑**（不論有沒有分享、有沒有被主持人隱藏貼文）：`lock_sources` 分兩個查詢——
+  (1) 自己的、沒刪的學習單（`FOR SHARE OF w`）；還沒產生內容的 400「這份學習單還沒有內容，不能挑大題。」
+  (2) 其餘編號走原本的規則（在牆上、`allow_remix`；`FOR SHARE OF w, cp`）。不能寫成一個 `LEFT JOIN … FOR SHARE OF w, cp`：
+  Postgres 不允許鎖外部連結可為空的那一側（`FOR SHARE cannot be applied to the nullable side of an outer join`，已在測試資料庫確認）。
+  別人沒分享的學習單仍是 404，訊息不帶標題。自己的來源保留自己的教師備註，不算別人的改編數。
+  網頁：「我的分享」每列多一個「挑大題」（有內容的學習單），區塊清單取自它的學生版（`GET /api/worksheets/{id}/sheet`）。
+- **每個來源記 `origin`**（`worksheet_compose_sources.origin`）：`own`（自己的）、`saved`（在牆上且在她的收藏裡）、`wall`（在牆上）；
+  合成之前的舊列是 `NULL`。
+- **逐區來源**：合成時每個區塊寫一列 `worksheet_compose_blocks(worksheet_id, block_id, position, source_id, source_block_id, adapt, adapt_proposal_id)`。
+  `WorksheetState.block_sources: [{block_id, id, title, owner_name?, is_mine}]`：只列最新版本裡還有的區塊；別人的來源只在仍在牆上
+  且主開關開著時列出，名稱規則同「改編自」（匿名時查詢不選代號，顯示「一位老師」）；自己的來源 `is_mine: true`、沒有 `owner_name`，
+  已刪除就不列；來源撤回、被隱藏或開關關閉，那一行就消失。編輯頁每區標題下一行「來源：「標題」（名稱）」／「來源：你的學習單「標題」」，
+  不印在學生版、不放進分享預覽。
+- **請求的 `mode`**：`as_is`（預設，照原樣搬過來）或 `adapt`（請 Manna 配合新課文調整）。`adapt` 必須給課文：`material_id`
+  （教材庫的一篇，可用 `paragraph_ids` 只取幾段；規則同建立學習單）或 `material: {title?, text}`（貼上的課文，和建立學習單一樣放進教材庫），
+  都沒有 400「請先選一篇課文，或貼上課文。」；`as_is` 帶課文欄位 400。`adapt` 時新學習單的教材就是那一篇（不複製來源的段落），
+  連到教材庫（`material_links`），每區 `paragraph_ids = []`（整篇）、字詞列的 `paragraph_id` 清空，
+  `worksheet_compose_blocks.adapt = 'pending'`，同一個交易呼叫 `adapt::begin`，提交後呼叫 `adapt::advance`（逐區調整與「自己套用」由它處理，
+  見 worksheet/ai/adapt.rs）。回應 201 `{worksheet_id, adapting}`。限制：貼上的課文在檢查來源之前就放進教材庫，之後合成失敗它仍留在教材庫。
+  網頁：組合籃視窗「內容要怎麼處理？」——照原樣搬過來／請 Manna 配合新課文調整（再選「從教材庫選」或「貼上課文」）。
+  說明寫明：Manna 合成後一區一區調整並自己套用、沒成功的區塊維持原樣、合成當下的版本留在版本紀錄。底部快速「合成一份學習單」維持照原樣。
+
+### 請 Manna 配合新課文調整（引擎）
+
+合成時選「配合新課文調整」，Manna 會一區一區把挑來的區塊改成新課文，**結果由伺服器自己採用**，老師不用逐區按採用
+（平台擁有者的決定：改錯了可以用版本紀錄回去）。每一區都是「改這一區」的 proposal（`origin = compose_adapt`），
+一次一區；失敗的區塊維持原內容、不採用，結束時橫幅說明哪幾區沒有成功，可以按「改這一區」再試。進行中學習單唯讀，
+老師自己的修改與重新產生回 409，可以按「停止調整」（沒輪到的區塊維持原樣，正在改的那一區照常完成）。
+合成當下的版本就是「調整前」，在版本紀錄找得到。端點與規則見 API.md「學習單：請 Manna 配合新課文調整」。
+研究紀錄只記編號與數量，不記指示、題目或教材的任何文字。伺服器自己採用的區塊（以及採用失敗而由伺服器關掉的建議）
+不寫進 `teacher_decisions`：那不是老師的決定；`worksheet_block_revise_accepted` 以 `auto: true` 區分。
+同一份學習單的調整步驟（選下一區、開始、記下建議）與「停止調整」以 advisory lock 一次一個，停止之後不會再有區塊開始；
+伺服器只採用調整記在區塊上的那一筆建議，其他建議留給老師自己決定，也不會讓調整一直不結束。
+
 ## 研究紀錄（`usage_logs`）
 
 只記編號、布林值與固定標籤，不記任何自由文字。事件的 `teacher_id` 是做這個動作的老師。
@@ -141,18 +177,24 @@
 | `setting_changed` | 主持人改開關 | `key` = `community_enabled` 或 `community_resources_enabled`、`from`、`to` |
 | `community_share` | 分享，或分享中改選項 | `worksheet_id`、`post_id`、`name`（`code`／`anonymous`）、`allow_remix`、`update`（是改選項）、`note`（有沒有說明）、`links`（個數）、`images`（儲存後上牆的張數，不含沒留下的上傳） |
 | `community_unshare` | 取消分享（沒有分享時不記） | `worksheet_id`、`post_id` |
-| `community_resource_shared` | 資源上牆，或分享中改內容 | `post_id`、`name`、`update`、`body`（有沒有內容）、`links`、`images`（儲存後上牆的張數） |
+| `community_resource_shared` | 資源上牆，或分享中改內容 | `post_id`、`name`、`update`、`body`（有沒有內容）、`links`、`images`（儲存後上牆的張數）、`link`（`none`／`lesson`／`worksheet`）、`linked_lesson_id`、`linked_worksheet_id` |
 | `community_resource_unshared` | 資源取消分享 | `post_id` |
 | `community_resource_deleted` | 刪除資源 | `post_id`、`images`（上牆的張數） |
 | `community_resource_view` | 打開資源詳情 | `post_id`、`own` |
+| `community_resource_used` | 資源掛到自己的學習單（換區塊也記，沒變不記） | `post_id`、`worksheet_id`、`own`、`saved`、`block`（有沒有指定區）、`block_kind`（區塊類型或 `null`） |
+| `community_resource_unused` | 從學習單拿掉資源（原本沒掛不記） | `post_id`、`worksheet_id` |
 | `community_resource_save`／`community_resource_unsave` | 收藏／取消收藏資源 | `post_id` |
 | `community_post_hidden` | 主持人隱藏或恢復貼文（狀態有變才記） | `post_id`、`kind`、`hidden` |
+| `community_report` | 老師回報一則貼文（重複回報不記） | `post_id`、`kind`、`reason`（`broken_link`／`inappropriate`／`copyright`）、`has_note`（有沒有補充說明；說明的文字**不記**） |
+| `community_report_resolved` | 主持人隱藏貼文或按「不處理」，且當時有未處理的回報 | `post_id`、`kind`、`action`（`hidden`／`dismissed`）、`reports`（結案的筆數） |
 | `community_view` | 打開預覽（含擁有者看自己的） | `worksheet_id`、`own`、`level` |
 | `community_save` | 收藏（已收藏不重記） | `worksheet_id`、`post_id` |
 | `community_unsave` | 取消收藏（沒有收藏不記） | `worksheet_id`、`post_id` |
 | `community_remix` | 做出副本 | `worksheet_id`（原件）、`copy_id` |
-| `community_compose` | 挑大題合成做出學習單 | `copy_id`、`sources`（來源編號，依序）、`blocks`（個數） |
+| `community_compose` | 挑大題合成做出學習單 | `copy_id`、`sources`（來源編號，依序）、`blocks`（個數）、`picks`（`[{source_id, block_ids}]`，來源自己的區塊編號）、`origins`（與 `sources` 同序：`own`／`saved`／`wall`）、`mode`（`as_is`／`adapt`）、`material_id`、`paragraphs`（`adapt` 才有：教材編號與段落數，其他是 `null`） |
 | `community_template_created` | 把收藏做成自己的版型 | `worksheet_id`（原件）、`template_id` |
+| `worksheet_block_revise_accepted`（`origin: "compose_adapt"`） | Manna 配合新課文調整，伺服器自己採用一區 | 同「改這一區」，`auto: true`，沒有文字 |
+| `community_compose_adapt_finished` | 配合新課文調整結束（做完或停止） | `worksheet_id`、`total`、`proposed`、`applied`、`failed`、`skipped`、`cancelled` |
 
 瀏覽探索清單與搜尋目前**不**記錄。副本另外不寫 `worksheet_created`。
 
@@ -163,6 +205,30 @@
 （帶圖片的貼文先建草稿、上傳圖片，再用一個更新同時帶 `images` 分享，因為圖片要貼文存在才能上傳）。
 分享中的資源若沒有文字和連結，儲存時不能把圖片全部拿掉（400）。
 擁有者可以編輯、取消分享、刪除（連同連結、圖片檔和收藏）。資源牆的搜尋用共用搜尋核心（`docs/SEARCH.md`）：標題、連結名稱、內容。
+
+### 關聯（資源連到課例或學習單）
+
+資源可以連到擁有者自己的一個課例或一份學習單（`community_posts.linked_lesson_id`／`linked_worksheet_id`，兩者最多一個，只有資源能連）。
+
+- **課例**：其他老師看得到**課名（加上單元名稱）**，這是平台擁有者的決定：資源連到某一課時，視窗裡明說「其他老師會看到那一課的名稱」。
+  仍然**不給**課例編號、課例內容、班級、備註或任何連結，只給名稱字串。匿名資源照樣顯示課名（課名不是身分），但不顯示作者代號。
+  課例刪除後關聯就不再顯示。（「看不到你的課例」的承諾只對分享學習單成立。）
+- **學習單**：規則同「別人能看到什麼」，要同時：資源在牆上、那份學習單在牆上、兩者的顯示名稱模式相同（匿名資源配代號學習單會洩漏匿名者是誰，所以不顯示）、
+  主開關開著。預覽反向列出連到它的資源標題。
+- 擁有者自己看得到關聯與 `shown_to_others`，以及名稱模式不同時的提醒。
+
+### 著作權提醒
+
+資源與分享視窗在連結和圖片欄位旁顯示一句提醒：「著作權提醒：圖片請只放你自己拍的、畫的或做的；別人的影片、文章、圖片或講義請貼連結，不要截圖或上傳。」
+只有文字，沒有勾選框，也沒有 API 變動。#244 原本寫「只能分享連結」，平台擁有者決定保留自己的圖片功能；上傳本來就只收圖片，
+別人的檔案（PDF 等）傳不上來。
+
+### 搭配資源（用在學習單）
+
+學習單沒有網址欄位；把別人的連結複製進教材庫或印到學生版，都等於留下一份撤回後仍在的副本。所以「使用」＝把資源**掛在自己的學習單上當教師端參考**
+（`worksheet_resources`），可以選掛在某一區。它是活的參照：不複製、不印、不匯出，也不跟著分享預覽、拿來改、挑大題走；
+資源取消分享或被主持人隱藏後，所有學習單上都看不到它（只在「已下架 n 則」計數），重新分享後又回來。每份學習單最多 10 則。
+入口：資源詳情的「用在我的學習單」、學習單編輯頁教材欄下的「搭配資源」。端點見 `docs/API.md`「資源的關聯、搭配學習單」。
 
 ## 圖片
 
@@ -193,6 +259,24 @@ PI 可以列出牆上和被隱藏的貼文（學習單與資源，看得到擁�
 清單不列圖片。被隱藏的貼文對所有人下架（連圖片），擁有者在「我的分享」看到 `hidden: true`，編輯或重新分享都不會解除隱藏。
 收藏和內容都保留，恢復後原樣回來。
 
+## 回報
+
+老師可以回報牆上別人的貼文（學習單：主開關；資源：兩個開關）。原因是三個固定的：連結打不開（`broken_link`）、
+內容不適合（`inappropriate`）、可能侵犯著作權（`copyright`），另外可以寫最多 300 字的補充說明（選填）。
+
+- **不會自動下架。**不論幾個人回報都一樣，一律由主持人決定，避免有人灌票把同事的作品擠下來。
+- **作者與其他老師什麼都看不到**：任何給老師的回應（`Detail`、`Preview`、卡片、我的分享）都沒有回報的次數、有無或回報者。
+  回報視窗也寫明「作者不會知道是誰回報的，其他老師也看不到；主持人（研究團隊）看得到你的代號和補充說明」。
+- **補充說明只有主持人讀得到**（回報清單）。研究紀錄絕不記說明的文字，只記 `has_note`（布林）。
+- 規則：貼文要在牆上（否則 404，訊息同其他端點）；不能回報自己的（400）；同一位老師對同一則只有一筆，再回報時回
+  `already: true`，不寫列、不記事件，也不透露第一次後來怎麼處理；每位老師 24 小時最多 10 筆，超過回 409（專案沒有 429）。
+- 主持人在「社群貼文」有「有回報」篩選（最近回報的在前），每則看得到各原因的數量、回報者代號和說明；「查看」用老師看到的同一個
+  視窗（沒有收藏、拿來改、挑大題、回報）；「隱藏」在同一個交易把未處理的回報標成 `hidden`（恢復不會重開）；「不處理」標成 `dismissed`。
+- 已知限制：主持人看不到已隱藏貼文的內容（隱藏的貼文對所有人下架，查看按鈕不出現）；作者自己撤回的貼文不在清單上，
+  它未處理的回報會留著，貼文重新分享時又出現在「有回報」。
+- 資料表 `community_reports`（`0076_community_reports.sql`）：`post_id`（刪貼文時跟著刪）、`reporter_id`、`reason`、`note`、`status`
+  （`open`／`hidden`／`dismissed`）、`created_at`、`resolved_at`、`resolved_by`；`(post_id, reporter_id)` 唯一。
+
 ## 資料表
 
 - `community_posts`（`0072_community_posts.sql`）：`teacher_id`、`kind`、`worksheet_id`（唯一，只有學習單貼文）、`title`、`body`、
@@ -201,6 +285,8 @@ PI 可以列出牆上和被隱藏的貼文（學習單與資源，看得到擁�
 - `community_post_images`：`post_id`、`position`、`storage_key`、`content_type`、`bytes`、`width`、`height`、`sha256`、
   `published`（預設 false：上傳後、儲存前；見「圖片」）、`created_at`（清掃用）。
 - `community_saves(teacher_id, post_id)`：收藏。
+- `community_posts.linked_lesson_id`／`linked_worksheet_id`（`0075`）：資源的關聯；`worksheet_resources(worksheet_id, post_id, block_id, teacher_id)`：
+  掛在學習單上的資源（貼文刪除時跟著刪）。
 - `worksheets.remixed_from`（`0052`）：副本指回原件，仍在使用。
 - `worksheet_compose_sources`（`0073_worksheet_compose.sql`）：`worksheet_id`、`source_id`、`blocks`、`position`
   （來源 `ON DELETE CASCADE`）；`worksheets.entry` 多 `community_compose`。0073 只碰這兩樣，不讀已退役的欄位，

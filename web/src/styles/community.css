@@ -716,6 +716,25 @@
   margin: 0;
 }
 
+.com-report {
+  display: grid;
+  flex-basis: 100%;
+  gap: var(--space-sm);
+  margin-top: var(--space-sm);
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--color-rule);
+}
+
+.admin-post-reports {
+  flex-basis: 100%;
+  margin: 0;
+  padding-left: var(--space-md);
+}
+
+.admin-post-reports li {
+  padding: var(--space-xs) 0;
+}
+
 @media (max-width: 47.5rem) {
   .com-link-row {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -806,4 +825,110 @@
 .com-basket-acts {
   display: flex;
   gap: var(--space-xs);
+}
+
+/* 「來源」 line under a block's heading in a composed worksheet. */
+.ws-block-source {
+  margin: 0 0 var(--space-xs);
+}
+
+.com-adapt {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: var(--space-sm);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+}
+
+.com-adapt legend {
+  padding: 0 var(--space-xs);
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------- resources beside a worksheet */
+.com-rd-link {
+  margin: 0;
+}
+
+.ws-resources {
+  display: grid;
+  gap: var(--space-xs);
+  margin-top: var(--space-md);
+  padding-top: var(--space-sm);
+  border-top: var(--rule-hair) solid var(--color-rule);
+}
+
+.ws-resources h2 {
+  margin: 0;
+  font-size: var(--text-md);
+}
+
+.ws-resource-list {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ws-resource {
+  display: grid;
+  gap: var(--space-3xs);
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-card);
+  background: var(--color-paper-2);
+}
+
+.ws-resource-title {
+  margin: 0;
+  font-weight: var(--weight-strong);
+}
+
+.ws-resource-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.ws-block-resources {
+  margin: var(--space-xs) 0;
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-card);
+  background: var(--color-paper-2);
+  font-size: var(--text-sm);
+}
+
+.ws-block-resources-head {
+  margin: 0;
+  font-weight: var(--weight-strong);
+}
+
+.ws-block-resources ul {
+  margin: 0;
+  padding-left: var(--space-md);
+}
+
+/* A reference for the teacher only: it never reaches paper. */
+@media print {
+  .ws-resources,
+  .ws-block-resources,
+  .ws-block-source {
+    display: none;
+  }
+}
+
+.com-use {
+  display: grid;
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-card);
+  background: var(--color-paper-2);
+}
+
+/* Resources shared with a worksheet, listed in its preview. */
+.com-ov-resources ul {
+  margin: 0;
+  padding-left: var(--space-md);
 }

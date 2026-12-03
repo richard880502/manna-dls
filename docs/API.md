@@ -3431,7 +3431,7 @@ interface WsProposal {
 
 ## usage_logs 新事件
 
-`worksheet_comment_created`（`worksheet_id`、`comment_id`、`field`、`selection`、`share_with_ai`）、`worksheet_block_revise_started`（`worksheet_id`、`block_id`、`proposal_id`、`round`、`comments`、`instruction`（布林）、`whole_block`）、`worksheet_block_revise_accepted`（加 `version_no`）、`worksheet_block_revise_rejected`（加 `status`）。不含內容。
+`worksheet_comment_created`（`worksheet_id`、`comment_id`、`field`、`selection`、`share_with_ai`）、`worksheet_block_revise_started`（`worksheet_id`、`block_id`、`proposal_id`、`round`、`comments`、`instruction`（布林）、`whole_block`、`origin`）、`worksheet_block_revise_accepted`（加 `version_no`、`origin`、`auto`）、`worksheet_block_revise_rejected`（加 `status`、`origin`）。不含內容。
 
 ## 前端
 
@@ -3442,6 +3442,19 @@ interface WsProposal {
 ## 程式進入點
 
 `routes::worksheet_revise`；`worksheet::comments`（錨點與註記）、`worksheet::revise`（schema、範圍、`merge`、建議的存取與 `accept`）、`worksheet::ai::revise`（背景呼叫與 prompt 內容）、`worksheet::checks::evaluate_revision`；`store::save_content_over`（存檔的版本檢查）。測試 `api/tests/worksheet_revise.rs`、`web/src/__tests__/blockRevise.test.tsx`。
+
+# 學習單：請 Manna 配合新課文調整
+
+挑大題合成時選「請 Manna 配合新課文調整」（`mode: "adapt"`，見 [COMMUNITY.md](COMMUNITY.md)）後，合成的學習單每一區都標成 `pending`（`worksheet_compose_blocks.adapt`），Manna 一區一區用「改這一區」改成新課文，**每一區改好由伺服器自己採用**（同「採用」的函式，寫成新版本；老師不用按）。Migration `0078_worksheet_compose_adapt.sql`。
+
+- **做法**：重用逐區修改，沒有新的提示詞或工作種類。每一區開一筆 proposal：`origin = "compose_adapt"`、`whole_block = true`、`instruction` 是伺服器固定的一段話（保留題型、題數與鷹架種類，內容改依新課文；網頁不顯示它，也不當成老師的習慣記進記憶）。一次一區（同一份學習單同時只有一筆 `running`，佇列開著時 job 在同一個交易建立）。proposal 結束後（`revise::run` 在 `finish` 之後、佇列工作失敗時、`GET` 輪詢時）伺服器依序：把 `proposed` 的採用、再開下一區。採用失敗或區塊在這期間被改過（`stale`）→ 那一區維持原樣，算「沒有成功」。區塊已不在最新版本 → `skipped`。全部處理完 → `status = "done"`。
+- **`WsProposal.origin`**：`"teacher"`（預設）或 `"compose_adapt"`。建議卡把後者標成「配合新課文調整」。
+- **`GET /api/worksheets/:id/compose-adaptation`**（只有擁有者，別人 404）→ `null`（不是這樣合成的）或 `{ status, finished, total, pending, running_block_id, adjusted, failed, failed_block_ids, skipped }`：`status` = `running`／`done`／`cancelled`；`finished` 為真才算結束（停止後要等正在改的那一區完成）；`adjusted` 是已採用寫進學習單的區數；`failed` 與 `failed_block_ids` 是沒有成功、內容維持原樣的區（可以按「改這一區」再試）；`skipped` 是被刪掉或停止前還沒輪到的區。網頁每 2 秒問一次，這個 GET 也會在沒有別的東西推進時開始下一區（伺服器重啟後的保險）。
+- **`POST /api/worksheets/:id/compose-adaptation/cancel`**（只有擁有者）→ `{ cancelled: bool }`：`pending` 全標 `skipped`；正在改的那一區照常完成並採用。沒有在跑時什麼都不做（`cancelled: false`）。
+- **守門**：調整進行中（`finished` 之前，含停止後等最後一區），老師自己的「改這一區」、整份產生、區塊重新產生、換教材、改段落選擇都回 409「Manna 正在配合新課文調整這份學習單，完成或停止後再試。」；對已完成的建議按採用／放棄不受限。網頁在這段期間把學習單設成唯讀，每一區寫入後重新載入。
+- **回到調整前**：每一區是一個新版本，也可以用該區的「復原」；合成當下的版本就是調整前，在版本紀錄找得到（結束橫幅會提示）。
+- **研究紀錄**：`worksheet_block_revise_started`／`_accepted`／`_rejected` 多 `origin`；`_accepted` 多 `auto`（伺服器自己採用為 `true`）；`community_compose_adapt_finished`：`worksheet_id`、`total`、`proposed`（有結果的區數）、`applied`（已採用）、`failed`、`skipped`、`cancelled`。都沒有任何文字。
+- **fake provider**：新課文含 `FAKE_REVISE_NOTHING` → 每一區都失敗、內容不變、`status = "done"`；`FAKE_ERROR`、`FAKE_TIMEOUT` 同樣讓每一區失敗。測試：`api/tests/community_compose_adapt.rs`。
 
 # SIOP 目標：內容目標與語言目標（G1–G3）與完整學習單的 E1、Q4、V2
 
@@ -4147,8 +4160,8 @@ interface WsTemplateDetail { /* …既有欄位… */
 | `GET /api/community/worksheets/{id}/images/{image_id}` | 預覽裡的一張圖（JPEG）；只有分享中、該位置目前的圖 |
 | `POST`／`DELETE /api/community/worksheets/{id}/save` | 收藏／取消收藏 → `{id, saved}`。不能收藏自己的（400）；不在分享中 404（取消收藏不受限）；重複無害 |
 | `POST /api/community/worksheets/{id}/remix` | 拿來改 → 201 `{worksheet_id}`（副本：內容含參考答案，但區塊的 `teacher_notes` 清空、`message` 為 `null`）。`allow_remix` 為 false 403；自己的 400；不在分享中 404 |
-| `POST /api/community/compose` | 挑大題合成：`{title?: 1–80 字（沒給或空白：「組合學習單」）, parts: [{worksheet_id, block_ids: [id…]}]}` → 201 `{worksheet_id}`（呼叫者自己的私人學習單）。`parts` 與 `block_ids` 的順序就是新學習單裡區塊的順序，同一份學習單可以出現在不同的 part；最多 6 份不同的學習單、共 20 個區塊、同一區塊不能挑兩次、每個 part 至少一個區塊（違反 400）。來源要在牆上（貼文分享中、沒被主持人隱藏、學習單沒刪）且開放改編，自己分享中的也行（不在牆上、已刪除、不存在 404；沒開放改編 403，訊息都不帶標題）。挑到不存在、已關閉或不印在學生版的區塊 400，訊息帶學習單標題；挑的區塊在新學習單的版本裡沒有任何內容可印也是 400。版本不同不算錯誤：新學習單的版本以第一份為準，其他來源的區塊改成對應的版本（見 COMMUNITY.md）。別人的區塊不帶 `teacher_notes`／`message`（自己的保留）。記 `community_compose`；`worksheets.entry = 'community_compose'` |
-| `POST /api/community/compose/availability` | `{worksheet_ids: [id…]}`（最多 100）→ `{available: [id…], unavailable: [id…]}`：現在還能取用的（在牆上、開放改編或是自己的）與不能的（取消分享、被隱藏、刪除、不開放、不存在），順序同請求。不記錄。網頁用它在合成失敗時找出要從組合籃拿掉的學習單 |
+| `POST /api/community/compose` | 挑大題合成：`{title?: 1–80 字（沒給或空白：「組合學習單」）, parts: [{worksheet_id, block_ids: [id…]}]}` → 201 `{worksheet_id, adapting}`（呼叫者自己的私人學習單；`adapting` 為 true 時 Manna 接著配合新課文調整）。另可帶 `mode`（`as_is` 預設｜`adapt`）、`material_id`、`paragraph_ids`、`material: {title?, text}`：`adapt` 必須給 `material_id` 或 `material`（否則 400「請先選一篇課文，或貼上課文。」），`as_is` 帶這些欄位 400；細節見 COMMUNITY.md「來源、逐區來源與「配合新課文調整」」。`parts` 與 `block_ids` 的順序就是新學習單裡區塊的順序，同一份學習單可以出現在不同的 part；最多 6 份不同的學習單、共 20 個區塊、同一區塊不能挑兩次、每個 part 至少一個區塊（違反 400）。來源要在牆上（貼文分享中、沒被主持人隱藏、學習單沒刪）且開放改編；**自己的學習單不論有沒有分享都可以挑**（已刪除 404、還沒有內容 400「這份學習單還沒有內容，不能挑大題。」）。別人的不在牆上、已刪除、不存在 404；沒開放改編 403，訊息都不帶標題。挑到不存在、已關閉或不印在學生版的區塊 400，訊息帶學習單標題；挑的區塊在新學習單的版本裡沒有任何內容可印也是 400。版本不同不算錯誤：新學習單的版本以第一份為準，其他來源的區塊改成對應的版本（見 COMMUNITY.md）。別人的區塊不帶 `teacher_notes`／`message`（自己的保留）。記 `community_compose`；`worksheets.entry = 'community_compose'` |
+| `POST /api/community/compose/availability` | `{worksheet_ids: [id…]}`（最多 100）→ `{available: [id…], unavailable: [id…]}`：現在還能取用的（在牆上且開放改編，或是自己沒刪、有內容的）與不能的（取消分享、被隱藏、刪除、不開放、不存在），順序同請求。不記錄。網頁用它在合成失敗時找出要從組合籃拿掉的學習單 |
 | `POST /api/community/worksheets/{id}/template` | 把「我的收藏」中仍在分享的學習單做成自己的 ready 版型 → 201（`WsTemplateDetail`）。未收藏、已取消分享或已刪除皆 404；只從公開的學習單內容重建版型，不讀原作者的私人版型或教材庫資料 |
 
 `Meta`（探索、收藏、預覽的標頭，**沒有任何人的編號**）：
@@ -4160,6 +4173,8 @@ interface WsTemplateDetail { /* …既有欄位… */
 `WorksheetState`（`GET /api/worksheets/{id}` 等）多一欄 `remixed_from: {id, title, owner_name} | null`：
 這份是拿社群的學習單改的，且原件仍在牆上（分享中、沒被主持人隱藏）、開關開著；否則 `null`。另有 `composed_from: [{id, title, owner_name}]`：
 挑大題合成的學習單，列出仍在牆上的來源（依合成時第一次出現的順序；開關關著、沒有來源或都已取消分享／被隱藏時是 `[]`）。
+`block_sources: [{block_id, id, title, owner_name?, is_mine}]`：合成的學習單各區塊的來源（只列最新版本裡還有的區塊；別人的來源只在仍在牆上、開關開著時列，
+`owner_name` 是代號或「一位老師」；自己的來源 `is_mine: true`、沒有 `owner_name`，已刪除不列；其他學習單是 `[]`）。
 兩者的 `owner_name` 和 `Meta` 同一條規則，依來源貼文**現在**的 `share_name`。
 合成的學習單 `remixed_from` 是 `null`。來源的 `remixes`（改編數）也算合成的學習單，每份合成一次，但只算別的老師合成的
 （擁有者從自己的學習單合成不算）。
@@ -4187,12 +4202,41 @@ interface WsTemplateDetail { /* …既有欄位… */
 `ResourceDetail` = `ResourceCard` + `{body, shared, hidden, name?}`（`name` 只有擁有者看得到）。
 匿名貼文不回研究代號；任何回應都沒有任何人的內部編號。
 
+#### 資源的關聯、搭配學習單（★ 需要兩個開關）
+
+- `POST`／`PUT /api/community/resources` 多 `link`：`{kind: "lesson"|"worksheet", id}` 或 `null`（只有 `PUT`：不帶＝不變，`null`＝取消關聯）。
+  只能連自己的、沒刪除的課例或學習單，其他一律 404（「找不到這個課例。」／「找不到這份學習單。」）；未知欄位或 `kind` 被拒絕。
+- 擁有者的 `ResourceDetail`、`mine` 的每一項多 `link?: {kind, id, title, unit_title?, shown_to_others}`（`shown_to_others`：其他老師現在看不看得到）。
+- `ResourceCard`（所有人都有）多 `related_lesson: {title, unit_title?} | null` 與 `related_worksheet: {id, title} | null`：
+  - `related_lesson` 只有名稱字串（課名，加上單元名稱），**沒有課例編號、內容或連結**；匿名資源照樣回課名，不回作者代號。只在資源在牆上時回。
+  - `related_worksheet` 要同時：資源在牆上、那份學習單在牆上且沒被刪、兩者的 `share_name` 相同；否則 `null`。
+- `GET /api/community/worksheets/{id}`（預覽）多 `resources: [{id, title}]`：連到這份學習單、在牆上、名稱模式相同的資源（最多 20，新的在前；第二個開關關著時 `[]`）。
+- 研究事件 `community_resource_shared` 多 `link`（`none`／`lesson`／`worksheet`）、`linked_lesson_id`、`linked_worksheet_id`。
+
+| 方法／路徑 | 說明 |
+|---|---|
+| ★ `GET /api/worksheets/{id}/resources` | 這份學習單上掛的資源（教師端參考），先掛的在前。→ `{items: [{post_id, block_id, resource: ResourceCard}], unavailable}`。`block_id` 是 `null`＝整份。已取消分享或被隱藏、且不是自己的資源不回內容，只計入 `unavailable`；自己的資源任何狀態都回。別人的學習單 404 |
+| ★ `POST /api/worksheets/{id}/resources` | `{post_id, block_id?}` → 201 `{post_id, block_id, resource}`。資源要是在牆上的資源或自己的，否則 404「找不到這則資源，它可能已經取消分享。」；`block_id` 要在最新版本裡，否則 400；每份最多 10 則，超過 409；已經掛上的再呼叫只改 `block_id` |
+| ★ `DELETE /api/worksheets/{id}/resources/{post_id}` | 拿掉 → `{post_id, used: false}`（沒有掛也是 200；資源已下架照樣拿得掉） |
+
+掛上的資源是活的參照：不複製進學習單、版本、學生版、匯出、分享預覽、拿來改或挑大題的結果。研究事件 `community_resource_used`
+`{post_id, worksheet_id, own, saved, block, block_kind}`（新掛上或換區塊時才記）與 `community_resource_unused {post_id, worksheet_id}`，沒有任何文字。
+
 ### 主持人隱藏貼文（PI；需要主開關）
 
 | 方法／路徑 | 說明 |
 |---|---|
-| `GET /api/admin/community/posts` | 分享中的貼文（學習單與資源）和已隱藏的貼文，新到舊。`?hidden=true` 只列隱藏的、`?hidden=false` 只列沒隱藏的、不帶＝全部；`limit`、`offset`。→ `{items: [{post_id, kind, title, research_id, name, shared_at, hidden, hidden_at}], total, limit, offset}`（`research_id` 是擁有者的研究代號，匿名貼文也列，兩個分享視窗都告訴老師主持人看得到；學習單貼文的 `title` 是學習單標題；不列圖片）。其他人 403 |
+| `GET /api/admin/community/posts` | 分享中的貼文（學習單與資源）和已隱藏的貼文，新到舊。`?hidden=true` 只列隱藏的、`?hidden=false` 只列沒隱藏的、不帶＝全部；`limit`、`offset`。→ `{items: [{post_id, kind, worksheet_id, title, research_id, name, shared_at, hidden, hidden_at, reports_open, report_reasons: {broken_link, inappropriate, copyright}, last_reported_at}], total, limit, offset}`（`worksheet_id` 只有學習單貼文有，資源是 null；`reports_open` 等是未處理的回報數；`?reported=true` 只列有未處理回報的、最近回報的在前）（`research_id` 是擁有者的研究代號，匿名貼文也列，兩個分享視窗都告訴老師主持人看得到；學習單貼文的 `title` 是學習單標題；不列圖片）。其他人 403 |
 | `PUT /api/admin/community/posts/{post_id}/hidden` | `{hidden: bool}` → `{id, hidden}`。隱藏的貼文對所有人（包括圖片）都下架，擁有者在「我的分享」看到 `hidden: true`，也無法自行再上架；不存在 404；其他人 403。狀態改變時記 `community_post_hidden` |
+
+### 回報（需要主開關；資源另需第二個開關）
+
+| 方法／路徑 | 說明 |
+|---|---|
+| `POST /api/community/worksheets/{id}/report` | `{reason: "broken_link"｜"inappropriate"｜"copyright", note?: string(≤300 字)}` → `{reported: true, already: bool}`。學習單要在牆上，否則 404；自己的 400；超過 300 字 400；同一人對同一則只存一筆，再回報時 `already: true`（不寫列、不記事件）；每人 24 小時最多 10 筆，超過 409。不會自動下架，作者與其他老師的任何回應都沒有回報資訊。記 `community_report`（只有 `has_note`，不記說明） |
+| `POST /api/community/resources/{id}/report` | 同上，對牆上的資源（需要第二個開關，關著 503） |
+| `GET /api/admin/community/posts/{post_id}/reports` | （PI）→ `{items: [{id, reason, note, research_id, status, created_at}]}`，未處理的在前，再新到舊；`research_id` 是回報者的；貼文不存在 404；其他人 403 |
+| `PUT /api/admin/community/posts/{post_id}/reports` | （PI）`{action: "dismiss"}` → `{id, dismissed: n}`（把未處理的回報結案為 `dismissed`；沒有未處理的是 0，不記事件）。隱藏貼文（`…/hidden`）會在同一交易把未處理的回報標成 `hidden`。有結案時記 `community_report_resolved`（`action`、`reports`） |
 
 `usage_logs` 新事件：`community_share`（多 `post_id`、`note`、`links`、`images`＝上牆的張數）、`community_unshare`（多 `post_id`）、
 `community_view`、`community_save`、`community_unsave`（兩者多 `post_id`）、`community_remix`、`community_compose`、

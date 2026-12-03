@@ -1419,7 +1419,8 @@ async fn research_events_carry_ids_counts_and_labels_never_free_text() {
     let rs = usage(&app, "community_resource_shared").await;
     assert_eq!(
         rs[0],
-        json!({"post_id": rid, "name": "anonymous", "update": false, "body": true, "links": 1, "images": 0})
+        json!({"post_id": rid, "name": "anonymous", "update": false, "body": true, "links": 1, "images": 0,
+               "link": "none", "linked_lesson_id": null, "linked_worksheet_id": null})
     );
     assert_eq!(rs[1]["update"], true);
     assert_eq!(
@@ -1567,4 +1568,421 @@ async fn the_migration_moves_share_state_into_posts_and_keeps_the_old_columns() 
         ),
         (Some(0), Some(1))
     );
+}
+
+// ---------------------------------------------------------------- links to a lesson or worksheet
+
+const PRIVATE_EXAMPLE: &str = "SECRET-LESSON-EXAMPLE-HERON";
+const PRIVATE_CLASS_NOTE: &str = "SECRET-LESSON-CLASS-NOTE-BADGER";
+const LESSON_NAME: &str = "第三課 動物園";
+const UNIT_NAME: &str = "動物單元";
+
+/// A lesson of `t` with private fields filled in; returns `(unit, lesson)`.
+async fn lesson_of(app: &TestApp, t: &str) -> (i64, i64) {
+    let unit = app.create_unit(t, UNIT_NAME).await;
+    let lesson = app.create_lesson(t, unit, LESSON_NAME).await;
+    let (s, v) = app
+        .put(
+            &format!("/api/lessons/{lesson}"),
+            Some(t),
+            json!({"my_example": PRIVATE_EXAMPLE, "class_description": PRIVATE_CLASS_NOTE}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    (unit, lesson)
+}
+
+async fn share_worksheet(app: &TestApp, t: &str, ws: i64, name: &str) {
+    let (s, v) = app
+        .put(
+            &format!("/api/worksheets/{ws}/share"),
+            Some(t),
+            json!({"shared": true, "name": name}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+}
+
+async fn detail_of(app: &TestApp, t: &str, id: &Value) -> Value {
+    let (s, v) = app
+        .get(&format!("/api/community/resources/{id}"), Some(t))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    v
+}
+
+#[tokio::test]
+async fn only_your_own_live_lesson_or_worksheet_can_be_linked() {
+    let app = test_app!();
+    community_on(&app).await;
+    let t = app.teacher("T-LNK-V", "general").await;
+    let other = app.teacher("T-LNK-V2", "general").await;
+    let (_, others_lesson) = lesson_of(&app, &other).await;
+    let others_ws = simple_worksheet(&app, &other, "Not Yours").await;
+    let own_ws = simple_worksheet(&app, &t, "Mine").await;
+    let (_, own_lesson) = lesson_of(&app, &t).await;
+
+    for (link, message) in [
+        (
+            json!({"kind": "lesson", "id": others_lesson}),
+            "找不到這個課例。",
+        ),
+        (
+            json!({"kind": "lesson", "id": 987_654_321}),
+            "找不到這個課例。",
+        ),
+        (
+            json!({"kind": "worksheet", "id": others_ws}),
+            "找不到這份學習單。",
+        ),
+    ] {
+        let (s, v) = app
+            .post(
+                "/api/community/resources",
+                Some(&t),
+                json!({"title": "X", "body": "y", "link": link}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
+        assert_eq!(v["error"]["message"], message, "{v}");
+    }
+    assert_eq!(
+        count(
+            &app,
+            "SELECT COUNT(*) FROM community_posts WHERE kind = 'resource'"
+        )
+        .await,
+        0
+    );
+    // Unknown fields and kinds are refused.
+    for link in [
+        json!({"kind": "unit", "id": 1}),
+        json!({"kind": "lesson", "id": 1, "x": 1}),
+    ] {
+        let (s, _) = app
+            .post(
+                "/api/community/resources",
+                Some(&t),
+                json!({"title": "X", "body": "y", "link": link}),
+            )
+            .await;
+        assert_eq!(
+            s,
+            StatusCode::UNPROCESSABLE_ENTITY
+                .min(StatusCode::BAD_REQUEST)
+                .max(s)
+        );
+        assert!(s.is_client_error());
+    }
+
+    let r = resource(
+        &app,
+        &t,
+        json!({"title": "有關聯", "body": "y", "link": {"kind": "lesson", "id": own_lesson}}),
+    )
+    .await;
+    assert_eq!(r["link"]["kind"], "lesson");
+    let put = |body: Value| {
+        let app = &app;
+        let t = &t;
+        let id = r["id"].clone();
+        async move {
+            app.put(&format!("/api/community/resources/{id}"), Some(t), body)
+                .await
+        }
+    };
+    // Absent: unchanged. Somebody else's: 404 and nothing changes. Another kind replaces it.
+    let (s, v) = put(json!({"title": "改標題"})).await;
+    assert_eq!(
+        (s, v["link"]["id"].as_i64()),
+        (StatusCode::OK, Some(own_lesson)),
+        "{v}"
+    );
+    let (s, _) = put(json!({"link": {"kind": "worksheet", "id": others_ws}})).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, v) = put(json!({"link": {"kind": "worksheet", "id": own_ws}})).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(
+        (v["link"]["kind"].as_str(), v["link"]["id"].as_i64()),
+        (Some("worksheet"), Some(own_ws))
+    );
+    let (s, v) = put(json!({"link": null})).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(v.get("link").is_none(), "{v}");
+}
+
+#[tokio::test]
+async fn others_read_the_lesson_name_and_nothing_else_of_it() {
+    let app = test_app!();
+    community_on(&app).await;
+    let owner = app.teacher("T-LNK-L1", "general").await;
+    let reader = app.teacher("T-LNK-L2", "general").await;
+    let (unit, lesson) = lesson_of(&app, &owner).await;
+    let draft = resource(
+        &app,
+        &owner,
+        json!({"title": "草稿", "body": "x", "link": {"kind": "lesson", "id": lesson}}),
+    )
+    .await;
+    // Not on the wall yet: the owner is told nobody sees the link, the others find no post.
+    assert_eq!(draft["link"]["shown_to_others"], false, "{draft}");
+    assert_eq!(draft["related_lesson"], Value::Null);
+    let (s, _) = app
+        .get(
+            &format!("/api/community/resources/{}", draft["id"]),
+            Some(&reader),
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    for name in ["code", "anonymous"] {
+        let (s, v) = app
+            .put(
+                &format!("/api/community/resources/{}", draft["id"]),
+                Some(&owner),
+                json!({"shared": true, "name": name}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        assert_eq!(v["link"]["shown_to_others"], true);
+        assert_eq!(v["link"]["id"], lesson);
+        assert_eq!(v["link"]["title"], LESSON_NAME);
+        assert_eq!(v["link"]["unit_title"], UNIT_NAME);
+
+        let seen = detail_of(&app, &reader, &draft["id"]).await;
+        assert_eq!(
+            seen["related_lesson"],
+            json!({"title": LESSON_NAME, "unit_title": UNIT_NAME}),
+            "{seen}"
+        );
+        let (_, wall) = app.get("/api/community/resources", Some(&reader)).await;
+        assert_eq!(wall["items"][0]["related_lesson"]["title"], LESSON_NAME);
+        // Everything the other teacher gets back, in any of the views.
+        let (_, saves_resp) = app
+            .post(
+                &format!("/api/community/resources/{}/save", draft["id"]),
+                Some(&reader),
+                json!({}),
+            )
+            .await;
+        let (_, saved) = app
+            .get("/api/community/resources/saves", Some(&reader))
+            .await;
+        for body in [&seen, &wall, &saves_resp, &saved] {
+            let text = body.to_string();
+            for secret in [
+                PRIVATE_EXAMPLE,
+                PRIVATE_CLASS_NOTE,
+                "linked_lesson",
+                "\"link\"",
+            ] {
+                assert!(!text.contains(secret), "{secret} in {text}");
+            }
+            // No way to open the lesson or its unit.
+            assert!(!text.contains(&format!("/lessons/{lesson}")));
+            assert!(!text.contains(&format!("/units/{unit}")));
+        }
+        if name == "anonymous" {
+            for body in [&seen, &wall, &saved] {
+                assert!(!body.to_string().contains("T-LNK-L1"), "{body}");
+            }
+            assert_eq!(seen["owner_name"], "一位老師");
+        } else {
+            assert_eq!(seen["owner_name"], "T-LNK-L1");
+        }
+        let (s, _) = app
+            .delete(
+                &format!("/api/community/resources/{}/save", draft["id"]),
+                Some(&reader),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK);
+    }
+
+    // Withdrawn: the name is gone with the post. Deleting the lesson drops the link.
+    let id = draft["id"].clone();
+    let (s, _) = app
+        .put(
+            &format!("/api/community/resources/{id}"),
+            Some(&owner),
+            json!({"shared": false}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _) = app
+        .put(
+            &format!("/api/community/resources/{id}"),
+            Some(&owner),
+            json!({"shared": true, "name": "code"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, v) = app
+        .delete(&format!("/api/lessons/{lesson}"), Some(&owner))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let seen = detail_of(&app, &reader, &id).await;
+    assert_eq!(seen["related_lesson"], Value::Null, "{seen}");
+    assert!(detail_of(&app, &owner, &id).await.get("link").is_none());
+}
+
+#[tokio::test]
+async fn a_linked_worksheet_shows_only_under_the_same_name_on_the_wall() {
+    let app = test_app!();
+    community_on(&app).await;
+    let owner = app.teacher("T-LNK-W1", "general").await;
+    let reader = app.teacher("T-LNK-W2", "general").await;
+    let ws = simple_worksheet(&app, &owner, "搭配的學習單").await;
+    let r = resource(
+        &app,
+        &owner,
+        json!({"title": "搭配資源", "body": "x", "shared": true, "name": "anonymous",
+               "link": {"kind": "worksheet", "id": ws}}),
+    )
+    .await;
+    let id = r["id"].clone();
+    let related = |v: &Value| v["related_worksheet"].clone();
+
+    // The worksheet is not shared: neither side shows it, the owner is told why not.
+    assert_eq!(r["link"]["shown_to_others"], false);
+    assert_eq!(r["link"]["title"], "搭配的學習單");
+    assert_eq!(related(&detail_of(&app, &reader, &id).await), Value::Null);
+
+    // Shared under a code while the resource is anonymous: still hidden (it would name her).
+    share_worksheet(&app, &owner, ws, "code").await;
+    let seen = detail_of(&app, &reader, &id).await;
+    assert_eq!(related(&seen), Value::Null, "{seen}");
+    assert!(!seen.to_string().contains("T-LNK-W1"));
+    assert_eq!(
+        detail_of(&app, &owner, &id).await["link"]["shown_to_others"],
+        false
+    );
+    let (_, pv) = app
+        .get(&format!("/api/community/worksheets/{ws}"), Some(&reader))
+        .await;
+    assert_eq!(pv["resources"], json!([]), "{pv}");
+
+    // The same name: shown, in both directions.
+    share_worksheet(&app, &owner, ws, "anonymous").await;
+    let seen = detail_of(&app, &reader, &id).await;
+    assert_eq!(
+        related(&seen),
+        json!({"id": ws, "title": "搭配的學習單"}),
+        "{seen}"
+    );
+    assert_eq!(
+        detail_of(&app, &owner, &id).await["link"]["shown_to_others"],
+        true
+    );
+    let (_, wall) = app.get("/api/community/resources", Some(&reader)).await;
+    assert_eq!(wall["items"][0]["related_worksheet"]["id"], ws);
+    let (s, pv) = app
+        .get(&format!("/api/community/worksheets/{ws}"), Some(&reader))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        pv["resources"],
+        json!([{"id": id, "title": "搭配資源"}]),
+        "{pv}"
+    );
+
+    // A link to a worksheet never reaches the others' copy of the resource as an owner link.
+    assert!(seen.get("link").is_none());
+
+    // The PI takes the resource down: the preview stops listing it.
+    let pi = app.pi_token().await;
+    let post_id: i64 = sqlx::query_scalar("SELECT id FROM community_posts WHERE kind = 'resource'")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    let (s, v) = app
+        .put(
+            &format!("/api/admin/community/posts/{post_id}/hidden"),
+            Some(&pi),
+            json!({"hidden": true}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (_, pv) = app
+        .get(&format!("/api/community/worksheets/{ws}"), Some(&reader))
+        .await;
+    assert_eq!(pv["resources"], json!([]));
+    let (s, _) = app
+        .put(
+            &format!("/api/admin/community/posts/{post_id}/hidden"),
+            Some(&pi),
+            json!({"hidden": false}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+
+    // The worksheet is withdrawn: the link is not shown any more.
+    let (s, _) = app
+        .put(
+            &format!("/api/worksheets/{ws}/share"),
+            Some(&owner),
+            json!({"shared": false}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(related(&detail_of(&app, &reader, &id).await), Value::Null);
+
+    // With the second switch off nothing of the resource side is served.
+    put_settings(&app, json!({"resources_enabled": false})).await;
+    share_worksheet(&app, &owner, ws, "anonymous").await;
+    let (_, pv) = app
+        .get(&format!("/api/community/worksheets/{ws}"), Some(&reader))
+        .await;
+    assert_eq!(pv["resources"], json!([]));
+}
+
+#[tokio::test]
+async fn the_shared_event_records_the_link_by_number_only() {
+    let app = test_app!();
+    community_on(&app).await;
+    let t = app.teacher("T-LNK-E", "general").await;
+    let (_, lesson) = lesson_of(&app, &t).await;
+    let ws = simple_worksheet(&app, &t, "事件用").await;
+    resource(
+        &app,
+        &t,
+        json!({"title": "A", "body": "x", "shared": true, "name": "code"}),
+    )
+    .await;
+    resource(
+        &app,
+        &t,
+        json!({"title": "B", "body": "x", "shared": true, "name": "code",
+               "link": {"kind": "lesson", "id": lesson}}),
+    )
+    .await;
+    resource(
+        &app,
+        &t,
+        json!({"title": "C", "body": "x", "shared": true, "name": "code",
+               "link": {"kind": "worksheet", "id": ws}}),
+    )
+    .await;
+    let events = usage(&app, "community_resource_shared").await;
+    assert_eq!(events.len(), 3);
+    assert_eq!(events[0]["link"], "none");
+    assert_eq!(events[0]["linked_lesson_id"], Value::Null);
+    assert_eq!(
+        (
+            events[1]["link"].as_str(),
+            events[1]["linked_lesson_id"].as_i64()
+        ),
+        (Some("lesson"), Some(lesson))
+    );
+    assert_eq!(
+        (
+            events[2]["link"].as_str(),
+            events[2]["linked_worksheet_id"].as_i64()
+        ),
+        (Some("worksheet"), Some(ws))
+    );
+    let text = serde_json::to_string(&events).unwrap();
+    for word in [LESSON_NAME, UNIT_NAME, "事件用", PRIVATE_EXAMPLE] {
+        assert!(!text.contains(word), "{word} in {text}");
+    }
 }

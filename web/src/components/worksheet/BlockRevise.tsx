@@ -520,6 +520,7 @@ export function ProposalPanel({
   if (p.status === "failed" || p.status === "stale") {
     return (
       <div className="ws-proposal is-failed" role="alert" lang="zh-Hant">
+        {p.origin === "compose_adapt" && <p className="field-hint">配合新課文調整</p>}
         <p>{p.error || "這次沒有改成。"}</p>
         <div className="anno-actions">
           <button
@@ -550,7 +551,7 @@ export function ProposalPanel({
     <section className="ws-proposal" aria-label="Manna 的修改建議" lang="zh-Hant">
       <p className="manna-label ws-proposal-head">
         <span className="star" aria-hidden="true" />
-        Manna 的修改建議{attempts.length === 1 && p.round > 1 ? `（第 ${p.round} 次）` : ""}：還沒有改進學習單，按「採用」才會寫入。
+        Manna 的修改建議{p.origin === "compose_adapt" ? "（配合新課文調整）" : ""}{attempts.length === 1 && p.round > 1 ? `（第 ${p.round} 次）` : ""}：還沒有改進學習單，按「採用」才會寫入。
       </p>
       {attempts.length > 1 && (
         <div className="ws-proposal-attempts" role="group" aria-label="這一區的各次建議">
@@ -577,7 +578,7 @@ export function ProposalPanel({
           </button>
         </div>
       )}
-      {attempts.length > 1 && s.instruction && <p className="ws-proposal-asked">這次的要求：{s.instruction}</p>}
+      {attempts.length > 1 && s.instruction && s.origin !== "compose_adapt" && <p className="ws-proposal-asked">這次的要求：{s.instruction}</p>}
       {s.reply && <p className="ws-proposal-reply">{s.reply}</p>}
       {changes.title && (
         <p className="ws-proposal-field">

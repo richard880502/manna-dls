@@ -19,8 +19,10 @@ import { SheetText } from "./SheetText";
 import { BlockReviseArea, ReviseForm, type BlockRevise } from "./BlockRevise";
 import { GlossaryBox } from "./Glossary";
 import { SlotPicture } from "./SlotPicture";
+import { BlockResources } from "./ResourcesPanel";
 import type { WorksheetController } from "./useWorksheet";
 import { blockPatch } from "./blockPatch";
+import { BlockSource } from "./BlockSource";
 import { BlockTools } from "./BlockTools";
 import { ItemEditor } from "./ItemEditor";
 import { PrintedAs } from "./PrintedAs";
@@ -207,6 +209,8 @@ export function BlockSection({
           </button>
         )}
       </h3>
+      <BlockSource ws={ws} blockId={block.id} />
+      <BlockResources worksheetId={ws.state?.id ?? 0} blockId={block.id} />
       {teacher && bloomLine && (
         <p className="ws-bloom-line" lang="zh-Hant">
           {bloomLine}

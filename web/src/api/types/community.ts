@@ -107,6 +107,8 @@ export interface CommunityPreview extends CommunityMeta {
   note: string;
   links: PostLink[];
   images: PostImage[];
+  /** 連到這份學習單的資源（只有標題） */
+  resources?: { id: number; title: string }[];
 }
 
 export interface CommunityShareRequest {
@@ -175,9 +177,38 @@ export interface ResourceCard {
   excerpt: string;
   links: PostLink[];
   images: PostImage[];
+  /** 作者連到的課例：只有名稱（課名、單元名稱），沒有編號或連結 */
+  related_lesson?: ResourceRelatedLesson | null;
+  /** 作者連到的學習單：在牆上、顯示名稱相同才有 */
+  related_worksheet?: ResourceRelatedWorksheet | null;
   match?: SearchMatch | null;
   /** 只有我的收藏 */
   saved_at?: string;
+}
+
+export interface ResourceRelatedLesson {
+  title: string;
+  unit_title?: string;
+}
+
+export interface ResourceRelatedWorksheet {
+  id: number;
+  title: string;
+}
+
+export type ResourceLinkKind = "lesson" | "worksheet";
+
+/** 送給伺服器的關聯；`null`（只有更新）＝取消 */
+export interface ResourceLinkRef {
+  kind: ResourceLinkKind;
+  id: number;
+}
+
+/** 作者自己看到的關聯：多了編號，和其他老師現在看不看得到 */
+export interface ResourceOwnLink extends ResourceLinkRef {
+  title: string;
+  unit_title?: string;
+  shown_to_others: boolean;
 }
 
 export interface ResourceDetail extends ResourceCard {
@@ -188,6 +219,8 @@ export interface ResourceDetail extends ResourceCard {
   hidden: boolean;
   /** 自己選的顯示方式：只有作者本人拿得到 */
   name?: CommunityShareName;
+  /** 只有作者本人拿得到 */
+  link?: ResourceOwnLink;
 }
 
 export interface ResourcePage {
@@ -221,6 +254,7 @@ export interface ResourceMine {
   hidden: boolean;
   saves: number;
   updated_at: string;
+  link?: ResourceOwnLink;
 }
 
 export interface ResourceMinePage {
@@ -238,12 +272,30 @@ export interface ResourceRequest {
   shared?: boolean;
   /** 只有更新時：要留下的圖片（依序），同分享學習單的 `images` */
   images?: number[];
+  /** 連到自己的課例或學習單；更新時不帶＝不變，`null`＝取消 */
+  link?: ResourceLinkRef | null;
+}
+
+/** 掛在學習單上的一則資源（教師端參考） */
+export interface WorksheetResource {
+  post_id: number;
+  /** `null`＝整份 */
+  block_id: string | null;
+  resource: ResourceCard;
+}
+
+export interface WorksheetResourcePage {
+  items: WorksheetResource[];
+  /** 已取消分享或被隱藏的數量 */
+  unavailable: number;
 }
 
 /** 主持人的「社群貼文」清單裡的一列（兩種貼文都有） */
 export interface AdminCommunityPost {
   post_id: number;
   kind: "worksheet" | "resource";
+  /** 學習單的編號（開預覽用）；資源是 null */
+  worksheet_id: number | null;
   /** 資源的標題，或學習單的標題（可能是空的） */
   title: string;
   /** 作者的研究代號（主持人在各個儀表板本來就看得到；匿名貼文也列） */
@@ -254,6 +306,10 @@ export interface AdminCommunityPost {
   shared_at: string | null;
   hidden: boolean;
   hidden_at: string | null;
+  /** 還沒處理的回報數與各原因的數量（只有主持人看得到） */
+  reports_open: number;
+  report_reasons: Record<CommunityReportReason, number>;
+  last_reported_at: string | null;
 }
 
 export interface AdminCommunityPostPage {
@@ -267,9 +323,48 @@ export interface AdminCommunityPostPage {
 export interface CommunityComposeRequest {
   title?: string;
   parts: { worksheet_id: number; block_ids: string[] }[];
+  /** 預設 as_is（照原樣搬過來）；adapt 要同時給 material_id 或 material */
+  mode?: "as_is" | "adapt";
+  /** adapt：教材庫裡的一篇（只用其中某幾段時再給 paragraph_ids） */
+  material_id?: number;
+  paragraph_ids?: string[];
+  /** adapt：貼上的課文（會放進教材庫） */
+  material?: { title?: string; text: string };
+}
+
+/** 合成的回應：adapting 為 true 時 Manna 接著一區一區配合新課文調整 */
+export interface CommunityComposeResult {
+  worksheet_id: number;
+  adapting: boolean;
 }
 
 export interface CommunityAvailability {
   available: number[];
   unavailable: number[];
+}
+
+/** 回報（docs/COMMUNITY.md「回報」）：三個固定原因，加上只有主持人看得到的說明 */
+export type CommunityReportReason = "broken_link" | "inappropriate" | "copyright";
+
+export interface CommunityReportRequest {
+  reason: CommunityReportReason;
+  /** 可以不填，最多 300 字 */
+  note?: string;
+}
+
+/** 重複回報時 `already` 是 true，什麼也沒有存；不透露處理的結果 */
+export interface CommunityReported {
+  reported: boolean;
+  already: boolean;
+}
+
+/** 主持人看到的一筆回報 */
+export interface AdminCommunityReport {
+  id: number;
+  reason: CommunityReportReason;
+  note: string;
+  /** 回報者的研究代號 */
+  research_id: string;
+  status: "open" | "hidden" | "dismissed";
+  created_at: string;
 }

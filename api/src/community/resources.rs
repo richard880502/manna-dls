@@ -5,17 +5,23 @@
 //! the research id of an anonymous post is never selected. A post is a draft (never shared),
 //! shared, withdrawn (the row stays with its saves) or hidden by the PI (moderation.rs).
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{PgPool, Postgres, QueryBuilder};
 
 use super::attachments::{self, ImageRef, Link, LinkInput};
-use super::{clamp_paging, owner_name, require_resources, ShareName, Sort, OWNER_CODE};
+use super::{
+    clamp_paging, owner_name, post_on_wall, require_resources, ShareName, Sort, OWNER_CODE,
+};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::search;
+use crate::teaching_context;
 use crate::validation::max_chars_400;
+use crate::worksheet::store;
 use crate::AppState;
 
 const MSG_NOT_FOUND: &str = "找不到這則資源，它可能已經取消分享。";
@@ -40,6 +46,9 @@ pub struct CreateRequest {
     /// update that publishes them.
     #[serde(default)]
     pub shared: bool,
+    /// One of the caller's own lessons or worksheets this resource goes with (optional).
+    #[serde(default)]
+    pub link: Option<LinkRef>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -55,6 +64,50 @@ pub struct UpdateRequest {
     /// The pictures to keep, in order (≤ 4): these are published and every other picture of the
     /// post is deleted ([`attachments::keep_images`]). Absent: unchanged.
     pub images: Option<Vec<i64>>,
+    /// Absent: unchanged; `null`: no link any more; a value: the new link.
+    #[serde(default, deserialize_with = "crate::serde_support::double_option")]
+    pub link: Option<Option<LinkRef>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkKind {
+    Lesson,
+    Worksheet,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LinkRef {
+    pub kind: LinkKind,
+    pub id: i64,
+}
+
+/// What the other teachers read of a link to a lesson: its name and its unit's, never an id,
+/// its content or a way to open it (docs/COMMUNITY.md「資源與關聯」).
+#[derive(Debug, Clone, Serialize)]
+pub struct RelatedLesson {
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unit_title: Option<String>,
+}
+
+/// A linked worksheet that is on the wall under the same name as the resource.
+#[derive(Debug, Clone, Serialize)]
+pub struct RelatedWorksheet {
+    pub id: i64,
+    pub title: String,
+}
+
+/// The owner's own view of a link: what it points at, and whether the others see it.
+#[derive(Debug, Serialize)]
+pub struct OwnLink {
+    pub kind: LinkKind,
+    pub id: i64,
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unit_title: Option<String>,
+    pub shown_to_others: bool,
 }
 
 /// The wall, 我的收藏 and the search: what a card says about a post. No id of anybody.
@@ -73,6 +126,10 @@ pub struct Card {
     pub excerpt: String,
     pub links: Vec<Link>,
     pub images: Vec<ImageRef>,
+    /// The lesson the owner linked: its name only (decision: the others may read the name).
+    pub related_lesson: Option<RelatedLesson>,
+    /// The worksheet the owner linked, when it is on the wall under the same name.
+    pub related_worksheet: Option<RelatedWorksheet>,
     /// 我的收藏 only: when the teacher saved it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub saved_at: Option<DateTime<Utc>>,
@@ -93,6 +150,9 @@ pub struct Detail {
     /// The name the owner chose; only the owner is told.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<ShareName>,
+    /// The owner's own link; only the owner is told.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<OwnLink>,
 }
 
 #[derive(Debug, Serialize)]
@@ -121,6 +181,8 @@ pub struct Mine {
     pub hidden: bool,
     pub saves: i64,
     pub updated_at: DateTime<Utc>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<OwnLink>,
 }
 
 #[derive(Debug, Serialize)]
@@ -167,6 +229,8 @@ struct Row {
     is_mine: bool,
     saved: bool,
     saved_at: Option<DateTime<Utc>>,
+    linked_lesson_id: Option<i64>,
+    linked_worksheet_id: Option<i64>,
     #[sqlx(default)]
     labels: Vec<String>,
     #[sqlx(default)]
@@ -181,6 +245,7 @@ fn columns(viewer: i64) -> String {
     format!(
         "cp.id, cp.title, cp.body, {OWNER_CODE} AS owner_code, cp.share_name, cp.shared_at,
          (cp.hidden_at IS NOT NULL) AS hidden, cp.updated_at,
+         cp.linked_lesson_id, cp.linked_worksheet_id,
          (SELECT COUNT(*) FROM community_saves s WHERE s.post_id = cp.id) AS saves,
          (cp.teacher_id = {viewer}) AS is_mine,
          EXISTS (SELECT 1 FROM community_saves s
@@ -262,8 +327,126 @@ async fn list(
     Ok((rows, words, limit, offset))
 }
 
+/// What a post's link resolves to, for the others (`related_*`) and for its owner (`own`).
+#[derive(Default)]
+struct Resolved {
+    lesson: Option<RelatedLesson>,
+    worksheet: Option<RelatedWorksheet>,
+    own: Option<OwnLink>,
+}
+
+fn nonempty(s: String) -> Option<String> {
+    Some(s).filter(|s| !s.trim().is_empty())
+}
+
+/// The links of `rows`, by post id. A lesson shows by name once the resource is on the wall; a
+/// worksheet only when it is on the wall too under the same name as the resource (otherwise an
+/// anonymous resource next to a worksheet shared under a code would name its author). The
+/// owner's own `link` is read from the owner's rows only, with the real ids.
+async fn resolve(db: &PgPool, viewer: i64, rows: &[Row]) -> AppResult<HashMap<i64, Resolved>> {
+    let on_wall = |r: &Row| r.shared_at.is_some() && !r.hidden;
+    let with_lesson: Vec<i64> = rows
+        .iter()
+        .filter(|r| r.linked_lesson_id.is_some())
+        .map(|r| r.id)
+        .collect();
+    let with_worksheet: Vec<i64> = rows
+        .iter()
+        .filter(|r| r.linked_worksheet_id.is_some())
+        .map(|r| r.id)
+        .collect();
+    let mut out: HashMap<i64, Resolved> = HashMap::new();
+    if !with_lesson.is_empty() {
+        let found: Vec<(i64, String, String)> = sqlx::query_as(&format!(
+            "SELECT r.id, l.title, u.title FROM community_posts r
+               JOIN lessons l ON l.id = r.linked_lesson_id
+               JOIN units u ON u.id = l.unit_id
+              WHERE r.id = ANY($1) AND l.deleted_at IS NULL AND u.deleted_at IS NULL
+                AND (r.teacher_id = $2 OR ({}))",
+            post_on_wall("r")
+        ))
+        .bind(&with_lesson)
+        .bind(viewer)
+        .fetch_all(db)
+        .await?;
+        for (post_id, title, unit_title) in found {
+            let Some(row) = rows.iter().find(|r| r.id == post_id) else {
+                continue;
+            };
+            let shown = on_wall(row);
+            let unit_title = nonempty(unit_title);
+            let entry = out.entry(post_id).or_default();
+            if shown {
+                entry.lesson = Some(RelatedLesson {
+                    title: title.clone(),
+                    unit_title: unit_title.clone(),
+                });
+            }
+            if row.is_mine {
+                entry.own = Some(OwnLink {
+                    kind: LinkKind::Lesson,
+                    id: row.linked_lesson_id.unwrap_or_default(),
+                    title,
+                    unit_title,
+                    shown_to_others: shown,
+                });
+            }
+        }
+    }
+    if !with_worksheet.is_empty() {
+        let found: Vec<(i64, String, bool)> = sqlx::query_as(&format!(
+            "SELECT r.id, w.title,
+                    COALESCE({} AND wp.share_name = r.share_name, false)
+               FROM community_posts r
+               JOIN worksheets w ON w.id = r.linked_worksheet_id AND w.deleted_at IS NULL
+               LEFT JOIN community_posts wp ON wp.worksheet_id = w.id
+              WHERE r.id = ANY($1)",
+            post_on_wall("wp")
+        ))
+        .bind(&with_worksheet)
+        .fetch_all(db)
+        .await?;
+        for (post_id, title, same_name_on_wall) in found {
+            let Some(row) = rows.iter().find(|r| r.id == post_id) else {
+                continue;
+            };
+            let shown = on_wall(row) && same_name_on_wall;
+            let id = row.linked_worksheet_id.unwrap_or_default();
+            let entry = out.entry(post_id).or_default();
+            if row.is_mine {
+                entry.own = Some(OwnLink {
+                    kind: LinkKind::Worksheet,
+                    id,
+                    title: title.clone(),
+                    unit_title: None,
+                    shown_to_others: shown,
+                });
+            }
+            if shown {
+                entry.worksheet = Some(RelatedWorksheet { id, title });
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Cards for rows, with their links and pictures.
-async fn cards(db: &PgPool, rows: Vec<Row>, words: &search::Query) -> AppResult<Vec<Card>> {
+async fn cards(
+    db: &PgPool,
+    viewer: i64,
+    rows: Vec<Row>,
+    words: &search::Query,
+) -> AppResult<Vec<Card>> {
+    let resolved = resolve(db, viewer, &rows).await?;
+    cards_with(db, rows, words, resolved).await
+}
+
+async fn cards_with(
+    db: &PgPool,
+    rows: Vec<Row>,
+    words: &search::Query,
+    mut resolved: HashMap<i64, Resolved>,
+) -> AppResult<Vec<Card>> {
     let ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
     let mut links = attachments::links_of(db, &ids).await?;
     let mut images = attachments::images_of(db, &ids).await?;
@@ -275,8 +458,11 @@ async fn cards(db: &PgPool, rows: Vec<Row>, words: &search::Query) -> AppResult<
                 &[("labels", r.labels.as_slice())],
                 Some(("body", r.snippet.clone())),
             );
+            let linked = resolved.remove(&r.id).unwrap_or_default();
             Card {
                 id: r.id,
+                related_lesson: linked.lesson,
+                related_worksheet: linked.worksheet,
                 excerpt: excerpt(&r.body),
                 links: links.remove(&r.id).unwrap_or_default(),
                 images: images.remove(&r.id).unwrap_or_default(),
@@ -298,7 +484,7 @@ pub async fn explore(state: &AppState, viewer: i64, q: &Query) -> AppResult<Page
     require_resources(&state.db).await?;
     let (rows, words, limit, offset) = list(&state.db, viewer, q, Mode::Wall).await?;
     let total = rows.first().map_or(0, |r| r.total);
-    let items = cards(&state.db, rows, &words).await?;
+    let items = cards(&state.db, viewer, rows, &words).await?;
     Ok(Page {
         items,
         total,
@@ -313,7 +499,7 @@ pub async fn saved(state: &AppState, viewer: i64, q: &Query) -> AppResult<Page> 
     require_resources(&state.db).await?;
     let (rows, words, limit, offset) = list(&state.db, viewer, q, Mode::Saved).await?;
     let total = rows.first().map_or(0, |r| r.total);
-    let items = cards(&state.db, rows, &words).await?;
+    let items = cards(&state.db, viewer, rows, &words).await?;
     let unavailable: i64 = sqlx::query_scalar(&format!(
         "SELECT COUNT(*) FROM community_saves ss
            JOIN community_posts cp ON cp.id = ss.post_id
@@ -339,9 +525,11 @@ pub async fn mine(state: &AppState, viewer: i64, q: &Query) -> AppResult<MinePag
     let ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
     let mut links = attachments::links_of(&state.db, &ids).await?;
     let mut images = attachments::images_of(&state.db, &ids).await?;
+    let mut resolved = resolve(&state.db, viewer, &rows).await?;
     let items = rows
         .into_iter()
         .map(|r| Mine {
+            link: resolved.remove(&r.id).and_then(|l| l.own),
             id: r.id,
             links: links.remove(&r.id).unwrap_or_default(),
             images: images.remove(&r.id).unwrap_or_default(),
@@ -383,10 +571,13 @@ async fn detail_of(db: &PgPool, viewer: i64, id: i64) -> AppResult<Detail> {
         .is_mine
         .then(|| row.share_name.as_deref().and_then(ShareName::parse))
         .flatten();
-    let card = cards(db, vec![row], &search::Query::default())
+    let mut resolved = resolve(db, viewer, std::slice::from_ref(&row)).await?;
+    let own_link = resolved.get_mut(&row.id).and_then(|l| l.own.take());
+    let card = cards_with(db, vec![row], &search::Query::default(), resolved)
         .await?
         .remove(0);
     Ok(Detail {
+        link: own_link,
         card,
         body,
         shared,
@@ -395,23 +586,74 @@ async fn detail_of(db: &PgPool, viewer: i64, id: i64) -> AppResult<Detail> {
     })
 }
 
-/// One 資源 in full. Logged as `community_resource_view`.
-pub async fn detail(state: &AppState, viewer: i64, id: i64) -> AppResult<Detail> {
+/// One 資源 in full. Logged as `community_resource_view` unless `log_view` is false (the PI,
+/// as for [`super::preview`]).
+pub async fn detail(state: &AppState, viewer: i64, id: i64, log_view: bool) -> AppResult<Detail> {
     require_resources(&state.db).await?;
     let detail = detail_of(&state.db, viewer, id).await?;
-    log_usage(
-        &state.db,
-        viewer,
-        "community_resource_view",
-        json!({"post_id": id, "own": detail.card.is_mine}),
-    )
-    .await?;
+    if log_view {
+        log_usage(
+            &state.db,
+            viewer,
+            "community_resource_view",
+            json!({"post_id": id, "own": detail.card.is_mine}),
+        )
+        .await?;
+    }
     Ok(detail)
 }
 
 /// Whether the result of an edit has something to show: words, a link or a picture.
 fn has_content(body: &str, links: usize, images: i64) -> bool {
     !body.is_empty() || links > 0 || images > 0
+}
+
+/// The two link columns of a link the caller asked for. The thing must be the caller's own and
+/// not deleted: anything else is a 404, so a number never tells whether somebody else's lesson or
+/// worksheet exists.
+async fn link_columns(
+    conn: &mut sqlx::PgConnection,
+    teacher_id: i64,
+    link: Option<LinkRef>,
+) -> AppResult<(Option<i64>, Option<i64>)> {
+    Ok(match link {
+        None => (None, None),
+        Some(LinkRef {
+            kind: LinkKind::Lesson,
+            id,
+        }) => (
+            Some(
+                teaching_context::owned_lesson(&mut *conn, id, teacher_id)
+                    .await?
+                    .id,
+            ),
+            None,
+        ),
+        Some(LinkRef {
+            kind: LinkKind::Worksheet,
+            id,
+        }) => (
+            None,
+            Some(store::owned(&mut *conn, id, teacher_id).await?.id),
+        ),
+    })
+}
+
+/// Adds the fields of `extra` to the object `event`.
+fn merge(event: &mut serde_json::Value, extra: serde_json::Value) {
+    if let (Some(into), serde_json::Value::Object(from)) = (event.as_object_mut(), extra) {
+        into.extend(from);
+    }
+}
+
+/// The `link` field of the shared event: the kind and the ids (numbers, no text).
+fn link_event(lesson: Option<i64>, worksheet: Option<i64>) -> serde_json::Value {
+    json!({"link": match (lesson, worksheet) {
+               (Some(_), _) => "lesson",
+               (_, Some(_)) => "worksheet",
+               _ => "none",
+           },
+           "linked_lesson_id": lesson, "linked_worksheet_id": worksheet})
 }
 
 pub async fn create(state: &AppState, teacher_id: i64, req: CreateRequest) -> AppResult<Detail> {
@@ -429,27 +671,28 @@ pub async fn create(state: &AppState, teacher_id: i64, req: CreateRequest) -> Ap
     }
     let name = req.name.filter(|_| req.shared);
     let mut tx = state.db.begin().await?;
+    let (lesson, worksheet) = link_columns(&mut tx, teacher_id, req.link).await?;
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO community_posts (teacher_id, kind, title, body, share_name, shared_at)
-         VALUES ($1, 'resource', $2, $3, $4, CASE WHEN $5 THEN now() END) RETURNING id",
+        "INSERT INTO community_posts
+             (teacher_id, kind, title, body, share_name, shared_at,
+              linked_lesson_id, linked_worksheet_id)
+         VALUES ($1, 'resource', $2, $3, $4, CASE WHEN $5 THEN now() END, $6, $7) RETURNING id",
     )
     .bind(teacher_id)
     .bind(&title)
     .bind(&body)
     .bind(name.map(ShareName::as_str))
     .bind(req.shared)
+    .bind(lesson)
+    .bind(worksheet)
     .fetch_one(&mut *tx)
     .await?;
     attachments::replace_links(&mut tx, id, &links).await?;
     if let Some(name) = name {
-        log_usage(
-            &mut *tx,
-            teacher_id,
-            "community_resource_shared",
-            json!({"post_id": id, "name": name, "update": false, "body": !body.is_empty(),
-                   "links": links.len(), "images": 0}),
-        )
-        .await?;
+        let mut event = json!({"post_id": id, "name": name, "update": false,
+                               "body": !body.is_empty(), "links": links.len(), "images": 0});
+        merge(&mut event, link_event(lesson, worksheet));
+        log_usage(&mut *tx, teacher_id, "community_resource_shared", event).await?;
     }
     tx.commit().await?;
     detail_of(&state.db, teacher_id, id).await
@@ -461,6 +704,8 @@ struct Stored {
     body: String,
     share_name: Option<String>,
     shared_at: Option<DateTime<Utc>>,
+    linked_lesson_id: Option<i64>,
+    linked_worksheet_id: Option<i64>,
 }
 
 pub async fn update(
@@ -487,7 +732,8 @@ pub async fn update(
         .transpose()?;
     let mut tx = state.db.begin().await?;
     let stored: Stored = sqlx::query_as(
-        "SELECT title, body, share_name, shared_at FROM community_posts
+        "SELECT title, body, share_name, shared_at, linked_lesson_id, linked_worksheet_id
+           FROM community_posts
           WHERE id = $1 AND teacher_id = $2 AND kind = 'resource' FOR UPDATE",
     )
     .bind(id)
@@ -495,6 +741,10 @@ pub async fn update(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| AppError::not_found(MSG_NOT_FOUND))?;
+    let (lesson, worksheet) = match req.link {
+        None => (stored.linked_lesson_id, stored.linked_worksheet_id),
+        Some(link) => link_columns(&mut tx, teacher_id, link).await?,
+    };
     let was_shared = stored.shared_at.is_some();
     let now_shared = req.shared.unwrap_or(was_shared);
     let title = title.unwrap_or(stored.title);
@@ -534,7 +784,8 @@ pub async fn update(
     sqlx::query(
         "UPDATE community_posts
             SET title = $2, body = $3, share_name = $4,
-                shared_at = CASE WHEN $5 THEN COALESCE(shared_at, now()) END, updated_at = now()
+                shared_at = CASE WHEN $5 THEN COALESCE(shared_at, now()) END, updated_at = now(),
+                linked_lesson_id = $6, linked_worksheet_id = $7
           WHERE id = $1",
     )
     .bind(id)
@@ -542,20 +793,18 @@ pub async fn update(
     .bind(&body)
     .bind(name.map(ShareName::as_str))
     .bind(now_shared)
+    .bind(lesson)
+    .bind(worksheet)
     .execute(&mut *tx)
     .await?;
     if let Some(links) = &links {
         attachments::replace_links(&mut tx, id, links).await?;
     }
     if let Some(name) = name {
-        log_usage(
-            &mut *tx,
-            teacher_id,
-            "community_resource_shared",
-            json!({"post_id": id, "name": name, "update": was_shared, "body": !body.is_empty(),
-                   "links": link_count, "images": images}),
-        )
-        .await?;
+        let mut event = json!({"post_id": id, "name": name, "update": was_shared,
+                               "body": !body.is_empty(), "links": link_count, "images": images});
+        merge(&mut event, link_event(lesson, worksheet));
+        log_usage(&mut *tx, teacher_id, "community_resource_shared", event).await?;
     } else if was_shared {
         log_usage(
             &mut *tx,
@@ -680,4 +929,45 @@ pub async fn post_for_upload(state: &AppState, teacher_id: i64, id: i64) -> AppR
     .fetch_optional(&state.db)
     .await?
     .ok_or_else(|| AppError::not_found(MSG_NOT_FOUND))
+}
+
+/// The cards of `ids` the viewer may read now: on the wall, or the viewer's own in any state.
+/// The others (withdrawn, hidden, gone) are simply missing from the answer.
+pub(super) async fn readable_cards(db: &PgPool, viewer: i64, ids: &[i64]) -> AppResult<Vec<Card>> {
+    let rows: Vec<Row> = sqlx::query_as(&format!(
+        "SELECT {}, NULL::timestamptz AS saved_at FROM community_posts cp
+           JOIN teachers t ON t.id = cp.teacher_id
+          WHERE cp.id = ANY($1) AND cp.kind = 'resource'
+            AND (cp.teacher_id = {viewer} OR ({ON_WALL}))",
+        columns(viewer)
+    ))
+    .bind(ids)
+    .fetch_all(db)
+    .await?;
+    cards(db, viewer, rows, &search::Query::default()).await
+}
+
+/// The resources linked to the worksheet whose post is `worksheet_post`: on the wall under the
+/// same name as that post (the preview's 搭配資源). Titles only.
+pub(super) async fn linked_to_worksheet(
+    db: &PgPool,
+    worksheet_post: i64,
+) -> AppResult<Vec<RelatedResource>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT cp.id, cp.title FROM community_posts cp
+           JOIN community_posts wp ON wp.id = $1
+          WHERE cp.kind = 'resource' AND cp.linked_worksheet_id = wp.worksheet_id
+            AND cp.share_name = wp.share_name AND {ON_WALL}
+          ORDER BY cp.shared_at DESC, cp.id DESC LIMIT 20"
+    ))
+    .bind(worksheet_post)
+    .fetch_all(db)
+    .await?)
+}
+
+/// A resource named in a worksheet's preview.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct RelatedResource {
+    pub id: i64,
+    pub title: String,
 }

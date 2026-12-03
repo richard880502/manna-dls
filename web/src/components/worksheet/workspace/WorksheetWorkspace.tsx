@@ -5,6 +5,7 @@ import { interactionFor } from "../../../lib/blockRating";
 import { projectSheet } from "../../../lib/worksheet";
 import { templateTitle } from "../../../lib/templates";
 import { ErrorText } from "../../common";
+import { AdaptBanner, useComposeAdaptation } from "../AdaptBanner";
 import { ResultView, type BlockTarget } from "../ResultView";
 import type { WorksheetController } from "../useWorksheet";
 import { PrintPreviewDialog } from "./PrintPreviewDialog";
@@ -54,6 +55,15 @@ export function WorksheetWorkspace({
   const [dialog, setDialog] = useState<{ kind: WorkspaceDialog; opener: HTMLElement | null } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const fill = useVocabFill(ws);
+  // 請 Manna 配合新課文調整: blocks change under the teacher, so the sheet is loaded again each
+  // time one lands (and the suggestion cards with it), and it is read-only until Manna is done.
+  const [adaptKey, setAdaptKey] = useState(0);
+  const { refresh: refreshWs } = ws;
+  const onAdaptProgress = useCallback(() => {
+    setAdaptKey((n) => n + 1);
+    void refreshWs();
+  }, [refreshWs]);
+  const adaptation = useComposeAdaptation(ws.state?.id ?? null, onAdaptProgress);
   const levels = state?.content.levels ?? [];
   const level: WsLevel = levelPick && levels.includes(levelPick) ? levelPick : (levels[0] ?? "standard");
 
@@ -91,7 +101,7 @@ export function WorksheetWorkspace({
 
   if (!state) return null;
   const template = chat?.template ?? state.template ?? null;
-  const frozen = (chat?.busy ?? false) || state.running;
+  const frozen = (chat?.busy ?? false) || state.running || adaptation.adapting;
   const locked = frozen || ws.busy;
   const blockedReason = locked
     ? chat
@@ -119,6 +129,12 @@ export function WorksheetWorkspace({
         onAdjust={chat ? undefined : onAdjust}
       />
       <ErrorText message={notice} />
+      <AdaptBanner
+        worksheetId={state.id}
+        adaptation={adaptation.adaptation}
+        blocks={state.content.blocks}
+        onChange={adaptation.refresh}
+      />
       {fill.notice && (
         <p className="field-hint ws-fill-notice" role="status" lang="zh-Hant">
           {fill.notice}
@@ -139,7 +155,7 @@ export function WorksheetWorkspace({
         interactionOf={interactionOf}
         highlight={chat?.highlight ?? highlight}
         blockTarget={chat?.blockTarget}
-        reviseReloadKey={chat?.proposalsKey}
+        reviseReloadKey={(chat?.proposalsKey ?? 0) + adaptKey}
       />
       {dialog?.kind === "print" && (
         <PrintPreviewDialog

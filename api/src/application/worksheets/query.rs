@@ -58,6 +58,8 @@ pub struct WorksheetState {
     /// 「改編自 …」 of a worksheet made by 挑大題合成: the shared worksheets it took blocks from
     /// that are still shared (empty otherwise).
     pub composed_from: Vec<crate::community::RemixSource>,
+    /// 「來源」 of each block of a composed worksheet (docs/COMMUNITY.md); empty otherwise.
+    pub block_sources: Vec<crate::community::compose::BlockSource>,
     /// 「回到初稿檢核」: the draft review this worksheet was converted from, while it still exists;
     /// otherwise `null`.
     pub draft_review: Option<crate::prep::draft_origin::DraftReviewRef>,
@@ -102,6 +104,7 @@ pub(crate) async fn state_from(state: &AppState, ws: Worksheet) -> AppResult<Wor
         }
         None => None,
     };
+    let latest_blocks: Vec<String> = latest.content.blocks.iter().map(|b| b.id.clone()).collect();
     Ok(WorksheetState {
         template,
         summary: store::summary_of(db, &ws, &latest).await?,
@@ -121,6 +124,13 @@ pub(crate) async fn state_from(state: &AppState, ws: Worksheet) -> AppResult<Wor
         images: images::states(state, id).await?,
         remixed_from: crate::community::remix_source(db, id).await?,
         composed_from: crate::community::compose::sources_of(db, id).await?,
+        block_sources: crate::community::compose::block_sources(
+            db,
+            id,
+            ws.teacher_id,
+            &latest_blocks,
+        )
+        .await?,
         draft_review: crate::prep::draft_origin::of_worksheet(db, id, ws.teacher_id).await?,
     })
 }

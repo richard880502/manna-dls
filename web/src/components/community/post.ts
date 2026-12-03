@@ -13,6 +13,13 @@ export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
 /** Shown in both dialogs: free text is read by every teacher. */
 export const PRIVACY_LINE = "說明、連結和圖片所有老師都看得到，請不要放學生的姓名、照片或成績。";
 
+/** Shown next to the links and pictures of both dialogs (A2: a reminder only, nothing is checked). */
+export const COPYRIGHT_LINE =
+  "著作權提醒：圖片請只放你自己拍的、畫的或做的；別人的影片、文章、圖片或講義請貼連結，不要截圖或上傳。";
+
+/** Said in the resource dialog when it is linked to a lesson: the name is read by every teacher. */
+export const LESSON_NAME_LINE = "連到某一課時，其他老師會看到那一課的名稱。";
+
 /**
  * Shown under 「名稱要怎麼顯示？」 in both dialogs: 匿名 hides the research id from the other
  * teachers, not from the PI, whose post list names the owner so that a post can be taken down.

@@ -52,6 +52,9 @@ pub struct ReviseRequest {
     /// Pictures uploaded to the worksheet's prep session (`POST /api/prep-sessions/:id/images`),
     /// at most 2, sent with the request.
     pub image_ids: Vec<i64>,
+    /// [`rv::ORIGIN_TEACHER`], or [`rv::ORIGIN_COMPOSE_ADAPT`] for the proposals the adaptation
+    /// of a composed worksheet makes itself (they are not blocked by that adaptation).
+    pub origin: &'static str,
 }
 
 /// A revision still `running` after two attempts and a margin died with the server. One whose
@@ -97,6 +100,9 @@ pub async fn start(
         return Err(AppError::Conflict(
             "Manna 正在產生這份學習單，好了之後再請 Manna 改這一區。".to_string(),
         ));
+    }
+    if req.origin != rv::ORIGIN_COMPOSE_ADAPT {
+        super::adapt::ensure_not_adapting(db, ws.id).await?;
     }
     let instruction = req.instruction.trim().to_string();
     max_chars_400("修改指示", &instruction, rv::MAX_INSTRUCTION_CHARS)?;
@@ -172,6 +178,7 @@ pub async fn start(
             instruction: &instruction,
             comment_ids: &comment_ids,
             whole_block: req.whole_block,
+            origin: req.origin,
             round: round as i32,
             queue: state.config.ai_queue_enabled.then_some(rv::ProposalQueue {
                 max_queued: state.config.ai_max_queued_per_teacher,
@@ -195,7 +202,7 @@ pub async fn start(
         json!({
             "worksheet_id": ws.id, "block_id": block.id, "proposal_id": proposal.id,
             "round": round, "comments": comment_ids.len(), "instruction": !instruction.is_empty(),
-            "whole_block": req.whole_block, "images": image_ids.len(),
+            "whole_block": req.whole_block, "images": image_ids.len(), "origin": req.origin,
         }),
     )
     .await?;
@@ -303,6 +310,8 @@ fn spawn(state: &AppState, job: Job) {
             if let Err(e) = rv::finish(&state.db, id, Err(message.to_string()), None).await {
                 tracing::error!(proposal_id = id, error = %e, "could not close the block revise");
             }
+            // A run that broke before it ended itself still hands the adaptation on.
+            super::adapt::after_revise(&state, id).await;
         }
     });
 }
@@ -909,6 +918,7 @@ async fn run(state: &AppState, job: Job) -> AppResult<()> {
         Err(message) => (Err(message), None),
     };
     rv::finish(db, proposal_id, outcome, interaction_id).await?;
+    super::adapt::after_revise(state, proposal_id).await;
     Ok(())
 }
 

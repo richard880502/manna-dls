@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { api, errorMessage } from "../../api/client";
-import type { CommunityShareName, ResourceMine } from "../../api/types";
+import type { CommunityShareName, ResourceLinkRef, ResourceMine } from "../../api/types";
 import { useApp } from "../../context/AppContext";
 import { Dialog, DialogCancel } from "../Dialog";
 import { ErrorText } from "../common";
 import { ANONYMOUS_NAME } from "./labels";
 import { LinksField, NoteField, PicturesField, linksPayload, linksProblem, newLinkRow } from "./PostFields";
-import { MAX_NOTE, MAX_TITLE, PI_SEES_LINE, PRIVACY_LINE } from "./post";
+import { COPYRIGHT_LINE, MAX_NOTE, MAX_TITLE, PI_SEES_LINE, PRIVACY_LINE } from "./post";
+import { ResourceLinkField, sameLink } from "./ResourceLinkField";
 import { usePostPictures } from "./usePostPictures";
 
 /**
@@ -35,6 +36,9 @@ export function ResourceDialog({
   const [links, setLinks] = useState(() => (item?.links ?? []).map(newLinkRow));
   const [name, setName] = useState<CommunityShareName>(item?.name ?? "anonymous");
   const [postId, setPostId] = useState<number | null>(item?.id ?? null);
+  // The link the post has on the server (or none yet) and the one the dialog shows.
+  const [stored, setStored] = useState<ResourceLinkRef | null>(item?.link ? { kind: item.link.kind, id: item.link.id } : null);
+  const [link, setLink] = useState<ResourceLinkRef | null>(stored);
   const pictures = usePostPictures(
     item?.images ?? [],
     postId === null ? null : (file) => api.community.resources.addImage(postId, file),
@@ -48,6 +52,7 @@ export function ResourceDialog({
     body !== (item?.body ?? "") ||
     JSON.stringify(linksPayload(links)) !== JSON.stringify(item?.links ?? []) ||
     pictures.changed ||
+    !sameLink(link, stored) ||
     postId !== (item?.id ?? null);
 
   async function submit(publish: boolean) {
@@ -66,6 +71,8 @@ export function ResourceDialog({
     setBusy(true);
     try {
       let id = postId;
+      // What the server has as the link: a new post is created with the dialog's.
+      let base = stored;
       const waiting = pictures.pics.some((p) => p.file !== undefined);
       if (id === null) {
         // With pictures still to send the post is a draft first.
@@ -75,9 +82,12 @@ export function ResourceDialog({
           links: payload,
           shared: target && !waiting,
           ...(target && !waiting ? { name } : {}),
+          ...(link ? { link } : {}),
         });
         id = made.id;
         setPostId(id);
+        setStored(link);
+        base = link;
         if (!waiting) {
           pictures.saved();
           return onSaved();
@@ -95,8 +105,11 @@ export function ResourceDialog({
         body: body.trim(),
         links: payload,
         images: pictures.ids(),
+        // Only a changed link is sent: absent keeps it, null removes it.
+        ...(sameLink(link, base) ? {} : { link }),
         ...(target ? { shared: true, name } : {}),
       });
+      setStored(link);
       pictures.saved();
       onSaved();
     } catch (err) {
@@ -132,7 +145,9 @@ export function ResourceDialog({
         />
         <p className="field-hint">想說明用法、適合哪個班或哪個單元都可以。最多 {MAX_NOTE} 字。</p>
         <LinksField rows={links} onChange={setLinks} />
+        <p className="field-hint">{COPYRIGHT_LINE}</p>
         <PicturesField pictures={pictures} />
+        <ResourceLinkField value={link} current={item?.link} name={name} onChange={setLink} />
 
         <fieldset className="com-share-field">
           <legend>名稱要怎麼顯示？</legend>

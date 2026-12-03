@@ -5,6 +5,7 @@ pub mod admin_ai_traffic;
 pub mod browse;
 pub mod classes;
 pub mod community;
+pub mod community_reports;
 pub mod core;
 mod draft_reviews;
 pub mod embeddings;
@@ -26,7 +27,9 @@ pub mod suggestions;
 pub mod templates;
 pub mod units;
 pub mod upload;
+pub mod worksheet_adapt;
 pub mod worksheet_history;
+pub mod worksheet_resources;
 pub mod worksheet_revise;
 pub mod worksheet_snapshots;
 pub mod worksheet_vocab;
@@ -138,6 +141,14 @@ pub fn api_router() -> Router<AppState> {
             post(community::resource_save).delete(community::resource_unsave),
         )
         .route(
+            "/worksheets/{id}/resources",
+            get(worksheet_resources::list).post(worksheet_resources::add),
+        )
+        .route(
+            "/worksheets/{id}/resources/{post_id}",
+            delete(worksheet_resources::remove),
+        )
+        .route(
             "/community/resources/{id}/images",
             post(community::resource_image_upload).layer(DefaultBodyLimit::max(
                 (crate::community::attachments::MAX_IMAGE_BYTES + 1024 * 1024) as usize,
@@ -151,6 +162,18 @@ pub fn api_router() -> Router<AppState> {
         .route(
             "/admin/community/posts/{post_id}/hidden",
             put(community::admin_post_hidden),
+        )
+        .route(
+            "/community/worksheets/{id}/report",
+            post(community_reports::report_worksheet),
+        )
+        .route(
+            "/community/resources/{id}/report",
+            post(community_reports::report_resource),
+        )
+        .route(
+            "/admin/community/posts/{post_id}/reports",
+            get(community_reports::admin_reports).put(community_reports::admin_reports_resolve),
         )
         .route("/me", get(auth::me))
         .route(
@@ -321,6 +344,15 @@ pub fn api_router() -> Router<AppState> {
         .route(
             "/worksheets/{id}/proposals/{proposal_id}/reject",
             post(worksheet_revise::reject_proposal),
+        )
+        // 請 Manna 配合新課文調整
+        .route(
+            "/worksheets/{id}/compose-adaptation",
+            get(worksheet_adapt::get),
+        )
+        .route(
+            "/worksheets/{id}/compose-adaptation/cancel",
+            post(worksheet_adapt::cancel),
         )
         .route("/worksheets/{id}/sheet", get(worksheets::sheet))
         .route("/worksheets/{id}/versions", get(worksheets::versions))
