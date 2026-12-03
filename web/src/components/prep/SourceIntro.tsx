@@ -21,7 +21,7 @@ export function SourceIntro({
       </p>
       {draftReview && (
         <>
-          <p>Manna 讀得到這份初稿最近一次的 SIOP 檢核（哪些項目部分符合或未見、缺什麼、在哪一區），可以照檢核結果問怎麼改。</p>
+          <p>Manna 讀得到這份初稿最近一次的 SIOP 檢核（哪些項目部分符合或未見、缺什麼、在哪一區），可以照檢核結果問怎麼改。學習單上方的「SIOP 檢核」分頁，隨時可以打開檢核結果對照著改。</p>
           <div className="prep-chips" role="group" aria-label="可以這樣問">
             <button type="button" className="prep-chip" disabled={disabled} onClick={() => onAsk(DRAFT_CHECK_QUESTION)}>
               {DRAFT_CHECK_QUESTION}

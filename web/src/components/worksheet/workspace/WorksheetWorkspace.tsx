@@ -39,9 +39,12 @@ export function WorksheetWorkspace({
   ws,
   chat,
   onAdjust,
+  highlight,
 }: {
   ws: WorksheetController;
   chat?: WorkspaceChat;
+  /** Blocks to light up on the full page (the prep page lights them through `chat`). */
+  highlight?: ReadonlySet<string>;
   /** The full page: 調整設定 goes back to the options. */
   onAdjust?: () => void;
 }) {
@@ -134,7 +137,7 @@ export function WorksheetWorkspace({
         embedded={chat !== undefined}
         frozen={frozen}
         interactionOf={interactionOf}
-        highlight={chat?.highlight}
+        highlight={chat?.highlight ?? highlight}
         blockTarget={chat?.blockTarget}
         reviseReloadKey={chat?.proposalsKey}
       />

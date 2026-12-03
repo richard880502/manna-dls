@@ -24,6 +24,16 @@ export interface DraftSummary {
   id: number;
   title: string;
   created_at: string;
+  /** The newest worksheet this draft was turned into, while it still exists. */
+  worksheet_id: number | null;
+}
+
+/** On a worksheet made by 「轉入學習單」: the draft review it came from. */
+export interface WorksheetDraftReview {
+  review_id: number;
+  /** The version whose blocks became the worksheet's blocks `b1…bn` (A ↔ b1, B ↔ b2, …). */
+  version_no: number;
+  title: string;
 }
 
 export interface DraftVersion {

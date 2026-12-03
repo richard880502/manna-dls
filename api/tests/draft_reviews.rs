@@ -61,6 +61,9 @@ async fn a_teacher_can_review_record_decisions_edit_recheck_and_convert() {
         StatusCode::NOT_FOUND
     );
     assert_eq!(app.get(ROOT, Some(&another)).await.1, json!([]));
+    // Not converted yet: the list says so.
+    let (_, listed) = app.get(ROOT, Some(&teacher)).await;
+    assert_eq!(listed[0]["worksheet_id"], Value::Null, "{listed}");
     let first = start(&app, &teacher, &path, 1).await;
     let detail = settled(&app, &teacher, &path).await;
     let checked = &detail["check"];
@@ -231,6 +234,26 @@ async fn a_teacher_can_review_record_decisions_edit_recheck_and_convert() {
         "{worksheet}"
     );
     assert_eq!(worksheet["content"]["blocks"][1]["origin"], "teacher");
+    // The worksheet knows where it came from, and the list knows which draft became a worksheet.
+    let review_id: i64 = path.rsplit('/').next().unwrap().parse().unwrap();
+    assert_eq!(
+        worksheet["draft_review"],
+        json!({ "review_id": review_id, "version_no": 2, "title": worksheet["title"] }),
+        "{worksheet}"
+    );
+    let (_, listed) = app.get(ROOT, Some(&teacher)).await;
+    assert_eq!(listed[0]["worksheet_id"], worksheet_id, "{listed}");
+    let (_, other_view) = app
+        .get(&format!("/api/worksheets/{worksheet_id}"), Some(&another))
+        .await;
+    assert!(other_view.get("draft_review").is_none(), "{other_view}");
+    // Gone with the worksheet: the list no longer points at it.
+    let (status, _) = app
+        .delete(&format!("/api/worksheets/{worksheet_id}"), Some(&teacher))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, listed) = app.get(ROOT, Some(&teacher)).await;
+    assert_eq!(listed[0]["worksheet_id"], Value::Null, "{listed}");
     let events: Vec<(String, Value)> = sqlx::query_as(
         "SELECT event, payload FROM usage_logs WHERE event LIKE 'draft_review_%' ORDER BY id",
     )

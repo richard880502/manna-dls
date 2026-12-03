@@ -18,6 +18,7 @@ pub mod context;
 pub(crate) mod draft_blocks;
 pub(crate) mod draft_carry;
 pub(crate) mod draft_check;
+pub mod draft_origin;
 pub mod fake;
 pub mod images;
 pub mod kind;
