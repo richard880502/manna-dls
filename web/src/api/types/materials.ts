@@ -305,4 +305,21 @@ export interface UploadLibraryMaterialRequest {
   source_note?: string;
   lesson_id?: number;
   purpose?: MaterialPurpose;
+  /** 初稿檢核的上傳：PDF 一律先用 OCR 讀版面（docs/API.md「初稿檢核」）；其他上傳不送 */
+  read_layout?: boolean;
+}
+
+/** 初稿檢核的上傳沒有用 OCR 讀版面的原因，和表單上給教師的一句話 */
+export interface DraftUploadNote {
+  /** too_long：比檢核上限長，送出會被拒；too_many_pages、in_use：直接用檔案裡的文字分區塊 */
+  reason: "too_long" | "too_many_pages" | "in_use";
+  message: string;
+}
+
+/** `POST /api/materials/upload` 的回應 */
+export interface UploadedMaterial extends MaterialDetail {
+  /** 教材庫裡已有同一份檔案（同一用途）：回傳的是那一份 */
+  reused?: boolean;
+  /** 只有 `read_layout` 的上傳、而且沒有讀版面時才有 */
+  draft_note?: DraftUploadNote;
 }

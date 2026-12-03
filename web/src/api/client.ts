@@ -71,6 +71,7 @@ import type {
   MaterialDeleted,
   MaterialDetail,
   MaterialFileLink,
+  UploadedMaterial,
   MaterialLibrary,
   OkResponse,
   Page,
@@ -704,9 +705,9 @@ export const api = {
     file: File,
     fields: UploadLibraryMaterialRequest = {},
   ) => {
-    const { title, source_note, lesson_id, purpose } = fields;
-    return request<MaterialDetail>("POST", "/materials/upload", {
-      form: formOf({ title, source_note, lesson_id, purpose }, file),
+    const { title, source_note, lesson_id, purpose, read_layout } = fields;
+    return request<UploadedMaterial>("POST", "/materials/upload", {
+      form: formOf({ title, source_note, lesson_id, purpose, read_layout: read_layout ? "true" : undefined }, file),
     });
   },
   updateLibraryMaterial: (id: number, body: UpdateLibraryMaterialRequest) =>

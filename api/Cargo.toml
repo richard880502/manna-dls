@@ -14,6 +14,8 @@ name = "manna-api"
 path = "src/main.rs"
 
 [dependencies]
+# Counting many words in one pass (a draft's text layer in what OCR read, prep::draft_ocr).
+aho-corasick = "1"
 anyhow = "1"
 async-trait = "0.1"
 base64 = "0.22"

@@ -432,10 +432,29 @@ pub fn fake_markers(filename: &str) -> Vec<String> {
 /// Seconds the fake takes per page of a `FAKE_OCR_SLOW` file.
 pub const FAKE_SLOW_SECS: u64 = 2;
 
+/// What the fake reads on every page of a `FAKE_OCR_WORKSHEET` file: a made-up one-page
+/// worksheet in reading order (title, name line, objective, then three tasks under ❶, ❷ and an
+/// unnumbered header, with a list, a table and a picture), with three of OCR's usual slips
+/// (「earIy」, 「vide0」, 「4O」) for the draft check to correct (`prep::draft_ocr`).
+pub const FAKE_WORKSHEET: &str = r#"<div data-bbox="40 10 960 40" data-label="Page-Header">Unit 2 &middot; Owners at Home</div>
+<div data-bbox="60 50 940 100" data-label="Section-Header"><h1>My Ideal Pet</h1></div>
+<div data-bbox="60 110 940 140" data-label="Text"><p>Name: ________ Class: ____ No.: ____</p></div>
+<div data-bbox="60 150 940 200" data-label="Text"><p>Content Objective: I can name five pets and say what owners do at home.</p></div>
+<div data-bbox="60 220 940 260" data-label="Section-Header"><h2>&#x2776; Sentence Check &mdash; Find out who feeds the pets.</h2></div>
+<div data-bbox="60 270 940 340" data-label="List-Group"><ul><li>Q1. Where does Ben live?</li><li>Q2. Why does Kim get up earIy?</li></ul></div>
+<div data-bbox="60 360 940 400" data-label="Text"><p>&#x2777; Circle, Match &amp; Say!</p></div>
+<div data-bbox="60 410 940 520" data-label="Table"><table><tr><th>Pet</th><th>Place</th></tr><tr><td>1. rabbit</td><td>a. cage</td></tr><tr><td>2. horse</td><td>b. stable</td></tr></table></div>
+<div data-bbox="600 530 900 700" data-label="Picture"><img alt="a rabbit and a horse"/></div>
+<div data-bbox="60 720 940 760" data-label="Section-Header"><h2>Learn and Write</h2></div>
+<div data-bbox="60 770 940 810" data-label="Text"><p>1. Watch the video at https://example.org/pets-vide0 and look at the pets in it.</p></div>
+<div data-bbox="60 820 940 860" data-label="Text"><p>2. Write about your ideal pet on p.4O~41.</p></div>
+<div data-bbox="450 960 550 990" data-label="Page-Footer">PAGE</div>"#;
+
 /// Deterministic HTML for one page: a Section-Header 「Page n」, two Text blocks (the first with
 /// the file's markers), a Picture and a Page-Footer. Switches in the file name:
 /// `FAKE_OCR_FAIL` (page 2 fails, both attempts), `FAKE_OCR_DOWN` (every page fails),
-/// `FAKE_OCR_SLOW` (each page takes [`FAKE_SLOW_SECS`] seconds).
+/// `FAKE_OCR_SLOW` (each page takes [`FAKE_SLOW_SECS`] seconds), `FAKE_OCR_WORKSHEET` (every
+/// page is [`FAKE_WORKSHEET`]).
 pub async fn fake_reply(hints: &FakeHints) -> Result<OcrReply, OcrError> {
     let name = &hints.filename;
     if name.contains("FAKE_OCR_SLOW") {
@@ -445,6 +464,12 @@ pub async fn fake_reply(hints: &FakeHints) -> Result<OcrReply, OcrError> {
         return Err(OcrError::Http { status: 503 });
     }
     let n = hints.page;
+    if name.contains("FAKE_OCR_WORKSHEET") {
+        return Ok(OcrReply {
+            html: FAKE_WORKSHEET.replace("PAGE", &n.to_string()),
+            model_version: Some(FAKE_MODEL.to_string()),
+        });
+    }
     let markers = fake_markers(name);
     let marker = if markers.is_empty() {
         String::new()

@@ -109,23 +109,37 @@ export function OcrFailed({
 /**
  * An upload whose text Manna is reading: the progress line, asked for again every few seconds,
  * then `onDone` with the material as it is now (text and all). A failed run says why and offers
- * 再試一次 (the uploader may always start it again).
+ * 再試一次 (the uploader may always start it again). `onUpdate` hears every answer, a failure and
+ * a run started again included; `line` words the progress for a file that is not a scan.
  */
-export function OcrFollow({ material, onDone }: { material: MaterialDetail; onDone: (next: MaterialDetail) => void }) {
+export function OcrFollow({
+  material,
+  onDone,
+  onUpdate,
+  line,
+}: {
+  material: MaterialDetail;
+  onDone: (next: MaterialDetail) => void;
+  onUpdate?: (next: MaterialDetail) => void;
+  line?: (ocr: Progress) => string;
+}) {
   const [current, setCurrent] = useState(material);
   const onDoneRef = useRef(onDone);
+  const onUpdateRef = useRef(onUpdate);
   useEffect(() => {
     onDoneRef.current = onDone;
+    onUpdateRef.current = onUpdate;
   });
   const update = useCallback((next: MaterialDetail) => {
     setCurrent(next);
+    onUpdateRef.current?.(next);
     if (!ocrOpen(next.ocr) && !ocrFailed(next.ocr)) onDoneRef.current(next);
   }, []);
   useOcrPoll(current, update);
   const retry = useOcrRerun(current.id, update);
   const ocr = current.ocr;
   if (!ocr) return null;
-  if (ocrOpen(ocr)) return <OcrProgress ocr={ocr} />;
+  if (ocrOpen(ocr)) return <OcrProgress ocr={ocr} line={line?.(ocr)} />;
   if (ocrFailed(ocr)) return <OcrFailed ocr={ocr} retry={retry} />;
   return null;
 }

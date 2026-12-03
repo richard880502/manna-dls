@@ -551,6 +551,59 @@ async fn draft_review_imports_word_and_pdf_with_original_file_and_page_positions
             StatusCode::OK,
         );
     }
+
+    // From the draft form a PDF is read by OCR first; without OCR here, its text layer as before.
+    let (status, drafted) = app
+        .post_multipart(
+            "/api/materials/upload",
+            Some(&teacher),
+            &[
+                Part::Text("read_layout", "true"),
+                Part::File(
+                    "file",
+                    "Draft.pdf",
+                    &common::fixtures::pdf(&[vec![vec!["Part one: read the story again."]]]),
+                ),
+            ],
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{drafted}");
+    assert_eq!(drafted["ocr"]["status"], "none");
+    let (status, review) = app
+        .post(
+            "/api/draft-reviews",
+            Some(&teacher),
+            json!({
+                "source_material_id": drafted["id"],
+                "material": { "title": "Lesson text", "text": short_passage() },
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{review}");
+    let (_, detail) = app
+        .get(
+            &format!("/api/draft-reviews/{}", review["id"]),
+            Some(&teacher),
+        )
+        .await;
+    assert_eq!(
+        detail["blocks"][0]["text"],
+        "Part one: read the story again."
+    );
+    assert!(detail.get("notice").is_none(), "{detail}");
+    let logged: Vec<Value> = sqlx::query_scalar(
+        "SELECT payload FROM usage_logs WHERE event = 'draft_review_created' ORDER BY id",
+    )
+    .fetch_all(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(
+        logged
+            .iter()
+            .map(|p| (p["read_by"].as_str(), p["coverage"].as_i64()))
+            .collect::<Vec<_>>(),
+        [(Some("text"), None); 3]
+    );
 }
 
 /// A DOCX with a styles and a numbering part beside `body` (the `w:body` content).
