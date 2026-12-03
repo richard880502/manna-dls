@@ -3,7 +3,7 @@
   gap: var(--space-lg);
 }
 
-.draft-review-entry {
+.draft-review-page.draft-review-open-page {
   width: 100%;
   max-width: 46rem;
   margin-inline: auto;
