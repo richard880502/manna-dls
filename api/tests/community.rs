@@ -1271,7 +1271,8 @@ async fn research_events_carry_ids_and_labels_only() {
     let share = &rows[0].1;
     assert_eq!(
         share,
-        &json!({"worksheet_id": ws, "name": "code", "allow_remix": true, "update": false})
+        &json!({"worksheet_id": ws, "post_id": share["post_id"], "name": "code",
+                "allow_remix": true, "update": false, "note": false, "links": 0, "images": 0})
     );
     assert_eq!(rows[4].1, json!({"worksheet_id": ws, "copy_id": copy}));
     for (_, payload, _) in &rows {

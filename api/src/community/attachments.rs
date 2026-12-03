@@ -455,7 +455,7 @@ mod tests {
             "ftp://example.org/x",
             "https://user:pw@example.org/",
             "https://user@example.org/",
-            "https:///nohost",
+            "https://",
             "data:text/html,hi",
         ] {
             assert!(check_links(&[input(bad)]).is_err(), "{bad}");

@@ -1008,7 +1008,7 @@ async fn the_pi_hides_a_post_and_the_owner_cannot_put_it_back() {
     app.put(
         &format!("/api/community/resources/{rid}"),
         Some(&owner),
-        json!({"shared": true}),
+        json!({"shared": true, "name": "code"}),
     )
     .await;
     let (_, wall) = app.get("/api/community/resources", Some(&other)).await;
@@ -1156,7 +1156,7 @@ async fn research_events_carry_ids_counts_and_labels_never_free_text() {
 #[tokio::test]
 async fn the_migration_moves_share_state_into_posts_and_keeps_the_old_columns() {
     let seed = |db: sqlx::PgPool| async move {
-        sqlx::query(
+        sqlx::raw_sql(
             r#"
             INSERT INTO teachers (id, research_id, school_track) VALUES
               (801, 'T-OLD-OWNER', 'general'), (802, 'T-OLD-SAVER', 'general');
