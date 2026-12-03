@@ -129,14 +129,14 @@ function OpenForm() {
   }
 
   return (
-    <div className="draft-review-page">
+    <div className="draft-review-page draft-review-entry">
       <header>
         <Link className="text-link is-plain" to="/">回首頁</Link>
         <h1>{DRAFT_REVIEW_TITLE}</h1>
         <p>用 SIOP 檢核自己寫的學習單。這是給你的建議，不是評分。</p>
       </header>
       <form className="draft-review-panel draft-review-setup" onSubmit={(event) => void submit(event)}>
-        <div className="button-row">
+        <div className="button-row draft-review-attach">
           <AttachMenu id={`${id}-attach`} label={ATTACH_LESSON_TEXT} icon="paperclip" menu={attachMenu}
             ways={ARTICLE_WAYS} disabled={busy} onPick={setAttach} />
           {article && <MaterialChip title={choiceTitle(article)}
@@ -196,8 +196,8 @@ function OpenForm() {
         )}
         {!attach && <PrivacyReminder />}
         <ErrorText message={error} />
-        <div className="button-row">
-          <button className="primary-button" disabled={busy || uploading || !passage || !draftInput}>
+        <div className="button-row draft-review-submit">
+          <button type="submit" className="primary-button" disabled={busy || uploading || !passage || !draftInput}>
             {busy ? "送出中…" : "儲存初稿並檢核"}
           </button>
         </div>
@@ -209,13 +209,16 @@ function OpenForm() {
           <ul className="rows is-compact">
             {history.map((entry) => (
               <li className="row" key={entry.id}>
-                <Link to={`/draft-reviews/${entry.id}`}>{entry.title}</Link>
-                <span className="meta">{shortDateTime(entry.created_at)}</span>
-                {entry.worksheet_id != null && (
-                  <span className="meta draft-review-converted">
-                    已轉入學習單　<Link className="text-link" to={`/worksheets/${entry.worksheet_id}`}>開啟學習單</Link>
-                  </span>
-                )}
+                <Link className="draft-review-history-title" to={`/draft-reviews/${entry.id}`}>{entry.title}</Link>
+                <div className="draft-review-history-meta meta">
+                  <time dateTime={entry.created_at}>{shortDateTime(entry.created_at)}</time>
+                  {entry.worksheet_id != null && (
+                    <span className="draft-review-converted">
+                      <span>已轉入學習單</span>
+                      <Link className="text-link" to={`/worksheets/${entry.worksheet_id}`}>開啟學習單</Link>
+                    </span>
+                  )}
+                </div>
               </li>
             ))}
           </ul>
