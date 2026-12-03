@@ -129,7 +129,7 @@ function OpenForm() {
   }
 
   return (
-    <div className="draft-review-page draft-review-entry">
+    <div className="draft-review-page draft-review-open-page">
       <header>
         <Link className="text-link is-plain" to="/">回首頁</Link>
         <h1>{DRAFT_REVIEW_TITLE}</h1>
