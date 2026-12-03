@@ -8,6 +8,7 @@ import { SheetPreview } from "../prep/SheetPreview";
 import { BlockPicker } from "./BlockPicker";
 import { Counts } from "./Counts";
 import { PostExtras } from "./PostText";
+import { ReportButton } from "./ReportDialog";
 import { outputLabel } from "./labels";
 
 
@@ -22,12 +23,15 @@ export function PreviewOverlay({
   onClose,
   onToggleSave,
   onRemix,
+  review,
 }: {
   card: CommunityMeta;
   busy: boolean;
   onClose: () => void;
   onToggleSave: (card: CommunityMeta) => void;
   onRemix: (card: CommunityMeta) => void;
+  /** The PI looking at a reported post: no save, remix, block picking or report. */
+  review?: boolean;
 }) {
   const [level, setLevel] = useState<WsLevel | null>(null);
   const [loaded, setLoaded] = useState<{ key: string; preview: CommunityPreview | null; error: string | null } | null>(
@@ -85,8 +89,8 @@ export function PreviewOverlay({
               ))}
             </div>
           )}
-          {preview && <BlockPicker card={card} preview={preview} />}
-          {card.is_mine ? (
+          {preview && !review && <BlockPicker card={card} preview={preview} />}
+          {review ? null : card.is_mine ? (
             <p className="field-hint">這是你分享的學習單，其他老師看到的就是這個樣子。</p>
           ) : (
             <div className="button-row">
@@ -108,9 +112,10 @@ export function PreviewOverlay({
               ) : (
                 <p className="field-hint">這份學習單的老師沒有開放改編。</p>
               )}
+              <ReportButton kind="worksheet" id={card.id} />
             </div>
           )}
-          {!card.is_mine && card.allow_remix && (
+          {!review && !card.is_mine && card.allow_remix && (
             <p className="field-hint">「拿來改」會在你的作品裡做一份自己的副本，原作者不會知道是誰改的。</p>
           )}
         </aside>

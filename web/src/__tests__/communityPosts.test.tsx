@@ -16,6 +16,9 @@ import type {
 import { wsSheet } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, piTeacher, renderApp, respond, signIn } from "../test/mockApi";
 
+/** No reports: what the PI list carries for a post nobody reported. */
+const NONE = { reports_open: 0, report_reasons: { broken_link: 0, inappropriate: 0, copyright: 0 }, last_reported_at: null };
+
 const sheet = wsSheet("student", { title: "The Umbrella Stand", level: "standard", version_code: null, blocks: [] });
 
 const card = (overrides: Partial<CommunityCard> = {}): CommunityCard => ({
@@ -683,17 +686,17 @@ describe("社群貼文: the PI", () => {
     signIn();
     const posts: AdminCommunityPost[] = [
       {
-        post_id: 1, kind: "worksheet", title: "雨傘架", research_id: "T-2026-007", name: "code",
-        shared_at: "2026-12-01T08:00:00Z", hidden: false, hidden_at: null,
+        post_id: 1, kind: "worksheet", worksheet_id: 11, title: "雨傘架", research_id: "T-2026-007", name: "code",
+        shared_at: "2026-12-01T08:00:00Z", hidden: false, hidden_at: null, ...NONE,
       },
       {
-        post_id: 2, kind: "resource", title: "光合作用影片", research_id: "T-2026-008", name: "anonymous",
-        shared_at: "2026-12-02T08:00:00Z", hidden: false, hidden_at: null,
+        post_id: 2, kind: "resource", worksheet_id: null, title: "光合作用影片", research_id: "T-2026-008", name: "anonymous",
+        shared_at: "2026-12-02T08:00:00Z", hidden: false, hidden_at: null, ...NONE,
       },
       // Hidden by the PI and withdrawn by its owner since: still listed, so it can be restored.
       {
-        post_id: 3, kind: "resource", title: "舊的分享", research_id: "T-2026-009", name: null,
-        shared_at: null, hidden: true, hidden_at: "2026-11-30T08:00:00Z",
+        post_id: 3, kind: "resource", worksheet_id: null, title: "舊的分享", research_id: "T-2026-009", name: null,
+        shared_at: null, hidden: true, hidden_at: "2026-11-30T08:00:00Z", ...NONE,
       },
     ];
     const api = mockApi(
@@ -731,8 +734,8 @@ describe("社群貼文: the PI", () => {
   it("pages through a long list with 顯示更多", async () => {
     signIn();
     const post = (id: number): AdminCommunityPost => ({
-      post_id: id, kind: "worksheet", title: `學習單 ${id}`, research_id: "T-2026-007", name: "code",
-      shared_at: "2026-12-01T08:00:00Z", hidden: false, hidden_at: null,
+      post_id: id, kind: "worksheet", worksheet_id: id, title: `學習單 ${id}`, research_id: "T-2026-007", name: "code",
+      shared_at: "2026-12-01T08:00:00Z", hidden: false, hidden_at: null, ...NONE,
     });
     const api = mockApi(
       admin({

@@ -39,6 +39,7 @@ use crate::AppState;
 pub mod attachments;
 pub mod compose;
 pub mod moderation;
+pub mod reports;
 pub mod resources;
 
 use attachments::{ImageRef, Link, LinkInput};

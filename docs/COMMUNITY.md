@@ -147,6 +147,8 @@
 | `community_resource_view` | 打開資源詳情 | `post_id`、`own` |
 | `community_resource_save`／`community_resource_unsave` | 收藏／取消收藏資源 | `post_id` |
 | `community_post_hidden` | 主持人隱藏或恢復貼文（狀態有變才記） | `post_id`、`kind`、`hidden` |
+| `community_report` | 老師回報一則貼文（重複回報不記） | `post_id`、`kind`、`reason`（`broken_link`／`inappropriate`／`copyright`）、`has_note`（有沒有補充說明；說明的文字**不記**） |
+| `community_report_resolved` | 主持人隱藏貼文或按「不處理」，且當時有未處理的回報 | `post_id`、`kind`、`action`（`hidden`／`dismissed`）、`reports`（結案的筆數） |
 | `community_view` | 打開預覽（含擁有者看自己的） | `worksheet_id`、`own`、`level` |
 | `community_save` | 收藏（已收藏不重記） | `worksheet_id`、`post_id` |
 | `community_unsave` | 取消收藏（沒有收藏不記） | `worksheet_id`、`post_id` |
@@ -192,6 +194,24 @@ PI 可以列出牆上和被隱藏的貼文（學習單與資源，看得到擁�
 並隱藏／恢復一則。所以兩個分享視窗在名稱選項下都寫「不論選哪一種，主持人（研究團隊）管理社群時都看得到是誰分享的。」
 清單不列圖片。被隱藏的貼文對所有人下架（連圖片），擁有者在「我的分享」看到 `hidden: true`，編輯或重新分享都不會解除隱藏。
 收藏和內容都保留，恢復後原樣回來。
+
+## 回報
+
+老師可以回報牆上別人的貼文（學習單：主開關；資源：兩個開關）。原因是三個固定的：連結打不開（`broken_link`）、
+內容不適合（`inappropriate`）、可能侵犯著作權（`copyright`），另外可以寫最多 300 字的補充說明（選填）。
+
+- **不會自動下架。**不論幾個人回報都一樣，一律由主持人決定，避免有人灌票把同事的作品擠下來。
+- **作者與其他老師什麼都看不到**：任何給老師的回應（`Detail`、`Preview`、卡片、我的分享）都沒有回報的次數、有無或回報者。
+  回報視窗也寫明「作者不會知道是誰回報的，其他老師也看不到；主持人（研究團隊）看得到你的代號和補充說明」。
+- **補充說明只有主持人讀得到**（回報清單）。研究紀錄絕不記說明的文字，只記 `has_note`（布林）。
+- 規則：貼文要在牆上（否則 404，訊息同其他端點）；不能回報自己的（400）；同一位老師對同一則只有一筆，再回報時回
+  `already: true`，不寫列、不記事件，也不透露第一次後來怎麼處理；每位老師 24 小時最多 10 筆，超過回 409（專案沒有 429）。
+- 主持人在「社群貼文」有「有回報」篩選（最近回報的在前），每則看得到各原因的數量、回報者代號和說明；「查看」用老師看到的同一個
+  視窗（沒有收藏、拿來改、挑大題、回報）；「隱藏」在同一個交易把未處理的回報標成 `hidden`（恢復不會重開）；「不處理」標成 `dismissed`。
+- 已知限制：主持人看不到已隱藏貼文的內容（隱藏的貼文對所有人下架，查看按鈕不出現）；作者自己撤回的貼文不在清單上，
+  它未處理的回報會留著，貼文重新分享時又出現在「有回報」。
+- 資料表 `community_reports`（`0075_community_reports.sql`）：`post_id`（刪貼文時跟著刪）、`reporter_id`、`reason`、`note`、`status`
+  （`open`／`hidden`／`dismissed`）、`created_at`、`resolved_at`、`resolved_by`；`(post_id, reporter_id)` 唯一。
 
 ## 資料表
 

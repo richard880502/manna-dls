@@ -4,6 +4,7 @@ import type { ResourceCard, ResourceDetail as Detail } from "../../api/types";
 import { Dialog } from "../Dialog";
 import { ErrorText, Loading } from "../common";
 import { Counts } from "./Counts";
+import { ReportButton } from "./ReportDialog";
 import { LinkText, PostLinks, PostPictures } from "./PostText";
 
 /**
@@ -15,11 +16,14 @@ export function ResourceDetailDialog({
   busy,
   onClose,
   onToggleSave,
+  review,
 }: {
   card: ResourceCard;
   busy: boolean;
   onClose: () => void;
   onToggleSave: (card: ResourceCard) => void;
+  /** The PI looking at a reported post: no save, no report. */
+  review?: boolean;
 }) {
   const [loaded, setLoaded] = useState<{ id: number; detail: Detail | null; error: string | null } | null>(null);
   useEffect(() => {
@@ -49,7 +53,7 @@ export function ResourceDetailDialog({
         {detail && detail.body.trim() !== "" && <LinkText text={detail.body} />}
         <PostPictures images={images} label="圖片" />
         <PostLinks links={links} />
-        {card.is_mine ? (
+        {review ? null : card.is_mine ? (
           <p className="field-hint">這是你分享的資源，其他老師看到的就是這個樣子。</p>
         ) : (
           <div className="button-row">
@@ -64,6 +68,7 @@ export function ResourceDetailDialog({
             >
               收藏
             </button>
+            <ReportButton kind="resource" id={card.id} />
           </div>
         )}
       </div>

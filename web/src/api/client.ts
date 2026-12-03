@@ -40,6 +40,9 @@ import type {
   CommunityComposeRequest,
   CommunityShareRequest,
   AdminCommunityPostPage,
+  AdminCommunityReport,
+  CommunityReported,
+  CommunityReportRequest,
   PostImage,
   ResourceDetail,
   ResourceMinePage,
@@ -411,10 +414,16 @@ export const api = {
   saveCommunitySettings: (change: { enabled?: boolean; resources_enabled?: boolean }) =>
     put<CommunitySettings>("/admin/community-settings", change),
   /** 主持人的社群貼文清單，新到舊；`hidden` 不給＝全部（分頁：`limit` 最多 60）。 */
-  communityPosts: (q: { hidden?: boolean; limit?: number; offset?: number } = {}) =>
+  communityPosts: (q: { hidden?: boolean; reported?: boolean; limit?: number; offset?: number } = {}) =>
     get<AdminCommunityPostPage>("/admin/community/posts", q),
   hideCommunityPost: (postId: number, hidden: boolean) =>
     put<{ id: number; hidden: boolean }>(`/admin/community/posts/${postId}/hidden`, { hidden }),
+  /** 一則貼文的回報（含回報者代號和說明），主持人專用 */
+  communityReports: (postId: number) =>
+    get<{ items: AdminCommunityReport[] }>(`/admin/community/posts/${postId}/reports`),
+  /** 「不處理」：把這則貼文還沒處理的回報都結案 */
+  dismissCommunityReports: (postId: number) =>
+    put<{ id: number; dismissed: number }>(`/admin/community/posts/${postId}/reports`, { action: "dismiss" }),
   community: {
     explore: (q: CommunityQuery = {}) => get<CommunityPage>("/community/worksheets", q),
     saved: (q: CommunityQuery = {}) => get<CommunityPage>("/community/saves", q),
@@ -435,6 +444,11 @@ export const api = {
     /** 貼文的一張圖（任何一種貼文；帶老師的權杖） */
     postImage: (imageId: number) => downloadBlob(`/community/post-images/${imageId}`, "picture.jpg"),
     deletePostImage: (imageId: number) => del<{ id: number; deleted: boolean }>(`/community/post-images/${imageId}`),
+    /** 回報一份分享的學習單或一則資源（作者不會知道） */
+    reportWorksheet: (id: number, body: CommunityReportRequest) =>
+      post<CommunityReported>(`/community/worksheets/${id}/report`, body),
+    reportResource: (id: number, body: CommunityReportRequest) =>
+      post<CommunityReported>(`/community/resources/${id}/report`, body),
     /** 分享學習單時附上的圖片；貼文還沒有時由伺服器先建一則「不公開」的 */
     addShareImage: (worksheetId: number, file: File) =>
       request<PostImage>("POST", `/worksheets/${worksheetId}/share/images`, { form: formOf({}, file) }),

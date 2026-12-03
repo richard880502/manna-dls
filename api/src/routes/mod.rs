@@ -5,6 +5,7 @@ pub mod admin_ai_traffic;
 pub mod browse;
 pub mod classes;
 pub mod community;
+pub mod community_reports;
 pub mod core;
 mod draft_reviews;
 pub mod embeddings;
@@ -147,6 +148,18 @@ pub fn api_router() -> Router<AppState> {
         .route(
             "/admin/community/posts/{post_id}/hidden",
             put(community::admin_post_hidden),
+        )
+        .route(
+            "/community/worksheets/{id}/report",
+            post(community_reports::report_worksheet),
+        )
+        .route(
+            "/community/resources/{id}/report",
+            post(community_reports::report_resource),
+        )
+        .route(
+            "/admin/community/posts/{post_id}/reports",
+            get(community_reports::admin_reports).put(community_reports::admin_reports_resolve),
         )
         .route("/me", get(auth::me))
         .route(
