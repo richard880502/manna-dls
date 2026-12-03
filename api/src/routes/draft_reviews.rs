@@ -56,6 +56,8 @@ pub(super) struct ReviewSummary {
     id: i64,
     title: String,
     created_at: DateTime<Utc>,
+    /// The newest worksheet (any version) this review was converted into and that still exists.
+    worksheet_id: Option<i64>,
 }
 
 pub(super) async fn list(
@@ -64,7 +66,12 @@ pub(super) async fn list(
 ) -> AppResult<Json<Vec<ReviewSummary>>> {
     Ok(Json(
         sqlx::query_as(
-            "SELECT id, title, created_at FROM draft_reviews WHERE teacher_id = $1 ORDER BY id DESC",
+            "SELECT r.id, r.title, r.created_at,
+                    (SELECT w.id FROM draft_review_conversions c
+                       JOIN worksheets w ON w.id = c.worksheet_id
+                      WHERE c.review_id = r.id AND w.deleted_at IS NULL
+                      ORDER BY c.id DESC LIMIT 1) AS worksheet_id
+               FROM draft_reviews r WHERE r.teacher_id = $1 ORDER BY r.id DESC",
         )
         .bind(teacher.id())
         .fetch_all(&state.db)

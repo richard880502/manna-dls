@@ -55,6 +55,9 @@ pub struct WorksheetState {
     /// 「改編自 …」: the shared worksheet this one was remixed from, while it is still shared and
     /// the 社群 switch is on; otherwise `null`.
     pub remixed_from: Option<crate::community::RemixSource>,
+    /// 「回到初稿檢核」: the draft review this worksheet was converted from, while it still exists;
+    /// otherwise `null`.
+    pub draft_review: Option<crate::prep::draft_origin::DraftReviewRef>,
 }
 
 pub(crate) async fn state_of(state: &AppState, id: i64) -> AppResult<WorksheetState> {
@@ -114,6 +117,7 @@ pub(crate) async fn state_from(state: &AppState, ws: Worksheet) -> AppResult<Wor
         request: ws.request,
         images: images::states(state, id).await?,
         remixed_from: crate::community::remix_source(db, id).await?,
+        draft_review: crate::prep::draft_origin::of_worksheet(db, id, ws.teacher_id).await?,
     })
 }
 

@@ -958,11 +958,13 @@
  * used to be sticky inside the sticky, scrolling column: the notes slid under it and the two
  * texts overlapped, and its resizer widened only itself inside a fixed 5fr column.) */
 @media (min-width: 75.0625rem) {
-  .ws-split:has(> .ws-pane-material > .ws-material-library) {
+  .ws-split:has(> .ws-pane-material > .ws-material-library),
+  .ws-split:has(> .ws-pane-material > .ws-material-slot > .ws-material-library) {
     grid-template-columns: auto minmax(0, 1fr);
   }
 
-  .ws-pane-material:has(> .ws-material-library) {
+  .ws-pane-material:has(> .ws-material-library),
+  .ws-pane-material:has(> .ws-material-slot > .ws-material-library) {
     display: flex;
     flex-direction: column;
     padding-right: 0;
@@ -2410,4 +2412,40 @@ button.bloom-seg:focus-visible {
   font-size: var(--text-sm);
   white-space: nowrap;
   cursor: pointer;
+}
+
+/* ================= 課文｜SIOP 檢核 (a worksheet made from 初稿檢核) ================= */
+/* The material keeps its own layout: the slot adds no box of its own. */
+.ws-material-slot {
+  display: contents;
+}
+
+.ws-material-slot[hidden],
+.ws-check-slot[hidden] {
+  display: none;
+}
+
+.draft-check-tabs {
+  margin-top: 0;
+  margin-bottom: var(--space-sm);
+}
+
+/* The check scrolls inside its column, like the material: the worksheet beside it keeps its place. */
+.ws-check-slot {
+  max-height: 60dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+@media (min-width: 75.0625rem) {
+  .ws-check-slot {
+    max-height: calc(100dvh - var(--banner-h) - var(--top-h) - var(--space-xl) - 3.5rem);
+  }
+
+  /* Only beside a library viewer is the column as wide as its content (`auto`): there the check
+   * needs a width of its own. In the fixed column of a pasted text it must not pass the column. */
+  .ws-pane-material:has(> .ws-material-slot > .ws-material-library) > .ws-check-slot {
+    width: clamp(20rem, 32vw, 34rem);
+  }
 }

@@ -186,3 +186,63 @@
     padding-bottom: var(--space-md);
   }
 }
+
+/* The check beside a worksheet (DraftCheckSide): the review page's list, without its panel box. */
+.draft-check-side {
+  display: grid;
+  gap: var(--space-xs);
+  padding-inline-end: var(--space-xs);
+}
+
+.draft-check-side-back {
+  margin: 0;
+}
+
+/* 查看上傳原檔: the pages of the PDF, one under the other, as wide as the dialog allows. */
+.original-pages {
+  display: grid;
+  gap: var(--space-md);
+  margin-top: var(--space-sm);
+}
+
+.original-page {
+  display: grid;
+  gap: var(--space-2xs);
+  margin: 0;
+}
+
+.original-page img {
+  display: block;
+  width: 100%;
+  max-width: 56rem;
+  height: auto;
+  margin-inline: auto;
+  border: var(--rule-hair) solid var(--color-rule-strong);
+  background: #fff;
+}
+
+/* Holds the page's place (A4) until it is loaded, so the list does not jump as pages arrive. */
+.original-page-blank {
+  display: grid;
+  place-content: center;
+  width: 100%;
+  max-width: 56rem;
+  margin-inline: auto;
+  aspect-ratio: 1 / 1.414;
+  border: var(--rule-hair) dashed var(--color-rule-strong);
+}
+
+.draft-review-converted {
+  margin-inline-start: var(--space-sm);
+}
+
+.draft-review-open-count {
+  margin-top: var(--space-xs);
+  font-weight: var(--weight-strong);
+}
+
+.draft-review-only-open {
+  display: inline-block;
+  margin-top: var(--space-2xs);
+  font-size: var(--text-sm);
+}

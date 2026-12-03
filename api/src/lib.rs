@@ -88,6 +88,9 @@ pub struct AppState {
     pub ocr: Arc<materials::ocr::Ocr>,
     /// Bounds how many preview images (知識庫) are rendered at once.
     pub thumb_slots: Arc<tokio::sync::Semaphore>,
+    /// Bounds how many pages of uploaded PDFs (看原檔) are rendered at once; apart from the
+    /// previews, so paging through a long PDF never holds them up.
+    pub page_slots: Arc<tokio::sync::Semaphore>,
     /// Pictures on worksheets: the provider and the server-wide request slots.
     pub images: Arc<worksheet::images::Images>,
     /// Progress of the runs a page waits for in one request (drafting objectives).
@@ -123,6 +126,9 @@ impl AppState {
             ocr,
             thumb_slots: Arc::new(tokio::sync::Semaphore::new(
                 materials::thumbnail::MAX_CONCURRENT_RENDERS,
+            )),
+            page_slots: Arc::new(tokio::sync::Semaphore::new(
+                materials::pages::MAX_CONCURRENT_RENDERS,
             )),
             images,
             progress: Arc::default(),

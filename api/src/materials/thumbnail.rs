@@ -1,7 +1,8 @@
 //! Preview images for the 知識庫 gallery (docs/API.md「知識庫：教材牆與預覽圖」),
 //! `GET /api/materials/:id/thumbnail`.
 //!
-//! * **PDF**: page 1, rendered by `pdftoppm` ([`render::render_pdf_page_at`]) [`WIDTH`] px wide.
+//! * **PDF**: page 1, rendered by `pdftoppm` ([`render::render_pdf_page_within`]) [`WIDTH`] px
+//!   wide (a page that would come out longer than [`MAX_HEIGHT`] on a side is scaled to that).
 //! * **Images**: turned upright by their EXIF orientation and scaled down to fit [`WIDTH`] ×
 //!   [`MAX_HEIGHT`] (never up).
 //!
@@ -42,7 +43,7 @@ pub(crate) const MSG_UNREADABLE: &str = "這份檔案轉不成預覽圖（可能
 const MSG_FORGET_FAILED: &str =
     "預覽圖沒有刪除成功（儲存空間暫時無法使用），所以這份教材還沒有刪除。請稍後再試一次。";
 
-fn is_sha256(s: &str) -> bool {
+pub(crate) fn is_sha256(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
@@ -123,7 +124,7 @@ async fn render(row: &MaterialRow, data: Vec<u8>) -> AppResult<Vec<u8>> {
             .await
             .map_err(anyhow::Error::from)?;
         drop(data);
-        render::render_pdf_page_at(&file, dir.path(), 1, WIDTH)
+        render::render_pdf_page_within(&file, dir.path(), 1, WIDTH, MAX_HEIGHT)
             .await
             .map_err(|e| {
                 tracing::warn!(material_id = row.id, error = %e, "rendering a preview failed");
@@ -206,15 +207,7 @@ pub async fn forget(state: &AppState, row: &MaterialRow) -> AppResult<()> {
     let Some(storage) = state.storage.as_deref() else {
         return Ok(());
     };
-    let shared: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM materials
-                         WHERE sha256 = $1 AND storage_key IS NOT NULL AND id <> $2)",
-    )
-    .bind(sha)
-    .bind(row.id)
-    .fetch_one(&state.db)
-    .await?;
-    if shared {
+    if held_elsewhere(state, row).await? {
         return Ok(());
     }
     match storage.delete(&cache_key(sha)).await {
@@ -224,6 +217,19 @@ pub async fn forget(state: &AppState, row: &MaterialRow) -> AppResult<()> {
             Err(AppError::Unavailable(MSG_FORGET_FAILED.into()))
         }
     }
+}
+
+/// Whether another material holds the same file as `row`: what is kept for the file (its
+/// preview, its pages) stays while one does.
+pub(crate) async fn held_elsewhere(state: &AppState, row: &MaterialRow) -> AppResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM materials
+                         WHERE sha256 = $1 AND storage_key IS NOT NULL AND id <> $2)",
+    )
+    .bind(row.sha256.as_deref())
+    .bind(row.id)
+    .fetch_one(&state.db)
+    .await?)
 }
 
 #[cfg(test)]

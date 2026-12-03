@@ -23,6 +23,7 @@ use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
 use crate::materials::annotations::{self, AiNote, Annotation, Patch as AnnotationPatch};
 use crate::materials::catalog::{self, Placement, PURPOSE_MATERIAL, PURPOSE_SAMPLE};
 use crate::materials::ocr;
+use crate::materials::pages;
 use crate::materials::store::{self, Deleted, Material, MaterialDetail, Upload, Usage};
 use crate::materials::thumbnail;
 use crate::materials::{self, Kind, FILE_TYPES};
@@ -658,6 +659,39 @@ pub async fn thumbnail(
         format!("private, max-age={THUMBNAIL_MAX_AGE_SECS}"),
         &thumbnail::etag(&row),
         thumbnail::preview(&state, &row),
+    )
+    .await
+}
+
+// ---------------------------------------------------------------- one page of the original PDF
+
+/// How long a browser keeps a page before asking again; the file of a material never changes.
+const PAGE_MAX_AGE_SECS: u32 = 3600;
+
+/// A page of an uploaded PDF as a JPEG, for showing the original beside what was read from it
+/// (docs/API.md「初稿檢核：看原檔」). Read like the original file: the material must be readable
+/// by this teacher. Rendered once per file and kept ([`pages::render_page`]); `ETag`, 304 and
+/// `Vary: Authorization` like the previews; sandboxed headers.
+pub async fn page(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath((id, page)): ApiPath<(i64, i32)>,
+    headers: HeaderMap,
+) -> AppResult<Response> {
+    teacher.require(Capability::UseMaterials)?;
+    let row = store::readable(&state.db, id, teacher.id()).await?;
+    if !pages::has_pages(&row) {
+        return Err(AppError::not_found(pages::MSG_NONE));
+    }
+    if !pages::page_in_range(&row, page) {
+        return Err(AppError::not_found(pages::MSG_NO_PAGE));
+    }
+    private_bytes(
+        &headers,
+        pages::MIME,
+        format!("private, max-age={PAGE_MAX_AGE_SECS}"),
+        &pages::etag(&row, page),
+        pages::render_page(&state, &row, page),
     )
     .await
 }
