@@ -64,9 +64,10 @@ export function MineTab() {
               shared_at: state.shared_at,
               name: state.name,
               allow_remix: state.allow_remix,
-              ...(state.note === undefined
-                ? {}
-                : { note: state.note, links: state.links ?? i.links, images: state.images ?? i.images }),
+              hidden: state.hidden,
+              note: state.note,
+              links: state.links,
+              images: state.images,
             }
           : i,
       ),

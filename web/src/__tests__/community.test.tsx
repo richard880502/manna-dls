@@ -49,6 +49,7 @@ const card = (overrides: Partial<CommunityCard> = {}): CommunityCard => ({
   allow_remix: true,
   output: "worksheet",
   levels: ["standard"],
+  has_note: false,
   cover: sheet(),
   ...overrides,
 });
@@ -68,12 +69,16 @@ const mine = (overrides: Partial<CommunityMine> = {}): CommunityMine => ({
   output: "worksheet",
   levels: ["standard"],
   cover: sheet("我的學習單"),
+  hidden: false,
+  note: "",
+  links: [],
+  images: [],
   ...overrides,
 });
 
 const preview = (c: CommunityCard): CommunityPreview => {
-  const { cover: _cover, saved_at: _saved, ...meta } = c;
-  return { ...meta, level: "standard", sheet: sheet(c.title), blocks: [] };
+  const { cover: _cover, saved_at: _saved, has_note: _note, ...meta } = c;
+  return { ...meta, level: "standard", sheet: sheet(c.title), blocks: [], note: "", links: [], images: [] };
 };
 
 const on = (extra: Record<string, unknown> = {}) => ({
@@ -321,10 +326,15 @@ describe("社群: the preview", () => {
 describe("社群: 我的分享", () => {
   const shareState = (over: Partial<CommunityShareState> = {}): CommunityShareState => ({
     id: 31,
+    post_id: 7,
     shared: true,
     shared_at: "2026-11-24T08:00:00Z",
     name: "anonymous",
     allow_remix: true,
+    hidden: false,
+    note: "",
+    links: [],
+    images: [],
     ...over,
   });
 
@@ -433,10 +443,12 @@ describe("社群: the admin switch", () => {
     const api = mockApi({
       ...baseRoutes(),
       "GET /api/me": pi,
-      "GET /api/admin/community-settings": { enabled: false },
+      "GET /api/admin/community-settings": { enabled: false, resources_enabled: true },
       "PUT /api/admin/community-settings": (call: { body: unknown }) => ({
         enabled: (call.body as { enabled: boolean }).enabled,
+        resources_enabled: true,
       }),
+      "GET /api/admin/community/posts": { items: [], total: 0, limit: 60, offset: 0 },
       "GET /api/admin/ai-model": {
         active: { provider: "fake", model: "fake", effort: "low", timeout_secs: 60 },
         source: "env",
@@ -462,9 +474,11 @@ describe("社群: the admin switch", () => {
     const box = within(card).getByRole("checkbox", { name: /開放老師在社群分享/ });
     expect(box).not.toBeChecked();
     await user.click(box);
-    await waitFor(() => expect(within(card).getByRole("checkbox")).toBeChecked());
+    await waitFor(() => expect(within(card).getByRole("checkbox", { name: /開放老師在社群分享/ })).toBeChecked());
     expect(api.lastBody("PUT", "/api/admin/community-settings")).toEqual({ enabled: true });
     expect(within(card).getByText("開啟")).toBeInTheDocument();
+    // The PI's list of posts comes with the main switch.
+    expect(await screen.findByRole("region", { name: "社群貼文" })).toBeInTheDocument();
   });
 });
 

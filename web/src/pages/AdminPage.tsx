@@ -33,7 +33,7 @@ function tabFromParam(value: string | null): AdminTab {
 /** 後台管理 (/admin, pi): tabs kept in `?tab=` — 總覽 (no param), accounts, settings, prompts, import. */
 export function AdminPage() {
   useDocumentTitle("後台管理");
-  const { teacher, communityResourcesEnabled } = useApp();
+  const { teacher, communityEnabled } = useApp();
   const ids = useId();
   const [params, setParams] = useSearchParams();
   const [modelRevision, setModelRevision] = useState(0);
@@ -77,7 +77,7 @@ export function AdminPage() {
             <AiModelSettings onChanged={() => setModelRevision((value) => value + 1)} />
             <MemorySettings refreshVersion={modelRevision} />
             <CommunitySettings />
-            {communityResourcesEnabled && <CommunityPosts />}
+            {communityEnabled && <CommunityPosts />}
             <PlatformSettings />
           </>
         )}

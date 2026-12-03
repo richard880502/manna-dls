@@ -30,11 +30,11 @@ export interface CommunityMeta {
   /** worksheet、comprehension、tiered */
   output: string | null;
   levels: WsLevel[];
-  /** 作者有寫說明（卡片上的「有說明」）；開關關閉時沒有這個欄位或是 false */
-  has_note?: boolean;
 }
 
 export interface CommunityCard extends CommunityMeta {
+  /** 作者有寫說明（卡片上的「有說明」）；第二個開關關閉時是 false */
+  has_note: boolean;
   /** 學生版的開頭幾題（縮小畫在封面上）；沒有內容時是 null */
   cover: WsSheet | null;
   /** 只有我的收藏 */
@@ -75,12 +75,12 @@ export interface CommunityMine {
   output: string | null;
   levels: WsLevel[];
   cover: WsSheet | null;
-  /** 說明、連結、圖片：開關關閉時是空的（或沒有這些欄位） */
-  note?: string;
-  links?: PostLink[];
-  images?: PostImage[];
-  /** 主持人把這則分享隱藏了 */
-  hidden?: boolean;
+  /** 自己的說明、連結、圖片：第二個開關關閉時是空的 */
+  note: string;
+  links: PostLink[];
+  images: PostImage[];
+  /** 主持人把這則分享隱藏了（仍是 shared，但其他老師看不到） */
+  hidden: boolean;
 }
 
 export interface CommunityMinePage {
@@ -103,9 +103,10 @@ export interface CommunityPreview extends CommunityMeta {
   blocks: CommunityPreviewBlock[];
   /** 學生版：學習單上印出來的內容，沒有別的 */
   sheet: WsSheet;
-  note?: string;
-  links?: PostLink[];
-  images?: PostImage[];
+  /** 作者的說明、連結、圖片：第二個開關關閉時是空的 */
+  note: string;
+  links: PostLink[];
+  images: PostImage[];
 }
 
 export interface CommunityShareRequest {
@@ -118,21 +119,26 @@ export interface CommunityShareRequest {
 }
 
 export interface CommunityShareState {
+  /** 學習單的編號 */
   id: number;
+  /** 帶著分享狀態、說明與圖片的貼文；還沒有時是 null */
+  post_id: number | null;
   shared: boolean;
   shared_at: string | null;
   name: CommunityShareName | null;
   allow_remix: boolean;
-  post_id?: number | null;
-  note?: string;
-  links?: PostLink[];
-  images?: PostImage[];
+  /** 主持人隱藏了：仍是 shared，但其他老師看不到；老師自己再分享也不會解除 */
+  hidden: boolean;
+  /** 第二個開關關閉時是空的 */
+  note: string;
+  links: PostLink[];
+  images: PostImage[];
 }
 
 export interface CommunitySettings {
   enabled: boolean;
-  /** 第二個開關；舊伺服器沒有這個欄位 */
-  resources_enabled?: boolean;
+  /** 第二個開關（說明文字與資源分享），預設開啟 */
+  resources_enabled: boolean;
 }
 
 // ---- 說明、連結、圖片與資源貼文 ----
@@ -158,7 +164,8 @@ export interface ResourceCard {
   id: number;
   title: string;
   owner_name: string;
-  shared_at: string;
+  /** 只有自己的草稿或已取消分享的（打開詳情時）是 null */
+  shared_at: string | null;
   saves: number;
   is_mine: boolean;
   saved: boolean;
@@ -173,6 +180,12 @@ export interface ResourceCard {
 
 export interface ResourceDetail extends ResourceCard {
   body: string;
+  /** 現在在牆上（自己的草稿、已取消分享的是 false） */
+  shared: boolean;
+  /** 主持人隱藏了 */
+  hidden: boolean;
+  /** 自己選的顯示方式：只有作者本人拿得到 */
+  name?: CommunityShareName;
 }
 
 export interface ResourcePage {
@@ -227,12 +240,23 @@ export interface ResourceRequest {
 export interface AdminCommunityPost {
   post_id: number;
   kind: "worksheet" | "resource";
-  /** 學習單貼文沒有自己的標題時可能是空的 */
+  /** 資源的標題，或學習單的標題（可能是空的） */
   title: string;
-  /** 作者的研究代號（主持人在各個儀表板本來就看得到） */
+  /** 作者的研究代號（主持人在各個儀表板本來就看得到；匿名貼文也列） */
   research_id: string;
-  shared_at: string;
+  /** 作者選的顯示方式；被隱藏後作者又取消分享的是 null */
+  name: CommunityShareName | null;
+  /** 被隱藏後作者又取消分享的是 null */
+  shared_at: string | null;
   hidden: boolean;
+  hidden_at: string | null;
+}
+
+export interface AdminCommunityPostPage {
+  items: AdminCommunityPost[];
+  total: number;
+  limit: number;
+  offset: number;
 }
 
 /** 挑大題合成（POST /api/community/compose）：順序就是新學習單裡區塊的順序 */

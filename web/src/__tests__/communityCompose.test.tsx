@@ -22,13 +22,22 @@ const card = (id: number, title: string, overrides: Partial<CommunityCard> = {})
   allow_remix: true,
   output: "worksheet",
   levels: ["standard"],
+  has_note: false,
   cover: null,
   ...overrides,
 });
 
 const preview = (c: CommunityCard, blocks: { id: string; label: string; title: string }[]): CommunityPreview => {
-  const { cover: _cover, ...meta } = c;
-  return { ...meta, level: "standard", sheet: wsSheet("student", { title: c.title, blocks: [] }), blocks };
+  const { cover: _cover, has_note: _note, ...meta } = c;
+  return {
+    ...meta,
+    level: "standard",
+    sheet: wsSheet("student", { title: c.title, blocks: [] }),
+    blocks,
+    note: "",
+    links: [],
+    images: [],
+  };
 };
 
 const A = card(11, "雨傘架的故事");

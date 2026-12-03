@@ -5,6 +5,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type {
+  AdminCommunityPost,
   CommunityCard,
   CommunityMine,
   CommunityPreview,
@@ -29,6 +30,7 @@ const card = (overrides: Partial<CommunityCard> = {}): CommunityCard => ({
   allow_remix: true,
   output: "worksheet",
   levels: ["standard"],
+  has_note: false,
   cover: sheet,
   ...overrides,
 });
@@ -46,6 +48,10 @@ const mine = (overrides: Partial<CommunityMine> = {}): CommunityMine => ({
   output: "worksheet",
   levels: ["standard"],
   cover: sheet,
+  hidden: false,
+  note: "",
+  links: [],
+  images: [],
   ...overrides,
 });
 
@@ -100,7 +106,8 @@ describe("社群貼文: the switch is off", () => {
       on(
         {
           "PUT /api/worksheets/31/share": {
-            id: 31, shared: true, shared_at: "2026-12-03T08:00:00Z", name: "anonymous", allow_remix: true,
+            id: 31, post_id: null, shared: true, shared_at: "2026-12-03T08:00:00Z", name: "anonymous", allow_remix: true,
+            hidden: false, note: "", links: [], images: [],
           },
         },
         false,
@@ -127,7 +134,7 @@ describe("社群貼文: the switch is off", () => {
 describe("社群貼文: the share dialog", () => {
   const state = {
     id: 31, shared: true, shared_at: "2026-12-03T08:00:00Z", name: "anonymous", allow_remix: true,
-    post_id: 7, note: "", links: [], images: [],
+    post_id: 7, hidden: false, note: "", links: [], images: [],
   };
 
   it("sends the note and the links, guesses the type from the host and says what not to put in", async () => {
@@ -232,7 +239,7 @@ describe("社群貼文: the preview and the tiles", () => {
   it("tags a tile that has a note and shows note, links and pictures in the side column", async () => {
     signIn();
     const c = card({ has_note: true });
-    const { cover: _cover, ...meta } = c;
+    const { cover: _cover, has_note: _note, ...meta } = c;
     const p: CommunityPreview = {
       ...meta,
       level: "standard",
@@ -317,7 +324,7 @@ describe("社群貼文: 資源", () => {
   it("opens the detail with the full text, links, a way to enlarge pictures, and 收藏", async () => {
     signIn();
     const c = resource({ images: [{ id: 8, width: 20, height: 10 }, { id: 9, width: 20, height: 10 }] });
-    const detail: ResourceDetail = { ...c, body: "完整內容 https://example.org/more\n第二段" };
+    const detail: ResourceDetail = { ...c, body: "完整內容 https://example.org/more\n第二段", shared: true, hidden: false };
     const api = mockApi(
       on({
         "GET /api/community/resources": page([c]),
@@ -487,6 +494,27 @@ describe("社群貼文: 我的分享 for resources", () => {
     expect(list.queryByRole("button", { name: "分享：被隱藏的" })).toBeNull();
   });
 
+  it("keeps a draft that is only a title, but asks for something to share before it goes on the wall", async () => {
+    signIn();
+    const draft = myResource({ id: 64, title: "只有標題", body: "", shared: false, shared_at: null, name: null, saves: 0 });
+    const api = mockApi(
+      on({
+        "GET /api/community/resources/mine": page([draft]),
+        "PUT /api/community/resources/64": { ...draft, shared: false },
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/community?tab=mine");
+    await user.click(await screen.findByRole("button", { name: "編輯：只有標題" }));
+    const dialog = await screen.findByRole("dialog", { name: "編輯資源" });
+    await user.click(within(dialog).getByRole("button", { name: "分享" }));
+    expect(await within(dialog).findByText("請至少寫一些內容、放一個連結或一張圖片。")).toBeInTheDocument();
+    expect(api.callsTo("PUT", "/api/community/resources/64")).toHaveLength(0);
+    await user.click(within(dialog).getByRole("button", { name: "只儲存，先不分享" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.lastBody("PUT", "/api/community/resources/64")).toEqual({ title: "只有標題", body: "", links: [] });
+  });
+
   it("edits, unshares and deletes after a confirmation", async () => {
     signIn();
     let resources = [myResource()];
@@ -562,7 +590,7 @@ describe("社群貼文: the PI", () => {
 
   it("has the second switch in the 社群 card", async () => {
     signIn();
-    const api = mockApi(admin({ "GET /api/admin/community/posts": [] }));
+    const api = mockApi(admin({ "GET /api/admin/community/posts": page([]) }));
     const user = userEvent.setup();
     renderApp("/admin?tab=settings");
     const card = await screen.findByRole("region", { name: "社群" });
@@ -572,23 +600,35 @@ describe("社群貼文: the PI", () => {
     await user.click(box);
     await waitFor(() => expect(within(card).getByRole("checkbox", { name: "說明文字與資源分享" })).not.toBeChecked());
     expect(api.lastBody("PUT", "/api/admin/community-settings")).toEqual({ resources_enabled: false });
-    // With the switch off the moderation list goes away again.
-    await waitFor(() => expect(screen.queryByRole("region", { name: "社群貼文" })).toBeNull());
+    // Hiding needs only the main switch: the list stays, so a hidden worksheet can still be restored.
+    expect(screen.getByRole("region", { name: "社群貼文" })).toBeInTheDocument();
   });
 
   it("lists the posts and hides and restores one", async () => {
     signIn();
-    const posts = [
-      { post_id: 1, kind: "worksheet", title: "雨傘架", research_id: "T-2026-007", shared_at: "2026-12-01T08:00:00Z", hidden: false },
-      { post_id: 2, kind: "resource", title: "光合作用影片", research_id: "T-2026-008", shared_at: "2026-12-02T08:00:00Z", hidden: false },
+    const posts: AdminCommunityPost[] = [
+      {
+        post_id: 1, kind: "worksheet", title: "雨傘架", research_id: "T-2026-007", name: "code",
+        shared_at: "2026-12-01T08:00:00Z", hidden: false, hidden_at: null,
+      },
+      {
+        post_id: 2, kind: "resource", title: "光合作用影片", research_id: "T-2026-008", name: "anonymous",
+        shared_at: "2026-12-02T08:00:00Z", hidden: false, hidden_at: null,
+      },
+      // Hidden by the PI and withdrawn by its owner since: still listed, so it can be restored.
+      {
+        post_id: 3, kind: "resource", title: "舊的分享", research_id: "T-2026-009", name: null,
+        shared_at: null, hidden: true, hidden_at: "2026-11-30T08:00:00Z",
+      },
     ];
     const api = mockApi(
       admin({
         "GET /api/admin/community/posts": (call: { url: string }) =>
-          call.url.includes("hidden=true") ? { items: posts.filter((p) => p.hidden) } : posts,
+          page(call.url.includes("hidden=true") ? posts.filter((p) => p.hidden) : posts),
         "PUT /api/admin/community/posts/2/hidden": (call: { body: unknown }) => {
-          posts[1] = { ...posts[1]!, hidden: (call.body as { hidden: boolean }).hidden };
-          return {};
+          const hidden = (call.body as { hidden: boolean }).hidden;
+          posts[1] = { ...posts[1]!, hidden, hidden_at: hidden ? "2026-12-03T08:00:00Z" : null };
+          return { id: 2, hidden };
         },
       }),
     );
@@ -596,7 +636,8 @@ describe("社群貼文: the PI", () => {
     renderApp("/admin?tab=settings");
     const section = within(await screen.findByRole("region", { name: "社群貼文" }));
     const list = within(await section.findByRole("list", { name: "社群貼文" }));
-    expect(list.getByText("T-2026-008", { exact: false })).toBeInTheDocument();
+    expect(list.getByText(/T-2026-008（匿名分享）/)).toBeInTheDocument();
+    expect(list.getByText(/T-2026-009・作者已取消分享・已隱藏/)).toBeInTheDocument();
     await user.click(list.getByRole("button", { name: "隱藏：光合作用影片（T-2026-008）" }));
     expect(await list.findByRole("button", { name: "恢復：光合作用影片（T-2026-008）" })).toBeInTheDocument();
     expect(api.lastBody("PUT", "/api/admin/community/posts/2/hidden")).toEqual({ hidden: true });
@@ -604,8 +645,36 @@ describe("社群貼文: the PI", () => {
     await user.click(section.getByRole("button", { name: "已隱藏" }));
     await waitFor(() => expect(api.calls.at(-1)?.url).toContain("hidden=true"));
     const hiddenList = within(await section.findByRole("list", { name: "社群貼文" }));
+    expect(await hiddenList.findByRole("button", { name: "恢復：舊的分享（T-2026-009）" })).toBeInTheDocument();
     await user.click(await hiddenList.findByRole("button", { name: "恢復：光合作用影片（T-2026-008）" }));
-    await waitFor(() => expect(section.queryByRole("list", { name: "社群貼文" })).toBeNull());
+    await waitFor(() =>
+      expect(hiddenList.queryByRole("button", { name: "恢復：光合作用影片（T-2026-008）" })).toBeNull(),
+    );
     expect(api.lastBody("PUT", "/api/admin/community/posts/2/hidden")).toEqual({ hidden: false });
+  });
+
+  it("pages through a long list with 顯示更多", async () => {
+    signIn();
+    const post = (id: number): AdminCommunityPost => ({
+      post_id: id, kind: "worksheet", title: `學習單 ${id}`, research_id: "T-2026-007", name: "code",
+      shared_at: "2026-12-01T08:00:00Z", hidden: false, hidden_at: null,
+    });
+    const api = mockApi(
+      admin({
+        "GET /api/admin/community/posts": (call: { url: string }) =>
+          call.url.includes("offset=60")
+            ? { items: [post(61)], total: 61, limit: 60, offset: 60 }
+            : { items: Array.from({ length: 60 }, (_, i) => post(i + 1)), total: 61, limit: 60, offset: 0 },
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/admin?tab=settings");
+    const section = within(await screen.findByRole("region", { name: "社群貼文" }));
+    const list = within(await section.findByRole("list", { name: "社群貼文" }));
+    expect(list.getAllByRole("listitem")).toHaveLength(60);
+    expect(api.calls.find((c) => c.path === "/api/admin/community/posts")?.url).toContain("limit=60");
+    await user.click(section.getByRole("button", { name: "顯示更多" }));
+    expect(await list.findByText(/學習單 61/)).toBeInTheDocument();
+    expect(section.queryByRole("button", { name: "顯示更多" })).toBeNull();
   });
 });

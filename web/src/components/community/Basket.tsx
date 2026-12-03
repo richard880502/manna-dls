@@ -140,7 +140,7 @@ function BasketDialog({ compose, onClose }: { compose: ReturnType<typeof useComp
                       <span className="soft-tag">{b.owner_name}</span>
                       {unavailable && (
                         <>
-                          <span className="error-text">這份學習單已經取消分享，或不開放改編了。</span>
+                          <span className="error-text">這份學習單已經取消分享、被主持人隱藏，或不開放改編了。</span>
                           <button
                             type="button"
                             className="small-button"

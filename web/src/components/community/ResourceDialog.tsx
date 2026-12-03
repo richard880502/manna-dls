@@ -55,11 +55,12 @@ export function ResourceDialog({
     const problem = linksProblem(links);
     if (problem) return setError(problem);
     const payload = linksPayload(links);
-    if (body.trim() === "" && payload.length === 0 && pictures.pics.length === 0)
-      return setError("請至少寫一些內容、放一個連結或一張圖片。");
-
     // Whether the post should be on the wall when this is done.
     const target = shared || publish;
+    // A draft may be only a title (the server's rule); what goes on the wall needs something to share.
+    if (target && body.trim() === "" && payload.length === 0 && pictures.pics.length === 0)
+      return setError("請至少寫一些內容、放一個連結或一張圖片。");
+
     setBusy(true);
     try {
       let id = postId;
