@@ -468,6 +468,18 @@ export interface WorksheetState extends WorksheetSummary {
   remixed_from: CommunityRemixSource | null;
   /** 挑大題合成的學習單：仍在分享的來源（依合成順序）；其他是 [] */
   composed_from: CommunityRemixSource[];
+  /** 合成的學習單：各區塊的來源（只列最新版本裡還有的區塊；別人的來源只在仍分享時列出） */
+  block_sources: WsBlockSource[];
   /** 「回到初稿檢核」：由初稿檢核「轉入學習單」做出來的，那份初稿檢核還在時才有，否則是 null */
   draft_review: WorksheetDraftReview | null;
+}
+
+/** 合成的學習單裡一個區塊的來源（「來源：…」那一行） */
+export interface WsBlockSource {
+  block_id: string;
+  id: number;
+  title: string;
+  /** 別人的來源：作者的代號或「一位老師」；自己的來源沒有這個鍵 */
+  owner_name?: string;
+  is_mine: boolean;
 }

@@ -16,18 +16,25 @@
 use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Value};
 use sqlx::types::Json;
 use sqlx::{PgPool, Postgres, Transaction};
 
 use super::{owner_name, post_on_wall, require_enabled, visible, RemixSource, OWNER_CODE};
+use crate::application::worksheets::{chosen_material, library_material};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
+use crate::materials::store::{self as material_store, LinkTarget};
+use crate::materials::PastedMaterial;
+use crate::worksheet::ai::adapt;
 use crate::worksheet::assemble::{project, Sheet};
-use crate::worksheet::material::{Material, MaterialParagraph, MaterialSource, SOURCE_PASTED};
+use crate::worksheet::material::{
+    Material, MaterialParagraph, MaterialSource, SOURCE_LIBRARY, SOURCE_PASTED,
+};
 use crate::worksheet::store;
 use crate::worksheet::{
     auto_filename, Audience, Block, Brief, Content, Level, Objective, Settings, MAX_BLOCKS,
+    MAX_TITLE_CHARS as MAX_MATERIAL_TITLE_CHARS,
 };
 use crate::AppState;
 
@@ -53,6 +60,30 @@ pub struct Part {
     pub block_ids: Vec<String>,
 }
 
+/// What happens to the picked blocks' content.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    /// 照原樣搬過來: the blocks come with their source's text.
+    #[default]
+    AsIs,
+    /// 請 Manna 配合新課文調整: the blocks go with the chosen text and Manna rewrites them one by
+    /// one ([`adapt`]).
+    Adapt,
+}
+
+impl Mode {
+    fn label(self) -> &'static str {
+        match self {
+            Self::AsIs => "as_is",
+            Self::Adapt => "adapt",
+        }
+    }
+}
+
+const MSG_NEEDS_MATERIAL: &str = "請先選一篇課文，或貼上課文。";
+const MSG_NO_MATERIAL_NEEDED: &str = "照原樣搬過來時不需要另外選課文。";
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ComposeRequest {
@@ -62,6 +93,18 @@ pub struct ComposeRequest {
     /// The blocks in the order of the new worksheet. A worksheet may appear in several parts
     /// (the order of the blocks is the caller's); at most [`MAX_SOURCES`] different ones.
     pub parts: Vec<Part>,
+    /// Default `as_is`.
+    #[serde(default)]
+    pub mode: Mode,
+    /// `adapt` only: a library material of the caller's (or a platform one) ...
+    #[serde(default)]
+    pub material_id: Option<i64>,
+    /// ... of which only these paragraphs (empty or absent: all).
+    #[serde(default)]
+    pub paragraph_ids: Option<Vec<String>>,
+    /// ... or a pasted text (which goes into her library like anywhere else). `material_id` wins.
+    #[serde(default)]
+    pub material: Option<PastedMaterial>,
 }
 
 /// What `POST /api/community/compose/availability` answers: the worksheets of `ids` that can be
@@ -97,6 +140,22 @@ fn check_request(req: &ComposeRequest) -> AppResult<Picks> {
         }
         Some(t) => t.to_string(),
     };
+    let has_material = req.material_id.is_some()
+        || req
+            .material
+            .as_ref()
+            .is_some_and(|m| !m.text.trim().is_empty());
+    match req.mode {
+        Mode::Adapt if !has_material => return Err(AppError::bad_request(MSG_NEEDS_MATERIAL)),
+        Mode::AsIs
+            if req.material_id.is_some()
+                || req.paragraph_ids.is_some()
+                || req.material.is_some() =>
+        {
+            return Err(AppError::bad_request(MSG_NO_MATERIAL_NEEDED))
+        }
+        _ => {}
+    }
     if req.parts.is_empty() {
         return Err(AppError::bad_request("請先挑幾個大題。"));
     }
@@ -140,47 +199,92 @@ fn check_request(req: &ComposeRequest) -> AppResult<Picks> {
 
 // ---------------------------------------------------------------- the share state (one place)
 
-/// A worksheet on the wall that the caller may take blocks from.
+/// Where a source came from, for the research record and 「來源」 of a block.
+const ORIGIN_OWN: &str = "own";
+const ORIGIN_SAVED: &str = "saved";
+const ORIGIN_WALL: &str = "wall";
+
+const MSG_NOT_GENERATED: &str = "這份學習單還沒有內容，不能挑大題。";
+
+/// A worksheet the caller may take blocks from: her own, or one on the wall.
 struct Source {
     id: i64,
     title: String,
-    /// The caller's own shared worksheet: her own 教師備註 may come along.
+    /// The caller's own worksheet, shared or not: her own 教師備註 may come along.
     own: bool,
+    /// `own`, `saved` (on the wall and in her 收藏) or `wall`.
+    origin: &'static str,
 }
 
-/// The sources of a composition, read and locked: the worksheets and the posts that carry their
-/// share state (`FOR SHARE`: a withdrawal or a PI hide that comes in meanwhile waits for the
-/// transaction, so what was checked still holds when the copy is made; one that was already
-/// under way wins, see [`post_on_wall`]). Each must be on the wall and open to remix; the
-/// caller's own shared worksheets are always open. The answers do not name the worksheet: the
-/// caller may pass any id.
+/// The sources of a composition, read and locked, in the order of `ids`. Two kinds, read by two
+/// queries (Postgres cannot lock the nullable side of an outer join, so one `LEFT JOIN` of the
+/// posts is not possible):
+///
+/// * the caller's own worksheets, shared or not, as long as they are not deleted and have
+///   content;
+/// * the others': on the wall (shared, not hidden by the PI) and open to remix.
+///
+/// Both are `FOR SHARE`: a withdrawal or a PI hide that comes in meanwhile waits for the
+/// transaction, so what was checked still holds when the copy is made; one that was already under
+/// way wins, see [`post_on_wall`]. The answers do not name the worksheet: the caller may pass any
+/// id, and one that is somebody else's and not on the wall is just as "not there" as a deleted one.
 async fn lock_sources(
     tx: &mut Transaction<'_, Postgres>,
     caller: i64,
     ids: &[i64],
 ) -> AppResult<Vec<Source>> {
-    let rows: Vec<(i64, i64, String, bool)> = sqlx::query_as(&format!(
-        "SELECT w.id, w.teacher_id, w.title, cp.allow_remix FROM worksheets w
+    let own: Vec<(i64, String, bool)> = sqlx::query_as(
+        "SELECT w.id, w.title, w.generated FROM worksheets w
+          WHERE w.id = ANY($1) AND w.teacher_id = $2 AND w.deleted_at IS NULL FOR SHARE OF w",
+    )
+    .bind(ids)
+    .bind(caller)
+    .fetch_all(&mut **tx)
+    .await?;
+    let rest: Vec<i64> = ids
+        .iter()
+        .copied()
+        .filter(|id| !own.iter().any(|o| o.0 == *id))
+        .collect();
+    let wall: Vec<(i64, String, bool, bool)> = sqlx::query_as(&format!(
+        "SELECT w.id, w.title, cp.allow_remix,
+                EXISTS (SELECT 1 FROM community_saves s
+                         WHERE s.post_id = cp.id AND s.teacher_id = $2)
+           FROM worksheets w
            JOIN community_posts cp ON cp.worksheet_id = w.id
-          WHERE w.id = ANY($1) AND {} AND {} FOR SHARE OF w, cp",
+          WHERE w.id = ANY($1) AND w.teacher_id <> $2 AND {} AND {} FOR SHARE OF w, cp",
         visible("w"),
         post_on_wall("cp")
     ))
-    .bind(ids)
+    .bind(&rest)
+    .bind(caller)
     .fetch_all(&mut **tx)
     .await?;
     let mut out = Vec::with_capacity(ids.len());
     for id in ids {
-        let Some((_, owner, title, allow_remix)) = rows.iter().find(|r| r.0 == *id) else {
+        if let Some((_, title, generated)) = own.iter().find(|r| r.0 == *id) {
+            if !generated {
+                return Err(AppError::bad_request(MSG_NOT_GENERATED));
+            }
+            out.push(Source {
+                id: *id,
+                title: title.clone(),
+                own: true,
+                origin: ORIGIN_OWN,
+            });
+            continue;
+        }
+        let Some((_, title, allow_remix, saved)) = wall.iter().find(|r| r.0 == *id) else {
             return Err(AppError::not_found(MSG_WITHDRAWN));
         };
-        if !allow_remix && *owner != caller {
+        if !allow_remix {
             return Err(AppError::Forbidden(MSG_NO_REMIX.into()));
         }
         out.push(Source {
             id: *id,
             title: title.clone(),
-            own: *owner == caller,
+            own: false,
+            origin: if *saved { ORIGIN_SAVED } else { ORIGIN_WALL },
         });
     }
     Ok(out)
@@ -198,8 +302,10 @@ pub async fn available(
     }
     let open: Vec<i64> = sqlx::query_scalar(&format!(
         "SELECT w.id FROM worksheets w
-           JOIN community_posts cp ON cp.worksheet_id = w.id
-          WHERE w.id = ANY($1) AND {} AND (cp.allow_remix OR w.teacher_id = $2)",
+           LEFT JOIN community_posts cp ON cp.worksheet_id = w.id
+          WHERE w.id = ANY($1)
+            AND ((w.teacher_id = $2 AND w.deleted_at IS NULL AND w.generated)
+                 OR (w.teacher_id <> $2 AND cp.allow_remix AND {}))",
         visible("w")
     ))
     .bind(&req.worksheet_ids)
@@ -242,6 +348,58 @@ pub async fn sources_of(db: &PgPool, worksheet_id: i64) -> AppResult<Vec<RemixSo
         .collect())
 }
 
+/// 「來源」 of one block of a composed worksheet.
+#[derive(Debug, Serialize)]
+pub struct BlockSource {
+    pub block_id: String,
+    pub id: i64,
+    pub title: String,
+    /// Another teacher's name for it (her code, or the anonymous name); none for the caller's own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner_name: Option<String>,
+    pub is_mine: bool,
+}
+
+/// The source of each block of `worksheet_id` that is still in it (`present`: the ids of the
+/// latest version's blocks). Another teacher's worksheet is named only while it is still on the
+/// wall and the switch is on, like 「改編自」 ([`sources_of`]); the caller's own, while it is not
+/// deleted. Whatever else it was is no longer a source worth showing, so the line goes.
+pub async fn block_sources(
+    db: &PgPool,
+    worksheet_id: i64,
+    owner: i64,
+    present: &[String],
+) -> AppResult<Vec<BlockSource>> {
+    let enabled = crate::settings::community_enabled(db).await?;
+    let rows: Vec<(String, i64, String, Option<String>, bool)> = sqlx::query_as(&format!(
+        "SELECT cb.block_id, w.id, w.title, {OWNER_CODE}, (w.teacher_id = $2)
+           FROM worksheet_compose_blocks cb
+           JOIN worksheets w ON w.id = cb.source_id
+           JOIN teachers t ON t.id = w.teacher_id
+           LEFT JOIN community_posts cp ON cp.worksheet_id = w.id
+          WHERE cb.worksheet_id = $1 AND w.deleted_at IS NULL
+            AND (w.teacher_id = $2 OR ($3 AND {}))
+          ORDER BY cb.position",
+        visible("w")
+    ))
+    .bind(worksheet_id)
+    .bind(owner)
+    .bind(enabled)
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter(|r| present.contains(&r.0))
+        .map(|(block_id, id, title, code, is_mine)| BlockSource {
+            block_id,
+            id,
+            title,
+            owner_name: (!is_mine).then(|| owner_name(code)),
+            is_mine,
+        })
+        .collect())
+}
+
 // ---------------------------------------------------------------- building the document
 
 /// One source as `build` reads it.
@@ -250,6 +408,7 @@ pub(super) struct SourceDoc {
     pub title: String,
     /// The composing teacher's own worksheet (her notes on it are hers to keep).
     pub own: bool,
+    pub origin: &'static str,
     pub material: Material,
     pub settings: Settings,
     pub content: Content,
@@ -414,7 +573,16 @@ fn unique(id: String, taken: &mut HashSet<String>) -> String {
 ///   `chosen` and `notices` start empty.
 /// * Settings: the first source's, without its 內容目標 and 語言目標 (they describe that one
 ///   source; the objectives of the document are the ones above).
-pub(super) fn build(sources: &[SourceDoc], picks: &Picks) -> AppResult<Composed> {
+///
+/// `adapt`: the text the blocks go with ([`Mode::Adapt`]): it is the new worksheet's material as
+/// it is, and the blocks name no paragraph (the whole text) because the ids of their source's
+/// paragraphs mean nothing in it.
+pub(super) fn build(
+    sources: &[SourceDoc],
+    picks: &Picks,
+    adapt: Option<Material>,
+) -> AppResult<Composed> {
+    let adapting = adapt.is_some();
     let first = sources
         .first()
         .ok_or_else(|| AppError::bad_request("請先挑幾個大題。"))?;
@@ -457,10 +625,12 @@ pub(super) fn build(sources: &[SourceDoc], picks: &Picks) -> AppResult<Composed>
             .map(String::as_str)
             .filter(|id| known(*index, id))
             .collect();
-        if named.is_empty() {
+        if named.is_empty() && !adapting {
             whole[*index] = true;
         }
-        used[*index].extend(named);
+        if !adapting {
+            used[*index].extend(named);
+        }
     }
     let mut paragraphs: Vec<MaterialParagraph> = Vec::new();
     let mut new_paragraph: HashMap<(usize, &str), String> = HashMap::new();
@@ -506,7 +676,9 @@ pub(super) fn build(sources: &[SourceDoc], picks: &Picks) -> AppResult<Composed>
             .iter()
             .filter_map(|id| new_paragraph.get(&(*index, id.as_str())).cloned())
             .collect();
-        block.paragraph_ids = if named.is_empty() {
+        block.paragraph_ids = if adapting {
+            Vec::new()
+        } else if named.is_empty() {
             whole_text(*index)
         } else {
             named
@@ -611,14 +783,14 @@ pub(super) fn build(sources: &[SourceDoc], picks: &Picks) -> AppResult<Composed>
     settings.content_objective = None;
     settings.language_objective = None;
     let settings = settings.normalised().map_err(AppError::bad_request)?;
-    let material = Material {
+    let material = adapt.unwrap_or_else(|| Material {
         title: picks.title.clone(),
         source: MaterialSource {
             kind: SOURCE_PASTED.to_string(),
             ..MaterialSource::default()
         },
         paragraphs,
-    };
+    });
     Ok(Composed {
         material,
         settings,
@@ -630,11 +802,54 @@ pub(super) fn build(sources: &[SourceDoc], picks: &Picks) -> AppResult<Composed>
 
 // ---------------------------------------------------------------- the endpoint
 
+/// What a composition made.
+pub struct Composition {
+    pub worksheet_id: i64,
+    /// Manna is going to adapt the blocks to the new text ([`Mode::Adapt`]).
+    pub adapting: bool,
+}
+
+/// The text of an `adapt` request, with the paragraph counter its worksheet starts from. A pasted
+/// text goes into the library like anywhere else (and stays there if the composition then fails).
+async fn adapt_material(
+    db: &PgPool,
+    teacher_id: i64,
+    req: &ComposeRequest,
+) -> AppResult<(Material, i32)> {
+    let (material, seq) = match req.material_id {
+        Some(id) => chosen_material(db, teacher_id, id, req.paragraph_ids.as_deref()).await?,
+        None => {
+            let pasted = req
+                .material
+                .as_ref()
+                .ok_or_else(|| AppError::bad_request(MSG_NEEDS_MATERIAL))?;
+            pasted.check(MAX_MATERIAL_TITLE_CHARS)?;
+            library_material(db, teacher_id, None, 0, pasted).await?
+        }
+    };
+    if material.paragraphs.is_empty() {
+        return Err(AppError::bad_request(MSG_NEEDS_MATERIAL));
+    }
+    Ok((material, seq))
+}
+
 /// 挑大題合成: makes the caller's private worksheet from the blocks picked; returns its id.
-pub async fn compose(state: &AppState, teacher_id: i64, req: ComposeRequest) -> AppResult<i64> {
+/// `track` is the caller's school track (what the adaptation of [`Mode::Adapt`] works with).
+pub async fn compose(
+    state: &AppState,
+    teacher_id: i64,
+    track: &str,
+    req: ComposeRequest,
+) -> AppResult<Composition> {
     let db = &state.db;
     require_enabled(db).await?;
     let picks = check_request(&req)?;
+    let adapting = req.mode == Mode::Adapt;
+    let chosen = if adapting {
+        Some(adapt_material(db, teacher_id, &req).await?)
+    } else {
+        None
+    };
 
     let mut tx = db.begin().await?;
     // Checked and locked inside the transaction: a withdrawal that came in meanwhile wins.
@@ -651,15 +866,18 @@ pub async fn compose(state: &AppState, teacher_id: i64, req: ComposeRequest) -> 
             id: source.id,
             title: source.title,
             own: source.own,
+            origin: source.origin,
             material,
             settings,
             content,
         });
     }
-    let built = build(&docs, &picks)?;
+    let built = build(&docs, &picks, chosen.as_ref().map(|(m, _)| m.clone()))?;
     let filename = auto_filename(&built.material, None);
     let brief = Brief::default();
-    let seq = built.material.paragraphs.len() as i32;
+    let seq = chosen
+        .as_ref()
+        .map_or(built.material.paragraphs.len() as i32, |(_, seq)| *seq);
 
     let copy: i64 = sqlx::query_scalar(
         "INSERT INTO worksheets (teacher_id, title, filename, material, paragraph_seq, settings,
@@ -675,6 +893,15 @@ pub async fn compose(state: &AppState, teacher_id: i64, req: ComposeRequest) -> 
     .bind(Json(&brief))
     .fetch_one(&mut *tx)
     .await?;
+    // The text the blocks are adapted to is used by the new worksheet like in any other.
+    if let (Some(material_id), true) = (
+        built.material.source.material_id,
+        adapting
+            && (built.material.source.kind == SOURCE_PASTED
+                || built.material.source.kind == SOURCE_LIBRARY),
+    ) {
+        material_store::link(&mut *tx, material_id, LinkTarget::Worksheet(copy)).await?;
+    }
 
     // The pictures of the taken blocks: the same stored files (a picture never changes and is
     // never deleted), their own rows under the new block and slot ids.
@@ -720,17 +947,56 @@ pub async fn compose(state: &AppState, teacher_id: i64, req: ComposeRequest) -> 
     )
     .await?;
     for (position, (source_id, blocks)) in built.counts.iter().enumerate() {
+        let origin = docs.iter().find(|d| d.id == *source_id).map(|d| d.origin);
         sqlx::query(
-            "INSERT INTO worksheet_compose_sources (worksheet_id, source_id, blocks, position)
-             VALUES ($1, $2, $3, $4)",
+            "INSERT INTO worksheet_compose_sources (worksheet_id, source_id, blocks, position,
+                                                    origin)
+             VALUES ($1, $2, $3, $4, $5)",
         )
         .bind(copy)
         .bind(source_id)
         .bind(blocks)
         .bind(position as i32)
+        .bind(origin)
         .execute(&mut *tx)
         .await?;
     }
+    // Which block of which source each block of the new worksheet is (`b{k}` is the k-th pick).
+    for (k, (index, source_block)) in picks.blocks.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO worksheet_compose_blocks
+                    (worksheet_id, block_id, position, source_id, source_block_id, adapt)
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(copy)
+        .bind(format!("b{}", k + 1))
+        .bind(k as i32)
+        .bind(docs[*index].id)
+        .bind(source_block)
+        .bind(adapting.then_some("pending"))
+        .execute(&mut *tx)
+        .await?;
+    }
+    if adapting {
+        adapt::begin(&mut tx, copy, teacher_id, track, picks.blocks.len() as i32).await?;
+    }
+    // Ids and counts only: no title, no text, no name.
+    let by_source: Vec<Value> = picks
+        .sources
+        .iter()
+        .enumerate()
+        .map(|(index, id)| {
+            json!({
+                "source_id": id,
+                "block_ids": picks
+                    .blocks
+                    .iter()
+                    .filter(|(i, _)| *i == index)
+                    .map(|(_, b)| b.as_str())
+                    .collect::<Vec<_>>(),
+            })
+        })
+        .collect();
     log_usage(
         &mut *tx,
         teacher_id,
@@ -739,9 +1005,20 @@ pub async fn compose(state: &AppState, teacher_id: i64, req: ComposeRequest) -> 
             "copy_id": copy,
             "sources": built.counts.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
             "blocks": picks.blocks.len(),
+            "picks": by_source,
+            "origins": docs.iter().map(|d| d.origin).collect::<Vec<_>>(),
+            "mode": req.mode.label(),
+            "material_id": built.material.source.material_id.filter(|_| adapting),
+            "paragraphs": adapting.then_some(built.material.paragraphs.len()),
         }),
     )
     .await?;
     tx.commit().await?;
-    Ok(copy)
+    if adapting {
+        adapt::advance(state, copy).await;
+    }
+    Ok(Composition {
+        worksheet_id: copy,
+        adapting,
+    })
 }

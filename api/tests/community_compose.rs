@@ -457,7 +457,13 @@ async fn blocks_of_several_worksheets_become_one_private_worksheet() {
             .unwrap();
     assert_eq!(
         log,
-        json!({"copy_id": copy, "sources": [a, b], "blocks": 4})
+        json!({
+            "copy_id": copy, "sources": [a, b], "blocks": 4,
+            "picks": [{"source_id": a, "block_ids": ["r1b2", "r1b1"]},
+                      {"source_id": b, "block_ids": ["r1b3", "exit"]}],
+            "origins": ["wall", "wall"], "mode": "as_is", "material_id": null,
+            "paragraphs": null,
+        })
     );
 
     // It prints, both audiences, and exports.
@@ -831,9 +837,8 @@ async fn only_blocks_on_the_wall_and_open_to_remix_can_be_taken() {
     )
     .await;
     assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
-    // My own worksheet must be on the wall too; once shared it can be taken.
-    let (s, _) = compose(&app, &me, json!({"parts": parts(&[(mine, &["r1b1"])])})).await;
-    assert_eq!(s, StatusCode::NOT_FOUND);
+    // My own worksheet can be taken whether or not it is shared.
+    composed(&app, &me, &[(mine, &["r1b1"])]).await;
     share(&app, &me, mine, "anonymous", false).await;
     composed(&app, &me, &[(mine, &["r1b1"]), (open, &["exit"])]).await;
     assert_eq!(
@@ -842,7 +847,7 @@ async fn only_blocks_on_the_wall_and_open_to_remix_can_be_taken() {
             "SELECT COUNT(*) FROM worksheets WHERE entry = 'community_compose'"
         )
         .await,
-        1,
+        2,
         "the refused ones made nothing"
     );
 
@@ -936,9 +941,8 @@ async fn a_source_the_pi_hides_cannot_be_taken_and_is_not_named() {
         names(&state(&app, &me, copy).await),
         vec![(b, "T-HID-O".to_string())]
     );
-    // Not even its owner may take blocks of it while it is hidden.
-    let (s, _) = compose(&app, &owner, json!({"parts": parts(&[(a, &["r1b1"])])})).await;
-    assert_eq!(s, StatusCode::NOT_FOUND);
+    // Its owner's own worksheet stays hers to take blocks from: the hide is about the wall.
+    composed(&app, &owner, &[(a, &["r1b1"])]).await;
 
     // Put back, and shown by the name the owner chose since: the post's choice is what counts.
     hide(&app, a, false).await;
@@ -1280,5 +1284,451 @@ async fn nothing_that_belongs_to_the_owners_comes_along() {
             .fetch_one(&app.db)
             .await
             .unwrap();
-    assert_eq!(log, json!({"copy_id": copy, "sources": [a], "blocks": 2}));
+    assert_eq!(
+        log,
+        json!({
+            "copy_id": copy, "sources": [a], "blocks": 2,
+            "picks": [{"source_id": a, "block_ids": ["r1b1", "r1b2"]}],
+            "origins": ["wall"], "mode": "as_is", "material_id": null, "paragraphs": null,
+        })
+    );
+}
+
+// ---------------------------------------------------------------- own sources, origins, 來源
+
+/// A worksheet that was made but never generated.
+async fn empty_sheet(app: &common::TestApp, t: &str) -> i64 {
+    let (s, v) = app
+        .post(
+            "/api/worksheets",
+            Some(t),
+            json!({"material": {"title": "Empty", "text": passage("")}}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    v["id"].as_i64().unwrap()
+}
+
+async fn sources_row(app: &common::TestApp, copy: i64) -> Vec<(i64, Option<String>)> {
+    sqlx::query_as(
+        "SELECT source_id, origin FROM worksheet_compose_sources WHERE worksheet_id = $1
+          ORDER BY position",
+    )
+    .bind(copy)
+    .fetch_all(&app.db)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn her_own_unshared_worksheet_can_be_taken_from_with_her_notes() {
+    let app = test_app!();
+    switch(&app, true).await;
+    let owner = app.teacher("T-OWN-O", "general").await;
+    let other = app.teacher("T-OWN-X", "general").await;
+    let mine = make(&app, &owner, "Own private").await;
+    let theirs = make(&app, &other, "Others private").await;
+    edit(&app, &owner, mine, |c| {
+        block_mut(c, "r1b1")["teacher_notes"] = json!(PRIVATE_TEACHER_NOTE);
+    })
+    .await;
+    // Never shared: no post at all.
+    let (s, v) = app
+        .post(
+            "/api/community/compose/availability",
+            Some(&owner),
+            json!({"worksheet_ids": [mine, theirs]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(
+        (&v["available"], &v["unavailable"]),
+        (&json!([mine]), &json!([theirs]))
+    );
+
+    let copy = composed(&app, &owner, &[(mine, &["r1b1", "r1b2"])]).await;
+    let st = state(&app, &owner, copy).await;
+    assert_eq!(
+        st["content"]["blocks"][0]["teacher_notes"],
+        PRIVATE_TEACHER_NOTE
+    );
+    assert_eq!(
+        sources_row(&app, copy).await,
+        [(mine, Some("own".to_string()))]
+    );
+    // Not the owner's own business to count, and not on the page as 「改編自」.
+    assert_eq!(st["composed_from"], json!([]));
+
+    // Somebody else's unshared worksheet is still not there; nor does it say whose it is.
+    let (s, v) = compose(
+        &app,
+        &owner,
+        json!({"parts": parts(&[(theirs, &["r1b1"])])}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
+    assert!(!v.to_string().contains("Others private"));
+    // A worksheet without content, and a deleted one, cannot be taken from.
+    let blank = empty_sheet(&app, &owner).await;
+    let (s, v) = compose(&app, &owner, json!({"parts": parts(&[(blank, &["b1"])])})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+    assert!(v.to_string().contains("還沒有內容"));
+    let gone = make(&app, &owner, "Deleted own").await;
+    let (s, _) = app
+        .delete(&format!("/api/worksheets/{gone}"), Some(&owner))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _) = compose(&app, &owner, json!({"parts": parts(&[(gone, &["r1b1"])])})).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn each_source_records_where_it_came_from() {
+    let app = test_app!();
+    switch(&app, true).await;
+    let owner = app.teacher("T-ORI-O", "general").await;
+    let me = app.teacher("T-ORI-ME", "general").await;
+    let wall = make(&app, &owner, "On the wall").await;
+    let saved = make(&app, &owner, "Saved one").await;
+    let mine = make(&app, &me, "My own").await;
+    share(&app, &owner, wall, "code", true).await;
+    share(&app, &owner, saved, "code", true).await;
+    let (s, _) = app
+        .post(
+            &format!("/api/community/worksheets/{saved}/save"),
+            Some(&me),
+            json!({}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let copy = composed(
+        &app,
+        &me,
+        &[(wall, &["r1b1"]), (saved, &["r1b2"]), (mine, &["r1b1"])],
+    )
+    .await;
+    assert_eq!(
+        sources_row(&app, copy).await,
+        [
+            (wall, Some("wall".to_string())),
+            (saved, Some("saved".to_string())),
+            (mine, Some("own".to_string()))
+        ]
+    );
+    let log: Value = sqlx::query_scalar(
+        "SELECT payload FROM usage_logs WHERE event = 'community_compose' ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(log["origins"], json!(["wall", "saved", "own"]));
+    assert_eq!(
+        log["picks"],
+        json!([
+            {"source_id": wall, "block_ids": ["r1b1"]},
+            {"source_id": saved, "block_ids": ["r1b2"]},
+            {"source_id": mine, "block_ids": ["r1b1"]},
+        ])
+    );
+    assert_eq!(log["mode"], "as_is");
+    // Ids, counts and labels only.
+    for needle in ["On the wall", "Saved one", "My own", "T-ORI"] {
+        assert!(!log.to_string().contains(needle), "{needle} in the log");
+    }
+    // Her own source does not count as a remix of anything, the other two do.
+    let (_, mine_page) = app.get("/api/community/mine", Some(&owner)).await;
+    let count = |id: i64| {
+        mine_page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["id"] == id)
+            .unwrap()["remixes"]
+            .clone()
+    };
+    assert_eq!((count(wall), count(saved)), (json!(1), json!(1)));
+}
+
+#[tokio::test]
+async fn every_block_says_where_it_came_from_while_the_source_is_still_there() {
+    let app = test_app!();
+    switch(&app, true).await;
+    let coded = app.teacher("T-BS-C", "general").await;
+    let anon = app.teacher("T-BS-A", "general").await;
+    let me = app.teacher("T-BS-ME", "general").await;
+    let a = make(&app, &coded, "Coded sheet").await;
+    let b = make(&app, &anon, "Anonymous sheet").await;
+    let m = make(&app, &me, "Mine sheet").await;
+    share(&app, &coded, a, "code", true).await;
+    share(&app, &anon, b, "anonymous", true).await;
+    let copy = composed(
+        &app,
+        &me,
+        &[(a, &["r1b1"]), (b, &["r1b1", "r1b2"]), (m, &["exit"])],
+    )
+    .await;
+    let st = state(&app, &me, copy).await;
+    assert_eq!(
+        st["block_sources"],
+        json!([
+            {"block_id": "b1", "id": a, "title": "Coded sheet", "owner_name": "T-BS-C",
+             "is_mine": false},
+            {"block_id": "b2", "id": b, "title": "Anonymous sheet", "owner_name": "一位老師",
+             "is_mine": false},
+            {"block_id": "b3", "id": b, "title": "Anonymous sheet", "owner_name": "一位老師",
+             "is_mine": false},
+            {"block_id": "b4", "id": m, "title": "Mine sheet", "is_mine": true},
+        ])
+    );
+    assert!(!st["block_sources"].to_string().contains("T-BS-A"));
+
+    // A block that is no longer in the worksheet loses its line.
+    edit(&app, &me, copy, |c| {
+        c["blocks"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|b| b["id"] != "b3");
+    })
+    .await;
+    let ids = |st: &Value| -> Vec<String> {
+        st["block_sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["block_id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(ids(&state(&app, &me, copy).await), ["b1", "b2", "b4"]);
+
+    // Withdrawn, hidden by the PI or switched off: the other teacher's line goes, her own stays.
+    unshare(&app, &coded, a).await;
+    assert_eq!(ids(&state(&app, &me, copy).await), ["b2", "b4"]);
+    hide(&app, b, true).await;
+    assert_eq!(ids(&state(&app, &me, copy).await), ["b4"]);
+    hide(&app, b, false).await;
+    switch(&app, false).await;
+    assert_eq!(ids(&state(&app, &me, copy).await), ["b4"]);
+    switch(&app, true).await;
+    assert_eq!(ids(&state(&app, &me, copy).await), ["b2", "b4"]);
+    // Her own source, deleted: gone.
+    let (s, _) = app.delete(&format!("/api/worksheets/{m}"), Some(&me)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(ids(&state(&app, &me, copy).await), ["b2"]);
+    // A worksheet that is not composed has none.
+    assert_eq!(
+        state(&app, &me, a_copy_free(&app, &me).await).await["block_sources"],
+        json!([])
+    );
+}
+
+async fn a_copy_free(app: &common::TestApp, t: &str) -> i64 {
+    make(app, t, "Not composed").await
+}
+
+// ---------------------------------------------------------------- mode
+
+async fn block_rows(
+    app: &common::TestApp,
+    copy: i64,
+) -> Vec<(String, i32, i64, String, Option<String>)> {
+    sqlx::query_as(
+        "SELECT block_id, position, source_id, source_block_id, adapt
+           FROM worksheet_compose_blocks WHERE worksheet_id = $1 ORDER BY position",
+    )
+    .bind(copy)
+    .fetch_all(&app.db)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn as_is_composition_records_which_block_came_from_where() {
+    let app = test_app!();
+    switch(&app, true).await;
+    let owner = app.teacher("T-MODE-O", "general").await;
+    let me = app.teacher("T-MODE-ME", "general").await;
+    let a = make(&app, &owner, "Mode A").await;
+    let b = make(&app, &owner, "Mode B").await;
+    share(&app, &owner, a, "code", true).await;
+    share(&app, &owner, b, "code", true).await;
+    let copy = composed(&app, &me, &[(a, &["r1b2", "r1b1"]), (b, &["exit"])]).await;
+    assert_eq!(
+        block_rows(&app, copy).await,
+        [
+            ("b1".to_string(), 0, a, "r1b2".to_string(), None),
+            ("b2".to_string(), 1, a, "r1b1".to_string(), None),
+            ("b3".to_string(), 2, b, "exit".to_string(), None),
+        ]
+    );
+    let (s, v) = compose(
+        &app,
+        &me,
+        json!({"parts": parts(&[(a, &["r1b1"])]), "mode": "as_is"}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!(v["adapting"], false);
+}
+
+#[tokio::test]
+async fn adapt_mode_takes_the_chosen_text_and_marks_every_block_pending() {
+    let app = test_app!();
+    switch(&app, true).await;
+    let owner = app.teacher("T-ADP-O", "general").await;
+    let me = app.teacher("T-ADP-ME", "general").await;
+    let a = make(&app, &owner, "Adapt A").await;
+    share(&app, &owner, a, "code", true).await;
+    edit(&app, &owner, a, |c| {
+        block_mut(c, "r1b2")["vocabulary"] = json!([{"word": "idea", "paragraph_id": "p2"}]);
+    })
+    .await;
+    let new_text = "SECRET-NEW-TEXT-KITE first paragraph.\n\nSecond paragraph of the new text.";
+    let (s, m) = app
+        .post(
+            "/api/materials",
+            Some(&me),
+            json!({"kind": "text", "title": "New lesson text", "text": new_text}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{m}");
+    let material_id = m["id"].as_i64().unwrap();
+
+    let (s, v) = compose(
+        &app,
+        &me,
+        json!({"parts": parts(&[(a, &["r1b2", "r1b1"])]), "mode": "adapt",
+               "material_id": material_id}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!(v["adapting"], true);
+    let copy = v["worksheet_id"].as_i64().unwrap();
+    let st = state(&app, &me, copy).await;
+    // The chosen text, not the source's.
+    let text = st["material"]["paragraphs"].to_string();
+    assert!(text.contains("SECRET-NEW-TEXT-KITE"));
+    assert_eq!(st["material"]["paragraphs"].as_array().unwrap().len(), 2);
+    assert_eq!(st["material"]["source"]["kind"], "library");
+    for b in st["content"]["blocks"].as_array().unwrap() {
+        assert_eq!(b["paragraph_ids"], json!([]), "the whole text");
+        for v in b["vocabulary"].as_array().unwrap() {
+            assert_eq!(v["paragraph_id"], Value::Null);
+        }
+    }
+    // Linked to the library material like a worksheet made from it.
+    let linked: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM material_links
+          WHERE material_id = $1 AND target_kind = 'worksheet' AND target_id = $2",
+    )
+    .bind(material_id)
+    .bind(copy)
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(linked, 1);
+    let rows = block_rows(&app, copy).await;
+    assert_eq!(rows.len(), 2);
+    assert!(rows
+        .iter()
+        .all(|r| r.4.as_deref() == Some("pending") || r.4.as_deref() == Some("started")));
+    assert_eq!((rows[0].3.as_str(), rows[1].3.as_str()), ("r1b2", "r1b1"));
+    // The event: ids, counts and labels, no text.
+    let log: Value = sqlx::query_scalar(
+        "SELECT payload FROM usage_logs WHERE event = 'community_compose' ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(log["mode"], "adapt");
+    assert_eq!(log["material_id"], material_id);
+    assert_eq!(log["paragraphs"], 2);
+    for needle in ["SECRET-NEW-TEXT", "New lesson text", "Adapt A"] {
+        assert!(!log.to_string().contains(needle), "{needle} in the log");
+    }
+}
+
+#[tokio::test]
+async fn adapt_mode_takes_a_pasted_text_and_keeps_it_in_the_library() {
+    let app = test_app!();
+    switch(&app, true).await;
+    let owner = app.teacher("T-ADP2-O", "general").await;
+    let me = app.teacher("T-ADP2-ME", "general").await;
+    let a = make(&app, &owner, "Adapt pasted").await;
+    share(&app, &owner, a, "code", true).await;
+    let (s, v) = compose(
+        &app,
+        &me,
+        json!({"parts": parts(&[(a, &["r1b1"])]), "mode": "adapt",
+               "material": {"title": "Pasted", "text": "One short paragraph.\n\nAnother one."}}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let copy = v["worksheet_id"].as_i64().unwrap();
+    let st = state(&app, &me, copy).await;
+    assert_eq!(st["material"]["source"]["kind"], "pasted");
+    assert_eq!(st["material"]["paragraphs"].as_array().unwrap().len(), 2);
+    let linked: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM material_links WHERE target_kind = 'worksheet' AND target_id = $1",
+    )
+    .bind(copy)
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(linked, 1);
+}
+
+#[tokio::test]
+async fn the_mode_and_its_text_are_checked_before_anything_is_made() {
+    let app = test_app!();
+    switch(&app, true).await;
+    let owner = app.teacher("T-ADP3-O", "general").await;
+    let me = app.teacher("T-ADP3-ME", "general").await;
+    let other = app.teacher("T-ADP3-X", "general").await;
+    let a = make(&app, &owner, "Mode check").await;
+    share(&app, &owner, a, "code", true).await;
+    let (s, hers) = app
+        .post(
+            "/api/materials",
+            Some(&other),
+            json!({"kind": "text", "title": "Hers", "text": "Not yours to use."}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{hers}");
+    let before = count(&app, "SELECT count(*) FROM worksheets").await;
+    for (body, what) in [
+        (json!({"mode": "adapt"}), "no text"),
+        (
+            json!({"mode": "adapt", "material": {"text": "  "}}),
+            "blank text",
+        ),
+        (
+            json!({"mode": "adapt", "material_id": hers["id"]}),
+            "somebody else's material",
+        ),
+        (
+            json!({"mode": "adapt", "material_id": 999_999}),
+            "no such material",
+        ),
+        (
+            json!({"mode": "as_is", "material": {"text": "Some text."}}),
+            "text, but as is",
+        ),
+        (json!({"mode": "later"}), "unknown mode"),
+    ] {
+        let mut body = body;
+        body["parts"] = parts(&[(a, &["r1b1"])]);
+        let (s, v) = compose(&app, &me, body).await;
+        assert!(s.is_client_error(), "{what}: {s} {v}");
+        if what == "no text" || what == "blank text" {
+            assert!(
+                v.to_string().contains("請先選一篇課文，或貼上課文。"),
+                "{what}: {v}"
+            );
+        }
+    }
+    assert_eq!(count(&app, "SELECT count(*) FROM worksheets").await, before);
+    assert_eq!(
+        count(&app, "SELECT count(*) FROM worksheet_compose_blocks").await,
+        0
+    );
 }

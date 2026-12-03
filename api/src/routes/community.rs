@@ -101,8 +101,12 @@ pub async fn compose(
     teacher: AuthTeacher,
     ApiJson(req): ApiJson<community::compose::ComposeRequest>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
-    let copy = community::compose::compose(&state, teacher.id(), req).await?;
-    Ok((StatusCode::CREATED, Json(json!({"worksheet_id": copy}))))
+    let track = teacher.track().to_string();
+    let made = community::compose::compose(&state, teacher.id(), &track, req).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({"worksheet_id": made.worksheet_id, "adapting": made.adapting})),
+    ))
 }
 
 /// `POST /api/community/compose/availability`: which worksheets can still be taken from.

@@ -4147,8 +4147,8 @@ interface WsTemplateDetail { /* …既有欄位… */
 | `GET /api/community/worksheets/{id}/images/{image_id}` | 預覽裡的一張圖（JPEG）；只有分享中、該位置目前的圖 |
 | `POST`／`DELETE /api/community/worksheets/{id}/save` | 收藏／取消收藏 → `{id, saved}`。不能收藏自己的（400）；不在分享中 404（取消收藏不受限）；重複無害 |
 | `POST /api/community/worksheets/{id}/remix` | 拿來改 → 201 `{worksheet_id}`（副本：內容含參考答案，但區塊的 `teacher_notes` 清空、`message` 為 `null`）。`allow_remix` 為 false 403；自己的 400；不在分享中 404 |
-| `POST /api/community/compose` | 挑大題合成：`{title?: 1–80 字（沒給或空白：「組合學習單」）, parts: [{worksheet_id, block_ids: [id…]}]}` → 201 `{worksheet_id}`（呼叫者自己的私人學習單）。`parts` 與 `block_ids` 的順序就是新學習單裡區塊的順序，同一份學習單可以出現在不同的 part；最多 6 份不同的學習單、共 20 個區塊、同一區塊不能挑兩次、每個 part 至少一個區塊（違反 400）。來源要在牆上（貼文分享中、沒被主持人隱藏、學習單沒刪）且開放改編，自己分享中的也行（不在牆上、已刪除、不存在 404；沒開放改編 403，訊息都不帶標題）。挑到不存在、已關閉或不印在學生版的區塊 400，訊息帶學習單標題；挑的區塊在新學習單的版本裡沒有任何內容可印也是 400。版本不同不算錯誤：新學習單的版本以第一份為準，其他來源的區塊改成對應的版本（見 COMMUNITY.md）。別人的區塊不帶 `teacher_notes`／`message`（自己的保留）。記 `community_compose`；`worksheets.entry = 'community_compose'` |
-| `POST /api/community/compose/availability` | `{worksheet_ids: [id…]}`（最多 100）→ `{available: [id…], unavailable: [id…]}`：現在還能取用的（在牆上、開放改編或是自己的）與不能的（取消分享、被隱藏、刪除、不開放、不存在），順序同請求。不記錄。網頁用它在合成失敗時找出要從組合籃拿掉的學習單 |
+| `POST /api/community/compose` | 挑大題合成：`{title?: 1–80 字（沒給或空白：「組合學習單」）, parts: [{worksheet_id, block_ids: [id…]}]}` → 201 `{worksheet_id, adapting}`（呼叫者自己的私人學習單；`adapting` 為 true 時 Manna 接著配合新課文調整）。另可帶 `mode`（`as_is` 預設｜`adapt`）、`material_id`、`paragraph_ids`、`material: {title?, text}`：`adapt` 必須給 `material_id` 或 `material`（否則 400「請先選一篇課文，或貼上課文。」），`as_is` 帶這些欄位 400；細節見 COMMUNITY.md「來源、逐區來源與「配合新課文調整」」。`parts` 與 `block_ids` 的順序就是新學習單裡區塊的順序，同一份學習單可以出現在不同的 part；最多 6 份不同的學習單、共 20 個區塊、同一區塊不能挑兩次、每個 part 至少一個區塊（違反 400）。來源要在牆上（貼文分享中、沒被主持人隱藏、學習單沒刪）且開放改編；**自己的學習單不論有沒有分享都可以挑**（已刪除 404、還沒有內容 400「這份學習單還沒有內容，不能挑大題。」）。別人的不在牆上、已刪除、不存在 404；沒開放改編 403，訊息都不帶標題。挑到不存在、已關閉或不印在學生版的區塊 400，訊息帶學習單標題；挑的區塊在新學習單的版本裡沒有任何內容可印也是 400。版本不同不算錯誤：新學習單的版本以第一份為準，其他來源的區塊改成對應的版本（見 COMMUNITY.md）。別人的區塊不帶 `teacher_notes`／`message`（自己的保留）。記 `community_compose`；`worksheets.entry = 'community_compose'` |
+| `POST /api/community/compose/availability` | `{worksheet_ids: [id…]}`（最多 100）→ `{available: [id…], unavailable: [id…]}`：現在還能取用的（在牆上且開放改編，或是自己沒刪、有內容的）與不能的（取消分享、被隱藏、刪除、不開放、不存在），順序同請求。不記錄。網頁用它在合成失敗時找出要從組合籃拿掉的學習單 |
 | `POST /api/community/worksheets/{id}/template` | 把「我的收藏」中仍在分享的學習單做成自己的 ready 版型 → 201（`WsTemplateDetail`）。未收藏、已取消分享或已刪除皆 404；只從公開的學習單內容重建版型，不讀原作者的私人版型或教材庫資料 |
 
 `Meta`（探索、收藏、預覽的標頭，**沒有任何人的編號**）：
@@ -4160,6 +4160,8 @@ interface WsTemplateDetail { /* …既有欄位… */
 `WorksheetState`（`GET /api/worksheets/{id}` 等）多一欄 `remixed_from: {id, title, owner_name} | null`：
 這份是拿社群的學習單改的，且原件仍在牆上（分享中、沒被主持人隱藏）、開關開著；否則 `null`。另有 `composed_from: [{id, title, owner_name}]`：
 挑大題合成的學習單，列出仍在牆上的來源（依合成時第一次出現的順序；開關關著、沒有來源或都已取消分享／被隱藏時是 `[]`）。
+`block_sources: [{block_id, id, title, owner_name?, is_mine}]`：合成的學習單各區塊的來源（只列最新版本裡還有的區塊；別人的來源只在仍在牆上、開關開著時列，
+`owner_name` 是代號或「一位老師」；自己的來源 `is_mine: true`、沒有 `owner_name`，已刪除不列；其他學習單是 `[]`）。
 兩者的 `owner_name` 和 `Meta` 同一條規則，依來源貼文**現在**的 `share_name`。
 合成的學習單 `remixed_from` 是 `null`。來源的 `remixes`（改編數）也算合成的學習單，每份合成一次，但只算別的老師合成的
 （擁有者從自己的學習單合成不算）。

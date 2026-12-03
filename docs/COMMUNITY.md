@@ -132,6 +132,30 @@
   查看與調整順序的視窗、「合成一份學習單」。錯誤用伺服器的話顯示在視窗裡；來源被取消分享或隱藏時可一鍵從組合籃拿掉。
   組合籃裡的版本不一致時視窗提醒一次。
 
+### 來源、逐區來源與「配合新課文調整」（#243）
+
+- **自己的學習單一律可挑**（不論有沒有分享、有沒有被主持人隱藏貼文）：`lock_sources` 分兩個查詢——
+  (1) 自己的、沒刪的學習單（`FOR SHARE OF w`）；還沒產生內容的 400「這份學習單還沒有內容，不能挑大題。」
+  (2) 其餘編號走原本的規則（在牆上、`allow_remix`；`FOR SHARE OF w, cp`）。不能寫成一個 `LEFT JOIN … FOR SHARE OF w, cp`：
+  Postgres 不允許鎖外部連結可為空的那一側（`FOR SHARE cannot be applied to the nullable side of an outer join`，已在測試資料庫確認）。
+  別人沒分享的學習單仍是 404，訊息不帶標題。自己的來源保留自己的教師備註，不算別人的改編數。
+  網頁：「我的分享」每列多一個「挑大題」（有內容的學習單），區塊清單取自它的學生版（`GET /api/worksheets/{id}/sheet`）。
+- **每個來源記 `origin`**（`worksheet_compose_sources.origin`）：`own`（自己的）、`saved`（在牆上且在她的收藏裡）、`wall`（在牆上）；
+  合成之前的舊列是 `NULL`。
+- **逐區來源**：合成時每個區塊寫一列 `worksheet_compose_blocks(worksheet_id, block_id, position, source_id, source_block_id, adapt, adapt_proposal_id)`。
+  `WorksheetState.block_sources: [{block_id, id, title, owner_name?, is_mine}]`：只列最新版本裡還有的區塊；別人的來源只在仍在牆上
+  且主開關開著時列出，名稱規則同「改編自」（匿名時查詢不選代號，顯示「一位老師」）；自己的來源 `is_mine: true`、沒有 `owner_name`，
+  已刪除就不列；來源撤回、被隱藏或開關關閉，那一行就消失。編輯頁每區標題下一行「來源：「標題」（名稱）」／「來源：你的學習單「標題」」，
+  不印在學生版、不放進分享預覽。
+- **請求的 `mode`**：`as_is`（預設，照原樣搬過來）或 `adapt`（請 Manna 配合新課文調整）。`adapt` 必須給課文：`material_id`
+  （教材庫的一篇，可用 `paragraph_ids` 只取幾段；規則同建立學習單）或 `material: {title?, text}`（貼上的課文，和建立學習單一樣放進教材庫），
+  都沒有 400「請先選一篇課文，或貼上課文。」；`as_is` 帶課文欄位 400。`adapt` 時新學習單的教材就是那一篇（不複製來源的段落），
+  連到教材庫（`material_links`），每區 `paragraph_ids = []`（整篇）、字詞列的 `paragraph_id` 清空，
+  `worksheet_compose_blocks.adapt = 'pending'`，同一個交易呼叫 `adapt::begin`，提交後呼叫 `adapt::advance`（逐區調整與「自己套用」由它處理，
+  見 worksheet/ai/adapt.rs）。回應 201 `{worksheet_id, adapting}`。限制：貼上的課文在檢查來源之前就放進教材庫，之後合成失敗它仍留在教材庫。
+  網頁：組合籃視窗「內容要怎麼處理？」——照原樣搬過來／請 Manna 配合新課文調整（再選「從教材庫選」或「貼上課文」）。
+  說明寫明：Manna 合成後一區一區調整並自己套用、沒成功的區塊維持原樣、合成當下的版本留在版本紀錄。底部快速「合成一份學習單」維持照原樣。
+
 ## 研究紀錄（`usage_logs`）
 
 只記編號、布林值與固定標籤，不記任何自由文字。事件的 `teacher_id` 是做這個動作的老師。
@@ -151,7 +175,7 @@
 | `community_save` | 收藏（已收藏不重記） | `worksheet_id`、`post_id` |
 | `community_unsave` | 取消收藏（沒有收藏不記） | `worksheet_id`、`post_id` |
 | `community_remix` | 做出副本 | `worksheet_id`（原件）、`copy_id` |
-| `community_compose` | 挑大題合成做出學習單 | `copy_id`、`sources`（來源編號，依序）、`blocks`（個數） |
+| `community_compose` | 挑大題合成做出學習單 | `copy_id`、`sources`（來源編號，依序）、`blocks`（個數）、`picks`（`[{source_id, block_ids}]`，來源自己的區塊編號）、`origins`（與 `sources` 同序：`own`／`saved`／`wall`）、`mode`（`as_is`／`adapt`）、`material_id`、`paragraphs`（`adapt` 才有：教材編號與段落數，其他是 `null`） |
 | `community_template_created` | 把收藏做成自己的版型 | `worksheet_id`（原件）、`template_id` |
 
 瀏覽探索清單與搜尋目前**不**記錄。副本另外不寫 `worksheet_created`。

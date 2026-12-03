@@ -92,6 +92,7 @@ export function worksheetState(overrides: Partial<WorksheetState> = {}): Workshe
     images: { slots: [], enabled: false, regenerations_left: 0 },
     remixed_from: null,
     composed_from: [],
+    block_sources: [],
     draft_review: null,
     undoable: [],
     sop_sync: { linked: false, changes: 0 },

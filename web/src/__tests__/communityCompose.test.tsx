@@ -3,10 +3,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { CommunityCard, CommunityPreview } from "../api/types";
+import type { CommunityCard, CommunityMine, CommunityPreview, Material } from "../api/types";
 import { resetBasketMemory } from "../components/community/useBasket";
-import { wsSheet } from "../test/fixtures/worksheet";
-import { baseRoutes, mockApi, renderApp, respond, signIn } from "../test/mockApi";
+import { wsBlock, worksheetContent, worksheetState, wsSheet } from "../test/fixtures/worksheet";
+import { NO_OCR, baseRoutes, emptyLibrary, mockApi, renderApp, respond, signIn } from "../test/mockApi";
 
 const BASKET_PREFIX = "manna.community.basket:";
 
@@ -197,5 +197,163 @@ describe("社群: 挑大題", () => {
     await user.click(screen.getByRole("button", { name: "清空" }));
     expect(screen.queryByRole("region", { name: "組合籃" })).toBeNull();
     expect(stored()).toEqual([]);
+  });
+});
+
+const libraryMaterial: Material = {
+  looks_like_worksheet: false,
+  scope: "personal",
+  purpose: "material",
+  category: "",
+  tags: [],
+  ocr: NO_OCR,
+  text_source: "file",
+  id: 5,
+  kind: "text",
+  origin: "paste",
+  title: "新的課文",
+  source_note: "",
+  url: null,
+  filename: null,
+  content_type: null,
+  size_bytes: 300,
+  sha256: null,
+  has_file: false,
+  text_status: "ready",
+  text_truncated: false,
+  page_count: null,
+  paragraph_count: 3,
+  word_count: 120,
+  revision: 1,
+  created_at: "2026-11-14T08:00:00Z",
+  updated_at: "2026-11-14T08:00:00Z",
+  lessons: [],
+  worksheet_count: 0,
+  annotation_count: 0,
+};
+
+async function openBasket(user: ReturnType<typeof userEvent.setup>) {
+  renderApp("/community");
+  await pick(user, "雨傘架的故事", [/Find/]);
+  await user.click(within(screen.getByRole("region", { name: "組合籃" })).getByRole("button", { name: "查看" }));
+  return screen.findByRole("dialog", { name: "組合籃" });
+}
+
+describe("社群: 合成時請 Manna 配合新課文調整", () => {
+  it("says what adapting does, and needs a text before it composes", async () => {
+    signIn();
+    const api = mockApi(
+      routes({
+        "GET /api/materials": { ...emptyLibrary(), materials: [libraryMaterial] },
+        "POST /api/community/compose": { worksheet_id: 90, adapting: true },
+      }),
+    );
+    const user = userEvent.setup();
+    const dialog = await openBasket(user);
+    expect(within(dialog).getByRole("radio", { name: "照原樣搬過來" })).toBeChecked();
+    await user.click(within(dialog).getByRole("radio", { name: "請 Manna 配合新課文調整" }));
+    // Applied by Manna itself; failures stay as they were; the composed version is in the history.
+    expect(within(dialog).getByText(/並自己套用，你不用一個一個按採用/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/沒有調整成功的區塊會維持原本的內容/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/版本紀錄/)).toBeInTheDocument();
+    const go = within(dialog).getByRole("button", { name: "合成並調整" });
+    expect(go).toBeDisabled();
+    await user.click(await within(dialog).findByRole("button", { name: "選用「新的課文」" }));
+    expect(within(dialog).getByText("已選：「新的課文」")).toBeInTheDocument();
+    await user.click(go);
+    await waitFor(() =>
+      expect(api.lastBody("POST", "/api/community/compose")).toEqual({
+        parts: [{ worksheet_id: 11, block_ids: ["r1b1"] }],
+        mode: "adapt",
+        material_id: 5,
+      }),
+    );
+  });
+
+  it("can take a pasted text, and the quick 合成 stays as is", async () => {
+    signIn();
+    const api = mockApi(routes({ "POST /api/community/compose": { worksheet_id: 90, adapting: true } }));
+    const user = userEvent.setup();
+    const dialog = await openBasket(user);
+    await user.click(within(dialog).getByRole("radio", { name: "請 Manna 配合新課文調整" }));
+    await user.click(within(dialog).getByRole("button", { name: "貼上課文" }));
+    const go = within(dialog).getByRole("button", { name: "合成並調整" });
+    expect(go).toBeDisabled();
+    await user.type(within(dialog).getByLabelText("課文"), "A new text.");
+    await user.click(go);
+    await waitFor(() =>
+      expect(api.lastBody("POST", "/api/community/compose")).toEqual({
+        parts: [{ worksheet_id: 11, block_ids: ["r1b1"] }],
+        mode: "adapt",
+        material: { text: "A new text." },
+      }),
+    );
+  });
+});
+
+describe("社群: 挑自己的學習單", () => {
+  it("offers 挑大題 on her own worksheet, shared or not, from its student sheet", async () => {
+    signIn();
+    const own: CommunityMine = {
+      id: 31,
+      title: "我的學習單",
+      updated_at: "2026-11-21T08:00:00Z",
+      shared: false,
+      shared_at: null,
+      name: null,
+      allow_remix: true,
+      saves: 0,
+      remixes: 0,
+      output: "worksheet",
+      levels: ["standard"],
+      cover: wsSheet("student", { title: "我的學習單" }),
+      hidden: false,
+      note: "",
+      links: [],
+      images: [],
+    };
+    mockApi(
+      routes({
+        "GET /api/community/mine": { items: [own], total: 1, limit: 24, offset: 0 },
+        "GET /api/worksheets/31/sheet": wsSheet("student", {
+          blocks: [
+            { ...wsSheet("student").blocks[0], id: "b1", label: "A", title: "Mine one" },
+            { ...wsSheet("student").blocks[0], id: "b2", label: "B", title: "Mine two" },
+          ].map((b) => b as never),
+        }),
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/community?tab=mine");
+    await user.click(await screen.findByRole("button", { name: "挑大題：我的學習單" }));
+    const dialog = await screen.findByRole("dialog");
+    const group = await within(dialog).findByRole("group", { name: "挑大題" });
+    await user.click(within(group).getByRole("checkbox", { name: /Mine two/ }));
+    expect(stored()).toEqual([expect.objectContaining({ block_id: "b2", worksheet_id: 31, owner_name: "你自己" })]);
+  });
+});
+
+describe("合成的學習單: 來源", () => {
+  it("says where each block came from, and nothing for a block without a source", async () => {
+    signIn();
+    const state = worksheetState({
+      id: 90,
+      title: "合成的",
+      generated: true,
+      levels: ["standard"],
+      content: worksheetContent([wsBlock("b1", { title: "One" }), wsBlock("b2", { title: "Two" }), wsBlock("b3", { title: "Three" })], {
+        show_objectives: false,
+        levels: ["standard"],
+      }),
+      block_sources: [
+        { block_id: "b1", id: 11, title: "雨傘架的故事", owner_name: "一位老師", is_mine: false },
+        { block_id: "b2", id: 31, title: "我的學習單", is_mine: true },
+      ],
+    });
+    mockApi({ ...baseRoutes({ community_enabled: true }), "GET /api/worksheets/90": state });
+    renderApp("/worksheets/90");
+    expect(await screen.findByText("來源：「雨傘架的故事」（一位老師）")).toBeInTheDocument();
+    expect(screen.getByText("來源：你的學習單「我的學習單」")).toBeInTheDocument();
+    expect(screen.getAllByText(/^來源：/)).toHaveLength(2);
   });
 });
