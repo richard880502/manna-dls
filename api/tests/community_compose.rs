@@ -1732,3 +1732,111 @@ async fn the_mode_and_its_text_are_checked_before_anything_is_made() {
         0
     );
 }
+
+// ---------------------------------------------------------------- compose, then adapt
+
+/// Polls the adaptation the way the edit page does until it has ended.
+async fn adaptation_ended(app: &common::TestApp, t: &str, ws: i64) -> Value {
+    for _ in 0..1500 {
+        let (s, v) = app
+            .get(&format!("/api/worksheets/{ws}/compose-adaptation"), Some(t))
+            .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        if v["finished"] == true {
+            return v;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("the adaptation did not end");
+}
+
+/// The whole path a teacher takes: pick blocks of two teachers' sheets, ask Manna to fit them to
+/// her own text, and get every block rewritten and applied with no button pressed, while each
+/// block still says where it came from and the composed version stays in the history.
+#[tokio::test]
+async fn composing_with_adapt_rewrites_every_block_for_the_new_text_and_applies_it() {
+    let app = test_app!();
+    switch(&app, true).await;
+    let owner = app.teacher("T-E2E-O", "general").await;
+    let me = app.teacher("T-E2E-ME", "general").await;
+    let a = make(&app, &owner, "E2E A").await;
+    let mine = make(&app, &me, "E2E mine").await;
+    share(&app, &owner, a, "code", true).await;
+    let (s, m) = app
+        .post(
+            "/api/materials",
+            Some(&me),
+            json!({"kind": "text", "title": "Her text", "text": passage("")}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{m}");
+
+    let (s, v) = compose(
+        &app,
+        &me,
+        json!({"parts": parts(&[(a, &["r1b2"]), (mine, &["r1b1"])]), "mode": "adapt",
+               "material_id": m["id"]}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!(v["adapting"], true);
+    let copy = v["worksheet_id"].as_i64().unwrap();
+    let composed = state(&app, &me, copy).await;
+
+    let done = adaptation_ended(&app, &me, copy).await;
+    assert_eq!(
+        (
+            &done["status"],
+            &done["total"],
+            &done["adjusted"],
+            &done["failed"],
+            &done["skipped"]
+        ),
+        (&json!("done"), &json!(2), &json!(2), &json!(0), &json!(0)),
+        "{done}"
+    );
+    let after = state(&app, &me, copy).await;
+    for b in ["b1", "b2"] {
+        let find = |st: &Value| {
+            st["content"]["blocks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|x| x["id"] == b)
+                .cloned()
+                .unwrap()
+        };
+        assert_ne!(
+            find(&composed)["items"],
+            find(&after)["items"],
+            "{b} was not rewritten"
+        );
+    }
+    // Where each block came from is still shown after the rewrite.
+    let sources = after["block_sources"].as_array().unwrap();
+    assert_eq!(sources.len(), 2, "{sources:?}");
+    assert!(sources
+        .iter()
+        .any(|s| s["block_id"] == "b1" && s["id"] == a && s["is_mine"] == false));
+    assert!(sources
+        .iter()
+        .any(|s| s["block_id"] == "b2" && s["id"] == mine && s["is_mine"] == true));
+    // The composed version is kept: one version for composing, one per applied block.
+    let versions: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM worksheet_versions WHERE worksheet_id = $1")
+            .bind(copy)
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    assert_eq!(versions, 3);
+    // Her own source is not counted as a remix; the other teacher's is.
+    let (_, wall) = app.get("/api/community/worksheets", Some(&owner)).await;
+    let item = wall["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["id"] == a)
+        .cloned()
+        .unwrap();
+    assert_eq!(item["remixes"], 1, "{item}");
+}
