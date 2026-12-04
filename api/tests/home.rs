@@ -134,7 +134,7 @@ async fn the_checklist_follows_what_exists_for_the_unit() {
         .unwrap();
     let h = home(&app, &t).await;
     assert_eq!(h["recent_unit"]["done"], 4);
-    // The revision does not exist yet: it stays the next step, with its hint.
+    // No revision completed yet: it is the next step, with its hint.
     assert!(!step(&h, "revise")["done"].as_bool().unwrap());
     assert_eq!(h["recent_unit"]["next"]["key"], "revise");
     assert_eq!(h["recent_unit"]["next"]["hint"], "教完後 3–7 天");
@@ -470,4 +470,110 @@ async fn a_prep_conversation_tied_to_a_unit_makes_it_the_recent_one() {
     .unwrap();
     assert!(id > 0);
     assert_eq!(home(&app, &t).await["recent_unit"]["id"], first);
+}
+
+/// A unit whose CoRe has one answered question, completed through the API.
+async fn core_unit(app: &TestApp, t: &str, title: &str, q1: &str) -> i64 {
+    let unit = app.create_unit(t, title).await;
+    let (s, v) = app
+        .put(
+            &format!("/api/units/{unit}/core/draft"),
+            Some(t),
+            json!({ "focuses": [{ "position": 1, "big_idea": "因果句", "responses": {
+                "Q1": { "answer": q1, "status": "filled", "content_source": "self" } } }] }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, v) = app
+        .post(
+            &format!("/api/units/{unit}/core/complete"),
+            Some(t),
+            json!({}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    unit
+}
+
+/// Starts a revision of `unit`, writes `q1` and completes it with `headline`.
+async fn revise(app: &TestApp, t: &str, unit: i64, q1: &str, headline: &str) {
+    let path = format!("/api/units/{unit}/core/revision");
+    let (s, r) = app.post(&path, Some(t), json!({})).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let focus = &r["version"]["focuses"][0];
+    let (s, v) = app
+        .put(
+            &format!("{path}/draft"),
+            Some(t),
+            json!({ "focuses": [{ "id": focus["id"], "position": 1, "big_idea": "因果句", "responses": {
+                "Q1": { "answer": q1, "status": "filled", "content_source": "self" } } }] }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, v) = app
+        .post(
+            &format!("{path}/complete"),
+            Some(t),
+            json!({ "headline": headline }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+}
+
+#[tokio::test]
+async fn a_completed_revision_fills_the_growth_card_and_turns_the_revise_step_done() {
+    let app = test_app!();
+    let t = app.teacher("T-HOME-REV", "general").await;
+    let a = core_unit(&app, &t, "Unit A", "舊答案").await;
+    app.create_lesson(&t, a, "A1").await;
+    let h = home(&app, &t).await;
+    assert_eq!(h["growth"], Value::Null);
+    assert!(!step(&h, "revise")["done"].as_bool().unwrap());
+
+    revise(&app, &t, a, "舊答案再加上新想法", "原來要補這句").await;
+    let h = home(&app, &t).await;
+    let g = &h["growth"];
+    assert_eq!(
+        (&g["unit_id"], &g["unit_title"]),
+        (&json!(a), &json!("Unit A"))
+    );
+    assert_eq!(g["headline"], "原來要補這句");
+    assert_eq!(g["question_id"], "Q1");
+    assert_eq!(g["before"], "舊答案");
+    assert_eq!(g["link"], Value::Null);
+    let added: Vec<&str> = g["after"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|s| s["kind"] == "added")
+        .map(|s| s["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(added.concat(), "再加上新想法");
+
+    // The unit is the recent one; its revise step is done and dated, and N/5 counts it.
+    assert_eq!(h["recent_unit"]["id"], a);
+    assert!(step(&h, "revise")["done"].as_bool().unwrap());
+    assert!(step(&h, "revise")["at"].is_string());
+    assert_eq!(h["recent_unit"]["done"], 3, "{h}");
+}
+
+#[tokio::test]
+async fn units_with_a_completed_revision_are_not_counted_as_in_progress() {
+    let app = test_app!();
+    let t = app.teacher("T-HOME-REV2", "general").await;
+    let revised = core_unit(&app, &t, "Revised", "舊").await;
+    let waiting = core_unit(&app, &t, "Waiting", "舊").await;
+    app.create_lesson(&t, revised, "R1").await;
+    app.create_lesson(&t, waiting, "W1").await;
+    revise(&app, &t, revised, "舊的新版本", "").await;
+    // The most recently touched unit is the one shown; make it a third one.
+    let recent = app.create_unit(&t, "Recent").await;
+    app.create_lesson(&t, recent, "X1").await;
+    touch(&app, recent).await;
+    let h = home(&app, &t).await;
+    assert_eq!(h["recent_unit"]["id"], recent);
+    // Only the unit still waiting for its revision is "in progress".
+    assert_eq!(h["other_units_in_progress"], 1, "{h}");
+    // No headline written: the card falls back to the question's prompt.
+    assert_eq!(h["growth"]["headline"], "你希望學生學會什麼？");
 }

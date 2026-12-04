@@ -520,3 +520,23 @@ async fn research_view_has_a_row_per_cell_with_counts_links_and_headline() {
     assert_eq!(rows[1].1, "不變");
     assert_eq!(rows[1].1, rows[1].2);
 }
+
+#[tokio::test]
+async fn opening_the_changes_from_home_is_logged_and_only_then() {
+    let app = test_app!();
+    let t = app.teacher("T-REV-12", "general").await;
+    let unit = pre_unit(&app, &t, "單元", &[("Q1", "舊")]).await;
+    let r = start(&app, &t, unit).await;
+    edit(&app, &t, unit, &r, &[(0, "Q1", "舊加新")], json!([])).await;
+    complete(&app, &t, unit, json!({})).await;
+    let path = format!("/api/units/{unit}/core/changes");
+    assert_eq!(app.get(&path, Some(&t)).await.0, StatusCode::OK);
+    assert!(db::usage(&app, "home_growth_opened").await.is_empty());
+    assert_eq!(
+        app.get(&format!("{path}?from=home"), Some(&t)).await.0,
+        StatusCode::OK
+    );
+    let events = db::usage(&app, "home_growth_opened").await;
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["unit_id"], unit);
+}

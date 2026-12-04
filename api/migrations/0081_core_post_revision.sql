@@ -68,3 +68,14 @@ INSERT INTO scaffolds (scaffold_code, version, name, category, process_stage,
  '教學前的答案與可改寫的答案並排，列出課堂書籤供對照；修訂完成後老師用一句話寫下新想到的事',
  'teacher', 'individual', '勾選課堂書籤、寫一句話都是選填，改多少由老師決定',
  'core_versions（phase = post）、core_revision_links、core_revision_cells');
+
+-- The research dashboard's read-only login (README「研究 API」) must be able to read every view in
+-- the schema, or it refuses to start. The role is created by the database administrator, so the
+-- grant only applies where it already exists; elsewhere it is granted when the role is created.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'manna_research') THEN
+        GRANT SELECT ON research.core_revisions TO manna_research;
+    END IF;
+END
+$$;

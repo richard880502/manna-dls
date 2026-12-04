@@ -729,6 +729,25 @@ pub async fn active_link_keys(db: &PgPool, version_id: i64) -> sqlx::Result<Vec<
     .await
 }
 
+/// The teacher's units with a completed revision, with the newest completion time of each.
+pub async fn revised_units(
+    db: &PgPool,
+    teacher_id: i64,
+) -> sqlx::Result<HashMap<i64, DateTime<Utc>>> {
+    Ok(sqlx::query_as::<_, (i64, DateTime<Utc>)>(
+        "SELECT v.unit_id, MAX(v.completed_at) FROM core_versions v
+           JOIN units u ON u.id = v.unit_id
+          WHERE u.teacher_id = $1 AND u.deleted_at IS NULL AND v.phase = 'post'
+            AND v.completed_at IS NOT NULL
+          GROUP BY v.unit_id",
+    )
+    .bind(teacher_id)
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .collect())
+}
+
 /// Per-question view for the revision screen: the pre-unit answer of each (post focus, question).
 pub fn before_map(cells: &[Cell]) -> BTreeMap<i64, BTreeMap<String, String>> {
     let mut map: BTreeMap<i64, BTreeMap<String, String>> = BTreeMap::new();

@@ -137,6 +137,64 @@ describe("首頁: the growth card", () => {
   });
 });
 
+describe("首頁: the growth card with a completed revision", () => {
+  const growth = {
+    unit_id: 4,
+    unit_title: "海洋塑膠",
+    version_id: 9,
+    completed_at: "2026-12-02T03:00:00Z",
+    headline: "原來學生會卡在子句",
+    headline_written: true,
+    question_id: "Q5" as const,
+    prompt: "學生可能怎麼想或誤解？",
+    before: "學生不太清楚差別。",
+    after: [
+      { text: "學生不太清楚差別", kind: "same" as const },
+      { text: "，常漏逗號", kind: "added" as const },
+      { text: "。", kind: "same" as const },
+    ],
+    link: null,
+    other_changes: 1,
+  };
+
+  it("shows the most changed question instead of waiting, with no score", async () => {
+    signIn();
+    mockApi({ ...baseRoutes(), "GET /api/home": homeData({ growth }) });
+    renderApp("/");
+    const section = within((await screen.findByRole("heading", { name: "你多想到了這些", level: 2 })).closest("section") as HTMLElement);
+    expect(section.getByText("「原來學生會卡在子句」")).toBeInTheDocument();
+    expect(section.queryByText("等待中")).not.toBeInTheDocument();
+    expect(section.queryByText(/回到當時課堂/)).not.toBeInTheDocument();
+    expect(section.getByText("，常漏逗號").tagName).toBe("MARK");
+    expect(section.getByRole("link", { name: "看其他改動 →" })).toHaveAttribute("href", "/units/4/core?changes=1&from=home");
+    expect(section.queryByText(/進步|%|分數/)).not.toBeInTheDocument();
+  });
+
+  it("links back to the lesson only when a bookmark was ticked", async () => {
+    signIn();
+    mockApi({
+      ...baseRoutes(),
+      "GET /api/home": homeData({ growth: { ...growth, link: { run_id: 31, event_id: 7, run_date: "2026-11-25T02:00:00Z" } } }),
+    });
+    renderApp("/");
+    expect(await screen.findByRole("link", { name: "回到當時課堂 →" })).toHaveAttribute("href", "/runs/31");
+  });
+
+  it("sends 修訂單元想法 to the revision when it is the next step, and dates it when done", async () => {
+    signIn();
+    const next = { ...recentUnit(), done: 4, steps: steps(["core", "plan", "record", "reflect"]), next: { key: "revise" as const, hint: "教完後 3–7 天" } };
+    mockApi({ ...baseRoutes(), "GET /api/home": homeData({ recent_unit: next }) });
+    const { unmount } = renderApp("/");
+    expect(await screen.findByRole("link", { name: "修訂單元想法" })).toHaveAttribute("href", "/units/1/core?revise=1");
+    unmount();
+    const done = { ...recentUnit(), done: 5, steps: steps(["core", "plan", "record", "reflect", "revise"]), next: null };
+    mockApi({ ...baseRoutes(), "GET /api/home": homeData({ recent_unit: done }) });
+    renderApp("/");
+    const row = (await screen.findByRole("link", { name: "修訂單元想法" })).closest("li") as HTMLElement;
+    expect(within(row).getByText("11/20")).toBeInTheDocument();
+  });
+});
+
 describe("首頁: the four prep cards", () => {
   it("hides the composer until a card is chosen; the first three open it, the fourth links to 檢核", async () => {
     signIn();

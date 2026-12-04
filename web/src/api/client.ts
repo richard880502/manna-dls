@@ -537,7 +537,8 @@ export const api = {
     put<CoreRevision>(`/units/${unitId}/core/revision/draft`, body),
   completeCoreRevision: (unitId: number, body: RevisionCompleteRequest) =>
     post<CoreRevision>(`/units/${unitId}/core/revision/complete`, body),
-  getCoreChanges: (unitId: number) => get<CoreChanges>(`/units/${unitId}/core/changes`),
+  getCoreChanges: (unitId: number, from?: string) =>
+    get<CoreChanges>(`/units/${unitId}/core/changes`, from ? { from } : undefined),
   coreAssist: (body: CoreAssistRequest) => post<AiResult<CoreAssistOutput>>("/core/assist", body),
   listLessons: (unitId: number) => get<Lesson[]>(`/units/${unitId}/lessons`),
   createLesson: (unitId: number, body: CreateLessonRequest) =>

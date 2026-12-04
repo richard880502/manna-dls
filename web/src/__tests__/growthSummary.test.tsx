@@ -41,7 +41,7 @@ describe("GrowthSummary", () => {
     expect(screen.getByText("「原來學生在名詞片語和子句之間會卡住」")).toBeInTheDocument();
     expect(screen.getByText("教之前")).toBeInTheDocument();
     expect(screen.getByText("下次再教・紫色是新增的")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "看其他改動 →" })).toHaveAttribute("href", "/units/4/core?changes=1");
+    expect(screen.getByRole("link", { name: "看其他改動 →" })).toHaveAttribute("href", "/units/4/core?changes=1&from=home");
   });
 
   it("marks only the added text", () => {

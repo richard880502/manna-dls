@@ -18,7 +18,7 @@ use crate::auth::AuthTeacher;
 use crate::checks;
 use crate::core_questions::{self, CoreQuestion, CORE_QUESTIONS, QUESTION_IDS};
 use crate::core_revision as revision;
-use crate::error::{ApiJson, ApiPath, AppError, AppResult};
+use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
 use crate::preferences::{self, preference_summary, snapshot as pref_snapshot, Hardest};
 use crate::prompts;
 use crate::teaching_context::{owned_unit, resolved_profile, track_label};
@@ -587,16 +587,33 @@ pub struct ChangesOut {
     pub cells: Vec<revision::Cell>,
 }
 
+#[derive(Debug, Default, Deserialize)]
+pub struct ChangesQuery {
+    /// `home`: opened from the home page's 「你多想到了這些」 card (logged as research data).
+    #[serde(default)]
+    pub from: Option<String>,
+}
+
 /// Every changed cell of the newest revision, for 「看其他改動」.
 pub async fn revision_changes(
     State(state): State<AppState>,
     teacher: AuthTeacher,
     ApiPath(unit_id): ApiPath<i64>,
+    ApiQuery(query): ApiQuery<ChangesQuery>,
 ) -> AppResult<Json<ChangesOut>> {
     owned_unit(&state.db, unit_id, teacher.id()).await?;
     let post = revision::latest_post(&state.db, unit_id)
         .await?
         .ok_or_else(|| AppError::not_found("這個單元還沒有修訂。"))?;
+    if query.from.as_deref() == Some("home") {
+        crate::audit::log_usage(
+            &state.db,
+            teacher.id(),
+            "home_growth_opened",
+            json!({ "unit_id": unit_id, "version_id": post.id }),
+        )
+        .await?;
+    }
     let cells = revision::cells(&state.db, post.id)
         .await?
         .into_iter()

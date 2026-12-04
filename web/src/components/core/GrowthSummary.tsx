@@ -5,16 +5,15 @@ import { BeforeAfter } from "./BeforeAfter";
 
 interface GrowthSummaryProps {
   growth: Growth;
-  /** Called when 看其他改動 is followed (the home page records it as research data). */
-  onOpenChanges?: () => void;
 }
 
 /**
  * Body of the home page's 「你多想到了這些」 card: the teacher's own sentence, where in a lesson
  * the idea came from (only when they ticked a bookmark), and the changed answer before / after.
+ * 看其他改動 opens the changes page with `from=home`, which is how `home_growth_opened` is logged.
  * It never shows a score, a percentage or the word 進步.
  */
-export function GrowthSummary({ growth, onOpenChanges }: GrowthSummaryProps) {
+export function GrowthSummary({ growth }: GrowthSummaryProps) {
   return (
     <div className="growth-summary">
       <p className="growth-label">你多想到了這些・{growth.unit_title}</p>
@@ -28,7 +27,8 @@ export function GrowthSummary({ growth, onOpenChanges }: GrowthSummaryProps) {
       )}
       <BeforeAfter before={growth.before} after={growth.after} />
       <p className="growth-more">
-        <Link to={`/units/${growth.unit_id}/core?changes=1`} onClick={onOpenChanges}>
+        {/* `from=home`: the changes page tells the server it was opened from here (home_growth_opened). */}
+        <Link to={`/units/${growth.unit_id}/core?changes=1&from=home`}>
           看其他改動 →
         </Link>
       </p>

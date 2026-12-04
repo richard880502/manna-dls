@@ -4064,14 +4064,15 @@ interface Home {
     next: { key: string; hint: string } | null;   // 第一個還沒做的步驟與一句提示
   };
   other_units_in_progress: number;      // 最近備課以外、開始動過還沒修訂的單元數
-  growth: object | null;                // 「你多想到了這些」；單元後修訂（revise）完成前一律是 null
+  growth: Growth | null;                // 「你多想到了這些」（型別見「教完後修訂單元想法」）；沒有完成的修訂，或最近一次什麼都沒改時是 null
   lookback: { unit_id: number; title: string; started_on: string } | null;   // 回顧
 }
 ```
 
 - `nav`：`prep_count` 是「備課」頁列出的東西數（備課對話、不屬於任何對話的有內容學習單、逐步設計或有七步內容的課例），`run_count` 是已結束的上課紀錄數，`reflections_pending` 是其中還沒補寫（`review_completed_at` 為 null）的數目。
-- `recent_unit`：最近動過的單元。「動過」取單元的 `last_activity_at`、與單元相連的備課對話（`prep_sessions.updated_at`）和初稿檢核（`draft_reviews.created_at`）中最新的一個；`other_units_in_progress` 用同一個時間判斷。五個步驟依資料判斷：`core`（單元想法的「前」版本**按下完成**〔`completed_at`〕，只存草稿不算）、`plan`（有課例、學習單、備課對話或初稿檢核）、`record`（有上課紀錄，`note` 是「N 個標記」）、`reflect`（補寫完成）、`revise`（單元後修訂；目前沒有來源，永遠未完成，`hint` 是「教完後 3–7 天」）。`next` 是第一個沒做的步驟。沒有單元時是 `null`。
-- `other_units_in_progress`：其他「建立後又動過」且還沒修訂的單元數；0 時前端不顯示「查看更多」。
+- `recent_unit`：最近動過的單元。「動過」取單元的 `last_activity_at`、與單元相連的備課對話（`prep_sessions.updated_at`）和初稿檢核（`draft_reviews.created_at`）中最新的一個；`other_units_in_progress` 用同一個時間判斷。五個步驟依資料判斷：`core`（單元想法的「前」版本**按下完成**〔`completed_at`〕，只存草稿不算）、`plan`（有課例、學習單、備課對話或初稿檢核）、`record`（有上課紀錄，`note` 是「N 個標記」）、`reflect`（補寫完成）、`revise`（單元後修訂：單元有完成的修訂就算做完，`at` 是最近一次完成的時間；`hint` 是「教完後 3–7 天」）。`next` 是第一個沒做的步驟。沒有單元時是 `null`。
+- `growth`：老師未刪除的單元中最近完成的一次修訂，取其中改動最多的一題（`core_revision::growth_for_teacher`）。前端放在「你多想到了這些」卡片；null 時卡片顯示「等待中」。「看其他改動 →」連到 `/units/:id/core?changes=1&from=home`，該頁讀 `GET /api/units/:id/core/changes?from=home` 時伺服器記 `usage_logs` 的 `home_growth_opened { unit_id, version_id }`（只有從首頁進來才記）。
+- `other_units_in_progress`：其他「建立後又動過」且修訂尚未完成的單元數（有完成修訂的單元不算）；0 時前端不顯示「查看更多」。
 - `lookback`：先找台灣日期今天、在往年建立的單元（「那年今天」）；沒有就取 28 天前以上、最接近 91 天前建立的單元；都沒有是 `null`。
 - `PUT /api/me/display-name`：去頭尾空白，1–20 字，不含控制字元；空字串或 `null` 清掉（回 `null`）；欄位缺少 → 400。超過 20 個字（以字元計）、含控制字元或 Unicode 格式字元（零寬、雙向控制）→ 400。記一筆 `usage_logs`（`event = display_name_changed`，`payload = {"set": true|false}`，**不記內容**）。
 - `GET /api/me` 的 `Teacher` 多 `display_name: string | null`。稱呼只給本人看：不出現在社群的卡片與貼文、研究匯出與 `research.*` 視圖（`research.teachers` 不含它）。

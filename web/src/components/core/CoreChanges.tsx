@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { api, errorMessage } from "../../api/client";
 import type { CoreChanges as Changes } from "../../api/types";
 import { useDocumentTitle } from "../../lib/useDocumentTitle";
@@ -12,17 +12,18 @@ export function CoreChanges({ unitId }: { unitId: number }) {
   useDocumentTitle("單元想法的改動");
   const [changes, setChanges] = useState<Changes | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const from = useSearchParams()[0].get("from") ?? undefined;
 
   useEffect(() => {
     let alive = true;
     api
-      .getCoreChanges(unitId)
+      .getCoreChanges(unitId, from === "home" ? from : undefined)
       .then((c) => alive && setChanges(c))
       .catch((err: unknown) => alive && setError(errorMessage(err)));
     return () => {
       alive = false;
     };
-  }, [unitId]);
+  }, [unitId, from]);
 
   if (error) return <ErrorText message={error} />;
   if (!changes) return <Loading />;

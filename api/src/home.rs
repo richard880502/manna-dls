@@ -3,13 +3,13 @@
 //! 「那年今天」 look back. Everything is derived from rows that exist; nothing is stored here.
 //! The display name (稱呼) lives here too: it is the teacher's alone and goes into no other payload.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
-use serde_json::Value;
 use sqlx::PgPool;
 
+use crate::core_revision::{self, Growth};
 use crate::error::{AppError, AppResult};
 use crate::unit_store::{Unit, UNIT_SELECT};
 
@@ -70,8 +70,9 @@ pub struct Home {
     pub recent_unit: Option<RecentUnit>,
     /// Other units with work in them whose 修訂單元想法 is not completed.
     pub other_units_in_progress: i64,
-    /// 「你多想到了這些」: filled by the CoRe revision work; null until a unit has a completed one.
-    pub growth: Option<Value>,
+    /// 「你多想到了這些」: the newest completed revision's most changed question; null when no
+    /// unit has a completed revision, or nothing changed in it.
+    pub growth: Option<Growth>,
     pub lookback: Option<Lookback>,
 }
 
@@ -109,10 +110,10 @@ pub async fn load(db: &PgPool, teacher_id: i64) -> AppResult<Home> {
     let (recent_unit, other_units_in_progress) = match units.first() {
         None => (None, 0),
         Some(unit) => {
-            let steps = steps_of(db, unit.id, revised.contains(&unit.id)).await?;
+            let steps = steps_of(db, unit.id, revised.get(&unit.id).copied()).await?;
             let others = units[1..]
                 .iter()
-                .filter(|u| u.last_activity_at > u.created_at && !revised.contains(&u.id))
+                .filter(|u| u.last_activity_at > u.created_at && !revised.contains_key(&u.id))
                 .count() as i64;
             (Some(recent_unit(unit, steps)), others)
         }
@@ -121,7 +122,7 @@ pub async fn load(db: &PgPool, teacher_id: i64) -> AppResult<Home> {
         nav,
         recent_unit,
         other_units_in_progress,
-        growth: None,
+        growth: core_revision::growth_for_teacher(db, teacher_id).await?,
         lookback: lookback(db, teacher_id).await?,
     })
 }
@@ -151,18 +152,17 @@ async fn nav(db: &PgPool, teacher_id: i64) -> AppResult<Nav> {
     .await?)
 }
 
-/// The units whose 修訂單元想法 (the post-teaching CoRe) is completed. None can be yet: the
-/// revision itself arrives with the CoRe revision work, which fills this in.
-async fn revised_units(_db: &PgPool, _teacher_id: i64) -> AppResult<HashSet<i64>> {
-    Ok(HashSet::new())
+/// The units whose 修訂單元想法 (the post-teaching CoRe) is completed, with the completion time.
+async fn revised_units(db: &PgPool, teacher_id: i64) -> AppResult<HashMap<i64, DateTime<Utc>>> {
+    Ok(core_revision::revised_units(db, teacher_id).await?)
 }
 
-/// The 修訂單元想法 step: done once the unit is among [`revised_units`] (it has no date yet).
-fn revise_step(done: bool) -> Step {
+/// The 修訂單元想法 step: done once the unit has a completed revision, dated by the newest one.
+fn revise_step(completed_at: Option<DateTime<Utc>>) -> Step {
     Step {
         key: "revise",
-        done,
-        at: None,
+        done: completed_at.is_some(),
+        at: completed_at,
         note: None,
     }
 }
@@ -176,7 +176,11 @@ struct Facts {
     reflect_at: Option<DateTime<Utc>>,
 }
 
-async fn steps_of(db: &PgPool, unit_id: i64, revised: bool) -> AppResult<Vec<Step>> {
+async fn steps_of(
+    db: &PgPool,
+    unit_id: i64,
+    revised: Option<DateTime<Utc>>,
+) -> AppResult<Vec<Step>> {
     let facts: Facts = sqlx::query_as(
         "SELECT
            (SELECT cv.completed_at FROM core_versions cv
