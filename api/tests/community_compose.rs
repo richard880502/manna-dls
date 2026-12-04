@@ -559,6 +559,107 @@ async fn composed_sheets_count_as_remixes_of_each_source() {
     assert_eq!((mine_count(a), mine_count(b)), (json!(2), json!(1)));
 }
 
+// ---------------------------------------------------------------- notices
+
+/// The `borrowed` notifications of one teacher: the notice an author gets when one of her
+/// worksheets is taken, the same one 拿來改 writes.
+async fn borrowed(app: &common::TestApp, t: &str) -> Vec<Value> {
+    let (s, v) = app.get("/api/notifications", Some(t)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    v["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "borrowed")
+        .cloned()
+        .collect()
+}
+
+#[tokio::test]
+async fn composing_notifies_each_colleague_whose_sheet_was_taken() {
+    let app = test_app!();
+    switch(&app, true).await;
+    let owner = app.teacher("T-NT-O", "general").await;
+    let me = app.teacher("T-NT-ME", "general").await;
+    let a = make(&app, &owner, "Notified A").await;
+    let b = make(&app, &owner, "Notified B").await;
+    share(&app, &owner, a, "code", true).await;
+    share(&app, &owner, b, "code", true).await;
+    composed(&app, &me, &[(a, &["r1b1"]), (b, &["r1b1"])]).await;
+
+    let notices = borrowed(&app, &owner).await;
+    assert_eq!(notices.len(), 2, "{notices:?}");
+    let mut payloads: Vec<Value> = notices.iter().map(|n| n["payload"].clone()).collect();
+    payloads.sort_by_key(|p| p["worksheet_id"].as_i64());
+    assert_eq!(
+        payloads,
+        vec![
+            json!({"worksheet_id": a, "title": "Notified A"}),
+            json!({"worksheet_id": b, "title": "Notified B"}),
+        ]
+    );
+    // Nothing about the composer: her teacher code is nowhere in the owner's notifications.
+    let (_, all) = app.get("/api/notifications", Some(&owner)).await;
+    assert!(!all.to_string().contains("T-NT-ME"), "{all}");
+    assert!(borrowed(&app, &me).await.is_empty());
+}
+
+#[tokio::test]
+async fn composing_from_my_own_sheet_does_not_notify_me() {
+    let app = test_app!();
+    switch(&app, true).await;
+    let owner = app.teacher("T-NO-O", "general").await;
+    let colleague = app.teacher("T-NO-C", "general").await;
+    let a = make(&app, &owner, "Mine A").await;
+    let c = make(&app, &colleague, "Theirs C").await;
+    share(&app, &owner, a, "code", true).await;
+    share(&app, &colleague, c, "code", true).await;
+    composed(&app, &owner, &[(a, &["r1b1"]), (c, &["r1b1"])]).await;
+    // Her own worksheet is not another teacher using it: no notice to herself.
+    assert!(borrowed(&app, &owner).await.is_empty());
+    let notices = borrowed(&app, &colleague).await;
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(
+        notices[0]["payload"],
+        json!({"worksheet_id": c, "title": "Theirs C"})
+    );
+}
+
+#[tokio::test]
+async fn a_remix_and_a_composition_are_two_borrowings() {
+    let app = test_app!();
+    switch(&app, true).await;
+    let owner = app.teacher("T-TWO-O", "general").await;
+    let me = app.teacher("T-TWO-ME", "general").await;
+    let a = make(&app, &owner, "Twice A").await;
+    share(&app, &owner, a, "code", true).await;
+    let (s, v) = app
+        .post(
+            &format!("/api/community/worksheets/{a}/remix"),
+            Some(&me),
+            json!({}),
+        )
+        .await;
+    assert!(s.is_success(), "{v}");
+    composed(&app, &me, &[(a, &["r1b1"])]).await;
+
+    // The remix and the composition are two borrowings of the same worksheet, and their
+    // dedupe keys never collide: the owner is noticed once for each of them.
+    let notices = borrowed(&app, &owner).await;
+    assert_eq!(notices.len(), 2, "{notices:?}");
+    for n in &notices {
+        assert_eq!(
+            n["payload"],
+            json!({"worksheet_id": a, "title": "Twice A"}),
+            "{notices:?}"
+        );
+    }
+
+    composed(&app, &me, &[(a, &["r1b1"])]).await;
+    // One notice per borrowing, so a second composition from the same sheet is noticed too.
+    assert_eq!(borrowed(&app, &owner).await.len(), 3);
+}
+
 #[tokio::test]
 async fn the_preview_lists_the_blocks_the_version_prints() {
     let app = test_app!();
@@ -1602,6 +1703,11 @@ async fn adapt_mode_takes_the_chosen_text_and_marks_every_block_pending() {
     .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     assert_eq!(v["adapting"], true);
+    assert_eq!(
+        borrowed(&app, &owner).await.len(),
+        1,
+        "adapt mode notifies too"
+    );
     let copy = v["worksheet_id"].as_i64().unwrap();
     let st = state(&app, &me, copy).await;
     // The chosen text, not the source's.

@@ -20,7 +20,9 @@ use serde_json::{json, Value};
 use sqlx::types::Json;
 use sqlx::{PgPool, Postgres, Transaction};
 
-use super::{owner_name, post_on_wall, require_enabled, visible, RemixSource, OWNER_CODE};
+use super::{
+    notify_borrowed, owner_name, post_on_wall, require_enabled, visible, RemixSource, OWNER_CODE,
+};
 use crate::application::worksheets::{chosen_material, library_material};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
@@ -959,6 +961,23 @@ pub async fn compose(
         .bind(position as i32)
         .bind(origin)
         .execute(&mut *tx)
+        .await?;
+    }
+    // The authors of the worksheets that were taken are told, as in a remix: one notice per
+    // source that is not the caller's own (the rule the borrow count uses), and nothing about
+    // her, the new worksheet or the blocks she picked.
+    for source in docs.iter().filter(|d| !d.own) {
+        let author: i64 = sqlx::query_scalar("SELECT teacher_id FROM worksheets WHERE id = $1")
+            .bind(source.id)
+            .fetch_one(&mut *tx)
+            .await?;
+        notify_borrowed(
+            &mut tx,
+            author,
+            source.id,
+            &source.title,
+            &format!("borrowed:{copy}:{}", source.id),
+        )
         .await?;
     }
     // Which block of which source each block of the new worksheet is (`b{k}` is the k-th pick).
