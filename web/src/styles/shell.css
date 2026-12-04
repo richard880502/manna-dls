@@ -87,7 +87,8 @@
 }
 
 /* The sidebar's wordmark: a small lupine and 「manna」 in 主紫. */
-.side-brand {
+.side-brand,
+.shell-brand {
   gap: var(--space-xs);
   color: var(--color-accent-text);
 }
@@ -404,11 +405,11 @@
 }
 
 .new-prep-item.is-green {
-  border-left-color: var(--color-lupine-green);
+  border-left-color: var(--color-card-green);
 }
 
 .new-prep-item.is-pink {
-  border-left-color: var(--color-lupine-pink);
+  border-left-color: var(--color-card-pink);
 }
 
 .new-prep-title {

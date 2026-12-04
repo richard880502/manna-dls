@@ -1,3 +1,4 @@
+import { Lupine } from "./Lupine";
 import type { Ref } from "react";
 import { Link } from "react-router";
 import { Icon } from "../Icon";
@@ -45,8 +46,8 @@ export function TopBar({
           <Icon name="menu" />
         </button>
         <Link className="brand shell-brand" to="/" aria-label="Manna 首頁">
-          <span className="star" aria-hidden="true" />
-          Manna
+          <Lupine className="side-lupine" />
+          <span className="wordmark">manna</span>
         </Link>
         {greeting && <Greeting className="top-greeting" />}
         <div className="top-slot" ref={slotRef} />

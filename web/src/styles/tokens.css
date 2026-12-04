@@ -49,6 +49,9 @@
   --color-lupine-blue: #6c7fd1; /* ink on it: 4.7:1 (white would be 3.8:1: no) */
   --color-lupine-green: #6fa341; /* ink on it: 5.9:1 */
   --color-lupine-pink: #e7a9c8; /* ink on it: 9.1:1 */
+  /* The softer tints of the third and fourth prep cards (sampled from the mock); dark ink on them (11:1 and 14:1). */
+  --color-card-green: #a8ce7b;
+  --color-card-pink: #f1c9da;
   --color-lupine-blue-wash: #e8ebf8;
   --color-lupine-green-wash: #e6f0d9;
   --color-lupine-pink-wash: #f9e9f1;

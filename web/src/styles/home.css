@@ -419,12 +419,12 @@
 }
 
 .prep-card.is-green {
-  background: var(--color-lupine-green);
+  background: var(--color-card-green);
   color: var(--color-ink);
 }
 
 .prep-card.is-pink {
-  background: var(--color-lupine-pink);
+  background: var(--color-card-pink);
   color: var(--color-ink);
 }
 
