@@ -335,7 +335,7 @@ async fn a_deleted_unit_hides_its_reminder() {
 }
 
 /// The items of one kind, newest first: a list may hold reminders of other kinds too.
-fn of_kind(list: &Value, kind: &str) -> Vec<&Value> {
+fn of_kind<'a>(list: &'a Value, kind: &str) -> Vec<&'a Value> {
     list["items"]
         .as_array()
         .unwrap()
@@ -484,10 +484,7 @@ async fn a_unit_taught_a_few_days_ago_reminds_for_its_revision() {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    assert_eq!(
-        of_kind(&list(&app, &t).await, "core_revision_due"),
-        Vec::new::<&Value>()
-    );
+    assert!(of_kind(&list(&app, &t).await, "core_revision_due").is_empty());
 }
 
 #[tokio::test]
@@ -496,10 +493,7 @@ async fn a_unit_taught_yesterday_is_not_reminded_yet() {
     let t = app.teacher("T-NOTE-REV-2", "general").await;
     let unit = pre_unit(&app, &t, "單元甲").await;
     ended_run_in(&app, &t, unit, 1).await;
-    assert_eq!(
-        of_kind(&list(&app, &t).await, "core_revision_due"),
-        Vec::new::<&Value>()
-    );
+    assert!(of_kind(&list(&app, &t).await, "core_revision_due").is_empty());
 }
 
 #[tokio::test]
