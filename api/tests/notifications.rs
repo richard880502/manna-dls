@@ -334,6 +334,161 @@ async fn a_deleted_unit_hides_its_reminder() {
     assert_eq!(after["unread"], 0);
 }
 
+/// The items of one kind, newest first: a list may hold reminders of other kinds too.
+fn of_kind(list: &Value, kind: &str) -> Vec<&Value> {
+    list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == kind)
+        .collect()
+}
+
+/// A unit whose pre-unit CoRe is written and completed (docs/API.md「單元想法」).
+async fn pre_unit(app: &common::TestApp, t: &str, title: &str) -> i64 {
+    let unit = app.create_unit(t, title).await;
+    let (s, v) = app
+        .put(
+            &format!("/api/units/{unit}/core/draft"),
+            Some(t),
+            json!({"focuses": [{"position": 1, "big_idea": "因果句",
+                "responses": {"Q1": {"answer": "舊", "status": "filled",
+                                     "content_source": "self"}}}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, v) = app
+        .post(&format!("/api/units/{unit}/core/complete"), Some(t), json!({}))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    unit
+}
+
+/// A finished run of a lesson of `unit`, backdated so that it ended `days` ago.
+async fn ended_run_in(app: &common::TestApp, t: &str, unit: i64, days: i32) -> i64 {
+    let lesson = app.create_lesson(t, unit, "第一課").await;
+    let (s, v) = app
+        .post(&format!("/api/lessons/{lesson}/runs"), Some(t), json!({}))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let run = v["id"].as_i64().unwrap();
+    let (s, v) = app
+        .post(&format!("/api/runs/{run}/end"), Some(t), json!({}))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    sqlx::query(
+        "UPDATE lesson_runs SET ended_at = now() - make_interval(days => $2) WHERE id = $1",
+    )
+    .bind(run)
+    .bind(days)
+    .execute(&app.db)
+    .await
+    .unwrap();
+    run
+}
+
+#[tokio::test]
+async fn a_sticker_notifies_the_author_once_and_never_names_the_giver() {
+    let app = test_app!();
+    let (owner, owner_id) = app.teacher_with_id("T-NOTE-STICKER", "general").await;
+    let (giver, giver_id) = app.teacher_with_id("T-NOTE-STICKER-GIVER", "general").await;
+    let ws = shared_worksheet(&app, &owner, "The Umbrella Stand").await;
+    let path = format!("/api/community/worksheets/{ws}/sticker");
+
+    let (s, v) = app
+        .put(&path, Some(&giver), json!({"sticker": "thank_you"}))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+
+    let mine = list(&app, &owner).await;
+    let items = of_kind(&mine, "sticker");
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["payload"]["worksheet_id"], ws);
+    assert_eq!(items[0]["payload"]["title"], "The Umbrella Stand");
+    let mut keys: Vec<&str> = items[0]["payload"]
+        .as_str()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort();
+    assert_eq!(keys, ["title", "worksheet_id"], "the giver is named");
+    let stored: String = sqlx::query_scalar(
+        "SELECT payload::text FROM notifications WHERE teacher_id = $1",
+    )
+    .bind(owner_id)
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    assert!(!stored.contains("T-NOTE-STICKER-GIVER"), "{stored}");
+    assert!(!stored.contains(&giver_id.to_string()), "{stored}");
+    // The giver gets nothing of her own.
+    assert_eq!(list(&app, &giver).await["items"], json!([]));
+
+    // Taken back and given again: still one notification for the author.
+    assert_eq!(app.delete(&path, Some(&giver)).await.0, StatusCode::OK);
+    assert_eq!(
+        app.put(&path, Some(&giver), json!({"sticker": "thank_you"}))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(of_kind(&list(&app, &owner).await, "sticker").len(), 1);
+
+    // Changed to another sticker: nothing new either.
+    assert_eq!(
+        app.put(&path, Some(&giver), json!({"sticker": "so_useful"}))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(of_kind(&list(&app, &owner).await, "sticker").len(), 1);
+}
+
+#[tokio::test]
+async fn a_unit_taught_a_few_days_ago_reminds_for_its_revision() {
+    let app = test_app!();
+    let t = app.teacher("T-NOTE-REV", "general").await;
+    let unit = pre_unit(&app, &t, "單元甲").await;
+    let run = ended_run_in(&app, &t, unit, 4).await;
+
+    let first = list(&app, &t).await;
+    let items = of_kind(&first, "core_revision_due");
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["payload"]["unit_id"], unit);
+    assert_eq!(items[0]["payload"]["unit_title"], "單元甲");
+    assert_eq!(items[0]["payload"]["run_id"], run);
+    assert!(items[0]["payload"]["ended_at"].is_string());
+
+    // Reading again does not add a second one.
+    app.post(READ, Some(&t), json!({})).await;
+    assert_eq!(of_kind(&list(&app, &t).await, "core_revision_due").len(), 1);
+
+    // A revision completed after the run takes the reminder away.
+    let (s, v) = app
+        .post(&format!("/api/units/{unit}/core/revision"), Some(&t), json!({}))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, v) = app
+        .post(
+            &format!("/api/units/{unit}/core/revision/complete"),
+            Some(&t),
+            json!({"skipped": true}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(of_kind(&list(&app, &t).await, "core_revision_due"), Vec::new::<&Value>());
+}
+
+#[tokio::test]
+async fn a_unit_taught_yesterday_is_not_reminded_yet() {
+    let app = test_app!();
+    let t = app.teacher("T-NOTE-REV-2", "general").await;
+    let unit = pre_unit(&app, &t, "單元甲").await;
+    ended_run_in(&app, &t, unit, 1).await;
+    assert_eq!(of_kind(&list(&app, &t).await, "core_revision_due"), Vec::new::<&Value>());
+}
+
 #[tokio::test]
 async fn due_reminders_belong_to_the_unit_owner_only() {
     let app = test_app!();

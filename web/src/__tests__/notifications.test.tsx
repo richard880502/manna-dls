@@ -55,6 +55,7 @@ it("opens a list with a plain line and relative time per kind, and marks the sho
   expect(list.getByText("2 小時前")).toBeInTheDocument();
   expect(list.getByText("2 天前")).toBeInTheDocument();
   expect(list.getByRole("link", { name: /課後反思/ })).toHaveAttribute("href", "/runs/9/review");
+  expect(list.getByRole("link", { name: /修訂單元想法/ })).toHaveAttribute("href", "/units/7/core?revise=1");
   expect(list.getByRole("link", { name: /借用了/ })).toHaveAttribute("href", "/worksheets/5");
   expect(mock.lastBody("POST", "/api/notifications/read")).toEqual({ up_to_id: 4 });
   // The badge is gone at once, the new lines stay marked while the list is open.

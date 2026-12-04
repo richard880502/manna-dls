@@ -29,7 +29,7 @@ export function notificationLine(item: NotificationItem): NotificationLine {
         to: p.run_id ? `/runs/${p.run_id}/review` : null,
       };
     case "core_revision_due":
-      return { text: `〈${p.unit_title ?? "單元"}〉教完一陣子了，來修訂單元想法吧`, to: p.unit_id ? `/units/${p.unit_id}/core` : null };
+      return { text: `〈${p.unit_title ?? "單元"}〉教完一陣子了，來修訂單元想法吧`, to: p.unit_id ? `/units/${p.unit_id}/core?revise=1` : null };
     default:
       // A newer server may send a kind this client does not know yet.
       return { text: "有一則新通知", to: null };

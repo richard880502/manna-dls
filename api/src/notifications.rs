@@ -15,6 +15,10 @@ use crate::error::AppResult;
 const REFLECTION_AFTER_DAYS: i32 = 1;
 /// Runs that ended longer ago than this are no longer reminded about.
 const REFLECTION_WITHIN_DAYS: i32 = 30;
+/// A reminder for a unit taught this long ago without a post-teaching revision.
+const REVISION_AFTER_DAYS: i32 = 3;
+/// Units taught longer ago than this are no longer reminded about.
+const REVISION_WITHIN_DAYS: i32 = 30;
 pub const MAX_LIMIT: i64 = 100;
 const DEFAULT_LIMIT: i64 = 30;
 
@@ -88,12 +92,20 @@ const VISIBLE: &str = "NOT (n.kind = 'reflection_due' AND EXISTS (
            AND (l.deleted_at IS NOT NULL OR u.deleted_at IS NOT NULL)))
      AND NOT (n.kind IN ('borrowed', 'sticker') AND EXISTS (
         SELECT 1 FROM worksheets w
-         WHERE w.id = (n.payload->>'worksheet_id')::bigint AND w.deleted_at IS NOT NULL))";
+         WHERE w.id = (n.payload->>'worksheet_id')::bigint AND w.deleted_at IS NOT NULL))
+     AND NOT (n.kind = 'core_revision_due' AND EXISTS (
+        SELECT 1 FROM units u
+         WHERE u.id = (n.payload->>'unit_id')::bigint AND u.deleted_at IS NOT NULL))
+     AND NOT (n.kind = 'core_revision_due' AND EXISTS (
+        SELECT 1 FROM core_versions cv
+         WHERE cv.unit_id = (n.payload->>'unit_id')::bigint AND cv.phase = 'post'
+           AND cv.completed_at > (n.payload->>'ended_at')::timestamptz))";
 
 /// Writes the reminders that have become due since the last read. Each source is one statement
 /// keyed by its dedupe key; a new kind of reminder adds one function here.
 async fn sync_due(db: &PgPool, teacher_id: i64) -> sqlx::Result<()> {
-    sync_reflection_due(db, teacher_id).await
+    sync_reflection_due(db, teacher_id).await?;
+    sync_core_revision_due(db, teacher_id).await
 }
 
 /// `reflection_due`: a run that ended a day ago and has no 課後補寫, once per run.
@@ -117,6 +129,43 @@ async fn sync_reflection_due(db: &PgPool, teacher_id: i64) -> sqlx::Result<()> {
     .bind(teacher_id)
     .bind(REFLECTION_AFTER_DAYS)
     .bind(REFLECTION_WITHIN_DAYS)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// `core_revision_due`: a unit with a completed pre-unit CoRe whose newest ended run finished a
+/// few days ago and has no revision completed since, once per (unit, run).
+async fn sync_core_revision_due(db: &PgPool, teacher_id: i64) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO notifications (teacher_id, kind, payload, dedupe_key, created_at)
+         SELECT u.teacher_id, 'core_revision_due',
+                jsonb_build_object('unit_id', u.id, 'unit_title', u.title,
+                                   'run_id', r.id, 'ended_at', r.ended_at::text),
+                'core_revision_due:' || u.id || ':' || r.id,
+                r.ended_at + make_interval(days => $2)
+           FROM lesson_runs r
+           JOIN lessons l ON l.id = r.lesson_id AND l.deleted_at IS NULL
+           JOIN units u ON u.id = l.unit_id AND u.deleted_at IS NULL
+          WHERE u.teacher_id = $1
+            AND r.ended_at IS NOT NULL
+            AND r.ended_at <= now() - make_interval(days => $2)
+            AND r.ended_at > now() - make_interval(days => $3)
+            AND r.ended_at = (SELECT MAX(r2.ended_at) FROM lesson_runs r2
+                               JOIN lessons l2 ON l2.id = r2.lesson_id
+                              WHERE l2.unit_id = u.id AND l2.deleted_at IS NULL
+                                AND r2.ended_at IS NOT NULL)
+            AND EXISTS (SELECT 1 FROM core_versions cv
+                         WHERE cv.unit_id = u.id AND cv.phase = 'pre'
+                           AND cv.completed_at IS NOT NULL)
+            AND NOT EXISTS (SELECT 1 FROM core_versions cv
+                             WHERE cv.unit_id = u.id AND cv.phase = 'post'
+                               AND cv.completed_at > r.ended_at)
+         ON CONFLICT (teacher_id, dedupe_key) DO NOTHING",
+    )
+    .bind(teacher_id)
+    .bind(REVISION_AFTER_DAYS)
+    .bind(REVISION_WITHIN_DAYS)
     .execute(db)
     .await?;
     Ok(())
