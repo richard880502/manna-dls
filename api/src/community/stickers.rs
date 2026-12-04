@@ -206,7 +206,7 @@ async fn state_of(db: &PgPool, viewer: i64, worksheet_id: i64) -> AppResult<Stic
         "SELECT (SELECT sticker FROM community_stickers
                   WHERE post_id = cp.id AND teacher_id = $1),
                 (SELECT COUNT(*) FROM community_stickers st
-                  WHERE st.post_id = cp.id AND {} AND {}),
+                  WHERE st.post_id = cp.id AND {} AND {})
            FROM community_posts cp JOIN worksheets w ON w.id = cp.worksheet_id
           WHERE cp.worksheet_id = $2",
         post_on_wall("cp"),
