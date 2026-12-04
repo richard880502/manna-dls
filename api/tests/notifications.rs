@@ -275,11 +275,12 @@ async fn up_to_id_clears_every_unread_one_past_the_list_limit() {
         .unwrap();
     }
     tx.commit().await.unwrap();
-    let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM notifications WHERE teacher_id = $1 ORDER BY id")
-        .bind(owner_id)
-        .fetch_all(&app.db)
-        .await
-        .unwrap();
+    let ids: Vec<i64> =
+        sqlx::query_scalar("SELECT id FROM notifications WHERE teacher_id = $1 ORDER BY id")
+            .bind(owner_id)
+            .fetch_all(&app.db)
+            .await
+            .unwrap();
     assert_eq!(ids.len(), 35);
     let up_to_id = *ids.iter().max().unwrap();
 
