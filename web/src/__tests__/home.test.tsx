@@ -116,7 +116,7 @@ describe("首頁: the activity strip", () => {
     mockApi({ ...baseRoutes(), "GET /api/home": homeData({ lookback: { unit_id: 4, title: "被動語態", started_on: "2025-12-03" } }) });
     renderApp("/");
     const strip = within(await screen.findByRole("region", { name: "最近動態" }));
-    expect(strip.getByRole("link", { name: /你開始了〈被動語態〉/ })).toHaveAttribute("href", "/units/4");
+    expect(await strip.findByRole("link", { name: /你開始了〈被動語態〉/ })).toHaveAttribute("href", "/units/4");
   });
 
   it("shows what colleagues did with her sheets, newest first and at most two, before 回顧", async () => {
@@ -135,7 +135,9 @@ describe("首頁: the activity strip", () => {
     });
     renderApp("/");
     const strip = within(await screen.findByRole("region", { name: "最近動態" }));
-    const links = await strip.findAllByRole("link");
+    // The two notification links and the 回顧 link come from two requests: wait for the last one.
+    await waitFor(() => expect(strip.getAllByRole("link")).toHaveLength(3));
+    const links = strip.getAllByRole("link");
     expect(links.map((l) => l.textContent)).toEqual([
       expect.stringContaining("有老師借用了〈雨傘〉"),
       expect.stringContaining("有老師借用了〈蘋果〉"),
