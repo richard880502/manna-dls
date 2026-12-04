@@ -60,7 +60,7 @@ describe("GrowthSummary", () => {
     view(growth({ link: { run_id: 31, event_id: 77, run_date: "2026-11-25T02:00:00Z" } }));
     expect(screen.getByText(/⚠️ 課堂紀錄 11\/25/)).toBeInTheDocument();
     expect(screen.getByText("這個想法來自你上課時的標記")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "回到當時課堂 →" })).toHaveAttribute("href", "/runs/31");
+    expect(screen.getByRole("link", { name: "回到當時課堂 →" })).toHaveAttribute("href", "/runs/31/review");
   });
 
   it("uses the question prompt as the title when no sentence was written, and never claims progress", () => {

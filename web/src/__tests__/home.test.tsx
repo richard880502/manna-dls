@@ -177,7 +177,7 @@ describe("首頁: the growth card with a completed revision", () => {
       "GET /api/home": homeData({ growth: { ...growth, link: { run_id: 31, event_id: 7, run_date: "2026-11-25T02:00:00Z" } } }),
     });
     renderApp("/");
-    expect(await screen.findByRole("link", { name: "回到當時課堂 →" })).toHaveAttribute("href", "/runs/31");
+    expect(await screen.findByRole("link", { name: "回到當時課堂 →" })).toHaveAttribute("href", "/runs/31/review");
   });
 
   it("sends 修訂單元想法 to the revision when it is the next step, and dates it when done", async () => {

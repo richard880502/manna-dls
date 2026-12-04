@@ -419,8 +419,8 @@ async fn active_links(
            JOIN record_events e ON e.id = l.record_event_id AND e.deleted_at IS NULL
                 AND e.polarity = 'stuck'
            JOIN lesson_runs r ON r.id = e.lesson_run_id
-           JOIN lessons l ON l.id = r.lesson_id AND l.deleted_at IS NULL
-           JOIN units u ON u.id = l.unit_id AND u.id = v.unit_id AND u.deleted_at IS NULL
+           JOIN lessons ls ON ls.id = r.lesson_id AND ls.deleted_at IS NULL
+           JOIN units u ON u.id = ls.unit_id AND u.id = v.unit_id AND u.deleted_at IS NULL
           WHERE l.core_version_id = $1 AND l.removed_at IS NULL
           ORDER BY l.created_at DESC, l.id DESC",
     )
@@ -628,7 +628,7 @@ pub async fn complete(
     } else {
         headline_of(headline)?
     };
-    let cells = cells(&mut *tx, version.id).await?;
+    let cells = cells(&mut tx, version.id).await?;
     for c in &cells {
         sqlx::query(
             "INSERT INTO core_revision_cells (core_version_id, core_focus_id, question_id, added_chars, removed_chars, before_text, after_text)
@@ -768,8 +768,8 @@ pub async fn active_link_keys(db: &PgPool, version_id: i64) -> sqlx::Result<Vec<
            JOIN record_events e ON e.id = l.record_event_id AND e.deleted_at IS NULL
                 AND e.polarity = 'stuck'
            JOIN lesson_runs r ON r.id = e.lesson_run_id
-           JOIN lessons l ON l.id = r.lesson_id AND l.deleted_at IS NULL
-           JOIN units u ON u.id = l.unit_id AND u.id = v.unit_id AND u.deleted_at IS NULL
+           JOIN lessons ls ON ls.id = r.lesson_id AND ls.deleted_at IS NULL
+           JOIN units u ON u.id = ls.unit_id AND u.id = v.unit_id AND u.deleted_at IS NULL
           WHERE l.core_version_id = $1 AND l.removed_at IS NULL
           ORDER BY l.id",
     )
