@@ -18,6 +18,7 @@ pub mod lessons;
 pub mod library;
 pub mod library_admin;
 pub mod materials;
+mod me_tags;
 mod notifications;
 pub mod objectives;
 pub mod preferences;
@@ -219,6 +220,8 @@ pub fn api_router() -> Router<AppState> {
             "/me/preferences",
             get(preferences::get_mine).put(preferences::put_mine),
         )
+        .route("/me/tags", get(me_tags::get_tags).put(me_tags::put_tags))
+        .route("/search", get(me_tags::search))
         .route("/units", get(units::list).post(units::create))
         .route(
             "/units/class-profile-default",
