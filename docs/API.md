@@ -4611,15 +4611,15 @@ interface LessonDeletePreview { worksheets: number; runs: number; }
 ### 關於我標籤
 
 - `GET /api/me/tags` → `{ tags: [{ id, label }] }`（依顯示順序；只含沒移除的）。
-- `PUT /api/me/tags { tags: string[] }`：整組取代。每個標籤去掉前後空白，空的與重複的（不分大小寫）丟掉，順序照送來的；每個最多 12 字，整組最多 4 個，超過 → 400（這個專案的驗證錯誤一律 400），訊息為中文（「標籤最多 12 個字。」、「「關於我」最多 4 個標籤，請先移除一個。」）。回傳新的 `{ tags }`。
+- `PUT /api/me/tags { tags: string[] }`：整組取代。每個標籤去掉前後空白，空的與重複的（不分大小寫）丟掉，順序照送來的；每個最多 12 字，整組最多 4 個，超過 → 400（這個專案的驗證錯誤一律 400），訊息為中文（「標籤最多 12 個字。」、「「關於我」最多 4 個標籤，請先移除一個。」）。去重之前送來的超過 32 個也 → 400（「一次最多 32 個標籤。」）；標籤含控制字元或看不見的格式字元（例如零寬字元）→ 400（「標籤不能含控制字元或看不見的字元。」）。回傳新的 `{ tags }`。
 - 資料表 `teacher_tags(id, teacher_id, label, position, created_at, removed_at)`：移除是軟移除（`removed_at`），同一個老師同一個標籤只能有一筆沒移除的（partial unique）；「最多 4 個」由 handler 在鎖住該老師的 `teachers` 列後檢查，同時兩個請求不會超過。
 - 研究紀錄：`usage_logs` 事件 `teacher_tags_changed` `{ count, added, removed }`，只記數量，**不記標籤文字**；整組沒變就不記。標籤的變動歷程留在 `teacher_tags`（含 `removed_at`）。
 
 ### `GET /api/search?q=&limit=`
 
-- 搜老師自己的：單元（`units.title`）、學習單（`worksheets.title`）、備課（`prep_sessions.title`、`topic`）、我的教材（`materials`，`scope = personal`、`purpose = material`；標題、類別、標籤、來源說明、全文，全文命中時附 `snippet`）、我的範本（`worksheet_templates.title`，`scope = personal`）。已刪除的與別人的不會出現；平台教材不在這裡（用教材頁搜）。
+- 搜老師自己的：單元（`units.title`）、學習單（`worksheets.title`）、備課（`prep_sessions.title`、`topic`）、我的教材（`materials`，`scope = personal`、`purpose = material`；標題、類別、標籤、來源說明、全文，全文命中時附 `snippet`）、我的範本（`worksheet_templates.title`，`scope = personal`）。已刪除的與別人的不會出現；平台教材不在這裡（用教材頁搜）。角色沒有教材權限（`UseMaterials`，教材相關路由都要這個權限）時，教材和範本都不搜。
 - `q` 的拆詞與比對、欄位權重同所有搜尋框（`api/src/search.rs`、`docs/SEARCH.md`）；空白的 `q` → `{ items: [] }`。`limit` 預設 12，最多 30。
-- 回應 `{ items: [{ kind, id, title, snippet?, url, updated_at }] }`，`kind` ∈ `unit | worksheet | prep_session | material | template`。排序：分數高的先，同分新的先（單元用建立時間，其他用 `updated_at`）。`url` 是前端頁面路徑：`/units/:id`、`/worksheets/:id`、`/prep/:id`、`/templates/:id`；教材是 `/materials?open=:id`（我的教材頁會直接開啟那份教材的檢視）。
+- 回應 `{ items: [{ kind, id, title, snippet?, url, updated_at }] }`，`kind` ∈ `unit | worksheet | prep_session | material | template`。排序：分數高的先，同分新的先（單元用建立時間，其他用 `updated_at`）。`url` 是前端頁面路徑：`/units/:id`、`/worksheets/:id`、`/prep/:id`、`/templates/:id`；教材是 `/materials?open=:id`（我的教材頁會直接開啟那份教材的檢視，已經在教材頁上也一樣；讀到後只把 `open` 從網址拿掉，重新整理不會再開，同一份也能再從搜尋開一次）。
 - 實作在 `api/src/global_search.rs`（路由 `routes/me_tags.rs` 只做 HTTP）；標籤在 `api/src/teacher_tags.rs`。
 
 ### 前端
