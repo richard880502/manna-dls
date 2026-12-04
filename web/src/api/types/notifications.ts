@@ -4,11 +4,11 @@ export type NotificationKind = "borrowed" | "sticker" | "reflection_due" | "core
 export interface NotificationPayload {
   worksheet_id?: number;
   title?: string;
-  sticker?: string;
   run_id?: number;
   unit_id?: number;
   unit_title?: string;
   lesson_title?: string;
+  ended_at?: string;
 }
 
 export interface NotificationItem {

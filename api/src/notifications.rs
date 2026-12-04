@@ -80,7 +80,8 @@ pub struct Listing {
 }
 
 /// A reminder whose thing has since been done is not shown any more (and not counted), and a notice
-/// about something the teacher has deleted is not shown either.
+/// about something the teacher has deleted is not shown either. A `core_revision_due` is hidden too
+/// once a newer one for the same unit exists, so a unit taught again keeps one line.
 const VISIBLE: &str = "NOT (n.kind = 'reflection_due' AND EXISTS (
         SELECT 1 FROM lesson_runs r
          WHERE r.id = (n.payload->>'run_id')::bigint AND r.review_completed_at IS NOT NULL))
@@ -99,7 +100,11 @@ const VISIBLE: &str = "NOT (n.kind = 'reflection_due' AND EXISTS (
      AND NOT (n.kind = 'core_revision_due' AND EXISTS (
         SELECT 1 FROM core_versions cv
          WHERE cv.unit_id = (n.payload->>'unit_id')::bigint AND cv.phase = 'post'
-           AND cv.completed_at > (n.payload->>'ended_at')::timestamptz))";
+           AND cv.completed_at > (n.payload->>'ended_at')::timestamptz))
+     AND NOT (n.kind = 'core_revision_due' AND EXISTS (
+        SELECT 1 FROM notifications n2
+         WHERE n2.teacher_id = n.teacher_id AND n2.kind = 'core_revision_due'
+           AND n2.payload->>'unit_id' = n.payload->>'unit_id' AND n2.id > n.id))";
 
 /// Writes the reminders that have become due since the last read. Each source is one statement
 /// keyed by its dedupe key; a new kind of reminder adds one function here.
@@ -111,12 +116,11 @@ async fn sync_due(db: &PgPool, teacher_id: i64) -> sqlx::Result<()> {
 /// `reflection_due`: a run that ended a day ago and has no 課後補寫, once per run.
 async fn sync_reflection_due(db: &PgPool, teacher_id: i64) -> sqlx::Result<()> {
     sqlx::query(
-        "INSERT INTO notifications (teacher_id, kind, payload, dedupe_key, created_at)
+        "INSERT INTO notifications (teacher_id, kind, payload, dedupe_key)
          SELECT u.teacher_id, 'reflection_due',
                 jsonb_build_object('run_id', r.id, 'unit_id', u.id, 'unit_title', u.title,
                                    'lesson_title', l.title),
-                'reflection_due:' || r.id,
-                r.ended_at + make_interval(days => $2)
+                'reflection_due:' || r.id
            FROM lesson_runs r
            JOIN lessons l ON l.id = r.lesson_id AND l.deleted_at IS NULL
            JOIN units u ON u.id = l.unit_id AND u.deleted_at IS NULL
@@ -138,12 +142,11 @@ async fn sync_reflection_due(db: &PgPool, teacher_id: i64) -> sqlx::Result<()> {
 /// few days ago and has no revision completed since, once per (unit, run).
 async fn sync_core_revision_due(db: &PgPool, teacher_id: i64) -> sqlx::Result<()> {
     sqlx::query(
-        "INSERT INTO notifications (teacher_id, kind, payload, dedupe_key, created_at)
+        "INSERT INTO notifications (teacher_id, kind, payload, dedupe_key)
          SELECT u.teacher_id, 'core_revision_due',
                 jsonb_build_object('unit_id', u.id, 'unit_title', u.title,
-                                   'run_id', r.id, 'ended_at', r.ended_at::text),
-                'core_revision_due:' || u.id || ':' || r.id,
-                r.ended_at + make_interval(days => $2)
+                                   'run_id', r.id, 'ended_at', to_jsonb(r.ended_at)),
+                'core_revision_due:' || u.id || ':' || r.id
            FROM lesson_runs r
            JOIN lessons l ON l.id = r.lesson_id AND l.deleted_at IS NULL
            JOIN units u ON u.id = l.unit_id AND u.deleted_at IS NULL

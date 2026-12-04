@@ -395,7 +395,7 @@ async fn ended_run_in(app: &common::TestApp, t: &str, unit: i64, days: i32) -> i
 async fn a_sticker_notifies_the_author_once_and_never_names_the_giver() {
     let app = test_app!();
     let (owner, owner_id) = app.teacher_with_id("T-NOTE-STICKER", "general").await;
-    let (giver, giver_id) = app.teacher_with_id("T-NOTE-STICKER-GIVER", "general").await;
+    let (giver, _giver_id) = app.teacher_with_id("T-NOTE-STICKER-GIVER", "general").await;
     let ws = shared_worksheet(&app, &owner, "The Umbrella Stand").await;
     let path = format!("/api/community/worksheets/{ws}/sticker");
 
@@ -417,14 +417,14 @@ async fn a_sticker_notifies_the_author_once_and_never_names_the_giver() {
         .collect();
     keys.sort();
     assert_eq!(keys, ["title", "worksheet_id"], "the giver is named");
-    let stored: String =
-        sqlx::query_scalar("SELECT payload::text FROM notifications WHERE teacher_id = $1")
+    let payload: Value =
+        sqlx::query_scalar("SELECT payload FROM notifications WHERE teacher_id = $1")
             .bind(owner_id)
             .fetch_one(&app.db)
             .await
             .unwrap();
-    assert!(!stored.contains("T-NOTE-STICKER-GIVER"), "{stored}");
-    assert!(!stored.contains(&giver_id.to_string()), "{stored}");
+    assert!(!payload.to_string().contains("T-NOTE-STICKER-GIVER"));
+    assert_eq!(payload, json!({"title": "The Umbrella Stand", "worksheet_id": ws}));
     // The giver gets nothing of her own.
     assert_eq!(list(&app, &giver).await["items"], json!([]));
 
@@ -494,6 +494,55 @@ async fn a_unit_taught_yesterday_is_not_reminded_yet() {
     let unit = pre_unit(&app, &t, "單元甲").await;
     ended_run_in(&app, &t, unit, 1).await;
     assert!(of_kind(&list(&app, &t).await, "core_revision_due").is_empty());
+}
+
+#[tokio::test]
+async fn a_unit_taught_again_keeps_one_revision_reminder() {
+    let app = test_app!();
+    let t = app.teacher("T-NOTE-REV-AGAIN", "general").await;
+    let unit = pre_unit(&app, &t, "單元甲").await;
+    ended_run_in(&app, &t, unit, 10).await;
+    assert_eq!(of_kind(&list(&app, &t).await, "core_revision_due").len(), 1);
+
+    let second = ended_run_in(&app, &t, unit, 5).await;
+    let after = list(&app, &t).await;
+    let items = of_kind(&after, "core_revision_due");
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["payload"]["run_id"], second);
+    // The older reminder is hidden and not counted: the unread ones are the two 課後補寫 reminders
+    // and this newest revision reminder.
+    assert_eq!(after["unread"], 3);
+}
+
+#[tokio::test]
+async fn a_unit_taught_too_long_ago_is_not_reminded() {
+    let app = test_app!();
+    let t = app.teacher("T-NOTE-REV-3", "general").await;
+    let unit = pre_unit(&app, &t, "單元甲").await;
+    ended_run_in(&app, &t, unit, 40).await;
+    assert!(of_kind(&list(&app, &t).await, "core_revision_due").is_empty());
+}
+
+#[tokio::test]
+async fn a_deleted_unit_hides_its_revision_reminder() {
+    let app = test_app!();
+    let t = app.teacher("T-NOTE-DELETED-REV", "general").await;
+    let unit = pre_unit(&app, &t, "單元甲").await;
+    ended_run_in(&app, &t, unit, 4).await;
+
+    let first = list(&app, &t).await;
+    assert_eq!(of_kind(&first, "core_revision_due").len(), 1);
+
+    sqlx::query("UPDATE units SET deleted_at = now() WHERE id = $1")
+        .bind(unit)
+        .execute(&app.db)
+        .await
+        .unwrap();
+
+    let after = list(&app, &t).await;
+    assert!(of_kind(&after, "core_revision_due").is_empty());
+    assert_eq!(after["items"], json!([]));
+    assert_eq!(after["unread"], 0);
 }
 
 #[tokio::test]
