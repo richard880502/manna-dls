@@ -329,6 +329,7 @@ export function homeData(overrides: Partial<Home> = {}): Home {
 export function baseRoutes(cfg: Partial<AppConfig> = {}, prefs: Preferences | null = preferences()): Record<string, RouteValue> {
   return {
     "GET /api/config": config(cfg),
+    "GET /api/notifications": { items: [], unread: 0 },
     "GET /api/home": homeData(),
     "GET /api/me": teacher,
     "GET /api/me/preferences": prefs,

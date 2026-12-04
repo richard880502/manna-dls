@@ -54,7 +54,7 @@ export function NotificationBell() {
       <button
         type="button"
         ref={triggerRef}
-        className="bell-button"
+        className="top-tool bell-button"
         aria-label={label}
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}

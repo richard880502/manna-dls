@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import type { NotificationItem } from "../api/types";
-import { ActivityItem } from "../components/shell/ActivityItem";
 import { NotificationBell } from "../components/shell/NotificationBell";
 import { relativeTime } from "../lib/time";
 import { mockApi } from "../test/mockApi";
@@ -68,9 +67,4 @@ it("words relative times", () => {
   expect(relativeTime(ago(5 * 60_000), now)).toBe("5 分鐘前");
   expect(relativeTime(ago(3 * 3600_000), now)).toBe("3 小時前");
   expect(relativeTime(ago(3 * 86400_000), now)).toBe("3 天前");
-});
-
-it("renders an activity item for a borrow without naming anyone", () => {
-  render(<MemoryRouter><ActivityItem item={items[3]!} /></MemoryRouter>);
-  expect(screen.getByRole("link", { name: /有老師借用了〈雨傘〉/ })).toHaveAttribute("href", "/worksheets/5");
 });

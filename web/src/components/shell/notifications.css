@@ -1,14 +1,8 @@
-/* ================= 通知鈴鐺 and 最近動態 lines ================= */
+/* ================= 通知鈴鐺 ================= */
 .bell-button {
   position: relative;
-  display: inline-grid;
-  place-items: center;
-  width: var(--control-h);
-  height: var(--control-h);
   border: 0;
-  border-radius: var(--radius-pill);
   background: none;
-  color: var(--color-ink-2);
   cursor: pointer;
 }
 
@@ -65,39 +59,7 @@
   text-decoration: none;
 }
 
-.bell-time,
-.activity-time {
+.bell-time {
   color: var(--color-muted);
   font-size: var(--text-xs);
-}
-
-.activity-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  color: var(--color-ink);
-  font-size: var(--text-sm-plus);
-  text-decoration: none;
-}
-
-.activity-mark {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 2.25rem;
-  height: 2.25rem;
-  border-radius: var(--radius-pill);
-  background: var(--color-accent-wash);
-  color: var(--color-accent-text);
-  font-weight: var(--weight-strong);
-}
-
-.activity-mark-sticker {
-  background: var(--color-manna-wash-2);
-  color: var(--color-star);
-}
-
-.activity-text {
-  flex: 1;
-  min-width: 0;
 }

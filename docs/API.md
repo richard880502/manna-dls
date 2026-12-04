@@ -4407,7 +4407,7 @@ interface WsTemplateDetail { /* …既有欄位… */
 | `core_revision_due` | 單元後 CoRe 修訂提醒（與修訂功能一起接上，走同一個讀取時補寫的流程） | `unit_id`、`unit_title` |
 
 程式在 `api/src/notifications.rs`（`notify(tx, teacher_id, kind, payload, dedupe_key)` 在事件自己的交易內寫入）；
-前端 `NotificationBell`、`ActivityItem`、`useNotifications`。
+前端 `NotificationBell`（上方工具列）、`useNotifications`（鈴鐺和首頁最近動態共用一份資料）、`useActivityItems`（借用與貼紙，最多 2 則）。
 
 ## 有名字的版本
 

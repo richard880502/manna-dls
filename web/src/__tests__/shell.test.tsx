@@ -334,6 +334,22 @@ describe("app shell: the sidebar", () => {
     expect(screen.getByRole("link", { name: "設定" })).toHaveAttribute("href", "/preferences");
   });
 
+  it("puts the notification bell in the top bar, before the gear, with the unread count", async () => {
+    signIn();
+    mockApi({
+      ...baseRoutes(),
+      "GET /api/notifications": {
+        items: [{ id: 1, kind: "borrowed", payload: { worksheet_id: 5, title: "雨傘" }, created_at: new Date().toISOString(), read_at: null }],
+        unread: 1,
+      },
+    });
+    renderApp("/");
+    const bell = await screen.findByRole("button", { name: "通知，1 則未讀" });
+    const gear = screen.getByRole("link", { name: "設定" });
+    expect(bell.compareDocumentPosition(gear)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(bell.closest(".top-tools")).toBe(gear.closest(".top-tools"));
+  });
+
   describe("the automatic fold on the prep page (laptop width)", () => {
     afterEach(() => vi.unstubAllGlobals());
     const stubWidth = (compact: boolean) =>
