@@ -24,6 +24,7 @@ import "./components/adminLibrary/adminLibrary.css";
 import "./styles/community.css";
 import "./styles/draftReview.css";
 import "./styles/coreRevision.css";
+import "./components/shell/searchAboutMe.css";
 import "./components/knowledge/knowledge.css";
 import "./components/mywork/mywork.css";
 

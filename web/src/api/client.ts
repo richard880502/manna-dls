@@ -10,6 +10,8 @@ import type {
   MemorySuggestionsQuery,
   Home,
   NotificationList,
+  SearchItem,
+  TeacherTag,
   DraftBlockEdit,
   DraftConversion, DraftDecision,
   DraftReview,
@@ -389,6 +391,9 @@ export const api = {
       "/notifications/read",
       opts.ids ? { ids: opts.ids } : opts.upToId !== undefined ? { up_to_id: opts.upToId } : {},
     ),
+  myTags: () => get<{ tags: TeacherTag[] }>("/me/tags"),
+  saveMyTags: (tags: string[]) => put<{ tags: TeacherTag[] }>("/me/tags", { tags }),
+  search: (q: string, limit?: number) => get<{ items: SearchItem[] }>("/search", { q, limit }),
   recordWorksheetActivity: (token: string, start: number, end: number) =>
     request<null>("POST", "/home-stats/worksheet-activity", {
       token,

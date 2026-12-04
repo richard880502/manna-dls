@@ -402,3 +402,32 @@ describe("app shell: the sidebar", () => {
     });
   });
 });
+
+describe("search and 關於我 in the sidebar (#259)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("shows the search entry at the top and 關於我 with its tags in the sidebar", async () => {
+    mockApi({ ...baseRoutes(), "GET /api/me/tags": { tags: [{ id: 1, label: "高二英文" }] } });
+    signIn();
+    renderApp("/");
+    const sidebar = await screen.findByRole("navigation", { name: "主要導覽" });
+    expect(screen.getByRole("button", { name: /搜尋/ })).toBeInTheDocument();
+    expect(await within(sidebar).findByText("# 高二英文")).toBeInTheDocument();
+    expect(within(sidebar).getByRole("button", { name: "新增標籤" })).toBeInTheDocument();
+  });
+
+  it("⌘K opens the search from any page", async () => {
+    const user = userEvent.setup();
+    mockApi({ ...baseRoutes(), "GET /api/search": { items: [] } });
+    signIn();
+    renderApp("/prep");
+    await screen.findByRole("navigation", { name: "主要導覽" });
+    // The shortcut is ⌘K on Apple devices; jsdom is not one.
+    vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    await user.keyboard("{Meta>}k{/Meta}");
+    expect(await screen.findByRole("dialog", { name: "搜尋" })).toBeInTheDocument();
+  });
+});

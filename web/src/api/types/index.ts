@@ -1,4 +1,5 @@
 // Keep API wire types in sync with docs/API.md and the Rust API.
+export * from "./aboutMe";
 export * from "./admin";
 export * from "./ai";
 export * from "./auth";

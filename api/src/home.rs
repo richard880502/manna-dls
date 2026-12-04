@@ -311,8 +311,8 @@ async fn lookback(db: &PgPool, teacher_id: i64) -> AppResult<Option<Lookback>> {
 }
 
 /// Unicode format characters (category Cf): zero-width and bidirectional controls, which make a
-/// name look different from what it is.
-fn is_format_char(c: char) -> bool {
+/// name look different from what it is. Shared with the 關於我 labels ([`crate::teacher_tags`]).
+pub(crate) fn is_format_char(c: char) -> bool {
     matches!(c,
         '\u{00AD}' | '\u{0600}'..='\u{0605}' | '\u{061C}' | '\u{06DD}' | '\u{070F}' | '\u{180E}'
         | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}'

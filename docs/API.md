@@ -4603,3 +4603,27 @@ interface LessonDeletePreview { worksheets: number; runs: number; }
 - 研究視圖 `research.core_revisions`：每個「已完成修訂 × 學習重點 × 題號」一列，含完成時存下的教學前答案與修訂後答案（`pre_answer`／`post_answer`，取自 `core_revision_cells`）、`added_chars`、`removed_chars`、`headline`、`headline_skipped`、`linked_event_ids`（目前勾選）、`link_history`（勾選與取消的時間）、開始與完成時間。研究 API 目前只有逐項端點（`routes/research`），沒有「視圖清單」可加，視圖本身供研究帳號直接讀取。
 - `usage_logs` 新事件：`core_revision_started`、`core_revision_completed { unit_id, version_id, headline_written, changed_questions, linked_events }`、`core_revision_link_set`、`core_revision_link_removed`。
 - 前端：單元想法頁（`CorePage`）在單元前版本完成後出現「教完了，修訂單元想法」入口（`?revise=1` 修訂、`?changes=1` 看改動；修訂畫面有未存的改動時離開會先問，改過的 AI 範例答案記為 `modified_ai_example`）；`components/core/GrowthSummary.tsx` 是首頁成長卡的內容（只用 `Growth` 型別，不含「進步」、分數、百分比）；淡紫色新增字用 `color-mix` 從既有 `--color-bloom-1` 調出，沒有新增顏色常數。
+
+## 關於我標籤與全站搜尋（Migration `0084_teacher_tags.sql`）
+
+老師首頁改版（#259）左欄的「關於我」與「搜尋 ⌘K」。標籤只有本人看得到，不會出現在社群、通知或別的老師的畫面。
+
+### 關於我標籤
+
+- `GET /api/me/tags` → `{ tags: [{ id, label }] }`（依顯示順序；只含沒移除的）。
+- `PUT /api/me/tags { tags: string[] }`：整組取代。每個標籤去掉前後空白，空的與重複的（不分大小寫）丟掉，順序照送來的；每個最多 12 字，整組最多 4 個，超過 → 400（這個專案的驗證錯誤一律 400），訊息為中文（「標籤最多 12 個字。」、「「關於我」最多 4 個標籤，請先移除一個。」）。去重之前送來的超過 32 個也 → 400（「一次最多 32 個標籤。」）；標籤含控制字元或看不見的格式字元（例如零寬字元）→ 400（「標籤不能含控制字元或看不見的字元。」）。回傳新的 `{ tags }`。
+- 資料表 `teacher_tags(id, teacher_id, label, position, created_at, removed_at)`：移除是軟移除（`removed_at`），同一個老師同一個標籤只能有一筆沒移除的（partial unique）；「最多 4 個」由 handler 在鎖住該老師的 `teachers` 列後檢查，同時兩個請求不會超過。
+- 研究紀錄：`usage_logs` 事件 `teacher_tags_changed` `{ count, added, removed }`，只記數量，**不記標籤文字**；整組沒變就不記。標籤的變動歷程留在 `teacher_tags`（含 `removed_at`）。
+
+### `GET /api/search?q=&limit=`
+
+- 搜老師自己的：單元（`units.title`）、學習單（`worksheets.title`）、備課（`prep_sessions.title`、`topic`）、我的教材（`materials`，`scope = personal`、`purpose = material`；標題、類別、標籤、來源說明、全文，全文命中時附 `snippet`）、我的範本（`worksheet_templates.title`，`scope = personal`）。已刪除的與別人的不會出現；平台教材不在這裡（用教材頁搜）。角色沒有教材權限（`UseMaterials`，教材相關路由都要這個權限）時，教材和範本都不搜。
+- `q` 的拆詞與比對、欄位權重同所有搜尋框（`api/src/search.rs`、`docs/SEARCH.md`）；空白的 `q` → `{ items: [] }`。`limit` 預設 12，最多 30。
+- 回應 `{ items: [{ kind, id, title, snippet?, url, updated_at }] }`，`kind` ∈ `unit | worksheet | prep_session | material | template`。排序：分數高的先，同分新的先（單元用建立時間，其他用 `updated_at`）。`url` 是前端頁面路徑：`/units/:id`、`/worksheets/:id`、`/prep/:id`、`/templates/:id`；教材是 `/materials?open=:id`（我的教材頁會直接開啟那份教材的檢視，已經在教材頁上也一樣；讀到後只把 `open` 從網址拿掉，重新整理不會再開，同一份也能再從搜尋開一次）。
+- 實作在 `api/src/global_search.rs`（路由 `routes/me_tags.rs` 只做 HTTP）；標籤在 `api/src/teacher_tags.rs`。
+
+### 前端
+
+- `web/src/components/shell/SearchPalette.tsx`：左欄的搜尋入口（「搜尋」＋「⌘K」，非 Apple 平台寫「Ctrl K」；`compact` 只顯示圖示）與全域快捷鍵（⌘K／Ctrl+K，在輸入框裡也有效）。開出命令面板對話框：輸入後稍停（250 ms）才送出，結果依 單元／學習單／備課／教材／範本 分組，↑↓ 移動、Enter 開啟、Esc 關閉，另有「輸入關鍵字」、「搜尋中」、「找不到」與錯誤狀態。
+- `web/src/components/shell/AboutMe.tsx`：可收合的「關於我」，＋ 在行內新增（Enter 送出、Esc 取消），標籤顯示為「# 標籤」小膠囊，每個有 × 可移除；滿 4 個時 ＋ 停用並寫「最多 4 個，先移除一個再新增。」收合狀態記在這台裝置。
+- 樣式 `web/src/components/shell/searchAboutMe.css`，只用語意色票（accent、wash、ink、rule）。

@@ -333,6 +333,7 @@ export function baseRoutes(cfg: Partial<AppConfig> = {}, prefs: Preferences | nu
     "GET /api/home": homeData(),
     "GET /api/me": teacher,
     "GET /api/me/preferences": prefs,
+    "GET /api/me/tags": { tags: [] },
     "GET /api/me/memories": { memories: [], enabled: false, graph_enabled: false, index: null },
     "GET /api/admin/memory-settings": { enabled: false, graph_enabled: false },
     "GET /api/admin/community-settings": { enabled: false, resources_enabled: true },
