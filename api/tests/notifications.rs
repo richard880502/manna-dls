@@ -424,7 +424,10 @@ async fn a_sticker_notifies_the_author_once_and_never_names_the_giver() {
             .await
             .unwrap();
     assert!(!payload.to_string().contains("T-NOTE-STICKER-GIVER"));
-    assert_eq!(payload, json!({"title": "The Umbrella Stand", "worksheet_id": ws}));
+    assert_eq!(
+        payload,
+        json!({"title": "The Umbrella Stand", "worksheet_id": ws})
+    );
     // The giver gets nothing of her own.
     assert_eq!(list(&app, &giver).await["items"], json!([]));
 
