@@ -33,6 +33,9 @@ pub struct ReadRequest {
     /// Absent: every unread notification.
     #[serde(default)]
     ids: Option<Vec<i64>>,
+    /// Mark everything up to this id (what the bell shows); used when `ids` is absent.
+    #[serde(default)]
+    up_to_id: Option<i64>,
 }
 
 /// `POST /api/notifications/read`
@@ -41,6 +44,7 @@ pub async fn read(
     teacher: AuthTeacher,
     ApiJson(req): ApiJson<ReadRequest>,
 ) -> AppResult<Json<Value>> {
-    let marked = notifications::mark_read(&state.db, teacher.id(), req.ids.as_deref()).await?;
-    Ok(Json(json!({"marked": marked})))
+    let (marked, unread) =
+        notifications::mark_read(&state.db, teacher.id(), req.ids.as_deref(), req.up_to_id).await?;
+    Ok(Json(json!({"marked": marked, "unread": unread})))
 }

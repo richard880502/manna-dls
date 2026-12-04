@@ -19,7 +19,7 @@ const items: NotificationItem[] = [
 function bell(list: NotificationItem[]) {
   const mock = mockApi({
     "GET /api/notifications": { items: list, unread: list.filter((n) => n.read_at === null).length },
-    "POST /api/notifications/read": { marked: 1 },
+    "POST /api/notifications/read": { marked: list.filter((n) => n.read_at === null).length, unread: 0 },
   });
   render(<MemoryRouter><NotificationBell /></MemoryRouter>);
   return mock;
@@ -47,8 +47,9 @@ it("opens a list with a plain line and relative time per kind, and marks the sho
   expect(list.getByText("2 天前")).toBeInTheDocument();
   expect(list.getByRole("link", { name: /課後反思/ })).toHaveAttribute("href", "/runs/9/review");
   expect(list.getByRole("link", { name: /借用了/ })).toHaveAttribute("href", "/worksheets/5");
-  expect(mock.lastBody("POST", "/api/notifications/read")).toEqual({ ids: [4, 3, 2] });
+  expect(mock.lastBody("POST", "/api/notifications/read")).toEqual({ up_to_id: 4 });
   // The badge is gone at once, the new lines stay marked while the list is open.
+  expect(list.getAllByRole("listitem")[0]).toHaveClass("bell-item-new");
   expect(screen.getByRole("button", { name: "通知" })).toBeInTheDocument();
 });
 

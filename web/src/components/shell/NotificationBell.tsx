@@ -40,10 +40,10 @@ export function NotificationBell() {
 
   function onToggle() {
     if (!open) {
-      const ids = items.filter((n) => n.read_at === null).map((n) => n.id);
+      const upToId = items.reduce((max, n) => (n.id > max ? n.id : max), 0);
       refreshNow();
-      setFresh(new Set(ids));
-      if (ids.length > 0) void markRead(ids);
+      setFresh(new Set(items.filter((n) => n.read_at === null).map((n) => n.id)));
+      if (upToId > 0) void markRead({ upToId });
     }
     toggle();
   }

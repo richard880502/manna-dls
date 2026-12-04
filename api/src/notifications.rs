@@ -75,10 +75,20 @@ pub struct Listing {
     pub unread: i64,
 }
 
-/// A due reminder whose thing has since been done is not shown any more (and not counted).
-const STILL_DUE: &str = "NOT (n.kind = 'reflection_due' AND EXISTS (
+/// A reminder whose thing has since been done is not shown any more (and not counted), and a notice
+/// about something the teacher has deleted is not shown either.
+const VISIBLE: &str = "NOT (n.kind = 'reflection_due' AND EXISTS (
         SELECT 1 FROM lesson_runs r
-         WHERE r.id = (n.payload->>'run_id')::bigint AND r.review_completed_at IS NOT NULL))";
+         WHERE r.id = (n.payload->>'run_id')::bigint AND r.review_completed_at IS NOT NULL))
+     AND NOT (n.kind = 'reflection_due' AND EXISTS (
+        SELECT 1 FROM lesson_runs r
+          JOIN lessons l ON l.id = r.lesson_id
+          JOIN units u ON u.id = l.unit_id
+         WHERE r.id = (n.payload->>'run_id')::bigint
+           AND (l.deleted_at IS NOT NULL OR u.deleted_at IS NOT NULL)))
+     AND NOT (n.kind IN ('borrowed', 'sticker') AND EXISTS (
+        SELECT 1 FROM worksheets w
+         WHERE w.id = (n.payload->>'worksheet_id')::bigint AND w.deleted_at IS NOT NULL))";
 
 /// Writes the reminders that have become due since the last read. Each source is one statement
 /// keyed by its dedupe key; a new kind of reminder adds one function here.
@@ -118,7 +128,7 @@ pub async fn list(db: &PgPool, teacher_id: i64, limit: Option<i64>) -> AppResult
     let limit = limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
     let items = sqlx::query_as(&format!(
         "SELECT n.id, n.kind, n.payload, n.created_at, n.read_at FROM notifications n
-          WHERE n.teacher_id = $1 AND {STILL_DUE}
+          WHERE n.teacher_id = $1 AND {VISIBLE}
           ORDER BY n.created_at DESC, n.id DESC LIMIT $2"
     ))
     .bind(teacher_id)
@@ -127,7 +137,7 @@ pub async fn list(db: &PgPool, teacher_id: i64, limit: Option<i64>) -> AppResult
     .await?;
     let unread = sqlx::query_scalar(&format!(
         "SELECT COUNT(*) FROM notifications n
-          WHERE n.teacher_id = $1 AND n.read_at IS NULL AND {STILL_DUE}"
+          WHERE n.teacher_id = $1 AND n.read_at IS NULL AND {VISIBLE}"
     ))
     .bind(teacher_id)
     .fetch_one(db)
@@ -135,17 +145,28 @@ pub async fn list(db: &PgPool, teacher_id: i64, limit: Option<i64>) -> AppResult
     Ok(Listing { items, unread })
 }
 
-/// Marks the given notifications (all when `ids` is `None`) read; other teachers' ids are
-/// ignored. Returns how many changed.
-pub async fn mark_read(db: &PgPool, teacher_id: i64, ids: Option<&[i64]>) -> AppResult<u64> {
+/// Marks notifications read: the given `ids`, or every unread one with `id <= up_to_id` (what the
+/// bell shows), or all when neither is given. Other teachers' ids are ignored, and a notification
+/// that is not visible any more is never marked. Returns how many changed and the teacher's unread
+/// count afterwards.
+pub async fn mark_read(
+    db: &PgPool,
+    teacher_id: i64,
+    ids: Option<&[i64]>,
+    up_to_id: Option<i64>,
+) -> AppResult<(u64, i64)> {
     let mut tx = db.begin().await?;
     let kinds: Vec<String> = sqlx::query_scalar(
         "UPDATE notifications SET read_at = now()
-          WHERE teacher_id = $1 AND read_at IS NULL AND ($2::bigint[] IS NULL OR id = ANY($2))
+          WHERE teacher_id = $1 AND read_at IS NULL AND {VISIBLE}
+            AND CASE WHEN $2::bigint[] IS NOT NULL THEN id = ANY($2)
+                     WHEN $3::bigint IS NOT NULL THEN id <= $3
+                     ELSE TRUE END
           RETURNING kind",
     )
     .bind(teacher_id)
     .bind(ids)
+    .bind(up_to_id)
     .fetch_all(&mut *tx)
     .await?;
     if !kinds.is_empty() {
@@ -160,6 +181,13 @@ pub async fn mark_read(db: &PgPool, teacher_id: i64, ids: Option<&[i64]>) -> App
         )
         .await?;
     }
+    let unread: i64 = sqlx::query_scalar(&format!(
+        "SELECT COUNT(*) FROM notifications n
+          WHERE n.teacher_id = $1 AND n.read_at IS NULL AND {VISIBLE}"
+    ))
+    .bind(teacher_id)
+    .fetch_one(&mut *tx)
+    .await?;
     tx.commit().await?;
-    Ok(kinds.len() as u64)
+    Ok((kinds.len() as u64, unread))
 }

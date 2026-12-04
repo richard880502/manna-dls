@@ -23,3 +23,9 @@ export interface NotificationList {
   items: NotificationItem[];
   unread: number;
 }
+
+/** What `POST /api/notifications/read` answers: how many changed and the unread count left. */
+export interface NotificationReadResult {
+  marked: number;
+  unread: number;
+}

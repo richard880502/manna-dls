@@ -259,6 +259,81 @@ async fn a_finished_run_without_a_review_reminds_once_a_day_later() {
 }
 
 #[tokio::test]
+async fn up_to_id_clears_every_unread_one_past_the_list_limit() {
+    let app = test_app!();
+    let (owner, owner_id) = app.teacher_with_id("T-NOTE-MANY", "general").await;
+    let mut tx = app.db.begin().await.unwrap();
+    for i in 0..35 {
+        manna_api::notifications::notify(
+            &mut tx,
+            owner_id,
+            manna_api::notifications::Kind::Borrowed,
+            json!({"worksheet_id": 9000 + i, "title": format!("雨傘 {i}")}),
+            Some(&format!("borrowed:{i}")),
+        )
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM notifications WHERE teacher_id = $1 ORDER BY id")
+        .bind(owner_id)
+        .fetch_all(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(ids.len(), 35);
+    let up_to_id = *ids.iter().max().unwrap();
+
+    // The list only shows the newest 30, so the ids alone could never clear the rest.
+    let before = list(&app, &owner).await;
+    assert_eq!(before["unread"], 35);
+    assert_eq!(before["items"].as_array().unwrap().len(), 30);
+
+    let (s, v) = app
+        .post(READ, Some(&owner), json!({"up_to_id": up_to_id}))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["marked"], 35);
+    assert_eq!(v["unread"], 0);
+    assert_eq!(list(&app, &owner).await["unread"], 0);
+}
+
+#[tokio::test]
+async fn a_deleted_unit_hides_its_reminder() {
+    let app = test_app!();
+    let t = app.teacher("T-NOTE-DELETED", "general").await;
+    let unit = app.create_unit(&t, "單元甲").await;
+    let lesson = app.create_lesson(&t, unit, "第一課").await;
+    let (s, v) = app
+        .post(&format!("/api/lessons/{lesson}/runs"), Some(&t), json!({}))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let run = v["id"].as_i64().unwrap();
+    let (s, v) = app
+        .post(&format!("/api/runs/{run}/end"), Some(&t), json!({}))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    sqlx::query("UPDATE lesson_runs SET ended_at = now() - make_interval(days => 2) WHERE id = $1")
+        .bind(run)
+        .execute(&app.db)
+        .await
+        .unwrap();
+
+    let first = list(&app, &t).await;
+    assert_eq!(first["unread"], 1);
+    assert_eq!(first["items"][0]["kind"], "reflection_due");
+
+    sqlx::query("UPDATE units SET deleted_at = now() WHERE id = $1")
+        .bind(unit)
+        .execute(&app.db)
+        .await
+        .unwrap();
+
+    let after = list(&app, &t).await;
+    assert_eq!(after["items"], json!([]));
+    assert_eq!(after["unread"], 0);
+}
+
+#[tokio::test]
 async fn due_reminders_belong_to_the_unit_owner_only() {
     let app = test_app!();
     let t = app.teacher("T-NOTE-DUE-A", "general").await;

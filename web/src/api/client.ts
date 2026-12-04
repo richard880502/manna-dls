@@ -383,8 +383,12 @@ export const api = {
   setDisplayName: (displayName: string | null) =>
     put<{ display_name: string | null }>("/me/display-name", { display_name: displayName }),
   notifications: (limit?: number) => get<NotificationList>("/notifications", { limit }),
-  /** No ids: every unread one. */
-  readNotifications: (ids?: number[]) => post<{ marked: number }>("/notifications/read", ids ? { ids } : {}),
+  /** `ids` marks those; `upToId` marks everything up to it; neither marks every unread one. */
+  readNotifications: (opts: { ids?: number[]; upToId?: number } = {}) =>
+    post<{ marked: number; unread: number }>(
+      "/notifications/read",
+      opts.ids ? { ids: opts.ids } : opts.upToId !== undefined ? { up_to_id: opts.upToId } : {},
+    ),
   recordWorksheetActivity: (token: string, start: number, end: number) =>
     request<null>("POST", "/home-stats/worksheet-activity", {
       token,
