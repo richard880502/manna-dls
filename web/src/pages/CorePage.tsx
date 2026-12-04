@@ -2,7 +2,7 @@ import { clock, dateTime } from "../lib/time";
 import { InlineConfirm } from "../components/InlineConfirm";
 import { Tabs } from "../components/Tabs";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import { api, errorMessage } from "../api/client";
 import type {
   AssistLevel,
@@ -16,6 +16,9 @@ import type {
 } from "../api/types";
 import { ErrorText, Loading, Notice, PrivacyHint } from "../components/common";
 import { CoreCell } from "../components/core/CoreCell";
+import { CoreChanges } from "../components/core/CoreChanges";
+import { CoreRevision } from "../components/core/CoreRevision";
+import { RevisionEntry } from "../components/core/RevisionEntry";
 import { HelpPanel, type HelpState } from "../components/core/HelpPanel";
 import { useApp } from "../context/AppContext";
 import { useActiveClass } from "../lib/classes";
@@ -47,6 +50,9 @@ const cellKey = (focusKey: string, q: QuestionId) => `${focusKey}:${q}`;
 
 export function CorePage() {
   const unitId = Number(useParams().unitId);
+  const [params] = useSearchParams();
+  if (params.get("changes")) return <CoreChanges key={unitId} unitId={unitId} />;
+  if (params.get("revise")) return <CoreRevision key={unitId} unitId={unitId} />;
   return <CoreEditor key={unitId} unitId={unitId} />;
 }
 
@@ -351,6 +357,8 @@ function CoreEditor({ unitId }: { unitId: number }) {
           {meta.completed_at ? `已在 ${dateTime(meta.completed_at)} 標為寫好。` : ""}
         </p>
       </div>
+
+      {meta.completed_at && meta.phase === "pre" && <RevisionEntry unitId={unitId} />}
 
       {unit && (
         <Notice>

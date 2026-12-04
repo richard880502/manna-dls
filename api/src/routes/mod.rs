@@ -247,6 +247,19 @@ pub fn api_router() -> Router<AppState> {
         .route("/units/{id}/core", get(core::get_core))
         .route("/units/{id}/core/draft", put(core::save_draft))
         .route("/units/{id}/core/complete", post(core::complete))
+        .route(
+            "/units/{id}/core/revision",
+            get(core::get_revision).post(core::start_revision),
+        )
+        .route(
+            "/units/{id}/core/revision/draft",
+            put(core::save_revision_draft),
+        )
+        .route(
+            "/units/{id}/core/revision/complete",
+            post(core::complete_revision),
+        )
+        .route("/units/{id}/core/changes", get(core::revision_changes))
         .route("/core/assist", post(core::assist))
         .route(
             "/units/{id}/lessons",

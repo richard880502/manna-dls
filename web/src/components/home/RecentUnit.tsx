@@ -21,6 +21,8 @@ function stepPath(key: HomeStepKey, unitId: number): string {
       return "/record";
     case "reflect":
       return REFLECTIONS_PATH;
+    case "revise":
+      return `/units/${unitId}/core?revise=1`;
     default:
       return `/units/${unitId}/core`;
   }

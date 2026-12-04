@@ -1,5 +1,7 @@
 // 首頁 (GET /api/home) and 稱呼; see docs/API.md「首頁」.
 
+import type { Growth } from "./coreRevision";
+
 export type HomeStepKey = "core" | "plan" | "record" | "reflect" | "revise";
 
 export interface HomeStep {
@@ -21,8 +23,8 @@ export interface HomeRecentUnit {
   next: { key: HomeStepKey; hint: string } | null;
 }
 
-/** 「你多想到了這些」的內容；由單元後 CoRe 修訂提供，目前一律是 null。 */
-export type HomeGrowth = Record<string, unknown>;
+/** 「你多想到了這些」的內容：與 `Growth`（單元後 CoRe 修訂）是同一個型別。 */
+export type HomeGrowth = Growth;
 
 export interface Home {
   nav: { prep_count: number; run_count: number; reflections_pending: number };

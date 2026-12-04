@@ -11,6 +11,7 @@ pub mod checks;
 pub mod community;
 pub mod config;
 pub mod core_questions;
+pub mod core_revision;
 pub mod curriculum;
 pub mod db;
 pub mod embedding;

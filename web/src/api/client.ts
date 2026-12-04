@@ -59,8 +59,12 @@ import type {
   ClassDetail,
   CoreAssistOutput,
   CoreAssistRequest,
+  RevisionCompleteRequest,
+  RevisionDraftRequest,
   CoreDraftRequest,
+  CoreChanges,
   CoreQuestion,
+  CoreRevision,
   CoreVersion,
   CreateClassRequest,
   CreateAnnotationRequest,
@@ -527,6 +531,14 @@ export const api = {
   saveCoreDraft: (unitId: number, body: CoreDraftRequest) =>
     put<CoreVersion>(`/units/${unitId}/core/draft`, body),
   completeCore: (unitId: number) => post<CoreVersion>(`/units/${unitId}/core/complete`),
+  getCoreRevision: (unitId: number) => get<CoreRevision>(`/units/${unitId}/core/revision`),
+  startCoreRevision: (unitId: number) => post<CoreRevision>(`/units/${unitId}/core/revision`),
+  saveCoreRevisionDraft: (unitId: number, body: RevisionDraftRequest) =>
+    put<CoreRevision>(`/units/${unitId}/core/revision/draft`, body),
+  completeCoreRevision: (unitId: number, body: RevisionCompleteRequest) =>
+    post<CoreRevision>(`/units/${unitId}/core/revision/complete`, body),
+  getCoreChanges: (unitId: number, from?: string) =>
+    get<CoreChanges>(`/units/${unitId}/core/changes`, from ? { from } : undefined),
   coreAssist: (body: CoreAssistRequest) => post<AiResult<CoreAssistOutput>>("/core/assist", body),
   listLessons: (unitId: number) => get<Lesson[]>(`/units/${unitId}/lessons`),
   createLesson: (unitId: number, body: CreateLessonRequest) =>
