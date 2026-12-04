@@ -156,14 +156,14 @@ pub async fn mark_read(
     up_to_id: Option<i64>,
 ) -> AppResult<(u64, i64)> {
     let mut tx = db.begin().await?;
-    let kinds: Vec<String> = sqlx::query_scalar(
-        "UPDATE notifications SET read_at = now()
-          WHERE teacher_id = $1 AND read_at IS NULL AND {VISIBLE}
-            AND CASE WHEN $2::bigint[] IS NOT NULL THEN id = ANY($2)
-                     WHEN $3::bigint IS NOT NULL THEN id <= $3
+    let kinds: Vec<String> = sqlx::query_scalar(&format!(
+        "UPDATE notifications n SET read_at = now()
+          WHERE n.teacher_id = $1 AND n.read_at IS NULL AND {VISIBLE}
+            AND CASE WHEN $2::bigint[] IS NOT NULL THEN n.id = ANY($2)
+                     WHEN $3::bigint IS NOT NULL THEN n.id <= $3
                      ELSE TRUE END
-          RETURNING kind",
-    )
+          RETURNING n.kind"
+    ))
     .bind(teacher_id)
     .bind(ids)
     .bind(up_to_id)

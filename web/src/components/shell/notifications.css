@@ -64,7 +64,7 @@
   font-size: var(--text-xs);
 }
 
-/* 手機：面板固定在頂列下方，左右各留一點邊，才不会被右側的齒輪和頭像擠出畫面。 */
+/* 手機：面板固定在頂列下方，左右各留一點邊，才不會被右側的齒輪和頭像擠出畫面。 */
 @media (max-width: 40rem) {
   .bell-panel {
     position: fixed;

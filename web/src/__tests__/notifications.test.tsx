@@ -41,7 +41,7 @@ it("opens a list with a plain line and relative time per kind, and marks the sho
   const list = within(panel);
   expect(list.getByText("有老師借用了〈雨傘〉")).toBeInTheDocument();
   expect(list.getByText("有老師送了貼紙給〈雨傘〉")).toBeInTheDocument();
-  expect(list.getByText("〈單元甲〉的課上完了，來補寫課後反思吧")).toBeInTheDocument();
+  expect(list.getByText("〈單元甲・第一課〉的課上完了，來補寫課後反思吧")).toBeInTheDocument();
   expect(list.getByText("〈單元乙〉教完一陣子了，來修訂單元想法吧")).toBeInTheDocument();
   expect(list.getByText("2 小時前")).toBeInTheDocument();
   expect(list.getByText("2 天前")).toBeInTheDocument();
