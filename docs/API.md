@@ -4401,7 +4401,7 @@ interface WsTemplateDetail { /* …既有欄位… */
 
 | `kind` | 何時寫入 | `payload` |
 |---|---|---|
-| `borrowed` | 別人「拿來改」你分享的學習單（`POST /api/community/worksheets/{id}/remix` 的交易內；`dedupe_key = borrowed:{副本編號}`） | `worksheet_id`、`title` |
+| `borrowed` | 別人「拿來改」你分享的學習單（`POST /api/community/worksheets/{id}/remix` 的交易內；`dedupe_key = borrowed:{副本編號}`）；或別人「挑大題合成」（`POST /api/community/compose` 的交易內，照原樣與配合新課文調整都算；`dedupe_key = borrowed:{新學習單編號}:{來源學習單編號}`，只存在伺服器、不回傳），每份被挑的來源學習單各一則，同一位老師的兩份來源就是兩則；挑自己的學習單不通知（與被改編數同一條規則） | `worksheet_id`、`title` |
 | `sticker` | 別人第一次送你這份學習單貼紙（`PUT /api/community/worksheets/{id}/sticker` 的同一交易；`dedupe_key = sticker:{貼文編號}:{送的人}`，只存在伺服器、不回傳）。換一張、收回再送都不再通知；不說是哪一張 | `worksheet_id`、`title` |
 | `reflection_due` | 讀清單時：課堂已結束 ≥ 1 天（30 天內）且沒有課後補寫，每個 run 一則（`reflection_due:{run_id}`）；`created_at` 是寫入的時間（不往回填，鈴鐺依編號標已讀才不會漏掉）；補寫後就不再列出、不計入未讀 | `run_id`、`unit_id`、`unit_title`、`lesson_title` |
 | `core_revision_due` | 讀清單時：單元的課前 CoRe 已完成、這個單元最近一次上課結束 ≥ 3 天（30 天內），且那次之後沒有完成單元後修訂；每個（單元, 那次上課）一則（`core_revision_due:{unit_id}:{run_id}`），同一單元又教了新的一堂時只顯示最新那則；`created_at` 是寫入的時間；`ended_at` 為 RFC 3339。點了開 `/units/{unit_id}/core?revise=1` | `unit_id`、`unit_title`、`run_id`、`ended_at` |

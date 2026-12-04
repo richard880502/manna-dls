@@ -134,7 +134,8 @@
 - 記錄來源：`worksheet_compose_sources(worksheet_id, source_id, blocks, position)`，`worksheets.entry = 'community_compose'`，
   `remixed_from` 維持 `NULL`。來源的「被改編數」（`remixes`）每份合成學習單算一次（與拿來改的副本合計），
   **只算別的老師合成的**：老師可以從自己分享中的學習單合成，但那不會讓自己的改編數變多（拿來改本來就不能改自己的）；
-  擁有者看不到誰合成。
+  擁有者看不到誰合成。同一個交易也會對每份被挑走的來源學習單各寫一則 `borrowed` 通知給那位老師（一份來源一則，
+  只帶學習單編號與標題，不說誰合成；挑自己的不通知），見 [API.md](API.md)「通知」。
   合成的學習單頁顯示「改編自「A」（名稱）、「B」（名稱）」，只列仍在牆上、開關開著的來源（`composed_from`），
   名稱規則同「拿來改」（依來源貼文現在的 `share_name`）。
 - 預覽（`GET /api/community/worksheets/{id}`）多 `blocks`：所選版本會印的區塊，網頁的「挑大題」用它。
