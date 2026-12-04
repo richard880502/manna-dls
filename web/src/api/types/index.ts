@@ -4,6 +4,7 @@ export * from "./ai";
 export * from "./auth";
 export * from "./classes";
 export * from "./common";
+export * from "./coreRevision";
 export * from "./community";
 export * from "./draftReviews";
 export * from "./home";

@@ -92,6 +92,11 @@ interface PlanSuggestOutput { kb_empty: boolean; suggestions: PlanSuggestion[]; 
 | GET | `/api/units/:id/core` | – | `CoreVersion`（第一次呼叫自動建立空白的單元前版本） |
 | PUT | `/api/units/:id/core/draft` | `{ focuses: Array<{ id?: number; position: number; big_idea: string; responses: Partial<Record<QuestionId, { answer: string; status: ResponseStatus; content_source: ContentSource }>> }> }` | `CoreVersion`。最多 3 個重點；沒帶 id 的是新增；請求中沒有的既有重點視為移除（軟刪除）。每格變更寫入修訂紀錄。已完成的版本仍可存草稿（教師可回頭修改），不阻擋。 |
 | POST | `/api/units/:id/core/complete` | – | `CoreVersion`（允許留白） |
+| GET | `/api/units/:id/core/revision` | – | `CoreRevision`：`{ status: "none" \| "draft" \| "completed", version: (CoreVersion ＋ headline、headline_skipped) \| null, before: { [focus_id]: { Qn: string } }, bookmarks: Array<{ event_id, run_id, run_date, lesson_title, note }>, links: Array<{ focus_id, question_id, record_event_id }> }`。`version` 是最新的 `phase = 'post'` 版本；`before` 是每格教之前的答案；`bookmarks` 是這個單元課堂紀錄裡 ⚠️（卡住）的書籤；`links` 是老師目前勾選的。只限自己、未刪除的單元，否則 404。 |
+| POST | `/api/units/:id/core/revision` | – | `CoreRevision`。開始教完後的修訂：複製最新的單元前版本（已有完成的修訂則複製它，讓第二輪接著改），各重點記下對應的教學前重點（`core_focuses.copied_from_id`）；已有未完成的修訂就直接回傳它（重複按不會多建）。單元前版本尚未完成 → 409。教學前版本與 `unit_core` 讀的資料完全不動。 |
+| PUT | `/api/units/:id/core/revision/draft` | 同 `core/draft`，加 `links: Array<{ focus_id, question_id, record_event_id }>` | `CoreRevision`。`links` 是完整的勾選集合：新的寫入、沒帶的視為取消勾選（只寫 `removed_at`，勾選與取消兩個動作都留作研究資料）。書籤必須是這個單元自己的 ⚠️ 書籤，別人的、別的單元的、順利（good）的一律 404；`focus_id` 不屬於這次修訂 → 400。沒有進行中的修訂 → 409。 |
+| POST | `/api/units/:id/core/revision/complete` | `{ headline?: string; skipped?: boolean }` | `CoreRevision`。完成修訂並問「這次你多想到了什麼？」：`headline` 去頭尾空白後最多 80 字（超過 400）；空白或 `skipped: true` 記為略過（`headline_skipped = true`）。同時存下每格新增／刪除字數（`core_revision_cells`）。已完成的再呼叫一次不改任何東西。 |
+| GET | `/api/units/:id/core/changes` | – | `{ version_id, completed_at, headline, cells: ChangedCell[] }`：最新修訂中有改動的每一格（`question_id`、`prompt`、`before`、`after`、`added_chars`、`removed_chars`、`before_segments`、`after_segments`：`[{ text, kind: "same" \| "added" \| "removed" }]`、`link`：老師勾選的書籤 `{ run_id, event_id, run_date }` 或 null）。供「看其他改動」。沒有任何修訂 → 404。 |
 | POST | `/api/core/assist` | `{ unit_id: number; focus_id: number; question_id: QuestionId; level: 1 \| 2 \| 3 }` | `AiResult<CoreAssistOutput>` |
 | GET | `/api/units/:id/lessons` | – | `Lesson[]` |
 | POST | `/api/units/:id/lessons` | `{ title: string; lesson_date?: string; class_description?: string }` | `Lesson` |
@@ -124,6 +129,7 @@ interface PlanSuggestOutput { kb_empty: boolean; suggestions: PlanSuggestion[]; 
 |---|---|---|
 | `SC-CORE-HELP` | CoRe 需要協助（三層） | teacher_control_fading |
 | `SC-CORE` | CoRe 八題 | pck_externalisation |
+| `SC-CORE-REVISE` | 教完後修訂單元想法 | evidence_based_reflection |
 | `SC-RAG` | 備課 RAG 建議 | content_design_support |
 | `SC-SIOP` | SIOP 提示 | content_design_support |
 | `SC-CASES` | 其他老師怎麼教 | content_design_support |
@@ -4556,3 +4562,15 @@ interface LessonDeletePreview { worksheets: number; runs: number; }
 - 初稿檢核列表（`/draft-reviews`）：轉入過學習單的在日期後面寫「已轉入學習單」與「開啟學習單」連結。
 - 初稿檢核頁：「查看上傳原檔」在同一個對話框裡顯示 PDF 的每一頁（圖片，唯讀；只取捲到附近的頁，還在等的請求在那一頁又捲遠或對話框關掉時取消）；Word 檔維持文字檢視，並寫一句原本版面無法顯示。對話框在手機上滿版。
 - SIOP 檢核清單（檢核頁與學習單旁的面板共用元件）最上面一行「還有 N 項部分符合或未見的項目還沒處理」（部分符合或未見、且這次檢核沒有任何處理記錄的項目數；沒有則「部分符合或未見的項目都處理過了，改完可以按「重新檢核」。」），並有「只看還沒處理的」勾選（只存在畫面上，不記住）。
+
+## 教完後修訂單元想法（CoRe post，issue #259）
+
+- 修訂 = `core_versions.phase = 'post'` 的新版本；教學前（pre）的版本與 `unit_core.rs` 讀的資料不受影響。邏輯在 `api/src/core_revision.rs`，路由在 `routes/core.rs`。
+- **逐字比對**：以 Unicode 字元做最長共同子序列（中文不分詞），去掉共同頭尾後兩邊字數相乘超過 400 萬就整段視為換掉；因此不另外引入 diff 套件。
+- **改動最多的一題（規則 2）**：每個「學習重點 × 題號」格算「新增字數＋刪除字數」，最大者勝；同分取題號小的，再取學習重點順序在前的；全部為 0 就沒有（首頁不顯示「你多想到了這些」）。
+- **勾選課堂書籤（規則 1）**：由老師自己勾「這個想法來自這次上課」，可不勾；首頁卡片的「回到當時課堂」只在有勾時出現。
+- 首頁用的函式（`api/src/core_revision.rs`）：`growth_for_teacher(db, teacher_id) -> AppResult<Option<Growth>>`（老師未刪除單元中最近完成的一次修訂；標題空白時退回題目文字；`link` 只在有勾選時有值）與 `revise_status(db, unit_id) -> sqlx::Result<ReviseStatus { done, completed_at }>`（「修訂單元想法」步驟）。
+- 資料表（`0081_core_post_revision.sql`）：`core_versions.headline`（≤ 80 字）、`headline_skipped`（NULL 沒問過、true 略過、false 有寫）；`core_focuses.copied_from_id`；`core_revision_links`（勾選；取消勾選只寫 `removed_at`）；`core_revision_cells`（完成時存各格新增／刪除字數）；`scaffolds` 的 `SC-CORE-REVISE`。
+- 研究視圖 `research.core_revisions`：每個「已完成修訂 × 學習重點 × 題號」一列，含教學前答案、修訂後答案、`added_chars`、`removed_chars`、`headline`、`headline_skipped`、`linked_event_ids`（目前勾選）、`link_history`（勾選與取消的時間）、開始與完成時間。研究 API 目前只有逐項端點（`routes/research`），沒有「視圖清單」可加，視圖本身供研究帳號直接讀取。
+- `usage_logs` 新事件：`core_revision_started`、`core_revision_completed { unit_id, version_id, headline_written, changed_questions, linked_events }`、`core_revision_link_set`、`core_revision_link_removed`。
+- 前端：單元想法頁（`CorePage`）在單元前版本完成後出現「教完了，修訂單元想法」入口（`?revise=1` 修訂、`?changes=1` 看改動）；`components/core/GrowthSummary.tsx` 是首頁成長卡的內容（只用 `Growth` 型別，不含「進步」、分數、百分比）；淡紫色新增字用 `color-mix` 從既有 `--color-bloom-1` 調出，沒有新增顏色常數。

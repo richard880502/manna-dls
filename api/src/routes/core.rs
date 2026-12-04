@@ -17,6 +17,7 @@ use crate::audit::scaffold_id;
 use crate::auth::AuthTeacher;
 use crate::checks;
 use crate::core_questions::{self, CoreQuestion, CORE_QUESTIONS, QUESTION_IDS};
+use crate::core_revision as revision;
 use crate::error::{ApiJson, ApiPath, AppError, AppResult};
 use crate::preferences::{self, preference_summary, snapshot as pref_snapshot, Hardest};
 use crate::prompts;
@@ -258,7 +259,7 @@ pub fn normalize_cell(answer: &str, status: &str) -> (String, &'static str) {
     }
 }
 
-fn validate_draft(req: &DraftRequest) -> AppResult<()> {
+pub(crate) fn validate_draft(req: &DraftRequest) -> AppResult<()> {
     if req.focuses.len() > MAX_FOCUSES {
         return Err(AppError::bad_request("每個單元最多 3 個學習重點。"));
     }
@@ -295,15 +296,30 @@ pub async fn save_draft(
     let version = ensure_pre(&state.db, unit_id).await?;
 
     let mut tx = state.db.begin().await?;
+    write_draft(&mut tx, version.id, &req).await?;
+    tx.commit().await?;
+
+    let v = ensure_pre(&state.db, unit_id).await?;
+    Ok(Json(load_version(&state.db, v).await?))
+}
+
+/// Saves a draft into one version (pre or post): locks it, soft-deletes the focuses the request
+/// leaves out and upserts the rest with a revision row per changed cell.
+pub(crate) async fn write_draft(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    version_id: i64,
+    req: &DraftRequest,
+) -> AppResult<()> {
+    let version = version_id;
     sqlx::query("SELECT id FROM core_versions WHERE id = $1 FOR UPDATE")
-        .bind(version.id)
-        .execute(&mut *tx)
+        .bind(version)
+        .execute(&mut **tx)
         .await?;
     let active: HashSet<i64> = sqlx::query_scalar::<_, i64>(
         "SELECT id FROM core_focuses WHERE core_version_id = $1 AND deleted_at IS NULL",
     )
-    .bind(version.id)
-    .fetch_all(&mut *tx)
+    .bind(version)
+    .fetch_all(&mut **tx)
     .await?
     .into_iter()
     .collect();
@@ -318,9 +334,9 @@ pub async fn save_draft(
         "UPDATE core_focuses SET deleted_at = now()
           WHERE core_version_id = $1 AND deleted_at IS NULL AND NOT (id = ANY($2))",
     )
-    .bind(version.id)
+    .bind(version)
     .bind(&keep)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
 
     for f in &req.focuses {
@@ -330,7 +346,7 @@ pub async fn save_draft(
                     .bind(id)
                     .bind(f.position)
                     .bind(&f.big_idea)
-                    .execute(&mut *tx)
+                    .execute(&mut **tx)
                     .await?;
                 id
             }
@@ -339,10 +355,10 @@ pub async fn save_draft(
                     "INSERT INTO core_focuses (core_version_id, position, big_idea)
                      VALUES ($1, $2, $3) RETURNING id",
                 )
-                .bind(version.id)
+                .bind(version)
                 .bind(f.position)
                 .bind(&f.big_idea)
-                .fetch_one(&mut *tx)
+                .fetch_one(&mut **tx)
                 .await?
             }
         };
@@ -352,7 +368,7 @@ pub async fn save_draft(
                    FROM core_responses WHERE core_focus_id = $1",
             )
             .bind(focus_id)
-            .fetch_all(&mut *tx)
+            .fetch_all(&mut **tx)
             .await?
             .into_iter()
             .map(|(q, a, s, c)| (q, (a, s, c)))
@@ -382,7 +398,7 @@ pub async fn save_draft(
             .bind(&new.0)
             .bind(&new.1)
             .bind(&new.2)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await?;
             // Every change is kept (spec §3: content is versioned, never overwritten).
             sqlx::query(
@@ -393,14 +409,11 @@ pub async fn save_draft(
             .bind(&new.0)
             .bind(&new.1)
             .bind(&new.2)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         }
     }
-    tx.commit().await?;
-
-    let v = ensure_pre(&state.db, unit_id).await?;
-    Ok(Json(load_version(&state.db, v).await?))
+    Ok(())
 }
 
 pub async fn complete(
@@ -419,6 +432,182 @@ pub async fn complete(
     .await?;
     let v = ensure_pre(&state.db, unit_id).await?;
     Ok(Json(load_version(&state.db, v).await?))
+}
+
+// ---------------------------------------------------------------- post-teaching revision
+
+#[derive(Debug, Serialize)]
+pub struct RevisionVersionOut {
+    #[serde(flatten)]
+    pub core: CoreVersionOut,
+    pub headline: String,
+    pub headline_skipped: Option<bool>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct LinkOut {
+    pub focus_id: i64,
+    pub question_id: String,
+    pub record_event_id: i64,
+}
+
+/// The revision screen: the newest post version, the pre-unit answer of each cell, the unit's ⚠️
+/// bookmarks and the ones the teacher ticked. `status`: none (not started), draft, completed.
+#[derive(Debug, Serialize)]
+pub struct RevisionOut {
+    pub status: &'static str,
+    pub version: Option<RevisionVersionOut>,
+    pub before: BTreeMap<i64, BTreeMap<String, String>>,
+    pub bookmarks: Vec<revision::Bookmark>,
+    pub links: Vec<LinkOut>,
+}
+
+async fn revision_out(db: &PgPool, teacher_id: i64, unit_id: i64) -> AppResult<RevisionOut> {
+    let bookmarks = revision::bookmarks(db, teacher_id, unit_id).await?;
+    let Some(post) = revision::latest_post(db, unit_id).await? else {
+        return Ok(RevisionOut {
+            status: "none",
+            version: None,
+            before: BTreeMap::new(),
+            bookmarks,
+            links: Vec::new(),
+        });
+    };
+    let row: VersionRow = sqlx::query_as(
+        "SELECT id, unit_id, phase, version_no, completed_at, saw_ai_assist
+           FROM core_versions WHERE id = $1",
+    )
+    .bind(post.id)
+    .fetch_one(db)
+    .await?;
+    let cells = revision::cells(db, post.id).await?;
+    Ok(RevisionOut {
+        status: if post.completed_at.is_some() {
+            "completed"
+        } else {
+            "draft"
+        },
+        version: Some(RevisionVersionOut {
+            core: load_version(db, row).await?,
+            headline: post.headline,
+            headline_skipped: post.headline_skipped,
+        }),
+        before: revision::before_map(&cells),
+        bookmarks,
+        links: revision::active_link_keys(db, post.id)
+            .await?
+            .into_iter()
+            .map(|(focus_id, question_id, record_event_id)| LinkOut {
+                focus_id,
+                question_id,
+                record_event_id,
+            })
+            .collect(),
+    })
+}
+
+pub async fn get_revision(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(unit_id): ApiPath<i64>,
+) -> AppResult<Json<RevisionOut>> {
+    owned_unit(&state.db, unit_id, teacher.id()).await?;
+    Ok(Json(revision_out(&state.db, teacher.id(), unit_id).await?))
+}
+
+pub async fn start_revision(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(unit_id): ApiPath<i64>,
+) -> AppResult<Json<RevisionOut>> {
+    owned_unit(&state.db, unit_id, teacher.id()).await?;
+    revision::start(&state.db, teacher.id(), unit_id).await?;
+    Ok(Json(revision_out(&state.db, teacher.id(), unit_id).await?))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RevisionDraftRequest {
+    pub focuses: Vec<DraftFocus>,
+    /// The complete set of ticked bookmarks; ones left out are un-ticked.
+    #[serde(default)]
+    pub links: Vec<revision::LinkIn>,
+}
+
+pub async fn save_revision_draft(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(unit_id): ApiPath<i64>,
+    ApiJson(req): ApiJson<RevisionDraftRequest>,
+) -> AppResult<Json<RevisionOut>> {
+    owned_unit(&state.db, unit_id, teacher.id()).await?;
+    let draft = DraftRequest {
+        focuses: req.focuses,
+    };
+    validate_draft(&draft)?;
+    let Some(post) = revision::open_post(&state.db, unit_id).await? else {
+        return Err(AppError::Conflict("這個單元沒有進行中的修訂。".into()));
+    };
+    let mut tx = state.db.begin().await?;
+    write_draft(&mut tx, post.id, &draft).await?;
+    revision::set_links(&mut tx, teacher.id(), &post, &req.links).await?;
+    tx.commit().await?;
+    Ok(Json(revision_out(&state.db, teacher.id(), unit_id).await?))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RevisionCompleteRequest {
+    #[serde(default)]
+    pub headline: Option<String>,
+    /// 略過「這次你多想到了什麼？」; a blank headline is a skip either way.
+    #[serde(default)]
+    pub skipped: Option<bool>,
+}
+
+pub async fn complete_revision(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(unit_id): ApiPath<i64>,
+    ApiJson(req): ApiJson<RevisionCompleteRequest>,
+) -> AppResult<Json<RevisionOut>> {
+    owned_unit(&state.db, unit_id, teacher.id()).await?;
+    let headline = if req.skipped == Some(true) {
+        String::new()
+    } else {
+        revision::headline_of(req.headline.as_deref())?
+    };
+    revision::complete(&state.db, teacher.id(), unit_id, &headline).await?;
+    Ok(Json(revision_out(&state.db, teacher.id(), unit_id).await?))
+}
+
+#[derive(Debug, Serialize)]
+pub struct ChangesOut {
+    pub version_id: i64,
+    pub completed_at: Option<DateTime<Utc>>,
+    pub headline: String,
+    pub cells: Vec<revision::Cell>,
+}
+
+/// Every changed cell of the newest revision, for 「看其他改動」.
+pub async fn revision_changes(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(unit_id): ApiPath<i64>,
+) -> AppResult<Json<ChangesOut>> {
+    owned_unit(&state.db, unit_id, teacher.id()).await?;
+    let post = revision::latest_post(&state.db, unit_id)
+        .await?
+        .ok_or_else(|| AppError::not_found("這個單元還沒有修訂。"))?;
+    let cells = revision::cells(&state.db, post.id)
+        .await?
+        .into_iter()
+        .filter(revision::Cell::changed)
+        .collect();
+    Ok(Json(ChangesOut {
+        version_id: post.id,
+        completed_at: post.completed_at,
+        headline: post.headline,
+        cells,
+    }))
 }
 
 // ---------------------------------------------------------------- assist
