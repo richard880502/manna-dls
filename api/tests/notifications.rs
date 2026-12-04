@@ -358,7 +358,11 @@ async fn pre_unit(app: &common::TestApp, t: &str, title: &str) -> i64 {
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     let (s, v) = app
-        .post(&format!("/api/units/{unit}/core/complete"), Some(t), json!({}))
+        .post(
+            &format!("/api/units/{unit}/core/complete"),
+            Some(t),
+            json!({}),
+        )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     unit
@@ -413,13 +417,12 @@ async fn a_sticker_notifies_the_author_once_and_never_names_the_giver() {
         .collect();
     keys.sort();
     assert_eq!(keys, ["title", "worksheet_id"], "the giver is named");
-    let stored: String = sqlx::query_scalar(
-        "SELECT payload::text FROM notifications WHERE teacher_id = $1",
-    )
-    .bind(owner_id)
-    .fetch_one(&app.db)
-    .await
-    .unwrap();
+    let stored: String =
+        sqlx::query_scalar("SELECT payload::text FROM notifications WHERE teacher_id = $1")
+            .bind(owner_id)
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
     assert!(!stored.contains("T-NOTE-STICKER-GIVER"), "{stored}");
     assert!(!stored.contains(&giver_id.to_string()), "{stored}");
     // The giver gets nothing of her own.
@@ -466,7 +469,11 @@ async fn a_unit_taught_a_few_days_ago_reminds_for_its_revision() {
 
     // A revision completed after the run takes the reminder away.
     let (s, v) = app
-        .post(&format!("/api/units/{unit}/core/revision"), Some(&t), json!({}))
+        .post(
+            &format!("/api/units/{unit}/core/revision"),
+            Some(&t),
+            json!({}),
+        )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     let (s, v) = app
@@ -477,7 +484,10 @@ async fn a_unit_taught_a_few_days_ago_reminds_for_its_revision() {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    assert_eq!(of_kind(&list(&app, &t).await, "core_revision_due"), Vec::new::<&Value>());
+    assert_eq!(
+        of_kind(&list(&app, &t).await, "core_revision_due"),
+        Vec::new::<&Value>()
+    );
 }
 
 #[tokio::test]
@@ -486,7 +496,10 @@ async fn a_unit_taught_yesterday_is_not_reminded_yet() {
     let t = app.teacher("T-NOTE-REV-2", "general").await;
     let unit = pre_unit(&app, &t, "單元甲").await;
     ended_run_in(&app, &t, unit, 1).await;
-    assert_eq!(of_kind(&list(&app, &t).await, "core_revision_due"), Vec::new::<&Value>());
+    assert_eq!(
+        of_kind(&list(&app, &t).await, "core_revision_due"),
+        Vec::new::<&Value>()
+    );
 }
 
 #[tokio::test]
