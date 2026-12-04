@@ -1548,8 +1548,14 @@ async fn my_shares_can_list_only_the_shared_most_borrowed_first_and_sum_the_borr
     remix_of(&app, &c, popular).await;
     remix_of(&app, &c, quiet).await;
     // Her own copy of her own worksheet is refused, so it cannot raise the count.
-    let (s, _) = app.get("/api/community/mine/summary", Some(&owner)).await;
-    assert_eq!(s, StatusCode::OK);
+    let (s, _) = app
+        .post(
+            &format!("/api/community/worksheets/{popular}/remix"),
+            Some(&owner),
+            json!({}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
 
     let (s, v) = app
         .get(

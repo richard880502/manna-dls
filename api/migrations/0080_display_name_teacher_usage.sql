@@ -35,3 +35,12 @@ SELECT t.id AS teacher_id, t.research_id,
          GROUP BY d.teacher_id
        ) a ON a.teacher_id = t.id
  WHERE t.role = 'teacher' OR EXISTS (SELECT 1 FROM worksheets w WHERE w.teacher_id = t.id);
+
+-- The read-only research login (README, "研究儀表板") is checked at start-up for SELECT on every
+-- view in the research schema, so a new view is granted to it where the role exists.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'manna_research') THEN
+        GRANT SELECT ON research.teacher_usage TO manna_research;
+    END IF;
+END $$;

@@ -139,7 +139,8 @@ describe("app shell: the sidebar", () => {
 
     await user.click(menu.getByRole("button", { name: /照我的範本設計/ }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
-    expect(router.state.location.state).toEqual({ startTool: "mimic" });
+    // The tool is taken once: the history entry no longer carries it.
+    await waitFor(() => expect(router.state.location.state).toBeNull());
     // The composer is open, with that tool chosen.
     expect(await screen.findByRole("textbox", { name: "給 Manna 的要求" })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "照我的範本設計" })).toHaveAttribute("aria-checked", "true");

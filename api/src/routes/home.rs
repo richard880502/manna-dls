@@ -21,7 +21,8 @@ pub(super) async fn get(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct DisplayName {
-    /// Null or blank clears it.
+    /// Null or blank clears it; leaving the field out is a mistake (400), not a clear.
+    #[serde(deserialize_with = "Option::deserialize")]
     display_name: Option<String>,
 }
 

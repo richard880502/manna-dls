@@ -159,7 +159,9 @@ export function Sidebar({
     if (inMore(pathname) && !moreOpen) setMoreOpen(true);
   }
 
-  const reflections = pathname === "/record" && new URLSearchParams(search).get("show") === "reflection";
+  // 課程反思: its filtered list, and the page where a lesson is written up (課後補寫).
+  const writingUp = /^\/runs\/\d+\/review$/.test(pathname);
+  const reflections = (pathname === "/record" && new URLSearchParams(search).get("show") === "reflection") || writingUp;
 
   return (
     <IconsOnly value={collapsed}>
@@ -212,14 +214,14 @@ export function Sidebar({
               icon="record"
               label="課堂紀錄"
               count={nav?.run_count}
-              current={inside(pathname === "/record" && !reflections, pathname.startsWith("/runs/"))}
+              current={inside(pathname === "/record" && !reflections, pathname.startsWith("/runs/") && !writingUp)}
             />
             <SideLink
               to={REFLECTIONS_PATH}
               icon="edit"
               label="課程反思"
               badge={nav ? { value: nav.reflections_pending, hint: "篇待補寫" } : undefined}
-              current={inside(reflections, false)}
+              current={inside(pathname === "/record" && reflections, writingUp)}
             />
           </SideSection>
 

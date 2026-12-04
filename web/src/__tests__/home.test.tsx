@@ -375,3 +375,74 @@ describe("課程反思 (/record?show=reflection)", () => {
     expect(screen.queryByRole("link", { name: "看全部上課紀錄" })).not.toBeInTheDocument();
   });
 });
+
+describe("首頁: other fixes", () => {
+  it("the home composer from 新增備課 is not chosen again when Back returns to the entry", async () => {
+    signIn();
+    mockApi(baseRoutes());
+    const { router } = renderApp("/");
+    await screen.findByRole("heading", { name: HOME, level: 2 });
+    await act(() => router.navigate("/", { state: { startTool: "mimic" } }));
+    await screen.findByRole("textbox", { name: "給 Manna 的要求" });
+    await waitFor(() => expect(router.state.location.state).toBeNull());
+  });
+
+  it("highlights 課程反思, not 課堂紀錄, while a lesson is written up", async () => {
+    signIn();
+    mockApi({ ...baseRoutes(), "GET /api/runs": [] });
+    const { router } = renderApp("/");
+    await screen.findByRole("heading", { name: HOME, level: 2 });
+    await act(() => router.navigate("/runs/9/review"));
+    const nav = within(screen.getByRole("navigation", { name: "主要導覽" }));
+    await waitFor(() => expect(nav.getByRole("link", { name: /^課程反思/ })).toHaveAttribute("aria-current", "true"));
+    expect(nav.getByRole("link", { name: /^課堂紀錄/ })).not.toHaveAttribute("aria-current");
+  });
+
+  it("gives focus back to 設定稱呼 after the form closes", async () => {
+    signIn();
+    mockApi({
+      ...baseRoutes(),
+      "PUT /api/me/display-name": () => ({ display_name: null }),
+    });
+    const user = userEvent.setup();
+    renderApp("/");
+    await screen.findByRole("heading", { name: HOME, level: 2 });
+    const menu = await openAccountMenu(user);
+    await user.click(menu.getByRole("button", { name: "設定稱呼" }));
+    await user.click(menu.getByRole("button", { name: "取消" }));
+    expect(menu.getByRole("button", { name: "設定稱呼" })).toHaveFocus();
+  });
+
+  it("counts a 稱呼 in characters, not UTF-16 units", async () => {
+    signIn();
+    const api = mockApi({
+      ...baseRoutes(),
+      "PUT /api/me/display-name": (call: MockCall) => ({ display_name: (call.body as { display_name: string }).display_name }),
+    });
+    const user = userEvent.setup();
+    renderApp("/");
+    await screen.findByRole("heading", { name: HOME, level: 2 });
+    const menu = await openAccountMenu(user);
+    await user.click(menu.getByRole("button", { name: "設定稱呼" }));
+    await user.type(menu.getByRole("textbox", { name: "稱呼" }), "😀".repeat(20));
+    await user.click(menu.getByRole("button", { name: "儲存" }));
+    await waitFor(() => expect(api.callsTo("PUT", "/api/me/display-name")).toHaveLength(1));
+  });
+
+  it("Escape closes an open popover first and leaves the drawer open", async () => {
+    signIn();
+    mockApi(baseRoutes());
+    const user = userEvent.setup();
+    renderApp("/");
+    await screen.findByRole("heading", { name: HOME, level: 2 });
+    await user.click(screen.getByRole("button", { name: "選單" }));
+    const open = screen.getByRole("button", { name: /新增備課/ });
+    await user.click(open);
+    expect(open).toHaveAttribute("aria-expanded", "true");
+    await user.keyboard("{Escape}");
+    expect(open).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: "選單" })).toHaveAttribute("aria-expanded", "true");
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "選單" })).toHaveAttribute("aria-expanded", "false");
+  });
+});

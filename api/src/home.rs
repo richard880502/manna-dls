@@ -77,12 +77,34 @@ pub struct Home {
 
 pub async fn load(db: &PgPool, teacher_id: i64) -> AppResult<Home> {
     let nav = nav(db, teacher_id).await?;
-    let units: Vec<Unit> = sqlx::query_as(&format!(
-        "{UNIT_SELECT} ORDER BY last_activity_at DESC, u.id DESC"
-    ))
+    let mut units: Vec<Unit> = sqlx::query_as(&format!("{UNIT_SELECT} ORDER BY u.id DESC"))
+        .bind(teacher_id)
+        .fetch_all(db)
+        .await?;
+    // A unit's last activity also counts the prep conversations and draft reviews tied to it (the
+    // plan step counts them too).
+    let extra: Vec<(i64, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT unit_id, MAX(at) FROM (
+             SELECT s.unit_id, s.updated_at AS at FROM prep_sessions s
+              WHERE s.teacher_id = $1 AND s.deleted_at IS NULL AND s.unit_id IS NOT NULL
+             UNION ALL
+             SELECT d.unit_id, d.created_at FROM draft_reviews d
+              WHERE d.teacher_id = $1 AND d.unit_id IS NOT NULL
+         ) x GROUP BY unit_id",
+    )
     .bind(teacher_id)
     .fetch_all(db)
     .await?;
+    for (unit_id, at) in extra {
+        if let Some(unit) = units.iter_mut().find(|u| u.id == unit_id) {
+            unit.last_activity_at = unit.last_activity_at.max(at);
+        }
+    }
+    units.sort_by(|a, b| {
+        b.last_activity_at
+            .cmp(&a.last_activity_at)
+            .then(b.id.cmp(&a.id))
+    });
     let revised = revised_units(db, teacher_id).await?;
     let (recent_unit, other_units_in_progress) = match units.first() {
         None => (None, 0),
@@ -284,6 +306,16 @@ async fn lookback(db: &PgPool, teacher_id: i64) -> AppResult<Option<Lookback>> {
     }))
 }
 
+/// Unicode format characters (category Cf): zero-width and bidirectional controls, which make a
+/// name look different from what it is.
+fn is_format_char(c: char) -> bool {
+    matches!(c,
+        '\u{00AD}' | '\u{0600}'..='\u{0605}' | '\u{061C}' | '\u{06DD}' | '\u{070F}' | '\u{180E}'
+        | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}'
+        | '\u{2066}'..='\u{206F}' | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}'
+        | '\u{E0001}' | '\u{E0020}'..='\u{E007F}')
+}
+
 /// The 稱呼 as stored: trimmed, 1 to [`DISPLAY_NAME_MAX`] characters, or None when empty (cleared).
 pub fn clean_display_name(raw: Option<&str>) -> AppResult<Option<String>> {
     let Some(name) = raw.map(str::trim).filter(|n| !n.is_empty()) else {
@@ -294,7 +326,7 @@ pub fn clean_display_name(raw: Option<&str>) -> AppResult<Option<String>> {
             "稱呼最多 {DISPLAY_NAME_MAX} 個字。"
         )));
     }
-    if name.chars().any(char::is_control) {
+    if name.chars().any(|c| c.is_control() || is_format_char(c)) {
         return Err(AppError::bad_request("稱呼不能包含換行或控制字元。"));
     }
     Ok(Some(name.to_string()))
@@ -337,5 +369,7 @@ mod tests {
         assert!(clean_display_name(Some(&"字".repeat(21))).is_err());
         assert!(clean_display_name(Some(&"字".repeat(20))).is_ok());
         assert!(clean_display_name(Some("a\nb")).is_err());
+        assert!(clean_display_name(Some("林\u{200b}老師")).is_err());
+        assert!(clean_display_name(Some("a\u{202e}b")).is_err());
     }
 }

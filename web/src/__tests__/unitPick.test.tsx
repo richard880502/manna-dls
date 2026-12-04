@@ -2,8 +2,8 @@
 // the one to the other, and sent only when a listed unit is picked.
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
 import { emptyHomeDraft, saveHomeDraft } from "../lib/longMaterial";
+import { beforeEach, describe, expect, it } from "vitest";
 import { prepSession } from "../test/fixtures/prep";
 import { baseRoutes, mockApi, renderApp, respond, signIn, unitWith } from "../test/mockApi";
 
@@ -27,8 +27,11 @@ const pick = () => screen.findByRole("combobox", { name: PICK });
 const asks = () => screen.queryByRole("combobox", { name: PICK });
 const box = () => screen.getByRole("textbox", { name: "給 Manna 的要求" });
 const tile = (name: string) => screen.getByRole("radio", { name });
-/** The composer opens when a card is chosen; a box that comes back filled in is open too. */
-const withTyped = (text: string) => saveHomeDraft("default", { ...emptyHomeDraft(), text });
+/** 「或直接跟 Manna 說你想做什麼」, then the words: the box with no card chosen. */
+async function typeFree(user: ReturnType<typeof userEvent.setup>, text: string) {
+  await user.click(await screen.findByRole("button", { name: "或直接跟 Manna 說你想做什麼" }));
+  await user.type(box(), text);
+}
 
 beforeEach(() => signIn());
 
@@ -36,8 +39,8 @@ describe("「這是哪個單元的？」", () => {
   it("is asked on the home page, with the unit worked on last first, and nothing is sent unpicked", async () => {
     const api = mockApi(routes());
     const user = userEvent.setup();
-    withTyped("怎麼讓學生開口？");
     renderApp("/");
+    await typeFree(user, "怎麼讓學生開口？");
     const select = await pick();
     expect(select).toHaveValue("");
     expect([...select.querySelectorAll("option")].map((o) => o.textContent)).toEqual(["不選", "假設語氣", "倒裝句單元"]);
@@ -51,8 +54,8 @@ describe("「這是哪個單元的？」", () => {
   it("sends the picked unit with the conversation", async () => {
     const api = mockApi(routes());
     const user = userEvent.setup();
-    withTyped("怎麼讓學生開口？");
     renderApp("/");
+    await typeFree(user, "怎麼讓學生開口？");
     await user.selectOptions(await pick(), "倒裝句單元");
     await user.click(screen.getByRole("button", { name: "送出" }));
     await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));
@@ -62,13 +65,14 @@ describe("「這是哪個單元的？」", () => {
   it("is not asked where no worksheet comes of it: 逐步設計 and a 課堂活動", async () => {
     const api = mockApi(routes());
     const user = userEvent.setup();
-    // Typed words that make a 課堂活動.
-    withTyped("設計一個活動");
     renderApp("/");
-    await screen.findByRole("textbox", { name: "給 Manna 的要求" });
+    // With 「AI 幫我設計」 the question is there (so the units have loaded) ...
+    await user.click(await screen.findByRole("radio", { name: "AI 幫我設計" }));
+    expect(await pick()).toBeInTheDocument();
     await waitFor(() => expect(api.callsTo("GET", "/api/units")).toHaveLength(1));
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(asks()).not.toBeInTheDocument();
+    // ... and typed words that make a 課堂活動 take it away.
+    await typeFree(user, "設計一個活動");
+    await waitFor(() => expect(asks()).not.toBeInTheDocument());
     await user.click(tile("AI 幫我設計"));
     expect(await pick()).toBeInTheDocument();
     // 逐步設計 asks for its unit itself.

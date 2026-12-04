@@ -137,7 +137,7 @@ export function Layout() {
     if (!drawerOpen) return undefined;
     sideRef.current?.querySelector<HTMLElement>("a[href]")?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.defaultPrevented) return;
       setDrawerAt(null);
       menuRef.current?.focus();
     };

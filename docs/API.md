@@ -4064,12 +4064,13 @@ interface Home {
 ```
 
 - `nav`：`prep_count` 是「備課」頁列出的東西數（備課對話、不屬於任何對話的有內容學習單、逐步設計或有七步內容的課例），`run_count` 是已結束的上課紀錄數，`reflections_pending` 是其中還沒補寫（`review_completed_at` 為 null）的數目。
-- `recent_unit`：最近動過的單元（`last_activity_at`）。五個步驟依資料判斷：`core`（單元想法有寫）、`plan`（有課例或學習單）、`record`（有上課紀錄，`note` 是「N 個標記」）、`reflect`（補寫完成）、`revise`（單元後修訂；目前沒有來源，永遠未完成，`hint` 是「教完後 3–7 天」）。`next` 是第一個沒做的步驟。沒有單元時是 `null`。
+- `recent_unit`：最近動過的單元。「動過」取單元的 `last_activity_at`、與單元相連的備課對話（`prep_sessions.updated_at`）和初稿檢核（`draft_reviews.created_at`）中最新的一個；`other_units_in_progress` 用同一個時間判斷。五個步驟依資料判斷：`core`（單元想法的「前」版本**按下完成**〔`completed_at`〕，只存草稿不算）、`plan`（有課例、學習單、備課對話或初稿檢核）、`record`（有上課紀錄，`note` 是「N 個標記」）、`reflect`（補寫完成）、`revise`（單元後修訂；目前沒有來源，永遠未完成，`hint` 是「教完後 3–7 天」）。`next` 是第一個沒做的步驟。沒有單元時是 `null`。
 - `other_units_in_progress`：其他「建立後又動過」且還沒修訂的單元數；0 時前端不顯示「查看更多」。
 - `lookback`：先找台灣日期今天、在往年建立的單元（「那年今天」）；沒有就取 28 天前以上、最接近 91 天前建立的單元；都沒有是 `null`。
-- `PUT /api/me/display-name`：去頭尾空白，1–20 字，不含控制字元；空字串或 `null` 清掉（回 `null`）。超過 20 字或含控制字元 → 400。記一筆 `usage_logs`（`event = display_name_changed`，`payload = {"set": true|false}`，**不記內容**）。
+- `PUT /api/me/display-name`：去頭尾空白，1–20 字，不含控制字元；空字串或 `null` 清掉（回 `null`）；欄位缺少 → 400。超過 20 個字（以字元計）、含控制字元或 Unicode 格式字元（零寬、雙向控制）→ 400。記一筆 `usage_logs`（`event = display_name_changed`，`payload = {"set": true|false}`，**不記內容**）。
 - `GET /api/me` 的 `Teacher` 多 `display_name: string | null`。稱呼只給本人看：不出現在社群的卡片與貼文、研究匯出與 `research.*` 視圖（`research.teachers` 不含它）。
 - `teachers.display_name`（`TEXT`，可空，`CHECK` 去空白後 1–20 字）與視圖 `research.teacher_usage`（`teacher_id`、`research_id`、`prompt_tokens`、`completion_tokens`、`model_calls`、`active_seconds`）由 migration `0080` 建立；視圖取代舊首頁統計的查詢條件（排除 `pending` 與 `admin_model_test`），不含稱呼。
+- 「本週熱門」的一週是依**分享時間**（`shared_at`）算的，卡片上的被借用次數則是累計的全部次數，不只這一週。
 - 舊的 `GET /api/home-stats` 仍在，但網頁不再呼叫；`POST /api/home-stats/worksheet-activity`（接受 UTC 時戳 `{ started_at, ended_at }`，每次最多 30 秒，成功回 `204`，只記有互動的前景學習單工作頁，伺服器按教師與台灣日期合併重疊區間）仍由學習單工作頁使用。
 
 首頁右欄（只在研究開關「社群」開啟時）用社群的三個讀取：`GET /api/community/worksheets?sort=remixed&since_days=7&limit=3`（本週熱門；「最新」是 `sort=newest`）、`GET /api/community/mine?shared_only=true&sort=remixed&limit=5` 與 `GET /api/community/mine/summary`（我的分享）。社群關閉時前端完全不呼叫。
@@ -4286,7 +4287,7 @@ interface WsTemplateDetail { /* …既有欄位… */
 | `GET /api/community/worksheets` | 探索：所有分享中、未刪除的學習單（含自己的，`is_mine`）。查詢：`q`（搜尋字，≤ 100 字，規則見 `docs/SEARCH.md`；比對標題 5、素材類型與學生任務 `labels` 3、內容／語言目標 `objectives` 2，不搜學習單內文；`%`、`_` 當一般字元）、`sort` = `relevance`（有 `q` 時的預設，相關程度高到低再依分享時間新到舊）／`newest`（沒有 `q` 時的預設）／`remixed`／`saved`（明確指定的排序優先；`relevance` 沒有搜尋字時等同 `newest`）、`output` = `worksheet`／`comprehension`／`tiered`、`level` = `basic`／`standard`／`advanced`（有這個版本）、`since_days`（1–366，只留最近 N 天內**分享**〔`shared_at`〕的，超出範圍 400）、`limit`（預設 24，最多 60）、`offset`。→ `{items: [Card], total, limit, offset}`。有搜尋字時每張 Card 多 `match: {fields: ("title"\|"labels"\|"objectives")[], snippet: null}`，沒有搜尋字時沒有 `match` |
 | `GET /api/community/saves` | 我的收藏，最新收藏在前；同樣的查詢；有搜尋字時先依相關程度（其他 `sort` 值照舊被忽略）。→ 同上（含 `match`），每項多 `saved_at`，另有 `unavailable`（已取消分享或刪除、現在看不到的收藏數） |
 | `GET /api/community/mine` | 我的分享：自己有內容的學習單，最近修改在前（`q`、`shared_only=true` 只列分享中且沒被隱藏的、`sort=remixed` 被借用最多的在前〔其次最近修改〕、`limit`、`offset`；`q` 規則與欄位同探索，有搜尋字時先依相關程度）。→ `{items: [{id, title, updated_at, shared, shared_at, name, allow_remix, saves, remixes, output, levels, cover, hidden, note, links, images, match?}], total, limit, offset}`（`hidden`＝主持人隱藏了；`note`／`links`／`images` 是自己的貼文內容，第二個開關關閉時為空） |
-| `GET /api/community/mine/summary` | 我的分享的合計：`{remixes}`＝自己分享中的學習單被借用（拿來改）的總次數。社群關閉時同其他社群端點（404） |
+| `GET /api/community/mine/summary` | 我的分享的合計：`{remixes}`＝自己分享中的學習單被借用（拿來改）的總次數。社群關閉時同其他社群端點（503） |
 | `GET /api/community/worksheets/{id}` | 預覽（唯讀）：`?level=` 選版本（預設第一個）。→ 下面的 `Meta` 加 `level`、`sheet`（學生版 `WsSheet`，含它印的圖）與 `note`、`links`、`images`（擁有者的說明、連結、圖片）。不在分享中、已刪除、被主持人隱藏 404。記 `community_view` |
 | `GET /api/community/worksheets/{id}/images/{image_id}` | 預覽裡的一張圖（JPEG）；只有分享中、該位置目前的圖 |
 | `POST`／`DELETE /api/community/worksheets/{id}/save` | 收藏／取消收藏 → `{id, saved}`。不能收藏自己的（400）；不在分享中 404（取消收藏不受限）；重複無害 |

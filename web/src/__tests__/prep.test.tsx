@@ -49,7 +49,6 @@ import {
   type MockCall,
 } from "../test/mockApi";
 import { openBarPopover } from "../test/menus";
-import { emptyHomeDraft, saveHomeDraft } from "../lib/longMaterial";
 
 const HOME = "今天想準備什麼？";
 const SESSIONS = "/api/prep-sessions";
@@ -438,11 +437,11 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
       [`GET ${S7}`]: session([turn("chat", { status: "running" })]),
     });
     const user = userEvent.setup();
-    // A restored draft opens the composer with no card chosen (a chat).
-    saveHomeDraft("default", { ...emptyHomeDraft(), text: "草稿" });
     const { router } = renderApp("/");
     await screen.findByRole("heading", { name: HOME, level: 2 });
-    await user.clear(box());
+    // The quiet link opens the box with no card chosen.
+    await user.click(screen.getByRole("button", { name: "或直接跟 Manna 說你想做什麼" }));
+    expect(box()).toHaveFocus();
     expect(screen.getByRole("button", { name: "送出" })).toBeDisabled();
 
     await user.type(box(), "第一行{Shift>}{Enter}{/Shift}第二行");
@@ -465,10 +464,10 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
     signIn();
     mockApi(baseRoutes());
     const user = userEvent.setup();
-    // A restored draft opens the composer with no card chosen.
-    saveHomeDraft("default", { ...emptyHomeDraft(), text: "草稿" });
     renderApp("/");
     await screen.findByRole("heading", { name: HOME, level: 2 });
+    // The free link opens the box with no card chosen.
+    await user.click(screen.getByRole("button", { name: "或直接跟 Manna 說你想做什麼" }));
     expect(chips().getAllByRole("radio").map((b) => b.querySelector(".prep-card-title")?.textContent)).toEqual([
       "AI 幫我設計",
       "照我的範本設計",

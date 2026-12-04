@@ -197,14 +197,7 @@
 }
 
 /* ================= 首頁 ================= */
-/* The head of the classes page still uses these two. */
-.home-head {
-  max-width: 40rem;
-  margin: var(--space-lg) auto 0;
-  text-align: center;
-}
-
-.home-head .lead,
+/* The generator's head (create pages). */
 .create-head .lead {
   margin-top: var(--space-xs);
   color: var(--color-ink-2);
@@ -1140,11 +1133,6 @@
 
 /* ================= phone ================= */
 @media (max-width: 47.5rem) {
-  .home-head {
-    margin-top: 0;
-  }
-
-  .home-head h1,
   .create-head h1 {
     font-size: var(--text-2xl);
   }
@@ -1268,4 +1256,10 @@
 
 .objective-draft.is-off > :not(.objective-draft-head) {
   opacity: 0.55;
+}
+
+/* The quiet way into the box without choosing a card. */
+.prep-free {
+  margin: calc(var(--space-xs) * -1) 0 var(--space-md);
+  font-size: var(--text-sm);
 }

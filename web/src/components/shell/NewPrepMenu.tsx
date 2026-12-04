@@ -2,7 +2,11 @@ import { useLayoutEffect, useState, type CSSProperties } from "react";
 import { Link, useNavigate } from "react-router";
 import { PREP_ENTRIES, type StartTool } from "../../lib/create";
 import { Icon } from "../Icon";
+import { useMediaQuery } from "../../lib/useMediaQuery";
 import { usePopover } from "../Popover";
+
+/** From here the sidebar can be a rail beside the page; on a phone it is a drawer, never a rail. */
+const WIDE_QUERY = "(min-width: 56.25rem)";
 
 /**
  * 「＋新增備課」: opens a menu of the four ways into prepping (PREP_ENTRIES, the same four as the
@@ -13,6 +17,8 @@ import { usePopover } from "../Popover";
 export function NewPrepMenu({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
   const menu = usePopover();
   const navigate = useNavigate();
+  const wide = useMediaQuery(WIDE_QUERY);
+  const rail = collapsed && wide;
   const [placeAt, setPlaceAt] = useState<CSSProperties>({});
   const { open, close, triggerRef, rootRef } = menu;
 
@@ -21,11 +27,11 @@ export function NewPrepMenu({ collapsed, onNavigate }: { collapsed: boolean; onN
     const rect = triggerRef.current?.getBoundingClientRect();
     if (!rect) return;
     setPlaceAt(
-      collapsed
+      rail
         ? { left: rect.right + 8, top: rect.top, width: "15rem" }
         : { left: rect.left, top: rect.bottom + 6, width: rect.width },
     );
-  }, [open, collapsed, triggerRef]);
+  }, [open, rail, triggerRef]);
 
   const done = () => {
     close();
@@ -39,7 +45,6 @@ export function NewPrepMenu({ collapsed, onNavigate }: { collapsed: boolean; onN
         ref={triggerRef}
         className="new-prep-button"
         aria-expanded={open}
-        aria-haspopup="true"
         aria-controls="new-prep-menu"
         title={collapsed ? "新增備課" : undefined}
         onClick={menu.toggle}

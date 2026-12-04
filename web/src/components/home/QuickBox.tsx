@@ -338,6 +338,19 @@ export function QuickBox({ units }: { units: Unit[] | null }) {
   useEffect(() => {
     if (focusTick > 0) boxRef.current?.focus();
   }, [focusTick]);
+  // The tool was taken: drop it from the history entry, so Back (to this entry) does not choose it again.
+  useEffect(() => {
+    if (startTool) navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+  }, [startTool, navigate, location.pathname, location.search]);
+
+  /** 「或直接跟 Manna 說你想做什麼」: the box with no card chosen, so the words decide (a chat, or a tool by its words). */
+  function openFree() {
+    setClicked(null);
+    setNeedMaterial(false);
+    setNeedSlots(false);
+    setRevealed(true);
+    setFocusTick((n) => n + 1);
+  }
 
   /**
    * 更多設定: the full form for the chosen tool. What is already attached here (the article, pasted
@@ -376,6 +389,11 @@ export function QuickBox({ units }: { units: Unit[] | null }) {
         onPick={pickTool}
         review={{ article: choice, paragraphIds: selection } satisfies DraftReviewStart}
       />
+      <p className="prep-free">
+        <button type="button" className="text-link is-plain" onClick={openFree}>
+          或直接跟 Manna 說你想做什麼
+        </button>
+      </p>
       {revealed && (
         <>
           <section className="compose-card is-quick" aria-label="快速開始">

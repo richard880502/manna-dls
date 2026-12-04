@@ -273,6 +273,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+.side-link[aria-current] .side-count {
+  color: var(--color-ink-2); /* muted is 4.4:1 on the selected pill; this is 8:1 */
+}
+
 .side-badge {
   display: inline-grid;
   place-items: center;

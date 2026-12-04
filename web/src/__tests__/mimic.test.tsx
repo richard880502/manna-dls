@@ -6,7 +6,6 @@
 // Manna reads the teacher's worksheet, once it is done, and when reading failed.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { emptyHomeDraft, saveHomeDraft } from "../lib/longMaterial";
 import { beforeEach, describe, expect, it } from "vitest";
 import type {
   Material,
@@ -563,12 +562,13 @@ async function attachLessonText(user: ReturnType<typeof userEvent.setup>, title:
 }
 
 describe("照我的學習單做 on the home quick box", () => {
-  /** The composer stays hidden until a card is chosen: pick 「AI 幫我設計」, or restore a draft. */
-  async function openHome(draft?: string) {
-    if (draft) saveHomeDraft("default", { ...emptyHomeDraft(), text: draft });
+  /** The composer stays hidden until a card is chosen: pick 「AI 幫我設計」, or use the free link. */
+  async function openHome(free = false) {
     const rendered = renderApp("/");
     await screen.findByRole("heading", { name: "今天想準備什麼？", level: 2 });
-    if (!draft) await userEvent.setup().click(quickChips().getByRole("radio", { name: "AI 幫我設計" }));
+    const user = userEvent.setup();
+    if (free) await user.click(screen.getByRole("button", { name: "或直接跟 Manna 說你想做什麼" }));
+    else await user.click(quickChips().getByRole("radio", { name: "AI 幫我設計" }));
     return rendered;
   }
 
@@ -610,8 +610,7 @@ describe("照我的學習單做 on the home quick box", () => {
   it("typed words pick it while no chip was clicked", async () => {
     mockApi(routes());
     const user = userEvent.setup();
-    await openHome("草稿");
-    await user.clear(quickBox());
+    await openHome(true);
     await user.type(quickBox(), "照這份的樣式，題目少一點");
     expect(quickPressed()).toEqual(["照我的範本設計"]);
     expect(quickCard().getByRole("button", { name: "附上學習單範本" })).toBeInTheDocument();

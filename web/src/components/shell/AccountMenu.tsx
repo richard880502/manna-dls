@@ -30,10 +30,16 @@ function NameForm({ initial, onDone }: { initial: string; onDone: () => void }) 
   async function save(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
+    const name = value.trim();
+    // Counted in characters, as the server counts them (not UTF-16 units).
+    if ([...name].length > DISPLAY_NAME_MAX) {
+      setError(`稱呼最多 ${DISPLAY_NAME_MAX} 個字。`);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      await setDisplayName(value.trim() || null);
+      await setDisplayName(name || null);
       onDone();
     } catch (err) {
       setError(errorMessage(err));
@@ -48,7 +54,6 @@ function NameForm({ initial, onDone }: { initial: string; onDone: () => void }) 
         id={`${id}-name`}
         ref={input}
         value={value}
-        maxLength={DISPLAY_NAME_MAX}
         placeholder="例如：林老師"
         aria-describedby={`${id}-hint`}
         disabled={busy}
@@ -80,6 +85,12 @@ export function AccountMenu() {
   const { triggerRef, rootRef } = menu;
   const panelId = useId();
   const [editing, setEditing] = useState(false);
+  // Closing the 稱呼 form (saved or cancelled) hands focus back to the button that opened it.
+  const [backTick, setBackTick] = useState(0);
+  const editRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (backTick > 0) editRef.current?.focus();
+  }, [backTick]);
   if (!teacher) return null;
   const canKnowledge = can(teacher, "manage_knowledge");
   const canAdminister = can(teacher, "administer");
@@ -118,9 +129,13 @@ export function AccountMenu() {
             {named && <span className="account-who-id">{teacher.research_id}</span>}
           </p>
           {editing ? (
-            <NameForm initial={teacher.display_name ?? ""} onDone={() => setEditing(false)} />
+            <NameForm initial={teacher.display_name ?? ""} onDone={() => {
+                setEditing(false);
+                setBackTick((n) => n + 1);
+              }}
+            />
           ) : (
-            <button type="button" className="account-item" onClick={() => setEditing(true)}>
+            <button type="button" ref={editRef} className="account-item" onClick={() => setEditing(true)}>
               <Icon name="edit" />
               {named ? "修改稱呼" : "設定稱呼"}
             </button>

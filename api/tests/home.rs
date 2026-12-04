@@ -251,11 +251,11 @@ async fn lookback_is_the_unit_started_on_this_day_in_an_earlier_year() {
     let t = app.teacher("T-HOME-5", "general").await;
     let recent = app.create_unit(&t, "Started Today").await;
     let older = app.create_unit(&t, "A Year Ago").await;
-    // Today does not count: it is not an earlier year.
+    // Today does not count: it is not an earlier year. (Four years back keeps a Feb 29 valid.)
     assert_eq!(home(&app, &t).await["lookback"], Value::Null);
     sqlx::query(
         "UPDATE units SET created_at =
-           ((now() AT TIME ZONE 'Asia/Taipei') - interval '2 years') AT TIME ZONE 'Asia/Taipei'
+           ((now() AT TIME ZONE 'Asia/Taipei') - interval '4 years') AT TIME ZONE 'Asia/Taipei'
           WHERE id = $1",
     )
     .bind(older)
@@ -294,6 +294,9 @@ async fn lookback_falls_back_to_the_unit_closest_to_three_months_ago() {
 async fn the_display_name_is_set_trimmed_cleared_and_checked() {
     let app = test_app!();
     let t = app.teacher("T-HOME-7", "general").await;
+    // Leaving the field out is a mistake, not a clear.
+    let (s, v) = app.put("/api/me/display-name", Some(&t), json!({})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
     let (_, me) = app.get("/api/me", Some(&t)).await;
     assert_eq!(me["display_name"], Value::Null);
 
@@ -309,7 +312,12 @@ async fn the_display_name_is_set_trimmed_cleared_and_checked() {
     let (_, me) = app.get("/api/me", Some(&t)).await;
     assert_eq!(me["display_name"], "林老師");
 
-    for bad in [json!("字".repeat(21)), json!("兩行\n字")] {
+    for bad in [
+        json!("字".repeat(21)),
+        json!("兩行\n字"),
+        json!("林\u{200b}老師"),
+        json!("a\u{202e}b"),
+    ] {
         let (s, v) = app
             .put(
                 "/api/me/display-name",
@@ -442,4 +450,24 @@ async fn research_teacher_usage_has_a_row_per_teacher_with_tokens_and_active_sec
     .await
     .unwrap();
     assert_eq!(none, (0, 0, 0, 0));
+}
+
+#[tokio::test]
+async fn a_prep_conversation_tied_to_a_unit_makes_it_the_recent_one() {
+    let app = test_app!();
+    let t = app.teacher("T-HOME-RECENT", "general").await;
+    let first = app.create_unit(&t, "Older Unit").await;
+    let second = app.create_unit(&t, "Newer Unit").await;
+    assert_eq!(home(&app, &t).await["recent_unit"]["id"], second);
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO prep_sessions (teacher_id, title, unit_id, updated_at)
+         VALUES ((SELECT teacher_id FROM units WHERE id = $1), 'Chat', $1, now() + interval '1 hour')
+         RETURNING id",
+    )
+    .bind(first)
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    assert!(id > 0);
+    assert_eq!(home(&app, &t).await["recent_unit"]["id"], first);
 }
