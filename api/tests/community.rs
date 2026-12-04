@@ -1571,14 +1571,14 @@ async fn my_shares_can_list_only_the_shared_most_borrowed_first_and_sum_the_borr
     assert_eq!(ids(&all).len(), 3);
 
     let (_, sum) = app.get("/api/community/mine/summary", Some(&owner)).await;
-    assert_eq!(sum, json!({"remixes": 3}));
+    assert_eq!(sum, json!({"remixes": 3, "stickers": 0}));
     let (_, none) = app.get("/api/community/mine/summary", Some(&b)).await;
-    assert_eq!(none, json!({"remixes": 0}));
+    assert_eq!(none, json!({"remixes": 0, "stickers": 0}));
 
     // A withdrawn share no longer counts.
     unshare(&app, &owner, quiet).await;
     let (_, sum) = app.get("/api/community/mine/summary", Some(&owner)).await;
-    assert_eq!(sum, json!({"remixes": 2}));
+    assert_eq!(sum, json!({"remixes": 2, "stickers": 0}));
 }
 
 #[tokio::test]

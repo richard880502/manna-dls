@@ -8,6 +8,7 @@ import { useSearchSort } from "../search/useSearchSort";
 import { Card } from "./Card";
 import { OUTPUT_LABEL } from "../../lib/bloom";
 import { PreviewOverlay } from "./Preview";
+import { RemixOfferDialog } from "./RemixOfferDialog";
 import { useCardActions } from "./useCardActions";
 import { useCommunityList } from "./useCommunityList";
 
@@ -136,8 +137,10 @@ export function BrowseTab({ kind }: { kind: "explore" | "saved" }) {
           onClose={() => setOpen(null)}
           onToggleSave={(c) => void actions.toggleSave(c)}
           onRemix={(c) => void actions.remix(c)}
+          onSticker={(c, s) => void actions.sticker(c, s)}
         />
       )}
+      <RemixOfferDialog actions={actions} />
     </div>
   );
 }

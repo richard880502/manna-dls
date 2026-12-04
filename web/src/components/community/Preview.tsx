@@ -9,6 +9,7 @@ import { BlockPicker } from "./BlockPicker";
 import { Counts } from "./Counts";
 import { PostExtras } from "./PostText";
 import { ReportButton } from "./ReportDialog";
+import { StickerRow } from "./StickerRow";
 import { outputLabel } from "./labels";
 
 
@@ -23,6 +24,7 @@ export function PreviewOverlay({
   onClose,
   onToggleSave,
   onRemix,
+  onSticker,
   review,
 }: {
   card: CommunityMeta;
@@ -30,6 +32,8 @@ export function PreviewOverlay({
   onClose: () => void;
   onToggleSave: (card: CommunityMeta) => void;
   onRemix: (card: CommunityMeta) => void;
+  /** Give (a key), change, or take back (`null`) the viewer's sticker; without it the row is not shown. */
+  onSticker?: (card: CommunityMeta, sticker: string | null) => void;
   /** The PI looking at a reported post: no save, remix, block picking or report. */
   review?: boolean;
 }) {
@@ -72,7 +76,7 @@ export function PreviewOverlay({
             <span className="com-owner">{card.is_mine ? `${card.owner_name}（你）` : card.owner_name}</span>
             {kind && <span className="soft-tag">{kind}</span>}
           </p>
-          <Counts saves={card.saves} remixes={card.remixes} />
+          <Counts saves={card.saves} remixes={card.remixes} stickers={card.stickers} />
           {preview && <PostExtras note={preview.note} links={preview.links} images={preview.images} label="作者的說明" />}
           {preview?.resources && preview.resources.length > 0 && (
             <div className="com-ov-resources">
@@ -131,6 +135,19 @@ export function PreviewOverlay({
                 <p className="field-hint">這份學習單的老師沒有開放改編。</p>
               )}
               <ReportButton kind="worksheet" id={card.id} />
+            </div>
+          )}
+          {!review && !card.is_mine && onSticker && (
+            <div className="com-ov-sticker">
+              <p className="field-hint">
+                {card.my_sticker ? "你送了一張貼紙。再按一次可以收回，也可以換一張。" : "覺得好用？送一張貼紙給作者，作者只會看到數量。"}
+              </p>
+              <StickerRow
+                current={card.my_sticker ?? null}
+                busy={busy}
+                onPick={(key) => onSticker(card, key)}
+                onClear={() => onSticker(card, null)}
+              />
             </div>
           )}
           {!review && !card.is_mine && card.allow_remix && (

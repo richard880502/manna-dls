@@ -45,6 +45,7 @@ import type {
   AdminCommunityPostPage,
   AdminCommunityReport,
   CommunityReported,
+  CommunityStickerState,
   CommunityReportRequest,
   PostImage,
   ResourceDetail,
@@ -447,6 +448,10 @@ export const api = {
     save: (id: number) => post<{ id: number; saved: boolean }>(`/community/worksheets/${id}/save`),
     unsave: (id: number) => del<{ id: number; saved: boolean }>(`/community/worksheets/${id}/save`),
     remix: (id: number) => post<{ worksheet_id: number }>(`/community/worksheets/${id}/remix`),
+    /** 送（或換）一張預設貼紙；一人一份學習單一張 */
+    giveSticker: (id: number, sticker: string) =>
+      put<CommunityStickerState>(`/community/worksheets/${id}/sticker`, { sticker }),
+    takeBackSticker: (id: number) => del<CommunityStickerState>(`/community/worksheets/${id}/sticker`),
     useAsTemplate: (id: number) => post<WsTemplateDetail>(`/community/worksheets/${id}/template`),
     compose: (body: CommunityComposeRequest) => post<CommunityComposeResult>("/community/compose", body),
     composeAvailability: (worksheetIds: number[]) =>

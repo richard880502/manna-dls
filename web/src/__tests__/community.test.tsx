@@ -227,6 +227,8 @@ describe("社群: tabs and explore", () => {
     const { router } = renderApp("/community");
     const grid = within(await screen.findByRole("list", { name: "分享的學習單" }));
     await user.click(grid.getByRole("button", { name: "拿來改" }));
+    // The optional 貼紙 offer comes first; skipping it opens the copy.
+    await user.click(await screen.findByRole("button", { name: "不用了，去看副本" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/worksheets/90"));
     expect(api.callsTo("POST", "/api/community/worksheets/11/remix")).toHaveLength(1);
   });

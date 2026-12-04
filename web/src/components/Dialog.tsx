@@ -28,6 +28,14 @@ interface DialogControl {
 const DialogContext = createContext<DialogControl | null>(null);
 
 /**
+ * The open dialogs, in the order they opened. Only the last one answers keys and clicks: a dialog
+ * opened on top of another (the remix sticker offer on top of the worksheet preview) must not
+ * fight it over Tab, Escape and the scrim, and `stopPropagation` cannot stop another listener on
+ * the same node.
+ */
+const openDialogs: object[] = [];
+
+/**
  * For a form inside a <Dialog>: says whether it is busy (saving) or dirty (has typed input), so
  * the dialog does not close by accident. Returns `requestClose` for the form's own 取消 button
  * (null outside a dialog).
@@ -97,6 +105,8 @@ export function Dialog({
 }) {
   const ids = useId();
   const ref = useRef<HTMLDivElement>(null);
+  /** This dialog's place in {@link openDialogs}: only the top one answers. */
+  const [token] = useState<object>(() => ({}));
   const [guards, setGuards] = useState<Record<string, Guard>>({});
   const setGuard = useCallback((key: string, guard: Guard | null) => {
     setGuards((prev) => {
@@ -153,11 +163,17 @@ export function Dialog({
   }, [confirming]);
 
   useEffect(() => {
+    // Only the top dialog answers: a dialog opened on top of another must not fight it over Tab,
+    // Escape and clicks.
+    openDialogs.push(token);
+    const onTop = () => openDialogs[openDialogs.length - 1] === token;
     // A press outside the dialog (on the scrim) asks to close it.
     const onPointer = (event: Event) => {
+      if (!onTop()) return;
       if (event.target instanceof Node && ref.current && !ref.current.contains(event.target)) requestClose();
     };
     const onKeyDown = (event: KeyboardEvent) => {
+      if (!onTop()) return;
       if (event.key === "Escape") {
         event.stopPropagation();
         const cur = live.current;
@@ -190,8 +206,10 @@ export function Dialog({
     return () => {
       document.removeEventListener("keydown", onKeyDown, true);
       document.removeEventListener("mousedown", onPointer);
+      const at = openDialogs.indexOf(token);
+      if (at >= 0) openDialogs.splice(at, 1);
     };
-  }, [requestClose, keepEditing]);
+  }, [requestClose, keepEditing, token]);
 
   const large = size === "large";
   // Drawn on <body>: a dialog opened inside a sticky pane (the prep page's worksheet and

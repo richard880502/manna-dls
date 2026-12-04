@@ -681,6 +681,15 @@
   color: var(--color-accent-text);
 }
 
+.share-summary .sticker-total strong,
+.share-sticker {
+  color: var(--color-sticker-count);
+}
+
+.share-sticker {
+  font-size: var(--text-xs);
+}
+
 .share-list {
   display: grid;
   gap: var(--space-3xs);

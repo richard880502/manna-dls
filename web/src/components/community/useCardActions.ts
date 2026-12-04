@@ -3,14 +3,23 @@ import { useNavigate } from "react-router";
 import { ApiError, api, errorMessage } from "../../api/client";
 import type { CommunityMeta } from "../../api/types";
 
+/** A remix just made: the copy to open, and the card it came from (for the sticker offer). */
+export interface RemixOffer {
+  card: CommunityMeta;
+  worksheetId: number;
+}
+
 /**
- * 收藏 and 拿來改 for a tile or the preview. `onChange` hears the new numbers (a save toggled) or
- * `null` when the worksheet is no longer shared (the server says 404).
+ * 收藏, 拿來改 and 貼紙 for a tile or the preview. `onChange` hears the new numbers (a save
+ * toggled, a sticker given) or `null` when the worksheet is no longer shared (the server says
+ * 404). A remix does not navigate at once: it sets `offer`, and the caller shows
+ * {@link RemixOfferDialog} (a gentle, optional 送貼紙) before `finishOffer` opens the copy.
  */
 export function useCardActions(onChange: (id: number, change: Partial<CommunityMeta> | null) => void) {
   const navigate = useNavigate();
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [offer, setOffer] = useState<RemixOffer | null>(null);
 
   const run = useCallback(
     async (card: CommunityMeta, action: () => Promise<void>) => {
@@ -53,10 +62,31 @@ export function useCardActions(onChange: (id: number, change: Partial<CommunityM
     (card: CommunityMeta) =>
       run(card, async () => {
         const { worksheet_id } = await api.community.remix(card.id);
-        void navigate(`/worksheets/${worksheet_id}`);
+        // Already thanked: nothing to offer.
+        if (card.my_sticker) void navigate(`/worksheets/${worksheet_id}`);
+        else setOffer({ card, worksheetId: worksheet_id });
       }),
     [run, navigate],
   );
 
-  return { busyId, error, toggleSave, remix };
+  /** Give, change (`sticker` set) or take back (`null`) the caller's sticker. */
+  const sticker = useCallback(
+    (card: CommunityMeta, sticker: string | null) =>
+      run(card, async () => {
+        const state = await (sticker === null
+          ? api.community.takeBackSticker(card.id)
+          : api.community.giveSticker(card.id, sticker));
+        onChange(card.id, { my_sticker: state.my_sticker, stickers: state.stickers });
+      }),
+    [run, onChange],
+  );
+
+  /** The offer is over (sent, or not wanted): open the copy. */
+  const finishOffer = useCallback(() => {
+    if (!offer) return;
+    setOffer(null);
+    void navigate(`/worksheets/${offer.worksheetId}`);
+  }, [offer, navigate]);
+
+  return { busyId, error, toggleSave, remix, sticker, offer, finishOffer };
 }

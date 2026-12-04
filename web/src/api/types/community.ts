@@ -24,6 +24,10 @@ export interface CommunityMeta {
   shared_at: string;
   saves: number;
   remixes: number;
+  /** 貼紙數（只有數字，沒有誰送的） */
+  stickers?: number;
+  /** 我送的那一張貼紙的代號（沒送是 null） */
+  my_sticker?: string | null;
   is_mine: boolean;
   saved: boolean;
   allow_remix: boolean;
@@ -68,6 +72,8 @@ export interface CommunityQuery {
 /** 我的分享（全部）：被借用的總次數 */
 export interface CommunityMineSummary {
   remixes: number;
+  /** 收到的貼紙總數（只有數字） */
+  stickers?: number;
 }
 
 /** 我的分享：自己的一份學習單，和它的分享狀態 */
@@ -81,6 +87,8 @@ export interface CommunityMine {
   allow_remix: boolean;
   saves: number;
   remixes: number;
+  /** 收到的貼紙數（只有數字，沒有誰送的） */
+  stickers?: number;
   output: string | null;
   levels: WsLevel[];
   cover: WsSheet | null;
@@ -376,4 +384,11 @@ export interface AdminCommunityReport {
   research_id: string;
   status: "open" | "hidden" | "dismissed";
   created_at: string;
+}
+
+/** 送貼紙／收回貼紙之後：我現在那一張（沒有是 null）與這份學習單的貼紙總數 */
+export interface CommunityStickerState {
+  id: number;
+  my_sticker: string | null;
+  stickers: number;
 }

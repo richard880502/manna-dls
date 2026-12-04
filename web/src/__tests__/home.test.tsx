@@ -59,6 +59,7 @@ const mine = (overrides: Partial<CommunityMine> = {}): CommunityMine => ({
   name: null,
   allow_remix: true,
   saves: 0,
+  stickers: 8,
   remixes: 4,
   output: "worksheet",
   levels: ["standard"],
@@ -76,7 +77,7 @@ const communityRoutes = (extra: Record<string, unknown> = {}) => ({
   ...baseRoutes({ community_enabled: true }),
   "GET /api/community/worksheets": page([card(), card({ id: 12, title: "我自己的", is_mine: true, remixes: 2 })]),
   "GET /api/community/mine": page([mine()]),
-  "GET /api/community/mine/summary": { remixes: 9 },
+  "GET /api/community/mine/summary": { remixes: 9, stickers: 13 },
   ...extra,
 });
 
@@ -303,6 +304,11 @@ describe("首頁: the community column", () => {
     const shares = within((await side.findByRole("heading", { name: "我的分享" })).closest("section") as HTMLElement);
     expect(await shares.findByText("我的學習單")).toBeInTheDocument();
     expect(shares.getByText("9")).toBeInTheDocument();
+    expect(shares.getByText("13")).toBeInTheDocument();
+    expect(shares.getByText(/收到貼紙/)).toBeInTheDocument();
+    expect(shares.getByText("貼紙 8")).toBeInTheDocument();
+    // 本週熱門 shows the borrow count only: no sticker text there.
+    expect(trending.queryByText(/貼紙/)).toBeNull();
     const mineCall = api.callsTo("GET", "/api/community/mine")[0];
     expect(mineCall?.url).toMatch(/shared_only=true/);
     expect(mineCall?.url).toMatch(/sort=remixed/);
@@ -314,7 +320,7 @@ describe("首頁: the community column", () => {
       communityRoutes({
         "GET /api/community/worksheets": page([]),
         "GET /api/community/mine": page([]),
-        "GET /api/community/mine/summary": { remixes: 0 },
+        "GET /api/community/mine/summary": { remixes: 0, stickers: 0 },
       }),
     );
     renderApp("/");
