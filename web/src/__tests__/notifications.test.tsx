@@ -6,6 +6,7 @@ import type { NotificationItem } from "../api/types";
 import { NotificationBell } from "../components/shell/NotificationBell";
 import { relativeTime } from "../lib/time";
 import { mockApi } from "../test/mockApi";
+import type { MockCall } from "../test/mockApi";
 
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
 
@@ -21,7 +22,7 @@ function bell(list: NotificationItem[]) {
   let stored = list;
   const mock = mockApi({
     "GET /api/notifications": () => ({ items: stored, unread: stored.filter((n) => n.read_at === null).length }),
-    "POST /api/notifications/read": (call) => {
+    "POST /api/notifications/read": (call: MockCall) => {
       const upToId = (call.body as { up_to_id?: number } | undefined)?.up_to_id ?? 0;
       const stamp = new Date().toISOString();
       const marked = stored.filter((n) => n.read_at === null && n.id <= upToId).length;
