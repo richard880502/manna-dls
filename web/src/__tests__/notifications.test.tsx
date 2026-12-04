@@ -13,7 +13,7 @@ const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString(
 const items: NotificationItem[] = [
   { id: 4, kind: "core_revision_due", payload: { unit_id: 7, unit_title: "單元乙" }, created_at: hoursAgo(50), read_at: null },
   { id: 3, kind: "reflection_due", payload: { run_id: 9, unit_id: 1, unit_title: "單元甲", lesson_title: "第一課" }, created_at: hoursAgo(26), read_at: null },
-  { id: 2, kind: "sticker", payload: { worksheet_id: 5, title: "雨傘", sticker: "star" }, created_at: hoursAgo(5), read_at: null },
+  { id: 2, kind: "sticker", payload: { worksheet_id: 5, title: "雨傘" }, created_at: hoursAgo(5), read_at: null },
   { id: 1, kind: "borrowed", payload: { worksheet_id: 5, title: "雨傘" }, created_at: hoursAgo(2), read_at: "2026-12-01T00:00:00Z" },
 ];
 
