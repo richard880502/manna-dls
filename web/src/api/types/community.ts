@@ -72,6 +72,8 @@ export interface CommunityQuery {
 /** 我的分享（全部）：被借用的總次數 */
 export interface CommunityMineSummary {
   remixes: number;
+  /** 收到的貼紙總數（只有數字） */
+  stickers?: number;
 }
 
 /** 我的分享：自己的一份學習單，和它的分享狀態 */

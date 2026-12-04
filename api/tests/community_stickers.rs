@@ -276,4 +276,17 @@ async fn the_total_received_counts_every_post_of_the_author() {
         .await
         .unwrap();
     assert_eq!(total, 3);
+    // The summary behind 我的分享 carries it, and it follows the wall: withdrawn, not counted.
+    let (_, sum) = app.get("/api/community/mine/summary", Some(&owner)).await;
+    assert_eq!(sum["stickers"], 3);
+    app.put(
+        &format!("/api/worksheets/{w2}/share"),
+        Some(&owner),
+        json!({"shared": false}),
+    )
+    .await;
+    let (_, sum) = app.get("/api/community/mine/summary", Some(&owner)).await;
+    assert_eq!(sum["stickers"], 2);
+    let (_, none) = app.get("/api/community/mine/summary", Some(&a)).await;
+    assert_eq!(none["stickers"], 0);
 }

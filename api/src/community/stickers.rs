@@ -51,15 +51,17 @@ pub struct GivenSticker {
     pub first_time: bool,
 }
 
-/// 收到貼紙 N 張: all stickers on the teacher's posts that are not deleted (a withdrawn or
-/// hidden post keeps its count; the teacher's own total does not shrink when she withdraws).
+/// 收到貼紙 N 張: the stickers on the teacher's worksheets that are on the wall now (shared, not
+/// hidden by the PI, not deleted), the same population 被借用 counts in 我的分享. A withdrawn post
+/// keeps its stickers in the table; they count again when it is shared again.
 pub async fn stickers_received(db: &PgPool, teacher_id: i64) -> AppResult<i64> {
-    Ok(sqlx::query_scalar(
+    Ok(sqlx::query_scalar(&format!(
         "SELECT COUNT(*) FROM community_stickers s
            JOIN community_posts p ON p.id = s.post_id
            JOIN worksheets w ON w.id = p.worksheet_id
-          WHERE p.teacher_id = $1 AND w.deleted_at IS NULL",
-    )
+          WHERE p.teacher_id = $1 AND w.deleted_at IS NULL AND {}",
+        post_on_wall("p")
+    ))
     .bind(teacher_id)
     .fetch_one(db)
     .await?)

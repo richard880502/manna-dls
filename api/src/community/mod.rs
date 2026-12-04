@@ -901,6 +901,8 @@ pub async fn mine(state: &AppState, teacher_id: i64, q: &Query) -> AppResult<Min
 #[derive(Debug, Serialize)]
 pub struct MineSummary {
     pub remixes: i64,
+    /// 收到貼紙: stickers on the same worksheets (on the wall), never who gave them.
+    pub stickers: i64,
 }
 
 pub async fn mine_summary(state: &AppState, teacher_id: i64) -> AppResult<MineSummary> {
@@ -914,7 +916,8 @@ pub async fn mine_summary(state: &AppState, teacher_id: i64) -> AppResult<MineSu
     .bind(teacher_id)
     .fetch_one(&state.db)
     .await?;
-    Ok(MineSummary { remixes })
+    let stickers = stickers::stickers_received(&state.db, teacher_id).await?;
+    Ok(MineSummary { remixes, stickers })
 }
 
 /// One of the caller's worksheets as 我的分享 lists it: what 分享 on 我的作品 opens the dialog
