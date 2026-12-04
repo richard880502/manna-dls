@@ -9,6 +9,7 @@ import type {
   CoreQuestion,
   CoreResponse,
   CoreVersion,
+  Home,
   LessonDetail,
   LessonStep,
   Material,
@@ -313,13 +314,22 @@ export const preferenceQuestions = FALLBACK_PREFERENCE_QUESTIONS.map((q) =>
 );
 
 /** Routes every authenticated page needs. Preferences default to an answered survey with no P3 picks. */
+/** `GET /api/home` for a teacher with nothing yet; override what a test needs. */
+export function homeData(overrides: Partial<Home> = {}): Home {
+  return {
+    nav: { prep_count: 0, run_count: 0, reflections_pending: 0 },
+    recent_unit: null,
+    other_units_in_progress: 0,
+    growth: null,
+    lookback: null,
+    ...overrides,
+  };
+}
+
 export function baseRoutes(cfg: Partial<AppConfig> = {}, prefs: Preferences | null = preferences()): Record<string, RouteValue> {
   return {
     "GET /api/config": config(cfg),
-    "GET /api/home-stats": {
-      prompt_tokens: 0, completion_tokens: 0, reported_calls: 0, total_calls: 0,
-      worksheet_count: 0, active_seconds: 0, features: [],
-    },
+    "GET /api/home": homeData(),
     "GET /api/me": teacher,
     "GET /api/me/preferences": prefs,
     "GET /api/me/memories": { memories: [], enabled: false, graph_enabled: false, index: null },

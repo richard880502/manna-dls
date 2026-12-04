@@ -25,3 +25,13 @@ export async function openBarPopover(user: UserEvent, button: string | RegExp): 
   if (!panel) throw new Error(`no popover for ${String(button)}`);
   return within(panel);
 }
+
+/** Opens the top bar's account menu (稱呼, 管理 links, 登出) if it is closed, and returns the panel. */
+export async function openAccountMenu(user: UserEvent): Promise<Scope> {
+  const trigger = await screen.findByRole("button", { name: /^帳號選單：/ });
+  if (trigger.getAttribute("aria-expanded") !== "true") await user.click(trigger);
+  const panelId = trigger.getAttribute("aria-controls");
+  const panel = panelId ? document.getElementById(panelId) : null;
+  if (!panel) throw new Error("the account menu did not open");
+  return within(panel);
+}

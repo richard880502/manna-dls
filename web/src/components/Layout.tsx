@@ -1,16 +1,18 @@
 import { useMediaQuery } from "../lib/useMediaQuery";
-import { useRecentSessions } from "./prep/useRecentSessions";
-import type { PrepSessionSummary } from "../api/types";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Link, Outlet, useLocation, useOutletContext } from "react-router";
+import { Outlet, useLocation, useOutletContext } from "react-router";
+import { api } from "../api/client";
 import { useApp } from "../context/AppContext";
+import { PREP_SESSIONS_CHANGED } from "../lib/prep";
+import { useLoad } from "../lib/useLoad";
 import { loadSidebarPreference, saveSidebarCollapsed } from "../lib/storage";
 import { usePendingUploads } from "../lib/usePendingUploads";
 import { DemoBanner, Loading } from "./common";
-import { Icon } from "./Icon";
 import { ResumeRun } from "./record/ResumeRun";
 import { Sidebar } from "./shell/Sidebar";
+import { TopBar } from "./shell/TopBar";
+import type { HomeLoad } from "./shell/useShellHome";
 
 const SIDEBAR_ID = "shell-sidebar";
 
@@ -43,12 +45,11 @@ export function autoCollapsesSidebar(pathname: string, compact: boolean): boolea
 
 interface ShellContext {
   topSlot: HTMLElement | null;
-  recentSessions: PrepSessionSummary[] | null;
+  home: HomeLoad;
 }
 
-export function useShellRecentSessions() {
-  return useOutletContext<ShellContext | null>()?.recentSessions ?? null;
-}
+/** From this width the sidebar is a column beside the page and the greeting sits in the top bar. */
+const WIDE_QUERY = "(min-width: 56.25rem)";
 
 /**
  * Lets a page take over the top bar: what it renders here replaces the navigation (the in-class
@@ -99,13 +100,23 @@ function useScrollOnNavigate(pathname: string, hash: string) {
 
 /**
  * The app shell: a left sidebar (wide screens: 248px, foldable to icons; narrow screens: a drawer
- * opened from ☰ in the top bar) and the page beside it. Every signed-in page renders here.
+ * opened from ☰ in the top bar), the top bar, and the page beside it. Every signed-in page renders here.
  */
 export function Layout() {
   const { preferencesStatus } = useApp();
   const location = useLocation();
   const { pathname, hash } = location;
-  const recentSessions = useRecentSessions(pathname);
+  // The sidebar's counts and the home page read the same /api/home; it is read again on every
+  // page change, so the counts follow what she just did.
+  const homeLoad = useLoad(api.home, pathname, { keepPrevious: true });
+  const home: HomeLoad = { data: homeLoad.data, error: homeLoad.error, reload: homeLoad.reload };
+  const wide = useMediaQuery(WIDE_QUERY);
+  const reloadHome = homeLoad.reload;
+  // A conversation was deleted or renamed: 備課's count moves with it.
+  useEffect(() => {
+    window.addEventListener(PREP_SESSIONS_CHANGED, reloadHome);
+    return () => window.removeEventListener(PREP_SESSIONS_CHANGED, reloadHome);
+  }, [reloadHome]);
   const [topSlot, setTopSlot] = useState<HTMLElement | null>(null);
   // Her own choice (stored): null until she has used the toggle. The automatic fold on the prep page is
   // derived at render (no flash, nothing stored), so it never turns into her preference.
@@ -171,7 +182,7 @@ export function Layout() {
           id={SIDEBAR_ID}
           ref={sideRef}
           collapsed={collapsed}
-          sessions={recentSessions}
+          nav={home.data?.nav ?? null}
           onToggleCollapsed={toggleCollapsed}
           onCloseDrawer={() => {
             setDrawerAt(null);
@@ -181,24 +192,15 @@ export function Layout() {
         <div className="side-scrim" aria-hidden="true" />
 
         <div className="shell-main">
-          <header className="shell-top">
-            <button
-              ref={menuRef}
-              type="button"
-              className="side-icon-button shell-menu"
-              aria-label="選單"
-              aria-expanded={drawerOpen}
-              aria-controls={SIDEBAR_ID}
-              onClick={() => setDrawerAt(drawerOpen ? null : location.key)}
-            >
-              <Icon name="menu" />
-            </button>
-            <Link className="brand" to="/" aria-label="Manna 首頁">
-              <span className="star" aria-hidden="true" />
-              Manna
-            </Link>
-            <div className="top-slot" ref={setTopSlot} />
-          </header>
+          <TopBar
+            frame={frameClass(pathname)}
+            menuRef={menuRef}
+            sidebarId={SIDEBAR_ID}
+            drawerOpen={drawerOpen}
+            onToggleDrawer={() => setDrawerAt(drawerOpen ? null : location.key)}
+            slotRef={setTopSlot}
+            greeting={wide && pathname === "/"}
+          />
 
           <main id="main-content" tabIndex={-1} className={`workspace${frameClass(pathname)}`}>
             <ResumeRun />
@@ -206,7 +208,7 @@ export function Layout() {
             {preferencesStatus === "loading" && !RUN_CONSOLE_PATH.test(pathname) ? (
               <Loading label="正在載入你的備課偏好…" />
             ) : (
-              <Outlet context={{ topSlot, recentSessions } satisfies ShellContext} />
+              <Outlet context={{ topSlot, home } satisfies ShellContext} />
             )}
           </main>
         </div>

@@ -41,6 +41,13 @@ pub async fn mine(
     Ok(Json(community::mine(&state, teacher.id(), &q).await?))
 }
 
+pub async fn mine_summary(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+) -> AppResult<Json<community::MineSummary>> {
+    Ok(Json(community::mine_summary(&state, teacher.id()).await?))
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PreviewQuery {

@@ -132,6 +132,8 @@ pub struct Teacher {
     pub research_id: String,
     pub school_track: String,
     pub role: String,
+    /// 稱呼: what the teacher asked the home page to call her. Only she sees it (`GET /api/me`).
+    pub display_name: Option<String>,
 }
 
 /// The authenticated teacher. Extracting it from a request enforces a valid bearer session.
@@ -198,7 +200,7 @@ pub async fn authenticate(db: &PgPool, token: &str) -> AppResult<AuthTeacher> {
     // Due: a day or more of its term used up, still short of the cap, and the account has an
     // invite code left. CASE keeps the invite lookup to the requests that could renew.
     let session: Option<SessionRow> = sqlx::query_as(
-        "SELECT t.id, t.research_id, t.school_track, t.role,
+        "SELECT t.id, t.research_id, t.school_track, t.role, t.display_name,
                 CASE WHEN s.expires_at < now() + make_interval(days => $2) - make_interval(hours => $3)
                           AND s.expires_at < s.created_at + make_interval(days => $4)
                      THEN EXISTS (SELECT 1 FROM invite_codes i
@@ -251,7 +253,7 @@ async fn renew_session(db: &PgPool, token_hash: &str) -> sqlx::Result<()> {
 /// Looks up a teacher by id for requests authenticated another way (a signed file link).
 pub async fn teacher_by_id(db: &PgPool, id: i64) -> AppResult<AuthTeacher> {
     let teacher: Option<Teacher> = sqlx::query_as(
-        "SELECT id, research_id, school_track, role FROM teachers
+        "SELECT id, research_id, school_track, role, display_name FROM teachers
           WHERE id = $1 AND deleted_at IS NULL",
     )
     .bind(id)
@@ -354,7 +356,7 @@ pub async fn login(
     .execute(&mut *tx)
     .await?;
     let teacher: Teacher = sqlx::query_as(
-        "SELECT id, research_id, school_track, role FROM teachers
+        "SELECT id, research_id, school_track, role, display_name FROM teachers
           WHERE research_id = $1 AND deleted_at IS NULL",
     )
     .bind(&invite.research_id)

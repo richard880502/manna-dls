@@ -448,6 +448,11 @@ pub struct Query {
     pub output: Option<String>,
     /// `basic`, `standard` or `advanced`: worksheets that have this version.
     pub level: Option<String>,
+    /// 本週: only worksheets shared within this many days (1 to 366). Lists of the wall
+    /// (`explore`, `saved`); `mine` ignores it.
+    pub since_days: Option<i64>,
+    /// `mine` only: just the worksheets on the wall (shared and not taken down), no drafts.
+    pub shared_only: Option<bool>,
     pub limit: Option<i64>,
     pub offset: Option<i64>,
 }
@@ -661,6 +666,15 @@ fn check_query(q: &Query) -> AppResult<(search::Query, Option<&str>, Option<&str
     ))
 }
 
+/// `since_days` within 1 to 366 (a week, a month, a year are all it is for).
+fn check_since_days(q: &Query) -> AppResult<Option<i32>> {
+    match q.since_days {
+        None => Ok(None),
+        Some(days) if (1..=366).contains(&days) => Ok(Some(days as i32)),
+        Some(_) => Err(AppError::bad_request("since_days 需為 1 到 366。")),
+    }
+}
+
 fn explain(
     words: &search::Query,
     title: &str,
@@ -676,6 +690,7 @@ fn explain(
 
 async fn page(db: &PgPool, viewer: i64, q: &Query, saved_only: bool) -> AppResult<Page> {
     let (words, output, level) = check_query(q)?;
+    let since_days = check_since_days(q)?;
     let (limit, offset) = clamp(q);
     let relevance = !words.is_empty() && q.sort.is_none_or(|sort| sort == Sort::Relevance);
     let notes_on = crate::settings::community_resources_enabled(db).await?;
@@ -715,6 +730,11 @@ async fn page(db: &PgPool, viewer: i64, q: &Query, saved_only: bool) -> AppResul
     qb.push("::TEXT IS NULL OR jsonb_exists(v.content -> 'levels', ");
     qb.push_bind(level);
     qb.push("))");
+    if let Some(days) = since_days {
+        qb.push(" AND cp.shared_at >= now() - make_interval(days => ");
+        qb.push_bind(days);
+        qb.push(")");
+    }
     words.push_filter(&mut qb, &FIELDS);
     qb.push(" ORDER BY ");
     if relevance {
@@ -842,7 +862,11 @@ pub async fn mine(state: &AppState, teacher_id: i64, q: &Query) -> AppResult<Min
     require_enabled(&state.db).await?;
     let (words, _, _) = check_query(q)?;
     let (limit, offset) = clamp(q);
-    let rows = mine_rows(&state.db, teacher_id, &words, None, limit, offset).await?;
+    let list = MineList {
+        shared_only: q.shared_only.unwrap_or(false),
+        by_remixes: q.sort == Some(Sort::Remixed),
+    };
+    let rows = mine_rows(&state.db, teacher_id, &words, None, list, limit, offset).await?;
     let total = rows.first().map_or(0, |r| r.total);
     let items = mine_items(&state.db, rows, &words).await?;
     Ok(MinePage {
@@ -853,17 +877,55 @@ pub async fn mine(state: &AppState, teacher_id: i64, q: &Query) -> AppResult<Min
     })
 }
 
+/// 被借用 in all: how many times the caller's worksheets on the wall were taken from.
+#[derive(Debug, Serialize)]
+pub struct MineSummary {
+    pub remixes: i64,
+}
+
+pub async fn mine_summary(state: &AppState, teacher_id: i64) -> AppResult<MineSummary> {
+    require_enabled(&state.db).await?;
+    let remixes = sqlx::query_scalar(&format!(
+        "SELECT COALESCE(SUM({REMIXES}), 0)::bigint
+           FROM worksheets w JOIN community_posts p ON p.worksheet_id = w.id
+          WHERE w.teacher_id = $1 AND w.deleted_at IS NULL AND {}",
+        post_on_wall("p")
+    ))
+    .bind(teacher_id)
+    .fetch_one(&state.db)
+    .await?;
+    Ok(MineSummary { remixes })
+}
+
 /// One of the caller's worksheets as 我的分享 lists it: what 分享 on 我的作品 opens the dialog
 /// with. Only hers, not deleted and with content (the ones that can be shared); a 404 otherwise,
 /// like `PUT /worksheets/{id}/share`.
 pub async fn mine_one(state: &AppState, teacher_id: i64, worksheet_id: i64) -> AppResult<Mine> {
     require_enabled(&state.db).await?;
     let words = search::Query::parse("");
-    let rows = mine_rows(&state.db, teacher_id, &words, Some(worksheet_id), 1, 0).await?;
+    let rows = mine_rows(
+        &state.db,
+        teacher_id,
+        &words,
+        Some(worksheet_id),
+        MineList::default(),
+        1,
+        0,
+    )
+    .await?;
     mine_items(&state.db, rows, &words)
         .await?
         .pop()
         .ok_or_else(|| AppError::not_found("找不到這份學習單。"))
+}
+
+/// How 我的分享 is listed: which worksheets, in which order.
+#[derive(Clone, Copy, Default)]
+struct MineList {
+    /// Only the ones on the wall.
+    shared_only: bool,
+    /// Most borrowed first (after the search score, if any), instead of last edited first.
+    by_remixes: bool,
 }
 
 async fn mine_rows(
@@ -871,6 +933,7 @@ async fn mine_rows(
     teacher_id: i64,
     words: &search::Query,
     only: Option<i64>,
+    list: MineList,
     limit: i64,
     offset: i64,
 ) -> AppResult<Vec<MineRow>> {
@@ -895,11 +958,17 @@ async fn mine_rows(
         qb.push(" AND w.id = ");
         qb.push_bind(id);
     }
+    if list.shared_only {
+        qb.push(format!(" AND {}", post_on_wall("p")));
+    }
     words.push_filter(&mut qb, &FIELDS);
     qb.push(" ORDER BY ");
     if !words.is_empty() {
         words.push_score(&mut qb, &FIELDS);
         qb.push(" DESC, ");
+    }
+    if list.by_remixes {
+        qb.push("remixes DESC, ");
     }
     qb.push("w.updated_at DESC, w.id DESC LIMIT ");
     qb.push_bind(limit);

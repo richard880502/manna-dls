@@ -6,7 +6,7 @@ export * from "./classes";
 export * from "./common";
 export * from "./community";
 export * from "./draftReviews";
-export * from "./homeStats";
+export * from "./home";
 export * from "./knowledge";
 export * from "./materials";
 export * from "./memory";

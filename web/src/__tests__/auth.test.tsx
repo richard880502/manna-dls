@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { TOKEN_STORAGE_KEY } from "../lib/storage";
 import { baseRoutes, config, mockApi, renderApp, respond, signIn, teacher } from "../test/mockApi";
+import { openAccountMenu } from "../test/menus";
 
 describe("login", () => {
   it("logs in with an invite code, stores the token and uses it for later requests", async () => {
@@ -18,17 +19,18 @@ describe("login", () => {
     await user.click(screen.getByRole("button", { name: "登入" }));
 
     expect(await screen.findByRole("heading", { name: "今天想準備什麼？" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "知識庫" })).toBeInTheDocument();
+    expect((await openAccountMenu(user)).getByRole("link", { name: "知識庫" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
     expect(api.callsTo("GET", "/api/me")).toHaveLength(0);
     expect(api.callsTo("POST", "/api/auth/login")[0]?.body).toEqual({ code: "INVITE-42" });
     expect(window.localStorage.getItem(TOKEN_STORAGE_KEY)).toBe("tok-123");
 
-    // The home page lists the latest prep sessions with the new token.
-    await waitFor(() => expect(api.callsTo("GET", "/api/prep-sessions").length).toBeGreaterThan(0));
-    expect(api.callsTo("GET", "/api/prep-sessions")[0]?.headers.Authorization).toBe("Bearer tok-123");
+    // The home page is read with the new token.
+    await waitFor(() => expect(api.callsTo("GET", "/api/home").length).toBeGreaterThan(0));
+    expect(api.callsTo("GET", "/api/home")[0]?.headers.Authorization).toBe("Bearer tok-123");
 
     // logout clears the token and returns to the login page
-    await user.click(screen.getByRole("button", { name: "登出" }));
+    await user.click((await openAccountMenu(user)).getByRole("button", { name: "登出" }));
     expect(await screen.findByLabelText("邀請碼")).toBeInTheDocument();
     expect(window.localStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
     expect(api.callsTo("POST", "/api/auth/logout")).toHaveLength(1);

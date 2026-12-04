@@ -22,6 +22,7 @@ import {
   type MockCall,
 } from "../test/mockApi";
 import { getMeta, itemTexts } from "../test/metaList";
+import { openAccountMenu } from "../test/menus";
 
 const manager = { ...kbManager, research_id: "KB-01" };
 const pi = { ...piTeacher, research_id: "PI-01" };
@@ -166,9 +167,11 @@ describe("知識庫：課綱條目與詞彙", () => {
   it("is offered to a 知識庫管理員, who does not get 後台管理", async () => {
     signIn();
     mockApi(knowledgeRoutes());
+    const user = userEvent.setup();
     renderApp("/");
-    expect(await screen.findByRole("link", { name: "知識庫" })).toHaveAttribute("href", "/knowledge");
-    expect(screen.queryByRole("link", { name: "後台管理" })).not.toBeInTheDocument();
+    const menu = await openAccountMenu(user);
+    expect(menu.getByRole("link", { name: "知識庫" })).toHaveAttribute("href", "/knowledge");
+    expect(menu.queryByRole("link", { name: "後台管理" })).not.toBeInTheDocument();
   });
 
   it("is hidden from teachers; the direct URL explains instead of loading anything", async () => {

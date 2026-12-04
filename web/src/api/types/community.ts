@@ -57,8 +57,17 @@ export interface CommunityQuery {
   sort?: CommunitySort;
   output?: string;
   level?: string;
+  /** 本週：只列這幾天內分享的（1 到 366） */
+  since_days?: number;
+  /** 只有「我的分享」：只列已公開的 */
+  shared_only?: boolean;
   limit?: number;
   offset?: number;
+}
+
+/** 我的分享（全部）：被借用的總次數 */
+export interface CommunityMineSummary {
+  remixes: number;
 }
 
 /** 我的分享：自己的一份學習單，和它的分享狀態 */

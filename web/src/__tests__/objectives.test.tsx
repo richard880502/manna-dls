@@ -4,6 +4,7 @@
 // lib that turns the lines into fields and decisions.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { emptyHomeDraft, saveHomeDraft } from "../lib/longMaterial";
 import { describe, expect, it } from "vitest";
 import type { ObjectiveDraft, ObjectiveDraftResult, PrepSession } from "../api/types";
 import { EXEMPLAR_TEXT } from "../lib/create";
@@ -435,13 +436,13 @@ describe("首頁: a tool from the quick box drafts objectives first", () => {
     const api = mockApi(routes({ [`POST ${DRAFTS}`]: shown() }));
     const user = userEvent.setup();
     const { router } = renderApp("/");
-    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 1 });
+    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 2 });
+    await user.click(within(screen.getByRole("radiogroup", { name: "要做什麼" })).getByRole("radio", { name: "AI 幫我設計" }));
     await user.click(screen.getByRole("button", { name: "附上文章" }));
     await user.click(screen.getByRole("button", { name: "貼上文字" }));
     const dialog = within(screen.getByRole("dialog", { name: "貼上文字" }));
     await user.type(dialog.getByRole("textbox", { name: "貼上教材文字" }), "Bees help plants.");
     await user.click(dialog.getByRole("button", { name: "附上" }));
-    await user.click(within(screen.getByRole("radiogroup", { name: "要做什麼" })).getByRole("radio", { name: "AI 幫我設計" }));
     await user.type(screen.getByRole("textbox", { name: "給 Manna 的要求" }), "多一點討論");
     await user.click(screen.getByRole("button", { name: "送出" }));
 
@@ -469,8 +470,11 @@ describe("首頁: a tool from the quick box drafts objectives first", () => {
     signIn();
     const api = mockApi(routes({ [`POST ${DRAFTS}`]: shown() }));
     const user = userEvent.setup();
+    // A restored draft opens the composer with no card chosen (a question).
+    saveHomeDraft("default", { ...emptyHomeDraft(), text: "草稿" });
     renderApp("/");
-    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 1 });
+    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 2 });
+    await user.clear(screen.getByRole("textbox", { name: "給 Manna 的要求" }));
     await user.type(screen.getByRole("textbox", { name: "給 Manna 的要求" }), "怎麼教倒裝句？");
     await user.click(screen.getByRole("button", { name: "送出" }));
     await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));

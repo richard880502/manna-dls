@@ -1480,3 +1480,107 @@ async fn my_shares_lists_my_worksheets_with_their_state() {
     assert_eq!(second["shared"], false);
     assert_eq!(second["name"], Value::Null);
 }
+
+// ---------------------------------------------------------------- home page additions
+
+async fn remix_of(app: &common::TestApp, t: &str, id: i64) {
+    let (s, v) = app
+        .post(
+            &format!("/api/community/worksheets/{id}/remix"),
+            Some(t),
+            json!({}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+}
+
+#[tokio::test]
+async fn explore_since_days_keeps_only_what_was_shared_in_the_window() {
+    let app = test_app!();
+    switch(&app, true).await;
+    let a = app.teacher("T-WEEK-A", "general").await;
+    let b = app.teacher("T-WEEK-B", "general").await;
+    let fresh = simple_worksheet(&app, &a, "This Week").await;
+    let stale = simple_worksheet(&app, &a, "Last Month").await;
+    share(&app, &a, fresh, "code", true).await;
+    share(&app, &a, stale, "code", true).await;
+    sqlx::query(
+        "UPDATE community_posts SET shared_at = now() - interval '10 days' WHERE worksheet_id = $1",
+    )
+    .bind(stale)
+    .execute(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(ids(&explore(&app, &b, "").await), vec![fresh, stale]);
+    assert_eq!(
+        ids(&explore(&app, &b, "?since_days=7").await),
+        vec![fresh],
+        "a week"
+    );
+    assert_eq!(
+        ids(&explore(&app, &b, "?since_days=30").await),
+        vec![fresh, stale]
+    );
+    for bad in ["0", "400", "-1"] {
+        let (s, v) = app
+            .get(
+                &format!("/api/community/worksheets?since_days={bad}"),
+                Some(&b),
+            )
+            .await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{bad}: {v}");
+    }
+}
+
+#[tokio::test]
+async fn my_shares_can_list_only_the_shared_most_borrowed_first_and_sum_the_borrows() {
+    let app = test_app!();
+    switch(&app, true).await;
+    let owner = app.teacher("T-MINE-A", "general").await;
+    let b = app.teacher("T-MINE-B", "general").await;
+    let c = app.teacher("T-MINE-C", "general").await;
+    let quiet = simple_worksheet(&app, &owner, "Quiet").await;
+    let popular = simple_worksheet(&app, &owner, "Popular").await;
+    let draft = simple_worksheet(&app, &owner, "Draft").await;
+    share(&app, &owner, quiet, "code", true).await;
+    share(&app, &owner, popular, "code", true).await;
+    remix_of(&app, &b, popular).await;
+    remix_of(&app, &c, popular).await;
+    remix_of(&app, &c, quiet).await;
+    // Her own copy of her own worksheet is refused, so it cannot raise the count.
+    let (s, _) = app.get("/api/community/mine/summary", Some(&owner)).await;
+    assert_eq!(s, StatusCode::OK);
+
+    let (s, v) = app
+        .get(
+            "/api/community/mine?shared_only=true&sort=remixed",
+            Some(&owner),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(ids(&v), vec![popular, quiet], "{draft} is a draft");
+    assert_eq!(v["items"][0]["remixes"], 2);
+    // Without the filter the draft is listed too.
+    let (_, all) = app.get("/api/community/mine", Some(&owner)).await;
+    assert_eq!(ids(&all).len(), 3);
+
+    let (_, sum) = app.get("/api/community/mine/summary", Some(&owner)).await;
+    assert_eq!(sum, json!({"remixes": 3}));
+    let (_, none) = app.get("/api/community/mine/summary", Some(&b)).await;
+    assert_eq!(none, json!({"remixes": 0}));
+
+    // A withdrawn share no longer counts.
+    unshare(&app, &owner, quiet).await;
+    let (_, sum) = app.get("/api/community/mine/summary", Some(&owner)).await;
+    assert_eq!(sum, json!({"remixes": 2}));
+}
+
+#[tokio::test]
+async fn the_summary_follows_the_switch() {
+    let app = test_app!();
+    let t = app.teacher("T-MINE-OFF", "general").await;
+    let (s, _) = app.get("/api/community/mine/summary", Some(&t)).await;
+    assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
+    let (s, _) = app.get("/api/community/mine/summary", None).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+}

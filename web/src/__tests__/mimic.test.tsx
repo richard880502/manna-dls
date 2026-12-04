@@ -6,6 +6,7 @@
 // Manna reads the teacher's worksheet, once it is done, and when reading failed.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { emptyHomeDraft, saveHomeDraft } from "../lib/longMaterial";
 import { beforeEach, describe, expect, it } from "vitest";
 import type {
   Material,
@@ -166,19 +167,19 @@ describe("照我的學習單做: where it is", () => {
     mockApi(routes());
     const user = userEvent.setup();
     const { router } = renderApp("/");
-    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 1 });
+    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 2 });
     const nav = within(screen.getByRole("navigation", { name: "主要導覽" }));
     expect(nav.queryByRole("link", { name: "照我的學習單做" })).not.toBeInTheDocument();
 
     const tiles = within(screen.getByRole("radiogroup", { name: "要做什麼" })).getAllByRole("radio");
     // The home page offers two generator tools and 逐步設計; the other four tools are reached in the conversation.
-    expect(tiles.map((b) => b.querySelector(".tool-card-title")?.textContent)).toEqual([
+    expect(tiles.map((b) => b.querySelector(".prep-card-title")?.textContent)).toEqual([
       "AI 幫我設計",
       "照我的範本設計",
       "我想逐步設計",
     ]);
     const first = tiles[1]!;
-    expect(first).toHaveTextContent("上傳你以前用過的學習單，Manna 照它的版面和樣式，為新課文做一份");
+    expect(first).toHaveTextContent("用以前的版面");
 
     await user.click(first);
     await user.click(screen.getByRole("link", { name: /更多設定/ }));
@@ -473,7 +474,8 @@ describe("a worksheet in the article slot", () => {
     mockApi(routes());
     const user = userEvent.setup();
     renderApp("/");
-    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 1 });
+    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 2 });
+    await user.click(quickChips().getByRole("radio", { name: "AI 幫我設計" }));
     await attachFromLibrary(user, "L2 學習單");
     expect(notice()).toBeInTheDocument();
     await user.click(within(notice()!).getByRole("button", { name: "不用，當成課文" }));
@@ -486,7 +488,8 @@ describe("a worksheet in the article slot", () => {
     const api = mockApi(routes());
     const user = userEvent.setup();
     const { router } = renderApp("/");
-    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 1 });
+    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 2 });
+    await user.click(quickChips().getByRole("radio", { name: "AI 幫我設計" }));
     await user.selectOptions(await screen.findByRole("combobox", { name: UNIT_PICK_LABEL }), "1");
     await attachFromLibrary(user, "The Umbrella Stand");
     expect(notice()).not.toBeInTheDocument();
@@ -522,7 +525,7 @@ describe("a worksheet in the article slot", () => {
     mockApi(routes());
     const user = userEvent.setup();
     renderApp("/");
-    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 1 });
+    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 2 });
     await user.click(quickChips().getByRole("radio", { name: "AI 幫我設計" }));
     await attachFromLibrary(user, "L2 學習單");
     await user.click(within(notice()!).getByRole("button", { name: "把它當範本" }));
@@ -540,7 +543,7 @@ const quickPressed = () =>
   quickChips()
     .getAllByRole("radio")
     .filter((b) => b.getAttribute("aria-checked") === "true")
-    .map((b) => b.querySelector(".tool-card-title")?.textContent);
+    .map((b) => b.querySelector(".prep-card-title")?.textContent);
 const quickBox = () => screen.getByRole("textbox", { name: "給 Manna 的要求" });
 
 /** 附上學習單範本 → one of its ways; the dialog it opens. */
@@ -560,9 +563,12 @@ async function attachLessonText(user: ReturnType<typeof userEvent.setup>, title:
 }
 
 describe("照我的學習單做 on the home quick box", () => {
-  async function openHome() {
+  /** The composer stays hidden until a card is chosen: pick 「AI 幫我設計」, or restore a draft. */
+  async function openHome(draft?: string) {
+    if (draft) saveHomeDraft("default", { ...emptyHomeDraft(), text: draft });
     const rendered = renderApp("/");
-    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 1 });
+    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 2 });
+    if (!draft) await userEvent.setup().click(quickChips().getByRole("radio", { name: "AI 幫我設計" }));
     return rendered;
   }
 
@@ -604,7 +610,8 @@ describe("照我的學習單做 on the home quick box", () => {
   it("typed words pick it while no chip was clicked", async () => {
     mockApi(routes());
     const user = userEvent.setup();
-    await openHome();
+    await openHome("草稿");
+    await user.clear(quickBox());
     await user.type(quickBox(), "照這份的樣式，題目少一點");
     expect(quickPressed()).toEqual(["照我的範本設計"]);
     expect(quickCard().getByRole("button", { name: "附上學習單範本" })).toBeInTheDocument();

@@ -49,6 +49,7 @@ import {
   type MockCall,
 } from "../test/mockApi";
 import { openBarPopover } from "../test/menus";
+import { emptyHomeDraft, saveHomeDraft } from "../lib/longMaterial";
 
 const HOME = "今天想準備什麼？";
 const SESSIONS = "/api/prep-sessions";
@@ -382,7 +383,11 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
     chips()
       .getAllByRole("radio")
       .filter((b) => b.getAttribute("aria-checked") === "true")
-      .map((b) => b.querySelector(".tool-card-title")?.textContent);
+      .map((b) => b.querySelector(".prep-card-title")?.textContent);
+
+  /** Choose a card: the composer stays hidden until one is. */
+  const pick = (user: ReturnType<typeof userEvent.setup>, name = "AI 幫我設計") =>
+    user.click(chips().getByRole("radio", { name }));
 
   /** 附上文章 → 從教材挑選 → 選用, so the material shows as a chip in the box. */
   async function attachFromLibrary(user: ReturnType<typeof userEvent.setup>) {
@@ -405,8 +410,10 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
     });
     const user = userEvent.setup();
     const { router } = renderApp("/");
-    expect(await screen.findByRole("heading", { name: HOME, level: 1 })).toBeInTheDocument();
-    expect(screen.getByText("附上一篇文章或教材，選要做什麼，Manna 幫你做出來。")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: HOME, level: 2 })).toBeInTheDocument();
+    // The composer stays hidden until a card is chosen.
+    expect(screen.queryByRole("textbox", { name: "給 Manna 的要求" })).not.toBeInTheDocument();
+    await pick(user);
     expect(box()).toHaveAttribute("placeholder", "例如：B1 程度、8 題閱讀理解，記憶到評鑑都要有");
     expect(box()).toHaveAttribute("rows", "2");
 
@@ -431,8 +438,11 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
       [`GET ${S7}`]: session([turn("chat", { status: "running" })]),
     });
     const user = userEvent.setup();
+    // A restored draft opens the composer with no card chosen (a chat).
+    saveHomeDraft("default", { ...emptyHomeDraft(), text: "草稿" });
     const { router } = renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 1 });
+    await screen.findByRole("heading", { name: HOME, level: 2 });
+    await user.clear(box());
     expect(screen.getByRole("button", { name: "送出" })).toBeDisabled();
 
     await user.type(box(), "第一行{Shift>}{Enter}{/Shift}第二行");
@@ -451,26 +461,22 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
     expect(api.lastBody("POST", SESSIONS)).toEqual({ entry: "home", kind: "chat", request: "怎麼教倒裝句比較不無聊？" });
   });
 
-  it("typed words pick a chip until the teacher picks one herself; the chips are single-select", async () => {
+  it("typed words pick a card until the teacher picks one herself; the cards are single-select", async () => {
     signIn();
     mockApi(baseRoutes());
     const user = userEvent.setup();
+    // A restored draft opens the composer with no card chosen.
+    saveHomeDraft("default", { ...emptyHomeDraft(), text: "草稿" });
     renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 1 });
-    expect(chips().getAllByRole("radio").map((b) => b.textContent)).toEqual([
-      "AI 幫我設計由 Manna 設計版面：暖身、逐段任務，到 Exit ticket",
-      "照我的範本設計上傳你以前用過的學習單，Manna 照它的版面和樣式，為新課文做一份",
-      "我想逐步設計跟著七個步驟一步步設計，每一步由你決定，Manna 從旁建議",
+    await screen.findByRole("heading", { name: HOME, level: 2 });
+    expect(chips().getAllByRole("radio").map((b) => b.querySelector(".prep-card-title")?.textContent)).toEqual([
+      "AI 幫我設計",
+      "照我的範本設計",
+      "我想逐步設計",
     ]);
-    // The other four tools are named in one quiet line, not as tiles.
-    expect(screen.getByText(/^學習單做好後，可以接著設計差異化學習單/)).toBeInTheDocument();
-    // One selector, no second list of the tools on the page.
-    expect(screen.queryByRole("region", { name: "Manna 可以幫你做" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("group", { name: "要做什麼" })).not.toBeInTheDocument();
-    expect(chips().getByRole("radio", { name: "照我的範本設計" })).toHaveClass("tool-tile");
-    expect(pressed()).toEqual([]);
+    expect(chips().getByRole("radio", { name: "照我的範本設計" })).toHaveClass("prep-card");
 
-    for (const [words, chip] of [
+    for (const [words, card] of [
       ["一份學習單", "AI 幫我設計"],
       // 照我的學習單 is not just 學習單.
       ["照我的學習單出一份", "照我的範本設計"],
@@ -481,26 +487,26 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
     ] as const) {
       await user.clear(box());
       await user.type(box(), words);
-      expect(pressed()).toEqual([chip]);
+      expect(pressed()).toEqual([card]);
     }
 
-    // The four tools without a tile are still picked by their words (no tile is filled).
+    // The four tools without a card are still picked by their words (no card is filled).
     for (const words of ["做差異化的題目", "要分層的題目", "一節課的教案", "給我一個套件", "幫我出題"]) {
       await user.clear(box());
       await user.type(box(), words);
       expect(pressed()).toEqual([]);
-      // With no tile chosen the first one stays the way into the radiogroup.
+      // With no card chosen the first one stays the way into the radiogroup.
       expect(chips().getAllByRole("radio").map((r) => r.getAttribute("tabindex"))).toEqual(["0", "-1", "-1"]);
     }
 
-    // A click wins over typed words, and only one chip is filled.
+    // A click wins over typed words, and only one card is filled.
     await user.click(chips().getByRole("radio", { name: "AI 幫我設計" }));
     expect(pressed()).toEqual(["AI 幫我設計"]);
     await user.type(box(), "，要分層");
     expect(pressed()).toEqual(["AI 幫我設計"]);
     await user.click(chips().getByRole("radio", { name: "照我的範本設計" }));
     expect(pressed()).toEqual(["照我的範本設計"]);
-    // A tile stays chosen when clicked again (a radio does not clear); typed words no longer choose.
+    // A card stays chosen when clicked again (a radio does not clear); typed words no longer choose.
     await user.click(chips().getByRole("radio", { name: "照我的範本設計" }));
     expect(pressed()).toEqual(["照我的範本設計"]);
   });
@@ -510,7 +516,7 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
     mockApi(baseRoutes());
     const user = userEvent.setup();
     renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 1 });
+    await screen.findByRole("heading", { name: HOME, level: 2 });
     const radios = chips().getAllByRole("radio");
     // Nothing chosen: only the first tile is in the tab order.
     expect(radios.map((r) => r.getAttribute("tabindex"))).toEqual(["0", "-1", "-1"]);
@@ -537,7 +543,7 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
     mockApi({ ...baseRoutes(), "GET /api/materials": library(), "GET /api/browse/materials": browse() });
     const user = userEvent.setup();
     renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 1 });
+    await screen.findByRole("heading", { name: HOME, level: 2 });
     // Without a tool there is nothing to go to.
     expect(screen.queryByRole("link", { name: /更多設定/ })).not.toBeInTheDocument();
     await user.click(chips().getByRole("radio", { name: "AI 幫我設計" }));
@@ -556,7 +562,7 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
     mockApi({ ...baseRoutes(), "GET /api/materials": library(), "GET /api/browse/materials": browse() });
     const user = userEvent.setup();
     renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 1 });
+    await screen.findByRole("heading", { name: HOME, level: 2 });
     await user.click(chips().getByRole("radio", { name: "AI 幫我設計" }));
     await user.click(screen.getByRole("button", { name: "附上文章" }));
     await user.click(within(screen.getByRole("group", { name: "附上文章" })).getByRole("button", { name: "貼上文字" }));
@@ -578,7 +584,7 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
     });
     const user = userEvent.setup();
     const { router } = renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 1 });
+    await screen.findByRole("heading", { name: HOME, level: 2 });
 
     await user.click(chips().getByRole("radio", { name: "AI 幫我設計" }));
     await user.click(screen.getByRole("button", { name: "送出" }));
@@ -603,7 +609,8 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
     });
     const user = userEvent.setup();
     renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 1 });
+    await screen.findByRole("heading", { name: HOME, level: 2 });
+    await pick(user);
     await user.click(screen.getByRole("button", { name: "附上文章" }));
     await user.click(screen.getByRole("button", { name: "貼上文字" }));
     const dialog = within(screen.getByRole("dialog", { name: "貼上文字" }));
@@ -630,11 +637,11 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
     mockApi({ ...baseRoutes(), "GET /api/materials": library(), "GET /api/browse/materials": browse() });
     const user = userEvent.setup();
     renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 1 });
+    await screen.findByRole("heading", { name: HOME, level: 2 });
+    await pick(user);
     await attachFromLibrary(user);
     await user.click(screen.getByRole("button", { name: "移除「The Umbrella Stand」" }));
     expect(screen.queryByRole("button", { name: /移除/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "送出" })).toBeDisabled();
   });
 
   it("the 附上文章 popover and its dialogs close on Escape and on a click outside", async () => {
@@ -642,7 +649,8 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
     mockApi(baseRoutes());
     const user = userEvent.setup();
     renderApp("/");
-    const heading = await screen.findByRole("heading", { name: HOME, level: 1 });
+    const heading = await screen.findByRole("heading", { name: HOME, level: 2 });
+    await pick(user);
     const attach = screen.getByRole("button", { name: "附上文章" });
 
     await user.click(attach);
@@ -671,17 +679,13 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("says the privacy reminder once (in the upload dialog while it is open), lists the tools (照我的學習單做 first) and the latest sessions", async () => {
+  it("says the privacy reminder once (in the upload dialog while it is open)", async () => {
     signIn();
-    const api = mockApi({
-      ...baseRoutes(),
-      [`GET ${SESSIONS}`]: {
-        sessions: Array.from({ length: 7 }, (_, i) => summary({ id: i + 1, title: `備課 ${i + 1}` })),
-      },
-    });
+    mockApi(baseRoutes());
     const user = userEvent.setup();
     renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 1 });
+    await screen.findByRole("heading", { name: HOME, level: 2 });
+    await pick(user);
     expect(screen.getAllByText(/請不要上傳學生作業/)).toHaveLength(1);
 
     await user.click(screen.getByRole("button", { name: "附上文章" }));
@@ -691,12 +695,6 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
     expect(screen.getAllByText(/請不要上傳學生作業/)).toHaveLength(1);
     expect(dialog.getByText(/請不要上傳學生作業/)).toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "關閉" }));
-
-    const recent = within(await screen.findByRole("region", { name: "最近的備課" }));
-    expect(recent.getAllByRole("link").filter((a) => a.textContent?.startsWith("備課"))).toHaveLength(5);
-    expect(recent.getByRole("link", { name: "備課 1" })).toHaveAttribute("href", "/prep/1");
-    expect(recent.getByRole("link", { name: "全部" })).toHaveAttribute("href", "/prep");
-    expect(api.callsTo("GET", SESSIONS)).toHaveLength(1);
   });
 });
 
@@ -1105,13 +1103,13 @@ describe("備課對話 (session page)", () => {
 // ---------------------------------------------------------------- the shell (the list itself: myWork.test.tsx)
 
 describe("the shell around a session", () => {
-  it("a session counts as being inside 我的作品 in the sidebar", async () => {
+  it("a session counts as being inside 備課 in the sidebar", async () => {
     signIn();
     mockApi({ ...baseRoutes(), [`GET ${S7}`]: session([turn("activity", { result: plan })]) });
     renderApp("/prep/7");
     await screen.findByRole("heading", { name: "The Umbrella Stand", level: 1 });
     const nav = within(screen.getByRole("navigation", { name: "主要導覽" }));
-    expect(nav.getByRole("link", { name: "我的作品" })).toHaveAttribute("aria-current", "true");
+    expect(nav.getByRole("link", { name: /^備課/ })).toHaveAttribute("aria-current", "true");
     expect(nav.getAllByRole("link").filter((a) => a.getAttribute("aria-current") === "page")).toHaveLength(0);
   });
 
