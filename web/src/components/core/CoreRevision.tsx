@@ -7,6 +7,7 @@ import { dateTime } from "../../lib/time";
 import { FALLBACK_QUESTIONS, type FocusState } from "../../lib/core";
 import { REVISION_HINT, buildRevisionDraft, linkKey, linkSet, revisionFocuses } from "../../lib/coreRevision";
 import { ErrorText, Loading, Notice } from "../common";
+import { useLeaveGuard, LeaveConfirm } from "../LeaveGuard";
 import { HeadlineDialog } from "./HeadlineDialog";
 import { RevisionCell } from "./RevisionCell";
 
@@ -23,12 +24,15 @@ export function CoreRevision({ unitId }: { unitId: number }) {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const returnRef = useRef<HTMLButtonElement>(null);
+  const guard = useLeaveGuard(dirty);
 
   function adopt(next: Revision) {
     setRevision(next);
     setFocuses(revisionFocuses(next));
     setTicked(linkSet(next.links));
+    setDirty(false);
   }
 
   useEffect(() => {
@@ -64,9 +68,21 @@ export function CoreRevision({ unitId }: { unitId: number }) {
 
   const save = async () => adopt(await api.saveCoreRevisionDraft(unitId, buildRevisionDraft(focuses, ticked)));
 
+  /** Saves the draft for the leave guard; resolves to an error message, or null when saved. */
+  const saveDraft = async (): Promise<string | null> => {
+    try {
+      await save();
+      guard.release();
+      return null;
+    } catch (err) {
+      return errorMessage(err);
+    }
+  };
+
   const saveOnly = () =>
     act(async () => {
       await save();
+      guard.release();
       setMessage("已存起來，可以之後再回來繼續。");
     });
 
@@ -75,18 +91,38 @@ export function CoreRevision({ unitId }: { unitId: number }) {
     adopt(
       await api.completeCoreRevision(unitId, headline ? { headline } : { skipped: true }),
     );
+    guard.release();
     setAsking(false);
   }
 
   function edit(focusKey: string, q: QuestionId, answer: string) {
+    setDirty(true);
     setFocuses((prev) =>
       prev.map((f) =>
-        f.key === focusKey ? { ...f, cells: { ...f.cells, [q]: { ...f.cells[q], answer, noIdea: false } } } : f,
+        f.key === focusKey
+          ? {
+              ...f,
+              cells: {
+                ...f.cells,
+                [q]: {
+                  ...f.cells[q],
+                  answer,
+                  noIdea: false,
+                  // The teacher changed the AI text, so it is no longer a straight adoption.
+                  contentSource:
+                    f.cells[q].contentSource === "adopted_ai_example"
+                      ? "modified_ai_example"
+                      : f.cells[q].contentSource,
+                },
+              },
+            }
+          : f,
       ),
     );
   }
 
   function tick(focusId: number, q: QuestionId, eventId: number, on: boolean) {
+    setDirty(true);
     setTicked((prev) => {
       const next = new Set(prev);
       const key = linkKey(focusId, q, eventId);
@@ -96,14 +132,20 @@ export function CoreRevision({ unitId }: { unitId: number }) {
     });
   }
 
-  if (loadError) return <ErrorText message={loadError} />;
-  if (!revision) return <Loading />;
-
   const back = (
     <p className="crumbs">
       <Link to={`/units/${unitId}/core`}>回到單元想法</Link>
     </p>
   );
+
+  if (loadError)
+    return (
+      <>
+        {back}
+        <ErrorText message={loadError} />
+      </>
+    );
+  if (!revision) return <Loading />;
 
   if (revision.status === "none") {
     return (
@@ -190,6 +232,7 @@ export function CoreRevision({ unitId }: { unitId: number }) {
         </button>
       </div>
       {asking && <HeadlineDialog onDone={finish} onClose={() => setAsking(false)} />}
+      <LeaveConfirm guard={guard} message="離開這頁，還沒存起來的修訂就會遺失。" onSave={saveDraft} />
     </section>
   );
 }

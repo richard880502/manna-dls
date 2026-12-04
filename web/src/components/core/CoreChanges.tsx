@@ -25,7 +25,15 @@ export function CoreChanges({ unitId }: { unitId: number }) {
     };
   }, [unitId, from]);
 
-  if (error) return <ErrorText message={error} />;
+  if (error)
+    return (
+      <>
+        <p className="crumbs">
+          <Link to={`/units/${unitId}/core`}>回到單元想法</Link>
+        </p>
+        <ErrorText message={error} />
+      </>
+    );
   if (!changes) return <Loading />;
   return (
     <section aria-labelledby="changes-heading">
@@ -47,7 +55,7 @@ export function CoreChanges({ unitId }: { unitId: number }) {
             <p className="growth-origin">
               <span className="growth-origin-tag">⚠️ 課堂紀錄 {shortDate(c.link.run_date)}</span>
               <span>這個想法來自你上課時的標記</span>
-              <Link to={`/runs/${c.link.run_id}`}>回到當時課堂 →</Link>
+              <Link to={`/runs/${c.link.run_id}/review`}>回到當時課堂 →</Link>
             </p>
           )}
           <BeforeAfter before={c.before} after={c.after_segments} />

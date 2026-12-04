@@ -175,6 +175,21 @@ pub async fn latest_post(
     .await
 }
 
+/// The unit's newest COMPLETED post-teaching revision.
+pub async fn latest_completed_post(
+    db: impl sqlx::PgExecutor<'_>,
+    unit_id: i64,
+) -> sqlx::Result<Option<PostVersion>> {
+    sqlx::query_as(&format!(
+        "SELECT {POST_COLS} FROM core_versions
+          WHERE unit_id = $1 AND phase = 'post' AND completed_at IS NOT NULL
+          ORDER BY version_no DESC LIMIT 1"
+    ))
+    .bind(unit_id)
+    .fetch_optional(db)
+    .await
+}
+
 /// The post version being edited: the newest one, if it is not completed.
 pub async fn open_post(
     db: impl sqlx::PgExecutor<'_>,
@@ -333,12 +348,16 @@ struct CellRow {
 }
 
 /// Every focus × question of the post version, pre vs post, in focus then question order.
-pub async fn cells(db: &PgPool, version_id: i64) -> sqlx::Result<Vec<Cell>> {
+/// Before/after come from the snapshot in `core_revision_cells` when a row exists (a completed
+/// revision), otherwise from the live answers.
+pub async fn cells(conn: &mut sqlx::PgConnection, version_id: i64) -> sqlx::Result<Vec<Cell>> {
     let rows: Vec<CellRow> = sqlx::query_as(
         "SELECT f.id AS focus_id, f.position, f.big_idea, q.question_id,
-                COALESCE(pre.answer, '') AS before, COALESCE(post.answer, '') AS after
+                COALESCE(s.before_text, pre.answer, '') AS before,
+                COALESCE(s.after_text, post.answer, '') AS after
            FROM core_focuses f
           CROSS JOIN unnest($2::text[]) AS q(question_id)
+           LEFT JOIN core_revision_cells s ON s.core_version_id = $1 AND s.core_focus_id = f.id AND s.question_id = q.question_id
            LEFT JOIN core_responses post ON post.core_focus_id = f.id AND post.question_id = q.question_id
            LEFT JOIN core_responses pre ON pre.core_focus_id = f.copied_from_id AND pre.question_id = q.question_id
           WHERE f.core_version_id = $1 AND f.deleted_at IS NULL
@@ -346,9 +365,9 @@ pub async fn cells(db: &PgPool, version_id: i64) -> sqlx::Result<Vec<Cell>> {
     )
     .bind(version_id)
     .bind(QUESTION_IDS.to_vec())
-    .fetch_all(db)
+    .fetch_all(&mut *conn)
     .await?;
-    let mut links = active_links(db, version_id).await?;
+    let mut links = active_links(conn, version_id).await?;
     Ok(rows
         .into_iter()
         .map(|r| {
@@ -387,18 +406,26 @@ pub fn most_changed(cells: &[Cell]) -> Option<&Cell> {
     })
 }
 
-/// The ticked bookmark of each (focus, question): the newest tick wins.
-async fn active_links(db: &PgPool, version_id: i64) -> sqlx::Result<HashMap<(i64, String), Link>> {
+/// The ticked bookmark of each (focus, question): the newest tick wins. Only ticks whose bookmark
+/// is still a live ⚠️ event of the version's unit are returned (the same filter `set_links` uses).
+async fn active_links(
+    conn: &mut sqlx::PgConnection,
+    version_id: i64,
+) -> sqlx::Result<HashMap<(i64, String), Link>> {
     let rows: Vec<(i64, String, i64, i64, DateTime<Utc>)> = sqlx::query_as(
         "SELECT l.core_focus_id, l.question_id, e.id, r.id, r.started_at
            FROM core_revision_links l
+           JOIN core_versions v ON v.id = l.core_version_id
            JOIN record_events e ON e.id = l.record_event_id AND e.deleted_at IS NULL
+                AND e.polarity = 'stuck'
            JOIN lesson_runs r ON r.id = e.lesson_run_id
+           JOIN lessons l ON l.id = r.lesson_id AND l.deleted_at IS NULL
+           JOIN units u ON u.id = l.unit_id AND u.id = v.unit_id AND u.deleted_at IS NULL
           WHERE l.core_version_id = $1 AND l.removed_at IS NULL
           ORDER BY l.created_at DESC, l.id DESC",
     )
     .bind(version_id)
-    .fetch_all(db)
+    .fetch_all(&mut *conn)
     .await?;
     let mut map = HashMap::new();
     for (focus, question, event_id, run_id, run_date) in rows {
@@ -452,8 +479,9 @@ pub struct LinkIn {
 pub type LinkKey = (i64, String, i64);
 
 /// Makes the version's ticks equal `links`: new ones are inserted, ones no longer sent are
-/// soft-deleted (`removed_at`), so both actions stay as research data. Every event must be one of
-/// the unit's own ⚠️ bookmarks (otherwise 404); every focus one of the version's.
+/// soft-deleted (`removed_at`), so both actions stay as research data. Every focus must be one of
+/// the version's (otherwise 400); a tick whose event is not one of the unit's own live ⚠️
+/// bookmarks is silently skipped.
 pub async fn set_links(
     tx: &mut Transaction<'_, Postgres>,
     teacher_id: i64,
@@ -498,8 +526,10 @@ pub async fn set_links(
                 l.focus_id
             )));
         }
+        // A tick whose event is no longer valid (deleted, not ⚠️, or not this unit's) is silently
+        // skipped: it is not stored, and the existing logic soft-removes any active row for it.
         if !valid_events.contains(&l.record_event_id) {
-            return Err(AppError::not_found("找不到這則課堂書籤。"));
+            continue;
         }
         wanted.insert((l.focus_id, l.question_id.clone(), l.record_event_id));
     }
@@ -578,7 +608,8 @@ pub async fn complete(
     db: &PgPool,
     teacher_id: i64,
     unit_id: i64,
-    headline: &str,
+    headline: Option<&str>,
+    skipped: bool,
 ) -> AppResult<PostVersion> {
     let mut tx = db.begin().await?;
     sqlx::query("SELECT id FROM units WHERE id = $1 FOR UPDATE")
@@ -591,17 +622,25 @@ pub async fn complete(
     if version.completed_at.is_some() {
         return Ok(version);
     }
-    let cells = cells(db, version.id).await?;
+    // The headline is only validated once we know this revision is not already completed.
+    let headline = if skipped {
+        String::new()
+    } else {
+        headline_of(headline)?
+    };
+    let cells = cells(&mut *tx, version.id).await?;
     for c in &cells {
         sqlx::query(
-            "INSERT INTO core_revision_cells (core_version_id, core_focus_id, question_id, added_chars, removed_chars)
-             VALUES ($1, $2, $3, $4, $5)",
+            "INSERT INTO core_revision_cells (core_version_id, core_focus_id, question_id, added_chars, removed_chars, before_text, after_text)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
         )
         .bind(version.id)
         .bind(c.focus_id)
         .bind(&c.question_id)
         .bind(c.added_chars as i32)
         .bind(c.removed_chars as i32)
+        .bind(&c.before)
+        .bind(&c.after)
         .execute(&mut *tx)
         .await?;
     }
@@ -616,7 +655,7 @@ pub async fn complete(
           WHERE id = $1 RETURNING {POST_COLS}"
     ))
     .bind(version.id)
-    .bind(headline)
+    .bind(&headline)
     .bind(headline.is_empty())
     .fetch_one(&mut *tx)
     .await?;
@@ -664,6 +703,7 @@ pub async fn growth_for_teacher(db: &PgPool, teacher_id: i64) -> AppResult<Optio
            FROM core_versions v JOIN units u ON u.id = v.unit_id
           WHERE u.teacher_id = $1 AND u.deleted_at IS NULL
             AND v.phase = 'post' AND v.completed_at IS NOT NULL
+            AND EXISTS (SELECT 1 FROM core_revision_cells c WHERE c.core_version_id = v.id AND c.added_chars + c.removed_chars > 0)
           ORDER BY v.completed_at DESC, v.id DESC LIMIT 1",
     )
     .bind(teacher_id)
@@ -672,7 +712,8 @@ pub async fn growth_for_teacher(db: &PgPool, teacher_id: i64) -> AppResult<Optio
     let Some((version_id, unit_id, unit_title, completed_at, headline)) = latest else {
         return Ok(None);
     };
-    let cells = cells(db, version_id).await?;
+    let mut conn = db.acquire().await?;
+    let cells = cells(&mut conn, version_id).await?;
     let Some(top) = most_changed(&cells) else {
         return Ok(None);
     };
@@ -721,8 +762,16 @@ pub async fn revise_status(db: &PgPool, unit_id: i64) -> sqlx::Result<ReviseStat
 /// The ticks the teacher currently has set on the version.
 pub async fn active_link_keys(db: &PgPool, version_id: i64) -> sqlx::Result<Vec<LinkKey>> {
     sqlx::query_as(
-        "SELECT core_focus_id, question_id, record_event_id FROM core_revision_links
-          WHERE core_version_id = $1 AND removed_at IS NULL ORDER BY id",
+        "SELECT l.core_focus_id, l.question_id, l.record_event_id
+           FROM core_revision_links l
+           JOIN core_versions v ON v.id = l.core_version_id
+           JOIN record_events e ON e.id = l.record_event_id AND e.deleted_at IS NULL
+                AND e.polarity = 'stuck'
+           JOIN lesson_runs r ON r.id = e.lesson_run_id
+           JOIN lessons l ON l.id = r.lesson_id AND l.deleted_at IS NULL
+           JOIN units u ON u.id = l.unit_id AND u.id = v.unit_id AND u.deleted_at IS NULL
+          WHERE l.core_version_id = $1 AND l.removed_at IS NULL
+          ORDER BY l.id",
     )
     .bind(version_id)
     .fetch_all(db)

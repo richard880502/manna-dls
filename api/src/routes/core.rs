@@ -480,7 +480,8 @@ async fn revision_out(db: &PgPool, teacher_id: i64, unit_id: i64) -> AppResult<R
     .bind(post.id)
     .fetch_one(db)
     .await?;
-    let cells = revision::cells(db, post.id).await?;
+    let mut conn = db.acquire().await?;
+    let cells = revision::cells(&mut conn, post.id).await?;
     Ok(RevisionOut {
         status: if post.completed_at.is_some() {
             "completed"
@@ -544,10 +545,15 @@ pub async fn save_revision_draft(
         focuses: req.focuses,
     };
     validate_draft(&draft)?;
-    let Some(post) = revision::open_post(&state.db, unit_id).await? else {
+    // One transaction: lock the unit, find the open revision, then write the draft and the ticks.
+    let mut tx = state.db.begin().await?;
+    sqlx::query("SELECT id FROM units WHERE id = $1 FOR UPDATE")
+        .bind(unit_id)
+        .execute(&mut *tx)
+        .await?;
+    let Some(post) = revision::open_post(&mut *tx, unit_id).await? else {
         return Err(AppError::Conflict("這個單元沒有進行中的修訂。".into()));
     };
-    let mut tx = state.db.begin().await?;
     write_draft(&mut tx, post.id, &draft).await?;
     revision::set_links(&mut tx, teacher.id(), &post, &req.links).await?;
     tx.commit().await?;
@@ -570,12 +576,14 @@ pub async fn complete_revision(
     ApiJson(req): ApiJson<RevisionCompleteRequest>,
 ) -> AppResult<Json<RevisionOut>> {
     owned_unit(&state.db, unit_id, teacher.id()).await?;
-    let headline = if req.skipped == Some(true) {
-        String::new()
-    } else {
-        revision::headline_of(req.headline.as_deref())?
-    };
-    revision::complete(&state.db, teacher.id(), unit_id, &headline).await?;
+    revision::complete(
+        &state.db,
+        teacher.id(),
+        unit_id,
+        req.headline.as_deref(),
+        req.skipped == Some(true),
+    )
+    .await?;
     Ok(Json(revision_out(&state.db, teacher.id(), unit_id).await?))
 }
 
@@ -602,7 +610,7 @@ pub async fn revision_changes(
     ApiQuery(query): ApiQuery<ChangesQuery>,
 ) -> AppResult<Json<ChangesOut>> {
     owned_unit(&state.db, unit_id, teacher.id()).await?;
-    let post = revision::latest_post(&state.db, unit_id)
+    let post = revision::latest_completed_post(&state.db, unit_id)
         .await?
         .ok_or_else(|| AppError::not_found("這個單元還沒有修訂。"))?;
     if query.from.as_deref() == Some("home") {
@@ -614,7 +622,8 @@ pub async fn revision_changes(
         )
         .await?;
     }
-    let cells = revision::cells(&state.db, post.id)
+    let mut conn = state.db.acquire().await?;
+    let cells = revision::cells(&mut conn, post.id)
         .await?
         .into_iter()
         .filter(revision::Cell::changed)

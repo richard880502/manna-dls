@@ -340,7 +340,8 @@ async fn ticked_bookmarks_must_be_the_teachers_own_stuck_events_and_unticking_is
 
     for bad in [elsewhere, foreign, good, 99_999] {
         let (s, v) = edit(&app, &t, unit, &r, &[(0, "Q1", "新")], link(bad)).await;
-        assert_eq!(s, StatusCode::NOT_FOUND, "event {bad}: {v}");
+        assert_eq!(s, StatusCode::OK, "event {bad}: {v}");
+        assert_eq!(v["links"], json!([]), "event {bad} must be ignored, not stored");
     }
     // A link to another version's focus is a bad request.
     let (s, _) = edit(
@@ -539,4 +540,105 @@ async fn opening_the_changes_from_home_is_logged_and_only_then() {
     let events = db::usage(&app, "home_growth_opened").await;
     assert_eq!(events.len(), 1);
     assert_eq!(events[0]["unit_id"], unit);
+}
+
+#[tokio::test]
+async fn a_dead_tick_is_dropped_and_does_not_lock_the_teacher_out() {
+    let app = test_app!();
+    let t = app.teacher("T-REV-13", "general").await;
+    let unit = pre_unit(&app, &t, "單元", &[("Q1", "舊")]).await;
+    let (_, stuck) = bookmark(&app, &t, unit, "stuck", "卡住").await;
+    let r = start(&app, &t, unit).await;
+    let focus = r["version"]["focuses"][0]["id"].as_i64().unwrap();
+    let links = json!([{ "focus_id": focus, "question_id": "Q1", "record_event_id": stuck }]);
+    let (s, saved) = edit(&app, &t, unit, &r, &[(0, "Q1", "新")], links.clone()).await;
+    assert_eq!(s, StatusCode::OK, "{saved}");
+    assert_eq!(saved["links"], links);
+
+    // The bookmark is deleted afterwards.
+    sqlx::query("UPDATE record_events SET deleted_at = now() WHERE id = $1")
+        .bind(stuck)
+        .execute(&app.db)
+        .await
+        .unwrap();
+
+    // GET no longer lists the dead tick.
+    let (_, got) = app.get(&rev(unit), Some(&t)).await;
+    assert_eq!(got["links"], json!([]));
+
+    // Saving again with the dead tick still sent is fine, not a 404.
+    let (s, _) = edit(&app, &t, unit, &r, &[(0, "Q1", "新")], links).await;
+    assert_eq!(s, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn changes_uses_the_newest_completed_revision() {
+    let app = test_app!();
+    let t = app.teacher("T-REV-14", "general").await;
+    let unit = pre_unit(&app, &t, "單元", &[("Q1", "舊")]).await;
+    let r1 = start(&app, &t, unit).await;
+    let v1 = r1["version"]["id"].as_i64().unwrap();
+    edit(&app, &t, unit, &r1, &[(0, "Q1", "新")], json!([])).await;
+    complete(&app, &t, unit, json!({ "headline": "第一輪" })).await;
+
+    // Round 2 is in progress but not completed.
+    let r2 = start(&app, &t, unit).await;
+    assert_eq!(r2["version"]["version_no"], 2);
+
+    let (s, changes) = app
+        .get(&format!("/api/units/{unit}/core/changes"), Some(&t))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{changes}");
+    assert_eq!(changes["version_id"], v1);
+    assert!(!changes["completed_at"].is_null());
+}
+
+#[tokio::test]
+async fn changes_snapshots_the_before_text_at_completion() {
+    let app = test_app!();
+    let t = app.teacher("T-REV-15", "general").await;
+    let unit = pre_unit(&app, &t, "單元", &[("Q1", "舊答案")]).await;
+    let r = start(&app, &t, unit).await;
+    edit(&app, &t, unit, &r, &[(0, "Q1", "新答案")], json!([])).await;
+    complete(&app, &t, unit, json!({ "headline": "想到了" })).await;
+
+    // The pre-teaching version stays editable; change its answer directly.
+    let pre_focus: i64 = sqlx::query_scalar(
+        "SELECT copied_from_id FROM core_focuses
+          WHERE core_version_id = (SELECT id FROM core_versions
+                                    WHERE phase = 'post' ORDER BY version_no DESC LIMIT 1)",
+    )
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE core_responses SET answer = '被改掉的舊答案'
+          WHERE core_focus_id = $1 AND question_id = 'Q1'",
+    )
+    .bind(pre_focus)
+    .execute(&app.db)
+    .await
+    .unwrap();
+
+    let (s, changes) = app
+        .get(&format!("/api/units/{unit}/core/changes"), Some(&t))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{changes}");
+    assert_eq!(changes["cells"][0]["before"], "舊答案");
+}
+
+#[tokio::test]
+async fn completing_an_already_completed_revision_ignores_a_long_headline() {
+    let app = test_app!();
+    let t = app.teacher("T-REV-16", "general").await;
+    let unit = pre_unit(&app, &t, "單元", &[("Q1", "舊")]).await;
+    let r = start(&app, &t, unit).await;
+    edit(&app, &t, unit, &r, &[(0, "Q1", "新")], json!([])).await;
+    let (s, _) = complete(&app, &t, unit, json!({ "headline": "第一句" })).await;
+    assert_eq!(s, StatusCode::OK);
+
+    // A repeated complete with a >80-char headline does nothing, returns 200.
+    let (s, done) = complete(&app, &t, unit, json!({ "headline": "字".repeat(100) })).await;
+    assert_eq!(s, StatusCode::OK, "{done}");
+    assert_eq!(done["version"]["headline"], "第一句");
 }

@@ -32,6 +32,8 @@ CREATE TABLE core_revision_cells (
     question_id     TEXT NOT NULL CHECK (question_id IN ('Q1','Q2','Q3','Q4','Q5','Q6','Q7','Q8')),
     added_chars     INT NOT NULL CHECK (added_chars >= 0),
     removed_chars   INT NOT NULL CHECK (removed_chars >= 0),
+    before_text     TEXT NOT NULL DEFAULT '',
+    after_text      TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (core_version_id, core_focus_id, question_id)
 );
 
@@ -41,7 +43,7 @@ SELECT u.teacher_id, u.id AS unit_id, u.title AS unit_title,
        v.created_at AS started_at, v.completed_at, v.headline, v.headline_skipped,
        f.id AS core_focus_id, f.position AS focus_position, f.copied_from_id AS pre_focus_id,
        c.question_id,
-       COALESCE(pre.answer, '') AS pre_answer, COALESCE(post.answer, '') AS post_answer,
+       c.before_text AS pre_answer, c.after_text AS post_answer,
        c.added_chars, c.removed_chars,
        COALESCE((SELECT array_agg(l.record_event_id ORDER BY l.created_at, l.id)
                    FROM core_revision_links l
@@ -56,9 +58,7 @@ SELECT u.teacher_id, u.id AS unit_id, u.title AS unit_title,
   FROM core_revision_cells c
   JOIN core_versions v ON v.id = c.core_version_id
   JOIN units u ON u.id = v.unit_id
-  JOIN core_focuses f ON f.id = c.core_focus_id
-  LEFT JOIN core_responses post ON post.core_focus_id = f.id AND post.question_id = c.question_id
-  LEFT JOIN core_responses pre ON pre.core_focus_id = f.copied_from_id AND pre.question_id = c.question_id;
+  JOIN core_focuses f ON f.id = c.core_focus_id;
 
 INSERT INTO scaffolds (scaffold_code, version, name, category, process_stage,
                        professional_task, support_form, support_provider, use_level, adaptation_rule, evidence) VALUES

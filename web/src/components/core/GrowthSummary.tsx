@@ -22,7 +22,7 @@ export function GrowthSummary({ growth }: GrowthSummaryProps) {
         <p className="growth-origin">
           <span className="growth-origin-tag">⚠️ 課堂紀錄 {shortDate(growth.link.run_date)}</span>
           <span>這個想法來自你上課時的標記</span>
-          <Link to={`/runs/${growth.link.run_id}`}>回到當時課堂 →</Link>
+          <Link to={`/runs/${growth.link.run_id}/review`}>回到當時課堂 →</Link>
         </p>
       )}
       <BeforeAfter before={growth.before} after={growth.after} />
