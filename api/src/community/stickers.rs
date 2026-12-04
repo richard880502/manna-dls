@@ -1,0 +1,225 @@
+//! 貼紙 (docs/COMMUNITY.md「貼紙」): a teacher thanks a colleague with one preset sticker on a
+//! shared worksheet. Preset keys only (no free text, nothing to moderate), one per teacher per
+//! post, never on one's own work. The author learns a count, never who gave it: no response of
+//! the wall carries a giver, and the research events name only the actor's own teacher id like
+//! every other event.
+
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sqlx::{PgConnection, PgPool};
+
+use super::{post_on_wall, require_enabled, visible, MSG_NOT_FOUND};
+use crate::audit::log_usage;
+use crate::error::{AppError, AppResult};
+use crate::AppState;
+
+/// The preset set. Labels live in the web layer (`stickers.ts`); the database CHECK in
+/// `0082_community_stickers.sql` lists the same keys.
+pub const STICKERS: [&str; 5] = [
+    "perfect_for_class",
+    "thank_you",
+    "students_loved_it",
+    "so_useful",
+    "clever_idea",
+];
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StickerRequest {
+    pub sticker: String,
+}
+
+/// What a give or a take-back answers with: the viewer's own sticker now, and the total.
+#[derive(Debug, Serialize)]
+pub struct StickerState {
+    pub id: i64,
+    pub my_sticker: Option<String>,
+    pub stickers: i64,
+}
+
+/// A sticker row that was just written. `post_id` and `author_id` are for in-process hooks only
+/// (notifications); neither is ever serialized to a client.
+#[derive(Debug, Clone)]
+pub struct GivenSticker {
+    pub post_id: i64,
+    pub worksheet_id: i64,
+    /// The post's author: who to notify. Never sent to clients.
+    pub author_id: i64,
+    pub giver_id: i64,
+    pub sticker: String,
+    /// The giver had no sticker on this post before (false: she changed it).
+    pub first_time: bool,
+}
+
+/// 收到貼紙 N 張: all stickers on the teacher's posts that are not deleted (a withdrawn or
+/// hidden post keeps its count; the teacher's own total does not shrink when she withdraws).
+pub async fn stickers_received(db: &PgPool, teacher_id: i64) -> AppResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT COUNT(*) FROM community_stickers s
+           JOIN community_posts p ON p.id = s.post_id
+           JOIN worksheets w ON w.id = p.worksheet_id
+          WHERE p.teacher_id = $1 AND w.deleted_at IS NULL",
+    )
+    .bind(teacher_id)
+    .fetch_one(db)
+    .await?)
+}
+
+/// Gives or changes the giver's sticker on a worksheet on the wall, **inside the caller's
+/// transaction**. This is the hook point for notifications (#259 PR4): after it returns
+/// `Some(given)` with `given.first_time`, insert the notification on the same `tx` before commit.
+/// Rules are re-checked here with the post row locked on its own wall condition, so a withdrawal
+/// or a PI hide that commits meanwhile wins. Giving the same sticker again changes nothing
+/// (`None`, not logged).
+pub async fn give_in_tx(
+    tx: &mut PgConnection,
+    giver: i64,
+    worksheet_id: i64,
+    sticker: &str,
+) -> AppResult<Option<GivenSticker>> {
+    if !STICKERS.contains(&sticker) {
+        return Err(AppError::bad_request("沒有這種貼紙。"));
+    }
+    let post: Option<(i64, i64)> = sqlx::query_as(&format!(
+        "SELECT cp.id, cp.teacher_id
+           FROM community_posts cp JOIN worksheets w ON w.id = cp.worksheet_id
+          WHERE w.id = $1 AND {} AND {}
+            FOR SHARE OF cp",
+        visible("w"),
+        post_on_wall("cp")
+    ))
+    .bind(worksheet_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((post_id, author_id)) = post else {
+        return Err(AppError::not_found(MSG_NOT_FOUND));
+    };
+    if author_id == giver {
+        return Err(AppError::bad_request(
+            "這是你自己的學習單，貼紙是送給別人的。",
+        ));
+    }
+    let before: Option<String> = sqlx::query_scalar(
+        "SELECT sticker FROM community_stickers WHERE post_id = $1 AND teacher_id = $2
+           FOR UPDATE",
+    )
+    .bind(post_id)
+    .bind(giver)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if before.as_deref() == Some(sticker) {
+        return Ok(None);
+    }
+    sqlx::query(
+        "INSERT INTO community_stickers (post_id, teacher_id, sticker) VALUES ($1, $2, $3)
+         ON CONFLICT (post_id, teacher_id) DO UPDATE SET sticker = EXCLUDED.sticker",
+    )
+    .bind(post_id)
+    .bind(giver)
+    .bind(sticker)
+    .execute(&mut *tx)
+    .await?;
+    log_usage(
+        &mut *tx,
+        giver,
+        "community_sticker_given",
+        json!({
+            "worksheet_id": worksheet_id, "post_id": post_id, "sticker": sticker,
+            "changed_from": before,
+        }),
+    )
+    .await?;
+    Ok(Some(GivenSticker {
+        post_id,
+        worksheet_id,
+        author_id,
+        giver_id: giver,
+        sticker: sticker.to_string(),
+        first_time: before.is_none(),
+    }))
+}
+
+/// `PUT /api/community/worksheets/{id}/sticker`.
+pub async fn give(
+    state: &AppState,
+    giver: i64,
+    worksheet_id: i64,
+    req: StickerRequest,
+) -> AppResult<StickerState> {
+    require_enabled(&state.db).await?;
+    let mut tx = state.db.begin().await?;
+    give_in_tx(&mut tx, giver, worksheet_id, &req.sticker).await?;
+    tx.commit().await?;
+    state_of(&state.db, giver, worksheet_id).await
+}
+
+/// `DELETE /api/community/worksheets/{id}/sticker`: taking it back needs no visible worksheet
+/// (like un-saving); nothing to take back is not an error.
+pub async fn take_back(state: &AppState, giver: i64, worksheet_id: i64) -> AppResult<StickerState> {
+    require_enabled(&state.db).await?;
+    let mut tx = state.db.begin().await?;
+    let removed: Option<(i64, String)> = sqlx::query_as(
+        "DELETE FROM community_stickers
+          WHERE teacher_id = $1
+            AND post_id = (SELECT id FROM community_posts WHERE worksheet_id = $2)
+         RETURNING post_id, sticker",
+    )
+    .bind(giver)
+    .bind(worksheet_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some((post_id, sticker)) = removed {
+        log_usage(
+            &mut *tx,
+            giver,
+            "community_sticker_removed",
+            json!({"worksheet_id": worksheet_id, "post_id": post_id, "sticker": sticker}),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    state_of(&state.db, giver, worksheet_id).await
+}
+
+async fn state_of(db: &PgPool, viewer: i64, worksheet_id: i64) -> AppResult<StickerState> {
+    let (mine, total): (Option<String>, i64) = sqlx::query_as(
+        "SELECT (SELECT sticker FROM community_stickers
+                  WHERE post_id = cp.id AND teacher_id = $1),
+                (SELECT COUNT(*) FROM community_stickers WHERE post_id = cp.id)
+           FROM community_posts cp WHERE cp.worksheet_id = $2",
+    )
+    .bind(viewer)
+    .bind(worksheet_id)
+    .fetch_optional(db)
+    .await?
+    .unwrap_or((None, 0));
+    Ok(StickerState {
+        id: worksheet_id,
+        my_sticker: mine,
+        stickers: total,
+    })
+}
+
+/// SQL: how many stickers the post aliased `$p` has.
+macro_rules! stickers_sql {
+    ($p:literal) => {
+        concat!(
+            "(SELECT COUNT(*) FROM community_stickers st WHERE st.post_id = ",
+            $p,
+            ".id)"
+        )
+    };
+}
+pub(crate) use stickers_sql;
+
+/// SQL: the sticker the viewer (`$1`) gave the post aliased `$p`.
+macro_rules! my_sticker_sql {
+    ($p:literal) => {
+        concat!(
+            "(SELECT st.sticker FROM community_stickers st WHERE st.post_id = ",
+            $p,
+            ".id AND st.teacher_id = $1)"
+        )
+    };
+}
+pub(crate) use my_sticker_sql;

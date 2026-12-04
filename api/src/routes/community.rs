@@ -109,6 +109,29 @@ pub async fn remix(
     Ok((StatusCode::CREATED, Json(json!({"worksheet_id": copy}))))
 }
 
+/// `PUT /api/community/worksheets/{id}/sticker`: give (or change) the caller's one sticker.
+pub async fn sticker_give(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(id): ApiPath<i64>,
+    ApiJson(req): ApiJson<community::stickers::StickerRequest>,
+) -> AppResult<Json<community::stickers::StickerState>> {
+    Ok(Json(
+        community::stickers::give(&state, teacher.id(), id, req).await?,
+    ))
+}
+
+/// `DELETE /api/community/worksheets/{id}/sticker`: take it back.
+pub async fn sticker_take_back(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(id): ApiPath<i64>,
+) -> AppResult<Json<community::stickers::StickerState>> {
+    Ok(Json(
+        community::stickers::take_back(&state, teacher.id(), id).await?,
+    ))
+}
+
 /// `POST /api/community/compose`: one private worksheet from blocks of several shared ones.
 pub async fn compose(
     State(state): State<AppState>,

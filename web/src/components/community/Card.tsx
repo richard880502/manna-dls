@@ -69,7 +69,7 @@ export function Card({
         {kind && <span className="sr-only">，{kind}</span>}
         {card.has_note && <span className="soft-tag">有說明</span>}
       </p>
-      <Counts saves={card.saves} remixes={card.remixes} />
+      <Counts saves={card.saves} remixes={card.remixes} stickers={card.stickers} />
     </li>
   );
 }

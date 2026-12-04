@@ -198,12 +198,33 @@
 | `community_save` | 收藏（已收藏不重記） | `worksheet_id`、`post_id` |
 | `community_unsave` | 取消收藏（沒有收藏不記） | `worksheet_id`、`post_id` |
 | `community_remix` | 做出副本 | `worksheet_id`（原件）、`copy_id` |
+| `community_sticker_given`／`community_sticker_removed` | 送（或換）／收回貼紙 | `worksheet_id`、`post_id`、`sticker`（給的多 `changed_from`） |
 | `community_compose` | 挑大題合成做出學習單 | `copy_id`、`sources`（來源編號，依序）、`blocks`（個數）、`picks`（`[{source_id, block_ids}]`，來源自己的區塊編號）、`origins`（與 `sources` 同序：`own`／`saved`／`wall`）、`mode`（`as_is`／`adapt`）、`material_id`、`paragraphs`（`adapt` 才有：教材編號與段落數，其他是 `null`） |
 | `community_template_created` | 把收藏做成自己的版型 | `worksheet_id`（原件）、`template_id` |
 | `worksheet_block_revise_accepted`（`origin: "compose_adapt"`） | Manna 配合新課文調整，伺服器自己採用一區 | 同「改這一區」，`auto: true`，沒有文字 |
 | `community_compose_adapt_finished` | 配合新課文調整結束（做完或停止） | `worksheet_id`、`total`、`proposed`、`applied`、`failed`、`skipped`、`cancelled` |
 
 瀏覽探索清單與搜尋目前**不**記錄。副本另外不寫 `worksheet_created`。
+
+## 貼紙
+
+老師可以對別人分享的學習單送**一張預設貼紙**（#259）：在預覽裡按一張，或在「拿來改」做好副本之後的提示裡送
+（可略過，只提示一次，不會再追）。**沒有自由文字**，所以沒有內容審核也沒有隱私問題；作者只會看到**數量**
+（「收到貼紙 N 張」、每份「貼紙 N」），看不到誰送的，和收藏、改編一樣。
+
+- 預設的貼紙（代號 → 顯示文字）：`perfect_for_class`「Perfect for my class」、`thank_you`「謝謝分享」、
+  `students_loved_it`「學生很喜歡」、`so_useful`「好用」、`clever_idea`「好有創意」。
+  要調整這組字：代號與資料庫的 CHECK 在 `api/migrations/0082_community_stickers.sql`、`api/src/community/stickers.rs`（`STICKERS`），
+  文字與顏色在 `web/src/components/community/stickers.ts`（顏色在 `tokens.css` 的 `--sticker-*`）。換字不必動資料庫；增減代號要新增 migration 改 CHECK。
+- 每人每份學習單**一張**（`UNIQUE(post_id, teacher_id)`）：再送另一張就是換，再按同一張就是收回。
+- 不能送給自己的（400）；學習單要在牆上（分享中、沒被主持人隱藏、沒刪除，否則 404）；社群關閉 503。送出時在交易裡鎖住貼文那一列再檢查，
+  進行中的取消分享或隱藏以取消為準。收回不需要學習單還在牆上（和取消收藏一樣）。
+- 取消分享**保留**貼紙（貼文還在），再分享時數量回來；刪除學習單或貼文時跟著刪。「收到貼紙」總數（`stickers_received`）不含已刪除的學習單。
+- 回應裡：`stickers`（數量）在探索／收藏卡片、預覽標頭與我的分享；`my_sticker` 是**呼叫者自己**送的那一張。沒有任何回應帶送貼紙的人。
+- 研究事件：`community_sticker_given`（`worksheet_id`、`post_id`、`sticker`、`changed_from`＝換貼紙時原本的那一張；同一張再送不記）、
+  `community_sticker_removed`（`worksheet_id`、`post_id`、`sticker`）。和其他事件一樣只有操作者自己的 teacher id。
+- 給通知用的接點：`community::stickers::give_in_tx(tx, giver, worksheet_id, sticker)` 在交易裡寫入並回傳 `GivenSticker`
+  （含 `author_id`、`first_time`），通知在**同一個交易**、commit 之前插入；通知內容不得帶送的人。
 
 ## 資源
 
@@ -292,6 +313,7 @@ PI 可以列出牆上和被隱藏的貼文（學習單與資源，看得到擁�
 - `community_post_images`：`post_id`、`position`、`storage_key`、`content_type`、`bytes`、`width`、`height`、`sha256`、
   `published`（預設 false：上傳後、儲存前；見「圖片」）、`created_at`（清掃用）。
 - `community_saves(teacher_id, post_id)`：收藏。
+- `community_stickers(post_id, teacher_id, sticker)`（`0082`）：貼紙，`(post_id, teacher_id)` 唯一，`sticker` 限預設代號，貼文刪除時跟著刪。
 - `community_posts.linked_lesson_id`／`linked_worksheet_id`（`0075`）：資源的關聯；`worksheet_resources(worksheet_id, post_id, block_id, teacher_id)`：
   掛在學習單上的資源（貼文刪除時跟著刪）。
 - `worksheets.remixed_from`（`0052`）：副本指回原件，仍在使用。

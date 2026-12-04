@@ -41,6 +41,7 @@ pub mod compose;
 pub mod moderation;
 pub mod reports;
 pub mod resources;
+pub mod stickers;
 pub mod usage;
 
 use attachments::{ImageRef, Link, LinkInput};
@@ -389,6 +390,10 @@ pub struct Meta {
     pub shared_at: DateTime<Utc>,
     pub saves: i64,
     pub remixes: i64,
+    /// How many stickers it has (never who gave them).
+    pub stickers: i64,
+    /// The sticker the viewer gave it, if any.
+    pub my_sticker: Option<String>,
     pub is_mine: bool,
     pub saved: bool,
     pub allow_remix: bool,
@@ -507,6 +512,8 @@ macro_rules! remixes_sql {
 }
 
 const REMIXES: &str = remixes_sql!();
+/// 收到的貼紙數 of the post aliased `p` (我的分享).
+const STICKERS_OF_P: &str = stickers::stickers_sql!("p");
 
 const CARD_COLUMNS: &str = concat!(
     "w.id, cp.id AS post_id, w.title, cp.shared_at, cp.allow_remix,
@@ -518,6 +525,12 @@ const CARD_COLUMNS: &str = concat!(
         ",
     remixes_sql!(),
     " AS remixes,
+        ",
+    stickers::stickers_sql!("cp"),
+    " AS stickers,
+        ",
+    stickers::my_sticker_sql!("cp"),
+    " AS my_sticker,
         EXISTS (SELECT 1 FROM community_saves s
                  WHERE s.post_id = cp.id AND s.teacher_id = $1) AS saved,
         (cp.body <> '') AS has_note,
@@ -564,6 +577,8 @@ struct CardRow {
     shared_at: DateTime<Utc>,
     saves: i64,
     remixes: i64,
+    stickers: i64,
+    my_sticker: Option<String>,
     is_mine: bool,
     saved: bool,
     allow_remix: bool,
@@ -603,6 +618,8 @@ impl CardRow {
                 shared_at: self.shared_at,
                 saves: self.saves,
                 remixes: self.remixes,
+                stickers: self.stickers,
+                my_sticker: self.my_sticker,
                 is_mine: self.is_mine,
                 saved: self.saved,
                 allow_remix: self.allow_remix,
@@ -816,6 +833,8 @@ pub struct Mine {
     pub allow_remix: bool,
     pub saves: i64,
     pub remixes: i64,
+    /// 收到的貼紙數 (never who gave them).
+    pub stickers: i64,
     pub output: Option<String>,
     pub levels: Vec<Level>,
     pub cover: Option<Sheet>,
@@ -851,6 +870,7 @@ struct MineRow {
     output: Option<String>,
     saves: i64,
     remixes: i64,
+    stickers: i64,
     content: serde_json::Value,
     labels: Vec<String>,
     objectives: String,
@@ -944,6 +964,7 @@ async fn mine_rows(
                 w.settings ->> 'output' AS output,
                 (SELECT COUNT(*) FROM community_saves s WHERE s.post_id = p.id) AS saves,
                 {REMIXES} AS remixes,
+                {STICKERS_OF_P} AS stickers,
                 v.content, {LABELS} AS labels, {OBJECTIVES} AS objectives,
                 COUNT(*) OVER () AS total
            FROM worksheets w
@@ -1008,6 +1029,7 @@ async fn mine_items(
             allow_remix: r.allow_remix,
             saves: r.saves,
             remixes: r.remixes,
+            stickers: r.stickers,
             output: r.output,
             levels: content.levels,
             hidden: r.hidden,

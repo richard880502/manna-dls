@@ -106,6 +106,10 @@ pub fn api_router() -> Router<AppState> {
             post(community::save).delete(community::unsave),
         )
         .route("/community/worksheets/{id}/remix", post(community::remix))
+        .route(
+            "/community/worksheets/{id}/sticker",
+            put(community::sticker_give).delete(community::sticker_take_back),
+        )
         .route("/community/compose", post(community::compose))
         .route(
             "/community/compose/availability",

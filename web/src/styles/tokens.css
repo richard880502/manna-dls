@@ -214,3 +214,14 @@
     --space-section: 2.5rem;
   }
 }
+
+/* 貼紙 (#259): the round sticker faces in the community. Light tints with dark ink, one per key
+   in components/community/stickers.ts. */
+:root {
+  --sticker-ink: #2d2540;
+  --sticker-perfect: #f6d77e;
+  --sticker-thanks: #f4b9c9;
+  --sticker-loved: #b9d6f2;
+  --sticker-useful: #c5e3a8;
+  --sticker-clever: #d9c8f0;
+}

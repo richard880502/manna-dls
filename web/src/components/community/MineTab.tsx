@@ -124,7 +124,7 @@ export function MineTab() {
                         名稱顯示為「{item.name === "code" ? SHARE_NAME_LABEL.code : ANONYMOUS_NAME}」，
                         {item.allow_remix ? "允許改編" : "不開放改編"}
                       </p>
-                      <Counts saves={item.saves} remixes={item.remixes} />
+                      <Counts saves={item.saves} remixes={item.remixes} stickers={item.stickers} />
                     </>
                   )}
                 </div>

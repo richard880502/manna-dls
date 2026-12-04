@@ -6,6 +6,7 @@ import { useLoad } from "../../lib/useLoad";
 import { Dialog } from "../Dialog";
 import { ErrorText, Loading } from "../common";
 import { PreviewOverlay } from "./Preview";
+import { RemixOfferDialog } from "./RemixOfferDialog";
 import { useCardActions } from "./useCardActions";
 
 const unitNote = (unit?: string) => (unit ? `（${unit}）` : "");
@@ -89,13 +90,17 @@ export function WorksheetPeek({ id, onClose }: { id: number; onClose: () => void
     );
   }
   return (
-    <PreviewOverlay
-      card={meta}
-      busy={actions.busyId === meta.id}
-      onClose={onClose}
-      onToggleSave={(c) => void actions.toggleSave(c)}
-      onRemix={(c) => void actions.remix(c)}
-    />
+    <>
+      <PreviewOverlay
+        card={meta}
+        busy={actions.busyId === meta.id}
+        onClose={onClose}
+        onToggleSave={(c) => void actions.toggleSave(c)}
+        onRemix={(c) => void actions.remix(c)}
+        onSticker={(c, s) => void actions.sticker(c, s)}
+      />
+      <RemixOfferDialog actions={actions} />
+    </>
   );
 }
 
