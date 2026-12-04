@@ -20,8 +20,9 @@ use serde_json::{json, Value};
 use sqlx::types::Json;
 use sqlx::{PgPool, Postgres, Transaction};
 
-use super::{notify_borrowed, owner_name, post_on_wall, require_enabled, visible, RemixSource,
-            OWNER_CODE};
+use super::{
+    notify_borrowed, owner_name, post_on_wall, require_enabled, visible, RemixSource, OWNER_CODE,
+};
 use crate::application::worksheets::{chosen_material, library_material};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};

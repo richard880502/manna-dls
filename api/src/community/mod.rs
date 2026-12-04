@@ -1523,7 +1523,14 @@ pub async fn remix(state: &AppState, teacher_id: i64, id: i64) -> AppResult<i64>
     .execute(&mut *tx)
     .await?;
     store::insert_version(&mut tx, copy, &content, &store::VersionSource::Created).await?;
-    notify_borrowed(&mut tx, owner, id, &source.title, &format!("borrowed:{copy}")).await?;
+    notify_borrowed(
+        &mut tx,
+        owner,
+        id,
+        &source.title,
+        &format!("borrowed:{copy}"),
+    )
+    .await?;
     log_usage(
         &mut *tx,
         teacher_id,
