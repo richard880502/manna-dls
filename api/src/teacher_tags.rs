@@ -165,7 +165,9 @@ mod tests {
         assert!(clean(&s(&["高\n二"])).is_err());
         assert!(clean(&s(&["高\u{202e}二"])).is_err());
         assert!(clean(&s(&["a\u{0}"])).is_err());
-        assert!(clean(&s(&["a".to_string(); MAX_RAW_TAGS + 1])).is_err());
-        assert!(clean(&s(&["a"; MAX_RAW_TAGS])).is_ok());
+        let too_many: Vec<String> = (0..=MAX_RAW_TAGS).map(|_| "a".to_string()).collect();
+        assert!(clean(&too_many).is_err());
+        let enough: Vec<String> = (0..MAX_RAW_TAGS).map(|_| "a".to_string()).collect();
+        assert!(clean(&enough).is_ok());
     }
 }
