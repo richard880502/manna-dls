@@ -4619,7 +4619,7 @@ interface LessonDeletePreview { worksheets: number; runs: number; }
 
 - 搜老師自己的：單元（`units.title`）、學習單（`worksheets.title`）、備課（`prep_sessions.title`、`topic`）、我的教材（`materials`，`scope = personal`、`purpose = material`；標題、類別、標籤、來源說明、全文，全文命中時附 `snippet`）、我的範本（`worksheet_templates.title`，`scope = personal`）。已刪除的與別人的不會出現；平台教材不在這裡（用教材頁搜）。
 - `q` 的拆詞與比對、欄位權重同所有搜尋框（`api/src/search.rs`、`docs/SEARCH.md`）；空白的 `q` → `{ items: [] }`。`limit` 預設 12，最多 30。
-- 回應 `{ items: [{ kind, id, title, snippet?, url, updated_at }] }`，`kind` ∈ `unit | worksheet | prep_session | material | template`。排序：分數高的先，同分新的先（單元用建立時間，其他用 `updated_at`）。`url` 是前端頁面路徑：`/units/:id`、`/worksheets/:id`、`/prep/:id`、`/templates/:id`；教材沒有單獨的頁面，是 `/materials`。
+- 回應 `{ items: [{ kind, id, title, snippet?, url, updated_at }] }`，`kind` ∈ `unit | worksheet | prep_session | material | template`。排序：分數高的先，同分新的先（單元用建立時間，其他用 `updated_at`）。`url` 是前端頁面路徑：`/units/:id`、`/worksheets/:id`、`/prep/:id`、`/templates/:id`；教材是 `/materials?open=:id`（我的教材頁會直接開啟那份教材的檢視）。
 - 實作在 `api/src/global_search.rs`（路由 `routes/me_tags.rs` 只做 HTTP）；標籤在 `api/src/teacher_tags.rs`。
 
 ### 前端

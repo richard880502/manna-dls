@@ -121,7 +121,7 @@ async fn finds_each_kind_of_own_item_with_its_page() {
     let items = find(&app, &token, "因果關係").await;
     assert_eq!(kinds_and_ids(&items), vec![("material".to_string(), mat)]);
     assert!(items[0]["snippet"].as_str().unwrap().contains("因果關係"));
-    assert_eq!(items[0]["url"], "/materials");
+    assert_eq!(items[0]["url"], format!("/materials?open={mat}"));
 
     let items = find(&app, &token, "因果句").await;
     let by_kind = |k: &str| items.iter().find(|i| i["kind"] == k).unwrap().clone();

@@ -27,7 +27,7 @@ impl Kind {
             Self::Unit => format!("/units/{id}"),
             Self::Worksheet => format!("/worksheets/{id}"),
             Self::PrepSession => format!("/prep/{id}"),
-            Self::Material => "/materials".to_string(),
+            Self::Material => format!("/materials?open={id}"),
             Self::Template => format!("/templates/{id}"),
         }
     }

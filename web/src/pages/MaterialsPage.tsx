@@ -1,4 +1,5 @@
 import { useCallback, useId, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
 import { Navigate, useLocation } from "react-router";
 import { api } from "../api/client";
 import type { MaterialCard as MaterialCardData, MaterialDetail } from "../api/types";
@@ -25,6 +26,11 @@ import { ocrOpen } from "../lib/ocr";
 import { can } from "../lib/permissions";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 
+function materialIdOf(param: string | null): number | null {
+  const id = Number(param);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
 /**
  * 我的教材 (/materials): the teacher's own materials as cards, with 上傳檔案, 貼上文字 and 加入網址
  * at the top. A card previews in the viewer (with the teacher's notes), opens a tool with it,
@@ -36,7 +42,14 @@ function MyMaterials() {
   const [adding, setAdding] = useState<AddWay | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [changed, setChanged] = useState(0);
-  const [viewing, setViewing] = useState<number | null>(null);
+  // `?open=<id>` (a ⌘K search result) opens that material's viewer, also when already on the page.
+  const openParam = useSearchParams()[0].get("open");
+  const [seenOpen, setSeenOpen] = useState(openParam);
+  const [viewing, setViewing] = useState<number | null>(() => materialIdOf(openParam));
+  if (seenOpen !== openParam) {
+    setSeenOpen(openParam);
+    if (materialIdOf(openParam) !== null) setViewing(materialIdOf(openParam));
+  }
   const [renaming, setRenaming] = useState<MaterialCardData | null>(null);
   const [deleting, setDeleting] = useState<MaterialCardData | null>(null);
   /** A scanned upload Manna is still reading (OCR): its progress shows under the notice. */

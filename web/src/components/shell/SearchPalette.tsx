@@ -174,7 +174,7 @@ export function SearchPalette({ compact = false, className }: { compact?: boolea
     <>
       <button
         type="button"
-        className={`search-entry${className ? ` ${className}` : ""}`}
+        className={`search-entry${compact ? " is-compact" : ""}${className ? ` ${className}` : ""}`}
         aria-haspopup="dialog"
         aria-keyshortcuts="Meta+K Control+K"
         aria-label={compact ? "搜尋" : undefined}
