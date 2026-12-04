@@ -626,17 +626,34 @@ async fn composing_from_my_own_sheet_does_not_notify_me() {
 }
 
 #[tokio::test]
-async fn the_same_composition_is_noticed_once() {
+async fn a_remix_and_a_composition_are_two_borrowings() {
     let app = test_app!();
     switch(&app, true).await;
-    let owner = app.teacher("T-ONCE-O", "general").await;
-    let me = app.teacher("T-ONCE-ME", "general").await;
-    let a = make(&app, &owner, "Once A").await;
+    let owner = app.teacher("T-TWO-O", "general").await;
+    let me = app.teacher("T-TWO-ME", "general").await;
+    let a = make(&app, &owner, "Twice A").await;
     share(&app, &owner, a, "code", true).await;
+    let (s, v) = app
+        .post(&format!("/api/community/worksheets/{a}/remix"), Some(&me), json!({}))
+        .await;
+    assert!(s.is_success(), "{v}");
     composed(&app, &me, &[(a, &["r1b1"])]).await;
-    let first = borrowed(&app, &owner).await.len();
-    assert_eq!(first, 1);
-    assert_eq!(borrowed(&app, &owner).await.len(), first);
+
+    // The remix and the composition are two borrowings of the same worksheet, and their
+    // dedupe keys never collide: the owner is noticed once for each of them.
+    let notices = borrowed(&app, &owner).await;
+    assert_eq!(notices.len(), 2, "{notices:?}");
+    for n in &notices {
+        assert_eq!(
+            n["payload"],
+            json!({"worksheet_id": a, "title": "Twice A"}),
+            "{notices:?}"
+        );
+    }
+
+    composed(&app, &me, &[(a, &["r1b1"])]).await;
+    // One notice per borrowing, so a second composition from the same sheet is noticed too.
+    assert_eq!(borrowed(&app, &owner).await.len(), 3);
 }
 
 #[tokio::test]
@@ -1682,6 +1699,7 @@ async fn adapt_mode_takes_the_chosen_text_and_marks_every_block_pending() {
     .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     assert_eq!(v["adapting"], true);
+    assert_eq!(borrowed(&app, &owner).await.len(), 1, "adapt mode notifies too");
     let copy = v["worksheet_id"].as_i64().unwrap();
     let st = state(&app, &me, copy).await;
     // The chosen text, not the source's.
