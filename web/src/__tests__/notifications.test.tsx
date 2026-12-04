@@ -17,9 +17,17 @@ const items: NotificationItem[] = [
 ];
 
 function bell(list: NotificationItem[]) {
+  // The server keeps the marks, so the GET after a mark-read answers the read list.
+  let stored = list;
   const mock = mockApi({
-    "GET /api/notifications": { items: list, unread: list.filter((n) => n.read_at === null).length },
-    "POST /api/notifications/read": { marked: list.filter((n) => n.read_at === null).length, unread: 0 },
+    "GET /api/notifications": () => ({ items: stored, unread: stored.filter((n) => n.read_at === null).length }),
+    "POST /api/notifications/read": (call) => {
+      const upToId = (call.body as { up_to_id?: number } | undefined)?.up_to_id ?? 0;
+      const stamp = new Date().toISOString();
+      const marked = stored.filter((n) => n.read_at === null && n.id <= upToId).length;
+      stored = stored.map((n) => (n.read_at === null && n.id <= upToId ? { ...n, read_at: stamp } : n));
+      return { marked, unread: 0 };
+    },
   });
   render(<MemoryRouter><NotificationBell /></MemoryRouter>);
   return mock;
@@ -50,7 +58,7 @@ it("opens a list with a plain line and relative time per kind, and marks the sho
   expect(mock.lastBody("POST", "/api/notifications/read")).toEqual({ up_to_id: 4 });
   // The badge is gone at once, the new lines stay marked while the list is open.
   expect(list.getAllByRole("listitem")[0]).toHaveClass("bell-item-new");
-  expect(screen.getByRole("button", { name: "通知" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "通知" })).toBeInTheDocument();
 });
 
 it("says so when there is nothing", async () => {
