@@ -972,7 +972,7 @@ pub async fn compose(
             .fetch_one(&mut *tx)
             .await?;
         notify_borrowed(
-            &mut *tx,
+            &mut tx,
             author,
             source.id,
             &source.title,

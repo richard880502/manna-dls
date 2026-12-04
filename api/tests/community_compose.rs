@@ -590,7 +590,7 @@ async fn composing_notifies_each_colleague_whose_sheet_was_taken() {
     let notices = borrowed(&app, &owner).await;
     assert_eq!(notices.len(), 2, "{notices:?}");
     let mut payloads: Vec<Value> = notices.iter().map(|n| n["payload"].clone()).collect();
-    payloads.sort();
+    payloads.sort_by_key(|p| p["worksheet_id"].as_i64());
     assert_eq!(
         payloads,
         vec![
