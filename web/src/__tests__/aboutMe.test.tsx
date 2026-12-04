@@ -64,6 +64,21 @@ describe("AboutMe", () => {
     expect(screen.queryByText("# x")).not.toBeInTheDocument();
   });
 
+  it("keeps ＋ disabled and offers 重試 when the tags cannot be loaded", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      "GET /api/me/tags": () =>
+        respond(500, { error: { code: "internal_error", message: "無法載入標籤。" } }),
+    });
+    render(<AboutMe />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("無法載入標籤。");
+    expect(screen.getByRole("button", { name: "新增標籤" })).toBeDisabled();
+    const retry = screen.getByRole("button", { name: "重試" });
+    expect(retry).toBeInTheDocument();
+    await user.click(retry);
+    expect(await screen.findByRole("alert")).toHaveTextContent("無法載入標籤。");
+  });
+
   it("shows the server's message when saving fails, and folds", async () => {
     const user = userEvent.setup();
     mockApi({

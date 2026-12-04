@@ -110,12 +110,15 @@ async fn run(
 }
 
 /// The best `limit` of the teacher's own items for `raw`, highest score first, then newest.
-/// An empty search finds nothing.
+/// An empty search finds nothing. `can_use_materials` says whether the caller's role holds
+/// [`crate::auth::Capability::UseMaterials`], which every materials route requires: without it the
+/// materials and templates sections are left out rather than failing the whole search.
 pub async fn search(
     db: &PgPool,
     teacher_id: i64,
     raw: &str,
     limit: i64,
+    can_use_materials: bool,
 ) -> sqlx::Result<Vec<Item>> {
     let query = Query::parse(raw);
     if query.is_empty() {
@@ -175,6 +178,9 @@ pub async fn search(
     ];
     let mut items = Vec::new();
     for source in &sources {
+        if !can_use_materials && matches!(source.kind, Kind::Material | Kind::Template) {
+            continue;
+        }
         items.extend(run(db, teacher_id, &query, source, limit).await?);
     }
     items.sort_by(|a, b| {

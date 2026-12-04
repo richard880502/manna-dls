@@ -80,6 +80,32 @@ async fn at_most_four_tags_of_twelve_characters() {
 }
 
 #[tokio::test]
+async fn a_long_list_or_an_invisible_character_is_refused() {
+    let app = test_app!();
+    let token = app.teacher("T-TAG-REJECT", "general").await;
+
+    // Far more labels than anyone could mean: refused before any of them is looked at.
+    let many: Vec<String> = (0..41).map(|i| format!("t{i}")).collect();
+    let (status, body) = app.put(TAGS, Some(&token), json!({ "tags": many })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+    // A zero-width space and a NUL: both would otherwise reach Postgres and break the request.
+    let (status, body) = app
+        .put(TAGS, Some(&token), json!({ "tags": ["高\u{200b}二"] }))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(common::err_message(&body).contains("控制字元"), "{body}");
+
+    let (status, body) = app
+        .put(TAGS, Some(&token), json!({ "tags": ["高\u{0}二"] }))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+    let (_, body) = app.get(TAGS, Some(&token)).await;
+    assert_eq!(body, json!({ "tags": [] }));
+}
+
+#[tokio::test]
 async fn removing_is_soft_and_changes_are_logged_without_the_text() {
     let app = test_app!();
     let (token, id) = app.teacher_with_id("T-TAG-HISTORY", "general").await;

@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Navigate, useLocation } from "react-router";
 import { api } from "../api/client";
@@ -43,13 +43,22 @@ function MyMaterials() {
   const [notice, setNotice] = useState<string | null>(null);
   const [changed, setChanged] = useState(0);
   // `?open=<id>` (a ⌘K search result) opens that material's viewer, also when already on the page.
-  const openParam = useSearchParams()[0].get("open");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const openParam = searchParams.get("open");
   const [seenOpen, setSeenOpen] = useState(openParam);
   const [viewing, setViewing] = useState<number | null>(() => materialIdOf(openParam));
   if (seenOpen !== openParam) {
     setSeenOpen(openParam);
     if (materialIdOf(openParam) !== null) setViewing(materialIdOf(openParam));
   }
+  // The param is spent once read: only `open` is removed, so the same material can be opened
+  // again from a search result.
+  useEffect(() => {
+    if (openParam === null) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete("open");
+    setSearchParams(next, { replace: true });
+  }, [openParam, searchParams, setSearchParams]);
   const [renaming, setRenaming] = useState<MaterialCardData | null>(null);
   const [deleting, setDeleting] = useState<MaterialCardData | null>(null);
   /** A scanned upload Manna is still reading (OCR): its progress shows under the notice. */

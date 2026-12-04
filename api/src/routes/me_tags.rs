@@ -4,7 +4,7 @@ use axum::extract::State;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use crate::auth::AuthTeacher;
+use crate::auth::{AuthTeacher, Capability};
 use crate::error::{ApiJson, ApiQuery, AppResult};
 use crate::global_search::{self, Item};
 use crate::teacher_tags::{self, Tag};
@@ -58,6 +58,13 @@ pub(super) async fn search(
 ) -> AppResult<Json<Found>> {
     let limit = query.limit.unwrap_or(global_search::DEFAULT_LIMIT);
     Ok(Json(Found {
-        items: global_search::search(&state.db, teacher.id(), &query.q, limit).await?,
+        items: global_search::search(
+            &state.db,
+            teacher.id(),
+            &query.q,
+            limit,
+            teacher.can(Capability::UseMaterials),
+        )
+        .await?,
     }))
 }

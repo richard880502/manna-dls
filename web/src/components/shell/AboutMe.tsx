@@ -19,19 +19,22 @@ export function AboutMe({ className }: { className?: string }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
   const addRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let current = true;
+    setError(null);
     api
       .myTags()
       .then((r) => current && setTags(r.tags))
-      .catch((e: unknown) => current && (setTags([]), setError(errorMessage(e))));
+      // A failed load leaves `tags` null: ＋ stays disabled, so nothing can PUT a partial set.
+      .catch((e: unknown) => current && setError(errorMessage(e)));
     return () => {
       current = false;
     };
-  }, []);
+  }, [reload]);
 
   useEffect(() => {
     if (adding) inputRef.current?.focus();
@@ -40,6 +43,8 @@ export function AboutMe({ className }: { className?: string }) {
   const full = (tags?.length ?? 0) >= MAX_TAGS;
 
   const save = async (labels: string[]): Promise<boolean> => {
+    // Never PUT while the current set is unknown: that would replace it with a partial one.
+    if (tags === null) return false;
     setBusy(true);
     setError(null);
     try {
@@ -164,6 +169,11 @@ export function AboutMe({ className }: { className?: string }) {
           <p className="about-me-error" role="alert">
             {error}
           </p>
+        )}
+        {tags === null && error && (
+          <button type="button" className="text-link is-plain" onClick={() => setReload((n) => n + 1)}>
+            重試
+          </button>
         )}
       </div>
     </section>

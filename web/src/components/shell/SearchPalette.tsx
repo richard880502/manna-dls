@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { api, errorMessage } from "../../api/client";
 import type { SearchItem } from "../../api/types";
-import { SEARCH_GROUPS, searchConfig, shortcutHint } from "../../lib/globalSearch";
+import { SEARCH_GROUPS, isApplePlatform, searchConfig, shortcutHint } from "../../lib/globalSearch";
 import { Dialog } from "../Dialog";
 import { Icon } from "../Icon";
 import { Highlighted } from "../search/Highlighted";
@@ -11,7 +11,7 @@ type State =
   | { phase: "idle" }
   | { phase: "loading" }
   | { phase: "error"; message: string }
-  | { phase: "done"; items: SearchItem[] };
+  | { phase: "done"; query: string; items: SearchItem[] };
 
 const UNTITLED = "（未命名）";
 
@@ -42,7 +42,7 @@ function Palette({ onClose }: { onClose: () => void }) {
         .then((r) => {
           if (!current) return;
           setActive(0);
-          setState({ phase: "done", items: r.items });
+          setState({ phase: "done", query: q, items: r.items });
         })
         .catch((e: unknown) => {
           if (current) setState({ phase: "error", message: errorMessage(e) });
@@ -54,7 +54,15 @@ function Palette({ onClose }: { onClose: () => void }) {
     };
   }, [text]);
 
-  const shown: State = text.trim() === "" ? { phase: "idle" } : state;
+  const q = text.trim();
+  // The results belong to one query: once the box has moved on (the debounce is still pending)
+  // they are shown as loading, so Enter cannot open a result of the previous query.
+  const shown: State =
+    q === ""
+      ? { phase: "idle" }
+      : state.phase === "done" && state.query !== q
+        ? { phase: "loading" }
+        : state;
   const groups = shown.phase === "done" ? inGroups(shown.items) : [];
   const flat = groups.flatMap((g) => g.items);
   const optionId = (item: SearchItem) => `${ids}-${item.kind}-${item.id}`;
@@ -83,7 +91,6 @@ function Palette({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const q = text.trim();
   return (
     <Dialog title="搜尋" onClose={onClose} className="search-palette" initialFocus=".search-palette-input">
       <div className="search-palette-box">
@@ -161,14 +168,18 @@ export function SearchPalette({ compact = false, className }: { compact?: boolea
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setOpen(true);
-      }
+      if (event.altKey || event.shiftKey || event.key.toLowerCase() !== "k") return;
+      // ⌘K on Apple devices, Ctrl K elsewhere: on macOS Ctrl K is "delete to end of line" in a
+      // text field, so it is left alone there.
+      if (!(isApplePlatform() ? event.metaKey : event.ctrlKey)) return;
+      // Another dialog is open: the palette must not stack on top of it (Esc would close both).
+      if (!open && document.querySelector('[aria-modal="true"]')) return;
+      event.preventDefault();
+      setOpen(true);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, []);
+  }, [open]);
 
   return (
     <>

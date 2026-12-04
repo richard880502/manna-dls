@@ -3,13 +3,19 @@
 //! the set stays as research data; the usage event `teacher_tags_changed` carries counts only,
 //! never the label text.
 
+use std::collections::HashSet;
+
 use sqlx::PgPool;
 
 use crate::audit;
 use crate::error::{AppError, AppResult};
+use crate::home::is_format_char;
 
 pub const MAX_TAGS: usize = 4;
 pub const MAX_LABEL_CHARS: usize = 12;
+/// A request may list at most this many labels, however many of them are dropped: cleaning stays
+/// linear in this, so a list of tens of thousands cannot pin a worker thread.
+pub const MAX_RAW_TAGS: usize = 32;
 
 #[derive(Debug, Clone, serde::Serialize, sqlx::FromRow, PartialEq, Eq)]
 pub struct Tag {
@@ -28,9 +34,16 @@ pub async fn list(db: &PgPool, teacher_id: i64) -> sqlx::Result<Vec<Tag>> {
 }
 
 /// The labels as stored: trimmed, empty ones and repeats (ignoring case) dropped, order kept.
-/// Fails with a Chinese message when a label is too long or more than [`MAX_TAGS`] remain.
+/// Fails with a Chinese message when the request lists more than [`MAX_RAW_TAGS`] labels, a label
+/// is too long or holds a control or invisible character, or more than [`MAX_TAGS`] remain.
 pub fn clean(raw: &[String]) -> AppResult<Vec<String>> {
+    if raw.len() > MAX_RAW_TAGS {
+        return Err(AppError::bad_request(format!(
+            "一次最多 {MAX_RAW_TAGS} 個標籤。"
+        )));
+    }
     let mut labels: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
     for label in raw {
         let label = label.trim();
         if label.is_empty() {
@@ -41,16 +54,19 @@ pub fn clean(raw: &[String]) -> AppResult<Vec<String>> {
                 "標籤最多 {MAX_LABEL_CHARS} 個字。"
             )));
         }
-        let lowered = label.to_lowercase();
-        if labels.iter().any(|l| l.to_lowercase() == lowered) {
+        if label.chars().any(|c| c.is_control() || is_format_char(c)) {
+            return Err(AppError::bad_request("標籤不能含控制字元或看不見的字元。"));
+        }
+        let key = label.to_lowercase();
+        if !seen.insert(key) {
             continue;
         }
+        if labels.len() >= MAX_TAGS {
+            return Err(AppError::bad_request(format!(
+                "「關於我」最多 {MAX_TAGS} 個標籤，請先移除一個。"
+            )));
+        }
         labels.push(label.to_string());
-    }
-    if labels.len() > MAX_TAGS {
-        return Err(AppError::bad_request(format!(
-            "「關於我」最多 {MAX_TAGS} 個標籤，請先移除一個。"
-        )));
     }
     Ok(labels)
 }
@@ -141,5 +157,15 @@ mod tests {
         assert!(clean(&s(&["一二三四五六七八九十一二"])).is_ok());
         assert!(clean(&s(&["a", "b", "c", "d", "e"])).is_err());
         assert!(clean(&s(&["a", "b", "c", "d", "", "a"])).is_ok());
+    }
+
+    #[test]
+    fn clean_refuses_invisible_characters_and_huge_lists() {
+        assert!(clean(&s(&["高\u{200b}二"])).is_err());
+        assert!(clean(&s(&["高\n二"])).is_err());
+        assert!(clean(&s(&["高\u{202e}二"])).is_err());
+        assert!(clean(&s(&["a\u{0}"])).is_err());
+        assert!(clean(&s(&["a".to_string(); MAX_RAW_TAGS + 1])).is_err());
+        assert!(clean(&s(&["a"; MAX_RAW_TAGS])).is_ok());
     }
 }
