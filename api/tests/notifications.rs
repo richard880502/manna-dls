@@ -410,7 +410,7 @@ async fn a_sticker_notifies_the_author_once_and_never_names_the_giver() {
     assert_eq!(items[0]["payload"]["worksheet_id"], ws);
     assert_eq!(items[0]["payload"]["title"], "The Umbrella Stand");
     let mut keys: Vec<&str> = items[0]["payload"]
-        .as_str()
+        .as_object()
         .unwrap()
         .keys()
         .map(String::as_str)
