@@ -341,7 +341,11 @@ async fn ticked_bookmarks_must_be_the_teachers_own_stuck_events_and_unticking_is
     for bad in [elsewhere, foreign, good, 99_999] {
         let (s, v) = edit(&app, &t, unit, &r, &[(0, "Q1", "新")], link(bad)).await;
         assert_eq!(s, StatusCode::OK, "event {bad}: {v}");
-        assert_eq!(v["links"], json!([]), "event {bad} must be ignored, not stored");
+        assert_eq!(
+            v["links"],
+            json!([]),
+            "event {bad} must be ignored, not stored"
+        );
     }
     // A link to another version's focus is a bad request.
     let (s, _) = edit(
