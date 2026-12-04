@@ -634,7 +634,11 @@ async fn a_remix_and_a_composition_are_two_borrowings() {
     let a = make(&app, &owner, "Twice A").await;
     share(&app, &owner, a, "code", true).await;
     let (s, v) = app
-        .post(&format!("/api/community/worksheets/{a}/remix"), Some(&me), json!({}))
+        .post(
+            &format!("/api/community/worksheets/{a}/remix"),
+            Some(&me),
+            json!({}),
+        )
         .await;
     assert!(s.is_success(), "{v}");
     composed(&app, &me, &[(a, &["r1b1"])]).await;
@@ -1699,7 +1703,11 @@ async fn adapt_mode_takes_the_chosen_text_and_marks_every_block_pending() {
     .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     assert_eq!(v["adapting"], true);
-    assert_eq!(borrowed(&app, &owner).await.len(), 1, "adapt mode notifies too");
+    assert_eq!(
+        borrowed(&app, &owner).await.len(),
+        1,
+        "adapt mode notifies too"
+    );
     let copy = v["worksheet_id"].as_i64().unwrap();
     let st = state(&app, &me, copy).await;
     // The chosen text, not the source's.
