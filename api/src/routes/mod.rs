@@ -18,6 +18,7 @@ pub mod lessons;
 pub mod library;
 pub mod library_admin;
 pub mod materials;
+mod notifications;
 pub mod objectives;
 pub mod preferences;
 pub mod prep;
@@ -68,6 +69,8 @@ pub fn api_router() -> Router<AppState> {
             "/draft-reviews",
             get(draft_reviews::list).post(draft_reviews::create),
         )
+        .route("/notifications", get(notifications::list))
+        .route("/notifications/read", post(notifications::read))
         .route("/draft-reviews/{id}", get(draft_reviews::get))
         .route("/draft-reviews/{id}/versions", post(draft_reviews::save))
         .route(

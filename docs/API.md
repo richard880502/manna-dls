@@ -4386,6 +4386,29 @@ interface WsTemplateDetail { /* …既有欄位… */
 （只記編號、布林值、數量與固定標籤，欄位見 COMMUNITY.md）。
 
 
+## 通知（Migration `0083_notifications.sql`）
+
+右上角鈴鐺和首頁「最近動態」讀的清單。只能讀自己的。`notifications` 資料表沿用 `0001` 的預留表：
+新增 `payload`（JSONB）、`read_at`、`dedupe_key`；移除從沒用過的 `state`、`email_on`（沒有寄信，已讀與否只剩 `read_at`）。
+`UNIQUE (teacher_id, dedupe_key)` 讓同一件事只寫一次（鍵為空時不受限）。`kind` 限四種：`borrowed`、`sticker`、`reflection_due`、`core_revision_due`。
+
+| 方法／路徑 | 說明 |
+|---|---|
+| `GET /api/notifications?limit=` | → `{items: [{id, kind, payload, created_at, read_at}], unread}`，新到舊，`limit` 預設 30、上限 100，`unread` 是全部未讀數。讀取時順便補寫到期的提醒（見下） |
+| `POST /api/notifications/read` | `{ids?: number[]}`（省略＝全部未讀）→ `{marked}`；別人的編號忽略不算。有標記時記 `notification_read`：`{count, kinds}`（不記內容） |
+
+`payload` 只放畫面需要的編號和標題，**從不含另一位老師的身分**（借用者、送貼紙的人一律匿名）：
+
+| `kind` | 何時寫入 | `payload` |
+|---|---|---|
+| `borrowed` | 別人「拿來改」你分享的學習單（`POST /api/community/worksheets/{id}/remix` 的交易內；`dedupe_key = borrowed:{副本編號}`） | `worksheet_id`、`title` |
+| `sticker` | 別人送貼紙（貼紙功能合併後在同一交易寫入） | `worksheet_id`、`title`、`sticker` |
+| `reflection_due` | 讀清單時：課堂已結束 ≥ 1 天（30 天內）且沒有課後補寫，每個 run 一則（`reflection_due:{run_id}`）；`created_at` 為結束後一天；補寫後就不再列出、不計入未讀 | `run_id`、`unit_id`、`unit_title`、`lesson_title` |
+| `core_revision_due` | 單元後 CoRe 修訂提醒（與修訂功能一起接上，走同一個讀取時補寫的流程） | `unit_id`、`unit_title` |
+
+程式在 `api/src/notifications.rs`（`notify(tx, teacher_id, kind, payload, dedupe_key)` 在事件自己的交易內寫入）；
+前端 `NotificationBell`、`ActivityItem`、`useNotifications`。
+
 ## 有名字的版本
 
 介面上只有「版本」：工具列的「第 N 版 ▾」選單有「為這一版命名…」與「版本紀錄」（類似 Google 文件的「為目前版本命名」）。資料表、端點與研究事件沿用最早的名稱 snapshot。

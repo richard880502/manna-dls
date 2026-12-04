@@ -1,0 +1,25 @@
+export type NotificationKind = "borrowed" | "sticker" | "reflection_due" | "core_revision_due";
+
+/** What the page needs to draw a line and link on: never who borrowed or gave a sticker. */
+export interface NotificationPayload {
+  worksheet_id?: number;
+  title?: string;
+  sticker?: string;
+  run_id?: number;
+  unit_id?: number;
+  unit_title?: string;
+  lesson_title?: string;
+}
+
+export interface NotificationItem {
+  id: number;
+  kind: NotificationKind;
+  payload: NotificationPayload;
+  created_at: string;
+  read_at: string | null;
+}
+
+export interface NotificationList {
+  items: NotificationItem[];
+  unread: number;
+}

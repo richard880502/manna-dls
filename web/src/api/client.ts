@@ -9,6 +9,7 @@ import type {
   SopObjectiveEnglishRequest,
   MemorySuggestionsQuery,
   Home,
+  NotificationList,
   DraftBlockEdit,
   DraftConversion, DraftDecision,
   DraftReview,
@@ -381,6 +382,9 @@ export const api = {
   /** 稱呼：空字串或 null 就清掉。 */
   setDisplayName: (displayName: string | null) =>
     put<{ display_name: string | null }>("/me/display-name", { display_name: displayName }),
+  notifications: (limit?: number) => get<NotificationList>("/notifications", { limit }),
+  /** No ids: every unread one. */
+  readNotifications: (ids?: number[]) => post<{ marked: number }>("/notifications/read", ids ? { ids } : {}),
   recordWorksheetActivity: (token: string, start: number, end: number) =>
     request<null>("POST", "/home-stats/worksheet-activity", {
       token,

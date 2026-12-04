@@ -1,0 +1,165 @@
+//! 通知 (docs/API.md「通知」): what the bell lists. Rows are written inside the transaction of
+//! the event itself (`notify`), or lazily when the list is read (due reminders). A payload holds
+//! only what the page needs to draw a line and link to something the teacher owns; it never
+//! names another teacher, so borrowers and sticker givers stay anonymous.
+
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+use serde_json::{json, Value};
+use sqlx::{PgConnection, PgPool};
+
+use crate::audit::log_usage;
+use crate::error::AppResult;
+
+/// A reminder for a run that ended at least this long ago without 課後補寫.
+const REFLECTION_AFTER_DAYS: i32 = 1;
+/// Runs that ended longer ago than this are no longer reminded about.
+const REFLECTION_WITHIN_DAYS: i32 = 30;
+pub const MAX_LIMIT: i64 = 100;
+const DEFAULT_LIMIT: i64 = 30;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Borrowed,
+    Sticker,
+    ReflectionDue,
+    CoreRevisionDue,
+}
+
+impl Kind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Kind::Borrowed => "borrowed",
+            Kind::Sticker => "sticker",
+            Kind::ReflectionDue => "reflection_due",
+            Kind::CoreRevisionDue => "core_revision_due",
+        }
+    }
+}
+
+/// Stores one notification for `teacher_id`; with a `dedupe_key` the same key is stored once per
+/// teacher. Returns whether a row was written. Call it inside the transaction of the event.
+pub async fn notify(
+    tx: &mut PgConnection,
+    teacher_id: i64,
+    kind: Kind,
+    payload: Value,
+    dedupe_key: Option<&str>,
+) -> sqlx::Result<bool> {
+    let done = sqlx::query(
+        "INSERT INTO notifications (teacher_id, kind, payload, dedupe_key)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (teacher_id, dedupe_key) DO NOTHING",
+    )
+    .bind(teacher_id)
+    .bind(kind.as_str())
+    .bind(payload)
+    .bind(dedupe_key)
+    .execute(tx)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct Item {
+    pub id: i64,
+    pub kind: String,
+    pub payload: Value,
+    pub created_at: DateTime<Utc>,
+    pub read_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Listing {
+    pub items: Vec<Item>,
+    pub unread: i64,
+}
+
+/// A due reminder whose thing has since been done is not shown any more (and not counted).
+const STILL_DUE: &str = "NOT (n.kind = 'reflection_due' AND EXISTS (
+        SELECT 1 FROM lesson_runs r
+         WHERE r.id = (n.payload->>'run_id')::bigint AND r.review_completed_at IS NOT NULL))";
+
+/// Writes the reminders that have become due since the last read. Each source is one statement
+/// keyed by its dedupe key; a new kind of reminder adds one function here.
+async fn sync_due(db: &PgPool, teacher_id: i64) -> sqlx::Result<()> {
+    sync_reflection_due(db, teacher_id).await
+}
+
+/// `reflection_due`: a run that ended a day ago and has no 課後補寫, once per run.
+async fn sync_reflection_due(db: &PgPool, teacher_id: i64) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO notifications (teacher_id, kind, payload, dedupe_key, created_at)
+         SELECT u.teacher_id, 'reflection_due',
+                jsonb_build_object('run_id', r.id, 'unit_id', u.id, 'unit_title', u.title,
+                                   'lesson_title', l.title),
+                'reflection_due:' || r.id,
+                r.ended_at + make_interval(days => $2)
+           FROM lesson_runs r
+           JOIN lessons l ON l.id = r.lesson_id AND l.deleted_at IS NULL
+           JOIN units u ON u.id = l.unit_id AND u.deleted_at IS NULL
+          WHERE u.teacher_id = $1
+            AND r.ended_at IS NOT NULL AND r.review_completed_at IS NULL
+            AND r.ended_at <= now() - make_interval(days => $2)
+            AND r.ended_at > now() - make_interval(days => $3)
+         ON CONFLICT (teacher_id, dedupe_key) DO NOTHING",
+    )
+    .bind(teacher_id)
+    .bind(REFLECTION_AFTER_DAYS)
+    .bind(REFLECTION_WITHIN_DAYS)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// The teacher's own notifications, newest first, and how many are unread.
+pub async fn list(db: &PgPool, teacher_id: i64, limit: Option<i64>) -> AppResult<Listing> {
+    sync_due(db, teacher_id).await?;
+    let limit = limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
+    let items = sqlx::query_as(&format!(
+        "SELECT n.id, n.kind, n.payload, n.created_at, n.read_at FROM notifications n
+          WHERE n.teacher_id = $1 AND {STILL_DUE}
+          ORDER BY n.created_at DESC, n.id DESC LIMIT $2"
+    ))
+    .bind(teacher_id)
+    .bind(limit)
+    .fetch_all(db)
+    .await?;
+    let unread = sqlx::query_scalar(&format!(
+        "SELECT COUNT(*) FROM notifications n
+          WHERE n.teacher_id = $1 AND n.read_at IS NULL AND {STILL_DUE}"
+    ))
+    .bind(teacher_id)
+    .fetch_one(db)
+    .await?;
+    Ok(Listing { items, unread })
+}
+
+/// Marks the given notifications (all when `ids` is `None`) read; other teachers' ids are
+/// ignored. Returns how many changed.
+pub async fn mark_read(db: &PgPool, teacher_id: i64, ids: Option<&[i64]>) -> AppResult<u64> {
+    let mut tx = db.begin().await?;
+    let kinds: Vec<String> = sqlx::query_scalar(
+        "UPDATE notifications SET read_at = now()
+          WHERE teacher_id = $1 AND read_at IS NULL AND ($2::bigint[] IS NULL OR id = ANY($2))
+          RETURNING kind",
+    )
+    .bind(teacher_id)
+    .bind(ids)
+    .fetch_all(&mut *tx)
+    .await?;
+    if !kinds.is_empty() {
+        let mut distinct = kinds.clone();
+        distinct.sort();
+        distinct.dedup();
+        log_usage(
+            &mut *tx,
+            teacher_id,
+            "notification_read",
+            json!({"count": kinds.len(), "kinds": distinct}),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(kinds.len() as u64)
+}

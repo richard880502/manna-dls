@@ -47,3 +47,16 @@ export function elapsed(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   return `${pad(Math.floor(total / 3600))}:${pad(Math.floor((total % 3600) / 60))}:${pad(total % 60)}`;
 }
+
+/** 「剛剛」「2 小時前」「3 天前」; a week or more ago, the date. */
+export function relativeTime(value: DateValue, now: number = Date.now()): string {
+  const parsed = parseDate(value);
+  if (!parsed) return "";
+  const minutes = Math.floor((now - parsed.getTime()) / 60000);
+  if (minutes < 1) return "剛剛";
+  if (minutes < 60) return `${minutes} 分鐘前`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} 小時前`;
+  const days = Math.floor(hours / 24);
+  return days < 7 ? `${days} 天前` : shortDate(parsed);
+}
