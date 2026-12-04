@@ -8,6 +8,7 @@ export * from "./coreRevision";
 export * from "./community";
 export * from "./draftReviews";
 export * from "./home";
+export * from "./notifications";
 export * from "./knowledge";
 export * from "./materials";
 export * from "./memory";

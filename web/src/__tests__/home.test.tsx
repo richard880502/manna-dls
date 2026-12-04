@@ -116,7 +116,49 @@ describe("首頁: the activity strip", () => {
     mockApi({ ...baseRoutes(), "GET /api/home": homeData({ lookback: { unit_id: 4, title: "被動語態", started_on: "2025-12-03" } }) });
     renderApp("/");
     const strip = within(await screen.findByRole("region", { name: "最近動態" }));
-    expect(strip.getByRole("link", { name: /你開始了〈被動語態〉/ })).toHaveAttribute("href", "/units/4");
+    expect(await strip.findByRole("link", { name: /你開始了〈被動語態〉/ })).toHaveAttribute("href", "/units/4");
+  });
+
+  it("shows what colleagues did with her sheets, newest first and at most two, before 回顧", async () => {
+    signIn();
+    const note = (id: number, title: string, hours: number) => ({
+      id, kind: "borrowed", payload: { worksheet_id: id, title },
+      created_at: new Date(Date.now() - hours * 3600_000).toISOString(), read_at: null,
+    });
+    mockApi({
+      ...baseRoutes(),
+      "GET /api/home": homeData({ lookback: { unit_id: 4, title: "被動語態", started_on: "2025-12-03" } }),
+      "GET /api/notifications": {
+        items: [note(3, "雨傘", 2), note(2, "蘋果", 5), note(1, "香蕉", 9)],
+        unread: 3,
+      },
+    });
+    renderApp("/");
+    const strip = within(await screen.findByRole("region", { name: "最近動態" }));
+    // The two notification links and the 回顧 link come from two requests: wait for the last one.
+    await waitFor(() => expect(strip.getAllByRole("link")).toHaveLength(3));
+    const links = strip.getAllByRole("link");
+    expect(links.map((l) => l.textContent)).toEqual([
+      expect.stringContaining("有老師借用了〈雨傘〉"),
+      expect.stringContaining("有老師借用了〈蘋果〉"),
+      expect.stringContaining("你開始了〈被動語態〉"),
+    ]);
+    expect(links[0]).toHaveAttribute("href", "/worksheets/3");
+    expect(strip.getByText("2 小時前")).toBeInTheDocument();
+  });
+
+  it("stays away when the only notifications are reminders", async () => {
+    signIn();
+    mockApi({
+      ...baseRoutes(),
+      "GET /api/notifications": {
+        items: [{ id: 1, kind: "reflection_due", payload: { run_id: 9, unit_title: "單元甲" }, created_at: new Date().toISOString(), read_at: null }],
+        unread: 1,
+      },
+    });
+    renderApp("/");
+    await screen.findByRole("button", { name: "通知，1 則未讀" });
+    expect(screen.queryByRole("region", { name: "最近動態" })).not.toBeInTheDocument();
   });
 
   it("words how long ago", () => {

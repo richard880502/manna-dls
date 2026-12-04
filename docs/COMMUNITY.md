@@ -81,6 +81,9 @@
 替呼叫者做一份**私人副本**（不公開，`remixed_from` 指回原件）。權限在交易裡重新檢查，並以 `FOR SHARE`
 鎖住學習單和它的貼文（和「挑大題合成」同一個做法）：已經在進行中的取消分享或主持人隱藏以取消為準。
 
+同一交易裡替原作者寫一則 `borrowed` 通知（「有老師借用了〈標題〉」）；通知只帶學習單編號和標題，不含借用者的任何身分，
+作者看不到是誰（見 API.md「通知」）。
+
 副本帶走：標題、教材文字（段落，沒有它副本無法重新產生或改寫）、學習單設定、最新版本的內容（含參考答案、依據、
 評分說明）與圖片（圖片檔共用同一個儲存物件，各自有自己的資料列）。
 
@@ -224,9 +227,9 @@
 - 回應裡：`stickers`（數量）在探索／收藏卡片、預覽標頭與我的分享；`my_sticker` 是**呼叫者自己**送的那一張。沒有任何回應帶送貼紙的人。
 - 研究事件：`community_sticker_given`（`worksheet_id`、`post_id`、`sticker`、`changed_from`＝換貼紙時原本的那一張；同一張再送不記）、
   `community_sticker_removed`（`worksheet_id`、`post_id`、`sticker`）。和其他事件一樣只有操作者自己的 teacher id。
-- 給通知用的接點：`community::stickers::give_in_tx(tx, giver, worksheet_id, sticker)` 在交易裡寫入並回傳 `GivenSticker`
-  （含 `author_id`、`first_time`），通知在**同一個交易**、commit 之前插入；通知內容不得帶送的人。
-  `first_time` 只代表「這位老師對這份貼文目前沒有貼紙」：送、收回、再送都會是 true，所以通知要依（貼文, 送的人）去重（dedupe key 只留在伺服器，不回傳），反覆按不會洗通知。
+- 通知：`community::stickers::give_in_tx(tx, giver, worksheet_id, sticker)` 在交易裡寫入貼紙，`first_time` 時在**同一個交易**、commit 之前替作者寫一則 `sticker` 通知
+  （內容只有學習單編號和標題，不帶送的人、也不說是哪一張；見 API.md「通知」）。
+  `first_time` 只代表「這位老師對這份貼文目前沒有貼紙」：送、收回、再送都會是 true，所以通知依（貼文, 送的人）去重（`sticker:{post_id}:{giver}`，只留在伺服器，不回傳），反覆按不會洗通知；換一張貼紙不再通知。
 
 ## 資源
 

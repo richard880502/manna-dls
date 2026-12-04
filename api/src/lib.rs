@@ -24,6 +24,7 @@ pub mod lesson_store;
 pub mod material_embeddings;
 pub mod materials;
 pub mod memory;
+pub mod notifications;
 pub mod objectives;
 pub mod preferences;
 pub mod prep;

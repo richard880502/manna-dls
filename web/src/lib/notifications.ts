@@ -1,0 +1,157 @@
+import { useSyncExternalStore } from "react";
+import { api } from "../api/client";
+import type { NotificationItem, NotificationList } from "../api/types";
+
+/** How often the bell asks again while the page stays open. */
+export const NOTIFICATION_POLL_MS = 2 * 60 * 1000;
+/** A window focus closer than this to the last refresh does not ask again. */
+const FOCUS_REFRESH_MIN_MS = 15 * 1000;
+
+export interface NotificationLine {
+  text: string;
+  /** Where the line leads; absent when the payload does not say. */
+  to: string | null;
+}
+
+/** The plain Chinese line of one notification and the page it leads to. */
+export function notificationLine(item: NotificationItem): NotificationLine {
+  const p = item.payload;
+  switch (item.kind) {
+    case "borrowed":
+      return { text: `有老師借用了〈${p.title ?? "你的學習單"}〉`, to: p.worksheet_id ? `/worksheets/${p.worksheet_id}` : null };
+    case "sticker":
+      return { text: `有老師送了貼紙給〈${p.title ?? "你的學習單"}〉`, to: p.worksheet_id ? `/worksheets/${p.worksheet_id}` : null };
+    case "reflection_due":
+      return {
+        text: p.lesson_title
+          ? `〈${p.unit_title ?? "單元"}・${p.lesson_title}〉的課上完了，來補寫課後反思吧`
+          : `〈${p.unit_title ?? "單元"}〉的課上完了，來補寫課後反思吧`,
+        to: p.run_id ? `/runs/${p.run_id}/review` : null,
+      };
+    case "core_revision_due":
+      return { text: `〈${p.unit_title ?? "單元"}〉教完一陣子了，來修訂單元想法吧`, to: p.unit_id ? `/units/${p.unit_id}/core?revise=1` : null };
+    default:
+      // A newer server may send a kind this client does not know yet.
+      return { text: "有一則新通知", to: null };
+  }
+}
+
+// One shared copy for the bell and the home strip, so the page asks the server once. The first
+// component to use it starts the polling; when the last one goes, the copy is dropped.
+let current: NotificationList | null = null;
+const listeners = new Set<() => void>();
+let stop: (() => void) | null = null;
+/** Bumped whenever the copy may be stale, so a late answer is dropped instead of published. */
+let generation = 0;
+let timer: ReturnType<typeof setInterval> | null = null;
+let lastRefreshAt = 0;
+
+function publish(next: NotificationList | null) {
+  current = next;
+  listeners.forEach((l) => l());
+}
+
+async function refresh() {
+  const gen = generation;
+  lastRefreshAt = Date.now();
+  try {
+    const next = await api.notifications();
+    // A mark-read (or the last listener leaving) happened while the request was out.
+    if (gen !== generation || listeners.size === 0) return;
+    publish(next);
+  } catch {
+    // The next poll or focus tries again; the old list stays.
+  }
+}
+
+function startPolling() {
+  if (timer !== null) return;
+  timer = setInterval(() => void refresh(), NOTIFICATION_POLL_MS);
+}
+
+function stopPolling() {
+  if (timer === null) return;
+  clearInterval(timer);
+  timer = null;
+}
+
+function start() {
+  void refresh();
+  // A hidden tab is not asked; coming back refreshes at once and starts polling again.
+  if (document.visibilityState !== "hidden") startPolling();
+  const onFocus = () => {
+    // Coming back to the window right after a refresh would only ask twice.
+    if (Date.now() - lastRefreshAt < FOCUS_REFRESH_MIN_MS) return;
+    void refresh();
+  };
+  const onVisibility = () => {
+    if (document.visibilityState === "hidden") {
+      stopPolling();
+    } else {
+      void refresh();
+      startPolling();
+    }
+  };
+  document.addEventListener("visibilitychange", onVisibility);
+  window.addEventListener("focus", onFocus);
+  return () => {
+    stopPolling();
+    document.removeEventListener("visibilitychange", onVisibility);
+    window.removeEventListener("focus", onFocus);
+  };
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  if (listeners.size === 1) stop = start();
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) {
+      stop?.();
+      stop = null;
+      // Whatever is still in flight belongs to a teacher who is no longer listening.
+      generation += 1;
+      current = null;
+    }
+  };
+}
+
+/** Whether this item is one the mark-read covers. */
+function covered(n: NotificationItem, opts?: { ids?: number[]; upToId?: number }) {
+  if (n.read_at !== null) return false;
+  if (opts?.ids) return opts.ids.includes(n.id);
+  if (opts?.upToId !== undefined) return n.id <= opts.upToId;
+  return true;
+}
+
+/** Marks notifications read: the list changes at once, then the server is told. */
+async function markRead(opts?: { ids?: number[]; upToId?: number }) {
+  const stamp = new Date().toISOString();
+  // Whatever was in flight is stale from now on.
+  generation += 1;
+  if (current) {
+    const before = current.items;
+    const marked = before.filter((n) => covered(n, opts)).length;
+    const items = before.map((n) => (covered(n, opts) ? { ...n, read_at: stamp } : n));
+    publish({ items, unread: Math.max(0, current.unread - marked) });
+  }
+  try {
+    const res = await api.readNotifications(opts);
+    if (current) publish({ items: current.items, unread: res.unread });
+  } catch {
+    // The refresh below tries again; the optimistic list stays.
+  }
+  void refresh();
+}
+
+/** The teacher's notifications, reloaded on window focus and every two minutes. */
+export function useNotifications() {
+  const data = useSyncExternalStore(subscribe, () => current);
+  return {
+    items: data?.items ?? [],
+    unread: data?.unread ?? 0,
+    loaded: data !== null,
+    reload: refresh,
+    markRead,
+  };
+}

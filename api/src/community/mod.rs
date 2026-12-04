@@ -1523,6 +1523,7 @@ pub async fn remix(state: &AppState, teacher_id: i64, id: i64) -> AppResult<i64>
     .execute(&mut *tx)
     .await?;
     store::insert_version(&mut tx, copy, &content, &store::VersionSource::Created).await?;
+    notify_borrowed(&mut tx, owner, id, &source.title, copy).await?;
     log_usage(
         &mut *tx,
         teacher_id,
@@ -1541,6 +1542,25 @@ pub struct RemixSource {
     pub id: i64,
     pub title: String,
     pub owner_name: String,
+}
+
+/// 通知 for the author: someone borrowed the worksheet. The payload names the worksheet only.
+async fn notify_borrowed(
+    tx: &mut sqlx::PgConnection,
+    owner: i64,
+    worksheet_id: i64,
+    title: &str,
+    copy: i64,
+) -> sqlx::Result<()> {
+    crate::notifications::notify(
+        tx,
+        owner,
+        crate::notifications::Kind::Borrowed,
+        json!({"worksheet_id": worksheet_id, "title": title}),
+        Some(&format!("borrowed:{copy}")),
+    )
+    .await?;
+    Ok(())
 }
 
 pub async fn remix_source(db: &PgPool, worksheet_id: i64) -> AppResult<Option<RemixSource>> {

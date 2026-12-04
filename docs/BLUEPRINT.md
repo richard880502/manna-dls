@@ -105,7 +105,7 @@ AI 供應商 ◄──────────────┘（只經後端；�
 | 知識庫 | `knowledge_items`、`knowledge_embeddings`（每版本一筆向量，記模型與維度）、`embedding_jobs`、`teacher_cases` | 建（向量：Phase 2.4，migration `0011_embeddings.sql`） |
 | 書籤 | `lesson_runs`、`record_events`、`record_event_revisions`、`run_pairings`、`run_remotes` | 建（Phase 1.2，migration `0004_teach_record.sql`） |
 | 反思 | `reflections`、`carry_forward_links`、`progress_logs` | 預留 |
-| 系統 | `notifications`、`export_logs`、`access_logs`、`system_versions`、`usage_logs` | 預留 |
+| 系統 | `notifications`、`export_logs`、`access_logs`、`system_versions`、`usage_logs` | `notifications` 建（migration `0083_notifications.sql`，見 API.md「通知」）；其餘預留 |
 | 其他 | `unit_materials`、`eval_sets`、`eval_runs`、`feedback`、`design_changes`、`expert_ratings` | 預留 |
 
 完整 ERD（主鍵、外鍵、基數、版本與刪除關係）放在 `docs/ERD.md`，由 migration 產生後補齊。

@@ -68,11 +68,11 @@ pub async fn stickers_received(db: &PgPool, teacher_id: i64) -> AppResult<i64> {
 }
 
 /// Gives or changes the giver's sticker on a worksheet on the wall, **inside the caller's
-/// transaction**. This is the hook point for notifications (#259 PR4): after it returns
-/// `Some(given)` with `given.first_time`, insert the notification on the same `tx` before commit.
-/// Rules are re-checked here with the post row locked on its own wall condition, so a withdrawal
-/// or a PI hide that commits meanwhile wins. Giving the same sticker again changes nothing
-/// (`None`, not logged).
+/// transaction**. The author's notification is written here, on the same `tx`, when this is the
+/// giver's first sticker on the post: the dedupe key keeps it one even after a take-back. Rules
+/// are re-checked here with the post row locked on its own wall condition, so a withdrawal or a PI
+/// hide that commits meanwhile wins. Giving the same sticker again changes nothing (`None`, not
+/// logged).
 pub async fn give_in_tx(
     tx: &mut PgConnection,
     giver: i64,
@@ -147,6 +147,22 @@ pub async fn give_in_tx(
         }),
     )
     .await?;
+    // 通知 for the author: a sticker arrived. The payload names the worksheet only, and the dedupe
+    // key names the giver, so a take-back and a second give stay one notification for her.
+    if before.is_none() {
+        let title: String = sqlx::query_scalar("SELECT title FROM worksheets WHERE id = $1")
+            .bind(worksheet_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        crate::notifications::notify(
+            &mut *tx,
+            author_id,
+            crate::notifications::Kind::Sticker,
+            json!({"worksheet_id": worksheet_id, "title": title}),
+            Some(&format!("sticker:{post_id}:{giver}")),
+        )
+        .await?;
+    }
     Ok(Some(GivenSticker {
         post_id,
         worksheet_id,
