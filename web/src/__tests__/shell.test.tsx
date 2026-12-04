@@ -404,7 +404,10 @@ describe("app shell: the sidebar", () => {
 });
 
 describe("search and 關於我 in the sidebar (#259)", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
 
   it("shows the search entry at the top and 關於我 with its tags in the sidebar", async () => {
     mockApi({ ...baseRoutes(), "GET /api/me/tags": { tags: [{ id: 1, label: "高二英文" }] } });
@@ -422,6 +425,8 @@ describe("search and 關於我 in the sidebar (#259)", () => {
     signIn();
     renderApp("/prep");
     await screen.findByRole("navigation", { name: "主要導覽" });
+    // The shortcut is ⌘K on Apple devices; jsdom is not one.
+    vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
     await user.keyboard("{Meta>}k{/Meta}");
     expect(await screen.findByRole("dialog", { name: "搜尋" })).toBeInTheDocument();
   });

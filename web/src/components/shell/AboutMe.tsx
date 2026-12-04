@@ -25,7 +25,6 @@ export function AboutMe({ className }: { className?: string }) {
 
   useEffect(() => {
     let current = true;
-    setError(null);
     api
       .myTags()
       .then((r) => current && setTags(r.tags))
@@ -171,7 +170,14 @@ export function AboutMe({ className }: { className?: string }) {
           </p>
         )}
         {tags === null && error && (
-          <button type="button" className="text-link is-plain" onClick={() => setReload((n) => n + 1)}>
+          <button
+            type="button"
+            className="text-link is-plain"
+            onClick={() => {
+              setError(null);
+              setReload((n) => n + 1);
+            }}
+          >
             重試
           </button>
         )}
