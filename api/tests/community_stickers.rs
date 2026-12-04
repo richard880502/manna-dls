@@ -290,3 +290,23 @@ async fn the_total_received_counts_every_post_of_the_author() {
     let (_, none) = app.get("/api/community/mine/summary", Some(&a)).await;
     assert_eq!(none["stickers"], 0);
 }
+
+#[tokio::test]
+async fn taking_a_sticker_back_after_the_post_left_the_wall_counts_zero() {
+    let Some(app) = app_on().await else { return };
+    let owner = app.teacher("T-ST-OWN5", "general").await;
+    let a = app.teacher("T-ST-A5", "general").await;
+    let (ws, _) = shared_worksheet(&app, &owner, "code").await;
+    assert_eq!(give(&app, &a, ws, "thank_you").await.0, StatusCode::OK);
+
+    // The author withdrew the worksheet: the sticker stays in the table, the wall shows none.
+    app.put(
+        &format!("/api/worksheets/{ws}/share"),
+        Some(&owner),
+        json!({"shared": false}),
+    )
+    .await;
+    let (s, v) = app.delete(&path(ws), Some(&a)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v, json!({"id": ws, "my_sticker": null, "stickers": 0}));
+}

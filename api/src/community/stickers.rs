@@ -101,26 +101,42 @@ pub async fn give_in_tx(
             "這是你自己的學習單，貼紙是送給別人的。",
         ));
     }
-    let before: Option<String> = sqlx::query_scalar(
-        "SELECT sticker FROM community_stickers WHERE post_id = $1 AND teacher_id = $2
-           FOR UPDATE",
-    )
-    .bind(post_id)
-    .bind(giver)
-    .fetch_optional(&mut *tx)
-    .await?;
-    if before.as_deref() == Some(sticker) {
-        return Ok(None);
-    }
-    sqlx::query(
+    // Insert first, then read: `SELECT … FOR UPDATE` on a row that does not exist yet locks
+    // nothing, so two concurrent first gives would both see `before = None` and both be logged as
+    // the first. The unique index makes the insert atomic; a row that came back is this one's.
+    let inserted: Option<i64> = sqlx::query_scalar(
         "INSERT INTO community_stickers (post_id, teacher_id, sticker) VALUES ($1, $2, $3)
-         ON CONFLICT (post_id, teacher_id) DO UPDATE SET sticker = EXCLUDED.sticker",
+         ON CONFLICT (post_id, teacher_id) DO NOTHING RETURNING id",
     )
     .bind(post_id)
     .bind(giver)
     .bind(sticker)
-    .execute(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
+    let before: Option<String> = if inserted.is_some() {
+        None
+    } else {
+        let old: Option<String> = sqlx::query_scalar(
+            "SELECT sticker FROM community_stickers WHERE post_id = $1 AND teacher_id = $2
+               FOR UPDATE",
+        )
+        .bind(post_id)
+        .bind(giver)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if old.as_deref() == Some(sticker) {
+            return Ok(None);
+        }
+        sqlx::query(
+            "UPDATE community_stickers SET sticker = $3 WHERE post_id = $1 AND teacher_id = $2",
+        )
+        .bind(post_id)
+        .bind(giver)
+        .bind(sticker)
+        .execute(&mut *tx)
+        .await?;
+        old
+    };
     log_usage(
         &mut *tx,
         giver,
@@ -184,12 +200,18 @@ pub async fn take_back(state: &AppState, giver: i64, worksheet_id: i64) -> AppRe
 }
 
 async fn state_of(db: &PgPool, viewer: i64, worksheet_id: i64) -> AppResult<StickerState> {
-    let (mine, total): (Option<String>, i64) = sqlx::query_as(
+    // The count follows the wall: a post that is no longer shared, hidden or deleted counts 0,
+    // like the cards and 我的分享. The viewer's own sticker is still hers.
+    let (mine, total): (Option<String>, i64) = sqlx::query_as(&format!(
         "SELECT (SELECT sticker FROM community_stickers
                   WHERE post_id = cp.id AND teacher_id = $1),
-                (SELECT COUNT(*) FROM community_stickers WHERE post_id = cp.id)
-           FROM community_posts cp WHERE cp.worksheet_id = $2",
-    )
+                (SELECT COUNT(*) FROM community_stickers st
+                  WHERE st.post_id = cp.id AND {} AND {}),
+           FROM community_posts cp JOIN worksheets w ON w.id = cp.worksheet_id
+          WHERE cp.worksheet_id = $2",
+        post_on_wall("cp"),
+        visible("w")
+    ))
     .bind(viewer)
     .bind(worksheet_id)
     .fetch_optional(db)

@@ -11,4 +11,3 @@ CREATE TABLE community_stickers (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (post_id, teacher_id)
 );
-CREATE INDEX community_stickers_post_idx ON community_stickers (post_id);

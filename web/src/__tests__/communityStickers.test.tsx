@@ -1,6 +1,6 @@
 // 貼紙 (docs/COMMUNITY.md「貼紙」): preset stickers on a shared worksheet, given from the preview or
 // offered after 拿來改. The server is mocked from the contract.
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { CommunityCard, CommunityPreview } from "../api/types";
@@ -79,6 +79,28 @@ describe("貼紙", () => {
     expect(within(offer).getByText(/不會知道是誰送的/)).toBeInTheDocument();
     await user.click(within(offer).getByRole("button", { name: "好用" }));
     expect(api.lastBody("PUT", "/api/community/worksheets/11/sticker")).toEqual({ sticker: "so_useful" });
+  });
+
+  it("disables 不用了 while the sticker is being sent", async () => {
+    signIn();
+    const api = mockApi(
+      on(card(), {
+        "POST /api/community/worksheets/11/remix": { worksheet_id: 77 },
+        "PUT /api/community/worksheets/11/sticker": { id: 11, my_sticker: "so_useful", stickers: 4 },
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/community");
+    await user.click(await screen.findByRole("button", { name: "預覽：雨傘架的故事" }));
+    const dialog = await screen.findByRole("dialog", { name: "雨傘架的故事" });
+    await user.click(await within(dialog).findByRole("button", { name: "拿來改" }));
+    const offer = await screen.findByRole("dialog", { name: "已放進你的作品" });
+    const skip = within(offer).getByRole("button", { name: "不用了，去看副本" });
+    expect(skip).toBeEnabled();
+    // The send is in flight: fireEvent, so the check runs before the mocked reply lands.
+    fireEvent.click(within(offer).getByRole("button", { name: "好用" }));
+    expect(within(offer).getByRole("button", { name: "不用了，去看副本" })).toBeDisabled();
+    expect(api.callsTo("PUT", "/api/community/worksheets/11/sticker")).toHaveLength(1);
   });
 
   it("skipping the offer sends nothing", async () => {
