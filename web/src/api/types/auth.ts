@@ -11,6 +11,8 @@ export interface Teacher {
   research_id: string;
   school_track: SchoolTrack;
   role: Role;
+  /** 稱呼：老師自己輸入、只給她自己看（問候語和帳號選單）；沒設定是 null（舊版存在裝置上的帳號資料沒有這一欄）。 */
+  display_name?: string | null;
   /** 由登入及 /me 端點提供。 */
   capabilities: Capability[];
 }

@@ -33,6 +33,8 @@ interface AppContextValue {
   currentClassId: number | null;
   setCurrentClassId: (classId: number | null) => void;
   patchConfig: (change: Partial<AppConfig>) => void;
+  /** 設定稱呼 (saves it on the server) and updates the signed-in account everywhere it shows. */
+  setDisplayName: (name: string | null) => Promise<void>;
   login: (code: string) => Promise<void>;
   logout: () => Promise<void>;
   retryAuth: () => void;
@@ -215,6 +217,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setAuthChecked(true);
   }, []);
 
+  const setDisplayName = useCallback(async (name: string | null) => {
+    const saved = await api.setDisplayName(name);
+    setTeacher((current) => {
+      if (!current) return current;
+      const next = { ...current, display_name: saved.display_name };
+      saveTeacher(next);
+      return next;
+    });
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await api.logout();
@@ -249,6 +261,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       currentClassId,
       setCurrentClassId,
       patchConfig,
+      setDisplayName,
       login,
       logout,
       retryAuth,
@@ -267,6 +280,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       currentClassId,
       setCurrentClassId,
       patchConfig,
+      setDisplayName,
       login,
       logout,
       retryAuth,

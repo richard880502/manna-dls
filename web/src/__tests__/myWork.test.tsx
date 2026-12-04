@@ -320,7 +320,7 @@ describe("我的作品", () => {
     expect(screen.getAllByRole("button", { name: /^刪除/ })).toHaveLength(5);
   });
 
-  it("deletes a session with its worksheets after saying so, and the sidebar's 最近 reads its list again", async () => {
+  it("deletes a session with its worksheets after saying so, and the sidebar's counts are read again", async () => {
     signIn();
     const api = mockApi(routes({ "DELETE /api/prep-sessions/7": { ok: true, worksheets_deleted: 1 } }));
     const user = userEvent.setup();
@@ -329,13 +329,13 @@ describe("我的作品", () => {
     await user.click(screen.getByRole("button", { name: "刪除 The Umbrella Stand" }));
     expect(within(card("The Umbrella Stand")).getByText("刪除這份備課？裡面的學習單也會一起刪除。")).toBeInTheDocument();
     expect(api.callsTo("DELETE", "/api/prep-sessions/7")).toHaveLength(0);
-    const listed = api.callsTo("GET", "/api/prep-sessions").length;
+    const listed = api.callsTo("GET", "/api/home").length;
     await user.click(screen.getByRole("button", { name: "確定刪除" }));
     await waitFor(() => expect(list().queryByRole("link", { name: "The Umbrella Stand" })).not.toBeInTheDocument());
     expect(api.callsTo("DELETE", "/api/prep-sessions/7")).toHaveLength(1);
     expect(api.callsTo("DELETE", "/api/worksheets/22")).toHaveLength(0);
     expect(titles()).toHaveLength(4);
-    await waitFor(() => expect(api.callsTo("GET", "/api/prep-sessions").length).toBeGreaterThan(listed));
+    await waitFor(() => expect(api.callsTo("GET", "/api/home").length).toBeGreaterThan(listed));
   });
 
   it("deletes a standalone worksheet after a confirmation", async () => {

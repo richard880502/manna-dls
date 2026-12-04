@@ -19,11 +19,11 @@ describe("備課偏好 is optional", () => {
     const api = mockApi({ ...baseRoutes({}, null), [`PUT ${PREFS}`]: echoPreferences() });
     const user = userEvent.setup();
     renderApp("/");
-    expect(await screen.findByRole("heading", { name: "今天想準備什麼？", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "今天想準備什麼？", level: 2 })).toBeInTheDocument();
     expect(screen.queryByText(/初次使用設定/)).not.toBeInTheDocument();
     expect(api.callsTo("PUT", PREFS)).toHaveLength(0);
 
-    await user.click(screen.getByRole("link", { name: /備課偏好/ }));
+    await user.click(screen.getByRole("link", { name: "設定" }));
     expect(await screen.findByText("尚未設定")).toBeInTheDocument();
     await user.click(await screen.findByRole("radio", { name: "3–9 年" }));
     await user.click(screen.getByRole("button", { name: "儲存偏好（產生新版本）" }));
@@ -53,7 +53,7 @@ describe("我的備課偏好 page", () => {
     renderApp("/preferences");
 
     expect(await screen.findByText(/目前第 3 版/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /備課偏好/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "設定" })).toHaveAttribute("href", "/preferences");
     expect(await screen.findByRole("radio", { name: "10 年以上" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "找合適素材" })).toBeChecked();
     // 班級特性 is written on the class page only: P6 is not asked here, and an earlier answer is kept.

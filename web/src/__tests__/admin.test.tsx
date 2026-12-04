@@ -5,6 +5,7 @@ import { api as client } from "../api/client";
 import { logScaffold } from "../lib/scaffold";
 import type { Account } from "../api/types";
 import { piTeacher, baseRoutes, mockApi, renderApp, respond, signIn, teacher, type MockCall } from "../test/mockApi";
+import { openAccountMenu } from "../test/menus";
 
 const pi = { ...piTeacher, research_id: "PI-01" };
 
@@ -56,7 +57,8 @@ describe("admin page (pi)", () => {
     renderApp("/admin");
 
     expect(await screen.findByRole("heading", { name: "後台管理", level: 1 })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /後台管理/ })).toBeInTheDocument();
+    expect((await openAccountMenu(user)).getByRole("link", { name: /後台管理/ })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
 
     await user.click(screen.getByRole("tab", { name: "帳號" }));
     await user.type(await screen.findByLabelText("研究編號"), "T-2026-009");

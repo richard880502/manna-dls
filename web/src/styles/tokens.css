@@ -1,40 +1,61 @@
 /* Tokens: the source of truth for docs/DESIGN.md. Every colour, face, size, space, radius, shadow,
  * duration and layer is named here; nothing literal past this file.
- * Idea: the chrome has no colour (white, greys, near-black); ONE blue means "you can act here"
- * (buttons, links, selected filters, focus); every other colour comes from the content itself
- * (worksheets, materials, images). Manna's gold survives only as the quiet marker of what the AI
- * contributed: a thin gold edge or a small mark, never a big wash. A third voice, the source
- * material, is set as print on its sheet (docs/DESIGN_OVERHAUL.md). The page is light-only.
- * Contrast pairs are listed in docs/DESIGN.md and DESIGN_OVERHAUL.md section 5. */
+ * Idea (#259, the lupine palette): a warm cream page (#F7F5EC) with white cards, a pale green left
+ * column, and four lupine colours. 主紫 (#5B3A9B) means "you can act here" (buttons, links,
+ * selection, focus); 魯冰花藍, 草綠 and 粉紅 colour the four prep cards and small marks, never body
+ * text. White text only sits on 主紫; the blue, green and pink fills take dark ink (white on them
+ * is under 4.5:1). Manna's gold survives only as the quiet marker of what the AI contributed: a
+ * thin gold edge or a small mark, never a big wash. A third voice, the source material, is set as
+ * print on its white sheet (docs/DESIGN_OVERHAUL.md); worksheets and material sheets stay white.
+ * The page is light-only. Contrast pairs are listed in docs/DESIGN.md. */
 
 :root {
   color-scheme: light;
 
-  /* ---------- colour: the chrome (no hue) ---------- */
-  --color-paper: #ffffff; /* the page */
-  --color-paper-2: #f7f7f7; /* neutral wells, quiet tags, the selected sidebar pill */
-  --color-paper-3: #ededed; /* hover on paper-2, progress tracks */
+  /* ---------- colour: the page and its cards (warm neutrals) ---------- */
+  --color-page: #f7f5ec; /* the page behind everything */
+  --color-paper: #ffffff; /* cards, dialogs, menus: what sits on the page */
+  --color-paper-2: #f4f2e9; /* wells, quiet tags (on white or on the page) */
+  --color-paper-3: #e9e6da; /* hover on paper-2, progress tracks */
   --color-field: #ffffff; /* inputs */
   --color-sheet: #ffffff; /* material and worksheet sheets (the print voice) */
   --color-ink: #191919;
   --color-ink-2: #3d3d3d;
-  --color-muted: #696969;
-  --color-field-edge: #8c8c8c; /* input and quiet-button outlines (3:1 or better on white) */
-  --color-rule: #e8e8e8;
-  --color-rule-strong: #d0d0d0;
+  --color-muted: #666666; /* 5.4:1 on the page, 5.0:1 on the left column */
+  --color-field-edge: #858585; /* input and quiet-button outlines (3:1 or better on white and on the page) */
+  --color-rule: #e6e2d5; /* a soft card border */
+  --color-rule-strong: #d3cfc0;
 
-  /* ---------- colour: the one blue ("you can act here": buttons, links, selection, focus) ---------- */
-  --color-accent: #1f5eff;
-  --color-accent-hover: #1a4fd6;
-  --color-accent-press: #1541b3;
-  --color-accent-ink: #ffffff;
-  --color-accent-text: #1a52e0; /* blue text on white or on the wash (5.5:1 or better) */
-  --color-accent-wash: #eaf0ff;
-  --color-accent-wash-2: #d6e2ff;
-  --color-accent-rule: #b9ccff;
-  --color-focus: #1f5eff;
+  /* ---------- colour: the left column ---------- */
+  --color-side: #eef2e3;
+  --color-side-selected: #dde6c9; /* the current page's pill (ink on it: 13:1) */
+  --color-side-hover: #e4ebd3;
+  --color-side-rule: #d9e1c6;
+
+  /* ---------- colour: 主紫, the one "you can act here" colour (buttons, links, selection, focus) ---------- */
+  --color-accent: #5b3a9b;
+  --color-accent-hover: #4d2f87;
+  --color-accent-press: #3f2672;
+  --color-accent-ink: #ffffff; /* white on 主紫: 8.3:1 */
+  --color-accent-text: #5b3a9b; /* purple text on white, the page or the wash (7.1:1 or better) */
+  --color-accent-wash: #f0ebf9;
+  --color-accent-wash-2: #e2d8f3;
+  --color-accent-rule: #c9b8e8;
+  --color-focus: #5b3a9b; /* 7.6:1 on the page; a focus ring on a purple card sits outside it, on the page */
   --focus-ring: 3px solid var(--color-focus);
   --focus-offset: 2px;
+
+  /* ---------- colour: the lupine (the four prep cards, the illustration, small marks) ---------- */
+  --color-lupine-blue: #6c7fd1; /* ink on it: 4.7:1 (white would be 3.8:1: no) */
+  --color-lupine-green: #6fa341; /* ink on it: 5.9:1 */
+  --color-lupine-pink: #e7a9c8; /* ink on it: 9.1:1 */
+  /* The softer tints of the third and fourth prep cards (sampled from the mock); dark ink on them (11:1 and 14:1). */
+  --color-card-green: #a8ce7b;
+  --color-card-pink: #f1c9da;
+  --color-lupine-blue-wash: #e8ebf8;
+  --color-lupine-green-wash: #e6f0d9;
+  --color-lupine-pink-wash: #f9e9f1;
+  --color-lupine-leaf: #4f8a3a;
 
   /* ---------- colour: Manna's gold (only anything the AI contributed; a thin edge or a small mark) ---------- */
   --color-star: #d4a72c;

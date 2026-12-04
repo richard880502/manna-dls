@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 import { api } from "../api/client";
-export const WORKSHEET_ACTIVITY_RECORDED = "manna:worksheet-activity-recorded";
 import { loadToken } from "./storage";
 
 const IDLE_MS = 60_000;
@@ -18,9 +17,7 @@ export function useWorksheetActivity(enabled = true) {
     let started: number | null = null;
     let activeUntil = 0;
     const record = (start: number, end: number) => {
-      void api.recordWorksheetActivity(token, start, end)
-        .then(() => window.dispatchEvent(new Event(WORKSHEET_ACTIVITY_RECORDED)))
-        .catch(() => undefined);
+      void api.recordWorksheetActivity(token, start, end).catch(() => undefined);
     };
 
     function flush(now = Date.now()) {

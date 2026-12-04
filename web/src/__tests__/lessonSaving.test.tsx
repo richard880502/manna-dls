@@ -73,7 +73,7 @@ async function writeExitTicket(user: ReturnType<typeof userEvent.setup>, text: s
 }
 
 const startButton = () => within(document.querySelector(".lesson-head") as HTMLElement).getByRole("button", { name: "開始上課" });
-const navLink = (name: string) => within(screen.getByRole("navigation", { name: "主要導覽" })).getByRole("link", { name });
+const navLink = (name: string | RegExp) => within(screen.getByRole("navigation", { name: "主要導覽" })).getByRole("link", { name });
 const savedText = (api: ReturnType<typeof mockApi>) =>
   (api.lastBody("PUT", SOP) as { content: SopContent } | undefined)?.content.exit_ticket.items[0]?.text;
 const callIndex = (api: ReturnType<typeof mockApi>, method: string, path: string) =>
@@ -165,7 +165,7 @@ describe("leaving the lesson page with unsaved changes (R2b)", () => {
     expect(screen.getByRole("textbox", { name: "題目" })).toHaveValue("還沒存的題目");
 
     // Escape stays too.
-    await user.click(navLink("我的作品"));
+    await user.click(navLink(/^備課/));
     await screen.findByRole("alertdialog");
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();

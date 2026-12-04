@@ -65,7 +65,7 @@ it("opens from the home page and reviews the teacher's draft through decisions, 
   });
   renderApp("/");
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("link", { name: "我已有初稿，請 Manna 檢核" }));
+  await user.click(await screen.findByRole("link", { name: "幫我檢核初稿" }));
   await user.click(screen.getByRole("button", { name: "附上課文" }));
   await user.click(screen.getByRole("button", { name: "貼上文字" }));
   const article = within(screen.getByRole("dialog"));
@@ -215,7 +215,7 @@ it("tells the teacher that an uploaded draft is cut by task, a table staying who
   mockApi({ ...baseRoutes(), [`GET ${ROOT}`]: [] });
   renderApp("/");
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("link", { name: "我已有初稿，請 Manna 檢核" }));
+  await user.click(await screen.findByRole("link", { name: "幫我檢核初稿" }));
   await user.click(screen.getByRole("radio", { name: "上傳 Word／PDF" }));
   expect(screen.getByLabelText("初稿檔案（.docx 或 .pdf）"))
     .toHaveAccessibleDescription(/依大題.*分成區塊，表格整張算一塊/);
@@ -242,7 +242,7 @@ const ocrState = (status: MaterialOcr["status"], done_pages = 0, total_pages = 0
 /** From the home page to the upload form, a passage attached and `name` chosen as the draft. */
 async function uploadDraft(user: ReturnType<typeof userEvent.setup>, name: string) {
   renderApp("/");
-  await user.click(await screen.findByRole("link", { name: "我已有初稿，請 Manna 檢核" }));
+  await user.click(await screen.findByRole("link", { name: "幫我檢核初稿" }));
   await user.click(screen.getByRole("button", { name: "附上課文" }));
   await user.click(screen.getByRole("button", { name: "貼上文字" }));
   const article = within(screen.getByRole("dialog"));

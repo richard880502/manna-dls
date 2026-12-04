@@ -4,7 +4,8 @@
  * Manna made. */
 
 .workspace.is-home {
-  max-width: var(--container-narrow);
+  max-width: var(--container-wide);
+  padding-top: var(--space-md);
 }
 
 .workspace.is-create {
@@ -196,116 +197,281 @@
 }
 
 /* ================= 首頁 ================= */
-.home-head {
-  max-width: 40rem;
-  margin: var(--space-lg) auto 0;
-  text-align: center;
-}
-
-.home-head .lead,
+/* The generator's head (create pages). */
 .create-head .lead {
   margin-top: var(--space-xs);
   color: var(--color-ink-2);
   line-height: var(--leading-body);
 }
 
-.tool-card-icon {
-  display: grid;
-  place-items: center;
-  width: var(--control-h);
-  height: var(--control-h);
-  border-radius: var(--radius-control);
-  background: var(--color-paper-2);
-  color: var(--color-ink-2);
+.home-greeting {
+  margin: 0 0 var(--space-md);
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-display);
+  letter-spacing: var(--tracking-display);
+  line-height: var(--leading-tight);
 }
 
-/* On the chosen tile (accent wash) the icon goes white so it still reads as a tile. */
-.tool-tile[aria-checked="true"] .tool-card-icon {
+/* The grid: the strip across the top, the main column, and (社群 on) the right column. */
+.home-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-lg);
+  align-items: start;
+}
+
+.home-grid.has-side {
+  grid-template-columns: minmax(0, 1fr) 20rem;
+}
+
+.home-grid > .activity-strip {
+  grid-column: 1 / -1;
+}
+
+.home-main,
+.home-side {
+  display: grid;
+  gap: var(--space-lg);
+  min-width: 0;
+}
+
+@media (max-width: 64rem) {
+  .home-grid.has-side {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* A white card on the cream page. */
+.home-card {
+  position: relative;
+  min-width: 0;
+  padding: var(--card-pad);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-card);
   background: var(--color-paper);
 }
 
-.tool-card-title {
-  align-self: center;
+.home-card h2 {
+  font-size: var(--text-lg);
+}
+
+.home-eyebrow {
+  color: var(--color-accent-text);
+  font-size: var(--text-xs);
   font-weight: var(--weight-strong);
 }
 
-.tool-card-blurb {
-  grid-column: 1 / -1;
-  color: var(--color-ink-2);
+.home-card h2.home-eyebrow {
+  font-size: var(--text-xs);
+}
+
+/* ---------- the strip: what happened lately ---------- */
+.activity-strip ul {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-sm);
+  list-style: none;
+}
+
+.activity-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+  height: 100%;
+  padding: var(--space-sm);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-card);
+  background: var(--color-paper);
+  color: var(--color-ink);
+  text-decoration: none;
+}
+
+.activity-tile {
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.activity-square {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-lupine-green);
+  color: var(--color-ink);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-strong);
+}
+
+.activity-body {
+  display: grid;
+  min-width: 0;
+}
+
+.activity-text {
   font-size: var(--text-sm);
   line-height: var(--leading-ui);
 }
 
-/* The generator choices share one radiogroup; draft review opens its own workspace. */
-.home-entries {
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
-  gap: var(--space-sm);
-  margin-top: var(--space-md);
+.activity-meta {
+  color: var(--color-muted);
+  font-size: var(--text-xs);
 }
 
-.tool-tiles {
+@media (max-width: 47.5rem) {
+  .activity-strip ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- 你多想到了這些 ---------- */
+.growth-card {
+  padding-right: calc(var(--card-pad) + 5rem);
+  overflow: hidden;
+}
+
+.growth-lupine {
+  position: absolute;
+  top: var(--space-xs);
+  right: var(--space-md);
+  width: 5.5rem;
+  height: 5.5rem;
+}
+
+.growth-waiting {
   display: grid;
+  gap: var(--space-xs);
+  justify-items: start;
+  margin-top: var(--space-xs);
+  color: var(--color-ink-2);
+  line-height: var(--leading-body);
+}
+
+.growth-waiting-tag {
+  padding: 0 var(--space-sm);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-wash);
+  color: var(--color-accent-text);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-strong);
+}
+
+/* ---------- 今天想準備什麼？: four coloured cards ---------- */
+.prep-cards h2 {
+  margin-bottom: var(--space-sm);
+  font-size: var(--text-lg);
+}
+
+.prep-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-sm);
+}
+
+/* The three tool cards are one radiogroup; the fourth (a link) sits in the same row. */
+.prep-cards-tools {
+  display: grid;
+  grid-column: span 3;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-sm);
 }
 
-.draft-review-entry {
-  text-decoration: none;
-}
-
-@media (max-width: 67rem) {
-  .home-entries {
-    grid-template-columns: minmax(0, 1fr);
+@supports (grid-template-columns: subgrid) {
+  .prep-cards-tools {
+    grid-template-columns: subgrid;
   }
 }
 
-@media (max-width: 34rem) {
-  .tool-tiles {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.tool-tile {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  column-gap: var(--space-sm);
-  row-gap: var(--space-xs);
-  align-content: start;
+.prep-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-lg);
   min-width: 0;
-  padding: var(--space-sm) var(--space-md);
-  border: var(--rule-hair) solid var(--color-rule-strong);
+  min-height: 7.5rem;
+  padding: var(--space-md);
+  border: 0;
   border-radius: var(--radius-card);
-  background: var(--color-field);
-  color: var(--color-ink);
   font-family: var(--font-body);
   text-align: left;
+  text-decoration: none;
   cursor: pointer;
 }
 
-/* Chosen: the teacher's ink, a clear frame and wash (not colour alone: the frame doubles). */
-.tool-tile[aria-checked="true"] {
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 1px var(--color-accent);
-  background: var(--color-accent-wash);
+/* Ink on the three light fills (white on them is under 4.5:1); white only on 主紫. */
+.prep-card.is-purple {
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
 }
 
-.tool-tile:disabled {
+.prep-card.is-blue {
+  background: var(--color-lupine-blue);
+  color: var(--color-ink);
+}
+
+.prep-card.is-green {
+  background: var(--color-card-green);
+  color: var(--color-ink);
+}
+
+.prep-card.is-pink {
+  background: var(--color-card-pink);
+  color: var(--color-ink);
+}
+
+.prep-card-title {
+  font-size: var(--text-md);
+  font-weight: var(--weight-display);
+  line-height: var(--leading-tight);
+}
+
+.prep-card-sub {
+  font-size: var(--text-xs);
+  line-height: var(--leading-ui);
+}
+
+/* Chosen: a ring around the card (shape, not colour alone). */
+.prep-card[aria-checked="true"] {
+  box-shadow:
+    0 0 0 3px var(--color-page),
+    0 0 0 5px var(--color-accent);
+}
+
+.prep-card:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 4px;
+}
+
+.prep-card:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
 
 @media (hover: hover) {
-  .tool-tile:not(:disabled, [aria-checked="true"]):hover {
-    border-color: var(--color-accent-rule);
+  .prep-card:not(:disabled):hover {
+    box-shadow: var(--shadow-float);
+  }
+
+  .prep-card[aria-checked="true"]:not(:disabled):hover {
+    box-shadow:
+      0 0 0 3px var(--color-page),
+      0 0 0 5px var(--color-accent);
   }
 }
 
-.home-others {
-  margin-top: var(--space-sm);
-  text-align: center;
-  font-size: var(--text-sm);
-  color: var(--color-ink-2);
+@media (max-width: 47.5rem) {
+  .prep-cards-grid,
+  .prep-cards-tools {
+    grid-template-columns: minmax(0, 1fr);
+    grid-column: auto;
+  }
+
+  .prep-card {
+    min-height: 0;
+    gap: var(--space-2xs);
+  }
 }
 
 .home-more {
@@ -319,166 +485,295 @@
   margin-top: var(--space-sm);
 }
 
-.home-ideas,
-.home-recent {
-  margin-top: var(--space-2xl);
+/* ---------- 最近備課 ---------- */
+.recent-unit {
+  display: grid;
+  gap: var(--space-2xs);
 }
 
-.home-ideas h2 small {
+.recent-updated {
+  position: absolute;
+  top: var(--card-pad);
+  right: var(--card-pad);
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+}
+
+.recent-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  font-size: var(--text-xl);
+}
+
+.recent-title a {
+  color: var(--color-ink);
+  text-decoration: none;
+}
+
+.recent-progress {
   color: var(--color-muted);
   font-size: var(--text-sm);
   font-weight: var(--weight-regular);
+  letter-spacing: 0;
 }
 
-.home-ideas .quiet-note {
-  margin-top: var(--space-2xs);
-}
-
-.home-stats {
+.unit-steps {
   display: grid;
-  gap: var(--space-md);
-  margin-top: var(--space-xl);
-  padding: var(--space-md);
-  border: var(--rule-hair) solid var(--color-rule-strong);
-  border-radius: var(--radius-card);
-  background: var(--color-field);
+  gap: var(--space-3xs);
+  margin-top: var(--space-xs);
+  list-style: none;
 }
 
-.home-stats-heading {
+.unit-step {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--control-h);
+  padding: 0 var(--space-sm);
+  border-radius: var(--radius-control);
+}
+
+.unit-step-mark {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 2px solid var(--color-field-edge);
+  border-radius: var(--radius-pill);
+}
+
+.unit-step-mark .ui-icon {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
+.unit-step-name {
+  color: var(--color-ink-2);
+  font-weight: var(--weight-regular);
+  text-decoration: none;
+}
+
+.unit-step-detail {
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.unit-step.is-done .unit-step-mark {
+  border-color: var(--color-lupine-leaf);
+  background: var(--color-lupine-leaf);
+  color: var(--color-paper);
+}
+
+.unit-step.is-done .unit-step-name {
+  color: var(--color-muted);
+  text-decoration: line-through;
+}
+
+.unit-step.is-next {
+  background: var(--color-accent-wash);
+}
+
+.unit-step.is-next .unit-step-mark {
+  border-color: var(--color-accent);
+}
+
+.unit-step.is-next .unit-step-name {
+  color: var(--color-ink);
+  font-weight: var(--weight-strong);
+}
+
+.unit-step-detail.is-next {
+  color: var(--color-accent-text);
+  font-weight: var(--weight-strong);
+}
+
+.unit-step-name:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+@media (hover: hover) {
+  .unit-step-name:hover,
+  .recent-title a:hover {
+    text-decoration: underline;
+  }
+
+  .unit-step.is-done .unit-step-name:hover {
+    text-decoration: line-through underline;
+  }
+}
+
+.recent-more {
+  margin-top: var(--space-xs);
+  padding-top: var(--space-sm);
+  border-top: var(--rule-hair) solid var(--color-rule);
+  text-align: center;
+  font-weight: var(--weight-strong);
+}
+
+@media (max-width: 30rem) {
+  .unit-step {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .unit-step-detail {
+    grid-column: 2;
+    white-space: normal;
+  }
+}
+
+/* ---------- the right column: 本週熱門 and 我的分享 ---------- */
+.side-card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--space-xs);
+  margin-bottom: var(--space-sm);
 }
 
-.home-stats-heading h2,
-.home-stats-features h3 {
+.side-card-head h2 {
   margin: 0;
 }
 
-.home-stats-period {
+.pill-toggle {
+  display: inline-flex;
   gap: var(--space-3xs);
   padding: var(--space-3xs);
+  border-radius: var(--radius-pill);
   background: var(--color-paper-2);
 }
 
-.home-stats-period button {
-  padding: var(--space-2xs) var(--space-xs);
+.pill-toggle button {
+  min-height: var(--control-h-sm);
+  padding: 0 var(--space-sm);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
   color: var(--color-ink-2);
-  font-size: var(--text-sm);
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
   font-weight: var(--weight-strong);
+  cursor: pointer;
 }
 
-.home-stats-content {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  gap: var(--space-md);
+.pill-toggle button[aria-pressed="true"] {
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
 }
 
-/* The other period is on its way: the old figures stay put, faded, so the card does not jump. */
-.home-stats-content.is-stale {
-  opacity: 0.45;
+.pill-toggle button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .home-stats-content {
-    transition: opacity var(--dur-short) var(--ease-out);
-  }
-
-  /* A quick answer swaps the figures without a flicker of fading. */
-  .home-stats-content.is-stale {
-    transition-delay: var(--dur-micro);
-  }
-}
-
-.home-stats-metrics {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-xs);
-  margin: 0;
-}
-
-.home-stats-metrics > div {
-  min-width: 0;
-  padding: var(--space-sm);
-  border-radius: var(--radius-control);
-  background: var(--color-paper-2);
-}
-
-.home-stats-metrics dt {
+.share-summary {
+  margin: var(--space-2xs) 0 var(--space-sm);
   color: var(--color-ink-2);
   font-size: var(--text-sm);
 }
 
-.home-stats-metrics dd {
-  margin: 0;
-  overflow-wrap: anywhere;
+.share-summary strong {
+  color: var(--color-accent-text);
 }
 
-.home-stats-metrics dd:not(.home-stats-note) {
-  margin-block: var(--space-3xs);
-  font-size: var(--text-xl);
-  font-weight: var(--weight-strong);
-  font-variant-numeric: tabular-nums;
-}
-
-.home-stats-metrics dd span {
-  font-size: var(--text-sm);
-}
-
-.home-stats-note {
-  color: var(--color-muted);
-  font-size: var(--text-sm);
-}
-
-.home-stats-features ol {
+.share-list {
   display: grid;
-  gap: var(--space-xs);
-  padding: 0;
-  margin: var(--space-xs) 0 0;
+  gap: var(--space-3xs);
   list-style: none;
 }
 
-.home-stats-features li > div {
+.share-link {
   display: flex;
-  justify-content: space-between;
-  gap: var(--space-xs);
-  font-size: var(--text-sm);
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+  padding: var(--space-xs);
+  border-radius: var(--radius-control);
+  color: var(--color-ink);
+  text-decoration: none;
 }
 
-.home-stats-features li > div > :last-child {
-  flex-shrink: 0;
-  color: var(--color-ink-2);
+.share-row.is-mine .share-link {
+  background: var(--color-accent-wash);
+}
+
+.share-link:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+@media (hover: hover) {
+  .share-link:hover {
+    background: var(--color-paper-2);
+  }
+
+  .share-row.is-mine .share-link:hover {
+    background: var(--color-accent-wash-2);
+  }
+}
+
+.home-thumb {
+  display: block;
+  flex: none;
+  width: 2.75rem;
+}
+
+.home-thumb .com-cover {
+  aspect-ratio: 3 / 4;
+  border: var(--rule-hair) solid var(--color-rule);
+}
+
+.home-thumb .com-cover-empty {
+  font-size: 0;
+}
+
+.share-text {
+  display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.share-title {
+  overflow: hidden;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-owner {
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+}
+
+.share-you {
+  display: inline-block;
+  padding: 0 var(--space-xs);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-weight: var(--weight-strong);
+}
+
+.borrow-count {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: var(--space-2xs);
+  color: var(--color-accent-text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
   font-variant-numeric: tabular-nums;
 }
 
-.home-stats-track,
-.home-stats-track > span {
-  display: block;
-  height: 0.3rem;
-  border-radius: var(--radius-control);
-}
-
-.home-stats-track {
-  margin-top: var(--space-3xs);
-  background: var(--color-paper-2);
-}
-
-.home-stats-track > span {
-  background: var(--color-accent);
-}
-
-@media (max-width: 64rem) {
-  .home-stats-content {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (max-width: 35rem) {
-  .home-stats-metrics {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.borrow-count .ui-icon {
+  width: 1rem;
+  height: 1rem;
 }
 
 /* ================= 建立: the generator ================= */
@@ -838,11 +1133,6 @@
 
 /* ================= phone ================= */
 @media (max-width: 47.5rem) {
-  .home-head {
-    margin-top: 0;
-  }
-
-  .home-head h1,
   .create-head h1 {
     font-size: var(--text-2xl);
   }
@@ -966,4 +1256,10 @@
 
 .objective-draft.is-off > :not(.objective-draft-head) {
   opacity: 0.55;
+}
+
+/* The quiet way into the box without choosing a card. */
+.prep-free {
+  margin: calc(var(--space-xs) * -1) 0 var(--space-md);
+  font-size: var(--text-sm);
 }

@@ -1,4 +1,4 @@
-/* Shell: the demo banner, the sidebar (the whole navigation) and the narrow-screen top bar, the page frame, sign-in. */
+/* Shell: the demo banner, the sidebar (the navigation), the top bar (greeting, bell, settings, account), the page frame, sign-in. */
 
 /* ================= demo banner ================= */
 .demo-banner {
@@ -86,6 +86,54 @@
   height: 1.25rem;
 }
 
+/* The sidebar's wordmark: a small lupine and 「manna」 in 主紫. */
+.side-brand,
+.shell-brand {
+  gap: var(--space-xs);
+  color: var(--color-accent-text);
+}
+
+.side-lupine {
+  flex: none;
+  width: 1.75rem;
+  height: 2rem;
+}
+
+/* The lupine illustration (shell/Lupine.tsx): coloured here, from the tokens. */
+.lupine .lupine-stem {
+  stroke: var(--color-lupine-leaf);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+
+.lupine .lupine-leaf ellipse {
+  fill: var(--color-lupine-leaf);
+  fill-opacity: 0.85;
+}
+
+.lupine .is-purple .lupine-petal {
+  fill: var(--color-accent);
+}
+
+.lupine .is-blue .lupine-petal {
+  fill: var(--color-lupine-blue);
+}
+
+.lupine .is-pink .lupine-petal {
+  fill: var(--color-lupine-pink);
+}
+
+.lupine .is-soft {
+  opacity: 0.7;
+}
+
+.wordmark {
+  font-size: var(--text-xl);
+  font-weight: var(--weight-display);
+  letter-spacing: 0;
+  text-transform: lowercase;
+}
+
 /* ---------- the sidebar ---------- */
 .sidebar {
   position: sticky;
@@ -97,8 +145,8 @@
   padding: var(--space-sm) var(--space-sm) var(--space-md);
   overflow-y: auto;
   overscroll-behavior: contain;
-  border-right: var(--rule-hair) solid var(--color-rule);
-  background: var(--color-field);
+  border-right: var(--rule-hair) solid var(--color-side-rule);
+  background: var(--color-side);
   scrollbar-width: thin;
 }
 
@@ -114,11 +162,15 @@
 /* minmax(0, 1fr): a long 最近 title must not widen the column past the sidebar; it is cut with
    an ellipsis instead, and every row keeps its inset from the edge. */
 .side-nav {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start;
+  display: flex;
+  flex-direction: column;
   gap: var(--space-md);
   flex: 1 1 auto;
+}
+
+/* 更多 sits at the bottom of the column. */
+.side-more {
+  margin-top: auto;
 }
 
 .side-list,
@@ -130,6 +182,8 @@
 }
 
 .side-sublist {
+  display: grid;
+  gap: var(--space-sm);
   margin-top: var(--space-3xs);
 }
 
@@ -173,7 +227,7 @@
 
 /* Where the teacher is: filled on the page itself, ink only on a page inside it. */
 .side-link[aria-current="page"] {
-  background: var(--color-paper-3);
+  background: var(--color-side-selected);
   color: var(--color-ink);
   font-weight: var(--weight-strong);
 }
@@ -210,6 +264,35 @@
   transform: rotate(-90deg);
 }
 
+/* A quiet number after a name, and a purple one when something waits. */
+.side-count {
+  flex: none;
+  margin-left: auto;
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.side-link[aria-current] .side-count {
+  color: var(--color-ink-2); /* muted is 4.4:1 on the selected pill; this is 8:1 */
+}
+
+.side-badge {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  margin-left: auto;
+  padding: 0 var(--space-2xs);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-strong);
+  font-variant-numeric: tabular-nums;
+}
+
 .side-heading {
   margin-bottom: var(--space-2xs);
   padding: 0 var(--space-sm);
@@ -218,63 +301,6 @@
   font-size: var(--text-xs);
   font-weight: var(--weight-strong);
   line-height: var(--leading-ui);
-}
-
-/* Titles start where the other names do (after the icon column); 最近 itself sits over the icons. */
-.side-link.is-recent {
-  min-height: 2.125rem;
-  padding-left: calc(2 * var(--space-sm) + 1.25rem);
-  font-size: var(--text-sm);
-}
-
-.side-foot {
-  display: grid;
-  gap: var(--space-xs);
-  padding-top: var(--space-sm);
-  border-top: var(--rule-hair) solid var(--color-rule);
-}
-
-/* 管理 sits a step below 備課偏好, the same way the groups above are spaced. */
-.side-foot > .side-section {
-  margin-top: var(--space-xs);
-}
-
-.side-user {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2xs);
-  min-width: 0;
-}
-
-.side-user-id {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  flex: 1 1 auto;
-  min-width: 0;
-  padding-left: var(--space-xs);
-  color: var(--color-ink-2);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-}
-
-.side-avatar {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: var(--radius-pill);
-  background: var(--color-accent-wash-2);
-  color: var(--color-accent-text);
-  font-family: var(--font-body);
-  font-weight: var(--weight-strong);
-}
-
-.side-logout {
-  width: auto;
-  flex: none;
-  font-size: var(--text-sm);
 }
 
 .side-icon-button {
@@ -298,18 +324,116 @@
 @media (hover: hover) {
   .side-link:hover,
   .side-icon-button:hover {
-    background: var(--color-paper-2);
+    background: var(--color-side-hover);
     color: var(--color-ink);
   }
 
   .side-link[aria-current="page"]:hover {
-    background: var(--color-paper-3);
+    background: var(--color-side-selected);
     color: var(--color-ink);
   }
 }
 
 .side-scrim {
   display: none;
+}
+
+/* ---------- 「＋新增備課」 ---------- */
+.new-prep-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+  width: 100%;
+  min-height: var(--control-h);
+  padding: 0 var(--space-md);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-family: var(--font-body);
+  font-size: var(--text-md);
+  font-weight: var(--weight-strong);
+  cursor: pointer;
+}
+
+.new-prep-button .ui-icon {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.new-prep-button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+@media (hover: hover) {
+  .new-prep-button:hover {
+    background: var(--color-accent-hover);
+  }
+}
+
+/* Fixed to the screen (the sidebar scrolls and would clip it); its place is set from the button. */
+.new-prep-panel {
+  position: fixed;
+  z-index: var(--z-overlay);
+  display: grid;
+  gap: var(--space-2xs);
+  padding: var(--space-xs);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-card);
+  background: var(--color-paper);
+  box-shadow: var(--shadow-float);
+  list-style: none;
+}
+
+.new-prep-item {
+  display: grid;
+  gap: var(--space-3xs);
+  width: 100%;
+  padding: var(--space-xs) var(--space-sm);
+  border: 0;
+  border-left: 0.375rem solid var(--color-accent);
+  border-radius: var(--radius-control);
+  background: var(--color-paper-2);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.new-prep-item.is-blue {
+  border-left-color: var(--color-lupine-blue);
+}
+
+.new-prep-item.is-green {
+  border-left-color: var(--color-card-green);
+}
+
+.new-prep-item.is-pink {
+  border-left-color: var(--color-card-pink);
+}
+
+.new-prep-title {
+  font-weight: var(--weight-strong);
+}
+
+.new-prep-sub {
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+}
+
+.new-prep-item:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -3px;
+}
+
+@media (hover: hover) {
+  .new-prep-item:hover {
+    background: var(--color-accent-wash);
+  }
 }
 
 /* ---------- folded to icons (wide screens only) ---------- */
@@ -337,14 +461,35 @@
     padding-left: 0;
   }
 
-  .shell.is-collapsed .side-link {
+  .shell.is-collapsed .side-link,
+  .shell.is-collapsed .new-prep-button {
     justify-content: center;
     padding: 0;
   }
 
   .shell.is-collapsed .side-chevron,
-  .shell.is-collapsed .side-recent {
+  .shell.is-collapsed .side-count,
+  .shell.is-collapsed .side-heading {
     display: none;
+  }
+
+  /* The badge stays, as a small dot-sized number at the icon's corner. */
+  .shell.is-collapsed .side-link {
+    position: relative;
+  }
+
+  .shell.is-collapsed .side-badge {
+    position: absolute;
+    top: 0.25rem;
+    right: 0.25rem;
+    min-width: 1rem;
+    height: 1rem;
+    margin: 0;
+    font-size: 0.6875rem;
+  }
+
+  .shell.is-collapsed .side-lupine {
+    width: 1.5rem;
   }
 
   .shell.is-collapsed .side-group-toggle {
@@ -360,31 +505,250 @@
     transform: rotate(180deg);
   }
 
-  .shell.is-collapsed .side-user {
-    flex-direction: column;
-  }
-
-  .shell.is-collapsed .side-user-id {
-    padding-left: 0;
-  }
 }
 
-/* ---------- the top bar: narrow screens, and a page that takes it over ---------- */
+/* ---------- the top bar ---------- */
+/* Wide screens: the greeting at the left, the tools at the right, on the page's own background and
+   scrolling away with it. Narrow screens: a sticky bar with ☰ and the wordmark (see the 900px block
+   below). A page that takes the bar over (the in-class console) fills the slot and the rest steps
+   aside. */
 .shell-top {
-  position: sticky;
-  top: var(--banner-h);
+  position: relative;
   z-index: var(--z-sticky);
-  display: none;
+}
+
+.shell-top-inner {
+  display: flex;
   align-items: center;
   gap: var(--space-sm);
-  height: var(--top-bar-h);
-  padding: 0 var(--gutter);
-  border-bottom: var(--rule-hair) solid var(--color-rule);
-  background: var(--color-paper);
+  max-width: var(--container);
+  min-height: 3.5rem;
+  margin: 0 auto;
+  padding: var(--space-md) var(--gutter) 0;
 }
 
-/* A page that takes over the bar (the in-class console) fills this slot; the sidebar and ☰ then
-   step aside, so nothing invites a stray tap during class. */
+.shell-top.is-wide .shell-top-inner,
+.shell-top.is-home .shell-top-inner {
+  max-width: var(--container-wide);
+}
+
+.shell-top.is-narrow .shell-top-inner,
+.shell-top.is-create .shell-top-inner {
+  max-width: var(--container-narrow);
+}
+
+.shell-top.is-gallery .shell-top-inner {
+  max-width: var(--container-gallery);
+}
+
+.shell-top.is-console .shell-top-inner {
+  max-width: var(--container-console);
+}
+
+.shell-menu,
+.shell-brand {
+  display: none;
+}
+
+.top-greeting {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-display);
+  letter-spacing: var(--tracking-display);
+  line-height: var(--leading-tight);
+}
+
+.top-tools {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: var(--space-xs);
+  margin-left: auto;
+}
+
+.top-tool {
+  display: inline-grid;
+  place-items: center;
+  width: var(--control-h);
+  height: var(--control-h);
+  border-radius: var(--radius-pill);
+  color: var(--color-ink-2);
+}
+
+.top-tool .ui-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+@media (hover: hover) {
+  .top-tool:hover {
+    background: var(--color-paper-3);
+    color: var(--color-ink);
+  }
+}
+
+.top-tool:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+/* ---------- the account menu ---------- */
+.account {
+  position: relative;
+}
+
+.account-trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  max-width: 14rem;
+  min-height: var(--control-h);
+  padding: 0 var(--space-sm) 0 var(--space-3xs);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-pill);
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+  cursor: pointer;
+}
+
+.account-trigger:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.account-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-weight: var(--weight-strong);
+}
+
+.account-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-chevron {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  color: var(--color-muted);
+}
+
+.account-panel {
+  position: absolute;
+  top: calc(100% + var(--space-xs));
+  right: 0;
+  z-index: var(--z-overlay);
+  display: grid;
+  gap: var(--space-2xs);
+  width: min(18rem, calc(100vw - 2 * var(--space-md)));
+  padding: var(--space-xs);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-card);
+  background: var(--color-paper);
+  box-shadow: var(--shadow-float);
+}
+
+.account-panel ul {
+  display: grid;
+  list-style: none;
+}
+
+.account-who {
+  display: grid;
+  padding: var(--space-xs) var(--space-sm);
+}
+
+.account-who-name {
+  font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
+}
+
+.account-who-id {
+  color: var(--color-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.account-section {
+  display: grid;
+  padding-top: var(--space-2xs);
+  border-top: var(--rule-hair) solid var(--color-rule);
+}
+
+.account-heading {
+  padding: var(--space-2xs) var(--space-sm);
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-strong);
+}
+
+.account-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  width: 100%;
+  min-height: var(--control-h);
+  padding: 0 var(--space-sm);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-ink-2);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.account-item .ui-icon {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.account-item:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -3px;
+}
+
+@media (hover: hover) {
+  .account-item:hover {
+    background: var(--color-paper-2);
+    color: var(--color-ink);
+  }
+}
+
+.account-name-form {
+  display: grid;
+  gap: var(--space-2xs);
+  padding: var(--space-xs) var(--space-sm);
+}
+
+.account-name-form label {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+}
+
+.account-name-actions {
+  display: flex;
+  gap: var(--space-xs);
+}
+
+/* ---------- a page that takes the bar over (the in-class console) ---------- */
+/* The slot is empty and hidden until a page fills it. */
 .top-slot {
   display: none;
 }
@@ -402,11 +766,27 @@
 }
 
 .shell:has(.top-slot:not(:empty)) .sidebar,
-.shell-top:has(.top-slot:not(:empty)) .shell-menu {
+.shell-top:has(.top-slot:not(:empty)) .shell-menu,
+.shell-top:has(.top-slot:not(:empty)) .top-greeting,
+.shell-top:has(.top-slot:not(:empty)) .top-tools {
   display: none;
 }
 
 .shell-top:has(.top-slot:not(:empty)) {
+  position: sticky;
+  top: var(--banner-h);
+  border-bottom: var(--rule-hair) solid var(--color-rule);
+  background: var(--color-paper);
+}
+
+.shell-top:has(.top-slot:not(:empty)) .shell-top-inner {
+  max-width: none;
+  height: var(--top-bar-h);
+  min-height: 0;
+  padding-block: 0;
+}
+
+.shell-top:has(.top-slot:not(:empty)) .shell-brand {
   display: flex;
 }
 
@@ -516,10 +896,40 @@
     display: block;
   }
 
-  /* ☰ lines up with the page's left edge (the button's own padding sits in the gutter). */
+  /* A sticky bar: ☰ and the wordmark at the left, the tools at the right. */
   .shell-top {
+    position: sticky;
+    top: var(--banner-h);
+    border-bottom: var(--rule-hair) solid var(--color-rule);
+    background: var(--color-paper);
+  }
+
+  .shell-top .shell-top-inner,
+  .shell-top[class] .shell-top-inner {
+    max-width: none;
+    height: var(--top-bar-h);
+    min-height: 0;
+    padding: 0 var(--gutter) 0 calc(var(--gutter) - var(--space-xs));
+  }
+
+  .shell-menu {
+    display: inline-grid;
+  }
+
+  .shell-brand {
     display: flex;
-    padding-left: calc(var(--gutter) - var(--space-xs));
+  }
+
+  .top-greeting,
+  .account-name,
+  .account-chevron {
+    display: none;
+  }
+
+  .account-trigger {
+    padding: 0;
+    border: 0;
+    background: none;
   }
 
   .sidebar {

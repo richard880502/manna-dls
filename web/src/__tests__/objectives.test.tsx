@@ -435,13 +435,13 @@ describe("首頁: a tool from the quick box drafts objectives first", () => {
     const api = mockApi(routes({ [`POST ${DRAFTS}`]: shown() }));
     const user = userEvent.setup();
     const { router } = renderApp("/");
-    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 1 });
+    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 2 });
+    await user.click(within(screen.getByRole("radiogroup", { name: "要做什麼" })).getByRole("radio", { name: "AI 幫我設計" }));
     await user.click(screen.getByRole("button", { name: "附上文章" }));
     await user.click(screen.getByRole("button", { name: "貼上文字" }));
     const dialog = within(screen.getByRole("dialog", { name: "貼上文字" }));
     await user.type(dialog.getByRole("textbox", { name: "貼上教材文字" }), "Bees help plants.");
     await user.click(dialog.getByRole("button", { name: "附上" }));
-    await user.click(within(screen.getByRole("radiogroup", { name: "要做什麼" })).getByRole("radio", { name: "AI 幫我設計" }));
     await user.type(screen.getByRole("textbox", { name: "給 Manna 的要求" }), "多一點討論");
     await user.click(screen.getByRole("button", { name: "送出" }));
 
@@ -470,7 +470,8 @@ describe("首頁: a tool from the quick box drafts objectives first", () => {
     const api = mockApi(routes({ [`POST ${DRAFTS}`]: shown() }));
     const user = userEvent.setup();
     renderApp("/");
-    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 1 });
+    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 2 });
+    await user.click(screen.getByRole("button", { name: "或直接跟 Manna 說你想做什麼" }));
     await user.type(screen.getByRole("textbox", { name: "給 Manna 的要求" }), "怎麼教倒裝句？");
     await user.click(screen.getByRole("button", { name: "送出" }));
     await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));

@@ -94,7 +94,7 @@ describe("社群: the PI's switch", () => {
     signIn();
     const api = mockApi({ ...baseRoutes(), "GET /api/community/worksheets": page([card()]) });
     const { router } = renderApp("/community");
-    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 1 });
+    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 2 });
     expect(router.state.location.pathname).toBe("/");
     expect(nav().queryByRole("link", { name: "社群" })).toBeNull();
     expect(screen.queryByText(/社群/)).toBeNull();
@@ -107,7 +107,7 @@ describe("社群: the PI's switch", () => {
     mockApi(on());
     renderApp("/");
     await screen.findByRole("navigation", { name: "主要導覽" });
-    expect(await nav().findByRole("link", { name: "社群" })).toHaveAttribute("href", "/community");
+    expect(await nav().findByRole("link", { name: "社群分享" })).toHaveAttribute("href", "/community");
   });
 });
 

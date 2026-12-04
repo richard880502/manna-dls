@@ -10,6 +10,7 @@ pub mod core;
 mod draft_reviews;
 pub mod embeddings;
 pub mod feedback;
+mod home;
 mod home_stats;
 pub mod http;
 pub mod knowledge;
@@ -93,6 +94,7 @@ pub fn api_router() -> Router<AppState> {
         // 社群 (docs/COMMUNITY.md)
         .route("/community/worksheets", get(community::explore))
         .route("/community/mine", get(community::mine))
+        .route("/community/mine/summary", get(community::mine_summary))
         .route("/community/saves", get(community::saved))
         .route("/community/worksheets/{id}", get(community::preview))
         .route(
@@ -179,6 +181,8 @@ pub fn api_router() -> Router<AppState> {
             get(community_reports::admin_reports).put(community_reports::admin_reports_resolve),
         )
         .route("/me", get(auth::me))
+        .route("/me/display-name", put(home::put_display_name))
+        .route("/home", get(home::get))
         .route(
             "/me/memories",
             get(crate::memory::routes::get).post(crate::memory::routes::confirm),

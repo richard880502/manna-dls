@@ -210,8 +210,11 @@ const card = (title: string) => within(screen.getByRole("article", { name: title
 describe("教材與範本 in the sidebar", () => {
   it("lists 平台教材, 我的教材 and 學習單範本 under 教材與範本 instead of 教材庫 and 我的版型", async () => {
     mockApi(baseRoutes());
+    const user = userEvent.setup();
     renderApp("/");
     const nav = within(await screen.findByRole("navigation", { name: "主要導覽" }));
+    // 教材與範本 sits in the folded 更多 group.
+    await user.click(nav.getByRole("button", { name: "更多" }));
     const resources = within(nav.getByRole("list", { name: "教材與範本" }));
     expect(resources.getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["我的教材", "/materials"],
@@ -533,7 +536,8 @@ describe("從教材挑選 (the picker)", () => {
     });
     const user = userEvent.setup();
     renderApp("/");
-    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 1 });
+    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 2 });
+    await user.click(screen.getByRole("radio", { name: "AI 幫我設計" }));
     await user.click(screen.getByRole("button", { name: "附上文章" }));
     await user.click(within(screen.getByRole("group", { name: "附上文章" })).getByRole("button", { name: "從教材挑選" }));
     const dialog = within(await screen.findByRole("dialog", { name: "從教材挑選" }));

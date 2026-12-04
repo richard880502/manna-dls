@@ -18,16 +18,19 @@ export function usePopover() {
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      // Capture phase + preventDefault: an open popover takes the Escape, so a drawer around it
+      // (which skips handled keys) stays open.
+      event.preventDefault();
       setOpen(false);
       triggerRef.current?.focus();
     };
     document.addEventListener("mousedown", onPointer);
     document.addEventListener("touchstart", onPointer);
-    document.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("mousedown", onPointer);
       document.removeEventListener("touchstart", onPointer);
-      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onKey, true);
     };
   }, [open]);
 

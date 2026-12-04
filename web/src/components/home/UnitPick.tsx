@@ -1,6 +1,10 @@
 import { useId } from "react";
 import type { Unit } from "../../api/types";
-import { byActivity } from "./HomeIdeas";
+
+/** The units, the one worked on last first. */
+export function byActivity(units: Unit[]): Unit[] {
+  return [...units].sort((a, b) => Date.parse(b.last_activity_at) - Date.parse(a.last_activity_at) || b.id - a.id);
+}
 
 export const UNIT_PICK_LABEL = "這是哪個單元的？（可以不選）";
 export const UNIT_PICK_NONE = "不選";

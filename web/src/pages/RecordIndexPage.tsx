@@ -1,7 +1,7 @@
 import { shortDate } from "../lib/time";
 import { useLoad } from "../lib/useLoad";
 import { useId } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { api } from "../api/client";
 import type { LessonRun, SchoolClass } from "../api/types";
 import { ErrorText, Loading } from "../components/common";
@@ -79,13 +79,16 @@ export function groupRunsByClass(runs: LessonRun[], classes: SchoolClass[]): Run
 export function RecordIndexPage() {
   useDocumentTitle("上課紀錄");
   const ids = useId();
+  // 課程反思 (the sidebar): only the lessons that were taught and not yet written up.
+  const [params] = useSearchParams();
+  const reflectionOnly = params.get("show") === "reflection";
   const { data: runs, error: loadError } = useLoad(api.listRuns);
   const { data: classes } = useLoad(api.listClasses, undefined, { optional: true });
   if (loadError) return <ErrorText message={loadError} />;
   if (!runs) return <Loading />;
 
-  const openRuns = runs.filter((r) => r.ended_at === null);
-  const pastRuns = runs.filter((r) => r.ended_at !== null);
+  const openRuns = reflectionOnly ? [] : runs.filter((r) => r.ended_at === null);
+  const pastRuns = runs.filter((r) => r.ended_at !== null && (!reflectionOnly || r.review_completed_at === null));
   const groups = groupRunsByClass(pastRuns, classes ?? []);
 
   return (
@@ -100,7 +103,16 @@ export function RecordIndexPage() {
         </p>
       </div>
 
+      {reflectionOnly && (
+        <p className="quiet-note">
+          這裡只列出上完課、還沒補寫的課。補寫完就會從這裡消失。<Link to="/record">看全部上課紀錄</Link>
+        </p>
+      )}
+
       {runs.length === 0 && <p className="empty-line">還沒有上過的課。</p>}
+      {reflectionOnly && runs.length > 0 && pastRuns.length === 0 && (
+        <p className="empty-line">沒有等著補寫的課，都寫完了。</p>
+      )}
 
       {openRuns.length > 0 && (
         <section className="section" aria-labelledby="open-runs-heading">

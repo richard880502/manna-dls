@@ -24,6 +24,7 @@ import {
 } from "../components/adminLibrary/prefill";
 import { NO_OCR, piTeacher, kbManager, baseRoutes, mockApi, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
 import { getMeta, metaItems } from "../test/metaList";
+import { openAccountMenu } from "../test/menus";
 
 const LIB = "/api/admin/library";
 const TPL = "/api/admin/library/templates";
@@ -153,12 +154,11 @@ describe("教材與範本管理: who gets it", () => {
     mockApi(libraryRoutes(manager));
     const user = userEvent.setup();
     renderApp("/");
-    const link = await screen.findByRole("link", { name: "教材與範本管理" });
-    expect(screen.getByRole("link", { name: "知識庫" })).toBeInTheDocument();
-    await user.click(link);
+    const menu = await openAccountMenu(user);
+    expect(menu.getByRole("link", { name: "知識庫" })).toBeInTheDocument();
+    await user.click(menu.getByRole("link", { name: "教材與範本管理" }));
     expect(await screen.findByRole("heading", { name: "教材與範本管理", level: 1 })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "知識庫教材" })).toHaveAttribute("aria-selected", "true");
-    expect(link).toHaveAttribute("aria-current", "page");
   });
 
   it("opens 平台範本 from its tab or from ?tab=templates", async () => {

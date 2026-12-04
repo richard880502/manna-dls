@@ -84,7 +84,7 @@ interface PlanSuggestOutput { kb_empty: boolean; suggestions: PlanSuggestion[]; 
 ### 教師
 | 方法 | 路徑 | 請求 | 回應 |
 |---|---|---|---|
-| GET | `/api/me` | – | `Teacher` |
+| GET | `/api/me` | – | `Teacher`（含 `display_name`，見「首頁」） |
 | GET | `/api/units` | – | `Unit[]` |
 | POST | `/api/units` | `{ title: string }` | `Unit` |
 | GET | `/api/units/:id` | – | `Unit` |
@@ -4039,16 +4039,41 @@ Phase 1 的確認／修改／停止使用與不可覆寫歷程，以及 Phase 2 
 - 逾時改成每次呼叫由快照決定，所以「執行中工作被視為中斷」的門檻（`n × AI_TIMEOUT_SECS + 60`）改用**自啟動以來用過的最長逾時**計算，避免主持人縮短逾時後把還在跑的工作誤判為中斷。
 - 記憶索引（Graphiti）：每個索引工作在被領取時固定設定，模型轉發（sidecar 另開的 HTTP 請求）依工作的權杖查出該工作固定的來源、模型、推理強度與逾時，工作進行中切換不影響它。
 
-# 首頁個人備課統計
+# 首頁
 
-- `GET /api/home-stats?period=recent` 回傳登入教師自己的 `prompt_tokens`、`completion_tokens`、`reported_calls`、`total_calls`、`worksheet_count`、`active_seconds` 和前三名 `features: [{ kind, count }]`。`recent`（預設）以台灣時間計入今天和前 29 天。`all` 查詢累計。
-- Token 使用已結束模型呼叫的回報欄位。快取和推理 Token 已含在對應的輸入與輸出中。只有回報有用量的呼叫會列入 `reported_calls`。
-- 學習單依首次產出時間計入，僅統計教師保留的學習單。常用功能依既有使用紀錄排序，備課對話內建立的學習單僅計入對話的操作。
-- `POST /api/home-stats/worksheet-activity` 接受 UTC 時戳 `{ started_at, ended_at }`，每次最多 30 秒，成功回傳 `204`。客戶端只在有互動的前景學習單工作頁記錄。伺服器按登入教師與台灣日期合併重疊區間。製作時間從上線後開始累計。
+首頁（`/`）的資料與右上角的稱呼。介面規則在 [`DESIGN.md`](DESIGN.md)「Home」。
 
-# 首頁的單元想法
+| 方法 | 路徑 | 請求 | 回應 |
+|---|---|---|---|
+| GET | `/api/home` | – | `Home`（側欄的數字與首頁共用同一次讀取，前端在每次換頁與備課清單變動時重讀） |
+| PUT | `/api/me/display-name` | `{ display_name: string \| null }` | `{ display_name: string \| null }` |
 
-首頁在快速框與「最近的備課」之間有「單元想法」（CoRe）一區：說明一句、最近動過的 3 個單元（依 `last_activity_at` 新到舊），每個單元寫「還沒寫」或「寫了 n/8 題」（`core_filled`），並有直接到 `/units/:id/core` 的「開始寫」（0 題）或「繼續寫」。單元超過 3 個時多一個「全部單元」（`/units`）；一個單元都沒有時改寫「還沒有單元。」與「到備課庫新增單元」。只讀 `GET /api/units`：首頁**不**呼叫 `GET /api/units/:id/core`（那個端點第一次呼叫會建立空白版本），`GET /api/units` 與 `GET /api/units/:id` 也不寫任何資料。沒有資料表變動。
+```ts
+interface Home {
+  nav: { prep_count: number; run_count: number; reflections_pending: number };
+  recent_unit: null | {
+    id: number; title: string; updated_at: string;
+    done: number;                       // 五個步驟做完幾個
+    steps: { key: "core" | "plan" | "record" | "reflect" | "revise"; done: boolean; at: string | null; note: string | null }[];
+    next: { key: string; hint: string } | null;   // 第一個還沒做的步驟與一句提示
+  };
+  other_units_in_progress: number;      // 最近備課以外、開始動過還沒修訂的單元數
+  growth: object | null;                // 「你多想到了這些」；單元後修訂（revise）完成前一律是 null
+  lookback: { unit_id: number; title: string; started_on: string } | null;   // 回顧
+}
+```
+
+- `nav`：`prep_count` 是「備課」頁列出的東西數（備課對話、不屬於任何對話的有內容學習單、逐步設計或有七步內容的課例），`run_count` 是已結束的上課紀錄數，`reflections_pending` 是其中還沒補寫（`review_completed_at` 為 null）的數目。
+- `recent_unit`：最近動過的單元。「動過」取單元的 `last_activity_at`、與單元相連的備課對話（`prep_sessions.updated_at`）和初稿檢核（`draft_reviews.created_at`）中最新的一個；`other_units_in_progress` 用同一個時間判斷。五個步驟依資料判斷：`core`（單元想法的「前」版本**按下完成**〔`completed_at`〕，只存草稿不算）、`plan`（有課例、學習單、備課對話或初稿檢核）、`record`（有上課紀錄，`note` 是「N 個標記」）、`reflect`（補寫完成）、`revise`（單元後修訂；目前沒有來源，永遠未完成，`hint` 是「教完後 3–7 天」）。`next` 是第一個沒做的步驟。沒有單元時是 `null`。
+- `other_units_in_progress`：其他「建立後又動過」且還沒修訂的單元數；0 時前端不顯示「查看更多」。
+- `lookback`：先找台灣日期今天、在往年建立的單元（「那年今天」）；沒有就取 28 天前以上、最接近 91 天前建立的單元；都沒有是 `null`。
+- `PUT /api/me/display-name`：去頭尾空白，1–20 字，不含控制字元；空字串或 `null` 清掉（回 `null`）；欄位缺少 → 400。超過 20 個字（以字元計）、含控制字元或 Unicode 格式字元（零寬、雙向控制）→ 400。記一筆 `usage_logs`（`event = display_name_changed`，`payload = {"set": true|false}`，**不記內容**）。
+- `GET /api/me` 的 `Teacher` 多 `display_name: string | null`。稱呼只給本人看：不出現在社群的卡片與貼文、研究匯出與 `research.*` 視圖（`research.teachers` 不含它）。
+- `teachers.display_name`（`TEXT`，可空，`CHECK` 去空白後 1–20 字）與視圖 `research.teacher_usage`（`teacher_id`、`research_id`、`prompt_tokens`、`completion_tokens`、`model_calls`、`active_seconds`）由 migration `0080` 建立；視圖取代舊首頁統計的查詢條件（排除 `pending` 與 `admin_model_test`），不含稱呼。
+- 「本週熱門」的一週是依**分享時間**（`shared_at`）算的，卡片上的被借用次數則是累計的全部次數，不只這一週。
+- 舊的 `GET /api/home-stats` 仍在，但網頁不再呼叫；`POST /api/home-stats/worksheet-activity`（接受 UTC 時戳 `{ started_at, ended_at }`，每次最多 30 秒，成功回 `204`，只記有互動的前景學習單工作頁，伺服器按教師與台灣日期合併重疊區間）仍由學習單工作頁使用。
+
+首頁右欄（只在研究開關「社群」開啟時）用社群的三個讀取：`GET /api/community/worksheets?sort=remixed&since_days=7&limit=3`（本週熱門；「最新」是 `sort=newest`）、`GET /api/community/mine?shared_only=true&sort=remixed&limit=5` 與 `GET /api/community/mine/summary`（我的分享）。社群關閉時前端完全不呼叫。
 
 # 產生學習單時讀單元想法
 
@@ -4259,9 +4284,10 @@ interface WsTemplateDetail { /* …既有欄位… */
 | `GET /api/worksheets/{id}/share` | 只有擁有者；別人的、已刪除的或還沒有內容的學習單 404。→ 這份學習單在「我的分享」的那一列（形狀同 `GET /api/community/mine` 的 `items[]`，不含 `match`）。「我的作品」的「分享」用它打開分享視窗 |
 | `PUT /api/worksheets/{id}/share` | 只有擁有者（別人 404）。`{shared: true, name: "code"｜"anonymous", allow_remix?: bool}` 分享或改選項（第一次分享 `name` 必填，沒有預設；沒有內容的學習單 409；`allow_remix` 沒給：新分享為 true、改選項時維持原值）。`{shared: false}` 取消分享（立即生效，重複取消無害；貼文、說明、連結、圖片和收藏都留著）。另可帶 `note?`（≤ 2000 字）、`links?: [{url, label?, kind?}]`、`images?: [image_id…]`（沒帶＝不變；非空時需要第二個開關）。→ `{id, post_id, shared, shared_at, name, allow_remix, hidden, note, links, images}`（`id` 是學習單；`post_id` 在還沒有貼文時是 `null`；`hidden`＝主持人已隱藏，仍是 `shared` 但沒有人看得到） |
 | ★ `POST /api/worksheets/{id}/share/images` | multipart 欄位 `file`；只有擁有者（別人 404）。替這份學習單的貼文上傳一張**未發佈**的圖（分享請求的 `images` 列了才上牆），還沒有貼文時先建立一筆沒有分享的貼文。→ 201 `image`；這則貼文已有 8 張未發佈的 409；格式不對／太大／壞檔 400 |
-| `GET /api/community/worksheets` | 探索：所有分享中、未刪除的學習單（含自己的，`is_mine`）。查詢：`q`（搜尋字，≤ 100 字，規則見 `docs/SEARCH.md`；比對標題 5、素材類型與學生任務 `labels` 3、內容／語言目標 `objectives` 2，不搜學習單內文；`%`、`_` 當一般字元）、`sort` = `relevance`（有 `q` 時的預設，相關程度高到低再依分享時間新到舊）／`newest`（沒有 `q` 時的預設）／`remixed`／`saved`（明確指定的排序優先；`relevance` 沒有搜尋字時等同 `newest`）、`output` = `worksheet`／`comprehension`／`tiered`、`level` = `basic`／`standard`／`advanced`（有這個版本）、`limit`（預設 24，最多 60）、`offset`。→ `{items: [Card], total, limit, offset}`。有搜尋字時每張 Card 多 `match: {fields: ("title"\|"labels"\|"objectives")[], snippet: null}`，沒有搜尋字時沒有 `match` |
+| `GET /api/community/worksheets` | 探索：所有分享中、未刪除的學習單（含自己的，`is_mine`）。查詢：`q`（搜尋字，≤ 100 字，規則見 `docs/SEARCH.md`；比對標題 5、素材類型與學生任務 `labels` 3、內容／語言目標 `objectives` 2，不搜學習單內文；`%`、`_` 當一般字元）、`sort` = `relevance`（有 `q` 時的預設，相關程度高到低再依分享時間新到舊）／`newest`（沒有 `q` 時的預設）／`remixed`／`saved`（明確指定的排序優先；`relevance` 沒有搜尋字時等同 `newest`）、`output` = `worksheet`／`comprehension`／`tiered`、`level` = `basic`／`standard`／`advanced`（有這個版本）、`since_days`（1–366，只留最近 N 天內**分享**〔`shared_at`〕的，超出範圍 400）、`limit`（預設 24，最多 60）、`offset`。→ `{items: [Card], total, limit, offset}`。有搜尋字時每張 Card 多 `match: {fields: ("title"\|"labels"\|"objectives")[], snippet: null}`，沒有搜尋字時沒有 `match` |
 | `GET /api/community/saves` | 我的收藏，最新收藏在前；同樣的查詢；有搜尋字時先依相關程度（其他 `sort` 值照舊被忽略）。→ 同上（含 `match`），每項多 `saved_at`，另有 `unavailable`（已取消分享或刪除、現在看不到的收藏數） |
-| `GET /api/community/mine` | 我的分享：自己有內容的學習單，最近修改在前（`q`、`limit`、`offset`；`q` 規則與欄位同探索，有搜尋字時先依相關程度）。→ `{items: [{id, title, updated_at, shared, shared_at, name, allow_remix, saves, remixes, output, levels, cover, hidden, note, links, images, match?}], total, limit, offset}`（`hidden`＝主持人隱藏了；`note`／`links`／`images` 是自己的貼文內容，第二個開關關閉時為空） |
+| `GET /api/community/mine` | 我的分享：自己有內容的學習單，最近修改在前（`q`、`shared_only=true` 只列分享中且沒被隱藏的、`sort=remixed` 被借用最多的在前〔其次最近修改〕、`limit`、`offset`；`q` 規則與欄位同探索，有搜尋字時先依相關程度）。→ `{items: [{id, title, updated_at, shared, shared_at, name, allow_remix, saves, remixes, output, levels, cover, hidden, note, links, images, match?}], total, limit, offset}`（`hidden`＝主持人隱藏了；`note`／`links`／`images` 是自己的貼文內容，第二個開關關閉時為空） |
+| `GET /api/community/mine/summary` | 我的分享的合計：`{remixes}`＝自己分享中的學習單被借用（拿來改）的總次數。社群關閉時同其他社群端點（503） |
 | `GET /api/community/worksheets/{id}` | 預覽（唯讀）：`?level=` 選版本（預設第一個）。→ 下面的 `Meta` 加 `level`、`sheet`（學生版 `WsSheet`，含它印的圖）與 `note`、`links`、`images`（擁有者的說明、連結、圖片）。不在分享中、已刪除、被主持人隱藏 404。記 `community_view` |
 | `GET /api/community/worksheets/{id}/images/{image_id}` | 預覽裡的一張圖（JPEG）；只有分享中、該位置目前的圖 |
 | `POST`／`DELETE /api/community/worksheets/{id}/save` | 收藏／取消收藏 → `{id, saved}`。不能收藏自己的（400）；不在分享中 404（取消收藏不受限）；重複無害 |

@@ -8,8 +8,7 @@ import type {
   SopProceduralStepsRequest,
   SopObjectiveEnglishRequest,
   MemorySuggestionsQuery,
-  HomeStats,
-  HomeStatsPeriod,
+  Home,
   DraftBlockEdit,
   DraftConversion, DraftDecision,
   DraftReview,
@@ -35,6 +34,7 @@ import type {
   AppConfig,
   CommunityMine,
   CommunityMinePage,
+  CommunityMineSummary,
   CommunityPage,
   CommunityPreview,
   CommunityQuery,
@@ -372,7 +372,10 @@ const importCsv = <T>(path: string, csv: string, dryRun = false) =>
   });
 
 export const api = {
-  homeStats: (period: HomeStatsPeriod) => get<HomeStats>("/home-stats", { period }),
+  home: () => get<Home>("/home"),
+  /** 稱呼：空字串或 null 就清掉。 */
+  setDisplayName: (displayName: string | null) =>
+    put<{ display_name: string | null }>("/me/display-name", { display_name: displayName }),
   recordWorksheetActivity: (token: string, start: number, end: number) =>
     request<null>("POST", "/home-stats/worksheet-activity", {
       token,
@@ -435,6 +438,7 @@ export const api = {
     explore: (q: CommunityQuery = {}) => get<CommunityPage>("/community/worksheets", q),
     saved: (q: CommunityQuery = {}) => get<CommunityPage>("/community/saves", q),
     mine: (q: CommunityQuery = {}) => get<CommunityMinePage>("/community/mine", q),
+    mineSummary: () => get<CommunityMineSummary>("/community/mine/summary"),
     preview: (id: number, level?: string) => get<CommunityPreview>(`/community/worksheets/${id}`, { level }),
     save: (id: number) => post<{ id: number; saved: boolean }>(`/community/worksheets/${id}/save`),
     unsave: (id: number) => del<{ id: number; saved: boolean }>(`/community/worksheets/${id}/save`),

@@ -69,11 +69,32 @@ export const HOME_NAME: Record<HomeTool, string> = {
 };
 /** The 我的作品 tag of a lesson made in the step-by-step workspace. */
 export const STEPWISE_TAG = "逐步設計";
-export const HOME_BLURB: Record<HomeTool, string> = {
-  worksheet: TOOL_BLURB.worksheet,
-  mimic: TOOL_BLURB.mimic,
-  stepwise: "跟著七個步驟一步步設計，每一步由你決定，Manna 從旁建議",
-};
+/**
+ * The four ways into prepping, defined once: the home page's four coloured cards and the sidebar's
+ * 「＋新增備課」 menu both list exactly these. `tool` is the quick box's tile (null: not a tile,
+ * the draft-review page); `subtitle` is the short line under the name.
+ */
+export interface PrepEntry {
+  id: HomeTool | "review";
+  title: string;
+  subtitle: string;
+  /** The card's colour: purple, blue, green, pink. */
+  tone: "purple" | "blue" | "green" | "pink";
+  tool: HomeTool | null;
+}
+
+export const PREP_ENTRIES: readonly PrepEntry[] = [
+  { id: "worksheet", title: HOME_NAME.worksheet, subtitle: "暖身到 Exit ticket", tone: "purple", tool: "worksheet" },
+  { id: "mimic", title: HOME_NAME.mimic, subtitle: "用以前的版面", tone: "blue", tool: "mimic" },
+  { id: "stepwise", title: HOME_NAME.stepwise, subtitle: "七個步驟慢慢來", tone: "green", tool: "stepwise" },
+  { id: "review", title: "幫我檢核初稿", subtitle: "依 SIOP 逐項檢核", tone: "pink", tool: null },
+];
+
+/** The history state that sends the home page to a tool with its composer open (「＋新增備課」). */
+export interface StartTool {
+  startTool: HomeTool;
+}
+
 /** 逐步設計's box: the text is optional, and only names the lesson. */
 export const STEPWISE_PLACEHOLDER = "可以先寫這節課的名稱，也可以不寫，直接按送出";
 

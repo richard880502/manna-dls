@@ -44,24 +44,24 @@ const box = () => screen.getByRole("textbox", { name: "給 Manna 的要求" });
 const dialog = () => within(screen.getByRole("dialog", { name: "逐步設計：放進哪個單元？" }));
 
 describe("the 我想逐步設計 card", () => {
-  it("is the third card, with a blurb that says the teacher decides at each step", async () => {
+  it("is the third card, with a subtitle of the seven steps", async () => {
     mockApi(baseRoutes());
     renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 1 });
+    await screen.findByRole("heading", { name: HOME, level: 2 });
     const radios = tiles().getAllByRole("radio");
-    expect(radios.map((r) => r.querySelector(".tool-card-title")?.textContent)).toEqual([
+    expect(radios.map((r) => r.querySelector(".prep-card-title")?.textContent)).toEqual([
       "AI 幫我設計",
       "照我的範本設計",
       "我想逐步設計",
     ]);
-    expect(radios[2]).toHaveTextContent("跟著七個步驟一步步設計，每一步由你決定，Manna 從旁建議");
+    expect(radios[2]).toHaveTextContent("七個步驟慢慢來");
   });
 
   it("sends to the unit dialog, not to the generator: no session is made and 更多設定 is hidden", async () => {
     const api = mockApi(baseRoutes());
     const user = userEvent.setup();
     renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 1 });
+    await screen.findByRole("heading", { name: HOME, level: 2 });
     await user.click(tiles().getByRole("radio", { name: "我想逐步設計" }));
     expect(screen.queryByRole("link", { name: /更多設定/ })).not.toBeInTheDocument();
     // Nothing needs to be typed or attached.
@@ -80,7 +80,7 @@ describe("the 我想逐步設計 card", () => {
     });
     const user = userEvent.setup();
     const { router } = renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 1 });
+    await screen.findByRole("heading", { name: HOME, level: 2 });
     await user.click(tiles().getByRole("radio", { name: "我想逐步設計" }));
     await user.click(screen.getByRole("button", { name: "送出" }));
     const d = dialog();
@@ -105,14 +105,14 @@ describe("the 我想逐步設計 card", () => {
     });
     const user = userEvent.setup();
     const { router } = renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 1 });
+    await screen.findByRole("heading", { name: HOME, level: 2 });
+    await user.click(tiles().getByRole("radio", { name: "我想逐步設計" }));
     await user.click(screen.getByRole("button", { name: "附上文章" }));
     await user.click(screen.getByRole("button", { name: "貼上文字" }));
     const paste = within(screen.getByRole("dialog", { name: "貼上文字" }));
     await user.type(paste.getByRole("textbox", { name: /教材標題/ }), "Umbrella");
     await user.type(paste.getByRole("textbox", { name: "貼上教材文字" }), "Mrs. Lin put a stand outside.");
     await user.click(paste.getByRole("button", { name: "附上" }));
-    await user.click(tiles().getByRole("radio", { name: "我想逐步設計" }));
     await user.click(screen.getByRole("button", { name: "送出" }));
     const d = dialog();
     await user.click(await d.findByRole("radio", { name: "建立新單元" }));
@@ -132,7 +132,7 @@ describe("the 我想逐步設計 card", () => {
     const api = mockApi({ ...baseRoutes(), "GET /api/units": [] });
     const user = userEvent.setup();
     renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 1 });
+    await screen.findByRole("heading", { name: HOME, level: 2 });
     await user.click(tiles().getByRole("radio", { name: "我想逐步設計" }));
     await user.type(box(), "第三課 讀報");
     await user.click(screen.getByRole("button", { name: "送出" }));
@@ -149,7 +149,7 @@ describe("the 我想逐步設計 card", () => {
     mockApi({ ...baseRoutes(), "GET /api/units": [unit] });
     const user = userEvent.setup();
     renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 1 });
+    await screen.findByRole("heading", { name: HOME, level: 2 });
     await user.click(tiles().getByRole("radio", { name: "我想逐步設計" }));
     await user.click(screen.getByRole("button", { name: "送出" }));
     await screen.findByRole("dialog", { name: "逐步設計：放進哪個單元？" });

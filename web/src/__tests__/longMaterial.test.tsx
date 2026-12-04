@@ -122,7 +122,8 @@ describe("長課文的提醒（首頁）", () => {
     );
     const user = userEvent.setup();
     const { router } = renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 1 });
+    await screen.findByRole("heading", { name: HOME, level: 2 });
+    await userEvent.setup().click(screen.getByRole("radio", { name: "AI 幫我設計" }));
     await attachFromLibrary(user);
     const notice = within(await screen.findByRole("group", { name: /這份課文有 52 段/ }));
     expect(
@@ -154,7 +155,8 @@ describe("長課文的提醒（首頁）", () => {
     );
     const user = userEvent.setup();
     const { router } = renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 1 });
+    await screen.findByRole("heading", { name: HOME, level: 2 });
+    await userEvent.setup().click(screen.getByRole("radio", { name: "AI 幫我設計" }));
     await attachFromLibrary(user);
     await user.click(await screen.findByRole("button", { name: "只選要用的段落" }));
     const dialog = within(await screen.findByRole("dialog", { name: "只選要用的段落" }));
@@ -206,7 +208,8 @@ describe("長課文的提醒（首頁）", () => {
     );
     const user = userEvent.setup();
     renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 1 });
+    await screen.findByRole("heading", { name: HOME, level: 2 });
+    await userEvent.setup().click(screen.getByRole("radio", { name: "AI 幫我設計" }));
     await attachFromLibrary(user);
     await user.click(await screen.findByRole("button", { name: "只選要用的段落" }));
     const dialog = within(await screen.findByRole("dialog", { name: "只選要用的段落" }));
@@ -254,7 +257,8 @@ describe("長課文的提醒（首頁）", () => {
     );
     const user = userEvent.setup();
     renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 1 });
+    await screen.findByRole("heading", { name: HOME, level: 2 });
+    await userEvent.setup().click(screen.getByRole("radio", { name: "AI 幫我設計" }));
     await user.click(screen.getByRole("button", { name: "附上文章" }));
     await user.click(screen.getByRole("button", { name: "貼上文字" }));
     const paste = within(screen.getByRole("dialog", { name: "貼上文字" }));
@@ -293,7 +297,8 @@ describe("長課文的提醒（首頁）", () => {
     mockApi(homeRoutes({ "GET /api/materials": library(material({ paragraph_count: 40 })), "GET /api/browse/materials": materialBrowse([cardOf(material({ paragraph_count: 40 }))]) }));
     const user = userEvent.setup();
     renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 1 });
+    await screen.findByRole("heading", { name: HOME, level: 2 });
+    await userEvent.setup().click(screen.getByRole("radio", { name: "AI 幫我設計" }));
     await attachFromLibrary(user);
     expect(screen.getByRole("button", { name: "移除「The Umbrella Stand」" })).toBeInTheDocument();
     expect(screen.queryByText(/比一般一節課長/)).not.toBeInTheDocument();
@@ -313,7 +318,8 @@ describe("回上一步：什麼都不會不見", () => {
     );
     const user = userEvent.setup();
     const { router } = renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 1 });
+    await screen.findByRole("heading", { name: HOME, level: 2 });
+    await userEvent.setup().click(screen.getByRole("radio", { name: "AI 幫我設計" }));
     await attachFromLibrary(user);
     await user.type(box(), "B1 程度的閱讀理解");
     await user.click(await screen.findByRole("button", { name: "照樣產生" }));
@@ -326,7 +332,8 @@ describe("回上一步：什麼都不會不見", () => {
     }
     await user.click(alert.getByRole("button", { name: "回上一步" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
-    await screen.findByRole("heading", { name: HOME, level: 1 });
+    await screen.findByRole("heading", { name: HOME, level: 2 });
+    await userEvent.setup().click(screen.getByRole("radio", { name: "AI 幫我設計" }));
     // Both the typed request and the attached article are still there.
     expect(box()).toHaveValue("B1 程度的閱讀理解");
     expect(screen.getByRole("button", { name: "移除「The Umbrella Stand」" })).toBeInTheDocument();
@@ -342,7 +349,8 @@ describe("回上一步：什麼都不會不見", () => {
     );
     const user = userEvent.setup();
     const { router } = renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 1 });
+    await screen.findByRole("heading", { name: HOME, level: 2 });
+    await userEvent.setup().click(screen.getByRole("radio", { name: "AI 幫我設計" }));
     await attachFromLibrary(user);
     await user.type(box(), "B1 程度的閱讀理解");
     await user.click(await screen.findByRole("button", { name: "照樣產生" }));
@@ -351,7 +359,8 @@ describe("回上一步：什麼都不會不見", () => {
 
     await router.navigate(-1);
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
-    await screen.findByRole("heading", { name: HOME, level: 1 });
+    await screen.findByRole("heading", { name: HOME, level: 2 });
+    await userEvent.setup().click(screen.getByRole("radio", { name: "AI 幫我設計" }));
     expect(box()).toHaveValue("B1 程度的閱讀理解");
     expect(screen.getByRole("button", { name: "移除「The Umbrella Stand」" })).toBeInTheDocument();
   });
@@ -363,7 +372,8 @@ describe("回上一步：什麼都不會不見", () => {
     const { router } = renderApp("/prep/7");
     await user.click(await screen.findByRole("button", { name: "回上一步" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
-    await screen.findByRole("heading", { name: HOME, level: 1 });
+    await screen.findByRole("heading", { name: HOME, level: 2 });
+    await userEvent.setup().click(screen.getByRole("radio", { name: "AI 幫我設計" }));
     expect(box()).toHaveValue("B1 程度的閱讀理解");
     expect(screen.getByRole("button", { name: "移除「The Umbrella Stand」" })).toBeInTheDocument();
   });
@@ -378,7 +388,8 @@ describe("回上一步：什麼都不會不見", () => {
     );
     const user = userEvent.setup();
     renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 1 });
+    await screen.findByRole("heading", { name: HOME, level: 2 });
+    await userEvent.setup().click(screen.getByRole("radio", { name: "AI 幫我設計" }));
     await attachFromLibrary(user);
     await user.type(box(), "B1 程度");
     await user.click(await screen.findByRole("button", { name: "照樣產生" }));
