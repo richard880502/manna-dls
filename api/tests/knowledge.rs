@@ -54,17 +54,8 @@ fn vocabulary_csv() -> String {
     format!("{VOCABULARY_HEADER}{}\n", body.join("\n"))
 }
 
-async fn invite(app: &common::TestApp, research_id: &str, track: &str, role: &str) -> String {
-    let pi = app.pi_token().await;
-    let (s, v) = app
-        .post(
-            "/api/admin/invites",
-            Some(&pi),
-            json!({ "research_id": research_id, "school_track": track, "role": role }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    app.login(v["code"].as_str().unwrap()).await.0
+async fn staff(app: &common::TestApp, research_id: &str, track: &str, role: &str) -> String {
+    app.account(research_id, track, role).await.0
 }
 
 fn codes(v: &Value) -> Vec<String> {
@@ -87,7 +78,7 @@ fn codes(v: &Value) -> Vec<String> {
 async fn roles_and_permissions() {
     let app = test_app!();
     let pi = app.pi_token().await;
-    let manager = invite(&app, "KB-001", "general", "kb_manager").await;
+    let manager = staff(&app, "KB-001", "general", "kb_manager").await;
     let teacher = app.teacher("T-001", "general").await;
 
     let (_, me) = app.get("/api/me", Some(&manager)).await;
@@ -146,21 +137,19 @@ async fn roles_and_permissions() {
     }
 
     // Everything else under /api/admin stays PI-only: kb_manager gets 403.
-    for (path, body) in [
-        (
-            "/api/admin/invites",
-            json!({ "research_id": "X", "school_track": "general" }),
-        ),
-        (
-            "/api/admin/prompts",
-            json!({ "prompt_key": "plan_suggest", "system_text": "s", "user_template": "u" }),
-        ),
-    ] {
+    for (path, body) in [(
+        "/api/admin/prompts",
+        json!({ "prompt_key": "plan_suggest", "system_text": "s", "user_template": "u" }),
+    )] {
         let (s, v) = app.post(path, Some(&manager), body).await;
         assert_eq!(s, StatusCode::FORBIDDEN, "{path}");
         assert_eq!(v["error"]["code"], "forbidden");
     }
-    for path in ["/api/admin/prompts", "/api/admin/settings"] {
+    for path in [
+        "/api/admin/prompts",
+        "/api/admin/settings",
+        "/api/admin/accounts",
+    ] {
         let (s, _) = app.get(path, Some(&manager)).await;
         assert_eq!(s, StatusCode::FORBIDDEN, "{path}");
     }
@@ -188,15 +177,7 @@ async fn roles_and_permissions() {
     let (_, units) = app.get("/api/units", Some(&manager)).await;
     assert_eq!(units, json!([]));
 
-    // An unknown role cannot be invited; a comprehensive-school teacher can.
-    let (s, _) = app
-        .post(
-            "/api/admin/invites",
-            Some(&pi),
-            json!({ "research_id": "X", "school_track": "general", "role": "admin" }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::BAD_REQUEST);
+    // A comprehensive-school teacher.
     let comprehensive = app.teacher("T-C-001", "comprehensive").await;
     let (_, me) = app.get("/api/me", Some(&comprehensive)).await;
     assert_eq!(me["school_track"], "comprehensive");
@@ -205,7 +186,7 @@ async fn roles_and_permissions() {
 #[tokio::test]
 async fn curriculum_import_is_idempotent_versioned_and_logged() {
     let app = test_app!();
-    let manager = invite(&app, "KB-001", "general", "kb_manager").await;
+    let manager = staff(&app, "KB-001", "general", "kb_manager").await;
     let csv = curriculum_csv();
 
     // Dry run: counts only, nothing written.
@@ -670,7 +651,7 @@ async fn curriculum_search_and_exact_code_lookup() {
 #[tokio::test]
 async fn vocabulary_import_and_analysis() {
     let app = test_app!();
-    let manager = invite(&app, "KB-001", "general", "kb_manager").await;
+    let manager = staff(&app, "KB-001", "general", "kb_manager").await;
     let teacher = app.teacher("T-001", "vocational").await;
     let text =
         "She studies in the classroom. An agreement in Taipei on Monday: conserve the capital.";

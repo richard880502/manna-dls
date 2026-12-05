@@ -1,7 +1,7 @@
 //! Manna DLS backend (Phase 1: AI-assisted lesson preparation).
 //!
-//! `main.rs` is a thin wrapper: load [`config::Config`], connect + migrate the database,
-//! create the bootstrap PI invite, then serve [`build_app`].
+//! `main.rs` is a thin wrapper: load [`config::Config`], connect + migrate the database, then
+//! serve [`build_app`].
 
 pub mod ai;
 pub mod application;

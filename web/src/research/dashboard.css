@@ -68,8 +68,6 @@ h3 { font-size: 1rem; }
   margin: 8vh auto;
   align-items: start;
 }
-.research-invite { display: grid; gap: .55rem; margin-top: .55rem; }
-.research-invite-more summary { cursor: pointer; color: var(--muted); font-size: .9rem; }
 .research-primary { color: white; background: var(--accent); }
 .research-primary:hover { background: #174637; }
 .research-muted { color: var(--muted); font-size: .86rem; }

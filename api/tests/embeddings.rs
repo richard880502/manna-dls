@@ -111,17 +111,8 @@ fn http_provider(base_url: String) -> EmbeddingConfig {
     }
 }
 
-async fn invite(app: &common::TestApp, research_id: &str, role: &str) -> String {
-    let pi = app.pi_token().await;
-    let (s, v) = app
-        .post(
-            "/api/admin/invites",
-            Some(&pi),
-            json!({ "research_id": research_id, "school_track": "general", "role": role }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    app.login(v["code"].as_str().unwrap()).await.0
+async fn staff(app: &common::TestApp, research_id: &str, role: &str) -> String {
+    app.account(research_id, "general", role).await.0
 }
 
 async fn import(app: &common::TestApp, pi: &str, csv: &str) {
@@ -738,9 +729,9 @@ async fn the_http_provider_sends_batches_with_the_key_and_reads_vectors_by_index
 async fn only_knowledge_managers_see_or_rebuild_the_index() {
     let app = test_app!(with_fake);
     let pi = app.pi_token().await;
-    let manager = invite(&app, "KB-001", "kb_manager").await;
+    let manager = staff(&app, "KB-001", "kb_manager").await;
     let teacher = app.teacher("T-001", "general").await;
-    let engineer = invite(&app, "ENG-001", "engineer").await;
+    let engineer = staff(&app, "ENG-001", "engineer").await;
 
     for (token, read, write) in [
         (Some(&pi), StatusCode::OK, StatusCode::ACCEPTED),

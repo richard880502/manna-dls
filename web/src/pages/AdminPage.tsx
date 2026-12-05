@@ -8,7 +8,6 @@ import { AiModelSettings } from "../components/admin/AiModelSettings";
 import { CommunitySettings, PlatformSettings } from "../components/admin/AdminSwitchCard";
 import { CommunityPosts } from "../components/admin/CommunityPosts";
 import { CsvImport } from "../components/admin/CsvImport";
-import { InviteForm } from "../components/admin/InviteForm";
 import { MemorySettings } from "../components/admin/MemorySettings";
 import { PromptsEditor } from "../components/admin/PromptsEditor";
 import { KB_MANAGER_NOTE } from "../components/admin/roles";
@@ -69,11 +68,10 @@ export function AdminPage() {
               </p>
               <p>角色變更立即生效，對方不必重新登入。</p>
               <p>
-                現有帳號要改用 Google 登入：按「指定 Google Email」填入老師的 Google 帳戶，對方第一次用它登入時就會進到原本的帳號。停用帳號會讓對方立刻登出、不能再登入，內容會保留。
+                要讓某個 Google 帳戶進到既有的帳號（例如老師換了 Google 帳戶）：先解除原本的綁定，再按「指定 Google Email」填入新的帳戶，對方第一次用它登入時就會進到這個帳號。停用帳號會讓對方立刻登出、不能再登入，內容會保留。
               </p>
             </details>
             <AccountRoles />
-            <InviteForm />
           </>
         )}
         {tab === "settings" && (

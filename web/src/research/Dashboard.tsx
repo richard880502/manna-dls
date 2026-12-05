@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { GoogleButton } from "../components/GoogleButton";
-import { loadToken, saveToken } from "../lib/storage";
+import { loadToken } from "../lib/storage";
 import {
   research, RequestError, type Entry, type Format, type Overview, type Teacher, type Worksheet,
 } from "./client";
@@ -62,40 +62,9 @@ function LoadState({ error, retry }: { error: unknown; retry: () => void }) {
   );
 }
 
-/** The invite-code form, kept until every account has moved to Google (issue #267). */
-function InviteLogin({ onLogin }: { onLogin: (token: string) => void }) {
-  const [code, setCode] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (!code.trim() || busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      const token = await research.login(code.trim());
-      await research.session(token);
-      saveToken(token);
-      onLogin(token);
-    } catch (err) {
-      setError(message(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <form className="research-invite" onSubmit={(event) => void submit(event)}>
-      <label htmlFor="research-code">主持人邀請碼</label>
-      <input id="research-code" type="password" autoComplete="off" value={code} disabled={busy}
-        onChange={(event) => setCode(event.target.value)} />
-      <button className="research-primary" disabled={busy || !code.trim()}>{busy ? "登入中…" : "登入"}</button>
-      {error && <p className="research-error" role="alert">{error}</p>}
-    </form>
-  );
-}
-
-/** Signs in with the same Google sign-in as the site (back to /dashboard), or an invite code. */
-function Login({ onLogin }: { onLogin: (token: string) => void }) {
+/** Signs in with the same Google sign-in as the site, which comes back to /dashboard with the
+ *  site's session (read from storage on load). */
+function Login() {
   /** undefined while asking. */
   const [google, setGoogle] = useState<boolean | undefined>(undefined);
   useEffect(() => {
@@ -111,17 +80,10 @@ function Login({ onLogin }: { onLogin: (token: string) => void }) {
         <>
           <p>請用主持人的帳號登入。研究資料只開放給 12 小時內登入的主持人。</p>
           <GoogleButton next="/dashboard" />
-          <details className="research-invite-more">
-            <summary>用邀請碼登入</summary>
-            <InviteLogin onLogin={onLogin} />
-          </details>
         </>
       )}
       {google === false && (
-        <>
-          <p>請用原站的主持人邀請碼登入。</p>
-          <InviteLogin onLogin={onLogin} />
-        </>
+        <p role="alert">目前無法登入：伺服器沒有開啟 Google 登入，或暫時連不上。請稍後再試，或聯絡計畫團隊。</p>
       )}
     </section>
   );
@@ -479,7 +441,7 @@ export function Dashboard() {
         <a href="/" className="research-return">回到備課首頁</a>
       </header>
       {access.value && token ? <Report token={token} reauthenticate={reauthenticate} />
-        : !token || status === 401 ? <Login onLogin={setToken} />
+        : !token || status === 401 ? <Login />
         : status === 403 ? (
           <section className="research-panel research-login">
             <h1>研究儀表板</h1><p role="alert">此頁僅限主持人查閱。</p>

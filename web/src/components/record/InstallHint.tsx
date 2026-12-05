@@ -14,7 +14,7 @@ export function InstallHint() {
     <div className="install-hint">
       <p>
         {platform === "ios"
-          ? "上課要像 app 一樣打開：在 Safari 按「分享」→「加入主畫面」。第一次從主畫面打開要再輸入一次邀請碼。"
+          ? "上課要像 app 一樣打開：在 Safari 按「分享」→「加入主畫面」。第一次從主畫面打開要再登入一次。"
           : prompt
             ? "上課要像 app 一樣打開，可以把 Manna 裝到主畫面。"
             : "上課要像 app 一樣打開：在 Chrome 右上角「⋮」選「加到主畫面」。"}

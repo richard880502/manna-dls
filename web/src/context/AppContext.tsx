@@ -35,7 +35,6 @@ interface AppContextValue {
   patchConfig: (change: Partial<AppConfig>) => void;
   /** 設定稱呼 (saves it on the server) and updates the signed-in account everywhere it shows. */
   setDisplayName: (name: string | null) => Promise<void>;
-  login: (code: string) => Promise<void>;
   /** Keeps a session the server just created (Google sign-in or registration). */
   signIn: (session: LoginResponse) => void;
   logout: () => Promise<void>;
@@ -218,10 +217,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setAuthChecked(true);
   }, []);
 
-  const login = useCallback(async (code: string) => {
-    signIn(await api.login(code));
-  }, [signIn]);
-
   const setDisplayName = useCallback(async (name: string | null) => {
     const saved = await api.setDisplayName(name);
     setTeacher((current) => {
@@ -267,7 +262,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setCurrentClassId,
       patchConfig,
       setDisplayName,
-      login,
       signIn,
       logout,
       retryAuth,
@@ -287,7 +281,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setCurrentClassId,
       patchConfig,
       setDisplayName,
-      login,
       signIn,
       logout,
       retryAuth,

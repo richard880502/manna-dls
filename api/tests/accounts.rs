@@ -10,18 +10,9 @@ use serde_json::json;
 
 use common::err_code;
 
-/// Invites `research_id` with `role` through the PI and logs the account in.
-async fn account(app: &common::TestApp, pi: &str, research_id: &str, role: &str) -> (String, i64) {
-    let (s, v) = app
-        .post(
-            "/api/admin/invites",
-            Some(pi),
-            json!({ "research_id": research_id, "school_track": "general", "role": role }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    let (token, teacher) = app.login(v["code"].as_str().unwrap()).await;
-    (token, teacher["id"].as_i64().unwrap())
+/// A signed-in account `research_id` with `role`.
+async fn account(app: &common::TestApp, research_id: &str, role: &str) -> (String, i64) {
+    app.account(research_id, "general", role).await
 }
 
 async fn capabilities(app: &common::TestApp, token: &str) -> Vec<String> {
@@ -42,9 +33,9 @@ async fn role_in_db(app: &common::TestApp, id: i64) -> String {
 async fn lists_accounts_without_personal_data() {
     let app = test_app!();
     let pi = app.pi_token().await;
-    let (_, teacher_id) = account(&app, &pi, "T-ROLE-1", "teacher").await;
-    let (_, kb_id) = account(&app, &pi, "KB-ROLE-1", "kb_manager").await;
-    let (_, gone_id) = account(&app, &pi, "T-ROLE-GONE", "teacher").await;
+    let (_, teacher_id) = account(&app, "T-ROLE-1", "teacher").await;
+    let (_, kb_id) = account(&app, "KB-ROLE-1", "kb_manager").await;
+    let (_, gone_id) = account(&app, "T-ROLE-GONE", "teacher").await;
     sqlx::query("UPDATE teachers SET deleted_at = now() WHERE id = $1")
         .bind(gone_id)
         .execute(&app.db)
@@ -55,16 +46,6 @@ async fn lists_accounts_without_personal_data() {
         .execute(&app.db)
         .await
         .unwrap();
-    // An invite nobody has used yet is not an account.
-    let (s, _) = app
-        .post(
-            "/api/admin/invites",
-            Some(&pi),
-            json!({ "research_id": "T-NOT-YET", "school_track": "vocational" }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK);
-
     let (s, v) = app.get("/api/admin/accounts", Some(&pi)).await;
     assert_eq!(s, StatusCode::OK, "{v}");
     let rows = v.as_array().unwrap();
@@ -122,7 +103,7 @@ async fn lists_accounts_without_personal_data() {
 async fn role_change_applies_on_the_next_request() {
     let app = test_app!();
     let pi = app.pi_token().await;
-    let (token, id) = account(&app, &pi, "T-ROLE-2", "teacher").await;
+    let (token, id) = account(&app, "T-ROLE-2", "teacher").await;
     assert_eq!(capabilities(&app, &token).await, ["use_materials"]);
     let (s, _) = app.get("/api/admin/knowledge/summary", Some(&token)).await;
     assert_eq!(s, StatusCode::FORBIDDEN);
@@ -191,9 +172,8 @@ async fn role_change_applies_on_the_next_request() {
 #[tokio::test]
 async fn only_the_pi_may_list_or_change_roles() {
     let app = test_app!();
-    let pi = app.pi_token().await;
-    let (teacher, teacher_id) = account(&app, &pi, "T-ROLE-3", "teacher").await;
-    let (kb, kb_id) = account(&app, &pi, "KB-ROLE-3", "kb_manager").await;
+    let (teacher, teacher_id) = account(&app, "T-ROLE-3", "teacher").await;
+    let (kb, kb_id) = account(&app, "KB-ROLE-3", "kb_manager").await;
 
     let (s, _) = app.get("/api/admin/accounts", None).await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
@@ -231,7 +211,7 @@ async fn only_the_pi_may_list_or_change_roles() {
 async fn rejects_invalid_roles_and_unknown_or_deleted_accounts() {
     let app = test_app!();
     let pi = app.pi_token().await;
-    let (_, id) = account(&app, &pi, "T-ROLE-4", "teacher").await;
+    let (_, id) = account(&app, "T-ROLE-4", "teacher").await;
     let path = format!("/api/admin/accounts/{id}");
 
     for body in [
@@ -313,7 +293,7 @@ async fn a_pi_cannot_change_their_own_role() {
     assert_eq!(v["is_self"], true);
 
     // With a second PI, either may change the other's role, but still not their own.
-    let (second, second_id) = account(&app, &pi, "PI-002", "teacher").await;
+    let (second, second_id) = account(&app, "PI-002", "teacher").await;
     let (s, _) = app
         .patch(
             &format!("/api/admin/accounts/{second_id}"),

@@ -94,10 +94,9 @@ services:
       IMAGE_MAX_PER_WORKSHEET: ${IMAGE_MAX_PER_WORKSHEET:-6}
       IMAGE_MAX_REGENERATIONS: ${IMAGE_MAX_REGENERATIONS:-10}
       DEMO_MODE: ${DEMO_MODE:-true}
-      ADMIN_BOOTSTRAP_CODE: ${SERVICE_PASSWORD_ADMINCODE}
       # Google sign-in (issue #267, docs/API.md「Google 登入」). Set all three in Coolify (never
       # in this file), plus IDENTITY_KEY: with GOOGLE_CLIENT_ID set and no IDENTITY_KEY the app
-      # refuses to start. All empty = Google sign-in off (invite codes keep working).
+      # refuses to start. All empty = Google sign-in off, and nobody can sign in.
       # GOOGLE_REDIRECT_URI = https://manna.biobank.tw/api/auth/google/callback, the same as in
       # the Google Cloud OAuth client.
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}

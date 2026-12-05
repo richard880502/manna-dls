@@ -76,16 +76,7 @@ fn kv(pairs: &[(&str, i64)]) -> Vec<(String, i64)> {
 
 /// A 知識庫管理員 (`kb_manager`) account and its research id.
 async fn kb_manager(app: &common::TestApp, research_id: &str) -> String {
-    let pi = app.pi_token().await;
-    let (s, v) = app
-        .post(
-            "/api/admin/invites",
-            Some(&pi),
-            json!({ "research_id": research_id, "school_track": "general", "role": "kb_manager" }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    app.login(v["code"].as_str().unwrap()).await.0
+    app.account(research_id, "general", "kb_manager").await.0
 }
 
 /// `POST /api/admin/library` with pasted text.

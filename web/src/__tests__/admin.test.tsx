@@ -22,7 +22,7 @@ const accounts: Account[] = [
 ];
 
 describe("admin page (pi)", () => {
-  it("creates invite codes, saves a new prompt version and uploads CSV as text/csv", async () => {
+  it("lists accounts with no invite form, saves a new prompt version and uploads CSV as text/csv", async () => {
     signIn();
     const api = mockApi({
       ...baseRoutes(),
@@ -50,7 +50,6 @@ describe("admin page (pi)", () => {
         created_at: "2026-11-12T08:00:00Z",
         ...(call.body as object),
       }),
-      "POST /api/admin/invites": { code: "ABCD-EFGH" },
       "POST /api/admin/teacher-cases/import": { imported: 2, sha256: "deadbeef" },
     });
     const user = userEvent.setup();
@@ -60,16 +59,11 @@ describe("admin page (pi)", () => {
     expect((await openAccountMenu(user)).getByRole("link", { name: /後台管理/ })).toBeInTheDocument();
     await user.keyboard("{Escape}");
 
+    // Accounts come from Google registration: the PI manages them, there is no code to hand out.
     await user.click(screen.getByRole("tab", { name: "帳號" }));
-    await user.type(await screen.findByLabelText("研究編號"), "T-2026-009");
-    await user.selectOptions(screen.getByLabelText("學校類型"), "vocational");
-    await user.click(screen.getByRole("button", { name: "建立邀請碼" }));
-    expect(await screen.findByText("ABCD-EFGH")).toBeInTheDocument();
-    expect(api.lastBody("POST", "/api/admin/invites")).toEqual({
-      research_id: "T-2026-009",
-      school_track: "vocational",
-      role: "teacher",
-    });
+    expect(await screen.findByText("T-2026-007")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "建立邀請碼" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("研究編號")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "提示詞" }));
     await user.click(await screen.findByText("core_assist", { selector: "summary code" }));
@@ -101,30 +95,6 @@ describe("admin page (pi)", () => {
     expect(screen.getAllByRole("link", { name: "知識庫" }).map((a) => a.getAttribute("href"))).toContain(
       "/knowledge?tab=curriculum",
     );
-  });
-
-  it("lets the PI invite a 知識庫管理員 and a comprehensive-school teacher", async () => {
-    signIn();
-    const api = mockApi({
-      ...baseRoutes(),
-      "GET /api/me": pi,
-      "GET /api/admin/settings": { route_choice_enabled: true },
-      "GET /api/admin/accounts": accounts,
-      "GET /api/admin/prompts": { prompts: [], groups: [], registry: [], try_keys: [] },
-      "POST /api/admin/invites": { code: "KBKB-1234" },
-    });
-    const user = userEvent.setup();
-    renderApp("/admin?tab=accounts");
-    await user.type(await screen.findByLabelText("研究編號"), "KB-2026-001");
-    await user.selectOptions(screen.getByLabelText("學校類型"), "綜高");
-    await user.selectOptions(screen.getByLabelText("角色"), "知識庫管理員");
-    await user.click(screen.getByRole("button", { name: "建立邀請碼" }));
-    expect(await screen.findByText("KBKB-1234")).toBeInTheDocument();
-    expect(api.lastBody("POST", "/api/admin/invites")).toEqual({
-      research_id: "KB-2026-001",
-      school_track: "comprehensive",
-      role: "kb_manager",
-    });
   });
 
   it("toggles route_choice_enabled (自選備課菜單) for the whole platform", async () => {
@@ -190,7 +160,7 @@ describe("帳號與角色 (pi)", () => {
     expect(section.getByText("2 個帳號")).toBeInTheDocument();
     expect(
       screen.getByText(
-        /「知識庫管理員」可以管理知識庫的教材、學習單範本、課綱條目與詞彙，但不能建立邀請碼或變更平台設定，也看不到其他教師的資料。/,
+        /「知識庫管理員」可以管理知識庫的教材、學習單範本、課綱條目與詞彙，但不能管理帳號或變更平台設定，也看不到其他教師的資料。/,
       ),
     ).toBeInTheDocument();
 

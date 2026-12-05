@@ -1,58 +1,13 @@
-//! Invites, accounts, roles, Google binding and disabling (PI only).
+//! Accounts, roles, Google binding and disabling (PI only).
 
 use axum::extract::State;
 use axum::Json;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
 
 use crate::auth::{self, AuthTeacher, Capability};
 use crate::error::{ApiJson, ApiPath, AppError, AppResult};
 use crate::identity::{self, IdentityKey};
 use crate::AppState;
-
-// ---------------------------------------------------------------- invites
-
-#[derive(Debug, Deserialize)]
-pub struct InviteRequest {
-    pub research_id: String,
-    pub school_track: String,
-    pub role: Option<String>,
-}
-
-pub async fn create_invite(
-    State(state): State<AppState>,
-    teacher: AuthTeacher,
-    ApiJson(req): ApiJson<InviteRequest>,
-) -> AppResult<Json<Value>> {
-    teacher.require_pi()?;
-    let research_id = req.research_id.trim();
-    if research_id.is_empty() {
-        return Err(AppError::bad_request("請輸入研究編號。"));
-    }
-    if !auth::valid_track(&req.school_track) {
-        return Err(AppError::bad_request(
-            "學校類型需為 general、vocational 或 comprehensive。",
-        ));
-    }
-    let role = req.role.unwrap_or_else(|| "teacher".into());
-    if !auth::valid_role(&role) {
-        return Err(AppError::bad_request("角色不正確。"));
-    }
-    let code = auth::new_invite_code();
-    sqlx::query(
-        "INSERT INTO invite_codes (code_hash, research_id, school_track, role, created_by)
-         VALUES ($1, $2, $3, $4, $5)",
-    )
-    .bind(auth::sha256_hex(&code))
-    .bind(research_id)
-    .bind(&req.school_track)
-    .bind(&role)
-    .bind(teacher.id())
-    .execute(&state.db)
-    .await?;
-    // The clear-text code is returned only once; the database keeps its hash.
-    Ok(Json(json!({ "code": code })))
-}
 
 // ---------------------------------------------------------------- accounts and roles
 
@@ -377,7 +332,7 @@ pub struct DisabledRequest {
 }
 
 /// `PUT /api/admin/accounts/:id/disabled { disabled }`: a disabled account's sessions end at
-/// once and it cannot sign in again (invite or Google) until restored. Its content stays. Not on
+/// once and it cannot sign in again until restored. Its content stays. Not on
 /// one's own account.
 pub async fn set_disabled(
     State(state): State<AppState>,

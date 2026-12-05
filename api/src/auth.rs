@@ -1,19 +1,19 @@
-//! Invite-code login, bearer sessions and role checks. Google sign-in, which creates the same
-//! sessions, is in [`crate::google_login`].
+//! Bearer sessions and role checks. Signing in is Google's ([`crate::google_login`]), which
+//! creates these sessions; invite codes were removed with issue #267.
 //!
-//! Invite codes and session tokens are never stored in clear text: only their SHA-256 hex.
+//! Session tokens are never stored in clear text: only their SHA-256 hex.
 
 use axum::extract::{FromRequestParts, State};
 use axum::http::request::Parts;
 use axum::http::HeaderMap;
 use axum::Json;
 use rand::RngCore;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 
-use crate::error::{ApiJson, AppError, AppResult};
+use crate::error::{AppError, AppResult};
 use crate::AppState;
 
 /// How long a session lasts after it was last renewed.
@@ -39,27 +39,6 @@ pub fn new_token() -> String {
     hex::encode(buf)
 }
 
-/// Human-friendly invite code, e.g. `K7QM-3XRP-WD9F` (no 0/O/1/I/L).
-pub fn new_invite_code() -> String {
-    const ALPHABET: &[u8] = b"23456789ABCDEFGHJKMNPQRSTUVWXYZ";
-    let mut buf = [0u8; 12];
-    rand::rngs::OsRng.fill_bytes(&mut buf);
-    let chars: Vec<char> = buf
-        .iter()
-        .map(|b| ALPHABET[(*b as usize) % ALPHABET.len()] as char)
-        .collect();
-    chars
-        .chunks(4)
-        .map(|c| c.iter().collect::<String>())
-        .collect::<Vec<_>>()
-        .join("-")
-}
-
-/// Codes are compared case-insensitively and ignoring surrounding whitespace.
-pub fn normalize_code(code: &str) -> String {
-    code.trim().to_uppercase()
-}
-
 pub fn valid_track(s: &str) -> bool {
     matches!(s, "general" | "vocational" | "comprehensive")
 }
@@ -76,7 +55,7 @@ pub fn valid_role(s: &str) -> bool {
 /// capability (e.g. material management) is one enum variant and one match arm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Capability {
-    /// Invites, prompt versions, platform settings, teacher-case import: anything touching
+    /// Accounts, prompt versions, platform settings, teacher-case import: anything touching
     /// identities, research data or AI behaviour.
     Administer,
     /// Import, retire and browse the knowledge base (curriculum items) and the vocabulary list.
@@ -264,47 +243,6 @@ pub async fn teacher_by_id(db: &PgPool, id: i64) -> AppResult<AuthTeacher> {
         .ok_or_else(|| AppError::Unauthorized("登入已失效，請重新登入。".into()))
 }
 
-/// Creates the PI bootstrap invite if `ADMIN_BOOTSTRAP_CODE` is set and no invite with its hash exists.
-pub async fn bootstrap_admin(db: &PgPool, code: Option<&str>) -> anyhow::Result<()> {
-    let Some(code) = code.map(normalize_code).filter(|c| !c.is_empty()) else {
-        return Ok(());
-    };
-    let inserted = sqlx::query(
-        "INSERT INTO invite_codes (code_hash, research_id, school_track, role)
-         VALUES ($1, $2, 'general', 'pi')
-         ON CONFLICT (code_hash) DO NOTHING",
-    )
-    .bind(sha256_hex(&code))
-    .bind(BOOTSTRAP_RESEARCH_ID)
-    .execute(db)
-    .await?
-    .rows_affected();
-    if inserted > 0 {
-        tracing::info!("created bootstrap PI invite for {BOOTSTRAP_RESEARCH_ID}");
-    }
-    Ok(())
-}
-
-#[derive(Deserialize)]
-pub struct LoginRequest {
-    pub code: String,
-}
-
-#[derive(sqlx::FromRow)]
-struct AccountRow {
-    #[sqlx(flatten)]
-    teacher: Teacher,
-    disabled: bool,
-}
-
-#[derive(sqlx::FromRow)]
-struct InviteRow {
-    id: i64,
-    research_id: String,
-    school_track: String,
-    role: String,
-}
-
 #[derive(Serialize)]
 pub struct Me {
     #[serde(flatten)]
@@ -374,60 +312,6 @@ where
     .rows_affected())
 }
 
-pub async fn login(
-    State(state): State<AppState>,
-    ApiJson(req): ApiJson<LoginRequest>,
-) -> AppResult<Json<LoginResponse>> {
-    let invalid = || AppError::Unauthorized("邀請碼無效，請確認後再試一次。".into());
-    let code = normalize_code(&req.code);
-    if code.is_empty() {
-        return Err(invalid());
-    }
-    let mut tx = state.db.begin().await?;
-    let invite: Option<InviteRow> = sqlx::query_as(
-        "SELECT id, research_id, school_track, role FROM invite_codes
-          WHERE code_hash = $1 AND revoked_at IS NULL",
-    )
-    .bind(sha256_hex(&code))
-    .fetch_optional(&mut *tx)
-    .await?;
-    let invite = invite.ok_or_else(invalid)?;
-
-    // First use creates the teacher; later logins (or other invites for the same
-    // research_id) land on the same row.
-    sqlx::query(
-        "INSERT INTO teachers (research_id, school_track, role) VALUES ($1, $2, $3)
-         ON CONFLICT (research_id) DO NOTHING",
-    )
-    .bind(&invite.research_id)
-    .bind(&invite.school_track)
-    .bind(&invite.role)
-    .execute(&mut *tx)
-    .await?;
-    let account: AccountRow = sqlx::query_as(
-        "SELECT id, research_id, school_track, role, display_name,
-                disabled_at IS NOT NULL AS disabled
-           FROM teachers WHERE research_id = $1 AND deleted_at IS NULL",
-    )
-    .bind(&invite.research_id)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or_else(invalid)?;
-    let (teacher, disabled) = (account.teacher, account.disabled);
-    if disabled {
-        return Err(AppError::Forbidden(DISABLED.into()));
-    }
-    sqlx::query("UPDATE invite_codes SET used_at = now() WHERE id = $1 AND used_at IS NULL")
-        .bind(invite.id)
-        .execute(&mut *tx)
-        .await?;
-
-    let token = create_session(&mut *tx, teacher.id).await?;
-    tx.commit().await?;
-
-    Ok(Json(LoginResponse::new(token, teacher)))
-}
-
 pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> AppResult<Json<Value>> {
     if let Some(token) = bearer_token(&headers) {
         sqlx::query(
@@ -483,14 +367,6 @@ mod tests {
         assert_eq!(a.len(), 64);
         assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
         assert_ne!(a, b);
-    }
-
-    #[test]
-    fn invite_codes_are_grouped_and_normalized() {
-        let c = new_invite_code();
-        assert_eq!(c.len(), 14);
-        assert_eq!(c.matches('-').count(), 2);
-        assert_eq!(normalize_code(&format!("  {}  ", c.to_lowercase())), c);
     }
 
     #[test]

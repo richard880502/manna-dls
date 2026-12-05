@@ -274,7 +274,7 @@ async fn a_failed_test_call_saves_and_changes_nothing() {
 async fn a_tested_change_is_saved_active_at_once_recorded_per_call_and_logged() {
     let (stub, url) = start_stub().await;
     let app = test_app!(nchc(&url));
-    let (pi, pi_teacher) = app.login(common::BOOTSTRAP_CODE).await;
+    let pi = app.pi_token().await;
     let (t, assist) = assist_request(&app).await;
 
     // Before: the environment's fake provider answers and is recorded.
@@ -293,7 +293,7 @@ async fn a_tested_change_is_saved_active_at_once_recorded_per_call_and_logged() 
     assert_eq!(s, StatusCode::OK, "{v}");
     assert!(v["test_latency_ms"].as_i64().is_some(), "{v}");
     assert_eq!(v["source"], "admin");
-    assert_eq!(v["changed_by"], pi_teacher["research_id"]);
+    assert_eq!(v["changed_by"], "PI-001");
     assert!(v["changed_at"].is_string());
     assert_eq!(
         v["active"],

@@ -8,7 +8,7 @@
 - 錯誤格式：`{ "error": { "code": "not_found", "message": "給人看的中文訊息" } }`
   - code 取值：`bad_request`、`unauthorized`、`forbidden`、`not_found`、`conflict`、`internal`
 - 權限：教師只能存取自己的單元／課例；`/api/admin/*` 只限 `role = "pi"`（Phase 2.0 起，知識庫管理的端點也開放給 `kb_manager`，見「Phase 2.0：知識庫與詞彙」的「角色與權限」）。
-- 角色：用邀請碼建立的帳號取邀請碼上的角色；用 Google 註冊的新帳號一律是 `teacher`（見「Google 登入」）。之後主持人可以在後台變更（見文末「帳號與角色」）。每個請求都重新讀取角色，變更後不必重新登入。
+- 角色：用 Google 註冊的新帳號一律是 `teacher`（見「Google 登入」）；`PI-001` 由 `ADMIN_BOOTSTRAP_EMAIL` 建立，是 `pi`。之後主持人可以在後台變更（見文末「帳號與角色」）。每個請求都重新讀取角色，變更後不必重新登入。
 
 ### 型別
 
@@ -78,7 +78,6 @@ interface PlanSuggestOutput { kb_empty: boolean; suggestions: PlanSuggestion[]; 
 |---|---|---|---|
 | GET | `/api/health` | – | `{ ok: boolean, db: boolean, commit: string }`（`commit`：映像建置時的 commit，沒有時為 `"unknown"`；見 README「`/api/health` 的 commit」） |
 | GET | `/api/config` | – | `{ demo_mode: boolean, ai_enabled: boolean, ai_provider: string, ai_model: string }`（`ai_provider`、`ai_model` 是目前生效的文字模型，見「文字模型設定」） |
-| POST | `/api/auth/login` | `{ code: string }` | `{ token: string, teacher: Teacher }`；錯誤碼 401，帳號已停用 403。過渡期保留，之後由 Google 登入取代 |
 | POST | `/api/auth/logout` | – | `{ ok: true }` |
 | GET | `/api/auth/config` | – | `{ google: boolean, registration_open: boolean }`（見「Google 登入」） |
 | GET | `/api/auth/google/start`、`/api/auth/google/callback` | – | 整頁導向（見「Google 登入」） |
@@ -116,7 +115,6 @@ interface PlanSuggestOutput { kb_empty: boolean; suggestions: PlanSuggestion[]; 
 ### 主持人（role = pi）
 | 方法 | 路徑 | 請求 | 回應 |
 |---|---|---|---|
-| POST | `/api/admin/invites` | `{ research_id: string; school_track: SchoolTrack; role?: Role }` | `{ code: string }`（明碼只回這一次，DB 只存雜湊） |
 | GET | `/api/admin/prompts` | – | `{ prompts: PromptRow[]; groups: string[]; registry: PromptInfo[] }`：每個 key 的最新版（含還沒登記的 key）；`registry`（`api/src/prompt_registry.rs`）是每個 key 的中文名稱、分組、說明、`uses_user_template` 與變數（`required` 必要、`auto` 缺少時程式自動補在訊息最後） |
 | GET | `/api/admin/prompts/{key}/versions` | – | `PromptRow[]`：這個 key 的所有版本，新的在前；沒有這個 key → 404 |
 | POST | `/api/admin/prompts` | `{ prompt_key; system_text; user_template; note?: string（≤200 字，這次改了什麼）; restored_from?: number（還原自哪一版）}` | 新版本（version_no + 1；從不修改或刪除舊版）＋ `unknown_variables: string[]`（程式不會填的 `{{名稱}}`，只警告、照樣儲存）。系統提示詞空白、使用者範本空白（`uses_user_template = false` 的 key 除外）、note 太長、`restored_from` 不存在 → 400；少了 registry 標為 `required` 的變數 → 400（訊息列出變數）。寫入 `usage_logs` 事件 `prompt_version_created`（`prompt_key`、`version_no`、`restored_from`） |
@@ -650,11 +648,11 @@ interface LessonDetail { /* 原欄位… */ class_profile_source: ClassProfileSo
 
 ## 角色與權限
 
-新角色 `kb_manager`（介面顯示「知識庫管理員」）：在同一個網站內管理知識庫，沒有主持人的其他權限。主持人在後台建立邀請碼時選這個角色；**已經登入過的帳號**，主持人也可以在後台「帳號與角色」改成這個角色（或改回來），對方不必重新登入（見文末「帳號與角色」）。
+新角色 `kb_manager`（介面顯示「知識庫管理員」）：在同一個網站內管理知識庫，沒有主持人的其他權限。主持人在後台「帳號與角色」把已經註冊的帳號改成這個角色（或改回來），對方不必重新登入（見文末「帳號與角色」）。
 
 | 能力（capability） | 內容 | `pi` | `kb_manager` | `teacher`／`ra`／`rater`／`engineer` |
 |---|---|---|---|---|
-| `administer` | 邀請碼、帳號與角色、提示詞版本、平台設定、教師備課經驗匯入（碰到身分、研究資料或 AI 行為的都算） | ✓ | ✗（403） | ✗（403） |
+| `administer` | 帳號與角色（含 Google 綁定與停用）、提示詞版本、平台設定、教師備課經驗匯入（碰到身分、研究資料或 AI 行為的都算） | ✓ | ✗（403） | ✗（403） |
 | `manage_knowledge` | 課綱條目與詞彙表的匯入、預覽、停用示範條目、現況、查看條目 | ✓ | ✓ | ✗（403） |
 | （登入即可） | 自己的班級、單元、課例；課綱查詢；詞彙分析 | ✓ | ✓ | ✓ |
 
@@ -689,7 +687,7 @@ interface KnowledgeItem {
 }
 ```
 
-綜合型高中：`teachers`、`invite_codes`、`classes`、`knowledge_items`、`teacher_cases` 的 `school_track` 都接受 `comprehensive`，彼此一致。綜高有自己的領綱（112 條），所以綜高教師查到的是綜高條目加上 `both` 的共用條目，不會混入普高或技高的條文。
+綜合型高中：`teachers`、`classes`、`knowledge_items`、`teacher_cases` 的 `school_track` 都接受 `comprehensive`，彼此一致。綜高有自己的領綱（112 條），所以綜高教師查到的是綜高條目加上 `both` 的共用條目，不會混入普高或技高的條文。
 
 ## 端點
 
@@ -803,7 +801,7 @@ python kb/build_import_csv.py                   # → import/curriculum_import.c
 - `knowledge_items` 新增 `official_code, item_kind, strand, strand_name, stage, subject, advanced, recurring, import_batch_id`。
 - `vocabulary_items`（新）：`word, headword, level（1–6，附錄為 NULL）, pos, kind, appendix_category, list_version, source_doc, source_page, source_sha256, version, import_batch_id, retired_at`。
 - `import_batches`（新）：每次**有變動**的匯入一筆：`kind, file_sha256, row_count, inserted, updated, unchanged, imported_by, created_at`。
-- `teachers`、`invite_codes` 的 `role` 多 `kb_manager`；五個資料表的 `school_track` 多 `comprehensive`。
+- `teachers`、`invite_codes` 的 `role` 多 `kb_manager`；五個資料表的 `school_track` 多 `comprehensive`。（`invite_codes` 後來在 issue #267 移除。）
 
 ## usage_logs 新事件
 
@@ -818,7 +816,7 @@ python kb/build_import_csv.py                   # → import/curriculum_import.c
 ## 前端
 
 - **知識庫管理** `/knowledge`：只有 `pi` 與 `kb_manager` 在頂端列看得到入口。其他角色直接開這個網址會看到「這個頁面只開放給計畫主持人與知識庫管理員」，頁面不會呼叫任何管理端點（呼叫了也是 403）。內容：目前內容（各學校類型的課綱條目數、詞彙表各級詞條數、示範條目與「停用示範條目」、最近的匯入與檔案 SHA-256）、匯入課綱條目、匯入詞彙表（選檔 →「預覽」→「確認匯入」；一次只有一個匯入在等確認）、查看條目與查看詞彙表（只能看，可篩選，一次 20 筆）。
-- **後台管理** `/admin`（只有 `pi`）：邀請碼的角色多「知識庫管理員」、學校類型多「綜高」；知識庫匯入移到知識庫管理頁，其餘不變。
+- **後台管理** `/admin`（只有 `pi`）：邀請碼的角色多「知識庫管理員」、學校類型多「綜高」（邀請碼後來在 issue #267 移除）；知識庫匯入移到知識庫管理頁，其餘不變。
 - 初次使用的備課偏好問卷不會擋在知識庫管理頁前面。
 - 教師端目前還沒有課綱查詢與詞彙分析的畫面；API 用法已在 `web/src/api/client.ts`（`searchCurriculum`、`curriculumByCode`、`analyzeVocabulary`），等課例 SOP 與學習單產生器接上。
 
@@ -3341,7 +3339,7 @@ interface WsSheetImage {
 
 以下為**新增**；沒有新的資料表或 migration（`teachers.role` 本來就有，`0007` 的 CHECK 已含六種角色）。issue #267 加上 Email、Google 綁定與停用（`0085_google_login.sql`），見本節的「Google 綁定與停用」。
 
-帳號的角色原本只能在建立邀請碼時決定。現在主持人可以在後台變更已經存在的帳號的角色，例如把一位已在使用平台的教師改成知識庫管理員。
+主持人可以在後台變更已經存在的帳號的角色，例如把一位已在使用平台的教師改成知識庫管理員。
 
 ## 型別
 
@@ -3351,7 +3349,7 @@ interface Account {
   research_id: string;        // 研究編號（假名）
   school_track: SchoolTrack;
   role: Role;
-  created_at: string;         // 建立帳號的時間（第一次用邀請碼登入，或用 Google 註冊）
+  created_at: string;         // 建立帳號的時間（用 Google 註冊；issue #267 之前的帳號是第一次用邀請碼登入）
   is_self: boolean;           // 目前登入的主持人自己
   email: string | null;       // 已綁定的 Google 帳戶 Email（解密後；沒綁或 IDENTITY_KEY 讀不出來時 null）
   assigned_email: string | null; // 主持人指定、還沒有人用來登入的 Email
@@ -3364,7 +3362,7 @@ interface Account {
 
 | 方法 | 路徑 | 請求 | 回應 |
 |---|---|---|---|
-| GET | `/api/admin/accounts` | – | `Account[]`：未刪除（`deleted_at IS NULL`）的帳號，最早加入的在前。還沒有人用過的邀請碼不是帳號，不會列出 |
+| GET | `/api/admin/accounts` | – | `Account[]`：未刪除（`deleted_at IS NULL`）的帳號，最早加入的在前 |
 | PATCH | `/api/admin/accounts/:id` | `{ role: Role }`（不接受其他欄位） | 變更後的 `Account` |
 | PUT | `/api/admin/accounts/:id/google-email` | `{ email: string }` | 變更後的 `Account`（見「Google 綁定與停用」） |
 | DELETE | `/api/admin/accounts/:id/google` | – | 變更後的 `Account` |
@@ -3391,13 +3389,13 @@ interface Account {
 - **指定 Google Email**（`PUT …/google-email`）：給還沒綁 Google 的帳號指定一個 Email（去頭尾空白、轉小寫後存，加密）。這個 Email 的 Google 帳戶第一次登入時就綁到這個帳號，`assigned_email` 清掉、`email` 換成 Google 回的 Email（見「Google 登入」的「找帳號」）。用途：現有帳號改用 Google、老師換了 Google 帳戶。再指定一次就換掉前一個。
   - `400`：Email 格式不對。`409`：帳號已綁 Google（先解除綁定）；或同一個 Email 已經指定給另一個帳號、或已經是另一個帳號綁定的 Email（比對不分大小寫）。`503`：伺服器沒設 `IDENTITY_KEY`。
 - **解除 Google 綁定**（`DELETE …/google`）：清掉 `google_sub_hash`、`email` 和 `assigned_email`；原本有綁的話撤銷這個帳號所有 session。之後可以再指定新的 Email。不能對自己做（409）。沒綁的帳號也可以呼叫（只清掉指定的 Email）。
-- **停用／恢復**（`PUT …/disabled`）：`teachers.disabled_at`。停用時撤銷這個帳號所有 session，之後 `authenticate`、邀請碼登入（403）、Google 登入（`/login?error=disabled`）都拒絕；帳號的內容不刪。恢復後可以再登入。不能停用自己（409）。狀態和現在相同時回 200、什麼都不改。
+- **停用／恢復**（`PUT …/disabled`）：`teachers.disabled_at`。停用時撤銷這個帳號所有 session，之後 `authenticate`、Google 登入（`/login?error=disabled`）都拒絕；帳號的內容不刪。恢復後可以再登入。不能停用自己（409）。狀態和現在相同時回 200、什麼都不改。
 - 三個操作都在伺服器日誌寫一行，只有 `actor_id`、`account_id` 和動作（`account Google Email assigned`、`account Google sign-in unbound`、`account disabled state changed` 加 `action`），沒有 Email；不寫 `usage_logs`。
 - 新帳號一律是 `teacher`，角色照舊在這頁改。
 
 ## 前端
 
-後台管理 `/admin`（只有 `administer`）新增「帳號與角色」：每列是研究編號、學校類型、加入日期與角色下拉選單（`ROLE_LABELS`；issue #267 起還有 Google 狀態與指定、解除、停用，見「Google 登入」的「前端」）。選了新角色後，先在該列下方確認（寫出帳號、原角色與新角色，以及新角色代表什麼），按「確定變更」才送出；成功或失敗的訊息顯示在該列。自己的那列只顯示角色並標示「你」，不能變更。區塊上方一行說明知識庫管理員能做與不能做的事（管理知識庫的教材、學習單範本、課綱條目與詞彙；不能建立邀請碼、變更平台設定，也看不到其他教師的資料），建立邀請碼的說明用同一句。
+後台管理 `/admin`（只有 `administer`）新增「帳號與角色」：每列是研究編號、學校類型、加入日期與角色下拉選單（`ROLE_LABELS`；issue #267 起還有 Google 狀態與指定、解除、停用，見「Google 登入」的「前端」）。選了新角色後，先在該列下方確認（寫出帳號、原角色與新角色，以及新角色代表什麼），按「確定變更」才送出；成功或失敗的訊息顯示在該列。自己的那列只顯示角色並標示「你」，不能變更。區塊上方一行說明知識庫管理員能做與不能做的事（管理知識庫的教材、學習單範本、課綱條目與詞彙；不能管理帳號、變更平台設定，也看不到其他教師的資料）。
 
 ## 程式進入點
 
@@ -3407,11 +3405,11 @@ interface Account {
 
 # Google 登入（issue #267）
 
-任何 Google 帳戶都能自己建立帳號（**開放註冊**，研究編號自動產生），只用 Google 登入。邀請碼登入在過渡期保留，等現有帳號都綁好 Google、也實際用 Google 登入過，再由另一個 PR 移除（`POST /api/auth/login`、`POST /api/admin/invites`、`invite_codes`、`ADMIN_BOOTSTRAP_CODE`）。Migration `0085_google_login.sql`；程式在 `api/src/google_login.rs`（流程）、`api/src/identity.rs`（加密與雜湊）。
+任何 Google 帳戶都能自己建立帳號（**開放註冊**，研究編號自動產生），只用 Google 登入。邀請碼在現有帳號都綁好 Google 之後移除（issue #267 第 3 部分：`POST /api/auth/login`、`POST /api/admin/invites`、`ADMIN_BOOTSTRAP_CODE` 都拿掉，migration `0086_drop_invite_codes.sql` 刪掉 `invite_codes`）。Migration `0085_google_login.sql`；程式在 `api/src/google_login.rs`（流程）、`api/src/identity.rs`（加密與雜湊）。
 
 ## 流程
 
-整個流程在伺服器端完成，前端最後拿到的仍是原本的 bearer session（`{ token, teacher }`，和 `POST /api/auth/login` 相同），其他 API 都不用改。
+整個流程在伺服器端完成，前端最後拿到的是原本的 bearer session（`{ token, teacher }`，和以前的邀請碼登入相同），其他 API 都不用改。
 
 1. 登入頁的「使用 Google 帳戶繼續」整頁導向 `GET /api/auth/google/start?next=<站內路徑>`。
 2. API 產生 state、nonce 和 PKCE（S256），放進 HMAC 簽章的 cookie `manna_google_state`（HttpOnly、Secure、SameSite=Lax、`Path=/api/auth/google`、10 分鐘；簽章金鑰由 `IDENTITY_KEY` 衍生），然後導向 Google：scope `openid email`、`prompt=select_account`。
@@ -3486,25 +3484,27 @@ callback 拿到 `sub` 後依序判斷：
 | `IDENTITY_KEY` | 32 位元組，base64（`openssl rand -base64 32`）或 64 個 hex。**要另外備份**：換了金鑰，存著的 Email 就讀不出來（登入不受影響，下次登入時用新金鑰重新加密） |
 | `ADMIN_BOOTSTRAP_EMAIL` | 空資料庫用：這個 Email 的 Google 帳戶第一次登入就成為 `PI-001` |
 
-- 三個 `GOOGLE_*` 要嘛都設、要嘛都不設；只設一部分時伺服器啟動失敗並指出缺哪一個。設了 Google、沒設 `IDENTITY_KEY` 時啟動失敗並說明。都不設時 Google 登入關閉（`/api/auth/config` 的 `google: false`，`start` 導回 `/login?error=unavailable`），邀請碼照常。
+- 三個 `GOOGLE_*` 要嘛都設、要嘛都不設；只設一部分時伺服器啟動失敗並指出缺哪一個。設了 Google、沒設 `IDENTITY_KEY` 時啟動失敗並說明。都不設時 Google 登入關閉（`/api/auth/config` 的 `google: false`，`start` 導回 `/login?error=unavailable`），**沒有人能登入**：正式站一定要設。
 - 這些變數都列在 `docker-compose.yml`，值只填在 Coolify。
 - **開放註冊**：平台設定 `registration_open`，預設開。`GET /api/admin/settings` 多回 `registration_open`；`PUT /api/admin/settings` 的兩個開關都改成選填（只改帶了的，都沒帶 → 400），回傳兩個開關現在的值。「開放註冊」不是研究資料：改的時候只在伺服器日誌寫一行（`actor_id`、`registration_open`），不寫 `usage_logs`。
 - `GET /api/auth/config`（不需登入）：`{ google: boolean, registration_open: boolean }`，給登入頁判斷要顯示什麼。
 
 ## 前端
 
-- **登入頁 `/login`**：先讀 `GET /api/auth/config`。`google: true` 時主按鈕是依 Google 品牌規範的「使用 Google 帳戶繼續」（白底、灰框、四色 G，`web/src/components/GoogleButton.tsx`），一句說明（開放註冊時「第一次使用會建立新帳號」，關閉時說明只有已有帳號的老師能登入）和「隱私說明」連結；邀請碼收在「用邀請碼登入」底下（過渡期）。`google: false` 或舊伺服器（沒有這個端點）時照舊只有邀請碼。`?error=` 依上表顯示中文說明（`web/src/lib/googleLogin.ts`）；`?next=` 照伺服器的規則檢查後帶給 Google 登入。
+- **登入頁 `/login`**：先讀 `GET /api/auth/config`。`google: true` 時主按鈕是依 Google 品牌規範的「使用 Google 帳戶繼續」（白底、灰框、四色 G，`web/src/components/GoogleButton.tsx`），一句說明（開放註冊時「第一次使用會建立新帳號」，關閉時說明只有已有帳號的老師能登入）和「隱私說明」連結。`google: false` 時顯示「目前無法登入：這個站還沒有設定 Google 登入。請聯絡計畫團隊。」；讀不到這個端點時顯示「連不上伺服器，請稍後重新整理再試。」。`?error=` 依上表顯示中文說明（`web/src/lib/googleLogin.ts`）；`?next=` 照伺服器的規則檢查後帶給 Google 登入。
 - **`/login/google`**：呼叫一次 `finish`（React 重跑 effect 也只呼叫一次，票只能用一次）。已有帳號：存 token 後進 `next`（`/dashboard` 是獨立頁面，整頁導過去）。新帳號：「完成註冊」畫面——學校類型（普高／技高／綜高，必選）、稱呼（選填）、隱私說明摘要與完整說明的連結；送出後進首頁。票過期或被拒時顯示伺服器的訊息和「回到登入頁」。
 - **隱私說明 `/privacy`**：不需登入，Google 的 OAuth 同意畫面也連到這頁。存了什麼（Email 加密、只有主持人看得到；Google 帳戶編號的雜湊；研究編號、學校類型、稱呼；備課內容，研究資料只用研究編號）、不存什麼（姓名、頭像、Google 密碼；只向 Google 要 Email 與帳戶編號）、聯絡與刪除方式（`PRIVACY_CONTACT`，文字由主持人提供）。
 - **後台「帳號」**：每列多一行 Google 狀態（「Google：Email」「已指定 x，等對方第一次用 Google 登入」「尚未綁定 Google」）和「已停用」標籤；動作有「指定 Google Email」（沒綁時）、「解除綁定」／「取消指定」、「停用帳號」（先確認）／「恢復帳號」。自己的那列只能指定 Email（`AccountAccess.tsx`）。
 - **後台「模型與研究設定」的平台設定**：多一個「開放註冊」開關（舊伺服器沒有 `registration_open` 時不顯示）。
-- **研究儀表板 `/dashboard`**：伺服器有 Google 登入時用同一顆按鈕（`next=/dashboard`），登入後回到儀表板；邀請碼收在「用邀請碼登入」底下。進入條件照舊（主持人、12 小時內建立的 session）。
+- **研究儀表板 `/dashboard`**：用同一顆 Google 按鈕（`next=/dashboard`），登入後回到儀表板；伺服器沒有 Google 登入時說明目前無法登入。進入條件照舊（主持人、12 小時內建立的 session）。
 - **已安裝的 app（主畫面版）**：導向 Google 再回來的流程要在 iOS 和 Android 實機測。
 
 ## 風險
 
 - **AI 費用**：開放註冊後任何人都能用 AI 功能。除了「每人同時 2 個工作」，每個教師帳號每天的模型呼叫次數有上限（見「每日 AI 用量上限」，預設 200 次）；萬一被濫用，主持人先關掉「開放註冊」，再停用帳號。
 - **學校的 Google Workspace 帳號**：學校管理員可能擋掉第三方應用程式，這時請老師改用個人 Google 帳戶。
+- **關閉註冊時加不了新人**：邀請碼移除後，帳號只能由 Google 註冊建立；「指定 Google Email」只能指向已經存在的帳號。「開放註冊」關著時要加新的老師，得先暫時打開。
+- **沒設 Google 就沒有人能登入**：本機開發也要有一個重新導向到 `http://localhost:5173/api/auth/google/callback` 的 OAuth 用戶端（見 README）。
 
 ---
 

@@ -574,7 +574,7 @@ async fn an_assigned_email_binds_the_google_account_to_the_existing_account() {
     assert_eq!(
         me(&app, &old_token).await,
         StatusCode::OK,
-        "the invite session lives on"
+        "the earlier session lives on"
     );
 
     let (_, accounts) = app.get("/api/admin/accounts", Some(&pi)).await;
@@ -640,30 +640,6 @@ async fn disabling_ends_sessions_and_blocks_sign_in_until_restored() {
         .await
         .unwrap();
     assert_eq!(kept, 1);
-
-    // The invite login of a disabled account is refused too.
-    let (s, invite) = app
-        .post(
-            "/api/admin/invites",
-            Some(&pi),
-            json!({ "research_id": "T-DIS-1", "school_track": "general" }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{invite}");
-    let code = invite["code"].as_str().unwrap();
-    let (invite_token, invite_teacher) = app.login(code).await;
-    let invite_id = invite_teacher["id"].as_i64().unwrap();
-    app.put(
-        &format!("/api/admin/accounts/{invite_id}/disabled"),
-        Some(&pi),
-        json!({ "disabled": true }),
-    )
-    .await;
-    assert_eq!(me(&app, &invite_token).await, StatusCode::UNAUTHORIZED);
-    let (s, v) = app
-        .post("/api/auth/login", None, json!({ "code": code }))
-        .await;
-    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
 
     // Restored: signs in again.
     app.put(&path, Some(&pi), json!({ "disabled": false }))
@@ -824,7 +800,6 @@ async fn the_bootstrap_email_becomes_pi_001_while_there_is_none() {
     let fake = Arc::new(FakeGoogle::default());
     let Some(app) = TestApp::new(|c| {
         google::configure(c, &fake);
-        c.admin_bootstrap_code = None;
         c.admin_bootstrap_email = Some("pi@example.com".into());
     })
     .await

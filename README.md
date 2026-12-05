@@ -27,18 +27,22 @@ docker run -d --name manna-pg -e POSTGRES_USER=manna -e POSTGRES_PASSWORD=manna 
 
 # 後端（AI_PROVIDER=fake 不需要任何金鑰）
 cd api
+# 登入要有 Google：本機用的 OAuth 用戶端見下方「Google 登入」的「本機開發」。
+# IDENTITY_KEY 用 openssl rand -base64 32 產生一次後固定下來（換了就讀不出存著的 Email）。
 DATABASE_URL=postgres://manna:manna@127.0.0.1:55432/manna AI_PROVIDER=fake \
-  ADMIN_BOOTSTRAP_CODE=dev-admin cargo run
+  GOOGLE_CLIENT_ID=… GOOGLE_CLIENT_SECRET=… \
+  GOOGLE_REDIRECT_URI=http://localhost:5173/api/auth/google/callback \
+  IDENTITY_KEY=… ADMIN_BOOTSTRAP_EMAIL=你的 Google 帳戶 Email cargo run
 
 # 前端（另一個終端機；/api 會代理到 127.0.0.1:8080）
 cd web && pnpm install && pnpm dev
 ```
 
-用 `ADMIN_BOOTSTRAP_CODE` 的值登入就是主持人帳號，可在後台建立教師邀請碼、在「帳號與角色」變更已登入過的帳號的角色（例如改成知識庫管理員），並在「知識庫」的「課綱條目與詞彙」分頁匯入課綱條目與詞彙表（資料不在 repo，匯入檔的產生方式見 `docs/API.md`「Phase 2.0：知識庫與詞彙」）。
+`ADMIN_BOOTSTRAP_EMAIL` 的 Google 帳戶在空資料庫第一次登入，就是主持人帳號 `PI-001`。主持人可在「帳號與角色」變更已註冊帳號的角色（例如改成知識庫管理員），並在「知識庫」的「課綱條目與詞彙」分頁匯入課綱條目與詞彙表（資料不在 repo，匯入檔的產生方式見 `docs/API.md`「Phase 2.0：知識庫與詞彙」）。
 
 ## Google 登入（issue #267）
 
-老師用 Google 帳戶登入，第一次使用就自己註冊（研究編號自動產生，`T-{年}-{流水號}`）。完整合約見 `docs/API.md`「Google 登入」。邀請碼登入在過渡期保留，現有帳號都綁好 Google 後移除。
+老師用 Google 帳戶登入，第一次使用就自己註冊（研究編號自動產生，`T-{年}-{流水號}`）。完整合約見 `docs/API.md`「Google 登入」。這是唯一的登入方式：邀請碼在現有帳號都綁好 Google 之後已經移除（issue #267 第 3 部分）。
 
 | 變數 | 說明 |
 |---|---|
@@ -47,9 +51,9 @@ cd web && pnpm install && pnpm dev
 | `IDENTITY_KEY` | 加密老師的 Email：`openssl rand -base64 32`。**另外備份**，換了金鑰就讀不出存著的 Email |
 | `ADMIN_BOOTSTRAP_EMAIL` | 只對空資料庫有用：這個 Email 的 Google 帳戶第一次登入就成為 `PI-001` |
 
-- 三個 `GOOGLE_*` 都沒設時 Google 登入關閉；設了 `GOOGLE_*` 卻沒設 `IDENTITY_KEY`，後端拒絕啟動。都列在 `docker-compose.yml`，值只填在 Coolify。
+- 三個 `GOOGLE_*` 都沒設時 Google 登入關閉，**沒有人能登入**；設了 `GOOGLE_*` 卻沒設 `IDENTITY_KEY`，後端拒絕啟動。都列在 `docker-compose.yml`，值只填在 Coolify。
 - OAuth 同意畫面：範圍只要 `openid` 和 `email`；隱私權政策連結填 `https://manna.biobank.tw/privacy`。
-- 已在運作的站：主持人在「帳號與角色」替每個現有帳號（包括自己的 `PI-001`）「指定 Google Email」，對方第一次用那個 Google 帳戶登入就綁到原本的帳號。
+- 要讓某個 Google 帳戶進到既有的帳號（例如老師換了 Google 帳戶）：主持人在「帳號與角色」先解除原本的綁定，再「指定 Google Email」，對方第一次用那個 Google 帳戶登入就綁到這個帳號。
 - 本機開發：在 Google Cloud 另建一個重新導向 URI 為 `http://localhost:5173/api/auth/google/callback` 的用戶端（Vite 會把 `/api` 代理到後端），並設 `GOOGLE_REDIRECT_URI` 為同一個網址。
 
 ## AI 供應商
@@ -178,7 +182,7 @@ GRANT SELECT ON ALL TABLES IN SCHEMA research TO manna_research;
 
 在部署環境設定 `RESEARCH_DATABASE_URL` 為同一個資料庫的這個唯讀登入。角色需要該資料庫的 `CONNECT` 權限，資料庫若撤除了預設權限，可另外授予 `CONNECT`。保留授權範圍在 `research` 的 view，勿授予 `public` 資料表的讀寫權限。啟動時會驗證帳號，驗證失敗或缺少設定時，研究 API 回傳 503。日後新增研究 view 時，把 SELECT 授權給這個帳號。
 
-正式上線前，用主持人、一般老師及研究助理各驗證一次。研究頁的 CSP、HSTS、框架限制和快取標頭由 Manna 回應，部署端需確認反向代理保留這些標頭。原站的 CSP 請先以 Report-Only 觀察後再獨立啟用。主持人邀請碼應使用獨立、可撤銷的高強度值，並透過安全管道交付。
+正式上線前，用主持人、一般老師及研究助理各驗證一次。研究頁的 CSP、HSTS、框架限制和快取標頭由 Manna 回應，部署端需確認反向代理保留這些標頭。原站的 CSP 請先以 Report-Only 觀察後再獨立啟用。主持人用自己的 Google 帳戶登入；`IDENTITY_KEY` 與 `GOOGLE_CLIENT_SECRET` 只放在 Coolify，不要放進版本庫或傳給別人。
 
 ### 開發流程（一律走 PR）
 
