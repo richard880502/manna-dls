@@ -243,7 +243,7 @@ async fn a_conversation_turn_over_the_limit_fails_and_says_why() {
     assert_eq!(turn["error"], MSG_DAILY_LIMIT);
     assert_eq!(held_back(&app, teacher_id).await, 1);
 
-    // A new worksheet: like any failed model step, each step that needed the model says why.
+    // A new worksheet: like any failed model step, each step that writes with the model says why.
     let (s, v) = app
         .post(
             "/api/prep-sessions",
@@ -263,10 +263,12 @@ async fn a_conversation_turn_over_the_limit_fails_and_says_why() {
         .map(|step| step["key"].as_str().unwrap())
         .collect();
     assert!(held.contains(&"tasks"), "{steps:?}");
-    assert!(
-        steps
-            .iter()
-            .all(|step| step["status"] != "failed" || step["message"] == MSG_DAILY_LIMIT),
-        "{steps:?}"
-    );
+    // The SIOP check runs on its own afterwards and may not be done yet; when it is, it may find
+    // no items to check (the writing steps were held back), so it is left out here.
+    for step in steps
+        .iter()
+        .filter(|step| step["key"] != "siop" && step["status"] == "failed")
+    {
+        assert_eq!(step["message"], MSG_DAILY_LIMIT, "{steps:?}");
+    }
 }
