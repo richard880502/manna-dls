@@ -181,6 +181,8 @@ fn explain(e: &ProviderError) -> String {
             "模型的回答不是要求的 JSON 格式，這個模型可能不適合。".to_string()
         }
         ProviderError::Disabled => "AI 沒有開啟。".to_string(),
+        // Never for a test call (the PI is not limited); kept for completeness.
+        ProviderError::DailyLimit => "已達每日 AI 用量上限。".to_string(),
     }
 }
 

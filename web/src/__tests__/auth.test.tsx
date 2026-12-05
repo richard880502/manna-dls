@@ -15,7 +15,8 @@ describe("login", () => {
     const user = userEvent.setup();
     renderApp("/login");
 
-    await user.type(screen.getByLabelText("邀請碼"), "  INVITE-42 ");
+    // No Google sign-in on this server (no /api/auth/config): the invite code is the way in.
+    await user.type(await screen.findByLabelText("邀請碼"), "  INVITE-42 ");
     await user.click(screen.getByRole("button", { name: "登入" }));
 
     expect(await screen.findByRole("heading", { name: "今天想準備什麼？" })).toBeInTheDocument();
@@ -44,7 +45,7 @@ describe("login", () => {
     const user = userEvent.setup();
     renderApp("/login");
 
-    await user.type(screen.getByLabelText("邀請碼"), "WRONG");
+    await user.type(await screen.findByLabelText("邀請碼"), "WRONG");
     await user.click(screen.getByRole("button", { name: "登入" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("邀請碼無效或已停用");
@@ -60,6 +61,111 @@ describe("login", () => {
     renderApp("/");
     expect(await screen.findByText("登入已過期，請重新登入。")).toBeInTheDocument();
     expect(window.localStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
+  });
+});
+
+describe("Google sign-in", () => {
+  const googleOn = { google: true, registration_open: true };
+
+  it("offers Google first, keeps the invite code behind a fold and explains a refusal", async () => {
+    mockApi({ "GET /api/config": config(), "GET /api/auth/config": googleOn });
+    renderApp("/login?error=registration_closed&next=%2Fdashboard");
+
+    const button = await screen.findByRole("link", { name: "使用 Google 帳戶繼續" });
+    expect(button).toHaveAttribute("href", "/api/auth/google/start?next=%2Fdashboard");
+    expect(screen.getByText(/第一次使用會建立新帳號/)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("目前不開放註冊，請聯絡計畫團隊。");
+    expect(screen.getByRole("link", { name: "隱私說明" })).toHaveAttribute("href", "/privacy");
+    expect(screen.getByText("用邀請碼登入").closest("details")).not.toHaveAttribute("open");
+    expect(screen.getByLabelText("邀請碼")).toBeInTheDocument();
+  });
+
+  it("says when registration is closed and never sends an unsafe next", async () => {
+    mockApi({ "GET /api/config": config(), "GET /api/auth/config": { google: true, registration_open: false } });
+    renderApp("/login?next=%2F%2Fevil.example");
+    expect(await screen.findByText(/目前不開放註冊，只有已經有帳號的老師可以登入/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "使用 Google 帳戶繼續" })).toHaveAttribute("href", "/api/auth/google/start");
+  });
+
+  it("signs an existing account in on /login/google and goes to next", async () => {
+    const api = mockApi({
+      ...baseRoutes(),
+      "POST /api/auth/google/finish": { token: "tok-google", teacher },
+    });
+    renderApp("/login/google?next=%2Fclasses");
+
+    expect(await screen.findByRole("heading", { name: "班級" })).toBeInTheDocument();
+    expect(window.localStorage.getItem(TOKEN_STORAGE_KEY)).toBe("tok-google");
+    const finish = api.callsTo("POST", "/api/auth/google/finish");
+    expect(finish).toHaveLength(1);
+    expect(finish[0]?.headers.Authorization).toBeUndefined();
+  });
+
+  it("asks a new Google account to finish registering, then signs it in", async () => {
+    const api = mockApi({
+      ...baseRoutes(),
+      "POST /api/auth/google/finish": { needs_registration: true },
+      "POST /api/auth/google/register": { token: "tok-new", teacher: { ...teacher, school_track: "vocational" } },
+    });
+    const user = userEvent.setup();
+    renderApp("/login/google?next=%2Fclasses");
+
+    expect(await screen.findByRole("heading", { name: "完成註冊" })).toBeInTheDocument();
+    expect(screen.getByText(/我們只存你的 Email（加密，只有計畫主持人看得到）/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "完整的隱私說明" })).toHaveAttribute("href", "/privacy");
+    await user.click(screen.getByRole("button", { name: "完成註冊" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("請選擇學校類型。");
+    expect(api.callsTo("POST", "/api/auth/google/register")).toHaveLength(0);
+
+    await user.click(screen.getByRole("radio", { name: "技高（技術型高中）" }));
+    await user.type(screen.getByLabelText("稱呼（選填）"), " 林老師 ");
+    await user.click(screen.getByRole("button", { name: "完成註冊" }));
+
+    expect(await screen.findByRole("heading", { name: "今天想準備什麼？" })).toBeInTheDocument();
+    expect(api.lastBody("POST", "/api/auth/google/register")).toEqual({
+      school_track: "vocational",
+      display_name: "林老師",
+    });
+    expect(window.localStorage.getItem(TOKEN_STORAGE_KEY)).toBe("tok-new");
+  });
+
+  it("leaves out an empty 稱呼 and shows why a registration was refused", async () => {
+    const api = mockApi({
+      "GET /api/config": config(),
+      "POST /api/auth/google/finish": { needs_registration: true },
+      "POST /api/auth/google/register": respond(401, {
+        error: { code: "unauthorized", message: "登入已逾時或已使用過，請重新用 Google 登入。" },
+      }),
+    });
+    const user = userEvent.setup();
+    renderApp("/login/google");
+    await user.click(await screen.findByRole("radio", { name: "普高（普通型高中）" }));
+    await user.click(screen.getByRole("button", { name: "完成註冊" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("登入已逾時或已使用過");
+    expect(api.lastBody("POST", "/api/auth/google/register")).toEqual({ school_track: "general" });
+    expect(screen.getByRole("link", { name: /回到登入頁/ })).toHaveAttribute("href", "/login");
+    expect(screen.queryByRole("button", { name: "完成註冊" })).not.toBeInTheDocument();
+    expect(window.localStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
+  });
+
+  it("shows an expired ticket's message with a way back", async () => {
+    mockApi({
+      "GET /api/config": config(),
+      "POST /api/auth/google/finish": respond(401, {
+        error: { code: "unauthorized", message: "登入已逾時或已使用過，請重新用 Google 登入。" },
+      }),
+    });
+    renderApp("/login/google?next=%2Fdashboard");
+    expect(await screen.findByRole("alert")).toHaveTextContent("登入已逾時或已使用過");
+    expect(screen.getByRole("link", { name: "回到登入頁" })).toHaveAttribute("href", "/login?next=%2Fdashboard");
+  });
+
+  it("shows the privacy page without signing in", async () => {
+    mockApi({ "GET /api/config": config() });
+    renderApp("/privacy");
+    expect(await screen.findByRole("heading", { name: "隱私說明" })).toBeInTheDocument();
+    expect(screen.getByText(/你的 Google 密碼/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "回到登入頁" })).toHaveAttribute("href", "/login");
   });
 });
 

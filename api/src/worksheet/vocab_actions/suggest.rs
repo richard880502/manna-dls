@@ -353,6 +353,7 @@ fn nothing_found(failure: Option<&'static str>) -> (&'static str, &'static str) 
         Some("disabled") => ("disabled", crate::ai::pipeline::MSG_DISABLED),
         Some("quota") => ("error", crate::ai::pipeline::MSG_QUOTA),
         Some("busy") => ("error", crate::ai::pipeline::MSG_BUSY),
+        Some("daily_limit") => ("error", crate::ai::pipeline::MSG_DAILY_LIMIT),
         Some(_) => ("error", crate::ai::pipeline::MSG_ERROR),
         None => (
             "blocked",

@@ -267,6 +267,166 @@ describe("帳號與角色 (pi)", () => {
   });
 });
 
+describe("Google 登入的帳號管理 (pi)", () => {
+  const googleAccounts: Account[] = [
+    { ...accounts[0]!, email: "pi@example.com", assigned_email: null, google_linked: true, disabled: false },
+    { ...accounts[1]!, email: null, assigned_email: null, google_linked: false, disabled: false },
+    {
+      id: 9, research_id: "T-2026-009", school_track: "general", role: "teacher", created_at: "2026-12-01T08:00:00Z",
+      is_self: false, email: "lin@example.com", assigned_email: null, google_linked: true, disabled: false,
+    },
+  ];
+  const routes = (extra: Record<string, unknown>) => ({
+    ...baseRoutes(),
+    "GET /api/me": pi,
+    "GET /api/admin/settings": { route_choice_enabled: true, registration_open: true },
+    "GET /api/admin/prompts": { prompts: [], groups: [], registry: [], try_keys: [] },
+    "GET /api/admin/accounts": googleAccounts,
+    ...extra,
+  });
+
+  it("shows each account's Google status and keeps unbind and disable off the PI's own row", async () => {
+    signIn();
+    mockApi(routes({}));
+    renderApp("/admin?tab=accounts");
+    const section = within(await screen.findByRole("region", { name: "帳號與角色" }));
+    const rows = await section.findAllByRole("listitem");
+    const own = within(rows[0]!);
+    expect(own.getByText("Google：pi@example.com")).toBeInTheDocument();
+    expect(own.queryByRole("button", { name: "解除綁定" })).not.toBeInTheDocument();
+    expect(own.queryByRole("button", { name: "停用帳號" })).not.toBeInTheDocument();
+    const old = within(rows[1]!);
+    expect(old.getByText("尚未綁定 Google")).toBeInTheDocument();
+    expect(old.getByRole("button", { name: "指定 Google Email" })).toBeInTheDocument();
+    const linked = within(rows[2]!);
+    expect(linked.getByText("Google：lin@example.com")).toBeInTheDocument();
+    expect(linked.getByRole("button", { name: "解除綁定" })).toBeInTheDocument();
+    expect(linked.queryByRole("button", { name: "指定 Google Email" })).not.toBeInTheDocument();
+  });
+
+  it("assigns a Google Email to an existing account", async () => {
+    signIn();
+    const api = mockApi(routes({
+      "PUT /api/admin/accounts/7/google-email": { ...googleAccounts[1], assigned_email: "old@example.com" },
+    }));
+    const user = userEvent.setup();
+    renderApp("/admin?tab=accounts");
+    const section = within(await screen.findByRole("region", { name: "帳號與角色" }));
+    const row = within((await section.findAllByRole("listitem"))[1]!);
+    await user.click(row.getByRole("button", { name: "指定 Google Email" }));
+    await user.type(row.getByLabelText("T-2026-007 的 Google Email"), "Old@Example.com");
+    await user.click(row.getByRole("button", { name: "指定" }));
+
+    expect(await row.findByText(/已指定 old@example.com：對方第一次用這個 Google 帳戶登入時，就會進到 T-2026-007/)).toBeInTheDocument();
+    expect(api.lastBody("PUT", "/api/admin/accounts/7/google-email")).toEqual({ email: "Old@Example.com" });
+    expect(row.getByText("已指定 old@example.com，等對方第一次用 Google 登入")).toBeInTheDocument();
+    expect(row.getByRole("button", { name: "改指定的 Email" })).toBeInTheDocument();
+  });
+
+  it("asks before disabling, then lets the PI restore the account", async () => {
+    signIn();
+    const api = mockApi(routes({
+      "PUT /api/admin/accounts/9/disabled": (call: MockCall) => ({
+        ...googleAccounts[2], disabled: (call.body as { disabled: boolean }).disabled,
+      }),
+    }));
+    const user = userEvent.setup();
+    renderApp("/admin?tab=accounts");
+    const section = within(await screen.findByRole("region", { name: "帳號與角色" }));
+    const row = within((await section.findAllByRole("listitem"))[2]!);
+    await user.click(row.getByRole("button", { name: "停用帳號" }));
+    const confirm = within(row.getByRole("alertdialog", { name: "確認停用 T-2026-009" }));
+    expect(confirm.getByText(/對方會立刻被登出，也不能再登入；帳號的內容會保留/)).toBeInTheDocument();
+    expect(api.callsTo("PUT", "/api/admin/accounts/9/disabled")).toHaveLength(0);
+    await user.click(confirm.getByRole("button", { name: "確定停用" }));
+
+    expect(await row.findByText("已停用 T-2026-009。")).toBeInTheDocument();
+    expect(row.getByText("已停用")).toBeInTheDocument();
+    expect(api.lastBody("PUT", "/api/admin/accounts/9/disabled")).toEqual({ disabled: true });
+    await user.click(row.getByRole("button", { name: "恢復帳號" }));
+    expect(await row.findByText("已恢復 T-2026-009，對方可以再登入。")).toBeInTheDocument();
+    expect(api.lastBody("PUT", "/api/admin/accounts/9/disabled")).toEqual({ disabled: false });
+  });
+
+  it("unbinds a Google account after asking", async () => {
+    signIn();
+    const api = mockApi(routes({
+      "DELETE /api/admin/accounts/9/google": { ...googleAccounts[2], email: null, google_linked: false },
+    }));
+    const user = userEvent.setup();
+    renderApp("/admin?tab=accounts");
+    const section = within(await screen.findByRole("region", { name: "帳號與角色" }));
+    const row = within((await section.findAllByRole("listitem"))[2]!);
+    await user.click(row.getByRole("button", { name: "解除綁定" }));
+    await user.click(row.getByRole("button", { name: "確定解除" }));
+    expect(await row.findByText("已解除 T-2026-009 的 Google 綁定。")).toBeInTheDocument();
+    expect(api.callsTo("DELETE", "/api/admin/accounts/9/google")).toHaveLength(1);
+    expect(row.getByText("尚未綁定 Google")).toBeInTheDocument();
+  });
+
+  it("turns 開放註冊 off without touching the other switch", async () => {
+    signIn();
+    const api = mockApi(routes({
+      "PUT /api/admin/settings": { route_choice_enabled: true, registration_open: false },
+    }));
+    const user = userEvent.setup();
+    renderApp("/admin?tab=settings");
+    const toggle = await screen.findByRole("checkbox", { name: /開放註冊/ });
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+    await waitFor(() => expect(api.lastBody("PUT", "/api/admin/settings")).toEqual({ registration_open: false }));
+    expect(await screen.findByText(/已關閉註冊：只有已經有帳號、或你在「帳號」指定了 Email 的老師能登入/)).toBeInTheDocument();
+    expect(toggle).not.toBeChecked();
+  });
+});
+
+describe("每日 AI 用量上限 (pi)", () => {
+  it("shows the limit and who reached it today, and saves a new one", async () => {
+    signIn();
+    const api = mockApi({
+      ...baseRoutes(),
+      "GET /api/me": pi,
+      "GET /api/admin/settings": { route_choice_enabled: true },
+      "GET /api/admin/ai-daily-limit": { limit: 200, default: 200, reached_today: 2 },
+      "PUT /api/admin/ai-daily-limit": (call: MockCall) => ({
+        limit: (call.body as { limit: number }).limit, default: 200, reached_today: 2,
+      }),
+    });
+    const user = userEvent.setup();
+    renderApp("/admin?tab=settings");
+    const card = within(await screen.findByRole("region", { name: "每日 AI 用量上限" }));
+    const input = await card.findByLabelText("每個教師帳號每天最多幾次");
+    expect(input).toHaveValue(200);
+    expect(card.getByText("每天 200 次")).toBeInTheDocument();
+    expect(card.getByText("今天有 2 位老師達到上限。")).toBeInTheDocument();
+    expect(card.getByRole("button", { name: "儲存" })).toBeDisabled();
+
+    await user.clear(input);
+    await user.type(input, "-1");
+    expect(card.getByRole("alert")).toHaveTextContent("請輸入 0 到 100000 之間的整數。");
+    expect(card.getByRole("button", { name: "儲存" })).toBeDisabled();
+
+    await user.clear(input);
+    await user.type(input, "50");
+    await user.click(card.getByRole("button", { name: "儲存" }));
+    expect(await card.findByText(/已設定：每個教師帳號每天最多 50 次 AI 呼叫/)).toBeInTheDocument();
+    expect(api.lastBody("PUT", "/api/admin/ai-daily-limit")).toEqual({ limit: 50 });
+    expect(card.getByText("每天 50 次")).toBeInTheDocument();
+  });
+
+  it("stays hidden on a server without the setting", async () => {
+    signIn();
+    mockApi({
+      ...baseRoutes(),
+      "GET /api/me": pi,
+      "GET /api/admin/settings": { route_choice_enabled: true },
+    });
+    renderApp("/admin?tab=settings");
+    expect(await screen.findByRole("region", { name: "平台設定" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "每日 AI 用量上限" })).not.toBeInTheDocument();
+  });
+});
+
 describe("api client", () => {
   it("logScaffold never throws, even when fetch rejects", async () => {
     const fetchMock = vi.fn(() => Promise.reject(new Error("offline")));

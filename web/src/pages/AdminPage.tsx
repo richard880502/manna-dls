@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router";
 import { api } from "../api/client";
 import { AccountRoles } from "../components/admin/AccountRoles";
 import { AdminOverview } from "../components/admin/AdminOverview";
+import { AiDailyLimit } from "../components/admin/AiDailyLimit";
 import { AiModelSettings } from "../components/admin/AiModelSettings";
 import { CommunitySettings, PlatformSettings } from "../components/admin/AdminSwitchCard";
 import { CommunityPosts } from "../components/admin/CommunityPosts";
@@ -67,6 +68,9 @@ export function AdminPage() {
                 「主持人」可以使用全部後台功能。{KB_MANAGER_NOTE}
               </p>
               <p>角色變更立即生效，對方不必重新登入。</p>
+              <p>
+                現有帳號要改用 Google 登入：按「指定 Google Email」填入老師的 Google 帳戶，對方第一次用它登入時就會進到原本的帳號。停用帳號會讓對方立刻登出、不能再登入，內容會保留。
+              </p>
             </details>
             <AccountRoles />
             <InviteForm />
@@ -75,6 +79,7 @@ export function AdminPage() {
         {tab === "settings" && (
           <>
             <AiModelSettings onChanged={() => setModelRevision((value) => value + 1)} />
+            <AiDailyLimit />
             <MemorySettings refreshVersion={modelRevision} />
             <CommunitySettings />
             {communityEnabled && <CommunityPosts />}

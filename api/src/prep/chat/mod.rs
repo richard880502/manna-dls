@@ -210,6 +210,13 @@ impl Calls<'_> {
             None,
         )
         .await?;
+        // Over the day's limit: nothing is sent (`ai::daily_limit`).
+        if self.ai.enabled()
+            && crate::ai::daily_limit::reached(db, self.meta.teacher_id, id).await?
+        {
+            crate::ai::execution::finish_failure(db, id, 0, &ProviderError::DailyLimit).await?;
+            return Ok(Err(crate::ai::pipeline::MSG_DAILY_LIMIT.to_string()));
+        }
         if self.meta.links.worksheet_id.is_some() {
             let messages = req
                 .messages

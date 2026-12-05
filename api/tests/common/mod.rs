@@ -9,6 +9,7 @@
 
 pub mod db;
 pub mod fixtures;
+pub mod google;
 pub mod memory;
 mod poll;
 pub mod storage;

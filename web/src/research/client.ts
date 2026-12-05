@@ -62,6 +62,14 @@ async function get<T>(path: string, token: string, signal?: AbortSignal): Promis
 }
 
 export const research = {
+  /** Whether Google sign-in is on (no sign-in needed); null when the server has no such endpoint. */
+  authConfig: async (): Promise<{ google: boolean } | null> => {
+    try {
+      return await (await response("/auth/config", null)).json() as { google: boolean };
+    } catch {
+      return null;
+    }
+  },
   login: async (code: string) => {
     const result = await response("/auth/login", null, {
       method: "POST",

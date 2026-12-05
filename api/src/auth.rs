@@ -1,4 +1,5 @@
-//! Invite-code login, bearer sessions and role checks.
+//! Invite-code login, bearer sessions and role checks. Google sign-in, which creates the same
+//! sessions, is in [`crate::google_login`].
 //!
 //! Invite codes and session tokens are never stored in clear text: only their SHA-256 hex.
 
@@ -22,6 +23,10 @@ pub const SESSION_RENEW_AFTER_HOURS: i64 = 24;
 /// However much it is used, renewal never takes a session past this long after its login.
 pub const SESSION_MAX_DAYS: i64 = 180;
 pub const BOOTSTRAP_RESEARCH_ID: &str = "PI-001";
+/// The columns of [`Teacher`], for `SELECT {TEACHER_COLUMNS} FROM teachers`.
+pub const TEACHER_COLUMNS: &str = "id, research_id, school_track, role, display_name";
+/// Why a disabled account cannot sign in.
+pub const DISABLED: &str = "這個帳號已停用，請聯絡計畫團隊。";
 
 pub fn sha256_hex(data: impl AsRef<[u8]>) -> String {
     hex::encode(Sha256::digest(data.as_ref()))
@@ -193,23 +198,19 @@ struct SessionRow {
     renewal_due: bool,
 }
 
-/// The teacher a session token belongs to; 401 when it is unknown, revoked or expired. Using a
-/// session renews it ([`renew_session`]).
+/// The teacher a session token belongs to; 401 when it is unknown, revoked or expired, or the
+/// account is disabled. Using a session renews it ([`renew_session`]).
 pub async fn authenticate(db: &PgPool, token: &str) -> AppResult<AuthTeacher> {
     let token_hash = sha256_hex(token);
-    // Due: a day or more of its term used up, still short of the cap, and the account has an
-    // invite code left. CASE keeps the invite lookup to the requests that could renew.
+    // Due: a day or more of its term used up and still short of the cap. A disabled account
+    // never gets here (its sessions are revoked, and the WHERE refuses it anyway).
     let session: Option<SessionRow> = sqlx::query_as(
         "SELECT t.id, t.research_id, t.school_track, t.role, t.display_name,
-                CASE WHEN s.expires_at < now() + make_interval(days => $2) - make_interval(hours => $3)
-                          AND s.expires_at < s.created_at + make_interval(days => $4)
-                     THEN EXISTS (SELECT 1 FROM invite_codes i
-                                   WHERE i.research_id = t.research_id AND i.revoked_at IS NULL)
-                     ELSE false
-                END AS renewal_due
+                (s.expires_at < now() + make_interval(days => $2) - make_interval(hours => $3)
+                 AND s.expires_at < s.created_at + make_interval(days => $4)) AS renewal_due
            FROM sessions s JOIN teachers t ON t.id = s.teacher_id
           WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()
-            AND t.deleted_at IS NULL",
+            AND t.deleted_at IS NULL AND t.disabled_at IS NULL",
     )
     .bind(&token_hash)
     .bind(SESSION_DAYS as i32)
@@ -230,8 +231,7 @@ pub async fn authenticate(db: &PgPool, token: &str) -> AppResult<AuthTeacher> {
 
 /// Sliding expiry, so a teacher who keeps using the app (the installed one above all) stays
 /// signed in, up to [`SESSION_MAX_DAYS`] after the login. Never revives an expired or logged-out
-/// session. [`authenticate`] also stops asking once every invite code of the account is revoked:
-/// such a session then ends at the date it already has.
+/// session.
 async fn renew_session(db: &PgPool, token_hash: &str) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE sessions
@@ -291,6 +291,13 @@ pub struct LoginRequest {
 }
 
 #[derive(sqlx::FromRow)]
+struct AccountRow {
+    #[sqlx(flatten)]
+    teacher: Teacher,
+    disabled: bool,
+}
+
+#[derive(sqlx::FromRow)]
 struct InviteRow {
     id: i64,
     research_id: String,
@@ -325,6 +332,48 @@ pub struct LoginResponse {
     teacher: Me,
 }
 
+impl LoginResponse {
+    pub fn new(token: String, teacher: Teacher) -> Self {
+        Self {
+            token,
+            teacher: teacher.into(),
+        }
+    }
+}
+
+/// A new session for `teacher_id`, valid for [`SESSION_DAYS`]; returns the clear-text token
+/// (the database keeps its hash).
+pub async fn create_session<'e, E>(executor: E, teacher_id: i64) -> sqlx::Result<String>
+where
+    E: sqlx::PgExecutor<'e>,
+{
+    let token = new_token();
+    sqlx::query(
+        "INSERT INTO sessions (token_hash, teacher_id, expires_at)
+         VALUES ($1, $2, now() + make_interval(days => $3))",
+    )
+    .bind(sha256_hex(&token))
+    .bind(teacher_id)
+    .bind(SESSION_DAYS as i32)
+    .execute(executor)
+    .await?;
+    Ok(token)
+}
+
+/// Ends every session of an account (disabled, or its Google account unbound).
+pub async fn revoke_sessions<'e, E>(executor: E, teacher_id: i64) -> sqlx::Result<u64>
+where
+    E: sqlx::PgExecutor<'e>,
+{
+    Ok(sqlx::query(
+        "UPDATE sessions SET revoked_at = now() WHERE teacher_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(teacher_id)
+    .execute(executor)
+    .await?
+    .rows_affected())
+}
+
 pub async fn login(
     State(state): State<AppState>,
     ApiJson(req): ApiJson<LoginRequest>,
@@ -355,35 +404,28 @@ pub async fn login(
     .bind(&invite.role)
     .execute(&mut *tx)
     .await?;
-    let teacher: Teacher = sqlx::query_as(
-        "SELECT id, research_id, school_track, role, display_name FROM teachers
-          WHERE research_id = $1 AND deleted_at IS NULL",
+    let account: AccountRow = sqlx::query_as(
+        "SELECT id, research_id, school_track, role, display_name,
+                disabled_at IS NOT NULL AS disabled
+           FROM teachers WHERE research_id = $1 AND deleted_at IS NULL",
     )
     .bind(&invite.research_id)
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(invalid)?;
+    let (teacher, disabled) = (account.teacher, account.disabled);
+    if disabled {
+        return Err(AppError::Forbidden(DISABLED.into()));
+    }
     sqlx::query("UPDATE invite_codes SET used_at = now() WHERE id = $1 AND used_at IS NULL")
         .bind(invite.id)
         .execute(&mut *tx)
         .await?;
 
-    let token = new_token();
-    sqlx::query(
-        "INSERT INTO sessions (token_hash, teacher_id, expires_at)
-         VALUES ($1, $2, now() + make_interval(days => $3))",
-    )
-    .bind(sha256_hex(&token))
-    .bind(teacher.id)
-    .bind(SESSION_DAYS as i32)
-    .execute(&mut *tx)
-    .await?;
+    let token = create_session(&mut *tx, teacher.id).await?;
     tx.commit().await?;
 
-    Ok(Json(LoginResponse {
-        token,
-        teacher: teacher.into(),
-    }))
+    Ok(Json(LoginResponse::new(token, teacher)))
 }
 
 pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> AppResult<Json<Value>> {

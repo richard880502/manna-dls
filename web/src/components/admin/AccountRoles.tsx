@@ -6,6 +6,7 @@ import type { Account, Role } from "../../api/types";
 import { ROLE_LABELS, SCHOOL_TRACK_LABELS } from "../../lib/labels";
 import { ROLES, roleChangeNote } from "./roles";
 import { ErrorText, Loading, Notice } from "../common";
+import { AccountAccess, GoogleStatus } from "./AccountAccess";
 
 type RowResult = { id: number; tone: "success" | "error"; text: string };
 
@@ -45,7 +46,9 @@ export function AccountRoles() {
         <h2 id="accounts-heading">帳號與角色</h2>
         {accounts && <span className="soft-tag">{accounts.length} 個帳號</span>}
       </div>
-      <p className="field-hint">帳號在第一次用邀請碼登入後才會出現在這裡。你不能變更自己的角色。</p>
+      <p className="field-hint">
+        老師用 Google 完成註冊（或第一次用邀請碼登入）後，帳號就會出現在這裡。Email 只有主持人看得到。你不能變更自己的角色、解除自己的 Google 綁定或停用自己。
+      </p>
       <ErrorText message={error} />
       {!accounts && !error && <Loading />}
       {accounts && accounts.length > 0 && (
@@ -59,11 +62,13 @@ export function AccountRoles() {
                   <h3>
                     {account.research_id}
                     {account.is_self && <span className="soft-tag admin-self-tag">你</span>}
+                    {account.disabled && <span className="soft-tag admin-disabled-tag">已停用</span>}
                   </h3>
                   <p className="meta">
                     {SCHOOL_TRACK_LABELS[account.school_track] ?? account.school_track} ·{" "}
                     {date(account.created_at)} 加入
                   </p>
+                  <GoogleStatus account={account} />
                 </div>
                 <div className="side">
                   {account.is_self ? (
@@ -117,6 +122,13 @@ export function AccountRoles() {
                     </div>
                   </div>
                 )}
+                <AccountAccess
+                  account={account}
+                  onSaved={(saved) => {
+                    setResult(null);
+                    setAccounts((prev) => (prev ?? []).map((a) => (a.id === saved.id ? saved : a)));
+                  }}
+                />
                 {rowResult && (
                   <div className="row-more">
                     {rowResult.tone === "success" ? (
