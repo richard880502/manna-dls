@@ -1,8 +1,20 @@
 import type { Role, SchoolTrack } from "./auth";
 import type { MaterialCard, TemplateCard } from "./materials";
 
+/** `GET/PUT /api/admin/ai-daily-limit`: model calls per 教師 account per day (Taiwan time). */
+export interface AiDailyLimit {
+  /** 0 = no limit */
+  limit: number;
+  /** the limit while the PI has set none */
+  default: number;
+  /** teachers held back by the limit today */
+  reached_today: number;
+}
+
 export interface AdminSettings {
   route_choice_enabled: boolean;
+  /** 開放註冊（Google）；舊伺服器沒有這個欄位 */
+  registration_open?: boolean;
 }
 
 /** 後台管理 → 文字模型：一組正在使用（或預設）的設定 */
@@ -97,6 +109,12 @@ export interface Account {
   created_at: string;
   /** 目前登入的主持人自己（不能在這裡變更自己的角色） */
   is_self: boolean;
+  /** 已綁定的 Google 帳戶 Email（只有主持人看得到）；沒綁是 null。舊伺服器沒有以下欄位 */
+  email?: string | null;
+  /** 主持人指定、還沒有人用來登入的 Email */
+  assigned_email?: string | null;
+  google_linked?: boolean;
+  disabled?: boolean;
 }
 
 export interface PromptVersion {

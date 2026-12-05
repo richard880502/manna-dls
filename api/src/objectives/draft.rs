@@ -330,6 +330,7 @@ fn failed_message(status: &str) -> &'static str {
         "error" => MSG_ERROR,
         "quota" => crate::ai::pipeline::MSG_QUOTA,
         "busy" => crate::ai::pipeline::MSG_BUSY,
+        "daily_limit" => crate::ai::pipeline::MSG_DAILY_LIMIT,
         "disabled" => MSG_DISABLED,
         _ => MSG_NONE,
     }
@@ -718,6 +719,7 @@ async fn drafted(
             Some("timeout") => Some(MSG_TIMEOUT),
             Some("quota") => Some(crate::ai::pipeline::MSG_QUOTA),
             Some("busy") => Some(crate::ai::pipeline::MSG_BUSY),
+            Some("daily_limit") => Some(crate::ai::pipeline::MSG_DAILY_LIMIT),
             Some("error") | Some("disabled") => Some(MSG_ERROR),
             _ => Some(MSG_NONE),
         }

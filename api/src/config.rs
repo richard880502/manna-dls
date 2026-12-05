@@ -3,6 +3,8 @@
 use std::path::PathBuf;
 
 use crate::embedding::EmbeddingConfig;
+use crate::google_login::GoogleConfig;
+use crate::identity::IdentityKey;
 use crate::materials::ocr::OcrConfig;
 use crate::storage::StorageConfig;
 use crate::worksheet::images::ImageConfig;
@@ -63,6 +65,13 @@ pub enum ConfigError {
          AI_PROVIDER=openai_compatible (NCHC) / none."
     )]
     AnthropicRequiresDemoMode,
+    #[error(
+        "Google sign-in is configured (GOOGLE_CLIENT_ID) but IDENTITY_KEY is not set. The key \
+         encrypts the Emails of Google accounts; set it to 32 random bytes in base64 \
+         (openssl rand -base64 32) and keep a copy: without the same key the stored Emails \
+         cannot be read again."
+    )]
+    GoogleNeedsIdentityKey,
 }
 
 /// `PLATFORM_LIBRARY_BYTES` when unset: 5 GB.
@@ -108,6 +117,14 @@ pub struct Config {
     pub openai_base_url: String,
     pub demo_mode: bool,
     pub admin_bootstrap_code: Option<String>,
+    /// `ADMIN_BOOTSTRAP_EMAIL`: while there is no `PI-001`, the Google account with this Email
+    /// becomes `PI-001` on its first sign-in.
+    pub admin_bootstrap_email: Option<String>,
+    /// Google sign-in (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`); None
+    /// when they are not set. Never printed except the client id and redirect URI.
+    pub google: Option<GoogleConfig>,
+    /// `IDENTITY_KEY`: encrypts the Emails in `identity_map`. Required with Google sign-in.
+    pub identity_key: Option<IdentityKey>,
     pub rag_top_k: usize,
     /// Where material files are kept (`STORAGE_BACKEND`, docs/API.md Phase 2.2).
     pub storage: StorageConfig,
@@ -151,6 +168,8 @@ impl std::fmt::Debug for Config {
             .field("images", &self.images)
             .field("memory", &self.memory)
             .field("internal_port", &self.internal_port)
+            .field("google", &self.google)
+            .field("identity_key_set", &self.identity_key.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -299,6 +318,7 @@ impl Config {
         }
 
         let embedding = EmbeddingConfig::from_lookup(get);
+        let (google, identity_key) = google_from_lookup(get)?;
 
         Ok(Self {
             database_url,
@@ -355,6 +375,10 @@ impl Config {
             openai_base_url: crate::ai::openai::OPENAI_BASE_URL.to_string(),
             demo_mode,
             admin_bootstrap_code: get("ADMIN_BOOTSTRAP_CODE").map(|c| c.trim().to_string()),
+            admin_bootstrap_email: get("ADMIN_BOOTSTRAP_EMAIL")
+                .map(|e| crate::identity::normalize_email(&e)),
+            google,
+            identity_key,
             rag_top_k,
             // Never an error: a broken storage configuration only turns uploads off.
             storage: StorageConfig::from_lookup(get),
@@ -399,6 +423,9 @@ impl Config {
             openai_base_url: crate::ai::openai::OPENAI_BASE_URL.to_string(),
             demo_mode: false,
             admin_bootstrap_code: None,
+            admin_bootstrap_email: None,
+            google: None,
+            identity_key: None,
             rag_top_k: 8,
             storage: StorageConfig::none(),
             embedding: EmbeddingConfig::disabled(),
@@ -413,6 +440,46 @@ impl Config {
     pub fn ai_enabled(&self) -> bool {
         self.ai_provider != AiProviderKind::None
     }
+}
+
+/// Google sign-in and the identity key. All three `GOOGLE_*` or none; Google needs the key, the
+/// key alone is fine (the PI's account list still decrypts Emails with it).
+fn google_from_lookup(
+    get: impl Fn(&str) -> Option<String>,
+) -> Result<(Option<GoogleConfig>, Option<IdentityKey>), ConfigError> {
+    let identity_key = match get("IDENTITY_KEY") {
+        None => None,
+        Some(raw) => Some(IdentityKey::parse(&raw).ok_or(ConfigError::Invalid {
+            var: "IDENTITY_KEY",
+            value: "(hidden)".into(),
+            reason: "expected 32 bytes as base64 (openssl rand -base64 32) or 64 hex digits",
+        })?),
+    };
+    let id = get("GOOGLE_CLIENT_ID").map(|v| v.trim().to_string());
+    let secret = get("GOOGLE_CLIENT_SECRET").map(|v| v.trim().to_string());
+    let redirect = get("GOOGLE_REDIRECT_URI").map(|v| v.trim().to_string());
+    let google = match (id, secret, redirect) {
+        (None, None, None) => None,
+        (None, _, _) => return Err(ConfigError::Missing("GOOGLE_CLIENT_ID")),
+        (_, None, _) => return Err(ConfigError::Missing("GOOGLE_CLIENT_SECRET")),
+        (_, _, None) => return Err(ConfigError::Missing("GOOGLE_REDIRECT_URI")),
+        (Some(id), Some(secret), Some(redirect)) => {
+            let valid = reqwest::Url::parse(&redirect)
+                .is_ok_and(|u| matches!(u.scheme(), "https" | "http") && u.host().is_some());
+            if !valid {
+                return Err(ConfigError::Invalid {
+                    var: "GOOGLE_REDIRECT_URI",
+                    value: redirect,
+                    reason: "expected the full URL of /api/auth/google/callback",
+                });
+            }
+            if identity_key.is_none() {
+                return Err(ConfigError::GoogleNeedsIdentityKey);
+            }
+            Some(GoogleConfig::new(id, secret, redirect))
+        }
+    };
+    Ok((google, identity_key))
 }
 
 #[cfg(test)]
@@ -611,6 +678,79 @@ mod tests {
             "provider capability is checked at runtime"
         );
         assert!(!format!("{c:?}").contains("service-secret"));
+    }
+
+    #[test]
+    fn google_sign_in_needs_all_three_settings_and_the_identity_key() {
+        const KEY: (&str, &str) = (
+            "IDENTITY_KEY",
+            "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        );
+        let google = [
+            ("GOOGLE_CLIENT_ID", "client.apps.googleusercontent.com"),
+            ("GOOGLE_CLIENT_SECRET", "very-secret-value"),
+            (
+                "GOOGLE_REDIRECT_URI",
+                "https://manna.example/api/auth/google/callback",
+            ),
+        ];
+        let off = cfg(&[DB]).unwrap();
+        assert!(off.google.is_none() && off.identity_key.is_none());
+
+        let mut pairs = vec![DB, KEY];
+        pairs.extend(google);
+        let c = cfg(&pairs).unwrap();
+        assert_eq!(
+            c.google.as_ref().unwrap().client_id,
+            "client.apps.googleusercontent.com"
+        );
+        assert!(c.identity_key.is_some());
+        let printed = format!("{c:?}");
+        assert!(!printed.contains("very-secret-value"), "{printed}");
+        assert!(!printed.contains("AAECAwQF"), "{printed}");
+
+        // Google without the key: refused with a clear message.
+        let mut no_key = vec![DB];
+        no_key.extend(google);
+        assert_eq!(
+            cfg(&no_key).err(),
+            Some(ConfigError::GoogleNeedsIdentityKey)
+        );
+        assert!(ConfigError::GoogleNeedsIdentityKey
+            .to_string()
+            .contains("IDENTITY_KEY"));
+        // Half the Google settings: the missing one is named.
+        assert_eq!(
+            cfg(&[DB, KEY, google[0], google[2]]).err(),
+            Some(ConfigError::Missing("GOOGLE_CLIENT_SECRET"))
+        );
+        assert_eq!(
+            cfg(&[DB, KEY, google[0], google[1]]).err(),
+            Some(ConfigError::Missing("GOOGLE_REDIRECT_URI"))
+        );
+        assert!(matches!(
+            cfg(&[
+                DB,
+                KEY,
+                google[0],
+                google[1],
+                ("GOOGLE_REDIRECT_URI", "/api/auth/google/callback")
+            ]),
+            Err(ConfigError::Invalid {
+                var: "GOOGLE_REDIRECT_URI",
+                ..
+            })
+        ));
+        // A bad key is refused and never echoed.
+        let bad = cfg(&[DB, ("IDENTITY_KEY", "too-short-secret")])
+            .err()
+            .unwrap();
+        assert!(!bad.to_string().contains("too-short-secret"));
+        // The key alone is allowed (Google off).
+        assert!(cfg(&[DB, KEY]).unwrap().identity_key.is_some());
+        // The bootstrap Email is compared case-insensitively.
+        let c = cfg(&[DB, ("ADMIN_BOOTSTRAP_EMAIL", " PI@Example.com ")]).unwrap();
+        assert_eq!(c.admin_bootstrap_email.as_deref(), Some("pi@example.com"));
     }
 
     #[test]

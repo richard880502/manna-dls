@@ -49,3 +49,18 @@ it("denies access without loading research results for a regular teacher", async
   expect(calls.callsTo("GET", `${API}/teachers`)).toHaveLength(0);
   expect(calls.callsTo("GET", `${API}/overview`)).toHaveLength(0);
 });
+
+it("signs in with the site's Google sign-in and comes back to the dashboard", async () => {
+  mockApi({ "GET /api/auth/config": { google: true, registration_open: true } });
+  render(<Dashboard />);
+  const button = await screen.findByRole("link", { name: "使用 Google 帳戶繼續" });
+  expect(button).toHaveAttribute("href", "/api/auth/google/start?next=%2Fdashboard");
+  expect(screen.getByText("用邀請碼登入")).toBeInTheDocument();
+});
+
+it("keeps the invite code when the server has no Google sign-in", async () => {
+  mockApi({});
+  render(<Dashboard />);
+  expect(await screen.findByLabelText("主持人邀請碼")).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "使用 Google 帳戶繼續" })).not.toBeInTheDocument();
+});

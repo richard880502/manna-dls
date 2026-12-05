@@ -95,6 +95,19 @@ services:
       IMAGE_MAX_REGENERATIONS: ${IMAGE_MAX_REGENERATIONS:-10}
       DEMO_MODE: ${DEMO_MODE:-true}
       ADMIN_BOOTSTRAP_CODE: ${SERVICE_PASSWORD_ADMINCODE}
+      # Google sign-in (issue #267, docs/API.md「Google 登入」). Set all three in Coolify (never
+      # in this file), plus IDENTITY_KEY: with GOOGLE_CLIENT_ID set and no IDENTITY_KEY the app
+      # refuses to start. All empty = Google sign-in off (invite codes keep working).
+      # GOOGLE_REDIRECT_URI = https://manna.biobank.tw/api/auth/google/callback, the same as in
+      # the Google Cloud OAuth client.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
+      # Encrypts teachers' Emails (32 bytes: `openssl rand -base64 32`). Keep a copy somewhere
+      # safe: with another key the stored Emails can no longer be read (sign-in still works).
+      IDENTITY_KEY: ${IDENTITY_KEY:-}
+      # Empty database only: this Google account becomes PI-001 on its first sign-in.
+      ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}
       RUST_LOG: ${RUST_LOG:-info}
       # Material files (docs/API.md「Phase 2.2」, docs/BLUEPRINT.md §13.3) go to the standalone
       # Coolify RustFS resource "manna-rustfs" in the same project (internal network only).

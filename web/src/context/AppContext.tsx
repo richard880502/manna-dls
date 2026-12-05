@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ApiError, api, setUnauthorizedHandler, SESSION_EXPIRED_MESSAGE } from "../api/client";
-import type { AppConfig, Preferences, Teacher } from "../api/types";
+import type { AppConfig, LoginResponse, Preferences, Teacher } from "../api/types";
 import { isUnreachable, offlineConfig } from "../lib/offline";
 import { clearToken, loadCurrentClass, loadTeacher, loadToken, saveCurrentClass, saveTeacher, saveToken } from "../lib/storage";
 
@@ -36,6 +36,8 @@ interface AppContextValue {
   /** 設定稱呼 (saves it on the server) and updates the signed-in account everywhere it shows. */
   setDisplayName: (name: string | null) => Promise<void>;
   login: (code: string) => Promise<void>;
+  /** Keeps a session the server just created (Google sign-in or registration). */
+  signIn: (session: LoginResponse) => void;
   logout: () => Promise<void>;
   retryAuth: () => void;
 }
@@ -205,8 +207,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
   const currentPreferences = teacherId !== null && prefsFor === teacherId ? preferences : null;
 
-  const login = useCallback(async (code: string) => {
-    const res = await api.login(code);
+  const signIn = useCallback((res: LoginResponse) => {
     saveToken(res.token);
     saveTeacher(res.teacher);
     setTeacherFromDevice(false);
@@ -216,6 +217,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setToken(res.token);
     setAuthChecked(true);
   }, []);
+
+  const login = useCallback(async (code: string) => {
+    signIn(await api.login(code));
+  }, [signIn]);
 
   const setDisplayName = useCallback(async (name: string | null) => {
     const saved = await api.setDisplayName(name);
@@ -263,6 +268,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       patchConfig,
       setDisplayName,
       login,
+      signIn,
       logout,
       retryAuth,
     }),
@@ -282,6 +288,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       patchConfig,
       setDisplayName,
       login,
+      signIn,
       logout,
       retryAuth,
     ],

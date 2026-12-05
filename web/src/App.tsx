@@ -13,6 +13,7 @@ import { CreatePage } from "./pages/CreatePage";
 import { KnowledgePage } from "./pages/KnowledgePage";
 import { LessonPage } from "./pages/LessonPage";
 import { LibraryPage } from "./pages/LibraryPage";
+import { GoogleLoginPage } from "./pages/GoogleLoginPage";
 import { LoginPage } from "./pages/LoginPage";
 import { MaterialsPage } from "./pages/MaterialsPage";
 import { PreferencesPage } from "./pages/PreferencesPage";
@@ -20,6 +21,7 @@ import { PrepHomePage } from "./pages/PrepHomePage";
 import { DraftReviewOpenPage, DraftReviewPage } from "./pages/DraftReviewPage";
 import { PrepListPage } from "./pages/PrepListPage";
 import { PrepSessionPage } from "./pages/PrepSessionPage";
+import { PrivacyPage } from "./pages/PrivacyPage";
 import { RecordIndexPage } from "./pages/RecordIndexPage";
 import { ReferencePage } from "./pages/ReferencePage";
 import { RemotePage } from "./pages/RemotePage";
@@ -68,6 +70,9 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      {/* Google sends the browser back here (through the API) with a one-time ticket cookie. */}
+      <Route path="/login/google" element={<GoogleLoginPage />} />
+      <Route path="/privacy" element={<PrivacyPage />} />
       {/* Phone remote opened from the QR code: no teacher login, run-scoped token only. */}
       <Route path="/remote" element={<RemotePage />} />
       <Route

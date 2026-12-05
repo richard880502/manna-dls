@@ -38,6 +38,24 @@ export interface LoginResponse {
   teacher: Teacher;
 }
 
+/** `GET /api/auth/config` (no sign-in): what the login page offers. */
+export interface AuthConfig {
+  /** Google sign-in is configured on the server. */
+  google: boolean;
+  /** 開放註冊: a new Google account may create its own account. */
+  registration_open: boolean;
+}
+
+/** `POST /api/auth/google/finish`: signed in, or a new Google account that still has to register. */
+export type GoogleFinishResponse = LoginResponse | { needs_registration: true };
+
+/** `POST /api/auth/google/register`. */
+export interface GoogleRegisterRequest {
+  school_track: SchoolTrack;
+  /** 稱呼，選填（最多 20 字） */
+  display_name?: string;
+}
+
 export interface OkResponse {
   ok: true;
 }

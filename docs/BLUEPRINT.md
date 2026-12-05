@@ -48,7 +48,7 @@ nginx（manna.biobank.tw，Certbot 憑證）── manna 主機
 manna-dls 容器（Coolify 管理）
    ├─ /            React 靜態檔
    └─ /api/*       axum
-         ├─ 帳號／權限（邀請碼登入，研究編號）
+         ├─ 帳號／權限（Google 登入與開放註冊，研究編號；邀請碼登入在過渡期保留）
          ├─ CoRe、單元、課例、教案版本
          ├─ AI 中介：檢索 → 組提示詞 → 呼叫模型 → 自動檢核 → 紀錄
          └─ sqlx ──► PostgreSQL 17 + pgvector（同一 compose，資料存 volume）
@@ -93,9 +93,9 @@ AI 供應商 ◄──────────────┘（只經後端；�
 
 | 群組 | 資料表 | Phase 1 狀態 |
 |---|---|---|
-| 帳號 | `teachers`（research_id、school_track、consent_scope、role） | 建 |
-| 帳號 | `identity_map`（research_id ↔ 姓名、Email；欄位加密） | 建（僅主持人可讀） |
-| 帳號 | `invite_codes`、`sessions`（權杖雜湊） | 建 |
+| 帳號 | `teachers`（research_id、school_track、consent_scope、role、display_name、disabled_at） | 建（`disabled_at`：主持人停用帳號，migration `0085_google_login.sql`） |
+| 帳號 | `identity_map`（research_id ↔ Google 帳戶編號的 SHA-256、Email、主持人指定的 Email；Email 以 `IDENTITY_KEY` AES-256-GCM 加密；不存姓名與頭像） | 建（只有主持人的帳號列表會解密；研究資料庫的角色讀不到。issue #267） |
+| 帳號 | `invite_codes`、`sessions`（權杖雜湊）、`login_tickets`（Google 登入的一次性票，只存雜湊） | 建（`invite_codes` 在現有帳號都改用 Google 後移除，issue #267 PR 3） |
 | 主線 | `units`、`lessons`、`lesson_versions`、`lesson_steps` | 建 |
 | 班級 | `classes`（名稱、年級、學校類型、課程名稱、班級特性；只封存不刪除；不存學生資料）、`class_units`（班級取用單元：多對多、有順序、可軟移除、這班的備註）；`lesson_runs.class_id` | 建（Phase 1.4，migration `0006_classes.sql`） |
 | CoRe | `core_versions`、`core_focuses`、`core_responses`、`core_assist_logs`、`lesson_core_links` | 建 |
@@ -126,7 +126,8 @@ AI 供應商 ◄──────────────┘（只經後端；�
 
 | 方法 | 路徑 | 說明 |
 |---|---|---|
-| POST | `/api/auth/login` | 邀請碼登入，回傳權杖（只存 SHA-256 雜湊） |
+| POST | `/api/auth/login` | 邀請碼登入，回傳權杖（只存 SHA-256 雜湊）；過渡期保留，之後由 Google 登入取代 |
+| GET | `/api/auth/google/start`、`/callback`；POST `/finish`、`/register` | Google 登入與開放註冊（issue #267，完整合約見 API.md「Google 登入」） |
 | GET | `/api/me` | 目前教師（研究編號、學校類型） |
 | GET/POST | `/api/units` | 單元列表／建立 |
 | GET | `/api/units/:id/core` | 最新 CoRe 版本（重點＋回答） |
@@ -151,7 +152,7 @@ AI 供應商 ◄──────────────┘（只經後端；�
 
 沿用交接版的導覽與視覺，改寫成 React：
 
-1. 登入（邀請碼）
+1. 登入（使用 Google 帳戶繼續；第一次使用完成註冊：學校類型、稱呼）；隱私說明 `/privacy`
 2. 班級（首頁）：接下來那一班的下一節與「開始上課」、我的班級、上完還沒補寫；班級頁（下一節、這班的單元與進度、上課紀錄、班級特性）；備課庫（所有單元與使用它的班級）。導覽只有班級、備課庫、學習單三項（見 `DESIGN_OVERHAUL.md`）
 3. **CoRe**：重點 2–3 個 × Q1–Q8；每格「目前沒有想法」、內容來源；「需要協助」逐層展開
 4. **Study & Plan**：連結 CoRe 重點（旁列 CoRe 答案）、教案步驟（活動型態、ICAP）、RAG 建議卡（引用、採用／修訂／拒絕＋理由）、SIOP 提示、其他老師怎麼教
@@ -275,7 +276,7 @@ API 合約見 `docs/API.md`「Phase 2.2：教材與註記」；給規格 §12 �
 | 歷屆考題分析（規格 §9.6） | 未開始；沒有考題資料（見 §12） |
 | 教材庫、原檔儲存與註記（Phase 2.2） | **已完成**，見 §13.3 |
 | 教師端的課綱連結與詞彙分析畫面 | 待課例 SOP、學習單產生器接上；API 已有 |
-| Google 登入＋白名單（規格第一年正式版） | 延後；雛形沿用邀請碼 |
+| Google 登入（規格第一年正式版） | **進行中**（issue #267）：改成 Google 登入**＋開放註冊**，不用白名單——任何 Google 帳戶都能自己建立帳號（研究編號自動產生 `T-{年}-{流水號}`），主持人可關閉「開放註冊」、停用帳號、替現有帳號指定 Email。和規格原本寫的「白名單」不同，2026-12-05 決定。邀請碼在現有帳號都綁好 Google 後移除 |
 | staging 測試環境 | 待辦；Coolify 同專案另開環境，含獨立網站與資料庫 |
 | AI 模型 | 暫不啟用；等國網中心模型 API |
 | 資料庫異地備份 | 待主持人決定核准的儲存位置 |

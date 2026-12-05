@@ -7,6 +7,7 @@
 pub mod admin;
 pub mod anthropic;
 pub mod chat;
+pub mod daily_limit;
 pub(crate) mod execution;
 pub mod fake;
 pub mod guard;
@@ -189,6 +190,10 @@ pub enum ProviderError {
     InvalidOutput(String),
     #[error("AI is disabled")]
     Disabled,
+    /// Not sent: the teacher reached the day's limit of model calls ([`daily_limit`]). The
+    /// `daily_limit:` prefix of the recorded error keeps these rows out of the count.
+    #[error("daily_limit: the account reached today's limit of model calls")]
+    DailyLimit,
 }
 
 impl ProviderError {
@@ -328,6 +333,8 @@ pub enum ErrorKind {
     Quota,
     /// Rate limits stayed after the guard's retries.
     Busy,
+    /// The teacher reached the day's limit of model calls ([`daily_limit`]); nothing was sent.
+    DailyLimit,
 }
 
 impl ErrorKind {
@@ -335,6 +342,7 @@ impl ErrorKind {
         match error {
             ProviderError::QuotaExceeded { .. } => Self::Quota,
             ProviderError::RateLimited { .. } => Self::Busy,
+            ProviderError::DailyLimit => Self::DailyLimit,
             _ => Self::Other,
         }
     }
@@ -344,6 +352,7 @@ impl ErrorKind {
         match self {
             Self::Quota => "quota",
             Self::Busy => "busy",
+            Self::DailyLimit => "daily_limit",
             Self::Other => "error",
         }
     }
@@ -353,6 +362,7 @@ impl ErrorKind {
         match self {
             Self::Quota => pipeline::MSG_QUOTA,
             Self::Busy => pipeline::MSG_BUSY,
+            Self::DailyLimit => pipeline::MSG_DAILY_LIMIT,
             Self::Other => other,
         }
     }

@@ -148,6 +148,7 @@ fn failure_detail(e: &ProviderError) -> (&'static str, String) {
         ProviderError::Http { status, .. } => ("error", format!("http_error: HTTP {status}")),
         ProviderError::Network(_) => ("error", "http_error: network error".into()),
         ProviderError::Disabled => ("error", "disabled: AI is off".into()),
+        ProviderError::DailyLimit => ("error", "daily_limit: today's limit reached".into()),
     }
 }
 

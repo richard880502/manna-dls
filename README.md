@@ -36,6 +36,22 @@ cd web && pnpm install && pnpm dev
 
 用 `ADMIN_BOOTSTRAP_CODE` 的值登入就是主持人帳號，可在後台建立教師邀請碼、在「帳號與角色」變更已登入過的帳號的角色（例如改成知識庫管理員），並在「知識庫」的「課綱條目與詞彙」分頁匯入課綱條目與詞彙表（資料不在 repo，匯入檔的產生方式見 `docs/API.md`「Phase 2.0：知識庫與詞彙」）。
 
+## Google 登入（issue #267）
+
+老師用 Google 帳戶登入，第一次使用就自己註冊（研究編號自動產生，`T-{年}-{流水號}`）。完整合約見 `docs/API.md`「Google 登入」。邀請碼登入在過渡期保留，現有帳號都綁好 Google 後移除。
+
+| 變數 | 說明 |
+|---|---|
+| `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET` | Google Cloud → API 和服務 → 憑證 → 建立「OAuth 用戶端 ID」（網頁應用程式） |
+| `GOOGLE_REDIRECT_URI` | `https://manna.biobank.tw/api/auth/google/callback`，同時填進 OAuth 用戶端的「已授權的重新導向 URI」 |
+| `IDENTITY_KEY` | 加密老師的 Email：`openssl rand -base64 32`。**另外備份**，換了金鑰就讀不出存著的 Email |
+| `ADMIN_BOOTSTRAP_EMAIL` | 只對空資料庫有用：這個 Email 的 Google 帳戶第一次登入就成為 `PI-001` |
+
+- 三個 `GOOGLE_*` 都沒設時 Google 登入關閉；設了 `GOOGLE_*` 卻沒設 `IDENTITY_KEY`，後端拒絕啟動。都列在 `docker-compose.yml`，值只填在 Coolify。
+- OAuth 同意畫面：範圍只要 `openid` 和 `email`；隱私權政策連結填 `https://manna.biobank.tw/privacy`。
+- 已在運作的站：主持人在「帳號與角色」替每個現有帳號（包括自己的 `PI-001`）「指定 Google Email」，對方第一次用那個 Google 帳戶登入就綁到原本的帳號。
+- 本機開發：在 Google Cloud 另建一個重新導向 URI 為 `http://localhost:5173/api/auth/google/callback` 的用戶端（Vite 會把 `/api` 代理到後端），並設 `GOOGLE_REDIRECT_URI` 為同一個網址。
+
 ## AI 供應商
 
 | `AI_PROVIDER` | 用途 |
@@ -62,6 +78,8 @@ cd web && pnpm install && pnpm dev
 | `AI_RATE_LIMIT_RETRIES` | `2` | 單次呼叫遇 429 的重試次數（依 Retry-After） |
 | `AI_QUOTA_COOLDOWN_SECS` | `600` | 額度用完後多久內不再送出 |
 | `FAKE_LATENCY_MS` | `0` | 只給 `AI_PROVIDER=fake`：每次假呼叫等這麼久，本機壓力測試用 |
+
+**每日 AI 用量上限**：每個「教師」帳號每天（台灣時間）最多呼叫文字模型幾次，預設 200 次，主持人在「後台管理 → 模型與研究設定」改（0 = 不限制），不是環境變數。主持人與其他工作人員角色不受限制，配圖、文字辨識不算在內。細節見 `docs/API.md`「每日 AI 用量上限」。
 
 `docker-compose.yml` 只把列在 `environment:` 的變數傳進容器：上面除了 `FAKE_LATENCY_MS` 都已列出，在 Coolify 設定後重新部署才生效。compose 的 `stop_grace_period: 90s` 要比 `AI_SHUTDOWN_GRACE_SECS` 長，否則重新部署時 Docker 會在工作收尾前就停掉容器。
 
