@@ -5,6 +5,7 @@
 //! Contract: docs/API.md「Phase 2.0：知識庫與詞彙」and「帳號與角色」.
 
 mod accounts;
+pub mod ai_daily_limit;
 mod imports;
 mod prompts;
 mod settings;

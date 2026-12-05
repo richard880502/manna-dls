@@ -16,6 +16,9 @@ pub const AI_TEXT_MODEL: &str = "ai_text_model";
 /// 開放註冊: any Google account may create its own account (issue #267). Default ON (no stored
 /// row); when off, only accounts that exist or that the PI assigned an Email to can sign in.
 pub const REGISTRATION_OPEN: &str = "registration_open";
+/// 每日 AI 用量上限: model calls a `teacher` account may make per day (Taiwan time). 0 = no limit;
+/// no stored row = [`crate::ai::daily_limit::DEFAULT_CALLS`].
+pub const AI_DAILY_LIMIT: &str = "ai_daily_limit";
 
 /// A boolean switch; `default` applies while it is unset or not a boolean.
 async fn flag(db: &PgPool, key: &str, default: bool) -> sqlx::Result<bool> {
@@ -41,6 +44,15 @@ pub async fn community_resources_switch(db: &PgPool) -> sqlx::Result<bool> {
 /// Whether notes, links, pictures and 資源 posts are open: both community switches are on.
 pub async fn community_resources_enabled(db: &PgPool) -> sqlx::Result<bool> {
     Ok(community_enabled(db).await? && community_resources_switch(db).await?)
+}
+
+/// The day's limit of model calls per teacher account; 0 means no limit.
+pub async fn ai_daily_limit(db: &PgPool) -> sqlx::Result<i64> {
+    Ok(get(db, AI_DAILY_LIMIT)
+        .await?
+        .and_then(|v| v.as_i64())
+        .filter(|n| *n >= 0)
+        .unwrap_or(crate::ai::daily_limit::DEFAULT_CALLS))
 }
 
 /// Whether a new Google account may register (default true).

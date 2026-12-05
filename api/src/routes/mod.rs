@@ -658,6 +658,10 @@ pub fn api_router() -> Router<AppState> {
         )
         .route("/admin/ai-traffic", get(admin_ai_traffic::get))
         .route(
+            "/admin/ai-daily-limit",
+            get(admin::ai_daily_limit::get).put(admin::ai_daily_limit::put),
+        )
+        .route(
             "/admin/ai-model",
             get(crate::ai::admin::get)
                 .put(crate::ai::admin::put)

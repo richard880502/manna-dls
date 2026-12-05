@@ -79,6 +79,8 @@ cd web && pnpm install && pnpm dev
 | `AI_QUOTA_COOLDOWN_SECS` | `600` | 額度用完後多久內不再送出 |
 | `FAKE_LATENCY_MS` | `0` | 只給 `AI_PROVIDER=fake`：每次假呼叫等這麼久，本機壓力測試用 |
 
+**每日 AI 用量上限**：每個「教師」帳號每天（台灣時間）最多呼叫文字模型幾次，預設 200 次，主持人在「後台管理 → 模型與研究設定」改（0 = 不限制），不是環境變數。主持人與其他工作人員角色不受限制，配圖、文字辨識不算在內。細節見 `docs/API.md`「每日 AI 用量上限」。
+
 `docker-compose.yml` 只把列在 `environment:` 的變數傳進容器：上面除了 `FAKE_LATENCY_MS` 都已列出，在 Coolify 設定後重新部署才生效。compose 的 `stop_grace_period: 90s` 要比 `AI_SHUTDOWN_GRACE_SECS` 長，否則重新部署時 Docker 會在工作收尾前就停掉容器。
 
 ### 語意索引（混合檢索）

@@ -35,6 +35,9 @@ pub const MSG_ERROR: &str = "AI 暫時無法使用，這項協助先暫停；你
 pub const MSG_QUOTA: &str = "今天的 AI 用量已達上限，請通知計畫主持人。";
 /// Rate limits that stayed after the automatic waits.
 pub const MSG_BUSY: &str = "現在使用的人很多，請稍後再試一次。";
+/// A call not sent because the teacher reached the day's limit (`ai::daily_limit`).
+pub const MSG_DAILY_LIMIT: &str =
+    "你今天的 AI 使用次數已達上限，明天就會恢復。需要更多次數，請聯絡計畫團隊。";
 pub const MSG_DISABLED: &str = "這個環境沒有開啟 AI 協助，你可以繼續手動完成。";
 
 #[derive(Debug, Clone, Serialize, PartialEq)]

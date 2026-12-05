@@ -55,7 +55,8 @@ pub(crate) async fn attempt(
 /// Sends the call whose row `id` is already inserted and records what every call's trace
 /// needs: the exact text for research, the latency, and the token usage with the guard's
 /// transport retries (for a failed call too). The caller closes the row from the response
-/// ([`finish_output`], [`finish_failure`]).
+/// ([`finish_output`], [`finish_failure`]). A teacher over the day's limit gets
+/// [`ProviderError::DailyLimit`] instead, and nothing is sent ([`super::daily_limit`]).
 pub(crate) async fn call_recorded(
     db: &PgPool,
     ai: &ActiveAi,
@@ -63,6 +64,13 @@ pub(crate) async fn call_recorded(
     id: i64,
     req: &LlmRequest,
 ) -> sqlx::Result<Attempt> {
+    if ai.enabled() && super::daily_limit::reached(db, meta.teacher_id, id).await? {
+        return Ok(Attempt {
+            id,
+            latency_ms: 0,
+            response: Err(ProviderError::DailyLimit),
+        });
+    }
     crate::research::payload::text(db, meta, id, &req.system, &req.user).await?;
     if ai.kind == AiProviderKind::Fake && req.user.contains("FAKE_SLOW") {
         tokio::time::sleep(Duration::from_secs(3)).await;

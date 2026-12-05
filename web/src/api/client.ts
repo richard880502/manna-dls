@@ -29,6 +29,7 @@ import type {
   Account,
   MemoryState, MemoryCandidate, MemorySuggestion, MemorySettings, MemoryIndexStatus,
   AdminSettings,
+  AiDailyLimit,
   AiModelSettings,
   AiTraffic,
   AiModelRequest,
@@ -899,6 +900,9 @@ export const api = {
     getAiModel: () => get<AiModelSettings>("/admin/ai-model"),
     /** AI 請求：佇列現況、近一小時、近七天（只有彙總，沒有老師內容） */
     getAiTraffic: () => get<AiTraffic>("/admin/ai-traffic"),
+    /** 每日 AI 用量上限（教師帳號；0 = 不限制） */
+    getAiDailyLimit: () => get<AiDailyLimit>("/admin/ai-daily-limit"),
+    saveAiDailyLimit: (limit: number) => put<AiDailyLimit>("/admin/ai-daily-limit", { limit }),
     /** 先用新設定試呼叫一次，成功才儲存並立刻生效；失敗回 400，什麼都不存 */
     saveAiModel: (body: AiModelRequest) => put<AiModelSettings>("/admin/ai-model", body),
     /** 刪除後台設定，回到環境變數預設 */

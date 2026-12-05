@@ -3503,7 +3503,7 @@ callback 拿到 `sub` 後依序判斷：
 
 ## 風險
 
-- **AI 費用**：開放註冊後任何人都能用 AI 功能，目前只有「每人同時 2 個工作」的限制，沒有每日上限。上線前另開 issue 加新帳號的每日用量上限；萬一被濫用，主持人先關掉「開放註冊」，再停用帳號。
+- **AI 費用**：開放註冊後任何人都能用 AI 功能。除了「每人同時 2 個工作」，每個教師帳號每天的模型呼叫次數有上限（見「每日 AI 用量上限」，預設 200 次）；萬一被濫用，主持人先關掉「開放註冊」，再停用帳號。
 - **學校的 Google Workspace 帳號**：學校管理員可能擋掉第三方應用程式，這時請老師改用個人 Google 帳戶。
 
 ---
@@ -4167,6 +4167,23 @@ Phase 1 的確認／修改／停止使用與不可覆寫歷程，以及 Phase 2 
 - `GET /api/config` 的 `ai_provider`、`ai_model`、`ai_enabled` 反映目前生效的設定。
 - 逾時改成每次呼叫由快照決定，所以「執行中工作被視為中斷」的門檻（`n × AI_TIMEOUT_SECS + 60`）改用**自啟動以來用過的最長逾時**計算，避免主持人縮短逾時後把還在跑的工作誤判為中斷。
 - 記憶索引（Graphiti）：每個索引工作在被領取時固定設定，模型轉發（sidecar 另開的 HTTP 請求）依工作的權杖查出該工作固定的來源、模型、推理強度與逾時，工作進行中切換不影響它。
+
+## 每日 AI 用量上限（後台管理 → 模型與研究設定）
+
+開放註冊（見「Google 登入」）之後任何人都能使用 AI 功能，原本只有「每人同時 2 個工作」的限制，所以加上每個帳號每天的上限。程式在 `api/src/ai/daily_limit.rs`；沒有新的資料表或 migration（設定存在 `app_settings.ai_daily_limit`，計數讀 `ai_interactions`）。
+
+- **算什麼**：這個帳號今天（台灣時間 00:00 起）的 `ai_interactions` 筆數，也就是文字模型的呼叫次數（一份學習單大約 4–8 次，備課對話一輪 1–3 次；輸出沒通過檢查而重新產生的第二次也算）。配圖（`worksheet_image`）、文字辨識（`material_ocr`）、記憶索引（`teacher_memory_extract`、`memory_graph_extract`、`memory_graph_embedding`）有自己的限制，不算在內。
+- **限制誰**：只有角色是 `teacher` 的帳號（用 Google 註冊的新帳號一律是 `teacher`）。主持人與其他工作人員角色（`kb_manager`、`ra`、`rater`、`engineer`）是主持人給的，不受限制。
+- **在哪裡擋**：每一次呼叫送出前（`ai::execution::call_recorded`，以及備課對話的每一次呼叫），所以不論有沒有開工作佇列，所有 AI 功能都一樣。已達上限時**不送出**：這一筆 `ai_interactions` 照樣記下（研究上看得到「被擋下」），`status = error`、`error_detail` 以 `daily_limit:` 開頭，而且**不算進次數**。
+- **老師看到的**：`你今天的 AI 使用次數已達上限，明天就會恢復。需要更多次數，請聯絡計畫團隊。`（`pipeline::MSG_DAILY_LIMIT`；`ErrorKind::DailyLimit`，狀態字串 `daily_limit`）。同步的協助（例如 `/api/core/assist`）回 `AiResult` 的 `status: "error"` 與這段 `message`；備課對話的輪次 `failed`、`error` 是這段文字；學習單的各步驟照原本「步驟失敗」的方式顯示這段訊息。正在跑的工作若在中途達到上限，之後的呼叫一樣被擋下。
+- **隔天自動恢復**，不需要任何操作。
+
+| 方法／路徑 | 說明 |
+|---|---|
+| `GET /api/admin/ai-daily-limit` | PI。`{ limit, default, reached_today }`：`limit` 是每個教師帳號每天最多幾次（0 = 不限制），`default` 是主持人沒設定時的值（200），`reached_today` 是今天被擋下過的老師人數 |
+| `PUT /api/admin/ai-daily-limit` | PI。`{ limit }`，0 到 100000 的整數（0 = 不限制），其他 → 400。下一次呼叫就生效。寫 `usage_logs`（`setting_changed`，`{key: "ai_daily_limit", from, to}`）：這會改變研究中的老師能做的事。回傳與 GET 相同 |
+
+前端：後台「模型與研究設定」的「每日 AI 用量上限」卡（`web/src/components/admin/AiDailyLimit.tsx`）：目前的上限、今天有幾位老師達到上限、改上限（0 = 不限制）。伺服器沒有這個端點時不顯示。測試：`api/tests/ai_daily_limit.rs`、`web/src/__tests__/admin.test.tsx`。
 
 # 首頁
 

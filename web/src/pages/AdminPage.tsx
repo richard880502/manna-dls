@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router";
 import { api } from "../api/client";
 import { AccountRoles } from "../components/admin/AccountRoles";
 import { AdminOverview } from "../components/admin/AdminOverview";
+import { AiDailyLimit } from "../components/admin/AiDailyLimit";
 import { AiModelSettings } from "../components/admin/AiModelSettings";
 import { CommunitySettings, PlatformSettings } from "../components/admin/AdminSwitchCard";
 import { CommunityPosts } from "../components/admin/CommunityPosts";
@@ -78,6 +79,7 @@ export function AdminPage() {
         {tab === "settings" && (
           <>
             <AiModelSettings onChanged={() => setModelRevision((value) => value + 1)} />
+            <AiDailyLimit />
             <MemorySettings refreshVersion={modelRevision} />
             <CommunitySettings />
             {communityEnabled && <CommunityPosts />}

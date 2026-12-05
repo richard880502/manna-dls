@@ -380,6 +380,53 @@ describe("Google 登入的帳號管理 (pi)", () => {
   });
 });
 
+describe("每日 AI 用量上限 (pi)", () => {
+  it("shows the limit and who reached it today, and saves a new one", async () => {
+    signIn();
+    const api = mockApi({
+      ...baseRoutes(),
+      "GET /api/me": pi,
+      "GET /api/admin/settings": { route_choice_enabled: true },
+      "GET /api/admin/ai-daily-limit": { limit: 200, default: 200, reached_today: 2 },
+      "PUT /api/admin/ai-daily-limit": (call: MockCall) => ({
+        limit: (call.body as { limit: number }).limit, default: 200, reached_today: 2,
+      }),
+    });
+    const user = userEvent.setup();
+    renderApp("/admin?tab=settings");
+    const card = within(await screen.findByRole("region", { name: "每日 AI 用量上限" }));
+    const input = await card.findByLabelText("每個教師帳號每天最多幾次");
+    expect(input).toHaveValue(200);
+    expect(card.getByText("每天 200 次")).toBeInTheDocument();
+    expect(card.getByText("今天有 2 位老師達到上限。")).toBeInTheDocument();
+    expect(card.getByRole("button", { name: "儲存" })).toBeDisabled();
+
+    await user.clear(input);
+    await user.type(input, "-1");
+    expect(card.getByRole("alert")).toHaveTextContent("請輸入 0 到 100000 之間的整數。");
+    expect(card.getByRole("button", { name: "儲存" })).toBeDisabled();
+
+    await user.clear(input);
+    await user.type(input, "50");
+    await user.click(card.getByRole("button", { name: "儲存" }));
+    expect(await card.findByText(/已設定：每個教師帳號每天最多 50 次 AI 呼叫/)).toBeInTheDocument();
+    expect(api.lastBody("PUT", "/api/admin/ai-daily-limit")).toEqual({ limit: 50 });
+    expect(card.getByText("每天 50 次")).toBeInTheDocument();
+  });
+
+  it("stays hidden on a server without the setting", async () => {
+    signIn();
+    mockApi({
+      ...baseRoutes(),
+      "GET /api/me": pi,
+      "GET /api/admin/settings": { route_choice_enabled: true },
+    });
+    renderApp("/admin?tab=settings");
+    expect(await screen.findByRole("region", { name: "平台設定" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "每日 AI 用量上限" })).not.toBeInTheDocument();
+  });
+});
+
 describe("api client", () => {
   it("logScaffold never throws, even when fetch rejects", async () => {
     const fetchMock = vi.fn(() => Promise.reject(new Error("offline")));

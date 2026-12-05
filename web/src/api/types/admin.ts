@@ -1,6 +1,16 @@
 import type { Role, SchoolTrack } from "./auth";
 import type { MaterialCard, TemplateCard } from "./materials";
 
+/** `GET/PUT /api/admin/ai-daily-limit`: model calls per 教師 account per day (Taiwan time). */
+export interface AiDailyLimit {
+  /** 0 = no limit */
+  limit: number;
+  /** the limit while the PI has set none */
+  default: number;
+  /** teachers held back by the limit today */
+  reached_today: number;
+}
+
 export interface AdminSettings {
   route_choice_enabled: boolean;
   /** 開放註冊（Google）；舊伺服器沒有這個欄位 */
