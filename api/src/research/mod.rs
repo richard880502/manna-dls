@@ -105,9 +105,7 @@ impl FromRequestParts<AppState> for Access {
         .bind(REAUTH_HOURS)
         .fetch_optional(&state.db)
         .await?
-        .ok_or_else(|| {
-            AppError::Unauthorized("研究資料需要近期的登入。請重新輸入主持人邀請碼。".into())
-        })?;
+        .ok_or_else(|| AppError::Unauthorized("研究資料需要近期的登入。請重新登入。".into()))?;
         let reader = state
             .research_db
             .clone()

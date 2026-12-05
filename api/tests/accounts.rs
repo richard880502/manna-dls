@@ -50,8 +50,8 @@ async fn lists_accounts_without_personal_data() {
         .execute(&app.db)
         .await
         .unwrap();
-    // An identity on file must never reach this list.
-    sqlx::query("INSERT INTO identity_map (research_id, name_enc) VALUES ('T-ROLE-1', 'secret')")
+    // Bytes that IDENTITY_KEY did not seal never reach this list (and there is no key here).
+    sqlx::query("INSERT INTO identity_map (research_id, email_enc) VALUES ('T-ROLE-1', 'secret')")
         .execute(&app.db)
         .await
         .unwrap();
@@ -88,7 +88,11 @@ async fn lists_accounts_without_personal_data() {
         assert_eq!(
             keys,
             [
+                "assigned_email",
                 "created_at",
+                "disabled",
+                "email",
+                "google_linked",
                 "id",
                 "is_self",
                 "research_id",
@@ -107,6 +111,11 @@ async fn lists_accounts_without_personal_data() {
     assert_eq!(rows[2]["id"], kb_id);
     assert_eq!(rows[2]["role"], "kb_manager");
     assert!(rows[2]["created_at"].is_string());
+    for row in rows {
+        assert_eq!(row["email"], serde_json::Value::Null);
+        assert_eq!(row["google_linked"], false);
+        assert_eq!(row["disabled"], false);
+    }
 }
 
 #[tokio::test]

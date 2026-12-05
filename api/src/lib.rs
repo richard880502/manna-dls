@@ -17,7 +17,9 @@ pub mod db;
 pub mod embedding;
 pub mod error;
 pub mod global_search;
+pub mod google_login;
 pub mod home;
+pub mod identity;
 pub(crate) mod jobs;
 pub mod kb_embeddings;
 pub(crate) mod kb_import;
@@ -194,7 +196,24 @@ pub fn build_app(state: AppState) -> Router {
         .route("/dashboard.html", get(|| async { StatusCode::NOT_FOUND }))
         .fallback_service(files)
         .layer(axum::middleware::from_fn(revalidate_app_files))
-        .layer(TraceLayer::new_for_http())
+        .layer(TraceLayer::new_for_http().make_span_with(request_span))
+}
+
+/// tower-http's default request span, except that Google sign-in URLs are logged without their
+/// query: the callback's carries Google's one-time code.
+fn request_span(request: &Request) -> tracing::Span {
+    let uri = request.uri();
+    let shown = if uri.path().starts_with("/api/auth/google/") {
+        uri.path().to_string()
+    } else {
+        uri.to_string()
+    };
+    tracing::debug_span!(
+        "request",
+        method = %request.method(),
+        uri = %shown,
+        version = ?request.version(),
+    )
 }
 
 /// The files with a fixed name that update the installed app (docs/API.md「安裝成 app 與離線」).

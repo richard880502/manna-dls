@@ -92,6 +92,9 @@ import type {
   StepwiseLesson,
   LessonRun,
   LoginResponse,
+  AuthConfig,
+  GoogleFinishResponse,
+  GoogleRegisterRequest,
   MaterialAnnotation,
   MaterialDeleted,
   MaterialDetail,
@@ -421,6 +424,13 @@ export const api = {
   config: () => get<AppConfig>("/config"),
   login: (code: string) =>
     request<LoginResponse>("POST", "/auth/login", { json: { code }, skipAuthHandler: true }),
+  /** Whether Google sign-in and registration are open (no sign-in needed). */
+  authConfig: () => request<AuthConfig>("GET", "/auth/config", { token: null, skipAuthHandler: true }),
+  /** After Google's redirect: the ticket is an HttpOnly cookie the browser sends by itself. */
+  googleFinish: () =>
+    request<GoogleFinishResponse>("POST", "/auth/google/finish", { json: {}, token: null, skipAuthHandler: true }),
+  googleRegister: (body: GoogleRegisterRequest) =>
+    request<LoginResponse>("POST", "/auth/google/register", { json: body, token: null, skipAuthHandler: true }),
   logout: () => request<OkResponse>("POST", "/auth/logout", { json: {}, skipAuthHandler: true }),
 
   // 教師
@@ -883,7 +893,8 @@ export const api = {
   // 主持人
   admin: {
     getSettings: () => get<AdminSettings>("/admin/settings"),
-    updateSettings: (body: AdminSettings) => put<AdminSettings>("/admin/settings", body),
+    /** Only the switches in `body` change; the answer has all of them. */
+    updateSettings: (body: Partial<AdminSettings>) => put<AdminSettings>("/admin/settings", body),
     /** 文字模型：目前設定、來源、可選項目 */
     getAiModel: () => get<AiModelSettings>("/admin/ai-model"),
     /** AI 請求：佇列現況、近一小時、近七天（只有彙總，沒有老師內容） */
@@ -898,6 +909,14 @@ export const api = {
     /** 變更角色；對方下一次操作時生效。自己的角色、最後一位主持人 → 409 */
     updateAccountRole: (id: number, role: Role) =>
       request<Account>("PATCH", `/admin/accounts/${id}`, { json: { role } }),
+    /** 指定 Google Email：這個 Email 的 Google 帳戶第一次登入就綁到這個帳號 */
+    assignGoogleEmail: (id: number, email: string) =>
+      put<Account>(`/admin/accounts/${id}/google-email`, { email }),
+    /** 解除 Google 綁定（也撤銷對方所有登入）；不能對自己 */
+    unbindGoogle: (id: number) => del<Account>(`/admin/accounts/${id}/google`),
+    /** 停用（立刻登出、不能再登入，內容保留）或恢復；不能停用自己 */
+    setAccountDisabled: (id: number, disabled: boolean) =>
+      put<Account>(`/admin/accounts/${id}/disabled`, { disabled }),
     listPrompts: () => get<PromptList>("/admin/prompts"),
     /** 一個 key 的所有版本，新的在前 */
     promptVersions: (key: string) => get<PromptVersion[]>(`/admin/prompts/${encodeURIComponent(key)}/versions`),

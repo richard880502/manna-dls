@@ -162,6 +162,8 @@ async fn the_reader_serves_real_history_and_writes_audit_and_checksum_rows() {
     for statement in [
         "SELECT * FROM public.teachers",
         "SELECT * FROM public.sessions",
+        "SELECT * FROM public.identity_map",
+        "SELECT * FROM public.login_tickets",
         "SELECT * FROM public.research_access_logs",
         "INSERT INTO research.teachers (id) VALUES (1)",
     ] {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { GoogleButton } from "../components/GoogleButton";
 import { loadToken, saveToken } from "../lib/storage";
 import {
   research, RequestError, type Entry, type Format, type Overview, type Teacher, type Worksheet,
@@ -61,7 +62,8 @@ function LoadState({ error, retry }: { error: unknown; retry: () => void }) {
   );
 }
 
-function Login({ onLogin }: { onLogin: (token: string) => void }) {
+/** The invite-code form, kept until every account has moved to Google (issue #267). */
+function InviteLogin({ onLogin }: { onLogin: (token: string) => void }) {
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -82,15 +84,46 @@ function Login({ onLogin }: { onLogin: (token: string) => void }) {
     }
   }
   return (
-    <form className="research-panel research-login" onSubmit={(event) => void submit(event)}>
-      <h1>研究儀表板</h1>
-      <p>請用原站的主持人邀請碼登入。</p>
+    <form className="research-invite" onSubmit={(event) => void submit(event)}>
       <label htmlFor="research-code">主持人邀請碼</label>
       <input id="research-code" type="password" autoComplete="off" value={code} disabled={busy}
         onChange={(event) => setCode(event.target.value)} />
       <button className="research-primary" disabled={busy || !code.trim()}>{busy ? "登入中…" : "登入"}</button>
       {error && <p className="research-error" role="alert">{error}</p>}
     </form>
+  );
+}
+
+/** Signs in with the same Google sign-in as the site (back to /dashboard), or an invite code. */
+function Login({ onLogin }: { onLogin: (token: string) => void }) {
+  /** undefined while asking. */
+  const [google, setGoogle] = useState<boolean | undefined>(undefined);
+  useEffect(() => {
+    let current = true;
+    void research.authConfig().then((value) => { if (current) setGoogle(value?.google === true); });
+    return () => { current = false; };
+  }, []);
+  return (
+    <section className="research-panel research-login" aria-labelledby="research-login-title">
+      <h1 id="research-login-title">研究儀表板</h1>
+      {google === undefined && <p role="status" className="research-muted">載入中…</p>}
+      {google === true && (
+        <>
+          <p>請用主持人的帳號登入。研究資料只開放給 12 小時內登入的主持人。</p>
+          <GoogleButton next="/dashboard" />
+          <details className="research-invite-more">
+            <summary>用邀請碼登入</summary>
+            <InviteLogin onLogin={onLogin} />
+          </details>
+        </>
+      )}
+      {google === false && (
+        <>
+          <p>請用原站的主持人邀請碼登入。</p>
+          <InviteLogin onLogin={onLogin} />
+        </>
+      )}
+    </section>
   );
 }
 

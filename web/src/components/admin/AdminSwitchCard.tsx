@@ -76,6 +76,49 @@ const saveRoutes = async (value: boolean) => (await api.admin.updateSettings({ r
 const loadCommunity = async () => (await api.communitySettings()).enabled;
 const saveCommunity = async (value: boolean) => (await api.saveCommunitySettings({ enabled: value })).enabled;
 
+/**
+ * 開放註冊 (issue #267): any Google account may create its own account. Shown only when the server
+ * reports the setting (an older server has none).
+ */
+function RegistrationSwitch() {
+  const [open, setOpen] = useState<boolean | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
+
+  useEffect(() => {
+    let current = true;
+    api.admin.getSettings().then((value) => {
+      if (current && value.registration_open !== undefined) setOpen(value.registration_open);
+    }).catch(() => undefined);
+    return () => { current = false; };
+  }, []);
+
+  async function toggle(next: boolean) {
+    const result = await run(() => api.admin.updateSettings({ registration_open: next }), { onStart: () => setMessage(null) });
+    if (!result.ok) return;
+    const value = result.value.registration_open === true;
+    setOpen(value);
+    setMessage(value
+      ? "已開放註冊：任何 Google 帳戶第一次登入時都可以自己建立帳號。"
+      : "已關閉註冊：只有已經有帳號、或你在「帳號」指定了 Email 的老師能登入。");
+  }
+
+  if (open === null) return null;
+  return (
+    <div className="admin-subswitch">
+      <label className="check-row">
+        <input type="checkbox" checked={open} disabled={busy} onChange={(e) => void toggle(e.target.checked)} />
+        開放註冊（用 Google 帳戶自己建立帳號）
+      </label>
+      <p className="field-hint">
+        平常是開啟的：老師第一次用 Google 登入就能自己註冊，研究編號自動產生。關閉後只有已經有帳號、或你在「帳號」指定了 Email 的老師能登入，已註冊的帳號不受影響。開放註冊後任何人都能使用 AI 功能；被濫用時先關掉這裡，再到「帳號」停用帳號。
+      </p>
+      {message && <Notice tone="success">{message}</Notice>}
+      <ErrorText message={error} />
+    </div>
+  );
+}
+
 export function PlatformSettings() {
   return (
     <AdminSwitchCard
@@ -91,7 +134,9 @@ export function PlatformSettings() {
       offLine="已關閉：所有單元改用固定的「目標優先」順序，偏好仍會調整預設展開的輔助。"
       description="關閉後，所有單元使用固定的「目標優先」順序，適合需要一致介入的研究；已建立單元的資料不受影響。"
       showLoading
-    />
+    >
+      <RegistrationSwitch />
+    </AdminSwitchCard>
   );
 }
 

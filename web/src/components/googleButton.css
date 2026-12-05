@@ -1,0 +1,43 @@
+/* Google's sign-in button, light theme: white fill, #747775 outline, #1f1f1f text, a 20px G and
+   12px of padding (developers.google.com/identity/branding-guidelines). Fixed colours on
+   purpose: the brand rules do not follow the site's palette. */
+.google-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #747775;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #1f1f1f;
+  font-family: Roboto, "Noto Sans TC Variable", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 20px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.google-button:hover {
+  background: #f8f8f8;
+  box-shadow: 0 1px 2px rgb(60 64 67 / 30%), 0 1px 3px 1px rgb(60 64 67 / 15%);
+}
+
+.google-button:active {
+  background: #eeeeee;
+}
+
+.google-button:focus-visible {
+  outline: 3px solid #5b3a9b;
+  outline-offset: 2px;
+}
+
+.google-button-logo {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}

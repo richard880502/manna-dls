@@ -13,6 +13,9 @@ pub const COMMUNITY_RESOURCES_ENABLED: &str = "community_resources_enabled";
 /// The PI's override of the text model: `{provider, model, effort, timeout_secs}`. Absent: the
 /// environment's `AI_*` values apply.
 pub const AI_TEXT_MODEL: &str = "ai_text_model";
+/// 開放註冊: any Google account may create its own account (issue #267). Default ON (no stored
+/// row); when off, only accounts that exist or that the PI assigned an Email to can sign in.
+pub const REGISTRATION_OPEN: &str = "registration_open";
 
 /// A boolean switch; `default` applies while it is unset or not a boolean.
 async fn flag(db: &PgPool, key: &str, default: bool) -> sqlx::Result<bool> {
@@ -38,6 +41,11 @@ pub async fn community_resources_switch(db: &PgPool) -> sqlx::Result<bool> {
 /// Whether notes, links, pictures and 資源 posts are open: both community switches are on.
 pub async fn community_resources_enabled(db: &PgPool) -> sqlx::Result<bool> {
     Ok(community_enabled(db).await? && community_resources_switch(db).await?)
+}
+
+/// Whether a new Google account may register (default true).
+pub async fn registration_open(db: &PgPool) -> sqlx::Result<bool> {
+    flag(db, REGISTRATION_OPEN, true).await
 }
 
 /// D1: whether teachers may choose among the four prep routes (default true).

@@ -47,6 +47,7 @@ use serde_json::json;
 
 use crate::auth;
 use crate::error::{AppError, AppResult};
+use crate::google_login;
 use crate::AppState;
 
 /// Largest body of a knowledge, vocabulary or teacher-case import.
@@ -60,6 +61,11 @@ pub fn api_router() -> Router<AppState> {
         .route("/config", get(public_config))
         .route("/auth/login", post(auth::login))
         .route("/auth/logout", post(auth::logout))
+        .route("/auth/config", get(google_login::config))
+        .route("/auth/google/start", get(google_login::start))
+        .route("/auth/google/callback", get(google_login::callback))
+        .route("/auth/google/finish", post(google_login::finish))
+        .route("/auth/google/register", post(google_login::register))
         // teacher
         .route("/home-stats", get(home_stats::get))
         .route(
@@ -640,6 +646,12 @@ pub fn api_router() -> Router<AppState> {
         .route("/admin/invites", post(admin::create_invite))
         .route("/admin/accounts", get(admin::list_accounts))
         .route("/admin/accounts/{id}", patch(admin::update_account_role))
+        .route(
+            "/admin/accounts/{id}/google-email",
+            put(admin::assign_google_email),
+        )
+        .route("/admin/accounts/{id}/google", delete(admin::unbind_google))
+        .route("/admin/accounts/{id}/disabled", put(admin::set_disabled))
         .route(
             "/admin/settings",
             get(admin::get_settings).put(admin::put_settings),

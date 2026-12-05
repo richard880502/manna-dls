@@ -14,6 +14,8 @@ name = "manna-api"
 path = "src/main.rs"
 
 [dependencies]
+# Email in identity_map, encrypted with IDENTITY_KEY (identity.rs).
+aes-gcm = "0.10"
 # Counting many words in one pass (a draft's text layer in what OCR read, prep::draft_ocr).
 aho-corasick = "1"
 anyhow = "1"

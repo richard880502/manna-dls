@@ -559,7 +559,10 @@ async fn prep_route_changes_are_logged_and_locked_when_disabled() {
     assert_eq!(s, StatusCode::UNAUTHORIZED);
     let (s, v) = app.get("/api/admin/settings", Some(&pi)).await;
     assert_eq!(s, StatusCode::OK);
-    assert_eq!(v, json!({ "route_choice_enabled": true }));
+    assert_eq!(
+        v,
+        json!({ "route_choice_enabled": true, "registration_open": true })
+    );
     let (s, v) = app
         .put(
             "/api/admin/settings",
@@ -568,7 +571,10 @@ async fn prep_route_changes_are_logged_and_locked_when_disabled() {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    assert_eq!(v, json!({ "route_choice_enabled": false }));
+    assert_eq!(
+        v,
+        json!({ "route_choice_enabled": false, "registration_open": true })
+    );
     let (_, cfg) = app.get("/api/config", None).await;
     assert_eq!(cfg["route_choice_enabled"], false);
     let (s, _) = app

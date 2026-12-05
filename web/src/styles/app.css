@@ -546,9 +546,32 @@
   font-weight: var(--weight-strong);
 }
 
-.admin-self-tag {
+.admin-self-tag,
+.admin-disabled-tag {
   margin-left: var(--space-xs);
   vertical-align: middle;
+}
+
+.admin-disabled-tag {
+  background: var(--color-warn-wash);
+  color: var(--color-warn-ink);
+}
+
+.account-google {
+  overflow-wrap: anywhere;
+}
+
+.account-access .button-row {
+  margin-top: 0;
+}
+
+.account-assign,
+.account-access .confirm-well {
+  margin-top: var(--space-sm);
+}
+
+.account-assign input {
+  max-width: 24rem;
 }
 
 .admin-role-select {

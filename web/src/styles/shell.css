@@ -890,6 +890,66 @@
   margin-top: var(--space-lg);
 }
 
+.login-google {
+  margin-top: var(--space-lg);
+}
+
+.login-privacy {
+  margin-top: var(--space-sm);
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+
+.login-invite {
+  margin-top: var(--space-xl);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--color-rule);
+}
+
+.login-invite summary {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.register-tracks {
+  margin: var(--space-lg) 0 var(--space-md);
+  padding: 0;
+  border: 0;
+}
+
+.register-tracks .check-row {
+  display: flex;
+  margin-top: var(--space-xs);
+}
+
+.register-privacy {
+  margin-top: var(--space-lg);
+  line-height: var(--leading-body);
+}
+
+.register-privacy a {
+  margin-left: var(--space-2xs);
+}
+
+.privacy-page {
+  width: min(40rem, 100%);
+}
+
+.privacy-page h2 {
+  margin-top: var(--space-xl);
+  font-size: var(--text-lg);
+}
+
+.privacy-page ul {
+  padding-left: 1.25em;
+  line-height: var(--leading-body);
+}
+
+.privacy-page li + li {
+  margin-top: var(--space-xs);
+}
+
 /* ================= under 900px: a top bar with ☰, the sidebar as a drawer ================= */
 @media (max-width: 56.1875rem) {
   .shell {

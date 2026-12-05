@@ -9,7 +9,10 @@ mod imports;
 mod prompts;
 mod settings;
 
-pub use accounts::{create_invite, list_accounts, update_account_role};
+pub use accounts::{
+    assign_google_email, create_invite, list_accounts, set_disabled, unbind_google,
+    update_account_role,
+};
 pub use imports::{
     import_knowledge, import_teacher_cases, import_vocabulary, knowledge_summary,
     retire_demo_knowledge,
