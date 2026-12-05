@@ -386,14 +386,18 @@ describe("每日 AI 用量上限 (pi)", () => {
 
   it("stays hidden on a server without the setting", async () => {
     signIn();
-    mockApi({
+    const api = mockApi({
       ...baseRoutes(),
       "GET /api/me": pi,
       "GET /api/admin/settings": { route_choice_enabled: true },
     });
     renderApp("/admin?tab=settings");
     expect(await screen.findByRole("region", { name: "平台設定" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "每日 AI 用量上限" })).not.toBeInTheDocument();
+    // The card shows while it asks; it goes once the server answers 404.
+    await waitFor(() => expect(api.callsTo("GET", "/api/admin/ai-daily-limit")).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "每日 AI 用量上限" })).not.toBeInTheDocument(),
+    );
   });
 });
 
