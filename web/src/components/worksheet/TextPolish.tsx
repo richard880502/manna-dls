@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { WorksheetPolishDecision, WorksheetPolishPreview, WorksheetPolishTarget } from "../../api/types";
-import { useApp } from "../../context/AppContext";
+import { useAiEnabled } from "../../context/AppContext";
 import { Dialog } from "../Dialog";
 import { ErrorText, Loading } from "../common";
 import type { WorksheetController } from "./useWorksheet";
@@ -31,7 +31,7 @@ export function WorksheetPolish({ worksheetId, ws, children }: {
   ws: Pick<WorksheetController, "flush" | "refresh">;
   children: ReactNode;
 }) {
-  const { aiEnabled } = useApp();
+  const aiEnabled = useAiEnabled();
   const [label, setLabel] = useState<string | null>(null);
   const [preview, setPreview] = useState<WorksheetPolishPreview | null>(null);
   const [edited, setEdited] = useState<string | null>(null);

@@ -303,3 +303,9 @@ export function useApp(): AppContextValue {
 export function useSignedInTeacher(): Teacher | null {
   return useContext(AppContext)?.teacher ?? null;
 }
+
+
+/** A standalone worksheet preview has no AI actions. */
+export function useAiEnabled(): boolean {
+  return useContext(AppContext)?.aiEnabled ?? false;
+}
