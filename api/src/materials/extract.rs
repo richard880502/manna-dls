@@ -72,21 +72,18 @@ impl Extracted {
         }
     }
 
-    /// Control characters (such as the NUL a PDF's unmapped glyphs come out as) are dropped: the
-    /// database cannot store NUL.
+    /// NUL characters (what a PDF's unmapped glyphs come out as) are dropped: the database
+    /// cannot store them. A block left blank by that is left out.
     pub fn from_blocks(blocks: Vec<Block>, page_count: Option<i32>) -> Self {
         let mut kept = Vec::new();
         let mut chars = 0usize;
         let mut truncated = false;
         for mut block in blocks {
-            let had_control = block
-                .text
-                .chars()
-                .any(|c| c.is_control() && c != '\n' && c != '\t');
-            block
-                .text
-                .retain(|c| !(c.is_control() && c != '\n' && c != '\t'));
-            if had_control && block.text.trim().is_empty() {
+            let had_nul = block.text.contains('\0');
+            if had_nul {
+                block.text.retain(|c| c != '\0');
+            }
+            if had_nul && block.text.trim().is_empty() {
                 continue;
             }
             let len = block.text.chars().count();
@@ -411,11 +408,11 @@ mod tests {
     }
 
     #[test]
-    fn control_characters_are_dropped_and_emptied_blocks_go() {
+    fn nul_characters_are_dropped_and_emptied_blocks_go() {
         let e = Extracted::from_blocks(
             vec![
                 Block {
-                    text: "Mrs. Lin\0 put\u{1} an umbrella stand.\nLine two\tend.".into(),
+                    text: "Mrs. Lin\0 put an umbrella stand.\nLine two\tend don\u{92}t.".into(),
                     page: Some(1),
                     ..Default::default()
                 },
@@ -436,7 +433,7 @@ mod tests {
         assert_eq!(e.blocks.len(), 2, "{:?}", e.blocks);
         assert_eq!(
             e.blocks[0].text,
-            "Mrs. Lin put an umbrella stand.\nLine two\tend."
+            "Mrs. Lin put an umbrella stand.\nLine two\tend don\u{92}t."
         );
         assert_eq!(e.blocks[1].text, "Second.");
         assert!(!e.text().contains('\0'));

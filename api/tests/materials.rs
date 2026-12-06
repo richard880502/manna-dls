@@ -2029,4 +2029,26 @@ async fn nul_characters_in_pasted_text_are_dropped_not_a_server_error() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{sop}");
+    assert!(!sop.to_string().contains("\\u0000"), "{sop}");
+}
+
+#[tokio::test]
+async fn nul_characters_in_upload_form_fields_are_dropped() {
+    let dir = TempDir::new();
+    let app = test_app!(dir.configure(None, None));
+    let t = app.teacher("T-MAT-NUL2", "general").await;
+    let (s, v) = app
+        .post_multipart(
+            "/api/materials/upload",
+            Some(&t),
+            &[
+                Part::Text("title", "Reading\0 notes"),
+                Part::Text("source_note", "課本\0第三課"),
+                Part::File("file", "reading.txt", b"Some text."),
+            ],
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["title"], "Reading notes");
+    assert_eq!(v["source_note"], "課本第三課");
 }

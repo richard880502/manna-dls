@@ -210,6 +210,9 @@ mod tests {
             strip_nul_escapes(br#"{"a":"\u00001"}"#).as_ref(),
             br#"{"a":"1"}"#
         );
+        assert_eq!(strip_nul_escapes(br#"\\\u0000"#).as_ref(), br#"\\"#);
+        assert_eq!(strip_nul_escapes(br#""\u0000\u0000""#).as_ref(), br#""""#);
+        assert_eq!(strip_nul_escapes(br#"\u0000"#).as_ref(), b"");
     }
 
     #[test]
@@ -228,6 +231,6 @@ mod tests {
 
     #[test]
     fn a_lone_backslash_does_not_panic() {
-        assert_eq!(strip_nul_escapes(b"\\").as_ref(), b"\\");
+        assert_eq!(strip_nul_escapes(b"\\u0000\\").as_ref(), b"\\");
     }
 }
