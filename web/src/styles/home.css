@@ -1246,6 +1246,10 @@
   margin-top: var(--space-md);
 }
 
+.objective-drafts-language-hint {
+  flex-basis: 100%;
+}
+
 /* Each draft has its own checkbox; an unchecked one is dimmed but stays editable. */
 .objective-draft-head {
   display: flex;

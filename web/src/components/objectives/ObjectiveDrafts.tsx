@@ -20,7 +20,8 @@ import {
   DRAFTS_LANGUAGE_LEAD,
   LANGUAGE_FAILED,
   onlyContent,
-  toLanguage,
+  DRAFT_LANGUAGE_ACTION,
+  DRAFT_LANGUAGE_HINT,
   NOTHING_CHECKED,
   NOTHING_CHECKED_GENERATE,
   REDRAW_FAILED,
@@ -418,6 +419,7 @@ function ReadyDrafts({
 }) {
   const { result, sources } = state;
   const drafts = result.objectives;
+  const languageHintId = useId();
   const noteId = useId();
   const [texts, setTexts] = useState<Record<number, string>>(() => ({
     ...Object.fromEntries(drafts.map((d) => [d.index, d.text])),
@@ -434,6 +436,7 @@ function ReadyDrafts({
   const note = checkedSetNote(drafts, using);
   // The 內容目標 step: there is no 語言目標 in the set yet, and it is drafted from the ones decided on here.
   const awaitingLanguage = state.stage === "content" && !drafts.some((d) => d.kind === "language");
+  const actionDescription = [awaitingLanguage ? languageHintId : null, n === 0 ? noteId : null].filter(Boolean).join(" ");
   const inLanguage = state.stage === "language";
   const outcome = (): DraftOutcome => ({
     ...fieldsFrom(drafts, choices(), off),
@@ -492,7 +495,7 @@ function ReadyDrafts({
           type="button"
           className="primary-button"
           disabled={disabled || n === 0}
-          aria-describedby={n === 0 ? noteId : undefined}
+          aria-describedby={actionDescription || undefined}
           onClick={() => {
             const decisions = decisionsAt(decisionsFor(drafts, choices(), false, off), sources);
             if (awaitingLanguage) {
@@ -507,8 +510,9 @@ function ReadyDrafts({
             }
           }}
         >
-          {awaitingLanguage ? toLanguage(n) : useDrafts(n, fill ?? false)}
+          {awaitingLanguage ? DRAFT_LANGUAGE_ACTION : useDrafts(n, fill ?? false)}
         </button>
+        {awaitingLanguage && <p className="quiet-note objective-drafts-language-hint" id={languageHintId}>{DRAFT_LANGUAGE_HINT}</p>}
         {awaitingLanguage && (
           <button
             type="button"
@@ -516,7 +520,7 @@ function ReadyDrafts({
             disabled={disabled || n === 0}
             onClick={() => onUse(outcome(), decisionsAt(decisionsFor(drafts, choices(), false, off), sources))}
           >
-            {onlyContent(n, fill ?? false)}
+            {onlyContent(fill ?? false)}
           </button>
         )}
         <button

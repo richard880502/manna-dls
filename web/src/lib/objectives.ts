@@ -76,10 +76,10 @@ export const ASK_MANNA = "請 Manna 擬內容目標";
 export const ASK_MANNA_LANGUAGE = "請 Manna 依內容目標擬語言目標";
 /** Under the language field while there is no 內容目標 to derive it from. */
 export const LANGUAGE_AFTER_CONTENT = "先決定內容目標，才能請 Manna 依它擬語言目標。";
-/** 用勾選的內容目標，請 Manna 擬語言目標: the primary of the 內容目標 step. */
-export const toLanguage = (n: number) => `用勾選的 ${n} 個內容目標，請 Manna 擬語言目標`;
-/** The quiet way out of the 內容目標 step: no 語言目標 for now. */
-export const onlyContent = (n: number, fill: boolean) => `只用勾選的 ${n} 個內容目標${fill ? "" : "產生"}`;
+export const DRAFT_LANGUAGE_ACTION = "幫我擬語言目標";
+export const DRAFT_LANGUAGE_HINT = "依你勾選的內容目標草擬。你可以先看過，再採用、修改或改寫。";
+export const onlyContent = (fill: boolean) =>
+  fill ? "只填入內容目標（不擬語言目標）" : "只用內容目標產生（不擬語言目標）";
 export const LANGUAGE_FAILED = "這次沒有擬出語言目標，內容目標維持原樣。你可以再試一次，或自己寫語言目標。";
 export const DRAFT_FAILED = "Manna 這次沒有草擬出目標。你可以自己寫，或直接產生。";
 
