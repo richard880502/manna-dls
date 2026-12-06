@@ -403,13 +403,13 @@ describe("app shell: the sidebar", () => {
   });
 });
 
-describe("search and 關於我 in the sidebar (#259)", () => {
+describe("search and 我的關鍵字 in the sidebar (#259, #278)", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
-  it("shows the search entry at the top and 關於我 with its tags in the sidebar", async () => {
+  it("shows the search entry at the top and 我的關鍵字 with its tags in the sidebar", async () => {
     mockApi({ ...baseRoutes(), "GET /api/me/tags": { tags: [{ id: 1, label: "高二英文" }] } });
     signIn();
     renderApp("/");

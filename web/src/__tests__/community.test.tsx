@@ -13,7 +13,7 @@ import type {
   WsSheet,
 } from "../api/types";
 import { worksheetContent, worksheetState, wsSheet } from "../test/fixtures/worksheet";
-import { piTeacher, baseRoutes, mockApi, renderApp, respond, signIn } from "../test/mockApi";
+import { piTeacher, baseRoutes, mockApi, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
 
 const nav = () => within(screen.getByRole("navigation", { name: "主要導覽" }));
 
@@ -373,6 +373,34 @@ describe("社群: 我的分享", () => {
     });
     expect(screen.getByRole("switch", { name: "分享：我的學習單" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByText("已分享")).toBeInTheDocument();
+  });
+
+  it("shares as 「王老師」: a 姓氏 typed in the dialog is saved to the account first (#281)", async () => {
+    signIn();
+    const api = mockApi(
+      on({
+        "PUT /api/me/surname": (call: MockCall) => ({ surname: (call.body as { surname: string | null }).surname }),
+        "PUT /api/worksheets/31/share": shareState({ name: "surname" }),
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/community?tab=mine");
+    await user.click(await screen.findByRole("switch", { name: "分享：我的學習單" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "分享這份學習單" }));
+    await user.click(dialog.getByRole("radio", { name: /姓氏：顯示「○老師」/ }));
+    // Nothing typed: the dialog asks for it, nothing is sent.
+    await user.click(dialog.getByRole("button", { name: "分享" }));
+    expect(await dialog.findByText("請先填姓氏，或選代號、匿名。")).toBeInTheDocument();
+    expect(api.callsTo("PUT", "/api/worksheets/31/share")).toHaveLength(0);
+
+    await user.type(dialog.getByRole("textbox", { name: "你的姓氏" }), "王");
+    expect(dialog.getByText(/其他老師會看到「王老師」/)).toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "分享" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.lastBody("PUT", "/api/me/surname")).toEqual({ surname: "王" });
+    const order = api.calls.map((c) => `${c.method} ${c.path}`);
+    expect(order.indexOf("PUT /api/me/surname")).toBeLessThan(order.indexOf("PUT /api/worksheets/31/share"));
+    expect(api.lastBody("PUT", "/api/worksheets/31/share")).toEqual({ shared: true, name: "surname", allow_remix: true });
   });
 
   it("cancelling the dialog shares nothing", async () => {

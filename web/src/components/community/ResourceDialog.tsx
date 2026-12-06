@@ -4,11 +4,11 @@ import type { CommunityShareName, ResourceLinkRef, ResourceMine } from "../../ap
 import { useApp } from "../../context/AppContext";
 import { Dialog, DialogCancel } from "../Dialog";
 import { ErrorText } from "../common";
-import { ANONYMOUS_NAME } from "./labels";
 import { LinksField, NoteField, PicturesField, linksPayload, linksProblem, newLinkRow } from "./PostFields";
 import { COPYRIGHT_LINE, MAX_NOTE, MAX_TITLE, PI_SEES_LINE, PRIVACY_LINE } from "./post";
 import { ResourceLinkField, sameLink } from "./ResourceLinkField";
 import { usePostPictures } from "./usePostPictures";
+import { ShareNameField, saveSurnameFirst } from "./ShareNameField";
 
 /**
  * 分享資源 (a post that is not a worksheet: a video, an article, a picture, with the teacher's own
@@ -30,11 +30,12 @@ export function ResourceDialog({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const { teacher } = useApp();
+  const { teacher, setSurname } = useApp();
   const [title, setTitle] = useState(item?.title ?? "");
   const [body, setBody] = useState(item?.body ?? "");
   const [links, setLinks] = useState(() => (item?.links ?? []).map(newLinkRow));
   const [name, setName] = useState<CommunityShareName>(item?.name ?? "anonymous");
+  const [surname, setSurnameDraft] = useState("");
   const [postId, setPostId] = useState<number | null>(item?.id ?? null);
   // The link the post has on the server (or none yet) and the one the dialog shows.
   const [stored, setStored] = useState<ResourceLinkRef | null>(item?.link ? { kind: item.link.kind, id: item.link.id } : null);
@@ -70,6 +71,14 @@ export function ResourceDialog({
 
     setBusy(true);
     try {
+      if (target) {
+        const missing = await saveSurnameFirst(name, Boolean(teacher?.surname?.trim()), surname, setSurname);
+        if (missing) {
+          setError(missing);
+          setBusy(false);
+          return;
+        }
+      }
       let id = postId;
       // What the server has as the link: a new post is created with the dialog's.
       let base = stored;
@@ -149,22 +158,7 @@ export function ResourceDialog({
         <PicturesField pictures={pictures} />
         <ResourceLinkField value={link} current={item?.link} name={name} onChange={setLink} />
 
-        <fieldset className="com-share-field">
-          <legend>名稱要怎麼顯示？</legend>
-          <label className="check-row">
-            <input type="radio" name="resource-name" checked={name === "code"} onChange={() => setName("code")} />
-            代號：顯示你的研究代號（{teacher?.research_id ?? ""}）
-          </label>
-          <label className="check-row">
-            <input
-              type="radio"
-              name="resource-name"
-              checked={name === "anonymous"}
-              onChange={() => setName("anonymous")}
-            />
-            匿名：顯示「{ANONYMOUS_NAME}」
-          </label>
-        </fieldset>
+        <ShareNameField group="resource-name" name={name} onName={setName} surname={surname} onSurname={setSurnameDraft} />
         <p className="field-hint">{PI_SEES_LINE}</p>
         <p className="com-privacy">{PRIVACY_LINE}</p>
         <p className="field-hint">隨時都可以撤回：取消分享後，其他老師馬上就看不到了。</p>

@@ -412,6 +412,44 @@ describe("the top bar", () => {
     ]);
   });
 
+  it("saves 姓氏 from the account menu; an empty one clears it", async () => {
+    signIn();
+    const api = mockApi({
+      ...baseRoutes(),
+      "PUT /api/me/surname": (call: MockCall) => {
+        const raw = (call.body as { surname: string | null }).surname;
+        // Strip a trailing 老師 like the server does.
+        const cleaned = raw ? raw.replace(/老師$/, "") : null;
+        return { surname: cleaned };
+      },
+    });
+    const user = userEvent.setup();
+    renderApp("/");
+    await screen.findByRole("heading", { name: HOME, level: 2 });
+
+    // Set surname to 王
+    const menu = await openAccountMenu(user);
+    await user.click(menu.getByRole("button", { name: "設定姓氏" }));
+    await user.type(menu.getByRole("textbox", { name: "姓氏" }), "王");
+    await user.click(menu.getByRole("button", { name: "儲存" }));
+    await waitFor(() =>
+      expect(api.lastBody("PUT", "/api/me/surname")).toEqual({ surname: "王" }),
+    );
+
+    // Reopen — button should now say 修改姓氏
+    const menu2 = await openAccountMenu(user);
+    expect(menu2.getByRole("button", { name: "修改姓氏" })).toBeInTheDocument();
+
+    // Clear and save
+    await user.click(menu2.getByRole("button", { name: "修改姓氏" }));
+    const input = menu2.getByRole("textbox", { name: "姓氏" });
+    await user.clear(input);
+    await user.click(menu2.getByRole("button", { name: "儲存" }));
+    await waitFor(() =>
+      expect(api.lastBody("PUT", "/api/me/surname")).toEqual({ surname: null }),
+    );
+  });
+
   it("saves 稱呼 and greets her by it; an empty one clears it", async () => {
     signIn();
     const api = mockApi({

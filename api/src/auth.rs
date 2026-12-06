@@ -24,7 +24,7 @@ pub const SESSION_RENEW_AFTER_HOURS: i64 = 24;
 pub const SESSION_MAX_DAYS: i64 = 180;
 pub const BOOTSTRAP_RESEARCH_ID: &str = "PI-001";
 /// The columns of [`Teacher`], for `SELECT {TEACHER_COLUMNS} FROM teachers`.
-pub const TEACHER_COLUMNS: &str = "id, research_id, school_track, role, display_name";
+pub const TEACHER_COLUMNS: &str = "id, research_id, school_track, role, display_name, surname";
 /// Why a disabled account cannot sign in.
 pub const DISABLED: &str = "這個帳號已停用，請聯絡計畫團隊。";
 
@@ -118,6 +118,9 @@ pub struct Teacher {
     pub role: String,
     /// 稱呼: what the teacher asked the home page to call her. Only she sees it (`GET /api/me`).
     pub display_name: Option<String>,
+    /// 姓氏 (issue #281): what a post she shares as 「王老師」 shows. Others see it only on such a
+    /// post ([`crate::community::OWNER_CODE`]).
+    pub surname: Option<String>,
 }
 
 /// The authenticated teacher. Extracting it from a request enforces a valid bearer session.
@@ -184,7 +187,7 @@ pub async fn authenticate(db: &PgPool, token: &str) -> AppResult<AuthTeacher> {
     // Due: a day or more of its term used up and still short of the cap. A disabled account
     // never gets here (its sessions are revoked, and the WHERE refuses it anyway).
     let session: Option<SessionRow> = sqlx::query_as(
-        "SELECT t.id, t.research_id, t.school_track, t.role, t.display_name,
+        "SELECT t.id, t.research_id, t.school_track, t.role, t.display_name, t.surname,
                 (s.expires_at < now() + make_interval(days => $2) - make_interval(hours => $3)
                  AND s.expires_at < s.created_at + make_interval(days => $4)) AS renewal_due
            FROM sessions s JOIN teachers t ON t.id = s.teacher_id
@@ -232,7 +235,7 @@ async fn renew_session(db: &PgPool, token_hash: &str) -> sqlx::Result<()> {
 /// Looks up a teacher by id for requests authenticated another way (a signed file link).
 pub async fn teacher_by_id(db: &PgPool, id: i64) -> AppResult<AuthTeacher> {
     let teacher: Option<Teacher> = sqlx::query_as(
-        "SELECT id, research_id, school_track, role, display_name FROM teachers
+        "SELECT id, research_id, school_track, role, display_name, surname FROM teachers
           WHERE id = $1 AND deleted_at IS NULL",
     )
     .bind(id)

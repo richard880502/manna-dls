@@ -89,6 +89,9 @@ pub enum ShareName {
     Code,
     /// 「一位老師」 is shown.
     Anonymous,
+    /// 「{姓氏}老師」 is shown (issue #281): the 姓氏 she set in her account menu; while she has
+    /// none, 「一位老師」.
+    Surname,
 }
 
 impl ShareName {
@@ -96,14 +99,44 @@ impl ShareName {
         match self {
             Self::Code => "code",
             Self::Anonymous => "anonymous",
+            Self::Surname => "surname",
         }
     }
     fn parse(s: &str) -> Option<Self> {
         match s {
             "code" => Some(Self::Code),
             "anonymous" => Some(Self::Anonymous),
+            "surname" => Some(Self::Surname),
             _ => None,
         }
+    }
+}
+
+/// Said when a share asks for no name or an unknown one.
+pub(crate) const MSG_NEEDS_NAME: &str =
+    "分享時請選擇顯示的名字：name 需為 code、anonymous 或 surname。";
+
+/// Sharing as 「王老師」 needs the 姓氏 first: refused (400) for a teacher who has none, so a post
+/// never says it is named and then shows 「一位老師」 from the start.
+pub(crate) async fn require_surname(
+    db: impl sqlx::PgExecutor<'_>,
+    teacher_id: i64,
+    name: ShareName,
+) -> AppResult<()> {
+    if name != ShareName::Surname {
+        return Ok(());
+    }
+    let has: bool =
+        sqlx::query_scalar("SELECT COALESCE(btrim(surname), '') <> '' FROM teachers WHERE id = $1")
+            .bind(teacher_id)
+            .fetch_one(db)
+            .await?;
+    if has {
+        Ok(())
+    } else {
+        Err(AppError::bad_request(
+            "要用「王老師」分享，請先填姓氏（帳號選單的「設定姓氏」）；也可以選代號或匿名。",
+        ))
     }
 }
 
@@ -294,10 +327,9 @@ pub async fn set_share(
             ));
         }
         let Some(chosen) = req.name.or(name) else {
-            return Err(AppError::bad_request(
-                "分享時請選擇顯示的名字：name 需為 code 或 anonymous。",
-            ));
+            return Err(AppError::bad_request(MSG_NEEDS_NAME));
         };
+        require_surname(&mut *tx, teacher_id, chosen).await?;
         let allow = req
             .allow_remix
             .unwrap_or(if update { allow_remix } else { true });
@@ -488,11 +520,14 @@ pub(crate) fn owner_name(code: Option<String>) -> String {
     code.unwrap_or_else(|| ANONYMOUS_NAME.to_string())
 }
 
-/// The research id of the owner of the post `cp` (its teacher aliased `t`) when it chose to show
-/// one: for an anonymous post the id is not even selected.
+/// The name the post `cp` (its teacher aliased `t`) shows when its owner chose one: her research
+/// id (代號), or 「{姓氏}老師」 (issue #281; while she has no 姓氏, none). For an anonymous post
+/// neither is even selected; [`owner_name`] says 「一位老師」 for none.
 macro_rules! owner_code {
     () => {
-        "CASE WHEN cp.share_name = 'code' THEN t.research_id END"
+        "CASE WHEN cp.share_name = 'code' THEN t.research_id
+              WHEN cp.share_name = 'surname' AND COALESCE(btrim(t.surname), '') <> ''
+                   THEN btrim(t.surname) || '老師' END"
     };
 }
 

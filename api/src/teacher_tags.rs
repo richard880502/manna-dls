@@ -63,7 +63,7 @@ pub fn clean(raw: &[String]) -> AppResult<Vec<String>> {
         }
         if labels.len() >= MAX_TAGS {
             return Err(AppError::bad_request(format!(
-                "「關於我」最多 {MAX_TAGS} 個標籤，請先移除一個。"
+                "「我的關鍵字」最多 {MAX_TAGS} 個，請先移除一個。"
             )));
         }
         labels.push(label.to_string());

@@ -4,15 +4,15 @@ import type { CommunityMine, CommunityShareName, CommunityShareState } from "../
 import { useApp } from "../../context/AppContext";
 import { Dialog, DialogCancel } from "../Dialog";
 import { ErrorText } from "../common";
-import { ANONYMOUS_NAME } from "./labels";
 import { LinksField, NoteField, PicturesField, linksPayload, linksProblem, newLinkRow } from "./PostFields";
 import { COPYRIGHT_LINE, PI_SEES_LINE, PRIVACY_LINE } from "./post";
+import { ShareNameField, saveSurnameFirst } from "./ShareNameField";
 import { usePostPictures } from "./usePostPictures";
 
 /**
  * Sharing a worksheet is the teacher's choice and nothing is shared before this dialog is
  * answered: it says what others will see and what they never will, asks how the name is shown
- * (代號 or 匿名) and whether others may remix it, and says it can be withdrawn at any time.
+ * (代號, 匿名 or 「王老師」, issue #281) and whether others may remix it, and says it can be withdrawn at any time.
  * Opened again for a shared worksheet it changes those two options, and with `onUnshared` it
  * also withdraws the share (我的作品, which has no switch of its own).
  *
@@ -32,11 +32,12 @@ export function ShareDialog({
   /** Given: a shared worksheet's dialog has 撤回分享. */
   onUnshared?: (state: CommunityShareState) => void;
 }) {
-  const { teacher, communityResourcesEnabled: posts } = useApp();
+  const { teacher, setSurname, communityResourcesEnabled: posts } = useApp();
   const [note, setNote] = useState(item.note ?? "");
   const [links, setLinks] = useState(() => (item.links ?? []).map(newLinkRow));
   const pictures = usePostPictures(item.images ?? [], (file) => api.community.addShareImage(item.id, file));
   const [name, setName] = useState<CommunityShareName>(item.name ?? "anonymous");
+  const [surname, setSurnameDraft] = useState("");
   const [allowRemix, setAllowRemix] = useState(item.shared ? item.allow_remix : true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +51,12 @@ export function ShareDialog({
     }
     setBusy(true);
     try {
+      const missing = await saveSurnameFirst(name, Boolean(teacher?.surname?.trim()), surname, setSurname);
+      if (missing) {
+        setError(missing);
+        setBusy(false);
+        return;
+      }
       const state = await api.community.share(item.id, {
         shared: true,
         name,
@@ -99,28 +106,13 @@ export function ShareDialog({
             <ul>
               <li>你的班級、課例、教材庫和其他作品</li>
               <li>你給 Manna 的要求和備課對話</li>
-              <li>你選匿名時，你的研究代號</li>
+              <li>你選匿名或姓氏時，你的研究代號</li>
               {posts && <li>圖片檔裡的拍攝資訊（例如地點）</li>}
             </ul>
           </div>
         </div>
 
-        <fieldset className="com-share-field">
-          <legend>名稱要怎麼顯示？</legend>
-          <label className="check-row">
-            <input type="radio" name="share-name" checked={name === "code"} onChange={() => setName("code")} />
-            代號：顯示你的研究代號（{teacher?.research_id ?? ""}）
-          </label>
-          <label className="check-row">
-            <input
-              type="radio"
-              name="share-name"
-              checked={name === "anonymous"}
-              onChange={() => setName("anonymous")}
-            />
-            匿名：顯示「{ANONYMOUS_NAME}」
-          </label>
-        </fieldset>
+        <ShareNameField group="share-name" name={name} onName={setName} surname={surname} onSurname={setSurnameDraft} />
         <p className="field-hint">{PI_SEES_LINE}</p>
 
         {posts && (

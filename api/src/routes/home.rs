@@ -26,6 +26,24 @@ pub(super) struct DisplayName {
     display_name: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Surname {
+    /// Null or blank clears it; leaving the field out is a mistake (400), not a clear.
+    #[serde(deserialize_with = "Option::deserialize")]
+    surname: Option<String>,
+}
+
+/// `PUT /api/me/surname { surname }` (issue #281): the 姓氏 a post shared as 「王老師」 shows.
+pub(super) async fn put_surname(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiJson(req): ApiJson<Surname>,
+) -> AppResult<Json<Value>> {
+    let name = home::set_surname(&state.db, teacher.id(), req.surname.as_deref()).await?;
+    Ok(Json(json!({ "surname": name })))
+}
+
 pub(super) async fn put_display_name(
     State(state): State<AppState>,
     teacher: AuthTeacher,

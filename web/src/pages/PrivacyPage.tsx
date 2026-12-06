@@ -32,7 +32,7 @@ export function PrivacyPage() {
               <strong>Google 帳戶編號的雜湊值</strong>：用來認出是你登入，無法從它反推出你的帳戶。
             </li>
             <li>
-              <strong>研究編號、學校類型和你自己填的稱呼</strong>。稱呼只有你自己看得到。
+              <strong>研究編號、學校類型，和你自己填的稱呼與姓氏</strong>。稱呼只有你自己看得到；姓氏只在你分享學習單或資源時選了「王老師」，其他老師才看得到。
             </li>
             <li>
               <strong>你在平台上的備課內容和操作紀錄</strong>。研究資料只用研究編號，不含 Email。
@@ -41,7 +41,7 @@ export function PrivacyPage() {
 
           <h2>我們不存什麼</h2>
           <ul>
-            <li>你的姓名和頭像（Google 提供的也不存）。</li>
+            <li>你的全名和頭像（Google 提供的也不存）。</li>
             <li>你的 Google 密碼：登入在 Google 的頁面完成，我們拿不到。</li>
             <li>我們向 Google 只要求 Email 和帳戶編號，不會讀你的信件、雲端硬碟或通訊錄。</li>
           </ul>

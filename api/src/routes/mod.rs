@@ -195,6 +195,7 @@ pub fn api_router() -> Router<AppState> {
         )
         .route("/me", get(auth::me))
         .route("/me/display-name", put(home::put_display_name))
+        .route("/me/surname", put(home::put_surname))
         .route("/home", get(home::get))
         .route(
             "/me/memories",

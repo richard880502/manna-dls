@@ -15,6 +15,8 @@ use crate::unit_store::{Unit, UNIT_SELECT};
 
 /// The longest 稱呼, in characters.
 pub const DISPLAY_NAME_MAX: usize = 20;
+/// The longest 姓氏 (issue #281): a family name, Chinese or not («歐陽», «Lin»).
+pub const SURNAME_MAX: usize = 10;
 
 /// The five steps of a unit, in the order the checklist lists them.
 const STEP_KEYS: [&str; 5] = ["core", "plan", "record", "reflect", "revise"];
@@ -336,6 +338,55 @@ pub fn clean_display_name(raw: Option<&str>) -> AppResult<Option<String>> {
     Ok(Some(name.to_string()))
 }
 
+/// The 姓氏 as stored: trimmed, 1 to [`SURNAME_MAX`] characters of letters (and the space, hyphen,
+/// apostrophe or middle dot of a name), or None when empty (cleared). Others read it on a post
+/// shared as 「王老師」, so no digits, links or controls (a code or a web address is not a name).
+pub fn clean_surname(raw: Option<&str>) -> AppResult<Option<String>> {
+    let Some(name) = raw.map(str::trim).filter(|n| !n.is_empty()) else {
+        return Ok(None);
+    };
+    if name.chars().count() > SURNAME_MAX {
+        return Err(AppError::bad_request(format!(
+            "姓氏最多 {SURNAME_MAX} 個字。"
+        )));
+    }
+    let fits = |c: char| c.is_alphabetic() || matches!(c, ' ' | '-' | '\'' | '’' | '·' | '・');
+    if !name.chars().all(fits) || name.chars().any(is_format_char) {
+        return Err(AppError::bad_request(
+            "姓氏只能填文字，不能有數字、符號或網址。",
+        ));
+    }
+    // 「王老師」 typed whole: the sheet adds 老師 itself (師 alone is a surname, so only the pair goes).
+    let name = name.strip_suffix("老師").unwrap_or(name).trim();
+    if name.is_empty() {
+        return Err(AppError::bad_request("只要填姓氏，「老師」會自動加上。"));
+    }
+    Ok(Some(name.to_string()))
+}
+
+/// Saves the 姓氏 (`None` clears it: posts shared as 「王老師」 then show 「一位老師」).
+pub async fn set_surname(
+    db: &PgPool,
+    teacher_id: i64,
+    name: Option<&str>,
+) -> AppResult<Option<String>> {
+    let name = clean_surname(name)?;
+    sqlx::query("UPDATE teachers SET surname = $2 WHERE id = $1")
+        .bind(teacher_id)
+        .bind(&name)
+        .execute(db)
+        .await?;
+    // The value itself is not logged: only that it changed, and whether it is set now.
+    crate::audit::log_usage(
+        db,
+        teacher_id,
+        "surname_changed",
+        serde_json::json!({ "set": name.is_some() }),
+    )
+    .await?;
+    Ok(name)
+}
+
 pub async fn set_display_name(
     db: &PgPool,
     teacher_id: i64,
@@ -361,6 +412,31 @@ pub async fn set_display_name(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_surname_is_letters_only_and_老師_is_added_by_the_sheet() {
+        assert_eq!(clean_surname(None).unwrap(), None);
+        assert_eq!(clean_surname(Some("  ")).unwrap(), None);
+        assert_eq!(clean_surname(Some(" 王 ")).unwrap().as_deref(), Some("王"));
+        assert_eq!(
+            clean_surname(Some("歐陽")).unwrap().as_deref(),
+            Some("歐陽")
+        );
+        assert_eq!(
+            clean_surname(Some("O'Neil")).unwrap().as_deref(),
+            Some("O'Neil")
+        );
+        // 「王老師」 typed whole: the 老師 is the sheet's.
+        assert_eq!(
+            clean_surname(Some("王老師")).unwrap().as_deref(),
+            Some("王")
+        );
+        assert!(clean_surname(Some("老師")).is_err());
+        for bad in ["T-2026-001", "王1", "www.x.tw", "a@b", "王\u{200B}"] {
+            assert!(clean_surname(Some(bad)).is_err(), "{bad}");
+        }
+        assert!(clean_surname(Some(&"字".repeat(11))).is_err());
+    }
 
     #[test]
     fn a_display_name_is_trimmed_and_empty_clears() {

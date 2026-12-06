@@ -875,9 +875,12 @@ pub struct RegisterRequest {
     pub school_track: Option<String>,
     #[serde(default)]
     pub display_name: Option<String>,
+    /// 姓氏 (issue #281), for sharing as 「王老師」; optional.
+    #[serde(default)]
+    pub surname: Option<String>,
 }
 
-/// `POST /api/auth/google/register { school_track, display_name? }` with a registration ticket:
+/// `POST /api/auth/google/register { school_track, display_name?, surname? }` with a registration ticket:
 /// the account is created only here, in one transaction with its session.
 pub async fn register(
     State(state): State<AppState>,
@@ -892,6 +895,7 @@ pub async fn register(
         .ok_or_else(|| AppError::bad_request("請選擇學校類型：一般、技職或綜高。"))?
         .to_string();
     let display_name = crate::home::clean_display_name(req.display_name.as_deref())?;
+    let surname = crate::home::clean_surname(req.surname.as_deref())?;
     let Some(value) = read_cookie(&headers, TICKET_COOKIE) else {
         return Ok(ticket_gone());
     };
@@ -929,13 +933,14 @@ pub async fn register(
     }
     let research_id = next_research_id(&mut tx).await?;
     let teacher: Teacher = sqlx::query_as(&format!(
-        "INSERT INTO teachers (research_id, school_track, role, display_name)
-         VALUES ($1, $2, 'teacher', $3) RETURNING {}",
+        "INSERT INTO teachers (research_id, school_track, role, display_name, surname)
+         VALUES ($1, $2, 'teacher', $3, $4) RETURNING {}",
         auth::TEACHER_COLUMNS
     ))
     .bind(&research_id)
     .bind(&track)
     .bind(&display_name)
+    .bind(&surname)
     .fetch_one(&mut *tx)
     .await?;
     sqlx::query(
