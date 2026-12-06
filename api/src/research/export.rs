@@ -61,6 +61,19 @@ struct ExportMeta {
     exported_at: DateTime<Utc>,
     offset: i32,
     next_offset: Option<i32>,
+    /// The worksheet owner's years of teaching as of the export (#287), from `research.teachers`.
+    teacher: TeacherExperience,
+}
+
+/// P1 as answered and the research groupings; all null until the teacher gives a start year.
+#[derive(Default, serde::Serialize, sqlx::FromRow)]
+struct TeacherExperience {
+    teaching_start_year: Option<i32>,
+    teaching_break_years: Option<i32>,
+    experience_years: Option<i32>,
+    exp_talis: Option<String>,
+    exp_vitae: Option<String>,
+    exp_10yr: Option<String>,
 }
 
 pub(super) async fn download(
@@ -93,12 +106,23 @@ pub(super) async fn download(
         return Err(AppError::bad_request("這一批沒有可匯出的歷程。"));
     }
     let count = rows.len() as i32;
+    let teacher = sqlx::query_as(
+        "SELECT t.teaching_start_year, t.teaching_break_years, t.experience_years,
+                t.exp_talis, t.exp_vitae, t.exp_10yr
+           FROM research.worksheets w JOIN research.teachers t ON t.id = w.teacher_id
+          WHERE w.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&access.reader)
+    .await?
+    .unwrap_or_default();
     let meta = ExportMeta {
         worksheet_id: id,
         exported_by: access.actor.0.research_id.clone(),
         exported_at: Utc::now(),
         offset,
         next_offset,
+        teacher,
     };
     let format = query.format;
     let bytes = tokio::task::spawn_blocking(move || make(format, meta, rows))
@@ -131,7 +155,9 @@ pub(super) async fn download(
     Ok(response)
 }
 
-const COLUMNS: [&str; 8] = [
+const COLUMN_COUNT: usize = 14;
+
+const COLUMNS: [&str; COLUMN_COUNT] = [
     "worksheet_id",
     "created_at",
     "kind",
@@ -140,9 +166,17 @@ const COLUMNS: [&str; 8] = [
     "estimated",
     "exported_by",
     "exported_at",
+    "teaching_start_year",
+    "teaching_break_years",
+    "experience_years",
+    "exp_talis",
+    "exp_vitae",
+    "exp_10yr",
 ];
 
-fn cells(meta: &ExportMeta, row: &ExportRow) -> [String; 8] {
+fn cells(meta: &ExportMeta, row: &ExportRow) -> [String; COLUMN_COUNT] {
+    let number = |n: Option<i32>| n.map(|n| n.to_string()).unwrap_or_default();
+    let teacher = &meta.teacher;
     [
         meta.worksheet_id.to_string(),
         row.created_at.to_rfc3339(),
@@ -152,6 +186,12 @@ fn cells(meta: &ExportMeta, row: &ExportRow) -> [String; 8] {
         row.estimated.to_string(),
         meta.exported_by.clone(),
         meta.exported_at.to_rfc3339(),
+        number(teacher.teaching_start_year),
+        number(teacher.teaching_break_years),
+        number(teacher.experience_years),
+        teacher.exp_talis.clone().unwrap_or_default(),
+        teacher.exp_vitae.clone().unwrap_or_default(),
+        teacher.exp_10yr.clone().unwrap_or_default(),
     ]
 }
 
@@ -236,7 +276,7 @@ fn workbook(meta: &ExportMeta, rows: &[ExportRow]) -> anyhow::Result<Vec<u8>> {
     Ok(archive.finish()?.into_inner())
 }
 
-fn write_row(output: &mut impl Write, cells: [&str; 8]) -> std::io::Result<()> {
+fn write_row(output: &mut impl Write, cells: [&str; COLUMN_COUNT]) -> std::io::Result<()> {
     output.write_all(b"<row>")?;
     for cell in cells {
         // Explicit inline strings keep user-entered data out of spreadsheet formulas.

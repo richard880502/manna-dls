@@ -1276,3 +1276,16 @@
   margin: calc(var(--space-xs) * -1) 0 var(--space-md);
   font-size: var(--text-sm);
 }
+
+/* #287: the one-time nudge to fill in P1's start year. */
+.start-year-reminder {
+  margin-bottom: var(--space-md);
+}
+
+.start-year-reminder-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-md);
+  margin-top: var(--space-xs);
+}

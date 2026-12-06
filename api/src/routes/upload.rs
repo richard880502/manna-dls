@@ -22,6 +22,14 @@ pub fn multipart_error(e: MultipartError) -> AppError {
     AppError::bad_request(format!("上傳的內容讀不出來：{}", e.body_text()))
 }
 
+/// A text field of an upload form, without NUL characters: PostgreSQL cannot store them, and text
+/// copied from a PDF can carry them.
+pub async fn field_text(field: Field<'_>) -> AppResult<String> {
+    let mut text = field.text().await.map_err(multipart_error)?;
+    text.retain(|c| c != '\0');
+    Ok(text)
+}
+
 /// Reads a field's bytes, refusing it with `too_big_msg` as soon as it passes `max_bytes`
 /// (before it is all received).
 pub async fn read_capped(

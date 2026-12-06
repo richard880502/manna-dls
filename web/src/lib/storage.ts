@@ -16,6 +16,8 @@ export const REMOTE_KEY = "manna_dls_remote";
 export const TEACHER_STORAGE_KEY = "manna_dls_teacher";
 export const RUN_SNAPSHOT_PREFIX = "manna_dls_run:";
 export const INSTALL_HINT_KEY = "manna.installHintDismissed";
+/** 首頁's one-time nudge to fill in P1's start year (#287), per teacher id. */
+export const START_YEAR_REMINDER_PREFIX = "manna.startYearReminder:";
 export const QUEUE_PREFIX = "manna_dls_record_queue:";
 export const DRAFT_PREFIX = "manna:home-draft:";
 export const ORIGIN_PREFIX = "manna:prep-origin:";
