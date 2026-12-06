@@ -2553,3 +2553,67 @@ button.bloom-seg:focus-visible {
     break-after: avoid;
   }
 }
+
+/* ---------- Overlay teacher version (issue #289) ---------- */
+
+.ws-added-hint { --added: #1F6FB2; }
+.ws-added-organizer { --added: #2E7D32; }
+.ws-added-example { --added: #6A1B9A; }
+.ws-added-checklist { --added: #00796B; }
+.ws-added-gloss { --added: #8D6E63; }
+
+.ws-added {
+  border-left: 3px solid var(--added);
+  padding-left: var(--space-xs);
+  margin-left: calc(-1 * var(--space-xs) - 3px);
+}
+
+.ws-added-tag {
+  display: block;
+  font-size: 0.8em;
+  font-weight: 700;
+  color: var(--added);
+  margin-bottom: var(--space-2xs);
+}
+
+.hide-added .ws-added {
+  display: none;
+}
+
+.ws-overlay-card {
+  border: 1px solid var(--color-rule);
+  border-radius: 4px;
+  padding: var(--space-sm);
+  margin-bottom: var(--space-sm);
+}
+
+.ws-overlay-title {
+  font-weight: 700;
+  margin: 0 0 var(--space-xs);
+}
+
+.ws-overlay-counts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-sm);
+}
+
+.ws-overlay-counts li {
+  color: var(--added);
+  font-weight: 700;
+}
+
+.ws-overlay-warning {
+  color: var(--color-warn-ink);
+  margin: var(--space-xs) 0 0;
+}
+
+@media print {
+  .ws-overlay-card,
+  .ws-added {
+    break-inside: avoid;
+  }
+}
