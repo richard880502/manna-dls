@@ -205,7 +205,8 @@ describe("首頁: the growth card with a completed revision", () => {
     mockApi({ ...baseRoutes(), "GET /api/home": homeData({ growth }) });
     renderApp("/");
     const section = within((await screen.findByRole("heading", { name: "你多想到了這些", level: 2 })).closest("section") as HTMLElement);
-    expect(section.getByText("「原來學生會卡在子句」")).toBeInTheDocument();
+    // The card shows 「等待中」 until /api/home answers: wait for the revision itself.
+    expect(await section.findByText("「原來學生會卡在子句」")).toBeInTheDocument();
     expect(section.queryByText("等待中")).not.toBeInTheDocument();
     expect(section.queryByText(/回到當時課堂/)).not.toBeInTheDocument();
     expect(section.getByText("，常漏逗號").tagName).toBe("MARK");
