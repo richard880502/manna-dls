@@ -7,6 +7,7 @@
 
 mod blocks;
 mod labels;
+mod overlay;
 mod project;
 mod rules;
 mod sheet;
@@ -18,6 +19,7 @@ mod text_units;
 
 pub use blocks::*;
 pub use labels::*;
+pub use overlay::*;
 pub use project::*;
 pub use rules::*;
 pub use sheet::*;

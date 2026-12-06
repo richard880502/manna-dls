@@ -1297,3 +1297,45 @@ fn a_sheet_uses_one_name_for_one_idea() {
         "Name one feature of expository writing."
     );
 }
+
+#[test]
+fn the_overlay_marks_what_a_version_adds_and_counts_it() {
+    // Issue #289: one teacher sheet that shows what the more supported version adds.
+    let mut c = content();
+    c.blocks[1].items[1].hint = "Look at the last paragraph.".into();
+    c.blocks[1].items[1].frame = "Hi, everyone. I think ___ because ___. Thanks.".into();
+    let mut basic = project("T", &c, Level::Basic, Audience::Teacher);
+    assert!(basic.overlay.is_none(), "only when asked");
+    overlay(&mut basic, "T", &c, Level::Advanced);
+    let o = basic.overlay.clone().unwrap();
+    assert!(
+        o.title.starts_with("基礎版") && o.title.contains("＝進階版"),
+        "{}",
+        o.title
+    );
+    // The shared question: its hint and frame print in 基礎版 only.
+    let shared = basic.blocks[1].items.iter().find(|i| i.id == "c").unwrap();
+    let parts: Vec<AddedPart> = shared.added.iter().map(|m| m.part).collect();
+    assert_eq!(parts, [AddedPart::Hint, AddedPart::Frame]);
+    // The block's frames and hints boxes are 基礎版's (and 一般版's) only.
+    let added: Vec<Option<AddedKind>> = basic.blocks[1].supports.iter().map(|s| s.added).collect();
+    assert!(
+        added.iter().all(|a| *a == Some(AddedKind::Hint)),
+        "{added:?}"
+    );
+    let hints = o.counts.iter().find(|n| n.kind == AddedKind::Hint).unwrap();
+    assert_eq!(hints.count, 2 + added.len());
+    assert!(hints.text.starts_with("提示 ") && hints.text.ends_with(" 則"));
+    // Questions of one version only are said, both ways (the versions should match).
+    assert_eq!(o.warnings.len(), 2, "{:?}", o.warnings);
+    // The base marks nothing against itself: a version that adds nothing says so in counts.
+    let mut adv = project("T", &c, Level::Advanced, Audience::Teacher);
+    overlay(&mut adv, "T", &c, Level::Advanced);
+    let none = adv.overlay.unwrap();
+    assert!(none.counts.is_empty());
+    let json = serde_json::to_value(project("T", &c, Level::Basic, Audience::Teacher)).unwrap();
+    assert!(
+        json.get("overlay").is_none(),
+        "absent from every other sheet"
+    );
+}

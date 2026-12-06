@@ -40,6 +40,10 @@ pub struct SheetSupport {
     /// ([`super::layout_of`], issue #289); absent: plain lines.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layout: Option<super::SupportLayout>,
+    /// Overlay teacher version only ([`super::overlay`]): the kind of support this box adds
+    /// over the base version; absent when the base prints it too.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub added: Option<super::AddedKind>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -86,6 +90,10 @@ pub struct SheetItem {
     /// question and for an organizer question without one (which prints an empty box).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub organizer: Option<crate::worksheet::organizer::SheetOrganizer>,
+    /// Overlay teacher version only ([`super::overlay`]): the supports this question adds over
+    /// the same question in the base version; empty otherwise.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub added: Vec<super::AddedMark>,
 }
 
 /// The answer table of a 表格整理 question as printed: a heading row (when any heading is
@@ -188,6 +196,9 @@ pub struct SheetGloss {
     pub pos: String,
     pub meaning_zh: String,
     pub definition_en: String,
+    /// Overlay teacher version only: the base version does not print this entry.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub added: bool,
 }
 
 impl SheetGloss {
@@ -271,6 +282,10 @@ pub struct Sheet {
     /// block (a word listed in two blocks once). Empty when the tables stay in their blocks.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub end_words: Vec<SheetWord>,
+    /// The overlay teacher version's summary card ([`super::overlay`]); absent on every other
+    /// sheet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub overlay: Option<super::OverlaySummary>,
 }
 
 /// Whether `level` prints the questions' own sentence frames: the versions that print the

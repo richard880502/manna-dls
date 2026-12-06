@@ -20,8 +20,8 @@ use std::sync::OnceLock;
 mod organizer;
 
 use super::assemble::{
-    printed_answer, printed_option, Sheet, SheetBlock, SheetImage, SheetItem, SheetItemSupport,
-    SheetSupport, SheetTable, SheetWord, SupportLayout,
+    printed_answer, printed_option, AddedKind, AddedPart, OverlaySummary, Sheet, SheetBlock,
+    SheetImage, SheetItem, SheetItemSupport, SheetSupport, SheetTable, SheetWord, SupportLayout,
 };
 use super::organizer::SheetOrganizer;
 use super::tiered::{student_version_name, SupportKind};
@@ -211,6 +211,25 @@ fn box_lines(content: &str) -> (&str, Vec<&str>) {
     let mut lines = content.lines().map(str::trim).filter(|l| !l.is_empty());
     let first = lines.next().unwrap_or_default();
     (first, lines.collect())
+}
+
+// ---------------------------------------------------------------- overlay marks (issue #289)
+
+/// The colour of a kind of added support on the overlay version, and its name for the PDF's
+/// legend (the PDF marks with coloured bars: its fonts have no emoji).
+fn added_colour(kind: AddedKind) -> (Rgb, &'static str, &'static str) {
+    match kind {
+        AddedKind::Hint => ((31, 111, 178), "1F6FB2", "藍"),
+        AddedKind::Organizer => ((46, 125, 50), "2E7D32", "綠"),
+        AddedKind::Example => ((106, 27, 154), "6A1B9A", "紫"),
+        AddedKind::Checklist => ((0, 121, 107), "00796B", "青"),
+        AddedKind::Gloss => ((141, 110, 99), "8D6E63", "棕"),
+    }
+}
+
+/// The kind of support a question adds on one of its parts (overlay version only).
+fn added_on(it: &SheetItem, part: AddedPart) -> Option<AddedKind> {
+    it.added.iter().find(|m| m.part == part).map(|m| m.kind)
 }
 
 /// What a version's support prints under a question of a 差異化學習單, as (bold label, text)
@@ -489,6 +508,79 @@ fn docx_answer_lines(out: &mut String, n: u8, indent: u32) {
     }
 }
 
+/// The overlay version's summary card (issue #289): a bordered box under the teacher banner
+/// with 「一般版（B 版）＝進階版（C 版）＋以下鷹架」, one coloured line per kind with its count, and
+/// the questions the two versions do not share.
+fn docx_overlay_card(o: &OverlaySummary) -> String {
+    let border = |side: &str| {
+        format!("<w:{side} w:val=\"single\" w:sz=\"8\" w:space=\"0\" w:color=\"{RULE_INK}\"/>")
+    };
+    let borders: String = ["top", "left", "bottom", "right"]
+        .iter()
+        .map(|s| border(s))
+        .collect();
+    let mut cell = para(
+        &[run(&o.title, RunStyle::BOLD)],
+        &ParaStyle::default().after(60),
+    );
+    if o.counts.is_empty() {
+        cell.push_str(&para(
+            &[run("這個版本沒有比底稿多的鷹架。", RunStyle::default())],
+            &ParaStyle::default(),
+        ));
+    }
+    for c in &o.counts {
+        let (_, hex, _) = added_colour(c.kind);
+        cell.push_str(&para(
+            &[run(
+                &format!("{} {}", c.icon, c.text),
+                RunStyle::BOLD.color(hex),
+            )],
+            &ParaStyle::default().after(20),
+        ));
+    }
+    for w in &o.warnings {
+        cell.push_str(&para(
+            &[run(
+                &format!("⚠ {w}"),
+                RunStyle::default().color(TEACHER_INK),
+            )],
+            &ParaStyle::default().before(40),
+        ));
+    }
+    format!(
+        "<w:tbl><w:tblPr><w:tblW w:w=\"{DOCX_WIDTH}\" w:type=\"dxa\"/><w:tblBorders>{borders}</w:tblBorders>\
+         <w:tblCellMar><w:top w:w=\"100\" w:type=\"dxa\"/><w:left w:w=\"160\" w:type=\"dxa\"/>\
+         <w:bottom w:w=\"100\" w:type=\"dxa\"/><w:right w:w=\"160\" w:type=\"dxa\"/></w:tblCellMar>\
+         </w:tblPr><w:tblGrid><w:gridCol w:w=\"{DOCX_WIDTH}\"/></w:tblGrid>\
+         <w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:tcPr><w:tcW w:w=\"{DOCX_WIDTH}\" w:type=\"dxa\"/></w:tcPr>{cell}</w:tc></w:tr></w:tbl>{}",
+        para(&[], &ParaStyle::default())
+    )
+}
+
+/// The overlay version's tag over a support it adds: 「💡 加上的提示」 in the kind's colour,
+/// kept with what follows.
+fn docx_added_tag(kind: AddedKind) -> String {
+    let (_, hex, _) = added_colour(kind);
+    para(
+        &[run(
+            &format!("{} 加上的{}", kind.icon(), kind.label()),
+            RunStyle::BOLD.color(hex).size(18),
+        )],
+        &ParaStyle::default().before(60).keep_next(),
+    )
+}
+
+/// The icon run before a question's part that the overlay version adds; none otherwise.
+fn docx_added_icon(it: &SheetItem, part: AddedPart) -> Vec<String> {
+    added_on(it, part)
+        .map(|kind| {
+            let (_, hex, _) = added_colour(kind);
+            vec![run(&format!("{} ", kind.icon()), RunStyle::BOLD.color(hex))]
+        })
+        .unwrap_or_default()
+}
+
 /// A support box of a block in DOCX, kept on one page (issue #289): a chart as a two-column
 /// table (bold label | room to write or the given text), a checklist with a ☐ before each line,
 /// anything else as 「Heading: first line」 and one paragraph per line.
@@ -635,9 +727,15 @@ fn docx_item(out: &mut String, it: &SheetItem, teacher: bool) {
             &ParaStyle::default().indent(700).keep_next(),
         ));
     }
-    for (label, text) in it.support.iter().flat_map(support_lines) {
+    for (k, (label, text)) in it.support.iter().flat_map(support_lines).enumerate() {
+        let mut runs = if k == 0 {
+            docx_added_icon(it, AddedPart::Support)
+        } else {
+            Vec::new()
+        };
+        runs.extend([run(&label, RunStyle::BOLD), run(&text, RunStyle::default())]);
         out.push_str(&para(
-            &[run(&label, RunStyle::BOLD), run(&text, RunStyle::default())],
+            &runs,
             &ParaStyle::default()
                 .indent(if label.is_empty() { 700 } else { 400 })
                 .before(40)
@@ -646,22 +744,23 @@ fn docx_item(out: &mut String, it: &SheetItem, teacher: bool) {
     }
     let labelled = ParaStyle::default().indent(400).before(40).keep_next();
     if let Some(h) = &it.hint {
-        out.push_str(&para(
-            &[
-                run(label::HINT, RunStyle::BOLD.color(MUTED_INK)),
-                run(h, RunStyle::ITALIC.color(MUTED_INK)),
-            ],
-            &labelled,
-        ));
+        let mut runs = docx_added_icon(it, AddedPart::Hint);
+        runs.extend([
+            run(label::HINT, RunStyle::BOLD.color(MUTED_INK)),
+            run(h, RunStyle::ITALIC.color(MUTED_INK)),
+        ]);
+        out.push_str(&para(&runs, &labelled));
     }
     if let Some(f) = &it.frame {
-        out.push_str(&para(
-            &[
-                run(label::FRAME, RunStyle::BOLD),
-                run(f, RunStyle::default()),
-            ],
-            &labelled,
-        ));
+        let mut runs = docx_added_icon(it, AddedPart::Frame);
+        runs.extend([
+            run(label::FRAME, RunStyle::BOLD),
+            run(f, RunStyle::default()),
+        ]);
+        out.push_str(&para(&runs, &labelled));
+    }
+    if let Some(kind) = added_on(it, AddedPart::Organizer) {
+        out.push_str(&docx_added_tag(kind));
     }
     match answer_space(it) {
         AnswerSpace::Table(t) => {
@@ -974,6 +1073,9 @@ fn sheet_body(sheet: &Sheet, banner: Option<&str>, media: &mut Media<'_>) -> Str
         if let Some(n) = &sheet.tiering_note {
             body.push_str(&note(n));
         }
+        if let Some(o) = &sheet.overlay {
+            body.push_str(&docx_overlay_card(o));
+        }
     }
     body.push_str(&para(
         &[run(
@@ -1044,6 +1146,9 @@ fn sheet_body(sheet: &Sheet, banner: Option<&str>, media: &mut Media<'_>) -> Str
             }
         }
         for s in &b.supports {
+            if let Some(kind) = s.added {
+                body.push_str(&docx_added_tag(kind));
+            }
             docx_support(&mut body, s);
         }
         if let Some(n) = block_answer_lines(b) {
@@ -1059,7 +1164,12 @@ fn sheet_body(sheet: &Sheet, banner: Option<&str>, media: &mut Media<'_>) -> Str
             ));
             let mut rows = vec![vec!["Word".to_string(), "Meaning".to_string()]];
             for g in &b.glosses {
-                rows.push(vec![g.word.clone(), g.text()]);
+                let word = if g.added {
+                    format!("{} {}", AddedKind::Gloss.icon(), g.word)
+                } else {
+                    g.word.clone()
+                };
+                rows.push(vec![word, g.text()]);
             }
             body.push_str(&table(&[2600, DOCX_WIDTH - 2600], &rows, None, true));
         }
@@ -1881,6 +1991,104 @@ impl<'a> Layout<'a> {
         self.grid(indent, cols, t.rows.into(), row_h, &t.row_labels);
     }
 
+    /// Where the layout is: (page count, y), for [`Layout::added_bar`].
+    fn here(&self) -> (usize, f32) {
+        (self.pages.len(), self.y)
+    }
+
+    /// A coloured bar beside what was drawn since `from`: the overlay version's mark on a
+    /// support the version adds (issue #289). Across a page break it covers the part on this
+    /// page.
+    fn added_bar(&mut self, from: (usize, f32), x: f32, kind: AddedKind) {
+        let top = if from.0 == self.pages.len() {
+            from.1
+        } else {
+            MARGIN
+        };
+        let (colour, _, _) = added_colour(kind);
+        let bottom = self.y;
+        self.ops().push(Op::Line {
+            x1: x,
+            y1: top,
+            x2: x,
+            y2: bottom,
+            width: 2.5,
+            color: colour,
+        });
+    }
+
+    /// The overlay version's summary card (issue #289): a box with 「一般版（B 版）＝進階版
+    /// （C 版）＋以下鷹架」, one line per kind in its colour with its count and the colour of its
+    /// bar (the PDF marks with bars: its fonts have no emoji), and the questions the two
+    /// versions do not share.
+    fn overlay_card(&mut self, o: &OverlaySummary, body: Style) {
+        const PAD: f32 = 6.0;
+        let size = 10.0;
+        let lh = Self::line_height(size);
+        let mut lines: Vec<(String, Style)> = vec![(
+            o.title.clone(),
+            Style {
+                weight: Weight::Bold,
+                size,
+                ..body
+            },
+        )];
+        if o.counts.is_empty() {
+            lines.push((
+                "這個版本沒有比底稿多的鷹架。".to_string(),
+                Style { size, ..body },
+            ));
+        }
+        for c in &o.counts {
+            let (colour, _, name) = added_colour(c.kind);
+            lines.push((
+                format!("{}（{name}色直線）", c.text),
+                Style {
+                    weight: Weight::Bold,
+                    size,
+                    color: colour,
+                    ..body
+                },
+            ));
+        }
+        for w in &o.warnings {
+            lines.push((
+                format!("注意：{w}"),
+                Style {
+                    size,
+                    color: GOLD,
+                    ..body
+                },
+            ));
+        }
+        let wrapped: Vec<(Vec<String>, Style)> = lines
+            .into_iter()
+            .map(|(t, st)| (self.wrap(&t, st.weight, size, CONTENT_W - 2.0 * PAD), st))
+            .collect();
+        let h = wrapped
+            .iter()
+            .map(|(w, _)| w.len() as f32 * lh)
+            .sum::<f32>()
+            + 2.0 * PAD;
+        self.y += 4.0;
+        self.ensure(h);
+        let top = self.y;
+        self.ops().push(Op::Rect {
+            x: MARGIN,
+            y: top,
+            w: CONTENT_W,
+            h,
+        });
+        self.y = top + PAD;
+        for (ws, st) in wrapped {
+            for w in ws {
+                self.draw_line(&w, MARGIN + PAD, st);
+                self.y += lh;
+            }
+        }
+        self.y = top + h + 6.0;
+    }
+
     /// Widest single whitespace-separated token among `texts`, measured in `w`/`size`.
     ///
     /// WHY: the Word column has to be wide enough for the longest unbreakable piece of
@@ -2355,6 +2563,9 @@ fn pdf_item(l: &mut Layout<'_>, it: &SheetItem, teacher: bool) {
             },
         );
     }
+    // The overlay version marks each part this version adds with a coloured bar beside it.
+    let bar_x = MARGIN + indent - 6.0;
+    let from = l.here();
     for (label, text) in it.support.iter().flat_map(support_lines) {
         l.labelled(
             &label,
@@ -2373,6 +2584,10 @@ fn pdf_item(l: &mut Layout<'_>, it: &SheetItem, teacher: bool) {
             Weight::Bold,
         );
     }
+    if let Some(kind) = added_on(it, AddedPart::Support) {
+        l.added_bar(from, bar_x, kind);
+    }
+    let from = l.here();
     if let Some(h) = &it.hint {
         l.labelled(
             label::HINT,
@@ -2388,6 +2603,10 @@ fn pdf_item(l: &mut Layout<'_>, it: &SheetItem, teacher: bool) {
             Weight::Bold,
         );
     }
+    if let Some(kind) = added_on(it, AddedPart::Hint) {
+        l.added_bar(from, bar_x, kind);
+    }
+    let from = l.here();
     if let Some(f) = &it.frame {
         l.labelled(
             label::FRAME,
@@ -2402,9 +2621,18 @@ fn pdf_item(l: &mut Layout<'_>, it: &SheetItem, teacher: bool) {
             Weight::Bold,
         );
     }
+    if let Some(kind) = added_on(it, AddedPart::Frame) {
+        l.added_bar(from, bar_x, kind);
+    }
     match answer_space(it) {
         AnswerSpace::Table(t) => l.answer_table(indent, &t, 26.0),
-        AnswerSpace::Organizer(o) => l.organizer(o, indent),
+        AnswerSpace::Organizer(o) => {
+            let from = l.here();
+            l.organizer(o, indent);
+            if let Some(kind) = added_on(it, AddedPart::Organizer) {
+                l.added_bar(from, bar_x, kind);
+            }
+        }
         AnswerSpace::Box => l.grid(indent, 1, 1, 96.0, &[]),
         AnswerSpace::Lines(n) => l.answer_lines(n, indent),
     }
@@ -2479,6 +2707,9 @@ fn layout_sheet(l: &mut Layout<'_>, sheet: &Sheet) {
                     ..body
                 },
             );
+        }
+        if let Some(o) = &sheet.overlay {
+            l.overlay_card(o, body);
         }
     }
     l.paragraph(
@@ -2581,7 +2812,11 @@ fn layout_sheet(l: &mut Layout<'_>, sheet: &Sheet) {
             }
         }
         for s in &b.supports {
+            let from = l.here();
             pdf_support(l, s, body);
+            if let Some(kind) = s.added {
+                l.added_bar(from, MARGIN + 2.0, kind);
+            }
         }
         if let Some(n) = block_answer_lines(b) {
             l.answer_lines(n, 0.0);
@@ -2601,6 +2836,7 @@ fn layout_sheet(l: &mut Layout<'_>, sheet: &Sheet) {
                 },
             );
             for g in &b.glosses {
+                let from = l.here();
                 l.labelled(
                     &format!("{} ", g.word),
                     &g.text(),
@@ -2611,6 +2847,9 @@ fn layout_sheet(l: &mut Layout<'_>, sheet: &Sheet) {
                     },
                     Weight::Bold,
                 );
+                if g.added {
+                    l.added_bar(from, MARGIN + 2.0, AddedKind::Gloss);
+                }
             }
         }
         if let Some(n) = &b.teacher_notes {
@@ -2810,7 +3049,7 @@ mod tests {
                 steps: vec!["Read on your own.".into(), "Check with a partner.".into()],
                 steps_lead: crate::worksheet::assemble::STEPS_LEAD.into(),
                 vocabulary: vec![SheetWord { word: "stand".into(), level: Some(1), pos: "n.".into(), definition: "a small table".into(), task_word: false }],
-                supports: vec![SheetSupport { words: Vec::new(), kind_type: ScaffoldType::Verbal, kind: "句型框架".into(), heading: "Sentence frames".into(), content: "She started it because ___.".into(), layout: None }],
+                supports: vec![SheetSupport { words: Vec::new(), kind_type: ScaffoldType::Verbal, kind: "句型框架".into(), heading: "Sentence frames".into(), content: "She started it because ___.".into(), layout: None, added: None }],
                 items: (1..=30)
                     .map(|no| SheetItem {
                         id: format!("b1-i{no}"),
@@ -2836,6 +3075,7 @@ mod tests {
                         support: None,
                         scoring: None,
                         organizer: None,
+                        added: Vec::new(),
                     })
                     .collect(),
                 teacher_notes: teacher.then(|| "先找出關鍵句再推論。".to_string()),
@@ -2845,6 +3085,7 @@ mod tests {
                 glosses: vec![],
             }],
             end_words: Vec::new(),
+            overlay: None,
         }
     }
 
@@ -2942,6 +3183,7 @@ mod tests {
             heading: "Directions".into(),
             content: "Underline the topic sentence.\nCircle two details.".into(),
             layout: None,
+            added: None,
         }];
         let xml = document(docx(&s).unwrap());
         assert!(xml.contains(">Directions: <"));
@@ -2965,6 +3207,7 @@ mod tests {
                 heading: heading.into(),
                 layout: crate::worksheet::assemble::layout_of(kind, heading, &content),
                 content,
+                added: None,
             }
         };
         let mut s = sheet(Audience::Student);
@@ -2991,6 +3234,41 @@ mod tests {
         assert!(xml.contains(">☐  I named the source.<"));
         let pdf = pdf(&s).unwrap();
         assert!(pdf.starts_with(b"%PDF-"));
+    }
+
+    #[test]
+    fn the_overlay_version_prints_its_card_and_marks_in_docx_and_pdf() {
+        use crate::worksheet::assemble::{AddedMark, OverlayCount, OverlaySummary};
+        let mut s = sheet(Audience::Teacher);
+        s.overlay = Some(OverlaySummary {
+            base_level: Level::Advanced,
+            base_code: Some("C".into()),
+            title: "一般版（B 版）＝進階版（C 版）＋以下鷹架".into(),
+            counts: vec![OverlayCount {
+                kind: AddedKind::Hint,
+                icon: AddedKind::Hint.icon(),
+                label: AddedKind::Hint.label(),
+                count: 2,
+                text: "提示 2 則".into(),
+            }],
+            warnings: vec![
+                "第 7 題只在一般版（B 版），進階版（C 版）沒有：兩版的題號會對不上。".into(),
+            ],
+        });
+        s.blocks[0].supports[0].added = Some(AddedKind::Hint);
+        let it = &mut s.blocks[0].items[0];
+        it.hint = Some("Look at paragraph 2.".into());
+        it.added = vec![AddedMark {
+            part: AddedPart::Hint,
+            kind: AddedKind::Hint,
+        }];
+        let xml = document(docx(&s).unwrap());
+        assert!(xml.contains("一般版（B 版）＝進階版（C 版）＋以下鷹架"));
+        assert!(xml.contains("💡 提示 2 則"));
+        assert!(xml.contains("⚠ 第 7 題只在一般版"));
+        assert!(xml.contains("💡 加上的提示"), "the tag over an added box");
+        assert!(xml.contains(">💡 <"), "the icon before an added hint");
+        assert!(pdf(&s).unwrap().starts_with(b"%PDF-"));
     }
 
     #[test]
@@ -3234,6 +3512,7 @@ mod tests {
             pos: "v.".into(),
             meaning_zh: "拋棄".into(),
             definition_en: "to leave and not come back".into(),
+            added: false,
         }];
         let xml = document(docx(&s).unwrap());
         let glossary = xml.find(GLOSSARY).expect("the Glossary heading");

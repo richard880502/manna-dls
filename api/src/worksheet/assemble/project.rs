@@ -155,6 +155,7 @@ fn project_item(
             .filter(|t| teacher && !t.scoring.trim().is_empty())
             .map(|t| t.scoring.trim().to_string()),
         organizer,
+        added: Vec::new(),
     }
 }
 
@@ -190,6 +191,7 @@ fn project_supports(scaffolds: &[&Scaffold], refs: &dyn Fn(&str) -> String) -> V
                 heading: heading.to_string(),
                 content: refs(content),
                 layout,
+                added: None,
             })
         })
         .collect()
@@ -324,6 +326,7 @@ pub fn project(title: &str, content: &Content, level: Level, audience: Audience)
                     pos: g.pos.trim().to_string(),
                     meaning_zh: g.meaning_zh.trim().to_string(),
                     definition_en: g.definition_en.trim().to_string(),
+                    added: false,
                 })
                 .collect(),
         });
@@ -381,6 +384,7 @@ pub fn project(title: &str, content: &Content, level: Level, audience: Audience)
         },
         blocks,
         end_words,
+        overlay: None,
     }
 }
 
