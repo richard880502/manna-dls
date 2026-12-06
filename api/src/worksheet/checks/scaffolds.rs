@@ -569,7 +569,7 @@ mod item_frame_tests {
             "Use the frame: The three risks are ___, ___, and ___.",
             "The three risks are ______.",
             "Try this sentence starter to answer.",
-            "Use the sentence pattern: I think ___.",
+            "Use the sentence pattern from the box.",
         ] {
             assert!(
                 item_hint(frame, "").unwrap_err().contains("句型框架"),
