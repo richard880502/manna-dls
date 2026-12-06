@@ -1,3 +1,4 @@
+import { WorksheetPolish } from "../TextPolish";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { WsAudience, WsBlock, WsLevel } from "../../../api/types";
@@ -145,18 +146,20 @@ export function WorksheetWorkspace({
           Manna 正在改這份學習單，完成後就能繼續編輯。
         </p>
       )}
-      <ResultView
-        ws={ws}
-        level={level}
-        onLevel={setLevel}
-        audience={audience}
-        embedded={chat !== undefined}
-        frozen={frozen}
-        interactionOf={interactionOf}
-        highlight={chat?.highlight ?? highlight}
-        blockTarget={chat?.blockTarget}
-        reviseReloadKey={(chat?.proposalsKey ?? 0) + adaptKey}
-      />
+      <WorksheetPolish worksheetId={state.id} ws={ws}>
+        <ResultView
+          ws={ws}
+          level={level}
+          onLevel={setLevel}
+          audience={audience}
+          embedded={chat !== undefined}
+          frozen={frozen}
+          interactionOf={interactionOf}
+          highlight={chat?.highlight ?? highlight}
+          blockTarget={chat?.blockTarget}
+          reviseReloadKey={(chat?.proposalsKey ?? 0) + adaptKey}
+        />
+      </WorksheetPolish>
       {dialog?.kind === "print" && (
         <PrintPreviewDialog
           worksheetId={state.id}

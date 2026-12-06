@@ -59,6 +59,7 @@ export function ItemEditor({
     <li value={no}>
       <SheetText
         label={`題目 ${no}`}
+        polish={{ field: "prompt", block_id: blockId, item_id: item.id }}
         note={{ block_id: blockId, field: "item", item_id: item.id, onNote: setDraft }}
         value={item.prompt}
         placeholder={promptPlaceholder(item.answer_format)}

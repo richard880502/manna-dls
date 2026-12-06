@@ -486,3 +486,18 @@ export interface WsBlockSource {
   owner_name?: string;
   is_mine: boolean;
 }
+
+
+export type WorksheetPolishTarget =
+  | { field: "instructions"; block_id: string }
+  | { field: "prompt"; block_id: string; item_id: string };
+
+export interface WorksheetPolishPreview {
+  id: number;
+  original: string;
+  suggestion: string;
+}
+
+export type WorksheetPolishDecision =
+  | { choice: "adopt" | "reject" }
+  | { choice: "revise"; text: string };

@@ -1,3 +1,5 @@
+import type { WorksheetPolishTarget } from "../../api/types";
+import { TextPolishButton } from "./TextPolish";
 import { useAutoGrow } from "../../lib/useAutoGrow";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { QUOTE_MAX, type SheetSelection } from "../../lib/blockRevise";
@@ -32,6 +34,7 @@ export function SheetText({
   className = "",
   lang = "en",
   note,
+  polish,
 }: {
   label: string;
   value: string;
@@ -41,6 +44,7 @@ export function SheetText({
   className?: string;
   lang?: string;
   note?: NoteTarget;
+  polish?: WorksheetPolishTarget;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -156,6 +160,7 @@ export function SheetText({
           加註記
         </button>
       )}
+      {polish && <TextPolishButton target={polish} label={label} value={value} disabled={disabled} />}
     </Fragment>
   );
 }

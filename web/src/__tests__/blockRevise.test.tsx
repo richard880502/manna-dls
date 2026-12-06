@@ -394,6 +394,45 @@ describe("編輯器: 改這一區, notes and saving", () => {
     expect((await openBlockMore(user, editorBlock())).getByRole("button", { name: "復原上一版" })).toBeInTheDocument();
   });
 
+  it("previews and edits one question's polish without saving before the teacher confirms", async () => {
+    const original = worksheet();
+    const originalQuestion = original.content.blocks.find((block) => block.id === "b2")!.items[1]!;
+    const suggestion = "What happened to the umbrellas?";
+    const final = "What happened to the umbrellas in the first month?";
+    let current = original;
+    const api = mockApi(editorRoutes(original, {
+      [`GET ${WS}`]: () => current,
+      [`POST ${WS}/text-polish`]: { id: 42, original: originalQuestion.prompt, suggestion },
+      [`POST ${WS}/text-polish/42/decision`]: () => {
+        current = { ...original, version_no: original.version_no + 1, content: {
+          ...original.content, blocks: original.content.blocks.map((block) => block.id === "b2" ? {
+            ...block, items: block.items.map((item) => item.id === originalQuestion.id ? { ...item, prompt: final } : item),
+          } : block),
+        } };
+        return { version_no: current.version_no };
+      },
+    }));
+    const user = userEvent.setup();
+    renderApp("/worksheets/11");
+    const block = within(await screen.findByRole("region", { name: "區塊 B" }));
+    const field = await block.findByRole("textbox", { name: "題目 3" });
+    await user.click(block.getByRole("button", { name: "潤飾 題目 3" }));
+    const preview = within(await screen.findByRole("dialog", { name: "潤飾 題目 3" }));
+    expect(await preview.findByText(suggestion)).toBeInTheDocument();
+    expect(field).toHaveValue(originalQuestion.prompt);
+    expect(api.lastBody("POST", `${WS}/text-polish`)).toEqual({
+      target: { field: "prompt", block_id: "b2", item_id: originalQuestion.id }, original: originalQuestion.prompt,
+    });
+    expect(api.callsTo("POST", `${WS}/text-polish/42/decision`)).toHaveLength(0);
+    await user.click(preview.getByRole("button", { name: "修改" }));
+    const edit = preview.getByRole("textbox", { name: "修改後文字" });
+    await user.clear(edit);
+    await user.type(edit, final);
+    await user.click(preview.getByRole("button", { name: "修改後採用" }));
+    await waitFor(() => expect(field).toHaveValue(final));
+    expect(api.lastBody("POST", `${WS}/text-polish/42/decision`)).toEqual({ choice: "revise", text: final });
+  });
+
   it("註記 on a question saves a note on it; 加註記 on the block", async () => {
     const api = mockApi(
       editorRoutes(worksheet(), {

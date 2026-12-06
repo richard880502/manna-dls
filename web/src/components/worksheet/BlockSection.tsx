@@ -242,6 +242,7 @@ export function BlockSection({
 
       <SheetText
         label={`作答指示 ${name}`}
+        polish={{ field: "instructions", block_id: block.id }}
         className="is-steps"
         note={{ block_id: block.id, field: "instructions", onNote: setDraft }}
         value={block.instructions}
