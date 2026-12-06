@@ -50,7 +50,7 @@
 |---|---|---|---|
 | `read_block` | `block_id` | 回傳該區完整內容（題目含答案、表格、鷹架全文、字詞表、Glossary、圖格描述） | — |
 | `edit_block` | `block_id`, `title?`, `instructions?`, `items?`（完整取代這一區的題目；每題 `answer_format, prompt, options, answer, table?{columns, row_labels}`） | 改標題／作答指示／題目 | `check_block_change`（`evaluate_section`：固定作答方式、題幹不含答案、音節、題數、表格欄列與標題檢查）；每題保留原本的 Bloom、提示、versions，句型框架與表格只在題目沒變時保留 |
-| `edit_scaffolds` | `block_id`, `steps?`（程序鷹架的步驟）, `frames?`（`[{item_no, frame}]`，`""` 拿掉）, `hints?`（`[{item_no, hint}]`）, `word_bank?{words, lang, show_meaning[]}` | 改步驟鷹架、逐題句型框架與提示、Word bank | 步驟 1–12 步；`item_frame`／`frame_format`（只有簡答題與段落寫作、英文、要有空格、不含答案）；`item_hint`；Word bank 的字要是英文字，詞性由詞彙表補，沒有字義的字不能勾選印出字義 |
+| `edit_scaffolds` | `block_id`, `steps?`（程序鷹架的步驟）, `frames?`（`[{item_no, frame}]`，`""` 拿掉）, `hints?`（`[{item_no, hint}]`）, `word_bank?{words, lang, show_meaning[]}` | 改步驟鷹架、逐題句型框架與提示、Word bank | 步驟 1–12 步；`item_frame`（任何題型都可以有、英文、要有空格、不含答案）；`item_hint`（不可有空格或指向句型框架）；Word bank 的字要是英文字，詞性由詞彙表補，沒有字義的字不能勾選印出字義 |
 | `edit_key_vocabulary` | `block_id?`（預設有 Key Vocabulary 的那一區）, `add[]{word, pos, definition, meaning_zh}`, `remove[]`, `language?`（`en`｜`zh`） | 增減 Key Vocabulary、切換字義語言 | 字要出現在教材或這一區；詞性經 `key_vocab::normalise_pos`／`resolve_pos`（詞彙表只有一個詞性時以詞彙表為準）；級別一律由程式查詞彙表；指示用語不能拿掉；全部拿掉時保留 `vocabulary_removed` |
 | `redraw_picture` | `slot_id`, `note` | 依老師的要求重畫一張圖（記為重畫，`note` 當附註） | 圖片要開、有儲存空間、這張圖已畫過且沒在繪製中；每份學習單的重畫上限（這一輪已排的也算）；`checked_hint`（≤200 字、沒有網址） |
 | `add_block` | `after_block_id?`, `title`, `instructions`, `items` | 新增一個活動區塊（`null`＝放最前面） | 同 `edit_block`；最多 60 區 |

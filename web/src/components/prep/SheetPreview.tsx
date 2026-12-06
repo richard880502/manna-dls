@@ -1,4 +1,5 @@
-import type { WsSheet, WsSheetBlock, WsSheetWord } from "../../api/types";
+import type { ReactNode } from "react";
+import type { WsAddedKind, WsAddedPart, WsSheet, WsSheetBlock, WsSheetWord } from "../../api/types";
 import { blockBloomLine, isBloom } from "../../lib/bloom";
 import {
   AUDIENCE_LABEL,
@@ -16,6 +17,8 @@ import { GlossaryBox } from "../worksheet/Glossary";
 import { OrganizerView } from "../worksheet/Organizer";
 import { printedObjective } from "../../lib/objectives";
 import { SlotPicture, viewOfSheetImage } from "../worksheet/SlotPicture";
+import { OverlayCard } from "./OverlayCard";
+import { SupportBox } from "./SupportBox";
 
 /** A block's name in the teacher's words: 「A 暖身」, 「Exit ticket」. */
 const sheetBlockName = (b: Pick<WsSheetBlock, "kind" | "label">) =>
@@ -35,6 +38,36 @@ function SheetKeyVocabulary({ words, label }: { words: WsSheetWord[]; label: str
 }
 
 type WsSheetItem = WsSheetBlock["items"][number];
+
+/** The overlay version's name for each kind of added support, with its icon (issue #289). */
+const ADDED: Record<WsAddedKind, { icon: string; label: string }> = {
+  hint: { icon: "💡", label: "提示" },
+  organizer: { icon: "🗂", label: "組織圖" },
+  example: { icon: "📝", label: "範例" },
+  checklist: { icon: "✅", label: "檢核表" },
+  gloss: { icon: "📖", label: "語詞說明" },
+};
+
+/** The kind of support a question adds on one of its parts (overlay version only). */
+const addedOn = (it: WsSheetItem, part: WsAddedPart): WsAddedKind | undefined =>
+  it.added?.find((m) => m.part === part)?.kind;
+
+/**
+ * A part the overlay version adds over its base: framed in its kind's colour under a tag
+ * (「💡 加上的提示」), hidden with the rest when the teacher switches the marks off. Anything
+ * else prints as it is.
+ */
+function Added({ kind, children }: { kind: WsAddedKind | undefined; children: ReactNode }) {
+  if (!kind) return <>{children}</>;
+  return (
+    <div className={`ws-added ws-added-${kind}`} lang="zh-Hant">
+      <span className="ws-added-tag">
+        {ADDED[kind].icon} 加上的{ADDED[kind].label}
+      </span>
+      {children}
+    </div>
+  );
+}
 
 /** The answer, scoring note and evidence of one question, as the teacher sheet draws them. */
 function AnswerBox({ it }: { it: WsSheetItem }) {
@@ -71,9 +104,12 @@ function AnswerBox({ it }: { it: WsSheetItem }) {
 export function SheetPreview({
   sheet,
   pictures,
+  showAdded = true,
 }: {
   sheet: WsSheet;
   pictures: { worksheetId: number; load: (imageId: number) => Promise<Blob> };
+  /** Overlay version: false hides what the version adds, leaving the base version's sheet. */
+  showAdded?: boolean;
 }) {
   const teacher = sheet.audience === "teacher";
   // T9: a student sheet is named by its neutral code, never by the level.
@@ -81,7 +117,7 @@ export function SheetPreview({
   const name =
     !teacher && code ? `${versionLabel(code)} ${AUDIENCE_LABEL.student}` : `${LEVEL_LABEL[sheet.level]} ${AUDIENCE_LABEL[sheet.audience]}`;
   return (
-    <article className="ws prep-sheet" lang="en" aria-label={name}>
+    <article className={`ws prep-sheet${showAdded ? "" : " hide-added"}`} lang="en" aria-label={name}>
       <p className="prep-sheet-title">{sheet.title}</p>
       <p className="ws-meta">
         <span>Class ______</span>
@@ -94,6 +130,7 @@ export function SheetPreview({
           {sheet.tiering_note}
         </p>
       )}
+      {sheet.overlay && <OverlayCard summary={sheet.overlay} />}
       {sheet.objectives.length > 0 && (
         <section className="ws-block ws-objectives" aria-label="學習目標">
           <h3>Today I can …</h3>
@@ -162,10 +199,9 @@ export function SheetPreview({
             )}
             {b.supports.map((s, i) => (
               // oxlint-disable-next-line react/no-array-index-key -- supports have no id on the sheet
-              <div key={i} className="ws-support">
-                <p className="ws-support-head">{s.heading ?? s.kind}</p>
-                <p className="prep-pre">{s.content}</p>
-              </div>
+              <Added key={i} kind={s.added}>
+                <SupportBox support={s} />
+              </Added>
             ))}
             {b.items.length > 0 && (
               <ol className="ws-items">
@@ -189,13 +225,20 @@ export function SheetPreview({
                           ))}
                         </ul>
                       )}
-                      {it.hint?.trim() && <p className="ws-hint-print">Hint: {it.hint}</p>}
+                      {it.hint?.trim() && (
+                        <Added kind={addedOn(it, "hint")}>
+                          <p className="ws-hint-print">Hint: {it.hint}</p>
+                        </Added>
+                      )}
                       {it.frame?.trim() && (
-                        <p className="ws-hint-print ws-frame-print" aria-label={`Sentence frame ${it.no}`}>
-                          <strong>Sentence frame:</strong> {it.frame}
-                        </p>
+                        <Added kind={addedOn(it, "frame")}>
+                          <p className="ws-hint-print ws-frame-print" aria-label={`Sentence frame ${it.no}`}>
+                            <strong>Sentence frame:</strong> {it.frame}
+                          </p>
+                        </Added>
                       )}
                       {it.support && (
+                        <Added kind={addedOn(it, "support")}>
                         <div className="ws-hint-print ws-item-support" aria-label={`${it.support.heading} ${it.no}`}>
                           {it.support.kind === "word_bank" ? (
                             <p>
@@ -215,6 +258,7 @@ export function SheetPreview({
                             </p>
                           )}
                         </div>
+                        </Added>
                       )}
                       {it.table && (
                         <table className="ws-answer-grid" aria-label={`作答表格 ${it.no}`}>
@@ -251,7 +295,9 @@ export function SheetPreview({
                         </table>
                       )}
                       {it.organizer ? (
-                        <OrganizerView org={it.organizer} />
+                        <Added kind={addedOn(it, "organizer")}>
+                          <OrganizerView org={it.organizer} />
+                        </Added>
                       ) : (
                         it.answer_format === "圖像組織" && (
                           <div className="ws-organizer" role="img" aria-label={`圖像組織作答框 ${it.no}`} />
@@ -265,7 +311,12 @@ export function SheetPreview({
                 })}
               </ol>
             )}
-            <GlossaryBox glosses={b.glosses ?? []} name={name} />
+            <GlossaryBox glosses={(b.glosses ?? []).filter((g) => !g.added)} name={name} />
+            {(b.glosses ?? []).some((g) => g.added) && (
+              <Added kind="gloss">
+                <GlossaryBox glosses={(b.glosses ?? []).filter((g) => g.added)} name={name} />
+              </Added>
+            )}
             {teacher && b.teacher_notes?.trim() && (
               <div className="ws-answer ws-notes" lang="zh-Hant">
                 <div className="ws-answer-row">

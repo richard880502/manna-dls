@@ -687,9 +687,9 @@ export const api = {
   /** 套用老師的選擇：寫成新版本並重新分析；分析之後學習單改過 → 409 */
   applyWorksheetVocab: (id: number, checkId: number, body: WsVocabApplyRequest) =>
     post<WsVocabApplied>(`/worksheets/${id}/checks/${checkId}/apply`, body),
-  /** 學生版／教師版的投影（唯讀預覽用）；不給 level 時伺服器用第一個版本 */
-  worksheetSheet: (id: number, audience: WsAudience, level?: WsLevel) =>
-    get<WsSheet>(`/worksheets/${id}/sheet`, { level, audience }),
+  /** 學生版／教師版的投影（唯讀預覽用）；不給 level 時伺服器用第一個版本；base＝疊加式教師版的底稿版本 */
+  worksheetSheet: (id: number, audience: WsAudience, level?: WsLevel, base?: WsLevel) =>
+    get<WsSheet>(`/worksheets/${id}/sheet`, { level, audience, base }),
   /** 學習單的圖片：各圖片位置目前的圖 */
   worksheetImages: (id: number) => get<WorksheetImages>(`/worksheets/${id}/images`),
   /** 一張存好的圖（JPEG；帶老師的權杖） */

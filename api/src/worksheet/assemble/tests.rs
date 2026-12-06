@@ -511,9 +511,9 @@ fn versions_share_the_core_and_differ_in_support() {
             "the program adds steps when the model gave none"
         );
     }
-    // More room to answer in the higher versions.
-    assert_eq!(basic.blocks[1].items[1].lines, 4);
-    assert_eq!(advanced.blocks[1].items[0].lines, 6);
+    // The same room to answer in every version (issue #289).
+    assert_eq!(basic.blocks[1].items[1].lines, 5);
+    assert_eq!(advanced.blocks[1].items[0].lines, 5);
     assert_eq!(advanced.blocks[1].items[1].lines, 0);
 }
 
@@ -994,6 +994,7 @@ fn row_labels_become_a_first_column_and_an_old_table_prints_as_before() {
         columns: vec!["Path A".into(), " Path B ".into()],
         rows: 3,
         row_labels: vec![" Claim ".into(), "Supporting detail".into()],
+        label_heading: String::new(),
     };
     let s = SheetTable::of(&t);
     // A corner cell for the labels, then the headings; every row has a label (or none).
@@ -1032,6 +1033,7 @@ fn each_format_prints_its_own_answer_space() {
         columns: vec![" Problem ".into(), "Solution".into(), String::new()],
         rows: 5,
         row_labels: Vec::new(),
+        label_heading: String::new(),
     });
     let mut legacy = q("legacy", "");
     legacy.answer_format = None;
@@ -1293,5 +1295,58 @@ fn a_sheet_uses_one_name_for_one_idea() {
     assert_eq!(
         one[0].items[0].prompt,
         "Name one feature of expository writing."
+    );
+}
+
+#[test]
+fn the_overlay_marks_what_a_version_adds_and_counts_it() {
+    // Issue #289: one teacher sheet that shows what the more supported version adds.
+    let mut c = content();
+    c.blocks[1].items[1].hint = "Look at the last paragraph.".into();
+    c.blocks[1].items[1].frame = "Hi, everyone. I think ___ because ___. Thanks.".into();
+    let mut basic = project("T", &c, Level::Basic, Audience::Teacher);
+    assert!(basic.overlay.is_none(), "only when asked");
+    overlay(&mut basic, "T", &c, Level::Advanced);
+    let o = basic.overlay.clone().unwrap();
+    assert!(
+        o.title.starts_with("基礎版") && o.title.contains("＝進階版"),
+        "{}",
+        o.title
+    );
+    // The shared question: its hint and frame print in 基礎版 only.
+    let shared = basic.blocks[1].items.iter().find(|i| i.id == "c").unwrap();
+    let parts: Vec<AddedPart> = shared.added.iter().map(|m| m.part).collect();
+    assert_eq!(parts, [AddedPart::Hint, AddedPart::Frame]);
+    // The block's frames and hints boxes are 基礎版's (and 一般版's) only.
+    let added: Vec<Option<AddedKind>> = basic.blocks[1].supports.iter().map(|s| s.added).collect();
+    assert!(
+        added.iter().all(|a| *a == Some(AddedKind::Hint)),
+        "{added:?}"
+    );
+    let hints = o.counts.iter().find(|n| n.kind == AddedKind::Hint).unwrap();
+    assert_eq!(hints.count, 2 + added.len());
+    assert!(hints.text.starts_with("提示 ") && hints.text.ends_with(" 則"));
+    // Questions of one version only are said, both ways (the versions should match).
+    assert_eq!(o.warnings.len(), 2, "{:?}", o.warnings);
+    // A hint that gives the answer away is said too.
+    c.blocks[1].items[1].hint = "Read the word immediately before professor.".into();
+    let mut again = project("T", &c, Level::Basic, Audience::Teacher);
+    overlay(&mut again, "T", &c, Level::Advanced);
+    let warnings = again.overlay.unwrap().warnings;
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("可能洩漏答案") && w.contains("哪個字的前後")),
+        "{warnings:?}"
+    );
+    // The base marks nothing against itself: a version that adds nothing says so in counts.
+    let mut adv = project("T", &c, Level::Advanced, Audience::Teacher);
+    overlay(&mut adv, "T", &c, Level::Advanced);
+    let none = adv.overlay.unwrap();
+    assert!(none.counts.is_empty());
+    let json = serde_json::to_value(project("T", &c, Level::Basic, Audience::Teacher)).unwrap();
+    assert!(
+        json.get("overlay").is_none(),
+        "absent from every other sheet"
     );
 }

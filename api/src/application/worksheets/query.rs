@@ -8,7 +8,7 @@ use super::synchronization::lesson_sop_diff;
 use crate::error::{AppError, AppResult};
 use crate::progress::Progress;
 use crate::worksheet::ai::{self as ws_ai, Job};
-use crate::worksheet::assemble::{keep_original_text, project, Sheet};
+use crate::worksheet::assemble::{keep_original_text, overlay, project, Sheet};
 use crate::worksheet::images::{self, WorksheetImages};
 use crate::worksheet::store::{self, Summary, Worksheet};
 use crate::worksheet::sync;
@@ -140,6 +140,10 @@ pub struct SheetQuery {
     pub level: Option<String>,
     pub audience: Option<String>,
     pub format: Option<String>,
+    /// The overlay teacher version (issue #289): the other version (basic | standard |
+    /// advanced) this one is compared with; every support this version adds over it is marked
+    /// and a summary card goes on top. Teacher sheets only.
+    pub base: Option<String>,
 }
 
 pub(crate) fn sheet_for(ws: &Worksheet, content: &Content, q: &SheetQuery) -> AppResult<Sheet> {
@@ -160,6 +164,19 @@ pub(crate) fn sheet_for(ws: &Worksheet, content: &Content, q: &SheetQuery) -> Ap
         None => Audience::Student,
     };
     let mut sheet = project(&ws.title, content, level, audience);
+    if let Some(base) = q.base.as_deref().map(str::trim).filter(|b| !b.is_empty()) {
+        let base = Level::parse(base)
+            .ok_or_else(|| AppError::bad_request("base 需為 basic、standard 或 advanced。"))?;
+        if audience != Audience::Teacher {
+            return Err(AppError::bad_request("疊加版只有教師版。"));
+        }
+        if base == level || !content.levels.contains(&base) {
+            return Err(AppError::bad_request(
+                "疊加版要拿這份學習單的另一個版本當底稿。",
+            ));
+        }
+        overlay(&mut sheet, &ws.title, content, base);
+    }
     keep_original_text(&mut sheet, content, &ws.material);
     Ok(sheet)
 }

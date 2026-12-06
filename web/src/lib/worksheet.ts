@@ -674,16 +674,18 @@ export function newBlock(levels: WsLevel[]): WsBlock {
   };
 }
 
-const LINES: Record<WsLevel, number> = { basic: 2, standard: 3, advanced: 4 };
+/** Writing lines under a 簡答題, the same in every version (`ANSWER_LINES` on the server). */
+const LINES = 3;
 
 /**
  * Writing lines under a question, as the server prints them (`answer_lines`): 簡答題 (and a
- * question without a format) by the version, 段落寫作 two more. The other formats are answered
- * on the choices, in the blanks, in the table (表格整理) or in the box (圖像組織).
+ * question without a format) the same in every version (issue #289: a version with more support
+ * never gets less room to write), 段落寫作 two more. The other formats are answered on the
+ * choices, in the blanks, in the table (表格整理) or in the box (圖像組織).
  */
-export function answerLines(item: Pick<WsItem, "answer_format">, level: WsLevel): number {
-  if (item.answer_format === null || item.answer_format === "簡答題") return LINES[level];
-  if (item.answer_format === "段落寫作") return LINES[level] + 2;
+export function answerLines(item: Pick<WsItem, "answer_format">, _level: WsLevel): number {
+  if (item.answer_format === null || item.answer_format === "簡答題") return LINES;
+  if (item.answer_format === "段落寫作") return LINES + 2;
   return 0;
 }
 

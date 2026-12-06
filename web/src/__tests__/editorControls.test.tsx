@@ -353,10 +353,10 @@ describe("report 1: choosing an answer format changes the sheet", { timeout: 20_
 
     // 段落寫作: lines, more than a short answer; the choices are not shown (nor printed).
     await user.selectOptions(select, "段落寫作");
-    expect(linesOf(1)).toHaveAccessibleName("作答線 1：4 行");
+    expect(linesOf(1)).toHaveAccessibleName("作答線 1：5 行");
     expect(question(1).queryByRole("group", { name: "選項 1" })).not.toBeInTheDocument();
     await user.selectOptions(select, "簡答題");
-    expect(linesOf(1)).toHaveAccessibleName("作答線 1：2 行");
+    expect(linesOf(1)).toHaveAccessibleName("作答線 1：3 行");
 
     // Back to 選擇題: the teacher's choices again.
     await user.selectOptions(select, "選擇題");
@@ -390,7 +390,7 @@ describe("report 1: choosing an answer format changes the sheet", { timeout: 20_
     expect(question(2).queryByText(/選項還留著/)).not.toBeInTheDocument();
     // Lines show in the teacher view too, as on the printed teacher sheet.
     await user.click(screen.getByRole("radio", { name: "教師版" }));
-    expect(linesOf(1)).toHaveAccessibleName("作答線 1：2 行");
+    expect(linesOf(1)).toHaveAccessibleName("作答線 1：3 行");
   });
 });
 

@@ -451,7 +451,7 @@ async fn labels_outside_the_spec_sets_are_rejected() {
 }
 
 #[tokio::test]
-async fn only_the_selected_versions_are_made_and_they_share_the_core() {
+async fn only_the_selected_versions_are_made_and_they_ask_the_same_questions() {
     let app = test_app!();
     let t = app.teacher("T-001", "general").await;
     let id = direct(&app, &t, &passage("")).await["id"].as_i64().unwrap();
@@ -479,16 +479,10 @@ async fn only_the_selected_versions_are_made_and_they_share_the_core() {
             .collect()
     };
     let (b, a) = (prompts(&basic), prompts(&advanced));
-    assert!(
-        b.iter().any(|p| p.starts_with("Underline")),
-        "basic has the support item"
-    );
-    assert!(
-        a.iter().any(|p| p.starts_with("Do you agree")),
-        "advanced has the challenge item"
-    );
-    let core: Vec<&String> = b.iter().filter(|p| a.contains(p)).collect();
-    assert!(!core.is_empty(), "the core tasks are the same");
+    // Every version has the same questions in the same order (issue #289): the numbers match
+    // when a class uses both versions.
+    assert!(!b.is_empty());
+    assert_eq!(b, a, "the same questions in every version");
     let supports = |s: &Value| s["blocks"][1]["supports"].as_array().unwrap().len();
     assert!(supports(&basic) > supports(&advanced));
     // Same objectives in every version.
@@ -2001,6 +1995,9 @@ async fn sentence_frames_and_hints_go_under_their_own_question() {
     assert_eq!(check(&calls[0].1, "supports_wellformed")["passed"], false);
     assert_eq!(check(&calls[1].1, "supports_wellformed")["passed"], true);
 
+    let open = |i: &Value| i["answer_format"] == "簡答題" || i["answer_format"] == "段落寫作";
+    let mut openings: Vec<String> = Vec::new();
+    let mut closed_framed = 0;
     for b in blocks(&state)
         .into_iter()
         .filter(|b| b["kind"] == "activity")
@@ -2013,11 +2010,12 @@ async fn sentence_frames_and_hints_go_under_their_own_question() {
             );
         }
         for item in b["items"].as_array().unwrap() {
-            let open = item["answer_format"] == "簡答題" || item["answer_format"] == "段落寫作";
+            // Every question is shared aloud (issue #272): each has a frame, whatever its format.
             let frame = item["frame"].as_str().unwrap_or_default();
-            assert_eq!(open, !frame.is_empty(), "{item}");
-            if open {
-                assert!(frame.starts_with("Hello, everyone.") && frame.contains("___"));
+            assert!(frame.contains("___"), "{item}");
+            openings.push(frame.split(". ").next().unwrap_or_default().to_string());
+            if !open(item) {
+                closed_framed += 1;
             }
             assert!(
                 !item["hint"].as_str().unwrap_or_default().is_empty(),
@@ -2026,6 +2024,13 @@ async fn sentence_frames_and_hints_go_under_their_own_question() {
             );
         }
     }
+    assert!(closed_framed > 0, "a choice or a table has its frame too");
+    openings.sort();
+    openings.dedup();
+    assert!(
+        openings.len() > 1,
+        "the frames open in different ways: {openings:?}"
+    );
 
     // Printed under the question, in both audiences; the hint in 基礎版.
     for audience in ["student", "teacher"] {
@@ -2038,9 +2043,7 @@ async fn sentence_frames_and_hints_go_under_their_own_question() {
             .collect();
         let framed: Vec<&Value> = items.iter().filter(|i| i.get("frame").is_some()).collect();
         assert!(!framed.is_empty(), "{audience}");
-        assert!(framed
-            .iter()
-            .all(|i| i["answer_format"] == "簡答題" || i["answer_format"] == "段落寫作"));
+        assert!(framed.iter().any(|i| !open(i)), "{audience}");
         assert!(items.iter().any(|i| i.get("hint").is_some()));
     }
 }

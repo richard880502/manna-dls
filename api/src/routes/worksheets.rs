@@ -292,8 +292,17 @@ pub async fn export(
             .as_deref()
             .map(|code| format!("_{code}版"))
             .unwrap_or_default(),
-        Audience::Teacher => format!("_{}", level.label()),
+        // The overlay teacher version names both versions (issue #289).
+        Audience::Teacher => match &sheet.overlay {
+            Some(o) => format!(
+                "_疊加版（{}＝{}＋鷹架）",
+                level.label(),
+                o.base_level.label()
+            ),
+            None => format!("_{}", level.label()),
+        },
     };
+    let base = sheet.overlay.as_ref().map(|o| o.base_level);
     let pdf = format == "pdf";
     let (bytes, content_type) = render_export(sheet, Arc::new(bank), pdf).await?;
     let name = format!(
@@ -311,7 +320,7 @@ pub async fn export(
         "worksheet_exported",
         json!({
             "worksheet_id": id, "version_no": latest.version_no, "format": format,
-            "level": level, "audience": audience, "bytes": bytes.len(),
+            "level": level, "audience": audience, "base": base, "bytes": bytes.len(),
             "pictures": pictures, "pictures_embedded": embedded,
         }),
     )
@@ -432,6 +441,7 @@ pub async fn export_bundle(
                 level: q.level.clone(),
                 audience: Some(audience.to_string()),
                 format: None,
+                base: None,
             };
             sheets.push((audience, decorated(&ws, &latest.content, &q, &slots)?));
         }

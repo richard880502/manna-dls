@@ -155,6 +155,7 @@ fn project_item(
             .filter(|t| teacher && !t.scoring.trim().is_empty())
             .map(|t| t.scoring.trim().to_string()),
         organizer,
+        added: Vec::new(),
     }
 }
 
@@ -178,6 +179,7 @@ fn project_supports(scaffolds: &[&Scaffold], refs: &dyn Fn(&str) -> String) -> V
                 s.content.clone()
             };
             let content = without_heading(&text, heading);
+            let layout = layout_of(&s.kind, heading, content);
             (!content.is_empty()).then(|| SheetSupport {
                 kind_type: s.kind_type,
                 kind: s.kind.clone(),
@@ -188,9 +190,36 @@ fn project_supports(scaffolds: &[&Scaffold], refs: &dyn Fn(&str) -> String) -> V
                     .collect(),
                 heading: heading.to_string(),
                 content: refs(content),
+                layout,
+                added: None,
             })
         })
         .collect()
+}
+
+/// Whether a chart repeats the table of one of the block's questions: most of its labels are
+/// that table's row labels or headings (issue #289: a 「Study Detail Chart」 box asked for what
+/// question 17's table asked for, so students wrote it twice).
+fn repeats_a_table(support: &SheetSupport, items: &[SheetItem]) -> bool {
+    let Some(layout) = &support.layout else {
+        return false;
+    };
+    let key = |s: &str| s.trim().to_lowercase();
+    let labels: Vec<String> = layout.labels().into_iter().map(key).collect();
+    if labels.len() < 2 {
+        return false;
+    }
+    items.iter().filter_map(|i| i.table.as_ref()).any(|t| {
+        let names: Vec<String> = t
+            .row_labels
+            .iter()
+            .chain(&t.columns)
+            .map(|s| key(s))
+            .filter(|s| !s.is_empty())
+            .collect();
+        let shared = labels.iter().filter(|l| names.contains(l)).count();
+        shared * 5 >= labels.len() * 3
+    })
 }
 
 /// The sheet one audience gets for one version. Switched-off blocks and blocks with nothing to
@@ -276,8 +305,12 @@ pub fn project(title: &str, content: &Content, level: Level, audience: Audience)
                 })
                 .collect(),
             // The one place a support's heading meets its text: every printed form (preview,
-            // 複製, DOCX, PDF) shows the heading once.
-            supports: project_supports(&scaffolds, &refs),
+            // 複製, DOCX, PDF) shows the heading once. A chart that repeats a question's table
+            // is left out: the question asks for it already.
+            supports: project_supports(&scaffolds, &refs)
+                .into_iter()
+                .filter(|s| !repeats_a_table(s, &items))
+                .collect(),
             items,
             teacher_notes: (teacher && !b.teacher_notes.trim().is_empty())
                 .then(|| b.teacher_notes.trim().to_string()),
@@ -293,6 +326,7 @@ pub fn project(title: &str, content: &Content, level: Level, audience: Audience)
                     pos: g.pos.trim().to_string(),
                     meaning_zh: g.meaning_zh.trim().to_string(),
                     definition_en: g.definition_en.trim().to_string(),
+                    added: false,
                 })
                 .collect(),
         });
@@ -350,6 +384,7 @@ pub fn project(title: &str, content: &Content, level: Level, audience: Audience)
         },
         blocks,
         end_words,
+        overlay: None,
     }
 }
 
@@ -404,7 +439,7 @@ mod item_frame_tests {
                 },
                 RawItemFrame {
                     item_no: 2,
-                    frame_en: "Closed question.".into(),
+                    frame_en: "Hi, everyone. I chose ___ because ___. Thanks for listening.".into(),
                 },
             ],
             item_hints: vec![RawItemHint {
@@ -427,7 +462,8 @@ mod item_frame_tests {
         let mut b = block();
         attach_scaffolds(&mut b, Some(&set()), &Level::ALL, &[]);
         assert!(b.items[0].frame.starts_with("Hello, everyone."));
-        assert_eq!(b.items[1].frame, "", "a closed question has none");
+        // Every question is shared aloud (issue #272): a 選擇題 has its frame too.
+        assert!(b.items[1].frame.starts_with("Hi, everyone. I chose ___"));
         assert_eq!(b.items[1].hint, "Look at paragraph 2.");
         let kinds: Vec<&str> = b.scaffolds.iter().map(|s| s.kind.as_str()).collect();
         assert!(
@@ -463,7 +499,7 @@ mod item_frame_tests {
             assert!(basic.blocks[0].items[0].frame.is_some());
             assert!(standard.blocks[0].items[0].frame.is_some());
             assert_eq!(advanced.blocks[0].items[0].frame, None);
-            assert_eq!(basic.blocks[0].items[1].frame, None);
+            assert!(basic.blocks[0].items[1].frame.is_some());
             assert_eq!(
                 basic.blocks[0].items[1].hint.as_deref(),
                 Some("Look at paragraph 2.")

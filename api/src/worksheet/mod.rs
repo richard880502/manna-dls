@@ -818,6 +818,11 @@ pub struct ItemTable {
     /// rows are free. Row `i` has `row_labels[i]`; rows past the end of the list have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub row_labels: Vec<String>,
+    /// The heading printed over the row labels (「Study Detail」 over 「Researcher」, …); empty:
+    /// none. A model that named the label column among `columns` printed an extra, empty column
+    /// (issue #289): the check moves that heading here.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label_heading: String,
 }
 
 fn table_rows() -> u8 {
@@ -851,6 +856,7 @@ impl ItemTable {
             columns: table::named_columns(prompt).unwrap_or_else(|| vec![String::new(); 2]),
             rows: TABLE_ROWS,
             row_labels: Vec::new(),
+            label_heading: String::new(),
         }
     }
 }
@@ -2153,6 +2159,7 @@ mod tests {
             columns: labels(cols),
             rows: 3,
             row_labels: Vec::new(),
+            label_heading: String::new(),
         };
         let named = "Complete a T-chart with two columns: Pros and Cons. Add one detail.";
         // The question names the headings: they replace 「Column 1」.
@@ -2209,6 +2216,7 @@ mod tests {
                 columns: labels(&["", ""]),
                 rows: TABLE_ROWS,
                 row_labels: Vec::new(),
+                label_heading: String::new(),
             }
         );
         assert!(uses_choices(None) && uses_choices(Some(FMT_TRUE_FALSE)));
@@ -2236,6 +2244,7 @@ mod tests {
                 columns: vec!["Who?".to_string(); n],
                 rows,
                 row_labels: Vec::new(),
+                label_heading: String::new(),
             })
         };
         assert!(with(table(3, 3), labels(&["A", "B"])).normalise().is_ok());

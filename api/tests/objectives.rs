@@ -402,9 +402,11 @@ async fn the_full_worksheet_checks_every_objective_and_moves_from_modelling_to_i
     // instructions as a passage introduction, version 9 (0051_table_organizer_headers.sql) the
     // table's headings and row labels, version 10 (0053_block_intros.sql) an introduction only,
     // the how-to left to the steps, version 11 (0060_objectives_not_items.sql) that the
-    // objectives are not questions, and version 12 reinforces per-question Bloom labels
-    // (0061_generated_question_bloom.sql).
-    assert_eq!(tasks[0].3["prompt"]["version_no"], 12);
+    // objectives are not questions, version 12 reinforces per-question Bloom labels
+    // (0061_generated_question_bloom.sql), and versions 13 and 14
+    // (0090_versions_same_questions.sql) give every version the same questions and leave the
+    // label column's heading out of a table's columns.
+    assert_eq!(tasks[0].3["prompt"]["version_no"], 14);
     assert!(tasks[0].3["prompt"]["system"]
         .as_str()
         .unwrap()

@@ -20,7 +20,7 @@ use crate::prep::revision::{
 use crate::prep::{RawChange, CODE_CHARS};
 use crate::text::clip_chars;
 use crate::vocabulary::Lexicon;
-use crate::worksheet::checks::{frame_format, item_frame, item_hint};
+use crate::worksheet::checks::{item_frame, item_hint};
 use crate::worksheet::images::{self, SlotState, WorksheetImages};
 use crate::worksheet::revise::{
     occurs_in, valid_word, MAX_STEPS, MEANING_CHARS, SCAFFOLD_STEP_CHARS, WORD_CHARS,
@@ -733,12 +733,8 @@ impl<'a> Work<'a> {
             let raw = f.frame.trim();
             if raw.is_empty() || raw.eq_ignore_ascii_case("(none)") {
                 item.frame.clear();
-            } else if !frame_format(item.answer_format.as_deref()) {
-                problems.push(format!(
-                    "第 {k} 題的作答方式是「{}」，只有簡答題和段落寫作可以有句型框架",
-                    item.answer_format.as_deref().unwrap_or("未指定")
-                ));
             } else {
+                // Every question may have a frame, whatever its format (issue #272).
                 match item_frame(raw, &item.answer) {
                     Ok(text) => item.frame = text,
                     Err(why) => problems.push(format!("第 {k} 題的句型框架：{why}")),

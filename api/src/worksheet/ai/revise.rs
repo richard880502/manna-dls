@@ -26,9 +26,9 @@ use crate::worksheet::checks::SectionCtx;
 use crate::worksheet::comments::{self, Comment, Field, STATUS_OPEN};
 use crate::worksheet::images::actions;
 use crate::worksheet::revise::{
-    self as rv, code, current_output, gloss_code, max_items, max_tokens, merge, revision_levels,
-    scaffold_code, sheet_index, word_code, Extras, MergeCtx, Merged, NewProposal, Proposal,
-    RawBlockRevision, Scope, KEY_BLOCK_REVISE, SCAFFOLD, SCHEMA_NAME,
+    self as rv, code, current_output, frames_ok, gloss_code, max_items, max_tokens, merge,
+    revision_levels, scaffold_code, sheet_index, word_code, Extras, MergeCtx, Merged, NewProposal,
+    Proposal, RawBlockRevision, Scope, KEY_BLOCK_REVISE, SCAFFOLD, SCHEMA_NAME,
 };
 use crate::worksheet::template::MSG_EXTERNAL;
 use crate::worksheet::{
@@ -813,6 +813,14 @@ async fn run(state: &AppState, job: Job) -> AppResult<()> {
         }
     };
     let lexicon = crate::vocabulary::active(state).await?;
+    // Frames only where the teacher wanted them (issue #272): a worksheet made without frames gets
+    // none from a revision unless the block has some or the teacher asks for them.
+    let words: Vec<&str> = std::iter::once(instruction.as_str())
+        .chain(notes.iter().map(|c| c.note.as_str()))
+        .collect();
+    let kinds = crate::worksheet::assemble::selected_kinds(&ws.settings);
+    let wanted = crate::worksheet::assemble::frames_wanted(&kinds);
+    let frames_ok = frames_ok(wanted, &block, &words);
     let mctx = MergeCtx {
         old: &block,
         scope: &scope,
@@ -825,6 +833,7 @@ async fn run(state: &AppState, job: Job) -> AppResult<()> {
         max_items: max,
         lexicon: lexicon.as_deref(),
         paragraphs: &material.paragraphs,
+        frames_ok,
     };
     let name_of = |_: &str| None::<String>;
     let result = call(

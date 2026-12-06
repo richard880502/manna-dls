@@ -253,6 +253,15 @@ pub fn fake_table(label: &str, placeholder: bool) -> Value {
     }
 }
 
+/// The sentence frames fake scaffolds give the questions, in turn: each opens and closes in its
+/// own way (issue #272).
+pub const FAKE_FRAMES: [&str; 4] = [
+    "Hi, everyone. My answer is ___ because ___. Thanks for listening.",
+    "Good morning, everyone. I think ___ because the text says ___. That's all from me.",
+    "Let me share my answer. The main reason is ___. Any questions?",
+    "Here's what I found: ___ and ___. Thank you.",
+];
+
 /// The organizer types in the order fake questions use them.
 const FAKE_ORGANIZERS: [(&str, &[&str]); 8] = [
     ("t_chart", &["Before", "After"]),
@@ -420,10 +429,10 @@ pub fn tasks(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value {
                 k += 1;
                 items.push(item(format_at(i), &label, &sentence, k, "core"));
             }
+            // Every version has the same questions (issue #289): no 基礎版-only stepping stone and
+            // no 進階版-only extension any more. (The numbers they took stay skipped, so the fake
+            // questions keep their labels.)
             k += 1;
-            let mut support = item(FMT_SHORT, &label, &sentence, k, "support");
-            support["prompt_en"] = json!(format!("Underline the key sentence in {label}. Copy it here. (Question {k})"));
-            items.push(support);
             // The first 填空題 of the sheet without its blank (markers above).
             if (no_blank || blank_lost) && !blank_marked {
                 if let Some(it) = items.iter_mut().find(|i| i["answer_format"] == FMT_BLANK) {
@@ -438,15 +447,7 @@ pub fn tasks(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value {
                 }
             }
             k += 1;
-            let mut challenge = item(FMT_SHORT, &label, &sentence, k, "challenge");
-            challenge["prompt_en"] = json!(format!(
-                "Do you agree with the idea in {label}? Give two reasons, one of them from the text. (Question {k})"
-            ));
-            challenge["answer_en"] = json!("Answers will vary. Both reasons should be explained.");
-            challenge["evidence"] = Value::Null;
-            items.push(challenge);
-            // Bloom labels (prompt version 2): core from the function, support remember,
-            // challenge evaluate.
+            // Bloom labels (prompt version 2): from the function.
             let core_bloom = match function.1 {
                 "發現資訊" => "remember",
                 "整理資訊" => "understand",
@@ -454,11 +455,7 @@ pub fn tasks(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value {
                 _ => "analyze",
             };
             for it in &mut items {
-                it["bloom"] = json!(match it["tier"].as_str() {
-                    Some("support") => "remember",
-                    Some("challenge") => "evaluate",
-                    _ => core_bloom,
-                });
+                it["bloom"] = json!(core_bloom);
             }
             if run_no > 1 {
                 for it in &mut items {
@@ -502,7 +499,8 @@ pub fn tasks(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value {
             }
             if bi == 0 {
                 if cjk {
-                    items[core]["prompt_en"] = json!("請找出關鍵句 Find the key sentence.");
+                    let last = items.len() - 1;
+                    items[last]["prompt_en"] = json!("請找出關鍵句 Find the key sentence.");
                 }
                 if splice && !invalid {
                     items[0]["evidence"] = json!(spliced(text));
@@ -650,6 +648,8 @@ pub fn scaffolds(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value
         }
     };
     let mut leaked = false;
+    // Sentence frames written so far: each opens and closes in its own way.
+    let mut frames_said = 0;
     let sets: Vec<Value> = ctx["targets"]
         .as_array()
         .cloned()
@@ -679,20 +679,20 @@ pub fn scaffolds(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value
                     verbal.push(json!({ "kind": "提示與追問", "content_en": format!("Hint: the answer is: {answer}") }));
                 }
             }
-            // A sentence frame under each question that wants an answer in the student's words.
+            // A sentence frame under each question: every question is shared aloud.
             let formats = strings(&t["formats"]);
             let item_frames: Vec<Value> = formats
                 .iter()
                 .enumerate()
                 // A run that tests the block's one box of frames has no frames of its own.
                 .filter(|_| !has("FAKE_WS_FRAME_STEPS") && !has("FAKE_WS_FRAME_STEPS_ALWAYS"))
-                .filter(|(_, f)| super::checks::frame_format(Some(f)))
                 .map(|(k, _)| {
                     let n = k + 1;
                     let frame = if frame_bad && n == 1 {
                         "Say your answer to question 1 in a full sentence."
                     } else {
-                        "Hello, everyone. My answer to the question is ___ because ___. Thank you."
+                        frames_said += 1;
+                        FAKE_FRAMES[(frames_said - 1) % FAKE_FRAMES.len()]
                     };
                     json!({ "item_no": n, "frame_en": frame })
                 })

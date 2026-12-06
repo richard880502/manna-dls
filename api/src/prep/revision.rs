@@ -321,6 +321,7 @@ mod tests {
                 table: Some(RawTable {
                     columns: columns.iter().map(|c| c.to_string()).collect(),
                     row_labels: rows.iter().map(|c| c.to_string()).collect(),
+                    label_heading: String::new(),
                 }),
             }],
         }
@@ -389,6 +390,7 @@ mod tests {
             columns: vec!["Reading One".into(), "Reading Two".into()],
             rows: 2,
             row_labels: vec!["Claim".into(), "Evidence".into()],
+            label_heading: String::new(),
         };
         let prompt = "Complete a T-chart with two columns: Reading One and Reading Two.";
         c.blocks[0].items[0].answer_format = Some(FMT_TABLE.into());

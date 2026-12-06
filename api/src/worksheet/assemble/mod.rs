@@ -7,9 +7,11 @@
 
 mod blocks;
 mod labels;
+mod overlay;
 mod project;
 mod rules;
 mod sheet;
+mod support_layout;
 mod terms;
 #[cfg(test)]
 mod tests;
@@ -17,9 +19,11 @@ mod text_units;
 
 pub use blocks::*;
 pub use labels::*;
+pub use overlay::*;
 pub use project::*;
 pub use rules::*;
 pub use sheet::*;
+pub use support_layout::*;
 pub use terms::*;
 pub use text_units::*;
 

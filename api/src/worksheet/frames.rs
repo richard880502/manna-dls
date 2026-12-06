@@ -267,6 +267,57 @@ static FRAME_LEAD: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(
     .expect("valid regex")
 });
 
+/// Words that send the student to a sentence frame (「Use the frame」「Try this sentence
+/// starter」), anywhere in the text. A bare 「pattern」 is a clue, not a frame (「Follow the
+/// pattern in the table」).
+static FRAME_POINTER: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(
+        r"(?i)\b(?:use|try|complete|fill\s+in|follow)\s+(?:this|these|the|the\s+following|a)\s+(?:sentence\s+(?:frames?|starters?|patterns?)|frames?|starters?)\b",
+    )
+    .expect("valid regex")
+});
+
+/// Whether `text` points the student at a sentence frame (「Use the frame: The three risks are
+/// …」): a hint that does is a frame written in the wrong place (issue #272).
+pub(crate) fn mentions_frame(text: &str) -> bool {
+    FRAME_POINTER.is_match(text)
+}
+
+/// The opening or closing sentence that more than half of these frames share (three frames or
+/// more), as the first of them wrote it: 「Hello, everyone. … Thank you.」 under every question,
+/// where each question should open and close in its own natural way (issue #272). A sentence
+/// with a blank is the answer itself, not an opening or closing.
+pub(crate) fn repeated_frame_end(frames: &[&str]) -> Option<String> {
+    if frames.len() < 3 {
+        return None;
+    }
+    for opening in [true, false] {
+        let mut seen: Vec<(String, String, usize)> = Vec::new();
+        for frame in frames {
+            let flat = frame.split_whitespace().collect::<Vec<_>>().join(" ");
+            let all = sentences(&flat);
+            let end = if opening { all.first() } else { all.last() };
+            let Some(said) = end.filter(|s| !has_blank_marker(s)) else {
+                continue;
+            };
+            let key = said
+                .to_lowercase()
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|w| !w.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+            match seen.iter_mut().find(|(k, _, _)| *k == key) {
+                Some((_, _, n)) => *n += 1,
+                None => seen.push((key, (*said).to_string(), 1)),
+            }
+        }
+        if let Some((_, said, _)) = seen.into_iter().find(|(_, _, n)| n * 2 > frames.len()) {
+            return Some(said);
+        }
+    }
+    None
+}
+
 /// A line of a support box without its bullet or step number.
 fn without_bullet(line: &str) -> &str {
     let line = line.trim();
@@ -363,10 +414,10 @@ pub(crate) fn split_directions(lines: &[String]) -> (Vec<String>, Vec<String>) {
     (directions, frames)
 }
 
-/// Whether a question of this format wants a spoken or written answer of its own words, so that
-/// a sentence frame under it helps: 簡答題 and 段落寫作 (a choice, a table or a cloze has
-/// nothing to say aloud).
-pub fn frame_format(format: Option<&str>) -> bool {
+/// Whether a question of this format is answered in the student's own words: 簡答題 and 段落寫作
+/// (a choice, a table or a cloze is not). A question written as nothing but a sentence frame
+/// becomes one of these. Every question may have a sentence frame of its own (issue #272).
+pub fn open_format(format: Option<&str>) -> bool {
     matches!(format, Some(f) if f == crate::worksheet::FMT_SHORT || f == crate::worksheet::FMT_PARAGRAPH)
 }
 

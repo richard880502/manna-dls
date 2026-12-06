@@ -262,3 +262,70 @@ pub(crate) fn contains_answer(text: &str, answer: &str) -> bool {
     let a = norm(answer).to_lowercase();
     word_count(&a) >= 4 && norm(text).to_lowercase().contains(&a)
 }
+
+/// A hint that points at the answer's exact place: 「the word immediately before professor」.
+static HINT_POSITION: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(
+        r"(?i)\b(?:immediately|right|just|directly)\s+(?:before|after|next\s+to|in\s+front\s+of)\b|\bthe\s+(?:word|phrase|name)s?\s+(?:just\s+)?(?:before|after|next\s+to)\b|\b(?:first|last|second|third|final)\s+words?\s+(?:of|in)\b",
+    )
+    .expect("valid regex")
+});
+
+/// A hint that gives the answer's length: 「a two-word phrase」「one word」.
+static HINT_LENGTH: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(
+        r"(?i)\b(?:one|two|three|four|five|single|\d+)[-\s]words?\b|\bhow\s+many\s+words\b|\b\d+\s+letters?\b",
+    )
+    .expect("valid regex")
+});
+
+/// A hint that gives the answer's part of speech: 「Check the adjective that describes …」.
+static HINT_PART_OF_SPEECH: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(
+        r"(?i)\b(?:the|an?|one|which)\s+(?:adjective|adverb|noun|verb|preposition|conjunction|pronoun|article)s?\b",
+    )
+    .expect("valid regex")
+});
+
+/// Words of a short answer that say nothing on their own.
+const HINT_COMMON_WORDS: [&str; 24] = [
+    "about", "after", "also", "been", "before", "both", "from", "have", "into", "more", "most",
+    "only", "some", "than", "that", "their", "them", "then", "there", "they", "this", "were",
+    "what", "with",
+];
+
+/// Why a hint gives the answer away instead of narrowing the search, in the teacher's words, or
+/// `None` (issue #289). A hint may name the paragraph to look in or a strategy; it may not point
+/// at the answer's exact place, give its length or part of speech, or carry a word of a short
+/// answer (an answer of four words or more is [`contains_answer`]'s; a choice letter, True,
+/// False and the like say nothing).
+pub(crate) fn hint_gives_away(hint: &str, answer: &str) -> Option<&'static str> {
+    if HINT_POSITION.is_match(hint) {
+        return Some("提示直接指出答案在哪個字的前後");
+    }
+    if HINT_LENGTH.is_match(hint) {
+        return Some("提示透露了答案有幾個字");
+    }
+    if HINT_PART_OF_SPEECH.is_match(hint) {
+        return Some("提示透露了答案的詞性");
+    }
+    let answer = norm(answer).to_lowercase();
+    if word_count(&answer) < 4 {
+        let hint_words: Vec<String> = norm(hint)
+            .to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(str::to_string)
+            .collect();
+        let gives = answer
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.chars().count() >= 4)
+            .filter(|w| !HINT_COMMON_WORDS.contains(w))
+            .filter(|w| !["true", "false", "given", "none"].contains(w))
+            .any(|w| hint_words.iter().any(|h| h == w));
+        if gives {
+            return Some("提示裡寫出了答案的字");
+        }
+    }
+    None
+}

@@ -689,7 +689,10 @@ pub(super) async fn step_scaffolds(
             vars,
             schema: schemas::scaffolds_schema(),
             fake_context,
-            max_tokens: scaffolds_max_tokens(targets.len()),
+            max_tokens: scaffolds_max_tokens(
+                targets.len(),
+                targets.iter().map(|t| t.items.len()).sum(),
+            ),
         },
         |raw: &RawScaffolds| {
             evaluate_scaffolds(
@@ -698,6 +701,7 @@ pub(super) async fn step_scaffolds(
                     targets: &names,
                     answers: all_answers,
                     items: &target_items,
+                    frames_required: assemble::frames_wanted(&ticked),
                 },
             )
         },

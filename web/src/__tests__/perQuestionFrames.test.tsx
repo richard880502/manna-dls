@@ -125,17 +125,21 @@ describe("a sentence frame under its own question", () => {
     renderApp("/worksheets/5");
     await screen.findByRole("textbox", { name: "題目 1" });
     expect(question(1).getByRole("textbox", { name: "句型框架 1" })).toHaveValue(FRAME);
-    // An open question without one offers an empty box; a choice question does not.
+    // Every question is shared aloud (issue #272): one without a frame offers an empty box, a
+    // choice question too, with a gray sample that says it is only an example.
     expect(question(3).getByRole("textbox", { name: "句型框架 3" })).toHaveValue("");
-    expect(question(2).queryByRole("textbox", { name: "句型框架 2" })).not.toBeInTheDocument();
+    const choice = question(2).getByRole("textbox", { name: "句型框架 2" });
+    expect(choice).toHaveValue("");
+    expect(choice).toHaveAttribute("placeholder", expect.stringMatching(/^例：/));
 
     await user.type(question(3).getByRole("textbox", { name: "句型框架 3" }), "I would ___ because ___.");
+    await user.type(choice, "Hi, everyone. I chose ___ because ___.");
     await user.click(question(1).getByRole("button", { name: "刪除句型框架 1" }));
     await settle();
     const items = srv.now().content.blocks[0]?.items ?? [];
     expect(items[0]?.frame).toBe("");
     expect(items[2]?.frame).toBe("I would ___ because ___.");
-    expect(items[1]?.frame).toBeUndefined();
+    expect(items[1]?.frame).toBe("Hi, everyone. I chose ___ because ___.");
   });
 
   it("an old worksheet without frames still loads", async () => {

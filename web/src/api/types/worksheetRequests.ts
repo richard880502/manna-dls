@@ -110,4 +110,6 @@ export interface WsExportQuery {
   format: WsExportFormat;
   level: WsLevel;
   audience: WsAudience;
+  /** 疊加式教師版：拿哪一個版本當底稿（只限教師版） */
+  base?: WsLevel;
 }

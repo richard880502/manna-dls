@@ -1189,8 +1189,8 @@ interface WsItem {
 - `options` 只在**選擇題、是非題、配對題**（與沒有作答方式的舊題目）印出，空白的選項不印；其他作答方式的題目若還有選項，留在資料裡但不印（教師換回去時就回來）。
 - 印出的選項依序加上 `(A)`、`(B)`、`(C)`、`(D)`…（投影的 `options` 是選項本身的文字，字母由印的地方加：`assemble::printed_option`／`printedOption`）。選項自己開頭已有同位置的字母標籤（`A. …`、`(A) …`、`A) …`、`（A）…`、`A、…`）時先去掉，不會印成「(A) A. …」。教師版**選擇題**的參考答案是其中一個選項時印成「(B) London」，和學生版的字母一致（`printed_answer`／`printedAnswer`）；其他作答方式的答案照原樣。
 - 學習目標印在「Today I can …」下面時，每一行開頭的「I can」（不分大小寫，也接受「I can:」與多餘空白）不重複印（`objectives::printed_objective`／`printedObjective`）；不是以 I can 開頭的行照原樣。編輯器裡可以改的目標欄位仍顯示完整的「I can …」。
-- **表格整理**印成表格：題目的 `table: { columns, rows, row_labels? }`。`columns` 是欄名（要比較的事物），`row_labels` 是每一列要寫什麼（「Claim」「Supporting detail」），印在多出來的第一欄；沒有（或全空白）就是沒有標籤的空白列。生成時模型一定要寫具體的欄名與（兩欄的表格）列標籤（輸出的 `table` 欄位，`null` 給其他作答方式；`worksheet/table.rs`）：欄名是空白或占位字（`Column 1`、`Header`）時，伺服器改用題目寫出的欄名（`…with two columns: A and B.`、`…: A / B`），題目沒寫就請模型重寫一次（仍然沒有就留空，編輯器會提醒教師補上）；兩欄的表格沒有列標籤也會請模型重寫。沒有 `table` 時用題目最後一個冒號後以「/」或「|」分開的 2–6 個短欄名，或題目寫出的欄名（`two columns: A and B`），再沒有就是兩欄、沒有欄名；列數預設 3。舊學習單裡存的 `Column 1` 這類占位欄名不會印出（用題目寫出的欄名，沒有就空白；資料本身不動）。有任何欄名時第一列印欄名。投影的題目多一個 `table: { columns, rows, row_labels? }`（只有表格整理有）：有列標籤時 `columns` 多一個空白的第一欄（放標籤的那一欄），`row_labels` 每列一個；作答行數是 0。
-- **圖像組織**印一個作答框；**簡答題**依版本印 2／3／4 行，**段落寫作**再多 2 行；其他作答方式不印作答線。
+- **表格整理**印成表格：題目的 `table: { columns, rows, row_labels? }`。`columns` 是欄名（要比較的事物），`row_labels` 是每一列要寫什麼（「Claim」「Supporting detail」），印在多出來的第一欄；沒有（或全空白）就是沒有標籤的空白列。生成時模型一定要寫具體的欄名與（兩欄的表格）列標籤（輸出的 `table` 欄位，`null` 給其他作答方式；`worksheet/table.rs`）：欄名是空白或占位字（`Column 1`、`Header`）時，伺服器改用題目寫出的欄名（`…with two columns: A and B.`、`…: A / B`），題目沒寫就請模型重寫一次（仍然沒有就留空，編輯器會提醒教師補上）；兩欄的表格沒有列標籤也會請模型重寫。沒有 `table` 時用題目最後一個冒號後以「/」或「|」分開的 2–6 個短欄名，或題目寫出的欄名（`two columns: A and B`），再沒有就是兩欄、沒有欄名；列數預設 3。舊學習單裡存的 `Column 1` 這類占位欄名不會印出（用題目寫出的欄名，沒有就空白；資料本身不動）。有任何欄名時第一列印欄名。投影的題目多一個 `table: { columns, rows, row_labels? }`（只有表格整理有）：有列標籤時 `columns` 多一個第一欄（放標籤的那一欄，欄名是題目的 `label_heading`，通常空白），`row_labels` 每列一個；作答行數是 0。模型把列標籤那一欄的標題寫成第一個欄名（有列標籤、第一個欄名是 3 個字以內、以 detail／category／aspect／item… 結尾，例如「Study Detail」上面是 Researcher…）時，檢查把它移到 `table.label_heading`，不再多印一整欄空白（issue #289，`table::names_the_rows`）；`0090_versions_same_questions.sql` 的提示詞也寫明 `columns` 不含列標籤那一欄。編輯器可以改這個欄名。
+- **圖像組織**印一個作答框；**簡答題**每個版本都印 3 行（`assemble::ANSWER_LINES`），**段落寫作**再多 2 行；其他作答方式不印作答線。以前基礎版 2 行、一般版 3 行、進階版 4 行，支持最多的版本反而最少地方寫（issue #289），改成各版一樣。
 - 編輯器換作答方式時保留題目、答案、依據、提示與各版本的支持：換成是非題 → 選項變成 True／False，原本的選項放進 `kept_options`；換成選擇題／配對題且沒有選項（或只有 True／False）→ 放回 `kept_options`，沒有就給 4／3 個空白選項；`table` 不論作答方式都留著。
 - 存檔檢查：`table` 要有 1–6 欄、1–12 列，欄名最多 200 字；`kept_options` 與 `options` 一樣最多 12 個。
 
@@ -1203,9 +1203,21 @@ interface WsItem {
 - 鷹架步驟的「句型框架」裡寫了作答步驟（沒有空格、以祈使動詞開頭的句子，例如「Identify the common idea in the first sentence.」）→ `supports_wellformed` 不通過（`worksheet_scaffolds` 第 2 版要求步驟寫在程序鷹架）；修正後仍是 → 步驟移到這一區的分步指示（程序鷹架的 `steps`），句型框架只留有空格的句子；「Use this frame:」這類只是指向框架的開頭拿掉。
 - **是非題要是可以依課文判斷對錯的直述句**（「The second sentence of Paragraph 1 is the topic sentence.」）。題目是問句，或問學生的看法（「Do you think this sentence serves as a topic sentence?」「In your opinion …」）→ `items_wellformed` 不通過（主要任務、Exit ticket、閱讀理解題、照版型產生與兩種修改的檢查都有；提示詞新版本寫明規則）；修正後仍是 → 「Do you think X?」「Do you agree that X?」「Is it true that X?」改成判斷「X.」（仍是是非題、答案不變），其他改成簡答題，題目後加「Answer Yes or No, and give one reason from the text.」，選項拿掉，答案 True／False 改成 Yes.／No.。
 
-```ts
-**逐題句型框架與提示**（`0050_per_question_frames.sql`）：句型框架不再集中成區塊最上面的一個方框，而是放在它要幫助的那一題下面。`WsItem` 多一個選填的 `frame: string`（一小段學生可以照著說或寫的話：招呼、帶理由的回答、結尾，空格用 `___`；沒有時是空字串或沒有這個鍵，舊學習單照舊載入）。`worksheet_scaffolds` 的輸出每個 target 多 `item_frames: [{ item_no, frame_en }]` 與 `item_hints: [{ item_no, hint_en }]`（`item_no` 是題目在區塊裡的題號）；`checks::evaluate_scaffolds` 檢查（`supports_wellformed`）：只有簡答題與段落寫作可以有句型框架，框架要有 `___`、只用英文、不可含參考答案，每題一個，題號不存在的拿掉；提示放進那一題的 `hint`（印在基礎版，標「Hint:」，不編號），所以不再有一排獨立的「引導問題」方框。`assemble::attach_scaffolds` 把它們放到題目上，並且在區塊已有逐題框架（提示）時不再放模型多寫的集中的句型框架（引導問題）鷹架；教師只勾其他鷹架種類時不放逐題框架與提示。印出的 `SheetItem` 多選填的 `frame`（基礎版與一般版；只有進階版時進階版也印），預覽、複製、DOCX、PDF 都印在題目下面（「Sentence frame: …」）。教師可以在編輯畫面逐題修改或「刪除」。逐區修改的題目多 `frame`（空字串＝不動，`(none)`＝拿掉，其他＝新的句型框架，同樣的檢查）。課例 SOP 第 5 步、Exit ticket 與照版型產生的區塊不使用逐題框架。另：有程序鷹架的區塊，作答指示（`instructions_en`）改成這一區課文的簡短介紹，不重複步驟（提示詞規則）。暖身也一樣（`0053_block_intros.sql`，`worksheet_warmup`、`sop_warmup` 與逐區修改的提示詞規則）：暖身的作答指示是活動介紹，以「In this activity, you will …」開頭，作答步驟只印在程序鷹架。同一個 migration 也要求課文區塊的指示只寫介紹、不寫做法（The class will…）；`SheetBlock.steps_lead`（`assemble::STEPS_LEAD`，「Follow the steps below.」）印在每一區編號步驟的上面，預覽、複製、DOCX、PDF 都一樣，指示結尾自己寫了這句的會拿掉以免重複。
+**逐題句型框架與提示**（`0050_per_question_frames.sql`）：句型框架不再集中成區塊最上面的一個方框，而是放在它要幫助的那一題下面。`WsItem` 多一個選填的 `frame: string`（一小段學生可以照著說或寫的話：招呼、帶理由的回答、結尾，空格用 `___`；沒有時是空字串或沒有這個鍵，舊學習單照舊載入）。`worksheet_scaffolds` 的輸出每個 target 多 `item_frames: [{ item_no, frame_en }]` 與 `item_hints: [{ item_no, hint_en }]`（`item_no` 是題目在區塊裡的題號）；`checks::evaluate_scaffolds` 檢查（`supports_wellformed`）：框架要有 `___`、只用英文、不可含參考答案，每題一個，題號不存在的拿掉；提示放進那一題的 `hint`（印在基礎版，標「Hint:」，不編號），所以不再有一排獨立的「引導問題」方框。`assemble::attach_scaffolds` 把它們放到題目上，並且在區塊已有逐題框架（提示）時不再放模型多寫的集中的句型框架（引導問題）鷹架；教師只勾其他鷹架種類時不放逐題框架與提示。印出的 `SheetItem` 多選填的 `frame`（基礎版與一般版；只有進階版時進階版也印），預覽、複製、DOCX、PDF 都印在題目下面（「Sentence frame: …」）。教師可以在編輯畫面逐題修改或「刪除」。逐區修改的題目多 `frame`（空字串＝不動，`(none)`＝拿掉，其他＝新的句型框架，同樣的檢查）。課例 SOP 第 5 步、Exit ticket 與照版型產生的區塊不使用逐題框架。另：有程序鷹架的區塊，作答指示（`instructions_en`）改成這一區課文的簡短介紹，不重複步驟（提示詞規則）。暖身也一樣（`0053_block_intros.sql`，`worksheet_warmup`、`sop_warmup` 與逐區修改的提示詞規則）：暖身的作答指示是活動介紹，以「In this activity, you will …」開頭，作答步驟只印在程序鷹架。同一個 migration 也要求課文區塊的指示只寫介紹、不寫做法（The class will…）；`SheetBlock.steps_lead`（`assemble::STEPS_LEAD`，「Follow the steps below.」）印在每一區編號步驟的上面，預覽、複製、DOCX、PDF 都一樣，指示結尾自己寫了這句的會拿掉以免重複。
 
+**每一題都有句型框架**（`0088_frames_every_question.sql`，issue #272）：每一題都要上台分享，所以任何題型都可以有句型框架（以前只有簡答題與段落寫作），產生、逐區修改和備課對話的 `edit_scaffolds` 都一樣；編輯畫面每一題底下都有句型框架欄，灰字範例前面加「例：」。`worksheet_scaffolds` 第 5 版與 `worksheet_block_revise` 第 11 版的規則：
+- 句型框架是學生拿著就能唸的一小段話：開頭＋這一題的作答句型＋結尾；開頭和結尾每一題換一種上台真的會說的自然說法（不要每題都是 Hello／Thank you）。
+- 提示只放線索（去哪裡找、注意什麼），不寫句型。
+- 「改這一區」：學習單產生時教師沒有要句型框架、這一區也沒有，教師這次也沒有要求時，AI 加的句型框架不採用（`MergeCtx.frames_ok`）。
+
+`checks::evaluate_scaffolds` 跟著檢查，以下情況都要求修復（`supports_wellformed`）：
+- 提示裡有 `___` 空格或「Use the frame」這類指向句型的話（`item_hint`，備課對話也用同一個檢查）：這個提示拿掉。
+- 教師勾了句型框架或沒有勾任何鷹架種類（`ScaffoldsCtx.frames_required`）時，有題目沒有句型框架：程式不替它補。
+- 三個以上的句型框架裡，超過一半用同一句開頭或結尾（`frames::repeated_frame_end`，有空格的句子不算開頭結尾）：框架照樣保留。
+
+修復後仍有問題就照樣顯示，和其他檢查一樣。已經產生的學習單不會改變。
+
+```ts
 interface WsScaffold {
   id: string; type: WsScaffoldType;
   kind: string;                  // 規格 §3 的例子名稱，例如 句型框架、字詞表、圖像組織、清楚的分步指示及完成順序
@@ -1306,7 +1318,7 @@ interface WsSheet {
 | POST | `/api/worksheets/:id/blocks/:block_id/undo` | `{}` | `WorksheetState`：復原成重新產生（或採用）之前的那一版，採用的圖片動作也一起復原；沒有上一版 → 409；採用之後這一區又改過 → 409（見「復原與修改歷程」） |
 | POST | `/api/worksheets/:id/blocks/:block_id/restore-word-table` | `{}` | `WorksheetState`：恢復字詞表。老師按「刪除」（或請 Manna 拿掉每一列）時，各列留在區塊的 `vocabulary_removed`；這裡把它們放回 `vocabulary`，級別重新查詞彙表、指示用語重新由程式找出（不用記下來的值）。寫一個新版本（`cause = "edit"`，`source.action = "restore_word_table"`）、記 `worksheet_word_table_restored`。這一區現在有字詞表、或沒有刪掉的可以恢復 → 409；學習單正在產生 → 409 |
 | POST | `/api/worksheets/:id/vocabulary-meanings` | `{ "tables"?: bool, "banks"?: bool }` | `WorksheetState` 加上 `notice`（要告訴老師的話，沒有時 `null`）與 `filled`（這次從模型得到字義的字數）：補上 Key Vocabulary 缺的資料（見「Key Vocabulary」一節）。`tables`：字詞表裡沒有中文字義的字（老師把字義切到中文時）；`banks`：字詞表鷹架缺詞性或字義的字（先用詞彙表的詞性，其餘一次模型呼叫）。**沒有缺的就不呼叫模型、不寫新版本**；有缺的最多一次呼叫（`worksheet_vocab_gloss`，記在 `ai_interactions`），寫成新版本（`cause = "edit"`，`source.action = "fill_vocabulary_meanings"`）。AI 關閉、呼叫失敗或只寫出一部分時不報錯：沒有中文字義的字印英文字義、沒有詞性的字只印字，`notice` 用白話說明。學習單正在產生 → 409 |
-| GET | `/api/worksheets/:id/sheet` | `?level=&audience=` | `WsSheet` |
+| GET | `/api/worksheets/:id/sheet` | `?level=&audience=&base=` | `WsSheet`。`base`＝疊加式教師版的底稿版本（只限教師版，見「投影」） |
 | GET | `/api/worksheets/:id/versions` | – | `Array<{ version_no, cause, source, created_at, snapshot: { id, name } \| null }>`，新到舊（`snapshot`＝老師給這一版取的名字，見「有名字的版本」）；`cause` = `created`／`edit`／`generate`／`regenerate`／`undo`／`revise`（備課對話的修改與逐區修改的「採用」）／`vocabulary`（詞彙級別檢查的「套用」） |
 | POST | `/api/worksheets/:id/snapshots` | `{ name?: string; base_version_no: number }` | `{ id, version_no, name, created_at }`：把**最新一版**取個名字（為這一版命名；版本本身不變、不寫新版本）。`name` 前後空白會去掉，沒給或空白就用預設「版本 11/25 17:30」（台北時間）；超過 60 字 → 400。409（中文原因）：`base_version_no` 不是最新（之後有新版本，網頁先存好編輯再送）、這一版已經有名字、學習單正在產生、備課對話正在修改這份學習單。別人的學習單 → 404。記 `worksheet_snapshot_saved` |
 | PATCH | `/api/worksheets/:id/snapshots/:snapshot_id` | `{ name: string }` | 改名，回 `{ id, version_no, name, created_at }`。空白或超過 60 字 → 400；別人的學習單／沒有這個快照 → 404。記 `worksheet_snapshot_renamed` |
@@ -1321,7 +1333,7 @@ interface WsSheet {
 | GET | `/api/worksheets/:id/checks` | – | `WsVocabCheck[]`：每個版本最近一次的結果 |
 | POST | `/api/worksheets/:id/checks/:check_id/suggest` | `{ action, words }` | `WsVocabSuggestions`（見「詞彙級別檢查：處理超出級別的字」） |
 | POST | `/api/worksheets/:id/checks/:check_id/apply` | `WsVocabApplyRequest` | `WsVocabApplied` |
-| GET | `/api/worksheets/:id/export` | `?format=docx\|pdf&level=&audience=` | 檔案本體（`Content-Disposition: attachment`）。`level` 不在這份學習單的版本裡 → 400 |
+| GET | `/api/worksheets/:id/export` | `?format=docx\|pdf&level=&audience=&base=` | 檔案本體（`Content-Disposition: attachment`）。`level` 不在這份學習單的版本裡 → 400；`base` 給了疊加式教師版（只限教師版、要是另一個版本，否則 400） |
 | GET | `/api/worksheets/:id/export-options` | — | `{activity: boolean}`，同一備課對話是否有已產出的課堂活動或舊教學套件的教學流程 |
 | GET | `/api/worksheets/:id/export-bundle` | `?level=&parts=student-docx,teacher-pdf,activity` | 按所選項目下載。可選 `student-docx`、`student-pdf`、`teacher-docx`、`teacher-pdf`、`activity`（Word）。選多項回一個 ZIP；沒有可匯出的活動卻選了它 → 409 |
 | GET | `/api/worksheets/:id/thumbnail` | – | 學生版第 1 頁的預覽圖（JPEG，寬 480 px），給「我的作品」的卡片。見「我的作品：卡片預覽」 |
@@ -1329,6 +1341,7 @@ interface WsSheet {
 ## 兩個入口
 
 - **從課例**（`POST /api/worksheets { lesson_id }`）：伺服器讀最新的 SOP 版本，把教材（`source.kind = "lesson_sop"`，是當時的快照）、目標（`content.objectives`）、任務／暖身／Exit ticket（`brief`）帶進來，並依課例內容給 `suggested`：有教材→「閱讀文本」；SOP 任務的資訊處理功能依規格 §8 對應到學生任務（發現→理解內容、整理→整理／分析資料、分析→推論／預測、比較→比較／分類、創造→寫作）；有暖身→「加入暖身活動」；有目標→「顯示學習目標」；任務裡寫了語言鷹架→「提供句型框架」「提供引導問題」。全部只是建議：`settings` 以它起始，教師可以全部取消。課例不需要先完成任何一步。
+- **沒給標題的貼上教材**（`materials::store::title_from_text`）：用第一個非空白行，先拿掉註腳記號（黏在小寫字尾的 1–3 位數字，例如 theory1、上標數字、[3]）。80 字以內整行當標題；更長時用第一句（80 字以內）；再長才在 60 字內的字界截斷加「…」。以前一律截在 60 字，註腳數字也留著（issue #289）。
 - **直接使用**：貼上教材即可。`suggested` 只由教材判斷（素材類型：一般文字→「閱讀文本」，數字很多→再加「資料／數據」；其餘給常用的起始值）。學習單預設獨立（`lesson = null`），不會建立課例；之後可用 `link` 或 `save-as-lesson`。
 - **四個區塊完全不選也能產生**：每個空的區塊由系統決定（素材類型依教材；學生任務與作答方式由模型依教材設計後回報；產生設定預設「加入暖身活動、顯示學習目標、提供字詞表、提供句型框架」；版本預設一般版，班級特性提到程度落差或教材詞彙偏難時加基礎版）。實際用的設定寫在 `content.chosen`，`chosen.auto` 列出哪些是系統決定的。
 
@@ -2746,6 +2759,26 @@ interface WsOrganizer {
 
 ## 投影（`GET …/sheet`、匯出）
 
+**鷹架方框的版面**（issue #289，`assemble::layout_of`）：投影的 `blocks[].supports[]` 多一個選填的 `layout`，預覽、DOCX、PDF 都照它印：
+- `{ kind: "fields", caption?: string[], rows: [{ label, given }] }`：組織圖。方框種類是圖像組織或部分完成的大綱，或標題有 organizer／chart／outline／map，而且有兩行以上「標籤: …」時。印成兩欄的表格：粗體的標籤，旁邊是給的字（`given`），空的就是留給學生寫的格子（至少兩行高）。第一個標籤前的其他行是表格上方的說明，之後的是要寫的一列。以前印成「Organizer: Message: Okay.」接一行行「Body signal: ___」，沒有地方寫。
+- `{ kind: "checklist", items: string[] }`：檢核表。標題或種類寫明（Checklist、檢核），或兩行以上每一行都是「Did I …?」這類自我檢查時。每一行前面一個勾選框（DOCX 印 ☐，PDF 畫方框）。
+- 同一區有一題表格整理，組織圖的標籤大多（六成以上）是那個表格的列標籤或欄名時，這個方框不印：學生不必寫兩次（`project::repeats_a_table`）。
+
+**不跨頁**：PDF 在一個方框（含標題）或一題（題號、題目、選項、版本支持、提示、句型框架，加上第一行作答線或表格的第一列）放不下這一頁時換頁再印；比一頁還長的照常延續。DOCX 的題目、選項、支持、提示與句型框架段落設「與下段同頁」，所有表格的列設「不跨頁斷列」（`cantSplit`）。預覽的列印樣式加 `break-inside: avoid`。
+
+**疊加式教師版**（issue #289，`assemble::overlay`）：`GET …/sheet`、`GET …/export` 加 `base=basic|standard|advanced`（只限 `audience=teacher`，要是這份學習單的另一個版本，否則 400）。印出 `level` 那一版，並標出它比 `base` 多的每一個鷹架：
+- 題目以 id 對照：`items[].added: [{ part: "hint"|"frame"|"support"|"organizer", kind }]`。
+- 方框以種類與文字對照：`supports[].added: kind`。字義註解以字對照：`glosses[].added: true`。
+- `kind` 是 `hint`（💡 提示：提示、句型框架、版本的句首／句型／克漏字、引導問題與其他語言鷹架）、`organizer`（🗂 組織圖）、`example`（📝 作答示例）、`checklist`（✅ 檢核表）、`gloss`（📖 語詞說明：字詞表、字義註解、版本的字庫）。
+- `overlay: { base_level, base_code, title, counts: [{ kind, icon, label, count, text }], warnings? }`：版本摘要卡。`title` 例如「一般版（B 版）＝進階版（C 版）＋以下鷹架」（A／B／C 每份學習單打亂，所以一定寫出程度名稱）；`counts` 只列有加上的種類，例如「提示 22 則」「組織圖 4 個」。
+- `warnings` 是 #289 的自動檢查裡存好的學習單還可能不符合的項目：只在其中一版的題目（兩版題號會對不上）、作答行數比底稿少、提示可能洩漏答案（`checks::hint_gives_away`）。其他項目由組裝保證：題幹是同一題的、重複的組織圖不印、方框與題目不跨頁。
+- DOCX：摘要卡是有框線的方框；加上的方框上面一行「💡 加上的提示」，加上的提示、句型框架、版本支持前面加圖示，都用該種類的顏色。PDF 的字型沒有 emoji：加上的部分旁邊畫一條該種類顏色的直線，摘要卡寫明各顏色（藍＝提示、綠＝組織圖、紫＝範例、青＝檢核表、棕＝語詞說明）。
+- 檔名「…_疊加版（一般版＝進階版＋鷹架）_教師參考版.docx」。列印樣式預覽的教師版有「疊加對照」選單、「顯示這個版本加上的鷹架」開關（關掉就剩底稿的樣子）和「下載疊加版 Word／PDF」。
+
+**題目的提示不可洩漏答案**（issue #289，`checks::hint_gives_away`）：提示可以縮小範圍（在哪一段）或提醒策略，但不可直接指出答案在哪個字的前後（「the word immediately before professor」）、透露答案有幾個字（「a two-word phrase」）或詞性（「Check the adjective that describes …」），也不可含有短答案（四個字以下）裡的字（選項字母、True／False 不算）。鷹架步驟的逐題提示與備課對話的 `edit_scaffolds`（`item_hint`）不通過時要求修復、這個提示拿掉；閱讀理解題的提示直接拿掉（記在 `check_results.repairs`）。
+
+**每個版本的題目都相同**（issue #289）：`worksheet_tasks` 不再寫只給基礎版（`tier = support`）或只給進階版（`tier = challenge`）的題目：輸出的 schema 只允許 `core`，`0090_versions_same_questions.sql` 的提示詞寫明各版的題數、順序、題幹與作答要求都相同，想幫程度較弱的學生確認概念的地方寫成那一題的提示；舊格式的 support／challenge 題目被檢查拿掉（`items_wellformed`，記為已修正）。以前多出來的題目讓後面的題號在各版之間錯開。教師在編輯器手動取消某一題的版本仍然可以，疊加版的摘要卡會提醒。
+
 `items[].organizer`（只有印出圖表的題目有）：
 
 ```ts
@@ -3795,7 +3828,7 @@ interface ObjectiveDraft {
 - **資料**（學習單內容）：`Vocab.pos`（`n.`、`v.`、`adj.`、`adv.`、`prep.`、`conj.`、`pron.`、`det.`、`aux.`、`interj.`、`phr.`；空＝未知，不印）、`Vocab.meaning_zh`（簡短繁體中文字義；空＝還沒有）；`definition` 仍是英文字義。都是選填，舊內容照常讀。`Content.vocabulary_language`（`"zh"` 時才有這個鍵；沒有＝英文）：整份學習單印哪一種字義，和 `vocabulary_at_end` 一樣是內容的一個欄位，老師勾選後由 `PUT /api/worksheets/:id` 存成新版本；重新產生時沿用。兩種字義都留在每一列，所以來回切換不會遺失任何一種；投影（`GET …/sheet`、DOCX、PDF、教學套件）把選定語言的字義放在 `SheetWord.definition`（選中文而這個字沒有中文字義時，印英文字義），並帶 `pos`。
 - **關鍵字的詞性與中文字義**：暖身的提示詞（`worksheet_warmup`、`sop_warmup`）與 JSON schema 每個關鍵字多回 `pos`（這個字在 `context_sentence` 裡的詞性）與 `meaning_zh`。伺服器檢查詞性（`key_vocab::resolve_pos`）：先正規化成固定集合；詞彙表（`vocabulary_items.pos`，如 `n./v.`）有這個字時，模型的詞性必須是表裡給的其中一個，否則表裡只給一個就用那一個，給多個則保留模型正規化後的值。候選字彙清單每一行附「詞彙表詞性」。`meaning_zh` 沒有中文就丟掉（留空）。「改這一區」新增的字：詞性只在詞彙表只給一個時填，中文字義留空；改了英文字義的字，中文字義清空，切到中文時再補。老師存檔時（`relookup_levels`）沒有詞性的字、字詞表鷹架的字也用同樣的規則從詞彙表補詞性。
 - **切到中文補字義**（`POST /api/worksheets/:id/vocabulary-meanings`，`tables: true`）：沒有中文字義的字（舊學習單、老師新增的字）用**一次**模型呼叫補上，沿用 `worksheet_vocab_gloss`（字義、詞性、英文解釋；logged 成一筆 `ai_interactions`）；指示用語的中文提示是固定的，不用模型。沒有缺的就不呼叫。AI 關閉或失敗時不擋住切換：那些字印英文字義，回應的 `notice` 說明。
-- **字詞表鷹架（Word bank）**：學習單上畫在表下面的「Word bank」是暖身區塊的 verbal 鷹架（`kind = "字詞表"`）。`Scaffold.bank`（`{ lang?, words: [{ word, pos?, definition?, meaning_zh?, show_meaning? }] }`）把它存成一個個字：每個字**一定印詞性**（`plain (adj.)`；還不知道詞性的字只印字）；老師勾選的字（`show_meaning`）才在旁邊印字義，語言是這個字詞表鷹架自己的 `bank.lang`（`"zh"`／預設英文）。沒有勾選時是一行、逗號隔開；有勾選時每個字一行，勾選的字寫成 `plain (adj.): easy to see`。`content` 仍是同樣的字用逗號隔開（與 `bank` 同步，所以讀 `content` 的地方照舊）。舊的純文字字詞表讀進來就是它的字（`parse_word_list`；「Linking words for …: …」這類不是一串單字的沒有 `bank`，照原文印）。詞性與字義：產生（與重新產生區塊）後伺服器先用詞彙表的詞性（只給一個時），其餘整份學習單**一次**模型呼叫補上（同一個 `worksheet_vocab_gloss`）；舊學習單在編輯器第一次打開、或勾選一個沒有字義的字時補（`banks: true`）。失敗或 AI 關閉時照樣印（沒有詞性的字只印字），`notice` 說明；產生時的 `notice` 放進 `content.notices`。這是產生步驟之後的一次伺服器端補齊，字詞表的提示詞（`worksheet_scaffolds`、`sop_scaffolds`）仍照舊只列字，不改它們的 schema。
+- **字詞表鷹架（Word bank）**：學習單上畫在表下面的「Word bank」是暖身區塊的 verbal 鷹架（`kind = "字詞表"`）。`Scaffold.bank`（`{ lang?, words: [{ word, pos?, definition?, meaning_zh?, show_meaning? }] }`）把它存成一個個字：每個字**一定印詞性**（`plain (adj.)`；還不知道詞性的字只印字）；老師勾選的字（`show_meaning`）才在旁邊印字義，語言是這個字詞表鷹架自己的 `bank.lang`（`"zh"`／預設英文）。沒有勾選時是一行、逗號隔開；有勾選時每個字一行，勾選的字寫成 `plain (adj.): easy to see`。`content` 仍是同樣的字用逗號隔開（與 `bank` 同步，所以讀 `content` 的地方照舊）。舊的純文字字詞表讀進來就是它的字（`parse_word_list`；「Linking words for …: …」這類不是一串單字的沒有 `bank`，照原文印）。詞性與字義：產生（與重新產生區塊）後伺服器先用詞彙表的詞性（只給一個時；-ed／-ing 結尾、只能靠原形查到的字不用原形的詞性，因為它常是形容詞：annoyed 以前被標成 v.，issue #289），其餘整份學習單**一次**模型呼叫補上（同一個 `worksheet_vocab_gloss`）；舊學習單在編輯器第一次打開、或勾選一個沒有字義的字時補（`banks: true`）。失敗或 AI 關閉時照樣印（沒有詞性的字只印字），`notice` 說明；產生時的 `notice` 放進 `content.notices`。這是產生步驟之後的一次伺服器端補齊，字詞表的提示詞（`worksheet_scaffolds`、`sop_scaffolds`）仍照舊只列字，不改它們的 schema。
 - **不重複 Key Vocabulary**：字詞表鷹架的字都已經在 Key Vocabulary 表裡時（不分大小寫、去頭尾空白，不論表放在各區或最後），投影不印它（預覽、教師版與學生版、複製、DOCX、PDF 一致）；儲存的內容不動，所以以前產生的學習單也不再印。多了表裡沒有的字就整個照印。提示詞（`worksheet_scaffolds`、`sop_scaffolds`）也告訴模型不要重複。
 - **「改這一區」**：模型看到字詞表鷹架每個字的詞性、英文與中文字義和有沒有勾選（`extras_detail`）。要增減字就改鷹架的 `content`（逗號隔開的字）；留下的字保留原有詞性、字義與勾選（`Scaffold::set_text`），新加的字之後補。勾選哪些字與字義語言是老師在編輯器上自己選的，模型不能改。
 - **提示詞版本**（`0054_key_vocabulary.sql`）：`worksheet_warmup`、`sop_warmup`（pos、meaning_zh 的規則）、`worksheet_scaffolds`、`sop_scaffolds`（不要重複 Key Vocabulary 的字）與 `worksheet_block_revise`（字詞表鷹架與 Key Vocabulary 的說明）各加一版。

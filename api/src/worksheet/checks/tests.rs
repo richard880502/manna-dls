@@ -460,6 +460,7 @@ fn task_tables_carry_real_headings_and_row_labels() {
     let table = |cols: &[&str], rows: &[&str]| RawTable {
         columns: cols.iter().map(|c| c.to_string()).collect(),
         row_labels: rows.iter().map(|c| c.to_string()).collect(),
+        label_heading: String::new(),
     };
     // Real headings and labels pass untouched.
     let good = table(&["Path", "Speaker"], &["Claim", "Supporting detail"]);
@@ -1254,6 +1255,7 @@ fn scaffolds_need_a_procedure_and_must_not_give_the_answer() {
             targets: &targets,
             answers: &answers,
             items: &[],
+            frames_required: false,
         },
     );
     let names = failed(&e.results);
@@ -1305,6 +1307,7 @@ fn chinese_glosses_are_taken_out_of_a_word_bank() {
             targets: &["B1".to_string()],
             answers: &[],
             items: &[],
+            frames_required: false,
         },
     );
     assert!(!e.needs_repair(), "{:?}", failed(&e.results));
@@ -1349,6 +1352,7 @@ fn scaffold_targets_are_matched_however_they_are_spelled() {
             targets: &targets,
             answers: &[],
             items: &[],
+            frames_required: false,
         },
     );
     assert!(!e.needs_repair(), "{:?}", failed(&e.results));
@@ -1373,6 +1377,7 @@ fn scaffold_targets_are_matched_however_they_are_spelled() {
             targets: &targets,
             answers: &[],
             items: &[],
+            frames_required: false,
         },
     );
     assert_eq!(failed(&e.results), ["targets_match_blocks_and_warmup"]);

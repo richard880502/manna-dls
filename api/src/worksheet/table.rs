@@ -32,6 +32,10 @@ pub struct RawTable {
     pub columns: Vec<String>,
     #[serde(default)]
     pub row_labels: Vec<String>,
+    /// Not in the model's schema: the heading over the row labels, moved here by [`check`] from
+    /// a first column heading that only names the rows ([`ItemTable::label_heading`]).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label_heading: String,
 }
 
 impl RawTable {
@@ -47,6 +51,7 @@ impl RawTable {
                     .min(usize::from(super::MAX_TABLE_ROWS)) as u8
             },
             row_labels: self.row_labels.clone(),
+            label_heading: self.label_heading.clone(),
         }
     }
 }
@@ -56,8 +61,54 @@ impl From<&ItemTable> for RawTable {
         Self {
             columns: t.columns.clone(),
             row_labels: t.row_labels.clone(),
+            label_heading: t.label_heading.clone(),
         }
     }
+}
+
+/// Last words of a heading that only names what the rows are (「Study Detail」「Category」),
+/// singular.
+const ROW_NAMING_WORDS: [&str; 16] = [
+    "aspect",
+    "attribute",
+    "category",
+    "characteristic",
+    "criterion",
+    "detail",
+    "dimension",
+    "element",
+    "factor",
+    "feature",
+    "field",
+    "item",
+    "label",
+    "point",
+    "topic",
+    "type",
+];
+
+/// Whether a column heading only names what the rows are about (at most three words ending in
+/// 「detail」「category」「aspect」…), so it belongs over the row labels, not over a column of its
+/// own.
+fn names_the_rows(heading: &str) -> bool {
+    let words: Vec<String> = heading
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    let Some(last) = words.last() else {
+        return false;
+    };
+    let singular = last
+        .strip_suffix("ies")
+        .map(|s| format!("{s}y"))
+        .or_else(|| {
+            last.strip_suffix("criteria")
+                .map(|_| "criterion".to_string())
+        })
+        .or_else(|| last.strip_suffix('s').map(str::to_string))
+        .unwrap_or_else(|| last.clone());
+    words.len() <= 3 && ROW_NAMING_WORDS.contains(&singular.as_str())
 }
 
 /// `table` of a question: the headings first, then what each row is about. `null` for a
@@ -277,7 +328,28 @@ pub fn check(raw: Option<&RawTable>, prompt: &str, english: bool, iname: &str) -
             true,
         ));
     }
-    if english && columns.iter().chain(&labels).any(|s| !english_only(s)) {
+    // A first heading that only names the rows (「Study Detail」 over 「Researcher」, …): the
+    // sheet prints its own first column for the labels, so it printed one more, empty column
+    // (issue #289). It goes over the labels instead, when a column is left to write in.
+    let mut label_heading = String::new();
+    if !labels.is_empty() && columns.len() >= 2 && names_the_rows(&columns[0]) {
+        out.problems.push(problem(
+            format!(
+                "{iname} 的表格第一個欄名「{}」是列標籤那一欄的標題；平台會自己印列標籤那一欄，table.columns 只列要學生填的欄位。",
+                columns[0]
+            ),
+            "這個欄名改印在列標籤那一欄的上面",
+            false,
+        ));
+        label_heading = columns.remove(0);
+    }
+    if english
+        && columns
+            .iter()
+            .chain(&labels)
+            .chain(std::iter::once(&label_heading))
+            .any(|s| !english_only(s))
+    {
         out.problems.push(problem(
             format!("{iname} 的表格欄名或列標籤含有中文；學生看得到的欄位只能用英文。"),
             "拿掉這一題的表格，欄名取自題目",
@@ -288,6 +360,7 @@ pub fn check(raw: Option<&RawTable>, prompt: &str, english: bool, iname: &str) -
     out.table = Some(RawTable {
         columns,
         row_labels: labels,
+        label_heading,
     });
     out
 }
@@ -312,6 +385,7 @@ mod tests {
         RawTable {
             columns: columns.iter().map(|s| s.to_string()).collect(),
             row_labels: rows.iter().map(|s| s.to_string()).collect(),
+            label_heading: String::new(),
         }
     }
 
@@ -394,6 +468,49 @@ mod tests {
         assert_eq!(t.columns, ["Path A", "Path B"]);
         assert_eq!(t.row_labels, ["Claim", "Supporting detail"]);
         assert_eq!(t.to_item_table().rows, 2);
+    }
+
+    #[test]
+    fn a_heading_that_names_the_rows_goes_over_the_labels() {
+        // Issue #289: 「Study Detail」 over Researcher, … printed an extra, empty column.
+        let c = check(
+            Some(&raw(
+                &["Study Detail", "Key Information"],
+                &["Researcher", "Year", "Participants", "Finding"],
+            )),
+            "Complete the chart about the study.",
+            true,
+            "第 17 題",
+        );
+        let t = c.table.unwrap();
+        assert_eq!(t.columns, ["Key Information"]);
+        assert_eq!(t.label_heading, "Study Detail");
+        assert_eq!(t.to_item_table().label_heading, "Study Detail");
+        assert!(c.problems.iter().all(|p| !p.needs_model), "fixed in code");
+        let printed = crate::worksheet::assemble::SheetTable::of(&t.to_item_table());
+        assert_eq!(printed.columns, ["Study Detail", "Key Information"]);
+
+        // A real first column stays: a heading that is not a name for the rows, or a table
+        // without labels.
+        for (columns, rows) in [
+            (
+                vec!["Claim", "Evidence"],
+                vec!["Paragraph 1", "Paragraph 2"],
+            ),
+            (vec!["Category", "Example", "Reason"], vec![]),
+        ] {
+            let c = check(
+                Some(&raw(&columns, &rows)),
+                "Fill in the table.",
+                true,
+                "第 1 題",
+            );
+            let t = c.table.unwrap();
+            assert_eq!(t.columns, columns, "{columns:?}");
+            assert_eq!(t.label_heading, "");
+        }
+        assert!(names_the_rows("Categories") && names_the_rows("study detail"));
+        assert!(!names_the_rows("Key Information") && !names_the_rows(""));
     }
 
     #[test]

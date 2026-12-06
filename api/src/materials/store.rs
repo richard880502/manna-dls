@@ -624,18 +624,116 @@ pub async fn insert_text_placed(
     .await
 }
 
-/// A title for pasted text that came without one: its first line, cut at a word boundary to
-/// 60 characters (「未命名教材」 told the teacher nothing about which text it was).
+/// Remove footnote markers from a line so they don't bleed into a title.
+///
+/// Three kinds are stripped:
+/// 1. 1–3 ASCII digits glued to a word of ≥3 lowercase letters when the digits
+///    are followed by whitespace, punctuation, or end-of-line ("theory1" -> "theory").
+///    Tokens like "COVID19", "B2B", "mp3", "2026", "Grade 10" are kept: the letters
+///    before the digits are not three lowercase ones.
+/// 2. Unicode superscript digits (¹²³⁴⁵⁶⁷⁸⁹⁰) anywhere.
+/// 3. Bracketed numeric markers like "[1]", "[12]" together with a preceding
+///    space.
+fn without_footnote_marks(line: &str) -> String {
+    const SUPERSCRIPTS: &str = "¹²³⁴⁵⁶⁷⁸⁹⁰";
+    let chars: Vec<char> = line.chars().collect();
+    let len = chars.len();
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0;
+    while i < len {
+        // Strip bracketed numeric markers (and the space before them).
+        if chars[i] == '[' {
+            let mut j = i + 1;
+            while j < len && chars[j].is_ascii_digit() {
+                j += 1;
+            }
+            if j > i + 1 && j < len && chars[j] == ']' {
+                if out.ends_with(' ') && j + 1 < len && chars[j + 1].is_whitespace() {
+                    out.pop();
+                }
+                i = j + 1;
+                continue;
+            }
+        }
+        if SUPERSCRIPTS.contains(chars[i]) {
+            i += 1;
+            continue;
+        }
+        // A run of letters, and the digits glued to its end.
+        if chars[i].is_alphabetic() {
+            let mut j = i;
+            while j < len && chars[j].is_alphabetic() {
+                j += 1;
+            }
+            let mut d = j;
+            while d < len && chars[d].is_ascii_digit() {
+                d += 1;
+            }
+            out.extend(&chars[i..j]);
+            let marker = (1..=3).contains(&(d - j))
+                && j - i >= 3
+                && chars[i..j].iter().all(|c| c.is_lowercase())
+                && (d >= len || !chars[d].is_alphanumeric());
+            i = if marker { d } else { j };
+            continue;
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+/// A title for pasted text that came without one (「未命名教材」 told the teacher nothing
+/// about which text it was).
+///
+/// The first non-empty line is chosen after stripping footnote markers
+/// (trailing digit-glued markers, superscript digits, bracketed numbers)
+/// so that a body sentence like "…theory1…" does not produce a title
+/// with a stray footnote number glued to a word (issue #289).
+///
+/// A line of at most 80 characters (after stripping) is a heading and is
+/// used whole. A longer line yields its first sentence (up to and
+/// including the first '.', '!' or '?' followed by a space or end-of-line)
+/// without the final punctuation, if that sentence fits in 80 characters.
+/// Otherwise the line is cut at a word boundary to 60 characters and
+/// "…" is appended.
 pub fn title_from_text(text: &str) -> String {
     const MAX: usize = 60;
-    let line = text
+    const HEADING_MAX: usize = 80;
+
+    let raw = text
         .lines()
         .map(str::trim)
         .find(|l| !l.is_empty())
         .unwrap_or_default();
-    if line.chars().count() <= MAX {
-        return line.to_string();
+    let line = without_footnote_marks(raw);
+
+    if line.chars().count() <= HEADING_MAX {
+        return line;
     }
+
+    // Try the first sentence (up to and including the first sentence-ending
+    // punctuation that is followed by a space or end-of-line).
+    let mut sent_end: Option<usize> = None;
+    for (ci, c) in line.char_indices() {
+        if c == '.' || c == '!' || c == '?' {
+            let next_byte = ci + c.len_utf8();
+            if next_byte >= line.len() || line.as_bytes()[next_byte].is_ascii_whitespace() {
+                sent_end = Some(next_byte);
+                break;
+            }
+        }
+    }
+
+    if let Some(end) = sent_end {
+        let sentence = &line[..end];
+        if sentence.chars().count() <= HEADING_MAX {
+            // Drop the final punctuation mark.
+            return sentence.trim_end_matches(['.', '!', '?']).to_string();
+        }
+    }
+
+    // Fall back: cut at a word boundary to MAX characters.
     let cut: String = line.chars().take(MAX).collect();
     let at = cut
         .rfind(' ')
@@ -1619,6 +1717,37 @@ mod tests {
             "{t}"
         );
         assert_eq!(title_from_text("   "), "");
+    }
+
+    #[test]
+    fn footnote_marks_and_long_first_lines_make_a_clean_title() {
+        // Trailing ASCII digits on a lowercase word are stripped.
+        assert_eq!(
+            title_from_text("The about seven percent of communication involving theory1"),
+            "The about seven percent of communication involving theory"
+        );
+        // Digits after capitals, short words or alone are kept.
+        assert_eq!(
+            title_from_text("COVID19, B2B and mp3 formats in 2026"),
+            "COVID19, B2B and mp3 formats in 2026"
+        );
+        // Bracketed numeric markers are removed.
+        assert_eq!(
+            title_from_text("Some claim [3] that it works"),
+            "Some claim that it works"
+        );
+        // Unicode superscript digits are removed.
+        assert_eq!(
+            title_from_text("The result² was surprising"),
+            "The result was surprising"
+        );
+        // A line of exactly 80 characters is a heading and kept whole.
+        let heading = "a".repeat(80);
+        assert_eq!(title_from_text(&heading), heading);
+        // A long line whose first sentence is short yields that sentence.
+        let long = "Bees matter. They pollinate crops worldwide and support entire ecosystems on every continent.";
+        assert!(long.chars().count() > 80);
+        assert_eq!(title_from_text(long), "Bees matter");
     }
 
     use super::*;

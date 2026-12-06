@@ -88,12 +88,17 @@ pub fn resolve_pos(model: &str, listed: &str) -> String {
 }
 
 /// The parts of speech the word list prints for `word` (`n./v.`), also for an inflected form;
-/// "" when it is not listed or the list has none.
+/// "" when it is not listed or the list has none. An -ed or -ing form found only through its
+/// base word gets "": it is as often an adjective (「annoyed」「worried」, issue #289) as the
+/// base's verb, so the model, which reads the sentence, decides.
 pub fn listed_pos_of(lex: &Lexicon, word: &str) -> String {
     let key = word.trim().replace('’', "'").to_lowercase();
     let direct = lex.listed_pos(&key);
     if !direct.is_empty() {
         return direct;
+    }
+    if key.ends_with("ed") || key.ends_with("ing") {
+        return String::new();
     }
     vocabulary::lookup(lex, &key)
         .map(|h| lex.listed_pos(&h.base))

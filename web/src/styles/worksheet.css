@@ -2492,3 +2492,128 @@ button.bloom-seg:focus-visible {
     display: none;
   }
 }
+
+/* ---------- Support boxes as charts and checklists (issue #289) ---------- */
+.ws-support-chart {
+  width: 100%;
+  border-collapse: collapse;
+  margin: var(--space-2xs) 0 var(--space-xs);
+  font-family: var(--font-print);
+  font-size: var(--text-sm-plus);
+}
+
+.ws-support-chart th,
+.ws-support-chart td {
+  border: 1px solid var(--color-rule);
+  padding: var(--space-2xs) var(--space-xs);
+  vertical-align: top;
+  text-align: left;
+}
+
+.ws-support-chart th {
+  width: 36%;
+  font-weight: 700;
+}
+
+/* An empty cell still has to leave room to write in. */
+.ws-support-chart td.is-blank {
+  height: 3em;
+}
+
+.ws-checklist {
+  list-style: none;
+  margin: var(--space-2xs) 0;
+  padding: 0;
+}
+
+.ws-checklist li {
+  display: flex;
+  gap: var(--space-xs);
+  align-items: baseline;
+}
+
+.ws-tick {
+  display: inline-block;
+  flex: none;
+  width: 0.8em;
+  height: 0.8em;
+  border: 1px solid var(--color-ink);
+}
+
+@media print {
+  .ws-support,
+  .ws-items > li,
+  .ws-org,
+  .ws-support-chart tr,
+  .ws-answer-table tr {
+    break-inside: avoid;
+  }
+
+  .ws-support-head {
+    break-after: avoid;
+  }
+}
+
+/* ---------- Overlay teacher version (issue #289) ---------- */
+
+.ws-added-hint { --added: #1F6FB2; }
+.ws-added-organizer { --added: #2E7D32; }
+.ws-added-example { --added: #6A1B9A; }
+.ws-added-checklist { --added: #00796B; }
+.ws-added-gloss { --added: #8D6E63; }
+
+.ws-added {
+  border-left: 3px solid var(--added);
+  padding-left: var(--space-xs);
+  margin-left: calc(-1 * var(--space-xs) - 3px);
+}
+
+.ws-added-tag {
+  display: block;
+  font-size: 0.8em;
+  font-weight: 700;
+  color: var(--added);
+  margin-bottom: var(--space-2xs);
+}
+
+.hide-added .ws-added {
+  display: none;
+}
+
+.ws-overlay-card {
+  border: 1px solid var(--color-rule);
+  border-radius: 4px;
+  padding: var(--space-sm);
+  margin-bottom: var(--space-sm);
+}
+
+.ws-overlay-title {
+  font-weight: 700;
+  margin: 0 0 var(--space-xs);
+}
+
+.ws-overlay-counts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-sm);
+}
+
+.ws-overlay-counts li {
+  color: var(--added);
+  font-weight: 700;
+}
+
+.ws-overlay-warning {
+  color: var(--color-warn-ink);
+  margin: var(--space-xs) 0 0;
+}
+
+@media print {
+  .ws-overlay-card,
+  .ws-added {
+    break-inside: avoid;
+  }
+}

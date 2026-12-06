@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use super::*;
 use crate::worksheet::checks::{CleanWarmup, CleanWord};
-use crate::worksheet::frames::{frame_format, greeting_frame, sentence_frame_only, FRAME_TASK};
+use crate::worksheet::frames::{greeting_frame, open_format, sentence_frame_only, FRAME_TASK};
 use crate::worksheet::schemas::{RawBlock, RawExitItem, TARGET_WARMUP};
 use crate::worksheet::{
     exit_kind_from_label, info_function_from_label, normalise_levels, Block, BlockKind, Bloom,
@@ -40,7 +40,7 @@ pub fn lift_frames(block: &mut Block, passage: &str) -> usize {
         };
         frames.push(frame);
         levels.extend(item.levels.iter().copied());
-        let open = |i: &Item| frame_format(i.answer_format.as_deref());
+        let open = |i: &Item| open_format(i.answer_format.as_deref());
         if items.last().is_some_and(open) {
             continue;
         }
