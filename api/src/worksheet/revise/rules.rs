@@ -1604,7 +1604,10 @@ mod tests {
             &old,
             &revision_with(vec![
                 keep(0),
-                with("Q2", "Hi, everyone. My answer is ___. Thanks for listening."),
+                with(
+                    "Q2",
+                    "Hi, everyone. My answer is ___. Thanks for listening.",
+                ),
                 keep(2),
             ]),
             &scope,
