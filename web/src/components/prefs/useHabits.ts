@@ -2,14 +2,22 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { api, errorMessage } from "../../api/client";
 import type { MemoryCandidate, MemoryState } from "../../api/types";
 
+/** Why a queued habit that would replace a 停用ed one is not remembered any more. */
+const REPLACED_GONE = "它要取代的習慣已經停用了";
+
 /**
  * A habit Manna wrote from the teacher's words and the teacher confirmed on 我的備課偏好. It is
  * remembered only when the page is saved (「儲存我的偏好」, #285); `text` is what was typed, put
- * back in the box if remembering fails.
+ * back in the box by 重新整理 when remembering it failed.
  */
 export interface QueuedHabit {
   candidate: MemoryCandidate;
   text: string;
+  /**
+   * Why remembering it failed (the last save, or the habit it replaces was 停用ed): it is not sent
+   * again; the teacher puts its words back in the box (重新整理) or drops it.
+   */
+  error?: string;
 }
 
 export interface QueuedHabitsResult {
@@ -30,10 +38,15 @@ export interface Habits {
   /** The sentence Manna wrote from `draft`, waiting for 確認 or 不要這句. */
   candidate: MemoryCandidate | null;
   organise: () => Promise<void>;
-  accept: () => void;
+  /** Queues the sentence Manna wrote; returns the statements of the queued habits it replaces. */
+  accept: () => string[];
   reject: () => Promise<void>;
   queued: QueuedHabit[];
   unqueue: (candidateId: number) => void;
+  /** 重新整理: puts a queued habit's words back in the box so they can be confirmed again. */
+  rewrite: (candidateId: number) => boolean;
+  /** After a habit is 停用ed: drops the waiting sentence and the queued habits that replace it. */
+  dropReplacing: (memoryId: number) => number;
   saveQueued: () => Promise<QueuedHabitsResult>;
   /** Typed or written but not confirmed: saving the page cannot keep it. */
   unconfirmed: boolean;
@@ -94,11 +107,23 @@ export function useHabits(): Habits {
     setCandidate(await api.previewMemory(draft));
   }
 
-  function accept() {
-    if (!candidate) return;
-    setQueued((q) => [...q, { candidate, text: draft }]);
+  function accept(): string[] {
+    if (!candidate) return [];
+    const c = candidate;
+    // Every preview is made against what the server has, not the queue: a queued habit this one
+    // replaces can never be confirmed, so it is dropped instead of failing at save.
+    const superseded = queuedRef.current.filter(
+      (q) =>
+        !q.error &&
+        ((c.kind && c.kind !== "custom" && q.candidate.kind === c.kind) ||
+          (c.replaces_id !== null && q.candidate.replaces_id === c.replaces_id)),
+    );
+    const dropped = new Set(superseded.map((h) => h.candidate.id));
+    setQueued((q) => [...q.filter((h) => !dropped.has(h.candidate.id)), { candidate: c, text: draft }]);
+    for (const h of superseded) cancel(h.candidate.id);
     setCandidate(null);
     setDraftState("");
+    return superseded.map((h) => h.candidate.statement);
   }
 
   async function reject() {
@@ -113,11 +138,40 @@ export function useHabits(): Habits {
     cancel(candidateId);
   }
 
+  /** Puts a queued habit's words back in the box; false when the box or a sentence is still busy. */
+  function rewrite(candidateId: number): boolean {
+    if (draft.trim() !== "" || candidate !== null) return false;
+    const habit = queuedRef.current.find((h) => h.candidate.id === candidateId);
+    if (!habit) return false;
+    setDraftState(habit.text);
+    setQueued((q) => q.filter((h) => h.candidate.id !== candidateId));
+    cancel(candidateId);
+    return true;
+  }
+
+  /** After 停用ing a habit: the sentence waiting and the queued ones that would replace it are stale. */
+  function dropReplacing(memoryId: number): number {
+    let affected = 0;
+    if (candidate && candidate.replaces_id === memoryId) {
+      cancel(candidate.id);
+      setCandidate(null);
+      affected += 1;
+    }
+    const stale = queuedRef.current.filter((h) => !h.error && h.candidate.replaces_id === memoryId);
+    if (stale.length > 0) {
+      const ids = new Set(stale.map((h) => h.candidate.id));
+      setQueued((q) => q.map((h) => (ids.has(h.candidate.id) ? { ...h, error: REPLACED_GONE } : h)));
+      affected += stale.length;
+    }
+    return affected;
+  }
+
   async function saveQueued(): Promise<QueuedHabitsResult> {
     const result: QueuedHabitsResult = { saved: 0, unchanged: 0, failed: [] };
-    const pending = queuedRef.current;
+    // A habit that failed once is not sent again: the teacher puts its words back in the box.
+    const pending = queuedRef.current.filter((h) => !h.error);
     if (pending.length === 0) return result;
-    const putBack: string[] = [];
+    const failedMessages = new Map<number, string>();
     // One at a time, in the order confirmed: a later habit may replace an earlier one.
     for (const habit of pending) {
       try {
@@ -125,14 +179,18 @@ export function useHabits(): Habits {
         if (saved.unchanged) result.unchanged += 1;
         else result.saved += 1;
       } catch (e) {
-        result.failed.push({ statement: habit.candidate.statement, message: errorMessage(e) });
-        putBack.push(habit.text);
+        const message = errorMessage(e);
+        result.failed.push({ statement: habit.candidate.statement, message });
+        failedMessages.set(habit.candidate.id, message);
       }
     }
-    const done = new Set(pending.map((h) => h.candidate.id));
-    setQueued((q) => q.filter((h) => !done.has(h.candidate.id)));
-    // A habit that was not remembered goes back in the box, to be written and confirmed again.
-    if (putBack.length > 0) setDraftState((d) => (d.trim() ? d : putBack.join("\n")));
+    const done = new Set(pending.filter((h) => !failedMessages.has(h.candidate.id)).map((h) => h.candidate.id));
+    // A habit that was not remembered stays in the queue, with why it failed.
+    setQueued((q) =>
+      q
+        .filter((h) => !done.has(h.candidate.id))
+        .map((h) => (failedMessages.has(h.candidate.id) ? { ...h, error: failedMessages.get(h.candidate.id) } : h)),
+    );
     try {
       await reload();
     } catch (e) {
@@ -155,6 +213,8 @@ export function useHabits(): Habits {
     reject,
     queued,
     unqueue,
+    rewrite,
+    dropReplacing,
     saveQueued,
     unconfirmed,
     dirty: unconfirmed || queued.length > 0,

@@ -578,6 +578,12 @@
   margin-top: 0;
 }
 
+.memory-queued-error {
+  display: block;
+  color: var(--color-error);
+  font-size: var(--text-sm);
+}
+
 /* ================= 後台管理 ================= */
 .admin-settings {
   margin-bottom: var(--space-lg);

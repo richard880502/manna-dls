@@ -1,6 +1,6 @@
 import { dateTime } from "../lib/time";
 import { TeacherMemories } from "../components/prefs/TeacherMemories";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api, errorMessage } from "../api/client";
 import type { PreferenceAnswers } from "../api/types";
 import { ErrorText, Loading, Notice } from "../components/common";
@@ -14,6 +14,7 @@ import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { MetaList } from "../components/MetaList";
 
 const UNCONFIRMED_HABIT = "「新增一個習慣」裡的內容還沒確認，所以沒有存：按「整理後讓我確認」，確認後再儲存。";
+const UNCONFIRMED_SENTENCE = "Manna 整理成的那一句還沒按「確認」，所以沒有存：確認後再按「儲存我的偏好」。";
 
 /**
  * 我的備課偏好: P1–P5 on the left and 我的學習單設計習慣 on the right on a wide screen, one
@@ -36,16 +37,19 @@ export function PreferencesPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const dirty = answersDirty || habits.dirty;
+  // A queued habit that failed once is not saved again, so it does not make the page savable.
+  const savable = answersDirty || habits.queued.some((h) => !h.error);
   const guard = useLeaveGuard(dirty);
 
   function change(next: PreferenceAnswers) {
     setAnswers(next);
     setAnswersDirty(true);
     setMessage(null);
+    setWarning(null);
   }
 
   /** Saves what can be saved; resolves to what went wrong (null when everything was kept). */
-  async function save(): Promise<string | null> {
+  async function saveNow(): Promise<string | null> {
     setError(null);
     setMessage(null);
     setWarning(null);
@@ -55,7 +59,7 @@ export function PreferencesPage() {
       setError(problem);
       return problem;
     }
-    if (!dirty) {
+    if (!savable) {
       setMessage("沒有新的變更，不用儲存。");
       return null;
     }
@@ -73,22 +77,39 @@ export function PreferencesPage() {
         problems.push(`偏好沒有存成功：${errorMessage(err)}`);
       }
     }
-    if (habits.queued.length > 0) {
+    if (habits.queued.some((h) => !h.error)) {
       const result = await habits.saveQueued();
       if (result.saved > 0) done.push(`記住 ${result.saved} 個新習慣`);
       if (result.unchanged > 0) done.push(`${result.unchanged} 個習慣本來就記住了`);
       for (const failed of result.failed) {
-        problems.push(`「${failed.statement}」沒有記住：${failed.message} 原本的話已放回「新增一個習慣」，請再整理一次。`);
+        problems.push(
+          `「${failed.statement}」沒有記住：${failed.message} 它留在「確認好、等你儲存的習慣」裡，可以按「重新整理」放回「新增一個習慣」再確認一次。`,
+        );
       }
     }
     setSaving(false);
     if (done.length > 0) setMessage(`已儲存（${done.join("、")}）。之後產生的建議與學習單會照新的設定。`);
-    if (habits.unconfirmed) setWarning(UNCONFIRMED_HABIT);
+    // Typed or written but not confirmed text is not saved, but it is not a failure either.
+    if (habits.unconfirmed) {
+      setWarning(habits.candidate ? UNCONFIRMED_SENTENCE : UNCONFIRMED_HABIT);
+    }
     if (problems.length > 0) {
       setError(problems.join(" "));
       return problems.join(" ");
     }
-    return habits.unconfirmed ? UNCONFIRMED_HABIT : null;
+    return null;
+  }
+
+  // The save in progress: a second request (the leave dialog's 「儲存後離開」, a double click) waits
+  // for it instead of saving again.
+  const running = useRef<Promise<string | null> | null>(null);
+  function save(): Promise<string | null> {
+    if (!running.current) {
+      running.current = saveNow().finally(() => {
+        running.current = null;
+      });
+    }
+    return running.current;
   }
 
   const versionFacts = preferences
@@ -101,6 +122,16 @@ export function PreferencesPage() {
         preferences.skipped ? "當時略過" : null,
       ]
     : ["尚未設定"];
+
+  // Not savable: the box is still unconfirmed, or queued habits failed and leaving loses them.
+  const lostMessage = habits.unconfirmed
+    ? "「新增一個習慣」裡的內容還沒確認，離開這頁就不會保留。"
+    : "沒有記住的習慣還在「確認好、等你儲存的習慣」裡，離開這頁就不會保留。";
+  const leaveMessage = savable
+    ? `你改的偏好或確認好的習慣還沒儲存，離開這頁就不會保留。${
+        habits.unconfirmed ? "「新增一個習慣」裡還沒確認的內容不會儲存。" : ""
+      }`
+    : lostMessage;
 
   return (
     <section aria-labelledby="prefs-heading" className="prefs-page">
@@ -148,7 +179,7 @@ export function PreferencesPage() {
         {warning && <Notice tone="warn">{warning}</Notice>}
         <ErrorText message={error} />
       </div>
-      <LeaveConfirm guard={guard} message="你改的偏好或確認好的習慣還沒儲存，離開這頁就不會保留。" onSave={save} />
+      <LeaveConfirm guard={guard} message={leaveMessage} onSave={savable ? save : undefined} />
     </section>
   );
 }

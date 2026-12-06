@@ -60,11 +60,13 @@ export function TeacherMemories({ habits, saving = false }: { habits: Habits; sa
 
   async function remove() {
     if (!removing) return;
+    const id = removing.id;
     await run(async () => {
-      await api.removeMemory(removing.id);
+      await api.removeMemory(id);
+      const affected = habits.dropReplacing(id);
       setRemoving(null);
       await habits.reload();
-      setMessage("已停用這個習慣。");
+      setMessage(affected > 0 ? "已停用這個習慣。原本要取代它的句子要重新整理一次。" : "已停用這個習慣。");
     });
   }
 
@@ -125,7 +127,15 @@ export function TeacherMemories({ habits, saving = false }: { habits: Habits; sa
               <p className="memory-preview-statement">{candidate.statement}</p>
               {replaced && <p className="field-hint">會取代原本的：{replaced}</p>}
               <div className="memory-preview-actions">
-                <button type="button" className="primary-button" disabled={busy} onClick={habits.accept}>
+                <button
+                  type="button"
+                  className="primary-button"
+                  disabled={busy}
+                  onClick={() => {
+                    const superseded = habits.accept();
+                    if (superseded.length > 0) setMessage(`已改用這一句，取代先前確認的「${superseded.join("」「")}」。`);
+                  }}
+                >
                   確認
                 </button>
                 <button
@@ -143,14 +153,30 @@ export function TeacherMemories({ habits, saving = false }: { habits: Habits; sa
             <div className="memory-queued" role="region" aria-label="確認好、等你儲存的習慣">
               <h3>確認好、等你儲存的習慣</h3>
               <ul className="memory-list">
-                {queued.map(({ candidate: c }) => {
+                {queued.map(({ candidate: c, error }) => {
                   const replacing = replacedText(c);
+                  const boxBusy = draft.trim() !== "" || candidate !== null;
                   return (
                     <li key={c.id}>
                       <div>
                         <strong>{c.statement}</strong>
                         {replacing && <small>會取代原本的：{replacing}</small>}
+                        {error && <small className="memory-queued-error">沒有記住：{error}</small>}
                       </div>
+                      {error && (
+                        <button
+                          type="button"
+                          className="text-link is-plain"
+                          disabled={busy || boxBusy}
+                          title={boxBusy ? "先處理「新增一個習慣」裡的內容" : undefined}
+                          onClick={() => {
+                            habits.rewrite(c.id);
+                            field.current?.focus();
+                          }}
+                        >
+                          重新整理<span className="sr-only">：{c.statement}</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="text-link is-plain"
