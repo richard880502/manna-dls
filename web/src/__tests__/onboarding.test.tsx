@@ -27,7 +27,7 @@ describe("備課偏好 is optional", () => {
     expect(await screen.findByText("尚未設定")).toBeInTheDocument();
     await user.type(await screen.findByRole("spinbutton", { name: "開始任教的學年度" }), "105");
     expect(screen.getByText(/目前年資：10 年/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "儲存偏好（產生新版本）" }));
+    await user.click(screen.getByRole("button", { name: "儲存我的偏好" }));
     await waitFor(() => expect(api.callsTo("PUT", PREFS)).toHaveLength(1));
     expect(api.lastBody("PUT", PREFS)).toMatchObject({
       answers: { experience: null, teaching_start_year: 105, teaching_break_years: 0, class_profile: "" },
@@ -66,7 +66,7 @@ describe("我的備課偏好 page", () => {
     await user.click(screen.getByRole("radio", { name: "詳細" }));
     await user.click(screen.getByRole("checkbox", { name: "設計差異化活動" }));
     await user.click(screen.getByRole("radio", { name: "學習目標" }));
-    await user.click(screen.getByRole("button", { name: "儲存偏好（產生新版本）" }));
+    await user.click(screen.getByRole("button", { name: "儲存我的偏好" }));
 
     await waitFor(() => expect(api.callsTo("PUT", PREFS)).toHaveLength(1));
     expect(api.lastBody("PUT", PREFS)).toEqual({
@@ -109,7 +109,7 @@ describe("我的備課偏好 page", () => {
     await user.type(start, "116");
     await user.tab();
     expect(screen.getByRole("alert")).toHaveTextContent("開始任教的學年度要介於 60 到 115 之間。");
-    await user.click(screen.getByRole("button", { name: "儲存偏好（產生新版本）" }));
+    await user.click(screen.getByRole("button", { name: "儲存我的偏好" }));
     expect(screen.getByText("P1 的學年度或年數還要修正，修正後再儲存。")).toBeInTheDocument();
     expect(api.callsTo("PUT", PREFS)).toHaveLength(0);
 
@@ -122,7 +122,7 @@ describe("我的備課偏好 page", () => {
 
     await user.clear(gap);
     await user.type(gap, "1");
-    await user.click(screen.getByRole("button", { name: "儲存偏好（產生新版本）" }));
+    await user.click(screen.getByRole("button", { name: "儲存我的偏好" }));
     await waitFor(() => expect(api.callsTo("PUT", PREFS)).toHaveLength(1));
     expect(api.lastBody("PUT", PREFS)).toMatchObject({
       answers: { teaching_start_year: 110, teaching_break_years: 1 },
@@ -151,7 +151,7 @@ describe("我的備課偏好 page", () => {
     await user.click(within(p3).getByRole("checkbox", { name: "安排課堂時間" }));
     await user.click(within(p3).getByRole("checkbox", { name: "其它" }));
     await user.type(screen.getByRole("textbox", { name: /其它/ }), "寫教案");
-    await user.click(screen.getByRole("button", { name: "儲存偏好（產生新版本）" }));
+    await user.click(screen.getByRole("button", { name: "儲存我的偏好" }));
     await waitFor(() => expect(api.callsTo("PUT", PREFS)).toHaveLength(1));
     expect(api.lastBody("PUT", PREFS)).toMatchObject({
       answers: { hardest: ["timing", "other"], hardest_other: "寫教案" },
@@ -159,7 +159,7 @@ describe("我的備課偏好 page", () => {
 
     await user.click(within(p3).getByRole("checkbox", { name: "其它" }));
     expect(screen.queryByRole("textbox", { name: /其它/ })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "儲存偏好（產生新版本）" }));
+    await user.click(screen.getByRole("button", { name: "儲存我的偏好" }));
     await waitFor(() => expect(api.callsTo("PUT", PREFS)).toHaveLength(2));
     expect(api.lastBody("PUT", PREFS)).toMatchObject({ answers: { hardest: ["timing"], hardest_other: "" } });
   });

@@ -1,70 +1,347 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { TeacherMemories } from "../components/prefs/TeacherMemories";
 import { MemorySettings } from "../components/admin/MemorySettings";
-import { mockApi } from "../test/mockApi";
-import type { TeacherMemory } from "../api/types";
+import type { PreferenceAnswers, TeacherMemory } from "../api/types";
+import { baseRoutes, mockApi, preferences, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
 
-const row: TeacherMemory = { id: 1, kind: "choice_options", value: "3", statement: "選擇題使用 3 個選項。", valid_at: "2026-11-19T08:00:00Z", invalid_at: null, superseded_by: null, invalidation_reason: null, interaction_id: 4 };
+const row: TeacherMemory = {
+  id: 1,
+  kind: "choice_options",
+  value: "3",
+  statement: "選擇題使用 3 個選項。",
+  valid_at: "2026-11-19T08:00:00Z",
+  invalid_at: null,
+  superseded_by: null,
+  invalidation_reason: null,
+  interaction_id: 4,
+};
+
+const memories = (items: TeacherMemory[], enabled = true) => ({
+  memories: items,
+  enabled,
+  graph_enabled: false,
+  index: null,
+});
 
 describe("confirmed teaching habits", () => {
-  it("previews a replacement without saving, confirms explicitly, and shows history", async () => {
-    let memories = [row];
+  it("previews a replacement, queues it on 確認, remembers it only with 儲存我的偏好, and shows the old version", async () => {
+    let items = [row];
     const api = mockApi({
-      "GET /api/me/memories": () => ({ memories, enabled: false, graph_enabled: false, index: null }),
+      ...baseRoutes(),
+      "GET /api/me/memories": () => memories(items, false),
       "POST /api/me/memories/preview": { id: 7, statement: "選擇題使用 4 個選項。", replaces_id: 1 },
       "POST /api/me/memories": () => {
-        memories = [{ ...row, invalid_at: "2026-11-19T09:00:00Z", superseded_by: 2, invalidation_reason: "replaced" }, { ...row, id: 2, value: "4", statement: "選擇題使用 4 個選項。" }];
+        items = [
+          { ...row, invalid_at: "2026-11-19T09:00:00Z", superseded_by: 2, invalidation_reason: "replaced" },
+          { ...row, id: 2, value: "4", statement: "選擇題使用 4 個選項。" },
+        ];
         return { id: 2 };
       },
     });
-    const user = userEvent.setup(); render(<TeacherMemories />);
-    expect(await screen.findByText(/目前尚未開放/)).toBeInTheDocument();
-    await user.type(screen.getByLabelText("想記住的長期習慣"), "之後選擇題用四個選項");
-    await user.click(screen.getByRole("button", { name: "整理成習慣（尚未記住）" }));
-    expect(await screen.findByText(/將取代/)).toBeInTheDocument();
+    signIn();
+    const user = userEvent.setup();
+    renderApp("/preferences");
+    expect(await screen.findByText(/主持人還沒開啟/)).toBeInTheDocument();
+    await user.type(screen.getByLabelText("新增一個習慣"), "之後選擇題用四個選項");
+    await user.click(screen.getByRole("button", { name: "整理後讓我確認" }));
+    expect(await screen.findByText(/會取代原本的：選擇題使用 3 個選項。/)).toBeInTheDocument();
     expect(api.callsTo("POST", "/api/me/memories")).toHaveLength(0);
-    await user.click(screen.getByRole("button", { name: "確認並記住" }));
+    await user.click(screen.getByRole("button", { name: "確認" }));
+    const queued = await screen.findByRole("region", { name: "確認好、等你儲存的習慣" });
+    expect(within(queued).getByText("選擇題使用 4 個選項。")).toBeInTheDocument();
+    expect(screen.getByText("有變更尚未儲存")).toBeInTheDocument();
+    expect(api.callsTo("POST", "/api/me/memories")).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "儲存我的偏好" }));
     await waitFor(() => expect(api.lastBody("POST", "/api/me/memories")).toEqual({ candidate_id: 7, confirmed: true }));
-    expect(await screen.findByText(/已記住這項習慣/)).toBeInTheDocument();
-    await user.click(screen.getByText("查看歷程（1 項）"));
-    expect(screen.getByText(/已被新習慣取代/)).toBeInTheDocument();
+    expect(api.callsTo("PUT", "/api/me/preferences")).toHaveLength(0);
+    expect(await screen.findByText(/記住 1 個新習慣/)).toBeInTheDocument();
+    await user.click(screen.getByText(/以前的版本（1 個）/));
+    expect(await screen.findByText(/已改成新的習慣/)).toBeInTheDocument();
   });
 
-  it("sends a cancelled preview to the server and reports an unchanged re-confirmation", async () => {
+  it("不要這句 cancels the preview; confirming an already remembered habit says so", async () => {
     const api = mockApi({
-      "GET /api/me/memories": { memories: [row], enabled: true, graph_enabled: false, index: null },
+      ...baseRoutes(),
+      "GET /api/me/memories": memories([row]),
       "POST /api/me/memories/preview": { id: 9, statement: "選擇題使用 3 個選項。", replaces_id: 1 },
-      "POST /api/me/memories": (call: { body: unknown }) => (call.body as { confirmed: boolean }).confirmed
-        ? { id: 1, unchanged: true }
-        : { ok: true, cancelled: true },
+      "POST /api/me/memories": (call: MockCall) =>
+        (call.body as { confirmed: boolean }).confirmed ? { id: 1, unchanged: true } : { ok: true, cancelled: true },
     });
-    const user = userEvent.setup(); render(<TeacherMemories />);
-    const draft = await screen.findByLabelText("想記住的長期習慣");
+    signIn();
+    const user = userEvent.setup();
+    renderApp("/preferences");
+    const draft = await screen.findByLabelText("新增一個習慣");
     await user.type(draft, "之後選擇題三個選項");
-    await user.click(screen.getByRole("button", { name: "整理成習慣（尚未記住）" }));
-    await user.click(await screen.findByRole("button", { name: "取消" }));
+    await user.click(screen.getByRole("button", { name: "整理後讓我確認" }));
+    await user.click(await screen.findByRole("button", { name: "不要這句" }));
     await waitFor(() => expect(api.lastBody("POST", "/api/me/memories")).toEqual({ candidate_id: 9, confirmed: false }));
-    expect(await screen.findByText("已取消，沒有記住這項習慣。")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "整理成習慣（尚未記住）" }));
-    await user.click(await screen.findByRole("button", { name: "確認並記住" }));
-    expect(await screen.findByText("這項習慣已經記住了，沒有新增版本。")).toBeInTheDocument();
+    expect(draft).toHaveValue("之後選擇題三個選項");
+    await user.click(await screen.findByRole("button", { name: "整理後讓我確認" }));
+    await user.click(await screen.findByRole("button", { name: "確認" }));
+    await user.click(screen.getByRole("button", { name: "儲存我的偏好" }));
+    expect(await screen.findByText(/1 個習慣本來就記住了/)).toBeInTheDocument();
   });
 
-  it("requires an explicit stop confirmation and keeps errors visible", async () => {
+  it("saves P1–P5 and the confirmed habit with one click", async () => {
     const api = mockApi({
-      "GET /api/me/memories": { memories: [row], enabled: true, graph_enabled: false, index: null },
+      ...baseRoutes(),
+      "GET /api/me/memories": memories([row]),
+      "PUT /api/me/preferences": (call: MockCall) =>
+        preferences((call.body as { answers: Partial<PreferenceAnswers> }).answers, {
+          version_no: 2,
+          source: "settings",
+        }),
+      "POST /api/me/memories/preview": { id: 5, statement: "每份學習單最後加一題反思。", replaces_id: null },
+      "POST /api/me/memories": { id: 3 },
+    });
+    signIn();
+    const user = userEvent.setup();
+    renderApp("/preferences");
+    await user.click(await screen.findByRole("radio", { name: "詳細" }));
+    await user.type(screen.getByLabelText("新增一個習慣"), "之後每份學習單最後加一題反思");
+    await user.click(screen.getByRole("button", { name: "整理後讓我確認" }));
+    await user.click(await screen.findByRole("button", { name: "確認" }));
+    await user.click(screen.getByRole("button", { name: "儲存我的偏好" }));
+    await waitFor(() => expect(api.callsTo("PUT", "/api/me/preferences")).toHaveLength(1));
+    expect(api.callsTo("POST", "/api/me/memories")).toHaveLength(1);
+    expect(await screen.findByText(/已儲存（偏好存成第 2 版、記住 1 個新習慣）/)).toBeInTheDocument();
+  });
+
+  it("saves P1–P5 before the habits, then leaves without asking", async () => {
+    const order: string[] = [];
+    const api = mockApi({
+      ...baseRoutes(),
+      "GET /api/me/memories": memories([row]),
+      "PUT /api/me/preferences": (call: MockCall) => {
+        order.push("PUT /api/me/preferences");
+        return preferences((call.body as { answers: Partial<PreferenceAnswers> }).answers, {
+          version_no: 2,
+          source: "settings",
+        });
+      },
+      "POST /api/me/memories/preview": { id: 5, statement: "每份學習單最後加一題反思。", replaces_id: null },
+      "POST /api/me/memories": () => {
+        order.push("POST /api/me/memories");
+        return { id: 3 };
+      },
+    });
+    signIn();
+    const user = userEvent.setup();
+    const { router } = renderApp("/preferences");
+    await user.click(await screen.findByRole("radio", { name: "詳細" }));
+    await user.type(screen.getByLabelText("新增一個習慣"), "之後每份學習單最後加一題反思");
+    await user.click(screen.getByRole("button", { name: "整理後讓我確認" }));
+    await user.click(await screen.findByRole("button", { name: "確認" }));
+    await user.click(screen.getByRole("button", { name: "儲存我的偏好" }));
+    await waitFor(() => expect(order).toEqual(["PUT /api/me/preferences", "POST /api/me/memories"]));
+    expect(screen.queryByText("有變更尚未儲存")).not.toBeInTheDocument();
+    await act(() => router.navigate("/"));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(api.callsTo("PUT", "/api/me/preferences")).toHaveLength(1);
+    expect(api.callsTo("POST", "/api/me/memories")).toHaveLength(1);
+  });
+
+  it("儲存後離開 waits for a save that is already running instead of saving again", async () => {
+    let resolveSave: ((value: unknown) => void) | undefined;
+    const api = mockApi({
+      ...baseRoutes(),
+      "GET /api/me/memories": memories([row]),
+      "PUT /api/me/preferences": () =>
+        new Promise((resolve) => {
+          resolveSave = resolve;
+        }),
+      "POST /api/me/memories/preview": { id: 5, statement: "每份學習單最後加一題反思。", replaces_id: null },
+      "POST /api/me/memories": { id: 3 },
+    });
+    signIn();
+    const user = userEvent.setup();
+    const { router } = renderApp("/preferences");
+    await user.click(await screen.findByRole("radio", { name: "詳細" }));
+    await user.click(screen.getByRole("button", { name: "儲存我的偏好" }));
+    await waitFor(() => expect(api.callsTo("PUT", "/api/me/preferences")).toHaveLength(1));
+    await act(() => router.navigate("/"));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "儲存後離開" }));
+    await act(async () => {
+      resolveSave?.(preferences({}, { version_no: 2, source: "settings" }));
+    });
+    expect(api.callsTo("PUT", "/api/me/preferences")).toHaveLength(1);
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  });
+
+  it("a second sentence that replaces the same habit takes the place of the first", async () => {
+    let previews = 0;
+    const api = mockApi({
+      ...baseRoutes(),
+      "GET /api/me/memories": memories([row]),
+      "POST /api/me/memories/preview": () => {
+        previews += 1;
+        return previews === 1
+          ? { id: 21, statement: "選擇題使用 4 個選項。", replaces_id: 1 }
+          : { id: 22, statement: "選擇題使用 5 個選項。", replaces_id: 1 };
+      },
+      "POST /api/me/memories": (call: MockCall) =>
+        (call.body as { confirmed: boolean }).confirmed ? { id: 22 } : { ok: true, cancelled: true },
+    });
+    signIn();
+    const user = userEvent.setup();
+    renderApp("/preferences");
+    const draft = await screen.findByLabelText("新增一個習慣");
+    await user.type(draft, "之後選擇題用四個選項");
+    await user.click(screen.getByRole("button", { name: "整理後讓我確認" }));
+    await user.click(await screen.findByRole("button", { name: "確認" }));
+    await user.type(draft, "之後選擇題改用五個選項");
+    await user.click(screen.getByRole("button", { name: "整理後讓我確認" }));
+    await user.click(await screen.findByRole("button", { name: "確認" }));
+    expect(
+      await screen.findByText("已改用這一句，取代先前確認的「選擇題使用 4 個選項。」。"),
+    ).toBeInTheDocument();
+    const queued = await screen.findByRole("region", { name: "確認好、等你儲存的習慣" });
+    expect(within(queued).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(queued).getByText("選擇題使用 5 個選項。")).toBeInTheDocument();
+    expect(within(queued).queryByText("選擇題使用 4 個選項。")).not.toBeInTheDocument();
+    expect(api.callsTo("POST", "/api/me/memories").map((c) => c.body)).toContainEqual({
+      candidate_id: 21,
+      confirmed: false,
+    });
+    await user.click(screen.getByRole("button", { name: "儲存我的偏好" }));
+    await waitFor(() =>
+      expect(
+        api
+          .callsTo("POST", "/api/me/memories")
+          .filter((c) => (c.body as { confirmed: boolean }).confirmed)
+          .map((c) => (c.body as { candidate_id: number }).candidate_id),
+      ).toEqual([22]),
+    );
+  });
+
+  it("a habit that is not remembered stays listed, is not sent again, and 重新整理 puts it back", async () => {
+    const api = mockApi({
+      ...baseRoutes(),
+      "GET /api/me/memories": memories([row]),
+      "POST /api/me/memories/preview": { id: 6, statement: "每份學習單最後加一題反思。", replaces_id: null },
+      "POST /api/me/memories": respond(409, {
+        error: { code: "conflict", message: "預覽已過期或已確認，請重新整理習慣。" },
+      }),
+    });
+    signIn();
+    const user = userEvent.setup();
+    renderApp("/preferences");
+    const draft = await screen.findByLabelText("新增一個習慣");
+    await user.type(draft, "之後每份學習單最後加一題反思");
+    await user.click(screen.getByRole("button", { name: "整理後讓我確認" }));
+    await user.click(await screen.findByRole("button", { name: "確認" }));
+    await user.click(screen.getByRole("button", { name: "儲存我的偏好" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("預覽已過期");
+    expect(draft).toHaveValue("");
+    const queued = await screen.findByRole("region", { name: "確認好、等你儲存的習慣" });
+    expect(within(queued).getByText(/沒有記住：/)).toBeInTheDocument();
+    expect(within(queued).getByText("每份學習單最後加一題反思。")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "儲存我的偏好" }));
+    expect(
+      api
+        .callsTo("POST", "/api/me/memories")
+        .filter((c) => (c.body as { confirmed: boolean }).confirmed),
+    ).toHaveLength(1);
+    expect(await screen.findByText("沒有新的變更，不用儲存。")).toBeInTheDocument();
+    await user.click(within(queued).getByRole("button", { name: /^重新整理/ }));
+    expect(draft).toHaveValue("之後每份學習單最後加一題反思");
+    expect(screen.queryByRole("region", { name: "確認好、等你儲存的習慣" })).not.toBeInTheDocument();
+  });
+
+  it("停用 the habit a listed sentence replaces marks that sentence", async () => {
+    const api = mockApi({
+      ...baseRoutes(),
+      "GET /api/me/memories": memories([row]),
+      "POST /api/me/memories/preview": { id: 31, statement: "選擇題使用 4 個選項。", replaces_id: 1 },
       "DELETE /api/me/memories/1": { ok: true },
     });
-    const user = userEvent.setup(); render(<TeacherMemories />);
-    await user.click(await screen.findByRole("button", { name: /停止使用：/ }));
-    expect(api.callsTo("DELETE", "/api/me/memories/1")).toHaveLength(0);
-    await user.click(screen.getByRole("button", { name: "確認停止使用" }));
-    await waitFor(() => expect(api.callsTo("DELETE", "/api/me/memories/1")).toHaveLength(1));
-    expect(await screen.findByText(/已停止使用這項習慣/)).toBeInTheDocument();
+    signIn();
+    const user = userEvent.setup();
+    renderApp("/preferences");
+    await user.type(await screen.findByLabelText("新增一個習慣"), "之後選擇題用四個選項");
+    await user.click(screen.getByRole("button", { name: "整理後讓我確認" }));
+    await user.click(await screen.findByRole("button", { name: "確認" }));
+    await user.click(await screen.findByRole("button", { name: /停用：/ }));
+    await user.click(screen.getByRole("button", { name: "確認停用" }));
+    expect(
+      await screen.findByText(/已停用這個習慣。\s*原本要取代它的句子要重新整理一次。/),
+    ).toBeInTheDocument();
+    const queued = await screen.findByRole("region", { name: "確認好、等你儲存的習慣" });
+    expect(within(queued).getByText("沒有記住：它要取代的習慣已經停用了")).toBeInTheDocument();
+    expect(api.callsTo("DELETE", "/api/me/memories/1")).toHaveLength(1);
   });
 
+  it("asks before leaving with unsaved changes", async () => {
+    mockApi({
+      ...baseRoutes(),
+      "GET /api/me/memories": memories([row]),
+    });
+    signIn();
+    const user = userEvent.setup();
+    const { router } = renderApp("/preferences");
+    await user.type(await screen.findByLabelText("新增一個習慣"), "之後每份學習單最後加一題反思");
+    await act(() => router.navigate("/"));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByRole("heading", { name: "還有沒儲存的內容" })).toBeInTheDocument();
+  });
+
+  it("only unconfirmed words: the leave dialog offers no save", async () => {
+    mockApi({
+      ...baseRoutes(),
+      "GET /api/me/memories": memories([row]),
+    });
+    signIn();
+    const user = userEvent.setup();
+    const { router } = renderApp("/preferences");
+    await user.type(await screen.findByLabelText("新增一個習慣"), "之後每份學習單最後加一題反思");
+    await act(() => router.navigate("/"));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(
+      within(dialog).getByText("「新增一個習慣」裡的內容還沒確認，離開這頁就不會保留。"),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "儲存後離開" })).not.toBeInTheDocument();
+  });
+
+  it("hides 搜尋習慣 until there are six habits", async () => {
+    mockApi({
+      ...baseRoutes(),
+      "GET /api/me/memories": memories([row]),
+    });
+    signIn();
+    const one = renderApp("/preferences");
+    expect(await screen.findByText(/目前記住 1 個習慣/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("搜尋習慣")).not.toBeInTheDocument();
+    one.unmount();
+
+    const six = [row, ...[2, 3, 4, 5, 6].map((id) => ({ ...row, id, statement: `第 ${id} 個習慣。` }))];
+    mockApi({
+      ...baseRoutes(),
+      "GET /api/me/memories": memories(six),
+    });
+    renderApp("/preferences");
+    expect(await screen.findByLabelText("搜尋習慣")).toBeInTheDocument();
+  });
+
+  it("停用 needs its own confirmation", async () => {
+    const api = mockApi({
+      ...baseRoutes(),
+      "GET /api/me/memories": memories([row]),
+      "DELETE /api/me/memories/1": { ok: true },
+    });
+    signIn();
+    const user = userEvent.setup();
+    renderApp("/preferences");
+    await user.click(await screen.findByRole("button", { name: /停用：/ }));
+    expect(api.callsTo("DELETE", "/api/me/memories/1")).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "確認停用" }));
+    await waitFor(() => expect(api.callsTo("DELETE", "/api/me/memories/1")).toHaveLength(1));
+    expect(await screen.findByText(/已停用這個習慣/)).toBeInTheDocument();
+  });
+});
+
+describe("MemorySettings", () => {
   it("shows that incompatible services use Postgres without blocking settings", async () => {
     mockApi({
       "GET /api/admin/memory-settings": { enabled: true, graph_enabled: true },
@@ -72,7 +349,7 @@ describe("confirmed teaching habits", () => {
     });
     render(<MemorySettings />);
     expect(await screen.findByText(/目前只使用 Postgres/)).toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: /讓已確認的出題習慣/ })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /讓已確認的學習單設計習慣/ })).toBeChecked();
   });
 
   it("keeps pending work visible while the current model cannot index", async () => {
@@ -94,10 +371,12 @@ describe("confirmed teaching habits", () => {
       "PUT /api/admin/memory-settings": { enabled: true, graph_enabled: true },
       "POST /api/admin/memory-index/rebuild": { ok: true },
     });
-    const user = userEvent.setup(); render(<MemorySettings />);
-    const toggle = await screen.findByRole("checkbox", { name: /讓已確認的出題習慣/ });
-    expect(toggle).not.toBeChecked(); await user.click(toggle);
-    expect(await screen.findByText("已開放讓出題習慣影響產生結果。")).toBeInTheDocument();
+    const user = userEvent.setup();
+    render(<MemorySettings />);
+    const toggle = await screen.findByRole("checkbox", { name: /讓已確認的學習單設計習慣/ });
+    expect(toggle).not.toBeChecked();
+    await user.click(toggle);
+    expect(await screen.findByText("已開放讓學習單設計習慣影響產生結果。")).toBeInTheDocument();
     expect(api.lastBody("PUT", "/api/admin/memory-settings")).toEqual({ enabled: true });
     await user.click(screen.getByRole("button", { name: "從正本重建記憶索引" }));
     await waitFor(() => expect(api.callsTo("POST", "/api/admin/memory-index/rebuild")).toHaveLength(1));
