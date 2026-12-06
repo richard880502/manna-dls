@@ -360,19 +360,22 @@ pub fn evaluate_scaffolds(raw: &RawScaffolds, ctx: &ScaffoldsCtx<'_>) -> Eval<Ve
             "缺的區塊由程式產生分步指示",
         );
     }
-    let frames: Vec<&str> = sets
-        .iter()
-        .flat_map(|s| s.item_frames.iter().map(|f| f.frame_en.as_str()))
-        .collect();
-    if let Some(said) = repeated_frame_end(&frames) {
-        t.fail(
-            "supports_wellformed",
-            format!(
-                "句型框架的開頭或結尾幾乎每一題都一樣（「{}」）：每一題換一種上台真的會說的開頭和結尾，例如開頭 Hi, everyone.／Good morning, everyone.／Let me share my answer.／Here's what we found: …，結尾 Thanks for listening.／That's all from me.／Any questions?。",
-                clip_chars(&said, 60)
-            ),
-            "",
-        );
+    // Frames the teacher left out are dropped later, so their wording is not worth a repair call.
+    if ctx.frames_required {
+        let frames: Vec<&str> = sets
+            .iter()
+            .flat_map(|s| s.item_frames.iter().map(|f| f.frame_en.as_str()))
+            .collect();
+        if let Some(said) = repeated_frame_end(&frames) {
+            t.fail(
+                "supports_wellformed",
+                format!(
+                    "句型框架的開頭或結尾幾乎每一題都一樣（「{}」）：每一題換一種上台真的會說的開頭和結尾，例如開頭 Hi, everyone.／Good morning, everyone.／Let me share my answer.／Here's what we found: …，結尾 Thanks for listening.／That's all from me.／Any questions?。",
+                    clip_chars(&said, 60)
+                ),
+                "",
+            );
+        }
     }
     let output = if sets.is_empty() { None } else { Some(sets) };
     t.finish(output)
@@ -558,12 +561,21 @@ mod item_frame_tests {
             ""
         )
         .is_ok());
+        // A clue that says 「pattern」 is not a sentence frame.
+        for hint in [
+            "Follow the pattern in the first row of the table.",
+            "Use the pattern in paragraph 3: cause, then effect.",
+            "Complete the pattern: -ed verbs.",
+        ] {
+            assert!(item_hint(hint, "").is_ok(), "{hint}");
+        }
         assert!(item_hint("提示", "").is_err());
         // Issue #272: the frame was written as the hint.
         for frame in [
             "Use the frame: The three risks are ___, ___, and ___.",
             "The three risks are ______.",
             "Try this sentence starter to answer.",
+            "Use the sentence pattern from the box.",
         ] {
             assert!(
                 item_hint(frame, "").unwrap_err().contains("句型框架"),
@@ -758,6 +770,16 @@ mod item_frame_tests {
         ));
         assert!(
             e.problems.iter().any(|p| p.contains("「Thank you.」")),
+            "{:?}",
+            e.problems
+        );
+    }
+
+    #[test]
+    fn repeated_openings_are_not_checked_when_frames_are_left_out() {
+        let e = run_with(&set(&[(1, FRAME), (2, FRAME), (3, FRAME)], &[]), false);
+        assert!(
+            !e.problems.iter().any(|p| p.contains("開頭或結尾")),
             "{:?}",
             e.problems
         );

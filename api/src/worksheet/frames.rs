@@ -268,10 +268,11 @@ static FRAME_LEAD: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(
 });
 
 /// Words that send the student to a sentence frame (「Use the frame」「Try this sentence
-/// starter」), anywhere in the text.
+/// starter」), anywhere in the text. A bare 「pattern」 is a clue, not a frame (「Follow the
+/// pattern in the table」).
 static FRAME_POINTER: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
     regex::Regex::new(
-        r"(?i)\b(?:use|try|complete|fill\s+in|follow)\s+(?:this|these|the|the\s+following|a)\s+(?:sentence\s+)?(?:frames?|starters?|sentence\s+starters?|patterns?)\b",
+        r"(?i)\b(?:use|try|complete|fill\s+in|follow)\s+(?:this|these|the|the\s+following|a)\s+(?:sentence\s+(?:frames?|starters?|patterns?)|frames?|starters?)\b",
     )
     .expect("valid regex")
 });

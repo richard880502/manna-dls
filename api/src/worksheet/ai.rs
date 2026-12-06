@@ -67,7 +67,8 @@ use steps::{
 
 // Output budgets: about twice the longest output measured with gemma-4-31B-it
 // (docs/llm-eval/worksheet-real/README.md: tasks ≈ 500 tokens per paragraph + 500, warm-up
-// ≤ 810, scaffolds ≈ 220 per target, exit ticket ≤ 434). A budget only matters when the model
+// ≤ 810, scaffolds ≈ 220 per target, plus a frame and a hint per question since issue #272,
+// exit ticket ≤ 434). A budget only matters when the model
 // runs away, and then a smaller one ends the wasted call sooner (≈ 170 tokens per second).
 /// The tasks budget for a long material; see [`tasks_max_tokens`]. It grows with the number of
 /// paragraphs (no paragraph is left out because the material is long) up to what one call of
@@ -75,7 +76,7 @@ use steps::{
 pub const TASKS_MAX_TOKENS: u32 = 12000;
 pub const WARMUP_MAX_TOKENS: u32 = 2000;
 /// The scaffolds budget for many blocks; see [`scaffolds_max_tokens`].
-pub const SCAFFOLDS_MAX_TOKENS: u32 = 5000;
+pub const SCAFFOLDS_MAX_TOKENS: u32 = 8000;
 pub const EXIT_MAX_TOKENS: u32 = 1200;
 
 /// Output budget of the tasks step for `paragraphs` paragraphs.
@@ -83,9 +84,11 @@ pub fn tasks_max_tokens(paragraphs: usize) -> u32 {
     (1500 + 600 * paragraphs.min(200) as u32).clamp(3000, TASKS_MAX_TOKENS)
 }
 
-/// Output budget of the scaffolds step for `targets` blocks.
-pub fn scaffolds_max_tokens(targets: usize) -> u32 {
-    (800 + 350 * targets.min(50) as u32).clamp(2000, SCAFFOLDS_MAX_TOKENS)
+/// Output budget of the scaffolds step for `targets` blocks with `questions` questions
+/// in all (each question may get a sentence frame and a hint, issue #272).
+pub fn scaffolds_max_tokens(targets: usize, questions: usize) -> u32 {
+    (800 + 350 * targets.min(50) as u32 + 80 * questions.min(200) as u32)
+        .clamp(2000, SCAFFOLDS_MAX_TOKENS)
 }
 
 pub const MSG_STALE: &str = "這次產生中斷了（可能是系統剛更新）。請再按一次。";
@@ -1089,8 +1092,12 @@ mod tests {
         assert_eq!(tasks_max_tokens(40), TASKS_MAX_TOKENS);
         assert_eq!(tasks_max_tokens(132), TASKS_MAX_TOKENS);
         // Measured: 7 targets ≈ 1,550 tokens.
-        assert_eq!(scaffolds_max_tokens(1), 2000);
-        assert_eq!(scaffolds_max_tokens(7), 3250);
-        assert_eq!(scaffolds_max_tokens(30), SCAFFOLDS_MAX_TOKENS);
+        assert_eq!(scaffolds_max_tokens(1, 0), 2000);
+        assert_eq!(scaffolds_max_tokens(7, 0), 3250);
+        // Every question may have a frame and a hint (issue #272).
+        assert_eq!(scaffolds_max_tokens(7, 21), 4930);
+        assert_eq!(scaffolds_max_tokens(10, 30), 6700);
+        assert_eq!(scaffolds_max_tokens(30, 0), SCAFFOLDS_MAX_TOKENS);
+        assert_eq!(scaffolds_max_tokens(12, 60), SCAFFOLDS_MAX_TOKENS);
     }
 }
