@@ -429,7 +429,10 @@ pub async fn run_tasks(
             "selected_kinds": [],
             "sop": true,
         }),
-        worksheet::ai::scaffolds_max_tokens(raw_blocks.len()),
+        worksheet::ai::scaffolds_max_tokens(
+            raw_blocks.len(),
+            raw_blocks.iter().map(|b| b.items.len()).sum(),
+        ),
         temperature,
         trace(
             input,

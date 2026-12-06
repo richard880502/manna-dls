@@ -398,6 +398,11 @@ pub struct MergeCtx<'a> {
     pub lexicon: Option<&'a Lexicon>,
     /// The material, for the words that may be added to the word table.
     pub paragraphs: &'a [Paragraph],
+    /// Whether a question that has no sentence frame may be given one: the teacher wanted frames
+    /// when the worksheet was made, this block already has one, or the teacher's words for this
+    /// revision ask for one. Otherwise a frame the model writes for such a question is not taken
+    /// (a frame already there may still change or go).
+    pub frames_ok: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1041,10 +1046,15 @@ pub fn merge(raw: &RawBlockRevision, m: &MergeCtx<'_>) -> (Merged, Vec<String>) 
                     // Every question may have a frame (issue #272), whatever its format: the
                     // frame changes only as the model says.
                     match revised_frame(frames[d], &item.frame, &item.answer) {
-                        Ok(Some(f)) => {
+                        Ok(Some(f))
+                            if m.frames_ok
+                                || !old.items[i].frame.trim().is_empty()
+                                || f.is_empty() =>
+                        {
                             item.frame = f;
                             item.origin = Origin::Ai;
                         }
+                        Ok(Some(_)) => {}
                         Ok(None) => {}
                         Err(why) => notes.push(format!("{}的句型框架（{why}）", name(i))),
                     }
@@ -1065,8 +1075,8 @@ pub fn merge(raw: &RawBlockRevision, m: &MergeCtx<'_>) -> (Merged, Vec<String>) 
                     let id = fresh_id(m.new_prefix, made.len() + 1, m.taken, &made);
                     made.insert(id.clone());
                     let new_frame = match revised_frame(frames[d], "", &c.answer) {
-                        Ok(Some(f)) => f,
-                        Ok(None) => String::new(),
+                        Ok(Some(f)) if m.frames_ok => f,
+                        Ok(_) => String::new(),
                         Err(why) => {
                             notes.push(format!("新增的題目的句型框架（{why}）"));
                             String::new()
@@ -1370,6 +1380,15 @@ mod tests {
     }
 
     fn run_on(old: &Block, raw: &RawBlockRevision, scope: &Scope) -> (Merged, Vec<String>) {
+        run_on_with(old, raw, scope, true)
+    }
+
+    fn run_on_with(
+        old: &Block,
+        raw: &RawBlockRevision,
+        scope: &Scope,
+        frames_ok: bool,
+    ) -> (Merged, Vec<String>) {
         let passage = "Mrs. Lin put an umbrella stand outside her shop.";
         let section = SectionCtx {
             passage,
@@ -1395,6 +1414,7 @@ mod tests {
                 max_items: 12,
                 lexicon: None,
                 paragraphs: &[],
+                frames_ok,
             },
         )
     }
@@ -1543,6 +1563,57 @@ mod tests {
         let (m, _) = run_on(&old, &revision_with(vec![keep(0), tf, keep(2)]), &scope);
         assert_eq!(m.block.items[1].answer_format.as_deref(), Some("是非題"));
         assert_eq!(m.block.items[1].frame, FRAME);
+    }
+
+    #[test]
+    fn a_revision_adds_no_frames_the_teacher_left_out() {
+        let with = |source: &str, frame: &str| {
+            let mut it = change(source, "Did the neighbors like the idea?");
+            it.frame = frame.into();
+            it
+        };
+        let scope = Scope::from("加句型框架", &[], false);
+        let old = block();
+        // The teacher left frames out and this block has none: the frame the model wrote is not
+        // taken, and nothing is reported.
+        let (m, problems) = run_on_with(
+            &old,
+            &revision_with(vec![keep(0), with("Q2", FRAME), keep(2)]),
+            &scope,
+            false,
+        );
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(m.block.items[1].frame, "");
+        assert!(
+            !m.failed.iter().any(|f| f.contains("句型框架")),
+            "{:?}",
+            m.failed
+        );
+        // Frames wanted: the same change takes the frame.
+        let (m, _) = run_on_with(
+            &old,
+            &revision_with(vec![keep(0), with("Q2", FRAME), keep(2)]),
+            &scope,
+            true,
+        );
+        assert_eq!(m.block.items[1].frame, FRAME);
+        // A block that already has a frame takes the new one, frames not wanted or not.
+        let mut old = block();
+        old.items[1].frame = FRAME.to_string();
+        let (m, _) = run_on_with(
+            &old,
+            &revision_with(vec![
+                keep(0),
+                with("Q2", "Hi, everyone. My answer is ___. Thanks for listening."),
+                keep(2),
+            ]),
+            &scope,
+            false,
+        );
+        assert_eq!(
+            m.block.items[1].frame,
+            "Hi, everyone. My answer is ___. Thanks for listening."
+        );
     }
 
     #[test]
@@ -1798,6 +1869,7 @@ mod tests {
                 max_items: 12,
                 lexicon: Some(&lexicon),
                 paragraphs: &paragraphs,
+                frames_ok: true,
             },
         )
     }

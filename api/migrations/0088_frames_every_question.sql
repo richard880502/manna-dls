@@ -19,7 +19,7 @@
 -- earlier rules on frames and hints (the version number is the next free one).
 
 -- ---------------------------------------------------------------- worksheet_scaffolds
-INSERT INTO prompt_versions (prompt_key, version_no, system_text, user_template)
+INSERT INTO prompt_versions (prompt_key, version_no, system_text, user_template, note)
 SELECT v.prompt_key,
        (SELECT COALESCE(MAX(version_no), 0) + 1 FROM prompt_versions WHERE prompt_key = v.prompt_key),
        v.system_text || $p$
@@ -35,24 +35,26 @@ SELECT v.prompt_key,
     - "Here's what we found: ___ and ___. Thank you."
   - 不可寫出參考答案，不可寫步驟或指示，只用英文。
 - 提示（item_hints）只放線索：去哪裡找、注意什麼，例如 "Look at paragraph 4. Find the words risk, concern, or challenge."。提示裡不可以有 ___ 空格，不可以寫「Use the frame: …」或任何要學生照著填的句型（句型一律放在 item_frames）；不可編號、不可是另一道題目、不可給答案。
-- 教師勾選了鷹架種類、但沒有勾句型框架時，item_frames 給空陣列；沒有勾引導問題時，item_hints 給空陣列。
+- 教師勾選了鷹架種類、但沒有勾句型框架時，item_frames 給空陣列；教師勾選了鷹架種類、但沒有勾引導問題時，item_hints 給空陣列。教師沒有勾任何鷹架種類時，每一題都給句型框架和提示。
 - 暖身（warm_up）的 item_frames 與 item_hints 給空陣列。$p$,
-       v.user_template
+       v.user_template,
+       'issue #272：每一題都有句型框架（開頭結尾每題變化），提示只放線索'
   FROM prompt_versions v
  WHERE v.prompt_key = 'worksheet_scaffolds'
    AND v.version_no = (SELECT MAX(version_no) FROM prompt_versions WHERE prompt_key = v.prompt_key);
 
 -- ---------------------------------------------------------------- worksheet_block_revise
-INSERT INTO prompt_versions (prompt_key, version_no, system_text, user_template)
+INSERT INTO prompt_versions (prompt_key, version_no, system_text, user_template, note)
 SELECT v.prompt_key,
        (SELECT COALESCE(MAX(version_no), 0) + 1 FROM prompt_versions WHERE prompt_key = v.prompt_key),
        v.system_text || $p$
 
 【每一題都要上台分享：逐題的句型框架】（這一段取代前面「選擇題、是非題、配對題等不需要句型框架」的規則，frame 欄位的用法不變）
-- 任何題型都可以有句型框架。新增題目、題目改了、或教師要求加句型框架時，替那一題寫一個：開頭＋這一題的作答句型（用 ___ 留空，至少一個）＋結尾，學生拿著就能上台唸。
+- 任何題型都可以有句型框架。這一區原本就有句型框架、或教師要求加句型框架時，新增的題目和改過的題目都替那一題寫一個：開頭＋這一題的作答句型（用 ___ 留空，至少一個）＋結尾，學生拿著就能上台唸。這一區原本沒有句型框架、教師也沒有要求時，不要加句型框架。
 - 開頭和結尾每一題都要換一種，不要每一題都是 Hello, everyone. 和 Thank you.。只用上台分享時真的會說的自然說法，符合學生的程度，例如 "Hi, everyone. The three risks are ___, ___, and ___. Thanks for listening."、"Let me share my answer. The main reason is ___. Any questions?"、"Here's what we found: ___ and ___. Thank you."。
 - 不可寫出參考答案，只用英文。$p$,
-       v.user_template
+       v.user_template,
+       'issue #272：任何題型都可以有句型框架；原本沒有、教師也沒要求時不加'
   FROM prompt_versions v
  WHERE v.prompt_key = 'worksheet_block_revise'
    AND v.version_no = (SELECT MAX(version_no) FROM prompt_versions WHERE prompt_key = v.prompt_key);

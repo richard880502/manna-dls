@@ -813,6 +813,19 @@ async fn run(state: &AppState, job: Job) -> AppResult<()> {
         }
     };
     let lexicon = crate::vocabulary::active(state).await?;
+    // Frames only where the teacher wanted them (issue #272): a worksheet made without frames gets
+    // none from a revision unless the block has some or the teacher asks for them.
+    let asks_for_frames =
+        |text: &str| text.contains("句型") || text.to_lowercase().contains("frame");
+    let frames_ok =
+        crate::worksheet::assemble::frames_wanted(&crate::worksheet::assemble::selected_kinds(
+            &ws.settings,
+        )) || block
+            .items
+            .iter()
+            .any(|i| !i.frame.trim().is_empty())
+            || asks_for_frames(&instruction)
+            || notes.iter().any(|c| asks_for_frames(&c.note));
     let mctx = MergeCtx {
         old: &block,
         scope: &scope,
@@ -825,6 +838,7 @@ async fn run(state: &AppState, job: Job) -> AppResult<()> {
         max_items: max,
         lexicon: lexicon.as_deref(),
         paragraphs: &material.paragraphs,
+        frames_ok,
     };
     let name_of = |_: &str| None::<String>;
     let result = call(
