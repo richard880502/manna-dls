@@ -63,7 +63,7 @@ export const TOOL_BLURB: Record<Tool, string> = {
 
 /** The home tiles' visible names and one-line blurbs: the generator's, and 逐步設計's own. */
 export const HOME_NAME: Record<HomeTool, string> = {
-  worksheet: "AI 幫我設計",
+  worksheet: "Manna 幫我設計",
   mimic: "照我的範本設計",
   stepwise: "我想逐步設計",
 };
@@ -84,11 +84,34 @@ export interface PrepEntry {
 }
 
 export const PREP_ENTRIES: readonly PrepEntry[] = [
-  { id: "worksheet", title: HOME_NAME.worksheet, subtitle: "暖身到 Exit ticket", tone: "purple", tool: "worksheet" },
+  { id: "worksheet", title: HOME_NAME.worksheet, subtitle: "邊讀邊做或讀完再做", tone: "purple", tool: "worksheet" },
   { id: "mimic", title: HOME_NAME.mimic, subtitle: "用以前的版面", tone: "blue", tool: "mimic" },
   { id: "stepwise", title: HOME_NAME.stepwise, subtitle: "七個步驟慢慢來", tone: "green", tool: "stepwise" },
   { id: "review", title: "幫我檢核初稿", subtitle: "依 SIOP 逐項檢核", tone: "pink", tool: null },
 ];
+
+/**
+ * 「學生什麼時候做？」 on 「Manna 幫我設計」 (issue #288). The two ways its questions are laid out:
+ * 邊讀邊做 is the 完整學習單 (暖身, a task per paragraph, Exit ticket), 讀完再做 the 閱讀理解題
+ * (the whole text first, then questions from easy to hard by Bloom level). The words avoid
+ * 評量／出題／考題: teachers read those as a test paper.
+ */
+export type ReadingMode = "during" | "after";
+export const READING_MODES: readonly { mode: ReadingMode; label: string; hint: string; tool: KindTool }[] = [
+  { mode: "during", label: "邊讀邊做", hint: "讀一段、答一段", tool: "worksheet" },
+  { mode: "after", label: "讀完再做", hint: "讀完整篇，題目由淺到深", tool: "comprehension" },
+];
+export const toolOfMode = (mode: ReadingMode): KindTool => (mode === "after" ? "comprehension" : "worksheet");
+
+/** 題數 on 「Manna 幫我設計」: empty lets Manna decide; otherwise exactly this many (the server's range). */
+export const COUNT_MIN = 3;
+export const COUNT_MAX = 30;
+export const COUNT_RANGE_ERROR = `題數要在 ${COUNT_MIN} 到 ${COUNT_MAX} 題之間，或不填由 Manna 決定`;
+/** What 題數 counts in each mode (邊讀邊做: the tasks only, the warm-up and the exit ticket come on top). */
+export const COUNT_HINT: Record<ReadingMode, string> = {
+  during: "不含暖身和 Exit ticket；不填由 Manna 依段落決定",
+  after: "不填就是 8 題",
+};
 
 /** The history state that sends the home page to a tool with its composer open (「＋新增備課」). */
 export interface StartTool {

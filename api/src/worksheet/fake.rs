@@ -382,13 +382,16 @@ pub fn tasks(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value {
     let markers = picture_markers(has);
 
     // One block per paragraph; a single-block regeneration covers exactly the asked paragraphs.
+    // With 題數 the teacher gave (`exact_count`) below the paragraphs, neighbours share a block
+    // so there are no more blocks than core items, as the prompt asks.
+    let nos: Vec<i64> = paragraphs.iter().filter_map(|p| p["no"].as_i64()).collect();
     let groups: Vec<Vec<i64>> = match &only {
         Some(nos) => vec![nos.clone()],
-        None => paragraphs
-            .iter()
-            .filter_map(|p| p["no"].as_i64())
-            .map(|no| vec![no])
-            .collect(),
+        None if ctx["exact_count"].as_bool() == Some(true) && budget < nos.len() => {
+            let per = nos.len().div_ceil(budget);
+            nos.chunks(per).map(<[i64]>::to_vec).collect()
+        }
+        None => nos.iter().map(|no| vec![*no]).collect(),
     };
     let n = groups.len().max(1);
     let default_formats = [FMT_SHORT, FMT_CHOICE, FMT_BLANK, FMT_TABLE];

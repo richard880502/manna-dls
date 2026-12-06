@@ -1360,7 +1360,7 @@ interface WsSheet {
 
 - 不選「加入暖身活動」時 `warmup` 步驟為 `skipped`。Exit ticket 預設加入（不是選項），教師之後可以關掉或刪除。
 - **版本差異（規格 §5.4）**：三個版本共用同一份目標與核心題（`core`，`levels` = 全部選到的版本）。`support` 題只在基礎版、`challenge` 題只在進階版。鷹架：基礎版顯示全部；一般版顯示程序鷹架＋字詞表、句型框架；進階版只留程序鷹架。開放題的作答行數基礎版 2、一般版 3、進階版 4。教師可以逐題、逐鷹架改 `levels`。
-- **份量（規格 §9.2）**：`item_budget` = 主要任務的核心題數。有 `minutes`：扣掉暖身 5 分鐘與 Exit ticket 3 分鐘後，每 2.5 分鐘一題（3–24）。沒有：每段 2 題（4–14）。超過 1.5 倍時先請模型修一次，仍超過由程式刪去多的非核心題與區塊末端的題目（每個區塊至少留一題）。
+- **份量（規格 §9.2）**：`item_budget` = 主要任務的核心題數。有 `minutes`：扣掉暖身 5 分鐘與 Exit ticket 3 分鐘後，每 2.5 分鐘一題（3–24）。沒有：每段 2 題（4–14）。超過 1.5 倍時先請模型修一次，仍超過由程式刪去多的非核心題與區塊末端的題目（每個區塊至少留一題）。有 `question_count`（老師填的題數，#288）時優先：`item_budget` 就是它，而且要**正好**這麼多。提示詞的最後加一段「教師指定題數」，要求核心題剛好 N 題；段落比 N 多時，相鄰段落合併成一個區塊。核心題太多時，由程式直接刪到 N 題，不另外請模型修（每個區塊至少留一題）。太少，或區塊比 N 多時，請模型修一次。`reasons` 寫「份量：照你填的題數，逐段任務共 N 題核心題（不含暖身與 Exit ticket）。」單一區塊重新產生與依版型產生，都不受題數影響。
 - **程序鷹架**：每個區塊至少一個，`auto = true`。模型沒有交出時，程式依作答方式與學生任務產生分步指示（例如有「小組共同完成」就寫明分工步驟），所以一定會有。
 - **自動檢查**（移植自 `research/sop-validation/chain/checks.py`）與處理：
   - 標籤只能來自規格集合；全英文（學生看得到的欄位含中日韓文字即不通過）；逐字依據必須是教材的連續片段；選擇題 4 個不重複選項且答案在選項內、是非題答案為 True/False、填空題要有空格；題幹不可含答案；每段都要被涵蓋、區塊依段落順序；區塊數 ≥ 3 時至少 3 種資訊處理功能；暖身關鍵字只能來自候選清單；鷹架不可含答案原文；Exit ticket 2–4 題且兩種用途都有、不重複主要任務的題目。
@@ -2094,7 +2094,7 @@ type PrepKind = "worksheet" | "assessment" | "activity" | "resources" | "ask" | 
               | "comprehension" | "tiered" | "kit";
 interface PrepSessionOptions {     // 出題選項；沒有設定的鍵不會出現（都沒設定時是 {}）
   bloom?: Bloom[];                 // 依 Bloom 順序、去重；沒有＝六個層次
-  question_count?: number;         // 3–30；沒有＝該產出的預設（閱讀理解題 8、差異化學習單 6）
+  question_count?: number;         // 3–30；沒有＝該產出的預設（閱讀理解題 8、差異化學習單 6）。完整學習單：逐段任務的核心題正好這麼多（#288），沒有＝依時間或段落
   bloom_counts?: Partial<Record<Bloom, number>>;   // 各 0–12、合計 3–30；有值時取代 bloom 與 question_count
   answer_formats?: string[];       // 固定標籤（作答方式），依標籤順序；沒有＝每個層次適合的
   content_objective?: string;      // 內容目標（≤300，一行一項）；舊資料的 objective 讀成這一欄（見「SIOP 目標」）
@@ -2407,7 +2407,7 @@ interface WorksheetSettings {
   /* …既有欄位… */
   output: WsOutput;                       // 預設 "worksheet"（原本的流程）
   bloom: Bloom[];                         // 目標層次，依 Bloom 順序、去重；空陣列＝六個都出
-  question_count: number | null;          // 3–30；null＝預設（閱讀理解題 8、差異化學習單 6）
+  question_count: number | null;          // 3–30；null＝預設（閱讀理解題 8、差異化學習單 6）。完整學習單：逐段任務的核心題正好這麼多（#288），null＝依時間或段落
   bloom_counts: Partial<Record<Bloom, number>> | null;   // 每個層次的題數（各 0–12，合計 3–30）；有值時取代 bloom 與 question_count
   content_objective: string | null;       // 內容目標（≤300，一行一項，空字串變 null）；舊的 objective 讀成這一欄（見「SIOP 目標」）
   language_objective: string | null;      // 語言目標（≤300，一行一項）
@@ -2471,7 +2471,7 @@ interface WsSheetBlock { /* …既有欄位… */
 **題數分配**（`worksheet::bloom::plan`）
 
 - `bloom_counts` 有值：照它（值大於 0 的層次）。
-- 否則：層次＝`bloom`（空的＝六個），總題數＝`question_count`（沒有時 8）。每個層次至少 1 題，其餘從低的層次開始依序輪流加（記憶、理解、應用、分析、評鑑、創造、再回到記憶…）。8 題六個層次＝2、2、1、1、1、1；12 題＝各 2。
+- 否則：層次＝`bloom`（空的＝六個），總題數＝`question_count`（沒有時 8）。每個層次至少 1 題，其餘從低的層次開始依序輪流加（記憶、理解、應用、分析、評鑑、創造、再回到記憶…）。8 題六個層次＝2、2、1、1、1、1；12 題＝各 2。題數比層次少時總數照舊（#288：老師填幾題就出幾題）：從最淺到最深平均挑那麼多個層次，各 1 題（3 題＝記憶、分析、創造；4 題＝記憶、應用、分析、創造；5 題＝記憶、理解、分析、評鑑、創造），`reasons` 寫「題數：共 N 題，比層次少，所以從淺到深挑 N 個層次，各 1 題。」
 
 **作答方式**：每個層次可用的作答方式＝該層次適合的作答方式 ∩ 教師勾的 `answer_formats`；交集是空的就用教師勾的；教師沒勾就用該層次適合的全部。
 
@@ -2894,7 +2894,7 @@ interface PrepTurn {
 
 ### `entry`（研究紀錄用）
 
-`POST /api/prep-sessions` 可帶 `entry?: "home" | "create"`：哪一頁開始這個對話（首頁的快速框、或 `/create/:tool`）。只寫進 `prep_session_created` 的 `entry`，並固定帶 `ui_version: 4`（首頁三張卡片：「AI 幫我設計」「照我的範本設計」「我想逐步設計」；`3` 是只有前兩張卡片的首頁，`2` 是導覽改版後六張卡片的首頁）。其他值（別的字串、別的型別）一律忽略，記成 `null`，不是錯誤；舊的客戶端不帶 `entry` 也照常。沒有資料表變動。
+`POST /api/prep-sessions` 可帶 `entry?: "home" | "create"`：哪一頁開始這個對話（首頁的快速框、或 `/create/:tool`）。只寫進 `prep_session_created` 的 `entry`，並固定帶 `ui_version: 5`（#288 的首頁：拿掉「或直接跟 Manna 說」，「Manna 幫我設計」可以選「學生什麼時候做？」〔邊讀邊做〕＝`worksheet`、〔讀完再做〕＝`comprehension`，並填題數＝`options.question_count`；`4` 是三張卡片「AI 幫我設計」「照我的範本設計」「我想逐步設計」加上「直接跟 Manna 說」的首頁，`3` 是只有前兩張卡片的首頁，`2` 是導覽改版後六張卡片的首頁）。其他值（別的字串、別的型別）一律忽略，記成 `null`，不是錯誤；舊的客戶端不帶 `entry` 也照常。沒有資料表變動。
 
 ## 照版型產生：每一題的 Bloom 層次
 
@@ -4311,7 +4311,7 @@ interface Home {
 首頁多一張卡片「我想逐步設計」：到 `/lessons/:id` 的七步課例工作區（`LessonPage`）一步步設計。它不是備課對話，也不是產生器的工具。選它再送出會開一個對話框：選現有單元（`GET /api/units`）或建立新單元（`POST /api/units`），再給課例名稱，然後 `POST /api/units/:id/lessons`；首頁附上的文章用 `PUT /api/lessons/:id/sop/material` 放進第 1 步（貼上的文字 `{ title, text }`，教材庫的 `{ material_id }`），最後前往 `/lessons/:id`。沒附文章就直接開在第 1 步。
 
 - `POST /api/units/:id/lessons` 可帶 `entry?: "home"`：由首頁卡片開始。其他值一律忽略（記成 `null`），不是錯誤；舊的客戶端不帶也照常。`entry` 為 `"home"` 時課例標為逐步設計（資料表 `lessons.stepwise`，migration 0043）。
-- 研究紀錄：每次建立課例都記 `lesson_created`（`lesson_id`、`unit_id`、`entry`、`ui_version`）；`entry` 是 `"home"` 時 `ui_version` 為 `4`，否則兩者為 `null`。只記研究用 id，不記名稱。
+- 研究紀錄：每次建立課例都記 `lesson_created`（`lesson_id`、`unit_id`、`entry`、`ui_version`）；`entry` 是 `"home"` 時 `ui_version` 為 `5`（#288 之前是 `4`），否則兩者為 `null`。只記研究用 id，不記名稱。
 - `GET /api/stepwise-lessons`：我的作品用。只回登入教師自己（單元屬於他、未刪除）的課例，且是「首頁卡片開始的課例」或「已有存過的 SOP 版本（教材或任一步）的課例」；只有舊教案、沒在工作區開過的課例不列。依 `updated_at`（最近一次 SOP 存檔，沒有則為建立時間）新到舊。每筆 `{ id, title, unit_id, unit_title, updated_at, steps_done, next_step }`：`steps_done` 是七步裡已有內容的步數（0 到 7），`next_step` 是第一個還空著的步驟（1 到 7，對應 `STAGES`），七步都有內容時為 `null`（顯示「已完成」）。「有內容」與工作區進度欄的 `stageSummary` 同一套規則。沒有刪除課例的 API，所以卡片也沒有刪除。
 - 「我的作品」把這些課例和備課對話、獨立學習單混排（依更新時間），卡片標籤「逐步設計」、副標是「單元名稱 · 第 N 步：步驟名稱」或「已完成」；多一個篩選晶片「逐步設計」。
 

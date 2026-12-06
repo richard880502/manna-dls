@@ -97,8 +97,9 @@ pub struct CreateLesson {
     pub entry: Option<Value>,
 }
 
-/// The `ui_version` of the home page the 逐步設計 card is on (4: the third card was added).
-pub const HOME_UI_VERSION: i64 = 4;
+/// The `ui_version` of the home page (4: the third card was added; 5: issue #288 took
+/// 「或直接跟 Manna 說」 away and gave 「Manna 幫我設計」 邊讀邊做／讀完再做 and 題數).
+pub const HOME_UI_VERSION: i64 = 5;
 
 /// The entries the usage log records; any other value is dropped.
 fn known_entry(entry: Option<&Value>) -> Option<&'static str> {

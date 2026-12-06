@@ -366,6 +366,7 @@ fn tasks_ctx<'a>(paragraphs: &'a [String], objectives: &'a [String]) -> TasksCtx
         paragraphs,
         objective_ids: objectives,
         item_budget: 6,
+        exact_count: false,
         only: None,
         habits: OptionHabits::default(),
         objectives: &[],
@@ -1082,6 +1083,57 @@ fn tasks_report_uncovered_paragraphs_and_trim_to_the_budget() {
     let core: usize = blocks.iter().map(|b| b.items.len()).sum();
     assert_eq!(core, 6, "1.5 times the budget of 4");
     assert_eq!(uncovered_paragraphs(&blocks, 3), vec![3]);
+}
+
+#[test]
+fn a_count_the_teacher_gave_is_cut_to_exactly_and_a_shortfall_is_sent_back() {
+    let p = paragraphs();
+    let questions = |n: usize| -> Vec<RawItem> {
+        (0..n)
+            .map(|i| item("簡答題", &format!("Question {i}?"), "Yes."))
+            .collect()
+    };
+    let three = |a: usize, b: usize, c: usize| RawTasks {
+        blocks: staged(vec![
+            block(&[1], "發現資訊", questions(a)),
+            block(&[2], "分析資訊", questions(b)),
+            block(&[3], "整理資訊", questions(c)),
+        ]),
+    };
+    let mut ctx = tasks_ctx(&p, &[]);
+    ctx.item_budget = 4;
+    ctx.exact_count = true;
+    // Too many: cut to exactly 4 (not 1.5 times), each block keeping one; no repair call.
+    let e = evaluate_tasks(&three(4, 2, 1), &ctx);
+    assert!(
+        !failed(&e.results).contains(&"item_count_within_budget"),
+        "{:?}",
+        e.results
+    );
+    assert!(e.repairs.iter().any(|r| r.contains("教師指定正好 4 題")));
+    let blocks = e.output.unwrap();
+    let counts: Vec<usize> = blocks.iter().map(|b| b.items.len()).collect();
+    assert_eq!(counts.iter().sum::<usize>(), 4, "{counts:?}");
+    assert!(counts.iter().all(|n| *n >= 1));
+    // Too few: back to the model once, with the number.
+    let e = evaluate_tasks(&three(1, 1, 1), &ctx);
+    assert!(failed(&e.results).contains(&"item_count_within_budget"));
+    assert!(e.problems.iter().any(|p| p.contains("請補到 4 題")));
+    // More blocks than questions: neighbours have to share a block.
+    ctx.item_budget = 2;
+    let e = evaluate_tasks(&three(1, 1, 1), &ctx);
+    assert!(
+        failed(&e.results).contains(&"item_count_within_budget"),
+        "{:?} {:?}",
+        e.results,
+        e.problems
+    );
+    assert!(e.problems.iter().any(|p| p.contains("相鄰段落合併")));
+    // Without a count the old allowance stays: 6 of a budget of 4 is fine.
+    ctx.item_budget = 4;
+    ctx.exact_count = false;
+    let e = evaluate_tasks(&three(2, 2, 2), &ctx);
+    assert!(!failed(&e.results).contains(&"item_count_within_budget"));
 }
 
 #[test]

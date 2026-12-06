@@ -375,6 +375,7 @@ pub async fn run_tasks(
                     paragraphs: &passages,
                     objective_ids: &code_names,
                     item_budget: budget,
+                    exact_count: false,
                     only: only.as_deref(),
                     habits,
                     objectives: &objectives,

@@ -537,7 +537,7 @@ describe("從教材挑選 (the picker)", () => {
     const user = userEvent.setup();
     renderApp("/");
     await screen.findByRole("heading", { name: "今天想準備什麼？", level: 2 });
-    await user.click(screen.getByRole("radio", { name: "AI 幫我設計" }));
+    await user.click(screen.getByRole("radio", { name: "Manna 幫我設計" }));
     await user.click(screen.getByRole("button", { name: "附上文章" }));
     await user.click(within(screen.getByRole("group", { name: "附上文章" })).getByRole("button", { name: "從教材挑選" }));
     const dialog = within(await screen.findByRole("dialog", { name: "從教材挑選" }));

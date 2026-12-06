@@ -133,7 +133,7 @@ describe("app shell: the sidebar", () => {
     await user.click(open);
     const menu = within(document.getElementById(open.getAttribute("aria-controls") ?? "") as HTMLElement);
     expect(menu.getAllByRole("button").map((b) => b.textContent)).toEqual(
-      expect.arrayContaining([expect.stringContaining("AI 幫我設計"), expect.stringContaining("照我的範本設計"), expect.stringContaining("我想逐步設計")]),
+      expect.arrayContaining([expect.stringContaining("Manna 幫我設計"), expect.stringContaining("照我的範本設計"), expect.stringContaining("我想逐步設計")]),
     );
     expect(menu.getByRole("link", { name: /幫我檢核初稿/ })).toHaveAttribute("href", "/draft-reviews");
 
