@@ -91,6 +91,13 @@ interface AskMannaProps {
   againLabel: string;
   /** Said under the button once suggestions are on the page. */
   shownNote?: string | null;
+  /**
+   * Only the buttons: Manna's progress, errors and notes show in another AskManna of the same
+   * stage (the objectives ask for 語言目標 in the 語言目標 section, issue #277).
+   */
+  quiet?: boolean;
+  /** Told which option the teacher pressed, before the request starts. */
+  onAsk?: (only: ObjectiveKind) => void;
 }
 
 /**
@@ -98,7 +105,7 @@ interface AskMannaProps {
  * seconds (sometimes minutes), so the request only starts a job: the teacher sees the phase and
  * the seconds, and can go on with other steps.
  */
-export function AskManna({ sop, kind, label, againLabel, shownNote, options }: AskMannaProps) {
+export function AskManna({ sop, kind, label, againLabel, shownNote, options, quiet = false, onAsk }: AskMannaProps) {
   const { config } = useApp();
   const aiEnabled = config?.ai_enabled !== false;
   const job = sop.jobs[kind];
@@ -128,7 +135,10 @@ export function AskManna({ sop, kind, label, againLabel, shownNote, options }: A
               className="manna-button"
               disabled={!aiEnabled || noMaterial || Boolean(option.blocked)}
               aria-describedby={option.blocked ? `ask-${kind}-${option.only}-why` : undefined}
-              onClick={() => void sop.startJob(kind, { only_type: option.only })}
+              onClick={() => {
+                onAsk?.(option.only);
+                void sop.startJob(kind, { only_type: option.only });
+              }}
             >
               <span className="star" aria-hidden="true" />
               {option.label}
@@ -140,11 +150,11 @@ export function AskManna({ sop, kind, label, againLabel, shownNote, options }: A
             )}
           </div>
         ))}
-      {!running && noMaterial && aiEnabled && (
+      {!quiet && !running && noMaterial && aiEnabled && (
         <p className="quiet-note">先在第 1 步貼上教材，Manna 才有東西可以讀。這一步也可以全部自己寫。</p>
       )}
-      {!aiEnabled && <AiUnavailableNote />}
-      {running && (
+      {!quiet && !aiEnabled && <AiUnavailableNote />}
+      {!quiet && running && (
         <div className="manna-well manna-progress" role="status">
           <MannaWorking announce={false}>
             Manna 正在處理
@@ -161,10 +171,14 @@ export function AskManna({ sop, kind, label, againLabel, shownNote, options }: A
           )}
         </div>
       )}
-      <ErrorText message={sop.jobError[kind]} />
-      {result && result.status !== "shown" && <AiStatusMessage status={result.status} message={result.message} />}
-      {result?.status === "shown" && shownNote && <p className="quiet-note">{shownNote}</p>}
-      {result?.status === "shown" && <AiContextPanel items={result.context} />}
+      {!quiet && (
+        <>
+          <ErrorText message={sop.jobError[kind]} />
+          {result && result.status !== "shown" && <AiStatusMessage status={result.status} message={result.message} />}
+          {result?.status === "shown" && shownNote && <p className="quiet-note">{shownNote}</p>}
+          {result?.status === "shown" && <AiContextPanel items={result.context} />}
+        </>
+      )}
     </div>
   );
 }

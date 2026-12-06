@@ -876,6 +876,32 @@ describe("lesson workspace: Manna's suggestions", () => {
     await waitFor(() => expect(api.callsTo("POST", `${SOP}/objectives`)).toHaveLength(1));
     expect(api.lastBody("POST", `${SOP}/objectives`)).toEqual({ only_type: "language" });
   });
+
+  it("the next step sits right under the 內容目標: the 語言目標 are asked for in their own section (#277)", async () => {
+    signIn();
+    mockApi(
+      routes(sopState(), {
+        [`POST ${SOP}/objectives`]: job("objectives", null),
+      }),
+    );
+    const user = userEvent.setup();
+    await openLesson();
+    await goToStep(user, /內容目標與語言目標/);
+    const content = screen.getByRole("region", { name: /^內容目標/ });
+    const language = within(screen.getByRole("region", { name: /^語言目標/ }));
+    // The top asks for 內容目標 only; the 語言目標 button is in its own section, after the 內容目標.
+    expect(within(content).queryByRole("button", { name: /推薦語言目標/ })).not.toBeInTheDocument();
+    const ask = language.getByRole("button", { name: "請 Manna 依內容目標推薦語言目標" });
+    expect(content.compareDocumentPosition(ask) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "自己新增一項目標" }));
+    await user.type(screen.getByRole("textbox", { name: "目標" }), "學生能說出原因");
+    await user.click(screen.getByRole("button", { name: "加入目標" }));
+    await user.click(language.getByRole("button", { name: "請 Manna 依內容目標推薦語言目標" }));
+    // Manna's progress shows where the teacher asked, not at the top of the page.
+    expect(await language.findByRole("status")).toHaveTextContent("Manna 正在處理");
+    expect(document.querySelectorAll(".manna-progress")).toHaveLength(1);
+  });
 });
 
 describe("lesson workspace: tasks and the material viewer", () => {

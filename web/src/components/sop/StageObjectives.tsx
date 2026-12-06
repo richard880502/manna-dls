@@ -417,6 +417,8 @@ export function StageObjectives({ sop, todayObjective, lessonId }: StageObjectiv
 
   /** "new", an objective id being edited, or `s<index>` for a suggestion being edited before adopting. */
   const [editing, setEditing] = useState<string | null>(null);
+  /** Which kind the teacher last asked Manna for: her progress and notes show where she asked. */
+  const [asked, setAsked] = useState<ObjectiveKind>("content");
   const [linking, setLinking] = useState<string | null>(null);
 
   const setObjectives = (change: (list: SopObjective[]) => SopObjective[]) =>
@@ -481,15 +483,10 @@ export function StageObjectives({ sop, todayObjective, lessonId }: StageObjectiv
         kind="objectives"
         label=""
         againLabel=""
-        options={[
-          { label: "請 Manna 推薦內容目標", only: "content" },
-          {
-            label: "請 Manna 依內容目標推薦語言目標",
-            only: "language",
-            blocked: hasContent ? null : LANGUAGE_AFTER_CONTENT,
-          },
-        ]}
+        options={[{ label: "請 Manna 推薦內容目標", only: "content" }]}
         shownNote={shownNote}
+        quiet={asked === "language"}
+        onAsk={setAsked}
       />
 
       {today !== "" && !todayCarried && (
@@ -521,6 +518,26 @@ export function StageObjectives({ sop, todayObjective, lessonId }: StageObjectiv
             <h3 id={`objectives-${kind.value}-heading`}>
               {kind.label} <small>{kind.hint}</small>
             </h3>
+            {/* The next step right under the 內容目標 just chosen, not at the top of the page
+                (issue #277). */}
+            {kind.value === "language" && (
+              <AskManna
+                sop={sop}
+                kind="objectives"
+                label=""
+                againLabel=""
+                options={[
+                  {
+                    label: "請 Manna 依內容目標推薦語言目標",
+                    only: "language",
+                    blocked: hasContent ? null : LANGUAGE_AFTER_CONTENT,
+                  },
+                ]}
+                shownNote={shownNote}
+                quiet={asked !== "language"}
+                onAsk={setAsked}
+              />
+            )}
             {mine.length === 0 && suggested.length === 0 && (
               <p className="quiet-note">還沒有{kind.label}。可以自己新增，或請 Manna 推薦。</p>
             )}
