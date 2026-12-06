@@ -122,6 +122,26 @@ describe("Google sign-in", () => {
     expect(window.localStorage.getItem(TOKEN_STORAGE_KEY)).toBe("tok-new");
   });
 
+  it("sends the 姓氏 when one is typed at registration", async () => {
+    const api = mockApi({
+      ...baseRoutes(),
+      "POST /api/auth/google/finish": { needs_registration: true },
+      "POST /api/auth/google/register": { token: "tok-new", teacher: { ...teacher, school_track: "general" } },
+    });
+    const user = userEvent.setup();
+    renderApp("/login/google?next=%2Fclasses");
+    expect(await screen.findByRole("heading", { name: "完成註冊" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("radio", { name: "普高（普通型高中）" }));
+    await user.type(screen.getByLabelText("姓氏（選填）"), " 王 ");
+    await user.click(screen.getByRole("button", { name: "完成註冊" }));
+    expect(await screen.findByRole("heading", { name: "今天想準備什麼？" })).toBeInTheDocument();
+    expect(api.lastBody("POST", "/api/auth/google/register")).toEqual({
+      school_track: "general",
+      surname: "王",
+    });
+  });
+
   it("leaves out an empty 稱呼 and shows why a registration was refused", async () => {
     const api = mockApi({
       "GET /api/config": config(),

@@ -6,6 +6,7 @@ import { can } from "../../lib/permissions";
 import { ErrorText } from "../common";
 import { Icon } from "../Icon";
 import { usePopover } from "../Popover";
+import { SURNAME_MAX } from "../community/ShareNameField";
 
 /** The longest 稱呼 (the server's rule). */
 export const DISPLAY_NAME_MAX = 20;
@@ -75,6 +76,64 @@ function NameForm({ initial, onDone }: { initial: string; onDone: () => void }) 
   );
 }
 
+/** 設定姓氏 (issue #281): the 姓氏 a post shared as 「王老師」 shows; only on such posts. */
+function SurnameForm({ initial, onDone }: { initial: string; onDone: () => void }) {
+  const { setSurname } = useApp();
+  const id = useId();
+  const [value, setValue] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => input.current?.focus(), []);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    const name = value.trim();
+    // Counted in characters, as the server counts them (not UTF-16 units).
+    if ([...name].length > SURNAME_MAX) {
+      setError(`姓氏最多 ${SURNAME_MAX} 個字。`);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await setSurname(name || null);
+      onDone();
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="account-name-form" onSubmit={(event) => void save(event)}>
+      <label htmlFor={`${id}-surname`}>姓氏</label>
+      <input
+        id={`${id}-surname`}
+        ref={input}
+        value={value}
+        placeholder="例如：王"
+        aria-describedby={`${id}-hint`}
+        disabled={busy}
+        onChange={(event) => setValue(event.target.value)}
+      />
+      <p className="quiet-note" id={`${id}-hint`}>
+        分享學習單時選「王老師」，其他老師才會看到；不分享就不會出現。留空就清掉。
+      </p>
+      <ErrorText message={error} />
+      <div className="account-name-actions">
+        <button type="submit" className="primary-button is-small" disabled={busy}>
+          儲存
+        </button>
+        <button type="button" className="secondary-button is-small" disabled={busy} onClick={onDone}>
+          取消
+        </button>
+      </div>
+    </form>
+  );
+}
+
 /**
  * The avatar at the right of the top bar: opens the account menu with 設定稱呼, the 管理 pages the
  * account may use, and 登出.
@@ -84,19 +143,22 @@ export function AccountMenu() {
   const menu = usePopover();
   const { triggerRef, rootRef } = menu;
   const panelId = useId();
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<"name" | "surname" | null>(null);
   // Closing the 稱呼 form (saved or cancelled) hands focus back to the button that opened it.
   const [backTick, setBackTick] = useState(0);
   const editRef = useRef<HTMLButtonElement>(null);
+  const surnameRef = useRef<HTMLButtonElement>(null);
+  /** Which form closed last: its button gets the focus back. */
+  const lastEditedRef = useRef<"name" | "surname">("name");
   useEffect(() => {
-    if (backTick > 0) editRef.current?.focus();
+    if (backTick > 0) (lastEditedRef.current === "name" ? editRef : surnameRef).current?.focus();
   }, [backTick]);
   if (!teacher) return null;
   const canKnowledge = can(teacher, "manage_knowledge");
   const canAdminister = can(teacher, "administer");
   const named = Boolean(teacher.display_name?.trim());
   const close = () => {
-    setEditing(false);
+    setEditing(null);
     menu.close();
   };
 
@@ -110,7 +172,7 @@ export function AccountMenu() {
         aria-controls={panelId}
         aria-label={`帳號選單：${shownName(teacher)}`}
         onClick={() => {
-          setEditing(false);
+          setEditing(null);
           menu.toggle();
         }}
       >
@@ -128,17 +190,31 @@ export function AccountMenu() {
             <span className="account-who-name">{shownName(teacher)}</span>
             {named && <span className="account-who-id">{teacher.research_id}</span>}
           </p>
-          {editing ? (
+          {editing === "name" ? (
             <NameForm initial={teacher.display_name ?? ""} onDone={() => {
-                setEditing(false);
+                lastEditedRef.current = "name";
+                setEditing(null);
+                setBackTick((n) => n + 1);
+              }}
+            />
+          ) : editing === "surname" ? (
+            <SurnameForm initial={teacher.surname ?? ""} onDone={() => {
+                lastEditedRef.current = "surname";
+                setEditing(null);
                 setBackTick((n) => n + 1);
               }}
             />
           ) : (
-            <button type="button" ref={editRef} className="account-item" onClick={() => setEditing(true)}>
-              <Icon name="edit" />
-              {named ? "修改稱呼" : "設定稱呼"}
-            </button>
+            <>
+              <button type="button" ref={editRef} className="account-item" onClick={() => setEditing("name")}>
+                <Icon name="edit" />
+                {named ? "修改稱呼" : "設定稱呼"}
+              </button>
+              <button type="button" ref={surnameRef} className="account-item" onClick={() => setEditing("surname")}>
+                <Icon name="edit" />
+                {teacher.surname ? "修改姓氏" : "設定姓氏"}
+              </button>
+            </>
           )}
           {(canKnowledge || canAdminister) && (
             <div className="account-section">
