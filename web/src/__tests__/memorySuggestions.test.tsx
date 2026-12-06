@@ -1,11 +1,10 @@
-// 對話中偵測到的習慣建議：「要記住這個習慣嗎？」的記住／不用／修改後記住，與我的出題習慣頁在
-// 很多習慣時的分組、搜尋與「N / 100」。
+// 對話中偵測到的習慣建議：「要記住這個習慣嗎？」的記住／不用／修改後記住，與我的學習單設計習慣在
+// 很多習慣時的分組、搜尋與「目前記住 N 個」。
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { MemorySuggestion, PrepSession, PrepTurn, TeacherMemory } from "../api/types";
 import { MemorySuggestions } from "../components/memory/MemorySuggestions";
-import { TeacherMemories } from "../components/prefs/TeacherMemories";
 import { prepSession, prepTurn } from "../test/fixtures/prep";
 import { baseRoutes, mockApi, renderApp, signIn } from "../test/mockApi";
 
@@ -51,7 +50,7 @@ describe("habit suggestions found in what the teacher typed", () => {
     expect(api.callsTo("POST", "/api/me/memories")).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "記住" }));
     await waitFor(() => expect(api.lastBody("POST", "/api/me/memories")).toEqual({ candidate_id: 31, confirmed: true }));
-    expect(await screen.findByText(/已記住這項習慣/)).toBeInTheDocument();
+    expect(await screen.findByText(/已記住這個習慣/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "記住" })).not.toBeInTheDocument();
   });
 
@@ -87,15 +86,15 @@ describe("habit suggestions found in what the teacher typed", () => {
     // The suggestion is closed as an edit (a revise decision, not a rejection).
     await waitFor(() => expect(api.callsTo("POST", "/api/me/memories")[0]?.body).toEqual({ candidate_id: 33, confirmed: false, edit: true }));
     const dialog = await screen.findByRole("dialog");
-    const draft = within(dialog).getByLabelText("想記住的長期習慣");
+    const draft = within(dialog).getByLabelText("習慣");
     expect(draft).toHaveValue("之後每份學習單最後附一題反思問題。");
     await user.clear(draft);
     await user.type(draft, "之後每份學習單最後附兩題反思問題");
-    await user.click(within(dialog).getByRole("button", { name: "整理成習慣（尚未記住）" }));
+    await user.click(within(dialog).getByRole("button", { name: "整理後讓我確認" }));
     expect(await within(dialog).findByText("每份學習單最後附兩題反思問題。")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "確認並記住" }));
     await waitFor(() => expect(api.lastBody("POST", "/api/me/memories")).toEqual({ candidate_id: 90, confirmed: true }));
-    expect(await screen.findByText("已記住這項習慣。")).toBeInTheDocument();
+    expect(await screen.findByText("已記住這個習慣。")).toBeInTheDocument();
   });
 
   it("shows nothing when there is no suggestion or the list cannot be read", async () => {
@@ -137,7 +136,7 @@ describe("habit suggestions found in what the teacher typed", () => {
   });
 });
 
-describe("我的出題習慣 with many habits", () => {
+describe("我的學習單設計習慣 with many habits", () => {
   const memory = (id: number, statement: string, overrides: Partial<TeacherMemory> = {}): TeacherMemory => ({
     id,
     kind: "custom",
@@ -159,29 +158,34 @@ describe("我的出題習慣 with many habits", () => {
       ...Array.from({ length: 30 }, (_, i) => memory(100 + i, `版面習慣第${i}條。`, { scope: "layout" })),
       memory(200, "作答說明用中文。", { scope: "language" }),
     ];
+    signIn();
     mockApi({
+      ...baseRoutes(),
       "GET /api/me/memories": { memories: many, enabled: true, graph_enabled: false, index: null, max_active: 100 },
     });
     const user = userEvent.setup();
-    render(<TeacherMemories />);
-    expect(await screen.findByText("92 / 100 項有效習慣")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: /題目內容（60 項）/ })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: /版面與格式（30 項）/ })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: /語言與用字（1 項）/ })).toBeInTheDocument();
+    renderApp("/preferences");
+    expect(await screen.findByText("目前記住 92 個習慣")).toBeInTheDocument();
+    expect(screen.getByText(/最多 100 個/)).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /題目內容（60 個）/ })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /版面與格式（30 個）/ })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /語言與用字（1 個）/ })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: /固定類型/ })).toBeInTheDocument();
     // Searching keeps only the matching habits (and the groups that still have one).
     await user.type(screen.getByLabelText("搜尋習慣"), "第7條");
-    expect(await screen.findByText("找到 2 項。")).toBeInTheDocument();
+    expect(await screen.findByText("找到 2 個。")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: /語言與用字/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("region", { name: /題目內容（1 項）/ })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: /版面與格式（1 項）/ })).toBeInTheDocument();
-    // The same 修改 and 停止使用 on a free-form habit.
+    expect(screen.getByRole("region", { name: /題目內容（1 個）/ })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /版面與格式（1 個）/ })).toBeInTheDocument();
+    // The same 修改 and 停用 on a free-form habit.
     expect(screen.getAllByRole("button", { name: /^修改：/ })).toHaveLength(2);
-    expect(screen.getAllByRole("button", { name: /^停止使用：/ })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: /^停用：/ })).toHaveLength(2);
   });
 
   it("lists the suggestions still waiting for an answer", async () => {
+    signIn();
     mockApi({
+      ...baseRoutes(),
       "GET /api/me/memories": {
         memories: [],
         enabled: true,
@@ -192,9 +196,9 @@ describe("我的出題習慣 with many habits", () => {
       },
       "POST /api/me/memories/candidates/41/shown": { ok: true },
     });
-    render(<TeacherMemories />);
-    expect(await screen.findByText("等你回答的建議")).toBeInTheDocument();
-    expect(screen.getByText("0 / 100 項有效習慣")).toBeInTheDocument();
+    renderApp("/preferences");
+    expect(await screen.findByText("Manna 問你要不要記住的習慣")).toBeInTheDocument();
+    expect(screen.getByText("目前記住 0 個習慣")).toBeInTheDocument();
     expect(screen.getByText(/要記住這個習慣嗎？/)).toBeInTheDocument();
   });
 });

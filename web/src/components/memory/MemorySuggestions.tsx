@@ -117,7 +117,7 @@ export function MemorySuggestionCards({ items, onDone, onRemembered, floating = 
     act(c, async () => {
       const saved = await api.confirmMemory(c.id);
       onDone(c.id);
-      setNotes((n) => [...n, { id: c.id, text: saved.unchanged ? "這項習慣已經記住了。" : "已記住這項習慣，可以在「備課偏好 → 我的出題習慣」修改或停止使用。" }]);
+      setNotes((n) => [...n, { id: c.id, text: saved.unchanged ? "這個習慣本來就記住了。" : "已記住這個習慣，可以在「我的備課偏好 → 我的學習單設計習慣」修改或停用。" }]);
       onRemembered?.();
     });
 
@@ -223,7 +223,7 @@ function HabitEditDialog({
   return (
     <Dialog title="修改後記住" busy={busy} onClose={close}>
       <label className="field-label" htmlFor="memory-edit-draft">
-        想記住的長期習慣
+        習慣
       </label>
       <textarea
         id="memory-edit-draft"
@@ -245,13 +245,13 @@ function HabitEditDialog({
         disabled={busy || !text.trim()}
         onClick={() => void run(async () => setCandidate(await api.previewMemory(text)))}
       >
-        {busy ? "處理中…" : "整理成習慣（尚未記住）"}
+        {busy ? "Manna 整理中…" : "整理後讓我確認"}
       </button>
       {candidate && (
-        <div className="memory-preview" role="region" aria-label="確認出題習慣">
-          <h3>確認要記住的內容</h3>
-          <p>{candidate.statement}</p>
-          {candidate.replaces_statement && <p>將取代：{candidate.replaces_statement} 舊的內容會保留在歷程。</p>}
+        <div className="memory-preview" role="region" aria-label="確認這個習慣">
+          <p className="memory-preview-label">Manna 整理成這一句：</p>
+          <p className="memory-preview-statement">{candidate.statement}</p>
+          {candidate.replaces_statement && <p className="field-hint">會取代原本的：{candidate.replaces_statement}</p>}
           <button
             type="button"
             className="primary-button"
@@ -259,7 +259,7 @@ function HabitEditDialog({
             onClick={() =>
               void run(async () => {
                 await api.confirmMemory(candidate.id);
-                onSaved("已記住這項習慣。");
+                onSaved("已記住這個習慣。");
               })
             }
           >
