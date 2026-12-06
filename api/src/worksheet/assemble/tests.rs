@@ -1328,6 +1328,17 @@ fn the_overlay_marks_what_a_version_adds_and_counts_it() {
     assert!(hints.text.starts_with("提示 ") && hints.text.ends_with(" 則"));
     // Questions of one version only are said, both ways (the versions should match).
     assert_eq!(o.warnings.len(), 2, "{:?}", o.warnings);
+    // A hint that gives the answer away is said too.
+    c.blocks[1].items[1].hint = "Read the word immediately before professor.".into();
+    let mut again = project("T", &c, Level::Basic, Audience::Teacher);
+    overlay(&mut again, "T", &c, Level::Advanced);
+    let warnings = again.overlay.unwrap().warnings;
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("可能洩漏答案") && w.contains("哪個字的前後")),
+        "{warnings:?}"
+    );
     // The base marks nothing against itself: a version that adds nothing says so in counts.
     let mut adv = project("T", &c, Level::Advanced, Audience::Teacher);
     overlay(&mut adv, "T", &c, Level::Advanced);

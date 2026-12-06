@@ -180,7 +180,11 @@ fn marks(it: &SheetItem, base: &SheetItem) -> Vec<AddedMark> {
 
 /// Marks on `sheet` (one version, for the teacher) every support it adds over `base`, and puts
 /// the summary card on it. Questions and blocks are matched by id, supports by kind and text,
-/// glosses by word. A question of only one of the two versions is said in the warnings.
+/// glosses by word. The card's warnings are #289's checks that can still fail on a saved
+/// worksheet: a question of only one of the two versions, fewer answer lines than the base, and
+/// a hint that gives the answer away ([`crate::worksheet::checks::hint_gives_away`]). The others
+/// hold by construction: the stems are the same question's, a chart that repeats a table is not
+/// printed, and boxes and questions are kept on one page.
 pub fn overlay(sheet: &mut Sheet, title: &str, content: &Content, base: Level) {
     let base_sheet = project(title, content, base, Audience::Teacher);
     let mut counts = [0usize; 5];
@@ -190,6 +194,8 @@ pub fn overlay(sheet: &mut Sheet, title: &str, content: &Content, base: Level) {
     };
     let base_items: Vec<&SheetItem> = base_sheet.blocks.iter().flat_map(|b| &b.items).collect();
     let mut only_here = Vec::new();
+    let mut fewer_lines = Vec::new();
+    let mut giveaways = Vec::new();
     for b in &mut sheet.blocks {
         let base_block = base_sheet.blocks.iter().find(|x| x.id == b.id);
         for s in &mut b.supports {
@@ -218,8 +224,19 @@ pub fn overlay(sheet: &mut Sheet, title: &str, content: &Content, base: Level) {
                     for m in &it.added {
                         count(&mut counts, m.kind);
                     }
+                    if it.lines < base_item.lines {
+                        fewer_lines.push(it.no.to_string());
+                    }
                 }
                 None => only_here.push(it.no.to_string()),
+            }
+            let answer = it.answer.as_deref().unwrap_or_default();
+            if let Some(why) = it
+                .hint
+                .as_deref()
+                .and_then(|h| crate::worksheet::checks::hint_gives_away(h, answer))
+            {
+                giveaways.push(format!("第 {} 題（{why}）", it.no));
             }
         }
     }
@@ -247,6 +264,18 @@ pub fn overlay(sheet: &mut Sheet, title: &str, content: &Content, base: Level) {
         warnings.push(format!(
             "{base_name}的第 {} 題在{here_name}沒有：兩版的題號會對不上。",
             only_base.join("、")
+        ));
+    }
+    if !fewer_lines.is_empty() {
+        warnings.push(format!(
+            "第 {} 題在{here_name}的作答行數比{base_name}少。",
+            fewer_lines.join("、")
+        ));
+    }
+    if !giveaways.is_empty() {
+        warnings.push(format!(
+            "這些題目的提示可能洩漏答案，請改成只縮小範圍或提醒策略：{}。",
+            giveaways.join("、")
         ));
     }
     sheet.overlay = Some(OverlaySummary {
