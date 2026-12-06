@@ -905,6 +905,44 @@ describe("lesson workspace: Manna's suggestions", () => {
 });
 
 describe("lesson workspace: tasks and the material viewer", () => {
+  it("修改 and 刪除 keep the teacher at her paragraph, light it, and a deleted task can come back (#279)", async () => {
+    signIn();
+    const api = mockApi(routes());
+    const user = userEvent.setup();
+    await openLesson();
+    await goToStep(user, /逐段問題或任務/);
+    const p1 = () => within(screen.getByRole("region", { name: "第 1 段" }));
+
+    await user.click(p1().getByRole("button", { name: "自己寫第 1 段的問題或任務" }));
+    await user.type(screen.getByRole("textbox", { name: "問題或任務" }), "Why did Mrs. Lin start the stand?");
+    await user.click(screen.getByRole("button", { name: "完成" }));
+    // Back at the task just written: lit for a moment, focus on its 修改.
+    const edit = p1().getByRole("button", { name: "修改「Why did Mrs. Lin start the stand?」" });
+    await waitFor(() => expect(edit).toHaveFocus());
+    expect(edit.closest(".task-view")).toHaveClass("is-just-changed");
+
+    // 修改 opens the editor in place, focus on its first field.
+    await user.click(edit);
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "這一題要學生做什麼" })).toHaveFocus());
+
+    // 刪除: the paragraph says what went, is lit, and offers 復原 (with focus).
+    await user.click(screen.getByRole("button", { name: "刪除這一題" }));
+    expect(p1().queryByText("Why did Mrs. Lin start the stand?")).not.toBeInTheDocument();
+    expect(p1().getByRole("status")).toHaveTextContent("已刪除「Why did Mrs. Lin start the stand?」。");
+    const undo = p1().getByRole("button", { name: "復原" });
+    await waitFor(() => expect(undo).toHaveFocus());
+    expect(screen.getByRole("region", { name: "第 1 段" })).toHaveClass("is-just-changed");
+
+    await user.click(undo);
+    expect(p1().getByText("Why did Mrs. Lin start the stand?")).toBeInTheDocument();
+    expect(p1().queryByRole("button", { name: "復原" })).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(lastSaved(api).task_blocks.flatMap((b) => b.tasks.map((t) => t.text))).toContain(
+        "Why did Mrs. Lin start the stand?",
+      ),
+    );
+  });
+
   it("a task has an information function and three scaffolds; neighbouring paragraphs can be merged", async () => {
     signIn();
     const api = mockApi(routes());

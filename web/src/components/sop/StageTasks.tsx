@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api,errorMessage } from "../../api/client";
 import {
 type InfoFunction,
@@ -122,7 +122,7 @@ function TaskEditor({
   }
 
   return (
-    <div className="stage-form" role="group" aria-label="問題或任務">
+    <div id={id} className="stage-form" role="group" aria-label="問題或任務">
       <label className="field-label" htmlFor={`${id}-function`}>
         這一題要學生做什麼
       </label>
@@ -243,9 +243,9 @@ function TaskEditor({
   );
 }
 
-function TaskView({ task, onEdit }: { task: SopTask; onEdit: () => void }) {
+function TaskView({ task, onEdit, flash }: { task: SopTask; onEdit: () => void; flash: boolean }) {
   return (
-    <div className="mine task-view">
+    <div id={`task-${task.id}`} className={`mine task-view${flash ? " is-just-changed" : ""}`}>
       <div>
         {task.function && <span className="fn-tag">{infoFunctionLabel(task.function)}</span>}
         {task.answer_format && <span className="soft-tag">{task.answer_format}</span>}
@@ -281,6 +281,14 @@ function TaskView({ task, onEdit }: { task: SopTask; onEdit: () => void }) {
   );
 }
 
+/** A task 刪除這一題 removed, kept for 復原: its block as it was, its place in it, its section. */
+interface RemovedTask {
+  task: SopTask;
+  block: SopTaskBlock;
+  index: number;
+  anchor: string;
+}
+
 /**
  * Step 5, 逐段問題或任務: per paragraph, or for neighbouring paragraphs merged into one block.
  * Each task has an information function (發現／整理／分析／比較／創造資訊) and the three scaffolds;
@@ -294,6 +302,32 @@ export function StageTasks({ sop, onGoToStage, lessonId }: StageProps & { lesson
   const byId = new Map(paragraphs.map((p) => [p.id, p]));
   const labels = objectiveLabels(content.objectives);
   const [editingTask, setEditingTask] = useState<string | null>(null);
+  /**
+   * Issue #279: 修改 and 刪除 keep the teacher where she was. What she just finished or where she
+   * just deleted is lit for a moment, and a deleted task can be brought back (復原).
+   */
+  const [flash, setFlash] = useState<string | null>(null);
+  const [removed, setRemoved] = useState<RemovedTask | null>(null);
+  /** The element to bring into view and focus once the page has been drawn again. */
+  const pendingFocus = useRef<{ id: string; focus?: string } | null>(null);
+  useEffect(() => {
+    const target = pendingFocus.current;
+    if (!target) return;
+    pendingFocus.current = null;
+    const el = document.getElementById(target.id);
+    if (!el) return;
+    if (typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "nearest" });
+    const focusable = target.focus ? el.querySelector<HTMLElement>(target.focus) : el;
+    focusable?.focus({ preventScroll: true });
+  });
+  useEffect(() => {
+    if (!flash) return undefined;
+    const timer = window.setTimeout(() => setFlash(null), 2500);
+    return () => window.clearTimeout(timer);
+  }, [flash]);
+  const keepInView = (id: string, focus?: string) => {
+    pendingFocus.current = { id, focus };
+  };
 
   const blockOf = new Map<string, SopTaskBlock>();
   for (const b of content.task_blocks) for (const pid of b.paragraph_ids) if (!blockOf.has(pid)) blockOf.set(pid, b);
@@ -303,6 +337,12 @@ export function StageTasks({ sop, onGoToStage, lessonId }: StageProps & { lesson
   );
 
   const orderOf = (id: string) => paragraphs.findIndex((p) => p.id === id);
+  /** The section a block shows in: its first paragraph's, the 不分段 one, or the 原段落已變更 one. */
+  const anchorOf = (b: SopTaskBlock): string => {
+    if (b.paragraph_ids.length === 0) return "general";
+    const first = b.paragraph_ids.filter((pid) => byId.has(pid)).sort((x, y) => orderOf(x) - orderOf(y))[0];
+    return first ?? "orphans";
+  };
   /** The paragraph whose section shows a suggested block: the first of it (or of the teacher's block it joins). */
   const hostOf = (sb: SopBlockSuggestion): string | null => {
     const first = [...sb.paragraph_ids].sort((a, b) => orderOf(a) - orderOf(b))[0];
@@ -361,8 +401,54 @@ export function StageTasks({ sop, onGoToStage, lessonId }: StageProps & { lesson
     );
 
   function finishTask(blockId: string, task: SopTask) {
-    if (isEmptyTask(task)) removeTask(blockId, task.id);
     setEditingTask(null);
+    if (isEmptyTask(task)) {
+      removeTask(blockId, task.id);
+      return;
+    }
+    // Back to the task just finished, lit for a moment, with focus on its 修改.
+    setFlash(task.id);
+    keepInView(`task-${task.id}`, "button");
+  }
+
+  /** 刪除這一題: the page stays at the paragraph, which says what went and offers 復原. */
+  function deleteTask(block: SopTaskBlock, task: SopTask) {
+    const anchor = anchorOf(block);
+    setRemoved({ task, block, index: block.tasks.findIndex((t) => t.id === task.id), anchor });
+    removeTask(block.id, task.id);
+    setEditingTask(null);
+    setFlash(`section-${anchor}`);
+    keepInView(`sop-tasks-${anchor}`, ".sop-undo button");
+  }
+
+  /** 復原: the task goes back where it was (its block comes back if it went with it). */
+  function undoDelete() {
+    if (!removed) return;
+    const { task, block, index } = removed;
+    setBlocks((blocks) => {
+      const now = blocks.find((b) => b.id === block.id);
+      if (!now) return [...blocks, { ...block, tasks: [task] }];
+      const tasks = [...now.tasks];
+      tasks.splice(Math.min(Math.max(index, 0), tasks.length), 0, task);
+      return blocks.map((b) => (b.id === block.id ? { ...b, tasks } : b));
+    });
+    setRemoved(null);
+    setFlash(task.id);
+    keepInView(`task-${task.id}`, "button");
+  }
+
+  /** What 刪除這一題 left in the section `anchor`: the notice with 復原. */
+  function undoNotice(anchor: string) {
+    if (!removed || removed.anchor !== anchor) return null;
+    const text = removed.task.text.trim() || "這一題";
+    return (
+      <p className="sop-undo" role="status">
+        已刪除「{text.length > 40 ? `${text.slice(0, 40)}…` : text}」。
+        <button type="button" className="text-link" onClick={undoDelete}>
+          復原
+        </button>
+      </p>
+    );
   }
 
   /** Puts paragraph `p` into the block of the paragraph before it (making that block if needed). */
@@ -445,13 +531,19 @@ export function StageTasks({ sop, onGoToStage, lessonId }: StageProps & { lesson
           lessonId={lessonId}
           onChange={(next) => changeTask(block.id, next)}
           onDone={() => finishTask(block.id, task)}
-          onDelete={() => {
-            removeTask(block.id, task.id);
-            setEditingTask(null);
-          }}
+          onDelete={() => deleteTask(block, task)}
         />
       ) : (
-        <TaskView key={task.id} task={task} onEdit={() => setEditingTask(task.id)} />
+        <TaskView
+          key={task.id}
+          task={task}
+          flash={flash === task.id}
+          onEdit={() => {
+            // The editor opens in place, in view, with focus on its first field.
+            setEditingTask(task.id);
+            keepInView(`task-${task.id}`, "select, textarea");
+          }}
+        />
       ),
     );
   }
@@ -577,13 +669,19 @@ export function StageTasks({ sop, onGoToStage, lessonId }: StageProps & { lesson
           const linked = linkedObjectives(block.paragraph_ids);
           const last = members[members.length - 1];
           return (
-            <section key={block.id} className="sop-para" aria-label={range}>
+            <section
+              key={block.id}
+              id={`sop-tasks-${p.id}`}
+              className={`sop-para${flash === `section-${p.id}` ? " is-just-changed" : ""}`}
+              aria-label={range}
+            >
               <Quote paragraphs={members} />
               <p className="para-links">
                 {members.length > 1 && <span>{range}合併設計</span>}
                 {linked && <span>對應：{linked}</span>}
               </p>
               {renderTasks(block)}
+              {undoNotice(p.id)}
               <BlockLabels block={block} onChange={(patch) => patchBlock(block.id, patch)} />
               <p className="para-actions">
                 <button
@@ -605,7 +703,12 @@ export function StageTasks({ sop, onGoToStage, lessonId }: StageProps & { lesson
           );
         }
         return (
-          <section key={p.id} className="sop-para" aria-label={`第 ${p.no} 段`}>
+          <section
+            key={p.id}
+            id={`sop-tasks-${p.id}`}
+            className={`sop-para${flash === `section-${p.id}` ? " is-just-changed" : ""}`}
+            aria-label={`第 ${p.no} 段`}
+          >
             <Quote paragraphs={[p]} />
             <p className="para-links">
               這一段還沒有問題或任務。
@@ -623,16 +726,22 @@ export function StageTasks({ sop, onGoToStage, lessonId }: StageProps & { lesson
                 </button>
               )}
             </p>
+            {undoNotice(p.id)}
             {renderSuggestions(p.id)}
           </section>
         );
       })}
 
-      <section className="stage-block" aria-labelledby="tasks-general-heading">
+      <section
+        id="sop-tasks-general"
+        className={`stage-block${flash === "section-general" ? " is-just-changed" : ""}`}
+        aria-labelledby="tasks-general-heading"
+      >
         <h3 id="tasks-general-heading">
           不分段的問題或任務 <small>整篇讀完之後的討論或產出</small>
         </h3>
         {general && renderTasks(general)}
+        {undoNotice("general")}
         {general && <BlockLabels block={general} onChange={(patch) => patchBlock(general.id, patch)} />}
         <p className="para-actions">
           <button type="button" className="text-link is-plain" onClick={() => addTask([], general?.id)}>
@@ -641,13 +750,18 @@ export function StageTasks({ sop, onGoToStage, lessonId }: StageProps & { lesson
         </p>
       </section>
 
-      {orphans.length > 0 && (
-        <section className="stage-block" aria-labelledby="tasks-orphans-heading">
+      {(orphans.length > 0 || removed?.anchor === "orphans") && (
+        <section
+          id="sop-tasks-orphans"
+          className={`stage-block${flash === "section-orphans" ? " is-just-changed" : ""}`}
+          aria-labelledby="tasks-orphans-heading"
+        >
           <h3 id="tasks-orphans-heading">原段落已變更</h3>
           <p className="quiet-note">教材改過之後，下面的問題或任務找不到原本的段落。內容還在，可以修改或刪除。</p>
           {orphans.map((b) => (
             <div key={b.id}>{renderTasks(b)}</div>
           ))}
+          {undoNotice("orphans")}
         </section>
       )}
 

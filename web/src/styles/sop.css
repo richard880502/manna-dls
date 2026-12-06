@@ -478,6 +478,37 @@
   border-top: 0;
 }
 
+/* Issue #279: what the teacher just finished, or the paragraph where she just deleted, is lit for
+   a moment so she knows where she is; 刪除 leaves a line with 復原. */
+.task-view,
+.sop-para,
+.stage-block {
+  transition: box-shadow 0.4s ease, background-color 0.4s ease;
+}
+
+.is-just-changed {
+  border-radius: var(--radius-sm, 4px);
+  background-color: var(--color-manna-wash);
+  box-shadow: 0 0 0 2px var(--color-manna-rule);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .task-view,
+  .sop-para,
+  .stage-block {
+    transition: none;
+  }
+}
+
+.sop-undo {
+  margin: var(--space-xs) 0;
+  color: var(--color-muted);
+}
+
+.sop-undo button {
+  margin-left: var(--space-2xs);
+}
+
 .para-links {
   display: flex;
   flex-wrap: wrap;
