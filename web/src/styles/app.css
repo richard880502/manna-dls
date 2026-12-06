@@ -470,6 +470,30 @@
   line-height: 1.45;
 }
 
+/* P1 (#287): two short number boxes side by side; years of teaching show underneath. */
+.pref-teaching-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm) var(--space-lg);
+}
+
+.pref-number label {
+  display: block;
+  margin-bottom: var(--space-2xs);
+  color: var(--color-ink-2);
+  font-size: var(--text-sm);
+}
+
+.pref-number input {
+  width: 9rem;
+}
+
+/* P3 「其它」: the box opens under the options once it is ticked. */
+.pref-other {
+  max-width: 28rem;
+  margin-top: var(--space-sm);
+}
+
 .prefs-form .pref-question + .pref-question {
   margin-top: var(--space-lg);
   padding-top: var(--space-lg);

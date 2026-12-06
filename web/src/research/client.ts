@@ -1,5 +1,19 @@
 export interface Session { research_id: string; expires_at: string }
-export interface Teacher { id: number; research_id: string; school_track: string; worksheet_count: number }
+export interface Teacher {
+  id: number;
+  research_id: string;
+  school_track: string;
+  worksheet_count: number;
+  /** P1 (#287) from the latest preferences; null until a start year is given. */
+  teaching_start_year?: number | null;
+  teaching_break_years?: number | null;
+  experience_years?: number | null;
+  exp_talis?: string | null;
+  exp_vitae?: string | null;
+  exp_10yr?: string | null;
+  /** The question-set-1 bracket while no start year is given. */
+  experience_legacy?: string | null;
+}
 export interface Worksheet {
   id: number;
   title: string;

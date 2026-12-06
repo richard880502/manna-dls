@@ -205,9 +205,47 @@ async fn the_reader_serves_real_history_and_writes_audit_and_checksum_rows() {
             .0,
         StatusCode::OK
     );
+    // #287: no start year yet → the research columns are null and the old bracket is listed.
+    let save_prefs =
+        |answers: Value| json!({ "answers": answers, "skipped": false, "source": "settings" });
+    let (status, _) = app
+        .put(
+            "/api/me/preferences",
+            Some(&owner),
+            save_prefs(json!({ "experience": "3-9" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, teachers) = app.get("/api/research/teachers", Some(&pi)).await;
+    assert_eq!(teachers["items"][0]["experience_years"], Value::Null);
+    assert_eq!(teachers["items"][0]["exp_talis"], Value::Null);
+    assert_eq!(teachers["items"][0]["experience_legacy"], "3-9");
+    // Started nine academic years ago with one year away: 8 years of teaching now.
+    let now = manna_api::preferences::current_academic_year();
+    let (status, saved) = app
+        .put(
+            "/api/me/preferences",
+            Some(&owner),
+            save_prefs(json!({ "teaching_start_year": now - 9, "teaching_break_years": 1 })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
     let (_, teachers) = app.get("/api/research/teachers", Some(&pi)).await;
     assert_eq!(teachers["items"][0]["research_id"], "T-RES-HISTORY");
     assert!(teachers["items"][0].get("name").is_none());
+    let experience = &teachers["items"][0];
+    assert_eq!(experience["teaching_start_year"], now - 9);
+    assert_eq!(experience["teaching_break_years"], 1);
+    assert_eq!(experience["experience_years"], 8);
+    assert_eq!(
+        (
+            &experience["exp_talis"],
+            &experience["exp_vitae"],
+            &experience["exp_10yr"]
+        ),
+        (&json!("6+"), &json!("8-15"), &json!("0-10"))
+    );
+    assert_eq!(experience["experience_legacy"], Value::Null);
     let (_, worksheets) = app
         .get(
             &format!("/api/research/teachers/{owner_id}/worksheets"),
@@ -264,6 +302,8 @@ async fn the_reader_serves_real_history_and_writes_audit_and_checksum_rows() {
                 .map(|line| serde_json::from_str(line).unwrap())
                 .collect();
             assert_eq!(records[0]["export"]["exported_by"], "PI-001");
+            assert_eq!(records[0]["export"]["teacher"]["experience_years"], 8);
+            assert_eq!(records[0]["export"]["teacher"]["exp_vitae"], "8-15");
             assert!(records
                 .iter()
                 .any(|row| row["details"]["prompt"]["user"] == marker));
@@ -277,8 +317,16 @@ async fn the_reader_serves_real_history_and_writes_audit_and_checksum_rows() {
             assert!(sheet.contains("inlineStr"));
             assert!(sheet.contains("PI-001"));
         } else {
-            assert!(String::from_utf8_lossy(&raw.body).contains("exported_by"));
-            assert!(!String::from_utf8_lossy(&raw.body).contains(marker));
+            let text = String::from_utf8_lossy(&raw.body);
+            let mut lines = text.lines();
+            assert!(lines.next().unwrap().ends_with(
+                "exported_at,teaching_start_year,teaching_break_years,experience_years,exp_talis,exp_vitae,exp_10yr"
+            ));
+            assert!(lines
+                .next()
+                .unwrap()
+                .ends_with(&format!(",{},1,8,6+,8-15,0-10", now - 9)));
+            assert!(!text.contains(marker));
         }
     }
     assert_eq!(
