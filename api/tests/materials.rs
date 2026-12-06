@@ -1996,3 +1996,37 @@ async fn a_word_draft_over_the_length_limit_is_refused_with_its_length() {
         "{message}"
     );
 }
+
+#[tokio::test]
+async fn nul_characters_in_pasted_text_are_dropped_not_a_server_error() {
+    let app = test_app!();
+    let t = app.teacher("T-MAT-NUL", "general").await;
+    let (status, m) = app
+        .post(
+            "/api/materials",
+            Some(&t),
+            json!({
+                "kind": "text",
+                "title": "Pasted\u{0} text",
+                "text": "Mrs. Lin put\u{0} an umbrella stand outside her shop.\n\nNobody took\u{0} one.",
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{m}");
+    assert_eq!(m["title"], "Pasted text");
+    assert_eq!(m["paragraph_count"], 2);
+    assert_eq!(
+        m["paragraphs"][0]["text"],
+        "Mrs. Lin put an umbrella stand outside her shop."
+    );
+
+    let id = lesson(&app, &t).await;
+    let (status, sop) = app
+        .put(
+            &format!("/api/lessons/{id}/sop/material"),
+            Some(&t),
+            json!({ "title": "In\u{0} the SOP", "text": "Nobody\u{0} took one." }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{sop}");
+}

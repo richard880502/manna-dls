@@ -89,20 +89,22 @@ async fn a_long_list_or_an_invisible_character_is_refused() {
     let (status, body) = app.put(TAGS, Some(&token), json!({ "tags": many })).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
 
-    // A zero-width space and a NUL: both would otherwise reach Postgres and break the request.
+    // A zero-width space is refused with a clear message.
     let (status, body) = app
         .put(TAGS, Some(&token), json!({ "tags": ["高\u{200b}二"] }))
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert!(common::err_message(&body).contains("控制字元"), "{body}");
 
+    let (_, body) = app.get(TAGS, Some(&token)).await;
+    assert_eq!(body, json!({ "tags": [] }));
+
+    // A NUL never reaches Postgres: the JSON body loses it before the request is read.
     let (status, body) = app
         .put(TAGS, Some(&token), json!({ "tags": ["高\u{0}二"] }))
         .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-
-    let (_, body) = app.get(TAGS, Some(&token)).await;
-    assert_eq!(body, json!({ "tags": [] }));
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["tags"][0]["label"], "高二", "{body}");
 }
 
 #[tokio::test]
