@@ -755,8 +755,31 @@ fn docx_vocab_table(group: &[&SheetWord], teacher: bool, width: u32) -> String {
             v.definition.clone(),
         ]);
     }
-    let (word, pos) = (width * 28 / 100, width * 15 / 100);
+    // The Word column has to fit the longest unbreakable token (issue #289); DOCX has no
+    // font metrics, so a bold 10 pt Latin character is estimated at 124 dxa plus 2*108 dxa
+    // of cell padding.
+    let words: Vec<String> = group.iter().map(|sw| word_cell(sw, teacher)).collect();
+    let chars = longest_token_chars(words.iter().map(String::as_str));
+    let word = (width * 28 / 100)
+        .max(chars as u32 * 124 + 216)
+        .min(width / 2);
+    // POS keeps its 15% share, trimmed only if the Word column left too little room,
+    // and never below 600 dxa so short parts of speech stay on one line.
+    let pos = (width * 15 / 100).min(width - word).max(600);
     table(&[word, pos, width - word - pos], &rows, None, true)
+}
+
+/// Longest whitespace-separated token among `texts`, in characters.
+///
+/// WHY: the DOCX side has no font metrics, so the Word column is sized from the
+/// character count of the longest unbreakable piece instead of measured text.
+/// Whitespace must not glue two words together, and empty input must not panic.
+fn longest_token_chars<'a>(texts: impl Iterator<Item = &'a str>) -> usize {
+    texts
+        .flat_map(|t| t.split_whitespace())
+        .map(|tok| tok.chars().count())
+        .max()
+        .unwrap_or(0)
 }
 
 fn docx_group_title(title: &str) -> String {
@@ -1745,6 +1768,21 @@ impl<'a> Layout<'a> {
         self.grid(indent, cols, t.rows.into(), row_h, &t.row_labels);
     }
 
+    /// Widest single whitespace-separated token among `texts`, measured in `w`/`size`.
+    ///
+    /// WHY: the Word column has to be wide enough for the longest unbreakable piece of
+    /// a word, otherwise the layout engine breaks long words letter by letter. Empty
+    /// input and empty cells measure as zero so the caller still gets a usable minimum.
+    fn widest_token(&self, texts: impl Iterator<Item = String>, w: Weight, size: f32) -> f32 {
+        texts
+            .map(|t| {
+                t.split_whitespace()
+                    .map(|tok| self.fonts.width(w, tok, size))
+                    .fold(0.0, f32::max)
+            })
+            .fold(0.0, f32::max)
+    }
+
     /// The Key Vocabulary groups side by side (stacked widths when there is one: the full
     /// width), each a `Word | POS | Meaning` table. Rows of both columns that fit the page are
     /// drawn together; what does not fit goes on the next page under repeated headings.
@@ -1762,7 +1800,31 @@ impl<'a> Layout<'a> {
             return;
         }
         let cw = (CONTENT_W - GAP * (n - 1) as f32) / n as f32;
-        let widths = [cw * 0.29, cw * 0.15, cw * 0.56];
+        // All groups share one `widths` array, so measure across every group: the Word
+        // column must fit the longest unbreakable token of any group, not just the first
+        // (「communication」 broke as 「communicati / on」, issue #289).
+        let widest_word = self.widest_token(
+            groups
+                .iter()
+                .flat_map(|(_, words)| words.iter().map(|sw| word_cell(sw, teacher))),
+            Weight::Bold,
+            SIZE,
+        );
+        let word_min = widest_word + 2.0 * PAD + 1.0;
+        let widest_pos = self.widest_token(
+            groups
+                .iter()
+                .flat_map(|(_, words)| words.iter().map(|sw| sw.pos.clone())),
+            Weight::Regular,
+            SIZE,
+        );
+        let pos_min = (widest_pos + 2.0 * PAD + 1.0).max(26.0);
+        let mut widths = [cw * 0.29, cw * 0.15, cw * 0.56];
+        // Grow the Word column to the widest token, but never past half the group; the
+        // POS column gives up its room first and the Meaning column takes whatever is left.
+        widths[0] = widths[0].max(word_min).min(cw * 0.5);
+        widths[1] = pos_min.max(widths[1].min(cw - widths[0] - cw * 0.35));
+        widths[2] = cw - widths[0] - widths[1];
         let lh = Self::line_height(SIZE);
         let title_h = lh + 3.0;
         let head_h = lh + 2.0 * PAD_V;
@@ -2426,6 +2488,16 @@ mod tests {
     use super::*;
     use crate::worksheet::assemble::{SheetSupport, SheetWord};
     use crate::worksheet::{Level, ScaffoldType, SupportKind};
+
+    #[test]
+    fn longest_token_chars_counts_the_widest_unbreakable_piece() {
+        // WHY: the Word column is sized from this count, so whitespace must not glue
+        // two words together and empty input must not panic.
+        let texts = ["communication", "n.", "interj.", "a b c"];
+        assert_eq!(longest_token_chars(texts.iter().copied()), 13);
+        assert_eq!(longest_token_chars(["  spaced   out  "].iter().copied()), 6);
+        assert_eq!(longest_token_chars(std::iter::empty()), 0);
+    }
 
     fn sheet(audience: Audience) -> Sheet {
         let teacher = audience == Audience::Teacher;
