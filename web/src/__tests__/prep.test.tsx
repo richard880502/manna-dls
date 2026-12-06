@@ -473,6 +473,134 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
     expect(pressed()).toEqual(["照我的範本設計"]);
   });
 
+  it("Manna 幫我設計 asks when students do it: 邊讀邊做 is a 完整學習單 with exactly the 題數 given", async () => {
+    signIn();
+    const api = mockApi({
+      ...baseRoutes(),
+      "GET /api/materials": library(),
+      "GET /api/browse/materials": browse(),
+      [`POST ${SESSIONS}`]: session([turn("ask", { status: "running" })]),
+      [`GET ${S7}`]: session([turn("ask", { status: "running" })]),
+    });
+    const user = userEvent.setup();
+    const { router } = renderApp("/");
+    expect(await screen.findByRole("heading", { name: HOME, level: 2 })).toBeInTheDocument();
+    await pick(user);
+    const group = screen.getByRole("group", { name: "學生什麼時候做？" });
+    const whileReading = within(group).getByRole("radio", { name: /邊讀邊做/ });
+    const afterReading = within(group).getByRole("radio", { name: /讀完再做/ });
+    expect(whileReading).toBeChecked();
+    expect(afterReading).not.toBeChecked();
+    expect(screen.getByText("讀一段、答一段")).toBeInTheDocument();
+    const count = screen.getByRole("textbox", { name: "題數" });
+    expect(count).toHaveValue("");
+    expect(count).toHaveAttribute("placeholder", "自動");
+    expect(screen.getByText("不含暖身和 Exit ticket；不填由 Manna 依段落決定")).toBeInTheDocument();
+    await user.type(count, "8");
+    await attachFromLibrary(user);
+    await user.type(box(), "B1 程度{Enter}");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/prep/7"));
+    expect(api.lastBody("POST", SESSIONS)).toEqual({
+      entry: "home",
+      kind: "worksheet",
+      request: "B1 程度",
+      material_id: 5,
+      options: { question_count: 8 },
+    });
+  });
+
+  it("讀完再做 makes 閱讀理解題 and 更多設定 follows it", async () => {
+    signIn();
+    const api = mockApi({
+      ...baseRoutes(),
+      "GET /api/materials": library(),
+      "GET /api/browse/materials": browse(),
+      [`POST ${SESSIONS}`]: session([turn("ask", { status: "running" })]),
+      [`GET ${S7}`]: session([turn("ask", { status: "running" })]),
+    });
+    const user = userEvent.setup();
+    const { router } = renderApp("/");
+    expect(await screen.findByRole("heading", { name: HOME, level: 2 })).toBeInTheDocument();
+    await pick(user);
+    const group = screen.getByRole("group", { name: "學生什麼時候做？" });
+    const afterReading = within(group).getByRole("radio", { name: /讀完再做/ });
+    await user.click(afterReading);
+    expect(afterReading).toBeChecked();
+    expect(screen.getByText("不填就是 8 題")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /更多設定/ })).toHaveAttribute("href", "/create/comprehension");
+    await user.click(within(group).getByRole("radio", { name: /邊讀邊做/ }));
+    expect(screen.getByRole("link", { name: /更多設定/ })).toHaveAttribute("href", "/create/worksheet");
+    await user.click(within(group).getByRole("radio", { name: /讀完再做/ }));
+    const count = screen.getByRole("textbox", { name: "題數" });
+    await user.type(count, "5");
+    await attachFromLibrary(user);
+    await user.type(box(), "高一{Enter}");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/prep/7"));
+    expect(api.lastBody("POST", SESSIONS)).toEqual({
+      entry: "home",
+      kind: "comprehension",
+      request: "高一",
+      material_id: 5,
+      options: { question_count: 5 },
+    });
+  });
+
+  it("題數 outside 3–30 is refused before sending; empty leaves it to Manna", async () => {
+    signIn();
+    const api = mockApi({
+      ...baseRoutes(),
+      "GET /api/materials": library(),
+      "GET /api/browse/materials": browse(),
+      [`POST ${SESSIONS}`]: session([turn("ask", { status: "running" })]),
+      [`GET ${S7}`]: session([turn("ask", { status: "running" })]),
+    });
+    const user = userEvent.setup();
+    renderApp("/");
+    expect(await screen.findByRole("heading", { name: HOME, level: 2 })).toBeInTheDocument();
+    await pick(user);
+    await attachFromLibrary(user);
+    const count = screen.getByRole("textbox", { name: "題數" });
+    await user.type(count, "2");
+    await user.type(box(), "B1");
+    await user.click(screen.getByRole("button", { name: "送出" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("題數要在 3 到 30 題之間，或不填由 Manna 決定");
+    expect(count).toHaveAttribute("aria-invalid", "true");
+    expect(api.callsTo("POST", SESSIONS)).toHaveLength(0);
+    await user.clear(count);
+    await user.type(count, "x1y2");
+    expect(count).toHaveValue("12");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await user.clear(count);
+    await user.click(screen.getByRole("button", { name: "送出" }));
+    await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));
+    expect(api.lastBody("POST", SESSIONS)).not.toHaveProperty("options");
+  });
+
+  it("only the four cards lead in: no 直接跟 Manna 說, and the other cards have no 題數", async () => {
+    signIn();
+    mockApi({
+      ...baseRoutes(),
+      "GET /api/materials": library(),
+      "GET /api/browse/materials": browse(),
+    });
+    const user = userEvent.setup();
+    renderApp("/");
+    expect(await screen.findByRole("heading", { name: HOME, level: 2 })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /直接跟 Manna 說/ })).not.toBeInTheDocument();
+    expect(
+      chips()
+        .getAllByRole("radio")
+        .map((b) => b.querySelector(".prep-card-title")?.textContent),
+    ).toEqual(["Manna 幫我設計", "照我的範本設計", "我想逐步設計"]);
+    expect(screen.getByText("邊讀邊做或讀完再做")).toBeInTheDocument();
+    await pick(user, "照我的範本設計");
+    expect(screen.queryByRole("group", { name: "學生什麼時候做？" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "題數" })).not.toBeInTheDocument();
+    await pick(user, "Manna 幫我設計");
+    expect(screen.getByRole("group", { name: "學生什麼時候做？" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "題數" })).toBeInTheDocument();
+  });
+
   it("the tiles are one radiogroup: Tab enters on the first, the arrow keys move and choose", async () => {
     signIn();
     mockApi(baseRoutes());

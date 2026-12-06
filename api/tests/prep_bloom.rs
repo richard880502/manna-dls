@@ -1065,3 +1065,156 @@ async fn fix_student_order(app: &common::TestApp, worksheet_id: i64) {
     )
     .await;
 }
+
+// ---------------------------------------------------------------- 題數 (issue #288)
+
+fn core_items(ws: &Value) -> usize {
+    blocks(ws)
+        .iter()
+        .filter(|b| b["kind"] == json!("activity"))
+        .flat_map(|b| b["items"].as_array().cloned().unwrap_or_default())
+        .filter(|item| {
+            item["levels"]
+                .as_array()
+                .map(|levels| levels.iter().any(|l| l == "standard"))
+                .unwrap_or(false)
+        })
+        .count()
+}
+
+#[tokio::test]
+async fn a_worksheet_turn_makes_exactly_the_core_questions_asked() {
+    let app = test_app!();
+    let t = app.teacher("T-PB-288a", "general").await;
+    for count in [3usize, 6usize] {
+        let started = create(
+            &app,
+            &t,
+            json!({
+                "kind": "worksheet",
+                "request": "",
+                "material": material(""),
+                "options": { "question_count": count },
+            }),
+        )
+        .await;
+        let id = sid(&started);
+        let done = app.wait_session(&t, id).await;
+        let turn = last(&done);
+        assert_eq!(turn["status"], "done", "{turn}");
+        let ws = worksheet(&app, &t, &turn).await;
+        assert_eq!(ws["settings"]["question_count"], count, "{}", ws["content"]);
+        assert_eq!(
+            core_items(&ws),
+            count,
+            "核心題數應為 {count}：{}",
+            ws["content"]
+        );
+        let activity_blocks = blocks(&ws)
+            .iter()
+            .filter(|b| b["kind"] == json!("activity"))
+            .count();
+        assert!(
+            activity_blocks <= count,
+            "activity 區塊數 {activity_blocks} 不應超過 {count}：{}",
+            ws["content"]
+        );
+        let reasons: Vec<String> = ws["content"]["chosen"]["reasons"]
+            .as_array()
+            .map(|rs| {
+                rs.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let expected =
+            format!("份量：照你填的題數，逐段任務共 {count} 題核心題（不含暖身與 Exit ticket）。");
+        assert!(
+            reasons.contains(&expected),
+            "reasons 應含 {expected:?}，實際 {reasons:?}：{}",
+            ws["content"]
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_worksheet_turn_without_a_count_keeps_two_per_paragraph() {
+    let app = test_app!();
+    let t = app.teacher("T-PB-288b", "general").await;
+    let started = create(
+        &app,
+        &t,
+        json!({
+            "kind": "worksheet",
+            "request": "",
+            "material": material(""),
+        }),
+    )
+    .await;
+    let id = sid(&started);
+    let done = app.wait_session(&t, id).await;
+    let turn = last(&done);
+    assert_eq!(turn["status"], "done", "{turn}");
+    let ws = worksheet(&app, &t, &turn).await;
+    assert_eq!(core_items(&ws), 8, "4 段每段 2 題核心題：{}", ws["content"]);
+    let reasons: Vec<String> = ws["content"]["chosen"]["reasons"]
+        .as_array()
+        .map(|rs| {
+            rs.iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    assert!(
+        !reasons.iter().any(|r| r.starts_with("份量：照你填的題數")),
+        "沒有填題數時不該有份量理由，實際 {reasons:?}：{}",
+        ws["content"]
+    );
+}
+
+#[tokio::test]
+async fn comprehension_keeps_a_total_below_six_levels() {
+    let app = test_app!();
+    let t = app.teacher("T-PB-288c", "general").await;
+    let started = create(
+        &app,
+        &t,
+        json!({
+            "kind": "comprehension",
+            "request": "",
+            "material": material(""),
+            "options": { "question_count": 4 },
+        }),
+    )
+    .await;
+    let id = sid(&started);
+    let done = app.wait_session(&t, id).await;
+    let turn = last(&done);
+    assert_eq!(turn["status"], "done", "{turn}");
+    let ws = worksheet(&app, &t, &turn).await;
+    let blooms: Vec<String> = blocks(&ws)
+        .iter()
+        .flat_map(|b| b["items"].as_array().cloned().unwrap_or_default())
+        .filter_map(|item| item["bloom"].as_str().map(str::to_string))
+        .collect();
+    assert_eq!(
+        blooms,
+        vec!["remember", "apply", "analyze", "create"],
+        "4 題應由淺到深各挑一個層次：{}",
+        ws["content"]
+    );
+    let reasons: Vec<String> = ws["content"]["chosen"]["reasons"]
+        .as_array()
+        .map(|rs| {
+            rs.iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let expected = "題數：共 4 題，比層次少，所以從淺到深挑 4 個層次，各 1 題。".to_string();
+    assert!(
+        reasons.contains(&expected),
+        "reasons 應含 {expected:?}，實際 {reasons:?}：{}",
+        ws["content"]
+    );
+}
