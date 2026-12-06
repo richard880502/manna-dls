@@ -1,19 +1,53 @@
-import type { PreferenceAnswers, PreferenceQuestion } from "../../api/types";
-import { CLASS_PROFILE_MAX_CHARS, answerValue, isTextQuestion, withAnswer } from "../../lib/preferences";
+import { useState } from "react";
+import type { LegacyExperience, PreferenceAnswers, PreferenceQuestion } from "../../api/types";
+import {
+  CLASS_PROFILE_MAX_CHARS,
+  HARDEST_OTHER_MAX_CHARS,
+  MIN_TEACHING_START_YEAR,
+  academicYear,
+  answerValue,
+  experienceYears,
+  isTextQuestion,
+  teachingYearsError,
+  withAnswer,
+} from "../../lib/preferences";
 
 const PRIVACY_HINT = "不要寫學生姓名或個人資料。";
+
+const LEGACY_EXPERIENCE_LABELS: Record<LegacyExperience, string> = {
+  "0-2": "0–2 年",
+  "3-9": "3–9 年",
+  "10+": "10 年以上",
+};
 
 interface PreferenceFieldProps {
   question: PreferenceQuestion;
   answers: PreferenceAnswers;
   onChange: (next: PreferenceAnswers) => void;
   disabled?: boolean;
+  /** 民國學年度 P1 is checked against (the server's when known). */
+  currentYear?: number;
 }
 
-/** One survey question (P1–P6): radio group, checkbox group (multi) or the P6 free-text class profile. */
-export function PreferenceField({ question, answers, onChange, disabled = false }: PreferenceFieldProps) {
+/**
+ * One survey question (P1–P6): P1's start year and break years, a radio group, a checkbox group
+ * (multi; P3's 其它 opens a short text box) or the P6 free-text class profile.
+ */
+export function PreferenceField({ question, answers, onChange, disabled = false, currentYear }: PreferenceFieldProps) {
   const value = answerValue(answers, question.id);
   const fieldId = `pref-${question.id}`;
+
+  if (question.id === "P1") {
+    return (
+      <TeachingStartField
+        question={question}
+        answers={answers}
+        onChange={onChange}
+        disabled={disabled}
+        currentYear={currentYear ?? academicYear()}
+      />
+    );
+  }
 
   if (isTextQuestion(question)) {
     const text = typeof value === "string" ? value : "";
@@ -60,6 +94,7 @@ export function PreferenceField({ question, answers, onChange, disabled = false 
         <span className="pref-qid">{question.id}</span>
         {question.prompt}
       </legend>
+      {question.hint && <p className="field-hint">{question.hint}</p>}
       <div className="pref-options">
         {question.options.map((option) => (
           <label key={option.value} className="pref-option">
@@ -74,7 +109,94 @@ export function PreferenceField({ question, answers, onChange, disabled = false 
           </label>
         ))}
       </div>
+      {question.id === "P3" && selected.includes("other") && (
+        <input
+          type="text"
+          className="pref-other"
+          aria-label="其它：最花時間或困難的步驟"
+          value={answers.hardest_other}
+          maxLength={HARDEST_OTHER_MAX_CHARS}
+          placeholder="寫下是哪個步驟"
+          onChange={(e) => onChange({ ...answers, hardest_other: e.target.value })}
+        />
+      )}
       {question.multi && <p className="field-hint">可複選，也可以都不選。</p>}
+    </fieldset>
+  );
+}
+
+/** P1 (#287): the 民國學年度 the teacher started and the years away since; years of teaching update live. */
+function TeachingStartField({
+  question,
+  answers,
+  onChange,
+  disabled,
+  currentYear,
+}: Required<Omit<PreferenceFieldProps, "currentYear">> & { currentYear: number }) {
+  const [touched, setTouched] = useState(false);
+  const start = answers.teaching_start_year;
+  const years = experienceYears(answers, currentYear);
+  const error = teachingYearsError(answers, currentYear);
+  const legacy = start === null && answers.experience ? LEGACY_EXPERIENCE_LABELS[answers.experience] : null;
+  const startId = "pref-P1-start";
+  const breakId = "pref-P1-break";
+
+  return (
+    <fieldset className="pref-question pref-teaching" disabled={disabled}>
+      <legend className="field-label pref-prompt">
+        <span className="pref-qid">{question.id}</span>
+        {question.prompt}
+      </legend>
+      {question.hint && <p className="field-hint">{question.hint}</p>}
+      <div className="pref-teaching-fields">
+        <div className="pref-number">
+          <label htmlFor={startId}>開始任教的學年度</label>
+          <input
+            id={startId}
+            type="number"
+            inputMode="numeric"
+            min={MIN_TEACHING_START_YEAR}
+            max={currentYear}
+            step={1}
+            placeholder="例：105"
+            value={start ?? ""}
+            aria-invalid={touched && error !== null ? true : undefined}
+            onBlur={() => setTouched(true)}
+            onChange={(e) => onChange(withAnswer(answers, "P1", e.target.value))}
+          />
+        </div>
+        <div className="pref-number">
+          <label htmlFor={breakId}>中間離開教職的年數</label>
+          <input
+            id={breakId}
+            type="number"
+            inputMode="numeric"
+            min={0}
+            step={1}
+            value={answers.teaching_break_years}
+            disabled={start === null}
+            onBlur={() => setTouched(true)}
+            onChange={(e) =>
+              onChange({ ...answers, teaching_break_years: e.target.value === "" ? 0 : Number(e.target.value) })
+            }
+          />
+        </div>
+      </div>
+      {touched && error ? (
+        <p className="error-text" role="alert">
+          {error}
+        </p>
+      ) : years !== null ? (
+        <p className="field-hint" role="status">
+          目前年資：{years} 年（第一年任教算 0 年，每年 8 月 1 日自動加一年）
+        </p>
+      ) : legacy ? (
+        <p className="field-hint">
+          你之前選的是「{legacy}」。請補填開始任教的學年度；補填前，Manna 先沿用這個答案。
+        </p>
+      ) : (
+        <p className="field-hint">選填。</p>
+      )}
     </fieldset>
   );
 }

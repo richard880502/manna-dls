@@ -31,7 +31,9 @@ use crate::prep::draft_upload::{self, DraftNote};
 use crate::routes::http::{
     content_disposition, parse_range, private_bytes, sandboxed, Unsatisfiable,
 };
-use crate::routes::upload::{any_material, multipart_error, read_file_field, upload_slot};
+use crate::routes::upload::{
+    any_material, field_text, multipart_error, read_file_field, upload_slot,
+};
 use crate::storage::StorageError;
 use crate::teaching_context::owned_lesson;
 use crate::validation::max_chars_400;
@@ -243,17 +245,12 @@ pub async fn upload(
     let mut file: Option<(String, Bytes)> = None;
     while let Some(mut field) = form.next_field().await.map_err(multipart_error)? {
         match field.name().unwrap_or_default() {
-            "title" => title = field.text().await.map_err(multipart_error)?,
-            "read_layout" => {
-                read_layout = field.text().await.map_err(multipart_error)?.trim() == "true"
-            }
-            "purpose" => {
-                purpose =
-                    catalog::parse_purpose(Some(&field.text().await.map_err(multipart_error)?))?
-            }
-            "source_note" => source_note = field.text().await.map_err(multipart_error)?,
+            "title" => title = field_text(field).await?,
+            "read_layout" => read_layout = field_text(field).await?.trim() == "true",
+            "purpose" => purpose = catalog::parse_purpose(Some(&field_text(field).await?))?,
+            "source_note" => source_note = field_text(field).await?,
             "lesson_id" => {
-                let raw = field.text().await.map_err(multipart_error)?;
+                let raw = field_text(field).await?;
                 if !raw.trim().is_empty() {
                     lesson_id = Some(
                         raw.trim()

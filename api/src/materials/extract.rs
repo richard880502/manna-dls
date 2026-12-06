@@ -72,11 +72,20 @@ impl Extracted {
         }
     }
 
+    /// NUL characters (what a PDF's unmapped glyphs come out as) are dropped: the database
+    /// cannot store them. A block left blank by that is left out.
     pub fn from_blocks(blocks: Vec<Block>, page_count: Option<i32>) -> Self {
         let mut kept = Vec::new();
         let mut chars = 0usize;
         let mut truncated = false;
-        for block in blocks {
+        for mut block in blocks {
+            let had_nul = block.text.contains('\0');
+            if had_nul {
+                block.text.retain(|c| c != '\0');
+            }
+            if had_nul && block.text.trim().is_empty() {
+                continue;
+            }
             let len = block.text.chars().count();
             if chars + len > MAX_EXTRACTED_CHARS {
                 truncated = true;
@@ -396,6 +405,49 @@ mod tests {
         let e = Extracted::from_blocks(blocks, None);
         assert!(e.truncated);
         assert_eq!(e.blocks.len(), MAX_EXTRACTED_CHARS / 10_000);
+    }
+
+    #[test]
+    fn nul_characters_are_dropped_and_emptied_blocks_go() {
+        let e = Extracted::from_blocks(
+            vec![
+                Block {
+                    text: "Mrs. Lin\0 put an umbrella stand.\nLine two\tend don\u{92}t.".into(),
+                    page: Some(1),
+                    ..Default::default()
+                },
+                Block {
+                    text: "\0\0 ".into(),
+                    page: Some(1),
+                    ..Default::default()
+                },
+                Block {
+                    text: "Second.".into(),
+                    page: Some(1),
+                    ..Default::default()
+                },
+            ],
+            None,
+        );
+        assert_eq!(e.status, TextStatus::Ready);
+        assert_eq!(e.blocks.len(), 2, "{:?}", e.blocks);
+        assert_eq!(
+            e.blocks[0].text,
+            "Mrs. Lin put an umbrella stand.\nLine two\tend don\u{92}t."
+        );
+        assert_eq!(e.blocks[1].text, "Second.");
+        assert!(!e.text().contains('\0'));
+        assert_eq!(
+            Extracted::from_blocks(
+                vec![Block {
+                    text: "\0".into(),
+                    ..Default::default()
+                }],
+                None
+            )
+            .status,
+            TextStatus::NoText
+        );
     }
 
     #[test]

@@ -75,9 +75,13 @@ async fn preferences_versioning_and_skip() {
 
     let (s, q) = app.get("/api/preferences/questions", None).await;
     assert_eq!(s, StatusCode::OK);
-    assert_eq!(q["question_set_version"], 1);
+    assert_eq!(q["question_set_version"], 2);
+    let now = manna_api::preferences::current_academic_year();
+    assert_eq!(q["current_academic_year"], now);
     let qs = q["questions"].as_array().unwrap();
     assert_eq!(qs.len(), 6);
+    assert_eq!(qs[0]["prompt"], "您從哪一學年度開始擔任教師？");
+    assert_eq!(qs[0]["options"], json!([]));
     assert_eq!(qs[1]["id"], "P2");
     assert_eq!(qs[1]["prompt"], "你通常從哪裡開始備課？");
     assert_eq!(
@@ -85,7 +89,11 @@ async fn preferences_versioning_and_skip() {
         json!({ "value": "material", "label": "課文或教材" })
     );
     assert_eq!(qs[2]["multi"], true);
-    assert_eq!(qs[2]["options"].as_array().unwrap().len(), 6);
+    assert_eq!(qs[2]["options"].as_array().unwrap().len(), 9);
+    assert_eq!(
+        qs[2]["options"][8],
+        json!({ "value": "other", "label": "其它" })
+    );
     assert_eq!(qs[5]["options"], json!([]));
 
     let (s, v) = app.get("/api/me/preferences", Some(&t)).await;
@@ -95,7 +103,8 @@ async fn preferences_versioning_and_skip() {
     assert_eq!(s, StatusCode::UNAUTHORIZED);
 
     // Skipping the wizard still records a version.
-    let empty = json!({ "experience": null, "start_from": null, "hardest": [],
+    let empty = json!({ "experience": null, "teaching_start_year": null, "teaching_break_years": 0,
+                        "start_from": null, "hardest": [], "hardest_other": "",
                         "ai_experience": null, "detail": null, "class_profile": "" });
     let (s, v1) = app
         .put(
@@ -108,7 +117,7 @@ async fn preferences_versioning_and_skip() {
     assert_eq!(v1["version_no"], 1);
     assert_eq!(v1["skipped"], true);
     assert_eq!(v1["source"], "onboarding");
-    assert_eq!(v1["question_set_version"], 1);
+    assert_eq!(v1["question_set_version"], 2);
     assert_eq!(v1["answers"], empty);
     assert!(v1["created_at"].is_string());
 
@@ -136,6 +145,14 @@ async fn preferences_versioning_and_skip() {
         json!({ "answers": {}, "skipped": false, "source": "admin" }),
         json!({ "answers": {}, "source": "settings" }),
         json!({ "answers": { "class_profile": "字".repeat(2001) }, "skipped": false, "source": "settings" }),
+        // #287: 民國 60 up to this academic year; the break fits inside the years since.
+        json!({ "answers": { "teaching_start_year": 59 }, "skipped": false, "source": "settings" }),
+        json!({ "answers": { "teaching_start_year": now + 1 }, "skipped": false, "source": "settings" }),
+        json!({ "answers": { "teaching_start_year": now - 3, "teaching_break_years": 4 }, "skipped": false, "source": "settings" }),
+        json!({ "answers": { "teaching_start_year": now - 3, "teaching_break_years": -1 }, "skipped": false, "source": "settings" }),
+        json!({ "answers": { "teaching_start_year": "105" }, "skipped": false, "source": "settings" }),
+        // #282: 其它 is at most 100 characters.
+        json!({ "answers": { "hardest": ["other"], "hardest_other": "字".repeat(101) }, "skipped": false, "source": "settings" }),
     ] {
         let (s, v) = app.put("/api/me/preferences", Some(&t), bad.clone()).await;
         assert_eq!(s, StatusCode::BAD_REQUEST, "{bad} → {v}");
@@ -1143,6 +1160,9 @@ async fn plan_suggestions_follow_preferences_and_list_context() {
         snap["preferences"]["hardest"],
         json!(["differentiation", "ai_communication"])
     );
+    // #287: no start year yet, so AI keeps the old P1 bracket.
+    assert_eq!(snap["preferences"]["experience_band"], "3-9");
+    assert_eq!(snap["preferences"]["experience_from"], "legacy");
 
     // Missing differentiation fields fail the check → blocked.
     let (_, r) = app
@@ -1187,6 +1207,86 @@ async fn plan_suggestions_follow_preferences_and_list_context() {
         .as_str()
         .unwrap()
         .contains("可以填 null"));
+    assert_eq!(snap["preferences"]["experience_band"], Value::Null);
+
+    // #282 split 差異化與時間安排: 安排課堂時間 alone still asks for the three fields, and the
+    // start year gives the AI one of the four bands.
+    let now = manna_api::preferences::current_academic_year();
+    set_prefs(
+        &app,
+        &t2,
+        json!({ "hardest": ["timing"], "teaching_start_year": now - 5 }),
+    )
+    .await;
+    let (_, r) = app
+        .post(
+            &format!("/api/lessons/{lid2}/suggestions"),
+            Some(&t2),
+            json!({}),
+        )
+        .await;
+    assert_eq!(r["status"], "shown", "{r}");
+    assert!(
+        r["output"]["suggestions"][0]["duration_min"].is_i64(),
+        "{r}"
+    );
+    let snap = snapshot(&app, &r["interaction_id"]).await;
+    assert!(snap["prompt"]["system"]
+        .as_str()
+        .unwrap()
+        .contains("每一項建議都必須填寫"));
+    assert_eq!(snap["preferences"]["experience_band"], "4-7");
+    assert_eq!(snap["preferences"]["experience_from"], "start_year");
+}
+
+#[tokio::test]
+async fn start_year_replaces_the_old_bracket_which_stays_in_history() {
+    let app = test_app!();
+    let t = app.teacher("T-P1-YEAR", "general").await;
+    let now = manna_api::preferences::current_academic_year();
+    // Saved under question set 1: the bracket is carried while no start year is given.
+    let v1 = set_prefs(&app, &t, json!({ "experience": "0-2" })).await;
+    assert_eq!(v1["answers"]["experience"], "0-2");
+    let v2 = set_prefs(
+        &app,
+        &t,
+        json!({ "experience": "0-2", "teaching_break_years": 3, "detail": "concise" }),
+    )
+    .await;
+    assert_eq!(v2["answers"]["experience"], "0-2");
+    assert_eq!(
+        v2["answers"]["teaching_break_years"], 0,
+        "break years only count with a start year"
+    );
+    let v3 = set_prefs(
+        &app,
+        &t,
+        json!({ "experience": "0-2", "teaching_start_year": now, "hardest": ["timing", "other"],
+                "hardest_other": "  寫教案  " }),
+    )
+    .await;
+    assert_eq!(v3["answers"]["experience"], Value::Null);
+    assert_eq!(v3["answers"]["teaching_start_year"], now);
+    assert_eq!(v3["answers"]["hardest_other"], "寫教案");
+    let v4 = set_prefs(
+        &app,
+        &t,
+        json!({ "teaching_start_year": now, "hardest": ["timing"], "hardest_other": "寫教案" }),
+    )
+    .await;
+    assert_eq!(
+        v4["answers"]["hardest_other"], "",
+        "其它 text goes with the option"
+    );
+    let kept: Vec<Option<String>> = sqlx::query_scalar(
+        "SELECT p.answers ->> 'experience' FROM teacher_preferences p
+           JOIN teachers t ON t.id = p.teacher_id
+          WHERE t.research_id = 'T-P1-YEAR' ORDER BY p.version_no",
+    )
+    .fetch_all(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(kept, [Some("0-2".into()), Some("0-2".into()), None, None]);
 }
 
 #[tokio::test]

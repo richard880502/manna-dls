@@ -88,6 +88,7 @@ h3 { font-size: 1rem; }
   overflow-wrap: anywhere;
 }
 .research-teachers strong { overflow-wrap: anywhere; }
+.research-teachers button > .research-muted { flex-basis: 100%; font-size: .85em; }
 .research-controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .75rem; }
 .research-metrics {
   display: grid;

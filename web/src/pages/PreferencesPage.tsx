@@ -7,7 +7,7 @@ import { ErrorText, Loading, Notice } from "../components/common";
 import { PreferenceField } from "../components/prefs/PreferenceField";
 import { usePreferenceQuestions } from "../components/prefs/usePreferenceQuestions";
 import { useApp } from "../context/AppContext";
-import { PREFERENCE_SOURCE_LABELS, answersFrom } from "../lib/preferences";
+import { PREFERENCE_SOURCE_LABELS, answersFrom, teachingYearsError } from "../lib/preferences";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { MetaList } from "../components/MetaList";
 
@@ -20,7 +20,7 @@ import { MetaList } from "../components/MetaList";
 export function PreferencesPage() {
   useDocumentTitle("我的備課偏好");
   const { preferences, preferencesStatus, setPreferences } = useApp();
-  const { questions: allQuestions, loaded } = usePreferenceQuestions();
+  const { questions: allQuestions, loaded, currentYear } = usePreferenceQuestions();
   const questions = allQuestions.filter((q) => q.id !== "P6");
   const [answers, setAnswers] = useState<PreferenceAnswers>(() => answersFrom(preferences));
   const [dirty, setDirty] = useState(false);
@@ -35,6 +35,11 @@ export function PreferencesPage() {
   }
 
   async function save() {
+    // P1 shows what is wrong next to the boxes; the save row only points there.
+    if (teachingYearsError(answers, currentYear)) {
+      setError("P1 的學年度或年數還要修正，修正後再儲存。");
+      return;
+    }
     setSaving(true);
     setError(null);
     setMessage(null);
@@ -81,7 +86,14 @@ export function PreferencesPage() {
       ) : (
         <div className="form-card prefs-form">
           {questions.map((q) => (
-            <PreferenceField key={q.id} question={q} answers={answers} onChange={change} disabled={saving} />
+            <PreferenceField
+              key={q.id}
+              question={q}
+              answers={answers}
+              onChange={change}
+              disabled={saving}
+              currentYear={currentYear}
+            />
           ))}
           <div className="plan-save-row">
             <button type="button" className="primary-button" onClick={() => void save()} disabled={saving}>

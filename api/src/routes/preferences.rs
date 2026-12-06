@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, AppResult};
 use crate::preferences::{
-    self, check_class_profile, PreferenceAnswers, PreferenceQuestion, Preferences,
+    self, current_academic_year, PreferenceAnswers, PreferenceQuestion, Preferences,
     PREFERENCE_QUESTIONS, QUESTION_SET_VERSION,
 };
 use crate::AppState;
@@ -16,12 +16,16 @@ use crate::AppState;
 pub struct QuestionSet {
     pub question_set_version: i32,
     pub questions: &'static [PreferenceQuestion],
+    /// The 民國學年度 now (it turns on 1 August), so the page can work out years of teaching
+    /// from P1 the same way the server checks it.
+    pub current_academic_year: i32,
 }
 
 pub async fn questions() -> Json<QuestionSet> {
     Json(QuestionSet {
         question_set_version: QUESTION_SET_VERSION,
         questions: &PREFERENCE_QUESTIONS,
+        current_academic_year: current_academic_year(),
     })
 }
 
@@ -63,7 +67,7 @@ pub async fn put_mine(
     ApiJson(req): ApiJson<PutPreferences>,
 ) -> AppResult<Json<Preferences>> {
     let answers = req.answers.normalized();
-    check_class_profile(&answers.class_profile)?;
+    answers.validate(current_academic_year())?;
     let mut tx = state.db.begin().await?;
     let saved = preferences::insert_version(
         &mut tx,
