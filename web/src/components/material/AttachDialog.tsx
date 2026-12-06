@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { MaterialPurpose } from "../../api/types";
 import { UPLOAD_WARNING } from "../../lib/materials";
 import { Dialog } from "../Dialog";
@@ -131,6 +131,20 @@ function PasteForm({
   const ids = useId();
   const [title, setTitle] = useState(initial.title);
   const [text, setText] = useState(initial.text);
+  const fieldRef = useRef<HTMLTextAreaElement>(null);
+  const [canMerge, setCanMerge] = useState(false);
+
+  function mergeLines() {
+    const field = fieldRef.current;
+    if (!field) return;
+    const { selectionStart, selectionEnd, value } = field;
+    const selected = value.slice(selectionStart, selectionEnd);
+    if (!selected.includes("\n")) return;
+    field.setRangeText(selected.replace(/[^\S\n]*\n\s*/g, " "), selectionStart, selectionEnd, "select");
+    setText(field.value);
+    setCanMerge(false);
+    field.focus();
+  }
   return (
     <form
       className="attach-paste"
@@ -148,6 +162,7 @@ function PasteForm({
         貼上教材文字
       </label>
       <textarea
+        ref={fieldRef}
         id={`${ids}-text`}
         className="print-input"
         rows={10}
@@ -155,12 +170,24 @@ function PasteForm({
         maxLength={50000}
         value={text}
         aria-describedby={`${ids}-hint`}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value);
+          setCanMerge(false);
+        }}
+        onSelect={(event) => {
+          const field = event.currentTarget;
+          setCanMerge(field.value.slice(field.selectionStart, field.selectionEnd).includes("\n"));
+        }}
       />
       <p className="field-hint" id={`${ids}-hint`}>
-        段落之間空一行；沒有空行時，從 PDF 複製的斷行文字會接回段落。請不要貼上學生姓名或其他個人資料。
+        段落之間請空一行。從 PDF 複製的文字若被切成幾行，可以選取那些行再合併。需要保留版面時，請上傳原始 PDF。
+        請不要貼上學生姓名或其他個人資料。
       </p>
       <div className="button-row">
+        <button type="button" className="secondary-button" aria-controls={`${ids}-text`}
+          disabled={!canMerge} onClick={mergeLines}>
+          合併選取的行
+        </button>
         <button type="submit" className="primary-button" disabled={text.trim() === ""}>
           附上
         </button>

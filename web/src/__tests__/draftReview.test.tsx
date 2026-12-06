@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import type { DraftDecision, DraftReview, MaterialDetail, MaterialOcr, UploadedMaterial } from "../api/types";
@@ -70,7 +70,17 @@ it("opens from the home page and reviews the teacher's draft through decisions, 
   await user.click(screen.getByRole("button", { name: "貼上文字" }));
   const article = within(screen.getByRole("dialog"));
   await user.type(article.getByRole("textbox", { name: "教材標題 可以不填" }), "Umbrella story");
-  await user.type(article.getByRole("textbox", { name: "貼上教材文字" }), "Two neighbors left umbrellas.");
+  const paste = article.getByRole<HTMLTextAreaElement>("textbox", { name: "貼上教材文字" });
+  const twoLines = "Two neighbors\nleft umbrellas.";
+  await user.click(paste);
+  await user.paste(`${twoLines}\n\nThe shopkeeper thanked them.`);
+  const merge = article.getByRole("button", { name: "合併選取的行" });
+  expect(merge).toBeDisabled();
+  paste.setSelectionRange(0, twoLines.length);
+  fireEvent.keyUp(paste, { key: "Shift" });
+  await user.click(merge);
+  expect(paste).toHaveValue("Two neighbors left umbrellas.\n\nThe shopkeeper thanked them.");
+  expect(paste).toHaveFocus();
   await user.click(article.getByRole("button", { name: "附上" }));
   await user.type(screen.getByRole("textbox", { name: "初稿文字" }), BEFORE);
   await user.click(screen.getByRole("button", { name: "儲存初稿並檢核" }));
@@ -78,7 +88,7 @@ it("opens from the home page and reviews the teacher's draft through decisions, 
   expect(await screen.findByText("AI 不評")).toHaveClass("siop-rating", "is-none");
   expect(screen.getByRole("main")).toHaveClass("is-wide");
   expect(api.lastBody("POST", ROOT)).toEqual({
-    unit_id: null, material: { title: "Umbrella story", text: "Two neighbors left umbrellas." },
+    unit_id: null, material: { title: "Umbrella story", text: "Two neighbors left umbrellas.\n\nThe shopkeeper thanked them." },
     draft: { title: "", text: BEFORE },
   });
   const evidence = screen.getByRole("button", { name: "區塊 A · 第 1 行" });
