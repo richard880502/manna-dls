@@ -179,7 +179,7 @@ fn project_supports(scaffolds: &[&Scaffold], refs: &dyn Fn(&str) -> String) -> V
                 s.content.clone()
             };
             let content = without_heading(&text, heading);
-            let layout = layout_of(&s.kind, heading, &content);
+            let layout = layout_of(&s.kind, heading, content);
             (!content.is_empty()).then(|| SheetSupport {
                 kind_type: s.kind_type,
                 kind: s.kind.clone(),
