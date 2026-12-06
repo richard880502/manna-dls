@@ -1,13 +1,16 @@
 import { dateTime } from "../../lib/time";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { api, errorMessage } from "../../api/client";
-import type { MemoryCandidate, MemoryScopeCode, MemoryState, TeacherMemory } from "../../api/types";
+import type { MemoryScopeCode, TeacherMemory } from "../../api/types";
 import { ErrorText, Loading, Notice } from "../common";
 import { matchesAll } from "../../lib/search";
 import { Dialog } from "../Dialog";
 import { MemorySuggestionCards } from "../memory/MemorySuggestions";
+import type { Habits } from "./useHabits";
 
 const DEFAULT_MAX = 100;
+/** The search box shows once there are this many habits (#285: with one or two it is only noise). */
+export const HABIT_SEARCH_FROM = 6;
 const DEFAULT_SCOPES: { code: MemoryScopeCode; name: string }[] = [
   { code: "content", name: "題目內容" },
   { code: "format", name: "題型與作答方式" },
@@ -19,78 +22,55 @@ const DEFAULT_SCOPES: { code: MemoryScopeCode; name: string }[] = [
 ];
 const CLOSED_GROUP = "固定類型（選項數、說明語言等）";
 
-export function TeacherMemories() {
-  const [data, setData] = useState<MemoryState | null>(null);
-  const [text, setText] = useState("");
-  const [candidate, setCandidate] = useState<MemoryCandidate | null>(null);
+/**
+ * 我的學習單設計習慣 (#283): what the teacher always does when making a worksheet. One word for
+ * the thing (習慣) and three steps: Manna 整理 the words into one sentence, the teacher 確認s it,
+ * and 「儲存我的偏好」 at the bottom of the page remembers it together with P1–P5 (#285).
+ * 停用 an old habit is its own confirmed action and happens at once.
+ */
+export function TeacherMemories({ habits, saving = false }: { habits: Habits; saving?: boolean }) {
+  const { data, draft, candidate, queued } = habits;
+  const [working, setWorking] = useState(false);
+  const [organising, setOrganising] = useState(false);
   const [removing, setRemoving] = useState<TeacherMemory | null>(null);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const field = useRef<HTMLTextAreaElement>(null);
-
-  useEffect(() => {
-    let alive = true;
-    api.memories().then((d) => { if (alive) setData(d); })
-      .catch((e: unknown) => { if (alive) setError(errorMessage(e)); });
-    return () => { alive = false; };
-  }, []);
+  const busy = saving || working;
 
   async function run(action: () => Promise<void>) {
-    setBusy(true); setError(null); setMessage(null);
-    try { await action(); } catch (e) { setError(errorMessage(e)); }
-    finally { setBusy(false); }
+    setWorking(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await action();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setWorking(false);
+    }
   }
 
-  async function preview() {
-    await run(async () => {
-      const next = await api.previewMemory(text);
-      setCandidate(next);
-    });
-  }
-
-  async function confirm() {
-    if (!candidate) return;
-    await run(async () => {
-      const saved = await api.confirmMemory(candidate.id);
-      setCandidate(null); setText("");
-      setData(await api.memories());
-      setMessage(saved.unchanged ? "這項習慣已經記住了，沒有新增版本。" : "已記住這項習慣，舊版本會保留在歷程。");
-    });
-  }
-
-  /** 取消預覽要告訴伺服器（研究紀錄老師沒有採用）；改寫草稿也算取消。 */
-  async function cancel() {
-    if (!candidate) return;
-    await run(async () => {
-      await api.cancelMemory(candidate.id);
-      setCandidate(null);
-      setMessage("已取消，沒有記住這項習慣。");
-    });
-  }
-
-  function discard() {
-    if (!candidate) return;
-    const id = candidate.id;
-    setCandidate(null);
-    api.cancelMemory(id).catch(() => undefined);
+  async function organise() {
+    setOrganising(true);
+    await run(habits.organise);
+    setOrganising(false);
   }
 
   async function remove() {
     if (!removing) return;
     await run(async () => {
       await api.removeMemory(removing.id);
-      setRemoving(null); setCandidate(null);
-      setData(await api.memories());
-      setMessage("已停止使用這項習慣，歷程仍保留。");
+      setRemoving(null);
+      await habits.reload();
+      setMessage("已停用這個習慣。");
     });
   }
 
-  const reload = async () => setData(await api.memories());
   const max = data?.max_active ?? DEFAULT_MAX;
   const active = data?.memories.filter((m) => !m.invalid_at) ?? [];
-  const needle = search.trim();
+  const needle = active.length >= HABIT_SEARCH_FROM ? search.trim() : "";
   const matching = needle ? active.filter((m) => matchesAll([m.statement], needle)) : active;
   // 固定類型 first, then the free-form habits by where they apply.
   const groups: { name: string; items: TeacherMemory[] }[] = [
@@ -98,68 +78,203 @@ export function TeacherMemories() {
     ...(data?.scopes ?? DEFAULT_SCOPES).map((sc) => ({ name: sc.name, items: matching.filter((m) => m.scope === sc.code) })),
   ].filter((g) => g.items.length > 0);
   const history = data?.memories.filter((m) => m.invalid_at) ?? [];
-  const replaced = data?.memories.find((m) => m.id === candidate?.replaces_id);
-  const replacedText = replaced?.statement ?? candidate?.replaces_statement ?? null;
+  const replacedText = (c: { replaces_id: number | null; replaces_statement?: string | null }) =>
+    data?.memories.find((m) => m.id === c.replaces_id)?.statement ?? c.replaces_statement ?? null;
+  const replaced = candidate ? replacedText(candidate) : null;
+
   return (
-    <section className="panel-card teacher-memories" aria-labelledby="memories-heading">
-      <h2 id="memories-heading">我的出題習慣</h2>
-      <p>每次先整理一項，確認後才記住。可以修改或停止使用，每一步歷程都會保留。最多 {max} 項。</p>
-      <p className="field-hint">可以寫固定類型（選項數、配對組數、避免 Which of the following 開頭、說明與題目語言、參考答案、字彙提示、句長、難度及題號），也可以寫其他教學習慣，例如「每份學習單最後附一題反思問題」。請只寫教學形式，不寫學生姓名、健康、家庭或成績。備課時你說的「之後都…」也可能被偵測到，但一定要你按「記住」才會記。</p>
-      {data && <Notice>{data.enabled ? "已開放：之後產生學習單與備課內容時，Manna 會參考有效的出題習慣；本次明確要求優先。" : "目前尚未開放讓習慣影響出題。可以先整理與管理，待主持人開啟後使用。"}</Notice>}
-      {!data && !error && <Loading />}
-      {data && <>
-        {(data.pending?.length ?? 0) > 0 && <div className="memory-pending">
-          <h3>等你回答的建議</h3>
-          <MemorySuggestionCards items={data.pending ?? []} onDone={(id) => setData((d) => d && { ...d, pending: (d.pending ?? []).filter((c) => c.id !== id) })} onRemembered={() => void reload()} />
-        </div>}
-        <p>{active.length} / {max} 項有效習慣</p>
-        {active.length === 0 && <p>尚未記住出題習慣。</p>}
-        {active.length > 0 && <>
-          <label className="field-label" htmlFor="memory-search">搜尋習慣</label>
-          <input id="memory-search" type="search" value={search} placeholder="輸入關鍵字" onChange={(e) => setSearch(e.target.value)} />
-          {needle && <p className="field-hint" role="status">找到 {matching.length} 項。</p>}
-        </>}
-        {groups.map((g) => <section key={g.name} className="memory-group" aria-label={`${g.name}（${g.items.length} 項）`}>
-          <h3>{g.name}<small>（{g.items.length} 項）</small></h3>
-          <ul className="memory-list">
-            {g.items.map((m) => <li key={m.id}>
-              <div><strong>{m.statement}</strong><small>確認於 {dateTime(m.valid_at)}</small></div>
-              <button type="button" className="secondary-button" disabled={busy} onClick={() => {
-                setText(`之後${m.statement}`); discard(); setMessage(null); field.current?.focus();
-              }}>修改<span className="sr-only">：{m.statement}</span></button>
-              <button type="button" className="text-link is-plain" disabled={busy} onClick={() => setRemoving(m)}>停止使用<span className="sr-only">：{m.statement}</span></button>
-            </li>)}
+    <section className="prefs-panel teacher-memories" aria-labelledby="memories-heading">
+      <h2 id="memories-heading">我的學習單設計習慣</h2>
+      <p className="prefs-panel-lead">把你做學習單時常用的做法告訴 Manna，之後產生學習單時會自動照著做。</p>
+      {data && !data.enabled && (
+        <Notice>主持人還沒開啟這項功能：現在可以先新增、整理習慣，開啟後產生學習單時才會照著做。</Notice>
+      )}
+      {!data && !habits.loadError && <Loading />}
+      {data && (
+        <>
+          <h3 className="memory-add-heading">
+            <label htmlFor="memory-draft">新增一個習慣</label>
+          </h3>
+          <textarea
+            id="memory-draft"
+            ref={field}
+            value={draft}
+            maxLength={1000}
+            rows={2}
+            disabled={busy}
+            placeholder="例如「選擇題都用三個選項」「每份學習單最後加一題反思」"
+            onChange={(e) => {
+              habits.setDraft(e.target.value);
+              setMessage(null);
+            }}
+          />
+          <div className="memory-add-row">
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={busy || !draft.trim() || candidate !== null}
+              onClick={() => void organise()}
+            >
+              {organising ? "Manna 整理中…" : "整理後讓我確認"}
+            </button>
+            <p className="field-hint">Manna 會把你的話整理成一句習慣；你確認後，按最下面的「儲存我的偏好」才會記住。</p>
+          </div>
+          {candidate && (
+            <div className="memory-preview" role="region" aria-label="確認這個習慣">
+              <p className="memory-preview-label">Manna 整理成這一句：</p>
+              <p className="memory-preview-statement">{candidate.statement}</p>
+              {replaced && <p className="field-hint">會取代原本的：{replaced}</p>}
+              <div className="memory-preview-actions">
+                <button type="button" className="primary-button" disabled={busy} onClick={habits.accept}>
+                  確認
+                </button>
+                <button
+                  type="button"
+                  className="text-link is-plain"
+                  disabled={busy}
+                  onClick={() => void run(habits.reject)}
+                >
+                  不要這句
+                </button>
+              </div>
+            </div>
+          )}
+          {queued.length > 0 && (
+            <div className="memory-queued" role="region" aria-label="確認好、等你儲存的習慣">
+              <h3>確認好、等你儲存的習慣</h3>
+              <ul className="memory-list">
+                {queued.map(({ candidate: c }) => {
+                  const replacing = replacedText(c);
+                  return (
+                    <li key={c.id}>
+                      <div>
+                        <strong>{c.statement}</strong>
+                        {replacing && <small>會取代原本的：{replacing}</small>}
+                      </div>
+                      <button
+                        type="button"
+                        className="text-link is-plain"
+                        disabled={busy}
+                        onClick={() => habits.unqueue(c.id)}
+                      >
+                        不要這句<span className="sr-only">：{c.statement}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="field-hint">按最下面的「儲存我的偏好」就會記住。請在 15 分鐘內儲存，太久要重新整理一次。</p>
+            </div>
+          )}
+
+          <p className="memory-count">
+            <strong>目前記住 {active.length} 個習慣</strong>（最多 {max} 個，可以隨時修改或停用）
+          </p>
+          <ul className="prefs-small-print">
+            <li>某一次你另外交代的要求，會比習慣優先。</li>
+            <li>備課時你說「之後都要…」，Manna 會問你要不要記成習慣。</li>
+            <li>為了研究，你每次的修改都會留下紀錄。</li>
           </ul>
-        </section>)}
-        <label className="field-label" htmlFor="memory-draft">想記住的長期習慣</label>
-        <textarea id="memory-draft" ref={field} value={text} maxLength={1000} rows={3}
-          disabled={busy} placeholder="例如：之後選擇題都用三個選項；或：每份學習單最後都附一題反思問題。"
-          onChange={(e) => { setText(e.target.value); discard(); setMessage(null); }} />
-        <button type="button" className="secondary-button" disabled={busy || !text.trim()} onClick={() => void preview()}>{busy ? "處理中…" : "整理成習慣（尚未記住）"}</button>
-        {candidate && <div className="memory-preview" role="region" aria-label="確認出題習慣">
-          <h3>確認要記住的內容</h3>
-          <p>{candidate.statement}</p>
-          {replacedText && <p>將取代：{replacedText} 舊的內容會保留在歷程。</p>}
-          <button type="button" className="primary-button" disabled={busy} onClick={() => void confirm()}>確認並記住</button>
-          <button type="button" className="text-link is-plain" disabled={busy} onClick={() => void cancel()}>取消</button>
-        </div>}
-        <details><summary>查看歷程（{history.length} 項）</summary>
-          {history.length === 0 && <p>尚無已停止使用的版本。</p>}
-          <ul className="memory-list">{history.map((m) => <li key={m.id}><div>
-            <strong>{m.statement}</strong>
-            <small>{dateTime(m.valid_at)} 至 {dateTime(m.invalid_at!)}，{m.superseded_by ? "已被新習慣取代" : "已停止使用"}</small>
-            {m.superseded_by && <span>後續版本：{data.memories.find((next) => next.id === m.superseded_by)?.statement}</span>}
-          </div></li>)}</ul>
-        </details>
-        {data.graph_enabled && data.index && <p className="field-hint">{data.index.error ?? (data.index.revision === data.index.indexed_revision ? "記憶索引已同步。" : "記憶索引等待同步，已確認的習慣仍會保存在系統中。")}</p>}
-      </>}
+          <p className="prefs-privacy">請不要寫學生姓名、健康、家庭等個人資料。</p>
+
+          {(data.pending?.length ?? 0) > 0 && (
+            <div className="memory-pending">
+              <h3>Manna 問你要不要記住的習慣</h3>
+              <MemorySuggestionCards
+                items={data.pending ?? []}
+                onDone={(id) => habits.setData((d) => d && { ...d, pending: (d.pending ?? []).filter((c) => c.id !== id) })}
+                onRemembered={() => void habits.reload()}
+              />
+            </div>
+          )}
+          {active.length >= HABIT_SEARCH_FROM && (
+            <div className="memory-search">
+              <label className="field-label" htmlFor="memory-search">
+                搜尋習慣
+              </label>
+              <input
+                id="memory-search"
+                type="search"
+                value={search}
+                placeholder="輸入關鍵字"
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              {needle && (
+                <p className="field-hint" role="status">
+                  找到 {matching.length} 個。
+                </p>
+              )}
+            </div>
+          )}
+          {groups.map((g) => (
+            <section key={g.name} className="memory-group" aria-label={`${g.name}（${g.items.length} 個）`}>
+              <h3>
+                {g.name}
+                <small>（{g.items.length} 個）</small>
+              </h3>
+              <ul className="memory-list">
+                {g.items.map((m) => (
+                  <li key={m.id}>
+                    <div>
+                      <strong>{m.statement}</strong>
+                      <small>記住於 {dateTime(m.valid_at)}</small>
+                    </div>
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      disabled={busy}
+                      onClick={() => {
+                        habits.setDraft(`之後${m.statement}`);
+                        setMessage(null);
+                        field.current?.focus();
+                      }}
+                    >
+                      修改<span className="sr-only">：{m.statement}</span>
+                    </button>
+                    <button type="button" className="text-link is-plain" disabled={busy} onClick={() => setRemoving(m)}>
+                      停用<span className="sr-only">：{m.statement}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+          {history.length > 0 && (
+            <details className="memory-history">
+              <summary>以前的版本（{history.length} 個）</summary>
+              <ul className="memory-list">
+                {history.map((m) => (
+                  <li key={m.id}>
+                    <div>
+                      <strong>{m.statement}</strong>
+                      <small>
+                        {dateTime(m.valid_at)} 至 {dateTime(m.invalid_at!)}，{m.superseded_by ? "已改成新的習慣" : "已停用"}
+                      </small>
+                      {m.superseded_by && (
+                        <span>改成：{data.memories.find((next) => next.id === m.superseded_by)?.statement}</span>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </>
+      )}
       {message && <Notice tone="success">{message}</Notice>}
-      <ErrorText message={error} />
-      {removing && <Dialog title="停止使用這項習慣" busy={busy} onClose={() => setRemoving(null)}>
-        <p>{removing.statement}</p><p>之後不再參考這項習慣；已產生的內容不變，歷程仍會保留。</p>
-        <button type="button" className="primary-button" disabled={busy} onClick={() => void remove()}>確認停止使用</button>
-        <button type="button" className="text-link is-plain" disabled={busy} onClick={() => setRemoving(null)}>取消</button>
-      </Dialog>}
+      <ErrorText message={error ?? habits.loadError} />
+      {removing && (
+        <Dialog title="停用這個習慣" busy={busy} onClose={() => setRemoving(null)}>
+          <p>{removing.statement}</p>
+          <p>停用後，產生學習單時不再照這個習慣做；已經做好的學習單不受影響。</p>
+          <button type="button" className="primary-button" disabled={busy} onClick={() => void remove()}>
+            確認停用
+          </button>
+          <button type="button" className="text-link is-plain" disabled={busy} onClick={() => setRemoving(null)}>
+            取消
+          </button>
+        </Dialog>
+      )}
     </section>
   );
 }

@@ -495,9 +495,71 @@
 }
 
 .prefs-form .pref-question + .pref-question {
-  margin-top: var(--space-lg);
-  padding-top: var(--space-lg);
+  margin-top: var(--space-md);
+  padding-top: var(--space-md);
   border-top: var(--rule-hair) solid var(--color-rule);
+}
+
+/* 我的備課偏好 (#284): two framed blocks, side by side once both fit; one save bar under them. */
+.prefs-columns {
+  display: grid;
+  gap: var(--space-lg);
+  align-items: start;
+}
+
+@media (min-width: 64rem) {
+  .prefs-columns {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.prefs-panel {
+  min-width: 0;
+  padding: var(--space-lg);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-card);
+  background: var(--color-paper);
+}
+
+.prefs-panel > h2 {
+  margin: 0 0 var(--space-md);
+}
+
+.prefs-panel-lead {
+  margin: calc(-1 * var(--space-xs)) 0 var(--space-md);
+  color: var(--color-ink-2);
+  line-height: var(--leading-body);
+}
+
+.prefs-page .pref-prompt,
+.prefs-page .field-label.pref-prompt {
+  margin-bottom: var(--space-sm);
+  font-size: var(--text-md);
+}
+
+.prefs-page .pref-option {
+  min-height: 2.25rem;
+  padding-block: 0;
+}
+
+.prefs-save-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-sticky);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-md);
+  margin-top: var(--space-lg);
+  padding: var(--space-sm) 0;
+  border-top: var(--rule-hair) solid var(--color-rule);
+  background: var(--color-page);
+}
+
+.prefs-save-bar .notice,
+.prefs-save-bar .error-text {
+  flex-basis: 100%;
+  margin-top: 0;
 }
 
 .plan-save-row {
@@ -1017,14 +1079,73 @@
 }
 
 
-/* Confirmed teaching habits and their immutable history. */
-.teacher-memories {
-  margin-top: var(--space-xl);
-}
-
+/* 我的學習單設計習慣 (#283): add one, the ones waiting for 儲存, the list and the old versions. */
 .teacher-memories textarea {
   width: 100%;
+  margin: var(--space-2xs) 0 var(--space-xs);
+}
+
+.memory-add-heading {
+  margin: 0;
+  font-size: var(--text-md);
+}
+
+.memory-add-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2xs) var(--space-md);
+}
+
+.memory-add-row .field-hint {
+  flex: 1 1 14rem;
+  margin: 0;
+}
+
+.memory-preview-label {
+  margin: 0;
+  color: var(--color-ink-2);
+  font-size: var(--text-sm);
+}
+
+.memory-preview-statement {
+  margin: var(--space-2xs) 0 var(--space-xs);
+  font-weight: var(--weight-strong);
+}
+
+.memory-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-md);
+}
+
+.memory-queued {
+  margin: var(--space-md) 0;
+}
+
+.memory-queued h3 {
+  margin: 0;
+  font-size: var(--text-md);
+}
+
+.memory-count {
+  margin: var(--space-lg) 0 var(--space-2xs);
+}
+
+.prefs-small-print {
+  margin: 0;
+  padding-left: 1.25em;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+.prefs-privacy {
   margin: var(--space-xs) 0 var(--space-md);
+  color: var(--color-warn-ink);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
 }
 
 .memory-list {
@@ -1058,7 +1179,7 @@
 }
 
 .teacher-memories details {
-  margin-top: var(--space-lg);
+  margin-top: var(--space-md);
 }
 
 /* 對話中偵測到的習慣建議（要記住這個習慣嗎？） */
