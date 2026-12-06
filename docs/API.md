@@ -4265,9 +4265,9 @@ interface Home {
 | `GET /api/research/worksheets/{id}/events/{kind}/{event_id}` | 該學習單一筆歷程的完整留存內容 |
 | `GET /api/research/worksheets/{id}/export?format=csv\|xlsx\|jsonl` | 匯出一批時間軸摘要（CSV／XLSX）或完整留存內容（JSONL） |
 
-列表接受 `offset` 及 `limit`，回傳 `{ items, next_offset }`，每頁最多 100 筆。匯出每批最多 500 筆，JSONL 另受 8 MiB 限制，檔案中包含匯出者及時間。
+列表接受 `offset` 及 `limit`，回傳 `{ items, next_offset }`，每頁最多 100 筆。匯出每批最多 500 筆，JSONL 另受 8 MiB 限制，檔案中包含匯出者及時間。回應的 `X-Content-SHA256` 是檔案檢查碼，`X-Next-Offset` 表示下一批。研究查閱和匯出分別寫入稽核表。
 
-**教學年資（#287，migration `0088`）**：`research.teachers` 從每位老師最新一版偏好多給 `teaching_start_year`、`teaching_break_years`、`experience_years`（目前學年度 − 起始學年度 − 離開年數，第一年任教＝0；8/1 換學年度，查詢當下計算）與三個分組：`exp_talis`（`0-5`／`6+`，OECD TALIS 新手定義）、`exp_vitae`（`0-3`／`4-7`／`8-15`／`16-23`／`24-30`／`31+`，Day et al. VITAE 專業生涯階段）、`exp_10yr`（`0-10`／`11+`）；還沒填起始學年度時都是 null，另有 `experience_legacy` 給舊版 P1 的分級。學習單匯出的 CSV／XLSX 每列最後多這六欄（學習單擁有者的值，依匯出當下計算），JSONL 第一行的 `export.teacher` 是同樣的欄位。回應的 `X-Content-SHA256` 是檔案檢查碼，`X-Next-Offset` 表示下一批。研究查閱和匯出分別寫入稽核表。
+**教學年資（#287，migration `0089`）**：`research.teachers` 從每位老師最新一版偏好多給 `teaching_start_year`、`teaching_break_years`、`experience_years`（目前學年度 − 起始學年度 − 離開年數，第一年任教＝0；8/1 換學年度，查詢當下計算）與三個分組：`exp_talis`（`0-5`／`6+`，OECD TALIS 新手定義）、`exp_vitae`（`0-3`／`4-7`／`8-15`／`16-23`／`24-30`／`31+`，Day et al. VITAE 專業生涯階段）、`exp_10yr`（`0-10`／`11+`）；還沒填起始學年度時都是 null，另有 `experience_legacy` 給舊版 P1 的分級。學習單匯出的 CSV／XLSX 每列最後多這六欄（學習單擁有者的值，依匯出當下計算），JSONL 第一行的 `export.teacher` 是同樣的欄位。
 
 歷程使用研究代號。舊紀錄只有在對應到同一位老師唯一涵蓋該次呼叫的學習單工作時間時才標為「推估」。新捕捉的提示詞留存實際傳送的文字，較舊的紀錄依當時的欄位顯示。備課對話留存文字和工具交換。伺服器刪除相關來源教材時，清除研究用的原始提示詞與對話回應副本。
 

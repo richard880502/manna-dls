@@ -219,7 +219,7 @@ pub fn ai_band(years: i32) -> &'static str {
 }
 
 // Research groupings (issue #287). The research view `research.teachers` computes the same
-// bands in SQL (migration 0088); the unit tests below pin both to these boundaries.
+// bands in SQL (migration 0089); the unit tests below pin both to these boundaries.
 
 /// OECD TALIS: novice teachers have at most five years.
 pub fn exp_talis(years: i32) -> &'static str {

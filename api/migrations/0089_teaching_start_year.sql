@@ -10,7 +10,7 @@
 --   exp_vitae   0-3 / 4-7 / 8-15 / 16-23 / 24-30 / 31+     (Day et al., VITAE phases)
 --   exp_10yr    0-10 / 11+
 --   experience_legacy  the question-set-1 bracket while the teacher has not given a start year
--- The bands match api/src/preferences.rs (exp_talis, exp_vitae, exp_10yr).
+-- (0088 is taken by the sentence-frame prompts, #272.) The bands match api/src/preferences.rs (exp_talis, exp_vitae, exp_10yr).
 -- CREATE OR REPLACE keeps the view's grants (the research login's SELECT) and its first columns.
 CREATE OR REPLACE VIEW research.teachers AS
 SELECT t.id, t.research_id, t.school_track,
