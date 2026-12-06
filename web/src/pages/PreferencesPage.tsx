@@ -1,6 +1,6 @@
 import { dateTime } from "../lib/time";
 import { TeacherMemories } from "../components/prefs/TeacherMemories";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../api/client";
 import type { PreferenceAnswers } from "../api/types";
 import { ErrorText, Loading, Notice } from "../components/common";
@@ -15,6 +15,7 @@ import { MetaList } from "../components/MetaList";
 
 const UNCONFIRMED_HABIT = "「新增一個習慣」裡的內容還沒確認，所以沒有存：按「整理後讓我確認」，確認後再儲存。";
 const UNCONFIRMED_SENTENCE = "Manna 整理成的那一句還沒按「確認」，所以沒有存：確認後再按「儲存我的偏好」。";
+const FAILED_HABIT = "沒有記住的習慣要先按「重新整理」放回「新增一個習慣」，確認後才能儲存。";
 
 /**
  * 我的備課偏好: P1–P5 on the left and 我的學習單設計習慣 on the right on a wide screen, one
@@ -60,7 +61,13 @@ export function PreferencesPage() {
       return problem;
     }
     if (!savable) {
-      setMessage("沒有新的變更，不用儲存。");
+      if (habits.unconfirmed) {
+        setWarning(habits.candidate ? UNCONFIRMED_SENTENCE : UNCONFIRMED_HABIT);
+      } else if (habits.queued.some((h) => h.error)) {
+        setWarning(FAILED_HABIT);
+      } else {
+        setMessage("沒有新的變更，不用儲存。");
+      }
       return null;
     }
     setSaving(true);
@@ -83,7 +90,9 @@ export function PreferencesPage() {
       if (result.unchanged > 0) done.push(`${result.unchanged} 個習慣本來就記住了`);
       for (const failed of result.failed) {
         problems.push(
-          `「${failed.statement}」沒有記住：${failed.message} 它留在「確認好、等你儲存的習慣」裡，可以按「重新整理」放回「新增一個習慣」再確認一次。`,
+          failed.retry
+            ? `「${failed.statement}」沒有記住：${failed.message} 它還在清單裡，再儲存一次就會再試。`
+            : `「${failed.statement}」沒有記住：${failed.message} 它留在「確認好、等你儲存的習慣」裡，可以按「重新整理」放回「新增一個習慣」再確認一次。`,
         );
       }
     }
@@ -112,6 +121,30 @@ export function PreferencesPage() {
     return running.current;
   }
 
+  // True from the leave dialog's 「儲存後離開」 until the dialog closes; the dialog then leaves by
+  // itself, and proceeding twice would break react-router's blocker.
+  const dialogSaving = useRef(false);
+
+  // A link clicked while the page's own save ran: once nothing is left unsaved, go there.
+  useEffect(() => {
+    if (guard.blocker.state !== "blocked") {
+      dialogSaving.current = false;
+      return;
+    }
+    if (!dirty && !dialogSaving.current) {
+      try {
+        guard.blocker.proceed?.();
+      } catch {
+        // The dialog already reset or proceeded this blocker; react-router has moved on.
+      }
+    }
+  }, [dirty, guard.blocker]);
+
+  const saveFromDialog = () => {
+    dialogSaving.current = true;
+    return save();
+  };
+
   const versionFacts = preferences
     ? [
         `目前第 ${preferences.version_no} 版`,
@@ -124,14 +157,15 @@ export function PreferencesPage() {
     : ["尚未設定"];
 
   // Not savable: the box is still unconfirmed, or queued habits failed and leaving loses them.
-  const lostMessage = habits.unconfirmed
-    ? "「新增一個習慣」裡的內容還沒確認，離開這頁就不會保留。"
-    : "沒有記住的習慣還在「確認好、等你儲存的習慣」裡，離開這頁就不會保留。";
-  const leaveMessage = savable
-    ? `你改的偏好或確認好的習慣還沒儲存，離開這頁就不會保留。${
-        habits.unconfirmed ? "「新增一個習慣」裡還沒確認的內容不會儲存。" : ""
-      }`
-    : lostMessage;
+  const lostParts = [
+    habits.unconfirmed ? "「新增一個習慣」裡的內容還沒確認" : null,
+    habits.queued.some((h) => h.error) ? "沒有記住的習慣還在「確認好、等你儲存的習慣」裡" : null,
+  ].filter((part): part is string => part !== null);
+  const savableMessage = `你改的偏好或確認好的習慣還沒儲存，離開這頁就不會保留。${
+    habits.unconfirmed ? "「新增一個習慣」裡還沒確認的內容不會儲存。" : ""
+  }${habits.queued.some((h) => h.error) ? "沒有記住的習慣也不會儲存。" : ""}`;
+  // Not dirty: the moment before the effect proceeds, so the savable text is the right one.
+  const leaveMessage = savable || !dirty ? savableMessage : `${lostParts.join("；")}，離開這頁就不會保留。`;
 
   return (
     <section aria-labelledby="prefs-heading" className="prefs-page">
@@ -179,7 +213,7 @@ export function PreferencesPage() {
         {warning && <Notice tone="warn">{warning}</Notice>}
         <ErrorText message={error} />
       </div>
-      <LeaveConfirm guard={guard} message={leaveMessage} onSave={savable ? save : undefined} />
+      <LeaveConfirm guard={guard} message={leaveMessage} onSave={savable ? saveFromDialog : undefined} />
     </section>
   );
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api, errorMessage } from "../../api/client";
+import { ApiError, api, errorMessage } from "../../api/client";
 import type { MemoryCandidate, MemoryState } from "../../api/types";
 
 /** Why a queued habit that would replace a 停用ed one is not remembered any more. */
@@ -24,7 +24,11 @@ export interface QueuedHabitsResult {
   saved: number;
   /** Confirmed a habit that was already remembered word for word. */
   unchanged: number;
-  failed: { statement: string; message: string }[];
+  /**
+   * What the server refused. `retry` is true when the reason a retry can fix (a network error, a
+   * 5xx, 429): the habit stays in the queue without an error and is sent again at the next save.
+   */
+  failed: { statement: string; message: string; retry: boolean }[];
 }
 
 export interface Habits {
@@ -114,9 +118,8 @@ export function useHabits(): Habits {
     // replaces can never be confirmed, so it is dropped instead of failing at save.
     const superseded = queuedRef.current.filter(
       (q) =>
-        !q.error &&
-        ((c.kind && c.kind !== "custom" && q.candidate.kind === c.kind) ||
-          (c.replaces_id !== null && q.candidate.replaces_id === c.replaces_id)),
+        (c.kind && c.kind !== "custom" && q.candidate.kind === c.kind) ||
+        (c.replaces_id !== null && q.candidate.replaces_id === c.replaces_id),
     );
     const dropped = new Set(superseded.map((h) => h.candidate.id));
     setQueued((q) => [...q.filter((h) => !dropped.has(h.candidate.id)), { candidate: c, text: draft }]);
@@ -168,11 +171,13 @@ export function useHabits(): Habits {
 
   async function saveQueued(): Promise<QueuedHabitsResult> {
     const result: QueuedHabitsResult = { saved: 0, unchanged: 0, failed: [] };
-    // A habit that failed once is not sent again: the teacher puts its words back in the box.
+    // A habit that failed for a reason a retry cannot fix is not sent again: the teacher puts its
+    // words back in the box.
     const pending = queuedRef.current.filter((h) => !h.error);
     if (pending.length === 0) return result;
     const failedMessages = new Map<number, string>();
-    // One at a time, in the order confirmed: a later habit may replace an earlier one.
+    const retryable = new Set<number>();
+    // One at a time, in the order confirmed.
     for (const habit of pending) {
       try {
         const saved = await api.confirmMemory(habit.candidate.id);
@@ -180,16 +185,26 @@ export function useHabits(): Habits {
         else result.saved += 1;
       } catch (e) {
         const message = errorMessage(e);
-        result.failed.push({ statement: habit.candidate.statement, message });
+        // Only a 4xx answer (the preview expired, what it replaces changed, the limit is reached)
+        // needs a new 整理; anything else is worth sending again at the next save. A lost connection
+        // comes as status 0.
+        const canRetry = !(e instanceof ApiError) || e.status === 0 || e.status >= 500 || e.status === 429;
+        if (canRetry) retryable.add(habit.candidate.id);
+        result.failed.push({ statement: habit.candidate.statement, message, retry: canRetry });
         failedMessages.set(habit.candidate.id, message);
       }
     }
     const done = new Set(pending.filter((h) => !failedMessages.has(h.candidate.id)).map((h) => h.candidate.id));
-    // A habit that was not remembered stays in the queue, with why it failed.
+    // A habit that was not remembered stays in the queue, with why it failed; one that failed for a
+    // reason a retry can fix stays without an error, so the next save sends it again.
     setQueued((q) =>
       q
         .filter((h) => !done.has(h.candidate.id))
-        .map((h) => (failedMessages.has(h.candidate.id) ? { ...h, error: failedMessages.get(h.candidate.id) } : h)),
+        .map((h) =>
+          failedMessages.has(h.candidate.id) && !retryable.has(h.candidate.id)
+            ? { ...h, error: failedMessages.get(h.candidate.id) }
+            : h,
+        ),
     );
     try {
       await reload();
