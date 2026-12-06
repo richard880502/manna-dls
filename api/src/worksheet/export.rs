@@ -21,7 +21,7 @@ mod organizer;
 
 use super::assemble::{
     printed_answer, printed_option, Sheet, SheetBlock, SheetImage, SheetItem, SheetItemSupport,
-    SheetTable, SheetWord,
+    SheetSupport, SheetTable, SheetWord, SupportLayout,
 };
 use super::organizer::SheetOrganizer;
 use super::tiered::{student_version_name, SupportKind};
@@ -442,10 +442,11 @@ fn table(cols: &[u32], rows: &[Vec<String>], height: Option<u32>, header: bool) 
         cols.iter().sum::<u32>()
     );
     for (ri, row) in rows.iter().enumerate() {
-        out.push_str("<w:tr>");
-        if let Some(h) = height {
-            out.push_str(&format!("<w:trPr><w:trHeight w:val=\"{h}\"/></w:trPr>"));
-        }
+        // A row never breaks across two pages (issue #289).
+        let h = height
+            .map(|h| format!("<w:trHeight w:val=\"{h}\"/>"))
+            .unwrap_or_default();
+        out.push_str(&format!("<w:tr><w:trPr><w:cantSplit/>{h}</w:trPr>"));
         for (ci, cell) in row.iter().enumerate() {
             let w = cols.get(ci).copied().unwrap_or(2000);
             let style = if header && ri == 0 {
@@ -488,6 +489,124 @@ fn docx_answer_lines(out: &mut String, n: u8, indent: u32) {
     }
 }
 
+/// A support box of a block in DOCX, kept on one page (issue #289): a chart as a two-column
+/// table (bold label | room to write or the given text), a checklist with a ☐ before each line,
+/// anything else as 「Heading: first line」 and one paragraph per line.
+fn docx_support(body: &mut String, s: &SheetSupport) {
+    match &s.layout {
+        Some(SupportLayout::Fields { caption, rows }) => {
+            body.push_str(&para(
+                &[run(&s.heading, RunStyle::BOLD)],
+                &ParaStyle::default().before(80).after(40).keep_next(),
+            ));
+            for c in caption {
+                body.push_str(&para(
+                    &[run(c, RunStyle::default())],
+                    &ParaStyle::default().indent(200).after(40).keep_next(),
+                ));
+            }
+            let width = DOCX_WIDTH - 200;
+            let label_w = width * 36 / 100;
+            body.push_str(&fields_table(
+                &[label_w, width - label_w],
+                &rows
+                    .iter()
+                    .map(|r| (r.label.as_str(), r.given.as_str()))
+                    .collect::<Vec<_>>(),
+            ));
+        }
+        Some(SupportLayout::Checklist { items }) => {
+            body.push_str(&para(
+                &[run(&s.heading, RunStyle::BOLD)],
+                &ParaStyle::default().before(80).after(40).keep_next(),
+            ));
+            for (k, item) in items.iter().enumerate() {
+                let style = ParaStyle::default().indent(200).after(40);
+                body.push_str(&para(
+                    &[run(&format!("☐  {item}"), RunStyle::default())],
+                    &if k + 1 < items.len() {
+                        style.keep_next()
+                    } else {
+                        style
+                    },
+                ));
+            }
+        }
+        None => {
+            let (first, rest) = box_lines(&s.content);
+            let heading = ParaStyle::default().before(80).after(40);
+            body.push_str(&para(
+                &[
+                    run(&format!("{}: ", s.heading), RunStyle::BOLD),
+                    run(first, RunStyle::default()),
+                ],
+                &if rest.is_empty() {
+                    heading
+                } else {
+                    heading.keep_next()
+                },
+            ));
+            for (k, line) in rest.iter().enumerate() {
+                let style = ParaStyle::default().indent(200).after(40);
+                body.push_str(&para(
+                    &[run(line, RunStyle::default())],
+                    &if k + 1 < rest.len() {
+                        style.keep_next()
+                    } else {
+                        style
+                    },
+                ));
+            }
+        }
+    }
+}
+
+/// A chart of a support box: a bold label beside a cell to write in (at least 1 cm high) or the
+/// given text, rows that never break across pages, indented like the box's other lines.
+fn fields_table(cols: &[u32; 2], rows: &[(&str, &str)]) -> String {
+    let border = |side: &str| {
+        format!("<w:{side} w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"{RULE_INK}\"/>")
+    };
+    let borders: String = ["top", "left", "bottom", "right", "insideH", "insideV"]
+        .iter()
+        .map(|s| border(s))
+        .collect();
+    let mut out = format!(
+        "<w:tbl><w:tblPr><w:tblW w:w=\"{}\" w:type=\"dxa\"/><w:tblInd w:w=\"200\" w:type=\"dxa\"/>\
+         <w:tblBorders>{borders}</w:tblBorders>\
+         <w:tblCellMar><w:left w:w=\"100\" w:type=\"dxa\"/><w:right w:w=\"100\" w:type=\"dxa\"/></w:tblCellMar>\
+         </w:tblPr><w:tblGrid><w:gridCol w:w=\"{}\"/><w:gridCol w:w=\"{}\"/></w:tblGrid>",
+        cols[0] + cols[1],
+        cols[0],
+        cols[1]
+    );
+    for (k, (label, given)) in rows.iter().enumerate() {
+        let height = if given.is_empty() {
+            "<w:trHeight w:val=\"567\"/>"
+        } else {
+            ""
+        };
+        // Every row but the last keeps with the next, so the chart stays on one page.
+        let keep = if k + 1 < rows.len() {
+            ParaStyle::default().keep_next()
+        } else {
+            ParaStyle::default()
+        };
+        out.push_str(&format!(
+            "<w:tr><w:trPr><w:cantSplit/>{height}</w:trPr>\
+             <w:tc><w:tcPr><w:tcW w:w=\"{}\" w:type=\"dxa\"/></w:tcPr>{}</w:tc>\
+             <w:tc><w:tcPr><w:tcW w:w=\"{}\" w:type=\"dxa\"/></w:tcPr>{}</w:tc></w:tr>",
+            cols[0],
+            para(&[run(label, RunStyle::BOLD)], &keep),
+            cols[1],
+            para(&[run(given, RunStyle::default())], &keep),
+        ));
+    }
+    out.push_str("</w:tbl>");
+    out.push_str(&para(&[], &ParaStyle::default()));
+    out
+}
+
 fn docx_item(out: &mut String, it: &SheetItem, teacher: bool) {
     let mut runs = vec![
         run(&format!("{}.\t", it.no), RunStyle::BOLD),
@@ -499,18 +618,21 @@ fn docx_item(out: &mut String, it: &SheetItem, teacher: bool) {
             RunStyle::default().color(TEACHER_INK).size(20),
         ));
     }
+    // The stem, choices, support, hint and frame stay on the page of what follows them (issue
+    // #289: a stem was cut by the page break).
     out.push_str(&para(
         &runs,
         &ParaStyle::default()
             .indent(400)
             .hanging(400)
             .before(120)
-            .after(40),
+            .after(40)
+            .keep_next(),
     ));
     for (i, o) in it.options.iter().enumerate() {
         out.push_str(&para(
             &[run(&printed_option(o, i), RunStyle::default())],
-            &ParaStyle::default().indent(700),
+            &ParaStyle::default().indent(700).keep_next(),
         ));
     }
     for (label, text) in it.support.iter().flat_map(support_lines) {
@@ -518,10 +640,11 @@ fn docx_item(out: &mut String, it: &SheetItem, teacher: bool) {
             &[run(&label, RunStyle::BOLD), run(&text, RunStyle::default())],
             &ParaStyle::default()
                 .indent(if label.is_empty() { 700 } else { 400 })
-                .before(40),
+                .before(40)
+                .keep_next(),
         ));
     }
-    let labelled = ParaStyle::default().indent(400).before(40);
+    let labelled = ParaStyle::default().indent(400).before(40).keep_next();
     if let Some(h) = &it.hint {
         out.push_str(&para(
             &[
@@ -921,20 +1044,7 @@ fn sheet_body(sheet: &Sheet, banner: Option<&str>, media: &mut Media<'_>) -> Str
             }
         }
         for s in &b.supports {
-            let (first, rest) = box_lines(&s.content);
-            body.push_str(&para(
-                &[
-                    run(&format!("{}: ", s.heading), RunStyle::BOLD),
-                    run(first, RunStyle::default()),
-                ],
-                &ParaStyle::default().before(80).after(40),
-            ));
-            for line in rest {
-                body.push_str(&para(
-                    &[run(line, RunStyle::default())],
-                    &ParaStyle::default().indent(200).after(40),
-                ));
-            }
+            docx_support(&mut body, s);
         }
         if let Some(n) = block_answer_lines(b) {
             docx_answer_lines(&mut body, n, 0);
@@ -1388,6 +1498,9 @@ const PAGE_W: f32 = 595.28;
 const PAGE_H: f32 = 841.89;
 const MARGIN: f32 = 56.7;
 const CONTENT_W: f32 = PAGE_W - 2.0 * MARGIN;
+/// The height a page holds between its margins (what [`Layout::ensure`] leaves room for): a
+/// thing to keep together that is taller than this starts on a new page and runs over.
+const PAGE_ROOM: f32 = PAGE_H - 2.0 * MARGIN - 14.0;
 
 #[derive(Clone, Copy)]
 struct Style {
@@ -1995,14 +2108,214 @@ impl<'a> Layout<'a> {
     }
 }
 
+/// The height of `text` wrapped to `width` in `size`.
+fn text_height(l: &Layout<'_>, text: &str, weight: Weight, size: f32, width: f32) -> f32 {
+    l.wrap(text, weight, size, width).len() as f32 * Layout::line_height(size)
+}
+
+/// How tall a question prints up to the start of its answer space (the part [`pdf_item`] keeps
+/// on one page): the stem, choices, support lines, hint and frame, and the first line, row or
+/// box to answer in.
+fn item_height(l: &Layout<'_>, it: &SheetItem, body: Style, indent: f32) -> f32 {
+    let width = CONTENT_W - indent;
+    let mut h = text_height(l, &it.prompt, Weight::Regular, body.size, width);
+    for (i, o) in it.options.iter().enumerate() {
+        h += text_height(
+            l,
+            &printed_option(o, i),
+            Weight::Regular,
+            body.size,
+            width - 14.0,
+        ) + 1.0;
+    }
+    let small = |text: String| text_height(l, &text, Weight::Regular, 10.5, width) + 3.0;
+    for (label, text) in it.support.iter().flat_map(support_lines) {
+        h += small(format!("{label}{text}"));
+    }
+    if let Some(hint) = &it.hint {
+        h += small(format!("{}{hint}", label::HINT));
+    }
+    if let Some(f) = &it.frame {
+        h += small(format!("{}{f}", label::FRAME));
+    }
+    h + match answer_space(it) {
+        AnswerSpace::Lines(0) => 0.0,
+        AnswerSpace::Lines(_) => 22.0,
+        AnswerSpace::Table(_) => 60.0,
+        AnswerSpace::Organizer(_) => 90.0,
+        AnswerSpace::Box => 104.0,
+    }
+}
+
+/// A support box of a block as the PDF prints it, kept on one page when it fits (issue #289:
+/// an organizer's heading stayed at the bottom of a page and its fields went to the next):
+/// - a chart: its heading, its caption, then a two-column grid, each label beside a cell to
+///   write in (or the given text);
+/// - a checklist: its heading, then a box to tick before each line;
+/// - anything else: 「Heading: first line」, then one line per line.
+fn pdf_support(l: &mut Layout<'_>, s: &SheetSupport, body: Style) {
+    let lh = Layout::line_height(body.size);
+    let heading = Style {
+        weight: Weight::Bold,
+        before: 4.0,
+        after: 2.0,
+        ..body
+    };
+    match &s.layout {
+        Some(SupportLayout::Fields { caption, rows }) => {
+            const PAD: f32 = 3.0;
+            const SIZE: f32 = 10.5;
+            let x = MARGIN + 8.0;
+            let w = CONTENT_W - 8.0;
+            let label_w = w * 0.36;
+            let row_lh = Layout::line_height(SIZE);
+            let cells: Vec<(Vec<String>, Vec<String>, f32)> = rows
+                .iter()
+                .map(|r| {
+                    let label = l.wrap(&r.label, Weight::Bold, SIZE, label_w - 2.0 * PAD);
+                    let given = l.wrap(&r.given, Weight::Regular, SIZE, w - label_w - 2.0 * PAD);
+                    let lines = label.len().max(given.len()).max(1) as f32;
+                    // An empty cell is room to write: at least two lines high.
+                    let min = if r.given.is_empty() {
+                        2.0 * row_lh
+                    } else {
+                        row_lh
+                    };
+                    let h = (lines * row_lh).max(min) + 2.0 * PAD;
+                    (label, given, h)
+                })
+                .collect();
+            let caption_h: f32 = caption
+                .iter()
+                .map(|c| text_height(l, c, Weight::Regular, body.size, w) + 2.0)
+                .sum();
+            let grid_h: f32 = cells.iter().map(|c| c.2).sum();
+            l.ensure(
+                (heading.before + lh + heading.after + caption_h + grid_h + 8.0).min(PAGE_ROOM),
+            );
+            l.paragraph(&s.heading, heading);
+            for c in caption {
+                l.paragraph(
+                    c,
+                    Style {
+                        indent: 8.0,
+                        after: 2.0,
+                        ..body
+                    },
+                );
+            }
+            l.y += 2.0;
+            for (label, given, h) in cells {
+                l.ensure(h);
+                let top = l.y;
+                l.ops().push(Op::Rect { x, y: top, w, h });
+                l.ops().push(Op::Line {
+                    x1: x + label_w,
+                    y1: top,
+                    x2: x + label_w,
+                    y2: top + h,
+                    width: 0.6,
+                    color: RULE,
+                });
+                let cell = Style { size: SIZE, ..body };
+                for (k, line) in label.iter().enumerate() {
+                    l.y = top + PAD + k as f32 * row_lh;
+                    l.draw_line(
+                        line,
+                        x + PAD,
+                        Style {
+                            weight: Weight::Bold,
+                            ..cell
+                        },
+                    );
+                }
+                for (k, line) in given.iter().enumerate() {
+                    l.y = top + PAD + k as f32 * row_lh;
+                    l.draw_line(line, x + label_w + PAD, cell);
+                }
+                l.y = top + h;
+            }
+            l.y += 6.0;
+        }
+        Some(SupportLayout::Checklist { items }) => {
+            const TICK: f32 = 8.0;
+            let indent = 8.0 + TICK + 6.0;
+            let heights: Vec<f32> = items
+                .iter()
+                .map(|i| text_height(l, i, Weight::Regular, body.size, CONTENT_W - indent) + 2.0)
+                .collect();
+            let total: f32 = heights.iter().sum();
+            l.ensure((heading.before + lh + heading.after + total).min(PAGE_ROOM));
+            l.paragraph(&s.heading, heading);
+            for (item, h) in items.iter().zip(heights) {
+                l.ensure(h);
+                let top = l.y;
+                l.ops().push(Op::Rect {
+                    x: MARGIN + 8.0,
+                    y: top + (lh - TICK) / 2.0,
+                    w: TICK,
+                    h: TICK,
+                });
+                l.paragraph(
+                    item,
+                    Style {
+                        indent,
+                        after: 2.0,
+                        ..body
+                    },
+                );
+            }
+            l.y += 2.0;
+        }
+        None => {
+            let (first, rest) = box_lines(&s.content);
+            let label = format!("{}: ", s.heading);
+            let total = heading.before
+                + text_height(
+                    l,
+                    &format!("{label}{first}"),
+                    Weight::Regular,
+                    body.size,
+                    CONTENT_W,
+                )
+                + heading.after
+                + rest
+                    .iter()
+                    .map(|r| text_height(l, r, Weight::Regular, body.size, CONTENT_W - 8.0) + 2.0)
+                    .sum::<f32>();
+            l.ensure(total.min(PAGE_ROOM));
+            l.labelled(
+                &label,
+                first,
+                Style {
+                    before: 4.0,
+                    after: 2.0,
+                    ..body
+                },
+                Weight::Bold,
+            );
+            for line in rest {
+                l.paragraph(
+                    line,
+                    Style {
+                        indent: 8.0,
+                        after: 2.0,
+                        ..body
+                    },
+                );
+            }
+        }
+    }
+}
+
 fn pdf_item(l: &mut Layout<'_>, it: &SheetItem, teacher: bool) {
     let body = Style::body();
     let indent = 20.0;
-    // Keep the number with the first line of the question (and an organizer's question with
-    // the start of its organizer).
+    // Keep the question together on one page when it fits: its number, stem, choices, support,
+    // hint, frame and the start of its answer space (issue #289: stems were cut by the page
+    // break). One taller than a page starts on a new page.
     l.y += 6.0;
-    let room = if it.organizer.is_some() { 90.0 } else { 0.0 };
-    l.ensure(Layout::line_height(body.size) * 2.0 + room);
+    l.ensure(item_height(l, it, body, indent).min(PAGE_ROOM));
     let no = format!("{}.", it.no);
     l.draw_line(
         &no,
@@ -2268,27 +2581,7 @@ fn layout_sheet(l: &mut Layout<'_>, sheet: &Sheet) {
             }
         }
         for s in &b.supports {
-            let (first, rest) = box_lines(&s.content);
-            l.labelled(
-                &format!("{}: ", s.heading),
-                first,
-                Style {
-                    before: 4.0,
-                    after: 2.0,
-                    ..body
-                },
-                Weight::Bold,
-            );
-            for line in rest {
-                l.paragraph(
-                    line,
-                    Style {
-                        indent: 8.0,
-                        after: 2.0,
-                        ..body
-                    },
-                );
-            }
+            pdf_support(l, s, body);
         }
         if let Some(n) = block_answer_lines(b) {
             l.answer_lines(n, 0.0);
@@ -2517,7 +2810,7 @@ mod tests {
                 steps: vec!["Read on your own.".into(), "Check with a partner.".into()],
                 steps_lead: crate::worksheet::assemble::STEPS_LEAD.into(),
                 vocabulary: vec![SheetWord { word: "stand".into(), level: Some(1), pos: "n.".into(), definition: "a small table".into(), task_word: false }],
-                supports: vec![SheetSupport { words: Vec::new(), kind_type: ScaffoldType::Verbal, kind: "句型框架".into(), heading: "Sentence frames".into(), content: "She started it because ___.".into() }],
+                supports: vec![SheetSupport { words: Vec::new(), kind_type: ScaffoldType::Verbal, kind: "句型框架".into(), heading: "Sentence frames".into(), content: "She started it because ___.".into(), layout: None }],
                 items: (1..=30)
                     .map(|no| SheetItem {
                         id: format!("b1-i{no}"),
@@ -2648,6 +2941,7 @@ mod tests {
             kind: "清楚的分步指示及完成順序".into(),
             heading: "Directions".into(),
             content: "Underline the topic sentence.\nCircle two details.".into(),
+            layout: None,
         }];
         let xml = document(docx(&s).unwrap());
         assert!(xml.contains(">Directions: <"));
@@ -2656,6 +2950,47 @@ mod tests {
         assert!(xml.contains(">Circle two details.<"));
         assert!(!xml.contains("Underline the topic sentence. Circle"));
         assert!(pdf(&s).unwrap().starts_with(b"%PDF-"));
+    }
+
+    #[test]
+    fn a_chart_prints_as_a_table_to_write_in_and_a_checklist_with_boxes() {
+        // Issue #289: an organizer printed as 「Organizer: Message: Okay.」 lines with nowhere to
+        // write, and a checklist without boxes.
+        let support = |kind: &str, heading: &str, content: &str| {
+            let content = content.to_string();
+            SheetSupport {
+                words: Vec::new(),
+                kind_type: ScaffoldType::Instructional,
+                kind: kind.into(),
+                heading: heading.into(),
+                layout: crate::worksheet::assemble::layout_of(kind, heading, &content),
+                content,
+            }
+        };
+        let mut s = sheet(Audience::Student);
+        s.blocks[0].supports = vec![
+            support(
+                "圖像組織",
+                "Organizer",
+                "Message: Okay.\nBody signal: ___\nTone: ___",
+            ),
+            support(
+                "Support",
+                "Report Checklist",
+                "I named the source.\nI gave one reason.",
+            ),
+        ];
+        let xml = document(docx(&s).unwrap());
+        assert!(xml.contains(">Organizer<"), "the heading on its own line");
+        assert!(xml.contains(">Body signal<") && xml.contains(">Okay.<"));
+        assert!(
+            !xml.contains("Body signal: ___"),
+            "a cell to write in, not a blank line"
+        );
+        assert!(xml.contains("<w:cantSplit/>"));
+        assert!(xml.contains(">☐  I named the source.<"));
+        let pdf = pdf(&s).unwrap();
+        assert!(pdf.starts_with(b"%PDF-"));
     }
 
     #[test]

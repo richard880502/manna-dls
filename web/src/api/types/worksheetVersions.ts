@@ -27,6 +27,26 @@ export interface WsSheetWord {
   task_word?: boolean;
 }
 
+/** 方框裡可以寫的一列（issue #289）：標籤，與已經給的文字（空字串＝留給學生寫的格子）。 */
+export interface WsSupportField {
+  label: string;
+  given: string;
+}
+
+/** 方框的版面（api `assemble::SupportLayout`）：組織圖印成「標籤｜書寫格」的表格，檢核表每行前面一個勾選框；沒有就是一般的文字行。 */
+export type WsSupportLayout =
+  | { kind: "fields"; caption?: string[]; rows: WsSupportField[] }
+  | { kind: "checklist"; items: string[] };
+
+/** 區塊的一個鷹架方框，照印出來的樣子。 */
+export interface WsSheetSupport {
+  type: WsScaffoldType;
+  kind: string;
+  heading?: string;
+  content: string;
+  layout?: WsSupportLayout;
+}
+
 export interface WsSheetBlock {
   id: string;
   kind: WsBlockKind;
@@ -38,7 +58,7 @@ export interface WsSheetBlock {
   /** 印在編號步驟上面的一行（Follow the steps below.）；沒有步驟時是空字串 */
   steps_lead: string;
   vocabulary: WsSheetWord[];
-  supports: Array<{ type: WsScaffoldType; kind: string; heading?: string; content: string }>;
+  supports: WsSheetSupport[];
   items: Array<{
     /** 題目在學習單裡的 id（註記錨在題目上） */
     id: string;

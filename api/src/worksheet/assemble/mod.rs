@@ -10,6 +10,7 @@ mod labels;
 mod project;
 mod rules;
 mod sheet;
+mod support_layout;
 mod terms;
 #[cfg(test)]
 mod tests;
@@ -20,6 +21,7 @@ pub use labels::*;
 pub use project::*;
 pub use rules::*;
 pub use sheet::*;
+pub use support_layout::*;
 pub use terms::*;
 pub use text_units::*;
 

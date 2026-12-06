@@ -36,6 +36,10 @@ pub struct SheetSupport {
     /// "Directions", "Sentence Frame for Sharing"), otherwise the kind's ([`support_heading`]).
     pub heading: String,
     pub content: String,
+    /// A chart to write in or a checklist to tick, when the box is one
+    /// ([`super::layout_of`], issue #289); absent: plain lines.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layout: Option<super::SupportLayout>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
