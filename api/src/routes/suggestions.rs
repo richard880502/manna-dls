@@ -26,7 +26,7 @@ use crate::AppState;
 /// How much of 我的範例 is sent to the model (style reference only).
 pub const MY_EXAMPLE_PROMPT_CHARS: usize = 3000;
 
-pub const DIFFERENTIATION_REQUIRED: &str = "這位老師表示「差異化與時間安排」是備課時最花時間或最困難的部分，所以每一項建議都必須填寫：duration_min（這個活動預估需要幾分鐘，1 到 120 的整數；老師會看到「AI 估計，請依班級調整」）、support_note（給程度較弱學生的支援，一到兩句）、extension_note（給程度較好學生的延伸，一到兩句）。";
+pub const DIFFERENTIATION_REQUIRED: &str = "這位老師表示「設計差異化活動」或「安排課堂時間」是備課時最花時間或最困難的部分，所以每一項建議都必須填寫：duration_min（這個活動預估需要幾分鐘，1 到 120 的整數；老師會看到「AI 估計，請依班級調整」）、support_note（給程度較弱學生的支援，一到兩句）、extension_note（給程度較好學生的延伸，一到兩句）。";
 pub const DIFFERENTIATION_OPTIONAL: &str = "duration_min、support_note、extension_note 可以填 null；若要提供，duration_min 必須是 1 到 120 的整數分鐘。";
 
 #[derive(Debug, Default, Deserialize)]
@@ -212,7 +212,10 @@ pub async fn suggest(
     let codes: Vec<String> = retrieved.iter().map(|s| s.item.item_code.clone()).collect();
 
     let prefs = preferences::latest_answers(&state.db, teacher.id()).await?;
-    let differentiation = prefs.has_hardest(Hardest::Differentiation);
+    // P3 set 1 offered 「差異化與時間安排」 as one option; set 2 split it, and either half
+    // still asks for the time, support and extension fields together.
+    let differentiation =
+        prefs.has_hardest(Hardest::Differentiation) || prefs.has_hardest(Hardest::Timing);
     let class_profile = profile.text.clone();
     let my_example = lesson.my_example.trim().to_string();
     let my_example_prompt = if my_example.is_empty() {

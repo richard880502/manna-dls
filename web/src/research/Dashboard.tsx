@@ -148,6 +148,7 @@ function Teachers({ token, chosen, select, reauthenticate }: {
               <li key={teacher.id}>
                 <button type="button" aria-pressed={chosen?.id === teacher.id} onClick={() => select(teacher)}>
                   <strong>{teacher.research_id}</strong><span>{number.format(teacher.worksheet_count)} 份</span>
+                  <span className="research-muted">{experienceLabel(teacher)}</span>
                 </button>
               </li>
             ))}
@@ -159,6 +160,16 @@ function Teachers({ token, chosen, select, reauthenticate }: {
       ) : <LoadState error={result.error} retry={result.retry} />}
     </aside>
   );
+}
+
+/** #287: years of teaching as the export has it (start year, groupings), or what P1 still holds. */
+function experienceLabel(teacher: Teacher): string {
+  if (typeof teacher.experience_years === "number") {
+    const gap = teacher.teaching_break_years ? `，離開 ${teacher.teaching_break_years} 年` : "";
+    return `${teacher.teaching_start_year} 學年度起${gap} · 年資 ${teacher.experience_years} 年`
+      + ` · TALIS ${teacher.exp_talis} · VITAE ${teacher.exp_vitae} · ${teacher.exp_10yr}`;
+  }
+  return teacher.experience_legacy ? `年資未補填（舊答案 ${teacher.experience_legacy} 年）` : "年資未填";
 }
 
 function Worksheets({ token, teacher, select, reauthenticate }: {

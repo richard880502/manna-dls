@@ -5,6 +5,7 @@ import { GrowthCard } from "../components/home/GrowthCard";
 import { MyShares } from "../components/home/MyShares";
 import { QuickBox } from "../components/home/QuickBox";
 import { RecentUnit } from "../components/home/RecentUnit";
+import { StartYearReminder } from "../components/home/StartYearReminder";
 import { Trending } from "../components/home/Trending";
 import { Loading } from "../components/common";
 import { OncePerPage } from "../components/OncePerPage";
@@ -33,6 +34,7 @@ export function PrepHomePage() {
     <OncePerPage>
       <h1 className="sr-only">首頁</h1>
       {!wide && <Greeting className="home-greeting" />}
+      <StartYearReminder />
       <div className={`home-grid${communityEnabled ? " has-side" : ""}`}>
         <ActivityStrip lookback={home?.lookback ?? null} />
         <div className="home-main">

@@ -145,12 +145,16 @@ interface PlanSuggestOutput { kb_empty: boolean; suggestions: PlanSuggestion[]; 
 
 ```ts
 type PrepRoute = "goal" | "material" | "student" | "activity";   // 目標／教材／學生／活動優先
-type Hardest = "goal" | "material" | "differentiation" | "activity" | "worksheet" | "ai_communication";
+// 題組第 2 版（#282）多了 timing、assessment、other
+type Hardest = "goal" | "material" | "activity" | "differentiation" | "timing" | "worksheet" | "assessment" | "ai_communication" | "other";
 
 interface PreferenceAnswers {
-  experience: "0-2" | "3-9" | "10+" | null;          // P1
+  experience: "0-2" | "3-9" | "10+" | null;          // 舊版 P1（題組第 1 版的分級）；有 teaching_start_year 時伺服器存成 null
+  teaching_start_year: number | null;                 // P1：開始任教的民國學年度（#287）
+  teaching_break_years: number;                       // P1：中間離開教職的年數，預設 0；沒有起始學年度時存成 0
   start_from: PrepRoute | null;                       // P2
   hardest: Hardest[];                                 // P3（可空陣列）
+  hardest_other: string;                              // P3「其它」的文字，最多 100 字；hardest 沒有 other 時存成空字串
   ai_experience: "none" | "sometimes" | "often" | null; // P4
   detail: "concise" | "medium" | "detailed" | null;   // P5
   class_profile: string;                              // P6（可空字串，不含學生個資）
@@ -162,7 +166,7 @@ interface Preferences {
   source: "onboarding" | "settings";
   created_at: string;
 }
-interface PreferenceQuestion { id: "P1"|"P2"|"P3"|"P4"|"P5"|"P6"; prompt: string; options: Array<{ value: string; label: string }>; multi: boolean; }
+interface PreferenceQuestion { id: "P1"|"P2"|"P3"|"P4"|"P5"|"P6"; prompt: string; hint: string; options: Array<{ value: string; label: string }>; multi: boolean; }  // hint：題目下的說明（沒有時為空字串）；P1、P6 沒有 options
 
 // Unit 新增
 interface Unit { /* 原欄位… */ prep_route: PrepRoute; class_profile: string; }
@@ -192,9 +196,9 @@ interface AiContextItem { label: string; preview: string; }   // 例：{label:"�
 | 方法 | 路徑 | 請求 | 回應 |
 |---|---|---|---|
 | GET | `/api/config` | – | 原欄位＋`route_choice_enabled: boolean` |
-| GET | `/api/preferences/questions` | – | `{ question_set_version: number; questions: PreferenceQuestion[] }` |
+| GET | `/api/preferences/questions` | – | `{ question_set_version: number; questions: PreferenceQuestion[]; current_academic_year: number }`（目前的民國學年度，8/1 換年，台北時間） |
 | GET | `/api/me/preferences` | – | `Preferences \| null`（null＝尚未做初次設定 → 前端顯示設定精靈） |
-| PUT | `/api/me/preferences` | `{ answers: PreferenceAnswers; skipped: boolean; source: "onboarding" \| "settings" }` | `Preferences`（新版本，version_no + 1；不覆蓋舊版） |
+| PUT | `/api/me/preferences` | `{ answers: PreferenceAnswers; skipped: boolean; source: "onboarding" \| "settings" }` | `Preferences`（新版本，version_no + 1；不覆蓋舊版）。400：`teaching_start_year` 不在 60 到目前學年度之間、`teaching_break_years` 小於 0 或大於（目前學年度 − 起始學年度）、`hardest_other` 超過 100 字 |
 | POST | `/api/units` | `{ title; prep_route?; class_profile? }` | `Unit`。未帶時：prep_route 取偏好 start_from（無則 `goal`），class_profile 依文末「班級特性沿用（R3）」（上一個單元，第一個單元才取偏好 class_profile）。`route_choice_enabled=false` 時一律 `goal` |
 | PUT | `/api/units/:id` | `{ title?; prep_route?; class_profile? }` | `Unit`。prep_route 變更寫入 usage_logs（event=`prep_route_changed`）；`route_choice_enabled=false` 時改 prep_route 回 409 |
 | PUT | `/api/lessons/:id` | `{ title?; lesson_date?; class_description?; my_example? }` | `LessonDetail` |
@@ -211,7 +215,8 @@ interface AiContextItem { label: string; preview: string; }   // 例：{label:"�
 
 - 所有 AI 呼叫帶入：有效班級特性、（備課建議）我的範例、教師偏好的 `detail`（concise＝每項正文兩句內；medium＝三句內；detailed＝五句內）。
 - CoRe 第二層：偏好 `hardest` 含 `goal` 時，思考面向強調選文理由、語言以外的內容目標、與課綱及考點的連結。仍只給面向、不給答案。
-- 備課建議：偏好 `hardest` 含 `differentiation` 時，每項建議必須填 `duration_min`、`support_note`、`extension_note`；其他情況可為 null。時間在前端標示「AI 估計，請依班級調整」。
+- 備課建議：偏好 `hardest` 含 `differentiation` 或 `timing`（第 1 版的「差異化與時間安排」拆成兩項，#282）時，每項建議必須填 `duration_min`、`support_note`、`extension_note`；其他情況可為 null。時間在前端標示「AI 估計，請依班級調整」。
+- 教學年資（#287）：AI 呼叫的 `input_snapshot.preferences` 記 `experience_band`（有起始學年度時是四級 `0-3`／`4-7`／`8-15`／`16+`，`experience_from: "start_year"`；還沒補填時沿用舊答案 `0-2`／`3-9`／`10+`，`experience_from: "legacy"`；都沒有時 null）。目前的提示詞沒有依年資改寫內容，這個欄位是之後依年資調整建議時要用的分級。
 - 新鷹架：`SC-MATERIAL`（教材優先候選重點，content_design_support）、`SC-PREF`（偏好驅動的預設展開，teacher_control_fading）、`SC-CONTEXT`（Manna 已帶入的資訊，teacher_control_fading）。
 
 ---
@@ -4252,7 +4257,7 @@ interface Home {
 |---|---|
 | `GET /api/research/session` | 檢查登入與研究資料連線，回傳主持人代號及研究存取到期時間 |
 | `GET /api/research/overview` | 教師、學習單、AI 呼叫、採用與入口統計 |
-| `GET /api/research/teachers` | 教師研究代號、類別與學習單數量 |
+| `GET /api/research/teachers` | 教師研究代號、類別、學習單數量與教學年資（見下） |
 | `GET /api/research/teachers/{id}/worksheets` | 入口、範本、建立日期、版本和模型呼叫等學習單摘要，含已隱藏的學習單 |
 | `GET /api/research/teachers/{id}/core-assists` | 按單元列出 CoRe 協助層級和是否繼續 |
 | `GET /api/research/teachers/{id}/core-assists/{event_id}` | 一筆 CoRe 協助的留存內容 |
@@ -4261,6 +4266,8 @@ interface Home {
 | `GET /api/research/worksheets/{id}/export?format=csv\|xlsx\|jsonl` | 匯出一批時間軸摘要（CSV／XLSX）或完整留存內容（JSONL） |
 
 列表接受 `offset` 及 `limit`，回傳 `{ items, next_offset }`，每頁最多 100 筆。匯出每批最多 500 筆，JSONL 另受 8 MiB 限制，檔案中包含匯出者及時間。回應的 `X-Content-SHA256` 是檔案檢查碼，`X-Next-Offset` 表示下一批。研究查閱和匯出分別寫入稽核表。
+
+**教學年資（#287，migration `0089`）**：`research.teachers` 從每位老師最新一版偏好多給 `teaching_start_year`、`teaching_break_years`、`experience_years`（目前學年度 − 起始學年度 − 離開年數，第一年任教＝0；8/1 換學年度，查詢當下計算）與三個分組：`exp_talis`（`0-5`／`6+`，OECD TALIS 新手定義）、`exp_vitae`（`0-3`／`4-7`／`8-15`／`16-23`／`24-30`／`31+`，Day et al. VITAE 專業生涯階段）、`exp_10yr`（`0-10`／`11+`）；還沒填起始學年度時都是 null，另有 `experience_legacy` 給舊版 P1 的分級。學習單匯出的 CSV／XLSX 每列最後多這六欄（學習單擁有者的值，依匯出當下計算），JSONL 第一行的 `export.teacher` 是同樣的欄位。
 
 歷程使用研究代號。舊紀錄只有在對應到同一位老師唯一涵蓋該次呼叫的學習單工作時間時才標為「推估」。新捕捉的提示詞留存實際傳送的文字，較舊的紀錄依當時的欄位顯示。備課對話留存文字和工具交換。伺服器刪除相關來源教材時，清除研究用的原始提示詞與對話回應副本。
 
