@@ -404,7 +404,7 @@ mod item_frame_tests {
                 },
                 RawItemFrame {
                     item_no: 2,
-                    frame_en: "Closed question.".into(),
+                    frame_en: "Hi, everyone. I chose ___ because ___. Thanks for listening.".into(),
                 },
             ],
             item_hints: vec![RawItemHint {
@@ -427,7 +427,8 @@ mod item_frame_tests {
         let mut b = block();
         attach_scaffolds(&mut b, Some(&set()), &Level::ALL, &[]);
         assert!(b.items[0].frame.starts_with("Hello, everyone."));
-        assert_eq!(b.items[1].frame, "", "a closed question has none");
+        // Every question is shared aloud (issue #272): a 選擇題 has its frame too.
+        assert!(b.items[1].frame.starts_with("Hi, everyone. I chose ___"));
         assert_eq!(b.items[1].hint, "Look at paragraph 2.");
         let kinds: Vec<&str> = b.scaffolds.iter().map(|s| s.kind.as_str()).collect();
         assert!(
@@ -463,7 +464,7 @@ mod item_frame_tests {
             assert!(basic.blocks[0].items[0].frame.is_some());
             assert!(standard.blocks[0].items[0].frame.is_some());
             assert_eq!(advanced.blocks[0].items[0].frame, None);
-            assert_eq!(basic.blocks[0].items[1].frame, None);
+            assert!(basic.blocks[0].items[1].frame.is_some());
             assert_eq!(
                 basic.blocks[0].items[1].hint.as_deref(),
                 Some("Look at paragraph 2.")

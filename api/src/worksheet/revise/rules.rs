@@ -6,8 +6,7 @@ use serde_json::{json, Value};
 
 use super::super::bloom::Bloom;
 use super::super::checks::{
-    evaluate_revision, frame_format, item_frame, CleanSectionItem, RevisionDraft, SectionCtx,
-    ITEM_FRAME_CHARS,
+    evaluate_revision, item_frame, CleanSectionItem, RevisionDraft, SectionCtx, ITEM_FRAME_CHARS,
 };
 use super::super::comments::{Comment, Field};
 use super::super::images::actions::{self, RawPictureAction};
@@ -1039,19 +1038,14 @@ pub fn merge(raw: &RawBlockRevision, m: &MergeCtx<'_>) -> (Merged, Vec<String>) 
             Entry::Modify(i, d) => match &clean.items[d] {
                 Some(c) => {
                     let mut item = modified(&old.items[i], c, m.block_bloom);
-                    // A question that no longer wants an answer in the student's words has no
-                    // use for a frame; otherwise the frame changes only as the model says.
-                    if !frame_format(item.answer_format.as_deref()) {
-                        item.frame.clear();
-                    }
+                    // Every question may have a frame (issue #272), whatever its format: the
+                    // frame changes only as the model says.
                     match revised_frame(frames[d], &item.frame, &item.answer) {
-                        Ok(Some(f))
-                            if frame_format(item.answer_format.as_deref()) || f.is_empty() =>
-                        {
+                        Ok(Some(f)) => {
                             item.frame = f;
                             item.origin = Origin::Ai;
                         }
-                        Ok(_) => {}
+                        Ok(None) => {}
                         Err(why) => notes.push(format!("{}的句型框架（{why}）", name(i))),
                     }
                     items.push(if item == old.items[i] {
@@ -1071,8 +1065,8 @@ pub fn merge(raw: &RawBlockRevision, m: &MergeCtx<'_>) -> (Merged, Vec<String>) 
                     let id = fresh_id(m.new_prefix, made.len() + 1, m.taken, &made);
                     made.insert(id.clone());
                     let new_frame = match revised_frame(frames[d], "", &c.answer) {
-                        Ok(Some(f)) if frame_format(Some(&c.answer_format)) => f,
-                        Ok(_) => String::new(),
+                        Ok(Some(f)) => f,
+                        Ok(None) => String::new(),
                         Err(why) => {
                             notes.push(format!("新增的題目的句型框架（{why}）"));
                             String::new()
@@ -1532,6 +1526,23 @@ mod tests {
             "{:?}",
             m.failed
         );
+
+        // Every question may have a frame (issue #272): a 是非題 takes the one it is given, and
+        // a question that becomes one keeps the frame it had.
+        let mut tf = change("Q2", "The neighbors liked the idea.");
+        tf.answer_format = "是非題".into();
+        tf.options = vec!["True".into(), "False".into()];
+        tf.answer = "False".into();
+        tf.frame =
+            "Hi, everyone. I think the sentence is ___ because ___. Thanks for listening.".into();
+        let (m, problems) = run(&revision_with(vec![keep(0), tf.clone(), keep(2)]), &scope);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(m.block.items[1].answer_format.as_deref(), Some("是非題"));
+        assert!(m.block.items[1].frame.starts_with("Hi, everyone."));
+        tf.frame = String::new();
+        let (m, _) = run_on(&old, &revision_with(vec![keep(0), tf, keep(2)]), &scope);
+        assert_eq!(m.block.items[1].answer_format.as_deref(), Some("是非題"));
+        assert_eq!(m.block.items[1].frame, FRAME);
     }
 
     #[test]

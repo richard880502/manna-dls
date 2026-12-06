@@ -18,6 +18,11 @@ pub struct ScaffoldsCtx<'a> {
     /// The questions of each target, in the order the prompt numbers them: where a sentence
     /// frame of its own may go (an empty list: none is accepted, as in the SOP's step 5).
     pub items: &'a [TargetItems],
+    /// Whether every question in `items` must have a sentence frame of its own: the teacher
+    /// ticked 句型框架 or no kind of support ([`crate::worksheet::assemble::frames_wanted`]).
+    /// Every question is shared aloud (issue #272), so one left without a frame asks for the
+    /// repair call.
+    pub frames_required: bool,
 }
 
 /// The questions of one target as the scaffolds step numbers them (1, 2 …).
@@ -35,7 +40,9 @@ pub const ITEM_FRAME_CHARS: usize = 600;
 pub const ITEM_HINT_CHARS: usize = 200;
 
 /// A hint for one question as the model wrote it (a guiding prompt that points at where to
-/// look or what to think about, phrased as a hint): plain English, short, no answer in it.
+/// look or what to think about, phrased as a hint): plain English, short, no answer in it, and
+/// no sentence frame (a blank to fill, 「Use the frame: …」): that is the question's frame
+/// (issue #272).
 pub fn item_hint(raw: &str, answer: &str) -> Result<String, String> {
     let text = clean(raw);
     if text.is_empty() {
@@ -43,6 +50,12 @@ pub fn item_hint(raw: &str, answer: &str) -> Result<String, String> {
     }
     if !english_only(&text) {
         return Err("提示含有中文；只能用英文".to_string());
+    }
+    if has_blank_marker(&text) || mentions_frame(&text) {
+        return Err(
+            "提示裡寫了句型框架；提示只寫線索（去哪裡找、注意什麼），要學生填空的句型寫在這一題的句型框架"
+                .to_string(),
+        );
     }
     if text.chars().count() > ITEM_HINT_CHARS {
         return Err(format!("提示太長（最多 {ITEM_HINT_CHARS} 字）"));
@@ -241,6 +254,9 @@ pub fn evaluate_scaffolds(raw: &RawScaffolds, ctx: &ScaffoldsCtx<'_>) -> Eval<Ve
                 |(item_no, frame_en)| crate::worksheet::schemas::RawItemFrame { item_no, frame_en },
             )
             .collect();
+        if ctx.frames_required {
+            frameless_questions(&target, &s.item_frames, ctx, &mut t);
+        }
         let hints: Vec<(i64, &str)> = s
             .item_hints
             .iter()
@@ -338,8 +354,53 @@ pub fn evaluate_scaffolds(raw: &RawScaffolds, ctx: &ScaffoldsCtx<'_>) -> Eval<Ve
             "缺的區塊由程式產生分步指示",
         );
     }
+    let frames: Vec<&str> = sets
+        .iter()
+        .flat_map(|s| s.item_frames.iter().map(|f| f.frame_en.as_str()))
+        .collect();
+    if let Some(said) = repeated_frame_end(&frames) {
+        t.fail(
+            "supports_wellformed",
+            format!(
+                "句型框架的開頭或結尾幾乎每一題都一樣（「{}」）：每一題換一種上台真的會說的開頭和結尾，例如開頭 Hi, everyone.／Good morning, everyone.／Let me share my answer.／Here's what we found: …，結尾 Thanks for listening.／That's all from me.／Any questions?。",
+                clip_chars(&said, 60)
+            ),
+            "",
+        );
+    }
     let output = if sets.is_empty() { None } else { Some(sets) };
     t.finish(output)
+}
+
+/// Questions of `target` the model gave no sentence frame (`written`, before the checks): each
+/// is shared aloud, so each needs one (issue #272). Fails `supports_wellformed`, for the repair
+/// call; the code adds nothing in their place. A frame that was written but not valid is
+/// reported by [`per_item`] instead.
+fn frameless_questions(
+    target: &str,
+    written: &[crate::worksheet::schemas::RawItemFrame],
+    ctx: &ScaffoldsCtx<'_>,
+    t: &mut Tally,
+) {
+    let count = ctx
+        .items
+        .iter()
+        .find(|x| x.target == target)
+        .map_or(0, |x| x.items.len());
+    let missing: Vec<String> = (1..=count)
+        .filter(|&n| !written.iter().any(|f| usize::try_from(f.item_no) == Ok(n)))
+        .map(|n| n.to_string())
+        .collect();
+    if !missing.is_empty() {
+        t.fail(
+            "supports_wellformed",
+            format!(
+                "{target} 的第 {} 題沒有句型框架：每一題都要上台分享，item_frames 要每一題各給一個（開頭＋這一題的作答句型＋結尾）。",
+                missing.join("、")
+            ),
+            "",
+        );
+    }
 }
 
 /// What differs between the per-question frames and hints of a target.
@@ -347,26 +408,22 @@ struct PerItem {
     noun: &'static str,
     /// Valid text for the question's answer, or why it is not.
     check: fn(&str, &str) -> Result<String, String>,
-    /// A frame goes only to a question that wants a spoken or written answer ([`frame_format`]).
-    frame_formats_only: bool,
 }
 
 const ITEM_FRAMES: PerItem = PerItem {
     noun: "句型框架",
     check: item_frame,
-    frame_formats_only: true,
 };
 const ITEM_HINTS: PerItem = PerItem {
     noun: "提示",
     check: item_hint,
-    frame_formats_only: false,
 };
 
 /// The per-question frames ([`ITEM_FRAMES`]) or hints ([`ITEM_HINTS`]) of one target that may
 /// stay, as (question number, text). One for a question that is not there is dropped; so is a
-/// second for the same question (the first stays); a frame for a question that wants no frame
-/// too. One that is not valid ([`item_frame`], [`item_hint`]) fails `supports_wellformed`, and
-/// so asks for the repair call.
+/// second for the same question (the first stays). Any question may have a frame, whatever its
+/// format (issue #272). One that is not valid ([`item_frame`], [`item_hint`]) fails
+/// `supports_wellformed`, and so asks for the repair call.
 fn per_item(
     target: &str,
     raw: &[(i64, &str)],
@@ -395,15 +452,7 @@ fn per_item(
             }
             continue;
         };
-        let (format, answer) = &items[n - 1];
-        if kind.frame_formats_only && !frame_format(Some(format)) {
-            t.fixed(
-                "supports_wellformed",
-                format!("{target} 的第 {n} 題是{format}，不需要口說或書寫的{noun}。"),
-                &format!("拿掉這個{noun}"),
-            );
-            continue;
-        }
+        let (_, answer) = &items[n - 1];
         if out.iter().any(|(no, _)| *no == item_no) {
             t.fixed(
                 "supports_wellformed",
@@ -469,6 +518,12 @@ mod item_frame_tests {
     use crate::worksheet::KIND_STEPS;
 
     const FRAME: &str = "Hello, everyone. My answer is ___ because ___. Thank you.";
+    /// Frames that open and close in their own ways.
+    const VARIED: [&str; 3] = [
+        "Hi, everyone. The three risks are ___, ___, and ___. Thanks for listening.",
+        "Good morning, everyone. I chose ___ because ___. That's all from me.",
+        "Let me share my answer. The main reason is ___. Any questions?",
+    ];
 
     #[test]
     fn a_frame_has_a_blank_english_and_no_answer() {
@@ -487,8 +542,28 @@ mod item_frame_tests {
         .unwrap_err()
         .contains("答案"));
         assert!(item_frame(&format!("{FRAME} {}", "x".repeat(700)), "").is_err());
+    }
+
+    #[test]
+    fn a_hint_gives_clues_and_no_frame() {
         assert!(item_hint("Look at the second stanza.", "").is_ok());
+        assert!(item_hint(
+            "Look at paragraph 4. Find the words risk, concern, or challenge.",
+            ""
+        )
+        .is_ok());
         assert!(item_hint("提示", "").is_err());
+        // Issue #272: the frame was written as the hint.
+        for frame in [
+            "Use the frame: The three risks are ___, ___, and ___.",
+            "The three risks are ______.",
+            "Try this sentence starter to answer.",
+        ] {
+            assert!(
+                item_hint(frame, "").unwrap_err().contains("句型框架"),
+                "{frame}"
+            );
+        }
     }
 
     fn set(frames: &[(i64, &str)], hints: &[(i64, &str)]) -> RawScaffolds {
@@ -530,7 +605,7 @@ mod item_frame_tests {
         }]
     }
 
-    fn run(raw: &RawScaffolds) -> Eval<Vec<RawScaffoldSet>> {
+    fn run_with(raw: &RawScaffolds, frames_required: bool) -> Eval<Vec<RawScaffoldSet>> {
         let items = ctx_items();
         evaluate_scaffolds(
             raw,
@@ -538,27 +613,111 @@ mod item_frame_tests {
                 targets: &["B1".to_string()],
                 answers: &[],
                 items: &items,
+                frames_required,
             },
         )
     }
 
+    fn run(raw: &RawScaffolds) -> Eval<Vec<RawScaffoldSet>> {
+        run_with(raw, true)
+    }
+
     #[test]
-    fn frames_stay_on_open_questions_only() {
+    fn every_question_takes_a_frame_whatever_its_format() {
         let e = run(&set(
-            &[(1, FRAME), (2, FRAME), (3, FRAME), (9, FRAME), (1, FRAME)],
+            &[
+                (1, VARIED[0]),
+                (2, VARIED[1]),
+                (3, VARIED[2]),
+                (9, FRAME),
+                (1, FRAME),
+            ],
             &[(2, "Look at paragraph 2."), (2, "Again.")],
         ));
         assert!(!e.needs_repair(), "{:?}", e.problems);
         let s = &e.output.unwrap()[0];
         let nos: Vec<i64> = s.item_frames.iter().map(|f| f.item_no).collect();
-        assert_eq!(nos, [1, 3]);
+        assert_eq!(nos, [1, 2, 3], "the 選擇題 keeps its frame too");
+        assert_eq!(s.item_frames[0].frame_en, VARIED[0], "the first one stays");
         assert_eq!(s.item_hints.len(), 1);
         assert_eq!(s.item_hints[0].hint_en, "Look at paragraph 2.");
     }
 
     #[test]
+    fn a_question_without_a_frame_is_sent_back() {
+        let e = run(&set(&[(1, VARIED[0]), (3, VARIED[2])], &[]));
+        assert!(e.needs_repair());
+        assert!(
+            e.problems
+                .iter()
+                .any(|p| p.contains("B1 的第 2 題沒有句型框架")),
+            "{:?}",
+            e.problems
+        );
+        // The frames that are there stay; nothing is made up for the second question.
+        let nos: Vec<i64> = e.output.unwrap()[0]
+            .item_frames
+            .iter()
+            .map(|f| f.item_no)
+            .collect();
+        assert_eq!(nos, [1, 3]);
+
+        // Frames the teacher left out (other kinds of support ticked) are not asked for.
+        let e = run_with(&set(&[], &[]), false);
+        assert!(!e.needs_repair(), "{:?}", e.problems);
+    }
+
+    #[test]
+    fn a_frame_written_as_a_hint_is_sent_back_and_dropped() {
+        let e = run(&set(
+            &VARIED
+                .iter()
+                .enumerate()
+                .map(|(k, f)| (k as i64 + 1, *f))
+                .collect::<Vec<_>>(),
+            &[(1, "Use the frame: The three risks are ___, ___, and ___.")],
+        ));
+        assert!(e.needs_repair());
+        assert!(e.problems[0].contains("第 1 題的提示"), "{:?}", e.problems);
+        assert!(e.output.unwrap()[0].item_hints.is_empty());
+    }
+
+    #[test]
+    fn frames_that_all_open_or_close_alike_are_sent_back() {
+        let e = run(&set(&[(1, FRAME), (2, FRAME), (3, VARIED[2])], &[]));
+        assert!(e.needs_repair());
+        assert!(
+            e.problems
+                .iter()
+                .any(|p| p.contains("「Hello, everyone.」")),
+            "{:?}",
+            e.problems
+        );
+        assert_eq!(e.output.unwrap()[0].item_frames.len(), 3, "the frames stay");
+
+        let same_end = [
+            "Hi, everyone. My answer is ___. Thank you.",
+            "Good morning. I think ___. Thank you.",
+            "Let me share. The reason is ___. Any questions?",
+        ];
+        let e = run(&set(
+            &same_end
+                .iter()
+                .enumerate()
+                .map(|(k, f)| (k as i64 + 1, *f))
+                .collect::<Vec<_>>(),
+            &[],
+        ));
+        assert!(
+            e.problems.iter().any(|p| p.contains("「Thank you.」")),
+            "{:?}",
+            e.problems
+        );
+    }
+
+    #[test]
     fn a_frame_without_a_blank_is_sent_back_and_dropped() {
-        let e = run(&set(&[(1, "Say it in a sentence.")], &[]));
+        let e = run_with(&set(&[(1, "Say it in a sentence.")], &[]), false);
         assert!(e.needs_repair());
         assert!(e.problems[0].contains("第 1 題"), "{:?}", e.problems);
         assert!(e.output.unwrap()[0].item_frames.is_empty());
@@ -573,6 +732,7 @@ mod item_frame_tests {
                 targets: &["B1".to_string()],
                 answers: &[],
                 items: &[],
+                frames_required: false,
             },
         );
         assert!(!e.needs_repair());

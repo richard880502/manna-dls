@@ -1,6 +1,5 @@
 //! Version rules and the scaffolds that go on a block.
 
-use crate::worksheet::frames::frame_format;
 use crate::worksheet::schemas::{RawScaffoldSet, TIER_CHALLENGE, TIER_SUPPORT};
 use crate::worksheet::{
     Block, BlockKind, Level, Scaffold, ScaffoldType, Settings, FMT_BLANK, FMT_CHOICE, FMT_MATCHING,
@@ -201,15 +200,15 @@ pub fn attach_scaffolds(
         }
         // (A question's number is the one in its id: questions that are not in every version
         // are not all in the block.)
-        // A sentence frame goes under its own question, when the teacher did not leave frames
-        // out by ticking other kinds of support only. Frames of the questions replace the
-        // block's one box of frames: the same sentences must not print twice.
+        // A sentence frame goes under its own question (every question is shared aloud, issue
+        // #272), when the teacher did not leave frames out by ticking other kinds of support
+        // only. Frames of the questions replace the block's one box of frames: the same
+        // sentences must not print twice.
         let mut own_frames = 0;
         if frames_wanted(ticked) {
             for f in &set.item_frames {
                 let want = format!("{}-i{}", block.id, f.item_no);
-                let item = block.items.iter_mut().find(|i| i.id == want);
-                if let Some(item) = item.filter(|i| frame_format(i.answer_format.as_deref())) {
+                if let Some(item) = block.items.iter_mut().find(|i| i.id == want) {
                     item.frame = f.frame_en.clone();
                     own_frames += 1;
                 }

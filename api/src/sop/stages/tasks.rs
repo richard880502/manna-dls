@@ -449,6 +449,7 @@ pub async fn run_tasks(
                     targets: &names,
                     answers: &answers,
                     items: &[],
+                    frames_required: false,
                 },
             )
             .into()

@@ -329,7 +329,7 @@ fn lift_template_frames(
     passage: &str,
     t: &mut Tally,
 ) {
-    let open = |i: &CleanSectionItem| frame_format(Some(&i.answer_format));
+    let open = |i: &CleanSectionItem| open_format(Some(&i.answer_format));
     let mut kept: Vec<CleanSectionItem> = Vec::new();
     for (k, mut item) in std::mem::take(items).into_iter().enumerate() {
         let iname = format!("第 {} 題", k + 1);

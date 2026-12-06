@@ -2001,6 +2001,9 @@ async fn sentence_frames_and_hints_go_under_their_own_question() {
     assert_eq!(check(&calls[0].1, "supports_wellformed")["passed"], false);
     assert_eq!(check(&calls[1].1, "supports_wellformed")["passed"], true);
 
+    let open = |i: &Value| i["answer_format"] == "簡答題" || i["answer_format"] == "段落寫作";
+    let mut openings: Vec<String> = Vec::new();
+    let mut closed_framed = 0;
     for b in blocks(&state)
         .into_iter()
         .filter(|b| b["kind"] == "activity")
@@ -2013,11 +2016,12 @@ async fn sentence_frames_and_hints_go_under_their_own_question() {
             );
         }
         for item in b["items"].as_array().unwrap() {
-            let open = item["answer_format"] == "簡答題" || item["answer_format"] == "段落寫作";
+            // Every question is shared aloud (issue #272): each has a frame, whatever its format.
             let frame = item["frame"].as_str().unwrap_or_default();
-            assert_eq!(open, !frame.is_empty(), "{item}");
-            if open {
-                assert!(frame.starts_with("Hello, everyone.") && frame.contains("___"));
+            assert!(frame.contains("___"), "{item}");
+            openings.push(frame.split(". ").next().unwrap_or_default().to_string());
+            if !open(item) {
+                closed_framed += 1;
             }
             assert!(
                 !item["hint"].as_str().unwrap_or_default().is_empty(),
@@ -2026,6 +2030,13 @@ async fn sentence_frames_and_hints_go_under_their_own_question() {
             );
         }
     }
+    assert!(closed_framed > 0, "a choice or a table has its frame too");
+    openings.sort();
+    openings.dedup();
+    assert!(
+        openings.len() > 1,
+        "the frames open in different ways: {openings:?}"
+    );
 
     // Printed under the question, in both audiences; the hint in 基礎版.
     for audience in ["student", "teacher"] {
@@ -2038,9 +2049,7 @@ async fn sentence_frames_and_hints_go_under_their_own_question() {
             .collect();
         let framed: Vec<&Value> = items.iter().filter(|i| i.get("frame").is_some()).collect();
         assert!(!framed.is_empty(), "{audience}");
-        assert!(framed
-            .iter()
-            .all(|i| i["answer_format"] == "簡答題" || i["answer_format"] == "段落寫作"));
+        assert!(framed.iter().any(|i| !open(i)), "{audience}");
         assert!(items.iter().any(|i| i.get("hint").is_some()));
     }
 }

@@ -698,6 +698,7 @@ pub(super) async fn step_scaffolds(
                     targets: &names,
                     answers: all_answers,
                     items: &target_items,
+                    frames_required: assemble::frames_wanted(&ticked),
                 },
             )
         },

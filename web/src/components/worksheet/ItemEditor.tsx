@@ -48,12 +48,12 @@ export function ItemEditor({
   const hint = item.hint ?? "";
   const hintTitle = hintLabel(levels, item.levels);
   const changeItem = (change: (it: WsItem) => WsItem) => patchItem(item.id, change);
-  // The question's own sentence frame: offered under the open formats where it prints.
+  // The question's own sentence frame: offered under every question where it prints (every
+  // question is shared aloud, issue #272).
   const frame = item.frame ?? "";
   const framePrints = frameShown(level, levels);
   const frameLabel = framePrints ? "句型框架" : "句型框架（這個版本不印）";
-  const showFrame =
-    !tier && (frame.trim() !== "" || (framePrints && (item.answer_format === "簡答題" || item.answer_format === "段落寫作")));
+  const showFrame = !tier && (frame.trim() !== "" || framePrints);
   const organizer = printedOrganizer(item);
   return (
     <li value={no}>
@@ -103,7 +103,7 @@ export function ItemEditor({
             polish={{ field: "item_support", kind: "frame", block_id: blockId, item_id: item.id }}
               note={{ block_id: blockId, field: "item", item_id: item.id, offsets: false, onNote: setDraft }}
             value={frame}
-            placeholder="Hello, everyone. My answer is ___ because ___. Thank you."
+            placeholder="例：Hello, everyone. My answer is ___ because ___. Thank you."
             disabled={locked}
             onChange={(text) => changeItem((it) => ({ ...it, frame: text }))}
           />
