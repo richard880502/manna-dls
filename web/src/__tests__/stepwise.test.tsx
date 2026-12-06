@@ -50,7 +50,7 @@ describe("the 我想逐步設計 card", () => {
     await screen.findByRole("heading", { name: HOME, level: 2 });
     const radios = tiles().getAllByRole("radio");
     expect(radios.map((r) => r.querySelector(".prep-card-title")?.textContent)).toEqual([
-      "AI 幫我設計",
+      "Manna 幫我設計",
       "照我的範本設計",
       "我想逐步設計",
     ]);

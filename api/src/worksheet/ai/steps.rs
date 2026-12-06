@@ -294,6 +294,8 @@ pub(super) async fn step_tasks(
         Some((_, budget, _)) => *budget,
         None => request.chosen.item_budget,
     };
+    // 題數 the teacher gave (issue #288) holds for the whole sheet, not for one block redone.
+    let exact = request.only.is_none() && s.question_count.is_some();
     let seeds: Vec<(Vec<i64>, String, Option<crate::sop::InfoFunction>)> = run
         .input
         .worksheet
@@ -375,7 +377,16 @@ pub(super) async fn step_tasks(
                 "（沒有）",
             ),
         ),
-        ("only_block", only_note),
+        (
+            "only_block",
+            if exact {
+                format!(
+                    "{only_note}\n\n【教師指定題數】core 題合計正好 {budget} 題，不是大約，不可多也不可少（support 與 challenge 不算在內）。段落比 {budget} 段多時，把內容相關的相鄰段落合併成一個區塊，讓區塊數不超過 {budget} 個。"
+                )
+            } else {
+                only_note
+            },
+        ),
     ]);
     let only_nos: Option<Vec<i64>> = request.only.as_ref().map(|(nos, _, _)| nos.to_vec());
     let mut schema = schemas::tasks_schema();
@@ -395,6 +406,7 @@ pub(super) async fn step_tasks(
         "paragraphs": run.paragraphs.iter().enumerate()
             .map(|(i, text)| json!({ "no": i + 1, "text": text })).collect::<Vec<_>>(),
         "item_budget": budget,
+        "exact_count": exact,
         "selected_student_tasks": run.input.worksheet.settings.student_tasks,
         "selected_answer_formats": run.input.worksheet.settings.answer_formats,
         "objective_ids": run.objective_codes(),
@@ -445,6 +457,7 @@ pub(super) async fn step_tasks(
                     paragraphs: &run.paragraphs,
                     objective_ids: &codes,
                     item_budget: budget,
+                    exact_count: exact,
                     only: only_nos.as_deref(),
                     habits,
                     objectives: &objectives,

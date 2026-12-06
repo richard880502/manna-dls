@@ -182,7 +182,7 @@ async fn the_usage_log_records_the_lesson_and_where_it_was_started() {
     assert_eq!(
         logged,
         vec![
-            json!({ "lesson_id": home, "unit_id": unit, "entry": "home", "ui_version": 4 }),
+            json!({ "lesson_id": home, "unit_id": unit, "entry": "home", "ui_version": 5 }),
             json!({ "lesson_id": odd, "unit_id": unit, "entry": null, "ui_version": null }),
             json!({ "lesson_id": none, "unit_id": unit, "entry": null, "ui_version": null }),
         ]

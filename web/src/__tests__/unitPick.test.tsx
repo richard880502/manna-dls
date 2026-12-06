@@ -1,6 +1,6 @@
 // 「這是哪個單元的？」 where a 備課對話 starts, on the home page and on 更多設定: optional, kept from
 // the one to the other, and sent only when a listed unit is picked.
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { emptyHomeDraft, saveHomeDraft } from "../lib/longMaterial";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -27,9 +27,14 @@ const pick = () => screen.findByRole("combobox", { name: PICK });
 const asks = () => screen.queryByRole("combobox", { name: PICK });
 const box = () => screen.getByRole("textbox", { name: "給 Manna 的要求" });
 const tile = (name: string) => screen.getByRole("radio", { name });
-/** 「或直接跟 Manna 說你想做什麼」, then the words: the box with no card chosen. */
-async function typeFree(user: ReturnType<typeof userEvent.setup>, text: string) {
-  await user.click(await screen.findByRole("button", { name: "或直接跟 Manna 說你想做什麼" }));
+/** 「Manna 幫我設計」 with a pasted text and the words: a card is the only way into the box (#288). */
+async function startDesign(user: ReturnType<typeof userEvent.setup>, text: string) {
+  await user.click(await screen.findByRole("radio", { name: "Manna 幫我設計" }));
+  await user.click(screen.getByRole("button", { name: "附上文章" }));
+  await user.click(within(screen.getByRole("group", { name: "附上文章" })).getByRole("button", { name: "貼上文字" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  await user.type(dialog.getByRole("textbox", { name: /內容|文字|課文/ }), "Bees help plants grow.");
+  await user.click(dialog.getByRole("button", { name: /^(加入|附上|用這段|確定)/ }));
   await user.type(box(), text);
 }
 
@@ -40,7 +45,7 @@ describe("「這是哪個單元的？」", () => {
     const api = mockApi(routes());
     const user = userEvent.setup();
     renderApp("/");
-    await typeFree(user, "怎麼讓學生開口？");
+    await startDesign(user, "怎麼讓學生開口？");
     const select = await pick();
     expect(select).toHaveValue("");
     expect([...select.querySelectorAll("option")].map((o) => o.textContent)).toEqual(["不選", "假設語氣", "倒裝句單元"]);
@@ -55,26 +60,21 @@ describe("「這是哪個單元的？」", () => {
     const api = mockApi(routes());
     const user = userEvent.setup();
     renderApp("/");
-    await typeFree(user, "怎麼讓學生開口？");
+    await startDesign(user, "怎麼讓學生開口？");
     await user.selectOptions(await pick(), "倒裝句單元");
     await user.click(screen.getByRole("button", { name: "送出" }));
     await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));
-    expect(api.lastBody("POST", SESSIONS)).toMatchObject({ entry: "home", kind: "chat", unit_id: 1 });
+    expect(api.lastBody("POST", SESSIONS)).toMatchObject({ entry: "home", kind: "worksheet", unit_id: 1 });
   });
 
   it("is not asked where no worksheet comes of it: 逐步設計 and a 課堂活動", async () => {
     const api = mockApi(routes());
     const user = userEvent.setup();
     renderApp("/");
-    // With 「AI 幫我設計」 the question is there (so the units have loaded) ...
-    await user.click(await screen.findByRole("radio", { name: "AI 幫我設計" }));
+    // With 「Manna 幫我設計」 the question is there (so the units have loaded) ...
+    await user.click(await screen.findByRole("radio", { name: "Manna 幫我設計" }));
     expect(await pick()).toBeInTheDocument();
     await waitFor(() => expect(api.callsTo("GET", "/api/units")).toHaveLength(1));
-    // ... and typed words that make a 課堂活動 take it away.
-    await typeFree(user, "設計一個活動");
-    await waitFor(() => expect(asks()).not.toBeInTheDocument());
-    await user.click(tile("AI 幫我設計"));
-    expect(await pick()).toBeInTheDocument();
     // 逐步設計 asks for its unit itself.
     await user.click(tile("我想逐步設計"));
     expect(asks()).not.toBeInTheDocument();
@@ -91,7 +91,7 @@ describe("「這是哪個單元的？」", () => {
     const api = mockApi(routes());
     const user = userEvent.setup();
     renderApp("/");
-    await user.click(await screen.findByRole("radio", { name: "AI 幫我設計" }));
+    await user.click(await screen.findByRole("radio", { name: "Manna 幫我設計" }));
     await user.selectOptions(await pick(), "倒裝句單元");
     await user.click(screen.getByRole("link", { name: /更多設定/ }));
     await screen.findByRole("textbox", { name: "文章或主題" });
@@ -120,7 +120,7 @@ describe("「這是哪個單元的？」", () => {
     const user = userEvent.setup();
     saveHomeDraft("default", { ...emptyHomeDraft(), unitId: 1 });
     renderApp("/");
-    await user.click(await screen.findByRole("radio", { name: "AI 幫我設計" }));
+    await user.click(await screen.findByRole("radio", { name: "Manna 幫我設計" }));
     await user.click(screen.getByRole("link", { name: /更多設定/ }));
     await user.type(await screen.findByRole("textbox", { name: "文章或主題" }), "Bees are busy.");
     await user.type(screen.getByRole("textbox", { name: "內容目標（選填）" }), "目標");

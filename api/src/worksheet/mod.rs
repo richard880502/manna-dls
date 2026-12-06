@@ -1851,8 +1851,20 @@ pub fn resolve(
         });
     }
     let warmup = s.wants(GEN_WARMUP);
-    let budget = item_budget(s.minutes, material.paragraphs.len(), warmup);
-    if s.minutes.is_none() {
+    // 題數 the teacher gave is the exact number of core items (issue #288); without one the
+    // time or the paragraphs decide, as before.
+    let budget = match s.question_count {
+        Some(n) => n.clamp(
+            *bloom::QUESTION_COUNT_RANGE.start(),
+            *bloom::QUESTION_COUNT_RANGE.end(),
+        ) as usize,
+        None => item_budget(s.minutes, material.paragraphs.len(), warmup),
+    };
+    if s.question_count.is_some() {
+        reasons.push(format!(
+            "份量：照你填的題數，逐段任務共 {budget} 題核心題（不含暖身與 Exit ticket）。"
+        ));
+    } else if s.minutes.is_none() {
         auto.push("minutes".to_string());
         reasons.push(format!(
             "份量：沒有填預計完成時間，依教材 {} 段安排約 {budget} 題核心題。",

@@ -41,3 +41,8 @@ pub use plan::*;
 
 #[cfg(test)]
 mod tests;
+
+/// The `ui_version` of the home page in the research log (`prep_session_created` and
+/// `lesson_created` from the home page). 4: the third card was added; 5: issue #288 took
+/// 「或直接跟 Manna 說」 away and gave 「Manna 幫我設計」 邊讀邊做／讀完再做 and 題數.
+pub const HOME_UI_VERSION: i64 = 5;

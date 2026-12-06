@@ -385,7 +385,7 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
       .map((b) => b.querySelector(".prep-card-title")?.textContent);
 
   /** Choose a card: the composer stays hidden until one is. */
-  const pick = (user: ReturnType<typeof userEvent.setup>, name = "AI 幫我設計") =>
+  const pick = (user: ReturnType<typeof userEvent.setup>, name = "Manna 幫我設計") =>
     user.click(chips().getByRole("radio", { name }));
 
   /** 附上文章 → 從教材挑選 → 選用, so the material shows as a chip in the box. */
@@ -413,7 +413,7 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
     // The composer stays hidden until a card is chosen.
     expect(screen.queryByRole("textbox", { name: "給 Manna 的要求" })).not.toBeInTheDocument();
     await pick(user);
-    expect(box()).toHaveAttribute("placeholder", "例如：B1 程度、8 題閱讀理解，記憶到評鑑都要有");
+    expect(box()).toHaveAttribute("placeholder", "例如：B1 程度，多一點需要推論的題目");
     expect(box()).toHaveAttribute("rows", "2");
 
     await attachFromLibrary(user);
@@ -429,20 +429,15 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
     });
   });
 
-  it("text without a material asks Manna in a chat; Shift+Enter is a new line and composing text never sends", async () => {
+  it("Shift+Enter is a new line and composing text never sends", async () => {
     signIn();
-    const api = mockApi({
-      ...baseRoutes(),
-      [`POST ${SESSIONS}`]: session([turn("chat", { status: "running" })]),
-      [`GET ${S7}`]: session([turn("chat", { status: "running" })]),
-    });
+    const api = mockApi(baseRoutes());
     const user = userEvent.setup();
-    const { router } = renderApp("/");
+    renderApp("/");
     await screen.findByRole("heading", { name: HOME, level: 2 });
-    // The quiet link opens the box with no card chosen.
-    await user.click(screen.getByRole("button", { name: "或直接跟 Manna 說你想做什麼" }));
+    // A card is the only way into the box (issue #288 took 「或直接跟 Manna 說」 away).
+    await pick(user);
     expect(box()).toHaveFocus();
-    expect(screen.getByRole("button", { name: "送出" })).toBeDisabled();
 
     await user.type(box(), "第一行{Shift>}{Enter}{/Shift}第二行");
     expect(box()).toHaveValue("第一行\n第二行");
@@ -450,64 +445,160 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
     fireEvent.keyDown(box(), { key: "Enter", isComposing: true });
     fireEvent.keyDown(box(), { key: "Enter", keyCode: 229 });
     expect(api.callsTo("POST", SESSIONS)).toHaveLength(0);
-
-    await user.clear(box());
-    await user.type(box(), "怎麼教倒裝句比較不無聊？");
-    expect(pressed()).toEqual([]);
-    await user.click(screen.getByRole("button", { name: "送出" }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/prep/7"));
-    // A chat, never `ask` (the server no longer makes ask turns); no article is needed.
-    expect(api.lastBody("POST", SESSIONS)).toEqual({ entry: "home", kind: "chat", request: "怎麼教倒裝句比較不無聊？" });
   });
 
-  it("typed words pick a card until the teacher picks one herself; the cards are single-select", async () => {
+  it("the cards are single-select, and typed words never change the chosen card", async () => {
     signIn();
     mockApi(baseRoutes());
     const user = userEvent.setup();
     renderApp("/");
     await screen.findByRole("heading", { name: HOME, level: 2 });
-    // The free link opens the box with no card chosen.
-    await user.click(screen.getByRole("button", { name: "或直接跟 Manna 說你想做什麼" }));
+    expect(screen.queryByRole("button", { name: /直接跟 Manna 說/ })).not.toBeInTheDocument();
     expect(chips().getAllByRole("radio").map((b) => b.querySelector(".prep-card-title")?.textContent)).toEqual([
-      "AI 幫我設計",
+      "Manna 幫我設計",
       "照我的範本設計",
       "我想逐步設計",
     ]);
     expect(chips().getByRole("radio", { name: "照我的範本設計" })).toHaveClass("prep-card");
 
-    for (const [words, card] of [
-      ["一份學習單", "AI 幫我設計"],
-      // 照我的學習單 is not just 學習單.
-      ["照我的學習單出一份", "照我的範本設計"],
-      ["照這份出題", "照我的範本設計"],
-      ["用我的範本", "照我的範本設計"],
-      ["一樣的樣式", "照我的範本設計"],
-      ["模仿這份學習單", "照我的範本設計"],
-    ] as const) {
-      await user.clear(box());
-      await user.type(box(), words);
-      expect(pressed()).toEqual([card]);
-    }
-
-    // The four tools without a card are still picked by their words (no card is filled).
-    for (const words of ["做差異化的題目", "要分層的題目", "一節課的教案", "給我一個套件", "幫我出題"]) {
-      await user.clear(box());
-      await user.type(box(), words);
-      expect(pressed()).toEqual([]);
-      // With no card chosen the first one stays the way into the radiogroup.
-      expect(chips().getAllByRole("radio").map((r) => r.getAttribute("tabindex"))).toEqual(["0", "-1", "-1"]);
-    }
-
     // A click wins over typed words, and only one card is filled.
-    await user.click(chips().getByRole("radio", { name: "AI 幫我設計" }));
-    expect(pressed()).toEqual(["AI 幫我設計"]);
+    await user.click(chips().getByRole("radio", { name: "Manna 幫我設計" }));
+    expect(pressed()).toEqual(["Manna 幫我設計"]);
     await user.type(box(), "，要分層");
-    expect(pressed()).toEqual(["AI 幫我設計"]);
+    expect(pressed()).toEqual(["Manna 幫我設計"]);
     await user.click(chips().getByRole("radio", { name: "照我的範本設計" }));
     expect(pressed()).toEqual(["照我的範本設計"]);
     // A card stays chosen when clicked again (a radio does not clear); typed words no longer choose.
     await user.click(chips().getByRole("radio", { name: "照我的範本設計" }));
     expect(pressed()).toEqual(["照我的範本設計"]);
+  });
+
+  it("Manna 幫我設計 asks when students do it: 邊讀邊做 is a 完整學習單 with exactly the 題數 given", async () => {
+    signIn();
+    const api = mockApi({
+      ...baseRoutes(),
+      "GET /api/materials": library(),
+      "GET /api/browse/materials": browse(),
+      [`POST ${SESSIONS}`]: session([turn("ask", { status: "running" })]),
+      [`GET ${S7}`]: session([turn("ask", { status: "running" })]),
+    });
+    const user = userEvent.setup();
+    const { router } = renderApp("/");
+    expect(await screen.findByRole("heading", { name: HOME, level: 2 })).toBeInTheDocument();
+    await pick(user);
+    const group = screen.getByRole("group", { name: "學生什麼時候做？" });
+    const whileReading = within(group).getByRole("radio", { name: /邊讀邊做/ });
+    const afterReading = within(group).getByRole("radio", { name: /讀完再做/ });
+    expect(whileReading).toBeChecked();
+    expect(afterReading).not.toBeChecked();
+    expect(screen.getByText("讀一段、答一段")).toBeInTheDocument();
+    const count = screen.getByRole("textbox", { name: "題數" });
+    expect(count).toHaveValue("");
+    expect(count).toHaveAttribute("placeholder", "自動");
+    expect(screen.getByText("不含暖身和 Exit ticket；不填由 Manna 依段落決定")).toBeInTheDocument();
+    await user.type(count, "8");
+    await attachFromLibrary(user);
+    await user.type(box(), "B1 程度{Enter}");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/prep/7"));
+    expect(api.lastBody("POST", SESSIONS)).toEqual({
+      entry: "home",
+      kind: "worksheet",
+      request: "B1 程度",
+      material_id: 5,
+      options: { question_count: 8 },
+    });
+  });
+
+  it("讀完再做 makes 閱讀理解題 and 更多設定 follows it", async () => {
+    signIn();
+    const api = mockApi({
+      ...baseRoutes(),
+      "GET /api/materials": library(),
+      "GET /api/browse/materials": browse(),
+      [`POST ${SESSIONS}`]: session([turn("ask", { status: "running" })]),
+      [`GET ${S7}`]: session([turn("ask", { status: "running" })]),
+    });
+    const user = userEvent.setup();
+    const { router } = renderApp("/");
+    expect(await screen.findByRole("heading", { name: HOME, level: 2 })).toBeInTheDocument();
+    await pick(user);
+    const group = screen.getByRole("group", { name: "學生什麼時候做？" });
+    const afterReading = within(group).getByRole("radio", { name: /讀完再做/ });
+    await user.click(afterReading);
+    expect(afterReading).toBeChecked();
+    expect(screen.getByText("不填就是 8 題")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /更多設定/ })).toHaveAttribute("href", "/create/comprehension");
+    await user.click(within(group).getByRole("radio", { name: /邊讀邊做/ }));
+    expect(screen.getByRole("link", { name: /更多設定/ })).toHaveAttribute("href", "/create/worksheet");
+    await user.click(within(group).getByRole("radio", { name: /讀完再做/ }));
+    const count = screen.getByRole("textbox", { name: "題數" });
+    await user.type(count, "5");
+    await attachFromLibrary(user);
+    await user.type(box(), "高一{Enter}");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/prep/7"));
+    expect(api.lastBody("POST", SESSIONS)).toEqual({
+      entry: "home",
+      kind: "comprehension",
+      request: "高一",
+      material_id: 5,
+      options: { question_count: 5 },
+    });
+  });
+
+  it("題數 outside 3–30 is refused before sending; empty leaves it to Manna", async () => {
+    signIn();
+    const api = mockApi({
+      ...baseRoutes(),
+      "GET /api/materials": library(),
+      "GET /api/browse/materials": browse(),
+      [`POST ${SESSIONS}`]: session([turn("ask", { status: "running" })]),
+      [`GET ${S7}`]: session([turn("ask", { status: "running" })]),
+    });
+    const user = userEvent.setup();
+    renderApp("/");
+    expect(await screen.findByRole("heading", { name: HOME, level: 2 })).toBeInTheDocument();
+    await pick(user);
+    await attachFromLibrary(user);
+    const count = screen.getByRole("textbox", { name: "題數" });
+    await user.type(count, "2");
+    await user.type(box(), "B1");
+    await user.click(screen.getByRole("button", { name: "送出" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("題數要在 3 到 30 題之間，或不填由 Manna 決定");
+    expect(count).toHaveAttribute("aria-invalid", "true");
+    expect(api.callsTo("POST", SESSIONS)).toHaveLength(0);
+    await user.clear(count);
+    await user.type(count, "x1y2");
+    expect(count).toHaveValue("12");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await user.clear(count);
+    await user.click(screen.getByRole("button", { name: "送出" }));
+    await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));
+    expect(api.lastBody("POST", SESSIONS)).not.toHaveProperty("options");
+  });
+
+  it("only the four cards lead in: no 直接跟 Manna 說, and the other cards have no 題數", async () => {
+    signIn();
+    mockApi({
+      ...baseRoutes(),
+      "GET /api/materials": library(),
+      "GET /api/browse/materials": browse(),
+    });
+    const user = userEvent.setup();
+    renderApp("/");
+    expect(await screen.findByRole("heading", { name: HOME, level: 2 })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /直接跟 Manna 說/ })).not.toBeInTheDocument();
+    expect(
+      chips()
+        .getAllByRole("radio")
+        .map((b) => b.querySelector(".prep-card-title")?.textContent),
+    ).toEqual(["Manna 幫我設計", "照我的範本設計", "我想逐步設計"]);
+    expect(screen.getByText("邊讀邊做或讀完再做")).toBeInTheDocument();
+    await pick(user, "照我的範本設計");
+    expect(screen.queryByRole("group", { name: "學生什麼時候做？" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "題數" })).not.toBeInTheDocument();
+    await pick(user, "Manna 幫我設計");
+    expect(screen.getByRole("group", { name: "學生什麼時候做？" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "題數" })).toBeInTheDocument();
   });
 
   it("the tiles are one radiogroup: Tab enters on the first, the arrow keys move and choose", async () => {
@@ -545,7 +636,7 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
     await screen.findByRole("heading", { name: HOME, level: 2 });
     // Without a tool there is nothing to go to.
     expect(screen.queryByRole("link", { name: /更多設定/ })).not.toBeInTheDocument();
-    await user.click(chips().getByRole("radio", { name: "AI 幫我設計" }));
+    await user.click(chips().getByRole("radio", { name: "Manna 幫我設計" }));
     expect(screen.getByRole("link", { name: "更多設定（班級、題數、Bloom、題型）" })).toHaveAttribute("href", "/create/worksheet");
     await attachFromLibrary(user);
     await user.click(chips().getByRole("radio", { name: "照我的範本設計" }));
@@ -562,7 +653,7 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
     const user = userEvent.setup();
     renderApp("/");
     await screen.findByRole("heading", { name: HOME, level: 2 });
-    await user.click(chips().getByRole("radio", { name: "AI 幫我設計" }));
+    await user.click(chips().getByRole("radio", { name: "Manna 幫我設計" }));
     await user.click(screen.getByRole("button", { name: "附上文章" }));
     await user.click(within(screen.getByRole("group", { name: "附上文章" })).getByRole("button", { name: "貼上文字" }));
     const dialog = within(await screen.findByRole("dialog"));
@@ -585,7 +676,7 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
     const { router } = renderApp("/");
     await screen.findByRole("heading", { name: HOME, level: 2 });
 
-    await user.click(chips().getByRole("radio", { name: "AI 幫我設計" }));
+    await user.click(chips().getByRole("radio", { name: "Manna 幫我設計" }));
     await user.click(screen.getByRole("button", { name: "送出" }));
     const toolbar = screen.getByRole("button", { name: "附上文章" }).closest(".prompt-toolbar") as HTMLElement;
     expect(within(toolbar).getByRole("alert")).toHaveTextContent("先附上文章或教材");
@@ -620,7 +711,7 @@ describe("首頁 (the quick box, the tools, the latest sessions)", () => {
     await user.click(dialog.getByRole("button", { name: "附上" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-    await user.click(chips().getByRole("radio", { name: "AI 幫我設計" }));
+    await user.click(chips().getByRole("radio", { name: "Manna 幫我設計" }));
     await user.click(screen.getByRole("button", { name: "送出" }));
     await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));
     expect(api.lastBody("POST", SESSIONS)).toEqual({

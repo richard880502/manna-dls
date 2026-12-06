@@ -249,7 +249,7 @@ describe("首頁: the four prep cards", () => {
     expect(screen.queryByRole("textbox", { name: "給 Manna 的要求" })).not.toBeInTheDocument();
     const cards = within(screen.getByRole("radiogroup", { name: "要做什麼" })).getAllByRole("radio");
     expect(cards.map((c) => c.querySelector(".prep-card-title")?.textContent)).toEqual([
-      "AI 幫我設計",
+      "Manna 幫我設計",
       "照我的範本設計",
       "我想逐步設計",
     ]);

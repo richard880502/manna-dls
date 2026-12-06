@@ -20,6 +20,8 @@ pub struct TasksCtx<'a> {
     pub paragraphs: &'a [String],
     pub objective_ids: &'a [String],
     pub item_budget: usize,
+    /// The teacher gave 題數 (issue #288): exactly `item_budget` core items, not about as many.
+    pub exact_count: bool,
     /// A single-block regeneration: the paragraph numbers the one block has to cover.
     pub only: Option<&'a [i64]>,
     /// Option counts the teacher's confirmed habits allow besides the defaults (empty while
@@ -405,7 +407,13 @@ pub fn evaluate_tasks(raw: &RawTasks, ctx: &TasksCtx<'_>) -> Eval<Vec<RawBlock>>
                 "",
             );
         }
-        let limit = (ctx.item_budget * 3).div_ceil(2).max(blocks.len());
+        // 題數 the teacher gave is exact; otherwise up to half again as many is fine.
+        let limit = if ctx.exact_count {
+            ctx.item_budget
+        } else {
+            (ctx.item_budget * 3).div_ceil(2)
+        }
+        .max(blocks.len());
         let core = |blocks: &[RawBlock]| -> usize {
             blocks
                 .iter()
@@ -415,26 +423,70 @@ pub fn evaluate_tasks(raw: &RawTasks, ctx: &TasksCtx<'_>) -> Eval<Vec<RawBlock>>
         };
         let total = core(&blocks);
         if total > limit {
+            let trim = |blocks: &mut Vec<RawBlock>| {
+                while core(blocks) > limit {
+                    let Some(fullest) = blocks
+                        .iter_mut()
+                        .filter(|b| b.items.iter().filter(|i| i.tier == TIER_CORE).count() > 1)
+                        .max_by_key(|b| b.items.iter().filter(|i| i.tier == TIER_CORE).count())
+                    else {
+                        break;
+                    };
+                    if let Some(pos) = fullest.items.iter().rposition(|i| i.tier == TIER_CORE) {
+                        fullest.items.remove(pos);
+                    }
+                }
+            };
+            if ctx.exact_count && limit == ctx.item_budget {
+                // Cutting down to the number asked for is a complete fix: no repair call.
+                trim(&mut blocks);
+                t.fixed(
+                    "item_count_within_budget",
+                    format!(
+                        "核心題（tier = core）共 {total} 題，教師指定正好 {} 題。",
+                        ctx.item_budget
+                    ),
+                    "從題數最多的區塊末端刪去多的核心題",
+                );
+            } else {
+                t.fail(
+                    "item_count_within_budget",
+                    if ctx.exact_count {
+                        format!(
+                            "核心題（tier = core）共 {total} 題，教師指定正好 {} 題，但有 {} 個區塊、每個區塊至少 1 題；請把相鄰段落合併成不超過 {} 個區塊。",
+                            ctx.item_budget,
+                            blocks.len(),
+                            ctx.item_budget
+                        )
+                    } else {
+                        format!(
+                            "核心題（tier = core）共 {total} 題，超過這份學習單的時間能做完的量；請減少到大約 {} 題。",
+                            ctx.item_budget
+                        )
+                    },
+                    "從題數最多的區塊末端刪去多的核心題",
+                );
+                trim(&mut blocks);
+            }
+        } else if ctx.exact_count && ctx.only.is_none() && total != ctx.item_budget {
             t.fail(
                 "item_count_within_budget",
-                format!(
-                    "核心題（tier = core）共 {total} 題，超過這份學習單的時間能做完的量；請減少到大約 {} 題。",
-                    ctx.item_budget
-                ),
-                "從題數最多的區塊末端刪去多的核心題",
+                if total < ctx.item_budget {
+                    format!(
+                        "核心題（tier = core）只有 {total} 題，教師指定正好 {} 題；請補到 {} 題。",
+                        ctx.item_budget, ctx.item_budget
+                    )
+                } else {
+                    // One core item in each of more blocks than the count.
+                    format!(
+                        "核心題（tier = core）共 {total} 題，教師指定正好 {} 題，但有 {} 個區塊、每個區塊至少 1 題；請把相鄰段落合併成不超過 {} 個區塊。",
+                        ctx.item_budget,
+                        blocks.len(),
+                        ctx.item_budget
+                    )
+                },
+                "",
             );
-            while core(&blocks) > limit {
-                let Some(fullest) = blocks
-                    .iter_mut()
-                    .filter(|b| b.items.iter().filter(|i| i.tier == TIER_CORE).count() > 1)
-                    .max_by_key(|b| b.items.iter().filter(|i| i.tier == TIER_CORE).count())
-                else {
-                    break;
-                };
-                if let Some(pos) = fullest.items.iter().rposition(|i| i.tier == TIER_CORE) {
-                    fullest.items.remove(pos);
-                }
-            }
         }
         // Q4, on the blocks as they will be printed (after any reordering above).
         check_practice(&mut blocks, &mut t);

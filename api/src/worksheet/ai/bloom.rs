@@ -738,6 +738,11 @@ fn chosen_for(settings: &Settings, plan: &[(Bloom, usize)]) -> Chosen {
     s.generation.retain(|g| !unused.contains(&g.as_str()));
     let mut auto: Vec<String> = Vec::new();
     let total: usize = plan.iter().map(|(_, n)| n).sum();
+    let asked_levels = if settings.bloom.is_empty() {
+        Bloom::ALL.len()
+    } else {
+        bl::normalise_levels(&settings.bloom).len()
+    };
     let mut reasons = vec![bl::summary(plan)];
     match settings.output {
         Output::Tiered => s.levels = Level::ALL.to_vec(),
@@ -760,6 +765,9 @@ fn chosen_for(settings: &Settings, plan: &[(Bloom, usize)]) -> Chosen {
                 settings.output.label(),
                 settings.output.default_count()
             ),
+            Some(_) if plan.len() < asked_levels => {
+                format!("題數：共 {total} 題，比層次少，所以從淺到深挑 {total} 個層次，各 1 題。")
+            }
             Some(_) => format!("題數：共 {total} 題，每個層次至少 1 題。"),
         });
     }

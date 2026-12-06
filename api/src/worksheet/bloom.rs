@@ -330,13 +330,24 @@ pub fn check_counts(counts: &BTreeMap<Bloom, i32>) -> Result<(), String> {
 
 /// Spreads `total` questions over `levels` (in Bloom order): every level gets one, and the rest
 /// go to the lower levels first, round-robin upward (8 over six levels: 2, 2, 1, 1, 1, 1).
+/// Fewer questions than levels keep the total (issue #288: 老師填幾題就出幾題): one each for
+/// `total` levels picked evenly from the lowest to the highest (3 over six levels: 記憶, 分析,
+/// 創造), so the questions still go from easy to hard.
 pub fn distribute(levels: &[Bloom], total: usize) -> Vec<(Bloom, usize)> {
     let levels = normalise_levels(levels);
     let n = levels.len();
-    if n == 0 {
+    if n == 0 || total == 0 {
         return Vec::new();
     }
-    let rest = total.saturating_sub(n);
+    if total < n {
+        if total == 1 {
+            return vec![(levels[0], 1)];
+        }
+        // The i-th of `total` evenly spaced positions over 0..n, rounded half up.
+        let step = |i: usize| (2 * i * (n - 1) + (total - 1)) / (2 * (total - 1));
+        return (0..total).map(|i| (levels[step(i)], 1)).collect();
+    }
+    let rest = total - n;
     levels
         .into_iter()
         .enumerate()
@@ -570,15 +581,47 @@ mod tests {
             "lower levels first"
         );
         assert_eq!(counts(&distribute(&Bloom::ALL, 12)), [2; 6]);
-        assert_eq!(
-            counts(&distribute(&Bloom::ALL, 3)),
-            [1; 6],
-            "at least one each"
-        );
+        assert_eq!(counts(&distribute(&Bloom::ALL, 6)), [1; 6]);
         assert_eq!(counts(&distribute(&Bloom::ALL, 15)), [3, 3, 3, 2, 2, 2]);
         let picked = distribute(&[Bloom::Evaluate, Bloom::Understand, Bloom::Evaluate], 5);
         assert_eq!(picked, [(Bloom::Understand, 3), (Bloom::Evaluate, 2)]);
         assert!(distribute(&[], 8).is_empty());
+    }
+
+    #[test]
+    fn fewer_questions_than_levels_keep_the_total_from_easy_to_hard() {
+        use Bloom::*;
+        assert_eq!(
+            distribute(&Bloom::ALL, 3),
+            [(Remember, 1), (Analyze, 1), (Create, 1)]
+        );
+        assert_eq!(
+            distribute(&Bloom::ALL, 4),
+            [(Remember, 1), (Apply, 1), (Analyze, 1), (Create, 1)]
+        );
+        assert_eq!(
+            distribute(&Bloom::ALL, 5),
+            [
+                (Remember, 1),
+                (Understand, 1),
+                (Analyze, 1),
+                (Evaluate, 1),
+                (Create, 1)
+            ]
+        );
+        assert_eq!(
+            distribute(&[Understand, Apply, Evaluate], 2),
+            [(Understand, 1), (Evaluate, 1)]
+        );
+        assert_eq!(distribute(&[Apply, Create], 1), [(Apply, 1)]);
+        for total in 1..=30 {
+            let plan = distribute(&Bloom::ALL, total);
+            assert_eq!(
+                plan.iter().map(|(_, n)| n).sum::<usize>(),
+                total,
+                "{total} 題"
+            );
+        }
     }
 
     #[test]

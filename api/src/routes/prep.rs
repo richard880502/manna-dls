@@ -382,7 +382,8 @@ pub async fn create(
                 "class_id": session.class_id, "unit_id": session.unit_id,
                 "template_id": session.template_id,
                 "template_material_id": sample_id,
-                "entry": known_entry(req.entry.as_ref()), "ui_version": 4,
+                "entry": known_entry(req.entry.as_ref()),
+                "ui_version": crate::prep::HOME_UI_VERSION,
             }),
         )
         .await?;

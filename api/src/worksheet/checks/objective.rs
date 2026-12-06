@@ -719,6 +719,7 @@ mod objective_copy_tests {
             paragraphs: &paragraphs,
             objective_ids: &[],
             item_budget: 6,
+            exact_count: false,
             only: Some(&only),
             habits: OptionHabits::default(),
             objectives: &objectives,

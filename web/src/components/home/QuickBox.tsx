@@ -41,6 +41,11 @@ import {
 import {
   ATTACH_LESSON_TEXT,
   ATTACH_SAMPLE,
+  COUNT_HINT,
+  COUNT_MAX,
+  COUNT_MIN,
+  COUNT_RANGE_ERROR,
+  READING_MODES,
   LESSON_TEXT_CHIP_LABEL,
   MATERIAL_REQUIRED,
   QUICK_NEED_LESSON_TEXT,
@@ -54,7 +59,9 @@ import {
   isStepwise,
   kindOf,
   toolFromWords,
+  toolOfMode,
   type HomeTool,
+  type ReadingMode,
   type StartKind,
   type StartTool,
   type Tool,
@@ -75,7 +82,7 @@ import {
 import { objectiveOptions, type DraftDecision } from "../../lib/objectives";
 import { useAutoGrow } from "../../lib/useAutoGrow";
 
-const QUICK_PLACEHOLDER = "例如：B1 程度、8 題閱讀理解，記憶到評鑑都要有";
+const QUICK_PLACEHOLDER = "例如：B1 程度，多一點需要推論的題目";
 const MIMIC_PLACEHOLDER = "例如：照這份的樣式，題目少一點、加一題寫作";
 
 type QuickDialog =
@@ -90,9 +97,10 @@ const PASTED_KEY = -1;
 
 /**
  * The home page's way into prepping: the four coloured cards (PrepCards) and, once a card is
- * chosen, the quick box below them: one composer box (text, 附上 controls, send). With a material it makes 閱讀理解題
- * unless a tile says otherwise; without one, a question to Manna. Typed words pick a tile until the
- * teacher picks one herself.
+ * chosen, the quick box below them: one composer box (text, 附上 controls, send). A card is the only
+ * way in (issue #288 took 「或直接跟 Manna 說」 away: it made the same sheets as 「Manna 幫我設計」).
+ * 「Manna 幫我設計」 asks 學生什麼時候做？ (邊讀邊做: a 完整學習單; 讀完再做: 閱讀理解題) and takes a
+ * 題數, which the server keeps exactly. Typed words pick a tile only in a draft kept from before.
  *
  * 照我的學習單做 (the first tile) gives the card two slots, 附上學習單範本 and 附上課文, and sends a
  * 完整學習單 in the sample's style, as /create/mimic does. A worksheet put in the article slot under
@@ -122,6 +130,11 @@ export function QuickBox({ units }: { units: Unit[] | null }) {
   const [longOk, setLongOk] = useState<number | null>(initial?.longOk ?? null);
   /** 「這是哪個單元的？」, as picked. */
   const [unitPick, setUnitPick] = useState<number | null>(initial?.unitId ?? null);
+  /** 「Manna 幫我設計」: 學生什麼時候做？ and 題數 as typed ("": Manna decides). */
+  const [mode, setMode] = useState<ReadingMode>(initial?.mode ?? "during");
+  const [count, setCount] = useState(initial?.count ?? "");
+  /** 送出 was refused because 題數 is out of range. */
+  const [countError, setCountError] = useState(false);
   /** How many paragraphs pasted text would become (asked of the server, which owns the rule). */
   const [counted, setCounted] = useState<{ text: string; count: number } | null>(null);
   const [dialog, setDialog] = useState<QuickDialog | null>(null);
@@ -141,8 +154,19 @@ export function QuickBox({ units }: { units: Unit[] | null }) {
   useAutoGrow(boxRef, text);
 
   const draftNow = useCallback(
-    (): HomeDraft => ({ text, choice, sample, clicked, keptAsText: [...keptAsText], selection, longOk, unitId: unitPick }),
-    [text, choice, sample, clicked, keptAsText, selection, longOk, unitPick],
+    (): HomeDraft => ({
+      text,
+      choice,
+      sample,
+      clicked,
+      keptAsText: [...keptAsText],
+      selection,
+      longOk,
+      unitId: unitPick,
+      mode,
+      count,
+    }),
+    [text, choice, sample, clicked, keptAsText, selection, longOk, unitPick, mode, count],
   );
   // Kept per history entry: Back finds the box as it was, even after the page was left for a session.
   useEffect(() => {
@@ -169,7 +193,11 @@ export function QuickBox({ units }: { units: Unit[] | null }) {
   const tile: Tool | HomeTool | null = clicked ? clicked.tool : toolFromWords(text);
   /** 我想逐步設計 is the lesson workspace's door, not a generator tool: it has no kind of its own. */
   const stepwise = isStepwise(tile);
-  const tool: Tool | null = isStepwise(tile) ? null : tile;
+  /** 「Manna 幫我設計」 is chosen: 學生什麼時候做？ picks its tool, 題數 goes along. */
+  const designing = tile === "worksheet";
+  const tool: Tool | null = isStepwise(tile) ? null : designing ? toolOfMode(mode) : tile;
+  const countValue = count.trim() === "" ? null : Number(count);
+  const countOk = countValue === null || (Number.isInteger(countValue) && countValue >= COUNT_MIN && countValue <= COUNT_MAX);
   const mimic = tool === "mimic";
   /** Asked where worksheets may come of it: 逐步設計 asks for its unit itself, 課堂活動 makes none. */
   const asksUnit = !stepwise && tool !== "activity";
@@ -202,6 +230,10 @@ export function QuickBox({ units }: { units: Unit[] | null }) {
       return;
     }
     if (busy || kind === null || drafts.state !== null) return;
+    if (designing && !countOk) {
+      setCountError(true);
+      return;
+    }
     if (mimic && slotsNeeded !== null) {
       setNeedSlots(true);
       return;
@@ -236,6 +268,7 @@ export function QuickBox({ units }: { units: Unit[] | null }) {
       const options = {
         ...objectiveOptions(content, language),
         ...(selection && material && "material_id" in material ? { paragraph_ids: selection } : {}),
+        ...(designing && countValue !== null ? { question_count: countValue } : {}),
       };
       const session = await api.createPrepSession(
         asCreateRequest({
@@ -343,15 +376,6 @@ export function QuickBox({ units }: { units: Unit[] | null }) {
     if (startTool) navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
   }, [startTool, navigate, location.pathname, location.search]);
 
-  /** 「或直接跟 Manna 說你想做什麼」: the box with no card chosen, so the words decide (a chat, or a tool by its words). */
-  function openFree() {
-    setClicked(null);
-    setNeedMaterial(false);
-    setNeedSlots(false);
-    setRevealed(true);
-    setFocusTick((n) => n + 1);
-  }
-
   /**
    * 更多設定: the full form for the chosen tool. What is already attached here (the article, pasted
    * or picked, and 照我的學習單做's sample) goes along in the history state, so the form opens
@@ -389,11 +413,6 @@ export function QuickBox({ units }: { units: Unit[] | null }) {
         onPick={pickTool}
         review={{ article: choice, paragraphIds: selection } satisfies DraftReviewStart}
       />
-      <p className="prep-free">
-        <button type="button" className="text-link is-plain" onClick={openFree}>
-          或直接跟 Manna 說你想做什麼
-        </button>
-      </p>
       {revealed && (
         <>
           <section className="compose-card is-quick" aria-label="快速開始">
@@ -472,6 +491,48 @@ export function QuickBox({ units }: { units: Unit[] | null }) {
               </button>
             </div>
           </section>
+
+          {designing && (
+            <div className="quick-design">
+              <fieldset className="quick-design-when" disabled={busy}>
+                <legend>學生什麼時候做？</legend>
+                {READING_MODES.map((m) => (
+                  <label key={m.mode} className={`quick-design-mode${mode === m.mode ? " is-chosen" : ""}`}>
+                    <input
+                      type="radio"
+                      name={`${ids}-mode`}
+                      value={m.mode}
+                      checked={mode === m.mode}
+                      onChange={() => setMode(m.mode)}
+                    />
+                    <span className="quick-design-mode-name">{m.label}</span>
+                    <span className="quick-design-mode-hint">{m.hint}</span>
+                  </label>
+                ))}
+              </fieldset>
+              <div className="quick-design-count">
+                <label htmlFor={`${ids}-count`}>題數</label>
+                <input
+                  id={`${ids}-count`}
+                  type="text"
+                  inputMode="numeric"
+                  value={count}
+                  placeholder="自動"
+                  disabled={busy}
+                  aria-describedby={`${ids}-count-hint`}
+                  aria-invalid={countError && !countOk ? true : undefined}
+                  onChange={(e) => {
+                    setCount(e.target.value.replace(/\D/g, "").slice(0, 2));
+                    setCountError(false);
+                  }}
+                />
+                <span className="quiet-note" id={`${ids}-count-hint`}>
+                  {COUNT_HINT[mode]}
+                </span>
+                <ErrorText message={countError && !countOk ? COUNT_RANGE_ERROR : null} />
+              </div>
+            </div>
+          )}
 
           {asksUnit && <UnitPick units={units} value={unitId} disabled={busy} onChange={setUnitPick} />}
 

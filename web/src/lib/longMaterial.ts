@@ -2,7 +2,7 @@ import { DRAFT_PREFIX, ORIGIN_PREFIX, readJson, writeJson } from "./storage";
 // 長課文與「回上一步」: the words and small rules shared by the home page, the conversation page
 // and the worksheet page when a material is long or generation fails because of it.
 import type { MaterialChoice, PrepSession, Sample } from "../api/types";
-import { TOOL_CHIP, type HomeTool, type Tool } from "./create";
+import { TOOL_CHIP, type HomeTool, type ReadingMode, type Tool } from "./create";
 
 /** A material with more paragraphs than this is longer than one lesson: the notice shows. */
 export const LONG_MATERIAL_PARAGRAPHS = 40;
@@ -145,6 +145,10 @@ export interface HomeDraft {
   longOk: number | null;
   /** 「這是哪個單元的？」; `null`: none picked. */
   unitId: number | null;
+  /** 「Manna 幫我設計」's 學生什麼時候做？ (absent in drafts kept before it existed: 邊讀邊做). */
+  mode?: ReadingMode;
+  /** 「Manna 幫我設計」's 題數 as typed ("": Manna decides). */
+  count?: string;
 }
 
 export const emptyHomeDraft = (): HomeDraft => ({
@@ -168,6 +172,8 @@ function asDraft(value: unknown): HomeDraft | null {
     ...v,
     keptAsText: Array.isArray(v.keptAsText) ? v.keptAsText : [],
     unitId: typeof v.unitId === "number" ? v.unitId : null,
+    mode: v.mode === "after" ? "after" : "during",
+    count: typeof v.count === "string" ? v.count : "",
   };
 }
 
