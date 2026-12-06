@@ -1522,7 +1522,12 @@ mod tests {
 
     #[test]
     fn asks_for_frames_and_frames_ok() {
-        for text in ["加句型框架", "每題加句首", "Add sentence starters", "add a FRAME"] {
+        for text in [
+            "加句型框架",
+            "每題加句首",
+            "Add sentence starters",
+            "add a FRAME",
+        ] {
             assert!(asks_for_frames(text), "{text}");
         }
         assert!(!asks_for_frames("題目改簡單一點"));
@@ -1533,11 +1538,20 @@ mod tests {
             "the test block has no frames"
         );
         assert!(!frames_ok(false, &b, &[]));
-        assert!(frames_ok(true, &b, &[]), "the worksheet was made with frames");
-        assert!(frames_ok(false, &b, &["加句首"]), "the teacher asks for them");
+        assert!(
+            frames_ok(true, &b, &[]),
+            "the worksheet was made with frames"
+        );
+        assert!(
+            frames_ok(false, &b, &["加句首"]),
+            "the teacher asks for them"
+        );
         let mut with_box = block();
         with_box.scaffolds.push(scaffold("s1", KIND_FRAMES, false));
-        assert!(frames_ok(false, &with_box, &[]), "the block has a 句型框架 box");
+        assert!(
+            frames_ok(false, &with_box, &[]),
+            "the block has a 句型框架 box"
+        );
     }
 
     #[test]
