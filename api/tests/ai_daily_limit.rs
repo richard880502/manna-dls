@@ -216,6 +216,18 @@ async fn a_conversation_turn_over_the_limit_fails_and_says_why() {
     let done = app.wait_session(&teacher, id).await;
     assert_eq!(done["turns"][0]["status"], "done", "{done}");
 
+    // The worksheet's SIOP 自我檢核 runs on its own once the turn closes, and `wait_session` does not
+    // wait for it. Wait for it here so that its call counts in `used` instead of being sent after
+    // the limit is set (and held back too).
+    let turn_id = done["turns"][0]["id"].as_i64().unwrap();
+    app.poll_until(
+        &format!("/api/prep-sessions/{id}/turns/{turn_id}/siop-check"),
+        &teacher,
+        |v| v["status"] != "running",
+        "SIOP self-check",
+    )
+    .await;
+
     // Exactly what the worksheet used: the next call is one too many.
     let used: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM ai_interactions
