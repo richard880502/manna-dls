@@ -383,7 +383,7 @@ pub async fn create(
                 "template_id": session.template_id,
                 "template_material_id": sample_id,
                 "entry": known_entry(req.entry.as_ref()),
-                "ui_version": crate::routes::lessons::HOME_UI_VERSION,
+                "ui_version": crate::prep::HOME_UI_VERSION,
             }),
         )
         .await?;

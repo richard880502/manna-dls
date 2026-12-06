@@ -16,6 +16,7 @@ use crate::lesson_store::{
     self, latest_version, linked_focus_ids, selected_siop_ids, LessonStep, LessonVersion,
     VersionRow,
 };
+use crate::prep::HOME_UI_VERSION;
 use crate::serde_support::double_option;
 use crate::sop::SopContent;
 use crate::teaching_context::{
@@ -96,10 +97,6 @@ pub struct CreateLesson {
     #[serde(default)]
     pub entry: Option<Value>,
 }
-
-/// The `ui_version` of the home page (4: the third card was added; 5: issue #288 took
-/// 「或直接跟 Manna 說」 away and gave 「Manna 幫我設計」 邊讀邊做／讀完再做 and 題數).
-pub const HOME_UI_VERSION: i64 = 5;
 
 /// The entries the usage log records; any other value is dropped.
 fn known_entry(entry: Option<&Value>) -> Option<&'static str> {
