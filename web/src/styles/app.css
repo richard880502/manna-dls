@@ -579,15 +579,6 @@
   min-width: 10rem;
 }
 
-.invite-code {
-  overflow-wrap: anywhere;
-  padding: 0 var(--space-xs);
-  border-radius: var(--radius-sm);
-  background: var(--color-field);
-  font-size: var(--text-lg);
-  font-weight: var(--weight-strong);
-}
-
 .sha {
   overflow-wrap: anywhere;
   word-break: break-all;

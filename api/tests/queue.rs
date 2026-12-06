@@ -106,6 +106,7 @@ async fn a_teacher_with_one_job_does_not_wait_for_anothers_five() {
 #[tokio::test]
 async fn the_per_teacher_running_cap_holds_and_the_pi_is_exempt() {
     let app = test_app!();
+    app.pi_token().await;
     app.teacher("T-Q-CAP", "general").await;
     let t = teacher_id(&app.db, "T-Q-CAP").await;
     let pi = pi_id(&app.db).await;

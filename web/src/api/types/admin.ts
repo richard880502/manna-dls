@@ -90,17 +90,7 @@ export interface AiModelRequest {
   timeout_secs: number;
 }
 
-export interface InviteRequest {
-  research_id: string;
-  school_track: SchoolTrack;
-  role?: Role;
-}
-
-export interface InviteResponse {
-  code: string;
-}
-
-/** 帳號與角色：一個未刪除的帳號。只有研究編號，沒有姓名或 Email。 */
+/** 帳號與角色：一個未刪除的帳號。以研究編號識別；Email 只有主持人看得到。 */
 export interface Account {
   id: number;
   research_id: string;

@@ -116,7 +116,6 @@ pub struct Config {
     /// local stand-in.
     pub openai_base_url: String,
     pub demo_mode: bool,
-    pub admin_bootstrap_code: Option<String>,
     /// `ADMIN_BOOTSTRAP_EMAIL`: while there is no `PI-001`, the Google account with this Email
     /// becomes `PI-001` on its first sign-in.
     pub admin_bootstrap_email: Option<String>,
@@ -374,7 +373,6 @@ impl Config {
             openai_api_key,
             openai_base_url: crate::ai::openai::OPENAI_BASE_URL.to_string(),
             demo_mode,
-            admin_bootstrap_code: get("ADMIN_BOOTSTRAP_CODE").map(|c| c.trim().to_string()),
             admin_bootstrap_email: get("ADMIN_BOOTSTRAP_EMAIL")
                 .map(|e| crate::identity::normalize_email(&e)),
             google,
@@ -422,7 +420,6 @@ impl Config {
             openai_api_key: None,
             openai_base_url: crate::ai::openai::OPENAI_BASE_URL.to_string(),
             demo_mode: false,
-            admin_bootstrap_code: None,
             admin_bootstrap_email: None,
             google: None,
             identity_key: None,
@@ -759,11 +756,11 @@ mod tests {
             DB,
             ("AI_PROVIDER", ""),
             ("PORT", " "),
-            ("ADMIN_BOOTSTRAP_CODE", ""),
+            ("ADMIN_BOOTSTRAP_EMAIL", ""),
         ])
         .unwrap();
         assert_eq!(c.ai_provider, AiProviderKind::None);
         assert_eq!(c.port, 8080);
-        assert!(c.admin_bootstrap_code.is_none());
+        assert!(c.admin_bootstrap_email.is_none());
     }
 }

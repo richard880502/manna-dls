@@ -1,4 +1,4 @@
-//! Management endpoints. Invites, accounts and roles, platform settings, prompt versions and the
+//! Management endpoints. Accounts and roles, platform settings, prompt versions and the
 //! teacher-case import are PI-only ([`Capability::Administer`]); the knowledge-base and
 //! vocabulary imports, their status and the demo retirement need
 //! [`Capability::ManageKnowledge`] (PI or 知識庫管理員).
@@ -11,8 +11,7 @@ mod prompts;
 mod settings;
 
 pub use accounts::{
-    assign_google_email, create_invite, list_accounts, set_disabled, unbind_google,
-    update_account_role,
+    assign_google_email, list_accounts, set_disabled, unbind_google, update_account_role,
 };
 pub use imports::{
     import_knowledge, import_teacher_cases, import_vocabulary, knowledge_summary,

@@ -47,7 +47,7 @@ export function AccountRoles() {
         {accounts && <span className="soft-tag">{accounts.length} 個帳號</span>}
       </div>
       <p className="field-hint">
-        老師用 Google 完成註冊（或第一次用邀請碼登入）後，帳號就會出現在這裡。Email 只有主持人看得到。你不能變更自己的角色、解除自己的 Google 綁定或停用自己。
+        老師用 Google 完成註冊後，帳號就會出現在這裡。Email 只有主持人看得到。你不能變更自己的角色、解除自己的 Google 綁定或停用自己。
       </p>
       <ErrorText message={error} />
       {!accounts && !error && <Loading />}

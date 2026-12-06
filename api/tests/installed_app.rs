@@ -91,16 +91,6 @@ async fn renewal_never_revives_a_session_and_ends_with_a_disabled_account() {
     assert_eq!(me(&app, &left).await, StatusCode::UNAUTHORIZED);
     assert_eq!(expires_at(&app, &left).await, before);
 
-    // Renewal no longer asks for an invite code (Google accounts have none, issue #267).
-    let withdrawn = app.teacher("T-SLIDE-4", "general").await;
-    leave_hours(&app, &withdrawn, 240).await;
-    sqlx::query("UPDATE invite_codes SET revoked_at = now() WHERE research_id = 'T-SLIDE-4'")
-        .execute(&app.db)
-        .await
-        .unwrap();
-    assert_eq!(me(&app, &withdrawn).await, StatusCode::OK);
-    assert!(hours_left(expires_at(&app, &withdrawn).await) >= SESSION_DAYS * 24 - 1);
-
     // A disabled account: refused at once, and its session is not pushed back.
     let disabled = app.teacher("T-SLIDE-5", "general").await;
     leave_hours(&app, &disabled, 240).await;

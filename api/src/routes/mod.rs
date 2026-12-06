@@ -59,7 +59,6 @@ pub fn api_router() -> Router<AppState> {
         // public
         .route("/health", get(health))
         .route("/config", get(public_config))
-        .route("/auth/login", post(auth::login))
         .route("/auth/logout", post(auth::logout))
         .route("/auth/config", get(google_login::config))
         .route("/auth/google/start", get(google_login::start))
@@ -643,7 +642,6 @@ pub fn api_router() -> Router<AppState> {
         )
         .route("/admin/vocabulary/items", get(knowledge::browse_vocabulary))
         // PI
-        .route("/admin/invites", post(admin::create_invite))
         .route("/admin/accounts", get(admin::list_accounts))
         .route("/admin/accounts/{id}", patch(admin::update_account_role))
         .route(

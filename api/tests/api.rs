@@ -82,25 +82,25 @@ async fn spa_fallback_serves_index_html() {
 // ---------------------------------------------------------------- auth
 
 #[tokio::test]
-async fn invite_login_flow() {
+async fn sessions_me_logout_and_no_invite_codes() {
     let app = test_app!();
-    let (s, v) = app
-        .post("/api/auth/login", None, json!({ "code": "WRONG-CODE" }))
-        .await;
-    assert_eq!(s, StatusCode::UNAUTHORIZED);
-    assert_eq!(err_code(&v), "unauthorized");
+    // Invite codes are gone (issue #267, part 3): signing in is Google's only.
+    for (path, body) in [
+        ("/api/auth/login", json!({ "code": "K7QM-3XRP-WD9F" })),
+        (
+            "/api/admin/invites",
+            json!({ "research_id": "T-001", "school_track": "general" }),
+        ),
+    ] {
+        let pi = app.pi_token().await;
+        let (s, v) = app.post(path, Some(&pi), body).await;
+        assert_eq!(s, StatusCode::NOT_FOUND, "{path}: {v}");
+        assert_eq!(err_code(&v), "not_found");
+    }
 
-    // Bootstrap code (case-insensitive) logs in as the PI.
-    let (pi, teacher) = app.login(&common::BOOTSTRAP_CODE.to_uppercase()).await;
-    assert_eq!(teacher["research_id"], "PI-001");
-    assert_eq!(teacher["role"], "pi");
-    assert_eq!(teacher["school_track"], "general");
+    // Only hashes of session tokens are stored.
+    let pi = app.pi_token().await;
     assert_eq!(pi.len(), 64);
-    let (pi2, teacher2) = app.login(common::BOOTSTRAP_CODE).await;
-    assert_eq!(teacher2["id"], teacher["id"], "same code → same teacher");
-    assert_ne!(pi, pi2);
-
-    // Only hashes are stored.
     let stored: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sessions WHERE token_hash = $1")
         .bind(sha256_hex(&pi))
         .fetch_one(&app.db)
@@ -114,34 +114,14 @@ async fn invite_login_flow() {
         .unwrap();
     assert_eq!(plain, 0);
 
-    // PI invites a vocational teacher.
-    let (s, v) = app
-        .post(
-            "/api/admin/invites",
-            Some(&pi),
-            json!({ "research_id": "T-001", "school_track": "vocational" }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    let code = v["code"].as_str().unwrap().to_string();
-    let (t, teacher) = app.login(&code).await;
-    assert_eq!(teacher["research_id"], "T-001");
-    assert_eq!(teacher["role"], "teacher");
-    assert_eq!(teacher["school_track"], "vocational");
-    let used: Option<chrono::DateTime<chrono::Utc>> =
-        sqlx::query_scalar("SELECT used_at FROM invite_codes WHERE code_hash = $1")
-            .bind(sha256_hex(&code))
-            .fetch_one(&app.db)
-            .await
-            .unwrap();
-    assert!(used.is_some());
-    let (_, again) = app.login(&code).await;
-    assert_eq!(again["id"], teacher["id"]);
-
+    let (t, id) = app.teacher_with_id("T-001", "vocational").await;
     let (s, me) = app.get("/api/me", Some(&t)).await;
     assert_eq!(s, StatusCode::OK);
-    assert_eq!(teacher["capabilities"], json!(["use_materials"]));
-    assert_eq!(me, teacher);
+    assert_eq!(me["id"], id);
+    assert_eq!(me["research_id"], "T-001");
+    assert_eq!(me["role"], "teacher");
+    assert_eq!(me["school_track"], "vocational");
+    assert_eq!(me["capabilities"], json!(["use_materials"]));
 
     // Logout revokes the session.
     let (s, v) = app
@@ -158,31 +138,12 @@ async fn invite_login_flow() {
     let (s, _) = app.get("/api/me", Some(&t)).await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
 
-    // Invite validation.
-    let (s, v) = app
-        .post(
-            "/api/admin/invites",
-            Some(&pi),
-            json!({ "research_id": "T-002", "school_track": "college" }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::BAD_REQUEST);
-    assert_eq!(err_code(&v), "bad_request");
-    let (s, _) = app
-        .post(
-            "/api/admin/invites",
-            Some(&pi),
-            json!({ "research_id": "" , "school_track": "general"}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::BAD_REQUEST);
-
     // Malformed JSON keeps the error format.
     let (s, v) = app
         .send(
             axum::http::Method::POST,
-            "/api/auth/login",
-            None,
+            "/api/units",
+            Some(&pi),
             Some("application/json"),
             b"{not json".to_vec(),
         )
@@ -1181,22 +1142,19 @@ async fn admin_prompts_imports_and_permissions() {
     let t = app.teacher("T-I", "general").await;
 
     // Non-PI → 403 on every admin endpoint.
-    for (path, body) in [
-        (
-            "/api/admin/invites",
-            json!({ "research_id": "X", "school_track": "general" }),
-        ),
-        (
+    let (s, v) = app
+        .post(
             "/api/admin/prompts",
+            Some(&t),
             json!({ "prompt_key": "plan_suggest", "system_text": "s", "user_template": "u" }),
-        ),
-    ] {
-        let (s, v) = app.post(path, Some(&t), body).await;
-        assert_eq!(s, StatusCode::FORBIDDEN, "{path}");
-        assert_eq!(err_code(&v), "forbidden");
-    }
-    let (s, _) = app.get("/api/admin/prompts", Some(&t)).await;
+        )
+        .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
+    assert_eq!(err_code(&v), "forbidden");
+    for path in ["/api/admin/prompts", "/api/admin/accounts"] {
+        let (s, _) = app.get(path, Some(&t)).await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "{path}");
+    }
     for path in [
         "/api/admin/knowledge/import",
         "/api/admin/teacher-cases/import",

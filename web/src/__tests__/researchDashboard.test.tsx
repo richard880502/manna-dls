@@ -55,12 +55,13 @@ it("signs in with the site's Google sign-in and comes back to the dashboard", as
   render(<Dashboard />);
   const button = await screen.findByRole("link", { name: "使用 Google 帳戶繼續" });
   expect(button).toHaveAttribute("href", "/api/auth/google/start?next=%2Fdashboard");
-  expect(screen.getByText("用邀請碼登入")).toBeInTheDocument();
+  expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
 });
 
-it("keeps the invite code when the server has no Google sign-in", async () => {
+it("says sign-in is unavailable when the server has no Google sign-in", async () => {
   mockApi({});
   render(<Dashboard />);
-  expect(await screen.findByLabelText("主持人邀請碼")).toBeInTheDocument();
+  expect(await screen.findByRole("alert")).toHaveTextContent("目前無法登入");
   expect(screen.queryByRole("link", { name: "使用 Google 帳戶繼續" })).not.toBeInTheDocument();
+  expect(document.querySelector("input")).toBeNull();
 });

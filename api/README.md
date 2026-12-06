@@ -17,13 +17,14 @@ docker run -d --name manna-pg -e POSTGRES_USER=manna -e POSTGRES_PASSWORD=manna 
 
 export DATABASE_URL=postgres://manna:manna@127.0.0.1:55432/manna
 export AI_PROVIDER=fake                 # deterministic offline AI; or none
-export ADMIN_BOOTSTRAP_CODE=local-dev-pi
+# Signing in needs Google: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI,
+# IDENTITY_KEY and ADMIN_BOOTSTRAP_EMAIL (see the root README,「Google 登入」).
 cargo run
 curl localhost:8080/api/health          # {"db":true,"ok":true}
 ```
 
-Log in as the PI with `POST /api/auth/login {"code":"local-dev-pi"}` (codes are
-case-insensitive), then create teacher invites with `POST /api/admin/invites`.
+On an empty database the Google account of `ADMIN_BOOTSTRAP_EMAIL` becomes the PI (`PI-001`) on
+its first sign-in; everyone else registers with Google (docs/API.md「Google 登入」).
 
 ## Test
 
@@ -54,7 +55,9 @@ when `CI` is set, where they fail. Tests always use the fake AI provider; no net
 | `OPENAI_COMPAT_BASE_URL` | – | required for `openai_compatible` (NCHC); `…/v1`, we POST `{base}/chat/completions` |
 | `OPENAI_COMPAT_API_KEY` | – | optional bearer token |
 | `DEMO_MODE` | `false` | shown by `/api/config`; **required** for `anthropic` |
-| `ADMIN_BOOTSTRAP_CODE` | – | on startup, creates a PI invite (`PI-001`, general) for this code if none exists |
+| `ADMIN_BOOTSTRAP_EMAIL` | – | while there is no `PI-001`, the Google account with this Email becomes `PI-001` (pi, general) on its first sign-in |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | – | Google sign-in, the only way in; all three or none |
+| `IDENTITY_KEY` | – | 32 bytes, base64: encrypts the stored Emails. Required with Google sign-in; back it up |
 | `RAG_TOP_K` | `8` | knowledge items retrieved per suggestion request |
 | `EMBEDDING_PROVIDER` | `none` | `openai_compatible` \| `fake` \| `none`: semantic index for hybrid retrieval. Invalid settings disable it with a warning instead of failing startup |
 | `EMBEDDING_BASE_URL` | – | required for `openai_compatible`; we POST `{base}/embeddings` |
@@ -80,10 +83,11 @@ Application/provider dependency rules and the refactoring boundaries: [ARCHITECT
 
 | Path | What |
 |---|---|
-| `src/main.rs` | config → connect → migrate → bootstrap invite → serve |
+| `src/main.rs` | config → connect → migrate → serve |
 | `src/lib.rs` | `AppState`, `build_app` (API router + SPA static files) |
 | `src/config.rs` | env parsing and validation |
-| `src/auth.rs` | invite-code login, bearer sessions (SHA-256 of codes/tokens only), PI check |
+| `src/auth.rs` | bearer sessions (SHA-256 of tokens only), role checks |
+| `src/google_login.rs`, `src/identity.rs` | Google sign-in and registration; Email encryption and hashing |
 | `src/routes/` | `units` (incl. prep route), `core` (CoRe + assist), `lessons` (versions, links, SIOP), `suggestions` (RAG), `materials` (pasted unit materials, 教材優先 candidates), `preferences` (onboarding P1–P6), `feedback` (decisions, scaffold events, teacher cases), `admin` (incl. settings) |
 | `src/preferences.rs`, `src/settings.rs` | preference question set + answer types; `app_settings` (`route_choice_enabled`) |
 | `src/ai/` | provider abstraction: `anthropic` (raw HTTP), `openai` (compatible), `fake`; `schemas` (structured output); `pipeline` (log → call → check → regenerate once → blocked/shown/timeout/error) |

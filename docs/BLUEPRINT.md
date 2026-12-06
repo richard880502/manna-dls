@@ -48,7 +48,7 @@ nginx（manna.biobank.tw，Certbot 憑證）── manna 主機
 manna-dls 容器（Coolify 管理）
    ├─ /            React 靜態檔
    └─ /api/*       axum
-         ├─ 帳號／權限（Google 登入與開放註冊，研究編號；邀請碼登入在過渡期保留）
+         ├─ 帳號／權限（Google 登入與開放註冊，研究編號）
          ├─ CoRe、單元、課例、教案版本
          ├─ AI 中介：檢索 → 組提示詞 → 呼叫模型 → 自動檢核 → 紀錄
          └─ sqlx ──► PostgreSQL 17 + pgvector（同一 compose，資料存 volume）
@@ -95,7 +95,7 @@ AI 供應商 ◄──────────────┘（只經後端；�
 |---|---|---|
 | 帳號 | `teachers`（research_id、school_track、consent_scope、role、display_name、disabled_at） | 建（`disabled_at`：主持人停用帳號，migration `0085_google_login.sql`） |
 | 帳號 | `identity_map`（research_id ↔ Google 帳戶編號的 SHA-256、Email、主持人指定的 Email；Email 以 `IDENTITY_KEY` AES-256-GCM 加密；不存姓名與頭像） | 建（只有主持人的帳號列表會解密；研究資料庫的角色讀不到。issue #267） |
-| 帳號 | `invite_codes`、`sessions`（權杖雜湊）、`login_tickets`（Google 登入的一次性票，只存雜湊） | 建（`invite_codes` 在現有帳號都改用 Google 後移除，issue #267 PR 3） |
+| 帳號 | `sessions`（權杖雜湊）、`login_tickets`（Google 登入的一次性票，只存雜湊） | 建（原本的 `invite_codes` 在 issue #267 第 3 部分移除） |
 | 主線 | `units`、`lessons`、`lesson_versions`、`lesson_steps` | 建 |
 | 班級 | `classes`（名稱、年級、學校類型、課程名稱、班級特性；只封存不刪除；不存學生資料）、`class_units`（班級取用單元：多對多、有順序、可軟移除、這班的備註）；`lesson_runs.class_id` | 建（Phase 1.4，migration `0006_classes.sql`） |
 | CoRe | `core_versions`、`core_focuses`、`core_responses`、`core_assist_logs`、`lesson_core_links` | 建 |
@@ -126,7 +126,6 @@ AI 供應商 ◄──────────────┘（只經後端；�
 
 | 方法 | 路徑 | 說明 |
 |---|---|---|
-| POST | `/api/auth/login` | 邀請碼登入，回傳權杖（只存 SHA-256 雜湊）；過渡期保留，之後由 Google 登入取代 |
 | GET | `/api/auth/google/start`、`/callback`；POST `/finish`、`/register` | Google 登入與開放註冊（issue #267，完整合約見 API.md「Google 登入」） |
 | GET | `/api/me` | 目前教師（研究編號、學校類型） |
 | GET/POST | `/api/units` | 單元列表／建立 |
@@ -182,7 +181,7 @@ AI 供應商 ◄──────────────┘（只經後端；�
   - **manna-rustfs**（2026-12-02 起）：獨立的 Coolify RustFS 資源（`rustfs/rustfs:1.0.6`，S3 相容），存教材原檔與學習單圖片；不對外開 port、不設網域，只在 Coolify 內部網路可見（內部網址 `http://rustfs-<資源 uuid>:9000`）；資料卷屬於這個資源，重新部署或重建應用不會動到檔案；使用 Coolify 的排程備份（資料卷，見 §13.3）。
   - **manna-dls-minio**（2026-12-02 已停用）：舊的 MinIO 資源，服務已停止、備份排程已關閉；資料卷 `nnev8noly7rbvh2tube0owxx_minio-data` 暫時保留，確認不需要再刪。
 - 應用與 RustFS 資源都開啟「Connect to predefined network」（RustFS 的 compose 明確加入外部網路 `coolify`），應用才能連到資料庫與 RustFS。
-- 環境變數（在 Coolify 設定，不進版本庫）：`DATABASE_URL`（資料庫資源的 Postgres URL (internal)）、`AI_PROVIDER`、`AI_MODEL`、`ANTHROPIC_API_KEY`、`DEMO_MODE`；`ADMIN_BOOTSTRAP_CODE` 由 Coolify 自動產生（`SERVICE_PASSWORD_ADMINCODE`）；`S3_ENDPOINT`、`S3_ACCESS_KEY`、`S3_SECRET_KEY`（RustFS 資源的內部網址與金鑰，見 §13.3）；選填 `DATABASE_MAX_CONNECTIONS`（API 連線池上限，預設 20；部署時新舊兩個容器會短暫並存，兩倍要遠低於資料庫的 `max_connections`）。
+- 環境變數（在 Coolify 設定，不進版本庫）：`DATABASE_URL`（資料庫資源的 Postgres URL (internal)）、`AI_PROVIDER`、`AI_MODEL`、`ANTHROPIC_API_KEY`、`DEMO_MODE`；Google 登入的 `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`、`GOOGLE_REDIRECT_URI`、`IDENTITY_KEY`（另外備份）與只對空資料庫有用的 `ADMIN_BOOTSTRAP_EMAIL`（見 README「Google 登入」）；`S3_ENDPOINT`、`S3_ACCESS_KEY`、`S3_SECRET_KEY`（RustFS 資源的內部網址與金鑰，見 §13.3）；選填 `DATABASE_MAX_CONNECTIONS`（API 連線池上限，預設 20；部署時新舊兩個容器會短暫並存，兩倍要遠低於資料庫的 `max_connections`）。
 - nginx：`manna.biobank.tw` 反向代理到 `127.0.0.1:8080`，沿用 Certbot 憑證。
 - 備份：資料庫資源與 RustFS 資料卷都用 Coolify 的每日排程備份，只存在主機本機（規格 6.2 要求每日加密備份並定期還原演練；異地備份目的地待定）。
 
@@ -276,7 +275,7 @@ API 合約見 `docs/API.md`「Phase 2.2：教材與註記」；給規格 §12 �
 | 歷屆考題分析（規格 §9.6） | 未開始；沒有考題資料（見 §12） |
 | 教材庫、原檔儲存與註記（Phase 2.2） | **已完成**，見 §13.3 |
 | 教師端的課綱連結與詞彙分析畫面 | 待課例 SOP、學習單產生器接上；API 已有 |
-| Google 登入（規格第一年正式版） | **進行中**（issue #267）：改成 Google 登入**＋開放註冊**，不用白名單——任何 Google 帳戶都能自己建立帳號（研究編號自動產生 `T-{年}-{流水號}`），主持人可關閉「開放註冊」、停用帳號、替現有帳號指定 Email。和規格原本寫的「白名單」不同，2026-12-05 決定。邀請碼在現有帳號都綁好 Google 後移除 |
+| Google 登入（規格第一年正式版） | **已完成**（issue #267）：改成 Google 登入**＋開放註冊**，不用白名單——任何 Google 帳戶都能自己建立帳號（研究編號自動產生 `T-{年}-{流水號}`），主持人可關閉「開放註冊」、停用帳號、替現有帳號指定 Email。和規格原本寫的「白名單」不同，2026-12-05 決定。現有帳號都綁好 Google 之後，邀請碼登入已移除 |
 | staging 測試環境 | 待辦；Coolify 同專案另開環境，含獨立網站與資料庫 |
 | AI 模型 | 暫不啟用；等國網中心模型 API |
 | 資料庫異地備份 | 待主持人決定核准的儲存位置 |

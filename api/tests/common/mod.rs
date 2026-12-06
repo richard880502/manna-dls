@@ -38,8 +38,6 @@ pub fn err_message(body: &Value) -> &str {
     body["error"]["message"].as_str().unwrap_or_default()
 }
 
-pub const BOOTSTRAP_CODE: &str = "boot-strap-test-code";
-
 pub struct TestApp {
     pub app: Router,
     /// The internal listener's router (only the memory forwarder).
@@ -189,11 +187,7 @@ impl TestApp {
         }
 
         let mut config = Config::for_tests(url);
-        config.admin_bootstrap_code = Some(BOOTSTRAP_CODE.to_string());
         customize(&mut config);
-        auth::bootstrap_admin(&pool, config.admin_bootstrap_code.as_deref())
-            .await
-            .expect("bootstrap");
         let state = AppState::new(pool.clone(), config);
         let app = build_app(state.clone());
         let internal = build_internal_app(state.clone());
@@ -387,38 +381,46 @@ impl TestApp {
         .await
     }
 
-    pub async fn login(&self, code: &str) -> (String, Value) {
-        let (s, v) = self
-            .post("/api/auth/login", None, json!({ "code": code }))
-            .await;
-        assert_eq!(s, StatusCode::OK, "login failed: {v}");
-        (
-            v["token"].as_str().unwrap().to_string(),
-            v["teacher"].clone(),
+    /// A new session for the account `research_id`, made with `track` and `role` on first use
+    /// (later calls land on the same account, whatever they pass). Returns the token and the
+    /// account id. Signing in is Google's (`common::google` drives that flow); most tests only
+    /// need someone signed in, so this writes the account and session directly.
+    pub async fn account(&self, research_id: &str, track: &str, role: &str) -> (String, i64) {
+        sqlx::query(
+            "INSERT INTO teachers (research_id, school_track, role) VALUES ($1, $2, $3)
+             ON CONFLICT (research_id) DO NOTHING",
         )
+        .bind(research_id)
+        .bind(track)
+        .bind(role)
+        .execute(&self.db)
+        .await
+        .expect("create account");
+        let id: i64 = sqlx::query_scalar(
+            "SELECT id FROM teachers WHERE research_id = $1 AND deleted_at IS NULL",
+        )
+        .bind(research_id)
+        .fetch_one(&self.db)
+        .await
+        .expect("account id");
+        let token = auth::create_session(&self.db, id).await.expect("session");
+        (token, id)
     }
 
+    /// `PI-001`, the first PI.
     pub async fn pi_token(&self) -> String {
-        self.login(BOOTSTRAP_CODE).await.0
+        self.account(auth::BOOTSTRAP_RESEARCH_ID, "general", "pi")
+            .await
+            .0
     }
 
-    /// Creates an invite through the PI and logs the new teacher in.
+    /// A signed-in 教師 account.
     pub async fn teacher(&self, research_id: &str, track: &str) -> String {
         self.teacher_with_id(research_id, track).await.0
     }
 
     pub async fn teacher_with_id(&self, research_id: &str, track: &str) -> (String, i64) {
-        let pi = self.pi_token().await;
-        let (s, v) = self
-            .post(
-                "/api/admin/invites",
-                Some(&pi),
-                json!({ "research_id": research_id, "school_track": track }),
-            )
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        let (token, teacher) = self.login(v["code"].as_str().unwrap()).await;
-        (token, teacher["id"].as_i64().expect("teacher id"))
+        self.account(research_id, track, "teacher").await
     }
 
     pub async fn create_unit(&self, token: &str, title: &str) -> i64 {

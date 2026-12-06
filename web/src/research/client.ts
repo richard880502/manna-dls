@@ -70,14 +70,6 @@ export const research = {
       return null;
     }
   },
-  login: async (code: string) => {
-    const result = await response("/auth/login", null, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code }),
-    });
-    return (await result.json() as { token: string }).token;
-  },
   session: (token: string, signal?: AbortSignal) => get<Session>("/session", token, signal),
   overview: (token: string, signal?: AbortSignal) => get<Overview>("/overview", token, signal),
   teachers: (token: string, offset: number, signal?: AbortSignal) =>

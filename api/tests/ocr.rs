@@ -546,16 +546,7 @@ async fn open_runs_are_resumed_or_failed_after_a_restart() {
 async fn knowledge_base_files_never_read_are_started_at_startup() {
     let dir = TempDir::new();
     let app = test_app!(dir.configure(None, Some(OcrConfig::fake())));
-    let pi = app.pi_token().await;
-    let (s, v) = app
-        .post(
-            "/api/admin/invites",
-            Some(&pi),
-            json!({ "research_id": "KB-OCR-1", "school_track": "general", "role": "kb_manager" }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    let kb = app.login(v["code"].as_str().unwrap()).await.0;
+    let kb = app.account("KB-OCR-1", "general", "kb_manager").await.0;
     let t = app.teacher("T-OCR-7", "general").await;
 
     // A knowledge-base image and a teacher's own image, both read after their uploads.

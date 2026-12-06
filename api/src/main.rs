@@ -5,9 +5,7 @@ use anyhow::Context;
 use manna_api::config::{AiProviderKind, Config};
 use manna_api::storage::s3::S3Storage;
 use manna_api::storage::{StorageBackend, StorageConfig};
-use manna_api::{
-    auth, build_app, build_internal_app, db, kb_embeddings, materials, worksheet, AppState,
-};
+use manna_api::{build_app, build_internal_app, db, kb_embeddings, materials, worksheet, AppState};
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -55,9 +53,6 @@ async fn run() -> anyhow::Result<()> {
     db::migrate(&pool)
         .await
         .context("database migration failed")?;
-    auth::bootstrap_admin(&pool, config.admin_bootstrap_code.as_deref())
-        .await
-        .context("creating bootstrap invite failed")?;
 
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
     report_storage(&config.storage);

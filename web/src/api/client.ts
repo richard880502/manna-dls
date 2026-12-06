@@ -82,8 +82,6 @@ import type {
   DecisionRequest,
   EmbeddingStatus,
   ImportResult,
-  InviteRequest,
-  InviteResponse,
   KnowledgeImportResult,
   KnowledgeItemRow,
   KnowledgeItemsQuery,
@@ -423,8 +421,6 @@ export const api = {
   },
   // 公開
   config: () => get<AppConfig>("/config"),
-  login: (code: string) =>
-    request<LoginResponse>("POST", "/auth/login", { json: { code }, skipAuthHandler: true }),
   /** Whether Google sign-in and registration are open (no sign-in needed). */
   authConfig: () => request<AuthConfig>("GET", "/auth/config", { token: null, skipAuthHandler: true }),
   /** After Google's redirect: the ticket is an HttpOnly cookie the browser sends by itself. */
@@ -907,7 +903,6 @@ export const api = {
     saveAiModel: (body: AiModelRequest) => put<AiModelSettings>("/admin/ai-model", body),
     /** 刪除後台設定，回到環境變數預設 */
     resetAiModel: () => del<AiModelSettings>("/admin/ai-model"),
-    createInvite: (body: InviteRequest) => post<InviteResponse>("/admin/invites", body),
     /** 帳號與角色：未刪除的帳號，最早加入的在前 */
     listAccounts: () => get<Account[]>("/admin/accounts"),
     /** 變更角色；對方下一次操作時生效。自己的角色、最後一位主持人 → 409 */
