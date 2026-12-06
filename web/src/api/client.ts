@@ -1,3 +1,4 @@
+import type { WorksheetPolishDecision, WorksheetPolishPreview, WorksheetPolishTarget } from "./types/worksheet";
 import { loadToken } from "../lib/storage";
 import type {
   ComposeAdaptation,
@@ -639,6 +640,10 @@ export const api = {
     get<WsBlockHistory>(blockPath(id, blockId, "history")),
   adoptWorksheetBlockVersion: (id: number, blockId: string, body: AdoptWsBlockVersionRequest) =>
     post<WsBlockAdopted>(blockPath(id, blockId, "adopt"), body),
+  polishWorksheetText: (id: number, target: WorksheetPolishTarget, original: string) =>
+    post<WorksheetPolishPreview>(`/worksheets/${id}/text-polish`, { target, original }),
+  decideWorksheetPolish: (id: number, proposalId: number, body: WorksheetPolishDecision) =>
+    post<{ version_no: number | null }>(`/worksheets/${id}/text-polish/${proposalId}/decision`, body),
   // 逐區修改與註記
   listWorksheetComments: (id: number) => get<WorksheetComment[]>(`/worksheets/${id}/comments`),
   createWorksheetComment: (id: number, body: CreateWorksheetCommentRequest) =>

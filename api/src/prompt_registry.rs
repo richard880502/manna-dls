@@ -330,6 +330,18 @@ pub static REGISTRY: &[PromptInfo] = &[
     },
     // ------------------------------------------------------------ 逐區與對話修改
     PromptInfo {
+        key: "worksheet_text_polish",
+        name_zh: "學習單文字潤飾",
+        group: G_REVISE,
+        description: "依班級特性潤飾老師選取的英文欄位。保留原意、題號、填答空格，由老師先看建議再決定。",
+        uses_user_template: true,
+        vars: vars![
+            req("original", "原文"),
+            auto("field", "欄位"),
+            auto("class_profile", "班級特性"),
+        ],
+    },
+    PromptInfo {
         key: "worksheet_block_revise",
         name_zh: "逐區修改：改一個區塊",
         group: G_REVISE,

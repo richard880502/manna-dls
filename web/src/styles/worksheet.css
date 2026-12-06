@@ -2467,3 +2467,28 @@ button.bloom-seg:focus-visible {
 .ws-adapt-banner p {
   margin: 0;
 }
+
+.ws-text-polish-action {
+  font-size: var(--text-sm);
+}
+
+.ws-text-polish-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-md);
+}
+
+.ws-text-polish-comparison p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ws-text-polish-comparison textarea {
+  width: 100%;
+}
+
+@media print {
+  .ws-text-polish-action {
+    display: none;
+  }
+}

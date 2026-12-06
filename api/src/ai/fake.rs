@@ -87,6 +87,9 @@ pub fn complete(req: &LlmRequest, model: &str) -> Result<LlmResponse, ProviderEr
     let ctx = &req.fake_context;
     let json = match ctx["task"].as_str() {
         Some("teacher_memory_extract") => crate::memory::fake_extract(ctx),
+        Some("worksheet_text_polish") => json!({
+            "text": ctx["original"].as_str().unwrap_or_default().replace("Kindly ", "Please "),
+        }),
         Some("core_assist") => core_assist(ctx, invalid),
         Some("plan_suggest") => {
             plan_suggest(ctx, invalid, has("FAKE_KB_EMPTY"), has("FAKE_NO_DIFF"))

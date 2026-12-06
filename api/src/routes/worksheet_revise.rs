@@ -8,6 +8,7 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::application::worksheets::polish;
 use crate::application::worksheets::proposals::{self, Decided};
 use crate::application::worksheets::WorksheetService;
 use crate::audit::log_usage;
@@ -22,6 +23,34 @@ use crate::worksheet::comments::{
 use crate::worksheet::revise::{self as rv, Proposal};
 use crate::worksheet::store;
 use crate::AppState;
+
+#[derive(Deserialize)]
+pub(super) struct PolishText {
+    target: polish::Target,
+    original: String,
+}
+
+pub(super) async fn polish_text(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(id): ApiPath<i64>,
+    ApiJson(req): ApiJson<PolishText>,
+) -> AppResult<Json<polish::Preview>> {
+    Ok(Json(
+        polish::preview(&state, teacher.id(), id, req.target, req.original).await?,
+    ))
+}
+
+pub(super) async fn decide_polish(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath((id, proposal_id)): ApiPath<(i64, i64)>,
+    ApiJson(req): ApiJson<polish::Decision>,
+) -> AppResult<Json<polish::Saved>> {
+    Ok(Json(
+        polish::decide(&state, teacher.id(), id, proposal_id, req).await?,
+    ))
+}
 
 // ---------------------------------------------------------------- 註記
 
