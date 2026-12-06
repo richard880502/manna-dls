@@ -16,6 +16,7 @@ import { GlossaryBox } from "../worksheet/Glossary";
 import { OrganizerView } from "../worksheet/Organizer";
 import { printedObjective } from "../../lib/objectives";
 import { SlotPicture, viewOfSheetImage } from "../worksheet/SlotPicture";
+import { SupportBox } from "./SupportBox";
 
 /** A block's name in the teacher's words: 「A 暖身」, 「Exit ticket」. */
 const sheetBlockName = (b: Pick<WsSheetBlock, "kind" | "label">) =>
@@ -162,10 +163,7 @@ export function SheetPreview({
             )}
             {b.supports.map((s, i) => (
               // oxlint-disable-next-line react/no-array-index-key -- supports have no id on the sheet
-              <div key={i} className="ws-support">
-                <p className="ws-support-head">{s.heading ?? s.kind}</p>
-                <p className="prep-pre">{s.content}</p>
-              </div>
+              <SupportBox key={i} support={s} />
             ))}
             {b.items.length > 0 && (
               <ol className="ws-items">
