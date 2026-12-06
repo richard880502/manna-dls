@@ -7,7 +7,7 @@ import { Icon } from "../Icon";
 const FOLD_KEY = "manna.aboutMe.open";
 
 /**
- * 關於我: the teacher's own labels (「高二英文」「學測作文」), at most four, shown only to her. A
+ * 我的關鍵字 (named 關於我 before #278): the teacher's own labels (「高二英文」「學測作文」), at most four, shown only to her. A
  * collapsible group with ＋ to add one (type, Enter) and × on each chip to remove it. Every change
  * saves the whole set (PUT /api/me/tags).
  */
@@ -90,7 +90,7 @@ export function AboutMe({ className }: { className?: string }) {
           onClick={() => setOpen(!open)}
         >
           <Icon name="chevron" className={`about-me-chevron${open ? "" : " is-folded"}`} />
-          <span id={`${ids}-title`}>關於我</span>
+          <span id={`${ids}-title`}>我的關鍵字</span>
         </button>
         <button
           type="button"
