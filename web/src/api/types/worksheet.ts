@@ -490,7 +490,11 @@ export interface WsBlockSource {
 
 export type WorksheetPolishTarget =
   | { field: "instructions"; block_id: string }
-  | { field: "prompt"; block_id: string; item_id: string };
+  | { field: "prompt"; block_id: string; item_id: string }
+  | { field: "block_title"; block_id: string }
+  | { field: "item_support"; block_id: string; item_id: string; kind: "hint" | "frame" }
+  | { field: "objective"; objective_id: string }
+  | { field: "objective_setting"; kind: ObjectiveKind };
 
 export interface WorksheetPolishPreview {
   id: number;

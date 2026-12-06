@@ -85,6 +85,7 @@ export function ItemEditor({
             <span>{hintTitle}</span>
             <SheetText
               label={`${hintTitle} ${no}`}
+              polish={{ field: "item_support", kind: "hint", block_id: blockId, item_id: item.id }}
               note={{ block_id: blockId, field: "item", item_id: item.id, offsets: false, onNote: setDraft }}
               value={hint}
               placeholder="Hint: …"
@@ -99,6 +100,7 @@ export function ItemEditor({
           <span>{frameLabel}</span>
           <SheetText
             label={`${frameLabel} ${no}`}
+            polish={{ field: "item_support", kind: "frame", block_id: blockId, item_id: item.id }}
               note={{ block_id: blockId, field: "item", item_id: item.id, offsets: false, onNote: setDraft }}
             value={frame}
             placeholder="Hello, everyone. My answer is ___ because ___. Thank you."

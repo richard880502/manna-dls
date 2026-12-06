@@ -188,6 +188,7 @@ export function BlockSection({
         {label && <span className="ws-letter">{label}.</span>}
         <SheetText
           label={`區塊標題 ${name}`}
+          polish={{ field: "block_title", block_id: block.id }}
           className="is-title"
           note={{ block_id: block.id, field: "title", onNote: setDraft }}
           value={block.title}

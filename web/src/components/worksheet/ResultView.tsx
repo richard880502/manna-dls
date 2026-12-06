@@ -217,6 +217,7 @@ export function ResultView({
                 <li key={o.id}>
                   <SheetText
                     label={`學習目標 ${i + 1}`}
+                    polish={{ field: "objective", objective_id: o.id }}
                     value={o.student_facing_en}
                     placeholder={o.text || "I can …"}
                     disabled={locked}
