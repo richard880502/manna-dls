@@ -387,6 +387,8 @@ export const api = {
   /** 稱呼：空字串或 null 就清掉。 */
   setDisplayName: (displayName: string | null) =>
     put<{ display_name: string | null }>("/me/display-name", { display_name: displayName }),
+  /** 姓氏（#281）：空字串或 null 就清掉；分享時選「王老師」的貼文會跟著改。 */
+  setSurname: (surname: string | null) => put<{ surname: string | null }>("/me/surname", { surname }),
   notifications: (limit?: number) => get<NotificationList>("/notifications", { limit }),
   /** `ids` marks those; `upToId` marks everything up to it; neither marks every unread one. */
   readNotifications: (opts: { ids?: number[]; upToId?: number } = {}) =>

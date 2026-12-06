@@ -11,7 +11,8 @@ export interface CommunityRemixSource {
   owner_name: string;
 }
 
-export type CommunityShareName = "code" | "anonymous";
+/** 分享時的名稱：研究代號、「一位老師」，或「{姓氏}老師」（#281，要先設定姓氏）。 */
+export type CommunityShareName = "code" | "anonymous" | "surname";
 
 /** 探索、我的收藏的一張卡片，以及預覽的標頭 */
 export interface CommunityMeta {

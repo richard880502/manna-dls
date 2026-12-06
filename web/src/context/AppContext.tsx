@@ -35,6 +35,8 @@ interface AppContextValue {
   patchConfig: (change: Partial<AppConfig>) => void;
   /** 設定稱呼 (saves it on the server) and updates the signed-in account everywhere it shows. */
   setDisplayName: (name: string | null) => Promise<void>;
+  /** 姓氏（#281）：存好後回傳伺服器整理過的姓氏。 */
+  setSurname: (surname: string | null) => Promise<string | null>;
   /** Keeps a session the server just created (Google sign-in or registration). */
   signIn: (session: LoginResponse) => void;
   logout: () => Promise<void>;
@@ -227,6 +229,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const setSurname = useCallback(async (surname: string | null) => {
+    const saved = await api.setSurname(surname);
+    setTeacher((current) => {
+      if (!current) return current;
+      const next = { ...current, surname: saved.surname };
+      saveTeacher(next);
+      return next;
+    });
+    return saved.surname;
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await api.logout();
@@ -262,6 +275,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setCurrentClassId,
       patchConfig,
       setDisplayName,
+      setSurname,
       signIn,
       logout,
       retryAuth,
@@ -281,6 +295,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setCurrentClassId,
       patchConfig,
       setDisplayName,
+      setSurname,
       signIn,
       logout,
       retryAuth,

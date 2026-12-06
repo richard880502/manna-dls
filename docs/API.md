@@ -4254,6 +4254,7 @@ interface Home {
 - `lookback`：先找台灣日期今天、在往年建立的單元（「那年今天」）；沒有就取 28 天前以上、最接近 91 天前建立的單元；都沒有是 `null`。
 - `PUT /api/me/display-name`：去頭尾空白，1–20 字，不含控制字元；空字串或 `null` 清掉（回 `null`）；欄位缺少 → 400。超過 20 個字（以字元計）、含控制字元或 Unicode 格式字元（零寬、雙向控制）→ 400。記一筆 `usage_logs`（`event = display_name_changed`，`payload = {"set": true|false}`，**不記內容**）。
 - `GET /api/me` 的 `Teacher` 多 `display_name: string | null`。稱呼只給本人看：不出現在社群的卡片與貼文、研究匯出與 `research.*` 視圖（`research.teachers` 不含它）。
+- 姓氏（#281，migration `0091_share_surname.sql`）：`Teacher.surname: string | null`；`PUT /api/me/surname { surname }` 設定（`null` 或空白清掉），註冊時也可以選填 `surname`。1–10 個字，只能是文字（字母，加上名字裡的空白、連字號、撇號、間隔號），結尾的「老師」會拿掉；不合規則 400。只在分享時選 `surname` 的貼文上給其他老師看到（「王老師」），不進通知、研究視圖與匯出；`usage_logs` 的 `surname_changed` 只記有沒有設定。帳號選單有「設定姓氏／修改姓氏」。
 - `teachers.display_name`（`TEXT`，可空，`CHECK` 去空白後 1–20 字）與視圖 `research.teacher_usage`（`teacher_id`、`research_id`、`prompt_tokens`、`completion_tokens`、`model_calls`、`active_seconds`）由 migration `0080` 建立；視圖取代舊首頁統計的查詢條件（排除 `pending` 與 `admin_model_test`），不含稱呼。
 - 「本週熱門」的一週是依**分享時間**（`shared_at`）算的，卡片上的被借用次數則是累計的全部次數，不只這一週。
 - 舊的 `GET /api/home-stats` 仍在，但網頁不再呼叫；`POST /api/home-stats/worksheet-activity`（接受 UTC 時戳 `{ started_at, ended_at }`，每次最多 30 秒，成功回 `204`，只記有互動的前景學習單工作頁，伺服器按教師與台灣日期合併重疊區間）仍由學習單工作頁使用。
@@ -4469,7 +4470,7 @@ interface WsTemplateDetail { /* …既有欄位… */
 |---|---|
 | `GET`／`PUT /api/admin/community-settings` | PI。`GET` → `{enabled, resources_enabled}`（開關本身的值）。`PUT {enabled?, resources_enabled?}`（至少一個，否則 400）→ 同樣兩欄。`enabled` 預設 false、`resources_enabled` 預設 true；每個改動寫 `usage_logs`（`setting_changed`）。其他人 403 |
 | `GET /api/worksheets/{id}/share` | 只有擁有者；別人的、已刪除的或還沒有內容的學習單 404。→ 這份學習單在「我的分享」的那一列（形狀同 `GET /api/community/mine` 的 `items[]`，不含 `match`）。「我的作品」的「分享」用它打開分享視窗 |
-| `PUT /api/worksheets/{id}/share` | 只有擁有者（別人 404）。`{shared: true, name: "code"｜"anonymous", allow_remix?: bool}` 分享或改選項（第一次分享 `name` 必填，沒有預設；沒有內容的學習單 409；`allow_remix` 沒給：新分享為 true、改選項時維持原值）。`{shared: false}` 取消分享（立即生效，重複取消無害；貼文、說明、連結、圖片和收藏都留著）。另可帶 `note?`（≤ 2000 字）、`links?: [{url, label?, kind?}]`、`images?: [image_id…]`（沒帶＝不變；非空時需要第二個開關）。→ `{id, post_id, shared, shared_at, name, allow_remix, hidden, note, links, images}`（`id` 是學習單；`post_id` 在還沒有貼文時是 `null`；`hidden`＝主持人已隱藏，仍是 `shared` 但沒有人看得到） |
+| `PUT /api/worksheets/{id}/share` | 只有擁有者（別人 404）。`{shared: true, name: "code"｜"anonymous"｜"surname", allow_remix?: bool}` 分享或改選項（第一次分享 `name` 必填，沒有預設；沒有內容的學習單 409；`allow_remix` 沒給：新分享為 true、改選項時維持原值）。`{shared: false}` 取消分享（立即生效，重複取消無害；貼文、說明、連結、圖片和收藏都留著）。另可帶 `note?`（≤ 2000 字）、`links?: [{url, label?, kind?}]`、`images?: [image_id…]`（沒帶＝不變；非空時需要第二個開關）。→ `{id, post_id, shared, shared_at, name, allow_remix, hidden, note, links, images}`（`id` 是學習單；`post_id` 在還沒有貼文時是 `null`；`hidden`＝主持人已隱藏，仍是 `shared` 但沒有人看得到） |
 | ★ `POST /api/worksheets/{id}/share/images` | multipart 欄位 `file`；只有擁有者（別人 404）。替這份學習單的貼文上傳一張**未發佈**的圖（分享請求的 `images` 列了才上牆），還沒有貼文時先建立一筆沒有分享的貼文。→ 201 `image`；這則貼文已有 8 張未發佈的 409；格式不對／太大／壞檔 400 |
 | `GET /api/community/worksheets` | 探索：所有分享中、未刪除的學習單（含自己的，`is_mine`）。查詢：`q`（搜尋字，≤ 100 字，規則見 `docs/SEARCH.md`；比對標題 5、素材類型與學生任務 `labels` 3、內容／語言目標 `objectives` 2，不搜學習單內文；`%`、`_` 當一般字元）、`sort` = `relevance`（有 `q` 時的預設，相關程度高到低再依分享時間新到舊）／`newest`（沒有 `q` 時的預設）／`remixed`／`saved`（明確指定的排序優先；`relevance` 沒有搜尋字時等同 `newest`）、`output` = `worksheet`／`comprehension`／`tiered`、`level` = `basic`／`standard`／`advanced`（有這個版本）、`since_days`（1–366，只留最近 N 天內**分享**〔`shared_at`〕的，超出範圍 400）、`limit`（預設 24，最多 60）、`offset`。→ `{items: [Card], total, limit, offset}`。有搜尋字時每張 Card 多 `match: {fields: ("title"\|"labels"\|"objectives")[], snippet: null}`，沒有搜尋字時沒有 `match` |
 | `GET /api/community/saves` | 我的收藏，最新收藏在前；同樣的查詢；有搜尋字時先依相關程度（其他 `sort` 值照舊被忽略）。→ 同上（含 `match`），每項多 `saved_at`，另有 `unavailable`（已取消分享或刪除、現在看不到的收藏數） |
@@ -4487,7 +4488,7 @@ interface WsTemplateDetail { /* …既有欄位… */
 
 `Meta`（探索、收藏、預覽的標頭，**沒有任何人的編號**）：
 `{id, title, owner_name, shared_at, saves, remixes, stickers, my_sticker, is_mine, saved, allow_remix, output, levels}`（`stickers`＝貼紙數，`my_sticker`＝呼叫者自己送的那一張或 `null`；沒有誰送的）。
-`owner_name` 依 `share_name`：`code` 是研究代號，`anonymous` 是「一位老師」（匿名時絕不回代號）。
+`owner_name` 依 `share_name`：`code` 是研究代號，`anonymous` 是「一位老師」（匿名時絕不回代號），`surname` 是「{姓氏}老師」（#281：讀取時依擁有者**現在**的姓氏組成，清掉姓氏後顯示「一位老師」；沒有姓氏時選 `surname` 分享 400）。學習單與資源都一樣。
 `Preview`（預覽）另有 `blocks: [{id, label, title}]`：所選版本會印的區塊（學生版，依序；`label` 是印出的 A、B…，結語卡是 `""`），給「挑大題」用。
 `Card` = `Meta` + `has_note`（有說明文字；第二個開關關閉時 false）+ `cover`（學生版 `WsSheet` 的開頭：最多 2 區、每區 3 題、沒有圖，沒有內容時 `null`）。
 

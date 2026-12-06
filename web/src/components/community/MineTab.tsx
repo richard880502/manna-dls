@@ -7,14 +7,14 @@ import { useApp } from "../../context/AppContext";
 import { ErrorText, Loading } from "../common";
 import { Counts } from "./Counts";
 import { Cover } from "./Cover";
-import { ANONYMOUS_NAME, SHARE_NAME_LABEL, outputLabel } from "./labels";
+import { outputLabel, ownNameShown } from "./labels";
 import { MyResources } from "./MyResources";
 import { OwnPicker } from "./OwnPicker";
 import { ShareDialog } from "./ShareDialog";
 
 /** 我的分享: every worksheet of the teacher's with a plain 不公開／已分享 switch. */
 export function MineTab() {
-  const { communityResourcesEnabled } = useApp();
+  const { teacher, communityResourcesEnabled } = useApp();
   const [items, setItems] = useState<CommunityMine[] | null>(null);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -121,7 +121,7 @@ export function MineTab() {
                   {item.shared && (
                     <>
                       <p className="com-row-meta">
-                        名稱顯示為「{item.name === "code" ? SHARE_NAME_LABEL.code : ANONYMOUS_NAME}」，
+                        名稱顯示為「{ownNameShown(item.name, teacher?.surname)}」，
                         {item.allow_remix ? "允許改編" : "不開放改編"}
                       </p>
                       <Counts saves={item.saves} remixes={item.remixes} stickers={item.stickers} />

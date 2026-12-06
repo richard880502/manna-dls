@@ -5,13 +5,15 @@ import { date } from "../../lib/time";
 import { ConfirmDeleteDialog } from "../ConfirmDeleteDialog";
 import { ErrorText, Loading } from "../common";
 import { Counts } from "./Counts";
-import { ANONYMOUS_NAME, SHARE_NAME_LABEL } from "./labels";
+import { ownNameShown } from "./labels";
+import { useApp } from "../../context/AppContext";
 import { LINK_KIND_LABEL, linkText } from "./post";
 import { PostPicture } from "./PostText";
 import { ResourceDialog } from "./ResourceDialog";
 
 /** 我的分享, under the worksheets: the teacher's own resources (drafts, shared, taken down by the PI). */
 export function MyResources() {
+  const { teacher } = useApp();
   const [items, setItems] = useState<ResourceMine[] | null>(null);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -115,7 +117,7 @@ export function MyResources() {
                 {item.shared && (
                   <>
                     <p className="com-row-meta">
-                      名稱顯示為「{item.name === "code" ? SHARE_NAME_LABEL.code : ANONYMOUS_NAME}」
+                      名稱顯示為「{ownNameShown(item.name, teacher?.surname)}」
                     </p>
                     <Counts saves={item.saves} />
                   </>

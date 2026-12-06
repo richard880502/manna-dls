@@ -13,6 +13,8 @@ export interface Teacher {
   role: Role;
   /** 稱呼：老師自己輸入、只給她自己看（問候語和帳號選單）；沒設定是 null（舊版存在裝置上的帳號資料沒有這一欄）。 */
   display_name?: string | null;
+  /** 姓氏（#281）：分享時選「王老師」才會給其他老師看到；沒設定是 null（舊的裝置資料沒有這一欄）。 */
+  surname?: string | null;
   /** 由登入及 /me 端點提供。 */
   capabilities: Capability[];
 }
@@ -54,6 +56,8 @@ export interface GoogleRegisterRequest {
   school_track: SchoolTrack;
   /** 稱呼，選填（最多 20 字） */
   display_name?: string;
+  /** 姓氏，選填（最多 10 字，只能是文字）：分享時可以顯示「王老師」 */
+  surname?: string;
 }
 
 export interface OkResponse {
