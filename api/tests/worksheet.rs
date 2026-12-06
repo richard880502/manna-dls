@@ -451,7 +451,7 @@ async fn labels_outside_the_spec_sets_are_rejected() {
 }
 
 #[tokio::test]
-async fn only_the_selected_versions_are_made_and_they_share_the_core() {
+async fn only_the_selected_versions_are_made_and_they_ask_the_same_questions() {
     let app = test_app!();
     let t = app.teacher("T-001", "general").await;
     let id = direct(&app, &t, &passage("")).await["id"].as_i64().unwrap();
@@ -479,16 +479,10 @@ async fn only_the_selected_versions_are_made_and_they_share_the_core() {
             .collect()
     };
     let (b, a) = (prompts(&basic), prompts(&advanced));
-    assert!(
-        b.iter().any(|p| p.starts_with("Underline")),
-        "basic has the support item"
-    );
-    assert!(
-        a.iter().any(|p| p.starts_with("Do you agree")),
-        "advanced has the challenge item"
-    );
-    let core: Vec<&String> = b.iter().filter(|p| a.contains(p)).collect();
-    assert!(!core.is_empty(), "the core tasks are the same");
+    // Every version has the same questions in the same order (issue #289): the numbers match
+    // when a class uses both versions.
+    assert!(!b.is_empty());
+    assert_eq!(b, a, "the same questions in every version");
     let supports = |s: &Value| s["blocks"][1]["supports"].as_array().unwrap().len();
     assert!(supports(&basic) > supports(&advanced));
     // Same objectives in every version.

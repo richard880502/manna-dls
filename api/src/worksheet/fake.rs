@@ -429,10 +429,10 @@ pub fn tasks(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value {
                 k += 1;
                 items.push(item(format_at(i), &label, &sentence, k, "core"));
             }
+            // Every version has the same questions (issue #289): no 基礎版-only stepping stone and
+            // no 進階版-only extension any more. (The numbers they took stay skipped, so the fake
+            // questions keep their labels.)
             k += 1;
-            let mut support = item(FMT_SHORT, &label, &sentence, k, "support");
-            support["prompt_en"] = json!(format!("Underline the key sentence in {label}. Copy it here. (Question {k})"));
-            items.push(support);
             // The first 填空題 of the sheet without its blank (markers above).
             if (no_blank || blank_lost) && !blank_marked {
                 if let Some(it) = items.iter_mut().find(|i| i["answer_format"] == FMT_BLANK) {
@@ -447,15 +447,7 @@ pub fn tasks(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value {
                 }
             }
             k += 1;
-            let mut challenge = item(FMT_SHORT, &label, &sentence, k, "challenge");
-            challenge["prompt_en"] = json!(format!(
-                "Do you agree with the idea in {label}? Give two reasons, one of them from the text. (Question {k})"
-            ));
-            challenge["answer_en"] = json!("Answers will vary. Both reasons should be explained.");
-            challenge["evidence"] = Value::Null;
-            items.push(challenge);
-            // Bloom labels (prompt version 2): core from the function, support remember,
-            // challenge evaluate.
+            // Bloom labels (prompt version 2): from the function.
             let core_bloom = match function.1 {
                 "發現資訊" => "remember",
                 "整理資訊" => "understand",
@@ -463,11 +455,7 @@ pub fn tasks(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value {
                 _ => "analyze",
             };
             for it in &mut items {
-                it["bloom"] = json!(match it["tier"].as_str() {
-                    Some("support") => "remember",
-                    Some("challenge") => "evaluate",
-                    _ => core_bloom,
-                });
+                it["bloom"] = json!(core_bloom);
             }
             if run_no > 1 {
                 for it in &mut items {
@@ -511,7 +499,8 @@ pub fn tasks(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value {
             }
             if bi == 0 {
                 if cjk {
-                    items[core]["prompt_en"] = json!("請找出關鍵句 Find the key sentence.");
+                    let last = items.len() - 1;
+                    items[last]["prompt_en"] = json!("請找出關鍵句 Find the key sentence.");
                 }
                 if splice && !invalid {
                     items[0]["evidence"] = json!(spliced(text));

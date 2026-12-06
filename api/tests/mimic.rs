@@ -150,8 +150,9 @@ async fn a_sample_becomes_a_template_and_the_first_turn_follows_it() {
         // version 4 (0030_fill_in_blanks.sql) adds the 填空題 blank; version 5
         // (0036_template_supports.sql) the support boxes, 是非題 and one term per sheet; version 6
         // (0051_table_organizer_headers.sql) the table's headings and row labels; version 7
-        // (0060_objectives_not_items.sql) that the objectives are not questions.
-        assert_eq!(c["prompt"]["version_no"], 7);
+        // (0060_objectives_not_items.sql) that the objectives are not questions; version 8
+        // (0090_versions_same_questions.sql) no heading for a table's label column.
+        assert_eq!(c["prompt"]["version_no"], 8);
         assert!(c["prompt"]["system"]
             .as_str()
             .unwrap()
