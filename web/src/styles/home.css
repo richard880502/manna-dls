@@ -1330,8 +1330,8 @@
 
 .quick-design-count {
   display: grid;
-  grid-template-columns: auto auto;
-  justify-content: start;
+  /* The hint below spans both columns; 1fr takes its width, so 題數 stays next to its box. */
+  grid-template-columns: max-content 1fr;
   align-items: center;
   gap: var(--space-2xs) var(--space-xs);
   font-size: var(--text-sm);
@@ -1343,6 +1343,7 @@
 
 .quick-design-count input {
   width: 4.5rem;
+  justify-self: start;
 }
 
 .quick-design-count .quiet-note,
