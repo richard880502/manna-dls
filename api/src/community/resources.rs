@@ -1,7 +1,8 @@
 //! 資源: a community post that is not a worksheet (a video, an article, a picture, with the
 //! teacher's own words). Everything here needs both community switches (`require_resources`).
 //!
-//! Like worksheets, a 資源 is shared under a name the teacher chooses (`code` or `anonymous`);
+//! Like worksheets, a 資源 is shared under a name the teacher chooses (`code`, `anonymous` or
+//! `surname`, issue #281);
 //! the research id of an anonymous post is never selected. A post is a draft (never shared),
 //! shared, withdrawn (the row stays with its saves) or hidden by the PI (moderation.rs).
 
@@ -14,7 +15,8 @@ use sqlx::{PgPool, Postgres, QueryBuilder};
 
 use super::attachments::{self, ImageRef, Link, LinkInput};
 use super::{
-    clamp_paging, owner_name, post_on_wall, require_resources, ShareName, Sort, OWNER_CODE,
+    clamp_paging, owner_name, post_on_wall, require_resources, require_surname, ShareName, Sort,
+    MSG_NEEDS_NAME, OWNER_CODE,
 };
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
@@ -26,7 +28,6 @@ use crate::AppState;
 
 const MSG_NOT_FOUND: &str = "找不到這則資源，它可能已經取消分享。";
 const MSG_NOTHING: &str = "分享資源時，請至少寫說明文字、附上連結或圖片其中一項。";
-const MSG_NEEDS_NAME: &str = "分享時請選擇顯示的名字：name 需為 code 或 anonymous。";
 const MAX_QUERY_CHARS: usize = 100;
 /// A card shows this many characters of the body.
 const EXCERPT_CHARS: usize = 140;
@@ -671,6 +672,9 @@ pub async fn create(state: &AppState, teacher_id: i64, req: CreateRequest) -> Ap
     }
     let name = req.name.filter(|_| req.shared);
     let mut tx = state.db.begin().await?;
+    if let Some(name) = name {
+        require_surname(&mut *tx, teacher_id, name).await?;
+    }
     let (lesson, worksheet) = link_columns(&mut tx, teacher_id, req.link).await?;
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO community_posts
@@ -775,6 +779,7 @@ pub async fn update(
         if !has_content(&body, link_count, images) {
             return Err(AppError::bad_request(MSG_NOTHING));
         }
+        require_surname(&mut *tx, teacher_id, name).await?;
         Some(name)
     } else {
         None

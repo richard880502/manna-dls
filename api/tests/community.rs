@@ -980,6 +980,85 @@ fn assert_no_private_text(body: &Value, extra: &[&str]) {
 }
 
 #[tokio::test]
+async fn sharing_as_surname_teacher_shows_it_only_on_that_post_and_needs_the_surname_first() {
+    // Issue #281: 「王老師」 from the 姓氏 she set, or 代號 / 匿名 as before.
+    let app = test_app!();
+    switch(&app, true).await;
+    let owner = app.teacher("T-SURNAME", "general").await;
+    let reader = app.teacher("T-READER-2", "general").await;
+    let ws = private_worksheet(&app, &owner).await;
+
+    // Without a 姓氏 the choice is refused, so a post never starts out as 「一位老師」 by mistake.
+    let (s, v) = app
+        .put(
+            &format!("/api/worksheets/{ws}/share"),
+            Some(&owner),
+            json!({"shared": true, "name": "surname", "allow_remix": true}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+    assert!(
+        v["error"]["message"].as_str().unwrap().contains("姓氏"),
+        "{v}"
+    );
+
+    let (s, v) = app
+        .put(
+            "/api/me/surname",
+            Some(&owner),
+            json!({"surname": " 王老師 "}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["surname"], "王", "老師 is the sheet's");
+    let (_, me) = app.get("/api/me", Some(&owner)).await;
+    assert_eq!(me["surname"], "王");
+    let (s, _) = app
+        .put(
+            "/api/me/surname",
+            Some(&owner),
+            json!({"surname": "T-2026"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    share(&app, &owner, ws, "surname", true).await;
+    let list = explore(&app, &reader, "").await;
+    assert_eq!(list["items"][0]["owner_name"], "王老師");
+    assert_clean(&list, &["T-SURNAME"]);
+    let (_, preview) = app
+        .get(&format!("/api/community/worksheets/{ws}"), Some(&reader))
+        .await;
+    assert_eq!(preview["owner_name"], "王老師");
+    let (_, mine) = app
+        .get(&format!("/api/worksheets/{ws}/share"), Some(&owner))
+        .await;
+    assert_eq!(mine["name"], "surname");
+
+    // Cleared, the post says 「一位老師」 (nothing named stays behind).
+    app.put("/api/me/surname", Some(&owner), json!({"surname": null}))
+        .await;
+    let list = explore(&app, &reader, "").await;
+    assert_eq!(list["items"][0]["owner_name"], "一位老師");
+
+    // The 姓氏 is not a column of any research view, and its change is logged without it.
+    let columns: Vec<String> = sqlx::query_scalar(
+        "SELECT column_name::text FROM information_schema.columns
+          WHERE table_schema = 'research' AND column_name = 'surname'",
+    )
+    .fetch_all(&app.db)
+    .await
+    .unwrap();
+    assert!(columns.is_empty());
+    let logged: Vec<Value> =
+        sqlx::query_scalar("SELECT payload FROM usage_logs WHERE event = 'surname_changed'")
+            .fetch_all(&app.db)
+            .await
+            .unwrap();
+    assert_eq!(logged, vec![json!({"set": true}), json!({"set": false})]);
+}
+
+#[tokio::test]
 async fn an_anonymous_owner_is_never_named_and_private_material_never_leaves() {
     let app = test_app!();
     switch(&app, true).await;
