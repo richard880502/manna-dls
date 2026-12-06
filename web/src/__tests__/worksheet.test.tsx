@@ -194,6 +194,32 @@ beforeEach(() => {
   worksheetConfig.pollMs = 20;
 });
 describe("options: the four blocks of spec §5", () => {
+  it("polishes the content goal in settings and keeps the language goal", async () => {
+    const original = "Kindly explain the main idea.";
+    const suggestion = "Please explain the main idea.";
+    const language = "I can use because to give a reason.";
+    let state = wsState({ settings: { ...emptySettings(), content_objective: original, language_objective: language } });
+    const api = mockApi(routes(state, {
+      [`GET ${WS}`]: () => state,
+      [`POST ${WS}/text-polish`]: { id: 62, original, suggestion },
+      [`POST ${WS}/text-polish/62/decision`]: () => {
+        state = { ...state, version_no: 2, settings: { ...state.settings, content_objective: suggestion } };
+        return { version_no: 2 };
+      },
+    }));
+    const user = userEvent.setup();
+    renderApp("/worksheets/5");
+    await user.click(await screen.findByRole("button", { name: "潤飾 內容目標" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "潤飾 內容目標" }));
+    expect(await dialog.findByText(suggestion)).toBeInTheDocument();
+    expect(api.lastBody("POST", `${WS}/text-polish`)).toEqual({
+      target: { field: "objective_setting", kind: "content" }, original,
+    });
+    await user.click(dialog.getByRole("button", { name: "採用" }));
+    expect(await screen.findByDisplayValue(suggestion)).toBeInTheDocument();
+    expect(screen.getByDisplayValue(language)).toBeInTheDocument();
+  });
+
   it("shows exactly the four blocks with every label verbatim, the five 學生任務 sub-groups, and none of the forbidden labels", async () => {
     mockApi(routes(wsState()));
     renderApp("/worksheets/5");

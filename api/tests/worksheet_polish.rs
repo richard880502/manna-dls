@@ -11,7 +11,19 @@ async fn polish_previews_then_records_each_choice_against_the_worksheet() {
     let app = test_app!();
     let teacher = app.teacher("T-POLISH", "general").await;
     let other = app.teacher("T-POLISH-OTHER", "general").await;
-    let (status, created) = app.post("/api/worksheets", Some(&teacher), json!({})).await;
+    let (status, class) = app.post("/api/classes", Some(&teacher), json!({
+        "name": "Class A2", "class_profile": "A2 students need short classroom instructions.",
+    })).await;
+    assert_eq!(status, StatusCode::OK, "{class}");
+    let (status, created) = app
+        .post(
+            "/api/worksheets",
+            Some(&teacher),
+            json!({
+                "class_id": class["id"],
+            }),
+        )
+        .await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
     let id = created["id"].as_i64().unwrap();
     let mut content = store::latest(&app.db, id).await.unwrap().content;
@@ -118,5 +130,105 @@ async fn polish_previews_then_records_each_choice_against_the_worksheet() {
     assert_eq!(prompts.len(), 3);
     assert!(prompts
         .iter()
+        .all(|prompt| prompt.contains("A2 students need short classroom instructions.")));
+    assert!(prompts
+        .iter()
         .all(|prompt| !prompt.contains("Never sent to the model")));
+}
+
+#[tokio::test]
+async fn goal_polish_keeps_the_other_goal_and_manually_edited_student_lines() {
+    let app = test_app!();
+    let teacher = app.teacher("T-POLISH-GOALS", "general").await;
+    let (_, created) = app.post("/api/worksheets", Some(&teacher), json!({})).await;
+    let id = created["id"].as_i64().unwrap();
+    let worksheet = format!("/api/worksheets/{id}");
+    let settings = json!({
+        "settings": {
+            "content_objective": "Kindly explain the main idea.",
+            "language_objective": "Kindly give a reason.",
+        }
+    });
+    assert!(app
+        .put(&worksheet, Some(&teacher), settings)
+        .await
+        .0
+        .is_success());
+    let mut content = store::latest(&app.db, id).await.unwrap().content;
+    assert_eq!(content.objectives.len(), 2);
+    content.objectives[0].student_facing_en = "I can explain the main idea.".into();
+    store::save(&app.db, id, &content, None, &store::VersionSource::edit())
+        .await
+        .unwrap();
+
+    let polish = format!("{worksheet}/text-polish");
+    let (status, preview) = app
+        .post(
+            &polish,
+            Some(&teacher),
+            json!({
+                "target": {"field": "objective_setting", "kind": "content"},
+                "original": "Kindly explain the main idea.",
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    let (status, _) = app
+        .post(
+            &format!("{polish}/{}/decision", preview["id"]),
+            Some(&teacher),
+            json!({"choice":"adopt"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, state) = app.get(&worksheet, Some(&teacher)).await;
+    assert_eq!(
+        state["settings"]["content_objective"],
+        "Please explain the main idea."
+    );
+    assert_eq!(
+        state["settings"]["language_objective"],
+        "Kindly give a reason."
+    );
+    let latest = store::latest(&app.db, id).await.unwrap();
+    assert_eq!(
+        latest.content.objectives[0].text,
+        "Please explain the main idea."
+    );
+    assert_eq!(
+        latest.content.objectives[0].student_facing_en,
+        "I can explain the main idea."
+    );
+    assert_eq!(latest.content.objectives[1], content.objectives[1]);
+
+    let (status, preview) = app
+        .post(
+            &polish,
+            Some(&teacher),
+            json!({
+                "target": {"field": "objective", "objective_id": "teacher-l1"},
+                "original": "Kindly give a reason.",
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    let (status, _) = app
+        .post(
+            &format!("{polish}/{}/decision", preview["id"]),
+            Some(&teacher),
+            json!({"choice":"adopt"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, state) = app.get(&worksheet, Some(&teacher)).await;
+    assert_eq!(
+        state["settings"]["language_objective"],
+        "Kindly give a reason."
+    );
+    let latest = store::latest(&app.db, id).await.unwrap();
+    assert_eq!(latest.content.objectives[1].text, "Kindly give a reason.");
+    assert_eq!(
+        latest.content.objectives[1].student_facing_en,
+        "Please give a reason."
+    );
 }

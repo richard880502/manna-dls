@@ -149,11 +149,20 @@ pub async fn save(state: &AppState, teacher_id: i64, id: i64, req: SaveWorksheet
         let lexicon = crate::vocabulary::active(state).await?;
         vocab::relookup_levels(c, lexicon.as_deref());
     }
-    // The content first: a save over a newer version changes nothing at all.
+    // Commit the settings and version together. A field polish uses this same lock, so
+    // autosave cannot write the previous objectives after a newer polished version was saved.
+    let mut tx = db.begin().await?;
+    store::lock(&mut tx, id).await?;
+    let current = store::owned(&mut *tx, id, teacher_id).await?;
+    if current.settings.content_objective != ws.settings.content_objective
+        || current.settings.language_objective != ws.settings.language_objective
+    {
+        return Err(AppError::Conflict(store::MSG_EDITED_ELSEWHERE.to_string()));
+    }
     let version_no = match content {
         Some(c) => Some(
-            store::save(
-                db,
+            store::save_in_tx(
+                &mut tx,
                 id,
                 &c,
                 req.base_version_no,
@@ -164,17 +173,17 @@ pub async fn save(state: &AppState, teacher_id: i64, id: i64, req: SaveWorksheet
         ),
         None => None,
     };
-    store::update_fields(db, id, &title, &filename, &settings, &brief).await?;
+    store::update_fields(&mut *tx, id, &title, &filename, &settings, &brief).await?;
     if let Some(r) = &request {
-        store::set_request(db, id, r).await?;
+        store::set_request(&mut *tx, id, r).await?;
     }
     if let Some(t) = template {
-        store::set_template(db, id, t).await?;
+        store::set_template(&mut *tx, id, t).await?;
     }
     // A save that changed nothing (the editor's autosave of the same fields) is not a step.
     if !changed.is_empty() {
         log_usage(
-            db,
+            &mut *tx,
             teacher_id,
             "worksheet_saved",
             json!({
@@ -184,6 +193,7 @@ pub async fn save(state: &AppState, teacher_id: i64, id: i64, req: SaveWorksheet
         )
         .await?;
     }
+    tx.commit().await?;
     Ok(())
 }
 

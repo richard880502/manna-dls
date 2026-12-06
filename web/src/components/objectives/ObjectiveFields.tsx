@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import {
   ASK_MANNA,
   ASK_MANNA_LANGUAGE,
@@ -19,6 +19,8 @@ interface ObjectiveFieldsProps {
   onLanguage: (value: string) => void;
   /** Said under the two fields (the generator's: Manna drafts them when both are empty). */
   hint?: string;
+  contentAction?: ReactNode;
+  languageAction?: ReactNode;
   /** 請 Manna 擬內容目標, beside the first label (the generator's: drafts without pressing 產生). */
   onAsk?: () => void;
   /**
@@ -39,6 +41,8 @@ export function ObjectiveFields({
   onContent,
   onLanguage,
   hint = OBJECTIVES_HINT,
+  contentAction,
+  languageAction,
   onAsk,
   onAskLanguage,
 }: ObjectiveFieldsProps) {
@@ -50,6 +54,7 @@ export function ObjectiveFields({
         <label className="field-label" htmlFor={`${ids}-content`}>
           {CONTENT_OBJECTIVE_LABEL}
         </label>
+        {contentAction}
         {onAsk && (
           <button type="button" className="text-link is-plain" disabled={disabled} onClick={onAsk}>
             {ASK_MANNA}
@@ -70,6 +75,7 @@ export function ObjectiveFields({
         <label className="field-label" htmlFor={`${ids}-language`}>
           {LANGUAGE_OBJECTIVE_LABEL}
         </label>
+        {languageAction}
         {onAskLanguage && (
           <button
             type="button"

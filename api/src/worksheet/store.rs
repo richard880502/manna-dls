@@ -783,7 +783,7 @@ pub(crate) async fn save_in_tx(
 // ---------------------------------------------------------------- fields
 
 pub async fn update_fields(
-    db: &PgPool,
+    db: impl sqlx::PgExecutor<'_>,
     id: i64,
     title: &str,
     filename: &str,
@@ -853,7 +853,11 @@ pub async fn set_lesson(
 }
 
 /// Sets the teacher's request ("" clears it).
-pub async fn set_request(db: &PgPool, id: i64, request: &str) -> sqlx::Result<()> {
+pub async fn set_request(
+    db: impl sqlx::PgExecutor<'_>,
+    id: i64,
+    request: &str,
+) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE worksheets SET request = $2,
                 updated_at = CASE WHEN request = $2 THEN updated_at ELSE now() END
@@ -867,7 +871,11 @@ pub async fn set_request(db: &PgPool, id: i64, request: &str) -> sqlx::Result<()
 }
 
 /// Sets (or, with `None`, clears) the template a worksheet follows.
-pub async fn set_template(db: &PgPool, id: i64, template: Option<(i64, i32)>) -> sqlx::Result<()> {
+pub async fn set_template(
+    db: impl sqlx::PgExecutor<'_>,
+    id: i64,
+    template: Option<(i64, i32)>,
+) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE worksheets SET template_id = $2, template_version_no = $3, updated_at = now()
           WHERE id = $1",

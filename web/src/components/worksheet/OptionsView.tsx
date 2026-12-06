@@ -1,3 +1,4 @@
+import { TextPolishButton, WorksheetPolish } from "./TextPolish";
 import { OBJECTIVE_KIND_LABEL } from "../../lib/objectives";
 import { useNow } from "../../lib/useNow";
 import { useEffect, useId, useRef, useState } from "react";
@@ -305,14 +306,20 @@ export function OptionsView({ ws, onGenerated, onBack, onEditText, onPickParagra
 
       <section className="ws-opt" aria-labelledby={`${ids}-goal`}>
         <h2 id={`${ids}-goal`}>學習目標</h2>
-        <ObjectiveFields
-          content={settings.content_objective ?? ""}
-          language={settings.language_objective ?? ""}
-          disabled={locked}
-          hint={OPTIONS_OBJECTIVES_HINT}
-          onContent={(value) => setObjective("content_objective", value)}
-          onLanguage={(value) => setObjective("language_objective", value)}
-        />
+        <WorksheetPolish worksheetId={state.id} ws={ws}>
+          <ObjectiveFields
+            content={settings.content_objective ?? ""}
+            language={settings.language_objective ?? ""}
+            disabled={locked}
+            hint={OPTIONS_OBJECTIVES_HINT}
+            contentAction={<TextPolishButton target={{ field: "objective_setting", kind: "content" }}
+              label="內容目標" value={settings.content_objective ?? ""} disabled={locked} />}
+            languageAction={<TextPolishButton target={{ field: "objective_setting", kind: "language" }}
+              label="語言目標" value={settings.language_objective ?? ""} disabled={locked} />}
+            onContent={(value) => setObjective("content_objective", value)}
+            onLanguage={(value) => setObjective("language_objective", value)}
+          />
+        </WorksheetPolish>
       </section>
 
       {!fullWorksheet && (
