@@ -1762,7 +1762,8 @@ async fn a_question_copied_from_an_objective_is_sent_back_and_then_dropped() {
     assert_eq!((rows[0].0, rows[0].1.as_str()), (1, "blocked"));
     assert_eq!(failed(&rows[0].2), ["not_a_copy_of_objective"]);
     let snap = &rows[1].3;
-    assert_eq!(snap["prompt"]["version_no"], 7);
+    // Version 8 (0090_versions_same_questions.sql): no heading for a table's label column.
+    assert_eq!(snap["prompt"]["version_no"], 8);
     assert!(snap["prompt"]["system"]
         .as_str()
         .unwrap()
