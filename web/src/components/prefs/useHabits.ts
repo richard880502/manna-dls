@@ -186,8 +186,9 @@ export function useHabits(): Habits {
       } catch (e) {
         const message = errorMessage(e);
         // Only a 4xx answer (the preview expired, what it replaces changed, the limit is reached)
-        // needs a new 整理; anything else is worth sending again at the next save.
-        const canRetry = !(e instanceof ApiError) || e.status >= 500 || e.status === 429;
+        // needs a new 整理; anything else is worth sending again at the next save. A lost connection
+        // comes as status 0.
+        const canRetry = !(e instanceof ApiError) || e.status === 0 || e.status >= 500 || e.status === 429;
         if (canRetry) retryable.add(habit.candidate.id);
         result.failed.push({ statement: habit.candidate.statement, message, retry: canRetry });
         failedMessages.set(habit.candidate.id, message);

@@ -91,7 +91,7 @@ export function PreferencesPage() {
       for (const failed of result.failed) {
         problems.push(
           failed.retry
-            ? `「${failed.statement}」沒有記住：${failed.message} 它還在清單裡，再按一次「儲存我的偏好」就會再試。`
+            ? `「${failed.statement}」沒有記住：${failed.message} 它還在清單裡，再儲存一次就會再試。`
             : `「${failed.statement}」沒有記住：${failed.message} 它留在「確認好、等你儲存的習慣」裡，可以按「重新整理」放回「新增一個習慣」再確認一次。`,
         );
       }
@@ -131,7 +131,13 @@ export function PreferencesPage() {
       dialogSaving.current = false;
       return;
     }
-    if (!dirty && !dialogSaving.current) guard.blocker.proceed?.();
+    if (!dirty && !dialogSaving.current) {
+      try {
+        guard.blocker.proceed?.();
+      } catch {
+        // The dialog already reset or proceeded this blocker; react-router has moved on.
+      }
+    }
   }, [dirty, guard.blocker]);
 
   const saveFromDialog = () => {

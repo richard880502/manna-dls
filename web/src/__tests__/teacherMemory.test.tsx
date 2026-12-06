@@ -325,7 +325,7 @@ describe("confirmed teaching habits", () => {
     await user.click(await screen.findByRole("button", { name: "確認" }));
     await user.click(screen.getByRole("button", { name: "儲存我的偏好" }));
     expect(
-      await screen.findByText(/「每份學習單最後加一題反思。」沒有記住：.*再按一次「儲存我的偏好」就會再試。/),
+      await screen.findByText(/「每份學習單最後加一題反思。」沒有記住：.*再儲存一次就會再試。/),
     ).toBeInTheDocument();
     const queued = await screen.findByRole("region", { name: "確認好、等你儲存的習慣" });
     expect(within(queued).getByText("每份學習單最後加一題反思。")).toBeInTheDocument();
@@ -340,6 +340,86 @@ describe("confirmed teaching habits", () => {
       ).toEqual([41, 41]),
     );
     expect(await screen.findByText(/記住 1 個新習慣/)).toBeInTheDocument();
+  });
+
+  it("a habit that failed for a lost connection is sent again at the next save", async () => {
+    let confirms = 0;
+    const api = mockApi({
+      ...baseRoutes(),
+      "GET /api/me/memories": memories([row]),
+      "POST /api/me/memories/preview": { id: 42, statement: "每份學習單最後加一題反思。", replaces_id: null },
+      "POST /api/me/memories": (call: MockCall) => {
+        if (!(call.body as { confirmed: boolean }).confirmed) return { ok: true, cancelled: true };
+        confirms += 1;
+        if (confirms === 1) throw new TypeError("Failed to fetch");
+        return { id: 3 };
+      },
+    });
+    signIn();
+    const user = userEvent.setup();
+    renderApp("/preferences");
+    await user.type(await screen.findByLabelText("新增一個習慣"), "之後每份學習單最後加一題反思");
+    await user.click(screen.getByRole("button", { name: "整理後讓我確認" }));
+    await user.click(await screen.findByRole("button", { name: "確認" }));
+    await user.click(screen.getByRole("button", { name: "儲存我的偏好" }));
+    expect(
+      await screen.findByText(/「每份學習單最後加一題反思。」沒有記住：.*再儲存一次就會再試。/),
+    ).toBeInTheDocument();
+    const queued = await screen.findByRole("region", { name: "確認好、等你儲存的習慣" });
+    expect(within(queued).getByText("每份學習單最後加一題反思。")).toBeInTheDocument();
+    expect(within(queued).queryByText(/沒有記住：/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "儲存我的偏好" }));
+    await waitFor(() =>
+      expect(
+        api
+          .callsTo("POST", "/api/me/memories")
+          .filter((c) => (c.body as { confirmed: boolean }).confirmed)
+          .map((c) => (c.body as { candidate_id: number }).candidate_id),
+      ).toEqual([42, 42]),
+    );
+    expect(await screen.findByText(/記住 1 個新習慣/)).toBeInTheDocument();
+  });
+
+  it("a new sentence replaces a failed habit for the same slot", async () => {
+    let previews = 0;
+    const api = mockApi({
+      ...baseRoutes(),
+      "GET /api/me/memories": memories([row]),
+      "POST /api/me/memories/preview": () => {
+        previews += 1;
+        return previews === 1
+          ? { id: 71, statement: "選擇題使用 4 個選項。", replaces_id: 1 }
+          : { id: 72, statement: "選擇題使用 5 個選項。", replaces_id: 1 };
+      },
+      "POST /api/me/memories": (call: MockCall) => {
+        const body = call.body as { candidate_id: number; confirmed: boolean };
+        if (!body.confirmed) return { ok: true, cancelled: true };
+        return body.candidate_id === 71
+          ? respond(409, { error: { code: "conflict", message: "習慣已變更，請重新整理並確認取代的項目。" } })
+          : { id: 2 };
+      },
+    });
+    signIn();
+    const user = userEvent.setup();
+    renderApp("/preferences");
+    const draft = await screen.findByLabelText("新增一個習慣");
+    await user.type(draft, "之後選擇題用四個選項");
+    await user.click(screen.getByRole("button", { name: "整理後讓我確認" }));
+    await user.click(await screen.findByRole("button", { name: "確認" }));
+    await user.click(screen.getByRole("button", { name: "儲存我的偏好" }));
+    const failed = await screen.findByRole("region", { name: "確認好、等你儲存的習慣" });
+    expect(within(failed).getByText(/沒有記住：/)).toBeInTheDocument();
+    await user.type(draft, "之後選擇題改用五個選項");
+    await user.click(screen.getByRole("button", { name: "整理後讓我確認" }));
+    await user.click(await screen.findByRole("button", { name: "確認" }));
+    const queued = await screen.findByRole("region", { name: "確認好、等你儲存的習慣" });
+    expect(within(queued).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(queued).getByText("選擇題使用 5 個選項。")).toBeInTheDocument();
+    expect(within(queued).queryByText(/沒有記住：/)).not.toBeInTheDocument();
+    expect(api.callsTo("POST", "/api/me/memories").map((c) => c.body)).toContainEqual({
+      candidate_id: 71,
+      confirmed: false,
+    });
   });
 
   it("a link clicked while the save runs is followed once the save succeeds", async () => {
