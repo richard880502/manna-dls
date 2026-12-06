@@ -1996,3 +1996,59 @@ async fn a_word_draft_over_the_length_limit_is_refused_with_its_length() {
         "{message}"
     );
 }
+
+#[tokio::test]
+async fn nul_characters_in_pasted_text_are_dropped_not_a_server_error() {
+    let app = test_app!();
+    let t = app.teacher("T-MAT-NUL", "general").await;
+    let (status, m) = app
+        .post(
+            "/api/materials",
+            Some(&t),
+            json!({
+                "kind": "text",
+                "title": "Pasted\u{0} text",
+                "text": "Mrs. Lin put\u{0} an umbrella stand outside her shop.\n\nNobody took\u{0} one.",
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{m}");
+    assert_eq!(m["title"], "Pasted text");
+    assert_eq!(m["paragraph_count"], 2);
+    assert_eq!(
+        m["paragraphs"][0]["text"],
+        "Mrs. Lin put an umbrella stand outside her shop."
+    );
+
+    let id = lesson(&app, &t).await;
+    let (status, sop) = app
+        .put(
+            &format!("/api/lessons/{id}/sop/material"),
+            Some(&t),
+            json!({ "title": "In\u{0} the SOP", "text": "Nobody\u{0} took one." }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{sop}");
+    assert!(!sop.to_string().contains("\\u0000"), "{sop}");
+}
+
+#[tokio::test]
+async fn nul_characters_in_upload_form_fields_are_dropped() {
+    let dir = TempDir::new();
+    let app = test_app!(dir.configure(None, None));
+    let t = app.teacher("T-MAT-NUL2", "general").await;
+    let (s, v) = app
+        .post_multipart(
+            "/api/materials/upload",
+            Some(&t),
+            &[
+                Part::Text("title", "Reading\0 notes"),
+                Part::Text("source_note", "課本\0第三課"),
+                Part::File("file", "reading.txt", b"Some text."),
+            ],
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["title"], "Reading notes");
+    assert_eq!(v["source_note"], "課本第三課");
+}

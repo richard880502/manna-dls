@@ -29,7 +29,9 @@ use crate::materials::catalog::{
 use crate::materials::extract::Extracted;
 use crate::materials::store::{self as material_store, Deleted, MaterialRow, Upload};
 use crate::materials::Kind;
-use crate::routes::upload::{any_material, multipart_error, read_file_field, upload_slot};
+use crate::routes::upload::{
+    any_material, field_text, multipart_error, read_file_field, upload_slot,
+};
 use crate::validation::max_chars_400;
 use crate::worksheet::template::extract::{self as tpl_extract, check_source_text};
 use crate::worksheet::template::store::{self as tpl_store, NewTemplate};
@@ -81,25 +83,11 @@ async fn read_form(mut form: Multipart) -> AppResult<UploadForm> {
     while let Some(mut field) = form.next_field().await.map_err(multipart_error)? {
         match field.name().unwrap_or_default() {
             "file" => out.file = Some(read_file_field(&mut field, any_material).await?),
-            "text" => out.text = field.text().await.map_err(multipart_error)?,
-            "title" => {
-                out.title = field
-                    .text()
-                    .await
-                    .map_err(multipart_error)?
-                    .trim()
-                    .to_string()
-            }
-            "category" => out.category = field.text().await.map_err(multipart_error)?,
-            "tags" => out.tags = field.text().await.map_err(multipart_error)?,
-            "source_note" => {
-                out.source_note = field
-                    .text()
-                    .await
-                    .map_err(multipart_error)?
-                    .trim()
-                    .to_string()
-            }
+            "text" => out.text = field_text(field).await?,
+            "title" => out.title = field_text(field).await?.trim().to_string(),
+            "category" => out.category = field_text(field).await?,
+            "tags" => out.tags = field_text(field).await?,
+            "source_note" => out.source_note = field_text(field).await?.trim().to_string(),
             _ => {}
         }
     }
