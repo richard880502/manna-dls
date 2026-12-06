@@ -325,30 +325,28 @@ pub fn evaluate_tasks(raw: &RawTasks, ctx: &TasksCtx<'_>) -> Eval<Vec<RawBlock>>
                 &mut t,
             )
             .unwrap_or_default();
-            if ![TIER_CORE, TIER_SUPPORT, TIER_CHALLENGE].contains(&item.tier.as_str()) {
-                item.tier = TIER_CORE.to_string();
+            // Every version has the same questions (issue #289): a question for one version
+            // only (a stepping stone for 基礎版, an extension for 進階版) is left out. What it
+            // would have checked belongs in a hint on the question it serves (the scaffolds
+            // step writes those).
+            if [TIER_SUPPORT, TIER_CHALLENGE].contains(&item.tier.as_str()) {
+                t.fixed(
+                    "items_wellformed",
+                    format!(
+                        "{iname} 只給某一個版本（tier = {}）；每個版本的題目要相同，tier 一律是 core。",
+                        item.tier
+                    ),
+                    "拿掉這一題",
+                );
+                continue;
             }
+            item.tier = TIER_CORE.to_string();
             items.push(item);
         }
         if items.is_empty() {
             t.repairs
                 .push(format!("{name} 沒有剩下可用的題目，整個區塊拿掉"));
             continue;
-        }
-        // Every version shows the core items: a block needs at least one.
-        if !items.iter().any(|i| i.tier == TIER_CORE) {
-            items[0].tier = TIER_CORE.to_string();
-        }
-        for tier in [TIER_SUPPORT, TIER_CHALLENGE] {
-            let mut seen = false;
-            items.retain(|i| {
-                if i.tier != tier {
-                    return true;
-                }
-                let keep = !seen;
-                seen = true;
-                keep
-            });
         }
         block.items = items;
         blocks.push(block);

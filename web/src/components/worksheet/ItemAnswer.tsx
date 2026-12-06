@@ -144,8 +144,16 @@ function TableArea({ item, no, disabled, onChange }: { item: WsItem; no: number;
         <thead>
           <tr>
             {labelled && (
-              // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the corner over the row labels
-              <td className="ws-table-corner" />
+              // The heading over the row labels (usually empty: the labels say what each row is).
+              <th scope="col" className="ws-table-corner">
+                <SheetText
+                  label={`列標籤的欄名（題目 ${no}）`}
+                  value={t.label_heading ?? ""}
+                  placeholder="（可留白）"
+                  disabled={disabled}
+                  onChange={(text) => set({ ...t, label_heading: text })}
+                />
+              </th>
             )}
             {t.columns.map((c, i) => (
               // oxlint-disable-next-line react/no-array-index-key -- columns are plain strings in order

@@ -511,9 +511,9 @@ fn versions_share_the_core_and_differ_in_support() {
             "the program adds steps when the model gave none"
         );
     }
-    // More room to answer in the higher versions.
-    assert_eq!(basic.blocks[1].items[1].lines, 4);
-    assert_eq!(advanced.blocks[1].items[0].lines, 6);
+    // The same room to answer in every version (issue #289).
+    assert_eq!(basic.blocks[1].items[1].lines, 5);
+    assert_eq!(advanced.blocks[1].items[0].lines, 5);
     assert_eq!(advanced.blocks[1].items[1].lines, 0);
 }
 
@@ -994,6 +994,7 @@ fn row_labels_become_a_first_column_and_an_old_table_prints_as_before() {
         columns: vec!["Path A".into(), " Path B ".into()],
         rows: 3,
         row_labels: vec![" Claim ".into(), "Supporting detail".into()],
+        label_heading: String::new(),
     };
     let s = SheetTable::of(&t);
     // A corner cell for the labels, then the headings; every row has a label (or none).
@@ -1032,6 +1033,7 @@ fn each_format_prints_its_own_answer_space() {
         columns: vec![" Problem ".into(), "Solution".into(), String::new()],
         rows: 5,
         row_labels: Vec::new(),
+        label_heading: String::new(),
     });
     let mut legacy = q("legacy", "");
     legacy.answer_format = None;

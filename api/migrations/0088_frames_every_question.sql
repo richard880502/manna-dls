@@ -35,6 +35,8 @@ SELECT v.prompt_key,
     - "Here's what we found: ___ and ___. Thank you."
   - 不可寫出參考答案，不可寫步驟或指示，只用英文。
 - 提示（item_hints）只放線索：去哪裡找、注意什麼，例如 "Look at paragraph 4. Find the words risk, concern, or challenge."。提示裡不可以有 ___ 空格，不可以寫「Use the frame: …」或任何要學生照著填的句型（句型一律放在 item_frames）；不可編號、不可是另一道題目、不可給答案。
+- 提示可以縮小範圍（在哪一段）或提醒策略，推理要留給學生：不可直接指出答案在哪個字的前後（例如 "Read the word immediately before professor."），不可透露答案有幾個字（例如 "a two-word phrase"）或詞性（例如 "Check the adjective that describes ability."），也不可寫出答案裡的字。
+- 想幫程度較弱的學生確認某個概念時，寫成那一題的提示（例如自我檢查："Check yourself: is the percentage you chose more than half? Look again at paragraphs 1–2."），不要另外出一題。
 - 教師勾選了鷹架種類、但沒有勾句型框架時，item_frames 給空陣列；沒有勾引導問題時，item_hints 給空陣列。
 - 暖身（warm_up）的 item_frames 與 item_hints 給空陣列。$p$,
        v.user_template

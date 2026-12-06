@@ -89,7 +89,8 @@ pub struct SheetItem {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct SheetTable {
     /// The headings across the top. A table with row labels has one more column than the
-    /// question's: the first (empty heading) holds the labels.
+    /// question's: the first holds the labels, under the table's `label_heading` (usually
+    /// empty).
     pub columns: Vec<String>,
     pub rows: u8,
     /// What each row asks for, printed in the first column (`rows` of them; empty: free rows).
@@ -112,7 +113,7 @@ impl SheetTable {
             row_labels.clear();
         } else {
             row_labels.resize(usize::from(t.rows), String::new());
-            columns.insert(0, String::new());
+            columns.insert(0, t.label_heading.trim().to_string());
         }
         Self {
             columns,

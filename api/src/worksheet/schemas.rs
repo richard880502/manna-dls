@@ -104,7 +104,8 @@ pub fn tasks_schema() -> Value {
                                 "properties": {
                                     "item_id": { "type": "string" },
                                     "answer_format": enum_of(&ANSWER_FORMATS),
-                                    "tier": enum_of(&[TIER_CORE, TIER_SUPPORT, TIER_CHALLENGE]),
+                                    // Every version has the same questions (issue #289).
+                                    "tier": enum_of(&[TIER_CORE]),
                                     "prompt_en": { "type": "string" },
                                     "options": strings(),
                                     "organizer": super::organizer::schema(false),

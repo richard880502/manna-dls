@@ -83,13 +83,15 @@ pub fn scaffold_levels(
     }
 }
 
-/// Lines to answer on: more room in the higher versions, none for closed formats.
-pub fn answer_lines(answer_format: Option<&str>, level: Level) -> u8 {
-    let base = match level {
-        Level::Basic => 2,
-        Level::Standard => 3,
-        Level::Advanced => 4,
-    };
+/// Lines to answer on under a question that is not answered on choices, in blanks, a table or an
+/// organizer.
+pub const ANSWER_LINES: u8 = 3;
+
+/// Lines to answer on: the same in every version (issue #289: the versions ask the same
+/// question, and a version with more support must not get less room to write), two more for
+/// 段落寫作, none for closed formats.
+pub fn answer_lines(answer_format: Option<&str>, _level: Level) -> u8 {
+    let base = ANSWER_LINES;
     match answer_format {
         Some(f)
             if [

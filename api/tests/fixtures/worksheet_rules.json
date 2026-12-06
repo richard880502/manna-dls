@@ -51,10 +51,12 @@
     { "text": "Unconventional Path", "expected": false }
   ],
   "answer_lines": [
-    { "format": null, "level": "basic", "expected": 2 },
+    { "format": null, "level": "basic", "expected": 3 },
+    { "format": "簡答題", "level": "basic", "expected": 3 },
     { "format": "簡答題", "level": "standard", "expected": 3 },
-    { "format": "簡答題", "level": "advanced", "expected": 4 },
-    { "format": "段落寫作", "level": "advanced", "expected": 6 },
+    { "format": "簡答題", "level": "advanced", "expected": 3 },
+    { "format": "段落寫作", "level": "basic", "expected": 5 },
+    { "format": "段落寫作", "level": "advanced", "expected": 5 },
     { "format": "選擇題", "level": "standard", "expected": 0 },
     { "format": "表格整理", "level": "basic", "expected": 0 }
   ],

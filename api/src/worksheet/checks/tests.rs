@@ -460,6 +460,7 @@ fn task_tables_carry_real_headings_and_row_labels() {
     let table = |cols: &[&str], rows: &[&str]| RawTable {
         columns: cols.iter().map(|c| c.to_string()).collect(),
         row_labels: rows.iter().map(|c| c.to_string()).collect(),
+        label_heading: String::new(),
     };
     // Real headings and labels pass untouched.
     let good = table(&["Path", "Speaker"], &["Claim", "Supporting detail"]);

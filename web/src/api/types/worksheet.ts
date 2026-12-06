@@ -184,9 +184,14 @@ export interface WsItemTable {
   /**
    * 每一列要學生寫什麼或比較什麼（"Claim"、"Supporting detail"），印在第一欄；沒有（或全空白）就是
    * 沒有列標籤的空白列，舊的表格也沒有這個鍵。第 i 列用第 i 個，沒有對到的列不印標籤。
-   * 學習單投影（sheet）裡有列標籤時，columns 多一個空白的第一欄（放標籤的那一欄）。
+   * 學習單投影（sheet）裡有列標籤時，columns 多一個第一欄（放標籤的那一欄，欄名是 label_heading，通常空白）。
    */
   row_labels?: string[];
+  /**
+   * 列標籤那一欄的欄名（"Study Detail"）；沒有就不印。模型把它寫成第一個欄名時，檢查會移到這裡，
+   * 不再多印一整欄空白（issue #289）。
+   */
+  label_heading?: string;
 }
 
 // ---- 圖像組織（docs/API.md「圖像組織」）----

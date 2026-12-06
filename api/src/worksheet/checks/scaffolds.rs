@@ -42,7 +42,8 @@ pub const ITEM_HINT_CHARS: usize = 200;
 /// A hint for one question as the model wrote it (a guiding prompt that points at where to
 /// look or what to think about, phrased as a hint): plain English, short, no answer in it, and
 /// no sentence frame (a blank to fill, 「Use the frame: …」): that is the question's frame
-/// (issue #272).
+/// (issue #272). It narrows the search without giving the answer away: no exact place, length,
+/// part of speech or word of the answer ([`hint_gives_away`], issue #289).
 pub fn item_hint(raw: &str, answer: &str) -> Result<String, String> {
     let text = clean(raw);
     if text.is_empty() {
@@ -62,6 +63,11 @@ pub fn item_hint(raw: &str, answer: &str) -> Result<String, String> {
     }
     if contains_answer(&text, answer) {
         return Err("提示直接寫出了參考答案".to_string());
+    }
+    if let Some(why) = hint_gives_away(&text, answer) {
+        return Err(format!(
+            "{why}；提示只能縮小範圍（例如在哪一段）或提醒策略，推理要留給學生"
+        ));
     }
     Ok(text)
 }
@@ -563,6 +569,48 @@ mod item_frame_tests {
                 item_hint(frame, "").unwrap_err().contains("句型框架"),
                 "{frame}"
             );
+        }
+    }
+
+    #[test]
+    fn a_hint_narrows_the_search_without_giving_the_answer_away() {
+        // Issue #289: these pointed at the answer instead of leaving the reasoning.
+        for (hint, answer) in [
+            (
+                "Read the word immediately before professor in P3-P4.",
+                "psychology",
+            ),
+            (
+                "The blank needs a two-word phrase that introduces the source of the information.",
+                "According to",
+            ),
+            (
+                "Check the adjective that describes ability in P8.",
+                "limited",
+            ),
+            (
+                "Look for where the writer says according to whom.",
+                "According to",
+            ),
+        ] {
+            assert!(item_hint(hint, answer).is_err(), "{hint}");
+        }
+        // Naming the paragraph or a strategy is fine; a choice letter or True says nothing.
+        for (hint, answer) in [
+            (
+                "Look at paragraph 4. Find the words risk, concern, or challenge.",
+                "slower growth",
+            ),
+            (
+                "Check yourself: is the percentage you chose more than half?",
+                "B",
+            ),
+            (
+                "Think about what the speaker wants the reader to do.",
+                "True",
+            ),
+        ] {
+            assert!(item_hint(hint, answer).is_ok(), "{hint}");
         }
     }
 

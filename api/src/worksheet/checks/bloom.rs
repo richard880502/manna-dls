@@ -274,10 +274,20 @@ pub fn evaluate_bloom_level(raw: &RawBloomLevel, ctx: &BloomCtx<'_>) -> Eval<Cle
         let Some((item, paragraph_nos)) = shared_item(shared, &iname, (ctx, &copy), &mut t) else {
             continue;
         };
+        // A hint narrows the search without giving the answer away (issue #289).
+        let mut hint: String = clean(&it.hint).chars().take(HINT_CHARS).collect();
+        if let Some(why) = hint_gives_away(&hint, &item.answer).filter(|_| !hint.is_empty()) {
+            t.fixed(
+                "items_wellformed",
+                format!("{iname} 的提示（「{}」）：{why}。", clip_chars(&hint, 80)),
+                "拿掉這個提示",
+            );
+            hint.clear();
+        }
         out.items.push(CleanBloomItem {
             item,
             paragraph_nos,
-            hint: clean(&it.hint).chars().take(HINT_CHARS).collect(),
+            hint,
             tiers: Vec::new(),
         });
     }
