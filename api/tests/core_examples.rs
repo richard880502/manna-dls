@@ -540,8 +540,7 @@ async fn views_record_the_version_focus_and_unit_type() {
     let rows = view_rows(&app.db, unit).await;
     assert_eq!(rows.len(), 2);
     assert!(
-        rows.iter()
-            .any(|row| row.0.is_none() && row.3 == shown),
+        rows.iter().any(|row| row.0.is_none() && row.3 == shown),
         "another teacher's focus is not recorded: {rows:?}"
     );
 

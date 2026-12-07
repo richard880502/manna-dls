@@ -368,8 +368,7 @@ fn normalize_title(title: &str) -> String {
 /// (「New Headway 5 L2」 is the textbook of the source unit 「Battling Fake News」).
 pub fn is_own_unit(teacher_unit_title: &str, example: &CoreExample) -> bool {
     same_unit(teacher_unit_title, &example.source_unit)
-        || (!example.textbook.trim().is_empty()
-            && same_unit(teacher_unit_title, &example.textbook))
+        || (!example.textbook.trim().is_empty() && same_unit(teacher_unit_title, &example.textbook))
 }
 
 /// The example to show for `question_id` on a teacher's unit, among the active examples given:
@@ -716,7 +715,14 @@ A-Q1,Battling Fake News,New Headway 5 L2,口語表達,澄清立場,Q1,你希望�
 
     #[test]
     fn own_unit_is_the_source_unit_or_its_textbook() {
-        let example = ex(1, "A-Q1", "Battling Fake News", "New Headway 5 L2", "oral", "Q1");
+        let example = ex(
+            1,
+            "A-Q1",
+            "Battling Fake News",
+            "New Headway 5 L2",
+            "oral",
+            "Q1",
+        );
         assert!(is_own_unit("New Headway 5 L2", &example));
         assert!(is_own_unit("Battling Fake News", &example));
         assert!(!is_own_unit("Malala Unit", &example));
