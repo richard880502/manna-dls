@@ -1359,13 +1359,12 @@ async fn core_assist_uses_class_profile_and_goal_emphasis() {
         assert_eq!(r["status"], "shown", "{r}");
         assert!(labels(&r).contains(&"班級特性"));
         let snap = snapshot(&app, &r["interaction_id"]).await;
-        let latest: (i32,) = sqlx::query_as(
-            "SELECT MAX(version_no) FROM prompt_versions WHERE prompt_key = $1",
-        )
-        .bind(format!("core_assist_l{level}"))
-        .fetch_one(&app.db)
-        .await
-        .unwrap();
+        let latest: (i32,) =
+            sqlx::query_as("SELECT MAX(version_no) FROM prompt_versions WHERE prompt_key = $1")
+                .bind(format!("core_assist_l{level}"))
+                .fetch_one(&app.db)
+                .await
+                .unwrap();
         assert_eq!(snap["prompt"]["version_no"], latest.0);
         let user = snap["prompt"]["user"].as_str().unwrap();
         assert!(user.contains("班級特性：高三升學班"), "{user}");
