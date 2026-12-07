@@ -127,7 +127,7 @@ describe("CoRe page", () => {
     const user = userEvent.setup();
     renderApp("/units/1/core");
 
-    const q2 = await cell(/為什麼要學這個重點？/);
+    const q2 = await cell(/為什麼要學這個重要概念？/);
     const textarea = q2.getByRole("textbox");
     await user.type(textarea, "我自己的想法");
     expect(q2.queryByRole("combobox", { name: "內容來源" })).not.toBeInTheDocument();
@@ -233,7 +233,7 @@ describe("CoRe page", () => {
     const user = userEvent.setup();
     renderApp("/units/1/core");
 
-    const q2 = await cell(/為什麼要學這個重點？/);
+    const q2 = await cell(/為什麼要學這個重要概念？/);
     await user.click(q2.getByRole("button", { name: "需要協助" }));
     const panel = await screen.findByRole("complementary", { name: "需要協助" });
     expect(await within(panel).findByText("AI 提示第1層：想想學生的真實溝通情境")).toBeInTheDocument();
@@ -283,7 +283,7 @@ describe("CoRe page", () => {
     const user = userEvent.setup();
     renderApp("/units/1/core");
 
-    const q2 = await cell(/為什麼要學這個重點？/);
+    const q2 = await cell(/為什麼要學這個重要概念？/);
     await user.click(q2.getByRole("button", { name: "需要協助" }));
     const panel = await screen.findByRole("complementary", { name: "需要協助" });
     expect(await within(panel).findByText("暫時無法連線，請稍後再試。")).toBeInTheDocument();
@@ -325,7 +325,7 @@ describe("CoRe page", () => {
     const user = userEvent.setup();
     renderApp("/units/1/core");
 
-    const q2 = await cell(/為什麼要學這個重點？/);
+    const q2 = await cell(/為什麼要學這個重要概念？/);
     await user.click(q2.getByRole("button", { name: "需要協助" }));
     const panel = await screen.findByRole("complementary", { name: "需要協助" });
     expect(await within(panel).findByText("AI 提示第1層：想想學生的真實溝通情境")).toBeInTheDocument();
@@ -337,7 +337,7 @@ describe("CoRe page", () => {
     // the panel is remounted for the new cell, so it no longer shows Q2
     await waitFor(() => {
       const current = screen.getByRole("complementary", { name: "需要協助" });
-      expect(current).not.toHaveTextContent("為什麼要學這個重點？");
+      expect(current).not.toHaveTextContent("為什麼要學這個重要概念？");
     });
     const q3Panel = screen.getByRole("complementary", { name: "需要協助" });
     expect(await within(q3Panel).findByText("AI 提示第1層：想想學生的真實溝通情境")).toBeInTheDocument();
@@ -371,7 +371,7 @@ describe("CoRe page", () => {
     const user = userEvent.setup();
     renderApp("/units/1/core");
 
-    const q2 = await cell(/為什麼要學這個重點？/);
+    const q2 = await cell(/為什麼要學這個重要概念？/);
     await user.click(q2.getByRole("button", { name: "需要協助" }));
     const panel = await screen.findByRole("complementary", { name: "需要協助" });
     expect(await within(panel).findByText("第1層提示")).toBeInTheDocument();
@@ -415,7 +415,7 @@ describe("CoRe page", () => {
     const user = userEvent.setup();
     renderApp("/units/1/core");
 
-    const q2 = await cell(/為什麼要學這個重點？/);
+    const q2 = await cell(/為什麼要學這個重要概念？/);
     await user.click(q2.getByRole("button", { name: "需要協助" }));
     const panel = await screen.findByRole("complementary", { name: "需要協助" });
     expect(await within(panel).findByText("第1層提示")).toBeInTheDocument();
@@ -472,7 +472,7 @@ describe("CoRe page", () => {
     const user = userEvent.setup();
     renderApp("/units/1/core");
 
-    const q4 = await cell(/這個重點可能哪裡難教？/);
+    const q4 = await cell(/這個重要概念可能哪裡難教？/);
     await user.click(q4.getByRole("button", { name: "需要協助" }));
     const panel = await screen.findByRole("complementary", { name: "需要協助" });
     expect(await within(panel).findByText("目前暫無建議，你可以繼續手動完成。")).toBeInTheDocument();

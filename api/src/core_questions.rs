@@ -21,7 +21,7 @@ pub const CORE_QUESTIONS: [CoreQuestion; 8] = [
     },
     CoreQuestion {
         id: "Q2",
-        prompt: "為什麼要學這個重點？",
+        prompt: "為什麼要學這個重要概念？",
         help: "與本單元、後續學習或真實溝通有什麼關係",
     },
     CoreQuestion {
@@ -31,7 +31,7 @@ pub const CORE_QUESTIONS: [CoreQuestion; 8] = [
     },
     CoreQuestion {
         id: "Q4",
-        prompt: "這個重點可能哪裡難教？",
+        prompt: "這個重要概念可能哪裡難教？",
         help: "可能遇到的困難或限制",
     },
     CoreQuestion {

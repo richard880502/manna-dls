@@ -18,9 +18,9 @@ export const MAX_FOCUSES = 3;
 /** Used only if GET /api/core/questions fails; the server copy is authoritative (versioned in the back office). */
 export const FALLBACK_QUESTIONS: CoreQuestion[] = [
   { id: "Q1", prompt: "你希望學生學會什麼？", help: "學生最後要真正學會、能運用或能表達什麼" },
-  { id: "Q2", prompt: "為什麼要學這個重點？", help: "與本單元、後續學習或真實溝通有什麼關係" },
+  { id: "Q2", prompt: "為什麼要學這個重要概念？", help: "與本單元、後續學習或真實溝通有什麼關係" },
   { id: "Q3", prompt: "還有哪些相關內容這次先不教？", help: "你知道、但這個單元不打算教或暫不展開的內容" },
-  { id: "Q4", prompt: "這個重點可能哪裡難教？", help: "可能遇到的困難或限制" },
+  { id: "Q4", prompt: "這個重要概念可能哪裡難教？", help: "可能遇到的困難或限制" },
   {
     id: "Q5",
     prompt: "學生可能怎麼想或誤解？",

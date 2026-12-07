@@ -11,7 +11,7 @@ describe("a unit's stored prep route on the 單元想法 page", () => {
     renderApp("/units/1/core");
     const q1 = within(await screen.findByRole("group", { name: /你希望學生學會什麼？/ }));
     expect(q1.getByText("建議先寫")).toBeInTheDocument();
-    expect(within(screen.getByRole("group", { name: /這個重點可能哪裡難教？/ })).queryByText("建議先寫")).toBeNull();
+    expect(within(screen.getByRole("group", { name: /這個重要概念可能哪裡難教？/ })).queryByText("建議先寫")).toBeNull();
   });
 
   it("student-first highlights Q5 and Q6", async () => {
