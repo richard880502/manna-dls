@@ -64,10 +64,15 @@ pub struct ExampleInput {
 pub const MAX_BODY_CHARS: usize = 2000;
 pub const MAX_FIELD_CHARS: usize = 300;
 
+/// The longest 範例編號: it goes into a URL path, so it stays short.
+const MAX_CODE_CHARS: usize = 40;
+
 impl ExampleInput {
     /// Trims every text field (in place) and checks it; 題號 is also upper-cased (`q1` → `Q1`).
     /// Errors in Chinese, e.g. 「範例編號不可空白。」, 「範例編號不能是 import。」 (it would clash
-    /// with the import route), 「出處單元不可空白。」, 「範例文字不可空白。」,
+    /// with the import route), 「範例編號只能用英文字母、數字、- 和 _。」 (a code goes into a URL
+    /// path, so `.`/`..` and anything else is refused), 「出處單元不可空白。」,
+    /// 「範例文字不可空白。」,
     /// 「單元類型必須是語言形式、文本讀寫或口語表達。」 (unknown key),
     /// 「題號必須是 Q1 到 Q8。」, 「範例文字最多 2000 字。」, 「{欄位名}最多 300 字。」
     /// (欄位名 = 範例編號／出處單元／教材／可以遷移到新情境的重要概念／題目／版本).
@@ -87,6 +92,14 @@ impl ExampleInput {
         }
         if self.code.eq_ignore_ascii_case("import") {
             return Err("範例編號不能是 import。".to_string());
+        }
+        if self.code.chars().count() > MAX_CODE_CHARS
+            || !self
+                .code
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            return Err("範例編號只能用英文字母、數字、- 和 _。".to_string());
         }
         if self.source_unit.is_empty() {
             return Err("出處單元不可空白。".to_string());
@@ -184,15 +197,22 @@ const MAX_CSV_ERRORS: usize = 10;
 /// A row whose field count differs from the header is
 /// 「第 2 列：欄位數和標題列不一樣（可能多了或少了逗號；含逗號的內容要用雙引號包起來）。」. Up to
 /// 10 errors are collected and returned joined with "\n"; no rows at all → 「CSV 沒有任何範例。」.
-/// csv 1.4 reports the position of a record that follows an empty line as the start of that
-/// empty line, so walk forward to the first byte the record really starts at and count the
-/// newlines before it (lines are 1-based).
-fn line_at(bytes: &[u8], byte: u64) -> u64 {
+/// A record is named by the row the spreadsheet shows it: the record ordinal (0-based) + 2 (the
+/// header is row 1) + the blank lines skipped so far, so a 範例文字 that spans several lines is
+/// still one row.
+///
+/// The blank lines before a record: csv 1.4 reports the position of a record that follows blank
+/// lines at the first of them, so walk forward to the byte the record really starts at and count
+/// the `\n` bytes in between.
+fn blank_lines_before(bytes: &[u8], byte: u64) -> u64 {
     let mut start = byte as usize;
     while start < bytes.len() && (bytes[start] == b'\n' || bytes[start] == b'\r') {
         start += 1;
     }
-    1 + bytes[..start].iter().filter(|byte| **byte == b'\n').count() as u64
+    bytes[byte as usize..start]
+        .iter()
+        .filter(|byte| **byte == b'\n')
+        .count() as u64
 }
 
 pub fn parse_csv(bytes: &[u8]) -> Result<Vec<ExampleInput>, String> {
@@ -222,20 +242,24 @@ pub fn parse_csv(bytes: &[u8]) -> Result<Vec<ExampleInput>, String> {
     let mut rows: Vec<ExampleInput> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
     let mut codes: HashSet<String> = HashSet::new();
+    let mut blank_lines: u64 = 0;
     for (offset, record) in reader.records().enumerate() {
         if errors.len() >= MAX_CSV_ERRORS {
             break;
         }
-        // The csv crate skips truly empty lines, so the record's own line is the row the
-        // spreadsheet shows (lines are 1-based and the header is line 1).
-        let fallback_row = offset as u64 + 2;
+        // The row the spreadsheet shows: the record ordinal (0-based) + 2 (the header is row 1)
+        // + the blank lines skipped so far. A 範例文字 that spans several lines is still one row.
+        let position = match &record {
+            Ok(record) => record.position(),
+            Err(error) => error.position(),
+        };
+        if let Some(position) = position {
+            blank_lines += blank_lines_before(bytes, position.byte());
+        }
+        let row = offset as u64 + 2 + blank_lines;
         let record = match record {
             Ok(record) => record,
             Err(error) => {
-                let row = error
-                    .position()
-                    .map(|position| line_at(bytes, position.byte()))
-                    .unwrap_or(fallback_row);
                 let message = if matches!(error.kind(), csv::ErrorKind::UnequalLengths { .. }) {
                     "欄位數和標題列不一樣（可能多了或少了逗號；含逗號的內容要用雙引號包起來）。"
                         .to_string()
@@ -246,10 +270,6 @@ pub fn parse_csv(bytes: &[u8]) -> Result<Vec<ExampleInput>, String> {
                 continue;
             }
         };
-        let row = record
-            .position()
-            .map(|position| line_at(bytes, position.byte()))
-            .unwrap_or(fallback_row);
         let cell = |header: &str| -> String {
             let position = index.get(header).copied().unwrap_or_default();
             record.get(position).unwrap_or("").trim().to_string()
@@ -329,7 +349,8 @@ fn parse_date(text: &str) -> Option<NaiveDate> {
 /// Whether two unit titles name the same unit: their normalized titles (lowercase, only
 /// alphanumeric characters kept — CJK characters count as alphanumeric) are equal, or the shorter
 /// one is contained in the longer one and has at least 4 characters — at least 3 when it contains
-/// a CJK character (U+3400–U+9FFF), so 「假新聞」 matches 「對抗假新聞」.
+/// a CJK character (U+3400–U+9FFF), so 「假新聞」 matches 「對抗假新聞」. A containment only counts
+/// when it is not part of a bigger number, so 「Lesson 1」 is not 「Longman 3 Lesson 12」.
 pub fn same_unit(teacher_unit_title: &str, source_unit: &str) -> bool {
     let mine = normalize_title(teacher_unit_title);
     let theirs = normalize_title(source_unit);
@@ -345,7 +366,34 @@ pub fn same_unit(teacher_unit_title: &str, source_unit: &str) -> bool {
         (theirs, mine)
     };
     let min_chars = if has_cjk(&short) { 3 } else { 4 };
-    short.chars().count() >= min_chars && long.contains(short.as_str())
+    short.chars().count() >= min_chars && contains_whole(short.as_str(), long.as_str())
+}
+
+/// Whether `long` contains `short` at an occurrence that is not part of a bigger number: the
+/// character after the match is not an ASCII digit when `short` ends in one, and the character
+/// before it is not an ASCII digit when `short` starts with one.
+fn contains_whole(short: &str, long: &str) -> bool {
+    let needle: Vec<char> = short.chars().collect();
+    let haystack: Vec<char> = long.chars().collect();
+    if needle.is_empty() || needle.len() > haystack.len() {
+        return false;
+    }
+    let starts_with_digit = needle[0].is_ascii_digit();
+    let ends_with_digit = needle[needle.len() - 1].is_ascii_digit();
+    haystack
+        .windows(needle.len())
+        .enumerate()
+        .any(|(start, window)| {
+            if *window != needle[..] {
+                return false;
+            }
+            let before_is_free =
+                start == 0 || !starts_with_digit || !haystack[start - 1].is_ascii_digit();
+            let after = start + needle.len();
+            let after_is_free =
+                after == haystack.len() || !ends_with_digit || !haystack[after].is_ascii_digit();
+            before_is_free && after_is_free
+        })
 }
 
 /// Whether `title` contains a CJK character (U+3400–U+9FFF).
@@ -585,6 +633,24 @@ C-Q3,Malala,Longman 3 L1,語言形式,遷移,Q9,還有哪些相關內容這次�
     }
 
     #[test]
+    fn csv_row_numbers_are_the_rows_the_spreadsheet_shows() {
+        // A 範例文字 that spans several lines is still one row, so the next record is row 3.
+        let text = "範例編號,出處單元,教材,單元類型,可以遷移到新情境的重要概念,題號,題目,範例文字,版本,修改日期\n\
+A-Q1,Battling Fake News,New Headway 5 L2,口語表達,澄清立場,Q1,你希望學生學會什麼？,\"第一行\n第二行\",研究版,\n\
+C-Q3,Malala,Longman 3 L1,語言形式,遷移,Q9,還有哪些相關內容這次先不教？,範例文字三,版本三,\n";
+        let error = parse_csv(&csv_bytes(text)).expect_err("Q9 is not a question id");
+        assert_eq!(error, "第 3 列：題號必須是 Q1 到 Q8。");
+
+        // Blank lines are still counted after such a row.
+        let text = "範例編號,出處單元,教材,單元類型,可以遷移到新情境的重要概念,題號,題目,範例文字,版本,修改日期\n\
+A-Q1,Battling Fake News,New Headway 5 L2,口語表達,澄清立場,Q1,你希望學生學會什麼？,\"第一行\n第二行\",研究版,\n\
+\n\
+C-Q3,Malala,Longman 3 L1,語言形式,遷移,Q9,還有哪些相關內容這次先不教？,範例文字三,版本三,\n";
+        let error = parse_csv(&csv_bytes(text)).expect_err("Q9 is not a question id");
+        assert_eq!(error, "第 4 列：題號必須是 Q1 到 Q8。");
+    }
+
+    #[test]
     fn csv_unequal_lengths_is_explained() {
         let text = "範例編號,出處單元,教材,單元類型,可以遷移到新情境的重要概念,題號,題目,範例文字,版本,修改日期\n\
 A-Q1,Battling Fake News,New Headway 5 L2,口語表達,澄清立場,Q1,你希望學生學會什麼？,範例文字一,研究版\n";
@@ -681,6 +747,32 @@ A-Q1,Battling Fake News,New Headway 5 L2,口語表達,澄清立場,Q1,你希望�
     }
 
     #[test]
+    fn normalize_refuses_a_code_that_cannot_go_into_a_url() {
+        let mut input = ExampleInput {
+            code: String::new(),
+            source_unit: "Battling Fake News".to_string(),
+            textbook: String::new(),
+            unit_type: "oral".to_string(),
+            big_idea: String::new(),
+            question_id: "Q1".to_string(),
+            question_prompt: String::new(),
+            body: "範例文字".to_string(),
+            version_label: String::new(),
+            revised_on: None,
+        };
+        let long = "A".repeat(MAX_CODE_CHARS + 1);
+        for code in ["A.Q1", "A..Q1", "A Q1", "A/Q1", "範例一", long.as_str()] {
+            input.code = code.to_string();
+            assert_eq!(
+                input.normalize().expect_err("only letters, digits, - and _"),
+                "範例編號只能用英文字母、數字、- 和 _。"
+            );
+        }
+        input.code = "A_Q1-2".to_string();
+        input.normalize().expect("letters, digits, - and _ are fine");
+    }
+
+    #[test]
     fn csv_reads_the_dates_excel_writes() {
         let text = "範例編號,出處單元,教材,單元類型,可以遷移到新情境的重要概念,題號,題目,範例文字,版本,修改日期\n\
 A-Q1,Battling Fake News,New Headway 5 L2,口語表達,澄清立場,Q1,你希望學生學會什麼？,範例文字一,研究版,2026/12/6\n\
@@ -711,6 +803,18 @@ A-Q1,Battling Fake News,New Headway 5 L2,口語表達,澄清立場,Q1,你希望�
     fn same_unit_matches_a_short_chinese_title() {
         assert!(same_unit("假新聞", "對抗假新聞"));
         assert!(!same_unit("英文", "英文寫作"));
+    }
+
+    #[test]
+    fn same_unit_does_not_match_part_of_a_bigger_number() {
+        assert!(!same_unit("Lesson 1", "Longman 3 Lesson 12"));
+        assert!(!same_unit("Longman 3 Lesson 12", "Lesson 1"));
+        // The same titles match when the number is not glued to a bigger one.
+        assert!(same_unit("Lesson 1", "Lesson 1 Review"));
+        assert!(same_unit("Lesson 1 Review", "Lesson 1"));
+        // A title that starts with a digit is not part of a bigger number either.
+        assert!(!same_unit("3 Unit", "Unit 13 Unit"));
+        assert!(same_unit("3 Unit", "Unit 3 Unit"));
     }
 
     #[test]

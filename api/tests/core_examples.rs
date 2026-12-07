@@ -293,6 +293,33 @@ async fn create_update_retire() {
     assert_eq!(v["version"], 2);
     assert_eq!(v["id"].as_i64().unwrap(), second_id);
 
+    // A version the back office no longer holds is refused, and nothing is written.
+    let mut stale = changed.clone();
+    stale["body"] = json!("範例文字過期改過");
+    let (s, v) = app
+        .put("/api/admin/core-examples/B-Q3?version=1", Some(&pi), stale)
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
+    assert!(
+        err_message(&v).contains("這則範例剛被別人改過，請重新整理再試。"),
+        "{}",
+        err_message(&v)
+    );
+    let (s, v) = app.get("/api/admin/core-examples", Some(&pi)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let example = listed(&v, "B-Q3").unwrap_or_else(|| panic!("B-Q3 is not listed"));
+    assert_eq!(example["version"], 2);
+    assert_eq!(example["body"], "範例文字改過");
+
+    // The version the back office holds goes through.
+    let mut third = changed.clone();
+    third["body"] = json!("範例文字三版");
+    let (s, v) = app
+        .put("/api/admin/core-examples/B-Q3?version=2", Some(&pi), third)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["version"], 3);
+
     // The code cannot change.
     let mut renamed = changed.clone();
     renamed["code"] = json!("B-Q4");
@@ -322,7 +349,7 @@ async fn create_update_retire() {
         .post("/api/admin/core-examples", Some(&pi), body.clone())
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    assert_eq!(v["version"], 3);
+    assert_eq!(v["version"], 4);
 
     // An import of a retired code continues its versions too.
     let (s, v) = app.delete("/api/admin/core-examples/B-Q3", Some(&pi)).await;
@@ -337,7 +364,55 @@ async fn create_update_retire() {
     assert_eq!(v["inserted"], 1);
     let (s, v) = app.get("/api/admin/core-examples", Some(&pi)).await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    assert_eq!(listed(&v, "B-Q3").unwrap()["version"], 4);
+    assert_eq!(listed(&v, "B-Q3").unwrap()["version"], 5);
+}
+
+#[tokio::test]
+async fn codes_use_safe_characters() {
+    let app = test_app!();
+    let pi = app.pi_token().await;
+    let mut body = json!({
+        "code": "A Q1",
+        "source_unit": "Unit Alpha Speaking",
+        "textbook": "New Headway 5 L2",
+        "unit_type": "oral",
+        "big_idea": "澄清立場",
+        "question_id": "Q1",
+        "question_prompt": "你希望學生學會什麼？",
+        "body": "範例文字",
+        "version_label": "研究版",
+        "revised_on": null,
+    });
+
+    // A space is not a safe character.
+    let (s, v) = app
+        .post("/api/admin/core-examples", Some(&pi), body.clone())
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+    assert!(
+        err_message(&v).contains("範例編號只能用英文字母、數字、- 和 _。"),
+        "{}",
+        err_message(&v)
+    );
+
+    // Neither is a code that would leave the path it is written in.
+    body["code"] = json!("..");
+    let (s, v) = app
+        .post("/api/admin/core-examples", Some(&pi), body)
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+    assert!(
+        err_message(&v).contains("範例編號只能用英文字母、數字、- 和 _。"),
+        "{}",
+        err_message(&v)
+    );
+
+    let written: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM core_examples WHERE code IN ('A Q1', '..')")
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    assert_eq!(written, 0, "a refused code writes nothing");
 }
 
 #[tokio::test]

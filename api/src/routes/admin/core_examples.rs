@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::Json;
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::audit::log_usage;
@@ -106,12 +107,20 @@ pub async fn create_example(
     Ok(Json(example))
 }
 
+/// `?version=` on the edit route: the version the teacher's screen was showing. When it is given
+/// and no longer matches the active row, the edit is refused instead of silently overwriting.
+#[derive(Debug, Deserialize)]
+pub struct UpdateQuery {
+    pub version: Option<i32>,
+}
+
 /// `PUT /api/admin/core-examples/{code}`: a change is a new version row and the active row is
 /// retired; a body identical to the active row leaves it alone.
 pub async fn update_example(
     State(state): State<AppState>,
     teacher: AuthTeacher,
     ApiPath(code): ApiPath<String>,
+    ApiQuery(query): ApiQuery<UpdateQuery>,
     ApiJson(input): ApiJson<ExampleInput>,
 ) -> AppResult<Json<CoreExample>> {
     teacher.require(Capability::Administer)?;
@@ -132,6 +141,13 @@ pub async fn update_example(
     let Some(current) = current else {
         return Err(AppError::not_found("找不到這則範例。"));
     };
+    if let Some(version) = query.version {
+        if version != current.version {
+            return Err(AppError::Conflict(
+                "這則範例剛被別人改過，請重新整理再試。".to_string(),
+            ));
+        }
+    }
     if input.same_as(&current) {
         return Ok(Json(current));
     }

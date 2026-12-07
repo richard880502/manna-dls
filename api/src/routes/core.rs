@@ -704,13 +704,13 @@ pub async fn example(
         unit_id,
     );
     if let Some(picked) = picked {
-        // The focus is recorded only when it belongs to this unit.
+        // The focus is recorded only when it belongs to this unit and has not been removed.
         let focus_id: Option<i64> = match q.focus_id {
             Some(focus_id) => {
                 sqlx::query_scalar(
                     "SELECT f.id FROM core_focuses f
                       JOIN core_versions v ON v.id = f.core_version_id
-                     WHERE f.id = $1 AND v.unit_id = $2",
+                     WHERE f.id = $1 AND v.unit_id = $2 AND f.deleted_at IS NULL",
                 )
                 .bind(focus_id)
                 .bind(unit_id)
