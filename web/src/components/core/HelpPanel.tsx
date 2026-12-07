@@ -1,3 +1,4 @@
+import { useEffect, useId, useRef } from "react";
 import type {
   AiContextItem,
   AiResult,
@@ -80,6 +81,24 @@ export function HelpPanel({
   onThumbs,
   onClose,
 }: HelpPanelProps) {
+  const hintId = useId();
+  const entryCount = help?.entries?.length ?? 0;
+  const prevCount = useRef(entryCount);
+  const newestRef = useRef<HTMLElement | null>(null);
+  const panelRef = useRef<HTMLElement | null>(null);
+
+  // The 繼續／再試一次 button disappears while loading, so keyboard focus would fall to the
+  // page. Move it to the newest entry when a layer was appended and focus was lost or already
+  // inside the panel — never take it from the teacher (e.g. while typing in the answer box).
+  useEffect(() => {
+    const active = document.activeElement;
+    const focusLost = active === null || active === document.body;
+    if (entryCount > prevCount.current && (focusLost || panelRef.current?.contains(active))) {
+      newestRef.current?.focus();
+    }
+    prevCount.current = entryCount;
+  }, [entryCount]);
+
   if (!question) {
     return (
       <aside className="help-panel is-idle" aria-label="需要協助">
@@ -99,9 +118,11 @@ export function HelpPanel({
   const entries = help?.entries ?? [];
   const last = entries[entries.length - 1];
   const nextLevel =
-    last && last.level < HELP_LEVELS && last.result.status !== "disabled"
+    last && last.level < HELP_LEVELS && last.result.status === "shown"
       ? ((last.level + 1) as AssistLevel)
       : null;
+  // A layer that failed (error/timeout/blocked) is retried, not skipped.
+  const failed = !!last && last.result.status !== "shown" && last.result.status !== "disabled";
   const levels = Array.from({ length: HELP_LEVELS }, (_, i) => (i + 1) as AssistLevel);
   const current = last ? last.level : help?.loading ? 1 : 0;
   const shown = entries.filter((entry) => entry.result.status === "shown");
@@ -111,7 +132,7 @@ export function HelpPanel({
   const updated = changedLabels(previous ? previous.result.context : null, latestContext);
 
   return (
-    <aside className="help-panel is-open" aria-label="需要協助" aria-live="polite">
+    <aside ref={panelRef} className="help-panel is-open" aria-label="需要協助" aria-live="polite">
       <div className="card-heading">
         <div>
           <p className="eyebrow warm">{focusLabel}</p>
@@ -139,15 +160,28 @@ export function HelpPanel({
                 aria-current={level === current ? "step" : undefined}
               >
                 第 {level} 層：{ASSIST_LEVEL_LABELS[level]}
+                {level < current && <span className="sr-only">（已看過）</span>}
               </li>
             ))}
           </ol>
           {!help?.loading && nextLevel && (
             <div className="help-continue">
-              <button type="button" className="primary-button" onClick={() => onContinue(nextLevel)}>
+              <button
+                type="button"
+                className="primary-button"
+                aria-describedby={hintId}
+                onClick={() => onContinue(nextLevel)}
+              >
                 繼續：{ASSIST_LEVEL_LABELS[nextLevel]}
               </button>
-              <p className="field-hint">要不要看下一層由你決定。</p>
+              <p id={hintId} className="field-hint">要不要看下一層由你決定。</p>
+            </div>
+          )}
+          {!help?.loading && failed && last && (
+            <div className="help-continue">
+              <button type="button" className="primary-button" onClick={() => onContinue(last.level)}>
+                再試一次：{ASSIST_LEVEL_LABELS[last.level]}
+              </button>
             </div>
           )}
         </div>
@@ -163,7 +197,13 @@ export function HelpPanel({
       {!aiEnabled && entries.length === 0 && <AiUnavailableNote />}
 
       {entries.map((entry, index) => (
-        <article key={`${entry.level}-${index}`} className="help-entry" aria-label={`第 ${entry.level} 層`}>
+        <article
+          key={`${entry.level}-${index}`}
+          ref={index === entries.length - 1 ? newestRef : undefined}
+          tabIndex={-1}
+          className="help-entry"
+          aria-label={`第 ${entry.level} 層`}
+        >
           <div className="help-entry-head">
             <span className="help-level">第 {entry.level} 層</span>
             <strong>{ASSIST_LEVEL_LABELS[entry.level]}</strong>

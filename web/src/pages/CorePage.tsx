@@ -235,7 +235,14 @@ function CoreEditor({ unitId }: { unitId: number }) {
 
   function continueHelp(level: AssistLevel) {
     if (!activeHelp) return;
-    if (level > 1) logScaffold("SC-CORE-HELP", "expand", { trigger: `${activeHelp.q}-L${level}` });
+    const entries = helpRef.current[cellKey(activeHelp.focusKey, activeHelp.q)]?.entries ?? [];
+    const last = entries[entries.length - 1];
+    if (last?.level === level) {
+      // A retry of a layer this cell already has: research must not read it as a second continue.
+      logScaffold("SC-CORE-HELP", "expand", { trigger: `${activeHelp.q}-L${level}-retry` });
+    } else if (level > 1) {
+      logScaffold("SC-CORE-HELP", "expand", { trigger: `${activeHelp.q}-L${level}` });
+    }
     void requestLevel(activeHelp.focusKey, activeHelp.q, level);
   }
 
@@ -488,6 +495,7 @@ function CoreEditor({ unitId }: { unitId: number }) {
         </div>
 
         <HelpPanel
+          key={activeHelp ? cellKey(activeHelp.focusKey, activeHelp.q) : "idle"}
           question={helpQuestion}
           focusLabel={helpFocusIndex >= 0 ? `可以遷移到新情境的重要概念 ${helpFocusIndex + 1}` : ""}
           help={activeHelp ? help[cellKey(activeHelp.focusKey, activeHelp.q)] : undefined}
