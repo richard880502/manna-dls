@@ -1158,3 +1158,12 @@
   margin: 0;
   font-size: var(--text-lg);
 }
+
+.mycard-editor {
+  display: grid;
+  gap: var(--space-md);
+}
+
+.mycard-editor > * {
+  margin: 0;
+}
