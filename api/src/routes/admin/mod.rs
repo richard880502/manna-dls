@@ -6,12 +6,16 @@
 
 mod accounts;
 pub mod ai_daily_limit;
+mod core_examples;
 mod imports;
 mod prompts;
 mod settings;
 
 pub use accounts::{
     assign_google_email, list_accounts, set_disabled, unbind_google, update_account_role,
+};
+pub use core_examples::{
+    create_example, import_examples, list_examples, retire_example, update_example,
 };
 pub use imports::{
     import_knowledge, import_teacher_cases, import_vocabulary, knowledge_summary,

@@ -19,6 +19,9 @@ pub struct Unit {
     /// Where the class profile came from when the unit was created (`teacher`, `previous_unit`,
     /// `preference`, `none`); NULL for units created before this was recorded.
     pub class_profile_source: Option<String>,
+    /// 單元類型 key, used to pick a CoRe example of the same type; NULL until the teacher picks
+    /// one.
+    pub unit_type: Option<String>,
     /// How many of the eight CoRe questions are answered for the first learning focus of the
     /// latest pre-unit version (0–8), counted as the unit page counts them.
     pub core_filled: i64,
@@ -73,7 +76,7 @@ pub(crate) const UNIT_SELECT: &str = "
                        JOIN core_focuses f ON f.id = r.core_focus_id
                        JOIN core_versions cv ON cv.id = f.core_version_id
                       WHERE cv.unit_id = u.id AND f.deleted_at IS NULL)) AS last_activity_at,
-           u.prep_route, u.class_profile, u.class_profile_source,
+           u.prep_route, u.class_profile, u.class_profile_source, u.unit_type,
            COALESCE((SELECT json_agg(json_build_object(
                                 'id', c.id, 'name', c.name, 'course_label', c.course_label,
                                 'class_profile', c.class_profile, 'note', cu.note) ORDER BY c.position, c.id)

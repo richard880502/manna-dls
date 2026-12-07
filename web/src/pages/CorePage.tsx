@@ -20,6 +20,7 @@ import { CoreChanges } from "../components/core/CoreChanges";
 import { CoreRevision } from "../components/core/CoreRevision";
 import { RevisionEntry } from "../components/core/RevisionEntry";
 import { HelpPanel, type HelpState } from "../components/core/HelpPanel";
+import { UnitTypePicker } from "../components/core/UnitTypePicker";
 import { useApp } from "../context/AppContext";
 import { useActiveClass } from "../lib/classes";
 import {
@@ -47,6 +48,15 @@ const ROUTE_CORE_NOTES: Record<PrepRoute, string> = {
 type VersionMeta = Pick<CoreVersion, "id" | "version_no" | "completed_at" | "phase">;
 
 const cellKey = (focusKey: string, q: QuestionId) => `${focusKey}:${q}`;
+
+/** Why the example was asked for; only the research trigger depends on it. */
+type ExampleSource = "layer2" | "button" | "retype";
+
+function exampleTrigger(q: QuestionId, source: ExampleSource) {
+  if (source === "layer2") return `${q}-L2-EX`;
+  if (source === "retype") return `${q}-EX-retype`;
+  return `${q}-EX`;
+}
 
 export function CorePage() {
   const unitId = Number(useParams().unitId);
@@ -78,15 +88,30 @@ function CoreEditor({ unitId }: { unitId: number }) {
   const [completeError, setCompleteError] = useState<string | null>(null);
 
   const [activeHelp, setActiveHelp] = useState<{ focusKey: string; q: QuestionId } | null>(null);
+  // A queued save runs with the onChange of an older render, so the open cell is read from a ref.
+  const activeHelpRef = useRef(activeHelp);
   const [help, setHelp] = useState<Record<string, HelpState>>({});
   const helpRef = useRef<Record<string, HelpState>>({});
+  // Bumped whenever cached examples are dropped, so a request still in flight is ignored.
+  const exampleEpoch = useRef(0);
+  // The unit type the cached examples were fetched under; a different type invalidates them.
+  const examplesUnitType = useRef<Unit["unit_type"] | undefined>(undefined);
+
+  useEffect(() => {
+    activeHelpRef.current = activeHelp;
+  }, [activeHelp]);
 
   // ---------- loading ----------
   useEffect(() => {
     let alive = true;
     api
       .getUnit(unitId)
-      .then((u) => alive && setUnit(u))
+      .then((u) => {
+        if (!alive) return;
+        setUnit(u);
+        // Remember the type the cached examples are fetched under.
+        if (examplesUnitType.current === undefined) examplesUnitType.current = u.unit_type ?? null;
+      })
       .catch(() => undefined);
     api
       .coreQuestions()
@@ -185,6 +210,52 @@ function CoreEditor({ unitId }: { unitId: number }) {
     setHelp(next);
   }, []);
 
+  // The layer-2 example comes from the server (never AI) and is fetched on its own; a cell that
+  // already has one is left alone. `source` only picks the research trigger.
+  async function loadExample(focusKey: string, q: QuestionId, source: ExampleSource) {
+    const key = cellKey(focusKey, q);
+    const current = helpRef.current[key];
+    if (current?.example || current?.exampleLoading) return;
+    const epoch = exampleEpoch.current;
+    setHelpFor(key, (h) => ({ ...h, exampleLoading: true, exampleError: null, exampleStale: false }));
+    let focus = focusesRef.current.find((f) => f.key === focusKey);
+    if (focus && focus.id === undefined) {
+      await saveDraft();
+      if (epoch !== exampleEpoch.current) return;
+      focus = focusesRef.current.find((f) => f.key === focusKey);
+    }
+    try {
+      // Without a saved focus id the example is still fetched, just without focus_id.
+      const example = await api.coreExample(unitId, q, focus?.id);
+      if (epoch !== exampleEpoch.current) return;
+      setHelpFor(key, (h) => ({ ...h, exampleLoading: false, example }));
+      if (example.example) logScaffold("SC-CORE-HELP", "show", { trigger: exampleTrigger(q, source) });
+    } catch (err) {
+      if (epoch !== exampleEpoch.current) return;
+      setHelpFor(key, (h) => ({ ...h, exampleLoading: false, exampleError: errorMessage(err) }));
+    }
+  }
+
+  // A new unit type invalidates every cached example: mark them all stale (and ignore any request
+  // still in flight), then fetch again for the cell that is open.
+  function resetExamples() {
+    exampleEpoch.current += 1;
+    const open = activeHelpRef.current;
+    const next: Record<string, HelpState> = {};
+    for (const [key, h] of Object.entries(helpRef.current)) {
+      const cleared: HelpState = { ...h, exampleLoading: false, exampleError: null };
+      delete cleared.example;
+      // A cell that had an example, a pending fetch or a failed fetch has to be fetched again.
+      if (h.example || h.exampleLoading || h.exampleError) cleared.exampleStale = true;
+      next[key] = cleared;
+    }
+    helpRef.current = next;
+    setHelp(next);
+    if (open && next[cellKey(open.focusKey, open.q)]?.exampleStale) {
+      void loadExample(open.focusKey, open.q, "retype");
+    }
+  }
+
   async function requestLevel(focusKey: string, q: QuestionId, level: AssistLevel) {
     const key = cellKey(focusKey, q);
     setHelpFor(key, (h) => ({ ...h, loading: true, error: null }));
@@ -228,6 +299,8 @@ function CoreEditor({ unitId }: { unitId: number }) {
     setActiveHelp({ focusKey, q });
     logScaffold("SC-CORE-HELP", "expand", { trigger: `${q}-L1` });
     const existing = helpRef.current[cellKey(focusKey, q)];
+    // The cached example was dropped after a unit-type change: fetch it again for this cell.
+    if (existing?.exampleStale) void loadExample(focusKey, q, "retype");
     if (existing && (existing.entries.length > 0 || existing.loading)) return;
     if (!aiEnabled) return;
     void requestLevel(focusKey, q, 1);
@@ -243,6 +316,8 @@ function CoreEditor({ unitId }: { unitId: number }) {
     } else if (level > 1) {
       logScaffold("SC-CORE-HELP", "expand", { trigger: `${activeHelp.q}-L${level}` });
     }
+    // Layer 2 always asks for the example too; loadExample skips a cell that already has one.
+    if (level === 2) void loadExample(activeHelp.focusKey, activeHelp.q, "layer2");
     void requestLevel(activeHelp.focusKey, activeHelp.q, level);
   }
 
@@ -364,6 +439,22 @@ function CoreEditor({ unitId }: { unitId: number }) {
           {meta.completed_at ? `已在 ${dateTime(meta.completed_at)} 標為寫好。` : ""}
         </p>
       </div>
+
+      {unit && (
+        <UnitTypePicker
+          value={unit.unit_type ?? null}
+          onChange={async (type) => {
+            const updated = await api.updateUnit(unitId, { unit_type: type });
+            setUnit(updated);
+          }}
+          onSaved={(type) => {
+            // Only a real change invalidates the cached examples; reset once, after the saves.
+            if (examplesUnitType.current === type) return;
+            resetExamples();
+            examplesUnitType.current = type;
+          }}
+        />
+      )}
 
       {meta.completed_at && meta.phase === "pre" && <RevisionEntry unitId={unitId} />}
 
@@ -504,6 +595,11 @@ function CoreEditor({ unitId }: { unitId: number }) {
           onDecision={onHelpDecision}
           onThumbs={onHelpThumbs}
           onClose={() => setActiveHelp(null)}
+          onShowExample={() => {
+            if (!activeHelp) return;
+            logScaffold("SC-CORE-HELP", "expand", { trigger: `${activeHelp.q}-EX` });
+            void loadExample(activeHelp.focusKey, activeHelp.q, "button");
+          }}
         />
       </div>
     </section>

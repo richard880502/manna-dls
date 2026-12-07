@@ -7,6 +7,7 @@ import { AiDailyLimit } from "../components/admin/AiDailyLimit";
 import { AiModelSettings } from "../components/admin/AiModelSettings";
 import { CommunitySettings, PlatformSettings } from "../components/admin/AdminSwitchCard";
 import { CommunityPosts } from "../components/admin/CommunityPosts";
+import { CoreExamplesAdmin } from "../components/admin/CoreExamplesAdmin";
 import { CsvImport } from "../components/admin/CsvImport";
 import { MemorySettings } from "../components/admin/MemorySettings";
 import { PromptsEditor } from "../components/admin/PromptsEditor";
@@ -17,12 +18,13 @@ import { useApp } from "../context/AppContext";
 import { can } from "../lib/permissions";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 
-type AdminTab = "overview" | "accounts" | "settings" | "prompts" | "import";
+type AdminTab = "overview" | "accounts" | "settings" | "prompts" | "examples" | "import";
 const ADMIN_TABS: ReadonlyArray<readonly [AdminTab, string]> = [
   ["overview", "總覽"],
   ["accounts", "帳號"],
   ["settings", "模型與研究設定"],
   ["prompts", "提示詞"],
+  ["examples", "CoRe 範例"],
   ["import", "匯入"],
 ];
 
@@ -30,7 +32,7 @@ function tabFromParam(value: string | null): AdminTab {
   return ADMIN_TABS.find(([key]) => key === value)?.[0] ?? "overview";
 }
 
-/** 後台管理 (/admin, pi): tabs kept in `?tab=` — 總覽 (no param), accounts, settings, prompts, import. */
+/** 後台管理 (/admin, pi): tabs kept in `?tab=` — 總覽 (no param), accounts, settings, prompts, examples, import. */
 export function AdminPage() {
   useDocumentTitle("後台管理");
   const { teacher, communityEnabled } = useApp();
@@ -85,6 +87,7 @@ export function AdminPage() {
           </>
         )}
         {tab === "prompts" && <PromptsEditor />}
+        {tab === "examples" && <CoreExamplesAdmin />}
         {tab === "import" && (
           <CsvImport
             title="匯入教師備課經驗"
