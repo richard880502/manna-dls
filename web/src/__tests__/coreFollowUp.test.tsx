@@ -8,6 +8,7 @@ import {
   focus,
   mockApi,
   renderApp,
+  respond,
   signIn,
   type MockCall,
 } from "../test/mockApi";
@@ -498,6 +499,11 @@ describe("CoRe page", () => {
     await act(async () => {
       release();
     });
+    // let the pending work finish first: "no open call" must not pass only because the
+    // page had not reached the open call yet
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
 
     expect(api.callsTo("POST", OPEN)).toHaveLength(0);
     expect(screen.queryByRole("region", { name: "Manna 的問題" })).not.toBeInTheDocument();
@@ -518,6 +524,13 @@ describe("CoRe page", () => {
     let holdSave = false;
     const api = mockApi(
       coreRoutes({
+        // a second 重要概念, so the prompt can be remounted by switching tabs
+        [`GET ${CORE}`]: coreVersion([
+          focus(11, 1, "倒裝句的語意功能", {
+            Q3: { answer: "先讀懂題目，再找出句子的重點。", status: "filled" },
+          }),
+          focus(12, 2, "主幹與修飾"),
+        ]),
         [`POST ${ASSIST}`]: async () => {
           await askGate;
           return {
@@ -576,6 +589,20 @@ describe("CoRe page", () => {
 
     const still = screen.getByRole("region", { name: "Manna 的問題" });
     expect(within(still).getByRole("textbox", { name: "你的回答（可以不回答）" })).not.toHaveFocus();
+
+    // a remount must not pull focus either: focus is still on the body when the prompt
+    // mounts again, so switching tabs with a plain click (which never moves focus) is enough
+    act(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+    });
+    const tab = screen.getByRole("tab", { name: /重要概念 2/ });
+    act(() => tab.click());
+    act(() => screen.getByRole("tab", { name: /重要概念 1/ }).click());
+
+    const remounted = await screen.findByRole("region", { name: "Manna 的問題" });
+    expect(
+      within(remounted).getByRole("textbox", { name: "你的回答（可以不回答）" }),
+    ).not.toHaveFocus();
   });
 
   it("clicking the cell's own help is not leaving it", async () => {
@@ -683,5 +710,107 @@ describe("CoRe page", () => {
     const offeredAt = kinds.lastIndexOf(`POST ${FOLLOW_UPS}`);
     expect(kinds.lastIndexOf(`PUT ${DRAFT}`, offeredAt)).toBeLessThan(offeredAt);
     expect(await q1.findByRole("button", { name: "Manna 有個問題想問你" })).toBeInTheDocument();
+  });
+
+  it("coming back after a Safari click on the cell's own help still offers", async () => {
+    signIn();
+    const api = mockApi(coreRoutes());
+    const user = userEvent.setup();
+    renderApp("/units/1/core");
+
+    const q1 = await cell(/Q1/);
+    const textarea = q1.getByRole("textbox");
+    await user.type(textarea, "先讀懂題目");
+    // Safari does not focus the button on click: the pointer-down is all the blur can see
+    act(() => {
+      q1
+        .getByRole("button", { name: "需要協助" })
+        .dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    });
+    act(() => {
+      textarea.blur();
+    });
+    expect(api.callsTo("POST", FOLLOW_UPS)).toHaveLength(0);
+
+    // coming back into the same answer box is not a fresh visit: the waiting leave is dropped
+    await user.click(textarea);
+    // let the pending work finish first: a wrongly made leave would only post its offer
+    // after the draft save
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(api.callsTo("POST", FOLLOW_UPS)).toHaveLength(0);
+
+    // the cell is left for real once focus goes to another cell, and the answer written now is offered
+    await leaveTo(user, /Q2/);
+    await waitFor(() => expect(api.callsTo("POST", FOLLOW_UPS)).toHaveLength(1));
+    expect(api.lastBody("POST", FOLLOW_UPS)).toEqual({ focus_id: 11, question_id: "Q1" });
+  });
+
+  it("a waiting leave is made when the concept tab changes", async () => {
+    signIn();
+    const api = mockApi(
+      coreRoutes({
+        [`GET ${CORE}`]: coreVersion([
+          focus(11, 1, "倒裝句的語意功能", {
+            Q3: { answer: "先讀懂題目，再找出句子的重點。", status: "filled" },
+          }),
+          focus(12, 2, "主幹與修飾"),
+        ]),
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/units/1/core");
+
+    const q1 = await cell(/Q1/);
+    const textarea = q1.getByRole("textbox");
+    await user.type(textarea, "先讀懂題目");
+    act(() => {
+      q1
+        .getByRole("button", { name: "需要協助" })
+        .dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    });
+    act(() => {
+      textarea.blur();
+    });
+    expect(api.callsTo("POST", FOLLOW_UPS)).toHaveLength(0);
+
+    // switching 重要概念 unmounts the cell, so the leave it was waiting for is made then.
+    // A Safari click on a tab does not focus it: focus stays on the body, so only the
+    // unmount can make the waiting leave.
+    expect(document.activeElement).toBe(document.body);
+    const tab = screen.getByRole("tab", { name: /重要概念 2/ });
+    act(() => tab.click());
+    await waitFor(() => expect(api.callsTo("POST", FOLLOW_UPS)).toHaveLength(1));
+    expect(api.lastBody("POST", FOLLOW_UPS)).toEqual({ focus_id: 11, question_id: "Q1" });
+  });
+
+  it("drops the hint when the question was dismissed elsewhere", async () => {
+    signIn();
+    const api = mockApi(
+      coreRoutes({
+        [`POST ${OPEN}`]: respond(409, {
+          error: { code: "conflict", message: "這個問題已經關掉了。" },
+        }),
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/units/1/core");
+
+    const q1 = await cell(/Q1/);
+    await user.type(q1.getByRole("textbox"), "先讀懂題目");
+    await leaveTo(user, /Q2/);
+    await user.click(await q1.findByRole("button", { name: "Manna 有個問題想問你" }));
+
+    // Manna was asked once, and the refused open drops the hint instead of showing an error
+    await waitFor(() => expect(api.callsTo("POST", ASSIST)).toHaveLength(1));
+    // the open call only follows the assist, so it needs its own wait
+    await waitFor(() => expect(api.callsTo("POST", OPEN)).toHaveLength(1));
+    await waitFor(() =>
+      expect(
+        q1.queryByRole("button", { name: "Manna 有個問題想問你" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByRole("region", { name: "Manna 的問題" })).not.toBeInTheDocument();
   });
 });
