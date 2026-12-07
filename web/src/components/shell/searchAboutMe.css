@@ -28,24 +28,33 @@
 }
 
 .search-palette { width: min(40rem, 94vw); }
+/* The box is the field: one 1px edge, and on focus the fields' own mark (the edge turns 主紫 and
+   2px wide). The input inside draws nothing. */
 .search-palette-box {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.25rem 0.75rem;
-  border: 1px solid var(--color-field-edge);
-  border-radius: 0.5rem;
+  padding: 0 0.75rem;
+  border: var(--rule-hair) solid var(--color-field-edge);
+  border-radius: var(--radius-control);
   background: var(--color-field);
 }
-.search-palette-box:focus-within { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
-.search-palette-input {
+.search-palette-box:focus-within {
+  border-color: var(--color-focus);
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+/* Two classes: the generic field rule (input:not(…)) is more specific than one. */
+.search-palette-box .search-palette-input,
+.search-palette-box .search-palette-input:focus-visible {
   flex: 1;
+  min-width: 0;
+  min-height: var(--control-h);
+  padding: 0;
   border: 0;
+  border-radius: 0;
   outline: 0;
   background: transparent;
-  font: inherit;
-  padding: 0.5rem 0;
-  min-width: 0;
 }
 .search-palette-results { max-height: 50vh; overflow-y: auto; margin-top: 0.5rem; }
 .search-palette-group {

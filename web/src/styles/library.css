@@ -71,30 +71,22 @@
 
 .lib-search-icon {
   position: absolute;
-  left: 1.125rem;
+  left: 1rem;
   width: 1.25rem;
   height: 1.25rem;
   color: var(--color-muted);
   pointer-events: none;
 }
 
-/* Two classes: the generic field rule (input:not(…)) is more specific than one. */
-.lib-search .lib-search-input,
-.lib-search .lib-search-input:focus-visible {
+/* Two classes: the generic field rule (input:not(…)) is more specific than one. The same 1px edge
+   as every other field, no shadow (it does not float), and the fields' own focus: the edge turns
+   主紫 and 2px wide, with no second ring outside it. */
+.lib-search .lib-search-input {
   width: 100%;
-  min-height: var(--control-h-lg);
-  padding: 0 var(--space-2xl) 0 3.25rem;
-  border: var(--rule-hair) solid var(--color-field-edge);
+  min-height: var(--hit);
+  padding: 0 var(--space-2xl) 0 3rem;
   border-radius: var(--radius-pill);
-  background: var(--color-field);
-  box-shadow: var(--shadow-float);
-  font-size: var(--text-lg);
-}
-
-.lib-search .lib-search-input:focus-visible {
-  border-color: var(--color-focus);
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-offset);
+  font-size: var(--text-md);
 }
 
 /* The browser's own clear button: ours is the × beside it. */
@@ -148,7 +140,7 @@
   color: var(--color-accent-text);
 }
 
-/* ================= 只看： and 標籤： ================= */
+/* ================= 只看： and 標籤： (a plain label, then chips; no frame around the row) ================= */
 .lib-filters {
   display: flex;
   flex-wrap: wrap;
@@ -165,9 +157,8 @@
   white-space: nowrap;
 }
 
+/* The same chip as the categories (white, field edge), only smaller. */
 .lib-filter {
-  --chip-edge: var(--color-rule);
-  --chip-bg: var(--color-paper-2);
   gap: var(--space-2xs);
   max-width: 100%;
   white-space: nowrap;
@@ -646,11 +637,6 @@
 @media (max-width: 47.5rem) {
   .picker-preview-bar {
     top: calc(-1 * var(--space-md));
-  }
-
-  .lib-search .lib-search-input,
-  .lib-search .lib-search-input:focus-visible {
-    font-size: var(--text-md);
   }
 
   .lib-thumb {

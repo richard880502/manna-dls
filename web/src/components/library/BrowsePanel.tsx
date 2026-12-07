@@ -84,8 +84,8 @@ interface FilterChip {
 function FilterChips({ filters, onToggle }: { filters: FilterChip[]; onToggle: (id: string) => void }) {
   const ids = useId();
   return (
-    <div className="chip is-small lib-filters" role="group" aria-labelledby={`${ids}-label`}>
-      <span className="chip is-small lib-filters-label" id={`${ids}-label`}>
+    <div className="lib-filters" role="group" aria-labelledby={`${ids}-label`}>
+      <span className="lib-filters-label" id={`${ids}-label`}>
         {FILTER_LABEL}
       </span>
       {filters.map((f) => (
@@ -105,8 +105,8 @@ function TagChips({ tags, active, onToggle }: { tags: FacetCount[]; active: stri
   const keys = [...active, ...offered.map((t) => t.key).filter((k) => !active.includes(k))];
   if (keys.length === 0) return null;
   return (
-    <div className="chip is-small lib-filters is-tags" role="group" aria-labelledby={`${ids}-label`}>
-      <span className="chip is-small lib-filters-label" id={`${ids}-label`}>
+    <div className="lib-filters is-tags" role="group" aria-labelledby={`${ids}-label`}>
+      <span className="lib-filters-label" id={`${ids}-label`}>
         標籤：
       </span>
       {keys.map((key) => (
