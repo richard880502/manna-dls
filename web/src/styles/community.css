@@ -27,6 +27,12 @@
   gap: var(--space-xs) var(--space-md);
 }
 
+/* The panel under 探索 / 我的收藏 / 我的分享 starts the same 24px below the tabs' hairline as the
+   library pages; the first child's own top margin collapses into this one. */
+.com-page > .library-tabpanel {
+  margin-top: var(--space-lg);
+}
+
 .com-browse {
   display: grid;
   gap: var(--space-sm);
