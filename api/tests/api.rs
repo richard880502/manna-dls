@@ -1278,9 +1278,10 @@ async fn admin_prompts_imports_and_permissions() {
         // worksheet_block_revise v11 and worksheet_scaffolds v5 since 0088_frames_every_question.sql.
         // worksheet_tasks (two versions), sop_paragraph_tasks, worksheet_bloom_level,
         // worksheet_tiered_level and worksheet_template_section since 0090_versions_same_questions.sql.
-        // core_assist_l1 v2 and core_assist_l2 v3 since 0092_core_help_two_layers.sql.
+        // core_assist_l1 v3 and core_assist_l2 v4 since 0092_core_help_two_layers.sql and
+        // 0093_core_help_wording.sql.
         vec![
-            2, 3, 1, 1, 1, 1, 2, 2, 6, 1, 1, 5, 2, 1, 3, 1, 2, 1, 7, 1, 3, 1, 5, 2, 3, 11, 1, 8, 7,
+            3, 4, 1, 1, 1, 1, 2, 2, 6, 1, 1, 5, 2, 1, 3, 1, 2, 1, 7, 1, 3, 1, 5, 2, 3, 11, 1, 8, 7,
             2, 5, 14, 4, 3, 8, 1, 6, 1, 1, 5
         ]
     );
