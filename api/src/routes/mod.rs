@@ -279,10 +279,7 @@ pub fn api_router() -> Router<AppState> {
         .route("/units/{id}/core/changes", get(core::revision_changes))
         .route("/units/{id}/core/example", get(core::example))
         .route("/core/assist", post(core::assist))
-        .route(
-            "/units/{id}/core/follow-ups",
-            post(core_follow_ups::offer),
-        )
+        .route("/units/{id}/core/follow-ups", post(core_follow_ups::offer))
         .route("/core/follow-ups/{id}/open", post(core_follow_ups::open))
         .route("/core/follow-ups/{id}", put(core_follow_ups::answer))
         .route(

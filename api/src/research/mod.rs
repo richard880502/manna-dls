@@ -130,7 +130,10 @@ pub(crate) fn router() -> Router<AppState> {
             "/teachers/{teacher_id}/core-assists/{event_id}",
             get(core_detail),
         )
-        .route("/teachers/{teacher_id}/core-export", get(core_export::download))
+        .route(
+            "/teachers/{teacher_id}/core-export",
+            get(core_export::download),
+        )
         .route("/worksheets/{id}/timeline", get(timeline))
         .route("/worksheets/{id}/events/{kind}/{event_id}", get(event))
         .route("/worksheets/{id}/export", get(export::download))

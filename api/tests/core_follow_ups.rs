@@ -58,8 +58,12 @@ async fn open(
 
 /// Answers an opened question.
 async fn answer(app: &common::TestApp, token: &str, id: i64, text: &str) -> (StatusCode, Value) {
-    app.put(&format!("/api/core/follow-ups/{id}"), Some(token), json!({ "answer": text }))
-        .await
+    app.put(
+        &format!("/api/core/follow-ups/{id}"),
+        Some(token),
+        json!({ "answer": text }),
+    )
+    .await
 }
 
 /// Ignores a question.
@@ -104,13 +108,11 @@ async fn assist(
 
 /// Whether `id` is still unopened.
 async fn unopened(db: &sqlx::PgPool, id: i64) -> bool {
-    sqlx::query_scalar::<_, bool>(
-        "SELECT opened_at IS NULL FROM core_follow_ups WHERE id = $1",
-    )
-    .bind(id)
-    .fetch_one(db)
-    .await
-    .expect("the follow-up row")
+    sqlx::query_scalar::<_, bool>("SELECT opened_at IS NULL FROM core_follow_ups WHERE id = $1")
+        .bind(id)
+        .fetch_one(db)
+        .await
+        .expect("the follow-up row")
 }
 
 #[tokio::test]
@@ -216,13 +218,21 @@ async fn opening_answering_and_dismissing() {
 
     let (s, v) = open(&app, &t, id, Some(interaction)).await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    assert_eq!(v["question"], text.as_str(), "the question is what Manna wrote");
+    assert_eq!(
+        v["question"],
+        text.as_str(),
+        "the question is what Manna wrote"
+    );
     assert!(!v["opened_at"].is_null(), "opening stamps the time");
 
     // An empty answer is refused, and the answer is kept once.
     let (s, v) = answer(&app, &t, id, "  ").await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
-    assert!(err_message(&v).contains("回答是空的。"), "{}", err_message(&v));
+    assert!(
+        err_message(&v).contains("回答是空的。"),
+        "{}",
+        err_message(&v)
+    );
 
     let (s, v) = answer(&app, &t, id, "我會用課文裡的夜市情境讓學生練習。").await;
     assert_eq!(s, StatusCode::OK, "{v}");

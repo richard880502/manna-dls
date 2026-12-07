@@ -621,7 +621,13 @@ async fn core_export_lists_a_teachers_cell_events() {
     let listed: Vec<&str> = header.iter().map(String::as_str).collect();
     assert_eq!(listed, CORE_CELL_COLUMNS, "{header:?}");
     let rows: Vec<Vec<String>> = records
-        .map(|record| record.unwrap().iter().map(str::to_owned).collect::<Vec<String>>())
+        .map(|record| {
+            record
+                .unwrap()
+                .iter()
+                .map(str::to_owned)
+                .collect::<Vec<String>>()
+        })
         .collect();
     let column = |name: &str| {
         header
@@ -655,9 +661,10 @@ async fn core_export_lists_a_teachers_cell_events() {
     .await
     .unwrap();
     assert!(
-        logs.iter().any(|(subject, teacher, worksheet)| subject == "core"
-            && *teacher == Some(teacher_id)
-            && worksheet.is_none()),
+        logs.iter()
+            .any(|(subject, teacher, worksheet)| subject == "core"
+                && *teacher == Some(teacher_id)
+                && worksheet.is_none()),
         "{logs:?}"
     );
 
