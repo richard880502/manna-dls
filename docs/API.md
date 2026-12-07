@@ -4490,6 +4490,7 @@ interface WsTemplateDetail { /* …既有欄位… */
 `Meta`（探索、收藏、預覽的標頭，**沒有任何人的編號**）：
 `{id, title, owner_name, shared_at, saves, remixes, stickers, my_sticker, is_mine, saved, allow_remix, output, levels}`（`stickers`＝貼紙數，`my_sticker`＝呼叫者自己送的那一張或 `null`；沒有誰送的）。
 `owner_name` 依 `share_name`：`code` 是研究代號，`anonymous` 是「一位老師」（匿名時絕不回代號），`surname` 是「{姓氏}老師」（#281：讀取時依擁有者**現在**的姓氏組成，清掉姓氏後顯示「一位老師」；沒有姓氏時選 `surname` 分享 400）。學習單與資源都一樣。
+每個有 `owner_name` 的地方（`Meta`、`ResourceCard`、`remixed_from`、`composed_from`、`block_sources`）另有 `owner_key`：那個名字的名片代碼（#313，見下面「名片」），`owner_name` 是「一位老師」時為 `null`。
 `Preview`（預覽）另有 `blocks: [{id, label, title}]`：所選版本會印的區塊（學生版，依序；`label` 是印出的 A、B…，結語卡是 `""`），給「挑大題」用。
 `Card` = `Meta` + `has_note`（有說明文字；第二個開關關閉時 false）+ `cover`（學生版 `WsSheet` 的開頭：最多 2 區、每區 3 題、沒有圖，沒有內容時 `null`）。
 
@@ -4520,7 +4521,7 @@ interface WsTemplateDetail { /* …既有欄位… */
 | ★ `GET /api/community/post-images/{image_id}` | 圖片（JPEG，`Cache-Control: private, no-cache` 加 ETag：每次都重新確認，304 不傳內容）。擁有者隨時可讀（含未發佈的）；其他人只有已發佈、而且貼文在牆上時（學習單貼文還要學習單沒被刪），否則 404。先檢查權限再比對 ETag：讀不到的人帶 `If-None-Match` 也是 404 |
 | ★ `DELETE /api/community/post-images/{image_id}` | 擁有者丟掉一張**未發佈**的上傳（視窗裡移除新圖、按取消）→ `{id, deleted: true}`。已發佈的圖 409：要在分享／儲存的 `images` 裡拿掉 |
 
-`ResourceCard` = `{id, title, owner_name, shared_at, saves, is_mine, saved, excerpt, links, images, match?}`
+`ResourceCard` = `{id, title, owner_name, owner_key, shared_at, saves, is_mine, saved, excerpt, links, images, match?}`
 （`excerpt` 是內容的前 140 字；`match` 只在搜尋時有，內容命中時 `snippet` 是片段；`shared_at` 在自己的草稿是 `null`）。
 `ResourceDetail` = `ResourceCard` + `{body, shared, hidden, name?}`（`name` 只有擁有者看得到）。
 匿名貼文不回研究代號；任何回應都沒有任何人的內部編號。
@@ -4561,10 +4562,28 @@ interface WsTemplateDetail { /* …既有欄位… */
 | `GET /api/admin/community/posts/{post_id}/reports` | （PI）→ `{items: [{id, reason, note, research_id, status, created_at}]}`，未處理的在前，再新到舊；`research_id` 是回報者的；貼文不存在 404；其他人 403 |
 | `PUT /api/admin/community/posts/{post_id}/reports` | （PI）`{action: "dismiss"}` → `{id, dismissed: n}`（把未處理的回報結案為 `dismissed`；沒有未處理的是 0，不記事件）。隱藏貼文（`…/hidden`）會在同一交易把未處理的回報標成 `hidden`。有結案時記 `community_report_resolved`（`action`、`reports`） |
 
+### 名片（#313；需要主開關）
+
+一個名字一張名片：老師的研究代號一張、「王老師」一張，用隨機的 `key`（32 個十六進位字元）打開，**不是**老師編號或研究代號；
+兩張名片互不相連，也不列對方的作品。匿名沒有名片。設計與隱私見 COMMUNITY.md「名片」。
+
+| 方法／路徑 | 說明 |
+|---|---|
+| `GET /api/community/teachers/{key}` | → `{key, name, kind: "code"｜"surname", is_mine, profile, worksheets, resources}`。`name` 是研究代號或「王老師」（依擁有者現在的姓氏）；`profile` 只有「王老師」名片、老師至少公開一項、主持人沒有隱藏時才有：`{intro, stage, subject, years, tags}`（沒公開的項目是 `null`／`[]`；`intro`、`stage`、`subject`、`tags` 在第二個開關關閉時不回；`years` 是年資區間如「4–7 年」，從不回學年度）。`worksheets`／`resources` 是用這個名字在牆上的件數（第二個開關關閉時 `resources` 是 0）。不存在的代碼、擁有者已清掉姓氏的「王老師」名片 404「找不到這張名片。」。記 `community_card_view` |
+| `GET /api/community/teachers/{key}/worksheets` | 這個名字在牆上的學習單：查詢與回應同 `GET /api/community/worksheets`（`q`、`sort`、`output`、`level`、`since_days`、`limit`、`offset`） |
+| ★ `GET /api/community/teachers/{key}/resources` | 這個名字在牆上的資源：查詢與回應同 `GET /api/community/resources` |
+| `POST /api/community/teachers/{key}/report` | 回報名片的個人資訊：`{note?: string(≤300 字)}` → `{reported: true, already: bool}`。只有現在看得到個人資訊的「王老師」名片能回報（否則 404）；自己的 400；同一人對同一張只存一筆；每人 24 小時最多 10 筆，和貼文的回報合計（超過 409）。記 `community_card_report`（`card_id`、`has_note`） |
+| `GET /api/community/my-card` | 我的名片的設定 → `{research_id, surname, code_key, surname_key, intro, show_intro, stage, show_stage, subject, show_subject, show_years, years, tags: [{id, label, on_card}], hidden, text_shown}`。`surname_key` 在還沒有姓氏時是 `null`；`years` 是會顯示的年資區間（沒填開始任教學年度是 `null`）；`hidden`＝主持人隱藏了個人資訊；`text_shown`＝第二個開關（關閉時文字項目不顯示）。第一次讀取時替老師建立兩張名片 |
+| `PUT /api/community/my-card` | `{intro, show_intro, stage, show_stage, subject, show_subject, show_years, card_tags: [tag_id…]}`（整份取代，全部必填）→ 同 `GET`。`intro` ≤ 60 字、`stage`／`subject` ≤ 20 字，去頭尾空白，不能換行或含看不見的字元（400）；`card_tags` 要是自己現有的「我的關鍵字」（否則 400）。主持人隱藏的狀態不會因此解除。其他老師看到的內容有變時記 `community_card_settings_changed` |
+| `GET /api/admin/community/cards` | （PI）有公開個人資訊、被隱藏過或有未處理回報的「王老師」名片：`?hidden=`、`?reported=true`（最近回報的在前）、`limit`、`offset` → `{items: [{key, research_id, name, intro, stage, subject, years, tags, hidden, hidden_at, reports_open, last_reported_at, reports: [{id, note, research_id, status, created_at}]}], total, limit, offset}`。`research_id` 是名片主人的；`reports[].research_id` 是回報者的。其他人 403 |
+| `PUT /api/admin/community/cards/{key}/hidden` | （PI）`{hidden: bool}` → `{key, hidden}`：隱藏或恢復名片的個人資訊（作品照常顯示）。隱藏時同一交易把未處理的回報標成 `hidden`。狀態改變時記 `community_card_hidden` |
+| `PUT /api/admin/community/cards/{key}/reports` | （PI）`{action: "dismiss"}` → `{key, dismissed: n}` |
+
 `usage_logs` 新事件：`community_share`（多 `post_id`、`note`、`links`、`images`＝上牆的張數）、`community_unshare`（多 `post_id`）、
 `community_view`、`community_save`、`community_unsave`（兩者多 `post_id`）、`community_remix`、`community_compose`、`community_sticker_given`、`community_sticker_removed`、
 `community_resource_shared`、`community_resource_unshared`、`community_resource_deleted`、`community_resource_view`、
-`community_resource_save`、`community_resource_unsave`、`community_post_hidden`
+`community_resource_save`、`community_resource_unsave`、`community_post_hidden`、
+`community_card_view`、`community_card_settings_changed`、`community_card_report`、`community_card_hidden`、`community_card_report_resolved`
 （只記編號、布林值、數量與固定標籤，欄位見 COMMUNITY.md）。
 
 
@@ -4572,7 +4591,7 @@ interface WsTemplateDetail { /* …既有欄位… */
 
 右上角鈴鐺和首頁「最近動態」讀的清單。只能讀自己的。`notifications` 資料表沿用 `0001` 的預留表：
 新增 `payload`（JSONB）、`read_at`、`dedupe_key`；移除從沒用過的 `state`、`email_on`（沒有寄信，已讀與否只剩 `read_at`）。
-`UNIQUE (teacher_id, dedupe_key)` 讓同一件事只寫一次（鍵為空時不受限）。`kind` 限四種：`borrowed`、`sticker`、`reflection_due`、`core_revision_due`。
+`UNIQUE (teacher_id, dedupe_key)` 讓同一件事只寫一次（鍵為空時不受限）。`kind` 限五種：`borrowed`、`sticker`、`reflection_due`、`core_revision_due`、`cards_launched`。
 
 | 方法／路徑 | 說明 |
 |---|---|
@@ -4586,6 +4605,7 @@ interface WsTemplateDetail { /* …既有欄位… */
 | `borrowed` | 別人「拿來改」你分享的學習單（`POST /api/community/worksheets/{id}/remix` 的交易內；`dedupe_key = borrowed:{副本編號}`）；或別人「挑大題合成」（`POST /api/community/compose` 的交易內，照原樣與配合新課文調整都算；`dedupe_key = borrowed:{新學習單編號}:{來源學習單編號}`，只存在伺服器、不回傳），每份被挑的來源學習單各一則，同一位老師的兩份來源就是兩則；挑自己的學習單不通知（與被改編數同一條規則） | `worksheet_id`、`title` |
 | `sticker` | 別人第一次送你這份學習單貼紙（`PUT /api/community/worksheets/{id}/sticker` 的同一交易；`dedupe_key = sticker:{貼文編號}:{送的人}`，只存在伺服器、不回傳）。換一張、收回再送都不再通知；不說是哪一張 | `worksheet_id`、`title` |
 | `reflection_due` | 讀清單時：課堂已結束 ≥ 1 天（30 天內）且沒有課後補寫，每個 run 一則（`reflection_due:{run_id}`）；`created_at` 是寫入的時間（不往回填，鈴鐺依編號標已讀才不會漏掉）；補寫後就不再列出、不計入未讀 | `run_id`、`unit_id`、`unit_title`、`lesson_title` |
+| `cards_launched` | 只有一次：migration `0096` 上線時，替每位有作品用代號或「王老師」在牆上的老師寫一則（`dedupe_key = cards_launched`），告訴她這些作品從此會出現在名片上，可以在「我的分享」改顯示名稱或取消分享（#313 已決定 2）。點了開 `/community?tab=mine` | `{}` |
 | `core_revision_due` | 讀清單時：單元的課前 CoRe 已完成、這個單元最近一次上課結束 ≥ 3 天（30 天內），且那次之後沒有完成單元後修訂；每個（單元, 那次上課）一則（`core_revision_due:{unit_id}:{run_id}`），同一單元又教了新的一堂時只顯示最新那則；`created_at` 是寫入的時間；`ended_at` 為 RFC 3339。點了開 `/units/{unit_id}/core?revise=1` | `unit_id`、`unit_title`、`run_id`、`ended_at` |
 
 清單、未讀數和標記已讀套用同一組隱藏規則：事情已經做完或東西已經刪掉的通知不列出、不計入未讀、也不會被標記——

@@ -139,7 +139,7 @@ function SurnameForm({ initial, onDone }: { initial: string; onDone: () => void 
  * account may use, and 登出.
  */
 export function AccountMenu() {
-  const { teacher, logout } = useApp();
+  const { teacher, logout, communityEnabled } = useApp();
   const menu = usePopover();
   const { triggerRef, rootRef } = menu;
   const panelId = useId();
@@ -214,6 +214,12 @@ export function AccountMenu() {
                 <Icon name="edit" />
                 {teacher.surname ? "修改姓氏" : "設定姓氏"}
               </button>
+              {communityEnabled && (
+                <Link className="account-item" to="/community/my-card" onClick={close}>
+                  <Icon name="community" />
+                  我的名片
+                </Link>
+              )}
             </>
           )}
           {(canKnowledge || canAdminister) && (

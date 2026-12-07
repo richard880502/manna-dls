@@ -37,6 +37,7 @@ use crate::worksheet::{
 use crate::AppState;
 
 pub mod attachments;
+pub mod cards;
 pub mod compose;
 pub mod moderation;
 pub mod reports;
@@ -95,14 +96,14 @@ pub enum ShareName {
 }
 
 impl ShareName {
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Code => "code",
             Self::Anonymous => "anonymous",
             Self::Surname => "surname",
         }
     }
-    fn parse(s: &str) -> Option<Self> {
+    pub(crate) fn parse(s: &str) -> Option<Self> {
         match s {
             "code" => Some(Self::Code),
             "anonymous" => Some(Self::Anonymous),
@@ -116,28 +117,32 @@ impl ShareName {
 pub(crate) const MSG_NEEDS_NAME: &str =
     "分享時請選擇顯示的名字：name 需為 code、anonymous 或 surname。";
 
-/// Sharing as 「王老師」 needs the 姓氏 first: refused (400) for a teacher who has none, so a post
-/// never says it is named and then shows 「一位老師」 from the start.
-pub(crate) async fn require_surname(
-    db: impl sqlx::PgExecutor<'_>,
+/// Called by every share before the post takes `name`. Sharing as 「王老師」 needs the 姓氏 first:
+/// refused (400) for a teacher who has none, so a post never says it is named and then shows
+/// 「一位老師」 from the start. A named share makes the card of that name ([`cards`]) when the
+/// teacher has none yet, so the name on the post links to it.
+pub(crate) async fn prepare_name(
+    conn: &mut sqlx::PgConnection,
     teacher_id: i64,
     name: ShareName,
 ) -> AppResult<()> {
-    if name != ShareName::Surname {
-        return Ok(());
+    if name == ShareName::Surname {
+        let has: bool = sqlx::query_scalar(
+            "SELECT COALESCE(btrim(surname), '') <> '' FROM teachers WHERE id = $1",
+        )
+        .bind(teacher_id)
+        .fetch_one(&mut *conn)
+        .await?;
+        if !has {
+            return Err(AppError::bad_request(
+                "要用「王老師」分享，請先填姓氏（帳號選單的「設定姓氏」）；也可以選代號或匿名。",
+            ));
+        }
     }
-    let has: bool =
-        sqlx::query_scalar("SELECT COALESCE(btrim(surname), '') <> '' FROM teachers WHERE id = $1")
-            .bind(teacher_id)
-            .fetch_one(db)
-            .await?;
-    if has {
-        Ok(())
-    } else {
-        Err(AppError::bad_request(
-            "要用「王老師」分享，請先填姓氏（帳號選單的「設定姓氏」）；也可以選代號或匿名。",
-        ))
+    if name != ShareName::Anonymous {
+        cards::ensure(conn, teacher_id, name).await?;
     }
+    Ok(())
 }
 
 #[derive(Debug, Deserialize)]
@@ -329,7 +334,7 @@ pub async fn set_share(
         let Some(chosen) = req.name.or(name) else {
             return Err(AppError::bad_request(MSG_NEEDS_NAME));
         };
-        require_surname(&mut *tx, teacher_id, chosen).await?;
+        prepare_name(&mut tx, teacher_id, chosen).await?;
         let allow = req
             .allow_remix
             .unwrap_or(if update { allow_remix } else { true });
@@ -417,8 +422,10 @@ pub async fn set_share(
 pub struct Meta {
     pub id: i64,
     pub title: String,
-    /// The research id (the owner chose 代號) or 「一位老師」.
+    /// The research id (the owner chose 代號), 「王老師」 or 「一位老師」.
     pub owner_name: String,
+    /// The card the name links to (`/community/teachers/{key}`); none for 「一位老師」.
+    pub owner_key: Option<String>,
     pub shared_at: DateTime<Utc>,
     pub saves: i64,
     pub remixes: i64,
@@ -533,6 +540,19 @@ macro_rules! owner_code {
 
 pub(crate) const OWNER_CODE: &str = owner_code!();
 
+/// The key of the card ([`cards`]) the name of the post `cp` (its teacher `t`) links to: there is
+/// one exactly when [`owner_code!`] gives a name, so an anonymous post (or a 「王老師」 one whose
+/// owner has since cleared her 姓氏) links nowhere.
+macro_rules! owner_key {
+    () => {
+        "(SELECT cc.key FROM community_cards cc
+           WHERE cc.teacher_id = cp.teacher_id AND cc.name_kind = cp.share_name
+             AND (cp.share_name = 'code' OR COALESCE(btrim(t.surname), '') <> ''))"
+    };
+}
+
+pub(crate) const OWNER_KEY: &str = owner_key!();
+
 /// 被改編幾次 of the worksheet `w`: its copies (拿來改 refuses one's own) plus the composed
 /// worksheets that took blocks from it, those only when someone else composed them. A teacher may
 /// compose from her own shared worksheet, but that is not another teacher using it, and it must
@@ -555,6 +575,9 @@ const CARD_COLUMNS: &str = concat!(
         ",
     owner_code!(),
     " AS owner_code,
+        ",
+    owner_key!(),
+    " AS owner_key,
         (w.teacher_id = $1) AS is_mine, w.settings ->> 'output' AS output,
         (SELECT COUNT(*) FROM community_saves s WHERE s.post_id = cp.id) AS saves,
         ",
@@ -609,6 +632,7 @@ struct CardRow {
     post_id: i64,
     title: String,
     owner_code: Option<String>,
+    owner_key: Option<String>,
     shared_at: DateTime<Utc>,
     saves: i64,
     remixes: i64,
@@ -649,6 +673,11 @@ impl CardRow {
             meta: Meta {
                 id: self.id,
                 title: self.title,
+                owner_key: self
+                    .owner_code
+                    .is_some()
+                    .then_some(self.owner_key)
+                    .flatten(),
                 owner_name: owner_name(self.owner_code),
                 shared_at: self.shared_at,
                 saves: self.saves,
@@ -740,7 +769,19 @@ fn explain(
     )
 }
 
-async fn page(db: &PgPool, viewer: i64, q: &Query, saved_only: bool) -> AppResult<Page> {
+/// Which worksheets on the wall a list shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Scope {
+    /// 探索: all of them.
+    Wall,
+    /// 我的收藏: the viewer's saved ones, newest save first.
+    Saved,
+    /// A card ([`cards`]): the ones its teacher shares under its name.
+    Card(i64, ShareName),
+}
+
+async fn page(db: &PgPool, viewer: i64, q: &Query, scope: Scope) -> AppResult<Page> {
+    let saved_only = scope == Scope::Saved;
     let (words, output, level) = check_query(q)?;
     let since_days = check_since_days(q)?;
     let (limit, offset) = clamp(q);
@@ -786,6 +827,13 @@ async fn page(db: &PgPool, viewer: i64, q: &Query, saved_only: bool) -> AppResul
         qb.push(" AND cp.shared_at >= now() - make_interval(days => ");
         qb.push_bind(days);
         qb.push(")");
+    }
+    if let Scope::Card(teacher_id, name) = scope {
+        // Only this name: the teacher's posts under her other name belong to her other card.
+        qb.push(" AND w.teacher_id = ");
+        qb.push_bind(teacher_id);
+        qb.push(" AND cp.share_name = ");
+        qb.push_bind(name.as_str());
     }
     words.push_filter(&mut qb, &FIELDS);
     qb.push(" ORDER BY ");
@@ -845,13 +893,13 @@ async fn page(db: &PgPool, viewer: i64, q: &Query, saved_only: bool) -> AppResul
 /// 探索: the shared worksheets of every teacher, the caller's own included (marked `is_mine`).
 pub async fn explore(state: &AppState, viewer: i64, q: &Query) -> AppResult<Page> {
     require_enabled(&state.db).await?;
-    page(&state.db, viewer, q, false).await
+    page(&state.db, viewer, q, Scope::Wall).await
 }
 
 /// 我的收藏: what the caller saved and is still shared, newest save first.
 pub async fn saved(state: &AppState, viewer: i64, q: &Query) -> AppResult<Page> {
     require_enabled(&state.db).await?;
-    page(&state.db, viewer, q, true).await
+    page(&state.db, viewer, q, Scope::Saved).await
 }
 
 // ---------------------------------------------------------------- my shares
@@ -1584,6 +1632,8 @@ pub struct RemixSource {
     pub id: i64,
     pub title: String,
     pub owner_name: String,
+    /// The card the name links to; none for 「一位老師」.
+    pub owner_key: Option<String>,
 }
 
 /// 通知 for the author: someone borrowed the worksheet. The payload names the worksheet only;
@@ -1610,8 +1660,8 @@ pub async fn remix_source(db: &PgPool, worksheet_id: i64) -> AppResult<Option<Re
     if !crate::settings::community_enabled(db).await? {
         return Ok(None);
     }
-    let row: Option<(i64, String, Option<String>)> = sqlx::query_as(&format!(
-        "SELECT w.id, w.title, {OWNER_CODE}
+    let row: Option<(i64, String, Option<String>, Option<String>)> = sqlx::query_as(&format!(
+        "SELECT w.id, w.title, {OWNER_CODE}, {OWNER_KEY}
            FROM worksheets c
            JOIN worksheets w ON w.id = c.remixed_from
            JOIN community_posts cp ON cp.worksheet_id = w.id
@@ -1622,9 +1672,10 @@ pub async fn remix_source(db: &PgPool, worksheet_id: i64) -> AppResult<Option<Re
     .bind(worksheet_id)
     .fetch_optional(db)
     .await?;
-    Ok(row.map(|(id, title, code)| RemixSource {
+    Ok(row.map(|(id, title, code, key)| RemixSource {
         id,
         title,
+        owner_key: code.is_some().then_some(key).flatten(),
         owner_name: owner_name(code),
     }))
 }

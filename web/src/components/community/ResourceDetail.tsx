@@ -7,6 +7,7 @@ import { Counts } from "./Counts";
 import { ReportButton } from "./ReportDialog";
 import { LinkText, PostLinks, PostPictures } from "./PostText";
 import { ResourceRelations, WorksheetPeek } from "./ResourceRelations";
+import { OwnerName } from "./OwnerName";
 
 /**
  * A resource in full: the text, the pictures (click to enlarge), the links and 收藏. The card the
@@ -49,7 +50,7 @@ export function ResourceDetailDialog({
     <Dialog title={card.title} className="com-dialog com-rdetail" onClose={onClose}>
       <div className="com-rd">
         <p className="com-by">
-          <span className="com-owner">{card.is_mine ? `${card.owner_name}（你）` : card.owner_name}</span>
+          <OwnerName name={card.owner_name} ownerKey={card.owner_key} mine={card.is_mine} />
         </p>
         <Counts saves={card.saves} />
         {!current && <Loading label="正在打開…" />}

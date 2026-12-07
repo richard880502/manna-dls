@@ -17,6 +17,9 @@ import { piTeacher, baseRoutes, mockApi, renderApp, respond, signIn, type MockCa
 
 const nav = () => within(screen.getByRole("navigation", { name: "主要導覽" }));
 
+/** A whole line of text, even when the name in it is a link of its own (#313). */
+const line = (text: string) => (_: string, el: Element | null) => el?.tagName === "P" && el.textContent === text;
+
 const sheet = (title = "The Umbrella Stand"): WsSheet => wsSheet("student", {
   title,
   level: "standard",
@@ -548,7 +551,9 @@ describe("社群: 改編自", () => {
       "GET /api/worksheets/91": wsState(null),
     });
     const first = renderApp("/worksheets/90");
-    expect(await screen.findByText("改編自「雨傘架的故事」（一位老師）")).toBeInTheDocument();
+    expect(await screen.findByText(line("改編自「雨傘架的故事」（一位老師）"))).toBeInTheDocument();
+    // 「一位老師」 has no card, so it is not a link.
+    expect(screen.queryByRole("link", { name: "一位老師" })).toBeNull();
     first.unmount();
     renderApp("/worksheets/91");
     await screen.findByRole("heading", { name: "改過的學習單", level: 1 });
@@ -561,10 +566,12 @@ describe("社群: 改編自", () => {
       ...baseRoutes({ community_enabled: true }),
       "GET /api/worksheets/90": wsState(null, [
         { id: 11, title: "雨傘架的故事", owner_name: "一位老師" },
-        { id: 12, title: "第二份", owner_name: "T-2026-007" },
+        { id: 12, title: "第二份", owner_name: "T-2026-007", owner_key: "card-7" },
       ]),
     });
     renderApp("/worksheets/90");
-    expect(await screen.findByText("改編自「雨傘架的故事」（一位老師）、「第二份」（T-2026-007）")).toBeInTheDocument();
+    expect(await screen.findByText(line("改編自「雨傘架的故事」（一位老師）、「第二份」（T-2026-007）"))).toBeInTheDocument();
+    // A named source opens its card (#313).
+    expect(screen.getByRole("link", { name: "T-2026-007" })).toHaveAttribute("href", "/community/teachers/card-7");
   });
 });

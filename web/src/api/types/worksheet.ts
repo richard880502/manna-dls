@@ -487,8 +487,10 @@ export interface WsBlockSource {
   block_id: string;
   id: number;
   title: string;
-  /** 別人的來源：作者的代號或「一位老師」；自己的來源沒有這個鍵 */
+  /** 別人的來源：作者的代號、「王老師」或「一位老師」；自己的來源沒有這個鍵 */
   owner_name?: string;
+  /** 別人的來源：名字連到的名片；匿名時是 null */
+  owner_key?: string | null;
   is_mine: boolean;
 }
 

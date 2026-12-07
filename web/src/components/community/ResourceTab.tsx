@@ -9,14 +9,19 @@ import { ResourceDetailDialog } from "./ResourceDetail";
 import { useResourceList } from "./useResourceList";
 
 /**
- * 資源 in 探索 (every shared resource, search and sort as on the worksheet wall) and 我的收藏
- * (saved newest first). A tile opens the detail dialog.
+ * 資源 in 探索 (every shared resource, search and sort as on the worksheet wall), 我的收藏
+ * (saved newest first) and a card (#313: `teacher` is its key; like 探索). A tile opens the
+ * detail dialog.
  */
-export function ResourceTab({ kind }: { kind: "explore" | "saved" }) {
+export function ResourceTab({ kind, teacher = "" }: { kind: "explore" | "saved" | "teacher"; teacher?: string }) {
   const ids = useId();
   const search = useSearchText();
   const [sort, setSort, searching] = useSearchSort<ResourceSort>(search.q, "newest");
-  const list = useResourceList(kind, { q: search.q || undefined, sort: kind === "explore" ? sort : undefined });
+  const list = useResourceList(
+    kind,
+    { q: search.q || undefined, sort: kind === "saved" ? undefined : sort },
+    teacher,
+  );
   const [open, setOpen] = useState<ResourceCard | null>(null);
   const items = list.items;
   // The open dialog shows the live numbers of its tile (a save toggled there) and closes when
@@ -28,11 +33,11 @@ export function ResourceTab({ kind }: { kind: "explore" | "saved" }) {
     <div className="com-browse">
       <div className="com-bar">
         <SearchField
-          label={kind === "explore" ? "搜尋分享的資源" : "搜尋我收藏的資源"}
+          label={kind === "explore" ? "搜尋分享的資源" : kind === "teacher" ? "搜尋這個名字分享的資源" : "搜尋我收藏的資源"}
           placeholder="用標題、連結名稱或內容搜尋"
           search={search}
         />
-        {kind === "explore" && (
+        {kind !== "saved" && (
           <div className="com-filters">
             <label className="lib-sort" htmlFor={`${ids}-sort`}>
               排序
@@ -65,6 +70,8 @@ export function ResourceTab({ kind }: { kind: "explore" | "saved" }) {
             <p>沒有符合的資源。換個搜尋字看看。</p>
           ) : kind === "explore" ? (
             <p>還沒有人分享資源。按上面的「分享資源」，把你覺得好用的影片、文章或圖片分享出來。</p>
+          ) : kind === "teacher" ? (
+            <p>還沒有用這個名字分享的資源。</p>
           ) : (
             <p>還沒有收藏的資源。在「探索」看到喜歡的資源，按「收藏」就會放在這裡。</p>
           )}
@@ -74,7 +81,10 @@ export function ResourceTab({ kind }: { kind: "explore" | "saved" }) {
         <p className="field-hint">有 {list.unavailable} 則收藏的資源已經取消分享，暫時看不到。</p>
       )}
       {items !== null && items.length > 0 && (
-        <ul className="com-grid" aria-label={kind === "explore" ? "分享的資源" : "我收藏的資源"}>
+        <ul
+          className="com-grid"
+          aria-label={kind === "explore" ? "分享的資源" : kind === "teacher" ? "這個名字分享的資源" : "我收藏的資源"}
+        >
           {items.map((card) => (
             <ResourceTile
               key={card.id}

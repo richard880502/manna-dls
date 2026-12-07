@@ -346,13 +346,15 @@ describe("合成的學習單: 來源", () => {
         levels: ["standard"],
       }),
       block_sources: [
-        { block_id: "b1", id: 11, title: "雨傘架的故事", owner_name: "一位老師", is_mine: false },
+        { block_id: "b1", id: 11, title: "雨傘架的故事", owner_name: "一位老師", owner_key: null, is_mine: false },
         { block_id: "b2", id: 31, title: "我的學習單", is_mine: true },
       ],
     });
     mockApi({ ...baseRoutes({ community_enabled: true }), "GET /api/worksheets/90": state });
     renderApp("/worksheets/90");
-    expect(await screen.findByText("來源：「雨傘架的故事」（一位老師）")).toBeInTheDocument();
+    expect(
+      await screen.findByText((_, el) => el?.tagName === "P" && el.textContent === "來源：「雨傘架的故事」（一位老師）"),
+    ).toBeInTheDocument();
     expect(screen.getByText("來源：你的學習單「我的學習單」")).toBeInTheDocument();
     expect(screen.getAllByText(/^來源：/)).toHaveLength(2);
   });

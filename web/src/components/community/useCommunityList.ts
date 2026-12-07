@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { CommunityCard, CommunityQuery } from "../../api/types";
 
@@ -11,15 +11,27 @@ interface Loaded {
   error: string | null;
 }
 
-/** The pages of 探索 or 我的收藏: the first page for a query, and 顯示更多 after it. */
-export function useCommunityList(kind: "explore" | "saved", query: CommunityQuery) {
+/** Which list: 探索, 我的收藏, or the worksheets of one card (`teacher` is its key, #313). */
+export type CommunityListKind = "explore" | "saved" | "teacher";
+
+/** The pages of 探索, 我的收藏 or a card: the first page for a query, and 顯示更多 after it. */
+export function useCommunityList(kind: CommunityListKind, query: CommunityQuery, teacher = "") {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const fetcher = kind === "explore" ? api.community.explore : api.community.saved;
+  // Kept stable per list, since the effect below loads again whenever it changes.
+  const fetcher = useMemo(
+    () =>
+      kind === "teacher"
+        ? (q: CommunityQuery) => api.community.teacherWorksheets(teacher, q)
+        : kind === "explore"
+          ? api.community.explore
+          : api.community.saved,
+    [kind, teacher],
+  );
   const { q, sort, output, level } = query;
-  const key = JSON.stringify([kind, q, sort, output, level, attempt]);
+  const key = JSON.stringify([kind, teacher, q, sort, output, level, attempt]);
 
   useEffect(() => {
     let alive = true;

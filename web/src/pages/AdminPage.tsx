@@ -6,6 +6,7 @@ import { AdminOverview } from "../components/admin/AdminOverview";
 import { AiDailyLimit } from "../components/admin/AiDailyLimit";
 import { AiModelSettings } from "../components/admin/AiModelSettings";
 import { CommunitySettings, PlatformSettings } from "../components/admin/AdminSwitchCard";
+import { CommunityCards } from "../components/admin/CommunityCards";
 import { CommunityPosts } from "../components/admin/CommunityPosts";
 import { CoreExamplesAdmin } from "../components/admin/CoreExamplesAdmin";
 import { CsvImport } from "../components/admin/CsvImport";
@@ -83,6 +84,7 @@ export function AdminPage() {
             <MemorySettings refreshVersion={modelRevision} />
             <CommunitySettings />
             {communityEnabled && <CommunityPosts />}
+            {communityEnabled && <CommunityCards />}
             <PlatformSettings />
           </>
         )}

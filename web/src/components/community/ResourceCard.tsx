@@ -4,6 +4,7 @@ import { MatchNote } from "../search/MatchNote";
 import { Counts } from "./Counts";
 import { LINK_KIND_LABEL, linkText } from "./post";
 import { PostPicture } from "./PostText";
+import { OwnerName } from "./OwnerName";
 
 const CHIPS_SHOWN = 3;
 
@@ -75,7 +76,7 @@ export function ResourceTile({
         </ul>
       )}
       <p className="com-by">
-        <span className="com-owner">{card.is_mine ? `${card.owner_name}（你）` : card.owner_name}</span>
+        <OwnerName name={card.owner_name} ownerKey={card.owner_key} mine={card.is_mine} />
       </p>
       <Counts saves={card.saves} />
     </li>

@@ -1569,11 +1569,19 @@ async fn every_block_says_where_it_came_from_while_the_source_is_still_there() {
     )
     .await;
     let st = state(&app, &me, copy).await;
+    // The coded source's name links to its card (#313); 「一位老師」 links nowhere.
+    let card: String = sqlx::query_scalar(
+        "SELECT cc.key FROM community_cards cc JOIN teachers t ON t.id = cc.teacher_id
+          WHERE t.research_id = 'T-BS-C' AND cc.name_kind = 'code'",
+    )
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
     assert_eq!(
         st["block_sources"],
         json!([
             {"block_id": "b1", "id": a, "title": "Coded sheet", "owner_name": "T-BS-C",
-             "is_mine": false},
+             "owner_key": card, "is_mine": false},
             {"block_id": "b2", "id": b, "title": "Anonymous sheet", "owner_name": "一位老師",
              "is_mine": false},
             {"block_id": "b3", "id": b, "title": "Anonymous sheet", "owner_name": "一位老師",

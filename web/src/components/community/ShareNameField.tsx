@@ -67,6 +67,15 @@ export function ShareNameField({
       {name === "surname" && saved && (
         <p className="field-hint">其他老師會看到「{saved}老師」。要改姓氏，請到帳號選單的「修改姓氏」。</p>
       )}
+      {/* Issue #313: a named post links to the card of that name; an anonymous one to nothing. */}
+      {name === "anonymous" ? (
+        <p className="field-hint">匿名分享的作品不會出現在任何名片上。</p>
+      ) : (
+        <p className="field-hint">
+          其他老師可以點這個名字，看到你用同一個名字分享的其他作品。
+          {name === "surname" && "「王老師」名片上還會有你在「我的名片」選擇公開的資訊。"}
+        </p>
+      )}
     </fieldset>
   );
 }
