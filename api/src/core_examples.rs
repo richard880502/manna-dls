@@ -764,12 +764,16 @@ A-Q1,Battling Fake News,New Headway 5 L2,口語表達,澄清立場,Q1,你希望�
         for code in ["A.Q1", "A..Q1", "A Q1", "A/Q1", "範例一", long.as_str()] {
             input.code = code.to_string();
             assert_eq!(
-                input.normalize().expect_err("only letters, digits, - and _"),
+                input
+                    .normalize()
+                    .expect_err("only letters, digits, - and _"),
                 "範例編號只能用英文字母、數字、- 和 _。"
             );
         }
         input.code = "A_Q1-2".to_string();
-        input.normalize().expect("letters, digits, - and _ are fine");
+        input
+            .normalize()
+            .expect("letters, digits, - and _ are fine");
     }
 
     #[test]

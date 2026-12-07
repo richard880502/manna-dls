@@ -397,9 +397,7 @@ async fn codes_use_safe_characters() {
 
     // Neither is a code that would leave the path it is written in.
     body["code"] = json!("..");
-    let (s, v) = app
-        .post("/api/admin/core-examples", Some(&pi), body)
-        .await;
+    let (s, v) = app.post("/api/admin/core-examples", Some(&pi), body).await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
     assert!(
         err_message(&v).contains("範例編號只能用英文字母、數字、- 和 _。"),
