@@ -70,7 +70,7 @@ export function CorePage() {
 
 function CoreEditor({ unitId }: { unitId: number }) {
   useDocumentTitle("單元想法");
-  const { aiEnabled, routeChoiceEnabled } = useApp();
+  const { aiEnabled, config, routeChoiceEnabled } = useApp();
 
   const [unit, setUnit] = useState<Unit | null>(null);
   const { active: activeClass } = useActiveClass(unit);
@@ -99,6 +99,8 @@ function CoreEditor({ unitId }: { unitId: number }) {
   const followUpsRef = useRef<Record<string, FollowUpState>>({});
   // The answer a cell had when the teacher entered it; a hint only follows something written now.
   const enteredWith = useRef<Record<string, string>>({});
+  // Cells with an offer request still running: one offer per cell at a time.
+  const offerInFlight = useRef<Set<string>>(new Set());
   // Bumped whenever cached examples are dropped, so a request still in flight is ignored.
   const exampleEpoch = useRef(0);
   // The unit type the cached examples were fetched under; a different type invalidates them.
@@ -224,6 +226,26 @@ function CoreEditor({ unitId }: { unitId: number }) {
     followUpsRef.current = current;
     setFollowUps(current);
   }, []);
+
+  /** The teacher is typing in the answer box: the draft lives here, not in the prompt. */
+  const setFollowUpDraft = useCallback(
+    (key: string, text: string) => {
+      const current = followUpsRef.current[key];
+      if (!current) return;
+      setFollowUp(key, { ...current, draft: text });
+    },
+    [setFollowUp],
+  );
+
+  /** The answer box took focus: the one-shot focus request is spent, so a remount will not steal it. */
+  const clearFollowUpFocus = useCallback(
+    (key: string) => {
+      const current = followUpsRef.current[key];
+      if (!current?.focusOnOpen) return;
+      setFollowUp(key, { ...current, focusOnOpen: false });
+    },
+    [setFollowUp],
+  );
 
   // The layer-2 example comes from the server (never AI) and is fetched on its own; a cell that
   // already has one is left alone. `source` only picks the research trigger.
@@ -387,7 +409,8 @@ function CoreEditor({ unitId }: { unitId: number }) {
   // ---------- 「Manna 有個問題想問你」 (#286) ----------
   /** Leaving a written cell saves the draft, then offers the hint. A failed offer is never shown. */
   async function offerFollowUp(focusKey: string, q: QuestionId) {
-    if (!aiEnabled) return;
+    // aiEnabled is true until /api/config lands: only offer once the server has answered.
+    if (config === null || !aiEnabled) return;
     const key = cellKey(focusKey, q);
     const cell = focusesRef.current.find((f) => f.key === focusKey)?.cells[q];
     if (!cell || cell.noIdea || !cell.answer.trim()) return;
@@ -395,12 +418,19 @@ function CoreEditor({ unitId }: { unitId: number }) {
     if (cell.answer === enteredWith.current[key]) return;
     const current = followUpsRef.current[key];
     if (current?.phase === "asking" || current?.phase === "open") return;
-    enteredWith.current[key] = cell.answer;
-    const failed = await flush();
-    if (failed) return;
-    const focus = focusesRef.current.find((f) => f.key === focusKey);
-    if (!focus || focus.id === undefined) return;
+    // One offer per cell at a time: a second blur while the first is running does nothing.
+    if (offerInFlight.current.has(key)) return;
+    offerInFlight.current.add(key);
     try {
+      const failed = await flush();
+      if (failed) return;
+      // The cell may have changed while the draft was saving: only the answer just saved counts.
+      const now = focusesRef.current.find((f) => f.key === focusKey)?.cells[q];
+      if (!now || now.noIdea || !now.answer.trim() || now.answer !== cell.answer) return;
+      // Only a saved answer counts as written, so leaving again after a failed save retries.
+      enteredWith.current[key] = cell.answer;
+      const focus = focusesRef.current.find((f) => f.key === focusKey);
+      if (!focus || focus.id === undefined) return;
       const followUp = await api.offerFollowUp(unitId, { focus_id: focus.id, question_id: q });
       if (followUp.answered_at || followUp.dismissed_at) {
         setFollowUp(key, null);
@@ -411,11 +441,15 @@ function CoreEditor({ unitId }: { unitId: number }) {
         answer: cell.answer,
         phase: followUp.opened_at && followUp.question ? "open" : "hint",
         question: followUp.question,
+        draft: "",
+        focusOnOpen: false,
         error: null,
         busy: false,
       });
     } catch {
       // A hint is never an error for the teacher: the offer simply does not show.
+    } finally {
+      offerInFlight.current.delete(key);
     }
   }
 
@@ -458,6 +492,8 @@ function CoreEditor({ unitId }: { unitId: number }) {
         followUp: opened,
         phase: "open",
         question: shown.output?.text ?? null,
+        // Only this click earns the focus: a question that arrives later never steals it.
+        focusOnOpen: true,
         error: null,
         busy: false,
       });
@@ -468,6 +504,7 @@ function CoreEditor({ unitId }: { unitId: number }) {
       followUp: opened,
       phase: "hint",
       question: null,
+      focusOnOpen: false,
       error: openError ?? assistError ?? message ?? "Manna 這次沒有想出問題，可以再按一次。",
       busy: false,
     });
@@ -661,6 +698,7 @@ function CoreEditor({ unitId }: { unitId: number }) {
               <div className="core-cells">
                 {questions.map((question) => {
                   const key = cellKey(activeFocus.key, question.id);
+                  const cellId = `${activeFocus.key}-${question.id}`;
                   const cell = activeFocus.cells[question.id];
                   const followUp = followUps[key];
                   // A hint for an older answer is hidden; an open question stays until it is answered.
@@ -672,7 +710,7 @@ function CoreEditor({ unitId }: { unitId: number }) {
                     <CoreCell
                       key={question.id}
                       question={question}
-                      cellId={`${activeFocus.key}-${question.id}`}
+                      cellId={cellId}
                       cell={cell}
                       isHelpActive={activeHelp?.focusKey === activeFocus.key && activeHelp.q === question.id}
                       highlighted={highlights.includes(question.id)}
@@ -690,14 +728,21 @@ function CoreEditor({ unitId }: { unitId: number }) {
                       onLeave={() => void offerFollowUp(activeFocus.key, question.id)}
                       onHelp={() => openHelp(activeFocus.key, question.id)}
                     >
-                      {followUp && showFollowUp ? (
-                        <FollowUpPrompt
-                          state={followUp}
-                          onAsk={() => void askFollowUp(activeFocus.key, question.id)}
-                          onAnswer={(text) => void answerFollowUp(key, text)}
-                          onDismiss={() => dismissFollowUp(key)}
-                        />
-                      ) : null}
+                      {/* Always rendered, so the hint is announced when it appears. */}
+                      <div className="follow-up-live" aria-live="polite">
+                        {followUp && showFollowUp ? (
+                          <FollowUpPrompt
+                            key={followUp.followUp.id}
+                            state={followUp}
+                            cellId={cellId}
+                            onAsk={() => void askFollowUp(activeFocus.key, question.id)}
+                            onDraft={(text) => setFollowUpDraft(key, text)}
+                            onAnswer={(text) => void answerFollowUp(key, text)}
+                            onDismiss={() => dismissFollowUp(key)}
+                            onFocused={() => clearFollowUpFocus(key)}
+                          />
+                        ) : null}
+                      </div>
                     </CoreCell>
                   );
                 })}

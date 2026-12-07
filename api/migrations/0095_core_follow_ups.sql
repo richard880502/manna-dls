@@ -44,7 +44,9 @@ CREATE INDEX core_follow_ups_cell ON core_follow_ups (core_focus_id, question_id
 INSERT INTO prompt_versions (prompt_key, version_no, system_text, user_template, note)
 SELECT latest.prompt_key,
        latest.version_no + 1,
-       replace(latest.system_text, w.old_text, w.new_text),
+       replace(replace(latest.system_text, w.old_text, w.new_text),
+               '2–3 個重要學習重點',
+               '2–3 個可以遷移到新情境的重要概念（學生離開這一課，在別的文本或情境中仍用得上的理解或能力）'),
        replace(replace(latest.user_template,
                        '學習重點：{{big_idea}}', '可以遷移到新情境的重要概念：{{big_idea}}'),
                '同一個學習重點的其他題（供參考）：', '同一個重要概念的其他題（供參考）：'),
@@ -64,7 +66,8 @@ JOIN LATERAL (
 WHERE strpos(latest.system_text, w.old_text) > 0;
 
 -- ---------------------------------------------------------------- export log subject
--- A core export has no worksheet; a worksheet export always names one.
+-- A core export has no worksheet; a worksheet export always names one. A core export always names
+-- the teacher whose records were exported, so the log says whose CoRe was exported.
 
 ALTER TABLE research_export_logs ALTER COLUMN worksheet_id DROP NOT NULL;
 
@@ -76,6 +79,16 @@ ALTER TABLE research_export_logs
 ALTER TABLE research_export_logs
     ADD CONSTRAINT research_export_logs_subject_matches_worksheet
         CHECK ((subject = 'worksheet') = (worksheet_id IS NOT NULL));
+
+ALTER TABLE research_export_logs
+    ADD CONSTRAINT research_export_logs_core_names_teacher
+        CHECK (subject <> 'core' OR subject_teacher_id IS NOT NULL);
+
+-- ---------------------------------------------------------------- research view index
+-- `research.core_cell_events` looks up a cell's answer version for every event, so each event
+-- reads that cell's revisions by response. Without it one export page took 4 s over 108k
+-- revisions; with it, 19 ms.
+CREATE INDEX core_response_revisions_by_response ON core_response_revisions (core_response_id, created_at, id);
 
 -- ---------------------------------------------------------------- research view
 -- Everything that happened in one CoRe cell, one row per event. `answer_revision_id` and
@@ -100,7 +113,8 @@ SELECT e.teacher_id, e.unit_id, e.unit_title, e.core_version_id, e.phase, e.vers
           JOIN core_versions v ON v.id = f.core_version_id
           JOIN units u ON u.id = v.unit_id
         UNION ALL
-        -- Layers 1 and 2 of 「需要協助」; level 3 now belongs to the follow-up question.
+        -- Layers 1 and 2 of 「需要協助」; a level-3 call is only shown here when it is not
+        -- linked to a follow-up (see the next branch).
         SELECT u.teacher_id, u.id, u.title, v.id, v.phase, v.version_no,
                f.id, l.question_id, 'help_layer'::text, l.id, l.created_at,
                l.level, NULL::text, NULL::int, NULL::bigint,
@@ -111,6 +125,24 @@ SELECT e.teacher_id, e.unit_id, e.unit_title, e.core_version_id, e.phase, e.vers
           JOIN units u ON u.id = v.unit_id
           LEFT JOIN ai_interactions ai ON ai.id = l.ai_interaction_id
          WHERE l.level <= 2
+        UNION ALL
+        -- Level-3 calls that no follow-up owns: production still has level-3 calls made from the
+        -- old help panel, and a new level-3 call whose `open` failed is linked to no follow-up.
+        -- A linked level-3 call stays represented by `follow_up_opened` instead.
+        SELECT u.teacher_id, u.id, u.title, v.id, v.phase, v.version_no,
+               f.id, l.question_id, 'help_layer'::text, l.id, l.created_at,
+               l.level, NULL::text, NULL::int, NULL::bigint,
+               CASE WHEN ai.status = 'shown' THEN ai.output->>'text' END
+          FROM core_assist_logs l
+          JOIN core_focuses f ON f.id = l.core_focus_id
+          JOIN core_versions v ON v.id = f.core_version_id
+          JOIN units u ON u.id = v.unit_id
+          LEFT JOIN ai_interactions ai ON ai.id = l.ai_interaction_id
+         WHERE l.level = 3
+           AND (l.ai_interaction_id IS NULL
+                OR NOT EXISTS (SELECT 1
+                                 FROM core_follow_ups fu
+                                WHERE fu.ai_interaction_id = l.ai_interaction_id))
         UNION ALL
         -- An example the research team wrote, shown on layer 2. The view row may have no focus.
         SELECT u.teacher_id, u.id, u.title, v.id, v.phase, v.version_no,
@@ -178,7 +210,7 @@ SELECT e.teacher_id, e.unit_id, e.unit_title, e.core_version_id, e.phase, e.vers
   ) AS answer ON true;
 
 COMMENT ON VIEW research.core_cell_events IS
-    'One row per CoRe cell event: an answer save, a help layer (1–2), an example view, or a follow-up question offered, opened, answered or dismissed. answer_revision_id and answer_version are the latest answer revision of that cell at that moment, numbered from 1.';
+    'One row per CoRe cell event: an answer save, a help layer (1–2, plus level 3 only when the call is not linked to a follow-up), an example view, or a follow-up question offered, opened, answered or dismissed. answer_revision_id and answer_version are the latest answer revision of that cell at that moment, numbered from 1.';
 
 -- The research dashboard's read-only login (README「研究 API」) must be able to read every view in
 -- the schema, or it refuses to start. The role is created by the database administrator, so the

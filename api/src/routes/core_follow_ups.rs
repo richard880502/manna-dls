@@ -90,9 +90,12 @@ pub async fn offer(
     let Some(focus_id) = focus_id else {
         return Err(AppError::not_found("找不到這個重要概念。"));
     };
+    // Lock the cell's row before looking for an existing follow-up: two requests at the same time
+    // would otherwise both miss the existing row and both insert an offer for one answer version.
     let cell: Option<(String, String, i64)> = sqlx::query_as(
         "SELECT status, answer, id FROM core_responses
-          WHERE core_focus_id = $1 AND question_id = $2",
+          WHERE core_focus_id = $1 AND question_id = $2
+          FOR UPDATE",
     )
     .bind(focus_id)
     .bind(&req.question_id)

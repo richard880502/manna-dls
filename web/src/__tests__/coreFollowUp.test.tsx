@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { CoreAssistRequest, CoreDraftRequest, CoreFollowUp, QuestionId } from "../api/types";
@@ -19,6 +19,9 @@ const FOLLOW_UPS = "/api/units/1/core/follow-ups";
 const FOLLOW_UP = "/api/core/follow-ups/7";
 const OPEN = "/api/core/follow-ups/7/open";
 const DISMISS = "/api/core/follow-ups/7/dismiss";
+/** The second offer for the same cell, used once a question has already been answered. */
+const FOLLOW_UP_8 = "/api/core/follow-ups/8";
+const OPEN_8 = "/api/core/follow-ups/8/open";
 
 /** Manna's one question about the cell the teacher just wrote. */
 const QUESTION = "你寫的「先讀懂題目」是指哪一種讀法？";
@@ -91,6 +94,11 @@ async function cell(name: RegExp) {
   return within(await screen.findByRole("group", { name }));
 }
 
+/** A cell is left for real only when focus goes to another cell: click into another cell's textbox. */
+async function leaveTo(user: ReturnType<typeof userEvent.setup>, q: RegExp) {
+  await user.click((await cell(q)).getByRole("textbox"));
+}
+
 describe("CoRe page", () => {
   it("offers Manna's question after a written cell is left", async () => {
     signIn();
@@ -101,7 +109,9 @@ describe("CoRe page", () => {
     const q1 = await cell(/Q1/);
     const textarea = q1.getByRole("textbox");
     await user.type(textarea, "先讀懂題目");
-    await user.tab();
+    // the teacher moves into the next cell instead of tabbing away
+    const q2 = await cell(/Q2/);
+    await user.click(q2.getByRole("textbox"));
 
     await waitFor(() => expect(api.callsTo("POST", FOLLOW_UPS)).toHaveLength(1));
     expect(api.lastBody("POST", FOLLOW_UPS)).toEqual({ focus_id: 11, question_id: "Q1" });
@@ -115,8 +125,8 @@ describe("CoRe page", () => {
 
     const hint = await q1.findByRole("button", { name: "Manna 有個問題想問你" });
     expect(hint).toBeInTheDocument();
-    // the hint never takes focus away from what the teacher is doing
-    expect(hint).not.toHaveFocus();
+    // the hint never takes focus away from the cell the teacher moved into
+    expect(q2.getByRole("textbox")).toHaveFocus();
   });
 
   it("does not offer for an empty, unchanged or no-idea cell", async () => {
@@ -135,8 +145,10 @@ describe("CoRe page", () => {
     await user.click(q3.getByRole("textbox"));
     await user.tab();
 
-    // 「目前沒有想法」 is not a written answer
+    // 「目前沒有想法」 is not a written answer, even after something was written there
     const q4 = await cell(/Q4/);
+    await user.click(q4.getByRole("textbox"));
+    await user.type(q4.getByRole("textbox"), "先讀懂題目");
     await user.click(q4.getByRole("checkbox", { name: "目前沒有想法" }));
     await user.tab();
 
@@ -154,7 +166,7 @@ describe("CoRe page", () => {
 
     const q1 = await cell(/Q1/);
     await user.type(q1.getByRole("textbox"), "先讀懂題目");
-    await user.tab();
+    await leaveTo(user, /Q2/);
     await user.click(await q1.findByRole("button", { name: "Manna 有個問題想問你" }));
 
     await waitFor(() => expect(api.callsTo("POST", ASSIST)).toHaveLength(1));
@@ -194,7 +206,7 @@ describe("CoRe page", () => {
     const first = renderApp("/units/1/core");
     const q1 = await cell(/Q1/);
     await user.type(q1.getByRole("textbox"), "先讀懂題目");
-    await user.tab();
+    await leaveTo(user, /Q2/);
     await q1.findByRole("button", { name: "Manna 有個問題想問你" });
     await user.click(q1.getByRole("button", { name: "不用了" }));
     await waitFor(() => expect(api.callsTo("POST", DISMISS)).toHaveLength(1));
@@ -203,6 +215,8 @@ describe("CoRe page", () => {
         q1.queryByRole("button", { name: "Manna 有個問題想問你" }),
       ).not.toBeInTheDocument(),
     );
+    // 「不用了」 hands the focus back to the cell the question was about
+    expect(q1.getByRole("textbox")).toHaveFocus();
     first.unmount();
 
     // 「先不用」 inside the open question does the same
@@ -210,7 +224,7 @@ describe("CoRe page", () => {
     renderApp("/units/1/core");
     const again = await cell(/Q1/);
     await user.type(again.getByRole("textbox"), "先讀懂題目");
-    await user.tab();
+    await leaveTo(user, /Q2/);
     await user.click(await again.findByRole("button", { name: "Manna 有個問題想問你" }));
     const region = await screen.findByRole("region", { name: "Manna 的問題" });
     await user.click(within(region).getByRole("button", { name: "先不用" }));
@@ -229,7 +243,7 @@ describe("CoRe page", () => {
     const q1 = await cell(/Q1/);
     const textarea = q1.getByRole("textbox");
     await user.type(textarea, "先讀懂題目");
-    await user.tab();
+    await leaveTo(user, /Q2/);
     await q1.findByRole("button", { name: "Manna 有個問題想問你" });
 
     // writing more makes the hint stale, so it goes away without asking anything
@@ -277,7 +291,7 @@ describe("CoRe page", () => {
 
     const q1 = await cell(/Q1/);
     await user.type(q1.getByRole("textbox"), "先讀懂題目");
-    await user.tab();
+    await leaveTo(user, /Q2/);
     const hint = await q1.findByRole("button", { name: "Manna 有個問題想問你" });
 
     await user.click(hint);
@@ -288,5 +302,154 @@ describe("CoRe page", () => {
     );
     expect(await screen.findByText("Manna 暫時無法回應。")).toBeInTheDocument();
     expect(q1.getByRole("button", { name: "Manna 有個問題想問你" })).toBeInTheDocument();
+  });
+
+  it("keeps focus where the teacher is when the question arrives", async () => {
+    signIn();
+    // Manna's question is held back until the test lets it through.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const api = mockApi(
+      coreRoutes({
+        [`POST ${ASSIST}`]: async () => {
+          await gate;
+          return {
+            interaction_id: 103,
+            status: "shown",
+            message: null,
+            output: { level: 3, text: QUESTION },
+            sources: [],
+          };
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/units/1/core");
+
+    const q1 = await cell(/Q1/);
+    await user.type(q1.getByRole("textbox"), "先讀懂題目");
+    await leaveTo(user, /Q2/);
+    await user.click(await q1.findByRole("button", { name: "Manna 有個問題想問你" }));
+
+    // Manna is still thinking, so the teacher moves into another cell.
+    const q2 = await cell(/Q2/);
+    await user.click(q2.getByRole("textbox"));
+    expect(q2.getByRole("textbox")).toHaveFocus();
+
+    await act(async () => {
+      release();
+    });
+
+    const region = await screen.findByRole("region", { name: "Manna 的問題" });
+    expect(within(region).getByText(QUESTION)).toBeInTheDocument();
+    expect(api.callsTo("POST", OPEN)).toHaveLength(1);
+    // the question arrives without pulling focus out of the cell being written
+    expect(q2.getByRole("textbox")).toHaveFocus();
+  });
+
+  it("keeps a half-written answer across concept tabs", async () => {
+    signIn();
+    mockApi(
+      coreRoutes({
+        [`GET ${CORE}`]: coreVersion([
+          focus(11, 1, "倒裝句的語意功能", {
+            Q3: { answer: "先讀懂題目，再找出句子的重點。", status: "filled" },
+          }),
+          focus(12, 2, "主幹與修飾"),
+        ]),
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/units/1/core");
+
+    const q1 = await cell(/Q1/);
+    await user.type(q1.getByRole("textbox"), "先讀懂題目");
+    await leaveTo(user, /Q2/);
+    await user.click(await q1.findByRole("button", { name: "Manna 有個問題想問你" }));
+
+    const region = await screen.findByRole("region", { name: "Manna 的問題" });
+    const answer = within(region).getByRole("textbox", { name: "你的回答（可以不回答）" });
+    await user.type(answer, "是指先抓出");
+
+    // switching 重要概念 keeps the half-written answer and never moves focus
+    await user.click(screen.getByRole("tab", { name: /重要概念 2/ }));
+    await user.click(screen.getByRole("tab", { name: /重要概念 1/ }));
+
+    const again = await screen.findByRole("region", { name: "Manna 的問題" });
+    const kept = within(again).getByRole("textbox", { name: "你的回答（可以不回答）" });
+    expect(kept).toHaveValue("是指先抓出");
+    expect(kept).not.toHaveFocus();
+  });
+
+  it("starts the next question empty", async () => {
+    signIn();
+    let offers = 0;
+    const api = mockApi(
+      coreRoutes({
+        [`POST ${FOLLOW_UPS}`]: (call: MockCall) => {
+          offers += 1;
+          const body = call.body as { focus_id: number; question_id: QuestionId };
+          return followUp({
+            id: offers === 1 ? 7 : 8,
+            focus_id: body.focus_id,
+            question_id: body.question_id,
+          });
+        },
+        [`POST ${OPEN_8}`]: followUp({
+          id: 8,
+          opened_at: "2026-11-20T08:05:00Z",
+          question: QUESTION,
+        }),
+        [`PUT ${FOLLOW_UP_8}`]: (call: MockCall) => {
+          const body = call.body as { answer: string };
+          return followUp({
+            id: 8,
+            opened_at: "2026-11-20T08:05:00Z",
+            question: QUESTION,
+            answer: body.answer,
+            answered_at: "2026-11-20T08:06:00Z",
+          });
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/units/1/core");
+
+    const q1 = await cell(/Q1/);
+    await user.type(q1.getByRole("textbox"), "先讀懂題目");
+    await leaveTo(user, /Q2/);
+    await user.click(await q1.findByRole("button", { name: "Manna 有個問題想問你" }));
+
+    const region = await screen.findByRole("region", { name: "Manna 的問題" });
+    const answer = within(region).getByRole("textbox", { name: "你的回答（可以不回答）" });
+    await user.type(answer, "是指先抓出句子的主干。");
+    await user.click(within(region).getByRole("button", { name: "送出回答" }));
+    await waitFor(() =>
+      expect(api.callsTo("PUT", FOLLOW_UP).map((c) => c.body)).toEqual([
+        { answer: "是指先抓出句子的主干。" },
+      ]),
+    );
+
+    // the same cell is written again and left again: the next question starts empty
+    await user.type(q1.getByRole("textbox"), "，再說清楚一點");
+    await leaveTo(user, /Q2/);
+    await waitFor(() => expect(api.callsTo("POST", FOLLOW_UPS)).toHaveLength(2));
+    await user.click(await q1.findByRole("button", { name: "Manna 有個問題想問你" }));
+
+    const next = await screen.findByRole("region", { name: "Manna 的問題" });
+    const nextAnswer = within(next).getByRole("textbox", { name: "你的回答（可以不回答）" });
+    expect(nextAnswer).toHaveValue("");
+    expect(within(next).getByRole("button", { name: "送出回答" })).toBeDisabled();
+
+    // the second question is answered against the second follow-up (id 8)
+    await user.type(nextAnswer, "是指先抓出句子的主干。");
+    await user.click(within(next).getByRole("button", { name: "送出回答" }));
+    await waitFor(() =>
+      expect(api.callsTo("PUT", FOLLOW_UP_8).map((c) => c.body)).toEqual([
+        { answer: "是指先抓出句子的主干。" },
+      ]),
+    );
   });
 });
