@@ -50,6 +50,7 @@ import type {
   AdminCommunityPostPage,
   AdminCommunityCardPage,
   MyCard,
+  Avatar,
   SetupState,
   MyCardInput,
   TeacherCard,
@@ -399,7 +400,12 @@ export const api = {
   setDisplayName: (displayName: string | null) =>
     put<{ display_name: string | null }>("/me/display-name", { display_name: displayName }),
   /** 姓氏（#281）：空字串或 null 就清掉；分享時選「王老師」的貼文會跟著改。 */
-  setSurname: (surname: string | null) => put<{ surname: string | null }>("/me/surname", { surname }),
+  setPublicName: (publicName: string | null) =>
+    put<{ public_name: string | null }>("/me/public-name", { public_name: publicName }),
+  /** 大頭貼：選預設圖案（null 清掉）、上傳自己的圖、讀自己上傳的圖 */
+  setAvatarPreset: (preset: string | null) => put<{ avatar: Avatar | null }>("/me/avatar", { preset }),
+  uploadAvatar: (file: File) => request<{ avatar: Avatar }>("POST", "/me/avatar", { form: formOf({}, file) }),
+  myAvatarImage: () => downloadBlob("/me/avatar", "avatar.jpg"),
   /** 首頁「完成設定」（#313 B）：哪些還沒設定，以及「不用了」 */
   setup: () => get<SetupState>("/me/setup"),
   setSetupDismissed: (dismissed: boolean) => put<SetupState>("/me/setup", { dismissed }),
@@ -494,6 +500,8 @@ export const api = {
       get<ResourcePage>(`/community/teachers/${encodeURIComponent(key)}/resources`, q),
     reportTeacher: (key: string, body: { note?: string }) =>
       post<CommunityReported>(`/community/teachers/${encodeURIComponent(key)}/report`, body),
+    /** 名片主人的大頭貼圖檔（只有她上傳了圖、名片沒被主持人隱藏時） */
+    teacherAvatar: (key: string) => downloadBlob(`/community/teachers/${encodeURIComponent(key)}/avatar`, "avatar.jpg"),
     myCard: () => get<MyCard>("/community/my-card"),
     setMyCard: (body: MyCardInput) => put<MyCard>("/community/my-card", body),
     saved: (q: CommunityQuery = {}) => get<CommunityPage>("/community/saves", q),

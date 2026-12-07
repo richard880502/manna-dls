@@ -134,7 +134,7 @@ describe("我的作品: 分享", () => {
     signIn();
     const api = mockApi(
       routes(worksheets({ shared: true }), {
-        "GET /api/worksheets/21/share": mine({ shared: true, name: "code", hidden: true }),
+        "GET /api/worksheets/21/share": mine({ shared: true, name: "name", hidden: true }),
         "PUT /api/worksheets/21/share": state({ shared: false, shared_at: null, name: null }),
       }),
     );
@@ -205,7 +205,7 @@ describe("我的作品: 分享", () => {
     signIn();
     const api = mockApi({
       ...baseRoutes({ community_enabled: true }),
-      "GET /api/community/mine": { items: [mine({ shared: true, name: "code" })], total: 1, limit: 24, offset: 0 },
+      "GET /api/community/mine": { items: [mine({ shared: true, name: "name" })], total: 1, limit: 24, offset: 0 },
       "PUT /api/worksheets/21/share": state({ shared: false, shared_at: null, name: null }),
     });
     const user = userEvent.setup();

@@ -5,6 +5,7 @@ import { useLoad } from "../../lib/useLoad";
 import { date } from "../../lib/time";
 import type { AdminCommunityCard, AdminCommunityCardReport } from "../../api/types";
 import { ErrorText, Loading } from "../common";
+import { Avatar } from "../avatar/Avatar";
 
 type Filter = "all" | "shown" | "hidden" | "reported";
 
@@ -17,7 +18,7 @@ const REPORT_STATUS_LABEL: Record<AdminCommunityCardReport["status"], string> = 
   dismissed: "不處理",
 };
 
-/** How a card is named in a row or a button label: the 代號, plus 「王老師」 when she chose it. */
+/** How a card is named in a row or a button label: the research id, plus her 公開名稱. */
 function cardLabel(card: AdminCommunityCard): string {
   return card.name === null ? card.research_id : `${card.research_id}・${card.name}`;
 }
@@ -53,7 +54,7 @@ function CardReports({ card }: { card: AdminCommunityCard }) {
 }
 
 /**
- * 社群名片 (主持人): the 「王老師」 cards, the only cards that carry personal info. 隱藏 takes the info
+ * 社群名片 (主持人): the cards that carry personal info or an uploaded 大頭貼. 隱藏 takes those
  * off the card but keeps the card and its works, and the teacher's own edits do not undo it, so the
  * row must show what the server says — every action re-reads the rows instead of patching them here.
  * 「有回報」 lists the cards teachers reported; 不處理 closes those reports without touching the card.
@@ -117,7 +118,7 @@ export function CommunityCards() {
         ? "沒有顯示中的名片。"
         : filter === "reported"
           ? "沒有等著處理的回報。"
-          : "還沒有「王老師」名片。";
+          : "還沒有公開個人資訊或大頭貼的名片。";
 
   return (
     <section className="panel-card admin-settings" aria-labelledby="community-cards-heading">
@@ -125,7 +126,7 @@ export function CommunityCards() {
         <h2 id="community-cards-heading">社群名片</h2>
       </div>
       <p>
-        老師在「王老師」名片上公開的個人資訊。隱藏只拿掉個人資訊，名片上的作品照常顯示；老師自己改內容也不會解除隱藏。
+        老師在名片上公開的個人資訊和上傳的大頭貼。隱藏只拿掉個人資訊和大頭貼，名片上的作品照常顯示；老師自己改內容也不會解除隱藏。
       </p>
       <div className="com-kinds" role="group" aria-label="篩選名片">
         <button type="button" className="chip lib-filter is-small" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>
@@ -153,6 +154,13 @@ export function CommunityCards() {
               <li key={card.key} className="admin-post-row">
                 <div>
                   <p className="admin-post-title">
+                    <Avatar
+                      name={card.name ?? card.research_id}
+                      avatar={card.avatar}
+                      source={{ kind: "card", key: card.key }}
+                      size="sm"
+                      className="owner-avatar"
+                    />
                     {label}
                     {card.hidden && <span className="soft-tag">已隱藏</span>}
                   </p>

@@ -126,7 +126,7 @@ export function MineTab() {
                   {item.shared && (
                     <>
                       <p className="com-row-meta">
-                        名稱顯示為「{ownNameShown(item.name, teacher?.surname)}」，
+                        名稱顯示為「{ownNameShown(item.name, teacher?.public_name)}」，
                         {item.allow_remix ? "允許改編" : "不開放改編"}
                       </p>
                       <Counts saves={item.saves} remixes={item.remixes} stickers={item.stickers} />

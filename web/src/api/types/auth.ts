@@ -13,8 +13,12 @@ export interface Teacher {
   role: Role;
   /** 稱呼：老師自己輸入、只給她自己看（問候語和帳號選單）；沒設定是 null（舊版存在裝置上的帳號資料沒有這一欄）。 */
   display_name?: string | null;
-  /** 姓氏（#281）：分享時選「王老師」才會給其他老師看到；沒設定是 null（舊的裝置資料沒有這一欄）。 */
-  surname?: string | null;
+  /** 公開名稱：用它分享時，其他老師看到的名字，也是名片上的名字；沒設定是 null（舊的裝置資料沒有這一欄）。 */
+  public_name?: string | null;
+  /** 大頭貼：選的預設圖案代號（沒選是 null） */
+  avatar_preset?: string | null;
+  /** 大頭貼：上傳的圖的版本（沒上傳是 null）；有上傳時以它為準 */
+  avatar_image?: string | null;
   /** 由登入及 /me 端點提供。 */
   capabilities: Capability[];
 }
@@ -56,8 +60,8 @@ export interface GoogleRegisterRequest {
   school_track: SchoolTrack;
   /** 稱呼，選填（最多 20 字） */
   display_name?: string;
-  /** 姓氏，選填（最多 10 字，只能是文字）：分享時可以顯示「王老師」 */
-  surname?: string;
+  /** 公開名稱，選填（最多 20 字，只能是文字）：分享時其他老師看到的名字 */
+  public_name?: string;
 }
 
 export interface OkResponse {
@@ -75,3 +79,6 @@ export type ApiErrorCode =
 export interface ApiErrorBody {
   error: { code: ApiErrorCode; message: string };
 }
+
+/** 大頭貼：平台的預設圖案（`preset` 是圖案代號），或老師上傳的圖（`image` 是版本，換圖就變）。 */
+export type Avatar = { preset: string } | { image: string };

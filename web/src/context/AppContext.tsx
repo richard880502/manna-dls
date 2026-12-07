@@ -36,7 +36,9 @@ interface AppContextValue {
   /** 設定稱呼 (saves it on the server) and updates the signed-in account everywhere it shows. */
   setDisplayName: (name: string | null) => Promise<void>;
   /** 姓氏（#281）：存好後回傳伺服器整理過的姓氏。 */
-  setSurname: (surname: string | null) => Promise<string | null>;
+  setPublicName: (publicName: string | null) => Promise<string | null>;
+  /** Reads the signed-in teacher again (after her 大頭貼 changed). */
+  refreshMe: () => Promise<void>;
   /** Keeps a session the server just created (Google sign-in or registration). */
   signIn: (session: LoginResponse) => void;
   logout: () => Promise<void>;
@@ -229,15 +231,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const setSurname = useCallback(async (surname: string | null) => {
-    const saved = await api.setSurname(surname);
+  const setPublicName = useCallback(async (publicName: string | null) => {
+    const saved = await api.setPublicName(publicName);
     setTeacher((current) => {
       if (!current) return current;
-      const next = { ...current, surname: saved.surname };
+      const next = { ...current, public_name: saved.public_name };
       saveTeacher(next);
       return next;
     });
-    return saved.surname;
+    return saved.public_name;
+  }, []);
+
+  const refreshMe = useCallback(async () => {
+    const me = await api.me();
+    setTeacher((current) => {
+      if (!current) return current;
+      const next = { ...current, ...me };
+      saveTeacher(next);
+      return next;
+    });
   }, []);
 
   const logout = useCallback(async () => {
@@ -275,7 +287,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setCurrentClassId,
       patchConfig,
       setDisplayName,
-      setSurname,
+      setPublicName,
+      refreshMe,
       signIn,
       logout,
       retryAuth,
@@ -295,7 +308,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setCurrentClassId,
       patchConfig,
       setDisplayName,
-      setSurname,
+      setPublicName,
+      refreshMe,
       signIn,
       logout,
       retryAuth,

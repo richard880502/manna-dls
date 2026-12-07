@@ -2,6 +2,7 @@ import { useState, type ReactElement } from "react";
 import { Link, useNavigate } from "react-router";
 import { Loading } from "../components/common";
 import { MyCardEditor } from "../components/community/MyCardEditor";
+import { AvatarPicker } from "../components/avatar/AvatarPicker";
 import { AboutYouForm } from "../components/settings/AboutYouForm";
 import { KeywordsEditor } from "../components/settings/KeywordsEditor";
 import { useApp } from "../context/AppContext";
@@ -10,7 +11,7 @@ import { useDocumentTitle } from "../lib/useDocumentTitle";
 type StepId = "about" | "keywords" | "card";
 
 export function WelcomePage(): ReactElement {
-  const { config, communityEnabled } = useApp();
+  const { config, communityEnabled, teacher } = useApp();
   const navigate = useNavigate();
   useDocumentTitle("歡迎");
   const [step, setStep] = useState(0);
@@ -52,6 +53,8 @@ export function WelcomePage(): ReactElement {
         <div className="welcome-step-body">
           <h2>關於你</h2>
           <p className="field-hint">讓 Manna 知道怎麼稱呼你；開始任教學年度幫 Manna 調整建議。都可以之後再改。</p>
+          <h3>大頭貼（選填）</h3>
+          <AvatarPicker name={teacher?.public_name?.trim() || teacher?.display_name?.trim() || teacher?.research_id || ""} />
           <AboutYouForm
             source="onboarding"
             saveLabel="儲存，下一步"
@@ -88,7 +91,7 @@ export function WelcomePage(): ReactElement {
         <div className="welcome-step-body">
           <h2>社群名片</h2>
           <p className="field-hint">
-            其他老師在社群點你的名字，會看到你分享的作品。用「王老師」分享時，名片上還可以放下面這些資訊，預設都不公開。
+            其他老師在社群點你的名字，會看到你的名片和用公開名稱分享的作品。名片上還可以放下面這些資訊，每一項都要勾選才會顯示，預設都不公開。
           </p>
           <MyCardEditor
             saveLabel="儲存，完成"

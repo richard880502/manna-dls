@@ -16,7 +16,7 @@ export function setupLabel(id: SetupItemId): { text: string; to: string } {
     case "tags":
       return { text: "我的關鍵字", to: "/settings#keywords" };
     case "card":
-      return { text: "我的名片：其他老師點你的名字會看到", to: "/community/my-card" };
+      return { text: "我的名片：其他老師點你的名字會看到", to: "/settings#card" };
     case "preferences":
       return { text: "我的備課偏好", to: "/preferences" };
     case "habits":

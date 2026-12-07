@@ -6,7 +6,7 @@ import { DemoBanner, ErrorText, Loading } from "../components/common";
 import { useApp } from "../context/AppContext";
 import { isOwnPage, safeNext } from "../lib/googleLogin";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
-import { SURNAME_MAX } from "../components/community/ShareNameField";
+import { PUBLIC_NAME_MAX } from "../components/community/ShareNameField";
 
 const TRACKS: ReadonlyArray<readonly [SchoolTrack, string]> = [
   ["general", "普高（普通型高中）"],
@@ -78,7 +78,7 @@ function RegisterForm() {
   const navigate = useNavigate();
   const [track, setTrack] = useState<SchoolTrack | null>(null);
   const [name, setName] = useState("");
-  const [surnameValue, setSurnameValue] = useState("");
+  const [publicNameValue, setPublicNameValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
@@ -93,11 +93,11 @@ function RegisterForm() {
     setError(null);
     try {
       const displayName = name.trim();
-      const surname = surnameValue.trim();
+      const publicName = publicNameValue.trim();
       const session = await api.googleRegister({
         school_track: track,
         ...(displayName ? { display_name: displayName } : {}),
-        ...(surname ? { surname } : {}),
+        ...(publicName ? { public_name: publicName } : {}),
       });
       signIn(session);
       // A new account goes through the welcome steps (#313 B); each can be skipped.
@@ -143,21 +143,21 @@ function RegisterForm() {
         onChange={(e) => setName(e.target.value)}
       />
       <p className="field-hint">只有你自己看得到，首頁會這樣稱呼你。之後可以在帳號選單改。</p>
-      <label className="field-label" htmlFor="register-surname">
-        姓氏（選填）
+      <label className="field-label" htmlFor="register-public-name">
+        公開名稱（選填）
       </label>
       <input
-        id="register-surname"
-        maxLength={SURNAME_MAX}
-        placeholder="例如：王"
-        value={surnameValue}
+        id="register-public-name"
+        maxLength={PUBLIC_NAME_MAX}
+        placeholder="例如：小林老師"
+        value={publicNameValue}
         disabled={busy}
-        onChange={(e) => setSurnameValue(e.target.value)}
+        onChange={(e) => setPublicNameValue(e.target.value)}
       />
-      <p className="field-hint">分享學習單時，你可以選擇顯示「王老師」；不填也可以用代號或匿名分享。之後可以在帳號選單改。</p>
+      <p className="field-hint">分享學習單時其他老師看到的名字；不填也可以匿名分享。之後可以在「個人設定」改。</p>
       <div className="notice notice-info register-privacy">
-        我們只存你的 Email（加密，只有計畫主持人看得到），研究資料只用研究編號。不存全名、頭像和 Google
-        密碼；姓氏是選填的，只在你分享時選「王老師」才會顯示。
+        我們只存你的 Email（加密，只有計畫主持人看得到），研究資料只用研究編號。不存全名、Google 的大頭貼和
+        Google 密碼；公開名稱是選填的，只在你用它分享時才會顯示。
         <a href="/privacy" target="_blank" rel="noopener">
           完整的隱私說明
         </a>

@@ -14,7 +14,7 @@ import type {
   ResourceMine,
 } from "../api/types";
 import { wsSheet } from "../test/fixtures/worksheet";
-import { baseRoutes, mockApi, piTeacher, renderApp, respond, signIn } from "../test/mockApi";
+import { baseRoutes, mockApi, piTeacher, renderApp, respond, signIn, teacher } from "../test/mockApi";
 
 /** No reports: what the PI list carries for a post nobody reported. */
 const NONE = { reports_open: 0, report_reasons: { broken_link: 0, inappropriate: 0, copyright: 0 }, last_reported_at: null };
@@ -91,6 +91,8 @@ const page = <T,>(items: T[]) => ({ items, total: items.length, limit: 24, offse
 
 const on = (extra: Record<string, unknown> = {}, resources = true) => ({
   ...baseRoutes({ community_enabled: true, community_resources_enabled: resources }),
+  // She shares under a 公開名稱, so choosing it needs nothing more.
+  "GET /api/me": { ...teacher, public_name: "林老師" },
   "GET /api/community/worksheets": page([card()]),
   "GET /api/community/saves": page([]),
   "GET /api/community/mine": page([mine()]),
@@ -212,12 +214,12 @@ describe("社群貼文: the share dialog", () => {
 
   it("puts new pictures on the wall and takes removed ones off only with 儲存設定", async () => {
     signIn();
-    const shared = mine({ shared: true, name: "code", images: [{ id: 5, width: 10, height: 10 }] });
+    const shared = mine({ shared: true, name: "name", images: [{ id: 5, width: 10, height: 10 }] });
     const api = mockApi(
       on({
         "GET /api/community/mine": page([shared]),
         "POST /api/worksheets/31/share/images": { id: 901, width: 40, height: 30 },
-        "PUT /api/worksheets/31/share": { ...state, name: "code", images: [{ id: 901, width: 40, height: 30 }] },
+        "PUT /api/worksheets/31/share": { ...state, name: "name", images: [{ id: 901, width: 40, height: 30 }] },
       }),
     );
     const user = userEvent.setup();
@@ -241,7 +243,7 @@ describe("社群貼文: the share dialog", () => {
 
   it("取消 leaves the wall as it was: the new upload is thrown away, the removed picture stays", async () => {
     signIn();
-    const shared = mine({ shared: true, name: "code", images: [{ id: 5, width: 10, height: 10 }] });
+    const shared = mine({ shared: true, name: "name", images: [{ id: 5, width: 10, height: 10 }] });
     const api = mockApi(
       on({
         "GET /api/community/mine": page([shared]),
@@ -451,7 +453,7 @@ describe("社群貼文: 分享資源", () => {
     await user.click(within(dialog).getByRole("button", { name: "分享" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("請至少寫一些內容");
     await user.type(within(dialog).getByLabelText("內容"), "先寫便利貼");
-    await user.click(within(dialog).getByRole("radio", { name: /代號/ }));
+    await user.click(within(dialog).getByRole("radio", { name: /公開名稱/ }));
     await user.click(within(dialog).getByRole("button", { name: "分享" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.callsTo("POST", "/api/community/resources")).toHaveLength(1);
@@ -460,7 +462,7 @@ describe("社群貼文: 分享資源", () => {
       body: "先寫便利貼",
       links: [],
       shared: true,
-      name: "code",
+      name: "name",
     });
     expect(router.state.location.search).toBe("?tab=mine");
     expect(await screen.findByRole("list", { name: "我的資源" })).toBeInTheDocument();
@@ -553,7 +555,7 @@ describe("社群貼文: 我的分享 for resources", () => {
     signIn();
     mockApi(
       on({
-        "GET /api/community/mine": page([mine({ shared: true, name: "code", hidden: true })]),
+        "GET /api/community/mine": page([mine({ shared: true, name: "name", hidden: true })]),
         "GET /api/community/resources/mine": page([
           myResource(),
           myResource({ id: 62, title: "被隱藏的", hidden: true }),
@@ -686,7 +688,7 @@ describe("社群貼文: the PI", () => {
     signIn();
     const posts: AdminCommunityPost[] = [
       {
-        post_id: 1, kind: "worksheet", worksheet_id: 11, title: "雨傘架", research_id: "T-2026-007", name: "code",
+        post_id: 1, kind: "worksheet", worksheet_id: 11, title: "雨傘架", research_id: "T-2026-007", name: "name",
         shared_at: "2026-12-01T08:00:00Z", hidden: false, hidden_at: null, ...NONE,
       },
       {
@@ -734,7 +736,7 @@ describe("社群貼文: the PI", () => {
   it("pages through a long list with 顯示更多", async () => {
     signIn();
     const post = (id: number): AdminCommunityPost => ({
-      post_id: id, kind: "worksheet", worksheet_id: id, title: `學習單 ${id}`, research_id: "T-2026-007", name: "code",
+      post_id: id, kind: "worksheet", worksheet_id: id, title: `學習單 ${id}`, research_id: "T-2026-007", name: "name",
       shared_at: "2026-12-01T08:00:00Z", hidden: false, hidden_at: null, ...NONE,
     });
     const api = mockApi(

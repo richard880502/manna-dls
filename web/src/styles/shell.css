@@ -1063,3 +1063,31 @@
 .workspace:focus {
   outline: none;
 }
+
+/* The account menu's own small card: 大頭貼, 公開名稱, 稱呼, research id. */
+.account-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto;
+  column-gap: var(--space-sm);
+  align-items: center;
+  padding: var(--space-xs) var(--space-sm) var(--space-sm);
+  border-bottom: var(--rule-hair) solid var(--color-rule);
+  margin-bottom: var(--space-2xs);
+}
+
+.account-card > .avatar {
+  grid-row: span 3;
+}
+
+.account-card-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-card-sub,
+.account-card-id {
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+}

@@ -8,7 +8,7 @@ import { LinksField, NoteField, PicturesField, linksPayload, linksProblem, newLi
 import { COPYRIGHT_LINE, MAX_NOTE, MAX_TITLE, PI_SEES_LINE, PRIVACY_LINE } from "./post";
 import { ResourceLinkField, sameLink } from "./ResourceLinkField";
 import { usePostPictures } from "./usePostPictures";
-import { ShareNameField, saveSurnameFirst } from "./ShareNameField";
+import { ShareNameField, savePublicNameFirst } from "./ShareNameField";
 
 /**
  * 分享資源 (a post that is not a worksheet: a video, an article, a picture, with the teacher's own
@@ -30,12 +30,12 @@ export function ResourceDialog({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const { teacher, setSurname } = useApp();
+  const { teacher, setPublicName } = useApp();
   const [title, setTitle] = useState(item?.title ?? "");
   const [body, setBody] = useState(item?.body ?? "");
   const [links, setLinks] = useState(() => (item?.links ?? []).map(newLinkRow));
   const [name, setName] = useState<CommunityShareName>(item?.name ?? "anonymous");
-  const [surname, setSurnameDraft] = useState("");
+  const [publicName, setPublicNameDraft] = useState("");
   const [postId, setPostId] = useState<number | null>(item?.id ?? null);
   // The link the post has on the server (or none yet) and the one the dialog shows.
   const [stored, setStored] = useState<ResourceLinkRef | null>(item?.link ? { kind: item.link.kind, id: item.link.id } : null);
@@ -72,7 +72,7 @@ export function ResourceDialog({
     setBusy(true);
     try {
       if (target) {
-        const missing = await saveSurnameFirst(name, Boolean(teacher?.surname?.trim()), surname, setSurname);
+        const missing = await savePublicNameFirst(name, Boolean(teacher?.public_name?.trim()), publicName, setPublicName);
         if (missing) {
           setError(missing);
           setBusy(false);
@@ -158,7 +158,7 @@ export function ResourceDialog({
         <PicturesField pictures={pictures} />
         <ResourceLinkField value={link} current={item?.link} name={name} onChange={setLink} />
 
-        <ShareNameField group="resource-name" name={name} onName={setName} surname={surname} onSurname={setSurnameDraft} />
+        <ShareNameField group="resource-name" name={name} onName={setName} publicName={publicName} onPublicName={setPublicNameDraft} />
         <p className="field-hint">{PI_SEES_LINE}</p>
         <p className="com-privacy">{PRIVACY_LINE}</p>
         <p className="field-hint">隨時都可以撤回：取消分享後，其他老師馬上就看不到了。</p>
