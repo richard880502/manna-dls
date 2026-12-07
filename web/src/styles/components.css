@@ -919,7 +919,7 @@ summary {
   align-items: center;
   min-height: var(--control-h);
   padding: 0 var(--space-md);
-  border: var(--rule-hair) solid var(--chip-edge, var(--color-rule-strong));
+  border: var(--rule-hair) solid var(--chip-edge, var(--color-field-edge));
   border-radius: var(--radius-pill);
   background: var(--chip-bg, var(--color-field));
   color: var(--chip-ink, var(--color-ink-2));
@@ -927,6 +927,8 @@ summary {
   font-size: var(--chip-size, var(--text-sm));
   font-weight: var(--chip-weight, var(--weight-strong));
   cursor: pointer;
+  /* Selected: the 主紫 edge doubled inward (2px, no ring outside), so it reads by width as well as colour. */
+  --selection-ring: inset 0 0 0 1px var(--color-accent);
 }
 
 .chip.is-small {
@@ -998,8 +1000,8 @@ summary {
 @media (hover: hover) {
   .chip:not(:disabled, [aria-pressed="true"]):hover,
   .overlay-input:not(:checked, :disabled):hover + .chip {
-    border-color: var(--color-accent-rule);
-    color: var(--color-accent-text);
+    border-color: var(--color-ink-2);
+    color: var(--color-ink);
   }
 }
 

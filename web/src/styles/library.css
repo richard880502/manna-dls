@@ -71,30 +71,22 @@
 
 .lib-search-icon {
   position: absolute;
-  left: 1.125rem;
+  left: 1rem;
   width: 1.25rem;
   height: 1.25rem;
   color: var(--color-muted);
   pointer-events: none;
 }
 
-/* Two classes: the generic field rule (input:not(…)) is more specific than one. */
-.lib-search .lib-search-input,
-.lib-search .lib-search-input:focus-visible {
+/* Two classes: the generic field rule (input:not(…)) is more specific than one. The same 1px edge
+   as every other field, no shadow (it does not float), and the fields' own focus: the edge turns
+   主紫 and 2px wide, with no second ring outside it. */
+.lib-search .lib-search-input {
   width: 100%;
-  min-height: var(--control-h-lg);
-  padding: 0 var(--space-2xl) 0 3.25rem;
-  border: var(--rule-hair) solid var(--color-field-edge);
+  min-height: var(--hit);
+  padding: 0 var(--space-2xl) 0 3rem;
   border-radius: var(--radius-pill);
-  background: var(--color-field);
-  box-shadow: var(--shadow-float);
-  font-size: var(--text-lg);
-}
-
-.lib-search .lib-search-input:focus-visible {
-  border-color: var(--color-focus);
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-offset);
+  font-size: var(--text-md);
 }
 
 /* The browser's own clear button: ours is the × beside it. */
@@ -117,13 +109,20 @@
   cursor: pointer;
 }
 
+/* Inside the field: the ring is drawn on the button, not past the field's edge. */
+.lib-search-clear:focus-visible {
+  outline-offset: -2px;
+}
+
 /* ================= category chips: one row (it scrolls sideways when it does not fit) ================= */
 .lib-chips {
   display: flex;
   gap: var(--space-xs);
   min-width: 0;
-  margin-top: var(--space-xs);
-  padding: var(--space-3xs) var(--space-3xs) var(--space-xs);
+  /* Padding on every side keeps the chips' focus rings inside the scrolling box; the negative side
+     margins put the chips back in line with the search field. */
+  margin: var(--space-3xs) calc(-1 * var(--space-xs)) 0;
+  padding: var(--space-xs);
   overflow-x: auto;
   scrollbar-width: thin;
 }
@@ -148,7 +147,7 @@
   color: var(--color-accent-text);
 }
 
-/* ================= 只看： and 標籤： ================= */
+/* ================= 只看： and 標籤： (a plain label, then chips; no frame around the row) ================= */
 .lib-filters {
   display: flex;
   flex-wrap: wrap;
@@ -165,9 +164,8 @@
   white-space: nowrap;
 }
 
+/* The same chip as the categories (white, field edge), only smaller. */
 .lib-filter {
-  --chip-edge: var(--color-rule);
-  --chip-bg: var(--color-paper-2);
   gap: var(--space-2xs);
   max-width: 100%;
   white-space: nowrap;
@@ -648,19 +646,16 @@
     top: calc(-1 * var(--space-md));
   }
 
-  .lib-search .lib-search-input,
-  .lib-search .lib-search-input:focus-visible {
-    font-size: var(--text-md);
-  }
-
   .lib-thumb {
     height: 10rem;
   }
 
-  /* Tags are many: one row that scrolls sideways, like the categories. */
+  /* Tags are many: one row that scrolls sideways, like the categories. The padding keeps the focus
+     rings inside the scrolling box; the negative margins cancel it so the row stays in place. */
   .lib-filters.is-tags {
     flex-wrap: nowrap;
-    padding-bottom: var(--space-2xs);
+    margin: calc(-1 * var(--space-xs)) calc(-1 * var(--space-xs)) calc(-1 * var(--space-2xs));
+    padding: var(--space-xs);
     overflow-x: auto;
     scrollbar-width: thin;
   }
