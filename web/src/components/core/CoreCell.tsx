@@ -54,11 +54,14 @@ export function CoreCell({
     onLeaveRef.current = onLeave;
   }, [onLeave]);
 
-  // The listener of a deferred leave must not outlive the cell.
+  // A deferred leave must not outlive the cell, and must not be lost with it.
   useEffect(() => {
     return () => {
-      pendingLeave.current?.();
+      const pending = pendingLeave.current;
       pendingLeave.current = null;
+      if (pending === null) return;
+      pending();
+      onLeaveRef.current?.();
     };
   }, []);
 
@@ -109,8 +112,10 @@ export function CoreCell({
       }}
       onFocus={(event) => {
         pointerDown.current = null;
+        // A pending leave means the teacher never left: coming back is not a fresh visit.
+        const resumed = pendingLeave.current !== null;
         cancelPendingLeave();
-        if (fromOutside(event)) onEnter?.();
+        if (!resumed && fromOutside(event)) onEnter?.();
       }}
       onBlur={onBlur}
     >

@@ -3,7 +3,7 @@ import { InlineConfirm } from "../components/InlineConfirm";
 import { Tabs } from "../components/Tabs";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
-import { api, errorMessage } from "../api/client";
+import { ApiError, api, errorMessage } from "../api/client";
 import type {
   AiResult,
   AssistLevel,
@@ -498,6 +498,11 @@ function CoreEditor({ unitId }: { unitId: number }) {
         ai_interaction_id: shown ? shown.interaction_id : null,
       });
     } catch (err) {
+      // 409 means the follow-up was dismissed elsewhere: drop the hint so the next click does not ask Manna again.
+      if (err instanceof ApiError && err.status === 409 && stillAsking()) {
+        setFollowUp(key, null);
+        return;
+      }
       openError = errorMessage(err);
     }
     // Dismissed while the open request was in flight: the API refused it, so nothing is written back.
