@@ -673,7 +673,11 @@ C-Q3,Malala,Longman 3 L1,語言形式,遷移,Q9,還有哪些相關內容這次�
             let crlf = lf.replace('\n', "\r\n");
             for text in [lf.as_str(), crlf.as_str()] {
                 let error = parse_csv(&csv_bytes(text)).expect_err("Q9 is not a question id");
-                assert_eq!(error, format!("第 {row} 列：題號必須是 Q1 到 Q8。"), "{text:?}");
+                assert_eq!(
+                    error,
+                    format!("第 {row} 列：題號必須是 Q1 到 Q8。"),
+                    "{text:?}"
+                );
             }
         }
     }
