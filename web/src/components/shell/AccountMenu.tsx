@@ -214,6 +214,10 @@ export function AccountMenu() {
                 <Icon name="edit" />
                 {teacher.surname ? "修改姓氏" : "設定姓氏"}
               </button>
+              <Link className="account-item" to="/settings" onClick={close}>
+                <Icon name="settings" />
+                個人設定
+              </Link>
               {communityEnabled && (
                 <Link className="account-item" to="/community/my-card" onClick={close}>
                   <Icon name="community" />

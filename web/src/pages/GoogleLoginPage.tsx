@@ -100,7 +100,8 @@ function RegisterForm() {
         ...(surname ? { surname } : {}),
       });
       signIn(session);
-      navigate("/", { replace: true });
+      // A new account goes through the welcome steps (#313 B); each can be skipped.
+      navigate("/welcome", { replace: true });
     } catch (err) {
       setError(errorMessage(err));
       // 401: the ticket ran out (30 minutes) or was used; 403/409: nothing to retry here.

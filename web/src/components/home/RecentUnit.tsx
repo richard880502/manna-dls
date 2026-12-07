@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { Link } from "react-router";
 import type { Home, HomeStep, HomeStepKey } from "../../api/types";
+import { useApp } from "../../context/AppContext";
 import { shortDate } from "../../lib/time";
 import { Icon } from "../Icon";
 import { REFLECTIONS_PATH } from "../shell/Sidebar";
@@ -53,6 +54,7 @@ function StepRow({ step, unitId, next }: { step: HomeStep; unitId: number; next:
  */
 export function RecentUnit({ home }: { home: Home }) {
   const id = useId();
+  const { communityEnabled } = useApp();
   const unit = home.recent_unit;
   return (
     <section className="home-card recent-unit" aria-labelledby={`${id}-title`}>
@@ -60,9 +62,14 @@ export function RecentUnit({ home }: { home: Home }) {
         最近備課
       </h2>
       {!unit ? (
-        <p className="empty-line">
-          還沒有單元。<Link to="/units">到備課庫新增單元</Link>
-        </p>
+        <div className="empty-line">
+          <p>還沒有單元。</p>
+          {/* #313 B: an empty home says where to start. */}
+          <p className="empty-next">
+            <Link to="/units">建立第一個單元</Link>
+            {communityEnabled && <Link to="/community">看看社群上的學習單</Link>}
+          </p>
+        </div>
       ) : (
         <>
           <p className="recent-updated">{shortDate(unit.updated_at)} 更新</p>

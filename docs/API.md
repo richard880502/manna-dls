@@ -4254,6 +4254,11 @@ interface Home {
 - `lookback`：先找台灣日期今天、在往年建立的單元（「那年今天」）；沒有就取 28 天前以上、最接近 91 天前建立的單元；都沒有是 `null`。
 - `PUT /api/me/display-name`：去頭尾空白，1–20 字，不含控制字元；空字串或 `null` 清掉（回 `null`）；欄位缺少 → 400。超過 20 個字（以字元計）、含控制字元或 Unicode 格式字元（零寬、雙向控制）→ 400。記一筆 `usage_logs`（`event = display_name_changed`，`payload = {"set": true|false}`，**不記內容**）。
 - `GET /api/me` 的 `Teacher` 多 `display_name: string | null`。稱呼只給本人看：不出現在社群的卡片與貼文、研究匯出與 `research.*` 視圖（`research.teachers` 不含它）。
+- 完成設定（#313 B，migration `0097_setup_checklist.sql`）：`GET /api/me/setup` → `{dismissed, items: [{id, done}]}`，`id` 依序是
+  `about`（稱呼與開始任教學年度都有）、`tags`（至少一個「我的關鍵字」）、`card`（社群開啟時才有：存過一次「我的名片」）、
+  `preferences`（P2–P5 都答了）、`habits`（至少一個確認過的學習單設計習慣）；`done` 每次依老師自己的資料判斷。
+  `PUT /api/me/setup { dismissed: bool }` →同上：「不用了」記在帳號上（`teachers.setup_dismissed_at`），`false` 讓首頁再顯示；
+  狀態有變時記 `setup_checklist_dismissed`（`dismissed`、`done`、`total`，只有數量）。
 - 姓氏（#281，migration `0091_share_surname.sql`）：`Teacher.surname: string | null`；`PUT /api/me/surname { surname }` 設定（`null` 或空白清掉），註冊時也可以選填 `surname`。1–10 個字，只能是文字（字母，加上名字裡的空白、連字號、撇號、間隔號），結尾的「老師」會拿掉；不合規則 400。只在分享時選 `surname` 的貼文上給其他老師看到（「王老師」），不進通知、研究視圖與匯出；`usage_logs` 的 `surname_changed` 只記有沒有設定。帳號選單有「設定姓氏／修改姓氏」。
 - `teachers.display_name`（`TEXT`，可空，`CHECK` 去空白後 1–20 字）與視圖 `research.teacher_usage`（`teacher_id`、`research_id`、`prompt_tokens`、`completion_tokens`、`model_calls`、`active_seconds`）由 migration `0080` 建立；視圖取代舊首頁統計的查詢條件（排除 `pending` 與 `admin_model_test`），不含稱呼。
 - 「本週熱門」的一週是依**分享時間**（`shared_at`）算的，卡片上的被借用次數則是累計的全部次數，不只這一週。

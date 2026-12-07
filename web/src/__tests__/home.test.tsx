@@ -311,7 +311,9 @@ describe("首頁: 最近備課", () => {
     signIn();
     mockApi(baseRoutes());
     renderApp("/");
-    expect(await screen.findByRole("link", { name: "到備課庫新增單元" })).toHaveAttribute("href", "/units");
+    expect(await screen.findByRole("link", { name: "建立第一個單元" })).toHaveAttribute("href", "/units");
+    // 社群 is off here, so the empty home does not point there (#313 B).
+    expect(screen.queryByRole("link", { name: "看看社群上的學習單" })).toBeNull();
   });
 });
 
