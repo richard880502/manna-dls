@@ -106,7 +106,7 @@ pub async fn report_resource(
     file(tx, reporter, post_id, owner, "resource", req.reason, note).await
 }
 
-fn clean_note(note: Option<String>) -> AppResult<String> {
+pub(super) fn clean_note(note: Option<String>) -> AppResult<String> {
     let note = note.unwrap_or_default().trim().to_string();
     if note.chars().count() > MAX_NOTE_CHARS {
         return Err(AppError::bad_request(format!(
@@ -129,11 +129,7 @@ async fn file(
     if owner == reporter {
         return Err(AppError::bad_request("這是你自己的分享，不能回報。"));
     }
-    // Serialises one teacher's reports so the daily count below cannot be raced past.
-    sqlx::query("SELECT id FROM teachers WHERE id = $1 FOR NO KEY UPDATE")
-        .bind(reporter)
-        .execute(&mut *tx)
-        .await?;
+    take_turn(&mut tx, reporter).await?;
     let before: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM community_reports WHERE post_id = $1 AND reporter_id = $2)",
     )
@@ -147,18 +143,7 @@ async fn file(
             already: true,
         });
     }
-    let today: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM community_reports
-          WHERE reporter_id = $1 AND created_at > now() - interval '24 hours'",
-    )
-    .bind(reporter)
-    .fetch_one(&mut *tx)
-    .await?;
-    if today >= DAILY_LIMIT {
-        return Err(AppError::Conflict(format!(
-            "今天已經回報了 {DAILY_LIMIT} 則，請明天再回報。"
-        )));
-    }
+    check_daily_limit(&mut tx, reporter).await?;
     sqlx::query(
         "INSERT INTO community_reports (post_id, reporter_id, reason, note) VALUES ($1, $2, $3, $4)",
     )
@@ -183,4 +168,35 @@ async fn file(
         reported: true,
         already: false,
     })
+}
+
+/// Serialises one teacher's reports (of posts and of cards) so the daily count cannot be raced past.
+pub(super) async fn take_turn(conn: &mut sqlx::PgConnection, reporter: i64) -> sqlx::Result<()> {
+    sqlx::query("SELECT id FROM teachers WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(reporter)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// 409 once the teacher has filed [`DAILY_LIMIT`] reports in 24 hours, posts and cards together.
+pub(super) async fn check_daily_limit(
+    conn: &mut sqlx::PgConnection,
+    reporter: i64,
+) -> AppResult<()> {
+    let today: i64 = sqlx::query_scalar(
+        "SELECT (SELECT COUNT(*) FROM community_reports
+                  WHERE reporter_id = $1 AND created_at > now() - interval '24 hours')
+              + (SELECT COUNT(*) FROM community_card_reports
+                  WHERE reporter_id = $1 AND created_at > now() - interval '24 hours')",
+    )
+    .bind(reporter)
+    .fetch_one(conn)
+    .await?;
+    if today >= DAILY_LIMIT {
+        return Err(AppError::Conflict(format!(
+            "今天已經回報了 {DAILY_LIMIT} 則，請明天再回報。"
+        )));
+    }
+    Ok(())
 }

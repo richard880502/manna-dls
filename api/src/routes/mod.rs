@@ -121,6 +121,23 @@ pub fn api_router() -> Router<AppState> {
             put(community::sticker_give).delete(community::sticker_take_back),
         )
         .route("/community/compose", post(community::compose))
+        .route("/community/teachers/{key}", get(community::teacher_card))
+        .route(
+            "/community/teachers/{key}/worksheets",
+            get(community::teacher_worksheets),
+        )
+        .route(
+            "/community/teachers/{key}/resources",
+            get(community::teacher_resources),
+        )
+        .route(
+            "/community/teachers/{key}/report",
+            post(community_reports::report_card),
+        )
+        .route(
+            "/community/my-card",
+            get(community::my_card).put(community::my_card_put),
+        )
         .route(
             "/community/compose/availability",
             post(community::compose_availability),
@@ -178,6 +195,15 @@ pub fn api_router() -> Router<AppState> {
             get(community::post_image).delete(community::post_image_delete),
         )
         .route("/admin/community/posts", get(community::admin_posts))
+        .route("/admin/community/cards", get(community::admin_cards))
+        .route(
+            "/admin/community/cards/{key}/hidden",
+            put(community::admin_card_hidden),
+        )
+        .route(
+            "/admin/community/cards/{key}/reports",
+            put(community_reports::admin_card_reports_resolve),
+        )
         .route(
             "/admin/community/posts/{post_id}/hidden",
             put(community::admin_post_hidden),

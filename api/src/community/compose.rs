@@ -22,6 +22,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 
 use super::{
     notify_borrowed, owner_name, post_on_wall, require_enabled, visible, RemixSource, OWNER_CODE,
+    OWNER_KEY,
 };
 use crate::application::worksheets::{chosen_material, library_material};
 use crate::audit::log_usage;
@@ -327,8 +328,8 @@ pub async fn sources_of(db: &PgPool, worksheet_id: i64) -> AppResult<Vec<RemixSo
     if !crate::settings::community_enabled(db).await? {
         return Ok(Vec::new());
     }
-    let rows: Vec<(i64, String, Option<String>)> = sqlx::query_as(&format!(
-        "SELECT w.id, w.title, {OWNER_CODE}
+    let rows: Vec<(i64, String, Option<String>, Option<String>)> = sqlx::query_as(&format!(
+        "SELECT w.id, w.title, {OWNER_CODE}, {OWNER_KEY}
            FROM worksheet_compose_sources s
            JOIN worksheets w ON w.id = s.source_id
            JOIN community_posts cp ON cp.worksheet_id = w.id
@@ -342,9 +343,10 @@ pub async fn sources_of(db: &PgPool, worksheet_id: i64) -> AppResult<Vec<RemixSo
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, title, code)| RemixSource {
+        .map(|(id, title, code, key)| RemixSource {
             id,
             title,
+            owner_key: code.is_some().then_some(key).flatten(),
             owner_name: owner_name(code),
         })
         .collect())
@@ -359,6 +361,9 @@ pub struct BlockSource {
     /// Another teacher's name for it (her code, or the anonymous name); none for the caller's own.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub owner_name: Option<String>,
+    /// The card another teacher's name links to; none for 「一位老師」 and the caller's own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner_key: Option<String>,
     pub is_mine: bool,
 }
 
@@ -373,8 +378,10 @@ pub async fn block_sources(
     present: &[String],
 ) -> AppResult<Vec<BlockSource>> {
     let enabled = crate::settings::community_enabled(db).await?;
-    let rows: Vec<(String, i64, String, Option<String>, bool)> = sqlx::query_as(&format!(
-        "SELECT cb.block_id, w.id, w.title, {OWNER_CODE}, (w.teacher_id = $2)
+    #[allow(clippy::type_complexity)]
+    let rows: Vec<(String, i64, String, Option<String>, Option<String>, bool)> =
+        sqlx::query_as(&format!(
+            "SELECT cb.block_id, w.id, w.title, {OWNER_CODE}, {OWNER_KEY}, (w.teacher_id = $2)
            FROM worksheet_compose_blocks cb
            JOIN worksheets w ON w.id = cb.source_id
            JOIN teachers t ON t.id = w.teacher_id
@@ -382,20 +389,21 @@ pub async fn block_sources(
           WHERE cb.worksheet_id = $1 AND w.deleted_at IS NULL
             AND (w.teacher_id = $2 OR ($3 AND {}))
           ORDER BY cb.position",
-        visible("w")
-    ))
-    .bind(worksheet_id)
-    .bind(owner)
-    .bind(enabled)
-    .fetch_all(db)
-    .await?;
+            visible("w")
+        ))
+        .bind(worksheet_id)
+        .bind(owner)
+        .bind(enabled)
+        .fetch_all(db)
+        .await?;
     Ok(rows
         .into_iter()
         .filter(|r| present.contains(&r.0))
-        .map(|(block_id, id, title, code, is_mine)| BlockSource {
+        .map(|(block_id, id, title, code, key, is_mine)| BlockSource {
             block_id,
             id,
             title,
+            owner_key: (!is_mine && code.is_some()).then_some(key).flatten(),
             owner_name: (!is_mine).then(|| owner_name(code)),
             is_mine,
         })

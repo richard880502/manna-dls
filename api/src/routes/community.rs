@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use crate::auth::{AuthTeacher, Capability};
 use crate::community::resources::{self, CreateRequest, UpdateRequest};
-use crate::community::{self, attachments, moderation};
+use crate::community::{self, attachments, cards, moderation};
 use crate::community::{Page, Preview, Query, ShareRequest, ShareState};
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
 use crate::routes::upload::{single_file, upload_slot};
@@ -418,4 +418,86 @@ pub async fn admin_post_hidden(
     teacher.require_pi()?;
     moderation::set_hidden(&state, teacher.id(), post_id, req.hidden).await?;
     Ok(Json(json!({"id": post_id, "hidden": req.hidden})))
+}
+
+// ---------------------------------------------------------------- 名片 (#313)
+
+/// `GET /api/community/teachers/{key}`
+pub async fn teacher_card(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(key): ApiPath<String>,
+) -> AppResult<Json<cards::TeacherCard>> {
+    Ok(Json(
+        cards::view(
+            &state,
+            teacher.id(),
+            &key,
+            !teacher.can(Capability::Administer),
+        )
+        .await?,
+    ))
+}
+
+/// `GET /api/community/teachers/{key}/worksheets`
+pub async fn teacher_worksheets(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(key): ApiPath<String>,
+    ApiQuery(q): ApiQuery<Query>,
+) -> AppResult<Json<Page>> {
+    Ok(Json(
+        cards::worksheets(&state, teacher.id(), &key, &q).await?,
+    ))
+}
+
+/// `GET /api/community/teachers/{key}/resources`
+pub async fn teacher_resources(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(key): ApiPath<String>,
+    ApiQuery(q): ApiQuery<resources::Query>,
+) -> AppResult<Json<resources::Page>> {
+    Ok(Json(
+        cards::resources(&state, teacher.id(), &key, &q).await?,
+    ))
+}
+
+/// `GET /api/community/my-card`
+pub async fn my_card(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+) -> AppResult<Json<cards::MyCard>> {
+    Ok(Json(cards::mine(&state, teacher.id()).await?))
+}
+
+/// `PUT /api/community/my-card`
+pub async fn my_card_put(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiJson(req): ApiJson<cards::MyCardInput>,
+) -> AppResult<Json<cards::MyCard>> {
+    Ok(Json(cards::set_mine(&state, teacher.id(), req).await?))
+}
+
+/// `GET /api/admin/community/cards` (PI).
+pub async fn admin_cards(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiQuery(q): ApiQuery<cards::AdminQuery>,
+) -> AppResult<Json<cards::AdminPage>> {
+    teacher.require_pi()?;
+    Ok(Json(cards::admin_list(&state, &q).await?))
+}
+
+/// `PUT /api/admin/community/cards/{key}/hidden` (PI).
+pub async fn admin_card_hidden(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(key): ApiPath<String>,
+    ApiJson(req): ApiJson<HiddenRequest>,
+) -> AppResult<Json<Value>> {
+    teacher.require_pi()?;
+    cards::set_hidden(&state, teacher.id(), &key, req.hidden).await?;
+    Ok(Json(json!({"key": key, "hidden": req.hidden})))
 }

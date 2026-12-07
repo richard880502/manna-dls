@@ -7,8 +7,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::auth::AuthTeacher;
-use crate::community::moderation;
 use crate::community::reports::{self, ReportRequest, Reported};
+use crate::community::{cards, moderation};
 use crate::error::{ApiJson, ApiPath, AppResult};
 use crate::AppState;
 
@@ -69,4 +69,27 @@ pub async fn admin_reports_resolve(
     let Action::Dismiss = req.action;
     let n = moderation::dismiss_reports(&state, teacher.id(), post_id).await?;
     Ok(Json(json!({"id": post_id, "dismissed": n})))
+}
+
+/// `POST /api/community/teachers/{key}/report`: the personal part of a card (#313).
+pub async fn report_card(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(key): ApiPath<String>,
+    ApiJson(req): ApiJson<cards::ReportRequest>,
+) -> AppResult<Json<Reported>> {
+    Ok(Json(cards::report(&state, teacher.id(), &key, req).await?))
+}
+
+/// `PUT /api/admin/community/cards/{key}/reports` (PI): `{action: "dismiss"}`.
+pub async fn admin_card_reports_resolve(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(key): ApiPath<String>,
+    ApiJson(req): ApiJson<ResolveRequest>,
+) -> AppResult<Json<Value>> {
+    teacher.require_pi()?;
+    let Action::Dismiss = req.action;
+    let n = cards::dismiss_reports(&state, teacher.id(), &key).await?;
+    Ok(Json(json!({"key": key, "dismissed": n})))
 }

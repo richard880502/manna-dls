@@ -1,5 +1,6 @@
-//! 關於我: a teacher's own labels, at most [`MAX_TAGS`] at a time (docs/API.md「關於我標籤」).
-//! Tags are shown only to their owner. Removing one is soft (`removed_at`), so the history of
+//! 我的關鍵字 (關於我): a teacher's own labels, at most [`MAX_TAGS`] at a time (docs/API.md「關於我標籤」).
+//! Tags are shown only to their owner, except those she puts on her 「王老師」 card (`on_card`,
+//! issue #313, `community::cards`). Removing one is soft (`removed_at`), so the history of
 //! the set stays as research data; the usage event `teacher_tags_changed` carries counts only,
 //! never the label text.
 

@@ -15,8 +15,8 @@ use sqlx::{PgPool, Postgres, QueryBuilder};
 
 use super::attachments::{self, ImageRef, Link, LinkInput};
 use super::{
-    clamp_paging, owner_name, post_on_wall, require_resources, require_surname, ShareName, Sort,
-    MSG_NEEDS_NAME, OWNER_CODE,
+    clamp_paging, owner_name, post_on_wall, prepare_name, require_resources, ShareName, Sort,
+    MSG_NEEDS_NAME, OWNER_CODE, OWNER_KEY,
 };
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
@@ -116,8 +116,10 @@ pub struct OwnLink {
 pub struct Card {
     pub id: i64,
     pub title: String,
-    /// The research id (the owner chose 代號) or 「一位老師」.
+    /// The research id (the owner chose 代號), 「王老師」 or 「一位老師」.
     pub owner_name: String,
+    /// The card the name links to; none for 「一位老師」.
+    pub owner_key: Option<String>,
     /// `null` for the owner's own draft or withdrawn post.
     pub shared_at: Option<DateTime<Utc>>,
     pub saves: i64,
@@ -222,6 +224,7 @@ struct Row {
     title: String,
     body: String,
     owner_code: Option<String>,
+    owner_key: Option<String>,
     share_name: Option<String>,
     shared_at: Option<DateTime<Utc>>,
     hidden: bool,
@@ -244,7 +247,8 @@ struct Row {
 /// research id is selected only for a post that chose to show it.
 fn columns(viewer: i64) -> String {
     format!(
-        "cp.id, cp.title, cp.body, {OWNER_CODE} AS owner_code, cp.share_name, cp.shared_at,
+        "cp.id, cp.title, cp.body, {OWNER_CODE} AS owner_code, {OWNER_KEY} AS owner_key,
+         cp.share_name, cp.shared_at,
          (cp.hidden_at IS NOT NULL) AS hidden, cp.updated_at,
          cp.linked_lesson_id, cp.linked_worksheet_id,
          (SELECT COUNT(*) FROM community_saves s WHERE s.post_id = cp.id) AS saves,
@@ -262,6 +266,8 @@ enum Mode {
     Wall,
     Saved,
     Mine,
+    /// A card: what its teacher shares under its name (on the wall, sorted like the wall).
+    Card(i64, ShareName),
 }
 
 fn check_words(q: &Query) -> AppResult<search::Query> {
@@ -284,12 +290,12 @@ async fn list(
     let (limit, offset) = clamp_paging(q.limit, q.offset.or(q.cursor));
     // The wall sorts by relevance unless asked otherwise; the other lists keep their own order
     // after the score.
-    let scored = !words.is_empty()
-        && (mode != Mode::Wall || q.sort.is_none_or(|sort| sort == Sort::Relevance));
+    let wall = matches!(mode, Mode::Wall | Mode::Card(..));
+    let scored = !words.is_empty() && (!wall || q.sort.is_none_or(|sort| sort == Sort::Relevance));
     let order = match mode {
         Mode::Saved => "ss.created_at DESC, cp.id DESC",
         Mode::Mine => "cp.updated_at DESC, cp.id DESC",
-        Mode::Wall => match q.sort.unwrap_or_default() {
+        Mode::Wall | Mode::Card(..) => match q.sort.unwrap_or_default() {
             Sort::Newest | Sort::Relevance | Sort::Remixed => "cp.shared_at DESC, cp.id DESC",
             Sort::Saved => "saves DESC, cp.shared_at DESC, cp.id DESC",
         },
@@ -312,6 +318,12 @@ async fn list(
         ),
         Mode::Wall => format!(" WHERE cp.kind = 'resource' AND {ON_WALL}"),
         Mode::Mine => format!(" WHERE cp.kind = 'resource' AND cp.teacher_id = {viewer}"),
+        // Numbers and a fixed word, so they go in as text like the viewer.
+        Mode::Card(teacher_id, name) => format!(
+            " WHERE cp.kind = 'resource' AND {ON_WALL} AND cp.teacher_id = {teacher_id}
+                AND cp.share_name = '{}'",
+            name.as_str()
+        ),
     });
     words.push_filter(&mut qb, &FIELDS);
     qb.push(" ORDER BY ");
@@ -468,6 +480,7 @@ async fn cards_with(
                 links: links.remove(&r.id).unwrap_or_default(),
                 images: images.remove(&r.id).unwrap_or_default(),
                 title: r.title,
+                owner_key: r.owner_code.is_some().then_some(r.owner_key).flatten(),
                 owner_name: owner_name(r.owner_code),
                 shared_at: r.shared_at,
                 saves: r.saves,
@@ -486,6 +499,26 @@ pub async fn explore(state: &AppState, viewer: i64, q: &Query) -> AppResult<Page
     let (rows, words, limit, offset) = list(&state.db, viewer, q, Mode::Wall).await?;
     let total = rows.first().map_or(0, |r| r.total);
     let items = cards(&state.db, viewer, rows, &words).await?;
+    Ok(Page {
+        items,
+        total,
+        limit,
+        offset,
+        unavailable: None,
+    })
+}
+
+/// The 資源 a card lists ([`super::cards`]): its teacher's, on the wall under its name.
+pub(super) async fn of_card(
+    db: &PgPool,
+    viewer: i64,
+    q: &Query,
+    teacher_id: i64,
+    name: ShareName,
+) -> AppResult<Page> {
+    let (rows, words, limit, offset) = list(db, viewer, q, Mode::Card(teacher_id, name)).await?;
+    let total = rows.first().map_or(0, |r| r.total);
+    let items = cards(db, viewer, rows, &words).await?;
     Ok(Page {
         items,
         total,
@@ -673,7 +706,7 @@ pub async fn create(state: &AppState, teacher_id: i64, req: CreateRequest) -> Ap
     let name = req.name.filter(|_| req.shared);
     let mut tx = state.db.begin().await?;
     if let Some(name) = name {
-        require_surname(&mut *tx, teacher_id, name).await?;
+        prepare_name(&mut tx, teacher_id, name).await?;
     }
     let (lesson, worksheet) = link_columns(&mut tx, teacher_id, req.link).await?;
     let id: i64 = sqlx::query_scalar(
@@ -779,7 +812,7 @@ pub async fn update(
         if !has_content(&body, link_count, images) {
             return Err(AppError::bad_request(MSG_NOTHING));
         }
-        require_surname(&mut *tx, teacher_id, name).await?;
+        prepare_name(&mut tx, teacher_id, name).await?;
         Some(name)
     } else {
         None
