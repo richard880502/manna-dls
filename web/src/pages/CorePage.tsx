@@ -728,8 +728,9 @@ function CoreEditor({ unitId }: { unitId: number }) {
                     followUp !== undefined &&
                     (followUp.phase !== "hint" || cell.answer === followUp.answer);
                   return (
+                    // Keyed by cellId: switching 重要概念 unmounts the cells, so a waiting leave is cleaned up.
                     <CoreCell
-                      key={question.id}
+                      key={cellId}
                       question={question}
                       cellId={cellId}
                       cell={cell}
