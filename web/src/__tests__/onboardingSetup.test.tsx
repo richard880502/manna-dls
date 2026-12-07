@@ -174,7 +174,8 @@ describe("onboarding setup (#313 B)", () => {
 
     await user.click(screen.getByRole("button", { name: "下一步" }));
     await screen.findByText("第 3 步，共 3 步：社群名片");
-    await user.click(screen.getByRole("button", { name: "略過" }));
+    // 略過 sits beside the card form's 儲存, which waits for the card to load.
+    await user.click(await screen.findByRole("button", { name: "略過" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
     unmount();
   });

@@ -202,7 +202,8 @@ describe("我的名片", () => {
     renderApp("/community/my-card");
 
     expect(await screen.findByRole("heading", { name: "我的名片", level: 1 })).toBeTruthy();
-    const preview = screen.getByRole("complementary", { name: "其他老師看到的樣子" });
+    // The heading comes with the page; the form waits for the card to load.
+    const preview = await screen.findByRole("complementary", { name: "其他老師看到的樣子" });
     expect(within(preview).queryByText("目前名片上只有你的名字和分享的作品。")).not.toBeNull();
 
     await user.type(screen.getByLabelText("一句話介紹"), "喜歡用繪本帶閱讀");
@@ -235,7 +236,7 @@ describe("我的名片", () => {
     renderApp("/community/my-card");
 
     await screen.findByRole("heading", { name: "我的名片", level: 1 });
-    const row = screen.getByText("年資").closest(".mycard-row");
+    const row = (await screen.findByText("年資")).closest(".mycard-row");
     expect(row).not.toBeNull();
     const years = within(row as HTMLElement).getByRole("checkbox", { name: "放上名片" });
     expect((years as HTMLInputElement).disabled).toBe(true);
