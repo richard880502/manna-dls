@@ -292,6 +292,15 @@
   border-color: transparent;
 }
 
+/* No top padding while open: the sticky steps bar then meets the panel's top edge. */
+.help-panel.is-open {
+  padding-top: 0;
+}
+
+.help-panel.is-open > .card-heading {
+  padding-top: var(--card-pad);
+}
+
 .manna-dialog {
   display: flex;
   align-items: flex-start;
