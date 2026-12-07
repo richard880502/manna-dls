@@ -65,8 +65,9 @@ pub const MAX_BODY_CHARS: usize = 2000;
 pub const MAX_FIELD_CHARS: usize = 300;
 
 impl ExampleInput {
-    /// Trims every text field (in place) and checks it. Errors in Chinese, e.g.
-    /// 「範例編號不可空白。」, 「出處單元不可空白。」, 「範例文字不可空白。」,
+    /// Trims every text field (in place) and checks it; 題號 is also upper-cased (`q1` → `Q1`).
+    /// Errors in Chinese, e.g. 「範例編號不可空白。」, 「範例編號不能是 import。」 (it would clash
+    /// with the import route), 「出處單元不可空白。」, 「範例文字不可空白。」,
     /// 「單元類型必須是語言形式、文本讀寫或口語表達。」 (unknown key),
     /// 「題號必須是 Q1 到 Q8。」, 「範例文字最多 2000 字。」, 「{欄位名}最多 300 字。」
     /// (欄位名 = 範例編號／出處單元／教材／可以遷移到新情境的重要概念／題目／版本).
@@ -76,13 +77,16 @@ impl ExampleInput {
         self.textbook = self.textbook.trim().to_string();
         self.unit_type = self.unit_type.trim().to_string();
         self.big_idea = self.big_idea.trim().to_string();
-        self.question_id = self.question_id.trim().to_string();
+        self.question_id = self.question_id.trim().to_uppercase();
         self.question_prompt = self.question_prompt.trim().to_string();
         self.body = self.body.trim().to_string();
         self.version_label = self.version_label.trim().to_string();
 
         if self.code.is_empty() {
             return Err("範例編號不可空白。".to_string());
+        }
+        if self.code.eq_ignore_ascii_case("import") {
+            return Err("範例編號不能是 import。".to_string());
         }
         if self.source_unit.is_empty() {
             return Err("出處單元不可空白。".to_string());
@@ -172,13 +176,25 @@ const MAX_CSV_ERRORS: usize = 10;
 /// Parses the CSV (UTF-8, a leading BOM is ignored). Columns are found by header name, in any
 /// order; every header in [`CSV_HEADERS`] must be there (missing → 「CSV 缺少欄位：{names joined by
 /// 、}。」). 單元類型 is a label (語言形式／文本讀寫／口語表達) and becomes its key; 修改日期 is
-/// `YYYY-MM-DD` or empty; each row goes through [`ExampleInput::normalize`]. A blank row (every
-/// cell empty) is skipped. A code may appear only once. Errors name the row as the spreadsheet
-/// shows it (the header is row 1): 「第 3 列：題號必須是 Q1 到 Q8。」, 「第 5 列：範例編號 A-Q1
-/// 重複了。」, 「第 4 列：單元類型「詩歌」不是語言形式、文本讀寫或口語表達。」, 「第 6 列：修改日期
-/// 要寫成 2026-12-06 這樣的格式。」. A row whose field count differs from the header is
+/// `YYYY-MM-DD`, `YYYY/M/D` (Excel writes `2026/12/6`) or empty; each row goes through
+/// [`ExampleInput::normalize`]. A blank row (every cell empty) is skipped. A code may appear only
+/// once. Errors name the row as the spreadsheet shows it (the header is row 1): 「第 3 列：題號
+/// 必須是 Q1 到 Q8。」, 「第 5 列：範例編號 A-Q1 重複了。」, 「第 4 列：單元類型「詩歌」不是語言
+/// 形式、文本讀寫或口語表達。」, 「第 6 列：修改日期要寫成 2026-12-06 或 2026/12/6 這樣的格式。」.
+/// A row whose field count differs from the header is
 /// 「第 2 列：欄位數和標題列不一樣（可能多了或少了逗號；含逗號的內容要用雙引號包起來）。」. Up to
 /// 10 errors are collected and returned joined with "\n"; no rows at all → 「CSV 沒有任何範例。」.
+/// csv 1.4 reports the position of a record that follows an empty line as the start of that
+/// empty line, so walk forward to the first byte the record really starts at and count the
+/// newlines before it (lines are 1-based).
+fn line_at(bytes: &[u8], byte: u64) -> u64 {
+    let mut start = byte as usize;
+    while start < bytes.len() && (bytes[start] == b'\n' || bytes[start] == b'\r') {
+        start += 1;
+    }
+    1 + bytes[..start].iter().filter(|byte| **byte == b'\n').count() as u64
+}
+
 pub fn parse_csv(bytes: &[u8]) -> Result<Vec<ExampleInput>, String> {
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
     let mut reader = csv::ReaderBuilder::new()
@@ -210,10 +226,16 @@ pub fn parse_csv(bytes: &[u8]) -> Result<Vec<ExampleInput>, String> {
         if errors.len() >= MAX_CSV_ERRORS {
             break;
         }
-        let row = offset + 2;
+        // The csv crate skips truly empty lines, so the record's own line is the row the
+        // spreadsheet shows (lines are 1-based and the header is line 1).
+        let fallback_row = offset as u64 + 2;
         let record = match record {
             Ok(record) => record,
             Err(error) => {
+                let row = error
+                    .position()
+                    .map(|position| line_at(bytes, position.byte()))
+                    .unwrap_or(fallback_row);
                 let message = if matches!(error.kind(), csv::ErrorKind::UnequalLengths { .. }) {
                     "欄位數和標題列不一樣（可能多了或少了逗號；含逗號的內容要用雙引號包起來）。"
                         .to_string()
@@ -224,6 +246,10 @@ pub fn parse_csv(bytes: &[u8]) -> Result<Vec<ExampleInput>, String> {
                 continue;
             }
         };
+        let row = record
+            .position()
+            .map(|position| line_at(bytes, position.byte()))
+            .unwrap_or(fallback_row);
         let cell = |header: &str| -> String {
             let position = index.get(header).copied().unwrap_or_default();
             record.get(position).unwrap_or("").trim().to_string()
@@ -249,11 +275,11 @@ pub fn parse_csv(bytes: &[u8]) -> Result<Vec<ExampleInput>, String> {
         let revised_on = if date_text.is_empty() {
             None
         } else {
-            match NaiveDate::parse_from_str(&date_text, "%Y-%m-%d") {
-                Ok(date) => Some(date),
-                Err(_) => {
+            match parse_date(&date_text) {
+                Some(date) => Some(date),
+                None => {
                     errors.push(format!(
-                        "第 {row} 列：修改日期要寫成 2026-12-06 這樣的格式。"
+                        "第 {row} 列：修改日期要寫成 2026-12-06 或 2026/12/6 這樣的格式。"
                     ));
                     continue;
                 }
@@ -290,9 +316,20 @@ pub fn parse_csv(bytes: &[u8]) -> Result<Vec<ExampleInput>, String> {
     Ok(rows)
 }
 
-/// Whether an example unit is the teacher's own unit: their normalized titles (lowercase,
-/// only alphanumeric characters kept — CJK characters count as alphanumeric) are equal, or the
-/// shorter one has at least 4 characters and is contained in the other.
+/// Parses a 修改日期 cell: `YYYY-MM-DD` (Excel writes `2026-1-5`) or `YYYY/M/D`.
+fn parse_date(text: &str) -> Option<NaiveDate> {
+    for format in ["%Y-%m-%d", "%Y/%m/%d"] {
+        if let Ok(date) = NaiveDate::parse_from_str(text, format) {
+            return Some(date);
+        }
+    }
+    None
+}
+
+/// Whether two unit titles name the same unit: their normalized titles (lowercase, only
+/// alphanumeric characters kept — CJK characters count as alphanumeric) are equal, or the shorter
+/// one is contained in the longer one and has at least 4 characters — at least 3 when it contains
+/// a CJK character (U+3400–U+9FFF), so 「假新聞」 matches 「對抗假新聞」.
 pub fn same_unit(teacher_unit_title: &str, source_unit: &str) -> bool {
     let mine = normalize_title(teacher_unit_title);
     let theirs = normalize_title(source_unit);
@@ -307,7 +344,15 @@ pub fn same_unit(teacher_unit_title: &str, source_unit: &str) -> bool {
     } else {
         (theirs, mine)
     };
-    short.chars().count() >= 4 && long.contains(short.as_str())
+    let min_chars = if has_cjk(&short) { 3 } else { 4 };
+    short.chars().count() >= min_chars && long.contains(short.as_str())
+}
+
+/// Whether `title` contains a CJK character (U+3400–U+9FFF).
+fn has_cjk(title: &str) -> bool {
+    title
+        .chars()
+        .any(|c| ('\u{3400}'..='\u{9fff}').contains(&c))
 }
 
 fn normalize_title(title: &str) -> String {
@@ -318,8 +363,17 @@ fn normalize_title(title: &str) -> String {
         .collect()
 }
 
+/// Whether the example is of the teacher's own unit: the teacher's normalized title equals the
+/// example's source unit, or — when the teacher named the unit after the lesson — its textbook
+/// (「New Headway 5 L2」 is the textbook of the source unit 「Battling Fake News」).
+pub fn is_own_unit(teacher_unit_title: &str, example: &CoreExample) -> bool {
+    same_unit(teacher_unit_title, &example.source_unit)
+        || (!example.textbook.trim().is_empty()
+            && same_unit(teacher_unit_title, &example.textbook))
+}
+
 /// The example to show for `question_id` on a teacher's unit, among the active examples given:
-/// 1. leave out examples of the teacher's own unit ([`same_unit`]);
+/// 1. leave out examples of the teacher's own unit ([`is_own_unit`]);
 /// 2. if `unit_type` is given and some remaining example has that type, keep only that type;
 /// 3. group the remaining examples by example unit — key `(source_unit, textbook)` — sorted;
 /// 4. start at group `seed.rem_euclid(n)` (n = number of groups) and walk the groups in order,
@@ -338,7 +392,7 @@ pub fn pick<'a>(
 ) -> Option<&'a CoreExample> {
     let kept: Vec<&CoreExample> = examples
         .iter()
-        .filter(|example| !same_unit(teacher_unit_title, &example.source_unit))
+        .filter(|example| !is_own_unit(teacher_unit_title, example))
         .collect();
     let of_type: Vec<&CoreExample> = match unit_type {
         Some(wanted) => kept
@@ -497,7 +551,7 @@ D-Q4,Malala,Longman 3 L1,文本讀寫,遷移,Q4,這個重點可能哪裡難教�
             "第 3 列：單元類型「詩歌」不是語言形式、文本讀寫或口語表達。\n\
 第 4 列：題號必須是 Q1 到 Q8。\n\
 第 5 列：範例編號 A-Q1 重複了。\n\
-第 6 列：修改日期要寫成 2026-12-06 這樣的格式。"
+第 6 列：修改日期要寫成 2026-12-06 或 2026/12/6 這樣的格式。"
         );
     }
 
@@ -505,12 +559,30 @@ D-Q4,Malala,Longman 3 L1,文本讀寫,遷移,Q4,這個重點可能哪裡難教�
     fn csv_skips_blank_rows() {
         let text = "範例編號,出處單元,教材,單元類型,可以遷移到新情境的重要概念,題號,題目,範例文字,版本,修改日期\n\
 A-Q1,Battling Fake News,New Headway 5 L2,口語表達,澄清立場,Q1,你希望學生學會什麼？,範例文字一,研究版,\n\
+,,,,,,,,,\n\
 \n\
 B-Q2,Malala,Longman 3 L1,語言形式,遷移,Q2,為什麼要學這個重點？,範例文字二,版本二,\n";
-        let rows = parse_csv(&csv_bytes(text)).expect("the blank row is skipped");
+        let rows = parse_csv(&csv_bytes(text)).expect("the blank rows are skipped");
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].code, "A-Q1");
         assert_eq!(rows[1].code, "B-Q2");
+
+        // A bad row after a truly empty line is named by its real line (the header is line 1).
+        let text = "範例編號,出處單元,教材,單元類型,可以遷移到新情境的重要概念,題號,題目,範例文字,版本,修改日期\n\
+A-Q1,Battling Fake News,New Headway 5 L2,口語表達,澄清立場,Q1,你希望學生學會什麼？,範例文字一,研究版,\n\
+\n\
+C-Q3,Malala,Longman 3 L1,語言形式,遷移,Q9,還有哪些相關內容這次先不教？,範例文字三,版本三,\n";
+        let error = parse_csv(&csv_bytes(text)).expect_err("Q9 is not a question id");
+        assert_eq!(error, "第 4 列：題號必須是 Q1 到 Q8。");
+
+        // Two empty lines in a row are skipped the same way.
+        let text = "範例編號,出處單元,教材,單元類型,可以遷移到新情境的重要概念,題號,題目,範例文字,版本,修改日期\n\
+A-Q1,Battling Fake News,New Headway 5 L2,口語表達,澄清立場,Q1,你希望學生學會什麼？,範例文字一,研究版,\n\
+\n\
+\n\
+C-Q3,Malala,Longman 3 L1,語言形式,遷移,Q9,還有哪些相關內容這次先不教？,範例文字三,版本三,\n";
+        let error = parse_csv(&csv_bytes(text)).expect_err("Q9 is not a question id");
+        assert_eq!(error, "第 5 列：題號必須是 Q1 到 Q8。");
     }
 
     #[test]
@@ -581,5 +653,84 @@ A-Q1,Battling Fake News,New Headway 5 L2,口語表達,澄清立場,Q1,你希望�
         );
         // No unit type: every group is a candidate.
         assert_eq!(pick(&examples, "Q1", "", None, 0).map(|e| e.id), Some(5));
+    }
+
+    #[test]
+    fn normalize_upper_cases_the_question_id_and_refuses_import() {
+        let mut input = ExampleInput {
+            code: " A-Q1 ".to_string(),
+            source_unit: "Battling Fake News".to_string(),
+            textbook: String::new(),
+            unit_type: "oral".to_string(),
+            big_idea: String::new(),
+            question_id: " q3 ".to_string(),
+            question_prompt: String::new(),
+            body: "範例文字".to_string(),
+            version_label: String::new(),
+            revised_on: None,
+        };
+        input.normalize().expect("q3 is Q3");
+        assert_eq!(input.code, "A-Q1");
+        assert_eq!(input.question_id, "Q3");
+        for code in ["Import", "IMPORT", "import"] {
+            input.code = code.to_string();
+            assert_eq!(
+                input.normalize().expect_err("import is refused"),
+                "範例編號不能是 import。"
+            );
+        }
+    }
+
+    #[test]
+    fn csv_reads_the_dates_excel_writes() {
+        let text = "範例編號,出處單元,教材,單元類型,可以遷移到新情境的重要概念,題號,題目,範例文字,版本,修改日期\n\
+A-Q1,Battling Fake News,New Headway 5 L2,口語表達,澄清立場,Q1,你希望學生學會什麼？,範例文字一,研究版,2026/12/6\n\
+B-Q2,Malala,Longman 3 L1,語言形式,遷移,Q2,為什麼要學這個重點？,範例文字二,版本二,2026/12/06\n\
+C-Q3,Malala,Longman 3 L1,文本讀寫,遷移,Q3,這個重點可能哪裡難教？,範例文字三,版本三,2026-1-5\n";
+        let rows = parse_csv(&csv_bytes(text)).expect("three rows");
+        let december = NaiveDate::from_ymd_opt(2026, 12, 6).expect("date");
+        assert_eq!(rows[0].revised_on, Some(december));
+        assert_eq!(rows[1].revised_on, Some(december));
+        assert_eq!(
+            rows[2].revised_on,
+            Some(NaiveDate::from_ymd_opt(2026, 1, 5).expect("date"))
+        );
+    }
+
+    #[test]
+    fn csv_refuses_a_date_it_cannot_read() {
+        let text = "範例編號,出處單元,教材,單元類型,可以遷移到新情境的重要概念,題號,題目,範例文字,版本,修改日期\n\
+A-Q1,Battling Fake News,New Headway 5 L2,口語表達,澄清立場,Q1,你希望學生學會什麼？,範例文字一,研究版,12/6/2026\n";
+        let error = parse_csv(&csv_bytes(text)).expect_err("12/6/2026 is not a date");
+        assert_eq!(
+            error,
+            "第 2 列：修改日期要寫成 2026-12-06 或 2026/12/6 這樣的格式。"
+        );
+    }
+
+    #[test]
+    fn same_unit_matches_a_short_chinese_title() {
+        assert!(same_unit("假新聞", "對抗假新聞"));
+        assert!(!same_unit("英文", "英文寫作"));
+    }
+
+    #[test]
+    fn own_unit_is_the_source_unit_or_its_textbook() {
+        let example = ex(1, "A-Q1", "Battling Fake News", "New Headway 5 L2", "oral", "Q1");
+        assert!(is_own_unit("New Headway 5 L2", &example));
+        assert!(is_own_unit("Battling Fake News", &example));
+        assert!(!is_own_unit("Malala Unit", &example));
+        // An empty textbook is never matched.
+        let no_textbook = ex(2, "B-Q2", "Malala", "", "oral", "Q2");
+        assert!(!is_own_unit("Longman 3 L1", &no_textbook));
+        // `pick` never shows the teacher's own unit, not even through its textbook.
+        let examples = [
+            example.clone(),
+            ex(2, "C-Q1", "Charlie Unit", "T1", "oral", "Q1"),
+        ];
+        assert_eq!(
+            pick(&examples, "Q1", "New Headway 5 L2", None, 0).map(|e| e.id),
+            Some(2)
+        );
     }
 }

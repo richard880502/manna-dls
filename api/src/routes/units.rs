@@ -228,7 +228,9 @@ pub struct UpdateUnit {
 
 /// Updates the given fields. A prep-route change is logged to `usage_logs`
 /// (`prep_route_changed`, `{unit_id, from, to}`) and refused with 409 while route choice is
-/// disabled; re-sending the current route is not a change.
+/// disabled; re-sending the current route is not a change. A unit-type change is logged the same
+/// way (`unit_type_changed`, `{unit_id, from, to}`, `from` may be null); re-sending the current
+/// type is not a change.
 pub async fn update(
     State(state): State<AppState>,
     teacher: AuthTeacher,
@@ -263,10 +265,21 @@ pub async fn update(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| AppError::not_found("找不到這個單元。"))?;
+    // Read inside the transaction, like the prep route, so the comparison sees the locked row.
+    // The row is known to exist (the query above locked it), so fetch_one; the explicit
+    // Option turbofish keeps a NULL unit_type decodable.
+    let current_unit_type: Option<String> = sqlx::query_scalar::<_, Option<String>>(
+        "SELECT unit_type FROM units WHERE id = $1 AND teacher_id = $2 AND deleted_at IS NULL",
+    )
+    .bind(id)
+    .bind(teacher.id())
+    .fetch_one(&mut *tx)
+    .await?;
     let new_route = req
         .prep_route
         .map(PrepRoute::as_str)
         .filter(|r| *r != current);
+    let new_unit_type = unit_type.filter(|t| Some(*t) != current_unit_type.as_deref());
     if new_route.is_some() && !route_enabled {
         return Err(AppError::Conflict(MSG_ROUTE_LOCKED.into()));
     }
@@ -289,6 +302,15 @@ pub async fn update(
             teacher.id(),
             "prep_route_changed",
             json!({ "unit_id": id, "from": current, "to": to }),
+        )
+        .await?;
+    }
+    if let Some(to) = new_unit_type {
+        log_usage(
+            &mut *tx,
+            teacher.id(),
+            "unit_type_changed",
+            json!({ "unit_id": id, "from": current_unit_type, "to": to }),
         )
         .await?;
     }

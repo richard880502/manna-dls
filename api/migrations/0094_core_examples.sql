@@ -40,6 +40,7 @@ CREATE TABLE core_example_views (
     unit_id         BIGINT NOT NULL REFERENCES units(id),
     core_focus_id   BIGINT REFERENCES core_focuses(id),
     question_id     TEXT NOT NULL,
+    unit_type       TEXT, -- the teacher's unit type when the example was shown (NULL: not picked yet)
     core_example_id BIGINT NOT NULL REFERENCES core_examples(id),
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );

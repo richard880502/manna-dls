@@ -47,6 +47,16 @@ async fn insert_version(
     Ok(example)
 }
 
+/// Serializes every back-office write to the example library: the advisory lock the import already
+/// uses, so a create, edit, retire or import never interleaves with another one.
+async fn lock_examples(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> AppResult<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+        .bind("import:core_examples")
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 /// `GET /api/admin/core-examples`: the active examples.
 pub async fn list_examples(
     State(state): State<AppState>,
@@ -71,10 +81,12 @@ pub async fn create_example(
     teacher.require(Capability::Administer)?;
     let mut input = input;
     input.normalize().map_err(AppError::bad_request)?;
+    let mut tx = state.db.begin().await?;
+    lock_examples(&mut tx).await?;
     let taken: Option<i64> =
         sqlx::query_scalar("SELECT id FROM core_examples WHERE code = $1 AND retired_at IS NULL")
             .bind(&input.code)
-            .fetch_optional(&state.db)
+            .fetch_optional(&mut *tx)
             .await?;
     if taken.is_some() {
         return Err(AppError::Conflict(format!(
@@ -82,7 +94,6 @@ pub async fn create_example(
             input.code
         )));
     }
-    let mut tx = state.db.begin().await?;
     let example = insert_version(&mut tx, &input, teacher.id()).await?;
     log_usage(
         &mut *tx,
@@ -110,9 +121,10 @@ pub async fn update_example(
         return Err(AppError::bad_request("範例編號不能修改。"));
     }
     let mut tx = state.db.begin().await?;
+    lock_examples(&mut tx).await?;
     let current = sqlx::query_as::<_, CoreExample>(&format!(
         "SELECT {EXAMPLE_COLUMNS} FROM core_examples \
-         WHERE code = $1 AND retired_at IS NULL"
+         WHERE code = $1 AND retired_at IS NULL FOR UPDATE"
     ))
     .bind(&code)
     .fetch_optional(&mut *tx)
@@ -123,10 +135,18 @@ pub async fn update_example(
     if input.same_as(&current) {
         return Ok(Json(current));
     }
-    sqlx::query("UPDATE core_examples SET retired_at = now() WHERE id = $1")
-        .bind(current.id)
-        .execute(&mut *tx)
-        .await?;
+    let retired = sqlx::query(
+        "UPDATE core_examples SET retired_at = now() WHERE id = $1 AND retired_at IS NULL",
+    )
+    .bind(current.id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if retired == 0 {
+        return Err(AppError::Conflict(
+            "這則範例剛被別人改過或停用了，請重新整理再試。".to_string(),
+        ));
+    }
     let example = insert_version(&mut tx, &input, teacher.id()).await?;
     log_usage(
         &mut *tx,
@@ -147,6 +167,7 @@ pub async fn retire_example(
 ) -> AppResult<Json<Value>> {
     teacher.require(Capability::Administer)?;
     let mut tx = state.db.begin().await?;
+    lock_examples(&mut tx).await?;
     let retired = sqlx::query(
         "UPDATE core_examples SET retired_at = now() WHERE code = $1 AND retired_at IS NULL",
     )
@@ -182,10 +203,7 @@ pub async fn import_examples(
     let sha = auth::sha256_hex(&body);
     let rows = parse_csv(&body).map_err(AppError::bad_request)?;
     let mut tx = state.db.begin().await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
-        .bind("import:core_examples")
-        .execute(&mut *tx)
-        .await?;
+    lock_examples(&mut tx).await?;
     let codes: Vec<&str> = rows.iter().map(|row| row.code.as_str()).collect();
     let existing: HashMap<String, CoreExample> = sqlx::query_as::<_, CoreExample>(&format!(
         "SELECT {EXAMPLE_COLUMNS} FROM core_examples \
@@ -211,10 +229,19 @@ pub async fn import_examples(
             Some(current) if !row.same_as(current) => {
                 updated += 1;
                 if !query.dry_run {
-                    sqlx::query("UPDATE core_examples SET retired_at = now() WHERE id = $1")
-                        .bind(current.id)
-                        .execute(&mut *tx)
-                        .await?;
+                    let retired = sqlx::query(
+                        "UPDATE core_examples SET retired_at = now() \
+                         WHERE id = $1 AND retired_at IS NULL",
+                    )
+                    .bind(current.id)
+                    .execute(&mut *tx)
+                    .await?
+                    .rows_affected();
+                    if retired == 0 {
+                        return Err(AppError::Conflict(
+                            "這則範例剛被別人改過或停用了，請重新整理再試。".to_string(),
+                        ));
+                    }
                     insert_version(&mut tx, row, teacher.id()).await?;
                 }
             }

@@ -45,11 +45,79 @@ async fn views_of(db: &sqlx::PgPool, teacher_id: i64, unit_id: i64, example_id: 
     .expect("count the recorded views")
 }
 
+/// The `core_example_views` rows of `unit_id`: focus, question, unit type and version shown.
+async fn view_rows(
+    db: &sqlx::PgPool,
+    unit_id: i64,
+) -> Vec<(Option<i64>, String, Option<String>, i64)> {
+    sqlx::query_as(
+        "SELECT core_focus_id, question_id, unit_type, core_example_id
+           FROM core_example_views WHERE unit_id = $1",
+    )
+    .bind(unit_id)
+    .fetch_all(db)
+    .await
+    .expect("the recorded views")
+}
+
+/// The `unit_type_changed` payloads logged for `unit_id`.
+async fn unit_type_events(db: &sqlx::PgPool, unit_id: i64) -> Vec<Value> {
+    let payloads: Vec<String> = sqlx::query_scalar(
+        "SELECT payload::text FROM usage_logs
+          WHERE event = 'unit_type_changed' AND payload->>'unit_id' = $1",
+    )
+    .bind(unit_id.to_string())
+    .fetch_all(db)
+    .await
+    .expect("the unit type events");
+    payloads
+        .iter()
+        .map(|payload| serde_json::from_str(payload).expect("the payload is JSON"))
+        .collect()
+}
+
 #[tokio::test]
 async fn admin_examples_need_the_pi() {
     let app = test_app!();
     let teacher = app.teacher("T-EX-001", "general").await;
     let (s, v) = app.get("/api/admin/core-examples", Some(&teacher)).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+
+    // Every way into the back office is closed to a teacher, whatever the body.
+    // The body is parsed before the role check, so it has to be a complete example.
+    let body = json!({
+        "code": "A-Q1",
+        "source_unit": "Unit Alpha Speaking",
+        "textbook": "New Headway 5 L2",
+        "unit_type": "oral",
+        "big_idea": "澄清立場",
+        "question_id": "Q1",
+        "question_prompt": "你希望學生學會什麼？",
+        "body": "範例文字",
+        "version_label": "研究版",
+        "revised_on": null,
+    });
+    let (s, v) = app
+        .post("/api/admin/core-examples", Some(&teacher), body.clone())
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+    let (s, v) = app
+        .put("/api/admin/core-examples/A-Q1", Some(&teacher), body)
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+    let (s, v) = app
+        .delete("/api/admin/core-examples/A-Q1", Some(&teacher))
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+    let (s, v) = app
+        .post_csv(
+            "/api/admin/core-examples/import",
+            Some(&teacher),
+            &csv_text(&[
+                "A-Q1,Unit Alpha Speaking,New Headway 5 L2,口語表達,澄清立場,Q1,你希望學生學會什麼？,範例文字,研究版,",
+            ]),
+        )
+        .await;
     assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
 
     let pi = app.pi_token().await;
@@ -307,6 +375,7 @@ async fn a_teacher_sees_another_units_example_of_the_same_type() {
     assert!(v["unit_type"].is_null(), "{v}");
     assert!(v["example"].is_object(), "{v}");
     assert_ne!(v["example"]["source_unit"], "Unit Gamma Reading", "{v}");
+    let shown_first = v["example"]["id"].as_i64().unwrap();
 
     let (s, v) = app
         .put(
@@ -336,8 +405,11 @@ async fn a_teacher_sees_another_units_example_of_the_same_type() {
     assert_eq!(v["example"]["unit_type"], "text_literacy");
     assert_eq!(v["example"]["question_id"], "Q1");
     let shown = v["example"]["id"].as_i64().unwrap();
-    assert!(
-        views_of(&app.db, teacher_id, unit_id, shown).await >= 1,
+    // The first GET recorded a view of this version too, when it showed the same one.
+    let seen_before = i64::from(shown == shown_first);
+    assert_eq!(
+        views_of(&app.db, teacher_id, unit_id, shown).await,
+        seen_before + 1,
         "the version shown is recorded"
     );
 
@@ -352,8 +424,9 @@ async fn a_teacher_sees_another_units_example_of_the_same_type() {
     assert_eq!(v["example"]["source_unit"], "Unit Delta Reading");
     assert_eq!(v["example"]["question_id"], "Q2");
     let shown = v["example"]["id"].as_i64().unwrap();
-    assert!(
-        views_of(&app.db, teacher_id, unit_id, shown).await >= 1,
+    assert_eq!(
+        views_of(&app.db, teacher_id, unit_id, shown).await,
+        1,
         "the version shown is recorded"
     );
 
@@ -397,4 +470,205 @@ async fn a_teacher_sees_another_units_example_of_the_same_type() {
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert!(v["example"].is_null(), "{v}");
+}
+
+#[tokio::test]
+async fn views_record_the_version_focus_and_unit_type() {
+    let app = test_app!();
+    let pi = app.pi_token().await;
+    let teacher = app.teacher("T-EX-007", "general").await;
+    let other = app.teacher("T-EX-008", "general").await;
+
+    let csv = csv_text(&[
+        "H-Q1,Unit Omega Speaking,New Headway 5 L2,口語表達,澄清立場,Q1,你希望學生學會什麼？,Omega Q1,研究版,",
+        "H-Q2,Unit Omega Speaking,New Headway 5 L2,口語表達,澄清立場,Q2,為什麼要學這個重點？,Omega Q2,研究版,",
+    ]);
+    let (s, v) = app
+        .post_csv("/api/admin/core-examples/import", Some(&pi), &csv)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["inserted"], 2);
+
+    let unit = app.create_unit(&teacher, "Unit Zeta Writing").await;
+
+    // A draft with one focus, saved the way the AI call log tests save one.
+    let (s, draft) = app
+        .put(
+            &format!("/api/units/{unit}/core/draft"),
+            Some(&teacher),
+            json!({ "focuses": [{ "position": 1, "big_idea": "倒裝句", "responses": {
+                "Q1": { "answer": "學生能用倒裝句描述兩個優點",
+                        "status": "filled", "content_source": "self" } } }] }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{draft}");
+    let focus = draft["focuses"][0]["id"].as_i64().unwrap();
+
+    // The one view row records the version shown, the question and the focus.
+    let (s, v) = app
+        .get(
+            &format!("/api/units/{unit}/core/example?question_id=Q1&focus_id={focus}"),
+            Some(&teacher),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let shown = v["example"]["id"].as_i64().unwrap();
+    let rows = view_rows(&app.db, unit).await;
+    assert_eq!(rows.len(), 1, "one view row per GET");
+    assert_eq!(rows[0], (Some(focus), "Q1".to_string(), None, shown));
+
+    // A focus of another teacher is not recorded.
+    let other_unit = app.create_unit(&other, "Unit Zeta Writing").await;
+    let (s, draft) = app
+        .put(
+            &format!("/api/units/{other_unit}/core/draft"),
+            Some(&other),
+            json!({ "focuses": [{ "position": 1, "big_idea": "倒裝句", "responses": {
+                "Q1": { "answer": "學生能用倒裝句描述兩個優點",
+                        "status": "filled", "content_source": "self" } } }] }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{draft}");
+    let other_focus = draft["focuses"][0]["id"].as_i64().unwrap();
+    let (s, v) = app
+        .get(
+            &format!("/api/units/{unit}/core/example?question_id=Q1&focus_id={other_focus}"),
+            Some(&teacher),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let rows = view_rows(&app.db, unit).await;
+    assert_eq!(rows.len(), 2);
+    assert!(
+        rows.iter()
+            .any(|row| row.0.is_none() && row.3 == shown),
+        "another teacher's focus is not recorded: {rows:?}"
+    );
+
+    // Picking the unit type logs one event, and the same type again logs nothing.
+    let (s, v) = app
+        .put(
+            &format!("/api/units/{unit}"),
+            Some(&teacher),
+            json!({ "unit_type": "oral" }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(
+        unit_type_events(&app.db, unit).await,
+        vec![json!({ "unit_id": unit, "from": null, "to": "oral" })]
+    );
+    let (s, v) = app
+        .put(
+            &format!("/api/units/{unit}"),
+            Some(&teacher),
+            json!({ "unit_type": "oral" }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(unit_type_events(&app.db, unit).await.len(), 1);
+
+    // The next view records the unit type.
+    let (s, v) = app
+        .get(
+            &format!("/api/units/{unit}/core/example?question_id=Q1"),
+            Some(&teacher),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let rows = view_rows(&app.db, unit).await;
+    assert_eq!(rows.len(), 3);
+    assert!(
+        rows.iter().any(|row| row.2.as_deref() == Some("oral")),
+        "the view records the unit type: {rows:?}"
+    );
+
+    // An edit by the PI is a new version, and the next view records that version.
+    let (s, v) = app
+        .put(
+            "/api/admin/core-examples/H-Q1",
+            Some(&pi),
+            json!({
+                "code": "H-Q1",
+                "source_unit": "Unit Omega Speaking",
+                "textbook": "New Headway 5 L2",
+                "unit_type": "oral",
+                "big_idea": "澄清立場",
+                "question_id": "Q1",
+                "question_prompt": "你希望學生學會什麼？",
+                "body": "Omega Q1 改過",
+                "version_label": "研究版",
+                "revised_on": null,
+            }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["version"], 2);
+    let version_two = v["id"].as_i64().unwrap();
+    assert_ne!(version_two, shown, "an edit is a new row");
+
+    let (s, v) = app
+        .get(
+            &format!("/api/units/{unit}/core/example?question_id=Q1"),
+            Some(&teacher),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["example"]["id"], version_two);
+    let rows = view_rows(&app.db, unit).await;
+    assert_eq!(rows.len(), 4);
+    assert!(
+        rows.iter().any(|row| row.3 == version_two),
+        "the view records the new version: {rows:?}"
+    );
+}
+
+#[tokio::test]
+async fn import_reads_excel_dates_and_lowercase_question_ids() {
+    let app = test_app!();
+    let pi = app.pi_token().await;
+    let csv = csv_text(&[
+        "D-Q1,Unit Delta Speaking,New Headway 5 L2,口語表達,澄清立場,q1,你希望學生學會什麼？,範例文字,研究版,2026/12/6",
+    ]);
+
+    let (s, v) = app
+        .post_csv(
+            "/api/admin/core-examples/import?dry_run=true",
+            Some(&pi),
+            &csv,
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["rows"], 1);
+
+    let (s, v) = app
+        .post_csv("/api/admin/core-examples/import", Some(&pi), &csv)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, v) = app.get("/api/admin/core-examples", Some(&pi)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let example = listed(&v, "D-Q1").unwrap_or_else(|| panic!("D-Q1 is not listed"));
+    assert_eq!(example["question_id"], "Q1");
+    assert_eq!(example["revised_on"], "2026-12-06");
+}
+
+#[tokio::test]
+async fn the_code_import_is_refused() {
+    let app = test_app!();
+    let pi = app.pi_token().await;
+    let csv = csv_text(&[
+        "import,Unit Alpha Speaking,New Headway 5 L2,口語表達,澄清立場,Q1,你希望學生學會什麼？,範例文字,研究版,",
+    ]);
+    let (s, v) = app
+        .post_csv("/api/admin/core-examples/import", Some(&pi), &csv)
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+    assert!(err_message(&v).contains("範例編號不能是 import。"));
+
+    let written: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM core_examples WHERE code = 'import'")
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    assert_eq!(written, 0, "a refused file writes nothing");
 }

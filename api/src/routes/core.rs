@@ -721,13 +721,14 @@ pub async fn example(
         };
         sqlx::query(
             "INSERT INTO core_example_views
-                   (teacher_id, unit_id, core_focus_id, question_id, core_example_id)
-             VALUES ($1, $2, $3, $4, $5)",
+                   (teacher_id, unit_id, core_focus_id, question_id, unit_type, core_example_id)
+             VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind(teacher.id())
         .bind(unit_id)
         .bind(focus_id)
         .bind(question.id)
+        .bind(unit_type.as_deref())
         .bind(picked.id)
         .execute(&state.db)
         .await?;
