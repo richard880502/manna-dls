@@ -18,43 +18,69 @@ export const REPORT_REASON_LABEL: Record<CommunityReportReason, string> = {
 export const MAX_REPORT_NOTE = 300;
 
 /**
- * 「回報」 on a post of someone else: a text button that opens the form right below it. The form
- * is not a dialog of its own because the button sits inside the detail dialog or the preview, and
- * a dialog does not nest (a press in the second counts as outside the first and closes it).
+ * What can be reported. A 學習單 or 資源 is a number and has the three fixed reasons; a 名片 is an
+ * opaque key and its only reportable part is the personal info, so it has no reasons at all.
+ */
+export type ReportTarget =
+  | { kind: "worksheet" | "resource"; id: number }
+  | { kind: "teacher"; id: string };
+
+/**
+ * 「回報」 on a post of someone else, or on a card: a text button that opens the form right below it.
+ * The form is not a dialog of its own because the button sits inside the detail dialog or the preview,
+ * and a dialog does not nest (a press in the second counts as outside the first and closes it).
  * Nothing is hidden by a report; the PI looks at it, and the form says who reads it.
  */
-export function ReportButton({ kind, id }: { kind: "worksheet" | "resource"; id: number }) {
+export function ReportButton(target: ReportTarget) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button type="button" className="text-link is-plain" aria-expanded={open} onClick={() => setOpen(!open)}>
         回報
       </button>
-      {open && <ReportForm kind={kind} id={id} onDone={() => setOpen(false)} />}
+      {open && <ReportForm target={target} onDone={() => setOpen(false)} />}
     </>
   );
 }
 
-function ReportForm({ kind, id, onDone }: { kind: "worksheet" | "resource"; id: number; onDone: () => void }) {
+function ReportForm({ target, onDone }: { target: ReportTarget; onDone: () => void }) {
   const noteId = useId();
   const [reason, setReason] = useState<CommunityReportReason | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useDialogGuard({ busy, dirty: !sent && (reason !== null || note.trim() !== "") });
+  const isCard = target.kind === "teacher";
+  // A card report has no reason to pick, so only the note counts as "dirty" there.
+  const dirty = !sent && (isCard ? note.trim() !== "" : reason !== null || note.trim() !== "");
+  useDialogGuard({ busy, dirty });
 
   async function submit() {
+    const text = note.trim();
+    if (isCard) {
+      const key = target.id;
+      await send(() => api.community.reportTeacher(key, text ? { note: text } : {}));
+      return;
+    }
     if (reason === null) {
       setError("請先選一個原因。");
       return;
     }
+    const id = target.id;
+    const body = { reason, ...(text ? { note: text } : {}) };
+    await send(() =>
+      target.kind === "worksheet"
+        ? api.community.reportWorksheet(id, body)
+        : api.community.reportResource(id, body),
+    );
+  }
+
+  /** The busy flag and the error text live here so a post report and a card report behave the same. */
+  async function send(call: () => Promise<unknown>) {
     setBusy(true);
     setError(null);
     try {
-      const body = { reason, ...(note.trim() ? { note: note.trim() } : {}) };
-      if (kind === "worksheet") await api.community.reportWorksheet(id, body);
-      else await api.community.reportResource(id, body);
+      await call();
       setSent(true);
     } catch (err) {
       setError(errorMessage(err));
@@ -63,9 +89,11 @@ function ReportForm({ kind, id, onDone }: { kind: "worksheet" | "resource"; id: 
     }
   }
 
+  const label = isCard ? "回報這張名片" : "回報這則分享";
+
   if (sent) {
     return (
-      <section className="com-report" aria-label="回報這則分享">
+      <section className="com-report" aria-label={label}>
         <p role="status">已經送給主持人，謝謝你。主持人會看過再決定怎麼處理。</p>
         <button type="button" className="text-link is-plain" onClick={onDone}>
           收起
@@ -74,23 +102,25 @@ function ReportForm({ kind, id, onDone }: { kind: "worksheet" | "resource"; id: 
     );
   }
   return (
-    <section className="com-report" aria-label="回報這則分享">
-      <h3>這則分享有什麼問題？</h3>
-      <fieldset className="com-share-field">
-        <legend>原因</legend>
-        {REPORT_REASONS.map((r) => (
-          <label key={r.value} className="check-row">
-            <input type="radio" name="report-reason" checked={reason === r.value} onChange={() => setReason(r.value)} />
-            <span>
-              {r.label}
-              <span className="field-hint">（{r.hint}）</span>
-            </span>
-          </label>
-        ))}
-      </fieldset>
+    <section className="com-report" aria-label={label}>
+      <h3>{isCard ? "這張名片的介紹有什麼問題？" : "這則分享有什麼問題？"}</h3>
+      {!isCard && (
+        <fieldset className="com-share-field">
+          <legend>原因</legend>
+          {REPORT_REASONS.map((r) => (
+            <label key={r.value} className="check-row">
+              <input type="radio" name="report-reason" checked={reason === r.value} onChange={() => setReason(r.value)} />
+              <span>
+                {r.label}
+                <span className="field-hint">（{r.hint}）</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
       <div>
         <label className="field-label" htmlFor={noteId}>
-          補充說明（可以不填）
+          {isCard ? "哪裡不適合？（可以不填）" : "補充說明（可以不填）"}
         </label>
         <textarea
           id={noteId}
@@ -104,7 +134,9 @@ function ReportForm({ kind, id, onDone }: { kind: "worksheet" | "resource"; id: 
         </p>
       </div>
       <p className="com-privacy">
-        作者不會知道是誰回報的，其他老師也看不到；主持人（研究團隊）看得到你的代號和補充說明。回報不會自動下架，由主持人決定。
+        {isCard
+          ? "名片主人不會知道是誰回報的，其他老師也看不到；主持人（研究團隊）看得到你的代號和補充說明。回報不會自動隱藏，由主持人決定。"
+          : "作者不會知道是誰回報的，其他老師也看不到；主持人（研究團隊）看得到你的代號和補充說明。回報不會自動下架，由主持人決定。"}
       </p>
       <ErrorText message={error} />
       <div className="button-row">
