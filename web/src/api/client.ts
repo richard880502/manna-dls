@@ -574,8 +574,11 @@ export const api = {
     get<CoreChanges>(`/units/${unitId}/core/changes`, from ? { from } : undefined),
   coreAssist: (body: CoreAssistRequest) => post<AiResult<CoreAssistOutput>>("/core/assist", body),
   /** 「需要協助」第 2 層：同一種單元類型、其他單元的 CoRe 範例（#286）。 */
-  coreExample: (unitId: number, questionId: QuestionId, focusId: number) =>
-    get<CoreExampleForUnit>(`/units/${unitId}/core/example`, { question_id: questionId, focus_id: focusId }),
+  coreExample: (unitId: number, questionId: QuestionId, focusId?: number) =>
+    get<CoreExampleForUnit>(`/units/${unitId}/core/example`, {
+      question_id: questionId,
+      ...(focusId === undefined ? {} : { focus_id: focusId }),
+    }),
   listLessons: (unitId: number) => get<Lesson[]>(`/units/${unitId}/lessons`),
   createLesson: (unitId: number, body: CreateLessonRequest) =>
     post<Lesson>(`/units/${unitId}/lessons`, body),

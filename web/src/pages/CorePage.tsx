@@ -20,6 +20,7 @@ import { CoreChanges } from "../components/core/CoreChanges";
 import { CoreRevision } from "../components/core/CoreRevision";
 import { RevisionEntry } from "../components/core/RevisionEntry";
 import { HelpPanel, type HelpState } from "../components/core/HelpPanel";
+import { UnitTypePicker } from "../components/core/UnitTypePicker";
 import { useApp } from "../context/AppContext";
 import { useActiveClass } from "../lib/classes";
 import {
@@ -185,6 +186,23 @@ function CoreEditor({ unitId }: { unitId: number }) {
     setHelp(next);
   }, []);
 
+  // The layer-2 example comes from the server (never AI) and needs no saved focus id, so it is
+  // fetched on its own; a cell that already has one is left alone.
+  async function loadExample(focusKey: string, q: QuestionId) {
+    const key = cellKey(focusKey, q);
+    const current = helpRef.current[key];
+    if (current?.example || current?.exampleLoading) return;
+    setHelpFor(key, (h) => ({ ...h, exampleLoading: true, exampleError: null }));
+    const focusId = focusesRef.current.find((f) => f.key === focusKey)?.id;
+    try {
+      const example = await api.coreExample(unitId, q, focusId);
+      setHelpFor(key, (h) => ({ ...h, exampleLoading: false, example }));
+      if (example.example) logScaffold("SC-CORE-HELP", "show", { trigger: `${q}-EX` });
+    } catch (err) {
+      setHelpFor(key, (h) => ({ ...h, exampleLoading: false, exampleError: errorMessage(err) }));
+    }
+  }
+
   async function requestLevel(focusKey: string, q: QuestionId, level: AssistLevel) {
     const key = cellKey(focusKey, q);
     setHelpFor(key, (h) => ({ ...h, loading: true, error: null }));
@@ -243,6 +261,8 @@ function CoreEditor({ unitId }: { unitId: number }) {
     } else if (level > 1) {
       logScaffold("SC-CORE-HELP", "expand", { trigger: `${activeHelp.q}-L${level}` });
     }
+    // Layer 2 always asks for the example too; loadExample skips a cell that already has one.
+    if (level === 2) void loadExample(activeHelp.focusKey, activeHelp.q);
     void requestLevel(activeHelp.focusKey, activeHelp.q, level);
   }
 
@@ -364,6 +384,16 @@ function CoreEditor({ unitId }: { unitId: number }) {
           {meta.completed_at ? `已在 ${dateTime(meta.completed_at)} 標為寫好。` : ""}
         </p>
       </div>
+
+      {unit && (
+        <UnitTypePicker
+          value={unit.unit_type ?? null}
+          onChange={async (type) => {
+            const updated = await api.updateUnit(unitId, { unit_type: type });
+            setUnit(updated);
+          }}
+        />
+      )}
 
       {meta.completed_at && meta.phase === "pre" && <RevisionEntry unitId={unitId} />}
 
@@ -504,6 +534,7 @@ function CoreEditor({ unitId }: { unitId: number }) {
           onDecision={onHelpDecision}
           onThumbs={onHelpThumbs}
           onClose={() => setActiveHelp(null)}
+          onShowExample={() => activeHelp && void loadExample(activeHelp.focusKey, activeHelp.q)}
         />
       </div>
     </section>

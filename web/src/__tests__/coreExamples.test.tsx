@@ -1,0 +1,307 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import type { CoreAssistRequest, CoreExample, UnitType } from "../api/types";
+import {
+  baseRoutes,
+  coreVersion,
+  focus,
+  mockApi,
+  piTeacher,
+  renderApp,
+  respond,
+  signIn,
+  unit,
+  type MockCall,
+} from "../test/mockApi";
+
+const CORE = "/api/units/1/core";
+const EXAMPLE = "/api/units/1/core/example";
+const ASSIST = "/api/core/assist";
+const IMPORT = "/api/admin/core-examples/import";
+
+/** 「需要協助」的 AI 提示：第 1、2 層都回同一個 AiResult 形狀。 */
+function assist(call: MockCall) {
+  const req = call.body as CoreAssistRequest;
+  return {
+    interaction_id: 100 + req.level,
+    status: "shown",
+    message: null,
+    output: { level: req.level, text: `AI 提示第${req.level}層：想想學生的真實溝通情境` },
+    sources: [],
+  };
+}
+
+function coreRoutes(extra: Record<string, unknown> = {}, cfg = {}) {
+  const version = coreVersion([focus(11, 1, "倒裝句的語意功能")]);
+  return {
+    ...baseRoutes(cfg),
+    [`GET ${CORE}`]: version,
+    "PUT /api/units/1": (call: MockCall) => ({ ...unit, ...(call.body as object) }),
+    ...extra,
+  };
+}
+
+async function cell(name: RegExp) {
+  return within(await screen.findByRole("group", { name }));
+}
+
+/** 打開「需要協助」，按「繼續：提供思考面向」走到第 2 層，回傳範例區。 */
+async function layer2(user: ReturnType<typeof userEvent.setup>) {
+  const q2 = await cell(/為什麼要學這個/);
+  await user.click(q2.getByRole("button", { name: "需要協助" }));
+  const panel = await screen.findByRole("complementary", { name: "需要協助" });
+  await within(panel).findByText("AI 提示第1層：想想學生的真實溝通情境");
+  const steps = await screen.findByRole("group", { name: "協助層級" });
+  await user.click(await within(steps).findByRole("button", { name: "繼續：提供思考面向" }));
+  return screen.findByRole("region", { name: "其他單元的例子" });
+}
+
+function example(id: number, code: string, extra: Partial<CoreExample> = {}): CoreExample {
+  return {
+    id,
+    code,
+    version: 1,
+    source_unit: "Battling Fake News",
+    textbook: "龍騰英文 5",
+    unit_type: "text_literacy",
+    big_idea: "讀寫任務可以帶著學生查證來源",
+    question_id: "Q1",
+    question_prompt: "這個重點在真實溝通裡要做什麼？",
+    body: "學生先讀兩篇立場相反的報導，再找出作者的立場線索。",
+    version_label: "初稿",
+    revised_on: "2026-11-20",
+    created_at: "2026-11-01T08:00:00Z",
+    ...extra,
+  };
+}
+
+const fakeNews = example(1, "A-Q1");
+const fakeNewsQ5 = example(2, "A-Q5", {
+  question_id: "Q5",
+  body: "學生把報導改寫成一段澄清文字，並標出查證的步驟。",
+});
+const bodiesQ1 = example(3, "B-Q1", {
+  source_unit: "Bodies Speak Louder Than Words",
+  big_idea: "身體動作可以把抽象重點演出來",
+  body: "學生用動作演出一個句子，再說明動作為什麼這樣選。",
+});
+
+const examples = [fakeNews, fakeNewsQ5, bodiesQ1];
+
+const aiValue = { provider: "fake", model: "fake-model", effort: "medium", timeout_secs: 60 };
+const aiModel = {
+  active: aiValue,
+  source: "env",
+  changed_by: null,
+  changed_at: null,
+  env_default: aiValue,
+  providers: [],
+  efforts: ["low", "medium", "high"],
+  timeout_range: { min: 30, max: 900 },
+};
+
+const pi = { ...piTeacher, research_id: "PI-01" };
+
+function adminRoutes(extra: Record<string, unknown> = {}) {
+  let checks = 0;
+  return {
+    ...baseRoutes(),
+    "GET /api/me": pi,
+    "GET /api/admin/settings": { route_choice_enabled: true },
+    "GET /api/admin/accounts": [],
+    "GET /api/admin/ai-model": aiModel,
+    "GET /api/admin/prompts": { groups: [], registry: [], try_keys: [], prompts: [] },
+    "GET /api/admin/core-examples": examples,
+    "POST /api/admin/core-examples/import": () => {
+      checks += 1;
+      return checks === 1
+        ? { dry_run: true, rows: 3, inserted: 2, updated: 1, unchanged: 0, sha256: "x" }
+        : respond(400, {
+            error: {
+              code: "bad_request",
+              message: "第 3 列：題號必須是 Q1 到 Q8。\n第 5 列：範例編號 A-Q1 重複了。",
+            },
+          });
+    },
+    "PUT /api/admin/core-examples/A-Q1": (call: MockCall) => ({ ...fakeNews, ...(call.body as object) }),
+    ...extra,
+  };
+}
+
+describe("CoRe page", () => {
+  it("layer 2 shows another unit's example and records which question asked", async () => {
+    signIn();
+    const api = mockApi(
+      coreRoutes({
+        [`POST ${ASSIST}`]: assist,
+        [`GET ${EXAMPLE}`]: { example: fakeNews, unit_type: "text_literacy" },
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/units/1/core");
+
+    const region = await layer2(user);
+    expect(region.textContent).toContain("出處：Battling Fake News（龍騰英文 5・文本讀寫）");
+    expect(region.textContent).toContain("那個單元的重要概念：讀寫任務可以帶著學生查證來源");
+    expect(within(region).getByText(fakeNews.body)).toBeInTheDocument();
+    expect(
+      within(region).getByText("這是別的單元的寫法，只供參考；請用你自己的話寫這個單元的想法。"),
+    ).toBeInTheDocument();
+
+    const call = api.callsTo("GET", EXAMPLE)[0]!;
+    expect(call.url).toContain("question_id=Q2");
+    expect(call.url).toContain("focus_id=11");
+  });
+
+  it("without a unit type the example section suggests picking one", async () => {
+    signIn();
+    const user = userEvent.setup();
+    let response: { example: CoreExample | null; unit_type: UnitType | null } = {
+      example: fakeNews,
+      unit_type: null,
+    };
+    mockApi(
+      coreRoutes({
+        [`POST ${ASSIST}`]: assist,
+        [`GET ${EXAMPLE}`]: () => response,
+      }),
+    );
+    const app = renderApp("/units/1/core");
+
+    const region = await layer2(user);
+    expect(region.textContent).toContain("在頁面上方選這個單元的類型，例子會更接近你的單元。");
+
+    app.unmount();
+    response = { example: fakeNews, unit_type: "text_literacy" };
+    renderApp("/units/1/core");
+
+    const again = await layer2(user);
+    expect(again.textContent).not.toContain("在頁面上方選這個單元的類型");
+  });
+
+  it("no example for the question says so", async () => {
+    signIn();
+    mockApi(
+      coreRoutes({
+        [`POST ${ASSIST}`]: assist,
+        [`GET ${EXAMPLE}`]: { example: null, unit_type: "text_literacy" },
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/units/1/core");
+
+    const region = await layer2(user);
+    expect(within(region).getByText("這一題目前還沒有可以參考的例子。")).toBeInTheDocument();
+    expect(region.textContent).not.toContain("出處：");
+  });
+
+  it("the example can be shown when AI is off", async () => {
+    signIn();
+    const api = mockApi(
+      coreRoutes(
+        { [`GET ${EXAMPLE}`]: { example: fakeNews, unit_type: "text_literacy" } },
+        { ai_enabled: false },
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp("/units/1/core");
+
+    const q1 = await cell(/你希望學生學會什麼？/);
+    await user.click(q1.getByRole("button", { name: "需要協助" }));
+    const panel = await screen.findByRole("complementary", { name: "需要協助" });
+    await user.click(within(panel).getByRole("button", { name: "看其他單元的例子" }));
+
+    const region = await screen.findByRole("region", { name: "其他單元的例子" });
+    expect(region.textContent).toContain("出處：Battling Fake News（龍騰英文 5・文本讀寫）");
+    expect(api.callsTo("GET", EXAMPLE)).toHaveLength(1);
+    expect(api.callsTo("POST", ASSIST)).toHaveLength(0);
+  });
+
+  it("picking a unit type saves it", async () => {
+    signIn();
+    const api = mockApi(coreRoutes());
+    const user = userEvent.setup();
+    renderApp("/units/1/core");
+
+    const types = await screen.findByRole("group", { name: "單元類型" });
+    await user.click(within(types).getByRole("radio", { name: "文本讀寫" }));
+
+    expect(api.lastBody("PUT", "/api/units/1")).toEqual({ unit_type: "text_literacy" });
+    expect(await within(types).findByRole("status")).toHaveTextContent("已儲存");
+    expect(within(types).getByRole("radio", { name: "文本讀寫" })).toBeChecked();
+  });
+});
+
+describe("CoRe 範例庫 (pi)", () => {
+  it("lists the examples grouped by example unit", async () => {
+    signIn();
+    mockApi(adminRoutes());
+    renderApp("/admin?tab=examples");
+
+    const section = within(await screen.findByRole("region", { name: "CoRe 範例庫" }));
+    expect(section.getByText("目前有 3 則範例。")).toBeInTheDocument();
+    expect(section.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
+      "Battling Fake News",
+      "Bodies Speak Louder Than Words",
+    ]);
+    expect(section.getByText(fakeNews.body)).toBeInTheDocument();
+    expect(section.getByText(fakeNewsQ5.body)).toBeInTheDocument();
+    expect(section.getByText(bodiesQ1.body)).toBeInTheDocument();
+  });
+
+  it("checks a CSV before importing and shows row errors", async () => {
+    signIn();
+    const api = mockApi(adminRoutes());
+    const user = userEvent.setup();
+    renderApp("/admin?tab=examples");
+
+    const section = within(await screen.findByRole("region", { name: "CoRe 範例庫" }));
+    const csv = "範例編號,出處單元,教材,單元類型,題號,範例文字\nA-Q1,Battling Fake News,龍騰英文 5,text_literacy,Q1,內文\n";
+    await user.upload(section.getByLabelText("選擇範例 CSV"), new File([csv], "examples.csv", { type: "text/csv" }));
+
+    await user.click(section.getByRole("button", { name: "先檢查" }));
+    expect(await section.findByText("檢查完成：共 3 則，會新增 2、更新 1、不變 0。")).toBeInTheDocument();
+    const dryRun = api.callsTo("POST", IMPORT)[0]!;
+    expect(dryRun.url).toContain("dry_run=true");
+    expect(dryRun.rawBody).toBe(csv);
+
+    await user.click(section.getByRole("button", { name: "先檢查" }));
+    expect(await section.findByText(/第 3 列：題號必須是 Q1 到 Q8。/)).toBeInTheDocument();
+    expect(section.getByText(/第 5 列：範例編號 A-Q1 重複了。/)).toBeInTheDocument();
+  });
+
+  it("edits an example in place", async () => {
+    signIn();
+    const api = mockApi(adminRoutes());
+    const user = userEvent.setup();
+    renderApp("/admin?tab=examples");
+
+    const section = within(await screen.findByRole("region", { name: "CoRe 範例庫" }));
+    await user.click(section.getAllByRole("button", { name: "修改" })[0]!);
+
+    const body = await section.findByLabelText("範例文字");
+    expect(body).toHaveValue(fakeNews.body);
+    expect(section.getByLabelText("範例編號")).toHaveAttribute("readonly");
+
+    await user.clear(body);
+    await user.type(body, "改寫後的範例文字");
+    await user.click(section.getByRole("button", { name: "儲存" }));
+
+    expect(api.lastBody("PUT", "/api/admin/core-examples/A-Q1")).toEqual({
+      code: "A-Q1",
+      source_unit: "Battling Fake News",
+      textbook: "龍騰英文 5",
+      unit_type: "text_literacy",
+      big_idea: "讀寫任務可以帶著學生查證來源",
+      question_id: "Q1",
+      question_prompt: "這個重點在真實溝通裡要做什麼？",
+      body: "改寫後的範例文字",
+      version_label: "初稿",
+      revised_on: "2026-11-20",
+    });
+    await waitFor(() =>
+      expect(api.callsTo("GET", "/api/admin/core-examples").length).toBeGreaterThanOrEqual(2),
+    );
+  });
+});
