@@ -734,6 +734,11 @@ describe("CoRe page", () => {
 
     // coming back into the same answer box is not a fresh visit: the waiting leave is dropped
     await user.click(textarea);
+    // let the pending work finish first: a wrongly made leave would only post its offer
+    // after the draft save
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     expect(api.callsTo("POST", FOLLOW_UPS)).toHaveLength(0);
 
     // the cell is left for real once focus goes to another cell, and the answer written now is offered
@@ -799,7 +804,8 @@ describe("CoRe page", () => {
 
     // Manna was asked once, and the refused open drops the hint instead of showing an error
     await waitFor(() => expect(api.callsTo("POST", ASSIST)).toHaveLength(1));
-    expect(api.callsTo("POST", OPEN)).toHaveLength(1);
+    // the open call only follows the assist, so it needs its own wait
+    await waitFor(() => expect(api.callsTo("POST", OPEN)).toHaveLength(1));
     await waitFor(() =>
       expect(
         q1.queryByRole("button", { name: "Manna 有個問題想問你" }),
