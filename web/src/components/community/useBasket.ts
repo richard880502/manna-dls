@@ -12,6 +12,8 @@ export interface BasketBlock {
   title: string;
   worksheet_title: string;
   owner_name: string;
+  /** The card the name links to (#313); absent in a basket saved before cards, or for 「一位老師」. */
+  owner_key?: string | null;
   /** The versions of its worksheet: the basket says so when they are not all the same. */
   levels: WsLevel[];
 }

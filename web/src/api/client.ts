@@ -48,6 +48,10 @@ import type {
   CommunityComposeResult,
   CommunityShareRequest,
   AdminCommunityPostPage,
+  AdminCommunityCardPage,
+  MyCard,
+  MyCardInput,
+  TeacherCard,
   AdminCommunityReport,
   CommunityReported,
   CommunityStickerState,
@@ -468,8 +472,26 @@ export const api = {
   /** 「不處理」：把這則貼文還沒處理的回報都結案 */
   dismissCommunityReports: (postId: number) =>
     put<{ id: number; dismissed: number }>(`/admin/community/posts/${postId}/reports`, { action: "dismiss" }),
+  communityCards: (q: { hidden?: boolean; reported?: boolean; limit?: number; offset?: number } = {}) =>
+    get<AdminCommunityCardPage>("/admin/community/cards", q),
+  setCommunityCardHidden: (key: string, hidden: boolean) =>
+    put<{ key: string; hidden: boolean }>(`/admin/community/cards/${encodeURIComponent(key)}/hidden`, { hidden }),
+  dismissCommunityCardReports: (key: string) =>
+    put<{ key: string; dismissed: number }>(`/admin/community/cards/${encodeURIComponent(key)}/reports`, {
+      action: "dismiss",
+    }),
   community: {
     explore: (q: CommunityQuery = {}) => get<CommunityPage>("/community/worksheets", q),
+    /** 名片（#313）：一個名字的名片、它的學習單與資源、回報、我的名片 */
+    teacher: (key: string) => get<TeacherCard>(`/community/teachers/${encodeURIComponent(key)}`),
+    teacherWorksheets: (key: string, q: CommunityQuery = {}) =>
+      get<CommunityPage>(`/community/teachers/${encodeURIComponent(key)}/worksheets`, q),
+    teacherResources: (key: string, q: ResourceQuery = {}) =>
+      get<ResourcePage>(`/community/teachers/${encodeURIComponent(key)}/resources`, q),
+    reportTeacher: (key: string, body: { note?: string }) =>
+      post<CommunityReported>(`/community/teachers/${encodeURIComponent(key)}/report`, body),
+    myCard: () => get<MyCard>("/community/my-card"),
+    setMyCard: (body: MyCardInput) => put<MyCard>("/community/my-card", body),
     saved: (q: CommunityQuery = {}) => get<CommunityPage>("/community/saves", q),
     mine: (q: CommunityQuery = {}) => get<CommunityMinePage>("/community/mine", q),
     mineSummary: () => get<CommunityMineSummary>("/community/mine/summary"),

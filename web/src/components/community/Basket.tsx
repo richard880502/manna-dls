@@ -6,6 +6,7 @@ import { Dialog, useDialogGuard } from "../Dialog";
 import { ErrorText, Loading } from "../common";
 import { MaterialPicker, titleOf, useMaterialLibrary } from "../material/MaterialLibrary";
 import { useBasket, type BasketBlock } from "./useBasket";
+import { OwnerName } from "./OwnerName";
 
 export const DEFAULT_COMPOSE_TITLE = "組合學習單";
 
@@ -163,7 +164,7 @@ function BasketDialog({ compose, onClose }: { compose: ReturnType<typeof useComp
                   {heading && (
                     <li className="com-basket-source">
                       <strong>{b.worksheet_title.trim() || "未命名的學習單"}</strong>
-                      <span className="soft-tag">{b.owner_name}</span>
+                      <OwnerName className="soft-tag" name={b.owner_name} ownerKey={b.owner_key} />
                       {unavailable && (
                         <>
                           <span className="error-text">這份學習單已經取消分享、被主持人隱藏，或不開放改編了。</span>

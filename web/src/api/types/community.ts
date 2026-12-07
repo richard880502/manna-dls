@@ -9,6 +9,8 @@ export interface CommunityRemixSource {
   id: number;
   title: string;
   owner_name: string;
+  /** 名字連到的名片（`/community/teachers/{key}`）；匿名時是 null */
+  owner_key?: string | null;
 }
 
 /** 分享時的名稱：研究代號、「一位老師」，或「{姓氏}老師」（#281，要先設定姓氏）。 */
@@ -20,8 +22,10 @@ export interface CommunityMeta {
   /** Only while a search is active. */
   match?: SearchMatch | null;
   title: string;
-  /** 作者的研究代號，或「一位老師」（作者選匿名時絕不是代號） */
+  /** 作者的研究代號、「王老師」，或「一位老師」（作者選匿名時絕不是代號） */
   owner_name: string;
+  /** 名字連到的名片（`/community/teachers/{key}`）；匿名時是 null */
+  owner_key?: string | null;
   shared_at: string;
   saves: number;
   remixes: number;
@@ -186,6 +190,8 @@ export interface ResourceCard {
   id: number;
   title: string;
   owner_name: string;
+  /** 名字連到的名片；匿名時是 null */
+  owner_key?: string | null;
   /** 只有自己的草稿或已取消分享的（打開詳情時）是 null */
   shared_at: string | null;
   saves: number;
@@ -392,4 +398,114 @@ export interface CommunityStickerState {
   id: number;
   my_sticker: string | null;
   stickers: number;
+}
+
+// ---- 名片（#313，docs/COMMUNITY.md「名片」）----
+
+/** 名片的名字是哪一種：研究代號，或「王老師」。匿名沒有名片。 */
+export type TeacherCardKind = "code" | "surname";
+
+/** 名片上老師自己選擇公開的個人資訊（只有「王老師」名片才有）。沒公開的項目是 null 或空陣列。 */
+export interface TeacherCardProfile {
+  intro: string | null;
+  stage: string | null;
+  subject: string | null;
+  /** 年資區間，例如「4–7 年」；從不給開始任教學年度本身 */
+  years: string | null;
+  tags: string[];
+}
+
+/** `GET /community/teachers/{key}`：一個名字一張名片 */
+export interface TeacherCard {
+  key: string;
+  /** 「T-2026-001」或「王老師」 */
+  name: string;
+  kind: TeacherCardKind;
+  is_mine: boolean;
+  /** 只有「王老師」名片、老師有公開至少一項、主持人沒有隱藏時才有 */
+  profile: TeacherCardProfile | null;
+  /** 用這個名字分享、在牆上的學習單數 */
+  worksheets: number;
+  /** 用這個名字分享、在牆上的資源數（第二個開關關閉時是 0） */
+  resources: number;
+}
+
+export interface MyCardTag {
+  id: number;
+  label: string;
+  on_card: boolean;
+}
+
+/** `GET`／`PUT /community/my-card`：我的名片的設定 */
+export interface MyCard {
+  research_id: string;
+  surname: string | null;
+  /** 代號名片的 key */
+  code_key: string;
+  /** 「王老師」名片的 key；還沒有姓氏時是 null */
+  surname_key: string | null;
+  intro: string;
+  show_intro: boolean;
+  stage: string;
+  show_stage: boolean;
+  subject: string;
+  show_subject: boolean;
+  show_years: boolean;
+  /** 從開始任教學年度換算的年資區間；沒填學年度時是 null */
+  years: string | null;
+  tags: MyCardTag[];
+  /** 主持人隱藏了名片上的個人資訊 */
+  hidden: boolean;
+  /** 「說明文字與資源」開關：關閉時名片上的文字（介紹、學段、科目、關鍵字）都不顯示 */
+  text_shown: boolean;
+}
+
+/** `PUT /community/my-card` 的內容（整份取代） */
+export interface MyCardInput {
+  intro: string;
+  show_intro: boolean;
+  stage: string;
+  show_stage: boolean;
+  subject: string;
+  show_subject: boolean;
+  show_years: boolean;
+  /** 要放上名片的「我的關鍵字」編號 */
+  card_tags: number[];
+}
+
+/** 主持人的名片清單：有公開個人資訊、被隱藏過，或有回報的「王老師」名片 */
+export interface AdminCommunityCard {
+  key: string;
+  /** 名片主人的研究代號（主持人才看得到） */
+  research_id: string;
+  /** 「王老師」；主人已清掉姓氏時是 null */
+  name: string | null;
+  /** 老師選擇公開的項目（不論開關，主持人都看得到原文） */
+  intro: string | null;
+  stage: string | null;
+  subject: string | null;
+  years: string | null;
+  tags: string[];
+  hidden: boolean;
+  hidden_at: string | null;
+  reports_open: number;
+  last_reported_at: string | null;
+  /** 這張名片的回報（未處理的在前） */
+  reports: AdminCommunityCardReport[];
+}
+
+export interface AdminCommunityCardReport {
+  id: number;
+  note: string;
+  /** 回報者的研究代號 */
+  research_id: string;
+  status: "open" | "hidden" | "dismissed";
+  created_at: string;
+}
+
+export interface AdminCommunityCardPage {
+  items: AdminCommunityCard[];
+  total: number;
+  limit: number;
+  offset: number;
 }

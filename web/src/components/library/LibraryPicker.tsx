@@ -17,6 +17,7 @@ import { SearchField } from "../search/SearchField";
 import { useSearchText } from "../search/useSearchText";
 import { Tabs } from "../Tabs";
 import { useCommunityList } from "../community/useCommunityList";
+import { OwnerName } from "../community/OwnerName";
 import {
   CHOOSE,
   MATERIAL_AREA_LABEL,
@@ -171,7 +172,7 @@ function SavedTemplateBrowser({
               </h3>
               <MatchNote match={card.match} q={search.q} className="clamp-2" />
               <p className="com-by">
-                <span className="com-owner">{card.owner_name}</span>
+                <OwnerName name={card.owner_name} ownerKey={card.owner_key} />
               </p>
               <button
                 type="button"

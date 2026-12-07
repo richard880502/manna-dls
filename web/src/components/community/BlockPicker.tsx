@@ -7,6 +7,8 @@ export interface PickSource {
   worksheetId: number;
   title: string;
   ownerName: string;
+  /** The card the name links to; null for 「一位老師」. */
+  ownerKey: string | null;
   levels: WsLevel[];
   blocks: CommunityPreviewBlock[];
 }
@@ -16,7 +18,7 @@ export interface PickSource {
  * the teacher's own), each with a checkbox that puts it in (or takes it out of) the 組合籃. The
  * caller decides whether the worksheet may be taken from at all.
  */
-export function BlockPicker({ worksheetId, title, ownerName, levels, blocks }: PickSource) {
+export function BlockPicker({ worksheetId, title, ownerName, ownerKey, levels, blocks }: PickSource) {
   const ids = useId();
   const basket = useBasket();
   if (blocks.length === 0) return null;
@@ -28,6 +30,7 @@ export function BlockPicker({ worksheetId, title, ownerName, levels, blocks }: P
     title: b.title,
     worksheet_title: title,
     owner_name: ownerName,
+    owner_key: ownerKey,
     levels,
   });
   const picked = blocks.filter((b) => basket.has(worksheetId, b.id));

@@ -11,6 +11,7 @@ import { PostExtras } from "./PostText";
 import { ReportButton } from "./ReportDialog";
 import { StickerRow } from "./StickerRow";
 import { outputLabel } from "./labels";
+import { OwnerName } from "./OwnerName";
 
 
 /**
@@ -73,7 +74,7 @@ export function PreviewOverlay({
         </div>
         <aside className="com-ov-side" aria-label="這份學習單">
           <p className="com-by">
-            <span className="com-owner">{card.is_mine ? `${card.owner_name}（你）` : card.owner_name}</span>
+            <OwnerName name={card.owner_name} ownerKey={card.owner_key} mine={card.is_mine} />
             {kind && <span className="soft-tag">{kind}</span>}
           </p>
           <Counts saves={card.saves} remixes={card.remixes} stickers={card.stickers} />
@@ -108,6 +109,7 @@ export function PreviewOverlay({
               worksheetId={card.id}
               title={card.title}
               ownerName={card.is_mine ? `${card.owner_name}（你）` : card.owner_name}
+              ownerKey={card.owner_key ?? null}
               levels={card.levels}
               blocks={preview.blocks}
             />

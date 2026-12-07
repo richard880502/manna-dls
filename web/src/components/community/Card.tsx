@@ -4,6 +4,7 @@ import { MatchNote } from "../search/MatchNote";
 import { Counts } from "./Counts";
 import { Cover } from "./Cover";
 import { outputLabel } from "./labels";
+import { OwnerName } from "./OwnerName";
 
 /**
  * One shared worksheet as a tile: its cover (a button that opens the preview), the title on one
@@ -65,7 +66,7 @@ export function Card({
       </h3>
       <MatchNote match={card.match} q={q} className="clamp-2" />
       <p className="com-by">
-        <span className="com-owner">{card.is_mine ? `${card.owner_name}（你）` : card.owner_name}</span>
+        <OwnerName name={card.owner_name} ownerKey={card.owner_key} mine={card.is_mine} />
         {kind && <span className="sr-only">，{kind}</span>}
         {card.has_note && <span className="soft-tag">有說明</span>}
       </p>

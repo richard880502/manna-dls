@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, api, errorMessage } from "../../api/client";
 import type { ResourceCard, ResourceQuery } from "../../api/types";
 
@@ -15,16 +15,25 @@ interface Loaded {
  * The pages of the resource wall (探索) or of the saved resources (我的收藏), with 顯示更多, and the
  * 收藏 toggle (optimistic, like the worksheet tiles; a 404 takes the card out).
  */
-export function useResourceList(kind: "explore" | "saved", query: ResourceQuery) {
+export function useResourceList(kind: "explore" | "saved" | "teacher", query: ResourceQuery, teacher = "") {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const fetcher = kind === "explore" ? api.community.resources.explore : api.community.resources.saved;
+  // Kept stable per list, since the effect below loads again whenever it changes.
+  const fetcher = useMemo(
+    () =>
+      kind === "teacher"
+        ? (q: ResourceQuery) => api.community.teacherResources(teacher, q)
+        : kind === "explore"
+          ? api.community.resources.explore
+          : api.community.resources.saved,
+    [kind, teacher],
+  );
   const { q, sort } = query;
-  const key = JSON.stringify([kind, q, sort, attempt]);
+  const key = JSON.stringify([kind, teacher, q, sort, attempt]);
 
   useEffect(() => {
     let alive = true;

@@ -39,6 +39,7 @@ export function OwnPicker({ item, onClose }: { item: CommunityMine; onClose: () 
             worksheetId={item.id}
             title={item.title}
             ownerName="你自己"
+            ownerKey={null}
             levels={item.levels}
             blocks={blocks}
           />

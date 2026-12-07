@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { MaterialTextDialog, ParagraphPickerDialog } from "../components/material/LongMaterial";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { api, errorMessage } from "../api/client";
@@ -15,6 +15,7 @@ import { useFlushOnUnmount, useWorksheet } from "../components/worksheet/useWork
 import { useBlockSpot } from "../lib/useBlockSpot";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useWorksheetActivity } from "../lib/useWorksheetActivity";
+import { OwnerName } from "../components/community/OwnerName";
 
 const defaultMaterialPane: MaterialPaneSlot = (props) => <WorksheetMaterialPane {...props} />;
 
@@ -116,15 +117,19 @@ function WorksheetPageBody({ id, materialPane }: { id: number; materialPane: Mat
           {draftReview && <p className="quiet-note">已用初稿第 {draftReview.version_no} 版轉成學習單。</p>}
           {state.remixed_from && (
             <p className="quiet-note ws-remix-line">
-              改編自「{state.remixed_from.title.trim() || "未命名的學習單"}」（{state.remixed_from.owner_name}）
+              改編自「{state.remixed_from.title.trim() || "未命名的學習單"}」（
+              <OwnerName name={state.remixed_from.owner_name} ownerKey={state.remixed_from.owner_key} />）
             </p>
           )}
           {state.composed_from.length > 0 && (
             <p className="quiet-note ws-remix-line">
               改編自
-              {state.composed_from
-                .map((from) => `「${from.title.trim() || "未命名的學習單"}」（${from.owner_name}）`)
-                .join("、")}
+              {state.composed_from.map((from, i) => (
+                <Fragment key={from.id}>
+                  {i > 0 && "、"}「{from.title.trim() || "未命名的學習單"}」（
+                  <OwnerName name={from.owner_name} ownerKey={from.owner_key} />）
+                </Fragment>
+              ))}
             </p>
           )}
           {state.template && (

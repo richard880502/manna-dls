@@ -28,6 +28,11 @@ export function notificationLine(item: NotificationItem): NotificationLine {
           : `〈${p.unit_title ?? "單元"}〉的課上完了，來補寫課後反思吧`,
         to: p.run_id ? `/runs/${p.run_id}/review` : null,
       };
+    case "cards_launched":
+      return {
+        text: "你用代號或「王老師」分享的作品，現在會出現在你的名片上，其他老師點你的名字就看得到。可以在「我的分享」改顯示名稱或取消分享。",
+        to: "/community?tab=mine",
+      };
     case "core_revision_due":
       return { text: `〈${p.unit_title ?? "單元"}〉教完一陣子了，來修訂單元想法吧`, to: p.unit_id ? `/units/${p.unit_id}/core?revise=1` : null };
     default:

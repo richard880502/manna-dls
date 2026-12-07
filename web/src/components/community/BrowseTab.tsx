@@ -10,24 +10,30 @@ import { OUTPUT_LABEL } from "../../lib/bloom";
 import { PreviewOverlay } from "./Preview";
 import { RemixOfferDialog } from "./RemixOfferDialog";
 import { useCardActions } from "./useCardActions";
-import { useCommunityList } from "./useCommunityList";
+import { useCommunityList, type CommunityListKind } from "./useCommunityList";
 
 /**
- * 探索 (every shared worksheet, with search, sort and the filters the worksheet data has) and
- * 我的收藏 (what the teacher saved; no sort, saved newest first). Same tiles and preview.
+ * 探索 (every shared worksheet, with search, sort and the filters the worksheet data has),
+ * 我的收藏 (what the teacher saved; no sort, saved newest first) and a card's worksheets (#313:
+ * `teacher` is the card's key; searched and sorted like 探索). Same tiles and preview.
  */
-export function BrowseTab({ kind }: { kind: "explore" | "saved" }) {
+export function BrowseTab({ kind, teacher = "" }: { kind: CommunityListKind; teacher?: string }) {
   const ids = useId();
   const search = useSearchText();
   const [sort, setSort, searching] = useSearchSort<CommunitySort>(search.q, "newest");
   const [output, setOutput] = useState("");
   const [level, setLevel] = useState("");
-  const list = useCommunityList(kind, {
-    q: search.q || undefined,
-    sort: kind === "explore" ? sort : undefined,
-    output: output || undefined,
-    level: level || undefined,
-  });
+  const list = useCommunityList(
+    kind,
+    {
+      q: search.q || undefined,
+      sort: kind === "saved" ? undefined : sort,
+      output: output || undefined,
+      level: level || undefined,
+    },
+    teacher,
+  );
+  const sortable = kind !== "saved";
   const [open, setOpen] = useState<CommunityMeta | null>(null);
   const actions = useCardActions((id, change) => {
     list.patch(id, change);
@@ -40,12 +46,12 @@ export function BrowseTab({ kind }: { kind: "explore" | "saved" }) {
     <div className="com-browse">
       <div className="com-bar">
         <SearchField
-          label={kind === "explore" ? "搜尋分享的學習單" : "搜尋我的收藏"}
+          label={kind === "explore" ? "搜尋分享的學習單" : kind === "teacher" ? "搜尋這個名字分享的學習單" : "搜尋我的收藏"}
           placeholder="用標題搜尋"
           search={search}
         />
         <div className="com-filters">
-          {kind === "explore" && (
+          {sortable && (
             <label className="lib-sort" htmlFor={`${ids}-sort`}>
               排序
               <select className="is-small" id={`${ids}-sort`} value={sort} onChange={(e) => setSort(e.target.value as CommunitySort)}>
@@ -100,6 +106,8 @@ export function BrowseTab({ kind }: { kind: "explore" | "saved" }) {
             <p>沒有符合的學習單。換個搜尋字或篩選看看。</p>
           ) : kind === "explore" ? (
             <p>還沒有人分享學習單。到「我的分享」把你的學習單分享出來，就會出現在這裡。</p>
+          ) : kind === "teacher" ? (
+            <p>還沒有用這個名字分享的學習單。</p>
           ) : (
             <p>還沒有收藏。在「探索」看到喜歡的學習單，按「收藏」就會放在這裡。</p>
           )}
@@ -109,7 +117,10 @@ export function BrowseTab({ kind }: { kind: "explore" | "saved" }) {
         <p className="field-hint">有 {list.unavailable} 份收藏的學習單已經取消分享，暫時看不到。</p>
       )}
       {items !== null && items.length > 0 && (
-        <ul className="com-grid" aria-label={kind === "explore" ? "分享的學習單" : "我的收藏"}>
+        <ul
+          className="com-grid"
+          aria-label={kind === "explore" ? "分享的學習單" : kind === "teacher" ? "這個名字分享的學習單" : "我的收藏"}
+        >
           {items.map((card: CommunityCard) => (
             <Card
               key={card.id}
