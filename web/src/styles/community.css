@@ -1005,3 +1005,156 @@
   display: grid;
   gap: var(--space-sm);
 }
+
+/* ---------------------------------------------------------------- 名片 (#313) */
+/* A name that opens its card: quiet like the plain name, underlined on hover and focus. */
+.owner-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.owner-link:hover,
+.owner-link:focus-visible {
+  color: var(--color-ink);
+  text-decoration: underline;
+}
+
+.tcard-page,
+.mycard-page {
+  min-width: 0;
+}
+
+.tcard-back {
+  margin: 0 0 var(--space-sm);
+  font-size: var(--text-sm);
+}
+
+.tcard-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-xs) var(--space-md);
+  align-items: center;
+  padding: var(--space-md);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-card);
+  background: var(--color-paper);
+}
+
+.tcard-avatar {
+  display: grid;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-strong);
+}
+
+.tcard-name {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--text-xl);
+}
+
+.tcard-kind {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+}
+
+.tcard-intro,
+.tcard-profile,
+.tcard-tags {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.tcard-intro {
+  overflow-wrap: anywhere;
+}
+
+.tcard-profile {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-3xs) var(--space-sm);
+  font-size: var(--text-sm);
+}
+
+.tcard-profile dt {
+  color: var(--color-muted);
+}
+
+.tcard-profile dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.tcard-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3xs);
+  padding: 0;
+  list-style: none;
+}
+
+.tcard-mine,
+.tcard-report {
+  margin: var(--space-sm) 0 0;
+}
+
+.tcard-page h2 {
+  margin-top: var(--space-lg);
+}
+
+.mycard-page {
+  display: grid;
+  gap: var(--space-md);
+}
+
+.mycard-page > * {
+  margin: 0;
+}
+
+.mycard-form {
+  display: grid;
+  gap: var(--space-md);
+  max-width: 36rem;
+}
+
+.mycard-row {
+  display: grid;
+  gap: var(--space-3xs);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mycard-row input:not([type="checkbox"]),
+.mycard-row textarea {
+  width: 100%;
+}
+
+.mycard-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.mycard-actions .field-hint {
+  margin: 0;
+}
+
+.mycard-preview {
+  display: grid;
+  gap: var(--space-sm);
+  max-width: 36rem;
+}
+
+.mycard-preview h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+}
