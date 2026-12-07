@@ -57,6 +57,8 @@ describe("app shell: the sidebar", () => {
       ["備課 4", "/prep"],
       ["課堂紀錄 12", "/record"],
       ["課程反思 3 篇待補寫", "/record?show=reflection"],
+      // 我的關鍵字 leads to 個人設定 (#313 B).
+      ["在個人設定編輯", "/settings#keywords"],
     ]);
     expect(within(nav().getByRole("list", { name: "我的課例" })).getAllByRole("link")).toHaveLength(3);
     expect(nav().queryByRole("list", { name: "社群" })).not.toBeInTheDocument();
@@ -99,7 +101,7 @@ describe("app shell: the sidebar", () => {
     mockApi(baseRoutes());
     renderApp("/");
     await screen.findByRole("heading", { name: HOME, level: 2 });
-    expect(nav().getAllByRole("link").map((a) => a.textContent)).toEqual(["首頁", "備課", "課堂紀錄", "課程反思"]);
+    expect(nav().getAllByRole("link").map((a) => a.textContent)).toEqual(["首頁", "備課", "課堂紀錄", "課程反思", "在個人設定編輯"]);
   });
 
   it("offers 社群 only while the research switch is on", async () => {

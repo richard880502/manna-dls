@@ -92,7 +92,7 @@
   padding: 0.25rem var(--space-sm);
 }
 .about-me { padding: 0 var(--space-2xs); }
-.about-me-tags, .about-me-input, .about-me-empty, .about-me-hint, .about-me-error { margin-inline: var(--space-sm); }
+.about-me-tags, .about-me-input, .about-me-empty, .about-me-hint, .about-me-error, .about-me-more { margin-inline: var(--space-sm); }
 .about-me-input { width: calc(100% - 2 * var(--space-sm)); box-sizing: border-box; }
 .about-me-toggle:focus-visible,
 .about-me-add:focus-visible,
@@ -146,3 +146,4 @@
 .about-me-empty,
 .about-me-hint { margin: 0.25rem 0 0; font-size: 0.8125rem; color: var(--color-muted); }
 .about-me-error { margin: 0.25rem 0 0; font-size: 0.8125rem; color: var(--color-error); }
+.about-me-more { margin: 0.25rem 0 0; font-size: 0.8125rem; }

@@ -962,3 +962,123 @@
   color: var(--color-ink-2);
   font-weight: var(--weight-strong);
 }
+
+/* #313 B: 個人設定, the welcome steps and the shared forms they hold. */
+.settings-page,
+.welcome-page {
+  display: grid;
+  gap: var(--space-lg);
+  max-width: 48rem;
+  min-width: 0;
+}
+
+.settings-page > *,
+.welcome-page > * {
+  margin: 0;
+}
+
+.settings-section {
+  display: grid;
+  gap: var(--space-sm);
+  padding-top: var(--space-md);
+  border-top: var(--rule-hair) solid var(--color-rule);
+  scroll-margin-top: var(--space-xl);
+}
+
+.settings-section > * {
+  margin: 0;
+}
+
+.settings-section h2,
+.welcome-page h2 {
+  margin: 0;
+  font-size: var(--text-xl);
+}
+
+.settings-form {
+  display: grid;
+  gap: var(--space-sm);
+  max-width: 36rem;
+}
+
+.settings-form input:not([type="checkbox"]):not([type="radio"]) {
+  max-width: 20rem;
+}
+
+.welcome-step {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+
+.welcome-later {
+  justify-self: start;
+}
+
+.keywords-editor {
+  display: grid;
+  gap: var(--space-xs);
+}
+
+.keywords-editor > * {
+  margin: 0;
+}
+
+.keywords-editor ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+  padding: 0;
+  list-style: none;
+}
+
+.keyword-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs);
+  padding: 0 var(--space-xs);
+  border-radius: var(--radius-pill);
+  background: var(--color-paper-2);
+}
+
+.keyword-chip button {
+  border: 0;
+  background: none;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+
+.keyword-add,
+.keyword-examples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.welcome-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-xs) var(--space-md);
+}
+
+.welcome-head h1 {
+  margin: 0;
+}
+
+.welcome-step-body {
+  display: grid;
+  gap: var(--space-sm);
+}
+
+.welcome-step-body > * {
+  margin: 0;
+}
+
+.welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}

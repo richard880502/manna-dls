@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { Link } from "react-router";
 import { api, errorMessage } from "../../api/client";
 import { MAX_TAG_CHARS, MAX_TAGS, type TeacherTag } from "../../api/types";
 import { useStoredFlag } from "../../lib/useStoredFlag";
@@ -38,6 +39,13 @@ export function AboutMe({ className }: { className?: string }) {
   useEffect(() => {
     if (adding) inputRef.current?.focus();
   }, [adding]);
+
+  // 個人設定 and the welcome steps edit the same set (#313 B): read it again when they say so.
+  useEffect(() => {
+    const again = () => setReload((n) => n + 1);
+    window.addEventListener("manna:tags-changed", again);
+    return () => window.removeEventListener("manna:tags-changed", again);
+  }, []);
 
   const full = (tags?.length ?? 0) >= MAX_TAGS;
 
@@ -164,6 +172,9 @@ export function AboutMe({ className }: { className?: string }) {
             最多 {MAX_TAGS} 個，先移除一個再新增。
           </p>
         )}
+        <p className="about-me-more">
+          <Link to="/settings#keywords">在個人設定編輯</Link>
+        </p>
         {error && (
           <p className="about-me-error" role="alert">
             {error}

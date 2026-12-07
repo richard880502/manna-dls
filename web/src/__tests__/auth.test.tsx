@@ -114,7 +114,8 @@ describe("Google sign-in", () => {
     await user.type(screen.getByLabelText("稱呼（選填）"), " 林老師 ");
     await user.click(screen.getByRole("button", { name: "完成註冊" }));
 
-    expect(await screen.findByRole("heading", { name: "今天想準備什麼？" })).toBeInTheDocument();
+    // A new account goes on to the welcome steps (#313 B), not straight home.
+    expect(await screen.findByRole("heading", { name: "歡迎來到 Manna", level: 1 })).toBeInTheDocument();
     expect(api.lastBody("POST", "/api/auth/google/register")).toEqual({
       school_track: "vocational",
       display_name: "林老師",
@@ -135,7 +136,7 @@ describe("Google sign-in", () => {
     await user.click(screen.getByRole("radio", { name: "普高（普通型高中）" }));
     await user.type(screen.getByLabelText("姓氏（選填）"), " 王 ");
     await user.click(screen.getByRole("button", { name: "完成註冊" }));
-    expect(await screen.findByRole("heading", { name: "今天想準備什麼？" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "歡迎來到 Manna", level: 1 })).toBeInTheDocument();
     expect(api.lastBody("POST", "/api/auth/google/register")).toEqual({
       school_track: "general",
       surname: "王",

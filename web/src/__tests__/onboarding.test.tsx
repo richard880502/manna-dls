@@ -165,25 +165,3 @@ describe("我的備課偏好 page", () => {
   });
 });
 
-describe("首頁 start-year reminder (#287)", () => {
-  it("tells a teacher with the old bracket once, and never again on this device", async () => {
-    signIn();
-    mockApi(baseRoutes({}, preferences({ experience: "3-9" })));
-    const first = renderApp("/");
-    expect(await screen.findByText(/補填前，Manna 先沿用你之前選的年資/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "去填寫" })).toHaveAttribute("href", "/preferences");
-    first.unmount();
-
-    renderApp("/");
-    expect(await screen.findByRole("heading", { name: "今天想準備什麼？", level: 2 })).toBeInTheDocument();
-    expect(screen.queryByText(/開始任教的學年度/)).not.toBeInTheDocument();
-  });
-
-  it("says nothing once the start year is filled in", async () => {
-    signIn();
-    mockApi(baseRoutes({}, preferences({ teaching_start_year: 105 })));
-    renderApp("/");
-    expect(await screen.findByRole("heading", { name: "今天想準備什麼？", level: 2 })).toBeInTheDocument();
-    expect(screen.queryByText(/開始任教的學年度/)).not.toBeInTheDocument();
-  });
-});

@@ -101,6 +101,11 @@ export function MineTab() {
           </p>
         </div>
       )}
+      {items !== null && items.length > 0 && !items.some((item) => item.shared) && (
+        <p className="field-hint">
+          你還沒有分享學習單。在下面打開「不公開」的開關，或到<Link to="/prep">我的作品</Link>按學習單的「分享」，都可以分享。
+        </p>
+      )}
       {items !== null && items.length > 0 && (
         <ul className="com-rows" aria-label="我的學習單">
           {items.map((item) => {

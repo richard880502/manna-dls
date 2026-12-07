@@ -9,6 +9,8 @@ import { ClassPage } from "./pages/ClassPage";
 import { ClassesPage } from "./pages/ClassesPage";
 import { CommunityPage } from "./pages/CommunityPage";
 import { MyCardPage } from "./pages/MyCardPage";
+import { SettingsPage } from "./pages/SettingsPage";
+import { WelcomePage } from "./pages/WelcomePage";
 import { TeacherCardPage } from "./pages/TeacherCardPage";
 import { CorePage } from "./pages/CorePage";
 import { CreatePage } from "./pages/CreatePage";
@@ -116,6 +118,8 @@ export function AppRoutes() {
         <Route path="worksheets/:worksheetId" element={<WorksheetPage />} />
         <Route path="worksheets/:worksheetId/check" element={<WorksheetCheckPage />} />
         <Route path="preferences" element={<PreferencesPage />} />
+        <Route path="settings" element={<SettingsPage />} />
+        <Route path="welcome" element={<WelcomePage />} />
         <Route path="community" element={<CommunityPage />} />
         <Route path="community/teachers/:key" element={<TeacherCardPage />} />
         <Route path="community/my-card" element={<MyCardPage />} />

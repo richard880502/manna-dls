@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import { AboutMe } from "../components/shell/AboutMe";
 import { mockApi, respond, type MockCall } from "../test/mockApi";
@@ -21,7 +22,11 @@ describe("AboutMe", () => {
   it("shows the tags as chips and adds one with Enter", async () => {
     const user = userEvent.setup();
     const api = tagsApi(["高二英文"]);
-    render(<AboutMe />);
+    render(
+      <MemoryRouter>
+        <AboutMe />
+      </MemoryRouter>,
+    );
     expect(await screen.findByText("# 高二英文")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "新增標籤" }));
@@ -34,7 +39,11 @@ describe("AboutMe", () => {
   it("disables ＋ with a hint at four tags and re-enables it after a removal", async () => {
     const user = userEvent.setup();
     const api = tagsApi(["甲", "乙", "丙", "丁"]);
-    render(<AboutMe />);
+    render(
+      <MemoryRouter>
+        <AboutMe />
+      </MemoryRouter>,
+    );
     await screen.findByText("# 丁");
     const add = screen.getByRole("button", { name: "新增標籤" });
     expect(add).toBeDisabled();
@@ -49,7 +58,11 @@ describe("AboutMe", () => {
   it("removes a chip from the keyboard and cancels adding with Escape", async () => {
     const user = userEvent.setup();
     tagsApi(["甲", "乙"]);
-    render(<AboutMe />);
+    render(
+      <MemoryRouter>
+        <AboutMe />
+      </MemoryRouter>,
+    );
     await screen.findByText("# 甲");
     await user.tab(); // 關於我 toggle
     await user.tab(); // ＋
@@ -70,7 +83,11 @@ describe("AboutMe", () => {
       "GET /api/me/tags": () =>
         respond(500, { error: { code: "internal_error", message: "無法載入標籤。" } }),
     });
-    render(<AboutMe />);
+    render(
+      <MemoryRouter>
+        <AboutMe />
+      </MemoryRouter>,
+    );
     expect(await screen.findByRole("alert")).toHaveTextContent("無法載入標籤。");
     expect(screen.getByRole("button", { name: "新增標籤" })).toBeDisabled();
     const retry = screen.getByRole("button", { name: "重試" });
@@ -85,7 +102,11 @@ describe("AboutMe", () => {
       "GET /api/me/tags": { tags: [] },
       "PUT /api/me/tags": () => respond(400, { error: { code: "bad_request", message: "標籤最多 12 個字。" } }),
     });
-    render(<AboutMe />);
+    render(
+      <MemoryRouter>
+        <AboutMe />
+      </MemoryRouter>,
+    );
     await screen.findByText(/按 ＋/);
     await user.click(screen.getByRole("button", { name: "新增標籤" }));
     await user.type(screen.getByRole("textbox", { name: "新標籤" }), "好{Enter}");
