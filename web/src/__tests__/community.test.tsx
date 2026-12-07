@@ -13,7 +13,7 @@ import type {
   WsSheet,
 } from "../api/types";
 import { worksheetContent, worksheetState, wsSheet } from "../test/fixtures/worksheet";
-import { piTeacher, baseRoutes, mockApi, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
+import { piTeacher, baseRoutes, mockApi, renderApp, respond, signIn, type MockCall, teacher } from "../test/mockApi";
 
 const nav = () => within(screen.getByRole("navigation", { name: "主要導覽" }));
 
@@ -345,7 +345,9 @@ describe("社群: 我的分享", () => {
 
   it("starts private; the switch opens a dialog that says what is shown before anything is shared", async () => {
     signIn();
-    const api = mockApi(on({ "PUT /api/worksheets/31/share": shareState() }));
+    const api = mockApi(
+      on({ "GET /api/me": { ...teacher, public_name: "林老師" }, "PUT /api/worksheets/31/share": shareState() }),
+    );
     const user = userEvent.setup();
     renderApp("/community?tab=mine");
     const toggle = await screen.findByRole("switch", { name: "分享：我的學習單" });
@@ -358,52 +360,53 @@ describe("社群: 我的分享", () => {
     expect(within(dialog).getByText("其他老師看得到")).toBeInTheDocument();
     expect(within(dialog).getByText("其他老師看不到")).toBeInTheDocument();
     expect(within(dialog).getByText(/隨時都可以撤回/)).toBeInTheDocument();
-    expect(within(dialog).getByRole("radio", { name: /代號：顯示你的研究代號（T-2026-001）/ })).toBeInTheDocument();
+    expect(within(dialog).getByRole("radio", { name: /公開名稱：顯示「林老師」/ })).toBeInTheDocument();
     expect(within(dialog).getByRole("radio", { name: /匿名：顯示「一位老師」/ })).toBeChecked();
     expect(within(dialog).getByRole("checkbox", { name: "允許其他老師改編" })).toBeChecked();
     // 匿名 hides the research id from the other teachers, not from the research team.
     expect(within(dialog).getByText("不論選哪一種，主持人（研究團隊）管理社群時都看得到是誰分享的。")).toBeInTheDocument();
     expect(within(dialog).getByText(/有教材原文和參考答案，但沒有你的教師備註/)).toBeInTheDocument();
 
-    await user.click(within(dialog).getByRole("radio", { name: /代號/ }));
+    await user.click(within(dialog).getByRole("radio", { name: /公開名稱/ }));
     await user.click(within(dialog).getByRole("checkbox", { name: "允許其他老師改編" }));
     await user.click(within(dialog).getByRole("button", { name: "分享" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.lastBody("PUT", "/api/worksheets/31/share")).toEqual({
       shared: true,
-      name: "code",
+      name: "name",
       allow_remix: false,
     });
     expect(screen.getByRole("switch", { name: "分享：我的學習單" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByText("已分享")).toBeInTheDocument();
   });
 
-  it("shares as 「王老師」: a 姓氏 typed in the dialog is saved to the account first (#281)", async () => {
+  it("shares under the 公開名稱: one typed in the dialog is saved to the account first", async () => {
     signIn();
     const api = mockApi(
       on({
-        "PUT /api/me/surname": (call: MockCall) => ({ surname: (call.body as { surname: string | null }).surname }),
-        "PUT /api/worksheets/31/share": shareState({ name: "surname" }),
+        "PUT /api/me/public-name": (call: MockCall) => ({ public_name: (call.body as { public_name: string }).public_name }),
+        "PUT /api/worksheets/31/share": shareState({ name: "name" }),
       }),
     );
     const user = userEvent.setup();
     renderApp("/community?tab=mine");
     await user.click(await screen.findByRole("switch", { name: "分享：我的學習單" }));
     const dialog = within(await screen.findByRole("dialog", { name: "分享這份學習單" }));
-    await user.click(dialog.getByRole("radio", { name: /姓氏：顯示「○老師」/ }));
+    // The account has no 公開名稱 yet, so the radio says it will show the name she sets.
+    await user.click(dialog.getByRole("radio", { name: /公開名稱：顯示你設定的名字/ }));
     // Nothing typed: the dialog asks for it, nothing is sent.
     await user.click(dialog.getByRole("button", { name: "分享" }));
-    expect(await dialog.findByText("請先填姓氏，或選代號、匿名。")).toBeInTheDocument();
+    expect(await dialog.findByText("請先填公開名稱，或選匿名。")).toBeInTheDocument();
     expect(api.callsTo("PUT", "/api/worksheets/31/share")).toHaveLength(0);
 
-    await user.type(dialog.getByRole("textbox", { name: "你的姓氏" }), "王");
-    expect(dialog.getByText(/其他老師會看到「王老師」/)).toBeInTheDocument();
+    await user.type(dialog.getByRole("textbox", { name: "你的公開名稱" }), "王老師");
+    expect(dialog.getByText(/其他老師會看到「王老師」。/)).toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "分享" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(api.lastBody("PUT", "/api/me/surname")).toEqual({ surname: "王" });
+    expect(api.lastBody("PUT", "/api/me/public-name")).toEqual({ public_name: "王老師" });
     const order = api.calls.map((c) => `${c.method} ${c.path}`);
-    expect(order.indexOf("PUT /api/me/surname")).toBeLessThan(order.indexOf("PUT /api/worksheets/31/share"));
-    expect(api.lastBody("PUT", "/api/worksheets/31/share")).toEqual({ shared: true, name: "surname", allow_remix: true });
+    expect(order.indexOf("PUT /api/me/public-name")).toBeLessThan(order.indexOf("PUT /api/worksheets/31/share"));
+    expect(api.lastBody("PUT", "/api/worksheets/31/share")).toEqual({ shared: true, name: "name", allow_remix: true });
   });
 
   it("cancelling the dialog shares nothing", async () => {
@@ -423,7 +426,7 @@ describe("社群: 我的分享", () => {
     const api = mockApi(
       on({
         "GET /api/community/mine": {
-          items: [mine({ shared: true, name: "code", saves: 3, remixes: 2 })],
+          items: [mine({ shared: true, name: "name", saves: 3, remixes: 2 })],
           total: 1,
           limit: 24,
           offset: 0,
@@ -447,7 +450,7 @@ describe("社群: 我的分享", () => {
     const api = mockApi(
       on({
         "GET /api/community/mine": {
-          items: [mine({ shared: true, name: "code", allow_remix: true })],
+          items: [mine({ shared: true, name: "name", allow_remix: true })],
           total: 1,
           limit: 24,
           offset: 0,
@@ -459,7 +462,7 @@ describe("社群: 我的分享", () => {
     renderApp("/community?tab=mine");
     await user.click(await screen.findByRole("button", { name: "分享設定" }));
     const dialog = await screen.findByRole("dialog", { name: "分享設定" });
-    expect(within(dialog).getByRole("radio", { name: /代號/ })).toBeChecked();
+    expect(within(dialog).getByRole("radio", { name: /公開名稱/ })).toBeChecked();
     await user.click(within(dialog).getByRole("radio", { name: /匿名/ }));
     await user.click(within(dialog).getByRole("button", { name: "儲存設定" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

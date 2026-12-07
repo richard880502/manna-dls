@@ -123,7 +123,7 @@ describe("Google sign-in", () => {
     expect(window.localStorage.getItem(TOKEN_STORAGE_KEY)).toBe("tok-new");
   });
 
-  it("sends the 姓氏 when one is typed at registration", async () => {
+  it("sends the 公開名稱 when one is typed at registration", async () => {
     const api = mockApi({
       ...baseRoutes(),
       "POST /api/auth/google/finish": { needs_registration: true },
@@ -134,12 +134,12 @@ describe("Google sign-in", () => {
     expect(await screen.findByRole("heading", { name: "完成註冊" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("radio", { name: "普高（普通型高中）" }));
-    await user.type(screen.getByLabelText("姓氏（選填）"), " 王 ");
+    await user.type(screen.getByLabelText("公開名稱（選填）"), " 王老師 ");
     await user.click(screen.getByRole("button", { name: "完成註冊" }));
     expect(await screen.findByRole("heading", { name: "歡迎來到 Manna", level: 1 })).toBeInTheDocument();
     expect(api.lastBody("POST", "/api/auth/google/register")).toEqual({
       school_track: "general",
-      surname: "王",
+      public_name: "王老師",
     });
   });
 

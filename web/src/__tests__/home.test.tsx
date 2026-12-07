@@ -388,7 +388,7 @@ describe("the top bar", () => {
 
     const menu = await openAccountMenu(user);
     expect(menu.getByText("T-2026-001")).toBeInTheDocument();
-    expect(menu.getByRole("button", { name: "設定稱呼" })).toBeInTheDocument();
+    expect(menu.getByRole("link", { name: "個人設定" })).toHaveAttribute("href", "/settings");
     expect(menu.getByRole("button", { name: "登出" })).toBeInTheDocument();
     // A teacher does not see the 管理 links.
     expect(menu.queryByText("管理")).not.toBeInTheDocument();
@@ -414,67 +414,41 @@ describe("the top bar", () => {
     ]);
   });
 
-  it("saves 姓氏 from the account menu; an empty one clears it", async () => {
+  it("the account menu shows her card and leads to 個人設定", async () => {
     signIn();
-    const api = mockApi({
-      ...baseRoutes(),
-      "PUT /api/me/surname": (call: MockCall) => {
-        const raw = (call.body as { surname: string | null }).surname;
-        // Strip a trailing 老師 like the server does.
-        const cleaned = raw ? raw.replace(/老師$/, "") : null;
-        return { surname: cleaned };
-      },
-    });
+    mockApi({ ...baseRoutes(), "GET /api/me": { ...teacher, public_name: "王老師" } });
     const user = userEvent.setup();
     renderApp("/");
     await screen.findByRole("heading", { name: HOME, level: 2 });
 
-    // Set surname to 王
     const menu = await openAccountMenu(user);
-    await user.click(menu.getByRole("button", { name: "設定姓氏" }));
-    await user.type(menu.getByRole("textbox", { name: "姓氏" }), "王");
-    await user.click(menu.getByRole("button", { name: "儲存" }));
-    await waitFor(() =>
-      expect(api.lastBody("PUT", "/api/me/surname")).toEqual({ surname: "王" }),
-    );
-
-    // Reopen — button should now say 修改姓氏
-    const menu2 = await openAccountMenu(user);
-    expect(menu2.getByRole("button", { name: "修改姓氏" })).toBeInTheDocument();
-
-    // Clear and save
-    await user.click(menu2.getByRole("button", { name: "修改姓氏" }));
-    const input = menu2.getByRole("textbox", { name: "姓氏" });
-    await user.clear(input);
-    await user.click(menu2.getByRole("button", { name: "儲存" }));
-    await waitFor(() =>
-      expect(api.lastBody("PUT", "/api/me/surname")).toEqual({ surname: null }),
-    );
+    expect(menu.getByText("王老師")).toBeInTheDocument();
+    expect(menu.getByText("T-2026-001")).toBeInTheDocument();
+    expect(menu.getByRole("link", { name: "個人設定" })).toHaveAttribute("href", "/settings");
+    // The inline 稱呼／姓氏 forms and the 我的名片 link are gone; 稱呼 is edited in 個人設定.
+    expect(menu.queryByRole("button", { name: "設定稱呼" })).not.toBeInTheDocument();
+    expect(menu.queryByRole("link", { name: "我的名片" })).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("link", { name: "個人設定" })).not.toBeInTheDocument();
   });
 
-  it("saves 稱呼 and greets her by it; an empty one clears it", async () => {
+  it("saves 稱呼 in 個人設定 and greets her by it", async () => {
     signIn();
     const api = mockApi({
       ...baseRoutes(),
+      "GET /api/me/setup": { dismissed: false, items: [] },
       "PUT /api/me/display-name": (call: MockCall) => ({ display_name: (call.body as { display_name: string | null }).display_name }),
     });
     const user = userEvent.setup();
-    renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 2 });
-    const menu = await openAccountMenu(user);
-    await user.click(menu.getByRole("button", { name: "設定稱呼" }));
-    await user.type(menu.getByRole("textbox", { name: "稱呼" }), " 林老師 ");
-    await user.click(menu.getByRole("button", { name: "儲存" }));
-    await waitFor(() => expect(api.lastBody("PUT", "/api/me/display-name")).toEqual({ display_name: "林老師" }));
-    await waitFor(() => expect(document.querySelector(".home-greeting")?.textContent).toMatch(/，林老師$/));
-    expect(screen.getByRole("button", { name: "帳號選單：林老師" })).toBeInTheDocument();
+    renderApp("/settings");
+    const about = await screen.findByRole("region", { name: "個人資料" });
 
-    const again = await openAccountMenu(user);
-    await user.click(again.getByRole("button", { name: "修改稱呼" }));
-    await user.clear(again.getByRole("textbox", { name: "稱呼" }));
-    await user.click(again.getByRole("button", { name: "儲存" }));
-    await waitFor(() => expect(api.lastBody("PUT", "/api/me/display-name")).toEqual({ display_name: null }));
-    await waitFor(() => expect(document.querySelector(".home-greeting")?.textContent).toMatch(/，老師$/));
+    await user.type(within(about).getByLabelText("稱呼"), "林老師");
+    await user.click(within(about).getByRole("button", { name: "儲存" }));
+
+    await waitFor(() => expect(api.lastBody("PUT", "/api/me/display-name")).toEqual({ display_name: "林老師" }));
+    // The top bar follows the new 稱呼 right away.
+    await waitFor(() => expect(screen.getByRole("button", { name: "帳號選單：林老師" })).toBeInTheDocument());
   });
 
   it("shows the saved 稱呼 from the server at sign-in", async () => {
@@ -543,37 +517,6 @@ describe("首頁: other fixes", () => {
     const nav = within(screen.getByRole("navigation", { name: "主要導覽" }));
     await waitFor(() => expect(nav.getByRole("link", { name: /^課程反思/ })).toHaveAttribute("aria-current", "true"));
     expect(nav.getByRole("link", { name: /^課堂紀錄/ })).not.toHaveAttribute("aria-current");
-  });
-
-  it("gives focus back to 設定稱呼 after the form closes", async () => {
-    signIn();
-    mockApi({
-      ...baseRoutes(),
-      "PUT /api/me/display-name": () => ({ display_name: null }),
-    });
-    const user = userEvent.setup();
-    renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 2 });
-    const menu = await openAccountMenu(user);
-    await user.click(menu.getByRole("button", { name: "設定稱呼" }));
-    await user.click(menu.getByRole("button", { name: "取消" }));
-    expect(menu.getByRole("button", { name: "設定稱呼" })).toHaveFocus();
-  });
-
-  it("counts a 稱呼 in characters, not UTF-16 units", async () => {
-    signIn();
-    const api = mockApi({
-      ...baseRoutes(),
-      "PUT /api/me/display-name": (call: MockCall) => ({ display_name: (call.body as { display_name: string }).display_name }),
-    });
-    const user = userEvent.setup();
-    renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 2 });
-    const menu = await openAccountMenu(user);
-    await user.click(menu.getByRole("button", { name: "設定稱呼" }));
-    await user.type(menu.getByRole("textbox", { name: "稱呼" }), "😀".repeat(20));
-    await user.click(menu.getByRole("button", { name: "儲存" }));
-    await waitFor(() => expect(api.callsTo("PUT", "/api/me/display-name")).toHaveLength(1));
   });
 
   it("Escape closes an open popover first and leaves the drawer open", async () => {
