@@ -41,18 +41,23 @@ export function FollowUpPrompt(props: {
   const answerRef = useRef<HTMLTextAreaElement>(null);
   const slotRef = useRef<HTMLDivElement>(null);
   const phase = state.phase;
+  // CorePage passes a new inline onFocused on every render, so the focus effect reads it from here.
+  const onFocusedRef = useRef(onFocused);
 
-  // The answer box takes focus once, right after the teacher clicked the hint. A remount (switching
-  // 重要概念 tabs) never focuses again, and neither does a question that arrives while the teacher
-  // is typing in another cell.
+  useEffect(() => {
+    onFocusedRef.current = onFocused;
+  }, [onFocused]);
+
+  // The answer box takes focus once, right after the teacher clicked the hint. The request is spent
+  // whether or not focus moved: a question that arrives while the teacher is typing in another cell
+  // must not pull focus in on a later render, and a remount (switching 重要概念 tabs) never focuses.
   useEffect(() => {
     if (!state.focusOnOpen || phase !== "open") return;
     const active = document.activeElement;
     const stillHere = active === document.body || (slotRef.current?.contains(active) ?? false);
-    if (!stillHere) return;
-    answerRef.current?.focus();
-    onFocused();
-  }, [state.focusOnOpen, phase, onFocused]);
+    if (stillHere) answerRef.current?.focus();
+    onFocusedRef.current();
+  }, [state.focusOnOpen, phase]);
 
   /** The hint is gone: put the teacher back where they were writing. */
   function dismiss() {

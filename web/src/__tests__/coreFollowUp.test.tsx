@@ -125,6 +125,8 @@ describe("CoRe page", () => {
 
     const hint = await q1.findByRole("button", { name: "Manna 有個問題想問你" });
     expect(hint).toBeInTheDocument();
+    // only the hint text is announced: the live region holds the text, the button is not a region
+    expect(q1.getByText("Manna 有個問題想問你", { selector: 'p.sr-only[aria-live="polite"]' })).toBeInTheDocument();
     // the hint never takes focus away from the cell the teacher moved into
     expect(q2.getByRole("textbox")).toHaveFocus();
   });
@@ -179,6 +181,8 @@ describe("CoRe page", () => {
 
     const region = await screen.findByRole("region", { name: "Manna 的問題" });
     expect(within(region).getByText(QUESTION)).toBeInTheDocument();
+    // the prompt itself is not inside any live region: only the hint text is announced
+    expect(region.closest("[aria-live]")).toBeNull();
     const answer = within(region).getByRole("textbox", { name: "你的回答（可以不回答）" });
     await waitFor(() => expect(answer).toHaveFocus());
 
@@ -375,6 +379,10 @@ describe("CoRe page", () => {
 
     // switching 重要概念 keeps the half-written answer and never moves focus
     await user.click(screen.getByRole("tab", { name: /重要概念 2/ }));
+    // focus is back on the body: a remount must not pull it into the answer box
+    act(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+    });
     await user.click(screen.getByRole("tab", { name: /重要概念 1/ }));
 
     const again = await screen.findByRole("region", { name: "Manna 的問題" });
@@ -451,5 +459,229 @@ describe("CoRe page", () => {
         { answer: "是指先抓出句子的主干。" },
       ]),
     );
+  });
+
+  it("stops asking when the hint is dismissed while Manna is thinking", async () => {
+    signIn();
+    // Manna's question is held back until the test lets it through.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const api = mockApi(
+      coreRoutes({
+        [`POST ${ASSIST}`]: async () => {
+          await gate;
+          return {
+            interaction_id: 103,
+            status: "shown",
+            message: null,
+            output: { level: 3, text: QUESTION },
+            sources: [],
+          };
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/units/1/core");
+
+    const q1 = await cell(/Q1/);
+    await user.type(q1.getByRole("textbox"), "先讀懂題目");
+    await leaveTo(user, /Q2/);
+    await user.click(await q1.findByRole("button", { name: "Manna 有個問題想問你" }));
+    await waitFor(() => expect(api.callsTo("POST", ASSIST)).toHaveLength(1));
+
+    // Manna is still thinking: 「不用了」 stops the ask before anything is opened
+    await user.click(q1.getByRole("button", { name: "不用了" }));
+    await waitFor(() => expect(api.callsTo("POST", DISMISS)).toHaveLength(1));
+
+    await act(async () => {
+      release();
+    });
+
+    expect(api.callsTo("POST", OPEN)).toHaveLength(0);
+    expect(screen.queryByRole("region", { name: "Manna 的問題" })).not.toBeInTheDocument();
+  });
+
+  it("never pulls focus in later once the question arrived elsewhere", async () => {
+    signIn();
+    // Manna's question is held back until the test lets it through.
+    let releaseAsk!: () => void;
+    const askGate = new Promise<void>((resolve) => {
+      releaseAsk = resolve;
+    });
+    // The draft save the test triggers waits until it lets it through.
+    let releaseSave!: () => void;
+    const saveGate = new Promise<void>((resolve) => {
+      releaseSave = resolve;
+    });
+    let holdSave = false;
+    const api = mockApi(
+      coreRoutes({
+        [`POST ${ASSIST}`]: async () => {
+          await askGate;
+          return {
+            interaction_id: 103,
+            status: "shown",
+            message: null,
+            output: { level: 3, text: QUESTION },
+            sources: [],
+          };
+        },
+        [`PUT ${DRAFT}`]: async (call: MockCall) => {
+          if (holdSave) await saveGate;
+          const body = call.body as CoreDraftRequest;
+          return coreVersion(
+            body.focuses.map((f, i) => focus(f.id ?? 900 + i, f.position, f.big_idea)),
+          );
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/units/1/core");
+
+    const q1 = await cell(/Q1/);
+    await user.type(q1.getByRole("textbox"), "先讀懂題目");
+    await leaveTo(user, /Q2/);
+    await user.click(await q1.findByRole("button", { name: "Manna 有個問題想問你" }));
+
+    // Manna is still thinking, so the teacher moves into another cell.
+    const q2 = await cell(/Q2/);
+    await user.click(q2.getByRole("textbox"));
+    expect(q2.getByRole("textbox")).toHaveFocus();
+
+    await act(async () => {
+      releaseAsk();
+    });
+
+    const region = await screen.findByRole("region", { name: "Manna 的問題" });
+    expect(within(region).getByText(QUESTION)).toBeInTheDocument();
+    // the question arrives without pulling focus out of the cell being written
+    expect(q2.getByRole("textbox")).toHaveFocus();
+
+    // the one-time focus request is spent, so a later save never pulls focus into the box
+    holdSave = true;
+    await user.type(q2.getByRole("textbox"), "，再說清楚一點");
+    await user.click(screen.getByRole("button", { name: "儲存草稿" }));
+    await waitFor(() => expect(api.callsTo("PUT", DRAFT).length).toBeGreaterThan(1));
+
+    act(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+    });
+
+    await act(async () => {
+      holdSave = false;
+      releaseSave();
+    });
+
+    const still = screen.getByRole("region", { name: "Manna 的問題" });
+    expect(within(still).getByRole("textbox", { name: "你的回答（可以不回答）" })).not.toHaveFocus();
+  });
+
+  it("clicking the cell's own help is not leaving it", async () => {
+    signIn();
+    const api = mockApi(coreRoutes());
+    const user = userEvent.setup();
+    renderApp("/units/1/core");
+
+    const q1 = await cell(/Q1/);
+    await user.type(q1.getByRole("textbox"), "先讀懂題目");
+    // the click lands on a control inside the same cell, so the cell was not left
+    await user.click(q1.getByRole("button", { name: "需要協助" }));
+    await waitFor(() => expect(api.callsTo("POST", ASSIST)).toHaveLength(1));
+
+    expect(api.callsTo("POST", FOLLOW_UPS)).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: "Manna 有個問題想問你" })).not.toBeInTheDocument();
+
+    await leaveTo(user, /Q2/);
+    await waitFor(() => expect(api.callsTo("POST", FOLLOW_UPS)).toHaveLength(1));
+    expect(api.lastBody("POST", FOLLOW_UPS)).toEqual({ focus_id: 11, question_id: "Q1" });
+  });
+
+  it("a Safari click on the cell's own control waits for the next focus", async () => {
+    signIn();
+    const api = mockApi(coreRoutes());
+    const user = userEvent.setup();
+    renderApp("/units/1/core");
+
+    const q1 = await cell(/Q1/);
+    const textarea = q1.getByRole("textbox");
+    await user.type(textarea, "先讀懂題目");
+    // Safari does not focus the button on click: the pointer-down is all the blur can see
+    act(() => {
+      q1
+        .getByRole("button", { name: "需要協助" })
+        .dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    });
+    act(() => {
+      textarea.blur();
+    });
+    // the cell is not left yet: the deferred leave waits for the next focus
+    expect(api.callsTo("POST", FOLLOW_UPS)).toHaveLength(0);
+
+    // the next focus outside the cell decides it: the cell was left
+    await leaveTo(user, /Q2/);
+    await waitFor(() => expect(api.callsTo("POST", FOLLOW_UPS)).toHaveLength(1));
+
+    // a pointer-down on the answer box itself is a real leave: no further focus is needed
+    await user.click(textarea);
+    await user.type(textarea, "，再說清楚一點");
+    act(() => {
+      textarea.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    });
+    act(() => {
+      textarea.blur();
+    });
+    await waitFor(() => expect(api.callsTo("POST", FOLLOW_UPS)).toHaveLength(2));
+  });
+
+  it("offers for the newer answer when the cell is left again while saving", async () => {
+    signIn();
+    // The first draft save waits until the test lets it through.
+    let releaseSave!: () => void;
+    const saveGate = new Promise<void>((resolve) => {
+      releaseSave = resolve;
+    });
+    let holdSave = false;
+    const api = mockApi(
+      coreRoutes({
+        [`PUT ${DRAFT}`]: async (call: MockCall) => {
+          if (holdSave) await saveGate;
+          const body = call.body as CoreDraftRequest;
+          return coreVersion(
+            body.focuses.map((f, i) => focus(f.id ?? 900 + i, f.position, f.big_idea)),
+          );
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/units/1/core");
+
+    const q1 = await cell(/Q1/);
+    const textarea = q1.getByRole("textbox");
+    await user.type(textarea, "先讀懂題目");
+
+    // leaving starts an offer whose draft save is still running
+    holdSave = true;
+    await leaveTo(user, /Q2/);
+    await waitFor(() => expect(api.callsTo("PUT", DRAFT).length).toBeGreaterThan(0));
+
+    // the teacher writes more and leaves again while that offer is still saving
+    await user.click(textarea);
+    await user.type(textarea, "，再說清楚一點");
+    await leaveTo(user, /Q2/);
+
+    await act(async () => {
+      holdSave = false;
+      releaseSave();
+    });
+
+    // the older answer is dropped and exactly one hint follows the newer one
+    await waitFor(() => expect(api.callsTo("POST", FOLLOW_UPS)).toHaveLength(1));
+    expect(api.lastBody("POST", FOLLOW_UPS)).toEqual({ focus_id: 11, question_id: "Q1" });
+    const kinds = api.calls.map((c) => `${c.method} ${c.path}`);
+    const offeredAt = kinds.lastIndexOf(`POST ${FOLLOW_UPS}`);
+    expect(kinds.lastIndexOf(`PUT ${DRAFT}`, offeredAt)).toBeLessThan(offeredAt);
+    expect(await q1.findByRole("button", { name: "Manna 有個問題想問你" })).toBeInTheDocument();
   });
 });

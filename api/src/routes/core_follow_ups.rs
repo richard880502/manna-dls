@@ -77,11 +77,13 @@ pub async fn offer(
         return Err(AppError::bad_request("題號不正確。"));
     }
     let mut tx = state.db.begin().await?;
-    // The focus must belong to this unit and not have been removed.
+    // The focus must belong to this unit, not have been removed, and be a focus of the
+    // pre-teaching version: Manna asks about what the teacher wrote before teaching, so a focus
+    // of a post-teaching revision (`core_versions.phase = 'post'`) is a 404 like an unknown one.
     let focus_id: Option<i64> = sqlx::query_scalar(
         "SELECT f.id FROM core_focuses f
           JOIN core_versions v ON v.id = f.core_version_id
-         WHERE f.id = $1 AND v.unit_id = $2 AND f.deleted_at IS NULL",
+         WHERE f.id = $1 AND v.unit_id = $2 AND v.phase = 'pre' AND f.deleted_at IS NULL",
     )
     .bind(req.focus_id)
     .bind(unit_id)
@@ -92,10 +94,12 @@ pub async fn offer(
     };
     // Lock the cell's row before looking for an existing follow-up: two requests at the same time
     // would otherwise both miss the existing row and both insert an offer for one answer version.
+    // `FOR NO KEY UPDATE` still makes two offers for one cell wait for each other, and unlike
+    // `FOR UPDATE` it does not block the foreign-key checks (KEY SHARE) other writers take.
     let cell: Option<(String, String, i64)> = sqlx::query_as(
         "SELECT status, answer, id FROM core_responses
           WHERE core_focus_id = $1 AND question_id = $2
-          FOR UPDATE",
+          FOR NO KEY UPDATE",
     )
     .bind(focus_id)
     .bind(&req.question_id)
@@ -165,7 +169,7 @@ pub struct OpenRequest {
 
 /// `POST /api/core/follow-ups/{id}/open`: the teacher opened Manna's question. `opened_at` is
 /// set the first time; a given interaction must be this teacher's shown level-3 core assist for
-/// this very cell, and its text becomes the question.
+/// this very cell, and its text becomes the question. A dismissed follow-up stays closed.
 pub async fn open(
     State(state): State<AppState>,
     teacher: AuthTeacher,
@@ -184,6 +188,10 @@ pub async fn open(
     if follow_up.answered_at.is_some() {
         tx.commit().await?;
         return Ok(Json(follow_up));
+    }
+    // Dismissed means the teacher closed the question: it is not opened again.
+    if follow_up.dismissed_at.is_some() {
+        return Err(AppError::Conflict("這個問題已經關掉了。".into()));
     }
     let question = match req.ai_interaction_id {
         Some(interaction_id) => {
@@ -239,7 +247,8 @@ pub struct AnswerRequest {
 
 /// `PUT /api/core/follow-ups/{id}`: the teacher's answer to Manna's question. Only an opened and
 /// still unanswered follow-up takes one, and it must actually carry a question: a follow-up that
-/// was opened but has no question (Manna produced none) is answered like one never opened.
+/// was opened but has no question (Manna produced none) is answered like one never opened. A
+/// dismissed follow-up takes none.
 pub async fn answer(
     State(state): State<AppState>,
     teacher: AuthTeacher,
@@ -260,6 +269,10 @@ pub async fn answer(
         .execute(&mut *tx)
         .await?;
     let follow_up = own_follow_up(&mut *tx, id, teacher.id()).await?;
+    // Dismissed means the teacher closed the question: it takes no answer.
+    if follow_up.dismissed_at.is_some() {
+        return Err(AppError::Conflict("這個問題已經關掉了。".into()));
+    }
     if follow_up.opened_at.is_none() {
         return Err(AppError::Conflict("請先打開 Manna 的問題。".into()));
     }

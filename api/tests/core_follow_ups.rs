@@ -148,6 +148,50 @@ async fn level_three_help_layers(db: &sqlx::PgPool, focus: i64) -> Vec<i64> {
     .expect("the research view")
 }
 
+/// A unit whose pre-teaching CoRe has one focus with these answers and is completed.
+async fn pre_unit(app: &common::TestApp, t: &str, title: &str, answers: &[(&str, &str)]) -> i64 {
+    let unit = app.create_unit(t, title).await;
+    let responses: serde_json::Map<String, Value> = answers
+        .iter()
+        .map(|(q, a)| {
+            (
+                q.to_string(),
+                json!({ "answer": a, "status": "filled", "content_source": "self" }),
+            )
+        })
+        .collect();
+    let (s, v) = app
+        .put(
+            &format!("/api/units/{unit}/core/draft"),
+            Some(t),
+            json!({ "focuses": [{ "position": 1, "big_idea": "倒裝句", "responses": responses }] }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, v) = app
+        .post(
+            &format!("/api/units/{unit}/core/complete"),
+            Some(t),
+            json!({}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    unit
+}
+
+/// Starts the post-teaching revision of `unit`; the response names that version and its focuses.
+async fn start(app: &common::TestApp, t: &str, unit: i64) -> Value {
+    let (s, v) = app
+        .post(
+            &format!("/api/units/{unit}/core/revision"),
+            Some(t),
+            json!({}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    v
+}
+
 #[tokio::test]
 async fn a_written_cell_is_offered_once_per_answer() {
     let app = test_app!();
@@ -672,5 +716,104 @@ async fn an_opened_follow_up_without_a_question_cannot_be_answered() {
     assert!(
         !unopened(&app.db, id).await,
         "the question is opened, it just has no question yet"
+    );
+}
+
+#[tokio::test]
+async fn a_dismissed_follow_up_cannot_be_opened_or_answered() {
+    let app = test_app!();
+    let t = app.teacher("T-FU-012", "general").await;
+    let unit = app.create_unit(&t, "Unit Follow Up").await;
+    let focus = save_draft(
+        &app,
+        &t,
+        unit,
+        json!({
+            "Q1": { "answer": "學生能用倒裝句描述兩個優點", "status": "filled" },
+            "Q2": { "answer": "學生能說明為什麼要學這個重點", "status": "filled" }
+        }),
+        None,
+    )
+    .await;
+
+    // A question the teacher never opened: dismissing it closes it, and opening it again is
+    // refused, so the row stays unopened.
+    let (s, v) = offer(&app, &t, unit, focus, "Q1").await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let closed = v["id"].as_i64().expect("the follow-up id");
+    let (s, v) = dismiss(&app, &t, closed).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(
+        !v["dismissed_at"].is_null(),
+        "the question is dismissed: {v}"
+    );
+
+    let (s, v) = open(&app, &t, closed, None).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
+    assert!(
+        err_message(&v).contains("這個問題已經關掉了。"),
+        "{}",
+        err_message(&v)
+    );
+    assert!(unopened(&app.db, closed).await, "a dismissed question stays closed");
+
+    // A question that was opened with Manna's question and then dismissed takes no answer.
+    let (s, v) = offer(&app, &t, unit, focus, "Q2").await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let opened = v["id"].as_i64().expect("the follow-up id");
+    let (interaction, _) = assist(&app, &t, unit, focus, "Q2", 3).await;
+    let (s, v) = open(&app, &t, opened, Some(interaction)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(!v["opened_at"].is_null(), "opening stamps the time");
+
+    let (s, v) = dismiss(&app, &t, opened).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(
+        !v["dismissed_at"].is_null(),
+        "an opened question may still be dismissed: {v}"
+    );
+
+    let (s, v) = answer(&app, &t, opened, "我會用課文裡的夜市情境讓學生練習。").await;
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
+    assert!(
+        err_message(&v).contains("這個問題已經關掉了。"),
+        "{}",
+        err_message(&v)
+    );
+    let stored: Option<String> =
+        sqlx::query_scalar("SELECT answer FROM core_follow_ups WHERE id = $1")
+            .bind(opened)
+            .fetch_one(&app.db)
+            .await
+            .expect("the follow-up row");
+    assert!(stored.is_none(), "a dismissed question stores no answer: {stored:?}");
+}
+
+#[tokio::test]
+async fn a_post_teaching_focus_gets_no_follow_up() {
+    let app = test_app!();
+    let t = app.teacher("T-FU-013", "general").await;
+    let unit = pre_unit(
+        &app,
+        &t,
+        "Unit Follow Up",
+        &[("Q1", "學生能用倒裝句描述兩個優點")],
+    )
+    .await;
+
+    // Manna asks about what the teacher wrote before teaching, so a focus of the post-teaching
+    // revision is not one she can offer a question for.
+    let r = start(&app, &t, unit).await;
+    assert_eq!(r["version"]["phase"], "post", "{r}");
+    let post_focus = r["version"]["focuses"][0]["id"]
+        .as_i64()
+        .expect("the focus of the revision");
+
+    let (s, v) = offer(&app, &t, unit, post_focus, "Q1").await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
+    assert!(
+        err_message(&v).contains("找不到這個重要概念。"),
+        "{}",
+        err_message(&v)
     );
 }

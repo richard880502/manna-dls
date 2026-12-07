@@ -101,6 +101,8 @@ function CoreEditor({ unitId }: { unitId: number }) {
   const enteredWith = useRef<Record<string, string>>({});
   // Cells with an offer request still running: one offer per cell at a time.
   const offerInFlight = useRef<Set<string>>(new Set());
+  // Cells left again while their offer was running: the newer answer gets a hint once it is done.
+  const offerAgain = useRef<Set<string>>(new Set());
   // Bumped whenever cached examples are dropped, so a request still in flight is ignored.
   const exampleEpoch = useRef(0);
   // The unit type the cached examples were fetched under; a different type invalidates them.
@@ -418,8 +420,11 @@ function CoreEditor({ unitId }: { unitId: number }) {
     if (cell.answer === enteredWith.current[key]) return;
     const current = followUpsRef.current[key];
     if (current?.phase === "asking" || current?.phase === "open") return;
-    // One offer per cell at a time: a second blur while the first is running does nothing.
-    if (offerInFlight.current.has(key)) return;
+    // One offer per cell at a time: a second blur while the first is running waits behind it.
+    if (offerInFlight.current.has(key)) {
+      offerAgain.current.add(key);
+      return;
+    }
     offerInFlight.current.add(key);
     try {
       const failed = await flush();
@@ -450,6 +455,8 @@ function CoreEditor({ unitId }: { unitId: number }) {
       // A hint is never an error for the teacher: the offer simply does not show.
     } finally {
       offerInFlight.current.delete(key);
+      // The teacher left again while this offer was saving: offer for the answer written since.
+      if (offerAgain.current.delete(key)) void offerFollowUp(focusKey, q);
     }
   }
 
@@ -460,6 +467,11 @@ function CoreEditor({ unitId }: { unitId: number }) {
     const current = followUpsRef.current[key];
     if (!current) return;
     setFollowUp(key, { ...current, phase: "asking", error: null });
+    // 「不用了」 removes the state or moves the phase on: only this ask may still continue.
+    const stillAsking = () => {
+      const now = followUpsRef.current[key];
+      return now !== undefined && now.followUp.id === current.followUp.id && now.phase === "asking";
+    };
     let shown: AiResult<CoreAssistOutput> | null = null;
     let assistError: string | null = null;
     let message: string | null = null;
@@ -476,6 +488,8 @@ function CoreEditor({ unitId }: { unitId: number }) {
     } catch (err) {
       assistError = errorMessage(err);
     }
+    // Dismissed while Manna was thinking: stop here, without opening or writing anything back.
+    if (!stillAsking()) return;
     let openError: string | null = null;
     let opened: FollowUpState["followUp"] = current.followUp;
     try {
@@ -486,6 +500,8 @@ function CoreEditor({ unitId }: { unitId: number }) {
     } catch (err) {
       openError = errorMessage(err);
     }
+    // Dismissed while the open request was in flight: the API refused it, so nothing is written back.
+    if (!stillAsking()) return;
     if (shown && !openError) {
       setFollowUp(key, {
         ...current,
@@ -728,21 +744,22 @@ function CoreEditor({ unitId }: { unitId: number }) {
                       onLeave={() => void offerFollowUp(activeFocus.key, question.id)}
                       onHelp={() => openHelp(activeFocus.key, question.id)}
                     >
-                      {/* Always rendered, so the hint is announced when it appears. */}
-                      <div className="follow-up-live" aria-live="polite">
-                        {followUp && showFollowUp ? (
-                          <FollowUpPrompt
-                            key={followUp.followUp.id}
-                            state={followUp}
-                            cellId={cellId}
-                            onAsk={() => void askFollowUp(activeFocus.key, question.id)}
-                            onDraft={(text) => setFollowUpDraft(key, text)}
-                            onAnswer={(text) => void answerFollowUp(key, text)}
-                            onDismiss={() => dismissFollowUp(key)}
-                            onFocused={() => clearFollowUpFocus(key)}
-                          />
-                        ) : null}
-                      </div>
+                      {/* Only the hint is announced; the prompt has its own status texts. */}
+                      <p className="sr-only" aria-live="polite">
+                        {followUp && showFollowUp && followUp.phase === "hint" ? "Manna 有個問題想問你" : ""}
+                      </p>
+                      {followUp && showFollowUp ? (
+                        <FollowUpPrompt
+                          key={followUp.followUp.id}
+                          state={followUp}
+                          cellId={cellId}
+                          onAsk={() => void askFollowUp(activeFocus.key, question.id)}
+                          onDraft={(text) => setFollowUpDraft(key, text)}
+                          onAnswer={(text) => void answerFollowUp(key, text)}
+                          onDismiss={() => dismissFollowUp(key)}
+                          onFocused={() => clearFollowUpFocus(key)}
+                        />
+                      ) : null}
                     </CoreCell>
                   );
                 })}

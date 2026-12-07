@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import type { FocusEvent, ReactNode } from "react";
 import type { CoreQuestion } from "../../api/types";
 import type { CellState } from "../../lib/core";
@@ -40,19 +41,78 @@ export function CoreCell({
   children,
 }: CoreCellProps) {
   const labelId = `${cellId}-label`;
+  // Safari (macOS and iPad) and Firefox on macOS do not focus a button or checkbox on click: the
+  // pointer-down inside the cell is what tells such a blur apart from a real leave. It records the
+  // element pressed, since moving the caret in the already-focused box changes no focus.
+  const pointerDown = useRef<Element | null>(null);
+  // Removes the one-shot focusin listener of a leave that is still waiting to be decided.
+  const pendingLeave = useRef<(() => void) | null>(null);
+  // The document listener must never call a stale onLeave.
+  const onLeaveRef = useRef(onLeave);
+
+  useEffect(() => {
+    onLeaveRef.current = onLeave;
+  }, [onLeave]);
+
+  // The listener of a deferred leave must not outlive the cell.
+  useEffect(() => {
+    return () => {
+      pendingLeave.current?.();
+      pendingLeave.current = null;
+    };
+  }, []);
+
+  function cancelPendingLeave() {
+    const pending = pendingLeave.current;
+    pendingLeave.current = null;
+    pending?.();
+  }
+
+  function onBlur(event: FocusEvent<HTMLFieldSetElement>) {
+    const pressed = pointerDown.current;
+    pointerDown.current = null;
+    const next = event.relatedTarget as Node | null;
+    // Focus moved between the cell's own controls: neither entering nor leaving.
+    if (next !== null && event.currentTarget.contains(next)) return;
+    // A blur with no relatedTarget is a click on this cell's own control only when the pointer went
+    // down inside this fieldset, on an element other than the one losing focus.
+    const target = event.target as Node | null;
+    const clickedOwnControl =
+      pressed !== null &&
+      event.currentTarget.contains(pressed) &&
+      (target === null || (pressed !== target && !target.contains(pressed)));
+    if (next !== null || !clickedOwnControl) {
+      onLeave?.();
+      return;
+    }
+    // The click on this cell's own control blurred the box without saying where focus went: wait for
+    // the next focus before deciding the cell was left.
+    const fieldset = event.currentTarget;
+    const onFocusIn = (focusEvent: Event) => {
+      cancelPendingLeave();
+      const target = focusEvent.target as Node | null;
+      if (target === null || !fieldset.contains(target)) onLeaveRef.current?.();
+    };
+    document.addEventListener("focusin", onFocusIn);
+    pendingLeave.current = () => document.removeEventListener("focusin", onFocusIn);
+  }
+
   return (
-    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- focus entering or leaving the cell, not a click or key handler
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- focus and pointer tracking for the cell, not a click or key handler
     <fieldset
       className={`core-cell${cell.noIdea ? " is-no-idea" : ""}${isHelpActive ? " is-help-active" : ""}${
         highlighted ? " is-route-highlight" : ""
       }`}
       aria-labelledby={labelId}
+      onPointerDown={(event) => {
+        pointerDown.current = event.target as Element | null;
+      }}
       onFocus={(event) => {
+        pointerDown.current = null;
+        cancelPendingLeave();
         if (fromOutside(event)) onEnter?.();
       }}
-      onBlur={(event) => {
-        if (fromOutside(event)) onLeave?.();
-      }}
+      onBlur={onBlur}
     >
       <div className="core-cell-head">
         <label id={labelId} htmlFor={`${cellId}-answer`} className="core-question">
