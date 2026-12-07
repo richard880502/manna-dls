@@ -22,7 +22,7 @@
   --color-ink: #191919;
   --color-ink-2: #3d3d3d;
   --color-muted: #666666; /* 5.4:1 on the page, 5.0:1 on the left column */
-  --color-field-edge: #858585; /* input and quiet-button outlines (3:1 or better on white and on the page) */
+  --color-field-edge: #858585; /* input, chip and quiet-button outlines (3:1 or better on white and on the page) */
   --color-rule: #e6e2d5; /* a soft card border */
   --color-rule-strong: #d3cfc0;
 

@@ -109,13 +109,20 @@
   cursor: pointer;
 }
 
+/* Inside the field: the ring is drawn on the button, not past the field's edge. */
+.lib-search-clear:focus-visible {
+  outline-offset: -2px;
+}
+
 /* ================= category chips: one row (it scrolls sideways when it does not fit) ================= */
 .lib-chips {
   display: flex;
   gap: var(--space-xs);
   min-width: 0;
-  margin-top: var(--space-xs);
-  padding: var(--space-3xs) var(--space-3xs) var(--space-xs);
+  /* Padding on every side keeps the chips' focus rings inside the scrolling box; the negative side
+     margins put the chips back in line with the search field. */
+  margin: var(--space-3xs) calc(-1 * var(--space-xs)) 0;
+  padding: var(--space-xs);
   overflow-x: auto;
   scrollbar-width: thin;
 }
@@ -643,10 +650,12 @@
     height: 10rem;
   }
 
-  /* Tags are many: one row that scrolls sideways, like the categories. */
+  /* Tags are many: one row that scrolls sideways, like the categories. The padding keeps the focus
+     rings inside the scrolling box; the negative margins cancel it so the row stays in place. */
   .lib-filters.is-tags {
     flex-wrap: nowrap;
-    padding-bottom: var(--space-2xs);
+    margin: calc(-1 * var(--space-xs)) calc(-1 * var(--space-xs)) calc(-1 * var(--space-2xs));
+    padding: var(--space-xs);
     overflow-x: auto;
     scrollbar-width: thin;
   }
