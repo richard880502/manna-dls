@@ -369,7 +369,7 @@ export function CoreExamplesAdmin() {
     setFormError(null);
     try {
       const input = toInput(draft);
-      if (editing) await api.admin.updateCoreExample(editing.code, input);
+      if (editing) await api.admin.updateCoreExample(editing.code, input, editing.version);
       else await api.admin.createCoreExample(input);
       closeForm();
       await reload();
@@ -386,6 +386,13 @@ export function CoreExamplesAdmin() {
     setConfirmCode(null);
     try {
       await api.admin.retireCoreExample(code);
+      // Focus the neighbour of the retired example in the current list: the one after it,
+      // or the one before it when it was last; 新增範例 when nothing is left.
+      const list = examples ?? [];
+      const index = list.findIndex((example) => example.code === code);
+      const neighbour = index >= 0 ? list[index + 1] ?? list[index - 1] : undefined;
+      if (neighbour) focusCode.current = neighbour.code;
+      else focusAddButton.current = true;
       await reload();
     } catch (err) {
       setLoadError(errorMessage(err));

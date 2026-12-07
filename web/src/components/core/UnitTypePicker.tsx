@@ -7,29 +7,23 @@ import { ErrorText } from "../common";
 interface UnitTypePickerProps {
   value: UnitType | null;
   onChange: (type: UnitType) => Promise<void>;
+  onSaved?: (type: UnitType) => void;
 }
 
 /** Radio group for the unit type; the server uses it to pick a layer-2 example (#286). */
-export function UnitTypePicker({ value, onChange }: UnitTypePickerProps) {
+export function UnitTypePicker({ value, onChange, onSaved }: UnitTypePickerProps) {
   const name = useId();
   const hintId = useId();
-  const [chosen, setChosen] = useState<UnitType | null>(value);
-  const [lastValue, setLastValue] = useState<UnitType | null>(value);
+  // The choice not saved yet; while it is null the radios show the parent's saved value.
+  const [pending, setPending] = useState<UnitType | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const queued = useRef<UnitType | null>(null);
   const running = useRef(false);
 
-  // Adopt the parent's value during render (no effect), and only while idle, so a
-  // save in flight never rewrites the radio the teacher just picked.
-  if (value !== lastValue && !saving) {
-    setLastValue(value);
-    setChosen(value);
-  }
-
   async function choose(type: UnitType) {
-    setChosen(type);
+    setPending(type);
     if (running.current) {
       // One request at a time: remember only the latest choice, send it when this one ends.
       queued.current = type;
@@ -39,14 +33,18 @@ export function UnitTypePicker({ value, onChange }: UnitTypePickerProps) {
     setSaving(true);
     setSaved(false);
     setError(null);
+    let last = type;
+    let ok = false;
     try {
       await onChange(type);
       while (queued.current !== null) {
         const next = queued.current;
         queued.current = null;
         await onChange(next);
+        last = next;
       }
       setSaved(true);
+      ok = true;
     } catch (err) {
       // An error stops the queue.
       queued.current = null;
@@ -54,7 +52,10 @@ export function UnitTypePicker({ value, onChange }: UnitTypePickerProps) {
     } finally {
       running.current = false;
       setSaving(false);
+      // Drop the pending choice so the radios fall back to the saved type.
+      setPending(null);
     }
+    if (ok) onSaved?.(last);
   }
 
   return (
@@ -67,7 +68,7 @@ export function UnitTypePicker({ value, onChange }: UnitTypePickerProps) {
               type="radio"
               name={name}
               value={t}
-              checked={chosen === t}
+              checked={(pending ?? value) === t}
               onChange={() => void choose(t)}
             />
             {UNIT_TYPE_LABELS[t]}

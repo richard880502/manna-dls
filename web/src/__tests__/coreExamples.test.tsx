@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { CoreAssistRequest, CoreExample, UnitType } from "../api/types";
@@ -55,6 +55,26 @@ async function layer2(user: ReturnType<typeof userEvent.setup>) {
   const steps = await screen.findByRole("group", { name: "協助層級" });
   await user.click(await within(steps).findByRole("button", { name: "繼續：提供思考面向" }));
   return screen.findByRole("region", { name: "其他單元的例子" });
+}
+
+/** Reopen a cell's help panel; step to layer 2 only when it is still on layer 1. */
+async function reopenLayer2(user: ReturnType<typeof userEvent.setup>, name: RegExp) {
+  const q = await cell(name);
+  await user.click(q.getByRole("button", { name: "需要協助" }));
+  const panel = await screen.findByRole("complementary", { name: "需要協助" });
+  await within(panel).findAllByText(/AI 提示第/);
+  const step = within(panel).queryByRole("button", { name: "繼續：提供思考面向" });
+  if (step) await user.click(step);
+  return panel;
+}
+
+/** A promise the test settles by hand, to keep a request in flight. */
+function deferred<T = unknown>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
 }
 
 function example(id: number, code: string, extra: Partial<CoreExample> = {}): CoreExample {
@@ -304,6 +324,92 @@ describe("CoRe page", () => {
     );
   });
 
+  it("an example seen in another cell comes back after a unit-type change", async () => {
+    signIn();
+    let saved = false;
+    const api = mockApi(
+      coreRoutes({
+        [`POST ${ASSIST}`]: assist,
+        "PUT /api/units/1": (call: MockCall) => {
+          saved = true;
+          return { ...unit, ...(call.body as object) };
+        },
+        [`GET ${EXAMPLE}`]: () =>
+          saved
+            ? { example: fakeNewsQ2, unit_type: "text_literacy" }
+            : { example: fakeNewsQ2, unit_type: null },
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/units/1/core");
+
+    await layer2(user);
+    expect(await screen.findByRole("region", { name: "其他單元的例子" })).toBeInTheDocument();
+
+    // The teacher moves to another question before changing the unit type.
+    const q1 = await cell(/你希望學生學會什麼？/);
+    await user.click(q1.getByRole("button", { name: "需要協助" }));
+
+    const types = await screen.findByRole("group", { name: "單元類型" });
+    await user.click(within(types).getByRole("radio", { name: "文本讀寫" }));
+    expect(await within(types).findByRole("status")).toHaveTextContent("已儲存");
+
+    // Coming back to the question shows the example again.
+    await reopenLayer2(user, /為什麼要學這個/);
+    const region = await screen.findByRole("region", { name: "其他單元的例子" });
+    expect(region.textContent).toContain("出處：Battling Fake News（龍騰英文 5・文本讀寫）");
+    expect(within(region).getByText(fakeNewsQ2.body)).toBeInTheDocument();
+
+    await waitFor(() => expect(api.callsTo("GET", EXAMPLE)).toHaveLength(2));
+    const events = api.callsTo("POST", "/api/scaffold-events").map(
+      (c) => c.body as { action: string; trigger?: string },
+    );
+    expect(events).toEqual(
+      expect.arrayContaining([expect.objectContaining({ action: "show", trigger: "Q2-EX-retype" })]),
+    );
+  });
+
+  it("an example still loading when the type changes is fetched again", async () => {
+    signIn();
+    const loading = deferred<{ example: CoreExample | null; unit_type: UnitType | null }>();
+    let calls = 0;
+    const api = mockApi(
+      coreRoutes({
+        [`POST ${ASSIST}`]: assist,
+        [`GET ${EXAMPLE}`]: () => {
+          calls += 1;
+          return calls === 1 ? loading.promise : { example: bodiesQ2, unit_type: "oral" };
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/units/1/core");
+
+    // Reach layer 2 while the example request is still in flight.
+    const q2 = await cell(/為什麼要學這個/);
+    await user.click(q2.getByRole("button", { name: "需要協助" }));
+    const panel = await screen.findByRole("complementary", { name: "需要協助" });
+    await within(panel).findByText("AI 提示第1層：想想學生的真實溝通情境");
+    const steps = await screen.findByRole("group", { name: "協助層級" });
+    await user.click(await within(steps).findByRole("button", { name: "繼續：提供思考面向" }));
+    await within(panel).findByText("AI 提示第2層：想想學生的真實溝通情境");
+
+    const types = await screen.findByRole("group", { name: "單元類型" });
+    await user.click(within(types).getByRole("radio", { name: "口語表達" }));
+    expect(await within(types).findByRole("status")).toHaveTextContent("已儲存");
+
+    // The open cell re-fetches at once, even though the first request never settled.
+    await waitFor(() => expect(api.callsTo("GET", EXAMPLE)).toHaveLength(2));
+    await act(async () => {
+      loading.resolve({ example: fakeNewsQ2, unit_type: null });
+      await loading.promise;
+    });
+
+    const region = await screen.findByRole("region", { name: "其他單元的例子" });
+    expect(await within(region).findByText(/Bodies Speak Louder Than Words/)).toBeInTheDocument();
+    expect(region.textContent).not.toContain("在頁面上方選這個單元的類型");
+  });
+
   it("the example button shows when the AI layer fails", async () => {
     signIn();
     mockApi(
@@ -333,20 +439,68 @@ describe("CoRe page", () => {
     expect(region).toHaveFocus();
   });
 
-  it("a second unit type chosen while saving is sent after the first", async () => {
+  it("a failed unit-type save shows the saved type again", async () => {
     signIn();
-    const api = mockApi(coreRoutes());
+    mockApi(
+      coreRoutes({
+        "PUT /api/units/1": respond(500, {
+          error: { code: "internal", message: "伺服器錯誤" },
+        }),
+      }),
+    );
     const user = userEvent.setup();
     renderApp("/units/1/core");
 
     const types = await screen.findByRole("group", { name: "單元類型" });
-    await user.click(within(types).getByRole("radio", { name: "文本讀寫" }));
     await user.click(within(types).getByRole("radio", { name: "口語表達" }));
+
+    expect(await within(types).findByText(/伺服器錯誤/)).toBeInTheDocument();
+    expect(within(types).getByRole("radio", { name: "口語表達" })).not.toBeChecked();
+    expect(within(types).getByRole("radio", { name: "文本讀寫" })).not.toBeChecked();
+  });
+
+  it("a second unit type chosen while saving is sent after the first", async () => {
+    signIn();
+    const saving = deferred();
+    let savedType: UnitType | null = null;
+    const api = mockApi(
+      coreRoutes({
+        [`POST ${ASSIST}`]: assist,
+        "PUT /api/units/1": (call: MockCall) => {
+          const body = call.body as { unit_type: UnitType };
+          if (body.unit_type === "text_literacy") return saving.promise;
+          savedType = "oral";
+          return { ...unit, unit_type: "oral" };
+        },
+        [`GET ${EXAMPLE}`]: () => ({ example: fakeNewsQ2, unit_type: savedType }),
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/units/1/core");
+
+    // An example is open in this cell before the first save starts.
+    await layer2(user);
+    expect(await screen.findByRole("region", { name: "其他單元的例子" })).toBeInTheDocument();
+
+    const types = await screen.findByRole("group", { name: "單元類型" });
+    await user.click(within(types).getByRole("radio", { name: "文本讀寫" }));
+    await waitFor(() => expect(api.callsTo("PUT", "/api/units/1")).toHaveLength(1));
+
+    // The second choice waits for the first save to finish.
+    await user.click(within(types).getByRole("radio", { name: "口語表達" }));
+    expect(api.callsTo("PUT", "/api/units/1")).toHaveLength(1);
+
+    await act(async () => {
+      saving.resolve({ ...unit, unit_type: "text_literacy" });
+      await saving.promise;
+    });
 
     await waitFor(() => expect(api.callsTo("PUT", "/api/units/1")).toHaveLength(2));
     expect(api.lastBody("PUT", "/api/units/1")).toEqual({ unit_type: "oral" });
     expect(within(types).getByRole("radio", { name: "口語表達" })).toBeChecked();
     expect(await within(types).findByRole("status")).toHaveTextContent("已儲存");
+    // The reset runs once for the whole queue: one extra example fetch for the open cell.
+    await waitFor(() => expect(api.callsTo("GET", EXAMPLE)).toHaveLength(2));
   });
 });
 
@@ -471,5 +625,32 @@ describe("CoRe 範例庫 (pi)", () => {
     await waitFor(() =>
       expect(section.getByRole("button", { name: "修改 A-Q1" })).toHaveFocus(),
     );
+  });
+
+  it("a stale edit is refused", async () => {
+    signIn();
+    const api = mockApi(
+      adminRoutes({
+        "PUT /api/admin/core-examples/A-Q1": respond(409, {
+          error: { code: "conflict", message: "這則範例剛被別人改過，請重新整理再試。" },
+        }),
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/admin?tab=examples");
+
+    const section = within(await screen.findByRole("region", { name: "CoRe 範例庫" }));
+    await user.click(await section.findByRole("button", { name: "修改 A-Q1" }));
+
+    const body = await section.findByLabelText("範例文字");
+    await user.clear(body);
+    await user.type(body, "改寫後的範例文字");
+    await user.click(section.getByRole("button", { name: "儲存" }));
+
+    expect(
+      await section.findByText("這則範例剛被別人改過，請重新整理再試。"),
+    ).toBeInTheDocument();
+    const put = api.callsTo("PUT", "/api/admin/core-examples/A-Q1")[0]!;
+    expect(put.url).toContain("version=1");
   });
 });

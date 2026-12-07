@@ -946,8 +946,11 @@ export const api = {
     /** CoRe 範例庫（#286）：研究團隊為其他單元寫的範例。 */
     coreExamples: () => get<CoreExample[]>("/admin/core-examples"),
     createCoreExample: (body: CoreExampleInput) => post<CoreExample>("/admin/core-examples", body),
-    updateCoreExample: (code: string, body: CoreExampleInput) =>
-      put<CoreExample>(`/admin/core-examples/${encodeURIComponent(code)}`, body),
+    /** 修改：帶 version 時伺服器檢查版本，不同就回 409。 */
+    updateCoreExample: (code: string, body: CoreExampleInput, version?: number) => {
+      const path = `/admin/core-examples/${encodeURIComponent(code)}`;
+      return put<CoreExample>(version === undefined ? path : `${path}?version=${version}`, body);
+    },
     /** 停用：老師不再看到這則範例，舊版本保留。 */
     retireCoreExample: (code: string) => del<{ ok: true }>(`/admin/core-examples/${encodeURIComponent(code)}`),
     importCoreExamples: (csv: string, dryRun: boolean) =>

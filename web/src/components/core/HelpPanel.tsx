@@ -28,6 +28,8 @@ export interface HelpState {
   example?: CoreExampleForUnit;
   exampleLoading?: boolean;
   exampleError?: string | null;
+  /** True when a cached example was dropped because the unit type changed. */
+  exampleStale?: boolean;
 }
 
 interface HelpPanelProps {
@@ -93,8 +95,11 @@ export function HelpPanel({
   const newestRef = useRef<HTMLElement | null>(null);
   const panelRef = useRef<HTMLElement | null>(null);
   const exampleRef = useRef<HTMLElement | null>(null);
+  const exampleButtonRef = useRef<HTMLButtonElement>(null);
   const hasExample = !!help?.example;
   const hadExample = useRef(hasExample);
+  const exampleError = help?.exampleError ?? null;
+  const hadExampleError = useRef(exampleError);
 
   // The 繼續／再試一次 button disappears while loading, so keyboard focus would fall to the
   // page. Move it to the newest entry when a layer was appended and focus was lost or already
@@ -118,6 +123,16 @@ export function HelpPanel({
     const active = document.activeElement;
     if (active === null || active === document.body) exampleRef.current?.focus();
   }, [hasExample]);
+
+  // The example fetch failed: the 「看其他單元的例子」 button is the way out. Move focus to it when the
+  // error appears and focus was lost — never take it otherwise.
+  useEffect(() => {
+    const appeared = !!exampleError && !hadExampleError.current;
+    hadExampleError.current = exampleError;
+    if (!appeared) return;
+    const active = document.activeElement;
+    if (active === null || active === document.body) exampleButtonRef.current?.focus();
+  }, [exampleError]);
 
   if (!question) {
     return (
@@ -228,7 +243,7 @@ export function HelpPanel({
 
       {showExampleButton && (
         <div className="help-continue">
-          <button type="button" className="secondary-button" onClick={onShowExample}>
+          <button type="button" ref={exampleButtonRef} className="secondary-button" onClick={onShowExample}>
             看其他單元的例子
           </button>
         </div>

@@ -88,17 +88,30 @@ function CoreEditor({ unitId }: { unitId: number }) {
   const [completeError, setCompleteError] = useState<string | null>(null);
 
   const [activeHelp, setActiveHelp] = useState<{ focusKey: string; q: QuestionId } | null>(null);
+  // A queued save runs with the onChange of an older render, so the open cell is read from a ref.
+  const activeHelpRef = useRef(activeHelp);
   const [help, setHelp] = useState<Record<string, HelpState>>({});
   const helpRef = useRef<Record<string, HelpState>>({});
   // Bumped whenever cached examples are dropped, so a request still in flight is ignored.
   const exampleEpoch = useRef(0);
+  // The unit type the cached examples were fetched under; a different type invalidates them.
+  const examplesUnitType = useRef<Unit["unit_type"] | undefined>(undefined);
+
+  useEffect(() => {
+    activeHelpRef.current = activeHelp;
+  }, [activeHelp]);
 
   // ---------- loading ----------
   useEffect(() => {
     let alive = true;
     api
       .getUnit(unitId)
-      .then((u) => alive && setUnit(u))
+      .then((u) => {
+        if (!alive) return;
+        setUnit(u);
+        // Remember the type the cached examples are fetched under.
+        if (examplesUnitType.current === undefined) examplesUnitType.current = u.unit_type ?? null;
+      })
       .catch(() => undefined);
     api
       .coreQuestions()
@@ -204,7 +217,7 @@ function CoreEditor({ unitId }: { unitId: number }) {
     const current = helpRef.current[key];
     if (current?.example || current?.exampleLoading) return;
     const epoch = exampleEpoch.current;
-    setHelpFor(key, (h) => ({ ...h, exampleLoading: true, exampleError: null }));
+    setHelpFor(key, (h) => ({ ...h, exampleLoading: true, exampleError: null, exampleStale: false }));
     let focus = focusesRef.current.find((f) => f.key === focusKey);
     if (focus && focus.id === undefined) {
       await saveDraft();
@@ -223,23 +236,24 @@ function CoreEditor({ unitId }: { unitId: number }) {
     }
   }
 
-  // A new unit type invalidates every cached example: drop them all (and ignore any request still
-  // in flight), then fetch again for the cell that is open.
+  // A new unit type invalidates every cached example: mark them all stale (and ignore any request
+  // still in flight), then fetch again for the cell that is open.
   function resetExamples() {
     exampleEpoch.current += 1;
-    const open = activeHelp ? helpRef.current[cellKey(activeHelp.focusKey, activeHelp.q)] : undefined;
-    const refetch = !!open && (!!open.example || !!open.exampleError);
+    const open = activeHelpRef.current;
     const next: Record<string, HelpState> = {};
     for (const [key, h] of Object.entries(helpRef.current)) {
-      const cleared = { ...h };
+      const cleared: HelpState = { ...h, exampleLoading: false, exampleError: null };
       delete cleared.example;
-      cleared.exampleLoading = false;
-      cleared.exampleError = null;
+      // A cell that had an example, a pending fetch or a failed fetch has to be fetched again.
+      if (h.example || h.exampleLoading || h.exampleError) cleared.exampleStale = true;
       next[key] = cleared;
     }
     helpRef.current = next;
     setHelp(next);
-    if (activeHelp && refetch) void loadExample(activeHelp.focusKey, activeHelp.q, "retype");
+    if (open && next[cellKey(open.focusKey, open.q)]?.exampleStale) {
+      void loadExample(open.focusKey, open.q, "retype");
+    }
   }
 
   async function requestLevel(focusKey: string, q: QuestionId, level: AssistLevel) {
@@ -285,6 +299,8 @@ function CoreEditor({ unitId }: { unitId: number }) {
     setActiveHelp({ focusKey, q });
     logScaffold("SC-CORE-HELP", "expand", { trigger: `${q}-L1` });
     const existing = helpRef.current[cellKey(focusKey, q)];
+    // The cached example was dropped after a unit-type change: fetch it again for this cell.
+    if (existing?.exampleStale) void loadExample(focusKey, q, "retype");
     if (existing && (existing.entries.length > 0 || existing.loading)) return;
     if (!aiEnabled) return;
     void requestLevel(focusKey, q, 1);
@@ -430,7 +446,12 @@ function CoreEditor({ unitId }: { unitId: number }) {
           onChange={async (type) => {
             const updated = await api.updateUnit(unitId, { unit_type: type });
             setUnit(updated);
+          }}
+          onSaved={(type) => {
+            // Only a real change invalidates the cached examples; reset once, after the saves.
+            if (examplesUnitType.current === type) return;
             resetExamples();
+            examplesUnitType.current = type;
           }}
         />
       )}
