@@ -33,18 +33,18 @@ export function UnitTypePicker({ value, onChange, onSaved }: UnitTypePickerProps
     setSaving(true);
     setSaved(false);
     setError(null);
-    let last = type;
-    let ok = false;
+    // The last type the server actually accepted, even if a later queued save fails (#286).
+    let savedType: UnitType | null = null;
     try {
       await onChange(type);
+      savedType = type;
       while (queued.current !== null) {
         const next = queued.current;
         queued.current = null;
         await onChange(next);
-        last = next;
+        savedType = next;
       }
       setSaved(true);
-      ok = true;
     } catch (err) {
       // An error stops the queue.
       queued.current = null;
@@ -55,7 +55,7 @@ export function UnitTypePicker({ value, onChange, onSaved }: UnitTypePickerProps
       // Drop the pending choice so the radios fall back to the saved type.
       setPending(null);
     }
-    if (ok) onSaved?.(last);
+    if (savedType !== null) onSaved?.(savedType);
   }
 
   return (

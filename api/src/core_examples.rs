@@ -201,15 +201,20 @@ const MAX_CSV_ERRORS: usize = 10;
 /// header is row 1) + the blank lines skipped so far, so a 範例文字 that spans several lines is
 /// still one row.
 ///
-/// The blank lines before a record: csv 1.4 reports the position of a record that follows blank
-/// lines at the first of them, so walk forward to the byte the record really starts at and count
-/// the `\n` bytes in between.
+/// The blank lines before a record. csv 1.4 reports a record that follows blank lines at the
+/// first of them, and a record that follows `\r\n` at that `\n` (the end of the previous line,
+/// not a blank line), so skip such a `\n`, walk forward to the byte the record really starts at
+/// and count the `\n` bytes in between.
 fn blank_lines_before(bytes: &[u8], byte: u64) -> u64 {
-    let mut start = byte as usize;
+    let mut from = byte as usize;
+    if from > 0 && bytes.get(from) == Some(&b'\n') && bytes[from - 1] == b'\r' {
+        from += 1;
+    }
+    let mut start = from;
     while start < bytes.len() && (bytes[start] == b'\n' || bytes[start] == b'\r') {
         start += 1;
     }
-    bytes[byte as usize..start]
+    bytes[from.min(start)..start]
         .iter()
         .filter(|byte| **byte == b'\n')
         .count() as u64
@@ -648,6 +653,29 @@ A-Q1,Battling Fake News,New Headway 5 L2,口語表達,澄清立場,Q1,你希望�
 C-Q3,Malala,Longman 3 L1,語言形式,遷移,Q9,還有哪些相關內容這次先不教？,範例文字三,版本三,\n";
         let error = parse_csv(&csv_bytes(text)).expect_err("Q9 is not a question id");
         assert_eq!(error, "第 4 列：題號必須是 Q1 到 Q8。");
+    }
+
+    #[test]
+    fn csv_row_numbers_are_the_same_with_windows_line_endings() {
+        let header = "範例編號,出處單元,教材,單元類型,可以遷移到新情境的重要概念,題號,題目,範例文字,版本,修改日期\n";
+        let good = "A-Q1,Battling Fake News,New Headway 5 L2,口語表達,澄清立場,Q1,你希望學生學會什麼？,範例文字一,研究版,\n";
+        let multi = "A-Q1,Battling Fake News,New Headway 5 L2,口語表達,澄清立場,Q1,你希望學生學會什麼？,\"第一行\n第二行\",研究版,\n";
+        let bad = "C-Q3,Malala,Longman 3 L1,語言形式,遷移,Q9,還有哪些相關內容這次先不教？,範例文字三,版本三,\n";
+        let cases = [
+            (format!("{header}{bad}"), 2),
+            (format!("{header}{good}{bad}"), 3),
+            (format!("{header}{good}\n{bad}"), 4),
+            (format!("{header}{good}\n\n{bad}"), 5),
+            (format!("{header}{multi}{bad}"), 3),
+            (format!("{header}{multi}\n{bad}"), 4),
+        ];
+        for (lf, row) in cases {
+            let crlf = lf.replace('\n', "\r\n");
+            for text in [lf.as_str(), crlf.as_str()] {
+                let error = parse_csv(&csv_bytes(text)).expect_err("Q9 is not a question id");
+                assert_eq!(error, format!("第 {row} 列：題號必須是 Q1 到 Q8。"), "{text:?}");
+            }
+        }
     }
 
     #[test]
