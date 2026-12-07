@@ -755,7 +755,10 @@ async fn a_dismissed_follow_up_cannot_be_opened_or_answered() {
         "{}",
         err_message(&v)
     );
-    assert!(unopened(&app.db, closed).await, "a dismissed question stays closed");
+    assert!(
+        unopened(&app.db, closed).await,
+        "a dismissed question stays closed"
+    );
 
     // A question that was opened with Manna's question and then dismissed takes no answer.
     let (s, v) = offer(&app, &t, unit, focus, "Q2").await;
@@ -786,7 +789,10 @@ async fn a_dismissed_follow_up_cannot_be_opened_or_answered() {
             .fetch_one(&app.db)
             .await
             .expect("the follow-up row");
-    assert!(stored.is_none(), "a dismissed question stores no answer: {stored:?}");
+    assert!(
+        stored.is_none(),
+        "a dismissed question stores no answer: {stored:?}"
+    );
 }
 
 #[tokio::test]
