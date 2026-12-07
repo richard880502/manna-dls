@@ -1,6 +1,5 @@
 import type {
   AiStatus,
-  ContentSource,
   DeviceType,
   ItemTrack,
   Handling,
@@ -30,13 +29,6 @@ export const ROLE_LABELS: Record<Role, string> = {
   ra: "研究助理",
   rater: "評分者",
   engineer: "工程師",
-};
-
-export const CONTENT_SOURCE_LABELS: Record<ContentSource, string> = {
-  self: "未經 AI 協助",
-  self_after_ai: "看過 AI 內容後自行填寫",
-  modified_ai_example: "修改 AI 例子",
-  adopted_ai_example: "直接採用 AI 例子",
 };
 
 export const AI_STATUS_FALLBACK: Record<Exclude<AiStatus, "shown">, string> = {

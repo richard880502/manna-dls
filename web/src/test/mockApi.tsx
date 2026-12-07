@@ -47,11 +47,14 @@ export class MockResponse {
   constructor(
     readonly status: number,
     readonly body: unknown,
+    /** Response headers the fake `Response` reports (e.g. paging and checksum headers). */
+    readonly headers: Record<string, string> = {},
   ) {}
 }
 
-/** Respond with a non-2xx status from a route handler. */
-export const respond = (status: number, body: unknown) => new MockResponse(status, body);
+/** Respond with a status (and optional response headers) from a route handler. */
+export const respond = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+  new MockResponse(status, body, headers);
 
 type RouteValue = unknown | ((call: MockCall) => unknown);
 
@@ -81,6 +84,8 @@ export function mockApi(routes: Record<string, RouteValue>) {
     const key = `${method} ${path}`;
     let status = 200;
     let payload: unknown;
+    let responseHeaders: Record<string, string> = {};
+    let rawText: string | undefined;
     if (key in table) {
       const value = table[key];
       const result = typeof value === "function" ? (value as (c: MockCall) => unknown)(call) : value;
@@ -88,6 +93,9 @@ export function mockApi(routes: Record<string, RouteValue>) {
       if (resolved instanceof MockResponse) {
         status = resolved.status;
         payload = resolved.body;
+        responseHeaders = resolved.headers;
+        // A string body is sent as is (e.g. a CSV export); everything else is JSON-encoded.
+        if (typeof resolved.body === "string") rawText = resolved.body;
       } else {
         payload = resolved;
       }
@@ -95,12 +103,14 @@ export function mockApi(routes: Record<string, RouteValue>) {
       status = 404;
       payload = { error: { code: "not_found", message: `測試未定義：${key}` } };
     }
-    const text = payload === undefined ? "" : JSON.stringify(payload);
+    const text = rawText ?? (payload === undefined ? "" : JSON.stringify(payload));
     return {
       ok: status >= 200 && status < 300,
       status,
+      headers: new Headers(responseHeaders),
       text: async () => text,
       json: async () => JSON.parse(text) as unknown,
+      blob: async () => new Blob([text]),
     } as unknown as Response;
   });
 

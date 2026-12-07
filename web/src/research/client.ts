@@ -55,6 +55,8 @@ export interface CoreAssist {
 }
 export interface Page<T> { items: T[]; next_offset: number | null }
 export type Format = "csv" | "xlsx" | "jsonl";
+/** #286: the CoRe export has no XLSX. */
+export type CoreFormat = "csv" | "jsonl";
 
 export class RequestError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
@@ -73,6 +75,19 @@ async function response(path: string, token: string | null, init?: RequestInit):
 
 async function get<T>(path: string, token: string, signal?: AbortSignal): Promise<T> {
   return (await response(`/research${path}`, token, { signal })).json() as Promise<T>;
+}
+
+/** Saves an export file and reports the paging and checksum headers the server sent. */
+async function save(file: Response, name: string) {
+  const next = file.headers.get("x-next-offset");
+  const checksum = file.headers.get("x-content-sha256");
+  const url = URL.createObjectURL(await file.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return { next: next === null ? null : Number(next), checksum };
 }
 
 export const research = {
@@ -98,18 +113,12 @@ export const research = {
     get<Page<Entry>>(`/worksheets/${worksheet}/timeline?offset=${offset}`, token, signal),
   detail: (token: string, worksheet: number, entry: Entry, signal?: AbortSignal) =>
     get<Detail>(`/worksheets/${worksheet}/events/${encodeURIComponent(entry.kind)}/${entry.event_id}`, token, signal),
-  download: async (token: string, worksheet: number, format: Format, offset: number, limit: number) => {
-    const file = await response(
+  download: async (token: string, worksheet: number, format: Format, offset: number, limit: number) =>
+    save(await response(
       `/research/worksheets/${worksheet}/export?format=${format}&offset=${offset}&limit=${limit}`, token,
-    );
-    const next = file.headers.get("x-next-offset");
-    const checksum = file.headers.get("x-content-sha256");
-    const url = URL.createObjectURL(await file.blob());
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `worksheet-${worksheet}-${offset}.${format}`;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    return { next: next === null ? null : Number(next), checksum };
-  },
+    ), `worksheet-${worksheet}-${offset}.${format}`),
+  coreDownload: async (token: string, teacher: number, format: CoreFormat, offset: number, limit: number) =>
+    save(await response(
+      `/research/teachers/${teacher}/core-export?format=${format}&offset=${offset}&limit=${limit}`, token,
+    ), `core-${teacher}-${offset}.${format}`),
 };

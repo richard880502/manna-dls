@@ -154,9 +154,6 @@ describe("CoRe page", () => {
         { decision: "answer", thumbs: "up" },
       ]),
     );
-    // content source selector appears once AI help was seen
-    expect(q2.getByRole("combobox", { name: "內容來源" })).toHaveValue("self");
-
     // still no level 2 until the teacher asks
     expect(api.callsTo("POST", "/api/core/assist")).toHaveLength(1);
 
@@ -180,15 +177,16 @@ describe("CoRe page", () => {
       expect(api.callsTo("POST", "/api/ai/102/decision").map((c) => c.body)).toEqual([{ decision: "skip" }]),
     );
 
-    // the teacher records where the content came from
-    await user.selectOptions(q2.getByRole("combobox", { name: "內容來源" }), "self_after_ai");
+    // the content source is no longer chosen on the CoRe page (#286)
+    expect(q2.queryByRole("combobox", { name: "內容來源" })).not.toBeInTheDocument();
+    expect(q2.queryByText("這格內容的來源")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "儲存草稿" }));
     await waitFor(() => {
       const body = api.lastBody("PUT", DRAFT) as CoreDraftRequest;
       expect(body.focuses[0]?.responses.Q2).toEqual({
         answer: "我自己的想法",
         status: "filled",
-        content_source: "self_after_ai",
+        content_source: "self",
       });
     });
 
