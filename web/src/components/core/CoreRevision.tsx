@@ -198,7 +198,7 @@ export function CoreRevision({ unitId }: { unitId: number }) {
       </div>
       {focuses.map((f) => (
         <div key={f.key} className="focus-card revision-focus">
-          <h2 className="revision-focus-title">{f.big_idea.trim() || "（學習重點）"}</h2>
+          <h2 className="revision-focus-title">{f.big_idea.trim() || "（重要概念）"}</h2>
           <div className="core-cells">
             {QUESTION_IDS.map((q) => {
               const question = questions.find((x) => x.id === q);

@@ -137,12 +137,25 @@ const CORE_VARS: &[VarSpec] = vars![
     opt("unit_title", "單元名稱"),
     opt("school_track", "學校類型"),
     opt("core_preamble", "CoRe 八個問題的說明"),
-    opt("big_idea", "這個學習重點"),
+    opt("big_idea", "這個重要概念"),
     opt("question_id", "問題代號"),
     req("question_prompt", "CoRe 問題"),
     opt("question_help", "問題的補充說明"),
     req("teacher_answer", "老師目前寫的回答"),
     opt("other_answers", "老師在其他問題的回答"),
+    opt("level", "協助程度（1–3）"),
+    auto("class_profile", "班級特性"),
+    auto("detail_instruction", "回覆長度"),
+    auto("focus_emphasis", "這次請特別強調（有勾選才附上）"),
+];
+
+/// CoRe help layers 1–2 (#286): the question only, nothing of the unit.
+const CORE_HELP_VARS: &[VarSpec] = vars![
+    opt("school_track", "學校類型"),
+    opt("core_preamble", "CoRe 八個問題的說明"),
+    opt("question_id", "問題代號"),
+    req("question_prompt", "CoRe 問題"),
+    opt("question_help", "問題的補充說明"),
     opt("level", "協助程度（1–3）"),
     auto("class_profile", "班級特性"),
     auto("detail_instruction", "回覆長度"),
@@ -570,7 +583,7 @@ pub static REGISTRY: &[PromptInfo] = &[
         group: G_LEGACY,
         description: "單元的 CoRe 八個問題頁，老師要 AI 協助某一題時，依協助程度 1 使用（舊流程）。",
         uses_user_template: true,
-        vars: CORE_VARS,
+        vars: CORE_HELP_VARS,
     },
     PromptInfo {
         key: "core_assist_l2",
@@ -578,7 +591,7 @@ pub static REGISTRY: &[PromptInfo] = &[
         group: G_LEGACY,
         description: "單元的 CoRe 八個問題頁，老師要 AI 協助某一題時，依協助程度 2 使用（舊流程）。",
         uses_user_template: true,
-        vars: CORE_VARS,
+        vars: CORE_HELP_VARS,
     },
     PromptInfo {
         key: "core_assist_l3",

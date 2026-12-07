@@ -1,5 +1,12 @@
-import type { AiResult, AssistLevel, CoreAssistOutput, CoreQuestion, Thumbs } from "../../api/types";
-import { ASSIST_LEVEL_LABELS } from "../../lib/core";
+import type {
+  AiContextItem,
+  AiResult,
+  AssistLevel,
+  CoreAssistOutput,
+  CoreQuestion,
+  Thumbs,
+} from "../../api/types";
+import { ASSIST_LEVEL_LABELS, HELP_LEVELS, HELP_NO_IDEA_NOTE } from "../../lib/core";
 import { AiContextPanel } from "../AiContextPanel";
 import { AiStatusMessage, AiUnavailableNote, ErrorText } from "../common";
 
@@ -48,6 +55,21 @@ function ThumbIcon({ down = false }: { down?: boolean }) {
   );
 }
 
+/** Labels of `now` that are new or changed since `before` (null before: nothing is "updated"). */
+function changedLabels(
+  before: AiContextItem[] | null | undefined,
+  now: AiContextItem[] | null | undefined,
+): string[] {
+  if (!Array.isArray(before)) return [];
+  const nowList = Array.isArray(now) ? now : [];
+  return nowList
+    .filter((item) => {
+      const prev = before.find((other) => other.label === item.label);
+      return !prev || prev.preview !== item.preview;
+    })
+    .map((item) => item.label);
+}
+
 export function HelpPanel({
   question,
   focusLabel,
@@ -76,7 +98,17 @@ export function HelpPanel({
 
   const entries = help?.entries ?? [];
   const last = entries[entries.length - 1];
-  const nextLevel = last && last.level < 3 && last.result.status !== "disabled" ? ((last.level + 1) as AssistLevel) : null;
+  const nextLevel =
+    last && last.level < HELP_LEVELS && last.result.status !== "disabled"
+      ? ((last.level + 1) as AssistLevel)
+      : null;
+  const levels = Array.from({ length: HELP_LEVELS }, (_, i) => (i + 1) as AssistLevel);
+  const current = last ? last.level : help?.loading ? 1 : 0;
+  const shown = entries.filter((entry) => entry.result.status === "shown");
+  const latest = shown[shown.length - 1];
+  const previous = shown[shown.length - 2];
+  const latestContext = latest?.result.context ?? null;
+  const updated = changedLabels(previous ? previous.result.context : null, latestContext);
 
   return (
     <aside className="help-panel is-open" aria-label="需要協助" aria-live="polite">
@@ -92,10 +124,41 @@ export function HelpPanel({
         </button>
       </div>
 
+      {aiEnabled && (
+        <div className="help-steps" role="group" aria-label="協助層級">
+          <p className="help-steps-count">
+            {current > 0 ? `共 ${HELP_LEVELS} 層，目前第 ${current} 層` : `共 ${HELP_LEVELS} 層`}
+          </p>
+          <ol className="help-step-list">
+            {levels.map((level) => (
+              <li
+                key={level}
+                className={`help-step${level < current ? " is-done" : ""}${
+                  level === current ? " is-current" : ""
+                }`}
+                aria-current={level === current ? "step" : undefined}
+              >
+                第 {level} 層：{ASSIST_LEVEL_LABELS[level]}
+              </li>
+            ))}
+          </ol>
+          {!help?.loading && nextLevel && (
+            <div className="help-continue">
+              <button type="button" className="primary-button" onClick={() => onContinue(nextLevel)}>
+                繼續：{ASSIST_LEVEL_LABELS[nextLevel]}
+              </button>
+              <p className="field-hint">要不要看下一層由你決定。</p>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="help-explain">
         <span>題意說明</span>
         <p>{question.help}</p>
       </div>
+
+      {shown.length > 0 && <AiContextPanel items={latestContext} updated={updated} />}
 
       {!aiEnabled && entries.length === 0 && <AiUnavailableNote />}
 
@@ -151,7 +214,7 @@ export function HelpPanel({
                 </div>
               )}
               <ErrorText message={entry.decisionError} />
-              <AiContextPanel items={entry.result.context} />
+              {entry.level === 2 && <p className="help-no-idea">{HELP_NO_IDEA_NOTE}</p>}
             </>
           ) : (
             <AiStatusMessage status={entry.result.status} message={entry.result.message} />
@@ -166,18 +229,6 @@ export function HelpPanel({
         <div className="help-continue">
           <button type="button" className="secondary-button" onClick={() => onContinue(1)}>
             請 Manna {ASSIST_LEVEL_LABELS[1]}
-          </button>
-        </div>
-      )}
-
-      {aiEnabled && !help?.loading && nextLevel && (
-        <div className="help-continue">
-          <p className="field-hint">要不要繼續下一層協助？由你決定。</p>
-          <button type="button" className="secondary-button" onClick={() => onContinue(nextLevel)}>
-            繼續：{ASSIST_LEVEL_LABELS[nextLevel]}
-          </button>
-          <button type="button" className="ghost-button" onClick={onClose}>
-            先到這裡
           </button>
         </div>
       )}

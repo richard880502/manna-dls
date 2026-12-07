@@ -39,7 +39,7 @@ import { useDocumentTitle } from "../lib/useDocumentTitle";
 
 const ROUTE_CORE_NOTES: Record<PrepRoute, string> = {
   goal: "建議先寫標示「建議先寫」的 Q1–Q3：學生要學會什麼、為什麼要學、這次先不教什麼。其他題可以之後再補。",
-  material: "從教材候選重點放進來的學習重點會出現在這裡；你可以改寫、移除，或自己新增。",
+  material: "從教材候選重點放進來的重要概念會出現在這裡；你可以改寫、移除，或自己新增。",
   student: "建議先寫標示「建議先寫」的 Q5、Q6：學生可能怎麼想或誤解、還有哪些因素會影響教學。",
   activity: "活動優先：可以先在課例寫活動，連結單元想法的重點後再回來補寫這裡。",
 };
@@ -372,11 +372,11 @@ function CoreEditor({ unitId }: { unitId: number }) {
           <div className="focus-tabs">
             {focuses.length > 0 && (
               <Tabs
-                label="學習重點"
+                label="可以遷移到新情境的重要概念"
                 tabs={focuses.map((focus, index) => {
                   const idea = focus.big_idea.trim();
                   const summary = idea ? `：${idea.slice(0, 12)}${idea.length > 12 ? "…" : ""}` : "";
-                  return [focus.key, `學習重點 ${index + 1}${summary}`];
+                  return [focus.key, `重要概念 ${index + 1}${summary}`];
                 })}
                 current={activeFocusKey}
                 idPrefix={focusTabsId}
@@ -393,12 +393,12 @@ function CoreEditor({ unitId }: { unitId: number }) {
               onClick={addFocus}
               disabled={focuses.length >= MAX_FOCUSES}
             >
-              ＋ 新增學習重點
+              ＋ 新增重要概念
             </button>
           </div>
 
           {focuses.length === 0 && (
-            <p className="empty-preview">目前沒有學習重點。可以按「新增學習重點」，或直接完成（允許留白）。</p>
+            <p className="empty-preview">目前還沒有重要概念。可以按「新增重要概念」，或直接完成（允許留白）。</p>
           )}
 
           {activeFocus && (
@@ -406,18 +406,18 @@ function CoreEditor({ unitId }: { unitId: number }) {
               id={`${focusTabsId}-panel-${activeFocus.key}`}
               className="panel-card focus-card"
               role="tabpanel"
-              aria-label={`學習重點 ${activeFocusIndex + 1} 的八題`}
+              aria-label={`重要概念 ${activeFocusIndex + 1} 的八題`}
             >
               <div className="card-heading">
                 <label className="field-label focus-label" htmlFor={`${activeFocus.key}-big-idea`}>
-                  學習重點 {activeFocusIndex + 1}
+                  可以遷移到新情境的重要概念 {activeFocusIndex + 1}
                 </label>
                 <InlineConfirm
                   variant="ghost"
-                  triggerLabel="移除此重點"
-                  groupLabel="確認移除學習重點"
+                  triggerLabel="移除此概念"
+                  groupLabel="確認移除重要概念"
                   confirmLabel="確定移除"
-                  question="確定移除這個重點？"
+                  question="確定移除這個概念？"
                   open={confirmRemove === activeFocus.key}
                   onOpenChange={(open) => setConfirmRemove(open ? activeFocus.key : null)}
                   onConfirm={() => removeFocus(activeFocus.key)}
@@ -428,7 +428,7 @@ function CoreEditor({ unitId }: { unitId: number }) {
                 id={`${activeFocus.key}-big-idea`}
                 rows={2}
                 value={activeFocus.big_idea}
-                placeholder="例如：學生能用 Not only… but also… 描述一個人的兩項優點，並理解倒裝的語意功能。"
+                placeholder="例如：用具體的事件和行動說明一個人的特質，比只堆形容詞更有說服力。"
                 onChange={(e) => {
                   const value = e.target.value;
                   edit((prev) => prev.map((f) => (f.key === activeFocus.key ? { ...f, big_idea: value } : f)));
@@ -489,7 +489,7 @@ function CoreEditor({ unitId }: { unitId: number }) {
 
         <HelpPanel
           question={helpQuestion}
-          focusLabel={helpFocusIndex >= 0 ? `學習重點 ${helpFocusIndex + 1}` : ""}
+          focusLabel={helpFocusIndex >= 0 ? `可以遷移到新情境的重要概念 ${helpFocusIndex + 1}` : ""}
           help={activeHelp ? help[cellKey(activeHelp.focusKey, activeHelp.q)] : undefined}
           aiEnabled={aiEnabled}
           onContinue={continueHelp}

@@ -39,7 +39,9 @@ describe("CoRe page", () => {
     signIn();
     mockApi(coreRoutes());
     renderApp("/units/1/core");
-    expect(await screen.findByText(/你最希望學生真正理解、能運用或能表達的 2–3 個重要學習重點/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/學完這個單元後，你希望學生帶走哪 2–3 個可以遷移到新情境的重要概念/),
+    ).toBeInTheDocument();
     expect(await screen.findByRole("group", { name: /你希望學生學會什麼？/ })).toBeInTheDocument();
     expect(screen.queryByText("學生最後要真正學會、能運用或能表達什麼")).not.toBeInTheDocument();
   });
@@ -158,10 +160,17 @@ describe("CoRe page", () => {
     // still no level 2 until the teacher asks
     expect(api.callsTo("POST", "/api/core/assist")).toHaveLength(1);
 
-    await user.click(within(panel).getByRole("button", { name: "繼續：提供思考面向" }));
+    const steps = within(screen.getByRole("group", { name: "協助層級" }));
+    expect(steps.getByText("共 2 層，目前第 1 層")).toBeInTheDocument();
+    await user.click(steps.getByRole("button", { name: "繼續：提供思考面向" }));
     expect(await within(panel).findByText("AI 提示第2層：想想學生的真實溝通情境")).toBeInTheDocument();
     expect(api.callsTo("POST", "/api/core/assist").map((c) => (c.body as CoreAssistRequest).level)).toEqual([1, 2]);
     expect(textarea).toHaveValue("我自己的想法");
+    expect(
+      within(screen.getByRole("group", { name: "協助層級" })).getByText("共 2 層，目前第 2 層"),
+    ).toBeInTheDocument();
+    // only two layers: no 「繼續：…」 button is left after layer 2
+    expect(within(panel).queryAllByRole("button", { name: /^繼續/ })).toHaveLength(0);
 
     await user.click(within(panel).getAllByRole("button", { name: "略過" })[1]!);
     await waitFor(() =>
@@ -189,6 +198,95 @@ describe("CoRe page", () => {
         expect.objectContaining({ scaffold_code: "SC-CORE-HELP", action: "skip" }),
       ]),
     );
+  });
+
+  it("the help panel shows 「Manna 已帶入的資訊」 once and marks what changed between layers", async () => {
+    signIn();
+    const api = mockApi(
+      coreRoutes({
+        "POST /api/core/assist": (call: MockCall) => {
+          const req = call.body as CoreAssistRequest;
+          return {
+            interaction_id: 100 + req.level,
+            status: "shown",
+            message: null,
+            output: { level: req.level, text: `第${req.level}層提示` },
+            sources: [],
+            context: [
+              { label: "班級特性", preview: "高一普通班" },
+              {
+                label: "你的備課偏好",
+                preview: req.level === 1 ? "建議長度：適中" : "建議長度：詳細",
+              },
+            ],
+          };
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/units/1/core");
+
+    const q2 = await cell(/為什麼要學這個重點？/);
+    await user.click(q2.getByRole("button", { name: "需要協助" }));
+    const panel = await screen.findByRole("complementary", { name: "需要協助" });
+    expect(await within(panel).findByText("第1層提示")).toBeInTheDocument();
+
+    const steps = within(screen.getByRole("group", { name: "協助層級" }));
+    await user.click(steps.getByRole("button", { name: "繼續：提供思考面向" }));
+    expect(await within(panel).findByText("第2層提示")).toBeInTheDocument();
+    expect(api.callsTo("POST", "/api/core/assist").map((c) => (c.body as CoreAssistRequest).level)).toEqual([1, 2]);
+
+    // the context block is rendered once, for the latest shown layer
+    const toggles = within(panel).getAllByRole("button", { name: /Manna 已帶入的資訊/ });
+    expect(toggles).toHaveLength(1);
+    const toggle = toggles[0]!;
+    expect(toggle).toHaveTextContent("1 項已更新");
+
+    if (toggle.getAttribute("aria-expanded") !== "true") {
+      await user.click(toggle);
+    }
+    const region = await within(panel).findByRole("region", { name: "Manna 已帶入的資訊" });
+    expect(within(region).getByText("建議長度：詳細")).toBeInTheDocument();
+    expect(within(region).queryByText("建議長度：適中")).not.toBeInTheDocument();
+    expect(within(region).getAllByText("已更新")).toHaveLength(1);
+  });
+
+  it("layer 2 says a blank answer is fine for now", async () => {
+    signIn();
+    mockApi(
+      coreRoutes({
+        "POST /api/core/assist": (call: MockCall) => {
+          const req = call.body as CoreAssistRequest;
+          return {
+            interaction_id: 100 + req.level,
+            status: "shown",
+            message: null,
+            output: { level: req.level, text: `第${req.level}層提示` },
+            sources: [],
+          };
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/units/1/core");
+
+    const q2 = await cell(/為什麼要學這個重點？/);
+    await user.click(q2.getByRole("button", { name: "需要協助" }));
+    const panel = await screen.findByRole("complementary", { name: "需要協助" });
+    expect(await within(panel).findByText("第1層提示")).toBeInTheDocument();
+    expect(
+      within(panel).queryByText(
+        "還沒有想法也沒關係，可以先選「目前沒有想法」，去做教案和學習單。教完後修訂單元想法時再補上。",
+      ),
+    ).not.toBeInTheDocument();
+
+    const steps = within(screen.getByRole("group", { name: "協助層級" }));
+    await user.click(steps.getByRole("button", { name: "繼續：提供思考面向" }));
+    expect(
+      await within(panel).findByText(
+        "還沒有想法也沒關係，可以先選「目前沒有想法」，去做教案和學習單。教完後修訂單元想法時再補上。",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("「完成單元想法」 works with every answer blank", async () => {
@@ -275,13 +373,13 @@ describe("CoRe page", () => {
     const user = userEvent.setup();
     renderApp("/units/1/core");
 
-    const add = await screen.findByRole("button", { name: "＋ 新增學習重點" });
+    const add = await screen.findByRole("button", { name: "＋ 新增重要概念" });
     await user.click(add);
     await user.click(add);
     expect(screen.getAllByRole("tab")).toHaveLength(3);
     expect(add).toBeDisabled();
 
-    await user.type(screen.getByLabelText("學習重點 3"), "第三個重點");
+    await user.type(screen.getByLabelText("可以遷移到新情境的重要概念 3"), "第三個重點");
     await user.click(screen.getByRole("button", { name: "儲存草稿" }));
     await waitFor(() => {
       const body = api.lastBody("PUT", DRAFT) as CoreDraftRequest;
@@ -292,8 +390,8 @@ describe("CoRe page", () => {
       ]);
     });
 
-    await user.click(screen.getByRole("tab", { name: /學習重點 1/ }));
-    await user.click(screen.getByRole("button", { name: "移除此重點" }));
+    await user.click(screen.getByRole("tab", { name: /重要概念 1/ }));
+    await user.click(screen.getByRole("button", { name: "移除此概念" }));
     await user.click(screen.getByRole("button", { name: "確定移除" }));
     await user.click(screen.getByRole("button", { name: "儲存草稿" }));
     await waitFor(() => {

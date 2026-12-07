@@ -4,7 +4,7 @@
 use serde::Serialize;
 
 /// The opening question shown above the focuses (spec §4.1 前置問題).
-pub const CORE_PREAMBLE: &str = "學完這個單元後，你最希望學生真正理解、能運用或能表達的 2–3 個重要學習重點是什麼？可以包含語言知識、溝通功能、文本理解、思考能力或文化內容。";
+pub const CORE_PREAMBLE: &str = "學完這個單元後，你希望學生帶走哪 2–3 個可以遷移到新情境的重要概念？也就是離開這一課，學生在別的文本或情境中仍用得上的理解或能力。";
 
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct CoreQuestion {

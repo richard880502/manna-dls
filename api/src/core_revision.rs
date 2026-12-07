@@ -522,7 +522,7 @@ pub async fn set_links(
         }
         if !focuses.contains(&l.focus_id) {
             return Err(AppError::bad_request(format!(
-                "學習重點 {} 不屬於這次修訂。",
+                "重要概念 {} 不屬於這次修訂。",
                 l.focus_id
             )));
         }

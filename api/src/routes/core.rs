@@ -261,13 +261,13 @@ pub fn normalize_cell(answer: &str, status: &str) -> (String, &'static str) {
 
 pub(crate) fn validate_draft(req: &DraftRequest) -> AppResult<()> {
     if req.focuses.len() > MAX_FOCUSES {
-        return Err(AppError::bad_request("每個單元最多 3 個學習重點。"));
+        return Err(AppError::bad_request("每個單元最多 3 個重要概念。"));
     }
     let mut ids = HashSet::new();
     for f in &req.focuses {
         if let Some(id) = f.id {
             if !ids.insert(id) {
-                return Err(AppError::bad_request("同一個學習重點出現了兩次。"));
+                return Err(AppError::bad_request("同一個重要概念出現了兩次。"));
             }
         }
         for (qid, r) in &f.responses {
@@ -326,7 +326,7 @@ pub(crate) async fn write_draft(
     let keep: Vec<i64> = req.focuses.iter().filter_map(|f| f.id).collect();
     if let Some(bad) = keep.iter().find(|id| !active.contains(id)) {
         return Err(AppError::bad_request(format!(
-            "學習重點 {bad} 不屬於這個單元的 CoRe。"
+            "重要概念 {bad} 不屬於這個單元的 CoRe。"
         )));
     }
     // Focuses missing from the request are removed (soft delete).
@@ -640,7 +640,7 @@ pub async fn revision_changes(
 
 /// Level-2 emphasis when the teacher's P3 includes 學習目標 (docs/API.md Phase 1.1).
 pub const GOAL_EMPHASIS: &str = "這位老師表示「學習目標」是備課時最花時間或最困難的部分。這次提出的面向請優先涵蓋三個角度：選這篇課文或教材的理由、語言以外的內容目標（例如主題知識、思考能力、文化內容）、與課綱學習表現及考點的連結。每個角度仍然只說明可以從哪裡想，不替老師寫出目標或答案。";
-pub const NO_EMPHASIS: &str = "（這位老師沒有指定要特別強調的面向，依學習重點本身提出即可。）";
+pub const NO_EMPHASIS: &str = "（這位老師沒有指定要特別強調的面向，依這一題本身提出即可。）";
 
 #[derive(Debug, Deserialize)]
 pub struct AssistRequest {
@@ -690,7 +690,7 @@ pub async fn assist(
     .bind(unit.id)
     .fetch_optional(&state.db)
     .await?
-    .ok_or_else(|| AppError::not_found("找不到這個學習重點。"))?;
+    .ok_or_else(|| AppError::not_found("找不到這個重要概念。"))?;
 
     // Asking for level N+1 means the teacher continued after level N.
     if req.level > 1 {
@@ -759,16 +759,15 @@ pub async fn assist(
     let goal_emphasis = req.level == 2 && prefs.has_hardest(Hardest::Goal);
     let class_profile = profile.text.clone();
 
-    let vars: HashMap<&str, String> = HashMap::from([
-        ("unit_title", unit.title.clone()),
+    // Layers 1 and 2 only explain the question and open up ways of thinking, so they get
+    // nothing of this unit (#286).
+    let helps = req.level <= 2;
+    let mut vars: HashMap<&str, String> = HashMap::from([
         ("school_track", track_label(teacher.track()).to_string()),
         ("core_preamble", core_questions::CORE_PREAMBLE.to_string()),
-        ("big_idea", big_idea.clone()),
         ("question_id", question.id.to_string()),
         ("question_prompt", question.prompt.to_string()),
         ("question_help", question.help.to_string()),
-        ("teacher_answer", teacher_answer.clone()),
-        ("other_answers", other_answers.clone()),
         ("level", req.level.to_string()),
         ("class_profile", or_blank(&class_profile)),
         ("detail_instruction", prefs.detail_instruction().to_string()),
@@ -782,6 +781,12 @@ pub async fn assist(
             .to_string(),
         ),
     ]);
+    if !helps {
+        vars.insert("unit_title", unit.title.clone());
+        vars.insert("big_idea", big_idea.clone());
+        vars.insert("teacher_answer", teacher_answer.clone());
+        vars.insert("other_answers", other_answers.clone());
+    }
     let mut required = vec![
         ("class_profile", "班級特性"),
         ("detail_instruction", "回覆長度"),
@@ -864,15 +869,17 @@ pub async fn assist(
     } else {
         &[]
     };
-    context
-        .add(&profile.context_label(), &class_profile)
-        .add("學習重點", &focus.big_idea)
-        .add(
-            &format!("{} 目前寫的內容", question.id),
-            &teacher_answer_text(&teacher_answer),
-        )
-        .add("同一重點的其他題", &others.join("；"))
-        .add("你的備課偏好", &preference_summary(&prefs, emphasis));
+    context.add(&profile.context_label(), &class_profile);
+    if !helps {
+        context
+            .add("可以遷移到新情境的重要概念", &focus.big_idea)
+            .add(
+                &format!("{} 目前寫的內容", question.id),
+                &teacher_answer_text(&teacher_answer),
+            )
+            .add("同一個概念的其他題", &others.join("；"));
+    }
+    context.add("你的備課偏好", &preference_summary(&prefs, emphasis));
     Ok(Json(
         outcome
             .into_result(|_| Vec::new())

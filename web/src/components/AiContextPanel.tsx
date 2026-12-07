@@ -8,13 +8,21 @@ import { Icon } from "./Icon";
 /**
  * 「Manna 已帶入的資訊」: what the platform sent along with this AI call (AiResult.context).
  * Open by default for teachers whose P3 includes 跟 AI 溝通; collapsed (but openable) for everyone else.
+ * `updated` lists labels that changed since the previous layer; those items get an 「已更新」 mark.
  */
-export function AiContextPanel({ items }: { items: AiContextItem[] | null | undefined }) {
+export function AiContextPanel({
+  items,
+  updated = [],
+}: {
+  items: AiContextItem[] | null | undefined;
+  updated?: readonly string[];
+}) {
   const { preferences } = useApp();
   const byPreference = hasHardest(preferences, "ai_communication");
   const [open, setOpen] = useState(byPreference);
   const regionId = useId();
   const list = Array.isArray(items) ? items : [];
+  const updatedCount = list.filter((item) => updated.includes(item.label)).length;
 
   usePreferenceScaffold(byPreference && list.length > 0, "ai_communication");
 
@@ -37,6 +45,7 @@ export function AiContextPanel({ items }: { items: AiContextItem[] | null | unde
       >
         <Icon name={open ? "chevron" : "next"} className="is-glyph" /> Manna 已帶入的資訊
         <span className="ai-context-count">{list.length} 項</span>
+        {updatedCount > 0 && <span className="ai-context-updated">{updatedCount} 項已更新</span>}
       </button>
       {open && (
         <div id={regionId} className="ai-context-body" role="region" aria-label="Manna 已帶入的資訊">
@@ -44,7 +53,15 @@ export function AiContextPanel({ items }: { items: AiContextItem[] | null | unde
           <dl>
             {list.map((item, index) => (
               <div key={`${item.label}-${index}`} className="ai-context-row">
-                <dt>{item.label}</dt>
+                <dt>
+                  {item.label}
+                  {updated.includes(item.label) && (
+                    <>
+                      {" "}
+                      <span className="ai-context-updated">已更新</span>
+                    </>
+                  )}
+                </dt>
                 <dd>{item.preview || "（空白）"}</dd>
               </div>
             ))}

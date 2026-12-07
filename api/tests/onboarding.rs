@@ -1323,12 +1323,20 @@ async fn core_assist_uses_class_profile_and_goal_emphasis() {
         .unwrap()
         .contains("選這篇課文或教材的理由"));
     assert_eq!(context_preview(&r, "班級特性"), "高三升學班");
-    assert_eq!(context_preview(&r, "學習重點"), "倒裝句的語氣");
-    assert_eq!(context_preview(&r, "Q1 目前寫的內容"), "學生能用倒裝句");
+    // Layer 2 sends nothing of this unit (#286).
+    let ls = labels(&r);
+    assert!(!ls.contains(&"可以遷移到新情境的重要概念"), "{ls:?}");
+    assert!(!ls.contains(&"Q1 目前寫的內容"), "{ls:?}");
     assert!(context_preview(&r, "你的備課偏好").contains("選文理由"));
     let snap = snapshot(&app, &r["interaction_id"]).await;
     assert_eq!(snap["prompt"]["key"], "core_assist_l2");
-    assert_eq!(snap["prompt"]["version_no"], 2);
+    let latest: (i32,) = sqlx::query_as(
+        "SELECT MAX(version_no) FROM prompt_versions WHERE prompt_key = 'core_assist_l2'",
+    )
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(snap["prompt"]["version_no"], latest.0);
     let system = snap["prompt"]["system"].as_str().unwrap();
     assert!(system.contains("選這篇課文或教材的理由"));
     assert!(system.contains("語言以外的內容目標"));
@@ -1337,17 +1345,34 @@ async fn core_assist_uses_class_profile_and_goal_emphasis() {
         .as_str()
         .unwrap()
         .contains("班級特性：高三升學班"));
+    assert!(
+        !snap["prompt"]["user"]
+            .as_str()
+            .unwrap()
+            .contains("倒裝句的語氣"),
+        "layer 2 gets nothing of the unit"
+    );
 
-    // Levels 1 and 3 keep their v1 prompts; class profile and length are appended.
+    // Levels 1 and 3: class profile and length are in the prompt.
     for level in [1u8, 3] {
         let (_, r) = app.post("/api/core/assist", Some(&t), assist(level)).await;
         assert_eq!(r["status"], "shown", "{r}");
         assert!(labels(&r).contains(&"班級特性"));
         let snap = snapshot(&app, &r["interaction_id"]).await;
-        assert_eq!(snap["prompt"]["version_no"], 1);
+        let latest: (i32,) =
+            sqlx::query_as("SELECT MAX(version_no) FROM prompt_versions WHERE prompt_key = $1")
+                .bind(format!("core_assist_l{level}"))
+                .fetch_one(&app.db)
+                .await
+                .unwrap();
+        assert_eq!(snap["prompt"]["version_no"], latest.0);
         let user = snap["prompt"]["user"].as_str().unwrap();
         assert!(user.contains("班級特性：高三升學班"), "{user}");
-        assert!(user.contains("回覆長度：適中"), "{user}");
+        let system = snap["prompt"]["system"].as_str().unwrap();
+        assert!(
+            system.contains("回覆長度：適中") || user.contains("回覆長度：適中"),
+            "{system}\n{user}"
+        );
         assert!(!user.contains("選這篇課文"), "emphasis is level 2 only");
     }
 
@@ -1366,4 +1391,49 @@ async fn core_assist_uses_class_profile_and_goal_emphasis() {
         .as_str()
         .unwrap()
         .contains("選這篇課文或教材的理由"));
+}
+
+#[tokio::test]
+async fn core_help_layers_send_nothing_of_the_unit() {
+    let app = test_app!();
+    let t = app.teacher("T-C2", "general").await;
+    let unit = app.create_unit(&t, "Malala Unit").await;
+    let (_, core) = app
+        .put(
+            &format!("/api/units/{unit}/core/draft"),
+            Some(&t),
+            json!({ "focuses": [{ "position": 1, "big_idea": "Malala 為教育發聲", "responses": {
+                "Q1": { "answer": "學生能說出 Malala 的主張", "status": "filled", "content_source": "self" } } }] }),
+        )
+        .await;
+    let focus = core["focuses"][0]["id"].as_i64().unwrap();
+    let assist = |level: u8| json!({ "unit_id": unit, "focus_id": focus, "question_id": "Q1", "level": level });
+
+    // Layers 1 and 2 (#286): the question only, nothing of this unit.
+    for level in [1u8, 2] {
+        let (_, r) = app.post("/api/core/assist", Some(&t), assist(level)).await;
+        assert_eq!(r["status"], "shown", "{r}");
+        let snap = snapshot(&app, &r["interaction_id"]).await;
+        for part in ["user", "system"] {
+            let text = snap["prompt"][part].as_str().unwrap();
+            assert!(!text.contains("Malala"), "level {level} {part}: {text}");
+        }
+        let ls = labels(&r);
+        for label in [
+            "可以遷移到新情境的重要概念",
+            "Q1 目前寫的內容",
+            "同一個概念的其他題",
+        ] {
+            assert!(!ls.contains(&label), "{ls:?}");
+        }
+        assert_eq!(ls.last(), Some(&"你的備課偏好"), "{ls:?}");
+    }
+
+    // Level 3 is a follow-up on the teacher's own text, so the unit comes back.
+    let (_, r) = app.post("/api/core/assist", Some(&t), assist(3)).await;
+    assert_eq!(r["status"], "shown", "{r}");
+    assert_eq!(
+        context_preview(&r, "可以遷移到新情境的重要概念"),
+        "Malala 為教育發聲"
+    );
 }
