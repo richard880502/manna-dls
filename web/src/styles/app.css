@@ -404,7 +404,11 @@
 }
 
 .help-step.is-done {
-  color: var(--color-ink-2);
+  color: var(--color-manna-ink);
+}
+
+.help-step.is-done::before {
+  content: "✓ ";
 }
 
 .help-step.is-current {

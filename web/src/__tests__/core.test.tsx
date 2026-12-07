@@ -164,6 +164,9 @@ describe("CoRe page", () => {
     expect(steps.getByText("共 2 層，目前第 1 層")).toBeInTheDocument();
     await user.click(steps.getByRole("button", { name: "繼續：提供思考面向" }));
     expect(await within(panel).findByText("AI 提示第2層：想想學生的真實溝通情境")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(panel).getByRole("article", { name: "第 2 層" })).toHaveFocus(),
+    );
     expect(api.callsTo("POST", "/api/core/assist").map((c) => (c.body as CoreAssistRequest).level)).toEqual([1, 2]);
     expect(textarea).toHaveValue("我自己的想法");
     expect(
@@ -198,6 +201,56 @@ describe("CoRe page", () => {
         expect.objectContaining({ scaffold_code: "SC-CORE-HELP", action: "skip" }),
       ]),
     );
+  });
+
+  it("a failed layer can be asked again", async () => {
+    signIn();
+    let level2Calls = 0;
+    const api = mockApi(
+      coreRoutes({
+        "POST /api/core/assist": (call: MockCall) => {
+          const req = call.body as CoreAssistRequest;
+          if (req.level === 2 && level2Calls === 0) {
+            level2Calls += 1;
+            return {
+              interaction_id: 202,
+              status: "error",
+              message: "暫時無法連線，請稍後再試。",
+              output: null,
+              sources: [],
+            };
+          }
+          return {
+            interaction_id: 100 + req.level,
+            status: "shown",
+            message: null,
+            output: { level: req.level, text: `AI 提示第${req.level}層：想想學生的真實溝通情境` },
+            sources: [],
+          };
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/units/1/core");
+
+    const q2 = await cell(/為什麼要學這個重點？/);
+    await user.click(q2.getByRole("button", { name: "需要協助" }));
+    const panel = await screen.findByRole("complementary", { name: "需要協助" });
+    expect(await within(panel).findByText("AI 提示第1層：想想學生的真實溝通情境")).toBeInTheDocument();
+
+    const steps = within(screen.getByRole("group", { name: "協助層級" }));
+    await user.click(steps.getByRole("button", { name: "繼續：提供思考面向" }));
+    expect(await within(panel).findByText("暫時無法連線，請稍後再試。")).toBeInTheDocument();
+    // the last layer failed: no 繼續 button, only a retry
+    expect(within(panel).queryByRole("button", { name: /^繼續/ })).not.toBeInTheDocument();
+    const retry = within(screen.getByRole("group", { name: "協助層級" })).getByRole("button", {
+      name: "再試一次：提供思考面向",
+    });
+    expect(retry).toBeInTheDocument();
+
+    await user.click(retry);
+    expect(await within(panel).findByText("AI 提示第2層：想想學生的真實溝通情境")).toBeInTheDocument();
+    expect(api.callsTo("POST", "/api/core/assist").map((c) => (c.body as CoreAssistRequest).level)).toEqual([1, 2, 2]);
   });
 
   it("the help panel shows 「Manna 已帶入的資訊」 once and marks what changed between layers", async () => {
