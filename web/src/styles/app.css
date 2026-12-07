@@ -1303,3 +1303,16 @@
 .memory-pending {
   margin-bottom: var(--space-md);
 }
+
+/* CoRe 範例庫 (admin) */
+.core-example-row {
+  margin-bottom: var(--space-md);
+}
+
+.core-example-body {
+  white-space: pre-wrap;
+}
+
+.core-examples-error {
+  white-space: pre-line;
+}

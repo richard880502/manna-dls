@@ -8,6 +8,7 @@ import {
   type CoreQuestion,
   type CoreResponse,
   type QuestionId,
+  type UnitType,
 } from "../api/types";
 
 export const CORE_PRE_QUESTION =
@@ -125,3 +126,11 @@ export function buildDraft(focuses: FocusState[]): CoreDraftRequest {
     }),
   };
 }
+
+/** 單元類型 labels, in display order (#286). */
+export const UNIT_TYPE_LABELS: Record<UnitType, string> = {
+  language_form: "語言形式",
+  text_literacy: "文本讀寫",
+  oral: "口語表達",
+};
+export const UNIT_TYPES: readonly UnitType[] = ["language_form", "text_literacy", "oral"];

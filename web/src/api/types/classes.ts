@@ -11,6 +11,9 @@ export type IcapLevel = "passive" | "active" | "constructive" | "interactive";
 
 export const QUESTION_IDS: readonly QuestionId[] = ["Q1", "Q2", "Q3", "Q4", "Q5", "Q6", "Q7", "Q8"];
 
+/** 單元類型：CoRe 範例庫依類型挑同一種單元類型的範例（#286）。 */
+export type UnitType = "language_form" | "text_literacy" | "oral";
+
 export interface Unit {
   id: number;
   title: string;
@@ -19,6 +22,8 @@ export interface Unit {
   lesson_count: number;
   prep_route: PrepRoute;
   class_profile: string;
+  /** 單元類型：用來挑同一種單元類型的 CoRe 範例；老師還沒選時是 null。 */
+  unit_type: UnitType | null;
   /** Where the class profile came from when the unit was created; null for older units. */
   class_profile_source: ClassProfileSource | null;
   /** 單元想法: how many of the eight questions the first learning focus has an answer for (0–8). */
@@ -184,6 +189,7 @@ export interface UpdateUnitRequest {
   title?: string;
   prep_route?: PrepRoute;
   class_profile?: string;
+  unit_type?: UnitType;
 }
 
 export interface UpdateLessonRequest {
@@ -247,6 +253,43 @@ export interface CoreAssistRequest {
   question_id: QuestionId;
   level: AssistLevel;
   class_id?: number;
+}
+
+/** 研究團隊為其他單元寫的 CoRe 範例；「需要協助」第 2 層顯示給老師（#286）。 */
+export interface CoreExample {
+  id: number;
+  code: string;
+  version: number;
+  source_unit: string;
+  textbook: string;
+  unit_type: UnitType;
+  big_idea: string;
+  question_id: QuestionId;
+  question_prompt: string;
+  body: string;
+  version_label: string;
+  /** YYYY-MM-DD；null＝沒有修改日期 */
+  revised_on: string | null;
+  created_at: string;
+}
+
+/** 新增或修改範例時送出的內容（id、version、created_at 由伺服器決定）。 */
+export type CoreExampleInput = Omit<CoreExample, "id" | "version" | "created_at">;
+
+/** POST /api/admin/core-examples/import 的結果；dry_run＝只檢查、不寫入。 */
+export interface CoreExampleImportResult {
+  dry_run: boolean;
+  rows: number;
+  inserted: number;
+  updated: number;
+  unchanged: number;
+  sha256: string;
+}
+
+/** GET /api/units/:id/core/example：這個單元可用的範例與它的單元類型。 */
+export interface CoreExampleForUnit {
+  example: CoreExample | null;
+  unit_type: UnitType | null;
 }
 
 export interface CreateLessonRequest {

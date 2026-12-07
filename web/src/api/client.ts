@@ -69,6 +69,10 @@ import type {
   RevisionDraftRequest,
   CoreDraftRequest,
   CoreChanges,
+  CoreExample,
+  CoreExampleForUnit,
+  CoreExampleImportResult,
+  CoreExampleInput,
   CoreQuestion,
   CoreRevision,
   CoreVersion,
@@ -109,6 +113,7 @@ import type {
   Preferences,
   PromptList,
   PromptVersion,
+  QuestionId,
   RecordEvent,
   RecordOp,
   RemoteRun,
@@ -568,6 +573,9 @@ export const api = {
   getCoreChanges: (unitId: number, from?: string) =>
     get<CoreChanges>(`/units/${unitId}/core/changes`, from ? { from } : undefined),
   coreAssist: (body: CoreAssistRequest) => post<AiResult<CoreAssistOutput>>("/core/assist", body),
+  /** 「需要協助」第 2 層：同一種單元類型、其他單元的 CoRe 範例（#286）。 */
+  coreExample: (unitId: number, questionId: QuestionId, focusId: number) =>
+    get<CoreExampleForUnit>(`/units/${unitId}/core/example`, { question_id: questionId, focus_id: focusId }),
   listLessons: (unitId: number) => get<Lesson[]>(`/units/${unitId}/lessons`),
   createLesson: (unitId: number, body: CreateLessonRequest) =>
     post<Lesson>(`/units/${unitId}/lessons`, body),
@@ -932,6 +940,15 @@ export const api = {
     createPrompt: (body: CreatePromptRequest) => post<SavedPrompt>("/admin/prompts", body),
     importTeacherCases: (csv: string) =>
       importCsv<ImportResult>("/admin/teacher-cases/import", csv),
+    /** CoRe 範例庫（#286）：研究團隊為其他單元寫的範例。 */
+    coreExamples: () => get<CoreExample[]>("/admin/core-examples"),
+    createCoreExample: (body: CoreExampleInput) => post<CoreExample>("/admin/core-examples", body),
+    updateCoreExample: (code: string, body: CoreExampleInput) =>
+      put<CoreExample>(`/admin/core-examples/${encodeURIComponent(code)}`, body),
+    /** 停用：老師不再看到這則範例，舊版本保留。 */
+    retireCoreExample: (code: string) => del<{ ok: true }>(`/admin/core-examples/${encodeURIComponent(code)}`),
+    importCoreExamples: (csv: string, dryRun: boolean) =>
+      importCsv<CoreExampleImportResult>("/admin/core-examples/import", csv, dryRun),
   },
 };
 
