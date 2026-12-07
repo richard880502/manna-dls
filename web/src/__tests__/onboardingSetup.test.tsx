@@ -167,7 +167,8 @@ describe("onboarding setup (#313 B)", () => {
     expect(api.callsTo("PUT", "/api/me/preferences")).toHaveLength(0);
 
     await screen.findByText("第 2 步，共 3 步：我的關鍵字");
-    await user.click(screen.getByRole("button", { name: "高二英文" }));
+    // The examples show once the current keywords are read.
+    await user.click(await screen.findByRole("button", { name: "高二英文" }));
     expect(api.lastBody("PUT", "/api/me/tags")).toEqual({ tags: ["高二英文"] });
     const list = await screen.findByRole("list", { name: "我的關鍵字" });
     expect(within(list).getByText("高二英文")).toBeTruthy();
@@ -256,7 +257,8 @@ describe("onboarding setup (#313 B)", () => {
       "備課偏好與學習單設計習慣",
       "首頁的完成設定",
     ]) {
-      expect(screen.getByRole("heading", { level: 2, name: title })).toBeTruthy();
+      // 我的名片 waits for the config and 首頁的完成設定 for /api/me/setup.
+      expect(await screen.findByRole("heading", { level: 2, name: title })).toBeTruthy();
     }
     expect(screen.getByRole("link", { name: "設定我的名片" }).getAttribute("href")).toBe(
       "/community/my-card",
@@ -266,8 +268,8 @@ describe("onboarding setup (#313 B)", () => {
     ).toBe("/preferences");
 
     await user.click(screen.getByRole("button", { name: "在首頁再顯示" }));
-    expect(api.lastBody("PUT", "/api/me/setup")).toEqual({ dismissed: false });
     expect(await screen.findByText("首頁會再顯示「完成設定」。")).toBeTruthy();
+    expect(api.lastBody("PUT", "/api/me/setup")).toEqual({ dismissed: false });
     unmount();
   });
 
