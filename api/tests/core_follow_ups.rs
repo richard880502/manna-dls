@@ -541,8 +541,7 @@ async fn the_research_view_lists_a_cells_events() {
             Some(2)
         };
         assert_eq!(
-            *version,
-            expected,
+            *version, expected,
             "{event} names the answer version that was on screen: {rows:?}"
         );
     }
