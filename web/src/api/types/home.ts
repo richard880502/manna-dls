@@ -33,3 +33,18 @@ export interface Home {
   growth: HomeGrowth | null;
   lookback: { unit_id: number; title: string; started_on: string } | null;
 }
+
+/** 首頁「完成設定」的一項（#313 B）；`card` 只在社群開啟時有 */
+export type SetupItemId = "about" | "tags" | "card" | "preferences" | "habits";
+
+export interface SetupItem {
+  id: SetupItemId;
+  done: boolean;
+}
+
+/** `GET`／`PUT /api/me/setup`：完成設定清單，跟著帳號 */
+export interface SetupState {
+  /** 老師按了「不用了」 */
+  dismissed: boolean;
+  items: SetupItem[];
+}

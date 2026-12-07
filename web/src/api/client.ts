@@ -50,6 +50,7 @@ import type {
   AdminCommunityPostPage,
   AdminCommunityCardPage,
   MyCard,
+  SetupState,
   MyCardInput,
   TeacherCard,
   AdminCommunityReport,
@@ -399,6 +400,9 @@ export const api = {
     put<{ display_name: string | null }>("/me/display-name", { display_name: displayName }),
   /** 姓氏（#281）：空字串或 null 就清掉；分享時選「王老師」的貼文會跟著改。 */
   setSurname: (surname: string | null) => put<{ surname: string | null }>("/me/surname", { surname }),
+  /** 首頁「完成設定」（#313 B）：哪些還沒設定，以及「不用了」 */
+  setup: () => get<SetupState>("/me/setup"),
+  setSetupDismissed: (dismissed: boolean) => put<SetupState>("/me/setup", { dismissed }),
   notifications: (limit?: number) => get<NotificationList>("/notifications", { limit }),
   /** `ids` marks those; `upToId` marks everything up to it; neither marks every unread one. */
   readNotifications: (opts: { ids?: number[]; upToId?: number } = {}) =>

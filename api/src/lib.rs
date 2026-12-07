@@ -44,6 +44,7 @@ pub mod routes;
 pub mod search;
 pub mod serde_support;
 pub mod settings;
+pub mod setup;
 pub mod sop;
 pub mod storage;
 pub mod syllables;
