@@ -171,7 +171,7 @@ describe("看其他改動", () => {
             focus_position: 1,
             big_idea: "因果句",
             question_id: "Q4",
-            prompt: "這個重點可能哪裡難教？",
+            prompt: "這個重要概念可能哪裡難教？",
             before: "子句很長",
             after: "子句很長，要先找主詞",
             added_chars: 6,
@@ -187,7 +187,7 @@ describe("看其他改動", () => {
       },
     });
     const { container } = renderApp("/units/1/core?changes=1");
-    expect(await screen.findByText("這個重點可能哪裡難教？")).toBeInTheDocument();
+    expect(await screen.findByText("這個重要概念可能哪裡難教？")).toBeInTheDocument();
     expect([...container.querySelectorAll("mark.diff-added")].map((m) => m.textContent)).toEqual(["，要先找主詞"]);
     expect(screen.getByRole("link", { name: "回到當時課堂 →" })).toHaveAttribute("href", "/runs/31/review");
   });
