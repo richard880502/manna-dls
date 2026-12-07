@@ -3,7 +3,8 @@
 老師可以選擇把自己的學習單分享出來，其他老師可以瀏覽、收藏，或「拿來改」成自己的副本。
 分享時可以附說明文字、連結和圖片，也可以分享不是學習單的「資源」（影片、文章、圖片，加上自己的話）。
 牆上的每一則東西都是一筆「貼文」（`community_posts`），之後的留言、讚、追蹤都指向它。
-這是研究平台：老師只用研究代號識別，過去老師看不到彼此的任何資料，所以隱私與研究紀錄比功能完整更重要。
+這是研究平台：老師只用研究代號識別，隱私與研究紀錄比功能完整更重要。原則：**老師看不到彼此的私人資料**，
+只看得到對方用同一個名字分享的作品，以及對方自己選擇放上名片的資訊（#313「名片」；在那之前老師連「這位老師還分享了什麼」都看不到）。
 端點契約見 [API.md](API.md)「社群」。
 
 ## 研究開關
@@ -179,6 +180,32 @@
 同一份學習單的調整步驟（選下一區、開始、記下建議）與「停止調整」以 advisory lock 一次一個，停止之後不會再有區塊開始；
 伺服器只採用調整記在區塊上的那一筆建議，其他建議留給老師自己決定，也不會讓調整一直不結束。
 
+## 名片（#313）
+
+牆上用代號或「王老師」分享的名字是連結，點進那個名字的名片（`/community/teachers/{key}`），看這位老師**用同一個名字**分享、
+目前在牆上的作品（學習單；第二個開關開著時還有資源），排序和篩選比照社群牆。匿名（「一位老師」）不能點，也不出現在任何名片上。
+
+- **一個名字一張名片**（`community_cards`，`(teacher_id, name_kind)` 唯一）。同一位老師的代號名片和「王老師」名片互不相連、不列對方的作品，
+  否則等於公開「T-2026-001 就是王老師」。網址與 API 用隨機的 `key`（v4 uuid 去掉連字號，122 位元的亂數），不用 `teacher_id` 或研究代號，
+  不能逐號列出；任何回應照樣沒有 `teacher_id`。名片在老師第一次用那個名字分享時建立（`prepare_name`，所有分享路徑都經過它），
+  打開「我的名片」時也會建立；`0096` 替已經有的貼文補建。
+- 名字依擁有者**現在**的資料：代號名片顯示研究代號；「王老師」名片顯示現在的姓氏，清掉姓氏後那張名片 404，貼文顯示「一位老師」、連不到名片（`owner_key` 為 `null`）。
+- 回應裡每個名字旁邊的 `owner_key`（`Meta`、資源卡片、改編自、逐區來源）由 `owner_key!()` 在查詢裡選出，條件和 `owner_code!()` 相同：有名字才有代碼。
+- **個人資訊只放在「王老師」名片上**（已決定 1：兩張名片放同樣的介紹就能被認出是同一個人）。代號名片只列作品。
+  可以放的：一句話介紹（≤ 60 字）、任教學段、科目（各 ≤ 20 字，自填）、「我的關鍵字」逐個勾選（`teacher_tags.on_card`）、
+  年資區間（由開始任教學年度換算，0–3／4–7／8–15／16 年以上，和 AI 調整用的分段相同；不顯示學年度本身）。
+  **預設全部不公開**，每一項都要老師勾「放上名片」（`community_profiles.show_*`）。文字只能一行，不能有控制字元或看不見的字元。
+- 老師自己打的文字（介紹、學段、科目、關鍵字）比照說明文字：主開關或「說明文字與資源」關閉時不顯示，已存的不刪；年資不是自由文字，照常顯示。
+- **我的名片**（`/community/my-card`，帳號選單「我的名片」）：設定上面這幾項，旁邊預覽「其他老師看到的樣子」，並連到自己的兩張名片。
+  分享視窗「名稱要怎麼顯示？」選代號或王老師時說明「其他老師可以點這個名字，看到你用同一個名字分享的其他作品」；選匿名時說明不會出現在任何名片上。
+- **已經分享的作品直接出現在名片上**（已決定 2）。`0096` 在通知鈴替每位有作品用代號或王老師在牆上的老師寫一則 `cards_launched`，
+  說明可以在「我的分享」改顯示名稱或取消分享。
+- **主持人**：「後台管理」的「社群名片」列出有公開個人資訊、被隱藏過或有回報的「王老師」名片（看得到名片主人的研究代號和全部原文），
+  可以「隱藏個人資訊」（`community_profiles.hidden_at`，作品照常顯示；老師自己改內容不會解除）或恢復。
+- **回報**：老師可以回報別人名片上的個人資訊（只有補充說明，沒有原因選項），規則同貼文的回報：不自動隱藏、名片主人和其他老師都看不到、
+  同一人對同一張只有一筆、每人 24 小時最多 10 筆（和貼文合計）。隱藏時同一交易把未處理的回報結案為 `hidden`。資料表 `community_card_reports`。
+- 首頁「本週熱門」整列是一個連結（連到社群或自己的學習單），名字不另外做成連結：連結裡不能再放連結。
+
 ## 研究紀錄（`usage_logs`）
 
 只記編號、布林值與固定標籤，不記任何自由文字。事件的 `teacher_id` 是做這個動作的老師。
@@ -205,6 +232,11 @@
 | `community_sticker_given`／`community_sticker_removed` | 送（或換）／收回貼紙 | `worksheet_id`、`post_id`、`sticker`（給的多 `changed_from`） |
 | `community_compose` | 挑大題合成做出學習單 | `copy_id`、`sources`（來源編號，依序）、`blocks`（個數）、`picks`（`[{source_id, block_ids}]`，來源自己的區塊編號）、`origins`（與 `sources` 同序：`own`／`saved`／`wall`）、`mode`（`as_is`／`adapt`）、`material_id`、`paragraphs`（`adapt` 才有：教材編號與段落數，其他是 `null`） |
 | `community_template_created` | 把收藏做成自己的版型 | `worksheet_id`（原件）、`template_id` |
+| `community_card_view` | 打開一張名片（含自己的；主持人打開不記，和預覽一樣） | `card_id`、`kind`（`code`／`surname`）、`own`；不記名字 |
+| `community_card_settings_changed` | 我的名片儲存後，其他老師看到的內容有變 | `intro`、`stage`、`subject`、`years`（有沒有顯示）、`tags`（顯示幾個）、`edited`（顯示中的文字改了）；不記文字 |
+| `community_card_report` | 回報名片的個人資訊（重複回報不記） | `card_id`、`has_note` |
+| `community_card_hidden` | 主持人隱藏或恢復名片的個人資訊（狀態有變才記） | `card_id`、`hidden` |
+| `community_card_report_resolved` | 主持人隱藏名片或按「不處理」，且當時有未處理的回報 | `card_id`、`action`（`hidden`／`dismissed`）、`reports` |
 | `worksheet_block_revise_accepted`（`origin: "compose_adapt"`） | Manna 配合新課文調整，伺服器自己採用一區 | 同「改這一區」，`auto: true`，沒有文字 |
 | `community_compose_adapt_finished` | 配合新課文調整結束（做完或停止） | `worksheet_id`、`total`、`proposed`、`applied`、`failed`、`skipped`、`cancelled` |
 
@@ -322,6 +354,9 @@ PI 可以列出牆上和被隱藏的貼文（學習單與資源，看得到擁�
 - `community_stickers(post_id, teacher_id, sticker)`（`0082`）：貼紙，`(post_id, teacher_id)` 唯一，`sticker` 限預設代號，貼文刪除時跟著刪。
 - `community_posts.linked_lesson_id`／`linked_worksheet_id`（`0075`）：資源的關聯；`worksheet_resources(worksheet_id, post_id, block_id, teacher_id)`：
   掛在學習單上的資源（貼文刪除時跟著刪）。
+- `community_cards(id, key, teacher_id, name_kind)`（`0096`）：名片，`(teacher_id, name_kind)` 唯一、`key` 唯一；
+  `community_profiles(teacher_id, intro, show_intro, stage, show_stage, subject, show_subject, show_years, hidden_at, hidden_by)`：「王老師」名片的個人資訊；
+  `teacher_tags.on_card`；`community_card_reports(teacher_id, reporter_id, note, status, …)`：名片的回報，`(teacher_id, reporter_id)` 唯一。
 - `worksheets.remixed_from`（`0052`）：副本指回原件，仍在使用。
 - `worksheet_compose_sources`（`0073_worksheet_compose.sql`）：`worksheet_id`、`source_id`、`blocks`、`position`
   （來源 `ON DELETE CASCADE`）；`worksheets.entry` 多 `community_compose`。0073 只碰這兩樣，不讀已退役的欄位，
@@ -359,4 +394,4 @@ SELECT u.id, u.created_at, u.event, u.teacher_id, u.worksheet_id,
 
 ## 還沒做
 
-關係圖、課堂註記、追蹤老師、老師頁面、推薦、暱稱、收藏夾、縮圖圖片。
+關係圖、課堂註記、追蹤老師、推薦、暱稱、收藏夾、縮圖圖片。
