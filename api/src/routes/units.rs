@@ -222,6 +222,8 @@ pub struct UpdateUnit {
     pub prep_route: Option<PrepRoute>,
     #[serde(default)]
     pub class_profile: Option<String>,
+    #[serde(default)]
+    pub unit_type: Option<String>,
 }
 
 /// Updates the given fields. A prep-route change is logged to `usage_logs`
@@ -240,6 +242,12 @@ pub async fn update(
     let class_profile = req.class_profile.as_deref().map(str::trim);
     if let Some(c) = class_profile {
         check_class_profile(c)?;
+    }
+    let unit_type = req.unit_type.as_deref().map(str::trim);
+    if let Some(t) = unit_type {
+        if !crate::core_examples::is_unit_type(t) {
+            return Err(AppError::bad_request("單元類型必須是語言形式、文本讀寫或口語表達。"));
+        }
     }
     let route_enabled = settings::route_choice_enabled(&state.db).await?;
 
@@ -262,13 +270,15 @@ pub async fn update(
     }
     sqlx::query(
         "UPDATE units SET title = COALESCE($2, title), prep_route = COALESCE($3, prep_route),
-                          class_profile = COALESCE($4, class_profile)
+                          class_profile = COALESCE($4, class_profile),
+                          unit_type = COALESCE($5, unit_type)
           WHERE id = $1",
     )
     .bind(id)
     .bind(&title)
     .bind(new_route)
     .bind(class_profile)
+    .bind(unit_type)
     .execute(&mut *tx)
     .await?;
     if let Some(to) = new_route {

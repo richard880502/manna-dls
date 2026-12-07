@@ -276,6 +276,7 @@ pub fn api_router() -> Router<AppState> {
             post(core::complete_revision),
         )
         .route("/units/{id}/core/changes", get(core::revision_changes))
+        .route("/units/{id}/core/example", get(core::example))
         .route("/core/assist", post(core::assist))
         .route(
             "/units/{id}/lessons",
@@ -683,6 +684,15 @@ pub fn api_router() -> Router<AppState> {
             get(admin::list_prompt_versions),
         )
         .route("/admin/prompts/{key}/try", post(admin::try_prompt))
+        .route("/admin/core-examples", get(admin::list_examples).post(admin::create_example))
+        .route(
+            "/admin/core-examples/{code}",
+            put(admin::update_example).delete(admin::retire_example),
+        )
+        .route(
+            "/admin/core-examples/import",
+            post(admin::import_examples).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
+        )
         .route(
             "/admin/teacher-cases/import",
             post(admin::import_teacher_cases).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),

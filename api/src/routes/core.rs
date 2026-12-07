@@ -16,6 +16,7 @@ use crate::ai::LlmRequest;
 use crate::audit::scaffold_id;
 use crate::auth::AuthTeacher;
 use crate::checks;
+use crate::core_examples::{self, CoreExample, EXAMPLE_COLUMNS};
 use crate::core_questions::{self, CoreQuestion, CORE_QUESTIONS, QUESTION_IDS};
 use crate::core_revision as revision;
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
@@ -666,6 +667,75 @@ fn describe_cell(r: Option<&CoreResponseOut>) -> String {
         Some(r) if r.status == "no_idea" => "（老師選了「目前沒有想法」）".into(),
         _ => "（尚未填寫）".into(),
     }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ExampleQuery {
+    pub question_id: String,
+    #[serde(default)]
+    pub focus_id: Option<i64>,
+}
+
+/// `GET /api/units/{id}/core/example?question_id=Q2&focus_id=…`: the research team's example
+/// for this question from another unit (#286), shown with layer 2 of 「需要協助」. Records the
+/// exact version shown in `core_example_views`.
+pub async fn example(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(unit_id): ApiPath<i64>,
+    ApiQuery(q): ApiQuery<ExampleQuery>,
+) -> AppResult<Json<Value>> {
+    let unit = owned_unit(&state.db, unit_id, teacher.id()).await?;
+    let question = core_questions::find(&q.question_id)
+        .ok_or_else(|| AppError::bad_request("題號不正確。"))?;
+    // `owned_unit` already checked the unit exists, and its type may still be NULL.
+    let unit_type: Option<String> =
+        sqlx::query_scalar::<_, Option<String>>("SELECT unit_type FROM units WHERE id = $1")
+            .bind(unit_id)
+            .fetch_one(&state.db)
+            .await?;
+    let sql = format!("SELECT {EXAMPLE_COLUMNS} FROM core_examples WHERE retired_at IS NULL");
+    let examples: Vec<CoreExample> = sqlx::query_as(&sql).fetch_all(&state.db).await?;
+    let picked = core_examples::pick(
+        &examples,
+        question.id,
+        &unit.title,
+        unit_type.as_deref(),
+        unit_id,
+    );
+    if let Some(picked) = picked {
+        // The focus is recorded only when it belongs to this unit.
+        let focus_id: Option<i64> = match q.focus_id {
+            Some(focus_id) => {
+                sqlx::query_scalar(
+                    "SELECT f.id FROM core_focuses f
+                      JOIN core_versions v ON v.id = f.core_version_id
+                     WHERE f.id = $1 AND v.unit_id = $2",
+                )
+                .bind(focus_id)
+                .bind(unit_id)
+                .fetch_optional(&state.db)
+                .await?
+            }
+            None => None,
+        };
+        sqlx::query(
+            "INSERT INTO core_example_views
+                   (teacher_id, unit_id, core_focus_id, question_id, core_example_id)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(teacher.id())
+        .bind(unit_id)
+        .bind(focus_id)
+        .bind(question.id)
+        .bind(picked.id)
+        .execute(&state.db)
+        .await?;
+    }
+    Ok(Json(json!({
+        "example": picked,
+        "unit_type": unit_type,
+    })))
 }
 
 pub async fn assist(
