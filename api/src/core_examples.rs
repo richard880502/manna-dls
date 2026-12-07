@@ -252,7 +252,9 @@ pub fn parse_csv(bytes: &[u8]) -> Result<Vec<ExampleInput>, String> {
             match NaiveDate::parse_from_str(&date_text, "%Y-%m-%d") {
                 Ok(date) => Some(date),
                 Err(_) => {
-                    errors.push(format!("第 {row} 列：修改日期要寫成 2026-12-06 這樣的格式。"));
+                    errors.push(format!(
+                        "第 {row} 列：修改日期要寫成 2026-12-06 這樣的格式。"
+                    ));
                     continue;
                 }
             }
@@ -379,7 +381,10 @@ fn first_group_with<'a>(
     let start = seed.rem_euclid(count as i64) as usize;
     for offset in 0..count {
         let members = &groups[(start + offset) % count];
-        if let Some(found) = members.iter().find(|example| example.question_id == question_id) {
+        if let Some(found) = members
+            .iter()
+            .find(|example| example.question_id == question_id)
+        {
             return Some(found);
         }
     }
@@ -472,7 +477,8 @@ Q1,A-Q1,,口語表達,範例文字一,Battling Fake News,New Headway 5 L2,澄清
 
     #[test]
     fn csv_missing_header_is_named() {
-        let text = "範例編號,出處單元,教材,單元類型,可以遷移到新情境的重要概念,題號,題目,範例文字,版本\n";
+        let text =
+            "範例編號,出處單元,教材,單元類型,可以遷移到新情境的重要概念,題號,題目,範例文字,版本\n";
         let error = parse_csv(&csv_bytes(text)).expect_err("修改日期 is missing");
         assert_eq!(error, "CSV 缺少欄位：修改日期。");
     }
@@ -574,9 +580,6 @@ A-Q1,Battling Fake News,New Headway 5 L2,口語表達,澄清立場,Q1,你希望�
             None
         );
         // No unit type: every group is a candidate.
-        assert_eq!(
-            pick(&examples, "Q1", "", None, 0).map(|e| e.id),
-            Some(5)
-        );
+        assert_eq!(pick(&examples, "Q1", "", None, 0).map(|e| e.id), Some(5));
     }
 }
