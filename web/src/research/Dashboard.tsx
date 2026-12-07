@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { GoogleButton } from "../components/GoogleButton";
 import { loadToken } from "../lib/storage";
 import {
-  research, RequestError, type Entry, type Format, type Overview, type Teacher, type Worksheet,
+  research, RequestError, type CoreFormat, type Entry, type Format, type Overview, type Teacher,
+  type Worksheet,
 } from "./client";
 
 const labelOf: Record<string, string> = {
@@ -283,9 +284,12 @@ function Core({ token, teacher, reauthenticate }: { token: string; teacher: numb
   );
 }
 
-function Download({ token, worksheet, reauthenticate }: {
-  token: string; worksheet: number; reauthenticate: Reauthenticate;
+type DownloadTarget = { kind: "worksheet"; worksheet: number } | { kind: "core"; teacher: number };
+
+function Download({ token, target, reauthenticate }: {
+  token: string; target: DownloadTarget; reauthenticate: Reauthenticate;
 }) {
+  const core = target.kind === "core";
   const [format, setFormat] = useState<Format>("csv");
   const [limit, setLimit] = useState(200);
   const [offset, setOffset] = useState(0);
@@ -297,7 +301,9 @@ function Download({ token, worksheet, reauthenticate }: {
     setBusy(true);
     setError("");
     try {
-      const file = await research.download(token, worksheet, format, start, limit);
+      const file = target.kind === "core"
+        ? await research.coreDownload(token, target.teacher, format as CoreFormat, start, limit)
+        : await research.download(token, target.worksheet, format, start, limit);
       setOffset(start);
       setNext(file.next);
       setChecksum(file.checksum);
@@ -310,8 +316,10 @@ function Download({ token, worksheet, reauthenticate }: {
   }
   return (
     <details className="research-download">
-      <summary>下載歷程</summary>
-      <p className="research-muted">CSV 和 XLSX 提供時間軸摘要。JSONL 包含每筆留存的內容。</p>
+      <summary>{core ? "下載 CoRe 紀錄" : "下載歷程"}</summary>
+      <p className="research-muted">{core
+        ? "每一題的答案版本與時間、開過的協助層級、看過的範例，以及「Manna 有個問題想問你」是否點開、回答了什麼。CSV 和 JSONL 內容相同。"
+        : "CSV 和 XLSX 提供時間軸摘要。JSONL 包含每筆留存的內容。"}</p>
       <div className="research-controls">
         <label>格式 <select value={format} disabled={busy} onChange={(event) => {
           setFormat(event.target.value as Format);
@@ -319,7 +327,8 @@ function Download({ token, worksheet, reauthenticate }: {
           setNext(null);
           setChecksum(null);
         }}>
-          <option value="csv">CSV</option><option value="xlsx">XLSX</option><option value="jsonl">JSONL</option>
+          <option value="csv">CSV</option>{!core && <option value="xlsx">XLSX</option>}
+          <option value="jsonl">JSONL</option>
         </select></label>
         <label>每批 <select value={limit} disabled={busy} onChange={(event) => setLimit(Number(event.target.value))}>
           {[25, 50, 100, 200, 500].map((n) => <option key={n} value={n}>{n} 筆</option>)}
@@ -343,7 +352,8 @@ function Timeline({ token, worksheet, reauthenticate }: {
   const result = useLoad(load, reauthenticate);
   return (
     <>
-      <Download token={token} worksheet={worksheet.id} reauthenticate={reauthenticate} />
+      <Download token={token} target={{ kind: "worksheet", worksheet: worksheet.id }}
+        reauthenticate={reauthenticate} />
       {result.value ? (
         <>
           <ol className="research-list research-timeline">
@@ -408,8 +418,13 @@ function Report({ token, reauthenticate }: { token: string; reauthenticate: Reau
                   <button type="button" aria-pressed={section === "worksheets"} onClick={() => setSection("worksheets")}>學習單</button>
                   <button type="button" aria-pressed={section === "core"} onClick={() => setSection("core")}>單元 CoRe 協助</button>
                 </div>
-                {section === "core" ? <Core key={teacher.id} token={token} teacher={teacher.id} reauthenticate={reauthenticate} />
-                  : <Worksheets key={teacher.id} token={token} teacher={teacher} select={setWorksheet} reauthenticate={reauthenticate} />}
+                {section === "core" ? (
+                  <>
+                    <Download key={`core-${teacher.id}`} token={token}
+                      target={{ kind: "core", teacher: teacher.id }} reauthenticate={reauthenticate} />
+                    <Core key={teacher.id} token={token} teacher={teacher.id} reauthenticate={reauthenticate} />
+                  </>
+                ) : <Worksheets key={teacher.id} token={token} teacher={teacher} select={setWorksheet} reauthenticate={reauthenticate} />}
               </>
             )}
           </section>

@@ -1,6 +1,7 @@
 //! Research dashboard access. Queries use a separate view-only login. The application's
 //! ordinary database connection authenticates the PI and appends access and export history.
 
+mod core_export;
 mod export;
 pub(crate) mod payload;
 
@@ -128,6 +129,10 @@ pub(crate) fn router() -> Router<AppState> {
         .route(
             "/teachers/{teacher_id}/core-assists/{event_id}",
             get(core_detail),
+        )
+        .route(
+            "/teachers/{teacher_id}/core-export",
+            get(core_export::download),
         )
         .route("/worksheets/{id}/timeline", get(timeline))
         .route("/worksheets/{id}/events/{kind}/{event_id}", get(event))

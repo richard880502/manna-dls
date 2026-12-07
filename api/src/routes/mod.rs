@@ -7,6 +7,7 @@ pub mod classes;
 pub mod community;
 pub mod community_reports;
 pub mod core;
+pub mod core_follow_ups;
 mod draft_reviews;
 pub mod embeddings;
 pub mod feedback;
@@ -278,6 +279,13 @@ pub fn api_router() -> Router<AppState> {
         .route("/units/{id}/core/changes", get(core::revision_changes))
         .route("/units/{id}/core/example", get(core::example))
         .route("/core/assist", post(core::assist))
+        .route("/units/{id}/core/follow-ups", post(core_follow_ups::offer))
+        .route("/core/follow-ups/{id}/open", post(core_follow_ups::open))
+        .route("/core/follow-ups/{id}", put(core_follow_ups::answer))
+        .route(
+            "/core/follow-ups/{id}/dismiss",
+            post(core_follow_ups::dismiss),
+        )
         .route(
             "/units/{id}/lessons",
             get(lessons::list).post(lessons::create),

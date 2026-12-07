@@ -763,8 +763,10 @@ pub async fn assist(
     .await?
     .ok_or_else(|| AppError::not_found("找不到這個重要概念。"))?;
 
-    // Asking for level N+1 means the teacher continued after level N.
-    if req.level > 1 {
+    // Asking for level 2 means the teacher continued after level 1. Layer 3 is not a continue of
+    // layer 2: it is the follow-up question 「Manna 有個問題想問你」 asked after the teacher wrote
+    // the cell (#286), so it never marks a level-2 log row as continued.
+    if req.level == 2 {
         sqlx::query(
             "UPDATE core_assist_logs SET continued = true
               WHERE id = (SELECT id FROM core_assist_logs

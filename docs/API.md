@@ -92,14 +92,14 @@ interface PlanSuggestOutput { kb_empty: boolean; suggestions: PlanSuggestion[]; 
 | GET | `/api/units/:id` | – | `Unit` |
 | GET | `/api/core/questions` | – | `CoreQuestion[]`（Q1–Q8 畫面短題目與第一層題意說明） |
 | GET | `/api/units/:id/core` | – | `CoreVersion`（第一次呼叫自動建立空白的單元前版本） |
-| PUT | `/api/units/:id/core/draft` | `{ focuses: Array<{ id?: number; position: number; big_idea: string; responses: Partial<Record<QuestionId, { answer: string; status: ResponseStatus; content_source: ContentSource }>> }> }` | `CoreVersion`。最多 3 個重點；沒帶 id 的是新增；請求中沒有的既有重點視為移除（軟刪除）。每格變更寫入修訂紀錄。已完成的版本仍可存草稿（教師可回頭修改），不阻擋。 |
+| PUT | `/api/units/:id/core/draft` | `{ focuses: Array<{ id?: number; position: number; big_idea: string; responses: Partial<Record<QuestionId, { answer: string; status: ResponseStatus; content_source: ContentSource }>> }> }` | `CoreVersion`。最多 3 個重點；沒帶 id 的是新增；請求中沒有的既有重點視為移除（軟刪除）。每格變更寫入修訂紀錄。已完成的版本仍可存草稿（教師可回頭修改），不阻擋。`content_source` 前台不再讓老師選（#286）：單元想法頁原樣送回讀到的值，只有修訂頁採用或修改 AI 範例時會改。 |
 | POST | `/api/units/:id/core/complete` | – | `CoreVersion`（允許留白） |
 | GET | `/api/units/:id/core/revision` | – | `CoreRevision`：`{ status: "none" \| "draft" \| "completed", version: (CoreVersion ＋ headline、headline_skipped) \| null, before: { [focus_id]: { Qn: string } }, bookmarks: Array<{ event_id, run_id, run_date, lesson_title, note }>, links: Array<{ focus_id, question_id, record_event_id }> }`。`version` 是最新的 `phase = 'post'` 版本；`before` 是每格教之前的答案；`bookmarks` 是這個單元課堂紀錄裡 ⚠️（卡住）的書籤；`links` 是老師目前勾選、而且書籤仍有效的（書籤被刪、改成順利或課例／單元被刪的勾選不列出）。完成的修訂讀完成時存下的前後文字（見下）。只限自己、未刪除的單元，否則 404。 |
 | POST | `/api/units/:id/core/revision` | – | `CoreRevision`。開始教完後的修訂：複製最新的單元前版本（已有完成的修訂則複製它，讓第二輪接著改），各重點記下對應的教學前重點（`core_focuses.copied_from_id`）；已有未完成的修訂就直接回傳它（重複按不會多建）。單元前版本尚未完成 → 409。教學前版本與 `unit_core` 讀的資料完全不動。 |
 | PUT | `/api/units/:id/core/revision/draft` | 同 `core/draft`，加 `links: Array<{ focus_id, question_id, record_event_id }>` | `CoreRevision`。`links` 是完整的勾選集合：新的寫入、沒帶的視為取消勾選（只寫 `removed_at`，勾選與取消兩個動作都留作研究資料）。只有這個單元自己、仍有效的 ⚠️ 書籤會被存下；別人的、別的單元的、順利（good）的或已刪除的書籤**直接略過**（不存、不報錯），原本勾著的就視為取消勾選——書籤在勾選後被刪，老師仍能存檔與完成。`focus_id` 不屬於這次修訂 → 400。沒有進行中的修訂 → 409。存草稿與完成都先鎖住單元，兩個分頁同時存與完成不會交錯。 |
 | POST | `/api/units/:id/core/revision/complete` | `{ headline?: string; skipped?: boolean }` | `CoreRevision`。完成修訂並問「這次你多想到了什麼？」：`headline` 去頭尾空白後最多 80 字（超過 400）；空白或 `skipped: true` 記為略過（`headline_skipped = true`）。同時存下每格新增／刪除字數與**當時的前後文字**（`core_revision_cells.before_text`／`after_text`；教學前版本之後仍可修改，比對不會跟著變）。已完成的再呼叫一次不改任何東西，也不檢查 `headline`（超過 80 字也回 200）。還沒開始修訂 → 409。 |
 | GET | `/api/units/:id/core/changes` | – | `{ version_id, completed_at, headline, cells: ChangedCell[] }`：最新一次**完成的**修訂中有改動的每一格（進行中的第二輪不算）（`question_id`、`prompt`、`before`、`after`、`added_chars`、`removed_chars`、`before_segments`、`after_segments`：`[{ text, kind: "same" \| "added" \| "removed" }]`、`link`：老師勾選的書籤 `{ run_id, event_id, run_date }` 或 null）。供「看其他改動」。沒有完成的修訂 → 404。 |
-| POST | `/api/core/assist` | `{ unit_id: number; focus_id: number; question_id: QuestionId; level: 1 \| 2 \| 3 }` | `AiResult<CoreAssistOutput>`。「需要協助」只有第 1 層（重新說明題意）和第 2 層（提供思考面向）：這兩層只帶題目、學校類型、班級特性和偏好，**不帶**單元名稱、重要概念或老師寫的答案，`context` 也只列班級特性和偏好（#286，提示詞 `0092_core_help_two_layers.sql`）。第 3 層（根據老師的內容追問）網頁已不從「需要協助」叫用，仍會帶入重要概念和答案。 |
+| POST | `/api/core/assist` | `{ unit_id: number; focus_id: number; question_id: QuestionId; level: 1 \| 2 \| 3 }` | `AiResult<CoreAssistOutput>`。「需要協助」只有第 1 層（重新說明題意）和第 2 層（提供思考面向）：這兩層只帶題目、學校類型、班級特性和偏好，**不帶**單元名稱、重要概念或老師寫的答案，`context` 也只列班級特性和偏好（#286，提示詞 `0092_core_help_two_layers.sql`）。第 3 層（根據老師的內容提出一個問題）不在「需要協助」裡：老師寫完一格、離開後點「Manna 有個問題想問你」才叫用，帶入重要概念和答案（見「Manna 有個問題想問你」）。只有第 2 層會把同一格最近一筆第 1 層標成 `continued`；第 3 層不算第 2 層的「繼續」。 |
 | GET | `/api/units/:id/lessons` | – | `Lesson[]` |
 | POST | `/api/units/:id/lessons` | `{ title: string; lesson_date?: string; class_description?: string }` | `Lesson` |
 | GET | `/api/lessons/:id` | – | `LessonDetail` |
@@ -4298,6 +4298,7 @@ interface Home {
 | `GET /api/research/worksheets/{id}/timeline` | 老師操作、要求、AI 呼叫、版本、採用和檢核的時間軸摘要 |
 | `GET /api/research/worksheets/{id}/events/{kind}/{event_id}` | 該學習單一筆歷程的完整留存內容 |
 | `GET /api/research/worksheets/{id}/export?format=csv\|xlsx\|jsonl` | 匯出一批時間軸摘要（CSV／XLSX）或完整留存內容（JSONL） |
+| `GET /api/research/teachers/{id}/core-export?format=csv\|jsonl` | 匯出一位老師單元想法每一格的紀錄（見「Manna 有個問題想問你」與 CoRe 研究紀錄） |
 
 列表接受 `offset` 及 `limit`，回傳 `{ items, next_offset }`，每頁最多 100 筆。匯出每批最多 500 筆，JSONL 另受 8 MiB 限制，檔案中包含匯出者及時間。回應的 `X-Content-SHA256` 是檔案檢查碼，`X-Next-Offset` 表示下一批。研究查閱和匯出分別寫入稽核表。
 
@@ -4854,3 +4855,51 @@ interface LessonDeletePreview { worksheets: number; runs: number; }
 - `usage_logs` 新事件：`core_example_created`、`core_example_updated`、`core_example_retired`、`core_examples_imported { sha256, rows, inserted, updated, unchanged }`。
 - 新增、修改、停用和匯入都拿同一把 advisory lock，一次只有一個在寫。
 - 前端：後台「CoRe 範例」分頁（`web/src/components/admin/CoreExamplesAdmin.tsx`）可以匯入 CSV（先檢查再匯入）、依範例單元分組瀏覽、行內修改、新增和停用。每個「修改」按鈕的名稱帶範例編號（「修改 A-Q1」）；打開表單時焦點移到範例文字，儲存或取消後回到那個按鈕。
+
+## 「Manna 有個問題想問你」與 CoRe 研究紀錄（issue #286，Migration `0095_core_follow_ups.sql`）
+
+原本「需要協助」的第 3 層（根據老師的內容追問）移出面板：會按「需要協助」的多半是還沒寫的老師，追問卻需要老師已經寫了內容。現在老師寫完一格、離開那一格時，格子下方出現小提示「Manna 有個問題想問你」；點開後 Manna 針對老師剛寫的內容問一個問題，老師可以回答，也可以不理會，不會擋住作答。
+
+### 什麼時候出現
+
+- Manna 開著、這一格狀態是 `filled` 而且有字（「目前沒有想法」或空白都不出現），而且老師這次進到這一格後有改過內容。
+- 離開時（textarea `blur`）先存草稿，再請伺服器提供提示；伺服器以這一格最新的一筆修訂（`core_response_revisions`）為準，同一個答案版本只會有一筆提示，重複請求回同一筆。
+- 老師又改了這一格，舊的提示就藏起來；離開後依新的答案版本再出一次。已經回答或不用了的提示不再出現。
+- 提示失敗不顯示錯誤（只是提示）。點開後 Manna 沒想出問題時，提示留著並顯示原因，可以再按一次。
+
+### API（老師，只能用自己的資料；別人的 → 404）
+
+| 方法 | 路徑 | 請求 | 回應 |
+|---|---|---|---|
+| POST | `/api/units/:id/core/follow-ups` | `{ focus_id; question_id }` | `CoreFollowUp`。重要概念不屬於這個單元或已刪除 → 404；題號不對 → 400；這一格不是有字的 `filled` → 409「這一題還沒有內容，寫了之後 Manna 才會問你問題。」。同一個答案版本已經有提示時，回最新那一筆（不論狀態） |
+| POST | `/api/core/follow-ups/:id/open` | `{ ai_interaction_id: number \| null }` | `CoreFollowUp`。第一次記 `opened_at`。帶了 `ai_interaction_id` 時，它必須是這位老師 `status = 'shown'` 的 `core_assist` 呼叫，而且有同一格（重要概念、題號）`level = 3` 的 `core_assist_logs`，否則 400「這個問題對不上這一格。」；通過後記下 `ai_interaction_id`，`question` 取該呼叫輸出的文字 |
+| PUT | `/api/core/follow-ups/:id` | `{ answer }` | `CoreFollowUp`。去掉前後空白後是空的 → 400；超過 2000 字 → 400；還沒打開 → 409；已經回答過 → 409 |
+| POST | `/api/core/follow-ups/:id/dismiss` | – | `CoreFollowUp`。記 `dismissed_at`；已經回答或已經不用了的不變 |
+
+- `CoreFollowUp` = `{ id; unit_id; focus_id; question_id; offered_at; opened_at; question; answer; answered_at; dismissed_at }`（時間是 RFC 3339 字串或 `null`）。
+- 前端流程（`web/src/pages/CorePage.tsx`、`web/src/components/core/FollowUpPrompt.tsx`）：點「Manna 有個問題想問你」→ `POST /api/core/assist`（`level: 3`）→ `open`（帶這次呼叫的 `interaction_id`；沒有顯示時帶 `null`，仍記下老師點開了）→ 顯示「Manna 的問題」區塊和「你的回答（可以不回答）」→「送出回答」或「先不用」。提示旁的 ×（「不用了」）和「先不用」都是 `dismiss`。
+- 第 3 層的提示詞（`core_assist_l3`）新增一版：說明老師是寫完離開後自己點開的，問題要扣住老師寫過的字句、只問一個、短而容易回答，前後不附建議答案。
+
+### 拿掉「這格內容的來源」
+
+單元想法頁不再顯示「這格內容的來源」選單；老師多半不會去選，自己回想也不準。研究端改從下面的紀錄自動得知每一格看過哪些協助。`content_source` 欄位保留（修訂頁採用或修改 AI 範例時仍會設定）。
+
+### 研究紀錄
+
+- 資料表 `core_follow_ups`：老師、單元、`core_focus_id`、題號、提示當時的答案版本 `core_response_revision_id`、`offered_at`、`opened_at`、`ai_interaction_id`、`question`、`answer`、`answered_at`、`dismissed_at`。
+- 研究 view `research.core_cell_events`（授權給 `manna_research`）把一格的紀錄排在一起，每列一個事件：
+
+| `event` | 來源 | `text` |
+|---|---|---|
+| `answer_saved` | `core_response_revisions` | 那一版答案 |
+| `help_layer` | `core_assist_logs`（第 1、2 層，`level`） | 顯示給老師的協助文字 |
+| `example_viewed` | `core_example_views`（`example_code`、`example_version`） | 那一版範例文字 |
+| `follow_up_offered` | `core_follow_ups.offered_at` | – |
+| `follow_up_opened` | `core_follow_ups.opened_at` | Manna 的問題 |
+| `follow_up_answered` | `core_follow_ups.answered_at` | 老師的回答 |
+| `follow_up_dismissed` | `core_follow_ups.dismissed_at` | – |
+
+  每列另有 `teacher_id, unit_id, unit_title, core_version_id, phase, version_no, core_focus_id, question_id, event_id, at, follow_up_id`，以及 `answer_revision_id`、`answer_version`：事件發生當時（`at` 之前，含同時）這一格最新的答案版本和它是第幾版（依時間排序，從 1 起算），所以每一筆協助、範例和問題都能對到老師當時的答案。
+- 匯出 `GET /api/research/teachers/{id}/core-export?format=csv|jsonl&offset=&limit=`（主持人，和學習單匯出相同的權限與分批）：欄位 `teacher_research_id, unit_id, unit_title, core_version_id, phase, version_no, core_focus_id, question_id, event, event_id, at, level, example_code, example_version, follow_up_id, text, answer_revision_id, answer_version, exported_by, exported_at`。CSV 有 BOM、公式字元保護；JSONL 第一行是 `{"export": {…}}`，之後每列一個物件。這一批沒有資料 → 400。回應帶 `x-content-sha256`，還有下一批時帶 `x-next-offset`。
+- 每次匯出寫一列 `research_export_logs`：`subject = 'core'`、`subject_teacher_id` 是被匯出的老師、`worksheet_id` 為 `null`（學習單匯出是 `subject = 'worksheet'`）。
+- 研究儀表板：老師的「單元 CoRe 協助」分頁上方有「下載 CoRe 紀錄」（CSV／JSONL）。

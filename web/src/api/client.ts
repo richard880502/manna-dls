@@ -73,6 +73,7 @@ import type {
   CoreExampleForUnit,
   CoreExampleImportResult,
   CoreExampleInput,
+  CoreFollowUp,
   CoreQuestion,
   CoreRevision,
   CoreVersion,
@@ -579,6 +580,13 @@ export const api = {
       question_id: questionId,
       ...(focusId === undefined ? {} : { focus_id: focusId }),
     }),
+  /** #286: offer 「Manna 有個問題想問你」 for a written cell (same answer → same follow-up). */
+  offerFollowUp: (unitId: number, body: { focus_id: number; question_id: QuestionId }) =>
+    post<CoreFollowUp>(`/units/${unitId}/core/follow-ups`, body),
+  openFollowUp: (id: number, body: { ai_interaction_id: number | null }) =>
+    post<CoreFollowUp>(`/core/follow-ups/${id}/open`, body),
+  answerFollowUp: (id: number, answer: string) => put<CoreFollowUp>(`/core/follow-ups/${id}`, { answer }),
+  dismissFollowUp: (id: number) => post<CoreFollowUp>(`/core/follow-ups/${id}/dismiss`),
   listLessons: (unitId: number) => get<Lesson[]>(`/units/${unitId}/lessons`),
   createLesson: (unitId: number, body: CreateLessonRequest) =>
     post<Lesson>(`/units/${unitId}/lessons`, body),

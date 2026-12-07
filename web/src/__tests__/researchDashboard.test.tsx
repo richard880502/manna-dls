@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { Dashboard } from "../research/Dashboard";
 import { mockApi, respond, signIn } from "../test/mockApi";
 
@@ -64,4 +64,54 @@ it("says sign-in is unavailable when the server has no Google sign-in", async ()
   expect(await screen.findByRole("alert")).toHaveTextContent("目前無法登入");
   expect(screen.queryByRole("link", { name: "使用 Google 帳戶繼續" })).not.toBeInTheDocument();
   expect(document.querySelector("input")).toBeNull();
+});
+
+it("downloads a teacher's CoRe records", async () => {
+  signIn();
+  // jsdom has no object URLs, so the file save is stubbed out and put back afterwards.
+  const createObjectURL = vi.fn(() => "blob:core");
+  const revokeObjectURL = vi.fn();
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  const originalCreate = URL.createObjectURL;
+  const originalRevoke = URL.revokeObjectURL;
+  URL.createObjectURL = createObjectURL;
+  URL.revokeObjectURL = revokeObjectURL;
+  try {
+    const calls = mockApi({
+      [`GET ${API}/session`]: { research_id: "PI-001", expires_at: new Date(Date.now() + 60_000).toISOString() },
+      [`GET ${API}/overview`]: {
+        teachers: 1, worksheets: 0, model_calls: 0, estimated_calls: 0, adopted: 0, reviewed: 0, entries: {},
+      },
+      [`GET ${API}/teachers`]: {
+        next_offset: null,
+        items: [{ id: 7, research_id: "T-07", school_track: "general", worksheet_count: 0 }],
+      },
+      [`GET ${API}/teachers/7/worksheets`]: { next_offset: null, items: [] },
+      [`GET ${API}/teachers/7/core-assists`]: { next_offset: null, items: [] },
+      [`GET ${API}/teachers/7/core-export`]: respond(200, "teacher_research_id\n", {
+        "x-next-offset": "200",
+        "x-content-sha256": "abc123",
+      }),
+    });
+    const user = userEvent.setup();
+    render(<Dashboard />);
+    await user.click(await screen.findByRole("button", { name: /T-07/ }));
+    await user.click(await screen.findByRole("button", { name: "單元 CoRe 協助" }));
+    await user.click(screen.getByText("下載 CoRe 紀錄"));
+    expect(screen.getByText(/每一題的答案版本與時間/)).toBeInTheDocument();
+    expect(screen.queryByText("XLSX")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "從頭下載" }));
+    expect(await screen.findByRole("button", { name: "下載下一批" })).toBeInTheDocument();
+    expect(screen.getByText(/第 1 筆起/)).toBeInTheDocument();
+    expect(screen.getByText("abc123")).toBeInTheDocument();
+    const exported = calls.callsTo("GET", `${API}/teachers/7/core-export`);
+    expect(exported).toHaveLength(1);
+    expect(exported[0]?.url).toContain("format=csv&offset=0&limit=200");
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(click).toHaveBeenCalledTimes(1);
+  } finally {
+    URL.createObjectURL = originalCreate;
+    URL.revokeObjectURL = originalRevoke;
+    click.mockRestore();
+  }
 });

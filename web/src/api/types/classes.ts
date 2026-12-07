@@ -292,6 +292,20 @@ export interface CoreExampleForUnit {
   unit_type: UnitType | null;
 }
 
+/** 「Manna 有個問題想問你」 offered under a written CoRe cell (#286). */
+export interface CoreFollowUp {
+  id: number;
+  unit_id: number;
+  focus_id: number;
+  question_id: QuestionId;
+  offered_at: string;
+  opened_at: string | null;
+  question: string | null;
+  answer: string | null;
+  answered_at: string | null;
+  dismissed_at: string | null;
+}
+
 export interface CreateLessonRequest {
   title: string;
   lesson_date?: string;

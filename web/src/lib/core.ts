@@ -50,9 +50,8 @@ export interface CellState {
   /** Text kept locally while 「目前沒有想法」 is on; never sent to the server. */
   stash: string;
   noIdea: boolean;
+  /** Loaded from the server and sent back unchanged; the revision page sets it when an AI example is adopted (#286). */
   contentSource: ContentSource;
-  /** Teacher has seen AI help for this cell (enables the content-source selector). */
-  sawAi: boolean;
 }
 
 export interface FocusState {
@@ -69,7 +68,7 @@ export function newKey(): string {
 }
 
 export function emptyCell(): CellState {
-  return { answer: "", stash: "", noIdea: false, contentSource: "self", sawAi: false };
+  return { answer: "", stash: "", noIdea: false, contentSource: "self" };
 }
 
 function allCells(make: (q: QuestionId) => CellState): Record<QuestionId, CellState> {
@@ -90,7 +89,6 @@ export function cellFromServer(r: CoreResponse | undefined): CellState {
     stash: "",
     noIdea,
     contentSource: r.content_source ?? "self",
-    sawAi: (r.content_source ?? "self") !== "self",
   };
 }
 
