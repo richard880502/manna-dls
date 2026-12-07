@@ -16,7 +16,8 @@ use crate::unit_store::{Unit, UNIT_SELECT};
 /// The longest 稱呼, in characters.
 pub const DISPLAY_NAME_MAX: usize = 20;
 /// The longest 姓氏 (issue #281): a family name, Chinese or not («歐陽», «Lin»).
-pub const SURNAME_MAX: usize = 10;
+/// The longest 公開名稱 (characters).
+pub const PUBLIC_NAME_MAX: usize = 20;
 
 /// The five steps of a unit, in the order the checklist lists them.
 const STEP_KEYS: [&str; 5] = ["core", "plan", "record", "reflect", "revise"];
@@ -338,40 +339,42 @@ pub fn clean_display_name(raw: Option<&str>) -> AppResult<Option<String>> {
     Ok(Some(name.to_string()))
 }
 
-/// The 姓氏 as stored: trimmed, 1 to [`SURNAME_MAX`] characters of letters (and the space, hyphen,
-/// apostrophe or middle dot of a name), or None when empty (cleared). Others read it on a post
-/// shared as 「王老師」, so no digits, links or controls (a code or a web address is not a name).
-pub fn clean_surname(raw: Option<&str>) -> AppResult<Option<String>> {
+/// The 公開名稱 as stored: trimmed, 1 to [`PUBLIC_NAME_MAX`] characters of letters (and the space,
+/// hyphen, apostrophe or middle dot of a name), or None when empty (cleared). Other teachers read it
+/// next to everything she shares under it, so no digits, links or controls (a research id or a web
+/// address is not a name), and not 「一位老師」, which is what an anonymous post says.
+pub fn clean_public_name(raw: Option<&str>) -> AppResult<Option<String>> {
     let Some(name) = raw.map(str::trim).filter(|n| !n.is_empty()) else {
         return Ok(None);
     };
-    if name.chars().count() > SURNAME_MAX {
+    if name.chars().count() > PUBLIC_NAME_MAX {
         return Err(AppError::bad_request(format!(
-            "姓氏最多 {SURNAME_MAX} 個字。"
+            "公開名稱最多 {PUBLIC_NAME_MAX} 個字。"
         )));
     }
     let fits = |c: char| c.is_alphabetic() || matches!(c, ' ' | '-' | '\'' | '’' | '·' | '・');
     if !name.chars().all(fits) || name.chars().any(is_format_char) {
         return Err(AppError::bad_request(
-            "姓氏只能填文字，不能有數字、符號或網址。",
+            "公開名稱只能填文字，不能有數字、符號或網址。",
         ));
     }
-    // 「王老師」 typed whole: the sheet adds 老師 itself (師 alone is a surname, so only the pair goes).
-    let name = name.strip_suffix("老師").unwrap_or(name).trim();
-    if name.is_empty() {
-        return Err(AppError::bad_request("只要填姓氏，「老師」會自動加上。"));
+    if name == crate::community::ANONYMOUS_NAME {
+        return Err(AppError::bad_request(
+            "「一位老師」是匿名分享時顯示的名字，請換一個公開名稱。",
+        ));
     }
     Ok(Some(name.to_string()))
 }
 
-/// Saves the 姓氏 (`None` clears it: posts shared as 「王老師」 then show 「一位老師」).
-pub async fn set_surname(
+/// Saves the 公開名稱 (`None` clears it: what she shared under it then shows 「一位老師」 and links
+/// nowhere, until she sets one again).
+pub async fn set_public_name(
     db: &PgPool,
     teacher_id: i64,
     name: Option<&str>,
 ) -> AppResult<Option<String>> {
-    let name = clean_surname(name)?;
-    sqlx::query("UPDATE teachers SET surname = $2 WHERE id = $1")
+    let name = clean_public_name(name)?;
+    sqlx::query("UPDATE teachers SET public_name = $2 WHERE id = $1")
         .bind(teacher_id)
         .bind(&name)
         .execute(db)
@@ -380,7 +383,7 @@ pub async fn set_surname(
     crate::audit::log_usage(
         db,
         teacher_id,
-        "surname_changed",
+        "public_name_changed",
         serde_json::json!({ "set": name.is_some() }),
     )
     .await?;
@@ -414,28 +417,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_surname_is_letters_only_and_老師_is_added_by_the_sheet() {
-        assert_eq!(clean_surname(None).unwrap(), None);
-        assert_eq!(clean_surname(Some("  ")).unwrap(), None);
-        assert_eq!(clean_surname(Some(" 王 ")).unwrap().as_deref(), Some("王"));
+    fn a_public_name_is_letters_only_and_never_the_anonymous_name() {
+        assert_eq!(clean_public_name(None).unwrap(), None);
+        assert_eq!(clean_public_name(Some("  ")).unwrap(), None);
         assert_eq!(
-            clean_surname(Some("歐陽")).unwrap().as_deref(),
-            Some("歐陽")
+            clean_public_name(Some(" 小林老師 ")).unwrap().as_deref(),
+            Some("小林老師")
         );
         assert_eq!(
-            clean_surname(Some("O'Neil")).unwrap().as_deref(),
-            Some("O'Neil")
+            clean_public_name(Some("Ms O'Neil")).unwrap().as_deref(),
+            Some("Ms O'Neil")
         );
-        // 「王老師」 typed whole: the 老師 is the sheet's.
-        assert_eq!(
-            clean_surname(Some("王老師")).unwrap().as_deref(),
-            Some("王")
-        );
-        assert!(clean_surname(Some("老師")).is_err());
-        for bad in ["T-2026-001", "王1", "www.x.tw", "a@b", "王\u{200B}"] {
-            assert!(clean_surname(Some(bad)).is_err(), "{bad}");
+        for bad in [
+            "T-2026-001",
+            "林老師1",
+            "https://x.org",
+            "林\n老師",
+            "林\u{200b}老師",
+            "一位老師",
+        ] {
+            assert!(clean_public_name(Some(bad)).is_err(), "{bad}");
         }
-        assert!(clean_surname(Some(&"字".repeat(11))).is_err());
+        assert!(clean_public_name(Some(&"字".repeat(21))).is_err());
+        assert!(clean_public_name(Some(&"字".repeat(20))).is_ok());
     }
 
     #[test]

@@ -1,9 +1,8 @@
 //! 資源: a community post that is not a worksheet (a video, an article, a picture, with the
 //! teacher's own words). Everything here needs both community switches (`require_resources`).
 //!
-//! Like worksheets, a 資源 is shared under a name the teacher chooses (`code`, `anonymous` or
-//! `surname`, issue #281);
-//! the research id of an anonymous post is never selected. A post is a draft (never shared),
+//! Like worksheets, a 資源 is shared under a name the teacher chooses (`name`, her 公開名稱, or
+//! `anonymous`); the research id is never shown to other teachers. A post is a draft (never shared),
 //! shared, withdrawn (the row stays with its saves) or hidden by the PI (moderation.rs).
 
 use std::collections::HashMap;
@@ -16,7 +15,7 @@ use sqlx::{PgPool, Postgres, QueryBuilder};
 use super::attachments::{self, ImageRef, Link, LinkInput};
 use super::{
     clamp_paging, owner_name, post_on_wall, prepare_name, require_resources, ShareName, Sort,
-    MSG_NEEDS_NAME, OWNER_CODE, OWNER_KEY,
+    MSG_NEEDS_NAME, OWNER_AVATAR, OWNER_CODE, OWNER_KEY,
 };
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
@@ -116,10 +115,12 @@ pub struct OwnLink {
 pub struct Card {
     pub id: i64,
     pub title: String,
-    /// The research id (the owner chose 代號), 「王老師」 or 「一位老師」.
+    /// Her 公開名稱, or 「一位老師」.
     pub owner_name: String,
     /// The card the name links to; none for 「一位老師」.
     pub owner_key: Option<String>,
+    /// Her 大頭貼 next to the name; none for 「一位老師」 or when she has none.
+    pub owner_avatar: Option<crate::avatars::Avatar>,
     /// `null` for the owner's own draft or withdrawn post.
     pub shared_at: Option<DateTime<Utc>>,
     pub saves: i64,
@@ -225,6 +226,7 @@ struct Row {
     body: String,
     owner_code: Option<String>,
     owner_key: Option<String>,
+    owner_avatar: Option<String>,
     share_name: Option<String>,
     shared_at: Option<DateTime<Utc>>,
     hidden: bool,
@@ -248,6 +250,7 @@ struct Row {
 fn columns(viewer: i64) -> String {
     format!(
         "cp.id, cp.title, cp.body, {OWNER_CODE} AS owner_code, {OWNER_KEY} AS owner_key,
+         {OWNER_AVATAR} AS owner_avatar,
          cp.share_name, cp.shared_at,
          (cp.hidden_at IS NOT NULL) AS hidden, cp.updated_at,
          cp.linked_lesson_id, cp.linked_worksheet_id,
@@ -481,6 +484,7 @@ async fn cards_with(
                 images: images.remove(&r.id).unwrap_or_default(),
                 title: r.title,
                 owner_key: r.owner_code.is_some().then_some(r.owner_key).flatten(),
+                owner_avatar: crate::avatars::Avatar::from_column(r.owner_avatar.as_deref()),
                 owner_name: owner_name(r.owner_code),
                 shared_at: r.shared_at,
                 saves: r.saves,

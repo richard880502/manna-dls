@@ -277,7 +277,7 @@ async fn blocks_of_several_worksheets_become_one_private_worksheet() {
     })
     .await;
     share(&app, &a_owner, a, "anonymous", true).await;
-    share(&app, &b_owner, b, "code", true).await;
+    share(&app, &b_owner, b, "name", true).await;
 
     let before_a = state(&app, &a_owner, a).await;
     let copy = composed(&app, &me, &[(a, &["r1b2", "r1b1"]), (b, &["r1b3", "exit"])]).await;
@@ -491,8 +491,8 @@ async fn composed_sheets_count_as_remixes_of_each_source() {
     let me = app.teacher("T-CNT-ME", "general").await;
     let a = make(&app, &owner, "Counted A").await;
     let b = make(&app, &owner, "Counted B").await;
-    share(&app, &owner, a, "code", true).await;
-    share(&app, &owner, b, "code", true).await;
+    share(&app, &owner, a, "name", true).await;
+    share(&app, &owner, b, "name", true).await;
     composed(&app, &me, &[(a, &["r1b1", "r1b2"]), (b, &["r1b1"])]).await;
     composed(&app, &me, &[(a, &["exit"])]).await;
     let (_, page) = app.get("/api/community/worksheets", Some(&me)).await;
@@ -583,8 +583,8 @@ async fn composing_notifies_each_colleague_whose_sheet_was_taken() {
     let me = app.teacher("T-NT-ME", "general").await;
     let a = make(&app, &owner, "Notified A").await;
     let b = make(&app, &owner, "Notified B").await;
-    share(&app, &owner, a, "code", true).await;
-    share(&app, &owner, b, "code", true).await;
+    share(&app, &owner, a, "name", true).await;
+    share(&app, &owner, b, "name", true).await;
     composed(&app, &me, &[(a, &["r1b1"]), (b, &["r1b1"])]).await;
 
     let notices = borrowed(&app, &owner).await;
@@ -612,8 +612,8 @@ async fn composing_from_my_own_sheet_does_not_notify_me() {
     let colleague = app.teacher("T-NO-C", "general").await;
     let a = make(&app, &owner, "Mine A").await;
     let c = make(&app, &colleague, "Theirs C").await;
-    share(&app, &owner, a, "code", true).await;
-    share(&app, &colleague, c, "code", true).await;
+    share(&app, &owner, a, "name", true).await;
+    share(&app, &colleague, c, "name", true).await;
     composed(&app, &owner, &[(a, &["r1b1"]), (c, &["r1b1"])]).await;
     // Her own worksheet is not another teacher using it: no notice to herself.
     assert!(borrowed(&app, &owner).await.is_empty());
@@ -632,7 +632,7 @@ async fn a_remix_and_a_composition_are_two_borrowings() {
     let owner = app.teacher("T-TWO-O", "general").await;
     let me = app.teacher("T-TWO-ME", "general").await;
     let a = make(&app, &owner, "Twice A").await;
-    share(&app, &owner, a, "code", true).await;
+    share(&app, &owner, a, "name", true).await;
     let (s, v) = app
         .post(
             &format!("/api/community/worksheets/{a}/remix"),
@@ -671,7 +671,7 @@ async fn the_preview_lists_the_blocks_the_version_prints() {
         block_mut(c, "r1b2")["enabled"] = json!(false);
     })
     .await;
-    share(&app, &owner, a, "code", true).await;
+    share(&app, &owner, a, "name", true).await;
     let (s, v) = app
         .get(&format!("/api/community/worksheets/{a}"), Some(&me))
         .await;
@@ -729,8 +729,8 @@ async fn a_single_version_block_prints_in_every_version_of_a_three_version_sheet
         b["items"][0]["organizer"] = Value::Null;
     })
     .await;
-    share(&app, &o1, three, "code", true).await;
-    share(&app, &o2, one, "code", true).await;
+    share(&app, &o1, three, "name", true).await;
+    share(&app, &o2, one, "name", true).await;
     let src_items = state(&app, &o2, one).await["content"]["blocks"]
         .as_array()
         .unwrap()
@@ -789,8 +789,8 @@ async fn a_three_version_block_keeps_only_the_standard_content_in_a_single_versi
         b["scaffolds"][0]["levels"] = json!(["advanced"]);
     })
     .await;
-    share(&app, &o1, three, "code", true).await;
-    share(&app, &o2, one, "code", true).await;
+    share(&app, &o1, three, "name", true).await;
+    share(&app, &o2, one, "name", true).await;
     let dropped = state(&app, &o1, three).await["content"]["blocks"]
         .as_array()
         .unwrap()
@@ -887,8 +887,8 @@ async fn a_block_with_nothing_in_the_new_versions_is_refused_by_name() {
         items[0]["levels"] = json!(["advanced"]);
     })
     .await;
-    share(&app, &o1, single, "code", true).await;
-    share(&app, &o2, two, "code", true).await;
+    share(&app, &o1, single, "name", true).await;
+    share(&app, &o2, two, "name", true).await;
     // A 進階版-only question goes to the first version of the source (基礎版) when the sheet has
     // 一般版 and the source has none: nothing is left for it to print.
     let (s, v) = compose(
@@ -920,8 +920,8 @@ async fn only_blocks_on_the_wall_and_open_to_remix_can_be_taken() {
     let closed = make(&app, &owner, "Closed").await;
     let private = make(&app, &owner, "Private").await;
     let mine = make(&app, &me, "Mine").await;
-    share(&app, &owner, open, "code", true).await;
-    share(&app, &owner, closed, "code", false).await;
+    share(&app, &owner, open, "name", true).await;
+    share(&app, &owner, closed, "name", false).await;
 
     let (s, v) = compose(&app, &me, json!({"parts": parts(&[(private, &["r1b1"])])})).await;
     assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
@@ -968,7 +968,7 @@ async fn only_blocks_on_the_wall_and_open_to_remix_can_be_taken() {
     unshare(&app, &owner, open).await;
     let (s, _) = compose(&app, &me, json!({"parts": parts(&[(open, &["r1b1"])])})).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
-    share(&app, &owner, open, "code", true).await;
+    share(&app, &owner, open, "name", true).await;
     let (s, _) = app
         .delete(&format!("/api/worksheets/{open}"), Some(&owner))
         .await;
@@ -1005,7 +1005,7 @@ async fn a_source_the_pi_hides_cannot_be_taken_and_is_not_named() {
     let a = make(&app, &owner, "Hidden A").await;
     let b = make(&app, &owner, "Shown B").await;
     share(&app, &owner, a, "anonymous", true).await;
-    share(&app, &owner, b, "code", true).await;
+    share(&app, &owner, b, "name", true).await;
     let copy = composed(&app, &me, &[(a, &["r1b1"]), (b, &["r1b1"])]).await;
     let names = |st: &Value| -> Vec<(i64, String)> {
         st["composed_from"]
@@ -1047,7 +1047,7 @@ async fn a_source_the_pi_hides_cannot_be_taken_and_is_not_named() {
 
     // Put back, and shown by the name the owner chose since: the post's choice is what counts.
     hide(&app, a, false).await;
-    share(&app, &owner, a, "code", true).await;
+    share(&app, &owner, a, "name", true).await;
     assert_eq!(
         names(&state(&app, &me, copy).await),
         vec![(a, "T-HID-O".to_string()), (b, "T-HID-O".to_string())]
@@ -1062,7 +1062,7 @@ async fn a_withdrawal_under_way_wins_over_a_composition() {
     let owner = app.teacher("T-RACE-O", "general").await;
     let me = app.teacher("T-RACE-ME", "general").await;
     let a = make(&app, &owner, "Racing A").await;
-    share(&app, &owner, a, "code", true).await;
+    share(&app, &owner, a, "name", true).await;
     let body = json!({"parts": parts(&[(a, &["r1b1"])])});
     let (s, v) = while_withdrawing(&app, a, compose(&app, &me, body)).await;
     assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
@@ -1083,11 +1083,11 @@ async fn the_request_is_checked_before_anything_is_made() {
     let owner = app.teacher("T-RQ-O", "general").await;
     let me = app.teacher("T-RQ-ME", "general").await;
     let a = make(&app, &owner, "Req A").await;
-    share(&app, &owner, a, "code", true).await;
+    share(&app, &owner, a, "name", true).await;
     let mut many = Vec::new();
     for n in 0..6 {
         let w = make(&app, &owner, &format!("Many {n}")).await;
-        share(&app, &owner, w, "code", true).await;
+        share(&app, &owner, w, "name", true).await;
         many.push(w);
     }
 
@@ -1182,8 +1182,8 @@ async fn pictures_of_the_taken_blocks_come_along_under_the_new_ids() {
     .await;
     app.wait_images(&owner, a).await;
     let other = make(&app, &owner, "Plain").await;
-    share(&app, &owner, a, "code", true).await;
-    share(&app, &owner, other, "code", true).await;
+    share(&app, &owner, a, "name", true).await;
+    share(&app, &owner, other, "name", true).await;
     let src = state(&app, &owner, a).await;
     let slotted: Vec<(String, String)> = src["content"]["blocks"]
         .as_array()
@@ -1492,8 +1492,8 @@ async fn each_source_records_where_it_came_from() {
     let wall = make(&app, &owner, "On the wall").await;
     let saved = make(&app, &owner, "Saved one").await;
     let mine = make(&app, &me, "My own").await;
-    share(&app, &owner, wall, "code", true).await;
-    share(&app, &owner, saved, "code", true).await;
+    share(&app, &owner, wall, "name", true).await;
+    share(&app, &owner, saved, "name", true).await;
     let (s, _) = app
         .post(
             &format!("/api/community/worksheets/{saved}/save"),
@@ -1560,7 +1560,7 @@ async fn every_block_says_where_it_came_from_while_the_source_is_still_there() {
     let a = make(&app, &coded, "Coded sheet").await;
     let b = make(&app, &anon, "Anonymous sheet").await;
     let m = make(&app, &me, "Mine sheet").await;
-    share(&app, &coded, a, "code", true).await;
+    share(&app, &coded, a, "name", true).await;
     share(&app, &anon, b, "anonymous", true).await;
     let copy = composed(
         &app,
@@ -1569,10 +1569,10 @@ async fn every_block_says_where_it_came_from_while_the_source_is_still_there() {
     )
     .await;
     let st = state(&app, &me, copy).await;
-    // The coded source's name links to its card (#313); 「一位老師」 links nowhere.
+    // The named source links to its owner's card (#313); 「一位老師」 links nowhere.
     let card: String = sqlx::query_scalar(
         "SELECT cc.key FROM community_cards cc JOIN teachers t ON t.id = cc.teacher_id
-          WHERE t.research_id = 'T-BS-C' AND cc.name_kind = 'code'",
+          WHERE t.research_id = 'T-BS-C' AND cc.name_kind = 'name'",
     )
     .fetch_one(&app.db)
     .await
@@ -1658,8 +1658,8 @@ async fn as_is_composition_records_which_block_came_from_where() {
     let me = app.teacher("T-MODE-ME", "general").await;
     let a = make(&app, &owner, "Mode A").await;
     let b = make(&app, &owner, "Mode B").await;
-    share(&app, &owner, a, "code", true).await;
-    share(&app, &owner, b, "code", true).await;
+    share(&app, &owner, a, "name", true).await;
+    share(&app, &owner, b, "name", true).await;
     let copy = composed(&app, &me, &[(a, &["r1b2", "r1b1"]), (b, &["exit"])]).await;
     assert_eq!(
         block_rows(&app, copy).await,
@@ -1686,7 +1686,7 @@ async fn adapt_mode_takes_the_chosen_text_and_marks_every_block_pending() {
     let owner = app.teacher("T-ADP-O", "general").await;
     let me = app.teacher("T-ADP-ME", "general").await;
     let a = make(&app, &owner, "Adapt A").await;
-    share(&app, &owner, a, "code", true).await;
+    share(&app, &owner, a, "name", true).await;
     edit(&app, &owner, a, |c| {
         block_mut(c, "r1b2")["vocabulary"] = json!([{"word": "idea", "paragraph_id": "p2"}]);
     })
@@ -1768,7 +1768,7 @@ async fn adapt_mode_takes_a_pasted_text_and_keeps_it_in_the_library() {
     let owner = app.teacher("T-ADP2-O", "general").await;
     let me = app.teacher("T-ADP2-ME", "general").await;
     let a = make(&app, &owner, "Adapt pasted").await;
-    share(&app, &owner, a, "code", true).await;
+    share(&app, &owner, a, "name", true).await;
     let (s, v) = compose(
         &app,
         &me,
@@ -1799,7 +1799,7 @@ async fn the_mode_and_its_text_are_checked_before_anything_is_made() {
     let me = app.teacher("T-ADP3-ME", "general").await;
     let other = app.teacher("T-ADP3-X", "general").await;
     let a = make(&app, &owner, "Mode check").await;
-    share(&app, &owner, a, "code", true).await;
+    share(&app, &owner, a, "name", true).await;
     let (s, hers) = app
         .post(
             "/api/materials",
@@ -1875,7 +1875,7 @@ async fn composing_with_adapt_rewrites_every_block_for_the_new_text_and_applies_
     let me = app.teacher("T-E2E-ME", "general").await;
     let a = make(&app, &owner, "E2E A").await;
     let mine = make(&app, &me, "E2E mine").await;
-    share(&app, &owner, a, "code", true).await;
+    share(&app, &owner, a, "name", true).await;
     let (s, m) = app
         .post(
             "/api/materials",

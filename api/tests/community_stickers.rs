@@ -72,7 +72,7 @@ async fn give_change_and_take_back_one_sticker() {
     let owner = app.teacher("T-ST-OWNER", "general").await;
     let a = app.teacher("T-ST-A", "general").await;
     let b = app.teacher("T-ST-B", "general").await;
-    let (ws, post) = shared_worksheet(&app, &owner, "code").await;
+    let (ws, post) = shared_worksheet(&app, &owner, "name").await;
 
     let (s, v) = give(&app, &a, ws, "perfect_for_class").await;
     assert_eq!(s, StatusCode::OK, "{v}");
@@ -226,7 +226,7 @@ async fn the_author_never_learns_who_gave_a_sticker() {
     let (owner, _) = app.teacher_with_id("T-ST-OWN3", "general").await;
     let a = app.teacher("T-ST-GIVER-ALPHA", "general").await;
     let a_id = teacher_id(&app.db, "T-ST-GIVER-ALPHA").await;
-    let (ws, _) = shared_worksheet(&app, &owner, "code").await;
+    let (ws, _) = shared_worksheet(&app, &owner, "name").await;
     let (s, v) = give(&app, &a, ws, "students_loved_it").await;
     assert_eq!(s, StatusCode::OK, "{v}");
 
@@ -267,8 +267,8 @@ async fn the_total_received_counts_every_post_of_the_author() {
     let owner_id = teacher_id(&app.db, "T-ST-OWN4").await;
     let a = app.teacher("T-ST-A4", "general").await;
     let b = app.teacher("T-ST-B4", "general").await;
-    let (w1, _) = shared_worksheet(&app, &owner, "code").await;
-    let (w2, _) = shared_worksheet(&app, &owner, "code").await;
+    let (w1, _) = shared_worksheet(&app, &owner, "name").await;
+    let (w2, _) = shared_worksheet(&app, &owner, "name").await;
     for (t, w) in [(&a, w1), (&b, w1), (&a, w2)] {
         assert_eq!(give(&app, t, w, "thank_you").await.0, StatusCode::OK);
     }
@@ -296,7 +296,7 @@ async fn taking_a_sticker_back_after_the_post_left_the_wall_counts_zero() {
     let Some(app) = app_on().await else { return };
     let owner = app.teacher("T-ST-OWN5", "general").await;
     let a = app.teacher("T-ST-A5", "general").await;
-    let (ws, _) = shared_worksheet(&app, &owner, "code").await;
+    let (ws, _) = shared_worksheet(&app, &owner, "name").await;
     assert_eq!(give(&app, &a, ws, "thank_you").await.0, StatusCode::OK);
 
     // The author withdrew the worksheet: the sticker stays in the table, the wall shows none.

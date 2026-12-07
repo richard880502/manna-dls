@@ -7,6 +7,7 @@ pub mod ai;
 pub mod application;
 pub mod audit;
 pub mod auth;
+pub mod avatars;
 pub mod checks;
 pub mod community;
 pub mod config;

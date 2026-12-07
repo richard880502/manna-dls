@@ -207,7 +207,7 @@ async fn with_the_second_switch_off_text_is_refused_and_nothing_stored_is_delete
         .put(
             &share,
             Some(&t),
-            json!({"shared": true, "name": "code", "note": NOTE,
+            json!({"shared": true, "name": "name", "note": NOTE,
                    "links": [{"url": LINK, "label": "影片", "kind": "video"}],
                    "images": [img["id"]]}),
         )
@@ -254,7 +254,7 @@ async fn with_the_second_switch_off_text_is_refused_and_nothing_stored_is_delete
         .put(
             &share,
             Some(&t),
-            json!({"shared": true, "name": "code", "note": "新的"}),
+            json!({"shared": true, "name": "name", "note": "新的"}),
         )
         .await;
     assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
@@ -262,7 +262,7 @@ async fn with_the_second_switch_off_text_is_refused_and_nothing_stored_is_delete
         .put(
             &share,
             Some(&t),
-            json!({"shared": true, "name": "code", "links": [{"url": LINK}]}),
+            json!({"shared": true, "name": "name", "links": [{"url": LINK}]}),
         )
         .await;
     assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
@@ -270,7 +270,7 @@ async fn with_the_second_switch_off_text_is_refused_and_nothing_stored_is_delete
         .put(
             &share,
             Some(&t),
-            json!({"shared": true, "name": "code", "images": [img["id"]]}),
+            json!({"shared": true, "name": "name", "images": [img["id"]]}),
         )
         .await;
     assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
@@ -278,7 +278,7 @@ async fn with_the_second_switch_off_text_is_refused_and_nothing_stored_is_delete
         .put(
             &share,
             Some(&t),
-            json!({"shared": true, "name": "code", "note": "", "links": [], "images": []}),
+            json!({"shared": true, "name": "name", "note": "", "links": [], "images": []}),
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
@@ -428,7 +428,7 @@ async fn a_shared_worksheet_carries_a_note_links_and_pictures() {
         .put(
             &share,
             Some(&owner),
-            json!({"shared": true, "name": "code"}),
+            json!({"shared": true, "name": "name"}),
         )
         .await;
     assert_eq!((s, v["note"].as_str()), (StatusCode::OK, Some(NOTE)));
@@ -497,7 +497,7 @@ async fn limits_and_validation_of_notes_links_and_pictures() {
         let (app, t, share) = (&app, &t, &share);
         async move { app.put(share, Some(t), body).await }
     };
-    let base = json!({"shared": true, "name": "code"});
+    let base = json!({"shared": true, "name": "name"});
     let with = |k: &str, v: Value| {
         let mut b = base.clone();
         b[k] = v;
@@ -673,7 +673,7 @@ async fn a_picture_is_seen_by_others_only_once_the_dialog_is_saved() {
         .put(
             &share,
             Some(&owner),
-            json!({"shared": true, "name": "code", "images": [a]}),
+            json!({"shared": true, "name": "name", "images": [a]}),
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
@@ -771,7 +771,7 @@ async fn a_resource_picture_waits_for_the_save_too() {
     let r = resource(
         &app,
         &owner,
-        json!({"title": "圖", "body": "b", "name": "code", "shared": true}),
+        json!({"title": "圖", "body": "b", "name": "name", "shared": true}),
     )
     .await;
     let path = format!("/api/community/resources/{}", r["id"]);
@@ -824,7 +824,7 @@ async fn post_pictures_are_checked_every_time_and_a_304_needs_access() {
     app.put(
         &share,
         Some(&owner),
-        json!({"shared": true, "name": "code", "images": [image]}),
+        json!({"shared": true, "name": "name", "images": [image]}),
     )
     .await;
 
@@ -865,7 +865,7 @@ async fn a_resource_is_created_edited_shared_and_deleted_by_its_owner() {
     );
     let path = format!("/api/community/resources/{id}");
     let (s, _) = app
-        .put(&path, Some(&owner), json!({"shared": true, "name": "code"}))
+        .put(&path, Some(&owner), json!({"shared": true, "name": "name"}))
         .await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "nothing to share");
     let (s, _) = app
@@ -921,7 +921,7 @@ async fn a_resource_is_created_edited_shared_and_deleted_by_its_owner() {
         json!({"title": "t", "body": "字".repeat(2001)}),
         json!({"title": "t", "links": [{"url": "javascript:x"}]}),
         json!({"title": "t", "shared": true, "body": "x"}),
-        json!({"title": "t", "shared": true, "name": "code"}),
+        json!({"title": "t", "shared": true, "name": "name"}),
         json!({"title": "t", "who": 1}),
     ] {
         let (s, v) = app
@@ -1017,7 +1017,7 @@ async fn a_resource_is_created_edited_shared_and_deleted_by_its_owner() {
     let (s, _) = app.get(&path, Some(&owner)).await;
     assert_eq!(s, StatusCode::OK);
     let (_, v) = app
-        .put(&path, Some(&owner), json!({"shared": true, "name": "code"}))
+        .put(&path, Some(&owner), json!({"shared": true, "name": "name"}))
         .await;
     assert_eq!(v["owner_name"], "T-RES-OWNER");
     let (_, saves) = app
@@ -1062,7 +1062,7 @@ async fn the_resource_wall_searches_sorts_and_pages_like_the_worksheet_wall() {
     let a = app.teacher("T-WALL-A", "general").await;
     let b = app.teacher("T-WALL-B", "general").await;
     let make = |title: &'static str, body: &'static str, label: &'static str| {
-        json!({"title": title, "body": body, "name": "code", "shared": true,
+        json!({"title": title, "body": body, "name": "name", "shared": true,
                "links": [{"url": LINK, "label": label}]})
     };
     let one = resource(
@@ -1192,7 +1192,7 @@ async fn the_pi_hides_a_post_and_the_owner_cannot_put_it_back() {
     let r = resource(
         &app,
         &owner,
-        json!({"title": "圖", "body": "b", "name": "code", "shared": true}),
+        json!({"title": "圖", "body": "b", "name": "name", "shared": true}),
     )
     .await;
     let rid = r["id"].as_i64().unwrap();
@@ -1294,7 +1294,7 @@ async fn the_pi_hides_a_post_and_the_owner_cannot_put_it_back() {
         .put(
             &share,
             Some(&owner),
-            json!({"shared": true, "name": "code", "note": "再試"}),
+            json!({"shared": true, "name": "name", "note": "再試"}),
         )
         .await;
     assert_eq!(
@@ -1312,7 +1312,7 @@ async fn the_pi_hides_a_post_and_the_owner_cannot_put_it_back() {
     app.put(
         &format!("/api/community/resources/{rid}"),
         Some(&owner),
-        json!({"shared": true, "name": "code"}),
+        json!({"shared": true, "name": "name"}),
     )
     .await;
     let (_, wall) = app.get("/api/community/resources", Some(&other)).await;
@@ -1362,7 +1362,7 @@ async fn research_events_carry_ids_counts_and_labels_never_free_text() {
         .put(
             &share,
             Some(&t),
-            json!({"shared": true, "name": "code", "note": NOTE, "images": [img["id"]],
+            json!({"shared": true, "name": "name", "note": NOTE, "images": [img["id"]],
                                       "links": [{"url": LINK, "label": "SECRET-LABEL-WORDS"}]}),
         )
         .await;
@@ -1409,7 +1409,7 @@ async fn research_events_carry_ids_counts_and_labels_never_free_text() {
     let shared = usage(&app, "community_share").await;
     assert_eq!(
         shared[0],
-        json!({"worksheet_id": ws, "post_id": post, "name": "code", "allow_remix": true,
+        json!({"worksheet_id": ws, "post_id": post, "name": "name", "allow_remix": true,
                "update": false, "note": true, "links": 1, "images": 1})
     );
     assert_eq!(
@@ -1496,9 +1496,10 @@ async fn the_migration_moves_share_state_into_posts_and_keeps_the_old_columns() 
         posts,
         vec![
             (
+                // Shared under the research id, by an owner with no 公開名稱: anonymous since 0098.
                 901,
                 "worksheet".into(),
-                Some("code".into()),
+                Some("anonymous".into()),
                 false,
                 true,
                 "".into(),
@@ -1735,7 +1736,7 @@ async fn others_read_the_lesson_name_and_nothing_else_of_it() {
         .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 
-    for name in ["code", "anonymous"] {
+    for name in ["name", "anonymous"] {
         let (s, v) = app
             .put(
                 &format!("/api/community/resources/{}", draft["id"]),
@@ -1813,7 +1814,7 @@ async fn others_read_the_lesson_name_and_nothing_else_of_it() {
         .put(
             &format!("/api/community/resources/{id}"),
             Some(&owner),
-            json!({"shared": true, "name": "code"}),
+            json!({"shared": true, "name": "name"}),
         )
         .await;
     assert_eq!(s, StatusCode::OK);
@@ -1849,7 +1850,7 @@ async fn a_linked_worksheet_shows_only_under_the_same_name_on_the_wall() {
     assert_eq!(related(&detail_of(&app, &reader, &id).await), Value::Null);
 
     // Shared under a code while the resource is anonymous: still hidden (it would name her).
-    share_worksheet(&app, &owner, ws, "code").await;
+    share_worksheet(&app, &owner, ws, "name").await;
     let seen = detail_of(&app, &reader, &id).await;
     assert_eq!(related(&seen), Value::Null, "{seen}");
     assert!(!seen.to_string().contains("T-LNK-W1"));
@@ -1946,20 +1947,20 @@ async fn the_shared_event_records_the_link_by_number_only() {
     resource(
         &app,
         &t,
-        json!({"title": "A", "body": "x", "shared": true, "name": "code"}),
+        json!({"title": "A", "body": "x", "shared": true, "name": "name"}),
     )
     .await;
     resource(
         &app,
         &t,
-        json!({"title": "B", "body": "x", "shared": true, "name": "code",
+        json!({"title": "B", "body": "x", "shared": true, "name": "name",
                "link": {"kind": "lesson", "id": lesson}}),
     )
     .await;
     resource(
         &app,
         &t,
-        json!({"title": "C", "body": "x", "shared": true, "name": "code",
+        json!({"title": "C", "body": "x", "shared": true, "name": "name",
                "link": {"kind": "worksheet", "id": ws}}),
     )
     .await;

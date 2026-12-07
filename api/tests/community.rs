@@ -259,7 +259,7 @@ async fn with_the_switch_off_every_endpoint_refuses_and_nothing_is_written() {
         .put(
             &format!("/api/worksheets/{ws}/share"),
             Some(&owner),
-            json!({"shared": true, "name": "code"}),
+            json!({"shared": true, "name": "name"}),
         )
         .await;
     assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE, "{v}");
@@ -339,7 +339,7 @@ async fn switching_off_hides_what_was_shared_and_on_again_brings_it_back() {
     let owner = app.teacher("T-OWNER", "general").await;
     let other = app.teacher("T-OTHER", "general").await;
     let ws = simple_worksheet(&app, &owner, "Comes And Goes").await;
-    share(&app, &owner, ws, "code", true).await;
+    share(&app, &owner, ws, "name", true).await;
     assert_eq!(ids(&explore(&app, &other, "").await), vec![ws]);
 
     switch(&app, false).await;
@@ -372,7 +372,7 @@ async fn only_the_owner_shares_and_a_new_worksheet_is_private() {
 
     // Somebody else's worksheet is a 404, and nothing changes.
     for body in [
-        json!({"shared": true, "name": "code"}),
+        json!({"shared": true, "name": "name"}),
         json!({"shared": false}),
     ] {
         let (s, _) = app
@@ -429,7 +429,7 @@ async fn only_the_owner_shares_and_a_new_worksheet_is_private() {
         .put(
             &format!("/api/worksheets/{empty}/share"),
             Some(&owner),
-            json!({"shared": true, "name": "code"}),
+            json!({"shared": true, "name": "name"}),
         )
         .await;
     assert_eq!(s, StatusCode::CONFLICT);
@@ -480,14 +480,14 @@ async fn the_owner_reads_the_share_of_one_worksheet_and_her_list_says_which_are_
         .put(
             &path,
             Some(&owner),
-            json!({"shared": true, "name": "code", "allow_remix": false}),
+            json!({"shared": true, "name": "name", "allow_remix": false}),
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{shared}");
     let (_, item) = app.get(&path, Some(&owner)).await;
     assert_eq!(
         (&item["shared"], &item["name"], &item["allow_remix"]),
-        (&json!(true), &json!("code"), &json!(false))
+        (&json!(true), &json!("name"), &json!(false))
     );
     let (_, list) = app.get("/api/worksheets", Some(&owner)).await;
     assert_eq!(listed(&list), true);
@@ -552,7 +552,7 @@ async fn unsharing_takes_effect_at_once_everywhere() {
     let owner = app.teacher("T-OWNER", "general").await;
     let other = app.teacher("T-OTHER", "general").await;
     let ws = simple_worksheet(&app, &owner, "Withdrawn Soon").await;
-    share(&app, &owner, ws, "code", true).await;
+    share(&app, &owner, ws, "name", true).await;
     let (s, _) = app
         .post(
             &format!("/api/community/worksheets/{ws}/save"),
@@ -592,7 +592,7 @@ async fn unsharing_takes_effect_at_once_everywhere() {
     );
 
     // Sharing it again brings back the earlier save.
-    share(&app, &owner, ws, "code", true).await;
+    share(&app, &owner, ws, "name", true).await;
     let (_, saved) = app.get("/api/community/saves", Some(&other)).await;
     assert_eq!(ids(&saved), vec![ws]);
 }
@@ -604,7 +604,7 @@ async fn a_deleted_worksheet_disappears() {
     let owner = app.teacher("T-OWNER", "general").await;
     let other = app.teacher("T-OTHER", "general").await;
     let ws = simple_worksheet(&app, &owner, "Deleted Soon").await;
-    share(&app, &owner, ws, "code", true).await;
+    share(&app, &owner, ws, "name", true).await;
     app.post(
         &format!("/api/community/worksheets/{ws}/save"),
         Some(&other),
@@ -702,11 +702,11 @@ async fn explore_lists_shared_worksheets_with_search_sort_and_counts() {
     let mid = simple_worksheet(&app, &a, "Middle 50%_Story").await;
     let new = simple_worksheet(&app, &b, "Newest Story").await;
     let hidden = simple_worksheet(&app, &a, "Never Shared").await;
-    share(&app, &a, old, "code", true).await;
+    share(&app, &a, old, "name", true).await;
     tokio::time::sleep(Duration::from_millis(15)).await;
     share(&app, &a, mid, "anonymous", true).await;
     tokio::time::sleep(Duration::from_millis(15)).await;
-    share(&app, &b, new, "code", false).await;
+    share(&app, &b, new, "name", false).await;
 
     let all = explore(&app, &c, "").await;
     assert_eq!(
@@ -836,7 +836,7 @@ async fn explore_search_finds_words_across_fields_and_orders_by_relevance() {
     let goal = simple_worksheet(&app, &a, "Daily Routines").await;
     let plain = simple_worksheet(&app, &a, "Classroom Rules").await;
     for id in [title, label, goal, plain] {
-        share(&app, &a, id, "code", true).await;
+        share(&app, &a, id, "name", true).await;
         tokio::time::sleep(Duration::from_millis(15)).await;
     }
     sqlx::query(
@@ -980,82 +980,106 @@ fn assert_no_private_text(body: &Value, extra: &[&str]) {
 }
 
 #[tokio::test]
-async fn sharing_as_surname_teacher_shows_it_only_on_that_post_and_needs_the_surname_first() {
-    // Issue #281: 「王老師」 from the 姓氏 she set, or 代號 / 匿名 as before.
+async fn sharing_under_the_public_name_needs_one_and_shows_it_only_while_it_is_set() {
+    // A post shows her 公開名稱 or 「一位老師」; the research id is never shown to other teachers.
     let app = test_app!();
     switch(&app, true).await;
-    let owner = app.teacher("T-SURNAME", "general").await;
+    let owner = app.teacher("T-PUBNAME", "general").await;
     let reader = app.teacher("T-READER-2", "general").await;
-    let ws = private_worksheet(&app, &owner).await;
-
-    // Without a 姓氏 the choice is refused, so a post never starts out as 「一位老師」 by mistake.
+    // Test accounts start with their research id as the 公開名稱; this one has none at first.
     let (s, v) = app
         .put(
-            &format!("/api/worksheets/{ws}/share"),
+            "/api/me/public-name",
             Some(&owner),
-            json!({"shared": true, "name": "surname", "allow_remix": true}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
-    assert!(
-        v["error"]["message"].as_str().unwrap().contains("姓氏"),
-        "{v}"
-    );
-
-    let (s, v) = app
-        .put(
-            "/api/me/surname",
-            Some(&owner),
-            json!({"surname": " 王老師 "}),
+            json!({"public_name": null}),
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    assert_eq!(v["surname"], "王", "老師 is the sheet's");
-    let (_, me) = app.get("/api/me", Some(&owner)).await;
-    assert_eq!(me["surname"], "王");
-    let (s, _) = app
+    assert_eq!(v["public_name"], Value::Null);
+    let ws = private_worksheet(&app, &owner).await;
+
+    // Without one the choice is refused, so a post never starts out as 「一位老師」 by mistake; the
+    // research id and 「王老師」 are no longer choices at all.
+    for name in ["name", "code", "surname"] {
+        let (s, v) = app
+            .put(
+                &format!("/api/worksheets/{ws}/share"),
+                Some(&owner),
+                json!({"shared": true, "name": name, "allow_remix": true}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{name}: {v}");
+    }
+
+    for bad in ["T-2026", "一位老師", "https://x.org"] {
+        let (s, _) = app
+            .put(
+                "/api/me/public-name",
+                Some(&owner),
+                json!({"public_name": bad}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    let (s, v) = app
         .put(
-            "/api/me/surname",
+            "/api/me/public-name",
             Some(&owner),
-            json!({"surname": "T-2026"}),
+            json!({"public_name": " 小林老師 "}),
         )
         .await;
-    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["public_name"], "小林老師");
+    let (_, me) = app.get("/api/me", Some(&owner)).await;
+    assert_eq!(me["public_name"], "小林老師");
 
-    share(&app, &owner, ws, "surname", true).await;
+    share(&app, &owner, ws, "name", true).await;
     let list = explore(&app, &reader, "").await;
-    assert_eq!(list["items"][0]["owner_name"], "王老師");
-    assert_clean(&list, &["T-SURNAME"]);
+    assert_eq!(list["items"][0]["owner_name"], "小林老師");
+    assert!(list["items"][0]["owner_key"].is_string());
+    assert_clean(&list, &["T-PUBNAME"]);
     let (_, preview) = app
         .get(&format!("/api/community/worksheets/{ws}"), Some(&reader))
         .await;
-    assert_eq!(preview["owner_name"], "王老師");
+    assert_eq!(preview["owner_name"], "小林老師");
     let (_, mine) = app
         .get(&format!("/api/worksheets/{ws}/share"), Some(&owner))
         .await;
-    assert_eq!(mine["name"], "surname");
+    assert_eq!(mine["name"], "name");
 
-    // Cleared, the post says 「一位老師」 (nothing named stays behind).
-    app.put("/api/me/surname", Some(&owner), json!({"surname": null}))
-        .await;
+    // Cleared, the post says 「一位老師」 and links nowhere (nothing named stays behind).
+    app.put(
+        "/api/me/public-name",
+        Some(&owner),
+        json!({"public_name": null}),
+    )
+    .await;
     let list = explore(&app, &reader, "").await;
     assert_eq!(list["items"][0]["owner_name"], "一位老師");
+    assert!(list["items"][0]["owner_key"].is_null());
 
-    // The 姓氏 is not a column of any research view, and its change is logged without it.
+    // The 公開名稱 is not a column of any research view, and its change is logged without it.
     let columns: Vec<String> = sqlx::query_scalar(
         "SELECT column_name::text FROM information_schema.columns
-          WHERE table_schema = 'research' AND column_name = 'surname'",
+          WHERE table_schema = 'research' AND column_name IN ('public_name', 'surname')",
     )
     .fetch_all(&app.db)
     .await
     .unwrap();
     assert!(columns.is_empty());
     let logged: Vec<Value> =
-        sqlx::query_scalar("SELECT payload FROM usage_logs WHERE event = 'surname_changed'")
+        sqlx::query_scalar("SELECT payload FROM usage_logs WHERE event = 'public_name_changed'")
             .fetch_all(&app.db)
             .await
             .unwrap();
-    assert_eq!(logged, vec![json!({"set": true}), json!({"set": false})]);
+    assert_eq!(
+        logged,
+        vec![
+            json!({"set": false}),
+            json!({"set": true}),
+            json!({"set": false})
+        ]
+    );
 }
 
 #[tokio::test]
@@ -1122,7 +1146,7 @@ async fn an_anonymous_owner_is_never_named_and_private_material_never_leaves() {
     assert_clean(&template, &["T-ANON-OWNER"]);
 
     // With a code the research id is shown, and still nothing else.
-    share(&app, &owner, ws, "code", true).await;
+    share(&app, &owner, ws, "name", true).await;
     let list = explore(&app, &reader, "").await;
     assert_eq!(list["items"][0]["owner_name"], "T-ANON-OWNER");
     assert_clean(&list, &[&format!("\"{owner_id}\"")]);
@@ -1293,7 +1317,7 @@ async fn a_withdrawal_under_way_wins_over_a_remix() {
     let owner = app.teacher("T-RACE-O", "general").await;
     let other = app.teacher("T-RACE-X", "general").await;
     let ws = simple_worksheet(&app, &owner, "Racing").await;
-    share(&app, &owner, ws, "code", true).await;
+    share(&app, &owner, ws, "name", true).await;
     let path = format!("/api/community/worksheets/{ws}/remix");
     let remix = app.post(&path, Some(&other), json!({}));
     let (s, v) = while_withdrawing(&app, ws, remix).await;
@@ -1325,7 +1349,7 @@ async fn a_remix_keeps_the_pictures_of_the_original() {
     .execute(&app.db)
     .await
     .unwrap();
-    share(&app, &owner, ws, "code", true).await;
+    share(&app, &owner, ws, "name", true).await;
     let (s, v) = app
         .post(
             &format!("/api/community/worksheets/{ws}/remix"),
@@ -1369,7 +1393,7 @@ async fn saving_is_idempotent_and_not_for_ones_own_worksheet() {
     let owner = app.teacher("T-OWNER", "general").await;
     let me = app.teacher("T-ME", "general").await;
     let ws = simple_worksheet(&app, &owner, "Savable").await;
-    share(&app, &owner, ws, "code", true).await;
+    share(&app, &owner, ws, "name", true).await;
 
     let (s, _) = app
         .post(
@@ -1437,7 +1461,7 @@ async fn preview_asks_for_a_version_and_is_logged() {
         .get(&format!("/api/community/worksheets/{ws}"), Some(&me))
         .await;
     assert_eq!(s, StatusCode::NOT_FOUND, "private until shared");
-    share(&app, &owner, ws, "code", true).await;
+    share(&app, &owner, ws, "name", true).await;
     let (s, v) = app
         .get(&format!("/api/community/worksheets/{ws}"), Some(&me))
         .await;
@@ -1468,7 +1492,7 @@ async fn research_events_carry_ids_and_labels_only() {
     let owner = app.teacher("T-OWNER", "general").await;
     let me = app.teacher("T-ME", "general").await;
     let ws = private_worksheet(&app, &owner).await;
-    share(&app, &owner, ws, "code", true).await;
+    share(&app, &owner, ws, "name", true).await;
     app.get(&format!("/api/community/worksheets/{ws}"), Some(&me))
         .await;
     app.post(
@@ -1510,7 +1534,7 @@ async fn research_events_carry_ids_and_labels_only() {
     let share = &rows[0].1;
     assert_eq!(
         share,
-        &json!({"worksheet_id": ws, "post_id": share["post_id"], "name": "code",
+        &json!({"worksheet_id": ws, "post_id": share["post_id"], "name": "name",
                 "allow_remix": true, "update": false, "note": false, "links": 0, "images": 0})
     );
     assert_eq!(rows[4].1, json!({"worksheet_id": ws, "copy_id": copy}));
@@ -1581,8 +1605,8 @@ async fn explore_since_days_keeps_only_what_was_shared_in_the_window() {
     let b = app.teacher("T-WEEK-B", "general").await;
     let fresh = simple_worksheet(&app, &a, "This Week").await;
     let stale = simple_worksheet(&app, &a, "Last Month").await;
-    share(&app, &a, fresh, "code", true).await;
-    share(&app, &a, stale, "code", true).await;
+    share(&app, &a, fresh, "name", true).await;
+    share(&app, &a, stale, "name", true).await;
     sqlx::query(
         "UPDATE community_posts SET shared_at = now() - interval '10 days' WHERE worksheet_id = $1",
     )
@@ -1621,8 +1645,8 @@ async fn my_shares_can_list_only_the_shared_most_borrowed_first_and_sum_the_borr
     let quiet = simple_worksheet(&app, &owner, "Quiet").await;
     let popular = simple_worksheet(&app, &owner, "Popular").await;
     let draft = simple_worksheet(&app, &owner, "Draft").await;
-    share(&app, &owner, quiet, "code", true).await;
-    share(&app, &owner, popular, "code", true).await;
+    share(&app, &owner, quiet, "name", true).await;
+    share(&app, &owner, popular, "name", true).await;
     remix_of(&app, &b, popular).await;
     remix_of(&app, &c, popular).await;
     remix_of(&app, &c, quiet).await;

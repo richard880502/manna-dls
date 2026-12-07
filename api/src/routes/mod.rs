@@ -123,6 +123,10 @@ pub fn api_router() -> Router<AppState> {
         .route("/community/compose", post(community::compose))
         .route("/community/teachers/{key}", get(community::teacher_card))
         .route(
+            "/community/teachers/{key}/avatar",
+            get(community::teacher_avatar),
+        )
+        .route(
             "/community/teachers/{key}/worksheets",
             get(community::teacher_worksheets),
         )
@@ -222,7 +226,16 @@ pub fn api_router() -> Router<AppState> {
         )
         .route("/me", get(auth::me))
         .route("/me/display-name", put(home::put_display_name))
-        .route("/me/surname", put(home::put_surname))
+        .route("/me/public-name", put(home::put_public_name))
+        .route(
+            "/me/avatar",
+            get(home::get_avatar)
+                .put(home::put_avatar)
+                .post(home::post_avatar)
+                .layer(DefaultBodyLimit::max(
+                    (crate::community::attachments::MAX_IMAGE_BYTES + 1024 * 1024) as usize,
+                )),
+        )
         .route("/me/setup", get(home::get_setup).put(home::put_setup))
         .route("/home", get(home::get))
         .route(

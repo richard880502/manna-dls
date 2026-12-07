@@ -1,17 +1,15 @@
-//! 老師名片 (issue #313, docs/COMMUNITY.md「名片」): a name on the wall (a research id, or
-//! 「王老師」) links to a card that lists what the teacher shares under that name, and, on the
-//! 「王老師」 card only, what she chose to tell the others about herself.
+//! 老師名片 (issue #313, docs/COMMUNITY.md「名片」): the 公開名稱 on the wall links to the teacher's
+//! card: her name and 大頭貼, what she chose to tell the others about herself, and what she shares
+//! under that name.
 //!
 //! Privacy, the reason for most of the shape here:
-//! - One card per teacher and name (`community_cards`), reached by a random `key`. The two cards of
-//!   one teacher never point at each other and never list each other's works, so a card does not
-//!   say that T-2026-001 is 王老師. Anonymous posts have no card, and no response carries a
-//!   teacher id or a number that could be walked.
+//! - One card per teacher (`community_cards`), reached by a random `key`, never by the teacher id or
+//!   the research id (which other teachers never see). Anonymous posts have no card and are never
+//!   listed on one, and no response carries a teacher id or a number that could be walked.
 //! - The personal part (`community_profiles`, `teacher_tags.on_card`) is off until she turns it
-//!   on, item by item, and only the 「王老師」 card shows it: the same words on both cards would tie
-//!   them together. Her own words (介紹, 學段, 科目, 關鍵字) follow the resources switch like a
+//!   on, item by item. Her own words (介紹, 學段, 科目, 關鍵字) follow the resources switch like a
 //!   post's 說明; 年資 is a band worked out from 開始任教學年度, never the year.
-//! - The PI may hide the personal part (the works stay); teachers may report it.
+//! - The PI may hide the personal part and the 大頭貼 (the works stay); teachers may report it.
 
 use std::collections::BTreeSet;
 
@@ -23,6 +21,7 @@ use sqlx::{PgConnection, PgPool};
 use super::reports::{self, Reported};
 use super::{post_on_wall, require_enabled, require_resources, Page, Query, ShareName};
 use crate::audit::log_usage;
+use crate::avatars::Avatar;
 use crate::error::{AppError, AppResult};
 use crate::home::is_format_char;
 use crate::preferences;
@@ -33,12 +32,8 @@ pub const MAX_INTRO_CHARS: usize = 60;
 pub const MAX_STAGE_CHARS: usize = 20;
 pub const MAX_SUBJECT_CHARS: usize = 20;
 
-/// The card of `teacher_id` under `name` (code or surname), made when there is none; its key.
-pub(crate) async fn ensure(
-    conn: &mut PgConnection,
-    teacher_id: i64,
-    name: ShareName,
-) -> sqlx::Result<String> {
+/// The card of `teacher_id`, made when there is none; its key.
+pub(crate) async fn ensure(conn: &mut PgConnection, teacher_id: i64) -> sqlx::Result<String> {
     // The no-op update is what lets `RETURNING` give the key of a card that already exists.
     sqlx::query_scalar(
         "INSERT INTO community_cards (teacher_id, name_kind) VALUES ($1, $2)
@@ -46,7 +41,7 @@ pub(crate) async fn ensure(
          RETURNING key",
     )
     .bind(teacher_id)
-    .bind(name.as_str())
+    .bind(ShareName::Name.as_str())
     .fetch_one(conn)
     .await
 }
@@ -55,17 +50,14 @@ pub(crate) async fn ensure(
 struct Owner {
     card_id: i64,
     teacher_id: i64,
-    kind: ShareName,
     name: String,
 }
 
-/// The card behind `key`. A 「王老師」 card whose owner has cleared her 姓氏 has no name, and is
-/// not found, like an unknown key (its posts then show 「一位老師」 and link nowhere).
+/// The card behind `key`, named by her 公開名稱. A card whose owner has cleared it has no name and
+/// is not found, like an unknown key (her named posts then show 「一位老師」 and link nowhere).
 async fn owner_of(db: &PgPool, key: &str) -> AppResult<Owner> {
-    let row: Option<(i64, i64, String, Option<String>)> = sqlx::query_as(
-        "SELECT c.id, c.teacher_id, c.name_kind,
-                CASE WHEN c.name_kind = 'code' THEN t.research_id
-                     WHEN COALESCE(btrim(t.surname), '') <> '' THEN btrim(t.surname) || '老師' END
+    let row: Option<(i64, i64, Option<String>)> = sqlx::query_as(
+        "SELECT c.id, c.teacher_id, NULLIF(btrim(t.public_name), '')
            FROM community_cards c JOIN teachers t ON t.id = c.teacher_id
           WHERE c.key = $1",
     )
@@ -73,10 +65,9 @@ async fn owner_of(db: &PgPool, key: &str) -> AppResult<Owner> {
     .fetch_optional(db)
     .await?;
     match row {
-        Some((card_id, teacher_id, kind, Some(name))) => Ok(Owner {
+        Some((card_id, teacher_id, Some(name))) => Ok(Owner {
             card_id,
             teacher_id,
-            kind: ShareName::parse(&kind).unwrap_or(ShareName::Code),
             name,
         }),
         _ => Err(AppError::not_found(MSG_NO_CARD)),
@@ -106,12 +97,12 @@ impl Profile {
 #[derive(Debug, Serialize)]
 pub struct TeacherCard {
     pub key: String,
-    /// The research id, or 「王老師」.
+    /// Her 公開名稱.
     pub name: String,
-    /// `code` or `surname`.
-    pub kind: ShareName,
+    /// Her 大頭貼 (none when she has none, or the PI hid the card's personal part).
+    pub avatar: Option<Avatar>,
     pub is_mine: bool,
-    /// Only on a 「王老師」 card that shows something and the PI has not hidden.
+    /// Only when she shows something and the PI has not hidden it.
     pub profile: Option<Profile>,
     /// Worksheets on the wall under this name.
     pub worksheets: i64,
@@ -217,6 +208,26 @@ async fn public_profile(db: &PgPool, teacher_id: i64) -> AppResult<Option<Profil
     Ok((!profile.is_empty()).then_some(profile))
 }
 
+/// The 大頭貼 others see on her card and next to her name: none while the PI has hidden the card's
+/// personal part.
+async fn public_avatar(db: &PgPool, teacher_id: i64) -> sqlx::Result<Option<Avatar>> {
+    let (preset, image, hidden): (Option<String>, Option<String>, bool) = sqlx::query_as(
+        "SELECT t.avatar_preset,
+                (SELECT left(a.sha256, 16) FROM teacher_avatars a WHERE a.teacher_id = t.id),
+                EXISTS (SELECT 1 FROM community_profiles p
+                         WHERE p.teacher_id = t.id AND p.hidden_at IS NOT NULL)
+           FROM teachers t WHERE t.id = $1",
+    )
+    .bind(teacher_id)
+    .fetch_one(db)
+    .await?;
+    Ok(if hidden {
+        None
+    } else {
+        Avatar::of(preset, image)
+    })
+}
+
 /// `GET /api/community/teachers/{key}`: the card, logged as `community_card_view` unless
 /// `log_view` is false (the PI: her look is moderation, not a teacher's use of the wall, like the
 /// preview of a post).
@@ -228,18 +239,15 @@ pub async fn view(
 ) -> AppResult<TeacherCard> {
     require_enabled(&state.db).await?;
     let owner = owner_of(&state.db, key).await?;
-    let profile = if owner.kind == ShareName::Surname {
-        public_profile(&state.db, owner.teacher_id).await?
-    } else {
-        None
-    };
+    let profile = public_profile(&state.db, owner.teacher_id).await?;
+    let avatar = public_avatar(&state.db, owner.teacher_id).await?;
     let worksheets: i64 = sqlx::query_scalar(&format!(
         "SELECT COUNT(*) FROM worksheets w JOIN community_posts cp ON cp.worksheet_id = w.id
           WHERE w.teacher_id = $1 AND cp.share_name = $2 AND w.deleted_at IS NULL AND {}",
         post_on_wall("cp")
     ))
     .bind(owner.teacher_id)
-    .bind(owner.kind.as_str())
+    .bind(ShareName::Name.as_str())
     .fetch_one(&state.db)
     .await?;
     let resources: i64 = if crate::settings::community_resources_enabled(&state.db).await? {
@@ -249,7 +257,7 @@ pub async fn view(
             post_on_wall("cp")
         ))
         .bind(owner.teacher_id)
-        .bind(owner.kind.as_str())
+        .bind(ShareName::Name.as_str())
         .fetch_one(&state.db)
         .await?
     } else {
@@ -262,14 +270,14 @@ pub async fn view(
             &state.db,
             viewer,
             "community_card_view",
-            json!({"card_id": owner.card_id, "kind": owner.kind, "own": is_mine}),
+            json!({"card_id": owner.card_id, "own": is_mine}),
         )
         .await?;
     }
     Ok(TeacherCard {
         key: key.to_string(),
         name: owner.name,
-        kind: owner.kind,
+        avatar,
         is_mine,
         profile,
         worksheets,
@@ -286,7 +294,7 @@ pub async fn worksheets(state: &AppState, viewer: i64, key: &str, q: &Query) -> 
         &state.db,
         viewer,
         q,
-        super::Scope::Card(owner.teacher_id, owner.kind),
+        super::Scope::Card(owner.teacher_id, ShareName::Name),
     )
     .await
 }
@@ -300,7 +308,7 @@ pub async fn resources(
 ) -> AppResult<super::resources::Page> {
     require_resources(&state.db).await?;
     let owner = owner_of(&state.db, key).await?;
-    super::resources::of_card(&state.db, viewer, q, owner.teacher_id, owner.kind).await
+    super::resources::of_card(&state.db, viewer, q, owner.teacher_id, ShareName::Name).await
 }
 
 // ---------------------------------------------------------------- 回報
@@ -325,8 +333,10 @@ pub async fn report(
     require_enabled(&state.db).await?;
     let note = reports::clean_note(req.note)?;
     let owner = owner_of(&state.db, key).await?;
-    if owner.kind != ShareName::Surname
-        || public_profile(&state.db, owner.teacher_id).await?.is_none()
+    if public_profile(&state.db, owner.teacher_id).await?.is_none()
+        && public_avatar(&state.db, owner.teacher_id)
+            .await?
+            .is_none_or(|a| !matches!(a, Avatar::Image(_)))
     {
         return Err(AppError::not_found(
             "這張名片沒有可以回報的個人資訊，它可能已經隱藏或改掉了。",
@@ -384,15 +394,15 @@ pub struct MyTag {
     pub on_card: bool,
 }
 
-/// 我的名片: what the teacher stored, whether each item is on the card, and the keys of her two
-/// cards (to look at them as the others do).
+/// 我的名片: what the teacher stored, whether each item is on the card, and her card's key (to
+/// look at it as the others do).
 #[derive(Debug, Serialize)]
 pub struct MyCard {
     pub research_id: String,
-    pub surname: Option<String>,
-    pub code_key: String,
-    /// None until she has a 姓氏: there is no 「王老師」 card to look at.
-    pub surname_key: Option<String>,
+    /// Her 公開名稱; while she has none, the others see no card (and her posts can only be anonymous).
+    pub public_name: Option<String>,
+    pub card_key: String,
+    pub avatar: Option<Avatar>,
     pub intro: String,
     pub show_intro: bool,
     pub stage: String,
@@ -426,12 +436,16 @@ pub struct MyCardInput {
 /// `GET /api/community/my-card`.
 pub async fn mine(state: &AppState, teacher_id: i64) -> AppResult<MyCard> {
     require_enabled(&state.db).await?;
-    let mut tx = state.db.begin().await?;
-    let code_key = ensure(&mut tx, teacher_id, ShareName::Code).await?;
-    let surname_key = ensure(&mut tx, teacher_id, ShareName::Surname).await?;
-    tx.commit().await?;
-    let (research_id, surname): (String, Option<String>) = sqlx::query_as(
-        "SELECT research_id, NULLIF(btrim(surname), '') FROM teachers WHERE id = $1",
+    let card_key = ensure(&mut *state.db.acquire().await?, teacher_id).await?;
+    let (research_id, public_name, preset, image): (
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ) = sqlx::query_as(
+        "SELECT t.research_id, NULLIF(btrim(t.public_name), ''), t.avatar_preset,
+                (SELECT left(a.sha256, 16) FROM teacher_avatars a WHERE a.teacher_id = t.id)
+           FROM teachers t WHERE t.id = $1",
     )
     .bind(teacher_id)
     .fetch_one(&state.db)
@@ -446,9 +460,9 @@ pub async fn mine(state: &AppState, teacher_id: i64) -> AppResult<MyCard> {
     .await?;
     Ok(MyCard {
         research_id,
-        surname_key: surname.as_ref().map(|_| surname_key),
-        surname,
-        code_key,
+        public_name,
+        card_key,
+        avatar: Avatar::of(preset, image),
         intro: s.intro,
         show_intro: s.show_intro,
         stage: s.stage,
@@ -516,8 +530,7 @@ pub async fn set_mine(state: &AppState, teacher_id: i64, req: MyCardInput) -> Ap
         .bind(teacher_id)
         .execute(&mut *tx)
         .await?;
-    ensure(&mut tx, teacher_id, ShareName::Code).await?;
-    ensure(&mut tx, teacher_id, ShareName::Surname).await?;
+    ensure(&mut tx, teacher_id).await?;
     let active: Vec<(i64, bool)> = sqlx::query_as(
         "SELECT id, on_card FROM teacher_tags WHERE teacher_id = $1 AND removed_at IS NULL",
     )
@@ -625,8 +638,10 @@ pub struct AdminCard {
     pub key: String,
     /// The owner's research id: the PI sees who it is.
     pub research_id: String,
-    /// 「王老師」, or None once the owner cleared her 姓氏.
+    /// Her 公開名稱, or None once she cleared it.
     pub name: Option<String>,
+    /// Her 大頭貼, hidden or not (the PI sees what the teacher chose).
+    pub avatar: Option<Avatar>,
     /// What the teacher chose to show, whatever the switches say (the PI reads it all).
     pub intro: Option<String>,
     pub stage: Option<String>,
@@ -654,6 +669,8 @@ struct AdminRow {
     teacher_id: i64,
     research_id: String,
     name: Option<String>,
+    avatar_preset: Option<String>,
+    avatar_image: Option<String>,
     #[sqlx(flatten)]
     stored: Stored,
     hidden_at: Option<DateTime<Utc>>,
@@ -662,28 +679,30 @@ struct AdminRow {
     total: i64,
 }
 
-/// `GET /api/admin/community/cards`: the 「王老師」 cards that show something, were hidden, or were
-/// reported, newest change first (with `reported`, the most recently reported first).
+/// `GET /api/admin/community/cards`: the cards that show something (or an uploaded 大頭貼), were
+/// hidden, or were reported, newest change first (with `reported`, the most recently reported first).
 pub async fn admin_list(state: &AppState, q: &AdminQuery) -> AppResult<AdminPage> {
     require_enabled(&state.db).await?;
     let (limit, offset) = super::clamp_paging(q.limit, q.offset);
     let only_reported = q.reported == Some(true);
     let rows: Vec<AdminRow> = sqlx::query_as(
         "SELECT c.key, t.id AS teacher_id, t.research_id,
-                CASE WHEN COALESCE(btrim(t.surname), '') <> '' THEN btrim(t.surname) || '老師' END AS name,
+                NULLIF(btrim(t.public_name), '') AS name, t.avatar_preset,
+                (SELECT left(a.sha256, 16) FROM teacher_avatars a WHERE a.teacher_id = t.id) AS avatar_image,
                 p.intro, p.show_intro, p.stage, p.show_stage, p.subject, p.show_subject, p.show_years,
                 (p.hidden_at IS NOT NULL) AS hidden, p.hidden_at,
                 COALESCE(r.open, 0) AS reports_open, r.last_reported_at,
                 COUNT(*) OVER () AS total
            FROM community_profiles p
            JOIN teachers t ON t.id = p.teacher_id
-           JOIN community_cards c ON c.teacher_id = p.teacher_id AND c.name_kind = 'surname'
+           JOIN community_cards c ON c.teacher_id = p.teacher_id
            LEFT JOIN LATERAL (
                 SELECT COUNT(*) AS open, MAX(created_at) AS last_reported_at
                   FROM community_card_reports WHERE teacher_id = p.teacher_id AND status = 'open') r ON TRUE
           WHERE (p.hidden_at IS NOT NULL OR r.open > 0
                  OR (p.show_intro AND btrim(p.intro) <> '') OR (p.show_stage AND btrim(p.stage) <> '')
                  OR (p.show_subject AND btrim(p.subject) <> '') OR p.show_years
+                 OR EXISTS (SELECT 1 FROM teacher_avatars ta WHERE ta.teacher_id = p.teacher_id)
                  OR EXISTS (SELECT 1 FROM teacher_tags g
                              WHERE g.teacher_id = p.teacher_id AND g.removed_at IS NULL AND g.on_card))
             AND ($1::BOOLEAN IS NULL OR (p.hidden_at IS NOT NULL) = $1)
@@ -715,6 +734,7 @@ pub async fn admin_list(state: &AppState, q: &AdminQuery) -> AppResult<AdminPage
             key: r.key,
             research_id: r.research_id,
             name: r.name,
+            avatar: Avatar::of(r.avatar_preset, r.avatar_image),
             intro: profile.intro,
             stage: profile.stage,
             subject: profile.subject,
@@ -735,14 +755,13 @@ pub async fn admin_list(state: &AppState, q: &AdminQuery) -> AppResult<AdminPage
     })
 }
 
-/// The owner and card id of a 「王老師」 card (the only kind with a personal part), locked.
-async fn surname_card_for_update(tx: &mut PgConnection, key: &str) -> AppResult<(i64, i64, bool)> {
-    let card: Option<(i64, i64)> = sqlx::query_as(
-        "SELECT id, teacher_id FROM community_cards WHERE key = $1 AND name_kind = 'surname'",
-    )
-    .bind(key)
-    .fetch_optional(&mut *tx)
-    .await?;
+/// The owner and card id of a card, with its personal part locked.
+async fn card_for_update(tx: &mut PgConnection, key: &str) -> AppResult<(i64, i64, bool)> {
+    let card: Option<(i64, i64)> =
+        sqlx::query_as("SELECT id, teacher_id FROM community_cards WHERE key = $1")
+            .bind(key)
+            .fetch_optional(&mut *tx)
+            .await?;
     let (card_id, teacher_id) = card.ok_or_else(|| AppError::not_found(MSG_NO_CARD))?;
     // A card with no personal part yet gets an empty row, so hiding it holds once she writes one.
     sqlx::query("INSERT INTO community_profiles (teacher_id) VALUES ($1) ON CONFLICT DO NOTHING")
@@ -763,7 +782,7 @@ async fn surname_card_for_update(tx: &mut PgConnection, key: &str) -> AppResult<
 pub async fn set_hidden(state: &AppState, pi_id: i64, key: &str, hidden: bool) -> AppResult<()> {
     require_enabled(&state.db).await?;
     let mut tx = state.db.begin().await?;
-    let (card_id, teacher_id, was_hidden) = surname_card_for_update(&mut tx, key).await?;
+    let (card_id, teacher_id, was_hidden) = card_for_update(&mut tx, key).await?;
     if was_hidden != hidden {
         sqlx::query(
             "UPDATE community_profiles
@@ -794,7 +813,7 @@ pub async fn set_hidden(state: &AppState, pi_id: i64, key: &str, hidden: bool) -
 pub async fn dismiss_reports(state: &AppState, pi_id: i64, key: &str) -> AppResult<i64> {
     require_enabled(&state.db).await?;
     let mut tx = state.db.begin().await?;
-    let (card_id, teacher_id, _) = surname_card_for_update(&mut tx, key).await?;
+    let (card_id, teacher_id, _) = card_for_update(&mut tx, key).await?;
     let n = resolve_open(&mut tx, pi_id, card_id, teacher_id, "dismissed").await?;
     tx.commit().await?;
     Ok(n)
