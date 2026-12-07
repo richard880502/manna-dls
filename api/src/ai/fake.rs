@@ -183,7 +183,7 @@ fn core_assist(ctx: &Value, invalid: bool) -> Value {
     let answer = excerpt(ctx["teacher_answer"].as_str().unwrap_or_default(), 20);
     let text = match level {
         1 => format!(
-            "這一題想了解的是：{help}。換句話說，請從你自己的教學經驗出發，想想這個學習重點對你的學生代表什麼。"
+            "這一題想了解的是：{help}。換句話說，請從你自己的教學經驗出發，想想這個重要概念對你的學生代表什麼。"
         ),
         2 if ctx["goal_emphasis"] == true => "可以從幾個面向想想：\n・選這篇課文或教材的理由是什麼\n・除了語言之外，這個重點有哪些內容目標\n・它和課綱學習表現及考點的連結在哪裡".to_string(),
         2 => "可以從幾個面向想想：\n・學生在這個重點上已經有哪些經驗\n・這個重點會出現在哪些真實溝通情境\n・它和前後單元的關聯".to_string(),
@@ -193,7 +193,7 @@ fn core_assist(ctx: &Value, invalid: bool) -> Value {
             } else if !big_idea.is_empty() {
                 big_idea
             } else {
-                "這個學習重點".to_string()
+                "這個重要概念".to_string()
             };
             format!("你提到「{anchor}」，在這個單元裡，你會用哪一個具體的課堂情境讓學生用到它？")
         }

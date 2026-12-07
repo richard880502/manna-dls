@@ -11,7 +11,7 @@ import {
 } from "../api/types";
 
 export const CORE_PRE_QUESTION =
-  "學完這個單元後，你最希望學生真正理解、能運用或能表達的 2–3 個重要學習重點是什麼？可以包含語言知識、溝通功能、文本理解、思考能力或文化內容。";
+  "學完這個單元後，你希望學生帶走哪 2–3 個可以遷移到新情境的重要概念？也就是離開這一課，學生在別的文本或情境中仍用得上的理解或能力。";
 
 export const MAX_FOCUSES = 3;
 
@@ -36,6 +36,13 @@ export const ASSIST_LEVEL_LABELS: Record<AssistLevel, string> = {
   2: "提供思考面向",
   3: "根據你的內容提出一個追問",
 };
+
+/** 「需要協助」 has two layers (#286): 重新說明題意, then 提供思考面向. */
+export const HELP_LEVELS = 2;
+
+/** Shown under layer 2: leaving a question blank for now is fine (#286). */
+export const HELP_NO_IDEA_NOTE =
+  "還沒有想法也沒關係，可以先選「目前沒有想法」，去做教案和學習單。教完後修訂單元想法時再補上。";
 
 export interface CellState {
   answer: string;

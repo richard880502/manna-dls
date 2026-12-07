@@ -68,7 +68,7 @@ export function UnitIdeas({ unit }: { unit: Unit }) {
         <small className="en">CoRe</small>
       </summary>
       <p className="quiet-note">{IDEAS_HINT}</p>
-      {focus?.big_idea && <p className="companion-focus">學習重點：{focus.big_idea}</p>}
+      {focus?.big_idea && <p className="companion-focus">重要概念：{focus.big_idea}</p>}
       <ol className="ledger">
         {QUESTION_IDS.map((q) => {
           const answer = answerOf(focus, q);
@@ -93,7 +93,7 @@ export function UnitIdeas({ unit }: { unit: Unit }) {
       </ol>
       <p className="companion-more">
         <Link to={coreUrl}>{started ? "打開單元想法" : `開始寫單元想法（${total} 題）`}</Link>
-        {focuses && focuses.length > 1 ? `　共 ${focuses.length} 個學習重點` : ""}
+        {focuses && focuses.length > 1 ? `　共 ${focuses.length} 個重要概念` : ""}
       </p>
     </details>
   );
