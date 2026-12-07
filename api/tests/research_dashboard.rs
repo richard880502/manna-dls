@@ -475,3 +475,279 @@ async fn revision_help_appears_on_applicable_converted_worksheets_once() {
     );
     assert_eq!(rows[0].2["mode"], "direction");
 }
+
+/// The columns the CoRe export lists, in the contract's order.
+const CORE_CELL_COLUMNS: [&str; 20] = [
+    "teacher_research_id",
+    "unit_id",
+    "unit_title",
+    "core_version_id",
+    "phase",
+    "version_no",
+    "core_focus_id",
+    "question_id",
+    "event",
+    "event_id",
+    "at",
+    "level",
+    "example_code",
+    "example_version",
+    "follow_up_id",
+    "text",
+    "answer_revision_id",
+    "answer_version",
+    "exported_by",
+    "exported_at",
+];
+
+/// The independent read-only pool the research routes read through, and the role it logs in as.
+async fn research_reader(app: &common::TestApp) -> (sqlx::PgPool, String) {
+    let db_name: String = sqlx::query_scalar("SELECT current_database()::text")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    let role = format!("reader_{db_name}");
+    sqlx::query(&format!(
+        "CREATE ROLE {role} LOGIN PASSWORD 'test-only-dashboard'"
+    ))
+    .execute(&app.db)
+    .await
+    .unwrap();
+    sqlx::query(&format!("GRANT USAGE ON SCHEMA research TO {role}"))
+        .execute(&app.db)
+        .await
+        .unwrap();
+    sqlx::query(&format!(
+        "GRANT SELECT ON ALL TABLES IN SCHEMA research TO {role}"
+    ))
+    .execute(&app.db)
+    .await
+    .unwrap();
+    let opts = app.db.connect_options();
+    let reader_url = opts
+        .as_ref()
+        .clone()
+        .username(&role)
+        .password("test-only-dashboard")
+        .to_url_lossy();
+    let pool = manna_api::research::connect_reader(reader_url.as_str(), &app.db)
+        .await
+        .unwrap();
+    (pool, role)
+}
+
+/// Removes the reader role again; the throwaway database goes away with the test.
+async fn drop_research_reader(app: &common::TestApp, role: &str) {
+    sqlx::query(&format!("DROP OWNED BY {role}"))
+        .execute(&app.db)
+        .await
+        .unwrap();
+    sqlx::query(&format!("DROP ROLE {role}"))
+        .execute(&app.db)
+        .await
+        .unwrap();
+}
+
+/// Writes one CoRe cell (Q1) for `token` and asks Manna for help with it at layer 1, so the
+/// research export has an `answer_saved` and a `help_layer` event for that cell.
+async fn core_cell_with_help(app: &common::TestApp, token: &str) -> (i64, i64) {
+    let unit = app.create_unit(token, "植物的光合作用").await;
+    let (status, core) = app
+        .put(
+            &format!("/api/units/{unit}/core/draft"),
+            Some(token),
+            json!({ "focuses": [{ "position": 1, "big_idea": "植物的光合作用", "responses": {
+                "Q1": { "answer": "先讓學生分享自己曬過太陽的經驗，再引入光合作用的說法。",
+                        "status": "filled", "content_source": "self" } } }] }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{core}");
+    let focus_id = core["focuses"][0]["id"].as_i64().unwrap();
+    let (status, assist) = app
+        .post(
+            "/api/core/assist",
+            Some(token),
+            json!({ "unit_id": unit, "focus_id": focus_id, "question_id": "Q1", "level": 1 }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{assist}");
+    (unit, focus_id)
+}
+
+#[tokio::test]
+async fn core_export_lists_a_teachers_cell_events() {
+    let mut app = test_app!();
+    let teacher = app.teacher("T-RES-CORE", "general").await;
+    let pi = app.pi_token().await;
+    let teacher_id = get_id(&app, &teacher).await;
+    let pi_id = get_id(&app, &pi).await;
+    let (unit, focus_id) = core_cell_with_help(&app, &teacher).await;
+    let (reader, role) = research_reader(&app).await;
+    let mut state = app.state.clone();
+    state.research_db = Some(reader.clone());
+    app.app = manna_api::build_app(state);
+
+    let endpoint = format!("/api/research/teachers/{teacher_id}/core-export");
+    let headers = [("authorization", format!("Bearer {pi}"))];
+    let raw = app
+        .send_raw(
+            Method::GET,
+            &format!("{endpoint}?format=csv&offset=0&limit=200"),
+            &[(headers[0].0, headers[0].1.as_str())],
+            vec![],
+        )
+        .await;
+    assert_eq!(
+        raw.status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&raw.body)
+    );
+    assert_eq!(raw.header("cache-control"), "no-store");
+    assert_eq!(raw.header("x-content-sha256"), sha256_hex(&raw.body));
+    let body = String::from_utf8_lossy(&raw.body).into_owned();
+    let body = body.strip_prefix('\u{feff}').unwrap_or(&body);
+    let mut csv_reader = csv::ReaderBuilder::new()
+        .has_headers(false)
+        .from_reader(body.as_bytes());
+    let mut records = csv_reader.records();
+    let header: Vec<String> = records
+        .next()
+        .expect("the CSV header row")
+        .unwrap()
+        .iter()
+        .map(str::to_owned)
+        .collect();
+    let listed: Vec<&str> = header.iter().map(String::as_str).collect();
+    assert_eq!(listed, CORE_CELL_COLUMNS, "{header:?}");
+    let rows: Vec<Vec<String>> = records
+        .map(|record| record.unwrap().iter().map(str::to_owned).collect::<Vec<String>>())
+        .collect();
+    let column = |name: &str| {
+        header
+            .iter()
+            .position(|listed| listed == name)
+            .unwrap_or_else(|| panic!("the export has no {name} column"))
+    };
+    let saved = rows
+        .iter()
+        .find(|row| row[column("event")] == "answer_saved")
+        .expect("an answer_saved row");
+    assert_eq!(saved[column("teacher_research_id")], "T-RES-CORE");
+    assert_eq!(saved[column("unit_id")], unit.to_string());
+    assert_eq!(saved[column("core_focus_id")], focus_id.to_string());
+    assert_eq!(saved[column("question_id")], "Q1");
+    assert_eq!(saved[column("answer_version")], "1");
+    let help = rows
+        .iter()
+        .find(|row| row[column("event")] == "help_layer")
+        .expect("a help_layer row");
+    assert_eq!(help[column("question_id")], "Q1");
+    assert_eq!(help[column("level")], "1");
+    assert_eq!(help[column("answer_version")], "1");
+
+    let logs: Vec<(String, Option<i64>, Option<i64>)> = sqlx::query_as(
+        "SELECT subject, subject_teacher_id, worksheet_id FROM research_export_logs
+          WHERE actor_id = $1 ORDER BY id",
+    )
+    .bind(pi_id)
+    .fetch_all(&app.db)
+    .await
+    .unwrap();
+    assert!(
+        logs.iter().any(|(subject, teacher, worksheet)| subject == "core"
+            && *teacher == Some(teacher_id)
+            && worksheet.is_none()),
+        "{logs:?}"
+    );
+
+    let raw = app
+        .send_raw(
+            Method::GET,
+            &format!("{endpoint}?format=jsonl&offset=0&limit=200"),
+            &[(headers[0].0, headers[0].1.as_str())],
+            vec![],
+        )
+        .await;
+    assert_eq!(
+        raw.status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&raw.body)
+    );
+    let first = String::from_utf8_lossy(&raw.body)
+        .lines()
+        .next()
+        .expect("the export header line")
+        .to_owned();
+    let meta: Value = serde_json::from_str(&first).unwrap();
+    assert_eq!(meta["export"]["teacher_research_id"], json!("T-RES-CORE"));
+
+    reader.close().await;
+    drop_research_reader(&app, &role).await;
+}
+
+#[tokio::test]
+async fn core_export_needs_the_pi_and_pages() {
+    let mut app = test_app!();
+    let teacher = app.teacher("T-RES-CORE-PAGE", "general").await;
+    let pi = app.pi_token().await;
+    let teacher_id = get_id(&app, &teacher).await;
+    core_cell_with_help(&app, &teacher).await;
+    let (reader, role) = research_reader(&app).await;
+    let mut state = app.state.clone();
+    state.research_db = Some(reader.clone());
+    app.app = manna_api::build_app(state);
+
+    let endpoint = format!("/api/research/teachers/{teacher_id}/core-export");
+    assert_eq!(
+        app.get(&format!("{endpoint}?format=csv"), None).await.0,
+        StatusCode::UNAUTHORIZED,
+        "the export needs a session"
+    );
+    assert_eq!(
+        app.get(&format!("{endpoint}?format=csv"), Some(&teacher))
+            .await
+            .0,
+        StatusCode::FORBIDDEN,
+        "a teacher's own session is not enough"
+    );
+    let headers = [("authorization", format!("Bearer {pi}"))];
+    let raw = app
+        .send_raw(
+            Method::GET,
+            &format!("{endpoint}?format=csv&limit=1"),
+            &[(headers[0].0, headers[0].1.as_str())],
+            vec![],
+        )
+        .await;
+    assert_eq!(
+        raw.status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&raw.body)
+    );
+    assert_eq!(raw.header("x-next-offset"), "1");
+    assert_eq!(
+        app.get(&format!("{endpoint}?format=xlsx"), Some(&pi))
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    let missing: i64 = sqlx::query_scalar("SELECT coalesce(max(id), 0) + 500 FROM teachers")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(
+        app.get(
+            &format!("/api/research/teachers/{missing}/core-export?format=csv"),
+            Some(&pi)
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+
+    reader.close().await;
+    drop_research_reader(&app, &role).await;
+}

@@ -495,8 +495,10 @@ async fn core_assist_levels_continued_and_failures() {
     .await
     .unwrap();
     assert_eq!(logs.len(), 3);
+    // #286: level 3 is 「Manna 有個問題想問你」, asked after the teacher wrote the cell, so it no
+    // longer marks the latest layer-2 log as continued.
     assert_eq!(logs[0], (1, Some(true), Some(i1)));
-    assert_eq!(logs[1].1, Some(true));
+    assert_eq!(logs[1].1, None);
     assert_eq!(logs[2].1, None);
 
     let row = sqlx::query(
@@ -1220,7 +1222,8 @@ async fn admin_prompts_imports_and_permissions() {
             "worksheet_warmup"
         ]
     );
-    // Phase 1.1 seeds v2 of core_assist_l2 and plan_suggest (v1 rows are kept).
+    // Phase 1.1 seeds v2 of core_assist_l2 and plan_suggest (v1 rows are kept). Migration
+    // 0095_core_follow_ups.sql (#286) adds v2 of core_assist_l3.
     let versions: Vec<i64> = prompts
         .as_array()
         .unwrap()
@@ -1281,7 +1284,7 @@ async fn admin_prompts_imports_and_permissions() {
         // core_assist_l1 v3 and core_assist_l2 v4 since 0092_core_help_two_layers.sql and
         // 0093_core_help_wording.sql.
         vec![
-            3, 4, 1, 1, 1, 1, 2, 2, 6, 1, 1, 5, 2, 1, 3, 1, 2, 1, 7, 1, 3, 1, 5, 2, 3, 11, 1, 8, 7,
+            3, 4, 2, 1, 1, 1, 2, 2, 6, 1, 1, 5, 2, 1, 3, 1, 2, 1, 7, 1, 3, 1, 5, 2, 3, 11, 1, 8, 7,
             2, 5, 14, 4, 3, 8, 1, 6, 1, 1, 5
         ]
     );
