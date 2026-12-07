@@ -409,6 +409,7 @@
 
 .help-step.is-done::before {
   content: "✓ ";
+  content: "✓ " / "";
 }
 
 .help-step.is-current {

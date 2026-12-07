@@ -85,11 +85,17 @@ export function HelpPanel({
   const entryCount = help?.entries?.length ?? 0;
   const prevCount = useRef(entryCount);
   const newestRef = useRef<HTMLElement | null>(null);
+  const panelRef = useRef<HTMLElement | null>(null);
 
   // The 繼續／再試一次 button disappears while loading, so keyboard focus would fall to the
-  // page. Move it to the newest entry, but only when a layer was actually appended.
+  // page. Move it to the newest entry when a layer was appended and focus was lost or already
+  // inside the panel — never take it from the teacher (e.g. while typing in the answer box).
   useEffect(() => {
-    if (entryCount > prevCount.current) newestRef.current?.focus();
+    const active = document.activeElement;
+    const focusLost = active === null || active === document.body;
+    if (entryCount > prevCount.current && (focusLost || panelRef.current?.contains(active))) {
+      newestRef.current?.focus();
+    }
     prevCount.current = entryCount;
   }, [entryCount]);
 
@@ -126,7 +132,7 @@ export function HelpPanel({
   const updated = changedLabels(previous ? previous.result.context : null, latestContext);
 
   return (
-    <aside className="help-panel is-open" aria-label="需要協助" aria-live="polite">
+    <aside ref={panelRef} className="help-panel is-open" aria-label="需要協助" aria-live="polite">
       <div className="card-heading">
         <div>
           <p className="eyebrow warm">{focusLabel}</p>

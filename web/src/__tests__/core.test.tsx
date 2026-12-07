@@ -253,6 +253,98 @@ describe("CoRe page", () => {
     expect(api.callsTo("POST", "/api/core/assist").map((c) => (c.body as CoreAssistRequest).level)).toEqual([1, 2, 2]);
   });
 
+  it("a failed first layer offers a retry, not 繼續", async () => {
+    signIn();
+    let firstCalls = 0;
+    const api = mockApi(
+      coreRoutes({
+        "POST /api/core/assist": (call: MockCall) => {
+          const req = call.body as CoreAssistRequest;
+          if (req.level === 1 && firstCalls === 0) {
+            firstCalls += 1;
+            return {
+              interaction_id: 201,
+              status: "error",
+              message: "暫時無法連線，請稍後再試。",
+              output: null,
+              sources: [],
+            };
+          }
+          return {
+            interaction_id: 100 + req.level,
+            status: "shown",
+            message: null,
+            output: { level: req.level, text: `AI 提示第${req.level}層：想想學生的真實溝通情境` },
+            sources: [],
+          };
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/units/1/core");
+
+    const q2 = await cell(/為什麼要學這個重點？/);
+    await user.click(q2.getByRole("button", { name: "需要協助" }));
+    const panel = await screen.findByRole("complementary", { name: "需要協助" });
+    expect(await within(panel).findByText("暫時無法連線，請稍後再試。")).toBeInTheDocument();
+
+    const steps = within(screen.getByRole("group", { name: "協助層級" }));
+    expect(steps.getByRole("button", { name: "再試一次：重新說明題意" })).toBeInTheDocument();
+    expect(steps.queryByRole("button", { name: /^繼續/ })).not.toBeInTheDocument();
+
+    await user.click(steps.getByRole("button", { name: "再試一次：重新說明題意" }));
+    expect(await within(panel).findByText("AI 提示第1層：想想學生的真實溝通情境")).toBeInTheDocument();
+    expect(api.callsTo("POST", "/api/core/assist").map((c) => (c.body as CoreAssistRequest).level)).toEqual([1, 1]);
+
+    const events = api.callsTo("POST", "/api/scaffold-events").map(
+      (c) => c.body as { scaffold_code: string; action: string; trigger?: string },
+    );
+    expect(events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ scaffold_code: "SC-CORE-HELP", action: "expand", trigger: "Q2-L1-retry" }),
+      ]),
+    );
+  });
+
+  it("opening help on another cell does not move focus to the panel", async () => {
+    signIn();
+    mockApi(
+      coreRoutes({
+        "POST /api/core/assist": (call: MockCall) => {
+          const req = call.body as CoreAssistRequest;
+          return {
+            interaction_id: 100 + req.level,
+            status: "shown",
+            message: null,
+            output: { level: req.level, text: `AI 提示第${req.level}層：想想學生的真實溝通情境` },
+            sources: [],
+          };
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/units/1/core");
+
+    const q2 = await cell(/為什麼要學這個重點？/);
+    await user.click(q2.getByRole("button", { name: "需要協助" }));
+    const panel = await screen.findByRole("complementary", { name: "需要協助" });
+    expect(await within(panel).findByText("AI 提示第1層：想想學生的真實溝通情境")).toBeInTheDocument();
+
+    // another cell (Q3): HelpPanel is one instance reused for every cell
+    const otherButton = screen.getAllByRole("button", { name: "需要協助" })[2]!;
+    await user.click(otherButton);
+
+    // the panel is remounted for the new cell, so it no longer shows Q2
+    await waitFor(() => {
+      const current = screen.getByRole("complementary", { name: "需要協助" });
+      expect(current).not.toHaveTextContent("為什麼要學這個重點？");
+    });
+    const q3Panel = screen.getByRole("complementary", { name: "需要協助" });
+    expect(await within(q3Panel).findByText("AI 提示第1層：想想學生的真實溝通情境")).toBeInTheDocument();
+    // focus stayed on the 需要協助 button the teacher just pressed
+    expect(otherButton).toHaveFocus();
+  });
+
   it("the help panel shows 「Manna 已帶入的資訊」 once and marks what changed between layers", async () => {
     signIn();
     const api = mockApi(
