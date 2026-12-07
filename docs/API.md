@@ -4816,7 +4816,7 @@ interface LessonDeletePreview { worksheets: number; runs: number; }
 ### 單元類型
 
 - `units.unit_type`：`language_form`（語言形式）、`text_literacy`（文本讀寫）、`oral`（口語表達），老師選之前是 `null`。
-- `Unit` 多了 `unit_type: UnitType | null`；`PUT /api/units/:id` 可以帶 `unit_type`，不是這三個值 → 400。
+- `Unit` 多了 `unit_type: UnitType | null`；`PUT /api/units/:id` 可以帶 `unit_type`，不是這三個值 → 400。和原本不同時記 `usage_logs` 事件 `unit_type_changed { unit_id, from, to }`（第一次選時 `from` 是 `null`）。
 - 老師在單元想法頁上方選；選了之後，第 2 層會優先找同一類型單元的例子。
 
 ### 老師看到的例子
@@ -4825,11 +4825,12 @@ interface LessonDeletePreview { worksheets: number; runs: number; }
 
 - 只能看自己的單元（別人的 → 404）；`question_id` 不是 Q1–Q8 → 400。`focus_id` 選填，不屬於這個單元時不記。
 - 怎麼挑（`api/src/core_examples.rs` 的 `pick`）：
-  1. 排除老師正在寫的單元：出處單元和老師的單元名稱去掉標點、不分大小寫後相同，或較短的一方至少 4 個字且被另一方包含。
+  1. 排除老師正在寫的單元：老師的單元名稱和例子的出處單元**或教材**比對，去掉標點、不分大小寫後相同，或較短的一方被另一方包含（至少 4 個字；含中文時至少 3 個字）。老師常用課次當單元名稱，所以教材也要比。
   2. 老師選了單元類型、而且有這個類型的例子時，只從這個類型裡挑。
   3. 依（出處單元、教材）分組排序，從「單元 id 除以組數的餘數」那一組開始找這一題的例子，找不到就往下一組。所以同一份 CoRe 的八題會盡量用同一個範例單元。
   4. 同類型都沒有這一題時，改從所有類型裡用同樣的方式找。都沒有 → `example: null`。
-- 每次回傳例子都寫一列 `core_example_views`（老師、單元、`core_focus_id`、題號、看到的那一個版本的 `core_example_id`、時間），研究端可以對到老師當時看到的文字。
+- 每次回傳例子都寫一列 `core_example_views`（老師、單元、`core_focus_id`、題號、當時的單元類型 `unit_type`、看到的那一個版本的 `core_example_id`、時間），研究端可以對到老師當時看到的文字，也看得出當時有沒有選單元類型。
+- 前端在第 2 層一起抓例子；Manna 關閉、第 1 或第 2 層失敗、或抓例子失敗時，面板有「看其他單元的例子」按鈕。老師改了單元類型，已經抓到的例子都會清掉，開著的那一格重抓。研究紀錄（`SC-CORE-HELP`）：第 2 層帶出的例子 `show` `Qn-L2-EX`；按鈕 `expand` 和 `show` `Qn-EX`；改單元類型後重抓 `show` `Qn-EX-retype`。
 
 ### 後台（主持人）
 
@@ -4837,18 +4838,19 @@ interface LessonDeletePreview { worksheets: number; runs: number; }
 |---|---|---|---|
 | GET | `/api/admin/core-examples` | – | `CoreExample[]`：目前使用中的版本，依出處單元、教材、題號排序 |
 | POST | `/api/admin/core-examples` | `CoreExampleInput` | 新的 `CoreExample`（第 1 版）；範例編號已經有了 → 409 |
-| PUT | `/api/admin/core-examples/:code` | `CoreExampleInput`（`code` 要和網址相同，否則 400） | 內容有變：舊版本標 `retired_at`、新增 `version + 1`；沒變：回原本那一列。找不到 → 404 |
+| PUT | `/api/admin/core-examples/:code` | `CoreExampleInput`（`code` 要和網址相同，否則 400） | 內容有變：舊版本標 `retired_at`、新增 `version + 1`；沒變：回原本那一列。找不到 → 404；同時被別人停用或修改 → 409 |
 | DELETE | `/api/admin/core-examples/:code` | – | `{ ok: true }`：停用（標 `retired_at`），老師不會再看到；舊紀錄保留。之後可以用同一個範例編號再新增或匯入 |
 | POST | `/api/admin/core-examples/import?dry_run=` | `Content-Type: text/csv` | `{ dry_run, rows, inserted, updated, unchanged, sha256 }` |
 
 - `CoreExample` = `{ id; code; version; source_unit; textbook; unit_type; big_idea; question_id; question_prompt; body; version_label; revised_on: "YYYY-MM-DD" | null; created_at }`；`CoreExampleInput` 是去掉 `id`、`version`、`created_at` 的同樣欄位。
 - 必填：範例編號、出處單元、單元類型、題號、範例文字。範例文字最多 2000 字，其他文字欄位最多 300 字。
 - **CSV**（UTF-8，開頭的 BOM 會略過）：欄位依標題名稱找，順序不拘，十個都要有：`範例編號,出處單元,教材,單元類型,可以遷移到新情境的重要概念,題號,題目,範例文字,版本,修改日期`。
-  - 單元類型寫中文（語言形式／文本讀寫／口語表達）；修改日期寫 `2026-12-06` 或留空。
-  - 整列空白會略過；同一個檔案裡範例編號不能重複。
+  - 單元類型寫中文（語言形式／文本讀寫／口語表達）；修改日期寫 `2026-12-06`、`2026/12/6`（Excel 的格式）或留空；題號不分大小寫（`q1` 當成 `Q1`）。範例編號不能是 `import`。
+  - 整列空白（包括只有逗號的列）會略過；錯誤訊息的列號是檔案裡真正的行號。同一個檔案裡範例編號不能重複。
   - 有錯時整份不寫入，回 400，訊息逐列寫出（標題是第 1 列，最多列 10 個錯）。
   - 和現有版本完全相同的列算「不變」，內容有改的列成為新版本；檔案裡沒有的範例編號不動。
-  - `dry_run=true` 只檢查和計數。同一時間只會有一個匯入在寫（advisory lock）。
+  - `dry_run=true` 只檢查和計數。
 - 資料表 `core_examples` 每個版本一列（`UNIQUE (code, version)`，每個範例編號只有一列 `retired_at IS NULL`）。新的一列的版本號是這個範例編號目前最大的版本號加 1（停用的也算），所以停用後再新增會接著編號。
 - `usage_logs` 新事件：`core_example_created`、`core_example_updated`、`core_example_retired`、`core_examples_imported { sha256, rows, inserted, updated, unchanged }`。
-- 前端：後台「CoRe 範例」分頁（`web/src/components/admin/CoreExamplesAdmin.tsx`）可以匯入 CSV（先檢查再匯入）、依範例單元分組瀏覽、行內修改、新增和停用。
+- 新增、修改、停用和匯入都拿同一把 advisory lock，一次只有一個在寫。
+- 前端：後台「CoRe 範例」分頁（`web/src/components/admin/CoreExamplesAdmin.tsx`）可以匯入 CSV（先檢查再匯入）、依範例單元分組瀏覽、行內修改、新增和停用。每個「修改」按鈕的名稱帶範例編號（「修改 A-Q1」）；打開表單時焦點移到範例文字，儲存或取消後回到那個按鈕。
