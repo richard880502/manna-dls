@@ -209,7 +209,10 @@ describe("onboarding setup (#313 B)", () => {
     signIn();
     const one = renderApp("/settings");
 
-    await user.type(await screen.findByRole("textbox", { name: "新的關鍵字" }), "高二英文{Enter}");
+    // The box is there but disabled until her keywords are read; typing before that does nothing.
+    const box = await screen.findByRole("textbox", { name: "新的關鍵字" });
+    await waitFor(() => expect(box).toBeEnabled());
+    await user.type(box, "高二英文{Enter}");
     expect(await screen.findByText("這個關鍵字已經有了。")).toBeTruthy();
     // A repeat is caught in the browser, so nothing is written over her real tags.
     expect(api.callsTo("PUT", "/api/me/tags")).toHaveLength(0);
@@ -224,11 +227,12 @@ describe("onboarding setup (#313 B)", () => {
     const full = renderApp("/settings");
 
     const input = await screen.findByRole("textbox", { name: "新的關鍵字" });
-    expect(input).toBeDisabled();
-    // The sidebar's 我的關鍵字 says the same, so look inside the editor only.
+    // The sidebar's 我的關鍵字 says the same, so look inside the editor only; the hint shows once
+    // the four keywords are read (the box is disabled while loading too, so it proves nothing alone).
     const editor = input.closest("section");
     if (!editor) throw new Error("the keywords editor is not a section");
-    expect(within(editor).getByText("最多 4 個，先移除一個再新增。")).toBeTruthy();
+    expect(await within(editor).findByText("最多 4 個，先移除一個再新增。")).toBeTruthy();
+    expect(input).toBeDisabled();
 
     await user.click(screen.getByRole("button", { name: "移除「高二英文」" }));
     await waitFor(() =>
