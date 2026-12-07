@@ -49,6 +49,15 @@ type VersionMeta = Pick<CoreVersion, "id" | "version_no" | "completed_at" | "pha
 
 const cellKey = (focusKey: string, q: QuestionId) => `${focusKey}:${q}`;
 
+/** Why the example was asked for; only the research trigger depends on it. */
+type ExampleSource = "layer2" | "button" | "retype";
+
+function exampleTrigger(q: QuestionId, source: ExampleSource) {
+  if (source === "layer2") return `${q}-L2-EX`;
+  if (source === "retype") return `${q}-EX-retype`;
+  return `${q}-EX`;
+}
+
 export function CorePage() {
   const unitId = Number(useParams().unitId);
   const [params] = useSearchParams();
@@ -81,6 +90,8 @@ function CoreEditor({ unitId }: { unitId: number }) {
   const [activeHelp, setActiveHelp] = useState<{ focusKey: string; q: QuestionId } | null>(null);
   const [help, setHelp] = useState<Record<string, HelpState>>({});
   const helpRef = useRef<Record<string, HelpState>>({});
+  // Bumped whenever cached examples are dropped, so a request still in flight is ignored.
+  const exampleEpoch = useRef(0);
 
   // ---------- loading ----------
   useEffect(() => {
@@ -186,21 +197,49 @@ function CoreEditor({ unitId }: { unitId: number }) {
     setHelp(next);
   }, []);
 
-  // The layer-2 example comes from the server (never AI) and needs no saved focus id, so it is
-  // fetched on its own; a cell that already has one is left alone.
-  async function loadExample(focusKey: string, q: QuestionId) {
+  // The layer-2 example comes from the server (never AI) and is fetched on its own; a cell that
+  // already has one is left alone. `source` only picks the research trigger.
+  async function loadExample(focusKey: string, q: QuestionId, source: ExampleSource) {
     const key = cellKey(focusKey, q);
     const current = helpRef.current[key];
     if (current?.example || current?.exampleLoading) return;
+    const epoch = exampleEpoch.current;
     setHelpFor(key, (h) => ({ ...h, exampleLoading: true, exampleError: null }));
-    const focusId = focusesRef.current.find((f) => f.key === focusKey)?.id;
+    let focus = focusesRef.current.find((f) => f.key === focusKey);
+    if (focus && focus.id === undefined) {
+      await saveDraft();
+      if (epoch !== exampleEpoch.current) return;
+      focus = focusesRef.current.find((f) => f.key === focusKey);
+    }
     try {
-      const example = await api.coreExample(unitId, q, focusId);
+      // Without a saved focus id the example is still fetched, just without focus_id.
+      const example = await api.coreExample(unitId, q, focus?.id);
+      if (epoch !== exampleEpoch.current) return;
       setHelpFor(key, (h) => ({ ...h, exampleLoading: false, example }));
-      if (example.example) logScaffold("SC-CORE-HELP", "show", { trigger: `${q}-EX` });
+      if (example.example) logScaffold("SC-CORE-HELP", "show", { trigger: exampleTrigger(q, source) });
     } catch (err) {
+      if (epoch !== exampleEpoch.current) return;
       setHelpFor(key, (h) => ({ ...h, exampleLoading: false, exampleError: errorMessage(err) }));
     }
+  }
+
+  // A new unit type invalidates every cached example: drop them all (and ignore any request still
+  // in flight), then fetch again for the cell that is open.
+  function resetExamples() {
+    exampleEpoch.current += 1;
+    const open = activeHelp ? helpRef.current[cellKey(activeHelp.focusKey, activeHelp.q)] : undefined;
+    const refetch = !!open && (!!open.example || !!open.exampleError);
+    const next: Record<string, HelpState> = {};
+    for (const [key, h] of Object.entries(helpRef.current)) {
+      const cleared = { ...h };
+      delete cleared.example;
+      cleared.exampleLoading = false;
+      cleared.exampleError = null;
+      next[key] = cleared;
+    }
+    helpRef.current = next;
+    setHelp(next);
+    if (activeHelp && refetch) void loadExample(activeHelp.focusKey, activeHelp.q, "retype");
   }
 
   async function requestLevel(focusKey: string, q: QuestionId, level: AssistLevel) {
@@ -262,7 +301,7 @@ function CoreEditor({ unitId }: { unitId: number }) {
       logScaffold("SC-CORE-HELP", "expand", { trigger: `${activeHelp.q}-L${level}` });
     }
     // Layer 2 always asks for the example too; loadExample skips a cell that already has one.
-    if (level === 2) void loadExample(activeHelp.focusKey, activeHelp.q);
+    if (level === 2) void loadExample(activeHelp.focusKey, activeHelp.q, "layer2");
     void requestLevel(activeHelp.focusKey, activeHelp.q, level);
   }
 
@@ -391,6 +430,7 @@ function CoreEditor({ unitId }: { unitId: number }) {
           onChange={async (type) => {
             const updated = await api.updateUnit(unitId, { unit_type: type });
             setUnit(updated);
+            resetExamples();
           }}
         />
       )}
@@ -534,7 +574,11 @@ function CoreEditor({ unitId }: { unitId: number }) {
           onDecision={onHelpDecision}
           onThumbs={onHelpThumbs}
           onClose={() => setActiveHelp(null)}
-          onShowExample={() => activeHelp && void loadExample(activeHelp.focusKey, activeHelp.q)}
+          onShowExample={() => {
+            if (!activeHelp) return;
+            logScaffold("SC-CORE-HELP", "expand", { trigger: `${activeHelp.q}-EX` });
+            void loadExample(activeHelp.focusKey, activeHelp.q, "button");
+          }}
         />
       </div>
     </section>

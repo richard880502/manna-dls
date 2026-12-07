@@ -92,6 +92,9 @@ export function HelpPanel({
   const prevCount = useRef(entryCount);
   const newestRef = useRef<HTMLElement | null>(null);
   const panelRef = useRef<HTMLElement | null>(null);
+  const exampleRef = useRef<HTMLElement | null>(null);
+  const hasExample = !!help?.example;
+  const hadExample = useRef(hasExample);
 
   // The 繼續／再試一次 button disappears while loading, so keyboard focus would fall to the
   // page. Move it to the newest entry when a layer was appended and focus was lost or already
@@ -104,6 +107,17 @@ export function HelpPanel({
     }
     prevCount.current = entryCount;
   }, [entryCount]);
+
+  // The example button disappears while the example loads, so keyboard focus would fall to the
+  // page. Move it to the example section when the example arrives and focus was lost — never take
+  // it otherwise (the entries effect above owns focus for a new layer).
+  useEffect(() => {
+    const arrived = hasExample && !hadExample.current;
+    hadExample.current = hasExample;
+    if (!arrived) return;
+    const active = document.activeElement;
+    if (active === null || active === document.body) exampleRef.current?.focus();
+  }, [hasExample]);
 
   if (!question) {
     return (
@@ -140,6 +154,12 @@ export function HelpPanel({
   const exampleState = help && (help.example || help.exampleLoading || help.exampleError) ? help : null;
   const example = exampleState?.example ?? null;
   const ex = example?.example ?? null;
+  // The example is the way out when Manna is off, the example fetch failed, or the AI layer
+  // failed: offer the button whenever no example is on screen and none is loading.
+  const showExampleButton =
+    !help?.example &&
+    !help?.exampleLoading &&
+    (!aiEnabled || !!help?.exampleError || !!help?.error || (!!last && last.result.status !== "shown"));
 
   return (
     <aside ref={panelRef} className="help-panel is-open" aria-label="需要協助" aria-live="polite">
@@ -206,7 +226,7 @@ export function HelpPanel({
 
       {!aiEnabled && entries.length === 0 && <AiUnavailableNote />}
 
-      {!aiEnabled && !help?.example && !help?.exampleLoading && (
+      {showExampleButton && (
         <div className="help-continue">
           <button type="button" className="secondary-button" onClick={onShowExample}>
             看其他單元的例子
@@ -281,7 +301,7 @@ export function HelpPanel({
       ))}
 
       {exampleState && (
-        <section className="help-example" aria-label="其他單元的例子">
+        <section ref={exampleRef} tabIndex={-1} className="help-example" aria-label="其他單元的例子">
           <div className="help-entry-head">
             <span className="help-level">研究團隊提供</span>
             <strong>其他單元的例子</strong>

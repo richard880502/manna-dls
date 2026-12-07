@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ChangeEvent } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
 import { api, errorMessage } from "../../api/client";
 import {
   QUESTION_IDS,
@@ -139,6 +139,15 @@ function ExampleForm({
   onCancel: () => void;
   onSubmit: () => void;
 }) {
+  const bodyRef = useRef<HTMLTextAreaElement | null>(null);
+  const codeRef = useRef<HTMLInputElement | null>(null);
+
+  // Focus the field the teacher works on first: 範例文字 when editing, 範例編號 when adding.
+  useEffect(() => {
+    if (editing) bodyRef.current?.focus();
+    else codeRef.current?.focus();
+  }, [editing]);
+
   return (
     <form
       className="core-example-form"
@@ -152,6 +161,7 @@ function ExampleForm({
       </label>
       <input
         id={`${ids}-code`}
+        ref={codeRef}
         value={draft.code}
         readOnly={editing}
         onChange={(event) => onChange({ code: event.target.value })}
@@ -228,6 +238,7 @@ function ExampleForm({
       </label>
       <textarea
         id={`${ids}-body`}
+        ref={bodyRef}
         rows={5}
         value={draft.body}
         onChange={(event) => onChange({ body: event.target.value })}
@@ -279,6 +290,11 @@ export function CoreExamplesAdmin() {
   const [importBusy, setImportBusy] = useState(false);
   const [importResult, setImportResult] = useState<CoreExampleImportResult | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+  const editButtons = useRef(new Map<string, HTMLButtonElement>());
+  const addButtonRef = useRef<HTMLButtonElement | null>(null);
+  /** Code of the example whose 修改 button should get focus after the list re-renders. */
+  const focusCode = useRef<string | null>(null);
+  const focusAddButton = useRef(false);
 
   useEffect(() => {
     let alive = true;
@@ -291,6 +307,21 @@ export function CoreExamplesAdmin() {
       .catch(() => { if (alive) setLoadError("載入範例庫失敗。"); });
     return () => { alive = false; };
   }, []);
+
+  // Move focus back into the list once the form closed and the list re-rendered.
+  useEffect(() => {
+    if (adding || editing) return;
+    if (focusCode.current !== null) {
+      const code = focusCode.current;
+      focusCode.current = null;
+      editButtons.current.get(code)?.focus();
+      return;
+    }
+    if (focusAddButton.current) {
+      focusAddButton.current = false;
+      addButtonRef.current?.focus();
+    }
+  });
 
   /** 儲存、匯入、停用之後重新載入清單。 */
   async function reload() {
@@ -326,6 +357,13 @@ export function CoreExamplesAdmin() {
     setFormError(null);
   }
 
+  /** Cancel: an edit form returns focus to its 修改 button, the add form to 新增範例. */
+  function cancelForm() {
+    if (editing) focusCode.current = editing.code;
+    else focusAddButton.current = true;
+    closeForm();
+  }
+
   async function save() {
     setSaving(true);
     setFormError(null);
@@ -335,6 +373,8 @@ export function CoreExamplesAdmin() {
       else await api.admin.createCoreExample(input);
       closeForm();
       await reload();
+      // Set after the reload so the re-rendered list already has the button to focus.
+      focusCode.current = input.code;
     } catch (err) {
       setFormError(errorMessage(err));
     } finally {
@@ -407,7 +447,7 @@ export function CoreExamplesAdmin() {
       <ExampleError message={importError} />
 
       <div className="button-row">
-        <button type="button" className="secondary-button" onClick={startAdd}>
+        <button type="button" className="secondary-button" ref={addButtonRef} onClick={startAdd}>
           新增範例
         </button>
       </div>
@@ -430,7 +470,7 @@ export function CoreExamplesAdmin() {
               busy={saving}
               error={formError}
               onChange={patchDraft}
-              onCancel={closeForm}
+              onCancel={cancelForm}
               onSubmit={() => void save()}
             />
           )}
@@ -451,7 +491,7 @@ export function CoreExamplesAdmin() {
                     busy={saving}
                     error={formError}
                     onChange={patchDraft}
-                    onCancel={closeForm}
+                    onCancel={cancelForm}
                     onSubmit={() => void save()}
                   />
                 ) : (
@@ -462,7 +502,15 @@ export function CoreExamplesAdmin() {
                     <p className="core-example-body">{example.body}</p>
                     <p className="field-hint">{metaLine(example)}</p>
                     <div className="button-row">
-                      <button type="button" className="ghost-button small-button" onClick={() => startEdit(example)}>
+                      <button
+                        type="button"
+                        className="ghost-button small-button"
+                        aria-label={`修改 ${example.code}`}
+                        ref={(node) => {
+                          if (node) editButtons.current.set(example.code, node);
+                          else editButtons.current.delete(example.code);
+                        }}
+                        onClick={() => startEdit(example)}>
                         修改
                       </button>
                       <InlineConfirm
