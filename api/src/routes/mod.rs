@@ -684,7 +684,10 @@ pub fn api_router() -> Router<AppState> {
             get(admin::list_prompt_versions),
         )
         .route("/admin/prompts/{key}/try", post(admin::try_prompt))
-        .route("/admin/core-examples", get(admin::list_examples).post(admin::create_example))
+        .route(
+            "/admin/core-examples",
+            get(admin::list_examples).post(admin::create_example),
+        )
         .route(
             "/admin/core-examples/{code}",
             put(admin::update_example).delete(admin::retire_example),

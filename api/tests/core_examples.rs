@@ -9,7 +9,8 @@ use serde_json::{json, Value};
 use common::err_message;
 
 /// The ten CSV headers, in the order the research team writes them.
-const HEADERS: &str = "範例編號,出處單元,教材,單元類型,可以遷移到新情境的重要概念,題號,題目,範例文字,版本,修改日期\n";
+const HEADERS: &str =
+    "範例編號,出處單元,教材,單元類型,可以遷移到新情境的重要概念,題號,題目,範例文字,版本,修改日期\n";
 
 /// A CSV file: [`HEADERS`] followed by `rows`.
 fn csv_text(rows: &[&str]) -> String {
@@ -48,9 +49,7 @@ async fn views_of(db: &sqlx::PgPool, teacher_id: i64, unit_id: i64, example_id: 
 async fn admin_examples_need_the_pi() {
     let app = test_app!();
     let teacher = app.teacher("T-EX-001", "general").await;
-    let (s, v) = app
-        .get("/api/admin/core-examples", Some(&teacher))
-        .await;
+    let (s, v) = app.get("/api/admin/core-examples", Some(&teacher)).await;
     assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
 
     let pi = app.pi_token().await;
@@ -164,12 +163,11 @@ async fn import_rejects_bad_rows() {
     assert!(message.contains("第 2 列"), "{message}");
     assert!(message.contains("詩歌"), "{message}");
 
-    let written: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM core_examples WHERE code IN ('BAD-Q1', 'OK-Q1')",
-    )
-    .fetch_one(&app.db)
-    .await
-    .unwrap();
+    let written: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM core_examples WHERE code IN ('BAD-Q1', 'OK-Q1')")
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
     assert_eq!(written, 0, "a rejected file writes nothing");
 }
 
@@ -236,19 +234,18 @@ async fn create_update_retire() {
     assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
     assert!(err_message(&v).contains("範例編號不能修改。"));
 
-    let (s, v) = app
-        .delete("/api/admin/core-examples/B-Q3", Some(&pi))
-        .await;
+    let (s, v) = app.delete("/api/admin/core-examples/B-Q3", Some(&pi)).await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["ok"], true);
 
     let (s, v) = app.get("/api/admin/core-examples", Some(&pi)).await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    assert!(listed(&v, "B-Q3").is_none(), "a retired example is not listed");
+    assert!(
+        listed(&v, "B-Q3").is_none(),
+        "a retired example is not listed"
+    );
 
-    let (s, v) = app
-        .delete("/api/admin/core-examples/B-Q3", Some(&pi))
-        .await;
+    let (s, v) = app.delete("/api/admin/core-examples/B-Q3", Some(&pi)).await;
     assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
     assert!(err_message(&v).contains("找不到這則範例。"));
 
@@ -260,9 +257,7 @@ async fn create_update_retire() {
     assert_eq!(v["version"], 3);
 
     // An import of a retired code continues its versions too.
-    let (s, v) = app
-        .delete("/api/admin/core-examples/B-Q3", Some(&pi))
-        .await;
+    let (s, v) = app.delete("/api/admin/core-examples/B-Q3", Some(&pi)).await;
     assert_eq!(s, StatusCode::OK, "{v}");
     let csv = csv_text(&[
         "B-Q3,Unit Bravo Writing,Longman 4 L2,語言形式,遷移,Q3,你準備怎麼教？為什麼？,範例文字,研究版,",
@@ -311,11 +306,7 @@ async fn a_teacher_sees_another_units_example_of_the_same_type() {
     assert_eq!(s, StatusCode::OK, "{v}");
     assert!(v["unit_type"].is_null(), "{v}");
     assert!(v["example"].is_object(), "{v}");
-    assert_ne!(
-        v["example"]["source_unit"],
-        "Unit Gamma Reading",
-        "{v}"
-    );
+    assert_ne!(v["example"]["source_unit"], "Unit Gamma Reading", "{v}");
 
     let (s, v) = app
         .put(
@@ -325,12 +316,11 @@ async fn a_teacher_sees_another_units_example_of_the_same_type() {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let unit_type: Option<String> =
-        sqlx::query_scalar("SELECT unit_type FROM units WHERE id = $1")
-            .bind(unit_id)
-            .fetch_one(&app.db)
-            .await
-            .unwrap();
+    let unit_type: Option<String> = sqlx::query_scalar("SELECT unit_type FROM units WHERE id = $1")
+        .bind(unit_id)
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
     assert_eq!(unit_type.as_deref(), Some("text_literacy"));
 
     // Q1 shows an example of another unit of the same type, never the teacher's own.

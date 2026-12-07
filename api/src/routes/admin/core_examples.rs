@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use crate::audit::log_usage;
 use crate::auth::{self, AuthTeacher, Capability};
-use crate::core_examples::{CoreExample, ExampleInput, EXAMPLE_COLUMNS, parse_csv};
+use crate::core_examples::{parse_csv, CoreExample, ExampleInput, EXAMPLE_COLUMNS};
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
 use crate::AppState;
 
@@ -70,15 +70,12 @@ pub async fn create_example(
 ) -> AppResult<Json<CoreExample>> {
     teacher.require(Capability::Administer)?;
     let mut input = input;
-    input
-        .normalize()
-        .map_err(AppError::bad_request)?;
-    let taken: Option<i64> = sqlx::query_scalar(
-        "SELECT id FROM core_examples WHERE code = $1 AND retired_at IS NULL",
-    )
-    .bind(&input.code)
-    .fetch_optional(&state.db)
-    .await?;
+    input.normalize().map_err(AppError::bad_request)?;
+    let taken: Option<i64> =
+        sqlx::query_scalar("SELECT id FROM core_examples WHERE code = $1 AND retired_at IS NULL")
+            .bind(&input.code)
+            .fetch_optional(&state.db)
+            .await?;
     if taken.is_some() {
         return Err(AppError::Conflict(format!(
             "範例編號 {} 已經有了，要改內容請按「修改」。",
@@ -108,9 +105,7 @@ pub async fn update_example(
 ) -> AppResult<Json<CoreExample>> {
     teacher.require(Capability::Administer)?;
     let mut input = input;
-    input
-        .normalize()
-        .map_err(AppError::bad_request)?;
+    input.normalize().map_err(AppError::bad_request)?;
     if input.code != code {
         return Err(AppError::bad_request("範例編號不能修改。"));
     }
