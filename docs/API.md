@@ -4808,3 +4808,47 @@ interface LessonDeletePreview { worksheets: number; runs: number; }
 - `web/src/components/shell/SearchPalette.tsx`：左欄的搜尋入口（「搜尋」＋「⌘K」，非 Apple 平台寫「Ctrl K」；`compact` 只顯示圖示）與全域快捷鍵（⌘K／Ctrl+K，在輸入框裡也有效）。開出命令面板對話框：輸入後稍停（250 ms）才送出，結果依 單元／學習單／備課／教材／範本 分組，↑↓ 移動、Enter 開啟、Esc 關閉，另有「輸入關鍵字」、「搜尋中」、「找不到」與錯誤狀態。
 - `web/src/components/shell/AboutMe.tsx`：可收合的「關於我」，＋ 在行內新增（Enter 送出、Esc 取消），標籤顯示為「# 標籤」小膠囊，每個有 × 可移除；滿 4 個時 ＋ 停用並寫「最多 4 個，先移除一個再新增。」收合狀態記在這台裝置。
 - 樣式 `web/src/components/shell/searchAboutMe.css`，只用語意色票（accent、wash、ink、rule）。
+
+## CoRe 範例庫與單元類型（issue #286，Migration `0094_core_examples.sql`）
+
+「需要協助」第 2 層除了 Manna 的思考面向，還會顯示研究團隊替**別的單元**寫的例子。例子存在後台，由主持人新增、修改或從 CSV 匯入，從不由 AI 產生。
+
+### 單元類型
+
+- `units.unit_type`：`language_form`（語言形式）、`text_literacy`（文本讀寫）、`oral`（口語表達），老師選之前是 `null`。
+- `Unit` 多了 `unit_type: UnitType | null`；`PUT /api/units/:id` 可以帶 `unit_type`，不是這三個值 → 400。
+- 老師在單元想法頁上方選；選了之後，第 2 層會優先找同一類型單元的例子。
+
+### 老師看到的例子
+
+`GET /api/units/:id/core/example?question_id=Q2&focus_id=11` → `{ example: CoreExample | null; unit_type: UnitType | null }`
+
+- 只能看自己的單元（別人的 → 404）；`question_id` 不是 Q1–Q8 → 400。`focus_id` 選填，不屬於這個單元時不記。
+- 怎麼挑（`api/src/core_examples.rs` 的 `pick`）：
+  1. 排除老師正在寫的單元：出處單元和老師的單元名稱去掉標點、不分大小寫後相同，或較短的一方至少 4 個字且被另一方包含。
+  2. 老師選了單元類型、而且有這個類型的例子時，只從這個類型裡挑。
+  3. 依（出處單元、教材）分組排序，從「單元 id 除以組數的餘數」那一組開始找這一題的例子，找不到就往下一組。所以同一份 CoRe 的八題會盡量用同一個範例單元。
+  4. 同類型都沒有這一題時，改從所有類型裡用同樣的方式找。都沒有 → `example: null`。
+- 每次回傳例子都寫一列 `core_example_views`（老師、單元、`core_focus_id`、題號、看到的那一個版本的 `core_example_id`、時間），研究端可以對到老師當時看到的文字。
+
+### 後台（主持人）
+
+| 方法 | 路徑 | 請求 | 回應 |
+|---|---|---|---|
+| GET | `/api/admin/core-examples` | – | `CoreExample[]`：目前使用中的版本，依出處單元、教材、題號排序 |
+| POST | `/api/admin/core-examples` | `CoreExampleInput` | 新的 `CoreExample`（第 1 版）；範例編號已經有了 → 409 |
+| PUT | `/api/admin/core-examples/:code` | `CoreExampleInput`（`code` 要和網址相同，否則 400） | 內容有變：舊版本標 `retired_at`、新增 `version + 1`；沒變：回原本那一列。找不到 → 404 |
+| DELETE | `/api/admin/core-examples/:code` | – | `{ ok: true }`：停用（標 `retired_at`），老師不會再看到；舊紀錄保留。之後可以用同一個範例編號再新增或匯入 |
+| POST | `/api/admin/core-examples/import?dry_run=` | `Content-Type: text/csv` | `{ dry_run, rows, inserted, updated, unchanged, sha256 }` |
+
+- `CoreExample` = `{ id; code; version; source_unit; textbook; unit_type; big_idea; question_id; question_prompt; body; version_label; revised_on: "YYYY-MM-DD" | null; created_at }`；`CoreExampleInput` 是去掉 `id`、`version`、`created_at` 的同樣欄位。
+- 必填：範例編號、出處單元、單元類型、題號、範例文字。範例文字最多 2000 字，其他文字欄位最多 300 字。
+- **CSV**（UTF-8，開頭的 BOM 會略過）：欄位依標題名稱找，順序不拘，十個都要有：`範例編號,出處單元,教材,單元類型,可以遷移到新情境的重要概念,題號,題目,範例文字,版本,修改日期`。
+  - 單元類型寫中文（語言形式／文本讀寫／口語表達）；修改日期寫 `2026-12-06` 或留空。
+  - 整列空白會略過；同一個檔案裡範例編號不能重複。
+  - 有錯時整份不寫入，回 400，訊息逐列寫出（標題是第 1 列，最多列 10 個錯）。
+  - 和現有版本完全相同的列算「不變」，內容有改的列成為新版本；檔案裡沒有的範例編號不動。
+  - `dry_run=true` 只檢查和計數。同一時間只會有一個匯入在寫（advisory lock）。
+- 資料表 `core_examples` 每個版本一列（`UNIQUE (code, version)`，每個範例編號只有一列 `retired_at IS NULL`）。新的一列的版本號是這個範例編號目前最大的版本號加 1（停用的也算），所以停用後再新增會接著編號。
+- `usage_logs` 新事件：`core_example_created`、`core_example_updated`、`core_example_retired`、`core_examples_imported { sha256, rows, inserted, updated, unchanged }`。
+- 前端：後台「CoRe 範例」分頁（`web/src/components/admin/CoreExamplesAdmin.tsx`）可以匯入 CSV（先檢查再匯入）、依範例單元分組瀏覽、行內修改、新增和停用。
