@@ -557,23 +557,31 @@ export function GuidedStart({
             value={text}
             placeholder={mimic ? MIMIC_PLACEHOLDER : QUICK_PLACEHOLDER}
             disabled={busy || draftsOpen}
+            aria-describedby={current !== "confirm" && !draftsOpen ? `${ids}-kept` : undefined}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKeyDown}
           />
           <div className="prep-composer-tools">
-            <span className="prep-composer-hint" aria-hidden="true">
-              {current === "confirm" && !draftsOpen ? COMPOSER_HINT : COMPOSER_KEPT_HINT}
-            </span>
-            {current === "confirm" && !draftsOpen && (
-              <button
-                type="button"
-                className="primary-button home-chat-go"
-                disabled={busy}
-                aria-describedby={ocrBusy ? `${ids}-ocr` : undefined}
-                onClick={() => void send()}
-              >
-                {START_GO}
-              </button>
+            {/* While the drafts are open the row holds nothing; it stays for the height. */}
+            {draftsOpen ? null : current === "confirm" ? (
+              <>
+                <span className="prep-composer-hint" aria-hidden="true">
+                  {COMPOSER_HINT}
+                </span>
+                <button
+                  type="button"
+                  className="primary-button home-chat-go"
+                  disabled={busy}
+                  aria-describedby={ocrBusy ? `${ids}-ocr` : undefined}
+                  onClick={() => void send()}
+                >
+                  {START_GO}
+                </button>
+              </>
+            ) : (
+              <span className="home-chat-kept" id={`${ids}-kept`}>
+                {COMPOSER_KEPT_HINT}
+              </span>
             )}
           </div>
         </div>

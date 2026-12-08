@@ -175,9 +175,22 @@
   padding-right: 0;
 }
 
+/* The textarea is transparent, so dim the whole box: 0.55 is the value components.css uses for disabled controls. */
+.home-chat-composer:has(textarea:disabled) {
+  opacity: 0.55;
+}
+
 /* The tools row keeps the send button's height on every step. */
 .home-chat-composer .prep-composer-tools {
   min-height: var(--hit);
+  /* Keep the send control at the right even when the hint is hidden. */
+  justify-content: flex-end;
+}
+
+/* The kept line is read by screen readers, so it is not the hint class a container query hides. */
+.home-chat-kept {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
 }
 
 .home-chat-go {
