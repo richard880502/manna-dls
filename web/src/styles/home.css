@@ -81,6 +81,16 @@
   padding: var(--space-2xs) 0;
 }
 
+/* #319: a pasted article went to the article slot; 放回框裡 sits right after the line. */
+.prompt-moved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2xs) var(--space-xs);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
 .prompt-toolbar {
   display: flex;
   flex-wrap: wrap;

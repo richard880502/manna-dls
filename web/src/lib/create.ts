@@ -118,20 +118,28 @@ export interface StartTool {
   startTool: HomeTool;
 }
 
-/** 逐步設計's box: the text is optional; a name names the lesson, an article goes into step 1. */
-export const STEPWISE_PLACEHOLDER = "可以寫這節課的名稱，或直接貼上文章；也可以都不寫，直接按送出";
+/** 逐步設計's box: the text is optional, and only names the lesson (a pasted article is attached). */
+export const STEPWISE_PLACEHOLDER = "可以先寫這節課的名稱，也可以不寫，直接按送出";
 
 /** The longest lesson name 逐步設計's box gives (a longer first line is cut). */
 export const STEPWISE_NAME_MAX = 60;
 
+/** A paste longer than this is an article, not words for the box. */
+export const PASTED_ARTICLE_MIN = 200;
+
 /**
- * 逐步設計's box takes a lesson name or a whole article (#319). More than one line, or more than a
- * name holds, is an article: it goes into step 1 (閱讀教材) instead of naming the lesson.
+ * Pasted into the home box, this is an article (#319): two or more lines, or more than
+ * `PASTED_ARTICLE_MIN` characters. The box is for a request or a lesson name; an article goes to
+ * the article slot instead, where it is shown and can be put back.
  */
-export function isTypedArticle(typed: string): boolean {
-  const text = typed.trim();
-  return text.includes("\n") || [...text].length > STEPWISE_NAME_MAX;
+export function isPastedArticle(pasted: string): boolean {
+  const text = pasted.trim();
+  const lines = text.split("\n").filter((line) => line.trim() !== "").length;
+  return lines >= 2 || [...text].length > PASTED_ARTICLE_MIN;
 }
+
+/** The longest title `articleTitleFromText` gives. */
+export const ARTICLE_TITLE_MAX = 60;
 
 /** A sentence ends here: 「.」「!」「?」 before a space or the end, or 「。」「！」「？」. */
 const SENTENCE_END = /[.!?](?=\s|$)|[。！？]/gu;
@@ -140,12 +148,12 @@ const SENTENCE_MIN = 12;
 
 /**
  * A title for an article that came without one: its first line when that is short (often the
- * heading), else that line's first sentence, cut to `STEPWISE_NAME_MAX` characters. The teacher can
- * change it before it is saved and in step 1.
+ * heading), else that line's first sentence, cut to `ARTICLE_TITLE_MAX` characters. The teacher can
+ * change it (in 附上文章's 貼上文字, in 逐步設計's dialog and in step 1).
  */
 export function articleTitleFromText(text: string): string {
   const line = text.split("\n").map((l) => l.trim()).find((l) => l !== "") ?? "";
-  if ([...line].length <= STEPWISE_NAME_MAX) return line;
+  if ([...line].length <= ARTICLE_TITLE_MAX) return line;
   let sentence = line;
   for (const end of line.matchAll(SENTENCE_END)) {
     const stop = end.index + end[0].length;
@@ -155,11 +163,11 @@ export function articleTitleFromText(text: string): string {
     }
   }
   const chars = [...sentence];
-  if (chars.length <= STEPWISE_NAME_MAX) return sentence;
+  if (chars.length <= ARTICLE_TITLE_MAX) return sentence;
   // Cut at the last space that keeps a word whole (English); Chinese has none, so cut there.
-  const cut = chars.slice(0, STEPWISE_NAME_MAX).join("");
+  const cut = chars.slice(0, ARTICLE_TITLE_MAX).join("");
   const space = cut.lastIndexOf(" ");
-  return `${(space > STEPWISE_NAME_MAX / 2 ? cut.slice(0, space) : cut).trim()}…`;
+  return `${(space > ARTICLE_TITLE_MAX / 2 ? cut.slice(0, space) : cut).trim()}…`;
 }
 
 /** The generator's subtitle: what the tool makes from what. */

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { api, errorMessage } from "../../api/client";
 import type { SaveSopMaterialRequest, Unit } from "../../api/types";
-import { STEPWISE_NAME_MAX, articleTitleFromText, isTypedArticle } from "../../lib/create";
+import { STEPWISE_NAME_MAX, articleTitleFromText } from "../../lib/create";
 import { ErrorText } from "../common";
 import { Dialog, useDialogGuard } from "../Dialog";
 import { materialFields, type MaterialChoice } from "../material/MaterialChooser";
@@ -16,15 +16,12 @@ function articleTitleOf(choice: MaterialChoice | null): string {
 }
 
 /**
- * The text that goes into 閱讀教材 as pasted text, if any: the article pasted in 附上文章, or, with
- * nothing attached, an article pasted straight into the home box (#319).
+ * The attached article's text when it is pasted text (in 附上文章, or straight into the home box,
+ * which attaches it: #319); a library material has none here.
  */
-function pastedTextOf(choice: MaterialChoice | null, typed: string): string | null {
-  if (choice) {
-    const fields = materialFields(choice);
-    return fields && "material" in fields ? fields.material.text : null;
-  }
-  return isTypedArticle(typed) ? typed.trim() : null;
+function pastedTextOf(choice: MaterialChoice | null): string | null {
+  const fields = choice ? materialFields(choice) : null;
+  return fields && "material" in fields ? fields.material.text : null;
 }
 
 /**
@@ -49,7 +46,7 @@ function StepwiseForm({
   onCancel,
 }: {
   choice: MaterialChoice | null;
-  /** What the teacher typed in the home box: a lesson name, or an article for step 1. */
+  /** What the teacher typed in the home box: it only names the lesson. */
   typed: string;
   onCancel: () => void;
 }) {
@@ -87,12 +84,11 @@ function StepwiseForm({
     };
   }, []);
 
-  const pasted = pastedTextOf(choice, typed);
-  // A pasted article without a title takes its first line or sentence; she can change it here.
+  const pasted = pastedTextOf(choice);
+  // Pasted text keeps the title it came with, else its first line or sentence; she can change it here.
   const shownMaterialTitle = materialTitle ?? (articleTitleOf(choice) || (pasted ? articleTitleFromText(pasted) : ""));
   const article = pasted !== null ? shownMaterialTitle.trim() : articleTitleOf(choice);
-  /** Typed words that are an article name nothing: the article's title does. */
-  const typedName = !choice && pasted !== null ? "" : (typed.split("\n")[0]?.trim().slice(0, STEPWISE_NAME_MAX) ?? "");
+  const typedName = typed.split("\n")[0]?.trim().slice(0, STEPWISE_NAME_MAX) ?? "";
   const effectiveMode: Mode = mode ?? (units && units.length > 0 ? "existing" : "new");
   // The newest unit first (the list is newest first).
   const chosenUnit = units?.find((u) => u.id === unitId) ?? units?.[0] ?? null;
@@ -142,10 +138,8 @@ function StepwiseForm({
     <form className="create-lesson-form" onSubmit={onSubmit} aria-label="逐步設計">
       <p className="quiet-note">
         {choice
-          ? "附上的文章會放進第一步「閱讀教材」。"
-          : pasted !== null
-            ? "你貼上的文章會放進第一步「閱讀教材」，進去後還可以修改。"
-            : "進去後，第一步「閱讀教材」可以貼上、從教材庫選或上傳文章。"}
+          ? "附上的文章會放進第一步「閱讀教材」，進去後還可以修改。"
+          : "進去後，第一步「閱讀教材」可以貼上、從教材庫選或上傳文章。"}
       </p>
       {pasted !== null && (
         <div>

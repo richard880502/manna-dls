@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import type { CreateCarry } from "../../pages/CreatePage";
 import { api, errorMessage } from "../../api/client";
@@ -48,7 +48,6 @@ import {
   READING_MODES,
   LESSON_TEXT_CHIP_LABEL,
   MATERIAL_REQUIRED,
-  PASTED_MAX,
   QUICK_NEED_LESSON_TEXT,
   QUICK_NEED_SAMPLE,
   REQUEST_MAX,
@@ -56,7 +55,9 @@ import {
   TAKE_AS_SAMPLE,
   STEPWISE_PLACEHOLDER,
   TOOL_CHIP,
+  articleTitleFromText,
   asCreateRequest,
+  isPastedArticle,
   isStepwise,
   kindOf,
   toolFromWords,
@@ -141,6 +142,11 @@ export function QuickBox({ units }: { units: Unit[] | null }) {
   const [dialog, setDialog] = useState<QuickDialog | null>(null);
   /** 照我的學習單做 was sent without its sample or its lesson text. */
   const [needSlots, setNeedSlots] = useState(false);
+  /**
+   * An article pasted into the box went to the article slot instead (#319): what was pasted and the
+   * article it replaced, so 放回框裡 can undo it. Gone once the attached article changes otherwise.
+   */
+  const [movedPaste, setMovedPaste] = useState<{ text: string; previous: MaterialChoice | null } | null>(null);
   const articleMenu = usePopover();
   const sampleMenu = usePopover();
   const { triggerRef: articleTrigger } = articleMenu;
@@ -294,6 +300,31 @@ export function QuickBox({ units }: { units: Unit[] | null }) {
     setChoice(next);
     setSelection(null);
     setLongOk(null);
+    setMovedPaste(null);
+  }
+
+  /**
+   * An article pasted into the box is attached instead (#319): the box holds a request or a lesson
+   * name, and is cut at REQUEST_MAX. It is titled by its first line or sentence, as 貼上文字 would.
+   */
+  function pasteIntoBox(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const pasted = event.clipboardData.getData("text/plain");
+    if (!isPastedArticle(pasted)) return;
+    event.preventDefault();
+    const previous = choice;
+    changeChoice({ way: "paste", picked: null, title: articleTitleFromText(pasted), text: pasted.trim() });
+    setMovedPaste({ text: pasted, previous });
+    setNeedMaterial(false);
+    setError(null);
+  }
+
+  /** 放回框裡: the paste goes into the box after all, and the article that was attached comes back. */
+  function putPasteBack() {
+    if (!movedPaste) return;
+    const { text: pasted, previous } = movedPaste;
+    changeChoice(previous);
+    setText((now) => (now.trim() ? `${now}\n${pasted}` : pasted));
+    boxRef.current?.focus();
   }
 
   /** 修改課文: pasted text in its own dialog; a library material (pasted before) in the text editor. */
@@ -426,13 +457,13 @@ export function QuickBox({ units }: { units: Unit[] | null }) {
               ref={boxRef}
               className="prompt-input"
               rows={2}
-              // 逐步設計's box may hold a whole article (#319); elsewhere it is a request.
-              maxLength={stepwise ? PASTED_MAX : REQUEST_MAX}
+              maxLength={REQUEST_MAX}
               value={text}
               placeholder={mimic ? MIMIC_PLACEHOLDER : stepwise ? STEPWISE_PLACEHOLDER : QUICK_PLACEHOLDER}
               disabled={busy}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={onKeyDown}
+              onPaste={pasteIntoBox}
             />
             {(shownSample || choice) && (
               <div className="prompt-chips">
@@ -455,6 +486,14 @@ export function QuickBox({ units }: { units: Unit[] | null }) {
                   />
                 )}
               </div>
+            )}
+            {movedPaste && (
+              <p className="prompt-moved quiet-note" role="status">
+                {mimic ? "已把貼上的文字當成課文附上。" : "已把貼上的文字當成文章附上。"}
+                <button type="button" className="text-link is-plain" disabled={busy} onClick={putPasteBack}>
+                  放回框裡
+                </button>
+              </p>
             )}
             <div className={`prompt-toolbar${mimic ? " has-two-slots" : ""}`}>
               {mimic && (
