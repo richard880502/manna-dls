@@ -64,7 +64,7 @@ export function TeacherCardPage() {
       {data.is_mine && (
         <p className="tcard-mine">
           這是你的名片，其他老師看到的就是這樣。
-          <Link to="/settings#card">在個人設定修改</Link>
+          <Link to="/settings#about">在個人設定修改</Link>
         </p>
       )}
       {!data.is_mine && (data.profile !== null || (data.avatar !== null && "image" in data.avatar)) && (

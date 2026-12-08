@@ -8,13 +8,17 @@ export type AvatarSource = { kind: "me" } | { kind: "card"; key: string };
 /** A fetched picture, with whose and which version it is, so a change never flashes the old one. */
 type LoadedAvatar = { source: string; version: string; url: string };
 
+/** The first letter or digit of `name`; none when it starts with anything else (「（」, an emoji). */
 function firstLetter(name: string): string {
   // Array.from, not name[0]: the first character may lie outside the basic plane.
-  const chars = Array.from(name.trim());
-  return chars[0] ?? "";
+  const first = Array.from(name.trim())[0] ?? "";
+  return /^[\p{L}\p{N}]$/u.test(first) ? first : "";
 }
 
-/** A round 大頭貼: the preset, the uploaded picture, or the first letter of `name`. */
+/**
+ * A round 大頭貼: the preset, the uploaded picture, the first letter of `name`, or, when the name
+ * has no letter to show, a plain figure.
+ */
 export function Avatar(props: {
   name: string;
   avatar: AvatarData | null | undefined;
@@ -85,9 +89,20 @@ export function Avatar(props: {
     );
   }
 
+  const letter = firstLetter(name);
+  if (!letter) {
+    return (
+      <span className={`${wrapperClass} is-letter is-blank`} aria-hidden="true">
+        <svg className="avatar-svg" viewBox="0 0 64 64">
+          <circle cx="32" cy="25" r="11" fill="currentColor" />
+          <path d="M13 54c2-11 9.5-17 19-17s17 6 19 17z" fill="currentColor" />
+        </svg>
+      </span>
+    );
+  }
   return (
     <span className={`${wrapperClass} is-letter`} aria-hidden="true">
-      {firstLetter(name)}
+      {letter}
     </span>
   );
 }

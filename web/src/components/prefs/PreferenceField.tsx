@@ -27,13 +27,22 @@ interface PreferenceFieldProps {
   disabled?: boolean;
   /** 民國學年度 P1 is checked against (the server's when known). */
   currentYear?: number;
+  /** Leave out the question's code (「P1」): 個人設定 asks it as an ordinary field. */
+  hideId?: boolean;
 }
 
 /**
  * One survey question (P1–P6): P1's start year and break years, a radio group, a checkbox group
  * (multi; P3's 其它 opens a short text box) or the P6 free-text class profile.
  */
-export function PreferenceField({ question, answers, onChange, disabled = false, currentYear }: PreferenceFieldProps) {
+export function PreferenceField({
+  question,
+  answers,
+  onChange,
+  disabled = false,
+  currentYear,
+  hideId = false,
+}: PreferenceFieldProps) {
   const value = answerValue(answers, question.id);
   const fieldId = `pref-${question.id}`;
 
@@ -45,6 +54,7 @@ export function PreferenceField({ question, answers, onChange, disabled = false,
         onChange={onChange}
         disabled={disabled}
         currentYear={currentYear ?? academicYear()}
+        hideId={hideId}
       />
     );
   }
@@ -56,7 +66,7 @@ export function PreferenceField({ question, answers, onChange, disabled = false,
     return (
       <div className="pref-question">
         <label className="field-label pref-prompt" htmlFor={fieldId}>
-          <span className="pref-qid">{question.id}</span>
+          {!hideId && <span className="pref-qid">{question.id}</span>}
           {question.prompt}
         </label>
         <textarea
@@ -91,7 +101,7 @@ export function PreferenceField({ question, answers, onChange, disabled = false,
   return (
     <fieldset className="pref-question" disabled={disabled}>
       <legend className="field-label pref-prompt">
-        <span className="pref-qid">{question.id}</span>
+        {!hideId && <span className="pref-qid">{question.id}</span>}
         {question.prompt}
       </legend>
       {question.hint && <p className="field-hint">{question.hint}</p>}
@@ -132,6 +142,7 @@ function TeachingStartField({
   onChange,
   disabled,
   currentYear,
+  hideId,
 }: Required<Omit<PreferenceFieldProps, "currentYear">> & { currentYear: number }) {
   const [touched, setTouched] = useState(false);
   const start = answers.teaching_start_year;
@@ -144,7 +155,7 @@ function TeachingStartField({
   return (
     <fieldset className="pref-question pref-teaching" disabled={disabled}>
       <legend className="field-label pref-prompt">
-        <span className="pref-qid">{question.id}</span>
+        {!hideId && <span className="pref-qid">{question.id}</span>}
         {question.prompt}
       </legend>
       {question.hint && <p className="field-hint">{question.hint}</p>}

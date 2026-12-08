@@ -399,7 +399,7 @@ export const api = {
   /** 稱呼：空字串或 null 就清掉。 */
   setDisplayName: (displayName: string | null) =>
     put<{ display_name: string | null }>("/me/display-name", { display_name: displayName }),
-  /** 姓氏（#281）：空字串或 null 就清掉；分享時選「王老師」的貼文會跟著改。 */
+  /** 公開名稱：空字串或 null 就清掉；用公開名稱分享的作品和名片會跟著改。 */
   setPublicName: (publicName: string | null) =>
     put<{ public_name: string | null }>("/me/public-name", { public_name: publicName }),
   /** 大頭貼：選預設圖案（null 清掉）、上傳自己的圖、讀自己上傳的圖 */
