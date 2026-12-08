@@ -21,7 +21,7 @@ export const avatarInitial = (t: { display_name?: string | null; research_id: st
  * The avatar at the right of the top bar: opens the account menu with a small preview of the
  * teacher's own card, the 個人設定 link, the 管理 pages the account may use, and 登出.
  * The 稱呼/姓氏 forms and the 我的名片 link moved into 個人設定 so the menu stays short and
- * the card is edited in one place, next to its preview.
+ * everything on the card is edited in one place.
  */
 export function AccountMenu() {
   const { teacher, logout } = useApp();

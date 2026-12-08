@@ -1,10 +1,11 @@
 // 大頭貼: a preset or an uploaded picture, chosen in 個人設定 and saved at once (the account is read
 // again right after, so the picker and the previews never show a stale face). The same face is drawn
 // next to a named owner in the community; 「一位老師」 never gets one.
-import { screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { CommunityCard, WsSheet } from "../api/types";
+import { Avatar } from "../components/avatar/Avatar";
 import { wsSheet } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, signIn, teacher, type MockCall } from "../test/mockApi";
 
@@ -37,15 +38,23 @@ const card = (overrides: Partial<CommunityCard> = {}): CommunityCard => ({
 const page = (items: CommunityCard[]) => ({ items, total: items.length, limit: 24, offset: 0 });
 
 /**
- * 個人設定 without the community. The account keeps the 大頭貼 the picker last saved, so reading it
+ * 個人設定 with the community on (大頭貼 is only offered then). The account keeps the 大頭貼 the picker last saved, so reading it
  * again after a save gives the new one, as the server does.
  */
 const settings = (start: { avatar_preset?: string | null; avatar_image?: string | null } = {}) => {
   let face = { avatar_preset: start.avatar_preset ?? null, avatar_image: start.avatar_image ?? null };
   return {
-    ...baseRoutes(),
+    ...baseRoutes({ community_enabled: true }),
     "GET /api/me/setup": { dismissed: false, items: [] },
     "GET /api/me": () => ({ ...teacher, ...face }),
+    "GET /api/community/my-card": {
+      research_id: "T-2026-001",
+      public_name: null,
+      card_key: "c1",
+      avatar: null,
+      intro: "", show_intro: false, stage: "", show_stage: false, subject: "", show_subject: false,
+      show_years: false, years: null, tags: [], hidden: false, text_shown: true,
+    },
     "PUT /api/me/avatar": (call: MockCall) => {
       const preset = (call.body as { preset: string | null }).preset;
       face = { avatar_preset: preset, avatar_image: null };
@@ -124,5 +133,23 @@ describe("社群: the owner's 大頭貼", () => {
     expect(within(link).getByRole("img", { name: "T-2026-007的大頭貼" }).tagName.toLowerCase()).toBe("svg");
     // Only the named owner has a face on this page.
     expect(screen.getAllByRole("img", { name: /的大頭貼/ })).toHaveLength(1);
+  });
+});
+
+describe("Avatar without a picture", () => {
+  it("shows the first letter of a name", () => {
+    const { container } = render(<Avatar name="小林老師" avatar={null} />);
+    expect(container.textContent).toBe("小");
+    expect(container.querySelector(".is-blank")).toBeNull();
+  });
+
+  it("shows a plain figure, not punctuation, when the name has no letter first (#317)", () => {
+    // Without a 公開名稱 a caller may pass a placeholder like 「（還沒有公開名稱）」: no 「（」 face.
+    for (const name of ["（還沒有公開名稱）", "", "  "]) {
+      const { container, unmount } = render(<Avatar name={name} avatar={null} />);
+      expect(container.textContent).toBe("");
+      expect(container.querySelector(".avatar.is-blank svg")).not.toBeNull();
+      unmount();
+    }
   });
 });

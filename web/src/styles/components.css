@@ -1373,6 +1373,12 @@ summary {
   font-size: var(--text-2xl);
 }
 
+/* No letter to show (no name yet): a plain figure on a quiet background. */
+.avatar.is-blank {
+  background: var(--color-paper-2);
+  color: var(--color-muted);
+}
+
 .avatar svg,
 .avatar img {
   display: block;

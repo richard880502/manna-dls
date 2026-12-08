@@ -2,13 +2,22 @@ import { useEffect, useState, type KeyboardEvent, type ReactElement } from "reac
 import { api, errorMessage } from "../../api/client";
 import { MAX_TAG_CHARS, MAX_TAGS, type TeacherTag } from "../../api/types";
 import { ErrorText, Loading } from "../common";
+import type { KeywordsOnCard } from "./myCard";
+import { OnCard } from "./ProfileForm";
 
 /** Shown as one-click starters, so an empty set is not a blank page. */
 export const KEYWORD_EXAMPLES: readonly string[] = ["高二英文", "技高", "閱讀理解", "學測作文"];
 
-/** 我的關鍵字 as an editable list: saved at once on every add or remove (like the sidebar's). */
-export function KeywordsEditor(props: { onChange?: (tags: TeacherTag[]) => void }): ReactElement {
-  const { onChange } = props;
+/**
+ * 我的關鍵字 as an editable list: saved at once on every add or remove (like the sidebar's). With
+ * `card` (the community is on and her card has loaded) each keyword has its own 「放上名片」, which
+ * also saves at once.
+ */
+export function KeywordsEditor(props: {
+  onChange?: (tags: TeacherTag[]) => void;
+  card?: KeywordsOnCard | null;
+}): ReactElement {
+  const { onChange, card = null } = props;
 
   // null means "not loaded yet": we must never save a partial set on top of the real one.
   const [tags, setTags] = useState<TeacherTag[] | null>(null);
@@ -77,6 +86,19 @@ export function KeywordsEditor(props: { onChange?: (tags: TeacherTag[]) => void 
     );
   }
 
+  async function toggleOnCard(id: number, on: boolean) {
+    if (card === null) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await card.setOnCard(id, on);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key !== "Enter") return;
     // Enter while the IME is composing only confirms the candidate; it must not add a tag.
@@ -117,10 +139,18 @@ export function KeywordsEditor(props: { onChange?: (tags: TeacherTag[]) => void 
       ) : null}
 
       {known && tags.length > 0 ? (
-        <ul aria-label="我的關鍵字">
+        <ul aria-label="我的關鍵字" className={card ? "has-card" : undefined}>
           {tags.map((tag) => (
             <li className="keyword-chip" key={tag.id}>
               <span>{tag.label}</span>
+              {card ? (
+                <OnCard
+                  what={tag.label}
+                  checked={card.isOnCard(tag.id)}
+                  disabled={busy}
+                  onChange={(on) => void toggleOnCard(tag.id, on)}
+                />
+              ) : null}
               <button
                 type="button"
                 aria-label={`移除「${tag.label}」`}

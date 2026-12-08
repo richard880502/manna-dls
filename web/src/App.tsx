@@ -122,7 +122,7 @@ export function AppRoutes() {
         <Route path="community" element={<CommunityPage />} />
         <Route path="community/teachers/:key" element={<TeacherCardPage />} />
         {/* 我的名片 moved into 個人設定. */}
-        <Route path="community/my-card" element={<Navigate to="/settings#card" replace />} />
+        <Route path="community/my-card" element={<Navigate to="/settings#about" replace />} />
         <Route path="admin" element={<AdminPage />} />
         {/* 教材與範本管理: pi and kb_manager seed 平台教材 and the platform 學習單範本. */}
         <Route path="admin/library" element={<AdminLibraryPage />} />

@@ -1,14 +1,12 @@
 // 老師名片 (#313): the name on a shared work links to that name's own card, the card lists only the
-// works shared under that one 公開名稱, a teacher can report the personal part of a card, and
-// 個人設定 (/settings) is where she decides what her card shows. The preview at the top of 個人設定
-// is the real card header, so the form and the preview are checked together through the app.
-import { screen, waitFor, within } from "@testing-library/react";
+// works shared under that one 公開名稱, a teacher can report the personal part of a card, and the
+// account menu shows her own small card. What her card shows is set in 個人設定 (settingsPage.test).
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import type { CommunityCard, MyCard, MyCardInput, TeacherCard, WsSheet } from "../api/types";
-import { previewProfile } from "../components/community/MyCardEditor";
+import type { CommunityCard, TeacherCard, WsSheet } from "../api/types";
 import { wsSheet } from "../test/fixtures/worksheet";
-import { baseRoutes, mockApi, renderApp, respond, signIn, teacher, type MockCall } from "../test/mockApi";
+import { baseRoutes, mockApi, renderApp, respond, signIn, teacher } from "../test/mockApi";
 import { openAccountMenu } from "../test/menus";
 
 const sheet = (title = "The Umbrella Stand"): WsSheet => wsSheet("student", {
@@ -59,17 +57,6 @@ const on = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-const myCard = (overrides: Partial<MyCard> = {}): MyCard => ({
-  research_id: "T-2026-001",
-  public_name: "王老師",
-  card_key: "card-7",
-  avatar: { preset: "leaf" },
-  intro: "", show_intro: false, stage: "", show_stage: false, subject: "", show_subject: false, show_years: false,
-  years: "4–7 年",
-  tags: [{ id: 101, label: "高二英文", on_card: false }, { id: 102, label: "閱讀", on_card: false }],
-  hidden: false, text_shown: true, ...overrides,
-});
-
 /** 王老師's card: the profile is what she turned on, so 任教學段 stays null here. */
 const teacherCard = (overrides: Partial<TeacherCard> = {}): TeacherCard => ({
   key: "card-7",
@@ -82,26 +69,11 @@ const teacherCard = (overrides: Partial<TeacherCard> = {}): TeacherCard => ({
   ...overrides,
 });
 
-/** The form as 名片上的資訊 sends it; only the fields a test cares about are overridden. */
-const formInput = (overrides: Partial<MyCardInput> = {}): MyCardInput => ({
-  intro: "", show_intro: false, stage: "", show_stage: false, subject: "", show_subject: false, show_years: false,
-  card_tags: [], ...overrides,
-});
-
 /** The routes of one card page: the card itself and the works shared under that name. */
 const cardRoutes = (extra: Record<string, unknown> = {}) =>
   on({
     "GET /api/community/teachers/card-7": teacherCard(),
     "GET /api/community/teachers/card-7/worksheets": page([card()]),
-    ...extra,
-  });
-
-/** 個人設定 with the community on: the checklist state, her account and her card. */
-const settingsRoutes = (extra: Record<string, unknown> = {}) =>
-  on({
-    "GET /api/me": { ...teacher, public_name: "王老師" },
-    "GET /api/me/setup": { dismissed: false, items: [] },
-    "GET /api/community/my-card": myCard(),
     ...extra,
   });
 
@@ -175,7 +147,7 @@ describe("老師名片", () => {
 
     expect(await screen.findByText("這是你的名片，其他老師看到的就是這樣。")).toBeTruthy();
     const link = screen.getByRole("link", { name: "在個人設定修改" });
-    expect(link.getAttribute("href")).toBe("/settings#card");
+    expect(link.getAttribute("href")).toBe("/settings#about");
     // She cannot report her own card.
     expect(screen.queryByRole("button", { name: "回報" })).toBeNull();
   });
@@ -190,116 +162,6 @@ describe("老師名片", () => {
     expect(await screen.findByText("找不到這張名片。")).toBeTruthy();
     const back = screen.getByRole("link", { name: "← 回到社群" });
     expect(back.getAttribute("href")).toBe("/community");
-  });
-});
-
-describe("個人設定: 名片上的資訊", () => {
-  it("off by default, the 你的名片 preview follows the form, and 儲存 sends the whole card", async () => {
-    signIn();
-    const api = mockApi(settingsRoutes({
-      // The server answers with the card as it is now stored, so echo the body back.
-      "PUT /api/community/my-card": (call: MockCall) => {
-        const body = call.body as MyCardInput;
-        return myCard({
-          intro: body.intro,
-          show_intro: body.show_intro,
-          stage: body.stage,
-          show_stage: body.show_stage,
-          subject: body.subject,
-          show_subject: body.show_subject,
-          show_years: body.show_years,
-          tags: myCard().tags.map((tag) => ({ ...tag, on_card: body.card_tags.includes(tag.id) })),
-        });
-      },
-    }));
-    const user = userEvent.setup();
-    renderApp("/settings");
-
-    expect(await screen.findByRole("heading", { name: "個人設定", level: 1 })).toBeTruthy();
-    // The preview is the real card header, so it carries her 公開名稱 and nothing else yet.
-    const preview = await screen.findByRole("region", { name: "你的名片" });
-    expect(within(preview).getByRole("heading", { name: "王老師", level: 3 })).toBeTruthy();
-    // The form waits for the card to load.
-    await screen.findByLabelText("一句話介紹");
-
-    await user.type(screen.getByLabelText("一句話介紹"), "喜歡用繪本帶閱讀");
-    // Typing alone changes nothing: the item is public only once 「放上名片」 is ticked.
-    expect(within(preview).queryByText("喜歡用繪本帶閱讀")).toBeNull();
-    const [introOnCard] = screen.getAllByRole("checkbox", { name: "放上名片" });
-    if (!introOnCard) throw new Error("no 放上名片 checkbox");
-    await user.click(introOnCard);
-    expect(within(preview).queryByText("喜歡用繪本帶閱讀")).not.toBeNull();
-
-    await user.click(screen.getByRole("checkbox", { name: "高二英文" }));
-    // 個人資料 has its own 儲存 above: this one belongs to 名片上的資訊.
-    const cardForm = screen.getByRole("region", { name: "名片上的資訊" });
-    await user.click(within(cardForm).getByRole("button", { name: "儲存" }));
-
-    expect(await screen.findByText("已儲存。")).toBeTruthy();
-    expect(api.lastBody("PUT", "/api/community/my-card")).toEqual({
-      intro: "喜歡用繪本帶閱讀",
-      show_intro: true,
-      stage: "",
-      show_stage: false,
-      subject: "",
-      show_subject: false,
-      show_years: false,
-      card_tags: [101],
-    });
-  });
-
-  it("年資 cannot be ticked without a start year", async () => {
-    signIn();
-    mockApi(settingsRoutes({ "GET /api/community/my-card": myCard({ years: null }) }));
-    renderApp("/settings");
-
-    await screen.findByRole("heading", { name: "個人設定", level: 1 });
-    const row = (await screen.findByText("年資")).closest(".mycard-row");
-    expect(row).not.toBeNull();
-    const years = within(row as HTMLElement).getByRole("checkbox", { name: "放上名片" });
-    expect((years as HTMLInputElement).disabled).toBe(true);
-
-    const link = screen.getByRole("link", { name: "先到「我的備課偏好」填開始任教學年度" });
-    expect(link.getAttribute("href")).toBe("/preferences");
-  });
-
-  it("/community/my-card lands on 個人設定", async () => {
-    signIn();
-    mockApi(settingsRoutes());
-    const { router } = renderApp("/community/my-card");
-
-    expect(await screen.findByRole("heading", { name: "個人設定", level: 1 })).toBeTruthy();
-    await waitFor(() => expect(router.state.location.pathname).toBe("/settings"));
-    // The card form is the section the old /community/my-card page was.
-    expect(screen.getByRole("heading", { name: "名片上的資訊", level: 2 })).toBeTruthy();
-  });
-});
-
-describe("previewProfile", () => {
-  const filled = formInput({
-    intro: "喜歡用繪本帶閱讀", show_intro: true,
-    stage: "高中", show_stage: true,
-    subject: "英文", show_subject: true,
-    show_years: true,
-    card_tags: [101],
-  });
-
-  it("shows nothing when the PI hid the card", () => {
-    expect(previewProfile(filled, myCard({ hidden: true }))).toBeNull();
-  });
-
-  it("keeps only 年資 while the community's 說明文字與資源 switch is off", () => {
-    expect(previewProfile(filled, myCard({ text_shown: false }))).toEqual({
-      intro: null,
-      stage: null,
-      subject: null,
-      years: "4–7 年",
-      tags: [],
-    });
-  });
-
-  it("shows nothing for a form she has not touched", () => {
-    expect(previewProfile(formInput(), myCard())).toBeNull();
   });
 });
 

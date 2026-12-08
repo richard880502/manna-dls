@@ -255,18 +255,17 @@ describe("onboarding setup (#313 B)", () => {
     const { unmount } = renderApp("/settings");
 
     await screen.findByRole("heading", { level: 1, name: "個人設定" });
-    for (const title of [
-      "你的名片",
-      "個人資料",
-      "大頭貼",
-      "我的關鍵字",
-      "名片上的資訊",
-      "備課偏好與學習單設計習慣",
-      "首頁的完成設定",
-    ]) {
-      // The card parts wait for the config and 首頁的完成設定 for /api/me/setup.
+    for (const title of ["個人資料", "我的關鍵字", "備課偏好與學習單設計習慣", "首頁的完成設定"]) {
+      // 首頁的完成設定 waits for /api/me/setup.
       expect(await screen.findByRole("heading", { level: 2, name: title })).toBeTruthy();
     }
+    // Settings only (#317): her card opens from a button (off until she has a 公開名稱), and the
+    // fields that used to be in a second card form are part of 個人資料.
+    expect(await screen.findByRole("button", { name: "看看其他老師看到的名片" })).toBeDisabled();
+    expect(screen.queryByRole("heading", { name: "你的名片" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "名片上的資訊" })).toBeNull();
+    expect(await screen.findByRole("textbox", { name: "一句話介紹" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "儲存" })).toHaveLength(1);
     expect(
       screen.getByRole("link", { name: "我的備課偏好與學習單設計習慣" }).getAttribute("href"),
     ).toBe("/preferences");

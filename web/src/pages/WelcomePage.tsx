@@ -1,20 +1,21 @@
 import { useState, type ReactElement } from "react";
 import { Link, useNavigate } from "react-router";
 import { Loading } from "../components/common";
-import { MyCardEditor } from "../components/community/MyCardEditor";
-import { AvatarPicker } from "../components/avatar/AvatarPicker";
-import { AboutYouForm } from "../components/settings/AboutYouForm";
 import { KeywordsEditor } from "../components/settings/KeywordsEditor";
+import { ProfileForm } from "../components/settings/ProfileForm";
+import { useMyCard } from "../components/settings/myCard";
 import { useApp } from "../context/AppContext";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 
 type StepId = "about" | "keywords" | "card";
 
 export function WelcomePage(): ReactElement {
-  const { config, communityEnabled, teacher } = useApp();
+  const { config, communityEnabled } = useApp();
   const navigate = useNavigate();
   useDocumentTitle("歡迎");
   const [step, setStep] = useState(0);
+  // The steps are 個人設定's fields split in three, so they share her card.
+  const { card, error: cardError, reload: reloadCard, setCard, keywords } = useMyCard(communityEnabled);
 
   // The card step only exists while the community is on, so the step list is built during render.
   const steps: { id: StepId; title: string }[] = [
@@ -52,10 +53,12 @@ export function WelcomePage(): ReactElement {
       {current.id === "about" && (
         <div className="welcome-step-body">
           <h2>關於你</h2>
-          <p className="field-hint">讓 Manna 知道怎麼稱呼你；開始任教學年度幫 Manna 調整建議。都可以之後再改。</p>
-          <h3>大頭貼（選填）</h3>
-          <AvatarPicker name={teacher?.public_name?.trim() || teacher?.display_name?.trim() || teacher?.research_id || ""} />
-          <AboutYouForm
+          <p className="field-hint">讓 Manna 知道怎麼稱呼你；開始任教學年度幫 Manna 調整建議。都是選填，之後可以再改。</p>
+          <ProfileForm
+            parts={["names", "avatar", "years"]}
+            card={card}
+            cardError={cardError}
+            onCard={setCard}
             source="onboarding"
             saveLabel="儲存，下一步"
             onSaved={next}
@@ -72,10 +75,14 @@ export function WelcomePage(): ReactElement {
         <div className="welcome-step-body">
           <h2>我的關鍵字</h2>
           <p className="field-hint">
-            寫下你教的年級、科目或在意的事，最多 4 個，只有你自己看得到（之後可以選擇放上名片）。
+            寫下你教的年級、科目或在意的事，最多 4 個，只有你看得到
+            {communityEnabled ? "；勾選「放上名片」的才會出現在你的名片上。" : "。"}
           </p>
-          {/* Keywords save as they are added, so both buttons here only move on. */}
-          <KeywordsEditor />
+          {/* Keywords save as they are added (and ticked), so both buttons here only move on. */}
+          <KeywordsEditor
+            onChange={reloadCard}
+            card={keywords}
+          />
           <div className="welcome-actions">
             <button type="button" className="primary-button" onClick={next}>
               {isLast ? "完成" : "下一步"}
@@ -91,9 +98,14 @@ export function WelcomePage(): ReactElement {
         <div className="welcome-step-body">
           <h2>社群名片</h2>
           <p className="field-hint">
-            其他老師在社群點你的名字，會看到你的名片和用公開名稱分享的作品。名片上還可以放下面這些資訊，每一項都要勾選才會顯示，預設都不公開。
+            其他老師在社群點你的名字，會看到你的名片和用公開名稱分享的作品。名片上還可以放下面這些資訊，每一項都要勾選「放上名片」才會顯示，預設都不公開。
           </p>
-          <MyCardEditor
+          <ProfileForm
+            parts={["card"]}
+            card={card}
+            cardError={cardError}
+            onCard={setCard}
+            source="onboarding"
             saveLabel="儲存，完成"
             onSaved={finish}
             actions={
