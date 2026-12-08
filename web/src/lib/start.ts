@@ -98,6 +98,9 @@ export const ANSWERS_LABEL = "已經決定的";
 export const HOME_Q = "今天想準備什麼？";
 export const HOME_PLACEHOLDER = "直接跟 Manna 說想準備什麼，或選上面一種開始";
 export const HOME_SEND = "送出";
+export const COMPOSER_HINT = "Enter 送出，Shift＋Enter 換行";
+/** Under the composer before the last step: what is typed now is sent with 開始產生. */
+export const COMPOSER_KEPT_HINT = "先寫下來也可以，最後按「開始產生」時一起送出";
 
 /** The labels of the answered rows above the card. */
 export const ROW_SAMPLE = "範本";

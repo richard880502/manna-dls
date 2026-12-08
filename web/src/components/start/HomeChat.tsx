@@ -9,7 +9,7 @@ import {
   type HomeDraft,
   type HomeRestore,
 } from "../../lib/longMaterial";
-import { HOME_PLACEHOLDER, HOME_Q, HOME_SEND, REQUEST_LABEL, isChatTool, isHomeTool, startToolOf, type ChatTool } from "../../lib/start";
+import { COMPOSER_HINT, HOME_PLACEHOLDER, HOME_Q, HOME_SEND, REQUEST_LABEL, isChatTool, isHomeTool, startToolOf, type ChatTool } from "../../lib/start";
 import { loadReviewDraft, type ReviewDraft } from "../../lib/reviewStart";
 import { scrollToEl } from "../../lib/scroll";
 import { useAutoGrow } from "../../lib/useAutoGrow";
@@ -148,14 +148,13 @@ export function HomeChat() {
             </h2>
             <PrepCards onChoose={choose} />
           </section>
-          <div className="home-chat-composer">
+          <div className="prep-composer home-chat-composer">
             <label className="sr-only" htmlFor={`${ids}-box`}>
               {REQUEST_LABEL}
             </label>
             <textarea
               id={`${ids}-box`}
               ref={boxRef}
-              className="start-request"
               rows={2}
               maxLength={REQUEST_MAX}
               value={text}
@@ -163,9 +162,23 @@ export function HomeChat() {
               onChange={(e) => setText(e.target.value)}
               onKeyDown={onKeyDown}
             />
-            <button type="button" className="home-chat-send" aria-label={HOME_SEND} onClick={send}>
-              <span aria-hidden="true">↑</span>
-            </button>
+            <div className="prep-composer-tools">
+              <span className="prep-composer-hint" aria-hidden="true">
+                {COMPOSER_HINT}
+              </span>
+              <button type="button" className="prep-send" aria-label={HOME_SEND} title={HOME_SEND} onClick={send}>
+                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+                  <path
+                    d="M12 19V5M5.5 11.5 12 5l6.5 6.5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            </div>
           </div>
         </>
       ) : tool === "review" ? (
