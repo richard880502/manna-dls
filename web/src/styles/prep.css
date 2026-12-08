@@ -1256,6 +1256,13 @@
   max-width: 100%;
 }
 
+/* The picker and the run's progress sit in the worksheet's own column (workspace.css centres it). */
+.prep-split-sheet > .prep-sheet-picker,
+.prep-split-sheet > .prep-turn-progress {
+  max-width: var(--sheet-w);
+  margin-inline: auto;
+}
+
 .prep-split-tabs {
   position: sticky;
   top: var(--sticky-top);
