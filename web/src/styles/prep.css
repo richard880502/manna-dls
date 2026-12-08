@@ -1256,9 +1256,9 @@
   max-width: 100%;
 }
 
-/* The picker and the run's progress sit in the worksheet's own column (workspace.css centres it). */
-.prep-split-sheet > .prep-sheet-picker,
-.prep-split-sheet > .prep-turn-progress {
+/* Everything in the worksheet pane sits in one centred column, the worksheet's width, so the picker,
+   the run's progress, the tabs and the sheet line up on a wide pane. */
+.prep-split-sheet > * {
   max-width: var(--sheet-w);
   margin-inline: auto;
 }
