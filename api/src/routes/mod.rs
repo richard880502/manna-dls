@@ -381,6 +381,10 @@ pub fn api_router() -> Router<AppState> {
             post(worksheets::regenerate_block),
         )
         .route(
+            "/worksheets/{id}/blocks/{block_id}/supplied-material",
+            post(worksheets::supply_block_material),
+        )
+        .route(
             "/worksheets/{id}/blocks/{block_id}/undo",
             post(worksheets::undo_block),
         )

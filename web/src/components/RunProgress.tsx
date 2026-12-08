@@ -58,11 +58,10 @@ export function QueueLine({ queue, onCancelled }: { queue: QueueInfo; onCancelle
 }
 
 /**
- * Whether the progress panel of run `runKey` shows: while the run goes on, and once it is all
- * done (the panel then folds into one fixed line and stays, so nothing below it moves later), or,
- * when a step failed, until the teacher closes it. A run that was already over when the page
- * first saw it shows nothing: the page says how it ended. Closing (×) hides that run only; the
- * next run shows again.
+ * Whether the progress panel of run `runKey` shows: while the run goes on, and once a step failed
+ * until the teacher closes it (she has to read why); once every step is done the panel goes away
+ * by itself. A run that was already over when the page first saw it shows nothing: the page says
+ * how it ended. Closing (×) hides that run only; the next run shows again.
  */
 export function useRunPanel(progress: RunProgress | null | undefined, runKey: string | null) {
   const [closed, setClosed] = useState<string | null>(null);
@@ -91,61 +90,65 @@ interface RunProgressPanelProps {
   onCancelled?: () => void;
   className?: string;
   /**
-   * Fold into the one 「全部完成」 line once every step is done (default). A page that still waits
-   * for what the run makes (the worksheet being loaded) passes false until it is there.
+   * Go away once every step is done (default). A page that still waits for what the run makes
+   * (the worksheet being loaded) passes false until it is there.
    */
-  collapseDone?: boolean;
+  hideDone?: boolean;
 }
 
 /**
  * 「進度」: the steps of a run, one line each, in the order the server runs them. Finished steps
  * are greyed, the step being worked on has an orange dot (and `aria-current="step"`), the ones
  * to come are plain; a failed step says why. A polite live region says when the step changes,
- * when everything is done, or which step failed. × hides the panel; the run goes on.
+ * when everything is done, or which step failed — it stays even once the panel goes away. × hides
+ * the panel; the run goes on. Once every step is done the panel goes away by itself (`hideDone`).
  */
-export function RunProgressPanel({ progress, error, onClose, onCancelled, className, collapseDone = true }: RunProgressPanelProps) {
+export function RunProgressPanel({ progress, error, onClose, onCancelled, className, hideDone = true }: RunProgressPanelProps) {
   const ids = useId();
-  const folded = progress.status === "done" && collapseDone;
+  const hidden = progress.status === "done" && hideDone;
   return (
-    <section
-      className={`run-progress is-${progress.status}${folded ? " is-folded" : ""}${className ? ` ${className}` : ""}`}
-      aria-labelledby={`${ids}-name`}
-    >
-      <div className="run-progress-head">
-        <p className="run-progress-title" id={`${ids}-title`}>
-          <span id={`${ids}-name`}>{PROGRESS_WORDS.title}</span>
-          {folded && <span className="run-progress-summary">：{PROGRESS_WORDS.doneLine(progress.steps.length)}</span>}
-        </p>
-        <button type="button" className="run-progress-close" aria-label={PROGRESS_WORDS.close} onClick={onClose}>
-          <Icon name="close" className="is-glyph" />
-        </button>
-      </div>
-      {progress.status === "running" && progress.queue && <QueueLine queue={progress.queue} onCancelled={onCancelled} />}
-      {!folded && !(progress.status === "running" && progress.queue) && (
-      <ol className="run-progress-steps">
-        {progress.steps.map((step, i) => (
-          <li
-            key={step.key}
-            className={`run-progress-step is-${step.status}`}
-            aria-current={i === progress.current ? "step" : undefined}
-          >
-            <span className="run-progress-mark" aria-hidden="true" />
-            <span className="run-progress-label">
-              {stepText(step)}
-              <span className="sr-only">（{PROGRESS_WORDS.status[step.status]}）</span>
-            </span>
-            {step.note && step.status === "running" && <span className="run-progress-note">{step.note}</span>}
-            {step.status === "failed" && (
-              <span className="run-progress-message">{step.message || error || PROGRESS_WORDS.failedFallback}</span>
-            )}
-          </li>
-        ))}
-      </ol>
+    <>
+      {!hidden && (
+        <section
+          className={`run-progress is-${progress.status}${className ? ` ${className}` : ""}`}
+          aria-labelledby={`${ids}-name`}
+        >
+          <div className="run-progress-head">
+            <p className="run-progress-title" id={`${ids}-title`}>
+              <span id={`${ids}-name`}>{PROGRESS_WORDS.title}</span>
+            </p>
+            <button type="button" className="run-progress-close" aria-label={PROGRESS_WORDS.close} onClick={onClose}>
+              <Icon name="close" className="is-glyph" />
+            </button>
+          </div>
+          {progress.status === "running" && progress.queue && <QueueLine queue={progress.queue} onCancelled={onCancelled} />}
+          {!(progress.status === "running" && progress.queue) && (
+            <ol className="run-progress-steps">
+              {progress.steps.map((step, i) => (
+                <li
+                  key={step.key}
+                  className={`run-progress-step is-${step.status}`}
+                  aria-current={i === progress.current ? "step" : undefined}
+                >
+                  <span className="run-progress-mark" aria-hidden="true" />
+                  <span className="run-progress-label">
+                    {stepText(step)}
+                    <span className="sr-only">（{PROGRESS_WORDS.status[step.status]}）</span>
+                  </span>
+                  {step.note && step.status === "running" && <span className="run-progress-note">{step.note}</span>}
+                  {step.status === "failed" && (
+                    <span className="run-progress-message">{step.message || error || PROGRESS_WORDS.failedFallback}</span>
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
       )}
       <p className="sr-only" role="status" aria-live="polite">
         {announcement(progress)}
       </p>
-    </section>
+    </>
   );
 }
 

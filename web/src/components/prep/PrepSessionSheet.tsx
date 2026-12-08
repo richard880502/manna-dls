@@ -13,7 +13,7 @@ export function PrepSessionSheet({
   turns,
   selection: { sheetTurn, sheetTurns, setPickedTurn, targets },
   progress: { showPanel, showSteps, holdPanel, onPanelClose, onRefresh, onReady },
-  editor: { editFlush, locked, flash, onLabels, proposalsKey, target, onTarget, undone },
+  editor: { editFlush, locked, flash, onLabels, proposalsKey, target, onTarget, undone, decisionSlot, onShowSheet, onDecisionSettled },
 }: {
   ids: string;
   narrow: boolean;
@@ -42,6 +42,12 @@ export function PrepSessionSheet({
     target: PrepTarget | null;
     onTarget: (target: PrepTarget) => void;
     undone: number;
+    /** The conversation's slot for the decision card: the pane renders the card into it. */
+    decisionSlot: HTMLElement | null;
+    /** The card's 「我自己寫」: the page shows the worksheet (a tab of its own on a narrow screen). */
+    onShowSheet: () => void;
+    /** The card went away by her answer and none follows: where the focus goes. */
+    onDecisionSettled: () => void;
   };
 }) {
   /**
@@ -64,6 +70,9 @@ export function PrepSessionSheet({
         flushRef={editFlush}
         waiting={showSteps}
         onReady={() => onReady(turn.id)}
+        decisionSlot={decisionSlot}
+        onShowSheet={onShowSheet}
+        onDecisionSettled={onDecisionSettled}
         chat={{
           busy: locked,
           highlight: flash && flash.worksheetId === wsId ? flash.ids : EMPTY,
@@ -114,7 +123,7 @@ export function PrepSessionSheet({
           error={sheetTurn.error}
           onClose={onPanelClose}
           onCancelled={onRefresh}
-          collapseDone={!holdPanel}
+          hideDone={!holdPanel}
           className="prep-turn-progress"
         />
       )}

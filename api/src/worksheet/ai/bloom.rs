@@ -316,6 +316,7 @@ async fn level_call(
                 schema: tiered::level_schema(r.formats, &codes, r.count),
                 fake_context,
                 max_tokens: tiered::level_max_tokens(r.count),
+                supplied_material_id: None,
             },
             |raw: &RawTieredLevel| evaluate_tiered_level(raw, &ctx),
         )
@@ -330,6 +331,7 @@ async fn level_call(
             schema: bl::level_schema(r.formats, &codes, r.count),
             fake_context,
             max_tokens: bl::level_max_tokens(r.count),
+            supplied_material_id: None,
         },
         |raw: &RawBloomLevel| evaluate_bloom_level(raw, &ctx),
     )
@@ -395,6 +397,7 @@ async fn check_call(
             schema: bl::check_schema(&ids),
             fake_context,
             max_tokens: bl::check_max_tokens(ids.len()),
+            supplied_material_id: None,
         },
         |raw: &RawBloomCheck| evaluate_bloom_check(raw, &ids),
     )

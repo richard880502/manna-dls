@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, errorMessage } from "../../api/client";
 import type {
   SaveWorksheetMaterialRequest,
+  SuppliedMaterialBody,
   WorksheetBrief,
   WorksheetContent,
   WorksheetImages,
@@ -35,6 +36,8 @@ export interface WorksheetController {
   busy: boolean;
   generate: () => Promise<boolean>;
   regenerate: (blockId: string) => Promise<void>;
+  /** Hands a block the teacher's material; false when it could not start (the reason is in `actionError`). */
+  supplyMaterial: (blockId: string, body: SuppliedMaterialBody) => Promise<boolean>;
   undo: (blockId: string) => Promise<void>;
   /** 恢復字詞表: puts back the table that was deleted from the block (levels and hints are computed again). */
   restoreWordTable: (blockId: string) => Promise<void>;
@@ -225,6 +228,10 @@ export function useWorksheet(id: number): WorksheetController {
     },
     [act, id],
   );
+  const supplyMaterial = useCallback(
+    (blockId: string, body: SuppliedMaterialBody) => act(() => api.supplyBlockMaterial(id, blockId, body)),
+    [act, id],
+  );
   const undo = useCallback(
     async (blockId: string) => {
       await act(() => api.undoWorksheetBlock(id, blockId));
@@ -329,6 +336,7 @@ export function useWorksheet(id: number): WorksheetController {
     busy,
     generate,
     regenerate,
+    supplyMaterial,
     undo,
     restoreWordTable,
     fillMeanings,

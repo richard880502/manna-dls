@@ -15,6 +15,7 @@ import {
 import { blockBloomLine, isBloom, matchesFilter, type BloomFilter } from "../../lib/bloom";
 import { holdsBlock, type SheetSelection } from "../../lib/blockRevise";
 import { needsMaterial } from "../../lib/templates";
+import { SUPPLIED_NOTE } from "../../lib/prepDecisions";
 import { SheetText } from "./SheetText";
 import { BlockReviseArea, ReviseForm, type BlockRevise } from "./BlockRevise";
 import { GlossaryBox } from "./Glossary";
@@ -235,6 +236,11 @@ export function BlockSection({
             {block.message}
           </p>
         ))}
+      {block.supplied_material && !block.message && (
+        <p className="quiet-note" lang="zh-Hant" role="note">
+          {SUPPLIED_NOTE(block.supplied_material.title)}
+        </p>
+      )}
       {!view.printed && (
         <p className="quiet-note ws-not-printed" lang="zh-Hant">
           這個區塊目前沒有內容，印出與匯出時會略過；寫入題目或作答指示後就會出現在學習單上。

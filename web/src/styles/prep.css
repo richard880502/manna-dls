@@ -844,6 +844,7 @@
   color: var(--color-muted);
 }
 
+/* The bar is the page's own colour, so only the rounded composer shows; it is opaque because the conversation scrolls under it. */
 .prep-bottom {
   position: sticky;
   bottom: 0;
@@ -851,8 +852,7 @@
   margin-top: var(--space-xl);
   margin-inline: calc(-1 * var(--space-xs));
   padding: var(--space-sm) var(--space-xs) var(--space-xs);
-  border-top: var(--rule-hair) solid var(--color-rule);
-  background: var(--color-paper);
+  background: var(--color-page);
 }
 
 /* The composer: one rounded box holding the text, the mode switch and the send button, the way
@@ -1245,7 +1245,13 @@
   font-size: var(--text-sm);
 }
 
+.prep-sheet-picker label {
+  flex: none;
+  white-space: nowrap;
+}
+
 .prep-sheet-picker select {
+  flex: 1 1 auto;
   min-width: 0;
   max-width: 100%;
 }
@@ -1563,4 +1569,16 @@
 .prep-sheet-slot[hidden],
 .prep-check-slot[hidden] {
   display: none;
+}
+
+/* ---------- A decision Manna asks for in the conversation (after a worksheet was generated) ---------- */
+.prep-decision {
+  margin-block: var(--space-md);
+}
+
+.prep-decision-q {
+  margin: 0 0 var(--space-xs);
+  font-size: var(--text-md);
+  font-weight: var(--weight-display);
+  line-height: var(--leading-tight);
 }

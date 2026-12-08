@@ -264,6 +264,17 @@ pub async fn progress(
     Ok(progress)
 }
 
+/// Whether the worksheet has a run in progress (any job not yet done).
+pub(super) async fn has_open(db: &PgPool, worksheet_id: i64) -> sqlx::Result<bool> {
+    let open: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM worksheet_jobs WHERE worksheet_id = $1 AND status <> 'done')",
+    )
+    .bind(worksheet_id)
+    .fetch_one(db)
+    .await?;
+    Ok(open)
+}
+
 /// Opens a run: one queued job per step. `None` when a run is already in progress (the caller
 /// joins it). Returns the run number and the job id of each step.
 pub(super) async fn open_run(

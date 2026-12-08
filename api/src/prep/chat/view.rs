@@ -55,6 +55,20 @@ pub fn compact(
             kind_name(b),
             clip_chars(b.title.trim(), 80)
         ));
+        if let Some(m) = b
+            .message
+            .as_deref()
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+        {
+            out.push(format!("  這一區的提醒：{}", clip_chars(m, 160)));
+        }
+        if let Some(m) = b.supplied_material.as_ref() {
+            out.push(format!(
+                "  教師提供的素材：《{}》",
+                clip_chars(m.title.trim(), 80)
+            ));
+        }
         if !b.instructions.trim().is_empty() {
             out.push(format!(
                 "  作答指示：{}",
@@ -356,4 +370,53 @@ fn moved(before: &Content, after: &Content, id: &str) -> bool {
     };
     let (a, b) = (common(before, after), common(after, before));
     a.iter().position(|x| x == id) != b.iter().position(|x| x == id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn content_with(
+        message: Option<&str>,
+        supplied: Option<crate::worksheet::SuppliedMaterial>,
+    ) -> Content {
+        let mut content = Content::default();
+        content.blocks.push(Block {
+            id: "b1".to_string(),
+            enabled: true,
+            kind: crate::worksheet::BlockKind::Warmup,
+            title: "暖身".to_string(),
+            message: message.map(str::to_string),
+            supplied_material: supplied,
+            ..Default::default()
+        });
+        content
+    }
+
+    /// A block shows the teacher's notice and the material she supplied; a block without either
+    /// shows neither line.
+    #[test]
+    fn compact_shows_the_notice_and_the_supplied_material() {
+        let labels = HashMap::new();
+        let printed = HashMap::new();
+
+        let with = content_with(
+            Some("這一區要用老師自己的素材。"),
+            Some(crate::worksheet::SuppliedMaterial {
+                material_id: 7,
+                title: "新聞報導".to_string(),
+            }),
+        );
+        let text = compact(&with, &labels, &printed, &[]);
+        assert!(
+            text.contains("  這一區的提醒：這一區要用老師自己的素材。"),
+            "{text}"
+        );
+        assert!(text.contains("  教師提供的素材：《新聞報導》"), "{text}");
+
+        let without = content_with(None, None);
+        let text = compact(&without, &labels, &printed, &[]);
+        assert!(!text.contains("這一區的提醒"), "{text}");
+        assert!(!text.contains("教師提供的素材"), "{text}");
+    }
 }

@@ -6,8 +6,6 @@ export const PROGRESS_WORDS = {
   title: "進度",
   close: "關閉進度",
   allDone: "全部完成",
-  /** The one line the panel folds into once every step is done: 「全部完成（6 步）」. */
-  doneLine: (steps: number) => `全部完成（${steps} 步）`,
   /** For a screen reader: what each step's mark means. */
   status: {
     pending: "還沒開始",

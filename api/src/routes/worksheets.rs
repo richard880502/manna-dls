@@ -179,6 +179,52 @@ pub async fn regenerate_block(
     Ok((StatusCode::ACCEPTED, Json(state_of(&state, id).await?)))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct SupplyMaterial {
+    #[serde(default)]
+    pub material_id: Option<i64>,
+    #[serde(default)]
+    pub material: Option<crate::materials::PastedMaterial>,
+}
+
+/// `POST /api/worksheets/:id/blocks/:block_id/supplied-material` (「把素材交給 Manna」) → 202 with
+/// the worksheet state, the same reply as `regenerate_block`. The body carries exactly one of
+/// `material_id` (a material she can read) or `material` (pasted text, saved as her own material
+/// first and then used). The refusals of `ws_ai::check_can_supply` come first — 400/404, and 409
+/// while a run is in progress — so nothing is created when the block cannot take the material.
+pub async fn supply_block_material(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath((id, block_id)): ApiPath<(i64, String)>,
+    ApiJson(req): ApiJson<SupplyMaterial>,
+) -> AppResult<(StatusCode, Json<WorksheetState>)> {
+    let input = WorksheetService::new(&state.db)
+        .prepare_generation(teacher.id(), teacher.track(), id)
+        .await?;
+    ws_ai::check_can_supply(&state, &input, &block_id).await?;
+    let material_id = match (req.material_id, req.material) {
+        (Some(material_id), None) => material_id,
+        (None, Some(pasted)) => {
+            pasted.check(crate::materials::MAX_TITLE_CHARS)?;
+            let title = pasted.title.as_deref().unwrap_or_default();
+            let purpose = crate::materials::catalog::parse_purpose(None)?;
+            crate::materials::store::create_text_placed(
+                &state.db,
+                teacher.id(),
+                title,
+                "",
+                &pasted.text,
+                &crate::materials::catalog::Placement::personal(purpose),
+            )
+            .await?
+            .id
+        }
+        _ => return Err(AppError::bad_request("請附上這一區要用的素材。")),
+    };
+    ws_ai::start_block_with_material(&state, input, &block_id, material_id).await?;
+    Ok((StatusCode::ACCEPTED, Json(state_of(&state, id).await?)))
+}
+
 pub async fn undo_block(
     State(state): State<AppState>,
     teacher: AuthTeacher,

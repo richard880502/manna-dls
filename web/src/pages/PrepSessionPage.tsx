@@ -89,6 +89,9 @@ function PrepSessionView({ id }: { id: number }) {
   );
   // The turn whose worksheet card first had its sheet (see `holdsPanel`).
   const [sheetReadyTurn, setSheetReadyTurn] = useState<number | null>(null);
+  // The conversation's slot for the decision card: the worksheet pane (which holds the worksheet's
+  // controller) renders the card into it.
+  const [decisionSlot, setDecisionSlot] = useState<HTMLElement | null>(null);
   const [viewing, setViewing] = useState<number | null>(null);
   const [labels, setLabels] = useState<Record<number, Record<string, string>>>({});
   const [target, setTarget] = useState<PrepTarget | null>(null);
@@ -112,7 +115,7 @@ function PrepSessionView({ id }: { id: number }) {
   const [materialChanged, setMaterialChanged] = useState(false);
   const [longSeen, setLongSeen] = useState(false);
   // 「進度」 sits in the conversation, in the last turn's place, instead of its working line, and
-  // folds away once the run is done.
+  // goes away once the run is done.
   const lastPanel = useRunPanel(lastTurn?.progress, lastTurn ? String(lastTurn.id) : null);
   const onLabels = useCallback((worksheetId: number, map: Record<string, string>) => {
     setLabels((prev) => ({ ...prev, [worksheetId]: map }));
@@ -232,8 +235,8 @@ function PrepSessionView({ id }: { id: number }) {
   }
 
   /**
-   * The pane's panel keeps its steps, all done, until the sheet it makes is on screen (then it folds
-   * into one line in that same frame), so the panel, a loading line and the sheet never stack.
+   * The pane's panel keeps its steps, all done, until the sheet it makes is on screen (then it goes
+   * away in that same frame), so the panel, a loading line and the sheet never stack.
    */
   function holdsPanel(turn: PrepTurn) {
     return panelShown(turn) && turn.progress?.status === "done" && ownsPane(turn) && sheetReadyTurn !== turn.id;
@@ -286,6 +289,9 @@ function PrepSessionView({ id }: { id: number }) {
           }}
           editor={{
             editFlush, locked, flash, onLabels, proposalsKey, target, undone,
+            decisionSlot,
+            onShowSheet: () => setTab("sheet"),
+            onDecisionSettled: () => setTimeout(() => draftRef.current?.focus(), 0),
             onTarget: (next) => {
               setTarget(next);
               setTab("chat");
@@ -411,6 +417,7 @@ function PrepSessionView({ id }: { id: number }) {
         </ol>
         {/* With the conversation, not in the sticky bar: it scrolls away with the turns. */}
         <p className="prep-disclaimer">{AI_DISCLAIMER}</p>
+        <div ref={setDecisionSlot} />
 
         {session.material &&
           !longSeen &&

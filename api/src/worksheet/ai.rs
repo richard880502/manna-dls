@@ -699,6 +699,92 @@ pub async fn start_block(state: &AppState, input: RunInput, block_id: &str) -> A
     Ok(())
 }
 
+/// What a block that does not need the teacher's material answers.
+pub const MSG_NOT_EXTERNAL: &str = "這一區不需要另外的素材；想改題目可以用「改這一區」。";
+
+/// 400/404 unless `block_id` is a block of the latest version that was generated from a template
+/// section with `needs_external_material`.
+pub async fn check_takes_material(
+    state: &AppState,
+    input: &RunInput,
+    block_id: &str,
+) -> AppResult<()> {
+    let block = input
+        .content
+        .block(block_id)
+        .cloned()
+        .ok_or_else(|| AppError::not_found("找不到這個區塊。"))?;
+    let Some((tpl, section)) = template::for_block(&state.db, &input.worksheet, &block).await?
+    else {
+        return Err(AppError::bad_request(MSG_NOT_EXTERNAL));
+    };
+    if !tpl.content.sections[section].needs_external_material {
+        return Err(AppError::bad_request(MSG_NOT_EXTERNAL));
+    }
+    Ok(())
+}
+
+/// What handing material to a block answers while the worksheet has a run in progress.
+pub const MSG_RUN_OPEN: &str = "學習單正在產生，等它做完再把素材交給 Manna。";
+
+/// Every refusal of handing material to `block_id`, before anything is created or saved: the
+/// worksheet is being adapted or its material is being read (as `start_block`), the block does
+/// not take material ([`check_takes_material`]), or a run is in progress (409 [`MSG_RUN_OPEN`]).
+pub async fn check_can_supply(state: &AppState, input: &RunInput, block_id: &str) -> AppResult<()> {
+    adapt::ensure_not_adapting(&state.db, input.worksheet.id).await?;
+    check_material(&state.db, &input.worksheet).await?;
+    check_takes_material(state, input, block_id).await?;
+    let worksheet_id = input.worksheet.id;
+    expire_stale(state, &[worksheet_id]).await?;
+    if jobs::has_open(&state.db, worksheet_id).await? {
+        return Err(AppError::Conflict(MSG_RUN_OPEN.to_string()));
+    }
+    Ok(())
+}
+
+/// Regenerates the block from the teacher's material `material_id` (same guards and the same run
+/// as [`start_block`]). Every refusal ([`check_can_supply`]) runs first, so a block that cannot
+/// take the material leaves nothing created or saved. The field is then set on the worksheet as it
+/// is now, under its lock, so an edit saved in between is kept instead of overwritten; a run that
+/// starts between the check and [`start_block`] (two requests at the same moment) leaves the
+/// material on the block, to be used by the next regeneration.
+pub async fn start_block_with_material(
+    state: &AppState,
+    input: RunInput,
+    block_id: &str,
+    material_id: i64,
+) -> AppResult<()> {
+    check_can_supply(state, &input, block_id).await?;
+    // Read first: a material that cannot be used is refused before anything is saved.
+    let supplied = template::supplied(&state.db, input.worksheet.teacher_id, material_id).await?;
+    let mut input = input;
+    let source = crate::worksheet::store::VersionSource::Edit {
+        action: Some("supply_material"),
+        block_ids: Some(vec![block_id.to_string()]),
+    };
+    let saved = {
+        let mut tx = state.db.begin().await?;
+        let latest = crate::worksheet::store::lock_latest(&mut tx, input.worksheet.id).await?;
+        let mut next = latest.content;
+        let block = next
+            .blocks
+            .iter_mut()
+            .find(|b| b.id == block_id)
+            .ok_or_else(|| AppError::not_found("找不到這個區塊。"))?;
+        block.supplied_material = Some(crate::worksheet::SuppliedMaterial {
+            material_id: supplied.material_id,
+            title: supplied.title.clone(),
+        });
+        let saved =
+            crate::worksheet::store::save_in_tx(&mut tx, input.worksheet.id, &next, None, &source)
+                .await?;
+        tx.commit().await?;
+        saved
+    };
+    input.content = saved.content;
+    start_block(state, input, block_id).await
+}
+
 /// The steps of regenerating `block` by the four-step generation.
 fn block_steps(block: &Block) -> &'static [&'static str] {
     match block.kind {

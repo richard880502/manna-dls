@@ -1523,13 +1523,17 @@ pub async fn use_as_template(
 // ---------------------------------------------------------------- remix
 
 /// What a copy (拿來改, 挑大題合成) never takes from a block of someone else's worksheet: the
-/// author's 教師備註 (the share dialog promises other teachers never see it) and `message`, the
-/// note her own generation left her on the block (why a step failed in her account, or that it
-/// waits for her material); neither is printed on the student sheet. The answer keys (參考答案,
-/// 依據, 評分說明) do come along: the dialog says a remix includes the 參考答案.
+/// author's 教師備註 (the share dialog promises other teachers never see it), `message`, the note
+/// her own generation left her on the block (why a step failed in her account, or that it waits for
+/// her material), and `supplied_material`, the private material her block was written from — its
+/// title is her material's, not the printed document's. What belongs to the author and not to the
+/// printed document: her notes, the block's message, and which material of hers the block was
+/// written from. The answer keys (參考答案, 依據, 評分說明) do come along: the dialog says a remix
+/// includes the 參考答案.
 pub(crate) fn drop_author_notes(block: &mut crate::worksheet::Block) {
     block.teacher_notes.clear();
     block.message = None;
+    block.supplied_material = None;
 }
 
 /// 拿來改: a private copy of a shared worksheet for the caller. Returns the copy's id.

@@ -1,8 +1,8 @@
 // 產生進度 (docs/API.md「產生進度」): the 「進度」 panel lists the server's steps, marks the current one,
 // says changes in a polite live region, hides on ×, stays to show a failed step with its error and
-// folds away a moment after everything is done; the 備課對話 shows it by the bottom bar while a turn
+// goes away once everything is done; the 備課對話 shows it by the bottom bar while a turn
 // runs, and a turn without progress (an older server or turn) keeps the working line.
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -55,6 +55,7 @@ const done: RunProgress = {
 };
 
 const panel = () => within(screen.getByRole("region", { name: "進度" }));
+const statusSays = (text: string) => screen.getAllByRole("status").some((el) => el.textContent?.includes(text));
 
 describe("the 進度 panel", () => {
   it("lists the steps one per line and marks the current one", () => {
@@ -75,7 +76,7 @@ describe("the 進度 panel", () => {
     expect(within(items[0]!).getByText("（完成）")).toBeInTheDocument();
     expect(within(items[1]!).getByText("重試中")).toBeInTheDocument();
     // The polite live region says where the run is.
-    const live = panel().getByRole("status");
+    const live = screen.getByRole("status");
     expect(live).toHaveAttribute("aria-live", "polite");
     expect(live).toHaveTextContent("進行中：寫逐段任務，重試中（第 2 步，共 4 步）");
   });
@@ -139,29 +140,23 @@ describe("when the panel shows", () => {
     const user = userEvent.setup();
     render(<Harness initial={running} />);
     await user.click(screen.getByRole("button", { name: "fail" }));
-    expect(panel().getByRole("status")).toHaveTextContent("沒有成功：寫逐段任務");
+    expect(screen.getByRole("status")).toHaveTextContent("沒有成功：寫逐段任務");
     await new Promise((r) => setTimeout(r, 120));
     expect(screen.getByRole("region", { name: "進度" })).toBeInTheDocument();
   });
 
-  it("a finished run folds into one line at once, says so, and stays", async () => {
+  it("a finished run says so and goes away by itself", async () => {
     const user = userEvent.setup();
     render(<Harness initial={running} />);
     await user.click(screen.getByRole("button", { name: "finish" }));
-    expect(panel().getByRole("status")).toHaveTextContent("全部完成");
-    expect(panel().getByText(`：全部完成（${done.steps.length} 步）`)).toBeInTheDocument();
-    expect(panel().queryByRole("list")).toBeNull();
-    await new Promise((r) => setTimeout(r, 120));
-    expect(screen.getByRole("region", { name: "進度" })).toBeInTheDocument();
-    // × still hides it.
-    await user.click(panel().getByRole("button", { name: "關閉進度" }));
+    expect(screen.getByRole("status")).toHaveTextContent("全部完成");
     expect(screen.queryByRole("region", { name: "進度" })).toBeNull();
   });
 
-  it("collapseDone={false} keeps the steps listed, all done", () => {
-    render(<RunProgressPanel progress={done} onClose={() => undefined} collapseDone={false} />);
+  it("hideDone={false} keeps the steps listed, all done", () => {
+    render(<RunProgressPanel progress={done} onClose={() => undefined} hideDone={false} />);
     expect(panel().getByRole("list")).toBeInTheDocument();
-    expect(panel().getByRole("status")).toHaveTextContent("全部完成");
+    expect(screen.getByRole("status")).toHaveTextContent("全部完成");
   });
 
   it("a run already over when the page saw it shows nothing", () => {
@@ -299,8 +294,8 @@ describe("the 備課對話", () => {
     expect(region.closest("form")).toBeNull();
     // The panel stands in for the working line.
     expect(document.querySelector(".prep-working")).toBeNull();
-    await waitFor(() => expect(within(region).getByRole("status")).toHaveTextContent("規劃教學活動"));
-    await waitFor(() => expect(within(region).getByRole("status")).toHaveTextContent("沒有成功：規劃教學活動"));
+    await waitFor(() => expect(statusSays("規劃教學活動")).toBe(true));
+    await waitFor(() => expect(statusSays("沒有成功：規劃教學活動")).toBe(true));
     const failedItem = within(region).getAllByRole("listitem")[2]!;
     expect(failedItem).toHaveClass("is-failed");
     expect(failedItem).toHaveTextContent("AI 目前沒有回應，這次沒有完成。");
@@ -329,7 +324,7 @@ describe("the 備課對話", () => {
     expect(screen.queryByRole("region", { name: "進度" })).toBeNull();
   });
 
-  it("keeps following a done turn while its SIOP 自我檢核 runs, then folds the panel into one line", async () => {
+  it("keeps following a done turn while its SIOP 自我檢核 runs, then the panel goes away", async () => {
     signIn();
     const siopRunning: RunProgress = {
       steps: [step("read", "讀教材", "done"), step("plan", "規劃教學活動", "done"), step("siop", "SIOP 自我檢核", "running")],
@@ -342,13 +337,10 @@ describe("the 備課對話", () => {
     let n = 0;
     const api = mockApi({ ...baseRoutes(), [`GET ${S7}`]: () => polls[Math.min(n++, polls.length - 1)] });
     renderApp("/prep/7");
-    const region = await screen.findByRole("region", { name: "進度" });
-    await waitFor(() => expect(within(region).getByRole("status")).toHaveTextContent("全部完成"));
+    await screen.findByRole("region", { name: "進度" });
+    await screen.findByText("全部完成");
     expect(api.calls.filter((c) => c.path === S7).length).toBeGreaterThanOrEqual(2);
-    await waitFor(() => expect(within(region).queryByRole("list")).toBeNull());
-    expect(within(region).getByText(/全部完成（3 步）/)).toBeInTheDocument();
-    await act(async () => new Promise((r) => setTimeout(r, 80)));
-    expect(screen.getByRole("region", { name: "進度" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("region", { name: "進度" })).toBeNull());
   });
 
   it("a turn long over comes without progress: no panel, and the turn shows as before", async () => {
