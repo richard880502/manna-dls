@@ -130,7 +130,7 @@ export const selectedLine = (selected: number, total: number): string => `只用
 
 // ---------------------------------------------------------------- the home page's draft
 
-/** Everything the card page (/start/:tool) holds: kept so that Back, or 回上一步, finds it all again. */
+/** Everything the home page's chat window holds: kept so that Back, or 回上一步, finds it all again. */
 export interface HomeDraft {
   text: string;
   choice: MaterialChoice | null;
@@ -149,7 +149,7 @@ export interface HomeDraft {
   mode?: ReadingMode;
   /** 「Manna 幫我設計」's 題數 as typed ("": Manna decides). */
   count?: string;
-  /** 「Manna 幫我設計」: 學生什麼時候做？ was answered on the card page. */
+  /** 「Manna 幫我設計」: 學生什麼時候做？ was answered in the chat window. */
   modeDone?: boolean;
   /** 「我想逐步設計」: the article is put in later (之後再放). */
   later?: boolean;
@@ -206,7 +206,7 @@ export const rememberOrigin = (sessionId: number, draft: HomeDraft) => writeJson
 export const loadOrigin = (sessionId: number): HomeDraft | null => asDraft(readJson(ORIGIN_PREFIX + sessionId, "session"));
 
 /**
- * The card page (/start/:tool) as far as a conversation still tells it, for 回上一步 when the page's
+ * The home page's chat window as far as a conversation still tells it, for 回上一步 when the page's
  * own draft is gone (another browser, cleared storage): the first request, the material (its
  * long-material notice already answered), and — from the first turn's kind — 學生什麼時候做, so
  * nothing is asked again.

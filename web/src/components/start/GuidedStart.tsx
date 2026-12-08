@@ -461,7 +461,7 @@ export function GuidedStart({
       setEditing("article");
       return;
     }
-    // A tool: the card page has no objective fields, so Manna drafts them first (SIOP G2).
+    // A tool: the chat window has no objective fields, so Manna drafts them first (SIOP G2).
     const none = await flow.askDrafts({
       kind: kind as ObjectiveDraftKind,
       ...material,

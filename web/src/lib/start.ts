@@ -15,7 +15,7 @@ export const isHomeTool = (value: string | null | undefined): value is HomeTool 
   (HOME_TOOLS as readonly string[]).includes(value ?? "");
 
 /**
- * The card page a kept draft belongs to: its tile when it is a home tile, 照我的範本設計 when it
+ * The tool a kept draft belongs to: its tile when it is a home tile, 照我的範本設計 when it
  * holds a sample, else Manna 幫我設計.
  */
 export function startToolOf(draft: HomeDraft | null): HomeTool {

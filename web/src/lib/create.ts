@@ -1,4 +1,4 @@
-// 建立 (the generator, /create/:tool) and the card page (/start/:tool): the tools, their words, which
+// 建立 (the generator, /create/:tool) and the home page's chat window: the tools, their words, which
 // settings each one takes, and the typed-keyword shortcut. Fixed labels are the contract's
 // (docs: bloom-contract, "Shell and home" and Addendum 1; mimic-contract, "Frontend"), word for word,
 // except the home tiles' three titles (HOME_NAME), which the PI renamed in 2026-11 (docs/DESIGN.md).
@@ -174,9 +174,9 @@ export const KEEP_AS_TEXT = "不用，當成課文";
 /** On 完整學習單, beside the 版型 select. */
 export const MIMIC_LINK = "或上傳你的學習單範本";
 
-/** The card page with 照我的學習單做: its two attach slots. */
+/** The chat window with 照我的學習單做: its two attach slots. */
 export const ATTACH_LESSON_TEXT = "附上課文";
-/** The notice on the card page: the material becomes the sample of 照我的範本設計 (/start/mimic). */
+/** The notice in the chat window: the material becomes the sample of 照我的範本設計. */
 export const TAKE_AS_SAMPLE = "把它當範本";
 
 /** Where 照這份的樣式做 goes: the mimic page with this material as the sample. */
