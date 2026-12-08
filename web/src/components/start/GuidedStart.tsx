@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { Link, useLocation, useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { api, errorMessage } from "../../api/client";
 import type { ObjectiveDraftKind, Unit } from "../../api/types";
-import type { CreateCarry } from "../../pages/CreatePage";
 import { ErrorText } from "../common";
 import { StepwiseForm } from "../home/StepwiseDialog";
-import { UnitPick, pickedUnit } from "../home/UnitPick";
+import { UNIT_PICK_HINT, byActivity, pickedUnit } from "../home/UnitPick";
+import { useActiveClasses } from "../prep/ContextChips";
+import { BLOOM_PRESETS, countsFor, countsLine, nonZeroCounts } from "../bloom/presets";
 import { ARTICLE_WAYS, AttachDialog, PrivacyReminder, choiceTitle, type AttachWay } from "../material/AttachDialog";
 import { materialFields, type MaterialChoice } from "../material/MaterialChooser";
 import { MaterialFixButtons, MaterialTextDialog, ParagraphPickerDialog } from "../material/LongMaterial";
@@ -19,8 +20,8 @@ import {
   type Sample,
   type SampleWay,
 } from "../template/SampleChooser";
+import type { FixedPresetId } from "../../lib/bloom";
 import {
-  COUNT_HINT,
   COUNT_MAX,
   COUNT_MIN,
   COUNT_RANGE_ERROR,
@@ -34,6 +35,8 @@ import {
   TAKE_AS_SAMPLE,
   TOOL_CHIP,
   asCreateRequest,
+  defaultCount,
+  formatChoices,
   kindOf,
   toolOfMode,
   type HomeTool,
@@ -66,10 +69,19 @@ import {
   ARTICLE_Q_WORKSHEET,
   COMPOSER_HINT,
   COMPOSER_KEPT_HINT,
+  AUTO,
+  BLOOM_AUTO_HINT,
+  CLASS_HINT,
+  CLASS_NONE,
+  CLASS_NONE_HINT,
   CONFIRM_NOTE,
   CONFIRM_Q,
-  COUNT_LABEL,
-  COUNT_PLACEHOLDER,
+  COUNT_AUTO_HINT,
+  COUNT_CHOICES,
+  COUNT_OWN,
+  COUNT_OWN_LABEL,
+  FORMATS_AUTO_HINT,
+  FORMATS_DONE,
   HINT_ARTICLE_LIBRARY,
   HINT_ARTICLE_PASTE,
   HINT_ARTICLE_UPLOAD,
@@ -86,7 +98,6 @@ import {
   LESSON_Q,
   MODE_Q,
   MIMIC_PLACEHOLDER,
-  MORE_SETTINGS,
   NO_EDIT,
   QUICK_PLACEHOLDER,
   REQUEST_LABEL,
@@ -98,19 +109,26 @@ import {
   ROW_SHEET,
   ROW_TOOL,
   SAMPLE_Q,
+  SETTINGS_LABEL,
+  SETTING_LABEL,
+  SETTING_Q,
   SHEET_KEPT,
   START_GO,
   START_OVER,
   STEP_CONFIRM,
   STEP_DISCOVERY,
   TRY_EXEMPLAR,
+  UNIT_NONE,
   USE_ALL,
+  bloomTotalLine,
+  countValue as countValueLine,
   currentChoiceLine,
   lastMode,
   longQuestion,
   rememberMode,
   startToolOf,
   stepLine,
+  type SettingKey,
   type StepKey,
 } from "../../lib/start";
 import { StartAnswers, StartCard, StartOption, StartOptions } from "./StartCard";
@@ -121,6 +139,9 @@ type StartDialog =
   | { slot: "sample"; way: SampleWay }
   | { slot: "edit-text"; id: number }
   | { slot: "pick-paragraphs"; id: number };
+
+/** A Bloom preset's name on its card: here 「自動」 is the default, so 均衡 is not called 預設. */
+const presetTitle = (label: string): string => label.replace(/（預設）$/, "");
 
 /** The id the long-material step is remembered under for pasted text (it has no id yet). */
 const PASTED_KEY = -1;
@@ -184,8 +205,19 @@ export function GuidedStart({
   /** 學生什麼時候做？ and 題數 as typed ("": Manna decides). */
   const [mode, setMode] = useState<ReadingMode>(initial?.mode ?? lastMode() ?? "during");
   const [count, setCount] = useState(initial?.count ?? "");
-  /** 開始產生 was refused because 題數 is out of range. */
+  /** 自己填 on the 題數 card: what is typed there, kept apart until 好了. */
+  const [ownCount, setOwnCount] = useState<string | null>(null);
+  /** 好了 was refused because the typed 題數 is out of range. */
   const [countError, setCountError] = useState(false);
+  /** 這次的設定 (#328): 班級 (null: 不指定), a Bloom preset (null: 自動) and 題型 (empty: 自動). */
+  const [classPick, setClassPick] = useState<number | null>(initial?.classId ?? null);
+  const [bloom, setBloom] = useState<FixedPresetId | null>(initial?.bloom ?? null);
+  const [formats, setFormats] = useState<string[]>(initial?.formats ?? []);
+  /** The setting whose card is open (改 on 這次的設定); null: the last card itself. */
+  const [setting, setSetting] = useState<SettingKey | null>(null);
+  /** The 題型 card's ticks, kept apart until 好了 (不改了 leaves 題型 as it was). */
+  const [formatsDraft, setFormatsDraft] = useState<string[]>([]);
+  const classes = useActiveClasses();
   /** How many paragraphs pasted text would become (asked of the server, which owns the rule). */
   const [counted, setCounted] = useState<{ text: string; count: number } | null>(null);
   const [dialog, setDialog] = useState<StartDialog | null>(null);
@@ -199,6 +231,7 @@ export function GuidedStart({
   const [previousMode] = useState<ReadingMode | null>(() => lastMode());
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const ownCountRef = useRef<HTMLInputElement>(null);
   /** What had the focus when a dialog opened: it gets it back when the dialog closes without a choice. */
   const openerRef = useRef<HTMLElement | null>(null);
   useAutoGrow(boxRef, text);
@@ -217,8 +250,11 @@ export function GuidedStart({
       count,
       modeDone,
       later,
+      classId: classPick,
+      bloom,
+      formats,
     }),
-    [text, choice, sample, tool, keptAsText, selection, longOk, unitPick, mode, count, modeDone, later],
+    [text, choice, sample, tool, keptAsText, selection, longOk, unitPick, mode, count, modeDone, later, classPick, bloom, formats],
   );
   // Kept per history entry: Back finds the page as it was, even after it was left for a session.
   useEffect(() => {
@@ -253,8 +289,12 @@ export function GuidedStart({
   const { busy, setBusy, error, setError, ocrBusy, drafts } = flow;
   const typed = text.trim();
   const countValue = count.trim() === "" ? null : Number(count);
-  const countOk =
-    countValue === null || (Number.isInteger(countValue) && countValue >= COUNT_MIN && countValue <= COUNT_MAX);
+  /** A class kept from before that is gone (archived, deleted) is not sent, as the row then says. */
+  const classId = classPick !== null && (classes === null || classes.some((c) => c.id === classPick)) ? classPick : null;
+  /** The total a Bloom preset is worked out from: the 題數 chosen, else the tool's default. */
+  const bloomTotal = countValue ?? (genTool ? defaultCount(genTool) : 8);
+  /** Only the 題型 this tool offers. */
+  const pickedFormats = genTool ? formatChoices(genTool).filter((f) => formats.includes(f)) : [];
   const picked = choice?.picked ?? null;
   const paragraphCount = choice?.way === "paste" ? pasteCount : (picked?.paragraph_count ?? null);
   const longId = choice?.way === "paste" ? PASTED_KEY : (picked?.id ?? null);
@@ -448,16 +488,12 @@ export function GuidedStart({
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
     // Enter only sends on the last step; anywhere else it does nothing, not even a new line.
     event.preventDefault();
-    if (current !== "confirm") return;
+    if (current !== "confirm" || setting !== null) return;
     void send();
   }
 
   async function send() {
     if (busy || kind === null || draftsOpen) return;
-    if (designing && !countOk) {
-      setCountError(true);
-      return;
-    }
     // Nothing to send with: the card that asks for it comes back instead of a message.
     if (mimic && sample === null) {
       setEditing("sample");
@@ -472,6 +508,7 @@ export function GuidedStart({
       kind: kind as ObjectiveDraftKind,
       ...material,
       ...(selection && "material_id" in material ? { paragraph_ids: selection } : {}),
+      ...(classId !== null ? { class_id: classId } : {}),
       ...(typed ? { request: typed } : {}),
     });
     if (none) await create("", "");
@@ -490,6 +527,11 @@ export function GuidedStart({
         ...objectiveOptions(content, language),
         ...(selection && material && "material_id" in material ? { paragraph_ids: selection } : {}),
         ...(designing && countValue !== null ? { question_count: countValue } : {}),
+        // A Bloom preset needs a total: the 題數 chosen, else the tool's default (said on its card).
+        ...(designing && bloom !== null
+          ? { bloom_counts: nonZeroCounts(countsFor(bloom, bloomTotal, null)), question_count: bloomTotal }
+          : {}),
+        ...(designing && pickedFormats.length > 0 ? { answer_formats: pickedFormats } : {}),
       };
       const session = await api.createPrepSession(
         asCreateRequest({
@@ -498,6 +540,7 @@ export function GuidedStart({
           ...(material ?? {}),
           ...(mimic && sample ? sampleFields(sample) : {}),
           ...(Object.keys(options).length > 0 ? { options } : {}),
+          ...(classId !== null ? { class_id: classId } : {}),
           ...(unitId !== null ? { unit_id: unitId } : {}),
           entry: "home",
         }),
@@ -510,8 +553,11 @@ export function GuidedStart({
 
   // Focus follows what is on screen: the new question is read out and brought into view (never on the
   // first one). The drafts panel focuses its own heading, so it is left alone.
-  const shown: StepKey | "drafts" | null = draftsOpen ? "drafts" : current;
-  const seen = useRef<StepKey | "drafts" | null>(null);
+  /** A setting's card stands in for the last card while it is open. */
+  const settingOpen = current === "confirm" && setting !== null ? setting : null;
+  const atConfirm = current === "confirm" && settingOpen === null;
+  const shown: StepKey | SettingKey | "drafts" | null = draftsOpen ? "drafts" : (settingOpen ?? current);
+  const seen = useRef<StepKey | SettingKey | "drafts" | null>(null);
   useEffect(() => {
     const previous = seen.current;
     seen.current = shown;
@@ -522,13 +568,17 @@ export function GuidedStart({
     scrollToEl(el, "center");
   }, [shown]);
 
+  // 自己填 opens the box she asked for: the focus goes into it.
+  const ownCountOpen = ownCount !== null;
+  useEffect(() => {
+    if (ownCountOpen) ownCountRef.current?.focus();
+  }, [ownCountOpen]);
+
   const returnFocus = useCallback(() => {
     const opener = openerRef.current;
     if (opener?.isConnected) return opener;
     return headingRef.current;
   }, []);
-  /** 更多設定: what is already chosen here goes along, so the form opens filled in. */
-  const carry: CreateCarry = { carry: { choice, sample: mimic ? sample : null, unitId: unitPick } };
   const quietRow =
     editingStep !== null && current === editingStep ? (
       <div className="start-quiet">
@@ -557,13 +607,13 @@ export function GuidedStart({
             value={text}
             placeholder={mimic ? MIMIC_PLACEHOLDER : QUICK_PLACEHOLDER}
             disabled={busy || draftsOpen}
-            aria-describedby={current !== "confirm" && !draftsOpen ? `${ids}-kept` : undefined}
+            aria-describedby={!atConfirm && !draftsOpen ? `${ids}-kept` : undefined}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKeyDown}
           />
           <div className="prep-composer-tools">
             {/* While the drafts are open the row holds nothing; it stays for the height. */}
-            {draftsOpen ? null : current === "confirm" ? (
+            {draftsOpen ? null : atConfirm ? (
               <>
                 <span className="prep-composer-hint" aria-hidden="true">
                   {COMPOSER_HINT}
@@ -719,49 +769,285 @@ export function GuidedStart({
     );
   }
 
+  /** The settings this tool takes: 照我的範本設計's 題數, Bloom and 題型 come from its sample. */
+  function settingRows(): Array<{ key: SettingKey; label: string; value: string }> {
+    const rows: Array<{ key: SettingKey; label: string; value: string }> = [];
+    // A teacher without classes or units is not asked about them.
+    if (classes && classes.length > 0) {
+      const named = classes.find((c) => c.id === classId);
+      rows.push({ key: "class", label: SETTING_LABEL.class, value: named ? named.name : CLASS_NONE });
+    }
+    if (designing) {
+      rows.push({
+        key: "count",
+        label: SETTING_LABEL.count,
+        value: countValue !== null ? countValueLine(countValue) : `${AUTO}（${COUNT_AUTO_HINT[mode]}）`,
+      });
+      const preset = BLOOM_PRESETS.find((p) => p.id === bloom);
+      rows.push({ key: "bloom", label: SETTING_LABEL.bloom, value: preset ? presetTitle(preset.label) : AUTO });
+      rows.push({ key: "formats", label: SETTING_LABEL.formats, value: pickedFormats.length > 0 ? pickedFormats.join("、") : AUTO });
+    }
+    if (units && units.length > 0) {
+      const named = units.find((u) => u.id === unitId);
+      rows.push({ key: "unit", label: SETTING_LABEL.unit, value: named ? named.title : UNIT_NONE });
+    }
+    return rows;
+  }
+
+  /** An answer on a setting's card: back to the last card, whose heading takes the focus. */
+  function settled() {
+    setSetting(null);
+    setOwnCount(null);
+    setCountError(false);
+  }
+
   function confirmCard() {
     return (
       <StartCard step={STEP_CONFIRM} title={CONFIRM_Q} headingRef={headingRef}>
         <p className="quiet-note">{CONFIRM_NOTE}</p>
         <div className="start-confirm">
-          {designing && (
-            <div className="start-count">
-              <label htmlFor={`${ids}-count`}>{COUNT_LABEL}</label>
-              <input
-                id={`${ids}-count`}
-                type="text"
-                inputMode="numeric"
-                value={count}
-                placeholder={COUNT_PLACEHOLDER}
-                disabled={busy}
-                aria-describedby={`${ids}-count-hint`}
-                aria-invalid={countError && !countOk ? true : undefined}
-                onChange={(e) => {
-                  setCount(e.target.value.replace(/\D/g, "").slice(0, 2));
-                  setCountError(false);
-                }}
-              />
-              <span className="quiet-note" id={`${ids}-count-hint`}>
-                {COUNT_HINT[mode]}
-              </span>
-              <ErrorText message={countError && !countOk ? COUNT_RANGE_ERROR : null} />
-            </div>
-          )}
-          <UnitPick units={units} value={unitId} disabled={busy} onChange={setUnitPick} />
-          <div className="start-go">
-            {ocrBusy && (
+          <StartAnswers<SettingKey>
+            rows={settingRows()}
+            label={SETTINGS_LABEL}
+            className="start-answers start-settings"
+            disabled={busy}
+            onEdit={(key) => {
+              setSetting(key);
+              setOwnCount(null);
+              setCountError(false);
+              setFormatsDraft(formats);
+            }}
+          />
+          {ocrBusy && (
+            <div className="start-go">
               <p role="alert" id={`${ids}-ocr`}>
                 {ocrBusy}
               </p>
-            )}
-          </div>
-          {genTool && (
-            <Link className="text-link is-plain" to={`/create/${genTool}`} state={carry}>
-              {MORE_SETTINGS}
-            </Link>
+            </div>
           )}
         </div>
         {quietRow}
+      </StartCard>
+    );
+  }
+
+  /** The quiet way out of a setting's card: nothing changes. */
+  const settingQuiet = (
+    <div className="start-quiet">
+      <button type="button" className="text-link is-plain" onClick={settled}>
+        {NO_EDIT}
+      </button>
+    </div>
+  );
+
+  function classCard() {
+    return (
+      <StartCard step={STEP_CONFIRM} title={SETTING_Q.class} headingRef={headingRef}>
+        <StartOptions label={SETTING_Q.class}>
+          <StartOption
+            title={CLASS_NONE}
+            hint={CLASS_NONE_HINT}
+            disabled={busy}
+            onClick={() => {
+              setClassPick(null);
+              settled();
+            }}
+          />
+          {(classes ?? []).map((c) => (
+            <StartOption
+              key={c.id}
+              title={c.name}
+              hint={[c.grade, c.course_label].filter(Boolean).join("・") || undefined}
+              disabled={busy}
+              onClick={() => {
+                setClassPick(c.id);
+                settled();
+              }}
+            />
+          ))}
+        </StartOptions>
+        <p className="quiet-note">{CLASS_HINT}</p>
+        {settingQuiet}
+      </StartCard>
+    );
+  }
+
+  function countCard() {
+    const own = ownCount ?? "";
+    const ownValue = own === "" ? null : Number(own);
+    const ownOk = ownValue !== null && Number.isInteger(ownValue) && ownValue >= COUNT_MIN && ownValue <= COUNT_MAX;
+    return (
+      <StartCard step={STEP_CONFIRM} title={SETTING_Q.count} headingRef={headingRef}>
+        <StartOptions label={SETTING_Q.count}>
+          <StartOption
+            title={AUTO}
+            hint={COUNT_AUTO_HINT[mode]}
+            disabled={busy}
+            onClick={() => {
+              setCount("");
+              settled();
+            }}
+          />
+          {COUNT_CHOICES.map((n) => (
+            <StartOption
+              key={n}
+              title={countValueLine(n)}
+              disabled={busy}
+              onClick={() => {
+                setCount(String(n));
+                settled();
+              }}
+            />
+          ))}
+          {ownCount === null && (
+            <StartOption title={COUNT_OWN} disabled={busy} onClick={() => setOwnCount(count)} />
+          )}
+        </StartOptions>
+        {ownCount !== null && (
+          <form
+            className="start-count"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!ownOk) {
+                setCountError(true);
+                return;
+              }
+              setCount(String(ownValue));
+              settled();
+            }}
+          >
+            <label htmlFor={`${ids}-count`}>{COUNT_OWN_LABEL}</label>
+            <input
+              id={`${ids}-count`}
+              type="text"
+              inputMode="numeric"
+              value={own}
+              ref={ownCountRef}
+              disabled={busy}
+              aria-invalid={countError ? true : undefined}
+              onChange={(e) => {
+                setOwnCount(e.target.value.replace(/\D/g, "").slice(0, 2));
+                setCountError(false);
+              }}
+            />
+            <button type="submit" className="secondary-button" disabled={busy}>
+              {FORMATS_DONE}
+            </button>
+            <ErrorText message={countError ? COUNT_RANGE_ERROR : null} />
+          </form>
+        )}
+        {settingQuiet}
+      </StartCard>
+    );
+  }
+
+  function bloomCard() {
+    return (
+      <StartCard step={STEP_CONFIRM} title={SETTING_Q.bloom} headingRef={headingRef}>
+        <StartOptions label={SETTING_Q.bloom}>
+          <StartOption
+            title={AUTO}
+            hint={BLOOM_AUTO_HINT}
+            disabled={busy}
+            onClick={() => {
+              setBloom(null);
+              settled();
+            }}
+          />
+          {BLOOM_PRESETS.map((p) => (
+            <StartOption
+              key={p.id}
+              title={presetTitle(p.label)}
+              hint={countsLine(countsFor(p.id, bloomTotal, null))}
+              disabled={busy}
+              onClick={() => {
+                setBloom(p.id);
+                settled();
+              }}
+            />
+          ))}
+        </StartOptions>
+        <p className="quiet-note">{bloomTotalLine(bloomTotal, countValue === null)}</p>
+        {settingQuiet}
+      </StartCard>
+    );
+  }
+
+  function formatsCard() {
+    const choices = genTool ? formatChoices(genTool) : [];
+    return (
+      <StartCard step={STEP_CONFIRM} title={SETTING_Q.formats} headingRef={headingRef}>
+        <StartOptions label={SETTING_Q.formats}>
+          <StartOption
+            title={AUTO}
+            hint={FORMATS_AUTO_HINT}
+            disabled={busy}
+            onClick={() => {
+              setFormats([]);
+              settled();
+            }}
+          />
+        </StartOptions>
+        <div className="format-chips" role="group" aria-label={SETTING_LABEL.formats}>
+          {choices.map((f) => (
+            <button
+              key={f}
+              type="button"
+              className="chip output-chip is-small"
+              aria-pressed={formatsDraft.includes(f)}
+              disabled={busy}
+              onClick={() =>
+                setFormatsDraft((list) => (list.includes(f) ? list.filter((x) => x !== f) : [...list, f]))
+              }
+            >
+              {f}
+            </button>
+          ))}
+        </div>
+        <div className="start-go">
+          <button
+            type="button"
+            className="primary-button"
+            disabled={busy}
+            onClick={() => {
+              setFormats(formatsDraft);
+              settled();
+            }}
+          >
+            {FORMATS_DONE}
+          </button>
+        </div>
+        {settingQuiet}
+      </StartCard>
+    );
+  }
+
+  function unitCard() {
+    return (
+      <StartCard step={STEP_CONFIRM} title={SETTING_Q.unit} headingRef={headingRef}>
+        <StartOptions label={SETTING_Q.unit}>
+          <StartOption
+            title={UNIT_NONE}
+            disabled={busy}
+            onClick={() => {
+              setUnitPick(null);
+              settled();
+            }}
+          />
+          {byActivity(units ?? []).map((u) => (
+            <StartOption
+              key={u.id}
+              title={u.title}
+              disabled={busy}
+              onClick={() => {
+                setUnitPick(u.id);
+                settled();
+              }}
+            />
+          ))}
+        </StartOptions>
+        <p className="quiet-note">{UNIT_PICK_HINT}</p>
+        {settingQuiet}
       </StartCard>
     );
   }
@@ -792,6 +1078,16 @@ export function GuidedStart({
       longCard()
     ) : current === "mode" ? (
       modeCard()
+    ) : settingOpen === "class" ? (
+      classCard()
+    ) : settingOpen === "count" ? (
+      countCard()
+    ) : settingOpen === "bloom" ? (
+      bloomCard()
+    ) : settingOpen === "formats" ? (
+      formatsCard()
+    ) : settingOpen === "unit" ? (
+      unitCard()
     ) : current === "confirm" ? (
       confirmCard()
     ) : current === "lesson" ? (

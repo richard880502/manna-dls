@@ -459,6 +459,17 @@ describe("首頁的聊天視窗 (一次一個問題)", () => {
   });
 
 
+  /** 「這次的設定」 on the last card: one row per setting, each with 改. */
+  const settings = () => within(screen.getByRole("list", { name: "這次的設定" }));
+
+  /** 改 a setting: its card asks in the chat; the answer goes back to the last card. */
+  async function changeSetting(user: ReturnType<typeof userEvent.setup>, label: string, question: string, answer: string) {
+    await user.click(settings().getByRole("button", { name: `改${label}` }));
+    expect(await screen.findByRole("heading", { name: question, level: 2 })).toHaveFocus();
+    await user.click(options(question).getByRole("button", { name: answer }));
+    expect(await screen.findByRole("heading", { name: LAST, level: 2 })).toHaveFocus();
+  }
+
   it("Manna 幫我設計 asks when students do it: 邊讀邊做 is a 完整學習單 with exactly the 題數 given", async () => {
     signIn();
     const api = mockApi({
@@ -476,14 +487,14 @@ describe("首頁的聊天視窗 (一次一個問題)", () => {
     // 學生什麼時候做？ is a card of its own, and one of its two answers must be chosen.
     expect(screen.getByRole("button", { name: "邊讀邊做" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "讀完再做" })).toBeInTheDocument();
-    expect(screen.queryByRole("textbox", { name: "題數" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "這次的設定" })).not.toBeInTheDocument();
     await answerWhen(user);
     expect(screen.getByRole("button", { name: "改學生什麼時候做" })).toBeInTheDocument();
-    const count = screen.getByRole("textbox", { name: "題數" });
-    expect(count).toHaveValue("");
-    expect(count).toHaveAttribute("placeholder", "自動");
-    expect(screen.getByText("不含暖身和 Exit ticket；不填由 Manna 依段落決定")).toBeInTheDocument();
-    await user.type(count, "8");
+    // The last card says what each setting is now; there is no field to fill in on it (#328).
+    expect(settings().getByText("自動（依段落決定，不含暖身和 Exit ticket）")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: /題數/ })).not.toBeInTheDocument();
+    await changeSetting(user, "題數", "要幾題？", "8 題");
+    expect(settings().getByText("8 題")).toBeInTheDocument();
     await user.type(box(), "B1 程度{Enter}");
     await waitFor(() => expect(router.state.location.pathname).toBe("/prep/7"));
     expect(api.lastBody("POST", SESSIONS)).toEqual({
@@ -495,7 +506,7 @@ describe("首頁的聊天視窗 (一次一個問題)", () => {
     });
   });
 
-  it("讀完再做 makes 閱讀理解題 and 更多設定 follows it", async () => {
+  it("讀完再做 makes 閱讀理解題, with a 題數 of her own", async () => {
     signIn();
     const api = mockApi({
       ...baseRoutes(),
@@ -509,16 +520,20 @@ describe("首頁的聊天視窗 (一次一個問題)", () => {
     expect(await screen.findByRole("region", { name: ARTICLE })).toBeInTheDocument();
     await attachFromLibrary(user);
     await user.click(options(WHEN).getByRole("button", { name: "讀完再做" }));
-    expect(screen.getByRole("button", { name: "改學生什麼時候做" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /更多設定/ })).toHaveAttribute("href", "/create/comprehension");
-    // 改 reopens the card, and the other answer changes where 更多設定 goes.
+    expect(settings().getByText("自動（8 題）")).toBeInTheDocument();
+    // 改 reopens the card, and the other answer changes what 自動 means.
     await user.click(screen.getByRole("button", { name: "改學生什麼時候做" }));
     await user.click(options(WHEN).getByRole("button", { name: "邊讀邊做" }));
-    expect(screen.getByRole("link", { name: /更多設定/ })).toHaveAttribute("href", "/create/worksheet");
+    expect(settings().getByText("自動（依段落決定，不含暖身和 Exit ticket）")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "改學生什麼時候做" }));
     await user.click(options(WHEN).getByRole("button", { name: "讀完再做" }));
-    const count = screen.getByRole("textbox", { name: "題數" });
-    await user.type(count, "5");
+    await user.click(settings().getByRole("button", { name: "改題數" }));
+    await user.click(options("要幾題？").getByRole("button", { name: "自己填" }));
+    const own = screen.getByRole("textbox", { name: "題數（3–30）" });
+    expect(own).toHaveFocus();
+    await user.type(own, "7");
+    await user.click(screen.getByRole("button", { name: "好了" }));
+    expect(await screen.findByRole("heading", { name: LAST, level: 2 })).toHaveFocus();
     await user.type(box(), "高一{Enter}");
     await waitFor(() => expect(router.state.location.pathname).toBe("/prep/7"));
     expect(api.lastBody("POST", SESSIONS)).toEqual({
@@ -526,11 +541,11 @@ describe("首頁的聊天視窗 (一次一個問題)", () => {
       kind: "comprehension",
       request: "高一",
       material_id: 5,
-      options: { question_count: 5 },
+      options: { question_count: 7 },
     });
   });
 
-  it("題數 outside 3–30 is refused before sending; empty leaves it to Manna", async () => {
+  it("a 題數 of her own outside 3–30 is refused on its card; 自動 leaves it to Manna", async () => {
     signIn();
     const api = mockApi({
       ...baseRoutes(),
@@ -544,18 +559,24 @@ describe("首頁的聊天視窗 (一次一個問題)", () => {
     expect(await screen.findByRole("region", { name: ARTICLE })).toBeInTheDocument();
     await attachFromLibrary(user);
     await answerWhen(user);
-    const count = screen.getByRole("textbox", { name: "題數" });
-    await user.type(count, "2");
-    await user.type(box(), "B1");
-    await user.click(screen.getByRole("button", { name: "開始產生" }));
+    await user.click(settings().getByRole("button", { name: "改題數" }));
+    await user.click(options("要幾題？").getByRole("button", { name: "自己填" }));
+    const own = screen.getByRole("textbox", { name: "題數（3–30）" });
+    await user.type(own, "2");
+    await user.click(screen.getByRole("button", { name: "好了" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("題數要在 3 到 30 題之間，或不填由 Manna 決定");
-    expect(count).toHaveAttribute("aria-invalid", "true");
-    expect(api.callsTo("POST", SESSIONS)).toHaveLength(0);
-    await user.clear(count);
-    await user.type(count, "x1y2");
-    expect(count).toHaveValue("12");
+    expect(own).toHaveAttribute("aria-invalid", "true");
+    // Still on the 題數 card: nothing was taken.
+    expect(screen.getByRole("heading", { name: "要幾題？", level: 2 })).toBeInTheDocument();
+    await user.clear(own);
+    await user.type(own, "x1y2");
+    expect(own).toHaveValue("12");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    await user.clear(count);
+    // 不改了 leaves 題數 as it was.
+    await user.click(screen.getByRole("button", { name: "不改了" }));
+    expect(await screen.findByRole("heading", { name: LAST, level: 2 })).toHaveFocus();
+    expect(settings().getByText("自動（依段落決定，不含暖身和 Exit ticket）")).toBeInTheDocument();
+    await user.type(box(), "B1");
     await user.click(screen.getByRole("button", { name: "開始產生" }));
     await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));
     expect(api.lastBody("POST", SESSIONS)).not.toHaveProperty("options");
@@ -578,7 +599,7 @@ describe("首頁的聊天視窗 (一次一個問題)", () => {
     toolRow("Manna 幫我設計");
     await attachFromLibrary(user);
     await answerWhen(user);
-    expect(screen.getByRole("textbox", { name: "題數" })).toBeInTheDocument();
+    expect(settings().getByRole("button", { name: "改題數" })).toBeInTheDocument();
 
     // 改要做什麼 goes back to the first question; 照我的範本設計 starts by asking for the 範本.
     await user.click(screen.getByRole("button", { name: "改要做什麼" }));
@@ -586,27 +607,73 @@ describe("首頁的聊天視窗 (一次一個問題)", () => {
     await user.click(options(HOME).getByRole("button", { name: /^照我的範本設計/ }));
     expect(await screen.findByRole("region", { name: SAMPLE_Q })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: WHEN })).not.toBeInTheDocument();
-    expect(screen.queryByRole("textbox", { name: "題數" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "改題數" })).not.toBeInTheDocument();
   });
 
-  it("更多設定 goes to the full form for the tool the window is open on, with the attached material", async () => {
+  it("the last card leaves nothing behind a link: 班級, Bloom and 題型 are asked on cards and sent", async () => {
     signIn();
-    mockApi({ ...baseRoutes(), "GET /api/materials": library(), "GET /api/browse/materials": browse() });
+    const api = mockApi({
+      ...baseRoutes(),
+      "GET /api/classes": [schoolClass({ id: 3, name: "高一 3 班" })],
+      "GET /api/materials": library(),
+      "GET /api/browse/materials": browse(),
+      [`POST ${SESSIONS}`]: session([turn("ask", { status: "running" })]),
+      [`GET ${S7}`]: session([turn("ask", { status: "running" })]),
+    });
     const user = userEvent.setup();
-    const { unmount } = renderApp("/start/worksheet");
-    // Nothing is answered yet: the window has no 更多設定 to go to before the last card.
-    expect(screen.queryByRole("link", { name: /更多設定/ })).not.toBeInTheDocument();
+    const { router } = renderApp("/start/worksheet");
     expect(await screen.findByRole("region", { name: ARTICLE })).toBeInTheDocument();
     await attachFromLibrary(user);
     await answerWhen(user);
-    expect(screen.getByRole("link", { name: "更多設定（班級、題數、Bloom、題型）" })).toHaveAttribute("href", "/create/worksheet");
-    // What is attached here goes along: the form opens with the lesson text already in place.
-    await user.click(screen.getByRole("link", { name: /更多設定/ }));
-    expect(await screen.findByRole("button", { name: "移除「The Umbrella Stand」" })).toBeInTheDocument();
-    expect(screen.queryByText("先放這節課的課文")).not.toBeInTheDocument();
-    unmount();
+    expect(screen.queryByRole("link", { name: /更多設定/ })).not.toBeInTheDocument();
+    // What is used when nothing is changed is said on each row.
+    expect(await settings().findByText("不指定")).toBeInTheDocument();
+    expect(settings().getAllByText("自動")).toHaveLength(2);
 
-    // The tool is the page's own: 照我的範本設計 goes to the mimic form.
+    await changeSetting(user, "班級／程度", "這份學習單給哪個班級用？", "高一 3 班");
+    expect(settings().getByText("高一 3 班")).toBeInTheDocument();
+    // A preset needs a total: with 題數 自動 it is worked out from 8, as its card says.
+    await user.click(settings().getByRole("button", { name: "改思考層次（Bloom）" }));
+    expect(screen.getByText("依 8 題分配（題數是「自動」時用 8 題）。")).toBeInTheDocument();
+    await user.click(options("題目的思考層次要怎麼分配？").getByRole("button", { name: "基礎鞏固" }));
+    expect(await screen.findByRole("heading", { name: LAST, level: 2 })).toHaveFocus();
+    expect(settings().getByText("基礎鞏固")).toBeInTheDocument();
+    // 題型 is a multiple choice: the ticks count only after 好了.
+    await user.click(settings().getByRole("button", { name: "改題型" }));
+    const formats = within(screen.getByRole("group", { name: "題型" }));
+    await user.click(formats.getByRole("button", { name: "選擇題" }));
+    await user.click(formats.getByRole("button", { name: "簡答題" }));
+    expect(formats.getByRole("button", { name: "選擇題" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "好了" }));
+    expect(await screen.findByRole("heading", { name: LAST, level: 2 })).toHaveFocus();
+    expect(settings().getByText("選擇題、簡答題")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "開始產生" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/prep/7"));
+    expect(api.lastBody("POST", SESSIONS)).toEqual({
+      entry: "home",
+      kind: "worksheet",
+      request: "學習單",
+      material_id: 5,
+      class_id: 3,
+      options: {
+        bloom_counts: { remember: 3, understand: 3, apply: 2 },
+        question_count: 8,
+        answer_formats: ["選擇題", "簡答題"],
+      },
+    });
+    // The class goes to Manna's drafts of the objectives too.
+    expect(api.lastBody("POST", "/api/objective-drafts")).toMatchObject({ class_id: 3 });
+  });
+
+  it("照我的範本設計's last card asks only for 班級 and 單元: its sample decides the rest", async () => {
+    signIn();
+    mockApi({
+      ...baseRoutes(),
+      "GET /api/classes": [schoolClass({ id: 3, name: "高一 3 班" })],
+      "GET /api/materials": library(),
+      "GET /api/browse/materials": browse(),
+    });
     saveHomeDraft("default", {
       ...emptyHomeDraft(),
       clicked: { tool: "mimic" },
@@ -616,24 +683,14 @@ describe("首頁的聊天視窗 (一次一個問題)", () => {
     // The redirect makes a new history entry, so the draft is seeded for `/` itself.
     renderApp("/");
     expect(await screen.findByRole("region", { name: LAST })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /更多設定/ })).toHaveAttribute("href", "/create/mimic");
-  });
-
-  it("更多設定 carries pasted text too", async () => {
-    signIn();
-    mockApi({ ...baseRoutes(), "GET /api/materials": library(), "GET /api/browse/materials": browse() });
-    const user = userEvent.setup();
-    const { router } = renderApp("/start/worksheet");
-    expect(await screen.findByRole("region", { name: ARTICLE })).toBeInTheDocument();
-    await user.click(options(ARTICLE).getByRole("button", { name: "貼上文字" }));
-    const dialog = within(await screen.findByRole("dialog"));
-    await user.type(dialog.getByRole("textbox", { name: /內容|文字|課文/ }), "Bees help plants grow.");
-    await user.click(dialog.getByRole("button", { name: /^(加入|附上|用這段|確定)/ }));
-    // The pasted text is the article now, so the last card comes once 學生什麼時候做？ is answered.
-    await answerWhen(user);
-    await user.click(screen.getByRole("link", { name: /更多設定/ }));
-    expect(await screen.findByDisplayValue("Bees help plants grow.")).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe("/create/worksheet");
+    // The rows come with her classes and units; 照我的範本設計 has no other setting to show.
+    await screen.findByRole("list", { name: "這次的設定" });
+    expect(await settings().findByRole("button", { name: "改班級／程度" })).toBeInTheDocument();
+    expect(await settings().findByRole("button", { name: "改單元" })).toBeInTheDocument();
+    expect(settings().queryByRole("button", { name: "改題數" })).not.toBeInTheDocument();
+    expect(settings().queryByRole("button", { name: "改思考層次（Bloom）" })).not.toBeInTheDocument();
+    expect(settings().queryByRole("button", { name: "改題型" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /更多設定/ })).not.toBeInTheDocument();
   });
 
   it("the article card comes first: nothing to send before it is answered, and the request defaults to 學習單", async () => {

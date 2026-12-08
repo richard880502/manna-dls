@@ -91,8 +91,52 @@ export const START_OVER = "重新選";
 export const REQUEST_LABEL = "還有要交代 Manna 的嗎？（可以不寫）";
 /** What the sheet step answers with when the file stays the article. */
 export const SHEET_KEPT = "當成課文";
-export const MORE_SETTINGS = "更多設定（班級、題數、Bloom、題型）";
 export const ANSWERS_LABEL = "已經決定的";
+
+// ---------------------------------------------------------------- 這次的設定 (#328)
+
+/**
+ * The settings on 可以開始了, each a row with its value and 「改」, which asks for it in its own card
+ * (the full form `/create/:tool` is no longer linked from here). Not changing one sends what the
+ * home page always sent: nothing for it.
+ */
+export type SettingKey = "class" | "count" | "bloom" | "formats" | "unit";
+
+export const SETTINGS_LABEL = "這次的設定";
+export const SETTING_LABEL: Record<SettingKey, string> = {
+  class: "班級／程度",
+  count: "題數",
+  bloom: "思考層次（Bloom）",
+  formats: "題型",
+  unit: "單元",
+};
+export const SETTING_Q: Record<SettingKey, string> = {
+  class: "這份學習單給哪個班級用？",
+  count: "要幾題？",
+  bloom: "題目的思考層次要怎麼分配？",
+  formats: "要哪些題型？（可以複選）",
+  unit: "這是哪個單元的？",
+};
+export const CLASS_NONE = "不指定";
+export const CLASS_NONE_HINT = "Manna 依文章決定難度";
+export const CLASS_HINT = "Manna 會照這個班級的程度和你寫的班級描述設計";
+export const AUTO = "自動";
+export const COUNT_AUTO_HINT: Record<ReadingMode, string> = {
+  during: "依段落決定，不含暖身和 Exit ticket",
+  after: "8 題",
+};
+/** The usual 題數 offered as options; any other goes in 自己填. */
+export const COUNT_CHOICES = [5, 8, 10, 12, 15] as const;
+export const COUNT_OWN = "自己填";
+export const COUNT_OWN_LABEL = "題數（3–30）";
+export const countValue = (n: number): string => `${n} 題`;
+export const BLOOM_AUTO_HINT = "Manna 依文章和題數決定";
+/** Under the Bloom options: the total the shares are worked out from. */
+export const bloomTotalLine = (total: number, auto: boolean): string =>
+  auto ? `依 ${total} 題分配（題數是「自動」時用 ${total} 題）。` : `依 ${total} 題分配。`;
+export const FORMATS_AUTO_HINT = "Manna 依文章選合適的題型";
+export const FORMATS_DONE = "好了";
+export const UNIT_NONE = "不選";
 
 /** The chat window's first question, its composer and its send control. */
 export const HOME_Q = "今天想準備什麼？";
@@ -111,8 +155,6 @@ export const ROW_LONG = "段落";
 export const ROW_MODE = "學生什麼時候做";
 export const ROW_TOOL = "要做什麼";
 
-export const COUNT_LABEL = "題數";
-export const COUNT_PLACEHOLDER = "自動";
 /** Above the article options when the card was opened with 「改」 and a material is already there. */
 export const currentChoiceLine = (title: string): string => `現在用的是：${title}`;
 

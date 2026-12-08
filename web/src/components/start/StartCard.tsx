@@ -77,19 +77,26 @@ export function StartOption({
   );
 }
 
-/** What was answered so far, each with 改. */
-export function StartAnswers({
+/**
+ * What was answered so far, each with 改 (her answers above the card); with `label` and `className`,
+ * the same list of rows for 這次的設定 inside the last card.
+ */
+export function StartAnswers<K extends string = StepKey>({
   rows,
   disabled,
   onEdit,
+  label = ANSWERS_LABEL,
+  className = "start-answers",
 }: {
-  rows: Array<{ key: StepKey; label: string; value: string }>;
+  rows: Array<{ key: K; label: string; value: string }>;
   disabled: boolean;
-  onEdit: (key: StepKey) => void;
+  onEdit: (key: K) => void;
+  label?: string;
+  className?: string;
 }) {
   if (rows.length === 0) return null;
   return (
-    <ul className="start-answers" aria-label={ANSWERS_LABEL}>
+    <ul className={className} aria-label={label}>
       {rows.map((row) => (
         <li key={row.key}>
           <span className="start-answer-label">{row.label}</span>
