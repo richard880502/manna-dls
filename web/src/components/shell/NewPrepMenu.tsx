@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState, type CSSProperties } from "react";
 import { Link } from "react-router";
 import { PREP_ENTRIES } from "../../lib/create";
-import { startPath } from "../../lib/start";
+import { startLink } from "../../lib/start";
 import { Icon } from "../Icon";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { usePopover } from "../Popover";
@@ -11,9 +11,9 @@ const WIDE_QUERY = "(min-width: 56.25rem)";
 
 /**
  * 「＋新增備課」: opens a menu of the four ways into prepping (PREP_ENTRIES, the same four as the
- * home page's cards). A tool goes to its guided start page; 幫我檢核初稿 goes to the draft-review
- * page. The panel is fixed to the screen (the sidebar scrolls and would clip it), beside the button
- * when the sidebar is folded to icons.
+ * home page's cards). A tool starts the home page's chat window with that tool (#321); 幫我檢核初稿
+ * goes to the draft-review page. The panel is fixed to the screen (the sidebar scrolls and would
+ * clip it), beside the button when the sidebar is folded to icons.
  */
 export function NewPrepMenu({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
   const menu = usePopover();
@@ -56,11 +56,12 @@ export function NewPrepMenu({ collapsed, onNavigate }: { collapsed: boolean; onN
         <ul className="new-prep-panel" id="new-prep-menu" aria-label="新增備課" style={placeAt}>
           {PREP_ENTRIES.map((entry) => {
             const tool = entry.tool;
+            const link = tool === null ? { to: "/draft-reviews" } : startLink(tool);
             return (
             <li key={entry.id}>
               <Link
                 className={`new-prep-item is-${entry.tone}`}
-                to={tool === null ? "/draft-reviews" : startPath(tool)}
+                {...link}
                 onClick={done}
               >
                 <span className="new-prep-title">{entry.title}</span>

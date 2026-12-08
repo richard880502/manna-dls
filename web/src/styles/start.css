@@ -1,64 +1,7 @@
-/* The guided start page (/start/:tool): one question at a time on a card. Light-only. */
+/* The home page's chat window (issue #321): Manna asks one question at a time, the teacher answers
+ * by pressing an option, and her answer stays in the conversation. Light-only. */
 
-.start-page {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-  max-width: 38rem;
-  margin-inline: auto;
-}
-
-.start-head {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2xs);
-}
-
-.start-head h1 {
-  margin: 0;
-  font-size: var(--text-2xl);
-  line-height: var(--leading-tight);
-}
-
-/* What was answered so far: label, value, 改 pushed to the right. */
-.start-answers {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2xs);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.start-answers li {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-xs);
-  min-width: 0;
-}
-
-.start-answer-label {
-  flex: none;
-  color: var(--color-muted);
-  font-size: var(--text-sm);
-}
-
-.start-answer-value {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--color-ink);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-strong);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.start-answers .text-link {
-  flex: none;
-  margin-inline-start: auto;
-}
-
-.start-card {
+.home-chat {
   display: flex;
   flex-direction: column;
   gap: var(--space-md);
@@ -66,6 +9,61 @@
   border: var(--rule-hair) solid var(--color-rule);
   border-radius: var(--radius-card);
   background: var(--color-paper);
+}
+
+/* What was answered so far: the teacher's own bubbles, each with 改 beside it. */
+.start-answers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.start-answers li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2xs) var(--space-xs);
+  min-width: 0;
+}
+
+/* The label sits alone on its line, right-aligned, above the bubble. */
+.start-answer-label {
+  flex-basis: 100%;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  text-align: end;
+}
+
+/* The same bubble the conversation gives the teacher's words. */
+.start-answer-value {
+  max-width: min(36rem, 85%);
+  padding: var(--space-xs) var(--space-md);
+  border-radius: var(--radius-card);
+  background: var(--color-accent-wash);
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
+}
+
+.start-answers .text-link {
+  flex: none;
+}
+
+/* Manna's message inside the panel: no frame of its own, only the gold rule on the left that says
+ * who is speaking. */
+.start-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding-left: var(--space-md);
+  border-left: var(--rule-hair) solid var(--color-manna-rule);
+  border-radius: 0;
 }
 
 .start-step {
@@ -177,6 +175,51 @@
   font: inherit;
 }
 
+/* The composer at the bottom of the chat: the text and the send control, over a hairline rule. */
+.home-chat-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-sm);
+  padding-top: var(--space-md);
+  border-top: var(--rule-hair) solid var(--color-rule);
+}
+
+.home-chat-composer .start-request {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+}
+
+/* The round arrow of the first question's composer (「送出」). */
+.home-chat-send {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--hit);
+  height: var(--hit);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-family: var(--font-body);
+  font-size: var(--text-lg);
+  line-height: var(--leading-tight);
+  cursor: pointer;
+  transition: background-color var(--dur-micro) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .home-chat-send:hover {
+    background: var(--color-accent-hover);
+  }
+}
+
+.home-chat-send:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
 .start-count {
   display: flex;
   flex-wrap: wrap;
@@ -204,4 +247,19 @@
   margin-top: 0;
   padding-top: 0;
   border-top: 0;
+}
+
+/* Narrow: the bubbles may take the whole line and the composer stacks. */
+@media (max-width: 40rem) {
+  .home-chat {
+    padding: var(--space-md);
+  }
+
+  .start-answer-value {
+    max-width: 92%;
+  }
+
+  .home-chat-composer {
+    flex-wrap: wrap;
+  }
 }

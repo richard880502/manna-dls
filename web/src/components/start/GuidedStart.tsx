@@ -25,6 +25,7 @@ import {
   COUNT_MIN,
   COUNT_RANGE_ERROR,
   EXEMPLAR_TEXT,
+  HOME_NAME,
   KEEP_AS_TEXT,
   LOOKS_LIKE_WORKSHEET,
   READING_MODES,
@@ -63,6 +64,7 @@ import {
   ARTICLE_Q_MIMIC,
   ARTICLE_Q_STEPWISE,
   ARTICLE_Q_WORKSHEET,
+  CONFIRM_NOTE,
   CONFIRM_Q,
   COUNT_LABEL,
   COUNT_PLACEHOLDER,
@@ -92,10 +94,11 @@ import {
   ROW_MODE,
   ROW_SAMPLE,
   ROW_SHEET,
+  ROW_TOOL,
   SAMPLE_Q,
   SHEET_KEPT,
-  START_BACK,
   START_GO,
+  START_OVER,
   STEP_CONFIRM,
   STEP_DISCOVERY,
   TRY_EXEMPLAR,
@@ -104,7 +107,7 @@ import {
   lastMode,
   longQuestion,
   rememberMode,
-  startPath,
+  startToolOf,
   stepLine,
   type StepKey,
 } from "../../lib/start";
@@ -127,20 +130,38 @@ const ARTICLE_HINT: Record<AttachWay, string> = {
 };
 
 /**
- * The guided start (/start/:tool): one question at a time on a card, in the order the tool needs
- * them. Everything the home composer held (the material, the sample, 只選要用的段落, 題數, the unit)
- * is kept here and sent exactly as it was sent from the home page; only the asking changed.
+ * The questions of one tool, asked inside the home page's chat window (issue #321): one question at a
+ * time, in the order the tool needs them. Everything the home composer held (the material, the
+ * sample, 只選要用的段落, 題數, the unit) is kept here and sent exactly as it was sent from the home
+ * page; only the asking changed.
  */
-export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | null }) {
+export function GuidedStart({
+  tool,
+  units,
+  restore,
+  onLeave,
+  onSwitch,
+}: {
+  tool: HomeTool;
+  units: Unit[] | null;
+  /** What the next tool starts from (改 on 要做什麼, or 把它當範本). */
+  restore?: HomeDraft | null;
+  /** 改 on 要做什麼: back to the chat's first question. */
+  onLeave: (draft: HomeDraft) => void;
+  /** 把它當範本: another tool in the same window, with this draft. */
+  onSwitch: (tool: HomeTool, draft: HomeDraft) => void;
+}) {
   const ids = useId();
   const navigate = useNavigate();
   const location = useLocation();
   // The entry's own saved draft first: it is newer than the state that opened the entry. Only a draft
-  // of this tool counts: two card pages opened by a hard load in one tab share the key `default`.
+  // of this tool counts: two windows opened by a hard load in one tab share the key `default`.
   const [initial] = useState<HomeDraft | null>(() => {
     const saved = loadHomeDraft(location.key);
     if (saved?.clicked?.tool === tool) return saved;
-    return (location.state as HomeRestore | null)?.restore ?? null;
+    if (restore) return restore;
+    const state = (location.state as HomeRestore | null)?.restore ?? null;
+    return state && startToolOf(state) === tool ? state : null;
   });
   const [text, setText] = useState(initial?.text ?? "");
   const [choice, setChoice] = useState<MaterialChoice | null>(initial?.choice ?? null);
@@ -302,13 +323,16 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
     }
   }
 
-  const rows =
-    current === null
+  // 「要做什麼」 is always the first row while a tool is chosen, also while a later row is edited.
+  const rows: Array<{ key: StepKey; label: string; value: string }> = [
+    { key: "tool", label: ROW_TOOL, value: HOME_NAME[tool] },
+    ...(current === null
       ? []
       : steps.slice(0, steps.indexOf(current)).flatMap((step) => {
           const row = answered(step) ? rowOf(step) : null;
           return row ? [row] : [];
-        });
+        })),
+  ];
 
   function stepLineOf(step: StepKey): string {
     if (step === "sheet" || step === "long") return STEP_DISCOVERY;
@@ -395,20 +419,16 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
     if (next.kind === "material") setChoice((c) => (c?.picked?.id === next.material.id ? null : c));
   }
 
-  /** 把它當範本: 照我的範本設計 with this material as the sample; the article goes in there next. */
+  /** 把它當範本: 照我的範本設計 with this material as the sample, in the same window. */
   function takeAsSample() {
     if (!picked) return;
-    navigate(startPath("mimic"), {
-      state: {
-        restore: {
-          ...draftNow(),
-          clicked: { tool: "mimic" },
-          sample: { kind: "material", material: { id: picked.id, title: picked.title } },
-          choice: null,
-          selection: null,
-          longOk: null,
-        },
-      } satisfies HomeRestore,
+    onSwitch("mimic", {
+      ...draftNow(),
+      clicked: { tool: "mimic" },
+      sample: { kind: "material", material: { id: picked.id, title: picked.title } },
+      choice: null,
+      selection: null,
+      longOk: null,
     });
   }
 
@@ -420,7 +440,9 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    // Enter only sends on the last step; anywhere else it does nothing, not even a new line.
     event.preventDefault();
+    if (current !== "confirm") return;
     void send();
   }
 
@@ -509,6 +531,43 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
         </button>
       </div>
     ) : null;
+
+  /**
+   * The composer at the bottom of the chat: what is typed early is kept and sent with 開始產生. The
+   * send control is there only on the last step, and 逐步設計 never sends a request.
+   */
+  const composer = stepwise
+    ? null
+    : (
+        <div className="home-chat-composer">
+          <label className="sr-only" htmlFor={`${ids}-box`}>
+            {REQUEST_LABEL}
+          </label>
+          <textarea
+            id={`${ids}-box`}
+            ref={boxRef}
+            className="start-request"
+            rows={2}
+            maxLength={REQUEST_MAX}
+            value={text}
+            placeholder={mimic ? MIMIC_PLACEHOLDER : QUICK_PLACEHOLDER}
+            disabled={busy}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={onKeyDown}
+          />
+          {current === "confirm" && !draftsOpen && (
+            <button
+              type="button"
+              className="primary-button"
+              disabled={busy}
+              aria-describedby={ocrBusy ? `${ids}-ocr` : undefined}
+              onClick={() => void send()}
+            >
+              {START_GO}
+            </button>
+          )}
+        </div>
+      );
 
   function articleCard() {
     const question = stepwise ? ARTICLE_Q_STEPWISE : mimic ? ARTICLE_Q_MIMIC : ARTICLE_Q_WORKSHEET;
@@ -645,24 +704,8 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
   function confirmCard() {
     return (
       <StartCard step={STEP_CONFIRM} title={CONFIRM_Q} headingRef={headingRef}>
+        <p className="quiet-note">{CONFIRM_NOTE}</p>
         <div className="start-confirm">
-          <div>
-            <label className="field-label" htmlFor={`${ids}-box`}>
-              {REQUEST_LABEL}
-            </label>
-            <textarea
-              id={`${ids}-box`}
-              ref={boxRef}
-              className="start-request"
-              rows={3}
-              maxLength={REQUEST_MAX}
-              value={text}
-              placeholder={mimic ? MIMIC_PLACEHOLDER : QUICK_PLACEHOLDER}
-              disabled={busy}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={onKeyDown}
-            />
-          </div>
           {designing && (
             <div className="start-count">
               <label htmlFor={`${ids}-count`}>{COUNT_LABEL}</label>
@@ -688,15 +731,6 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
           )}
           <UnitPick units={units} value={unitId} disabled={busy} onChange={setUnitPick} />
           <div className="start-go">
-            <button
-              type="button"
-              className="primary-button"
-              disabled={busy || draftsOpen}
-              aria-describedby={ocrBusy ? `${ids}-ocr` : undefined}
-              onClick={() => void send()}
-            >
-              {START_GO}
-            </button>
             {ocrBusy && (
               <p role="alert" id={`${ids}-ocr`}>
                 {ocrBusy}
@@ -717,7 +751,7 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
   function lessonCard() {
     return (
       <StartCard step={stepLineOf("lesson")} title={LESSON_Q} headingRef={headingRef}>
-        <StepwiseForm choice={choice} onCancel={() => navigate("/")} cancelLabel={START_BACK} />
+        <StepwiseForm choice={choice} onCancel={() => onLeave(draftNow())} cancelLabel={START_OVER} />
         {quietRow}
       </StartCard>
     );
@@ -748,7 +782,14 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
 
   return (
     <>
-      <StartAnswers rows={rows} disabled={busy || draftsOpen} onEdit={setEditing} />
+      <StartAnswers
+        rows={rows}
+        disabled={busy || draftsOpen}
+        onEdit={(key) => {
+          if (key === "tool") onLeave(draftNow());
+          else setEditing(key);
+        }}
+      />
       {card}
       <ErrorText message={error} />
       {error && choice && current === "confirm" && (
@@ -763,6 +804,7 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
           />
         </div>
       )}
+      {composer}
 
       {dialog?.slot === "article" && dialog.way === "library" && (
         <LibraryPicker

@@ -229,7 +229,11 @@ export function draftFromSession(s: PrepSession): HomeDraft {
   };
 }
 
-/** Router state that makes the home page start from a draft (回上一步). */
+/**
+ * Router state of the home page (/): `restore` starts the chat from this draft (回上一步; its
+ * `clicked.tool`, read with `startToolOf`, says which tool), `startTool` starts this tool empty.
+ */
 export interface HomeRestore {
   restore?: HomeDraft;
+  startTool?: HomeTool;
 }

@@ -21,7 +21,7 @@ import {
   loadOrigin,
   type HomeRestore,
 } from "../lib/longMaterial";
-import { startPath, startToolOf } from "../lib/start";
+import { isHomeTool, startToolOf } from "../lib/start";
 import { useActiveClasses } from "../components/prep/ContextChips";
 import { FOLDED_COLUMNS, useSplitResize } from "../components/prep/useSplitResize";
 import { CHAT_COLLAPSED_KEY } from "../lib/storage";
@@ -178,11 +178,14 @@ function PrepSessionView({ id }: { id: number }) {
     (c) => c.source === "block_revise" && c.worksheet_id !== null && sheetIds.has(c.worksheet_id),
   );
 
-  /** 回上一步: the card page this conversation started from, filled in as it was. Nothing is lost. */
+  /** 回上一步: the home page's chat window this conversation started from, filled in as it was. */
   function goBack() {
     if (!session) return;
     const restore = loadOrigin(id) ?? draftFromSession(session);
-    navigate(startPath(startToolOf(restore)), { state: { restore } satisfies HomeRestore });
+    const draft = isHomeTool(restore.clicked?.tool)
+      ? restore
+      : { ...restore, clicked: { tool: startToolOf(restore) } };
+    navigate("/", { state: { restore: draft } satisfies HomeRestore });
   }
 
   /** The material's text was edited: its paragraphs may be others now, so the selection is checked. */
