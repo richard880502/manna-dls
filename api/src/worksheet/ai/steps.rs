@@ -152,6 +152,10 @@ where
     if has("image_slot_rules") {
         required.push(("image_slot_rules", "圖片位置"));
     }
+    // The teacher's own material for the section, also when the prompt does not name it.
+    if has("supplied_material") {
+        required.push(("supplied_material", "教師為這一區提供的素材"));
+    }
     // The unit's 單元想法 (steps that design blocks), also when the prompt does not name it.
     let core_used = has(unit_core::VAR);
     if core_used {
@@ -174,6 +178,8 @@ where
     // The 單元想法 stays out of the snapshot too. The research copy of the call holds the whole
     // prompt, 單元想法 included, and deleting the unit does not clear it.
     redact.push((unit_core::VAR, "單元想法"));
+    // The teacher's own material stays out of the snapshot too.
+    redact.push(("supplied_material", "教師提供的素材"));
     let w = &run.input.worksheet;
     let c = generation::Call {
         key: info.key,

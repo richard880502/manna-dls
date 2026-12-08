@@ -1309,6 +1309,152 @@ async fn a_template_block_is_regenerated_on_its_own() {
 }
 
 #[tokio::test]
+async fn a_block_takes_the_teachers_own_material() {
+    let app = test_app!();
+    let t = app.teacher("T-TPL-9", "general").await;
+    let tpl = ready_template(&app, &t).await;
+    let id = tpl["id"].as_i64().unwrap();
+    let (s, _) = put_content(&app, &t, id, lesson_template()).await;
+    assert_eq!(s, StatusCode::OK);
+    let lesson_material = app.paste_id(&t, "The Umbrella Stand", &passage("")).await;
+    let (_, ws) = app
+        .post(
+            "/api/worksheets",
+            Some(&t),
+            json!({ "material_id": lesson_material, "template_id": id }),
+        )
+        .await;
+    let ws_id = ws["id"].as_i64().unwrap();
+    let state = generate(&app, &t, ws_id).await;
+    let before = blocks(&state);
+    // The section that needs the teacher's own video waits for it.
+    assert_eq!(before[5]["message"], MSG_EXTERNAL);
+    let block_id = before[5]["id"].as_str().unwrap().to_string();
+    let other = before[3]["id"].as_str().unwrap().to_string();
+
+    // Two paragraphs of a video transcript, in English, with no real names.
+    let transcript = "The guide begins by saying that the museum opens at nine in the morning. \
+It also says that the ticket desk is just inside the door.\n\n\
+The second guide adds that the tour lasts ninety minutes. \
+Visitors may take photographs in the first room only.";
+    let pasted = json!({ "material": { "title": "Video transcript", "text": transcript } });
+    let materials_before: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM materials")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+
+    // Every refusal leaves the block as it was and saves nothing.
+    for (block, body, status, message) in [
+        (
+            block_id.as_str(),
+            json!({}),
+            StatusCode::BAD_REQUEST,
+            Some("請附上這一區要用的素材。"),
+        ),
+        (
+            block_id.as_str(),
+            json!({ "material_id": lesson_material,
+                    "material": { "title": "Video transcript", "text": transcript } }),
+            StatusCode::BAD_REQUEST,
+            Some("請附上這一區要用的素材。"),
+        ),
+        (
+            other.as_str(),
+            pasted.clone(),
+            StatusCode::BAD_REQUEST,
+            Some("這一區不需要另外的素材；想改題目可以用「改這一區」。"),
+        ),
+        // A block that is not there: 404, whatever the message says.
+        ("no-such-block", pasted.clone(), StatusCode::NOT_FOUND, None),
+    ] {
+        let (s, v) = app
+            .post(
+                &format!("/api/worksheets/{ws_id}/blocks/{block}/supplied-material"),
+                Some(&t),
+                body,
+            )
+            .await;
+        assert_eq!(s, status, "{v}");
+        match message {
+            Some(m) => assert_eq!(v["error"]["message"].as_str(), Some(m), "{v}"),
+            None => assert!(
+                !v["error"]["message"].as_str().unwrap_or_default().is_empty(),
+                "{v}"
+            ),
+        }
+        let (_, now) = app
+            .get(&format!("/api/worksheets/{ws_id}"), Some(&t))
+            .await;
+        let now = blocks(&now);
+        assert_eq!(now[5], before[5], "a refusal leaves the block alone");
+        assert_eq!(now[3], before[3]);
+    }
+    let materials_after: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM materials")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(materials_before, materials_after, "a refusal saves no material");
+
+    // A pasted material is accepted, and the block is written from it.
+    let (s, v) = app
+        .post(
+            &format!("/api/worksheets/{ws_id}/blocks/{block_id}/supplied-material"),
+            Some(&t),
+            pasted,
+        )
+        .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let after = app.wait_worksheet(&t, ws_id).await;
+    let given_blocks = blocks(&after);
+    let given = &given_blocks[5];
+    assert_eq!(given["id"], block_id);
+    assert_eq!(given["message"], Value::Null);
+    assert_eq!(given["supplied_material"]["title"], "Video transcript");
+    let material_id = given["supplied_material"]["material_id"]
+        .as_i64()
+        .unwrap();
+    let (s, m) = app
+        .get(&format!("/api/materials/{material_id}"), Some(&t))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{m}");
+    assert_eq!(m["title"], "Video transcript");
+    let items = given["items"].as_array().unwrap();
+    assert!(!items.is_empty());
+    for it in items {
+        assert!(
+            !it["prompt"]
+                .as_str()
+                .unwrap()
+                .contains("the material your teacher gives you"),
+            "{it}"
+        );
+        let evidence = it["evidence"].as_str().unwrap();
+        assert!(evidence.is_empty() || transcript.contains(evidence), "{it}");
+    }
+
+    // The call's logged copy does not hold the pasted text.
+    let rows = snapshots(&app, "worksheet_template_section").await;
+    for (_, _, snapshot, _) in &rows {
+        assert!(!snapshot.to_string().contains("photographs"), "{snapshot}");
+    }
+
+    // A plain 「重新產生」 keeps the block written from the material.
+    let (s, v) = app
+        .post(
+            &format!("/api/worksheets/{ws_id}/blocks/{block_id}/regenerate"),
+            Some(&t),
+            json!({}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let again = app.wait_worksheet(&t, ws_id).await;
+    let kept_blocks = blocks(&again);
+    let kept = &kept_blocks[5];
+    assert_eq!(kept["message"], Value::Null);
+    assert_eq!(kept["supplied_material"]["title"], "Video transcript");
+}
+
+#[tokio::test]
 async fn the_template_cannot_change_while_generating() {
     let app = test_app!();
     let t = app.teacher("T-TPL-8", "general").await;

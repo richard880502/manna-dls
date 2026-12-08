@@ -699,6 +699,71 @@ pub async fn start_block(state: &AppState, input: RunInput, block_id: &str) -> A
     Ok(())
 }
 
+/// What a block that does not need the teacher's material answers.
+pub const MSG_NOT_EXTERNAL: &str = "這一區不需要另外的素材；想改題目可以用「改這一區」。";
+
+/// 400/404 unless `block_id` is a block of the latest version that was generated from a template
+/// section with `needs_external_material`.
+pub async fn check_takes_material(
+    state: &AppState,
+    input: &RunInput,
+    block_id: &str,
+) -> AppResult<()> {
+    let block = input
+        .content
+        .block(block_id)
+        .cloned()
+        .ok_or_else(|| AppError::not_found("找不到這個區塊。"))?;
+    let Some((tpl, section)) = template::for_block(&state.db, &input.worksheet, &block).await?
+    else {
+        return Err(AppError::bad_request(MSG_NOT_EXTERNAL));
+    };
+    if !tpl.content.sections[section].needs_external_material {
+        return Err(AppError::bad_request(MSG_NOT_EXTERNAL));
+    }
+    Ok(())
+}
+
+/// Regenerates the block from the teacher's material `material_id` (same guards and the same run
+/// as [`start_block`]; the block must pass [`check_takes_material`]). The material is stored on the
+/// block first and the block is then regenerated, so a queued run finds it.
+pub async fn start_block_with_material(
+    state: &AppState,
+    input: RunInput,
+    block_id: &str,
+    material_id: i64,
+) -> AppResult<()> {
+    adapt::ensure_not_adapting(&state.db, input.worksheet.id).await?;
+    check_material(&state.db, &input.worksheet).await?;
+    check_takes_material(state, &input, block_id).await?;
+    // Read first: a material that cannot be used is refused before anything is saved.
+    let supplied = template::supplied(&state.db, input.worksheet.teacher_id, material_id).await?;
+    let mut input = input;
+    let mut next = input.content.clone();
+    let block = next
+        .blocks
+        .iter_mut()
+        .find(|b| b.id == block_id)
+        .ok_or_else(|| AppError::not_found("找不到這個區塊。"))?;
+    block.supplied_material = Some(crate::worksheet::SuppliedMaterial {
+        material_id: supplied.material_id,
+        title: supplied.title.clone(),
+    });
+    let saved = crate::worksheet::store::save(
+        &state.db,
+        input.worksheet.id,
+        &next,
+        None,
+        &crate::worksheet::store::VersionSource::Edit {
+            action: Some("supply_material"),
+            block_ids: Some(vec![block_id.to_string()]),
+        },
+    )
+    .await?;
+    input.content = saved.content;
+    start_block(state, input, block_id).await
+}
+
 /// The steps of regenerating `block` by the four-step generation.
 fn block_steps(block: &Block) -> &'static [&'static str] {
     match block.kind {

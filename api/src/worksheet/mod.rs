@@ -1172,6 +1172,14 @@ impl Scaffold {
     }
 }
 
+/// The teacher's own material a block's questions were written from (a block whose template
+/// section needs material the article does not have).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SuppliedMaterial {
+    pub material_id: i64,
+    pub title: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Block {
@@ -1196,6 +1204,10 @@ pub struct Block {
     /// The template section this block was generated from (a worksheet made from a template):
     /// regenerating the block re-runs that section.
     pub template_section_id: Option<String>,
+    /// The material the teacher gave this block (see [`SuppliedMaterial`]). Kept by every edit
+    /// that copies the block; absent from the JSON when there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub supplied_material: Option<SuppliedMaterial>,
     /// The Bloom level this block was generated for (閱讀理解題／差異化學習單): regenerating the
     /// block re-runs that level.
     pub bloom: Option<Bloom>,
@@ -1343,6 +1355,7 @@ impl Default for Block {
             message: None,
             sop_block_id: None,
             template_section_id: None,
+            supplied_material: None,
             bloom: None,
             image_slots: Vec::new(),
             practice: None,

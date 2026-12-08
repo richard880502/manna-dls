@@ -37,7 +37,8 @@ use crate::worksheet::template::{
     WsTemplateSection, MSG_EXTERNAL, SECTION_SCHEMA_NAME,
 };
 use crate::worksheet::{
-    resolve, Block, Item, Level, Material, Origin, Scaffold, ScaffoldType, FMT_SHORT, KIND_GUIDING,
+    resolve, Block, Item, Level, Material, Origin, Scaffold, ScaffoldType, SuppliedMaterial,
+    FMT_SHORT, KIND_GUIDING,
 };
 use crate::AppState;
 
@@ -144,6 +145,79 @@ pub(super) async fn for_block(
     )))
 }
 
+// ---------------------------------------------------------------- the teacher's own material
+
+/// The teacher's material for one block, read when the run starts.
+pub(super) struct Supplied {
+    pub material_id: i64,
+    pub title: String,
+    /// The material's paragraphs, in order (non-empty).
+    pub paragraphs: Vec<String>,
+}
+/// How much of a supplied material one section call carries (characters).
+pub(super) const MAX_SUPPLIED_CHARS: usize = 12_000;
+
+/// The material `material_id` as the teacher's own material for a block: readable by her, not
+/// being read by OCR, with text (`materials::store::usable_text`, whose errors are returned).
+pub(super) async fn supplied(
+    db: &sqlx::PgPool,
+    teacher_id: i64,
+    material_id: i64,
+) -> AppResult<Supplied> {
+    let row = crate::materials::store::usable_text(db, material_id, teacher_id).await?;
+    let paragraphs: Vec<String> = row
+        .paragraphs
+        .0
+        .iter()
+        .map(|p| p.text.trim().to_string())
+        .filter(|t| !t.is_empty())
+        .collect();
+    if paragraphs.is_empty() {
+        return Err(AppError::bad_request("這份素材沒有可以用的文字。"));
+    }
+    let title = row.title.trim();
+    let title = if title.is_empty() {
+        "未命名教材".to_string()
+    } else {
+        title.to_string()
+    };
+    Ok(Supplied {
+        material_id: row.id,
+        title,
+        paragraphs,
+    })
+}
+
+/// The material a block already has (`block.supplied_material`), read again for a regeneration;
+/// `None` when the block has none or the material can no longer be used (any error).
+pub(super) async fn supplied_of(
+    db: &sqlx::PgPool,
+    teacher_id: i64,
+    block: &Block,
+) -> Option<Supplied> {
+    let m = block.supplied_material.as_ref()?;
+    supplied(db, teacher_id, m.material_id).await.ok()
+}
+
+/// The `supplied_material` variable: `《{title}》` on the first line, then the paragraphs numbered
+/// the way [`Material::marked`] numbers the article's, cut to [`MAX_SUPPLIED_CHARS`] characters
+/// (on a character boundary); when it was cut, a last line says so.
+fn supplied_text(s: &Supplied) -> String {
+    let body = s
+        .paragraphs
+        .iter()
+        .enumerate()
+        .map(|(i, p)| format!("[第 {} 段] {}", i + 1, p))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let text = format!("《{}》\n\n{}", s.title, body);
+    if text.chars().count() <= MAX_SUPPLIED_CHARS {
+        return text;
+    }
+    let cut: String = text.chars().take(MAX_SUPPLIED_CHARS).collect();
+    format!("{cut}\n（素材較長，只附上前面的部分。）")
+}
+
 // ---------------------------------------------------------------- one block: one call
 
 struct SectionRequest<'a> {
@@ -156,6 +230,8 @@ struct SectionRequest<'a> {
     block_total: usize,
     finished_titles: &'a [String],
     sample_pictures: i64,
+    /// The teacher's own material this block is written from, when it has one.
+    supplied: Option<&'a Supplied>,
 }
 
 /// A checked block and the picture slots the model wrote for it (cleaned, without ids).
@@ -171,6 +247,9 @@ async fn section_call(
     if let Some(map) = target.as_object_mut() {
         map.remove("id");
         map.remove("per_paragraph");
+        if r.supplied.is_some() {
+            map.insert("needs_external_material".to_string(), json!(false));
+        }
     }
     let head = json!({
         "worksheet_kind": r.template.worksheet_kind,
@@ -205,6 +284,9 @@ async fn section_call(
         ("teacher_notes_for_ai", run.notes_for_ai(true)),
         (unit_core::VAR, run.core_text()),
     ]);
+    if let Some(s) = r.supplied {
+        vars.insert("supplied_material", supplied_text(s));
+    }
     // Pictures on: the model decides per block whether it needs one. Templates do not record
     // where the sample had pictures yet (a later phase); the number OCR counted on a scanned
     // sample is the hint for now. A section that needs the teacher's own material covers the
@@ -217,19 +299,26 @@ async fn section_call(
         );
     }
     let objectives = run.objective_texts();
+    let (fake_paragraph, fake_paragraphs) = match r.supplied {
+        Some(s) => (json!(null), json!(s.paragraphs)),
+        None => (json!(r.paragraph), json!(run.paragraphs)),
+    };
     let fake_context = json!({
         "task": KEY_SECTION,
         "image_slots": if slots { MAX_SLOTS_PER_BLOCK } else { 0 },
         "section": target,
         "item_count": r.section.item_count,
-        "paragraph": r.paragraph,
-        "paragraphs": run.paragraphs,
+        "paragraph": fake_paragraph,
+        "paragraphs": fake_paragraphs,
         "instruction_language": r.template.instruction_language,
         "run_no": run.run_no,
         // For the fake provider's copied-objective outputs only.
         "objectives": objectives,
     });
-    let passage = run.passage.clone();
+    let passage = match r.supplied {
+        Some(s) => s.paragraphs.join("\n"),
+        None => run.passage.clone(),
+    };
     // 圖像組織 is in the section's formats (or it names none, so any format may come).
     let organizers = r.section.answer_formats.is_empty()
         || r.section
@@ -244,7 +333,7 @@ async fn section_call(
     let ctx = SectionCtx {
         passage: &passage,
         item_count: r.section.item_count.clamp(1, 12) as usize,
-        needs_external: r.section.needs_external_material,
+        needs_external: r.supplied.is_none() && r.section.needs_external_material,
         tables_asked: tables,
         english_tables: false,
         objectives: &objectives,
@@ -338,6 +427,7 @@ fn paragraph_ids(material: &Material, paragraph: Option<usize>) -> Vec<String> {
         .unwrap_or_default()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn section_block(
     id: &str,
     section: &WsTemplateSection,
@@ -346,6 +436,7 @@ fn section_block(
     material: &Material,
     levels: &[Level],
     language: &str,
+    supplied: Option<&Supplied>,
 ) -> Block {
     let supports = &out.supports;
     let out = &out.section;
@@ -385,10 +476,17 @@ fn section_block(
         scaffolds: template_scaffolds(id, supports, levels),
         teacher_notes: section.purpose.clone(),
         origin: Origin::Ai,
-        message: section
-            .needs_external_material
-            .then(|| MSG_EXTERNAL.to_string()),
+        message: match supplied {
+            Some(_) => None,
+            None => section
+                .needs_external_material
+                .then(|| MSG_EXTERNAL.to_string()),
+        },
         template_section_id: Some(section.id.clone()),
+        supplied_material: supplied.map(|s| SuppliedMaterial {
+            material_id: s.material_id,
+            title: s.title.clone(),
+        }),
         image_slots: images::with_ids(slots.clone(), id),
         ..Block::default()
     }
@@ -533,6 +631,7 @@ async fn make_block(
             block_total: total,
             finished_titles: &finished,
             sample_pictures: tpl.sample_pictures,
+            supplied: None,
         },
     )
     .await?;
@@ -550,6 +649,7 @@ async fn make_block(
                 material,
                 levels,
                 language,
+                None,
             );
             if let Ok(mut d) = done.lock() {
                 d.push((j, block.title.clone()));
@@ -733,6 +833,8 @@ async fn regenerate(
     tpl: &TemplateUse,
     index: usize,
 ) -> AppResult<()> {
+    // The material the block already has, read from the block itself.
+    let supplied = supplied_of(run.db(), run.input.worksheet.teacher_id, &old).await;
     let section = &tpl.content.sections[index];
     let material = &run.input.worksheet.material;
     let content = &run.input.content;
@@ -776,6 +878,7 @@ async fn regenerate(
             block_total: content.blocks.len().max(block_no),
             finished_titles: &finished,
             sample_pictures: tpl.sample_pictures,
+            supplied: supplied.as_ref(),
         },
     )
     .await?;
@@ -792,6 +895,7 @@ async fn regenerate(
         material,
         &levels,
         &tpl.content.instruction_language,
+        supplied.as_ref(),
     );
     // The name the rest of the sheet uses for an idea.
     let others: Vec<Block> = content
@@ -804,4 +908,35 @@ async fn regenerate(
     assemble::unify_terms(&mut one, &[&assemble::blocks_text(&others)], false);
     let [block] = one;
     replace_block(run, &old, block, interaction_id, Vec::new()).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_supplied_variable_numbers_paragraphs_and_marks_a_cut() {
+        let s = Supplied {
+            material_id: 7,
+            title: "我的教材".to_string(),
+            paragraphs: vec!["第一段。".to_string(), "第二段。".to_string()],
+        };
+        let text = supplied_text(&s);
+        assert!(text.starts_with("《我的教材》"));
+        assert!(text.contains("[第 1 段] 第一段。"));
+        assert!(text.contains("[第 2 段] 第二段。"));
+        assert!(!text.contains("素材較長"));
+
+        let long = Supplied {
+            material_id: 8,
+            title: "長".to_string(),
+            paragraphs: vec!["字".repeat(MAX_SUPPLIED_CHARS)],
+        };
+        let cut = supplied_text(&long);
+        let note = "（素材較長，只附上前面的部分。）";
+        assert!(cut.ends_with(note));
+        let head = cut.strip_suffix(note).unwrap();
+        let body = head.strip_suffix('\n').unwrap();
+        assert_eq!(body.chars().count(), MAX_SUPPLIED_CHARS);
+    }
 }

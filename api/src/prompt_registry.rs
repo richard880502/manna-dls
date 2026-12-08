@@ -338,6 +338,7 @@ pub static REGISTRY: &[PromptInfo] = &[
             opt("class_profile", "班級特性"),
             opt("teacher_notes_for_ai", "老師給 AI 的教材註記"),
             opt("image_slot_rules", "圖片位置的規則（開啟圖片時才有）"),
+            opt("supplied_material", "教師為這一區提供的素材（老師交了素材才有）"),
             auto("unit_core", "單元想法（CoRe，有寫才附上）"),
         ],
     },
