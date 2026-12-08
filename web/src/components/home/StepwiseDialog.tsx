@@ -27,13 +27,10 @@ type Mode = "existing" | "new";
  */
 export function StepwiseForm({
   choice,
-  typed,
   cancelLabel = "取消",
   onCancel,
 }: {
   choice: MaterialChoice | null;
-  /** What the teacher typed on the card: it only names the lesson. */
-  typed: string;
   /** The cancel button's text. */
   cancelLabel?: string;
   onCancel: () => void;
@@ -71,12 +68,11 @@ export function StepwiseForm({
   }, []);
 
   const article = articleTitleOf(choice);
-  const typedName = typed.split("\n")[0]?.trim().slice(0, 60) ?? "";
   const effectiveMode: Mode = mode ?? (units && units.length > 0 ? "existing" : "new");
   // The newest unit first (the list is newest first).
   const chosenUnit = units?.find((u) => u.id === unitId) ?? units?.[0] ?? null;
-  const defaultUnitTitle = article || typedName;
-  const defaultLessonTitle = typedName || article || `第 ${effectiveMode === "existing" ? (chosenUnit?.lesson_count ?? 0) + 1 : 1} 課`;
+  const defaultUnitTitle = article;
+  const defaultLessonTitle = article || `第 ${effectiveMode === "existing" ? (chosenUnit?.lesson_count ?? 0) + 1 : 1} 課`;
   const shownUnitTitle = unitTitle ?? defaultUnitTitle;
   const shownLessonTitle = lessonTitle ?? defaultLessonTitle;
 

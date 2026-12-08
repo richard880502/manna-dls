@@ -172,6 +172,8 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
   const [previousMode] = useState<ReadingMode | null>(() => lastMode());
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  /** What had the focus when a dialog opened: it gets it back when the dialog closes without a choice. */
+  const openerRef = useRef<HTMLElement | null>(null);
   useAutoGrow(boxRef, text);
 
   const draftNow = useCallback(
@@ -249,6 +251,10 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
   /** The numbered questions: 這份檔案 and 段落 are what Manna found, 最後確認 is the last card. */
   const mainSteps: StepKey[] = stepwise ? ["article", "lesson"] : mimic ? ["sample", "article"] : ["article", "mode"];
 
+  // A step that no longer applies (the material it was about is gone) is left: the page moves on.
+  /** The step reopened with 改, while it still applies (a step whose material is gone is simply left). */
+  const editingStep = editing !== null && steps.includes(editing) ? editing : null;
+
   function answered(step: StepKey): boolean {
     switch (step) {
       case "sample":
@@ -266,7 +272,7 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
     }
   }
 
-  const current = editing !== null && steps.includes(editing) ? editing : (steps.find((s) => !answered(s)) ?? null);
+  const current = editingStep ?? (steps.find((s) => !answered(s)) ?? null);
 
   function rowOf(step: StepKey): { key: StepKey; label: string; value: string } | null {
     switch (step) {
@@ -310,6 +316,12 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
     return stepLine(mainSteps.indexOf(step) + 1, mainSteps.length);
   }
 
+  /** A dialog opens: what had the focus is remembered, so closing it without choosing gives it back. */
+  function openDialog(next: StartDialog) {
+    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setDialog(next);
+  }
+
   /** The attached material changed (another one, or none): what was chosen of the old one goes. */
   function changeChoice(next: MaterialChoice | null) {
     setChoice(next);
@@ -319,8 +331,8 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
 
   /** 修改課文: pasted text in its own dialog; a library material (pasted before) in the text editor. */
   function openEdit() {
-    if (choice?.way === "paste") setDialog({ slot: "article", way: "paste" });
-    else if (picked) setDialog({ slot: "edit-text", id: picked.id });
+    if (choice?.way === "paste") openDialog({ slot: "article", way: "paste" });
+    else if (picked) openDialog({ slot: "edit-text", id: picked.id });
   }
 
   /** 只選要用的段落: pasted text is stored in the library first (the paragraphs need ids). */
@@ -344,7 +356,9 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
         title: "",
         text: "",
       });
-      setDialog({ slot: "pick-paragraphs", id: made.id });
+      // The pasted text has an id now: 全部都用 follows it, so cancelling the picker keeps the answer.
+      if (longOk === PASTED_KEY) setLongOk(made.id);
+      openDialog({ slot: "pick-paragraphs", id: made.id });
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -474,11 +488,15 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
     scrollToEl(el, "center");
   }, [shown]);
 
-  const returnFocus = useCallback(() => headingRef.current, []);
+  const returnFocus = useCallback(() => {
+    const opener = openerRef.current;
+    if (opener?.isConnected) return opener;
+    return headingRef.current;
+  }, []);
   /** 更多設定: what is already chosen here goes along, so the form opens filled in. */
   const carry: CreateCarry = { carry: { choice, sample: mimic ? sample : null, unitId: unitPick } };
   const quietRow =
-    editing !== null ? (
+    editingStep !== null && current === editingStep ? (
       <div className="start-quiet">
         <button type="button" className="text-link is-plain" onClick={() => setEditing(null)}>
           {NO_EDIT}
@@ -490,7 +508,7 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
     const question = stepwise ? ARTICLE_Q_STEPWISE : mimic ? ARTICLE_Q_MIMIC : ARTICLE_Q_WORKSHEET;
     return (
       <StartCard step={stepLineOf("article")} title={question} headingRef={headingRef}>
-        {editing === "article" && choice && <p className="quiet-note">{currentChoiceLine(choiceTitle(choice))}</p>}
+        {editingStep === "article" && choice && <p className="quiet-note">{currentChoiceLine(choiceTitle(choice))}</p>}
         <StartOptions label={question}>
           {ARTICLE_WAYS.map(([way, label]) => (
             <StartOption
@@ -498,7 +516,7 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
               title={label}
               hint={ARTICLE_HINT[way]}
               disabled={busy}
-              onClick={() => setDialog({ slot: "article", way })}
+              onClick={() => openDialog({ slot: "article", way })}
             />
           ))}
           {stepwise && (
@@ -529,7 +547,7 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
             </button>
           </div>
         )}
-        <PrivacyReminder />
+        {dialog === null && <PrivacyReminder />}
         {quietRow}
       </StartCard>
     );
@@ -546,11 +564,11 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
               title={label}
               hint={way === "upload" ? HINT_SAMPLE_UPLOAD : HINT_SAMPLE_TEMPLATE}
               disabled={busy}
-              onClick={() => setDialog({ slot: "sample", way })}
+              onClick={() => openDialog({ slot: "sample", way })}
             />
           ))}
         </StartOptions>
-        <PrivacyReminder />
+        {dialog === null && <PrivacyReminder />}
         {quietRow}
       </StartCard>
     );
@@ -693,7 +711,7 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
   function lessonCard() {
     return (
       <StartCard step={stepLineOf("lesson")} title={LESSON_Q} headingRef={headingRef}>
-        <StepwiseForm choice={choice} typed="" onCancel={() => navigate("/")} cancelLabel={START_BACK} />
+        <StepwiseForm choice={choice} onCancel={() => navigate("/")} cancelLabel={START_BACK} />
         {quietRow}
       </StartCard>
     );
@@ -727,13 +745,13 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
       <StartAnswers rows={rows} disabled={busy || draftsOpen} onEdit={setEditing} />
       {card}
       <ErrorText message={error} />
-      {error && choice && (
+      {error && choice && current === "confirm" && (
         <div className="material-fix-note">
           <p className="quiet-note">{KEPT_LINE}</p>
           <MaterialFixButtons
             disabled={busy}
             onEdit={openEdit}
-            onChange={() => setDialog({ slot: "article", way: "library" })}
+            onChange={() => openDialog({ slot: "article", way: "library" })}
             onRetry={() => void send()}
             retryLabel={RETRY}
           />
@@ -747,6 +765,7 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
           onClose={() => setDialog(null)}
           onPickMaterial={(card) => {
             changeChoice({ way: "library", picked: pickedOf(card), title: "", text: "" });
+            setError(null);
             setLater(false);
             setDialog(null);
             setEditing(null);
@@ -775,7 +794,7 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
           returnFocus={returnFocus}
           onClose={() => setDialog(null)}
           onSaved={textEdited}
-          otherWay={{ label: CHANGE_MATERIAL, onClick: () => setDialog({ slot: "article", way: "library" }) }}
+          otherWay={{ label: CHANGE_MATERIAL, onClick: () => openDialog({ slot: "article", way: "library" }) }}
         />
       )}
       {dialog?.slot === "pick-paragraphs" && (
