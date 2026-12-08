@@ -1,4 +1,4 @@
-// 建立 (the generator, /create/:tool) and the home page's quick box: the tools, their words, which
+// 建立 (the generator, /create/:tool) and the card page (/start/:tool): the tools, their words, which
 // settings each one takes, and the typed-keyword shortcut. Fixed labels are the contract's
 // (docs: bloom-contract, "Shell and home" and Addendum 1; mimic-contract, "Frontend"), word for word,
 // except the home tiles' three titles (HOME_NAME), which the PI renamed in 2026-11 (docs/DESIGN.md).
@@ -17,7 +17,7 @@ export type KindTool = (typeof KIND_TOOLS)[number];
 
 /**
  * The tools the home page shows as tiles, in order. The other four stay reachable (the
- * conversation's 接下來可以 chips, typed words in the quick box, and /create/:tool).
+ * conversation's 接下來可以 chips, typed words on the card page, and /create/:tool).
  */
 export const HOME_TOOLS = ["worksheet", "mimic", "stepwise"] as const satisfies readonly (Tool | "stepwise")[];
 
@@ -175,14 +175,14 @@ export const KEEP_AS_TEXT = "不用，當成課文";
 /** On 完整學習單, beside the 版型 select. */
 export const MIMIC_LINK = "或上傳你的學習單範本";
 
-/** The home quick box with 照我的學習單做: its two attach slots, their chips and what is missing. */
+/** The card page with 照我的學習單做: its two attach slots, their chips and what is missing. */
 export const ATTACH_SAMPLE = "附上學習單範本";
 export const ATTACH_LESSON_TEXT = "附上課文";
 export const SAMPLE_CHIP_LABEL = "範本";
 export const LESSON_TEXT_CHIP_LABEL = "課文";
 export const QUICK_NEED_SAMPLE = "先附上你的學習單範本";
 export const QUICK_NEED_LESSON_TEXT = "先附上這節課的課文";
-/** The notice on the home quick box: the material moves into the 範本 slot, on the same page. */
+/** The notice on the card page: the material moves into the 範本 slot, on the same page. */
 export const TAKE_AS_SAMPLE = "把它當範本";
 
 /** Where 照這份的樣式做 goes: the mimic page with this material as the sample. */

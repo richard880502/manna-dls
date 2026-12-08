@@ -12,7 +12,7 @@ export function WorksheetNotice({
   onUse,
   onKeep,
 }: {
-  /** The primary button: 照這份的樣式做 (opens 照我的學習單做), or 把它當範本 on the home quick box. */
+  /** The primary button: 照這份的樣式做 (opens 照我的學習單做), or 把它當範本 on the card page. */
   useLabel?: string;
   disabled?: boolean;
   onUse: () => void;

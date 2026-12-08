@@ -130,7 +130,7 @@ export const selectedLine = (selected: number, total: number): string => `只用
 
 // ---------------------------------------------------------------- the home page's draft
 
-/** Everything the home quick box holds: kept so that Back, or 回上一步, finds it all again. */
+/** Everything the card page (/start/:tool) holds: kept so that Back, or 回上一步, finds it all again. */
 export interface HomeDraft {
   text: string;
   choice: MaterialChoice | null;
