@@ -1,10 +1,10 @@
 // 照我的學習單做 (mimic-contract, "Frontend"): the tool at /create/mimic (first in the sidebar and on
 // the home page) with its sample card (上傳學習單 here, or 從範本挑選: 平台範本 | 我的範本 | 我的收藏), the lesson text, the
 // settings and the sticky bar; the notice when a worksheet lands in the article slot (on any create
-// page, and on /start/worksheet, where 把它當範本 goes to /start/mimic with it as the 範本); the
-// /start/mimic card page (要照哪一份學習單的樣式？ then 這節課的課文是哪一篇？ then 可以開始了) with its
-// 「已經決定的」 rows; the 完整學習單 link; and the session page while Manna reads the teacher's
-// worksheet, once it is done, and when reading failed.
+// page, and in the home page's chat window, where 把它當範本 switches to 照我的範本設計 in place with it
+// as the 範本); the chat window's 照我的範本設計 questions (要照哪一份學習單的樣式？ then
+// 這節課的課文是哪一篇？ then 可以開始了) with their 「已經決定的」 rows; the 完整學習單 link; and the
+// session page while Manna reads the teacher's worksheet, once it is done, and when reading failed.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -47,7 +47,6 @@ const NOTICE = "這份看起來是一份學習單。要照它的樣式為新課�
 const ARTICLE_Q = "這次要用哪一篇文章？";
 const SAMPLE_Q = "要照哪一份學習單的樣式？";
 const LESSON_Q = "這節課的課文是哪一篇？";
-const LAST_Q = "可以開始了";
 const DECIDED = "已經決定的";
 const SAMPLE_LINE = "Manna 會讀這份學習單的題型、順序和作答方式，新的學習單照同樣的樣式出題。第一次約需 20 秒。";
 const READING = "Manna 正在讀你的學習單設計…（約 20 秒）";
@@ -169,31 +168,19 @@ async function openMimic(path = "/create/mimic") {
 // ---------------------------------------------------------------- where it is
 
 describe("照我的學習單做: where it is", () => {
-  it("is the second card on the home page, not a sidebar link; 更多設定 opens its page", async () => {
+  it("照我的學習單做 is not a sidebar link; 更多設定 from its last card opens its own page", async () => {
     mockApi(routes());
     const user = userEvent.setup();
     const { router } = renderApp("/");
-    await screen.findByRole("heading", { name: "今天想準備什麼？", level:2 });
+    await screen.findByRole("region", { name: "今天想準備什麼？" });
     const nav = within(screen.getByRole("navigation", { name: "主要導覽" }));
     expect(nav.queryByRole("link", { name: "照我的學習單做" })).not.toBeInTheDocument();
 
-    // The four cards are links, in this order; nothing is chosen on the home page.
-    expect(screen.queryByRole("radiogroup", { name: "要做什麼" })).not.toBeInTheDocument();
-    const cards = screen.getAllByRole("link", {
-      name: /^(Manna 幫我設計|照我的範本設計|我想逐步設計|幫我檢核初稿)$/,
-    });
-    expect(cards.map((a) => a.getAttribute("href"))).toEqual([
-      "/start/worksheet",
-      "/start/mimic",
-      "/start/stepwise",
-      "/draft-reviews",
-    ]);
-    expect(cards[1]).toHaveTextContent("用以前的版面");
-
-    await user.click(cards[1]!);
+    // The tile is a button in the chat window: the questions are asked here, the path stays "/".
+    await user.click(screen.getByRole("button", { name: /^照我的範本設計/ }));
     await screen.findByRole("region", { name: SAMPLE_Q });
-    expect(router.state.location.pathname).toBe("/start/mimic");
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("照我的範本設計");
+    expect(router.state.location.pathname).toBe("/");
+    expect(decided()).toHaveTextContent("照我的範本設計");
 
     // 更多設定 lives in 「可以開始了」, which waits for the 範本 and the 課文.
     expect(screen.queryByRole("link", { name: /更多設定/ })).not.toBeInTheDocument();
@@ -502,7 +489,7 @@ describe("a worksheet in the article slot", () => {
     expect(screen.getByRole("region", { name: "這份課文有 147 段，要怎麼用？" })).toBeInTheDocument();
   });
 
-  it("on /start/worksheet: 把它當範本 goes to /start/mimic with it as the 範本, asking for the 課文 next", async () => {
+  it("把它當範本 switches to 照我的範本設計 in place, with it as the 範本, asking for the 課文 next", async () => {
     const api = mockApi(routes());
     const user = userEvent.setup();
     const { router } = renderApp("/start/worksheet");
@@ -520,8 +507,9 @@ describe("a worksheet in the article slot", () => {
     expect(box.getByRole("button", { name: "不用，當成課文" })).toBeInTheDocument();
     await user.click(box.getByRole("button", { name: "把它當範本" }));
 
-    await waitFor(() => expect(router.state.location.pathname).toBe("/start/mimic"));
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("照我的範本設計");
+    // It switches in place: the path stays "/", and 要做什麼 names the tool.
+    expect(router.state.location.pathname).toBe("/");
+    expect(decided()).toHaveTextContent("照我的範本設計");
     // It came along as the 範本; the 課文 is asked for next.
     expect(screen.getByRole("button", { name: "改範本" })).toBeInTheDocument();
     expect(decided()).toHaveTextContent("L2 學習單");
@@ -547,7 +535,6 @@ describe("a worksheet in the article slot", () => {
 
 // ---------------------------------------------------------------- /start/mimic
 
-const startCard = (question: string) => within(screen.getByRole("region", { name: question }));
 const startOptions = (question: string) => within(screen.getByRole("group", { name: question }));
 /** 「已經決定的」: one row per answered card, each with a 改 button. */
 const decided = () => screen.getByRole("list", { name: DECIDED });
@@ -582,7 +569,7 @@ describe("照我的範本設計 on /start/mimic", () => {
     mockApi(routes());
     const user = userEvent.setup();
     await openStart();
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("照我的範本設計");
+    expect(decided()).toHaveTextContent("照我的範本設計");
 
     expect(startOptions(SAMPLE_Q).getAllByRole("button")).toHaveLength(2);
     expect(startOptions(SAMPLE_Q).getByRole("button", { name: "上傳檔案" })).toBeInTheDocument();
@@ -829,7 +816,7 @@ describe("照我的範本設計 on /start/mimic", () => {
     await user.click(screen.getByRole("button", { name: "改課文" }));
     await attachLessonText(user, "The Bee Book");
     expect(decided()).toHaveTextContent("The Bee Book");
-    await user.click(startCard(LAST_Q).getByRole("button", { name: "開始產生" }));
+    await user.click(screen.getByRole("button", { name: "開始產生" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/prep/7"));
     expect(api.lastBody("POST", SESSIONS)).toEqual({
       entry: "home",

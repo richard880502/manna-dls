@@ -326,19 +326,15 @@
   font-weight: var(--weight-strong);
 }
 
-/* ---------- 今天想準備什麼？: four coloured cards ---------- */
-.prep-cards h2 {
-  margin-bottom: var(--space-sm);
-  font-size: var(--text-lg);
-}
-
+/* ---------- 今天想準備什麼？: four coloured cards, the options of the chat's first question ---------- */
 .prep-cards-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-sm);
 }
 
-/* The three tool cards are one radiogroup; the fourth (a link) sits in the same row. */
+/* The three tool cards are buttons (they choose a tool in the same window); the fourth (a link) sits
+ * in the same row. */
 .prep-cards-tools {
   display: grid;
   grid-column: span 3;
@@ -363,7 +359,8 @@
   border: 0;
   border-radius: var(--radius-card);
   font-family: var(--font-body);
-  text-align: left;
+  font-size: var(--text-md);
+  text-align: start;
   text-decoration: none;
   cursor: pointer;
 }

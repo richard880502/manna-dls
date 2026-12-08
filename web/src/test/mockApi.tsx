@@ -142,7 +142,7 @@ export async function settleAutosave(_user?: unknown) {
 }
 
 /** Renders the app in a memory data router (as main.tsx does), so pages can use useBlocker. */
-export function renderApp(path: string) {
+export function renderApp(path: string | { pathname: string; state?: unknown; key?: string }) {
   const router = createMemoryRouter([{ path: "*", element: <App /> }], { initialEntries: [path] });
   return { router, ...render(<RouterProvider router={router} />) };
 }

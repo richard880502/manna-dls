@@ -1,10 +1,10 @@
-// The guided start page (/start/<tool>): one card at a time, the answers kept as rows in
+// The home page's chat window (issue #321): one question at a time, the answers kept as rows in
 // 「已經決定的」, and the last card 「可以開始了」 that sends the 備課對話.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Sample } from "../api/types";
 import { emptyHomeDraft, saveHomeDraft } from "../lib/longMaterial";
-import { startToolOf } from "../lib/start";
+import { HOME_Q, startToolOf } from "../lib/start";
 import { beforeEach, describe, expect, it } from "vitest";
 import { prepSession } from "../test/fixtures/prep";
 import { baseRoutes, materialBrowse, materialCard, mockApi, renderApp, respond, signIn } from "../test/mockApi";
@@ -79,11 +79,11 @@ beforeEach(() => {
 });
 
 describe("逐步開始的一頁一題", () => {
-  it("starts with the article card only", async () => {
+  it("starts with the article question only", async () => {
     mockApi(routes());
     renderApp("/start/worksheet");
-    expect(await screen.findByRole("heading", { level: 1, name: "Manna 幫我設計" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "回首頁" })).toHaveAttribute("href", "/");
+    expect(await screen.findByRole("region", { name: ARTICLE })).toBeInTheDocument();
+    expect(await rowOf("要做什麼")).toHaveTextContent("Manna 幫我設計");
     expect(screen.getByText("第 1 題，共 2 題")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: ARTICLE })).toBeInTheDocument();
     expect(screen.queryByText("學生什麼時候做？")).not.toBeInTheDocument();
@@ -183,12 +183,11 @@ describe("逐步開始的一頁一題", () => {
     expect(await screen.findByRole("button", { name: "邊讀邊做" })).toBeInTheDocument();
   });
 
-  it("takes a saved draft only when it is for this tool", async () => {
+  it("takes the draft saved for this history entry", async () => {
     mockApi(routes());
     saveHomeDraft("default", { ...emptyHomeDraft(), clicked: { tool: "mimic" }, text: "別頁的草稿" });
-    const other = renderApp("/start/worksheet");
-    expect(await screen.findByRole("region", { name: ARTICLE })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "可以開始了" })).not.toBeInTheDocument();
+    const other = renderApp("/");
+    expect(await rowOf("要做什麼")).toHaveTextContent("照我的範本設計");
     other.unmount();
 
     saveHomeDraft("default", {
@@ -198,19 +197,26 @@ describe("逐步開始的一頁一題", () => {
       text: "Bees help plants grow.",
       modeDone: true,
     });
-    renderApp("/start/worksheet");
+    renderApp("/");
     expect(await screen.findByRole("heading", { name: "可以開始了" })).toBeInTheDocument();
     expect(requestBox()).toHaveValue("Bees help plants grow.");
   });
 
-  it("sends a tool it does not know elsewhere", async () => {
+  it("sends /start/:tool where it belongs", async () => {
     mockApi(routes());
+    const home = renderApp("/start/worksheet");
+    await waitFor(() => expect(home.router.state.location.pathname).toBe("/"));
+    expect(await rowOf("要做什麼")).toHaveTextContent("Manna 幫我設計");
+    home.unmount();
+
     const kit = renderApp("/start/kit");
     await waitFor(() => expect(kit.router.state.location.pathname).toBe("/create/kit"));
     kit.unmount();
 
     const lost = renderApp("/start/nonsense");
     await waitFor(() => expect(lost.router.state.location.pathname).toBe("/"));
+    expect(await screen.findByRole("region", { name: HOME_Q })).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "已經決定的" })).not.toBeInTheDocument();
   });
 
   it("picks the start page from the draft", () => {

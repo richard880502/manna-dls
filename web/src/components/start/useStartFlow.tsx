@@ -11,7 +11,7 @@ import {
 } from "../objectives/ObjectiveDrafts";
 
 /**
- * What the card page (/start/:tool) and /create share when they start a 備課 conversation: busy and
+ * What the home page's chat window and /create share when they start a 備課 conversation: busy and
  * error state, 「請先選材料」, Manna's objective drafts, and the refusal while a material is still
  * being read (OCR, 409). What goes into the request, and where the material lives, stays with each page.
  *

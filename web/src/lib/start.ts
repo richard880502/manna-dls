@@ -1,18 +1,25 @@
-// The guided start page (/start/:tool, issue #321): the words it shows and the small pure rules
+// The guided start (issue #321): the words the home page's chat window shows and the small pure rules
 // behind it. Every fixed string lives here so the tests can read the same words the page shows.
 import type { HomeTool, ReadingMode } from "./create";
 import { HOME_TOOLS } from "./create";
-import type { HomeDraft } from "./longMaterial";
+import type { HomeDraft, HomeRestore } from "./longMaterial";
 import { START_LAST_MODE_KEY, readStored, writeStored } from "./storage";
 
-/** Where one home tile's card page lives. */
-export const startPath = (tool: HomeTool): string => `/start/${tool}`;
+/**
+ * Where a tile starts from: the home page's chat window, opened on this tool and nothing else. It
+ * always pushes: on the home page a link to `/` would replace the entry it is pressed on.
+ */
+export const startLink = (tool: HomeTool): { to: string; state: HomeRestore; replace: false } => ({
+  to: "/",
+  state: { startTool: tool },
+  replace: false,
+});
 
-export const isHomeTool = (value: string | undefined): value is HomeTool =>
+export const isHomeTool = (value: string | null | undefined): value is HomeTool =>
   (HOME_TOOLS as readonly string[]).includes(value ?? "");
 
 /**
- * The card page a kept draft belongs to: its tile when it is a home tile, 照我的範本設計 when it
+ * The tool a kept draft belongs to: its tile when it is a home tile, 照我的範本設計 when it
  * holds a sample, else Manna 幫我設計.
  */
 export function startToolOf(draft: HomeDraft | null): HomeTool {
@@ -22,8 +29,8 @@ export function startToolOf(draft: HomeDraft | null): HomeTool {
   return "worksheet";
 }
 
-/** The questions of the card page, in the order a tool asks them. */
-export type StepKey = "sample" | "article" | "sheet" | "long" | "mode" | "confirm" | "lesson";
+/** The questions of the chat window, in the order a tool asks them (「要做什麼」 is the first row). */
+export type StepKey = "tool" | "sample" | "article" | "sheet" | "long" | "mode" | "confirm" | "lesson";
 
 /** 學生什麼時候做？ as chosen last time on this browser (null: never). */
 export function lastMode(): ReadingMode | null {
@@ -37,7 +44,6 @@ export function rememberMode(mode: ReadingMode): void {
 
 // ---------------------------------------------------------------- the words
 
-export const START_BACK = "回首頁";
 /** The two steps Manna decides on after reading the material: they are not numbered questions. */
 export const STEP_DISCOVERY = "Manna 讀完發現";
 export const STEP_CONFIRM = "最後確認";
@@ -50,6 +56,8 @@ export const SAMPLE_Q = "要照哪一份學習單的樣式？";
 export const longQuestion = (count: number): string => `這份課文有 ${count} 段，要怎麼用？`;
 export const MODE_Q = "學生什麼時候做？";
 export const CONFIRM_Q = "可以開始了";
+/** Under 可以開始了: the request box moved to the composer at the bottom of the chat. */
+export const CONFIRM_NOTE = "還有要交代的，打在下面。";
 export const LESSON_Q = "這節課放進哪個單元？";
 
 export const HINT_ARTICLE_UPLOAD = "Word、PDF 或圖片";
@@ -71,11 +79,18 @@ export const NO_EDIT = "不改了";
 export const EDIT = "改";
 export const LAST_TIME_TAG = "上次用這個";
 export const START_GO = "開始產生";
+/** The stepwise form's cancel: it goes back to the chat's first question. */
+export const START_OVER = "重新選";
 export const REQUEST_LABEL = "還有要交代 Manna 的嗎？（可以不寫）";
 /** What the sheet step answers with when the file stays the article. */
 export const SHEET_KEPT = "當成課文";
 export const MORE_SETTINGS = "更多設定（班級、題數、Bloom、題型）";
 export const ANSWERS_LABEL = "已經決定的";
+
+/** The chat window's first question, its composer and its send control. */
+export const HOME_Q = "今天想準備什麼？";
+export const HOME_PLACEHOLDER = "直接跟 Manna 說想準備什麼，或選上面一種開始";
+export const HOME_SEND = "送出";
 
 /** The labels of the answered rows above the card. */
 export const ROW_SAMPLE = "範本";
@@ -84,6 +99,7 @@ export const ROW_ARTICLE_MIMIC = "課文";
 export const ROW_SHEET = "這份檔案";
 export const ROW_LONG = "段落";
 export const ROW_MODE = "學生什麼時候做";
+export const ROW_TOOL = "要做什麼";
 
 export const COUNT_LABEL = "題數";
 export const COUNT_PLACEHOLDER = "自動";

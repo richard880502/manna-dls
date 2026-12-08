@@ -1,6 +1,6 @@
-// 我想逐步設計 (/start/stepwise): the home card is a link to it, the article card and the unit form
-// that live on the page (an existing unit, a new unit, the attached article going in as step 1's
-// material), the log's entry, and the lessons listed in 我的作品.
+// 我想逐步設計: the home page's chat window opens on it, the article card and the unit form that
+// follow (an existing unit, a new unit, the attached article going in as step 1's material), the log's
+// entry, and the lessons listed in 我的作品.
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
@@ -42,17 +42,17 @@ const row = (overrides: Partial<StepwiseLesson> = {}): StepwiseLesson => ({
 
 const stepwiseForm = async () => within(await screen.findByRole("form", { name: "逐步設計" }));
 
-describe("the 我想逐步設計 page", () => {
-  it("is a link from the home cards, with a subtitle of the seven steps", async () => {
+describe("我想逐步設計 in the home chat window", () => {
+  it("is a button of the seven steps, and pressing it asks the article question in place", async () => {
     mockApi(baseRoutes());
-    renderApp("/");
+    const user = userEvent.setup();
+    const { router } = renderApp("/");
     await screen.findByRole("heading", { name: HOME, level: 2 });
-    expect(screen.queryByRole("radiogroup", { name: "要做什麼" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Manna 幫我設計" })).toHaveAttribute("href", "/start/worksheet");
-    expect(screen.getByRole("link", { name: "照我的範本設計" })).toHaveAttribute("href", "/start/mimic");
-    expect(screen.getByRole("link", { name: "我想逐步設計" })).toHaveAttribute("href", "/start/stepwise");
-    expect(screen.getByRole("link", { name: "幫我檢核初稿" })).toHaveAttribute("href", "/draft-reviews");
-    expect(screen.getByRole("link", { name: "我想逐步設計" })).toHaveTextContent("七個步驟慢慢來");
+    const tile = screen.getByRole("button", { name: /^我想逐步設計/ });
+    expect(tile).toHaveTextContent("七個步驟慢慢來");
+    await user.click(tile);
+    expect(router.state.location.pathname).toBe("/");
+    await screen.findByRole("heading", { name: ARTICLE, level: 2 });
   });
 
   it("holds the unit form on the page, not the generator: no session is made and 更多設定 is hidden", async () => {

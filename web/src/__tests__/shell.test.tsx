@@ -125,7 +125,7 @@ describe("app shell: the sidebar", () => {
     await waitFor(() => expect(currentNav()).toEqual(["課程反思"]));
   });
 
-  it("＋新增備課 lists the four ways to start as links; a tool opens its own page, 檢核 is a link", async () => {
+  it("＋新增備課 lists the four ways to start; a tool asks its questions in the home chat window", async () => {
     signIn();
     mockApi(baseRoutes());
     const user = userEvent.setup();
@@ -134,23 +134,22 @@ describe("app shell: the sidebar", () => {
     expect(open).toHaveAttribute("aria-expanded", "false");
     await user.click(open);
     const menu = within(document.getElementById(open.getAttribute("aria-controls") ?? "") as HTMLElement);
-    // Each way to start is a link to its own place; nothing is "chosen" on the home page any more.
-    expect(menu.getByRole("link", { name: /Manna 幫我設計/ })).toHaveAttribute("href", "/start/worksheet");
-    expect(menu.getByRole("link", { name: /照我的範本設計/ })).toHaveAttribute("href", "/start/mimic");
-    expect(menu.getByRole("link", { name: /我想逐步設計/ })).toHaveAttribute("href", "/start/stepwise");
-    expect(menu.getByRole("link", { name: /幫我檢核初稿/ })).toHaveAttribute("href", "/draft-reviews");
+    // The three tools all lead to the home page (the tool rides in the router state); 檢核 has its own page.
     for (const name of [/Manna 幫我設計/, /照我的範本設計/, /我想逐步設計/]) {
-      expect(menu.queryByRole("button", { name })).not.toBeInTheDocument();
+      expect(menu.getByRole("link", { name })).toHaveAttribute("href", "/");
     }
+    expect(menu.getByRole("link", { name: /幫我檢核初稿/ })).toHaveAttribute("href", "/draft-reviews");
 
     await user.click(menu.getByRole("link", { name: /照我的範本設計/ }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/start/mimic"));
-    // No tool is carried in the history state: the address is the whole choice.
-    expect(router.state.location.state).toBeNull();
-    // That tool's card page opens on its first question.
+    // The page does not change: the questions are asked in the home page's chat window.
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
     const card = await screen.findByRole("region", { name: "要照哪一份學習單的樣式？" });
     expect(within(card).getByRole("button", { name: "上傳檔案" })).toBeInTheDocument();
     expect(within(card).getByRole("button", { name: "從範本挑選" })).toBeInTheDocument();
+    // Which tool is open is the first row of the answers list.
+    const answers = screen.getByRole("list", { name: "已經決定的" });
+    expect(within(answers).getByText("要做什麼")).toBeInTheDocument();
+    expect(within(answers).getByText("照我的範本設計")).toBeInTheDocument();
   });
 
   it.each([
