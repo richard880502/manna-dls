@@ -333,21 +333,6 @@
   gap: var(--space-sm);
 }
 
-/* The three tool cards are buttons (they choose a tool in the same window); the fourth (a link) sits
- * in the same row. */
-.prep-cards-tools {
-  display: grid;
-  grid-column: span 3;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-sm);
-}
-
-@supports (grid-template-columns: subgrid) {
-  .prep-cards-tools {
-    grid-template-columns: subgrid;
-  }
-}
-
 .prep-card {
   display: flex;
   flex-direction: column;
@@ -409,10 +394,8 @@
 }
 
 @media (max-width: 47.5rem) {
-  .prep-cards-grid,
-  .prep-cards-tools {
+  .prep-cards-grid {
     grid-template-columns: minmax(0, 1fr);
-    grid-column: auto;
   }
 
   .prep-card {
