@@ -1,4 +1,4 @@
-// 建立 (the generator, /create/:tool) and the home page's quick box: the tools, their words, which
+// 建立 (the generator, /create/:tool) and the card page (/start/:tool): the tools, their words, which
 // settings each one takes, and the typed-keyword shortcut. Fixed labels are the contract's
 // (docs: bloom-contract, "Shell and home" and Addendum 1; mimic-contract, "Frontend"), word for word,
 // except the home tiles' three titles (HOME_NAME), which the PI renamed in 2026-11 (docs/DESIGN.md).
@@ -17,7 +17,7 @@ export type KindTool = (typeof KIND_TOOLS)[number];
 
 /**
  * The tools the home page shows as tiles, in order. The other four stay reachable (the
- * conversation's 接下來可以 chips, typed words in the quick box, and /create/:tool).
+ * conversation's 接下來可以 chips and /create/:tool).
  */
 export const HOME_TOOLS = ["worksheet", "mimic", "stepwise"] as const satisfies readonly (Tool | "stepwise")[];
 
@@ -27,7 +27,6 @@ export const HOME_TOOLS = ["worksheet", "mimic", "stepwise"] as const satisfies 
  * and has no /create page. Choosing it opens the unit dialog instead of making a prep session.
  */
 export type HomeTool = (typeof HOME_TOOLS)[number];
-export const isStepwise = (tile: Tool | HomeTool | null): tile is "stepwise" => tile === "stepwise";
 
 export const isTool = (value: string | undefined): value is Tool => (TOOLS as readonly string[]).includes(value ?? "");
 
@@ -71,8 +70,8 @@ export const HOME_NAME: Record<HomeTool, string> = {
 export const STEPWISE_TAG = "逐步設計";
 /**
  * The four ways into prepping, defined once: the home page's four coloured cards and the sidebar's
- * 「＋新增備課」 menu both list exactly these. `tool` is the quick box's tile (null: not a tile,
- * the draft-review page); `subtitle` is the short line under the name.
+ * 「＋新增備課」 menu both list exactly these. `tool` is the guided start page's tool (null: not a
+ * tool, the draft-review page); `subtitle` is the short line under the name.
  */
 export interface PrepEntry {
   id: HomeTool | "review";
@@ -112,14 +111,6 @@ export const COUNT_HINT: Record<ReadingMode, string> = {
   during: "不含暖身和 Exit ticket；不填由 Manna 依段落決定",
   after: "不填就是 8 題",
 };
-
-/** The history state that sends the home page to a tool with its composer open (「＋新增備課」). */
-export interface StartTool {
-  startTool: HomeTool;
-}
-
-/** 逐步設計's box: the text is optional, and only names the lesson. */
-export const STEPWISE_PLACEHOLDER = "可以先寫這節課的名稱，也可以不寫，直接按送出";
 
 /** The generator's subtitle: what the tool makes from what. */
 export const TOOL_SUBTITLE: Record<Tool, string> = {
@@ -183,14 +174,9 @@ export const KEEP_AS_TEXT = "不用，當成課文";
 /** On 完整學習單, beside the 版型 select. */
 export const MIMIC_LINK = "或上傳你的學習單範本";
 
-/** The home quick box with 照我的學習單做: its two attach slots, their chips and what is missing. */
-export const ATTACH_SAMPLE = "附上學習單範本";
+/** The card page with 照我的學習單做: its two attach slots. */
 export const ATTACH_LESSON_TEXT = "附上課文";
-export const SAMPLE_CHIP_LABEL = "範本";
-export const LESSON_TEXT_CHIP_LABEL = "課文";
-export const QUICK_NEED_SAMPLE = "先附上你的學習單範本";
-export const QUICK_NEED_LESSON_TEXT = "先附上這節課的課文";
-/** The notice on the home quick box: the material moves into the 範本 slot, on the same page. */
+/** The notice on the card page: the material becomes the sample of 照我的範本設計 (/start/mimic). */
 export const TAKE_AS_SAMPLE = "把它當範本";
 
 /** Where 照這份的樣式做 goes: the mimic page with this material as the sample. */
@@ -201,26 +187,6 @@ export const mimicTemplatePath = (templateId: number) => `/create/mimic?template
 
 /** Where 用這篇出題 goes: a tool with this material (平台教材 or 我的教材) in the article slot. */
 export const toolMaterialPath = (tool: Tool, materialId: number) => `/create/${tool}?material=${materialId}`;
-
-/**
- * Typed words that pick a tile, in the contract's order (the first row that matches wins).
- * 照我的學習單做 comes first, so 「照我的學習單」 is not just 學習單.
- */
-const KEYWORDS: ReadonlyArray<readonly [Tool, readonly string[]]> = [
-  ["mimic", ["照我的", "照這份", "範本", "樣式", "模仿"]],
-  ["tiered", ["分層", "差異化"]],
-  ["activity", ["活動", "教案", "流程"]],
-  ["kit", ["套件"]],
-  ["worksheet", ["學習單"]],
-  ["comprehension", ["閱讀", "理解", "題目", "出題"]],
-];
-
-export function toolFromWords(text: string): Tool | null {
-  for (const [tool, words] of KEYWORDS) {
-    if (words.some((w) => text.includes(w))) return tool;
-  }
-  return null;
-}
 
 /**
  * The kinds a session can start with from these pages: a tool's kind, or `chat` (the home page's

@@ -535,11 +535,9 @@ describe("從教材挑選 (the picker)", () => {
       "GET /api/materials/31": detailOf(31, paper.title),
     });
     const user = userEvent.setup();
-    renderApp("/");
-    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 2 });
-    await user.click(screen.getByRole("radio", { name: "Manna 幫我設計" }));
-    await user.click(screen.getByRole("button", { name: "附上文章" }));
-    await user.click(within(screen.getByRole("group", { name: "附上文章" })).getByRole("button", { name: "從教材挑選" }));
+    renderApp("/start/worksheet");
+    const article = within(await screen.findByRole("region", { name: "這次要用哪一篇文章？" }));
+    await user.click(article.getByRole("button", { name: "從教材挑選" }));
     const dialog = within(await screen.findByRole("dialog", { name: "從教材挑選" }));
     await user.click(await dialog.findByRole("button", { name: `預覽「${paper.title}」` }));
     const preview = within(dialog.getByRole("region", { name: `預覽「${paper.title}」` }));
@@ -554,9 +552,14 @@ describe("從教材挑選 (the picker)", () => {
     await user.click(dialog.getByRole("button", { name: `預覽「${paper.title}」` }));
     await user.click(within(dialog.getByRole("region", { name: `預覽「${paper.title}」` })).getByRole("button", { name: "選用" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: `移除「${paper.title}」` })).toBeInTheDocument();
+    // The material is answered: it is a row in 已經決定的, with 改 to open the card again.
+    const decided = screen.getByRole("list", { name: "已經決定的" });
+    expect(decided).toHaveTextContent(paper.title);
+    expect(within(decided).getByRole("button", { name: "改文章" })).toBeInTheDocument();
     // A worksheet-looking material still asks whether it is a sample.
-    expect(screen.getByRole("group", { name: "這份看起來是一份學習單。要照它的樣式為新課文出題嗎？" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("region", { name: "這份看起來是一份學習單。要照它的樣式為新課文出題嗎？" }),
+    ).toBeInTheDocument();
   });
 
   it("從範本挑選 on the mimic page: 平台範本 cards show their sections, 看版型 opens the page, 選用 fills the sample", async () => {

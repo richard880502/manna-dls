@@ -12,7 +12,7 @@ export type { PickedTemplate, Sample } from "../../api/types";
 
 export type SampleWay = "upload" | "template";
 
-/** The home quick box's 附上學習單範本 menu: 上傳檔案 and 從範本挑選. */
+/** The 附上學習單範本 choices: 上傳檔案 and 從範本挑選. */
 export const SAMPLE_ATTACH: Array<[SampleWay, string]> = [
   ["upload", ATTACH_LABEL.upload],
   ["template", PICK_TEMPLATE],

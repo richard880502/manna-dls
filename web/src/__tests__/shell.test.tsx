@@ -125,7 +125,7 @@ describe("app shell: the sidebar", () => {
     await waitFor(() => expect(currentNav()).toEqual(["課程反思"]));
   });
 
-  it("＋新增備課 lists the four ways to start; a tool opens the home composer, 檢核 is a link", async () => {
+  it("＋新增備課 lists the four ways to start as links; a tool opens its own page, 檢核 is a link", async () => {
     signIn();
     mockApi(baseRoutes());
     const user = userEvent.setup();
@@ -134,18 +134,23 @@ describe("app shell: the sidebar", () => {
     expect(open).toHaveAttribute("aria-expanded", "false");
     await user.click(open);
     const menu = within(document.getElementById(open.getAttribute("aria-controls") ?? "") as HTMLElement);
-    expect(menu.getAllByRole("button").map((b) => b.textContent)).toEqual(
-      expect.arrayContaining([expect.stringContaining("Manna 幫我設計"), expect.stringContaining("照我的範本設計"), expect.stringContaining("我想逐步設計")]),
-    );
+    // Each way to start is a link to its own place; nothing is "chosen" on the home page any more.
+    expect(menu.getByRole("link", { name: /Manna 幫我設計/ })).toHaveAttribute("href", "/start/worksheet");
+    expect(menu.getByRole("link", { name: /照我的範本設計/ })).toHaveAttribute("href", "/start/mimic");
+    expect(menu.getByRole("link", { name: /我想逐步設計/ })).toHaveAttribute("href", "/start/stepwise");
     expect(menu.getByRole("link", { name: /幫我檢核初稿/ })).toHaveAttribute("href", "/draft-reviews");
+    for (const name of [/Manna 幫我設計/, /照我的範本設計/, /我想逐步設計/]) {
+      expect(menu.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
 
-    await user.click(menu.getByRole("button", { name: /照我的範本設計/ }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
-    // The tool is taken once: the history entry no longer carries it.
-    await waitFor(() => expect(router.state.location.state).toBeNull());
-    // The composer is open, with that tool chosen.
-    expect(await screen.findByRole("textbox", { name: "給 Manna 的要求" })).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "照我的範本設計" })).toHaveAttribute("aria-checked", "true");
+    await user.click(menu.getByRole("link", { name: /照我的範本設計/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/start/mimic"));
+    // No tool is carried in the history state: the address is the whole choice.
+    expect(router.state.location.state).toBeNull();
+    // That tool's card page opens on its first question.
+    const card = await screen.findByRole("region", { name: "要照哪一份學習單的樣式？" });
+    expect(within(card).getByRole("button", { name: "上傳檔案" })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "從範本挑選" })).toBeInTheDocument();
   });
 
   it.each([

@@ -99,7 +99,7 @@ select.is-small {
 }
 
 /* Pressed: the control gives a little under the finger. */
-:is(.primary-button, .secondary-button, .ghost-button, .decision-button, .prep-chip, .prep-send, .send-button):not(
+:is(.primary-button, .secondary-button, .ghost-button, .decision-button, .prep-chip, .prep-send):not(
     :disabled,
     [aria-disabled="true"]
   ):active {
@@ -115,8 +115,7 @@ select.is-small {
   cursor: not-allowed;
 }
 
-/* The round send arrow: the home composer and the prep conversation. */
-.send-button,
+/* The round send arrow of the prep conversation. */
 .prep-send {
   display: inline-grid;
   flex: none;
@@ -132,16 +131,16 @@ select.is-small {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  :is(.send-button, .prep-send):hover:not(:disabled) {
+  .prep-send:hover:not(:disabled) {
     background: var(--color-accent-hover);
   }
 }
 
-:is(.send-button, .prep-send):active:not(:disabled) {
+.prep-send:active:not(:disabled) {
   background: var(--color-accent-press);
 }
 
-:is(.send-button, .prep-send):disabled {
+.prep-send:disabled {
   background: var(--color-paper-3);
   color: var(--color-muted);
   cursor: not-allowed;
@@ -180,8 +179,7 @@ select.is-small {
   .ghost-button,
   .decision-button,
   .prep-chip,
-  .prep-send,
-  .send-button {
+  .prep-send {
     transition:
       background-color var(--dur-micro) var(--ease-out),
       border-color var(--dur-micro) var(--ease-out),

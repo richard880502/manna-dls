@@ -9,6 +9,7 @@ import { ClassPage } from "./pages/ClassPage";
 import { ClassesPage } from "./pages/ClassesPage";
 import { CommunityPage } from "./pages/CommunityPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { StartPage } from "./pages/StartPage";
 import { WelcomePage } from "./pages/WelcomePage";
 import { TeacherCardPage } from "./pages/TeacherCardPage";
 import { CorePage } from "./pages/CorePage";
@@ -85,8 +86,10 @@ export function AppRoutes() {
           </RequireAuth>
         }
       >
-        {/* 首頁: a quick box, prep tools, draft review and recent sessions. */}
+        {/* 首頁: the four prep cards, draft review and recent sessions. */}
         <Route index element={<PrepHomePage />} />
+        {/* 引導開始: one question per card, then the prep conversation. */}
+        <Route path="start/:tool" element={<StartPage />} />
         {/* 建立: one generator per tool (閱讀理解題, 差異化學習單, 課堂活動, 教學套件, 完整學習單). */}
         <Route path="create" element={<Navigate to="/create/comprehension" replace />} />
         <Route path="create/:tool" element={<CreatePage />} />

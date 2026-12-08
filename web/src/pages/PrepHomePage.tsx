@@ -1,9 +1,8 @@
 import { useApp } from "../context/AppContext";
-import { api } from "../api/client";
 import { ActivityStrip } from "../components/home/ActivityStrip";
 import { GrowthCard } from "../components/home/GrowthCard";
 import { MyShares } from "../components/home/MyShares";
-import { QuickBox } from "../components/home/QuickBox";
+import { PrepCards } from "../components/home/PrepCards";
 import { RecentUnit } from "../components/home/RecentUnit";
 import { SetupChecklist } from "../components/home/SetupChecklist";
 import { Trending } from "../components/home/Trending";
@@ -12,7 +11,6 @@ import { OncePerPage } from "../components/OncePerPage";
 import { Greeting } from "../components/shell/Greeting";
 import { useShellHome } from "../components/shell/useShellHome";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
-import { useLoad } from "../lib/useLoad";
 import { useMediaQuery } from "../lib/useMediaQuery";
 
 /** The sidebar's width class: from here the greeting sits in the top bar instead of on the page. */
@@ -20,7 +18,7 @@ const WIDE_QUERY = "(min-width: 56.25rem)";
 
 /**
  * 首頁: 「完成設定」 while something is left to set up (#313 B), what happened lately (a strip), what she added to her unit ideas, the four ways into
- * prepping (and the composer they open), and the unit she touched last. With 社群 on, a right
+ * prepping (links to their guided start pages), and the unit she touched last. With 社群 on, a right
  * column shows 本週熱門 and 我的分享; with it off the main column takes the width.
  */
 export function PrepHomePage() {
@@ -28,7 +26,6 @@ export function PrepHomePage() {
   const { communityEnabled } = useApp();
   const wide = useMediaQuery(WIDE_QUERY);
   const shell = useShellHome();
-  const units = useLoad(api.listUnits);
   const home = shell?.data ?? null;
   return (
     <OncePerPage>
@@ -39,7 +36,7 @@ export function PrepHomePage() {
         <ActivityStrip lookback={home?.lookback ?? null} />
         <div className="home-main">
           <GrowthCard growth={home?.growth ?? null} />
-          <QuickBox units={units.data} />
+          <PrepCards />
           {home ? (
             <RecentUnit home={home} />
           ) : shell?.error ? (

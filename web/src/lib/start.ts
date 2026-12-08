@@ -1,0 +1,95 @@
+// The guided start page (/start/:tool, issue #321): the words it shows and the small pure rules
+// behind it. Every fixed string lives here so the tests can read the same words the page shows.
+import type { HomeTool, ReadingMode } from "./create";
+import { HOME_TOOLS } from "./create";
+import type { HomeDraft } from "./longMaterial";
+import { START_LAST_MODE_KEY, readStored, writeStored } from "./storage";
+
+/** Where one home tile's card page lives. */
+export const startPath = (tool: HomeTool): string => `/start/${tool}`;
+
+export const isHomeTool = (value: string | undefined): value is HomeTool =>
+  (HOME_TOOLS as readonly string[]).includes(value ?? "");
+
+/**
+ * The card page a kept draft belongs to: its tile when it is a home tile, 照我的範本設計 when it
+ * holds a sample, else Manna 幫我設計.
+ */
+export function startToolOf(draft: HomeDraft | null): HomeTool {
+  const tool = draft?.clicked?.tool;
+  if (tool === "mimic" || tool === "stepwise") return tool;
+  if (draft?.sample && tool !== "worksheet") return "mimic";
+  return "worksheet";
+}
+
+/** The questions of the card page, in the order a tool asks them. */
+export type StepKey = "sample" | "article" | "sheet" | "long" | "mode" | "confirm" | "lesson";
+
+/** 學生什麼時候做？ as chosen last time on this browser (null: never). */
+export function lastMode(): ReadingMode | null {
+  const value = readStored(START_LAST_MODE_KEY);
+  return value === "during" || value === "after" ? value : null;
+}
+
+export function rememberMode(mode: ReadingMode): void {
+  writeStored(START_LAST_MODE_KEY, mode);
+}
+
+// ---------------------------------------------------------------- the words
+
+export const START_BACK = "回首頁";
+/** The two steps Manna decides on after reading the material: they are not numbered questions. */
+export const STEP_DISCOVERY = "Manna 讀完發現";
+export const STEP_CONFIRM = "最後確認";
+export const stepLine = (i: number, n: number): string => `第 ${i} 題，共 ${n} 題`;
+
+export const ARTICLE_Q_WORKSHEET = "這次要用哪一篇文章？";
+export const ARTICLE_Q_MIMIC = "這節課的課文是哪一篇？";
+export const ARTICLE_Q_STEPWISE = "這節課要讀哪一篇文章？";
+export const SAMPLE_Q = "要照哪一份學習單的樣式？";
+export const longQuestion = (count: number): string => `這份課文有 ${count} 段，要怎麼用？`;
+export const MODE_Q = "學生什麼時候做？";
+export const CONFIRM_Q = "可以開始了";
+export const LESSON_Q = "這節課放進哪個單元？";
+
+export const HINT_ARTICLE_UPLOAD = "Word、PDF 或圖片";
+export const HINT_ARTICLE_LIBRARY = "平台教材，或你以前放過的";
+export const HINT_ARTICLE_PASTE = "直接貼上課文";
+export const HINT_LATER = "進去後，在第一步再放";
+export const HINT_SAMPLE_UPLOAD = "你以前用過的學習單";
+export const HINT_SAMPLE_TEMPLATE = "平台範本，或你存過的範本";
+export const HINT_TAKE_AS_SAMPLE = "換成「照我的範本設計」，接著再放課文";
+export const HINT_KEEP_AS_TEXT = "照一般課文出題";
+export const HINT_PICK_PARAGRAPHS = "挑這節課要讀的段落";
+export const HINT_EDIT_TEXT = "刪掉不需要的部分";
+export const HINT_USE_ALL = "產生會比較久";
+
+export const LATER = "之後再放";
+export const USE_ALL = "全部都用";
+export const TRY_EXEMPLAR = "用範例試試";
+export const NO_EDIT = "不改了";
+export const EDIT = "改";
+export const LAST_TIME_TAG = "上次用這個";
+export const START_GO = "開始產生";
+export const REQUEST_LABEL = "還有要交代 Manna 的嗎？（可以不寫）";
+/** What the sheet step answers with when the file stays the article. */
+export const SHEET_KEPT = "當成課文";
+export const MORE_SETTINGS = "更多設定（班級、題數、Bloom、題型）";
+export const ANSWERS_LABEL = "已經決定的";
+
+/** The labels of the answered rows above the card. */
+export const ROW_SAMPLE = "範本";
+export const ROW_ARTICLE = "文章";
+export const ROW_ARTICLE_MIMIC = "課文";
+export const ROW_SHEET = "這份檔案";
+export const ROW_LONG = "段落";
+export const ROW_MODE = "學生什麼時候做";
+
+export const COUNT_LABEL = "題數";
+export const COUNT_PLACEHOLDER = "自動";
+/** Above the article options when the card was opened with 「改」 and a material is already there. */
+export const currentChoiceLine = (title: string): string => `現在用的是：${title}`;
+
+/** The request box's placeholders, as the home composer had them. */
+export const QUICK_PLACEHOLDER = "例如：B1 程度，多一點需要推論的題目";
+export const MIMIC_PLACEHOLDER = "例如：照這份的樣式，題目少一點、加一題寫作";

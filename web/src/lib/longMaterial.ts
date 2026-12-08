@@ -130,7 +130,7 @@ export const selectedLine = (selected: number, total: number): string => `只用
 
 // ---------------------------------------------------------------- the home page's draft
 
-/** Everything the home quick box holds: kept so that Back, or 回上一步, finds it all again. */
+/** Everything the card page (/start/:tool) holds: kept so that Back, or 回上一步, finds it all again. */
 export interface HomeDraft {
   text: string;
   choice: MaterialChoice | null;
@@ -149,6 +149,10 @@ export interface HomeDraft {
   mode?: ReadingMode;
   /** 「Manna 幫我設計」's 題數 as typed ("": Manna decides). */
   count?: string;
+  /** 「Manna 幫我設計」: 學生什麼時候做？ was answered on the card page. */
+  modeDone?: boolean;
+  /** 「我想逐步設計」: the article is put in later (之後再放). */
+  later?: boolean;
 }
 
 export const emptyHomeDraft = (): HomeDraft => ({
@@ -174,6 +178,8 @@ function asDraft(value: unknown): HomeDraft | null {
     unitId: typeof v.unitId === "number" ? v.unitId : null,
     mode: v.mode === "after" ? "after" : "during",
     count: typeof v.count === "string" ? v.count : "",
+    modeDone: v.modeDone === true,
+    later: v.later === true,
   };
 }
 
@@ -186,11 +192,14 @@ export const rememberOrigin = (sessionId: number, draft: HomeDraft) => writeJson
 export const loadOrigin = (sessionId: number): HomeDraft | null => asDraft(readJson(ORIGIN_PREFIX + sessionId, "session"));
 
 /**
- * The home box as far as a conversation still tells it, for 回上一步 when the box's own draft is
- * gone (another browser, cleared storage): the first request and the material.
+ * The card page (/start/:tool) as far as a conversation still tells it, for 回上一步 when the page's
+ * own draft is gone (another browser, cleared storage): the first request, the material (its
+ * long-material notice already answered), and — from the first turn's kind — 學生什麼時候做, so
+ * nothing is asked again.
  */
 export function draftFromSession(s: PrepSession): HomeDraft {
   const first = s.turns[0]?.request ?? "";
+  const kind = s.turns[0]?.kind;
   const labels: string[] = Object.values(TOOL_CHIP);
   const selected = s.options?.paragraph_ids;
   return {
@@ -209,6 +218,14 @@ export function draftFromSession(s: PrepSession): HomeDraft {
         }
       : null,
     selection: selected && selected.length > 0 ? selected : null,
+    // The session was made with this material, so its long-material notice is already answered.
+    longOk: s.material ? s.material.id : null,
+    // 邊讀邊做／讀完再做 is told by the first turn's kind; any other kind leaves it unanswered.
+    ...(kind === "comprehension"
+      ? { mode: "after" as const, modeDone: true }
+      : kind === "worksheet"
+        ? { mode: "during" as const, modeDone: true }
+        : {}),
   };
 }
 
