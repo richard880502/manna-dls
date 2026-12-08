@@ -246,14 +246,14 @@ describe("首頁: the chat window", () => {
     ["Manna 幫我設計", "這次要用哪一篇文章？"],
     ["照我的範本設計", "要照哪一份學習單的樣式？"],
     ["我想逐步設計", "這節課要讀哪一篇文章？"],
+    ["幫我檢核初稿", "要檢核的初稿在哪裡？"],
   ])("asks %s's first question in place, and names it in 要做什麼", async (name, question) => {
     signIn();
     mockApi(baseRoutes());
     const user = userEvent.setup();
     const { router } = renderApp("/");
     const group = within(await screen.findByRole("group", { name: HOME }));
-    // The three tools are buttons of the question, 幫我檢核初稿 stays a link, and the composer is under them.
-    expect(screen.getByRole("link", { name: "幫我檢核初稿" })).toHaveAttribute("href", "/draft-reviews");
+    // All four tiles are buttons of the question, and the composer is under them.
     expect(screen.getByRole("textbox", { name: REQUEST })).toBeInTheDocument();
     await user.click(group.getByRole("button", { name: new RegExp(`^${name}`) }));
     // The question is asked in the same window: the path never leaves /.

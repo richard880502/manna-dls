@@ -54,22 +54,18 @@ export function NewPrepMenu({ collapsed, onNavigate }: { collapsed: boolean; onN
       </button>
       {open && (
         <ul className="new-prep-panel" id="new-prep-menu" aria-label="新增備課" style={placeAt}>
-          {PREP_ENTRIES.map((entry) => {
-            const tool = entry.tool;
-            const link = tool === null ? { to: "/draft-reviews" } : startLink(tool);
-            return (
+          {PREP_ENTRIES.map((entry) => (
             <li key={entry.id}>
               <Link
                 className={`new-prep-item is-${entry.tone}`}
-                {...link}
+                {...startLink(entry.tool)}
                 onClick={done}
               >
                 <span className="new-prep-title">{entry.title}</span>
                 <span className="new-prep-sub">{entry.subtitle}</span>
               </Link>
             </li>
-            );
-          })}
+          ))}
         </ul>
       )}
     </div>

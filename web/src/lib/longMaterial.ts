@@ -3,6 +3,7 @@ import { DRAFT_PREFIX, ORIGIN_PREFIX, readJson, writeJson } from "./storage";
 // and the worksheet page when a material is long or generation fails because of it.
 import type { MaterialChoice, PrepSession, Sample } from "../api/types";
 import { TOOL_CHIP, type HomeTool, type ReadingMode, type Tool } from "./create";
+import type { ChatTool } from "./start";
 
 /** A material with more paragraphs than this is longer than one lesson: the notice shows. */
 export const LONG_MATERIAL_PARAGRAPHS = 40;
@@ -250,5 +251,5 @@ export function draftFromSession(s: PrepSession): HomeDraft {
  */
 export interface HomeRestore {
   restore?: HomeDraft;
-  startTool?: HomeTool;
+  startTool?: ChatTool;
 }

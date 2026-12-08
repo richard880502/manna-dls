@@ -4721,7 +4721,7 @@ interface LessonDeletePreview { worksheets: number; runs: number; }
 
 - 送 `POST /api/materials/upload` 時多帶 `read_layout=true`（Phase 2.10「什麼時候辨識」第 4 點）。OCR 開啟時 PDF 回應 `ocr.status = "queued"`。
 - 上傳區寫明「上傳的 PDF 會先用文字辨識服務讀取版面，再由 Manna 分成區塊。」。辨識服務與紀錄規則同 Phase 2.10（不記圖或文字）。
-- **辨識中**：「Manna 正在讀初稿的版面（第 n／m 頁）…」與「讀好就可以按「儲存初稿並檢核」，不用重新上傳。」，每幾秒問一次；按鈕停用（這時伺服器對 `POST /api/draft-reviews` 回 409，同 Phase 2.10）。讀好後就能送出，不必重新上傳。
+- **辨識中**：「Manna 正在讀初稿的版面（第 n／m 頁）…」與「讀好就可以按「開始檢核」，不用重新上傳。」，每幾秒問一次；按鈕停用（這時伺服器對 `POST /api/draft-reviews` 回 409，同 Phase 2.10）。讀好後就能送出，不必重新上傳。
 - **辨識失敗**：原因與「再試一次」，加上「也可以直接送出，Manna 會改用檔案裡的文字分區塊。」；送出就用文字層，和以前一樣。
 - **OCR 沒有開啟**（`ocr.status` 仍是 `none`，文字來自檔案）：「這次沒有用文字辨識，會直接用檔案裡的文字分區塊。」，分法和以前一樣。
 - **辨識完但沒有讀到字**（`ocr.status = "done"`，文字仍來自檔案）：「文字辨識沒有讀到文字，會直接用檔案裡的文字分區塊。」。

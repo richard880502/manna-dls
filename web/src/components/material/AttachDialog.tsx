@@ -4,7 +4,6 @@ import { UPLOAD_WARNING } from "../../lib/materials";
 import { Dialog } from "../Dialog";
 import { Icon, type IconName } from "../Icon";
 import { useFirstOnPage } from "../OncePerPage";
-import type { usePopover } from "../Popover";
 import { LibraryStep, type MaterialChoice, type PickedMaterial } from "./MaterialChooser";
 
 export type AttachWay = "upload" | "library" | "paste";
@@ -21,47 +20,6 @@ export const ARTICLE_WAYS: ReadonlyArray<readonly [AttachWay, string]> = [
   ["library", ATTACH_LABEL.library],
   ["paste", ATTACH_LABEL.paste],
 ];
-
-export function AttachMenu<W extends IconName>({
-  id,
-  label,
-  icon,
-  ways,
-  menu: { open, toggle, close, rootRef, triggerRef, onBlur },
-  disabled,
-  onPick,
-}: {
-  id: string;
-  label: string;
-  icon: "paperclip" | "template";
-  ways: ReadonlyArray<readonly [W, string]>;
-  menu: ReturnType<typeof usePopover>;
-  disabled: boolean;
-  onPick: (way: W) => void;
-}) {
-  return (
-    <div className="popover-root" ref={rootRef} onBlur={onBlur}>
-      <button ref={triggerRef} type="button" className="tool-button" aria-expanded={open} aria-controls={id}
-        disabled={disabled} onClick={toggle}>
-        <Icon name={icon} />
-        {label}
-      </button>
-      {open && (
-        <div className="popover" id={id} role="group" aria-label={label}>
-          {ways.map(([way, text]) => (
-            <button key={way} type="button" className="popover-item" onClick={() => {
-              close();
-              onPick(way);
-            }}>
-              <Icon name={way} />
-              {text}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
 
 /** The privacy reminder, said once on the page (an upload form in a dialog may say it instead). */
 export function PrivacyReminder() {

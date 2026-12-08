@@ -22,20 +22,6 @@
   background: var(--color-field);
 }
 
-.draft-review-setup {
-  display: grid;
-  gap: var(--space-md);
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.draft-review-setup :is(.draft-review-attach, .draft-review-submit, .attach-privacy) {
-  margin-block-start: 0;
-}
-
-.draft-review-setup .draft-review-submit {
-  justify-content: flex-end;
-}
-
 .draft-review-field > :is(input, select, textarea) {
   min-width: 0;
   max-width: 100%;
@@ -66,17 +52,6 @@
   display: grid;
   gap: var(--space-2xs);
   margin-block: var(--space-xs);
-}
-
-.draft-review-method {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-}
-
-.draft-review-method legend {
-  margin-bottom: var(--space-xs);
-  font-weight: var(--weight-strong);
 }
 
 .draft-review-columns {
