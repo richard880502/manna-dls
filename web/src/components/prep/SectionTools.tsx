@@ -74,7 +74,9 @@ export function SectionTools({
   }
 
   const inMenu = more !== undefined;
-  const itemClass = inMenu ? "popover-item" : "decision-button";
+  // Under an answer the tools are quiet text buttons (#330): Manna's suggestions below them are
+  // what a teacher presses most, so they carry the weight.
+  const itemClass = inMenu ? "popover-item" : "prep-tool";
   const { open, toggle, close, rootRef, triggerRef, onBlur } = menu;
   const closeAndFocus = useCallback(() => {
     close();
@@ -172,7 +174,7 @@ export function SectionTools({
   }
 
   return (
-    <div className="prep-tools">
+    <div className="prep-tools is-quiet">
       {copy}
       {rating}
       {children}

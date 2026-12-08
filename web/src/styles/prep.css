@@ -149,23 +149,32 @@
   border-color: var(--color-manna-ink);
 }
 
-.prep-chips.is-quiet .prep-chip {
-  border-color: var(--color-rule-strong);
-  background: var(--color-field);
-  color: var(--color-ink-2);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-regular);
+/* 接著可以問 (#330): one suggestion per line, the whole line pressable; a long one wraps inside its
+ * own box, so the boxes never stand uneven side by side. */
+.prep-chips.is-stacked {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.prep-chips.is-stacked .prep-chip {
+  justify-content: flex-start;
+  padding-block: var(--space-xs);
+  border-radius: var(--radius-card);
+}
+
+.prep-follow-ups {
+  display: grid;
+  gap: var(--space-xs);
+  margin-top: var(--space-lg);
+}
+
+.prep-follow-ups > p {
+  margin: 0;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .prep-chip:not(:disabled):hover {
     background: var(--color-manna-wash-2);
-  }
-
-  .prep-chips.is-quiet .prep-chip:not(:disabled):hover {
-    border-color: var(--color-accent);
-    background: var(--color-accent-wash);
-    color: var(--color-accent-text);
   }
 }
 
@@ -269,6 +278,60 @@
 
 .prep-tools .error-text {
   flex-basis: 100%;
+}
+
+/* 複製・有幫助・不合用 under an answer (#330): small, muted text buttons with no frame, separated by
+ * a dot; the one rated is in the accent colour. Each still takes a full touch target. */
+.prep-tools.is-quiet {
+  gap: 0;
+  margin-top: var(--space-xs);
+}
+
+.prep-tool {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--hit);
+  padding: 0 var(--space-xs);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-muted);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+  cursor: pointer;
+}
+
+.prep-tool + .sr-only + .prep-tool::before,
+.prep-tool + .prep-tool::before {
+  margin-right: var(--space-xs);
+  margin-left: calc(-1 * var(--space-xs));
+  color: var(--color-rule-strong);
+  content: "·";
+}
+
+/* Here 複製 takes only the width of the word shown: keeping room for 已複製 left a gap before the
+ * next tool, and a quiet text row can take the small shift while 已複製 shows. */
+.prep-tool .copy-labels > .is-inactive {
+  display: none;
+}
+
+.prep-tool[aria-pressed="true"] {
+  color: var(--color-accent-text);
+  font-weight: var(--weight-strong);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .prep-tool:not([aria-pressed="true"]):hover {
+    color: var(--color-ink);
+    text-decoration: underline;
+  }
+}
+
+@media (forced-colors: active) {
+  .prep-tool[aria-pressed="true"] {
+    text-decoration: underline;
+  }
 }
 
 .prep-failed {

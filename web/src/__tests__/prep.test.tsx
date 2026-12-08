@@ -978,10 +978,15 @@ describe("備課對話 (session page)", () => {
     expect(within(screen.getByRole("region", { name: "你的教材" })).getByRole("button", { name: "Rainy Day Reader" })).toBeInTheDocument();
     expect(screen.getByText("外部資源（影片、網站）搜尋還沒有開放。")).toBeInTheDocument();
 
-    // ask: the answer and its follow-ups as chips that ask again.
+    // ask: the answer and its follow-ups as chips that ask again, under 接著可以問 (#330).
     expect(screen.getByText("可以先問學生上次忘記帶傘的經驗。")).toBeInTheDocument();
-    const followUps = within(screen.getByRole("group", { name: "接著問" }));
+    const followUpsGroup = screen.getByRole("group", { name: "接著問" });
+    const followUps = within(followUpsGroup);
     expect(followUps.getByRole("button", { name: "給我一段英文開場白" })).toBeInTheDocument();
+    expect(followUpsGroup.previousElementSibling).toHaveTextContent("接著可以問：");
+    // The answer's 複製 and ratings keep their names; they come before the suggestions.
+    const copyAnswer = screen.getAllByRole("button", { name: "複製這個回答" }).at(-1)!;
+    expect(copyAnswer.compareDocumentPosition(followUpsGroup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     // failed: the error and 再試一次, which sends the same kind and request again.
     expect(screen.getByText("Manna 這次沒有回應，請再試一次。")).toBeInTheDocument();
