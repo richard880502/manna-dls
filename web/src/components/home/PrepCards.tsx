@@ -12,25 +12,23 @@ export function PrepCards({ onChoose }: { onChoose: (tool: ChatTool) => void }) 
 
   return (
     <div className="prep-cards-grid" role="group" aria-label={HOME_Q}>
-      <div className="prep-cards-tools">
-        {PREP_ENTRIES.map((entry) => (
-          <button
-            key={entry.id}
-            type="button"
-            className={`prep-card is-${entry.tone}`}
-            aria-labelledby={`${ids}-${entry.id}-name`}
-            aria-describedby={`${ids}-${entry.id}-sub`}
-            onClick={() => onChoose(entry.tool)}
-          >
-            <span className="prep-card-title" id={`${ids}-${entry.id}-name`}>
-              {entry.title}
-            </span>
-            <span className="prep-card-sub" id={`${ids}-${entry.id}-sub`}>
-              {entry.subtitle}
-            </span>
-          </button>
-        ))}
-      </div>
+      {PREP_ENTRIES.map((entry) => (
+        <button
+          key={entry.id}
+          type="button"
+          className={`prep-card is-${entry.tone}`}
+          aria-labelledby={`${ids}-${entry.id}-name`}
+          aria-describedby={`${ids}-${entry.id}-sub`}
+          onClick={() => onChoose(entry.tool)}
+        >
+          <span className="prep-card-title" id={`${ids}-${entry.id}-name`}>
+            {entry.title}
+          </span>
+          <span className="prep-card-sub" id={`${ids}-${entry.id}-sub`}>
+            {entry.subtitle}
+          </span>
+        </button>
+      ))}
     </div>
   );
 }
