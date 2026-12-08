@@ -89,6 +89,9 @@ pub(super) struct StepCall {
     pub(super) fake_context: Value,
     /// Always set: the gateway hangs on a runaway output without one.
     pub(super) max_tokens: u32,
+    /// The teacher's own material this call carries (a template section written from it): listed
+    /// in the snapshot as `material_id`, so the research copy is cleared when she deletes it.
+    pub(super) supplied_material_id: Option<i64>,
 }
 
 pub(super) enum StepResult<T> {
@@ -181,6 +184,26 @@ where
     // The teacher's own material stays out of the snapshot too.
     redact.push(("supplied_material", "教師提供的素材"));
     let w = &run.input.worksheet;
+    let mut snapshot = serde_json::Map::from_iter([
+        ("class_context".to_string(), json!(run.input.class_snapshot)),
+        (
+            "worksheet".to_string(),
+            json!({
+                "id": w.id,
+                "run_no": run.run_no,
+                "paragraph_ids": w.material.paragraphs.iter()
+                    .map(|p| p.id.as_str()).collect::<Vec<_>>(),
+                "material_source": w.material.source,
+                "settings": w.settings,
+                "core_used": core_used,
+            }),
+        ),
+    ]);
+    // The teacher's own material this call carries, so the research copy is cleared when she
+    // deletes it.
+    if let Some(id) = call.supplied_material_id {
+        snapshot.insert("material_id".to_string(), json!(id));
+    }
     let c = generation::Call {
         key: info.key,
         scaffold: info.scaffold,
@@ -192,21 +215,7 @@ where
         fake_context: call.fake_context,
         max_tokens: call.max_tokens,
         temperature: run.temperature,
-        snapshot: serde_json::Map::from_iter([
-            ("class_context".to_string(), json!(run.input.class_snapshot)),
-            (
-                "worksheet".to_string(),
-                json!({
-                    "id": w.id,
-                    "run_no": run.run_no,
-                    "paragraph_ids": w.material.paragraphs.iter()
-                        .map(|p| p.id.as_str()).collect::<Vec<_>>(),
-                    "material_source": w.material.source,
-                    "settings": w.settings,
-                    "core_used": core_used,
-                }),
-            ),
-        ]),
+        snapshot,
         progress: info
             .retry_note
             .then(|| (run.progress.clone(), info.progress)),
@@ -455,6 +464,7 @@ pub(super) async fn step_tasks(
             schema,
             fake_context,
             max_tokens: tasks_max_tokens(only_nos.as_ref().map_or(run.paragraphs.len(), Vec::len)),
+            supplied_material_id: None,
         },
         |raw: &RawTasks| {
             evaluate_tasks(
@@ -569,6 +579,7 @@ pub(super) async fn step_warmup(
             schema: schemas::warmup_schema(),
             fake_context,
             max_tokens: WARMUP_MAX_TOKENS,
+            supplied_material_id: None,
         },
         |raw: &RawWarmup| {
             evaluate_warmup(
@@ -712,6 +723,7 @@ pub(super) async fn step_scaffolds(
                 targets.len(),
                 targets.iter().map(|t| t.items.len()).sum(),
             ),
+            supplied_material_id: None,
         },
         |raw: &RawScaffolds| {
             evaluate_scaffolds(
@@ -778,6 +790,7 @@ pub(super) async fn step_exit(
             schema: schemas::exit_schema(),
             fake_context,
             max_tokens: EXIT_MAX_TOKENS,
+            supplied_material_id: None,
         },
         |raw: &RawExit| {
             evaluate_exit(

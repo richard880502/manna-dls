@@ -190,7 +190,8 @@ pub struct SupplyMaterial {
 /// `POST /api/worksheets/:id/blocks/:block_id/supplied-material` (「把素材交給 Manna」) → 202 with
 /// the worksheet state, the same reply as `regenerate_block`. The body carries exactly one of
 /// `material_id` (a material she can read) or `material` (pasted text, saved as her own material
-/// first and then used).
+/// first and then used). The refusals of `ws_ai::check_can_supply` come first — 400/404, and 409
+/// while a run is in progress — so nothing is created when the block cannot take the material.
 pub async fn supply_block_material(
     State(state): State<AppState>,
     teacher: AuthTeacher,
@@ -200,7 +201,7 @@ pub async fn supply_block_material(
     let input = WorksheetService::new(&state.db)
         .prepare_generation(teacher.id(), teacher.track(), id)
         .await?;
-    ws_ai::check_takes_material(&state, &input, &block_id).await?;
+    ws_ai::check_can_supply(&state, &input, &block_id).await?;
     let material_id = match (req.material_id, req.material) {
         (Some(material_id), None) => material_id,
         (None, Some(pasted)) => {

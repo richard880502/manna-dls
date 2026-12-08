@@ -23,14 +23,19 @@ const PRIVATE_SEED_TASK: &str = "SECRET-SEED-TASK-LYNX";
 /// The author's 教師備註 on a block, and the note her own generation left on one.
 const PRIVATE_TEACHER_NOTE: &str = "SECRET-TEACHER-NOTE-MARTEN";
 const PRIVATE_BLOCK_MESSAGE: &str = "SECRET-BLOCK-MESSAGE-PLOVER";
+/// The material a block was written from, named on the block itself.
+const PRIVATE_SUPPLIED_TITLE: &str = "SECRET-SUPPLIED-TITLE-HERON";
 
-/// Writes a 教師備註 and a block message on the first block of the owner's worksheet.
+/// Writes a 教師備註, a block message and the material the block was written from on the first
+/// block of the owner's worksheet.
 async fn write_author_notes(app: &common::TestApp, t: &str, id: i64) {
     let (s, v) = app.get(&format!("/api/worksheets/{id}"), Some(t)).await;
     assert_eq!(s, StatusCode::OK, "{v}");
     let mut content = v["content"].clone();
     content["blocks"][0]["teacher_notes"] = json!(PRIVATE_TEACHER_NOTE);
     content["blocks"][0]["message"] = json!(PRIVATE_BLOCK_MESSAGE);
+    content["blocks"][0]["supplied_material"] =
+        json!({"material_id": 1, "title": PRIVATE_SUPPLIED_TITLE});
     let (s, v) = app
         .put(
             &format!("/api/worksheets/{id}"),
@@ -45,13 +50,19 @@ async fn write_author_notes(app: &common::TestApp, t: &str, id: i64) {
         PRIVATE_TEACHER_NOTE
     );
     assert_eq!(v["content"]["blocks"][0]["message"], PRIVATE_BLOCK_MESSAGE);
+    assert_eq!(
+        v["content"]["blocks"][0]["supplied_material"],
+        json!({"material_id": 1, "title": PRIVATE_SUPPLIED_TITLE})
+    );
 }
 
-/// `content` without what a copy never takes from the author's blocks.
+/// `content` without what a copy never takes from the author's blocks: the notes and the message
+/// are emptied, and the supplied material is taken off (the field is skipped when there is none).
 fn without_author_notes(mut content: Value) -> Value {
     for b in content["blocks"].as_array_mut().unwrap() {
         b["teacher_notes"] = json!("");
         b["message"] = Value::Null;
+        b.as_object_mut().unwrap().remove("supplied_material");
     }
     content
 }
@@ -1230,7 +1241,12 @@ async fn the_remix_is_a_private_copy_with_none_of_the_owners_links() {
     assert!(state["content"].to_string().contains("\"answer\""));
     assert_no_private_text(
         &state,
-        &["T-REMIX-OWNER", PRIVATE_TEACHER_NOTE, PRIVATE_BLOCK_MESSAGE],
+        &[
+            "T-REMIX-OWNER",
+            PRIVATE_TEACHER_NOTE,
+            PRIVATE_BLOCK_MESSAGE,
+            PRIVATE_SUPPLIED_TITLE,
+        ],
     );
     // 「改編自」: the title and how the owner chose to be shown, nothing more.
     assert_eq!(state["remixed_from"]["id"], ws);

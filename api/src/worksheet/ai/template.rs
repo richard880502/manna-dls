@@ -189,14 +189,22 @@ pub(super) async fn supplied(
 }
 
 /// The material a block already has (`block.supplied_material`), read again for a regeneration;
-/// `None` when the block has none or the material can no longer be used (any error).
+/// `None` when the block has none or the material can no longer be used for her (it is gone, she
+/// cannot read it, or it has no text): the block then waits for material again. Every other error
+/// is returned, so a temporary failure does not silently drop the material.
 pub(super) async fn supplied_of(
     db: &sqlx::PgPool,
     teacher_id: i64,
     block: &Block,
-) -> Option<Supplied> {
-    let m = block.supplied_material.as_ref()?;
-    supplied(db, teacher_id, m.material_id).await.ok()
+) -> AppResult<Option<Supplied>> {
+    let Some(m) = block.supplied_material.as_ref() else {
+        return Ok(None);
+    };
+    match supplied(db, teacher_id, m.material_id).await {
+        Ok(s) => Ok(Some(s)),
+        Err(AppError::BadRequest(_) | AppError::NotFound(_)) => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 /// The `supplied_material` variable: `《{title}》` on the first line, then the paragraphs numbered
@@ -256,12 +264,19 @@ async fn section_call(
         "instruction_language": r.template.instruction_language,
         "style_notes": r.template.style_notes,
     });
-    let paragraph_note = match (r.paragraph, r.collapsed) {
-        (Some(p), _) => format!("\n\n這個區塊只針對新教材第 {p} 段。"),
-        (None, true) => {
-            "\n\n這個區塊在版型裡是逐段重複的；這次對全文只做一次，題目可以涵蓋各段。".to_string()
+    // With the teacher's own material the questions are about it, not about a paragraph of the
+    // article, so the per-paragraph note stays empty.
+    let paragraph_note = if r.supplied.is_some() {
+        String::new()
+    } else {
+        match (r.paragraph, r.collapsed) {
+            (Some(p), _) => format!("\n\n這個區塊只針對新教材第 {p} 段。"),
+            (None, true) => {
+                "\n\n這個區塊在版型裡是逐段重複的；這次對全文只做一次，題目可以涵蓋各段。"
+                    .to_string()
+            }
+            (None, false) => String::new(),
         }
-        (None, false) => String::new(),
     };
     let mut vars: HashMap<&'static str, String> = HashMap::from([
         ("template_head", head.to_string()),
@@ -356,6 +371,7 @@ async fn section_call(
             vars,
             schema,
             fake_context,
+            supplied_material_id: r.supplied.map(|s| s.material_id),
             max_tokens: SECTION_MAX_TOKENS,
         },
         |raw: &WithSlots<RawSectionOut>| {
@@ -834,7 +850,7 @@ async fn regenerate(
     index: usize,
 ) -> AppResult<()> {
     // The material the block already has, read from the block itself.
-    let supplied = supplied_of(run.db(), run.input.worksheet.teacher_id, &old).await;
+    let supplied = supplied_of(run.db(), run.input.worksheet.teacher_id, &old).await?;
     let section = &tpl.content.sections[index];
     let material = &run.input.worksheet.material;
     let content = &run.input.content;

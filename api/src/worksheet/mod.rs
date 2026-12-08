@@ -1516,6 +1516,9 @@ impl Content {
             max_chars("區塊標題", &b.title, MAX_FIELD_CHARS)?;
             max_chars("作答指示", &b.instructions, MAX_FIELD_CHARS)?;
             max_chars("教師備註", &b.teacher_notes, MAX_FIELD_CHARS)?;
+            if let Some(m) = &b.supplied_material {
+                max_chars("素材標題", &m.title, MAX_FIELD_CHARS)?;
+            }
             if b.template_section_id
                 .as_ref()
                 .is_some_and(|id| id.chars().count() > MAX_ID_CHARS)

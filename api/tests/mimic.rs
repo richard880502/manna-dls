@@ -151,8 +151,9 @@ async fn a_sample_becomes_a_template_and_the_first_turn_follows_it() {
         // (0036_template_supports.sql) the support boxes, 是非題 and one term per sheet; version 6
         // (0051_table_organizer_headers.sql) the table's headings and row labels; version 7
         // (0060_objectives_not_items.sql) that the objectives are not questions; version 8
-        // (0090_versions_same_questions.sql) no heading for a table's label column.
-        assert_eq!(c["prompt"]["version_no"], 8);
+        // (0090_versions_same_questions.sql) no heading for a table's label column; version 9
+        // (0099_supplied_material.sql) the block written from the teacher's own material.
+        assert_eq!(c["prompt"]["version_no"], 9);
         assert!(c["prompt"]["system"]
             .as_str()
             .unwrap()

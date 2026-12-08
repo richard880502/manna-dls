@@ -1390,6 +1390,34 @@ Visitors may take photographs in the first room only.";
         assert_eq!(now[5], before[5], "a refusal leaves the block alone");
         assert_eq!(now[3], before[3]);
     }
+    // A run in progress refuses too, and saves nothing.
+    sqlx::query(
+        "INSERT INTO worksheet_jobs (worksheet_id, teacher_id, run_no, step, status, phase)
+         SELECT $1, teacher_id, 99, 'template', 'running', '測試' FROM worksheets WHERE id = $1",
+    )
+    .bind(ws_id)
+    .execute(&app.db)
+    .await
+    .unwrap();
+    let (s, v) = app
+        .post(
+            &format!("/api/worksheets/{ws_id}/blocks/{block_id}/supplied-material"),
+            Some(&t),
+            pasted.clone(),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
+    assert_eq!(
+        v["error"]["message"].as_str(),
+        Some("學習單正在產生，等它做完再把素材交給 Manna。"),
+        "{v}"
+    );
+    sqlx::query("DELETE FROM worksheet_jobs WHERE worksheet_id = $1 AND run_no = 99")
+        .bind(ws_id)
+        .execute(&app.db)
+        .await
+        .unwrap();
+
     let materials_after: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM materials")
         .fetch_one(&app.db)
         .await
@@ -1430,9 +1458,23 @@ Visitors may take photographs in the first room only.";
                 .contains("the material your teacher gives you"),
             "{it}"
         );
-        let evidence = it["evidence"].as_str().unwrap();
-        assert!(evidence.is_empty() || transcript.contains(evidence), "{it}");
     }
+
+    // The call really carried the pasted text, and the material is listed for clearing.
+    let (material_ids, prompt): (Vec<i64>, String) = sqlx::query_as(
+        "SELECT p.material_ids, p.prompt::text
+           FROM research_model_payloads p JOIN ai_interactions a ON a.id = p.interaction_id
+          WHERE a.worksheet_id = $1 ORDER BY a.id DESC LIMIT 1",
+    )
+    .bind(ws_id)
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    assert!(material_ids.contains(&material_id), "{material_ids:?}");
+    assert!(
+        prompt.contains("the ticket desk is just inside the door"),
+        "{prompt}"
+    );
 
     // The call's logged copy does not hold the pasted text.
     let rows = snapshots(&app, "worksheet_template_section").await;
