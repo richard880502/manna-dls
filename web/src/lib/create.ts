@@ -118,8 +118,49 @@ export interface StartTool {
   startTool: HomeTool;
 }
 
-/** 逐步設計's box: the text is optional, and only names the lesson. */
-export const STEPWISE_PLACEHOLDER = "可以先寫這節課的名稱，也可以不寫，直接按送出";
+/** 逐步設計's box: the text is optional; a name names the lesson, an article goes into step 1. */
+export const STEPWISE_PLACEHOLDER = "可以寫這節課的名稱，或直接貼上文章；也可以都不寫，直接按送出";
+
+/** The longest lesson name 逐步設計's box gives (a longer first line is cut). */
+export const STEPWISE_NAME_MAX = 60;
+
+/**
+ * 逐步設計's box takes a lesson name or a whole article (#319). More than one line, or more than a
+ * name holds, is an article: it goes into step 1 (閱讀教材) instead of naming the lesson.
+ */
+export function isTypedArticle(typed: string): boolean {
+  const text = typed.trim();
+  return text.includes("\n") || [...text].length > STEPWISE_NAME_MAX;
+}
+
+/** A sentence ends here: 「.」「!」「?」 before a space or the end, or 「。」「！」「？」. */
+const SENTENCE_END = /[.!?](?=\s|$)|[。！？]/gu;
+/** An end closer to the start than this is an abbreviation (「Mrs.」), not a sentence. */
+const SENTENCE_MIN = 12;
+
+/**
+ * A title for an article that came without one: its first line when that is short (often the
+ * heading), else that line's first sentence, cut to `STEPWISE_NAME_MAX` characters. The teacher can
+ * change it before it is saved and in step 1.
+ */
+export function articleTitleFromText(text: string): string {
+  const line = text.split("\n").map((l) => l.trim()).find((l) => l !== "") ?? "";
+  if ([...line].length <= STEPWISE_NAME_MAX) return line;
+  let sentence = line;
+  for (const end of line.matchAll(SENTENCE_END)) {
+    const stop = end.index + end[0].length;
+    if (stop >= SENTENCE_MIN) {
+      sentence = line.slice(0, stop);
+      break;
+    }
+  }
+  const chars = [...sentence];
+  if (chars.length <= STEPWISE_NAME_MAX) return sentence;
+  // Cut at the last space that keeps a word whole (English); Chinese has none, so cut there.
+  const cut = chars.slice(0, STEPWISE_NAME_MAX).join("");
+  const space = cut.lastIndexOf(" ");
+  return `${(space > STEPWISE_NAME_MAX / 2 ? cut.slice(0, space) : cut).trim()}…`;
+}
 
 /** The generator's subtitle: what the tool makes from what. */
 export const TOOL_SUBTITLE: Record<Tool, string> = {
@@ -165,6 +206,8 @@ export const MATERIAL_REQUIRED = "先附上文章或教材";
 export const TEXT_MAX = 30000;
 export const OBJECTIVE_MAX = 300;
 export const REQUEST_MAX = 2000;
+/** Pasted article text (the server's `materials::MAX_PASTED_CHARS`). */
+export const PASTED_MAX = 50000;
 
 // ---------------------------------------------------------------- 照我的學習單做 (mimic-contract)
 

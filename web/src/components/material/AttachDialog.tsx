@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from "react";
 import type { MaterialPurpose } from "../../api/types";
+import { PASTED_MAX } from "../../lib/create";
 import { UPLOAD_WARNING } from "../../lib/materials";
 import { Dialog } from "../Dialog";
 import { Icon, type IconName } from "../Icon";
@@ -167,7 +168,7 @@ function PasteForm({
         className="print-input"
         rows={10}
         lang="en"
-        maxLength={50000}
+        maxLength={PASTED_MAX}
         value={text}
         aria-describedby={`${ids}-hint`}
         onChange={(e) => {

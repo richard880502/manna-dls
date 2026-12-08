@@ -48,6 +48,7 @@ import {
   READING_MODES,
   LESSON_TEXT_CHIP_LABEL,
   MATERIAL_REQUIRED,
+  PASTED_MAX,
   QUICK_NEED_LESSON_TEXT,
   QUICK_NEED_SAMPLE,
   REQUEST_MAX,
@@ -224,7 +225,8 @@ export function QuickBox({ units }: { units: Unit[] | null }) {
     !mimic && !stepwise && picked?.looks_like_worksheet === true && !keptAsText.has(picked.id) ? picked : null;
 
   async function send() {
-    // 我想逐步設計: the unit dialog next (the article and any typed name go along); nothing is required.
+    // 我想逐步設計: the unit dialog next (the article and what was typed go along: a name, or an
+    // article pasted straight into the box); nothing is required.
     if (stepwise) {
       if (!busy) setDialog({ slot: "stepwise" });
       return;
@@ -424,7 +426,8 @@ export function QuickBox({ units }: { units: Unit[] | null }) {
               ref={boxRef}
               className="prompt-input"
               rows={2}
-              maxLength={REQUEST_MAX}
+              // 逐步設計's box may hold a whole article (#319); elsewhere it is a request.
+              maxLength={stepwise ? PASTED_MAX : REQUEST_MAX}
               value={text}
               placeholder={mimic ? MIMIC_PLACEHOLDER : stepwise ? STEPWISE_PLACEHOLDER : QUICK_PLACEHOLDER}
               disabled={busy}

@@ -2,23 +2,43 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { api, errorMessage } from "../../api/client";
 import type { SaveSopMaterialRequest, Unit } from "../../api/types";
+import { STEPWISE_NAME_MAX, articleTitleFromText, isTypedArticle } from "../../lib/create";
 import { ErrorText } from "../common";
 import { Dialog, useDialogGuard } from "../Dialog";
 import { materialFields, type MaterialChoice } from "../material/MaterialChooser";
 
 export const STEPWISE_DIALOG_TITLE = "逐步設計：放進哪個單元？";
 
-/** The article's title as the teacher sees it (a pasted text may have none). */
+/** The article's title as the teacher gave it (a pasted text may have none). */
 function articleTitleOf(choice: MaterialChoice | null): string {
   if (!choice) return "";
   return (choice.way === "paste" ? choice.title : (choice.picked?.title ?? "")).trim();
 }
 
-/** The body 閱讀教材 takes (`PUT /lessons/:id/sop/material`): a library material, or pasted text. */
-function sopMaterialOf(choice: MaterialChoice | null): SaveSopMaterialRequest | null {
+/**
+ * The text that goes into 閱讀教材 as pasted text, if any: the article pasted in 附上文章, or, with
+ * nothing attached, an article pasted straight into the home box (#319).
+ */
+function pastedTextOf(choice: MaterialChoice | null, typed: string): string | null {
+  if (choice) {
+    const fields = materialFields(choice);
+    return fields && "material" in fields ? fields.material.text : null;
+  }
+  return isTypedArticle(typed) ? typed.trim() : null;
+}
+
+/**
+ * The body 閱讀教材 takes (`PUT /lessons/:id/sop/material`): a library material by its id, or the
+ * pasted text under the title shown in the dialog.
+ */
+function sopMaterialOf(
+  choice: MaterialChoice | null,
+  pasted: string | null,
+  title: string,
+): SaveSopMaterialRequest | null {
+  if (pasted !== null) return { title: title.trim(), text: pasted };
   const fields = choice ? materialFields(choice) : null;
-  if (!fields) return null;
-  return "material_id" in fields ? { material_id: fields.material_id } : { title: fields.material.title, text: fields.material.text };
+  return fields && "material_id" in fields ? { material_id: fields.material_id } : null;
 }
 
 type Mode = "existing" | "new";
@@ -29,7 +49,7 @@ function StepwiseForm({
   onCancel,
 }: {
   choice: MaterialChoice | null;
-  /** What the teacher typed in the home box: it only names the lesson. */
+  /** What the teacher typed in the home box: a lesson name, or an article for step 1. */
   typed: string;
   onCancel: () => void;
 }) {
@@ -42,11 +62,13 @@ function StepwiseForm({
   /** null: the teacher has not typed here, so the default shows. */
   const [unitTitle, setUnitTitle] = useState<string | null>(null);
   const [lessonTitle, setLessonTitle] = useState<string | null>(null);
+  const [materialTitle, setMaterialTitle] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** What is already made when a later step fails, so 再試一次 does not make a second one. */
   const made = useRef<{ unitId?: number; lessonId?: number }>({});
-  const dirty = mode !== null || unitId !== null || unitTitle !== null || lessonTitle !== null;
+  const dirty =
+    mode !== null || unitId !== null || unitTitle !== null || lessonTitle !== null || materialTitle !== null;
   const requestClose = useDialogGuard({ busy, dirty });
 
   useEffect(() => {
@@ -65,8 +87,12 @@ function StepwiseForm({
     };
   }, []);
 
-  const article = articleTitleOf(choice);
-  const typedName = typed.split("\n")[0]?.trim().slice(0, 60) ?? "";
+  const pasted = pastedTextOf(choice, typed);
+  // A pasted article without a title takes its first line or sentence; she can change it here.
+  const shownMaterialTitle = materialTitle ?? (articleTitleOf(choice) || (pasted ? articleTitleFromText(pasted) : ""));
+  const article = pasted !== null ? shownMaterialTitle.trim() : articleTitleOf(choice);
+  /** Typed words that are an article name nothing: the article's title does. */
+  const typedName = !choice && pasted !== null ? "" : (typed.split("\n")[0]?.trim().slice(0, STEPWISE_NAME_MAX) ?? "");
   const effectiveMode: Mode = mode ?? (units && units.length > 0 ? "existing" : "new");
   // The newest unit first (the list is newest first).
   const chosenUnit = units?.find((u) => u.id === unitId) ?? units?.[0] ?? null;
@@ -103,7 +129,7 @@ function StepwiseForm({
         ).id;
       }
       // The article goes in as step 1's material, the same way 閱讀教材 takes it.
-      const material = sopMaterialOf(choice);
+      const material = sopMaterialOf(choice, pasted, shownMaterialTitle);
       if (material) await api.saveSopMaterial(made.current.lessonId, material);
       navigate(`/lessons/${made.current.lessonId}`);
     } catch (err) {
@@ -115,8 +141,27 @@ function StepwiseForm({
   return (
     <form className="create-lesson-form" onSubmit={onSubmit} aria-label="逐步設計">
       <p className="quiet-note">
-        {choice ? "附上的文章會放進第一步「閱讀教材」。" : "進去後，第一步「閱讀教材」可以貼上、從教材庫選或上傳文章。"}
+        {choice
+          ? "附上的文章會放進第一步「閱讀教材」。"
+          : pasted !== null
+            ? "你貼上的文章會放進第一步「閱讀教材」，進去後還可以修改。"
+            : "進去後，第一步「閱讀教材」可以貼上、從教材庫選或上傳文章。"}
       </p>
+      {pasted !== null && (
+        <div>
+          <label className="field-label" htmlFor={`${ids}-material-title`}>
+            教材標題
+          </label>
+          <input
+            id={`${ids}-material-title`}
+            value={shownMaterialTitle}
+            maxLength={200}
+            placeholder="例如：L3 The Umbrella Stand"
+            disabled={busy}
+            onChange={(e) => setMaterialTitle(e.target.value)}
+          />
+        </div>
+      )}
       {units === null && <p className="quiet-note">載入單元中…</p>}
       {units !== null && (
         <>
