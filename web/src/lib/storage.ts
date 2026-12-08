@@ -47,12 +47,13 @@ export function writeStored(key: string, value: string | null, scope: Scope = "l
   }
 }
 
-/** The keys starting with `prefix`; none while storage is blocked. */
-export function storedKeys(prefix: string): string[] {
+/** The keys starting with `prefix` in `scope`; none while storage is blocked. */
+export function storedKeys(prefix: string, scope: Scope = "local"): string[] {
   try {
+    const store = storage(scope);
     const keys: string[] = [];
-    for (let i = 0; i < window.localStorage.length; i++) {
-      const key = window.localStorage.key(i);
+    for (let i = 0; i < store.length; i++) {
+      const key = store.key(i);
       if (key?.startsWith(prefix)) keys.push(key);
     }
     return keys;
@@ -62,8 +63,8 @@ export function storedKeys(prefix: string): string[] {
 }
 
 /** Removes every entry whose key starts with `prefix`, except `keep`. */
-export function removeStoredWithPrefix(prefix: string, keep?: string): void {
-  for (const key of storedKeys(prefix)) if (key !== keep) writeStored(key, null);
+export function removeStoredWithPrefix(prefix: string, keep?: string, scope: Scope = "local"): void {
+  for (const key of storedKeys(prefix, scope)) if (key !== keep) writeStored(key, null, scope);
 }
 
 export function readJson(key: string, scope: Scope = "local", fallback: unknown = null): unknown {

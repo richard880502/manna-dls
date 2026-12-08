@@ -1,211 +1,52 @@
 import { shortDateTime } from "../lib/time";
-import { useCallback,useEffect,useId,useRef,useState,type FormEvent } from "react";
+import { useCallback,useEffect,useId,useRef,useState } from "react";
 import { Link,useLocation,useNavigate,useParams } from "react-router";
 import { api,errorMessage } from "../api/client";
 import {
   type DraftBlockEdit,type DraftCheckItem,type DraftDecision,type DraftEvidence,type DraftFixAt,
-  type DraftReview,type DraftReviewStart,type DraftSummary,
+  type DraftReview,type DraftSummary,
 } from "../api/types";
-import type { DraftUploadNote,MaterialDetail,Unit } from "../api/types";
 import { Dialog } from "../components/Dialog";
 import { CheckResults,blockLetter } from "../components/draftReview/CheckResults";
 import { OncePerPage } from "../components/OncePerPage";
-import { usePopover } from "../components/Popover";
 import { ErrorText,Loading } from "../components/common";
-import { LibraryPicker,pickedOf } from "../components/library/LibraryPicker";
-import {
-  ARTICLE_WAYS,AttachDialog,AttachMenu,MaterialChip,PrivacyReminder,choiceTitle,type AttachWay,
-} from "../components/material/AttachDialog";
-import { materialFields,type MaterialChoice } from "../components/material/MaterialChooser";
 import { OriginalFile } from "../components/draftReview/OriginalFile";
-import { OcrFollow } from "../components/material/Ocr";
 import {
-  DRAFT_LAYOUT_WAIT,DRAFT_OCR_EMPTY,DRAFT_OCR_FAILED,DRAFT_OCR_OFF,DRAFT_PDF_PRIVACY,DRAFT_REVIEW_TITLE,draftLayoutLine,
+  DRAFT_REVIEW_TITLE,
 } from "../lib/draftReview";
 import { RATING_LABEL } from "../lib/prep";
-import { ATTACH_LESSON_TEXT } from "../lib/create";
-import { canRunOcr,ocrFailed,ocrOpen } from "../lib/ocr";
+import { startLink } from "../lib/start";
 import { useMediaQuery } from "../lib/useMediaQuery";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useWorksheetActivity } from "../lib/useWorksheetActivity";
 import { draftEditKey,DRAFT_EDIT_PREFIX,readJson,removeStoredWithPrefix,writeJson,writeStored } from "../lib/storage";
 import { usePoll } from "../lib/usePoll";
 
-function OpenForm() {
-  useWorksheetActivity();
-  const id = useId();
-  const location = useLocation();
-  const navigate = useNavigate();
-  const initial = location.state as DraftReviewStart | null;
-  const [article, setArticle] = useState<MaterialChoice | null>(initial?.article ?? null);
-  const [paragraphIds, setParagraphIds] = useState<string[] | null>(initial?.paragraphIds ?? null);
-  const [attach, setAttach] = useState<AttachWay | null>(null);
-  const attachMenu = usePopover();
-  const [units, setUnits] = useState<Unit[]>([]);
-  const [history, setHistory] = useState<DraftSummary[]>([]);
-  const [unit, setUnit] = useState("");
-  const [historyError, setHistoryError] = useState("");
-  const [unitError, setUnitError] = useState("");
-  const [method, setMethod] = useState<"paste" | "upload">("paste");
-  const [title, setTitle] = useState("");
-  const [draft, setDraft] = useState("");
-  const [source, setSource] = useState<MaterialDetail | null>(null);
-  const [draftNote, setDraftNote] = useState<DraftUploadNote | null>(null);
-  const [uploading, setUploading] = useState(false);
-  const [busy, setBusy] = useState(false);
+/** The list of past reviews (/draft-reviews): the questions are asked in the home page's chat window. */
+export function DraftReviewOpenPage() {
+  useDocumentTitle("我的初稿檢核");
+  const [history, setHistory] = useState<DraftSummary[] | null>(null);
   const [error, setError] = useState("");
+
   useEffect(() => {
     let current = true;
-    void api.listUnits().then((value) => current && setUnits(value))
-      .catch((err: unknown) => current && setUnitError(errorMessage(err)));
     void api.draftReviews.list().then((value) => current && setHistory(value))
-      .catch((err: unknown) => current && setHistoryError(errorMessage(err)));
+      .catch((err: unknown) => current && setError(errorMessage(err)));
     return () => { current = false; };
   }, []);
 
-  const passage = article && materialFields(article);
-  // A PDF draft is read by OCR first; when that run fails the server cuts the file's own text as
-  // before, so only a run still going holds the form back.
-  const ocrReading = !!source && ocrOpen(source.ocr);
-  const ocrDown = !!source && ocrFailed(source.ocr);
-  // Over the review's limit already (`draft_note`): said now, not after a submit.
-  const tooLong = draftNote?.reason === "too_long";
-  const sourceReady = source?.text_status === "ready" && !source.text_truncated && !ocrReading && !tooLong;
-  const fromFileText = sourceReady && canRunOcr(source) && source.text_source !== "ocr";
-  // Why the file's own text is cut: the server's reason first; a run that read nothing is done.
-  const fileTextLine = draftNote?.message
-    ?? (ocrDown ? DRAFT_OCR_FAILED : source?.ocr?.status === "done" ? DRAFT_OCR_EMPTY : DRAFT_OCR_OFF);
-  const draftInput = method === "paste"
-    ? draft.trim() && { draft: { title, text: draft } }
-    : sourceReady && { source_material_id: source.id };
-
-  async function upload(file: File) {
-    setError("");
-    setSource(null);
-    setDraftNote(null);
-    if (!/\.(docx|pdf)$/i.test(file.name)) {
-      setError("請選 Word（.docx）或 PDF 檔。");
-      return;
-    }
-    setUploading(true);
-    try {
-      const uploaded = await api.uploadLibraryMaterial(file, { read_layout: true });
-      setSource(uploaded);
-      setDraftNote(uploaded.draft_note ?? null);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setUploading(false);
-    }
-  }
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (!passage || !draftInput || busy || uploading) return;
-    setBusy(true);
-    setError("");
-    try {
-      const articleInput = "material_id" in passage && paragraphIds ? { ...passage, paragraph_ids: paragraphIds } : passage;
-      const { id: reviewId } = await api.draftReviews.create({ ...articleInput, ...draftInput, unit_id: unit ? Number(unit) : null });
-      let startError = "";
-      try {
-        await api.draftReviews.check(reviewId, 1);
-      } catch (err) {
-        startError = errorMessage(err);
-      }
-      navigate(`/draft-reviews/${reviewId}`, { state: { startError } });
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function takeArticle(next: MaterialChoice) {
-    setArticle(next);
-    setParagraphIds(null);
-    setAttach(null);
-    setError("");
-  }
-
   return (
-    <div className="draft-review-page draft-review-open-page">
-      <header>
-        <Link className="text-link is-plain" to="/">回首頁</Link>
-        <h1>{DRAFT_REVIEW_TITLE}</h1>
-        <p>用 SIOP 檢核自己寫的學習單。這是給你的建議，不是評分。</p>
-      </header>
-      <form className="draft-review-panel draft-review-setup" onSubmit={(event) => void submit(event)}>
-        <div className="button-row draft-review-attach">
-          <AttachMenu id={`${id}-attach`} label={ATTACH_LESSON_TEXT} icon="paperclip" menu={attachMenu}
-            ways={ARTICLE_WAYS} disabled={busy} onPick={setAttach} />
-          {article && <MaterialChip title={choiceTitle(article)}
-            meta={paragraphIds ? `選了 ${paragraphIds.length} 段` : undefined}
-            disabled={busy} onRemove={() => { setArticle(null); setParagraphIds(null); }} />}
-        </div>
-        <div className="draft-review-field">
-          <label className="field-label" htmlFor={`${id}-unit`}>對照單元 <span className="optional-label">可以不選</span></label>
-          <select id={`${id}-unit`} value={unit} disabled={busy} onChange={(event) => setUnit(event.target.value)}>
-            <option value="">不指定單元</option>
-            {units.map((entry) => <option key={entry.id} value={entry.id}>{entry.title}</option>)}
-          </select>
-          <p className="field-hint">選了單元，就會用該單元已填寫的 CoRe 對照目標、教學流程和評量。</p>
-          <ErrorText message={unitError} />
-        </div>
-        <fieldset className="draft-review-method">
-          <legend>學習單初稿</legend>
-          <label><input type="radio" name={`${id}-method`} checked={method === "paste"} disabled={busy}
-            onChange={() => setMethod("paste")} /> 貼上初稿</label>
-          <label><input type="radio" name={`${id}-method`} checked={method === "upload"} disabled={busy}
-            onChange={() => setMethod("upload")} /> 上傳 Word／PDF</label>
-        </fieldset>
-        {method === "paste" ? (
-          <div className="draft-review-field">
-            <label className="field-label" htmlFor={`${id}-title`}>初稿標題 <span className="optional-label">可以不填</span></label>
-            <input id={`${id}-title`} value={title} maxLength={200} disabled={busy}
-              onChange={(event) => setTitle(event.target.value)} />
-            <label className="field-label" htmlFor={`${id}-draft`}>初稿文字</label>
-            <textarea id={`${id}-draft`} rows={9} value={draft} disabled={busy}
-              aria-describedby={`${id}-paste-hint`} onChange={(event) => setDraft(event.target.value)} />
-            <p id={`${id}-paste-hint`} className="field-hint">空一行會開始新區塊。初稿最多 16,000 字。</p>
-          </div>
-        ) : (
-          <div className="draft-review-field">
-            <label className="field-label" htmlFor={`${id}-file`}>初稿檔案（.docx 或 .pdf）</label>
-            <input id={`${id}-file`} type="file" accept=".docx,.pdf" disabled={busy || uploading}
-              aria-describedby={`${id}-file-hint ${id}-file-reading`}
-              onChange={(event) => {
-                const file = event.currentTarget.files?.[0];
-                event.currentTarget.value = "";
-                if (file) void upload(file);
-              }} />
-            <p id={`${id}-file-hint`} className="field-hint">
-              會依大題（例如「一、」「Part A」「Warm-up」）分成區塊，表格整張算一塊，送出後可以再調整。初稿最多 16,000 字。
-            </p>
-            <p id={`${id}-file-reading`} className="field-hint">{DRAFT_PDF_PRIVACY}</p>
-            {uploading && <Loading label="上傳初稿中…" />}
-            {source && <p className="meta">{source.filename ?? source.title}</p>}
-            {source && (ocrReading || ocrDown) && <OcrFollow key={source.id} material={source}
-              line={draftLayoutLine} onDone={setSource} onUpdate={setSource} />}
-            {ocrReading && <p className="field-hint">{DRAFT_LAYOUT_WAIT}</p>}
-            {fromFileText && <p className="field-hint">{fileTextLine}</p>}
-            {tooLong && <ErrorText message={draftNote.message} />}
-            {source && !ocrReading && !ocrDown && !sourceReady && !tooLong &&
-              <ErrorText message="這份檔案沒有完整的可讀文字，請換一份檔案或貼上初稿。" />}
-          </div>
-        )}
-        {!attach && <PrivacyReminder />}
+    <OncePerPage>
+      <div className="draft-review-page draft-review-open-page">
+        <header>
+          <Link className="text-link is-plain" to="/">回首頁</Link>
+          <h1>我的初稿檢核</h1>
+        </header>
+        <Link className="primary-button" {...startLink("review")}>檢核新的初稿</Link>
         <ErrorText message={error} />
-        <div className="button-row draft-review-submit">
-          <button type="submit" className="primary-button" disabled={busy || uploading || !passage || !draftInput}>
-            {busy ? "送出中…" : "儲存初稿並檢核"}
-          </button>
-        </div>
-      </form>
-      {(history.length > 0 || historyError) && (
-        <section aria-labelledby={`${id}-history`}>
-          <h2 id={`${id}-history`}>我的初稿檢核</h2>
-          <ErrorText message={historyError} />
+        {history === null ? null : history.length === 0 ? (
+          <p className="quiet-note">還沒有檢核過的初稿。</p>
+        ) : (
           <ul className="rows is-compact">
             {history.map((entry) => (
               <li className="row" key={entry.id}>
@@ -222,23 +63,10 @@ function OpenForm() {
               </li>
             ))}
           </ul>
-        </section>
-      )}
-      {attach === "library" && (
-        <LibraryPicker kind="material" returnFocus={() => attachMenu.triggerRef.current} onClose={() => setAttach(null)}
-          onPickMaterial={(card) => takeArticle({ way: "library", picked: pickedOf(card), title: "", text: "" })} />
-      )}
-      {attach && attach !== "library" && (
-        <AttachDialog way={attach} pasted={article?.way === "paste" ? article : undefined}
-          returnFocus={() => attachMenu.triggerRef.current} onClose={() => setAttach(null)} onChoice={takeArticle} />
-      )}
-    </div>
+        )}
+      </div>
+    </OncePerPage>
   );
-}
-
-export function DraftReviewOpenPage() {
-  useDocumentTitle(DRAFT_REVIEW_TITLE);
-  return <OncePerPage><OpenForm /></OncePerPage>;
 }
 
 const MAX_BLOCKS = 60;

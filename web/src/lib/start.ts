@@ -9,7 +9,7 @@ import { START_LAST_MODE_KEY, readStored, writeStored } from "./storage";
  * Where a tile starts from: the home page's chat window, opened on this tool and nothing else. It
  * always pushes: on the home page a link to `/` would replace the entry it is pressed on.
  */
-export const startLink = (tool: HomeTool): { to: string; state: HomeRestore; replace: false } => ({
+export const startLink = (tool: ChatTool): { to: string; state: HomeRestore; replace: false } => ({
   to: "/",
   state: { startTool: tool },
   replace: false,
@@ -17,6 +17,13 @@ export const startLink = (tool: HomeTool): { to: string; state: HomeRestore; rep
 
 export const isHomeTool = (value: string | null | undefined): value is HomeTool =>
   (HOME_TOOLS as readonly string[]).includes(value ?? "");
+
+/** The tools the chat window asks about: the three home tiles, plus 「幫我檢核初稿」. */
+export type ChatTool = HomeTool | "review";
+
+/** A tool the chat window can ask about (a home tile, or the review). */
+export const isChatTool = (value: string | null | undefined): value is ChatTool =>
+  isHomeTool(value) || value === "review";
 
 /**
  * The tool a kept draft belongs to: its tile when it is a home tile, 照我的範本設計 when it
@@ -30,7 +37,7 @@ export function startToolOf(draft: HomeDraft | null): HomeTool {
 }
 
 /** The questions of the chat window, in the order a tool asks them (「要做什麼」 is the first row). */
-export type StepKey = "tool" | "sample" | "article" | "sheet" | "long" | "mode" | "confirm" | "lesson";
+export type StepKey = "tool" | "draft" | "sample" | "article" | "sheet" | "long" | "mode" | "confirm" | "lesson";
 
 /** 學生什麼時候做？ as chosen last time on this browser (null: never). */
 export function lastMode(): ReadingMode | null {

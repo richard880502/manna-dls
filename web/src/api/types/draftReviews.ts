@@ -1,11 +1,5 @@
 import type { JobStatus } from "./common";
-import type { MaterialChoice } from "./materials";
 import type { SiopCheckItem, SiopRating } from "./siop";
-
-export interface DraftReviewStart {
-  article: MaterialChoice | null;
-  paragraphIds?: string[] | null;
-}
 
 interface PastedText {
   title: string;

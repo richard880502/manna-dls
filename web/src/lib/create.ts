@@ -70,8 +70,8 @@ export const HOME_NAME: Record<HomeTool, string> = {
 export const STEPWISE_TAG = "逐步設計";
 /**
  * The four ways into prepping, defined once: the home page's four coloured cards and the sidebar's
- * 「＋新增備課」 menu both list exactly these. `tool` is the guided start page's tool (null: not a
- * tool, the draft-review page); `subtitle` is the short line under the name.
+ * 「＋新增備課」 menu both list exactly these. `tool` is the tool the chat window asks about (the
+ * review is 「幫我檢核初稿」); `subtitle` is the short line under the name.
  */
 export interface PrepEntry {
   id: HomeTool | "review";
@@ -79,14 +79,14 @@ export interface PrepEntry {
   subtitle: string;
   /** The card's colour: purple, blue, green, pink. */
   tone: "purple" | "blue" | "green" | "pink";
-  tool: HomeTool | null;
+  tool: HomeTool | "review";
 }
 
 export const PREP_ENTRIES: readonly PrepEntry[] = [
   { id: "worksheet", title: HOME_NAME.worksheet, subtitle: "邊讀邊做或讀完再做", tone: "purple", tool: "worksheet" },
   { id: "mimic", title: HOME_NAME.mimic, subtitle: "用以前的版面", tone: "blue", tool: "mimic" },
   { id: "stepwise", title: HOME_NAME.stepwise, subtitle: "七個步驟慢慢來", tone: "green", tool: "stepwise" },
-  { id: "review", title: "幫我檢核初稿", subtitle: "依 SIOP 逐項檢核", tone: "pink", tool: null },
+  { id: "review", title: "幫我檢核初稿", subtitle: "依 SIOP 逐項檢核", tone: "pink", tool: "review" },
 ];
 
 /**

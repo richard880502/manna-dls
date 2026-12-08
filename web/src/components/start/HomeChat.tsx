@@ -9,19 +9,22 @@ import {
   type HomeDraft,
   type HomeRestore,
 } from "../../lib/longMaterial";
-import { HOME_PLACEHOLDER, HOME_Q, HOME_SEND, REQUEST_LABEL, isHomeTool, startToolOf } from "../../lib/start";
+import { HOME_PLACEHOLDER, HOME_Q, HOME_SEND, REQUEST_LABEL, isChatTool, isHomeTool, startToolOf, type ChatTool } from "../../lib/start";
+import { loadReviewDraft } from "../../lib/reviewStart";
 import { scrollToEl } from "../../lib/scroll";
 import { useAutoGrow } from "../../lib/useAutoGrow";
 import { useLoad } from "../../lib/useLoad";
 import { PrepCards } from "../home/PrepCards";
 import { GuidedStart } from "./GuidedStart";
+import { ReviewStart } from "./ReviewStart";
 
 /**
  * Which tool the window opens with, read once: the draft saved for this history entry decides it —
  * its tile when that is a home tool, else nothing chosen — and only when there is no saved draft does
- * the router state (回上一步's draft, or a tile that was named) decide.
+ * the router state (回上一步's draft, or a tile that was named) decide. A review draft kept for the
+ * entry is checked before this (see `initialTool`'s caller): it means the review tool.
  */
-function initialTool(saved: HomeDraft | null, state: unknown): HomeTool | null {
+function initialTool(saved: HomeDraft | null, state: unknown): ChatTool | null {
   if (saved) {
     const tool = saved.clicked?.tool;
     return isHomeTool(tool) ? tool : null;
@@ -29,7 +32,7 @@ function initialTool(saved: HomeDraft | null, state: unknown): HomeTool | null {
   const restore = (state as HomeRestore | null)?.restore;
   if (restore) return startToolOf(restore);
   const startTool = (state as HomeRestore | null)?.startTool;
-  return isHomeTool(startTool) ? startTool : null;
+  return isChatTool(startTool) ? startTool : null;
 }
 
 /**
@@ -50,7 +53,9 @@ export function HomeChat() {
   /** Whether this entry has a draft in storage: one it had at mount, or one the saving effect wrote. */
   const kept = useRef(saved !== null);
   /** The tool chosen (null: the first question is still open). */
-  const [tool, setTool] = useState<HomeTool | null>(() => initialTool(saved, location.state));
+  const [tool, setTool] = useState<ChatTool | null>(() =>
+    loadReviewDraft(location.key) !== null ? "review" : initialTool(saved, location.state),
+  );
   /** What the next tool starts from (改 on 要做什麼, or 把它當範本). */
   const [carry, setCarry] = useState<HomeDraft | null>(() =>
     saved?.choice ? { ...emptyHomeDraft(), choice: saved.choice } : null,
@@ -66,7 +71,7 @@ export function HomeChat() {
     if (saved !== null) return;
     const state = location.state as HomeRestore | null;
     if (!state) return;
-    if (!state.restore && !isHomeTool(state.startTool)) return;
+    if (!state.restore && !isChatTool(state.startTool)) return;
     const el = panelRef.current?.querySelector<HTMLHeadingElement>("h2");
     if (!el) return;
     el.focus({ preventScroll: true });
@@ -83,7 +88,7 @@ export function HomeChat() {
 
   // The question that is now current is read out and brought into view. The page's first render never
   // steals focus: the home page opens with nothing chosen.
-  const seen = useRef<HomeTool | null | undefined>(undefined);
+  const seen = useRef<ChatTool | null | undefined>(undefined);
   useEffect(() => {
     const previous = seen.current;
     seen.current = tool;
@@ -96,7 +101,7 @@ export function HomeChat() {
   }, [tool]);
 
   /** A tile pressed: that tool's questions start here, with the words in the composer and the article kept. */
-  function choose(next: HomeTool) {
+  function choose(next: ChatTool) {
     setCarry({ ...emptyHomeDraft(), text, choice: carry?.choice ?? null });
     setTool(next);
   }
@@ -160,6 +165,8 @@ export function HomeChat() {
             </button>
           </div>
         </>
+      ) : tool === "review" ? (
+        <ReviewStart key="review" units={units.data} restore={carry} onLeave={leave} />
       ) : (
         <GuidedStart
           key={tool}
