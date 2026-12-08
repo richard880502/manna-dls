@@ -174,8 +174,6 @@ export const KEEP_AS_TEXT = "不用，當成課文";
 /** On 完整學習單, beside the 版型 select. */
 export const MIMIC_LINK = "或上傳你的學習單範本";
 
-/** The chat window with 照我的學習單做: its two attach slots. */
-export const ATTACH_LESSON_TEXT = "附上課文";
 /** The notice in the chat window: the material becomes the sample of 照我的範本設計. */
 export const TAKE_AS_SAMPLE = "把它當範本";
 

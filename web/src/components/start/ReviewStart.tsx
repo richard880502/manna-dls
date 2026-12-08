@@ -165,13 +165,17 @@ export function ReviewStart({
   const fileRef = useRef<HTMLInputElement>(null);
   /** What had the focus when a dialog opened: it gets it back when the dialog closes without a choice. */
   const openerRef = useRef<HTMLElement | null>(null);
+  /** The review was created: the kept draft must not be written back (Back would offer it again). */
+  const startedRef = useRef(false);
   useWorksheetActivity();
 
-  const source = draft.source;
+  // The uploaded file exists only while the method is upload: a pasted draft never shows its progress.
+  const source = draft.method === "upload" ? draft.source : null;
+  const draftNote = draft.method === "upload" ? draft.draftNote : null;
   const ocrReading = source !== null && ocrOpen(source.ocr);
   const ocrDown = source !== null && ocrFailed(source.ocr);
   // Over the review's limit already (`draft_note`): said now, not after a submit.
-  const tooLong = draft.draftNote?.reason === "too_long";
+  const tooLong = draftNote?.reason === "too_long";
   const sourceReady =
     source !== null &&
     source.text_status === "ready" &&
@@ -181,18 +185,20 @@ export function ReviewStart({
   const fromFileText = sourceReady && source !== null && canRunOcr(source) && source.text_source !== "ocr";
   // Why the file's own text is cut: the server's reason first; a run that read nothing is done.
   const fileTextLine =
-    draft.draftNote?.message ??
+    draftNote?.message ??
     (ocrDown ? DRAFT_OCR_FAILED : source?.ocr?.status === "done" ? DRAFT_OCR_EMPTY : DRAFT_OCR_OFF);
   // A file Manna cannot read at all keeps the question open, and says why.
   const refused =
     source !== null &&
     !ocrOpen(source.ocr) &&
-    !(source.text_status === "ready" && !source.text_truncated && draft.draftNote?.reason !== "too_long");
-  const refusedLine = refused
-    ? draft.draftNote?.reason === "too_long"
-      ? draft.draftNote.message
-      : REVIEW_UNREADABLE
-    : null;
+    !(source.text_status === "ready" && !source.text_truncated && draftNote?.reason !== "too_long");
+  // A failed run says why itself (OcrFollow carries the reason and 再試一次).
+  const refusedLine =
+    refused && !ocrDown
+      ? draftNote?.reason === "too_long"
+        ? draftNote.message
+        : REVIEW_UNREADABLE
+      : null;
 
   const draftAnswered =
     (draft.method === "paste" && draft.draft.trim() !== "") ||
@@ -204,9 +210,13 @@ export function ReviewStart({
       : sourceReady && source
         ? { source_material_id: source.id }
         : null;
-  // A kept unit that is not in the list any more sends nothing.
+  // A kept unit is sent while the list is still loading; once loaded, one that is gone sends nothing.
   const unitId =
-    draft.unit !== "" && units?.some((entry) => String(entry.id) === draft.unit) ? Number(draft.unit) : null;
+    draft.unit === ""
+      ? null
+      : units === null || units.some((entry) => String(entry.id) === draft.unit)
+        ? Number(draft.unit)
+        : null;
 
   function answered(step: ReviewStep): boolean {
     if (step === "draft") return draftAnswered;
@@ -252,6 +262,7 @@ export function ReviewStart({
 
   // Kept per history entry: Back finds the window as it was, even after it was left for a review.
   useEffect(() => {
+    if (startedRef.current) return;
     saveReviewDraft(location.key, draft);
   }, [location.key, draft]);
 
@@ -293,18 +304,32 @@ export function ReviewStart({
   }
 
   async function upload(file: File) {
+    // One file at a time: a second pick while the first runs would end the wait too early.
+    if (uploading) return;
     setError(null);
     if (!/\.(docx|pdf)$/i.test(file.name)) {
       setError(REVIEW_WRONG_FILE);
       return;
     }
     setUploading(true);
-    setDraft((now) => ({ ...now, method: "upload", source: null, draftNote: null }));
     try {
       const uploaded = await api.uploadLibraryMaterial(file, { read_layout: true });
-      setDraft((now) => ({ ...now, source: uploaded, draftNote: uploaded.draft_note ?? null }));
+      const note = uploaded.draft_note ?? null;
+      // A file refused at once is not stored: the draft she had stays, and the reason is said here.
+      const unusable =
+        !ocrOpen(uploaded.ocr) &&
+        !(uploaded.text_status === "ready" && !uploaded.text_truncated && note?.reason !== "too_long");
+      if (unusable) {
+        setError(note?.reason === "too_long" ? note.message : REVIEW_UNREADABLE);
+        // The question did not change: the disabled option buttons gave the focus to the body.
+        headingRef.current?.focus({ preventScroll: true });
+        return;
+      }
+      setDraft((now) => ({ ...now, method: "upload", source: uploaded, draftNote: note }));
+      setEditing(null);
     } catch (err) {
       setError(errorMessage(err));
+      headingRef.current?.focus({ preventScroll: true });
     } finally {
       setUploading(false);
     }
@@ -316,6 +341,9 @@ export function ReviewStart({
     setError(null);
     try {
       const { id: reviewId } = await api.draftReviews.create({ ...passage, ...draftInput, unit_id: unitId });
+      // The review exists now: Back must not offer the same check again.
+      startedRef.current = true;
+      clearReviewDraft(location.key);
       let startError = "";
       try {
         await api.draftReviews.check(reviewId, 1);
@@ -362,6 +390,9 @@ export function ReviewStart({
           className="sr-only"
           type="file"
           accept=".docx,.pdf"
+          tabIndex={-1}
+          aria-hidden="true"
+          disabled={busy || uploading}
           aria-label={REVIEW_FILE_LABEL}
           onChange={(event) => {
             const file = event.currentTarget.files?.[0];
@@ -375,6 +406,9 @@ export function ReviewStart({
         </Link>
         {dialog === null && <PrivacyReminder />}
         <ErrorText message={error} />
+        {refused && ocrDown && source !== null && (
+          <OcrFollow key={source.id} material={source} line={draftLayoutLine} onDone={setSource} onUpdate={setSource} />
+        )}
         <ErrorText message={refusedLine} />
         {uploading && <Loading label={REVIEW_UPLOADING} />}
         {quietRow}
@@ -479,7 +513,8 @@ export function ReviewStart({
           <PasteForm
             initial={{ title: draft.title, text: draft.draft }}
             onUse={(title, text) => {
-              setDraft((now) => ({ ...now, method: "paste", title, draft: text }));
+              // A pasted draft has no file: the uploaded one is dropped, not kept in storage.
+              setDraft((now) => ({ ...now, method: "paste", title, draft: text, source: null, draftNote: null }));
               setError(null);
               setDialog(null);
               setEditing(null);

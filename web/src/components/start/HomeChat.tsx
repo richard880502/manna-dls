@@ -10,7 +10,7 @@ import {
   type HomeRestore,
 } from "../../lib/longMaterial";
 import { HOME_PLACEHOLDER, HOME_Q, HOME_SEND, REQUEST_LABEL, isChatTool, isHomeTool, startToolOf, type ChatTool } from "../../lib/start";
-import { loadReviewDraft } from "../../lib/reviewStart";
+import { loadReviewDraft, type ReviewDraft } from "../../lib/reviewStart";
 import { scrollToEl } from "../../lib/scroll";
 import { useAutoGrow } from "../../lib/useAutoGrow";
 import { useLoad } from "../../lib/useLoad";
@@ -52,9 +52,11 @@ export function HomeChat() {
   const [saved] = useState<HomeDraft | null>(() => loadHomeDraft(location.key));
   /** Whether this entry has a draft in storage: one it had at mount, or one the saving effect wrote. */
   const kept = useRef(saved !== null);
+  /** A review draft kept for the entry at mount: the window opens on the review tool. */
+  const [reviewKept] = useState<ReviewDraft | null>(() => loadReviewDraft(location.key));
   /** The tool chosen (null: the first question is still open). */
   const [tool, setTool] = useState<ChatTool | null>(() =>
-    loadReviewDraft(location.key) !== null ? "review" : initialTool(saved, location.state),
+    reviewKept !== null ? "review" : initialTool(saved, location.state),
   );
   /** What the next tool starts from (改 on 要做什麼, or 把它當範本). */
   const [carry, setCarry] = useState<HomeDraft | null>(() =>
@@ -66,9 +68,10 @@ export function HomeChat() {
   // Arriving with a tool named (＋新增備課, 回上一步): the teacher asked for that question, so it is
   // brought into view even though the page's first render never steals focus. Only the first time the
   // entry is opened: a reload and Back still carry the state in the history entry, and there the
-  // browser's own scroll restoration is left alone.
+  // browser's own scroll restoration is left alone. A kept draft (home or review) means the entry was
+  // opened before, so the same goes for it.
   useEffect(() => {
-    if (saved !== null) return;
+    if (saved !== null || reviewKept !== null) return;
     const state = location.state as HomeRestore | null;
     if (!state) return;
     if (!state.restore && !isChatTool(state.startTool)) return;
@@ -76,7 +79,7 @@ export function HomeChat() {
     if (!el) return;
     el.focus({ preventScroll: true });
     scrollToEl(el, "center");
-  }, [location.state, saved]);
+  }, [location.state, saved, reviewKept]);
 
   // While no tool is chosen the entry's draft is kept once it exists; an untouched page leaves nothing.
   useEffect(() => {
