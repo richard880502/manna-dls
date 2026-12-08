@@ -1378,13 +1378,14 @@ Visitors may take photographs in the first room only.";
         match message {
             Some(m) => assert_eq!(v["error"]["message"].as_str(), Some(m), "{v}"),
             None => assert!(
-                !v["error"]["message"].as_str().unwrap_or_default().is_empty(),
+                !v["error"]["message"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .is_empty(),
                 "{v}"
             ),
         }
-        let (_, now) = app
-            .get(&format!("/api/worksheets/{ws_id}"), Some(&t))
-            .await;
+        let (_, now) = app.get(&format!("/api/worksheets/{ws_id}"), Some(&t)).await;
         let now = blocks(&now);
         assert_eq!(now[5], before[5], "a refusal leaves the block alone");
         assert_eq!(now[3], before[3]);
@@ -1393,7 +1394,10 @@ Visitors may take photographs in the first room only.";
         .fetch_one(&app.db)
         .await
         .unwrap();
-    assert_eq!(materials_before, materials_after, "a refusal saves no material");
+    assert_eq!(
+        materials_before, materials_after,
+        "a refusal saves no material"
+    );
 
     // A pasted material is accepted, and the block is written from it.
     let (s, v) = app
@@ -1410,9 +1414,7 @@ Visitors may take photographs in the first room only.";
     assert_eq!(given["id"], block_id);
     assert_eq!(given["message"], Value::Null);
     assert_eq!(given["supplied_material"]["title"], "Video transcript");
-    let material_id = given["supplied_material"]["material_id"]
-        .as_i64()
-        .unwrap();
+    let material_id = given["supplied_material"]["material_id"].as_i64().unwrap();
     let (s, m) = app
         .get(&format!("/api/materials/{material_id}"), Some(&t))
         .await;

@@ -55,11 +55,13 @@ pub fn compact(
             kind_name(b),
             clip_chars(b.title.trim(), 80)
         ));
-        if let Some(m) = b.message.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
-            out.push(format!(
-                "  這一區的提醒：{}",
-                clip_chars(m, 160)
-            ));
+        if let Some(m) = b
+            .message
+            .as_deref()
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+        {
+            out.push(format!("  這一區的提醒：{}", clip_chars(m, 160)));
         }
         if let Some(m) = b.supplied_material.as_ref() {
             out.push(format!(
