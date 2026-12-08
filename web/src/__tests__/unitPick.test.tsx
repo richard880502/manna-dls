@@ -1,4 +1,4 @@
-// 「這是哪個單元的？」 where a 備課對話 starts, on the card page and on 更多設定: optional, kept from
+// 「這是哪個單元的？」 where a 備課對話 starts, in the chat window and on 更多設定: optional, kept from
 // the one to the other, and sent only when a listed unit is picked.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -26,8 +26,8 @@ const routes = (extra: Record<string, unknown> = {}) => ({
 const pick = () => screen.findByRole("combobox", { name: PICK });
 const asks = () => screen.queryByRole("combobox", { name: PICK });
 const box = () => screen.getByRole("textbox", { name: "還有要交代 Manna 的嗎？（可以不寫）" });
-/** 「Manna 幫我設計」 on `/start/worksheet` answered up to the last card 「可以開始了」: the article
- *  card with a pasted text, then 學生什麼時候做？ (#288: the card is the only way into the box). */
+/** 「Manna 幫我設計」 in the chat window answered up to the last question 「可以開始了」: the article
+ *  question with a pasted text, then 學生什麼時候做？. */
 async function toLastCard(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("button", { name: "貼上文字" }));
   const dialog = within(await screen.findByRole("dialog"));
@@ -39,7 +39,7 @@ async function toLastCard(user: ReturnType<typeof userEvent.setup>) {
 beforeEach(() => signIn());
 
 describe("「這是哪個單元的？」", () => {
-  it("is asked on the card page, with the unit worked on last first, and nothing is sent unpicked", async () => {
+  it("is asked in the chat window, with the unit worked on last first, and nothing is sent unpicked", async () => {
     const api = mockApi(routes());
     const user = userEvent.setup();
     renderApp("/start/worksheet");
@@ -121,8 +121,9 @@ describe("「這是哪個單元的？」", () => {
   ])("keeps the pick while the unit list %s: 更多設定 carries it and sends it", async (_, list) => {
     const api = mockApi(routes({ "GET /api/units": list }));
     const user = userEvent.setup();
+    // The kept draft is read from this history entry, so the window opens on `/`.
     saveHomeDraft("default", { ...emptyHomeDraft(), clicked: { tool: "worksheet" }, unitId: 1 });
-    renderApp("/start/worksheet");
+    renderApp("/");
     await toLastCard(user);
     await user.click(screen.getByRole("link", { name: /更多設定/ }));
     await user.type(await screen.findByRole("textbox", { name: "文章或主題" }), "Bees are busy.");
@@ -132,7 +133,7 @@ describe("「這是哪個單元的？」", () => {
     expect(api.lastBody("POST", SESSIONS)).toMatchObject({ entry: "create", unit_id: 1 });
   });
 
-  it("sends the kept pick from the card page while the unit list is still coming", async () => {
+  it("sends the kept pick from the chat window while the unit list is still coming", async () => {
     const api = mockApi(routes({ "GET /api/units": () => new Promise(() => {}) }));
     const user = userEvent.setup();
     saveHomeDraft("default", {
@@ -141,7 +142,7 @@ describe("「這是哪個單元的？」", () => {
       text: "怎麼讓學生開口？",
       unitId: 1,
     });
-    renderApp("/start/worksheet");
+    renderApp("/");
     await toLastCard(user);
     await user.click(await screen.findByRole("button", { name: "開始產生" }));
     await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));
@@ -151,14 +152,14 @@ describe("「這是哪個單元的？」", () => {
   it("forgets a kept pick of a unit that is gone", async () => {
     const api = mockApi(routes());
     const user = userEvent.setup();
-    // The card page as it was left (回上一步), naming a unit deleted since.
+    // The chat window as it was left (回上一步), naming a unit deleted since.
     saveHomeDraft("default", {
       ...emptyHomeDraft(),
       clicked: { tool: "worksheet" },
       text: "怎麼讓學生開口？",
       unitId: 99,
     });
-    renderApp("/start/worksheet");
+    renderApp("/");
     await toLastCard(user);
     await waitFor(() => expect(screen.getByRole("combobox", { name: PICK })).toHaveValue(""));
     expect(box()).toHaveValue("怎麼讓學生開口？");

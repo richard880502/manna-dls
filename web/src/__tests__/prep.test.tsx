@@ -382,11 +382,18 @@ const sheetRoute = (call: MockCall) => sheet(new URL(call.url, "http://x").searc
 
 // ---------------------------------------------------------------- home
 
-describe("開始頁 (一次一個問題)", () => {
+describe("首頁的聊天視窗 (一次一個問題)", () => {
   const box = () => screen.getByRole("textbox", { name: BOX });
 
   /** The card's options: the group named by its question, its buttons named by their titles. */
   const options = (question: string) => within(screen.getByRole("group", { name: question }));
+
+  /** 「已經決定的」's first row: the tool the window is open on, with 改要做什麼 to go back. */
+  const toolRow = (name: string) => {
+    const list = screen.getByRole("list", { name: "已經決定的" });
+    expect(within(list).getByText(name)).toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: "改要做什麼" })).toBeInTheDocument();
+  };
 
   /** Answer 學生什麼時候做？ so the last card comes. */
   const answerWhen = async (user: ReturnType<typeof userEvent.setup>, answer = "邊讀邊做") => {
@@ -413,14 +420,14 @@ describe("開始頁 (一次一個問題)", () => {
     });
     const user = userEvent.setup();
     const { router } = renderApp("/start/worksheet");
-    expect(await screen.findByRole("heading", { name: "Manna 幫我設計", level: 1 })).toBeInTheDocument();
-    // Nothing is answered yet: the last card is not there, and nothing can be sent.
-    expect(screen.queryByRole("textbox", { name: BOX })).not.toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: ARTICLE })).toBeInTheDocument();
+    toolRow("Manna 幫我設計");
+    // Nothing is answered yet: the last card is not there, so nothing can be sent.
+    expect(screen.queryByRole("region", { name: LAST })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "開始產生" })).not.toBeInTheDocument();
 
     await attachFromLibrary(user);
     await answerWhen(user);
-    expect(box()).toBeInTheDocument();
     await user.type(box(), "B1 程度，記憶到評鑑都要有{Enter}");
     await waitFor(() => expect(router.state.location.pathname).toBe("/prep/7"));
     expect(api.lastBody("POST", SESSIONS)).toEqual({
@@ -437,7 +444,7 @@ describe("開始頁 (一次一個問題)", () => {
     const user = userEvent.setup();
     renderApp("/start/worksheet");
     await screen.findByRole("region", { name: ARTICLE });
-    // The box only comes with the last card: the article and 學生什麼時候做？ cards come first.
+    // The box sits at the bottom of the chat on every step; Enter only sends on the last card.
     await attachFromLibrary(user);
     await answerWhen(user);
     await user.click(box());
@@ -463,7 +470,8 @@ describe("開始頁 (一次一個問題)", () => {
     });
     const user = userEvent.setup();
     const { router } = renderApp("/start/worksheet");
-    expect(await screen.findByRole("heading", { name: "Manna 幫我設計", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: ARTICLE })).toBeInTheDocument();
+    toolRow("Manna 幫我設計");
     await attachFromLibrary(user);
     // 學生什麼時候做？ is a card of its own, and one of its two answers must be chosen.
     expect(screen.getByRole("button", { name: "邊讀邊做" })).toBeInTheDocument();
@@ -553,7 +561,7 @@ describe("開始頁 (一次一個問題)", () => {
     expect(api.lastBody("POST", SESSIONS)).not.toHaveProperty("options");
   });
 
-  it("only the four cards lead in: no 直接跟 Manna 說, and 題數 belongs to 完整學習單 alone", async () => {
+  it("the first question is asked in the chat window, and 題數 belongs to 完整學習單 alone", async () => {
     signIn();
     mockApi({
       ...baseRoutes(),
@@ -561,34 +569,32 @@ describe("開始頁 (一次一個問題)", () => {
       "GET /api/browse/materials": browse(),
     });
     const user = userEvent.setup();
-    const { router } = renderApp("/");
+    renderApp("/");
     expect(await screen.findByRole("heading", { name: HOME, level: 2 })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /直接跟 Manna 說/ })).not.toBeInTheDocument();
-    // The four cards are links now; nothing is chosen on the home page.
-    expect(screen.getByRole("link", { name: "Manna 幫我設計" })).toHaveAttribute("href", "/start/worksheet");
-    expect(screen.getByRole("link", { name: "照我的範本設計" })).toHaveAttribute("href", "/start/mimic");
-    expect(screen.getByRole("link", { name: "我想逐步設計" })).toHaveAttribute("href", "/start/stepwise");
-    expect(screen.getByRole("link", { name: "幫我檢核初稿" })).toHaveAttribute("href", "/draft-reviews");
 
-    await user.click(screen.getByRole("link", { name: "Manna 幫我設計" }));
+    await user.click(options(HOME).getByRole("button", { name: /^Manna 幫我設計/ }));
     expect(await screen.findByRole("region", { name: ARTICLE })).toBeInTheDocument();
+    toolRow("Manna 幫我設計");
     await attachFromLibrary(user);
     await answerWhen(user);
     expect(screen.getByRole("textbox", { name: "題數" })).toBeInTheDocument();
 
-    // 照我的範本設計 has no 題數 and no 學生什麼時候做？ card: it starts by asking for the 範本.
-    await router.navigate("/start/mimic");
+    // 改要做什麼 goes back to the first question; 照我的範本設計 starts by asking for the 範本.
+    await user.click(screen.getByRole("button", { name: "改要做什麼" }));
+    expect(await screen.findByRole("heading", { name: HOME, level: 2 })).toBeInTheDocument();
+    await user.click(options(HOME).getByRole("button", { name: /^照我的範本設計/ }));
     expect(await screen.findByRole("region", { name: SAMPLE_Q })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: WHEN })).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "題數" })).not.toBeInTheDocument();
   });
 
-  it("更多設定 goes to the full form for the tool of this page, with the attached material", async () => {
+  it("更多設定 goes to the full form for the tool the window is open on, with the attached material", async () => {
     signIn();
     mockApi({ ...baseRoutes(), "GET /api/materials": library(), "GET /api/browse/materials": browse() });
     const user = userEvent.setup();
     const { unmount } = renderApp("/start/worksheet");
-    // Nothing is answered yet: the card page has no 更多設定 to go to.
+    // Nothing is answered yet: the window has no 更多設定 to go to before the last card.
     expect(screen.queryByRole("link", { name: /更多設定/ })).not.toBeInTheDocument();
     expect(await screen.findByRole("region", { name: ARTICLE })).toBeInTheDocument();
     await attachFromLibrary(user);
@@ -607,7 +613,8 @@ describe("開始頁 (一次一個問題)", () => {
       sample: { kind: "material", material: { id: 5, title: "The Umbrella Stand" } },
       choice: { way: "paste", picked: null, title: "", text: "Bees help plants grow." },
     });
-    renderApp("/start/mimic");
+    // The redirect makes a new history entry, so the draft is seeded for `/` itself.
+    renderApp("/");
     expect(await screen.findByRole("region", { name: LAST })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /更多設定/ })).toHaveAttribute("href", "/create/mimic");
   });

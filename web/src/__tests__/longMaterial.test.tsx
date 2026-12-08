@@ -1,5 +1,5 @@
 // 長課文與「回上一步」: the long-material card (修改課文 / 只選要用的段落 / 全部都用), the way back
-// from a warning or a failed turn with nothing lost (the card page, browser Back), editing the text
+// from a warning or a failed turn with nothing lost (the chat window, browser Back), editing the text
 // and choosing paragraphs for one conversation or worksheet.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -313,7 +313,7 @@ describe("長課文的提醒（首頁）", () => {
 describe("回上一步：什麼都不會不見", () => {
   const failedSession = () => session([turn("worksheet")], { running: false });
 
-  it("a failed turn offers 回上一步, 修改課文, 只選要用的段落 and 再試一次; 回上一步 returns to the filled-in card page", async () => {
+  it("a failed turn offers 回上一步, 修改課文, 只選要用的段落 and 再試一次; 回上一步 returns to the filled-in chat window", async () => {
     signIn();
     mockApi(
       homeRoutes({
@@ -337,13 +337,13 @@ describe("回上一步：什麼都不會不見", () => {
       expect(alert.getByRole("button", { name })).toBeInTheDocument();
     }
     await user.click(alert.getByRole("button", { name: "回上一步" }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/start/worksheet"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
     // Both the typed request and the attached article are still there.
     expect(await screen.findByRole("textbox", { name: NOTE })).toHaveValue("B1 程度的閱讀理解");
     expect(screen.getByRole("button", { name: "改文章" })).toBeInTheDocument();
   });
 
-  it("the browser's Back button finds the card page as it was left", async () => {
+  it("the browser's Back button finds the chat window as it was left", async () => {
     signIn();
     mockApi(
       homeRoutes({
@@ -363,7 +363,7 @@ describe("回上一步：什麼都不會不見", () => {
     await screen.findByRole("alert");
 
     await router.navigate(-1);
-    await waitFor(() => expect(router.state.location.pathname).toBe("/start/worksheet"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
     expect(await screen.findByRole("textbox", { name: NOTE })).toHaveValue("B1 程度的閱讀理解");
     expect(screen.getByRole("button", { name: "改文章" })).toBeInTheDocument();
   });
@@ -374,7 +374,7 @@ describe("回上一步：什麼都不會不見", () => {
     const user = userEvent.setup();
     const { router } = renderApp("/prep/7");
     await user.click(await screen.findByRole("button", { name: "回上一步" }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/start/worksheet"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
     expect(await screen.findByRole("textbox", { name: NOTE })).toHaveValue("B1 程度的閱讀理解");
     expect(screen.getByRole("button", { name: "改文章" })).toBeInTheDocument();
   });
@@ -459,7 +459,7 @@ describe("備課對話：修改課文與只選要用的段落", () => {
     const dialog = within(await screen.findByRole("dialog", { name: "修改課文" }));
     expect(await dialog.findByText(/上傳的檔案，讀出來的文字不能直接修改/)).toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "回上一步，換一份教材" }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/start/worksheet"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
   });
 
   it("只選要用的段落 stores the choice on the conversation; the material is not touched", async () => {

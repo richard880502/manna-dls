@@ -1,6 +1,6 @@
-// 首頁 (docs/DESIGN.md, "Home"): the greeting, the activity strip, the growth card waiting, the four
-// prep cards — links to their own /start/:tool pages since #321 — the unit she touched last, and the
-// community column; and the top bar around it (the settings gear, the account menu, 稱呼).
+// 首頁 (docs/DESIGN.md, "Home"): the greeting, the activity strip, the growth card waiting, the chat
+// window that asks 「今天想準備什麼？」 and the questions that follow (#321) — the unit she touched
+// last, and the community column; and the top bar around it (the settings gear, the account menu, 稱呼).
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
@@ -238,41 +238,76 @@ describe("首頁: the growth card with a completed revision", () => {
   });
 });
 
-describe("首頁: the four prep cards", () => {
-  it("links the four cards to their own pages; the fourth goes to 檢核", async () => {
+describe("首頁: the chat window", () => {
+  const REQUEST = "還有要交代 Manna 的嗎？（可以不寫）";
+
+  it.each([
+    ["Manna 幫我設計", "這次要用哪一篇文章？"],
+    ["照我的範本設計", "要照哪一份學習單的樣式？"],
+    ["我想逐步設計", "這節課要讀哪一篇文章？"],
+  ])("asks %s's first question in place, and names it in 要做什麼", async (name, question) => {
     signIn();
     mockApi(baseRoutes());
     const user = userEvent.setup();
-    renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 2 });
-    // Nothing is chosen on the home page any more (#321): each card is a link of its own, and
-    // nothing opens under them.
-    expect(screen.queryByRole("radiogroup", { name: "要做什麼" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("textbox", { name: "給 Manna 的要求" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Manna 幫我設計" })).toHaveAttribute("href", "/start/worksheet");
-    expect(screen.getByRole("link", { name: "照我的範本設計" })).toHaveAttribute("href", "/start/mimic");
-    expect(screen.getByRole("link", { name: "我想逐步設計" })).toHaveAttribute("href", "/start/stepwise");
+    const { router } = renderApp("/");
+    const group = within(await screen.findByRole("group", { name: HOME }));
+    // The three tools are buttons of the question, 幫我檢核初稿 stays a link, and the composer is under them.
     expect(screen.getByRole("link", { name: "幫我檢核初稿" })).toHaveAttribute("href", "/draft-reviews");
-
-    await user.click(screen.getByRole("link", { name: "我想逐步設計" }));
-    expect(await screen.findByRole("heading", { name: "我想逐步設計", level: 1 })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "這節課要讀哪一篇文章？" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: REQUEST })).toBeInTheDocument();
+    await user.click(group.getByRole("button", { name: new RegExp(`^${name}`) }));
+    // The question is asked in the same window: the path never leaves /.
+    expect(router.state.location.pathname).toBe("/");
+    expect(await screen.findByRole("region", { name: question })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "已經決定的" })).toHaveTextContent(name);
   });
 
-  it("sends 新增備課 to the card page, not to the home page with a tool chosen", async () => {
+  it("opens Manna 幫我設計 with what was typed, and sends nothing while the box is empty", async () => {
     signIn();
     mockApi(baseRoutes());
     const user = userEvent.setup();
     renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 2 });
+    const box = await screen.findByRole("textbox", { name: REQUEST });
+    await user.type(box, "{Enter}");
+    expect(screen.getByRole("group", { name: HOME })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "送出" }));
+    expect(screen.getByRole("group", { name: HOME })).toBeInTheDocument();
+    await user.type(box, "多一點需要推論的題目{Enter}");
+    expect(await screen.findByRole("region", { name: "這次要用哪一篇文章？" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: REQUEST })).toHaveValue("多一點需要推論的題目");
+  });
+
+  it("改 on 要做什麼 goes back to the first question, keeping the words typed", async () => {
+    signIn();
+    mockApi(baseRoutes());
+    const user = userEvent.setup();
+    renderApp("/");
+    await user.click(
+      within(await screen.findByRole("group", { name: HOME })).getByRole("button", { name: /^Manna 幫我設計/ }),
+    );
+    expect(await screen.findByRole("region", { name: "這次要用哪一篇文章？" })).toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: REQUEST }), "多一點需要推論的題目");
+    await user.click(screen.getByRole("button", { name: "改要做什麼" }));
+    expect(await screen.findByRole("group", { name: HOME })).toBeInTheDocument();
+    // Back at the first question with her words still in the composer.
+    expect(screen.getByRole("textbox", { name: REQUEST })).toHaveValue("多一點需要推論的題目");
+    await user.click(within(screen.getByRole("group", { name: HOME })).getByRole("button", { name: /^照我的範本設計/ }));
+    expect(await screen.findByRole("region", { name: "要照哪一份學習單的樣式？" })).toBeInTheDocument();
+    // The words go along to the tool chosen next.
+    expect(screen.getByRole("textbox", { name: REQUEST })).toHaveValue("多一點需要推論的題目");
+  });
+
+  it("opens the window on a tool from ＋新增備課", async () => {
+    signIn();
+    mockApi(baseRoutes());
+    const user = userEvent.setup();
+    renderApp("/");
+    await screen.findByRole("group", { name: HOME });
     await user.click(screen.getByRole("button", { name: "選單" }));
     await user.click(screen.getByRole("button", { name: /新增備課/ }));
-    // The four items are links to the same four places; no tool is chosen on the home page.
-    const mimic = screen.getAllByRole("link", { name: "照我的範本設計" }).at(-1);
-    expect(mimic).toHaveAttribute("href", "/start/mimic");
-    await user.click(mimic!);
-    expect(await screen.findByRole("heading", { name: "照我的範本設計", level: 1 })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "要照哪一份學習單的樣式？" })).toBeInTheDocument();
+    // The menu items are links to / with the tool in the router state: what a click does is the window.
+    await user.click(screen.getByRole("link", { name: /^照我的範本設計/ }));
+    expect(await screen.findByRole("region", { name: "要照哪一份學習單的樣式？" })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "已經決定的" })).toHaveTextContent("照我的範本設計");
   });
 });
 
@@ -495,20 +530,6 @@ describe("課程反思 (/record?show=reflection)", () => {
 });
 
 describe("首頁: other fixes", () => {
-  it("leaves nothing chosen on the home page when Back returns from a card page", async () => {
-    signIn();
-    mockApi(baseRoutes());
-    const { router } = renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 2 });
-    await act(() => router.navigate("/start/mimic"));
-    expect(await screen.findByRole("heading", { name: "照我的範本設計", level: 1 })).toBeInTheDocument();
-    await act(() => router.navigate(-1));
-    expect(await screen.findByRole("heading", { name: HOME, level: 2 })).toBeInTheDocument();
-    // Back lands on the entry with no tool chosen and no composer under the cards.
-    expect(screen.queryByRole("radio", { name: "照我的範本設計" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("textbox", { name: "給 Manna 的要求" })).not.toBeInTheDocument();
-  });
-
   it("highlights 課程反思, not 課堂紀錄, while a lesson is written up", async () => {
     signIn();
     mockApi({ ...baseRoutes(), "GET /api/runs": [] });
