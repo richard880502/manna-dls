@@ -185,6 +185,10 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
+    /* A classic scrollbar is square and would cover the rounded corners: clip the panel to its own
+       rounded shape, and keep the track clear so the border shows through at the corners. */
+    clip-path: inset(0 round var(--radius-card));
+    scrollbar-color: var(--color-rule-strong) transparent;
     /* Sticky rows stick to the panel's edge, not its padding: the padding moves into the rows. */
     padding-block: 0;
   }
