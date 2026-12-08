@@ -1082,3 +1082,18 @@
   align-items: center;
   gap: var(--space-sm);
 }
+
+/* The card preview at the top of 個人設定: what other teachers see when they open her name. */
+.settings-preview {
+  display: grid;
+  gap: var(--space-xs);
+}
+
+.settings-preview > * {
+  margin: 0;
+}
+
+.settings-preview h2 {
+  margin: 0;
+  font-size: var(--text-xl);
+}

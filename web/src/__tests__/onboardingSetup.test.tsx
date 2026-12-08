@@ -40,9 +40,9 @@ const fourTags = [
 /** A card with nothing turned on: the welcome step must render without asking for anything else. */
 const myCard = {
   research_id: "T-2026-001",
-  surname: null,
-  code_key: "c1",
-  surname_key: null,
+  public_name: null,
+  card_key: "c1",
+  avatar: null,
   intro: "",
   show_intro: false,
   stage: "",
@@ -249,24 +249,24 @@ describe("onboarding setup (#313 B)", () => {
       ...baseRoutes({ community_enabled: true }),
       "GET /api/me/setup": () => ({ dismissed: true, items: [] }),
       "PUT /api/me/setup": () => ({ dismissed: false, items: [] }),
+      "GET /api/community/my-card": myCard,
     });
     signIn();
     const { unmount } = renderApp("/settings");
 
     await screen.findByRole("heading", { level: 1, name: "個人設定" });
     for (const title of [
+      "你的名片",
       "個人資料",
+      "大頭貼",
       "我的關鍵字",
-      "我的名片",
+      "名片上的資訊",
       "備課偏好與學習單設計習慣",
       "首頁的完成設定",
     ]) {
-      // 我的名片 waits for the config and 首頁的完成設定 for /api/me/setup.
+      // The card parts wait for the config and 首頁的完成設定 for /api/me/setup.
       expect(await screen.findByRole("heading", { level: 2, name: title })).toBeTruthy();
     }
-    expect(screen.getByRole("link", { name: "設定我的名片" }).getAttribute("href")).toBe(
-      "/community/my-card",
-    );
     expect(
       screen.getByRole("link", { name: "我的備課偏好與學習單設計習慣" }).getAttribute("href"),
     ).toBe("/preferences");

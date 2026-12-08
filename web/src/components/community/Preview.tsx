@@ -74,7 +74,7 @@ export function PreviewOverlay({
         </div>
         <aside className="com-ov-side" aria-label="這份學習單">
           <p className="com-by">
-            <OwnerName name={card.owner_name} ownerKey={card.owner_key} mine={card.is_mine} />
+            <OwnerName name={card.owner_name} ownerKey={card.owner_key} avatar={card.owner_avatar ?? null} mine={card.is_mine} />
             {kind && <span className="soft-tag">{kind}</span>}
           </p>
           <Counts saves={card.saves} remixes={card.remixes} stickers={card.stickers} />

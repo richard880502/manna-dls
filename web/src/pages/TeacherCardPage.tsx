@@ -54,23 +54,25 @@ export function TeacherCardPage() {
       <p className="sr-only" id={`${ids}-h`}>
         {data.name} 的名片
       </p>
-      <TeacherCardHeader name={data.name} kind={data.kind} profile={data.profile} isMine={data.is_mine} />
+      <TeacherCardHeader
+        name={data.name}
+        avatar={data.avatar}
+        avatarSource={{ kind: "card", key: data.key }}
+        profile={data.profile}
+        isMine={data.is_mine}
+      />
       {data.is_mine && (
         <p className="tcard-mine">
           這是你的名片，其他老師看到的就是這樣。
-          <Link to="/community/my-card">設定我的名片</Link>
+          <Link to="/settings#card">在個人設定修改</Link>
         </p>
       )}
-      {!data.is_mine && data.profile !== null && (
+      {!data.is_mine && (data.profile !== null || (data.avatar !== null && "image" in data.avatar)) && (
         <div className="tcard-report">
           <ReportButton kind="teacher" id={data.key} />
         </div>
       )}
-      <p className="field-hint">
-        {data.kind === "code"
-          ? "這裡只列出用這個代號分享的作品。"
-          : `這裡只列出用「${data.name}」分享的作品。`}
-      </p>
+      <p className="field-hint">這裡只列出用「{data.name}」分享的作品，匿名分享的不會列在這裡。</p>
       <h2>分享的作品</h2>
       {communityResourcesEnabled && (
         <div className="com-kinds" role="group" aria-label="看哪一種分享">

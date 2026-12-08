@@ -117,7 +117,7 @@ export function MyResources() {
                 {item.shared && (
                   <>
                     <p className="com-row-meta">
-                      名稱顯示為「{ownNameShown(item.name, teacher?.surname)}」
+                      名稱顯示為「{ownNameShown(item.name, teacher?.public_name)}」
                     </p>
                     <Counts saves={item.saves} />
                   </>

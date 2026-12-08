@@ -113,7 +113,7 @@ describe("回報: the PI", () => {
     ...extra,
   });
   const reported = (id: number, title: string): AdminCommunityPost => ({
-    post_id: id, kind: "resource", worksheet_id: null, title, research_id: "T-2026-008", name: "code",
+    post_id: id, kind: "resource", worksheet_id: null, title, research_id: "T-2026-008", name: "name",
     shared_at: "2026-12-02T08:00:00Z", hidden: false, hidden_at: null,
     reports_open: 2, report_reasons: { broken_link: 1, inappropriate: 0, copyright: 1 },
     last_reported_at: "2026-12-03T08:00:00Z",

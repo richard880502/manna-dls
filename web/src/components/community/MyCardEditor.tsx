@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router";
 import { api, errorMessage } from "../../api/client";
 import type { MyCard, MyCardInput, TeacherCardProfile } from "../../api/types";
@@ -13,7 +13,7 @@ export const STAGE_MAX = 20;
 export const SUBJECT_MAX = 20;
 
 /**
- * What the 「王老師」 card will show, computed from the form (not the saved card) so the preview
+ * What her card will show, computed from the form (not the saved card) so the preview
  * updates while she types. Everything follows the server's rules: the PI hiding the card wins over
  * everything, the 「說明文字與資源」 switch hides the text items, and 年資 is the only item that
  * survives that switch. Returns null when nothing but the name and the works would be shown.
@@ -70,18 +70,23 @@ function validate(form: MyCardInput): string | null {
 }
 
 /**
- * 「我的名片」's form (issue #313): what her 「王老師」 card shows, item by item (all off by default),
- * with the live preview the other teachers would see. Used by the 我的名片 page and by the third
- * step of the welcome flow; `onSaved` runs after a save, `actions` sit next to 儲存.
+ * What her card shows besides her name and 大頭貼 (issue #313), item by item (all off by default),
+ * with a live preview of the card. Used in 個人設定 and by the welcome steps; `onSaved` runs after a
+ * save, `actions` sit next to 儲存. `onPreview` hears the profile the form would show (個人設定
+ * draws its own preview at the top and turns this one off with `preview={false}`).
  */
 export function MyCardEditor({
   saveLabel = "儲存",
   onSaved,
   actions,
+  preview: showPreview = true,
+  onPreview,
 }: {
   saveLabel?: string;
   onSaved?: (card: MyCard) => void;
   actions?: ReactNode;
+  preview?: boolean;
+  onPreview?: (profile: TeacherCardProfile | null) => void;
 }) {
   const { data, error, loading, setData } = useLoad(() => api.community.myCard(), "my-card");
   // The edits belong to the card they started from: a newly loaded (or saved) card starts the form
@@ -99,8 +104,7 @@ export function MyCardEditor({
   if (error && !data) return <ErrorText message={error} />;
   if (!data || !form) return null;
 
-  const surname = data.surname?.trim() ?? "";
-  const surnameKey = surname ? data.surname_key : null;
+  const publicName = data.public_name?.trim() ?? "";
   const dirty = formKey(form) !== formKey(toForm(data));
   const preview = previewProfile(form, data);
 
@@ -147,21 +151,17 @@ export function MyCardEditor({
   return (
     <div className="mycard-editor">
       <p className="mycard-cards">
-        你有兩張名片：代號（{data.research_id}）名片只列作品；
-        {surnameKey
-          ? `「${surname}老師」名片列作品和你選擇公開的資訊。`
-          : "還沒有設定姓氏，所以還沒有「王老師」名片。先在右上角帳號選單「設定姓氏」。"}{" "}
-        <Link to={cardPath(data.code_key)}>看代號名片</Link>
-        {surnameKey && (
+        {publicName ? (
           <>
-            {" "}
-            <Link to={cardPath(surnameKey)}>看「{surname}老師」名片</Link>
+            其他老師點「{publicName}」會看到你的名片。<Link to={cardPath(data.card_key)}>看我的名片</Link>
           </>
+        ) : (
+          "還沒有公開名稱，其他老師看不到你的名片；先在「個人資料」填公開名稱。"
         )}
       </p>
       {data.hidden && (
         <div className="notice notice-warn">
-          主持人隱藏了你名片上的個人資訊，其他老師現在看不到；作品不受影響。有問題請聯絡研究團隊。
+          主持人隱藏了你名片上的個人資訊和大頭貼，其他老師現在看不到；作品不受影響。有問題請聯絡研究團隊。
         </div>
       )}
       {!data.text_shown && (
@@ -292,21 +292,40 @@ export function MyCardEditor({
         <ErrorText message={saveError} />
       </form>
 
-      <aside className="mycard-preview" aria-label="其他老師看到的樣子">
-        <h2>其他老師看到的樣子</h2>
-        <TeacherCardHeader
-          name={surname ? `${surname}老師` : "王老師"}
-          kind="surname"
-          profile={preview}
-          level={3}
-        />
-        {preview === null && (
-          <p className="field-hint">目前名片上只有你的名字和分享的作品。</p>
-        )}
-        {!surnameKey && (
-          <p className="field-hint">設定姓氏之後，這些資訊才會出現在「王老師」名片上。</p>
-        )}
-      </aside>
+      {showPreview && (
+        <aside className="mycard-preview" aria-label="其他老師看到的樣子">
+          <h2>其他老師看到的樣子</h2>
+          <TeacherCardHeader
+            name={publicName || "（還沒有公開名稱）"}
+            avatar={data.hidden ? null : data.avatar}
+            avatarSource={{ kind: "me" }}
+            profile={preview}
+            level={3}
+          />
+          {preview === null && <p className="field-hint">目前名片上只有你的名字和分享的作品。</p>}
+        </aside>
+      )}
+      <PreviewReport profile={preview} onPreview={onPreview} />
     </div>
   );
+}
+
+/**
+ * Tells `onPreview` the profile the form would show whenever it changes (個人設定 draws the card
+ * preview at the top of the page). Rendered by the editor so the callback runs after the render.
+ */
+function PreviewReport({
+  profile,
+  onPreview,
+}: {
+  profile: TeacherCardProfile | null;
+  onPreview?: (profile: TeacherCardProfile | null) => void;
+}) {
+  const key = JSON.stringify(profile);
+  useEffect(() => {
+    onPreview?.(profile);
+    // `key` stands for `profile`: a new object with the same items is not a change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, onPreview]);
+  return null;
 }

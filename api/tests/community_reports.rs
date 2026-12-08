@@ -221,7 +221,7 @@ async fn a_report_is_stored_once_and_the_author_learns_nothing() {
         )
     );
     // A post nobody reported has zeros and a null date, and the filter leaves it out.
-    let other = resource(&app, &owner, "code").await;
+    let other = resource(&app, &owner, "name").await;
     let (_, all) = app.get("/api/admin/community/posts", Some(&pi)).await;
     let quiet = all["items"]
         .as_array()
@@ -246,8 +246,8 @@ async fn who_may_report_what() {
     let Some(app) = app_on().await else { return };
     let owner = app.teacher("T-RW-OWNER", "general").await;
     let other = app.teacher("T-RW-OTHER", "general").await;
-    let r = resource(&app, &owner, "code").await;
-    let (ws, ws_post) = shared_worksheet(&app, &owner, "code").await;
+    let r = resource(&app, &owner, "name").await;
+    let (ws, ws_post) = shared_worksheet(&app, &owner, "name").await;
     let body = json!({"reason": "inappropriate"});
 
     // Not your own.
@@ -302,8 +302,8 @@ async fn who_may_report_what() {
     assert_eq!(s, StatusCode::UNAUTHORIZED);
 
     // Off the wall: withdrawn, hidden by the PI, or deleted. Same 404 as for a stranger.
-    let gone = resource(&app, &owner, "code").await;
-    let hidden = resource(&app, &owner, "code").await;
+    let gone = resource(&app, &owner, "name").await;
+    let hidden = resource(&app, &owner, "name").await;
     let (s, _) = app
         .put(
             &format!("/api/community/resources/{gone}"),
@@ -348,12 +348,12 @@ async fn the_switches_and_the_daily_limit() {
     let me = app.teacher("T-RL-ME", "general").await;
     let mut posts = Vec::new();
     for _ in 0..11 {
-        posts.push(resource(&app, &owner, "code").await);
+        posts.push(resource(&app, &owner, "name").await);
     }
     let body = json!({"reason": "broken_link"});
 
     // Second switch off: resources are refused, worksheets still work.
-    let (ws, _) = shared_worksheet(&app, &owner, "code").await;
+    let (ws, _) = shared_worksheet(&app, &owner, "name").await;
     switches(&app, json!({"resources_enabled": false})).await;
     let (s, _) = app
         .post(&report_path("resources", posts[0]), Some(&me), body.clone())
@@ -407,8 +407,8 @@ async fn the_pi_hides_or_dismisses_and_both_close_the_reports() {
     let a = app.teacher("T-RH-A", "general").await;
     let b = app.teacher("T-RH-B", "general").await;
     let pi = app.pi_token().await;
-    let r1 = resource(&app, &owner, "code").await;
-    let r2 = resource(&app, &owner, "code").await;
+    let r1 = resource(&app, &owner, "name").await;
+    let r2 = resource(&app, &owner, "name").await;
     for t in [&a, &b] {
         let (s, _) = app
             .post(
@@ -519,8 +519,8 @@ async fn research_events_have_ids_and_labels_never_the_note() {
     let owner = app.teacher("T-RE-OWNER", "general").await;
     let a = app.teacher("T-RE-A", "general").await;
     let b = app.teacher("T-RE-B", "general").await;
-    let r = resource(&app, &owner, "code").await;
-    let (ws, ws_post) = shared_worksheet(&app, &owner, "code").await;
+    let r = resource(&app, &owner, "name").await;
+    let (ws, ws_post) = shared_worksheet(&app, &owner, "name").await;
     app.post(
         &report_path("resources", r),
         Some(&a),
@@ -557,8 +557,8 @@ async fn the_pis_look_at_a_post_is_not_logged_as_a_view() {
     let owner = app.teacher("T-PV-OWNER", "general").await;
     let reader = app.teacher("T-PV-READER", "general").await;
     let pi = app.pi_token().await;
-    let r = resource(&app, &owner, "code").await;
-    let (ws, _) = shared_worksheet(&app, &owner, "code").await;
+    let r = resource(&app, &owner, "name").await;
+    let (ws, _) = shared_worksheet(&app, &owner, "name").await;
     for t in [&pi, &reader] {
         let (s, v) = app
             .get(&format!("/api/community/resources/{r}"), Some(t))

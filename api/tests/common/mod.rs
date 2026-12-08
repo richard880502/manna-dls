@@ -386,8 +386,11 @@ impl TestApp {
     /// account id. Signing in is Google's (`common::google` drives that flow); most tests only
     /// need someone signed in, so this writes the account and session directly.
     pub async fn account(&self, research_id: &str, track: &str, role: &str) -> (String, i64) {
+        // Every test account shares under its research id as its 公開名稱, so the community
+        // tests can tell owners apart by name. (A real 公開名稱 has no digits: home::clean_public_name.)
         sqlx::query(
-            "INSERT INTO teachers (research_id, school_track, role) VALUES ($1, $2, $3)
+            "INSERT INTO teachers (research_id, school_track, role, public_name)
+             VALUES ($1, $2, $3, left($1, 20))
              ON CONFLICT (research_id) DO NOTHING",
         )
         .bind(research_id)

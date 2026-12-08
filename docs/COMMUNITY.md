@@ -35,7 +35,7 @@
 
 - 分享是老師對**自己的一份學習單**做的選擇（只有擁有者；別人的學習單回 404），預設不公開。
   學習單要已經產生內容才能分享（`generated`）。
-- 分享時老師選：名稱怎麼顯示（`code` 顯示研究代號，`anonymous` 顯示「一位老師」，`surname` 顯示「{姓氏}老師」（#281，用帳號選單或註冊時填的姓氏；還沒填可以在分享視窗直接填，會存進帳號）；沒有預設，必須選）、
+- 分享時老師選：名稱怎麼顯示（`name` 顯示她的**公開名稱**，名字連到她的名片並帶大頭貼；`anonymous` 顯示「一位老師」；還沒有公開名稱時可以在分享視窗直接填，會存進帳號）、
   是否允許改編（預設允許）。網頁在打開開關前會先跳出說明視窗（別人看得到什麼、看不到什麼、可隨時撤回）。
 - 分享的是這份學習單的**目前版本**：老師之後修改，別人看到的也跟著變。取消分享立即生效（每一次讀取都檢查貼文）。
 - 分享時還可以附 說明文字（≤ 2000 字）、連結（≤ 5 個，只收 `http`／`https`）和圖片（≤ 4 張）；需要第二個開關。
@@ -61,7 +61,7 @@
 - 貼文的圖片只有**已儲存**（`published`）的，而且只在貼文在牆上時；擁有者正在編輯、還沒按分享／儲存的圖片別人讀不到（404）。
   不回教材庫的資料、`material`、段落、教師的要求、備課對話、記憶、AI 呼叫紀錄，也不回任何擁有者的內部編號
   （`teacher_id`、`lesson_id`、`class_id`、`prep_session_id`、`interaction_id`、`material_id`…）。
-- 匿名分享時，研究代號在查詢裡就不會被選出來（`CASE WHEN share_name = 'code'`），不只是回應時遮掉；選姓氏時也只選出「{姓氏}老師」，不選代號。
+- 研究代號**從不**給其他老師看（只有主持人看得到）。名字在查詢裡就只選出公開名稱（`owner_code!()`），匿名貼文什麼名字都不選，不只是回應時遮掉。
 - 圖片：預覽裡的圖用 `GET /api/community/worksheets/{id}/images/{image_id}` 讀，只有分享中、該位置**目前**的圖才讀得到。
 - 封面是學生版開頭的 2 個區塊、每區 3 題（不含圖與答案），網頁用真正的學習單元件縮小畫出來，不產生圖片。
 - 收藏與改編只有**次數**，沒有誰：擁有者看不到誰收藏、誰改編。
@@ -95,7 +95,7 @@
 檔名重新依教材產生。副本的版本紀錄從 1 開始。
 
 副本的學習單頁顯示「改編自「標題」（顯示名稱）」，只在原件還在牆上（分享中、沒被主持人隱藏）、開關也開著時顯示；
-之後原件取消分享或被隱藏，副本就不再提它。顯示名稱和其他地方同一條規則：依原件貼文**現在**的 `share_name`，匿名時查詢不選研究代號。
+之後原件取消分享或被隱藏，副本就不再提它。顯示名稱和其他地方同一條規則：依原件貼文**現在**的 `share_name`，匿名時查詢不選任何名字。
 原件只累計「被改編幾次」（含副本之後被刪除的），沒有名單。
 
 > 取捨：允許改編就代表改編的老師會拿到教材文字與參考答案（但沒有教師備註）；分享說明視窗有明講。不想給就把「允許改編」關掉。
@@ -156,7 +156,7 @@
   合成之前的舊列是 `NULL`。
 - **逐區來源**：合成時每個區塊寫一列 `worksheet_compose_blocks(worksheet_id, block_id, position, source_id, source_block_id, adapt, adapt_proposal_id)`。
   `WorksheetState.block_sources: [{block_id, id, title, owner_name?, is_mine}]`：只列最新版本裡還有的區塊；別人的來源只在仍在牆上
-  且主開關開著時列出，名稱規則同「改編自」（匿名時查詢不選代號，顯示「一位老師」）；自己的來源 `is_mine: true`、沒有 `owner_name`，
+  且主開關開著時列出，名稱規則同「改編自」（匿名時查詢不選名字，顯示「一位老師」）；自己的來源 `is_mine: true`、沒有 `owner_name`，
   已刪除就不列；來源撤回、被隱藏或開關關閉，那一行就消失。編輯頁每區標題下一行「來源：「標題」（名稱）」／「來源：你的學習單「標題」」，
   不印在學生版、不放進分享預覽。
 - **請求的 `mode`**：`as_is`（預設，照原樣搬過來）或 `adapt`（請 Manna 配合新課文調整）。`adapt` 必須給課文：`material_id`
@@ -182,29 +182,35 @@
 
 ## 名片（#313）
 
-牆上用代號或「王老師」分享的名字是連結，點進那個名字的名片（`/community/teachers/{key}`），看這位老師**用同一個名字**分享、
-目前在牆上的作品（學習單；第二個開關開著時還有資源），排序和篩選比照社群牆。匿名（「一位老師」）不能點，也不出現在任何名片上。
+牆上用公開名稱分享的名字是連結，名字前有她的大頭貼，點進她的名片（`/community/teachers/{key}`），看這位老師**用公開名稱**分享、
+目前在牆上的作品（學習單；第二個開關開著時還有資源），排序和篩選比照社群牆。匿名（「一位老師」）不能點，不帶大頭貼，也不會列在名片上。
 
-- **一個名字一張名片**（`community_cards`，`(teacher_id, name_kind)` 唯一）。同一位老師的代號名片和「王老師」名片互不相連、不列對方的作品，
-  否則等於公開「T-2026-001 就是王老師」。網址與 API 用隨機的 `key`（v4 uuid 去掉連字號，122 位元的亂數），不用 `teacher_id` 或研究代號，
-  不能逐號列出；任何回應照樣沒有 `teacher_id`。名片在老師第一次用那個名字分享時建立（`prepare_name`，所有分享路徑都經過它），
-  打開「我的名片」時也會建立；`0096` 替已經有的貼文補建。
-- 名字依擁有者**現在**的資料：代號名片顯示研究代號；「王老師」名片顯示現在的姓氏，清掉姓氏後那張名片 404，貼文顯示「一位老師」、連不到名片（`owner_key` 為 `null`）。
-- 回應裡每個名字旁邊的 `owner_key`（`Meta`、資源卡片、改編自、逐區來源）由 `owner_key!()` 在查詢裡選出，條件和 `owner_code!()` 相同：有名字才有代碼。
-- **個人資訊只放在「王老師」名片上**（已決定 1：兩張名片放同樣的介紹就能被認出是同一個人）。代號名片只列作品。
-  可以放的：一句話介紹（≤ 60 字）、任教學段、科目（各 ≤ 20 字，自填）、「我的關鍵字」逐個勾選（`teacher_tags.on_card`）、
+- **一位老師一張名片**（`community_cards`，`teacher_id` 唯一；`0098` 之前是「一個名字一張」，代號名片已刪除，「王老師」名片的代碼沿用）。
+  網址與 API 用隨機的 `key`（v4 uuid 去掉連字號，122 位元的亂數），不用 `teacher_id` 或研究代號，不能逐號列出；任何回應照樣沒有 `teacher_id`。
+  名片在老師第一次用公開名稱分享時建立（`prepare_name`，所有分享路徑都經過它），打開「我的名片」或上傳大頭貼時也會建立。
+- 名字依擁有者**現在**的公開名稱；清掉後名片 404，她用公開名稱分享的貼文顯示「一位老師」、連不到名片（`owner_key`、`owner_avatar` 為 `null`）。
+- 回應裡每個名字旁邊的 `owner_key`（`Meta`、資源卡片、改編自、逐區來源）與 `owner_avatar`（卡片、預覽、資源）由 `owner_key!()`／`owner_avatar!()`
+  在查詢裡選出，條件和 `owner_code!()` 相同：有名字才有。
+- **公開名稱**（`teachers.public_name`，1–20 字，只能是文字，不能是「一位老師」）：老師在「個人設定」、註冊時或分享視窗裡填。
+  原本的「{姓氏}老師」在 `0098` 轉成公開名稱；`teachers.surname` 退役（不再讀寫，部署空窗後再刪）。
+- **大頭貼**：平台的 12 個預設圖案之一（`teachers.avatar_preset`，圖在 `web/src/components/avatar/presets.tsx`，代號清單在 `api/src/avatars.rs`），
+  或老師上傳的圖（`teacher_avatars`：PNG／JPEG／WebP ≤ 5 MB，伺服器轉正、裁成 256×256 的 JPEG，EXIF 等資料不留）。一次只用一種：選圖案會刪掉上傳的圖，
+  上傳會清掉圖案。Google 的大頭貼從不儲存。其他老師在她的名片和用公開名稱分享的作品旁看到；匿名作品不顯示。
+- **個人資訊**：一句話介紹（≤ 60 字）、任教學段、科目（各 ≤ 20 字，自填）、「我的關鍵字」逐個勾選（`teacher_tags.on_card`）、
   年資區間（由開始任教學年度換算，0–3／4–7／8–15／16 年以上，和 AI 調整用的分段相同；不顯示學年度本身）。
   **預設全部不公開**，每一項都要老師勾「放上名片」（`community_profiles.show_*`）。文字只能一行，不能有控制字元或看不見的字元。
 - 老師自己打的文字（介紹、學段、科目、關鍵字）比照說明文字：主開關或「說明文字與資源」關閉時不顯示，已存的不刪；年資不是自由文字，照常顯示。
-- **我的名片**（`/community/my-card`，帳號選單「我的名片」）：設定上面這幾項，旁邊預覽「其他老師看到的樣子」，並連到自己的兩張名片。
-  分享視窗「名稱要怎麼顯示？」選代號或王老師時說明「其他老師可以點這個名字，看到你用同一個名字分享的其他作品」；選匿名時說明不會出現在任何名片上。
-- **已經分享的作品直接出現在名片上**（已決定 2）。`0096` 在通知鈴替每位有作品用代號或王老師在牆上的老師寫一則 `cards_launched`，
-  說明可以在「我的分享」改顯示名稱或取消分享。
-- **主持人**：「後台管理」的「社群名片」列出有公開個人資訊、被隱藏過或有回報的「王老師」名片（看得到名片主人的研究代號和全部原文），
-  可以「隱藏個人資訊」（`community_profiles.hidden_at`，作品照常顯示；老師自己改內容不會解除）或恢復。
+- **個人設定**（`/settings`）整合了這些：最上面是名片預覽（其他老師看到的樣子，邊改邊變），下面是稱呼與公開名稱、大頭貼、名片上的資訊、
+  我的關鍵字。帳號選單上方是一張小名片（大頭貼、公開名稱、稱呼、研究代號）和「個人設定」。舊的 `/community/my-card` 轉到 `/settings#card`。
+- 分享視窗「名稱要怎麼顯示？」選公開名稱時說明其他老師可以點名字看名片；選匿名時說明不會出現在名片上、不顯示大頭貼。
+- **已經分享的作品直接出現在名片上**（#313 已決定 2）。`0096` 在通知鈴替用代號或王老師分享的老師寫了 `cards_launched`；
+  `0098` 把用代號或姓氏分享的貼文改成公開名稱（她有的話）或匿名，並寫一則 `share_names_changed` 通知與每則貼文一筆研究紀錄。
+- **主持人**：「後台管理」的「社群名片」列出有公開個人資訊、上傳了大頭貼、被隱藏過或有回報的名片（看得到名片主人的研究代號、大頭貼和全部原文），
+  可以「隱藏個人資訊」（`community_profiles.hidden_at`：個人資訊和大頭貼都不顯示，作品照常顯示；老師自己改內容不會解除）或恢復。
 - **回報**：老師可以回報別人名片上的個人資訊（只有補充說明，沒有原因選項），規則同貼文的回報：不自動隱藏、名片主人和其他老師都看不到、
   同一人對同一張只有一筆、每人 24 小時最多 10 筆（和貼文合計）。隱藏時同一交易把未處理的回報結案為 `hidden`。資料表 `community_card_reports`。
 - 首頁「本週熱門」整列是一個連結（連到社群或自己的學習單），名字不另外做成連結：連結裡不能再放連結。
+- **回報**也涵蓋上傳的大頭貼：名片有個人資訊或上傳的圖時才能回報。
 
 ## 研究紀錄（`usage_logs`）
 
@@ -213,7 +219,7 @@
 | 事件 | 時機 | payload |
 |---|---|---|
 | `setting_changed` | 主持人改開關 | `key` = `community_enabled` 或 `community_resources_enabled`、`from`、`to` |
-| `community_share` | 分享，或分享中改選項 | `worksheet_id`、`post_id`、`name`（`code`／`anonymous`）、`allow_remix`、`update`（是改選項）、`note`（有沒有說明）、`links`（個數）、`images`（儲存後上牆的張數，不含沒留下的上傳） |
+| `community_share` | 分享，或分享中改選項 | `worksheet_id`、`post_id`、`name`（`name`／`anonymous`；`0098` 之前是 `code`／`anonymous`／`surname`）、`allow_remix`、`update`（是改選項）、`note`（有沒有說明）、`links`（個數）、`images`（儲存後上牆的張數，不含沒留下的上傳） |
 | `community_unshare` | 取消分享（沒有分享時不記） | `worksheet_id`、`post_id` |
 | `community_resource_shared` | 資源上牆，或分享中改內容 | `post_id`、`name`、`update`、`body`（有沒有內容）、`links`、`images`（儲存後上牆的張數）、`link`（`none`／`lesson`／`worksheet`）、`linked_lesson_id`、`linked_worksheet_id` |
 | `community_resource_unshared` | 資源取消分享 | `post_id` |
@@ -232,7 +238,10 @@
 | `community_sticker_given`／`community_sticker_removed` | 送（或換）／收回貼紙 | `worksheet_id`、`post_id`、`sticker`（給的多 `changed_from`） |
 | `community_compose` | 挑大題合成做出學習單 | `copy_id`、`sources`（來源編號，依序）、`blocks`（個數）、`picks`（`[{source_id, block_ids}]`，來源自己的區塊編號）、`origins`（與 `sources` 同序：`own`／`saved`／`wall`）、`mode`（`as_is`／`adapt`）、`material_id`、`paragraphs`（`adapt` 才有：教材編號與段落數，其他是 `null`） |
 | `community_template_created` | 把收藏做成自己的版型 | `worksheet_id`（原件）、`template_id` |
-| `community_card_view` | 打開一張名片（含自己的；主持人打開不記，和預覽一樣） | `card_id`、`kind`（`code`／`surname`）、`own`；不記名字 |
+| `community_card_view` | 打開一張名片（含自己的；主持人打開不記，和預覽一樣） | `card_id`、`own`；不記名字（`0098` 之前多 `kind`） |
+| `community_share_name_migrated` | `0098` 把用代號或姓氏分享的貼文改名（每則一筆，不是老師自己選的） | `post_id`、`kind`、`from`（`code`／`surname`）、`to`（`name`／`anonymous`）、`shared` |
+| `public_name_changed` | 老師設定或清掉公開名稱 | `set`；不記名字 |
+| `avatar_changed` | 選圖案、上傳或移除大頭貼 | `kind`（`preset`／`image`／`none`）、`preset`（圖案代號）或 `bytes`；不記圖 |
 | `community_card_settings_changed` | 我的名片儲存後，其他老師看到的內容有變 | `intro`、`stage`、`subject`、`years`（有沒有顯示）、`tags`（顯示幾個）、`edited`（顯示中的文字改了）；不記文字 |
 | `community_card_report` | 回報名片的個人資訊（重複回報不記） | `card_id`、`has_note` |
 | `community_card_hidden` | 主持人隱藏或恢復名片的個人資訊（狀態有變才記） | `card_id`、`hidden` |
@@ -266,8 +275,8 @@
 
 ## 資源
 
-不是學習單的貼文（`kind = 'resource'`）：標題（1–80 字）、內容（≤ 2000 字）、連結、圖片。分享時和學習單一樣選名字（`code`／`anonymous`），
-匿名時查詢裡不選研究代號。草稿可以只有標題；**上牆**（`shared: true`）時要有名字，而且內容、連結、已儲存的圖片至少一項
+不是學習單的貼文（`kind = 'resource'`）：標題（1–80 字）、內容（≤ 2000 字）、連結、圖片。分享時和學習單一樣選名字（`name`／`anonymous`），
+匿名時查詢裡不選名字。草稿可以只有標題；**上牆**（`shared: true`）時要有名字，而且內容、連結、已儲存的圖片至少一項
 （帶圖片的貼文先建草稿、上傳圖片，再用一個更新同時帶 `images` 分享，因為圖片要貼文存在才能上傳）。
 分享中的資源若沒有文字和連結，儲存時不能把圖片全部拿掉（400）。
 擁有者可以編輯、取消分享、刪除（連同連結、圖片檔和收藏）。資源牆的搜尋用共用搜尋核心（`docs/SEARCH.md`）：標題、連結名稱、內容。
@@ -277,9 +286,9 @@
 資源可以連到擁有者自己的一個課例或一份學習單（`community_posts.linked_lesson_id`／`linked_worksheet_id`，兩者最多一個，只有資源能連）。
 
 - **課例**：其他老師看得到**課名（加上單元名稱）**，這是平台擁有者的決定：資源連到某一課時，視窗裡明說「其他老師會看到那一課的名稱」。
-  仍然**不給**課例編號、課例內容、班級、備註或任何連結，只給名稱字串。匿名資源照樣顯示課名（課名不是身分），但不顯示作者代號。
+  仍然**不給**課例編號、課例內容、班級、備註或任何連結，只給名稱字串。匿名資源照樣顯示課名（課名不是身分），但不顯示作者的名字。
   課例刪除後關聯就不再顯示。（「看不到你的課例」的承諾只對分享學習單成立。）
-- **學習單**：規則同「別人能看到什麼」，要同時：資源在牆上、那份學習單在牆上、兩者的顯示名稱模式相同（匿名資源配代號學習單會洩漏匿名者是誰，所以不顯示）、
+- **學習單**：規則同「別人能看到什麼」，要同時：資源在牆上、那份學習單在牆上、兩者的顯示名稱模式相同（匿名資源配具名學習單會洩漏匿名者是誰，所以不顯示）、
   主開關開著。預覽反向列出連到它的資源標題。
 - 擁有者自己看得到關聯與 `shown_to_others`，以及名稱模式不同時的提醒。
 
@@ -354,8 +363,9 @@ PI 可以列出牆上和被隱藏的貼文（學習單與資源，看得到擁�
 - `community_stickers(post_id, teacher_id, sticker)`（`0082`）：貼紙，`(post_id, teacher_id)` 唯一，`sticker` 限預設代號，貼文刪除時跟著刪。
 - `community_posts.linked_lesson_id`／`linked_worksheet_id`（`0075`）：資源的關聯；`worksheet_resources(worksheet_id, post_id, block_id, teacher_id)`：
   掛在學習單上的資源（貼文刪除時跟著刪）。
-- `community_cards(id, key, teacher_id, name_kind)`（`0096`）：名片，`(teacher_id, name_kind)` 唯一、`key` 唯一；
-  `community_profiles(teacher_id, intro, show_intro, stage, show_stage, subject, show_subject, show_years, hidden_at, hidden_by)`：「王老師」名片的個人資訊；
+- `teachers.public_name`、`teachers.avatar_preset`、`teacher_avatars(teacher_id, storage_key, content_type, bytes, sha256)`（`0098`）：公開名稱與大頭貼；`teachers.surname`（`0091`）已退役。
+- `community_cards(id, key, teacher_id, name_kind)`（`0096`；`0098` 起 `name_kind` 只有 `name`，一位老師一張）：名片，`key` 唯一；
+  `community_profiles(teacher_id, intro, show_intro, stage, show_stage, subject, show_subject, show_years, hidden_at, hidden_by)`：名片的個人資訊；
   `teacher_tags.on_card`；`community_card_reports(teacher_id, reporter_id, note, status, …)`：名片的回報，`(teacher_id, reporter_id)` 唯一。
 - `worksheets.remixed_from`（`0052`）：副本指回原件，仍在使用。
 - `worksheet_compose_sources`（`0073_worksheet_compose.sql`）：`worksheet_id`、`source_id`、`blocks`、`position`

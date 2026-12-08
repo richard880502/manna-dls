@@ -76,7 +76,7 @@ export function ResourceTile({
         </ul>
       )}
       <p className="com-by">
-        <OwnerName name={card.owner_name} ownerKey={card.owner_key} mine={card.is_mine} />
+        <OwnerName name={card.owner_name} ownerKey={card.owner_key} avatar={card.owner_avatar ?? null} mine={card.is_mine} />
       </p>
       <Counts saves={card.saves} />
     </li>

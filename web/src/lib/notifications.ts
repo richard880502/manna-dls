@@ -28,9 +28,16 @@ export function notificationLine(item: NotificationItem): NotificationLine {
           : `〈${p.unit_title ?? "單元"}〉的課上完了，來補寫課後反思吧`,
         to: p.run_id ? `/runs/${p.run_id}/review` : null,
       };
+    case "share_names_changed":
+      return {
+        text: p.public_name
+          ? `分享的名字改成只有公開名稱和匿名兩種：你用代號或姓氏分享的作品，現在顯示「${p.public_name}」。可以在「我的分享」改成匿名，或在「個人設定」改名字。`
+          : "分享的名字改成只有公開名稱和匿名兩種：你用代號或姓氏分享的作品，現在顯示「一位老師」。在「個人設定」填公開名稱後，可以在「我的分享」改用它分享。",
+        to: "/community?tab=mine",
+      };
     case "cards_launched":
       return {
-        text: "你用代號或「王老師」分享的作品，現在會出現在你的名片上，其他老師點你的名字就看得到。可以在「我的分享」改顯示名稱或取消分享。",
+        text: "你用名字分享的作品，現在會出現在你的名片上，其他老師點你的名字就看得到。可以在「我的分享」改成匿名或取消分享。",
         to: "/community?tab=mine",
       };
     case "core_revision_due":

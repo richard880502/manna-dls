@@ -86,28 +86,23 @@ pub async fn require_resources(db: &PgPool) -> AppResult<()> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ShareName {
-    /// The owner's research id is shown.
-    Code,
+    /// Her 公開名稱 is shown, and links to her card; while she has none, 「一位老師」.
+    Name,
     /// 「一位老師」 is shown.
     Anonymous,
-    /// 「{姓氏}老師」 is shown (issue #281): the 姓氏 she set in her account menu; while she has
-    /// none, 「一位老師」.
-    Surname,
 }
 
 impl ShareName {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
-            Self::Code => "code",
+            Self::Name => "name",
             Self::Anonymous => "anonymous",
-            Self::Surname => "surname",
         }
     }
     pub(crate) fn parse(s: &str) -> Option<Self> {
         match s {
-            "code" => Some(Self::Code),
+            "name" => Some(Self::Name),
             "anonymous" => Some(Self::Anonymous),
-            "surname" => Some(Self::Surname),
             _ => None,
         }
     }
@@ -115,33 +110,32 @@ impl ShareName {
 
 /// Said when a share asks for no name or an unknown one.
 pub(crate) const MSG_NEEDS_NAME: &str =
-    "分享時請選擇顯示的名字：name 需為 code、anonymous 或 surname。";
+    "分享時請選擇顯示的名字：name 需為 name（公開名稱）或 anonymous（匿名）。";
 
-/// Called by every share before the post takes `name`. Sharing as 「王老師」 needs the 姓氏 first:
+/// Called by every share before the post takes `name`. Sharing under the 公開名稱 needs one first:
 /// refused (400) for a teacher who has none, so a post never says it is named and then shows
-/// 「一位老師」 from the start. A named share makes the card of that name ([`cards`]) when the
-/// teacher has none yet, so the name on the post links to it.
+/// 「一位老師」 from the start. A named share makes her card ([`cards`]) when she has none yet, so
+/// the name on the post links to it.
 pub(crate) async fn prepare_name(
     conn: &mut sqlx::PgConnection,
     teacher_id: i64,
     name: ShareName,
 ) -> AppResult<()> {
-    if name == ShareName::Surname {
-        let has: bool = sqlx::query_scalar(
-            "SELECT COALESCE(btrim(surname), '') <> '' FROM teachers WHERE id = $1",
-        )
-        .bind(teacher_id)
-        .fetch_one(&mut *conn)
-        .await?;
-        if !has {
-            return Err(AppError::bad_request(
-                "要用「王老師」分享，請先填姓氏（帳號選單的「設定姓氏」）；也可以選代號或匿名。",
-            ));
-        }
+    if name == ShareName::Anonymous {
+        return Ok(());
     }
-    if name != ShareName::Anonymous {
-        cards::ensure(conn, teacher_id, name).await?;
+    let has: bool = sqlx::query_scalar(
+        "SELECT COALESCE(btrim(public_name), '') <> '' FROM teachers WHERE id = $1",
+    )
+    .bind(teacher_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if !has {
+        return Err(AppError::bad_request(
+            "要用公開名稱分享，請先在「個人設定」填公開名稱；也可以選匿名。",
+        ));
     }
+    cards::ensure(conn, teacher_id).await?;
     Ok(())
 }
 
@@ -422,10 +416,12 @@ pub async fn set_share(
 pub struct Meta {
     pub id: i64,
     pub title: String,
-    /// The research id (the owner chose 代號), 「王老師」 or 「一位老師」.
+    /// Her 公開名稱, or 「一位老師」.
     pub owner_name: String,
     /// The card the name links to (`/community/teachers/{key}`); none for 「一位老師」.
     pub owner_key: Option<String>,
+    /// Her 大頭貼 next to the name; none for 「一位老師」 or when she has none.
+    pub owner_avatar: Option<crate::avatars::Avatar>,
     pub shared_at: DateTime<Utc>,
     pub saves: i64,
     pub remixes: i64,
@@ -527,31 +523,46 @@ pub(crate) fn owner_name(code: Option<String>) -> String {
     code.unwrap_or_else(|| ANONYMOUS_NAME.to_string())
 }
 
-/// The name the post `cp` (its teacher aliased `t`) shows when its owner chose one: her research
-/// id (代號), or 「{姓氏}老師」 (issue #281; while she has no 姓氏, none). For an anonymous post
-/// neither is even selected; [`owner_name`] says 「一位老師」 for none.
+/// The name the post `cp` (its teacher aliased `t`) shows when its owner chose one: her 公開名稱
+/// (while she has none, none). For an anonymous post it is not even selected; [`owner_name`] says
+/// 「一位老師」 for none. The research id is never shown to other teachers.
 macro_rules! owner_code {
     () => {
-        "CASE WHEN cp.share_name = 'code' THEN t.research_id
-              WHEN cp.share_name = 'surname' AND COALESCE(btrim(t.surname), '') <> ''
-                   THEN btrim(t.surname) || '老師' END"
+        "CASE WHEN cp.share_name = 'name' AND COALESCE(btrim(t.public_name), '') <> ''
+                   THEN btrim(t.public_name) END"
     };
 }
 
 pub(crate) const OWNER_CODE: &str = owner_code!();
 
 /// The key of the card ([`cards`]) the name of the post `cp` (its teacher `t`) links to: there is
-/// one exactly when [`owner_code!`] gives a name, so an anonymous post (or a 「王老師」 one whose
-/// owner has since cleared her 姓氏) links nowhere.
+/// one exactly when [`owner_code!`] gives a name, so an anonymous post (or a named one whose owner
+/// has since cleared her 公開名稱) links nowhere.
 macro_rules! owner_key {
     () => {
         "(SELECT cc.key FROM community_cards cc
-           WHERE cc.teacher_id = cp.teacher_id AND cc.name_kind = cp.share_name
-             AND (cp.share_name = 'code' OR COALESCE(btrim(t.surname), '') <> ''))"
+           WHERE cc.teacher_id = cp.teacher_id AND cp.share_name = 'name'
+             AND COALESCE(btrim(t.public_name), '') <> '')"
     };
 }
 
 pub(crate) const OWNER_KEY: &str = owner_key!();
+
+/// The 大頭貼 next to the name of the post `cp` (its teacher `t`), as `image:{version}` or
+/// `preset:{id}` ([`crate::avatars::Avatar::from_column`]): only with a name ([`owner_code!`]) and
+/// while the PI has not hidden her card's personal part.
+macro_rules! owner_avatar {
+    () => {
+        "CASE WHEN cp.share_name = 'name' AND COALESCE(btrim(t.public_name), '') <> ''
+                   AND NOT EXISTS (SELECT 1 FROM community_profiles hp
+                                    WHERE hp.teacher_id = cp.teacher_id AND hp.hidden_at IS NOT NULL)
+              THEN COALESCE((SELECT 'image:' || left(ta.sha256, 16) FROM teacher_avatars ta
+                              WHERE ta.teacher_id = cp.teacher_id),
+                            'preset:' || t.avatar_preset) END"
+    };
+}
+
+pub(crate) const OWNER_AVATAR: &str = owner_avatar!();
 
 /// 被改編幾次 of the worksheet `w`: its copies (拿來改 refuses one's own) plus the composed
 /// worksheets that took blocks from it, those only when someone else composed them. A teacher may
@@ -578,6 +589,9 @@ const CARD_COLUMNS: &str = concat!(
         ",
     owner_key!(),
     " AS owner_key,
+        ",
+    owner_avatar!(),
+    " AS owner_avatar,
         (w.teacher_id = $1) AS is_mine, w.settings ->> 'output' AS output,
         (SELECT COUNT(*) FROM community_saves s WHERE s.post_id = cp.id) AS saves,
         ",
@@ -633,6 +647,7 @@ struct CardRow {
     title: String,
     owner_code: Option<String>,
     owner_key: Option<String>,
+    owner_avatar: Option<String>,
     shared_at: DateTime<Utc>,
     saves: i64,
     remixes: i64,
@@ -678,6 +693,7 @@ impl CardRow {
                     .is_some()
                     .then_some(self.owner_key)
                     .flatten(),
+                owner_avatar: crate::avatars::Avatar::from_column(self.owner_avatar.as_deref()),
                 owner_name: owner_name(self.owner_code),
                 shared_at: self.shared_at,
                 saves: self.saves,

@@ -501,3 +501,17 @@ pub async fn admin_card_hidden(
     cards::set_hidden(&state, teacher.id(), &key, req.hidden).await?;
     Ok(Json(json!({"key": key, "hidden": req.hidden})))
 }
+
+/// `GET /api/community/teachers/{key}/avatar`: the card owner's uploaded 大頭貼. Who may read it is
+/// checked before the ETag, as for post pictures; the PI sees it even when hidden.
+pub async fn teacher_avatar(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(key): ApiPath<String>,
+    headers: HeaderMap,
+) -> AppResult<Response> {
+    community::require_enabled(&state.db).await?;
+    let (stored, sha) =
+        crate::avatars::card_image(&state, &key, teacher.can(Capability::Administer)).await?;
+    crate::routes::http::serve_post_image(&state, &stored, &sha, &headers).await
+}

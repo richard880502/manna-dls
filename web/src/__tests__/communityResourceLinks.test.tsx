@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResourceCard, ResourceDetail, ResourceMine, WorksheetResource } from "../api/types";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { autosaveConfig } from "../lib/useAutosave";
-import { unit, unitWith } from "../test/mockApi";
+import { unit, unitWith, teacher } from "../test/mockApi";
 import { worksheetContent, worksheetState, wsBlock, wsItem } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, respond, signIn } from "../test/mockApi";
 
@@ -48,6 +48,8 @@ const sheetSummary = (id: number, title: string) => ({ ...worksheetState({ id, t
 
 const on = (extra: Record<string, unknown> = {}) => ({
   ...baseRoutes({ community_enabled: true, community_resources_enabled: true }),
+  // She shares under a 公開名稱, so choosing it needs nothing more.
+  "GET /api/me": { ...teacher, public_name: "林老師" },
   "GET /api/community/worksheets": page([]),
   "GET /api/community/saves": page([]),
   "GET /api/community/mine": page([]),
@@ -96,7 +98,7 @@ describe("資源的關聯", () => {
       on({
         "GET /api/worksheets": [sheetSummary(21, "動物學習單"), sheetSummary(22, "植物學習單")],
         "GET /api/community/mine": page([
-          { id: 21, title: "動物學習單", shared: true, name: "code" },
+          { id: 21, title: "動物學習單", shared: true, name: "name" },
         ]),
         "POST /api/community/resources": respond(201, { id: 71 }),
       }),
@@ -110,9 +112,9 @@ describe("資源的關聯", () => {
     await user.click(within(dialog).getByRole("radio", { name: "我的學習單" }));
     const select = await within(dialog).findByLabelText("學習單");
     await user.selectOptions(select, "21");
-    // The dialog's name is 匿名 by default; the worksheet is shared under 代號.
+    // The dialog's name is 匿名 by default; the worksheet is shared under her 公開名稱.
     expect(await within(dialog).findByText(/不同，其他老師看不到這個關聯/)).toBeInTheDocument();
-    await user.click(within(dialog).getByRole("radio", { name: /代號/ }));
+    await user.click(within(dialog).getByRole("radio", { name: /公開名稱/ }));
     expect(await within(dialog).findByText(/其他老師會在這則資源上看到這份學習單/)).toBeInTheDocument();
     await user.selectOptions(select, "22");
     expect(await within(dialog).findByText(/這份學習單還沒有分享/)).toBeInTheDocument();

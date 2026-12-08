@@ -57,7 +57,7 @@ async fn resource(app: &TestApp, t: &str, title: &str, shared: bool) -> i64 {
     let mut body = json!({"title": title, "body": SECRET_BODY, "shared": shared,
                           "links": [{"url": SECRET_LINK, "label": "", "kind": "video"}]});
     if shared {
-        body["name"] = json!("code");
+        body["name"] = json!("name");
     }
     let (s, v) = app.post("/api/community/resources", Some(t), body).await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
@@ -237,7 +237,7 @@ async fn only_the_owner_of_the_worksheet_and_only_visible_resources() {
         .put(
             &format!("/api/worksheets/{theirs}/share"),
             Some(&stranger),
-            json!({"shared": true, "name": "code"}),
+            json!({"shared": true, "name": "name"}),
         )
         .await;
     assert_eq!(s, StatusCode::OK);
@@ -370,7 +370,7 @@ async fn a_withdrawn_or_hidden_resource_disappears_from_every_worksheet() {
     app.put(
         &format!("/api/community/resources/{wall}"),
         Some(&author),
-        json!({"shared": true, "name": "code"}),
+        json!({"shared": true, "name": "name"}),
     )
     .await;
     assert_eq!(post_ids(&attached(&app, &me, b).await), vec![wall]);
@@ -470,7 +470,7 @@ async fn an_attached_resource_never_travels_with_the_worksheet() {
         .put(
             &format!("/api/worksheets/{ws}/share"),
             Some(&me),
-            json!({"shared": true, "name": "code", "allow_remix": true}),
+            json!({"shared": true, "name": "name", "allow_remix": true}),
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");

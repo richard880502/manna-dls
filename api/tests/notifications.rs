@@ -52,7 +52,7 @@ async fn shared_worksheet(app: &common::TestApp, owner: &str, title: &str) -> i6
         .put(
             &format!("/api/worksheets/{id}/share"),
             Some(owner),
-            json!({"shared": true, "name": "code", "allow_remix": true}),
+            json!({"shared": true, "name": "name", "allow_remix": true}),
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
