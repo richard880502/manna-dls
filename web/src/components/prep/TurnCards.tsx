@@ -382,15 +382,7 @@ export function AskCard({
     <div className="prep-answer">
       <p className="prep-pre">{result.answer}</p>
       <SectionTools name="這個回答" text={result.answer} interactionId={interactionId} />
-      {result.follow_ups.length > 0 && (
-        <div className="prep-chips is-quiet" role="group" aria-label="接著問">
-          {result.follow_ups.map((q) => (
-            <button key={q} type="button" className="prep-chip" disabled={disabled} onClick={() => onFollowUp(q)}>
-              {q}
-            </button>
-          ))}
-        </div>
-      )}
+      <FollowUps questions={result.follow_ups} disabled={disabled} onFollowUp={onFollowUp} />
     </div>
   );
 }
@@ -632,15 +624,38 @@ export function ChatCard({
         </p>
       )}
       <SectionTools name="這個回答" text={result.answer} interactionId={interactionId} />
-      {followUps.length > 0 && (
-        <div className="prep-chips is-quiet" role="group" aria-label="接著問">
-          {followUps.map((q) => (
-            <button key={q} type="button" className="prep-chip" disabled={disabled} onClick={() => onFollowUp(q)}>
-              {q}
-            </button>
-          ))}
-        </div>
-      )}
+      <FollowUps questions={followUps} disabled={disabled} onFollowUp={onFollowUp} />
+    </div>
+  );
+}
+
+/**
+ * 接著可以問：Manna's suggested next questions under an answer (#330). They are what a teacher
+ * presses most, so they are Manna's gold chips under a label, one per line (a long one wraps
+ * without making its neighbours uneven), set apart from the quiet 複製／有幫助／不合用 above.
+ */
+function FollowUps({
+  questions,
+  disabled,
+  onFollowUp,
+}: {
+  questions: string[];
+  disabled: boolean;
+  onFollowUp: (question: string) => void;
+}) {
+  if (questions.length === 0) return null;
+  return (
+    <div className="prep-follow-ups">
+      <p className="prep-next-label" aria-hidden="true">
+        接著可以問：
+      </p>
+      <div className="prep-chips is-stacked" role="group" aria-label="接著問">
+        {questions.map((q) => (
+          <button key={q} type="button" className="prep-chip" disabled={disabled} onClick={() => onFollowUp(q)}>
+            {q}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
