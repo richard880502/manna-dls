@@ -47,7 +47,7 @@ export function writeStored(key: string, value: string | null, scope: Scope = "l
   }
 }
 
-/** The keys starting with `prefix` in local storage; none while storage is blocked. */
+/** The keys starting with `prefix`; none while storage is blocked. */
 export function storedKeys(prefix: string): string[] {
   try {
     const keys: string[] = [];
