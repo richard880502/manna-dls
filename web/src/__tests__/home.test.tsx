@@ -1,6 +1,7 @@
-// 首頁 (docs/DESIGN.md, "Home"): the greeting, the activity strip, the growth card waiting, the chat
-// window that asks 「今天想準備什麼？」 and the questions that follow (#321) — the unit she touched
-// last, and the community column; and the top bar around it (the settings gear, the account menu, 稱呼).
+// 首頁 (docs/DESIGN.md, "Home"): the greeting, the activity strip, the unit she touched last, the
+// growth card waiting, then the chat window that asks 「今天想準備什麼？」 and the questions that
+// follow (#321), and the community column; and the top bar around it (the settings gear, the account
+// menu, 稱呼).
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
@@ -328,6 +329,17 @@ describe("首頁: the chat window", () => {
 });
 
 describe("首頁: 最近備課", () => {
+  it("comes first in the main column, then 你多想到了這些, then the chat window", async () => {
+    signIn();
+    mockApi({ ...baseRoutes(), "GET /api/home": homeData({ recent_unit: recentUnit() }) });
+    renderApp("/");
+    const recent = await screen.findByRole("heading", { name: "最近備課", level: 2 });
+    const growth = screen.getByRole("heading", { name: "你多想到了這些", level: 2 });
+    const chat = screen.getByRole("heading", { name: HOME, level: 2 });
+    expect(recent.compareDocumentPosition(growth) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(growth.compareDocumentPosition(chat) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("ticks off the five steps and marks the next one", async () => {
     signIn();
     mockApi({ ...baseRoutes(), "GET /api/home": homeData({ recent_unit: recentUnit(), other_units_in_progress: 2 }) });
