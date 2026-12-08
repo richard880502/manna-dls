@@ -1,6 +1,6 @@
 // 內容目標與語言目標 (SIOP G1–G3; docs/API.md「SIOP 目標」): the two fields on /create, the drafts
 // Manna makes when both are empty (editable lines under the fields: left, edited or cleared) and
-// the decisions they record, 請 Manna 擬一組, the home quick box doing the same for a tool, and the
+// the decisions they record, 請 Manna 擬一組, the start page doing the same for a tool, and the
 // lib that turns the lines into fields and decisions.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -432,21 +432,21 @@ describe("建立: 請 Manna 擬內容目標", () => {
   });
 });
 
-describe("首頁: a tool from the quick box drafts objectives first", () => {
+describe("首頁: a tool from the card page drafts objectives first", () => {
   it("the typed request goes with the draft; using the set makes the session with it", async () => {
     signIn();
     const api = mockApi(routes({ [`POST ${DRAFTS}`]: shown() }));
     const user = userEvent.setup();
-    const { router } = renderApp("/");
-    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 2 });
-    await user.click(within(screen.getByRole("radiogroup", { name: "要做什麼" })).getByRole("radio", { name: "Manna 幫我設計" }));
-    await user.click(screen.getByRole("button", { name: "附上文章" }));
-    await user.click(screen.getByRole("button", { name: "貼上文字" }));
+    const { router } = renderApp("/start/worksheet");
+    const article = await screen.findByRole("region", { name: "這次要用哪一篇文章？" });
+    await user.click(within(article).getByRole("button", { name: "貼上文字" }));
     const dialog = within(screen.getByRole("dialog", { name: "貼上文字" }));
     await user.type(dialog.getByRole("textbox", { name: "貼上教材文字" }), "Bees help plants.");
     await user.click(dialog.getByRole("button", { name: "附上" }));
-    await user.type(screen.getByRole("textbox", { name: "給 Manna 的要求" }), "多一點討論");
-    await user.click(screen.getByRole("button", { name: "送出" }));
+    // 學生什麼時候做？ must be answered before 「可以開始了」 is there; 邊讀邊做 is the worksheet.
+    await user.click(await screen.findByRole("button", { name: "邊讀邊做" }));
+    await user.type(await screen.findByRole("textbox", { name: "還有要交代 Manna 的嗎？（可以不寫）" }), "多一點討論");
+    await user.click(await screen.findByRole("button", { name: "開始產生" }));
 
     await waitFor(() => expect(contentBox()).toHaveValue(content.text));
     expect(api.lastBody("POST", DRAFTS)).toEqual({

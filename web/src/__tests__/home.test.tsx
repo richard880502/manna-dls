@@ -1,6 +1,6 @@
 // 首頁 (docs/DESIGN.md, "Home"): the greeting, the activity strip, the growth card waiting, the four
-// prep cards and the composer they open, the unit she touched last, and the community column; and
-// the top bar around it (the settings gear, the account menu, 稱呼).
+// prep cards — links to their own /start/:tool pages since #321 — the unit she touched last, and the
+// community column; and the top bar around it (the settings gear, the account menu, 稱呼).
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
@@ -8,7 +8,6 @@ import type { CommunityCard, CommunityMine, Home, HomeStep } from "../api/types"
 import { wsSheet } from "../test/fixtures/worksheet";
 import { openAccountMenu } from "../test/menus";
 import { baseRoutes, homeData, mockApi, piTeacher, renderApp, signIn, teacher, type MockCall } from "../test/mockApi";
-import { emptyHomeDraft, saveHomeDraft } from "../lib/longMaterial";
 import { hello, greetingText } from "../components/shell/Greeting";
 import { lookbackMeta } from "../components/home/ActivityStrip";
 
@@ -240,42 +239,40 @@ describe("首頁: the growth card with a completed revision", () => {
 });
 
 describe("首頁: the four prep cards", () => {
-  it("hides the composer until a card is chosen; the first three open it, the fourth links to 檢核", async () => {
+  it("links the four cards to their own pages; the fourth goes to 檢核", async () => {
     signIn();
     mockApi(baseRoutes());
     const user = userEvent.setup();
     renderApp("/");
     await screen.findByRole("heading", { name: HOME, level: 2 });
+    // Nothing is chosen on the home page any more (#321): each card is a link of its own, and
+    // nothing opens under them.
+    expect(screen.queryByRole("radiogroup", { name: "要做什麼" })).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "給 Manna 的要求" })).not.toBeInTheDocument();
-    const cards = within(screen.getByRole("radiogroup", { name: "要做什麼" })).getAllByRole("radio");
-    expect(cards.map((c) => c.querySelector(".prep-card-title")?.textContent)).toEqual([
-      "Manna 幫我設計",
-      "照我的範本設計",
-      "我想逐步設計",
-    ]);
-    expect(screen.getByRole("link", { name: /幫我檢核初稿/ })).toHaveAttribute("href", "/draft-reviews");
+    expect(screen.getByRole("link", { name: "Manna 幫我設計" })).toHaveAttribute("href", "/start/worksheet");
+    expect(screen.getByRole("link", { name: "照我的範本設計" })).toHaveAttribute("href", "/start/mimic");
+    expect(screen.getByRole("link", { name: "我想逐步設計" })).toHaveAttribute("href", "/start/stepwise");
+    expect(screen.getByRole("link", { name: "幫我檢核初稿" })).toHaveAttribute("href", "/draft-reviews");
 
-    await user.click(cards[2]!);
-    expect(await screen.findByRole("textbox", { name: "給 Manna 的要求" })).toHaveFocus();
-    expect(cards[2]).toHaveAttribute("aria-checked", "true");
+    await user.click(screen.getByRole("link", { name: "我想逐步設計" }));
+    expect(await screen.findByRole("heading", { name: "我想逐步設計", level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "這節課要讀哪一篇文章？" })).toBeInTheDocument();
   });
 
-  it("opens the composer with the tool chosen when it is sent from 新增備課", async () => {
+  it("sends 新增備課 to the card page, not to the home page with a tool chosen", async () => {
     signIn();
     mockApi(baseRoutes());
-    const { router } = renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 2 });
-    await act(() => router.navigate("/", { state: { startTool: "mimic" } }));
-    expect(await screen.findByRole("textbox", { name: "給 Manna 的要求" })).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "照我的範本設計" })).toHaveAttribute("aria-checked", "true");
-  });
-
-  it("opens the composer for a restored draft", async () => {
-    signIn();
-    saveHomeDraft("default", { ...emptyHomeDraft(), text: "草稿" });
-    mockApi(baseRoutes());
+    const user = userEvent.setup();
     renderApp("/");
-    expect(await screen.findByRole("textbox", { name: "給 Manna 的要求" })).toHaveValue("草稿");
+    await screen.findByRole("heading", { name: HOME, level: 2 });
+    await user.click(screen.getByRole("button", { name: "選單" }));
+    await user.click(screen.getByRole("button", { name: /新增備課/ }));
+    // The four items are links to the same four places; no tool is chosen on the home page.
+    const mimic = screen.getAllByRole("link", { name: "照我的範本設計" }).at(-1);
+    expect(mimic).toHaveAttribute("href", "/start/mimic");
+    await user.click(mimic!);
+    expect(await screen.findByRole("heading", { name: "照我的範本設計", level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "要照哪一份學習單的樣式？" })).toBeInTheDocument();
   });
 });
 
@@ -498,14 +495,18 @@ describe("課程反思 (/record?show=reflection)", () => {
 });
 
 describe("首頁: other fixes", () => {
-  it("the home composer from 新增備課 is not chosen again when Back returns to the entry", async () => {
+  it("leaves nothing chosen on the home page when Back returns from a card page", async () => {
     signIn();
     mockApi(baseRoutes());
     const { router } = renderApp("/");
     await screen.findByRole("heading", { name: HOME, level: 2 });
-    await act(() => router.navigate("/", { state: { startTool: "mimic" } }));
-    await screen.findByRole("textbox", { name: "給 Manna 的要求" });
-    await waitFor(() => expect(router.state.location.state).toBeNull());
+    await act(() => router.navigate("/start/mimic"));
+    expect(await screen.findByRole("heading", { name: "照我的範本設計", level: 1 })).toBeInTheDocument();
+    await act(() => router.navigate(-1));
+    expect(await screen.findByRole("heading", { name: HOME, level: 2 })).toBeInTheDocument();
+    // Back lands on the entry with no tool chosen and no composer under the cards.
+    expect(screen.queryByRole("radio", { name: "照我的範本設計" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "給 Manna 的要求" })).not.toBeInTheDocument();
   });
 
   it("highlights 課程反思, not 課堂紀錄, while a lesson is written up", async () => {

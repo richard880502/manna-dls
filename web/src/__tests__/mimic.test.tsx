@@ -1,9 +1,10 @@
 // 照我的學習單做 (mimic-contract, "Frontend"): the tool at /create/mimic (first in the sidebar and on
 // the home page) with its sample card (上傳學習單 here, or 從範本挑選: 平台範本 | 我的範本 | 我的收藏), the lesson text, the
 // settings and the sticky bar; the notice when a worksheet lands in the article slot (on any create
-// page, and on the home quick box, where 把它當範本 keeps the teacher there); the home quick box's
-// 照我的學習單做 chip with its 範本 and 課文 slots; the 完整學習單 link; and the session page while
-// Manna reads the teacher's worksheet, once it is done, and when reading failed.
+// page, and on /start/worksheet, where 把它當範本 goes to /start/mimic with it as the 範本); the
+// /start/mimic card page (要照哪一份學習單的樣式？ then 這節課的課文是哪一篇？ then 可以開始了) with its
+// 「已經決定的」 rows; the 完整學習單 link; and the session page while Manna reads the teacher's
+// worksheet, once it is done, and when reading failed.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -42,6 +43,12 @@ import {
 const SESSIONS = "/api/prep-sessions";
 const S7 = `${SESSIONS}/7`;
 const NOTICE = "這份看起來是一份學習單。要照它的樣式為新課文出題嗎？";
+// The card pages: one question at a time, each card a region named by its question.
+const ARTICLE_Q = "這次要用哪一篇文章？";
+const SAMPLE_Q = "要照哪一份學習單的樣式？";
+const LESSON_Q = "這節課的課文是哪一篇？";
+const LAST_Q = "可以開始了";
+const DECIDED = "已經決定的";
 const SAMPLE_LINE = "Manna 會讀這份學習單的題型、順序和作答方式，新的學習單照同樣的樣式出題。第一次約需 20 秒。";
 const READING = "Manna 正在讀你的學習單設計…（約 20 秒）";
 
@@ -162,30 +169,39 @@ async function openMimic(path = "/create/mimic") {
 // ---------------------------------------------------------------- where it is
 
 describe("照我的學習單做: where it is", () => {
-  it("is the second tile on the home page, not a sidebar link; 更多設定 opens its page", async () => {
+  it("is the second card on the home page, not a sidebar link; 更多設定 opens its page", async () => {
     mockApi(routes());
     const user = userEvent.setup();
     const { router } = renderApp("/");
-    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 2 });
+    await screen.findByRole("heading", { name: "今天想準備什麼？", level:2 });
     const nav = within(screen.getByRole("navigation", { name: "主要導覽" }));
     expect(nav.queryByRole("link", { name: "照我的學習單做" })).not.toBeInTheDocument();
 
-    const tiles = within(screen.getByRole("radiogroup", { name: "要做什麼" })).getAllByRole("radio");
-    // The home page offers two generator tools and 逐步設計; the other four tools are reached in the conversation.
-    expect(tiles.map((b) => b.querySelector(".prep-card-title")?.textContent)).toEqual([
-      "Manna 幫我設計",
-      "照我的範本設計",
-      "我想逐步設計",
+    // The four cards are links, in this order; nothing is chosen on the home page.
+    expect(screen.queryByRole("radiogroup", { name: "要做什麼" })).not.toBeInTheDocument();
+    const cards = screen.getAllByRole("link", {
+      name: /^(Manna 幫我設計|照我的範本設計|我想逐步設計|幫我檢核初稿)$/,
+    });
+    expect(cards.map((a) => a.getAttribute("href"))).toEqual([
+      "/start/worksheet",
+      "/start/mimic",
+      "/start/stepwise",
+      "/draft-reviews",
     ]);
-    const first = tiles[1]!;
-    expect(first).toHaveTextContent("用以前的版面");
+    expect(cards[1]).toHaveTextContent("用以前的版面");
 
-    await user.click(first);
+    await user.click(cards[1]!);
+    await screen.findByRole("region", { name: SAMPLE_Q });
+    expect(router.state.location.pathname).toBe("/start/mimic");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("照我的範本設計");
+
+    // 更多設定 lives in 「可以開始了」, which waits for the 範本 and the 課文.
+    expect(screen.queryByRole("link", { name: /更多設定/ })).not.toBeInTheDocument();
+    await pickSample(user);
+    await attachLessonText(user, "The Umbrella Stand");
     await user.click(screen.getByRole("link", { name: /更多設定/ }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/create/mimic"));
     expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("照我的學習單做");
-    // On /create/*, 首頁 is the current sidebar item.
-    expect(nav.getByRole("link", { name: "首頁" })).toHaveAttribute("aria-current", "true");
   });
 
   it("has three cards: the sample, the lesson text, and 設定 with only 班級／程度 and the two objectives", async () => {
@@ -469,45 +485,52 @@ describe("a worksheet in the article slot", () => {
     expect(api.lastBody("POST", SESSIONS)).toEqual({ entry: "create", kind: "activity", request: "課堂活動", material_id: 4 });
   });
 
-  it("on the home quick box: 不用，當成課文 hides the notice and keeps the material attached", async () => {
+  it("on /start/worksheet: 不用，當成課文 hides the card and keeps the material attached", async () => {
     mockApi(routes());
     const user = userEvent.setup();
-    renderApp("/");
-    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 2 });
-    await user.click(quickChips().getByRole("radio", { name: "Manna 幫我設計" }));
+    renderApp("/start/worksheet");
+    await screen.findByRole("region", { name: ARTICLE_Q });
     await attachFromLibrary(user, "L2 學習單");
     expect(notice()).toBeInTheDocument();
     await user.click(within(notice()!).getByRole("button", { name: "不用，當成課文" }));
     expect(notice()).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "移除「L2 學習單」" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "送出" })).toBeEnabled();
+    // It is still the 文章: a row in 「已經決定的」, and the next card (Manna 讀完發現) is up.
+    expect(screen.getByRole("button", { name: "改文章" })).toBeInTheDocument();
+    expect(decided()).toHaveTextContent("L2 學習單（147 段）");
+    expect(decided()).toHaveTextContent("這份檔案");
+    expect(decided()).toHaveTextContent("當成課文");
+    expect(screen.getByRole("region", { name: "這份課文有 147 段，要怎麼用？" })).toBeInTheDocument();
   });
 
-  it("on the home quick box: 把它當範本 moves it into the 範本 slot under 照我的學習單做, staying on the page", async () => {
+  it("on /start/worksheet: 把它當範本 goes to /start/mimic with it as the 範本, asking for the 課文 next", async () => {
     const api = mockApi(routes());
     const user = userEvent.setup();
-    const { router } = renderApp("/");
-    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 2 });
-    await user.click(quickChips().getByRole("radio", { name: "Manna 幫我設計" }));
-    await user.selectOptions(await screen.findByRole("combobox", { name: UNIT_PICK_LABEL }), "1");
+    const { router } = renderApp("/start/worksheet");
+    await screen.findByRole("region", { name: ARTICLE_Q });
+
     await attachFromLibrary(user, "The Umbrella Stand");
     expect(notice()).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "移除「The Umbrella Stand」" }));
+    // Chosen again (改文章 reopens the card): a worksheet still asks.
+    await user.click(screen.getByRole("button", { name: "改文章" }));
     await attachFromLibrary(user, "L2 學習單");
     const box = within(notice()!);
-    expect(box.getAllByRole("button").map((b) => b.textContent)).toEqual(["把它當範本", "不用，當成課文"]);
+    // A button's name is its title; the hint is its description.
+    expect(box.getAllByRole("button")).toHaveLength(2);
+    expect(box.getByRole("button", { name: "把它當範本" })).toBeInTheDocument();
+    expect(box.getByRole("button", { name: "不用，當成課文" })).toBeInTheDocument();
     await user.click(box.getByRole("button", { name: "把它當範本" }));
 
-    expect(router.state.location.pathname).toBe("/");
-    expect(notice()).not.toBeInTheDocument();
-    expect(quickPressed()).toEqual(["照我的範本設計"]);
-    expect(quickCard().getByRole("status")).toHaveTextContent("範本：L2 學習單");
-    // The article slot is empty, and focused for the lesson text.
-    expect(quickCard().queryByRole("button", { name: /^移除課文/ })).not.toBeInTheDocument();
-    expect(quickCard().getByRole("button", { name: "附上課文" })).toHaveFocus();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/start/mimic"));
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("照我的範本設計");
+    // It came along as the 範本; the 課文 is asked for next.
+    expect(screen.getByRole("button", { name: "改範本" })).toBeInTheDocument();
+    expect(decided()).toHaveTextContent("L2 學習單");
+    expect(screen.getByRole("region", { name: LESSON_Q })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "改課文" })).not.toBeInTheDocument();
 
     await attachLessonText(user, "The Umbrella Stand");
-    await user.click(screen.getByRole("button", { name: "送出" }));
+    await user.selectOptions(await screen.findByRole("combobox", { name: UNIT_PICK_LABEL }), "1");
+    await user.click(screen.getByRole("button", { name: "開始產生" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/prep/7"));
     expect(api.lastBody("POST", SESSIONS)).toEqual({
       entry: "home",
@@ -517,126 +540,99 @@ describe("a worksheet in the article slot", () => {
       template_material_id: 4,
       unit_id: 1,
     });
+    // The title came along: nothing more was asked for.
     expect(api.callsTo("GET", "/api/materials/4")).toHaveLength(0);
-  });
-
-  it("on the home quick box: 把它當範本 under another chip switches to 照我的學習單做", async () => {
-    mockApi(routes());
-    const user = userEvent.setup();
-    renderApp("/");
-    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 2 });
-    await user.click(quickChips().getByRole("radio", { name: "Manna 幫我設計" }));
-    await attachFromLibrary(user, "L2 學習單");
-    await user.click(within(notice()!).getByRole("button", { name: "把它當範本" }));
-    expect(quickPressed()).toEqual(["照我的範本設計"]);
-    expect(quickCard().getByRole("button", { name: "移除範本「L2 學習單」" })).toBeInTheDocument();
-    expect(quickCard().getByRole("button", { name: "附上課文" })).toHaveFocus();
   });
 });
 
-// ---------------------------------------------------------------- the home quick box
+// ---------------------------------------------------------------- /start/mimic
 
-const quickCard = () => within(screen.getByRole("region", { name: "快速開始" }));
-const quickChips = () => within(screen.getByRole("radiogroup", { name: "要做什麼" }));
-const quickPressed = () =>
-  quickChips()
-    .getAllByRole("radio")
-    .filter((b) => b.getAttribute("aria-checked") === "true")
-    .map((b) => b.querySelector(".prep-card-title")?.textContent);
-const quickBox = () => screen.getByRole("textbox", { name: "給 Manna 的要求" });
+const startCard = (question: string) => within(screen.getByRole("region", { name: question }));
+const startOptions = (question: string) => within(screen.getByRole("group", { name: question }));
+/** 「已經決定的」: one row per answered card, each with a 改 button. */
+const decided = () => screen.getByRole("list", { name: DECIDED });
+/** The request box in 「可以開始了」. */
+const requestBox = () => screen.getByRole("textbox", { name: "還有要交代 Manna 的嗎？（可以不寫）" });
 
-/** 附上學習單範本 → one of its ways; the dialog it opens. */
-async function openSampleWay(user: ReturnType<typeof userEvent.setup>, way: "上傳檔案" | "從範本挑選") {
-  await user.click(quickCard().getByRole("button", { name: "附上學習單範本" }));
-  await user.click(within(screen.getByRole("group", { name: "附上學習單範本" })).getByRole("button", { name: way }));
-  return within(await screen.findByRole("dialog", { name: way }));
+/** /start/mimic, waiting for its first card's question. */
+async function openStart() {
+  const rendered = renderApp("/start/mimic");
+  await screen.findByRole("region", { name: SAMPLE_Q });
+  return rendered;
 }
 
-/** 附上課文 → 從教材挑選 → 選用. */
+/** 從範本挑選 on the 範本 card → 選用. */
+async function pickSample(user: ReturnType<typeof userEvent.setup>, title = "L2 學習單版型") {
+  await user.click(startOptions(SAMPLE_Q).getByRole("button", { name: "從範本挑選" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "從範本挑選" }));
+  await user.click(await dialog.findByRole("button", { name: `選用「${title}」` }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+}
+
+/** 從教材挑選 on the article card → 選用. */
 async function attachLessonText(user: ReturnType<typeof userEvent.setup>, title: string) {
-  await user.click(quickCard().getByRole("button", { name: "附上課文" }));
-  await user.click(within(screen.getByRole("group", { name: "附上課文" })).getByRole("button", { name: "從教材挑選" }));
+  await user.click(startOptions(LESSON_Q).getByRole("button", { name: "從教材挑選" }));
   const dialog = within(await screen.findByRole("dialog", { name: "從教材挑選" }));
   await user.click(await dialog.findByRole("button", { name: `選用「${title}」` }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 }
 
-describe("照我的學習單做 on the home quick box", () => {
-  /** The composer stays hidden until a card is chosen: pick 「Manna 幫我設計」. */
-  async function openHome() {
-    const rendered = renderApp("/");
-    await screen.findByRole("heading", { name: "今天想準備什麼？", level: 2 });
-    const user = userEvent.setup();
-    await user.click(quickChips().getByRole("radio", { name: "Manna 幫我設計" }));
-    return rendered;
-  }
-
-  it("its chip gives the card two slots and its own placeholder; another chip brings back 附上文章", async () => {
+describe("照我的範本設計 on /start/mimic", () => {
+  it("the 範本 card asks 要照哪一份學習單的樣式？ with 上傳檔案 and 從範本挑選; a dialog closes on Escape and focus returns to the button that opened it", async () => {
     mockApi(routes());
     const user = userEvent.setup();
-    await openHome();
-    const toolbar = () => quickCard().getAllByRole("button", { expanded: false }).map((b) => b.textContent);
-    expect(toolbar()).toEqual(["附上文章"]);
-    expect(quickBox()).toHaveAttribute("placeholder", "例如：B1 程度，多一點需要推論的題目");
+    await openStart();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("照我的範本設計");
 
-    await user.click(quickChips().getByRole("radio", { name: "照我的範本設計" }));
-    expect(quickPressed()).toEqual(["照我的範本設計"]);
-    expect(toolbar()).toEqual(["附上學習單範本", "附上課文"]);
-    expect(quickBox()).toHaveAttribute("placeholder", "例如：照這份的樣式，題目少一點、加一題寫作");
+    expect(startOptions(SAMPLE_Q).getAllByRole("button")).toHaveLength(2);
+    expect(startOptions(SAMPLE_Q).getByRole("button", { name: "上傳檔案" })).toBeInTheDocument();
+    expect(startOptions(SAMPLE_Q).getByRole("button", { name: "從範本挑選" })).toBeInTheDocument();
+    // The article card waits for the 範本.
+    expect(screen.queryByRole("region", { name: LESSON_Q })).not.toBeInTheDocument();
 
-    // The 範本 menu is 上傳檔案 and 從範本挑選; the 課文 menu is 附上文章's.
-    await user.click(quickCard().getByRole("button", { name: "附上學習單範本" }));
-    expect(
-      within(screen.getByRole("group", { name: "附上學習單範本" }))
-        .getAllByRole("button")
-        .map((b) => b.textContent),
-    ).toEqual(["上傳檔案", "從範本挑選"]);
+    await user.click(startOptions(SAMPLE_Q).getByRole("button", { name: "從範本挑選" }));
+    await screen.findByRole("dialog", { name: "從範本挑選" });
     await user.keyboard("{Escape}");
-    await user.click(quickCard().getByRole("button", { name: "附上課文" }));
-    expect(
-      within(screen.getByRole("group", { name: "附上課文" }))
-        .getAllByRole("button")
-        .map((b) => b.textContent),
-    ).toEqual(["上傳檔案", "從教材挑選", "貼上文字"]);
-    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    // No choice was made: the focus goes back to the option button that opened the dialog.
+    expect(startOptions(SAMPLE_Q).getByRole("button", { name: "從範本挑選" })).toHaveFocus();
 
-    // Another tile (a radio does not clear when clicked again) gives the card one slot again.
-    await user.click(quickChips().getByRole("radio", { name: "Manna 幫我設計" }));
-    expect(quickBox()).toHaveAttribute("placeholder", "例如：B1 程度，多一點需要推論的題目");
-    expect(toolbar()).toEqual(["附上文章"]);
+    // Answered: the 課文 card comes next, with its own three ways.
+    await pickSample(user);
+    expect(startOptions(LESSON_Q).getAllByRole("button")).toHaveLength(3);
+    expect(startOptions(LESSON_Q).getByRole("button", { name: "上傳檔案" })).toBeInTheDocument();
+    expect(startOptions(LESSON_Q).getByRole("button", { name: "從教材挑選" })).toBeInTheDocument();
+    expect(startOptions(LESSON_Q).getByRole("button", { name: "貼上文字" })).toBeInTheDocument();
   });
 
   it("上傳檔案: the uploaded worksheet is the 範本 (template_material_id), the pasted text the 課文", async () => {
     const api = mockApi(routes({ "POST /api/materials/upload": detail(sampleMaterial({ id: 6, title: "期中學習單" })) }));
     const user = userEvent.setup({ applyAccept: false });
-    const { router } = await openHome();
-    await user.click(quickChips().getByRole("radio", { name: "照我的範本設計" }));
+    const { router } = await openStart();
 
-    const dialog = await openSampleWay(user, "上傳檔案");
+    await user.click(startOptions(SAMPLE_Q).getByRole("button", { name: "上傳檔案" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "上傳檔案" }));
     const form = within(await dialog.findByRole("form", { name: "上傳檔案" }));
-    // The upload form says the privacy reminder; the page's one waits until the dialog closes.
-    expect(screen.getAllByText(/請不要上傳學生作業/)).toHaveLength(1);
     await user.upload(form.getByLabelText("選擇檔案"), new File(["PK"], "midterm.docx"));
     await user.click(form.getByRole("button", { name: "上傳" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(quickCard().getByRole("button", { name: "附上學習單範本" })).toHaveFocus();
-    expect(quickCard().getByRole("status")).toHaveTextContent("範本：期中學習單");
+    expect(screen.getByRole("button", { name: "改範本" })).toBeInTheDocument();
+    expect(decided()).toHaveTextContent("期中學習單");
     // Sent as a worksheet sample: it stays out of 我的教材.
     const upload = api.fetchMock.mock.calls.find(([url]) => String(url) === "/api/materials/upload");
     const sent = upload?.[1]?.body as FormData;
     expect(sent.get("purpose")).toBe("worksheet_sample");
 
-    await user.click(quickCard().getByRole("button", { name: "附上課文" }));
-    await user.click(screen.getByRole("button", { name: "貼上文字" }));
-    const paste = within(screen.getByRole("dialog", { name: "貼上文字" }));
+    await user.click(startOptions(LESSON_Q).getByRole("button", { name: "貼上文字" }));
+    const paste = within(await screen.findByRole("dialog", { name: "貼上文字" }));
     await user.type(paste.getByRole("textbox", { name: /教材標題/ }), "Bees");
     await user.type(paste.getByRole("textbox", { name: "貼上教材文字" }), "Bees are busy.");
     await user.click(paste.getByRole("button", { name: "附上" }));
-    expect(quickCard().getAllByRole("status").map((c) => c.textContent)).toEqual(["範本：期中學習單", "課文：Bees"]);
+    expect(decided()).toHaveTextContent("Bees");
     // A worksheet sample in its own slot is no reason for the notice.
     expect(notice()).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "送出" }));
+    await user.click(screen.getByRole("button", { name: "開始產生" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/prep/7"));
     expect(api.lastBody("POST", SESSIONS)).toEqual({
       entry: "home",
@@ -656,23 +652,20 @@ describe("照我的學習單做 on the home quick box", () => {
       }),
     );
     const user = userEvent.setup();
-    const { router } = await openHome();
-    await user.click(quickChips().getByRole("radio", { name: "照我的範本設計" }));
+    const { router } = await openStart();
 
-    const dialog = await openSampleWay(user, "從範本挑選");
+    await user.click(startOptions(SAMPLE_Q).getByRole("button", { name: "從範本挑選" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "從範本挑選" }));
     // It opens on 平台範本, with the search field ready for typing.
     expect(dialog.getByRole("tab", { name: "平台範本" })).toHaveAttribute("aria-selected", "true");
     expect(dialog.getByRole("searchbox", { name: "搜尋平台範本" })).toHaveFocus();
     await user.click(await dialog.findByRole("button", { name: "選用「三民 L3 閱讀學習單」" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(quickCard().getByRole("status")).toHaveTextContent("範本：三民 L3 閱讀學習單· 4 區");
+    expect(decided()).toHaveTextContent("三民 L3 閱讀學習單");
 
     await attachLessonText(user, "The Umbrella Stand");
-    expect(quickCard().getAllByRole("status").map((c) => c.textContent)).toEqual([
-      "範本：三民 L3 閱讀學習單· 4 區",
-      "課文：The Umbrella Stand",
-    ]);
-    await user.type(quickBox(), "照這份的樣式，題目少一點、加一題寫作{Enter}");
+    expect(decided()).toHaveTextContent("The Umbrella Stand（4 段）");
+    await user.type(requestBox(), "照這份的樣式，題目少一點、加一題寫作{Enter}");
     await waitFor(() => expect(router.state.location.pathname).toBe("/prep/7"));
     expect(api.lastBody("POST", SESSIONS)).toEqual({
       entry: "home",
@@ -683,24 +676,24 @@ describe("照我的學習單做 on the home quick box", () => {
     });
   });
 
-  it("從範本挑選 → 我的範本: only ready ones can be chosen; the chip shows the title and sections; it goes as template_id", async () => {
+  it("從範本挑選 → 我的範本: only ready ones can be chosen; the row shows the title; it goes as template_id", async () => {
     const api = mockApi(routes());
     const user = userEvent.setup();
-    const { router } = await openHome();
+    const { router } = await openStart();
     // The templates are asked for only when 從範本挑選 opens.
     expect(api.callsTo("GET", "/api/browse/templates")).toHaveLength(0);
-    await user.click(quickChips().getByRole("radio", { name: "照我的範本設計" }));
 
-    const dialog = await openSampleWay(user, "從範本挑選");
+    await user.click(startOptions(SAMPLE_Q).getByRole("button", { name: "從範本挑選" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "從範本挑選" }));
     await user.click(dialog.getByRole("tab", { name: "我的範本" }));
     const extracting = await dialog.findByRole("button", { name: "選用「還在讀的版型」" });
     expect(extracting).toBeDisabled();
     await user.click(dialog.getByRole("button", { name: "選用「L2 學習單版型」" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(quickCard().getByRole("status")).toHaveTextContent("範本：L2 學習單版型· 3 區");
+    expect(decided()).toHaveTextContent("L2 學習單版型");
 
     await attachLessonText(user, "The Umbrella Stand");
-    await user.click(screen.getByRole("button", { name: "送出" }));
+    await user.click(screen.getByRole("button", { name: "開始產生" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/prep/7"));
     expect(api.lastBody("POST", SESSIONS)).toEqual({
       entry: "home",
@@ -745,17 +738,17 @@ describe("照我的學習單做 on the home quick box", () => {
       }),
     );
     const user = userEvent.setup();
-    const { router } = await openHome();
-    await user.click(quickChips().getByRole("radio", { name: "照我的範本設計" }));
-    const dialog = await openSampleWay(user, "從範本挑選");
+    const { router } = await openStart();
+    await user.click(startOptions(SAMPLE_Q).getByRole("button", { name: "從範本挑選" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "從範本挑選" }));
     await user.click(dialog.getByRole("tab", { name: "我的收藏" }));
     expect(await dialog.findByText(/有 1 份收藏的學習單已經取消分享/)).toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "選用「雨傘架閱讀單」" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(quickCard().getByRole("status")).toHaveTextContent("範本：雨傘架閱讀單（收藏範本）· 4 區");
+    expect(decided()).toHaveTextContent("雨傘架閱讀單（收藏範本）");
 
     await attachLessonText(user, "The Umbrella Stand");
-    await user.click(screen.getByRole("button", { name: "送出" }));
+    await user.click(screen.getByRole("button", { name: "開始產生" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/prep/7"));
     expect(api.lastBody("POST", SESSIONS)).toMatchObject({ template_id: 41, material_id: 5 });
   });
@@ -768,9 +761,9 @@ describe("照我的學習單做 on the home quick box", () => {
       }),
     );
     const user = userEvent.setup();
-    await openHome();
-    await user.click(quickChips().getByRole("radio", { name: "照我的範本設計" }));
-    const dialog = await openSampleWay(user, "從範本挑選");
+    await openStart();
+    await user.click(startOptions(SAMPLE_Q).getByRole("button", { name: "從範本挑選" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "從範本挑選" }));
     expect(await dialog.findByText("還沒有平台範本。")).toBeInTheDocument();
     await user.click(dialog.getByRole("tab", { name: "我的範本" }));
     expect(await dialog.findByText(/^還沒有我的範本。/)).toBeInTheDocument();
@@ -778,41 +771,21 @@ describe("照我的學習單做 on the home quick box", () => {
     expect(await dialog.findByText(/在「社群」的「探索」看到喜歡的學習單/)).toBeInTheDocument();
   });
 
-  it("without a 範本 says 先附上你的學習單範本, without a 課文 先附上這節課的課文, beside 送出, and sends nothing", async () => {
+  it("開始產生 is not there before the 範本 and the 課文 are answered; with both, the typed request is sent", async () => {
     const api = mockApi(routes());
     const user = userEvent.setup();
-    const { router } = await openHome();
-    await user.click(quickChips().getByRole("radio", { name: "照我的範本設計" }));
-    const send = screen.getByRole("button", { name: "送出" });
-    expect(send).toBeEnabled();
+    const { router } = await openStart();
+    expect(screen.queryByRole("button", { name: "開始產生" })).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
-    await user.click(send);
-    const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("先附上你的學習單範本");
-    expect(alert.nextElementSibling).toBe(send);
-    expect(send).toHaveAccessibleDescription("先附上你的學習單範本");
-    expect(api.callsTo("POST", SESSIONS)).toHaveLength(0);
-
-    // A 課文 alone is not enough either.
-    await attachLessonText(user, "The Umbrella Stand");
-    await user.click(send);
-    expect(screen.getByRole("alert")).toHaveTextContent("先附上你的學習單範本");
-    expect(api.callsTo("POST", SESSIONS)).toHaveLength(0);
-
-    // A 範本 without a 課文.
-    await user.click(quickCard().getByRole("button", { name: "移除課文「The Umbrella Stand」" }));
-    const dialog = await openSampleWay(user, "從範本挑選");
-    await user.click(await dialog.findByRole("button", { name: "選用「L2 學習單版型」" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("先附上這節課的課文");
-    await user.type(quickBox(), "題目少一點{Enter}");
-    expect(screen.getByRole("alert")).toHaveTextContent("先附上這節課的課文");
-    expect(screen.getByRole("alert").nextElementSibling).toBe(send);
+    // A 範本 alone is not enough: the 課文 card comes, 開始產生 does not.
+    await pickSample(user);
+    expect(screen.getByRole("region", { name: LESSON_Q })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "開始產生" })).not.toBeInTheDocument();
     expect(api.callsTo("POST", SESSIONS)).toHaveLength(0);
 
     await attachLessonText(user, "The Umbrella Stand");
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    await user.click(send);
+    await user.type(requestBox(), "題目少一點{Enter}");
     await waitFor(() => expect(router.state.location.pathname).toBe("/prep/7"));
     expect(api.lastBody("POST", SESSIONS)).toEqual({
       entry: "home",
@@ -823,57 +796,57 @@ describe("照我的學習單做 on the home quick box", () => {
     });
   });
 
-  it("the 範本 and 課文 chips each come off with ×; the same material cannot be both", async () => {
-    mockApi(routes({ "POST /api/materials/upload": detail(sampleMaterial()) }));
-    const user = userEvent.setup({ applyAccept: false });
-    await openHome();
-    await user.click(quickChips().getByRole("radio", { name: "照我的範本設計" }));
-    await attachLessonText(user, "L2 學習單");
-    // In its own slot, a worksheet as the 課文 asks nothing.
-    expect(notice()).not.toBeInTheDocument();
-    // The same file as the 範本 leaves the 課文 slot.
-    const dialog = await openSampleWay(user, "上傳檔案");
-    const form = within(await dialog.findByRole("form", { name: "上傳檔案" }));
-    await user.upload(form.getByLabelText("選擇檔案"), new File(["PK"], "l2.docx"));
-    await user.click(form.getByRole("button", { name: "上傳" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(quickCard().getAllByRole("status").map((c) => c.textContent)).toEqual(["範本：L2 學習單"]);
-
+  it("the rows show the 範本's name and the 課文's title with its paragraph count; there is no × to take one off", async () => {
+    mockApi(routes());
+    const user = userEvent.setup();
+    await openStart();
+    await pickSample(user);
     await attachLessonText(user, "The Umbrella Stand");
-    await user.click(quickCard().getByRole("button", { name: "移除範本「L2 學習單」" }));
-    expect(quickCard().getAllByRole("status").map((c) => c.textContent)).toEqual(["課文：The Umbrella Stand"]);
-    await user.click(quickCard().getByRole("button", { name: "移除課文「The Umbrella Stand」" }));
-    expect(quickCard().queryByRole("status")).not.toBeInTheDocument();
+
+    expect(decided()).toHaveTextContent("範本");
+    expect(decided()).toHaveTextContent("L2 學習單版型");
+    expect(decided()).toHaveTextContent("課文");
+    expect(decided()).toHaveTextContent("The Umbrella Stand（4 段）");
+    // Nothing can be taken off: the only buttons are the two 改.
+    expect(within(decided()).getByRole("button", { name: "改範本" })).toBeInTheDocument();
+    expect(within(decided()).getByRole("button", { name: "改課文" })).toBeInTheDocument();
+    expect(within(decided()).queryByRole("button", { name: /^移除/ })).not.toBeInTheDocument();
   });
 
-  it("another chip hides the 範本 and sends without it; 照我的學習單做 again brings it back", async () => {
-    const api = mockApi(routes());
+  it("改課文 picking another 課文 makes the session with the new 課文 and the same 範本", async () => {
+    const api = mockApi(
+      routes({
+        "GET /api/browse/materials": materialBrowse(
+          [sampleMaterial(), material(), material({ id: 12, title: "The Bee Book" })].map((m) => cardOf(m)),
+        ),
+      }),
+    );
     const user = userEvent.setup();
-    await openHome();
-    await user.click(quickChips().getByRole("radio", { name: "照我的範本設計" }));
-    const dialog = await openSampleWay(user, "從範本挑選");
-    await user.click(await dialog.findByRole("button", { name: "選用「L2 學習單版型」" }));
+    const { router } = await openStart();
+    await pickSample(user);
     await attachLessonText(user, "The Umbrella Stand");
 
-    await user.click(quickChips().getByRole("radio", { name: "Manna 幫我設計" }));
-    expect(quickCard().getAllByRole("status").map((c) => c.textContent)).toEqual(["The Umbrella Stand"]);
-    await user.click(quickChips().getByRole("radio", { name: "照我的範本設計" }));
-    expect(quickCard().getAllByRole("status").map((c) => c.textContent)).toEqual([
-      "範本：L2 學習單版型· 3 區",
-      "課文：The Umbrella Stand",
-    ]);
-    await user.click(quickChips().getByRole("radio", { name: "Manna 幫我設計" }));
-    await user.click(screen.getByRole("button", { name: "送出" }));
-    await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));
-    expect(api.lastBody("POST", SESSIONS)).toEqual({ entry: "home", kind: "worksheet", request: "學習單", material_id: 5 });
+    await user.click(screen.getByRole("button", { name: "改課文" }));
+    await attachLessonText(user, "The Bee Book");
+    expect(decided()).toHaveTextContent("The Bee Book");
+    await user.click(startCard(LAST_Q).getByRole("button", { name: "開始產生" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/prep/7"));
+    expect(api.lastBody("POST", SESSIONS)).toEqual({
+      entry: "home",
+      kind: "worksheet",
+      request: "學習單",
+      material_id: 12,
+      template_id: 9,
+    });
   });
 });
 
-/** 附上文章 → 從教材挑選 → 選用 on the home page. */
+/** 從教材挑選 on the article card → 選用. */
 async function attachFromLibrary(user: ReturnType<typeof userEvent.setup>, title: string) {
-  await user.click(screen.getByRole("button", { name: "附上文章" }));
-  await user.click(within(screen.getByRole("group", { name: "附上文章" })).getByRole("button", { name: "從教材挑選" }));
-  await user.click(await screen.findByRole("button", { name: `選用「${title}」` }));
+  await user.click(startOptions(ARTICLE_Q).getByRole("button", { name: "從教材挑選" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "從教材挑選" }));
+  await user.click(await dialog.findByRole("button", { name: `選用「${title}」` }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 }
 
 // ---------------------------------------------------------------- the session page

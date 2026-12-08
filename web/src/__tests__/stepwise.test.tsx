@@ -1,18 +1,19 @@
-// 我想逐步設計 (the home page's third card): the card and its words, the unit dialog (an existing
-// unit, a new unit, the attached article going in as step 1's material, cancel and the dirty guard),
-// the log's entry, and the lessons listed in 我的作品.
+// 我想逐步設計 (/start/stepwise): the home card is a link to it, the article card and the unit form
+// that live on the page (an existing unit, a new unit, the attached article going in as step 1's
+// material), the log's entry, and the lessons listed in 我的作品.
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Lesson, StepwiseLesson } from "../api/types";
-import { StepwiseDialog } from "../components/home/StepwiseDialog";
+import { StepwiseForm } from "../components/home/StepwiseDialog";
 import { pickedOf } from "../components/library/LibraryPicker";
 import type { MaterialChoice } from "../components/material/MaterialChooser";
 import { stepwiseProgress } from "../lib/sop";
 import { baseRoutes, mockApi, renderApp, respond, signIn, unit, unitWith } from "../test/mockApi";
 
 const HOME = "今天想準備什麼？";
+const ARTICLE = "這節課要讀哪一篇文章？";
 const PREP = "/api/prep-sessions";
 
 beforeEach(() => signIn());
@@ -39,35 +40,33 @@ const row = (overrides: Partial<StepwiseLesson> = {}): StepwiseLesson => ({
   ...overrides,
 });
 
-const tiles = () => within(screen.getByRole("radiogroup", { name: "要做什麼" }));
-const box = () => screen.getByRole("textbox", { name: "給 Manna 的要求" });
-const dialog = () => within(screen.getByRole("dialog", { name: "逐步設計：放進哪個單元？" }));
+const stepwiseForm = async () => within(await screen.findByRole("form", { name: "逐步設計" }));
 
-describe("the 我想逐步設計 card", () => {
-  it("is the third card, with a subtitle of the seven steps", async () => {
+describe("the 我想逐步設計 page", () => {
+  it("is a link from the home cards, with a subtitle of the seven steps", async () => {
     mockApi(baseRoutes());
     renderApp("/");
     await screen.findByRole("heading", { name: HOME, level: 2 });
-    const radios = tiles().getAllByRole("radio");
-    expect(radios.map((r) => r.querySelector(".prep-card-title")?.textContent)).toEqual([
-      "Manna 幫我設計",
-      "照我的範本設計",
-      "我想逐步設計",
-    ]);
-    expect(radios[2]).toHaveTextContent("七個步驟慢慢來");
+    expect(screen.queryByRole("radiogroup", { name: "要做什麼" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Manna 幫我設計" })).toHaveAttribute("href", "/start/worksheet");
+    expect(screen.getByRole("link", { name: "照我的範本設計" })).toHaveAttribute("href", "/start/mimic");
+    expect(screen.getByRole("link", { name: "我想逐步設計" })).toHaveAttribute("href", "/start/stepwise");
+    expect(screen.getByRole("link", { name: "幫我檢核初稿" })).toHaveAttribute("href", "/draft-reviews");
+    expect(screen.getByRole("link", { name: "我想逐步設計" })).toHaveTextContent("七個步驟慢慢來");
   });
 
-  it("sends to the unit dialog, not to the generator: no session is made and 更多設定 is hidden", async () => {
+  it("holds the unit form on the page, not the generator: no session is made and 更多設定 is hidden", async () => {
     const api = mockApi(baseRoutes());
     const user = userEvent.setup();
-    renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 2 });
-    await user.click(tiles().getByRole("radio", { name: "我想逐步設計" }));
+    renderApp("/start/stepwise");
+    await screen.findByRole("heading", { name: ARTICLE, level: 2 });
     expect(screen.queryByRole("link", { name: /更多設定/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "開始產生" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     // Nothing needs to be typed or attached.
-    expect(screen.getByRole("button", { name: "送出" })).toBeEnabled();
-    await user.click(screen.getByRole("button", { name: "送出" }));
-    expect(await screen.findByRole("dialog", { name: "逐步設計：放進哪個單元？" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "之後再放" }));
+    expect(await stepwiseForm()).toBeTruthy();
+    expect(screen.getByRole("button", { name: "開始逐步設計" })).toBeEnabled();
     expect(api.callsTo("POST", PREP)).toHaveLength(0);
   });
 
@@ -79,16 +78,15 @@ describe("the 我想逐步設計 card", () => {
       "GET /api/lessons/31": respond(404, { error: { code: "not_found", message: "x" } }),
     });
     const user = userEvent.setup();
-    const { router } = renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 2 });
-    await user.click(tiles().getByRole("radio", { name: "我想逐步設計" }));
-    await user.click(screen.getByRole("button", { name: "送出" }));
-    const d = dialog();
+    const { router } = renderApp("/start/stepwise");
+    await screen.findByRole("heading", { name: ARTICLE, level: 2 });
+    await user.click(screen.getByRole("button", { name: "之後再放" }));
+    const f = await stepwiseForm();
     await screen.findByRole("option", { name: "倒裝句單元" });
-    await user.selectOptions(d.getByRole("combobox", { name: "單元" }), "1");
+    await user.selectOptions(f.getByRole("combobox", { name: "單元" }), "1");
     // The default name continues the unit's count (the unit has one lesson).
-    expect(d.getByRole("textbox", { name: "課例名稱" })).toHaveValue("第 2 課");
-    await user.click(d.getByRole("button", { name: "開始逐步設計" }));
+    expect(f.getByRole("textbox", { name: "課例名稱" })).toHaveValue("第 2 課");
+    await user.click(f.getByRole("button", { name: "開始逐步設計" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/lessons/31"));
     expect(api.lastBody("POST", "/api/units/1/lessons")).toEqual({ title: "第 2 課", entry: "home" });
     expect(api.callsTo("POST", "/api/units")).toHaveLength(0);
@@ -104,21 +102,18 @@ describe("the 我想逐步設計 card", () => {
       "PUT /api/lessons/40/sop/material": {},
     });
     const user = userEvent.setup();
-    const { router } = renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 2 });
-    await user.click(tiles().getByRole("radio", { name: "我想逐步設計" }));
-    await user.click(screen.getByRole("button", { name: "附上文章" }));
+    const { router } = renderApp("/start/stepwise");
+    await screen.findByRole("heading", { name: ARTICLE, level: 2 });
     await user.click(screen.getByRole("button", { name: "貼上文字" }));
     const paste = within(screen.getByRole("dialog", { name: "貼上文字" }));
     await user.type(paste.getByRole("textbox", { name: /教材標題/ }), "Umbrella");
     await user.type(paste.getByRole("textbox", { name: "貼上教材文字" }), "Mrs. Lin put a stand outside.");
     await user.click(paste.getByRole("button", { name: "附上" }));
-    await user.click(screen.getByRole("button", { name: "送出" }));
-    const d = dialog();
-    await user.click(await d.findByRole("radio", { name: "建立新單元" }));
-    expect(d.getByRole("textbox", { name: "新單元的名稱" })).toHaveValue("Umbrella");
-    expect(d.getByRole("textbox", { name: "課例名稱" })).toHaveValue("Umbrella");
-    await user.click(d.getByRole("button", { name: "開始逐步設計" }));
+    const f = await stepwiseForm();
+    await user.click(await f.findByRole("radio", { name: "建立新單元" }));
+    expect(f.getByRole("textbox", { name: "新單元的名稱" })).toHaveValue("Umbrella");
+    expect(f.getByRole("textbox", { name: "課例名稱" })).toHaveValue("Umbrella");
+    await user.click(f.getByRole("button", { name: "開始逐步設計" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/lessons/40"));
     expect(api.lastBody("POST", "/api/units")).toEqual({ title: "Umbrella" });
     expect(api.lastBody("POST", "/api/units/9/lessons")).toEqual({ title: "Umbrella", entry: "home" });
@@ -128,48 +123,23 @@ describe("the 我想逐步設計 card", () => {
     });
   });
 
-  it("the typed words name the lesson, and a new unit needs a name when nothing is attached", async () => {
+  it("a new unit needs a name when nothing is attached", async () => {
     const api = mockApi({ ...baseRoutes(), "GET /api/units": [] });
     const user = userEvent.setup();
-    renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 2 });
-    await user.click(tiles().getByRole("radio", { name: "我想逐步設計" }));
-    await user.type(box(), "第三課 讀報");
-    await user.click(screen.getByRole("button", { name: "送出" }));
-    const d = dialog();
+    renderApp("/start/stepwise");
+    await screen.findByRole("heading", { name: ARTICLE, level: 2 });
+    await user.click(screen.getByRole("button", { name: "之後再放" }));
+    const f = await stepwiseForm();
     // No units yet: only the new-unit choice is offered.
-    expect(await d.findByRole("textbox", { name: "新單元的名稱" })).toHaveValue("第三課 讀報");
-    await user.clear(d.getByRole("textbox", { name: "新單元的名稱" }));
-    await user.click(d.getByRole("button", { name: "開始逐步設計" }));
-    expect(await d.findByText("請輸入單元名稱。")).toBeInTheDocument();
+    const name = await f.findByRole("textbox", { name: "新單元的名稱" });
+    await user.clear(name);
+    await user.click(f.getByRole("button", { name: "開始逐步設計" }));
+    expect(await f.findByText("請輸入單元名稱。")).toBeInTheDocument();
     expect(api.callsTo("POST", "/api/units")).toHaveLength(0);
-  });
-
-  it("Escape closes a clean dialog; after typing it asks before throwing the input away", async () => {
-    mockApi({ ...baseRoutes(), "GET /api/units": [unit] });
-    const user = userEvent.setup();
-    renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 2 });
-    await user.click(tiles().getByRole("radio", { name: "我想逐步設計" }));
-    await user.click(screen.getByRole("button", { name: "送出" }));
-    await screen.findByRole("dialog", { name: "逐步設計：放進哪個單元？" });
-    await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "送出" }));
-    const d = dialog();
-    await user.type(await d.findByRole("textbox", { name: "課例名稱" }), "加字");
-    await user.keyboard("{Escape}");
-    expect(screen.getByText("要放棄剛才輸入的內容嗎？")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "繼續編輯" }));
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
-    await user.click(d.getByRole("button", { name: "取消" }));
-    await user.click(screen.getByRole("button", { name: "放棄並關閉" }));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });
 
-describe("the unit dialog with a library article", () => {
+describe("the unit form with a library article", () => {
   it("puts the library material in as step 1 by its id; a failed material step does not make a second lesson", async () => {
     let failMaterial = true;
     const api = mockApi({
@@ -193,7 +163,7 @@ describe("the unit dialog with a library article", () => {
     render(
       <MemoryRouter initialEntries={["/"]}>
         <Routes>
-          <Route path="/" element={<StepwiseDialog choice={choice} typed="" onClose={() => undefined} />} />
+          <Route path="/" element={<StepwiseForm choice={choice} onCancel={() => undefined} />} />
           <Route path="/lessons/:id" element={<p>課例頁</p>} />
         </Routes>
       </MemoryRouter>,

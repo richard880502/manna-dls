@@ -1,5 +1,5 @@
-// 長課文與「回上一步」: the long-material notice (修改課文 / 只選要用的段落 / 照樣產生), the way back
-// from a warning or a failed turn with nothing lost (the home box, browser Back), editing the text
+// 長課文與「回上一步」: the long-material card (修改課文 / 只選要用的段落 / 全部都用), the way back
+// from a warning or a failed turn with nothing lost (the card page, browser Back), editing the text
 // and choosing paragraphs for one conversation or worksheet.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -26,8 +26,9 @@ import {
   signIn,
 } from "../test/mockApi";
 
-const HOME = "今天想準備什麼？";
 const SESSIONS = "/api/prep-sessions";
+const ARTICLE = "這次要用哪一篇文章？";
+const NOTE = "還有要交代 Manna 的嗎？（可以不寫）";
 const S7 = `${SESSIONS}/7`;
 const LONG_MESSAGE = "Manna 沒有做完：輸出太長被截斷了。";
 
@@ -93,11 +94,11 @@ const session = (turns: PrepTurn[], overrides: Partial<PrepSession> = {}) => pre
 
 const library = (m: Material = material()) => ({ ...emptyLibrary(), materials: [m] });
 
-const box = () => screen.getByRole("textbox", { name: "給 Manna 的要求" });
+const box = () => screen.getByRole("textbox", { name: NOTE });
 
 async function attachFromLibrary(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole("button", { name: "附上文章" }));
-  await user.click(within(screen.getByRole("group", { name: "附上文章" })).getByRole("button", { name: "從教材挑選" }));
+  const card = within(screen.getByRole("region", { name: ARTICLE }));
+  await user.click(card.getByRole("button", { name: "從教材挑選" }));
   const dialog = within(await screen.findByRole("dialog", { name: "從教材挑選" }));
   await user.click(await dialog.findByRole("button", { name: "選用「The Umbrella Stand」" }));
 }
@@ -112,7 +113,7 @@ function homeRoutes(extra: Record<string, unknown> = {}) {
 }
 
 describe("長課文的提醒（首頁）", () => {
-  it("says it before generating, offers three ways on, and 照樣產生 sends as it is", async () => {
+  it("says it before generating, offers three ways on, and 全部都用 only goes on to the next card", async () => {
     signIn();
     const api = mockApi(
       homeRoutes({
@@ -121,20 +122,24 @@ describe("長課文的提醒（首頁）", () => {
       }),
     );
     const user = userEvent.setup();
-    const { router } = renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 2 });
-    await userEvent.setup().click(screen.getByRole("radio", { name: "Manna 幫我設計" }));
+    const { router } = renderApp("/start/worksheet");
+    await screen.findByRole("heading", { name: ARTICLE, level: 2 });
     await attachFromLibrary(user);
-    const notice = within(await screen.findByRole("group", { name: /這份課文有 52 段/ }));
+    const notice = within(await screen.findByRole("region", { name: /這份課文有 52 段/ }));
     expect(
       screen.getByText("這份課文有 52 段，比一般一節課長；產生會比較久，後面的段落也比較可能寫得簡略。"),
     ).toBeInTheDocument();
     expect(notice.getByRole("button", { name: "修改課文" })).toBeInTheDocument();
     expect(notice.getByRole("button", { name: "只選要用的段落" })).toBeInTheDocument();
+    expect(notice.getByRole("button", { name: "全部都用" })).toBeInTheDocument();
+    // 照樣產生 is gone from this page: 全部都用 does not send anything either.
+    expect(notice.queryByRole("button", { name: "照樣產生" })).not.toBeInTheDocument();
     // It never blocks: nothing is sent until the teacher says so.
     expect(api.callsTo("POST", SESSIONS)).toHaveLength(0);
-    await user.type(box(), "B1 程度");
-    await user.click(notice.getByRole("button", { name: "照樣產生" }));
+    await user.click(notice.getByRole("button", { name: "全部都用" }));
+    await user.click(await screen.findByRole("button", { name: "邊讀邊做" }));
+    await user.type(await screen.findByRole("textbox", { name: NOTE }), "B1 程度");
+    await user.click(screen.getByRole("button", { name: "開始產生" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/prep/7"));
     expect(api.lastBody("POST", SESSIONS)).toEqual({
       entry: "home",
@@ -154,9 +159,8 @@ describe("長課文的提醒（首頁）", () => {
       }),
     );
     const user = userEvent.setup();
-    const { router } = renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 2 });
-    await userEvent.setup().click(screen.getByRole("radio", { name: "Manna 幫我設計" }));
+    const { router } = renderApp("/start/worksheet");
+    await screen.findByRole("heading", { name: ARTICLE, level: 2 });
     await attachFromLibrary(user);
     await user.click(await screen.findByRole("button", { name: "只選要用的段落" }));
     const dialog = within(await screen.findByRole("dialog", { name: "只選要用的段落" }));
@@ -170,11 +174,12 @@ describe("長課文的提醒（首頁）", () => {
     expect(dialog.getByText("已選 9 段（共 52 段）")).toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "使用選的 9 段" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    // The notice gives way to the line that says how much is used.
-    expect(screen.queryByRole("group", { name: /這份課文有 52 段/ })).not.toBeInTheDocument();
+    // The card gives way to the row that says how much is used.
+    expect(screen.queryByRole("region", { name: /這份課文有 52 段/ })).not.toBeInTheDocument();
     expect(screen.getByText(/只用其中 9 段（共 52 段）/)).toBeInTheDocument();
 
-    await user.type(box(), "B1 程度{Enter}");
+    await user.click(await screen.findByRole("button", { name: "邊讀邊做" }));
+    await user.type(await screen.findByRole("textbox", { name: NOTE }), "B1 程度{Enter}");
     await waitFor(() => expect(router.state.location.pathname).toBe("/prep/7"));
     const sent = api.lastBody("POST", SESSIONS) as { options: { paragraph_ids: string[] } };
     expect(sent.options.paragraph_ids).toEqual(["p4", "p5", "p6", "p7", "p8", "p9", "p10", "p11", "p12"]);
@@ -207,9 +212,8 @@ describe("長課文的提醒（首頁）", () => {
       }),
     );
     const user = userEvent.setup();
-    renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 2 });
-    await userEvent.setup().click(screen.getByRole("radio", { name: "Manna 幫我設計" }));
+    renderApp("/start/worksheet");
+    await screen.findByRole("heading", { name: ARTICLE, level: 2 });
     await attachFromLibrary(user);
     await user.click(await screen.findByRole("button", { name: "只選要用的段落" }));
     const dialog = within(await screen.findByRole("dialog", { name: "只選要用的段落" }));
@@ -240,7 +244,8 @@ describe("長課文的提醒（首頁）", () => {
     expect(dialog.getByText("已選 4 段（共 5 段）")).toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "使用選的 4 段" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.queryByText(/只用其中/)).not.toBeInTheDocument();
+    // The choice is kept as a row; nothing is sent until the teacher says so.
+    expect(screen.getByRole("button", { name: "改段落" })).toBeInTheDocument();
     expect(api.callsTo("POST", SESSIONS)).toHaveLength(0);
   });
 
@@ -256,16 +261,15 @@ describe("長課文的提醒（首頁）", () => {
       }),
     );
     const user = userEvent.setup();
-    renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 2 });
-    await userEvent.setup().click(screen.getByRole("radio", { name: "Manna 幫我設計" }));
-    await user.click(screen.getByRole("button", { name: "附上文章" }));
-    await user.click(screen.getByRole("button", { name: "貼上文字" }));
+    renderApp("/start/worksheet");
+    await screen.findByRole("heading", { name: ARTICLE, level: 2 });
+    await user.click(within(screen.getByRole("region", { name: ARTICLE })).getByRole("button", { name: "貼上文字" }));
     const paste = within(screen.getByRole("dialog", { name: "貼上文字" }));
     await user.type(paste.getByRole("textbox", { name: /教材標題/ }), "Umbrella");
     await user.type(paste.getByRole("textbox", { name: "貼上教材文字" }), "Mrs. Lin put a stand outside.");
     await user.click(paste.getByRole("button", { name: "附上" }));
-    expect(await screen.findByText(/這份課文有 52 段/)).toBeInTheDocument();
+    // The question and the line under it both say 「這份課文有 52 段」: find the card by role.
+    expect(await screen.findByRole("region", { name: /這份課文有 52 段/ })).toBeInTheDocument();
     expect(api.lastBody("POST", "/api/materials/split-preview")).toEqual({ text: "Mrs. Lin put a stand outside." });
 
     // 修改課文 reopens the pasted text with what was typed.
@@ -286,8 +290,9 @@ describe("長課文的提醒（首頁）", () => {
     await user.click(dialog.getByRole("checkbox", { name: /第 1 段/ }));
     await user.click(dialog.getByRole("button", { name: "使用選的 1 段" }));
     expect(await screen.findByText(/只用其中 1 段（共 52 段）/)).toBeInTheDocument();
-    // The chip now names the stored material, so sending uses its id.
-    await user.click(screen.getByRole("button", { name: "送出" }));
+    // The row now names the stored material, so sending uses its id.
+    await user.click(await screen.findByRole("button", { name: "邊讀邊做" }));
+    await user.click(await screen.findByRole("button", { name: "開始產生" }));
     await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));
     expect(api.lastBody("POST", SESSIONS)).toMatchObject({ material_id: 50, options: { paragraph_ids: ["p1"] } });
   });
@@ -296,11 +301,11 @@ describe("長課文的提醒（首頁）", () => {
     signIn();
     mockApi(homeRoutes({ "GET /api/materials": library(material({ paragraph_count: 40 })), "GET /api/browse/materials": materialBrowse([cardOf(material({ paragraph_count: 40 }))]) }));
     const user = userEvent.setup();
-    renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 2 });
-    await userEvent.setup().click(screen.getByRole("radio", { name: "Manna 幫我設計" }));
+    renderApp("/start/worksheet");
+    await screen.findByRole("heading", { name: ARTICLE, level: 2 });
     await attachFromLibrary(user);
-    expect(screen.getByRole("button", { name: "移除「The Umbrella Stand」" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "改文章" })).toBeInTheDocument();
+    expect(screen.getByText(/The Umbrella Stand/)).toBeInTheDocument();
     expect(screen.queryByText(/比一般一節課長/)).not.toBeInTheDocument();
   });
 });
@@ -308,7 +313,7 @@ describe("長課文的提醒（首頁）", () => {
 describe("回上一步：什麼都不會不見", () => {
   const failedSession = () => session([turn("worksheet")], { running: false });
 
-  it("a failed turn offers 回上一步, 修改課文, 只選要用的段落 and 再試一次; 回上一步 returns to the filled-in home box", async () => {
+  it("a failed turn offers 回上一步, 修改課文, 只選要用的段落 and 再試一次; 回上一步 returns to the filled-in card page", async () => {
     signIn();
     mockApi(
       homeRoutes({
@@ -317,12 +322,13 @@ describe("回上一步：什麼都不會不見", () => {
       }),
     );
     const user = userEvent.setup();
-    const { router } = renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 2 });
-    await userEvent.setup().click(screen.getByRole("radio", { name: "Manna 幫我設計" }));
+    const { router } = renderApp("/start/worksheet");
+    await screen.findByRole("heading", { name: ARTICLE, level: 2 });
     await attachFromLibrary(user);
-    await user.type(box(), "B1 程度的閱讀理解");
-    await user.click(await screen.findByRole("button", { name: "照樣產生" }));
+    await user.click(await screen.findByRole("button", { name: "全部都用" }));
+    await user.click(await screen.findByRole("button", { name: "邊讀邊做" }));
+    await user.type(await screen.findByRole("textbox", { name: NOTE }), "B1 程度的閱讀理解");
+    await user.click(screen.getByRole("button", { name: "開始產生" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/prep/7"));
 
     const alert = within(await screen.findByRole("alert"));
@@ -331,15 +337,13 @@ describe("回上一步：什麼都不會不見", () => {
       expect(alert.getByRole("button", { name })).toBeInTheDocument();
     }
     await user.click(alert.getByRole("button", { name: "回上一步" }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
-    await screen.findByRole("heading", { name: HOME, level: 2 });
-    await userEvent.setup().click(screen.getByRole("radio", { name: "Manna 幫我設計" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/start/worksheet"));
     // Both the typed request and the attached article are still there.
-    expect(box()).toHaveValue("B1 程度的閱讀理解");
-    expect(screen.getByRole("button", { name: "移除「The Umbrella Stand」" })).toBeInTheDocument();
+    expect(await screen.findByRole("textbox", { name: NOTE })).toHaveValue("B1 程度的閱讀理解");
+    expect(screen.getByRole("button", { name: "改文章" })).toBeInTheDocument();
   });
 
-  it("the browser's Back button finds the home box as it was left", async () => {
+  it("the browser's Back button finds the card page as it was left", async () => {
     signIn();
     mockApi(
       homeRoutes({
@@ -348,34 +352,31 @@ describe("回上一步：什麼都不會不見", () => {
       }),
     );
     const user = userEvent.setup();
-    const { router } = renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 2 });
-    await userEvent.setup().click(screen.getByRole("radio", { name: "Manna 幫我設計" }));
+    const { router } = renderApp("/start/worksheet");
+    await screen.findByRole("heading", { name: ARTICLE, level: 2 });
     await attachFromLibrary(user);
-    await user.type(box(), "B1 程度的閱讀理解");
-    await user.click(await screen.findByRole("button", { name: "照樣產生" }));
+    await user.click(await screen.findByRole("button", { name: "全部都用" }));
+    await user.click(await screen.findByRole("button", { name: "邊讀邊做" }));
+    await user.type(await screen.findByRole("textbox", { name: NOTE }), "B1 程度的閱讀理解");
+    await user.click(screen.getByRole("button", { name: "開始產生" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/prep/7"));
     await screen.findByRole("alert");
 
     await router.navigate(-1);
-    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
-    await screen.findByRole("heading", { name: HOME, level: 2 });
-    await userEvent.setup().click(screen.getByRole("radio", { name: "Manna 幫我設計" }));
-    expect(box()).toHaveValue("B1 程度的閱讀理解");
-    expect(screen.getByRole("button", { name: "移除「The Umbrella Stand」" })).toBeInTheDocument();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/start/worksheet"));
+    expect(await screen.findByRole("textbox", { name: NOTE })).toHaveValue("B1 程度的閱讀理解");
+    expect(screen.getByRole("button", { name: "改文章" })).toBeInTheDocument();
   });
 
-  it("without the box's own draft (another browser), 回上一步 rebuilds it from the conversation", async () => {
+  it("without the page's own draft (another browser), 回上一步 rebuilds it from the conversation", async () => {
     signIn();
     mockApi(homeRoutes({ [`GET ${S7}`]: failedSession() }));
     const user = userEvent.setup();
     const { router } = renderApp("/prep/7");
     await user.click(await screen.findByRole("button", { name: "回上一步" }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
-    await screen.findByRole("heading", { name: HOME, level: 2 });
-    await userEvent.setup().click(screen.getByRole("radio", { name: "Manna 幫我設計" }));
-    expect(box()).toHaveValue("B1 程度的閱讀理解");
-    expect(screen.getByRole("button", { name: "移除「The Umbrella Stand」" })).toBeInTheDocument();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/start/worksheet"));
+    expect(await screen.findByRole("textbox", { name: NOTE })).toHaveValue("B1 程度的閱讀理解");
+    expect(screen.getByRole("button", { name: "改文章" })).toBeInTheDocument();
   });
 
   it("a failure at home (before any conversation) keeps the box and offers 修改課文, 換一份教材 and 再試一次", async () => {
@@ -387,16 +388,17 @@ describe("回上一步：什麼都不會不見", () => {
       }),
     );
     const user = userEvent.setup();
-    renderApp("/");
-    await screen.findByRole("heading", { name: HOME, level: 2 });
-    await userEvent.setup().click(screen.getByRole("radio", { name: "Manna 幫我設計" }));
+    renderApp("/start/worksheet");
+    await screen.findByRole("heading", { name: ARTICLE, level: 2 });
     await attachFromLibrary(user);
-    await user.type(box(), "B1 程度");
-    await user.click(await screen.findByRole("button", { name: "照樣產生" }));
+    await user.click(await screen.findByRole("button", { name: "全部都用" }));
+    await user.click(await screen.findByRole("button", { name: "邊讀邊做" }));
+    await user.type(await screen.findByRole("textbox", { name: NOTE }), "B1 程度");
+    await user.click(screen.getByRole("button", { name: "開始產生" }));
     expect(await screen.findByText("這份教材沒有可以讀的文字。")).toBeInTheDocument();
     expect(screen.getByText("你輸入的課文和要求都還在。")).toBeInTheDocument();
     expect(box()).toHaveValue("B1 程度");
-    expect(screen.getByRole("button", { name: "移除「The Umbrella Stand」" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "改文章" })).toBeInTheDocument();
     for (const name of ["修改課文", "換一份教材", "再試一次"]) {
       expect(screen.getAllByRole("button", { name }).length).toBeGreaterThan(0);
     }
@@ -457,7 +459,7 @@ describe("備課對話：修改課文與只選要用的段落", () => {
     const dialog = within(await screen.findByRole("dialog", { name: "修改課文" }));
     expect(await dialog.findByText(/上傳的檔案，讀出來的文字不能直接修改/)).toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "回上一步，換一份教材" }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/start/worksheet"));
   });
 
   it("只選要用的段落 stores the choice on the conversation; the material is not touched", async () => {
