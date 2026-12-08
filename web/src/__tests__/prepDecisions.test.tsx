@@ -15,6 +15,7 @@ import {
   DECISION_SELF,
   DECISION_STEP,
   DECISION_WHERE_Q,
+  SUPPLIED_NOTE,
 } from "../lib/prepDecisions";
 import {
   VERSIONED_PREP_PROMPT,
@@ -166,5 +167,19 @@ describe("the decision card of the 備課對話", () => {
     await chat.findByText(DECISION_Q.failed(nameOf([failedBlock], "b2")));
     await user.click(chat.getByText(DECISION_AGAIN));
     await waitFor(() => expect(api.callsTo("POST", REGENERATE)).toHaveLength(1));
+  });
+
+  it("says on the worksheet which material a block was written from", async () => {
+    const suppliedBlock = wsBlock("b1", {
+      title: "Paragraph 1",
+      supplied_material: { material_id: 3, title: "Video transcript" },
+    });
+    mockApi(routes(() => sheet([suppliedBlock])));
+    renderApp("/prep/7");
+    await conversation();
+
+    expect(await screen.findByText(SUPPLIED_NOTE("Video transcript"))).toBeInTheDocument();
+    // Nothing is waiting for her: the block says nothing, so no card is asked.
+    expect(screen.queryByText(DECISION_STEP(1))).not.toBeInTheDocument();
   });
 });

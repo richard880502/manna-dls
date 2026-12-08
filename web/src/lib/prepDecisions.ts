@@ -68,3 +68,6 @@ export const DECISION_WHERE_Q = "素材在哪裡？";
 export const DECISION_WAY_HINT = { upload: "Word、PDF 或圖片", library: "平台教材，或你以前放過的", paste: "直接貼上文字，例如影片的逐字稿" } as const;
 export const DECISION_BACK = "回上一步";
 export const DECISION_NOT_SENT = (reason: string | null) => `沒有交成功：${reason ?? "請再試一次。"}`;
+
+/** What the worksheet itself says about a block written from the teacher's own material. */
+export const SUPPLIED_NOTE = (title: string) => `這一區依你提供的素材《${title}》出題。`;
