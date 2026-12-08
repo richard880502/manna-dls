@@ -5,10 +5,14 @@ import { HOME_TOOLS } from "./create";
 import type { HomeDraft, HomeRestore } from "./longMaterial";
 import { START_LAST_MODE_KEY, readStored, writeStored } from "./storage";
 
-/** Where a tile starts from: the home page's chat window, opened on this tool and nothing else. */
-export const startLink = (tool: HomeTool): { to: string; state: HomeRestore } => ({
+/**
+ * Where a tile starts from: the home page's chat window, opened on this tool and nothing else. It
+ * always pushes: on the home page a link to `/` would replace the entry it is pressed on.
+ */
+export const startLink = (tool: HomeTool): { to: string; state: HomeRestore; replace: false } => ({
   to: "/",
   state: { startTool: tool },
+  replace: false,
 });
 
 export const isHomeTool = (value: string | null | undefined): value is HomeTool =>

@@ -139,6 +139,7 @@ export function GuidedStart({
   tool,
   units,
   restore,
+  fromState,
   onLeave,
   onSwitch,
 }: {
@@ -146,6 +147,8 @@ export function GuidedStart({
   units: Unit[] | null;
   /** What the next tool starts from (改 on 要做什麼, or 把它當範本). */
   restore?: HomeDraft | null;
+  /** This entry has no saved draft of its own: the router state may fill the window. */
+  fromState: boolean;
   /** 改 on 要做什麼: back to the chat's first question. */
   onLeave: (draft: HomeDraft) => void;
   /** 把它當範本: another tool in the same window, with this draft. */
@@ -155,11 +158,12 @@ export function GuidedStart({
   const navigate = useNavigate();
   const location = useLocation();
   // The entry's own saved draft first: it is newer than the state that opened the entry. Only a draft
-  // of this tool counts: two windows opened by a hard load in one tab share the key `default`.
+  // of this tool counts, and the router state fills the window only when the entry has no saved draft.
   const [initial] = useState<HomeDraft | null>(() => {
     const saved = loadHomeDraft(location.key);
     if (saved?.clicked?.tool === tool) return saved;
     if (restore) return restore;
+    if (!fromState) return null;
     const state = (location.state as HomeRestore | null)?.restore ?? null;
     return state && startToolOf(state) === tool ? state : null;
   });
@@ -551,7 +555,7 @@ export function GuidedStart({
             maxLength={REQUEST_MAX}
             value={text}
             placeholder={mimic ? MIMIC_PLACEHOLDER : QUICK_PLACEHOLDER}
-            disabled={busy}
+            disabled={busy || draftsOpen}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKeyDown}
           />

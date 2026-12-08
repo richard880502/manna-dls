@@ -188,16 +188,17 @@ export const saveHomeDraft = (locationKey: string, draft: HomeDraft) => writeJso
 export const loadHomeDraft = (locationKey: string): HomeDraft | null => asDraft(readJson(DRAFT_PREFIX + locationKey, "session"));
 
 /**
- * A tab opened by a hard load starts a new first entry whose key is `default` again, the same key the
- * tab's last entry used, so that old half-answered conversation must not come back. A reload and
- * Back leave `history.state` set, and there the draft stays.
+ * A fresh history entry (no state yet) gets a key of its own before the router is created.
+ * react-router would call every such entry `default`, and the drafts are kept per `location.key`:
+ * a new visit would reopen the conversation an older first entry of the tab left. A reload and Back
+ * have their state already and keep their key.
  */
-export function forgetStaleHomeDraft(): void {
+export function keyFreshEntry(): void {
   if (window.history.state !== null) return;
   try {
-    window.sessionStorage.removeItem(DRAFT_PREFIX + "default");
+    window.history.replaceState({ key: Math.random().toString(36).slice(2, 10) }, "");
   } catch {
-    // Storage is blocked: there is no draft to forget.
+    // The entry stays `default`, as react-router names it.
   }
 }
 

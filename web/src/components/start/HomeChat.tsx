@@ -17,12 +17,15 @@ import { PrepCards } from "../home/PrepCards";
 import { GuidedStart } from "./GuidedStart";
 
 /**
- * Which tool the window opens with, read once: the draft saved for this history entry, else the
- * router state (回上一步's draft, or a tile that was named), else nothing chosen.
+ * Which tool the window opens with, read once: the draft saved for this history entry decides it —
+ * its tile when that is a home tool, else nothing chosen — and only when there is no saved draft does
+ * the router state (回上一步's draft, or a tile that was named) decide.
  */
-function initialTool(locationKey: string, state: unknown): HomeTool | null {
-  const savedTool = loadHomeDraft(locationKey)?.clicked?.tool;
-  if (savedTool !== undefined && isHomeTool(savedTool)) return savedTool;
+function initialTool(saved: HomeDraft | null, state: unknown): HomeTool | null {
+  if (saved) {
+    const tool = saved.clicked?.tool;
+    return isHomeTool(tool) ? tool : null;
+  }
   const restore = (state as HomeRestore | null)?.restore;
   if (restore) return startToolOf(restore);
   const startTool = (state as HomeRestore | null)?.startTool;
@@ -42,16 +45,23 @@ export function HomeChat() {
   const panelRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const boxRef = useRef<HTMLTextAreaElement>(null);
+  /** The draft this entry was left with, read once: it decides what the window opens with. */
+  const [saved] = useState<HomeDraft | null>(() => loadHomeDraft(location.key));
   /** The tool chosen (null: the first question is still open). */
-  const [tool, setTool] = useState<HomeTool | null>(() => initialTool(location.key, location.state));
+  const [tool, setTool] = useState<HomeTool | null>(() => initialTool(saved, location.state));
   /** What the next tool starts from (改 on 要做什麼, or 把它當範本). */
-  const [carry, setCarry] = useState<HomeDraft | null>(null);
-  const [text, setText] = useState("");
+  const [carry, setCarry] = useState<HomeDraft | null>(() =>
+    saved?.choice ? { ...emptyHomeDraft(), choice: saved.choice } : null,
+  );
+  const [text, setText] = useState(saved?.text ?? "");
   useAutoGrow(boxRef, text);
 
   // Arriving with a tool named (＋新增備課, 回上一步): the teacher asked for that question, so it is
-  // brought into view even though the page's first render never steals focus.
+  // brought into view even though the page's first render never steals focus. Only the first time the
+  // entry is opened: a reload and Back still carry the state in the history entry, and there the
+  // browser's own scroll restoration is left alone.
   useEffect(() => {
+    if (saved !== null) return;
     const state = location.state as HomeRestore | null;
     if (!state) return;
     if (!state.restore && !isHomeTool(state.startTool)) return;
@@ -59,7 +69,15 @@ export function HomeChat() {
     if (!el) return;
     el.focus({ preventScroll: true });
     scrollToEl(el, "center");
-  }, [location.state]);
+  }, [location.state, saved]);
+
+  // While no tool is chosen the entry's own draft is kept: a reload and Back find her words and her
+  // article again, and Back does not reopen the tool she left. An untouched home page leaves nothing.
+  useEffect(() => {
+    if (tool !== null) return;
+    if (saved === null && text === "" && carry === null) return;
+    saveHomeDraft(location.key, { ...emptyHomeDraft(), text, choice: carry?.choice ?? null, clicked: null });
+  }, [location.key, saved, text, carry, tool]);
 
   // The question that is now current is read out and brought into view. The page's first render never
   // steals focus: the home page opens with nothing chosen.
@@ -87,8 +105,7 @@ export function HomeChat() {
     setCarry(kept);
     setText(draft.text);
     setTool(null);
-    // Back must not reopen the tool she left.
-    saveHomeDraft(location.key, { ...kept, clicked: null });
+    // The effect above keeps this draft for the entry, so Back does not reopen the tool she left.
   }
 
   /** 把它當範本: another tool in the same window, with this draft carried along. */
@@ -147,6 +164,7 @@ export function HomeChat() {
           tool={tool}
           units={units.data}
           restore={carry}
+          fromState={saved === null}
           onLeave={leave}
           onSwitch={switchTool}
         />

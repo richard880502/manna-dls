@@ -10,6 +10,7 @@ import { openAccountMenu } from "../test/menus";
 import { baseRoutes, homeData, mockApi, piTeacher, renderApp, signIn, teacher, type MockCall } from "../test/mockApi";
 import { hello, greetingText } from "../components/shell/Greeting";
 import { lookbackMeta } from "../components/home/ActivityStrip";
+import { emptyHomeDraft, saveHomeDraft } from "../lib/longMaterial";
 
 const HOME = "今天想準備什麼？";
 
@@ -291,6 +292,21 @@ describe("首頁: the chat window", () => {
     // Back at the first question with her words still in the composer.
     expect(screen.getByRole("textbox", { name: REQUEST })).toHaveValue("多一點需要推論的題目");
     await user.click(within(screen.getByRole("group", { name: HOME })).getByRole("button", { name: /^照我的範本設計/ }));
+    expect(await screen.findByRole("region", { name: "要照哪一份學習單的樣式？" })).toBeInTheDocument();
+    // The words go along to the tool chosen next.
+    expect(screen.getByRole("textbox", { name: REQUEST })).toHaveValue("多一點需要推論的題目");
+  });
+
+  it("a draft left with nothing chosen beats the tool the entry was opened with", async () => {
+    signIn();
+    mockApi(baseRoutes());
+    const user = userEvent.setup();
+    saveHomeDraft("k1", { ...emptyHomeDraft(), text: "多一點需要推論的題目", clicked: null });
+    renderApp({ pathname: "/", state: { startTool: "mimic" }, key: "k1" });
+    // The words she left are the window's: the tool the entry was opened with stays closed.
+    const group = within(await screen.findByRole("group", { name: HOME }));
+    expect(screen.getByRole("textbox", { name: REQUEST })).toHaveValue("多一點需要推論的題目");
+    await user.click(group.getByRole("button", { name: /^照我的範本設計/ }));
     expect(await screen.findByRole("region", { name: "要照哪一份學習單的樣式？" })).toBeInTheDocument();
     // The words go along to the tool chosen next.
     expect(screen.getByRole("textbox", { name: REQUEST })).toHaveValue("多一點需要推論的題目");
