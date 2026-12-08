@@ -65,20 +65,25 @@ export function HomeChat() {
   const [text, setText] = useState(saved?.text ?? "");
   useAutoGrow(boxRef, text);
 
-  // Arriving with a tool named (＋新增備課, 回上一步): the teacher asked for that question, so it is
-  // brought into view even though the page's first render never steals focus. Only the first time the
-  // entry is opened: a reload and Back still carry the state in the history entry, and there the
-  // browser's own scroll restoration is left alone. A kept draft (home or review) means the entry was
-  // opened before, so the same goes for it.
+  // The window sits at the bottom of the page (#335), so whenever the teacher comes to a question she
+  // asked for, it is brought into view:
+  // - Arriving with a tool named (＋新增備課, 回上一步): she asked for that question, so it also takes
+  //   the focus, although the page's first render never steals focus otherwise.
+  // - Coming back to an entry she left mid-conversation (Back, a reload; its draft was kept with a tool
+  //   chosen): the question is scrolled to, and the focus stays where the browser put it.
+  // The app shell scrolls every new page to its top in an effect that runs after this one, so the
+  // scroll waits for the next frame.
   useEffect(() => {
-    if (saved !== null || reviewKept !== null) return;
     const state = location.state as HomeRestore | null;
-    if (!state) return;
-    if (!state.restore && !isChatTool(state.startTool)) return;
+    const fresh = saved === null && reviewKept === null;
+    const asked = fresh && state !== null && (Boolean(state.restore) || isChatTool(state.startTool));
+    const resumed = !fresh && (reviewKept !== null || Boolean(saved?.clicked?.tool));
+    if (!asked && !resumed) return undefined;
     const el = panelRef.current?.querySelector<HTMLHeadingElement>("h2");
-    if (!el) return;
-    el.focus({ preventScroll: true });
-    scrollToEl(el, "center");
+    if (!el) return undefined;
+    if (asked) el.focus({ preventScroll: true });
+    const frame = requestAnimationFrame(() => scrollToEl(el, "center"));
+    return () => cancelAnimationFrame(frame);
   }, [location.state, saved, reviewKept]);
 
   // While no tool is chosen the entry's draft is kept once it exists; an untouched page leaves nothing.
