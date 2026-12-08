@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useLocation } from "react-router";
 import { api } from "../../api/client";
-import { HOME_NAME, REQUEST_MAX, type HomeTool } from "../../lib/create";
+import { REQUEST_MAX, type HomeTool } from "../../lib/create";
 import {
   emptyHomeDraft,
   loadHomeDraft,
@@ -39,7 +39,7 @@ export function HomeChat() {
   const ids = useId();
   const location = useLocation();
   const units = useLoad(api.listUnits);
-  const panelRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const boxRef = useRef<HTMLTextAreaElement>(null);
   /** The tool chosen (null: the first question is still open). */
@@ -48,6 +48,18 @@ export function HomeChat() {
   const [carry, setCarry] = useState<HomeDraft | null>(null);
   const [text, setText] = useState("");
   useAutoGrow(boxRef, text);
+
+  // Arriving with a tool named (＋新增備課, 回上一步): the teacher asked for that question, so it is
+  // brought into view even though the page's first render never steals focus.
+  useEffect(() => {
+    const state = location.state as HomeRestore | null;
+    if (!state) return;
+    if (!state.restore && !isHomeTool(state.startTool)) return;
+    const el = panelRef.current?.querySelector<HTMLHeadingElement>("h2");
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    scrollToEl(el, "center");
+  }, [location.state]);
 
   // The question that is now current is read out and brought into view. The page's first render never
   // steals focus: the home page opens with nothing chosen.
@@ -63,9 +75,9 @@ export function HomeChat() {
     scrollToEl(el, "center");
   }, [tool]);
 
-  /** A tile pressed: that tool's questions start here, empty. */
+  /** A tile pressed: that tool's questions start here, with the words in the composer and the article kept. */
   function choose(next: HomeTool) {
-    setCarry(null);
+    setCarry({ ...emptyHomeDraft(), text, choice: carry?.choice ?? null });
     setTool(next);
   }
 
@@ -73,6 +85,7 @@ export function HomeChat() {
   function leave(draft: HomeDraft) {
     const kept: HomeDraft = { ...emptyHomeDraft(), text: draft.text, choice: draft.choice };
     setCarry(kept);
+    setText(draft.text);
     setTool(null);
     // Back must not reopen the tool she left.
     saveHomeDraft(location.key, { ...kept, clicked: null });
@@ -88,7 +101,7 @@ export function HomeChat() {
   function send() {
     const words = text.trim();
     if (!words) return;
-    setCarry({ ...emptyHomeDraft(), text: words });
+    setCarry({ ...emptyHomeDraft(), text: words, choice: carry?.choice ?? null });
     setTool("worksheet");
   }
 
@@ -99,12 +112,7 @@ export function HomeChat() {
   }
 
   return (
-    <section
-      className="home-chat"
-      ref={panelRef}
-      aria-labelledby={tool === null ? `${ids}-question` : undefined}
-      aria-label={tool === null ? undefined : HOME_NAME[tool]}
-    >
+    <div className="home-chat" ref={panelRef}>
       {tool === null ? (
         <>
           <section className="start-card" aria-labelledby={`${ids}-question`}>
@@ -143,6 +151,6 @@ export function HomeChat() {
           onSwitch={switchTool}
         />
       )}
-    </section>
+    </div>
   );
 }

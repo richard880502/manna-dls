@@ -32,9 +32,13 @@ import "./components/mywork/mywork.css";
 import { App } from "./App";
 import { watchInstallPrompt } from "./pwa/install";
 import { registerServiceWorker } from "./pwa/register";
+import { forgetStaleHomeDraft } from "./lib/longMaterial";
 
 watchInstallPrompt();
 registerServiceWorker();
+
+// Before the router writes to history.state: a fresh entry must not reopen the last tab's home draft.
+forgetStaleHomeDraft();
 
 // A data router (one splat route, the app keeps its own <Routes>) so pages can hold an
 // in-app navigation while they have unsaved changes (useBlocker).

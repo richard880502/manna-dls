@@ -187,6 +187,20 @@ function asDraft(value: unknown): HomeDraft | null {
 export const saveHomeDraft = (locationKey: string, draft: HomeDraft) => writeJson(DRAFT_PREFIX + locationKey, draft, "session");
 export const loadHomeDraft = (locationKey: string): HomeDraft | null => asDraft(readJson(DRAFT_PREFIX + locationKey, "session"));
 
+/**
+ * A tab opened by a hard load starts a new first entry whose key is `default` again, the same key the
+ * tab's last entry used, so that old half-answered conversation must not come back. A reload and
+ * Back leave `history.state` set, and there the draft stays.
+ */
+export function forgetStaleHomeDraft(): void {
+  if (window.history.state !== null) return;
+  try {
+    window.sessionStorage.removeItem(DRAFT_PREFIX + "default");
+  } catch {
+    // Storage is blocked: there is no draft to forget.
+  }
+}
+
 /** What the home page held when it made this session: 回上一步 on the conversation page restores it. */
 export const rememberOrigin = (sessionId: number, draft: HomeDraft) => writeJson(ORIGIN_PREFIX + sessionId, draft, "session");
 export const loadOrigin = (sessionId: number): HomeDraft | null => asDraft(readJson(ORIGIN_PREFIX + sessionId, "session"));
