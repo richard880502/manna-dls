@@ -47,6 +47,8 @@ export function HomeChat() {
   const boxRef = useRef<HTMLTextAreaElement>(null);
   /** The draft this entry was left with, read once: it decides what the window opens with. */
   const [saved] = useState<HomeDraft | null>(() => loadHomeDraft(location.key));
+  /** Whether this entry has a draft in storage: one it had at mount, or one the saving effect wrote. */
+  const kept = useRef(saved !== null);
   /** The tool chosen (null: the first question is still open). */
   const [tool, setTool] = useState<HomeTool | null>(() => initialTool(saved, location.state));
   /** What the next tool starts from (改 on 要做什麼, or 把它當範本). */
@@ -71,11 +73,11 @@ export function HomeChat() {
     scrollToEl(el, "center");
   }, [location.state, saved]);
 
-  // While no tool is chosen the entry's own draft is kept: a reload and Back find her words and her
-  // article again, and Back does not reopen the tool she left. An untouched home page leaves nothing.
+  // While no tool is chosen the entry's draft is kept once it exists; an untouched page leaves nothing.
   useEffect(() => {
     if (tool !== null) return;
-    if (saved === null && text === "" && carry === null) return;
+    if (!kept.current && text === "" && carry === null) return;
+    kept.current = true;
     saveHomeDraft(location.key, { ...emptyHomeDraft(), text, choice: carry?.choice ?? null, clicked: null });
   }, [location.key, saved, text, carry, tool]);
 
