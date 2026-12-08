@@ -55,6 +55,27 @@
   flex: none;
 }
 
+/* 這次的設定 on the last card (#328): Manna's list, not her answers, so plain rows from the left:
+ * the setting, what it is now, and 改. */
+.start-settings li {
+  justify-content: flex-start;
+  padding-block: var(--space-2xs);
+  border-bottom: var(--rule-hair) solid var(--color-rule);
+}
+
+.start-settings .start-answer-label {
+  flex-basis: 8em;
+  text-align: start;
+}
+
+.start-settings .start-answer-value {
+  flex: 1 1 10rem;
+  max-width: none;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+}
+
 /* Manna's message inside the panel: no frame of its own, only the gold rule on the left that says
  * who is speaking. */
 .start-card {

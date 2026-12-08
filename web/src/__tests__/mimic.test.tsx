@@ -168,7 +168,7 @@ async function openMimic(path = "/create/mimic") {
 // ---------------------------------------------------------------- where it is
 
 describe("照我的學習單做: where it is", () => {
-  it("照我的學習單做 is not a sidebar link; 更多設定 from its last card opens its own page", async () => {
+  it("照我的學習單做 is not a sidebar link, and its last card keeps everything in the chat", async () => {
     mockApi(routes());
     const user = userEvent.setup();
     const { router } = renderApp("/");
@@ -182,13 +182,12 @@ describe("照我的學習單做: where it is", () => {
     expect(router.state.location.pathname).toBe("/");
     expect(decided()).toHaveTextContent("照我的範本設計");
 
-    // 更多設定 lives in 「可以開始了」, which waits for the 範本 and the 課文.
-    expect(screen.queryByRole("link", { name: /更多設定/ })).not.toBeInTheDocument();
     await pickSample(user);
     await attachLessonText(user, "The Umbrella Stand");
-    await user.click(screen.getByRole("link", { name: /更多設定/ }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/create/mimic"));
-    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("照我的學習單做");
+    // 「可以開始了」 lists its settings with 改; nothing there leaves the chat for the full form (#328).
+    expect(await screen.findByRole("heading", { name: "可以開始了", level: 2 })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /更多設定/ })).not.toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/");
   });
 
   it("has three cards: the sample, the lesson text, and 設定 with only 班級／程度 and the two objectives", async () => {
@@ -517,7 +516,9 @@ describe("a worksheet in the article slot", () => {
     expect(screen.queryByRole("button", { name: "改課文" })).not.toBeInTheDocument();
 
     await attachLessonText(user, "The Umbrella Stand");
-    await user.selectOptions(await screen.findByRole("combobox", { name: UNIT_PICK_LABEL }), "1");
+    // 單元 is asked on its own card from 「這次的設定」.
+    await user.click(await screen.findByRole("button", { name: "改單元" }));
+    await user.click(startOptions("這是哪個單元的？").getByRole("button", { name: "倒裝句單元" }));
     await user.click(screen.getByRole("button", { name: "開始產生" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/prep/7"));
     expect(api.lastBody("POST", SESSIONS)).toEqual({

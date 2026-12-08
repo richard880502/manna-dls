@@ -3,6 +3,7 @@ import { DRAFT_PREFIX, ORIGIN_PREFIX, readJson, writeJson } from "./storage";
 // and the worksheet page when a material is long or generation fails because of it.
 import type { MaterialChoice, PrepSession, Sample } from "../api/types";
 import { TOOL_CHIP, type HomeTool, type ReadingMode, type Tool } from "./create";
+import type { FixedPresetId } from "./bloom";
 import type { ChatTool } from "./start";
 
 /** A material with more paragraphs than this is longer than one lesson: the notice shows. */
@@ -154,6 +155,10 @@ export interface HomeDraft {
   modeDone?: boolean;
   /** 「我想逐步設計」: the article is put in later (之後再放). */
   later?: boolean;
+  /** 這次的設定 (#328): 班級 (`null`: 不指定), a Bloom preset (`null`: 自動) and 題型 (empty: 自動). */
+  classId?: number | null;
+  bloom?: FixedPresetId | null;
+  formats?: string[];
 }
 
 export const emptyHomeDraft = (): HomeDraft => ({
