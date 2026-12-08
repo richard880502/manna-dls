@@ -120,7 +120,7 @@ export function PrepSessionSheet({
           error={sheetTurn.error}
           onClose={onPanelClose}
           onCancelled={onRefresh}
-          collapseDone={!holdPanel}
+          hideDone={!holdPanel}
           className="prep-turn-progress"
         />
       )}

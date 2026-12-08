@@ -115,7 +115,7 @@ function PrepSessionView({ id }: { id: number }) {
   const [materialChanged, setMaterialChanged] = useState(false);
   const [longSeen, setLongSeen] = useState(false);
   // 「進度」 sits in the conversation, in the last turn's place, instead of its working line, and
-  // folds away once the run is done.
+  // goes away once the run is done.
   const lastPanel = useRunPanel(lastTurn?.progress, lastTurn ? String(lastTurn.id) : null);
   const onLabels = useCallback((worksheetId: number, map: Record<string, string>) => {
     setLabels((prev) => ({ ...prev, [worksheetId]: map }));
@@ -235,8 +235,8 @@ function PrepSessionView({ id }: { id: number }) {
   }
 
   /**
-   * The pane's panel keeps its steps, all done, until the sheet it makes is on screen (then it folds
-   * into one line in that same frame), so the panel, a loading line and the sheet never stack.
+   * The pane's panel keeps its steps, all done, until the sheet it makes is on screen (then it goes
+   * away in that same frame), so the panel, a loading line and the sheet never stack.
    */
   function holdsPanel(turn: PrepTurn) {
     return panelShown(turn) && turn.progress?.status === "done" && ownsPane(turn) && sheetReadyTurn !== turn.id;

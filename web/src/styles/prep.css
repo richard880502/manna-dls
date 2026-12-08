@@ -1245,7 +1245,13 @@
   font-size: var(--text-sm);
 }
 
+.prep-sheet-picker label {
+  flex: none;
+  white-space: nowrap;
+}
+
 .prep-sheet-picker select {
+  flex: 1 1 auto;
   min-width: 0;
   max-width: 100%;
 }
