@@ -344,31 +344,33 @@ it("says when a PDF draft is cut from the file's own text: OCR failed or not on 
   expect(await screen.findByText("Manna 正在讀初稿的版面（第 1／1 頁）…")).toBeInTheDocument();
   expect(save).toBeDisabled();
 
-  // OCR not on here: 改初稿 brings the file question back, and another upload comes back unread.
+  // OCR not on here: 改初稿 brings the file question back, and another upload comes back unread. A
+  // file that uploads and can be used moves the window on by itself, so there is no 「不改了」 to
+  // press: this also proves an upload made with 改初稿 goes on to the last question.
   await user.click(screen.getByRole("button", { name: "改初稿" }));
   server = pdfDraft(ocrState("none"), { id: 8, filename: "other.pdf" });
   await user.upload(screen.getByLabelText("初稿檔案（.docx 或 .pdf）"),
     new File(["%PDF-1.4"], "other.pdf", { type: "application/pdf" }));
-  await user.click(screen.getByRole("button", { name: "不改了" }));
   expect(await screen.findByText("這次沒有用文字辨識，會直接用檔案裡的文字分區塊。")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "開始檢核" })).toBeEnabled();
   expect(screen.queryByText(/讀初稿的版面/)).not.toBeInTheDocument();
   expect(screen.queryByText(/辨識沒有成功/)).not.toBeInTheDocument();
 });
 
+const TOO_LONG = "初稿約 20,000 字，檢核最多 16,000 字。請刪掉不需要檢核的部分（例如課文全文或答案），或把學習單分成幾份初稿檢核。";
+const TOO_LONG_UPLOAD: UploadedMaterial = { ...pdfDraft(ocrState("none"), { id: 9 }),
+  draft_note: { reason: "too_long", message: TOO_LONG } };
+
 it("keeps the first question open for a draft Manna cannot use, and says why", async () => {
   signIn();
-  const LONG = "初稿約 20,000 字，檢核最多 16,000 字。請刪掉不需要檢核的部分（例如課文全文或答案），或把學習單分成幾份初稿檢核。";
-  const server: UploadedMaterial = { ...pdfDraft(ocrState("none"), { id: 9 }),
-    draft_note: { reason: "too_long", message: LONG } };
   mockApi({
     ...baseRoutes(),
     [`GET ${ROOT}`]: [],
-    "POST /api/materials/upload": () => server,
+    "POST /api/materials/upload": () => TOO_LONG_UPLOAD,
   });
   const user = userEvent.setup({ applyAccept: false });
   await uploadDraft(user, "long.pdf", false);
-  expect(await screen.findByText(LONG)).toBeInTheDocument();
+  expect(await screen.findByText(TOO_LONG)).toBeInTheDocument();
   expect(screen.queryByText(/沒有完整的可讀文字/)).not.toBeInTheDocument();
   // The 課文 question does not come: another file has to be picked first.
   expect(screen.queryByRole("region", { name: "這份初稿配的是哪一篇課文？" })).not.toBeInTheDocument();
@@ -410,6 +412,111 @@ it.each(CUT_CASES)("says on the last question why a PDF draft is cut from the fi
     expect(screen.queryByText("這次沒有用文字辨識，會直接用檔案裡的文字分區塊。")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "開始檢核" })).toBeEnabled();
   });
+
+const PASTED_DRAFT = "My pet is a dog named Mochi.";
+
+/** 貼上初稿 on the draft question: type the words and use them. */
+async function pasteDraft(user: ReturnType<typeof userEvent.setup>, text: string) {
+  await user.click(screen.getByRole("button", { name: "貼上初稿" }));
+  const paste = within(screen.getByRole("dialog"));
+  await user.type(paste.getByRole("textbox", { name: "初稿文字" }), text);
+  await user.click(paste.getByRole("button", { name: "用這份初稿" }));
+}
+
+it("a draft pasted after an upload is sent alone, with no wait for the file", async () => {
+  signIn();
+  ocrConfig.pollMs = 20;
+  const reading = pdfDraft(ocrState("queued", 0, 2));
+  const api = mockApi({
+    ...baseRoutes(),
+    [`GET ${ROOT}`]: [],
+    "POST /api/materials/upload": () => reading,
+    "GET /api/materials/6": () => reading,
+    [`POST ${ROOT}`]: { id: 7 },
+  });
+  const user = userEvent.setup({ applyAccept: false });
+  await uploadDraft(user, "ideal-pet.pdf");
+  expect(await screen.findByText("Manna 正在讀初稿的版面（第 1／2 頁）…")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "開始檢核" })).toBeDisabled();
+
+  await user.click(screen.getByRole("button", { name: "改初稿" }));
+  await pasteDraft(user, PASTED_DRAFT);
+  expect(screen.queryByText("讀好就可以按「開始檢核」，不用重新上傳。")).not.toBeInTheDocument();
+  const save = screen.getByRole("button", { name: "開始檢核" });
+  expect(save).toBeEnabled();
+  await user.click(save);
+  await vi.waitFor(() => expect(api.callsTo("POST", ROOT)).toHaveLength(1));
+  const body = api.lastBody("POST", ROOT) as Record<string, unknown>;
+  expect(body).toMatchObject({ draft: { title: "", text: PASTED_DRAFT } });
+  expect(body).not.toHaveProperty("source_material_id");
+});
+
+const KEEP_CASES: [string, () => unknown, string][] = [
+  ["fails to upload", () => respond(500, { error: { code: "internal", message: "上傳失敗" } }), "上傳失敗"],
+  ["cannot be used", () => TOO_LONG_UPLOAD, TOO_LONG],
+];
+
+it.each(KEEP_CASES)("keeps the draft already there when another file %s", async (_name, upload, message) => {
+  signIn();
+  const api = mockApi({
+    ...baseRoutes(),
+    [`GET ${ROOT}`]: [],
+    "POST /api/materials/upload": upload,
+    [`POST ${ROOT}`]: { id: 7 },
+  });
+  renderApp("/");
+  const user = userEvent.setup({ applyAccept: false });
+  await user.click(await screen.findByRole("button", { name: "幫我檢核初稿" }));
+  await pasteDraft(user, PASTED_DRAFT);
+  await user.click(screen.getByRole("button", { name: "貼上文字" }));
+  const article = within(screen.getByRole("dialog"));
+  await user.type(article.getByRole("textbox", { name: "貼上教材文字" }), "Pets live in many places.");
+  await user.click(article.getByRole("button", { name: "附上" }));
+
+  await user.click(screen.getByRole("button", { name: "改初稿" }));
+  await user.upload(screen.getByLabelText("初稿檔案（.docx 或 .pdf）"),
+    new File(["%PDF-1.4"], "other.pdf", { type: "application/pdf" }));
+  expect(await screen.findByText(message)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "不改了" }));
+  const save = screen.getByRole("button", { name: "開始檢核" });
+  expect(save).toBeEnabled();
+  await user.click(save);
+  await vi.waitFor(() => expect(api.callsTo("POST", ROOT)).toHaveLength(1));
+  const body = api.lastBody("POST", ROOT) as Record<string, unknown>;
+  expect(body).toMatchObject({ draft: { title: "", text: PASTED_DRAFT } });
+  expect(body).not.toHaveProperty("source_material_id");
+});
+
+it("starts over when Back returns after a check was started", async () => {
+  signIn();
+  const review: DraftReview = {
+    id: 7, title: "", passage_title: "", unit_id: null, source_material_id: null,
+    version_no: 1, worksheet_id: null, blocks: [{ text: PASTED_DRAFT, page: null }],
+    versions: [{ version_no: 1, created_at: SAVED_AT }], checks: [], check: null, decisions: [], items: [],
+    notice: "",
+  };
+  mockApi({
+    ...baseRoutes(),
+    [`GET ${ROOT}`]: [],
+    [`POST ${ROOT}`]: { id: 7 },
+    [`POST ${REVIEW}/checks`]: { id: 21 },
+    [`GET ${REVIEW}`]: review,
+  });
+  const { router } = renderApp("/");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "幫我檢核初稿" }));
+  await pasteDraft(user, PASTED_DRAFT);
+  await user.click(screen.getByRole("button", { name: "貼上文字" }));
+  const article = within(screen.getByRole("dialog"));
+  await user.type(article.getByRole("textbox", { name: "貼上教材文字" }), "Pets live in many places.");
+  await user.click(article.getByRole("button", { name: "附上" }));
+  await user.click(screen.getByRole("button", { name: "開始檢核" }));
+  await screen.findByRole("region", { name: "初稿內容" });
+
+  await router.navigate(-1);
+  expect(await screen.findByRole("group", { name: "今天想準備什麼？" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "開始檢核" })).not.toBeInTheDocument();
+});
 
 it("lists the reviews on /draft-reviews and opens the window from there", async () => {
   signIn();
