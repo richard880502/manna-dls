@@ -131,7 +131,10 @@ describe("the decision card of the 備課對話", () => {
     expect(chat.getByText(DECISION_WHERE_Q)).toBeInTheDocument();
   });
 
-  it.each([DECISION_SELF, DECISION_LATER])("%s puts the question away and asks about the next block", async (option) => {
+  it.each([
+    [DECISION_SELF, "sheet-block-b1"],
+    [DECISION_LATER, DECISION_Q.failed(nameOf([needsMaterialBlock, failedBlock], "b2"))],
+  ])("%s puts the question away and asks about the next block, and the focus goes to %s", async (option, focus) => {
     mockApi(routes(() => sheet([needsMaterialBlock, failedBlock])));
     const user = userEvent.setup();
     const page = renderApp("/prep/7");
@@ -146,6 +149,10 @@ describe("the decision card of the 備課對話", () => {
     expect(chat.getByText(DECISION_STEP(1))).toBeInTheDocument();
     expect(chat.queryByText(/還有/)).not.toBeInTheDocument();
 
+    // 「我自己寫」 lands on the block on the worksheet (the editor focuses it); 「先不處理」 on the next card.
+    const landed = focus.startsWith("sheet-block-") ? document.getElementById(focus) : chat.getByText(next);
+    await waitFor(() => expect(landed).toHaveFocus());
+
     // The answer is kept for this worksheet: the page does not ask about the first block again.
     page.unmount();
     renderApp("/prep/7");
@@ -155,9 +162,16 @@ describe("the decision card of the 備課對話", () => {
   });
 
   it("regenerates a block that failed from its card", async () => {
+    let refused = true;
     const api = mockApi(
       routes(() => sheet([failedBlock]), {
-        [`POST ${REGENERATE}`]: () => sheet([failedBlock], { running: true }),
+        [`POST ${REGENERATE}`]: () => {
+          if (refused) {
+            refused = false;
+            return respond(409, { error: { code: "conflict", message: NOT_TAKEN } });
+          }
+          return sheet([failedBlock], { running: true });
+        },
       }),
     );
     const user = userEvent.setup();
@@ -166,7 +180,9 @@ describe("the decision card of the 備課對話", () => {
 
     await chat.findByText(DECISION_Q.failed(nameOf([failedBlock], "b2")));
     await user.click(chat.getByText(DECISION_AGAIN));
-    await waitFor(() => expect(api.callsTo("POST", REGENERATE)).toHaveLength(1));
+    expect(await chat.findByRole("alert")).toHaveTextContent(NOT_TAKEN);
+    await user.click(chat.getByText(DECISION_AGAIN));
+    await waitFor(() => expect(api.callsTo("POST", REGENERATE)).toHaveLength(2));
   });
 
   it("says on the worksheet which material a block was written from", async () => {
@@ -174,12 +190,19 @@ describe("the decision card of the 備課對話", () => {
       title: "Paragraph 1",
       supplied_material: { material_id: 3, title: "Video transcript" },
     });
-    mockApi(routes(() => sheet([suppliedBlock])));
+    // A block that failed still carries its message: the note and the message would contradict.
+    const failedWithMaterial = wsBlock("b2", {
+      title: "Paragraph 2",
+      message: FAILED_MESSAGE,
+      supplied_material: { material_id: 4, title: "Handout" },
+    });
+    mockApi(routes(() => sheet([suppliedBlock, failedWithMaterial])));
     renderApp("/prep/7");
     await conversation();
 
     expect(await screen.findByText(SUPPLIED_NOTE("Video transcript"))).toBeInTheDocument();
-    // Nothing is waiting for her: the block says nothing, so no card is asked.
-    expect(screen.queryByText(DECISION_STEP(1))).not.toBeInTheDocument();
+    expect(screen.queryByText(SUPPLIED_NOTE("Handout"))).not.toBeInTheDocument();
+    // The block that says nothing is not asked about.
+    expect(screen.queryByText(DECISION_Q.material(nameOf([suppliedBlock], "b1")))).not.toBeInTheDocument();
   });
 });

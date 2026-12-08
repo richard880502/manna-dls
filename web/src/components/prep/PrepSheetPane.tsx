@@ -27,6 +27,7 @@ export function PrepSheetPane({
   onReady,
   decisionSlot,
   onShowSheet,
+  onDecisionSettled,
 }: {
   worksheetId: number;
   chat: WorkspaceChat;
@@ -41,6 +42,8 @@ export function PrepSheetPane({
   decisionSlot?: HTMLElement | null;
   /** The card's 「我自己寫」: the page shows the worksheet (a tab of its own on a narrow screen). */
   onShowSheet?: () => void;
+  /** The card went away by her answer and none follows: where the focus goes. */
+  onDecisionSettled?: () => void;
 }) {
   const ws = useWorksheet(worksheetId);
   // A worksheet made from 初稿檢核 can show that check in this column instead of the worksheet (the
@@ -124,6 +127,7 @@ export function PrepSheetPane({
           ws={ws}
           worksheetId={worksheetId}
           busy={chat.busy}
+          onSettled={onDecisionSettled}
           onShowBlock={(blockId) => {
             onShowSheet?.();
             setView("main");

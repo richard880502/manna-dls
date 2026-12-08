@@ -291,6 +291,7 @@ function PrepSessionView({ id }: { id: number }) {
             editFlush, locked, flash, onLabels, proposalsKey, target, undone,
             decisionSlot,
             onShowSheet: () => setTab("sheet"),
+            onDecisionSettled: () => setTimeout(() => draftRef.current?.focus(), 0),
             onTarget: (next) => {
               setTarget(next);
               setTab("chat");

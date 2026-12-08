@@ -236,7 +236,7 @@ export function BlockSection({
             {block.message}
           </p>
         ))}
-      {block.supplied_material && (
+      {block.supplied_material && !block.message && (
         <p className="quiet-note" lang="zh-Hant" role="note">
           {SUPPLIED_NOTE(block.supplied_material.title)}
         </p>

@@ -13,7 +13,7 @@ export function PrepSessionSheet({
   turns,
   selection: { sheetTurn, sheetTurns, setPickedTurn, targets },
   progress: { showPanel, showSteps, holdPanel, onPanelClose, onRefresh, onReady },
-  editor: { editFlush, locked, flash, onLabels, proposalsKey, target, onTarget, undone, decisionSlot, onShowSheet },
+  editor: { editFlush, locked, flash, onLabels, proposalsKey, target, onTarget, undone, decisionSlot, onShowSheet, onDecisionSettled },
 }: {
   ids: string;
   narrow: boolean;
@@ -46,6 +46,8 @@ export function PrepSessionSheet({
     decisionSlot: HTMLElement | null;
     /** The card's 「我自己寫」: the page shows the worksheet (a tab of its own on a narrow screen). */
     onShowSheet: () => void;
+    /** The card went away by her answer and none follows: where the focus goes. */
+    onDecisionSettled: () => void;
   };
 }) {
   /**
@@ -70,6 +72,7 @@ export function PrepSessionSheet({
         onReady={() => onReady(turn.id)}
         decisionSlot={decisionSlot}
         onShowSheet={onShowSheet}
+        onDecisionSettled={onDecisionSettled}
         chat={{
           busy: locked,
           highlight: flash && flash.worksheetId === wsId ? flash.ids : EMPTY,

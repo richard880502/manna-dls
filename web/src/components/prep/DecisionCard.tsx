@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { SuppliedMaterialBody } from "../../api/types";
 import {
   DECISION_AGAIN,
@@ -33,28 +33,43 @@ function DecisionBody({
   ws,
   decision,
   left,
+  focusOnMount,
   onDismiss,
   onShowBlock,
+  onLater,
+  onSent,
 }: {
   ws: WorksheetController;
   decision: PrepDecision;
   left: number;
+  /** The card took the focus when it appeared (「先不處理」 led here). */
+  focusOnMount: boolean;
   onDismiss: (key: string) => void;
   onShowBlock: (blockId: string) => void;
+  /** 「先不處理」: the next card takes the focus, or the conversation gets it back. */
+  onLater: () => void;
+  /** The material was handed over: the worksheet is running and this card goes away. */
+  onSent: () => void;
 }) {
   const id = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [step, setStep] = useState<"ask" | "where">("ask");
   const [dialog, setDialog] = useState<AttachWay | null>(null);
   const [notSent, setNotSent] = useState(false);
+  const [tried, setTried] = useState(false);
   const question = step === "ask" ? DECISION_Q[decision.kind](decision.name) : DECISION_WHERE_Q;
   const returnFocus = useCallback(() => headingRef.current, []);
+
+  useEffect(() => {
+    if (focusOnMount) headingRef.current?.focus();
+  }, [focusOnMount]);
 
   /** The dialog is closed first: whatever the answer, the card is what is left on the screen. */
   async function send(body: SuppliedMaterialBody) {
     setDialog(null);
     const ok = await ws.supplyMaterial(decision.blockId, body);
     if (!ok) setNotSent(true);
+    else onSent();
   }
 
   const selfOption = (
@@ -69,7 +84,7 @@ function DecisionBody({
     />
   );
   const laterOption = (
-    <StartOption title={DECISION_LATER} hint={DECISION_LATER_HINT} disabled={ws.busy} onClick={() => onDismiss(decision.key)} />
+    <StartOption title={DECISION_LATER} hint={DECISION_LATER_HINT} disabled={ws.busy} onClick={onLater} />
   );
 
   return (
@@ -80,6 +95,11 @@ function DecisionBody({
           {question}
         </h3>
         {step === "ask" && <p className="quiet-note">{decision.message}</p>}
+        {step === "ask" && tried && ws.actionError !== null && (
+          <p className="error-text" role="alert">
+            {ws.actionError}
+          </p>
+        )}
         {step === "where" && notSent && (
           <p className="error-text" role="alert">
             {DECISION_NOT_SENT(ws.actionError)}
@@ -104,7 +124,10 @@ function DecisionBody({
                   title={DECISION_AGAIN}
                   hint={DECISION_AGAIN_HINT}
                   disabled={ws.busy}
-                  onClick={() => void ws.regenerate(decision.blockId)}
+                  onClick={() => {
+                    setTried(true);
+                    void ws.regenerate(decision.blockId);
+                  }}
                 />
                 {selfOption}
                 {laterOption}
@@ -167,6 +190,7 @@ export function DecisionCard({
   worksheetId,
   busy,
   onShowBlock,
+  onSettled,
 }: {
   ws: WorksheetController;
   worksheetId: number;
@@ -174,8 +198,12 @@ export function DecisionCard({
   busy: boolean;
   /** 「我自己寫」: show that block on the worksheet. */
   onShowBlock: (blockId: string) => void;
+  /** The card went away by her answer and none follows: where the focus goes (the composer). */
+  onSettled?: () => void;
 }) {
   const [dismissed, setDismissed] = useState(() => loadDismissed(worksheetId));
+  // The key of the decision whose card takes the focus when it appears: only 「先不處理」 leads there.
+  const [focusKey, setFocusKey] = useState<string | null>(null);
   const state = ws.state;
   if (!state || state.running || busy) return null;
   const pending = prepDecisions(state.content).filter((entry) => !dismissed.includes(entry.key));
@@ -194,8 +222,19 @@ export function DecisionCard({
       ws={ws}
       decision={decision}
       left={pending.length}
+      focusOnMount={decision.key === focusKey}
       onDismiss={dismiss}
       onShowBlock={onShowBlock}
+      onLater={() => {
+        dismiss(decision.key);
+        const next = pending[1];
+        if (next) setFocusKey(next.key);
+        else onSettled?.();
+      }}
+      onSent={() => {
+        setFocusKey(null);
+        onSettled?.();
+      }}
     />
   );
 }
