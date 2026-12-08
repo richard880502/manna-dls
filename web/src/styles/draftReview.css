@@ -14,12 +14,18 @@
   margin-top: var(--space-xs);
 }
 
-.draft-review-panel {
+/* The box the teacher sees: the border, the corners and the paper. On a wide screen the panel inside
+   it is the one that scrolls, so the frame's corners cut the scrollbar and it never covers the border. */
+.draft-review-frame {
   min-width: 0;
-  padding: var(--space-md);
   border: var(--rule-hair) solid var(--color-rule-strong);
   border-radius: var(--radius-card);
   background: var(--color-field);
+}
+
+.draft-review-panel {
+  min-width: 0;
+  padding: var(--space-md);
 }
 
 .draft-review-field > :is(input, select, textarea) {
@@ -180,15 +186,18 @@
     top: var(--draft-pane-top);
   }
 
-  .draft-review-columns > .draft-review-panel {
-    max-height: calc(100dvh - var(--draft-pane-top) - var(--space-sm));
+  .draft-review-frame {
+    overflow: hidden;
+  }
+
+  .draft-review-frame > .draft-review-panel {
+    /* The frame's two hairlines are part of the height the pane may take. */
+    max-height: calc(100dvh - var(--draft-pane-top) - var(--space-sm) - 2 * var(--rule-hair));
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
-    /* A classic scrollbar is square and would cover the rounded corners: clip the panel to its own
-       rounded shape, and keep the track clear so the border shows through at the corners. */
-    clip-path: inset(0 round var(--radius-card));
-    scrollbar-color: var(--color-rule-strong) transparent;
+    /* The track is the panel's own colour, so only the thumb shows. */
+    scrollbar-color: var(--color-rule-strong) var(--color-field);
     /* Sticky rows stick to the panel's edge, not its padding: the padding moves into the rows. */
     padding-block: 0;
   }
