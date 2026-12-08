@@ -42,7 +42,9 @@ export function DraftReviewOpenPage() {
           <Link className="text-link is-plain" to="/">回首頁</Link>
           <h1>我的初稿檢核</h1>
         </header>
-        <Link className="primary-button" {...startLink("review")}>檢核新的初稿</Link>
+        <div className="button-row">
+          <Link className="primary-button" {...startLink("review")}>檢核新的初稿</Link>
+        </div>
         <ErrorText message={error} />
         {history === null ? null : history.length === 0 ? (
           <p className="quiet-note">還沒有檢核過的初稿。</p>
