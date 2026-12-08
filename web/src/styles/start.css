@@ -198,3 +198,10 @@
   align-items: center;
   gap: var(--space-xs) var(--space-md);
 }
+
+/* 逐步設計's form sits on the card: the card frames it, so it needs no rule or room above. */
+.start-card .create-lesson-form {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
