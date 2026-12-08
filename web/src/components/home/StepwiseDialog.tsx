@@ -3,10 +3,8 @@ import { useNavigate } from "react-router";
 import { api, errorMessage } from "../../api/client";
 import type { SaveSopMaterialRequest, Unit } from "../../api/types";
 import { ErrorText } from "../common";
-import { Dialog, useDialogGuard } from "../Dialog";
+import { useDialogGuard } from "../Dialog";
 import { materialFields, type MaterialChoice } from "../material/MaterialChooser";
-
-export const STEPWISE_DIALOG_TITLE = "逐步設計：放進哪個單元？";
 
 /** The article's title as the teacher sees it (a pasted text may have none). */
 function articleTitleOf(choice: MaterialChoice | null): string {
@@ -23,14 +21,21 @@ function sopMaterialOf(choice: MaterialChoice | null): SaveSopMaterialRequest | 
 
 type Mode = "existing" | "new";
 
-function StepwiseForm({
+/**
+ * 逐步設計 on the start page's card: pick (or make) the unit, name the lesson, and open the
+ * seven-step workspace. The article attached on the card becomes step 1's material.
+ */
+export function StepwiseForm({
   choice,
   typed,
+  cancelLabel = "取消",
   onCancel,
 }: {
   choice: MaterialChoice | null;
-  /** What the teacher typed in the home box: it only names the lesson. */
+  /** What the teacher typed on the card: it only names the lesson. */
   typed: string;
+  /** The cancel button's text. */
+  cancelLabel?: string;
   onCancel: () => void;
 }) {
   const ids = useId();
@@ -197,31 +202,9 @@ function StepwiseForm({
           {busy ? "建立中…" : "開始逐步設計"}
         </button>
         <button type="button" className="text-link is-plain" disabled={busy} onClick={requestClose ?? onCancel}>
-          取消
+          {cancelLabel}
         </button>
       </div>
     </form>
-  );
-}
-
-/**
- * 逐步設計 from the home page: pick (or make) the unit, name the lesson, and open the seven-step
- * workspace. The article attached on the home page becomes step 1's material.
- */
-export function StepwiseDialog({
-  choice,
-  typed,
-  returnFocus,
-  onClose,
-}: {
-  choice: MaterialChoice | null;
-  typed: string;
-  returnFocus?: () => HTMLElement | null;
-  onClose: () => void;
-}) {
-  return (
-    <Dialog title={STEPWISE_DIALOG_TITLE} returnFocus={returnFocus} onClose={onClose}>
-      <StepwiseForm choice={choice} typed={typed} onCancel={onClose} />
-    </Dialog>
   );
 }

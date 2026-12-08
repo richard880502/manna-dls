@@ -19,6 +19,7 @@ export const INSTALL_HINT_KEY = "manna.installHintDismissed";
 export const QUEUE_PREFIX = "manna_dls_record_queue:";
 export const DRAFT_PREFIX = "manna:home-draft:";
 export const ORIGIN_PREFIX = "manna:prep-origin:";
+export const START_LAST_MODE_KEY = "manna.start.lastMode";
 export const DRAFT_EDIT_PREFIX = "manna.draftReview.edit:";
 /** Blocks being edited on a draft review: one entry per review and the version they started from. */
 export const draftEditKey = (reviewId: number, version: number) => `${DRAFT_EDIT_PREFIX}${reviewId}:${version}`;

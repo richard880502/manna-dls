@@ -149,6 +149,10 @@ export interface HomeDraft {
   mode?: ReadingMode;
   /** 「Manna 幫我設計」's 題數 as typed ("": Manna decides). */
   count?: string;
+  /** 「Manna 幫我設計」: 學生什麼時候做？ was answered on the card page. */
+  modeDone?: boolean;
+  /** 「我想逐步設計」: the article is put in later (之後再放). */
+  later?: boolean;
 }
 
 export const emptyHomeDraft = (): HomeDraft => ({
@@ -174,6 +178,8 @@ function asDraft(value: unknown): HomeDraft | null {
     unitId: typeof v.unitId === "number" ? v.unitId : null,
     mode: v.mode === "after" ? "after" : "during",
     count: typeof v.count === "string" ? v.count : "",
+    modeDone: v.modeDone === true,
+    later: v.later === true,
   };
 }
 

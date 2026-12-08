@@ -17,6 +17,7 @@ import "./styles/templates.css";
 import "./styles/prep.css";
 import "./styles/workspace.css";
 import "./styles/home.css";
+import "./styles/start.css";
 import "./styles/library.css";
 
 // Feature styles follow the shared styles they extend.

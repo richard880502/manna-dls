@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState, type CSSProperties } from "react";
-import { Link, useNavigate } from "react-router";
-import { PREP_ENTRIES, type StartTool } from "../../lib/create";
+import { Link } from "react-router";
+import { PREP_ENTRIES } from "../../lib/create";
+import { startPath } from "../../lib/start";
 import { Icon } from "../Icon";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { usePopover } from "../Popover";
@@ -10,13 +11,12 @@ const WIDE_QUERY = "(min-width: 56.25rem)";
 
 /**
  * 「＋新增備課」: opens a menu of the four ways into prepping (PREP_ENTRIES, the same four as the
- * home page's cards). A tool goes to the home page with it selected and the composer open;
- * 幫我檢核初稿 goes to the draft-review page. The panel is fixed to the screen (the sidebar scrolls
- * and would clip it), beside the button when the sidebar is folded to icons.
+ * home page's cards). A tool goes to its guided start page; 幫我檢核初稿 goes to the draft-review
+ * page. The panel is fixed to the screen (the sidebar scrolls and would clip it), beside the button
+ * when the sidebar is folded to icons.
  */
 export function NewPrepMenu({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
   const menu = usePopover();
-  const navigate = useNavigate();
   const wide = useMediaQuery(WIDE_QUERY);
   const rail = collapsed && wide;
   const [placeAt, setPlaceAt] = useState<CSSProperties>({});
@@ -58,24 +58,14 @@ export function NewPrepMenu({ collapsed, onNavigate }: { collapsed: boolean; onN
             const tool = entry.tool;
             return (
             <li key={entry.id}>
-              {tool === null ? (
-                <Link className={`new-prep-item is-${entry.tone}`} to="/draft-reviews" onClick={done}>
-                  <span className="new-prep-title">{entry.title}</span>
-                  <span className="new-prep-sub">{entry.subtitle}</span>
-                </Link>
-              ) : (
-                <button
-                  type="button"
-                  className={`new-prep-item is-${entry.tone}`}
-                  onClick={() => {
-                    done();
-                    navigate("/", { state: { startTool: tool } satisfies StartTool });
-                  }}
-                >
-                  <span className="new-prep-title">{entry.title}</span>
-                  <span className="new-prep-sub">{entry.subtitle}</span>
-                </button>
-              )}
+              <Link
+                className={`new-prep-item is-${entry.tone}`}
+                to={tool === null ? "/draft-reviews" : startPath(tool)}
+                onClick={done}
+              >
+                <span className="new-prep-title">{entry.title}</span>
+                <span className="new-prep-sub">{entry.subtitle}</span>
+              </Link>
             </li>
             );
           })}

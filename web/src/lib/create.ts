@@ -71,8 +71,8 @@ export const HOME_NAME: Record<HomeTool, string> = {
 export const STEPWISE_TAG = "逐步設計";
 /**
  * The four ways into prepping, defined once: the home page's four coloured cards and the sidebar's
- * 「＋新增備課」 menu both list exactly these. `tool` is the quick box's tile (null: not a tile,
- * the draft-review page); `subtitle` is the short line under the name.
+ * 「＋新增備課」 menu both list exactly these. `tool` is the guided start page's tool (null: not a
+ * tool, the draft-review page); `subtitle` is the short line under the name.
  */
 export interface PrepEntry {
   id: HomeTool | "review";
@@ -112,14 +112,6 @@ export const COUNT_HINT: Record<ReadingMode, string> = {
   during: "不含暖身和 Exit ticket；不填由 Manna 依段落決定",
   after: "不填就是 8 題",
 };
-
-/** The history state that sends the home page to a tool with its composer open (「＋新增備課」). */
-export interface StartTool {
-  startTool: HomeTool;
-}
-
-/** 逐步設計's box: the text is optional, and only names the lesson. */
-export const STEPWISE_PLACEHOLDER = "可以先寫這節課的名稱，也可以不寫，直接按送出";
 
 /** The generator's subtitle: what the tool makes from what. */
 export const TOOL_SUBTITLE: Record<Tool, string> = {
