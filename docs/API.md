@@ -1238,6 +1238,7 @@ interface WsBlock {
   teacher_notes: string;         // 只出現在教師參考版（設計理由，可中文）
   origin: WsOrigin;
   message: string | null;        // 這一區塊沒有產生成功時的說明；不影響手動編輯
+  supplied_material?: { material_id: number; title: string };  // 教師交給這一區的素材（沒有時不出現）
   sop_block_id: string | null;
 }
 
@@ -1315,6 +1316,7 @@ interface WsSheet {
 | POST | `/api/worksheets/:id/generate` | `{}` | 202 `WorksheetState`：建立四個步驟的背景工作並立刻回來。已在執行時回傳同一批 |
 | GET | `/api/worksheets/:id/jobs` | – | `{ running, jobs: WsJob[], version_no }`（輪詢用） |
 | POST | `/api/worksheets/:id/blocks/:block_id/regenerate` | `{}` | 202 `WorksheetState`：只重新產生這一個區塊 |
+| POST | `/api/worksheets/:id/blocks/:block_id/supplied-material` | `{ material_id: number }` 或 `{ material: { title?: string; text: string } }`（擇一） | 202 `WorksheetState`：把教師自己的素材交給這一區，並依素材重新產生這一區（見「照我的學習單做」） |
 | POST | `/api/worksheets/:id/blocks/:block_id/undo` | `{}` | `WorksheetState`：復原成重新產生（或採用）之前的那一版，採用的圖片動作也一起復原；沒有上一版 → 409；採用之後這一區又改過 → 409（見「復原與修改歷程」） |
 | POST | `/api/worksheets/:id/blocks/:block_id/restore-word-table` | `{}` | `WorksheetState`：恢復字詞表。老師按「刪除」（或請 Manna 拿掉每一列）時，各列留在區塊的 `vocabulary_removed`；這裡把它們放回 `vocabulary`，級別重新查詞彙表、指示用語重新由程式找出（不用記下來的值）。寫一個新版本（`cause = "edit"`，`source.action = "restore_word_table"`）、記 `worksheet_word_table_restored`。這一區現在有字詞表、或沒有刪掉的可以恢復 → 409；學習單正在產生 → 409 |
 | POST | `/api/worksheets/:id/vocabulary-meanings` | `{ "tables"?: bool, "banks"?: bool }` | `WorksheetState` 加上 `notice`（要告訴老師的話，沒有時 `null`）與 `filled`（這次從模型得到字義的字數）：補上 Key Vocabulary 缺的資料（見「Key Vocabulary」一節）。`tables`：字詞表裡沒有中文字義的字（老師把字義切到中文時）；`banks`：字詞表鷹架缺詞性或字義的字（先用詞彙表的詞性，其餘一次模型呼叫）。**沒有缺的就不呼叫模型、不寫新版本**；有缺的最多一次呼叫（`worksheet_vocab_gloss`，記在 `ai_interactions`），寫成新版本（`cause = "edit"`，`source.action = "fill_vocabulary_meanings"`）。AI 關閉、呼叫失敗或只寫出一部分時不報錯：沒有中文字義的字印英文字義、沒有詞性的字只印字，`notice` 用白話說明。學習單正在產生 → 409 |
@@ -2028,6 +2030,7 @@ interface WsJob { step: "tasks" | "warmup" | "scaffolds" | "exit_ticket" | "temp
 - `content.chosen`：照一般流程決定設定，`reasons` 第一條是「依版型：<版型名稱>」，`item_budget` 是各區塊題數的總和。`show_objectives` 依「顯示學習目標」。
 - 既有的檢查照常適用：詞彙級別檢查（`POST …/checks/vocabulary`）、編修時的標籤驗證、匯出。
 - **單一區塊重新產生**（`POST …/blocks/:block_id/regenerate`）：有 `template_section_id` 的區塊重跑那個 section 的呼叫（逐段的區塊用原本的段落），工作是 `step = "template"`、`block_id` 為該區塊；失敗時區塊維持原樣。可以照常 `undo`。教師自己新增、沒有 `template_section_id` 的區塊，用原本的流程重新產生。
+- **把素材交給這一區**（`POST …/blocks/:block_id/supplied-material`）：只收版型裡 `needs_external_material` 的 section 產生的區塊（其他區塊 → 400「這一區不需要另外的素材；想改題目可以用「改這一區」。」；找不到區塊 → 404）。body 擇一：`material_id`（她讀得到的教材；OCR 還在讀 → 409，沒有文字 → 400）或 `material`（貼上的文字，先存成她自己的文字教材再使用）；兩個都沒給或都給 → 400「請附上這一區要用的素材。」，被拒絕時不會存教材。接受後先把 `supplied_material = { material_id, title }` 寫在區塊上（一個 `cause = "edit"`、`action = "supply_material"` 的版本），再照單一區塊重新產生跑一次：這次呼叫的 `target_section.needs_external_material` 為 false，素材以變數 `supplied_material`（標題加編號段落，最多 12,000 字）送出（提示詞沒有這個佔位符時，附在 user message 最後的「教師為這一區提供的素材：…」），題目的依據改對這份素材檢查；成功後區塊的 `message` 清掉。之後按「重新產生」會繼續用區塊上的素材；素材被刪掉或讀不到時，照原本「留空位」的方式產生，`supplied_material` 也清掉。素材在 `ai_interactions` 的紀錄裡只留字數與雜湊。提示詞 `worksheet_template_section` 自 `0099_supplied_material.sql` 起多一段說明這件事。
 - 每次呼叫一列 `ai_interactions`（`module = "worksheet_template_section"`，鷹架 `SC-WS-TPL-GEN`），教材與已完成的標題只記字數與雜湊。
 
 ## 測試用假模型（`AI_PROVIDER=fake`）
