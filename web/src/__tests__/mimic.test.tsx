@@ -927,14 +927,13 @@ describe("the session page with the teacher's worksheet", () => {
         }),
       ),
     ];
-    let reads = 0;
+    let holdReading = true;
     let holdProgress = true;
     mockApi({
       ...baseRoutes(),
       [`GET ${S7}`]: () => {
-        // The reading line, then the progress (held until the test has seen it), then done.
-        const at = reads === 0 ? 0 : holdProgress ? 1 : 2;
-        reads += 1;
+        // The reading line (held until the test has seen it), then the progress (held until the test has seen it), then done.
+        const at = holdReading ? 0 : holdProgress ? 1 : 2;
         return steps[at];
       },
       "GET /api/worksheets/11/jobs": {
@@ -964,6 +963,7 @@ describe("the session page with the teacher's worksheet", () => {
     renderApp("/prep/7");
     expect(await screen.findByText(READING)).toBeInTheDocument();
     expect(screen.queryByRole("status", { name: "產生進度" })).not.toBeInTheDocument();
+    holdReading = false;
 
     expect(await screen.findByRole("status", { name: "產生進度" })).toBeInTheDocument();
     expect(screen.queryByText(READING)).not.toBeInTheDocument();
