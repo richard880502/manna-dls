@@ -317,8 +317,11 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
   }
 
   /** A dialog opens: what had the focus is remembered, so closing it without choosing gives it back. */
-  function openDialog(next: StartDialog) {
-    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  function openDialog(next: StartDialog, opener: Element | null = document.activeElement) {
+    // Safari and Firefox on macOS leave the focus on the body after a click: only a real control is
+    // remembered, so anything else falls back to the card's heading.
+    const control = opener instanceof HTMLElement && opener !== document.body && !opener.matches(":disabled");
+    openerRef.current = control ? opener : null;
     setDialog(next);
   }
 
@@ -339,9 +342,11 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
   async function openPick() {
     if (!choice) return;
     if (choice.way !== "paste") {
-      if (picked) setDialog({ slot: "pick-paragraphs", id: picked.id });
+      if (picked) openDialog({ slot: "pick-paragraphs", id: picked.id });
       return;
     }
+    // The button is disabled while the text is stored, so the opener is read before that.
+    const opener = document.activeElement;
     setBusy(true);
     setError(null);
     try {
@@ -358,7 +363,7 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
       });
       // The pasted text has an id now: 全部都用 follows it, so cancelling the picker keeps the answer.
       if (longOk === PASTED_KEY) setLongOk(made.id);
-      openDialog({ slot: "pick-paragraphs", id: made.id });
+      openDialog({ slot: "pick-paragraphs", id: made.id }, opener);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -378,6 +383,7 @@ export function GuidedStart({ tool, units }: { tool: HomeTool; units: Unit[] | n
       const still = now.filter((id) => detail.paragraphs.some((p) => p.id === id));
       return still.length > 0 ? still : null;
     });
+    setEditing(null);
     setError(null);
   }
 
