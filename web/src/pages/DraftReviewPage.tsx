@@ -480,6 +480,7 @@ function Review({ reviewId }: { reviewId: number }) {
         </div>
       )}
       <div className="draft-review-columns">
+        <div className="draft-review-frame">
         <section className="draft-review-panel" aria-labelledby={`${id}-blocks`}>
           <div className="head-row draft-review-panel-head">
             <h2 id={`${id}-blocks`}>初稿內容</h2>
@@ -561,6 +562,8 @@ function Review({ reviewId }: { reviewId: number }) {
             </div>
           )}
         </section>
+        </div>
+        <div className="draft-review-frame">
         <section className="draft-review-panel" aria-labelledby={`${id}-checks`}>
           <div className="head-row draft-review-panel-head">
             <h2 id={`${id}-checks`}>SIOP 檢核</h2>
@@ -620,6 +623,7 @@ function Review({ reviewId }: { reviewId: number }) {
             </>
           )}
         </section>
+        </div>
       </div>
       {showOriginal && current.source_material_id !== null && (
         <Dialog title="上傳的初稿原檔" size="large" returnFocus={() => originalButton.current} onClose={() => setShowOriginal(false)}>
