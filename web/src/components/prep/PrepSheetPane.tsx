@@ -1,5 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { createPortal } from "react-dom";
 import { ErrorText, Loading } from "../common";
+import { DecisionCard } from "./DecisionCard";
 import { DraftCheckSide, sheetBlockNames } from "../draftReview/DraftCheckSide";
 import { SideTabs, sidePanelProps, sideTabId, type SideView } from "../draftReview/SideTabs";
 import { useBlockSpot } from "../../lib/useBlockSpot";
@@ -23,6 +25,8 @@ export function PrepSheetPane({
   flushRef,
   waiting = false,
   onReady,
+  decisionSlot,
+  onShowSheet,
 }: {
   worksheetId: number;
   chat: WorkspaceChat;
@@ -33,6 +37,10 @@ export function PrepSheetPane({
   waiting?: boolean;
   /** Called once the worksheet is on screen (or could not be loaded), in the same frame. */
   onReady?: () => void;
+  /** The conversation's slot for the decision card (null: nowhere to put it). */
+  decisionSlot?: HTMLElement | null;
+  /** The card's 「我自己寫」: the page shows the worksheet (a tab of its own on a narrow screen). */
+  onShowSheet?: () => void;
 }) {
   const ws = useWorksheet(worksheetId);
   // A worksheet made from 初稿檢核 can show that check in this column instead of the worksheet (the
@@ -109,7 +117,23 @@ export function PrepSheetPane({
       <WorksheetWorkspace ws={ws} chat={{ ...chat, highlight: lit }} />
     </div>
   );
-  if (!draftReview) return workspace;
+  // The one thing this worksheet waits on the teacher, asked in the conversation column.
+  const decision = decisionSlot
+    ? createPortal(
+        <DecisionCard
+          ws={ws}
+          worksheetId={worksheetId}
+          busy={chat.busy}
+          onShowBlock={(blockId) => {
+            onShowSheet?.();
+            setView("main");
+            spot.show(blockId, 80, { fallback: () => null });
+          }}
+        />,
+        decisionSlot,
+      )
+    : null;
+  if (!draftReview) return <>{workspace}{decision}</>;
   return (
     <>
       <SideTabs ids={sideIds} mainLabel="學習單" view={view} checkMounted={checkOpened}
@@ -128,6 +152,7 @@ export function PrepSheetPane({
           />
         </div>
       )}
+      {decision}
     </>
   );
 }

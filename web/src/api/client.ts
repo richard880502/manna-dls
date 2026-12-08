@@ -683,6 +683,9 @@ export const api = {
   worksheetJobs: (id: number) => get<WsJobsState>(`/worksheets/${id}/jobs`),
   regenerateWorksheetBlock: (id: number, blockId: string) =>
     post<WorksheetState>(blockPath(id, blockId, "regenerate")),
+  /** 「把素材交給 Manna」：這一區依老師的素材重寫 */
+  supplyBlockMaterial: (id: number, blockId: string, body: import("./types").SuppliedMaterialBody) =>
+    post<WorksheetState>(blockPath(id, blockId, "supplied-material"), body),
   restoreWordTable: (id: number, blockId: string) =>
     post<WorksheetState>(blockPath(id, blockId, "restore-word-table")),
   /** 補上中文字義／字詞表鷹架的詞性與字義：只有缺的才請 Manna 寫（一次呼叫），沒有缺的不呼叫 */

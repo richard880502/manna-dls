@@ -1564,3 +1564,15 @@
 .prep-check-slot[hidden] {
   display: none;
 }
+
+/* ---------- A decision Manna asks for in the conversation (after a worksheet was generated) ---------- */
+.prep-decision {
+  margin-block: var(--space-md);
+}
+
+.prep-decision-q {
+  margin: 0 0 var(--space-xs);
+  font-size: var(--text-md);
+  font-weight: var(--weight-display);
+  line-height: var(--leading-tight);
+}

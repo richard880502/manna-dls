@@ -89,6 +89,9 @@ function PrepSessionView({ id }: { id: number }) {
   );
   // The turn whose worksheet card first had its sheet (see `holdsPanel`).
   const [sheetReadyTurn, setSheetReadyTurn] = useState<number | null>(null);
+  // The conversation's slot for the decision card: the worksheet pane (which holds the worksheet's
+  // controller) renders the card into it.
+  const [decisionSlot, setDecisionSlot] = useState<HTMLElement | null>(null);
   const [viewing, setViewing] = useState<number | null>(null);
   const [labels, setLabels] = useState<Record<number, Record<string, string>>>({});
   const [target, setTarget] = useState<PrepTarget | null>(null);
@@ -286,6 +289,8 @@ function PrepSessionView({ id }: { id: number }) {
           }}
           editor={{
             editFlush, locked, flash, onLabels, proposalsKey, target, undone,
+            decisionSlot,
+            onShowSheet: () => setTab("sheet"),
             onTarget: (next) => {
               setTarget(next);
               setTab("chat");
@@ -411,6 +416,7 @@ function PrepSessionView({ id }: { id: number }) {
         </ol>
         {/* With the conversation, not in the sticky bar: it scrolls away with the turns. */}
         <p className="prep-disclaimer">{AI_DISCLAIMER}</p>
+        <div ref={setDecisionSlot} />
 
         {session.material &&
           !longSeen &&
