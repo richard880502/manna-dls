@@ -10,6 +10,8 @@ export interface WorkCardData {
   href: string;
   /** The type tag (「學習單」「課堂活動」…): said on the preview, where the eye lands first. */
   tag: string | null;
+  /** Not done yet (a 逐步設計 lesson with an empty step, a worksheet not yet made): 「草稿」 beside the tag. */
+  draft: boolean;
   /** What tells this work from another with the same title: its material or topic, its class. */
   detail: string;
   /** When it was last worked on. */
@@ -18,6 +20,23 @@ export interface WorkCardData {
   worksheet: { id: number; version_no: number } | null;
   /** The text preview: a plan's first lines, a question and its answer, the request. */
   text: string | null;
+  /**
+   * The text says where the work stands (a 逐步設計 lesson's steps), said nowhere else on the card:
+   * it is part of the link's description, not decoration.
+   */
+  textIsStatus?: boolean;
+}
+
+/** 草稿: work not done yet. Not 初稿, which is the draft a teacher brings to 初稿檢核. */
+export const DRAFT_TAG = "草稿";
+
+/** 「草稿」 beside a type tag: a dashed edge and the word, no colour of its own. */
+export function DraftMark({ id }: { id?: string }) {
+  return (
+    <span className="mywork-tag is-draft" id={id}>
+      {DRAFT_TAG}
+    </span>
+  );
 }
 
 /** A card this far below the screen already asks for its picture. */
@@ -45,7 +64,7 @@ function useThumbnail(worksheet: WorkCardData["worksheet"]) {
  * The window onto the work: the top of its first page, or its first lines when there is no
  * page (or the page could not be had). Decoration: the title says what the card is.
  */
-function Preview({ data, tagId }: { data: WorkCardData; tagId: string }) {
+function Preview({ data, ids }: { data: WorkCardData; ids: string }) {
   const { ref, url, failed, fail } = useThumbnail(data.worksheet);
   const picture = data.worksheet !== null && !failed;
   let art: ReactNode;
@@ -65,7 +84,7 @@ function Preview({ data, tagId }: { data: WorkCardData; tagId: string }) {
     art = <span className="work-thumb-wait skeleton-pulse" aria-hidden="true" />;
   } else {
     art = (
-      <p className="work-excerpt sheet-excerpt" aria-hidden="true">
+      <p className="work-excerpt sheet-excerpt" id={`${ids}-text`} aria-hidden="true">
         {data.text || data.title}
       </p>
     );
@@ -73,9 +92,14 @@ function Preview({ data, tagId }: { data: WorkCardData; tagId: string }) {
   return (
     <div className={`work-thumb${picture ? " is-page" : " is-text"}`} ref={ref}>
       {art}
-      {data.tag && (
-        <span className="mywork-tag work-thumb-tag" id={tagId}>
-          {data.tag}
+      {(data.tag || data.draft) && (
+        <span className="work-thumb-tags">
+          {data.tag && (
+            <span className="mywork-tag work-thumb-tag" id={`${ids}-tag`}>
+              {data.tag}
+            </span>
+          )}
+          {data.draft && <DraftMark id={`${ids}-draft`} />}
         </span>
       )}
     </div>
@@ -86,8 +110,8 @@ function Preview({ data, tagId }: { data: WorkCardData; tagId: string }) {
  * One piece of work: the whole card is one link to it. The link's name is the title alone (the
  * picture and the text preview are decoration; the type, the detail and the date are its
  * description). Top to bottom: the preview with its type, the title, what tells it from another
- * of the same name, the date. A
- * button of its own, such as 刪除, goes in `tools`: outside the link, always visible.
+ * of the same name, the date. Work not done yet says 「草稿」 beside its type. A button of its own,
+ * such as 刪除, goes in `tools`: outside the link, always visible.
  */
 export function WorkCard({ data, tools }: { data: WorkCardData; tools?: ReactNode }) {
   const ids = useId();
@@ -97,11 +121,18 @@ export function WorkCard({ data, tools }: { data: WorkCardData; tools?: ReactNod
         className="work-card-link"
         to={data.href}
         aria-labelledby={`${ids}-title`}
-        aria-describedby={[data.tag && `${ids}-tag`, data.detail && `${ids}-detail`, `${ids}-when`]
+        aria-describedby={[
+          data.tag && `${ids}-tag`,
+          data.draft && `${ids}-draft`,
+          // The status text is aria-hidden as decoration is, but a description may still name it.
+          data.textIsStatus && data.text && data.worksheet === null && `${ids}-text`,
+          data.detail && `${ids}-detail`,
+          `${ids}-when`,
+        ]
           .filter(Boolean)
           .join(" ")}
       >
-        <Preview data={data} tagId={`${ids}-tag`} />
+        <Preview data={data} ids={ids} />
         <div className="work-card-body">
           <h3 className="work-card-title clamp-2" id={`${ids}-title`} title={data.title}>
             {data.title}
