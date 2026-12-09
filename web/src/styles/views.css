@@ -1185,133 +1185,154 @@
   margin-left: auto;
 }
 
-/* #339: the top of 個人設定, her card as other teachers see it. The only box on the page. */
+/* #339, #341: the top of 個人設定 is the card page's header (community.css); this is what only
+   個人設定 adds around and inside it. */
 .profile-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-sm) var(--space-md);
-  padding: var(--space-lg);
-  border: var(--rule-hair) solid var(--color-rule);
-  border-radius: var(--radius-card);
-  background: var(--color-paper);
+  min-width: 0;
 }
 
-.profile-card > * {
-  margin: 0;
+/* Lead paragraph in settings header */
+.tcard-lead {
+  color: var(--color-ink-2);
 }
 
-/* The card page's header, without its own box: the card is the box. */
-.profile-card .tcard-head {
-  grid-column: 1;
-  align-items: start;
-  padding: 0;
-  border: 0;
-  background: none;
-}
-
-.profile-card .tcard-face {
-  display: grid;
-  justify-items: center;
-  gap: var(--space-xs);
-  grid-row: span 4;
-}
-
-.profile-card :is(.tcard-intro, .tcard-profile, .tcard-tags) {
-  grid-column: 2;
-}
-
-.profile-card-note {
-  margin: 0;
-  align-self: center;
-  color: var(--color-muted);
-}
-
-.profile-card-link {
-  grid-column: 2;
-  grid-row: 1;
-  align-self: start;
-}
-
-.profile-card-picker,
-.profile-card-counts {
-  grid-column: 1 / -1;
-}
-
+/* Counts row */
 .profile-card-counts {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-xs) var(--space-lg);
-  padding-top: var(--space-sm);
-  border-top: var(--rule-hair) solid var(--color-rule);
 }
 
 .profile-card-counts a {
   color: var(--color-ink-2);
+  text-decoration: none;
+}
+
+.profile-card-counts a:hover {
+  text-decoration: underline;
 }
 
 .profile-card-counts strong {
   color: var(--color-ink);
   font-size: var(--text-lg);
+  margin-inline-end: var(--space-3xs);
+}
+
+/* Steps list */
+.profile-card .profile-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  padding: 0;
+  list-style: none;
+  margin-top: var(--space-2xs);
+}
+
+/* Dashed pill step button */
+.profile-step {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  min-height: 2.5rem;
+  padding: 0 var(--space-md);
+  border: 1px dashed var(--color-accent-rule);
+  border-radius: var(--radius-pill);
+  background: var(--color-paper);
+  color: var(--color-accent-text);
+  font: inherit;
+  font-weight: var(--weight-strong);
+  cursor: pointer;
+}
+
+.profile-step:hover {
+  background: var(--color-accent-wash);
+}
+
+.profile-step:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.profile-step .ui-icon {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+/* Sticky tab bar */
+.settings-tabs {
+  position: sticky;
+  top: var(--sticky-top);
+  z-index: var(--z-raised);
+  display: flex;
+  gap: var(--space-lg);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  background: var(--color-page);
+  border-bottom: 1px solid var(--color-rule-strong);
+}
+
+/* Tab links */
+.settings-tabs a {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--hit);
+  padding: 0 var(--space-3xs);
+  color: var(--color-ink-2);
+  font-size: var(--text-md);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.settings-tabs a:hover {
+  color: var(--color-ink);
+}
+
+.settings-tabs a:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -3px;
+}
+
+/* Active tab underline */
+.settings-tabs a[aria-current="location"] {
+  color: var(--color-ink);
+  font-weight: var(--weight-strong);
+  box-shadow: inset 0 -3px 0 var(--color-accent);
+}
+
+/* First section after tabs needs no extra border */
+.settings-tabs + .settings-section {
+  border-top: 0;
+  padding-top: 0;
+}
+
+/* Scroll offset so sections aren't hidden under sticky tabs */
+.settings-page .settings-section {
+  scroll-margin-top: calc(var(--sticky-top) + var(--hit) + var(--space-md));
+}
+
+/* Phone adjustments */
+@media (max-width: 47.5rem) {
+  .settings-tabs {
+    gap: var(--space-md);
+  }
 }
 
 /* Every control a finger can reach on this page is 44px (#339), the text boxes included. */
 @media (pointer: coarse) {
-  .profile-card-counts a {
-    display: inline-flex;
-    align-items: center;
+  .profile-step {
     min-height: var(--hit);
   }
 
   .settings-page :is(.text-input, input[type="number"]) {
     min-height: var(--hit);
   }
-}
 
-.profile-card-whose {
-  margin-left: auto;
-  color: var(--color-muted);
-  font-size: var(--text-sm);
-}
-
-@media (max-width: 47.5rem) {
-  .profile-card {
-    grid-template-columns: minmax(0, 1fr);
-    padding: var(--space-md);
-  }
-
-  .profile-card .tcard-face {
-    grid-row: auto;
-  }
-
-  .profile-card :is(.tcard-intro, .tcard-profile, .tcard-tags) {
-    grid-column: 1 / -1;
-  }
-
-  .profile-card-link {
-    grid-column: 1;
-    grid-row: auto;
-  }
-
-  .profile-card-whose {
-    flex-basis: 100%;
-    margin-left: 0;
-  }
-}
-
-/* Shortcuts to the sections, under the card. */
-.settings-jumps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-}
-
-.settings-jumps .chip {
-  text-decoration: none;
-}
-
-@media (pointer: coarse) {
-  .settings-jumps .chip {
+  .profile-card-counts a {
+    display: inline-flex;
+    align-items: center;
     min-height: var(--hit);
   }
 }

@@ -1,5 +1,6 @@
-// 個人設定 (#317, #339): the settings page is a profile page — one row per field with a 「誰看得到」 switch,
-// a header card that only shows what is saved, and a save bar that appears once something has changed.
+// 個人設定 (#317, #339, #341): the settings page is a profile page — a header card that only shows what is
+// saved, tabs that follow the scroll, one row per field with a 「誰看得到」 switch, and a save bar that
+// appears once something has changed.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -59,34 +60,167 @@ const settingsRoutes = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-describe("個人設定 (#317, #339)", () => {
-  it("the header card shows only what the card page shows", async () => {
+describe("個人設定 (#317, #339, #341)", () => {
+  it("the 大頭貼 is one button with a camera that opens the picker", async () => {
+    signIn();
+    const user = userEvent.setup();
+    mockApi(settingsRoutes());
+    renderApp("/settings");
+
+    const region = await screen.findByRole("region", { name: "其他老師看到的你" });
+    const button = within(region).getByRole("button", { name: "換大頭貼" });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    const camera = button.querySelector(".tcard-camera");
+    expect(camera).not.toBeNull();
+    // The name is the button's aria-label: no 「換大頭貼」 text under the picture any more.
+    expect(within(region).queryByText("換大頭貼")).toBeNull();
+
+    // The camera is part of the button, so clicking it opens the picker too.
+    await user.click(camera as Element);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(within(region).getByRole("group", { name: "選一個圖案" })).toBeInTheDocument();
+    await user.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(within(region).queryByRole("group", { name: "選一個圖案" })).toBeNull();
+  });
+
+  it("the camera is always shown and works from the keyboard", async () => {
+    signIn();
+    const user = userEvent.setup();
+    mockApi(settingsRoutes());
+    renderApp("/settings");
+
+    const region = await screen.findByRole("region", { name: "其他老師看到的你" });
+    const button = within(region).getByRole("button", { name: "換大頭貼" });
+    // There before any pointer comes near: a finger cannot hover.
+    expect(button.querySelector(".tcard-camera")).not.toBeNull();
+
+    button.focus();
+    expect(button).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    await user.keyboard("{Enter}");
+    expect(button).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("a band of colour runs across the top with 其他老師看到的你 on it", async () => {
+    signIn();
+    mockApi(settingsRoutes());
+    renderApp("/settings");
+
+    const region = await screen.findByRole("region", { name: "其他老師看到的你" });
+    const head = region.querySelector(".tcard-head");
+    const cover = head?.firstElementChild;
+    expect(cover?.classList.contains("tcard-cover")).toBe(true);
+    expect(cover).toHaveTextContent("其他老師看到的你");
+  });
+
+  it("the card reads top to bottom and shows only what is saved and public", async () => {
     signIn();
     const user = userEvent.setup();
     const mock = mockApi(
       settingsRoutes({
         "GET /api/community/teachers/card-7": teacherCard({
-          profile: { intro: "喜歡用繪本帶閱讀", stage: null, subject: "英文", years: null, tags: ["高二英文"] },
+          profile: { intro: "喜歡用繪本帶閱讀", stage: "國中", subject: "英文", years: "4–7 年", tags: ["高二英文"] },
         }),
       }),
     );
     renderApp("/settings");
 
     const region = await screen.findByRole("region", { name: "其他老師看到的你" });
-    expect(await within(region).findByRole("heading", { name: /王老師/, level: 2 })).toBeInTheDocument();
-    expect(within(region).getByText("喜歡用繪本帶閱讀")).toBeInTheDocument();
-    expect(within(region).getByText("英文")).toBeInTheDocument();
-    expect(within(region).getByText("高二英文")).toBeInTheDocument();
+    // The counts come with the card page's answer; until then only her name is drawn.
+    const counts = await within(region).findByRole("link", { name: "3 份分享的學習單" });
+    const heading = within(region).getByRole("heading", { level: 2, name: /王老師/ });
+    const facts = region.querySelector(".tcard-facts") as Element;
+    expect(facts.textContent).toBe("國中 · 英文 · 年資 4–7 年");
+    const intro = within(region).getByText("喜歡用繪本帶閱讀");
+    const tag = within(region).getByText("高二英文");
+    const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(heading, facts)).toBe(true);
+    expect(follows(facts, intro)).toBe(true);
+    expect(follows(intro, tag)).toBe(true);
+    expect(follows(tag, counts)).toBe(true);
 
     // The card is a preview of what is saved, so typing does not reach it.
     await user.type(screen.getByRole("textbox", { name: "一句話介紹" }), "還沒存");
-    expect(within(region).queryByText(/還沒存/)).toBeNull();
+    expect(region).not.toHaveTextContent("還沒存");
 
     const reads = mock.callsTo("GET", "/api/community/teachers/card-7");
     expect(reads.length).toBeGreaterThan(0);
     for (const call of reads) {
       expect(queryOf(call).preview).toBe("true");
     }
+  });
+
+  it("看看我的名片 shows only with a 公開名稱", async () => {
+    signIn();
+    mockApi(settingsRoutes());
+    const first = renderApp("/settings");
+
+    const region = await screen.findByRole("region", { name: "其他老師看到的你" });
+    expect(await within(region).findByRole("link", { name: "看看我的名片" })).toHaveAttribute(
+      "href",
+      "/community/teachers/card-7",
+    );
+    first.unmount();
+
+    mockApi(settingsRoutes({ "GET /api/me": { ...teacher, public_name: "" } }));
+    renderApp("/settings");
+
+    await screen.findByRole("heading", { level: 2, name: "還沒有公開名稱" });
+    expect(screen.queryByRole("link", { name: "看看我的名片" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "看看我的名片" })).toBeNull();
+  });
+
+  it("without a 公開名稱 the card says so and its steps lead to the fields", async () => {
+    signIn();
+    const user = userEvent.setup();
+    const mock = mockApi(settingsRoutes({ "GET /api/me": { ...teacher, public_name: "" } }));
+    renderApp("/settings");
+
+    const region = await screen.findByRole("region", { name: "其他老師看到的你" });
+    expect(within(region).getByRole("heading", { level: 2, name: "還沒有公開名稱" })).toBeInTheDocument();
+    expect(within(region).getByText("其他老師現在看不到你。取了公開名稱，分享作品時才會顯示名字和這張名片。")).toBeInTheDocument();
+    // The form loads its card first; the intro and keyword steps wait for it.
+    const introBox = await screen.findByRole("textbox", { name: "一句話介紹" });
+    const steps = await within(region).findByRole("list", { name: "名片還可以加上" });
+    expect(within(steps).getAllByRole("button").map((step) => step.textContent)).toEqual([
+      "取一個公開名稱",
+      "寫一句話介紹",
+      "加上關鍵字",
+    ]);
+    expect(mock.callsTo("GET", "/api/community/teachers/card-7")).toHaveLength(0);
+
+    await user.click(within(steps).getByRole("button", { name: "取一個公開名稱" }));
+    expect(screen.getByRole("textbox", { name: "公開名稱" })).toHaveFocus();
+    await user.click(within(steps).getByRole("button", { name: "寫一句話介紹" }));
+    expect(introBox).toHaveFocus();
+  });
+
+  it("with a 公開名稱 the steps list only what is still missing", async () => {
+    signIn();
+    mockApi(settingsRoutes());
+    const first = renderApp("/settings");
+
+    // myCard() shows no intro and puts no keyword on the card.
+    const region = await screen.findByRole("region", { name: "其他老師看到的你" });
+    const steps = await within(region).findByRole("list", { name: "名片還可以加上" });
+    expect(within(steps).getAllByRole("button").map((step) => step.textContent)).toEqual(["寫一句話介紹", "加上關鍵字"]);
+    first.unmount();
+
+    mockApi(
+      settingsRoutes({
+        "GET /api/community/my-card": myCard({
+          intro: "喜歡用繪本",
+          show_intro: true,
+          tags: [{ id: 101, label: "高二英文", on_card: true }],
+        }),
+      }),
+    );
+    renderApp("/settings");
+
+    await screen.findByRole("link", { name: "看看我的名片" });
+    expect(screen.queryByRole("list", { name: "名片還可以加上" })).toBeNull();
   });
 
   it("the counts link to her card page", async () => {
@@ -103,19 +237,6 @@ describe("個人設定 (#317, #339)", () => {
 
     expect(await screen.findByRole("link", { name: "3 份分享的學習單" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /份分享的資源/ })).toBeNull();
-  });
-
-  it("without a 公開名稱 the card is not read and says why", async () => {
-    signIn();
-    const mock = mockApi(settingsRoutes({ "GET /api/me": { ...teacher, public_name: "" } }));
-    renderApp("/settings");
-
-    await screen.findByRole("textbox", { name: "一句話介紹" });
-
-    expect(screen.getByText("填了公開名稱，其他老師才看得到你。")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "看看其他老師看到的名片" })).toBeDisabled();
-    expect(screen.queryByRole("link", { name: /份分享的學習單/ })).toBeNull();
-    expect(mock.callsTo("GET", "/api/community/teachers/card-7")).toHaveLength(0);
   });
 
   it("without the community there is no header card and no 誰看得到", async () => {
@@ -321,19 +442,45 @@ describe("個人設定 (#317, #339)", () => {
     });
   });
 
-  it("the shortcuts link to each section", async () => {
+  it("the tabs mark the section in view", async () => {
     signIn();
+    const user = userEvent.setup();
     mockApi(settingsRoutes());
     renderApp("/settings");
 
-    await screen.findByRole("textbox", { name: "一句話介紹" });
-
-    const nav = screen.getByRole("navigation", { name: "跳到" });
-    expect(within(nav).getByRole("link", { name: "個人檔案" })).toHaveAttribute("href", "#about");
-    expect(within(nav).getByRole("link", { name: "我的關鍵字" })).toHaveAttribute("href", "#keywords");
-    expect(within(nav).getByRole("link", { name: "備課偏好" })).toHaveAttribute("href", "#preferences");
-    // The checklist shortcut only appears once GET /api/me/setup has answered.
+    const nav = await screen.findByRole("navigation", { name: "跳到" });
+    const about = within(nav).getByRole("link", { name: "個人檔案" });
+    const keywords = within(nav).getByRole("link", { name: "我的關鍵字" });
+    const preferences = within(nav).getByRole("link", { name: "備課偏好" });
+    expect(about).toHaveAttribute("href", "#about");
+    expect(keywords).toHaveAttribute("href", "#keywords");
+    expect(preferences).toHaveAttribute("href", "#preferences");
+    // The checklist tab only appears once GET /api/me/setup has answered.
     expect(await within(nav).findByRole("link", { name: "首頁的完成設定" })).toHaveAttribute("href", "#checklist");
+    expect(about).toHaveAttribute("aria-current", "location");
+    expect(keywords).not.toHaveAttribute("aria-current");
+
+    // A click marks its tab at once.
+    await user.click(keywords);
+    expect(keywords).toHaveAttribute("aria-current", "location");
+    expect(about).not.toHaveAttribute("aria-current");
+
+    // Scrolling moves the mark to the last section whose top passed a third of the window.
+    const original = Element.prototype.getBoundingClientRect;
+    const tops: Record<string, number> = { about: -900, keywords: -400, preferences: 100, checklist: 600 };
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      const top = tops[this.id] ?? 0;
+      return { top, bottom: top + 100, left: 0, right: 200, width: 200, height: 100, x: 0, y: top, toJSON: () => ({}) };
+    };
+    try {
+      window.dispatchEvent(new Event("scroll"));
+      await waitFor(() => {
+        expect(preferences).toHaveAttribute("aria-current", "location");
+      });
+      expect(keywords).not.toHaveAttribute("aria-current");
+    } finally {
+      Element.prototype.getBoundingClientRect = original;
+    }
   });
 
   it("the hash scrolls to its section, and #card means 個人檔案", async () => {
