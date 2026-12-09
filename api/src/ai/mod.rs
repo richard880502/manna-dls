@@ -1138,7 +1138,10 @@ mod tests {
         let part_plan =
             serde_json::from_value::<crate::prep::plan::ActivityPlan>(serde_json::json!({
                 "title": "",
-                "goals": [{ "zh": "學生能說出主旨" }, { "zh": "學生能用 because 說明原因" }],
+                "goals": [
+                    { "zh": "學生能說出主旨", "curriculum_codes": [] },
+                    { "zh": "學生能用 because 說明原因", "curriculum_codes": [] },
+                ],
                 "steps": [],
                 "curriculum": [],
             }))
