@@ -512,7 +512,13 @@ async fn the_activity_plan_tags_its_steps_with_bloom_levels() {
     let rows = calls(&app, "prep_activity").await;
     assert_eq!(rows.len(), 1);
     let snapshot = &rows[0].2;
-    assert_eq!(snapshot["prompt"]["version_no"], 6);
+    let latest: i32 = sqlx::query_scalar(
+        "SELECT MAX(version_no) FROM prompt_versions WHERE prompt_key = 'prep_activity'",
+    )
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(snapshot["prompt"]["version_no"], latest);
     assert!(snapshot["prompt"]["system"]
         .as_str()
         .unwrap()
