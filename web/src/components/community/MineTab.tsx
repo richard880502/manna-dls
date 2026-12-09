@@ -1,9 +1,10 @@
 import { date } from "../../lib/time";
-import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router";
 import { api, errorMessage } from "../../api/client";
 import type { CommunityMine, CommunityShareState } from "../../api/types";
 import { useApp } from "../../context/AppContext";
+import { scrollToEl } from "../../lib/scroll";
 import { ErrorText, Loading } from "../common";
 import { Counts } from "./Counts";
 import { Cover } from "./Cover";
@@ -11,6 +12,8 @@ import { outputLabel, ownNameShown } from "./labels";
 import { MyResources } from "./MyResources";
 import { OwnPicker } from "./OwnPicker";
 import { ShareDialog } from "./ShareDialog";
+import { StickerFace } from "./StickerRow";
+import { stickerOf } from "./stickers";
 
 /** 我的分享: every worksheet of the teacher's with a plain 不公開／已分享 switch. */
 export function MineTab() {
@@ -22,6 +25,12 @@ export function MineTab() {
   const [picking, setPicking] = useState<CommunityMine | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  // A notification leads here with ?worksheet=<id>: that row is loaded, scrolled to and focused once.
+  const [params] = useSearchParams();
+  const raw = params.get("worksheet");
+  const parsed = raw === null ? NaN : Number(raw);
+  const targetId = Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+  const aimed = useRef(false);
 
   useEffect(() => {
     let alive = true;
@@ -55,6 +64,45 @@ export function MineTab() {
       setLoadingMore(false);
     }
   }, [items]);
+
+  // The row a notification points at may be on a later page: load more until it shows or all are in.
+  // Its own loop, so the 顯示更多 button's loadingMore is never touched from here.
+  const gaveUp = useRef(false);
+  useEffect(() => {
+    if (targetId === null || items === null || gaveUp.current) return undefined;
+    if (items.some((i) => i.id === targetId) || items.length >= total) return undefined;
+    let alive = true;
+    api.community
+      .mine({ offset: items.length })
+      .then((page) => {
+        if (!alive) return;
+        if (page.items.length === 0) {
+          gaveUp.current = true;
+          return;
+        }
+        setItems((list) => [...(list ?? []), ...page.items]);
+        setTotal(page.total);
+      })
+      .catch(() => {
+        // The row stays unfound; 顯示更多 is still there for her, and we stop asking.
+        if (alive) gaveUp.current = true;
+      });
+    return () => {
+      alive = false;
+    };
+  }, [targetId, items, total]);
+
+  // Once per visit: bring the row into view and put the focus on its title.
+  useEffect(() => {
+    if (targetId === null || items === null || aimed.current) return;
+    const item = items.find((i) => i.id === targetId);
+    if (!item) return;
+    const el = document.getElementById(`mine-ws-${item.id}`);
+    if (!el) return;
+    aimed.current = true;
+    el.querySelector<HTMLAnchorElement>("a")?.focus({ preventScroll: true });
+    scrollToEl(el, "center");
+  }, [targetId, items]);
 
   const applied = (state: CommunityShareState) =>
     setItems((list) =>
@@ -110,8 +158,9 @@ export function MineTab() {
         <ul className="com-rows" aria-label="我的學習單">
           {items.map((item) => {
             const kind = outputLabel(item.output);
+            const stickerKinds = (item.sticker_kinds ?? []).filter((k) => stickerOf(k.sticker) !== null);
             return (
-              <li key={item.id} className="com-row">
+              <li key={item.id} id={`mine-ws-${item.id}`} className={targetId === item.id ? "com-row is-target" : "com-row"}>
                 <div className="com-row-cover">
                   <Cover sheet={item.cover} tint={item.id} />
                 </div>
@@ -130,6 +179,15 @@ export function MineTab() {
                         {item.allow_remix ? "允許改編" : "不開放改編"}
                       </p>
                       <Counts saves={item.saves} remixes={item.remixes} stickers={item.stickers} />
+                      {stickerKinds.length > 0 && (
+                        <ul className="com-row-stickers" aria-label="收到的貼紙">
+                          {stickerKinds.map((k) => (
+                            <li key={k.sticker}>
+                              <StickerFace sticker={k.sticker} small /> <span>×{k.count}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </>
                   )}
                 </div>

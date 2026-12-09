@@ -95,8 +95,10 @@ export interface CommunityMine {
   allow_remix: boolean;
   saves: number;
   remixes: number;
-  /** 收到的貼紙數（只有數字，沒有誰送的） */
+  /** 收到的貼紙總數（哪一種幾張見 `sticker_kinds`；沒有誰送的） */
   stickers?: number;
+  /** 收到的貼紙，依種類（預設順序，0 張的不列）；沒有誰送的 */
+  sticker_kinds?: Array<{ sticker: string; count: number }>;
   output: string | null;
   levels: WsLevel[];
   cover: WsSheet | null;

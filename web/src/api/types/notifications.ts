@@ -4,6 +4,7 @@ export type NotificationKind = "borrowed" | "sticker" | "reflection_due" | "core
 export interface NotificationPayload {
   worksheet_id?: number;
   title?: string;
+  /** sticker：送的是哪一張（預設代號）；舊通知沒有 */ sticker?: string;
   run_id?: number;
   unit_id?: number;
   unit_title?: string;

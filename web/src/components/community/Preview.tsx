@@ -142,7 +142,7 @@ export function PreviewOverlay({
           {!review && !card.is_mine && onSticker && (
             <div className="com-ov-sticker">
               <p className="field-hint">
-                {card.my_sticker ? "你送了一張貼紙。再按一次可以收回，也可以換一張。" : "覺得好用？送一張貼紙給作者，作者只會看到數量。"}
+                {card.my_sticker ? "你送了一張貼紙。再按一次可以收回，也可以換一張。" : "覺得好用？送一張貼紙給作者。作者會看到是哪一張，不會知道是誰送的。"}
               </p>
               <StickerRow
                 current={card.my_sticker ?? null}

@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { api } from "../api/client";
 import type { NotificationItem, NotificationList } from "../api/types";
+import { stickerOf } from "../components/community/stickers";
 
 /** How often the bell asks again while the page stays open. */
 export const NOTIFICATION_POLL_MS = 2 * 60 * 1000;
@@ -13,14 +14,33 @@ export interface NotificationLine {
   to: string | null;
 }
 
+/** The parts of a sticker line when the sticker is one this client knows: 「有老師送了」 [face] 「貼紙給〈title〉」. */
+export function stickerLineParts(item: NotificationItem): { before: string; sticker: string; label: string; after: string } | null {
+  if (item.kind !== "sticker") return null;
+  const kind = stickerOf(item.payload.sticker);
+  if (!kind) return null;
+  return {
+    before: "有老師送了",
+    sticker: kind.key,
+    label: kind.label,
+    after: `貼紙給〈${item.payload.title ?? "你的學習單"}〉`,
+  };
+}
+
 /** The plain Chinese line of one notification and the page it leads to. */
 export function notificationLine(item: NotificationItem): NotificationLine {
   const p = item.payload;
   switch (item.kind) {
     case "borrowed":
       return { text: `有老師借用了〈${p.title ?? "你的學習單"}〉`, to: p.worksheet_id ? `/worksheets/${p.worksheet_id}` : null };
-    case "sticker":
-      return { text: `有老師送了貼紙給〈${p.title ?? "你的學習單"}〉`, to: p.worksheet_id ? `/worksheets/${p.worksheet_id}` : null };
+    case "sticker": {
+      // The stickers of a worksheet are shown in 我的分享, so the line leads there.
+      const parts = stickerLineParts(item);
+      return {
+        text: parts ? `${parts.before}「${parts.label}」${parts.after}` : `有老師送了貼紙給〈${p.title ?? "你的學習單"}〉`,
+        to: p.worksheet_id ? `/community?tab=mine&worksheet=${p.worksheet_id}` : null,
+      };
+    }
     case "reflection_due":
       return {
         text: p.lesson_title

@@ -64,6 +64,11 @@
   font-size: var(--text-xs);
 }
 
+/* The sticker face sits inside the line: a little air on each side keeps the words apart. */
+.bell-text .com-sticker {
+  margin-inline: var(--space-2xs);
+}
+
 /* 手機：面板固定在頂列下方，左右各留一點邊，才不會被右側的齒輪和頭像擠出畫面。 */
 @media (max-width: 40rem) {
   .bell-panel {

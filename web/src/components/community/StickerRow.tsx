@@ -9,7 +9,8 @@ export function StickerFace({ sticker, small }: { sticker: string; small?: boole
 
 /**
  * The preset stickers as a row of toggle buttons: pick one to give it, pick another to change it,
- * pick the chosen one again to take it back. Nothing is typed; the author only ever sees a count.
+ * pick the chosen one again to take it back. Nothing is typed; the author sees which stickers she
+ * got and how many of each, never who gave them.
  */
 export function StickerRow({
   current,

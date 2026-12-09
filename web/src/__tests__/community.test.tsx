@@ -447,6 +447,32 @@ describe("社群: 我的分享", () => {
     expect(api.lastBody("PUT", "/api/worksheets/31/share")).toEqual({ shared: false });
   });
 
+  it("lists the stickers a worksheet received, and opens the row a notification points at", async () => {
+    signIn();
+    mockApi(
+      on({
+        "GET /api/community/mine": {
+          items: [
+            mine({ shared: true, sticker_kinds: [{ sticker: "thank_you", count: 2 }, { sticker: "so_useful", count: 1 }] }),
+            mine({ id: 32, title: "第二份", shared: true }),
+          ],
+          total: 2,
+          limit: 24,
+          offset: 0,
+        },
+      }),
+    );
+    renderApp("/community?tab=mine&worksheet=31");
+    const list = within(await screen.findByRole("list", { name: "收到的貼紙" }));
+    expect(list.getByText("謝謝分享")).toBeInTheDocument();
+    expect(list.getByText("×2")).toBeInTheDocument();
+    expect(list.getByText("好用")).toBeInTheDocument();
+    expect(list.getByText("×1")).toBeInTheDocument();
+    const row = document.getElementById("mine-ws-31")!;
+    expect(row).toHaveClass("is-target");
+    expect(within(row).getByRole("link", { name: "我的學習單" })).toHaveFocus();
+  });
+
   it("changes the options of a shared worksheet in the same dialog", async () => {
     signIn();
     const api = mockApi(
