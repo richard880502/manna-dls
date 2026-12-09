@@ -26,7 +26,7 @@ export function PrepComposer({
   canAttach,
   currentSheet,
   selection: { sheetTurn, latestSheet },
-  status: { running, sending, locked, error },
+  status: { running, sending, locked, error, waitLine = null },
   actions: { send, setSending, setSendError, onProposal },
   suggestions: { items: reviseSuggestions, drop: dropSuggestion, reload },
 }: {
@@ -40,7 +40,11 @@ export function PrepComposer({
   canAttach: boolean;
   currentSheet: { title: string } | null;
   selection: { sheetTurn: PrepTurn | null; latestSheet: PrepTurn | null };
-  status: { running: boolean; sending: boolean; locked: boolean; error: string | null };
+  /**
+   * `waitLine`: why nothing can be sent although no turn is running (the worksheet beside it is
+   * being made, or not made yet, #345); it stands where 「Manna 做完後就能送出」 does.
+   */
+  status: { running: boolean; sending: boolean; locked: boolean; error: string | null; waitLine?: string | null };
   actions: {
     send: (body: CreatePrepTurnRequest) => Promise<boolean>;
     setSending: (sending: boolean) => void;
@@ -190,7 +194,9 @@ export function PrepComposer({
           placeholder={
             running
               ? WORKING_LINE
-              : target
+              : waitLine
+                ? waitLine
+                : target
                 ? `想怎麼改 ${target.name}？例如：第 2 題太難，改簡單一點`
                 : CHAT_PLACEHOLDER
           }
@@ -200,14 +206,14 @@ export function PrepComposer({
         />
         <div className="prep-composer-tools">
           {canAttach && <AttachButton onFiles={attach.add} disabled={locked} />}
-          {!running && (
+          {!running && !waitLine && (
             <span className="prep-composer-hint" aria-hidden="true">
               Enter 送出，Shift＋Enter 換行
             </span>
           )}
           {/* Always present, so the line is announced when it appears. */}
           <span className="prep-composer-wait" role="status">
-            {running ? "Manna 做完後就能送出" : ""}
+            {running ? "Manna 做完後就能送出" : (waitLine ?? "")}
           </span>
           <button
             type="submit"

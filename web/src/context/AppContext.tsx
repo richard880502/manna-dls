@@ -338,3 +338,8 @@ export function useSignedInTeacher(): Teacher | null {
 export function useAiEnabled(): boolean {
   return useContext(AppContext)?.aiEnabled ?? false;
 }
+
+/** Whether 搭配資源 is offered; false for a pane rendered on its own. */
+export function useCommunityResourcesEnabled(): boolean {
+  return useContext(AppContext)?.communityResourcesEnabled ?? false;
+}

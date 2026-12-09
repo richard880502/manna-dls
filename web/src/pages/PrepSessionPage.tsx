@@ -23,12 +23,12 @@ import {
 } from "../lib/longMaterial";
 import { isHomeTool, startToolOf } from "../lib/start";
 import { useActiveClasses } from "../components/prep/ContextChips";
-import { FOLDED_COLUMNS, useSplitResize } from "../components/prep/useSplitResize";
+import { FOLDED_COLUMNS, TEXT_FOLDED_COLUMNS, useSplitResize } from "../components/prep/useSplitResize";
 import { CHAT_COLLAPSED_KEY } from "../lib/storage";
 import { useStoredFlag } from "../lib/useStoredFlag";
 import { scrollToEl } from "../lib/scroll";
 import { PrepImageThumbs } from "../components/prep/ImageAttach";
-import type { SheetFlush } from "../components/prep/PrepSheetPane";
+import type { SheetFlush, SheetInfo } from "../components/prep/PrepSheetPane";
 import { MemorySuggestionCards, useMemorySuggestions } from "../components/memory/MemorySuggestions";
 import { useReadyTemplates } from "../components/template/TemplateSelect";
 import { AI_DISCLAIMER, KIND_LABEL, hasWorksheet, isWorksheetKind, sessionTitle, sourceTurn } from "../lib/prep";
@@ -49,6 +49,10 @@ const NARROW_QUERY = "(max-width: 68.6875rem)";
 function scrollToBlock(blockId: string) {
   scrollToEl(document.getElementById(`sheet-block-${blockId}`), "center");
 }
+
+/** Why the bar waits while the worksheet beside it is made from the settings form, or is not made yet (#345). */
+const SHEET_MAKING = "Manna 正在產生左邊的學習單，做好後就能送出。";
+const SHEET_UNMADE = "左邊的學習單產生之後，就能請 Manna 修改。";
 
 /** The two panes below the split width, in tab order. */
 const SPLIT_TABS = [
@@ -92,7 +96,19 @@ function PrepSessionView({ id }: { id: number }) {
   // The conversation's slot for the decision card: the worksheet pane (which holds the worksheet's
   // controller) renders the card into it.
   const [decisionSlot, setDecisionSlot] = useState<HTMLElement | null>(null);
-  const [viewing, setViewing] = useState<number | null>(null);
+  const [viewing, setViewingMaterial] = useState<number | null>(null);
+  // 課文 (#345): the worksheet's own text, in a panel the pane fills. The panel and 教材 (the
+  // conversation's material, from the header) take the same place: one closes the other.
+  const [textOpen, setTextOpen] = useState(false);
+  const [textSlot, setTextSlot] = useState<HTMLElement | null>(null);
+  const textOpener = useRef<HTMLElement | null>(null);
+  const textCloseRef = useRef<HTMLButtonElement | null>(null);
+  const textPanelRef = useRef<HTMLElement | null>(null);
+  const [sheetInfo, setSheetInfo] = useState<SheetInfo | null>(null);
+  const setViewing = useCallback((materialId: number | null) => {
+    setViewingMaterial(materialId);
+    if (materialId !== null) setTextOpen(false);
+  }, []);
   const [labels, setLabels] = useState<Record<number, Record<string, string>>>({});
   const [target, setTarget] = useState<PrepTarget | null>(null);
   const narrow = useMediaQuery(NARROW_QUERY);
@@ -134,6 +150,20 @@ function PrepSessionView({ id }: { id: number }) {
     focusAfter.current = null;
     (to === "expand" ? expandRef : collapseRef).current?.focus();
   }, [chatCollapsed]);
+  // 課文 opened: its 收起課文 takes the focus, as 教材's does, and Escape inside it closes it. A
+  // DOM listener: the text is put in the panel by the pane, so React's own events from it bubble
+  // through the pane, not the panel.
+  const closeTextRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    if (!textOpen) return;
+    textCloseRef.current?.focus();
+    const panel = textPanelRef.current;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) closeTextRef.current();
+    };
+    panel?.addEventListener("keydown", onKeyDown);
+    return () => panel?.removeEventListener("keydown", onKeyDown);
+  }, [textOpen]);
 
   // After every hook: a load that fails must not change how many hooks run.
   if (loadError && !session) {
@@ -151,6 +181,10 @@ function PrepSessionView({ id }: { id: number }) {
 
   const running = session.running;
   const locked = running || sending;
+  // The worksheet beside the conversation is being made from its settings form, or is not made
+  // yet: the conversation waits for it (and the form waits for a running turn, in the pane).
+  const sheetWait = sheetInfo?.running ? SHEET_MAKING : sheetInfo && !sheetInfo.generated ? SHEET_UNMADE : null;
+  const chatLocked = locked || sheetWait !== null;
   const source = sourceTurn(session);
   const targets = reviseTargets(session.turns, session.source_worksheet?.id ?? null);
   const sheetIds = new Set(
@@ -166,6 +200,7 @@ function PrepSessionView({ id }: { id: number }) {
   const sheetTurn = sheetTurns.find((t) => t.id === pickedTurn) ?? latestSheet;
   const split = sheetTurn !== null;
   const folded = split && !narrow && chatCollapsed; // conversation folded to the strip
+  const textShown = split && textOpen;
   const compactHead = split && !narrow; // the header's settings sit in a disclosure beside the worksheet
   const currentSheet = sheetTurn?.worksheet ?? null;
   const differentiationSource =
@@ -225,6 +260,24 @@ function PrepSessionView({ id }: { id: number }) {
     if (blockId) setTimeout(() => scrollToBlock(blockId), 80);
   }
 
+  /** The pane's 課文 button: the panel opens (closing 教材) or closes, and focus comes back to the button. */
+  function toggleText(opener: HTMLElement) {
+    textOpener.current = opener;
+    if (textOpen) {
+      closeText();
+      return;
+    }
+    setViewingMaterial(null);
+    setTextOpen(true);
+  }
+
+  function closeText() {
+    setTextOpen(false);
+    const opener = textOpener.current;
+    if (opener?.isConnected) setTimeout(() => opener.focus(), 0);
+  }
+  closeTextRef.current = closeText;
+
   function onProposal(worksheetId: number) {
     setProposalsKey((prev) => ({ ...prev, [worksheetId]: (prev[worksheetId] ?? 0) + 1 }));
   }
@@ -257,8 +310,12 @@ function PrepSessionView({ id }: { id: number }) {
   return (
     <div
       ref={containerRef}
-      className={`prep-session${viewing !== null ? " with-viewer" : ""}${split ? " is-split" : ""}${dragging ? " is-resizing" : ""}${folded ? " is-chat-folded" : ""}`}
-      style={split && !narrow ? { gridTemplateColumns: folded ? FOLDED_COLUMNS : columns } : undefined}
+      className={`prep-session${viewing !== null ? " with-viewer" : ""}${split ? " is-split" : ""}${dragging ? " is-resizing" : ""}${folded ? " is-chat-folded" : ""}${textShown ? " has-text" : ""}`}
+      style={
+        split && !narrow
+          ? { gridTemplateColumns: folded ? (textShown ? TEXT_FOLDED_COLUMNS : FOLDED_COLUMNS) : columns }
+          : undefined
+      }
     >
       {split && narrow && (
         <Tabs
@@ -298,7 +355,23 @@ function PrepSessionView({ id }: { id: number }) {
               setTimeout(() => draftRef.current?.focus(), 0);
             },
           }}
+          text={{ open: textShown, slot: textSlot, panelId: `${ids}-text`, onToggle: toggleText }}
+          onInfo={setSheetInfo}
         />
+      )}
+
+      {textShown && (
+        // Beside the worksheet when the conversation is folded (the full editor page's layout);
+        // otherwise it lies over the conversation, as 教材 does, or over the page on a narrow screen.
+        <aside id={`${ids}-text`} className="material-viewer prep-text" aria-label="課文" ref={textPanelRef}>
+          <div className="material-viewer-head">
+            <h2>課文</h2>
+            <button type="button" className="text-link is-plain" ref={textCloseRef} onClick={closeText}>
+              收起課文
+            </button>
+          </div>
+          <div ref={setTextSlot} />
+        </aside>
       )}
 
       {split && !narrow && !folded && (
@@ -355,7 +428,8 @@ function PrepSessionView({ id }: { id: number }) {
         <PrepSessionHead
           ids={ids}
           session={session}
-          locked={locked}
+          locked={chatLocked}
+          lesson={sheetInfo?.lesson ?? null}
           compactHead={compactHead}
           collapseRef={collapseRef}
           onCollapse={() => {
@@ -369,7 +443,8 @@ function PrepSessionView({ id }: { id: number }) {
         {session.source_worksheet && session.turns.length === 0 && (
           <SourceIntro
             draftReview={session.source_worksheet.entry === "draft_review"}
-            disabled={locked}
+            made={sheetInfo?.generated ?? true}
+            disabled={chatLocked}
             onAsk={(text) => {
               setPrefill((p) => ({ text, seq: (p?.seq ?? 0) + 1 }));
               setTimeout(() => draftRef.current?.focus(), 0);
@@ -400,7 +475,7 @@ function PrepSessionView({ id }: { id: number }) {
                     session={session}
                     turn={turn}
                     stepsShown={stepsShown(turn)}
-                    locked={locked}
+                    locked={chatLocked}
                     materialChanged={materialChanged}
                     worksheet={{ sheetTurnId: sheetTurn?.id, worksheetId, labels: worksheetId ? labels[worksheetId] : undefined, split, narrow }}
                     actions={resultActions}
@@ -426,7 +501,7 @@ function PrepSessionView({ id }: { id: number }) {
           isLongMaterial(session.material_paragraphs) && (
             <LongMaterialNotice
               paragraphs={session.material_paragraphs!}
-              disabled={locked}
+              disabled={chatLocked}
               onEdit={() => setFix("edit")}
               onPick={() => setFix("pick")}
               onGo={() => setLongSeen(true)}
@@ -440,7 +515,7 @@ function PrepSessionView({ id }: { id: number }) {
               <button
                 type="button"
                 className="prep-chip"
-                disabled={locked}
+                disabled={chatLocked}
                 onClick={() => void send({ kind: "tiered", request: "差異化學習單", worksheet_id: differentiationSource })}
               >
                 差異化學習單
@@ -459,7 +534,7 @@ function PrepSessionView({ id }: { id: number }) {
           canAttach={hasWorksheet(session)}
           currentSheet={!split || narrow ? currentSheet : null}
           selection={{ sheetTurn, latestSheet }}
-          status={{ running, sending, locked, error: sendError ?? (following ? pollError : null) }}
+          status={{ running, sending, locked: chatLocked, error: sendError ?? (following ? pollError : null), waitLine: sheetWait }}
           actions={{ send, setSending, setSendError, onProposal }}
           suggestions={{ ...memory, items: reviseSuggestions }}
         />

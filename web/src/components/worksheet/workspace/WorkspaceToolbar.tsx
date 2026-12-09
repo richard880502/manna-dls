@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { WsAudience, WsLevel } from "../../../api/types";
 import { LEVEL_LABEL } from "../../../lib/worksheet";
@@ -34,6 +34,7 @@ export function WorkspaceToolbar({
   onOpenDialog,
   openFullHref,
   onAdjust,
+  source = null,
 }: {
   ws: WorksheetController;
   level: WsLevel;
@@ -47,8 +48,10 @@ export function WorkspaceToolbar({
   onOpenDialog: (dialog: WorkspaceDialog, opener: HTMLElement | null) => void;
   /** The prep page: 在完整編輯頁開啟. */
   openFullHref?: string;
-  /** The full page: 調整設定. */
+  /** 調整設定: the settings form takes the sheet's place until 回到學習單. */
   onAdjust?: () => void;
+  /** Beside the conversation: where the worksheet came from, in ⓘ. */
+  source?: ReactNode;
 }) {
   const state = ws.state;
   const [exportError, setExportError] = useState<string | null>(null);
@@ -74,7 +77,7 @@ export function WorkspaceToolbar({
           >
             詞彙檢查
           </button>
-          <InfoPopover content={state.content} jobs={state.jobs} teacherView={audience === "teacher"} />
+          <InfoPopover content={state.content} jobs={state.jobs} teacherView={audience === "teacher"} source={source} />
           {(openFullHref || onAdjust) && (
             <ToolbarPopover label="更多…" panelLabel="更多工具" panelClassName="ws-more-panel">
               {(close) => (

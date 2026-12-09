@@ -166,13 +166,25 @@ interface OptionsViewProps {
   /** 修改課文 / 只選要用的段落: the page's dialogs for the library material. */
   onEditText?: () => void;
   onPickParagraphs?: () => void;
+  /**
+   * Why it cannot generate now, said beside the button (beside the conversation: a chat turn is
+   * running, #345); null: it can.
+   */
+  blockedReason?: string | null;
 }
 
 /**
  * The four option blocks of the spec (§5): all multi-select, all optional, labels verbatim. The
  * one filled button generates, whatever is or is not selected.
  */
-export function OptionsView({ ws, onGenerated, onBack, onEditText, onPickParagraphs }: OptionsViewProps) {
+export function OptionsView({
+  ws,
+  onGenerated,
+  onBack,
+  onEditText,
+  onPickParagraphs,
+  blockedReason = null,
+}: OptionsViewProps) {
   const ids = useId();
   const navigate = useNavigate();
   const [longSeen, setLongSeen] = useState(false);
@@ -258,7 +270,16 @@ export function OptionsView({ ws, onGenerated, onBack, onEditText, onPickParagra
     }));
   };
 
+  // The settings stay editable; only sending them waits.
+  const cannotSend = ws.busy || blockedReason !== null;
+  const blocked = blockedReason ? (
+    <p className="field-hint ws-gen-blocked" id={`${ids}-blocked`}>
+      {blockedReason}
+    </p>
+  ) : null;
+
   async function generate() {
+    if (blockedReason !== null) return;
     // What the picker shows is what is asked for: the default preset is written before it is sent.
     if (!fullWorksheet && !countsSet) ws.setSettings((s) => ({ ...s, ...settingsFromPlan(plan) }));
     const ok = await ws.generate();
@@ -596,7 +617,7 @@ export function OptionsView({ ws, onGenerated, onBack, onEditText, onPickParagra
         isLongMaterial(usedParagraphCount(state.material.paragraphs)) && (
           <LongMaterialNotice
             paragraphs={usedParagraphCount(state.material.paragraphs)}
-            disabled={ws.busy}
+            disabled={cannotSend}
             onEdit={() => onEditText?.()}
             onPick={() => onPickParagraphs?.()}
             onGo={() => {
@@ -632,9 +653,16 @@ export function OptionsView({ ws, onGenerated, onBack, onEditText, onPickParagra
               不改了，回到學習單
             </button>
           )}
-          <button type="button" className="primary-button big-button" disabled={ws.busy} onClick={() => void generate()}>
+          <button
+            type="button"
+            className="primary-button big-button"
+            disabled={cannotSend}
+            aria-describedby={blocked ? `${ids}-blocked` : undefined}
+            onClick={() => void generate()}
+          >
             {ws.busy ? "送出中…" : GENERATE_LABEL.worksheet}
           </button>
+          {blocked}
         </div>
       ) : (
         <div className="ws-gen-bar">
@@ -645,15 +673,22 @@ export function OptionsView({ ws, onGenerated, onBack, onEditText, onPickParagra
               不改了，回到學習單
             </button>
           )}
-          <button type="button" className="primary-button big-button" disabled={ws.busy} onClick={() => void generate()}>
+          <button
+            type="button"
+            className="primary-button big-button"
+            disabled={cannotSend}
+            aria-describedby={blocked ? `${ids}-blocked` : undefined}
+            onClick={() => void generate()}
+          >
             {ws.busy ? "送出中…" : GENERATE_LABEL[output]}
           </button>
+          {blocked}
         </div>
       )}
       <ErrorText message={ws.actionError} />
       {ws.actionError && (
         <MaterialFixButtons
-          disabled={ws.busy}
+          disabled={cannotSend}
           onBack={state.prep_session_id ? () => navigate(`/prep/${state.prep_session_id}`) : undefined}
           onEdit={onEditText}
           onPick={onPickParagraphs}

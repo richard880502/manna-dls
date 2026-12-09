@@ -13,6 +13,7 @@ import { PrintPreviewDialog } from "./PrintPreviewDialog";
 import { VocabCheckDialog } from "./VocabCheckDialog";
 import { WorkspaceToolbar, type WorkspaceDialog } from "./WorkspaceToolbar";
 import { useVocabFill } from "./useVocabFill";
+import { WorksheetSource, hasWorksheetSource } from "../WorksheetSource";
 
 /** What the prep conversation shares with the worksheet beside it. */
 export interface WorkspaceChat {
@@ -35,7 +36,7 @@ export interface WorkspaceChat {
 /**
  * The worksheet, always editable: a toolbar, the editor (`ResultView`) and the dialogs the toolbar
  * opens (列印樣式預覽, 詞彙檢查; 版本紀錄 is the toolbar's own). One component for the prep page
- * (`chat` given: beside the conversation) and the full editor page (`onAdjust`: 調整設定).
+ * (`chat` given: beside the conversation) and the full editor page; both pass `onAdjust` (調整設定).
  */
 export function WorksheetWorkspace({
   ws,
@@ -47,7 +48,7 @@ export function WorksheetWorkspace({
   chat?: WorkspaceChat;
   /** Blocks to light up on the full page (the prep page lights them through `chat`). */
   highlight?: ReadonlySet<string>;
-  /** The full page: 調整設定 goes back to the options. */
+  /** 調整設定: the page shows the settings form in the sheet's place. */
   onAdjust?: () => void;
 }) {
   const state = ws.state;
@@ -127,7 +128,8 @@ export function WorksheetWorkspace({
         fill={fill}
         onOpenDialog={(kind, from) => void open(kind, from)}
         openFullHref={chat ? `/worksheets/${state.id}` : undefined}
-        onAdjust={chat ? undefined : onAdjust}
+        onAdjust={onAdjust}
+        source={chat && hasWorksheetSource(state) ? <WorksheetSource state={state} /> : null}
       />
       <ErrorText message={notice} />
       <AdaptBanner

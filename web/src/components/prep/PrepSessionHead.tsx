@@ -17,6 +17,7 @@ export function PrepSessionHead({
   ids,
   session,
   locked,
+  lesson = null,
   compactHead,
   collapseRef,
   onCollapse,
@@ -26,6 +27,8 @@ export function PrepSessionHead({
   ids: string;
   session: PrepSession;
   locked: boolean;
+  /** The lesson of the worksheet beside the conversation: the path leads back to its unit and to it (#345). */
+  lesson?: { id: number; title: string; unit_id: number; unit_title: string } | null;
   compactHead: boolean;
   collapseRef: RefObject<HTMLButtonElement | null>;
   onCollapse: () => void;
@@ -93,6 +96,13 @@ export function PrepSessionHead({
         <p className="crumbs">
           <Link to="/prep">我的作品</Link>
           {draftReview && <> / <Link to={`/draft-reviews/${draftReview.review_id}`}>回 SIOP 檢核</Link></>}
+          {lesson && (
+            <>
+              {" "}
+              / <Link to={`/units/${lesson.unit_id}`}>{lesson.unit_title}</Link> /{" "}
+              <Link to={`/lessons/${lesson.id}`}>{lesson.title}</Link>
+            </>
+          )}
         </p>
         {compactHead && (
           <button

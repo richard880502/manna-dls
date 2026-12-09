@@ -2617,3 +2617,33 @@ button.bloom-seg:focus-visible {
     break-inside: avoid;
   }
 }
+
+/* ================= settings form and ⓘ beside the conversation (#345) ================= */
+/* ── Blocked reason line in generate bar ── */
+.ws-gen-blocked {
+  flex-basis: 100%;
+  margin: 0;
+  text-align: end;
+}
+
+/* ── Info source block ── */
+.ws-info-source {
+  margin-bottom: var(--space-sm);
+  padding-bottom: var(--space-sm);
+  border-bottom: var(--rule-hair) solid var(--color-rule);
+}
+
+.ws-info-source p {
+  margin: 0;
+}
+
+.ws-info-source p + p {
+  margin-top: var(--space-3xs);
+}
+
+/* 修改課文 and 只選要用的段落 under the text: two buttons, not one run of words. */
+.material-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-md);
+}

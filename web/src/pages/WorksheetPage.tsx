@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { MaterialTextDialog, ParagraphPickerDialog } from "../components/material/LongMaterial";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { api, errorMessage } from "../api/client";
@@ -15,9 +15,13 @@ import { useFlushOnUnmount, useWorksheet } from "../components/worksheet/useWork
 import { useBlockSpot } from "../lib/useBlockSpot";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useWorksheetActivity } from "../lib/useWorksheetActivity";
-import { OwnerName } from "../components/community/OwnerName";
+import { WorksheetSource } from "../components/worksheet/WorksheetSource";
 
 const defaultMaterialPane: MaterialPaneSlot = (props) => <WorksheetMaterialPane {...props} />;
+
+const CHECK_ONLY = ["check"] as const;
+const MAIN_ONLY: ReadonlySet<SideView> = new Set(["main"]);
+const WITH_CHECK: ReadonlySet<SideView> = new Set(["main", "check"]);
 
 interface WorksheetPageProps {
   /**
@@ -115,29 +119,7 @@ function WorksheetPageBody({ id, materialPane }: { id: number; materialPane: Mat
           </p>
           <h1>{shown === "options" ? "做一份學習單" : state.title || "未命名的學習單"}</h1>
           {draftReview && <p className="quiet-note">已用初稿第 {draftReview.version_no} 版轉成學習單。</p>}
-          {state.remixed_from && (
-            <p className="quiet-note ws-remix-line">
-              改編自「{state.remixed_from.title.trim() || "未命名的學習單"}」（
-              <OwnerName name={state.remixed_from.owner_name} ownerKey={state.remixed_from.owner_key} />）
-            </p>
-          )}
-          {state.composed_from.length > 0 && (
-            <p className="quiet-note ws-remix-line">
-              改編自
-              {state.composed_from.map((from, i) => (
-                <Fragment key={from.id}>
-                  {i > 0 && "、"}「{from.title.trim() || "未命名的學習單"}」（
-                  <OwnerName name={from.owner_name} ownerKey={from.owner_key} />）
-                </Fragment>
-              ))}
-            </p>
-          )}
-          {state.template && (
-            <p className="quiet-note ws-template-line">
-              依版型：<Link to={`/templates/${state.template.id}`}>{state.template.title.trim() || "未命名的版型"}</Link>{" "}
-              第 {state.template.version_no} 版
-            </p>
-          )}
+          <WorksheetSource state={state} />
         </div>
         {/* The workspace shows it in its toolbar; the options have none. */}
         {shown === "options" && <SaveStatus ws={ws} />}
@@ -149,7 +131,7 @@ function WorksheetPageBody({ id, materialPane }: { id: number; materialPane: Mat
         <div className="ws-pane-material">
           {draftReview ? (
             <>
-              <SideTabs ids={sideIds} mainLabel="課文" view={side} checkMounted={checkOpened}
+              <SideTabs ids={sideIds} mainLabel="課文" views={CHECK_ONLY} view={side} mounted={checkOpened ? WITH_CHECK : MAIN_ONLY}
                 onChange={(next) => { setSide(next); if (next === "check") setCheckOpened(true); }} />
               <div className="ws-material-slot" hidden={side !== "main"} {...sidePanelProps(sideIds, "main")}>
                 {material}
