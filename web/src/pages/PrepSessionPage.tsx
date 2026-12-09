@@ -312,7 +312,7 @@ function PrepSessionView({ id, openedSheet }: { id: number; openedSheet: SheetTo
     return isWorksheetKind(turn.kind) && turn.kind !== "kit" && turn.id === sheetTurn?.id;
   }
 
-  const resultActions = { send, showSheet, showSheetTab, showBlock, undoTurn, afterVersionRestore, setViewing, setFix, goBack };
+  const resultActions = { send, showSheet, showSheetTab, showBlock, undoTurn, afterVersionRestore, setViewing, setFix, goBack, refresh: refreshSession };
 
   return (
     <div

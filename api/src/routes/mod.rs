@@ -574,6 +574,10 @@ pub fn api_router() -> Router<AppState> {
             post(prep::undo_turn),
         )
         .route(
+            "/prep-sessions/{id}/turns/{turn_id}/plan",
+            put(prep::save_plan_part),
+        )
+        .route(
             "/prep-sessions/{id}/turns/{turn_id}/siop-check",
             get(prep::siop_check).post(prep::rerun_siop_check),
         )

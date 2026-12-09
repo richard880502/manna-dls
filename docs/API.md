@@ -2128,6 +2128,7 @@ interface PrepTurn {
   created_at: string; finished_at: string | null;
   siop_check?: SiopCheck | null;   // worksheet／comprehension／tiered／activity／kit 才有這一欄：最新一次的 SIOP 自我檢核；
                                    // 還沒有（這一輪還在跑、失敗了，或是在檢核功能之前做的）是 null。其他種類沒有這一欄
+  plan_edited_at?: string;         // activity／kit：老師最後一次逐部分修改課堂活動的時間（#351）；沒改過就沒有這一欄
 }
 interface PrepSession extends PrepSessionSummary {
   turns: PrepTurn[];               // 依 seq
@@ -2203,6 +2204,7 @@ interface WorksheetSummary { /* …既有欄位… */ prep_session_id: number | 
 | PUT | `/api/prep-sessions/:id/material-selection` | `{ paragraph_ids: string[] \| null }` | 200 `PrepSession`。**只選要用的段落**（見「長教材」） |
 | GET | `/api/prep-sessions/:id/turns/:turn_id/kit?format=docx` | – | 教學套件的 DOCX（見 `kit`） |
 | GET | `/api/prep-sessions/:id/turns/:turn_id/activity?format=docx` | – | 課堂活動的 DOCX（見 `activity`） |
+| PUT | `/api/prep-sessions/:id/turns/:turn_id/plan` | `{ part, index?, before, after }` | 200 `PrepTurn`：**逐部分修改課堂活動**（見 `activity`） |
 | GET | `/api/prep-sessions/:id/turns/:turn_id/siop-check` | – | 這一輪最新的 `SiopCheck`（檢核中時輪詢）；還沒有 → 404（見「SIOP 自我檢核」） |
 | POST | `/api/prep-sessions/:id/turns/:turn_id/siop-check` | `{}` | 202 `SiopCheck`（新的一次，`running`）：再試一次或重新檢核 |
 
@@ -2264,6 +2266,21 @@ interface WorksheetSummary { /* …既有欄位… */ prep_session_id: number | 
 
 - 404：不是自己的對話、或這一輪不在這個對話；400：這一輪不是 `activity`（教學套件裡的課堂活動跟著教學套件下載）；409：這一輪還在跑（「課堂活動還在產生，好了之後再下載。」），或沒有規劃（`failed`：「這個課堂活動沒有完成，沒有內容可以下載。請按「再試一次」。」）。
 - 前端：課堂活動上方有「下載課堂活動 (DOCX)」；課堂活動（包括教學套件裡的）頂端另有「複製全部」，把標題、學習目標、課前準備、每一步、複習與評量依序串成純文字（各段空一行，與各區自己的「複製」同一種寫法）放進剪貼簿。
+
+**逐部分修改**（#351，Migration `0101_activity_plan_edits.sql`）：`PUT /api/prep-sessions/:id/turns/:turn_id/plan`，`activity` 與 `kit` 的課堂活動都可以。卡片上的每一區分開改，`part` 是哪一區，`before` 是開始改時這一區的樣子，`after` 是改好的樣子：
+
+| `part` | 值 | 可以改的 |
+|---|---|---|
+| `goals` | `{ zh, en, relation }[]` | 每個目標的中文、英文與（語言目標的）和內容目標的關係；目標的數量、種類、課綱代碼、類別、`supports`、`from_teacher` 不變 |
+| `prepare` | `{ key_vocabulary, materials, higher_order_questions, background }` | 課前準備四項：空白的列拿掉；數量上限同模型（字彙 8、教材與教具 5、高層次問題 4），問題的層次只能是 analyze／evaluate／create |
+| `step`（加 `index`，從 0 起） | 一個 `ActivityStep` | 這一步的所有欄位，但 `phase` 不變（照原來的）；引起動機的 `options` 可以改、不能增減，其他步驟沒有 `options` |
+| `review` | `{ review, assessment }` | 複習與評量 |
+
+- 規則與模型的輸出相同（`prep::plan_part::apply_part`，上限是 `prep::plan` 的常數），但**不截斷**：超過上限是 400，訊息說是哪一欄、上限多少（「「步驟名稱」最多 60 個字。」）；老師自己寫的目標（`from_teacher`）中英文都可以到 300 字（和存的時候一樣）。步驟要有名稱（模型原本就沒寫名稱的步驟除外）、分鐘數 1–50、分組與技能只能是那幾個標籤、每個角色都要有角色和工作（兩格都空的列拿掉），否則 400。換成全班或個人時角色清空。步驟經過和模型同一個 `clean_step`。
+- 先比 `before`：和這一區現在的樣子不同（別的分頁剛改過）→ 409「這一部分剛剛被改過了，請看過最新的內容再改。」，什麼都不寫（`after` 不合規則也是 409）。400：這一輪不是課堂活動、`part`／`index` 不對；409：這一輪還沒有完成或沒有規劃（「課堂活動還沒有完成，還不能修改。」）；404：不是自己的對話。
+- 寫入：只換掉 `result` 裡這一區的欄位，其他欄位（包括模型之外存的）保留；`plan_edited_at = now()`，對話的 `updated_at` 也更新。`after` 和原來一樣 → 不寫入，照樣回 200。DOCX、複製全部與 SIOP 檢核讀的都是改過的 `result`；模型原本的輸出還在 `ai_interactions`。
+- 研究紀錄：這一輪有 `interaction_id` 時，`teacher_decisions` 新增一列 `decision = 'revise'`、`item_index = 0`，`revised_content` 是 JSON 文字 `{ part, index?, label, after }`；`usage_logs` 事件 `prep_activity_part_edited`（`turn_id`、`session_id`、`part`、`index`、`kind`）。
+- 前端：每一區的工具列（複製、評分）多一個「編輯」，同時只能改一區；對話在跑時不能改。存好立刻顯示改過的內容（直到頁面讀到的 `plan_edited_at` 趕上）並重新讀對話；409 時關掉編輯、顯示訊息（`role="alert"`）、重新讀；存好、取消或 409 後焦點回到那一區的「編輯」。注音選字時按 Esc 不會關掉編輯。SIOP 自我檢核做完之後才改過（`plan_edited_at` 晚於檢核的 `created_at`）→ 檢核上方提醒「課堂活動在這次檢核之後改過，重新檢核才會依現在的內容。」與「重新檢核」。
 
 ### `kit`（教學套件）
 

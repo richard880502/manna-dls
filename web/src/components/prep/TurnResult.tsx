@@ -22,7 +22,7 @@ export function TurnResult({
   locked,
   worksheet: { sheetTurnId, worksheetId, split, narrow, labels },
   materialChanged,
-  actions: { send, showSheet, showSheetTab, showBlock, undoTurn, afterVersionRestore, setViewing, setFix, goBack },
+  actions: { send, showSheet, showSheetTab, showBlock, undoTurn, afterVersionRestore, setViewing, setFix, goBack, refresh },
 }: {
   session: PrepSession;
   turn: PrepTurn;
@@ -46,6 +46,8 @@ export function TurnResult({
     setViewing: (id: number) => void;
     setFix: (kind: "edit" | "pick") => void;
     goBack: () => void;
+    /** After a part of a 課堂活動 is saved: the page reads the session again. */
+    refresh: () => void;
   };
 }) {
   const id = session.id;
@@ -88,7 +90,11 @@ export function TurnResult({
           <KitDownload sessionId={id} turnId={turn.id} ready={turn.status === "done"} />
         )}
         {kitPlan ? (
-          <ActivityCard plan={kitPlan} interactionId={turn.interaction_id} />
+          <ActivityCard
+            plan={kitPlan}
+            interactionId={turn.interaction_id}
+            edit={{ sessionId: id, turnId: turn.id, locked, refresh, editedAt: turn.plan_edited_at }}
+          />
         ) : (
           turn.status === "running" &&
           !stepsShown && (
@@ -127,7 +133,7 @@ export function TurnResult({
     return (
       <div className="prep-kit">
         <ActivityDownload sessionId={id} turnId={turn.id} />
-        <ActivityCard plan={plan} interactionId={turn.interaction_id} />
+        <ActivityCard plan={plan} interactionId={turn.interaction_id} edit={{ sessionId: id, turnId: turn.id, locked, refresh, editedAt: turn.plan_edited_at }} />
         <SiopCheckPanel sessionId={id} turn={turn} quiet={stepsShown} />
       </div>
     );

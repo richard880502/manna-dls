@@ -80,6 +80,29 @@ export interface ActivityStep {
   scaffolding?: string;
 }
 
+/** 課堂活動的一部分（#351）：卡片上的一區，分開編輯；index 是第幾步（從 0 起），只有步驟有 */
+export type PlanPartRef = { part: "goals" } | { part: "prepare" } | { part: "step"; index: number } | { part: "review" };
+
+/** 一個學習目標可以改的文字（種類、課綱代碼等不變） */
+export interface PlanGoalText { zh: string; en: string; relation: string }
+
+/** 課前準備（SIOP A6）：關鍵字彙、教材與教具、高層次問題、背景連結 */
+export interface PlanPrepare {
+  key_vocabulary: Array<{ word: string; zh: string }>;
+  materials: string[];
+  higher_order_questions: Array<{ question: string; bloom: Bloom }>;
+  background: string;
+}
+
+/** 複習與評量 */
+export interface PlanReview { review: string; assessment: string }
+
+/** goals → PlanGoalText[]；prepare → PlanPrepare；step → ActivityStep（各欄位都有值）；review → PlanReview */
+export type PlanPartValue = PlanGoalText[] | PlanPrepare | ActivityStep | PlanReview;
+
+/** before：開始改的時候這一部分的樣子（伺服器比對，之後被改過 → 409）；after：改好的樣子 */
+export type SavePlanPartRequest = PlanPartRef & { before: PlanPartValue; after: PlanPartValue };
+
 export interface ActivityPlan {
   title: string;
   /** 先內容目標、再語言目標（第 3 版；第 4 版各 1–2 個）；舊的規劃是一張沒有 kind 的清單 */
@@ -220,6 +243,8 @@ export interface PrepTurn {
    * 才有這一欄；還沒有檢核（這一輪還在跑、失敗了，或是在檢核功能之前做的）是 null。其他種類沒有這一欄
    */
   siop_check?: SiopCheck | null;
+  /** 課堂活動與教學套件：老師最後一次改課堂活動的時間（沒改過是 null）；其他種類沒有這一欄 */
+  plan_edited_at?: string | null;
   /** 這一輪的步驟（docs/API.md「產生進度」）；找教學資源、直接問 AI 與進度功能之前的輪次是 null */
   progress: RunProgress | null;
 }

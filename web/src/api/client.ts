@@ -37,6 +37,7 @@ import type {
   AiResult,
   ApiErrorBody,
   AppConfig,
+  SavePlanPartRequest,
   CommunityMine,
   CommunityMinePage,
   CommunityMineSummary,
@@ -822,6 +823,8 @@ export const api = {
     post<PrepSession>(`/prep-sessions/${id}/turns`, body),
   /** 復原這一輪（chat）對學習單的修改；之後又改過會是 409（含中文說明）。回傳更新後的這一輪 */
   undoPrepTurn: (id: number, turnId: number) => post<PrepTurn>(`/prep-sessions/${id}/turns/${turnId}/undo`),
+  /** 改課堂活動的一區（#351）；這一區之後被改過 → 409，值不合規則 → 400（中文說明）。回傳更新後的這一輪 */
+  savePlanPart: (id: number, turnId: number, body: SavePlanPartRequest) => put<PrepTurn>(`/prep-sessions/${id}/turns/${turnId}/plan`, body),
 
   /** 409 while the kit is still being made; 400 for a turn that is not a kit. */
   exportPrepKit: (id: number, turnId: number) =>

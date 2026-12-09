@@ -7,6 +7,8 @@ import type {
   ActivityPlan,
   ActivityStep,
   LanguageCategory,
+  PlanPartRef,
+  PlanPartValue,
   PrepAskResult,
   PrepChatResult,
   PrepKind,
@@ -197,6 +199,39 @@ export const PLAN_WORDS = {
   supports: (n: number) => `支持內容目標 ${n}`,
 } as const;
 
+/** 與 api/src/prep/plan/model.rs 的上限相同：伺服器超過就回 400，所以編輯欄位用同樣的上限 */
+export const PLAN_LIMITS = {
+  /** 老師自己寫的目標（from_teacher）最多 300 字，與伺服器的 TEACHER_GOAL_CHARS 相同。 */
+  teacherGoal: 300,
+  goalZh: 150,
+  goalEn: 200,
+  relation: 200,
+  keyWordsMax: 8,
+  keyWord: 40,
+  keyWordZh: 80,
+  materialsMax: 5,
+  material: 60,
+  questionsMax: 4,
+  question: 200,
+  background: 200,
+  review: 200,
+  pairRoles: 2,
+  rolesMax: 6,
+  role: 20,
+  roleTask: 100,
+  monitoring: 150,
+  scaffolding: 150,
+  stepTitle: 60,
+  idea: 300,
+  optionScriptLines: 4,
+  stepScriptLines: 6,
+  scriptLine: 200,
+  stuckTip: 200,
+  stepBloomMax: 3,
+  minutesMin: 1,
+  minutesMax: 50,
+} as const;
+
 /** Whether a plan has any of what version 4 adds before the steps. */
 export function hasPrepare(plan: ActivityPlan): boolean {
   return (
@@ -337,6 +372,50 @@ export function goalsText(plan: ActivityPlan): string {
     .join("\n");
 }
 
+/** 伺服器讀到的那一部分的樣子：每一欄都有值（舊規劃缺的欄位補成 ""、[]）。 */
+export function planPartValue(plan: ActivityPlan, ref: PlanPartRef): PlanPartValue {
+  if (ref.part === "goals") {
+    return plan.goals.map((g) => {
+      const shown = shownGoal(g);
+      return { zh: shown.zh, en: shown.en, relation: shown.relation };
+    });
+  }
+  if (ref.part === "prepare") {
+    return {
+      key_vocabulary: (plan.key_vocabulary ?? []).map((w) => ({ ...w })),
+      materials: [...(plan.materials ?? [])],
+      higher_order_questions: (plan.higher_order_questions ?? []).map((q) => ({ ...q })),
+      background: plan.background ?? "",
+    };
+  }
+  if (ref.part === "review") {
+    return { review: plan.review ?? "", assessment: plan.assessment ?? "" };
+  }
+  const step = plan.steps[ref.index];
+  if (!step) throw new RangeError(`課堂活動沒有第 ${ref.index + 1} 步`);
+  return {
+    ...step,
+    options: step.options.map((o) => ({ ...o, script: [...o.script] })),
+    script: [...step.script],
+    bloom: [...(step.bloom ?? [])],
+    grouping: step.grouping ?? "",
+    roles: (step.roles ?? []).map((r) => ({ ...r })),
+    monitoring: step.monitoring ?? "",
+    skills: [...(step.skills ?? [])],
+    scaffolding: step.scaffolding ?? "",
+  };
+}
+
+/** 編輯區的標題：學習目標／課前準備／複習與評量，或第幾步。 */
+export function planPartLabel(plan: ActivityPlan, ref: PlanPartRef): string {
+  if (ref.part === "goals") return PLAN_TEXT_HEADINGS.goals;
+  if (ref.part === "prepare") return PLAN_WORDS.prepare;
+  if (ref.part === "review") return PLAN_WORDS.reviewAssessment;
+  const step = plan.steps[ref.index];
+  if (!step) return `第 ${ref.index + 1} 步`;
+  return `第 ${ref.index + 1} 步「${step.title.trim()}」`;
+}
+
 /** The headings of 複製全部, the parts of the plan's DOCX (教學流程). */
 export const PLAN_TEXT_HEADINGS = {
   goals: "學習目標",
@@ -380,6 +459,7 @@ export const SIOP_WORDS = {
   /** 「學習單之後改過了（第 5 版）」 */
   stale: (version: number) => `這是第 ${version} 版的檢核；學習單之後改過了。`,
   recheck: "重新檢核",
+  planEdited: "課堂活動在這次檢核之後改過，重新檢核才會依現在的內容。",
   partial: "只能部分判斷",
   classroom: "需課堂觀察",
   classroomLine: "這幾項要在課堂上看，AI 不評：",
@@ -399,6 +479,14 @@ export function checkIsStale(check: SiopCheck, worksheetVersion: number | null |
     typeof worksheetVersion === "number" &&
     worksheetVersion > check.worksheet_version_no
   );
+}
+
+/** 檢核讀的是開始檢核時的課堂活動，之後老師改過就要提醒重新檢核。 */
+export function planEditedSince(check: SiopCheck, editedAt: string | null | undefined): boolean {
+  if (!editedAt) return false;
+  const edited = Date.parse(editedAt);
+  const created = Date.parse(check.created_at);
+  return !Number.isNaN(edited) && !Number.isNaN(created) && edited > created;
 }
 
 /** The judged items (from the page, or only their visible part) and the classroom ones, in order. */
