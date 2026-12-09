@@ -309,6 +309,8 @@ export interface WsBlock {
   glosses?: WsGloss[];
   /** 被刪掉的字詞表各列（老師按「刪除」、或請 Manna 拿掉）；「恢復字詞表」用它放回來。沒有時沒有這個欄位；存檔時原樣送回。 */
   vocabulary_removed?: WsVocab[];
+  /** 被刪掉的鷹架（老師按「刪除」）；「恢復」用它放回來。沒有時沒有這個欄位；存檔時原樣送回。 */
+  scaffolds_removed?: WsScaffold[];
 }
 
 /** 把素材交給 Manna: a material already in the library, or the material the teacher pastes for this block. */

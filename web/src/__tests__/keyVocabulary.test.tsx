@@ -179,6 +179,17 @@ describe("Key Vocabulary in the editor: the language switch", () => {
   const withWords = (rows: WsVocab[], extra: Partial<WorksheetContent> = {}) =>
     worksheet(contentOf(block("b1", { title: "Warm-up", kind: "warmup", vocabulary: rows }), extra));
 
+  const compare: WsVocab = {
+    word: "compare",
+    level: null,
+    pos: "v.",
+    definition: "to look at how things are the same and different",
+    meaning_zh: "比較",
+    context: "",
+    paragraph_id: null,
+    task_word: true,
+  };
+
   it("switches between English and Chinese at once, keeps both and saves the choice", async () => {
     const api = mockApi(routes(withWords([umbrella])));
     const user = userEvent.setup();
@@ -243,16 +254,6 @@ describe("Key Vocabulary in the editor: the language switch", () => {
   });
 
   it("shows Content and Academic side by side with an editable part of speech", async () => {
-    const compare: WsVocab = {
-      word: "compare",
-      level: null,
-      pos: "v.",
-      definition: "to look at how things are the same and different",
-      meaning_zh: "比較",
-      context: "",
-      paragraph_id: null,
-      task_word: true,
-    };
     const api = mockApi(routes(withWords([umbrella, compare])));
     const user = userEvent.setup();
     renderApp("/worksheets/11");
@@ -261,6 +262,57 @@ describe("Key Vocabulary in the editor: the language switch", () => {
     expect(within(content).getByRole("combobox", { name: "umbrella 的詞性" })).toHaveValue("n.");
     await user.selectOptions(within(content).getByRole("combobox", { name: "umbrella 的詞性" }), "v.");
     await waitFor(() => expect(savedContent(api).blocks[0]!.vocabulary[0]!.pos).toBe("v."));
+  });
+
+  it("changes a word, deletes a row and adds one to Academic", async () => {
+    const api = mockApi(routes(withWords([umbrella, compare])));
+    const user = userEvent.setup();
+    renderApp("/worksheets/11");
+    const content = await screen.findByRole("table", { name: /^字詞表.*（Content）$/ });
+    const word = within(content).getByRole("textbox", { name: "單字 umbrella" });
+    await user.clear(word);
+    await user.type(word, "umbrellas");
+    const academic = screen.getByRole("table", { name: /^字詞表.*（Academic）$/ });
+    await user.click(within(academic).getByRole("button", { name: "刪除單字 compare" }));
+    await user.click(screen.getByRole("button", { name: "新增單字（Academic）" }));
+    // Autosave runs while she types: wait for the last state, not for a row count an earlier save has too.
+    await waitFor(() => expect(savedContent(api).blocks[0]!.vocabulary.map((r) => r.word)).toEqual(["umbrellas", ""]));
+    expect(savedContent(api).blocks[0]!.vocabulary[1]).toMatchObject({ level: null, pos: "", task_word: true });
+  });
+
+  it("shows the level the server looked up for a word the teacher changed", async () => {
+    const api = mockApi(
+      routes(withWords([umbrella]), {
+        [`PUT ${WS}`]: (call: MockCall) =>
+          worksheet(
+            contentOf(
+              block("b1", {
+                vocabulary: (call.body as { content: WorksheetContent }).content.blocks[0]!.vocabulary.map((r) => ({
+                  ...r,
+                  level: 4,
+                })),
+              }),
+            ),
+            4,
+          ),
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/worksheets/11");
+    const word = await screen.findByRole("textbox", { name: "單字 umbrella" });
+    await user.clear(word);
+    await user.type(word, "umbrellas");
+    await waitFor(() => expect(savedContent(api).blocks[0]!.vocabulary[0]!.word).toBe("umbrellas"));
+    expect(await screen.findByText("第 4 級")).toBeInTheDocument();
+  });
+
+  it("offers 恢復字詞表 when the last row is deleted", async () => {
+    mockApi(routes(withWords([umbrella])));
+    const user = userEvent.setup();
+    renderApp("/worksheets/11");
+    const content = await screen.findByRole("table", { name: /^字詞表.*（Content）$/ });
+    await user.click(within(content).getByRole("button", { name: "刪除單字 umbrella" }));
+    expect(await screen.findByRole("button", { name: /^恢復字詞表/ })).toBeInTheDocument();
   });
 });
 

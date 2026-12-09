@@ -11,6 +11,7 @@ import type {
   WorksheetState,
 } from "../../api/types";
 import { useAutosave } from "../../lib/useAutosave";
+import { withSavedWordLevels } from "../../lib/worksheet";
 import { anyOpen } from "./SlotPicture";
 
 /** How often running generation steps are asked for. Tests shorten it. */
@@ -158,7 +159,7 @@ export function useWorksheet(id: number): WorksheetController {
         request: latest.request,
         settings: latest.settings,
         brief: latest.brief,
-        content: latest.running ? saved.content : latest.content,
+        content: latest.running ? saved.content : withSavedWordLevels(latest.content, saved.content),
         jobs: latest.jobs,
         running: latest.running,
       });

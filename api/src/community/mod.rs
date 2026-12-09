@@ -1547,8 +1547,9 @@ pub(crate) fn drop_author_notes(block: &mut crate::worksheet::Block) {
 ///
 /// The copy is the printed document (material text, settings and the latest version, with its
 /// pictures and answer keys) and nothing that belongs to the owner: no lesson, class, 備課對話,
-/// template, SOP, library material, 教師的要求 or brief, 教師備註, no comments, proposals or
-/// history, and the ids that point into the owner's SOP and templates are cleared. It starts private. `remixed_from` is
+/// template, SOP, library material, 教師的要求 or brief, 教師備註, what she deleted from the sheet
+/// (字詞表 rows and 鷹架 kept for 恢復), no comments, proposals or history, and the ids that point
+/// into the owner's SOP and templates are cleared. It starts private. `remixed_from` is
 /// the only link back.
 pub async fn remix(state: &AppState, teacher_id: i64, id: i64) -> AppResult<i64> {
     let db = &state.db;
@@ -1572,6 +1573,9 @@ pub async fn remix(state: &AppState, teacher_id: i64, id: i64) -> AppResult<i64>
     for block in &mut content.blocks {
         block.sop_block_id = None;
         block.template_section_id = None;
+        // Her discarded drafts, not the printed document.
+        block.vocabulary_removed.clear();
+        block.scaffolds_removed.clear();
         drop_author_notes(block);
     }
     let mut material = source.material.clone();

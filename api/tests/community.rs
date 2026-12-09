@@ -27,7 +27,7 @@ const PRIVATE_BLOCK_MESSAGE: &str = "SECRET-BLOCK-MESSAGE-PLOVER";
 const PRIVATE_SUPPLIED_TITLE: &str = "SECRET-SUPPLIED-TITLE-HERON";
 
 /// Writes a 教師備註, a block message and the material the block was written from on the first
-/// block of the owner's worksheet.
+/// block of the owner's worksheet, and one 鷹架 and one 字詞表 row she took off the sheet.
 async fn write_author_notes(app: &common::TestApp, t: &str, id: i64) {
     let (s, v) = app.get(&format!("/api/worksheets/{id}"), Some(t)).await;
     assert_eq!(s, StatusCode::OK, "{v}");
@@ -36,6 +36,22 @@ async fn write_author_notes(app: &common::TestApp, t: &str, id: i64) {
     content["blocks"][0]["message"] = json!(PRIVATE_BLOCK_MESSAGE);
     content["blocks"][0]["supplied_material"] =
         json!({"material_id": 1, "title": PRIVATE_SUPPLIED_TITLE});
+    // What she took off the sheet, built from what the blocks already have so they stay valid:
+    // a copy of the first 鷹架 (with an id of its own, ids being unique within a block) and the
+    // first 字詞表 row.
+    let blocks = content["blocks"].as_array().unwrap();
+    let scaffold = blocks
+        .iter()
+        .find_map(|b| b["scaffolds"].as_array().and_then(|a| a.first().cloned()))
+        .expect("the generated worksheet has a scaffold");
+    let mut removed_scaffold = scaffold;
+    removed_scaffold["id"] = json!("s-removed");
+    let vocab = blocks
+        .iter()
+        .find_map(|b| b["vocabulary"].as_array().and_then(|a| a.first().cloned()))
+        .expect("the generated worksheet has a 字詞表 row");
+    content["blocks"][0]["scaffolds_removed"] = json!([removed_scaffold]);
+    content["blocks"][0]["vocabulary_removed"] = json!([vocab]);
     let (s, v) = app
         .put(
             &format!("/api/worksheets/{id}"),
@@ -54,15 +70,34 @@ async fn write_author_notes(app: &common::TestApp, t: &str, id: i64) {
         v["content"]["blocks"][0]["supplied_material"],
         json!({"material_id": 1, "title": PRIVATE_SUPPLIED_TITLE})
     );
+    assert_eq!(
+        v["content"]["blocks"][0]["scaffolds_removed"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        v["content"]["blocks"][0]["vocabulary_removed"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
 }
 
 /// `content` without what a copy never takes from the author's blocks: the notes and the message
-/// are emptied, and the supplied material is taken off (the field is skipped when there is none).
+/// are emptied, the supplied material is taken off (the field is skipped when there is none), and
+/// the 字詞表 rows and 鷹架 she took off the sheet are gone — both fields are skipped in the JSON
+/// when empty, and the copy has none of them, so the keys are removed.
 fn without_author_notes(mut content: Value) -> Value {
     for b in content["blocks"].as_array_mut().unwrap() {
         b["teacher_notes"] = json!("");
         b["message"] = Value::Null;
-        b.as_object_mut().unwrap().remove("supplied_material");
+        let block = b.as_object_mut().unwrap();
+        block.remove("supplied_material");
+        block.remove("vocabulary_removed");
+        block.remove("scaffolds_removed");
     }
     content
 }

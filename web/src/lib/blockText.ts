@@ -12,15 +12,18 @@ export function editorBlockText(view: SheetBlock): string {
       lines.push(`${s.kind}: ${s.content}`);
     }
   });
+  // A row the teacher has not written a word in yet is not a word: print and export skip it too.
   lines.push(
     ...keyVocabularyText(
-      block.vocabulary.map((v, i) => ({
-        id: `${v.word}-${i}`,
-        word: v.word,
-        pos: v.pos ?? "",
-        task: v.task_word === true,
-        meaning: v.definition,
-      })),
+      block.vocabulary
+        .filter((v) => v.word.trim() !== "")
+        .map((v, i) => ({
+          id: `${v.word}-${i}`,
+          word: v.word,
+          pos: v.pos ?? "",
+          task: v.task_word === true,
+          meaning: v.definition,
+        })),
     ),
   );
   view.items.forEach(({ item, no }) => {

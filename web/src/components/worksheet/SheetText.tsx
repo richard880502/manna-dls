@@ -1,7 +1,8 @@
 import type { WorksheetPolishTarget } from "../../api/types";
 import { TextPolishButton } from "./TextPolish";
 import { useAutoGrow } from "../../lib/useAutoGrow";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useContext, useEffect, useRef, useState } from "react";
+import { SheetScaleContext } from "../prep/useSheetScale";
 import { QUOTE_MAX, type SheetSelection } from "../../lib/blockRevise";
 import { snapToWords } from "../../lib/materials";
 
@@ -51,7 +52,8 @@ export function SheetText({
   const pressed = useRef(false);
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const [offer, setOffer] = useState<Offer | null>(null);
-  useAutoGrow(ref, value);
+  // The pane's scale changes the type size: the height is measured again with it.
+  useAutoGrow(ref, value, { refitKey: useContext(SheetScaleContext) });
 
   const hide = () => setOffer(null);
   const active = note && !disabled;

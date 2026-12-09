@@ -930,6 +930,31 @@ describe("編輯器: 字詞表的位置與恢復", () => {
     expect(tables.map((t) => within(t).getAllByRole("row").length)).toEqual([2, 2]);
     expect(editorBlock().queryByRole("button", { name: "恢復字詞表 B" })).toBeNull();
   });
+
+  it("a deleted scaffold leaves a line with 恢復 that puts it back", async () => {
+    const before = withExtras();
+    const api = mockApi(
+      editorRoutes(worksheet({ content: contentWith(before) }), {
+        [`PUT ${WS}`]: (call: MockCall) => worksheet({ version_no: 4, content: (call.body as { content: WorksheetContent }).content }),
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/worksheets/11");
+    await screen.findByRole("region", { name: "區塊 B" });
+    const savedBlock = () =>
+      (api.lastBody("PUT", WS) as { content: WorksheetContent } | undefined)?.content.blocks[1];
+
+    await user.click(await editorBlock().findByRole("button", { name: "刪除鷹架 句型框架" }));
+    expect(editorBlock().queryByRole("textbox", { name: "句型框架（B）" })).toBeNull();
+    expect(await editorBlock().findByText(/已刪除$/)).toBeInTheDocument();
+    await waitFor(() => expect(savedBlock()?.scaffolds.map((s) => s.id)).not.toContain("sc-frame"));
+    expect(savedBlock()?.scaffolds_removed?.map((s) => s.id)).toContain("sc-frame");
+
+    await user.click(editorBlock().getByRole("button", { name: /^恢復/ }));
+    expect(await editorBlock().findByRole("textbox", { name: "句型框架（B）" })).toHaveValue("The first event is ___.");
+    expect(editorBlock().queryByRole("button", { name: /^恢復/ })).toBeNull();
+    await waitFor(() => expect(savedBlock()?.scaffolds.map((s) => s.id)).toContain("sc-frame"));
+  });
 });
 
 // ---------------------------------------------------------------- 習慣建議

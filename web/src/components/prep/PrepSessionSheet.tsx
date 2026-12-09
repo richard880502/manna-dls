@@ -2,8 +2,9 @@ import type { PrepTurn } from "../../api/types";
 import { RunProgressPanel } from "../RunProgress";
 import { PrepSheetPane, type SheetFlush, type SheetInfo, type SheetText } from "./PrepSheetPane";
 import { WorksheetProgress } from "./WorksheetProgress";
+import { SheetScaleContext, useSheetScale } from "./useSheetScale";
 import { KIND_LABEL, SOURCE_TURN_ID, chatResult } from "../../lib/prep";
-import type { MutableRefObject } from "react";
+import type { CSSProperties, MutableRefObject } from "react";
 import type { PrepTarget } from "./PrepComposer";
 
 export function PrepSessionSheet({
@@ -103,13 +104,17 @@ export function PrepSessionSheet({
     );
   }
 
+  const [scaleRef, scale] = useSheetScale(!narrow);
+
   return (
     <aside
       id={`${ids}-pane-sheet`}
       className="prep-split-sheet"
+      ref={scaleRef}
       aria-label="目前的學習單"
       {...(narrow ? { role: "tabpanel", "aria-labelledby": `${ids}-tab-sheet` } : {})}
       hidden={narrow && tab !== "sheet"}
+      style={scale > 1 ? ({ "--sheet-scale": scale } as CSSProperties) : undefined}
     >
       {sheetTurns.length > 1 && (
         <p className="prep-sheet-picker">
@@ -139,7 +144,9 @@ export function PrepSessionSheet({
           className="prep-turn-progress"
         />
       )}
-      <div key={sheetTurn.id}>{worksheetPane()}</div>
+      <SheetScaleContext.Provider value={scale}>
+        <div key={sheetTurn.id}>{worksheetPane()}</div>
+      </SheetScaleContext.Provider>
     </aside>
   );
 }

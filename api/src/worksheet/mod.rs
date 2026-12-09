@@ -1230,6 +1230,10 @@ pub struct Block {
     /// Never printed; absent from the JSON when empty.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub vocabulary_removed: Vec<Vocab>,
+    /// 鷹架 the teacher took out of this block, kept so 「恢復」 can put them back as they were.
+    /// Never printed, never counted as a scaffold of the block; absent from the JSON when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub scaffolds_removed: Vec<Scaffold>,
 }
 
 /// One entry of a block's Glossary (詞彙級別檢查「提供字義」): a word above the target level
@@ -1361,6 +1365,7 @@ impl Default for Block {
             practice: None,
             glosses: Vec::new(),
             vocabulary_removed: Vec::new(),
+            scaffolds_removed: Vec::new(),
         }
     }
 }
@@ -1508,6 +1513,7 @@ impl Content {
         for b in &mut self.blocks {
             if b.items.len() > MAX_ITEMS
                 || b.scaffolds.len() > MAX_LIST
+                || b.scaffolds_removed.len() > MAX_LIST
                 || b.vocabulary.len() > MAX_LIST
                 || b.vocabulary_removed.len() > MAX_LIST
             {
@@ -1526,7 +1532,13 @@ impl Content {
                 return Err(format!("版型區塊的 id 最多 {MAX_ID_CHARS} 個字元。"));
             }
             b.student_tasks = normalise_labels("學生任務", &b.student_tasks, &all_tasks)?;
-            unique_ids("鷹架", b.scaffolds.iter().map(|s| s.id.as_str()))?;
+            unique_ids(
+                "鷹架",
+                b.scaffolds
+                    .iter()
+                    .chain(&b.scaffolds_removed)
+                    .map(|s| s.id.as_str()),
+            )?;
             for i in &mut b.items {
                 max_chars("題目", &i.prompt, MAX_FIELD_CHARS)?;
                 max_chars("參考答案", &i.answer, MAX_FIELD_CHARS)?;
@@ -1569,7 +1581,7 @@ impl Content {
                 }
                 i.levels = normalise_levels(&i.levels);
             }
-            for s in &mut b.scaffolds {
+            for s in b.scaffolds.iter_mut().chain(&mut b.scaffolds_removed) {
                 max_chars("鷹架", &s.content, MAX_FIELD_CHARS)?;
                 if let Some(bank) = &mut s.bank {
                     bank.words.truncate(MAX_BANK_WORDS);

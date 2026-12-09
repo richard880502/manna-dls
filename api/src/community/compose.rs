@@ -706,6 +706,8 @@ pub(super) fn build(
                 .as_deref()
                 .and_then(|id| new_paragraph.get(&(*index, id)).cloned());
         }
+        // The removed scaffolds are the author's discarded drafts: they do not come along.
+        block.scaffolds_removed.clear();
 
         block.objective_ids = old
             .objective_ids

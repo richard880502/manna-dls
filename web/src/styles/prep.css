@@ -1320,10 +1320,28 @@
 }
 
 /* Everything in the worksheet pane sits in one centred column, the worksheet's width, so the picker,
-   the run's progress, the tabs and the sheet line up on a wide pane. */
+   the run's progress, the tabs and the sheet line up on a wide pane. The page sets --sheet-scale from the
+   pane's width (useSheetScale): on a wide pane the column and the paper's type grow together, so a folded
+   conversation gives the worksheet its room (#349). */
 .prep-split-sheet > * {
+  --sheet-w: calc(47.5rem * var(--sheet-scale, 1));
   max-width: var(--sheet-w);
   margin-inline: auto;
+}
+
+/* The paper takes its type from the text tokens: scaled here, every size on it follows. */
+.prep-split-sheet .ws {
+  --text-xs: calc(0.8125rem * var(--sheet-scale, 1));
+  --text-sm: calc(0.875rem * var(--sheet-scale, 1));
+  --text-sm-plus: calc(0.9375rem * var(--sheet-scale, 1));
+  --text-md: calc(1rem * var(--sheet-scale, 1));
+  --text-lg: calc(1.125rem * var(--sheet-scale, 1));
+  --text-xl: calc(1.3125rem * var(--sheet-scale, 1));
+}
+
+/* The title's size is its own (worksheet.css). */
+.prep-split-sheet .ws .ws-title {
+  font-size: calc(1.5rem * var(--sheet-scale, 1));
 }
 
 .prep-split-tabs {
