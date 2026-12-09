@@ -68,14 +68,32 @@
 }
 
 /* ================= 課堂活動：一部分一部分地改 (#351) ================= */
-/* The part being edited: a hairline frame like a field group (the rule around an open form),
- * never a card inside the activity card. */
-.prep-plan-edit {
+/* The part being edited or asked about: a hairline frame like a field group (the rule around an
+ * open form), never a card inside the activity card. */
+.prep-plan-edit,
+.prep-plan-ask {
   display: grid;
   gap: var(--space-2xs);
   padding: var(--space-sm);
   border: var(--rule-hair) solid var(--color-rule-strong);
   border-radius: var(--radius-control);
+}
+
+/* 問 Manna：同一個框，左邊一道 Manna 的金色，不填色。 */
+.prep-plan-ask {
+  border-left: 3px solid var(--color-gold);
+}
+
+/* Manna 建議的那一部分：照卡片上「複製」的樣子，保留換行。 */
+.prep-plan-proposal {
+  white-space: pre-wrap;
+  padding: var(--space-xs) var(--space-sm);
+  border-left: var(--rule-hair) solid var(--color-rule-strong);
+}
+
+/* Manna 的回覆：一般內文。 */
+.manna-reply {
+  margin: 0;
 }
 
 /* A fieldset here is only a group of fields; its legend carries the label's look. */

@@ -427,6 +427,23 @@ pub static REGISTRY: &[PromptInfo] = &[
         ],
     },
     PromptInfo {
+        key: "prep_activity_part",
+        name_zh: "備課對話：問 Manna 改課堂活動的一部分",
+        group: G_PREP,
+        description: "在課堂活動的卡片上，老師就某一部分寫下問題或修改要求、要 Manna 回答或改寫這一部分時使用。",
+        uses_user_template: true,
+        vars: vars![
+            auto("class_profile", "班級特性"),
+            opt("material_title", "教材標題"),
+            opt("passage_numbered", "教材（每段有編號）"),
+            opt("worksheet_outline", "這節課要搭配的學習單"),
+            req("plan_json", "整份課堂活動"),
+            auto("part_label", "要改的部分"),
+            req("part_json", "要改的部分的內容"),
+            req("teacher_request", "老師的問題或要求"),
+        ],
+    },
+    PromptInfo {
         key: "prep_chat",
         name_zh: "備課對話：問問題或用工具修改學習單",
         group: G_PREP,

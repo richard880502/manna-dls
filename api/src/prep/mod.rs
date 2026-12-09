@@ -28,6 +28,7 @@ pub mod kind;
 pub mod kit;
 pub mod options;
 pub mod plan;
+pub mod plan_ask;
 pub mod plan_part;
 pub mod plan_save;
 pub mod resources;

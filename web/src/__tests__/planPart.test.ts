@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { ActivityPlan, ActivityStep, SiopCheck } from "../api/types";
-import { planEditedSince, planPartValue } from "../lib/prep";
+import { planEditedSince, planPartText, planPartValue, withPart } from "../lib/prep";
 
 const plan = (over: Partial<ActivityPlan> = {}): ActivityPlan => ({
   title: "認識動物",
@@ -60,6 +60,40 @@ it.each([
   },
 ])("$name", ({ plan: p, ref, value }) => {
   expect(planPartValue(p, ref)).toEqual(value);
+});
+
+/** Manna 建議的那一部分換進課堂活動後，卡片上「複製」寫出來的文字就有它。 */
+it.each([
+  {
+    name: "學習目標",
+    plan: plan({ goals: [{ kind: "content", zh: "舊目標", en: "", curriculum_codes: [] }] }),
+    ref: { part: "goals" } as const,
+    after: [{ zh: "新目標", en: "", relation: "" }],
+    shown: "新目標",
+  },
+  {
+    name: "課前準備",
+    plan: plan(),
+    ref: { part: "prepare" } as const,
+    after: { key_vocabulary: [{ word: "habitat", zh: "棲地" }], materials: [], higher_order_questions: [], background: "" },
+    shown: "habitat",
+  },
+  {
+    name: "第 1 步",
+    plan: plan({ steps: [oldStep] }),
+    ref: { part: "step", index: 0 } as const,
+    after: { ...oldStep, idea: "用圖片猜動物" },
+    shown: "用圖片猜動物",
+  },
+  {
+    name: "複習與評量",
+    plan: plan(),
+    ref: { part: "review" } as const,
+    after: { review: "字卡配對", assessment: "" },
+    shown: "字卡配對",
+  },
+])("$name", ({ plan: p, ref, after, shown }) => {
+  expect(planPartText(withPart(p, ref, after), ref)).toContain(shown);
 });
 
 it.each([

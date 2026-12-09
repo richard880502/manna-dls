@@ -34,6 +34,7 @@ import {
 import { BloomChips } from "../worksheet/Bloom";
 import { VersionHistoryDialog } from "../worksheet/VersionHistory";
 import { PictureOutcomeList } from "./ImageAttach";
+import { PlanPartAsk } from "./PlanPartAsk";
 import { PlanPartEditor } from "./PlanPartEditor";
 import { SectionTools } from "./SectionTools";
 
@@ -44,14 +45,31 @@ type PartEdit = {
   open: boolean;
   saving: boolean;
   error: string | null;
-  /** The 「編輯」 button of the part's tools row. */
+  /** 「問 Manna」 的建議：編輯區以它為起始值，而不是這一部分現有的內容。 */
+  initial?: PlanPartValue;
+  /** The 「編輯」 and 「問 Manna」 buttons of the part's tools row. */
   button: ReactNode;
   /** The note under the part when a save did not go through. */
   note?: ReactNode;
+  /** 「問 Manna」 about this part, shown under its display while that part is asked about. */
+  ask?: ReactNode;
   onStart: () => void;
   onSave: (after: PlanPartValue) => void;
   onCancel: () => void;
 };
+
+/** One part of a 課堂活動 the card has open (#351): its editor, or 「問 Manna」 about it. */
+type OpenPart =
+  | {
+      ref: PlanPartRef;
+      mode: "edit";
+      before: PlanPartValue;
+      /** 「問 Manna」 的建議：編輯區以它為起始值。 */
+      initial?: PlanPartValue;
+      /** 建議來自哪一次互動：存回去時說老師改過它。 */
+      fromAsk?: number;
+    }
+  | { ref: PlanPartRef; mode: "ask" };
 
 /** The card's key for a part: `goals`, `prepare`, `step-2`, `review`. */
 function partKey(ref: PlanPartRef): string {
@@ -134,6 +152,7 @@ function PlanPrepare({ plan, interactionId, edit }: {
         <PlanPartEditor
           plan={plan}
           target={edit.target}
+          initial={edit.initial}
           saving={edit.saving}
           error={edit.error}
           onSave={edit.onSave}
@@ -208,7 +227,8 @@ function PlanPrepare({ plan, interactionId, edit }: {
  * each step's 分組, 語言技能, 分工, 教師巡視 and 鷹架, and 複習與評量 below them. A plan made
  * before shows none of these.
  *
- * With `edit`, each part has an 「編輯」 button and is saved on its own (#351).
+ * With `edit`, each part has an 「編輯」 button and is saved on its own, and a 「問 Manna」 button that
+ * asks about that part (#351).
  */
 export function ActivityCard({ plan, interactionId, edit }: {
   plan: ActivityPlan;
@@ -224,15 +244,15 @@ export function ActivityCard({ plan, interactionId, edit }: {
     editedAt?: string | null;
   };
 }) {
-  const [editing, setEditing] = useState<{ ref: PlanPartRef; before: PlanPartValue } | null>(null);
+  const [open, setOpen] = useState<OpenPart | null>(null);
   /** The plan a save returned, shown until the page's `editedAt` catches up with it. */
   const [saved, setSaved] = useState<{ plan: ActivityPlan; editedAt: string } | null>(null);
   const [conflict, setConflict] = useState<{ key: string; message: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
-  /** The part whose 「編輯」 button takes the focus back after a save. */
-  const [focusAfter, setFocusAfter] = useState<{ key: string } | null>(null);
+  /** The part whose 「編輯」／「問 Manna」 button takes the focus back after a save or a close. */
+  const [focusAfter, setFocusAfter] = useState<{ key: string; ask?: boolean } | null>(null);
 
   // The saved plan is shown while the page's `editedAt` is missing or older than the saved one;
   // once the page has caught up (or a later edit came from elsewhere) the prop wins.
@@ -242,44 +262,89 @@ export function ActivityCard({ plan, interactionId, edit }: {
   const cited = new Map(shownPlan.curriculum.map((c) => [c.code, c.text]));
   const groups = goalGroups(shownPlan);
   const review = reviewText(shownPlan);
-  const editingKey = editing ? partKey(editing.ref) : null;
+  const openKey = open ? partKey(open.ref) : null;
 
-  // After a save the focus goes back to that part's 「編輯」 button; the effect only moves focus.
+  // After a save or a close the focus goes back to that part's button; the effect only moves focus.
   useEffect(() => {
-    if (focusAfter) root.current?.querySelector<HTMLButtonElement>(`[data-plan-edit="${focusAfter.key}"]`)?.focus();
+    if (!focusAfter) return;
+    const selector = focusAfter.ask ? `[data-plan-ask="${focusAfter.key}"]` : `[data-plan-edit="${focusAfter.key}"]`;
+    root.current?.querySelector<HTMLButtonElement>(selector)?.focus();
   }, [focusAfter]);
 
-  function startEdit(target: PlanPartRef) {
+  function startEdit(target: PlanPartRef, initial?: PlanPartValue, fromAsk?: number, before?: PlanPartValue) {
     setConflict(null);
     setError(null);
-    setEditing({ ref: target, before: planPartValue(shownPlan, target) });
+    setOpen({
+      ref: target,
+      mode: "edit",
+      // 「改一改再存」 keeps the `before` Manna answered from, so a change made elsewhere since asking
+      // gives a 409 instead of being overwritten.
+      before: before ?? planPartValue(shownPlan, target),
+      ...(initial === undefined ? {} : { initial }),
+      ...(fromAsk === undefined ? {} : { fromAsk }),
+    });
   }
 
-  function cancelEdit() {
-    if (editing) setFocusAfter({ key: partKey(editing.ref) });
-    setEditing(null);
+  function startAsk(target: PlanPartRef) {
+    setConflict(null);
+    setError(null);
+    setOpen({ ref: target, mode: "ask" });
   }
 
-  async function savePart(current: { ref: PlanPartRef; before: PlanPartValue }, after: PlanPartValue) {
-    if (!edit) return;
+  /** Close the open part and put the focus back on its 「編輯」 button. */
+  function closeEdit() {
+    if (open) {
+      // 取消 the editor 「改一改再存」 opened: the proposal is declined, as with 不要.
+      if (open.mode === "edit" && open.fromAsk !== undefined) {
+        void api.sendDecision(open.fromAsk, { decision: "reject" }).catch(() => undefined);
+      }
+      setFocusAfter({ key: partKey(open.ref) });
+    }
+    setOpen(null);
+  }
+
+  /** Close 「問 Manna」 and put the focus back on that part's 「問 Manna」 button. */
+  function closeAsk() {
+    if (open) setFocusAfter({ key: partKey(open.ref), ask: true });
+    setOpen(null);
+  }
+
+  /**
+   * Save one part. `ask`: the save comes from 「問 Manna」 — an error is thrown back so PlanPartAsk
+   * shows it, and the focus goes back to that part's 「問 Manna」.
+   */
+  async function savePart(
+    current: { ref: PlanPartRef; before: PlanPartValue; fromAsk?: { interaction_id: number; edited: boolean } },
+    after: PlanPartValue,
+    ask = false,
+  ): Promise<boolean> {
+    if (!edit) return false;
     setSaving(true);
     setError(null);
     try {
-      const turn = await api.savePlanPart(edit.sessionId, edit.turnId, { ...current.ref, before: current.before, after });
+      const turn = await api.savePlanPart(edit.sessionId, edit.turnId, {
+        ...current.ref,
+        before: current.before,
+        after,
+        ...(current.fromAsk ? { from_ask: current.fromAsk } : {}),
+      });
       const next = activityOf(turn);
       if (next && turn.plan_edited_at) setSaved({ plan: next, editedAt: turn.plan_edited_at });
-      setEditing(null);
-      setFocusAfter({ key: partKey(current.ref) });
+      setOpen(null);
+      setFocusAfter({ key: partKey(current.ref), ask });
       edit.refresh();
+      return true;
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
-        setEditing(null);
-        setFocusAfter({ key: partKey(current.ref) });
+        setOpen(null);
+        setFocusAfter({ key: partKey(current.ref), ask });
         setConflict({ key: partKey(current.ref), message: errorMessage(err) });
         edit.refresh();
-      } else {
-        setError(errorMessage(err));
+        return false;
       }
+      if (ask) throw err;
+      setError(errorMessage(err));
+      return false;
     } finally {
       setSaving(false);
     }
@@ -291,7 +356,7 @@ export function ActivityCard({ plan, interactionId, edit }: {
         type="button"
         className="text-link is-plain"
         aria-label={`編輯${planPartLabel(shownPlan, target)}`}
-        disabled={edit.locked || editing !== null}
+        disabled={edit.locked || open !== null}
         data-plan-edit={key}
         onClick={() => startEdit(target)}
       >
@@ -299,18 +364,65 @@ export function ActivityCard({ plan, interactionId, edit }: {
       </button>
     );
 
+  const askButton = (key: string, target: PlanPartRef) =>
+    edit && (
+      <button
+        type="button"
+        className="text-link is-plain is-gold"
+        aria-label={`問 Manna：${planPartLabel(shownPlan, target)}`}
+        data-plan-ask={key}
+        disabled={edit.locked || open !== null}
+        onClick={() => startAsk(target)}
+      >
+        {PLAN_WORDS.ask}
+      </button>
+    );
+
+  /** 「問 Manna」 about one part: under its display while that part is asked about. */
+  const askFor = (key: string, target: PlanPartRef): ReactNode =>
+    edit && openKey === key && open && open.mode === "ask" ? (
+      <PlanPartAsk
+        plan={shownPlan}
+        target={target}
+        sessionId={edit.sessionId}
+        turnId={edit.turnId}
+        onAdopt={async (answer) => {
+          await savePart(
+            { ref: target, before: answer.before, fromAsk: { interaction_id: answer.interaction_id, edited: false } },
+            answer.after,
+            true,
+          );
+        }}
+        onEditProposal={(answer) => startEdit(target, answer.after, answer.interaction_id, answer.before)}
+        onClose={closeAsk}
+      />
+    ) : null;
+
   const editorFor = (key: string, target: PlanPartRef): PartEdit => ({
     target,
-    open: editingKey === key,
+    open: openKey === key && open?.mode === "edit",
     saving,
     error,
-    button: editButton(key, target),
+    initial: open && open.mode === "edit" ? open.initial : undefined,
+    button: (
+      <>
+        {editButton(key, target)}
+        {askButton(key, target)}
+      </>
+    ),
     note: conflict && conflict.key === key ? <p className="quiet-note" role="alert">{conflict.message}</p> : undefined,
+    ask: askFor(key, target),
     onStart: () => startEdit(target),
     onSave: (after) => {
-      if (editing) void savePart(editing, after);
+      if (open && open.mode === "edit") {
+        void savePart({
+          ref: open.ref,
+          before: open.before,
+          fromAsk: open.fromAsk === undefined ? undefined : { interaction_id: open.fromAsk, edited: true },
+        }, after);
+      }
     },
-    onCancel: cancelEdit,
+    onCancel: closeEdit,
   });
 
   const goalsEdit = editorFor("goals", { part: "goals" });
@@ -330,6 +442,7 @@ export function ActivityCard({ plan, interactionId, edit }: {
             <PlanPartEditor
               plan={shownPlan}
               target={goalsEdit.target}
+              initial={goalsEdit.initial}
               saving={goalsEdit.saving}
               error={goalsEdit.error}
               onSave={goalsEdit.onSave}
@@ -396,6 +509,7 @@ export function ActivityCard({ plan, interactionId, edit }: {
               <SectionTools name="學習目標" text={goalsText(shownPlan)} interactionId={interactionId}>
                 {goalsEdit.button}
               </SectionTools>
+              {goalsEdit.ask}
             </>
           )}
           {goalsEdit.note}
@@ -403,7 +517,11 @@ export function ActivityCard({ plan, interactionId, edit }: {
       )}
 
       {(hasPrepare(shownPlan) || (edit && shownPlan.key_vocabulary !== undefined)) && (
-        <PlanPrepare plan={shownPlan} interactionId={interactionId} edit={prepareEdit} />
+        <>
+          <PlanPrepare plan={shownPlan} interactionId={interactionId} edit={prepareEdit} />
+          {/* 課前準備 is drawn by PlanPrepare, so its 「問 Manna」 goes under the section. */}
+          {prepareEdit.ask}
+        </>
       )}
 
       <ol className="prep-steps">
@@ -417,6 +535,7 @@ export function ActivityCard({ plan, interactionId, edit }: {
                   <PlanPartEditor
                     plan={shownPlan}
                     target={stepEdit.target}
+                    initial={stepEdit.initial}
                     saving={stepEdit.saving}
                     error={stepEdit.error}
                     onSave={stepEdit.onSave}
@@ -481,6 +600,7 @@ export function ActivityCard({ plan, interactionId, edit }: {
                     <SectionTools name={`「${step.title}」`} text={planStepText(step)} interactionId={interactionId}>
                       {stepEdit.button}
                     </SectionTools>
+                    {stepEdit.ask}
                   </>
                 )}
                 {stepEdit.note}
@@ -497,6 +617,7 @@ export function ActivityCard({ plan, interactionId, edit }: {
             <PlanPartEditor
               plan={shownPlan}
               target={reviewEdit.target}
+              initial={reviewEdit.initial}
               saving={reviewEdit.saving}
               error={reviewEdit.error}
               onSave={reviewEdit.onSave}
@@ -521,6 +642,7 @@ export function ActivityCard({ plan, interactionId, edit }: {
               <SectionTools name={PLAN_WORDS.reviewAssessment} text={review} interactionId={interactionId}>
                 {reviewEdit.button}
               </SectionTools>
+              {reviewEdit.ask}
             </>
           )}
           {reviewEdit.note}

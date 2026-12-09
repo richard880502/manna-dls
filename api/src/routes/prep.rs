@@ -19,6 +19,7 @@ use crate::materials::{ocr, PastedMaterial, MSG_NO_TEXT};
 use crate::memory;
 use crate::prep::images as prep_images;
 use crate::prep::kit::{self, KitWorksheet};
+use crate::prep::plan_ask::{AskPart, PartAnswer};
 use crate::prep::plan_save::SavePart;
 use crate::prep::run::{self, TurnInput};
 use crate::prep::selfcheck::{self, SiopCheck};
@@ -1177,6 +1178,25 @@ pub async fn undo_turn(
         .find(|t| t.id == turn_id)
         .map(Json)
         .ok_or_else(|| AppError::not_found(store::MSG_TURN_NOT_FOUND))
+}
+
+/// `POST /api/prep-sessions/:id/turns/:turn_id/plan/ask`: the teacher asks Manna about one part of
+/// a 課堂活動 (issue #351 step 3) — a question, or a request to change that part. Manna answers and,
+/// when asked to change it, proposes the part rewritten; nothing is saved by asking, the teacher
+/// adopts the proposal with `PUT …/plan`. Owner only (404 for another teacher's session or a turn
+/// of another session). 400 when the turn is not a 課堂活動, the part or the request is not usable,
+/// or the model call fails; 409 while the turn is not done.
+pub async fn ask_plan_part(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath((id, turn_id)): ApiPath<(i64, i64)>,
+    ApiJson(req): ApiJson<AskPart>,
+) -> AppResult<Json<PartAnswer>> {
+    let turn = own_turn(&state, &teacher, id, turn_id).await?;
+    let session = store::owned(&state.db, id, teacher.id()).await?;
+    Ok(Json(
+        crate::prep::plan_ask::ask(&state, &session, &turn, &req).await?,
+    ))
 }
 
 /// `PUT /api/prep-sessions/:id/turns/:turn_id/plan`: saves one part of a 課堂活動 the teacher

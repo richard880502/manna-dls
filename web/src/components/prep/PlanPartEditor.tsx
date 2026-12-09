@@ -32,17 +32,19 @@ function goalKinds(goals: ActivityGoal[]): Array<{ name: string; language: boole
   });
 }
 
-export function PlanPartEditor({ plan, target, saving, error, onSave, onCancel }: {
+export function PlanPartEditor({ plan, target, saving, error, initial, onSave, onCancel }: {
   plan: ActivityPlan;
   target: PlanPartRef;
   saving: boolean;
   /** The server's message after a failed save (shown with role="alert"). */
   error: string | null;
+  /** 從這個稿開始（「改一改再存」用 Manna 的建議）；沒有就用卡片上這一部分現在的樣子。 */
+  initial?: PlanPartValue;
   onSave: (after: PlanPartValue) => void;
   onCancel: () => void;
 }) {
   const form = useRef<HTMLFormElement>(null);
-  const [draft, setDraft] = useState<PlanPartValue>(() => planPartValue(plan, target));
+  const [draft, setDraft] = useState<PlanPartValue>(() => initial ?? planPartValue(plan, target));
   useEffect(() => {
     // The part's first field, so a keyboard teacher starts typing right away.
     form.current?.querySelector<HTMLElement>("textarea, input, select")?.focus();
