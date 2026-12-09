@@ -126,7 +126,7 @@ export function RestoreScaffolds({ block, name, locked, edits }: { block: WsBloc
   useEffect(() => {
     if (!restored || !root.current) return;
     const key = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(restored.id) : restored.id;
-    root.current.querySelector(`[data-scaffold="${key}"]`)?.focus();
+    root.current.querySelector<HTMLElement>(`[data-scaffold="${key}"]`)?.focus();
   }, [restored]);
   if (removed.length === 0) return null;
   const { patch } = edits;

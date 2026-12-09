@@ -275,10 +275,9 @@ describe("Key Vocabulary in the editor: the language switch", () => {
     const academic = screen.getByRole("table", { name: /^字詞表.*（Academic）$/ });
     await user.click(within(academic).getByRole("button", { name: "刪除單字 compare" }));
     await user.click(screen.getByRole("button", { name: "新增單字（Academic）" }));
-    await waitFor(() => expect(savedContent(api).blocks[0]!.vocabulary).toHaveLength(2));
-    const rows = savedContent(api).blocks[0]!.vocabulary;
-    expect(rows.map((r) => r.word)).toEqual(["umbrellas", ""]);
-    expect(rows[1]).toMatchObject({ level: null, pos: "", task_word: true });
+    // Autosave runs while she types: wait for the last state, not for a row count an earlier save has too.
+    await waitFor(() => expect(savedContent(api).blocks[0]!.vocabulary.map((r) => r.word)).toEqual(["umbrellas", ""]));
+    expect(savedContent(api).blocks[0]!.vocabulary[1]).toMatchObject({ level: null, pos: "", task_word: true });
   });
 
   it("shows the level the server looked up for a word the teacher changed", async () => {

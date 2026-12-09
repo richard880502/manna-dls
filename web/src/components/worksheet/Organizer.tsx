@@ -1,4 +1,5 @@
-import { Fragment, useRef, type ReactNode } from "react";
+import { Fragment, useContext, useRef, type ReactNode } from "react";
+import { SheetScaleContext } from "../prep/useSheetScale";
 import type { WsLevel, WsOrganizer, WsOrganizerType, WsSheetOrganizer } from "../../api/types";
 import { LEVEL_LABEL } from "../../lib/worksheet";
 import {
@@ -221,7 +222,7 @@ function OrgText({
   className?: string;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
-  useAutoGrow(ref, value);
+  useAutoGrow(ref, value, { refitKey: useContext(SheetScaleContext) });
   return (
     <textarea
       ref={ref}

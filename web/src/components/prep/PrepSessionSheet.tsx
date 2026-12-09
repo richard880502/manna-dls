@@ -2,7 +2,7 @@ import type { PrepTurn } from "../../api/types";
 import { RunProgressPanel } from "../RunProgress";
 import { PrepSheetPane, type SheetFlush, type SheetInfo, type SheetText } from "./PrepSheetPane";
 import { WorksheetProgress } from "./WorksheetProgress";
-import { useSheetScale } from "./useSheetScale";
+import { SheetScaleContext, useSheetScale } from "./useSheetScale";
 import { KIND_LABEL, SOURCE_TURN_ID, chatResult } from "../../lib/prep";
 import type { CSSProperties, MutableRefObject } from "react";
 import type { PrepTarget } from "./PrepComposer";
@@ -144,7 +144,9 @@ export function PrepSessionSheet({
           className="prep-turn-progress"
         />
       )}
-      <div key={sheetTurn.id}>{worksheetPane()}</div>
+      <SheetScaleContext.Provider value={scale}>
+        <div key={sheetTurn.id}>{worksheetPane()}</div>
+      </SheetScaleContext.Provider>
     </aside>
   );
 }

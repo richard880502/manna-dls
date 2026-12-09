@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { createContext, useCallback, useEffect, useState } from "react";
 
 // 學習單的紙張隨 pane 的寬度放大：對話收合、pane 變寬時，紙張和它的字級一起長上去（#349）。
 // 不用 CSS zoom、不用 container query：sheet 裡的 .ws-note-pop 是 position: fixed，containment 或 zoom 會放錯位置。
@@ -9,6 +9,12 @@ export const SHEET_REM = 47.5;
 export const PANE_PAD_REM = 3;
 export const SCALE_STEP = 0.125;
 export const SCALE_MAX = 1.5;
+
+/**
+ * The scale the worksheet pane draws its paper at (1 outside a pane). The paper's fields set their
+ * height in px, so they read it to measure themselves again when it changes.
+ */
+export const SheetScaleContext = createContext(1);
 
 function remPx(): number {
   try {

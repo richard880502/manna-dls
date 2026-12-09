@@ -1,6 +1,7 @@
 import { SheetViewPicker } from "./SheetViewPicker";
 import { useAutoGrow } from "../../lib/useAutoGrow";
-import { useEffect, useId, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
+import { SheetScaleContext } from "../prep/useSheetScale";
 import type { WsAudience, WsBlock, WsLevel } from "../../api/types";
 import {
   AUDIENCE_LABEL,
@@ -353,7 +354,7 @@ export function ResultView({
  */
 function SheetTitle({ value, onChange }: { value: string; onChange: (title: string) => void }) {
   const ref = useRef<HTMLTextAreaElement>(null);
-  useAutoGrow(ref, value, { refitOnWidthChange: true });
+  useAutoGrow(ref, value, { refitOnWidthChange: true, refitKey: useContext(SheetScaleContext) });
   return (
     <textarea
       ref={ref}
