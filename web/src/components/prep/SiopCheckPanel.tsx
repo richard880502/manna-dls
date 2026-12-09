@@ -2,7 +2,7 @@ import { usePoll } from "../../lib/usePoll";
 import { useId, useState } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { PrepTurn, SiopCheck, SiopCheckItem } from "../../api/types";
-import { RATING_LABEL, SIOP_WORDS, checkGroups, checkIsStale, prepConfig } from "../../lib/prep";
+import { RATING_LABEL, SIOP_WORDS, checkGroups, checkIsStale, planEditedSince, prepConfig } from "../../lib/prep";
 import { ErrorText, MannaWorking } from "../common";
 import { QueueLine } from "../RunProgress";
 
@@ -136,6 +136,7 @@ export function SiopCheckPanel({
   } else {
     const { judged, classroom } = checkGroups(check);
     const stale = checkIsStale(check, turn.worksheet?.version_no);
+    const planEdited = planEditedSince(check, turn.plan_edited_at);
     body = (
       <details className="siop-details" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
         <summary>{SIOP_WORDS.title}</summary>
@@ -143,6 +144,12 @@ export function SiopCheckPanel({
         {stale && check.worksheet_version_no !== null && (
           <div className="siop-check-state">
             <p className="quiet-note">{SIOP_WORDS.stale(check.worksheet_version_no)}</p>
+            {button(SIOP_WORDS.recheck)}
+          </div>
+        )}
+        {planEdited && !stale && (
+          <div className="siop-check-state">
+            <p className="quiet-note">{SIOP_WORDS.planEdited}</p>
             {button(SIOP_WORDS.recheck)}
           </div>
         )}

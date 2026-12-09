@@ -67,6 +67,101 @@
   margin-top: 0;
 }
 
+/* ================= 課堂活動：一部分一部分地改 (#351) ================= */
+/* The part being edited: a hairline frame like a field group (the rule around an open form),
+ * never a card inside the activity card. */
+.prep-plan-edit {
+  display: grid;
+  gap: var(--space-2xs);
+  padding: var(--space-sm);
+  border: var(--rule-hair) solid var(--color-rule-strong);
+  border-radius: var(--radius-control);
+}
+
+/* A fieldset here is only a group of fields; its legend carries the label's look. */
+.prep-plan-edit fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+/* Between two groups: one hairline and space, nothing filled. */
+.prep-plan-edit .prep-plan-edit-goal,
+.prep-plan-edit .prep-plan-edit-step,
+.prep-plan-edit .prep-plan-edit-option {
+  margin-top: var(--space-sm);
+  padding-top: var(--space-sm);
+  border-top: var(--rule-hair) solid var(--color-rule);
+}
+
+/* 關鍵字彙、教材與教具、高層次問題: rows of fields with a 刪除 at the end. */
+.prep-plan-edit-rows {
+  display: grid;
+  gap: var(--space-2xs);
+}
+
+.prep-plan-edit-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: var(--space-2xs);
+  align-items: start;
+}
+
+/* A question row: the question, its 層次, and 刪除. */
+.prep-plan-edit-row:has(textarea) {
+  grid-template-columns: minmax(0, 1fr) 7rem auto;
+}
+
+/* A 教材與教具 row: one input and 刪除, so two columns. */
+.prep-plan-edit-row.is-single {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+/* Under 30rem the fields stack, so nothing scrolls sideways from 320px. */
+@media (max-width: 30rem) {
+  .prep-plan-edit-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .prep-plan-edit-row > input,
+  .prep-plan-edit-row > textarea,
+  .prep-plan-edit-row > select {
+    grid-column: 1 / -1;
+  }
+
+  .prep-plan-edit-row.is-single > input {
+    grid-column: auto;
+  }
+}
+
+/* The checkboxes of a step (Bloom, 語言技能): a wrapping row, each label at least 44px tall. */
+.prep-plan-edit-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-sm);
+}
+
+.prep-plan-edit-checks > label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  min-height: var(--hit);
+}
+
+/* 「最多選 3 個。」 belongs under the checkboxes, not inside the row. */
+.prep-plan-edit-checks > .field-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.prep-plan-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin-top: var(--space-sm);
+}
+
 /* ================= context pills and action chips ================= */
 /* Optional context: 班級, 照我的版型 (a pill that holds a select). */
 .prep-context {
