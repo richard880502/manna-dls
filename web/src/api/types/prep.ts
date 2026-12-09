@@ -101,7 +101,27 @@ export interface PlanReview { review: string; assessment: string }
 export type PlanPartValue = PlanGoalText[] | PlanPrepare | ActivityStep | PlanReview;
 
 /** before：開始改的時候這一部分的樣子（伺服器比對，之後被改過 → 409）；after：改好的樣子 */
-export type SavePlanPartRequest = PlanPartRef & { before: PlanPartValue; after: PlanPartValue };
+export type SavePlanPartRequest = PlanPartRef & {
+  before: PlanPartValue;
+  after: PlanPartValue;
+  /** 存的是 Manna 的建議時才有；edited：老師先改過再存 */
+  from_ask?: { interaction_id: number; edited: boolean };
+};
+
+/** 問 Manna 課堂活動的一區（#351）：request 1–1000 字 */
+export type AskPlanPartRequest = PlanPartRef & { request: string };
+
+/** POST …/plan/ask 的回答 */
+export interface PlanPartAnswer {
+  /** Manna 的回覆 */
+  reply: string;
+  /** 問的時候這一部分的樣子 */
+  before: PlanPartValue;
+  /** Manna 建議的樣子；沒有建議是 null */
+  after: PlanPartValue | null;
+  /** 決定記在這一筆：POST /api/ai/:interaction_id/decision */
+  interaction_id: number;
+}
 
 export interface ActivityPlan {
   title: string;

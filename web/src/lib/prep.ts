@@ -7,8 +7,11 @@ import type {
   ActivityPlan,
   ActivityStep,
   LanguageCategory,
+  PlanGoalText,
   PlanPartRef,
   PlanPartValue,
+  PlanPrepare,
+  PlanReview,
   PrepAskResult,
   PrepChatResult,
   PrepKind,
@@ -197,7 +200,19 @@ export const PLAN_WORDS = {
   fromTeacher: "教師提供",
   /** 「支持內容目標 1」 */
   supports: (n: number) => `支持內容目標 ${n}`,
+  ask: "問 Manna",
+  askLabel: "想問 Manna 什麼，或請它怎麼改這一部分？",
+  askSend: "送出",
+  askWorking: "Manna 正在看這一部分…",
+  proposal: "Manna 建議改成：",
+  adopt: "採用",
+  adoptEdit: "改一改再存",
+  decline: "不要",
+  close: "知道了",
 } as const;
+
+/** 「問 Manna」的一則訊息上限：與伺服器的 request 上限相同 */
+export const ASK_MAX_CHARS = 1000;
 
 /** 與 api/src/prep/plan/model.rs 的上限相同：伺服器超過就回 400，所以編輯欄位用同樣的上限 */
 export const PLAN_LIMITS = {
@@ -404,6 +419,46 @@ export function planPartValue(plan: ActivityPlan, ref: PlanPartRef): PlanPartVal
     skills: [...(step.skills ?? [])],
     scaffolding: step.scaffolding ?? "",
   };
+}
+
+/** 這一部分換成 `value` 後的課堂活動，其他部分不動：給「問 Manna」用卡片自己的文字顯示建議。 */
+export function withPart(plan: ActivityPlan, ref: PlanPartRef, value: PlanPartValue): ActivityPlan {
+  if (ref.part === "goals") {
+    const texts = value as PlanGoalText[];
+    return {
+      ...plan,
+      goals: plan.goals.map((g, i) => {
+        const t = texts[i];
+        return t ? { ...g, zh: t.zh, en: t.en, relation: t.relation } : g;
+      }) as ActivityGoal[],
+    };
+  }
+  if (ref.part === "prepare") {
+    const p = value as PlanPrepare;
+    return {
+      ...plan,
+      key_vocabulary: p.key_vocabulary.map((w) => ({ ...w })),
+      materials: [...p.materials],
+      higher_order_questions: p.higher_order_questions.map((q) => ({ ...q })),
+      background: p.background,
+    };
+  }
+  if (ref.part === "review") {
+    const r = value as PlanReview;
+    return { ...plan, review: r.review, assessment: r.assessment };
+  }
+  const step = value as ActivityStep;
+  return { ...plan, steps: plan.steps.map((s, i) => (i === ref.index ? step : s)) };
+}
+
+/** 這一部分的文字，和卡片上「複製」寫它的一樣：給「問 Manna」顯示建議用。 */
+export function planPartText(plan: ActivityPlan, ref: PlanPartRef): string {
+  if (ref.part === "goals") return goalsText(plan);
+  if (ref.part === "prepare") return prepareText(plan);
+  if (ref.part === "review") return reviewText(plan);
+  const step = plan.steps[ref.index];
+  if (!step) throw new RangeError(`課堂活動沒有第 ${ref.index + 1} 步`);
+  return planStepText(step);
 }
 
 /** 編輯區的標題：學習目標／課前準備／複習與評量，或第幾步。 */
