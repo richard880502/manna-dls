@@ -416,7 +416,11 @@ async fn a_sticker_notifies_the_author_once_and_never_names_the_giver() {
         .map(String::as_str)
         .collect();
     keys.sort();
-    assert_eq!(keys, ["title", "worksheet_id"], "the giver is named");
+    assert_eq!(
+        keys,
+        ["sticker", "title", "worksheet_id"],
+        "the giver is named"
+    );
     let payload: Value =
         sqlx::query_scalar("SELECT payload FROM notifications WHERE teacher_id = $1")
             .bind(owner_id)
@@ -426,7 +430,7 @@ async fn a_sticker_notifies_the_author_once_and_never_names_the_giver() {
     assert!(!payload.to_string().contains("T-NOTE-STICKER-GIVER"));
     assert_eq!(
         payload,
-        json!({"title": "The Umbrella Stand", "worksheet_id": ws})
+        json!({"title": "The Umbrella Stand", "worksheet_id": ws, "sticker": "thank_you"})
     );
     // The giver gets nothing of her own.
     assert_eq!(list(&app, &giver).await["items"], json!([]));
@@ -441,14 +445,40 @@ async fn a_sticker_notifies_the_author_once_and_never_names_the_giver() {
     );
     assert_eq!(of_kind(&list(&app, &owner).await, "sticker").len(), 1);
 
-    // Changed to another sticker: nothing new either.
+    // Changed to another sticker: nothing new either, and the one notification names the new key.
     assert_eq!(
         app.put(&path, Some(&giver), json!({"sticker": "so_useful"}))
             .await
             .0,
         StatusCode::OK
     );
-    assert_eq!(of_kind(&list(&app, &owner).await, "sticker").len(), 1);
+    let listed = list(&app, &owner).await;
+    let after = of_kind(&listed, "sticker");
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0]["payload"]["sticker"], "so_useful");
+
+    // Taken back and given a different sticker: still one notification, and it names the newest key.
+    assert_eq!(app.delete(&path, Some(&giver)).await.0, StatusCode::OK);
+    assert_eq!(
+        app.put(&path, Some(&giver), json!({"sticker": "clever_idea"}))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let listed = list(&app, &owner).await;
+    let again = of_kind(&listed, "sticker");
+    assert_eq!(again.len(), 1);
+    assert_eq!(again[0]["payload"]["sticker"], "clever_idea");
+    let stored: Value =
+        sqlx::query_scalar("SELECT payload FROM notifications WHERE teacher_id = $1")
+            .bind(owner_id)
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    assert_eq!(
+        stored,
+        json!({"title": "The Umbrella Stand", "worksheet_id": ws, "sticker": "clever_idea"})
+    );
 }
 
 #[tokio::test]

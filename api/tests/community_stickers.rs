@@ -230,11 +230,10 @@ async fn the_author_never_learns_who_gave_a_sticker() {
     let (s, v) = give(&app, &a, ws, "students_loved_it").await;
     assert_eq!(s, StatusCode::OK, "{v}");
 
+    // The wall cards and the preview name neither the giver nor a sticker key.
     for p in [
-        "/api/community/mine".to_string(),
         "/api/community/worksheets".to_string(),
         format!("/api/community/worksheets/{ws}"),
-        format!("/api/worksheets/{ws}/share"),
     ] {
         let (s, v) = app.get(&p, Some(&owner)).await;
         assert_eq!(s, StatusCode::OK, "{p}");
@@ -253,11 +252,67 @@ async fn the_author_never_learns_who_gave_a_sticker() {
             "{p}: the count is there"
         );
     }
+    // 我的分享 and the share dialog name the kinds the worksheet has, never the giver.
+    for p in [
+        "/api/community/mine".to_string(),
+        format!("/api/worksheets/{ws}/share"),
+    ] {
+        let (s, v) = app.get(&p, Some(&owner)).await;
+        assert_eq!(s, StatusCode::OK, "{p}");
+        let text = v.to_string();
+        assert!(text.contains("students_loved_it"), "{p}");
+        assert!(
+            !text.contains("GIVER-ALPHA") && !text.contains("giver"),
+            "{p}"
+        );
+    }
     // The author's own preview shows no personal sticker.
     let (_, pv) = app
         .get(&format!("/api/community/worksheets/{ws}"), Some(&owner))
         .await;
     assert!(pv["my_sticker"].is_null());
+}
+
+#[tokio::test]
+async fn the_author_sees_which_stickers_her_worksheet_has() {
+    let Some(app) = app_on().await else { return };
+    let owner = app.teacher("T-ST-OWN6", "general").await;
+    let a = app.teacher("T-ST-A6", "general").await;
+    let b = app.teacher("T-ST-B6", "general").await;
+    let c = app.teacher("T-ST-C6", "general").await;
+    let (ws, _) = shared_worksheet(&app, &owner, "name").await;
+    for (t, sticker) in [
+        (&a, "perfect_for_class"),
+        (&b, "thank_you"),
+        (&c, "perfect_for_class"),
+    ] {
+        assert_eq!(give(&app, t, ws, sticker).await.0, StatusCode::OK);
+    }
+    let (_, mine) = app.get("/api/community/mine", Some(&owner)).await;
+    let item = &mine["items"][0];
+    assert_eq!(
+        item["sticker_kinds"],
+        json!([{"sticker": "perfect_for_class", "count": 2},
+               {"sticker": "thank_you", "count": 1}])
+    );
+    assert_eq!(
+        item["sticker_kinds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|k| k["count"].as_i64().unwrap())
+            .sum::<i64>(),
+        item["stickers"].as_i64().unwrap()
+    );
+    // Withdrawn: the kinds follow the wall, like the count.
+    app.put(
+        &format!("/api/worksheets/{ws}/share"),
+        Some(&owner),
+        json!({"shared": false}),
+    )
+    .await;
+    let (_, mine) = app.get("/api/community/mine", Some(&owner)).await;
+    assert_eq!(mine["items"][0]["sticker_kinds"], json!([]));
 }
 
 #[tokio::test]

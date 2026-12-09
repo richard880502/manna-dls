@@ -1,8 +1,8 @@
 //! 貼紙 (docs/COMMUNITY.md「貼紙」): a teacher thanks a colleague with one preset sticker on a
 //! shared worksheet. Preset keys only (no free text, nothing to moderate), one per teacher per
-//! post, never on one's own work. The author learns a count, never who gave it: no response of
-//! the wall carries a giver, and the research events name only the actor's own teacher id like
-//! every other event.
+//! post, never on one's own work. The author learns the count, which stickers, and never who gave
+//! them: no response of the wall carries a giver, and the research events name only the actor's
+//! own teacher id like every other event.
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -37,6 +37,27 @@ pub struct StickerState {
     pub stickers: i64,
 }
 
+/// How many of one preset sticker a worksheet has.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct StickerCount {
+    pub sticker: String,
+    pub count: i64,
+}
+
+/// The counts of one worksheet as 我的分享 lists them: the kinds it has, in the order of
+/// [`STICKERS`], the kinds with none left out. Never who gave them.
+pub fn sticker_kinds(counts: &std::collections::HashMap<String, i64>) -> Vec<StickerCount> {
+    STICKERS
+        .iter()
+        .filter_map(|key| {
+            Some(StickerCount {
+                sticker: (*key).to_string(),
+                count: *counts.get(*key)?,
+            })
+        })
+        .collect()
+}
+
 /// A sticker row that was just written. `post_id` and `author_id` are for in-process hooks only
 /// (notifications); neither is ever serialized to a client.
 #[derive(Debug, Clone)]
@@ -67,9 +88,31 @@ pub async fn stickers_received(db: &PgPool, teacher_id: i64) -> AppResult<i64> {
     .await?)
 }
 
+/// The one notification the author has for this giver must name the sticker she has now. No row
+/// (an older notice) is fine.
+async fn name_sticker_in_tx(
+    tx: &mut PgConnection,
+    author_id: i64,
+    key: &str,
+    sticker: &str,
+) -> AppResult<()> {
+    sqlx::query(
+        "UPDATE notifications SET payload = payload || jsonb_build_object('sticker', $3::text)
+          WHERE teacher_id = $1 AND dedupe_key = $2",
+    )
+    .bind(author_id)
+    .bind(key)
+    .bind(sticker)
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
 /// Gives or changes the giver's sticker on a worksheet on the wall, **inside the caller's
 /// transaction**. The author's notification is written here, on the same `tx`, when this is the
-/// giver's first sticker on the post: the dedupe key keeps it one even after a take-back. Rules
+/// giver's first sticker on the post: the dedupe key keeps it one even after a take-back, and the
+/// one that is there names the sticker she has now, whether she changed it or gave another one
+/// after a take-back. Rules
 /// are re-checked here with the post row locked on its own wall condition, so a withdrawal or a PI
 /// hide that commits meanwhile wins. Giving the same sticker again changes nothing (`None`, not
 /// logged).
@@ -147,21 +190,32 @@ pub async fn give_in_tx(
         }),
     )
     .await?;
-    // 通知 for the author: a sticker arrived. The payload names the worksheet only, and the dedupe
-    // key names the giver, so a take-back and a second give stay one notification for her.
+    // 通知 for the author: a sticker arrived. The payload names the worksheet and the sticker, and
+    // the dedupe key names the giver, so a take-back and a second give stay one notification for
+    // her; when she changes her sticker the one notification carries the new key.
+    let key = format!("sticker:{post_id}:{giver}");
     if before.is_none() {
         let title: String = sqlx::query_scalar("SELECT title FROM worksheets WHERE id = $1")
             .bind(worksheet_id)
             .fetch_one(&mut *tx)
             .await?;
-        crate::notifications::notify(
+        let written = crate::notifications::notify(
             &mut *tx,
             author_id,
             crate::notifications::Kind::Sticker,
-            json!({"worksheet_id": worksheet_id, "title": title}),
-            Some(&format!("sticker:{post_id}:{giver}")),
+            json!({"worksheet_id": worksheet_id, "title": title, "sticker": sticker}),
+            Some(&key),
         )
         .await?;
+        if !written {
+            // A take-back and a give of another sticker: the dedupe key kept the one notification,
+            // so it must be told the sticker she has now.
+            name_sticker_in_tx(&mut *tx, author_id, &key, sticker).await?;
+        }
+    } else {
+        // She changed her sticker: no new notification (the dedupe key keeps it one), but the one
+        // she has must name the sticker she has now.
+        name_sticker_in_tx(&mut *tx, author_id, &key, sticker).await?;
     }
     Ok(Some(GivenSticker {
         post_id,
@@ -251,6 +305,17 @@ macro_rules! stickers_sql {
     };
 }
 pub(crate) use stickers_sql;
+
+/// SQL: how many of each preset sticker the post aliased `$p` has, as a JSON object keyed by the
+/// sticker key. The same population [`stickers_sql!`] counts, so the counts add up to it.
+pub(crate) fn sticker_kinds_sql(p: &str) -> String {
+    format!(
+        "(SELECT COALESCE(jsonb_object_agg(k.sticker, k.n), '{{}}'::jsonb)
+           FROM (SELECT s.sticker, COUNT(*) AS n FROM community_stickers s
+                  WHERE s.post_id = {p}.id AND {} GROUP BY s.sticker) k)",
+        post_on_wall(p)
+    )
+}
 
 /// SQL: the sticker the viewer (`$1`) gave the post aliased `$p`.
 macro_rules! my_sticker_sql {
