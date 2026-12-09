@@ -291,9 +291,10 @@ describe("onboarding setup (#313 B)", () => {
       // 首頁的完成設定 waits for /api/me/setup.
       expect(await screen.findByRole("heading", { level: 2, name: title })).toBeTruthy();
     }
-    // Her card opens from a button (off until she has a 公開名稱), and the fields that used to be
-    // in a second card form are part of 個人檔案, whose 儲存 shows only once something changed.
-    expect(await screen.findByRole("button", { name: "看看其他老師看到的名片" })).toBeDisabled();
+    // Without a 公開名稱 the card at the top says so and has no way to a card page yet; the fields
+    // that used to be in a second card form are part of 個人檔案, whose 儲存 shows only once something changed.
+    expect(await screen.findByRole("heading", { level: 2, name: "還沒有公開名稱" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "看看我的名片" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "你的名片" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "名片上的資訊" })).toBeNull();
     expect(await screen.findByRole("textbox", { name: "一句話介紹" })).toBeTruthy();

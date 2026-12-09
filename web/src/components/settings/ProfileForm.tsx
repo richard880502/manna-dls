@@ -50,6 +50,8 @@ export function ProfileForm(props: {
   actions?: ReactNode;
   /** 個人設定: 儲存 floats up in a bar once something changed, instead of a button at the end. */
   saveBar?: boolean;
+  /** Fixed ids for the fields (`{idPrefix}-public-name`, `{idPrefix}-intro`), so the card above can lead to them. */
+  idPrefix?: string;
 }): ReactElement {
   const {
     parts = ALL_PARTS,
@@ -61,11 +63,13 @@ export function ProfileForm(props: {
     onSaved,
     actions,
     saveBar = false,
+    idPrefix,
   } = props;
   const { teacher, preferences, setPreferences, setDisplayName, setPublicName, communityEnabled } = useApp();
   const { questions, loaded, currentYear } = usePreferenceQuestions();
   const p1 = questions.find((q) => q.id === "P1");
-  const uid = useId();
+  const autoId = useId();
+  const uid = idPrefix ?? autoId;
 
   const showNames = parts.includes("names");
   const showPublicName = showNames && communityEnabled;

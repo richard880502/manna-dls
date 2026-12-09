@@ -105,7 +105,7 @@ describe("老師名片", () => {
     expect(screen.queryByText("用姓氏分享")).toBeNull();
     expect(screen.getByText("喜歡用繪本帶閱讀")).toBeTruthy();
     expect(screen.getByText("英文")).toBeTruthy();
-    expect(screen.getByText("4–7 年")).toBeTruthy();
+    expect(screen.getByText("年資 4–7 年")).toBeTruthy();
     expect(screen.getByText("高二英文")).toBeTruthy();
     // She did not turn 任教學段 on, so the row is not drawn at all.
     expect(screen.queryByText("任教學段")).toBeNull();
@@ -119,6 +119,26 @@ describe("老師名片", () => {
 
     const back = screen.getByRole("link", { name: "← 回到社群" });
     expect(back.getAttribute("href")).toBe("/community");
+  });
+
+  it("the card page uses 個人設定's header without the camera, the steps or 看看我的名片 (#341)", async () => {
+    signIn();
+    mockApi(cardRoutes({ "GET /api/community/teachers/card-7": teacherCard({ is_mine: true }) }));
+    renderApp("/community/teachers/card-7");
+
+    const heading = await screen.findByRole("heading", { name: /王老師/, level: 1 });
+    const header = heading.closest(".tcard-head");
+    expect(header?.firstElementChild?.classList.contains("tcard-cover")).toBe(true);
+    // Name, then 學段 · 科目 · 年資 on one line, then the intro and the keywords.
+    const facts = header?.querySelector(".tcard-facts");
+    expect(facts?.textContent).toBe("英文 · 年資 4–7 年");
+    expect(heading.compareDocumentPosition(facts as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect((facts as Node).compareDocumentPosition(screen.getByText("喜歡用繪本帶閱讀")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Even on her own card, the camera, the next steps and the way to the card page stay in 個人設定.
+    expect(screen.queryByRole("button", { name: "換大頭貼" })).toBeNull();
+    expect(header?.querySelector(".tcard-camera")).toBeNull();
+    expect(screen.queryByRole("list", { name: "名片還可以加上" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "看看我的名片" })).toBeNull();
   });
 
   it("reports the personal part of a card with a note only", async () => {
