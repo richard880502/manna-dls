@@ -527,7 +527,8 @@ it("lists the reviews on /draft-reviews and opens the window from there", async 
   const { router } = renderApp("/draft-reviews");
   const user = userEvent.setup();
   expect(await screen.findByRole("heading", { name: "我的初稿檢核" })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "ideal-pet" })).toHaveAttribute("href", "/draft-reviews/7");
+  // The heading is drawn at once and the list only once GET answers, so wait for the row itself.
+  expect(await screen.findByRole("link", { name: "ideal-pet" })).toHaveAttribute("href", "/draft-reviews/7");
   await user.click(screen.getByRole("link", { name: "檢核新的初稿" }));
   expect(await screen.findByRole("region", { name: "要檢核的初稿在哪裡？" })).toBeInTheDocument();
   expect(router.state.location.pathname).toBe("/");
