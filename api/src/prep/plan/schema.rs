@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 
 use crate::ai::schema::{enum_of, obj, s_max, strings_max};
 use crate::objectives::TeacherObjectives;
+use crate::prep::plan_part::{PartKind, PartRef};
 use crate::worksheet::bloom::Bloom;
 
 // ---------------------------------------------------------------- schemas (properties in written order)
@@ -60,7 +61,8 @@ pub fn content_refs(count: usize) -> Vec<String> {
 /// `monitoring`, `skills`, `scaffolding`, `bloom`, `options`, `script`, `stuck_tip`); `review`;
 /// `assessment`. Curriculum codes only from `candidates` (enum), every label from its fixed set
 /// (enum), every string and array capped.
-pub fn activity_schema(candidates: &[String], teacher: &TeacherObjectives) -> Value {
+/// One 教學步驟: the activity schema's `steps` item, and the 教學步驟 part of [`part_schema`].
+pub fn step_schema() -> Value {
     let option = obj(vec![
         ("title", s_max(STEP_TITLE_CHARS)),
         ("idea", s_max(IDEA_CHARS)),
@@ -74,7 +76,7 @@ pub fn activity_schema(candidates: &[String], teacher: &TeacherObjectives) -> Va
         ("role", s_max(ROLE_CHARS)),
         ("task", s_max(ROLE_TASK_CHARS)),
     ]);
-    let step = obj(vec![
+    obj(vec![
         ("phase", enum_of(&PHASES)),
         ("title", s_max(STEP_TITLE_CHARS)),
         ("minutes", int()),
@@ -91,7 +93,10 @@ pub fn activity_schema(candidates: &[String], teacher: &TeacherObjectives) -> Va
         ),
         ("script", strings_max(STEP_SCRIPT_LINES, SCRIPT_LINE_CHARS)),
         ("stuck_tip", s_max(STUCK_TIP_CHARS)),
-    ]);
+    ])
+}
+
+pub fn activity_schema(candidates: &[String], teacher: &TeacherObjectives) -> Value {
     let content_max = group_max(teacher, GoalKind::Content);
     let content_goal = obj(vec![
         ("zh", s_max(GOAL_ZH_CHARS)),
@@ -151,10 +156,62 @@ pub fn activity_schema(candidates: &[String], teacher: &TeacherObjectives) -> Va
             ),
         ),
         ("background", s_max(BACKGROUND_CHARS)),
-        ("steps", array_of(step, STEPS_MIN, STEPS_MAX)),
+        ("steps", array_of(step_schema(), STEPS_MIN, STEPS_MAX)),
         ("review", s_max(REVIEW_CHARS)),
         ("assessment", s_max(REVIEW_CHARS)),
     ])
+}
+
+/// The part of a plan the teacher edits and Manna rewrites (`crate::prep::plan_part`), in the
+/// shape `part_value` gives it: the same caps as the whole plan, so a rewrite can never be longer
+/// than what the plan allows. A 教學步驟 is the whole [`step_schema`].
+pub fn part_schema(plan: &ActivityPlan, part: PartRef) -> Value {
+    let higher: Vec<&str> = HIGHER_ORDER.iter().map(|b| b.as_str()).collect();
+    match part.part {
+        PartKind::Goals => array_of(
+            obj(vec![
+                ("zh", s_max(GOAL_ZH_CHARS)),
+                ("en", s_max(GOAL_EN_CHARS)),
+                ("relation", s_max(RELATION_CHARS)),
+            ]),
+            plan.goals.len(),
+            plan.goals.len(),
+        ),
+        PartKind::Prepare => obj(vec![
+            (
+                "key_vocabulary",
+                array_of(
+                    obj(vec![
+                        ("word", s_max(KEY_WORD_CHARS)),
+                        ("zh", s_max(KEY_WORD_ZH_CHARS)),
+                    ]),
+                    0,
+                    KEY_WORDS_MAX,
+                ),
+            ),
+            (
+                "materials",
+                array_of(s_max(MATERIAL_CHARS), 0, MATERIALS_MAX),
+            ),
+            (
+                "higher_order_questions",
+                array_of(
+                    obj(vec![
+                        ("question", s_max(QUESTION_CHARS)),
+                        ("bloom", enum_of(&higher)),
+                    ]),
+                    0,
+                    QUESTIONS_MAX,
+                ),
+            ),
+            ("background", s_max(BACKGROUND_CHARS)),
+        ]),
+        PartKind::Step => step_schema(),
+        PartKind::Review => obj(vec![
+            ("review", s_max(REVIEW_CHARS)),
+            ("assessment", s_max(REVIEW_CHARS)),
+        ]),
+    }
 }
 
 /// `prep_ask`.

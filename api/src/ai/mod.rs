@@ -1134,6 +1134,19 @@ mod tests {
             heading: "Sentence frames".into(),
             ..Default::default()
         }];
+        use crate::prep::plan_part::{PartKind, PartRef};
+        let part_plan =
+            serde_json::from_value::<crate::prep::plan::ActivityPlan>(serde_json::json!({
+                "title": "",
+                "goals": [{ "zh": "學生能說出主旨" }, { "zh": "學生能用 because 說明原因" }],
+                "steps": [],
+                "curriculum": [],
+            }))
+            .unwrap();
+        let part_ref = |kind: PartKind| PartRef {
+            part: kind,
+            index: None,
+        };
         let mut schemas: Vec<(String, Value)> = vec![
             ("core_assist", schemas::core_assist_schema()),
             ("plan_suggest", schemas::plan_suggest_schema()),
@@ -1226,6 +1239,26 @@ mod tests {
             (
                 "prep_activity",
                 crate::prep::activity_schema(&ids, &Default::default()),
+            ),
+            (
+                "prep_activity_part_goals",
+                crate::prep::plan::part_schema(&part_plan, part_ref(PartKind::Goals)),
+            ),
+            (
+                "prep_activity_part_prepare",
+                crate::prep::plan::part_schema(&part_plan, part_ref(PartKind::Prepare)),
+            ),
+            (
+                "prep_activity_part_step",
+                crate::prep::plan::part_schema(&part_plan, part_ref(PartKind::Step)),
+            ),
+            (
+                "prep_activity_part_review",
+                crate::prep::plan::part_schema(&part_plan, part_ref(PartKind::Review)),
+            ),
+            (
+                "prep_activity_part",
+                crate::prep::plan_ask::answer_schema(&part_plan, part_ref(PartKind::Review)),
             ),
             ("prep_ask", crate::prep::ask_schema()),
             ("prep_selfcheck", crate::prep::selfcheck::schema(&ids)),

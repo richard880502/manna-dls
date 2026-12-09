@@ -45,6 +45,50 @@ fn excerpt(s: &str, n: usize) -> String {
         .to_string()
 }
 
+/// 「問 Manna」 about one part of a 課堂活動 (#351): the part is left alone, or one text in it is
+/// changed, so the teacher has a proposal to adopt.
+fn part_ask(ctx: &Value, no_change: bool) -> Value {
+    if no_change {
+        return json!({
+            "reply": "（測試）這一部分不用改。",
+            "changed": false,
+            "part": ctx["value"],
+        });
+    }
+    let mut part = ctx["value"].clone();
+    match ctx["part"].as_str() {
+        // 學習目標: the first goal's 中文.
+        Some("goals") => {
+            if let Some(goal) = part.get_mut(0) {
+                let zh = goal
+                    .get("zh")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                goal["zh"] = json!(format!("{zh}（Manna 改過）"));
+            }
+        }
+        Some("prepare") => change_text(&mut part, "background", "（Manna 改過）"),
+        Some("step") => change_text(&mut part, "title", "（改）"),
+        _ => change_text(&mut part, "review", "（Manna 改過）"),
+    }
+    json!({
+        "reply": "（測試）照你的要求改好了。",
+        "changed": true,
+        "part": part,
+    })
+}
+
+/// `part[key]` with `suffix` added to its text.
+fn change_text(part: &mut Value, key: &str, suffix: &str) {
+    let text = part
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    part[key] = json!(format!("{text}{suffix}"));
+}
+
 pub fn complete(req: &LlmRequest, model: &str) -> Result<LlmResponse, ProviderError> {
     let context_text = req.fake_context.to_string();
     let has = |marker: &str| req.user.contains(marker) || context_text.contains(marker);
@@ -90,6 +134,7 @@ pub fn complete(req: &LlmRequest, model: &str) -> Result<LlmResponse, ProviderEr
         Some("worksheet_text_polish") => json!({
             "text": ctx["original"].as_str().unwrap_or_default().replace("Kindly ", "Please "),
         }),
+        Some("prep_activity_part") => part_ask(ctx, has("FAKE_NO_CHANGE")),
         Some("core_assist") => core_assist(ctx, invalid),
         Some("plan_suggest") => {
             plan_suggest(ctx, invalid, has("FAKE_KB_EMPTY"), has("FAKE_NO_DIFF"))
