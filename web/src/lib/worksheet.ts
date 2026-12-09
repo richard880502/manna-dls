@@ -18,6 +18,7 @@ import type {
   WsScaffold,
   WsScaffoldType,
   WsSupportKind,
+  WsVocab,
   WsWordBank,
 } from "../api/types";
 import { withOrganizerFor } from "./organizer";
@@ -904,6 +905,33 @@ export function keyVocabularyText(rows: readonly KeyWordRow[]): string[] {
     g.rows.forEach((r) => lines.push(`  ${r.word}${r.pos ? ` (${r.pos})` : ""}: ${r.meaning}`));
   });
   return lines;
+}
+
+/**
+ * After a save: the word-list level (and a part of speech the server filled) of every 字詞表 row
+ * whose word is still the one that was saved. Everything else stays the teacher's; when nothing
+ * changes `local` itself comes back, so no re-render and no autosave starts.
+ */
+export function withSavedWordLevels(local: WorksheetContent, saved: WorksheetContent): WorksheetContent {
+  let changed = false;
+  const blocks = local.blocks.map((b) => {
+    const other = saved.blocks.find((x) => x.id === b.id);
+    if (!other) return b;
+    const vocabulary = b.vocabulary.map((v, i) => {
+      const s = other.vocabulary[i];
+      if (!s || v.word.trim() !== s.word.trim()) return v;
+      let next: WsVocab = v;
+      if (s.level !== v.level) next = { ...next, level: s.level };
+      if ((v.pos ?? "").trim() === "" && (s.pos ?? "").trim() !== "") next = { ...next, pos: s.pos };
+      if (next === v) return v;
+      changed = true;
+      return next;
+    });
+    if (vocabulary.every((v, i) => v === b.vocabulary[i])) return b;
+    changed = true;
+    return { ...b, vocabulary };
+  });
+  return changed ? { ...local, blocks } : local;
 }
 
 /** The meaning of a row in the worksheet's language: the Chinese one falls back to the English one. */

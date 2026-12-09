@@ -694,6 +694,25 @@
   white-space: nowrap;
 }
 
+/* The editor's 字詞表: a last column of row controls (刪除) and 「新增單字」 under each group. The
+ * column stays as narrow as its button and the controls are as tall as the others, so the sheet
+ * never scrolls sideways on a phone. An empty group shows its header row only. */
+.ws-keyvocab th.ws-keyvocab-actions,
+.ws-keyvocab td.ws-keyvocab-actions {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.ws-keyvocab .text-link.is-plain {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--hit);
+}
+
+.ws-keyvocab-add {
+  margin-top: var(--space-2xs);
+}
+
 /* ================= export, link, sync dialog ================= */
 .ws-export,
 .ws-link {
