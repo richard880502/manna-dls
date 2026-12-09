@@ -129,7 +129,7 @@ async fn a_worksheet_turn_makes_an_ordinary_worksheet_and_waits_for_it() {
     let turns = usage(&app, "prep_turn_created").await;
     assert_eq!(
         turns[0],
-        json!({ "session_id": id, "turn_id": turn["id"], "kind": "worksheet" })
+        json!({ "session_id": id, "turn_id": turn["id"], "kind": "worksheet", "first": true })
     );
 }
 
