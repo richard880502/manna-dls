@@ -82,7 +82,7 @@ export function DeleteUnitDialog({
   );
 }
 
-/** 刪除課例 (單元頁): says how many worksheets and 上課紀錄 go with it first. */
+/** 刪除課例 (單元頁, and a 逐步設計 lesson in 我的作品): says how many worksheets and 上課紀錄 go with it first. */
 export function DeleteLessonDialog({
   lesson,
   returnFocus,

@@ -1,6 +1,7 @@
 // 我的作品 (/prep): prep sessions and standalone worksheets as cards (or the list), filter chips
 // kept in the URL, the picture or text preview of each card, the 卡片／清單 switch and its memory,
-// delete of a standalone worksheet in both views, the empty state, and /worksheets leading to it.
+// 「草稿」 on a worksheet not yet made, delete of a standalone worksheet in both views, the empty
+// state, and /worksheets leading to it. The 逐步設計 lessons are in stepwise.test.tsx.
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -195,6 +196,24 @@ describe("我的作品", () => {
     expect(within(card("獨立的學習單")).getByText("獨立的學習單", { selector: "p" })).toBeInTheDocument();
     expect(api.callsTo("GET", "/api/worksheets/22/thumbnail")).toHaveLength(1);
   });
+
+  it.each(["cards", "list"] as const)(
+    "marks a worksheet not yet made 草稿, and no made one, 初稿檢核's included (%s, #344)",
+    async (view) => {
+      signIn();
+      const fromDraft = sheet({ id: 24, title: "初稿轉成的學習單", entry: "draft_review" });
+      mockApi(routes({ [WORKSHEETS]: [...worksheets, fromDraft] }));
+      if (view === "list") window.localStorage.setItem("manna.mywork.view", "list");
+      renderApp("/prep");
+      await screen.findByRole("list", { name: "我的作品" });
+      expect(within(card("最新的獨立學習單")).getByText("草稿")).toHaveClass("mywork-tag", "is-draft");
+      for (const title of ["獨立的學習單", "初稿轉成的學習單", "The Umbrella Stand"]) {
+        expect(within(card(title)).queryByText("草稿"), title).not.toBeInTheDocument();
+      }
+      // 草稿 is not 初稿: the worksheet that came from 初稿檢核 keeps its own tag only.
+      expect(within(card("初稿轉成的學習單")).getByText("來自初稿檢核")).toBeInTheDocument();
+    },
+  );
 
   it("switches between cards and the list, keeps the choice, and keeps the list as it was", async () => {
     signIn();

@@ -1,7 +1,7 @@
 import { shortDateTime } from "../lib/time";
 import { InlineConfirm } from "../components/InlineConfirm";
 import { MY_WORK_VIEW_KEY, readStored, writeStored } from "../lib/storage";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { api, errorMessage } from "../api/client";
 import type {
@@ -15,9 +15,10 @@ import type {
 import { ErrorText, Loading } from "../components/common";
 import { ShareDialog } from "../components/community/ShareDialog";
 import { useApp } from "../context/AppContext";
-import { WorkCard, WorkCardSkeleton, type WorkCardData } from "../components/mywork/WorkCard";
+import { DraftMark, WorkCard, WorkCardSkeleton, type WorkCardData } from "../components/mywork/WorkCard";
+import { DeleteLessonDialog } from "../components/unit/DeleteDialogs";
 import { STEPWISE_TAG, TOOL_NAME } from "../lib/create";
-import { stepwiseProgress } from "../lib/sop";
+import { stepwiseProgress, stepwiseStanding } from "../lib/sop";
 import { DELETE_CONFIRM, NEXT_LABEL, PREP_SESSIONS_CHANGED, sessionTitle } from "../lib/prep";
 import { LEVEL_LABEL } from "../lib/worksheet";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
@@ -114,7 +115,18 @@ function worksheetDetail(w: WorksheetSummary): string[] {
   ].filter((p): p is string => Boolean(p));
 }
 
+/** The list view's line for a lesson: its unit and where it stands (a card says the latter on its preview). */
 const lessonDetail = (l: StepwiseLesson): string[] => [l.unit_title, stepwiseProgress(l.next_step)];
+
+/**
+ * 草稿: what is not done yet. A 逐步設計 lesson with a step still empty, a worksheet not yet made;
+ * a prep session is never one (its card shows what it made).
+ */
+function isDraft(item: Item): boolean {
+  if (item.type === "lesson") return item.lesson.next_step !== null;
+  if (item.type === "worksheet") return !item.worksheet.generated;
+  return false;
+}
 
 const DRAFT_ORIGIN_TAG = "來自初稿檢核";
 
@@ -122,12 +134,14 @@ const worksheetName = (w: WorksheetSummary) => w.title || "未命名的學習單
 
 /** What a card shows of an item. */
 function cardOf(item: Item): WorkCardData {
+  const draft = isDraft(item);
   if (item.type === "session") {
     const s = item.session;
     return {
       title: sessionTitle(s),
       href: `/prep/${s.id}`,
       tag: sessionTag(s),
+      draft,
       detail: sessionDetail(s).join("，"),
       when: shortDateTime(s.updated_at),
       worksheet: s.preview_worksheet ?? null,
@@ -140,11 +154,14 @@ function cardOf(item: Item): WorkCardData {
       title: l.title,
       href: `/lessons/${l.id}`,
       tag: STEPWISE_TAG,
-      detail: lessonDetail(l).join("，"),
+      draft,
+      // Where it stands is said once, on the preview (there is no page to show): the line under
+      // the title is the unit alone.
+      detail: l.unit_title,
       when: shortDateTime(l.updated_at),
       worksheet: null,
-      // No page to show: the preview says where the lesson stands.
-      text: stepwiseProgress(l.next_step),
+      text: stepwiseStanding(l.steps_done, l.next_step),
+      textIsStatus: true,
     };
   }
   const w = item.worksheet;
@@ -152,6 +169,7 @@ function cardOf(item: Item): WorkCardData {
     title: worksheetName(w),
     href: `/worksheets/${w.id}`,
     tag: worksheetTag(w),
+    draft,
     detail: worksheetDetail(w).join("，"),
     when: shortDateTime(w.updated_at),
     // Only a generated worksheet has a first page.
@@ -182,9 +200,11 @@ const time = (iso: string) => {
 };
 
 /**
- * 我的作品: every prep session and every worksheet made outside one, newest first, as cards or a
- * list. Every item has 刪除; a session's takes its worksheets with it. While the community is on,
- * an item with a worksheet also has 分享 (已分享 once shared): the dialog of 社群 → 我的分享.
+ * 我的作品: every prep session, every worksheet made outside one and every 逐步設計 lesson, newest
+ * first, as cards or a list. What is not done yet says 「草稿」. Every item has 刪除: a session's
+ * takes its worksheets with it, and a lesson's opens the unit page's 刪除課例 dialog, which says
+ * what goes with it first. While the community is on, an item with a worksheet also has 分享 (已分享
+ * once shared): the dialog of 社群 → 我的分享.
  */
 export function PrepListPage() {
   useDocumentTitle("我的作品");
@@ -209,6 +229,17 @@ export function PrepListPage() {
   const shareRequest = useRef(0);
   /** After a delete the card (and the focused button) is gone: focus goes to the list. */
   const listRef = useRef<HTMLUListElement>(null);
+  /** The lesson whose 刪除課例 dialog is open, and the 刪除 that opened it. */
+  const [deletingLesson, setDeletingLesson] = useState<StepwiseLesson | null>(null);
+  const lessonOpener = useRef<HTMLButtonElement | null>(null);
+  // Stable (the dialog asks once, when it closes): back to 刪除 when it is still there, else the list.
+  const afterLessonDialog = useCallback(
+    () =>
+      lessonOpener.current?.isConnected
+        ? lessonOpener.current
+        : (listRef.current ?? document.getElementById("main-content")),
+    [],
+  );
 
   const typeParam = params.get("type");
   const filter: Filter = isFilter(typeParam) ? typeParam : "all";
@@ -327,9 +358,15 @@ export function PrepListPage() {
     );
   }
 
-  /** What an item has besides its link: 分享 and 刪除 (a 逐步設計 lesson has neither). */
+  /** The lesson is gone on the server, and the worksheets linked to it with it. */
+  function lessonDeleted(id: number) {
+    setLessons((rows) => rows?.filter((r) => r.id !== id) ?? null);
+    setWorksheets((rows) => rows?.filter((w) => w.lesson?.id !== id) ?? null);
+    setDeletingLesson(null);
+  }
+
+  /** What an item has besides its link: 分享 and 刪除 (a 逐步設計 lesson has no worksheet to share). */
   function tools(item: Item) {
-    if (item.type === "lesson") return undefined;
     return (
       <>
         {shareControl(item)}
@@ -338,10 +375,28 @@ export function PrepListPage() {
     );
   }
 
-  /** The delete controls of an item: the same in both views (none for a 逐步設計 lesson). */
+  /** The delete controls of an item: the same in both views. */
   function deleteControl(item: Item) {
-    // A lesson is deleted on its unit page, where what goes with it (worksheets, 上課紀錄) is said first.
-    if (item.type === "lesson") return undefined;
+    if (item.type === "lesson") {
+      // Not the in-place confirm: a lesson takes its worksheets and 上課紀錄 with it, so the unit
+      // page's dialog says how many first.
+      const lesson = item.lesson;
+      return (
+        <button
+          type="button"
+          className="text-link is-plain"
+          aria-label={`刪除 ${lesson.title}`}
+          aria-haspopup="dialog"
+          onClick={(event) => {
+            lessonOpener.current = event.currentTarget;
+            setConfirming(null);
+            setDeletingLesson(lesson);
+          }}
+        >
+          刪除
+        </button>
+      );
+    }
     return (
       <>
         <InlineConfirm
@@ -444,14 +499,22 @@ export function PrepListPage() {
                 item.type === "session" ? (
                   <SessionRow key={item.key} s={item.session} tools={tools(item)} />
                 ) : item.type === "lesson" ? (
-                  <LessonRow key={item.key} l={item.lesson} />
+                  <LessonRow key={item.key} l={item.lesson} draft={isDraft(item)} tools={tools(item)} />
                 ) : (
-                  <WorksheetRow key={item.key} w={item.worksheet} tools={tools(item)} />
+                  <WorksheetRow key={item.key} w={item.worksheet} draft={isDraft(item)} tools={tools(item)} />
                 ),
               )}
             </ul>
           )}
         </>
+      )}
+      {deletingLesson && (
+        <DeleteLessonDialog
+          lesson={deletingLesson}
+          returnFocus={afterLessonDialog}
+          onClose={() => setDeletingLesson(null)}
+          onDeleted={() => lessonDeleted(deletingLesson.id)}
+        />
       )}
       {sharing && (
         <ShareDialog
@@ -466,6 +529,17 @@ export function PrepListPage() {
   );
 }
 
+
+/** The row's type tag, and 「草稿」 beside it when the work is not done yet: one item of the meta line. */
+function RowTags({ tag, draft }: { tag: string | null; draft: boolean }) {
+  return (
+    <>
+      {tag && <span className="mywork-tag">{tag}</span>}
+      {draft && <DraftMark />}
+    </>
+  );
+}
+
 function SessionRow({ s, tools }: { s: PrepSessionSummary; tools: ReactNode }) {
   const tag = sessionTag(s);
   return (
@@ -476,11 +550,7 @@ function SessionRow({ s, tools }: { s: PrepSessionSummary; tools: ReactNode }) {
         </h3>
         <MetaList
           className="meta"
-          items={[
-            tag && <span key="tag" className="mywork-tag">{tag}</span>,
-            ...sessionDetail(s),
-            shortDateTime(s.updated_at),
-          ]}
+          items={[tag && <RowTags key="tag" tag={tag} draft={false} />, ...sessionDetail(s), shortDateTime(s.updated_at)]}
         />
       </div>
       <div className="row-tools">{tools}</div>
@@ -488,7 +558,7 @@ function SessionRow({ s, tools }: { s: PrepSessionSummary; tools: ReactNode }) {
   );
 }
 
-function LessonRow({ l }: { l: StepwiseLesson }) {
+function LessonRow({ l, draft, tools }: { l: StepwiseLesson; draft: boolean; tools: ReactNode }) {
   return (
     <li className="row">
       <div>
@@ -497,14 +567,19 @@ function LessonRow({ l }: { l: StepwiseLesson }) {
         </h3>
         <MetaList
           className="meta"
-          items={[<span key="tag" className="mywork-tag">{STEPWISE_TAG}</span>, ...lessonDetail(l), shortDateTime(l.updated_at)]}
+          items={[
+            <RowTags key="tag" tag={STEPWISE_TAG} draft={draft} />,
+            ...lessonDetail(l),
+            shortDateTime(l.updated_at),
+          ]}
         />
       </div>
+      <div className="row-tools">{tools}</div>
     </li>
   );
 }
 
-function WorksheetRow({ w, tools }: { w: WorksheetSummary; tools: ReactNode }) {
+function WorksheetRow({ w, draft, tools }: { w: WorksheetSummary; draft: boolean; tools: ReactNode }) {
   return (
     <li className="row">
       <div>
@@ -513,7 +588,11 @@ function WorksheetRow({ w, tools }: { w: WorksheetSummary; tools: ReactNode }) {
         </h3>
         <MetaList
           className="meta"
-          items={[<span key="tag" className="mywork-tag">{worksheetTag(w)}</span>, ...worksheetDetail(w), shortDateTime(w.updated_at)]}
+          items={[
+            <RowTags key="tag" tag={worksheetTag(w)} draft={draft} />,
+            ...worksheetDetail(w),
+            shortDateTime(w.updated_at),
+          ]}
         />
       </div>
       <div className="row-tools">{tools}</div>
