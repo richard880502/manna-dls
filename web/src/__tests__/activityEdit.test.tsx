@@ -172,6 +172,7 @@ describe("課堂活動的一部分", () => {
 
     await user.click(within(screen.getByRole("form", { name: "編輯學習目標" })).getByRole("button", { name: "取消" }));
     expect(screen.queryByRole("form", { name: "編輯學習目標" })).toBeNull();
+    expect(screen.getByRole("button", { name: "編輯學習目標" })).toHaveFocus();
     expect(lastPut).toBeUndefined();
 
     await user.click(screen.getByRole("button", { name: "編輯課前準備" }));

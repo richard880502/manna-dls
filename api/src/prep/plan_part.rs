@@ -198,17 +198,27 @@ fn apply_goals(plan: &mut ActivityPlan, goals: &[GoalText]) -> Result<(), String
     if goals.len() != plan.goals.len() {
         return Err("目標的數量不能改。".to_string());
     }
-    for t in goals {
-        within("學習目標（中文）", &t.zh, GOAL_ZH_CHARS)?;
-        within("學習目標（英文）", &t.en, GOAL_EN_CHARS)?;
+    // A goal the teacher wrote is stored up to `TEACHER_GOAL_CHARS`, so editing it may be that
+    // long too; the others keep the model's limits.
+    for (g, t) in plan.goals.iter().zip(goals) {
+        within(
+            "學習目標（中文）",
+            &t.zh,
+            goal_chars(g.from_teacher, GOAL_ZH_CHARS),
+        )?;
+        within(
+            "學習目標（英文）",
+            &t.en,
+            goal_chars(g.from_teacher, GOAL_EN_CHARS),
+        )?;
         within("目標的關係", &t.relation, RELATION_CHARS)?;
         if t.zh.trim().is_empty() && t.en.trim().is_empty() {
             return Err("目標不能空白，請寫中文或英文。".to_string());
         }
     }
     for (g, t) in plan.goals.iter_mut().zip(goals) {
-        g.zh = clean_text(&t.zh, GOAL_ZH_CHARS);
-        g.en = clean_text(&t.en, GOAL_EN_CHARS);
+        g.zh = clean_text(&t.zh, goal_chars(g.from_teacher, GOAL_ZH_CHARS));
+        g.en = clean_text(&t.en, goal_chars(g.from_teacher, GOAL_EN_CHARS));
         g.relation = if g.kind == Some(GoalKind::Language) {
             clean_text(&t.relation, RELATION_CHARS)
         } else {
@@ -216,6 +226,16 @@ fn apply_goals(plan: &mut ActivityPlan, goals: &[GoalText]) -> Result<(), String
         };
     }
     Ok(())
+}
+
+/// How long a goal's `zh` or `en` may be: a goal the teacher wrote is kept as written, up to the
+/// length of the objective field; otherwise the language's own limit, given by `default`.
+fn goal_chars(from_teacher: bool, default: usize) -> usize {
+    if from_teacher {
+        TEACHER_GOAL_CHARS
+    } else {
+        default
+    }
 }
 
 fn apply_prepare(plan: &mut ActivityPlan, p: &Prepare) -> Result<(), String> {
@@ -281,7 +301,8 @@ fn apply_prepare(plan: &mut ActivityPlan, p: &Prepare) -> Result<(), String> {
 
 fn apply_step(plan: &mut ActivityPlan, part: PartRef, s: &Step) -> Result<(), String> {
     let index = step_index(plan, part)?;
-    if s.title.trim().is_empty() {
+    // A step the model left without a title stays that way; a teacher does not have to give one.
+    if s.title.trim().is_empty() && !plan.steps[index].title.trim().is_empty() {
         return Err("步驟要有名稱。".to_string());
     }
     within("步驟名稱", &s.title, STEP_TITLE_CHARS)?;
@@ -299,12 +320,24 @@ fn apply_step(plan: &mut ActivityPlan, part: PartRef, s: &Step) -> Result<(), St
     if !grouping.is_empty() && !GROUPINGS.contains(&grouping) {
         return Err("分組方式不對。".to_string());
     }
+    // A role with neither a 角色 nor a 工作 is not a role; one with only one of the two is an
+    // edit the teacher has to finish.
+    let roles: Vec<&Role> = s
+        .roles
+        .iter()
+        .filter(|r| !(r.role.trim().is_empty() && r.task.trim().is_empty()))
+        .collect();
+    for r in &roles {
+        if r.role.trim().is_empty() || r.task.trim().is_empty() {
+            return Err("每個角色都要寫角色和工作。".to_string());
+        }
+    }
     match grouping {
-        GROUP_PAIR => roles_ok(s.roles.len(), 2)?,
-        GROUP_SMALL => roles_ok(s.roles.len(), ROLES_MAX)?,
+        GROUP_PAIR => roles_ok(roles.len(), 2)?,
+        GROUP_SMALL => roles_ok(roles.len(), ROLES_MAX)?,
         _ => {}
     }
-    for r in &s.roles {
+    for r in &roles {
         within("角色", &r.role, ROLE_CHARS)?;
         within("角色的工作", &r.task, ROLE_TASK_CHARS)?;
     }
@@ -341,8 +374,7 @@ fn apply_step(plan: &mut ActivityPlan, part: PartRef, s: &Step) -> Result<(), St
         minutes: s.minutes,
         idea: s.idea.clone(),
         grouping: s.grouping.clone(),
-        roles: s
-            .roles
+        roles: roles
             .iter()
             .map(|r| RawRole {
                 role: r.role.clone(),
@@ -605,6 +637,16 @@ mod tests {
                 "語言技能只能是聽、說、讀、寫。".to_string(),
             ),
             (
+                pref(PartKind::Step, Some(1)),
+                {
+                    let mut v = step_json();
+                    v["grouping"] = json!(GROUP_SMALL);
+                    v["roles"] = json!([{ "role": "組長", "task": "  " }]);
+                    v
+                },
+                "每個角色都要寫角色和工作。".to_string(),
+            ),
+            (
                 pref(PartKind::Step, Some(9)),
                 step_json(),
                 "找不到這個步驟。".to_string(),
@@ -622,12 +664,13 @@ mod tests {
         p.goals[0].from_teacher = true;
         p.goals[1].category = Some(LanguageCategory::Strategy);
         p.goals[1].supports = Some(1);
+        let long = "課".repeat(250);
         let after = json!([
-            { "zh": "學生能讀懂課文大意", "en": "Students read for gist" },
+            { "zh": long.clone(), "en": "Students read for gist" },
             { "zh": "學生能用過去式描述經驗", "en": "Students use the past tense", "relation": "學生要用過去式，才能讀懂課文" },
         ]);
         apply_part(&mut p, pref(PartKind::Goals, None), &after).unwrap();
-        assert_eq!(p.goals[0].zh, "學生能讀懂課文大意");
+        assert_eq!(p.goals[0].zh, long);
         assert_eq!(p.goals[0].curriculum_codes, vec!["C1".to_string()]);
         assert!(p.goals[0].from_teacher);
         assert_eq!(p.goals[0].relation, "");

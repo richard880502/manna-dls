@@ -17,14 +17,18 @@ import { PlanStepForm } from "./PlanStepForm";
 /** 高層次問題的層次：伺服器只收這三個。 */
 const QUESTION_LEVELS: Bloom[] = ["analyze", "evaluate", "create"];
 
-/** 卡片上怎麼稱呼一個目標（內容目標 1、語言目標 1；舊規劃沒有 kind，只有 目標 1），以及它是不是語言目標。 */
-function goalKinds(goals: ActivityGoal[]): Array<{ name: string; language: boolean }> {
+/** 卡片上怎麼稱呼一個目標（內容目標 1、語言目標 1；舊規劃沒有 kind，只有 目標 1），以及它是不是語言目標、是不是老師給的。 */
+function goalKinds(goals: ActivityGoal[]): Array<{ name: string; language: boolean; teacher: boolean }> {
   const counts: Record<string, number> = {};
   return goals.map((goal) => {
     const kind: string = goal.kind ?? "";
     counts[kind] = (counts[kind] ?? 0) + 1;
     const label = kind === "content" ? "內容目標" : kind === "language" ? "語言目標" : "目標";
-    return { name: `${label} ${counts[kind]}`, language: kind === "language" };
+    return {
+      name: `${label} ${counts[kind]}`,
+      language: kind === "language",
+      teacher: "from_teacher" in goal && goal.from_teacher === true,
+    };
   });
 }
 
@@ -55,7 +59,8 @@ export function PlanPartEditor({ plan, target, saving, error, onSave, onCancel }
         onSave(draft);
       }}
       onKeyDown={(event) => {
-        if (event.key === "Escape") onCancel();
+        // Esc 在注音選字單開著時只關選字單：這時不要把打了一半的稿丟掉。
+        if (event.key === "Escape" && !event.nativeEvent.isComposing) onCancel();
       }}
     >
       {target.part === "goals" && (
@@ -107,7 +112,7 @@ function GoalsForm({ goals, value, disabled, onChange }: {
           <textarea
             id={`${id}-zh-${i}`}
             rows={2}
-            maxLength={PLAN_LIMITS.goalZh}
+            maxLength={kinds[i]?.teacher ? PLAN_LIMITS.teacherGoal : PLAN_LIMITS.goalZh}
             value={goal.zh}
             disabled={disabled}
             onChange={(event) => onChange(value.map((g, n) => (n === i ? { ...g, zh: event.target.value } : g)))}
@@ -117,7 +122,7 @@ function GoalsForm({ goals, value, disabled, onChange }: {
             id={`${id}-en-${i}`}
             rows={2}
             lang="en"
-            maxLength={PLAN_LIMITS.goalEn}
+            maxLength={kinds[i]?.teacher ? PLAN_LIMITS.teacherGoal : PLAN_LIMITS.goalEn}
             value={goal.en}
             disabled={disabled}
             onChange={(event) => onChange(value.map((g, n) => (n === i ? { ...g, en: event.target.value } : g)))}

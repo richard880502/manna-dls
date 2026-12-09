@@ -220,11 +220,13 @@ export function ActivityCard({ plan, interactionId, edit }: {
     locked: boolean;
     /** After a save: the page reads the session again. */
     refresh: () => void;
+    /** 頁面上這一輪的 plan_edited_at：比剛存好的舊時，卡片先顯示剛存好的內容。 */
+    editedAt?: string | null;
   };
 }) {
   const [editing, setEditing] = useState<{ ref: PlanPartRef; before: PlanPartValue } | null>(null);
-  /** The plan a save returned, shown until the page's refresh brings a new `plan` object. */
-  const [saved, setSaved] = useState<{ base: ActivityPlan; plan: ActivityPlan } | null>(null);
+  /** The plan a save returned, shown until the page's `editedAt` catches up with it. */
+  const [saved, setSaved] = useState<{ plan: ActivityPlan; editedAt: string } | null>(null);
   const [conflict, setConflict] = useState<{ key: string; message: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -232,7 +234,11 @@ export function ActivityCard({ plan, interactionId, edit }: {
   /** The part whose 「編輯」 button takes the focus back after a save. */
   const [focusAfter, setFocusAfter] = useState<{ key: string } | null>(null);
 
-  const shownPlan = saved && saved.base === plan ? saved.plan : plan;
+  // The saved plan is shown while the page's `editedAt` is missing or older than the saved one;
+  // once the page has caught up (or a later edit came from elsewhere) the prop wins.
+  const pageEditedAt = Date.parse(edit?.editedAt ?? "");
+  const savedEditedAt = saved ? Date.parse(saved.editedAt) : 0;
+  const shownPlan = saved && (Number.isNaN(pageEditedAt) || pageEditedAt < savedEditedAt) ? saved.plan : plan;
   const cited = new Map(shownPlan.curriculum.map((c) => [c.code, c.text]));
   const groups = goalGroups(shownPlan);
   const review = reviewText(shownPlan);
@@ -250,6 +256,7 @@ export function ActivityCard({ plan, interactionId, edit }: {
   }
 
   function cancelEdit() {
+    if (editing) setFocusAfter({ key: partKey(editing.ref) });
     setEditing(null);
   }
 
@@ -260,13 +267,14 @@ export function ActivityCard({ plan, interactionId, edit }: {
     try {
       const turn = await api.savePlanPart(edit.sessionId, edit.turnId, { ...current.ref, before: current.before, after });
       const next = activityOf(turn);
-      if (next) setSaved({ base: plan, plan: next });
+      if (next && turn.plan_edited_at) setSaved({ plan: next, editedAt: turn.plan_edited_at });
       setEditing(null);
       setFocusAfter({ key: partKey(current.ref) });
       edit.refresh();
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         setEditing(null);
+        setFocusAfter({ key: partKey(current.ref) });
         setConflict({ key: partKey(current.ref), message: errorMessage(err) });
         edit.refresh();
       } else {
@@ -297,7 +305,7 @@ export function ActivityCard({ plan, interactionId, edit }: {
     saving,
     error,
     button: editButton(key, target),
-    note: conflict && conflict.key === key ? <p className="quiet-note" role="status">{conflict.message}</p> : undefined,
+    note: conflict && conflict.key === key ? <p className="quiet-note" role="alert">{conflict.message}</p> : undefined,
     onStart: () => startEdit(target),
     onSave: (after) => {
       if (editing) void savePart(editing, after);

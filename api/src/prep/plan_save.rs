@@ -84,12 +84,12 @@ pub async fn save_part(
         .ok_or(AppError::Conflict(MSG_NOT_DONE.into()))?;
     let current = part_value(&plan, req.part).map_err(AppError::bad_request)?;
 
-    let mut edited = plan;
-    apply_part(&mut edited, req.part, &req.after).map_err(AppError::bad_request)?;
     let before = normalised(req.part, &req.before).map_err(AppError::bad_request)?;
     if before != current {
         return Err(AppError::Conflict(MSG_CHANGED.into()));
     }
+    let mut edited = plan;
+    apply_part(&mut edited, req.part, &req.after).map_err(AppError::bad_request)?;
     let after_value = part_value(&edited, req.part).map_err(AppError::bad_request)?;
     if after_value == current {
         return Ok(false);

@@ -201,6 +201,8 @@ export const PLAN_WORDS = {
 
 /** 與 api/src/prep/plan/model.rs 的上限相同：伺服器超過就回 400，所以編輯欄位用同樣的上限 */
 export const PLAN_LIMITS = {
+  /** 老師自己寫的目標（from_teacher）最多 300 字，與伺服器的 TEACHER_GOAL_CHARS 相同。 */
+  teacherGoal: 300,
   goalZh: 150,
   goalEn: 200,
   relation: 200,

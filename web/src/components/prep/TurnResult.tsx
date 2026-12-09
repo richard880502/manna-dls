@@ -93,7 +93,7 @@ export function TurnResult({
           <ActivityCard
             plan={kitPlan}
             interactionId={turn.interaction_id}
-            edit={{ sessionId: id, turnId: turn.id, locked, refresh }}
+            edit={{ sessionId: id, turnId: turn.id, locked, refresh, editedAt: turn.plan_edited_at }}
           />
         ) : (
           turn.status === "running" &&
@@ -133,7 +133,7 @@ export function TurnResult({
     return (
       <div className="prep-kit">
         <ActivityDownload sessionId={id} turnId={turn.id} />
-        <ActivityCard plan={plan} interactionId={turn.interaction_id} edit={{ sessionId: id, turnId: turn.id, locked, refresh }} />
+        <ActivityCard plan={plan} interactionId={turn.interaction_id} edit={{ sessionId: id, turnId: turn.id, locked, refresh, editedAt: turn.plan_edited_at }} />
         <SiopCheckPanel sessionId={id} turn={turn} quiet={stepsShown} />
       </div>
     );
