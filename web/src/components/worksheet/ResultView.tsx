@@ -38,7 +38,7 @@ import { EndWordTables } from "./WordTables";
 
 export type { BlockTarget } from "./BlockSection";
 
-/** The full page's file name for the exports (the menu itself is in the workspace's toolbar). */
+/** The file name for exports (the menu itself is in the workspace's toolbar). */
 function ExportFilename({ ws, level }: { ws: WorksheetController; level: WsLevel }) {
   const code = versionCode(ws.state?.content.levels ?? [], level, ws.state?.content.student_order);
   const id = useId();
@@ -63,11 +63,6 @@ interface ResultViewProps {
   level: WsLevel;
   onLevel: (level: WsLevel) => void;
   audience: WsAudience;
-  /**
-   * The editor sits beside the prep conversation (about half a screen): the tools that belong to
-   * the full page (the file name, linking the lesson) are left to it.
-   */
-  embedded?: boolean;
   /** Something else (a chat turn) is changing the worksheet: everything is read-only meanwhile. */
   frozen?: boolean;
   /** The AI call that made a block (for 有幫助／不合用); without it nothing is rated. */
@@ -95,7 +90,6 @@ export function ResultView({
   level,
   onLevel,
   audience,
-  embedded = false,
   frozen = false,
   interactionOf = NO_INTERACTION,
   highlight = NO_BLOCKS,
@@ -162,7 +156,7 @@ export function ResultView({
     audience === "student" && code ? `${versionLabel(code)} ${AUDIENCE_LABEL.student}` : `${LEVEL_LABEL[current]} ${AUDIENCE_LABEL[audience]}`;
 
   return (
-    <div className={`ws-result${embedded ? " is-embedded" : ""}`}>
+    <div className="ws-result">
       <SopSyncNotice ws={ws} />
 
       {/* One version only: no tab that says 「一般版」 for nothing. */}
@@ -346,8 +340,8 @@ export function ResultView({
         </p>
       </article>
 
-      {!embedded && <ExportFilename ws={ws} level={current} />}
-      {!embedded && <LessonLinkControls ws={ws} />}
+      <ExportFilename ws={ws} level={current} />
+      <LessonLinkControls ws={ws} />
     </div>
   );
 }

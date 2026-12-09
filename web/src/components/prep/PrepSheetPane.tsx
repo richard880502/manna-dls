@@ -12,6 +12,8 @@ import { useBlockSpot } from "../../lib/useBlockSpot";
 import { WorksheetTextPanel } from "../worksheet/MaterialPane";
 import { OptionsView } from "../worksheet/OptionsView";
 import { ResourcesPanel } from "../worksheet/ResourcesPanel";
+import { WorksheetSource } from "../worksheet/WorksheetSource";
+import { SaveStatus } from "../worksheet/workspace/SaveStatus";
 import { WorksheetWorkspace, type WorkspaceChat } from "../worksheet/workspace/WorksheetWorkspace";
 import { useFlushOnUnmount, useWorksheet } from "../worksheet/useWorksheet";
 
@@ -61,6 +63,8 @@ export function PrepSheetPane({
   decisionSlot,
   onShowSheet,
   onDecisionSettled,
+  draftBlock,
+  onDraftBlockHandled,
   text,
   onInfo,
 }: {
@@ -79,6 +83,9 @@ export function PrepSheetPane({
   onShowSheet?: () => void;
   /** The card went away by her answer and none follows: where the focus goes. */
   onDecisionSettled?: () => void;
+  /** The section to show on arrival from 初稿檢核. */
+  draftBlock?: string;
+  onDraftBlockHandled?: () => void;
   text?: SheetText;
   /** Told what the page shows of this worksheet whenever it changes, and null when the pane goes. */
   onInfo?: (info: SheetInfo | null) => void;
@@ -90,15 +97,23 @@ export function PrepSheetPane({
   // panel is mounted the first time it is opened and then kept, so what is typed there stays.
   const sideIds = useId();
   const [view, setView] = useState<SideView>("main");
-  const [mounted, setMounted] = useState<ReadonlySet<SideView>>(() => new Set(["main"]));
+  // Load resources even before the tab is opened: the editor's blocks also show their own links.
+  const [mounted, setMounted] = useState<ReadonlySet<SideView>>(() => new Set(["main", "resources"]));
   const sideSlots = useRef<HTMLDivElement>(null);
   /** 調整設定: the settings form in the sheet's place until it generates or 回到學習單. */
   const [adjusting, setAdjusting] = useState(false);
   /** 修改課文 / 只選要用的段落, from the 課文 panel or the settings form. */
   const [fix, setFix] = useState<"edit" | "pick" | null>(null);
-  const spot = useBlockSpot();
+  const { lit: spotLit, show: spotBlock } = useBlockSpot();
   const { highlight: chatLit } = chat;
-  const lit = useMemo(() => new Set([...chatLit, ...spot.lit]), [chatLit, spot.lit]);
+  const lit = useMemo(() => new Set([...chatLit, ...spotLit]), [chatLit, spotLit]);
+  useEffect(() => {
+    if (!draftBlock || !ws.state?.draft_review || !ws.state.generated) return;
+    onDraftBlockHandled?.();
+    if (ws.state.content.blocks.some((entry) => entry.id === draftBlock && entry.enabled)) {
+      spotBlock(draftBlock);
+    }
+  }, [draftBlock, onDraftBlockHandled, spotBlock, ws.state]);
 
   function choose(next: SideView) {
     setView(next);
@@ -191,6 +206,8 @@ export function PrepSheetPane({
   const main = options ? (
     <div className="prep-sheet-options">
       <h2 className="prep-options-title">{state.generated ? "調整設定" : "做一份學習單"}</h2>
+      <WorksheetSource state={state} />
+      <SaveStatus ws={ws} />
       <OptionsView
         ws={ws}
         onGenerated={() => setAdjusting(false)}
@@ -216,7 +233,7 @@ export function PrepSheetPane({
             onShowSheet?.();
             setAdjusting(false);
             setView("main");
-            spot.show(blockId, 80, { fallback: () => null });
+            spotBlock(blockId, 80, { fallback: () => null });
           }}
         />,
         decisionSlot,
@@ -275,7 +292,7 @@ export function PrepSheetPane({
                   // The link is in the check, which this hides: focus follows to the block (or the tab).
                   setAdjusting(false);
                   setView("main");
-                  spot.show(blockId, 80, { fallback: () => document.getElementById(sideTabId(sideIds, "main")) });
+                  spotBlock(blockId, 80, { fallback: () => document.getElementById(sideTabId(sideIds, "main")) });
                 }}
               />
             </div>

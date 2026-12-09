@@ -12,8 +12,10 @@ import type {
   WorksheetState,
   WsSheet,
 } from "../api/types";
+import { openBarPopover } from "../test/menus";
 import { worksheetContent, worksheetState, wsSheet } from "../test/fixtures/worksheet";
-import { piTeacher, baseRoutes, mockApi, renderApp, respond, signIn, type MockCall, teacher } from "../test/mockApi";
+import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
+import { piTeacher, baseRoutes, renderApp, respond, signIn, type MockCall, teacher } from "../test/mockApi";
 
 const nav = () => within(screen.getByRole("navigation", { name: "主要導覽" }));
 
@@ -553,13 +555,17 @@ describe("社群: 改編自", () => {
       "GET /api/worksheets/90": wsState({ id: 11, title: "雨傘架的故事", owner_name: "一位老師" }),
       "GET /api/worksheets/91": wsState(null),
     });
+    const user = userEvent.setup();
     const first = renderApp("/worksheets/90");
+    await screen.findByRole("button", { name: "關於這份學習單" });
+    await openBarPopover(user, "關於這份學習單");
     expect(await screen.findByText(line("改編自「雨傘架的故事」（一位老師）"))).toBeInTheDocument();
     // 「一位老師」 has no card, so it is not a link.
     expect(screen.queryByRole("link", { name: "一位老師" })).toBeNull();
     first.unmount();
     renderApp("/worksheets/91");
-    await screen.findByRole("heading", { name: "改過的學習單", level: 1 });
+    await screen.findByRole("button", { name: "關於這份學習單" });
+    await openBarPopover(user, "關於這份學習單");
     expect(screen.queryByText(/改編自/)).toBeNull();
   });
 
@@ -573,6 +579,8 @@ describe("社群: 改編自", () => {
       ]),
     });
     renderApp("/worksheets/90");
+    await screen.findByRole("button", { name: "關於這份學習單" });
+    await openBarPopover(userEvent.setup(), "關於這份學習單");
     expect(await screen.findByText(line("改編自「雨傘架的故事」（一位老師）、「第二份」（T-2026-007）"))).toBeInTheDocument();
     // A named source opens its card (#313).
     expect(screen.getByRole("link", { name: "T-2026-007" })).toHaveAttribute("href", "/community/teachers/card-7");

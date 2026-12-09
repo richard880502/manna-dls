@@ -125,11 +125,8 @@ describe("the chat page has what the full editor page had (#345)", () => {
     let made = false;
     const api = mockApi(
       routes(() => (made ? sheet() : sheet({ generated: false })), opened(), {
-        [`POST ${WS}/generate`]: () => {
-          made = true;
-          return respond(202, sheet({ generated: false, running: true }));
-        },
-        [`GET ${WS}/jobs`]: { running: false, jobs: [], version_no: 3 },
+        [`POST ${WS}/generate`]: respond(202, sheet({ generated: false, running: true })),
+        [`GET ${WS}/jobs`]: () => ({ running: !made, jobs: [], version_no: 3 }),
       }),
     );
     const user = userEvent.setup();
@@ -144,6 +141,7 @@ describe("the chat page has what the full editor page had (#345)", () => {
     await user.click(pane().getByRole("button", { name: "產生學習單" }));
     await waitFor(() => expect(api.callsTo("POST", `${WS}/generate`)).toHaveLength(1));
     expect(await pane().findByRole("status", { name: "產生進度" })).toBeInTheDocument();
+    made = true;
     expect(await pane().findByRole("textbox", { name: "題目 1" })).toHaveValue(PROMPT);
     expect(pane().queryByRole("heading", { name: "做一份學習單" })).not.toBeInTheDocument();
   });
@@ -267,8 +265,10 @@ describe("the chat page has what the full editor page had (#345)", () => {
     expect(info.getByText(/依版型/)).toBeInTheDocument();
     expect(info.getByRole("link", { name: "我的版型" })).toHaveAttribute("href", "/templates/4");
 
-    expect(await screen.findByRole("link", { name: "測試單元" })).toHaveAttribute("href", "/units/31");
-    expect(screen.getByRole("link", { name: "第 1 課" })).toHaveAttribute("href", "/lessons/21");
+    const unit = await screen.findByRole("link", { name: "測試單元" });
+    expect(unit).toHaveAttribute("href", "/units/31");
+    expect(within(unit.closest("p")!).getByRole("link", { name: "第 1 課" })).toHaveAttribute("href", "/lessons/21");
+    expect(within(screen.getByRole("region", { name: "課例" })).getByRole("button", { name: "取消連結" })).toBeEnabled();
   });
 
   it("the settings form and the conversation wait for each other, and say why", async () => {

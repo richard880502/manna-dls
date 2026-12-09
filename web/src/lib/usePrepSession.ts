@@ -5,7 +5,7 @@ import type { CreatePrepTurnRequest, PrepSession, PrepTurn } from "../api/types"
 import { scrollToEl, scrollToIdWhenReady, whenVisible } from "./scroll";
 import type { SheetFlush } from "../components/prep/PrepSheetPane";
 import { habitWordsSent } from "../components/memory/MemorySuggestions";
-import { chatResult, isWorksheetKind, prepConfig, replyOf } from "./prep";
+import { chatResult, isWorksheetKind, prepConfig, replyOf, SOURCE_TURN_ID } from "./prep";
 import type { RefObject } from "react";
 
 /** How long changed blocks stay highlighted after a revision. */
@@ -26,7 +26,7 @@ export function reviseTargets(turns: PrepTurn[], initial: number | null = null):
   return target;
 }
 
-export function usePrepSession(id: number, editFlush: RefObject<SheetFlush | null>) {
+export function usePrepSession(id: number, editFlush: RefObject<SheetFlush | null>, openedWorksheetId?: number) {
   const [session, setSession] = useState<PrepSession | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -60,10 +60,13 @@ export function usePrepSession(id: number, editFlush: RefObject<SheetFlush | nul
           setFlash({ worksheetId: wsId, ids: new Set(changedIds) });
         }
       }
+    } else if (openedWorksheetId !== undefined) {
+      const opened = [...next.turns].reverse().find((t) => isWorksheetKind(t.kind) && t.worksheet?.id === openedWorksheetId);
+      setPickedTurn(next.source_worksheet?.id === openedWorksheetId ? SOURCE_TURN_ID : opened?.id ?? null);
     }
     previous.current = next;
     setSession(next);
-  }, []);
+  }, [openedWorksheetId]);
 
   useEffect(() => {
     let alive = true;

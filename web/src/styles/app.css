@@ -889,7 +889,7 @@
   display: none;
 }
 
-/* Search and group chips stay in view while the long list scrolls (same offsets as .memory-suggestions.is-floating). */
+/* Search and group chips stay in view while the long list scrolls. */
 .prompts-toolbar {
   position: sticky;
   top: var(--sticky-top);
@@ -1325,21 +1325,6 @@
   align-items: center;
   gap: var(--space-sm);
   margin-top: var(--space-xs);
-}
-
-/* The worksheet page: 「改這一區」 is far below the top, so the question stays in view while she scrolls. */
-.memory-suggestions.is-floating {
-  position: sticky;
-  top: calc(var(--sticky-top) + var(--space-sm));
-  z-index: var(--z-sticky);
-}
-
-.memory-suggestions.is-floating .memory-suggestion {
-  background: var(--color-paper);
-}
-
-.memory-suggestions.is-floating > * {
-  box-shadow: var(--shadow-float);
 }
 
 .memory-group h3 small {

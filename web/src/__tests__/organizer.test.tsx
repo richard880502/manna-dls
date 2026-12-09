@@ -32,7 +32,8 @@ import {
 import { autosaveConfig } from "../lib/useAutosave";
 import { answerLines, newItem, withAnswerFormat } from "../lib/worksheet";
 import { worksheetContent, worksheetState, wsBlock, wsItem } from "../test/fixtures/worksheet";
-import { baseRoutes, mockApi, renderApp, signIn, type MockCall } from "../test/mockApi";
+import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
+import { baseRoutes, renderApp, signIn, type MockCall } from "../test/mockApi";
 
 const WS = "/api/worksheets/5";
 

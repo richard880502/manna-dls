@@ -80,6 +80,24 @@ export const DRAFT_CHECK_QUESTION = "照 SIOP 1-2 的缺項，建議我改哪一
 export const SOURCE_TURN_ID = 0;
 
 /**
+ * Where a worksheet's old address (`/worksheets/:id`, #345) sends the conversation page, in the
+ * navigation state: the worksheet to show beside the chat (a conversation may have several) and,
+ * from 初稿檢核, the block to go to.
+ */
+export interface SheetToShow {
+  worksheetId: number;
+  draftBlock?: string;
+}
+
+/** The navigation state as a `SheetToShow`, or null when it is not one. */
+export function sheetToShow(state: unknown): SheetToShow | null {
+  if (typeof state !== "object" || state === null) return null;
+  const { worksheetId, draftBlock } = state as { worksheetId?: unknown; draftBlock?: unknown };
+  if (typeof worksheetId !== "number") return null;
+  return typeof draftBlock === "string" ? { worksheetId, draftBlock } : { worksheetId };
+}
+
+/**
  * The worksheet the conversation was opened for (用對話修改), as a done worksheet turn before the
  * real ones, so the pane, the picker and the bar treat it as the conversation's first worksheet.
  */

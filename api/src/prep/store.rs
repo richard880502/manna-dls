@@ -660,12 +660,12 @@ pub struct ForWorksheet<'a> {
     pub log: Value,
 }
 
-/// 用對話修改: the conversation of a worksheet made outside one, made the first time it is asked
-/// for. The worksheet row is locked first, so two requests at once make one conversation (the
+/// The conversation of a worksheet made outside one, made the first time the worksheet is opened
+/// (#345). The worksheet row is locked first, so two requests at once make one conversation (the
 /// second gets the first's); a worksheet whose conversation was deleted gets a new one. The new
-/// conversation is the worksheet's (`worksheets.prep_session_id`, so its page shows 「回到備課對話」
-/// and the chat may change it) and remembers it (`prep_sessions.source_worksheet_id`). 404 for a
-/// worksheet that is not the teacher's.
+/// conversation is the worksheet's (`worksheets.prep_session_id`: the chat may change it) and
+/// remembers it (`prep_sessions.source_worksheet_id`). It takes the worksheet's `updated_at`, so
+/// opening it does not move it in 我的作品. 404 for a worksheet that is not the teacher's.
 pub async fn open_for_worksheet(db: &PgPool, new: ForWorksheet<'_>) -> AppResult<Opened> {
     let mut tx = db.begin().await?;
     let row: Option<(Option<i64>,)> = sqlx::query_as(
@@ -717,6 +717,16 @@ pub async fn open_for_worksheet(db: &PgPool, new: ForWorksheet<'_>) -> AppResult
         .bind(session.id)
         .execute(&mut *tx)
         .await?;
+    // Opened, not worked on: 我的作品 keeps it where the worksheet was.
+    sqlx::query(
+        "UPDATE prep_sessions
+            SET updated_at = (SELECT updated_at FROM worksheets WHERE id = $2)
+          WHERE id = $1",
+    )
+    .bind(session.id)
+    .bind(new.worksheet_id)
+    .execute(&mut *tx)
+    .await?;
     let mut log = new.log;
     log["session_id"] = serde_json::json!(session.id);
     crate::audit::log_usage(&mut *tx, new.teacher_id, "prep_session_created", log).await?;
@@ -884,7 +894,8 @@ const SUMMARY_SELECT: &str = "SELECT s.id, s.title, s.material_id, m.title AS ma
         left(lt.result ->> 'title', 120) AS plan_title,
         jsonb_path_query_array(lt.result, '$.steps[0 to 2].title') AS plan_steps,
         left(lt.result ->> 'answer', 300) AS answer_start,
-        s.source_worksheet_id, sw.entry AS source_worksheet_entry, s.teacher_id, s.updated_at, s.created_at
+        s.source_worksheet_id, sw.entry AS source_worksheet_entry, s.teacher_id,
+        GREATEST(s.updated_at, COALESCE(wu.at, s.updated_at)) AS updated_at, s.created_at
    FROM prep_sessions s
    LEFT JOIN materials m ON m.id = s.material_id
    LEFT JOIN classes c ON c.id = s.class_id
@@ -905,13 +916,18 @@ const SUMMARY_SELECT: &str = "SELECT s.id, s.title, s.material_id, m.title AS ma
    -- The last turn: the text of a card without a worksheet picture.
    LEFT JOIN LATERAL (
         SELECT x.kind, x.request, x.result FROM prep_turns x
-         WHERE x.session_id = s.id ORDER BY x.seq DESC LIMIT 1) lt ON TRUE";
+         WHERE x.session_id = s.id ORDER BY x.seq DESC LIMIT 1) lt ON TRUE
+   -- When one of its worksheets was last changed: editing it moves the conversation up.
+   LEFT JOIN LATERAL (
+        SELECT MAX(w.updated_at) AS at FROM worksheets w
+         WHERE w.prep_session_id = s.id AND w.deleted_at IS NULL) wu ON TRUE";
 
-/// The teacher's sessions, newest `updated_at` first.
+/// The teacher's sessions, newest first by the later of their own `updated_at` and their
+/// worksheets'.
 pub async fn list(db: &PgPool, teacher_id: i64) -> sqlx::Result<Vec<Summary>> {
     let rows: Vec<SummaryRow> = sqlx::query_as(&format!(
         "{SUMMARY_SELECT} WHERE s.teacher_id = $1 AND s.deleted_at IS NULL
-          ORDER BY s.updated_at DESC, s.id DESC"
+          ORDER BY updated_at DESC, s.id DESC"
     ))
     .bind(teacher_id)
     .fetch_all(db)

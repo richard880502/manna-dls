@@ -42,7 +42,8 @@ import { autosaveConfig } from "../lib/useAutosave";
 import { emptySettings } from "../lib/worksheet";
 import { prepSession, prepTurn } from "../test/fixtures/prep";
 import { worksheetContent, worksheetState, wsBlock, wsItem, wsSheet } from "../test/fixtures/worksheet";
-import { baseRoutes, mockApi, renderApp, signIn, type MockCall } from "../test/mockApi";
+import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
+import { baseRoutes, renderApp, signIn, type MockCall } from "../test/mockApi";
 import { openBarPopover } from "../test/menus";
 import { itemTexts } from "../test/metaList";
 
@@ -687,10 +688,7 @@ describe("session page: 閱讀理解題, 差異化學習單, 教學套件", () =
     const result = await pane();
     const preview = await result.findByRole("article", { name: /學生版/ });
     expect(within(preview).getByDisplayValue("Why did the neighbors laugh?")).toBeInTheDocument();
-    expect((await openBarPopover(user, "更多…")).getByRole("link", { name: "在完整編輯頁開啟" })).toHaveAttribute(
-      "href",
-      "/worksheets/11",
-    );
+    expect((await openBarPopover(user, "更多…")).queryByRole("link", { name: "在完整編輯頁開啟" })).not.toBeInTheDocument();
 
     // The distribution of the version shown, with a button for each level.
     expect(await result.findByRole("button", { name: "只看分析（1 題）" })).toBeInTheDocument();

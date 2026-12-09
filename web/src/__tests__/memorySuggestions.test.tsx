@@ -4,7 +4,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { MemorySuggestion, PrepSession, PrepTurn, TeacherMemory } from "../api/types";
-import { MemorySuggestions } from "../components/memory/MemorySuggestions";
+import { MemorySuggestionCards, useMemorySuggestions } from "../components/memory/MemorySuggestions";
 import { prepSession, prepTurn } from "../test/fixtures/prep";
 import { baseRoutes, mockApi, renderApp, signIn } from "../test/mockApi";
 
@@ -28,6 +28,11 @@ const suggestion = (overrides: Partial<MemorySuggestion> = {}): MemorySuggestion
 
 const LIST = "/api/me/memories/candidates";
 
+function Suggestions({ filter }: { filter: Parameters<typeof useMemorySuggestions>[0] }) {
+  const { items, drop, reload } = useMemorySuggestions(filter, "a");
+  return <MemorySuggestionCards items={items} onDone={drop} onRemembered={reload} />;
+}
+
 describe("habit suggestions found in what the teacher typed", () => {
   it("asks first, logs that it was shown, and remembers only after 記住", async () => {
     let pending = [suggestion({ intro: true })];
@@ -40,7 +45,7 @@ describe("habit suggestions found in what the teacher typed", () => {
       },
     });
     const user = userEvent.setup();
-    render(<MemorySuggestions filter={{ worksheetId: 5 }} watch="a" />);
+    render(<Suggestions filter={{ worksheetId: 5 }} />);
     expect(await screen.findByText(/要記住這個習慣嗎？/)).toBeInTheDocument();
     expect(screen.getByText("每份學習單最後附一題反思問題。")).toBeInTheDocument();
     // The one-time explanation comes with the first suggestion.
@@ -65,7 +70,7 @@ describe("habit suggestions found in what the teacher typed", () => {
       "POST /api/me/memories": { ok: true, cancelled: true },
     });
     const user = userEvent.setup();
-    render(<MemorySuggestions filter={{ prepSessionId: 7 }} watch="a" />);
+    render(<Suggestions filter={{ prepSessionId: 7 }} />);
     expect(await screen.findByText(/會取代：『題目前面先放一小段短文。』/)).toBeInTheDocument();
     expect(screen.queryByText(/只會在你按「記住」後才記/)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "不用" }));
@@ -81,7 +86,7 @@ describe("habit suggestions found in what the teacher typed", () => {
       "POST /api/me/memories": { id: 12 },
     });
     const user = userEvent.setup();
-    render(<MemorySuggestions filter={{ prepSessionId: 7 }} watch="a" />);
+    render(<Suggestions filter={{ prepSessionId: 7 }} />);
     await user.click(await screen.findByRole("button", { name: "修改後記住" }));
     // The suggestion is closed as an edit (a revise decision, not a rejection).
     await waitFor(() => expect(api.callsTo("POST", "/api/me/memories")[0]?.body).toEqual({ candidate_id: 33, confirmed: false, edit: true }));
@@ -99,7 +104,7 @@ describe("habit suggestions found in what the teacher typed", () => {
 
   it("shows nothing when there is no suggestion or the list cannot be read", async () => {
     mockApi({ [`GET ${LIST}`]: { candidates: [] } });
-    const { container } = render(<MemorySuggestions filter={{ worksheetId: 5 }} watch="a" />);
+    const { container } = render(<Suggestions filter={{ worksheetId: 5 }} />);
     await waitFor(() => expect(container).toBeEmptyDOMElement());
   });
 

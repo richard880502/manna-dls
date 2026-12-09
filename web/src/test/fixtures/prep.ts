@@ -1,5 +1,5 @@
-import type { PrepSession, PrepTurn, SaveWorksheetRequest, WsAudience } from "../../api/types";
-import type { MockCall } from "../mockApi";
+import type { PrepSession, PrepTurn, SaveWorksheetRequest, WorksheetState, WsAudience } from "../../api/types";
+import { mockApi, type MockCall } from "../mockApi";
 import { versionedPrepSheet, versionedPrepWorksheet } from "./worksheet";
 
 const STARTED_AT = "2026-11-15T08:00:00Z";
@@ -51,6 +51,34 @@ export function prepSession(
     material_selected: null,
     ...overrides,
   };
+}
+
+/** Worksheet editor tests supply worksheet routes. Open each fixture in its own conversation. */
+export function mockWorksheetApi(routes: Parameters<typeof mockApi>[0]) {
+  const conversations: Parameters<typeof mockApi>[0] = {};
+  for (const [route, value] of Object.entries(routes)) {
+    const match = /^GET \/api\/worksheets\/(\d+)$/.exec(route);
+    if (!match) continue;
+    const id = Number(match[1]);
+    const state = (typeof value === "object" && value !== null ? value : {}) as Partial<WorksheetState>;
+    const sessionId = 100_000 + id;
+    const title = state.title ?? "The Umbrella Stand";
+    conversations[`POST /api/worksheets/${id}/prep-session`] = { session_id: sessionId, created: true };
+    conversations[`GET /api/prep-sessions/${sessionId}`] = prepSession([], {
+      id: sessionId,
+      title,
+      source_worksheet_id: id,
+      source_worksheet: {
+        id,
+        title,
+        version_no: state.version_no ?? 1,
+        running: state.running ?? false,
+        entry: state.draft_review ? "draft_review" : null,
+        draft_review: state.draft_review,
+      },
+    });
+  }
+  return mockApi({ ...conversations, ...routes });
 }
 
 export const umbrellaWorksheetTurn = () => prepTurn({

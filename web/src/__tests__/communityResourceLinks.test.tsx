@@ -6,9 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResourceCard, ResourceDetail, ResourceMine, WorksheetResource } from "../api/types";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { autosaveConfig } from "../lib/useAutosave";
+import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
 import { unit, unitWith, teacher } from "../test/mockApi";
 import { worksheetContent, worksheetState, wsBlock, wsItem } from "../test/fixtures/worksheet";
-import { baseRoutes, mockApi, renderApp, respond, signIn } from "../test/mockApi";
+import { baseRoutes, renderApp, respond, signIn } from "../test/mockApi";
 
 const COPYRIGHT = "著作權提醒：圖片請只放你自己拍的、畫的或做的；別人的影片、文章、圖片或講義請貼連結，不要截圖或上傳。";
 
@@ -297,6 +298,11 @@ describe("搭配資源 on a worksheet", () => {
     );
     const user = userEvent.setup();
     renderApp("/worksheets/5");
+    const b2 = within(await screen.findByRole("region", { name: /^區塊 B/ }));
+    expect(await b2.findByText(/搭配資源（只有你看得到，不會印出）/)).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: /^區塊 A/ })).queryByText(/搭配資源（/)).toBeNull();
+
+    await user.click(await screen.findByRole("tab", { name: "搭配資源" }));
     const panel = await screen.findByRole("region", { name: "搭配資源" });
     expect(await within(panel).findByText("光合作用影片")).toBeInTheDocument();
     expect(within(panel).getAllByRole("link", { name: "三分鐘動畫" })[0]).toHaveAttribute(
@@ -305,11 +311,6 @@ describe("搭配資源 on a worksheet", () => {
     );
     expect(within(panel).getByText(/有 2 則資源已經取消分享或被隱藏/)).toBeInTheDocument();
     expect(within(panel).getByText(/不會印在學習單上，也不會匯出或分享/)).toBeInTheDocument();
-    // The block it is put on shows it too, only there.
-    const b2 = within(await screen.findByRole("region", { name: /^區塊 B/ }));
-    expect(b2.getByText(/搭配資源（只有你看得到，不會印出）/)).toBeInTheDocument();
-    expect(within(screen.getByRole("region", { name: /^區塊 A/ })).queryByText(/搭配資源（/)).toBeNull();
-
     // 放在: another block, then the whole worksheet again.
     await user.selectOptions(within(panel).getByLabelText("放在：光合作用影片"), "b1");
     await waitFor(() => expect(api.lastBody("POST", `${WS}/resources`)).toEqual({ post_id: 51, block_id: "b1" }));

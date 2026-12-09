@@ -1,4 +1,4 @@
-// 用對話修改: a worksheet made outside a 備課對話 (逐步設計, 初稿檢核) opens one from its page; the
+// An old worksheet URL opens its conversation (made on first open if needed); the
 // conversation shows that worksheet beside it before any turn, the bar's words change it, and
 // 我的作品 lists the conversation as that worksheet's row.
 import { screen, waitFor, within } from "@testing-library/react";
@@ -51,16 +51,13 @@ const routes = (session: number | null, conversation: PrepSession = opened()) =>
   [`POST ${S7}/turns`]: conversation,
 });
 
-describe("用對話修改 on a worksheet made outside a conversation", () => {
+describe("Opening an old worksheet URL", () => {
   it("opens the worksheet's conversation, which shows it beside the chat and changes it", async () => {
     const api = mockApi(routes(null));
     const user = userEvent.setup();
     const { router } = renderApp("/worksheets/11");
-    const open = await screen.findByRole("button", { name: "用對話修改" });
-    expect(screen.queryByRole("link", { name: "回到備課對話" })).not.toBeInTheDocument();
-
-    await user.click(open);
     await waitFor(() => expect(router.state.location.pathname).toBe("/prep/7"));
+    expect(router.state.historyAction).toBe("REPLACE");
     expect(api.callsTo("POST", `${WS}/prep-session`)).toHaveLength(1);
 
     // No turn yet: the worksheet is beside the conversation already, editable, with what to do.
@@ -78,23 +75,15 @@ describe("用對話修改 on a worksheet made outside a conversation", () => {
     expect(api.lastBody("POST", `${S7}/turns`)).toEqual({ kind: "chat", request: "第 1 題改簡單一點" });
   });
 
-  it("a worksheet in a conversation links back to it instead", async () => {
-    mockApi(routes(7));
-    renderApp("/worksheets/11");
-    expect(await screen.findByRole("link", { name: "回到備課對話" })).toHaveAttribute("href", "/prep/7");
-    expect(screen.queryByRole("button", { name: "用對話修改" })).not.toBeInTheDocument();
-  });
-
   it("says why it could not open, and stays on the page", async () => {
-    mockApi({
+    const api = mockApi({
       ...routes(null),
       [`POST ${WS}/prep-session`]: respond(404, { error: { code: "not_found", message: "找不到這份學習單。" } }),
     });
-    const user = userEvent.setup();
     const { router } = renderApp("/worksheets/11");
-    await user.click(await screen.findByRole("button", { name: "用對話修改" }));
     expect(await screen.findByText("找不到這份學習單。")).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/worksheets/11");
+    expect(api.callsTo("GET", S7)).toHaveLength(0);
   });
 
   it("a worksheet converted from 初稿檢核 offers to ask by its SIOP check", async () => {
@@ -126,19 +115,20 @@ describe("用對話修改 on a worksheet made outside a conversation", () => {
       "GET /api/worksheets/12/proposals": [],
     });
     const user = userEvent.setup();
-    renderApp("/prep/7");
+    renderApp("/worksheets/11");
     const picker = await screen.findByRole("combobox", { name: "學習單" });
     expect(within(picker).getAllByRole("option").map((o) => o.textContent)).toEqual([
       "原本的學習單：學習單一",
       "第 1 則：新的學習單",
     ]);
-    expect(picker).toHaveValue("101");
-    // The bar works on the one picked: the original is asked for by id.
-    await user.selectOptions(picker, "原本的學習單：學習單一");
+    expect(picker).toHaveValue("0");
+    // The bar works on the worksheet opened by URL even though the newer one is in the same conversation.
     const bar = screen.getByRole("textbox", { name: "給 Manna 的話" });
     await user.type(bar, "改第 1 題{Enter}");
     await waitFor(() => expect(api.callsTo("POST", `${S7}/turns`)).toHaveLength(1));
     expect(api.lastBody("POST", `${S7}/turns`)).toEqual({ kind: "chat", request: "改第 1 題", worksheet_id: 11 });
+    await user.selectOptions(picker, "101");
+    expect(picker).toHaveValue("101");
   });
 });
 

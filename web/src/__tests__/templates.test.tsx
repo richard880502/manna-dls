@@ -24,7 +24,6 @@ import { emptySettings } from "../lib/worksheet";
 import { worksheetContent, worksheetState, wsBlock } from "../test/fixtures/worksheet";
 import {
   NO_OCR, baseRoutes,
-  mockApi,
   queryOf,
   renderApp,
   respond,
@@ -33,6 +32,7 @@ import {
   templateCard,
   type MockCall,
 } from "../test/mockApi";
+import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
 import { getMeta } from "../test/metaList";
 
 const TEMPLATES = "/api/worksheet-templates";
@@ -872,6 +872,7 @@ describe("學習單設定: 照我的版型", () => {
     expect(note).toHaveTextContent("需要你提供素材");
     expect(note).toHaveTextContent("Manna 不會自己編造");
     expect(screen.getByText(/有 1 個區塊需要你提供素材/)).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "關於這份學習單" }));
     expect(screen.getByText("依版型：", { exact: false })).toHaveTextContent("依版型：L2 學習單版型 第 1 版");
   });
 });

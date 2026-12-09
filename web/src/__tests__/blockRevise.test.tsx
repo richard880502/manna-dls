@@ -30,7 +30,8 @@ import {
   umbrellaRevisionSheetRoute as sheetRoute,
   umbrellaRevisionWorksheet as worksheet,
 } from "../test/fixtures/worksheet";
-import { baseRoutes, mockApi, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
+import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
+import { baseRoutes, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
 import { clickBlockMore, openBarPopover, openBlockMore } from "../test/menus";
 
 beforeEach(() => {
@@ -377,9 +378,7 @@ describe("編輯器: 改這一區, notes and saving", () => {
     renderApp("/worksheets/11");
     await screen.findByRole("region", { name: "區塊 B" });
     await user.click(await editorBlock().findByRole("button", { name: "改這一區（區塊 B）" }));
-    const form = within(screen.getByRole("form", { name: "請 Manna 改區塊 B" }));
-    await user.type(form.getByRole("textbox", { name: "想怎麼改區塊 B？" }), "兩題都改成選擇題");
-    await user.click(form.getByRole("button", { name: "請 Manna 改這一區" }));
+    await user.type(screen.getByRole("textbox", { name: "給 Manna 的話" }), "兩題都改成選擇題{Enter}");
     await waitFor(() => expect(api.lastBody("POST", `${WS}/blocks/b2/revise`)).toEqual({ instruction: "兩題都改成選擇題" }));
 
     const panel = within(await editorBlock().findByRole("region", { name: "Manna 的修改建議" }));
@@ -505,7 +504,7 @@ describe("編輯器: 改這一區, notes and saving", () => {
     await waitFor(() => expect((api.lastBody("PUT", WS) as { base_version_no: number } | undefined)?.base_version_no).toBe(3));
     expect(await screen.findByText(/沒有存到：這份學習單在你編輯的同時有了新的版本/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "重新載入" }));
-    expect(await screen.findByRole("heading", { name: "Changed elsewhere", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole("textbox", { name: "學習單標題" })).toHaveValue("Changed elsewhere");
     expect(loads).toBe(2);
   });
 });
@@ -955,32 +954,6 @@ describe("習慣建議: 改這一區之後", () => {
   });
   const CANDIDATES = "/api/me/memories/candidates";
   const SAID = "之後選擇題都用三個選項，這一區改成選擇題";
-
-  it("on the worksheet page the question comes right after the request and stays in view", async () => {
-    let found: MemorySuggestion[] = [];
-    const api = mockApi(
-      editorRoutes(worksheet(), {
-        [`POST ${WS}/blocks/b2/revise`]: () => {
-          found = [habit()];
-          return proposal("running", { instruction: SAID, comment_ids: [] });
-        },
-        [`GET ${CANDIDATES}`]: () => ({ candidates: found }),
-        [`POST ${CANDIDATES}/41/shown`]: { ok: true },
-      }),
-    );
-    const user = userEvent.setup();
-    renderApp("/worksheets/11");
-    await screen.findByRole("region", { name: "區塊 B" });
-    await waitFor(() => expect(api.callsTo("GET", CANDIDATES)).toHaveLength(1));
-    await user.click(await editorBlock().findByRole("button", { name: "改這一區（區塊 B）" }));
-    const form = within(screen.getByRole("form", { name: "請 Manna 改區塊 B" }));
-    await user.type(form.getByRole("textbox", { name: "想怎麼改區塊 B？" }), SAID);
-    await user.click(form.getByRole("button", { name: "請 Manna 改這一區" }));
-    // The worksheet's version did not change (the proposal waits for 採用), yet it is asked.
-    const ask = await screen.findByText(/要記住這個習慣嗎？/);
-    expect(api.callsTo("GET", CANDIDATES).length).toBeGreaterThanOrEqual(2);
-    expect(ask.closest(".memory-suggestions")).toHaveClass("is-floating");
-  });
 
   it("in a 備課對話 it is asked in the bottom bar, only for this conversation's worksheets", async () => {
     let found: MemorySuggestion[] = [];
