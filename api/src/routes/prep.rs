@@ -206,6 +206,11 @@ async fn spawn_turn(
         return Err(e);
     }
     let mut payload = json!({ "session_id": session.id, "turn_id": turn.id, "kind": kind });
+    // The teacher's first message: what starts a conversation, made by hand or on opening a
+    // worksheet (`prep_session_created.auto`).
+    if turn.seq == 1 {
+        payload["first"] = json!(true);
+    }
     if let Some(template_id) = template_id {
         payload["template_id"] = json!(template_id);
     }
@@ -473,8 +478,8 @@ fn found<T>(r: AppResult<T>) -> AppResult<Option<T>> {
     }
 }
 
-/// `POST /api/worksheets/:id/prep-session` (用對話修改): the conversation of a worksheet made
-/// outside one (逐步設計, 初稿檢核, …), made the first time it is asked for: 201 with
+/// `POST /api/worksheets/:id/prep-session` (opening a worksheet, #345): the conversation of a
+/// worksheet made outside one (逐步設計, 初稿檢核, …), made the first time the worksheet is opened: 201 with
 /// `{ session_id, created: true }`, then 200 with the same conversation. It starts from the
 /// worksheet (its title, its library material, its class) and has no turn; its pane shows the
 /// worksheet and the chat changes it. A worksheet made in a conversation answers with that one.
@@ -527,7 +532,11 @@ pub async fn open_for_worksheet(
     log["material_id"] = json!(material_id);
     log["class_id"] = json!(class_id);
     log["entry"] = json!("worksheet");
-    log["ui_version"] = json!(4);
+    // The conversation is made when the worksheet is opened (#345), not by a button the teacher
+    // pressed; `auto` tells it from a conversation the teacher started, whose first turn is logged
+    // with `first`.
+    log["auto"] = json!(true);
+    log["ui_version"] = json!(5);
     let opened = store::open_for_worksheet(
         db,
         store::ForWorksheet {

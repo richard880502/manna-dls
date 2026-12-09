@@ -183,6 +183,8 @@ async fn a_stepwise_worksheet_gets_one_conversation_and_the_chat_changes_it() {
     assert_eq!(card["source_worksheet_id"], ws);
     assert_eq!(card["preview_worksheet"]["id"], ws);
     assert_eq!(card["last_kind"], Value::Null);
+    // Opening it did not move it in 我的作品: the conversation keeps the worksheet's time.
+    assert_eq!(card["updated_at"], before["updated_at"]);
 
     // The chat changes the worksheet it was opened for (no worksheet_id needed).
     let turn = chat(
@@ -230,7 +232,7 @@ async fn a_stepwise_worksheet_gets_one_conversation_and_the_chat_changes_it() {
             "session_id": id, "worksheet_id": ws, "source": "stepwise", "source_id": lesson,
             "lesson_id": lesson, "unit_id": unit, "sop_version_id": sop_version,
             "material_id": session["material"]["id"], "class_id": null, "entry": "worksheet",
-            "ui_version": 4,
+            "auto": true, "ui_version": 5,
         })]
     );
     let calls = chat_calls(&app).await;
@@ -247,6 +249,16 @@ async fn a_stepwise_worksheet_gets_one_conversation_and_the_chat_changes_it() {
         prompt.contains("單元「L3 The Umbrella Stand」，課例「第 2 節 精讀與提問」"),
         "{prompt}"
     );
+    // The teacher's first message is logged as the one that started the conversation.
+    let turns: Vec<Value> = sqlx::query_scalar(
+        "SELECT payload FROM usage_logs WHERE event = 'prep_turn_created' ORDER BY id",
+    )
+    .fetch_all(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(turns.len(), 2);
+    assert_eq!(turns[0]["first"], json!(true));
+    assert!(turns[1].get("first").is_none(), "{}", turns[1]);
 }
 
 #[tokio::test]
