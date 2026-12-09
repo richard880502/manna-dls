@@ -16,8 +16,10 @@ export const KEYWORD_EXAMPLES: readonly string[] = ["高二英文", "技高", "�
 export function KeywordsEditor(props: {
   onChange?: (tags: TeacherTag[]) => void;
   card?: KeywordsOnCard | null;
+  /** The new keyword's box, for 個人設定's 加上關鍵字 to lead to. */
+  inputId?: string;
 }): ReactElement {
-  const { onChange, card = null } = props;
+  const { onChange, card = null, inputId } = props;
 
   // null means "not loaded yet": we must never save a partial set on top of the real one.
   const [tags, setTags] = useState<TeacherTag[] | null>(null);
@@ -167,6 +169,7 @@ export function KeywordsEditor(props: {
 
       <div className="keyword-add">
         <input
+          id={inputId}
           className="text-input"
           aria-label="新的關鍵字"
           value={draft}

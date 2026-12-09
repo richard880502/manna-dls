@@ -1,4 +1,4 @@
-// 大頭貼: a preset or an uploaded picture, chosen in 個人設定 (換大頭貼 on her card at the top) and
+// 大頭貼: a preset or an uploaded picture, chosen in 個人設定 (the camera on her card at the top) and
 // saved at once (the account is read again right after, so the previews never show a stale face). The same face is drawn
 // next to a named owner in the community; 「一位老師」 never gets one.
 import { render, screen, waitFor, within } from "@testing-library/react";
@@ -37,7 +37,7 @@ const card = (overrides: Partial<CommunityCard> = {}): CommunityCard => ({
 
 const page = (items: CommunityCard[]) => ({ items, total: items.length, limit: 24, offset: 0 });
 
-/** 個人設定 keeps the picker folded under 換大頭貼 on her card. */
+/** 個人設定 keeps the picker folded under her 大頭貼, which is one button named 換大頭貼. */
 async function openPicker(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("button", { name: "換大頭貼" }));
 }

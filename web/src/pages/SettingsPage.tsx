@@ -1,23 +1,32 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { Link, useLocation } from "react-router";
 import { ErrorText } from "../components/common";
 import { KeywordsEditor } from "../components/settings/KeywordsEditor";
-import { ProfileCard } from "../components/settings/ProfileCard";
+import { ProfileCard, type ProfileFields } from "../components/settings/ProfileCard";
 import { ProfileForm } from "../components/settings/ProfileForm";
 import { WhoFixed } from "../components/settings/ProfileRow";
 import { useMyCard } from "../components/settings/myCard";
 import { api, errorMessage } from "../api/client";
 import type { SetupState } from "../api/types";
 import { useApp } from "../context/AppContext";
+import { useCurrentSection } from "../lib/useCurrentSection";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 
 /** Old links (the home checklist, the card page, /community/my-card) still say #card. */
 const OLD_ANCHORS: Record<string, string> = { card: "about" };
 
+/** The fields the card's next steps lead to. One 個人設定 per page, so fixed ids are safe. */
+const FIELDS: ProfileFields = {
+  publicName: "profile-public-name",
+  intro: "profile-intro",
+  keyword: "profile-new-keyword",
+};
+
 /**
- * 個人設定 (#317, #339), laid out like a profile: at the top her card as other teachers see it, then
- * shortcuts to each section, then 個人檔案 one row per field, each saying who sees it (one 儲存, which
- * shows only once something changed), her keywords as chips, and links to the rest.
+ * 個人設定 (#317, #339, #341), laid out like a profile: at the top her card as other teachers see it,
+ * then a row of tabs, one per section, that stays in view and follows the scroll, then 個人檔案 one
+ * row per field, each saying who sees it (one 儲存, which shows only once something changed), her
+ * keywords as chips, and links to the rest.
  */
 export function SettingsPage(): ReactElement {
   const { communityEnabled } = useApp();
@@ -68,15 +77,32 @@ export function SettingsPage(): ReactElement {
     ["preferences", "備課偏好"],
   ];
   if (setup !== null) jumps.push(["checklist", "首頁的完成設定"]);
+  const [current, choose] = useCurrentSection(jumps.map(([id]) => id));
+  const tabsRef = useRef<HTMLElement>(null);
+
+  // On a narrow screen the tabs scroll sideways: keep the current one in view as it changes.
+  useEffect(() => {
+    const tabs = tabsRef.current;
+    const tab = tabs?.querySelector<HTMLElement>('[aria-current="location"]');
+    if (!tabs || !tab) return;
+    if (tab.offsetLeft < tabs.scrollLeft || tab.offsetLeft + tab.offsetWidth > tabs.scrollLeft + tabs.clientWidth) {
+      tabs.scrollLeft = tab.offsetLeft;
+    }
+  }, [current]);
 
   return (
     <section className="settings-page" aria-labelledby="settings-title">
       <h1 id="settings-title">個人設定</h1>
-      {communityEnabled && <ProfileCard card={card} />}
+      {communityEnabled && <ProfileCard card={card} fields={FIELDS} />}
 
-      <nav className="settings-jumps" aria-label="跳到">
+      <nav className="settings-tabs" aria-label="跳到" ref={tabsRef}>
         {jumps.map(([id, label]) => (
-          <a key={id} className="chip" href={`#${id}`}>
+          <a
+            key={id}
+            href={`#${id}`}
+            aria-current={current === id ? "location" : undefined}
+            onClick={() => choose(id)}
+          >
             {label}
           </a>
         ))}
@@ -84,7 +110,14 @@ export function SettingsPage(): ReactElement {
 
       <section className="settings-section" id="about" aria-labelledby="settings-about-title">
         <h2 id="settings-about-title">個人檔案</h2>
-        <ProfileForm parts={["names", "card", "years"]} card={card} cardError={cardError} onCard={setCard} saveBar />
+        <ProfileForm
+          parts={["names", "card", "years"]}
+          card={card}
+          cardError={cardError}
+          onCard={setCard}
+          saveBar
+          idPrefix="profile"
+        />
       </section>
 
       <section className="settings-section" id="keywords" aria-labelledby="settings-keywords-title">
@@ -98,6 +131,7 @@ export function SettingsPage(): ReactElement {
           // A keyword added or removed changes the card's list, so read the card again.
           onChange={reloadCard}
           card={keywords}
+          inputId={FIELDS.keyword}
         />
       </section>
 
