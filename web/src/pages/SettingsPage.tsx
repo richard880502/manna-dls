@@ -1,12 +1,13 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { Link, useLocation } from "react-router";
 import { ErrorText } from "../components/common";
-import { cardPath } from "../components/community/OwnerName";
 import { KeywordsEditor } from "../components/settings/KeywordsEditor";
+import { ProfileCard } from "../components/settings/ProfileCard";
 import { ProfileForm } from "../components/settings/ProfileForm";
+import { WhoFixed } from "../components/settings/ProfileRow";
 import { useMyCard } from "../components/settings/myCard";
 import { api, errorMessage } from "../api/client";
-import type { MyCard, SetupState } from "../api/types";
+import type { SetupState } from "../api/types";
 import { useApp } from "../context/AppContext";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 
@@ -14,8 +15,9 @@ import { useDocumentTitle } from "../lib/useDocumentTitle";
 const OLD_ANCHORS: Record<string, string> = { card: "about" };
 
 /**
- * 個人設定 (issue #317): settings only, each field once and saying who sees it, with one 儲存. Her
- * card is what other teachers see, so it opens from a button instead of sitting on the page.
+ * 個人設定 (#317, #339), laid out like a profile: at the top her card as other teachers see it, then
+ * shortcuts to each section, then 個人檔案 one row per field, each saying who sees it (one 儲存, which
+ * shows only once something changed), her keywords as chips, and links to the rest.
  */
 export function SettingsPage(): ReactElement {
   const { communityEnabled } = useApp();
@@ -25,8 +27,6 @@ export function SettingsPage(): ReactElement {
   const [restored, setRestored] = useState(false);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const { card, error: cardError, reload: reloadCard, setCard, keywords } = useMyCard(communityEnabled);
-  // Something typed in 個人資料 and not saved yet: her card does not show it.
-  const [dirty, setDirty] = useState(false);
 
   // Load the checklist state once; on error the whole section stays hidden (it is only informational).
   useEffect(() => {
@@ -62,22 +62,36 @@ export function SettingsPage(): ReactElement {
       .catch((err) => setRestoreError(errorMessage(err)));
   };
 
+  const jumps: [string, string][] = [
+    ["about", "個人檔案"],
+    ["keywords", "我的關鍵字"],
+    ["preferences", "備課偏好"],
+  ];
+  if (setup !== null) jumps.push(["checklist", "首頁的完成設定"]);
+
   return (
     <section className="settings-page" aria-labelledby="settings-title">
       <h1 id="settings-title">個人設定</h1>
-      <p className="field-hint">你的個人資料、關鍵字和備課偏好都在這裡，每一項都寫著誰看得到。</p>
-      {communityEnabled && <CardButton card={card} dirty={dirty} />}
+      {communityEnabled && <ProfileCard card={card} />}
+
+      <nav className="settings-jumps" aria-label="跳到">
+        {jumps.map(([id, label]) => (
+          <a key={id} className="chip" href={`#${id}`}>
+            {label}
+          </a>
+        ))}
+      </nav>
 
       <section className="settings-section" id="about" aria-labelledby="settings-about-title">
-        <h2 id="settings-about-title">個人資料</h2>
-        <ProfileForm card={card} cardError={cardError} onCard={setCard} onDirtyChange={setDirty} />
+        <h2 id="settings-about-title">個人檔案</h2>
+        <ProfileForm parts={["names", "card", "years"]} card={card} cardError={cardError} onCard={setCard} saveBar />
       </section>
 
       <section className="settings-section" id="keywords" aria-labelledby="settings-keywords-title">
         <h2 id="settings-keywords-title">我的關鍵字</h2>
         <p className="field-hint">
           {communityEnabled
-            ? "只有你看得到；勾選「放上名片」的關鍵字，其他老師會在你的名片上看到。新增、移除和勾選都會直接儲存。"
+            ? "每個關鍵字都可以選誰看得到；選「其他老師」的會放上你的名片。新增、移除和切換都會直接儲存。"
             : "只有你看得到。新增、移除都會直接儲存。"}
         </p>
         <KeywordsEditor
@@ -89,8 +103,13 @@ export function SettingsPage(): ReactElement {
 
       <section className="settings-section" id="preferences" aria-labelledby="settings-preferences-title">
         <h2 id="settings-preferences-title">備課偏好與學習單設計習慣</h2>
-        <p className="field-hint">只有你看得到。Manna 依這些調整建議的方式和長度。</p>
-        <Link to="/preferences">我的備課偏好與學習單設計習慣</Link>
+        <div className="settings-link-row">
+          <p className="field-hint">Manna 依這些調整建議的方式和長度。</p>
+          {communityEnabled && <WhoFixed who="me" />}
+          <Link className="secondary-button" to="/preferences">
+            去設定<span className="sr-only">備課偏好與學習單設計習慣</span>
+          </Link>
+        </div>
       </section>
 
       {setup !== null && (
@@ -114,35 +133,5 @@ export function SettingsPage(): ReactElement {
         </section>
       )}
     </section>
-  );
-}
-
-/**
- * 「看看其他老師看到的名片」: her own card page, exactly as other teachers open it from her name. It
- * shows what is saved, so it says so while 個人資料 has unsaved changes.
- */
-function CardButton({ card, dirty }: { card: MyCard | null; dirty: boolean }): ReactElement {
-  const { teacher } = useApp();
-  const publicName = teacher?.public_name?.trim() ?? "";
-  const label = "看看其他老師看到的名片";
-  return (
-    <div className="settings-card-link">
-      {publicName && card ? (
-        <Link className="secondary-button" to={cardPath(card.card_key)}>
-          {label}
-        </Link>
-      ) : (
-        <button type="button" className="secondary-button" disabled>
-          {label}
-        </button>
-      )}
-      {!publicName ? (
-        <p className="field-hint">填了公開名稱，其他老師才看得到你的名片。</p>
-      ) : dirty ? (
-        <p className="field-hint" role="status">
-          先儲存，名片才會更新。
-        </p>
-      ) : null}
-    </div>
   );
 }

@@ -4578,7 +4578,7 @@ interface WsTemplateDetail { /* …既有欄位… */
 
 | 方法／路徑 | 說明 |
 |---|---|
-| `GET /api/community/teachers/{key}` | → `{key, name, avatar, is_mine, profile, worksheets, resources}`。`name` 是她現在的公開名稱；`avatar` 是大頭貼（`{preset}`／`{image}`，主持人隱藏時 `null`）；`profile` 在老師至少公開一項、主持人沒有隱藏時才有：`{intro, stage, subject, years, tags}`（沒公開的項目是 `null`／`[]`；`intro`、`stage`、`subject`、`tags` 在第二個開關關閉時不回；`years` 是年資區間如「4–7 年」，從不回學年度）。`worksheets`／`resources` 是用這個名字在牆上的件數（第二個開關關閉時 `resources` 是 0）。不存在的代碼、擁有者已清掉公開名稱的名片 404「找不到這張名片。」。記 `community_card_view` |
+| `GET /api/community/teachers/{key}` | → `{key, name, avatar, is_mine, profile, worksheets, resources}`。`name` 是她現在的公開名稱；`avatar` 是大頭貼（`{preset}`／`{image}`，主持人隱藏時 `null`）；`profile` 在老師至少公開一項、主持人沒有隱藏時才有：`{intro, stage, subject, years, tags}`（沒公開的項目是 `null`／`[]`；`intro`、`stage`、`subject`、`tags` 在第二個開關關閉時不回；`years` 是年資區間如「4–7 年」，從不回學年度）。`worksheets`／`resources` 是用這個名字在牆上的件數（第二個開關關閉時 `resources` 是 0）。不存在的代碼、擁有者已清掉公開名稱的名片 404「找不到這張名片。」。記 `community_card_view`；選填 `?preview=true` 讀自己的名片時不記（個人設定的頁首每次打開都會讀，不算打開名片；讀別人的名片照記） |
 | `GET /api/community/teachers/{key}/avatar` | 她上傳的大頭貼（JPEG，`private, no-cache` 加 ETag）：她有公開名稱、主持人沒有隱藏時；主持人隱藏後只有主持人讀得到；其他情況 404 |
 | `GET /api/community/teachers/{key}/worksheets` | 她用公開名稱分享、在牆上的學習單：查詢與回應同 `GET /api/community/worksheets`（`q`、`sort`、`output`、`level`、`since_days`、`limit`、`offset`） |
 | ★ `GET /api/community/teachers/{key}/resources` | 她用公開名稱分享、在牆上的資源：查詢與回應同 `GET /api/community/resources` |

@@ -29,6 +29,8 @@ interface PreferenceFieldProps {
   currentYear?: number;
   /** Leave out the question's code (「P1」): 個人設定 asks it as an ordinary field. */
   hideId?: boolean;
+  /** P1 only: the id of a label outside that names the group, in place of the question (個人檔案's row). */
+  labelledBy?: string;
 }
 
 /**
@@ -42,6 +44,7 @@ export function PreferenceField({
   disabled = false,
   currentYear,
   hideId = false,
+  labelledBy,
 }: PreferenceFieldProps) {
   const value = answerValue(answers, question.id);
   const fieldId = `pref-${question.id}`;
@@ -55,6 +58,7 @@ export function PreferenceField({
         disabled={disabled}
         currentYear={currentYear ?? academicYear()}
         hideId={hideId}
+        labelledBy={labelledBy}
       />
     );
   }
@@ -143,7 +147,11 @@ function TeachingStartField({
   disabled,
   currentYear,
   hideId,
-}: Required<Omit<PreferenceFieldProps, "currentYear">> & { currentYear: number }) {
+  labelledBy,
+}: Required<Omit<PreferenceFieldProps, "currentYear" | "labelledBy">> & {
+  currentYear: number;
+  labelledBy: string | undefined;
+}) {
   const [touched, setTouched] = useState(false);
   const start = answers.teaching_start_year;
   const years = experienceYears(answers, currentYear);
@@ -153,11 +161,13 @@ function TeachingStartField({
   const breakId = "pref-P1-break";
 
   return (
-    <fieldset className="pref-question pref-teaching" disabled={disabled}>
-      <legend className="field-label pref-prompt">
-        {!hideId && <span className="pref-qid">{question.id}</span>}
-        {question.prompt}
-      </legend>
+    <fieldset className="pref-question pref-teaching" disabled={disabled} aria-labelledby={labelledBy}>
+      {labelledBy === undefined && (
+        <legend className="field-label pref-prompt">
+          {!hideId && <span className="pref-qid">{question.id}</span>}
+          {question.prompt}
+        </legend>
+      )}
       {question.hint && <p className="field-hint">{question.hint}</p>}
       <div className="pref-teaching-fields">
         <div className="pref-number">

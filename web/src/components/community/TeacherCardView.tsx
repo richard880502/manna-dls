@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Avatar as AvatarData, TeacherCardProfile } from "../../api/types";
 import { Avatar, type AvatarSource } from "../avatar/Avatar";
 
@@ -10,7 +11,7 @@ export function cardInitial(name: string): string {
 }
 
 /**
- * The top of a card page and of the previews of it (個人設定, the account menu): the 大頭貼, her
+ * The top of a card page and of the previews of it (個人設定's header): the 大頭貼, her
  * 公開名稱 and the public profile she turned on. The same component is used everywhere so a preview
  * cannot drift from what other teachers see.
  */
@@ -21,6 +22,7 @@ export function TeacherCardHeader({
   profile,
   isMine = false,
   level = 1,
+  underAvatar = null,
 }: {
   name: string;
   avatar?: AvatarData | null;
@@ -28,14 +30,23 @@ export function TeacherCardHeader({
   avatarSource?: AvatarSource | null;
   profile: TeacherCardProfile | null;
   isMine?: boolean;
-  /** The name's heading level: 1 on the card page, lower inside 我的名片's preview. */
-  level?: 1 | 3;
+  /** The name's heading level: 1 on the card page, 2 at the top of 個人設定. */
+  level?: 1 | 2;
+  /** Under the 大頭貼 (個人設定's 換大頭貼); other teachers never see it. */
+  underAvatar?: ReactNode;
 }) {
-  const Heading = level === 1 ? "h1" : "h3";
+  const Heading = level === 1 ? "h1" : "h2";
   const rows = profile === null ? false : profile.stage !== null || profile.subject !== null || profile.years !== null;
   return (
     <header className="tcard-head">
-      <Avatar name={name} avatar={avatar} source={avatarSource} size="lg" className="tcard-avatar" />
+      {underAvatar === null ? (
+        <Avatar name={name} avatar={avatar} source={avatarSource} size="lg" className="tcard-avatar" />
+      ) : (
+        <div className="tcard-face">
+          <Avatar name={name} avatar={avatar} source={avatarSource} size="lg" className="tcard-avatar" />
+          {underAvatar}
+        </div>
+      )}
       <Heading className="tcard-name">
         {name}
         {isMine && <span className="soft-tag">你</span>}

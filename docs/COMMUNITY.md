@@ -198,10 +198,11 @@
   上傳會清掉圖案。Google 的大頭貼從不儲存。其他老師在她的名片和用公開名稱分享的作品旁看到；匿名作品不顯示。
 - **個人資訊**：一句話介紹（≤ 60 字）、任教學段、科目（各 ≤ 20 字，自填）、「我的關鍵字」逐個勾選（`teacher_tags.on_card`）、
   年資區間（由開始任教學年度換算，0–3／4–7／8–15／16 年以上，和 AI 調整用的分段相同；不顯示學年度本身）。
-  **預設全部不公開**，每一項都要老師勾「放上名片」（`community_profiles.show_*`）。文字只能一行，不能有控制字元或看不見的字元。
+  **預設全部不公開**，每一項都要老師選「其他老師」才會放上名片（`community_profiles.show_*`）。文字只能一行，不能有控制字元或看不見的字元。
 - 老師自己打的文字（介紹、學段、科目、關鍵字）比照說明文字：主開關或「說明文字與資源」關閉時不顯示，已存的不刪；年資不是自由文字，照常顯示。
-- **個人設定**（`/settings`）只放設定（#317）：名片上的每一項就在它的欄位旁勾「放上名片」（介紹、學段、科目、年資在「個人資料」，關鍵字在「我的關鍵字」），
-  整頁一個「儲存」（關鍵字的勾選當下就存）。名片本身用「看看其他老師看到的名片」打開，就是自己的名片頁。
+- **個人設定**（`/settings`）只放設定（#317），排成個人檔案（#339）：頁首是其他老師看到的她（名片頁的同一份資料與頁首，
+  讀取帶 `preview=true` 不記成打開名片），名片上的每一項就在它那一列右邊選「只有我／其他老師」（介紹、學段、科目、年資在「個人檔案」，
+  關鍵字在「我的關鍵字」的標籤上），整頁一個「儲存」，有修改才浮出（關鍵字的切換當下就存）。名片本身用「看看其他老師看到的名片」打開，就是自己的名片頁。
   帳號選單上方是一張小名片（大頭貼、公開名稱、稱呼、研究代號）和「個人設定」。舊的 `/community/my-card` 轉到 `/settings#about`。
   詳見 [ONBOARDING.md](ONBOARDING.md) §2。
 - 分享視窗「名稱要怎麼顯示？」選公開名稱時說明其他老師可以點名字看名片；選匿名時說明不會出現在名片上、不顯示大頭貼。
@@ -240,7 +241,7 @@
 | `community_sticker_given`／`community_sticker_removed` | 送（或換）／收回貼紙 | `worksheet_id`、`post_id`、`sticker`（給的多 `changed_from`） |
 | `community_compose` | 挑大題合成做出學習單 | `copy_id`、`sources`（來源編號，依序）、`blocks`（個數）、`picks`（`[{source_id, block_ids}]`，來源自己的區塊編號）、`origins`（與 `sources` 同序：`own`／`saved`／`wall`）、`mode`（`as_is`／`adapt`）、`material_id`、`paragraphs`（`adapt` 才有：教材編號與段落數，其他是 `null`） |
 | `community_template_created` | 把收藏做成自己的版型 | `worksheet_id`（原件）、`template_id` |
-| `community_card_view` | 打開一張名片（含自己的；主持人打開不記，和預覽一樣） | `card_id`、`own`；不記名字（`0098` 之前多 `kind`） |
+| `community_card_view` | 打開一張名片（含自己的；主持人打開不記，和預覽一樣；個人設定的頁首帶 `preview=true` 讀自己的名片也不記） | `card_id`、`own`；不記名字（`0098` 之前多 `kind`） |
 | `community_share_name_migrated` | `0098` 把用代號或姓氏分享的貼文改名（每則一筆，不是老師自己選的） | `post_id`、`kind`、`from`（`code`／`surname`）、`to`（`name`／`anonymous`）、`shared` |
 | `public_name_changed` | 老師設定或清掉公開名稱 | `set`；不記名字 |
 | `avatar_changed` | 選圖案、上傳或移除大頭貼 | `kind`（`preset`／`image`／`none`）、`preset`（圖案代號）或 `bytes`；不記圖 |

@@ -230,12 +230,14 @@ async fn public_avatar(db: &PgPool, teacher_id: i64) -> sqlx::Result<Option<Avat
 
 /// `GET /api/community/teachers/{key}`: the card, logged as `community_card_view` unless
 /// `log_view` is false (the PI: her look is moderation, not a teacher's use of the wall, like the
-/// preview of a post).
+/// preview of a post) or `preview` is set on her own card (個人設定's header shows it on every
+/// visit: she did not open her card, #339). Someone else's card is logged even with `preview`.
 pub async fn view(
     state: &AppState,
     viewer: i64,
     key: &str,
     log_view: bool,
+    preview: bool,
 ) -> AppResult<TeacherCard> {
     require_enabled(&state.db).await?;
     let owner = owner_of(&state.db, key).await?;
@@ -265,7 +267,7 @@ pub async fn view(
     };
     let is_mine = owner.teacher_id == viewer;
     // The viewer, the card and the time: never the name on it.
-    if log_view {
+    if log_view && !(preview && is_mine) {
         log_usage(
             &state.db,
             viewer,

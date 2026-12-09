@@ -422,11 +422,20 @@ pub async fn admin_post_hidden(
 
 // ---------------------------------------------------------------- 名片 (#313)
 
+/// `?preview=true`: 個人設定 reading her own card for its header (#339).
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CardQuery {
+    #[serde(default)]
+    pub preview: bool,
+}
+
 /// `GET /api/community/teachers/{key}`
 pub async fn teacher_card(
     State(state): State<AppState>,
     teacher: AuthTeacher,
     ApiPath(key): ApiPath<String>,
+    ApiQuery(q): ApiQuery<CardQuery>,
 ) -> AppResult<Json<cards::TeacherCard>> {
     Ok(Json(
         cards::view(
@@ -434,6 +443,7 @@ pub async fn teacher_card(
             teacher.id(),
             &key,
             !teacher.can(Capability::Administer),
+            q.preview,
         )
         .await?,
     ))

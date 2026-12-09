@@ -181,6 +181,38 @@ describe("onboarding setup (#313 B)", () => {
     unmount();
   });
 
+  it("the welcome's card step fills in rows and finishes", async () => {
+    signIn();
+    const user = userEvent.setup();
+    const mock = mockApi({
+      ...baseRoutes({ community_enabled: true }),
+      "GET /api/community/my-card": () => myCard,
+      "PUT /api/community/my-card": (call: MockCall) => ({ ...myCard, ...(call.body as object) }),
+    });
+    const { router, unmount } = renderApp("/welcome");
+
+    await user.click(await screen.findByRole("button", { name: "略過" }));
+    await user.click(await screen.findByRole("button", { name: "下一步" }));
+
+    expect(await screen.findByText("第 3 步，共 3 步：社群名片")).toBeInTheDocument();
+
+    await user.type(await screen.findByRole("textbox", { name: "科目" }), "英文");
+    await user.click(
+      within(screen.getByRole("group", { name: "誰看得到：科目" })).getByRole("radio", { name: "其他老師" }),
+    );
+    await user.click(screen.getByRole("button", { name: "儲存，完成" }));
+
+    await waitFor(() => expect(mock.callsTo("PUT", "/api/community/my-card")).toHaveLength(1));
+    expect(mock.lastBody("PUT", "/api/community/my-card")).toMatchObject({
+      subject: "英文",
+      show_subject: true,
+    });
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/");
+    });
+    unmount();
+  });
+
   it("without the community the welcome has two steps and 稍後再說 goes home", async () => {
     const user = userEvent.setup();
     mockApi(baseRoutes());
@@ -255,19 +287,19 @@ describe("onboarding setup (#313 B)", () => {
     const { unmount } = renderApp("/settings");
 
     await screen.findByRole("heading", { level: 1, name: "個人設定" });
-    for (const title of ["個人資料", "我的關鍵字", "備課偏好與學習單設計習慣", "首頁的完成設定"]) {
+    for (const title of ["個人檔案", "我的關鍵字", "備課偏好與學習單設計習慣", "首頁的完成設定"]) {
       // 首頁的完成設定 waits for /api/me/setup.
       expect(await screen.findByRole("heading", { level: 2, name: title })).toBeTruthy();
     }
-    // Settings only (#317): her card opens from a button (off until she has a 公開名稱), and the
-    // fields that used to be in a second card form are part of 個人資料.
+    // Her card opens from a button (off until she has a 公開名稱), and the fields that used to be
+    // in a second card form are part of 個人檔案, whose 儲存 shows only once something changed.
     expect(await screen.findByRole("button", { name: "看看其他老師看到的名片" })).toBeDisabled();
     expect(screen.queryByRole("heading", { name: "你的名片" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "名片上的資訊" })).toBeNull();
     expect(await screen.findByRole("textbox", { name: "一句話介紹" })).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: "儲存" })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "儲存" })).toBeNull();
     expect(
-      screen.getByRole("link", { name: "我的備課偏好與學習單設計習慣" }).getAttribute("href"),
+      screen.getByRole("link", { name: "去設定備課偏好與學習單設計習慣" }).getAttribute("href"),
     ).toBe("/preferences");
 
     await user.click(screen.getByRole("button", { name: "在首頁再顯示" }));

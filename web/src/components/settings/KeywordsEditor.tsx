@@ -3,15 +3,15 @@ import { api, errorMessage } from "../../api/client";
 import { MAX_TAG_CHARS, MAX_TAGS, type TeacherTag } from "../../api/types";
 import { ErrorText, Loading } from "../common";
 import type { KeywordsOnCard } from "./myCard";
-import { OnCard } from "./ProfileForm";
+import { WhoSees } from "./ProfileRow";
 
 /** Shown as one-click starters, so an empty set is not a blank page. */
 export const KEYWORD_EXAMPLES: readonly string[] = ["高二英文", "技高", "閱讀理解", "學測作文"];
 
 /**
- * 我的關鍵字 as an editable list: saved at once on every add or remove (like the sidebar's). With
- * `card` (the community is on and her card has loaded) each keyword has its own 「放上名片」, which
- * also saves at once.
+ * 我的關鍵字 as chips: saved at once on every add or remove (like the sidebar's). With `card` (the
+ * community is on and her card has loaded) each chip also says who sees it, 只有我 or 其他老師 (on
+ * her card), and switching saves at once too (#339).
  */
 export function KeywordsEditor(props: {
   onChange?: (tags: TeacherTag[]) => void;
@@ -139,16 +139,17 @@ export function KeywordsEditor(props: {
       ) : null}
 
       {known && tags.length > 0 ? (
-        <ul aria-label="我的關鍵字" className={card ? "has-card" : undefined}>
+        <ul aria-label="我的關鍵字">
           {tags.map((tag) => (
             <li className="keyword-chip" key={tag.id}>
               <span>{tag.label}</span>
               {card ? (
-                <OnCard
+                <WhoSees
+                  compact
                   what={tag.label}
-                  checked={card.isOnCard(tag.id)}
+                  value={card.isOnCard(tag.id) ? "others" : "me"}
                   disabled={busy}
-                  onChange={(on) => void toggleOnCard(tag.id, on)}
+                  onChange={(next) => void toggleOnCard(tag.id, next === "others")}
                 />
               ) : null}
               <button
