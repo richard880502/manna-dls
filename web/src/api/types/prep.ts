@@ -378,7 +378,10 @@ export interface CreatePrepTurnRequest {
   /** 省略（下方輸入列）＝chat；ask、revise 已不能新建（伺服器回 400） */
   kind?: PrepKind;
   request: string;
-  /** chat：要改的學習單（那份學習單的 id）；省略＝這個對話最新的一份 */
+  /**
+   * chat：要改的學習單；tiered：差異化的來源；activity：課堂活動要搭配的學習單（#351）。
+   * 省略時 chat 用這個對話最新的一份
+   */
   worksheet_id?: number;
   /** 先用 POST /prep-sessions/:id/images 上傳；只用在 chat */
   image_ids?: number[];

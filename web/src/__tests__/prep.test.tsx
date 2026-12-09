@@ -1043,10 +1043,43 @@ describe("備課對話 (session page)", () => {
 
     expect(screen.getByText("接下來可以：")).toBeInTheDocument();
     const next = within(screen.getByRole("group", { name: "接下來可以" }));
-    expect(next.getAllByRole("button").map((b) => b.textContent)).toEqual(["差異化學習單"]);
+    expect(next.getAllByRole("button").map((b) => b.textContent)).toEqual(["差異化學習單", "依這份學習單做課堂活動"]);
     await user.click(next.getByRole("button", { name: "差異化學習單" }));
     await waitFor(() => expect(api.callsTo("POST", `${S7}/turns`)).toHaveLength(2));
     expect(api.lastBody("POST", `${S7}/turns`)).toEqual({ kind: "tiered", request: "差異化學習單", worksheet_id: 11 });
+    await user.click(next.getByRole("button", { name: "依這份學習單做課堂活動" }));
+    await waitFor(() => expect(api.callsTo("POST", `${S7}/turns`)).toHaveLength(3));
+    expect(api.lastBody("POST", `${S7}/turns`)).toEqual({
+      kind: "activity",
+      request: "依這份學習單做課堂活動",
+      worksheet_id: 11,
+    });
+  });
+
+  it("a conversation opened for a worksheet offers 依這份學習單做課堂活動 without material", async () => {
+    signIn();
+    const opened = session([], {
+      next: [],
+      source_worksheet: { id: 11, title: "U", version_no: 1, running: false, entry: null },
+    });
+    const api = mockApi({
+      ...baseRoutes(),
+      [`GET ${S7}`]: opened,
+      [`POST ${S7}/turns`]: opened,
+      "GET /api/worksheets/11": worksheet(),
+      "GET /api/worksheets/11/sheet": sheetRoute,
+    });
+    const user = userEvent.setup();
+    renderApp("/prep/7");
+    const next = within(await screen.findByRole("group", { name: "接下來可以" }));
+    expect(next.getAllByRole("button").map((b) => b.textContent)).toEqual(["依這份學習單做課堂活動"]);
+    await user.click(next.getByRole("button", { name: "依這份學習單做課堂活動" }));
+    await waitFor(() => expect(api.callsTo("POST", `${S7}/turns`)).toHaveLength(1));
+    expect(api.lastBody("POST", `${S7}/turns`)).toEqual({
+      kind: "activity",
+      request: "依這份學習單做課堂活動",
+      worksheet_id: 11,
+    });
   });
 
   it("the bottom bar sends a chat turn on Enter; Shift+Enter is a new line", async () => {

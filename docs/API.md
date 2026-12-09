@@ -2246,6 +2246,10 @@ interface WorksheetSummary { /* …既有欄位… */ prep_session_id: number | 
 
 一次呼叫（`prep_activity` 第 4 版，`max_tokens` 8000）。輸入：加了段落標記（`[第 n 段]`，全部段落，不設上限；有「只選要用的段落」時只有選的）的教材、班級特性、以教材做混合檢索得到的前 8 個課綱條目（和 SOP 學習目標相同的檢索）、教師的目標與教師的要求（規則同上面的學習單，變數 `{{teacher_request}}`）。沒有時都是「（沒有）」。
 
+**依學習單規劃**（#351，`prep_activity` 第 7 版，Migration `0100_activity_from_worksheet.sql`）：`POST /api/prep-sessions/:id/turns { kind: "activity", request, worksheet_id }`。`worksheet_id` 必須是這個老師在這個對話裡、沒有刪除的學習單（對話做的，或對話是為它開的），否則 404；那份學習單正在產生時 409（「Manna 正在產生這份學習單，好了之後再做課堂活動。」）。有 `worksheet_id` 時對話不需要有教材：規劃用那份學習單的教材；對話的選項沒有教師目標時，改用學習單設定裡的內容目標與語言目標。模型另外讀到 `{{worksheet_outline}}`（提示詞沒有這個變數時附在訊息最後，標題「這節課要搭配的學習單」）：學習單標題、學習目標，以及每一區印出的字母、種類、標題、作答指示、題目（不含答案）、鷹架、有句型框架的題號與 Key Vocabulary（`prep::activity_outline`）。紀錄裡這段只留長度與雜湊，`input_snapshot.prep.worksheet_id` 記下是哪一份。第 7 版要求教學流程用字母把學習單每一區排進步驟、學習目標與關鍵字彙跟學習單一致、「教材與教具」寫這份學習單而不是另外描述一份。學習單在這一輪執行前被刪除 → `failed`（「要搭配的學習單已經刪除了。」）。
+
+- 前端：右邊有做好的學習單時（包括對話為之而開的那份），對話底部「接下來可以：」多一個「依這份學習單做課堂活動」，送出右邊正在看的那一份。這個按鈕名稱不算「教師的要求」（`prep::ACTIVITY_FROM_WORKSHEET`）。
+
 **教師的目標**有三個變數：`{{teacher_content_objective}}`（內容目標）、`{{teacher_language_objective}}`（語言目標）、`{{teacher_objective}}`（合併的一行，目前就是 `options.objective`）。前兩個由 `prep::TeacherObjectives::of` 從對話的選項取得；選項還沒有分開的內容目標、語言目標欄位時是「（沒有）」，模型自己草擬。教師給了哪一組，schema 那一組就只要 1 個目標，伺服器把教師的原文一字不改放進去（有中文的放 `zh`，否則放 `en`；另一種語言的那一行與課綱代碼用模型寫的），標上 `from_teacher`；教師給的目標不會因為下面的檢查被拿掉。只給了內容目標時，語言目標由模型從它推出。
 
 模型的輸出依序是 `title`、`content_goals`、`language_goals`、`key_vocabulary`、`materials`、`higher_order_questions`、`background`、`steps`、`review`、`assessment`（schema 的順序就是寫的順序：先內容目標，再由它推出語言目標）。內容目標依序是 `zh`（≤150）、`en`（≤200）、`curriculum_codes`；語言目標依序是 `supports`（`C1`／`C2`，enum）、`category`（「學習策略」「語言功能」「句型文法」「學術字彙」，enum，學習策略排第一）、`zh`、`en`、`relation`（≤200）、`curriculum_codes`；兩組各 1–2 個。每一步依序是 `phase`、`title`、`minutes`、`idea`、`grouping`（四個標籤的 enum）、`roles`（≤6，`role` ≤20、`task` ≤100）、`monitoring`（≤150）、`skills`（聽說讀寫的 enum，1–4 個）、`scaffolding`（≤150）、`bloom`、`options`、`script`、`stuck_tip`。schema 裡每個字串與陣列都有 `maxLength`／`maxItems`；需要分行的內容（`script`、`roles`、`materials`）是陣列，其他文字各只寫一句（gemma 想換行時會提早結束字串）。

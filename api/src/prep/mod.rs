@@ -13,6 +13,7 @@
 //! `maxLength` / `maxItems` while decoding, which is what stops a runaway.
 
 pub mod activity;
+pub mod activity_outline;
 pub mod chat;
 pub mod context;
 pub(crate) mod draft_blocks;

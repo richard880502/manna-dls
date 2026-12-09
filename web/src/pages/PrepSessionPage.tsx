@@ -31,7 +31,7 @@ import { PrepImageThumbs } from "../components/prep/ImageAttach";
 import type { SheetFlush, SheetInfo } from "../components/prep/PrepSheetPane";
 import { MemorySuggestionCards, useMemorySuggestions } from "../components/memory/MemorySuggestions";
 import { useReadyTemplates } from "../components/template/TemplateSelect";
-import { AI_DISCLAIMER, KIND_LABEL, hasWorksheet, isWorksheetKind, sessionTitle, sheetToShow, sourceTurn, type SheetToShow } from "../lib/prep";
+import { ACTIVITY_FROM_WORKSHEET, AI_DISCLAIMER, KIND_LABEL, hasWorksheet, isWorksheetKind, sessionTitle, sheetToShow, sourceTurn, type SheetToShow } from "../lib/prep";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useWorksheetActivity } from "../lib/useWorksheetActivity";
 import { PrepComposer, type PrepTarget } from "../components/prep/PrepComposer";
@@ -216,6 +216,9 @@ function PrepSessionView({ id, openedSheet }: { id: number; openedSheet: SheetTo
     !currentSheet.running
       ? currentSheet.id
       : null;
+  // 依這份學習單做課堂活動 (#351): any finished worksheet beside the conversation, the one it was
+  // opened for included. The plan reads that worksheet's material, so none is needed here.
+  const activitySource = sheetTurn?.status === "done" && currentSheet && !currentSheet.running ? currentSheet.id : null;
   const reviseSuggestions = memory.items.filter(
     (c) => c.source === "block_revise" && c.worksheet_id !== null && sheetIds.has(c.worksheet_id),
   );
@@ -514,18 +517,30 @@ function PrepSessionView({ id, openedSheet }: { id: number; openedSheet: SheetTo
             />
           )}
 
-        {differentiationSource !== null && (
+        {(differentiationSource !== null || activitySource !== null) && (
           <div className="prep-next">
             <p className="prep-next-label">接下來可以：</p>
             <div className="prep-chips" role="group" aria-label="接下來可以">
-              <button
-                type="button"
-                className="prep-chip"
-                disabled={chatLocked}
-                onClick={() => void send({ kind: "tiered", request: "差異化學習單", worksheet_id: differentiationSource })}
-              >
-                差異化學習單
-              </button>
+              {differentiationSource !== null && (
+                <button
+                  type="button"
+                  className="prep-chip"
+                  disabled={chatLocked}
+                  onClick={() => void send({ kind: "tiered", request: "差異化學習單", worksheet_id: differentiationSource })}
+                >
+                  差異化學習單
+                </button>
+              )}
+              {activitySource !== null && (
+                <button
+                  type="button"
+                  className="prep-chip"
+                  disabled={chatLocked}
+                  onClick={() => void send({ kind: "activity", request: ACTIVITY_FROM_WORKSHEET, worksheet_id: activitySource })}
+                >
+                  {ACTIVITY_FROM_WORKSHEET}
+                </button>
+              )}
             </div>
           </div>
         )}

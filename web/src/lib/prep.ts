@@ -42,6 +42,12 @@ export const KIND_LABEL: Record<PrepKind, string> = {
   kit: "教學套件",
 };
 
+/**
+ * 「接下來可以」: plans a 課堂活動 around the worksheet beside the conversation (#351). The server
+ * takes it as a label, not as the teacher's request.
+ */
+export const ACTIVITY_FROM_WORKSHEET = "依這份學習單做課堂活動";
+
 /** Labels for the results of past prep turns. */
 export const NEXT_LABEL: Record<"comprehension" | "tiered" | "activity" | "kit" | "worksheet" | "assessment" | "resources", string> = {
   comprehension: "閱讀理解題",

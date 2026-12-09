@@ -644,6 +644,70 @@ async fn an_activity_is_retried_once_and_fails_honestly() {
 }
 
 /// The `kind` of each goal of a turn's plan, in order.
+#[tokio::test]
+async fn an_activity_can_follow_a_worksheet_of_the_conversation() {
+    let app = test_app!();
+    let t = app.teacher("T-PREP-351", "general").await;
+    let (id, ws_id, _) = worksheet_session(&app, &t).await;
+    // Another teacher's worksheet, and a worksheet of another conversation, are not this one's.
+    let other = app.teacher("T-PREP-351-B", "general").await;
+    let (oid, _, _) = worksheet_session(&app, &other).await;
+    let (s, v) = post_turn(
+        &app,
+        &other,
+        oid,
+        json!({ "kind": "activity", "worksheet_id": ws_id }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
+    let (_id2, ws2, _) = worksheet_session(&app, &t).await;
+    let (s, v) = post_turn(
+        &app,
+        &t,
+        id,
+        json!({ "kind": "activity", "worksheet_id": ws2 }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
+    // Only a chat, a differentiation or a 課堂活動 names a worksheet.
+    let (s, v) = post_turn(
+        &app,
+        &t,
+        id,
+        json!({ "kind": "worksheet", "worksheet_id": ws_id }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+
+    let (s, v) = post_turn(
+        &app,
+        &t,
+        id,
+        json!({ "kind": "activity", "request": "依這份學習單做課堂活動", "worksheet_id": ws_id }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let done = app.wait_session(&t, id).await;
+    let turn = last(&done);
+    assert_eq!(turn["kind"], "activity");
+    assert_eq!(turn["status"], "done", "{turn}");
+    assert!(
+        turn["result"]["steps"]
+            .as_array()
+            .is_some_and(|s| !s.is_empty()),
+        "{turn}"
+    );
+    // The call read the worksheet (logged only as its length and hash), and the chip's label is
+    // no request of the teacher's.
+    let rows = interactions(&app, "prep_activity").await;
+    let snap = &rows.last().unwrap().2;
+    let user = snap["prompt"]["user"].as_str().unwrap();
+    assert!(user.contains("這節課要搭配的學習單"), "{user}");
+    assert!(!user.contains("學習單標題："), "{user}");
+    assert!(!user.contains("依這份學習單做課堂活動"), "{user}");
+    assert_eq!(snap["prep"]["worksheet_id"], ws_id);
+}
+
 fn goal_kinds(turn: &Value) -> Vec<String> {
     turn["result"]["goals"]
         .as_array()
