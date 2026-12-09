@@ -152,6 +152,7 @@ function PlanPrepare({ plan, interactionId, edit }: {
         <PlanPartEditor
           plan={plan}
           target={edit.target}
+          initial={edit.initial}
           saving={edit.saving}
           error={edit.error}
           onSave={edit.onSave}
@@ -270,13 +271,15 @@ export function ActivityCard({ plan, interactionId, edit }: {
     root.current?.querySelector<HTMLButtonElement>(selector)?.focus();
   }, [focusAfter]);
 
-  function startEdit(target: PlanPartRef, initial?: PlanPartValue, fromAsk?: number) {
+  function startEdit(target: PlanPartRef, initial?: PlanPartValue, fromAsk?: number, before?: PlanPartValue) {
     setConflict(null);
     setError(null);
     setOpen({
       ref: target,
       mode: "edit",
-      before: planPartValue(shownPlan, target),
+      // 「改一改再存」 keeps the `before` Manna answered from, so a change made elsewhere since asking
+      // gives a 409 instead of being overwritten.
+      before: before ?? planPartValue(shownPlan, target),
       ...(initial === undefined ? {} : { initial }),
       ...(fromAsk === undefined ? {} : { fromAsk }),
     });
@@ -290,7 +293,13 @@ export function ActivityCard({ plan, interactionId, edit }: {
 
   /** Close the open part and put the focus back on its 「編輯」 button. */
   function closeEdit() {
-    if (open) setFocusAfter({ key: partKey(open.ref) });
+    if (open) {
+      // 取消 the editor 「改一改再存」 opened: the proposal is declined, as with 不要.
+      if (open.mode === "edit" && open.fromAsk !== undefined) {
+        void api.sendDecision(open.fromAsk, { decision: "reject" }).catch(() => undefined);
+      }
+      setFocusAfter({ key: partKey(open.ref) });
+    }
     setOpen(null);
   }
 
@@ -384,7 +393,7 @@ export function ActivityCard({ plan, interactionId, edit }: {
             true,
           );
         }}
-        onEditProposal={(answer) => startEdit(target, answer.after, answer.interaction_id)}
+        onEditProposal={(answer) => startEdit(target, answer.after, answer.interaction_id, answer.before)}
         onClose={closeAsk}
       />
     ) : null;

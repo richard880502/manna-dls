@@ -164,19 +164,36 @@ pub fn activity_schema(candidates: &[String], teacher: &TeacherObjectives) -> Va
 
 /// The part of a plan the teacher edits and Manna rewrites (`crate::prep::plan_part`), in the
 /// shape `part_value` gives it: the same caps as the whole plan, so a rewrite can never be longer
-/// than what the plan allows. A 教學步驟 is the whole [`step_schema`].
+/// than what the plan allows. A 教學步驟 is the stored step's own [`step_schema`], with the fields
+/// an older plan left empty allowed to stay empty.
 pub fn part_schema(plan: &ActivityPlan, part: PartRef) -> Value {
     let higher: Vec<&str> = HIGHER_ORDER.iter().map(|b| b.as_str()).collect();
     match part.part {
-        PartKind::Goals => array_of(
-            obj(vec![
-                ("zh", s_max(GOAL_ZH_CHARS)),
-                ("en", s_max(GOAL_EN_CHARS)),
-                ("relation", s_max(RELATION_CHARS)),
-            ]),
-            plan.goals.len(),
-            plan.goals.len(),
-        ),
+        PartKind::Goals => {
+            // A goal the teacher wrote is stored up to `TEACHER_GOAL_CHARS` (`goal_chars` in
+            // `apply_part`), so the schema must let it back through unchanged; the per-goal check
+            // still holds Manna's own goals to their own caps.
+            let teacher = plan.goals.iter().any(|g| g.from_teacher);
+            let zh = if teacher {
+                TEACHER_GOAL_CHARS
+            } else {
+                GOAL_ZH_CHARS
+            };
+            let en = if teacher {
+                TEACHER_GOAL_CHARS
+            } else {
+                GOAL_EN_CHARS
+            };
+            array_of(
+                obj(vec![
+                    ("zh", s_max(zh)),
+                    ("en", s_max(en)),
+                    ("relation", s_max(RELATION_CHARS)),
+                ]),
+                plan.goals.len(),
+                plan.goals.len(),
+            )
+        }
         PartKind::Prepare => obj(vec![
             (
                 "key_vocabulary",
@@ -206,12 +223,43 @@ pub fn part_schema(plan: &ActivityPlan, part: PartRef) -> Value {
             ),
             ("background", s_max(BACKGROUND_CHARS)),
         ]),
-        PartKind::Step => step_schema(),
+        PartKind::Step => match part.index.and_then(|i| plan.steps.get(i)) {
+            Some(step) => stored_step_schema(step),
+            None => step_schema(),
+        },
         PartKind::Review => obj(vec![
             ("review", s_max(REVIEW_CHARS)),
             ("assessment", s_max(REVIEW_CHARS)),
         ]),
     }
+}
+
+/// The schema of one stored 教學步驟: [`step_schema`], except where the step itself is empty —
+/// steps of older plans have `grouping: ""` and no `skills` or `bloom` (`clean_step` keeps them
+/// that way), and the schema must let Manna copy such a step back instead of making it invent
+/// them.
+fn stored_step_schema(step: &Step) -> Value {
+    let mut schema = step_schema();
+    let props = schema
+        .get_mut("properties")
+        .and_then(Value::as_object_mut)
+        .expect("the step schema has properties");
+    if step.grouping.is_empty() {
+        let grouping = props.get_mut("grouping").expect("grouping");
+        grouping["enum"]
+            .as_array_mut()
+            .expect("the grouping enum")
+            .push(json!(""));
+    }
+    for (key, empty) in [
+        ("skills", step.skills.is_empty()),
+        ("bloom", step.bloom.is_empty()),
+    ] {
+        if empty {
+            props.get_mut(key).expect(key)["minItems"] = json!(0);
+        }
+    }
+    schema
 }
 
 /// `prep_ask`.
@@ -228,4 +276,98 @@ pub fn ask_schema() -> Value {
         ),
         ("follow_ups", strings_max(FOLLOW_UPS_MAX, FOLLOW_UP_CHARS)),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stored_plan(goals: Vec<Goal>, steps: Vec<Step>) -> ActivityPlan {
+        serde_json::from_value(json!({
+            "title": "課文教學",
+            "goals": goals,
+            "steps": steps,
+            "curriculum": [],
+        }))
+        .expect("the plan")
+    }
+
+    fn goal(from_teacher: bool) -> Goal {
+        serde_json::from_value(json!({
+            "zh": "學生能讀懂課文。",
+            "en": "Students read the text.",
+            "curriculum_codes": [],
+            "from_teacher": from_teacher,
+        }))
+        .expect("the goal")
+    }
+
+    fn step(grouping: &str, skills: Vec<&str>, bloom: Vec<&str>) -> Step {
+        serde_json::from_value(json!({
+            "phase": PHASE_WARMUP,
+            "title": "引起動機",
+            "minutes": 5,
+            "idea": "老師問與課文有關的問題。",
+            "grouping": grouping,
+            "skills": skills,
+            "bloom": bloom,
+            "options": [],
+            "script": [],
+            "stuck_tip": "",
+        }))
+        .expect("the step")
+    }
+
+    /// The `maxLength` of one goal field of the 目標 part.
+    fn goal_max(schema: &Value, field: &str) -> usize {
+        schema["items"]["properties"][field]["maxLength"]
+            .as_u64()
+            .expect("maxLength") as usize
+    }
+
+    #[test]
+    fn part_schema_lets_the_stored_part_through() {
+        // (a) a goal the teacher wrote is stored up to `TEACHER_GOAL_CHARS`.
+        for (from_teacher, zh, en) in [
+            (true, TEACHER_GOAL_CHARS, TEACHER_GOAL_CHARS),
+            (false, GOAL_ZH_CHARS, GOAL_EN_CHARS),
+        ] {
+            let p = stored_plan(vec![goal(false), goal(from_teacher)], vec![]);
+            let schema = part_schema(
+                &p,
+                PartRef {
+                    part: PartKind::Goals,
+                    index: Some(0),
+                },
+            );
+            assert_eq!(goal_max(&schema, "zh"), zh);
+            assert_eq!(goal_max(&schema, "en"), en);
+        }
+
+        // (b) a step of an older plan has no grouping, skills or Bloom levels.
+        for (s, empty) in [
+            (step("", vec![], vec![]), true),
+            (
+                step(GROUP_CLASS, vec!["聽"], vec![Bloom::ALL[0].as_str()]),
+                false,
+            ),
+        ] {
+            let p = stored_plan(vec![], vec![s]);
+            let schema = part_schema(
+                &p,
+                PartRef {
+                    part: PartKind::Step,
+                    index: Some(0),
+                },
+            );
+            let grouping: Vec<Value> = schema["properties"]["grouping"]["enum"]
+                .as_array()
+                .expect("the grouping enum")
+                .clone();
+            assert_eq!(grouping.contains(&json!("")), empty);
+            let min = if empty { 0 } else { 1 };
+            assert_eq!(schema["properties"]["skills"]["minItems"], json!(min));
+            assert_eq!(schema["properties"]["bloom"]["minItems"], json!(min));
+        }
+    }
 }

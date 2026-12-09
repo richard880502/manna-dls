@@ -98,8 +98,25 @@ const ANSWER = {
 /** What the teacher asks about 複習與評量. */
 const REQUEST = "評量可以怎麼再改進？";
 
-/** How many times the page read the session, and the last ask, save and decision it sent. */
+/** Manna's answer about 課前準備: a reply, the part as it is now, and a proposal with a new 背景連結. */
+const PREPARE_ANSWER = {
+  reply: "背景連結可以連到學生家里下大雨的經驗。",
+  before: planPartValue(plan, { part: "prepare" }),
+  after: {
+    key_vocabulary: [{ word: "trust", zh: "信任" }],
+    materials: [],
+    higher_order_questions: [],
+    background: "從學生家里下大雨的經驗帶入。",
+  },
+  interaction_id: 55,
+};
+
+/** What the teacher asks about 課前準備. */
+const PREPARE_REQUEST = "背景連結可以怎麼寫？";
+
+/** How many times the page read the session and sent a decision, and the last ask, save and decision it sent. */
 let reads = 0;
+let decisions = 0;
 let lastAsk: MockCall | undefined;
 let lastPut: MockCall | undefined;
 let lastDecision: MockCall | undefined;
@@ -109,6 +126,7 @@ let answer: unknown = ANSWER;
 /** The prep page with one finished activity turn; a save puts `after` in that one part. */
 function openSession() {
   reads = 0;
+  decisions = 0;
   lastAsk = undefined;
   lastPut = undefined;
   lastDecision = undefined;
@@ -130,6 +148,7 @@ function openSession() {
       return answer;
     },
     [`POST ${DECISION_API}`]: (call: MockCall) => {
+      decisions += 1;
       lastDecision = call;
       return { ok: true };
     },
@@ -170,26 +189,27 @@ describe("課堂活動的一部分，問 Manna", () => {
 
   it("「改一改再存」：編輯區帶著建議打開，改一個欄位就存回去", async () => {
     openSession();
+    answer = PREPARE_ANSWER;
     const user = userEvent.setup();
-    await askAbout(user, "複習與評量", REQUEST);
+    await askAbout(user, "課前準備", PREPARE_REQUEST);
     await user.click(await screen.findByRole("button", { name: "改一改再存" }));
 
-    const form = await screen.findByRole("form", { name: "編輯複習與評量" });
-    const field = within(form).getAllByLabelText("評量")[0]!;
-    expect(field).toHaveValue(ANSWER.after.assessment);
+    const form = await screen.findByRole("form", { name: "編輯課前準備" });
+    const field = within(form).getByLabelText("背景連結");
+    expect(field).toHaveValue(PREPARE_ANSWER.after.background);
     await user.clear(field);
-    await user.type(field, "分組互評一個原因。");
+    await user.type(field, "從學生家里下大雨的經驗帶入。");
     await user.click(within(form).getByRole("button", { name: "儲存" }));
 
     await waitFor(() =>
       expect(lastPut?.body).toMatchObject({
-        part: "review",
-        before: planPartValue(plan, { part: "review" }),
+        part: "prepare",
+        before: PREPARE_ANSWER.before,
         from_ask: { interaction_id: 55, edited: true },
       }),
     );
     const sent = lastPut?.body as { after: PlanPartValue };
-    expect((sent.after as { assessment: string }).assessment).toBe("分組互評一個原因。");
+    expect((sent.after as { background: string }).background).toBe("從學生家里下大雨的經驗帶入。");
   });
 
   it("「不要」 拒絕那次互動；沒有建議的回答只有回覆和 「知道了」", async () => {
@@ -199,6 +219,12 @@ describe("課堂活動的一部分，問 Manna", () => {
     await user.click(screen.getByRole("button", { name: "不要" }));
     await waitFor(() => expect(lastDecision?.body).toEqual({ decision: "reject" }));
     expect(screen.queryByRole("button", { name: "採用" })).toBeNull();
+
+    // Esc 有建議時和 「不要」 一樣：拒絕那次互動，再關掉問 Manna。
+    await askAbout(user, "複習與評量", REQUEST);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(decisions).toBe(2));
+    expect(screen.queryByRole("form", { name: "問 Manna：複習與評量" })).toBeNull();
 
     answer = { ...ANSWER, after: null };
     await askAbout(user, "複習與評量", REQUEST);

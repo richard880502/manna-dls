@@ -36,8 +36,10 @@ export function PlanPartAsk({ plan, target, sessionId, turnId, onAdopt, onEditPr
     // The textarea, so a keyboard teacher starts typing right away; 再問一次 brings it back.
     // The answer takes the textarea's place, so carry the focus over instead of dropping it on the page.
     if (answer) answerRef.current?.focus();
-    else textarea.current?.focus();
-  }, [answer]);
+    // While asking the textarea is disabled, so it takes the focus back only once the answer is on
+    // screen or the ask failed (再問一次).
+    else if (!asking) textarea.current?.focus();
+  }, [answer, asking]);
 
   async function ask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -66,6 +68,12 @@ export function PlanPartAsk({ plan, target, sessionId, turnId, onAdopt, onEditPr
     }
   }
 
+  /** 不要: the proposal is rejected and the ask box closes. */
+  function decline(proposal: Proposal) {
+    void api.sendDecision(proposal.interaction_id, { decision: "reject" }).catch(() => undefined);
+    onClose();
+  }
+
   const proposal: Proposal | null = answer && answer.after ? { ...answer, after: answer.after } : null;
 
   return (
@@ -75,8 +83,11 @@ export function PlanPartAsk({ plan, target, sessionId, turnId, onAdopt, onEditPr
       aria-label={`問 Manna：${planPartLabel(plan, target)}`}
       onSubmit={(event) => void ask(event)}
       onKeyDown={(event) => {
-        // Esc 在注音選字單開著時只關選字單：這時不要把打了一半的稿丟掉。
-        if (event.key === "Escape" && !event.nativeEvent.isComposing) onClose();
+        // Esc 在注音選字單開著時只關選字單：這時不要把打了一半的稿丟掉。正在儲存時什麼都不做。
+        if (event.key !== "Escape" || event.nativeEvent.isComposing || adopting) return;
+        // Esc 有建議時和 「不要」 一樣：拒絕那次互動，再關起來。
+        if (proposal) decline(proposal);
+        else onClose();
       }}
     >
       {answer ? (
@@ -91,17 +102,10 @@ export function PlanPartAsk({ plan, target, sessionId, turnId, onAdopt, onEditPr
                 <button type="button" className="secondary-button" disabled={adopting} onClick={() => void adopt(proposal)}>
                   {adopting ? "儲存中…" : PLAN_WORDS.adopt}
                 </button>
-                <button type="button" className="text-link is-plain" onClick={() => onEditProposal(proposal)}>
+                <button type="button" className="text-link is-plain" disabled={adopting} onClick={() => onEditProposal(proposal)}>
                   {PLAN_WORDS.adoptEdit}
                 </button>
-                <button
-                  type="button"
-                  className="text-link is-plain"
-                  onClick={() => {
-                    void api.sendDecision(proposal.interaction_id, { decision: "reject" }).catch(() => undefined);
-                    onClose();
-                  }}
-                >
+                <button type="button" className="text-link is-plain" disabled={adopting} onClick={() => decline(proposal)}>
                   {PLAN_WORDS.decline}
                 </button>
               </div>
