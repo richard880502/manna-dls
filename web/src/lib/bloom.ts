@@ -33,7 +33,7 @@ export const isBloom = (value: unknown): value is Bloom =>
 export const bloomTitle = (level: Bloom | null | undefined) =>
   level ? `Bloom：${BLOOM_EN[level]}` : `Bloom：${BLOOM_NONE_LABEL}`;
 
-/** 要做什麼 (the settings view; the home page's output chips use the same words). */
+/** 要做什麼: the kind of a worksheet, said as text in the settings view and on the community cards. */
 export const OUTPUT_LABEL: Record<WsOutput, string> = {
   worksheet: "學習單",
   comprehension: "閱讀理解題",
@@ -41,18 +41,16 @@ export const OUTPUT_LABEL: Record<WsOutput, string> = {
 };
 
 export const isOutput = (output: string): output is WsOutput => Object.hasOwn(OUTPUT_LABEL, output);
-export const OUTPUTS: readonly WsOutput[] = ["worksheet", "comprehension", "tiered"];
 
 export const outputOf = (settings: Pick<WorksheetSettings, "output"> | null | undefined): WsOutput =>
   settings?.output ?? "worksheet";
 
 /**
  * A 閱讀理解題 has no warm-up, word bank or sentence frames: its settings do not offer 產生設定,
- * and the server leaves those options out of what the generation records. Said under 要做什麼,
- * with where a word bank can be had.
+ * and the server leaves those options out of what the generation records. Said under 要做什麼.
  */
 export const COMPREHENSION_NO_WORD_BANK =
-  "閱讀理解題每一區附作答步驟和作答示例，不印暖身、Word bank（字詞表）和句型框架。需要 Word bank 的話，改做「差異化學習單」（每個版本附轉折詞）或「學習單」。";
+  "閱讀理解題每一區附作答步驟和作答示例，不印暖身、Word bank（字詞表）和句型框架。";
 
 // ---------------------------------------------------------------- counts
 
