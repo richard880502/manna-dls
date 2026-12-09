@@ -76,9 +76,9 @@ export function WelcomePage(): ReactElement {
           <h2>我的關鍵字</h2>
           <p className="field-hint">
             寫下你教的年級、科目或在意的事，最多 4 個，只有你看得到
-            {communityEnabled ? "；勾選「放上名片」的才會出現在你的名片上。" : "。"}
+            {communityEnabled ? "；選「其他老師」的才會出現在你的名片上。" : "。"}
           </p>
-          {/* Keywords save as they are added (and ticked), so both buttons here only move on. */}
+          {/* Keywords save as they are added (and switched), so both buttons here only move on. */}
           <KeywordsEditor
             onChange={reloadCard}
             card={keywords}
@@ -98,7 +98,7 @@ export function WelcomePage(): ReactElement {
         <div className="welcome-step-body">
           <h2>社群名片</h2>
           <p className="field-hint">
-            其他老師在社群點你的名字，會看到你的名片和用公開名稱分享的作品。名片上還可以放下面這些資訊，每一項都要勾選「放上名片」才會顯示，預設都不公開。
+            其他老師在社群點你的名字，會看到你的名片和用公開名稱分享的作品。名片上還可以放下面這些資訊，每一項右邊選「其他老師」才會顯示，預設都是「只有我」。
           </p>
           <ProfileForm
             parts={["card"]}

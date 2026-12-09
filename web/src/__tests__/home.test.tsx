@@ -501,7 +501,7 @@ describe("the top bar", () => {
     });
     const user = userEvent.setup();
     renderApp("/settings");
-    const about = await screen.findByRole("region", { name: "個人資料" });
+    const about = await screen.findByRole("region", { name: "個人檔案" });
 
     await user.type(within(about).getByLabelText("稱呼"), "林老師");
     await user.click(within(about).getByRole("button", { name: "儲存" }));

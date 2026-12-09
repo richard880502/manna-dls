@@ -493,7 +493,9 @@ export const api = {
   community: {
     explore: (q: CommunityQuery = {}) => get<CommunityPage>("/community/worksheets", q),
     /** 名片（#313）：一個名字的名片、它的學習單與資源、回報、我的名片 */
-    teacher: (key: string) => get<TeacherCard>(`/community/teachers/${encodeURIComponent(key)}`),
+    /** `preview`: 個人設定's header reading her own card, which the server does not log as a visit (#339). */
+    teacher: (key: string, opts: { preview?: boolean } = {}) =>
+      get<TeacherCard>(`/community/teachers/${encodeURIComponent(key)}`, opts.preview ? { preview: true } : {}),
     teacherWorksheets: (key: string, q: CommunityQuery = {}) =>
       get<CommunityPage>(`/community/teachers/${encodeURIComponent(key)}/worksheets`, q),
     teacherResources: (key: string, q: ResourceQuery = {}) =>

@@ -6,9 +6,12 @@ import { ErrorText } from "../common";
 import { Avatar } from "./Avatar";
 import { AVATAR_PRESETS } from "./presets";
 
-/** 大頭貼 in 個人設定: pick a preset, upload a picture, or remove it. Saves at once. */
-export function AvatarPicker(props: { name: string }): ReactElement {
-  const { name } = props;
+/**
+ * 大頭貼 in 個人設定 and the welcome steps: pick a preset, upload a picture, or remove it. Saves at
+ * once. `preview: false` leaves out the big picture when it is already shown beside the picker.
+ */
+export function AvatarPicker(props: { name: string; preview?: boolean }): ReactElement {
+  const { name, preview = true } = props;
   const { teacher, refreshMe } = useApp();
   const fileInputId = useId();
 
@@ -57,7 +60,7 @@ export function AvatarPicker(props: { name: string }): ReactElement {
 
   return (
     <div className="avatar-picker">
-      <Avatar name={name} avatar={avatar} source={{ kind: "me" }} size="xl" />
+      {preview && <Avatar name={name} avatar={avatar} source={{ kind: "me" }} size="xl" />}
 
       <fieldset className="avatar-presets" disabled={busy}>
         <legend>選一個圖案</legend>

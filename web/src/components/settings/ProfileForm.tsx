@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent, type ReactElement, type ReactNode } from "react";
+import { useId, useRef, useState, type FormEvent, type ReactElement, type ReactNode } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { MyCard, PreferenceAnswers } from "../../api/types";
 import { useApp } from "../../context/AppContext";
@@ -8,6 +8,7 @@ import { ErrorText, Loading } from "../common";
 import { PUBLIC_NAME_MAX } from "../community/ShareNameField";
 import { PreferenceField } from "../prefs/PreferenceField";
 import { usePreferenceQuestions } from "../prefs/usePreferenceQuestions";
+import { ProfileRow, WhoFixed, WhoSees, type Audience } from "./ProfileRow";
 import {
   INTRO_MAX,
   STAGE_MAX,
@@ -20,19 +21,21 @@ import {
 } from "./myCard";
 
 /**
- * The parts of 個人資料: 稱呼 and 公開名稱, 大頭貼, the card's own words (一句話介紹, 任教學段,
- * 科目), and 開始任教學年度 with its 年資. 個人設定 shows them all; each welcome step shows some.
+ * The parts of 個人檔案: 稱呼 and 公開名稱, 大頭貼, the card's own words (一句話介紹, 任教學段,
+ * 科目), and 開始任教學年度 with its 年資. 個人設定 shows all but 大頭貼 (it sits on her profile card
+ * at the top); each welcome step shows some.
  */
 export type ProfilePart = "names" | "avatar" | "card" | "years";
 
 const ALL_PARTS: readonly ProfilePart[] = ["names", "avatar", "card", "years"];
 
 /**
- * 個人資料 (issue #317): every field once, each saying who sees it, the card's items each with
- * their own 「放上名片」, and one 儲存 for all of it (大頭貼 alone takes effect when picked). Without
- * the community there is no 公開名稱, 大頭貼 or card. A save sends only what changed; when one part
- * fails the others are kept, and the message names what was not saved (a second 儲存 retries only
- * that).
+ * 個人檔案 (#317, #339): one row per field, each with who sees it on the right (some fixed, the card's
+ * items chosen between 只有我 and 其他老師), and one 儲存 for all of it (大頭貼 alone takes effect
+ * when picked). Without the community there is no 公開名稱, 大頭貼, card or 誰看得到. A save sends
+ * only what changed; when one part fails the others are kept, and the message names what was not
+ * saved (a second 儲存 retries only that). With `saveBar` (個人設定) 儲存 shows only once something
+ * changed, in a bar that stays at the bottom of the window, with 放棄修改 beside it.
  */
 export function ProfileForm(props: {
   parts?: readonly ProfilePart[];
@@ -45,8 +48,8 @@ export function ProfileForm(props: {
   saveLabel?: string;
   onSaved?: () => void;
   actions?: ReactNode;
-  /** Hears whether anything is typed but not saved (個人設定 says the card is not updated yet). */
-  onDirtyChange?: (dirty: boolean) => void;
+  /** 個人設定: 儲存 floats up in a bar once something changed, instead of a button at the end. */
+  saveBar?: boolean;
 }): ReactElement {
   const {
     parts = ALL_PARTS,
@@ -57,7 +60,7 @@ export function ProfileForm(props: {
     saveLabel = "儲存",
     onSaved,
     actions,
-    onDirtyChange,
+    saveBar = false,
   } = props;
   const { teacher, preferences, setPreferences, setDisplayName, setPublicName, communityEnabled } = useApp();
   const { questions, loaded, currentYear } = usePreferenceQuestions();
@@ -86,7 +89,10 @@ export function ProfileForm(props: {
   const fields = storedCard ? { ...storedCard, ...cardEdit } : null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  // What the line under the rows says after a save or a 放棄修改.
+  const [done, setDone] = useState<"saved" | "discarded" | null>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const doneRef = useRef<HTMLParagraphElement>(null);
 
   const nameChanged = showNames && name.trim() !== initialName.trim();
   const publicNameChanged = showPublicName && publicName.trim() !== initialPublicName.trim();
@@ -99,9 +105,16 @@ export function ProfileForm(props: {
     (Object.keys(cardEdit) as (keyof CardFields)[]).some((key) => cardEdit[key] !== storedCard[key]);
   const dirty = nameChanged || publicNameChanged || p1Changed || cardChanged;
 
-  useEffect(() => {
-    onDirtyChange?.(dirty);
-  }, [dirty, onDirtyChange]);
+  /** Whether the focus is on the bar's buttons now, before a save or 放棄修改 takes them away. */
+  const focusInBar = () => barRef.current?.contains(document.activeElement) ?? false;
+
+  /**
+   * The bar goes away once there is nothing left to save. If its button had the focus, the focus
+   * moves to the line saying what happened (always in the page) instead of being lost.
+   */
+  function keepFocus(fromBar: boolean) {
+    if (fromBar) doneRef.current?.focus();
+  }
 
   // The band the card would show, worked out from the form so it follows what she types.
   const years = showYears ? experienceYears(answers, currentYear) : null;
@@ -109,14 +122,27 @@ export function ProfileForm(props: {
 
   function editCard(next: Partial<CardFields>) {
     setCardEdit((current) => ({ ...current, ...next }));
-    setSaved(false);
+    setDone(null);
+  }
+
+  /** 放棄修改: every field back to what is stored. */
+  function discard() {
+    const fromBar = focusInBar();
+    setName(null);
+    setPublicNameDraft(null);
+    setAnswers(null);
+    setCardEdit({});
+    setError(null);
+    setDone("discarded");
+    keepFocus(fromBar);
   }
 
   async function save(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
+    const fromBar = focusInBar();
     setError(null);
-    setSaved(false);
+    setDone(null);
 
     const yearsError = p1Changed ? teachingYearsError(answers, currentYear) : null;
     const wordsError = cardChanged && fields ? cardFieldsError(fields) : null;
@@ -184,19 +210,21 @@ export function ProfileForm(props: {
       setError(`沒有存到：${failed.join("、")}。${failed.length < tried ? "其他的已經儲存。" : ""}`);
       return;
     }
-    setSaved(true);
+    setDone("saved");
+    keepFocus(fromBar);
     onSaved?.();
   }
 
   const avatarName = teacher?.public_name?.trim() || teacher?.display_name?.trim() || teacher?.research_id || "";
+  // Who sees what is only a question while the community is on.
+  const who = (node: ReactNode) => (communityEnabled ? node : undefined);
+  const audience = (shown: boolean): Audience => (shown ? "others" : "me");
+  const showBar = saveBar && (dirty || error !== null);
 
   return (
     <form className="settings-form profile-form" onSubmit={(e) => void save(e)}>
       {showNames && (
-        <div className="field">
-          <label className="field-label" htmlFor={`${uid}-name`}>
-            稱呼
-          </label>
+        <ProfileRow label="稱呼" htmlFor={`${uid}-name`} who={who(<WhoFixed who="me" />)} hint="首頁會這樣稱呼你。">
           <input
             id={`${uid}-name`}
             className="text-input"
@@ -205,18 +233,19 @@ export function ProfileForm(props: {
             disabled={busy}
             onChange={(e) => {
               setName(e.target.value);
-              setSaved(false);
+              setDone(null);
             }}
           />
-          <p className="field-hint">只有你看得到，首頁會這樣稱呼你。</p>
-        </div>
+        </ProfileRow>
       )}
 
       {showPublicName && (
-        <div className="field">
-          <label className="field-label" htmlFor={`${uid}-public-name`}>
-            公開名稱
-          </label>
+        <ProfileRow
+          label="公開名稱"
+          htmlFor={`${uid}-public-name`}
+          who={<WhoFixed who="others" />}
+          hint="分享作品時顯示的名字，也是名片上的名字。"
+        >
           <input
             id={`${uid}-public-name`}
             className="text-input"
@@ -226,21 +255,23 @@ export function ProfileForm(props: {
             disabled={busy}
             onChange={(e) => {
               setPublicNameDraft(e.target.value);
-              setSaved(false);
+              setDone(null);
             }}
           />
-          <p className="field-hint">其他老師看得到：用公開名稱分享時顯示這個名字，也是你名片上的名字。</p>
-        </div>
+        </ProfileRow>
       )}
 
       {showAvatar && (
-        <div className="field" role="group" aria-labelledby={`${uid}-avatar`}>
-          <span className="field-label" id={`${uid}-avatar`}>
-            大頭貼
-          </span>
-          <p className="field-hint">其他老師看得到。選了就生效，不用按儲存。</p>
-          <AvatarPicker name={avatarName} />
-        </div>
+        <ProfileRow
+          label="大頭貼"
+          labelId={`${uid}-avatar`}
+          who={<WhoFixed who="others" />}
+          hint="選了就生效，不用按儲存。"
+        >
+          <div role="group" aria-labelledby={`${uid}-avatar`}>
+            <AvatarPicker name={avatarName} />
+          </div>
+        </ProfileRow>
       )}
 
       {showCard &&
@@ -263,10 +294,20 @@ export function ProfileForm(props: {
               </div>
             )}
 
-            <div className="field">
-              <label className="field-label" htmlFor={`${uid}-intro`}>
-                一句話介紹
-              </label>
+            <ProfileRow
+              label="一句話介紹"
+              htmlFor={`${uid}-intro`}
+              hintId={`${uid}-intro-hint`}
+              hint={`${[...fields.intro].length} / ${INTRO_MAX} 字。請不要寫學生的姓名或其他個資。`}
+              who={
+                <WhoSees
+                  what="一句話介紹"
+                  value={audience(fields.show_intro)}
+                  disabled={busy}
+                  onChange={(next) => editCard({ show_intro: next === "others" })}
+                />
+              }
+            >
               <textarea
                 id={`${uid}-intro`}
                 rows={2}
@@ -277,21 +318,20 @@ export function ProfileForm(props: {
                 aria-describedby={`${uid}-intro-hint`}
                 onChange={(e) => editCard({ intro: e.target.value })}
               />
-              <p className="field-hint" id={`${uid}-intro-hint`}>
-                {[...fields.intro].length} / {INTRO_MAX} 字。請不要寫學生的姓名或其他個資。勾選「放上名片」後其他老師看得到。
-              </p>
-              <OnCard
-                what="一句話介紹"
-                checked={fields.show_intro}
-                disabled={busy}
-                onChange={(on) => editCard({ show_intro: on })}
-              />
-            </div>
+            </ProfileRow>
 
-            <div className="field">
-              <label className="field-label" htmlFor={`${uid}-stage`}>
-                任教學段
-              </label>
+            <ProfileRow
+              label="任教學段"
+              htmlFor={`${uid}-stage`}
+              who={
+                <WhoSees
+                  what="任教學段"
+                  value={audience(fields.show_stage)}
+                  disabled={busy}
+                  onChange={(next) => editCard({ show_stage: next === "others" })}
+                />
+              }
+            >
               <input
                 id={`${uid}-stage`}
                 className="text-input"
@@ -301,19 +341,20 @@ export function ProfileForm(props: {
                 disabled={busy}
                 onChange={(e) => editCard({ stage: e.target.value })}
               />
-              <p className="field-hint">勾選「放上名片」後其他老師看得到。</p>
-              <OnCard
-                what="任教學段"
-                checked={fields.show_stage}
-                disabled={busy}
-                onChange={(on) => editCard({ show_stage: on })}
-              />
-            </div>
+            </ProfileRow>
 
-            <div className="field">
-              <label className="field-label" htmlFor={`${uid}-subject`}>
-                科目
-              </label>
+            <ProfileRow
+              label="科目"
+              htmlFor={`${uid}-subject`}
+              who={
+                <WhoSees
+                  what="科目"
+                  value={audience(fields.show_subject)}
+                  disabled={busy}
+                  onChange={(next) => editCard({ show_subject: next === "others" })}
+                />
+              }
+            >
               <input
                 id={`${uid}-subject`}
                 className="text-input"
@@ -323,86 +364,84 @@ export function ProfileForm(props: {
                 disabled={busy}
                 onChange={(e) => editCard({ subject: e.target.value })}
               />
-              <p className="field-hint">勾選「放上名片」後其他老師看得到。</p>
-              <OnCard
-                what="科目"
-                checked={fields.show_subject}
-                disabled={busy}
-                onChange={(on) => editCard({ show_subject: on })}
-              />
-            </div>
+            </ProfileRow>
           </>
         ))}
 
       {showYears &&
         (loaded ? (
           p1 ? (
-            <div className="field">
-              <PreferenceField
-                question={p1}
-                answers={answers}
-                onChange={(next) => {
-                  setAnswers(next);
-                  setSaved(false);
-                }}
-                currentYear={currentYear}
-                disabled={busy}
-                hideId
-              />
+            <>
+              <ProfileRow label="開始任教學年度" labelId={`${uid}-years`} who={who(<WhoFixed who="me" />)}>
+                <PreferenceField
+                  question={p1}
+                  answers={answers}
+                  onChange={(next) => {
+                    setAnswers(next);
+                    setDone(null);
+                  }}
+                  currentYear={currentYear}
+                  disabled={busy}
+                  hideId
+                  labelledBy={`${uid}-years`}
+                />
+              </ProfileRow>
               {communityEnabled && fields !== null && (
-                <>
-                  <p className="field-hint">
-                    學年度只有你看得到。
-                    {band
-                      ? `勾選「放上名片」後，其他老師會看到年資「${band}」。`
-                      : "填了開始任教學年度，才能把年資放上名片。"}
-                  </p>
-                  <OnCard
-                    what="年資"
-                    checked={fields.show_years && band !== null}
-                    disabled={busy || band === null}
-                    onChange={(on) => editCard({ show_years: on })}
-                  />
-                </>
+                <ProfileRow
+                  label="年資"
+                  hint={
+                    band
+                      ? "由學年度換算，其他老師只會看到這個區間。"
+                      : "填了開始任教學年度，才能讓其他老師看到年資。"
+                  }
+                  who={
+                    <WhoSees
+                      what="年資"
+                      value={audience(fields.show_years && band !== null)}
+                      disabled={busy || band === null}
+                      onChange={(next) => editCard({ show_years: next === "others" })}
+                    />
+                  }
+                >
+                  <p className="profile-row-value">{band ?? "—"}</p>
+                </ProfileRow>
               )}
-            </div>
+            </>
           ) : null
         ) : (
           <Loading />
         ))}
 
-      <ErrorText message={error} />
-      {saved ? (
-        <p className="field-hint" role="status">
-          已儲存。
-        </p>
-      ) : null}
+      {/* Kept even when empty, so a screen reader hears the text when it arrives. */}
+      <p className="field-hint profile-done" role="status" tabIndex={-1} ref={doneRef}>
+        {done === "saved" ? "已儲存。" : done === "discarded" ? "已放棄修改，回到儲存的內容。" : ""}
+      </p>
 
-      <div className="button-row">
-        <button type="submit" className="primary-button" disabled={busy}>
-          {busy ? "儲存中…" : saveLabel}
-        </button>
-        {actions}
-      </div>
+      {saveBar ? (
+        showBar && (
+          <div className="save-bar" ref={barRef}>
+            {error ? <ErrorText message={error} /> : <p className="save-bar-note">有還沒儲存的修改</p>}
+            <div className="save-bar-actions">
+              <button type="button" className="secondary-button" disabled={busy} onClick={discard}>
+                放棄修改
+              </button>
+              <button type="submit" className="primary-button" disabled={busy}>
+                {busy ? "儲存中…" : saveLabel}
+              </button>
+            </div>
+          </div>
+        )
+      ) : (
+        <>
+          <ErrorText message={error} />
+          <div className="button-row">
+            <button type="submit" className="primary-button" disabled={busy}>
+              {busy ? "儲存中…" : saveLabel}
+            </button>
+            {actions}
+          </div>
+        </>
+      )}
     </form>
-  );
-}
-
-/**
- * 「放上名片」 next to one item. Every one on the page reads the same, so the item's name is added
- * for screen readers (「放上名片：科目」).
- */
-export function OnCard(props: {
-  what: string;
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (on: boolean) => void;
-}): ReactElement {
-  const { what, checked, disabled = false, onChange } = props;
-  return (
-    <label className="check-row on-card">
-      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
-      放上名片<span className="sr-only">：{what}</span>
-    </label>
   );
 }

@@ -1,5 +1,5 @@
-// 大頭貼: a preset or an uploaded picture, chosen in 個人設定 and saved at once (the account is read
-// again right after, so the picker and the previews never show a stale face). The same face is drawn
+// 大頭貼: a preset or an uploaded picture, chosen in 個人設定 (換大頭貼 on her card at the top) and
+// saved at once (the account is read again right after, so the previews never show a stale face). The same face is drawn
 // next to a named owner in the community; 「一位老師」 never gets one.
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -37,6 +37,11 @@ const card = (overrides: Partial<CommunityCard> = {}): CommunityCard => ({
 
 const page = (items: CommunityCard[]) => ({ items, total: items.length, limit: 24, offset: 0 });
 
+/** 個人設定 keeps the picker folded under 換大頭貼 on her card. */
+async function openPicker(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: "換大頭貼" }));
+}
+
 /**
  * 個人設定 with the community on (大頭貼 is only offered then). The account keeps the 大頭貼 the picker last saved, so reading it
  * again after a save gives the new one, as the server does.
@@ -73,6 +78,7 @@ describe("個人設定: 大頭貼", () => {
     const api = mockApi(settings());
     const user = userEvent.setup();
     renderApp("/settings");
+    await openPicker(user);
 
     const sun = await screen.findByRole("button", { name: "太陽" });
     expect(sun).toHaveAttribute("aria-pressed", "false");
@@ -82,7 +88,7 @@ describe("個人設定: 大頭貼", () => {
     // The picker saves first and then reads the account, so the new face shows up everywhere.
     await waitFor(() => expect(api.callsTo("GET", "/api/me").length).toBeGreaterThan(1));
     await waitFor(() => expect(sun).toHaveAttribute("aria-pressed", "true"));
-    // The picker and the account menu's button both show it now.
+    // Her card at the top and the account menu's button both show it now.
     const faces = screen.getAllByRole("img", { name: "T-2026-001的大頭貼" });
     expect(faces.length).toBeGreaterThanOrEqual(2);
     expect(faces.every((face) => face.tagName.toLowerCase() === "svg")).toBe(true);
@@ -93,6 +99,7 @@ describe("個人設定: 大頭貼", () => {
     const api = mockApi(settings());
     const user = userEvent.setup();
     renderApp("/settings");
+    await openPicker(user);
 
     const file = new File(["x"], "me.png", { type: "image/png" });
     await user.upload(await screen.findByLabelText("上傳圖片"), file);
@@ -106,6 +113,7 @@ describe("個人設定: 大頭貼", () => {
     const api = mockApi(settings({ avatar_preset: "leaf" }));
     const user = userEvent.setup();
     renderApp("/settings");
+    await openPicker(user);
 
     await user.click(await screen.findByRole("button", { name: "移除大頭貼" }));
 

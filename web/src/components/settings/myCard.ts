@@ -7,7 +7,7 @@ export const INTRO_MAX = 60;
 export const STAGE_MAX = 20;
 export const SUBJECT_MAX = 20;
 
-/** What 個人資料 edits on the card; the keywords are ticked in 我的關鍵字 and saved at once. */
+/** What 個人檔案 edits on the card; the keywords are switched in 我的關鍵字 and saved at once. */
 export type CardFields = Omit<MyCardInput, "card_tags">;
 
 export function cardFields(card: MyCard): CardFields {
@@ -60,8 +60,8 @@ export interface KeywordsOnCard {
 }
 
 /**
- * Her card as stored, for 個人設定 and the welcome steps (only while the community is on). The
- * keyword ticks save at once through `setTagOnCard`; everything else goes through 個人資料's 儲存.
+ * Her card as stored, for 個人設定 and the welcome steps (only while the community is on). Who sees
+ * a keyword saves at once through `setTagOnCard`; everything else goes through 個人檔案's 儲存.
  */
 export function useMyCard(enabled: boolean) {
   // keepPrevious: a reload (after a keyword is added) must not blank the form while it runs.
@@ -74,7 +74,7 @@ export function useMyCard(enabled: boolean) {
   async function setTagOnCard(id: number, on: boolean): Promise<void> {
     if (!card) return;
     const others = onCardTagIds(card).filter((tagId) => tagId !== id);
-    // Only the keyword changes: the rest is sent as stored, never what 個人資料 has not saved yet.
+    // Only the keyword changes: the rest is sent as stored, never what 個人檔案 has not saved yet.
     const next = await api.community.setMyCard(cardInput(card, cardFields(card), on ? [...others, id] : others));
     setData(next);
   }
