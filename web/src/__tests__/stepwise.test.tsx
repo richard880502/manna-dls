@@ -1,6 +1,6 @@
 // 我想逐步設計: the home page's chat window opens on it, the article card and the unit form that
 // follow (an existing unit, a new unit, the attached article going in as step 1's material), the log's
-// entry, and the lessons listed in 我的作品.
+// entry, and the lessons listed in 我的作品: 草稿, where each stands, and 刪除 (#344).
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
@@ -9,7 +9,7 @@ import type { Lesson, StepwiseLesson } from "../api/types";
 import { StepwiseForm } from "../components/home/StepwiseDialog";
 import { pickedOf } from "../components/library/LibraryPicker";
 import type { MaterialChoice } from "../components/material/MaterialChooser";
-import { stepwiseProgress } from "../lib/sop";
+import { stepwiseProgress, stepwiseStanding } from "../lib/sop";
 import { baseRoutes, mockApi, renderApp, respond, signIn, unit, unitWith } from "../test/mockApi";
 
 const HOME = "今天想準備什麼？";
@@ -197,7 +197,7 @@ describe("我的作品 with 逐步設計 lessons", () => {
     ],
   };
 
-  it("mixes lessons in by last update, with the tag, the unit and where the lesson stands, and no 刪除", async () => {
+  it("mixes lessons in by last update, each a link to its lesson, and the 逐步設計 chip shows only them", async () => {
     mockApi({
       ...baseRoutes(),
       "GET /api/prep-sessions": sessions,
@@ -216,10 +216,7 @@ describe("我的作品 with 逐步設計 lessons", () => {
     expect(names).toEqual(["The Umbrella Stand", "暖身遊戲", "做完的一課"]);
     const first = within(list).getByRole("link", { name: "The Umbrella Stand" });
     expect(first).toHaveAttribute("href", "/lessons/31");
-    expect(first).toHaveAccessibleDescription(/逐步設計.*倒裝句單元，第 4 步：逐段整合目標/);
-    expect(within(list).getByRole("link", { name: "做完的一課" })).toHaveAccessibleDescription(/已完成/);
-    // Sessions keep their 刪除; the lessons have none.
-    expect(within(list).getAllByRole("button", { name: /^刪除/ })).toHaveLength(1);
+    expect(within(list).getByRole("link", { name: "做完的一課" })).toHaveAttribute("href", "/lessons/32");
 
     // The 逐步設計 chip shows only the lessons.
     await user.click(screen.getByRole("button", { name: /^逐步設計/ }));
@@ -229,10 +226,154 @@ describe("我的作品 with 逐步設計 lessons", () => {
         .map((h) => h.textContent),
     ).toEqual(["The Umbrella Stand", "做完的一課"]);
   });
+});
 
-  it("says where a lesson stands in words", () => {
-    expect(stepwiseProgress(1)).toBe("第 1 步：閱讀教材");
-    expect(stepwiseProgress(7)).toBe("第 7 步：Exit ticket");
-    expect(stepwiseProgress(null)).toBe("已完成");
+describe("我的作品: 逐步設計 lessons (#344)", () => {
+  const sessions = { sessions: [] };
+  const done = row({ id: 32, title: "做完的一課", next_step: null, steps_done: 7, updated_at: "2026-11-10T09:00:00Z" });
+  const routes = (lessons: StepwiseLesson[], extra: Record<string, unknown> = {}) => ({
+    ...baseRoutes(),
+    "GET /api/prep-sessions": sessions,
+    "GET /api/worksheets": [],
+    "GET /api/stepwise-lessons": lessons,
+    ...extra,
+  });
+  const list = () => screen.getByRole("list", { name: "我的作品" });
+  const itemOf = (title: string) => within(list()).getByRole("link", { name: title }).closest("li") as HTMLElement;
+  const showIn = (view: "cards" | "list") => {
+    if (view === "list") window.localStorage.setItem("manna.mywork.view", "list");
+  };
+  const deleteButton = () => screen.getByRole("button", { name: "刪除 The Umbrella Stand" });
+  const openDialog = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(deleteButton());
+    return screen.findByRole("alertdialog", { name: "刪除課例「The Umbrella Stand」？" });
+  };
+  const preview = { "GET /api/lessons/31/delete-preview": { worksheets: 2, runs: 1 } };
+
+  it.each(["cards", "list"] as const)("a lesson with a step left says 草稿 beside 逐步設計 (%s)", async (view) => {
+    showIn(view);
+    mockApi(routes([row()]));
+    renderApp("/prep");
+    await screen.findByRole("list", { name: "我的作品" });
+    const item = itemOf("The Umbrella Stand");
+    // On a card both tags sit together in the preview's corner, inside the preview.
+    const tags = view === "cards" ? (item.querySelector(".work-thumb .work-thumb-tags") as HTMLElement) : item;
+    expect(within(tags).getByText("逐步設計")).toBeInTheDocument();
+    expect(within(tags).getByText("草稿")).toHaveClass("mywork-tag", "is-draft");
+  });
+
+  it.each(["cards", "list"] as const)("a lesson with all seven steps has no 草稿 (%s)", async (view) => {
+    showIn(view);
+    mockApi(routes([done]));
+    renderApp("/prep");
+    await screen.findByRole("list", { name: "我的作品" });
+    expect(within(itemOf("做完的一課")).getByText("逐步設計")).toBeInTheDocument();
+    expect(within(itemOf("做完的一課")).queryByText("草稿")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { name: "steps left", lesson: row(), lines: ["已填 3／7 步", "下一步：逐段整合目標"] },
+    { name: "all seven", lesson: done, lines: ["已完成", "七步都填好了"] },
+  ])("a card says where the lesson stands once, on its preview ($name)", async ({ lesson, lines }) => {
+    mockApi(routes([lesson]));
+    renderApp("/prep");
+    await screen.findByRole("list", { name: "我的作品" });
+    const item = itemOf(lesson.title);
+    expect(item.querySelector(".work-excerpt")?.textContent).toBe(lines.join("\n"));
+    // The line under the title is the unit alone: no 「第 N 步」 said a second time.
+    expect(item.querySelector(".work-card-detail")?.textContent).toBe("倒裝句單元");
+    // The preview is decoration, but where the lesson stands is part of the link's description.
+    expect(within(list()).getByRole("link", { name: lesson.title })).toHaveAccessibleDescription(
+      new RegExp(`${lines[0]}\\s+${lines[1]} 倒裝句單元`),
+    );
+  });
+
+  it.each(["cards", "list"] as const)("a lesson has 刪除, outside its link (%s)", async (view) => {
+    showIn(view);
+    mockApi(routes([row()]));
+    renderApp("/prep");
+    await screen.findByRole("list", { name: "我的作品" });
+    const item = itemOf("The Umbrella Stand");
+    const button = within(item).getByRole("button", { name: "刪除 The Umbrella Stand" });
+    expect(button).toHaveTextContent("刪除");
+    expect(within(item).getByRole("link").contains(button)).toBe(false);
+  });
+
+  it("刪除 says how many worksheets and 上課紀錄 go with it, and deletes nothing until 刪除課例", async () => {
+    const api = mockApi(routes([row()], preview));
+    const user = userEvent.setup();
+    renderApp("/prep");
+    await screen.findByRole("list", { name: "我的作品" });
+    const dialog = await openDialog(user);
+    expect(await within(dialog).findByText("2 份學習單")).toBeInTheDocument();
+    expect(within(dialog).getByText("1 次上課紀錄")).toBeInTheDocument();
+    expect(within(dialog).getByText("會一起刪除：")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "取消" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(api.callsTo("DELETE", "/api/lessons/31")).toHaveLength(0);
+  });
+
+  it("after 刪除課例 the card is gone with its worksheets, the counts follow, and the focus is on the list", async () => {
+    // A worksheet of the lesson's, listed on its own: the server deleted it with the lesson.
+    const linked = {
+      id: 21, title: "課例的學習單", filename: "x", class_id: null, generated: true, levels: ["standard"],
+      version_no: 1, created_at: "2026-11-01T08:00:00Z", updated_at: "2026-11-01T09:00:00Z", prep_session_id: null,
+      lesson: { id: 31, title: "The Umbrella Stand", unit_id: 1, unit_title: "倒裝句單元" },
+    };
+    const api = mockApi(
+      routes([row(), done], {
+        ...preview,
+        "GET /api/worksheets": [linked],
+        "DELETE /api/lessons/31": { ok: true, worksheets_deleted: 1 },
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/prep");
+    await screen.findByRole("list", { name: "我的作品" });
+    const chips = () =>
+      within(screen.getByRole("group", { name: "作品類型" }))
+        .getAllByRole("button")
+        .map((b) => b.textContent);
+    expect(chips()).toEqual(["全部 3", "學習單 1", "課堂活動 0", "問 Manna 0", "逐步設計 2"]);
+    const dialog = await openDialog(user);
+    await within(dialog).findByText("2 份學習單");
+    await user.click(within(dialog).getByRole("button", { name: "刪除課例" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(api.callsTo("DELETE", "/api/lessons/31")).toHaveLength(1);
+    expect(within(list()).queryByRole("link", { name: "The Umbrella Stand" })).not.toBeInTheDocument();
+    expect(within(list()).queryByRole("link", { name: "課例的學習單" })).not.toBeInTheDocument();
+    expect(chips()).toEqual(["全部 1", "學習單 0", "課堂活動 0", "問 Manna 0", "逐步設計 1"]);
+    expect(list()).toHaveFocus();
+  });
+
+  it("a failed delete says why in the dialog, and after 取消 the card is still there with 刪除 focused", async () => {
+    mockApi(routes([row()], { ...preview, "DELETE /api/lessons/31": respond(500, { error: { message: "刪不掉" } }) }));
+    const user = userEvent.setup();
+    renderApp("/prep");
+    await screen.findByRole("list", { name: "我的作品" });
+    const dialog = await openDialog(user);
+    await within(dialog).findByText("2 份學習單");
+    await user.click(within(dialog).getByRole("button", { name: "刪除課例" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("刪不掉");
+    await user.click(within(dialog).getByRole("button", { name: "取消" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(itemOf("The Umbrella Stand")).toBeInTheDocument();
+    expect(deleteButton()).toHaveFocus();
+  });
+
+  it.each([
+    [3, 4, "已填 3／7 步\n下一步：逐段整合目標"],
+    [0, 1, "已填 0／7 步\n下一步：閱讀教材"],
+    [7, null, "已完成\n七步都填好了"],
+  ])("a card says where a lesson stands in words: stepwiseStanding(%s, %s)", (stepsDone, nextStep, words) => {
+    expect(stepwiseStanding(stepsDone, nextStep)).toBe(words);
+  });
+
+  it.each([
+    [1, "第 1 步：閱讀教材"],
+    [7, "第 7 步：Exit ticket"],
+    [null, "已完成"],
+  ])("the list says where a lesson stands in words: stepwiseProgress(%s)", (nextStep, words) => {
+    expect(stepwiseProgress(nextStep)).toBe(words);
   });
 });

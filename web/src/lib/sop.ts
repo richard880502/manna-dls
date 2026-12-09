@@ -26,9 +26,19 @@ export const STAGES: ReadonlyArray<{ step: 1 | 2 | 3 | 4 | 5 | 6 | 7; name: stri
 
 export const stageName = (step: number): string => STAGES.find((s) => s.step === step)?.name ?? "";
 
-/** Where a 逐步設計 lesson stands, for 我的作品: its first empty step, or 「已完成」. */
+/** Where a 逐步設計 lesson stands, for 我的作品's list view: its first empty step, or 「已完成」. */
 export function stepwiseProgress(nextStep: number | null): string {
   return nextStep === null ? "已完成" : `第 ${nextStep} 步：${stageName(nextStep)}`;
+}
+
+/**
+ * Where a 逐步設計 lesson stands, for its card in 我的作品 (two lines, said once on the card): how
+ * many of the seven steps hold something and the first empty one, or 「已完成」.
+ */
+export function stepwiseStanding(stepsDone: number, nextStep: number | null): string {
+  return nextStep === null
+    ? "已完成\n七步都填好了"
+    : `已填 ${stepsDone}／${STAGES.length} 步\n下一步：${stageName(nextStep)}`;
 }
 
 /** 資訊處理功能（規格 §2、§8）, in the order tasks usually progress. */

@@ -123,12 +123,23 @@
 }
 
 /* The type, on the window's lower corner: the first thing that tells two works of one name apart.
- * It sits on the sheet in the same place whether the window shows a page or its first lines. */
-.work-thumb-tag {
+ * It sits on the sheet in the same place whether the window shows a page or its first lines, with
+ * 「草稿」 beside it when the work is not done yet. Both stay inside the window: the type gives way
+ * (an ellipsis), the short 「草稿」 never does. */
+.work-thumb-tags {
   position: absolute;
   bottom: var(--space-xs);
   left: var(--space-xs);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  min-width: 0;
   max-width: calc(100% - 2 * var(--space-xs));
+}
+
+.work-thumb-tag {
+  flex: 0 1 auto;
+  min-width: 0;
   margin: 0;
   overflow: hidden;
   background: var(--color-field);
@@ -136,6 +147,23 @@
   line-height: 1.5;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.work-thumb-tags .is-draft {
+  flex: none;
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+/* 「草稿」 (#344): told by its dashed edge and its word, in the cards and the list alike. No colour
+ * and no fill of its own: it is a fact about the work, not a warning. Not 初稿 (初稿檢核's draft). */
+.mywork-tag.is-draft {
+  border-style: dashed;
+  border-color: var(--color-ink-2);
+  background: none;
+  color: var(--color-ink);
 }
 
 /* Waiting for the page: a quiet wash where it will be (a still one when motion is reduced). */
