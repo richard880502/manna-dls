@@ -2640,3 +2640,10 @@ button.bloom-seg:focus-visible {
 .ws-info-source p + p {
   margin-top: var(--space-3xs);
 }
+
+/* 修改課文 and 只選要用的段落 under the text: two buttons, not one run of words. */
+.material-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-md);
+}

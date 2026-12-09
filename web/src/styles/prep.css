@@ -1744,3 +1744,16 @@
     min-height: var(--hit);
   }
 }
+
+/* Over the conversation (課文 or 教材), the panel starts at the top of the window, where a wide
+ * screen's account tools float in the shell's top row: its head starts below them. With a top bar
+ * (--top-h) the panel already starts under it. The in-flow 課文 column keeps its own padding. */
+@media (min-width: 68.75rem) {
+  .prep-session.is-split .material-viewer {
+    padding-top: calc(var(--space-lg) + var(--top-bar-h) - var(--top-h));
+  }
+
+  .prep-session.is-split.is-chat-folded.has-text .material-viewer.prep-text {
+    padding-top: var(--space-lg);
+  }
+}
