@@ -6,7 +6,6 @@ import { useNavigate } from "react-router";
 import type { ExitKind, WorksheetSettings, WorksheetState, WsJob, WsLevel, WsOutput } from "../../api/types";
 import {
   COMPREHENSION_NO_WORD_BANK,
-  OUTPUTS,
   OUTPUT_LABEL,
   countsTotal,
   fullCounts,
@@ -301,27 +300,9 @@ export function OptionsView({
       <section className="ws-opt" aria-labelledby={`${ids}-what`}>
         <h2 id={`${ids}-what`}>要做什麼</h2>
         <div>
-          <div className="segmented ws-seg ws-output" role="radiogroup" aria-labelledby={`${ids}-what`}>
-            {OUTPUTS.map((o) => (
-              <label key={o}>
-                <input
-                  className="overlay-input"
-                  type="radio"
-                  name={`${ids}-output`}
-                  checked={output === o}
-                  // 版型只適用於完整學習單 (the server says 400 otherwise).
-                  disabled={locked || (o !== "worksheet" && Boolean(state.template))}
-                  onChange={() => ws.setSettings((s) => ({ ...s, output: o }))}
-                />
-                <span className="segmented-option">{OUTPUT_LABEL[o]}</span>
-              </label>
-            ))}
-          </div>
+          <p className="ws-output-now">{OUTPUT_LABEL[output]}</p>
           <p className="field-hint">{OUTPUT_HINT[output]}</p>
           {output === "comprehension" && <p className="field-hint">{COMPREHENSION_NO_WORD_BANK}</p>}
-          {state.template && fullWorksheet && (
-            <p className="field-hint">版型只適用於完整學習單；要做閱讀理解題或差異化學習單，先把下面的版型改成「不使用版型」。</p>
-          )}
         </div>
       </section>
 

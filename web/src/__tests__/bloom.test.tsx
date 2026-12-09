@@ -20,6 +20,7 @@ import type {
   WsItem,
   WsJob,
   WsLevel,
+  WsOutput,
   WsSheet,
 } from "../api/types";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
@@ -397,25 +398,23 @@ describe("worksheet editor: Bloom chip, distribution and hint", () => {
 // ---------------------------------------------------------------- settings view
 
 describe("settings view: 要做什麼, Bloom presets, 題數, 學習目標, 給 Manna 的要求", () => {
-  const whatToMake = () => within(screen.getByRole("radiogroup", { name: "要做什麼" }));
-
-  it("學習單 keeps the four blocks; 閱讀理解題 swaps them for the Bloom picker, 作答方式 and 版本", async () => {
-    const api = mockApi(routes(wsState()));
-    const user = userEvent.setup();
+  it.each([
+    { output: "worksheet" as WsOutput, label: "學習單" },
+    { output: "comprehension" as WsOutput, label: "閱讀理解題" },
+    { output: "tiered" as WsOutput, label: "差異化學習單" },
+  ])("要做什麼 says the kind as text and offers no radio ($label)", async ({ output, label }) => {
+    mockApi(routes(wsState({ settings: { ...emptySettings(), output } })));
     renderApp("/worksheets/5");
-    const what = await screen.findByRole("radiogroup", { name: "要做什麼" });
-    expect(within(what).getAllByRole("radio").map((r) => (r as HTMLInputElement).labels?.[0]?.textContent)).toEqual([
-      "學習單",
-      "閱讀理解題",
-      "差異化學習單",
-    ]);
-    expect(whatToMake().getByRole("radio", { name: "學習單" })).toBeChecked();
-    expect(screen.getByRole("region", { name: "素材類型" })).toBeInTheDocument();
-    expect(screen.queryByRole("radiogroup", { name: "出題比例" })).not.toBeInTheDocument();
+    const what = within(await screen.findByRole("region", { name: "要做什麼" }));
+    expect(what.getByText(label)).toBeInTheDocument();
+    expect(what.queryByRole("radio")).toBeNull();
+  });
 
-    await user.click(whatToMake().getByRole("radio", { name: "閱讀理解題" }));
+  it("a 閱讀理解題 worksheet gets the Bloom picker, 作答方式 and 版本 instead of the four blocks", async () => {
+    mockApi(routes(wsState({ settings: { ...emptySettings(), output: "comprehension" } })));
+    renderApp("/worksheets/5");
+    const presets = within(await screen.findByRole("radiogroup", { name: "出題比例" }));
     expect(screen.queryByRole("region", { name: "素材類型" })).not.toBeInTheDocument();
-    const presets = within(screen.getByRole("radiogroup", { name: "出題比例" }));
     expect(presets.getAllByRole("radio").map((r) => (r as HTMLInputElement).labels?.[0]?.querySelector(".bloom-preset-name")?.textContent)).toEqual([
       "基礎鞏固",
       "均衡（預設）",
@@ -428,8 +427,6 @@ describe("settings view: 要做什麼, Bloom presets, 題數, 學習目標, 給 
     expect(within(screen.getByRole("region", { name: "作答方式" })).getAllByRole("checkbox")).toHaveLength(8);
     expect(within(screen.getByRole("region", { name: "版本" })).getAllByRole("checkbox")).toHaveLength(3);
     expect(screen.getByRole("button", { name: "產生閱讀理解題" })).toBeEnabled();
-    await settle();
-    expect(lastSave(api).settings?.output).toBe("comprehension");
   });
 
   it("a preset and the total stepper write bloom_counts (with bloom and question_count to match)", async () => {
@@ -557,31 +554,18 @@ describe("settings view: 要做什麼, Bloom presets, 題數, 學習目標, 給 
     expect(lastSave(api).settings?.language_objective).toBe("I can use because.");
   });
 
-  it("with a template, only the full worksheet can be chosen", async () => {
-    mockApi(routes(wsState({ template: { id: 9, title: "L2 版型", version_no: 1 } }), { "GET /api/worksheet-templates/9": { id: 9, title: "L2 版型", status: "ready", section_count: 0, source_material: null, version_no: 1, updated_at: "", error: null, content: null } }));
-    renderApp("/worksheets/5");
-    const what = within(await screen.findByRole("radiogroup", { name: "要做什麼" }));
-    expect(what.getByRole("radio", { name: "學習單" })).toBeEnabled();
-    expect(what.getByRole("radio", { name: "閱讀理解題" })).toBeDisabled();
-    expect(what.getByRole("radio", { name: "差異化學習單" })).toBeDisabled();
-    expect(screen.getByText(/版型只適用於完整學習單/)).toBeInTheDocument();
-  });
-
-  it("閱讀理解題 says it has no word bank, warm-up or sentence frames, and where a word bank is", async () => {
+  it("閱讀理解題 says it has no word bank, warm-up or sentence frames", async () => {
     // 提供字詞表 ticked for the full worksheet (its defaults) stays in the settings, unseen here.
-    mockApi(routes(wsState({ settings: { ...emptySettings(), generation: ["加入暖身活動", "提供字詞表", "提供句型框架"] } })));
-    const user = userEvent.setup();
+    mockApi(
+      routes(
+        wsState({
+          settings: { ...emptySettings(), output: "comprehension", generation: ["加入暖身活動", "提供字詞表", "提供句型框架"] },
+        }),
+      ),
+    );
     renderApp("/worksheets/5");
-    await screen.findByRole("radiogroup", { name: "要做什麼" });
-    expect(screen.queryByText(COMPREHENSION_NO_WORD_BANK)).not.toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "提供字詞表" })).toBeChecked();
-
-    await user.click(whatToMake().getByRole("radio", { name: "閱讀理解題" }));
-    expect(screen.getByText(COMPREHENSION_NO_WORD_BANK)).toBeInTheDocument();
+    expect(await screen.findByText(COMPREHENSION_NO_WORD_BANK)).toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: "提供字詞表" })).not.toBeInTheDocument();
-
-    await user.click(whatToMake().getByRole("radio", { name: "差異化學習單" }));
-    expect(screen.queryByText(COMPREHENSION_NO_WORD_BANK)).not.toBeInTheDocument();
   });
 });
 

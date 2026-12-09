@@ -1195,9 +1195,10 @@ button.bloom-seg:focus-visible {
 }
 
 /* ---------- settings: 要做什麼, presets, steppers ---------- */
-.ws-output {
-  flex-wrap: wrap;
-  max-width: 100%;
+/* 要做什麼: the kind this worksheet is, said as text (it is not a choice here). */
+.ws-output-now {
+  margin: 0;
+  font-weight: var(--weight-display);
 }
 
 .ws-opt-note {
