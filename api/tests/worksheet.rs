@@ -1967,6 +1967,56 @@ async fn a_deleted_word_table_comes_back_with_levels_from_the_word_list() {
 }
 
 #[tokio::test]
+async fn a_deleted_scaffold_is_kept_out_of_print_and_can_be_put_back() {
+    let app = test_app!();
+    let t = app.teacher("T-001", "general").await;
+    let id = direct(&app, &t, &passage("")).await["id"].as_i64().unwrap();
+    let state = generate(&app, &t, id).await;
+    let blocks = state["content"]["blocks"].as_array().unwrap();
+    let index = blocks
+        .iter()
+        .position(|b| b["scaffolds"].as_array().is_some_and(|s| !s.is_empty()))
+        .expect("a block with a scaffold");
+    let scaffold = blocks[index]["scaffolds"][0].clone();
+    let url = format!("/api/worksheets/{id}");
+    let save = |content: Value, version: i64| {
+        app.put(
+            &url,
+            Some(&t),
+            json!({ "content": content, "base_version_no": version }),
+        )
+    };
+
+    // What the editor sends for 「刪除」: the scaffold moves to `scaffolds_removed`.
+    let mut content = state["content"].clone();
+    content["blocks"][index]["scaffolds"] = json!([]);
+    content["blocks"][index]["scaffolds_removed"] = json!([scaffold.clone()]);
+    let (s, saved) = save(content, state["version_no"].as_i64().unwrap()).await;
+    assert_eq!(s, StatusCode::OK, "{saved}");
+    let kept = &saved["content"]["blocks"][index];
+    assert!(kept["scaffolds"].as_array().unwrap().is_empty());
+    assert_eq!(kept["scaffolds_removed"][0]["id"], scaffold["id"]);
+    assert_eq!(kept["scaffolds_removed"][0]["content"], scaffold["content"]);
+
+    // Put back: the same scaffold, and nothing left in `scaffolds_removed`.
+    let mut content = saved["content"].clone();
+    content["blocks"][index]["scaffolds"] = json!([scaffold.clone()]);
+    content["blocks"][index]["scaffolds_removed"] = json!([]);
+    let (s, back) = save(content, saved["version_no"].as_i64().unwrap()).await;
+    assert_eq!(s, StatusCode::OK, "{back}");
+    let block = &back["content"]["blocks"][index];
+    assert_eq!(block["scaffolds"][0]["id"], scaffold["id"]);
+    assert_eq!(block["scaffolds"][0]["content"], scaffold["content"]);
+    assert!(block.get("scaffolds_removed").is_none());
+
+    // The same scaffold in both lists: one id twice.
+    let mut content = back["content"].clone();
+    content["blocks"][index]["scaffolds_removed"] = json!([scaffold]);
+    let (s, v) = save(content, back["version_no"].as_i64().unwrap()).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+}
+
+#[tokio::test]
 async fn sentence_frames_and_hints_go_under_their_own_question() {
     let app = test_app!();
     let t = app.teacher("T-001", "general").await;

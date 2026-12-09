@@ -1,4 +1,5 @@
-import type { WsLevel, WsScaffold } from "../../api/types";
+import { useEffect, useRef, useState } from "react";
+import type { WsBlock, WsLevel, WsScaffold } from "../../api/types";
 import { SCAFFOLD_TYPE_LABEL, STEPS_LEAD } from "../../lib/worksheet";
 import { SheetText } from "./SheetText";
 import { WordBankEditor } from "./WordBankEditor";
@@ -6,6 +7,20 @@ import type { WorksheetController } from "./useWorksheet";
 import type { BlockPatch } from "./blockPatch";
 import { LevelChips } from "./LevelChips";
 import { PrintedAs } from "./PrintedAs";
+
+/** 刪除的鷹架留幾個（最舊的先丟；伺服器上限 60）。 */
+const MAX_REMOVED_SCAFFOLDS = 20;
+
+/** 刪除 keeps the scaffold apart so 恢復 can put it back as it was. */
+const removeScaffold = (b: WsBlock, s: WsScaffold): WsBlock => ({
+  ...b,
+  scaffolds: b.scaffolds.filter((x) => x.id !== s.id),
+  scaffolds_removed: [...(b.scaffolds_removed ?? []), s].slice(-MAX_REMOVED_SCAFFOLDS),
+});
+
+/** The words the scaffold's own heading had. */
+const scaffoldLabel = (s: WsScaffold) =>
+  s.type === "procedural" ? SCAFFOLD_TYPE_LABEL.procedural : `${SCAFFOLD_TYPE_LABEL[s.type]}：${s.kind}`;
 
 export function ScaffoldEditor({
   scaffold: s, ws, name, levels, locked, edits: { patch, patchScaffold }, printedAs,
@@ -20,7 +35,7 @@ export function ScaffoldEditor({
 }) {
   if (s.type === "procedural") {
     return (
-      <div className="ws-procedure" role="group" aria-label={`程序鷹架 ${name}`}>
+      <div data-scaffold={s.id} className="ws-procedure" role="group" tabIndex={-1} aria-label={`程序鷹架 ${name}`}>
         <p className="ws-support-head" lang="zh-Hant">
           <span className={s.auto ? "ws-auto" : ""}>
             {SCAFFOLD_TYPE_LABEL.procedural}
@@ -38,7 +53,7 @@ export function ScaffoldEditor({
             className="text-link is-plain"
             disabled={locked}
             aria-label="刪除程序鷹架"
-            onClick={() => patch((b) => ({ ...b, scaffolds: b.scaffolds.filter((x) => x.id !== s.id) }))}
+            onClick={() => patch((b) => removeScaffold(b, s))}
           >
             刪除
           </button>
@@ -64,7 +79,7 @@ export function ScaffoldEditor({
     );
   }
   return (
-  <div className="ws-support" role="group" aria-label={`鷹架 ${s.kind}`}>
+  <div data-scaffold={s.id} className="ws-support" role="group" tabIndex={-1} aria-label={`鷹架 ${s.kind}`}>
     <p className="ws-support-head" lang="zh-Hant">
       <span>
         {SCAFFOLD_TYPE_LABEL[s.type]}：{s.kind}
@@ -81,7 +96,7 @@ export function ScaffoldEditor({
         className="text-link is-plain"
         disabled={locked}
         aria-label={`刪除鷹架 ${s.kind}`}
-        onClick={() => patch((b) => ({ ...b, scaffolds: b.scaffolds.filter((x) => x.id !== s.id) }))}
+        onClick={() => patch((b) => removeScaffold(b, s))}
       >
         刪除
       </button>
@@ -97,5 +112,50 @@ export function ScaffoldEditor({
       />
     )}
   </div>
+  );
+}
+
+/** 恢復: the scaffolds deleted from this block, one line each, put back as they were. */
+export function RestoreScaffolds({ block, name, locked, edits }: { block: WsBlock; name: string; locked: boolean; edits: BlockPatch }) {
+  const removed = block.scaffolds_removed ?? [];
+  /** The block section these lines sit in: scaffold ids repeat across blocks, so the lookup stays inside it. */
+  const root = useRef<HTMLElement | null>(null);
+  // Counted, so restoring the same scaffold a second time moves the focus again.
+  const [restored, setRestored] = useState<{ id: string; n: number } | null>(null);
+  // The keyboard keeps its place: focus moves to the group the scaffold lands back in.
+  useEffect(() => {
+    if (!restored || !root.current) return;
+    const key = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(restored.id) : restored.id;
+    root.current.querySelector(`[data-scaffold="${key}"]`)?.focus();
+  }, [restored]);
+  if (removed.length === 0) return null;
+  const { patch } = edits;
+  return (
+    <>
+      {removed.map((s) => (
+        <p key={s.id} className="ws-support-head ws-vocab-restore" lang="zh-Hant">
+          <span>{scaffoldLabel(s)}已刪除</span>
+          <button
+            type="button"
+            className="text-link is-plain"
+            disabled={locked}
+            aria-label={`恢復${scaffoldLabel(s)}（${name}）`}
+            onClick={(e) => {
+              root.current = e.currentTarget.closest("section");
+              setRestored((r) => ({ id: s.id, n: (r?.n ?? 0) + 1 }));
+              patch((b) => {
+                const left = (b.scaffolds_removed ?? []).filter((x) => x.id !== s.id);
+                const next: WsBlock = { ...b, scaffolds: [...b.scaffolds, s] };
+                if (left.length === 0) delete next.scaffolds_removed;
+                else next.scaffolds_removed = left;
+                return next;
+              });
+            }}
+          >
+            恢復
+          </button>
+        </p>
+      ))}
+    </>
   );
 }

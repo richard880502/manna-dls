@@ -27,7 +27,7 @@ import { BlockSource } from "./BlockSource";
 import { BlockTools } from "./BlockTools";
 import { ItemEditor } from "./ItemEditor";
 import { PrintedAs } from "./PrintedAs";
-import { ScaffoldEditor } from "./ScaffoldEditor";
+import { RestoreScaffolds, ScaffoldEditor } from "./ScaffoldEditor";
 import type { SupportMemory } from "./TierEditor";
 import { RestoreWordTable, WordTable } from "./WordTables";
 
@@ -307,6 +307,8 @@ export function BlockSection({
           levels={levels} locked={locked} edits={edits} printedAs={printedAs}
         />
       ))}
+
+      <RestoreScaffolds block={block} name={name} locked={locked} edits={edits} />
 
       {showAnswers && !teacher && (
         <p className="ws-answer-note" lang="zh-Hant" role="note">
