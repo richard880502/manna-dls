@@ -76,10 +76,12 @@ pub struct TurnRow {
     pub progress: Option<Value>,
     /// `chat` turns: what puts the turn's changes back ([`super::chat`]).
     pub chat_undo: Option<Value>,
+    /// 課堂活動與教學套件: when the teacher last edited the plan (#351); NULL until then.
+    pub plan_edited_at: Option<DateTime<Utc>>,
 }
 
 const TURN_COLS: &str = "id, session_id, seq, kind, request, status, error, worksheet_id, result,
-    interaction_id, created_at, finished_at, template_id, progress, chat_undo";
+    interaction_id, created_at, finished_at, template_id, progress, chat_undo, plan_edited_at";
 
 /// The session if it exists, is not deleted and belongs to `teacher_id`; otherwise 404 (no
 /// existence leak).
@@ -1011,6 +1013,9 @@ pub struct Turn {
     /// The turn's steps (docs/API.md「產生進度」): its own, its worksheet's, its SIOP 自我檢核;
     /// `null` for 找教學資源／直接問 AI and for turns made before progress was kept.
     pub progress: Option<Progress>,
+    /// 課堂活動與教學套件: when the teacher last edited the plan (#351); absent until then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan_edited_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1412,6 +1417,7 @@ pub async fn session(state: &AppState, id: i64) -> AppResult<Session> {
             ocr,
             siop_check,
             progress: None,
+            plan_edited_at: r.plan_edited_at,
         };
         pending.push((turn, keep));
     }

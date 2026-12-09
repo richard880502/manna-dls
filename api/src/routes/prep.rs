@@ -19,6 +19,7 @@ use crate::materials::{ocr, PastedMaterial, MSG_NO_TEXT};
 use crate::memory;
 use crate::prep::images as prep_images;
 use crate::prep::kit::{self, KitWorksheet};
+use crate::prep::plan_save::SavePart;
 use crate::prep::run::{self, TurnInput};
 use crate::prep::selfcheck::{self, SiopCheck};
 use crate::prep::store::{self, Session, SessionRow, Summary};
@@ -1169,6 +1170,28 @@ pub async fn undo_turn(
 ) -> AppResult<Json<crate::prep::store::Turn>> {
     // `undo` checks the owner; `session` brings the turns up to date after it.
     crate::prep::chat::undo(&state, teacher.id(), id, turn_id).await?;
+    let session = store::session(&state, id).await?;
+    session
+        .turns
+        .into_iter()
+        .find(|t| t.id == turn_id)
+        .map(Json)
+        .ok_or_else(|| AppError::not_found(store::MSG_TURN_NOT_FOUND))
+}
+
+/// `PUT /api/prep-sessions/:id/turns/:turn_id/plan`: saves one part of a 課堂活動 the teacher
+/// edited (issue #351) — the 學習目標, the 課前準備, one 教學步驟 or the 複習與評量. Owner only
+/// (404 for another teacher's session or a turn of another session). 400 when the turn is not a
+/// 課堂活動 or the edited part breaks a rule; 409 while the turn is not done, or when `before` is
+/// not the part as it is now. Answers with the updated turn.
+pub async fn save_plan_part(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath((id, turn_id)): ApiPath<(i64, i64)>,
+    ApiJson(req): ApiJson<SavePart>,
+) -> AppResult<Json<store::Turn>> {
+    own_turn(&state, &teacher, id, turn_id).await?;
+    crate::prep::plan_save::save_part(&state.db, teacher.id(), turn_id, &req).await?;
     let session = store::session(&state, id).await?;
     session
         .turns

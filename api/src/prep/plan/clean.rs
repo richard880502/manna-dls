@@ -337,7 +337,7 @@ fn clean_skills(raw: &[String]) -> Vec<String> {
         .collect()
 }
 
-fn clean_step(s: &RawStep) -> Step {
+pub fn clean_step(s: &RawStep) -> Step {
     let phase = s.phase.trim().to_string();
     let options = if phase == PHASE_WARMUP {
         s.options
