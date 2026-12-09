@@ -46,6 +46,7 @@ pub mod stickers;
 pub mod usage;
 
 use attachments::{ImageRef, Link, LinkInput};
+use stickers::StickerCount;
 
 pub const MSG_DISABLED: &str = "社群功能目前沒有開放。";
 pub const MSG_RESOURCES_DISABLED: &str = "說明文字與資源分享目前沒有開放。";
@@ -934,6 +935,8 @@ pub struct Mine {
     pub remixes: i64,
     /// 收到的貼紙數 (never who gave them).
     pub stickers: i64,
+    /// 收到的貼紙, per kind: the kinds this worksheet has, in the preset order, never who gave them.
+    pub sticker_kinds: Vec<StickerCount>,
     pub output: Option<String>,
     pub levels: Vec<Level>,
     pub cover: Option<Sheet>,
@@ -970,6 +973,7 @@ struct MineRow {
     saves: i64,
     remixes: i64,
     stickers: i64,
+    sticker_kinds: sqlx::types::Json<std::collections::HashMap<String, i64>>,
     content: serde_json::Value,
     labels: Vec<String>,
     objectives: String,
@@ -1059,6 +1063,7 @@ async fn mine_rows(
     limit: i64,
     offset: i64,
 ) -> AppResult<Vec<MineRow>> {
+    let kinds = stickers::sticker_kinds_sql("p");
     let mut qb = QueryBuilder::<Postgres>::new(format!(
         "SELECT w.id, p.id AS post_id, w.title, w.updated_at, p.shared_at, p.share_name,
                 COALESCE(p.allow_remix, TRUE) AS allow_remix,
@@ -1067,6 +1072,7 @@ async fn mine_rows(
                 (SELECT COUNT(*) FROM community_saves s WHERE s.post_id = p.id) AS saves,
                 {REMIXES} AS remixes,
                 {STICKERS_OF_P} AS stickers,
+                {kinds} AS sticker_kinds,
                 v.content, {LABELS} AS labels, {OBJECTIVES} AS objectives,
                 COUNT(*) OVER () AS total
            FROM worksheets w
@@ -1132,6 +1138,7 @@ async fn mine_items(
             saves: r.saves,
             remixes: r.remixes,
             stickers: r.stickers,
+            sticker_kinds: stickers::sticker_kinds(&r.sticker_kinds.0),
             output: r.output,
             levels: content.levels,
             hidden: r.hidden,

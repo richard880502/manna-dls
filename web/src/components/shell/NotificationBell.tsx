@@ -1,9 +1,10 @@
 import { useId, useState } from "react";
 import { Link } from "react-router";
-import { notificationLine, useNotifications } from "../../lib/notifications";
+import { notificationLine, stickerLineParts, useNotifications } from "../../lib/notifications";
 import { relativeTime } from "../../lib/time";
 import { useNow } from "../../lib/useNow";
 import { usePopover } from "../Popover";
+import { StickerFace } from "../community/StickerRow";
 import "./notifications.css";
 
 /** The bell's line icon, kept here until the shared icon set has one. */
@@ -75,9 +76,20 @@ export function NotificationBell() {
             <ul className="bell-list">
               {items.map((item) => {
                 const { text, to } = notificationLine(item);
+                const parts = stickerLineParts(item);
                 const body = (
                   <>
-                    <span className="bell-text">{text}</span>
+                    <span className="bell-text">
+                      {parts ? (
+                        <>
+                          {parts.before}
+                          <StickerFace sticker={parts.sticker} small />
+                          {parts.after}
+                        </>
+                      ) : (
+                        text
+                      )}
+                    </span>
                     <time className="bell-time" dateTime={item.created_at}>
                       {relativeTime(item.created_at, now)}
                     </time>
