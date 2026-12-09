@@ -118,5 +118,7 @@ interface PrepChatResult {
 
 使用者 11/30：凡是做出學習單的，都要能用右邊的對話請 Manna 修改。逐步設計做出的學習單、初稿檢核轉入的學習單（以及自己建立、社群改編的）在學習單頁按「用對話修改」→ `POST /api/worksheets/:id/prep-session`，第一次才建立對話（`prep_sessions.source_worksheet_id`，Migration `0069`），學習單的 `prep_session_id` 指向它。對話沒有輪次也會在旁邊顯示那份學習單，chat 改它。逐步設計的七步驟工作區與初稿檢核頁本身不加對話（#130：檢核不替老師寫改寫內容，要 AI 幫忙時引導到學習單上）。
 
+旁邊的學習單欄也有完整編輯頁原本才有的東西（#345 第一步）：調整設定、還沒產生時的設定表單、搭配資源分頁、學習單自己的課文、來源說明，見 docs/WORKSHEET_WORKSPACE.md 第 4 節。
+
 固定前綴多一段「學習單來源」（`api/src/prep/chat/origin.rs`）：逐步設計的單元與課例；初稿檢核最近一次完成的 SIOP 檢核（部分符合與未見的項目、缺項、依據與檢核建議的位置（`fix_at`）換成學習單現在的區塊名稱與 `block_id`、老師的處理）。介面與紀錄見 docs/API.md「用對話修改」。
 
