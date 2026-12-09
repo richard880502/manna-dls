@@ -11,10 +11,13 @@ use super::{
 };
 use crate::application::generation::{call, prep_snapshot, Attempted, Call, CallFailure, Checked};
 use crate::curriculum::{self};
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use crate::progress::{self, Tracker};
 use crate::retrieval::{self};
 use crate::text::{clip_chars, or_blank, or_none};
+use crate::worksheet::revise::sheet_index;
+use crate::worksheet::store as ws_store;
+use crate::worksheet::{Audience, Level};
 use crate::AppState;
 
 pub const SCAFFOLD_ACTIVITY: &str = "SC-PREP-ACTIVITY";
@@ -22,6 +25,12 @@ pub const SCAFFOLD_ACTIVITY: &str = "SC-PREP-ACTIVITY";
 /// Output budgets. A budget only matters on a runaway; the schema caps keep a normal output
 /// well below them.
 pub const ACTIVITY_MAX_TOKENS: u32 = 8000;
+
+/// A 課堂活動 planned from a worksheet (#351) whose worksheet was deleted before it ran.
+const MSG_SOURCE_GONE: &str = "要搭配的學習單已經刪除了。";
+/// The heading of the worksheet in the message when the prompt has no `{{worksheet_outline}}`.
+const OUTLINE_HEADING: &str = "這節課要搭配的學習單";
+use super::activity_outline;
 use super::context::{class_profile, curriculum_ref, logged_material_query, material};
 use super::run::{Outcome, TurnInput, BASE_TEMPERATURE, MSG_MATERIAL_GONE};
 
@@ -32,7 +41,24 @@ pub(super) async fn activity(
 ) -> AppResult<Outcome> {
     let db = &state.db;
     let session = &input.session;
-    let Some(m) = material(db, session).await? else {
+    // Planned from a worksheet of the conversation (#351): the lesson follows that worksheet and
+    // reads its material, so a conversation opened for a worksheet needs none of its own.
+    let source = match input.worksheet_id {
+        Some(id) => match ws_store::owned(db, id, session.teacher_id).await {
+            Ok(ws) => {
+                let latest = ws_store::latest(db, ws.id).await?;
+                Some((ws, latest))
+            }
+            Err(AppError::NotFound(_)) => return Ok(Err(MSG_SOURCE_GONE.to_string())),
+            Err(e) => return Err(e),
+        },
+        None => None,
+    };
+    let m = match &source {
+        Some((ws, _)) => Some(ws.material.clone()),
+        None => material(db, session).await?,
+    };
+    let Some(m) = m else {
         return Ok(Err(MSG_MATERIAL_GONE.to_string()));
     };
     let (profile, class_snapshot) = class_profile(state, session).await?;
@@ -51,7 +77,13 @@ pub(super) async fn activity(
     progress.done(progress::CURRICULUM).await;
     let candidates: Vec<CurriculumRef> = items.iter().map(curriculum_ref).collect();
     let codes: Vec<String> = candidates.iter().map(|c| c.code.clone()).collect();
-    let teacher = session.options.0.teacher_objectives();
+    let mut teacher = session.options.0.teacher_objectives();
+    // A conversation opened for a worksheet has no options of its own: the worksheet's goals.
+    if let Some((ws, _)) = &source {
+        if teacher.is_empty() {
+            teacher = ws.settings.teacher_objectives();
+        }
+    }
     let request = teacher_request(db, input).await?;
     let mut vars: HashMap<&'static str, String> = HashMap::from([
         ("class_profile", or_blank(&profile)),
@@ -70,6 +102,26 @@ pub(super) async fn activity(
     ]);
     // 內容目標 and 語言目標 (their headings are added by `call` for the version in use).
     vars.extend(teacher.vars());
+    let mut required = vec![
+        ("class_profile", "班級特性"),
+        ("teacher_request", "教師的要求"),
+        ("curriculum_items", "可對應的課綱條目（只能從這裡選代碼）"),
+    ];
+    if let Some((ws, latest)) = &source {
+        let level = latest
+            .content
+            .levels
+            .first()
+            .copied()
+            .unwrap_or(Level::Standard);
+        let (labels, _) = sheet_index(&ws.title, &latest.content, level, Audience::Teacher);
+        vars.insert(
+            "worksheet_outline",
+            activity_outline::outline(&ws.title, &latest.content, &labels),
+        );
+        // Also when the prompt version in use does not name it.
+        required.push(("worksheet_outline", OUTLINE_HEADING));
+    }
     let logged_query = logged_material_query(&query);
     let c = Call {
         key: KEY_ACTIVITY,
@@ -77,12 +129,12 @@ pub(super) async fn activity(
         schema_name: ACTIVITY_SCHEMA_NAME,
         schema: activity_schema(&codes, &teacher),
         vars,
-        required: vec![
-            ("class_profile", "班級特性"),
-            ("teacher_request", "教師的要求"),
-            ("curriculum_items", "可對應的課綱條目（只能從這裡選代碼）"),
+        required,
+        // The worksheet is made from the material: the logged copy keeps neither.
+        redact: vec![
+            ("passage_numbered", "備課對話教材"),
+            ("worksheet_outline", "由教材衍生的學習單內容"),
         ],
-        redact: vec![("passage_numbered", "備課對話教材")],
         fake_context: json!({
             "task": KEY_ACTIVITY,
             "material_title": m.title,
@@ -90,6 +142,7 @@ pub(super) async fn activity(
             "candidates": codes,
             "teacher_content": teacher.content_text(),
             "teacher_language": teacher.language_text(),
+            "worksheet_title": source.as_ref().map(|(ws, _)| ws.title.clone()),
         }),
         max_tokens: ACTIVITY_MAX_TOKENS,
         temperature: BASE_TEMPERATURE,

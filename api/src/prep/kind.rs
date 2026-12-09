@@ -65,7 +65,7 @@ pub fn chip_label(kind: &str) -> &'static str {
 /// Labels the pages send as a request when the teacher typed nothing: the server's chip labels
 /// and the home page's chips and tool names. Such a request is no 「教師的要求」. 差異化學習單 was
 /// called 分層練習 before: a page loaded before the rename still sends the old name.
-const BARE_LABELS: [&str; 14] = [
+const BARE_LABELS: [&str; 15] = [
     "做學習單",
     "設計評量",
     "規劃教學活動",
@@ -80,7 +80,12 @@ const BARE_LABELS: [&str; 14] = [
     "學習單",
     "完整學習單",
     "照我的學習單做",
+    ACTIVITY_FROM_WORKSHEET,
 ];
+
+/// The request of the 「接下來可以」 chip that plans a 課堂活動 around the worksheet beside the
+/// conversation (#351): a label, not a request of the teacher's.
+pub const ACTIVITY_FROM_WORKSHEET: &str = "依這份學習單做課堂活動";
 
 /// Whether a request is only a chip or tool label.
 pub fn is_bare_label(request: &str) -> bool {

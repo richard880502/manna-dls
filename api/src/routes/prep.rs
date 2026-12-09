@@ -61,6 +61,7 @@ const MSG_NEEDS_MATERIAL_OR_TOPIC: &str = "找教學資源需要教材或主題�
 const MSG_NEEDS_REQUEST: &str = "請寫下你想問或想改的內容。";
 const MSG_MATERIAL_DELETED: &str = "這個備課對話的教材已經刪除了，請開一個新的備課對話。";
 const MSG_WORKSHEET_RUNNING: &str = "Manna 正在產生這份學習單，好了之後再改。";
+const MSG_SHEET_RUNNING_FOR_ACTIVITY: &str = "Manna 正在產生這份學習單，好了之後再做課堂活動。";
 const MSG_SAMPLE_KIND: &str = "範本只適用於完整學習單";
 const MSG_SAMPLE_DELETED: &str = "原本的學習單檔案已經刪除，無法重試；請重新上傳。";
 
@@ -826,9 +827,9 @@ pub async fn create_turn(
     if !req.image_ids.is_empty() && kind != KIND_CHAT {
         return Err(AppError::bad_request("只有對話的訊息可以附上圖片。"));
     }
-    if req.worksheet_id.is_some() && !matches!(kind, KIND_CHAT | KIND_TIERED) {
+    if req.worksheet_id.is_some() && !matches!(kind, KIND_CHAT | KIND_TIERED | KIND_ACTIVITY) {
         return Err(AppError::bad_request(
-            "只有對話或差異化學習單可以指定來源學習單。",
+            "只有對話、差異化學習單或課堂活動可以指定來源學習單。",
         ));
     }
     let image_ids = prep_images::check_ids(db, teacher.id(), id, &req.image_ids).await?;
@@ -842,6 +843,17 @@ pub async fn create_turn(
         KIND_CHAT if request.is_empty() => return Err(AppError::bad_request(MSG_NEEDS_REQUEST)),
         KIND_RESOURCES if !has_material && !has_topic => {
             return Err(AppError::bad_request(MSG_NEEDS_MATERIAL_OR_TOPIC))
+        }
+        // 依這份學習單做課堂活動 (#351): the plan reads that worksheet's material, so the
+        // conversation needs none (one opened for a worksheet has none).
+        KIND_ACTIVITY if req.worksheet_id.is_some() => {
+            let wid = session_worksheet(db, teacher.id(), id, req.worksheet_id).await?;
+            if ws_ai::is_running(&state, wid).await? {
+                return Err(AppError::Conflict(
+                    MSG_SHEET_RUNNING_FOR_ACTIVITY.to_string(),
+                ));
+            }
+            worksheet_id = Some(wid);
         }
         k if (is_worksheet_kind(k) || k == KIND_ACTIVITY) && !has_material => {
             let had = turns
@@ -872,19 +884,7 @@ pub async fn create_turn(
         KIND_CHAT => {
             // The worksheet asked for, which must be one of this session's; else the latest.
             worksheet_id = match req.worksheet_id {
-                Some(wid) => {
-                    let own: Option<i64> = sqlx::query_scalar(
-                        "SELECT id FROM worksheets
-                          WHERE id = $1 AND teacher_id = $2 AND prep_session_id = $3
-                            AND deleted_at IS NULL",
-                    )
-                    .bind(wid)
-                    .bind(teacher.id())
-                    .bind(id)
-                    .fetch_optional(db)
-                    .await?;
-                    Some(own.ok_or_else(|| AppError::not_found("找不到這份學習單。"))?)
-                }
+                Some(_) => Some(session_worksheet(db, teacher.id(), id, req.worksheet_id).await?),
                 None => store::revise_target(db, id).await?,
             };
         }
@@ -943,6 +943,32 @@ pub async fn create_turn(
         tpl_extract::start(&state, &t, text).await;
     }
     Ok((StatusCode::ACCEPTED, Json(made?)))
+}
+
+/// A worksheet of the conversation a turn names (`worksheet_id`): the teacher's, in this
+/// conversation (made by it, or the one it was opened for) and not deleted; 404 otherwise.
+async fn session_worksheet(
+    db: &sqlx::PgPool,
+    teacher_id: i64,
+    session_id: i64,
+    worksheet_id: Option<i64>,
+) -> AppResult<i64> {
+    let own: Option<i64> = match worksheet_id {
+        Some(wid) => {
+            sqlx::query_scalar(
+                "SELECT id FROM worksheets
+                  WHERE id = $1 AND teacher_id = $2 AND prep_session_id = $3
+                    AND deleted_at IS NULL",
+            )
+            .bind(wid)
+            .bind(teacher_id)
+            .bind(session_id)
+            .fetch_optional(db)
+            .await?
+        }
+        None => None,
+    };
+    own.ok_or_else(|| AppError::not_found("找不到這份學習單。"))
 }
 
 // ---------------------------------------------------------------- 教學套件 and 課堂活動 downloads

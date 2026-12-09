@@ -423,6 +423,7 @@ pub static REGISTRY: &[PromptInfo] = &[
             auto("teacher_content_objective", "老師寫的內容目標"),
             auto("teacher_language_objective", "老師寫的語言目標"),
             opt("teacher_objective", "老師寫的目標（併成一行，舊版用）"),
+            opt("worksheet_outline", "這節課要搭配的學習單（從學習單接著做才有）"),
         ],
     },
     PromptInfo {
