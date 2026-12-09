@@ -658,8 +658,10 @@
 }
 
 /* The editor's tables carry a POS select and a 級別 column: two side by side need more room, or
- * words break mid-way (「importan / t」). */
-@container (max-width: 56rem) {
+ * words break mid-way (「importan / t」). In `em`, not `rem`: in a container query `em` is the
+ * container's own font size, which the worksheet pane scales with --sheet-scale, so the threshold
+ * grows with the type (at scale 1 it is the same 56rem). */
+@container (max-width: 56em) {
   .ws-result .ws-keyvocab-cols.is-two {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1947,7 +1949,7 @@ button.bloom-seg:focus-visible {
 .ws-org-arrow {
   align-self: center;
   color: var(--color-ink-2);
-  font-size: 1.25rem;
+  font-size: calc(1.25rem * var(--sheet-scale, 1));
   text-align: center;
 }
 
@@ -2065,7 +2067,7 @@ button.bloom-seg:focus-visible {
   gap: var(--space-2xs) var(--space-xs);
   color: var(--color-muted);
   font-family: var(--font-body);
-  font-size: 0.75rem;
+  font-size: calc(0.75rem * var(--sheet-scale, 1));
   font-style: normal;
   font-weight: var(--weight-regular);
 }

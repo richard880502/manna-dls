@@ -48,6 +48,12 @@ export function useSheetScale(enabled: boolean): [ref: (el: HTMLElement | null) 
     return () => observer.disconnect();
   }, [pane, enabled]);
 
-  const ref = useCallback((el: HTMLElement | null) => setPane(el), []);
+  // Measured here and not in an effect: a setState from a ref callback is flushed before the browser
+  // paints, so the paper is never drawn at scale 1 and then jumps (#349). The observer keeps it right
+  // when the pane changes size later.
+  const ref = useCallback((el: HTMLElement | null) => {
+    setPane(el);
+    if (el) setScale(sheetScaleFor(el.getBoundingClientRect().width / remPx()));
+  }, []);
   return [ref, enabled ? scale : 1];
 }

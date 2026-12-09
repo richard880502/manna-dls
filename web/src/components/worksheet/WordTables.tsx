@@ -9,6 +9,33 @@ import { blockPatch } from "./blockPatch";
 /** The rows one block's 字詞表 may have (the server keeps at most this many). */
 const MAX_VOCAB_ROWS = 60;
 
+/** The server refuses a longer word. */
+const MAX_WORD_CHARS = 80;
+
+/** A word is one line: a line break (with the spaces around it) becomes one space, and the rest is cut. */
+const cleanWord = (text: string): string => text.replace(/\s*\n\s*/g, " ").slice(0, MAX_WORD_CHARS);
+
+/**
+ * Where the focus goes after row `i` is deleted: the Word field of the row that takes its place in
+ * the same group, else the Word field of the row before it in that group, else that group's
+ * 「新增單字」. The rows are keyed by index, so without this the focus stays on the 刪除 button of
+ * the row that moved up.
+ */
+const focusAfterDelete = (rows: WsVocab[], i: number): string => {
+  const academic = rows[i]?.task_word === true;
+  const group: number[] = [];
+  rows.forEach((v, j) => {
+    if ((v.task_word === true) === academic) group.push(j);
+  });
+  const p = group.indexOf(i);
+  // The rows are keyed by index: only the ones after `i` move down one index; the ones before `i`
+  // keep theirs.
+  const next = group[p + 1];
+  if (next !== undefined) return `.ws-vocab-word-${next - 1}`;
+  const before = group[p - 1];
+  return before !== undefined ? `.ws-vocab-word-${before}` : `.ws-vocab-add-${academic ? "academic" : "content"}`;
+};
+
 /** A row the teacher adds: nothing is known about it yet; the server looks the word up on save. */
 const newVocabRow = (task: boolean): WsVocab => ({
   word: "",
@@ -33,14 +60,14 @@ export function WordTable({
   locked: boolean;
 }) {
   const root = useRef<HTMLDivElement>(null);
-  /** The row just added (its index in block.vocabulary): its Word field takes the focus once it is on the page. */
-  const pending = useRef<number | null>(null);
+  /** What takes the focus once the rows are drawn again: the Word field of a row, or a group's 「新增單字」. */
+  const pending = useRef<string | null>(null);
   const count = block.vocabulary.length;
   useEffect(() => {
-    const i = pending.current;
-    if (i === null) return;
+    const selector = pending.current;
+    if (selector === null) return;
     pending.current = null;
-    root.current?.querySelector<HTMLElement>(`.ws-vocab-word-${i}`)?.focus();
+    root.current?.querySelector<HTMLElement>(selector)?.focus();
   }, [count]);
 
   if (block.vocabulary.length === 0) return null;
@@ -70,11 +97,11 @@ export function WordTable({
         groupFooter={(title) => (
           <button
             type="button"
-            className="text-link is-plain"
+            className={`text-link is-plain ws-vocab-add-${title.toLowerCase()}`}
             disabled={locked || full}
             aria-label={`新增單字（${title}）`}
             onClick={() => {
-              pending.current = block.vocabulary.length;
+              pending.current = `.ws-vocab-word-${block.vocabulary.length}`;
               patch((b) => ({ ...b, vocabulary: [...b.vocabulary, newVocabRow(title === "Academic")] }));
             }}
           >
@@ -96,12 +123,13 @@ export function WordTable({
                 className={`ws-vocab-word-${i}`}
                 disabled={locked}
                 // Only the word changes: the old level is not this word's, the rest stays.
-                onChange={(word) =>
+                onChange={(text) => {
+                  const word = cleanWord(text);
                   patch((b) => ({
                     ...b,
                     vocabulary: b.vocabulary.map((x, j) => (j === i ? { ...x, word, level: null } : x)),
-                  }))
-                }
+                  }));
+                }}
               />
             ),
             pos: (
@@ -160,13 +188,15 @@ export function WordTable({
                 disabled={locked}
                 aria-label={`刪除單字 ${rowName}`}
                 // Deleting the last row keeps them apart, so 恢復字詞表 can bring them back.
-                onClick={() =>
-                  patch((b) =>
-                    b.vocabulary.length === 1
-                      ? { ...b, vocabulary: [], vocabulary_removed: b.vocabulary }
-                      : { ...b, vocabulary: b.vocabulary.filter((_, j) => j !== i) },
-                  )
-                }
+                onClick={() => {
+                  if (block.vocabulary.length === 1) {
+                    patch((b) => ({ ...b, vocabulary: [], vocabulary_removed: b.vocabulary }));
+                    return;
+                  }
+                  // The rows are keyed by index: the focus moves to the row that took this one's place.
+                  pending.current = focusAfterDelete(block.vocabulary, i);
+                  patch((b) => ({ ...b, vocabulary: b.vocabulary.filter((_, j) => j !== i) }));
+                }}
               >
                 刪除
               </button>

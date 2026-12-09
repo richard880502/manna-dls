@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { WsBlock, WsLevel, WsScaffold } from "../../api/types";
 import { SCAFFOLD_TYPE_LABEL, STEPS_LEAD } from "../../lib/worksheet";
 import { SheetText } from "./SheetText";
@@ -128,17 +128,41 @@ export function RestoreScaffolds({ block, name, locked, edits }: { block: WsBloc
     const key = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(restored.id) : restored.id;
     root.current.querySelector<HTMLElement>(`[data-scaffold="${key}"]`)?.focus();
   }, [restored]);
+  // 刪除 takes the scaffold's own button away, so the focus falls to <body> and a screen reader says
+  // nothing about the new 「…已刪除 恢復」 line: move it to that line's 恢復 button. Only for an id that
+  // was not shown before, and only while the focus is nowhere — a sheet opened with removed
+  // scaffolds, or an undo, must not steal it. No setState: the line is already in the DOM here.
+  const shown = useRef(new Set(removed.map((s) => s.id)));
+  useLayoutEffect(() => {
+    const fresh = removed.filter((s) => !shown.current.has(s.id));
+    shown.current = new Set(removed.map((s) => s.id));
+    const last = fresh.at(-1);
+    if (!last) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const id = last.id;
+    const key = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(id) : id;
+    root.current?.querySelector<HTMLElement>(`[data-restore-scaffold="${key}"]`)?.focus();
+  });
   if (removed.length === 0) return null;
   const { patch } = edits;
   return (
     <>
       {removed.map((s) => (
-        <p key={s.id} className="ws-support-head ws-vocab-restore" lang="zh-Hant">
+        <p
+          key={s.id}
+          ref={(el) => {
+            if (el) root.current = el.closest("section");
+          }}
+          className="ws-support-head ws-vocab-restore"
+          lang="zh-Hant"
+        >
           <span>{scaffoldLabel(s)}已刪除</span>
           <button
             type="button"
             className="text-link is-plain"
             disabled={locked}
+            data-restore-scaffold={s.id}
             aria-label={`恢復${scaffoldLabel(s)}（${name}）`}
             onClick={(e) => {
               root.current = e.currentTarget.closest("section");
