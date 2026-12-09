@@ -23,7 +23,8 @@ import { emptyContent } from "../lib/sop";
 import { autosaveConfig } from "../lib/useAutosave";
 import { emptySettings, projectSheet } from "../lib/worksheet";
 import { worksheetContent, worksheetState, wsBlock, wsItem } from "../test/fixtures/worksheet";
-import { baseRoutes, lessonDetail, mockApi, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
+import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
+import { baseRoutes, lessonDetail, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
 import { clickBlockMore, openBarPopover, openBlockMore } from "../test/menus";
 
 const WS = "/api/worksheets/5";
@@ -223,7 +224,7 @@ describe("options: the four blocks of spec §5", () => {
   it("shows exactly the four blocks with every label verbatim, the five 學生任務 sub-groups, and none of the forbidden labels", async () => {
     mockApi(routes(wsState()));
     renderApp("/worksheets/5");
-    expect(await screen.findByRole("heading", { name: "做一份學習單", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "做一份學習單", level: 2 })).toBeInTheDocument();
 
     const names = (scope: { getAllByRole: (role: "checkbox") => HTMLElement[] }) =>
       scope.getAllByRole("checkbox").map((c: HTMLElement) => (c as HTMLInputElement).labels?.[0]?.textContent);
@@ -322,6 +323,7 @@ describe("options: the four blocks of spec §5", () => {
     mockApi(routes(empty, { [`POST ${WS}/generate`]: respond(400, { error: { code: "bad_request", message: "請先貼上教材。" } }) }));
     const user = userEvent.setup();
     renderApp("/worksheets/5");
+    await user.click(await screen.findByRole("button", { name: "課文" }));
     expect(await screen.findByText(/還沒有教材。/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "產生學習單" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("請先貼上教材。");
@@ -379,7 +381,7 @@ describe("entries", () => {
     // The summary of the lesson's choices; 調整設定 opens the generator's form.
     await user.click(await screen.findByRole("button", { name: "調整設定" }));
 
-    expect(await screen.findByRole("heading", { name: "做一份學習單", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "做一份學習單", level: 2 })).toBeInTheDocument();
     expect(api.lastBody("POST", "/api/worksheets")).toEqual({ lesson_id: 7 });
 
     const carried = within(screen.getByRole("region", { name: "從課例帶入的內容" }));

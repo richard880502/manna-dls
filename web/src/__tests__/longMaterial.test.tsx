@@ -20,11 +20,11 @@ import {
   cardOf,
   emptyLibrary,
   materialBrowse,
-  mockApi,
   renderApp,
   respond,
   signIn,
 } from "../test/mockApi";
+import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
 
 const SESSIONS = "/api/prep-sessions";
 const ARTICLE = "這次要用哪一篇文章？";
@@ -580,6 +580,7 @@ describe("學習單頁", () => {
     expect(api.lastBody("PUT", `${WS}/material-selection`)).toEqual({
       paragraph_ids: ["p5", "p6", "p7", "p8", "p9", "p10"],
     });
+    await user.click(screen.getByRole("button", { name: "課文" }));
     expect(await screen.findByText(/只用其中 6 段（共 52 段）/)).toBeInTheDocument();
     expect(screen.queryByText(/比一般一節課長/)).not.toBeInTheDocument();
     expect(api.callsTo("PUT", "/api/materials/9")).toHaveLength(0);

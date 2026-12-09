@@ -52,9 +52,8 @@ describe("the worksheet pane of the 備課對話", () => {
       expect(bar.getByRole("button", { name })).toBeInTheDocument();
     }
     expect(bar.getByRole("button", { name: /匯出/ })).toBeEnabled();
-    // 更多… has 在完整編輯頁開啟 and 調整設定 (#345).
     const more = await openBarPopover(user, "更多…");
-    expect(more.getByRole("link", { name: "在完整編輯頁開啟" })).toHaveAttribute("href", "/worksheets/11");
+    expect(more.queryByRole("link", { name: "在完整編輯頁開啟" })).not.toBeInTheDocument();
     expect(more.getByRole("button", { name: "調整設定" })).toBeInTheDocument();
     expect(window.localStorage.getItem("manna.prepSheetMode")).toBeNull();
   });

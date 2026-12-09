@@ -267,8 +267,10 @@ describe("the chat page has what the full editor page had (#345)", () => {
     expect(info.getByText(/依版型/)).toBeInTheDocument();
     expect(info.getByRole("link", { name: "我的版型" })).toHaveAttribute("href", "/templates/4");
 
-    expect(await screen.findByRole("link", { name: "測試單元" })).toHaveAttribute("href", "/units/31");
-    expect(screen.getByRole("link", { name: "第 1 課" })).toHaveAttribute("href", "/lessons/21");
+    const unit = await screen.findByRole("link", { name: "測試單元" });
+    expect(unit).toHaveAttribute("href", "/units/31");
+    expect(within(unit.closest("p")!).getByRole("link", { name: "第 1 課" })).toHaveAttribute("href", "/lessons/21");
+    expect(within(screen.getByRole("region", { name: "課例" })).getByRole("button", { name: "取消連結" })).toBeEnabled();
   });
 
   it("the settings form and the conversation wait for each other, and say why", async () => {

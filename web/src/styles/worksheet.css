@@ -10,52 +10,6 @@
   color: var(--color-error);
 }
 
-/* ================= two columns: material | work ================= */
-.ws-split {
-  display: grid;
-  grid-template-columns: minmax(20rem, 5fr) minmax(0, 7fr);
-  gap: var(--space-2xl);
-  align-items: start;
-  margin-top: var(--space-lg);
-}
-
-.ws-split > * {
-  min-width: 0;
-}
-
-.ws-pane-material {
-  position: sticky;
-  top: calc(var(--sticky-top) + var(--space-md));
-  max-height: calc(100vh - var(--banner-h) - var(--top-h) - var(--space-xl));
-  max-height: calc(100dvh - var(--banner-h) - var(--top-h) - var(--space-xl));
-  padding-right: var(--space-lg);
-  overflow-y: auto;
-  border-right: var(--rule-hair) solid var(--color-rule);
-}
-
-.ws-material-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-md);
-  margin-bottom: var(--space-sm);
-}
-
-.ws-material-head h2 {
-  font-size: var(--text-md);
-  font-weight: var(--weight-strong);
-  overflow-wrap: break-word;
-}
-
-.ws-material .material-sheet {
-  padding: var(--space-lg) var(--space-lg) var(--space-lg) var(--space-2xl);
-  font-size: var(--text-md);
-}
-
-.ws-material .material-sheet p[data-n]::before {
-  left: -2.25rem;
-}
-
 .ws-paste {
   display: grid;
   gap: var(--space-xs);
@@ -950,72 +904,6 @@
   color: var(--color-ink-2);
   font-size: var(--text-sm);
   line-height: var(--leading-body);
-}
-
-/* ================= the library viewer as the material column ================= */
-/* Wide screens: the viewer's own width (its resizer) sets the column, so dragging it changes the
- * split; the text scrolls inside the viewer and the notes and tools stay below it. (The viewer
- * used to be sticky inside the sticky, scrolling column: the notes slid under it and the two
- * texts overlapped, and its resizer widened only itself inside a fixed 5fr column.) */
-@media (min-width: 75.0625rem) {
-  .ws-split:has(> .ws-pane-material > .ws-material-library),
-  .ws-split:has(> .ws-pane-material > .ws-material-slot > .ws-material-library) {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .ws-pane-material:has(> .ws-material-library),
-  .ws-pane-material:has(> .ws-material-slot > .ws-material-library) {
-    display: flex;
-    flex-direction: column;
-    padding-right: 0;
-    overflow: visible;
-    border-right: 0;
-  }
-
-  .ws-material-library {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    min-height: 0;
-  }
-
-  .ws-material-library > .material-pane:not(.is-full):not(.is-collapsed) {
-    position: relative;
-    top: auto;
-    flex: 1 1 auto;
-    min-height: 0;
-    max-height: none;
-    /* Leave the worksheet at least ~36rem beside it (the page gutters and the gap included). */
-    max-width: max(20rem, calc(100vw - var(--shell-left) - 36rem));
-  }
-
-  /* The notes and tools take the viewer's width; they do not widen the column. */
-  .ws-material-library > :not(.material-pane) {
-    flex: none;
-    contain: inline-size;
-  }
-
-  /* Folded away: the column is the 展開教材 strip only. */
-  .ws-material-library:has(> .material-pane.is-collapsed) > :not(.material-pane) {
-    display: none;
-  }
-}
-
-/* ================= narrow screens ================= */
-@media (max-width: 75rem) {
-  .ws-split {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-lg);
-  }
-
-  .ws-pane-material {
-    position: static;
-    max-height: none;
-    padding-right: 0;
-    padding-bottom: var(--space-lg);
-    border-right: 0;
-    border-bottom: var(--rule-hair) solid var(--color-rule);
-  }
 }
 
 @media (max-width: 47.5rem) {
@@ -2370,36 +2258,6 @@ button.bloom-seg:focus-visible {
   margin: 0 0 var(--space-lg);
 }
 
-/* The editor page's head: 已自動儲存 stays at the top right instead of wrapping under the title. */
-.ws-page-head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-}
-
-.ws-page-head > .saved {
-  justify-self: end;
-  margin: 0;
-  text-align: right;
-}
-
-@media (max-width: 47.5rem) {
-  .ws-page-head {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .ws-page-head > .saved {
-    justify-self: start;
-    text-align: left;
-  }
-}
-
-/* 全螢幕 material: the column is a sticky stacking context, so it must rise above the worksheet
- * column (its sticky toolbar and the ✦ marks showed through the full-screen material). */
-.ws-pane-material:has(.material-pane.is-full) {
-  z-index: var(--z-overlay);
-}
-
 /* The button that follows a text selection in the editor (加註記 on the selected words). */
 .ws-note-pop {
   position: fixed;
@@ -2414,40 +2272,9 @@ button.bloom-seg:focus-visible {
   cursor: pointer;
 }
 
-/* ================= 課文｜SIOP 檢核 (a worksheet made from 初稿檢核) ================= */
-/* The material keeps its own layout: the slot adds no box of its own. */
-.ws-material-slot {
-  display: contents;
-}
-
-.ws-material-slot[hidden],
-.ws-check-slot[hidden] {
-  display: none;
-}
-
 .draft-check-tabs {
   margin-top: 0;
   margin-bottom: var(--space-sm);
-}
-
-/* The check scrolls inside its column, like the material: the worksheet beside it keeps its place. */
-.ws-check-slot {
-  max-height: 60dvh;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-
-@media (min-width: 75.0625rem) {
-  .ws-check-slot {
-    max-height: calc(100dvh - var(--banner-h) - var(--top-h) - var(--space-xl) - 3.5rem);
-  }
-
-  /* Only beside a library viewer is the column as wide as its content (`auto`): there the check
-   * needs a width of its own. In the fixed column of a pasted text it must not pass the column. */
-  .ws-pane-material:has(> .ws-material-slot > .ws-material-library) > .ws-check-slot {
-    width: clamp(20rem, 32vw, 34rem);
-  }
 }
 
 /* 請 Manna 配合新課文調整: the line above the sheet while Manna rewrites the blocks, and its summary */

@@ -13,7 +13,8 @@ import {
   umbrellaRevisionProposal as proposal,
   umbrellaRevisionWorksheet as worksheet,
 } from "../test/fixtures/worksheet";
-import { baseRoutes, mockApi, renderApp, signIn } from "../test/mockApi";
+import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
+import { baseRoutes, renderApp, signIn } from "../test/mockApi";
 
 const WS = "/api/worksheets/11";
 

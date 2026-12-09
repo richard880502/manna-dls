@@ -28,7 +28,8 @@ import {
   withAnswerFormat,
 } from "../lib/worksheet";
 import { worksheetContent, worksheetState, wsBlock, wsItem } from "../test/fixtures/worksheet";
-import { baseRoutes, mockApi, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
+import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
+import { baseRoutes, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
 import { clickBlockMore } from "../test/menus";
 
 const WS = "/api/worksheets/5";

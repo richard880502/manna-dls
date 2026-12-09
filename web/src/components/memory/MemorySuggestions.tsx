@@ -67,29 +67,17 @@ type Props = {
   onDone: (id: number) => void;
   /** After 記住 (so a page can refresh what it shows). */
   onRemembered?: () => void;
-  /**
-   * Stays in view while the page scrolls (the worksheet page, where 「改這一區」 is far below the
-   * top); the 「已記住」 line then goes away by itself.
-   */
-  floating?: boolean;
 };
 
 const INTRO = "Manna 只會在你按「記住」後才記，可隨時停止使用。";
-/** How long 「已記住…」 stays in a floating list. */
-export const FLOATING_NOTE_MS = 8000;
 
 /** 「要記住這個習慣嗎？」 with 記住／不用／修改後記住, next to the message it came from. */
-export function MemorySuggestionCards({ items, onDone, onRemembered, floating = false }: Props) {
+export function MemorySuggestionCards({ items, onDone, onRemembered }: Props) {
   const shown = useRef(new Set<number>());
   const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notes, setNotes] = useState<{ id: number; text: string }[]>([]);
 
-  useEffect(() => {
-    if (!floating || notes.length === 0) return undefined;
-    const timer = setTimeout(() => setNotes([]), FLOATING_NOTE_MS);
-    return () => clearTimeout(timer);
-  }, [floating, notes]);
   const [editing, setEditing] = useState<MemorySuggestion | null>(null);
 
   // Logged once per suggestion, when it is on the page.
@@ -139,7 +127,7 @@ export function MemorySuggestionCards({ items, onDone, onRemembered, floating = 
   return (
     <>
       {listed && (
-    <div className={`memory-suggestions${floating ? " is-floating" : ""}`} role="region" aria-label="Manna 的習慣建議">
+    <div className="memory-suggestions" role="region" aria-label="Manna 的習慣建議">
       {items.map((c) => (
         <div key={c.id} className="memory-suggestion" role="group" aria-label="習慣建議">
           <p className="memory-suggestion-ask">
@@ -170,7 +158,6 @@ export function MemorySuggestionCards({ items, onDone, onRemembered, floating = 
       <ErrorText message={error} />
     </div>
       )}
-      {/* Outside the list: a floating (sticky) list would hold the dialog under the page's bars. */}
       {editing &&
         createPortal(
         <HabitEditDialog
@@ -273,10 +260,4 @@ function HabitEditDialog({
       </button>
     </Dialog>
   );
-}
-
-/** A page-level list: all the pending suggestions of one worksheet (or 備課對話). */
-export function MemorySuggestions({ filter, watch, floating = false }: { filter: Filter; watch: string; floating?: boolean }) {
-  const { items, drop, reload } = useMemorySuggestions(filter, watch);
-  return <MemorySuggestionCards items={items} onDone={drop} onRemembered={reload} floating={floating} />;
 }

@@ -13,7 +13,7 @@ export function PrepSessionSheet({
   turns,
   selection: { sheetTurn, sheetTurns, setPickedTurn, targets },
   progress: { showPanel, showSteps, holdPanel, onPanelClose, onRefresh, onReady },
-  editor: { editFlush, locked, flash, onLabels, proposalsKey, target, onTarget, undone, decisionSlot, onShowSheet, onDecisionSettled },
+  editor: { editFlush, locked, flash, onLabels, proposalsKey, target, onTarget, undone, decisionSlot, onShowSheet, onDecisionSettled, draftBlock, onDraftBlockHandled },
   text,
   onInfo,
 }: {
@@ -50,6 +50,8 @@ export function PrepSessionSheet({
     onShowSheet: () => void;
     /** The card went away by her answer and none follows: where the focus goes. */
     onDecisionSettled: () => void;
+    draftBlock?: string;
+    onDraftBlockHandled: () => void;
   };
   /** 課文: the page's panel for the worksheet's own text (#345). */
   text: SheetText;
@@ -79,6 +81,8 @@ export function PrepSessionSheet({
         decisionSlot={decisionSlot}
         onShowSheet={onShowSheet}
         onDecisionSettled={onDecisionSettled}
+        draftBlock={draftBlock}
+        onDraftBlockHandled={onDraftBlockHandled}
         text={text}
         onInfo={onInfo}
         chat={{

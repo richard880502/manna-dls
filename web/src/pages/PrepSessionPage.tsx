@@ -2,7 +2,7 @@ import { Tabs } from "../components/Tabs";
 import { useMediaQuery } from "../lib/useMediaQuery";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { api } from "../api/client";
 import type { PrepTurn } from "../api/types";
 import { ErrorText, Loading } from "../components/common";
@@ -31,7 +31,7 @@ import { PrepImageThumbs } from "../components/prep/ImageAttach";
 import type { SheetFlush, SheetInfo } from "../components/prep/PrepSheetPane";
 import { MemorySuggestionCards, useMemorySuggestions } from "../components/memory/MemorySuggestions";
 import { useReadyTemplates } from "../components/template/TemplateSelect";
-import { AI_DISCLAIMER, KIND_LABEL, hasWorksheet, isWorksheetKind, sessionTitle, sourceTurn } from "../lib/prep";
+import { AI_DISCLAIMER, KIND_LABEL, hasWorksheet, isWorksheetKind, sessionTitle, sheetToShow, sourceTurn, type SheetToShow } from "../lib/prep";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useWorksheetActivity } from "../lib/useWorksheetActivity";
 import { PrepComposer, type PrepTarget } from "../components/prep/PrepComposer";
@@ -62,12 +62,14 @@ const SPLIT_TABS = [
 
 export function PrepSessionPage() {
   const { sessionId } = useParams();
+  const location = useLocation();
+  const sheet = sheetToShow(location.state);
   const id = Number(sessionId);
   if (!Number.isInteger(id) || id <= 0) return <ErrorText message="找不到這次備課對話。" />;
-  return <PrepSessionView key={id} id={id} />;
+  return <PrepSessionView key={sheet ? `${id}-${location.key}` : id} id={id} openedSheet={sheet} />;
 }
 
-function PrepSessionView({ id }: { id: number }) {
+function PrepSessionView({ id, openedSheet }: { id: number; openedSheet: SheetToShow | null }) {
   const ids = useId();
   const navigate = useNavigate();
   const classes = useActiveClasses();
@@ -79,7 +81,7 @@ function PrepSessionView({ id }: { id: number }) {
     session, apply, loadError, sending, setSending, sendError, setSendError, pollError,
     lastTurn, following, refreshSession, flash, pickedTurn, setPickedTurn, send,
     undoTurn, undone, afterVersionRestore,
-  } = usePrepSession(id, editFlush);
+  } = usePrepSession(id, editFlush, openedSheet?.worksheetId);
   useDocumentTitle(session ? sessionTitle(session) : "備課對話");
   useWorksheetActivity(
     (!!session?.source_worksheet || session?.turns.some((turn) => isWorksheetKind(turn.kind))) ?? false,
@@ -113,7 +115,9 @@ function PrepSessionView({ id }: { id: number }) {
   const [target, setTarget] = useState<PrepTarget | null>(null);
   const narrow = useMediaQuery(NARROW_QUERY);
   const { containerRef, share, dragging, canResize, columns, edge, min, max, dividerProps } = useSplitResize();
-  const [tab, setTab] = useState<"chat" | "sheet">("chat");
+  const [tab, setTab] = useState<"chat" | "sheet">(openedSheet ? "sheet" : "chat");
+  const [draftBlock, setDraftBlock] = useState(openedSheet?.draftBlock);
+  const clearDraftBlock = useCallback(() => setDraftBlock(undefined), []);
   useTabScrollMemory(tab);
   // Wide layout: the conversation can fold to a strip on the right edge.
   const [chatCollapsed, setChatCollapsed] = useStoredFlag(CHAT_COLLAPSED_KEY, false);
@@ -346,6 +350,8 @@ function PrepSessionView({ id }: { id: number }) {
           }}
           editor={{
             editFlush, locked, flash, onLabels, proposalsKey, target, undone,
+            draftBlock: currentSheet?.id === openedSheet?.worksheetId ? draftBlock : undefined,
+            onDraftBlockHandled: clearDraftBlock,
             decisionSlot,
             onShowSheet: () => setTab("sheet"),
             onDecisionSettled: () => setTimeout(() => draftRef.current?.focus(), 0),

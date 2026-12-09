@@ -18,7 +18,8 @@ import type {
 } from "../api/types";
 import { autosaveConfig } from "../lib/useAutosave";
 import { worksheetContent, worksheetState, wsBlock, wsItem } from "../test/fixtures/worksheet";
-import { baseRoutes, mockApi, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
+import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
+import { baseRoutes, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
 
 beforeEach(() => {
   signIn();
@@ -387,10 +388,13 @@ describe("詞彙級別檢查：處理超出級別的字", () => {
       [`GET ${WS}`]: worksheet(),
       [`GET ${WS}/checks`]: [check(WORDS, { stale: true })],
     });
-    renderApp("/worksheets/11/check");
+    const { router } = renderApp("/worksheets/11/check");
     await screen.findByRole("heading", { name: "超出目標級別的詞" });
     expect(screen.queryByRole("button", { name: "全部提供字義" })).not.toBeInTheDocument();
     expect(screen.getByText(/學習單之後改過，請重新分析/)).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("link", { name: "回學習單修改" }));
+    expect(await screen.findByRole("complementary", { name: "目前的學習單" })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/prep/100011");
   });
 
   it("shows the Glossary in the editor and takes an entry off the version shown", async () => {

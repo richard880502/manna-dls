@@ -114,11 +114,11 @@ interface PrepChatResult {
 - 後端：`api/src/ai/chat.rs`（訊息、工具規格、Responses API 的請求與回應、`cached_tokens`／`reasoning_tokens`、假模型的同格式往返）、`api/src/prep/chat/`（`mod.rs` 流程、一次寫版本、復原；`tools.rs` 工作副本與工具；`view.rs` 精簡版與變更清單）、`prep::fake::chat`、`0056_prep_chat.sql`（`chat` 種類、`prep_turns.chat_undo`、`ai_interactions.usage`、`prep_chat` 第 1 版）、`routes/prep.rs`（建立輪次、復原）。
 - 前端：單一輸入框（沒有改學習單／問 Manna 切換）、chat 輪次卡片（回答、追問、改了什麼、沒改成、復原這一輪）、執行中進度、舊 ask／revise 卡片照舊顯示。
 
-## 9. 用對話修改（為別處做的學習單開的對話）
+## 9. 從學習單網址開啟對話
 
-使用者 11/30：凡是做出學習單的，都要能用右邊的對話請 Manna 修改。逐步設計做出的學習單、初稿檢核轉入的學習單（以及自己建立、社群改編的）在學習單頁按「用對話修改」→ `POST /api/worksheets/:id/prep-session`，第一次才建立對話（`prep_sessions.source_worksheet_id`，Migration `0069`），學習單的 `prep_session_id` 指向它。對話沒有輪次也會在旁邊顯示那份學習單，chat 改它。逐步設計的七步驟工作區與初稿檢核頁本身不加對話（#130：檢核不替老師寫改寫內容，要 AI 幫忙時引導到學習單上）。
+`/worksheets/:id` 呼叫 `POST /api/worksheets/:id/prep-session` 取得該學習單的對話，並以 `/prep/:sessionId` 取代舊網址。逐步設計、初稿檢核、直接建立或社群改編的學習單會在第一次開啟時自動建立對話（`prep_sessions.source_worksheet_id`），保持在「我的作品」原本的位置。別人的學習單回傳 404。若對話有多份學習單，舊網址會開指定的那份，初稿檢核也可帶到指定的區塊。
 
-旁邊的學習單欄也有完整編輯頁原本才有的東西（#345 第一步）：調整設定、還沒產生時的設定表單、搭配資源分頁、學習單自己的課文、來源說明，見 docs/WORKSHEET_WORKSPACE.md 第 4 節。
+對話沒有輪次時，旁邊也會顯示學習單。設定、搭配資源、課文和來源同樣在對話頁，見 docs/WORKSHEET_WORKSPACE.md 第 4 節。逐步設計的七步驟工作區與初稿檢核頁仍各自保留。
 
-固定前綴多一段「學習單來源」（`api/src/prep/chat/origin.rs`）：逐步設計的單元與課例；初稿檢核最近一次完成的 SIOP 檢核（部分符合與未見的項目、缺項、依據與檢核建議的位置（`fix_at`）換成學習單現在的區塊名稱與 `block_id`、老師的處理）。介面與紀錄見 docs/API.md「用對話修改」。
+固定前綴多一段「學習單來源」（`api/src/prep/chat/origin.rs`）：逐步設計的單元與課例；初稿檢核最近一次完成的 SIOP 檢核（部分符合與未見的項目、缺項、依據與檢核建議的位置（`fix_at`）換成學習單現在的區塊名稱與 `block_id`、老師的處理）。介面與紀錄見 docs/API.md「從學習單開啟備課對話」。
 

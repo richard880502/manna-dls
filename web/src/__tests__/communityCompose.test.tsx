@@ -6,7 +6,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { CommunityCard, CommunityMine, CommunityPreview, Material } from "../api/types";
 import { resetBasketMemory } from "../components/community/useBasket";
 import { wsBlock, worksheetContent, worksheetState, wsSheet } from "../test/fixtures/worksheet";
-import { NO_OCR, baseRoutes, emptyLibrary, mockApi, renderApp, respond, signIn } from "../test/mockApi";
+import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
+import { NO_OCR, baseRoutes, emptyLibrary, renderApp, respond, signIn } from "../test/mockApi";
 
 const BASKET_PREFIX = "manna.community.basket:";
 

@@ -2197,7 +2197,7 @@ interface WorksheetSummary { /* …既有欄位… */ prep_session_id: number | 
 | PATCH | `/api/prep-sessions/:id` | `{ title?, class_id?: number \| null, template_id?: number \| null, options?: PrepSessionOptions \| null }` | `PrepSession`（之後的輪次才會用到） |
 | DELETE | `/api/prep-sessions/:id` | – | `{ ok: true, worksheets_deleted }`：對話和它的學習單一起刪除（隱藏，資料保留；見上） |
 | POST | `/api/prep-sessions/:id/turns` | `{ kind?, request }` | 202 `PrepSession` |
-| POST | `/api/worksheets/:id/prep-session` | `{}` | 201／200 `{ session_id, created }`：**用對話修改**，見文件最後「用對話修改」 |
+| POST | `/api/worksheets/:id/prep-session` | `{}` | 201／200 `{ session_id, created }`：**從學習單開啟備課對話** |
 | PUT | `/api/prep-sessions/:id/material-selection` | `{ paragraph_ids: string[] \| null }` | 200 `PrepSession`。**只選要用的段落**（見「長教材」） |
 | GET | `/api/prep-sessions/:id/turns/:turn_id/kit?format=docx` | – | 教學套件的 DOCX（見 `kit`） |
 | GET | `/api/prep-sessions/:id/turns/:turn_id/activity?format=docx` | – | 課堂活動的 DOCX（見 `activity`） |
@@ -2288,7 +2288,7 @@ interface WorksheetSummary { /* …既有欄位… */ prep_session_id: number | 
 
 底部的輸入框只有一個：老師問問題、要求修改，或兩者一起。設計與流程見 `docs/PREP_CHAT.md`；這裡只列介面。
 
-- `POST /api/prep-sessions/:id/turns { kind: "chat", request, image_ids?, worksheet_id? }` → 202 與整個對話（背景執行，照舊輪詢）。沒寫 `kind` 也是 chat。`worksheet_id` 只在老師選了「不是最新的」那份時才送，必須是這個老師在這個對話裡的學習單（對話做的，或對話是為它開的；否則 404）；沒有時用最新的，對話還沒做出學習單時用它為之而開的那份（見「用對話修改」）。`POST /api/prep-sessions { kind: "chat", request }` 也可以開新對話。`ask`、`revise` 不能再新建（400）；舊輪次照舊顯示。
+- `POST /api/prep-sessions/:id/turns { kind: "chat", request, image_ids?, worksheet_id? }` → 202 與整個對話（背景執行，照舊輪詢）。沒寫 `kind` 也是 chat。`worksheet_id` 只在老師選了「不是最新的」那份時才送，必須是這個老師在這個對話裡的學習單（對話做的，或對話是為它開的；否則 404）；沒有時用最新的，對話還沒做出學習單時用它為之而開的那份（見「從學習單開啟備課對話」）。`POST /api/prep-sessions { kind: "chat", request }` 也可以開新對話。`ask`、`revise` 不能再新建（400）；舊輪次照舊顯示。
 - `PrepKind` 多了 `"chat"`。`PrepTurn.result`（`kind = "chat"`）：
 
 ```ts
@@ -4278,7 +4278,7 @@ interface Home {
 
 1. 學習單連結課例（`lesson_id`）：課例的單元。
 2. 從初稿檢核轉成的學習單：那份初稿的「對照單元」。
-3. 備課對話做的學習單：建立對話時選的單元（`unit_id`）。「用對話修改」另開的對話沿用那份學習單的單元。
+3. 備課對話做的學習單：建立對話時選的單元（`unit_id`）。從學習單開啟時建立的對話沿用那份學習單的單元。
 
 單元不是這位老師的、已刪除，或都沒有，就不帶任何東西。
 
@@ -4644,7 +4644,7 @@ interface WsTemplateDetail { /* …既有欄位… */
 - 還原**不刪除、不覆寫**任何東西：新的一版內容＝那一版的內容；那一版當時用的圖片重新成為目前的圖（不會重畫，圖片列都還在）。`source` 為 `{ cause: "restore", adopted_kind: "worksheet", adopted_version_no, from_version_no（還原前的最新版）, block_ids（內容改變的區塊） }`；一區的「採用」則是 `adopted_kind = "version" | "proposal"`，兩者分得開。
 - 每個內容改變的區塊，都在 `worksheet_block_history` 記一列（還原前的樣子、`after_block`、新版本號），所以那一區的「修改歷程」多一步「還原」、「復原上一版」仍可用。
 - 使用紀錄 `worksheet_version_restored`：`{ worksheet_id, from_version_no（還原的那一版）, previous_version_no（被取代的、還原前的最新版）, new_version_no }`（不含內容）。
-- 網頁入口：備課頁學習單卡片的「版本紀錄」按鈕、完整編輯頁（含備課頁的編輯模式）工具列的「版本紀錄」；學習單正在產生或備課對話正在跑時按鈕是 `aria-disabled` 並說明原因。編輯器開啟前先存好手上的修改。
+- 網頁入口：備課頁學習單卡片的「版本紀錄」按鈕、備課對話的學習單工具列的「版本紀錄」；學習單正在產生或備課對話正在跑時按鈕是 `aria-disabled` 並說明原因。編輯器開啟前先存好手上的修改。
 
 ---
 
@@ -4699,21 +4699,21 @@ interface LessonDeletePreview { worksheets: number; runs: number; }
 
 - 社群分享的學習單由管理員下架：主持人可以隱藏貼文（`PUT /api/admin/community/posts/{post_id}/hidden`），見「社群」。
 
-# 用對話修改（學習單頁）
+# 從學習單開啟備課對話
 
-凡是做出學習單的，都能用右邊的對話請 Manna 修改。逐步設計（`/lessons/:id` 的「做學習單」）、初稿檢核「轉入學習單」、自己建立或社群改編的學習單本來沒有備課對話（`worksheets.prep_session_id` 是 `null`）；學習單頁（已產生時）有「用對話修改」，按下去開這份學習單的對話。逐步設計的七步驟工作區與初稿檢核頁本身不加對話。
+凡是做出學習單的，都能用右邊的對話請 Manna 修改。逐步設計（`/lessons/:id` 的「做學習單」）、初稿檢核「轉入學習單」、自己建立或社群改編的學習單本來沒有備課對話（`worksheets.prep_session_id` 是 `null`）；開啟這些學習單的舊網址時會自動建立對話並轉址。逐步設計的七步驟工作區與初稿檢核頁本身不加對話。
 
 - `POST /api/worksheets/:id/prep-session`（`{}`）：
-  - 第一次 → 201 `{ session_id, created: true }`：建立對話（沒有輪次），學習單的 `prep_session_id` 設成它（學習單頁從此顯示「回到備課對話」），對話記下 `source_worksheet_id`。對話的標題、教材（學習單的教材庫來源，老師還讀得到時）、班級（還是自己的時）從學習單帶入。
-  - 之後 → 200 `{ session_id, created: false }`，同一個對話。同時按兩次也只會有一個（鎖住學習單那一列；`prep_sessions (source_worksheet_id)` 對未刪除的對話有唯一索引）。在對話裡做的學習單回傳那個對話。
+  - 第一次 → 201 `{ session_id, created: true }`：建立對話（沒有輪次），學習單的 `prep_session_id` 設成它，對話記下 `source_worksheet_id`。對話的標題、教材（學習單的教材庫來源，老師還讀得到時）、班級（還是自己的時）從學習單帶入。
+  - 之後 → 200 `{ session_id, created: false }`，同一個對話。同時開兩個分頁也只會有一個（鎖住學習單那一列；`prep_sessions (source_worksheet_id)` 對未刪除的對話有唯一索引）。在對話裡做的學習單回傳那個對話。
   - 別人的學習單、已刪除的學習單 → 404。
-- 第一次按下才建立：如果每份逐步設計或轉入的學習單都先建好，「我的作品」會多出一堆空的對話（對話是「我的作品」的一列，學習單綁定之後就由對話那一列代表），首頁統計則不受影響（只數輪次與學習單）。
+- 首次開啟沿用學習單的更新時間，在「我的作品」由同一位置的對話列代表它。對話更新或修改其中的學習單後，排序取兩者較新的時間。
 - `PrepSession.source_worksheet`：`{ id, title, version_no, running, entry }`（`entry` 是學習單怎麼來的：`lesson`＝逐步設計、`draft_review`＝初稿檢核、`direct`、`community_remix`、`community_compose`…）；學習單刪掉了是 `null`。`PrepSessionSummary.source_worksheet_id`（對話自己做學習單的是 `null`）。還沒有輪次做出學習單時，旁邊的窗格顯示這份；`chat` 沒有 `worksheet_id` 時改這份（輪次做出別的學習單後改最新的，選單第一項是「原本的學習單」）。卡片的預覽圖在沒有輪次的學習單時也用它。
 - 刪除對話照舊連同學習單一起刪除（「我的作品」裡那一列代表兩者）。
 - 對話讀到的學習單來源（只有對話為之而開的那份，放在固定前綴的最後，習慣之前；`input_snapshot.prep.worksheet_origin` 記 id 與數量，`prompt.user` 只記字數與雜湊）：
   - 逐步設計：單元與課例名稱。
   - 初稿檢核：那份初稿**最近一次完成**的 SIOP 檢核（轉入的那一版；那一版沒有檢核時用更早、最近一次完成的，並註明），逐項列出部分符合與未見：項目、缺項 `gap`、依據的位置與原文、檢核建議修改或新增的位置（`fix_at`；舊的檢核沒有），以及老師在檢核頁記錄的處理（我會修改／保留原設計與理由／不適用）；符合的只列編號。依據與建議位置的區塊字母換成學習單現在對應的區塊名稱與 `block_id`（轉入時初稿第 k 區就是 `b{k}`；改過字母、關閉或刪掉的照實寫）。所以老師可以問「照 SIOP 1-2 的缺項，建議我改哪一區、怎麼改」。這是對話的 context 而不是工具：內容短、整場對話都一樣（命中提示快取），而且正是這個對話要回答的問題，不必多花一次呼叫去拿。
-- `usage_logs` `prep_session_created`（為學習單開的對話）：`session_id`、`worksheet_id`、`source`（`stepwise`、`draft_review`，其他照 `worksheets.entry`）、`source_id`（逐步設計是 `lesson_id`，初稿檢核是 `review_id`）、`lesson_id`／`sop_version_id`（逐步設計）或 `review_id`／`review_version_no`（初稿檢核）、`unit_id`（逐步設計與初稿檢核記來源的單元；其他記這個對話的單元；沒有是 `null`）、`material_id`、`class_id`、`entry: "worksheet"`、`ui_version`。`draft_review_conversions` 不變。
+- `usage_logs` `prep_session_created`（為學習單開的對話）：`session_id`、`worksheet_id`、`source`（`stepwise`、`draft_review`，其他照 `worksheets.entry`）、`source_id`（逐步設計是 `lesson_id`，初稿檢核是 `review_id`）、`lesson_id`／`sop_version_id`（逐步設計）或 `review_id`／`review_version_no`（初稿檢核）、`unit_id`（逐步設計與初稿檢核記來源的單元；其他記這個對話的單元；沒有是 `null`）、`material_id`、`class_id`、`entry: "worksheet"`、`auto: true`、`ui_version: 5`。第一輪的 `prep_turn_created` 記 `first: true`。
 - 假模型：`FAKE_CHAT_BLOCKS` 在沒有任何區塊有題目時（轉入的初稿）加在第一區後面。
 
 # 初稿檢核：上傳的初稿怎麼分區塊

@@ -10,7 +10,8 @@ import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { autosaveConfig } from "../lib/useAutosave";
 import { bankWithText, parseWordList, vocabMeaning } from "../lib/worksheet";
 import { worksheetContent, worksheetState, wsBlock, wsSheet } from "../test/fixtures/worksheet";
-import { baseRoutes, mockApi, renderApp, signIn, type MockCall } from "../test/mockApi";
+import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
+import { baseRoutes, renderApp, signIn, type MockCall } from "../test/mockApi";
 import { openBarPopover } from "../test/menus";
 
 const NO_PICTURES = { worksheetId: 1, load: () => Promise.reject(new Error("no pictures")) };

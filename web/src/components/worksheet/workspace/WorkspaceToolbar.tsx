@@ -1,5 +1,4 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router";
 import type { WsAudience, WsLevel } from "../../../api/types";
 import { LEVEL_LABEL } from "../../../lib/worksheet";
 import { ErrorText } from "../../common";
@@ -32,7 +31,6 @@ export function WorkspaceToolbar({
   blockedReason,
   fill,
   onOpenDialog,
-  openFullHref,
   onAdjust,
   source = null,
 }: {
@@ -46,8 +44,6 @@ export function WorkspaceToolbar({
   blockedReason: string | null;
   fill: VocabFill;
   onOpenDialog: (dialog: WorkspaceDialog, opener: HTMLElement | null) => void;
-  /** The prep page: 在完整編輯頁開啟. */
-  openFullHref?: string;
   /** 調整設定: the settings form takes the sheet's place until 回到學習單. */
   onAdjust?: () => void;
   /** Beside the conversation: where the worksheet came from, in ⓘ. */
@@ -78,28 +74,19 @@ export function WorkspaceToolbar({
             詞彙檢查
           </button>
           <InfoPopover content={state.content} jobs={state.jobs} teacherView={audience === "teacher"} source={source} />
-          {(openFullHref || onAdjust) && (
+          {onAdjust && (
             <ToolbarPopover label="更多…" panelLabel="更多工具" panelClassName="ws-more-panel">
               {(close) => (
-                <>
-                  {openFullHref && (
-                    <Link className="popover-item" to={openFullHref}>
-                      在完整編輯頁開啟
-                    </Link>
-                  )}
-                  {onAdjust && (
-                    <button
-                      type="button"
-                      className="popover-item"
-                      onClick={() => {
-                        close();
-                        onAdjust();
-                      }}
-                    >
-                      調整設定
-                    </button>
-                  )}
-                </>
+                <button
+                  type="button"
+                  className="popover-item"
+                  onClick={() => {
+                    close();
+                    onAdjust();
+                  }}
+                >
+                  調整設定
+                </button>
               )}
             </ToolbarPopover>
           )}

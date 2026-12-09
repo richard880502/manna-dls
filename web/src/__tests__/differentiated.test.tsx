@@ -21,7 +21,8 @@ import { autosaveConfig } from "../lib/useAutosave";
 import { emptySettings, versionCode } from "../lib/worksheet";
 import { prepSession, prepTurn } from "../test/fixtures/prep";
 import { worksheetContent, worksheetState, wsBlock, wsItem, wsSheet } from "../test/fixtures/worksheet";
-import { baseRoutes, mockApi, renderApp, signIn, type MockCall } from "../test/mockApi";
+import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
+import { baseRoutes, renderApp, signIn, type MockCall } from "../test/mockApi";
 const WS = "/api/worksheets/5";
 const LEVEL_NAMES = ["基礎", "一般版", "進階"];
 
@@ -168,6 +169,7 @@ describe("差異化學習單: neutral codes and per-version support", () => {
     expect(within(sheetC).getByText("Version C")).toBeInTheDocument();
     expect(within(sheetC).getByRole("combobox", { name: "支持形式 1" })).toHaveValue("none");
     expect(within(sheetC).queryByRole("textbox", { name: "支持 1（每行一項）" })).not.toBeInTheDocument();
+
     expect(screen.getByText(/學生版印成「Version C」，不印程度名稱。/)).toBeInTheDocument();
 
     // The teacher view: this version's answer and scoring note, edited in its own part.

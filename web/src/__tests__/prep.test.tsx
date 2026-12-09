@@ -898,7 +898,7 @@ describe("備課對話 (session page)", () => {
     expect(more).toHaveAttribute("aria-expanded", "false");
     expect(more).toHaveFocus();
     const moreBar = await openBarPopover(user, "更多…");
-    expect(moreBar.getByRole("link", { name: "在完整編輯頁開啟" })).toHaveAttribute("href", "/worksheets/11");
+    expect(moreBar.queryByRole("link", { name: "在完整編輯頁開啟" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "開啟編輯器" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "詞彙檢查" })).toBeInTheDocument();
     await user.keyboard("{Escape}");
@@ -1195,19 +1195,6 @@ describe("the shell around a session", () => {
     expect(nav.getAllByRole("link").filter((a) => a.getAttribute("aria-current") === "page")).toHaveLength(0);
   });
 
-  it("a worksheet made in a session links back to it", async () => {
-    signIn();
-    mockApi({
-      ...baseRoutes(),
-      "GET /api/worksheets/11": worksheet(),
-      "GET /api/worksheets": [],
-      "GET /api/worksheets/11/checks": [],
-      "GET /api/materials/5": { ...material(), text: "x", paragraphs: [] },
-      "GET /api/materials/5/annotations": [],
-    });
-    renderApp("/worksheets/11");
-    expect(await screen.findByRole("link", { name: "回到備課對話" })).toHaveAttribute("href", "/prep/7");
-  });
 });
 
 // ---------------------------------------------------------------- 學習目標 (lib)
