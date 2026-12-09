@@ -3,17 +3,28 @@ import { DRAFT_CHECK_QUESTION } from "../../lib/prep";
 /**
  * A conversation opened for a worksheet (用對話修改), before its first turn: what it can do. A
  * worksheet converted from 初稿檢核 also says that Manna reads the draft's check, with a question to
- * start from (put in the bar, not sent: the teacher picks the item first).
+ * start from (put in the bar, not sent: the teacher picks the item first). A worksheet not made
+ * yet is made from its settings form beside it first (#345).
  */
 export function SourceIntro({
   draftReview,
+  made = true,
   disabled,
   onAsk,
 }: {
   draftReview: boolean;
+  /** The worksheet has content (false: its settings form is beside the conversation). */
+  made?: boolean;
   disabled: boolean;
   onAsk: (text: string) => void;
 }) {
+  if (!made) {
+    return (
+      <div className="prep-source-intro">
+        <p>這份學習單還沒產生。在左邊選好設定，按「產生學習單」；產生之後就能請 Manna 修改。</p>
+      </div>
+    );
+  }
   return (
     <div className="prep-source-intro">
       <p>

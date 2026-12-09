@@ -899,7 +899,6 @@ describe("備課對話 (session page)", () => {
     expect(more).toHaveFocus();
     const moreBar = await openBarPopover(user, "更多…");
     expect(moreBar.getByRole("link", { name: "在完整編輯頁開啟" })).toHaveAttribute("href", "/worksheets/11");
-    expect(moreBar.queryByRole("button", { name: "調整設定" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "開啟編輯器" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "詞彙檢查" })).toBeInTheDocument();
     await user.keyboard("{Escape}");

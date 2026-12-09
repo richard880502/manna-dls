@@ -1,6 +1,6 @@
 import type { PrepTurn } from "../../api/types";
 import { RunProgressPanel } from "../RunProgress";
-import { PrepSheetPane, type SheetFlush } from "./PrepSheetPane";
+import { PrepSheetPane, type SheetFlush, type SheetInfo, type SheetText } from "./PrepSheetPane";
 import { WorksheetProgress } from "./WorksheetProgress";
 import { KIND_LABEL, SOURCE_TURN_ID, chatResult } from "../../lib/prep";
 import type { MutableRefObject } from "react";
@@ -14,6 +14,8 @@ export function PrepSessionSheet({
   selection: { sheetTurn, sheetTurns, setPickedTurn, targets },
   progress: { showPanel, showSteps, holdPanel, onPanelClose, onRefresh, onReady },
   editor: { editFlush, locked, flash, onLabels, proposalsKey, target, onTarget, undone, decisionSlot, onShowSheet, onDecisionSettled },
+  text,
+  onInfo,
 }: {
   ids: string;
   narrow: boolean;
@@ -49,6 +51,10 @@ export function PrepSessionSheet({
     /** The card went away by her answer and none follows: where the focus goes. */
     onDecisionSettled: () => void;
   };
+  /** 課文: the page's panel for the worksheet's own text (#345). */
+  text: SheetText;
+  /** What the page shows of the worksheet on screen (its lesson, whether Manna is making it). */
+  onInfo: (info: SheetInfo | null) => void;
 }) {
   /**
    * The worksheet beside the conversation: Manna's progress while the turn runs, then the workspace
@@ -73,6 +79,8 @@ export function PrepSessionSheet({
         decisionSlot={decisionSlot}
         onShowSheet={onShowSheet}
         onDecisionSettled={onDecisionSettled}
+        text={text}
+        onInfo={onInfo}
         chat={{
           busy: locked,
           highlight: flash && flash.worksheetId === wsId ? flash.ids : EMPTY,

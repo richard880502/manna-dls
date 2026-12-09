@@ -33,6 +33,12 @@ export const splitColumns = (share: number) => `minmax(0, ${share}%) 0 minmax(0,
 /** Conversation folded to its strip: the worksheet takes the rest, no divider (the stored share is untouched). */
 export const FOLDED_COLUMNS = "minmax(0, 1fr) 0 2.75rem";
 
+/**
+ * Folded, with 課文 open (#345): the text, the worksheet and the strip, as the full editor page
+ * laid them out (prep.css places the panes in these tracks).
+ */
+export const TEXT_FOLDED_COLUMNS = "minmax(18rem, 28rem) minmax(0, 1fr) 0 2.75rem";
+
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
 function readSplit(): number {

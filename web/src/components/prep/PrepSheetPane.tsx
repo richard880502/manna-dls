@@ -1,15 +1,44 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { createPortal } from "react-dom";
+import type { WorksheetState } from "../../api/types";
+import { useCommunityResourcesEnabled } from "../../context/AppContext";
 import { ErrorText, Loading } from "../common";
+import { Icon } from "../Icon";
 import { DecisionCard } from "./DecisionCard";
 import { DraftCheckSide, sheetBlockNames } from "../draftReview/DraftCheckSide";
 import { SideTabs, sidePanelProps, sideTabId, type SideView } from "../draftReview/SideTabs";
+import { MaterialTextDialog, ParagraphPickerDialog } from "../material/LongMaterial";
 import { useBlockSpot } from "../../lib/useBlockSpot";
+import { WorksheetTextPanel } from "../worksheet/MaterialPane";
+import { OptionsView } from "../worksheet/OptionsView";
+import { ResourcesPanel } from "../worksheet/ResourcesPanel";
 import { WorksheetWorkspace, type WorkspaceChat } from "../worksheet/workspace/WorksheetWorkspace";
 import { useFlushOnUnmount, useWorksheet } from "../worksheet/useWorksheet";
 
 /** Saves what is pending and answers why it could not (null: all saved). Registered by the pane. */
 export type SheetFlush = () => Promise<string | null>;
+
+/** What the page needs to know of the worksheet in the pane: its lesson (for the path) and whether Manna is making it. */
+export interface SheetInfo {
+  lesson: WorksheetState["lesson"];
+  running: boolean;
+  /** It has content: the conversation can change it. */
+  generated: boolean;
+}
+
+/** 課文 beside the conversation (#345): the page owns the panel, the pane fills it. */
+export interface SheetText {
+  open: boolean;
+  /** The panel's body, where the pane puts the worksheet's text (null: not on the page yet). */
+  slot: HTMLElement | null;
+  /** The panel's id, for the button's `aria-controls`. */
+  panelId: string;
+  /** The 課文 button: focus comes back to it when the panel closes. */
+  onToggle: (opener: HTMLElement) => void;
+}
+
+/** Why the settings form cannot generate while the conversation is busy (#345). */
+export const OPTIONS_BLOCKED = "對話這一輪還在進行，等它結束後再產生學習單。";
 
 /**
  * The worksheet beside the prep conversation: the workspace (always editable), with the rules that
@@ -17,6 +46,10 @@ export type SheetFlush = () => Promise<string | null>;
  * that ends (or a new version arrives) the worksheet is read again so the new version shows;
  * pending edits are saved when the page asks (`flushRef`, before a message is sent) and when the
  * pane goes away.
+ *
+ * What the full editor page had is here too (#345): 調整設定 and a worksheet not made yet show the
+ * settings form in the sheet's place; 搭配資源 is a tab beside 學習單 (and SIOP 檢核, for a worksheet
+ * from 初稿檢核); the 課文 button opens this worksheet's own text in the page's panel.
  */
 export function PrepSheetPane({
   worksheetId,
@@ -28,6 +61,8 @@ export function PrepSheetPane({
   decisionSlot,
   onShowSheet,
   onDecisionSettled,
+  text,
+  onInfo,
 }: {
   worksheetId: number;
   chat: WorkspaceChat;
@@ -44,27 +79,41 @@ export function PrepSheetPane({
   onShowSheet?: () => void;
   /** The card went away by her answer and none follows: where the focus goes. */
   onDecisionSettled?: () => void;
+  text?: SheetText;
+  /** Told what the page shows of this worksheet whenever it changes, and null when the pane goes. */
+  onInfo?: (info: SheetInfo | null) => void;
 }) {
   const ws = useWorksheet(worksheetId);
-  // A worksheet made from 初稿檢核 can show that check in this column instead of the worksheet (the
-  // conversation takes the other half, so there is no room for a third column).
+  const communityResourcesEnabled = useCommunityResourcesEnabled();
+  // Besides the worksheet this column can show its 搭配資源 and, for one made from 初稿檢核, that
+  // check (the conversation takes the other half, so there is no room for another column). A
+  // panel is mounted the first time it is opened and then kept, so what is typed there stays.
   const sideIds = useId();
   const [view, setView] = useState<SideView>("main");
-  const [checkOpened, setCheckOpened] = useState(false);
-  const checkSlot = useRef<HTMLDivElement>(null);
+  const [mounted, setMounted] = useState<ReadonlySet<SideView>>(() => new Set(["main"]));
+  const sideSlots = useRef<HTMLDivElement>(null);
+  /** 調整設定: the settings form in the sheet's place until it generates or 回到學習單. */
+  const [adjusting, setAdjusting] = useState(false);
+  /** 修改課文 / 只選要用的段落, from the 課文 panel or the settings form. */
+  const [fix, setFix] = useState<"edit" | "pick" | null>(null);
   const spot = useBlockSpot();
   const { highlight: chatLit } = chat;
   const lit = useMemo(() => new Set([...chatLit, ...spot.lit]), [chatLit, spot.lit]);
 
+  function choose(next: SideView) {
+    setView(next);
+    setMounted((open) => (open.has(next) ? open : new Set([...open, next])));
+  }
+
   // A chat turn changed blocks: the page scrolls to them and lights them, which is only seen with
-  // the worksheet showing, so the column goes back to it. Focus that was in the check goes to the
-  // 學習單 tab rather than falling back to the page when the check is hidden.
+  // the worksheet showing, so the column goes back to it. Focus that was in another tab's panel goes
+  // to the 學習單 tab rather than falling back to the page when that panel is hidden.
   const shownLit = useRef(chatLit);
   useEffect(() => {
     if (chatLit === shownLit.current) return;
     shownLit.current = chatLit;
     if (chatLit.size === 0) return;
-    if (checkSlot.current?.contains(document.activeElement)) document.getElementById(sideTabId(sideIds, "main"))?.focus();
+    if (sideSlots.current?.contains(document.activeElement)) document.getElementById(sideTabId(sideIds, "main"))?.focus();
     setView("main");
   }, [chatLit, sideIds]);
   const flush = ws.flush;
@@ -87,6 +136,21 @@ export function PrepSheetPane({
     else void refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the turn or the version changes
   }, [chat.busy, versionKey]);
+
+  // The page's path names the worksheet's unit and lesson, and its bar waits while Manna makes it.
+  const lesson = ws.state?.lesson ?? null;
+  const running = ws.state?.running ?? false;
+  const generated = ws.state?.generated ?? true;
+  const infoKey = JSON.stringify([lesson, running, generated]);
+  const onInfoRef = useRef(onInfo);
+  useLayoutEffect(() => {
+    onInfoRef.current = onInfo;
+  });
+  useEffect(() => {
+    onInfoRef.current?.({ lesson, running, generated });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `infoKey` stands for both
+  }, [infoKey]);
+  useEffect(() => () => onInfoRef.current?.(null), []);
 
   // Before paint, so the page swaps its panel in the very frame the worksheet appears.
   const ready = ws.status !== "loading";
@@ -111,13 +175,33 @@ export function PrepSheetPane({
       </>
     );
   }
-  if (!ws.state.generated && !ws.state.running) {
-    return <p className="quiet-note">這份學習單還沒做好，做好之後就能在這裡編輯。</p>;
-  }
-  const draftReview = ws.state.draft_review;
-  const workspace = (
+  const state = ws.state;
+  const draftReview = state.draft_review;
+  // The library entry the text came from: its text can be edited and paragraphs chosen.
+  const libraryId = state.material.source.material_id ?? null;
+  const fixes = libraryId ? { onEditText: () => setFix("edit"), onPickParagraphs: () => setFix("pick") } : {};
+  // Not made yet (and not being made from a turn): the form makes it, as the full page's did.
+  const options = adjusting || !state.generated;
+  const views: Array<Exclude<SideView, "main">> = [
+    ...(communityResourcesEnabled ? (["resources"] as const) : []),
+    ...(draftReview ? (["check"] as const) : []),
+  ];
+  const tabbed = views.length > 0;
+
+  const main = options ? (
+    <div className="prep-sheet-options">
+      <h2 className="prep-options-title">{state.generated ? "調整設定" : "做一份學習單"}</h2>
+      <OptionsView
+        ws={ws}
+        onGenerated={() => setAdjusting(false)}
+        onBack={state.generated ? () => setAdjusting(false) : undefined}
+        blockedReason={chat.busy ? OPTIONS_BLOCKED : null}
+        {...fixes}
+      />
+    </div>
+  ) : (
     <div className="prep-sheet-wrap is-arriving">
-      <WorksheetWorkspace ws={ws} chat={{ ...chat, highlight: lit }} />
+      <WorksheetWorkspace ws={ws} chat={{ ...chat, highlight: lit }} onAdjust={() => setAdjusting(true)} />
     </div>
   );
   // The one thing this worksheet waits on the teacher, asked in the conversation column.
@@ -130,6 +214,7 @@ export function PrepSheetPane({
           onSettled={onDecisionSettled}
           onShowBlock={(blockId) => {
             onShowSheet?.();
+            setAdjusting(false);
             setView("main");
             spot.show(blockId, 80, { fallback: () => null });
           }}
@@ -137,26 +222,95 @@ export function PrepSheetPane({
         decisionSlot,
       )
     : null;
-  if (!draftReview) return <>{workspace}{decision}</>;
+  const textPanel =
+    text?.open && text.slot
+      ? createPortal(
+          <WorksheetTextPanel
+            material={state.material}
+            onReplace={ws.saveMaterial}
+            locked={state.running || ws.busy || chat.busy}
+            {...fixes}
+          />,
+          text.slot,
+        )
+      : null;
+
   return (
     <>
-      <SideTabs ids={sideIds} mainLabel="學習單" view={view} checkMounted={checkOpened}
-        onChange={(next) => { setView(next); if (next === "check") setCheckOpened(true); }} />
-      <div className="prep-sheet-slot" hidden={view !== "main"} {...sidePanelProps(sideIds, "main")}>{workspace}</div>
-      {checkOpened && (
-        <div ref={checkSlot} className="prep-check-slot" hidden={view !== "check"} {...sidePanelProps(sideIds, "check")}>
-          <DraftCheckSide
-            source={draftReview}
-            blocks={sheetBlockNames(ws.state.content)}
-            onShowBlock={(blockId) => {
-              // The link is in the check, which this hides: focus follows to the block (or the tab).
-              setView("main");
-              spot.show(blockId, 80, { fallback: () => document.getElementById(sideTabId(sideIds, "main")) });
-            }}
-          />
+      {(tabbed || text) && (
+        <div className="prep-sheet-head">
+          {tabbed && (
+            <SideTabs ids={sideIds} mainLabel="學習單" views={views} view={view} mounted={mounted} onChange={choose} />
+          )}
+          {text && (
+            <button
+              type="button"
+              className="text-link is-plain prep-text-toggle"
+              aria-expanded={text.open}
+              aria-controls={text.open ? text.panelId : undefined}
+              onClick={(e) => text.onToggle(e.currentTarget)}
+            >
+              <Icon name="library" />
+              課文
+            </button>
+          )}
         </div>
       )}
+      {tabbed ? (
+        <div ref={sideSlots}>
+          <div className="prep-sheet-slot" hidden={view !== "main"} {...sidePanelProps(sideIds, "main")}>
+            {main}
+          </div>
+          {mounted.has("resources") && views.includes("resources") && (
+            <div className="prep-resources-slot" hidden={view !== "resources"} {...sidePanelProps(sideIds, "resources")}>
+              <ResourcesPanel worksheetId={worksheetId} blocks={sheetBlockNames(state.content)} />
+            </div>
+          )}
+          {mounted.has("check") && draftReview && (
+            <div className="prep-check-slot" hidden={view !== "check"} {...sidePanelProps(sideIds, "check")}>
+              <DraftCheckSide
+                source={draftReview}
+                blocks={sheetBlockNames(state.content)}
+                onShowBlock={(blockId) => {
+                  // The link is in the check, which this hides: focus follows to the block (or the tab).
+                  setAdjusting(false);
+                  setView("main");
+                  spot.show(blockId, 80, { fallback: () => document.getElementById(sideTabId(sideIds, "main")) });
+                }}
+              />
+            </div>
+          )}
+        </div>
+      ) : (
+        main
+      )}
       {decision}
+      {textPanel}
+      {fix === "edit" && libraryId && (
+        <MaterialTextDialog
+          materialId={libraryId}
+          from="worksheet"
+          onClose={() => setFix(null)}
+          onSaved={async (detail) => {
+            // The worksheet keeps its own copy: take the edited text again, keeping the chosen
+            // paragraphs that are still there.
+            const chosen = state.material.source.selected_ids ?? [];
+            const still = chosen.filter((pid) => detail.paragraphs.some((p) => p.id === pid));
+            await ws.saveSelection(still.length > 0 ? still : null);
+          }}
+        />
+      )}
+      {fix === "pick" && libraryId && (
+        <ParagraphPickerDialog
+          materialId={libraryId}
+          initial={state.material.source.selected_ids ?? null}
+          onClose={() => setFix(null)}
+          onSave={async (ids) => {
+            const ok = await ws.saveSelection(ids);
+            if (!ok) throw new Error("沒有儲存成功，請再試一次。");
+          }}
+        />
+      )}
     </>
   );
 }
