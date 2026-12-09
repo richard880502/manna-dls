@@ -1522,6 +1522,8 @@ interface WsVocabApplied {
 }
 ```
 
+**學習單內容多了 `blocks[].scaffolds_removed`**（#349；只增不改，沒有時沒有這個欄位，編輯器存檔時原樣送回）：老師在編輯器刪掉的鷹架（`WsScaffold[]`），「恢復」時由前端移回 `scaffolds`，用一般的 `PUT /api/worksheets/:id` 存檔，沒有另外的端點。伺服器只保留與檢查：每區最多 60 個；和 `scaffolds` 用同一套欄位檢查；同一區的 `scaffolds` 與 `scaffolds_removed` 不能有相同的 `id`（400）。它不會被印出、匯出、算進鷹架數量或送給模型；「組合」做出的新學習單不帶它。
+
 **學習單內容多了 `blocks[].glosses`**（只增不改；沒有時沒有這個欄位，編輯器存檔時原樣送回）：
 
 ```ts
