@@ -33,7 +33,7 @@ export const isBloom = (value: unknown): value is Bloom =>
 export const bloomTitle = (level: Bloom | null | undefined) =>
   level ? `Bloom：${BLOOM_EN[level]}` : `Bloom：${BLOOM_NONE_LABEL}`;
 
-/** 要做什麼 (said as text in the settings view; the home page's output chips use the same words). */
+/** 要做什麼: the kind of a worksheet, said as text in the settings view and on the community cards. */
 export const OUTPUT_LABEL: Record<WsOutput, string> = {
   worksheet: "學習單",
   comprehension: "閱讀理解題",
