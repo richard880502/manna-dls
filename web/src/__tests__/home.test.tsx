@@ -254,28 +254,13 @@ describe("首頁: the chat window", () => {
     const user = userEvent.setup();
     const { router } = renderApp("/");
     const group = within(await screen.findByRole("group", { name: HOME }));
-    // All four tiles are buttons of the question, and the composer is under them.
-    expect(screen.getByRole("textbox", { name: REQUEST })).toBeInTheDocument();
+    // The first question has only the four tiles: no textbox.
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     await user.click(group.getByRole("button", { name: new RegExp(`^${name}`) }));
     // The question is asked in the same window: the path never leaves /.
     expect(router.state.location.pathname).toBe("/");
     expect(await screen.findByRole("region", { name: question })).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "已經決定的" })).toHaveTextContent(name);
-  });
-
-  it("opens Manna 幫我設計 with what was typed, and sends nothing while the box is empty", async () => {
-    signIn();
-    mockApi(baseRoutes());
-    const user = userEvent.setup();
-    renderApp("/");
-    const box = await screen.findByRole("textbox", { name: REQUEST });
-    await user.type(box, "{Enter}");
-    expect(screen.getByRole("group", { name: HOME })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "送出" }));
-    expect(screen.getByRole("group", { name: HOME })).toBeInTheDocument();
-    await user.type(box, "多一點需要推論的題目{Enter}");
-    expect(await screen.findByRole("region", { name: "這次要用哪一篇文章？" })).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: REQUEST })).toHaveValue("多一點需要推論的題目");
   });
 
   it("改 on 要做什麼 goes back to the first question, keeping the words typed", async () => {
@@ -289,9 +274,8 @@ describe("首頁: the chat window", () => {
     expect(await screen.findByRole("region", { name: "這次要用哪一篇文章？" })).toBeInTheDocument();
     await user.type(screen.getByRole("textbox", { name: REQUEST }), "多一點需要推論的題目");
     await user.click(screen.getByRole("button", { name: "改要做什麼" }));
+    // Back at the first question, which is only the four tiles.
     expect(await screen.findByRole("group", { name: HOME })).toBeInTheDocument();
-    // Back at the first question with her words still in the composer.
-    expect(screen.getByRole("textbox", { name: REQUEST })).toHaveValue("多一點需要推論的題目");
     await user.click(within(screen.getByRole("group", { name: HOME })).getByRole("button", { name: /^照我的範本設計/ }));
     expect(await screen.findByRole("region", { name: "要照哪一份學習單的樣式？" })).toBeInTheDocument();
     // The words go along to the tool chosen next.
@@ -304,9 +288,8 @@ describe("首頁: the chat window", () => {
     const user = userEvent.setup();
     saveHomeDraft("k1", { ...emptyHomeDraft(), text: "多一點需要推論的題目", clicked: null });
     renderApp({ pathname: "/", state: { startTool: "mimic" }, key: "k1" });
-    // The words she left are the window's: the tool the entry was opened with stays closed.
+    // The first question is only the four tiles: the tool the entry was opened with stays closed.
     const group = within(await screen.findByRole("group", { name: HOME }));
-    expect(screen.getByRole("textbox", { name: REQUEST })).toHaveValue("多一點需要推論的題目");
     await user.click(group.getByRole("button", { name: /^照我的範本設計/ }));
     expect(await screen.findByRole("region", { name: "要照哪一份學習單的樣式？" })).toBeInTheDocument();
     // The words go along to the tool chosen next.

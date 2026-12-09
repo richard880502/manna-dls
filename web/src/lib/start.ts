@@ -138,10 +138,8 @@ export const FORMATS_AUTO_HINT = "Manna 依文章選合適的題型";
 export const FORMATS_DONE = "好了";
 export const UNIT_NONE = "不選";
 
-/** The chat window's first question, its composer and its send control. */
+/** The chat window's first question; the four tiles under it are the only way to answer it. */
 export const HOME_Q = "今天想準備什麼？";
-export const HOME_PLACEHOLDER = "直接跟 Manna 說想準備什麼，或選上面一種開始";
-export const HOME_SEND = "送出";
 export const COMPOSER_HINT = "Enter 送出，Shift＋Enter 換行";
 /** Under the composer before the last step: what is typed now is sent with 開始產生. */
 export const COMPOSER_KEPT_HINT = "先寫下來也可以，最後按「開始產生」時一起送出";

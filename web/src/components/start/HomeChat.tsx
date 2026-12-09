@@ -1,7 +1,7 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { api } from "../../api/client";
-import { REQUEST_MAX, type HomeTool } from "../../lib/create";
+import { type HomeTool } from "../../lib/create";
 import {
   emptyHomeDraft,
   loadHomeDraft,
@@ -9,10 +9,9 @@ import {
   type HomeDraft,
   type HomeRestore,
 } from "../../lib/longMaterial";
-import { COMPOSER_HINT, HOME_PLACEHOLDER, HOME_Q, HOME_SEND, REQUEST_LABEL, isChatTool, isHomeTool, startToolOf, type ChatTool } from "../../lib/start";
+import { HOME_Q, isChatTool, isHomeTool, startToolOf, type ChatTool } from "../../lib/start";
 import { loadReviewDraft, type ReviewDraft } from "../../lib/reviewStart";
 import { scrollToEl } from "../../lib/scroll";
-import { useAutoGrow } from "../../lib/useAutoGrow";
 import { useLoad } from "../../lib/useLoad";
 import { PrepCards } from "../home/PrepCards";
 import { GuidedStart } from "./GuidedStart";
@@ -38,8 +37,8 @@ function initialTool(saved: HomeDraft | null, state: unknown): ChatTool | null {
 /**
  * The home page's chat window (issue #321): 「今天想準備什麼？」 and the questions that follow, one
  * conversation in one panel. Manna asks, the teacher answers by pressing an option, her answer stays
- * in the conversation as her own bubble, and the composer sits at the bottom the whole time. Only
- * when generation starts does the page change.
+ * in the conversation as her own bubble. The first question has only the four tiles; the words typed
+ * inside a tool are kept for the tool chosen next. Only when generation starts does the page change.
  */
 export function HomeChat() {
   const ids = useId();
@@ -47,7 +46,6 @@ export function HomeChat() {
   const units = useLoad(api.listUnits);
   const panelRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const boxRef = useRef<HTMLTextAreaElement>(null);
   /** The draft this entry was left with, read once: it decides what the window opens with. */
   const [saved] = useState<HomeDraft | null>(() => loadHomeDraft(location.key));
   /** Whether this entry has a draft in storage: one it had at mount, or one the saving effect wrote. */
@@ -63,7 +61,6 @@ export function HomeChat() {
     saved?.choice ? { ...emptyHomeDraft(), choice: saved.choice } : null,
   );
   const [text, setText] = useState(saved?.text ?? "");
-  useAutoGrow(boxRef, text);
 
   // The window sits at the bottom of the page (#335), so whenever the teacher comes to a question she
   // asked for, it is brought into view:
@@ -108,7 +105,7 @@ export function HomeChat() {
     scrollToEl(el, "center");
   }, [tool]);
 
-  /** A tile pressed: that tool's questions start here, with the words in the composer and the article kept. */
+  /** A tile pressed: that tool's questions start here, with the words she typed and the article kept. */
   function choose(next: ChatTool) {
     setCarry({ ...emptyHomeDraft(), text, choice: carry?.choice ?? null });
     setTool(next);
@@ -129,63 +126,15 @@ export function HomeChat() {
     setTool(next);
   }
 
-  /** The typed words are 「Manna 幫我設計」's request; nothing typed sends nothing. */
-  function send() {
-    const words = text.trim();
-    if (!words) return;
-    setCarry({ ...emptyHomeDraft(), text: words, choice: carry?.choice ?? null });
-    setTool("worksheet");
-  }
-
-  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
-    event.preventDefault();
-    send();
-  }
-
   return (
     <div className="home-chat" ref={panelRef}>
       {tool === null ? (
-        <>
-          <section className="start-card" aria-labelledby={`${ids}-question`}>
-            <h2 id={`${ids}-question`} ref={headingRef} tabIndex={-1}>
-              {HOME_Q}
-            </h2>
-            <PrepCards onChoose={choose} />
-          </section>
-          <div className="prep-composer home-chat-composer">
-            <label className="sr-only" htmlFor={`${ids}-box`}>
-              {REQUEST_LABEL}
-            </label>
-            <textarea
-              id={`${ids}-box`}
-              ref={boxRef}
-              rows={2}
-              maxLength={REQUEST_MAX}
-              value={text}
-              placeholder={HOME_PLACEHOLDER}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={onKeyDown}
-            />
-            <div className="prep-composer-tools">
-              <span className="prep-composer-hint" aria-hidden="true">
-                {COMPOSER_HINT}
-              </span>
-              <button type="button" className="prep-send" aria-label={HOME_SEND} title={HOME_SEND} onClick={send}>
-                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
-                  <path
-                    d="M12 19V5M5.5 11.5 12 5l6.5 6.5"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </button>
-            </div>
-          </div>
-        </>
+        <section className="start-card" aria-labelledby={`${ids}-question`}>
+          <h2 id={`${ids}-question`} ref={headingRef} tabIndex={-1}>
+            {HOME_Q}
+          </h2>
+          <PrepCards onChoose={choose} />
+        </section>
       ) : tool === "review" ? (
         <ReviewStart key="review" units={units.data} restore={carry} onLeave={leave} />
       ) : (
