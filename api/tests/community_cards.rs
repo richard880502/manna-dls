@@ -158,6 +158,21 @@ async fn a_named_post_links_to_the_card_and_an_anonymous_one_to_nothing() {
     }
     assert_eq!(views[0]["card_id"], views[1]["card_id"]);
 
+    // 個人設定 reads her own card for its header (#339): not a visit, so not logged. Someone
+    // else's card is logged even with the flag.
+    for who in [&owner, &reader] {
+        let (s, v) = app
+            .get(
+                &format!("/api/community/teachers/{key}?preview=true"),
+                Some(who.as_str()),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+    }
+    let views = usage(&app, "community_card_view").await;
+    assert_eq!(views.len(), 3);
+    assert_eq!(views[2]["own"], json!(false));
+
     let (s, v) = app
         .get(
             "/api/community/teachers/ffffffffffffffffffffffffffffffff",
