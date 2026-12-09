@@ -307,13 +307,13 @@ macro_rules! stickers_sql {
 pub(crate) use stickers_sql;
 
 /// SQL: how many of each preset sticker the post aliased `$p` has, as a JSON object keyed by the
-/// sticker key. The same population [`stickers_sql!`] counts, so the counts add up to it.
+/// sticker key. The same rows [`stickers_sql!`] counts (every sticker of the post, on the wall or
+/// not), so the kinds always add up to that number.
 pub(crate) fn sticker_kinds_sql(p: &str) -> String {
     format!(
         "(SELECT COALESCE(jsonb_object_agg(k.sticker, k.n), '{{}}'::jsonb)
            FROM (SELECT s.sticker, COUNT(*) AS n FROM community_stickers s
-                  WHERE s.post_id = {p}.id AND {} GROUP BY s.sticker) k)",
-        post_on_wall(p)
+                  WHERE s.post_id = {p}.id GROUP BY s.sticker) k)"
     )
 }
 

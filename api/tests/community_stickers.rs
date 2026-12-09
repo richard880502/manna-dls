@@ -288,23 +288,12 @@ async fn the_author_sees_which_stickers_her_worksheet_has() {
     ] {
         assert_eq!(give(&app, t, ws, sticker).await.0, StatusCode::OK);
     }
+    let kinds = json!([{"sticker": "perfect_for_class", "count": 2},
+                       {"sticker": "thank_you", "count": 1}]);
     let (_, mine) = app.get("/api/community/mine", Some(&owner)).await;
-    let item = &mine["items"][0];
-    assert_eq!(
-        item["sticker_kinds"],
-        json!([{"sticker": "perfect_for_class", "count": 2},
-               {"sticker": "thank_you", "count": 1}])
-    );
-    assert_eq!(
-        item["sticker_kinds"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|k| k["count"].as_i64().unwrap())
-            .sum::<i64>(),
-        item["stickers"].as_i64().unwrap()
-    );
-    // Withdrawn: the kinds follow the wall, like the count.
+    assert_eq!(mine["items"][0]["sticker_kinds"], kinds);
+    assert_eq!(mine["items"][0]["stickers"], 3);
+    // Withdrawn: the kinds still add up to the number beside them.
     app.put(
         &format!("/api/worksheets/{ws}/share"),
         Some(&owner),
@@ -312,7 +301,14 @@ async fn the_author_sees_which_stickers_her_worksheet_has() {
     )
     .await;
     let (_, mine) = app.get("/api/community/mine", Some(&owner)).await;
-    assert_eq!(mine["items"][0]["sticker_kinds"], json!([]));
+    let item = &mine["items"][0];
+    let sum: i64 = item["sticker_kinds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| k["count"].as_i64().unwrap())
+        .sum();
+    assert_eq!(sum, item["stickers"].as_i64().unwrap());
 }
 
 #[tokio::test]

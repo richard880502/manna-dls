@@ -15,6 +15,12 @@ import { ShareDialog } from "./ShareDialog";
 import { StickerFace } from "./StickerRow";
 import { stickerOf } from "./stickers";
 
+/** A page added to the list; rows already there are skipped (two loads can ask for the same page). */
+function appendPage(list: CommunityMine[] | null, page: CommunityMine[]): CommunityMine[] {
+  const have = new Set((list ?? []).map((i) => i.id));
+  return [...(list ?? []), ...page.filter((i) => !have.has(i.id))];
+}
+
 /** 我的分享: every worksheet of the teacher's with a plain 不公開／已分享 switch. */
 export function MineTab() {
   const { teacher, communityResourcesEnabled } = useApp();
@@ -30,7 +36,8 @@ export function MineTab() {
   const raw = params.get("worksheet");
   const parsed = raw === null ? NaN : Number(raw);
   const targetId = Number.isInteger(parsed) && parsed > 0 ? parsed : null;
-  const aimed = useRef(false);
+  /** The target already brought into view: a second notification names another one and aims again. */
+  const aimed = useRef<number | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -56,7 +63,7 @@ export function MineTab() {
     setLoadingMore(true);
     try {
       const page = await api.community.mine({ offset: items.length });
-      setItems((list) => [...(list ?? []), ...page.items]);
+      setItems((list) => appendPage(list, page.items));
       setTotal(page.total);
     } catch (err) {
       setError(errorMessage(err));
@@ -67,39 +74,41 @@ export function MineTab() {
 
   // The row a notification points at may be on a later page: load more until it shows or all are in.
   // Its own loop, so the 顯示更多 button's loadingMore is never touched from here.
-  const gaveUp = useRef(false);
+  const gaveUp = useRef<number | null>(null);
   useEffect(() => {
-    if (targetId === null || items === null || gaveUp.current) return undefined;
+    if (targetId === null || items === null || gaveUp.current === targetId) return undefined;
     if (items.some((i) => i.id === targetId) || items.length >= total) return undefined;
     let alive = true;
     api.community
       .mine({ offset: items.length })
       .then((page) => {
         if (!alive) return;
-        if (page.items.length === 0) {
-          gaveUp.current = true;
+        // Nothing new (an empty page, or one 顯示更多 fetched at the same time): asking again would loop.
+        const have = new Set(items.map((i) => i.id));
+        if (!page.items.some((i) => !have.has(i.id))) {
+          gaveUp.current = targetId;
           return;
         }
-        setItems((list) => [...(list ?? []), ...page.items]);
+        setItems((list) => appendPage(list, page.items));
         setTotal(page.total);
       })
       .catch(() => {
         // The row stays unfound; 顯示更多 is still there for her, and we stop asking.
-        if (alive) gaveUp.current = true;
+        if (alive) gaveUp.current = targetId;
       });
     return () => {
       alive = false;
     };
   }, [targetId, items, total]);
 
-  // Once per visit: bring the row into view and put the focus on its title.
+  // Once per target: bring the row into view and put the focus on its title.
   useEffect(() => {
-    if (targetId === null || items === null || aimed.current) return;
+    if (targetId === null || items === null || aimed.current === targetId) return;
     const item = items.find((i) => i.id === targetId);
     if (!item) return;
     const el = document.getElementById(`mine-ws-${item.id}`);
     if (!el) return;
-    aimed.current = true;
+    aimed.current = targetId;
     el.querySelector<HTMLAnchorElement>("a")?.focus({ preventScroll: true });
     scrollToEl(el, "center");
   }, [targetId, items]);
