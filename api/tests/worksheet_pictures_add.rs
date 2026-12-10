@@ -199,7 +199,10 @@ async fn manna_draws_a_picture_in_a_new_slot_and_undo_takes_it_away() {
 
     // 修改歷程 says what happened, and 復原上一版 takes the picture away again.
     let (s, history) = app
-        .get(&format!("/api/worksheets/{id}/blocks/{block_id}/history"), Some(&t))
+        .get(
+            &format!("/api/worksheets/{id}/blocks/{block_id}/history"),
+            Some(&t),
+        )
         .await;
     assert_eq!(s, StatusCode::OK, "{history}");
     let text = history.to_string();
@@ -373,7 +376,11 @@ async fn adding_a_picture_is_checked() {
         "{v}"
     );
     let (s, v) = app
-        .post(&path, Some(&t), json!({ "description": "兩位學生在教室裡看地圖" }))
+        .post(
+            &path,
+            Some(&t),
+            json!({ "description": "兩位學生在教室裡看地圖" }),
+        )
         .await;
     assert_eq!(s, StatusCode::CONFLICT, "{v}");
     assert!(
@@ -523,7 +530,10 @@ async fn redrawing_an_uploaded_picture_without_a_caption_needs_a_note() {
     let slots = block_slots(&block_of(&v, &block_id));
     let added = slots.last().unwrap();
     let slot_id = added["id"].as_str().unwrap().to_string();
-    assert_eq!(added["prompt_en"], "", "no description came with the picture");
+    assert_eq!(
+        added["prompt_en"], "",
+        "no description came with the picture"
+    );
 
     let base = format!("/api/worksheets/{id}/image-slots/{slot_id}");
     let (s, v) = app

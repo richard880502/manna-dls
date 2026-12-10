@@ -25,8 +25,8 @@ use super::{
 };
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
-use crate::worksheet::ai as ws_ai;
 use crate::validation::max_chars_400;
+use crate::worksheet::ai as ws_ai;
 use crate::worksheet::store::{self as store, Worksheet};
 use crate::AppState;
 
@@ -296,13 +296,7 @@ pub async fn add_picture(
             usage["description_chars"] = json!(description_chars);
         }
     }
-    log_usage(
-        &mut *tx,
-        ws.teacher_id,
-        "worksheet_image_added",
-        usage,
-    )
-    .await?;
+    log_usage(&mut *tx, ws.teacher_id, "worksheet_image_added", usage).await?;
     tx.commit().await?;
     if let Some(run) = started_at {
         job::spawn(state, image_id, run);
@@ -383,18 +377,9 @@ mod tests {
         let slot = new_slot("b3-xa1n1".to_string(), &picture);
         assert_eq!(slot.id, "b3-xa1n1");
         assert_eq!(slot.kind, SlotKind::Scene);
-        assert_eq!(
-            slot.purpose_zh,
-            "兩位學生在教室裡看著一張地圖討論"
-        );
-        assert_eq!(
-            slot.prompt_en,
-            "兩位學生在教室裡看著一張地圖討論"
-        );
-        assert_eq!(
-            slot.alt_en,
-            "兩位學生在教室裡看著一張地圖討論"
-        );
+        assert_eq!(slot.purpose_zh, "兩位學生在教室裡看著一張地圖討論");
+        assert_eq!(slot.prompt_en, "兩位學生在教室裡看著一張地圖討論");
+        assert_eq!(slot.alt_en, "兩位學生在教室裡看著一張地圖討論");
         assert_eq!(slot.caption, "第 1 題");
     }
 
