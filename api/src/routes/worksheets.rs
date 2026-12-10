@@ -26,7 +26,9 @@ use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiJsonOrDefault, ApiPath, ApiQuery, AppError, AppResult};
 use crate::progress::Progress;
 use crate::routes::http::{download, private_bytes, serve_image};
-use crate::routes::upload::{any_material, single_file, upload_slot};
+use crate::routes::upload::{
+    any_material, field_text, multipart_error, read_file_field, single_file, upload_slot,
+};
 use crate::worksheet::ai::{self as ws_ai, Job};
 use crate::worksheet::assemble::Sheet;
 use crate::worksheet::export::{self, ExportError};
@@ -679,6 +681,77 @@ pub async fn remove_image(
     history::record_picture_button(&state.db, id, &slot_id, history::PictureButton::Remove, "")
         .await;
     Ok(Json(images::states(&state, id).await?))
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct AddDrawnPicture {
+    /// What Manna draws (≤300), e.g. 「兩位學生在教室裡看地圖」.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// Printed under the picture (≤80; empty: none).
+    #[serde(default)]
+    pub caption: Option<String>,
+}
+
+/// `POST /api/worksheets/:id/blocks/:block_id/pictures` (「加一張圖」→「請 Manna 畫」): a new
+/// slot at the end of the block, drawn in the background → 202 with the worksheet.
+pub async fn add_drawn_picture(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath((id, block_id)): ApiPath<(i64, String)>,
+    ApiJson(req): ApiJson<AddDrawnPicture>,
+) -> AppResult<(StatusCode, Json<WorksheetState>)> {
+    let description = images::add::checked_description(req.description.as_deref())?;
+    let caption = images::add::checked_caption(req.caption.as_deref())?;
+    let ws = store::owned(&state.db, id, teacher.id()).await?;
+    let picture = images::add::NewPicture::Draw {
+        description,
+        caption,
+    };
+    images::add::add_picture(&state, &ws, &block_id, picture).await?;
+    Ok((StatusCode::ACCEPTED, Json(state_of(&state, id).await?)))
+}
+
+/// `POST /api/worksheets/:id/blocks/:block_id/pictures/upload` (「加一張圖」→「上傳我的圖」):
+/// multipart `file` (png / jpg / webp / gif) and an optional `caption` → the worksheet.
+pub async fn add_uploaded_picture(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath((id, block_id)): ApiPath<(i64, String)>,
+    mut form: Multipart,
+) -> AppResult<Json<WorksheetState>> {
+    let ws = store::owned(&state.db, id, teacher.id()).await?;
+    state.storage()?;
+    let _slot = upload_slot(&state).await?;
+    let (mut file, mut caption) = (None, None);
+    while let Some(mut field) = form.next_field().await.map_err(multipart_error)? {
+        match field.name().map(str::to_owned).as_deref() {
+            Some("file") => file = Some(read_file_field(&mut field, picture_upload).await?),
+            Some("caption") => caption = Some(field_text(field).await?),
+            _ => {}
+        }
+    }
+    let caption = images::add::checked_caption(caption.as_deref())?;
+    let Some((filename, data)) = file else {
+        return Err(AppError::bad_request("請選擇要上傳的圖片。"));
+    };
+    let picture = images::add::NewPicture::Upload {
+        filename,
+        data,
+        caption,
+    };
+    images::add::add_picture(&state, &ws, &block_id, picture).await?;
+    Ok(Json(state_of(&state, id).await?))
+}
+
+/// Only pictures, with the size limit of their kind.
+fn picture_upload(name: &str) -> AppResult<crate::routes::upload::Limit> {
+    match crate::materials::file_type_for_name(name) {
+        Some(t) if t.kind == crate::materials::Kind::Image => any_material(name),
+        _ => Err(AppError::bad_request(
+            "只能上傳圖片（.png、.jpg、.webp、.gif）。",
+        )),
+    }
 }
 
 // ---------------------------------------------------------------- lesson link and sync

@@ -407,7 +407,7 @@ pub fn off_notice(raw_count: usize, pictures_on: bool) -> Option<&'static str> {
 /// The slot an `add` becomes, or why it could not be added (the block is gone, or full).
 pub type Added = Vec<(usize, Result<String, String>)>;
 
-fn unique_slot_id(content: &Content, block: &str, tag: &str, k: usize) -> String {
+pub(crate) fn unique_slot_id(content: &Content, block: &str, tag: &str, k: usize) -> String {
     let taken: HashSet<&str> = content
         .blocks
         .iter()
