@@ -291,7 +291,7 @@ mod tests {
     #[test]
     fn found_text_has_header_and_every_text() {
         assert!(found_text(&[]).is_none());
-        let s = vec![
+        let s = [
             sec("成績輸入", "/scores", "輸入學期成績", "怎麼輸入成績"),
             sec("列印學習單", "/print", "列印學習單", "列印"),
         ];
