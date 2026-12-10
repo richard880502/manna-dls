@@ -1286,8 +1286,9 @@ async fn admin_prompts_imports_and_permissions() {
         // 0093_core_help_wording.sql. worksheet_template_section v9 since
         // 0099_supplied_material.sql (#321 C). prep_activity v7 since
         // 0100_activity_from_worksheet.sql (#351).
+        // prep_chat v2 since 0103_prep_chat_site_help.sql (#361).
         vec![
-            3, 4, 2, 1, 1, 1, 2, 2, 7, 1, 1, 1, 5, 2, 1, 3, 1, 2, 1, 7, 1, 3, 1, 5, 2, 3, 11, 1, 8,
+            3, 4, 2, 1, 1, 1, 2, 2, 7, 1, 1, 2, 5, 2, 1, 3, 1, 2, 1, 7, 1, 3, 1, 5, 2, 3, 11, 1, 8,
             7, 2, 5, 14, 4, 3, 9, 1, 6, 1, 1, 5
         ]
     );

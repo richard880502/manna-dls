@@ -458,6 +458,7 @@ pub static REGISTRY: &[PromptInfo] = &[
             req("worksheet_compact", "學習單目前的內容（精簡版）"),
             auto("picture_rules", "圖片的說明（能不能重畫）"),
             opt("answer_format_labels", "作答方式的可選種類"),
+            auto("site_help", "網站說明：全站目錄與備課對話這一頁的說明（site_help.md）"),
         ],
     },
     PromptInfo {

@@ -36,6 +36,11 @@ pub const ALWAYS: [&str; 3] = [
 ];
 /// How many other sections a turn gets, found by its request.
 pub const FOUND: usize = 3;
+/// A section is sent only with at least this keyword score (a word of the request in the section's
+/// title or 「老師可能會問」 counts twice, in its text once). Edit requests score 1–3 through words
+/// like 「一題」 (`edit_requests_find_nothing`); the quiz's sections score 4 or more. When a real
+/// question falls below, add its words to the section's 「老師可能會問」.
+pub const MIN_SCORE: usize = 4;
 
 /// Pure: the sections of `markdown`, in order. Text before the first `## ` line is ignored.
 pub fn parse(markdown: &str) -> Vec<Section> {
@@ -142,8 +147,10 @@ pub fn find<'a>(sections: &'a [Section], query: &str, top_k: usize) -> Vec<&'a S
             recurring: false,
         })
         .collect();
-    retrieval::rank(query, items, top_k)
+    retrieval::rank(query, items, usize::MAX)
         .into_iter()
+        .filter(|scored| scored.score >= MIN_SCORE)
+        .take(top_k)
         .filter_map(|scored| scored.item.item_code.parse::<usize>().ok())
         .filter_map(|i| sections.get(i))
         .collect()
@@ -280,10 +287,12 @@ mod tests {
         let found = find(&s, "怎麼輸入成績", 3);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].title, "成績輸入");
-        let all = find(&s, "備課對話怎麼開始、列印、加題目", 10);
+        let all = find(&s, "備課對話怎麼開始、列印學習單、加題目", 10);
         assert!(all.iter().any(|s| s.title == "列印學習單"));
         assert!(all.iter().all(|s| !ALWAYS.contains(&s.title.as_str())));
-        assert_eq!(find(&s, "成績", 1).len(), 1);
+        assert_eq!(find(&s, "輸入成績", 1).len(), 1);
+        // One word of the title alone is below MIN_SCORE.
+        assert!(find(&s, "分數表", 3).is_empty());
         assert!(find(&s, "", 3).is_empty());
         assert!(find(&s, "!!!", 3).is_empty());
     }
@@ -351,6 +360,28 @@ mod tests {
         ("我的備課偏好在哪裡改", "偏好、設定與個人資料"),
         ("為什麼我看不到知識庫", "知識庫"),
     ];
+
+    #[test]
+    fn edit_requests_find_nothing() {
+        // Requests about the worksheet share a word or two with some section (「一題」, 「區」):
+        // below MIN_SCORE, so the turn gets no extra message.
+        for request in [
+            "第一題改難一點",
+            "第一題改成比較表",
+            "問個問題",
+            "再多一個",
+            "圖重畫",
+            "加一區再移到最前面",
+            "C 區的鷹架太多了，拿掉一些",
+            "暖身題換成跟雨傘有關的",
+        ] {
+            let got: Vec<&str> = find(sections(), request, FOUND)
+                .iter()
+                .map(|s| s.title.as_str())
+                .collect();
+            assert!(got.is_empty(), "{request} → {got:?}");
+        }
+    }
 
     #[test]
     fn quiz_questions_find_their_section() {
