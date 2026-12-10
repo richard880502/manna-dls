@@ -42,6 +42,8 @@ jobs:
           filters: |
             web:
               - 'web/**'
+              # siteHelp.test.ts checks the chat's site manual against the UI (issue #361).
+              - 'api/src/prep/chat/site_help.md'
             api:
               - 'api/**'
             app:
