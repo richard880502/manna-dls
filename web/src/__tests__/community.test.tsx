@@ -470,7 +470,9 @@ describe("社群: 我的分享", () => {
     expect(list.getByText("×1")).toBeInTheDocument();
     const row = document.getElementById("mine-ws-31")!;
     expect(row).toHaveClass("is-target");
-    expect(within(row).getByRole("link", { name: "我的學習單" })).toHaveFocus();
+    // The focus moves in an effect after the row is drawn: on a busy machine that can come a
+    // moment after the list is there.
+    await waitFor(() => expect(within(row).getByRole("link", { name: "我的學習單" })).toHaveFocus());
   });
 
   it("changes the options of a shared worksheet in the same dialog", async () => {

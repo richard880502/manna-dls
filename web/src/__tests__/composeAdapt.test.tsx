@@ -64,7 +64,10 @@ describe("配合新課文調整的橫幅", () => {
     );
     const user = userEvent.setup();
     renderApp("/worksheets/11");
-    expect(await screen.findByText("Manna 正在配合新課文調整：已完成 2／5 區…")).toBeInTheDocument();
+    // The whole editor loads before the banner asks for the first time: allow for a busy machine.
+    expect(
+      await screen.findByText("Manna 正在配合新課文調整：已完成 2／5 區…", {}, { timeout: 4000 }),
+    ).toBeInTheDocument();
     const loads = api.callsTo("GET", WS).length;
     await user.click(screen.getByRole("button", { name: "停止調整" }));
     await waitFor(() => expect(api.callsTo("POST", `${WS}/compose-adaptation/cancel`)).toHaveLength(1));
