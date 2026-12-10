@@ -18,6 +18,7 @@
 //! plain text, so a turn never fails for the shape of its last message.
 
 pub mod origin;
+pub mod site_help;
 pub mod tools;
 pub mod view;
 
@@ -492,6 +493,7 @@ async fn build_prefix<'a>(
         ("worksheet_compact", compact.clone()),
         ("picture_rules", picture_rules),
         ("answer_format_labels", ANSWER_FORMATS.join("、")),
+        ("site_help", site_help::fixed_text(site_help::sections())),
     ]);
     let required = [
         ("passage_numbered", "教材"),
@@ -554,7 +556,10 @@ async fn build_prefix<'a>(
     } else {
         format!("{request}{}", attached.note())
     };
-    let messages = vec![
+    // Other sections of the site manual that this turn's request matches (the page the chat is on is in the
+    // fixed prefix already): a message of their own, before the request.
+    let help_found = site_help::find(site_help::sections(), request, site_help::FOUND);
+    let mut messages = vec![
         ChatMessage::System(system),
         ChatMessage::User {
             text: prefix,
@@ -564,11 +569,17 @@ async fn build_prefix<'a>(
             text: recent_message.clone(),
             images: Vec::new(),
         },
-        ChatMessage::User {
-            text: request_text.clone(),
-            images: attached.images.clone(),
-        },
     ];
+    if let Some(text) = site_help::found_text(&help_found) {
+        messages.push(ChatMessage::User {
+            text,
+            images: Vec::new(),
+        });
+    }
+    messages.push(ChatMessage::User {
+        text: request_text.clone(),
+        images: attached.images.clone(),
+    });
     let logged: Vec<Value> = messages.iter().map(describe).collect();
 
     let specs = if can_edit { tools::specs() } else { Vec::new() };
@@ -599,6 +610,7 @@ async fn build_prefix<'a>(
                 "passage_numbered": prompts::redacted("備課對話教材", &passage_text.clone().unwrap_or_default()),
                 "worksheet_compact": prompts::redacted("由教材衍生的學習單內容", &compact),
                 "worksheet_origin": origin.as_ref().map(|o| prompts::redacted("學習單來源與初稿檢核", &o.text)),
+                "site_help_found": help_found.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(),
             },
             "prep": {
                 "session_id": session.id, "turn_id": turn.id, "kind": turn.kind,

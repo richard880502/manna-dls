@@ -100,6 +100,43 @@ async fn calls(app: &common::TestApp) -> Vec<(i32, String, Value, Option<Value>)
     .unwrap()
 }
 
+// ---------------------------------------------------------------- the site manual (#361)
+
+#[tokio::test]
+async fn a_how_to_question_gets_the_matching_part_of_the_site_manual() {
+    let app = test_app!();
+    let t = app.teacher("T-CHAT-HELP", "general").await;
+    let (id, _) = session(&app, &t).await;
+
+    // An edit request: the page's own manual is in the fixed prefix, nothing else is added.
+    chat(&app, &t, id, "第一題改難一點 FAKE_CHAT_ASK").await;
+    // A how-to question about another page: its section comes in a message before the request.
+    chat(
+        &app,
+        &t,
+        id,
+        "怎麼把我的學習單分享給其他老師？ FAKE_CHAT_ASK",
+    )
+    .await;
+
+    let rows = calls(&app).await;
+    assert_eq!(rows.len(), 2);
+    let (edit, how_to) = (&rows[0].2, &rows[1].2);
+    // The logged prefix keeps the manual (only the material and the worksheet are redacted); the
+    // messages themselves are logged as sizes and hashes.
+    for row in [edit, how_to] {
+        let prefix = row["prompt"]["user"].as_str().unwrap();
+        assert!(prefix.contains("網站的頁面（全站目錄）"), "{prefix}");
+        assert!(prefix.contains("「加一張圖」"), "{prefix}");
+        assert_eq!(row["prompt"]["version_no"], 2);
+    }
+    assert_eq!(edit["messages"].as_array().unwrap().len(), 4);
+    assert_eq!(edit["inputs"]["site_help_found"], json!([]));
+    assert_eq!(how_to["messages"].as_array().unwrap().len(), 5);
+    let titles = how_to["inputs"]["site_help_found"].as_array().unwrap();
+    assert!(titles.contains(&json!("社群")), "{titles:?}");
+}
+
 // ---------------------------------------------------------------- answering and editing
 
 #[tokio::test]
