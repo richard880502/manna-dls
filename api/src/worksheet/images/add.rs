@@ -26,6 +26,7 @@ use super::{
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::worksheet::ai as ws_ai;
+use crate::validation::max_chars_400;
 use crate::worksheet::store::{self as store, Worksheet};
 use crate::AppState;
 
@@ -120,7 +121,6 @@ pub async fn add_picture(
         }
         NewPicture::Draw { .. } => None,
     };
-    store::owned(&state.db, ws.id, ws.teacher_id).await?;
     if drawing && !state.images.enabled() {
         return Err(AppError::Unavailable(MSG_DISABLED.into()));
     }

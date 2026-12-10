@@ -167,14 +167,15 @@ function stubPictures() {
   );
 }
 
-const region = (name: string) => within(screen.getByRole("region", { name: `區塊 ${name}` }));
+/** The editor shows 「正在確認登入狀態…」 first: wait for the block's region before using it. */
+const region = async (name: string) => within(await screen.findByRole("region", { name: `區塊 ${name}` }));
 
 /** Opens a block's 「更多…」 menu, clicks 「加一張圖」, and waits for the dialog. */
 async function openAddPicture(user: ReturnType<typeof userEvent.setup>, regionName: string) {
-  await user.click(region(regionName).getByRole("button", { name: /更多/ }));
-  const item =
-    (await screen.findByRole("menuitem", { name: /加一張圖/ }).catch(() => null)) ??
-    (await screen.findByRole("button", { name: /加一張圖/ }));
+  const area = await region(regionName);
+  await user.click(area.getByRole("button", { name: /更多/ }));
+  // The menu's items are plain buttons (className "popover-item"), not menuitems.
+  const item = await screen.findByRole("button", { name: /加一張圖/ });
   await user.click(item);
   return screen.findByRole("dialog", { name: `在 ${regionName} 區 加一張圖` });
 }
@@ -285,6 +286,7 @@ describe("「加一張圖」", () => {
     await user.click(within(dialog).getByRole("button", { name: "加上去" }));
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("已經有 2 個圖片位置了");
+    expect(api.callsTo("POST", UPLOAD)).toHaveLength(1);
     expect(screen.getByRole("dialog", { name: "在 A 區 加一張圖" })).toBeInTheDocument();
   });
 
