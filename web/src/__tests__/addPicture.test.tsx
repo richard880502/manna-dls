@@ -320,7 +320,7 @@ describe("「加一張圖」", () => {
       within(dialog).getByText(/這一區已經有 2 個圖片位置了。可以在原本的圖上按「重畫」或「換成我的圖」。/),
     ).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "加上去" })).not.toBeInTheDocument();
-    await user.click(within(dialog).getByRole("button", { name: "關閉" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await user.click(within(dialog).getByRole("button", { name: "知道了" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "在 B 區 加一張圖" })).not.toBeInTheDocument());
   });
 });

@@ -19,7 +19,7 @@ function FullNotice({ onClose }: { onClose: () => void }) {
       <p>這一區已經有 2 個圖片位置了。可以在原本的圖上按「重畫」或「換成我的圖」。</p>
       <div className="button-row">
         <button type="button" className="text-link is-plain" onClick={onClose}>
-          關閉
+          知道了
         </button>
       </div>
     </form>

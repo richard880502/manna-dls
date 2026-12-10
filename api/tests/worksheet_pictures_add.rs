@@ -58,6 +58,8 @@ async fn wait_released(state: &AppState) {
     panic!("picture jobs still hold rows {:?}", state.images.live_ids());
 }
 
+/// One slot of a `WorksheetImages`: either `GET /api/worksheets/:id/images` itself, or the
+/// `images` of a `WorksheetState` (`state["images"]`).
 fn slot<'a>(images: &'a Value, slot_id: &str) -> &'a Value {
     images["slots"]
         .as_array()
@@ -178,7 +180,7 @@ async fn manna_draws_a_picture_in_a_new_slot_and_undo_takes_it_away() {
             .any(|(b, s)| b == &block_id && s["id"] == new_id.as_str()),
         "the new slot is in the content"
     );
-    let status = slot(&v, &new_id)["status"].as_str().unwrap();
+    let status = slot(&v["images"], &new_id)["status"].as_str().unwrap();
     assert!(
         ["queued", "running", "done"].contains(&status),
         "{status} in {v}"
@@ -251,7 +253,7 @@ async fn the_teachers_own_picture_goes_into_a_new_slot() {
     assert_eq!(added["purpose_zh"], "老師上傳的圖");
     assert_eq!(added["prompt_en"], "My map");
     assert_eq!(added["caption"], "My map");
-    let picture = slot(&v, &new_id);
+    let picture = slot(&v["images"], &new_id);
     assert_eq!(
         (picture["status"].as_str(), picture["source"].as_str()),
         (Some("done"), Some("upload"))
@@ -428,7 +430,7 @@ async fn with_pictures_off_only_an_upload_can_be_added() {
     assert_eq!(s, StatusCode::OK, "{v}");
     let slots = block_slots(&block_of(&v, &block_id));
     assert_eq!(slots.len(), 1, "{slots:?}");
-    let added = slot(&v, slots[0]["id"].as_str().unwrap());
+    let added = slot(&v["images"], slots[0]["id"].as_str().unwrap());
     assert_eq!(
         (added["status"].as_str(), added["source"].as_str()),
         (Some("done"), Some("upload"))
