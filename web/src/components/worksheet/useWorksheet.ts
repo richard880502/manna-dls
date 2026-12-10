@@ -13,6 +13,7 @@ import type {
 import { useAutosave } from "../../lib/useAutosave";
 import { withSavedWordLevels } from "../../lib/worksheet";
 import { anyOpen } from "./SlotPicture";
+import type { NewPicture } from "./AddPictureDialog";
 
 /** How often running generation steps are asked for. Tests shorten it. */
 export const worksheetConfig = { pollMs: 2000 };
@@ -40,6 +41,8 @@ export interface WorksheetController {
   /** Hands a block the teacher's material; false when it could not start (the reason is in `actionError`). */
   supplyMaterial: (blockId: string, body: SuppliedMaterialBody) => Promise<boolean>;
   undo: (blockId: string) => Promise<void>;
+  /** 加一張圖: saves first; null when the picture was added, otherwise what to tell the teacher. */
+  addPicture: (blockId: string, picture: NewPicture) => Promise<string | null>;
   /** 恢復字詞表: puts back the table that was deleted from the block (levels and hints are computed again). */
   restoreWordTable: (blockId: string) => Promise<void>;
   /**
@@ -239,6 +242,24 @@ export function useWorksheet(id: number): WorksheetController {
     },
     [act, id],
   );
+  const addPicture = useCallback(
+    async (blockId: string, picture: NewPicture): Promise<string | null> => {
+      try {
+        const failed = await flush();
+        if (failed) return `沒有儲存成功，所以還沒加上圖：${failed}`;
+        const caption = picture.caption?.trim() || undefined;
+        const next =
+          "file" in picture
+            ? await api.uploadWorksheetPicture(id, blockId, picture.file, caption)
+            : await api.addWorksheetPicture(id, blockId, { description: picture.description.trim(), caption });
+        if (alive.current) put(next);
+        return null;
+      } catch (err) {
+        return errorMessage(err);
+      }
+    },
+    [flush, id, put],
+  );
   const restoreWordTable = useCallback(
     async (blockId: string) => {
       await act(() => api.restoreWordTable(id, blockId));
@@ -339,6 +360,7 @@ export function useWorksheet(id: number): WorksheetController {
     regenerate,
     supplyMaterial,
     undo,
+    addPicture,
     restoreWordTable,
     fillMeanings,
     saveMaterial,

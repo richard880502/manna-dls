@@ -229,6 +229,7 @@ fn classify(
                 Some("regenerate") => "重畫了一張圖",
                 Some("remove") => "拿掉了一張圖",
                 Some("upload") => "換成自己的圖",
+                Some("add") => "加了一張圖",
                 _ => "改了圖片",
             };
             (KIND_PICTURES, None, what.to_string())

@@ -522,6 +522,16 @@ pub fn api_router() -> Router<AppState> {
             "/worksheets/{id}/image-slots/{slot_id}",
             delete(worksheets::remove_image),
         )
+        .route(
+            "/worksheets/{id}/blocks/{block_id}/pictures",
+            post(worksheets::add_drawn_picture),
+        )
+        .route(
+            "/worksheets/{id}/blocks/{block_id}/pictures/upload",
+            post(worksheets::add_uploaded_picture).layer(DefaultBodyLimit::max(
+                (crate::materials::MAX_IMAGE_BYTES + 1024 * 1024) as usize,
+            )),
+        )
         // 我的學習單版型 (Phase 2.5)
         .route(
             "/worksheet-templates",

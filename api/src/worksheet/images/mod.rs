@@ -24,6 +24,7 @@
 //! * **Logs**: counts, sizes, hashes and token counts only; never a prompt or the teacher's note.
 
 pub mod actions;
+pub mod add;
 pub mod client;
 pub mod job;
 pub mod undo;
@@ -103,6 +104,7 @@ const MSG_SLOT_NOT_FOUND: &str = "找不到這個圖片位置。";
 const MSG_BUSY: &str = "這張圖正在產生，好了之後再重畫。";
 const MSG_NOT_AN_IMAGE: &str = "只能上傳圖片（.png、.jpg、.webp、.gif）。";
 const MSG_UNREADABLE: &str = "這張圖讀不出來（可能已損壞），請換一張。";
+const MSG_NO_DESCRIPTION: &str = "這張圖沒有畫面描述；重畫時請寫一句要畫什麼。";
 
 /// What a slot's picture is.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -796,7 +798,11 @@ pub async fn regenerate(
         return Err(AppError::Unavailable(MSG_DISABLED.into()));
     }
     state.storage()?;
-    let (block_id, _slot) = slot_of(&state.db, ws.id, slot_id).await?;
+    let (block_id, slot) = slot_of(&state.db, ws.id, slot_id).await?;
+    if slot.prompt_en.trim().is_empty() && hint.is_empty() {
+        // A picture the teacher uploaded without a caption: nothing says what to draw.
+        return Err(AppError::bad_request(MSG_NO_DESCRIPTION));
+    }
     let max = i64::from(state.images.config().max_regenerations);
     let mut tx = state.db.begin().await?;
     super::store::lock(&mut tx, ws.id).await?;

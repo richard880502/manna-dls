@@ -698,6 +698,14 @@ export const api = {
     post<WorksheetState & { notice: string | null; filled: number }>(`/worksheets/${id}/vocabulary-meanings`, scope),
   undoWorksheetBlock: (id: number, blockId: string) =>
     post<WorksheetState>(blockPath(id, blockId, "undo")),
+  /** 加一張圖 → 請 Manna 畫：這一區最後加一個圖片位置，背景產圖 → 202 */
+  addWorksheetPicture: (id: number, blockId: string, body: { description: string; caption?: string }) =>
+    post<WorksheetState>(blockPath(id, blockId, "pictures"), body),
+  /** 加一張圖 → 上傳我的圖（png、jpg、webp、gif；圖說可不填） */
+  uploadWorksheetPicture: (id: number, blockId: string, file: File, caption?: string) =>
+    request<WorksheetState>("POST", blockPath(id, blockId, "pictures/upload"), {
+      form: formOf(caption ? { caption } : {}, file),
+    }),
   // 修改歷程
   worksheetBlockHistory: (id: number, blockId: string) =>
     get<WsBlockHistory>(blockPath(id, blockId, "history")),

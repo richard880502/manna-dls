@@ -7,6 +7,7 @@ import { editorBlockText } from "../../lib/blockText";
 import { flip } from "../../lib/flip";
 import { prefersReducedMotion } from "../../lib/scroll";
 import { MenuItem, SectionTools, menuButtonOf } from "../prep/SectionTools";
+import { AddPictureDialog } from "./AddPictureDialog";
 import { BlockHistoryButton } from "./BlockHistory";
 import { ReviseByNotesButton, type BlockRevise } from "./BlockRevise";
 import type { WorksheetController } from "./useWorksheet";
@@ -46,6 +47,7 @@ export function BlockTools({
   const undoable = ws.state?.undoable.includes(block.id) ?? false;
   const toggleName = block.kind === "warmup" ? "暖身" : block.kind === "exit_ticket" ? "Exit ticket" : null;
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [addingPicture, setAddingPicture] = useState(false);
   const toolsRef = useRef<HTMLDivElement>(null);
   const focusAfterDelete = useRef<HTMLElement | null>(null);
   // 上移／下移: the blocks that changed place slide there (pointer only; the keyboard gets the
@@ -88,6 +90,9 @@ export function BlockTools({
           <>
             <MenuItem disabled={locked} onClick={() => void ws.regenerate(block.id)}>
               重新產生
+            </MenuItem>
+            <MenuItem disabled={locked} onClick={() => setAddingPicture(true)}>
+              加一張圖
             </MenuItem>
             {ws.state && (
               <BlockHistoryButton
@@ -165,6 +170,20 @@ export function BlockTools({
         }}
         focusAfterConfirm={() => focusAfterDelete.current ?? document.getElementById("main-content")}
       />
+      {addingPicture && (
+        <AddPictureDialog
+          region={region}
+          slotsUsed={block.image_slots?.length ?? 0}
+          drawEnabled={ws.state?.images.enabled ?? false}
+          onAdd={async (picture) => {
+            const failed = await ws.addPicture(block.id, picture);
+            if (!failed) flash([block.id]);
+            return failed;
+          }}
+          onClose={() => setAddingPicture(false)}
+          returnFocus={() => toolsRef.current?.querySelector<HTMLElement>("[aria-controls]") ?? null}
+        />
+      )}
     </div>
   );
 }
