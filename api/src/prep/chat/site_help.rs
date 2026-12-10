@@ -154,7 +154,9 @@ pub fn found_text(found: &[&Section]) -> Option<String> {
     if found.is_empty() {
         return None;
     }
-    let mut out = String::from("可能和這一輪有關的網站說明（只在老師問用法、或你做不到老師要求的事時參考）：\n\n");
+    let mut out = String::from(
+        "可能和這一輪有關的網站說明（只在老師問用法、或你做不到老師要求的事時參考）：\n\n",
+    );
     let texts: Vec<&str> = found.iter().map(|s| s.text.as_str()).collect();
     out.push_str(&texts.join("\n\n"));
     Some(out)
@@ -231,7 +233,10 @@ mod tests {
         let text = index(&sections);
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines[0], "網站的頁面（全站目錄）：");
-        assert_eq!(lines[1], "- 備課對話（/prep/:sessionId）：和 AI 討論一節課怎麼上");
+        assert_eq!(
+            lines[1],
+            "- 備課對話（/prep/:sessionId）：和 AI 討論一節課怎麼上"
+        );
         assert_eq!(
             lines[2],
             "- 學習單編輯：區塊與題目（/worksheets/:worksheetId、/prep/:sessionId）：改學習單的題目"
@@ -257,9 +262,19 @@ mod tests {
     #[test]
     fn find_ranks_by_keywords_and_never_returns_always() {
         let s = vec![
-            sec(ALWAYS[0], "/prep/:sessionId", "和 AI 討論", "怎麼開始、換一個說法"),
+            sec(
+                ALWAYS[0],
+                "/prep/:sessionId",
+                "和 AI 討論",
+                "怎麼開始、換一個說法",
+            ),
             sec(ALWAYS[1], "/worksheets/:id", "改題目", "加題目、刪掉一題"),
-            sec("成績輸入", "/scores", "輸入學期成績", "怎麼輸入成績、改分數"),
+            sec(
+                "成績輸入",
+                "/scores",
+                "輸入學期成績",
+                "怎麼輸入成績、改分數",
+            ),
             sec("列印學習單", "/print", "列印學習單", "列印、印出來"),
         ];
         let found = find(&s, "怎麼輸入成績", 3);
@@ -281,7 +296,9 @@ mod tests {
             sec("列印學習單", "/print", "列印學習單", "列印"),
         ];
         let t = found_text(&[&s[0], &s[1]]).expect("found");
-        assert!(t.starts_with("可能和這一輪有關的網站說明（只在老師問用法、或你做不到老師要求的事時參考）：\n\n"));
+        assert!(t.starts_with(
+            "可能和這一輪有關的網站說明（只在老師問用法、或你做不到老師要求的事時參考）：\n\n"
+        ));
         assert!(t.contains("## 成績輸入"));
         assert!(t.contains("## 列印學習單"));
     }
