@@ -227,7 +227,9 @@ mod tests {
 
     #[test]
     fn index_lists_pages_and_purpose() {
-        let lines: Vec<&str> = index(&parse(FIXTURE)).lines().collect();
+        let sections = parse(FIXTURE);
+        let text = index(&sections);
+        let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines[0], "網站的頁面（全站目錄）：");
         assert_eq!(lines[1], "- 備課對話（/prep/:sessionId）：和 AI 討論一節課怎麼上");
         assert_eq!(
