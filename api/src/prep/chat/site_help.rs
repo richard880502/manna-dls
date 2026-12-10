@@ -321,4 +321,64 @@ mod tests {
             assert!(!x.phrases.is_empty(), "{}: no - 老師可能會問：", x.title);
         }
     }
+
+    /// 「怎麼做…」考題 (issue #361): a teacher's question and the section it must find among the
+    /// first [`FOUND`]. When one fails after a UI change, fix the section's 「老師可能會問」 line, not
+    /// the question.
+    const QUIZ: &[(&str, &str)] = &[
+        ("怎麼把我的學習單分享給其他老師", "社群"),
+        ("我想看別人分享的學習單", "社群"),
+        ("上課紀錄在哪裡看", "班級與上課紀錄"),
+        ("怎麼設定班級特性", "班級與上課紀錄"),
+        ("上課時怎麼用手機遙控", "班級與上課紀錄"),
+        ("我要上傳自己的教材", "我的教材、教材參考與範本"),
+        ("有沒有學測的試題可以用", "我的教材、教材參考與範本"),
+        ("怎麼用我自己的學習單範本", "我的教材、教材參考與範本"),
+        ("單元想法要怎麼寫", "單元想法（CoRe）"),
+        ("CoRe 是什麼", "單元想法（CoRe）"),
+        ("我想一步一步設計教案", "逐步設計"),
+        ("怎麼寫學習目標", "逐步設計"),
+        ("初稿檢核在哪裡", "學習單檢核與初稿檢核"),
+        (
+            "我有一份自己寫好的學習單想請 Manna 檢核",
+            "學習單檢核與初稿檢核",
+        ),
+        ("怎麼新增一個單元", "單元、備課庫與課程"),
+        ("怎麼開始新的備課", "首頁與開始備課"),
+        ("怎麼搜尋以前做過的學習單", "側邊欄、搜尋與通知"),
+        ("通知在哪裡看", "側邊欄、搜尋與通知"),
+        ("怎麼換大頭貼", "偏好、設定與個人資料"),
+        ("我的備課偏好在哪裡改", "偏好、設定與個人資料"),
+        ("為什麼我看不到知識庫", "知識庫"),
+    ];
+
+    #[test]
+    fn quiz_questions_find_their_section() {
+        let misses: Vec<String> = QUIZ
+            .iter()
+            .filter_map(|(question, want)| {
+                let got: Vec<&str> = find(sections(), question, FOUND)
+                    .iter()
+                    .map(|s| s.title.as_str())
+                    .collect();
+                (!got.contains(want)).then(|| format!("{question} → {got:?}（要有 {want}）"))
+            })
+            .collect();
+        assert!(misses.is_empty(), "{misses:#?}");
+    }
+
+    /// The page the chat is on answers #355 without a search: the fixed part says how to add a
+    /// picture and how to take a turn back.
+    #[test]
+    fn the_fixed_part_answers_the_chat_pages_questions() {
+        let fixed = fixed_text(sections());
+        for label in [
+            "「加一張圖」",
+            "「上傳我的圖」",
+            "「復原這一輪」",
+            "「改這一區」",
+        ] {
+            assert!(fixed.contains(label), "{label}");
+        }
+    }
 }
