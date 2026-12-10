@@ -3339,6 +3339,50 @@ interface WsSheetImage {
 - 這三個動作都只動那一張圖，**不會產生新的學習單版本**，也不受「Manna 正在產生這份學習單」的限制。每次都新增一筆紀錄成為目前的圖，舊的保留。
 - `GET /api/worksheets/:id`、`/sheet`、`/export` 讀取時，開始超過 `IMAGE_TIMEOUT_SECS × 2 + 120` 秒、這個程序也沒有在做的產圖改成 `failed`（「產圖中斷了…」）。
 
+### 加一張圖（issue #355）
+
+上面的重畫／換成我的圖／拿掉都對「已經有的位置」做；這一期可以給一個區塊**新增**一個位置（`MAX_SLOTS_PER_BLOCK = 2`），圖由老師上傳或由 Manna 畫。與那三個動作不同，這兩個端點**會產生新的學習單版本**（`cause = "pictures"`），也受「Manna 正在產生這份學習單」的限制。
+
+| 方法 | 路徑 | 請求 | 回應 |
+|---|---|---|---|
+| POST | `/api/worksheets/:id/blocks/:block_id/pictures` | `{ description, caption? }` | 202 `WorksheetState`（新位置 `queued`） |
+| POST | `/api/worksheets/:id/blocks/:block_id/pictures/upload` | `multipart/form-data`，欄位 `file`、選填 `caption` | 200 `WorksheetState`（`done`，`source = "upload"`） |
+
+兩個都回 `WorksheetState`，也就是與 `GET /api/worksheets/:id` 相同的 JSON：`content.blocks[i].image_slots` 多一個位置，`images.slots` 也列出它（`queued`，之後 `running`／`done`，`IMAGE_PROVIDER=fake` 直接 `done`）。
+
+- **`description`**（請 Manna 畫必填）：`crate::text::collapse_ws` 後是空的 → 400「請寫一句要畫什麼。」；超過 `PROMPT_CHARS`（300）→ 400（`max_chars_400("要畫什麼", &description, PROMPT_CHARS)`）；有網址（`names_a_resource`）→ 400「要畫什麼不能有網址。」
+- **`caption`**（選填，預設 `""`）：`collapse_ws`；超過 `CAPTION_CHARS`（80）→ 400（`max_chars_400("圖說", &caption, CAPTION_CHARS)`）；有網址 → 400「圖說不能有網址。」
+- **上傳**：`file` 的檔頭檢查與大小上限同「換成我的圖」，`caption` 的檢查相同。沒有檔案 → 400「請選擇要上傳的圖片。」；不是圖片 → 400「只能上傳圖片（.png、.jpg、.webp、.gif）。」；位元組讀不出來 → 400「這張圖讀不出來（可能已損壞），請換一張。」
+
+**錯誤的順序**（上面的內文檢查之後）：
+
+1. 不是自己的學習單 → 404（`store::owned`）。
+2. 請 Manna 畫：圖片關閉 → 503「這個環境沒有開啟 AI 產圖；請上傳自己的圖。」（`MSG_DISABLED`）。兩個都是：沒有檔案儲存 → 503（`state.storage()?`）。
+3. Manna 正在產生這份學習單（`ws_ai::is_running`）→ 409「Manna 正在產生這份學習單，好了之後再加圖。」；有配合新課文調整在跑 → 409（`crate::worksheet::ai::adapt::ensure_not_adapting`）。
+4. 最新的內容裡沒有這個區塊 → 404「找不到這個區塊。」
+5. 這個區塊已經有 2 個位置 → 409「這一區已經有 2 個圖片位置了；可以在原本的圖上按「重畫」或「換成我的圖」。」
+6. 只有請 Manna 畫：這份學習單自動產生的圖已達 `state.images.config().max_per_worksheet` → 409「這份學習單自動產生的圖已經到上限（{max} 張）；可以上傳自己的圖。」（算的方式同 `enqueue`：`source = 'generated'` 且不是重畫的列，依 `slot_id` 去重）。
+
+**新位置**：`kind` 一律 `SlotKind::Scene`；id 用 `actions::unique_slot_id(&content, block_id, &format!("a{}", latest.version_no + 1), 1)`（整份學習單唯一）；加在區塊 `image_slots` 的**最後**。
+
+| | `purpose_zh` | `prompt_en` | `alt_en` | `caption` |
+|---|---|---|---|---|
+| 請 Manna 畫 | `clip(description, PURPOSE_CHARS)` | `description` | `clip(description, ALT_CHARS)` | 老師填的 |
+| 上傳我的圖 | 「老師上傳的圖」 | `caption` | `clip(caption, ALT_CHARS)` | 老師填的 |
+
+**寫入**（一個交易；`store::lock_latest` 鎖住學習單並取回最新版）：
+
+1. 圖片列。請 Manna 畫：INSERT `worksheet_images`（`source 'generated'`、`status 'queued'`、`started_at clock_timestamp()`）`RETURNING id, started_at`，commit 後 `job::spawn(state, id, started_at)`。上傳：位元組在交易**外**檢查並重新編碼（同 `replace_with_upload`），再寫一筆 `source 'upload'`、`status 'done'`、`current TRUE`（`storage_key(ws.id, id)`、`content_type`、位元組、長寬、SHA-256）。
+2. 新的學習單版本：內容加上新位置、`content.normalise()`，`store::insert_version` 帶 `VersionSource::Pictures { action: "add", block_id, block_ids: vec![block_id], slot_id, image_id, hint: String::new() }`（`cause = "pictures"`），接著 `store::set_version_pictures(…, saved.version_no, &undo::snapshot_json(&undo::snapshot(&mut *tx, ws.id).await?))`。
+3. 一筆 `worksheet_block_history`，讓「復原上一版」把這張圖拿掉：`block` 是前一個區塊、`after_block` 是後一個、`version_no` 是新版本、`picture_undo = PictureUndo { slots: vec![SlotChange { slot_id, added: true, before: None, after: Some(image_id) }] }.to_json()`。
+4. `log_usage(&mut *tx, teacher_id, "worksheet_image_added", json!({ worksheet_id, block_id, slot_id, source, version_no, … }))`；上傳多記 `original_bytes`、`stored_bytes`、`width`、`height`，產圖多記 `description_chars`。**從不記描述文字、圖說或圖。**
+
+**修改歷程與復原**：`cause = "pictures"`、`action = "add"` 的版本在修改歷程顯示「加了一張圖」。剛加完就按「復原上一版」（`POST /api/worksheets/:id/blocks/:block_id/undo`），這個區塊回到沒有該位置的樣子，那一張圖的列不再是 `current`。
+
+**重畫沒有描述的位置**：`prompt_en` 是空的、老師的說明也是空的（例如上傳時沒填圖說）→ `regenerate()` 回 400「這張圖沒有畫面描述；重畫時請寫一句要畫什麼。」
+
+**前端**：區塊工具「更多…」在「重新產生」後面多一項「加一張圖」（鎖住時不能按），打開 `AddPictureDialog`（標題「在 {region} 加一張圖」），關閉時焦點回到「更多…」的按鈕。對話框問「圖從哪裡來」，兩個選項：「上傳我的圖」（預設勾選）與「請 Manna 畫」；圖片關閉時沒有這兩個選項，只有上傳的欄位與一句「這個環境沒有開啟 AI 產圖，可以上傳自己的圖。」。這一區已經有 2 個位置時，對話框只有「這一區已經有 2 個圖片位置了。可以在原本的圖上按「重畫」或「換成我的圖」。」與「關閉」。送出前檢查：上傳沒選檔 →「請選擇要上傳的圖片。」；請 Manna 畫但描述（trim 後）是空的 →「請寫一句要畫什麼。」。`useWorksheet` 的 `addPicture` 會先存未儲存的編輯（失敗 →「沒有儲存成功，所以還沒加上圖：{failed}」）；`onAdd` 回傳訊息就用 `ErrorText`（`role="alert"`）顯示、對話框留著，回傳 `null` 才關閉。
+
 ## 學習單與匯出
 
 - `GET /api/worksheets/:id/sheet`：每一區的 `images` 依區塊裡的圖片位置排列，`done` 的帶 `image_id`，其他是空框；拿掉的不列。
