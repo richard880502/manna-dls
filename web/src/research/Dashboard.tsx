@@ -5,6 +5,7 @@ import {
   research, RequestError, type CoreFormat, type Entry, type Format, type Overview, type Teacher,
   type Worksheet,
 } from "./client";
+import { GraphView } from "./GraphView";
 
 const labelOf: Record<string, string> = {
   prep: "備課對話", lesson: "課例", direct: "獨立學習單", draft_review: "初稿檢核",
@@ -35,6 +36,8 @@ const date = (value: string) => datetime.format(new Date(value));
 const message = (error: unknown) => error instanceof RequestError ? error.message : "暫時無法連線，請再試一次。";
 
 type Reauthenticate = () => void;
+/** The teacher being looked at: from the list, or a teacher point on the graph. */
+type TeacherRef = Pick<Teacher, "id" | "research_id">;
 
 function useLoad<T>(load: (signal: AbortSignal) => Promise<T>, reauthenticate?: Reauthenticate) {
   const [attempt, setAttempt] = useState(0);
@@ -134,7 +137,7 @@ function OverviewPanel({ value }: { value: Overview }) {
 }
 
 function Teachers({ token, chosen, select, reauthenticate }: {
-  token: string; chosen?: Teacher; select: (teacher: Teacher) => void; reauthenticate: Reauthenticate;
+  token: string; chosen?: TeacherRef; select: (teacher: TeacherRef) => void; reauthenticate: Reauthenticate;
 }) {
   const [offset, setOffset] = useState(0);
   const load = useCallback((signal: AbortSignal) => research.teachers(token, offset, signal), [token, offset]);
@@ -174,7 +177,7 @@ function experienceLabel(teacher: Teacher): string {
 }
 
 function Worksheets({ token, teacher, select, reauthenticate }: {
-  token: string; teacher: Teacher; select: (worksheet: Worksheet) => void; reauthenticate: Reauthenticate;
+  token: string; teacher: TeacherRef; select: (worksheet: Worksheet) => void; reauthenticate: Reauthenticate;
 }) {
   const [offset, setOffset] = useState(0);
   const load = useCallback((signal: AbortSignal) => research.worksheets(token, teacher.id, offset, signal),
@@ -383,13 +386,24 @@ function Timeline({ token, worksheet, reauthenticate }: {
   );
 }
 
+/** #366: the overview as a graph of every teacher's work and how it connects. */
+function OverviewGraph({ token, open, reauthenticate }: {
+  token: string; open: (teacher: TeacherRef) => void; reauthenticate: Reauthenticate;
+}) {
+  const load = useCallback((signal: AbortSignal) => research.graph(token, signal), [token]);
+  const result = useLoad(load, reauthenticate);
+  return result.value ? <GraphView graph={result.value} onOpenTeacher={open} />
+    : <LoadState error={result.error} retry={result.retry} />;
+}
+
 function Report({ token, reauthenticate }: { token: string; reauthenticate: Reauthenticate }) {
-  const [teacher, setTeacher] = useState<Teacher>();
+  const [teacher, setTeacher] = useState<TeacherRef>();
   const [worksheet, setWorksheet] = useState<Worksheet>();
   const [section, setSection] = useState<"worksheets" | "core">("worksheets");
+  const [overviewView, setOverviewView] = useState<"list" | "graph">("list");
   const overview = useCallback((signal: AbortSignal) => research.overview(token, signal), [token]);
   const summary = useLoad(overview, reauthenticate);
-  function select(next?: Teacher) {
+  function select(next?: TeacherRef) {
     setTeacher(next);
     setWorksheet(undefined);
     setSection("worksheets");
@@ -402,9 +416,18 @@ function Report({ token, reauthenticate }: { token: string; reauthenticate: Reau
           <button type="button" onClick={() => select()}>總覽</button>
           {worksheet && <button type="button" onClick={() => setWorksheet(undefined)}>{teacher.research_id} 的學習單</button>}
         </nav>}
-        <h1>{worksheet ? worksheet.title || "未命名學習單" : teacher ? teacher.research_id : "研究儀表板"}</h1>
+        {teacher ? <h1>{worksheet ? worksheet.title || "未命名學習單" : teacher.research_id}</h1> : (
+          <div className="research-head">
+            <h1>研究儀表板</h1>
+            <div className="research-controls" role="group" aria-label="呈現方式">
+              <button type="button" aria-pressed={overviewView === "list"} onClick={() => setOverviewView("list")}>清單</button>
+              <button type="button" aria-pressed={overviewView === "graph"} onClick={() => setOverviewView("graph")}>圖譜</button>
+            </div>
+          </div>
+        )}
         {!teacher ? (
-          summary.value ? <OverviewPanel value={summary.value} /> : <LoadState error={summary.error} retry={summary.retry} />
+          overviewView === "graph" ? <OverviewGraph token={token} open={select} reauthenticate={reauthenticate} />
+          : summary.value ? <OverviewPanel value={summary.value} /> : <LoadState error={summary.error} retry={summary.retry} />
         ) : (
           <section className="research-panel">
             {worksheet ? (
