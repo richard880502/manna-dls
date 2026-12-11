@@ -4388,6 +4388,7 @@ interface Home {
 | `GET /api/research/worksheets/{id}/export?format=csv\|xlsx\|jsonl` | 匯出一批時間軸摘要（CSV／XLSX）或完整留存內容（JSONL） |
 | `GET /api/research/teachers/{id}/core-export?format=csv\|jsonl` | 匯出一位老師單元想法每一格的紀錄（見「Manna 有個問題想問你」與 CoRe 研究紀錄） |
 | `GET /api/research/graph?scope=all\|teacher\|worksheet&id=` | 圖譜：全覽、一位老師或一份學習單的脈絡（見下「研究圖譜」） |
+| `POST /api/research/graph/exports` | 下載圖譜的 SVG／PNG 前先記一筆 `research_export_logs`（見下「研究圖譜」） |
 
 列表接受 `offset` 及 `limit`，回傳 `{ items, next_offset }`，每頁最多 100 筆。匯出每批最多 500 筆，JSONL 另受 8 MiB 限制，檔案中包含匯出者及時間。回應的 `X-Content-SHA256` 是檔案檢查碼，`X-Next-Offset` 表示下一批。研究查閱和匯出分別寫入稽核表。
 
@@ -4402,9 +4403,13 @@ interface Home {
 - `scope=worksheet&id=`：這份學習單沿「改編自／合成自」往上、往下各三步的學習單，這些學習單用的教材和社群資源，依它們規劃的課堂活動，誰收藏、誰給這份學習單貼紙。
 - 後兩種也畫出每個點的擁有者（老師的點和 `own` 線），看得出借了誰的。
 
+走「逐步設計」的學習單（`worksheets.source_sop_version_id` 有值，migration `0106`）也有 `aligns` 線，連到它那一版課例 SOP 目標（`objectives[].links[].item_code`）引用的課綱條目；這些條目和課堂活動引用的一樣會畫成點，知識庫裡沒有的代碼不畫。
+
 老師或學習單不在圖上（不存在，或不是研究對象）→ 404，不寫存取紀錄。`scope` 是別的值、老師和學習單沒帶 `id`、全覽帶了 `id` → 400。點超過 2,000 個 → 400「圖上的點超過 2,000 個，請先選一位老師或一份學習單再看圖譜。」，不寫存取紀錄。
 
-前端（`web/src/research/GraphView.tsx`、`graphModel.ts`）：全覽、老師、學習單三層的標題旁都有「清單／圖譜」切換（三層共用一個選擇，從圖譜往下一層還是圖譜），圖譜用 SVG 畫、`d3-force` 排版（只在研究儀表板的打包檔裡）。點用顏色和形狀區分種類，跨老師的線（兩端屬於不同老師，`own` 以外）用橘紅色。可以勾選顯示哪幾種點和線、顯示已刪除的、搜尋標題或研究代號、「只看跨老師的關係」（跨老師的線、至少兩位老師用到的平台教材和課綱條目、每位老師和她被畫到的學習單）；滑到或用 Tab 移到一個點，它和相連的點亮起來；點一下（或按 Enter）右邊列出種類、老師、建立日期、數量和關聯，關聯可以點過去；老師的點可以「看這位老師」，學習單的點可以「看脈絡圖」或「看製作歷程」（切回清單）。老師圖譜把她放在中間、借用往來的老師圍成一圈；學習單脈絡由左到右是教材 → 學習單 → 課堂活動，來源在上、被改編的在下，老師排在最下面；這兩層的主角一開始就被選起來，已刪除也畫。「顯示到」時間軸以台灣日期為刻度，只畫到那一天（含）為止建立的點和線。拖曳、滾輪縮放、「重設視角」；`prefers-reduced-motion` 時拖動點不跑排版動畫。
+前端（`web/src/research/GraphView.tsx`、`graphModel.ts`）：全覽、老師、學習單三層的標題旁都有「清單／圖譜」切換（三層共用一個選擇，從圖譜往下一層還是圖譜），圖譜用 SVG 畫、`d3-force` 排版（只在研究儀表板的打包檔裡）。點用顏色和形狀區分種類，跨老師的線（兩端屬於不同老師，`own` 以外）用橘紅色。可以勾選顯示哪幾種點和線、顯示已刪除的、搜尋標題或研究代號、「只看跨老師的關係」（跨老師的線、至少兩位老師用到的平台教材和課綱條目、每位老師和她被畫到的學習單）；滑到或用 Tab 移到一個點，它和相連的點亮起來；點一下（或按 Enter）右邊列出種類、老師、建立日期、數量和關聯，關聯可以點過去；老師的點可以「看這位老師」，學習單的點可以「看脈絡圖」或「看製作歷程」（切回清單）。老師圖譜把她放在中間、借用往來的老師圍成一圈；學習單脈絡由左到右是教材 → 學習單 → 課堂活動，來源在上、被改編的在下，老師排在最下面；這兩層的主角一開始就被選起來，已刪除也畫。「顯示到」時間軸以台灣日期為刻度，只畫到那一天（含）為止建立的點和線。
+
+下載圖（#366 第 3 階段）：「下載 SVG」「下載 PNG」把目前畫出的點和線存成圖檔（瀏覽器產生：所有畫出的點都在畫面內、樣式內嵌、白底，不含滑鼠所指或搜尋的標示；PNG 是兩倍大小，一邊最多 8,000 px）。存檔前先 `POST /api/research/graph/exports`，body `{ scope, id?, format: "svg"|"png", sha256, nodes, edges, filters }`（`sha256` 是圖檔的小寫十六進位 SHA-256；`filters` 是 `until`、`cross_only`、`show_deleted`、`hidden_nodes`、`hidden_edges`，最多 4 KB）→ 201 `{ id }`，寫一筆 `research_export_logs`：`subject = 'graph'`、`format`、`row_count` = 點數、`page_offset = 0`、`sha256`、`graph_view = { scope, id?, edges, filters }`（不記學習單或 CoRe 老師）。記不成功就不存檔。格式、雜湊、點數（0–2,000）、線數、範圍不對 → 400；老師或學習單不在圖上 → 404；權限同其他研究 API。拖曳、滾輪縮放、「重設視角」；`prefers-reduced-motion` 時拖動點不跑排版動畫。
 
 **教學年資（#287，migration `0089`）**：`research.teachers` 從每位老師最新一版偏好多給 `teaching_start_year`、`teaching_break_years`、`experience_years`（目前學年度 − 起始學年度 − 離開年數，第一年任教＝0；8/1 換學年度，查詢當下計算）與三個分組：`exp_talis`（`0-5`／`6+`，OECD TALIS 新手定義）、`exp_vitae`（`0-3`／`4-7`／`8-15`／`16-23`／`24-30`／`31+`，Day et al. VITAE 專業生涯階段）、`exp_10yr`（`0-10`／`11+`）；還沒填起始學年度時都是 null，另有 `experience_legacy` 給舊版 P1 的分級。學習單匯出的 CSV／XLSX 每列最後多這六欄（學習單擁有者的值，依匯出當下計算），JSONL 第一行的 `export.teacher` 是同樣的欄位。
 
