@@ -163,5 +163,44 @@ describe("我的備課偏好 page", () => {
     await waitFor(() => expect(api.callsTo("PUT", PREFS)).toHaveLength(2));
     expect(api.lastBody("PUT", PREFS)).toMatchObject({ answers: { hardest: ["timing"], hardest_other: "" } });
   });
+
+  it("P1 says why its second box waits, and calls it optional only while nothing else is said", async () => {
+    signIn();
+    mockApi({
+      ...baseRoutes({}, preferences({})),
+      "GET /api/me/memories": { memories: [], enabled: true, graph_enabled: false, index: null },
+    });
+    const user = userEvent.setup();
+    renderApp("/preferences");
+
+    await screen.findByRole("spinbutton", { name: "開始任教的學年度" });
+
+    const secondBox = screen.getByRole("spinbutton", { name: "中間離開教職的年數" });
+    expect(secondBox).toBeDisabled();
+    expect(secondBox).toHaveAccessibleDescription("先填開始任教的學年度。");
+    expect(screen.getByText(/專任與代理都算.*選填。/)).toBeInTheDocument();
+
+    await user.type(screen.getByRole("spinbutton", { name: "開始任教的學年度" }), "105");
+
+    expect(secondBox).toBeEnabled();
+    expect(secondBox).not.toHaveAccessibleDescription();
+    expect(screen.getByText(/目前年資：/)).toBeInTheDocument();
+    expect(screen.queryByText(/選填。/)).not.toBeInTheDocument();
+  });
+
+  it("the version line says a skipped setup plainly, and the save bar says it saves the habits too", async () => {
+    signIn();
+    mockApi({
+      ...baseRoutes({}, preferences({}, { version_no: 1, source: "onboarding", skipped: true })),
+      "GET /api/me/memories": { memories: [], enabled: true, graph_enabled: false, index: null },
+    });
+    renderApp("/preferences");
+
+    await screen.findByRole("spinbutton", { name: "開始任教的學年度" });
+
+    expect(await screen.findByText("初次使用設定時略過")).toBeInTheDocument();
+    expect(screen.queryByText("當時略過")).not.toBeInTheDocument();
+    expect(screen.getByText("偏好和確認好的習慣一起儲存。")).toBeInTheDocument();
+  });
 });
 

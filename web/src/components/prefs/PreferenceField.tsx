@@ -159,6 +159,9 @@ function TeachingStartField({
   const legacy = start === null && answers.experience ? LEGACY_EXPERIENCE_LABELS[answers.experience] : null;
   const startId = "pref-P1-start";
   const breakId = "pref-P1-break";
+  const breakNoteId = "pref-P1-break-note";
+  // Nothing else to say under the boxes (no error, no years yet, no earlier answer): 選填.
+  const optional = !(touched && error) && years === null && !legacy;
 
   return (
     <fieldset className="pref-question pref-teaching" disabled={disabled} aria-labelledby={labelledBy}>
@@ -168,7 +171,6 @@ function TeachingStartField({
           {question.prompt}
         </legend>
       )}
-      {question.hint && <p className="field-hint">{question.hint}</p>}
       <div className="pref-teaching-fields">
         <div className="pref-number">
           <label htmlFor={startId}>開始任教的學年度</label>
@@ -196,11 +198,18 @@ function TeachingStartField({
             step={1}
             value={answers.teaching_break_years}
             disabled={start === null}
+            aria-describedby={start === null ? breakNoteId : undefined}
             onBlur={() => setTouched(true)}
             onChange={(e) =>
               onChange({ ...answers, teaching_break_years: e.target.value === "" ? 0 : Number(e.target.value) })
             }
           />
+          {/* Greyed out until there is a year to count from: say so instead of leaving it to guess. */}
+          {start === null && (
+            <p id={breakNoteId} className="pref-number-note">
+              先填開始任教的學年度。
+            </p>
+          )}
         </div>
       </div>
       {touched && error ? (
@@ -215,8 +224,10 @@ function TeachingStartField({
         <p className="field-hint">
           你之前選的是「{legacy}」。請補填開始任教的學年度；補填前，Manna 先沿用這個答案。
         </p>
-      ) : (
-        <p className="field-hint">選填。</p>
+      ) : null}
+      {/* What the boxes take, after what they say now; 選填 only while nothing else is said. */}
+      {(question.hint || optional) && (
+        <p className="field-hint">{[question.hint, optional ? "選填。" : null].filter(Boolean).join(" ")}</p>
       )}
     </fieldset>
   );
