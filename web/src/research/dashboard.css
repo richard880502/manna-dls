@@ -401,6 +401,25 @@ h3 { font-size: 1rem; }
 .graph-svg.searching:not(.hovering) .graph-edge { opacity: .25; }
 .graph-legend .graph-edge, .graph-legend .graph-edge.cross { opacity: 1; stroke-width: 2; }
 
+/* 平面／立體切換 */
+.graph-dims { display: inline-flex; }
+.graph-view .graph-dims button { border-radius: 0; }
+.graph-view .graph-dims button:first-child { border-radius: 2px 0 0 2px; }
+.graph-view .graph-dims button:last-child { border-radius: 0 2px 2px 0; margin-left: -1px; }
+.graph-view .graph-dims button[aria-pressed="true"] { background: var(--g-ink); border-color: var(--g-ink); color: #fff; }
+
+/* 立體圖：three.js 的畫布和疊在上面的 HTML 標籤 */
+.graph3d { position: absolute; inset: 0; }
+.graph3d:focus-visible { outline: 2px solid var(--g-accent); outline-offset: -3px; }
+.graph3d-canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.graph3d-canvas:active { cursor: grabbing; }
+.graph3d-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.graph3d-label {
+  font-size: 10.5px; line-height: 1.2; color: var(--g-ink-2); white-space: nowrap;
+  text-shadow: 0 0 3px var(--g-paper), 0 0 3px var(--g-paper), 0 0 2px var(--g-paper);
+}
+.graph3d-label.teacher { font-family: var(--g-mono); font-weight: 600; font-size: 12px; color: var(--g-ink); letter-spacing: .02em; }
+
 @media (max-width: 60rem) {
   .graph-view { grid-template-columns: minmax(0, 1fr); padding: .6rem; }
   .graph-detail { position: static; max-height: none; }

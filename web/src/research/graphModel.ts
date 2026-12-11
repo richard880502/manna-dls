@@ -64,6 +64,19 @@ export const EDGE_COLOR: Record<EdgeKind, string> = {
   remix: "#1b2126", compose: "#1b2126", save: "#1b2126", sticker: "#1b2126",
 };
 export const CROSS_COLOR = "#d55e00";
+/** Fill colours (Okabe–Ito based); dashboard.css's `.k-*` rules use the same values. */
+export const NODE_COLOR: Record<NodeKind, string> = {
+  teacher: "#1b2126", unit: "#0072b2", lesson: "#56b4e9", own_material: "#e69f00",
+  platform_material: "#f0e442", worksheet: "#009e73", activity: "#cc79a7", curriculum: "#6f63a8",
+  resource: "#a6761d",
+};
+
+/** A worksheet line's columns, left to right: what the worksheets use, the worksheets, what they
+ *  lead to. Teachers sit in a row underneath. */
+export const FLOW_COLUMN: Partial<Record<NodeKind, number>> = {
+  unit: -2, lesson: -2, own_material: -1, platform_material: -1, resource: -1,
+  worksheet: 0, activity: 1, curriculum: 2,
+};
 
 /** Points several teachers can meet at. */
 export const isBridge = (node: GraphNode) =>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, JSX, PointerEvent as ReactPointerEvent } from "react";
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from "d3-force";
 import type { SimulationLinkDatum, SimulationNodeDatum } from "d3-force";
@@ -7,6 +7,7 @@ import {
   EDGE_COLOR,
   EDGE_KINDS,
   EDGE_ORDER,
+  FLOW_COLUMN,
   NODE_KINDS,
   NODE_ORDER,
   buildModel,
@@ -24,6 +25,20 @@ import {
   shown,
 } from "./graphModel";
 import type { EdgeKind, Filters, Graph, GraphNode, ModelEdge, NodeKind } from "./graphModel";
+import type { Graph3DHandle } from "./Graph3D";
+
+/** three.js is large: the 3D view loads the first time the PI turns the graph to 3D. */
+const Graph3D = lazy(() => import("./Graph3D"));
+type Dimension = "2d" | "3d";
+/** The PI's last choice of 2D or 3D, kept in this browser. */
+const DIMENSION_KEY = "manna.research.graphDimension";
+function savedDimension(): Dimension {
+  try {
+    return window.localStorage.getItem(DIMENSION_KEY) === "3d" ? "3d" : "2d";
+  } catch {
+    return "2d";
+  }
+}
 
 type Datum = GraphNode & SimulationNodeDatum;
 type Link = SimulationLinkDatum<Datum> & {
@@ -63,6 +78,8 @@ export interface GraphPicture {
     show_deleted: boolean;
     hidden_nodes: NodeKind[];
     hidden_edges: EdgeKind[];
+    /** Present when the picture is of the 3D view (PNG only). */
+    view?: "3d";
   };
 }
 
@@ -152,12 +169,6 @@ async function pictureToPng(text: string, width: number, height: number): Promis
   }
 }
 
-/** The flow layout's columns, left to right: what the worksheets use, the worksheets, what they
- *  lead to. Teachers sit in a row underneath. */
-const COLUMN: Partial<Record<NodeKind, number>> = {
-  unit: -2, lesson: -2, own_material: -1, platform_material: -1, resource: -1,
-  worksheet: 0, activity: 1, curriculum: 2,
-};
 const COLUMN_GAP = 300;
 const ROW_GAP = 120;
 /** Side by side within a row: worksheets the same number of steps away, and the teachers. */
@@ -271,7 +282,7 @@ function flowSimulation(nodes: Datum[], links: Link[], depth: Map<string, number
   }
   // A wide row of remixes pushes the material and activity columns outwards.
   const gap = Math.max(COLUMN_GAP, widest / 2 + 200);
-  const x = (node: Datum) => slot.get(node.id) ?? (COLUMN[node.kind] ?? 0) * gap;
+  const x = (node: Datum) => slot.get(node.id) ?? (FLOW_COLUMN[node.kind] ?? 0) * gap;
   const y = (node: Datum) => (node.kind === "teacher" ? bottom
     : node.kind === "worksheet" ? (depth.get(node.id) ?? 0) * ROW_GAP : 0);
   for (const node of nodes) {
@@ -413,6 +424,12 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
   const [transform, setTransform] = useState({ x: 0, y: 0, k: 1 });
   const [tip, setTip] = useState<{ node: GraphNode; x: number; y: number } | null>(null);
   const tipNode = tip?.node ?? null;
+  const [dimension, setDimension] = useState<Dimension>(savedDimension);
+  const [autoRotate, setAutoRotate] = useState(false);
+  const [settling, setSettling] = useState(false);
+  const [noWebgl, setNoWebgl] = useState("");
+  const view3dRef = useRef<Graph3DHandle | null>(null);
+  const in3d = dimension === "3d" && noWebgl === "";
   const [reducedMotion] = useState(() => (
     typeof window !== "undefined" && typeof window.matchMedia === "function"
       ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -676,15 +693,32 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
     ? ""
     : (matchSet.size > 0 ? `找到 ${matchSet.size} 個` : "沒有符合的點");
   const svgClass = `graph-svg${active ? " hovering" : ""}${matchSet.size > 0 ? " searching" : ""}${crossOnly ? " crossonly" : ""}`;
+  const chooseDimension = (next: Dimension) => {
+    setDimension(next);
+    setNoWebgl("");
+    setHovered(null);
+    hideTip();
+    try {
+      window.localStorage.setItem(DIMENSION_KEY, next);
+    } catch {
+      // Private browsing: the choice lasts until the page is left.
+    }
+  };
   const download = async (format: GraphPicture["format"]) => {
     const svg = svgRef.current;
-    if (!svg || !onDownload) return;
+    const view3d = view3dRef.current;
+    if (!onDownload || (in3d ? !view3d || format !== "png" : !svg)) return;
     setDownloading(true);
     setDownloadError("");
     try {
-      const picture = pictureSvg(svg, drawn.nodes);
-      const bytes = format === "svg" ? new TextEncoder().encode(picture.text)
-        : await pictureToPng(picture.text, picture.width, picture.height);
+      let bytes: Uint8Array<ArrayBuffer>;
+      if (in3d && view3d) {
+        bytes = await view3d.snapshot();
+      } else {
+        const picture = pictureSvg(svg!, drawn.nodes);
+        bytes = format === "svg" ? new TextEncoder().encode(picture.text)
+          : await pictureToPng(picture.text, picture.width, picture.height);
+      }
       await onDownload({
         format,
         bytes,
@@ -696,6 +730,7 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
           show_deleted: filters.showDeleted,
           hidden_nodes: NODE_ORDER.filter((kind) => !filters.nodeKinds.has(kind)),
           hidden_edges: EDGE_ORDER.filter((kind) => !filters.edgeKinds.has(kind)),
+          ...(in3d ? { view: "3d" as const } : {}),
         },
       });
     } catch (error) {
@@ -709,6 +744,19 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
     title: node.label,
     teacher: node.teacher_id === null ? null : { id: node.teacher_id, research_id: ownerOf(model, node) ?? "" },
   }, view);
+
+  const tipBox = (
+    <div className="graph-tip" role="tooltip" ref={tipRef} hidden={tipNode === null}>
+      {tipNode ? (
+        <>
+          <b>{NODE_KINDS[tipNode.kind].name}</b>　{tipNode.label}
+          <br />
+          {tipNode.kind === "teacher" ? "" : ownerOf(model, tipNode) ? `老師 ${ownerOf(model, tipNode)} · ` : "平台／公共 · "}
+          建立 {formatDate(tipNode.created_at)}
+        </>
+      ) : null}
+    </div>
+  );
 
   return (
     <div className="graph-view">
@@ -786,7 +834,21 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
             </div>
           </details>
           </div>
+          <div className="graph-tool">
+          <span className="graph-tool-label" aria-hidden="true">視圖 <i>View</i></span>
+          <span className="graph-dims" role="group" aria-label="平面或立體">
+            <button type="button" aria-pressed={!in3d} onClick={() => chooseDimension("2d")}>平面</button>
+            <button type="button" aria-pressed={in3d} onClick={() => chooseDimension("3d")}>立體</button>
+          </span>
+          {in3d ? (
+            <label>
+              <input type="checkbox" checked={autoRotate} onChange={(ev) => setAutoRotate(ev.target.checked)} />
+              自動旋轉
+            </label>
+          ) : null}
+          </div>
         </div>
+        {noWebgl ? <p className="research-error" role="alert">{noWebgl}</p> : null}
         {stops.length > 1 ? (
           <div className="graph-time">
             <span className="graph-tool-label" aria-hidden="true">時間 <i>Time</i></span>
@@ -808,9 +870,51 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
         <figure className="graph-figure">
         <div className="graph-canvas" ref={canvasRef}>
           <div className="graph-plate" aria-hidden="true"><span>知識圖譜</span>{plateName}</div>
-          <button type="button" className="graph-reset" onClick={() => fit(drawn.nodes)}>重設視角</button>
+          <button
+            type="button"
+            className="graph-reset"
+            onClick={() => (in3d ? view3dRef.current?.reset() : fit(drawn.nodes))}
+          >
+            重設視角
+          </button>
           {drawn.nodes.length === 0 ? (
             <div className="graph-empty">{until === null ? "目前沒有可以畫的資料。" : "這一天以前還沒有資料。"}</div>
+          ) : in3d ? (
+            <>
+              <Suspense fallback={<div className="graph-empty">正在載入立體圖…</div>}>
+                <Graph3D
+                  ref={view3dRef}
+                  scope={scope}
+                  plan={plan}
+                  nodes={drawn.nodes}
+                  edges={drawn.edges}
+                  highlight={hlSet}
+                  active={active}
+                  matches={matchSet}
+                  selected={sel?.id ?? null}
+                  focus={focus}
+                  autoRotate={autoRotate}
+                  reducedMotion={reducedMotion}
+                  onHover={(node, x, y) => {
+                    setHovered(node?.id ?? null);
+                    if (node) showTip(node, x, y);
+                    else hideTip();
+                  }}
+                  onSelect={(id) => {
+                    setSelected(id);
+                    if (id === null) {
+                      setHovered(null);
+                      hideTip();
+                    }
+                  }}
+                  onSettling={setSettling}
+                  onFail={setNoWebgl}
+                />
+              </Suspense>
+              <div className="graph-hint">拖曳旋轉，右鍵拖曳平移，滾輪縮放；點一下看詳情</div>
+              {settling ? <div className="graph-scale" role="status">排版中…</div> : null}
+              {tipBox}
+            </>
           ) : (
             <>
               {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- panning, and Escape from any point clears the selection; each point is a button */}
@@ -959,16 +1063,7 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
               </svg>
               <div className="graph-hint">拖曳空白處平移，滾輪縮放；點一下看詳情</div>
               <div className="graph-scale" aria-hidden="true">×{transform.k.toFixed(2)}</div>
-              <div className="graph-tip" role="tooltip" ref={tipRef} hidden={tipNode === null}>
-                {tipNode ? (
-                  <>
-                    <b>{NODE_KINDS[tipNode.kind].name}</b>　{tipNode.label}
-                    <br />
-                    {tipNode.kind === "teacher" ? "" : ownerOf(model, tipNode) ? `老師 ${ownerOf(model, tipNode)} · ` : "平台／公共 · "}
-                    建立 {formatDate(tipNode.created_at)}
-                  </>
-                ) : null}
-              </div>
+              {tipBox}
             </>
           )}
         </div>
@@ -978,7 +1073,14 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
           {stops.length > 0 ? <span className="graph-date">截至 {until ?? stops[lastStop]}</span> : null}
           {onDownload ? (
             <span className="graph-export">
-              <button type="button" disabled={downloading || !hasContent} onClick={() => void download("svg")}>下載 SVG</button>
+              <button
+                type="button"
+                disabled={downloading || !hasContent || in3d}
+                title={in3d ? "立體圖只能存成 PNG" : undefined}
+                onClick={() => void download("svg")}
+              >
+                下載 SVG
+              </button>
               <button type="button" disabled={downloading || !hasContent} onClick={() => void download("png")}>下載 PNG</button>
             </span>
           ) : null}
