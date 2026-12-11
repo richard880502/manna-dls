@@ -340,7 +340,8 @@ describe("Teach & Record console", () => {
     act(() => window.dispatchEvent(new Event("online")));
     await waitFor(() => expect(router.state.location.pathname).toBe("/runs/9/review"));
     expect(server.events.size).toBe(1);
-    expect(await screen.findByText("有好事 1 次")).toBeInTheDocument();
+    await screen.findByRole("heading", { name: "教案步驟" });
+    expect(screen.getByText("有好事 1 次")).toBeInTheDocument();
   });
 
   it("QR pairing shows a single-use code as a QR image and can be revoked", async () => {

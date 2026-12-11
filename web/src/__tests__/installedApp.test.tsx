@@ -74,7 +74,7 @@ describe("reopening the installed app offline", () => {
     expect(await screen.findByRole("heading", { name: "第 1 課：Not only… but also" })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "這節課記了 2 次" })).toBeInTheDocument();
     expect(await screen.findByText(/^目前連不上伺服器/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "卡住" }));
+    await user.click(screen.getByRole("button", { name: "有問題" }));
     expect(loadQueue("run:9").map((op) => op.kind)).toEqual(["create", "create"]);
 
     const { server, routes } = serverRoutes();
@@ -95,7 +95,7 @@ describe("reopening the installed app offline", () => {
     renderApp("/");
 
     await user.click(await screen.findByRole("link", { name: "回到課堂" }));
-    expect(await screen.findByRole("button", { name: "順利" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "有好事" })).toBeInTheDocument();
   });
 
   it("does not wait on a server that never answers", async () => {
@@ -104,7 +104,7 @@ describe("reopening the installed app offline", () => {
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
     renderApp("/runs/9");
 
-    expect(await screen.findByRole("button", { name: "順利" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "有好事" })).toBeInTheDocument();
   });
 
   it("a session the server refuses still signs out; the copies go, the unsent bookmarks stay", async () => {
@@ -129,10 +129,10 @@ describe("reopening the installed app offline", () => {
     const user = userEvent.setup();
     renderApp("/runs/9");
 
-    await screen.findByRole("button", { name: "順利" });
+    await screen.findByRole("button", { name: "有好事" });
     await waitFor(() => expect(loadRunSnapshot(9)?.events).toHaveLength(1));
     expect(loadTeacher()?.id).toBe(teacher.id);
-    await user.click(screen.getByRole("button", { name: "結束本節課" }));
+    await user.click(screen.getByRole("button", { name: "下課" }));
     await user.click(screen.getByRole("button", { name: "確定結束並回顧" }));
     await waitFor(() => expect(loadRunSnapshot(9)).toBeNull());
   });
@@ -246,7 +246,7 @@ describe("加入主畫面", () => {
     signIn();
     mockApi(serverRoutes().routes);
     const rendered = renderApp("/runs/9");
-    await screen.findByRole("button", { name: "順利" });
+    await screen.findByRole("button", { name: "有好事" });
     return rendered;
   }
 
