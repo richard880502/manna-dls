@@ -60,10 +60,10 @@ export const EDGE_ORDER: EdgeKind[] = [
 ];
 /** Stroke and arrow colours; dashboard.css uses the same values. */
 export const EDGE_COLOR: Record<EdgeKind, string> = {
-  own: "#aab8b0", belong: "#8a7fb3", use: "#5f8a7c", plan: "#c0707a", aligns: "#4e9a94",
-  remix: "#2f4a40", compose: "#2f4a40", save: "#2f4a40", sticker: "#2f4a40",
+  own: "#9aa3a8", belong: "#4d7ea8", use: "#3f8f74", plan: "#b0618e", aligns: "#6f63a8",
+  remix: "#1b2126", compose: "#1b2126", save: "#1b2126", sticker: "#1b2126",
 };
-export const CROSS_COLOR = "#b4501f";
+export const CROSS_COLOR = "#d55e00";
 
 /** Points several teachers can meet at. */
 export const isBridge = (node: GraphNode) =>

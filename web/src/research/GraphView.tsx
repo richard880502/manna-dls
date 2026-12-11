@@ -67,7 +67,7 @@ export interface GraphPicture {
 }
 
 /** The page's colours the graph's styles refer to, copied into a downloaded SVG. */
-const CSS_VARIABLES = ["--surface", "--ink", "--muted", "--rule", "--accent", "--wash", "--cross"];
+const CSS_VARIABLES = ["--g-paper", "--g-ink", "--g-ink-2", "--g-faint", "--g-hair", "--g-accent", "--g-mono", "--cross"];
 
 /** The graph as a standalone SVG file: every drawn point in view at scale 1, the graph's own
  *  style rules and colours inlined, no hover or search dimming, on a white background. */
@@ -669,6 +669,9 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
     });
   };
 
+  const focusNode = focus === null ? undefined : model.byId.get(focus);
+  const plateName = focusNode === undefined ? "全覽"
+    : focusNode.kind === "teacher" ? `老師 ${focusNode.label}` : `學習單脈絡 · ${focusNode.label || "未命名"}`;
   const statusText = query.trim() === ""
     ? ""
     : (matchSet.size > 0 ? `找到 ${matchSet.size} 個` : "沒有符合的點");
@@ -711,6 +714,8 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
     <div className="graph-view">
       <div className="graph-main">
         <div className="graph-controls">
+          <div className="graph-tool">
+          <span className="graph-tool-label" aria-hidden="true">檢索 <i>Query</i></span>
           <label>
             搜尋{" "}
             <input
@@ -721,7 +726,10 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
               onChange={(ev) => setQuery(ev.target.value)}
             />
           </label>
-          <span className="research-muted" role="status">{statusText}</span>
+          <span className="graph-status" role="status">{statusText}</span>
+          </div>
+          <div className="graph-tool">
+          <span className="graph-tool-label" aria-hidden="true">篩選 <i>Filter</i></span>
           <label>
             <input
               type="checkbox"
@@ -777,17 +785,11 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
               </fieldset>
             </div>
           </details>
-          <button type="button" onClick={() => fit(drawn.nodes)}>重設視角</button>
-          {onDownload ? (
-            <>
-              <button type="button" disabled={downloading || !hasContent} onClick={() => void download("svg")}>下載 SVG</button>
-              <button type="button" disabled={downloading || !hasContent} onClick={() => void download("png")}>下載 PNG</button>
-            </>
-          ) : null}
+          </div>
         </div>
-        {downloadError ? <p className="research-error" role="alert">{downloadError}</p> : null}
         {stops.length > 1 ? (
           <div className="graph-time">
+            <span className="graph-tool-label" aria-hidden="true">時間 <i>Time</i></span>
             <label>
               顯示到
               <input
@@ -800,10 +802,13 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
                 onChange={(ev) => setStop(Number(ev.target.value))}
               />
             </label>
-            <output className="research-muted">{until === null ? `${stops[lastStop]}（全部）` : `${until} 為止`}</output>
+            <output className="graph-date">{until === null ? `${stops[lastStop]}（全部）` : `${until} 為止`}</output>
           </div>
         ) : null}
+        <figure className="graph-figure">
         <div className="graph-canvas" ref={canvasRef}>
+          <div className="graph-plate" aria-hidden="true"><span>知識圖譜</span>{plateName}</div>
+          <button type="button" className="graph-reset" onClick={() => fit(drawn.nodes)}>重設視角</button>
           {drawn.nodes.length === 0 ? (
             <div className="graph-empty">{until === null ? "目前沒有可以畫的資料。" : "這一天以前還沒有資料。"}</div>
           ) : (
@@ -953,6 +958,7 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
                 </g>
               </svg>
               <div className="graph-hint">拖曳空白處平移，滾輪縮放；點一下看詳情</div>
+              <div className="graph-scale" aria-hidden="true">×{transform.k.toFixed(2)}</div>
               <div className="graph-tip" role="tooltip" ref={tipRef} hidden={tipNode === null}>
                 {tipNode ? (
                   <>
@@ -966,10 +972,22 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
             </>
           )}
         </div>
-        <p className="graph-count" role="status">顯示 {drawn.nodes.length} 個點、{drawn.edges.length} 條線</p>
+        <figcaption className="graph-caption">
+          <span className="graph-fig">圖｜{plateName}</span>
+          <p className="graph-count" role="status">顯示 {drawn.nodes.length} 個點、{drawn.edges.length} 條線</p>
+          {stops.length > 0 ? <span className="graph-date">截至 {until ?? stops[lastStop]}</span> : null}
+          {onDownload ? (
+            <span className="graph-export">
+              <button type="button" disabled={downloading || !hasContent} onClick={() => void download("svg")}>下載 SVG</button>
+              <button type="button" disabled={downloading || !hasContent} onClick={() => void download("png")}>下載 PNG</button>
+            </span>
+          ) : null}
+        </figcaption>
+        {downloadError ? <p className="research-error" role="alert">{downloadError}</p> : null}
+        </figure>
         <div className="graph-legend" aria-label="圖例">
           <span className="graph-legend-group">
-            <strong>點</strong>
+            <strong>點 <i>Nodes</i></strong>
             {NODE_ORDER.map((kind) => (
               <span className="graph-legend-item" key={kind}>
                 <NodeSwatch kind={kind} />
@@ -978,7 +996,7 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
             ))}
           </span>
           <span className="graph-legend-group">
-            <strong>線</strong>
+            <strong>線 <i>Edges</i></strong>
             {EDGE_ORDER.map((kind) => (
               <span className="graph-legend-item" key={kind}>
                 <EdgeSwatch kind={kind} />
@@ -1002,6 +1020,7 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
               <p className="graph-kind-chip">
                 <NodeSwatch kind={sel.kind} />
                 {NODE_KINDS[sel.kind].name}
+                <code className="graph-id">{sel.id}</code>
               </p>
               <h2>{sel.label || "（未命名）"}</h2>
               <dl className="graph-detail-dl">
