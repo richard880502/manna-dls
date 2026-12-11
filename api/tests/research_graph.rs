@@ -750,8 +750,19 @@ async fn a_graph_download_is_logged_before_the_file_is_saved() {
     assert_eq!(status, StatusCode::CREATED, "{body}");
     assert!(body["id"].as_i64().is_some(), "{body}");
 
-    let rows: Vec<(String, String, i32, i32, String, Value, Option<i64>, Option<i64>)> =
-        sqlx::query_as::<_, (String, String, i32, i32, String, Value, Option<i64>, Option<i64>)>(
+    // subject, format, row_count, page_offset, sha256, graph_view, worksheet_id, subject_teacher_id
+    type ExportRow = (
+        String,
+        String,
+        i32,
+        i32,
+        String,
+        Value,
+        Option<i64>,
+        Option<i64>,
+    );
+    let rows: Vec<ExportRow> =
+        sqlx::query_as::<_, ExportRow>(
             "SELECT subject, format, row_count, page_offset, sha256, graph_view, worksheet_id, subject_teacher_id
                FROM research_export_logs WHERE actor_id = $1",
         )
