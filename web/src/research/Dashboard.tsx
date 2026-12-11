@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { GoogleButton } from "../components/GoogleButton";
 import { loadToken } from "../lib/storage";
 import {
-  research, RequestError, type CoreFormat, type Entry, type Format, type Overview, type Teacher,
-  type Worksheet,
+  research, RequestError, type CoreFormat, type Entry, type Format, type GraphScope, type Overview,
+  type Teacher, type Worksheet,
 } from "./client";
-import { GraphView } from "./GraphView";
+import { GraphView, type TeacherRef, type WorksheetRef } from "./GraphView";
 
 const labelOf: Record<string, string> = {
   prep: "備課對話", lesson: "課例", direct: "獨立學習單", draft_review: "初稿檢核",
@@ -36,8 +36,9 @@ const date = (value: string) => datetime.format(new Date(value));
 const message = (error: unknown) => error instanceof RequestError ? error.message : "暫時無法連線，請再試一次。";
 
 type Reauthenticate = () => void;
-/** The teacher being looked at: from the list, or a teacher point on the graph. */
-type TeacherRef = Pick<Teacher, "id" | "research_id">;
+/** The worksheet being looked at: from the list, or a worksheet point on the graph. */
+type Sheet = Pick<Worksheet, "id" | "title">;
+type View = "list" | "graph";
 
 function useLoad<T>(load: (signal: AbortSignal) => Promise<T>, reauthenticate?: Reauthenticate) {
   const [attempt, setAttempt] = useState(0);
@@ -346,7 +347,7 @@ function Download({ token, target, reauthenticate }: {
 }
 
 function Timeline({ token, worksheet, reauthenticate }: {
-  token: string; worksheet: Worksheet; reauthenticate: Reauthenticate;
+  token: string; worksheet: Sheet; reauthenticate: Reauthenticate;
 }) {
   const [offset, setOffset] = useState(0);
   const [opened, setOpened] = useState("");
@@ -386,28 +387,50 @@ function Timeline({ token, worksheet, reauthenticate }: {
   );
 }
 
-/** #366: the overview as a graph of every teacher's work and how it connects. */
-function OverviewGraph({ token, open, reauthenticate }: {
-  token: string; open: (teacher: TeacherRef) => void; reauthenticate: Reauthenticate;
+/** #366: every teacher's work and how it connects, one teacher's, or one worksheet's line. */
+function ScopedGraph({ token, scope, openTeacher, openWorksheet, reauthenticate }: {
+  token: string; scope: GraphScope; reauthenticate: Reauthenticate;
+  openTeacher: (teacher: TeacherRef) => void;
+  openWorksheet: (worksheet: WorksheetRef, view: View) => void;
 }) {
-  const load = useCallback((signal: AbortSignal) => research.graph(token, signal), [token]);
+  const load = useCallback((signal: AbortSignal) => research.graph(token, scope, signal), [token, scope]);
   const result = useLoad(load, reauthenticate);
-  return result.value ? <GraphView graph={result.value} onOpenTeacher={open} />
+  const focus = scope.kind === "all" ? null : `${scope.kind}:${scope.id}`;
+  return result.value
+    ? <GraphView graph={result.value} focus={focus} onOpenTeacher={openTeacher} onOpenWorksheet={openWorksheet} />
     : <LoadState error={result.error} retry={result.retry} />;
+}
+
+function ViewSwitch({ view, set }: { view: View; set: (view: View) => void }) {
+  return (
+    <div className="research-controls" role="group" aria-label="呈現方式">
+      <button type="button" aria-pressed={view === "list"} onClick={() => set("list")}>清單</button>
+      <button type="button" aria-pressed={view === "graph"} onClick={() => set("graph")}>圖譜</button>
+    </div>
+  );
 }
 
 function Report({ token, reauthenticate }: { token: string; reauthenticate: Reauthenticate }) {
   const [teacher, setTeacher] = useState<TeacherRef>();
-  const [worksheet, setWorksheet] = useState<Worksheet>();
+  const [worksheet, setWorksheet] = useState<Sheet>();
   const [section, setSection] = useState<"worksheets" | "core">("worksheets");
-  const [overviewView, setOverviewView] = useState<"list" | "graph">("list");
+  // One choice for every level: a PI drilling down the graph stays on the graph.
+  const [view, setView] = useState<View>("list");
   const overview = useCallback((signal: AbortSignal) => research.overview(token, signal), [token]);
   const summary = useLoad(overview, reauthenticate);
-  function select(next?: TeacherRef) {
+  const scope = useMemo<GraphScope>(() => worksheet ? { kind: "worksheet", id: worksheet.id }
+    : teacher ? { kind: "teacher", id: teacher.id } : { kind: "all" }, [teacher, worksheet]);
+  const select = useCallback((next?: TeacherRef) => {
     setTeacher(next);
     setWorksheet(undefined);
     setSection("worksheets");
-  }
+  }, []);
+  const openWorksheet = useCallback((next: WorksheetRef, nextView: View) => {
+    if (next.teacher) setTeacher(next.teacher);
+    setWorksheet({ id: next.id, title: next.title });
+    setSection("worksheets");
+    setView(nextView);
+  }, []);
   return (
     <div className="research-layout">
       <Teachers token={token} chosen={teacher} select={select} reauthenticate={reauthenticate} />
@@ -416,18 +439,15 @@ function Report({ token, reauthenticate }: { token: string; reauthenticate: Reau
           <button type="button" onClick={() => select()}>總覽</button>
           {worksheet && <button type="button" onClick={() => setWorksheet(undefined)}>{teacher.research_id} 的學習單</button>}
         </nav>}
-        {teacher ? <h1>{worksheet ? worksheet.title || "未命名學習單" : teacher.research_id}</h1> : (
-          <div className="research-head">
-            <h1>研究儀表板</h1>
-            <div className="research-controls" role="group" aria-label="呈現方式">
-              <button type="button" aria-pressed={overviewView === "list"} onClick={() => setOverviewView("list")}>清單</button>
-              <button type="button" aria-pressed={overviewView === "graph"} onClick={() => setOverviewView("graph")}>圖譜</button>
-            </div>
-          </div>
-        )}
-        {!teacher ? (
-          overviewView === "graph" ? <OverviewGraph token={token} open={select} reauthenticate={reauthenticate} />
-          : summary.value ? <OverviewPanel value={summary.value} /> : <LoadState error={summary.error} retry={summary.retry} />
+        <div className="research-head">
+          <h1>{!teacher ? "研究儀表板" : worksheet ? worksheet.title || "未命名學習單" : teacher.research_id}</h1>
+          <ViewSwitch view={view} set={setView} />
+        </div>
+        {view === "graph" ? (
+          <ScopedGraph key={scope.kind === "all" ? "all" : `${scope.kind}:${scope.id}`} token={token} scope={scope}
+            openTeacher={select} openWorksheet={openWorksheet} reauthenticate={reauthenticate} />
+        ) : !teacher ? (
+          summary.value ? <OverviewPanel value={summary.value} /> : <LoadState error={summary.error} retry={summary.retry} />
         ) : (
           <section className="research-panel">
             {worksheet ? (

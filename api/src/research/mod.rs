@@ -3,6 +3,7 @@
 
 mod core_export;
 mod export;
+mod graph;
 pub(crate) mod payload;
 
 use std::path::PathBuf;
@@ -418,33 +419,51 @@ struct GraphQuery {
     id: Option<i64>,
 }
 
-/// Every point of `research.graph_nodes` and every edge of `research.graph_edges` whose two ends
-/// are drawn (#366). Only the overview (`scope=all`) exists so far.
+/// Points of `research.graph_nodes` and the edges of `research.graph_edges` between them (#366):
+/// everything (`scope=all`), one teacher and the points one edge away (`scope=teacher&id=`), or
+/// one worksheet's line of remixes and what it uses and leads to (`scope=worksheet&id=`).
 async fn graph(
     State(state): State<AppState>,
     access: Access,
     ApiQuery(query): ApiQuery<GraphQuery>,
-) -> AppResult<Json<Value>> {
-    if query.scope.as_deref().unwrap_or("all") != "all" || query.id.is_some() {
-        return Err(AppError::bad_request("圖譜範圍只能是全覽（scope=all）。"));
-    }
-    let value: Option<Value> = sqlx::query_scalar(
-        "WITH n AS (SELECT * FROM research.graph_nodes)
-         SELECT CASE WHEN (SELECT count(*) FROM n) > $1 THEN NULL ELSE jsonb_build_object(
-           'nodes', COALESCE((SELECT jsonb_agg(to_jsonb(n) ORDER BY n.id) FROM n), '[]'),
-           'edges', COALESCE((
-             SELECT jsonb_agg(to_jsonb(e) ORDER BY e.source, e.target, e.kind)
-               FROM research.graph_edges e
-              WHERE e.source IN (SELECT id FROM n) AND e.target IN (SELECT id FROM n)
-           ), '[]')
-         ) END",
+) -> AppResult<Json<graph::Graph>> {
+    let scope = match (query.scope.as_deref().unwrap_or("all"), query.id) {
+        ("all", None) => graph::Scope::All,
+        ("teacher", Some(id)) => graph::Scope::Teacher(id),
+        ("worksheet", Some(id)) => graph::Scope::Worksheet(id),
+        ("teacher" | "worksheet", None) => {
+            return Err(AppError::bad_request("請指定老師或學習單的編號（id）。"))
+        }
+        ("all", Some(_)) => return Err(AppError::bad_request("全覽不需要編號（id）。")),
+        _ => {
+            return Err(AppError::bad_request(
+                "圖譜範圍只能是全覽、一位老師或一份學習單（scope=all|teacher|worksheet）。",
+            ))
+        }
+    };
+    let nodes: Vec<graph::Node> = sqlx::query_as(
+        "SELECT id, kind, label, teacher_id, created_at, deleted FROM research.graph_nodes",
     )
-    .bind(MAX_GRAPH_NODES)
-    .fetch_one(&access.reader)
+    .fetch_all(&access.reader)
     .await?;
-    let value = value.ok_or_else(|| {
-        AppError::bad_request("圖上的點超過 2,000 個，請先選一位老師或一份學習單再看圖譜。")
+    let edges: Vec<graph::Edge> =
+        sqlx::query_as("SELECT source, target, kind, created_at FROM research.graph_edges")
+            .fetch_all(&access.reader)
+            .await?;
+    let graph = graph::scoped(nodes, edges, scope).ok_or_else(|| match scope {
+        graph::Scope::Teacher(_) => AppError::not_found("找不到這位老師。"),
+        _ => AppError::not_found("找不到這份學習單。"),
     })?;
-    log_access(&state.db, &access, "graph", json!({ "scope": "all" })).await?;
-    Ok(Json(value))
+    if graph.nodes.len() as i64 > MAX_GRAPH_NODES {
+        return Err(AppError::bad_request(
+            "圖上的點超過 2,000 個，請先選一位老師或一份學習單再看圖譜。",
+        ));
+    }
+    let detail = match scope {
+        graph::Scope::All => json!({ "scope": "all" }),
+        graph::Scope::Teacher(id) => json!({ "scope": "teacher", "id": id }),
+        graph::Scope::Worksheet(id) => json!({ "scope": "worksheet", "id": id }),
+    };
+    log_access(&state.db, &access, "graph", detail).await?;
+    Ok(Json(graph))
 }
