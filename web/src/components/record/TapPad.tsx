@@ -1,3 +1,4 @@
+import { runTime } from "../../lib/runs";
 import { clockWithSeconds } from "../../lib/time";
 import type { Polarity } from "../../api/types";
 import { POLARITY_LABELS } from "../../lib/labels";
@@ -10,11 +11,15 @@ interface TapPadProps {
   lastEvent: ViewEvent | null;
   disabled?: boolean;
   compact?: boolean;
+  startedAt?: string;
 }
 
-/** The two big bookmark buttons (順利／卡住) and 「復原上一筆」. Never blocked by anything else. */
-export function TapPad({ onTap, onUndo, lastEvent, disabled = false, compact = false }: TapPadProps) {
+/** The two big bookmark buttons (有好事／有問題) and 「復原上一筆」. Never blocked by anything else. */
+export function TapPad({ onTap, onUndo, lastEvent, disabled = false, compact = false, startedAt }: TapPadProps) {
   const iconSize = compact ? 40 : 48;
+  const lastTime = lastEvent && (startedAt
+    ? runTime(Date.parse(lastEvent.device_ts) - Date.parse(startedAt))
+    : clockWithSeconds(lastEvent.device_ts));
   return (
     <div className={`tap-area${compact ? " is-compact" : ""}`}>
       <div className="tap-pad">
@@ -32,7 +37,7 @@ export function TapPad({ onTap, onUndo, lastEvent, disabled = false, compact = f
       <div className="tap-status">
         <span aria-live="polite">
           {lastEvent
-            ? `已記下：${POLARITY_LABELS[lastEvent.polarity]} ${clockWithSeconds(lastEvent.device_ts)}`
+            ? `已記下：${POLARITY_LABELS[lastEvent.polarity]} ${lastTime}`
             : "按一下就記下時間"}
         </span>
         <button type="button" className="ghost-button small-button" onClick={onUndo} disabled={!lastEvent}>

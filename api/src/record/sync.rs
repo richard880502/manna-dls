@@ -119,11 +119,14 @@ pub async fn sync_ops(
     }
     let mut tx = db.begin().await?;
     // Holds off a concurrent 結束本節課 until this batch is in.
-    let ended_at: Option<DateTime<Utc>> =
-        sqlx::query_scalar("SELECT ended_at FROM lesson_runs WHERE id = $1 FOR SHARE")
-            .bind(run_id)
-            .fetch_one(&mut *tx)
-            .await?;
+    let (ended_at, auto_end_at): (Option<DateTime<Utc>>, Option<DateTime<Utc>>) = sqlx::query_as(
+        "SELECT COALESCE(ended_at, CASE WHEN auto_end_at <= now() THEN auto_end_at END),
+                               auto_end_at
+                          FROM lesson_runs WHERE id = $1 FOR SHARE",
+    )
+    .bind(run_id)
+    .fetch_one(&mut *tx)
+    .await?;
     let mut results = Vec::with_capacity(ops.len());
     for raw in ops {
         let op = match parse_op(raw) {
@@ -134,7 +137,9 @@ pub async fn sync_ops(
             }
         };
         let outcome = match &op {
-            RecordOp::Create { .. } => apply_create(&mut tx, run_id, ended_at, actor, &op).await?,
+            RecordOp::Create { .. } => {
+                apply_create(&mut tx, run_id, ended_at, auto_end_at, actor, &op).await?
+            }
             _ => apply_change(&mut tx, run_id, ended_at, actor, &op).await?,
         };
         results.push(op_result(op.op_id().to_string(), outcome));
@@ -147,6 +152,7 @@ async fn apply_create(
     tx: &mut Transaction<'_, Postgres>,
     run_id: i64,
     ended_at: Option<DateTime<Utc>>,
+    auto_end_at: Option<DateTime<Utc>>,
     actor: Actor,
     op: &RecordOp,
 ) -> AppResult<Outcome> {
@@ -162,17 +168,33 @@ async fn apply_create(
     else {
         unreachable!("apply_create called with {op:?}");
     };
+    // Use the tap's timestamp, not the reconnect time. Old runs have no automatic cutoff.
+    let cutoff = auto_end_at.map(|deadline| ended_at.map_or(deadline, |end| end.min(deadline)));
+    let after_cutoff = cutoff.is_some_and(|cutoff| *device_ts >= cutoff);
+    let remote_late = matches!(actor, Actor::Remote { .. })
+        && !remote_create_allowed(ended_at, *device_ts, Utc::now());
+    if after_cutoff || remote_late {
+        // An acknowledged tap stays idempotent even when its retry arrives after the deadline.
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM record_events
+                             WHERE lesson_run_id = $1 AND device_event_id = $2)",
+        )
+        .bind(run_id)
+        .bind(device_event_id)
+        .fetch_one(&mut **tx)
+        .await?;
+        return Ok(if exists {
+            Outcome::Duplicate
+        } else {
+            Outcome::Rejected(Rejection::new(
+                "run_ended",
+                "本節課已結束，結束後按的書籤不會記錄。",
+            ))
+        });
+    }
     let (via, remote_id) = match actor {
         Actor::Teacher => (via.as_deref().unwrap_or("console"), None),
-        Actor::Remote { remote_id } => {
-            if !remote_create_allowed(ended_at, *device_ts, Utc::now()) {
-                return Ok(Outcome::Rejected(Rejection::new(
-                    "run_ended",
-                    "本節課已結束，結束後按的書籤不會記錄。",
-                )));
-            }
-            ("remote", Some(remote_id))
-        }
+        Actor::Remote { remote_id } => ("remote", Some(remote_id)),
     };
     let inserted: Option<i64> = sqlx::query_scalar(
         "INSERT INTO record_events (lesson_run_id, device_event_id, device_ts, polarity, note,

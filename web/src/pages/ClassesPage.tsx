@@ -256,7 +256,7 @@ export function ClassesPage() {
                   </h3>
                   <MetaList
                     className="meta"
-                    items={[`${shortDate(r.started_at)} 上課`, `順利 ${r.good_count} 次`, `卡住 ${r.stuck_count} 次`]}
+                    items={[`${shortDate(r.started_at)} 上課`, `有好事 ${r.good_count} 次`, `有問題 ${r.stuck_count} 次`]}
                   />
                 </div>
                 <p className="side">

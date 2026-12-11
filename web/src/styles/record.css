@@ -1,6 +1,6 @@
 /* Teach & Record (Phase 1.2): the record console, the phone remote, the PiP window and 課後補寫.
    The console page layout (clock, the two big marks, the log) is in views.css; this file holds the parts recording needs.
-   Two bookmarks, two tones: 順利 in the success green, 卡住 in the warning amber, each with its icon and word. */
+   Two bookmarks, two tones: 有好事 in the success green, 有問題 in the warning amber, each with its icon and word. */
 
 /* ================= the two big buttons ================= */
 .tap-area {
@@ -635,4 +635,110 @@
   .remote-shell .tap-button {
     min-height: 34dvh;
   }
+}
+
+/* The ruler shows the distribution; the separate disclosures stay tappable at the same second. */
+.review-summary {
+  margin-block: var(--space-xl);
+}
+
+.review-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin: 0 0 var(--space-md);
+}
+
+.run-timeline {
+  min-width: 0;
+  padding: var(--space-md);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-card);
+}
+
+.run-timeline h2 {
+  margin: 0 0 var(--space-sm);
+}
+
+.run-timeline-range {
+  display: flex;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-timeline-ruler {
+  position: relative;
+  height: 3.25rem;
+  margin-inline: .875rem;
+}
+
+.run-timeline-ruler::before {
+  content: "";
+  position: absolute;
+  inset: 50% 0 auto;
+  border-top: 1px solid var(--color-rule-strong);
+}
+
+.run-timeline-marker {
+  position: absolute;
+  transform: translateX(-50%);
+  min-inline-size: 1.5rem;
+  min-block-size: 1.5rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: .875rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.run-timeline-marker:focus-visible {
+  z-index: 1;
+}
+
+.run-timeline [data-polarity="good"] {
+  color: var(--color-success);
+}
+
+.run-timeline [data-polarity="stuck"] {
+  color: var(--color-warn-ink);
+}
+
+.run-timeline-marker[data-polarity="good"] {
+  top: .2rem;
+}
+
+.run-timeline-marker[data-polarity="stuck"] {
+  bottom: .2rem;
+}
+
+.run-timeline-events {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-sm) 0 0;
+}
+
+.run-timeline-events details {
+  border-top: var(--rule-hair) solid var(--color-rule);
+  overflow-wrap: anywhere;
+}
+
+.run-timeline-events summary {
+  align-content: center;
+  min-block-size: 2.75rem;
+  cursor: pointer;
+}
+
+.run-timeline-offset {
+  margin-inline: .45em;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-timeline-events details > a {
+  display: inline-block;
+  margin-block-end: var(--space-sm);
+}
+
+.review-card[id] {
+  scroll-margin-top: calc(var(--sticky-top) + var(--space-sm));
 }

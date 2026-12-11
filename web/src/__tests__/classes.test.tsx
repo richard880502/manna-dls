@@ -129,8 +129,8 @@ describe("班級 (home)", () => {
     // Taught, not written up yet: only the run without a completed review.
     const todo = within(screen.getByRole("region", { name: "上完還沒補寫" }));
     expect(rowItems(todo.getAllByRole("listitem"))).toHaveLength(1);
-    expect(todo.getByText("順利 4 次")).toBeInTheDocument();
-    expect(todo.getByText("卡住 2 次")).toBeInTheDocument();
+    expect(todo.getByText("有好事 4 次")).toBeInTheDocument();
+    expect(todo.getByText("有問題 2 次")).toBeInTheDocument();
     expect(todo.getByRole("link", { name: /^補寫/ })).toHaveAttribute("href", "/runs/22/review");
     expect(todo.getByRole("link", { name: "全部上課紀錄" })).toHaveAttribute("href", "/record");
   });
@@ -452,7 +452,7 @@ describe("class page", () => {
     const records = within(await screen.findByRole("region", { name: "上課紀錄" }));
     const rows = rowItems(records.getAllByRole("listitem"));
     expect(rows).toHaveLength(2);
-    expect(itemTexts(within(rows[0] as HTMLElement).getByRole("list"))).toEqual(["11/12", "順利 5 次", "卡住 1 次", "還沒補寫"]);
+    expect(itemTexts(within(rows[0] as HTMLElement).getByRole("list"))).toEqual(["11/12", "有好事 5 次", "有問題 1 次", "還沒補寫"]);
     expect(within(rows[0] as HTMLElement).getByRole("link", { name: /^補寫/ })).toHaveAttribute("href", "/runs/31/review");
     expect(within(rows[1] as HTMLElement).getByRole("link", { name: /^回顧/ })).toHaveAttribute("href", "/runs/30/review");
 

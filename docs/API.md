@@ -230,11 +230,12 @@ interface AiContextItem { label: string; preview: string; }   // 例：{label:"�
 - 書籤先存裝置端、時間戳在裝置端產生，恢復連線立即同步；伺服器以 `(lesson_run_id, device_event_id)` upsert，重送不會重複；裝置時間原樣保存，另存伺服器收到時間 `received_at`。
 - 原始書籤保留；復原、改 👍／⚠、改一句話、刪除、課後補寫都新增一筆 `record_event_revisions`；刪除一律軟刪除。教師端只看到最新狀態（已刪除的不回傳）。
 - 沒有書籤、未補寫、全部留白都不阻擋完成（§6.4）。
+- 新課堂以資料庫記錄的開始時間加 50 分鐘為截止。讀取或同步時若已到截止時間，會以該時間結束課堂。裝置離線時可用同一截止時間停止記錄，截止前按下的書籤在恢復連線後仍可補送。課後回顧按經過的分秒顯示時間軸與兩類次數。
 
 ## 型別
 
 ```ts
-type Polarity = "good" | "stuck";                       // 👍 順利 | ⚠ 卡住
+type Polarity = "good" | "stuck";                       // 有好事 | 有問題
 type DeviceType = "phone" | "tablet" | "desktop";
 type RecordVia = "console" | "pip" | "remote";          // 課堂紀錄頁 | 子母畫面小視窗 | 手機遙控器
 // 學生可觀察行為：聆聽、筆記、回答、提問、解釋、討論、相互追問、共同完成任務、其他（可複選）
@@ -246,6 +247,7 @@ type Handling = "re_explain" | "add_example" | "adjust_questions" | "change_acti
 interface LessonRun {                 // 一次上課（lesson_runs）
   id: number; lesson_id: number; lesson_title: string; unit_id: number; unit_title: string;
   started_at: string; ended_at: string | null;        // ended_at = null：進行中
+  auto_end_at: string | null;                        // 新課堂的 50 分鐘截止時間
   review_completed_at: string | null;                  // 按「完成課後補寫」的時間（可不按）
   good_count: number; stuck_count: number;             // 未刪除的書籤數
 }
@@ -304,7 +306,7 @@ interface RemoteRun { run_id: number; lesson_title: string; started_at: string; 
 | POST | `/api/lessons/:id/runs` | – | `LessonRun`。「開始本節課」：建立 lesson_runs（記下當時的最新教案版本）。同一課例已有進行中的上課 → 409 |
 | GET | `/api/runs/:id` | – | `RunDetail` |
 | POST | `/api/runs/:id/end` | – | `LessonRun`。「結束本節課並回顧」：設定 ended_at；重送不改變第一次的結束時間 |
-| POST | `/api/runs/:id/events/sync` | `{ ops: RecordOp[] }`（依裝置端發生順序，最多 500 個） | `SyncResponse`。create 以 `(run, device_event_id)` upsert：已存在回 duplicate、不覆蓋原始內容；edit／undo／delete 以 op_id 去重。課程結束後教師仍可同步與修改（課後更正） |
+| POST | `/api/runs/:id/events/sync` | `{ ops: RecordOp[] }`（依裝置端發生順序，最多 500 個） | `SyncResponse`。create 以 `(run, device_event_id)` upsert：已存在回 duplicate、不覆蓋原始內容；edit／undo／delete 以 op_id 去重。課程結束後仍可補送下課前按下的書籤，教師仍可更正 |
 | PUT | `/api/runs/:id/events/:device_event_id/review` | `{ activity_step_id: number \| null; behaviors: StudentBehavior[]; handling: Handling \| null; followup_text: string }` | `RecordEvent`。課後補寫；內容有變才新增一筆 review 修訂；已刪除的書籤 → 409；步驟必須屬於同一課例 |
 | POST | `/api/runs/:id/review/complete` | – | `LessonRun`。「完成課後補寫」：不檢查是否填寫（§6.4）；進行中 → 409 |
 | POST | `/api/runs/:id/pairing` | `{}` | `Pairing`。產生手機遙控 QR 配對碼（10 分鐘、單次使用）；同時撤銷這節課還沒用過的舊配對碼；課程已結束 → 409 |

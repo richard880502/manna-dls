@@ -188,6 +188,87 @@ async fn run_lifecycle_one_open_run_per_lesson() {
     assert_eq!(s, StatusCode::UNAUTHORIZED);
 }
 
+#[tokio::test]
+async fn expires_at_fifty_minutes_and_keeps_late_pre_cutoff_taps() {
+    let app = test_app!();
+    let Setup { t, lesson, run } = setup(&app, "T-R-CUTOFF").await;
+    let (s, open) = app.get(&format!("/api/runs/{run}"), Some(&t)).await;
+    assert_eq!(s, StatusCode::OK);
+    let parse =
+        |value: &Value| chrono::DateTime::parse_from_rfc3339(value.as_str().unwrap()).unwrap();
+    assert_eq!(
+        parse(&open["auto_end_at"]) - parse(&open["started_at"]),
+        chrono::Duration::minutes(50)
+    );
+    let code = new_pairing(&app, &t, run).await;
+    let (s, paired) = pair(&app, &code).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(paired["run"]["auto_end_at"], open["auto_end_at"]);
+
+    // No browser request was made while the deadline passed.
+    sqlx::query(
+        "UPDATE lesson_runs SET started_at = now() - interval '51 minutes',
+                                       auto_end_at = now() - interval '1 minute' WHERE id = $1",
+    )
+    .bind(run)
+    .execute(&app.db)
+    .await
+    .unwrap();
+    let (s, closed) = app.get(&format!("/api/runs/{run}"), Some(&t)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(closed["ended_at"], closed["auto_end_at"]);
+    let end = parse(&closed["ended_at"]);
+    let before = (end - chrono::Duration::seconds(1)).to_rfc3339();
+    let at_end = end.to_rfc3339();
+    let teacher_tap = create_op("teacher", "teacher-before", &before, "good");
+    let v = sync(
+        &app,
+        &t,
+        run,
+        json!([
+            teacher_tap.clone(),
+            teacher_tap,
+            create_op("late", "teacher-late", &at_end, "stuck")
+        ]),
+    )
+    .await;
+    assert_eq!(statuses(&v), vec!["applied", "duplicate", "rejected"]);
+    assert_eq!(v["results"][2]["code"], "run_ended");
+
+    let remote = paired["token"].as_str().unwrap();
+    let (s, v) = app
+        .post(
+            "/api/remote/events/sync",
+            Some(remote),
+            json!({"ops": [
+                create_op("remote", "remote-before", &before, "stuck"),
+                create_op("late", "remote-late", &at_end, "good"),
+            ]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(statuses(&v), vec!["applied", "rejected"]);
+
+    let (_, closed) = app.get(&format!("/api/runs/{run}"), Some(&t)).await;
+    assert_eq!(
+        (
+            closed["good_count"].as_i64(),
+            closed["stuck_count"].as_i64()
+        ),
+        (Some(1), Some(1))
+    );
+    let (s, retried_end) = app
+        .post(&format!("/api/runs/{run}/end"), Some(&t), json!({}))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(retried_end["ended_at"], closed["ended_at"]);
+    let (s, next) = app
+        .post(&format!("/api/lessons/{lesson}/runs"), Some(&t), json!({}))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{next}");
+    assert_ne!(next["id"], closed["id"]);
+}
+
 // ---------------------------------------------------------------- sync
 
 #[tokio::test]

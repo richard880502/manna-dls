@@ -80,6 +80,7 @@ pub struct Home {
 }
 
 pub async fn load(db: &PgPool, teacher_id: i64) -> AppResult<Home> {
+    crate::record::clock::expire_runs(db).await?;
     let nav = nav(db, teacher_id).await?;
     let mut units: Vec<Unit> = sqlx::query_as(&format!("{UNIT_SELECT} ORDER BY u.id DESC"))
         .bind(teacher_id)

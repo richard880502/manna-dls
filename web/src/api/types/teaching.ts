@@ -34,6 +34,8 @@ export interface LessonRun {
   started_at: string;
   /** null：進行中 */
   ended_at: string | null;
+  /** 新課堂的自動下課時間；舊紀錄可能沒有。 */
+  auto_end_at?: string | null;
   review_completed_at: string | null;
   good_count: number;
   stuck_count: number;
@@ -135,6 +137,7 @@ export interface RemoteRun {
   lesson_title: string;
   started_at: string;
   ended_at: string | null;
+  auto_end_at?: string | null;
   /** 只含這支遙控器按的書籤 */
   events: RecordEvent[];
 }

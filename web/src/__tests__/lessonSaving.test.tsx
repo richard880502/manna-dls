@@ -90,7 +90,7 @@ describe("開始上課 never drops unsaved changes (R2a, regression for docs/UX_
     await writeExitTicket(user, "What was hard today?");
     await user.click(startButton());
 
-    expect(await screen.findByRole("button", { name: "順利" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "有好事" })).toBeInTheDocument();
     expect(savedText(api)).toBe("What was hard today?");
     expect(callIndex(api, "PUT", SOP)).toBeLessThan(callIndex(api, "POST", START));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
@@ -118,7 +118,7 @@ describe("開始上課 never drops unsaved changes (R2a, regression for docs/UX_
     const user = userEvent.setup();
     await openLesson();
     await user.click(startButton());
-    expect(await screen.findByRole("button", { name: "順利" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "有好事" })).toBeInTheDocument();
     expect(api.callsTo("PUT", SOP)).toHaveLength(0);
     expect(api.callsTo("POST", START)).toHaveLength(1);
   });

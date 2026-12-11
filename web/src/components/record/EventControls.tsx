@@ -42,7 +42,7 @@ interface EventControlsProps {
   onDelete: () => void;
 }
 
-/** 改 順利／卡住、改一句話、刪除誤按. Every change is kept as a revision on the server. */
+/** 改 有好事／有問題、改一句話、刪除誤按. Every change is kept as a revision on the server. */
 export function EventControls({ event, onEdit, onDelete }: EventControlsProps) {
   const noteId = useId();
   const [editing, setEditing] = useState(false);
