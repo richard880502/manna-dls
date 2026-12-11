@@ -587,3 +587,289 @@ async fn a_teacher_or_worksheet_scope_draws_its_part_and_logs_the_id() {
         "a scope that is not found is not logged"
     );
 }
+
+#[tokio::test]
+async fn a_stepwise_worksheet_aligns_with_its_sop_objectives_curriculum_items() {
+    let mut app = test_app!();
+    let (_, a) = app.teacher_with_id("T-SOP-A", "general").await;
+    let pi = app.pi_token().await;
+    with_reader(&mut app).await;
+
+    for code in ["E-SOP-1", "E-SOP-2", "E-SOP-3"] {
+        sqlx::query(
+            "INSERT INTO knowledge_items (item_code, category, school_track, title, content, version)
+             VALUES ($1, 'curriculum', 'general', $2, 'body', 1)",
+        )
+        .bind(code)
+        .bind(format!("Item {code}"))
+        .execute(&app.db)
+        .await
+        .unwrap();
+    }
+    let u: i64 = sqlx::query_scalar(
+        "INSERT INTO units (teacher_id, title) VALUES ($1, 'SOP unit') RETURNING id",
+    )
+    .bind(a)
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    let l: i64 = sqlx::query_scalar(
+        "INSERT INTO lessons (unit_id, title) VALUES ($1, 'SOP lesson') RETURNING id",
+    )
+    .bind(u)
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    let sop: i64 = sqlx::query_scalar(
+        "INSERT INTO lesson_sop_versions (lesson_id, version_no, content)
+         VALUES ($1, 1, $2) RETURNING id",
+    )
+    .bind(l)
+    .bind(json!({"objectives": [
+        {"id": "o1", "links": [{"item_code": "E-SOP-1"}, {"item_code": "E-SOP-2"}]},
+        {"id": "o2", "links": [{"item_code": "E-SOP-1"}, {"item_code": "NOT-IN-KB"}]}
+    ]}))
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    let stepwise: i64 = sqlx::query_scalar(
+        "INSERT INTO worksheets (teacher_id, material, settings, suggested, brief, title, lesson_id, source_sop_version_id)
+         VALUES ($1, '{}', '{}', '{}', '{}', 'Stepwise sheet', $2, $3) RETURNING id",
+    )
+    .bind(a)
+    .bind(l)
+    .bind(sop)
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    let plain: i64 = sqlx::query_scalar(
+        "INSERT INTO worksheets (teacher_id, material, settings, suggested, brief, title, lesson_id)
+         VALUES ($1, '{}', '{}', '{}', '{}', 'Plain sheet', $2) RETURNING id",
+    )
+    .bind(a)
+    .bind(l)
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+
+    let (status, body) = app.get("/api/research/graph?scope=all", Some(&pi)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let mut aligns: Vec<(String, String)> = body["edges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["kind"] == "aligns")
+        .map(|e| {
+            (
+                e["source"].as_str().unwrap().to_string(),
+                e["target"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    aligns.sort();
+    assert_eq!(
+        aligns,
+        vec![
+            (
+                format!("worksheet:{stepwise}"),
+                "curriculum:E-SOP-1".to_string()
+            ),
+            (
+                format!("worksheet:{stepwise}"),
+                "curriculum:E-SOP-2".to_string()
+            ),
+        ],
+        "one edge per code, unknown codes dropped"
+    );
+    let by_id: HashMap<String, Value> = body["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| (n["id"].as_str().unwrap().to_string(), n.clone()))
+        .collect();
+    for code in ["E-SOP-1", "E-SOP-2"] {
+        let n = node(&by_id, &format!("curriculum:{code}"));
+        assert_eq!(n["kind"], json!("curriculum"));
+        assert_eq!(n["teacher_id"], Value::Null);
+    }
+    assert!(!by_id.contains_key("curriculum:E-SOP-3"));
+    assert!(
+        !aligns
+            .iter()
+            .any(|(source, _)| source == &format!("worksheet:{plain}")),
+        "a worksheet without a source SOP version aligns with nothing"
+    );
+
+    let (status, body) = app
+        .get(
+            &format!("/api/research/graph?scope=worksheet&id={stepwise}"),
+            Some(&pi),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let got = ids(&body);
+    assert!(got.contains(&"curriculum:E-SOP-1".to_string()), "{got:?}");
+    assert!(got.contains(&"curriculum:E-SOP-2".to_string()), "{got:?}");
+}
+
+#[tokio::test]
+async fn a_graph_download_is_logged_before_the_file_is_saved() {
+    let mut app = test_app!();
+    let (token_a, a) = app.teacher_with_id("T-DL-A", "general").await;
+    let pi = app.pi_token().await;
+    let pi_id: i64 = app.get("/api/me", Some(&pi)).await.1["id"]
+        .as_i64()
+        .unwrap();
+    with_reader(&mut app).await;
+    let w: i64 = sqlx::query_scalar(
+        "INSERT INTO worksheets (teacher_id, material, settings, suggested, brief)
+         VALUES ($1, '{}', '{}', '{}', '{}') RETURNING id",
+    )
+    .bind(a)
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    let sha = "ab".repeat(32);
+    let upper_sha = "AB".repeat(32);
+
+    let (status, body) = app
+        .post(
+            "/api/research/graph/exports",
+            Some(&pi),
+            json!({
+                "scope": "worksheet",
+                "id": w,
+                "format": "png",
+                "sha256": sha,
+                "nodes": 2,
+                "edges": 1,
+                "filters": {"until": "2026-09-05", "cross_only": false}
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert!(body["id"].as_i64().is_some(), "{body}");
+
+    // subject, format, row_count, page_offset, sha256, graph_view, worksheet_id, subject_teacher_id
+    type ExportRow = (
+        String,
+        String,
+        i32,
+        i32,
+        String,
+        Value,
+        Option<i64>,
+        Option<i64>,
+    );
+    let rows: Vec<ExportRow> =
+        sqlx::query_as::<_, ExportRow>(
+            "SELECT subject, format, row_count, page_offset, sha256, graph_view, worksheet_id, subject_teacher_id
+               FROM research_export_logs WHERE actor_id = $1",
+        )
+        .bind(pi_id)
+        .fetch_all(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(
+        rows,
+        vec![(
+            "graph".to_string(),
+            "png".to_string(),
+            2,
+            0,
+            sha.clone(),
+            json!({
+                "scope": "worksheet",
+                "id": w,
+                "edges": 1,
+                "filters": {"until": "2026-09-05", "cross_only": false}
+            }),
+            None,
+            None,
+        )]
+    );
+
+    let (status, body) = app
+        .post(
+            "/api/research/graph/exports",
+            Some(&pi),
+            json!({
+                "scope": "all",
+                "format": "svg",
+                "sha256": sha,
+                "nodes": 3,
+                "edges": 0
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let view: Value = sqlx::query_scalar(
+        "SELECT graph_view FROM research_export_logs
+          WHERE actor_id = $1 ORDER BY id DESC LIMIT 1",
+    )
+    .bind(pi_id)
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(view, json!({"scope": "all", "edges": 0, "filters": null}));
+
+    let bad: Vec<Value> = vec![
+        json!({"scope": "all", "format": "pdf", "sha256": sha, "nodes": 1, "edges": 0}),
+        json!({"scope": "all", "format": "svg", "sha256": "abc", "nodes": 1, "edges": 0}),
+        json!({"scope": "all", "format": "svg", "sha256": upper_sha, "nodes": 1, "edges": 0}),
+        json!({"scope": "all", "format": "svg", "sha256": sha, "nodes": -1, "edges": 0}),
+        json!({"scope": "all", "format": "svg", "sha256": sha, "nodes": 2001, "edges": 0}),
+        json!({"scope": "all", "format": "svg", "sha256": sha, "nodes": 1, "edges": -1}),
+        json!({"scope": "all", "format": "svg", "sha256": sha, "nodes": 1, "edges": 0, "filters": "text"}),
+        json!({"scope": "worksheet", "format": "svg", "sha256": sha, "nodes": 1, "edges": 0}),
+        json!({"scope": "all", "id": 1, "format": "svg", "sha256": sha, "nodes": 1, "edges": 0}),
+        json!({"scope": "school", "id": 1, "format": "svg", "sha256": sha, "nodes": 1, "edges": 0}),
+    ];
+    for body in bad {
+        let (status, body) = app
+            .post("/api/research/graph/exports", Some(&pi), body)
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+
+    for scope in ["worksheet", "teacher"] {
+        let (status, body) = app
+            .post(
+                "/api/research/graph/exports",
+                Some(&pi),
+                json!({
+                    "scope": scope,
+                    "id": 987654,
+                    "format": "svg",
+                    "sha256": sha,
+                    "nodes": 1,
+                    "edges": 0
+                }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{scope}: {body}");
+    }
+
+    let (status, body) = app
+        .post(
+            "/api/research/graph/exports",
+            Some(&token_a),
+            json!({
+                "scope": "all",
+                "format": "svg",
+                "sha256": sha,
+                "nodes": 1,
+                "edges": 0
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+
+    let logged: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM research_export_logs WHERE actor_id = $1")
+            .bind(pi_id)
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    assert_eq!(logged, 2);
+}

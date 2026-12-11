@@ -106,8 +106,8 @@ fn teacher_scope(
 }
 
 /// The worksheet, its remix and compose line up to three steps each way, the materials and
-/// resources those worksheets use, the 課堂活動 planned from them, and who saved or put a
-/// sticker on the worksheet itself.
+/// resources those worksheets use, the 課堂活動 planned from them, the curriculum items those
+/// worksheets and activities align with, and who saved or put a sticker on the worksheet itself.
 fn worksheet_scope(
     edges: &[Edge],
     known: &HashSet<&str>,
@@ -155,6 +155,13 @@ fn worksheet_scope(
         };
         if take {
             ids.insert(edge.source.clone());
+            ids.insert(edge.target.clone());
+            kept.push(edge.clone());
+        }
+    }
+    // Only worksheets of the line and the activities planned from them start an aligns edge.
+    for edge in edges {
+        if edge.kind == "aligns" && ids.contains(&edge.source) {
             ids.insert(edge.target.clone());
             kept.push(edge.clone());
         }
@@ -387,6 +394,7 @@ mod tests {
             ids(&g),
             vec![
                 "activity:30",
+                "curriculum:E-A1",
                 "material:12",
                 "material:90",
                 "resource:40",
@@ -404,6 +412,7 @@ mod tests {
         assert_eq!(
             links(&g),
             vec![
+                ("activity:30", "curriculum:E-A1", "aligns"),
                 ("activity:30", "worksheet:20", "plan"),
                 ("teacher:1", "activity:30", "own"),
                 ("teacher:1", "material:12", "own"),
@@ -428,15 +437,12 @@ mod tests {
             ]
         );
         let drawn: HashSet<&str> = ids(&g).into_iter().collect();
-        for absent in ["worksheet:24", "curriculum:E-A1", "unit:10", "lesson:11"] {
+        for absent in ["worksheet:24", "unit:10", "lesson:11"] {
             assert!(!drawn.contains(absent), "{absent} should not be drawn");
         }
         assert!(!links(&g).contains(&("teacher:1", "worksheet:21", "save")));
         assert!(links(&g).contains(&("teacher:1", "worksheet:20", "own")));
-        assert!(g
-            .edges
-            .iter()
-            .all(|e| e.kind != "belong" && e.kind != "aligns"));
+        assert!(g.edges.iter().all(|e| e.kind != "belong"));
     }
 
     #[test]

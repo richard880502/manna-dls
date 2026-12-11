@@ -14,14 +14,15 @@ use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, VARY};
 use axum::http::{request::Parts, StatusCode};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
-use axum::{routing::get, Json, Router};
+use axum::routing::{get, post};
+use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
 
 use crate::auth::{bearer_token, sha256_hex, AuthTeacher};
-use crate::error::{ApiPath, ApiQuery, AppError, AppResult};
+use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
 use crate::AppState;
 
 const MAX_PAGE: i32 = 100;
@@ -138,6 +139,7 @@ pub(crate) fn router() -> Router<AppState> {
             get(core_export::download),
         )
         .route("/graph", get(graph))
+        .route("/graph/exports", post(graph_export))
         .route("/worksheets/{id}/timeline", get(timeline))
         .route("/worksheets/{id}/events/{kind}/{event_id}", get(event))
         .route("/worksheets/{id}/export", get(export::download))
@@ -427,20 +429,7 @@ async fn graph(
     access: Access,
     ApiQuery(query): ApiQuery<GraphQuery>,
 ) -> AppResult<Json<graph::Graph>> {
-    let scope = match (query.scope.as_deref().unwrap_or("all"), query.id) {
-        ("all", None) => graph::Scope::All,
-        ("teacher", Some(id)) => graph::Scope::Teacher(id),
-        ("worksheet", Some(id)) => graph::Scope::Worksheet(id),
-        ("teacher" | "worksheet", None) => {
-            return Err(AppError::bad_request("請指定老師或學習單的編號（id）。"))
-        }
-        ("all", Some(_)) => return Err(AppError::bad_request("全覽不需要編號（id）。")),
-        _ => {
-            return Err(AppError::bad_request(
-                "圖譜範圍只能是全覽、一位老師或一份學習單（scope=all|teacher|worksheet）。",
-            ))
-        }
-    };
+    let scope = graph_scope(query.scope.as_deref(), query.id)?;
     let nodes: Vec<graph::Node> = sqlx::query_as(
         "SELECT id, kind, label, teacher_id, created_at, deleted FROM research.graph_nodes",
     )
@@ -459,11 +448,104 @@ async fn graph(
             "圖上的點超過 2,000 個，請先選一位老師或一份學習單再看圖譜。",
         ));
     }
-    let detail = match scope {
+    log_access(&state.db, &access, "graph", scope_json(scope)).await?;
+    Ok(Json(graph))
+}
+
+fn graph_scope(scope: Option<&str>, id: Option<i64>) -> AppResult<graph::Scope> {
+    match (scope.unwrap_or("all"), id) {
+        ("all", None) => Ok(graph::Scope::All),
+        ("teacher", Some(id)) => Ok(graph::Scope::Teacher(id)),
+        ("worksheet", Some(id)) => Ok(graph::Scope::Worksheet(id)),
+        ("teacher" | "worksheet", None) => {
+            Err(AppError::bad_request("請指定老師或學習單的編號（id）。"))
+        }
+        ("all", Some(_)) => Err(AppError::bad_request("全覽不需要編號（id）。")),
+        _ => Err(AppError::bad_request(
+            "圖譜範圍只能是全覽、一位老師或一份學習單（scope=all|teacher|worksheet）。",
+        )),
+    }
+}
+
+/// How the access and export logs name a graph scope.
+fn scope_json(scope: graph::Scope) -> Value {
+    match scope {
         graph::Scope::All => json!({ "scope": "all" }),
         graph::Scope::Teacher(id) => json!({ "scope": "teacher", "id": id }),
         graph::Scope::Worksheet(id) => json!({ "scope": "worksheet", "id": id }),
+    }
+}
+
+/// Most bytes of the filters a graph download records.
+const MAX_GRAPH_FILTERS: usize = 4_096;
+
+#[derive(Deserialize)]
+struct GraphExport {
+    scope: Option<String>,
+    id: Option<i64>,
+    format: String,
+    sha256: String,
+    nodes: i32,
+    edges: i32,
+    #[serde(default)]
+    filters: Value,
+}
+
+/// `POST /api/research/graph/exports`: the graph picture is drawn in the browser, which logs
+/// each download here first and saves the file only once the log is written (#366, part 3).
+async fn graph_export(
+    State(state): State<AppState>,
+    access: Access,
+    ApiJson(body): ApiJson<GraphExport>,
+) -> AppResult<(StatusCode, Json<Value>)> {
+    let scope = graph_scope(body.scope.as_deref(), body.id)?;
+    if body.format != "svg" && body.format != "png" {
+        return Err(AppError::bad_request("圖只能下載成 SVG 或 PNG。"));
+    }
+    let hex = |c: char| c.is_ascii_digit() || ('a'..='f').contains(&c);
+    if body.sha256.len() != 64 || !body.sha256.chars().all(hex) {
+        return Err(AppError::bad_request("檔案的 SHA-256 格式不正確。"));
+    }
+    if !(0..=MAX_GRAPH_NODES).contains(&i64::from(body.nodes)) || body.edges < 0 {
+        return Err(AppError::bad_request("點或線的數量不正確。"));
+    }
+    if !(body.filters.is_object() || body.filters.is_null())
+        || body.filters.to_string().len() > MAX_GRAPH_FILTERS
+    {
+        return Err(AppError::bad_request("篩選條件的格式不正確。"));
+    }
+    let focus = match scope {
+        graph::Scope::All => None,
+        graph::Scope::Teacher(id) => Some(format!("teacher:{id}")),
+        graph::Scope::Worksheet(id) => Some(format!("worksheet:{id}")),
     };
-    log_access(&state.db, &access, "graph", detail).await?;
-    Ok(Json(graph))
+    if let Some(focus) = focus {
+        let found: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM research.graph_nodes WHERE id = $1)")
+                .bind(&focus)
+                .fetch_one(&access.reader)
+                .await?;
+        if !found {
+            return Err(match scope {
+                graph::Scope::Teacher(_) => AppError::not_found("找不到這位老師。"),
+                _ => AppError::not_found("找不到這份學習單。"),
+            });
+        }
+    }
+    let mut view = scope_json(scope);
+    view["edges"] = json!(body.edges);
+    view["filters"] = body.filters;
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO research_export_logs
+                (actor_id, subject, format, row_count, page_offset, sha256, graph_view)
+         VALUES ($1, 'graph', $2, $3, 0, $4, $5) RETURNING id",
+    )
+    .bind(access.actor.id())
+    .bind(&body.format)
+    .bind(body.nodes)
+    .bind(&body.sha256)
+    .bind(view)
+    .fetch_one(&state.db)
+    .await?;
+    Ok((StatusCode::CREATED, Json(json!({ "id": id }))))
 }

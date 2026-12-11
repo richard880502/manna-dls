@@ -2,10 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { GoogleButton } from "../components/GoogleButton";
 import { loadToken } from "../lib/storage";
 import {
-  research, RequestError, type CoreFormat, type Entry, type Format, type GraphScope, type Overview,
+  research, RequestError, saveBlob, type CoreFormat, type Entry, type Format, type GraphScope, type Overview,
   type Teacher, type Worksheet,
 } from "./client";
-import { GraphView, type TeacherRef, type WorksheetRef } from "./GraphView";
+import { GraphView, type GraphPicture, type TeacherRef, type WorksheetRef } from "./GraphView";
 
 const labelOf: Record<string, string> = {
   prep: "備課對話", lesson: "課例", direct: "獨立學習單", draft_review: "初稿檢核",
@@ -396,8 +396,27 @@ function ScopedGraph({ token, scope, openTeacher, openWorksheet, reauthenticate 
   const load = useCallback((signal: AbortSignal) => research.graph(token, scope, signal), [token, scope]);
   const result = useLoad(load, reauthenticate);
   const focus = scope.kind === "all" ? null : `${scope.kind}:${scope.id}`;
+  // The log row is written first; without it the file is not saved.
+  const download = useCallback(async (picture: GraphPicture) => {
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", picture.bytes));
+    const sha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    try {
+      await research.graphExport(token, scope, {
+        format: picture.format, sha256, nodes: picture.nodes, edges: picture.edges, filters: picture.filters,
+      });
+    } catch (error) {
+      if (error instanceof RequestError && error.status === 401) {
+        reauthenticate();
+        return;
+      }
+      throw new Error(message(error));
+    }
+    const name = `graph-${scope.kind === "all" ? "all" : `${scope.kind}-${scope.id}`}.${picture.format}`;
+    saveBlob(new Blob([picture.bytes], { type: picture.format === "svg" ? "image/svg+xml" : "image/png" }), name);
+  }, [token, scope, reauthenticate]);
   return result.value
-    ? <GraphView graph={result.value} focus={focus} onOpenTeacher={openTeacher} onOpenWorksheet={openWorksheet} />
+    ? <GraphView graph={result.value} focus={focus} onOpenTeacher={openTeacher} onOpenWorksheet={openWorksheet}
+      onDownload={download} />
     : <LoadState error={result.error} retry={result.retry} />;
 }
 

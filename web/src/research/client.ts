@@ -81,17 +81,31 @@ async function get<T>(path: string, token: string, signal?: AbortSignal): Promis
   return (await response(`/research${path}`, token, { signal })).json() as Promise<T>;
 }
 
-/** Saves an export file and reports the paging and checksum headers the server sent. */
-async function save(file: Response, name: string) {
-  const next = file.headers.get("x-next-offset");
-  const checksum = file.headers.get("x-content-sha256");
-  const url = URL.createObjectURL(await file.blob());
+/** Hands a file to the browser's download. */
+export function saveBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
   link.download = name;
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Saves an export file and reports the paging and checksum headers the server sent. */
+async function save(file: Response, name: string) {
+  const next = file.headers.get("x-next-offset");
+  const checksum = file.headers.get("x-content-sha256");
+  saveBlob(await file.blob(), name);
   return { next: next === null ? null : Number(next), checksum };
+}
+
+/** What a graph download's log row records besides who and when (#366, part 3). */
+export interface GraphExport {
+  format: "svg" | "png";
+  sha256: string;
+  nodes: number;
+  edges: number;
+  filters: Record<string, unknown>;
 }
 
 export const research = {
@@ -113,10 +127,17 @@ export const research = {
     get<Page<CoreAssist>>(`/teachers/${teacher}/core-assists?offset=${offset}`, token, signal),
   coreDetail: (token: string, teacher: number, id: number, signal?: AbortSignal) =>
     get<Record<string, unknown>>(`/teachers/${teacher}/core-assists/${id}`, token, signal),
-  /** #366: every point and recorded link (the overview); 400 past 2,000 points. */
   /** Everything, one teacher and what is one edge away, or one worksheet's line (#366). */
   graph: (token: string, scope: GraphScope, signal?: AbortSignal) => get<Graph>(
     scope.kind === "all" ? "/graph?scope=all" : `/graph?scope=${scope.kind}&id=${scope.id}`, token, signal),
+  /** Logs a graph picture the browser is about to save; the file is saved only after this. */
+  graphExport: async (token: string, scope: GraphScope, file: GraphExport) => (await response(
+    "/research/graph/exports", token, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(scope.kind === "all" ? { scope: "all", ...file } : { scope: scope.kind, id: scope.id, ...file }),
+    },
+  )).json() as Promise<{ id: number }>,
   timeline: (token: string, worksheet: number, offset: number, signal?: AbortSignal) =>
     get<Page<Entry>>(`/worksheets/${worksheet}/timeline?offset=${offset}`, token, signal),
   detail: (token: string, worksheet: number, entry: Entry, signal?: AbortSignal) =>
