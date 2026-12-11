@@ -18,8 +18,9 @@ const UNCONFIRMED_SENTENCE = "Manna 整理成的那一句還沒按「確認」�
 const FAILED_HABIT = "沒有記住的習慣要先按「重新整理」放回「新增一個習慣」，確認後才能儲存。";
 
 /**
- * 我的備課偏好: P1–P5 on the left and 我的學習單設計習慣 on the right on a wide screen, one
- * column on a narrow one (#284). Nothing is saved until the one 「儲存我的偏好」 at the bottom
+ * 我的備課偏好: P1–P5 as the main column and 我的學習單設計習慣 as a narrower one beside it once
+ * the page is wide enough, one column otherwise (#284). Nothing is saved until the one
+ * 「儲存我的偏好」 at the bottom
  * (#285): it saves a new preferences version (source "settings") when P1–P5 changed and
  * remembers the habits confirmed since. The page is optional and reached from the top bar.
  * P6 (班級特性) is not asked here: class traits are written once, on the class page. An earlier
@@ -145,14 +146,14 @@ export function PreferencesPage() {
     return save();
   };
 
+  const sourceLabel = preferences ? (PREFERENCE_SOURCE_LABELS[preferences.source] ?? preferences.source) : "";
   const versionFacts = preferences
     ? [
         `目前第 ${preferences.version_no} 版`,
         <time key="saved" dateTime={preferences.created_at}>
           {dateTime(preferences.created_at)}
         </time>,
-        PREFERENCE_SOURCE_LABELS[preferences.source] ?? preferences.source,
-        preferences.skipped ? "當時略過" : null,
+        preferences.skipped ? `${sourceLabel}時略過` : sourceLabel,
       ]
     : ["尚未設定"];
 
@@ -208,6 +209,7 @@ export function PreferencesPage() {
         <button type="button" className="primary-button" onClick={() => void save()} disabled={saving || !loaded}>
           {saving ? "儲存中…" : "儲存我的偏好"}
         </button>
+        <span className="prefs-save-note">偏好和確認好的習慣一起儲存。</span>
         {dirty && <span className="status-pill prefs-dirty">有變更尚未儲存</span>}
         {message && <Notice tone="success">{message}</Notice>}
         {warning && <Notice tone="warn">{warning}</Notice>}
