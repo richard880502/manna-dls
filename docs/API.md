@@ -4387,8 +4387,18 @@ interface Home {
 | `GET /api/research/worksheets/{id}/events/{kind}/{event_id}` | 該學習單一筆歷程的完整留存內容 |
 | `GET /api/research/worksheets/{id}/export?format=csv\|xlsx\|jsonl` | 匯出一批時間軸摘要（CSV／XLSX）或完整留存內容（JSONL） |
 | `GET /api/research/teachers/{id}/core-export?format=csv\|jsonl` | 匯出一位老師單元想法每一格的紀錄（見「Manna 有個問題想問你」與 CoRe 研究紀錄） |
+| `GET /api/research/graph?scope=all` | 全覽圖譜：所有點和已記錄的關係（見下「研究圖譜」） |
 
 列表接受 `offset` 及 `limit`，回傳 `{ items, next_offset }`，每頁最多 100 筆。匯出每批最多 500 筆，JSONL 另受 8 MiB 限制，檔案中包含匯出者及時間。回應的 `X-Content-SHA256` 是檔案檢查碼，`X-Next-Offset` 表示下一批。研究查閱和匯出分別寫入稽核表。
+
+**研究圖譜（#366，migration `0105`）**：研究儀表板的「圖譜」把老師的作品怎麼連起來畫成點和線。只畫資料庫已經記錄的關係，不做相似度推算。資料來自兩個 view：
+
+- `research.graph_nodes`（`id`、`kind`、`label`、`teacher_id`、`created_at`、`deleted`）：`id` 是「種類:編號」（`teacher:3`、`worksheet:12`、`material:7`、`curriculum:<item_code>`），`teacher_id` 是擁有者（社群資源是分享者），平台教材和課綱條目是 null。`kind`：`teacher`（`label` 是研究代號，只含 `research.teachers` 列出的老師，其他點也只畫這些老師的作品）、`unit`、`lesson`、`own_material`、`platform_material`（有課或學習單用到才畫）、`worksheet`、`activity`（做完的「課堂活動」，`label` 是活動標題）、`curriculum`（有課堂活動的目標引用才畫，一個條目代碼一個點）、`resource`（社群資源）。`deleted`：學習單、單元、課（或它的單元）已刪除，課堂活動所在的對話已刪除，社群資源已收回或被隱藏；教材、課綱條目一律是 false。
+- `research.graph_edges`（`source`、`target`、`kind`、`created_at`）：從「引用的一方」指向「被引用的一方」。`own`（老師 → 她的單元、教材、學習單、課堂活動、社群資源；課透過單元算她的，沒有這條線）、`belong`（課 → 單元、學習單 → 課）、`use`（課或學習單 → 教材，來自 `material_links`，直接貼上課文的學習單沒有；學習單 → 搭配的社群資源）、`plan`（課堂活動 → 依據的學習單，#351 之後才有）、`aligns`（課堂活動 → 目標引用的課綱條目）、`remix`（改編的學習單 → 原本的）、`compose`（合成的學習單 → 每一份來源）、`save`、`sticker`（老師 → 收藏或貼了貼紙的學習單或社群資源）。view 裡的線可能指到 `graph_nodes` 沒有的點（例如非老師帳號的學習單），API 只回兩端都有畫的線。
+
+`GET /api/research/graph?scope=all` → `{ nodes, edges }`（欄位同上兩個 view），點依 `id`、線依 `source`、`target`、`kind` 排序。權限、唯讀連線和 `no-store` 跟其他研究 API 相同；每次呼叫寫一筆 `research_access_logs`（`action = 'graph'`、`scope = {"scope":"all"}`）。點超過 2,000 個 → 400「圖上的點超過 2,000 個，請先選一位老師或一份學習單再看圖譜。」，不寫存取紀錄。目前只有全覽：`scope` 是別的值，或帶了 `id` → 400。
+
+前端（`web/src/research/GraphView.tsx`、`graphModel.ts`）：全覽多一組「清單／圖譜」切換，圖譜用 SVG 畫、`d3-force` 排版（只在研究儀表板的打包檔裡）。點用顏色和形狀區分種類，跨老師的線（兩端屬於不同老師，`own` 以外）用橘紅色。可以勾選顯示哪幾種點和線、顯示已刪除的、搜尋標題或研究代號、「只看跨老師的關係」（跨老師的線、至少兩位老師用到的平台教材和課綱條目、每位老師和她被畫到的學習單）；滑到或用 Tab 移到一個點，它和相連的點亮起來；點一下（或按 Enter）右邊列出種類、老師、建立日期、數量和關聯，關聯可以點過去；老師的點可以「看這位老師」。拖曳、滾輪縮放、「重設視角」；`prefers-reduced-motion` 時拖動點不跑排版動畫。
 
 **教學年資（#287，migration `0089`）**：`research.teachers` 從每位老師最新一版偏好多給 `teaching_start_year`、`teaching_break_years`、`experience_years`（目前學年度 − 起始學年度 − 離開年數，第一年任教＝0；8/1 換學年度，查詢當下計算）與三個分組：`exp_talis`（`0-5`／`6+`，OECD TALIS 新手定義）、`exp_vitae`（`0-3`／`4-7`／`8-15`／`16-23`／`24-30`／`31+`，Day et al. VITAE 專業生涯階段）、`exp_10yr`（`0-10`／`11+`）；還沒填起始學年度時都是 null，另有 `experience_legacy` 給舊版 P1 的分級。學習單匯出的 CSV／XLSX 每列最後多這六欄（學習單擁有者的值，依匯出當下計算），JSONL 第一行的 `export.teacher` 是同樣的欄位。
 

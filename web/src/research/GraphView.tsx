@@ -1,0 +1,819 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties, JSX, PointerEvent as ReactPointerEvent } from "react";
+import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from "d3-force";
+import type { SimulationLinkDatum, SimulationNodeDatum } from "d3-force";
+import {
+  CROSS_COLOR,
+  EDGE_COLOR,
+  EDGE_KINDS,
+  EDGE_ORDER,
+  NODE_KINDS,
+  NODE_ORDER,
+  buildModel,
+  counts,
+  defaultFilters,
+  isBridge,
+  layoutScope,
+  matches,
+  ownerOf,
+  relations,
+  shapePath,
+  shown,
+} from "./graphModel";
+import type { EdgeKind, Filters, Graph, GraphNode, ModelEdge, NodeKind } from "./graphModel";
+
+type Datum = GraphNode & SimulationNodeDatum;
+type Link = SimulationLinkDatum<Datum> & {
+  id: string;
+  kind: EdgeKind;
+  cross: boolean;
+  created_at: string;
+};
+interface DragState {
+  node: Datum;
+  startX: number;
+  startY: number;
+  moved: boolean;
+}
+interface PanState {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  tx: number;
+  ty: number;
+  moved: boolean;
+}
+
+const DATE_FORMAT = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Taipei" });
+const formatDate = (created: string): string => DATE_FORMAT.format(new Date(created));
+const truncate = (label: string): string => (label.length > 18 ? `${label.slice(0, 17)}…` : label);
+
+function mulberry32(seed: number): () => number {
+  let a = seed;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function linkDist(link: Link): number {
+  const target = link.target as Datum;
+  if (link.kind === "own") return target.kind === "unit" ? 55 : 70;
+  if (link.kind === "belong" || link.kind === "plan") return 34;
+  if (link.kind === "use") return isBridge(target) ? 150 : 40;
+  if (link.kind === "aligns") return 150;
+  return link.cross ? 260 : 50;
+}
+function linkStr(link: Link): number {
+  const target = link.target as Datum;
+  if (link.kind === "own") return 0.05;
+  if (link.kind === "belong" || link.kind === "plan") return 0.5;
+  if (link.kind === "use") return isBridge(target) ? 0.02 : 0.4;
+  if (link.kind === "aligns") return 0.015;
+  return link.cross ? 0.008 : 0.15;
+}
+
+function clusterForce(byTeacher: Map<number, Datum>, k: number) {
+  let group: Datum[] = [];
+  const force = (alpha: number) => {
+    for (const node of group) {
+      if (node.kind === "teacher" || node.teacher_id === null) continue;
+      const owner = byTeacher.get(node.teacher_id);
+      if (!owner) continue;
+      node.vx = (node.vx ?? 0) + ((owner.x ?? 0) - (node.x ?? 0)) * k * alpha;
+      node.vy = (node.vy ?? 0) + ((owner.y ?? 0) - (node.y ?? 0)) * k * alpha;
+    }
+  };
+  Object.assign(force, { initialize: (nodes: Datum[]) => { group = nodes; } });
+  return force;
+}
+
+function pathFor(source: Datum, target: Datum, kind: EdgeKind): string {
+  const sx = source.x ?? 0;
+  const sy = source.y ?? 0;
+  const tx = target.x ?? 0;
+  const ty = target.y ?? 0;
+  const dx = tx - sx;
+  const dy = ty - sy;
+  const len = Math.sqrt(dx * dx + dy * dy) || 1;
+  const r = EDGE_KINDS[kind].arrow ? NODE_KINDS[target.kind].radius + 2 : 0;
+  return `M${sx},${sy}L${tx - (dx / len) * r},${ty - (dy / len) * r}`;
+}
+
+function NodeSwatch({ kind }: { kind: NodeKind }) {
+  return (
+    <svg width={20} height={20} viewBox="-12 -12 24 24" aria-hidden="true">
+      <path
+        className={`graph-swatch k-${kind}`}
+        d={shapePath(kind, kind === "teacher" ? 10 : Math.min(NODE_KINDS[kind].radius, 9))}
+      />
+    </svg>
+  );
+}
+
+function EdgeSwatch({ kind }: { kind: EdgeKind }) {
+  const arrow = EDGE_KINDS[kind].arrow;
+  return (
+    <svg width={36} height={12} viewBox="0 0 36 12" aria-hidden="true">
+      <line className={`graph-edge e-${kind}`} x1={2} y1={6} x2={arrow ? 25 : 34} y2={6} />
+      {arrow ? <path d="M25,2 L33,6 L25,10 Z" fill={EDGE_COLOR[kind]} /> : null}
+    </svg>
+  );
+}
+
+/** Lays the scope out once (300 ticks, nothing animated) on copies of its points. The returned
+ *  simulation is only restarted while a point is dragged; its ticks re-render through `rerender`. */
+function useLayout(scope: { nodes: GraphNode[]; edges: ModelEdge[] }) {
+  const [, setTick] = useState(0);
+  const rerender = useCallback(() => setTick((n) => n + 1), []);
+
+  const layout = useMemo(() => {
+    const nodes: Datum[] = scope.nodes.map((node) => ({ ...node }));
+    const links: Link[] = scope.edges.map((edge) => ({
+      id: edge.id,
+      kind: edge.kind,
+      cross: edge.cross,
+      created_at: edge.created_at,
+      source: edge.source,
+      target: edge.target,
+    }));
+    const rnd = mulberry32(11);
+    const teachersIn = nodes.filter((node) => node.kind === "teacher");
+    const byTeacher = new Map<number, Datum>();
+    for (const teacher of teachersIn) {
+      if (teacher.teacher_id !== null) byTeacher.set(teacher.teacher_id, teacher);
+    }
+    const asp = Math.max(1.2, Math.min(2.2, 1000 / 600));
+    const rx = 300 * asp;
+    const ry = 300;
+    const anchor = new Map<string, { x: number; y: number }>();
+    teachersIn.forEach((teacher, i) => {
+      const angle = (i * 2 * Math.PI) / Math.max(1, teachersIn.length) - Math.PI / 2;
+      const point = { x: rx * Math.cos(angle), y: ry * Math.sin(angle) };
+      anchor.set(teacher.id, point);
+      teacher.x = point.x;
+      teacher.y = point.y;
+    });
+    for (const node of nodes) {
+      if (node.kind === "teacher") continue;
+      const owner = node.teacher_id === null ? undefined : byTeacher.get(node.teacher_id);
+      node.x = (owner?.x ?? 0) + (rnd() - 0.5) * 140;
+      node.y = (owner?.y ?? 0) + (rnd() - 0.5) * 140;
+    }
+    const anchorStrength = (node: Datum) =>
+      anchor.has(node.id) ? 0.25 : (node.teacher_id === null ? 0.012 : 0);
+    const sim = forceSimulation<Datum, Link>(nodes)
+      .force("link", forceLink<Datum, Link>(links).id((node) => node.id).distance(linkDist).strength(linkStr))
+      .force(
+        "charge",
+        forceManyBody<Datum>()
+          .strength((node) => (node.kind === "teacher" ? -360 : -110))
+          .distanceMax(260),
+      )
+      .force(
+        "collide",
+        forceCollide<Datum>(
+          (node) => NODE_KINDS[node.kind].radius + (node.kind === "teacher" ? 12 : 6),
+        ).iterations(2),
+      )
+      .force("cluster", clusterForce(byTeacher, 0.1))
+      .force("anchorX", forceX<Datum>((node) => anchor.get(node.id)?.x ?? 0).strength(anchorStrength))
+      .force("anchorY", forceY<Datum>((node) => anchor.get(node.id)?.y ?? 0).strength(anchorStrength));
+    sim.stop();
+    for (let i = 0; i < 300; i++) sim.tick();
+    return { nodes, edges: links, sim };
+  }, [scope]);
+
+  useEffect(() => {
+    const { sim } = layout;
+    let raf = 0;
+    const onTick = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        rerender();
+      });
+    };
+    sim.on("tick", onTick);
+    sim.on("end", () => { sim.stop(); });
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      sim.on("tick", null);
+      sim.on("end", null);
+      sim.stop();
+    };
+  }, [layout, rerender]);
+
+  // Stable between renders: the points' positions change in place, not the object.
+  return useMemo(() => ({ ...layout, rerender }), [layout, rerender]);
+}
+
+export function GraphView({ graph, onOpenTeacher }: {
+  graph: Graph;
+  /** The PI clicked 「看這位老師」 on a teacher point. */
+  onOpenTeacher: (teacher: { id: number; research_id: string }) => void;
+}): JSX.Element {
+  const [filters, setFilters] = useState<Filters>(() => defaultFilters());
+  const [crossOnly, setCrossOnly] = useState(false);
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [hovered, setHovered] = useState<string | null>(null);
+  const [transform, setTransform] = useState({ x: 0, y: 0, k: 1 });
+  const [tip, setTip] = useState<{ node: GraphNode; x: number; y: number } | null>(null);
+  const tipNode = tip?.node ?? null;
+  const [reducedMotion] = useState(() => (
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      : false
+  ));
+
+  const model = useMemo(() => buildModel(graph), [graph]);
+  const scope = useMemo(() => layoutScope(model, crossOnly), [model, crossOnly]);
+  const layout = useLayout(scope);
+  const { sim, rerender } = layout;
+  const posById = useMemo(() => new Map(layout.nodes.map((node) => [node.id, node])), [layout]);
+  const visible = useMemo(() => shown(scope, filters), [scope, filters]);
+  const drawn = useMemo(() => {
+    const nodes: Datum[] = [];
+    for (const node of visible.nodes) nodes.push(posById.get(node.id) ?? { ...node, x: 0, y: 0 });
+    // The DOM order is the Tab order: kind by kind, then each teacher's work together.
+    nodes.sort((a, b) => NODE_ORDER.indexOf(a.kind) - NODE_ORDER.indexOf(b.kind)
+      || (a.teacher_id ?? 0) - (b.teacher_id ?? 0) || a.label.localeCompare(b.label, "zh-Hant"));
+    return { nodes, edges: visible.edges };
+  }, [visible, posById]);
+  const matchSet = useMemo(() => matches(model, drawn.nodes, query), [model, drawn, query]);
+  const drawnIds = useMemo(() => new Set(drawn.nodes.map((node) => node.id)), [drawn]);
+  // A point the filters hid is neither active nor selected (its detail closes).
+  const active = (hovered !== null && drawnIds.has(hovered) ? hovered : null)
+    ?? (selected !== null && drawnIds.has(selected) ? selected : null);
+  const hlSet = useMemo(() => {
+    const set = new Set<string>();
+    if (!active) return set;
+    set.add(active);
+    for (const edge of drawn.edges) {
+      if (edge.source === active) set.add(edge.target);
+      else if (edge.target === active) set.add(edge.source);
+    }
+    return set;
+  }, [active, drawn]);
+  const sel = useMemo(
+    () => (selected === null ? null : drawn.nodes.find((node) => node.id === selected) ?? null),
+    [selected, drawn],
+  );
+  const groups = useMemo(
+    () => (sel === null ? [] : relations(sel, drawn.edges, model)),
+    [sel, drawn, model],
+  );
+
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+  const tipRef = useRef<HTMLDivElement | null>(null);
+  const panRef = useRef<PanState | null>(null);
+  const dragRef = useRef<DragState | null>(null);
+  const suppressClick = useRef(false);
+  const transformRef = useRef(transform);
+  useEffect(() => { transformRef.current = transform; }, [transform]);
+
+  const hasContent = drawn.nodes.length > 0;
+
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el) return;
+    const onWheel = (ev: WheelEvent) => {
+      ev.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const px = ev.clientX - rect.left;
+      const py = ev.clientY - rect.top;
+      setTransform((t) => {
+        const k = Math.max(0.25, Math.min(6, t.k * Math.exp(-ev.deltaY * 0.002)));
+        return { k, x: px - (px - t.x) * (k / t.k), y: py - (py - t.y) * (k / t.k) };
+      });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [hasContent]);
+
+  const fit = useCallback((nodes: Datum[]) => {
+    const el = svgRef.current;
+    if (!el || nodes.length === 0) return;
+    const w = el.clientWidth;
+    const h = el.clientHeight;
+    if (w < 10 || h < 10) return;
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const node of nodes) {
+      const r = NODE_KINDS[node.kind].radius + 6;
+      const top = node.kind === "teacher" ? 26 : 0;
+      x0 = Math.min(x0, (node.x ?? 0) - r);
+      x1 = Math.max(x1, (node.x ?? 0) + r);
+      y0 = Math.min(y0, (node.y ?? 0) - r - top);
+      y1 = Math.max(y1, (node.y ?? 0) + r);
+    }
+    const k = Math.min((w - 80) / Math.max(1, x1 - x0), (h - 80) / Math.max(1, y1 - y0), 1.6);
+    setTransform({ k, x: w / 2 - (k * (x0 + x1)) / 2, y: h / 2 - (k * (y0 + y1)) / 2 });
+  }, []);
+
+  const centerOn = useCallback((node: { x?: number; y?: number }) => {
+    const el = svgRef.current;
+    if (!el) return;
+    const w = el.clientWidth;
+    const h = el.clientHeight;
+    if (w < 10 || h < 10) return;
+    setTransform((t) => ({ k: t.k, x: w / 2 - t.k * (node.x ?? 0), y: h / 2 - t.k * (node.y ?? 0) }));
+  }, []);
+
+  useEffect(() => {
+    fit(drawn.nodes);
+  }, [drawn, fit]);
+
+  const showTip = useCallback((node: GraphNode, clientX: number, clientY: number) => {
+    const wrap = canvasRef.current;
+    if (!wrap) return;
+    const rect = wrap.getBoundingClientRect();
+    setTip({ node, x: clientX - rect.left + 14, y: clientY - rect.top + 14 });
+  }, []);
+  const hideTip = useCallback(() => setTip(null), []);
+
+  useLayoutEffect(() => {
+    const el = tipRef.current;
+    const wrap = canvasRef.current;
+    if (!el || !wrap || !tip) return;
+    const bounds = wrap.getBoundingClientRect();
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    let x = tip.x;
+    let y = tip.y;
+    if (x + w > bounds.width - 4) x = Math.max(4, x - w - 28);
+    if (y + h > bounds.height - 4) y = Math.max(4, y - h - 28);
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+  }, [tip]);
+
+  const selectNode = useCallback((node: GraphNode) => setSelected(node.id), []);
+
+  const moveNode = (drag: DragState, clientX: number, clientY: number) => {
+    const el = svgRef.current;
+    if (!el) return;
+    if (!drag.moved) {
+      // Under 3px it is still a click: nothing moves and the layout stays still.
+      if (Math.abs(clientX - drag.startX) + Math.abs(clientY - drag.startY) < 3) return;
+      drag.moved = true;
+      if (!reducedMotion) sim.alphaTarget(0.3).restart();
+    }
+    const rect = el.getBoundingClientRect();
+    const t = transformRef.current;
+    const x = (clientX - rect.left - t.x) / t.k;
+    const y = (clientY - rect.top - t.y) / t.k;
+    drag.node.x = x;
+    drag.node.y = y;
+    if (!reducedMotion) {
+      drag.node.fx = x;
+      drag.node.fy = y;
+    } else {
+      rerender();
+    }
+  };
+
+  const endNodeDrag = (drag: DragState) => {
+    if (!reducedMotion && drag.moved) {
+      sim.alphaTarget(0);
+      drag.node.fx = null;
+      drag.node.fy = null;
+    }
+    suppressClick.current = drag.moved;
+    if (!drag.moved) setSelected(drag.node.id);
+  };
+
+  const onNodePointerDown = (ev: ReactPointerEvent<SVGGElement>, node: Datum) => {
+    ev.stopPropagation();
+    if (ev.pointerType === "mouse" && ev.button !== 0) return;
+    suppressClick.current = false;
+    hideTip();
+    const drag: DragState = { node, startX: ev.clientX, startY: ev.clientY, moved: false };
+    dragRef.current = drag;
+    const move = (e: PointerEvent) => {
+      if (dragRef.current === drag) moveNode(drag, e.clientX, e.clientY);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      if (dragRef.current !== drag) return;
+      dragRef.current = null;
+      endNodeDrag(drag);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  };
+
+  const onSvgPointerDown = (ev: ReactPointerEvent<SVGSVGElement>) => {
+    if (dragRef.current) return;
+    if (ev.pointerType === "mouse" && ev.button !== 0) return;
+    const el = svgRef.current;
+    if (!el) return;
+    panRef.current = {
+      pointerId: ev.pointerId,
+      startX: ev.clientX,
+      startY: ev.clientY,
+      tx: transform.x,
+      ty: transform.y,
+      moved: false,
+    };
+    el.setPointerCapture(ev.pointerId);
+  };
+
+  const onSvgPointerMove = (ev: ReactPointerEvent<SVGSVGElement>) => {
+    const pan = panRef.current;
+    if (!pan || pan.pointerId !== ev.pointerId) return;
+    const dx = ev.clientX - pan.startX;
+    const dy = ev.clientY - pan.startY;
+    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) pan.moved = true;
+    setTransform((t) => ({ ...t, x: pan.tx + dx, y: pan.ty + dy }));
+  };
+
+  const onSvgPointerUp = (ev: ReactPointerEvent<SVGSVGElement>) => {
+    const pan = panRef.current;
+    if (!pan || pan.pointerId !== ev.pointerId) return;
+    panRef.current = null;
+    const el = svgRef.current;
+    if (el && el.hasPointerCapture(ev.pointerId)) el.releasePointerCapture(ev.pointerId);
+    if (!pan.moved) {
+      setSelected(null);
+      setHovered(null);
+      hideTip();
+    }
+  };
+
+  const toggleNodeKind = (kind: NodeKind, on: boolean) => {
+    setFilters((f) => {
+      const nodeKinds = new Set(f.nodeKinds);
+      if (on) nodeKinds.add(kind);
+      else nodeKinds.delete(kind);
+      return { ...f, nodeKinds };
+    });
+  };
+  const toggleEdgeKind = (kind: EdgeKind, on: boolean) => {
+    setFilters((f) => {
+      const edgeKinds = new Set(f.edgeKinds);
+      if (on) edgeKinds.add(kind);
+      else edgeKinds.delete(kind);
+      return { ...f, edgeKinds };
+    });
+  };
+
+  const statusText = query.trim() === ""
+    ? ""
+    : (matchSet.size > 0 ? `找到 ${matchSet.size} 個` : "沒有符合的點");
+  const svgClass = `graph-svg${active ? " hovering" : ""}${matchSet.size > 0 ? " searching" : ""}${crossOnly ? " crossonly" : ""}`;
+  const openTeacher = (id: number, researchId: string) => () => onOpenTeacher({ id, research_id: researchId });
+
+  return (
+    <div className="graph-view">
+      <div className="graph-main">
+        <div className="graph-controls">
+          <label>
+            搜尋{" "}
+            <input
+              type="search"
+              value={query}
+              placeholder="標題或研究代號"
+              autoComplete="off"
+              onChange={(ev) => setQuery(ev.target.value)}
+            />
+          </label>
+          <span className="research-muted" role="status">{statusText}</span>
+          <label>
+            <input
+              type="checkbox"
+              checked={crossOnly}
+              onChange={(ev) => {
+                setCrossOnly(ev.target.checked);
+                setSelected(null);
+                setHovered(null);
+              }}
+            />
+            只看跨老師的關係
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={filters.showDeleted}
+              onChange={(ev) => setFilters((f) => ({ ...f, showDeleted: ev.target.checked }))}
+            />
+            顯示已刪除的
+          </label>
+          <details className="graph-filters">
+            <summary>顯示哪些種類</summary>
+            <div className="graph-filter-pop">
+              <fieldset>
+                <legend>點</legend>
+                {NODE_ORDER.map((kind) => (
+                  <label key={kind} htmlFor={`graph-node-${kind}`}>
+                    <input
+                      id={`graph-node-${kind}`}
+                      type="checkbox"
+                      checked={filters.nodeKinds.has(kind)}
+                      onChange={(ev) => toggleNodeKind(kind, ev.target.checked)}
+                    />
+                    <NodeSwatch kind={kind} />
+                    {NODE_KINDS[kind].name}
+                  </label>
+                ))}
+              </fieldset>
+              <fieldset>
+                <legend>線</legend>
+                {EDGE_ORDER.map((kind) => (
+                  <label key={kind} htmlFor={`graph-edge-${kind}`}>
+                    <input
+                      id={`graph-edge-${kind}`}
+                      type="checkbox"
+                      checked={filters.edgeKinds.has(kind)}
+                      onChange={(ev) => toggleEdgeKind(kind, ev.target.checked)}
+                    />
+                    <EdgeSwatch kind={kind} />
+                    {EDGE_KINDS[kind].name}
+                  </label>
+                ))}
+              </fieldset>
+            </div>
+          </details>
+          <button type="button" onClick={() => fit(drawn.nodes)}>重設視角</button>
+        </div>
+        <div className="graph-canvas" ref={canvasRef}>
+          {drawn.nodes.length === 0 ? (
+            <div className="graph-empty">目前沒有可以畫的資料。</div>
+          ) : (
+            <>
+              {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- panning, and Escape from any point clears the selection; each point is a button */}
+              <svg
+                ref={svgRef}
+                className={svgClass}
+                role="group"
+                aria-label="知識圖譜；可用 Tab 鍵逐一瀏覽各個點，按 Enter 開啟詳情"
+                style={{ "--k": transform.k } as CSSProperties}
+                onPointerDown={onSvgPointerDown}
+                onPointerMove={onSvgPointerMove}
+                onPointerUp={onSvgPointerUp}
+                onPointerCancel={onSvgPointerUp}
+                onKeyDown={(ev) => {
+                  if (ev.key === "Escape") {
+                    setSelected(null);
+                    setHovered(null);
+                    hideTip();
+                  }
+                }}
+              >
+                <defs>
+                  {EDGE_ORDER.filter((kind) => EDGE_KINDS[kind].arrow).map((kind) => (
+                    <g key={kind}>
+                      <marker
+                        id={`graph-arrow-${kind}`}
+                        viewBox="0 0 10 10"
+                        refX={9}
+                        refY={5}
+                        markerUnits="userSpaceOnUse"
+                        markerWidth={10}
+                        markerHeight={10}
+                        orient="auto"
+                      >
+                        <path d="M0,1 L10,5 L0,9 Z" fill={EDGE_COLOR[kind]} />
+                      </marker>
+                      <marker
+                        id={`graph-arrow-${kind}-cross`}
+                        viewBox="0 0 10 10"
+                        refX={9}
+                        refY={5}
+                        markerUnits="userSpaceOnUse"
+                        markerWidth={10}
+                        markerHeight={10}
+                        orient="auto"
+                      >
+                        <path d="M0,1 L10,5 L0,9 Z" fill={CROSS_COLOR} />
+                      </marker>
+                    </g>
+                  ))}
+                </defs>
+                <g transform={`translate(${transform.x},${transform.y}) scale(${transform.k})`}>
+                  <g>
+                    {drawn.edges.map((edge) => {
+                      const source = posById.get(edge.source);
+                      const target = posById.get(edge.target);
+                      if (!source || !target) return null;
+                      const arrow = EDGE_KINDS[edge.kind].arrow;
+                      return (
+                        <path
+                          key={edge.id}
+                          className={`graph-edge e-${edge.kind}${edge.cross ? " cross" : ""}${active && (edge.source === active || edge.target === active) ? " hl" : ""}`}
+                          d={pathFor(source, target, edge.kind)}
+                          markerEnd={arrow ? `url(#graph-arrow-${edge.kind}${edge.cross ? "-cross" : ""})` : undefined}
+                        />
+                      );
+                    })}
+                  </g>
+                  <g>
+                    {drawn.nodes.map((node) => {
+                      const r = NODE_KINDS[node.kind].radius;
+                      const owner = ownerOf(model, node);
+                      const isHl = hlSet.has(node.id);
+                      const isMatch = matchSet.has(node.id);
+                      const cls = `graph-node kind-${node.kind}`
+                        + (isHl ? " hl" : "")
+                        + (isMatch ? " match" : "")
+                        + (selected === node.id ? " sel" : "")
+                        + (transform.k >= 1.6 || isHl || isMatch ? " lab" : "")
+                        + (node.deleted ? " deleted" : "");
+                      return (
+                        <g
+                          key={node.id}
+                          className={cls}
+                          transform={`translate(${node.x ?? 0},${node.y ?? 0})`}
+                          tabIndex={0}
+                          role="button"
+                          aria-label={`${NODE_KINDS[node.kind].name}：${node.label}${owner && node.kind !== "teacher" ? `（${owner}）` : ""}${node.deleted ? "（已刪除）" : ""}`}
+                          aria-pressed={selected === node.id}
+                          onPointerDown={(ev) => onNodePointerDown(ev, node)}
+                          onMouseEnter={(ev) => {
+                            setHovered(node.id);
+                            showTip(node, ev.clientX, ev.clientY);
+                          }}
+                          onMouseMove={(ev) => {
+                            if (tipNode && tipNode.id === node.id) showTip(node, ev.clientX, ev.clientY);
+                          }}
+                          onMouseLeave={() => {
+                            setHovered(null);
+                            hideTip();
+                          }}
+                          onFocus={(ev) => {
+                            setHovered(node.id);
+                            const box = ev.currentTarget.getBoundingClientRect();
+                            showTip(node, box.left + box.width / 2, box.top);
+                          }}
+                          onBlur={() => {
+                            setHovered(null);
+                            hideTip();
+                          }}
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            if (suppressClick.current) {
+                              suppressClick.current = false;
+                              return;
+                            }
+                            selectNode(node);
+                          }}
+                          onKeyDown={(ev) => {
+                            if (ev.key === "Enter" || ev.key === " ") {
+                              ev.preventDefault();
+                              selectNode(node);
+                            }
+                          }}
+                        >
+                          <circle className="graph-ring" r={r * 1.3 + 4} />
+                          <path className={`graph-shape k-${node.kind}`} d={shapePath(node.kind, r)} />
+                          <text className="graph-label" y={r * 1.3 + 3}>{truncate(node.label)}</text>
+                        </g>
+                      );
+                    })}
+                  </g>
+                  <g pointerEvents="none">
+                    {drawn.nodes.filter((node) => node.kind === "teacher").map((node) => (
+                      <text
+                        key={`tl-${node.id}`}
+                        className={`graph-tlabel${hlSet.has(node.id) ? " hl" : ""}`}
+                        transform={`translate(${node.x ?? 0},${(node.y ?? 0) - NODE_KINDS.teacher.radius - 6})`}
+                      >
+                        {node.label}
+                      </text>
+                    ))}
+                  </g>
+                </g>
+              </svg>
+              <div className="graph-hint">拖曳空白處平移，滾輪縮放；點一下看詳情</div>
+              <div className="graph-tip" role="tooltip" ref={tipRef} hidden={tipNode === null}>
+                {tipNode ? (
+                  <>
+                    <b>{NODE_KINDS[tipNode.kind].name}</b>　{tipNode.label}
+                    <br />
+                    {tipNode.kind === "teacher" ? "" : ownerOf(model, tipNode) ? `老師 ${ownerOf(model, tipNode)} · ` : "平台／公共 · "}
+                    建立 {formatDate(tipNode.created_at)}
+                  </>
+                ) : null}
+              </div>
+            </>
+          )}
+        </div>
+        <p className="graph-count" role="status">顯示 {drawn.nodes.length} 個點、{drawn.edges.length} 條線</p>
+        <div className="graph-legend" aria-label="圖例">
+          <span className="graph-legend-group">
+            <strong>點</strong>
+            {NODE_ORDER.map((kind) => (
+              <span className="graph-legend-item" key={kind}>
+                <NodeSwatch kind={kind} />
+                {NODE_KINDS[kind].name}
+              </span>
+            ))}
+          </span>
+          <span className="graph-legend-group">
+            <strong>線</strong>
+            {EDGE_ORDER.map((kind) => (
+              <span className="graph-legend-item" key={kind}>
+                <EdgeSwatch kind={kind} />
+                {EDGE_KINDS[kind].name}
+              </span>
+            ))}
+            <span className="graph-legend-item">橘紅色＝跨老師；箭頭指向被引用的一方</span>
+          </span>
+        </div>
+      </div>
+      <aside className="graph-detail" aria-label="詳情" aria-live="polite">
+        <div className="research-detail">
+          {sel === null ? (
+            <>
+              <h2>詳情</h2>
+              <p className="research-muted">點選（或用 Tab 鍵移到並按 Enter）圖上的任一個點，這裡會列出它的建立日期、數量與所有關聯。</p>
+              <p className="research-muted">拖曳空白處可平移，滾輪可縮放，點本身也可以拖動。</p>
+            </>
+          ) : (
+            <>
+              <p className="graph-kind-chip">
+                <NodeSwatch kind={sel.kind} />
+                {NODE_KINDS[sel.kind].name}
+              </p>
+              <h2>{sel.label || "（未命名）"}</h2>
+              <dl className="graph-detail-dl">
+                <dt>老師</dt>
+                <dd>
+                  {ownerOf(model, sel)
+                    ? `${ownerOf(model, sel)}${sel.kind === "resource" ? "（分享者）" : ""}`
+                    : "無（平台或公共）"}
+                </dd>
+                <dt>建立日期</dt>
+                <dd>{formatDate(sel.created_at)}</dd>
+                {sel.deleted ? (
+                  <>
+                    <dt>狀態</dt>
+                    <dd>已刪除</dd>
+                  </>
+                ) : null}
+              </dl>
+              <h3>數量</h3>
+              <ul className="graph-counts">
+                {counts(sel, model).map((line) => <li key={line}>{line}</li>)}
+              </ul>
+              <h3>關聯</h3>
+              {groups.length === 0 ? (
+                <p className="research-muted">目前篩選下，沒有看得到的關聯。</p>
+              ) : (
+                groups.map((group) => (
+                  <div key={`${group.kind}:${group.direction}`}>
+                    <h4>{group.title}（{EDGE_KINDS[group.kind].name}）</h4>
+                    <ul className="graph-conn-list">
+                      {group.items.map((item) => {
+                        const owner = ownerOf(model, item.node);
+                        return (
+                          <li key={item.node.id}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                selectNode(item.node);
+                                const point = posById.get(item.node.id);
+                                if (point) centerOn(point);
+                              }}
+                            >
+                              {item.node.label || "（未命名）"}{" "}
+                              <span className="research-muted">
+                                {NODE_KINDS[item.node.kind].name}
+                                {owner && item.node.kind !== "teacher" ? ` · ${owner}` : ""}
+                                {item.cross ? " · 跨老師" : ""}
+                              </span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                ))
+              )}
+              {sel.kind === "teacher" && sel.teacher_id !== null ? (
+                <div className="research-controls">
+                  <button
+                    type="button"
+                    className="research-primary"
+                    onClick={openTeacher(sel.teacher_id, sel.label)}
+                  >
+                    看這位老師
+                  </button>
+                </div>
+              ) : null}
+            </>
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+}

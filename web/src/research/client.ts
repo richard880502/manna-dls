@@ -1,3 +1,5 @@
+import type { Graph } from "./graphModel";
+
 export interface Session { research_id: string; expires_at: string }
 export interface Teacher {
   id: number;
@@ -109,6 +111,8 @@ export const research = {
     get<Page<CoreAssist>>(`/teachers/${teacher}/core-assists?offset=${offset}`, token, signal),
   coreDetail: (token: string, teacher: number, id: number, signal?: AbortSignal) =>
     get<Record<string, unknown>>(`/teachers/${teacher}/core-assists/${id}`, token, signal),
+  /** #366: every point and recorded link (the overview); 400 past 2,000 points. */
+  graph: (token: string, signal?: AbortSignal) => get<Graph>("/graph?scope=all", token, signal),
   timeline: (token: string, worksheet: number, offset: number, signal?: AbortSignal) =>
     get<Page<Entry>>(`/worksheets/${worksheet}/timeline?offset=${offset}`, token, signal),
   detail: (token: string, worksheet: number, entry: Entry, signal?: AbortSignal) =>

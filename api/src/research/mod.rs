@@ -26,6 +26,8 @@ use crate::AppState;
 const MAX_PAGE: i32 = 100;
 const MAX_EXPORT: i32 = 500;
 const REAUTH_HOURS: i32 = 12;
+/// The graph view draws at most this many points; a larger scope must be narrowed first.
+const MAX_GRAPH_NODES: i64 = 2_000;
 
 /// Reject a writer login even if it was mistakenly supplied in the reader setting. A reader
 /// also starts read-only transactions and cannot query teachers' identity or session tables.
@@ -134,6 +136,7 @@ pub(crate) fn router() -> Router<AppState> {
             "/teachers/{teacher_id}/core-export",
             get(core_export::download),
         )
+        .route("/graph", get(graph))
         .route("/worksheets/{id}/timeline", get(timeline))
         .route("/worksheets/{id}/events/{kind}/{event_id}", get(event))
         .route("/worksheets/{id}/export", get(export::download))
@@ -406,5 +409,42 @@ async fn event(
         json!({ "worksheet_id": id, "kind": kind, "event_id": event_id }),
     )
     .await?;
+    Ok(Json(value))
+}
+
+#[derive(Deserialize)]
+struct GraphQuery {
+    scope: Option<String>,
+    id: Option<i64>,
+}
+
+/// Every point of `research.graph_nodes` and every edge of `research.graph_edges` whose two ends
+/// are drawn (#366). Only the overview (`scope=all`) exists so far.
+async fn graph(
+    State(state): State<AppState>,
+    access: Access,
+    ApiQuery(query): ApiQuery<GraphQuery>,
+) -> AppResult<Json<Value>> {
+    if query.scope.as_deref().unwrap_or("all") != "all" || query.id.is_some() {
+        return Err(AppError::bad_request("圖譜範圍只能是全覽（scope=all）。"));
+    }
+    let value: Option<Value> = sqlx::query_scalar(
+        "WITH n AS (SELECT * FROM research.graph_nodes)
+         SELECT CASE WHEN (SELECT count(*) FROM n) > $1 THEN NULL ELSE jsonb_build_object(
+           'nodes', COALESCE((SELECT jsonb_agg(to_jsonb(n) ORDER BY n.id) FROM n), '[]'),
+           'edges', COALESCE((
+             SELECT jsonb_agg(to_jsonb(e) ORDER BY e.source, e.target, e.kind)
+               FROM research.graph_edges e
+              WHERE e.source IN (SELECT id FROM n) AND e.target IN (SELECT id FROM n)
+           ), '[]')
+         ) END",
+    )
+    .bind(MAX_GRAPH_NODES)
+    .fetch_one(&access.reader)
+    .await?;
+    let value = value.ok_or_else(|| {
+        AppError::bad_request("圖上的點超過 2,000 個，請先選一位老師或一份學習單再看圖譜。")
+    })?;
+    log_access(&state.db, &access, "graph", json!({ "scope": "all" })).await?;
     Ok(Json(value))
 }
