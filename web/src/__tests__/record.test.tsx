@@ -77,7 +77,7 @@ function scaffolds(api: ReturnType<typeof mockApi>) {
 
 async function openConsole() {
   const rendered = renderApp("/runs/9");
-  expect(await screen.findByRole("button", { name: "順利" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "有好事" })).toBeInTheDocument();
   return rendered;
 }
 
@@ -102,9 +102,9 @@ describe("Teach & Record console", () => {
     const user = userEvent.setup();
     await openConsole();
     // Fixed SVG icons, not emoji.
-    const good = screen.getByRole("button", { name: "順利" });
+    const good = screen.getByRole("button", { name: "有好事" });
     expect(good.querySelector("svg")).not.toBeNull();
-    expect(good).toHaveAccessibleName("順利");
+    expect(good).toHaveAccessibleName("有好事");
 
     const before = Date.now();
     await user.click(good);
@@ -121,11 +121,11 @@ describe("Teach & Record console", () => {
     expect(await screen.findByText("全部已同步")).toBeInTheDocument();
     expect(window.localStorage.getItem(QUEUE_KEY)).toBeNull();
     expect(server.events.size).toBe(1);
-    expect(screen.getByText(/^已記下：順利/)).toBeInTheDocument();
+    expect(screen.getByText(/^已記下：有好事/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "這節課記了 1 次" })).toBeInTheDocument();
 
     // Scaffold: console shown, first tap used (once).
-    await user.click(screen.getByRole("button", { name: "卡住" }));
+    await user.click(screen.getByRole("button", { name: "有問題" }));
     await waitFor(() => expect(server.events.size).toBe(2));
     expect(scaffolds(api)).toEqual([
       { scaffold_code: "SC-RECORD", action: "show" },
@@ -141,8 +141,8 @@ describe("Teach & Record console", () => {
     const user = userEvent.setup();
     await openConsole();
 
-    await user.click(screen.getByRole("button", { name: "順利" }));
-    await user.click(screen.getByRole("button", { name: "卡住" }));
+    await user.click(screen.getByRole("button", { name: "有好事" }));
+    await user.click(screen.getByRole("button", { name: "有問題" }));
     expect(await screen.findByText(/^2 筆待同步：目前離線/)).toBeInTheDocument();
     expect(screen.getAllByText("待同步")).toHaveLength(2);
     expect(JSON.parse(window.localStorage.getItem(QUEUE_KEY) ?? "[]")).toHaveLength(2);
@@ -166,12 +166,12 @@ describe("Teach & Record console", () => {
     const api = mockApi({ ...baseRoutes(), "GET /api/runs/9": runDetail(), [`POST ${SYNC}`]: handler });
     const user = userEvent.setup();
     await openConsole();
-    await user.click(screen.getByRole("button", { name: "順利" }));
+    await user.click(screen.getByRole("button", { name: "有好事" }));
     await user.click(await screen.findByRole("button", { name: "立即重試" }));
     expect(await screen.findByText("全部已同步")).toBeInTheDocument();
     expect(api.callsTo("POST", SYNC)).toHaveLength(2);
     expect(server.events.size).toBe(1);
-    expect(screen.getAllByRole("listitem", { name: /順利$/ })).toHaveLength(1);
+    expect(screen.getAllByRole("listitem", { name: /有好事$/ })).toHaveLength(1);
   });
 
   it("undo removes the last tap and switching / deleting append ops", async () => {
@@ -182,20 +182,20 @@ describe("Teach & Record console", () => {
     await openConsole();
     expect(screen.getByRole("button", { name: "復原上一筆" })).toBeDisabled();
 
-    await user.click(screen.getByRole("button", { name: "順利" }));
-    await user.click(screen.getByRole("button", { name: "卡住" }));
+    await user.click(screen.getByRole("button", { name: "有好事" }));
+    await user.click(screen.getByRole("button", { name: "有問題" }));
     await waitFor(() => expect(server.events.size).toBe(2));
     const [first, second] = opsSent(api);
 
     await user.click(screen.getByRole("button", { name: "復原上一筆" }));
     await waitFor(() => expect(server.events.size).toBe(1));
     expect(opsSent(api).at(-1)).toMatchObject({ kind: "undo", device_event_id: second?.device_event_id });
-    expect(screen.queryAllByRole("listitem", { name: /卡住$/ })).toHaveLength(0);
-    expect(screen.getByText(/^已記下：順利/)).toBeInTheDocument();
+    expect(screen.queryAllByRole("listitem", { name: /有問題$/ })).toHaveLength(0);
+    expect(screen.getByText(/^已記下：有好事/)).toBeInTheDocument();
 
-    // Switch 順利 → 卡住, then delete it (with confirmation).
-    const row = screen.getByRole("listitem", { name: /順利$/ });
-    await user.click(within(row).getByRole("button", { name: "改成卡住" }));
+    // Switch 有好事 → 有問題, then delete it (with confirmation).
+    const row = screen.getByRole("listitem", { name: /有好事$/ });
+    await user.click(within(row).getByRole("button", { name: "改成有問題" }));
     await waitFor(() =>
       expect(opsSent(api).at(-1)).toMatchObject({
         kind: "edit",
@@ -203,7 +203,7 @@ describe("Teach & Record console", () => {
         polarity: "stuck",
       }),
     );
-    const stuckRow = await screen.findByRole("listitem", { name: /卡住$/ });
+    const stuckRow = await screen.findByRole("listitem", { name: /有問題$/ });
     await user.click(within(stuckRow).getByRole("button", { name: "刪除" }));
     await user.click(within(stuckRow).getByRole("button", { name: "確定刪除" }));
     await waitFor(() => expect(server.events.size).toBe(0));
@@ -219,14 +219,14 @@ describe("Teach & Record console", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
 
-    await user.click(screen.getByRole("button", { name: "順利" }));
+    await user.click(screen.getByRole("button", { name: "有好事" }));
     const note = screen.getByLabelText("加一句話（可略過）");
     expect(screen.getByText(/秒沒有動作會自動收起/)).toHaveTextContent(
       `不要寫學生姓名。${NOTE_IDLE_SECONDS} 秒沒有動作會自動收起`,
     );
     await user.type(note, "例句太難");
     // Tap again right away: not blocked; the sentence goes to the first bookmark.
-    const stuck = screen.getByRole("button", { name: "卡住" });
+    const stuck = screen.getByRole("button", { name: "有問題" });
     expect(stuck).toBeEnabled();
     await user.click(stuck);
     await waitFor(() => expect(server.events.size).toBe(2));
@@ -263,7 +263,7 @@ describe("Teach & Record console", () => {
     );
 
     // Untouched field just collapses, nothing is sent.
-    await user.click(screen.getByRole("button", { name: "順利" }));
+    await user.click(screen.getByRole("button", { name: "有好事" }));
     act(() => {
       vi.advanceTimersByTime(NOTE_IDLE_SECONDS * 1000 + 100);
     });
@@ -285,7 +285,7 @@ describe("Teach & Record console", () => {
     });
     const user = userEvent.setup();
     const { router } = await openConsole();
-    await user.click(screen.getByRole("button", { name: "結束本節課" }));
+    await user.click(screen.getByRole("button", { name: "下課" }));
     expect(api.callsTo("POST", "/api/runs/9/end")).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "確定結束並回顧" }));
     // The console has a heading with the same title, so wait for the review page itself:
@@ -294,6 +294,53 @@ describe("Teach & Record console", () => {
     expect(api.callsTo("POST", "/api/runs/9/end")).toHaveLength(1);
     expect(await screen.findByRole("heading", { name: "教案步驟" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "第 1 課：Not only… but also", level: 1 })).toBeInTheDocument();
+  });
+
+  it("shows the 50-minute summary after a device wakes offline, and syncs the tap on reconnect", async () => {
+    signIn();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const start = "2026-11-12T01:00:00Z";
+    const deadline = "2026-11-12T01:50:00Z";
+    vi.setSystemTime(new Date("2026-11-12T01:49:59Z"));
+    let online = true;
+    const server = fakeRecordServer();
+    const api = mockApi({
+      ...baseRoutes(),
+      "GET /api/runs/9": () => {
+        if (!online) throw new TypeError("Failed to fetch");
+        return runDetail({
+          started_at: start,
+          auto_end_at: deadline,
+          ended_at: Date.now() >= Date.parse(deadline) ? deadline : null,
+          events: [...server.events.values()],
+        });
+      },
+      [`POST ${SYNC}`]: (call: MockCall) => {
+        if (!online) throw new TypeError("Failed to fetch");
+        return { ...server.apply((call.body as { ops: RecordOp[] }).ops), ended_at: deadline };
+      },
+    });
+    const { router } = await openConsole();
+    expect(screen.getByLabelText("已上課時間")).toHaveTextContent("49:59");
+    online = false;
+    fireEvent.click(screen.getByRole("button", { name: "有好事" }));
+    await waitFor(() => expect(opsSent(api)).toHaveLength(1));
+
+    act(() => {
+      vi.setSystemTime(new Date("2026-11-12T01:55:00Z"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    const timeline = within(await screen.findByRole("region", { name: "這節課的時間軸" }));
+    expect(timeline.getByText("50:00")).toBeInTheDocument();
+    expect(timeline.getByText("49:59")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "有好事" })).not.toBeInTheDocument();
+    expect(screen.getByText("有好事 1 次")).toBeInTheDocument();
+
+    online = true;
+    act(() => window.dispatchEvent(new Event("online")));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/runs/9/review"));
+    expect(server.events.size).toBe(1);
+    expect(await screen.findByText("有好事 1 次")).toBeInTheDocument();
   });
 
   it("QR pairing shows a single-use code as a QR image and can be revoked", async () => {
@@ -351,12 +398,12 @@ describe("Picture-in-Picture", () => {
 
     const pip = within(pipDoc.body);
     expect(requestWindow).toHaveBeenCalledWith({ width: 360, height: 300 });
-    fireEvent.click(await pip.findByRole("button", { name: "卡住" }));
+    fireEvent.click(await pip.findByRole("button", { name: "有問題" }));
     await waitFor(() => expect(server.events.size).toBe(1));
     expect(opsSent(api)[0]).toMatchObject({ kind: "create", polarity: "stuck", via: "pip" });
     expect(scaffolds(api)).toContainEqual({ scaffold_code: "SC-RECORD", action: "expand", trigger: "pip" });
     // The main console shows the bookmark from the small window too.
-    expect(await screen.findByRole("listitem", { name: /卡住$/ })).toBeInTheDocument();
+    expect(await screen.findByRole("listitem", { name: /有問題$/ })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "關閉子母畫面小視窗" }));
     expect(close).toHaveBeenCalled();
     frame.remove();
@@ -417,9 +464,21 @@ describe("課後補寫", () => {
     expect(plan.getByText("改寫倒裝句")).toBeInTheDocument();
     const cards = screen.getAllByRole("article");
     expect(cards.map((c) => c.getAttribute("aria-label"))).toEqual([
-      expect.stringMatching(/卡住$/),
-      expect.stringMatching(/順利$/),
+      expect.stringMatching(/有問題$/),
+      expect.stringMatching(/有好事$/),
     ]);
+    const timeline = within(screen.getByRole("region", { name: "這節課的時間軸" }));
+    expect(timeline.getByText("00:00")).toBeInTheDocument();
+    expect(timeline.getByText("50:00")).toBeInTheDocument();
+    expect(screen.getByText("有好事 1 次")).toBeInTheDocument();
+    expect(screen.getByText("有問題 1 次")).toBeInTheDocument();
+    await user.click(timeline.getByRole("button", { name: "10:00 有問題" }));
+    const note = timeline.getByText("例句太難");
+    expect(note).toBeVisible();
+    const disclosure = note.closest("details")!;
+    expect(within(disclosure).getByRole("link", { name: "補寫或修改這筆" })).toHaveAttribute("href", "#record-event-ev-1");
+    expect(disclosure.querySelector("summary")).toHaveFocus();
+
     const first = within(cards[0] as HTMLElement);
     expect(first.getByText("「例句太難」")).toBeInTheDocument();
     expect(first.getByText(/不要寫學生姓名/)).toBeInTheDocument();
@@ -504,7 +563,7 @@ describe("課後補寫", () => {
     });
     const user = userEvent.setup();
     renderApp("/runs/9/review");
-    const card = within(await screen.findByRole("article", { name: /卡住$/ }));
+    const card = within(await screen.findByRole("article", { name: /有問題$/ }));
     await user.click(card.getByRole("button", { name: "改一句話" }));
     const input = card.getByLabelText("一句話");
     await user.clear(input);
@@ -535,7 +594,7 @@ describe("課後補寫 never drops an unsaved bookmark choice (R2c, regression f
 
   async function openReview() {
     const rendered = renderApp("/runs/9/review");
-    const card = within(await screen.findByRole("article", { name: /卡住$/ }));
+    const card = within(await screen.findByRole("article", { name: /有問題$/ }));
     return { ...rendered, card };
   }
 
@@ -632,7 +691,7 @@ describe("starting a run", () => {
     const start = await screen.findByRole("button", { name: "開始上課" });
     expect(start).toHaveClass("secondary-button");
     await user.click(start);
-    expect(await screen.findByRole("button", { name: "順利" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "有好事" })).toBeInTheDocument();
     expect(api.callsTo("POST", "/api/lessons/7/runs")).toHaveLength(1);
   });
 
@@ -654,7 +713,7 @@ describe("starting a run", () => {
     const user = userEvent.setup();
     renderApp("/classes");
     await user.click(await screen.findByRole("button", { name: "開始上課" }));
-    expect(await screen.findByRole("button", { name: "順利" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "有好事" })).toBeInTheDocument();
     expect(api.lastBody("POST", "/api/lessons/7/runs")).toEqual({ class_id: 3 });
     expect(api.callsTo("GET", "/api/lessons/7/runs")).toHaveLength(1);
   });
@@ -694,7 +753,7 @@ describe("phone remote", () => {
     });
     const user = userEvent.setup();
     renderApp("/remote");
-    const good = await screen.findByRole("button", { name: "順利" });
+    const good = await screen.findByRole("button", { name: "有好事" });
     const pair = api.callsTo("POST", "/api/remote/pair")[0];
     expect(pair?.body).toEqual({ code: "c0ffee", device_type: "desktop" });
     expect(pair?.headers.Authorization).toBeUndefined();
@@ -724,6 +783,6 @@ describe("phone remote", () => {
     });
     renderApp("/remote");
     expect(await screen.findByText(/這個 QR Code 已過期/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "順利" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "有好事" })).not.toBeInTheDocument();
   });
 });

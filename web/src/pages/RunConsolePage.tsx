@@ -1,4 +1,4 @@
-import { clock, clockWithSeconds, elapsed } from "../lib/time";
+import { clock } from "../lib/time";
 import { useNow } from "../lib/useNow";
 import { usePoll } from "../lib/usePoll";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -13,12 +13,13 @@ import { NoteField } from "../components/record/NoteField";
 import { PipControl } from "../components/record/PipControl";
 import { QrPanel, logQrOpened } from "../components/record/QrPanel";
 import { PolarityIcon } from "../components/record/RecordIcons";
+import { RunSummary } from "../components/record/RunSummary";
 import { TapPad } from "../components/record/TapPad";
 import { POLARITY_LABELS } from "../lib/labels";
 import { isUnreachable } from "../lib/offline";
 import { detectDeviceType, editOp, removeOp, useRecordSync } from "../lib/recordQueue";
 import { loadRunSnapshot, removeRunSnapshot, saveRunSnapshot } from "../lib/runSnapshot";
-import { runQueueScope } from "../lib/runs";
+import { runEndedAt, runQueueScope, runTime } from "../lib/runs";
 import { logScaffold } from "../lib/scaffold";
 import { useTapper } from "../lib/useTapper";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
@@ -86,10 +87,34 @@ export function RunConsolePage() {
     if (server && detail?.id === runId) saveRunSnapshot({ ...detail, ...server });
   }, [detail, state, runId, sync]);
 
-  const open = detail !== null && detail.ended_at === null;
-  const [now] = useNow(open);
+  const confirmedEnd = state.endedAt ?? detail?.ended_at ?? null;
+  const [now, refreshNow] = useNow(detail !== null && confirmedEnd === null);
+  const endedAt = confirmedEnd ?? (detail && runEndedAt(detail, now));
+  const open = detail !== null && endedAt === null;
+  usePoll(detail !== null && confirmedEnd === null, refresh, RUN_POLL_MS, { scope: runId });
 
-  usePoll(open, refresh, RUN_POLL_MS, { scope: runId });
+  useEffect(() => {
+    window.addEventListener("focus", refreshNow);
+    document.addEventListener("visibilitychange", refreshNow);
+    return () => {
+      window.removeEventListener("focus", refreshNow);
+      document.removeEventListener("visibilitychange", refreshNow);
+    };
+  }, [refreshNow]);
+  useEffect(() => {
+    if (!endedAt || confirmedEnd) return;
+    const confirmExpiry = () => void refresh().catch(() => undefined);
+    confirmExpiry();
+    window.addEventListener("online", confirmExpiry);
+    return () => window.removeEventListener("online", confirmExpiry);
+  }, [confirmedEnd, endedAt, refresh]);
+  useEffect(() => {
+    const deadline = detail?.auto_end_at;
+    if (deadline && confirmedEnd && Date.parse(confirmedEnd) === Date.parse(deadline)
+        && state.pending === 0 && !state.syncing) {
+      void navigate(`/runs/${runId}/review`, { replace: true });
+    }
+  }, [confirmedEnd, detail?.auto_end_at, navigate, runId, state.pending, state.syncing]);
 
   useEffect(() => {
     if (open && !shownLogged.current) {
@@ -99,6 +124,7 @@ export function RunConsolePage() {
   }, [open]);
 
   const tap = (polarity: Polarity, via?: "console" | "pip") => {
+    if (!detail || confirmedEnd || runEndedAt(detail, Date.now())) return;
     tapper.tap(polarity, via);
     if (!usedLogged.current) {
       usedLogged.current = true;
@@ -143,9 +169,13 @@ export function RunConsolePage() {
           <MetaList className="lead" items={context} />
         </div>
         <Notice tone="info">
-          這節課已在 {clock(detail.ended_at)} 結束。書籤可以在回顧頁補寫或更正。{" "}
+          這節課已在 {clock(endedAt)} 下課。書籤可以在回顧頁補寫或更正。{" "}
           <Link to={`/runs/${runId}/review`}>前往課後補寫</Link>
         </Notice>
+        <SyncStatus state={state} onRetry={() => void sync.retry()} />
+        {endedAt && (
+          <RunSummary events={state.events} startedAt={detail.started_at} endedAt={endedAt} reviewPath={`/runs/${runId}/review`} />
+        )}
       </section>
     );
   }
@@ -162,7 +192,7 @@ export function RunConsolePage() {
           aria-expanded={confirmEnd}
           onClick={() => setConfirmEnd(true)}
         >
-          結束本節課
+          下課
         </button>
       </TopBarSlot>
 
@@ -187,11 +217,11 @@ export function RunConsolePage() {
           <h1 id="run-heading" tabIndex={-1}>{detail.lesson_title}</h1>
         </div>
         <time className="clock" aria-label="已上課時間">
-          {elapsed(now - Date.parse(detail.started_at))}
+          {runTime(now - Date.parse(detail.started_at))}
         </time>
       </div>
 
-      <TapPad onTap={(p) => tap(p)} onUndo={tapper.undo} lastEvent={tapper.lastEvent} />
+      <TapPad onTap={(p) => tap(p)} onUndo={tapper.undo} lastEvent={tapper.lastEvent} startedAt={detail.started_at} />
       {/* Below the buttons: a status that appears on each tap must not move them under her thumb. */}
       <SyncStatus state={state} onRetry={() => void sync.retry()} />
       {unreached && (
@@ -221,7 +251,7 @@ export function RunConsolePage() {
             </button>
             <PipControl>
               <strong className="pip-title">{detail.lesson_title}</strong>
-              <TapPad compact onTap={(p) => tap(p, "pip")} onUndo={tapper.undo} lastEvent={tapper.lastEvent} />
+              <TapPad compact onTap={(p) => tap(p, "pip")} onUndo={tapper.undo} lastEvent={tapper.lastEvent} startedAt={detail.started_at} />
               <small className="pip-sync">{state.pending === 0 ? "全部已同步" : `${state.pending} 筆待同步`}</small>
             </PipControl>
           </div>
@@ -233,24 +263,27 @@ export function RunConsolePage() {
           <p className="empty-line">還沒有書籤。沒有書籤也沒關係。</p>
         ) : (
           <ol className="live-log record-log">
-            {[...events].reverse().map((ev) => (
-              <li key={ev.device_event_id} aria-label={`${clockWithSeconds(ev.device_ts)} ${POLARITY_LABELS[ev.polarity]}`}>
-                <time>{clockWithSeconds(ev.device_ts)}</time>
-                <div className="event-main">
-                  <span className={`record-pill record-pill-${ev.polarity}`}>
-                    <PolarityIcon polarity={ev.polarity} size={16} />
-                    {POLARITY_LABELS[ev.polarity]}
-                  </span>
-                  {ev.note && <span className="record-note">{ev.note}</span>}
-                  {ev.pending && <span className="pending-tag">待同步</span>}
-                </div>
-                <EventControls
-                  event={ev}
-                  onEdit={(change) => sync.enqueue(editOp(ev.device_event_id, change))}
-                  onDelete={() => sync.enqueue(removeOp("delete", ev.device_event_id))}
-                />
-              </li>
-            ))}
+            {[...events].reverse().map((ev) => {
+              const offset = runTime(Date.parse(ev.device_ts) - Date.parse(detail.started_at));
+              return (
+                <li key={ev.device_event_id} aria-label={`${offset} ${POLARITY_LABELS[ev.polarity]}`}>
+                  <time>{offset}</time>
+                  <div className="event-main">
+                    <span className={`record-pill record-pill-${ev.polarity}`}>
+                      <PolarityIcon polarity={ev.polarity} size={16} />
+                      {POLARITY_LABELS[ev.polarity]}
+                    </span>
+                    {ev.note && <span className="record-note">{ev.note}</span>}
+                    {ev.pending && <span className="pending-tag">待同步</span>}
+                  </div>
+                  <EventControls
+                    event={ev}
+                    onEdit={(change) => sync.enqueue(editOp(ev.device_event_id, change))}
+                    onDelete={() => sync.enqueue(removeOp("delete", ev.device_event_id))}
+                  />
+                </li>
+              );
+            })}
           </ol>
         )}
         <p className="quiet-note console-foot">

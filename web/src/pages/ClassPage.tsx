@@ -507,8 +507,8 @@ export function ClassPage() {
                       className="meta"
                       items={[
                         shortDate(r.started_at),
-                        `順利 ${r.good_count} 次`,
-                        `卡住 ${r.stuck_count} 次`,
+                        `有好事 ${r.good_count} 次`,
+                        `有問題 ${r.stuck_count} 次`,
                         open ? "上課中" : r.review_completed_at ? "已補寫" : "還沒補寫",
                       ]}
                     />

@@ -11,6 +11,7 @@ use sqlx::PgPool;
 
 use crate::auth::{new_token, sha256_hex, AuthTeacher};
 use crate::error::{ApiJson, ApiJsonOrDefault, ApiPath, ApiQuery, AppError, AppResult};
+use crate::record::clock::{expire_runs, LESSON_MINUTES};
 use crate::record::sync::{
     run_events, sync_ops, RecordEvent, SyncRequest, SyncResponse, EVENT_COLS,
 };
@@ -32,6 +33,7 @@ pub struct LessonRun {
     pub unit_title: String,
     pub started_at: DateTime<Utc>,
     pub ended_at: Option<DateTime<Utc>>,
+    pub auto_end_at: Option<DateTime<Utc>>,
     pub review_completed_at: Option<DateTime<Utc>>,
     pub good_count: i64,
     pub stuck_count: i64,
@@ -43,7 +45,7 @@ pub struct LessonRun {
 /// Runs whose lesson and unit still exist; callers add the ownership / id filters.
 const RUN_SELECT: &str = "
     SELECT r.id, r.lesson_id, l.title AS lesson_title, l.unit_id, u.title AS unit_title,
-           r.started_at, r.ended_at, r.review_completed_at,
+           r.started_at, r.ended_at, r.auto_end_at, r.review_completed_at,
            (SELECT COUNT(*) FROM record_events e
              WHERE e.lesson_run_id = r.id AND e.deleted_at IS NULL AND e.polarity = 'good') AS good_count,
            (SELECT COUNT(*) FROM record_events e
@@ -96,6 +98,7 @@ pub struct RunDetail {
 
 /// The run if it belongs to one of the teacher's (non-deleted) lessons; otherwise 404.
 pub async fn owned_run(db: &PgPool, run_id: i64, teacher_id: i64) -> AppResult<LessonRun> {
+    expire_runs(db).await?;
     sqlx::query_as(&format!("{RUN_SELECT} AND r.id = $1 AND u.teacher_id = $2"))
         .bind(run_id)
         .bind(teacher_id)
@@ -155,6 +158,7 @@ pub async fn list_mine(
     if let Some(class_id) = q.class_id {
         owned_class(&state.db, class_id, teacher.id()).await?;
     }
+    expire_runs(&state.db).await?;
     let runs = sqlx::query_as(&format!(
         "{RUN_SELECT} AND u.teacher_id = $1 AND ($2::bigint IS NULL OR r.class_id = $2)
           ORDER BY (r.ended_at IS NULL) DESC, r.started_at DESC, r.id DESC LIMIT 100"
@@ -176,6 +180,7 @@ pub async fn list_for_lesson(
     if let Some(class_id) = q.class_id {
         owned_class(&state.db, class_id, teacher.id()).await?;
     }
+    expire_runs(&state.db).await?;
     let runs = sqlx::query_as(&format!(
         "{RUN_SELECT} AND r.lesson_id = $1 AND ($2::bigint IS NULL OR r.class_id = $2)
           ORDER BY r.started_at DESC, r.id DESC"
@@ -232,19 +237,21 @@ pub async fn start(
             _ => return Err(AppError::Conflict(MSG_CLASS_REQUIRED.into())),
         },
     };
+    expire_runs(&state.db).await?;
     let id: Option<i64> = sqlx::query_scalar(
         "INSERT INTO lesson_runs (lesson_id, class_id, started_at, lesson_version_id,
-                                  lesson_sop_version_id)
+                                  lesson_sop_version_id, auto_end_at)
          VALUES ($1, $2, now(),
                  (SELECT id FROM lesson_versions WHERE lesson_id = $1
                    ORDER BY version_no DESC LIMIT 1),
                  (SELECT id FROM lesson_sop_versions WHERE lesson_id = $1
-                   ORDER BY version_no DESC LIMIT 1))
+                   ORDER BY version_no DESC LIMIT 1), now() + make_interval(mins => $3))
          ON CONFLICT (lesson_id, (COALESCE(class_id, 0))) WHERE ended_at IS NULL DO NOTHING
          RETURNING id",
     )
     .bind(lesson_id)
     .bind(class_id)
+    .bind(LESSON_MINUTES)
     .fetch_optional(&state.db)
     .await?;
     let id =
@@ -282,7 +289,7 @@ pub async fn end(
     ApiPath(run_id): ApiPath<i64>,
 ) -> AppResult<Json<LessonRun>> {
     owned_run(&state.db, run_id, teacher.id()).await?;
-    sqlx::query("UPDATE lesson_runs SET ended_at = COALESCE(ended_at, now()) WHERE id = $1")
+    sqlx::query("UPDATE lesson_runs SET ended_at = COALESCE(ended_at, LEAST(now(), auto_end_at)) WHERE id = $1")
         .bind(run_id)
         .execute(&state.db)
         .await?;

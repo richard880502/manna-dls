@@ -140,6 +140,7 @@ struct NextRow {
 
 /// Adds each class's next action (two queries for the whole list).
 async fn with_next_actions(db: &PgPool, rows: Vec<ClassRow>) -> AppResult<Vec<SchoolClass>> {
+    crate::record::clock::expire_runs(db).await?;
     let ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
     let open: Vec<OpenRunRow> = sqlx::query_as(
         "SELECT DISTINCT ON (r.class_id)

@@ -1,11 +1,12 @@
 import { clock, clockWithSeconds, dateTime } from "../lib/time";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useLocation, useParams } from "react-router";
 import { api, errorMessage } from "../api/client";
 import type { Handling, PlanStepRef, ReviewRequest, RunDetail, StudentBehavior } from "../api/types";
 import { ErrorText, Loading, Notice } from "../components/common";
 import { LeaveConfirm, useLeaveGuard } from "../components/LeaveGuard";
 import { EventControls, SyncStatus } from "../components/record/EventControls";
+import { RunSummary } from "../components/record/RunSummary";
 import { PolarityIcon } from "../components/record/RecordIcons";
 import {
   BEHAVIOR_LABELS,
@@ -17,6 +18,7 @@ import {
   VIA_LABELS,
 } from "../lib/labels";
 import { editOp, removeOp, useRecordSync, type RecordSync, type ViewEvent } from "../lib/recordQueue";
+import { scrollToIdWhenReady } from "../lib/scroll";
 import { runQueueScope } from "../lib/runs";
 import { logScaffold } from "../lib/scaffold";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
@@ -48,7 +50,7 @@ interface ReviewCardProps {
   showPrivacyHint: boolean;
 }
 
-/** One bookmark: time, 順利／卡住, the in-class sentence, corrections and the optional 補寫 fields. */
+/** One bookmark: time, 有好事／有問題, the in-class sentence, corrections and the optional 補寫 fields. */
 function ReviewCard({ runId, event, steps, sync, register, onDirtyChange, showPrivacyHint }: ReviewCardProps) {
   const ids = useId();
   const server = event.server;
@@ -116,7 +118,7 @@ function ReviewCard({ runId, event, steps, sync, register, onDirtyChange, showPr
   const unknownStep = stepId !== "" && !steps.some((s) => String(s.id) === stepId);
 
   return (
-    <article className="panel-card review-card" aria-label={`${time} ${POLARITY_LABELS[event.polarity]}`}>
+    <article id={`record-event-${event.device_event_id}`} tabIndex={-1} className="panel-card review-card" aria-label={`${time} ${POLARITY_LABELS[event.polarity]}`}>
       <div className="review-card-head">
         <time>{time}</time>
         <span className={`record-pill record-pill-${event.polarity}`}>
@@ -240,6 +242,10 @@ function ReviewCard({ runId, event, steps, sync, register, onDirtyChange, showPr
 /** 課後補寫：bookmarks in time order next to the lesson's latest plan steps. Everything optional. */
 export function RunReviewPage() {
   const runId = Number(useParams().runId);
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash.startsWith("#record-event-")) return scrollToIdWhenReady(hash.slice(1));
+  }, [hash]);
   const [detail, setDetail] = useState<RunDetail | null>(null);
   useDocumentTitle(detail?.lesson_title ?? "課後補寫");
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -340,7 +346,8 @@ export function RunReviewPage() {
   if (loadError) return <ErrorText message={loadError} />;
   if (!detail) return <Loading />;
 
-  const open = detail.ended_at === null;
+  const endedAt = state.endedAt ?? detail.ended_at;
+  const open = endedAt === null;
   const steps = detail.plan?.steps ?? [];
   const events = state.events;
 
@@ -361,7 +368,7 @@ export function RunReviewPage() {
           className="kicker"
           items={[
             detail.class_name,
-            `${dateTime(detail.started_at)}${detail.ended_at ? ` 到 ${clock(detail.ended_at)}` : "（進行中）"}`,
+            `${dateTime(detail.started_at)}${endedAt ? ` 到 ${clock(endedAt)}` : "（進行中）"}`,
           ]}
         />
         <h1 id="review-heading">{detail.lesson_title}</h1>
@@ -374,12 +381,14 @@ export function RunReviewPage() {
         <Notice tone="warn">
           本節課還在進行中。<Link to={`/runs/${runId}`}>回到課堂</Link>
           <button type="button" className="ghost-button small-button review-end" onClick={() => void endNow()} disabled={busy}>
-            結束本節課
+            下課
           </button>
         </Notice>
       )}
 
       <SyncStatus state={state} onRetry={() => void sync.retry()} />
+
+      {endedAt && <RunSummary events={events} startedAt={detail.started_at} endedAt={endedAt} />}
 
       <div className="review-layout">
         <aside className="review-plan" aria-labelledby="plan-steps-heading">
@@ -408,10 +417,6 @@ export function RunReviewPage() {
         <div className="review-cards">
           <div className="card-heading">
             <h2>書籤</h2>
-            <span className="soft-tag">
-              順利 {events.filter((e) => e.polarity === "good").length}，卡住{" "}
-              {events.filter((e) => e.polarity === "stuck").length}
-            </span>
           </div>
           {events.length === 0 ? (
             <p className="empty-preview">這節課沒有書籤。沒有書籤也沒關係，可以直接完成。</p>

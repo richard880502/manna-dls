@@ -42,7 +42,7 @@ export const PRIVACY_HINT = "請不要輸入學生姓名或其他個人資料。
 
 // ---- Teach & Record ----
 
-export const POLARITY_LABELS: Record<Polarity, string> = { good: "順利", stuck: "卡住" };
+export const POLARITY_LABELS: Record<Polarity, string> = { good: "有好事", stuck: "有問題" };
 
 export const DEVICE_TYPE_LABELS: Record<DeviceType, string> = { phone: "手機", tablet: "平板", desktop: "電腦" };
 

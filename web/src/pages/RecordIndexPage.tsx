@@ -25,8 +25,8 @@ function RunRow({ run, showClass }: { run: LessonRun; showClass: boolean }) {
           className="meta"
           items={[
             shortDate(run.started_at),
-            `順利 ${run.good_count} 次`,
-            `卡住 ${run.stuck_count} 次`,
+            `有好事 ${run.good_count} 次`,
+            `有問題 ${run.stuck_count} 次`,
             open ? "上課中" : run.review_completed_at ? "已補寫" : "還沒補寫",
           ]}
         />
@@ -99,7 +99,7 @@ export function RecordIndexPage() {
       <div className="page-head">
         <h1 id="record-heading">上課紀錄</h1>
         <p className="lead">
-          上課時按「順利」或「卡住」記下那一刻，下課後再回顧、補寫。沒有書籤或沒有補寫，都沒關係。上課從班級頁或課例頁開始。
+          上課時按「有好事」或「有問題」記下那一刻，下課後再回顧、補寫。沒有書籤或沒有補寫，都沒關係。上課從班級頁或課例頁開始。
         </p>
       </div>
 

@@ -2,6 +2,7 @@
 //! review (spec §4.3, §7.1; contract: docs/API.md「Phase 1.2」). The rules are pure; the sync
 //! engine is in [`sync`]. The routes live in `routes::runs` and `routes::remote`.
 
+pub mod clock;
 pub mod sync;
 
 use chrono::{DateTime, Duration, Utc};

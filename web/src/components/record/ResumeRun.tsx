@@ -3,7 +3,9 @@ import { Link, useLocation } from "react-router";
 import { api } from "../../api/client";
 import { useApp } from "../../context/AppContext";
 import { isUnreachable } from "../../lib/offline";
+import { runEndedAt } from "../../lib/runs";
 import { listRunSnapshots, removeRunSnapshot } from "../../lib/runSnapshot";
+import { useNow } from "../../lib/useNow";
 import { isStandalone } from "../../pwa/install";
 
 /**
@@ -18,6 +20,7 @@ export function ResumeRun() {
   const shown = (teacherFromDevice || isStandalone()) && !pathname.startsWith("/runs/");
   const run = shown ? listRunSnapshots()[0] : undefined;
   const runId = run?.id;
+  const [now] = useNow(Boolean(run?.auto_end_at));
 
   // The lesson may have been ended on another device: ask, and forget it if so.
   useEffect(() => {
@@ -41,11 +44,12 @@ export function ResumeRun() {
   }, [runId, teacherFromDevice]);
 
   if (!run) return null;
+  const ended = runEndedAt(run, now) !== null;
   return (
     <p className="resume-run">
-      <span>上課中：{run.lesson_title}</span>
+      <span>{ended ? "已下課" : "上課中"}：{run.lesson_title}</span>
       <Link className="primary-button link-button" to={`/runs/${run.id}`}>
-        回到課堂
+        {ended ? "查看課堂紀錄" : "回到課堂"}
       </Link>
     </p>
   );

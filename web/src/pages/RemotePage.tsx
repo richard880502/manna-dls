@@ -1,4 +1,6 @@
 import { REMOTE_KEY, readJson, writeJson, writeStored } from "../lib/storage";
+import { runEndedAt } from "../lib/runs";
+import { useNow } from "../lib/useNow";
 import { usePoll } from "../lib/usePoll";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ApiError, errorMessage, remoteApi } from "../api/client";
@@ -16,6 +18,7 @@ export interface RemoteSession {
   token: string;
   run_id: number;
   lesson_title: string;
+  auto_end_at?: string | null;
 }
 
 /** Only used while localStorage refuses writes. */
@@ -26,7 +29,7 @@ export function loadRemoteSession(): RemoteSession | null {
   if (!value || typeof value !== "object") return null;
   const session = value as Partial<RemoteSession>;
   return typeof session.token === "string" && typeof session.run_id === "number"
-    ? { token: session.token, run_id: session.run_id, lesson_title: session.lesson_title ?? "" }
+    ? { token: session.token, run_id: session.run_id, lesson_title: session.lesson_title ?? "", auto_end_at: typeof session.auto_end_at === "string" ? session.auto_end_at : null }
     : null;
 }
 
@@ -86,6 +89,9 @@ function RemoteConsole({
       const next = await remoteApi.getRun(session.token);
       if (signal.aborted) return false;
       setRun(next);
+      if (next.auto_end_at !== undefined && next.auto_end_at !== session.auto_end_at) {
+        saveRemoteSession({ ...session, auto_end_at: next.auto_end_at });
+      }
       sync.setServerEvents(next.events, next.ended_at, stamp);
     } catch (err) {
       if (!signal.aborted && err instanceof ApiError && err.status === 401) {
@@ -95,14 +101,16 @@ function RemoteConsole({
     }
   }, REMOTE_POLL_MS, { immediate: true, scope: session.token });
 
-  const ended = (state.endedAt ?? run?.ended_at ?? null) !== null;
+  const clock = { ended_at: state.endedAt ?? run?.ended_at, auto_end_at: run?.auto_end_at ?? session.auto_end_at };
+  const [now] = useNow(!clock.ended_at && Boolean(clock.auto_end_at));
+  const ended = runEndedAt(clock, now) !== null;
 
   return (
     <RemoteShell title={run?.lesson_title || session.lesson_title}>
       {ended ? (
         <Notice tone="info">本節課已結束。課後請在電腦上補寫書籤。</Notice>
       ) : (
-        <TapPad onTap={(p) => tapper.tap(p)} onUndo={tapper.undo} lastEvent={tapper.lastEvent} />
+        <TapPad onTap={(p) => { if (!runEndedAt(clock, Date.now())) tapper.tap(p); }} onUndo={tapper.undo} lastEvent={tapper.lastEvent} />
       )}
       <SyncStatus state={state} onRetry={() => void sync.retry()} />
       <p className="remote-count">這個遙控器已記錄 {state.events.length} 筆</p>
@@ -135,7 +143,7 @@ export function RemotePage() {
     remoteApi
       .pair(code, deviceType)
       .then((res) => {
-        const s = { token: res.token, run_id: res.run.run_id, lesson_title: res.run.lesson_title };
+        const s = { token: res.token, run_id: res.run.run_id, lesson_title: res.run.lesson_title, auto_end_at: res.run.auto_end_at };
         saveRemoteSession(s);
         if (alive) setSession(s);
       })

@@ -42,7 +42,8 @@ impl FromRequestParts<AppState> for RemoteAuth {
             || AppError::Unauthorized("遙控器已失效，請在電腦上重新產生 QR Code 再掃描。".into());
         let token = bearer_token(&parts.headers).ok_or_else(expired)?;
         let row: RemoteRow = sqlx::query_as(
-            "SELECT rr.id AS remote_id, rr.lesson_run_id AS run_id, r.ended_at
+            "SELECT rr.id AS remote_id, rr.lesson_run_id AS run_id,
+                    COALESCE(r.ended_at, CASE WHEN r.auto_end_at <= now() THEN r.auto_end_at END) AS ended_at
                FROM run_remotes rr
                JOIN lesson_runs r ON r.id = rr.lesson_run_id
                JOIN lessons l ON l.id = r.lesson_id
@@ -77,24 +78,27 @@ pub struct RemoteRun {
     pub lesson_title: String,
     pub started_at: DateTime<Utc>,
     pub ended_at: Option<DateTime<Utc>>,
+    pub auto_end_at: Option<DateTime<Utc>>,
     /// Only the bookmarks this remote created.
     pub events: Vec<RecordEvent>,
 }
 
 async fn remote_run(db: &PgPool, auth: RemoteAuth) -> AppResult<RemoteRun> {
-    let (lesson_title, started_at, ended_at): (String, DateTime<Utc>, Option<DateTime<Utc>>) =
-        sqlx::query_as(
-            "SELECT l.title, r.started_at, r.ended_at
+    let (lesson_title, started_at, ended_at, auto_end_at) = sqlx::query_as(
+        "SELECT l.title, r.started_at,
+                    COALESCE(r.ended_at, CASE WHEN r.auto_end_at <= now() THEN r.auto_end_at END),
+                    r.auto_end_at
                FROM lesson_runs r JOIN lessons l ON l.id = r.lesson_id WHERE r.id = $1",
-        )
-        .bind(auth.run_id)
-        .fetch_one(db)
-        .await?;
+    )
+    .bind(auth.run_id)
+    .fetch_one(db)
+    .await?;
     Ok(RemoteRun {
         run_id: auth.run_id,
         lesson_title,
         started_at,
         ended_at,
+        auto_end_at,
         events: run_events(db, auth.run_id, Some(auth.remote_id)).await?,
     })
 }
@@ -132,7 +136,7 @@ pub async fn pair(
     let p: PairingRow = sqlx::query_as(
         "SELECT p.id, p.lesson_run_id AS run_id, p.expires_at <= now() AS expired,
                 p.used_at IS NOT NULL AS used, p.revoked_at IS NOT NULL AS revoked,
-                r.ended_at IS NOT NULL AS ended
+                (r.ended_at IS NOT NULL OR COALESCE(r.auto_end_at <= now(), false)) AS ended
            FROM run_pairings p
            JOIN lesson_runs r ON r.id = p.lesson_run_id
            JOIN lessons l ON l.id = r.lesson_id
