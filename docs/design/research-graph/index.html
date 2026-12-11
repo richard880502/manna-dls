@@ -1,0 +1,1152 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>研究儀表板圖譜草稿</title>
+<meta name="claude:search" content="研究儀表板「圖譜」檢視的設計草稿。以虛構的老師、學習單、教材與課綱條目，畫成可以篩選、搜尋、縮放、拖曳的點線圖，並能從全覽一路點進某位老師、某份學習單的脈絡。所有資料都是範例，僅供討論版面與互動。">
+<style>
+:root {
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+  color: #202424;
+  background: #f6f7f4;
+  --surface: #fff;
+  --ink: #202424;
+  --muted: #52615b;
+  --rule: #d8dfd9;
+  --accent: #235d4c;
+  --wash: #edf4ef;
+  --cross: #b4501f;
+}
+* { box-sizing: border-box; }
+html { height: 100%; overflow-x: hidden; background: #f6f7f4; }
+body { margin: 0; height: 100%; display: flex; flex-direction: column; background: #f6f7f4; color: #202424; }
+[hidden] { display: none !important; }
+button, select, input { font: inherit; }
+a { color: var(--accent); }
+button, select, input {
+  border: 1px solid var(--rule);
+  border-radius: .5rem;
+  background: var(--surface);
+  color: var(--ink);
+  padding: .4rem .7rem;
+}
+input[type="checkbox"], input[type="range"] { padding: 0; accent-color: var(--accent); }
+button { cursor: pointer; }
+button:hover, button[aria-pressed="true"] { background: var(--wash); border-color: var(--accent); }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 3px solid #bd6b3b; outline-offset: 2px; }
+h1, h2, h3, h4, p { margin-block: 0 .6rem; }
+h1 { font-size: clamp(1.6rem, 4vw, 2.25rem); }
+h2 { font-size: 1.18rem; }
+h3 { font-size: 1rem; }
+h4 { font-size: .9rem; color: var(--muted); margin-block: .6rem .25rem; }
+
+.research-header {
+  flex: none;
+  min-height: 2.6rem;
+  display: flex;
+  align-items: center;
+  gap: .85rem;
+  padding-inline: max(1rem, calc((100% - 92rem) / 2));
+  background: var(--surface);
+  border-bottom: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: .9rem;
+}
+.research-brand { color: var(--ink); font-weight: 750; font-size: 1rem; text-decoration: none; }
+.research-return { margin-left: auto; }
+.draft-banner {
+  flex: none;
+  padding: .3rem 1rem;
+  background: #f5ead4;
+  color: #654e22;
+  border-bottom: 1px solid #e2cf9f;
+  text-align: center;
+  font-weight: 650;
+}
+.research-layout {
+  flex: 1 1 0;
+  min-height: 46rem;
+  width: 100%;
+  max-width: 96rem;
+  margin: 0 auto;
+  padding: .6rem 1rem;
+  display: grid;
+  grid-template-columns: minmax(9.5rem, 13rem) minmax(0, 1fr) minmax(15rem, 20rem);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 1rem;
+  align-items: stretch;
+}
+.research-layout > * { min-height: 0; min-width: 0; overflow: auto; }
+.research-panel {
+  padding: clamp(.9rem, 2.4vw, 1.4rem);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: .85rem;
+}
+.research-muted { color: var(--muted); font-size: .86rem; }
+.research-list, .research-ranking { list-style: none; margin: .75rem 0; padding: 0; }
+.research-list > li + li, .research-ranking > li + li { margin-top: .45rem; }
+.research-list > li > button {
+  display: flex;
+  justify-content: space-between;
+  gap: .35rem .8rem;
+  flex-wrap: wrap;
+  text-align: left;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.research-teachers strong { overflow-wrap: anywhere; }
+.research-teachers button > .research-muted { flex-basis: 100%; font-size: .85em; }
+.research-controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .75rem; }
+.research-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: .7rem;
+  margin: 1rem 0;
+}
+.research-metrics > div { background: var(--surface); border: 1px solid var(--rule); border-radius: .75rem; padding: .8rem; }
+.research-metrics dt { color: var(--muted); font-size: .85rem; }
+.research-metrics dd { margin: .25rem 0 0; font-variant-numeric: tabular-nums; }
+.research-metrics dd:first-of-type { font-size: 1.65rem; font-weight: 750; }
+.research-ranking li > div { display: flex; justify-content: space-between; gap: .6rem; align-items: baseline; }
+.research-ranking meter { width: 100%; height: .65rem; accent-color: var(--accent); }
+.research-detail { padding: 1rem; border-left: 2px solid var(--rule); margin: 0; }
+.research-detail summary { cursor: pointer; }
+
+/* ---- 圖譜新增 ---- */
+.research-main { display: flex; flex-direction: column; gap: .35rem; }
+.research-main .crumbs { margin: 0; }
+.research-main > * { flex: none; }
+.research-main > .research-controls { margin: 0; }
+.crumbs button, .crumbs span[aria-current] { font-size: .9rem; }
+.crumbs span[aria-current] { color: var(--ink); font-weight: 650; padding: .4rem .2rem; overflow-wrap: anywhere; }
+.crumbs .sep { color: var(--muted); }
+.head-row { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; justify-content: space-between; }
+.head-row h1 { font-size: 1.4rem; margin: 0; overflow-wrap: anywhere; }
+.head-row .research-controls { margin: 0; }
+.graph-controls { margin: 0; row-gap: .4rem; }
+.graph-controls label { display: inline-flex; gap: .4rem; align-items: center; white-space: nowrap; }
+.graph-controls input[type="search"] { width: 11rem; }
+.graph-controls input[type="range"] { width: 9rem; }
+.graph-controls output { font-variant-numeric: tabular-nums; min-width: 0; color: var(--ink); }
+.graph-controls details { position: relative; }
+.graph-controls summary { cursor: pointer; border: 1px solid var(--rule); border-radius: .5rem; padding: .4rem .7rem; background: var(--surface); list-style: none; }
+.graph-controls summary::-webkit-details-marker { display: none; }
+.graph-controls details[open] summary { background: var(--wash); border-color: var(--accent); }
+.filter-pop {
+  position: absolute; z-index: 20; top: calc(100% + .3rem); left: 0;
+  width: min(36rem, calc(100vw - 2rem));
+  background: var(--surface); border: 1px solid var(--rule); border-radius: .75rem;
+  padding: .8rem; box-shadow: 0 6px 22px rgba(32, 36, 36, .14);
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .6rem 1.2rem;
+}
+.filter-pop fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.filter-pop legend { font-weight: 650; padding: 0; margin-bottom: .3rem; }
+.filter-pop label { display: flex; gap: .45rem; align-items: center; padding: .12rem 0; white-space: normal; }
+.canvas-wrap {
+  position: relative;
+  flex: 1 1 480px;
+  min-height: 480px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: .85rem;
+  overflow: hidden;
+}
+#graph-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; background: #fcfdfb; }
+#graph-svg:active { cursor: grabbing; }
+.canvas-hint { position: absolute; left: .6rem; top: .5rem; padding: .15rem .5rem; background: rgba(255, 255, 255, .88); border: 1px solid var(--rule); border-radius: .4rem; font-size: .8rem; color: var(--muted); pointer-events: none; max-width: calc(100% - 1.2rem); }
+.canvas-msg { position: absolute; inset: 0; display: grid; place-items: center; padding: 1rem; text-align: center; color: var(--muted); }
+.tip {
+  position: absolute; z-index: 10; pointer-events: none; max-width: 16rem;
+  background: #202424; color: #fff; border-radius: .5rem; padding: .35rem .6rem; font-size: .82rem; line-height: 1.4;
+}
+.tip b { color: #fff; }
+.legend { display: flex; flex-wrap: wrap; gap: .3rem 1rem; align-items: center; font-size: .8rem; color: var(--muted); margin: 0; padding: 0; }
+.legend .group { display: flex; flex-wrap: wrap; gap: .25rem .8rem; align-items: center; }
+.legend .group > strong { color: var(--ink); font-weight: 650; }
+.legend .lg { display: inline-flex; gap: .3rem; align-items: center; white-space: nowrap; }
+.legend svg { overflow: visible; flex: none; }
+.count-line { margin: 0; }
+.detail-dl { margin: .4rem 0; display: grid; grid-template-columns: auto 1fr; gap: .15rem .8rem; font-size: .9rem; }
+.detail-dl dt { color: var(--muted); }
+.detail-dl dd { margin: 0; overflow-wrap: anywhere; }
+.detail-counts { margin: .4rem 0; padding-left: 1.1rem; font-size: .9rem; }
+.conn-list { list-style: none; margin: 0 0 .3rem; padding: 0; display: grid; gap: .25rem; }
+.conn-list button { width: 100%; text-align: left; padding: .25rem .5rem; font-size: .86rem; overflow-wrap: anywhere; }
+.conn-list .research-muted { font-size: .78rem; }
+.research-detail .research-controls { margin-top: .8rem; }
+.research-primary { color: white; background: var(--accent); }
+.research-primary:hover { background: #174637; color: white; }
+.kind-chip { display: inline-flex; gap: .4rem; align-items: center; color: var(--muted); font-size: .86rem; margin: 0 0 .2rem; }
+
+/* 節點：顏色與形狀並用，文字一律用墨色 */
+.node { cursor: pointer; outline: none; }
+.node .shape { stroke: #fff; stroke-width: 1.5; }
+.node .ring { fill: none; stroke: transparent; stroke-width: 3; }
+.node:focus-visible .ring { stroke: #bd6b3b; }
+.node.sel .ring { stroke: #202424; stroke-width: 2.5; }
+.node.sel:focus-visible .ring { stroke: #bd6b3b; stroke-width: 3; }
+.node.focus .shape { stroke: #202424; stroke-width: 2.5; }
+.node.match .ring { stroke: #202424; stroke-width: 2.5; stroke-dasharray: 4 3; }
+.node .label {
+  display: none; fill: #202424; text-anchor: middle; dominant-baseline: hanging; pointer-events: none;
+  font-size: calc(11px / var(--k, 1)); paint-order: stroke; stroke: var(--surface); stroke-width: calc(3px / var(--k, 1)); stroke-linejoin: round;
+}
+.node.lab .label { display: block; }
+.node.kind-teacher .label, .node.lab.kind-teacher .label { display: none; }
+.tlabel { fill: #202424; font-weight: 700; text-anchor: middle; font-size: calc(14px / var(--k, 1)); paint-order: stroke; stroke: var(--surface); stroke-width: calc(3px / var(--k, 1)); stroke-linejoin: round; }
+.hovering .tlabel:not(.hl) { opacity: .3; }
+.k-teacher { fill: #235d4c; }
+.k-unit { fill: #6b5b95; }
+.k-lesson { fill: #a99ad2; }
+.k-matOwn { fill: #d99a2b; }
+.k-matPlat { fill: #f6e1b0; }
+.node-sw { stroke: #fff; stroke-width: 1; }
+.node .k-matPlat, .node-sw.k-matPlat { stroke: #5b3a0c; stroke-width: 3.5; stroke-linejoin: round; }
+.k-ws { fill: #2f7fb5; }
+.k-act { fill: #c4474f; }
+.k-cur { fill: #2a9d8f; }
+.k-comm { fill: #8a8f3a; }
+.hovering .node:not(.hl) { opacity: .14; }
+.searching:not(.hovering) .node:not(.match) { opacity: .22; }
+.node.small .shape { stroke-width: 1; }
+
+/* 線：種類以線型區分，跨老師用橘紅加粗 */
+.edge { fill: none; stroke-linecap: round; pointer-events: none; }
+.e-own { stroke: #aab8b0; stroke-width: 1; opacity: .3; }
+.e-use { stroke: #5f8a7c; stroke-width: 1.5; }
+.e-belong { stroke: #8a7fb3; stroke-width: 1.5; }
+.e-plan { stroke: #c0707a; stroke-width: 1.5; }
+.e-curr { stroke: #4e9a94; stroke-width: 1.3; stroke-dasharray: 9 3 2 3; }
+.e-adapt { stroke: #2f4a40; stroke-width: 2.2; }
+.e-merge { stroke: #2f4a40; stroke-width: 2.2; stroke-dasharray: 7 4; }
+.e-fav { stroke: #2f4a40; stroke-width: 2.2; stroke-dasharray: 1 6; }
+.e-sticker { stroke: #2f4a40; stroke-width: 2.2; stroke-dasharray: 1 2.6; }
+.edge.cross { stroke: var(--cross); stroke-width: 1.4; opacity: .55; }
+.edge.cross.hl, .crossonly .edge.cross { stroke-width: 2.8; opacity: 1; }
+.layered-view .edge.cross { stroke-width: 2.4; opacity: .9; }
+.hovering .edge:not(.hl) { opacity: .06; }
+.hovering .edge.hl { opacity: 1; }
+.searching:not(.hovering) .edge { opacity: .25; }
+.legend .edge, .legend .edge.cross { opacity: 1; stroke-width: 2.4; }
+
+@media (max-width: 56rem) {
+  .research-layout { display: grid; flex: none; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+  .research-layout > * { overflow: visible; }
+  .research-main { order: 1; }
+  .research-teachers { order: 2; }
+  .detail-panel { order: 3; }
+  .research-teachers ul { max-height: 13rem; overflow: auto; }
+  .canvas-wrap { flex: none; height: min(75vh, 640px); min-height: 480px; }
+  .graph-controls input[type="search"] { width: 9rem; }
+  .graph-controls label { white-space: normal; flex-wrap: wrap; }
+  .graph-controls input[type="range"] { width: 7rem; }
+  .research-header { flex-wrap: wrap; padding-block: .4rem; gap: .2rem .85rem; }
+}
+</style>
+</head>
+<body>
+<header class="research-header">
+  <span class="research-brand">Manna DLS</span>
+  <span>研究儀表板 · 圖譜（草稿）</span>
+  <span class="research-return research-muted">僅限主持人查閱</span>
+</header>
+<div class="draft-banner" role="note">這是設計草稿，全部是虛構的範例資料。</div>
+<div class="research-layout">
+  <aside class="research-panel research-teachers" aria-labelledby="research-teacher-list">
+    <h2 id="research-teacher-list">老師</h2>
+    <ul class="research-list" id="teacher-list"></ul>
+  </aside>
+  <main class="research-main" id="main">
+    <nav class="research-controls crumbs" id="crumbs" aria-label="所在位置"></nav>
+    <div class="head-row">
+      <h1 id="page-title">全覽</h1>
+      <div class="research-controls" role="group" aria-label="呈現方式">
+        <button type="button" id="mode-list" aria-pressed="false">清單</button>
+        <button type="button" id="mode-graph" aria-pressed="true">圖譜</button>
+      </div>
+    </div>
+
+    <section class="research-panel" id="list-view" aria-label="清單" hidden></section>
+
+    <div id="graph-view">
+      <div class="research-controls graph-controls" id="graph-controls">
+        <label for="graph-search">搜尋 <input type="search" id="graph-search" placeholder="標題或代碼" autocomplete="off"></label>
+        <span class="research-muted" id="search-status" role="status"></span>
+        <label id="cross-wrap" for="cross-only"><input type="checkbox" id="cross-only"> 只看跨老師的關係</label>
+        <label for="graph-time">到這一天為止
+          <input type="range" id="graph-time" min="0" max="15" step="1" value="15">
+          <output id="graph-time-out" for="graph-time"></output></label>
+        <details id="filters">
+          <summary>顯示哪些種類</summary>
+          <div class="filter-pop" id="filter-pop"></div>
+        </details>
+        <button type="button" id="reset-view">重設視角</button>
+      </div>
+      <div class="canvas-wrap" id="canvas-wrap" style="margin-top:.5rem">
+        <svg id="graph-svg" role="group" aria-label="知識圖譜；可用 Tab 鍵逐一瀏覽各個點，按 Enter 開啟詳情"></svg>
+        <div class="canvas-hint" id="canvas-hint"></div>
+        <div class="canvas-msg" id="canvas-msg" hidden></div>
+        <div class="tip" id="tip" role="tooltip" hidden></div>
+      </div>
+      <p class="research-muted count-line" id="count-line" role="status" style="margin-top:.5rem"></p>
+      <div class="legend" id="legend" aria-label="圖例"></div>
+    </div>
+  </main>
+  <aside class="research-panel detail-panel" id="detail" aria-label="詳情" aria-live="polite"></aside>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script>
+(function () {
+'use strict';
+
+/* ============ 常數 ============ */
+var BASE = Date.UTC(2026, 8, 1);
+var MAXDAY = 101; // 2026-12-11
+function pad(n) { return n < 10 ? '0' + n : '' + n; }
+function dayToISO(d) { var t = new Date(BASE + d * 86400000); return t.getUTCFullYear() + '-' + pad(t.getUTCMonth() + 1) + '-' + pad(t.getUTCDate()); }
+function dayToZh(d) { var t = new Date(BASE + d * 86400000); return t.getUTCFullYear() + ' 年 ' + (t.getUTCMonth() + 1) + ' 月 ' + t.getUTCDate() + ' 日'; }
+function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+var KINDS = {
+  teacher: { name: '老師', r: 22 },
+  unit: { name: '單元', r: 13 },
+  lesson: { name: '課', r: 8 },
+  matOwn: { name: '教材：自己的', r: 10 },
+  matPlat: { name: '教材：平台', r: 11 },
+  ws: { name: '學習單', r: 7 },
+  act: { name: '課堂活動', r: 9 },
+  cur: { name: '課綱條目', r: 10 },
+  comm: { name: '社群資源', r: 12 }
+};
+var KIND_ORDER = ['teacher', 'unit', 'lesson', 'matOwn', 'matPlat', 'ws', 'act', 'cur', 'comm'];
+var EKINDS = {
+  own: { name: '擁有', out: '擁有', inn: '屬於', arrow: false },
+  use: { name: '用這篇教材', out: '用了這篇教材', inn: '被這些使用', arrow: true },
+  belong: { name: '屬於這一課／單元', out: '屬於', inn: '包含', arrow: true },
+  plan: { name: '依學習單規劃活動', out: '依學習單規劃', inn: '規劃出的活動', arrow: true },
+  curr: { name: '對應課綱', out: '對應課綱', inn: '被這些對應', arrow: true },
+  adapt: { name: '改編自', out: '改編自', inn: '被改編成', arrow: true },
+  merge: { name: '合成自', out: '合成自', inn: '被合成進', arrow: true },
+  fav: { name: '收藏', out: '收藏了', inn: '被收藏', arrow: true },
+  sticker: { name: '貼紙', out: '貼了貼紙', inn: '收到貼紙', arrow: true }
+};
+var EKIND_ORDER = ['own', 'use', 'belong', 'plan', 'curr', 'adapt', 'merge', 'fav', 'sticker'];
+var EDGE_COLOR = { use: '#5f8a7c', belong: '#8a7fb3', plan: '#c0707a', curr: '#4e9a94', adapt: '#2f4a40', merge: '#2f4a40', fav: '#2f4a40', sticker: '#2f4a40' };
+var CROSS_COLOR = '#b4501f';
+var CROSS_KINDS = { adapt: 1, merge: 1, fav: 1, sticker: 1 };
+
+/* ============ 形狀 ============ */
+function poly(n, r, rot) {
+  var p = [], i, a;
+  for (i = 0; i < n; i++) { a = rot + i * 2 * Math.PI / n; p.push((r * Math.cos(a)).toFixed(1) + ',' + (r * Math.sin(a)).toFixed(1)); }
+  return 'M' + p.join('L') + 'Z';
+}
+function star(r) {
+  var p = [], i, a, rr;
+  for (i = 0; i < 10; i++) { a = -Math.PI / 2 + i * Math.PI / 5; rr = i % 2 ? r * 0.48 : r; p.push((rr * Math.cos(a)).toFixed(1) + ',' + (rr * Math.sin(a)).toFixed(1)); }
+  return 'M' + p.join('L') + 'Z';
+}
+function circ(r) { return 'M' + (-r) + ',0a' + r + ',' + r + ' 0 1,0 ' + (2 * r) + ',0a' + r + ',' + r + ' 0 1,0 ' + (-2 * r) + ',0Z'; }
+function rrect(h, c) {
+  return 'M' + (-h + c) + ',' + (-h) + 'H' + (h - c) + 'a' + c + ',' + c + ' 0 0 1 ' + c + ',' + c + 'V' + (h - c) +
+    'a' + c + ',' + c + ' 0 0 1 ' + (-c) + ',' + c + 'H' + (-h + c) + 'a' + c + ',' + c + ' 0 0 1 ' + (-c) + ',' + (-c) +
+    'V' + (-h + c) + 'a' + c + ',' + c + ' 0 0 1 ' + c + ',' + (-c) + 'Z';
+}
+function shapeD(kind, r) {
+  switch (kind) {
+    case 'teacher': case 'ws': return circ(r);
+    case 'unit': return rrect(r * 0.95, r * 0.32);
+    case 'lesson': return 'M' + (-r * 0.8) + ',' + (-r * 0.8) + 'h' + (r * 1.6) + 'v' + (r * 1.6) + 'h' + (-r * 1.6) + 'Z';
+    case 'matOwn': case 'matPlat': return poly(4, r * 1.2, -Math.PI / 2);
+    case 'act': return poly(3, r * 1.15, -Math.PI / 2);
+    case 'cur': return poly(6, r, 0);
+    default: return star(r * 1.15);
+  }
+}
+
+/* ============ 假資料（固定種子） ============ */
+function mulberry32(a) {
+  return function () { a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+
+function buildData() {
+  var R = mulberry32(20260901);
+  function ri(a, b) { return a + Math.floor(R() * (b - a + 1)); }
+  function pick(a) { return a[Math.floor(R() * a.length)]; }
+  var nodes = [], edges = [], byId = {}, ekeys = {};
+  function addN(kind, label, owner, day) {
+    var n = { id: 'n' + nodes.length, kind: kind, label: label, owner: owner, day: Math.max(0, Math.min(day, MAXDAY)), sharer: null, topic: null };
+    nodes.push(n); byId[n.id] = n; return n;
+  }
+  function addE(s, t, kind, day) {
+    var k = s.id + '>' + t.id + ':' + kind;
+    if (ekeys[k]) return null;
+    ekeys[k] = 1;
+    var e = { id: 'e' + edges.length, s: s.id, t: t.id, kind: kind, day: Math.min(day == null ? Math.max(s.day, t.day) : day, MAXDAY) };
+    edges.push(e); return e;
+  }
+  var used = {};
+  function uniq(owner, label) {
+    var k = owner + '|' + label, c = used[k] = (used[k] || 0) + 1;
+    return c === 1 ? label : label + '（' + ['', '', '二', '三', '四', '五'][c] + '）';
+  }
+  function shuffle(a) { var b = a.slice(), i, j, t; for (i = b.length - 1; i > 0; i--) { j = Math.floor(R() * (i + 1)); t = b[i]; b[i] = b[j]; b[j] = t; } return b; }
+
+  var START = [0, 0, 1, 20, 35, 28, 10];
+  var UNITS = [['Water Cycle', 'Food Chains'], ['Simple Machines', 'Weather and Seasons'], ['Plants', 'Water Cycle'], ['Our Community'], ['Maps and Directions'], ['Festivals'], ['Healthy Eating']];
+  var LESSONS = [
+    [['Evaporation', 'Condensation'], ['Producers and Consumers']],
+    [['Levers', 'Pulleys'], ['Reading a Forecast']],
+    [['Parts of a Plant'], ['Rain and Rivers']],
+    [['Community Helpers']], [['Using a Compass']], [['Lantern Festival']], [['Food Groups', 'Reading Labels']]
+  ];
+  var CODES = ['自-E-A1', '自-E-A2', '自-E-B1', '自-E-B2', '自-E-C1', '自-E-C2', '綜-E-A1', '綜-E-B2', '綜-E-C1', '社-E-A1', '社-E-B1', '社-E-C2', '英-E-A1', '英-E-A2', '英-E-B1', '英-E-C2', '健體-E-A2', '健體-E-B3', '藝-E-B3', '數-E-A2'];
+  var TOPIC_CUR = {
+    'Water Cycle': ['自-E-A1', '自-E-B2', '英-E-A2'], 'Food Chains': ['自-E-A2', '自-E-B1', '英-E-B1'],
+    'Simple Machines': ['自-E-B2', '自-E-C1', '數-E-A2'], 'Weather and Seasons': ['自-E-C2', '自-E-A1', '英-E-A1'],
+    'Plants': ['自-E-C1', '自-E-A2', '藝-E-B3'], 'Our Community': ['社-E-A1', '社-E-B1', '綜-E-A1'],
+    'Maps and Directions': ['社-E-C2', '數-E-A2', '英-E-C2'], 'Festivals': ['綜-E-B2', '藝-E-B3', '英-E-A2', '社-E-B1'],
+    'Healthy Eating': ['健體-E-A2', '健體-E-B3', '綜-E-C1']
+  };
+  var TC = [18, 18, 9, 4, 3, 5, 13], MC = [11, 11, 6, 3, 2, 3, 4], AC = [5, 5, 2, 0, 0, 0, 3];
+  var MT = ['閱讀文本', '圖卡', '詞彙表', '簡報', '影片腳本', '實驗說明'];
+  var WT = ['閱讀理解', '分層任務', '字詞練習', '小組討論', '配對遊戲', '圖表判讀', '句型練習', '課後複習'];
+  var AT = ['角色扮演', '分組演練', '實驗操作', '闖關遊戲', '口說發表'];
+
+  var teachers = [], i, k;
+  for (i = 0; i < 7; i++) {
+    var t = addN('teacher', 'T-0' + (i + 1), i, ri(0, 2));
+    t.units = []; t.lessons = []; t.mats = []; t.ws = []; t.acts = []; teachers.push(t);
+  }
+  var curNodes = {};
+  CODES.forEach(function (c) { curNodes[c] = addN('cur', c, null, ri(0, 3)); });
+
+  var PLAT = [['Water Cycle', '示意圖'], ['Water Cycle', '詞彙卡'], ['Food Chains', '食物網圖卡'], ['Simple Machines', '機械原理影片'], ['Weather and Seasons', '天氣符號表'], ['Plants', '植物構造圖'],
+    ['Our Community', '地圖底圖'], ['Maps and Directions', '方位練習紙'], ['Festivals', '節慶圖庫'], ['Healthy Eating', '餐盤圖'], ['Recycling', '分類標示卡'], ['Food Chains', '句型框架']];
+  var plats = [], platByTopic = {};
+  PLAT.forEach(function (p) {
+    var m = addN('matPlat', p[0] + ' ' + p[1], null, ri(0, 25)); m.topic = p[0]; plats.push(m);
+    (platByTopic[p[0]] = platByTopic[p[0]] || []).push(m);
+  });
+
+  UNITS.forEach(function (tops, ti) {
+    tops.forEach(function (top, j) {
+      var u = addN('unit', top + ' 單元', ti, START[ti] + ri(2, 10)); u.topic = top;
+      teachers[ti].units.push(u); addE(teachers[ti], u, 'own');
+      LESSONS[ti][j].forEach(function (sub, kk) {
+        var l = addN('lesson', '第 ' + (kk + 1) + ' 課 ' + sub, ti, u.day + ri(2, 9)); l.topic = top;
+        teachers[ti].lessons.push(l); addE(l, u, 'belong');
+        var cs = TOPIC_CUR[top], a = cs[(kk + j) % cs.length], b = cs[(kk + j + 1) % cs.length];
+        addE(l, curNodes[a], 'curr'); addE(l, curNodes[b], 'curr');
+      });
+    });
+  });
+
+  for (i = 0; i < 7; i++) {
+    for (k = 0; k < MC[i]; k++) {
+      var un = teachers[i].units[k % teachers[i].units.length];
+      var m = addN('matOwn', uniq(i, un.topic + ' ' + MT[(k + i) % MT.length]), i, START[i] + ri(1, 30)); m.topic = un.topic;
+      teachers[i].mats.push(m); addE(teachers[i], m, 'own');
+    }
+  }
+
+  var allWs = [];
+  for (i = 0; i < 7; i++) {
+    var T = teachers[i];
+    for (k = 0; k < TC[i]; k++) {
+      var les = R() < 0.3 ? pick(T.lessons) : T.lessons[k % T.lessons.length];
+      var top = les.topic, same = T.mats.filter(function (x) { return x.topic === top; }), pl = platByTopic[top] || [], mat;
+      if (pl.length && R() < 0.25) mat = pick(pl); else mat = same.length ? pick(same) : pick(T.mats);
+      var base = Math.max(les.day, mat.day) + 1;
+      var day = base >= MAXDAY ? MAXDAY : base + Math.floor(Math.pow(R(), 1.1) * (MAXDAY - base));
+      var w = addN('ws', uniq(i, top + ' ' + WT[(k + i * 3) % WT.length]), i, day); w.topic = top;
+      T.ws.push(w); allWs.push(w);
+      addE(T, w, 'own'); addE(w, les, 'belong'); addE(w, mat, 'use');
+      if (R() < 0.2) addE(w, curNodes[pick(TOPIC_CUR[top])], 'curr');
+    }
+  }
+  // 一份平台教材被五位老師用到
+  [0, 1, 2, 3, 6].forEach(function (ti) { addE(teachers[ti].ws[0], plats[0], 'use'); });
+  // 其餘平台教材至少兩份學習單用到
+  function usersOf(id) { return edges.filter(function (e) { return e.t === id && e.kind === 'use'; }).length; }
+  plats.forEach(function (p) {
+    var guard = 0;
+    while (usersOf(p.id) < 2 && guard++ < 30) { addE(pick(allWs), p, 'use'); }
+  });
+
+  var acts = [];
+  for (i = 0; i < 7; i++) {
+    for (k = 0; k < AC[i]; k++) {
+      var src = pick(teachers[i].ws);
+      var a = addN('act', uniq(i, src.topic + ' ' + AT[(k + i) % AT.length]), i, src.day + ri(1, 14));
+      a.topic = src.topic; teachers[i].acts.push(a); acts.push(a);
+      addE(teachers[i], a, 'own'); addE(a, src, 'plan');
+      if (R() < 0.3) addE(a, pick(teachers[i].ws), 'plan');
+    }
+  }
+
+  var COMM = [['Water Cycle', '實驗影片'], ['Food Chains', '遊戲教案包'], ['Simple Machines', '圖卡包'], ['Our Community', '角色扮演腳本'], ['Healthy Eating', '詞彙遊戲'], ['Festivals', '節慶簡報'],
+    ['Plants', '觀察紀錄表'], ['Weather and Seasons', '天氣播報稿'], ['Maps and Directions', '尋寶地圖'], ['Water Cycle', '動畫腳本'], ['Recycling', '海報範本'], ['Healthy Eating', '食物標籤卡']];
+  var SHARERS = [0, 1, 2, 6, 0, 1, 2, 6, 1, 0, 6, 2];
+  var comms = [];
+  COMM.forEach(function (c, ci) {
+    var n = addN('comm', c[0] + ' ' + c[1], null, ri(0, 70)); n.topic = c[0]; n.sharer = SHARERS[ci]; comms.push(n);
+  });
+  comms.slice(0, 9).forEach(function (c) {
+    var cand = allWs.filter(function (w) { return w.topic === c.topic && w.day > c.day && w.owner !== c.sharer; });
+    if (!cand.length) cand = allWs.filter(function (w) { return w.day > c.day && w.owner !== c.sharer; });
+    addE(pick(cand), c, 'use');
+  });
+
+  // 改編自
+  var usedAdapter = {};
+  function tryAdapt(src, adapterTeachers) {
+    var cand = allWs.filter(function (w) { return adapterTeachers.indexOf(w.owner) >= 0 && w.owner !== src.owner && w.day > src.day + 2 && !usedAdapter[w.id]; });
+    if (!cand.length) return false;
+    var a = pick(cand); usedAdapter[a.id] = 1; return !!addE(a, src, 'adapt');
+  }
+  var t3 = teachers[2].ws.slice().sort(function (x, y) { return x.day - y.day; });
+  t3.slice(0, 6).forEach(function (s) { tryAdapt(s, [3, 4, 5, 6, 0, 1]); });
+  shuffle(teachers[0].ws.filter(function (w) { return w.day < 60; })).slice(0, 3).forEach(function (s) { tryAdapt(s, [2, 3, 4, 5, 6]); });
+  shuffle(teachers[1].ws.filter(function (w) { return w.day < 60; })).slice(0, 3).forEach(function (s) { tryAdapt(s, [2, 3, 4, 5, 6]); });
+  [0, 1].forEach(function (ti) {
+    var early = teachers[ti].ws.filter(function (w) { return w.day < 50; });
+    var s = pick(early), later = teachers[ti].ws.filter(function (w) { return w.day > s.day + 5 && !usedAdapter[w.id]; });
+    if (later.length) { var a = pick(later); usedAdapter[a.id] = 1; addE(a, s, 'adapt'); }
+  });
+  var extra = shuffle(teachers[1].ws.filter(function (w) { return w.day < 70; }))[0];
+  if (extra) tryAdapt(extra, [6]);
+  // 合成自
+  [4, 6, 5].forEach(function (ti, idx) {
+    var cand = teachers[ti].ws.filter(function (w) { return w.day > 40 && !usedAdapter[w.id]; });
+    if (!cand.length) cand = teachers[ti].ws.filter(function (w) { return !usedAdapter[w.id]; });
+    var a = cand[cand.length - 1]; usedAdapter[a.id] = 1;
+    var pool = allWs.filter(function (w) { return w.owner !== ti && w.day < a.day - 2; });
+    var pa = shuffle(pool.filter(function (w) { return w.owner === 2; }))[0] || pick(pool);
+    var pb = shuffle(pool.filter(function (w) { return w.owner !== pa.owner && w.owner !== 2; }))[0];
+    addE(a, pa, 'merge'); if (pb && idx !== 2) addE(a, pb, 'merge');
+  });
+  // 收藏、貼紙
+  function social(kind, count, t3count) {
+    var done = 0, guard = 0;
+    while (done < count && guard++ < 400) {
+      var target = done < t3count ? pick(teachers[2].ws) : pick(allWs.filter(function (w) { return w.owner === 0 || w.owner === 1 || w.owner === 6 || w.owner === 2; }));
+      var who = pick(teachers.filter(function (x) { return x.owner !== target.owner; }));
+      var d = Math.max(target.day, who.day) + ri(1, 25);
+      if (addE(who, target, kind, d)) done++;
+    }
+  }
+  social('fav', 17, 8);
+  social('sticker', 15, 6);
+  [[0, 3], [1, 4], [2, 5]].forEach(function (p) {
+    var c = comms[p[0]], who = teachers.filter(function (x) { return x.owner !== c.sharer; })[p[1]];
+    addE(who, c, 'fav', c.day + ri(1, 20));
+  });
+
+  /* 衍生欄位 */
+  function ownerOf(n) { return n.kind === 'comm' ? n.sharer : n.owner; }
+  edges.forEach(function (e) {
+    var s = byId[e.s], t = byId[e.t], so = ownerOf(s), to = ownerOf(t);
+    e.cross = !!(CROSS_KINDS[e.kind] && so != null && to != null && so !== to);
+  });
+  var out = {}, inn = {};
+  nodes.forEach(function (n) { out[n.id] = []; inn[n.id] = []; n.userSet = {}; });
+  edges.forEach(function (e) {
+    out[e.s].push(e); inn[e.t].push(e);
+    if (e.kind === 'use' || e.kind === 'curr') { var o = ownerOf(byId[e.s]); if (o != null) byId[e.t].userSet[o] = 1; }
+  });
+  nodes.forEach(function (n) { n.users = Object.keys(n.userSet).length; });
+  return { nodes: nodes, edges: edges, byId: byId, out: out, inn: inn, teachers: teachers, ownerOf: ownerOf };
+}
+
+var D = buildData();
+function isBridge(n) { return n.kind === 'matPlat' || n.kind === 'cur' || n.kind === 'comm'; }
+function codeOf(n) { var o = D.ownerOf(n); return o == null ? '' : 'T-0' + (o + 1); }
+
+/* ============ 狀態 ============ */
+var REDUCED = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+var state = { level: 'overview', t: null, w: null, mode: { overview: 'graph', teacher: 'graph', ws: 'graph' }, crossOnly: false };
+var cutoff = MAXDAY;
+var kindOn = {}, ekindOn = {};
+KIND_ORDER.forEach(function (k) { kindOn[k] = true; });
+EKIND_ORDER.forEach(function (k) { ekindOn[k] = true; });
+var query = '';
+var hasD3 = typeof window.d3 !== 'undefined';
+var scope = null, sim = null, selNode = null, hoverNode = null, curK = 1, layered = false, userMoved = false;
+var matchSet = {}, matchCount = 0;
+var SIMMODE = 'overview', ZL = 1.6, initialBuild = false;
+
+function $(id) { return document.getElementById(id); }
+
+/* ============ 範圍（要畫哪些點線） ============ */
+function copyNode(n, extra) { var c = {}, k; for (k in n) { if (Object.prototype.hasOwnProperty.call(n, k) && k !== 'userSet') c[k] = n[k]; } for (k in extra) c[k] = extra[k]; return c; }
+
+function finishScope(nodes, edgeDefs, layeredFlag) {
+  var map = {}; nodes.forEach(function (n) { map[n.id] = n; });
+  var edges = [];
+  edgeDefs.forEach(function (e) {
+    if (!map[e.s] || !map[e.t]) return;
+    edges.push({ id: e.id, source: map[e.s], target: map[e.t], kind: e.kind, day: e.day, cross: e.cross });
+  });
+  return { nodes: nodes, edges: edges, map: map, layered: layeredFlag };
+}
+
+function overviewScope() {
+  var ids = {}, es;
+  if (!state.crossOnly) {
+    return finishScope(D.nodes.map(function (n) { return copyNode(n, {}); }), D.edges, false);
+  }
+  es = D.edges.filter(function (e) { return e.cross || ((e.kind === 'use' || e.kind === 'curr') && isBridge(D.byId[e.t]) && D.byId[e.t].users >= 2); });
+  es.forEach(function (e) { ids[e.s] = 1; ids[e.t] = 1; });
+  D.teachers.forEach(function (t) { ids[t.id] = 1; });
+  var own = D.edges.filter(function (e) { return e.kind === 'own' && ids[e.s] && ids[e.t] && D.byId[e.t].kind === 'ws'; });
+  own.forEach(function (e) { ids[e.s] = 1; });
+  return finishScope(D.nodes.filter(function (n) { return ids[n.id]; }).map(function (n) { return copyNode(n, {}); }), es.concat(own), false);
+}
+
+function teacherScope(ti) {
+  var set = {}, nodes = [];
+  function add(n, extra) { if (!set[n.id]) { set[n.id] = copyNode(n, extra || {}); nodes.push(set[n.id]); } return set[n.id]; }
+  function isOwn(n) { return n.owner === ti; }
+  D.nodes.forEach(function (n) { if (isOwn(n)) add(n, n.kind === 'teacher' ? { focus: true } : {}); });
+  D.edges.forEach(function (e) {
+    if (e.kind === 'own') return;
+    var s = D.byId[e.s], t = D.byId[e.t], so = isOwn(s), to = isOwn(t);
+    if (so === to) return;
+    var f = so ? t : s;
+    add(f, { small: f.owner != null && !isBridge(f) });
+    if (f.owner != null && !isBridge(f)) add(D.teachers[f.owner], { small: true });
+  });
+  var defs = D.edges.filter(function (e) {
+    var s = D.byId[e.s], t = D.byId[e.t];
+    if (!set[e.s] || !set[e.t]) return false;
+    if (e.kind === 'own') return true;
+    return isOwn(s) || isOwn(t);
+  });
+  return finishScope(nodes, defs, false);
+}
+
+function wsScope(wid) {
+  var W = D.byId[wid], lay = {}, order = [], set = {}, nodes = [], extra = {};
+  function add(n, ex) { if (!set[n.id]) { set[n.id] = copyNode(n, ex || {}); nodes.push(set[n.id]); } return set[n.id]; }
+  lay[W.id] = 0; var inL = {}; inL[W.id] = 1;
+  function up(id, lv, depth) {
+    if (depth > 3) return;
+    D.out[id].forEach(function (e) { if ((e.kind === 'adapt' || e.kind === 'merge') && !inL[e.t]) { inL[e.t] = 1; lay[e.t] = lv - 1; up(e.t, lv - 1, depth + 1); } });
+  }
+  function down(id, lv, depth) {
+    if (depth > 3) return;
+    D.inn[id].forEach(function (e) { if ((e.kind === 'adapt' || e.kind === 'merge') && !inL[e.s]) { inL[e.s] = 1; lay[e.s] = lv + 1; down(e.s, lv + 1, depth + 1); } });
+  }
+  up(W.id, 0, 1); down(W.id, 0, 1);
+  var wsIds = Object.keys(inL);
+  wsIds.forEach(function (id) { add(D.byId[id], id === W.id ? { focus: true } : {}); });
+  var defs = [];
+  wsIds.forEach(function (id) {
+    var n = D.byId[id], L = lay[id];
+    D.out[id].forEach(function (e) {
+      var tn = D.byId[e.t];
+      if (e.kind === 'use') { add(tn); lay[tn.id] = lay[tn.id] == null ? L - 1 : Math.min(lay[tn.id], L - 1); defs.push(e); }
+      else if ((e.kind === 'adapt' || e.kind === 'merge') && inL[e.t]) defs.push(e);
+    });
+    D.inn[id].forEach(function (e) {
+      var sn = D.byId[e.s];
+      if (e.kind === 'plan') { add(sn); lay[sn.id] = L + 1; defs.push(e); }
+    });
+    var tc = D.teachers[n.owner]; add(tc, { small: true });
+    if (lay[tc.id] == null) lay[tc.id] = L - 1;
+    defs.push({ id: 'own-' + id, s: tc.id, t: id, kind: 'own', day: n.day, cross: false });
+  });
+  var maxL = 0; Object.keys(lay).forEach(function (k) { maxL = Math.max(maxL, lay[k]); });
+  D.inn[W.id].forEach(function (e) {
+    if (e.kind === 'fav' || e.kind === 'sticker') {
+      var tc = D.byId[e.s]; add(tc, { small: true });
+      if (lay[tc.id] == null || lay[tc.id] < maxL + 1) { if (!set[tc.id].fixedOwner) lay[tc.id] = maxL + 1; }
+      defs.push(e);
+    }
+  });
+  // 擁有者與收藏者重疊時，維持擁有者的位置
+  var sc = finishScope(nodes, defs, true);
+  sc.nodes.forEach(function (n) { n.layer = lay[n.id]; });
+  var minL = Math.min.apply(null, sc.nodes.map(function (n) { return n.layer; }));
+  sc.nodes.forEach(function (n) { n.layer -= minL; });
+  return sc;
+}
+
+/* ============ 配置 ============ */
+function nodeR(n) { return KINDS[n.kind].r * (n.small ? 0.65 : 1); }
+
+function layoutLayered(sc) {
+  var cols = {}, SPX = 240, SPY = 74, maxC = 0, rank = { teacher: 0, matPlat: 1, matOwn: 2, comm: 3, ws: 4, act: 5 };
+  sc.nodes.forEach(function (n) { (cols[n.layer] = cols[n.layer] || []).push(n); maxC = Math.max(maxC, n.layer); });
+  var nb = {}; sc.nodes.forEach(function (n) { nb[n.id] = []; });
+  sc.edges.forEach(function (e) { nb[e.source.id].push(e.target); nb[e.target.id].push(e.source); });
+  Object.keys(cols).forEach(function (c) {
+    cols[c].sort(function (a, b) { return (rank[a.kind] - rank[b.kind]) || a.label.localeCompare(b.label); });
+  });
+  function place(c) { var arr = cols[c]; arr.forEach(function (n, i) { n.y = (i - (arr.length - 1) / 2) * SPY; n.x = c * SPX; }); }
+  Object.keys(cols).forEach(place);
+  var it, c;
+  for (it = 0; it < 4; it++) {
+    for (c = 0; c <= maxC; c++) {
+      if (!cols[c]) continue;
+      cols[c].forEach(function (n) { var ys = nb[n.id].filter(function (m) { return m.layer !== n.layer; }).map(function (m) { return m.y; }); n._by = ys.length ? ys.reduce(function (a, b) { return a + b; }, 0) / ys.length : n.y; });
+      cols[c].sort(function (a, b) { return a._by - b._by; });
+      place(c);
+    }
+  }
+  sc.nodes.forEach(function (n) { n.x -= (maxC * SPX) / 2; });
+}
+
+function linkDist(e) {
+  var tk = e.target.kind;
+  if (e.kind === 'own') return SIMMODE === 'teacher' ? (tk === 'unit' ? 80 : 120) : (tk === 'unit' ? 55 : 70);
+  if (e.kind === 'belong' || e.kind === 'plan') return SIMMODE === 'teacher' ? 62 : 34;
+  if (e.kind === 'use') return isBridge(e.target) ? 150 : (SIMMODE === 'teacher' ? 65 : 40);
+  if (e.kind === 'curr') return 150;
+  return e.cross ? 260 : 50;
+}
+function linkStr(e) {
+  if (e.kind === 'own') return 0.05;
+  if (e.kind === 'belong' || e.kind === 'plan') return 0.5;
+  if (e.kind === 'use') return isBridge(e.target) ? 0.02 : 0.4;
+  if (e.kind === 'curr') return 0.015;
+  return e.cross ? 0.008 : 0.15;
+}
+
+function startSim(sc, mode) {
+  SIMMODE = mode;
+  var rnd = mulberry32(11), teachersIn = sc.nodes.filter(function (n) { return n.kind === 'teacher'; }), byIdx = {}, anchor = {};
+  var others = teachersIn.filter(function (t) { return !t.focus; });
+  var rect = $('graph-svg').getBoundingClientRect(), asp = Math.max(1.2, Math.min(2.2, (rect.width || 1000) / (rect.height || 600)));
+  var RX = mode === 'teacher' ? 270 * Math.min(asp, 1.4) : 300 * asp, RY = mode === 'teacher' ? 215 : 300;
+  teachersIn.forEach(function (t) { byIdx[t.owner] = t; });
+  others.forEach(function (t, i) { var a = i * 2 * Math.PI / others.length - Math.PI / 2; anchor[t.id] = { x: RX * Math.cos(a), y: RY * Math.sin(a) }; t.x = anchor[t.id].x; t.y = anchor[t.id].y; });
+  teachersIn.forEach(function (t) { if (t.focus) { t.x = 0; t.y = 0; t.fx = 0; t.fy = 0; anchor[t.id] = { x: 0, y: 0 }; } });
+  sc.nodes.forEach(function (n) {
+    if (n.kind === 'teacher') return;
+    var h = n.owner != null ? byIdx[n.owner] : null, sp = h && h.focus ? 160 : 140;
+    n.x = (h ? h.x : 0) + (rnd() - 0.5) * sp; n.y = (h ? h.y : 0) + (rnd() - 0.5) * sp;
+  });
+  function cluster(k) {
+    var nodes;
+    function f(alpha) {
+      nodes.forEach(function (n) {
+        if (n.kind === 'teacher' || n.owner == null) return;
+        var h = byIdx[n.owner]; if (!h) return;
+        var kk = h.focus ? k * 0.5 : k;
+        n.vx += (h.x - n.x) * kk * alpha; n.vy += (h.y - n.y) * kk * alpha;
+      });
+    }
+    f.initialize = function (n) { nodes = n; };
+    return f;
+  }
+  function contain(maxX, maxY) {
+    var nodes;
+    function f() { nodes.forEach(function (n) { if (n.kind === 'teacher') return; var q = Math.sqrt(n.x * n.x / (maxX * maxX) + n.y * n.y / (maxY * maxY)); if (q > 1) { n.vx -= n.x * (q - 1) * 0.15; n.vy -= n.y * (q - 1) * 0.15; } }); }
+    f.initialize = function (n) { nodes = n; };
+    return f;
+  }
+  var s = d3.forceSimulation(sc.nodes)
+    .force('link', d3.forceLink(sc.edges).distance(linkDist).strength(linkStr))
+    .force('charge', d3.forceManyBody().strength(function (n) { return n.kind === 'teacher' ? (n.small ? -160 : -360) : (n.small ? -60 : (mode === 'teacher' ? -380 : -110)); }).distanceMax(mode === 'teacher' ? 340 : 260))
+    .force('collide', d3.forceCollide(function (n) { return nodeR(n) + (n.kind === 'teacher' ? 12 : 6); }).iterations(2))
+    .force('cluster', cluster(0.1))
+    .force('contain', mode === 'teacher' ? contain(RX * 0.95, RY * 0.95) : function () {})
+    .force('anchorX', d3.forceX(function (n) { return anchor[n.id] ? anchor[n.id].x : 0; }).strength(function (n) { return anchor[n.id] ? 0.25 : (n.owner == null ? 0.012 : 0); }))
+    .force('anchorY', d3.forceY(function (n) { return anchor[n.id] ? anchor[n.id].y : 0; }).strength(function (n) { return anchor[n.id] ? 0.25 : (n.owner == null ? 0.012 : 0); }));
+  s.stop();
+  var i; for (i = 0; i < 300; i++) s.tick();
+  return s;
+}
+
+/* ============ 繪圖 ============ */
+var svg, gZoom, gEdges, gNodes, gLabels, nodeSel, edgeSel, tlabSel, zoomB;
+
+function initSvg() {
+  svg = d3.select('#graph-svg');
+  var defs = svg.append('defs');
+  EKIND_ORDER.forEach(function (k) {
+    if (!EKINDS[k].arrow) return;
+    [false, true].forEach(function (x) {
+      if (x && !CROSS_KINDS[k]) return;
+      defs.append('marker').attr('id', 'ar-' + k + (x ? 'x' : '')).attr('viewBox', '0 0 10 10').attr('refX', 9).attr('refY', 5)
+        .attr('markerUnits', 'userSpaceOnUse').attr('markerWidth', 10).attr('markerHeight', 10).attr('orient', 'auto')
+        .append('path').attr('d', 'M0,1 L10,5 L0,9 Z').attr('fill', x ? CROSS_COLOR : EDGE_COLOR[k]);
+    });
+  });
+  gZoom = svg.append('g');
+  gEdges = gZoom.append('g');
+  gNodes = gZoom.append('g');
+  gLabels = gZoom.append('g').attr('pointer-events', 'none');
+  zoomB = d3.zoom().scaleExtent([0.25, 6]).on('zoom', function (ev) {
+    gZoom.attr('transform', ev.transform);
+    var k = ev.transform.k, was = curK >= ZL;
+    curK = k; svg.style('--k', k);
+    if ((k >= ZL) !== was) refreshHL();
+    hideTip();
+  });
+  svg.call(zoomB).on('dblclick.zoom', null);
+  zoomB.on('start.user', function (ev) { if (ev.sourceEvent) userMoved = true; });
+  svg.on('click', function (ev) { if (ev.target === svg.node()) select(null); });
+  svg.on('keydown', function (ev) { if (ev.key === 'Escape') select(null); });
+}
+
+function pathFor(e) {
+  var s = e.source, t = e.target, dx, dy, len, r, ex, ey;
+  if (layered) {
+    r = EKINDS[e.kind].arrow ? nodeR(t) + 2 : 0;
+    var dir = t.x >= s.x ? 1 : -1, ex2 = t.x - dir * r, mx = (s.x + ex2) / 2;
+    return 'M' + s.x + ',' + s.y + 'C' + mx + ',' + s.y + ' ' + mx + ',' + t.y + ' ' + ex2 + ',' + t.y;
+  }
+  dx = t.x - s.x; dy = t.y - s.y; len = Math.sqrt(dx * dx + dy * dy) || 1;
+  r = EKINDS[e.kind].arrow ? nodeR(t) + 2 : 0;
+  ex = t.x - dx / len * r; ey = t.y - dy / len * r;
+  return 'M' + s.x + ',' + s.y + 'L' + ex + ',' + ey;
+}
+
+function ticked() {
+  if (!nodeSel) return;
+  nodeSel.attr('transform', function (d) { return 'translate(' + d.x + ',' + d.y + ')'; });
+  tlabSel.attr('transform', function (d) { return 'translate(' + d.x + ',' + (d.y - nodeR(d) - 6) + ')'; });
+  edgeSel.attr('d', pathFor);
+}
+
+function nodeLabelText(n) { var s = n.label; return s.length > 18 ? s.slice(0, 17) + '…' : s; }
+
+function drawGraph() {
+  gEdges.selectAll('*').remove(); gNodes.selectAll('*').remove(); gLabels.selectAll('*').remove();
+  edgeSel = gEdges.selectAll('path').data(scope.edges).enter().append('path')
+    .attr('class', function (e) { return 'edge e-' + e.kind + (e.cross ? ' cross' : ''); })
+    .attr('marker-end', function (e) { return EKINDS[e.kind].arrow ? 'url(#ar-' + e.kind + (e.cross && CROSS_KINDS[e.kind] ? 'x' : '') + ')' : null; });
+  nodeSel = gNodes.selectAll('g').data(scope.nodes).enter().append('g')
+    .attr('class', function (n) { return 'node kind-' + n.kind + (n.small ? ' small' : '') + (n.focus ? ' focus' : ''); })
+    .attr('tabindex', 0).attr('role', 'button')
+    .attr('aria-label', function (n) { return KINDS[n.kind].name + '：' + n.label + (codeOf(n) ? '（' + codeOf(n) + '）' : ''); });
+  tlabSel = gLabels.selectAll('text').data(scope.nodes.filter(function (n) { return n.kind === 'teacher'; })).enter().append('text').attr('class', 'tlabel').text(function (n) { return n.label; });
+  nodeSel.append('circle').attr('class', 'ring').attr('r', function (n) { return nodeR(n) * 1.3 + 4; });
+  nodeSel.append('path').attr('class', function (n) { return 'shape k-' + n.kind; }).attr('d', function (n) { return shapeD(n.kind, nodeR(n)); });
+  nodeSel.append('text').attr('class', 'label').attr('y', function (n) { return nodeR(n) * 1.3 + 3; }).text(nodeLabelText);
+  nodeSel
+    .on('mouseenter', function (ev, d) { hoverNode = d; refreshHL(); showTip(d, ev.clientX, ev.clientY); })
+    .on('mousemove', function (ev, d) { showTip(d, ev.clientX, ev.clientY); })
+    .on('mouseleave', function () { hoverNode = null; refreshHL(); hideTip(); })
+    .on('focus', function (ev, d) { hoverNode = d; refreshHL(); var b = this.getBoundingClientRect(); showTip(d, b.left + b.width / 2, b.top); })
+    .on('blur', function () { hoverNode = null; refreshHL(); hideTip(); })
+    .on('click', function (ev, d) { ev.stopPropagation(); select(d); })
+    .on('keydown', function (ev, d) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); select(d); } });
+  nodeSel.call(d3.drag()
+    .on('start', function (ev, d) {
+      hideTip();
+      if (!layered && !REDUCED) { if (!ev.active) sim.alphaTarget(0.3).restart(); d.fx = d.x; d.fy = d.y; }
+    })
+    .on('drag', function (ev, d) {
+      if (!layered && !REDUCED) { d.fx = ev.x; d.fy = ev.y; }
+      else { d.x = ev.x; d.y = ev.y; ticked(); }
+    })
+    .on('end', function (ev, d) {
+      if (!layered && !REDUCED) { if (!ev.active) sim.alphaTarget(0); if (d.focus) { d.fx = 0; d.fy = 0; } else { d.fx = null; d.fy = null; } }
+    }));
+}
+
+function fit(animate) {
+  if (!scope) return;
+  var rect = svg.node().getBoundingClientRect(), w = rect.width, h = rect.height;
+  if (w < 10 || h < 10) return;
+  var vs = scope.nodes.filter(function (n) { return n.vis; });
+  if (!vs.length) vs = scope.nodes;
+  var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  vs.forEach(function (n) { var r = nodeR(n) + 6, top = n.kind === 'teacher' ? 26 : 0; x0 = Math.min(x0, n.x - r); x1 = Math.max(x1, n.x + r); y0 = Math.min(y0, n.y - r - top); y1 = Math.max(y1, n.y + r); });
+  var k = Math.min((w - 80) / Math.max(1, x1 - x0), (h - 80) / Math.max(1, y1 - y0), 1.6);
+  var tr = d3.zoomIdentity.translate(w / 2 - k * (x0 + x1) / 2, h / 2 - k * (y0 + y1) / 2).scale(k);
+  if (animate && !REDUCED) svg.transition().duration(350).call(zoomB.transform, tr); else svg.call(zoomB.transform, tr);
+  userMoved = false;
+}
+
+function centerOn(n) {
+  var rect = svg.node().getBoundingClientRect();
+  var tr = d3.zoomIdentity.translate(rect.width / 2 - curK * n.x, rect.height / 2 - curK * n.y).scale(curK);
+  if (REDUCED) svg.call(zoomB.transform, tr); else svg.transition().duration(300).call(zoomB.transform, tr);
+}
+
+/* ============ 篩選、強調 ============ */
+function applyFilters() {
+  if (!scope) return;
+  scope.nodes.forEach(function (n) { n.vis = !!kindOn[n.kind] && n.day <= cutoff; });
+  scope.edges.forEach(function (e) { e.vis = !!ekindOn[e.kind] && e.day <= cutoff && e.source.vis && e.target.vis; });
+  tlabSel.style('display', function (n) { return n.vis ? null : 'none'; });
+  nodeSel.classed('hidden', function (n) { return !n.vis; }).style('display', function (n) { return n.vis ? null : 'none'; });
+  edgeSel.style('display', function (e) { return e.vis ? null : 'none'; });
+  if (selNode && !selNode.vis) selNode = null;
+  if (hoverNode && !hoverNode.vis) { hoverNode = null; hideTip(); }
+  computeMatches();
+  var nn = scope.nodes.filter(function (n) { return n.vis; }).length, ne = scope.edges.filter(function (e) { return e.vis; }).length;
+  $('count-line').textContent = '顯示 ' + nn + ' 個點、' + ne + ' 條線（範例資料）';
+  refreshHL(); renderDetail();
+  if (!initialBuild) fit(false);
+}
+
+function computeMatches() {
+  matchSet = {}; matchCount = 0;
+  var q = query.trim().toLowerCase();
+  if (q && scope) {
+    scope.nodes.forEach(function (n) {
+      if (n.vis && (n.label.toLowerCase().indexOf(q) >= 0 || codeOf(n).toLowerCase().indexOf(q) >= 0)) { matchSet[n.id] = 1; matchCount++; }
+    });
+  }
+  $('search-status').textContent = q ? (matchCount ? '找到 ' + matchCount + ' 個' : '沒有符合的點') : '';
+}
+
+function refreshHL() {
+  if (!nodeSel) return;
+  var a = hoverNode || selNode, hl = {};
+  if (a) {
+    hl[a.id] = 1;
+    scope.edges.forEach(function (e) { if (!e.vis) return; if (e.source === a) hl[e.target.id] = 1; else if (e.target === a) hl[e.source.id] = 1; });
+  }
+  svg.classed('hovering', !!a).classed('searching', matchCount > 0);
+  nodeSel.classed('hl', function (n) { return !!hl[n.id]; }).classed('match', function (n) { return !!matchSet[n.id]; })
+    .classed('sel', function (n) { return n === selNode; })
+    .classed('lab', function (n) { return layered || !!hl[n.id] || !!matchSet[n.id] || curK >= ZL; });
+  edgeSel.classed('hl', function (e) { return !!a && (e.source === a || e.target === a); });
+  tlabSel.classed('hl', function (n) { return !!hl[n.id]; });
+  svg.classed('crossonly', state.crossOnly && state.level === 'overview');
+}
+
+/* ============ 提示、詳情 ============ */
+function showTip(n, cx, cy) {
+  var tip = $('tip'), wrap = $('canvas-wrap').getBoundingClientRect();
+  tip.innerHTML = '<b>' + esc(KINDS[n.kind].name) + '</b>　' + esc(n.label) + '<br>' + (codeOf(n) ? '老師 ' + esc(codeOf(n)) + ' · ' : '平台／公共 · ') + '建立 ' + dayToISO(n.day);
+  tip.hidden = false;
+  var x = cx - wrap.left + 14, y = cy - wrap.top + 14, w = tip.offsetWidth, h = tip.offsetHeight;
+  if (x + w > wrap.width - 4) x = Math.max(4, cx - wrap.left - w - 14);
+  if (y + h > wrap.height - 4) y = Math.max(4, cy - wrap.top - h - 14);
+  tip.style.left = x + 'px'; tip.style.top = y + 'px';
+}
+function hideTip() { var t = $('tip'); if (t) t.hidden = true; }
+
+function cnt(n, kind, dir, crossOnly) {
+  var list = dir === 'in' ? D.inn[n.id] : D.out[n.id];
+  return list.filter(function (e) { return e.kind === kind && e.day <= cutoff && (!crossOnly || e.cross); }).length;
+}
+function distinctOwners(list) { var o = {}; list.forEach(function (e) { var v = D.ownerOf(D.byId[e.s]); if (v != null) o[v] = 1; }); return Object.keys(o).length; }
+
+function countLines(n) {
+  var L = [], k = n.kind;
+  if (k === 'ws') {
+    L.push('被改編 ' + cnt(n, 'adapt', 'in') + ' 次'); L.push('被合成 ' + cnt(n, 'merge', 'in') + ' 次');
+    L.push('被收藏 ' + cnt(n, 'fav', 'in') + ' 次'); L.push('收到貼紙 ' + cnt(n, 'sticker', 'in') + ' 張'); L.push('規劃出 ' + cnt(n, 'plan', 'in') + ' 個課堂活動');
+  } else if (k === 'teacher') {
+    var t = D.teachers[n.owner];
+    L.push('學習單 ' + t.ws.filter(function (w) { return w.day <= cutoff; }).length + ' 份'); L.push('課堂活動 ' + t.acts.filter(function (w) { return w.day <= cutoff; }).length + ' 個');
+    var mine = {}; t.ws.forEach(function (w) { mine[w.id] = 1; });
+    var ad = 0, fv = 0, st = 0;
+    D.edges.forEach(function (e) { if (!mine[e.t] || e.day > cutoff) return; if (e.kind === 'adapt' && D.byId[e.s].owner !== n.owner) ad++; if (e.kind === 'fav') fv++; if (e.kind === 'sticker') st++; });
+    L.push('作品被其他老師改編 ' + ad + ' 次'); L.push('作品被收藏 ' + fv + ' 次、收到貼紙 ' + st + ' 張');
+  } else if (k === 'matOwn' || k === 'matPlat' || k === 'comm') {
+    var u = D.inn[n.id].filter(function (e) { return e.kind === 'use' && e.day <= cutoff; });
+    L.push('被 ' + u.length + ' 份學習單使用'); L.push('使用的老師 ' + distinctOwners(u) + ' 位');
+    if (k === 'comm') L.push('被收藏 ' + cnt(n, 'fav', 'in') + ' 次');
+  } else if (k === 'cur') {
+    var c = D.inn[n.id].filter(function (e) { return e.kind === 'curr' && e.day <= cutoff; });
+    L.push('被 ' + c.length + ' 個課或學習單對應'); L.push('涉及老師 ' + distinctOwners(c) + ' 位');
+  } else if (k === 'unit') { L.push('包含 ' + cnt(n, 'belong', 'in') + ' 堂課'); }
+  else if (k === 'lesson') { L.push('有 ' + cnt(n, 'belong', 'in') + ' 份學習單'); }
+  else if (k === 'act') { L.push('依 ' + cnt(n, 'plan', 'out') + ' 份學習單規劃'); }
+  return L;
+}
+
+function renderDetail() {
+  var box = $('detail'), n = selNode;
+  if (state.mode[state.level] !== 'graph') { box.innerHTML = '<div class="research-detail"><p class="research-muted">切換到「圖譜」後，點選圖上的點，這裡會顯示詳情。</p></div>'; return; }
+  if (!n) {
+    box.innerHTML = '<div class="research-detail"><h2>詳情</h2><p class="research-muted">點選（或用 Tab 鍵移到並按 Enter）圖上的任一個點，這裡會列出它的日期、被引用次數與所有關聯。</p>' +
+      '<p class="research-muted">拖曳空白處可平移，滾輪或雙指可縮放，點的本身也可以拖動。</p></div>';
+    return;
+  }
+  var h = '<div class="research-detail">';
+  h += '<p class="kind-chip"><svg width="18" height="18" viewBox="-11 -11 22 22" aria-hidden="true"><path class="node-sw k-' + n.kind + '" d="' + shapeD(n.kind, Math.min(KINDS[n.kind].r, 9) * (n.kind === 'comm' ? 0.85 : 1)) + '"></path></svg>' + esc(KINDS[n.kind].name) + '</p>';
+  h += '<h2>' + esc(n.label) + '</h2>';
+  h += '<dl class="detail-dl"><dt>老師</dt><dd>' + (D.ownerOf(n) != null ? esc(codeOf(n)) + (n.kind === 'comm' ? '（分享者）' : '') : '無（平台或公共）') + '</dd><dt>建立日期</dt><dd>' + dayToISO(n.day) + '</dd></dl>';
+  h += '<h4>數量（到 ' + dayToISO(cutoff) + ' 為止）</h4><ul class="detail-counts">' + countLines(n).map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ul>';
+  var groups = [];
+  EKIND_ORDER.forEach(function (k) {
+    [['out', EKINDS[k].out], ['in', EKINDS[k].inn]].forEach(function (d) {
+      var items = scope.edges.filter(function (e) { return e.vis && e.kind === k && (d[0] === 'out' ? e.source === n : e.target === n); })
+        .map(function (e) { return { n: d[0] === 'out' ? e.target : e.source, cross: e.cross }; });
+      if (items.length) groups.push({ title: d[1], kind: k, items: items });
+    });
+  });
+  h += '<h3>關聯</h3>';
+  if (!groups.length) h += '<p class="research-muted">目前篩選與日期下，沒有看得到的關聯。</p>';
+  groups.forEach(function (g, gi) {
+    h += '<h4>' + esc(g.title) + '（' + esc(EKINDS[g.kind].name) + '）</h4><ul class="conn-list">';
+    g.items.forEach(function (it, ii) {
+      h += '<li><button type="button" data-conn="' + it.n.id + '">' + esc(it.n.label) + ' <span class="research-muted">' + esc(KINDS[it.n.kind].name) + (codeOf(it.n) ? ' · ' + esc(codeOf(it.n)) : '') + (it.cross ? ' · 跨老師' : '') + '</span></button></li>';
+    });
+    h += '</ul>';
+  });
+  h += '<div class="research-controls">';
+  if (n.kind === 'teacher') h += '<button type="button" class="research-primary" id="drill-teacher">看這位老師</button>';
+  if (n.kind === 'ws') h += '<button type="button" class="research-primary" id="drill-ws">看這份學習單</button><button type="button" id="drill-history">看製作歷程</button>';
+  h += '</div><p class="research-muted" id="drill-note" role="status"></p></div>';
+  box.innerHTML = h;
+  Array.prototype.forEach.call(box.querySelectorAll('[data-conn]'), function (b) {
+    b.addEventListener('click', function () { var m = scope.map[b.getAttribute('data-conn')]; if (m) { select(m); centerOn(m); } });
+  });
+  var bt = $('drill-teacher'); if (bt) bt.addEventListener('click', function () { go('teacher', n.owner); });
+  var bw = $('drill-ws'); if (bw) bw.addEventListener('click', function () { go('ws', n.owner, n.id); });
+  var bh = $('drill-history'); if (bh) bh.addEventListener('click', function () { $('drill-note').textContent = '正式版會跳到這份學習單的製作歷程'; });
+}
+
+function select(n) { selNode = n; refreshHL(); renderDetail(); }
+
+/* ============ 圖例、篩選器 ============ */
+function nodeSwatch(k) { return '<svg width="20" height="20" viewBox="-12 -12 24 24" aria-hidden="true"><path class="node-sw k-' + k + '" d="' + shapeD(k, k === 'teacher' ? 10 : Math.min(KINDS[k].r, 9)) + '"></path></svg>'; }
+function edgeSwatch(k, cross) {
+  var arrow = EKINDS[k].arrow ? '<path d="M25,2 L33,6 L25,10 Z" fill="' + (cross ? CROSS_COLOR : EDGE_COLOR[k]) + '"></path>' : '';
+  return '<svg width="36" height="12" viewBox="0 0 36 12" aria-hidden="true"><line class="edge e-' + k + (cross ? ' cross' : '') + '" x1="2" y1="6" x2="' + (EKINDS[k].arrow ? 25 : 34) + '" y2="6"></line>' + arrow + '</svg>';
+}
+function buildLegendAndFilters() {
+  var lg = '<span class="group"><strong>點</strong>';
+  KIND_ORDER.forEach(function (k) { lg += '<span class="lg">' + nodeSwatch(k) + KINDS[k].name + '</span>'; });
+  lg += '</span><span class="group"><strong>線</strong>';
+  EKIND_ORDER.forEach(function (k) { lg += '<span class="lg">' + edgeSwatch(k, !!CROSS_KINDS[k]) + EKINDS[k].name + '</span>'; });
+  lg += '<span class="lg">' + edgeSwatch('adapt', false) + '同一位老師內</span><span class="lg"><span style="color:' + CROSS_COLOR + ';font-weight:700">橘紅色</span>＝跨老師；箭頭指向被引用的一方</span></span>';
+  $('legend').innerHTML = lg;
+  var f = '<fieldset><legend>點</legend>';
+  KIND_ORDER.forEach(function (k) { f += '<label for="fk-' + k + '"><input type="checkbox" id="fk-' + k + '" data-kind="' + k + '" checked>' + nodeSwatch(k) + KINDS[k].name + '</label>'; });
+  f += '</fieldset><fieldset><legend>線</legend>';
+  EKIND_ORDER.forEach(function (k) { f += '<label for="fe-' + k + '"><input type="checkbox" id="fe-' + k + '" data-ekind="' + k + '" checked>' + edgeSwatch(k, !!CROSS_KINDS[k]) + EKINDS[k].name + '</label>'; });
+  f += '</fieldset>';
+  $('filter-pop').innerHTML = f;
+  Array.prototype.forEach.call($('filter-pop').querySelectorAll('input'), function (inp) {
+    inp.addEventListener('change', function () {
+      if (inp.getAttribute('data-kind')) kindOn[inp.getAttribute('data-kind')] = inp.checked; else ekindOn[inp.getAttribute('data-ekind')] = inp.checked;
+      applyFilters();
+    });
+  });
+}
+
+/* ============ 清單檢視 ============ */
+function metric(label, value, note) { return '<div><dt>' + esc(label) + '</dt><dd>' + value + '</dd>' + (note ? '<dd class="research-muted">' + esc(note) + '</dd>' : '') + '</div>'; }
+function score(w) { return D.inn[w.id].filter(function (e) { return e.kind === 'adapt' || e.kind === 'fav' || e.kind === 'sticker' || e.kind === 'merge'; }).length; }
+function wsButtonRow(w, extra) { return '<li><button type="button" data-ws="' + w.id + '"><strong>' + esc(w.label) + '</strong><span class="research-muted">' + esc(extra) + '</span></button></li>'; }
+
+function renderList() {
+  var box = $('list-view'), h = '', ws = D.nodes.filter(function (n) { return n.kind === 'ws'; });
+  if (state.level === 'overview') {
+    var crossN = D.edges.filter(function (e) { return e.cross; }).length;
+    h += '<h2>總覽</h2><dl class="research-metrics">' + metric('老師', 7) + metric('學習單', ws.length) + metric('課堂活動', D.nodes.filter(function (n) { return n.kind === 'act'; }).length) + metric('跨老師的引用', crossN, '改編、合成、收藏、貼紙') + '</dl>';
+    var top = ws.slice().sort(function (a, b) { return score(b) - score(a); }).slice(0, 8), mx = score(top[0]) || 1;
+    h += '<h2>最常被引用的學習單</h2><ul class="research-ranking">';
+    top.forEach(function (w) { h += '<li><div><button type="button" data-ws="' + w.id + '">' + esc(w.label) + '</button><span class="research-muted">' + codeOf(w) + ' · 被引用 ' + score(w) + ' 次</span></div><meter min="0" max="' + mx + '" value="' + score(w) + '"></meter></li>'; });
+    h += '</ul>';
+  } else if (state.level === 'teacher') {
+    var T = D.teachers[state.t], mine = ws.filter(function (w) { return w.owner === state.t; });
+    var borrowed = mine.reduce(function (s, w) { return s + D.inn[w.id].filter(function (e) { return e.cross; }).length; }, 0);
+    h += '<h2>老師 ' + T.label + '</h2><dl class="research-metrics">' + metric('學習單', mine.length) + metric('課堂活動', T.acts.length) + metric('教材', T.mats.length) + metric('作品被他人引用', borrowed, '次') + '</dl>';
+    h += '<h2>學習單</h2><ul class="research-list">';
+    mine.slice().sort(function (a, b) { return b.day - a.day; }).slice(0, 10).forEach(function (w) { h += wsButtonRow(w, dayToISO(w.day) + ' · 被引用 ' + score(w) + ' 次'); });
+    h += '</ul>' + (mine.length > 10 ? '<p class="research-muted">另有 ' + (mine.length - 10) + ' 份未列出。</p>' : '');
+  } else {
+    var W = D.byId[state.w];
+    h += '<h2>' + esc(W.label) + '</h2><dl class="research-metrics">' + metric('被改編', cnt0(W, 'adapt')) + metric('被收藏', cnt0(W, 'fav')) + metric('貼紙', cnt0(W, 'sticker')) + metric('規劃的活動', cnt0(W, 'plan')) + '</dl>';
+    h += '<p class="research-muted">正式版的「製作歷程」是一條時間軸；這份草稿只示意清單頁的樣子。</p>';
+    var rel = D.out[W.id].filter(function (e) { return e.kind === 'adapt' || e.kind === 'merge'; }).map(function (e) { return { w: D.byId[e.t], t: EKINDS[e.kind].out }; })
+      .concat(D.inn[W.id].filter(function (e) { return e.kind === 'adapt' || e.kind === 'merge'; }).map(function (e) { return { w: D.byId[e.s], t: EKINDS[e.kind].inn }; }));
+    h += '<h2>前後脈絡</h2>' + (rel.length ? '<ul class="research-list">' + rel.map(function (r) { return wsButtonRow(r.w, r.t + ' · ' + codeOf(r.w)); }).join('') + '</ul>' : '<p class="research-muted">這份學習單沒有改編或合成的紀錄。</p>');
+  }
+  h += '<p class="research-muted">清單顯示全部期間，不受日期滑桿影響。</p>';
+  box.innerHTML = h;
+  Array.prototype.forEach.call(box.querySelectorAll('[data-ws]'), function (b) {
+    b.addEventListener('click', function () { var w = D.byId[b.getAttribute('data-ws')]; go('ws', w.owner, w.id); });
+  });
+}
+function cnt0(n, kind) { return D.inn[n.id].filter(function (e) { return e.kind === kind; }).length; }
+
+/* ============ 導覽 ============ */
+function renderChrome() {
+  var cr = '', lvl = state.level;
+  function btn(label, fn) { return '<button type="button" data-crumb="' + fn + '">' + esc(label) + '</button>'; }
+  var sep = '<span class="sep" aria-hidden="true">›</span>';
+  if (lvl === 'overview') cr = '<span aria-current="page">全覽</span>';
+  else if (lvl === 'teacher') cr = btn('全覽', 'o') + sep + '<span aria-current="page">老師 ' + D.teachers[state.t].label + '</span>';
+  else cr = btn('全覽', 'o') + sep + btn('老師 ' + D.teachers[state.t].label, 't') + sep + '<span aria-current="page">學習單：' + esc(D.byId[state.w].label) + '</span>';
+  $('crumbs').innerHTML = cr;
+  Array.prototype.forEach.call($('crumbs').querySelectorAll('button'), function (b) {
+    b.addEventListener('click', function () { if (b.getAttribute('data-crumb') === 'o') go('overview'); else go('teacher', state.t); });
+  });
+  $('page-title').textContent = lvl === 'overview' ? '全覽' : lvl === 'teacher' ? '老師 ' + D.teachers[state.t].label : D.byId[state.w].label;
+  var m = state.mode[lvl];
+  $('mode-list').setAttribute('aria-pressed', String(m === 'list')); $('mode-graph').setAttribute('aria-pressed', String(m === 'graph'));
+  Array.prototype.forEach.call($('teacher-list').querySelectorAll('button'), function (b, i) { b.setAttribute('aria-pressed', String(lvl !== 'overview' && state.t === i)); });
+  $('cross-wrap').hidden = lvl !== 'overview';
+  var hints = { overview: '拖曳空白處平移，滾輪縮放；點一下看詳情', teacher: '中間是這位老師；外圈小點是引用她、或被她引用的其他老師', ws: '由左而右：教材與老師 → 學習單 → 課堂活動；左側是祖先，右側是後代與收藏者' };
+  $('canvas-hint').textContent = hints[lvl];
+}
+
+function go(level, t, w) {
+  state.level = level; state.t = t == null ? null : t; state.w = w == null ? null : w;
+  selNode = null; hoverNode = null; hideTip();
+  render();
+}
+
+function render() {
+  renderChrome();
+  var graph = state.mode[state.level] === 'graph';
+  $('graph-view').hidden = !graph; $('list-view').hidden = graph;
+  if (!graph) { if (sim) sim.stop(); renderList(); renderDetail(); return; }
+  if (!hasD3) { $('canvas-msg').hidden = false; $('canvas-msg').textContent = '無法載入圖形程式庫（d3），請連上網路後重新整理；清單檢視仍可使用。'; $('count-line').textContent = '圖譜無法顯示'; renderDetail(); return; }
+  buildGraph();
+}
+
+function buildGraph() {
+  if (sim) sim.stop();
+  scope = state.level === 'overview' ? overviewScope() : state.level === 'teacher' ? teacherScope(state.t) : wsScope(state.w);
+  layered = scope.layered;
+  svg.classed('layered-view', layered);
+  if (layered) { layoutLayered(scope); sim = null; } else { sim = startSim(scope, state.level); }
+  drawGraph();
+  curK = 1; svg.style('--k', 1);
+  ticked();
+  initialBuild = true; applyFilters(); initialBuild = false;
+  fit(false);
+  if (sim && !REDUCED) { sim.on('tick', ticked); sim.alpha(0.06).restart(); }
+}
+
+/* ============ 初始化 ============ */
+function init() {
+  var tl = '';
+  D.teachers.forEach(function (t, i) {
+    tl += '<li><button type="button" data-t="' + i + '" aria-pressed="false"><strong>' + t.label + '</strong><span class="research-muted">學習單 ' + t.ws.length + ' · 課堂活動 ' + t.acts.length + '</span></button></li>';
+  });
+  $('teacher-list').innerHTML = tl;
+  Array.prototype.forEach.call($('teacher-list').querySelectorAll('button'), function (b) { b.addEventListener('click', function () { go('teacher', +b.getAttribute('data-t')); }); });
+  buildLegendAndFilters();
+  $('mode-list').addEventListener('click', function () { state.mode[state.level] = 'list'; selNode = null; render(); });
+  $('mode-graph').addEventListener('click', function () { state.mode[state.level] = 'graph'; render(); });
+  $('cross-only').addEventListener('change', function () { state.crossOnly = this.checked; selNode = null; if (state.level === 'overview' && state.mode.overview === 'graph' && hasD3) buildGraph(); });
+  $('graph-search').addEventListener('input', function () { query = this.value; computeMatches(); refreshHL(); });
+  function setTime() {
+    var v = +$('graph-time').value; cutoff = Math.min(v * 7, MAXDAY);
+    $('graph-time-out').textContent = dayToZh(cutoff);
+  }
+  $('graph-time').addEventListener('input', function () { setTime(); applyFilters(); });
+  setTime();
+  $('reset-view').addEventListener('click', function () { if (scope) fit(true); });
+  if (hasD3) initSvg();
+  window.addEventListener('resize', function () { if (hasD3 && scope && !userMoved && state.mode[state.level] === 'graph') fit(false); });
+  render();
+}
+init();
+window.__mock = { D: D, state: state };
+})();
+</script>
+</body>
+</html>
