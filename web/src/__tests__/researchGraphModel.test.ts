@@ -182,12 +182,13 @@ describe("graphModel", () => {
   it("counts the detail panel lines", () => {
     expect(counts(byId("worksheet:20"), model)).toEqual([
       "被改編 1 次", "被合成 0 次", "被收藏 1 次", "收到貼紙 1 張", "規劃出 1 個課堂活動",
+      "對應 0 個課綱條目",
     ]);
     expect(counts(byId("teacher:1"), model)).toEqual([
       "學習單 2 份", "課堂活動 1 個", "作品被其他老師改編或合成 1 次", "作品被收藏 1 次、收到貼紙 1 張",
     ]);
     expect(counts(byId("material:31"), model)).toEqual(["被 2 份學習單或課使用", "使用的老師 2 位"]);
-    expect(counts(byId("curriculum:C1"), model)).toEqual(["被 1 個課堂活動對應", "涉及老師 1 位"]);
+    expect(counts(byId("curriculum:C1"), model)).toEqual(["被 1 個課堂活動、0 份逐步設計的學習單對應", "涉及老師 1 位"]);
     expect(counts(byId("activity:40"), model)).toEqual(["依 1 份學習單規劃", "對應 1 個課綱條目"]);
   });
 

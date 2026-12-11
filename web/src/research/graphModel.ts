@@ -49,7 +49,7 @@ export const EDGE_KINDS: Record<EdgeKind, { name: string; out: string; in: strin
   belong: { name: "屬於這一課／單元", out: "屬於", in: "包含", arrow: true },
   use: { name: "用這篇教材", out: "用了", in: "被這些使用", arrow: true },
   plan: { name: "依學習單規劃活動", out: "依學習單規劃", in: "規劃出的活動", arrow: true },
-  aligns: { name: "活動對應課綱", out: "對應課綱", in: "被這些活動對應", arrow: true },
+  aligns: { name: "對應課綱", out: "對應課綱", in: "被這些活動或學習單對應", arrow: true },
   remix: { name: "改編自", out: "改編自", in: "被改編成", arrow: true },
   compose: { name: "合成自", out: "合成自", in: "被合成進", arrow: true },
   save: { name: "收藏", out: "收藏了", in: "被收藏", arrow: true },
@@ -277,7 +277,7 @@ export function counts(node: GraphNode, model: Model): string[] {
   switch (node.kind) {
     case "worksheet":
       return [`被改編 ${into("remix")} 次`, `被合成 ${into("compose")} 次`, `被收藏 ${into("save")} 次`,
-        `收到貼紙 ${into("sticker")} 張`, `規劃出 ${into("plan")} 個課堂活動`];
+        `收到貼紙 ${into("sticker")} 張`, `規劃出 ${into("plan")} 個課堂活動`, `對應 ${from("aligns")} 個課綱條目`];
     case "teacher": {
       const mine = model.nodes.filter((other) => other.teacher_id === node.teacher_id);
       const ids = new Set(mine.map((other) => other.id));
@@ -296,8 +296,12 @@ export function counts(node: GraphNode, model: Model): string[] {
       const lines = [`被 ${into("use")} 份學習單或課使用`, `使用的老師 ${teachersUsing(model, node)} 位`];
       return node.kind === "resource" ? [...lines, `被收藏 ${into("save")} 次`] : lines;
     }
-    case "curriculum":
-      return [`被 ${into("aligns")} 個課堂活動對應`, `涉及老師 ${teachersUsing(model, node)} 位`];
+    case "curriculum": {
+      const by = (kind: NodeKind) => (model.incoming.get(node.id) ?? [])
+        .filter((edge) => edge.kind === "aligns" && model.byId.get(edge.source)?.kind === kind).length;
+      return [`被 ${by("activity")} 個課堂活動、${by("worksheet")} 份逐步設計的學習單對應`,
+        `涉及老師 ${teachersUsing(model, node)} 位`];
+    }
     case "unit": return [`包含 ${into("belong")} 堂課`];
     case "lesson": return [`有 ${into("belong")} 份學習單`, `用了 ${from("use")} 篇教材`];
     case "activity": return [`依 ${from("plan")} 份學習單規劃`, `對應 ${from("aligns")} 個課綱條目`];
