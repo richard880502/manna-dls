@@ -75,6 +75,7 @@ async fn research_access_is_pi_only_and_fails_closed_without_an_independent_read
         "/api/research/worksheets/2/timeline",
         "/api/research/worksheets/2/events/model/1",
         "/api/research/worksheets/2/export?format=jsonl",
+        "/api/research/graph?scope=all",
     ] {
         assert_eq!(
             app.get(path, None).await.0,
