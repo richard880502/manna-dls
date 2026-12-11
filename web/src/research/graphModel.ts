@@ -179,26 +179,67 @@ export function layoutScope(model: Model, crossOnly: boolean): { nodes: GraphNod
   return { nodes: model.nodes.filter((node) => ids.has(node.id)), edges: [...edges, ...owned] };
 }
 
+const DAY = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Taipei" });
+/** The day (YYYY-MM-DD, Taiwan time) a point or edge was made. */
+export const dayOf = (created: string) => DAY.format(new Date(created));
+
+/** Every day on which a point or edge of the graph was made, oldest first: the time slider's stops. */
+export function days(graph: Graph): string[] {
+  const all = new Set<string>();
+  for (const node of graph.nodes) all.add(dayOf(node.created_at));
+  for (const edge of graph.edges) all.add(dayOf(edge.created_at));
+  return [...all].sort();
+}
+
 export interface Filters {
   nodeKinds: ReadonlySet<NodeKind>;
   edgeKinds: ReadonlySet<EdgeKind>;
   /** Deleted worksheets, units, lessons and 課堂活動, withdrawn resources: off by default. */
   showDeleted: boolean;
+  /** Only what was made on or before this day (YYYY-MM-DD); null draws every day. */
+  until: string | null;
 }
 export const defaultFilters = (): Filters => ({
-  nodeKinds: new Set(NODE_ORDER), edgeKinds: new Set(EDGE_ORDER), showDeleted: false,
+  nodeKinds: new Set(NODE_ORDER), edgeKinds: new Set(EDGE_ORDER), showDeleted: false, until: null,
 });
 
-export const nodeShown = (node: GraphNode, filters: Filters) =>
-  filters.nodeKinds.has(node.kind) && (filters.showDeleted || !node.deleted);
+const madeBy = (created: string, until: string | null) => until === null || dayOf(created) <= until;
+
+/** The focus (the teacher or worksheet a scoped graph is about) is drawn even when deleted. */
+export const nodeShown = (node: GraphNode, filters: Filters, focus: string | null = null) =>
+  filters.nodeKinds.has(node.kind) && (filters.showDeleted || !node.deleted || node.id === focus)
+  && madeBy(node.created_at, filters.until);
 
 /** Which of the laid-out points and edges are drawn under the filters. An edge needs both ends. */
-export function shown(scope: { nodes: GraphNode[]; edges: ModelEdge[] }, filters: Filters) {
-  const nodes = scope.nodes.filter((node) => nodeShown(node, filters));
+export function shown(scope: { nodes: GraphNode[]; edges: ModelEdge[] }, filters: Filters, focus: string | null = null) {
+  const nodes = scope.nodes.filter((node) => nodeShown(node, filters, focus));
   const ids = new Set(nodes.map((node) => node.id));
   const edges = scope.edges.filter((edge) => filters.edgeKinds.has(edge.kind)
-    && ids.has(edge.source) && ids.has(edge.target));
+    && ids.has(edge.source) && ids.has(edge.target) && madeBy(edge.created_at, filters.until));
   return { nodes, edges };
+}
+
+/** Steps along remix and compose edges from the focus worksheet: its sources are negative (one
+ *  step up is -1), the worksheets made from it positive. The focus is 0; others are absent. */
+export function lineageDepth(model: Model, focus: string): Map<string, number> {
+  const depth = new Map<string, number>([[focus, 0]]);
+  for (const up of [true, false]) {
+    let frontier = [focus];
+    for (let step = 1; frontier.length > 0; step++) {
+      const next: string[] = [];
+      for (const at of frontier) {
+        for (const edge of (up ? model.outgoing : model.incoming).get(at) ?? []) {
+          if (edge.kind !== "remix" && edge.kind !== "compose") continue;
+          const other = up ? edge.target : edge.source;
+          if (depth.has(other)) continue;
+          depth.set(other, up ? -step : step);
+          next.push(other);
+        }
+      }
+      frontier = next;
+    }
+  }
+  return depth;
 }
 
 /** Points whose title or owner's research code contains the query, case ignored. */

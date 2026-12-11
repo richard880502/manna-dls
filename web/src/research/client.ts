@@ -1,5 +1,7 @@
 import type { Graph } from "./graphModel";
 
+export type GraphScope = { kind: "all" } | { kind: "teacher" | "worksheet"; id: number };
+
 export interface Session { research_id: string; expires_at: string }
 export interface Teacher {
   id: number;
@@ -112,7 +114,9 @@ export const research = {
   coreDetail: (token: string, teacher: number, id: number, signal?: AbortSignal) =>
     get<Record<string, unknown>>(`/teachers/${teacher}/core-assists/${id}`, token, signal),
   /** #366: every point and recorded link (the overview); 400 past 2,000 points. */
-  graph: (token: string, signal?: AbortSignal) => get<Graph>("/graph?scope=all", token, signal),
+  /** Everything, one teacher and what is one edge away, or one worksheet's line (#366). */
+  graph: (token: string, scope: GraphScope, signal?: AbortSignal) => get<Graph>(
+    scope.kind === "all" ? "/graph?scope=all" : `/graph?scope=${scope.kind}&id=${scope.id}`, token, signal),
   timeline: (token: string, worksheet: number, offset: number, signal?: AbortSignal) =>
     get<Page<Entry>>(`/worksheets/${worksheet}/timeline?offset=${offset}`, token, signal),
   detail: (token: string, worksheet: number, entry: Entry, signal?: AbortSignal) =>

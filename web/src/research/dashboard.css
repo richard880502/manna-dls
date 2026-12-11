@@ -157,6 +157,9 @@ h3 { font-size: 1rem; }
 .graph-controls { display: flex; flex-wrap: wrap; gap: .5rem; row-gap: .4rem; align-items: center; margin: 0; }
 .graph-controls label { display: inline-flex; gap: .4rem; align-items: center; white-space: nowrap; }
 .graph-controls input[type="search"] { width: 11rem; }
+.graph-time { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin: 0; }
+.graph-time label { display: inline-flex; gap: .5rem; align-items: center; }
+.graph-time input[type="range"] { width: min(24rem, 60vw); }
 .graph-filters { position: relative; }
 .graph-filters summary {
   cursor: pointer;
@@ -242,6 +245,8 @@ h3 { font-size: 1rem; }
 .graph-node.sel .graph-ring { stroke: #202424; stroke-width: 2.5; }
 .graph-node.sel:focus-visible .graph-ring { stroke: #bd6b3b; stroke-width: 3; }
 .graph-node.match .graph-ring { stroke: #202424; stroke-width: 2.5; stroke-dasharray: 4 3; }
+/* The point a teacher or worksheet graph is about (#366). */
+.graph-node.focus .graph-ring { fill: rgba(189, 107, 59, .16); }
 .graph-node.deleted .graph-shape { opacity: .45; stroke: #52615b; stroke-dasharray: 2 2; }
 .graph-label {
   display: none; fill: #202424; text-anchor: middle; dominant-baseline: hanging; pointer-events: none;

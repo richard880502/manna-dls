@@ -11,9 +11,12 @@ import {
   NODE_ORDER,
   buildModel,
   counts,
+  days,
   defaultFilters,
   isBridge,
+  keyOf,
   layoutScope,
+  lineageDepth,
   matches,
   ownerOf,
   relations,
@@ -35,6 +38,31 @@ interface DragState {
   startY: number;
   moved: boolean;
 }
+/** overview: teachers on a ring. teacher: the focus teacher in the middle, the teachers whose
+ *  work they borrow or lend on the ring. flow: one worksheet's line, left to right. */
+type Mode = "overview" | "teacher" | "flow";
+interface Plan {
+  mode: Mode;
+  focus: string | null;
+  /** Remix and compose steps from the focus worksheet (flow only). */
+  depth: Map<string, number>;
+}
+/** A teacher, as the dashboard opens one. */
+export interface TeacherRef { id: number; research_id: string }
+/** A worksheet point, as the dashboard opens one; `teacher` is its owner. */
+export interface WorksheetRef { id: number; title: string; teacher: TeacherRef | null }
+
+/** The flow layout's columns, left to right: what the worksheets use, the worksheets, what they
+ *  lead to. Teachers sit in a row underneath. */
+const COLUMN: Partial<Record<NodeKind, number>> = {
+  unit: -2, lesson: -2, own_material: -1, platform_material: -1, resource: -1,
+  worksheet: 0, activity: 1, curriculum: 2,
+};
+const COLUMN_GAP = 300;
+const ROW_GAP = 120;
+/** Side by side within a row: worksheets the same number of steps away, and the teachers. */
+const SLOT_GAP = 160;
+
 interface PanState {
   pointerId: number;
   startX: number;
@@ -124,9 +152,46 @@ function EdgeSwatch({ kind }: { kind: EdgeKind }) {
   );
 }
 
+/** Columns by kind; worksheets in rows by remix step (sources above, remixes below), the
+ *  teachers in a row underneath. Points sharing a row are spread side by side. */
+function flowSimulation(nodes: Datum[], links: Link[], depth: Map<string, number>) {
+  const rnd = mulberry32(11);
+  const steps = [...depth.values()];
+  const bottom = (steps.length ? Math.max(...steps) : 0) * ROW_GAP + 220;
+  const rows = new Map<string, Datum[]>();
+  for (const node of nodes) {
+    const row = node.kind === "teacher" ? "teachers" : node.kind === "worksheet" ? `w${depth.get(node.id) ?? 0}` : null;
+    if (row !== null) rows.set(row, [...(rows.get(row) ?? []), node]);
+  }
+  const slot = new Map<string, number>();
+  let widest = 0;
+  for (const [row, members] of rows) {
+    members.forEach((node, i) => slot.set(node.id, (i - (members.length - 1) / 2) * SLOT_GAP));
+    if (row !== "teachers") widest = Math.max(widest, (members.length - 1) * SLOT_GAP);
+  }
+  // A wide row of remixes pushes the material and activity columns outwards.
+  const gap = Math.max(COLUMN_GAP, widest / 2 + 200);
+  const x = (node: Datum) => slot.get(node.id) ?? (COLUMN[node.kind] ?? 0) * gap;
+  const y = (node: Datum) => (node.kind === "teacher" ? bottom
+    : node.kind === "worksheet" ? (depth.get(node.id) ?? 0) * ROW_GAP : 0);
+  for (const node of nodes) {
+    node.x = x(node) + (rnd() - 0.5) * 80;
+    node.y = y(node) + (rnd() - 0.5) * 80;
+  }
+  return forceSimulation<Datum, Link>(nodes)
+    .force("link", forceLink<Datum, Link>(links).id((node) => node.id).distance(110).strength(0.08))
+    .force("charge", forceManyBody<Datum>().strength(-160).distanceMax(260))
+    .force(
+      "collide",
+      forceCollide<Datum>((node) => NODE_KINDS[node.kind].radius + (node.kind === "teacher" ? 12 : 8)).iterations(2),
+    )
+    .force("column", forceX<Datum>(x).strength((node) => (node.kind === "teacher" ? 0.3 : 0.6)))
+    .force("row", forceY<Datum>(y).strength((node) => (node.kind === "worksheet" || node.kind === "teacher" ? 0.6 : 0.04)));
+}
+
 /** Lays the scope out once (300 ticks, nothing animated) on copies of its points. The returned
  *  simulation is only restarted while a point is dragged; its ticks re-render through `rerender`. */
-function useLayout(scope: { nodes: GraphNode[]; edges: ModelEdge[] }) {
+function useLayout(scope: { nodes: GraphNode[]; edges: ModelEdge[] }, plan: Plan) {
   const [, setTick] = useState(0);
   const rerender = useCallback(() => setTick((n) => n + 1), []);
 
@@ -140,6 +205,12 @@ function useLayout(scope: { nodes: GraphNode[]; edges: ModelEdge[] }) {
       source: edge.source,
       target: edge.target,
     }));
+    if (plan.mode === "flow") {
+      const sim = flowSimulation(nodes, links, plan.depth);
+      sim.stop();
+      for (let i = 0; i < 300; i++) sim.tick();
+      return { nodes, edges: links, sim };
+    }
     const rnd = mulberry32(11);
     const teachersIn = nodes.filter((node) => node.kind === "teacher");
     const byTeacher = new Map<number, Datum>();
@@ -150,8 +221,15 @@ function useLayout(scope: { nodes: GraphNode[]; edges: ModelEdge[] }) {
     const rx = 300 * asp;
     const ry = 300;
     const anchor = new Map<string, { x: number; y: number }>();
-    teachersIn.forEach((teacher, i) => {
-      const angle = (i * 2 * Math.PI) / Math.max(1, teachersIn.length) - Math.PI / 2;
+    const middle = plan.mode === "teacher" ? teachersIn.find((teacher) => teacher.id === plan.focus) : undefined;
+    if (middle) {
+      anchor.set(middle.id, { x: 0, y: 0 });
+      middle.x = 0;
+      middle.y = 0;
+    }
+    const ring = teachersIn.filter((teacher) => teacher !== middle);
+    ring.forEach((teacher, i) => {
+      const angle = (i * 2 * Math.PI) / Math.max(1, ring.length) - Math.PI / 2;
       const point = { x: rx * Math.cos(angle), y: ry * Math.sin(angle) };
       anchor.set(teacher.id, point);
       teacher.x = point.x;
@@ -185,7 +263,7 @@ function useLayout(scope: { nodes: GraphNode[]; edges: ModelEdge[] }) {
     sim.stop();
     for (let i = 0; i < 300; i++) sim.tick();
     return { nodes, edges: links, sim };
-  }, [scope]);
+  }, [scope, plan]);
 
   useEffect(() => {
     const { sim } = layout;
@@ -211,15 +289,22 @@ function useLayout(scope: { nodes: GraphNode[]; edges: ModelEdge[] }) {
   return useMemo(() => ({ ...layout, rerender }), [layout, rerender]);
 }
 
-export function GraphView({ graph, onOpenTeacher }: {
+export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet }: {
   graph: Graph;
+  /** The point a scoped graph is about (`teacher:<id>` or `worksheet:<id>`): drawn in the
+   *  middle, selected at first, and drawn even when deleted. */
+  focus?: string | null;
   /** The PI clicked 「看這位老師」 on a teacher point. */
-  onOpenTeacher: (teacher: { id: number; research_id: string }) => void;
+  onOpenTeacher: (teacher: TeacherRef) => void;
+  /** The PI clicked a worksheet point's 「看脈絡圖」 (graph) or 「看製作歷程」 (list). */
+  onOpenWorksheet: (worksheet: WorksheetRef, view: "graph" | "list") => void;
 }): JSX.Element {
   const [filters, setFilters] = useState<Filters>(() => defaultFilters());
   const [crossOnly, setCrossOnly] = useState(false);
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(focus);
+  /** The time slider's stop; null follows the latest day. */
+  const [stop, setStop] = useState<number | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const [transform, setTransform] = useState({ x: 0, y: 0, k: 1 });
   const [tip, setTip] = useState<{ node: GraphNode; x: number; y: number } | null>(null);
@@ -232,10 +317,22 @@ export function GraphView({ graph, onOpenTeacher }: {
 
   const model = useMemo(() => buildModel(graph), [graph]);
   const scope = useMemo(() => layoutScope(model, crossOnly), [model, crossOnly]);
-  const layout = useLayout(scope);
+  const plan = useMemo<Plan>(() => {
+    const flow = focus?.startsWith("worksheet:") ?? false;
+    return {
+      mode: flow ? "flow" : focus?.startsWith("teacher:") ? "teacher" : "overview",
+      focus,
+      depth: flow && focus ? lineageDepth(model, focus) : new Map(),
+    };
+  }, [model, focus]);
+  const layout = useLayout(scope, plan);
   const { sim, rerender } = layout;
   const posById = useMemo(() => new Map(layout.nodes.map((node) => [node.id, node])), [layout]);
-  const visible = useMemo(() => shown(scope, filters), [scope, filters]);
+  const stops = useMemo(() => days(graph), [graph]);
+  const lastStop = stops.length - 1;
+  const stopAt = stop === null ? lastStop : Math.min(stop, lastStop);
+  const until = stopAt >= lastStop ? null : stops[stopAt] ?? null;
+  const visible = useMemo(() => shown(scope, { ...filters, until }, focus), [scope, filters, until, focus]);
   const drawn = useMemo(() => {
     const nodes: Datum[] = [];
     for (const node of visible.nodes) nodes.push(posById.get(node.id) ?? { ...node, x: 0, y: 0 });
@@ -327,9 +424,10 @@ export function GraphView({ graph, onOpenTeacher }: {
     setTransform((t) => ({ k: t.k, x: w / 2 - t.k * (node.x ?? 0), y: h / 2 - t.k * (node.y ?? 0) }));
   }, []);
 
+  // Fit once per layout: filters and the time slider then leave the view where it is.
   useEffect(() => {
-    fit(drawn.nodes);
-  }, [drawn, fit]);
+    fit(layout.nodes);
+  }, [layout, hasContent, fit]);
 
   const showTip = useCallback((node: GraphNode, clientX: number, clientY: number) => {
     const wrap = canvasRef.current;
@@ -471,7 +569,11 @@ export function GraphView({ graph, onOpenTeacher }: {
     ? ""
     : (matchSet.size > 0 ? `找到 ${matchSet.size} 個` : "沒有符合的點");
   const svgClass = `graph-svg${active ? " hovering" : ""}${matchSet.size > 0 ? " searching" : ""}${crossOnly ? " crossonly" : ""}`;
-  const openTeacher = (id: number, researchId: string) => () => onOpenTeacher({ id, research_id: researchId });
+  const openWorksheet = (node: GraphNode, view: "graph" | "list") => () => onOpenWorksheet({
+    id: Number(keyOf(node.id)),
+    title: node.label,
+    teacher: node.teacher_id === null ? null : { id: node.teacher_id, research_id: ownerOf(model, node) ?? "" },
+  }, view);
 
   return (
     <div className="graph-view">
@@ -545,9 +647,26 @@ export function GraphView({ graph, onOpenTeacher }: {
           </details>
           <button type="button" onClick={() => fit(drawn.nodes)}>重設視角</button>
         </div>
+        {stops.length > 1 ? (
+          <div className="graph-time">
+            <label>
+              顯示到
+              <input
+                type="range"
+                min={0}
+                max={lastStop}
+                step={1}
+                value={stopAt}
+                aria-valuetext={stops[stopAt]}
+                onChange={(ev) => setStop(Number(ev.target.value))}
+              />
+            </label>
+            <output className="research-muted">{until === null ? `${stops[lastStop]}（全部）` : `${until} 為止`}</output>
+          </div>
+        ) : null}
         <div className="graph-canvas" ref={canvasRef}>
           {drawn.nodes.length === 0 ? (
-            <div className="graph-empty">目前沒有可以畫的資料。</div>
+            <div className="graph-empty">{until === null ? "目前沒有可以畫的資料。" : "這一天以前還沒有資料。"}</div>
           ) : (
             <>
               {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- panning, and Escape from any point clears the selection; each point is a button */}
@@ -626,7 +745,8 @@ export function GraphView({ graph, onOpenTeacher }: {
                         + (isHl ? " hl" : "")
                         + (isMatch ? " match" : "")
                         + (selected === node.id ? " sel" : "")
-                        + (transform.k >= 1.6 || isHl || isMatch ? " lab" : "")
+                        + (node.id === focus ? " focus" : "")
+                        + (transform.k >= 1.6 || isHl || isMatch || node.id === focus ? " lab" : "")
                         + (node.deleted ? " deleted" : "");
                       return (
                         <g
@@ -799,15 +919,25 @@ export function GraphView({ graph, onOpenTeacher }: {
                   </div>
                 ))
               )}
-              {sel.kind === "teacher" && sel.teacher_id !== null ? (
+              {sel.kind === "teacher" && sel.teacher_id !== null && sel.id !== focus ? (
                 <div className="research-controls">
                   <button
                     type="button"
                     className="research-primary"
-                    onClick={openTeacher(sel.teacher_id, sel.label)}
+                    onClick={() => onOpenTeacher({ id: sel.teacher_id!, research_id: sel.label })}
                   >
                     看這位老師
                   </button>
+                </div>
+              ) : null}
+              {sel.kind === "worksheet" ? (
+                <div className="research-controls">
+                  {sel.id !== focus ? (
+                    <button type="button" className="research-primary" onClick={openWorksheet(sel, "graph")}>
+                      看脈絡圖
+                    </button>
+                  ) : null}
+                  <button type="button" onClick={openWorksheet(sel, "list")}>看製作歷程</button>
                 </div>
               ) : null}
             </>
