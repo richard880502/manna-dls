@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{Postgres, QueryBuilder};
 
-use crate::ai::decisions::{self, NewDecision};
+use crate::ai::decisions::{self, Decision, NewDecision, Reason, Thumbs};
 use crate::audit::scaffold_id;
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
@@ -29,32 +29,21 @@ pub async fn decision(
     ApiPath(interaction_id): ApiPath<i64>,
     ApiJson(req): ApiJson<DecisionRequest>,
 ) -> AppResult<Json<Value>> {
-    if !matches!(
-        req.decision.as_str(),
-        "adopt" | "revise" | "reject" | "answer" | "skip"
-    ) {
-        return Err(AppError::bad_request("判斷類型不正確。"));
-    }
-    let reason = req.reason.filter(|r| !r.is_empty());
-    if let Some(r) = &reason {
-        if !matches!(
-            r.as_str(),
-            "source_problem"
-                | "curriculum_mismatch"
-                | "not_feasible"
-                | "unclear"
-                | "better_idea"
-                | "other"
-        ) {
-            return Err(AppError::bad_request("理由選項不正確。"));
-        }
-    }
-    let thumbs = req.thumbs.filter(|t| !t.is_empty());
-    if let Some(t) = &thumbs {
-        if !matches!(t.as_str(), "up" | "down") {
-            return Err(AppError::bad_request("👍／👎 的值不正確。"));
-        }
-    }
+    let decision = Decision::parse(&req.decision)
+        .filter(|d| *d != Decision::NoResponse)
+        .ok_or_else(|| AppError::bad_request("判斷類型不正確。"))?;
+    let reason = req
+        .reason
+        .as_deref()
+        .filter(|r| !r.is_empty())
+        .map(|r| Reason::parse(r).ok_or_else(|| AppError::bad_request("理由選項不正確。")))
+        .transpose()?;
+    let thumbs = req
+        .thumbs
+        .as_deref()
+        .filter(|t| !t.is_empty())
+        .map(|t| Thumbs::parse(t).ok_or_else(|| AppError::bad_request("👍／👎 的值不正確。")))
+        .transpose()?;
     let item_index = req.item_index.unwrap_or(0);
     if item_index < 0 {
         return Err(AppError::bad_request("item_index 不可為負數。"));
@@ -74,12 +63,11 @@ pub async fn decision(
             interaction_id,
             teacher_id: teacher.id(),
             item_index,
-            decision: decisions::Decision::parse(&req.decision)
-                .ok_or_else(|| AppError::bad_request("判斷類型不正確。"))?,
+            decision,
             revised_content: req.revised_content,
-            reason: reason.as_deref().and_then(decisions::Reason::parse),
+            reason,
             reason_note: req.reason_note,
-            thumbs: thumbs.as_deref().and_then(decisions::Thumbs::parse),
+            thumbs,
         },
     )
     .await?;
