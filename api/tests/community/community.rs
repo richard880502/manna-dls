@@ -1,7 +1,6 @@
 //! 社群 phase 1 (docs/COMMUNITY.md): the PI switch, sharing, explore, preview, save, remix, and
 //! what is never exposed.
-#[macro_use]
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

@@ -1,7 +1,6 @@
 //! 大頭貼 (#313, docs/COMMUNITY.md「大頭貼」): the preset or the picture a teacher wears on her
 //! card and on the posts she shares under her name.
-#[macro_use]
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use serde_json::{json, Value};

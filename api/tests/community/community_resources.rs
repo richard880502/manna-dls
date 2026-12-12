@@ -1,7 +1,6 @@
 //! 社群貼文 (docs/COMMUNITY.md「說明、連結、圖片」「資源」): the second switch, notes, links and
 //! pictures on shared worksheets, 資源 posts, the PI's hiding, and what is never exposed.
-#[macro_use]
-mod common;
+use crate::common;
 
 use std::io::Cursor;
 

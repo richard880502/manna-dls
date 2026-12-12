@@ -1,8 +1,7 @@
 //! 後台管理 → 總覽 → AI 請求 / `GET /api/admin/ai-traffic`: aggregates of the queue and the
 //! model calls. PI only; an empty database gives zeros. Contract: docs/API.md「AI 流量」.
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use serde_json::json;

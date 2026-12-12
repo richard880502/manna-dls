@@ -1,7 +1,6 @@
 //! 老師名片 (#313, docs/COMMUNITY.md「名片」): the name a shared post carries, the one card behind
 //! it, what its owner turns on, and what the PI may hide.
-#[macro_use]
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use serde_json::{json, Value};

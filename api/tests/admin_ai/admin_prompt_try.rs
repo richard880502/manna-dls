@@ -3,8 +3,7 @@
 //! version row, and is not readable by teachers. Real model calls here go to the fake provider
 //! (`AI_PROVIDER=fake`, as everywhere in the tests).
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use serde_json::{json, Value};
