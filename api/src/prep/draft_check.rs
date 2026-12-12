@@ -176,7 +176,6 @@ pub(crate) struct Judgement {
     pub evidence: Vec<Evidence>,
     pub(crate) gap: String,
     /// Checks finished before this was asked for have none.
-    #[serde(default)]
     pub(crate) fix_at: Option<FixAt>,
 }
 

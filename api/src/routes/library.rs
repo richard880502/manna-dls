@@ -84,15 +84,12 @@ fn limits() -> Limits {
 #[derive(Debug, Deserialize)]
 pub struct ListQuery {
     /// Only the materials linked to this lesson.
-    #[serde(default)]
     pub lesson_id: Option<i64>,
     /// `material` (我的教材, the default) or `worksheet_sample` (the teacher's samples). With
     /// `lesson_id` and no `purpose`, every material linked to the lesson is listed.
-    #[serde(default)]
     pub purpose: Option<String>,
     /// With `purpose=worksheet_sample` only: just the samples no template uses (我的範本's
     /// 「沒有範本在用的原檔」).
-    #[serde(default)]
     pub orphaned: Option<bool>,
 }
 
@@ -156,11 +153,9 @@ pub struct CreateMaterial {
     #[serde(default)]
     pub url: String,
     /// Link the new material to this lesson straight away.
-    #[serde(default)]
     pub lesson_id: Option<i64>,
     /// `material` (default) or `worksheet_sample` (a sample of the teacher's worksheet: it goes
     /// to 我的範本 instead of 我的教材).
-    #[serde(default)]
     pub purpose: Option<String>,
 }
 
@@ -337,16 +332,11 @@ pub async fn run_ocr(
 
 #[derive(Debug, Deserialize)]
 pub struct UpdateMaterial {
-    #[serde(default)]
     pub title: Option<String>,
-    #[serde(default)]
     pub source_note: Option<String>,
-    #[serde(default)]
     pub text: Option<String>,
-    #[serde(default)]
     pub url: Option<String>,
     /// Where the edit was made (`home`, `prep_session`, `worksheet`, `library`): research log only.
-    #[serde(default)]
     pub edit_from: Option<String>,
 }
 
@@ -539,10 +529,8 @@ pub async fn file_link(
 
 #[derive(Debug, Deserialize)]
 pub struct FileQuery {
-    #[serde(default)]
     pub t: Option<String>,
     /// `1`: send as a download instead of showing it.
-    #[serde(default)]
     pub download: Option<String>,
 }
 
@@ -786,14 +774,10 @@ pub async fn create_annotation(
 
 #[derive(Debug, Deserialize)]
 pub struct UpdateAnnotation {
-    #[serde(default)]
     pub note: Option<String>,
-    #[serde(default)]
     pub share_with_ai: Option<bool>,
-    #[serde(default)]
     pub hidden: Option<bool>,
     /// A new position, when the teacher confirms where a note belongs.
-    #[serde(default)]
     pub anchor: Option<AnchorInput>,
 }
 

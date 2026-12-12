@@ -278,10 +278,8 @@ pub struct RawTieredItem {
     #[serde(default)]
     pub paragraph_ids: Vec<String>,
     /// 圖像組織 (prompt version 2): the organizer, its cells pre-filled per version.
-    #[serde(default)]
     pub organizer: Option<super::organizer::RawOrganizer>,
     /// 表格整理: the column headings and row labels, the same in every version.
-    #[serde(default)]
     pub table: Option<super::table::RawTable>,
     #[serde(default)]
     pub advanced: RawVersion,

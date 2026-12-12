@@ -95,7 +95,6 @@ pub fn chunk_text(text: &str, max: usize) -> Vec<String> {
 #[derive(Debug, Deserialize)]
 pub struct CreateMaterial {
     pub text: String,
-    #[serde(default)]
     pub filename: Option<String>,
 }
 
@@ -191,7 +190,6 @@ pub async fn remove(
 pub struct FocusesRequest {
     pub material_id: i64,
     /// The class the teacher is working in (Phase 1.4), optional.
-    #[serde(default)]
     pub class_id: Option<i64>,
 }
 

@@ -60,18 +60,13 @@ pub struct KeptObjective {
 pub struct DraftObjectives {
     pub kind: String,
     /// One of the teacher's (or a platform) library materials with text; wins over `material`.
-    #[serde(default)]
     pub material_id: Option<i64>,
     /// Pasted text: used for the draft only, not stored.
-    #[serde(default)]
     pub material: Option<PastedMaterial>,
     /// 只選要用的段落: with `material_id`, only these paragraphs (ids) are read.
-    #[serde(default)]
     pub paragraph_ids: Option<Vec<String>>,
-    #[serde(default)]
     pub class_id: Option<i64>,
     /// 「教師的要求」; a bare chip or tool label is none.
-    #[serde(default)]
     pub request: Option<String>,
     #[serde(default)]
     pub avoid: Vec<String>,
@@ -87,7 +82,6 @@ pub struct DraftObjectives {
     pub content: Vec<String>,
     /// The page's own key for asking how far the drafting is
     /// (`GET /api/objective-drafts/progress/:progress_id`).
-    #[serde(default)]
     pub progress_id: Option<String>,
 }
 

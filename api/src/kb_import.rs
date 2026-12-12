@@ -86,7 +86,6 @@ pub(crate) struct VocabularyRow {
     pub word: String,
     pub headword: String,
     /// 1–6; empty for appendix words.
-    #[serde(default)]
     pub level: Option<i16>,
     #[serde(default)]
     pub pos: String,

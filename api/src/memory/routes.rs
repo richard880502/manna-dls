@@ -103,9 +103,7 @@ pub async fn confirm(
 
 #[derive(Deserialize, Default)]
 pub struct CandidateQuery {
-    #[serde(default)]
     pub prep_session_id: Option<i64>,
-    #[serde(default)]
     pub worksheet_id: Option<i64>,
 }
 

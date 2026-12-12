@@ -134,29 +134,23 @@ pub enum RecordOp {
         #[serde(default)]
         note: String,
         device_type: String,
-        #[serde(default)]
         via: Option<String>,
     },
     Edit {
         op_id: String,
         device_event_id: String,
-        #[serde(default)]
         polarity: Option<String>,
-        #[serde(default)]
         note: Option<String>,
-        #[serde(default)]
         at: Option<DateTime<Utc>>,
     },
     Undo {
         op_id: String,
         device_event_id: String,
-        #[serde(default)]
         at: Option<DateTime<Utc>>,
     },
     Delete {
         op_id: String,
         device_event_id: String,
-        #[serde(default)]
         at: Option<DateTime<Utc>>,
     },
 }

@@ -39,7 +39,6 @@ pub struct CreateRequest {
     pub body: String,
     #[serde(default)]
     pub links: Vec<LinkInput>,
-    #[serde(default)]
     pub name: Option<ShareName>,
     /// Put on the wall now (needs `name`). A post with pictures is first made with `false`,
     /// because the pictures can only be added to a post that exists, and then shared by the
@@ -47,7 +46,6 @@ pub struct CreateRequest {
     #[serde(default)]
     pub shared: bool,
     /// One of the caller's own lessons or worksheets this resource goes with (optional).
-    #[serde(default)]
     pub link: Option<LinkRef>,
 }
 

@@ -174,11 +174,8 @@ struct ReadArgs {
 #[derive(Deserialize)]
 struct EditArgs {
     block_id: String,
-    #[serde(default)]
     title: Option<String>,
-    #[serde(default)]
     instructions: Option<String>,
-    #[serde(default)]
     items: Option<Vec<RawOutItem>>,
 }
 
@@ -209,13 +206,9 @@ struct BankArgs {
 #[derive(Deserialize)]
 struct ScaffoldArgs {
     block_id: String,
-    #[serde(default)]
     steps: Option<Vec<String>>,
-    #[serde(default)]
     frames: Option<Vec<Numbered>>,
-    #[serde(default)]
     hints: Option<Vec<HintNo>>,
-    #[serde(default)]
     word_bank: Option<BankArgs>,
 }
 
@@ -232,13 +225,11 @@ struct AddWord {
 
 #[derive(Deserialize)]
 struct VocabArgs {
-    #[serde(default)]
     block_id: Option<String>,
     #[serde(default)]
     add: Vec<AddWord>,
     #[serde(default)]
     remove: Vec<String>,
-    #[serde(default)]
     language: Option<String>,
 }
 
@@ -251,7 +242,6 @@ struct RedrawArgs {
 
 #[derive(Deserialize)]
 struct AddBlockArgs {
-    #[serde(default)]
     after_block_id: Option<String>,
     #[serde(default)]
     title: String,
@@ -269,7 +259,6 @@ struct RemoveArgs {
 #[derive(Deserialize)]
 struct MoveArgs {
     block_id: String,
-    #[serde(default)]
     after_block_id: Option<String>,
 }
 

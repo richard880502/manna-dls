@@ -88,7 +88,6 @@ struct CheckItem {
     #[serde(default)]
     gap: String,
     /// Where the teacher would make the change (checks before #203 have none).
-    #[serde(default)]
     fix_at: Option<CheckFixAt>,
 }
 

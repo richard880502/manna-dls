@@ -104,11 +104,8 @@ pub struct IdClaims {
     pub aud: Audience,
     pub exp: i64,
     pub sub: String,
-    #[serde(default)]
     pub email: Option<String>,
-    #[serde(default)]
     pub email_verified: Option<Verified>,
-    #[serde(default)]
     pub nonce: Option<String>,
 }
 
@@ -872,12 +869,9 @@ pub async fn finish(State(state): State<AppState>, headers: HeaderMap) -> AppRes
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RegisterRequest {
-    #[serde(default)]
     pub school_track: Option<String>,
-    #[serde(default)]
     pub display_name: Option<String>,
     /// 公開名稱, the name she shares under; optional.
-    #[serde(default)]
     pub public_name: Option<String>,
 }
 

@@ -38,14 +38,11 @@ pub struct WordChoice {
     pub base: String,
     /// `gloss` | `replace` | `leave`
     pub action: String,
-    #[serde(default)]
     pub gloss: Option<GlossInput>,
     /// The suggestion call this word's suggestion came from, if any.
-    #[serde(default)]
     pub interaction_id: Option<i64>,
     /// 換字: how many rewritten sentences of this word the teacher was shown (for the record:
     /// all applied → adopt, some unticked → revise).
-    #[serde(default)]
     pub offered: Option<usize>,
 }
 

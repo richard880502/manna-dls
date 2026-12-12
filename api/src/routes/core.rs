@@ -563,10 +563,8 @@ pub async fn save_revision_draft(
 
 #[derive(Debug, Deserialize)]
 pub struct RevisionCompleteRequest {
-    #[serde(default)]
     pub headline: Option<String>,
     /// 略過「這次你多想到了什麼？」; a blank headline is a skip either way.
-    #[serde(default)]
     pub skipped: Option<bool>,
 }
 
@@ -599,7 +597,6 @@ pub struct ChangesOut {
 #[derive(Debug, Default, Deserialize)]
 pub struct ChangesQuery {
     /// `home`: opened from the home page's 「你多想到了這些」 card (logged as research data).
-    #[serde(default)]
     pub from: Option<String>,
 }
 
@@ -650,7 +647,6 @@ pub struct AssistRequest {
     pub question_id: String,
     pub level: u8,
     /// The class the teacher is working in (Phase 1.4), optional.
-    #[serde(default)]
     pub class_id: Option<i64>,
 }
 
@@ -672,7 +668,6 @@ fn describe_cell(r: Option<&CoreResponseOut>) -> String {
 #[derive(Debug, Deserialize)]
 pub struct ExampleQuery {
     pub question_id: String,
-    #[serde(default)]
     pub focus_id: Option<i64>,
 }
 

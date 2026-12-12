@@ -319,7 +319,6 @@ pub async fn resources(
 #[serde(deny_unknown_fields)]
 pub struct ReportRequest {
     /// Optional words for the PI.
-    #[serde(default)]
     pub note: Option<String>,
 }
 

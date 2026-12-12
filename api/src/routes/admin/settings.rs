@@ -31,9 +31,7 @@ async fn current(state: &AppState) -> AppResult<Value> {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SettingsRequest {
-    #[serde(default)]
     pub route_choice_enabled: Option<bool>,
-    #[serde(default)]
     pub registration_open: Option<bool>,
 }
 

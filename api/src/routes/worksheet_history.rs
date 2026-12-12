@@ -48,10 +48,8 @@ pub async fn block_history(
 #[derive(Debug, Deserialize)]
 pub struct AdoptRequest {
     /// Put the block back as it was in this version of the worksheet…
-    #[serde(default)]
     pub version_no: Option<i32>,
     /// …or adopt this proposal that was not adopted at the time. Exactly one of the two.
-    #[serde(default)]
     pub proposal_id: Option<i64>,
 }
 

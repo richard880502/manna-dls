@@ -53,28 +53,20 @@ pub(crate) fn check_template_output(has_template: bool, settings: &Settings) -> 
 
 #[derive(Debug, Default, Deserialize)]
 pub struct CreateWorksheet {
-    #[serde(default)]
     pub lesson_id: Option<i64>,
-    #[serde(default)]
     pub class_id: Option<i64>,
-    #[serde(default)]
     pub material: Option<PastedMaterial>,
     /// One of the teacher's library materials with extracted text; wins over `material`.
-    #[serde(default)]
     pub material_id: Option<i64>,
     /// 只選要用的段落: with `material_id`, the snapshot keeps only these paragraphs (ids of the
     /// library material). Empty or absent = all.
-    #[serde(default)]
     pub paragraph_ids: Option<Vec<String>>,
     /// One of the teacher's `ready` templates.
-    #[serde(default)]
     pub template_id: Option<i64>,
     /// A partial `WorksheetSettings` applied over the suggested (and template) settings: e.g.
     /// `{ output: "comprehension", bloom: [...], question_count: 8 }`.
-    #[serde(default)]
     pub settings: Option<SettingsPatch>,
     /// 「教師的要求」 (≤2000), sent to every model call of the worksheet.
-    #[serde(default)]
     pub request: Option<String>,
 }
 

@@ -448,10 +448,8 @@ pub struct RawBloomItem {
     #[serde(default)]
     pub hint: String,
     /// 圖像組織 (prompt version 3): the organizer; `null` for the other formats.
-    #[serde(default)]
     pub organizer: Option<super::organizer::RawOrganizer>,
     /// 表格整理: the column headings and row labels; `null` for the other formats.
-    #[serde(default)]
     pub table: Option<super::table::RawTable>,
 }
 

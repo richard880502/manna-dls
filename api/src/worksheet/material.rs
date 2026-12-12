@@ -31,7 +31,6 @@ pub struct MaterialSource {
     pub note: String,
     /// The material-library entry this snapshot was taken from (its viewer shows the teacher's
     /// annotations; the ones shared with the AI go into the prompts). `None` for older rows.
-    #[serde(default)]
     pub material_id: Option<i64>,
     /// The paragraphs the teacher chose to use (ids of the library material); `None` = all of
     /// them. The snapshot's `paragraphs` are exactly these. The library material itself is

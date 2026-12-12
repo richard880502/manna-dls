@@ -595,7 +595,6 @@ pub struct Objective {
     pub student_facing_en: String,
     #[serde(default)]
     pub origin: Origin,
-    #[serde(default)]
     pub sop_id: Option<String>,
 }
 

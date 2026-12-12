@@ -146,9 +146,7 @@ pub struct PutMaterial {
     /// Pick a material from the library. `null` (with no text) takes the material off the lesson.
     #[serde(default, deserialize_with = "crate::serde_support::double_option")]
     pub material_id: Option<Option<i64>>,
-    #[serde(default)]
     pub title: Option<String>,
-    #[serde(default)]
     pub source_note: Option<String>,
     #[serde(default)]
     pub text: String,
@@ -257,21 +255,16 @@ const MSG_CONTENT_FIRST: &str =
 
 #[derive(Debug, Default, Deserialize)]
 pub struct StartJob {
-    #[serde(default)]
     pub class_id: Option<i64>,
     /// 換一個 (objectives; analysis of the whole text, tasks, warm-up, exit ticket): the job
     /// whose suggestion is replaced, and its `item_index`.
-    #[serde(default)]
     pub parent_job_id: Option<i64>,
-    #[serde(default)]
     pub item_index: Option<i32>,
     /// 這一段再建議一次 (goals), 這一段再分析一次 (analysis).
-    #[serde(default)]
     pub paragraph_id: Option<String>,
     /// objectives: `content` or `language`. The 內容目標 are recommended first; the 語言目標 come
     /// after the teacher decided them and are derived from them. Absent: the 內容目標 while the
     /// lesson has none, otherwise the 語言目標.
-    #[serde(default)]
     pub only_type: Option<String>,
 }
 

@@ -183,9 +183,7 @@ pub async fn regenerate_block(
 
 #[derive(Debug, Deserialize)]
 pub struct SupplyMaterial {
-    #[serde(default)]
     pub material_id: Option<i64>,
-    #[serde(default)]
     pub material: Option<crate::materials::PastedMaterial>,
 }
 
@@ -613,7 +611,6 @@ pub async fn image_file(
 #[derive(Debug, Default, Deserialize)]
 pub struct RegenerateImage {
     /// The teacher's note (≤200), e.g. 「改成晴天」.
-    #[serde(default)]
     pub hint: Option<String>,
 }
 
@@ -686,10 +683,8 @@ pub async fn remove_image(
 #[derive(Debug, Default, Deserialize)]
 pub struct AddDrawnPicture {
     /// What Manna draws (≤300), e.g. 「兩位學生在教室裡看地圖」.
-    #[serde(default)]
     pub description: Option<String>,
     /// Printed under the picture (≤80; empty: none).
-    #[serde(default)]
     pub caption: Option<String>,
 }
 
@@ -800,7 +795,6 @@ pub async fn save_as_lesson(
 #[derive(Debug, Deserialize)]
 pub struct VocabularyCheckRequest {
     pub level: String,
-    #[serde(default)]
     pub target_level: Option<i64>,
 }
 

@@ -146,7 +146,6 @@ async fn latest_plan(db: &PgPool, lesson_id: i64) -> sqlx::Result<Option<RunPlan
 #[derive(Debug, Default, Deserialize)]
 pub struct RunsQuery {
     /// Only the runs taught in this class (must be the teacher's own, else 404).
-    #[serde(default)]
     pub class_id: Option<i64>,
 }
 
@@ -195,7 +194,6 @@ pub async fn list_for_lesson(
 #[derive(Debug, Default, Deserialize)]
 pub struct StartRequest {
     /// The class this lesson is taught in. Omitted or null: see [`start`].
-    #[serde(default)]
     pub class_id: Option<i64>,
 }
 
@@ -337,11 +335,9 @@ pub async fn sync(
 
 #[derive(Debug, Deserialize)]
 pub struct ReviewRequest {
-    #[serde(default)]
     pub activity_step_id: Option<i64>,
     #[serde(default)]
     pub behaviors: Vec<String>,
-    #[serde(default)]
     pub handling: Option<String>,
     #[serde(default)]
     pub followup_text: String,

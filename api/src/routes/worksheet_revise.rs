@@ -72,7 +72,6 @@ pub struct CreateComment {
     #[serde(default)]
     pub note: String,
     /// 「提供給 AI」; on by default for a note on a worksheet.
-    #[serde(default)]
     pub share_with_ai: Option<bool>,
 }
 
@@ -118,12 +117,9 @@ pub async fn create_comment(
 
 #[derive(Debug, Deserialize)]
 pub struct UpdateComment {
-    #[serde(default)]
     pub note: Option<String>,
-    #[serde(default)]
     pub share_with_ai: Option<bool>,
     /// `open`（待處理）or `dismissed`（略過）.
-    #[serde(default)]
     pub status: Option<String>,
 }
 

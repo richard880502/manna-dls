@@ -45,7 +45,6 @@ impl Reason {
 pub struct ReportRequest {
     pub reason: Reason,
     /// Optional words for the PI, at most [`MAX_NOTE_CHARS`] characters.
-    #[serde(default)]
     pub note: Option<String>,
 }
 

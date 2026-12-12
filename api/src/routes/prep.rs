@@ -111,33 +111,23 @@ fn request_or_label(kind: &str, request: String) -> String {
 #[derive(Debug, Deserialize)]
 pub struct CreateSession {
     pub kind: String,
-    #[serde(default)]
     pub request: Option<String>,
-    #[serde(default)]
     pub material_id: Option<i64>,
-    #[serde(default)]
     pub material: Option<PastedMaterial>,
-    #[serde(default)]
     pub topic: Option<String>,
-    #[serde(default)]
     pub class_id: Option<i64>,
     /// 「這是哪個單元的？」: the teacher's unit, whose 單元想法 (CoRe) the worksheets made in the
     /// conversation are designed with. Optional.
-    #[serde(default)]
     pub unit_id: Option<i64>,
-    #[serde(default)]
     pub template_id: Option<i64>,
     /// A worksheet sample (one of the teacher's materials with text): its template is reused or
     /// extracted and becomes the session's template. `worksheet` only; ignored with
     /// `template_id`.
-    #[serde(default)]
     pub template_material_id: Option<i64>,
     /// 出題選項, passed into every worksheet the session makes.
-    #[serde(default)]
     pub options: Option<SessionOptions>,
     /// Which page started the session (`home` or `create`), for the research log only. Anything
     /// else (another string, another type) is ignored, never an error.
-    #[serde(default)]
     pub entry: Option<serde_json::Value>,
 }
 
@@ -600,7 +590,6 @@ pub async fn get(
 
 #[derive(Debug, Deserialize)]
 pub struct PatchSession {
-    #[serde(default)]
     pub title: Option<String>,
     #[serde(default, deserialize_with = "double_option")]
     pub class_id: Option<Option<i64>>,
@@ -660,7 +649,6 @@ pub async fn patch(
 pub struct MaterialSelection {
     /// The paragraph ids (of the session's material) the turns work with; `null` or empty =
     /// all of them.
-    #[serde(default)]
     pub paragraph_ids: Option<Vec<String>>,
 }
 
@@ -791,9 +779,7 @@ pub async fn delete_image(
 
 #[derive(Debug, Deserialize)]
 pub struct CreateTurn {
-    #[serde(default)]
     pub kind: Option<String>,
-    #[serde(default)]
     pub request: Option<String>,
     /// Pictures uploaded with `POST /api/prep-sessions/:id/images` to send with this request
     /// (at most 2; only a chat message takes them).
@@ -801,7 +787,6 @@ pub struct CreateTurn {
     pub image_ids: Vec<i64>,
     /// `chat`: the target worksheet. `tiered`: the completed worksheet to differentiate.
     /// A worksheet of another session or teacher is a 404.
-    #[serde(default)]
     pub worksheet_id: Option<i64>,
 }
 
@@ -978,7 +963,6 @@ async fn session_worksheet(
 /// The query of both downloads (`format` is DOCX or left out).
 #[derive(Debug, Deserialize)]
 pub struct KitQuery {
-    #[serde(default)]
     pub format: Option<String>,
 }
 

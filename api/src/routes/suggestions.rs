@@ -31,11 +31,9 @@ pub const DIFFERENTIATION_OPTIONAL: &str = "duration_min、support_note、extens
 
 #[derive(Debug, Default, Deserialize)]
 pub struct SuggestRequest {
-    #[serde(default)]
     pub request_note: Option<String>,
     /// The class the teacher is working in (Phase 1.4): its profile is used per the precedence
     /// in `routes::resolve_class_profile`.
-    #[serde(default)]
     pub class_id: Option<i64>,
 }
 
