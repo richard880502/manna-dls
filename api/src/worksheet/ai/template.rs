@@ -35,9 +35,10 @@ use crate::worksheet::template::{
     plan_blocks, scaffold_type_of, section_out_schema, title_for, RawSectionOut, WsTemplate,
     WsTemplateSection, MSG_EXTERNAL, SECTION_SCHEMA_NAME,
 };
+use crate::worksheet::AnswerFormat;
 use crate::worksheet::{
     resolve, Block, Item, Level, Material, Origin, Scaffold, ScaffoldType, SuppliedMaterial,
-    FMT_SHORT, KIND_GUIDING,
+    KIND_GUIDING,
 };
 use crate::AppState;
 
@@ -466,7 +467,7 @@ fn section_block(
         .enumerate()
         .map(|(k, it)| Item {
             id: format!("{id}-i{}", k + 1),
-            answer_format: Some(it.answer_format.clone()),
+            answer_format: Some(AnswerFormat::from(it.answer_format.as_str())),
             prompt: it.prompt.clone(),
             options: it.options.clone(),
             answer: it.answer.clone(),
@@ -532,8 +533,8 @@ fn failed_block(
                     section
                         .answer_formats
                         .first()
-                        .cloned()
-                        .unwrap_or_else(|| FMT_SHORT.to_string()),
+                        .map(|format| AnswerFormat::from(format.as_str()))
+                        .unwrap_or(AnswerFormat::Short),
                 ),
                 prompt: "（放上你提供的素材後，在這裡寫題目。）".to_string(),
                 levels: levels.to_vec(),

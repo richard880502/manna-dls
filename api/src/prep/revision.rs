@@ -188,7 +188,7 @@ pub(super) fn revised_block(
             };
             Item {
                 id: item_id(&old.id, turn_id, no, k + 1),
-                answer_format: Some(it.answer_format.clone()),
+                answer_format: Some(AnswerFormat::from(it.answer_format.as_str())),
                 prompt: it.prompt.clone(),
                 options: it.options.clone(),
                 answer: it.answer.clone(),

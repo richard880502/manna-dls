@@ -149,7 +149,7 @@ impl Vocab {
 #[serde(default)]
 pub struct Item {
     pub id: String,
-    pub answer_format: Option<String>,
+    pub answer_format: Option<AnswerFormat>,
     pub prompt: String,
     pub options: Vec<String>,
     /// Teacher-reference version only.
@@ -191,7 +191,7 @@ pub struct Item {
 
 impl Item {
     pub fn format(&self) -> Option<AnswerFormat> {
-        self.answer_format.as_deref().map(AnswerFormat::from)
+        self.answer_format.clone()
     }
 
     /// The question's part for one version of a 差異化學習單, if it has one.
@@ -212,9 +212,9 @@ impl Item {
 
     /// The organizer the sheet draws: the question's, while its format is 圖像組織.
     pub fn printed_organizer(&self) -> Option<&Organizer> {
-        self.organizer
-            .as_ref()
-            .filter(|_| self.answer_format.as_deref() == Some(FMT_ORGANIZER))
+        self.organizer.as_ref().filter(|_| {
+            self.answer_format.as_ref().map(AnswerFormat::as_str) == Some(FMT_ORGANIZER)
+        })
     }
 }
 
@@ -1008,7 +1008,7 @@ impl Content {
                     if !ANSWER_FORMATS.contains(&f.as_str()) {
                         return Err(format!(
                             "「{}」不是「作答方式」的選項。",
-                            crate::text::clip_chars(f, 40)
+                            crate::text::clip_chars(f.as_str(), 40)
                         ));
                     }
                 }

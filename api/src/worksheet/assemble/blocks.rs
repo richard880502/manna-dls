@@ -47,7 +47,7 @@ pub fn lift_frames(block: &mut Block, passage: &str) -> usize {
         }
         item.prompt = FRAME_TASK.to_string();
         if !open(&item) {
-            item.answer_format = Some(crate::worksheet::FMT_SHORT.to_string());
+            item.answer_format = Some(AnswerFormat::Short);
         }
         items.push(item);
     }
@@ -89,7 +89,7 @@ pub fn activity_block(
             let shown = item_levels(&it.tier, levels);
             (!shown.is_empty()).then(|| Item {
                 id: format!("{id}-i{}", i + 1),
-                answer_format: Some(it.answer_format.clone()),
+                answer_format: Some(AnswerFormat::from(it.answer_format.as_str())),
                 prompt: it.prompt_en.clone(),
                 options: it.options.clone(),
                 answer: it.answer_en.clone(),
@@ -172,7 +172,7 @@ pub fn warmup_block(warmup: &CleanWarmup, material: &Material, levels: &[Level])
         for (text, bloom) in &a.prompts {
             items.push(Item {
                 id: format!("{WARMUP_ID}-i{}", items.len() + 1),
-                answer_format: a.answer_format.clone(),
+                answer_format: a.answer_format.as_deref().map(AnswerFormat::from),
                 prompt: text.clone(),
                 bloom: Some(*bloom),
                 levels: levels.to_vec(),
@@ -238,7 +238,7 @@ pub fn exit_block(
             .enumerate()
             .map(|(i, it)| Item {
                 id: format!("{EXIT_ID}-i{}", i + 1),
-                answer_format: Some(it.answer_format.clone()),
+                answer_format: Some(AnswerFormat::from(it.answer_format.as_str())),
                 prompt: it.prompt_en.clone(),
                 options: it.options.clone(),
                 answer: it.sample_answer_en.clone().unwrap_or_default(),

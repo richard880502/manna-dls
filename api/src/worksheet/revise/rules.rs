@@ -469,7 +469,7 @@ fn same_question(a: &Item, b: &Item) -> bool {
 /// unchanged: a cloze cut from the old answer would not fit a new question.
 fn modified(old: &Item, c: &CleanSectionItem, block_bloom: Option<Bloom>) -> Item {
     let mut item = old.clone();
-    item.answer_format = Some(c.answer_format.clone());
+    item.answer_format = Some(AnswerFormat::from(c.answer_format.as_str()));
     item.prompt = c.prompt.clone();
     item.options = c.options.clone();
     if c.answer.trim() != old.answer.trim() {
@@ -1069,7 +1069,7 @@ pub fn merge(raw: &RawBlockRevision, m: &MergeCtx<'_>) -> (Merged, Vec<String>) 
                     };
                     items.push(Item {
                         id,
-                        answer_format: Some(c.answer_format.clone()),
+                        answer_format: Some(AnswerFormat::from(c.answer_format.as_str())),
                         prompt: c.prompt.clone(),
                         options: c.options.clone(),
                         answer: c.answer.clone(),
@@ -1576,11 +1576,23 @@ mod tests {
             "Hi, everyone. I think the sentence is ___ because ___. Thanks for listening.".into();
         let (m, problems) = run(&revision_with(vec![keep(0), tf.clone(), keep(2)]), &scope);
         assert!(problems.is_empty(), "{problems:?}");
-        assert_eq!(m.block.items[1].answer_format.as_deref(), Some("是非題"));
+        assert_eq!(
+            m.block.items[1]
+                .answer_format
+                .as_ref()
+                .map(AnswerFormat::as_str),
+            Some("是非題")
+        );
         assert!(m.block.items[1].frame.starts_with("Hi, everyone."));
         tf.frame = String::new();
         let (m, _) = run_on(&old, &revision_with(vec![keep(0), tf, keep(2)]), &scope);
-        assert_eq!(m.block.items[1].answer_format.as_deref(), Some("是非題"));
+        assert_eq!(
+            m.block.items[1]
+                .answer_format
+                .as_ref()
+                .map(AnswerFormat::as_str),
+            Some("是非題")
+        );
         assert_eq!(m.block.items[1].frame, FRAME);
     }
 
