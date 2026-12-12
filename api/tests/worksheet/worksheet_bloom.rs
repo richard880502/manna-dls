@@ -6,8 +6,7 @@
 //! the prompts, explicit per-level counts, the teacher's answer formats, and the full worksheet
 //! (which now labels its items with a Bloom level).
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};

@@ -3,8 +3,7 @@
 //! a first column), a placeholder heading is repaired from the question, and an old worksheet
 //! with 「Column 1」 headings still loads and prints.
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};

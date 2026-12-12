@@ -3,8 +3,7 @@
 //! boxes), printed per version and audience on the sheet and in the exports, edited and saved by
 //! the teacher, and old organizer questions that still print a box.
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};

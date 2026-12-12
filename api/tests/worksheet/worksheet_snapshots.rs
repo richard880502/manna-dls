@@ -1,8 +1,7 @@
 //! Named versions (docs/API.md「有名字的版本」, 為這一版命名): naming the latest version, renaming, removing the name only, the
 //! list, ownership, and waiting while Manna or a chat turn works.
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use manna_api::worksheet::images::ImageConfig;

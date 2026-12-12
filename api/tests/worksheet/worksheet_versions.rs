@@ -2,8 +2,7 @@
 //! back as a sheet, and 還原成這一版 writes the old content as a NEW version (text and pictures),
 //! keeps each changed block in its own 修改歷程, and waits while Manna or a chat turn works.
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use manna_api::worksheet::images::ImageConfig;

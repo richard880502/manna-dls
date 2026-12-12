@@ -5,8 +5,7 @@
 //! glosses in the content and in DOCX / PDF, the new version and per-block undo, and the
 //! teacher's choices in `teacher_decisions` and `usage_logs`.
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use axum::http::Method;
 use serde_json::{json, Value};

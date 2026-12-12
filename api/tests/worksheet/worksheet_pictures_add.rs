@@ -5,8 +5,7 @@
 //! two-slot limit, the cap on Manna's pictures, pictures off, and 重畫 of an uploaded picture
 //! that was added without a caption.
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use manna_api::worksheet::images::ImageConfig;

@@ -2,8 +2,7 @@
 //! versions and the proposals, a past version or a once-rejected proposal can be adopted as a new
 //! version (text and pictures), the picture buttons are steps, and nothing is ever deleted.
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

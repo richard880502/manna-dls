@@ -5,8 +5,7 @@
 //! carry Bloom levels (`worksheet_template_section` version 2); materials say whether they look
 //! like a worksheet; and a refused worksheet-like material points to 照我的學習單做.
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use serde_json::{json, Value};

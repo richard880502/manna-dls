@@ -4,8 +4,7 @@
 //! 拿掉 with their caps, pictures in the DOCX and PDF exports, template worksheets, the logs,
 //! and the restart recovery. With pictures off nothing changes.
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use std::io::Cursor;
 

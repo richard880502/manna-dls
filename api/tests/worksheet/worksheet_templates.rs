@@ -5,8 +5,7 @@
 //! (per-paragraph expansion, the 16-block cap, blocks that need the teacher's material, a failed
 //! block) and single-block regeneration.
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use serde_json::{json, Value};

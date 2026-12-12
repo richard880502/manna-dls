@@ -6,8 +6,7 @@
 //! Rendering needs `pdftoppm` (poppler-utils): without it locally the tests that need the picture
 //! check the 503 instead (CI installs it and checks the picture).
 
-#[macro_use]
-mod common;
+use crate::common;
 
 /// The preview files kept for a worksheet.
 fn kept(dir: &TempDir, worksheet_id: i64) -> Vec<String> {
