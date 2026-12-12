@@ -14,8 +14,8 @@ fn reply(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool, invalid: bool) -
         Some("worksheet_text_polish") => json!({
             "text": ctx["original"].as_str().unwrap_or_default().replace("Kindly ", "Please "),
         }),
-        Some("prep_activity_part") => crate::ai::fake::part_ask(ctx, has("FAKE_NO_CHANGE")),
-        Some("core_assist") => crate::ai::fake::core_assist(ctx, invalid),
+        Some("prep_activity_part") => crate::prep::fake::part_ask(ctx, has("FAKE_NO_CHANGE")),
+        Some("core_assist") => crate::unit_core::assist::core_assist(ctx, invalid),
         Some("plan_suggest") => crate::legacy_flows::plan_suggest(
             ctx,
             invalid,

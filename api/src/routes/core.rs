@@ -11,16 +11,17 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 
 use crate::ai::pipeline::{self, AiResult, ContextList, InteractionMeta};
-use crate::ai::schemas::{self, CoreAssistOutput};
 use crate::ai::LlmRequest;
 use crate::audit::scaffold_id;
 use crate::auth::AuthTeacher;
-use crate::checks;
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
 use crate::preferences::{self, preference_summary, snapshot as pref_snapshot, Hardest};
 use crate::prompts;
 use crate::teaching_context::{owned_unit, resolved_profile, track_label};
 use crate::text::or_blank;
+use crate::unit_core::assist::{
+    check_core_assist, core_assist_schema, CoreAssistOutput, CORE_ASSIST_SCHEMA_NAME,
+};
 use crate::unit_core::examples;
 use crate::unit_core::questions::{self as core_questions, CoreQuestion, CORE_QUESTIONS};
 use crate::unit_core::revision;
@@ -485,7 +486,7 @@ pub async fn assist(
         "preferences": pref_snapshot(&prefs),
         "class_context": profile.snapshot(),
         "prompt": { "key": key, "version_no": prompt.version_no, "system": system, "user": user },
-        "schema": schemas::CORE_ASSIST_SCHEMA_NAME,
+        "schema": CORE_ASSIST_SCHEMA_NAME,
     });
     let meta = InteractionMeta {
         teacher_id: teacher.id(),
@@ -509,8 +510,8 @@ pub async fn assist(
     let llm_req = LlmRequest {
         system,
         user,
-        schema_name: schemas::CORE_ASSIST_SCHEMA_NAME,
-        schema: schemas::core_assist_schema(),
+        schema_name: CORE_ASSIST_SCHEMA_NAME,
+        schema: core_assist_schema(),
         fake_context: json!({
             "task": "core_assist",
             "level": req.level,
@@ -534,7 +535,7 @@ pub async fn assist(
         llm_req,
         |raw: &Value| {
             pipeline::parse_and_check::<CoreAssistOutput>(raw, |o| {
-                (checks::check_core_assist(o, level), Vec::new())
+                (check_core_assist(o, level), Vec::new())
             })
         },
     )

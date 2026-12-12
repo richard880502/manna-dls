@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 use sqlx::PgExecutor;
 
+pub(crate) mod assist;
 pub(crate) mod examples;
 pub(crate) mod follow_ups;
 pub(crate) mod questions;

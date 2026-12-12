@@ -17,7 +17,6 @@ pub mod openai;
 pub(crate) mod payload;
 pub mod pipeline;
 pub(crate) mod schema;
-pub mod schemas;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -976,6 +975,7 @@ impl ActiveAi {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn a_request_starts_as_a_first_attempt_without_limits() {
@@ -1131,6 +1131,44 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(5));
     }
 
+    /// Every object node must close its properties and require all of them.
+    fn assert_strict(v: &Value, path: &str) {
+        match v {
+            Value::Object(m) => {
+                if m.get("type") == Some(&json!("object")) {
+                    assert_eq!(m.get("additionalProperties"), Some(&json!(false)), "{path}");
+                    let props: Vec<&String> = m["properties"].as_object().unwrap().keys().collect();
+                    let req: Vec<&str> = m["required"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|r| r.as_str().unwrap())
+                        .collect();
+                    for p in props {
+                        assert!(req.contains(&p.as_str()), "{path}.{p} not required");
+                    }
+                }
+                for forbidden in ["minLength", "maxLength", "minimum", "maximum", "minItems"] {
+                    assert!(!m.contains_key(forbidden), "{path} uses {forbidden}");
+                }
+                for (k, child) in m {
+                    assert_strict(child, &format!("{path}.{k}"));
+                }
+            }
+            Value::Array(a) => a.iter().for_each(|c| assert_strict(c, path)),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn schemas_are_strict() {
+        use crate::legacy_flows::{material_focuses_schema, plan_suggest_schema};
+        use crate::unit_core::assist::core_assist_schema;
+        assert_strict(&core_assist_schema(), "core");
+        assert_strict(&plan_suggest_schema(), "plan");
+        assert_strict(&material_focuses_schema(), "material");
+    }
+
     /// Every structured output the server asks for, with sample arguments for the schemas that
     /// depend on the request (ids, counts, formats), and every parameter list of the chat tools.
     fn all_schemas() -> Vec<(String, Value)> {
@@ -1162,7 +1200,10 @@ mod tests {
             index: None,
         };
         let mut schemas: Vec<(String, Value)> = vec![
-            ("core_assist", schemas::core_assist_schema()),
+            (
+                "core_assist",
+                crate::unit_core::assist::core_assist_schema(),
+            ),
             ("plan_suggest", crate::legacy_flows::plan_suggest_schema()),
             (
                 "material_focuses",

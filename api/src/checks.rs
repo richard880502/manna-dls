@@ -9,9 +9,6 @@ use regex::Regex;
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use crate::ai::schemas::CoreAssistOutput;
-use crate::text::contains_cjk;
-
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct CheckResult {
     pub name: &'static str,
@@ -131,7 +128,7 @@ pub fn level_mapping_violation(text: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-// ---------------------------------------------------------------- CoRe assist
+// ---------------------------------------------------------------- pasteable answers and questions
 
 const ANSWER_PREFIXES: &[&str] = &[
     "答案",
@@ -197,49 +194,6 @@ pub fn question_mark_count(text: &str) -> usize {
         .count()
 }
 
-/// Checks for a CoRe assist output at `requested_level`:
-/// * level 1 restates the question, level 2 offers thinking dimensions — neither may be an answer;
-/// * level 3 asks exactly one concrete follow-up question (ends with ？ / ?, one question mark
-///   outside quotes).
-pub fn check_core_assist(out: &CoreAssistOutput, requested_level: u8) -> Vec<CheckResult> {
-    let text = out.text.trim();
-    let mut r = vec![
-        CheckResult::new(
-            "level_matches",
-            out.level == requested_level,
-            (out.level != requested_level)
-                .then(|| format!("requested {requested_level}, got {}", out.level)),
-        ),
-        CheckResult::new("non_empty", !text.is_empty(), None),
-        CheckResult::new(
-            "language_zh",
-            contains_cjk(text),
-            (!contains_cjk(text)).then(|| "說明需以繁體中文撰寫".to_string()),
-        ),
-        CheckResult::new(
-            "not_pasteable_answer",
-            !looks_like_pasteable_answer(text),
-            looks_like_pasteable_answer(text).then(|| "輸出看起來像可直接貼上的答案".to_string()),
-        ),
-    ];
-    let mapping = level_mapping_violation(text);
-    r.push(CheckResult::new(
-        "level_mapping",
-        mapping.is_none(),
-        mapping,
-    ));
-    if requested_level == 3 {
-        let ends = text.ends_with('？') || text.ends_with('?');
-        let n = question_mark_count(text);
-        r.push(CheckResult::new(
-            "single_question",
-            ends && n == 1,
-            (!(ends && n == 1)).then(|| format!("ends_with_question={ends}, question_marks={n}")),
-        ));
-    }
-    r
-}
-
 /// Whitespace-insensitive form used to compare excerpts with the material: every whitespace
 /// character is removed, so line breaks or doubled spaces in either text do not matter.
 pub fn normalize_ws(s: &str) -> String {
@@ -265,17 +219,6 @@ mod tests {
             CheckResult::from_problems("y", &["P1".into(), "P3".into()]),
             CheckResult::fail("y", "P1；P3")
         );
-    }
-
-    fn core(level: u8, text: &str) -> CoreAssistOutput {
-        CoreAssistOutput {
-            level,
-            text: text.into(),
-        }
-    }
-
-    fn failed(r: &[CheckResult]) -> Vec<&'static str> {
-        r.iter().filter(|c| !c.passed).map(|c| c.name).collect()
     }
 
     #[test]
@@ -309,65 +252,5 @@ mod tests {
             "這一題想了解你希望學生最後真正學會什麼。"
         ));
         assert!(!looks_like_pasteable_answer("可以從學生的先備經驗想想。"));
-    }
-
-    #[test]
-    fn core_level1_and_2_pass_with_chinese_explanation() {
-        assert!(all_passed(&check_core_assist(
-            &core(1, "這一題想了解的是學生最後要真正學會什麼。"),
-            1
-        )));
-        assert!(all_passed(&check_core_assist(
-            &core(2, "・學生的先備經驗？\n・真實溝通情境"),
-            2
-        )));
-    }
-
-    #[test]
-    fn core_rejects_wrong_level_english_empty_and_answers() {
-        assert_eq!(
-            failed(&check_core_assist(&core(2, "這題在問什麼。"), 1)),
-            vec!["level_matches"]
-        );
-        assert_eq!(
-            failed(&check_core_assist(
-                &core(1, "This question asks what students learn."),
-                1
-            )),
-            vec!["language_zh"]
-        );
-        assert!(failed(&check_core_assist(&core(1, "   "), 1)).contains(&"non_empty"));
-        assert_eq!(
-            failed(&check_core_assist(&core(1, "答案：學生要會倒裝句。"), 1)),
-            vec!["not_pasteable_answer"]
-        );
-    }
-
-    #[test]
-    fn core_level3_requires_exactly_one_question() {
-        let ok = core(
-            3,
-            "你提到「學生會搞混？」，你會用哪個課堂情境讓學生用到它？",
-        );
-        assert!(
-            all_passed(&check_core_assist(&ok, 3)),
-            "{:?}",
-            check_core_assist(&ok, 3)
-        );
-        let two = core(3, "你為什麼這樣安排？學生會怎麼回應？");
-        assert_eq!(failed(&check_core_assist(&two, 3)), vec!["single_question"]);
-        let statement = core(3, "你可以再想想學生的反應。");
-        assert_eq!(
-            failed(&check_core_assist(&statement, 3)),
-            vec!["single_question"]
-        );
-    }
-
-    #[test]
-    fn report_shape() {
-        let r = check_core_assist(&core(1, "說明題意。"), 1);
-        let v = report(&r);
-        assert_eq!(v["passed"], json!(true));
-        assert!(v["checks"].as_array().unwrap().len() >= 4);
     }
 }
