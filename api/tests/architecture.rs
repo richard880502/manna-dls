@@ -424,7 +424,7 @@ const BASELINE: &[(&str, &str, Option<&str>, &str)] = &[
     (
         "materials",
         "sop",
-        Some("materials/store.rs"),
+        Some("materials/store/delete.rs"),
         "刪除教材時清掉 SOP 版本中的證據",
     ),
     (
