@@ -10,6 +10,13 @@
  * The page is light-only. Contrast pairs are listed in docs/DESIGN.md. */
 
 :root {
+  /* Worksheet overlay marks */
+  --color-added-hint: #1F6FB2;
+  --color-added-organizer: #2E7D32;
+  --color-added-example: #6A1B9A;
+  --color-added-checklist: #00796B;
+  --color-added-gloss: #8D6E63;
+
   color-scheme: light;
 
   /* ---------- colour: the page and its cards (warm neutrals) ---------- */

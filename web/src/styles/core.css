@@ -1,0 +1,377 @@
+/* Screens: 新增課例, 單元想法 (CoRe) and 需要協助, the leave confirm, 我的備課偏好, 後台管理 and 知識庫, teaching memories. Rows, page heads and the shell are in views.css and shell.css. */
+
+/* ================= 新增課例 (unit page, 逐步設計) ================= */
+.create-lesson-form {
+  margin-top: var(--space-lg);
+  padding-top: var(--space-lg);
+  border-top: var(--rule-hair) solid var(--color-rule);
+}
+
+.create-lesson-form > .primary-button {
+  margin-top: var(--space-md);
+}
+
+/* A delete asks again in its own row: 確定刪除？ with the two buttons. */
+.confirm-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--color-error);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+}
+
+/* ================= CoRe ================= */
+.core-pre-question {
+  max-width: var(--measure);
+  margin-top: var(--space-md);
+  padding: var(--space-md) var(--space-lg);
+  border-radius: var(--radius-control);
+  background: var(--color-paper-2);
+  color: var(--color-ink);
+  font-family: var(--font-display);
+  letter-spacing: var(--tracking-display);
+  font-size: var(--text-lg);
+  line-height: 1.7;
+}
+
+.core-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 22rem;
+  gap: var(--space-lg);
+  align-items: start;
+  margin-top: var(--space-lg);
+}
+
+.core-main {
+  min-width: 0;
+}
+
+/* Learning foci as a standard tab row: underline marks the open one, the row scrolls rather than wraps. */
+.focus-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2xs);
+  overflow-x: auto;
+  border-bottom: var(--rule-hair) solid var(--color-rule);
+  scrollbar-width: thin;
+}
+
+.focus-tab-list {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-end;
+  gap: var(--space-2xs);
+}
+
+.focus-tab {
+  flex: 0 0 auto;
+  min-height: var(--control-h);
+  margin-bottom: -1px;
+  padding: 0 var(--space-md);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+  background: none;
+  color: var(--color-ink-2);
+  font-weight: var(--weight-strong);
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .focus-tab:hover {
+    background: var(--color-paper-2);
+    color: var(--color-ink);
+  }
+}
+
+.focus-tab.is-selected {
+  border-bottom-color: var(--color-accent);
+  background: var(--color-accent-wash);
+  color: var(--color-accent-text);
+}
+
+.focus-tab:focus-visible {
+  outline-offset: -2px;
+}
+
+.add-focus {
+  flex: 0 0 auto;
+  align-self: center;
+  min-height: var(--control-h-sm);
+  margin: 0 0 var(--space-2xs) var(--space-xs);
+  padding: 0 var(--space-sm);
+  font-size: var(--text-sm);
+}
+
+.focus-card {
+  margin-top: var(--space-md);
+}
+
+.focus-card .card-heading {
+  align-items: center;
+  margin-bottom: var(--space-xs);
+}
+
+.focus-label {
+  margin: 0;
+  font-family: var(--font-display);
+  letter-spacing: var(--tracking-display);
+  font-size: var(--text-xl);
+  line-height: var(--leading-tight);
+}
+
+/* The big idea: the teacher's own sentence, set a step larger. */
+.focus-card > textarea {
+  font-size: var(--text-lg);
+  line-height: 1.65;
+}
+
+/* The ledger: eight questions, each numbered in the margin, ruled like a notebook. */
+.core-cells {
+  margin: var(--space-lg) calc(var(--card-pad) * -1) calc(var(--card-pad) * -1);
+  border-top: var(--rule-hair) solid var(--color-rule);
+}
+
+.core-cell {
+  position: relative;
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-md) var(--card-pad) var(--space-md) calc(var(--card-pad) + 3.25rem);
+  border: 0;
+  border-bottom: var(--rule-hair) solid var(--color-rule);
+}
+
+.core-cell:last-child {
+  border-bottom: 0;
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+}
+
+.core-qid {
+  position: absolute;
+  top: var(--space-md);
+  left: var(--card-pad);
+  width: 2.75rem;
+  color: var(--color-muted);
+  font-family: var(--font-display);
+  letter-spacing: var(--tracking-display);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-strong);
+  font-variant-numeric: lining-nums tabular-nums;
+  line-height: 1.2;
+}
+
+.core-cell-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-xs);
+}
+
+.core-question {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-ink);
+  font-weight: var(--weight-strong);
+  line-height: var(--leading-ui);
+}
+
+.route-highlight-tag {
+  flex: 0 0 auto;
+}
+
+/* 需要協助 calls Manna, so it wears Manna's gold: an outline at rest, filled once open. */
+.help-button {
+  flex: 0 0 auto;
+  min-height: var(--control-h-sm);
+  padding: 0 var(--space-sm);
+  border-color: var(--color-manna-rule);
+  background: transparent;
+  color: var(--color-manna-ink);
+  font-size: var(--text-sm);
+}
+
+@media (hover: hover) {
+  .help-button:hover,
+  .ghost-button.help-button:hover {
+    background: var(--color-manna-wash-2);
+    color: var(--color-manna-ink);
+  }
+}
+
+.help-button[aria-expanded="true"] {
+  border-color: var(--color-manna-ink);
+  background: var(--color-manna-wash-2);
+}
+
+/* 「Manna 有個問題想問你」 (#286): the hint under a written cell, in Manna's gold. */
+.follow-up-hint {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}
+
+.follow-up-button {
+  flex: 0 0 auto;
+  min-height: var(--control-h-sm);
+  padding: 0 var(--space-sm);
+  border-color: var(--color-manna-rule);
+  background: transparent;
+  color: var(--color-manna-ink);
+  font-size: var(--text-sm);
+}
+
+@media (hover: hover) {
+  .follow-up-button:hover,
+  .ghost-button.follow-up-button:hover {
+    background: var(--color-manna-wash-2);
+    color: var(--color-manna-ink);
+  }
+}
+
+.follow-up-close {
+  min-height: var(--control-h-sm);
+  width: var(--control-h-sm);
+  padding: 0;
+  color: var(--color-muted);
+}
+
+.follow-up {
+  margin-top: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  border-left: 3px solid var(--color-manna-rule);
+  background: var(--color-manna-wash);
+  border-radius: var(--radius-control);
+}
+
+.follow-up-question {
+  margin-top: 0;
+  white-space: pre-wrap;
+}
+
+.follow-up textarea {
+  width: 100%;
+}
+
+.follow-up-done {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+
+.core-cell-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs) var(--space-md);
+  margin-top: var(--space-xs);
+}
+
+.core-cell.is-route-highlight .core-qid {
+  color: var(--color-accent-text);
+}
+
+.core-cell.is-help-active {
+  background: var(--color-manna-wash);
+}
+
+.core-cell.is-help-active .core-qid {
+  color: var(--color-manna-ink);
+}
+
+.core-cell.is-no-idea textarea {
+  background-color: var(--color-paper-2);
+}
+
+.core-actions {
+  margin-top: var(--space-lg);
+}
+
+.save-state {
+  min-height: 1lh;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+
+/* Nothing to report yet: the live region stays in the tree but takes no room. */
+.save-state:empty {
+  min-height: 0;
+}
+
+.core-actions .button-row {
+  margin-top: var(--space-xs);
+}
+
+.core-next {
+  margin-top: var(--space-md);
+  padding-top: var(--space-md);
+  border-top: var(--rule-hair) solid var(--color-rule);
+  font-weight: var(--weight-strong);
+}
+
+.core-next a {
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .core-next a:hover {
+    text-decoration: underline;
+  }
+}
+
+/* CoRe: unit type and example (#286) */
+.unit-type-picker {
+  margin: 0 0 var(--space-md);
+  padding: 0;
+  border: 0;
+}
+
+.unit-type-picker legend {
+  margin-bottom: var(--space-2xs);
+  color: var(--color-ink-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+}
+
+.unit-type-picker .unit-type-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2xs) var(--space-md);
+}
+
+.unit-type-picker label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+}
+
+.unit-type-picker .saved-note {
+  color: var(--color-ink-2);
+  font-size: var(--text-sm);
+}
+
+.help-example {
+  margin-top: var(--space-md);
+  padding: var(--space-md);
+  border-radius: var(--radius-control);
+  border-left: 3px solid var(--color-ink-2);
+  background: var(--color-paper-2);
+}
+
+.help-example-source,
+.help-example-idea {
+  margin-top: var(--space-2xs);
+  margin-bottom: 0;
+  color: var(--color-ink-2);
+  font-size: var(--text-sm);
+}
+
+.help-example-body {
+  margin: var(--space-sm) 0;
+  padding-left: var(--space-md);
+  border-left: 3px solid var(--color-ink-2);
+  white-space: pre-wrap;
+}
