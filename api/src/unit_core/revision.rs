@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{PgPool, Postgres, Transaction};
 
+use super::questions::{self as core_questions, QUESTION_IDS};
 use crate::audit::log_usage;
-use crate::core_questions::{self, QUESTION_IDS};
 use crate::error::{AppError, AppResult};
 
 /// 單元想法一句話的字數上限（資料庫 CHECK 也是 80）。

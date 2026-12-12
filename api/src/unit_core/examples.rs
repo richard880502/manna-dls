@@ -101,7 +101,7 @@ impl ExampleInput {
         if !is_unit_type(&self.unit_type) {
             return Err("單元類型必須是語言形式、文本讀寫或口語表達。".to_string());
         }
-        if !crate::core_questions::QUESTION_IDS.contains(&self.question_id.as_str()) {
+        if !super::questions::QUESTION_IDS.contains(&self.question_id.as_str()) {
             return Err("題號必須是 Q1 到 Q8。".to_string());
         }
         if self.body.chars().count() > MAX_BODY_CHARS {

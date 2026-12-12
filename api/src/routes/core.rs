@@ -16,14 +16,16 @@ use crate::ai::LlmRequest;
 use crate::audit::scaffold_id;
 use crate::auth::AuthTeacher;
 use crate::checks;
-use crate::core_examples::{self, CoreExample, EXAMPLE_COLUMNS};
-use crate::core_questions::{self, CoreQuestion, CORE_QUESTIONS, QUESTION_IDS};
-use crate::core_revision as revision;
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
 use crate::preferences::{self, preference_summary, snapshot as pref_snapshot, Hardest};
 use crate::prompts;
 use crate::teaching_context::{owned_unit, resolved_profile, track_label};
 use crate::text::or_blank;
+use crate::unit_core::examples::{self as core_examples, CoreExample, EXAMPLE_COLUMNS};
+use crate::unit_core::questions::{
+    self as core_questions, CoreQuestion, CORE_QUESTIONS, QUESTION_IDS,
+};
+use crate::unit_core::revision;
 use crate::AppState;
 
 pub const MAX_FOCUSES: usize = 3;
