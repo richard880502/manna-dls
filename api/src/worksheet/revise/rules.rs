@@ -1,5 +1,6 @@
 use super::{NEW, REPLY_CHARS};
 use crate::worksheet::words::{occurs_in, valid_word, WORD_CHARS};
+use crate::worksheet::AnswerFormat;
 use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
@@ -17,9 +18,8 @@ use super::super::template::{
 };
 use super::super::Bloom;
 use super::super::{
-    Block, Gloss, Item, Level, Origin, Scaffold, ScaffoldType, Vocab, ANSWER_FORMATS, FMT_TABLE,
-    KIND_EXAMPLE, KIND_FRAMES, KIND_GUIDING, KIND_STEPS, KIND_WORD_LIST, MAX_ID_CHARS, MAX_ITEMS,
-    MAX_LIST,
+    Block, Gloss, Item, Level, Origin, Scaffold, ScaffoldType, Vocab, ANSWER_FORMATS, KIND_EXAMPLE,
+    KIND_FRAMES, KIND_GUIDING, KIND_STEPS, KIND_WORD_LIST, MAX_ID_CHARS, MAX_ITEMS, MAX_LIST,
 };
 use crate::ai::schema::{enum_of, obj, s_max, strings_max};
 use crate::text::clean_text;
@@ -456,7 +456,7 @@ fn raw_out(it: &RawRevisedItem) -> RawOutItem {
 }
 
 fn same_question(a: &Item, b: &Item) -> bool {
-    a.answer_format == b.answer_format
+    a.format() == b.format()
         && a.prompt.trim() == b.prompt.trim()
         && a.options == b.options
         && a.answer.trim() == b.answer.trim()
@@ -800,7 +800,7 @@ fn parts_of(b: &Block) -> Vec<Part> {
     let table_question = b
         .items
         .iter()
-        .any(|i| i.answer_format.as_deref() == Some(FMT_TABLE));
+        .any(|i| i.format() == Some(AnswerFormat::Table));
     let mut words = vec![
         "單字表",
         "字詞表",

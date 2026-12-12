@@ -30,6 +30,7 @@ use crate::worksheet::revise::{
     Proposal, RawBlockRevision, Scope, KEY_BLOCK_REVISE, SCAFFOLD, SCHEMA_NAME,
 };
 use crate::worksheet::template::MSG_EXTERNAL;
+use crate::worksheet::AnswerFormat;
 use crate::worksheet::Bloom;
 use crate::worksheet::{
     store, Audience, Block, BlockKind, Content, Level, ScaffoldType, ANSWER_FORMATS, MAX_ID_CHARS,
@@ -484,7 +485,10 @@ pub(crate) fn block_detail(
         lines.push(format!(
             "{}{no}｜{}｜bloom: {}",
             code(k),
-            item.answer_format.as_deref().unwrap_or("未指定"),
+            item.format()
+                .as_ref()
+                .map(AnswerFormat::as_str)
+                .unwrap_or("未指定"),
             item.bloom.map_or("未標", |b| b.as_str())
         ));
         lines.push(format!("  題目：{}", item.prompt.trim()));
@@ -714,7 +718,7 @@ async fn run(state: &AppState, job: Job) -> AppResult<()> {
     let fake_context = json!({
         "task": KEY_BLOCK_REVISE,
         "items": block.items.iter().enumerate().map(|(k, i)| json!({
-            "code": code(k), "answer_format": i.answer_format, "prompt": i.prompt,
+            "code": code(k), "answer_format": i.format().map(String::from), "prompt": i.prompt,
             "options": i.options, "answer": i.answer,
             "bloom": i.bloom.map(|b| b.as_str()),
         })).collect::<Vec<Value>>(),
