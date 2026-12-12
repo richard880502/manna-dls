@@ -40,7 +40,7 @@ macro_rules! has_ended {
     };
 }
 
-pub(crate) use {ended_at, has_ended};
+pub(crate) use ended_at;
 
 /// Persist the planned cutoff, even if the server comes back online after it passed.
 pub async fn expire_runs(db: &PgPool) -> sqlx::Result<()> {
@@ -382,6 +382,121 @@ pub async fn revoke_remotes(
     )
     .bind(run_id)
     .execute(&mut **tx)
+    .await
+}
+
+// ---------------------------------------------------------------- phone remote
+
+#[derive(sqlx::FromRow)]
+pub struct RemoteRow {
+    pub remote_id: i64,
+    pub run_id: i64,
+    pub ended_at: Option<DateTime<Utc>>,
+}
+
+#[derive(sqlx::FromRow)]
+pub struct PairingRow {
+    pub id: i64,
+    pub run_id: i64,
+    pub expired: bool,
+    pub used: bool,
+    pub revoked: bool,
+    pub ended: bool,
+}
+
+pub async fn remote_by_token(db: &PgPool, token_hash: &str) -> sqlx::Result<Option<RemoteRow>> {
+    sqlx::query_as(concat!(
+        "SELECT rr.id AS remote_id, rr.lesson_run_id AS run_id,
+                    ",
+        ended_at!("r."),
+        " AS ended_at
+               FROM run_remotes rr
+               JOIN lesson_runs r ON r.id = rr.lesson_run_id
+               JOIN lessons l ON l.id = r.lesson_id
+               JOIN units u ON u.id = l.unit_id
+               JOIN teachers t ON t.id = u.teacher_id
+              WHERE rr.token_hash = $1 AND rr.revoked_at IS NULL
+                AND l.deleted_at IS NULL AND u.deleted_at IS NULL AND t.deleted_at IS NULL"
+    ))
+    .bind(token_hash)
+    .fetch_optional(db)
+    .await
+}
+
+pub async fn touch_remote(db: &PgPool, remote_id: i64) -> sqlx::Result<()> {
+    sqlx::query("UPDATE run_remotes SET last_seen_at = now() WHERE id = $1")
+        .bind(remote_id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// A run's lesson title, start, effective end and planned end.
+pub type RunHead = (
+    String,
+    DateTime<Utc>,
+    Option<DateTime<Utc>>,
+    Option<DateTime<Utc>>,
+);
+
+pub async fn run_head(db: &PgPool, run_id: i64) -> sqlx::Result<RunHead> {
+    sqlx::query_as(concat!(
+        "SELECT l.title, r.started_at,
+                    ",
+        ended_at!("r."),
+        ",
+                    r.auto_end_at
+               FROM lesson_runs r JOIN lessons l ON l.id = r.lesson_id WHERE r.id = $1"
+    ))
+    .bind(run_id)
+    .fetch_one(db)
+    .await
+}
+
+pub async fn pairing_by_code(
+    tx: &mut Transaction<'_, Postgres>,
+    code_hash: &str,
+) -> sqlx::Result<Option<PairingRow>> {
+    sqlx::query_as(concat!(
+        "SELECT p.id, p.lesson_run_id AS run_id, p.expires_at <= now() AS expired,
+                p.used_at IS NOT NULL AS used, p.revoked_at IS NOT NULL AS revoked,
+                ",
+        has_ended!("r."),
+        " AS ended
+           FROM run_pairings p
+           JOIN lesson_runs r ON r.id = p.lesson_run_id
+           JOIN lessons l ON l.id = r.lesson_id
+           JOIN units u ON u.id = l.unit_id
+           JOIN teachers t ON t.id = u.teacher_id
+          WHERE p.code_hash = $1
+            AND l.deleted_at IS NULL AND u.deleted_at IS NULL AND t.deleted_at IS NULL
+          FOR UPDATE OF p"
+    ))
+    .bind(code_hash)
+    .fetch_optional(&mut **tx)
+    .await
+}
+
+pub async fn insert_remote(
+    tx: &mut Transaction<'_, Postgres>,
+    run_id: i64,
+    pairing_id: i64,
+    token_hash: &str,
+    device_type: &str,
+) -> sqlx::Result<i64> {
+    sqlx::query("UPDATE run_pairings SET used_at = now() WHERE id = $1")
+        .bind(pairing_id)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query_scalar(
+        "INSERT INTO run_remotes (lesson_run_id, pairing_id, token_hash, device_type, last_seen_at)
+         VALUES ($1, $2, $3, $4, now()) RETURNING id",
+    )
+    .bind(run_id)
+    .bind(pairing_id)
+    .bind(token_hash)
+    .bind(device_type)
+    .fetch_one(&mut **tx)
     .await
 }
 

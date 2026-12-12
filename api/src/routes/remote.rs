@@ -13,7 +13,7 @@ use sqlx::PgPool;
 
 use crate::auth::{bearer_token, new_token, sha256_hex};
 use crate::error::{ApiJson, AppError, AppResult};
-use crate::record::runs::{ended_at, has_ended};
+use crate::record::runs as store;
 use crate::record::sync::{run_events, sync_ops, RecordEvent, SyncRequest, SyncResponse};
 use crate::record::{remote_token_alive, valid_device_type, Actor};
 use crate::AppState;
@@ -23,13 +23,6 @@ use crate::AppState;
 pub struct RemoteAuth {
     pub remote_id: i64,
     pub run_id: i64,
-}
-
-#[derive(sqlx::FromRow)]
-struct RemoteRow {
-    remote_id: i64,
-    run_id: i64,
-    ended_at: Option<DateTime<Utc>>,
 }
 
 impl FromRequestParts<AppState> for RemoteAuth {
@@ -42,32 +35,15 @@ impl FromRequestParts<AppState> for RemoteAuth {
         let expired =
             || AppError::Unauthorized("遙控器已失效，請在電腦上重新產生 QR Code 再掃描。".into());
         let token = bearer_token(&parts.headers).ok_or_else(expired)?;
-        let row: RemoteRow = sqlx::query_as(concat!(
-            "SELECT rr.id AS remote_id, rr.lesson_run_id AS run_id,
-                    ",
-            ended_at!("r."),
-            " AS ended_at
-               FROM run_remotes rr
-               JOIN lesson_runs r ON r.id = rr.lesson_run_id
-               JOIN lessons l ON l.id = r.lesson_id
-               JOIN units u ON u.id = l.unit_id
-               JOIN teachers t ON t.id = u.teacher_id
-              WHERE rr.token_hash = $1 AND rr.revoked_at IS NULL
-                AND l.deleted_at IS NULL AND u.deleted_at IS NULL AND t.deleted_at IS NULL"
-        ))
-        .bind(sha256_hex(&token))
-        .fetch_optional(&state.db)
-        .await?
-        .ok_or_else(expired)?;
+        let row = store::remote_by_token(&state.db, &sha256_hex(&token))
+            .await?
+            .ok_or_else(expired)?;
         if !remote_token_alive(row.ended_at, Utc::now()) {
             return Err(AppError::Unauthorized(
                 "本節課已結束，遙控器已失效。".into(),
             ));
         }
-        sqlx::query("UPDATE run_remotes SET last_seen_at = now() WHERE id = $1")
-            .bind(row.remote_id)
-            .execute(&state.db)
-            .await?;
+        store::touch_remote(&state.db, row.remote_id).await?;
         Ok(RemoteAuth {
             remote_id: row.remote_id,
             run_id: row.run_id,
@@ -87,17 +63,8 @@ pub struct RemoteRun {
 }
 
 async fn remote_run(db: &PgPool, auth: RemoteAuth) -> AppResult<RemoteRun> {
-    let (lesson_title, started_at, ended_at, auto_end_at) = sqlx::query_as(concat!(
-        "SELECT l.title, r.started_at,
-                    ",
-        ended_at!("r."),
-        ",
-                    r.auto_end_at
-               FROM lesson_runs r JOIN lessons l ON l.id = r.lesson_id WHERE r.id = $1"
-    ))
-    .bind(auth.run_id)
-    .fetch_one(db)
-    .await?;
+    let (lesson_title, started_at, ended_at, auto_end_at) =
+        store::run_head(db, auth.run_id).await?;
     Ok(RemoteRun {
         run_id: auth.run_id,
         lesson_title,
@@ -114,16 +81,6 @@ pub struct PairRequest {
     pub device_type: String,
 }
 
-#[derive(sqlx::FromRow)]
-struct PairingRow {
-    id: i64,
-    run_id: i64,
-    expired: bool,
-    used: bool,
-    revoked: bool,
-    ended: bool,
-}
-
 /// Exchanges a one-time QR code for a run-scoped remote token.
 pub async fn pair(
     State(state): State<AppState>,
@@ -138,25 +95,9 @@ pub async fn pair(
         return Err(invalid());
     }
     let mut tx = state.db.begin().await?;
-    let p: PairingRow = sqlx::query_as(concat!(
-        "SELECT p.id, p.lesson_run_id AS run_id, p.expires_at <= now() AS expired,
-                p.used_at IS NOT NULL AS used, p.revoked_at IS NOT NULL AS revoked,
-                ",
-        has_ended!("r."),
-        " AS ended
-           FROM run_pairings p
-           JOIN lesson_runs r ON r.id = p.lesson_run_id
-           JOIN lessons l ON l.id = r.lesson_id
-           JOIN units u ON u.id = l.unit_id
-           JOIN teachers t ON t.id = u.teacher_id
-          WHERE p.code_hash = $1
-            AND l.deleted_at IS NULL AND u.deleted_at IS NULL AND t.deleted_at IS NULL
-          FOR UPDATE OF p"
-    ))
-    .bind(sha256_hex(code))
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or_else(invalid)?;
+    let p = store::pairing_by_code(&mut tx, &sha256_hex(code))
+        .await?
+        .ok_or_else(invalid)?;
     if p.revoked {
         return Err(AppError::Unauthorized(
             "這個 QR Code 已撤銷，請在電腦上重新產生。".into(),
@@ -177,20 +118,14 @@ pub async fn pair(
             "本節課已結束，不能再配對遙控器。".into(),
         ));
     }
-    sqlx::query("UPDATE run_pairings SET used_at = now() WHERE id = $1")
-        .bind(p.id)
-        .execute(&mut *tx)
-        .await?;
     let token = new_token();
-    let remote_id: i64 = sqlx::query_scalar(
-        "INSERT INTO run_remotes (lesson_run_id, pairing_id, token_hash, device_type, last_seen_at)
-         VALUES ($1, $2, $3, $4, now()) RETURNING id",
+    let remote_id = store::insert_remote(
+        &mut tx,
+        p.run_id,
+        p.id,
+        &sha256_hex(&token),
+        &req.device_type,
     )
-    .bind(p.run_id)
-    .bind(p.id)
-    .bind(sha256_hex(&token))
-    .bind(&req.device_type)
-    .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;
     let run = remote_run(
