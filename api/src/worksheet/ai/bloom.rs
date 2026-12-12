@@ -24,9 +24,8 @@ use futures_util::stream::{self, StreamExt, TryStreamExt};
 use serde_json::json;
 
 use super::{
-    close, drive, empty_message, expire_stale, mark_outcome, open_progress, open_run, queue_block,
-    queue_run, replace_block, run_step, skip, Close, JobStep, Run, RunInput, Start, StepCall,
-    StepInfo, StepResult, SKIPPED,
+    close, drive, empty_message, mark_outcome, open_progress, replace_block, run_step, skip, Close,
+    JobStep, Run, RunInput, Start, StepCall, StepInfo, StepResult, SKIPPED,
 };
 use crate::error::AppResult;
 use crate::progress::{Step, Tracker};
@@ -792,33 +791,6 @@ fn chosen_for(settings: &Settings, plan: &[(Bloom, usize)]) -> Chosen {
 
 // ---------------------------------------------------------------- a whole generation
 
-/// Creates the two jobs of a generation per Bloom level (or joins the run in progress) and
-/// starts the work.
-pub(super) async fn start_generation(state: &AppState, input: RunInput) -> AppResult<()> {
-    let worksheet_id = input.worksheet.id;
-    expire_stale(state, &[worksheet_id]).await?;
-    let queue = queue_run(state, &input);
-    let how = if queue.is_some() {
-        Start::Queued
-    } else {
-        Start::Spawn
-    };
-    let Some((run_no, ids)) = open_run(
-        &state.db,
-        worksheet_id,
-        input.worksheet.teacher_id,
-        &[JobStep::Bloom, JobStep::BloomCheck],
-        None,
-        queue.as_ref(),
-    )
-    .await?
-    else {
-        return Ok(());
-    };
-    begin_generation(state, input, run_no, ids, how).await;
-    Ok(())
-}
-
 /// The progress and the work of the per-level generation of run `run_no`.
 pub(super) async fn begin_generation(
     state: &AppState,
@@ -1086,37 +1058,6 @@ pub(super) fn level_of_block(input: &RunInput, block: &Block) -> Option<Bloom> {
                 .max_by_key(|(b, n)| (*n, std::cmp::Reverse(*b)))
                 .map(|(b, _)| b)
         })
-}
-
-/// Creates the jobs for regenerating one level's block (or joins the run in progress).
-pub(super) async fn start_block(
-    state: &AppState,
-    input: RunInput,
-    old: Block,
-    level: Bloom,
-) -> AppResult<()> {
-    let worksheet_id = input.worksheet.id;
-    expire_stale(state, &[worksheet_id]).await?;
-    let queue = queue_block(state, &input);
-    let how = if queue.is_some() {
-        Start::Queued
-    } else {
-        Start::Spawn
-    };
-    let Some((run_no, ids)) = open_run(
-        &state.db,
-        worksheet_id,
-        input.worksheet.teacher_id,
-        &[JobStep::Bloom, JobStep::BloomCheck],
-        Some(&old.id),
-        queue.as_ref(),
-    )
-    .await?
-    else {
-        return Ok(());
-    };
-    begin_block(state, input, old, level, run_no, ids, how).await;
-    Ok(())
 }
 
 /// The progress and the work of regenerating one level's block of run `run_no`.
