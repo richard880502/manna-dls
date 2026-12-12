@@ -16,6 +16,7 @@ import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { prepConfig } from "../lib/prep";
 import { autosaveConfig } from "../lib/useAutosave";
 import { prepSession as sessionFixture, prepTurn as turnFixture } from "../test/fixtures/prep";
+import { stubPictures } from "../test/fixtures/worksheetServer";
 import { worksheetContent, worksheetState, wsBlock, wsItem } from "../test/fixtures/worksheet";
 import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
 import { baseRoutes, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
@@ -127,24 +128,6 @@ function wsState(overrides: Partial<WorksheetState> = {}): WorksheetState {
     images: initialImages(),
     ...overrides,
   });
-}
-
-/** Stored pictures answer a small JPEG, shown as `blob:img-<id>`. */
-function stubPictures() {
-  const mocked = globalThis.fetch;
-  const urls = new Map<Blob, string>();
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    const id = /\/api\/worksheets\/\d+\/images\/(\d+)$/.exec(String(input))?.[1];
-    if (id === undefined) return mocked(input, init);
-    await mocked(input, init);
-    const blob = new Blob(["jpeg"], { type: "image/jpeg" });
-    urls.set(blob, `blob:img-${id}`);
-    return { ok: true, status: 200, blob: async () => blob, headers: { get: () => null } } as unknown as Response;
-  });
-  vi.stubGlobal(
-    "URL",
-    Object.assign(URL, { createObjectURL: (b: Blob) => urls.get(b) ?? "blob:unknown", revokeObjectURL: vi.fn() }),
-  );
 }
 
 const region = (name: string) => within(screen.getByRole("region", { name: `區塊 ${name}` }));

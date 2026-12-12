@@ -16,6 +16,7 @@ import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { autosaveConfig } from "../lib/useAutosave";
 import { worksheetContent, worksheetState, wsBlock, wsItem } from "../test/fixtures/worksheet";
 import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
+import { stubPictures } from "../test/fixtures/worksheetServer";
 import { baseRoutes, renderApp, respond, signIn } from "../test/mockApi";
 
 const WS = "/api/worksheets/5";
@@ -148,24 +149,6 @@ const withNewSlot = (base: WorksheetState, blockId: string, picture: Partial<WsS
     images: images([...base.images.slots, slotImage(slot.id, blockId, { image_id: 61, ...picture })]),
   };
 };
-
-/** Stored pictures answer a small JPEG, shown as `blob:img-<id>`. */
-function stubPictures() {
-  const mocked = globalThis.fetch;
-  const urls = new Map<Blob, string>();
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    const id = /\/api\/worksheets\/\d+\/images\/(\d+)$/.exec(String(input))?.[1];
-    if (id === undefined) return mocked(input, init);
-    await mocked(input, init);
-    const blob = new Blob(["jpeg"], { type: "image/jpeg" });
-    urls.set(blob, `blob:img-${id}`);
-    return { ok: true, status: 200, blob: async () => blob, headers: { get: () => null } } as unknown as Response;
-  });
-  vi.stubGlobal(
-    "URL",
-    Object.assign(URL, { createObjectURL: (b: Blob) => urls.get(b) ?? "blob:unknown", revokeObjectURL: vi.fn() }),
-  );
-}
 
 /** The editor shows 「正在確認登入狀態…」 first: wait for the block's region before using it. */
 const region = async (name: string) => within(await screen.findByRole("region", { name: `區塊 ${name}` }));
