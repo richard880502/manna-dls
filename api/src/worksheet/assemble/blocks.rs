@@ -6,6 +6,7 @@ use super::{item_levels, EXIT_ID, WARMUP_ID};
 use crate::worksheet::checks::{CleanWarmup, CleanWord};
 use crate::worksheet::frames::{greeting_frame, open_format, sentence_frame_only, FRAME_TASK};
 use crate::worksheet::schemas::{RawBlock, RawExitItem, TARGET_WARMUP};
+use crate::worksheet::AnswerFormat;
 use crate::worksheet::{
     exit_kind_from_label, info_function_from_label, normalise_levels, Block, BlockKind, Bloom,
     Item, Level, Material, Origin, Practice, Scaffold, ScaffoldType, Vocab, KIND_FRAMES,
@@ -40,7 +41,7 @@ pub fn lift_frames(block: &mut Block, passage: &str) -> usize {
         };
         frames.push(frame);
         levels.extend(item.levels.iter().copied());
-        let open = |i: &Item| open_format(i.answer_format.as_deref());
+        let open = |i: &Item| open_format(i.format().as_ref().map(AnswerFormat::as_str));
         if items.last().is_some_and(open) {
             continue;
         }

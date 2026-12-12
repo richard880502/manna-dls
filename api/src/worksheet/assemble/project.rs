@@ -12,9 +12,10 @@ use super::{
 use super::{attach_scaffolds, text_units, UnitKind, EXIT_ID, WARMUP_ID};
 use crate::worksheet::frames::without_own_number;
 use crate::worksheet::tiered;
+use crate::worksheet::AnswerFormat;
 use crate::worksheet::{
     uses_choices, Audience, Block, BlockKind, Bloom, Content, Item, Level, Origin, Scaffold,
-    ScaffoldType, FMT_TABLE,
+    ScaffoldType,
 };
 
 /// Whether a projected block has anything to print besides its heading. A step that failed
@@ -132,9 +133,9 @@ fn project_item(
     SheetItem {
         id: i.id.clone(),
         no,
-        answer_format: i.answer_format.clone(),
+        answer_format: i.format().map(String::from),
         prompt: refs(without_own_number(i.prompt.trim())),
-        options: if uses_choices(i.answer_format.as_deref()) {
+        options: if uses_choices(i.format().as_ref().map(AnswerFormat::as_str)) {
             with_full_stops(
                 i.options
                     .iter()
@@ -145,8 +146,8 @@ fn project_item(
         } else {
             Vec::new()
         },
-        lines: answer_lines(i.answer_format.as_deref(), level),
-        table: (i.answer_format.as_deref() == Some(FMT_TABLE))
+        lines: answer_lines(i.format().as_ref().map(AnswerFormat::as_str), level),
+        table: (i.format() == Some(AnswerFormat::Table))
             .then(|| SheetTable::of(&i.table_or_default())),
         answer: (teacher && !answer.is_empty()).then(|| refs(answer)),
         evidence: (teacher && !i.evidence.trim().is_empty()).then(|| refs(i.evidence.trim())),
