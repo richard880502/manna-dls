@@ -31,7 +31,7 @@ use super::checks::{
 };
 use super::schemas::{self, AnalysisSuggestion, ObjectivesSuggestion, RawAnalysis, RawObjectives};
 use super::stages;
-use super::store::{Material, Version};
+use super::store::Version;
 use crate::ai::pipeline::{
     self, AiContextItem, AiResult, ContextList, InteractionMeta, Outcome, Source,
 };
@@ -45,6 +45,7 @@ use crate::generation::attempt::{
     Failure,
 };
 use crate::lesson_text::{numbered_passage, ObjectiveType, Paragraph};
+use crate::materials::store::MaterialText;
 use crate::prompts::{self, latest_required as prompt};
 use crate::queue::handlers::REF_SOP_JOB;
 use crate::teaching_context::{
@@ -418,7 +419,7 @@ pub struct JobInput {
     pub lesson: LessonRef,
     pub profile: ResolvedProfile,
     pub version: Version,
-    pub material: Material,
+    pub material: MaterialText,
     /// The plan's 「今天要教什麼？」 line.
     pub today_objective: String,
 }

@@ -12,70 +12,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 
 use super::{namespace_paragraph_refs, restore_paragraph_refs, SopContent};
 use crate::error::{AppError, AppResult};
-use crate::lesson_text::Paragraph;
-use crate::materials::store::{self as library, LinkTarget, MaterialRow};
-
-/// The material a SOP version works on: a library material as the SOP steps need it.
-#[derive(Debug, Clone, Serialize)]
-pub struct Material {
-    pub id: i64,
-    /// The material's revision (+1 whenever its text changes).
-    pub version_no: i32,
-    pub kind: String,
-    pub origin: String,
-    pub title: String,
-    pub source_note: String,
-    pub url: Option<String>,
-    pub filename: Option<String>,
-    pub has_file: bool,
-    /// `ready` | `no_text` | `failed` | `not_applicable`: only `ready` has paragraphs.
-    pub text_status: String,
-    pub text_truncated: bool,
-    pub page_count: Option<i32>,
-    pub text: String,
-    pub paragraphs: Vec<Paragraph>,
-    pub word_count: usize,
-    pub created_at: DateTime<Utc>,
-}
-
-impl From<MaterialRow> for Material {
-    fn from(r: MaterialRow) -> Self {
-        Self {
-            id: r.id,
-            version_no: r.revision,
-            kind: r.kind,
-            origin: r.origin,
-            title: r.title,
-            source_note: r.source_note,
-            url: r.url,
-            filename: r.filename,
-            has_file: r.storage_key.is_some(),
-            text_status: r.text_status,
-            text_truncated: r.text_truncated,
-            page_count: r.page_count,
-            word_count: crate::lesson_text::word_count(&r.text),
-            text: r.text,
-            paragraphs: r.paragraphs.0,
-            created_at: r.created_at,
-        }
-    }
-}
-
-impl Material {
-    /// 「name（N 段，M 字）」: never the text itself, since the label is stored with job results.
-    pub fn label(&self) -> String {
-        let name = if self.title.trim().is_empty() {
-            "未命名教材"
-        } else {
-            self.title.trim()
-        };
-        format!(
-            "{name}（{} 段，{} 字）",
-            self.paragraphs.len(),
-            self.word_count
-        )
-    }
-}
+use crate::materials::store::{self as library, LinkTarget, MaterialRow, MaterialText};
 
 /// One stored SOP version.
 #[derive(Debug, Clone)]
@@ -172,7 +109,7 @@ pub async fn versions_count(db: &PgPool, lesson_id: i64) -> sqlx::Result<i64> {
 pub async fn material(
     db: impl sqlx::PgExecutor<'_>,
     id: Option<i64>,
-) -> sqlx::Result<Option<Material>> {
+) -> sqlx::Result<Option<MaterialText>> {
     let Some(id) = id else { return Ok(None) };
     let row: Option<MaterialRow> = sqlx::query_as(&format!(
         "SELECT {} FROM materials WHERE id = $1",
@@ -181,7 +118,7 @@ pub async fn material(
     .bind(id)
     .fetch_optional(db)
     .await?;
-    Ok(row.map(Material::from))
+    Ok(row.map(MaterialText::from))
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow)]

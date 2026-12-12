@@ -10,8 +10,8 @@ use super::{
 use crate::curriculum::CurriculumItem;
 use crate::error::{AppError, AppResult};
 use crate::materials::store as material_store;
+use crate::materials::store::MaterialText;
 use crate::prompts;
-use crate::sop::store as sop_store;
 use crate::teaching_context::resolved_profile;
 use crate::text::clip_chars;
 use crate::worksheet::material::SOURCE_LIBRARY;
@@ -34,7 +34,7 @@ pub(super) async fn material(
     if !row.has_paragraphs() {
         return Ok(None);
     }
-    let stored = sop_store::Material::from(row);
+    let stored = MaterialText::from(row);
     // 只選要用的段落: the session's selection, if any of it is still in the material.
     if !session.options.0.paragraph_ids.is_empty() {
         if let Some((m, _)) = Material::from_library_selection(

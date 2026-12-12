@@ -11,12 +11,12 @@ use serde_json::json;
 use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, AppError, AppResult};
+use crate::materials::store::MaterialText;
 use crate::materials::{store as material_store, PastedMaterial};
 use crate::objectives::draft::{self, DraftInput, DraftResult};
 use crate::objectives::{Stage, CONTENT_CODES, LANGUAGE_CODES};
 use crate::prep::is_bare_label;
 use crate::progress::{self, Progress, Sink, Tracker};
-use crate::sop::store as sop_store;
 use crate::teaching_context::owned_class;
 use crate::text::clip_chars;
 use crate::validation::max_chars_400;
@@ -92,13 +92,11 @@ async fn material_of(
 ) -> AppResult<Material> {
     if let Some(id) = req.material_id {
         let row = material_store::usable_text(db, id, teacher_id).await?;
-        let stored = sop_store::Material::from(row);
+        let stored = MaterialText::from(row);
         if let Some(ids) = req.paragraph_ids.as_deref().filter(|ids| !ids.is_empty()) {
             return Material::from_library_selection(SOURCE_LIBRARY, None, &stored, ids)
                 .map(|(m, _)| m)
-                .ok_or_else(|| {
-                    AppError::bad_request(crate::worksheet::material::MSG_BAD_SELECTION)
-                });
+                .ok_or_else(|| AppError::bad_request(crate::materials::store::MSG_BAD_SELECTION));
         }
         return Ok(Material::from_library(SOURCE_LIBRARY, None, &stored).0);
     }

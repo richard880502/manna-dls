@@ -11,9 +11,10 @@ use crate::auth::AuthTeacher;
 use crate::curriculum;
 use crate::error::{ApiJson, ApiJsonOrDefault, ApiPath, AppError, AppResult};
 use crate::lesson_text::{self, MAX_TITLE_CHARS};
+use crate::materials::store::MaterialText;
 use crate::sop::ai::{self, Job, JobInput, JobKind, Scope};
 use crate::sop::stages;
-use crate::sop::store::{self, Material, Version, VersionSummary};
+use crate::sop::store::{self, Version, VersionSummary};
 use crate::sop::{self, SopContent};
 use crate::teaching_context::{owned_lesson, resolved_profile};
 use crate::validation::max_chars_400;
@@ -39,7 +40,7 @@ pub struct SopState {
     pub version_no: Option<i32>,
     pub versions_count: i64,
     pub saved_at: Option<DateTime<Utc>>,
-    pub material: Option<Material>,
+    pub material: Option<MaterialText>,
     /// This version had a material and the teacher has deleted it since (「教材已刪除」).
     pub material_deleted: bool,
     pub content: SopContent,
@@ -69,7 +70,7 @@ async fn today_objective(db: &sqlx::PgPool, lesson_id: i64) -> sqlx::Result<Stri
 /// would give (the generator's ✦).
 fn worksheet_settings_of(
     lesson_id: i64,
-    material: Option<&Material>,
+    material: Option<&MaterialText>,
     content: &SopContent,
 ) -> (Settings, Settings) {
     let ws_material = material

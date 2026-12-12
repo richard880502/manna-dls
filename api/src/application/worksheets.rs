@@ -16,13 +16,14 @@ use sqlx::PgPool;
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::materials::store::{self as material_store, LinkTarget};
+use crate::materials::store::{MaterialText, MSG_BAD_SELECTION};
 use crate::materials::PastedMaterial;
 use crate::sop::{self, store as sop_store};
 use crate::teaching_context::{owned_class, owned_lesson, resolved_profile};
 use crate::unit_core;
 use crate::validation::max_chars_400;
 use crate::worksheet::ai::RunInput;
-use crate::worksheet::material::{MSG_BAD_SELECTION, SOURCE_LIBRARY, SOURCE_PASTED};
+use crate::worksheet::material::{SOURCE_LIBRARY, SOURCE_PASTED};
 use crate::worksheet::store;
 use crate::worksheet::template::prefill_settings;
 use crate::worksheet::template::store as tpl_store;
@@ -79,7 +80,7 @@ pub(crate) async fn chosen_material(
     paragraph_ids: Option<&[String]>,
 ) -> AppResult<(Material, i32)> {
     let row = material_store::usable_text(db, material_id, teacher_id).await?;
-    let stored = sop_store::Material::from(row);
+    let stored = MaterialText::from(row);
     match paragraph_ids.filter(|ids| !ids.is_empty()) {
         Some(ids) => Material::from_library_selection(SOURCE_LIBRARY, None, &stored, ids)
             .ok_or_else(|| AppError::bad_request(MSG_BAD_SELECTION)),
