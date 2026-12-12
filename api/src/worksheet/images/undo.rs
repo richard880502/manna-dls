@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashSet};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Transaction};
 
-use super::retire_current;
+use super::teacher::retire_current;
 use crate::error::{AppError, AppResult};
 use crate::worksheet::store::VersionPictures;
 
