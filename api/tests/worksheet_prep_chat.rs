@@ -12,34 +12,6 @@ use serde_json::{json, Value};
 
 const PASSAGE: &str = "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday.\n\nHer neighbors laughed at the idea. They were sure every umbrella would be gone within a week.\n\nIn the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.\n\nToday the stand holds more umbrellas than it did at the start.";
 
-async fn wait_worksheet(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..600 {
-        let (s, v) = app
-            .get(&format!("/api/worksheets/{id}/jobs"), Some(t))
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["running"] == false {
-            let (s, state) = app.get(&format!("/api/worksheets/{id}"), Some(t)).await;
-            assert_eq!(s, StatusCode::OK, "{state}");
-            return state;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("worksheet {id} did not finish generating");
-}
-
-async fn wait_session(app: &common::TestApp, t: &str, id: i64) -> Value {
-    for _ in 0..800 {
-        let (s, v) = app.get(&format!("/api/prep-sessions/{id}"), Some(t)).await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        if v["running"] == false {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("prep session {id} is still running");
-}
-
 /// 逐步設計: a lesson with its material, and the worksheet 「做學習單」 makes from it, generated.
 /// (unit, lesson, worksheet)
 async fn stepwise_worksheet(app: &common::TestApp, t: &str) -> (i64, i64, i64) {
@@ -74,7 +46,7 @@ async fn stepwise_worksheet(app: &common::TestApp, t: &str) -> (i64, i64, i64) {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = wait_worksheet(app, t, id).await;
+    let done = app.wait_worksheet(t, id).await;
     assert_eq!(done["generated"], true, "{done}");
     assert_eq!(done["prep_session_id"], Value::Null);
     (unit, lesson, id)
@@ -95,7 +67,7 @@ async fn chat(app: &common::TestApp, t: &str, id: i64, body: Value) -> Value {
         .post(&format!("/api/prep-sessions/{id}/turns"), Some(t), body)
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = wait_session(app, t, id).await;
+    let done = app.wait_session(t, id).await;
     let turn = done["turns"].as_array().unwrap().last().unwrap().clone();
     assert_eq!(turn["status"], "done", "{turn}");
     turn
@@ -306,7 +278,7 @@ async fn a_worksheet_made_in_a_conversation_answers_with_that_one() {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     let id = v["id"].as_i64().unwrap();
-    let done = wait_session(&app, &t, id).await;
+    let done = app.wait_session(&t, id).await;
     let ws = done["turns"][0]["worksheet"]["id"].as_i64().unwrap();
     let (s, opened) = open(&app, &t, ws).await;
     assert_eq!(s, StatusCode::OK, "{opened}");

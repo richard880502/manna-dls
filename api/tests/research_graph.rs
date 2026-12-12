@@ -3,45 +3,7 @@ mod common;
 
 use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
-use sqlx::ConnectOptions;
 use std::collections::{HashMap, HashSet};
-
-async fn with_reader(app: &mut common::TestApp) {
-    let db_name: String = sqlx::query_scalar("SELECT current_database()::text")
-        .fetch_one(&app.db)
-        .await
-        .unwrap();
-    let role = format!("reader_{db_name}");
-    sqlx::query(&format!(
-        "CREATE ROLE {role} LOGIN PASSWORD 'test-only-dashboard'"
-    ))
-    .execute(&app.db)
-    .await
-    .unwrap();
-    sqlx::query(&format!("GRANT USAGE ON SCHEMA research TO {role}"))
-        .execute(&app.db)
-        .await
-        .unwrap();
-    sqlx::query(&format!(
-        "GRANT SELECT ON ALL TABLES IN SCHEMA research TO {role}"
-    ))
-    .execute(&app.db)
-    .await
-    .unwrap();
-    let opts = app.db.connect_options();
-    let reader_url = opts
-        .as_ref()
-        .clone()
-        .username(&role)
-        .password("test-only-dashboard")
-        .to_url_lossy();
-    let reader = manna_api::research::connect_reader(reader_url.as_str(), &app.db)
-        .await
-        .unwrap();
-    let mut state = app.state.clone();
-    state.research_db = Some(reader);
-    app.app = manna_api::build_app(state);
-}
 
 fn node<'a>(by_id: &'a HashMap<String, Value>, id: &str) -> &'a Value {
     by_id
@@ -58,7 +20,7 @@ async fn the_graph_draws_only_recorded_links_and_logs_each_call() {
     let pi_id: i64 = app.get("/api/me", Some(&pi)).await.1["id"]
         .as_i64()
         .unwrap();
-    with_reader(&mut app).await;
+    app.with_research_reader().await;
 
     let u: i64 = sqlx::query_scalar(
         "INSERT INTO units (teacher_id, title) VALUES ($1, 'Graph unit') RETURNING id",
@@ -442,7 +404,7 @@ async fn the_graph_refuses_more_than_two_thousand_points() {
     let pi_id: i64 = app.get("/api/me", Some(&pi)).await.1["id"]
         .as_i64()
         .unwrap();
-    with_reader(&mut app).await;
+    app.with_research_reader().await;
     sqlx::query(
         "INSERT INTO units (teacher_id, title)
          SELECT $1, 'Unit ' || g FROM generate_series(1, 2000) g",
@@ -484,7 +446,7 @@ async fn a_teacher_or_worksheet_scope_draws_its_part_and_logs_the_id() {
     let pi_id: i64 = app.get("/api/me", Some(&pi)).await.1["id"]
         .as_i64()
         .unwrap();
-    with_reader(&mut app).await;
+    app.with_research_reader().await;
     let sheet = |teacher: i64, from: Option<i64>| {
         let db = app.db.clone();
         async move {
@@ -593,7 +555,7 @@ async fn a_stepwise_worksheet_aligns_with_its_sop_objectives_curriculum_items() 
     let mut app = test_app!();
     let (_, a) = app.teacher_with_id("T-SOP-A", "general").await;
     let pi = app.pi_token().await;
-    with_reader(&mut app).await;
+    app.with_research_reader().await;
 
     for code in ["E-SOP-1", "E-SOP-2", "E-SOP-3"] {
         sqlx::query(
@@ -720,7 +682,7 @@ async fn a_graph_download_is_logged_before_the_file_is_saved() {
     let pi_id: i64 = app.get("/api/me", Some(&pi)).await.1["id"]
         .as_i64()
         .unwrap();
-    with_reader(&mut app).await;
+    app.with_research_reader().await;
     let w: i64 = sqlx::query_scalar(
         "INSERT INTO worksheets (teacher_id, material, settings, suggested, brief)
          VALUES ($1, '{}', '{}', '{}', '{}') RETURNING id",

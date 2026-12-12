@@ -1,6 +1,7 @@
 use std::io::{Cursor, Write};
 
 use axum::http::StatusCode;
+use manna_api::AppState;
 use serde_json::{json, Value};
 
 use super::TestApp;
@@ -152,6 +153,48 @@ pub fn pdf_lines(pages: &[Vec<&str>]) -> Vec<u8> {
         })
         .collect();
     pdf(&paragraphs)
+}
+
+/// Once no picture job of `state` holds a row any more. A job writes its row's final status and
+/// lets go of the row only after logging it, so a row [`TestApp::wait_images`] already saw closed
+/// can still count as held for a moment, and `images::expire_stale` leaves a held row open.
+pub async fn wait_images_released(state: &AppState) {
+    for _ in 0..800 {
+        if state.images.live_ids().is_empty() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("picture jobs still hold rows {:?}", state.images.live_ids());
+}
+
+/// One slot of a `WorksheetImages`: either `GET /api/worksheets/:id/images` itself, or the
+/// `images` of a `WorksheetState` (`state["images"]`).
+pub fn slot<'a>(images: &'a Value, slot_id: &str) -> &'a Value {
+    images["slots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["slot_id"] == slot_id)
+        .unwrap_or_else(|| panic!("no slot {slot_id} in {images}"))
+}
+
+/// Every slot of the content, in order: (block id, slot).
+pub fn slots_of(state: &Value) -> Vec<(String, Value)> {
+    state["content"]["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|b| {
+            let id = b["id"].as_str().unwrap().to_string();
+            b["image_slots"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .map(move |s| (id.clone(), s))
+        })
+        .collect()
 }
 
 impl TestApp {

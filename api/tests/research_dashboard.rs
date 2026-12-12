@@ -501,54 +501,6 @@ const CORE_CELL_COLUMNS: [&str; 20] = [
     "exported_at",
 ];
 
-/// The independent read-only pool the research routes read through, and the role it logs in as.
-async fn research_reader(app: &common::TestApp) -> (sqlx::PgPool, String) {
-    let db_name: String = sqlx::query_scalar("SELECT current_database()::text")
-        .fetch_one(&app.db)
-        .await
-        .unwrap();
-    let role = format!("reader_{db_name}");
-    sqlx::query(&format!(
-        "CREATE ROLE {role} LOGIN PASSWORD 'test-only-dashboard'"
-    ))
-    .execute(&app.db)
-    .await
-    .unwrap();
-    sqlx::query(&format!("GRANT USAGE ON SCHEMA research TO {role}"))
-        .execute(&app.db)
-        .await
-        .unwrap();
-    sqlx::query(&format!(
-        "GRANT SELECT ON ALL TABLES IN SCHEMA research TO {role}"
-    ))
-    .execute(&app.db)
-    .await
-    .unwrap();
-    let opts = app.db.connect_options();
-    let reader_url = opts
-        .as_ref()
-        .clone()
-        .username(&role)
-        .password("test-only-dashboard")
-        .to_url_lossy();
-    let pool = manna_api::research::connect_reader(reader_url.as_str(), &app.db)
-        .await
-        .unwrap();
-    (pool, role)
-}
-
-/// Removes the reader role again; the throwaway database goes away with the test.
-async fn drop_research_reader(app: &common::TestApp, role: &str) {
-    sqlx::query(&format!("DROP OWNED BY {role}"))
-        .execute(&app.db)
-        .await
-        .unwrap();
-    sqlx::query(&format!("DROP ROLE {role}"))
-        .execute(&app.db)
-        .await
-        .unwrap();
-}
-
 /// Writes one CoRe cell (Q1) for `token` and asks Manna for help with it at layer 1, so the
 /// research export has an `answer_saved` and a `help_layer` event for that cell.
 async fn core_cell_with_help(app: &common::TestApp, token: &str) -> (i64, i64) {
@@ -583,10 +535,7 @@ async fn core_export_lists_a_teachers_cell_events() {
     let teacher_id = get_id(&app, &teacher).await;
     let pi_id = get_id(&app, &pi).await;
     let (unit, focus_id) = core_cell_with_help(&app, &teacher).await;
-    let (reader, role) = research_reader(&app).await;
-    let mut state = app.state.clone();
-    state.research_db = Some(reader.clone());
-    app.app = manna_api::build_app(state);
+    app.with_research_reader().await;
 
     let endpoint = format!("/api/research/teachers/{teacher_id}/core-export");
     let headers = [("authorization", format!("Bearer {pi}"))];
@@ -690,9 +639,6 @@ async fn core_export_lists_a_teachers_cell_events() {
         .to_owned();
     let meta: Value = serde_json::from_str(&first).unwrap();
     assert_eq!(meta["export"]["teacher_research_id"], json!("T-RES-CORE"));
-
-    reader.close().await;
-    drop_research_reader(&app, &role).await;
 }
 
 #[tokio::test]
@@ -702,10 +648,7 @@ async fn core_export_needs_the_pi_and_pages() {
     let pi = app.pi_token().await;
     let teacher_id = get_id(&app, &teacher).await;
     core_cell_with_help(&app, &teacher).await;
-    let (reader, role) = research_reader(&app).await;
-    let mut state = app.state.clone();
-    state.research_db = Some(reader.clone());
-    app.app = manna_api::build_app(state);
+    app.with_research_reader().await;
 
     let endpoint = format!("/api/research/teachers/{teacher_id}/core-export");
     assert_eq!(
@@ -755,7 +698,4 @@ async fn core_export_needs_the_pi_and_pages() {
         .0,
         StatusCode::NOT_FOUND
     );
-
-    reader.close().await;
-    drop_research_reader(&app, &role).await;
 }

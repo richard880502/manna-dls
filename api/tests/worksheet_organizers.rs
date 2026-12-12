@@ -26,18 +26,6 @@ async fn made(app: &common::TestApp, t: &str, marker: &str, settings: Value) -> 
     v["id"].as_i64().unwrap()
 }
 
-async fn generate(app: &common::TestApp, t: &str, id: i64) -> Value {
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    app.wait_worksheet(t, id).await
-}
-
 async fn sheet(app: &common::TestApp, t: &str, id: i64, level: &str, audience: &str) -> Value {
     let (s, v) = app
         .get(
@@ -162,7 +150,7 @@ async fn comprehension_organizers_print_empty_for_students_and_with_answers_for_
                 "answer_formats": ["圖像組織"] }),
     )
     .await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let items = all_items(&state);
     assert_eq!(items.len(), 3);
     let kinds: Vec<&str> = items
@@ -232,7 +220,7 @@ async fn an_unknown_type_and_too_many_boxes_are_cleaned() {
                 "answer_formats": ["圖像組織"] }),
     )
     .await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let org = &all_items(&state)[0]["organizer"];
     assert_eq!(org["type"], "sequence", "fishbone with eight sections");
     let sections = org["sections"].as_array().unwrap();
@@ -267,7 +255,7 @@ async fn the_basic_version_gets_more_pre_filled_cells() {
                 "answer_formats": ["圖像組織"] }),
     )
     .await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let items = all_items(&state);
     assert!(
         items.iter().all(|i| i["organizer"].is_object()),
@@ -298,7 +286,7 @@ async fn the_full_worksheet_writes_organizers_and_the_teacher_edits_them() {
     let app = test_app!();
     let t = app.teacher("T-ORG-4", "general").await;
     let id = made(&app, &t, "", json!({ "answer_formats": ["圖像組織"] })).await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let organizers: Vec<Value> = all_items(&state)
         .into_iter()
         .filter(|i| i["answer_format"] == "圖像組織")

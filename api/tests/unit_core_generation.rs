@@ -121,18 +121,6 @@ async fn job_context(app: &TestApp, worksheet: i64, step: &str) -> String {
     .unwrap()
 }
 
-async fn generate(app: &TestApp, token: &str, id: i64) -> Value {
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(token),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    app.wait_worksheet(token, id).await
-}
-
 /// Regenerates the first activity block; the calls made for it.
 async fn regenerate(app: &TestApp, token: &str, id: i64) -> Vec<(i64, String, String)> {
     let (s, sheet) = app.get(&format!("/api/worksheets/{id}"), Some(token)).await;
@@ -207,7 +195,7 @@ async fn a_lesson_worksheet_reads_its_units_answers_when_there_are_any() {
 
     // A 學習重點 alone is no answer: nothing is added.
     write_ideas(&app, &t, unit, json!({})).await;
-    generate(&app, &t, id).await;
+    app.generate_and_wait(&t, id).await;
     let calls = sent(&app, id, 0).await;
     for step in FOUR_STEPS {
         assert!(!of(&calls, step).is_empty(), "{step}: {calls:?}");
@@ -222,7 +210,7 @@ async fn a_lesson_worksheet_reads_its_units_answers_when_there_are_any() {
     // With answers, every step that designs the worksheet gets them, with their questions.
     write_ideas(&app, &t, unit, ideas(MARKER)).await;
     let before = last_interaction(&app).await;
-    generate(&app, &t, id).await;
+    app.generate_and_wait(&t, id).await;
     let calls = sent(&app, id, before).await;
     for step in FOUR_STEPS {
         let texts = of(&calls, step);
