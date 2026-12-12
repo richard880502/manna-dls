@@ -40,7 +40,6 @@ const LOADER_BASELINE: Record<string, number> = {
   "components/material/useAnnotations.ts": 1,
   "components/memory/MemorySuggestions.tsx": 1,
   "components/prefs/useHabits.ts": 1,
-  "components/prefs/usePreferenceQuestions.ts": 1,
   "components/prep/ContextChips.tsx": 1,
   "components/record/ResumeRun.tsx": 1,
   "components/settings/KeywordsEditor.tsx": 1,
