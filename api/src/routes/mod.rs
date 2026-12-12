@@ -2,6 +2,7 @@
 
 pub mod admin;
 pub mod admin_ai_traffic;
+mod ai_queue;
 pub mod browse;
 pub mod classes;
 pub mod community;
@@ -20,6 +21,7 @@ pub mod library;
 pub mod library_admin;
 pub mod materials;
 mod me_tags;
+mod memory;
 mod notifications;
 pub mod objectives;
 pub mod preferences;
@@ -96,7 +98,7 @@ pub fn api_router() -> Router<AppState> {
         .route("/draft-reviews/{id}/convert", post(draft_reviews::convert))
         .route(
             "/admin/memory-settings",
-            get(crate::memory::routes::settings_get).put(crate::memory::routes::settings_put),
+            get(memory::settings_get).put(memory::settings_put),
         )
         .route(
             "/admin/community-settings",
@@ -239,28 +241,16 @@ pub fn api_router() -> Router<AppState> {
         )
         .route("/me/setup", get(home::get_setup).put(home::put_setup))
         .route("/home", get(home::get))
-        .route(
-            "/me/memories",
-            get(crate::memory::routes::get).post(crate::memory::routes::confirm),
-        )
-        .route("/me/memories/preview", post(crate::memory::routes::preview))
-        .route(
-            "/me/memories/candidates",
-            get(crate::memory::routes::candidates_list),
-        )
+        .route("/me/memories", get(memory::get).post(memory::confirm))
+        .route("/me/memories/preview", post(memory::preview))
+        .route("/me/memories/candidates", get(memory::candidates_list))
         .route(
             "/me/memories/candidates/{id}/shown",
-            post(crate::memory::routes::candidate_shown),
+            post(memory::candidate_shown),
         )
-        .route("/me/memories/{id}", delete(crate::memory::routes::remove))
-        .route(
-            "/admin/memory-index",
-            get(crate::memory::routes::index_status),
-        )
-        .route(
-            "/admin/memory-index/rebuild",
-            post(crate::memory::routes::rebuild),
-        )
+        .route("/me/memories/{id}", delete(memory::remove))
+        .route("/admin/memory-index", get(memory::index_status))
+        .route("/admin/memory-index/rebuild", post(memory::rebuild))
         // The model forwarder of the memory index is NOT here: it is served only on the
         // internal listener (`INTERNAL_PORT`, `crate::build_internal_app`).
         .route("/preferences/questions", get(preferences::questions))
@@ -633,7 +623,7 @@ pub fn api_router() -> Router<AppState> {
             put(library::link_lesson).delete(library::unlink_lesson),
         )
         .route("/ai/{interaction_id}/decision", post(feedback::decision))
-        .route("/ai-jobs/{id}", delete(crate::queue::routes::cancel))
+        .route("/ai-jobs/{id}", delete(ai_queue::cancel))
         // 內容目標與語言目標的草擬（SIOP G2、G3）
         .route("/objective-drafts", post(objectives::draft))
         .route(

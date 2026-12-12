@@ -9,7 +9,6 @@
 
 pub mod dispatcher;
 pub mod handlers;
-pub mod routes;
 
 use std::time::Duration;
 

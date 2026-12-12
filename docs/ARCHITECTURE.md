@@ -130,7 +130,6 @@ SOP 工作輪詢以 job id 限制同時一筆請求；回應必須仍對應目�
 | `memory::selection` | 帶入哪些習慣：scope 篩選、embedding 排序（pgvector）、最近確認備援，並產生 `selection` 紀錄 |
 | `memory::candidates` | 候選（出處、顯示、確認、不用、修改、過期）與其研究事件；確認的交易（上限、取代、歷程、索引工作） |
 | `memory::detect` | 前置篩選與背景偵測；只提議候選，從不儲存習慣 |
-| `memory::routes` | HTTP 轉接 |
 
 `memory::detect` 由備課對話、逐區修改與學習單建立的 route 在請求完成後呼叫；它不引用 `routes`，
 與其他背景工作一樣在排入時固定模型（備課對話沿用該輪的 pin）。
@@ -147,7 +146,7 @@ SOP 工作輪詢以 job id 限制同時一筆請求；回應必須仍對應目�
 | `worker` | 領取 lease；完整重建（正本快照、新 group、條件發布）或增量更新（已發布 group 的 `memory_index_ops`）、重試及垃圾群組回收 |
 | `observation` | 查詢已發布索引，與教師有效習慣交集，異常時要求重建 |
 | `forwarder` | 私有 HTTP 驗證、欄位白名單、呼叫配額、供應商轉發與研究追蹤 |
-| `status` | 一般 Rust 型別的佇列／能力查詢；PI 驗證與 JSON 回應由 `memory::routes` 負責 |
+| `status` | 一般 Rust 型別的佇列／能力查詢；PI 驗證與 JSON 回應由 `routes::memory` 負責 |
 
 部署接線完整時，內部 listener 與 worker 會啟動，正本修改持續排入 outbox。
 每次同步會固定目前模型並重新判斷 provider 能力；沒有可用模型／embedding 時不領取
