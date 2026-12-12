@@ -418,7 +418,6 @@ const BASELINE: &[(&str, &str, Option<&str>, &str)] = &[
         None,
         "Uses worksheet Objective, Origin, Settings, and Material types",
     ),
-    ("worksheet", "application", None, "#379"),
     ("worksheet", "research", None, "#380"),
     ("application", "community", None, "#379"),
     ("application", "prep", None, "#379"),

@@ -2,10 +2,8 @@
 //! own results (`worksheet::ai::adapt`), so both write the same version, history step, pictures
 //! and events.
 
-use serde::Serialize;
 use serde_json::json;
 
-use super::query::{state_of, WorksheetState};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::worksheet::images;
@@ -14,14 +12,10 @@ use crate::worksheet::revise::{self as rv, Accepted, Proposal, MSG_CHANGED_MEANW
 use crate::worksheet::store;
 use crate::AppState;
 
-/// 採用: the proposal and the worksheet as it is now.
-#[derive(Debug, Serialize)]
-pub struct Decided {
+/// What 採用 wrote: the proposal and what happened to its picture actions.
+pub struct Adopted {
     pub proposal: Proposal,
-    /// What happened to the proposal's picture actions (`[]` without any): queued pictures
-    /// appear in `worksheet.images` as they are drawn.
     pub pictures: Vec<PictureOutcome>,
-    pub worksheet: WorksheetState,
 }
 
 /// Adopts the proposal as `teacher_id`. `auto` is true when the server adopts it by itself (a
@@ -32,7 +26,7 @@ pub async fn accept(
     id: i64,
     proposal_id: i64,
     auto: bool,
-) -> AppResult<Decided> {
+) -> AppResult<Adopted> {
     let db = &state.db;
     let ws = store::owned(db, id, teacher_id).await?;
     if crate::worksheet::ai::is_running(state, id).await? {
@@ -108,9 +102,5 @@ pub async fn accept(
         }),
     )
     .await?;
-    Ok(Decided {
-        proposal,
-        pictures,
-        worksheet: state_of(state, id).await?,
-    })
+    Ok(Adopted { proposal, pictures })
 }
