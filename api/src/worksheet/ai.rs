@@ -43,6 +43,7 @@ pub const STEP_BLOOM: &str = "bloom";
 pub const STEP_BLOOM_CHECK: &str = "bloom_check";
 
 pub mod adapt;
+pub mod adopt;
 pub mod bloom;
 mod candidates;
 mod jobs;

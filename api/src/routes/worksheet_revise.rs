@@ -5,21 +5,23 @@
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::application::worksheets::polish;
-use crate::application::worksheets::proposals::{self, Decided};
+use crate::application::worksheets::query::{state_of, WorksheetState};
 use crate::application::worksheets::WorksheetService;
 use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, AppError, AppResult};
 use crate::queue::handlers::REF_WORKSHEET_PROPOSAL;
 use crate::validation::max_chars_400;
+use crate::worksheet::ai::adopt;
 use crate::worksheet::ai::revise::{self as block_revise, ReviseRequest};
 use crate::worksheet::comments::{
     self, AnchorInput, Comment, Patch, MAX_NOTE_CHARS, STATUS_DISMISSED, STATUS_OPEN,
 };
+use crate::worksheet::images::actions::PictureOutcome;
 use crate::worksheet::revise::{self as rv, Proposal};
 use crate::worksheet::store;
 use crate::AppState;
@@ -283,14 +285,28 @@ pub async fn get_proposal(
     Ok(Json(proposal))
 }
 
+/// 採用: the proposal and the worksheet as it is now.
+#[derive(Debug, Serialize)]
+pub struct Decided {
+    pub proposal: Proposal,
+    /// What happened to the proposal's picture actions (`[]` without any): queued pictures
+    /// appear in `worksheet.images` as they are drawn.
+    pub pictures: Vec<PictureOutcome>,
+    pub worksheet: WorksheetState,
+}
+
 pub async fn accept_proposal(
     State(state): State<AppState>,
     teacher: AuthTeacher,
     ApiPath((id, proposal_id)): ApiPath<(i64, i64)>,
 ) -> AppResult<Json<Decided>> {
-    Ok(Json(
-        proposals::accept(&state, teacher.id(), id, proposal_id, false).await?,
-    ))
+    let adopt::Adopted { proposal, pictures } =
+        adopt::accept(&state, teacher.id(), id, proposal_id, false).await?;
+    Ok(Json(Decided {
+        proposal,
+        pictures,
+        worksheet: state_of(&state, id).await?,
+    }))
 }
 
 pub async fn reject_proposal(

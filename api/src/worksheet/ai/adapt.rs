@@ -14,9 +14,9 @@ use serde::Serialize;
 use serde_json::json;
 use sqlx::{PgPool, Postgres, Transaction};
 
+use super::adopt;
 use super::revise::{self as block_revise, ReviseRequest};
 use super::RunInput;
-use crate::application::worksheets::proposals;
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::worksheet::revise as rv;
@@ -110,7 +110,14 @@ pub async fn after_revise(state: &AppState, proposal_id: i64) {
 /// (under the worksheet's lock) for the proposals the adaptation recorded, whether the proposal's
 /// own end or the page's poll got there first (a server restarted in between).
 async fn apply(state: &AppState, teacher_id: i64, worksheet_id: i64, proposal_id: i64) {
-    let Err(e) = proposals::accept(state, teacher_id, worksheet_id, proposal_id, true).await else {
+    let result: AppResult<()> = async {
+        adopt::accept(state, teacher_id, worksheet_id, proposal_id, true).await?;
+        crate::worksheet::ai::jobs(state, worksheet_id).await?;
+        crate::worksheet::images::states(state, worksheet_id).await?;
+        Ok::<(), AppError>(())
+    }
+    .await;
+    let Err(e) = result else {
         return;
     };
     let status: sqlx::Result<Option<String>> =
