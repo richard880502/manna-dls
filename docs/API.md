@@ -4380,9 +4380,11 @@ interface Home {
 | `GET /api/research/session` | 檢查登入與研究資料連線，回傳主持人代號及研究存取到期時間 |
 | `GET /api/research/overview` | 教師、學習單、AI 呼叫、採用與入口統計 |
 | `GET /api/research/teachers` | 教師研究代號、類別、學習單數量與教學年資（見下） |
+| `GET /api/research/teachers/{id}` | 一位老師，欄位同上；不存在 → 404。稽核 `action = 'teacher'`、`scope = {"teacher_id":7}` |
 | `GET /api/research/teachers/{id}/worksheets` | 入口、範本、建立日期、版本和模型呼叫等學習單摘要，含已隱藏的學習單 |
 | `GET /api/research/teachers/{id}/core-assists` | 按單元列出 CoRe 協助層級和是否繼續 |
 | `GET /api/research/teachers/{id}/core-assists/{event_id}` | 一筆 CoRe 協助的留存內容 |
+| `GET /api/research/worksheets/{id}` | 一份學習單，欄位同老師的學習單列表，另有 `teacher_id`、`teacher_research_id`；不存在 → 404。稽核 `action = 'worksheet'`、`scope = {"worksheet_id":12}` |
 | `GET /api/research/worksheets/{id}/timeline` | 老師操作、要求、AI 呼叫、版本、採用和檢核的時間軸摘要 |
 | `GET /api/research/worksheets/{id}/events/{kind}/{event_id}` | 該學習單一筆歷程的完整留存內容 |
 | `GET /api/research/worksheets/{id}/export?format=csv\|xlsx\|jsonl` | 匯出一批時間軸摘要（CSV／XLSX）或完整留存內容（JSONL） |
@@ -4391,6 +4393,8 @@ interface Home {
 | `POST /api/research/graph/exports` | 下載圖譜的 SVG／PNG 前先記一筆 `research_export_logs`（見下「研究圖譜」） |
 
 列表接受 `offset` 及 `limit`，回傳 `{ items, next_offset }`，每頁最多 100 筆。匯出每批最多 500 筆，JSONL 另受 8 MiB 限制，檔案中包含匯出者及時間。回應的 `X-Content-SHA256` 是檔案檢查碼，`X-Next-Offset` 表示下一批。研究查閱和匯出分別寫入稽核表。
+
+**儀表板的操作**：所在位置記在網址（`/dashboard?teacher=7&worksheet=12&view=graph&section=core`，只放編號，不放標題），所以瀏覽器的上一頁回到上一層、重新整理留在原處、網址可以存起來或傳給其他主持人；重新登入後也回到同一個網址。進到一位老師或一份學習單會多一筆瀏覽紀錄，切換清單／圖譜或「學習單／單元 CoRe 協助」只改網址。直接打開網址時，頁首的研究代號和學習單標題由上面兩個單筆 API 讀取；網址看不懂的部分當作總覽。老師清單、老師的學習單和製作歷程一次讀完全部頁面（各最多 3000 筆，超過時說明只列出多少），以便搜尋、排序和分組：老師清單可以用研究代號搜尋，每張卡只寫學習單數和年資，完整的教學經歷（起始學年度、TALIS、VITAE、十年分組）放在老師頁頂端；學習單是可排序的表格（標題、建立時間、版本數、AI 呼叫數；AI 呼叫數連推估一起排），可以搜尋標題，時間只到分；製作歷程頂端是學習單摘要（入口、建立時間、版本、AI 呼叫、歷程筆數與歷時），依台灣時間分日，每一步只寫時間和距上一步多久（一小時以上標成停頓），可以只看某一種紀錄（間隔照篩選後的步驟算）。提示詞、對話訊息、模型回應和完整留存紀錄都有「複製」鈕；瀏覽器不讓網頁寫剪貼簿時改用選取文字複製，都不行才說無法複製。看圖譜時老師清單收起，讓圖譜用滿寬度，可以用「老師清單」再打開。
 
 **研究圖譜（#366，migration `0105`）**：研究儀表板的「圖譜」把老師的作品怎麼連起來畫成點和線。只畫資料庫已經記錄的關係，不做相似度推算。資料來自兩個 view：
 

@@ -73,7 +73,14 @@ function open(extra: Parameters<typeof mockApi>[0] = {}) {
     [`GET ${API}/overview`]: { teachers: 2, worksheets: 3, model_calls: 0, estimated_calls: 0, adopted: 0, reviewed: 0, entries: {} },
     [`GET ${API}/teachers`]: { next_offset: null, items: [] },
     [`GET ${API}/graph`]: graphFor,
+    [`GET ${API}/teachers/7`]: { id: 7, research_id: "T-07", school_track: "general", worksheet_count: 0 },
+    [`GET ${API}/teachers/8`]: { id: 8, research_id: "T-08", school_track: "general", worksheet_count: 1 },
     [`GET ${API}/teachers/7/worksheets`]: { next_offset: null, items: [] },
+    [`GET ${API}/worksheets/21`]: {
+      id: 21, teacher_id: 8, teacher_research_id: "T-08", title: "Rain remix", entry: "community_remix",
+      prep_entry: null, has_template: false, created_at: "2026-09-09T02:00:00Z", deleted_at: null,
+      version_count: 1, model_count: 0, estimated_model_count: 0,
+    },
     [`GET ${API}/worksheets/21/timeline`]: { next_offset: null, items: [] },
   });
   render(<Dashboard />);
@@ -147,7 +154,9 @@ it("opens a worksheet's line, steps back in time and jumps to its 製作歷程",
   expect(await screen.findByRole("heading", { level: 1, name: "Rain remix" })).toBeInTheDocument();
   await screen.findByText("顯示 6 個點、7 條線");
   expect(queryOf(calls.callsTo("GET", `${API}/graph`).at(-1)!)).toEqual({ scope: "worksheet", id: "21" });
-  expect(screen.getByRole("button", { name: "T-08 的學習單" })).toBeInTheDocument();
+  const crumbs = screen.getByRole("navigation", { name: "所在位置" });
+  expect(within(crumbs).getByRole("button", { name: "T-08" })).toBeInTheDocument();
+  expect(window.location.search).toBe("?teacher=8&worksheet=21&view=graph");
   const detail = screen.getByRole("complementary", { name: "詳情" });
   expect(within(detail).getByRole("heading", { name: "Rain remix" })).toBeInTheDocument();
   expect(within(detail).queryByRole("button", { name: "看脈絡圖" })).not.toBeInTheDocument();

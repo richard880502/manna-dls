@@ -14,10 +14,16 @@ it("allows a PI to browse history, marks estimates and shows model messages as p
     [`GET ${API}/session`]: { research_id: "PI-001", expires_at: new Date(Date.now() + 60_000).toISOString() },
     [`GET ${API}/overview`]: { teachers: 1, worksheets: 1, model_calls: 3, estimated_calls: 1, adopted: 2, reviewed: 4, entries: { prep: 1 } },
     [`GET ${API}/teachers`]: { next_offset: null, items: [{ id: 7, research_id: "T-07", school_track: "general", worksheet_count: 1 }] },
+    [`GET ${API}/teachers/7`]: { id: 7, research_id: "T-07", school_track: "general", worksheet_count: 1 },
     [`GET ${API}/teachers/7/worksheets`]: { next_offset: null, items: [{
       id: 8, title: "Sample worksheet", entry: "prep", prep_entry: "home", has_template: true,
       created_at: DATE, deleted_at: null, version_count: 2, model_count: 3, estimated_model_count: 1,
     }] },
+    [`GET ${API}/worksheets/8`]: {
+      id: 8, teacher_id: 7, teacher_research_id: "T-07", title: "Sample worksheet", entry: "prep",
+      prep_entry: "home", has_template: true, created_at: DATE, deleted_at: null, version_count: 2,
+      model_count: 3, estimated_model_count: 1,
+    },
     [`GET ${API}/worksheets/8/timeline`]: { next_offset: null, items: [{
       kind: "model", event_id: 44, created_at: DATE, label: "worksheet_tasks", estimated: true,
     }] },
@@ -30,8 +36,8 @@ it("allows a PI to browse history, marks estimates and shows model messages as p
   const user = userEvent.setup();
   expect(await screen.findByText("50%")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: /T-07/ }));
-  const sheet = await screen.findByRole("button", { name: /Sample worksheet/ });
-  expect(sheet).toHaveTextContent("有範本");
+  const sheet = await screen.findByRole("button", { name: "Sample worksheet" });
+  expect(sheet.closest("tr")).toHaveTextContent("有範本");
   await user.click(sheet);
   const timeline = await screen.findByRole("button", { name: /AI 呼叫.*推估/ });
   await user.click(timeline);
@@ -86,6 +92,7 @@ it("downloads a teacher's CoRe records", async () => {
         next_offset: null,
         items: [{ id: 7, research_id: "T-07", school_track: "general", worksheet_count: 0 }],
       },
+      [`GET ${API}/teachers/7`]: { id: 7, research_id: "T-07", school_track: "general", worksheet_count: 0 },
       [`GET ${API}/teachers/7/worksheets`]: { next_offset: null, items: [] },
       [`GET ${API}/teachers/7/core-assists`]: { next_offset: null, items: [] },
       [`GET ${API}/teachers/7/core-export`]: respond(200, "teacher_research_id\n", {

@@ -127,6 +127,129 @@ h3 { font-size: 1rem; }
 .research-download .research-muted { margin-block: .5rem; }
 .research-checksum { margin-top: .65rem; font-size: .83rem; overflow-wrap: anywhere; }
 
+/* Read aloud, not shown. */
+.research-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* A button that reads as a link: titles in the table, the breadcrumb. */
+.research-link {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--accent);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  text-underline-offset: .18em;
+  overflow-wrap: anywhere;
+}
+.research-link:hover { background: none; text-decoration-color: currentColor; }
+
+/* In the graph the teacher list folds away and the page takes the screen's width. */
+.research-layout.is-wide { max-width: 120rem; grid-template-columns: minmax(0, 1fr); }
+.research-crumbs ol {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  margin: 0 0 .5rem;
+  padding: 0;
+  font-size: .92rem;
+}
+.research-crumbs li + li::before { content: "›"; color: var(--muted); margin-inline: .45rem; }
+.research-crumbs [aria-current] { color: var(--muted); }
+
+.research-search { display: inline-flex; flex-direction: column; gap: .2rem; font-size: .82rem; color: var(--muted); }
+.research-search input { color: var(--ink); font-size: .95rem; width: min(100%, 18rem); }
+.research-teachers .research-search { display: flex; margin-top: .4rem; }
+.research-teachers .research-search input { width: 100%; }
+.research-count { margin: .45rem 0 0; }
+.research-filter { align-items: end; }
+.research-filter .research-count { margin: 0 0 .45rem; }
+
+/* A teacher's or a worksheet's facts, at the top of its page. */
+.research-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .55rem 1.75rem;
+  margin: 0 0 1rem;
+  padding-bottom: .9rem;
+  border-bottom: 1px solid var(--rule);
+}
+.research-facts dt { color: var(--muted); font-size: .78rem; }
+.research-facts dd { margin: .1rem 0 0; font-variant-numeric: tabular-nums; }
+
+.research-table-wrap { overflow-x: auto; margin-top: .75rem; }
+.research-table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+.research-table :is(th, td) {
+  padding: .5rem .65rem;
+  text-align: left;
+  vertical-align: baseline;
+  border-bottom: 1px solid var(--rule);
+}
+.research-table thead th { border-bottom: 2px solid var(--ink); white-space: nowrap; font-size: .82rem; }
+.research-table tbody th { font-weight: 600; min-width: 12rem; }
+.research-table td { white-space: nowrap; }
+.research-table .is-number { text-align: right; font-variant-numeric: tabular-nums; }
+.research-table .research-estimate { margin-inline: 0 .45rem; }
+.research-table tbody tr:hover { background: var(--wash); }
+.research-table tr.is-hidden :is(th, td) { color: var(--muted); }
+.research-sort { border: 0; padding: 0; background: none; color: var(--muted); font-weight: 600; }
+.research-sort:hover { background: none; color: var(--ink); }
+th[aria-sort="ascending"] .research-sort, th[aria-sort="descending"] .research-sort { color: var(--ink); }
+.research-tag {
+  display: inline-block;
+  margin-inline-end: .3rem;
+  padding: .05rem .4rem;
+  border: 1px solid var(--rule);
+  border-radius: .35rem;
+  color: var(--muted);
+  font-size: .78rem;
+}
+
+/* 製作歷程 by day: the time, the step, and how long after the step before it. */
+.research-days { list-style: none; margin: .9rem 0; padding: 0; }
+.research-days > li + li { margin-top: 1.2rem; }
+.research-day {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  gap: .6rem;
+  align-items: baseline;
+  margin: 0;
+  padding-block: .35rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--rule);
+  font-size: .95rem;
+}
+.research-day .research-muted { font-weight: 400; }
+.research-timeline { margin-top: .5rem; }
+.research-timeline > li > button {
+  display: grid;
+  grid-template-columns: 4.6rem minmax(0, 1fr) auto;
+  align-items: baseline;
+}
+.research-time { color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
+.research-gap { color: var(--muted); font-size: .78rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.research-gap.is-pause { color: #8a5a12; font-weight: 650; }
+
+.research-block-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .5rem;
+  margin-top: .5rem;
+}
+.research-block-head.is-end { justify-content: flex-end; }
+.research-block-head :is(h3, h4) { margin: 0; }
+.research-copy { font-size: .78rem; padding: .15rem .55rem; }
+
 @media (max-width: 44rem) {
   .research-layout { grid-template-columns: minmax(0, 1fr); }
   .research-teachers ul { max-height: 13rem; overflow: auto; }

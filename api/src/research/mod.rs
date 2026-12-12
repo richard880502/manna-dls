@@ -128,6 +128,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/session", get(session))
         .route("/overview", get(overview))
         .route("/teachers", get(teachers))
+        .route("/teachers/{teacher_id}", get(teacher))
         .route("/teachers/{teacher_id}/worksheets", get(worksheets))
         .route("/teachers/{teacher_id}/core-assists", get(core_assists))
         .route(
@@ -140,6 +141,7 @@ pub(crate) fn router() -> Router<AppState> {
         )
         .route("/graph", get(graph))
         .route("/graph/exports", post(graph_export))
+        .route("/worksheets/{id}", get(worksheet))
         .route("/worksheets/{id}/timeline", get(timeline))
         .route("/worksheets/{id}/events/{kind}/{event_id}", get(event))
         .route("/worksheets/{id}/export", get(export::download))
@@ -253,6 +255,53 @@ async fn teachers(
     )
     .await?;
     Ok(paged(rows, offset, limit))
+}
+
+/// One teacher's row, as the list has it: the dashboard opens a teacher from its address.
+async fn teacher(
+    State(state): State<AppState>,
+    access: Access,
+    ApiPath(teacher_id): ApiPath<i64>,
+) -> AppResult<Json<Value>> {
+    let value: Option<Value> =
+        sqlx::query_scalar("SELECT to_jsonb(t) FROM research.teachers t WHERE id = $1")
+            .bind(teacher_id)
+            .fetch_optional(&access.reader)
+            .await?;
+    let value = value.ok_or_else(|| AppError::not_found("找不到這位老師。"))?;
+    log_access(
+        &state.db,
+        &access,
+        "teacher",
+        json!({ "teacher_id": teacher_id }),
+    )
+    .await?;
+    Ok(Json(value))
+}
+
+/// One worksheet's row, as its teacher's list has it, with the teacher's research ID.
+async fn worksheet(
+    State(state): State<AppState>,
+    access: Access,
+    ApiPath(id): ApiPath<i64>,
+) -> AppResult<Json<Value>> {
+    let value: Option<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(w) || jsonb_build_object('teacher_research_id', t.research_id)
+           FROM research.worksheets w LEFT JOIN research.teachers t ON t.id = w.teacher_id
+          WHERE w.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&access.reader)
+    .await?;
+    let value = value.ok_or_else(|| AppError::not_found("找不到這份學習單。"))?;
+    log_access(
+        &state.db,
+        &access,
+        "worksheet",
+        json!({ "worksheet_id": id }),
+    )
+    .await?;
+    Ok(Json(value))
 }
 
 async fn teacher_exists(db: &PgPool, teacher_id: i64) -> AppResult<()> {

@@ -30,6 +30,11 @@ export interface Worksheet {
   model_count: number;
   estimated_model_count: number;
 }
+/** One worksheet read on its own: its list row and its teacher's research ID. */
+export interface WorksheetRecord extends Worksheet {
+  teacher_id: number;
+  teacher_research_id: string | null;
+}
 export interface Overview {
   teachers: number;
   worksheets: number;
@@ -58,6 +63,22 @@ export interface CoreAssist {
   status: string | null;
 }
 export interface Page<T> { items: T[]; next_offset: number | null }
+/** The largest page the research API serves. */
+export const PAGE_SIZE = 100;
+/** A whole list, read page by page up to `cap` items; `more` says it stopped there. */
+export interface Collected<T> { items: T[]; more: boolean }
+
+/** Reads every page of a list (search, sorting and grouping need all of it), up to `cap` items. */
+export async function collect<T>(load: (offset: number) => Promise<Page<T>>, cap = 3000): Promise<Collected<T>> {
+  const items: T[] = [];
+  let offset: number | null = 0;
+  while (offset !== null && items.length < cap) {
+    const page: Page<T> = await load(offset);
+    items.push(...page.items);
+    offset = page.next_offset;
+  }
+  return { items: items.slice(0, cap), more: offset !== null || items.length > cap };
+}
 export type Format = "csv" | "xlsx" | "jsonl";
 /** #286: the CoRe export has no XLSX. */
 export type CoreFormat = "csv" | "jsonl";
@@ -120,9 +141,12 @@ export const research = {
   session: (token: string, signal?: AbortSignal) => get<Session>("/session", token, signal),
   overview: (token: string, signal?: AbortSignal) => get<Overview>("/overview", token, signal),
   teachers: (token: string, offset: number, signal?: AbortSignal) =>
-    get<Page<Teacher>>(`/teachers?offset=${offset}`, token, signal),
+    get<Page<Teacher>>(`/teachers?offset=${offset}&limit=${PAGE_SIZE}`, token, signal),
+  teacher: (token: string, teacher: number, signal?: AbortSignal) => get<Teacher>(`/teachers/${teacher}`, token, signal),
   worksheets: (token: string, teacher: number, offset: number, signal?: AbortSignal) =>
-    get<Page<Worksheet>>(`/teachers/${teacher}/worksheets?offset=${offset}`, token, signal),
+    get<Page<Worksheet>>(`/teachers/${teacher}/worksheets?offset=${offset}&limit=${PAGE_SIZE}`, token, signal),
+  worksheet: (token: string, worksheet: number, signal?: AbortSignal) =>
+    get<WorksheetRecord>(`/worksheets/${worksheet}`, token, signal),
   core: (token: string, teacher: number, offset: number, signal?: AbortSignal) =>
     get<Page<CoreAssist>>(`/teachers/${teacher}/core-assists?offset=${offset}`, token, signal),
   coreDetail: (token: string, teacher: number, id: number, signal?: AbortSignal) =>
@@ -139,7 +163,7 @@ export const research = {
     },
   )).json() as Promise<{ id: number }>,
   timeline: (token: string, worksheet: number, offset: number, signal?: AbortSignal) =>
-    get<Page<Entry>>(`/worksheets/${worksheet}/timeline?offset=${offset}`, token, signal),
+    get<Page<Entry>>(`/worksheets/${worksheet}/timeline?offset=${offset}&limit=${PAGE_SIZE}`, token, signal),
   detail: (token: string, worksheet: number, entry: Entry, signal?: AbortSignal) =>
     get<Detail>(`/worksheets/${worksheet}/events/${encodeURIComponent(entry.kind)}/${entry.event_id}`, token, signal),
   download: async (token: string, worksheet: number, format: Format, offset: number, limit: number) =>
