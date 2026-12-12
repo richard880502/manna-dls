@@ -51,8 +51,6 @@ use stickers::StickerCount;
 pub const MSG_DISABLED: &str = "社群功能目前沒有開放。";
 pub const MSG_RESOURCES_DISABLED: &str = "說明文字與資源分享目前沒有開放。";
 pub const MSG_NOT_FOUND: &str = "找不到這份分享的學習單，它可能已經取消分享。";
-/// What a worksheet's owner is called when they chose to be anonymous.
-pub const ANONYMOUS_NAME: &str = "一位老師";
 
 pub const DEFAULT_LIMIT: i64 = 24;
 pub const MAX_LIMIT: i64 = 60;
@@ -516,7 +514,7 @@ fn content_of(value: serde_json::Value) -> Content {
 }
 
 pub(crate) fn owner_name(code: Option<String>) -> String {
-    code.unwrap_or_else(|| ANONYMOUS_NAME.to_string())
+    code.unwrap_or_else(|| crate::teacher_names::ANONYMOUS_NAME.to_string())
 }
 
 /// The name the post `cp` (its teacher aliased `t`) shows when its owner chose one: her 公開名稱

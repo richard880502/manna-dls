@@ -10,7 +10,7 @@ use sqlx::PgPool;
 
 use crate::audit;
 use crate::error::{AppError, AppResult};
-use crate::home::is_format_char;
+use crate::teacher_names::is_format_char;
 
 pub const MAX_TAGS: usize = 4;
 pub const MAX_LABEL_CHARS: usize = 12;

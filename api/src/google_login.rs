@@ -889,8 +889,8 @@ pub async fn register(
         .filter(|t| auth::valid_track(t))
         .ok_or_else(|| AppError::bad_request("請選擇學校類型：一般、技職或綜高。"))?
         .to_string();
-    let display_name = crate::home::clean_display_name(req.display_name.as_deref())?;
-    let public_name = crate::home::clean_public_name(req.public_name.as_deref())?;
+    let display_name = crate::teacher_names::clean_display_name(req.display_name.as_deref())?;
+    let public_name = crate::teacher_names::clean_public_name(req.public_name.as_deref())?;
     let Some(value) = read_cookie(&headers, TICKET_COOKIE) else {
         return Ok(ticket_gone());
     };
