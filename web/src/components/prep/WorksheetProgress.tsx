@@ -7,7 +7,7 @@ import { ocrPrepLine } from "../../lib/ocr";
 import { READING_SAMPLE_LINE, prepConfig } from "../../lib/prep";
 import { RunProgressSlot } from "../RunProgress";
 import { OcrProgress } from "../material/Ocr";
-import { ProgressPanel } from "../worksheet/OptionsView";
+import { ProgressPanel } from "../worksheet/RunProgress";
 
 /**
  * A worksheet turn (學習單, 閱讀理解題, 分層練習, 評量, or the worksheet of a 教學套件) while Manna
