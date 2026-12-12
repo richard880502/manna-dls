@@ -999,6 +999,79 @@ fn labels_and_kit_errors() {
 }
 
 #[test]
+fn turn_kinds_match_the_database_constraint() {
+    let migration = include_str!("../../migrations/0056_prep_chat.sql");
+    let list = migration
+        .split("CHECK (kind IN")
+        .nth(1)
+        .and_then(|rest| rest.split("))").next())
+        .unwrap();
+    let stored: Vec<&str> = list
+        .split(',')
+        .map(|n| n.trim_matches(|c: char| c == '(' || c == '\'' || c.is_whitespace()))
+        .collect();
+    assert_eq!(TurnKind::ALL.map(TurnKind::as_str).to_vec(), stored);
+    for kind in TurnKind::ALL {
+        assert_eq!(TurnKind::parse(kind.as_str()), Some(kind));
+        assert_eq!(TurnKind::try_from(kind.as_str().to_string()), Ok(kind));
+        assert_eq!(serde_json::to_value(kind).unwrap(), json!(kind.as_str()));
+    }
+    assert_eq!(TurnKind::parse("unknown"), None);
+    assert_eq!(TurnKind::parse(" chat"), None);
+    assert!(TurnKind::try_from("unknown".to_string()).is_err());
+}
+
+#[test]
+fn what_each_turn_kind_is() {
+    // The kind, its chip label, whether it makes a worksheet, a worksheet to differentiate
+    // from, and what that worksheet makes: what chip_label, is_worksheet_kind,
+    // is_differentiation_source and output_of answered before they asked TurnKind.
+    let table = [
+        (TurnKind::Worksheet, "做學習單", true, true, None),
+        (TurnKind::Assessment, "設計評量", true, true, None),
+        (TurnKind::Activity, "規劃教學活動", false, false, None),
+        (TurnKind::Resources, "找教學資源", false, false, None),
+        (TurnKind::Ask, "直接問 AI", false, false, None),
+        (TurnKind::Revise, "修改學習單", false, false, None),
+        (
+            TurnKind::Comprehension,
+            "閱讀理解題",
+            true,
+            true,
+            Some(Output::Comprehension),
+        ),
+        (
+            TurnKind::Tiered,
+            "差異化學習單",
+            true,
+            false,
+            Some(Output::Tiered),
+        ),
+        (TurnKind::Kit, "教學套件", true, false, Some(Output::Tiered)),
+        (TurnKind::Chat, "和 Manna 對話", false, false, None),
+    ];
+    assert_eq!(table.map(|row| row.0), TurnKind::ALL);
+    assert_eq!(TurnKind::ALL.map(TurnKind::as_str), KINDS);
+    for (kind, label, worksheet, source, output) in table {
+        assert_eq!(kind.label(), label, "{kind:?}");
+        assert_eq!(kind.is_worksheet(), worksheet, "{kind:?}");
+        assert_eq!(kind.is_differentiation_source(), source, "{kind:?}");
+        assert_eq!(kind.output(), output, "{kind:?}");
+        // The string functions answer the same through the stored name.
+        let name = kind.as_str();
+        assert_eq!(chip_label(name), label, "{name}");
+        assert_eq!(is_worksheet_kind(name), worksheet, "{name}");
+        assert_eq!(is_differentiation_source(name), source, "{name}");
+        assert_eq!(output_of(name), output, "{name}");
+        assert_eq!(WORKSHEET_KINDS.contains(&name), worksheet, "{name}");
+    }
+    // A name the database never holds: what the old catch-all arms answered.
+    assert_eq!(chip_label("other"), "修改學習單");
+    assert!(!is_worksheet_kind("other") && !is_differentiation_source("other"));
+    assert_eq!(output_of("other"), None);
+}
+
+#[test]
 fn answers_are_plain_text() {
     let a = clean_answer(&RawAnswer {
         paragraphs: vec![
