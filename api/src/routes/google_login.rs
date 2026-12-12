@@ -29,9 +29,9 @@ use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::Sha256;
-use sqlx::PgPool;
 
-use crate::auth::{self, LoginResponse, Teacher, BOOTSTRAP_RESEARCH_ID};
+use crate::accounts::{self, Ticket};
+use crate::auth::{self, LoginResponse, BOOTSTRAP_RESEARCH_ID};
 use crate::error::{ApiJson, AppError, AppResult};
 use crate::google_login::{
     code_challenge, new_code_verifier, random_hex, same, verify_claims, ExchangeError,
@@ -203,15 +203,6 @@ pub async fn start(
     redirect(url.as_str(), headers)
 }
 
-/// A ticket the callback leaves for finish / register.
-enum Ticket {
-    Login(i64),
-    Register {
-        sub_hash: String,
-        email_enc: Vec<u8>,
-    },
-}
-
 /// `GET /api/auth/google/callback`: Google's redirect back.
 pub async fn callback(
     State(state): State<AppState>,
@@ -241,7 +232,7 @@ pub async fn callback(
                 Ticket::Login(_) => ("login", LOGIN_TICKET_MINUTES),
                 Ticket::Register { .. } => ("register", REGISTER_TICKET_MINUTES),
             };
-            match issue_ticket(&state.db, &ticket, minutes).await {
+            match accounts::issue_ticket(&state.db, &ticket, minutes).await {
                 Ok(value) => {
                     headers.append(
                         SET_COOKIE,
@@ -303,14 +294,6 @@ async fn sign_in(
     find_account(state, identity_key, &sub, &email).await
 }
 
-#[derive(sqlx::FromRow)]
-struct Bound {
-    id: i64,
-    research_id: String,
-    unusable: bool,
-    email_enc: Option<Vec<u8>>,
-}
-
 /// The account for a verified Google user, in this order (docs/API.md「找帳號」):
 /// 1. the account its `sub` is bound to (refused when disabled);
 /// 2. an account the PI assigned this Email to, not bound yet: bound now;
@@ -326,15 +309,7 @@ async fn find_account(
     // Google accounts are looked up by the SHA-256 hex digest of their sub.
     let sub_hash = crate::auth::sha256_hex(sub);
 
-    let bound: Option<Bound> = sqlx::query_as(
-        "SELECT t.id, t.research_id,
-                (t.disabled_at IS NOT NULL OR t.deleted_at IS NOT NULL) AS unusable, i.email_enc
-           FROM identity_map i JOIN teachers t ON t.research_id = i.research_id
-          WHERE i.google_sub_hash = $1",
-    )
-    .bind(&sub_hash)
-    .fetch_optional(db)
-    .await?;
+    let bound = accounts::bound_account(db, &sub_hash).await?;
     if let Some(bound) = bound {
         if bound.unusable {
             return Err(Failure::Disabled);
@@ -342,26 +317,13 @@ async fn find_account(
         // Keep the Email Google has now (also re-seals it after a key change).
         let current = bound.email_enc.as_deref().and_then(|e| key.decrypt(e));
         if current.as_deref() != Some(email) {
-            sqlx::query(
-                "UPDATE identity_map SET email_enc = $2, updated_at = now() WHERE research_id = $1",
-            )
-            .bind(&bound.research_id)
-            .bind(key.encrypt(email))
-            .execute(db)
-            .await?;
+            accounts::update_email(db, &bound.research_id, &key.encrypt(email)).await?;
         }
         return Ok(Ticket::Login(bound.id));
     }
 
     // Few rows (only assignments nobody has used yet): decrypting each is fine.
-    let assigned: Vec<(String, Vec<u8>, bool)> = sqlx::query_as(
-        "SELECT i.research_id, i.assigned_email_enc, t.disabled_at IS NOT NULL
-           FROM identity_map i JOIN teachers t ON t.research_id = i.research_id
-          WHERE i.assigned_email_enc IS NOT NULL AND i.google_sub_hash IS NULL
-            AND t.deleted_at IS NULL",
-    )
-    .fetch_all(db)
-    .await?;
+    let assigned = accounts::unclaimed_assignments(db).await?;
     let found = assigned
         .into_iter()
         .find(|(_, enc, _)| key.decrypt(enc).as_deref() == Some(email));
@@ -369,20 +331,7 @@ async fn find_account(
         if disabled {
             return Err(Failure::Disabled);
         }
-        let id: Option<i64> = sqlx::query_scalar(
-            "WITH bound AS (
-               UPDATE identity_map
-                  SET google_sub_hash = $2, email_enc = $3, assigned_email_enc = NULL,
-                      updated_at = now()
-                WHERE research_id = $1 AND google_sub_hash IS NULL
-                RETURNING research_id)
-             SELECT t.id FROM teachers t JOIN bound b ON b.research_id = t.research_id",
-        )
-        .bind(&research_id)
-        .bind(&sub_hash)
-        .bind(key.encrypt(email))
-        .fetch_optional(db)
-        .await?;
+        let id = accounts::bind_assigned(db, &research_id, &sub_hash, &key.encrypt(email)).await?;
         if let Some(id) = id {
             tracing::info!(
                 account_id = id,
@@ -398,7 +347,7 @@ async fn find_account(
         .as_deref()
         .map(identity::normalize_email);
     if bootstrap.as_deref() == Some(email) {
-        if let Some(id) = create_bootstrap_pi(db, key, &sub_hash, email).await? {
+        if let Some(id) = accounts::create_bootstrap_pi(db, key, &sub_hash, email).await? {
             tracing::info!(
                 account_id = id,
                 "created {BOOTSTRAP_RESEARCH_ID} from ADMIN_BOOTSTRAP_EMAIL"
@@ -415,70 +364,6 @@ async fn find_account(
     } else {
         Err(Failure::RegistrationClosed)
     }
-}
-
-/// `PI-001` (pi, general) for the bootstrap Email, unless any `PI-001` row exists already.
-async fn create_bootstrap_pi(
-    db: &PgPool,
-    key: &IdentityKey,
-    sub_hash: &str,
-    email: &str,
-) -> sqlx::Result<Option<i64>> {
-    let mut tx = db.begin().await?;
-    let id: Option<i64> = sqlx::query_scalar(
-        "INSERT INTO teachers (research_id, school_track, role) VALUES ($1, 'general', 'pi')
-         ON CONFLICT (research_id) DO NOTHING RETURNING id",
-    )
-    .bind(BOOTSTRAP_RESEARCH_ID)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some(id) = id else {
-        return Ok(None);
-    };
-    sqlx::query(
-        "INSERT INTO identity_map (research_id, google_sub_hash, email_enc) VALUES ($1, $2, $3)",
-    )
-    .bind(BOOTSTRAP_RESEARCH_ID)
-    .bind(sub_hash)
-    .bind(key.encrypt(email))
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(Some(id))
-}
-
-/// Stores the ticket's hash and returns the ticket. Old tickets are swept on the way.
-async fn issue_ticket(db: &PgPool, ticket: &Ticket, minutes: i64) -> sqlx::Result<String> {
-    sqlx::query("DELETE FROM login_tickets WHERE expires_at < now() - interval '1 day'")
-        .execute(db)
-        .await?;
-    let value = auth::new_token();
-    let (kind, teacher_id, sub_hash, email_enc) = match ticket {
-        Ticket::Login(id) => ("login", Some(*id), None, None),
-        Ticket::Register {
-            sub_hash,
-            email_enc,
-        } => (
-            "register",
-            None,
-            Some(sub_hash.as_str()),
-            Some(email_enc.as_slice()),
-        ),
-    };
-    sqlx::query(
-        "INSERT INTO login_tickets (token_hash, kind, teacher_id, google_sub_hash, email_enc,
-                                    expires_at)
-         VALUES ($1, $2, $3, $4, $5, now() + make_interval(mins => $6))",
-    )
-    .bind(auth::sha256_hex(&value))
-    .bind(kind)
-    .bind(teacher_id)
-    .bind(sub_hash)
-    .bind(email_enc)
-    .bind(minutes as i32)
-    .execute(db)
-    .await?;
-    Ok(value)
 }
 
 const TICKET_GONE: &str = "登入已逾時或已使用過，請重新用 Google 登入。";
@@ -503,13 +388,7 @@ pub async fn finish(State(state): State<AppState>, headers: HeaderMap) -> AppRes
         return Ok(ticket_gone());
     };
     let hash = auth::sha256_hex(&value);
-    let kind: Option<String> = sqlx::query_scalar(
-        "SELECT kind FROM login_tickets
-          WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()",
-    )
-    .bind(&hash)
-    .fetch_optional(&state.db)
-    .await?;
+    let kind = accounts::ticket_kind(&state.db, &hash).await?;
     match kind.as_deref() {
         Some("register") => {
             let mut headers = HeaderMap::new();
@@ -518,27 +397,11 @@ pub async fn finish(State(state): State<AppState>, headers: HeaderMap) -> AppRes
         }
         Some("login") => {
             let mut tx = state.db.begin().await?;
-            let teacher_id: Option<i64> = sqlx::query_scalar(
-                "UPDATE login_tickets SET used_at = now()
-                  WHERE token_hash = $1 AND kind = 'login' AND used_at IS NULL
-                    AND expires_at > now()
-                  RETURNING teacher_id",
-            )
-            .bind(&hash)
-            .fetch_optional(&mut *tx)
-            .await?
-            .flatten();
+            let teacher_id = accounts::take_ticket(&mut tx, &hash).await?;
             let Some(teacher_id) = teacher_id else {
                 return Ok(ticket_gone());
             };
-            let teacher: Option<Teacher> = sqlx::query_as(&format!(
-                "SELECT {} FROM teachers
-                  WHERE id = $1 AND deleted_at IS NULL AND disabled_at IS NULL",
-                auth::TEACHER_COLUMNS
-            ))
-            .bind(teacher_id)
-            .fetch_optional(&mut *tx)
-            .await?;
+            let teacher = accounts::usable_teacher(&mut tx, teacher_id).await?;
             let Some(teacher) = teacher else {
                 tx.commit().await?;
                 return Err(AppError::Forbidden(auth::DISABLED.into()));
@@ -581,14 +444,7 @@ pub async fn register(
     };
 
     let mut tx = state.db.begin().await?;
-    let claimed: Option<(String, Vec<u8>)> = sqlx::query_as(
-        "UPDATE login_tickets SET used_at = now()
-          WHERE token_hash = $1 AND kind = 'register' AND used_at IS NULL AND expires_at > now()
-          RETURNING google_sub_hash, email_enc",
-    )
-    .bind(auth::sha256_hex(&value))
-    .fetch_optional(&mut *tx)
-    .await?;
+    let claimed = accounts::claim_ticket(&mut tx, &auth::sha256_hex(&value)).await?;
     let Some((sub_hash, email_enc)) = claimed else {
         return Ok(ticket_gone());
     };
@@ -598,39 +454,23 @@ pub async fn register(
     }
     // One registration at a time, so two at once never get the same number; the same lock also
     // makes a second tab of the same Google account see the first one's account.
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('teachers.research_id'))")
-        .execute(&mut *tx)
-        .await?;
-    let taken: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM identity_map WHERE google_sub_hash = $1)")
-            .bind(&sub_hash)
-            .fetch_one(&mut *tx)
-            .await?;
+    accounts::lock_registration(&mut tx).await?;
+    let taken = accounts::sub_hash_taken(&mut tx, &sub_hash).await?;
     if taken {
         return Err(AppError::Conflict(
             "這個 Google 帳戶已經有帳號了，請重新用 Google 登入。".into(),
         ));
     }
-    let research_id = next_research_id(&mut tx).await?;
-    let teacher: Teacher = sqlx::query_as(&format!(
-        "INSERT INTO teachers (research_id, school_track, role, display_name, public_name)
-         VALUES ($1, $2, 'teacher', $3, $4) RETURNING {}",
-        auth::TEACHER_COLUMNS
-    ))
-    .bind(&research_id)
-    .bind(&track)
-    .bind(&display_name)
-    .bind(&public_name)
-    .fetch_one(&mut *tx)
-    .await?;
-    sqlx::query(
-        "INSERT INTO identity_map (research_id, google_sub_hash, email_enc) VALUES ($1, $2, $3)",
+    let research_id = accounts::next_research_id(&mut tx).await?;
+    let teacher = accounts::insert_teacher(
+        &mut tx,
+        &research_id,
+        &track,
+        display_name.as_deref(),
+        public_name.as_deref(),
     )
-    .bind(&research_id)
-    .bind(&sub_hash)
-    .bind(&email_enc)
-    .execute(&mut *tx)
     .await?;
+    accounts::insert_identity(&mut tx, &research_id, &sub_hash, &email_enc).await?;
     let token = auth::create_session(&mut *tx, teacher.id).await?;
     tx.commit().await?;
     tracing::info!(account_id = teacher.id, "account registered with Google");
@@ -638,25 +478,6 @@ pub async fn register(
 }
 
 pub const REGISTRATION_CLOSED: &str = "目前不開放註冊，請聯絡計畫團隊。";
-
-/// `T-{year}-{nnn}`: this year's (Taiwan time) largest number plus one, three digits at least.
-/// The caller holds the registration lock.
-async fn next_research_id(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> sqlx::Result<String> {
-    let year: i32 =
-        sqlx::query_scalar("SELECT EXTRACT(YEAR FROM now() AT TIME ZONE 'Asia/Taipei')::int")
-            .fetch_one(&mut **tx)
-            .await?;
-    let prefix = format!("T-{year}-");
-    let largest: Option<i32> = sqlx::query_scalar(
-        "SELECT max(substring(research_id FROM length($1) + 1)::int) FROM teachers
-          WHERE starts_with(research_id, $1)
-            AND substring(research_id FROM length($1) + 1) ~ '^[0-9]{1,9}$'",
-    )
-    .bind(&prefix)
-    .fetch_one(&mut **tx)
-    .await?;
-    Ok(format!("{prefix}{:03}", largest.unwrap_or(0) + 1))
-}
 
 #[cfg(test)]
 mod tests {
