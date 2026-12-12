@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { CommunityCard, CommunityQuery } from "../../api/types";
+import { useLoadMore } from "./useLoadMore";
 
 interface Loaded {
   /** The query (and retry count) this was loaded for: a different one is loading again. */
@@ -17,8 +18,6 @@ export type CommunityListKind = "explore" | "saved" | "teacher";
 /** The pages of 探索, 我的收藏 or a card: the first page for a query, and 顯示更多 after it. */
 export function useCommunityList(kind: CommunityListKind, query: CommunityQuery, teacher = "") {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [moreError, setMoreError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   // Kept stable per list, since the effect below loads again whenever it changes.
   const fetcher = useMemo(
@@ -50,27 +49,11 @@ export function useCommunityList(kind: CommunityListKind, query: CommunityQuery,
 
   const current = loaded !== null && loaded.key === key ? loaded : null;
 
-  const loadMore = useCallback(async () => {
-    if (current === null) return;
-    setLoadingMore(true);
-    setMoreError(null);
-    try {
-      const page = await fetcher({ q, sort, output, level, offset: current.items.length });
-      setLoaded((now) =>
-        now === null || now.key !== key
-          ? now
-          : {
-              ...now,
-              total: page.total,
-              items: [...now.items, ...page.items.filter((c) => !now.items.some((x) => x.id === c.id))],
-            },
-      );
-    } catch (err) {
-      setMoreError(errorMessage(err));
-    } finally {
-      setLoadingMore(false);
-    }
-  }, [fetcher, current, key, q, sort, output, level]);
+  const fetchPage = useCallback(
+    (offset: number) => fetcher({ q, sort, output, level, offset }),
+    [fetcher, q, sort, output, level],
+  );
+  const { loadMore, loadingMore, moreError } = useLoadMore(current, key, fetchPage, setLoaded);
 
   /** Changes one tile in place (a save toggled), or takes it out (`null`: no longer there). */
   const patch = useCallback((id: number, change: Partial<CommunityCard> | null) => {

@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router";
-import { api, errorMessage } from "../../api/client";
-import type { CommunityMeta, ResourceCard, ResourceDetail as Detail } from "../../api/types";
+import { api } from "../../api/client";
+import type { ResourceCard, ResourceDetail as Detail } from "../../api/types";
+import { useAction } from "../../lib/useAction";
 import { useLoad } from "../../lib/useLoad";
 import { Dialog } from "../Dialog";
 import { ErrorText, Loading } from "../common";
@@ -69,18 +70,7 @@ export function ResourceRelations({
 
 /** The linked worksheet's preview, in place of the resource's dialog; closing goes back to it. */
 export function WorksheetPeek({ id, onClose }: { id: number; onClose: () => void }) {
-  const [meta, setMeta] = useState<CommunityMeta | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    api.community
-      .preview(id)
-      .then((preview) => alive && setMeta(preview))
-      .catch((err: unknown) => alive && setError(errorMessage(err)));
-    return () => {
-      alive = false;
-    };
-  }, [id]);
+  const { data: meta, error, setData: setMeta } = useLoad(() => api.community.preview(id), id);
   const actions = useCardActions((_, change) => setMeta((c) => (c && change ? { ...c, ...change } : null)));
   if (!meta) {
     return (
@@ -108,24 +98,15 @@ export function WorksheetPeek({ id, onClose }: { id: number; onClose: () => void
 function UseForm({ card, onClose }: { card: ResourceCard; onClose: () => void }) {
   const sheets = useLoad(() => api.listWorksheets(), undefined);
   const [picked, setPicked] = useState<number | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
   const [done, setDone] = useState<{ id: number; title: string } | null>(null);
   const list = sheets.data ?? [];
   const chosen = picked ?? list[0]?.id ?? null;
 
   async function add() {
     if (chosen === null) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await api.worksheetResources.add(chosen, { post_id: card.id });
-      setDone({ id: chosen, title: list.find((w) => w.id === chosen)?.title ?? "" });
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    const result = await run(() => api.worksheetResources.add(chosen, { post_id: card.id }));
+    if (result.ok) setDone({ id: chosen, title: list.find((w) => w.id === chosen)?.title ?? "" });
   }
 
   return (

@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
-import { api, errorMessage } from "../../api/client";
+import { api } from "../../api/client";
 import type { CommunityMine, CommunityPreviewBlock } from "../../api/types";
+import { useLoad } from "../../lib/useLoad";
 import { Dialog } from "../Dialog";
 import { ErrorText, Loading } from "../common";
 import { BlockPicker } from "./BlockPicker";
@@ -10,22 +10,13 @@ import { BlockPicker } from "./BlockPicker";
  * sheet (what prints), the same list the preview of a shared one offers.
  */
 export function OwnPicker({ item, onClose }: { item: CommunityMine; onClose: () => void }) {
-  const [blocks, setBlocks] = useState<CommunityPreviewBlock[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    api
-      .worksheetSheet(item.id, "student")
-      .then((sheet) => {
-        if (alive) setBlocks(sheet.blocks.map((b) => ({ id: b.id, label: b.label, title: b.title })));
-      })
-      .catch((err: unknown) => {
-        if (alive) setError(errorMessage(err));
-      });
-    return () => {
-      alive = false;
-    };
-  }, [item.id]);
+  const { data: blocks, error } = useLoad(
+    () =>
+      api
+        .worksheetSheet(item.id, "student")
+        .then((sheet): CommunityPreviewBlock[] => sheet.blocks.map((b) => ({ id: b.id, label: b.label, title: b.title }))),
+    item.id,
+  );
 
   return (
     <Dialog title={`挑大題：${item.title || "未命名的學習單"}`} onClose={onClose}>
