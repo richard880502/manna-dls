@@ -219,6 +219,16 @@ export function OptionsView({
   const toggle = (field: ListField, value: string, order: readonly string[]) =>
     ws.setSettings((s) => ({ ...s, [field]: toggleIn(s[field], value, order) }) as WorksheetSettings);
   const toggleLevel = (level: WsLevel) => ws.setSettings((s) => ({ ...s, levels: toggleIn(s.levels, level, LEVELS) }));
+  const versionChips = LEVELS.map((level) => (
+    <Chip
+      key={level}
+      label={LEVEL_LABEL[level]}
+      checked={settings.levels.includes(level)}
+      starred={suggested.levels.includes(level)}
+      disabled={locked}
+      onChange={() => toggleLevel(level)}
+    />
+  ));
 
   const chips = (field: ListField, labels: readonly string[], order: readonly string[]) => (
     <div className="ws-chips">
@@ -348,16 +358,7 @@ export function OptionsView({
             ) : (
               <div role="group" aria-label={VERSIONS_HEADING}>
                 <div className="ws-chips">
-                  {LEVELS.map((level) => (
-                    <Chip
-                      key={level}
-                      label={LEVEL_LABEL[level]}
-                      checked={settings.levels.includes(level)}
-                      starred={suggested.levels.includes(level)}
-                      disabled={locked}
-                      onChange={() => toggleLevel(level)}
-                    />
-                  ))}
+                  {versionChips}
                 </div>
                 <p className="field-hint">不選：只做一般版。</p>
               </div>
@@ -407,16 +408,7 @@ export function OptionsView({
               <div role="group" aria-label={VERSIONS_HEADING}>
                 <p className="ws-sub">{VERSIONS_HEADING}</p>
                 <div className="ws-chips">
-                  {LEVELS.map((level) => (
-                    <Chip
-                      key={level}
-                      label={LEVEL_LABEL[level]}
-                      checked={settings.levels.includes(level)}
-                      starred={suggested.levels.includes(level)}
-                      disabled={locked}
-                      onChange={() => toggleLevel(level)}
-                    />
-                  ))}
+                  {versionChips}
                 </div>
               </div>
             </div>

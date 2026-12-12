@@ -19,7 +19,7 @@ paragraphRange
 import { ANSWER_FORMATS,STUDENT_TASKS,toggleIn } from "../../lib/worksheet";
 import { ErrorText } from "../common";
 import { BloomSelect } from "../worksheet/Bloom";
-import { AnswerFormatChips,StudentTaskChips } from "../worksheet/Chips";
+import { ChipRow, StudentTaskChips } from "../worksheet/Chips";
 import { SupportChoice } from "./Choices";
 import { EnglishFix } from "./EnglishFix";
 import { AskManna,MannaWell,NoMaterialNote,Quote,RedoPending,ScaffoldFields,ScaffoldList } from "./parts";
@@ -70,7 +70,8 @@ function BlockLabels({
         onToggle={(label) => onChange({ student_tasks: toggleIn(tasks, label, STUDENT_TASKS) })}
       />
       <h4 className="sub-head">作答方式</h4>
-      <AnswerFormatChips
+      <ChipRow
+        labels={ANSWER_FORMATS}
         selected={formats}
         starred={block.ai_answer_formats ?? []}
         onToggle={(label) => onChange({ answer_formats: toggleIn(formats, label, ANSWER_FORMATS) })}

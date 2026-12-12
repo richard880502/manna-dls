@@ -33,10 +33,6 @@ const sheetWordRow = (v: WsSheetWord, i: number): KeyWordRow => ({
   meaning: v.definition,
 });
 
-function SheetKeyVocabulary({ words, label }: { words: WsSheetWord[]; label: string }) {
-  return <KeyVocabulary label={label} rows={words.map(sheetWordRow)} />;
-}
-
 type WsSheetItem = WsSheetBlock["items"][number];
 
 /** The overlay version's name for each kind of added support, with its icon (issue #289). */
@@ -186,7 +182,7 @@ export function SheetPreview({
                 </ol>
               </div>
             )}
-            {b.vocabulary.length > 0 && <SheetKeyVocabulary words={b.vocabulary} label={`字詞表 ${name}`} />}
+            {b.vocabulary.length > 0 && <KeyVocabulary label={`字詞表 ${name}`} rows={b.vocabulary.map(sheetWordRow)} />}
             {(b.original_text?.length ?? 0) > 0 && (
               <div className="ws-support">
                 <p className="ws-support-head">Original text (read this first; the simplified text below is a help)</p>
@@ -330,7 +326,7 @@ export function SheetPreview({
       })}
       {(sheet.end_words ?? []).length > 0 && (
         <section className="ws-block" aria-label="字詞表（學習單最後）">
-          <SheetKeyVocabulary words={sheet.end_words ?? []} label="字詞表" />
+          <KeyVocabulary label="字詞表" rows={(sheet.end_words ?? []).map(sheetWordRow)} />
         </section>
       )}
     </article>

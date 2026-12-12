@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { Icon } from "../Icon";
 import { AccountMenu } from "./AccountMenu";
 import { Greeting } from "./Greeting";
-import { NotificationSlot } from "./slots";
+import { NotificationBell } from "./NotificationBell";
 
 /**
  * The top bar. Wide screens: the home page's greeting on the left; the tools on the right (the
@@ -52,7 +52,7 @@ export function TopBar({
         {greeting && <Greeting className="top-greeting" />}
         <div className="top-slot" ref={slotRef} />
         <div className="top-tools">
-          <NotificationSlot />
+          <NotificationBell />
           <Link className="top-tool" to="/preferences" aria-label="設定" title="設定">
             <Icon name="settings" />
           </Link>
