@@ -323,6 +323,7 @@ pub struct Tracker {
     sink: Sink,
     stored: tokio::sync::Mutex<Stored>,
     /// Writes made so far (tests: one per step change, none for a change that changes nothing).
+    #[cfg(test)]
     writes: std::sync::atomic::AtomicUsize,
 }
 
@@ -332,6 +333,7 @@ impl Tracker {
         Arc::new(Self {
             sink: Sink::Off,
             stored: tokio::sync::Mutex::new(Stored::default()),
+            #[cfg(test)]
             writes: Default::default(),
         })
     }
@@ -342,6 +344,7 @@ impl Tracker {
         let tracker = Arc::new(Self {
             sink,
             stored: tokio::sync::Mutex::new(stored.clone()),
+            #[cfg(test)]
             writes: Default::default(),
         });
         tracker.write(&stored).await;
@@ -349,6 +352,7 @@ impl Tracker {
     }
 
     async fn write(&self, stored: &Stored) {
+        #[cfg(test)]
         self.writes
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let result = match &self.sink {
@@ -522,11 +526,13 @@ impl Tracker {
     }
 
     /// How many writes this run made (tests).
+    #[cfg(test)]
     pub fn writes(&self) -> usize {
         self.writes.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// The steps as they are now (tests).
+    #[cfg(test)]
     pub async fn snapshot(&self) -> Stored {
         self.stored.lock().await.clone()
     }
