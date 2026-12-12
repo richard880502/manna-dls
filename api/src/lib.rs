@@ -50,6 +50,7 @@ pub(crate) mod setup;
 pub(crate) mod sop;
 pub mod storage;
 pub(crate) mod syllables;
+pub(crate) mod teacher_names;
 pub(crate) mod teacher_tags;
 pub(crate) mod teaching_context;
 pub(crate) mod text;

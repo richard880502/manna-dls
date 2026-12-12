@@ -427,7 +427,7 @@ impl TestApp {
     /// need someone signed in, so this writes the account and session directly.
     pub async fn account(&self, research_id: &str, track: &str, role: &str) -> (String, i64) {
         // Every test account shares under its research id as its 公開名稱, so the community
-        // tests can tell owners apart by name. (A real 公開名稱 has no digits: home::clean_public_name.)
+        // tests can tell owners apart by name. (A real 公開名稱 has no digits: teacher_names::clean_public_name.)
         sqlx::query(
             "INSERT INTO teachers (research_id, school_track, role, public_name)
              VALUES ($1, $2, $3, left($1, 20))

@@ -340,6 +340,7 @@ const ORDER: &[&str] = &[
     "error",
     "text",
     "validation",
+    "teacher_names",
     "serde_support",
     "syllables",
     "db",
@@ -396,14 +397,12 @@ const ORDER: &[&str] = &[
 const EXEMPT: &[&str] = &["lib.rs", "main.rs", "config.rs", "wiring"];
 const BASELINE: &[(&str, &str, Option<&str>, &str)] = &[
     ("checks", "ai", None, "#385"),
-    ("google_login", "home", None, "#382"),
     (
         "kb_embeddings",
         "material_embeddings",
         None,
         "Shares the vector index with teacher materials",
     ),
-    ("teacher_tags", "home", None, "#382"),
     (
         "materials",
         "material_embeddings",
@@ -434,7 +433,6 @@ const BASELINE: &[(&str, &str, Option<&str>, &str)] = &[
         None,
         "Shares attachment limits, messages, object cleanup, and teacher-card creation",
     ),
-    ("community", "home", None, "#382"),
 ];
 
 #[test]

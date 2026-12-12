@@ -23,8 +23,8 @@ use super::{post_on_wall, require_enabled, require_resources, Page, Query, Share
 use crate::audit::log_usage;
 use crate::avatars::Avatar;
 use crate::error::{AppError, AppResult};
-use crate::home::is_format_char;
 use crate::preferences;
+use crate::teacher_names::is_format_char;
 use crate::AppState;
 
 pub const MSG_NO_CARD: &str = "找不到這張名片。";
