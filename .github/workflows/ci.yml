@@ -129,6 +129,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: api
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
       # pdftoppm/pdfinfo: the OCR tests render PDF pages (api/tests/ocr.rs fails without them in CI).
       # fonts-wqy-microhei: the same Chinese font the Docker image ships, so PDFs with Chinese
       # (teacher notes, word-list hints) export in tests as they do in production.
@@ -136,7 +139,7 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends poppler-utils fonts-wqy-microhei
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
-      - run: cargo test --locked
+      - run: cargo nextest run --locked
 
   memory:
     name: Graphiti adapter (contract and real database)
