@@ -148,6 +148,99 @@ async fn check_material(db: &PgPool, worksheet: &Worksheet) -> AppResult<()> {
     Err(AppError::bad_request(message))
 }
 
+async fn load_run_jobs(db: &PgPool, worksheet_id: i64, run_no: i32) -> sqlx::Result<Vec<JobRow>> {
+    sqlx::query_as(
+        "SELECT step, id, block_id, status, teacher_id FROM worksheet_jobs
+          WHERE worksheet_id = $1 AND run_no = $2 ORDER BY id",
+    )
+    .bind(worksheet_id)
+    .bind(run_no)
+    .fetch_all(db)
+    .await
+}
+
+enum Pipeline {
+    Classic,
+    Levels,
+    Template(Box<template::TemplateUse>),
+}
+
+impl Pipeline {
+    // A replay follows the jobs already stored for this run.
+    async fn from_jobs(
+        db: &PgPool,
+        worksheet: &Worksheet,
+        ids: &HashMap<JobStep, i64>,
+    ) -> AppResult<Self> {
+        if ids.contains_key(&JobStep::Template) {
+            let tpl = template::for_generation(db, worksheet)
+                .await?
+                .ok_or_else(|| AppError::bad_request("這份學習單用的版型已經不能用了。"))?;
+            Ok(Self::Template(Box::new(tpl)))
+        } else if ids.contains_key(&JobStep::Bloom) {
+            Ok(Self::Levels)
+        } else {
+            Ok(Self::Classic)
+        }
+    }
+
+    async fn begin(
+        self,
+        state: &AppState,
+        input: RunInput,
+        run_no: i32,
+        ids: HashMap<JobStep, i64>,
+        how: Start,
+    ) {
+        match self {
+            Self::Classic => begin_generation(state, input, run_no, ids, how).await,
+            Self::Levels => bloom::begin_generation(state, input, run_no, ids, how).await,
+            Self::Template(tpl) => {
+                template::begin_generation(state, input, *tpl, run_no, ids, how).await
+            }
+        }
+    }
+}
+
+enum BlockPipeline {
+    Classic,
+    Level(super::Bloom),
+    Template(Box<template::TemplateUse>, usize),
+}
+
+impl BlockPipeline {
+    // Regeneration follows the current block, with template sections taking priority.
+    async fn for_block(db: &PgPool, input: &RunInput, block: &Block) -> AppResult<Self> {
+        if let Some((tpl, section)) = template::for_block(db, &input.worksheet, block).await? {
+            Ok(Self::Template(Box::new(tpl), section))
+        } else if let Some(level) = bloom::level_of_block(input, block) {
+            Ok(Self::Level(level))
+        } else {
+            Ok(Self::Classic)
+        }
+    }
+
+    async fn begin(
+        self,
+        state: &AppState,
+        input: RunInput,
+        block: Block,
+        run_no: i32,
+        ids: HashMap<JobStep, i64>,
+        how: Start,
+    ) {
+        match self {
+            Self::Classic => begin_block(state, input, block, run_no, ids, how).await,
+            Self::Level(level) => {
+                bloom::begin_block(state, input, block, level, run_no, ids, how).await
+            }
+            Self::Template(tpl, section) => {
+                template::begin_block(state, input, block, *tpl, section, run_no, ids, how).await
+            }
+        }
+    }
+}
+
 /// Creates the four jobs of a generation (or joins the run in progress) and starts the work.
 pub async fn start_generation(state: &AppState, input: RunInput) -> AppResult<()> {
     adapt::ensure_not_adapting(&state.db, input.worksheet.id).await?;
@@ -243,14 +336,7 @@ pub async fn run_queued(
     replay: bool,
 ) -> AppResult<()> {
     let db = &state.db;
-    let rows: Vec<JobRow> = sqlx::query_as(
-        "SELECT step, id, block_id, status, teacher_id FROM worksheet_jobs
-          WHERE worksheet_id = $1 AND run_no = $2 ORDER BY id",
-    )
-    .bind(worksheet_id)
-    .bind(run_no)
-    .fetch_all(db)
-    .await?;
+    let rows = load_run_jobs(db, worksheet_id, run_no).await?;
     // Nothing to do: the run was closed meanwhile (cancelled, failed) or is not a generation.
     if rows.is_empty() || rows.iter().all(|r| r.3 == "done") || rows.iter().any(|r| r.2.is_some()) {
         return Ok(());
@@ -261,17 +347,10 @@ pub async fn run_queued(
         reset_run(db, worksheet_id, run_no).await?;
     }
     let input = RunInput::load(db, teacher_id, track, worksheet_id).await?;
-    let how = Start::Await;
-    if ids.contains_key(&JobStep::Template) {
-        let Some(tpl) = template::for_generation(db, &input.worksheet).await? else {
-            return Err(AppError::bad_request("這份學習單用的版型已經不能用了。"));
-        };
-        template::begin_generation(state, input, tpl, run_no, ids, how).await;
-    } else if ids.contains_key(&JobStep::Bloom) {
-        bloom::begin_generation(state, input, run_no, ids, how).await;
-    } else {
-        begin_generation(state, input, run_no, ids, how).await;
-    }
+    Pipeline::from_jobs(db, &input.worksheet, &ids)
+        .await?
+        .begin(state, input, run_no, ids, Start::Await)
+        .await;
     Ok(())
 }
 
@@ -839,14 +918,7 @@ pub async fn run_block_queued(
     replay: bool,
 ) -> AppResult<()> {
     let db = state.db.clone();
-    let rows: Vec<JobRow> = sqlx::query_as(
-        "SELECT step, id, block_id, status, teacher_id FROM worksheet_jobs
-          WHERE worksheet_id = $1 AND run_no = $2 ORDER BY id",
-    )
-    .bind(worksheet_id)
-    .bind(run_no)
-    .fetch_all(&db)
-    .await?;
+    let rows = load_run_jobs(&db, worksheet_id, run_no).await?;
     let Some(block_id) = rows.iter().find_map(|r| r.2.clone()) else {
         return Ok(());
     };
@@ -862,14 +934,10 @@ pub async fn run_block_queued(
     let Some(block) = input.content.block(&block_id).cloned() else {
         return Err(AppError::not_found("找不到這個區塊。"));
     };
-    let how = Start::Await;
-    if let Some((tpl, section)) = template::for_block(&db, &input.worksheet, &block).await? {
-        template::begin_block(state, input, block, tpl, section, run_no, ids, how).await;
-    } else if let Some(level) = bloom::level_of_block(&input, &block) {
-        bloom::begin_block(state, input, block, level, run_no, ids, how).await;
-    } else {
-        begin_block(state, input, block, run_no, ids, how).await;
-    }
+    BlockPipeline::for_block(&db, &input, &block)
+        .await?
+        .begin(state, input, block, run_no, ids, Start::Await)
+        .await;
     Ok(())
 }
 
