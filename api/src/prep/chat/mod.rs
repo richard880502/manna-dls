@@ -1141,7 +1141,7 @@ pub async fn undo(
     let db = &state.db;
     store::owned(db, session_id, teacher_id).await?;
     let turn = store::turn_of(db, session_id, turn_id).await?;
-    if turn.kind != super::KIND_CHAT {
+    if turn.kind != super::TurnKind::Chat {
         return Err(AppError::bad_request(
             "這一輪不是對話，沒有可以復原的修改。",
         ));

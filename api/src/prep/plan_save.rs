@@ -19,7 +19,7 @@ use crate::error::{AppError, AppResult};
 use crate::prep::plan::ActivityPlan;
 use crate::prep::plan_part::{apply_part, normalised, part_label, part_value, PartKind, PartRef};
 use crate::prep::store;
-use crate::prep::{KIND_ACTIVITY, KIND_KIT, STATUS_RUNNING};
+use crate::prep::{TurnKind, STATUS_RUNNING};
 
 /// The body of `PUT /api/prep-sessions/:id/turns/:turn_id/plan`: which part, the part as the
 /// teacher began editing it and the part as edited (`index` only for a step). `from_ask` is set
@@ -63,7 +63,8 @@ fn part_keys(part: PartKind) -> &'static [&'static str] {
 
 #[derive(sqlx::FromRow)]
 struct LockedTurn {
-    kind: String,
+    #[sqlx(try_from = "String")]
+    kind: TurnKind,
     status: String,
     result: Option<Value>,
     interaction_id: Option<i64>,
@@ -88,7 +89,7 @@ pub async fn save_part(
     .await?
     .ok_or_else(|| AppError::not_found(store::MSG_TURN_NOT_FOUND))?;
 
-    if turn.kind != KIND_ACTIVITY && turn.kind != KIND_KIT {
+    if turn.kind != TurnKind::Activity && turn.kind != TurnKind::Kit {
         return Err(AppError::bad_request(MSG_NOT_ACTIVITY));
     }
     if let Some(from_ask) = &req.from_ask {

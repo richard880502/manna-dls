@@ -30,8 +30,8 @@ use super::context;
 use super::run::BASE_TEMPERATURE;
 use super::store::{SessionRow, TurnRow};
 use super::{
-    ActivityPlan, GoalKind, Step, KIND_ACTIVITY, KIND_COMPREHENSION, KIND_KIT, KIND_TIERED,
-    KIND_WORKSHEET, OPTION_NAMES_ZH, STATUS_DONE, STATUS_FAILED, STATUS_RUNNING,
+    ActivityPlan, GoalKind, Step, TurnKind, OPTION_NAMES_ZH, STATUS_DONE, STATUS_FAILED,
+    STATUS_RUNNING,
 };
 use crate::ai::pipeline::Links;
 use crate::ai::schema::{enum_of, obj, s_max};
@@ -58,15 +58,15 @@ pub const OUTPUT_CHARS: usize = 16000;
 
 /// The turn kinds whose output is checked: the /create tools (照我的學習單做 and 完整學習單 are
 /// `worksheet` turns).
-pub const CHECKED_KINDS: [&str; 5] = [
-    KIND_WORKSHEET,
-    KIND_COMPREHENSION,
-    KIND_TIERED,
-    KIND_ACTIVITY,
-    KIND_KIT,
+pub const CHECKED_KINDS: [TurnKind; 5] = [
+    TurnKind::Worksheet,
+    TurnKind::Comprehension,
+    TurnKind::Tiered,
+    TurnKind::Activity,
+    TurnKind::Kit,
 ];
 
-pub fn is_checked(kind: &str) -> bool {
+pub fn is_checked(kind: TurnKind) -> bool {
     CHECKED_KINDS.contains(&kind)
 }
 
@@ -757,14 +757,21 @@ pub fn render_worksheet(title: &str, content: &Content, settings: &Settings) -> 
 }
 
 /// What the output is, for the prompt.
-fn output_label(kind: &str, has_template: bool) -> &'static str {
+fn output_label(kind: TurnKind, has_template: bool) -> &'static str {
     match kind {
-        KIND_ACTIVITY => "課堂活動（一節課的教學活動規劃）",
-        KIND_KIT => "教學套件（一節課的教學活動規劃，加上一份分基礎版、一般版、進階版的學習單）",
-        KIND_COMPREHENSION => "閱讀理解題學習單",
-        KIND_TIERED => "分層學習單（同一篇文章的基礎版、一般版、進階版）",
-        KIND_WORKSHEET if has_template => "完整學習單（照教師自己的學習單樣式）",
-        _ => "完整學習單",
+        TurnKind::Activity => "課堂活動（一節課的教學活動規劃）",
+        TurnKind::Kit => {
+            "教學套件（一節課的教學活動規劃，加上一份分基礎版、一般版、進階版的學習單）"
+        }
+        TurnKind::Comprehension => "閱讀理解題學習單",
+        TurnKind::Tiered => "分層學習單（同一篇文章的基礎版、一般版、進階版）",
+        TurnKind::Worksheet if has_template => "完整學習單（照教師自己的學習單樣式）",
+        TurnKind::Worksheet
+        | TurnKind::Assessment
+        | TurnKind::Resources
+        | TurnKind::Ask
+        | TurnKind::Revise
+        | TurnKind::Chat => "完整學習單",
     }
 }
 
@@ -974,7 +981,7 @@ async fn finish(db: &PgPool, check_id: i64, outcome: Outcome) -> sqlx::Result<()
 /// Starts another run of a turn's check (再試一次, or after the worksheet changed): the turn
 /// must be a checked kind and `done`, with no run of its check running.
 pub async fn restart(state: &AppState, turn: &TurnRow) -> AppResult<SiopCheck> {
-    if !is_checked(&turn.kind) {
+    if !is_checked(turn.kind) {
         return Err(AppError::bad_request(MSG_NOT_CHECKED));
     }
     if turn.status != STATUS_DONE {
@@ -1114,7 +1121,7 @@ async fn page_of(
     session: &SessionRow,
 ) -> AppResult<Result<Page, String>> {
     let db = &state.db;
-    let plan: Option<ActivityPlan> = matches!(turn.kind.as_str(), KIND_ACTIVITY | KIND_KIT)
+    let plan: Option<ActivityPlan> = matches!(turn.kind, TurnKind::Activity | TurnKind::Kit)
         .then(|| {
             turn.result
                 .clone()
@@ -1122,7 +1129,7 @@ async fn page_of(
         })
         .flatten();
     let worksheet = match turn.worksheet_id {
-        Some(ws_id) if turn.kind != KIND_ACTIVITY => {
+        Some(ws_id) if turn.kind != TurnKind::Activity => {
             match ws_store::owned(db, ws_id, session.teacher_id).await {
                 Ok(ws) => Some((ws_store::latest(db, ws_id).await?, ws)),
                 Err(AppError::NotFound(_)) => None,
@@ -1133,7 +1140,7 @@ async fn page_of(
     };
     let mut parts = Vec::new();
     if let Some(p) = &plan {
-        parts.push(if turn.kind == KIND_KIT {
+        parts.push(if turn.kind == TurnKind::Kit {
             format!("【教學活動規劃】\n{}", render_plan(p))
         } else {
             render_plan(p)
@@ -1148,7 +1155,7 @@ async fn page_of(
             return Ok(Err(MSG_NO_ITEMS.to_string()));
         }
         let text = render_worksheet(&ws.title, &v.content, &ws.settings);
-        parts.push(if turn.kind == KIND_KIT {
+        parts.push(if turn.kind == TurnKind::Kit {
             format!("【學習單】\n{text}")
         } else {
             text
@@ -1157,13 +1164,24 @@ async fn page_of(
         passage = Some(ws.material.marked());
         has_template = ws.template_id.is_some();
     }
-    match turn.kind.as_str() {
-        KIND_ACTIVITY | KIND_KIT if plan.is_none() && worksheet.is_none() => {
-            return Ok(Err(MSG_NO_OUTPUT.to_string()))
+    match turn.kind {
+        TurnKind::Activity | TurnKind::Kit => {
+            if plan.is_none() && worksheet.is_none() {
+                return Ok(Err(MSG_NO_OUTPUT.to_string()));
+            }
         }
-        KIND_ACTIVITY | KIND_KIT => {}
-        _ if worksheet.is_none() => return Ok(Err(MSG_WORKSHEET_GONE.to_string())),
-        _ => {}
+        TurnKind::Worksheet
+        | TurnKind::Assessment
+        | TurnKind::Resources
+        | TurnKind::Ask
+        | TurnKind::Revise
+        | TurnKind::Comprehension
+        | TurnKind::Tiered
+        | TurnKind::Chat => {
+            if worksheet.is_none() {
+                return Ok(Err(MSG_WORKSHEET_GONE.to_string()));
+            }
+        }
     }
     let passage = match passage {
         Some(p) => p,
@@ -1198,7 +1216,7 @@ async fn run(state: &AppState, check_id: i64) -> AppResult<Outcome> {
     }
     let (profile, _) = context::class_profile(state, &session).await?;
     let ids = judged_ids();
-    let output = output_label(&turn.kind, page.has_template);
+    let output = output_label(turn.kind, page.has_template);
     let vars: HashMap<&'static str, String> = HashMap::from([
         ("output_kind", output.to_string()),
         ("class_profile", crate::text::or_blank(&profile)),

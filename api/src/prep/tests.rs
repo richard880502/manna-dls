@@ -981,12 +981,12 @@ fn labels_and_kit_errors() {
     assert!(is_bare_label(" 閱讀理解題 "));
     // 差異化學習單 and its old name, 分層練習 (a page loaded before the rename).
     assert!(is_bare_label("差異化學習單") && is_bare_label("分層練習"));
-    assert_eq!(chip_label(KIND_TIERED), "差異化學習單");
-    assert!(is_bare_label(chip_label(KIND_KIT)));
+    assert_eq!(TurnKind::Tiered.label(), "差異化學習單");
+    assert!(is_bare_label(TurnKind::Kit.label()));
     assert!(!is_bare_label("閱讀理解題，8 題"));
-    assert_eq!(output_of(KIND_KIT), Some(Output::Tiered));
-    assert_eq!(output_of(KIND_WORKSHEET), None);
-    assert!(is_worksheet_kind(KIND_KIT) && !is_worksheet_kind(KIND_ACTIVITY));
+    assert_eq!(TurnKind::Kit.output(), Some(Output::Tiered));
+    assert_eq!(TurnKind::Worksheet.output(), None);
+    assert!(TurnKind::Kit.is_worksheet() && !TurnKind::Activity.is_worksheet());
     assert_eq!(kit_error(None, None), None);
     assert_eq!(
         kit_error(Some("A。"), None).unwrap(),
@@ -1023,19 +1023,26 @@ fn turn_kinds_match_the_database_constraint() {
 
 #[test]
 fn what_each_turn_kind_is() {
-    // The kind, its chip label, whether it makes a worksheet, a worksheet to differentiate
-    // from, and what that worksheet makes: what chip_label, is_worksheet_kind,
-    // is_differentiation_source and output_of answered before they asked TurnKind.
+    // The kind, its chip label, whether it makes a worksheet, a worksheet only (no kit), a
+    // worksheet to differentiate from, and what that worksheet makes.
     let table = [
-        (TurnKind::Worksheet, "做學習單", true, true, None),
-        (TurnKind::Assessment, "設計評量", true, true, None),
-        (TurnKind::Activity, "規劃教學活動", false, false, None),
-        (TurnKind::Resources, "找教學資源", false, false, None),
-        (TurnKind::Ask, "直接問 AI", false, false, None),
-        (TurnKind::Revise, "修改學習單", false, false, None),
+        (TurnKind::Worksheet, "做學習單", true, true, true, None),
+        (TurnKind::Assessment, "設計評量", true, true, true, None),
+        (
+            TurnKind::Activity,
+            "規劃教學活動",
+            false,
+            false,
+            false,
+            None,
+        ),
+        (TurnKind::Resources, "找教學資源", false, false, false, None),
+        (TurnKind::Ask, "直接問 AI", false, false, false, None),
+        (TurnKind::Revise, "修改學習單", false, false, false, None),
         (
             TurnKind::Comprehension,
             "閱讀理解題",
+            true,
             true,
             true,
             Some(Output::Comprehension),
@@ -1044,31 +1051,28 @@ fn what_each_turn_kind_is() {
             TurnKind::Tiered,
             "差異化學習單",
             true,
+            true,
             false,
             Some(Output::Tiered),
         ),
-        (TurnKind::Kit, "教學套件", true, false, Some(Output::Tiered)),
-        (TurnKind::Chat, "和 Manna 對話", false, false, None),
+        (
+            TurnKind::Kit,
+            "教學套件",
+            true,
+            false,
+            false,
+            Some(Output::Tiered),
+        ),
+        (TurnKind::Chat, "和 Manna 對話", false, false, false, None),
     ];
     assert_eq!(table.map(|row| row.0), TurnKind::ALL);
-    assert_eq!(TurnKind::ALL.map(TurnKind::as_str), KINDS);
-    for (kind, label, worksheet, source, output) in table {
+    for (kind, label, worksheet, worksheet_only, source, output) in table {
         assert_eq!(kind.label(), label, "{kind:?}");
         assert_eq!(kind.is_worksheet(), worksheet, "{kind:?}");
+        assert_eq!(kind.is_worksheet_only(), worksheet_only, "{kind:?}");
         assert_eq!(kind.is_differentiation_source(), source, "{kind:?}");
         assert_eq!(kind.output(), output, "{kind:?}");
-        // The string functions answer the same through the stored name.
-        let name = kind.as_str();
-        assert_eq!(chip_label(name), label, "{name}");
-        assert_eq!(is_worksheet_kind(name), worksheet, "{name}");
-        assert_eq!(is_differentiation_source(name), source, "{name}");
-        assert_eq!(output_of(name), output, "{name}");
-        assert_eq!(WORKSHEET_KINDS.contains(&name), worksheet, "{name}");
     }
-    // A name the database never holds: what the old catch-all arms answered.
-    assert_eq!(chip_label("other"), "修改學習單");
-    assert!(!is_worksheet_kind("other") && !is_differentiation_source("other"));
-    assert_eq!(output_of("other"), None);
 }
 
 #[test]
