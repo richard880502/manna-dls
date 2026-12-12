@@ -293,24 +293,28 @@ fn provider_execution_has_no_application_or_feature_dependencies() {
 #[test]
 fn worksheet_revision_rules_do_not_depend_on_io_or_persistence() {
     let worksheet = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/worksheet");
-    let path = worksheet.join("revise/rules.rs");
-    let source = production(&path);
-    for dependency in [
-        "usesuper::*",
-        "super::persistence",
-        "worksheet::revise::persistence",
-        "worksheet::store",
-        "super::super::store",
-        "sqlx::",
-        "reqwest::",
-        "axum::",
-        "crate::routes",
-        "crate::prep",
-    ] {
-        assert!(
-            !source.contains(dependency),
-            "worksheet revision rules must not depend on I/O or persistence: {dependency}"
-        );
+    for path in production_files(&worksheet.join("revise/rules")) {
+        if path.ends_with("tests.rs") {
+            continue;
+        }
+        let source = production(&path);
+        for dependency in [
+            "usesuper::*",
+            "super::persistence",
+            "worksheet::revise::persistence",
+            "worksheet::store",
+            "super::super::store",
+            "sqlx::",
+            "reqwest::",
+            "axum::",
+            "crate::routes",
+            "crate::prep",
+        ] {
+            assert!(
+                !source.contains(dependency),
+                "worksheet revision rules must not depend on I/O or persistence: {dependency}"
+            );
+        }
     }
 
     let mut files = production_files(&worksheet.join("model"));
