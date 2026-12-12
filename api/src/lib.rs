@@ -3,6 +3,7 @@
 //! `main.rs` is a thin wrapper: load [`config::Config`], connect + migrate the database, then
 //! serve [`build_app`].
 
+pub(crate) mod accounts;
 pub mod ai;
 pub mod application;
 pub(crate) mod audit;
