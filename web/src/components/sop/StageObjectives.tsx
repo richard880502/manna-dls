@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { api, errorMessage } from "../../api/client";
+import { api } from "../../api/client";
 import type {
   KnowledgeItem,
   ObjectiveKind,
@@ -11,6 +11,7 @@ import type {
 } from "../../api/types";
 import { useApp } from "../../context/AppContext";
 import { logScaffold } from "../../lib/scaffold";
+import { useAction } from "../../lib/useAction";
 import { LANGUAGE_AFTER_CONTENT, OBJECTIVE_TYPES, newId, objectiveTypeLabel } from "../../lib/sop";
 import { ErrorText } from "../common";
 import { GenerationChoice } from "./Choices";
@@ -96,21 +97,12 @@ function CurriculumPicker({
 }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SopCurriculumLink[] | null>(null);
-  const [searching, setSearching] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy: searching, error, run } = useAction();
 
   async function search(event: FormEvent) {
     event.preventDefault();
-    setSearching(true);
-    setError(null);
-    try {
-      const found = await api.searchCurriculum({ q: query.trim(), limit: 20 });
-      setResults((found.items ?? []).map((hit) => linkFromItem(hit.item)));
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setSearching(false);
-    }
+    const found = await run(() => api.searchCurriculum({ q: query.trim(), limit: 20 }));
+    if (found.ok) setResults((found.value.items ?? []).map((hit) => linkFromItem(hit.item)));
   }
 
   return (
@@ -213,32 +205,32 @@ function ObjectiveForm({
   const aiEnabled = config?.ai_enabled !== false;
   const [value, setValue] = useState(initial);
   const [usedAi, setUsedAi] = useState(false);
-  const [asking, setAsking] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const { busy: asking, error: problem, setError: setProblem, run } = useAction();
   const [proposal, setProposal] = useState<EnglishProposal | null>(null);
   const hasEnglish = value.student_facing_en.trim() !== "";
 
   async function askEnglish() {
-    setAsking(true);
-    setProblem(null);
-    setProposal(null);
-    logScaffold("SC-SOP-ENGLISH", "expand", { trigger: "request" });
-    try {
-      const result = await api.sopObjectiveEnglish(lessonId, {
-        type: value.type,
-        text: value.text,
-        student_facing_en: value.student_facing_en,
-      });
-      if (result.status === "shown" && result.output) {
-        logScaffold("SC-SOP-ENGLISH", "show", { trigger: "suggestion" });
-        setProposal({ interactionId: result.interaction_id, ...result.output });
-      } else {
-        setProblem(result.message ?? "這次沒有改好，請再試一次。");
-      }
-    } catch (err) {
-      setProblem(errorMessage(err));
-    } finally {
-      setAsking(false);
+    const asked = await run(
+      () =>
+        api.sopObjectiveEnglish(lessonId, {
+          type: value.type,
+          text: value.text,
+          student_facing_en: value.student_facing_en,
+        }),
+      {
+        onStart: () => {
+          setProposal(null);
+          logScaffold("SC-SOP-ENGLISH", "expand", { trigger: "request" });
+        },
+      },
+    );
+    if (!asked.ok) return;
+    const result = asked.value;
+    if (result.status === "shown" && result.output) {
+      logScaffold("SC-SOP-ENGLISH", "show", { trigger: "suggestion" });
+      setProposal({ interactionId: result.interaction_id, ...result.output });
+    } else {
+      setProblem(result.message ?? "這次沒有改好，請再試一次。");
     }
   }
 

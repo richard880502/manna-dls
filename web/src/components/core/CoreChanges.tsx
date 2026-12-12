@@ -1,8 +1,7 @@
-import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { api, errorMessage } from "../../api/client";
-import type { CoreChanges as Changes } from "../../api/types";
+import { api } from "../../api/client";
 import { useDocumentTitle } from "../../lib/useDocumentTitle";
+import { useLoad } from "../../lib/useLoad";
 import { shortDate } from "../../lib/time";
 import { ErrorText, Loading } from "../common";
 import { BeforeAfter } from "./BeforeAfter";
@@ -10,20 +9,11 @@ import { BeforeAfter } from "./BeforeAfter";
 /** 看其他改動: every question whose answer changed, before / after, new text in purple. */
 export function CoreChanges({ unitId }: { unitId: number }) {
   useDocumentTitle("單元想法的改動");
-  const [changes, setChanges] = useState<Changes | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const from = useSearchParams()[0].get("from") ?? undefined;
-
-  useEffect(() => {
-    let alive = true;
-    api
-      .getCoreChanges(unitId, from === "home" ? from : undefined)
-      .then((c) => alive && setChanges(c))
-      .catch((err: unknown) => alive && setError(errorMessage(err)));
-    return () => {
-      alive = false;
-    };
-  }, [unitId, from]);
+  const { data: changes, error } = useLoad(
+    () => api.getCoreChanges(unitId, from === "home" ? from : undefined),
+    JSON.stringify([unitId, from]),
+  );
 
   if (error)
     return (

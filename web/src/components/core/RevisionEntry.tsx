@@ -1,21 +1,11 @@
-import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { api } from "../../api/client";
 import { REVISION_HINT } from "../../lib/coreRevision";
+import { useLoad } from "../../lib/useLoad";
 
 /** On the unit's CoRe page once the pre-teaching version is done: the way into 修訂單元想法. */
 export function RevisionEntry({ unitId }: { unitId: number }) {
-  const [status, setStatus] = useState<"none" | "draft" | "completed" | null>(null);
-  useEffect(() => {
-    let alive = true;
-    api
-      .getCoreRevision(unitId)
-      .then((r) => alive && setStatus(r.status))
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [unitId]);
+  const status = useLoad(() => api.getCoreRevision(unitId).then((r) => r.status), unitId, { optional: true }).data;
   if (!status) return null;
   const label = status === "draft" ? "繼續修訂單元想法" : status === "completed" ? "再修訂一次" : "教完了，修訂單元想法";
   return (

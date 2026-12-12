@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { api, errorMessage } from "../../api/client";
 import type { SaveSopMaterialRequest, Unit } from "../../api/types";
+import { useLoad } from "../../lib/useLoad";
 import { ErrorText } from "../common";
 import { useDialogGuard } from "../Dialog";
 import { materialFields, type MaterialChoice } from "../material/MaterialChooser";
@@ -21,6 +22,9 @@ function sopMaterialOf(choice: MaterialChoice | null): SaveSopMaterialRequest | 
 
 type Mode = "existing" | "new";
 
+/** The list when it could not be loaded: the teacher can still make a new unit. */
+const NO_UNITS: Unit[] = [];
+
 /**
  * 逐步設計 on the start page's card: pick (or make) the unit, name the lesson, and open the
  * seven-step workspace. The article attached on the card becomes step 1's material.
@@ -37,8 +41,9 @@ export function StepwiseForm({
 }) {
   const ids = useId();
   const navigate = useNavigate();
-  const [units, setUnits] = useState<Unit[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const { data: loaded, error: loadError } = useLoad(api.listUnits);
+  // Without the list the teacher can still make a new unit.
+  const units = loadError !== null ? NO_UNITS : loaded;
   const [mode, setMode] = useState<Mode | null>(null);
   const [unitId, setUnitId] = useState<number | null>(null);
   /** null: the teacher has not typed here, so the default shows. */
@@ -50,22 +55,6 @@ export function StepwiseForm({
   const made = useRef<{ unitId?: number; lessonId?: number }>({});
   const dirty = mode !== null || unitId !== null || unitTitle !== null || lessonTitle !== null;
   const requestClose = useDialogGuard({ busy, dirty });
-
-  useEffect(() => {
-    let alive = true;
-    api
-      .listUnits()
-      .then((list) => alive && setUnits(list))
-      // Without the list the teacher can still make a new unit.
-      .catch((err: unknown) => {
-        if (!alive) return;
-        setUnits([]);
-        setLoadError(errorMessage(err));
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
 
   const article = articleTitleOf(choice);
   const effectiveMode: Mode = mode ?? (units && units.length > 0 ? "existing" : "new");

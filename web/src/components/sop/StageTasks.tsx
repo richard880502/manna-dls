@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api,errorMessage } from "../../api/client";
+import { api } from "../../api/client";
 import {
 type InfoFunction,
 type SopBlockSuggestion,
@@ -17,6 +17,7 @@ objectiveLabels,
 paragraphRange
 } from "../../lib/sop";
 import { ANSWER_FORMATS,STUDENT_TASKS,toggleIn } from "../../lib/worksheet";
+import { useAction } from "../../lib/useAction";
 import { ErrorText } from "../common";
 import { BloomSelect } from "../worksheet/Bloom";
 import { ChipRow, StudentTaskChips } from "../worksheet/Chips";
@@ -97,28 +98,22 @@ function TaskEditor({
 }) {
   const id = `task-${task.id}`;
   const [steps, setSteps] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [making, setMaking] = useState(false);
+  const { busy: making, error, run } = useAction();
 
   /** 產生程序鷹架: the program's steps for this task (not a model). Her own steps are never replaced silently. */
   async function makeSteps() {
-    setMaking(true);
-    setError(null);
-    try {
-      const made = await api.sopProceduralSteps(lessonId, {
+    const made = await run(() =>
+      api.sopProceduralSteps(lessonId, {
         paragraph_ids: block.paragraph_ids,
         student_tasks: block.student_tasks ?? [],
         answer_formats: [task.answer_format ?? "", ...(block.answer_formats ?? [])].filter(Boolean),
-      });
-      if (blank(task.scaffolds.procedural)) {
-        onChange({ ...task, scaffolds: { ...task.scaffolds, procedural: made.text } });
-      } else {
-        setSteps(made.text);
-      }
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setMaking(false);
+      }),
+    );
+    if (!made.ok) return;
+    if (blank(task.scaffolds.procedural)) {
+      onChange({ ...task, scaffolds: { ...task.scaffolds, procedural: made.value.text } });
+    } else {
+      setSteps(made.value.text);
     }
   }
 

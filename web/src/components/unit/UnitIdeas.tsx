@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { api } from "../../api/client";
 import { QUESTION_IDS, type CoreFocus, type QuestionId, type Unit } from "../../api/types";
+import { useLoad } from "../../lib/useLoad";
 
 /** The eight CoRe questions in a few words each, for the ledger on the unit page. */
 export const IDEA_LABELS: Record<QuestionId, string> = {
@@ -36,23 +36,14 @@ function answerOf(focus: CoreFocus | null, q: QuestionId): string {
  * version): it just says nothing is written yet.
  */
 export function UnitIdeas({ unit }: { unit: Unit }) {
-  const [focuses, setFocuses] = useState<CoreFocus[] | null>(null);
   const started = unit.core_status !== "none";
   const coreUrl = `/units/${unit.id}/core`;
   const total = QUESTION_IDS.length;
-
-  useEffect(() => {
-    if (!started) return;
-    let alive = true;
-    api
-      .getCore(unit.id)
-      .then((core) => alive && setFocuses(core.focuses))
-      // Without it the line still links to the page where everything is.
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [unit.id, started]);
+  // Without it the line still links to the page where everything is.
+  const focuses = useLoad(() => api.getCore(unit.id).then((core) => core.focuses), unit.id, {
+    enabled: started,
+    optional: true,
+  }).data;
 
   const focus = focuses?.[0] ?? null;
   const written = QUESTION_IDS.filter((q) => answerOf(focus, q)).length;
