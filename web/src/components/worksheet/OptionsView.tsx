@@ -1,4 +1,5 @@
 import { TextPolishButton, WorksheetPolish } from "./TextPolish";
+import { REQUEST_MAX } from "../../lib/create";
 import { OBJECTIVE_KIND_LABEL } from "../../lib/objectives";
 import { useNow } from "../../lib/useNow";
 import { useEffect, useId, useRef, useState } from "react";
@@ -64,7 +65,6 @@ const GENERATE_LABEL: Record<WsOutput, string> = {
   tiered: "產生差異化學習單",
 };
 
-export const REQUEST_MAX = 2000;
 const SHOW_OBJECTIVES = "顯示學習目標";
 const OPTIONS_OBJECTIVES_HINT = "選填，一行一項，各寫一項就好。Manna 出題時會照這兩個目標，並印在學習單最上面。";
 
