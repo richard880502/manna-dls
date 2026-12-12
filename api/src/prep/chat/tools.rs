@@ -22,16 +22,15 @@ use crate::text::clip_chars;
 use crate::vocabulary::Lexicon;
 use crate::worksheet::checks::{item_frame, item_hint};
 use crate::worksheet::images::{self, SlotState, WorksheetImages};
-use crate::worksheet::revise::{
-    occurs_in, valid_word, MAX_STEPS, MEANING_CHARS, SCAFFOLD_STEP_CHARS, WORD_CHARS,
-};
 use crate::worksheet::revise::{revision_levels, sheet_index};
+use crate::worksheet::revise::{MAX_STEPS, MEANING_CHARS, SCAFFOLD_STEP_CHARS};
 use crate::worksheet::store::Worksheet;
 use crate::worksheet::table::RawTable;
 use crate::worksheet::template::{
     RawOutItem, ITEM_ANSWER_CHARS, ITEM_OPTIONS, ITEM_OPTION_CHARS, ITEM_PROMPT_CHARS,
     SECTION_INSTRUCTIONS_CHARS, SECTION_TITLE_CHARS,
 };
+use crate::worksheet::words::{self, occurs_in, valid_word, WORD_CHARS};
 use crate::worksheet::{
     key_vocab, Block, BlockKind, Content, Level, Origin, Scaffold, ScaffoldType, VocabLang,
     ANSWER_FORMATS, KIND_STEPS, KIND_WORD_LIST, MAX_BANK_WORDS, MAX_BLOCKS,
@@ -929,10 +928,10 @@ impl<'a> Work<'a> {
                 problems.push(format!("{name}的 definition 要是簡單的英文解釋"));
             } else if !zh.is_empty() && !crate::text::contains_cjk(&zh) {
                 problems.push(format!("{name}的 meaning_zh 要是繁體中文（或留空字串）"));
-            } else if !w.pos.trim().is_empty() && key_vocab::normalise_pos(&w.pos).is_none() {
+            } else if !w.pos.trim().is_empty() && words::normalise_pos(&w.pos).is_none() {
                 problems.push(format!(
                     "{name}的 pos 只能是：{}（或留空字串）",
-                    key_vocab::POS_SET.join(" ")
+                    words::POS_SET.join(" ")
                 ));
             } else {
                 let hint = self.passage_paragraph(&word);

@@ -36,7 +36,7 @@ pub struct CleanWord {
     pub word: String,
     pub level: Option<u8>,
     pub definition: String,
-    /// Part of speech in the context sentence, one of `key_vocab::POS_SET` or "".
+    /// Part of speech in the context sentence, one of `words::POS_SET` or "".
     pub pos: String,
     /// Traditional Chinese meaning; "" when the model gave none that could be used.
     pub meaning_zh: String,
