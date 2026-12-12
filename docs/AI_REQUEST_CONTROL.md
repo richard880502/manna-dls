@@ -238,7 +238,7 @@ for attempt in 0..=AI_RATE_LIMIT_RETRIES:
 ## 6. 測試計畫
 
 - **單元**：標頭解析與錯誤分類（步驟 1）；重試等待與冷卻（步驟 2，`#[tokio::test(start_paused = true)]`）。
-- **資料庫測試**（`api/tests/queue.rs`）：
+- **資料庫測試**（`api/tests/admin_ai/queue.rs`）：
   - 分派順序：優先級、輪流給老師（老師 A 送 5 個、B 送 1 個時，B 不用等 A 全部跑完）、先來先到。
   - 每位老師同時上限、主持人不限、排隊上限才拒絕。
   - `SKIP LOCKED`：兩個分派器同時挑，不會挑到同一個。
@@ -322,7 +322,7 @@ for attempt in 0..=AI_RATE_LIMIT_RETRIES:
 
 - **步驟 5 的後端**：`progress::Progress.queue: Option<{job_id, ahead, eta_secs}>`；取消 `DELETE /api/ai-jobs/{id}`。
 - **假模型延遲**：`FAKE_LATENCY_MS`（`Config.fake_latency_ms`，每次假呼叫在 `ActiveAi` 裡先等這麼久，一般與備課對話兩種呼叫都有）。
-- **備課對話的呼叫（Responses API）**：`POST /v1/responses` 的錯誤用同一個 `http_error` 分類（429 分 `rate_limited`／`quota`、500–503 `overloaded`、408／504 逾時、其他 `HTTP <狀態>`），所以重試、冷卻、老師訊息、`error_detail` 字首與一般呼叫相同；守門的重試次數失敗時也記進 `usage.transport_retries`（`complete_chat_counted`）。用本機假 OpenAI 測過（`api/tests/responses_api.rs`：400、429 重試、額度冷卻）。
+- **備課對話的呼叫（Responses API）**：`POST /v1/responses` 的錯誤用同一個 `http_error` 分類（429 分 `rate_limited`／`quota`、500–503 `overloaded`、408／504 逾時、其他 `HTTP <狀態>`），所以重試、冷卻、老師訊息、`error_detail` 字首與一般呼叫相同；守門的重試次數失敗時也記進 `usage.transport_retries`（`complete_chat_counted`）。用本機假 OpenAI 測過（`api/tests/admin_ai/responses_api.rs`：400、429 重試、額度冷卻）。
 
 ### 決定
 

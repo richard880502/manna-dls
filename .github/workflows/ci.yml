@@ -132,7 +132,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
-      # pdftoppm/pdfinfo: the OCR tests render PDF pages (api/tests/ocr.rs fails without them in CI).
+      # pdftoppm/pdfinfo: the OCR tests render PDF pages (api/tests/accounts_home_misc/ocr.rs fails without them in CI).
       # fonts-wqy-microhei: the same Chinese font the Docker image ships, so PDFs with Chinese
       # (teacher notes, word-list hints) export in tests as they do in production.
       - name: Install poppler-utils and the Chinese font

@@ -3428,7 +3428,7 @@ interface WsSheetImage {
 
 ## 程式進入點
 
-`worksheet::images`（`client`：設定、請求與回應、假模型；`job`：背景工作；`clean_slots`、`enqueue`、`regenerate`、`replace_with_upload`、`remove`、`decorate`、`bank_for`、`recover`）、`worksheet::export::{docx_with_images, pdf_with_images}`、`routes::worksheets::{images_state, image_file, regenerate_image, upload_image, remove_image}`；前端 `web/src/components/worksheet/SlotPicture.tsx`。測試 `api/tests/worksheet_images.rs`、`web/src/__tests__/worksheetImages.test.tsx`。
+`worksheet::images`（`client`：設定、請求與回應、假模型；`job`：背景工作；`clean_slots`、`enqueue`、`regenerate`、`replace_with_upload`、`remove`、`decorate`、`bank_for`、`recover`）、`worksheet::export::{docx_with_images, pdf_with_images}`、`routes::worksheets::{images_state, image_file, regenerate_image, upload_image, remove_image}`；前端 `web/src/components/worksheet/SlotPicture.tsx`。測試 `api/tests/worksheet/worksheet_images.rs`、`web/src/__tests__/worksheetImages.test.tsx`。
 
 # 知識庫：教材牆與預覽圖
 
@@ -3519,7 +3519,7 @@ interface Account {
 
 ## 程式進入點
 
-`routes::admin::accounts`（`list_accounts`、`update_account_role`、`role_change_conflict`、`assign_google_email`、`unbind_google`、`set_disabled`）、`auth::require_role`；測試 `api/tests/accounts.rs`、`api/tests/google_login.rs`、`web/src/__tests__/admin.test.tsx`。
+`routes::admin::accounts`（`list_accounts`、`update_account_role`、`role_change_conflict`、`assign_google_email`、`unbind_google`、`set_disabled`）、`auth::require_role`；測試 `api/tests/accounts_home_misc/accounts.rs`、`api/tests/accounts_home_misc/google_login.rs`、`web/src/__tests__/admin.test.tsx`。
 
 ---
 
@@ -3767,7 +3767,7 @@ interface WsProposal {
 
 ## 程式進入點
 
-`routes::worksheet_revise`；`worksheet::comments`（錨點與註記）、`worksheet::revise`（schema、範圍、`merge`、建議的存取與 `accept`）、`worksheet::ai::revise`（背景呼叫與 prompt 內容）、`worksheet::checks::evaluate_revision`；`store::save_content_over`（存檔的版本檢查）。測試 `api/tests/worksheet_revise.rs`、`web/src/__tests__/blockRevise.test.tsx`。
+`routes::worksheet_revise`；`worksheet::comments`（錨點與註記）、`worksheet::revise`（schema、範圍、`merge`、建議的存取與 `accept`）、`worksheet::ai::revise`（背景呼叫與 prompt 內容）、`worksheet::checks::evaluate_revision`；`store::save_content_over`（存檔的版本檢查）。測試 `api/tests/worksheet/worksheet_revise.rs`、`web/src/__tests__/blockRevise.test.tsx`。
 
 # 學習單：請 Manna 配合新課文調整
 
@@ -3780,7 +3780,7 @@ interface WsProposal {
 - **守門**：調整進行中（`finished` 之前，含停止後等最後一區），老師自己的「改這一區」、整份產生、區塊重新產生、換教材、改段落選擇都回 409「Manna 正在配合新課文調整這份學習單，完成或停止後再試。」；對已完成的建議按採用／放棄不受限。網頁在這段期間把學習單設成唯讀，每一區寫入後重新載入。
 - **回到調整前**：每一區是一個新版本，也可以用該區的「復原」；合成當下的版本就是調整前，在版本紀錄找得到（結束橫幅會提示）。
 - **研究紀錄**：`worksheet_block_revise_started`／`_accepted`／`_rejected` 多 `origin`；`_accepted` 多 `auto`（伺服器自己採用為 `true`）；`community_compose_adapt_finished`：`worksheet_id`、`total`、`proposed`（有結果的區數）、`applied`（已採用）、`failed`、`skipped`、`cancelled`。都沒有任何文字。
-- **fake provider**：新課文含 `FAKE_REVISE_NOTHING` → 每一區都失敗、內容不變、`status = "done"`；`FAKE_ERROR`、`FAKE_TIMEOUT` 同樣讓每一區失敗。測試：`api/tests/community_compose_adapt.rs`。
+- **fake provider**：新課文含 `FAKE_REVISE_NOTHING` → 每一區都失敗、內容不變、`status = "done"`；`FAKE_ERROR`、`FAKE_TIMEOUT` 同樣讓每一區失敗。測試：`api/tests/community/community_compose_adapt.rs`。
 
 # SIOP 目標：內容目標與語言目標（G1–G3）與完整學習單的 E1、Q4、V2
 
@@ -3935,7 +3935,7 @@ interface ObjectiveDraft {
 
 ## 程式進入點
 
-`objectives`（欄位、變數、`content.objectives`、R1 規則、R3 審查的檢查）、`objectives::draft`（草擬流程）、`objectives::fake`、`routes::objectives`；`worksheet::checks`（`covers_every_objective`、`practice_in_order`）、`worksheet::task_words`、`worksheet::Practice`。測試 `api/tests/objectives.rs`、`web/src/__tests__/objectives.test.tsx`。
+`objectives`（欄位、變數、`content.objectives`、R1 規則、R3 審查的檢查）、`objectives::draft`（草擬流程）、`objectives::fake`、`routes::objectives`；`worksheet::checks`（`covers_every_objective`、`practice_in_order`）、`worksheet::task_words`、`worksheet::Practice`。測試 `api/tests/prep_sop/objectives.rs`、`web/src/__tests__/objectives.test.tsx`。
 
 # 產生進度（進度表）
 
@@ -3999,7 +3999,7 @@ interface RunProgress {
 
 ## 測試用假模型
 
-教材文字裡放 `FAKE_PACED`：每一次呼叫先等 400 ms（在 `ai::execution::call_recorded`），測試可以一步一步看到進度（`api/tests/progress.rs`）。
+教材文字裡放 `FAKE_PACED`：每一次呼叫先等 400 ms（在 `ai::execution::call_recorded`），測試可以一步一步看到進度（`api/tests/prep_sop/progress.rs`）。
 
 # AI 工作佇列
 
@@ -4079,7 +4079,7 @@ queue?: {
 - **驗證**：`ETag: "w<id>-v<version_no>-<指紋>-w480"`，`Cache-Control: private, max-age=0, must-revalidate`，`Vary: Authorization`；`If-None-Match` 相符 → 304（不轉圖、不讀儲存空間）。每次都問一次，沒變就 304。
 - **刪除**：刪除學習單（`DELETE /api/worksheets/:id`）時，盡力刪掉「目前狀態」的那一張預覽圖；失敗只記警告（`removing a worksheet preview failed`），不擋刪除。**舊版本、舊指紋的預覽圖不會清掉**（儲存空間沒有列出前綴的功能，它們也只是幾十 KB）。
 
-測試：`api/tests/mywork_previews.rs`（沒有 poppler 的機器上，需要圖片的部分改查 503；CI 會裝 poppler 並檢查圖片）。
+測試：`api/tests/worksheet/mywork_previews.rs`（沒有 poppler 的機器上，需要圖片的部分改查 503；CI 會裝 poppler 並檢查圖片）。
 
 ## 復原與修改歷程（`0034_append_only_history.sql`）
 
@@ -4303,7 +4303,7 @@ Phase 1 的確認／修改／停止使用與不可覆寫歷程，以及 Phase 2 
 | `GET /api/admin/ai-daily-limit` | PI。`{ limit, default, reached_today }`：`limit` 是每個教師帳號每天最多幾次（0 = 不限制），`default` 是主持人沒設定時的值（200），`reached_today` 是今天被擋下過的老師人數 |
 | `PUT /api/admin/ai-daily-limit` | PI。`{ limit }`，0 到 100000 的整數（0 = 不限制），其他 → 400。下一次呼叫就生效。寫 `usage_logs`（`setting_changed`，`{key: "ai_daily_limit", from, to}`）：這會改變研究中的老師能做的事。回傳與 GET 相同 |
 
-前端：後台「模型與研究設定」的「每日 AI 用量上限」卡（`web/src/components/admin/AiDailyLimit.tsx`）：目前的上限、今天有幾位老師達到上限、改上限（0 = 不限制）。伺服器沒有這個端點時不顯示。測試：`api/tests/ai_daily_limit.rs`、`web/src/__tests__/admin.test.tsx`。
+前端：後台「模型與研究設定」的「每日 AI 用量上限」卡（`web/src/components/admin/AiDailyLimit.tsx`）：目前的上限、今天有幾位老師達到上限、改上限（0 = 不限制）。伺服器沒有這個端點時不顯示。測試：`api/tests/admin_ai/ai_daily_limit.rs`、`web/src/__tests__/admin.test.tsx`。
 
 # 首頁
 
@@ -4872,7 +4872,7 @@ interface LessonDeletePreview { worksheets: number; runs: number; }
 
 ## 測試
 
-`FAKE_OCR_WORKSHEET`（Phase 2.10「測試用假 OCR」）回傳一份有版面標籤的虛構學習單。`api/tests/ocr.rs` 用合成的「整頁一行」文字層測：辨識中 409、讀好後依版面分出的區塊（頁首、大題、表格、清單）與校正過的單字、網址、頁碼，覆蓋率高、低、很低三種情況與提醒（編輯後的版本不再提醒），以及不辨識的三種 `draft_note`（頁數、太長、已被註記用到的同一份檔案；沒人用到的照常辨識）和教材庫裡沒有行結構、頁數超過上限的 PDF 不自動辨識；`api/tests/materials.rs` 測 OCR 關閉時照文字層分區塊、沒有提醒。單元測試在 `prep::draft_blocks`（圈號：大題裡的題號、重新數起、零散的一個、相鄰但像大題、中間有圖片；OCR 讀的考卷題組）、`prep::draft_ocr`（只改形近字、要鄰字吻合、網址、圖片裡的字不被改、文字層沒有行結構或有兩份時不退回、覆蓋率與 `str::matches` 一致）與 `materials::ocr`（沒有行結構的門檻與頁數）。前端在 `web/src/__tests__/draftReview.test.tsx`。
+`FAKE_OCR_WORKSHEET`（Phase 2.10「測試用假 OCR」）回傳一份有版面標籤的虛構學習單。`api/tests/accounts_home_misc/ocr.rs` 用合成的「整頁一行」文字層測：辨識中 409、讀好後依版面分出的區塊（頁首、大題、表格、清單）與校正過的單字、網址、頁碼，覆蓋率高、低、很低三種情況與提醒（編輯後的版本不再提醒），以及不辨識的三種 `draft_note`（頁數、太長、已被註記用到的同一份檔案；沒人用到的照常辨識）和教材庫裡沒有行結構、頁數超過上限的 PDF 不自動辨識；`api/tests/accounts_home_misc/materials.rs` 測 OCR 關閉時照文字層分區塊、沒有提醒。單元測試在 `prep::draft_blocks`（圈號：大題裡的題號、重新數起、零散的一個、相鄰但像大題、中間有圖片；OCR 讀的考卷題組）、`prep::draft_ocr`（只改形近字、要鄰字吻合、網址、圖片裡的字不被改、文字層沒有行結構或有兩份時不退回、覆蓋率與 `str::matches` 一致）與 `materials::ocr`（沒有行結構的門檻與頁數）。前端在 `web/src/__tests__/draftReview.test.tsx`。
 
 # 初稿檢核頁：兩欄各自捲動、檢核結果跟著新版本、沒存的修改不會不見
 
