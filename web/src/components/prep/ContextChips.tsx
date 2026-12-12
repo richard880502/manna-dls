@@ -1,22 +1,16 @@
-import { useEffect, useState } from "react";
+import { useMemo } from "react";
 import { api } from "../../api/client";
 import type { SchoolClass, WsTemplateSummary } from "../../api/types";
+import { useLoad } from "../../lib/useLoad";
 import { TemplateSelect } from "../template/TemplateSelect";
 
 /** The teacher's classes in use. A failed load counts as none: a class is optional context. */
 export function useActiveClasses(): SchoolClass[] | null {
-  const [classes, setClasses] = useState<SchoolClass[] | null>(null);
-  useEffect(() => {
-    let alive = true;
-    api
-      .listClasses()
-      .then((list) => alive && setClasses(list.filter((c) => c.archived_at === null)))
-      .catch(() => alive && setClasses([]));
-    return () => {
-      alive = false;
-    };
-  }, []);
-  return classes;
+  const { data, error } = useLoad(api.listClasses);
+  return useMemo(
+    () => (error !== null ? [] : (data?.filter((c) => c.archived_at === null) ?? null)),
+    [data, error],
+  );
 }
 
 export const NO_CLASS_LABEL = "不指定";
