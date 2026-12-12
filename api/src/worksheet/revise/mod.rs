@@ -53,10 +53,7 @@ use super::{Audience, Content, Level};
 /// What the worksheet's current questions were made as (the generation's settings; before any
 /// generation, the worksheet's own).
 pub fn current_output(ws: &Worksheet, content: &Content) -> Output {
-    content
-        .chosen
-        .as_ref()
-        .map_or(ws.settings.output, |c| c.settings.output)
+    content.generation_settings(&ws.settings).output
 }
 
 /// The versions a rewritten question may appear in: the worksheet's own, else all three for

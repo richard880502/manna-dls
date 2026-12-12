@@ -149,7 +149,6 @@ pub fn paragraph_codes(paragraphs: usize) -> Vec<String> {
 
 // ---------------------------------------------------------------- model outputs and schemas
 
-pub const LEVEL_SCHEMA_NAME: &str = "worksheet_bloom_level";
 pub const CHECK_SCHEMA_NAME: &str = "worksheet_bloom_check";
 
 pub const PROMPT_CHARS: usize = 500;

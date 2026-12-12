@@ -1,6 +1,6 @@
 use super::{
-    Level, FMT_BLANK, FMT_CHOICE, FMT_MATCHING, FMT_ORGANIZER, FMT_PARAGRAPH, FMT_SHORT, FMT_TABLE,
-    FMT_TRUE_FALSE, GEN_FRAMES, GEN_WARMUP, GEN_WORD_LIST,
+    Level, Settings, FMT_BLANK, FMT_CHOICE, FMT_MATCHING, FMT_ORGANIZER, FMT_PARAGRAPH, FMT_SHORT,
+    FMT_TABLE, FMT_TRUE_FALSE, GEN_FRAMES, GEN_WARMUP, GEN_WORD_LIST,
 };
 use crate::text::clip_chars;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -216,6 +216,59 @@ impl Output {
     /// Generated per Bloom level (`worksheet::ai::bloom`).
     pub fn by_bloom(self) -> bool {
         self != Self::Worksheet
+    }
+
+    pub const fn label_tail(self) -> &'static str {
+        match self {
+            Self::Tiered => "與三版支持",
+            _ => "",
+        }
+    }
+
+    pub const fn level_key(self) -> &'static str {
+        match self {
+            Self::Tiered => "worksheet_tiered_level",
+            _ => "worksheet_bloom_level",
+        }
+    }
+
+    pub const fn level_scaffold(self) -> &'static str {
+        match self {
+            Self::Tiered => "SC-WS-TIERED",
+            _ => "SC-WS-BLOOM",
+        }
+    }
+
+    pub const fn level_schema_name(self) -> &'static str {
+        self.level_key()
+    }
+
+    /// What the questions are for. The 閱讀理解題 and 差異化學習單 requests must never be identical
+    /// (the gateway would answer the second from its cache); they now use different prompts, and
+    /// this line still tells them apart.
+    pub const fn purpose(self) -> &'static str {
+        match self {
+            Self::Tiered => {
+                "差異化學習單：同一份題目印成基礎版、一般版、進階版，三版只差在支持的多寡。"
+            }
+            _ => "閱讀理解題：全班同一份，依 Bloom 層次由淺到深。",
+        }
+    }
+
+    pub const fn hides_example_for_advanced(self) -> bool {
+        matches!(self, Self::Tiered)
+    }
+
+    pub const fn shows_objectives(self) -> bool {
+        matches!(self, Self::Tiered)
+    }
+
+    pub fn levels(self, settings: &Settings) -> Vec<Level> {
+        match self {
+            Self::Tiered => Level::ALL.to_vec(),
+            _ if settings.levels.is_empty() => vec![Level::Standard],
+            _ => settings.levels.clone(),
+        }
     }
 
     pub fn default_count(self) -> usize {
