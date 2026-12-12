@@ -166,6 +166,29 @@ enum Pipeline {
 }
 
 impl Pipeline {
+    async fn for_generation(db: &PgPool, worksheet: &Worksheet) -> AppResult<Self> {
+        if worksheet.settings.output.by_bloom() {
+            Ok(Self::Levels)
+        } else if let Some(tpl) = template::for_generation(db, worksheet).await? {
+            Ok(Self::Template(Box::new(tpl)))
+        } else {
+            Ok(Self::Classic)
+        }
+    }
+
+    fn steps(&self) -> &'static [JobStep] {
+        match self {
+            Self::Classic => &[
+                JobStep::Tasks,
+                JobStep::Warmup,
+                JobStep::Scaffolds,
+                JobStep::ExitTicket,
+            ],
+            Self::Levels => &[JobStep::Bloom, JobStep::BloomCheck],
+            Self::Template(_) => &[JobStep::Template],
+        }
+    }
+
     // A replay follows the jobs already stored for this run.
     async fn from_jobs(
         db: &PgPool,
@@ -209,6 +232,14 @@ enum BlockPipeline {
 }
 
 impl BlockPipeline {
+    fn steps(&self, block: &Block) -> &'static [JobStep] {
+        match self {
+            Self::Classic => block_steps(block),
+            Self::Level(_) => &[JobStep::Bloom, JobStep::BloomCheck],
+            Self::Template(..) => &[JobStep::Template],
+        }
+    }
+
     // Regeneration follows the current block, with template sections taking priority.
     async fn for_block(db: &PgPool, input: &RunInput, block: &Block) -> AppResult<Self> {
         if let Some((tpl, section)) = template::for_block(db, &input.worksheet, block).await? {
@@ -241,27 +272,22 @@ impl BlockPipeline {
     }
 }
 
-/// Creates the four jobs of a generation (or joins the run in progress) and starts the work.
-pub async fn start_generation(state: &AppState, input: RunInput) -> AppResult<()> {
-    adapt::ensure_not_adapting(&state.db, input.worksheet.id).await?;
-    check_material(&state.db, &input.worksheet).await?;
-    // Reading comprehension and tiered practice are made per Bloom level.
-    if input.worksheet.settings.output.by_bloom() {
-        return bloom::start_generation(state, input).await;
-    }
-    // A worksheet made from a template follows it instead of the four steps.
-    if let Some(tpl) = template::for_generation(&state.db, &input.worksheet).await? {
-        return template::start_generation(state, input, tpl).await;
-    }
+enum Planned {
+    Generation(Pipeline),
+    Block(Box<Block>, BlockPipeline),
+}
+
+async fn start(state: &AppState, input: RunInput, planned: Planned) -> AppResult<()> {
     let worksheet_id = input.worksheet.id;
     expire_stale(state, &[worksheet_id]).await?;
-    let steps = [
-        JobStep::Tasks,
-        JobStep::Warmup,
-        JobStep::Scaffolds,
-        JobStep::ExitTicket,
-    ];
-    let queue = queue_run(state, &input);
+    let (steps, block_id, queue) = match &planned {
+        Planned::Generation(pipeline) => (pipeline.steps(), None, queue_run(state, &input)),
+        Planned::Block(block, pipeline) => (
+            pipeline.steps(block),
+            Some(block.id.as_str()),
+            queue_block(state, &input),
+        ),
+    };
     let how = if queue.is_some() {
         Start::Queued
     } else {
@@ -271,16 +297,29 @@ pub async fn start_generation(state: &AppState, input: RunInput) -> AppResult<()
         &state.db,
         worksheet_id,
         input.worksheet.teacher_id,
-        &steps,
-        None,
+        steps,
+        block_id,
         queue.as_ref(),
     )
     .await?
     else {
         return Ok(());
     };
-    begin_generation(state, input, run_no, ids, how).await;
+    match planned {
+        Planned::Generation(pipeline) => pipeline.begin(state, input, run_no, ids, how).await,
+        Planned::Block(block, pipeline) => {
+            pipeline.begin(state, input, *block, run_no, ids, how).await
+        }
+    }
     Ok(())
+}
+
+/// Creates the jobs of a generation (or joins the run in progress) and starts the work.
+pub async fn start_generation(state: &AppState, input: RunInput) -> AppResult<()> {
+    adapt::ensure_not_adapting(&state.db, input.worksheet.id).await?;
+    check_material(&state.db, &input.worksheet).await?;
+    let pipeline = Pipeline::for_generation(&state.db, &input.worksheet).await?;
+    start(state, input, Planned::Generation(pipeline)).await
 }
 
 /// The progress and the work of the four-step generation of run `run_no`.
@@ -740,37 +779,8 @@ pub async fn start_block(state: &AppState, input: RunInput, block_id: &str) -> A
         .block(block_id)
         .cloned()
         .ok_or_else(|| AppError::not_found("找不到這個區塊。"))?;
-    // A block generated from a template section re-runs that section's call.
-    if let Some((tpl, section)) = template::for_block(&state.db, &input.worksheet, &block).await? {
-        return template::start_block(state, input, block, tpl, section).await;
-    }
-    // A block made for one Bloom level re-runs that level.
-    if let Some(level) = bloom::level_of_block(&input, &block) {
-        return bloom::start_block(state, input, block, level).await;
-    }
-    let worksheet_id = input.worksheet.id;
-    expire_stale(state, &[worksheet_id]).await?;
-    let steps = block_steps(&block);
-    let queue = queue_block(state, &input);
-    let how = if queue.is_some() {
-        Start::Queued
-    } else {
-        Start::Spawn
-    };
-    let Some((run_no, ids)) = open_run(
-        &state.db,
-        worksheet_id,
-        input.worksheet.teacher_id,
-        steps,
-        Some(block_id),
-        queue.as_ref(),
-    )
-    .await?
-    else {
-        return Ok(());
-    };
-    begin_block(state, input, block, run_no, ids, how).await;
-    Ok(())
+    let pipeline = BlockPipeline::for_block(&state.db, &input, &block).await?;
+    start(state, input, Planned::Block(Box::new(block), pipeline)).await
 }
 
 /// What a block that does not need the teacher's material answers.
