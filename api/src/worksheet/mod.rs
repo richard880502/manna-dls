@@ -343,7 +343,7 @@ pub struct Settings {
     pub output: Output,
     /// Target levels, in Bloom order; empty means all six.
     pub bloom: Vec<Bloom>,
-    /// 3–30; `None` uses the output's default (8, tiered 12).
+    /// 3–30; `None` uses the output's default (8, tiered 6).
     pub question_count: Option<i32>,
     /// Explicit questions per level (each 0–12, 3–30 in all); overrides `bloom` and
     /// `question_count` when set.

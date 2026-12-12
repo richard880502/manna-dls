@@ -25,14 +25,6 @@ pub fn unit_type_key(label: &str) -> Option<&'static str> {
         .map(|(key, _)| *key)
 }
 
-/// The label for a key, or `None`.
-pub fn unit_type_label(key: &str) -> Option<&'static str> {
-    UNIT_TYPES
-        .iter()
-        .find(|(name, _)| *name == key)
-        .map(|(_, label)| *label)
-}
-
 /// Whether `key` is one of the three keys.
 pub fn is_unit_type(key: &str) -> bool {
     UNIT_TYPES.iter().any(|(name, _)| *name == key)
@@ -534,14 +526,12 @@ mod tests {
     }
 
     #[test]
-    fn unit_types_round_trip() {
+    fn unit_types_accept_labels_and_keys() {
         for (key, label) in UNIT_TYPES {
             assert_eq!(unit_type_key(label), Some(key));
-            assert_eq!(unit_type_label(key), Some(label));
             assert!(is_unit_type(key));
         }
         assert_eq!(unit_type_key("詩歌"), None);
-        assert_eq!(unit_type_label("poem"), None);
         assert!(!is_unit_type(""));
         assert!(!is_unit_type("語言形式"));
     }

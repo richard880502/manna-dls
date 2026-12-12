@@ -36,8 +36,6 @@ pub const STATUS_DONE: &str = "done";
 pub const STATUS_FAILED: &str = "failed";
 
 pub const KEY_ACTIVITY: &str = "prep_activity";
-pub const KEY_ASK: &str = "prep_ask";
-pub const KEY_REVISE: &str = "prep_revise";
 pub const KEY_CHAT: &str = "prep_chat";
 
 pub const MAX_TITLE_CHARS: usize = 200;
