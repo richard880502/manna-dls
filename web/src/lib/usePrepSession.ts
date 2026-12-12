@@ -3,9 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../api/client";
 import type { CreatePrepTurnRequest, PrepSession, PrepTurn } from "../api/types";
 import { scrollToEl, scrollToIdWhenReady, whenVisible } from "./scroll";
-import type { SheetFlush } from "../components/prep/PrepSheetPane";
-import { habitWordsSent } from "../components/memory/MemorySuggestions";
-import { chatResult, isWorksheetKind, prepConfig, replyOf, SOURCE_TURN_ID } from "./prep";
+import { habitWordsSent } from "./memory";
+import { chatResult, isWorksheetKind, prepConfig, replyOf, SOURCE_TURN_ID, type SheetFlush } from "./prep";
 import type { RefObject } from "react";
 
 /** How long changed blocks stay highlighted after a revision. */

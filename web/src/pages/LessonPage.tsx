@@ -18,7 +18,7 @@ import { StageIntegrate } from "../components/sop/StageIntegrate";
 import { StageTasks } from "../components/sop/StageTasks";
 import { StageWarmup } from "../components/sop/StageWarmup";
 import { useSop } from "../components/sop/useSop";
-import { useActiveClass } from "../lib/classes";
+import { useActiveClass } from "../context/useActiveClass";
 import { startOrResumeRun } from "../lib/runs";
 import { STAGES, stageName, type StageKey } from "../lib/sop";
 import { useDocumentTitle } from "../lib/useDocumentTitle";

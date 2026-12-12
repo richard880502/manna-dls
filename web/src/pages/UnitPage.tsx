@@ -10,7 +10,8 @@ import { MoreMenu } from "../components/library/Cards";
 import { DeleteLessonDialog, DeleteUnitDialog } from "../components/unit/DeleteDialogs";
 import { RenameDialog } from "../components/RenameDialog";
 import { UnitIdeas } from "../components/unit/UnitIdeas";
-import { usedByText, useActiveClass } from "../lib/classes";
+import { useActiveClass } from "../context/useActiveClass";
+import { usedByText } from "../lib/classes";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import type { LibraryLocationState } from "./LibraryPage";
 

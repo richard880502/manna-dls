@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, errorMessage } from "../../api/client";
 import type { MemoryCandidate, MemorySuggestion } from "../../api/types";
+import { SENT_EVENT } from "../../lib/memory";
 import { ErrorText, Notice } from "../common";
 import { Dialog } from "../Dialog";
 
@@ -9,8 +10,6 @@ import { Dialog } from "../Dialog";
 export const memorySuggestionsConfig = { pollAtMs: [2500, 7000, 18000, 40000] };
 
 type Filter = { prepSessionId?: number; worksheetId?: number };
-
-const SENT_EVENT = "manna:habit-words-sent";
 
 /**
  * The habit suggestions waiting for an answer for one 備課對話 or worksheet. They appear a few
@@ -52,14 +51,6 @@ export function useMemorySuggestions(filter: Filter, watch: string) {
   const drop = useCallback((id: number) => setItems((prev) => prev.filter((c) => c.id !== id)), []);
   const reload = useCallback(() => setAgain((n) => n + 1), []);
   return { items, drop, reload };
-}
-
-/**
- * Words the teacher typed were just sent where Manna looks for habits without changing what the
- * page watches (a 「改這一區」 request only adds a proposal): the suggestion lists ask again.
- */
-export function habitWordsSent() {
-  window.dispatchEvent(new Event(SENT_EVENT));
 }
 
 type Props = {

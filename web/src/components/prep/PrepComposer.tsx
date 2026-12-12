@@ -6,7 +6,8 @@ import { ErrorText } from "../common";
 import { IMAGE_PRIVACY_NOTE } from "../../lib/prepImages";
 import { scrollToEl } from "../../lib/scroll";
 import { AttachButton, AttachedThumbs, useImageAttach, useImageDrop } from "./ImageAttach";
-import { MemorySuggestionCards, habitWordsSent, useMemorySuggestions } from "../memory/MemorySuggestions";
+import { habitWordsSent } from "../../lib/memory";
+import { MemorySuggestionCards, useMemorySuggestions } from "../memory/MemorySuggestions";
 import { CHAT_PLACEHOLDER, WORKING_LINE } from "../../lib/prep";
 import type { RefObject } from "react";
 

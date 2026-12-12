@@ -216,7 +216,7 @@
 }
 
 /* 貼紙 (#259): the round sticker faces in the community. Light tints with dark ink, one per key
-   in components/community/stickers.ts. */
+   in lib/stickers.ts. */
 :root {
   --sticker-ink: #2d2540;
   --sticker-perfect: #f6d77e;

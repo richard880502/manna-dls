@@ -1,4 +1,4 @@
-import { STICKERS, stickerOf } from "./stickers";
+import { STICKERS, stickerOf } from "../../lib/stickers";
 
 /** One round sticker face (decorative: the label is the text inside it). */
 export function StickerFace({ sticker, small }: { sticker: string; small?: boolean }) {

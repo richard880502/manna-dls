@@ -1,6 +1,6 @@
 // 學習單產生之後，還需要老師的事：哪些區塊在等她，以及對話裡那張卡片問的話。
 import type { WorksheetContent } from "../api/types";
-import { sheetBlockNames } from "../components/draftReview/DraftCheckSide";
+import { sheetBlockNames } from "./worksheet";
 import { readJson, writeJson } from "./storage";
 import { needsMaterial } from "./templates";
 

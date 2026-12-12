@@ -13,7 +13,7 @@ import { MyResources } from "./MyResources";
 import { OwnPicker } from "./OwnPicker";
 import { ShareDialog } from "./ShareDialog";
 import { StickerFace } from "./StickerRow";
-import { stickerOf } from "./stickers";
+import { stickerOf } from "../../lib/stickers";
 
 /** A page added to the list; rows already there are skipped (two loads can ask for the same page). */
 function appendPage(list: CommunityMine[] | null, page: CommunityMine[]): CommunityMine[] {

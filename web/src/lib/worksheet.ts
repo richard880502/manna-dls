@@ -968,3 +968,35 @@ export function bankWithText(bank: WsWordBank | undefined, text: string): WsWord
 /** Whether a word bank still lacks a part of speech or any meaning (the server fills them). */
 export const bankNeedsFill = (bank: WsWordBank | undefined): boolean =>
   (bank?.words ?? []).some((w) => !(w.pos ?? "").trim() || !((w.definition ?? "").trim() || (w.meaning_zh ?? "").trim()));
+
+/** How the worksheet names one of its blocks now. */
+export interface SheetBlockName {
+  /** The letter it prints with; "" when it prints without one (or is switched off). */
+  label: string;
+  /** 「D 區」, else its title in 「」, else 「第 n 區」: what the prep conversation calls it (`prep/chat/origin.rs`). */
+  name: string;
+  /** Switched off: the editor does not draw it, so there is nothing to go to. */
+  off: boolean;
+}
+
+const TITLE_CHARS = 30;
+
+/**
+ * The worksheet's blocks by id, lettered as the editor first shows them (the student version of
+ * the first level). After the teacher adds, removes or moves blocks these letters no longer match
+ * the draft's: `b3` was the draft's C and may now print as D.
+ */
+export function sheetBlockNames(content: WorksheetContent): ReadonlyMap<string, SheetBlockName> {
+  const sheet = projectSheet(content, content.levels[0] ?? "standard", "student");
+  const labels = new Map(sheet.blocks.map((entry) => [entry.block.id, entry.label]));
+  return new Map(content.blocks.map((block, index) => {
+    const label = labels.get(block.id) ?? "";
+    const title = [...block.title.trim()];
+    const name = label
+      ? `${label} 區`
+      : title.length
+        ? `「${title.length > TITLE_CHARS ? `${title.slice(0, TITLE_CHARS).join("")}…` : title.join("")}」`
+        : `第 ${index + 1} 區`;
+    return [block.id, { label, name, off: !block.enabled }];
+  }));
+}

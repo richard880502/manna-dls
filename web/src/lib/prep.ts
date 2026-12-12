@@ -26,6 +26,9 @@ import type {
 import { BLOOM_LABEL, BLOOM_ORDER } from "./bloom";
 
 /** How often a session with a running turn is asked for again. Tests shorten it. */
+/** Saves what is pending and answers why it could not (null: all saved). Registered by the pane. */
+export type SheetFlush = () => Promise<string | null>;
+
 export const prepConfig = { pollMs: 2000 };
 
 /** The action chips (home page) and next-step chips (session page). */
