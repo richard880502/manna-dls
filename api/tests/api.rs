@@ -3,6 +3,8 @@
 #[macro_use]
 mod common;
 
+use std::collections::BTreeSet;
+
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 use sqlx::Row;
@@ -1170,128 +1172,26 @@ async fn admin_prompts_imports_and_permissions() {
     // Prompts: latest per key; new versions increment.
     let (s, listed) = app.get("/api/admin/prompts", Some(&pi)).await;
     assert_eq!(s, StatusCode::OK);
-    let prompts = listed["prompts"].clone();
-    let keys: Vec<&str> = prompts
+    let keys: Vec<&str> = listed["prompts"]
         .as_array()
         .unwrap()
         .iter()
         .map(|p| p["prompt_key"].as_str().unwrap())
         .collect();
-    assert_eq!(
-        keys,
-        vec![
-            "core_assist_l1",
-            "core_assist_l2",
-            "core_assist_l3",
-            "image_style",
-            "material_focuses",
-            "objective_check",
-            "objective_draft",
-            "plan_suggest",
-            "prep_activity",
-            "prep_activity_part",
-            "prep_ask",
-            "prep_chat",
-            "prep_revise",
-            "siop_draft_check",
-            "siop_selfcheck",
-            "sop_exit_ticket",
-            "sop_objective_english",
-            "sop_objectives",
-            "sop_paragraph_goals",
-            "sop_paragraph_tasks",
-            "sop_passage_analysis",
-            "sop_scaffolds",
-            "sop_text_english",
-            "sop_warmup",
-            "teacher_memory_context",
-            "teacher_memory_extract",
-            "worksheet_block_revise",
-            "worksheet_bloom_check",
-            "worksheet_bloom_level",
-            "worksheet_exit_ticket",
-            "worksheet_image_slots",
-            "worksheet_scaffolds",
-            "worksheet_tasks",
-            "worksheet_template_details",
-            "worksheet_template_outline",
-            "worksheet_template_section",
-            "worksheet_text_polish",
-            "worksheet_tiered_level",
-            "worksheet_vocab_gloss",
-            "worksheet_vocab_replace",
-            "worksheet_warmup"
-        ]
-    );
-    // Phase 1.1 seeds v2 of core_assist_l2 and plan_suggest (v1 rows are kept). Migration
-    // 0095_core_follow_ups.sql (#286) adds v2 of core_assist_l3.
-    let versions: Vec<i64> = prompts
-        .as_array()
-        .unwrap()
+    assert!(keys.windows(2).all(|w| w[0] < w[1]), "{keys:?}");
+    let registry: BTreeSet<&str> = manna_api::prompt_registry::REGISTRY
         .iter()
-        .map(|p| p["version_no"].as_i64().unwrap())
+        .map(|p| p.key)
         .collect();
-    assert_eq!(
-        versions,
-        // worksheet_tasks has v2 since Phase 2.7 (0014_bloom.sql), prep_activity v2 since
-        // 0015_prep_bloom.sql, v3 since 0019_prep_activity_goals.sql and v4 since
-        // 0023_prep_activity_siop.sql, worksheet_template_details and worksheet_template_section
-        // v2 since 0016_mimic.sql, worksheet_block_revise v1 since 0020_worksheet_block_revise.sql,
-        // image_style and worksheet_image_slots since 0021_worksheet_images.sql, objective_check
-        // and objective_draft v1, worksheet_exit_ticket v2 and worksheet_tasks v3 since
-        // 0022_siop_objectives.sql, siop_selfcheck v1 since 0024_siop_selfcheck.sql,
-        // worksheet_bloom_level v2 and worksheet_tiered_level v1 since 0025_siop_differentiated.sql.
-        // worksheet_image_slots v2 since 0026_images_always_drawn.sql. worksheet_vocab_gloss and
-        // worksheet_vocab_replace v1 since 0028_vocab_level_actions.sql. worksheet_bloom_level v3,
-        // worksheet_tasks v4, worksheet_template_section v3 and worksheet_tiered_level v2 since
-        // 0029_graphic_organizers.sql. prep_revise v2, worksheet_block_revise v2,
-        // worksheet_bloom_level v4, worksheet_exit_ticket v3, worksheet_tasks v5,
-        // worksheet_template_section v4 and worksheet_tiered_level v3 since 0030_fill_in_blanks.sql.
-        // prep_revise v3, worksheet_block_revise v3, worksheet_exit_ticket v4 and worksheet_tasks
-        // v6 since 0031_sentence_frames_apart.sql. prep_revise and worksheet_block_revise v4 since
-        // 0032_revise_pictures_and_uploads.sql. worksheet_bloom_level v5, worksheet_exit_ticket v5,
-        // worksheet_scaffolds v2, worksheet_tasks v7, worksheet_template_details v3,
-        // worksheet_template_outline v2 and worksheet_template_section v5 since
-        // 0036_template_supports.sql. teacher_memory_extract v1 since 0040_teacher_memory.sql and
-        // teacher_memory_context v1 since 0042_teacher_memory_hardening.sql (both v2 since
-        // 0046_memory_in_conversation.sql; teacher_memory_extract v3 since
-        // 0047_memory_mixed_requests.sql). worksheet_block_revise
-        // v5 since 0044_block_revise_scaffolds.sql and v6 since 0049_word_table_position.sql.
-        // sop_exit_ticket, sop_objective_english,
-        // sop_paragraph_goals, sop_paragraph_tasks, sop_scaffolds and sop_warmup v1 since
-        // 0045_sop_every_step.sql. objective_draft v2, prep_activity v5 and sop_objectives v2 since
-        // 0048_language_objective_after_content.sql. sop_paragraph_tasks v2, sop_scaffolds v2,
-        // worksheet_block_revise v7, worksheet_scaffolds v3 and worksheet_tasks v8 since
-        // 0050_per_question_frames.sql. sop_paragraph_tasks v3, worksheet_bloom_level v6,
-        // worksheet_tasks v9, worksheet_template_section v6 and worksheet_tiered_level v4 since
-        // 0051_table_organizer_headers.sql. sop_paragraph_tasks v4, sop_warmup v2,
-        // worksheet_block_revise v8, worksheet_tasks v10 and worksheet_warmup v2 since
-        // 0053_block_intros.sql. sop_scaffolds v3, sop_warmup v3, worksheet_block_revise v9,
-        // worksheet_scaffolds v4 and worksheet_warmup v3 since 0054_key_vocabulary.sql.
-        // prep_revise v5 since 0055_prep_apply_discussion.sql. prep_chat v1 since
-        // 0056_prep_chat.sql. sop_text_english v1 since 0059_sop_text_english.sql.
-        // sop_exit_ticket v2, sop_paragraph_tasks v5, sop_warmup v4, worksheet_block_revise v10,
-        // worksheet_bloom_level v7, worksheet_exit_ticket v6, worksheet_tasks v11,
-        // worksheet_template_details v4, worksheet_template_outline v3,
-        // worksheet_template_section v7, worksheet_tiered_level v5 and worksheet_warmup v4 since
-        // 0060_objectives_not_items.sql.
-        // 0061_generated_question_bloom.sql also versions the three worksheet and SOP stages.
-        // 0062_draft_reviews.sql adds siop_draft_check v1, and 0068_draft_check_fix_at.sql v2.
-        // 0067_prep_activity_language_category.sql updates prep_activity to v6.
-        // 0087_worksheet_text_polish.sql adds worksheet_text_polish v1.
-        // worksheet_block_revise v11 and worksheet_scaffolds v5 since 0088_frames_every_question.sql.
-        // worksheet_tasks (two versions), sop_paragraph_tasks, worksheet_bloom_level,
-        // worksheet_tiered_level and worksheet_template_section since 0090_versions_same_questions.sql.
-        // core_assist_l1 v3 and core_assist_l2 v4 since 0092_core_help_two_layers.sql and
-        // 0093_core_help_wording.sql. worksheet_template_section v9 since
-        // 0099_supplied_material.sql (#321 C). prep_activity v7 since
-        // 0100_activity_from_worksheet.sql (#351).
-        // prep_chat v2 since 0103_prep_chat_site_help.sql (#361).
-        vec![
-            3, 4, 2, 1, 1, 1, 2, 2, 7, 1, 1, 2, 5, 2, 1, 3, 1, 2, 1, 7, 1, 3, 1, 5, 2, 3, 11, 1, 8,
-            7, 2, 5, 14, 4, 3, 9, 1, 6, 1, 1, 5
-        ]
-    );
+    assert_eq!(keys.iter().copied().collect::<BTreeSet<_>>(), registry);
+    let gaps: Vec<String> = sqlx::query_scalar(
+        "SELECT prompt_key FROM prompt_versions GROUP BY prompt_key
+         HAVING max(version_no) <> count(*) OR min(version_no) <> 1",
+    )
+    .fetch_all(&app.db)
+    .await
+    .unwrap();
+    assert!(gaps.is_empty(), "version gaps: {gaps:?}");
     let v1_kept: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM prompt_versions WHERE version_no = 1
             AND prompt_key IN ('core_assist_l2', 'plan_suggest')",
