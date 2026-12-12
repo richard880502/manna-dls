@@ -57,6 +57,7 @@ pub mod unit_core;
 pub(crate) mod unit_store;
 pub(crate) mod validation;
 pub mod vocabulary;
+mod wiring;
 pub mod worksheet;
 
 use std::path::PathBuf;
@@ -147,7 +148,9 @@ impl AppState {
             images,
             progress: Arc::default(),
             memory: Arc::default(),
-            queue: Arc::default(),
+            queue: Arc::new(queue::dispatcher::Queue::new(
+                &wiring::job_handlers::HANDLERS,
+            )),
             lexicon: Arc::default(),
         }
     }
