@@ -242,9 +242,7 @@ pub async fn ask(
 
 /// The plan the turn produced, or the error a teacher reads when it has none yet.
 fn plan_of(turn: &TurnRow) -> AppResult<ActivityPlan> {
-    turn.result
-        .clone()
-        .and_then(|r| serde_json::from_value(r).ok())
+    turn.plan()
         .ok_or_else(|| AppError::Conflict(MSG_NOT_READY.into()))
 }
 
