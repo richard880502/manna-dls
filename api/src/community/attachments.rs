@@ -11,7 +11,7 @@ use std::collections::HashMap;
 
 use bytes::Bytes;
 use serde::{Deserialize, Serialize};
-use sqlx::PgConnection;
+use sqlx::{PgConnection, Postgres, Transaction};
 
 use super::post_on_wall;
 use crate::error::{AppError, AppResult};
@@ -161,14 +161,16 @@ pub fn check_links(inputs: &[LinkInput]) -> AppResult<Vec<Link>> {
         .collect()
 }
 
+/// Replaces a post's links: a delete and then the inserts, so it only ever runs inside the
+/// caller's transaction.
 pub async fn replace_links(
-    conn: &mut PgConnection,
+    tx: &mut Transaction<'_, Postgres>,
     post_id: i64,
     links: &[Link],
 ) -> sqlx::Result<()> {
     sqlx::query("DELETE FROM community_post_links WHERE post_id = $1")
         .bind(post_id)
-        .execute(&mut *conn)
+        .execute(&mut **tx)
         .await?;
     for (position, link) in links.iter().enumerate() {
         sqlx::query(
@@ -180,7 +182,7 @@ pub async fn replace_links(
         .bind(&link.url)
         .bind(&link.label)
         .bind(link.kind.as_str())
-        .execute(&mut *conn)
+        .execute(&mut **tx)
         .await?;
     }
     Ok(())
