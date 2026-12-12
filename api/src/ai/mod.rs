@@ -1163,8 +1163,11 @@ mod tests {
         };
         let mut schemas: Vec<(String, Value)> = vec![
             ("core_assist", schemas::core_assist_schema()),
-            ("plan_suggest", schemas::plan_suggest_schema()),
-            ("material_focuses", schemas::material_focuses_schema()),
+            ("plan_suggest", crate::legacy_flows::plan_suggest_schema()),
+            (
+                "material_focuses",
+                crate::legacy_flows::material_focuses_schema(),
+            ),
             ("sop_analysis", crate::sop::schemas::analysis_schema()),
             ("sop_objectives", crate::sop::schemas::objectives_schema()),
             ("sop_goals", crate::sop::stages::goals_schema()),

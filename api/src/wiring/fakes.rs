@@ -16,10 +16,13 @@ fn reply(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool, invalid: bool) -
         }),
         Some("prep_activity_part") => crate::ai::fake::part_ask(ctx, has("FAKE_NO_CHANGE")),
         Some("core_assist") => crate::ai::fake::core_assist(ctx, invalid),
-        Some("plan_suggest") => {
-            crate::ai::fake::plan_suggest(ctx, invalid, has("FAKE_KB_EMPTY"), has("FAKE_NO_DIFF"))
-        }
-        Some("material_focuses") => crate::ai::fake::material_focuses(ctx, invalid),
+        Some("plan_suggest") => crate::legacy_flows::plan_suggest(
+            ctx,
+            invalid,
+            has("FAKE_KB_EMPTY"),
+            has("FAKE_NO_DIFF"),
+        ),
+        Some("material_focuses") => crate::legacy_flows::material_focuses(ctx, invalid),
         // The lesson SOP stages have their own markers (see `sop::fake`).
         Some("sop_passage_analysis") => crate::sop::fake::analysis(ctx, attempt, has),
         Some("sop_objectives") => crate::sop::fake::objectives(ctx, attempt, has),

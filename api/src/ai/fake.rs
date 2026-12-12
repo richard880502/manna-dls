@@ -20,7 +20,8 @@
 //! the 備課對話 calls (`prep_*`) see `crate::prep::fake`; drafting objectives
 //! (`objective_draft`, `objective_check`) see `crate::objectives::fake`.
 //!
-//! Task-specific behaviour read from `fake_context`:
+//! Task-specific behaviour read from `fake_context` (the plan suggestion and material focus
+//! replies live in `crate::legacy_flows`):
 //! * core assist level 2 with `goal_emphasis: true` names the goal-related dimensions
 //!   (選文理由, 語言以外的內容目標, 課綱及考點);
 //! * plan suggestions with `differentiation: true` fill `duration_min`, `support_note` and
@@ -36,7 +37,7 @@ use serde_json::{json, Value};
 use super::chat::{build_body, parse_response, ChatMessage, ChatRequest, ChatResponse};
 use super::{LlmRequest, LlmResponse, ProviderError};
 
-fn excerpt(s: &str, n: usize) -> String {
+pub(crate) fn excerpt(s: &str, n: usize) -> String {
     s.chars()
         .filter(|c| !matches!(c, '「' | '」' | '『' | '』' | '?' | '？'))
         .take(n)
@@ -202,99 +203,6 @@ pub(crate) fn core_assist(ctx: &Value, invalid: bool) -> Value {
     json!({ "level": level, "text": text })
 }
 
-pub(crate) fn plan_suggest(ctx: &Value, invalid: bool, kb_empty: bool, no_diff: bool) -> Value {
-    if kb_empty {
-        return json!({ "kb_empty": true, "suggestions": [] });
-    }
-    if invalid {
-        return json!({
-            "kb_empty": false,
-            "suggestions": [{
-                "title": "未經檢索的建議",
-                "body": "這是一個引用不存在條目的建議。",
-                "activity_type": null,
-                "icap_level": null,
-                "citations": ["NOT-A-REAL-CODE"],
-                "duration_min": null,
-                "support_note": null,
-                "extension_note": null
-            }]
-        });
-    }
-    let differentiation = ctx["differentiation"] == true && !no_diff;
-    let items = ctx["items"].as_array().cloned().unwrap_or_default();
-    let suggestions: Vec<Value> = items
-        .iter()
-        .take(2)
-        .enumerate()
-        .map(|(i, it)| {
-            let code = it["item_code"].as_str().unwrap_or_default();
-            let title = it["title"].as_str().unwrap_or_default();
-            let (duration, support, extension) = if differentiation {
-                (
-                    json!(10 + 5 * i),
-                    json!("提供句型框架與兩個完成的例句，讓程度較弱的學生先照著改寫。"),
-                    json!("請程度較好的學生改寫成更正式的語氣，並說明差別。"),
-                )
-            } else {
-                (Value::Null, Value::Null, Value::Null)
-            };
-            json!({
-                "title": format!("（測試建議）{title}"),
-                "body": format!("參考條目 {code}「{title}」，安排一段兩兩練習：學生先觀察例句，再各自造句並互相檢查。這是測試用的示範建議。"),
-                "activity_type": "配對討論",
-                "icap_level": "interactive",
-                "citations": [code],
-                "duration_min": duration,
-                "support_note": support,
-                "extension_note": extension
-            })
-        })
-        .collect();
-    json!({ "kb_empty": suggestions.is_empty(), "suggestions": suggestions })
-}
-
-/// Sentences of `text` (split after . ! ? 。 ！ ？ and at line breaks), trimmed; each one is a
-/// verbatim substring of `text`.
-fn sentences(text: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut start = 0;
-    for (i, c) in text.char_indices() {
-        if matches!(c, '.' | '!' | '?' | '。' | '！' | '？' | '\n') {
-            let end = i + c.len_utf8();
-            out.push(text[start..end].trim());
-            start = end;
-        }
-    }
-    out.push(text[start..].trim());
-    out.retain(|s| s.chars().count() >= 6);
-    out
-}
-
-pub(crate) fn material_focuses(ctx: &Value, invalid: bool) -> Value {
-    if invalid {
-        return json!({ "candidates": [{
-            "big_idea": "Inversion",
-            "rationale": "This passage is invented.",
-            "excerpt": "This sentence does not appear in the material."
-        }]});
-    }
-    let text = ctx["material_text"].as_str().unwrap_or_default();
-    let candidates: Vec<Value> = sentences(text)
-        .into_iter()
-        .take(3)
-        .enumerate()
-        .map(|(i, s)| {
-            json!({
-                "big_idea": format!("（測試候選 {}）{}", i + 1, excerpt(s, 16)),
-                "rationale": "這段教材可以讓學生觀察語言形式與內容，這是測試用的示範說明。",
-                "excerpt": s
-            })
-        })
-        .collect();
-    json!({ "candidates": candidates })
-}
-
 // ---------------------------------------------------------------- tool calls (the prep chat)
 
 /// The fake provider's tool call, through the same request and response shapes as
@@ -421,8 +329,9 @@ fn chat_wire(answer: &ChatResponse, step: usize) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai::schemas::{CoreAssistOutput, MaterialFocusesOutput, PlanSuggestOutput};
+    use crate::ai::schemas::CoreAssistOutput;
     use crate::checks;
+    use crate::legacy_flows::{self, MaterialFocusesOutput, PlanSuggestOutput};
 
     fn req(user: &str, ctx: Value, attempt: i32) -> LlmRequest {
         LlmRequest::new(String::new(), user, "x", json!({}), ctx).attempt(attempt)
@@ -447,7 +356,7 @@ mod tests {
             {"item_code": "C-3", "title": "其他"}]});
         let r = complete(&req("", ctx, 1), "m", &crate::fake_script()).unwrap();
         let out: PlanSuggestOutput = serde_json::from_value(r.json).unwrap();
-        assert_eq!(checks::cited_codes(&out), vec!["A-1", "B-2"]);
+        assert_eq!(legacy_flows::cited_codes(&out), vec!["A-1", "B-2"]);
     }
 
     #[test]
@@ -507,15 +416,15 @@ mod tests {
                          "items": [{"item_code": "A-1", "title": "t"}]});
         let r = complete(&req("", ctx.clone(), 1), "m", &crate::fake_script()).unwrap();
         let out: PlanSuggestOutput = serde_json::from_value(r.json).unwrap();
-        assert!(checks::all_passed(&checks::check_plan_differentiation(
-            &out, true
-        )));
+        assert!(checks::all_passed(
+            &legacy_flows::check_plan_differentiation(&out, true)
+        ));
         let r = complete(&req("FAKE_NO_DIFF", ctx, 1), "m", &crate::fake_script()).unwrap();
         let out: PlanSuggestOutput = serde_json::from_value(r.json).unwrap();
         assert_eq!(out.suggestions[0].duration_min, None);
-        assert!(!checks::all_passed(&checks::check_plan_differentiation(
-            &out, true
-        )));
+        assert!(!checks::all_passed(
+            &legacy_flows::check_plan_differentiation(&out, true)
+        ));
     }
 
     #[test]
@@ -528,7 +437,7 @@ mod tests {
         for c in &out.candidates {
             assert!(text.contains(&c.excerpt), "{}", c.excerpt);
         }
-        assert!(checks::all_passed(&checks::check_material_focuses(
+        assert!(checks::all_passed(&legacy_flows::check_material_focuses(
             &out, text
         )));
         let empty = complete(
@@ -553,7 +462,7 @@ mod tests {
         )
         .unwrap();
         let out: MaterialFocusesOutput = serde_json::from_value(blocked.json).unwrap();
-        assert!(!checks::all_passed(&checks::check_material_focuses(
+        assert!(!checks::all_passed(&legacy_flows::check_material_focuses(
             &out, text
         )));
     }

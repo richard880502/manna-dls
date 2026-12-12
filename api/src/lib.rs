@@ -25,6 +25,7 @@ pub mod identity;
 pub(crate) mod jobs;
 pub mod kb_embeddings;
 pub(crate) mod kb_import;
+pub(crate) mod legacy_flows;
 pub(crate) mod lesson_store;
 pub(crate) mod lesson_text;
 pub mod material_embeddings;
