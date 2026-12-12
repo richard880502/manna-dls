@@ -1,3 +1,5 @@
+import { send } from "../api/http";
+import { saveBlob } from "../lib/download";
 import type { Graph } from "./graphModel";
 
 export type GraphScope = { kind: "all" } | { kind: "teacher" | "worksheet"; id: number };
@@ -90,7 +92,7 @@ export class RequestError extends Error {
 async function response(path: string, token: string | null, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  const result = await fetch(`/api${path}`, { ...init, headers, cache: "no-store" });
+  const result = await send(path, undefined, { ...init, headers, cache: "no-store" });
   if (!result.ok) {
     const body = await result.json().catch(() => null) as { error?: { message?: string } } | null;
     throw new RequestError(result.status, body?.error?.message ?? "讀取研究資料失敗。");
@@ -100,16 +102,6 @@ async function response(path: string, token: string | null, init?: RequestInit):
 
 async function get<T>(path: string, token: string, signal?: AbortSignal): Promise<T> {
   return (await response(`/research${path}`, token, { signal })).json() as Promise<T>;
-}
-
-/** Hands a file to the browser's download. */
-export function saveBlob(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /** Saves an export file and reports the paging and checksum headers the server sent. */

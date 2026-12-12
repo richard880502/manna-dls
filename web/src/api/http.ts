@@ -78,7 +78,7 @@ function authHeaders(token = loadToken()): Record<string, string> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-async function send(path: string, query: object | undefined, init: RequestInit): Promise<Response> {
+export async function send(path: string, query: object | undefined, init: RequestInit): Promise<Response> {
   try {
     return await fetch(buildUrl(path, query), init);
   } catch {
