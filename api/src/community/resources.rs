@@ -259,9 +259,6 @@ fn columns(viewer: i64) -> String {
     )
 }
 
-/// On the wall: shared and not hidden by the PI.
-const ON_WALL: &str = "cp.shared_at IS NOT NULL AND cp.hidden_at IS NULL";
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Wall,
@@ -312,16 +309,17 @@ async fn list(
     ));
     words.push_snippet(&mut qb, &FIELDS, "body");
     qb.push(" AS snippet FROM community_posts cp JOIN teachers t ON t.id = cp.teacher_id");
+    let on_wall = post_on_wall("cp");
     qb.push(match mode {
         Mode::Saved => format!(
             " JOIN community_saves ss ON ss.post_id = cp.id AND ss.teacher_id = {viewer}
-              WHERE cp.kind = 'resource' AND {ON_WALL}"
+              WHERE cp.kind = 'resource' AND {on_wall}"
         ),
-        Mode::Wall => format!(" WHERE cp.kind = 'resource' AND {ON_WALL}"),
+        Mode::Wall => format!(" WHERE cp.kind = 'resource' AND {on_wall}"),
         Mode::Mine => format!(" WHERE cp.kind = 'resource' AND cp.teacher_id = {viewer}"),
         // Numbers and a fixed word, so they go in as text like the viewer.
         Mode::Card(teacher_id, name) => format!(
-            " WHERE cp.kind = 'resource' AND {ON_WALL} AND cp.teacher_id = {teacher_id}
+            " WHERE cp.kind = 'resource' AND {on_wall} AND cp.teacher_id = {teacher_id}
                 AND cp.share_name = '{}'",
             name.as_str()
         ),
@@ -536,10 +534,11 @@ pub async fn saved(state: &AppState, viewer: i64, q: &Query) -> AppResult<Page> 
     let (rows, words, limit, offset) = list(&state.db, viewer, q, Mode::Saved).await?;
     let total = rows.first().map_or(0, |r| r.total);
     let items = cards(&state.db, viewer, rows, &words).await?;
+    let on_wall = post_on_wall("cp");
     let unavailable: i64 = sqlx::query_scalar(&format!(
         "SELECT COUNT(*) FROM community_saves ss
            JOIN community_posts cp ON cp.id = ss.post_id
-          WHERE ss.teacher_id = $1 AND cp.kind = 'resource' AND NOT ({ON_WALL})"
+          WHERE ss.teacher_id = $1 AND cp.kind = 'resource' AND NOT ({on_wall})"
     ))
     .bind(viewer)
     .fetch_one(&state.db)
@@ -589,11 +588,12 @@ pub async fn mine(state: &AppState, viewer: i64, q: &Query) -> AppResult<MinePag
 
 /// A post the viewer may read: on the wall, or the viewer's own in any state.
 async fn detail_of(db: &PgPool, viewer: i64, id: i64) -> AppResult<Detail> {
+    let on_wall = post_on_wall("cp");
     let row: Row = sqlx::query_as(&format!(
         "SELECT {}, NULL::timestamptz AS saved_at FROM community_posts cp
            JOIN teachers t ON t.id = cp.teacher_id
           WHERE cp.id = $1 AND cp.kind = 'resource'
-            AND (cp.teacher_id = {viewer} OR ({ON_WALL}))",
+            AND (cp.teacher_id = {viewer} OR ({on_wall}))",
         columns(viewer)
     ))
     .bind(id)
@@ -894,9 +894,10 @@ pub async fn delete(state: &AppState, teacher_id: i64, id: i64) -> AppResult<()>
 
 /// The owner of a 資源 on the wall.
 async fn wall_owner(db: &PgPool, id: i64) -> AppResult<i64> {
+    let on_wall = post_on_wall("cp");
     sqlx::query_scalar(&format!(
         "SELECT teacher_id FROM community_posts cp
-          WHERE id = $1 AND kind = 'resource' AND {ON_WALL}"
+          WHERE id = $1 AND kind = 'resource' AND {on_wall}"
     ))
     .bind(id)
     .fetch_optional(db)
@@ -974,11 +975,12 @@ pub async fn post_for_upload(state: &AppState, teacher_id: i64, id: i64) -> AppR
 /// The cards of `ids` the viewer may read now: on the wall, or the viewer's own in any state.
 /// The others (withdrawn, hidden, gone) are simply missing from the answer.
 pub(super) async fn readable_cards(db: &PgPool, viewer: i64, ids: &[i64]) -> AppResult<Vec<Card>> {
+    let on_wall = post_on_wall("cp");
     let rows: Vec<Row> = sqlx::query_as(&format!(
         "SELECT {}, NULL::timestamptz AS saved_at FROM community_posts cp
            JOIN teachers t ON t.id = cp.teacher_id
           WHERE cp.id = ANY($1) AND cp.kind = 'resource'
-            AND (cp.teacher_id = {viewer} OR ({ON_WALL}))",
+            AND (cp.teacher_id = {viewer} OR ({on_wall}))",
         columns(viewer)
     ))
     .bind(ids)
@@ -993,11 +995,12 @@ pub(super) async fn linked_to_worksheet(
     db: &PgPool,
     worksheet_post: i64,
 ) -> AppResult<Vec<RelatedResource>> {
+    let on_wall = post_on_wall("cp");
     Ok(sqlx::query_as(&format!(
         "SELECT cp.id, cp.title FROM community_posts cp
            JOIN community_posts wp ON wp.id = $1
           WHERE cp.kind = 'resource' AND cp.linked_worksheet_id = wp.worksheet_id
-            AND cp.share_name = wp.share_name AND {ON_WALL}
+            AND cp.share_name = wp.share_name AND {on_wall}
           ORDER BY cp.shared_at DESC, cp.id DESC LIMIT 20"
     ))
     .bind(worksheet_post)

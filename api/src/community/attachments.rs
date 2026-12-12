@@ -13,6 +13,7 @@ use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 
+use super::post_on_wall;
 use crate::error::{AppError, AppResult};
 use crate::AppState;
 
@@ -494,16 +495,17 @@ pub async fn image_for(
     viewer: i64,
     image_id: i64,
 ) -> AppResult<(String, String)> {
-    sqlx::query_as(
+    let on_wall = post_on_wall("p");
+    sqlx::query_as(&format!(
         "SELECT i.storage_key, i.sha256
            FROM community_post_images i
            JOIN community_posts p ON p.id = i.post_id
            LEFT JOIN worksheets w ON w.id = p.worksheet_id
           WHERE i.id = $1
             AND (p.teacher_id = $2
-                 OR (i.published AND p.shared_at IS NOT NULL AND p.hidden_at IS NULL
-                     AND (p.kind = 'resource' OR w.deleted_at IS NULL)))",
-    )
+                 OR (i.published AND {on_wall}
+                     AND (p.kind = 'resource' OR w.deleted_at IS NULL)))"
+    ))
     .bind(image_id)
     .bind(viewer)
     .fetch_optional(&state.db)
