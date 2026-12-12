@@ -61,16 +61,6 @@ fn part_keys(part: PartKind) -> &'static [&'static str] {
     }
 }
 
-#[derive(sqlx::FromRow)]
-struct LockedTurn {
-    #[sqlx(try_from = "String")]
-    kind: TurnKind,
-    status: String,
-    result: Option<Value>,
-    interaction_id: Option<i64>,
-    session_id: i64,
-}
-
 /// Saves `req` into the plan of the turn `turn_id`, in one transaction; `Ok(false)` when the edit
 /// changed nothing. The route has already checked that the turn belongs to the teacher.
 pub async fn save_part(
@@ -80,14 +70,7 @@ pub async fn save_part(
     req: &SavePart,
 ) -> AppResult<bool> {
     let mut tx = db.begin().await?;
-    let turn = sqlx::query_as::<_, LockedTurn>(
-        "SELECT kind, status, result, interaction_id, session_id
-           FROM prep_turns WHERE id = $1 FOR UPDATE",
-    )
-    .bind(turn_id)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or_else(|| AppError::not_found(store::MSG_TURN_NOT_FOUND))?;
+    let turn = store::lock_turn(&mut tx, turn_id).await?;
 
     if turn.kind != TurnKind::Activity && turn.kind != TurnKind::Kit {
         return Err(AppError::bad_request(MSG_NOT_ACTIVITY));
@@ -113,11 +96,7 @@ pub async fn save_part(
     if turn.status == STATUS_RUNNING {
         return Err(AppError::Conflict(MSG_NOT_DONE.into()));
     }
-    let plan: ActivityPlan = turn
-        .result
-        .clone()
-        .and_then(|r| serde_json::from_value(r).ok())
-        .ok_or(AppError::Conflict(MSG_NOT_DONE.into()))?;
+    let plan: ActivityPlan = turn.plan().ok_or(AppError::Conflict(MSG_NOT_DONE.into()))?;
     let current = part_value(&plan, req.part).map_err(AppError::bad_request)?;
 
     let before = normalised(req.part, &req.before).map_err(AppError::bad_request)?;
