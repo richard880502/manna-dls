@@ -15,6 +15,61 @@ const ALLOWED: readonly string[] = [
   "api/http.ts -> lib/storage.ts",
 ];
 const BASELINE: readonly string[] = [];
+// Hand-written `let alive` / `let cancelled` loader flags per file. Simple loaders move to
+// lib/useLoad; the rest stay here. The counts only go down (#397).
+const LOADER_BASELINE: Record<string, number> = {
+  "components/admin/AiDailyLimit.tsx": 1,
+  "components/admin/AiModelSettings.tsx": 1,
+  "components/admin/CoreExamplesAdmin.tsx": 1,
+  "components/admin/MemorySettings.tsx": 1,
+  "components/admin/PromptsEditor.tsx": 1,
+  "components/avatar/Avatar.tsx": 1,
+  "components/community/MineTab.tsx": 2,
+  "components/community/OwnPicker.tsx": 1,
+  "components/community/Preview.tsx": 1,
+  "components/community/ResourceDetail.tsx": 1,
+  "components/community/ResourceRelations.tsx": 1,
+  "components/community/useCommunityList.ts": 1,
+  "components/community/useResourceList.ts": 1,
+  "components/core/CoreChanges.tsx": 1,
+  "components/core/CoreRevision.tsx": 1,
+  "components/core/RevisionEntry.tsx": 1,
+  "components/home/SetupChecklist.tsx": 1,
+  "components/home/StepwiseDialog.tsx": 1,
+  "components/library/useBrowse.ts": 1,
+  "components/material/LongMaterial.tsx": 1,
+  "components/material/MaterialContent.tsx": 2,
+  "components/material/MaterialLibrary.tsx": 1,
+  "components/material/useAnnotations.ts": 1,
+  "components/memory/MemorySuggestions.tsx": 1,
+  "components/prefs/useHabits.ts": 1,
+  "components/prefs/usePreferenceQuestions.ts": 1,
+  "components/prep/ContextChips.tsx": 1,
+  "components/record/ResumeRun.tsx": 1,
+  "components/settings/KeywordsEditor.tsx": 1,
+  "components/sop/useSop.ts": 1,
+  "components/start/useGuidedDraft.ts": 1,
+  "components/template/TemplateSelect.tsx": 1,
+  "components/unit/UnitIdeas.tsx": 1,
+  "components/worksheet/BlockHistory.tsx": 1,
+  "components/worksheet/TemplateOption.tsx": 1,
+  "components/worksheet/VersionHistory.tsx": 2,
+  "components/worksheet/VocabCheckPanel.tsx": 1,
+  "components/worksheet/workspace/PrintPreviewDialog.tsx": 1,
+  "context/AppContext.tsx": 4,
+  "lib/usePrepSession.ts": 1,
+  "pages/ClassPage.tsx": 1,
+  "pages/CorePage.tsx": 1,
+  "pages/CreatePage.tsx": 3,
+  "pages/LessonPage.tsx": 3,
+  "pages/PrepListPage.tsx": 1,
+  "pages/RemotePage.tsx": 1,
+  "pages/RunReviewPage.tsx": 1,
+  "pages/SettingsPage.tsx": 1,
+  "pages/TemplatePage.tsx": 1,
+  "pages/TemplatesPage.tsx": 1,
+  "pages/WorksheetOpenPage.tsx": 1,
+};
 
 function importPath(node: ts.Node): ts.Node | undefined {
   if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return node.moduleSpecifier;
@@ -36,12 +91,17 @@ const sources = fs.readdirSync(root, { recursive: true })
   .filter((file) => /\.tsx?$/.test(file) && !/^(?:__tests__|test)\//.test(file));
 const sourcePaths = new Set(sources);
 const layerViolations = new Set<string>();
+const loaderFlags = new Map<string, number>();
 const researchImports = new Set<string>();
 const fetchCallers = new Set<string>();
 
 for (const file of sources) {
   const url = new URL(file, root);
-  const source = ts.createSourceFile(file, fs.readFileSync(url, "utf8"), ts.ScriptTarget.Latest);
+  const text = fs.readFileSync(url, "utf8");
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest);
+  if (!file.startsWith("research/")) {
+    loaderFlags.set(file, text.match(/\blet (?:alive|cancelled)\b/g)?.length ?? 0);
+  }
   const fromLayer = layers.get(file.split("/")[0] ?? "");
 
   function visit(node: ts.Node) {
@@ -80,4 +140,22 @@ it("keeps the research bundle out of the application", () => {
 
 it("calls fetch only in the two client modules", () => {
   expect([...fetchCallers].sort()).toEqual(["api/http.ts", "research/client.ts"]);
+});
+
+it("only lowers the hand-written loader baseline", () => {
+  const problems: string[] = [];
+  for (const [file, count] of loaderFlags) {
+    const baseline = LOADER_BASELINE[file] ?? 0;
+    if (count > baseline) {
+      problems.push(`${file}: ${count} let alive/cancelled flags, baseline ${baseline}; use lib/useLoad`);
+    } else if (file in LOADER_BASELINE && count === 0) {
+      problems.push(`${file}: no let alive/cancelled flags left; remove it from LOADER_BASELINE`);
+    } else if (count < baseline) {
+      problems.push(`${file}: ${count} let alive/cancelled flags; lower LOADER_BASELINE from ${baseline} to ${count}`);
+    }
+  }
+  for (const file of Object.keys(LOADER_BASELINE)) {
+    if (!loaderFlags.has(file)) problems.push(`${file}: not a source file; remove it from LOADER_BASELINE`);
+  }
+  expect(problems).toEqual([]);
 });
