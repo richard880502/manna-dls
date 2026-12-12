@@ -29,8 +29,10 @@ use crate::sop::{
     namespace_paragraph_refs, scrub_material_evidence, SopContent, DELETED_MATERIAL_MARK,
 };
 use crate::validation::max_chars_400;
-use crate::worksheet::material::MSG_BAD_SELECTION;
 use crate::AppState;
+
+/// The selected paragraphs are not (any longer) paragraphs of the material.
+pub const MSG_BAD_SELECTION: &str = "選的段落不在這份教材裡。請重新選一次。";
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct MaterialRow {
@@ -102,6 +104,68 @@ fn list_cols() -> String {
 /// [`word_count`] as stored.
 pub fn words(text: &str) -> i32 {
     i32::try_from(word_count(text)).unwrap_or(i32::MAX)
+}
+
+/// The material a SOP version works on: a library material as the SOP steps need it.
+#[derive(Debug, Clone, Serialize)]
+pub struct MaterialText {
+    pub id: i64,
+    /// The material's revision (+1 whenever its text changes).
+    pub version_no: i32,
+    pub kind: String,
+    pub origin: String,
+    pub title: String,
+    pub source_note: String,
+    pub url: Option<String>,
+    pub filename: Option<String>,
+    pub has_file: bool,
+    /// `ready` | `no_text` | `failed` | `not_applicable`: only `ready` has paragraphs.
+    pub text_status: String,
+    pub text_truncated: bool,
+    pub page_count: Option<i32>,
+    pub text: String,
+    pub paragraphs: Vec<Paragraph>,
+    pub word_count: usize,
+    pub created_at: DateTime<Utc>,
+}
+
+impl From<MaterialRow> for MaterialText {
+    fn from(r: MaterialRow) -> Self {
+        Self {
+            id: r.id,
+            version_no: r.revision,
+            kind: r.kind,
+            origin: r.origin,
+            title: r.title,
+            source_note: r.source_note,
+            url: r.url,
+            filename: r.filename,
+            has_file: r.storage_key.is_some(),
+            text_status: r.text_status,
+            text_truncated: r.text_truncated,
+            page_count: r.page_count,
+            word_count: crate::lesson_text::word_count(&r.text),
+            text: r.text,
+            paragraphs: r.paragraphs.0,
+            created_at: r.created_at,
+        }
+    }
+}
+
+impl MaterialText {
+    /// 「name（N 段，M 字）」: never the text itself, since the label is stored with job results.
+    pub fn label(&self) -> String {
+        let name = if self.title.trim().is_empty() {
+            "未命名教材"
+        } else {
+            self.title.trim()
+        };
+        format!(
+            "{name}（{} 段，{} 字）",
+            self.paragraphs.len(),
+            self.word_count
+        )
+    }
 }
 
 /// A lesson that uses a material.

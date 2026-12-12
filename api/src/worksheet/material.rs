@@ -12,6 +12,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::lesson_text::{assign_paragraph_ids, split_paragraphs, Paragraph};
+use crate::materials::store::MSG_BAD_SELECTION;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(default)]
@@ -42,8 +43,6 @@ pub struct MaterialSource {
     pub total_paragraphs: Option<i32>,
 }
 
-/// The selected paragraphs are not (any longer) paragraphs of the material.
-pub const MSG_BAD_SELECTION: &str = "選的段落不在這份教材裡。請重新選一次。";
 /// At most this many paragraph ids are accepted in a selection.
 pub const MAX_SELECTED: usize = 1000;
 
@@ -152,7 +151,10 @@ impl Material {
     }
 
     /// A snapshot of the lesson SOP's material: same paragraphs, same ids.
-    pub fn from_lesson_sop(lesson_id: i64, m: &crate::sop::store::Material) -> (Self, i32) {
+    pub fn from_lesson_sop(
+        lesson_id: i64,
+        m: &crate::materials::store::MaterialText,
+    ) -> (Self, i32) {
         Self::from_library(SOURCE_LESSON_SOP, Some(lesson_id), m)
     }
 
@@ -164,7 +166,7 @@ impl Material {
     pub fn from_library(
         kind: &str,
         lesson_id: Option<i64>,
-        m: &crate::sop::store::Material,
+        m: &crate::materials::store::MaterialText,
     ) -> (Self, i32) {
         let seq = m
             .paragraphs
@@ -205,7 +207,7 @@ impl Material {
     pub fn from_library_selection(
         kind: &str,
         lesson_id: Option<i64>,
-        m: &crate::sop::store::Material,
+        m: &crate::materials::store::MaterialText,
         ids: &[String],
     ) -> Option<(Self, i32)> {
         let chosen: Vec<MaterialParagraph> = m
@@ -314,8 +316,8 @@ impl Material {
 mod tests {
     use super::*;
 
-    fn exam(front: &[bool]) -> crate::sop::store::Material {
-        crate::sop::store::Material {
+    fn exam(front: &[bool]) -> crate::materials::store::MaterialText {
+        crate::materials::store::MaterialText {
             id: 9,
             version_no: 1,
             kind: "pdf".into(),
@@ -395,7 +397,7 @@ mod tests {
     }
     #[test]
     fn a_selection_keeps_only_the_chosen_paragraphs_in_order() {
-        let stored = crate::sop::store::Material {
+        let stored = crate::materials::store::MaterialText {
             id: 7,
             version_no: 2,
             kind: "text".into(),

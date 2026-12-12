@@ -2,13 +2,13 @@
 use super::{check_template_output, checked_request, library_material};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
-use crate::materials::store::{self as material_store, LinkTarget};
+use crate::materials::store::{
+    self as material_store, LinkTarget, MaterialText, MSG_BAD_SELECTION,
+};
 use crate::materials::PastedMaterial;
 use crate::serde_support::double_option;
-use crate::sop::store as sop_store;
 use crate::validation::max_chars_400;
 use crate::worksheet::ai as ws_ai;
-use crate::worksheet::material::MSG_BAD_SELECTION;
 use crate::worksheet::template::{prefill_settings, store as tpl_store};
 use crate::worksheet::{
     auto_filename, auto_title, safe_filename, suggest_direct, Brief, Content, Material,
@@ -374,7 +374,7 @@ pub async fn put_material_selection(
     )
     .map_err(AppError::bad_request)?;
     let row = material_store::usable_text(db, material_id, teacher_id).await?;
-    let stored = sop_store::Material::from(row);
+    let stored = MaterialText::from(row);
     let kind = ws.material.source.kind.clone();
     let lesson_id = ws.material.source.lesson_id;
     let (material, seq) = match &ids {
