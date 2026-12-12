@@ -500,7 +500,6 @@ const AXUM_ALLOWED: &[&str] = &[
     "memory/graph/client.rs",
     "memory/graph/forwarder.rs",
 ];
-const AXUM_TEMPORARY: &[&str] = &["google_login.rs"];
 
 #[test]
 fn axum_stays_in_the_transport_layer() {
@@ -522,16 +521,11 @@ fn axum_stays_in_the_transport_layer() {
             !path.starts_with("routes/")
                 && !path.starts_with("research/")
                 && !AXUM_ALLOWED.contains(&path.as_str())
-                && !AXUM_TEMPORARY.contains(&path.as_str())
         })
         .collect();
-    let obsolete: Vec<_> = AXUM_TEMPORARY
-        .iter()
-        .filter(|&&path| !using_axum.contains(path))
-        .collect();
     assert!(
-        unexpected.is_empty() && obsolete.is_empty(),
-        "Unexpected axum usage: {unexpected:#?}\nRemove unused AXUM_TEMPORARY entries: {obsolete:#?}"
+        unexpected.is_empty(),
+        "Unexpected axum usage: {unexpected:#?}"
     );
 }
 
@@ -539,6 +533,7 @@ const ROUTE_SQL: &[(&str, usize)] = &[
     ("draft_reviews.rs", 24),
     ("core.rs", 4),
     ("lessons.rs", 19),
+    ("google_login.rs", 18),
     ("admin/accounts.rs", 11),
     ("units.rs", 10),
     ("admin/prompts.rs", 9),
