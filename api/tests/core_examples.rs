@@ -216,30 +216,6 @@ async fn import_creates_versions_and_is_idempotent() {
 }
 
 #[tokio::test]
-async fn import_rejects_bad_rows() {
-    let app = test_app!();
-    let pi = app.pi_token().await;
-    let csv = csv_text(&[
-        "BAD-Q1,Unit Echo Speaking,Longman 5 L1,詩歌,遷移,Q2,為什麼要學這個重點？,範例文字二,研究版,",
-        "OK-Q1,Unit Echo Speaking,Longman 5 L1,口語表達,澄清立場,Q1,你希望學生學會什麼？,範例文字一,研究版,",
-    ]);
-    let (s, v) = app
-        .post_csv("/api/admin/core-examples/import", Some(&pi), &csv)
-        .await;
-    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
-    let message = err_message(&v);
-    assert!(message.contains("第 2 列"), "{message}");
-    assert!(message.contains("詩歌"), "{message}");
-
-    let written: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM core_examples WHERE code IN ('BAD-Q1', 'OK-Q1')")
-            .fetch_one(&app.db)
-            .await
-            .unwrap();
-    assert_eq!(written, 0, "a rejected file writes nothing");
-}
-
-#[tokio::test]
 async fn create_update_retire() {
     let app = test_app!();
     let pi = app.pi_token().await;
@@ -725,22 +701,44 @@ async fn import_reads_excel_dates_and_lowercase_question_ids() {
 }
 
 #[tokio::test]
-async fn the_code_import_is_refused() {
+async fn a_bad_import_is_refused_and_writes_nothing() {
     let app = test_app!();
     let pi = app.pi_token().await;
-    let csv = csv_text(&[
-        "import,Unit Alpha Speaking,New Headway 5 L2,口語表達,澄清立場,Q1,你希望學生學會什麼？,範例文字,研究版,",
-    ]);
-    let (s, v) = app
-        .post_csv("/api/admin/core-examples/import", Some(&pi), &csv)
-        .await;
-    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
-    assert!(err_message(&v).contains("範例編號不能是 import。"));
-
-    let written: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM core_examples WHERE code = 'import'")
-            .fetch_one(&app.db)
-            .await
-            .unwrap();
-    assert_eq!(written, 0, "a refused file writes nothing");
+    // (rows, message fragments, codes that must stay unwritten)
+    let cases: [(&[&str], &[&str], &[&str]); 2] = [
+        (
+            &[
+                "BAD-Q1,Unit Echo Speaking,Longman 5 L1,詩歌,遷移,Q2,為什麼要學這個重點？,範例文字二,研究版,",
+                "OK-Q1,Unit Echo Speaking,Longman 5 L1,口語表達,澄清立場,Q1,你希望學生學會什麼？,範例文字一,研究版,",
+            ],
+            &["第 2 列", "詩歌"],
+            &["BAD-Q1", "OK-Q1"],
+        ),
+        (
+            &["import,Unit Alpha Speaking,New Headway 5 L2,口語表達,澄清立場,Q1,你希望學生學會什麼？,範例文字,研究版,"],
+            &["範例編號不能是 import。"],
+            &["import"],
+        ),
+    ];
+    for (rows, fragments, codes) in cases {
+        let (s, v) = app
+            .post_csv(
+                "/api/admin/core-examples/import",
+                Some(&pi),
+                &csv_text(rows),
+            )
+            .await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+        let message = err_message(&v);
+        for fragment in fragments {
+            assert!(message.contains(fragment), "{message}");
+        }
+        let written: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM core_examples WHERE code = ANY($1)")
+                .bind(codes)
+                .fetch_one(&app.db)
+                .await
+                .unwrap();
+        assert_eq!(written, 0, "a rejected file writes nothing: {codes:?}");
+    }
 }

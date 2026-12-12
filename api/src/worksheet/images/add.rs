@@ -369,47 +369,52 @@ mod tests {
     }
 
     #[test]
-    fn draw_slot_fields() {
-        let picture = NewPicture::Draw {
-            description: "兩位學生在教室裡看著一張地圖討論".to_string(),
-            caption: "第 1 題".to_string(),
-        };
-        let slot = new_slot("b3-xa1n1".to_string(), &picture);
-        assert_eq!(slot.id, "b3-xa1n1");
-        assert_eq!(slot.kind, SlotKind::Scene);
-        assert_eq!(slot.purpose_zh, "兩位學生在教室裡看著一張地圖討論");
-        assert_eq!(slot.prompt_en, "兩位學生在教室裡看著一張地圖討論");
-        assert_eq!(slot.alt_en, "兩位學生在教室裡看著一張地圖討論");
-        assert_eq!(slot.caption, "第 1 題");
-    }
-
-    #[test]
-    fn upload_slot_fields() {
-        let picture = NewPicture::Upload {
-            filename: "my.png".to_string(),
-            data: Bytes::from_static(b"not-really-a-picture"),
-            caption: "老師的圖".to_string(),
-        };
-        let slot = new_slot("b3-xa1n1".to_string(), &picture);
-        assert_eq!(slot.id, "b3-xa1n1");
-        assert_eq!(slot.kind, SlotKind::Scene);
-        assert_eq!(slot.purpose_zh, "老師上傳的圖");
-        assert_eq!(slot.prompt_en, "老師的圖");
-        assert_eq!(slot.alt_en, "老師的圖");
-        assert_eq!(slot.caption, "老師的圖");
-    }
-
-    #[test]
-    fn upload_slot_without_a_caption() {
-        let picture = NewPicture::Upload {
-            filename: "my.jpg".to_string(),
-            data: Bytes::from_static(b"not-really-a-picture"),
-            caption: String::new(),
-        };
-        let slot = new_slot("b3-xa1n2".to_string(), &picture);
-        assert_eq!(slot.purpose_zh, "老師上傳的圖");
-        assert_eq!(slot.prompt_en, "");
-        assert_eq!(slot.alt_en, "");
-        assert_eq!(slot.caption, "");
+    fn slot_fields_follow_the_picture() {
+        let draw = "兩位學生在教室裡看著一張地圖討論";
+        let data = Bytes::from_static(b"not-really-a-picture");
+        // (picture, purpose_zh, prompt_en, alt_en, caption)
+        let cases = [
+            (
+                NewPicture::Draw {
+                    description: draw.to_string(),
+                    caption: "第 1 題".to_string(),
+                },
+                draw,
+                draw,
+                draw,
+                "第 1 題",
+            ),
+            (
+                NewPicture::Upload {
+                    filename: "my.png".to_string(),
+                    data: data.clone(),
+                    caption: "老師的圖".to_string(),
+                },
+                "老師上傳的圖",
+                "老師的圖",
+                "老師的圖",
+                "老師的圖",
+            ),
+            (
+                NewPicture::Upload {
+                    filename: "my.jpg".to_string(),
+                    data,
+                    caption: String::new(),
+                },
+                "老師上傳的圖",
+                "",
+                "",
+                "",
+            ),
+        ];
+        for (picture, purpose_zh, prompt_en, alt_en, caption) in cases {
+            let slot = new_slot("b3-xa1n1".to_string(), &picture);
+            assert_eq!(slot.id, "b3-xa1n1");
+            assert_eq!(slot.kind, SlotKind::Scene);
+            assert_eq!(slot.purpose_zh, purpose_zh);
+            assert_eq!(slot.prompt_en, prompt_en);
+            assert_eq!(slot.alt_en, alt_en);
+            assert_eq!(slot.caption, caption);
+        }
     }
 }

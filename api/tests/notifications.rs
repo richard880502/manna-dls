@@ -521,15 +521,6 @@ async fn a_unit_taught_a_few_days_ago_reminds_for_its_revision() {
 }
 
 #[tokio::test]
-async fn a_unit_taught_yesterday_is_not_reminded_yet() {
-    let app = test_app!();
-    let t = app.teacher("T-NOTE-REV-2", "general").await;
-    let unit = pre_unit(&app, &t, "單元甲").await;
-    ended_run_in(&app, &t, unit, 1).await;
-    assert!(of_kind(&list(&app, &t).await, "core_revision_due").is_empty());
-}
-
-#[tokio::test]
 async fn a_unit_taught_again_keeps_one_revision_reminder() {
     let app = test_app!();
     let t = app.teacher("T-NOTE-REV-AGAIN", "general").await;
@@ -548,12 +539,17 @@ async fn a_unit_taught_again_keeps_one_revision_reminder() {
 }
 
 #[tokio::test]
-async fn a_unit_taught_too_long_ago_is_not_reminded() {
+async fn a_unit_taught_yesterday_or_too_long_ago_is_not_reminded() {
     let app = test_app!();
-    let t = app.teacher("T-NOTE-REV-3", "general").await;
-    let unit = pre_unit(&app, &t, "單元甲").await;
-    ended_run_in(&app, &t, unit, 40).await;
-    assert!(of_kind(&list(&app, &t).await, "core_revision_due").is_empty());
+    for (code, days) in [("T-NOTE-REV-2", 1), ("T-NOTE-REV-3", 40)] {
+        let t = app.teacher(code, "general").await;
+        let unit = pre_unit(&app, &t, "單元甲").await;
+        ended_run_in(&app, &t, unit, days).await;
+        assert!(
+            of_kind(&list(&app, &t).await, "core_revision_due").is_empty(),
+            "{days} days ago"
+        );
+    }
 }
 
 #[tokio::test]
