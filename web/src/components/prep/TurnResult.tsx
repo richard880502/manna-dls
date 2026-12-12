@@ -4,7 +4,9 @@ import { MaterialFixButtons } from "../material/LongMaterial";
 import { REGENERATE, RETRY } from "../../lib/longMaterial";
 import { ActivityDownload, KitDownload } from "./KitDownload";
 import { SiopCheckPanel } from "./SiopCheckPanel";
-import { ActivityCard, AskCard, ChatCard, ResourcesCard, ReviseCard, WorksheetTurnCard } from "./TurnCards";
+import { ActivityCard } from "./ActivityCard";
+import { ChatCard } from "./ChatCard";
+import { AskCard, ResourcesCard, ReviseCard, WorksheetTurnCard } from "./TurnCards";
 import {
   WORKING_LINE,
   activityOf,
