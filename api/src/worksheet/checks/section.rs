@@ -2,9 +2,9 @@
 
 use super::*;
 use crate::syllables;
-use crate::worksheet::bloom::Bloom;
 use crate::worksheet::organizer::Organizer;
 use crate::worksheet::table::RawTable;
+use crate::worksheet::Bloom;
 use crate::worksheet::{FMT_CHOICE, FMT_MATCHING};
 
 // ---------------------------------------------------------------- a block made from a template

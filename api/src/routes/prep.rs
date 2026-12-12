@@ -39,13 +39,13 @@ use crate::text::clip_chars;
 use crate::unit_core;
 use crate::validation::max_chars_400;
 use crate::worksheet::ai as ws_ai;
-use crate::worksheet::bloom::Output;
 use crate::worksheet::export;
 use crate::worksheet::safe_filename;
 use crate::worksheet::store as ws_store;
 use crate::worksheet::template::extract as tpl_extract;
 use crate::worksheet::template::store as tpl_store;
 use crate::worksheet::thumbnail as ws_thumbnail;
+use crate::worksheet::Output;
 use crate::AppState;
 
 const MSG_KIND: &str =

@@ -35,7 +35,7 @@ use crate::text::{clip_chars, lines_or, or_blank, or_none, NONE};
 use crate::unit_core;
 use crate::worksheet::assemble::{auto_steps, option_label};
 use crate::worksheet::bloom::{
-    self as bl, Bloom, Output, RawBloomCheck, RawBloomLevel, CHECK_SCHEMA_NAME, LEVEL_SCHEMA_NAME,
+    self as bl, RawBloomCheck, RawBloomLevel, CHECK_SCHEMA_NAME, LEVEL_SCHEMA_NAME,
 };
 use crate::worksheet::checks::{
     evaluate_bloom_check, evaluate_bloom_level, evaluate_tiered_level, BloomCtx, CleanBloomItem,
@@ -46,6 +46,7 @@ use crate::worksheet::{
     Block, BlockKind, Chosen, Item, Level, Material, Origin, Scaffold, ScaffoldType, Settings,
     KIND_EXAMPLE, KIND_STEPS, KIND_WORD_LIST,
 };
+use crate::worksheet::{Bloom, Output};
 use crate::AppState;
 
 pub const KEY_LEVEL: &str = "worksheet_bloom_level";
@@ -744,7 +745,7 @@ fn chosen_for(settings: &Settings, plan: &[(Bloom, usize)]) -> Chosen {
     let asked_levels = if settings.bloom.is_empty() {
         Bloom::ALL.len()
     } else {
-        bl::normalise_levels(&settings.bloom).len()
+        crate::worksheet::normalise_bloom_levels(&settings.bloom).len()
     };
     let mut reasons = vec![bl::summary(plan)];
     match settings.output {
@@ -1179,7 +1180,7 @@ async fn regenerate(
     } else {
         old.items.len()
     }
-    .clamp(1, *bl::QUESTION_COUNT_RANGE.end() as usize);
+    .clamp(1, *crate::worksheet::QUESTION_COUNT_RANGE.end() as usize);
     let formats = formats_for(output, b, &settings.answer_formats);
     let others: Vec<String> = content
         .blocks

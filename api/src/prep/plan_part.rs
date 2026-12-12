@@ -416,7 +416,7 @@ fn roles_ok(n: usize, max: usize) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::worksheet::bloom::Bloom;
+    use crate::worksheet::Bloom;
     use serde_json::json;
 
     fn plan() -> ActivityPlan {

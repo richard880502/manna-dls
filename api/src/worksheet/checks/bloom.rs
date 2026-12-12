@@ -3,9 +3,10 @@
 use super::*;
 use crate::syllables;
 use crate::text::clip_chars;
-use crate::worksheet::bloom::{Bloom, RawBloomCheck, RawBloomLevel, HINT_CHARS, REASON_CHARS};
+use crate::worksheet::bloom::{RawBloomCheck, RawBloomLevel, HINT_CHARS, REASON_CHARS};
 use crate::worksheet::organizer::RawOrganizer;
 use crate::worksheet::table::RawTable;
+use crate::worksheet::Bloom;
 use crate::worksheet::{ItemTier, Level, FMT_TRUE_FALSE};
 
 // ---------------------------------------------------------------- questions of one Bloom level

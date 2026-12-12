@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use crate::objectives::TeacherObjectives;
 use crate::text::{clean_text, clip_chars};
 use crate::text::{contains_cjk, is_cjk};
-use crate::worksheet::bloom::Bloom;
+use crate::worksheet::Bloom;
 
 // ---------------------------------------------------------------- the teacher's objectives
 

@@ -6,7 +6,8 @@
 use serde::Serialize;
 
 use super::{project, Sheet, SheetItem, SheetSupport, SupportLayout};
-use crate::worksheet::tiered::{version_code, SupportKind};
+use crate::worksheet::tiered::version_code;
+use crate::worksheet::SupportKind;
 use crate::worksheet::{Audience, Content, Level, KIND_EXAMPLE, KIND_WORD_LIST};
 
 /// The kinds of support the overlay marks, in the order the summary counts them.

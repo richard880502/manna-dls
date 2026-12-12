@@ -1265,7 +1265,7 @@ mod tests {
         Goal, HigherQuestion, KeyWord, LanguageCategory, Role, StepOption, PHASE_DEVELOP,
         PHASE_WARMUP,
     };
-    use crate::worksheet::bloom::Bloom;
+    use crate::worksheet::Bloom;
     use crate::worksheet::{Item, Scaffold, Vocab};
 
     #[test]

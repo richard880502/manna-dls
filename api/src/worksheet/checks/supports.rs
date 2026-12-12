@@ -4,8 +4,8 @@ use super::*;
 use crate::syllables;
 use crate::text::clip_chars;
 use crate::text::norm;
-use crate::worksheet::bloom::Bloom;
 use crate::worksheet::template::{SupportRole, WsTemplateSupport};
+use crate::worksheet::Bloom;
 use crate::worksheet::{ScaffoldType, ANSWER_FORMATS, FMT_SHORT, KIND_FRAMES};
 
 // ---------------------------------------------------------------- a template block's support boxes

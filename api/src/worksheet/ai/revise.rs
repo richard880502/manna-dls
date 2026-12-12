@@ -21,7 +21,6 @@ use crate::generation::{call, nothing, prep_snapshot, Call, CallFailure, Checked
 use crate::queue::handlers::REF_WORKSHEET_PROPOSAL;
 use crate::text::{clip_chars, lines_or, or_blank, or_none, NONE};
 use crate::validation::max_chars_400;
-use crate::worksheet::bloom::Bloom;
 use crate::worksheet::checks::SectionCtx;
 use crate::worksheet::comments::{self, Comment, Field, STATUS_OPEN};
 use crate::worksheet::images::actions;
@@ -31,6 +30,7 @@ use crate::worksheet::revise::{
     Proposal, RawBlockRevision, Scope, KEY_BLOCK_REVISE, SCAFFOLD, SCHEMA_NAME,
 };
 use crate::worksheet::template::MSG_EXTERNAL;
+use crate::worksheet::Bloom;
 use crate::worksheet::{
     store, Audience, Block, BlockKind, Content, Level, ScaffoldType, ANSWER_FORMATS, MAX_ID_CHARS,
 };

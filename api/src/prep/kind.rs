@@ -1,6 +1,6 @@
 //! Turn kinds, statuses, settings keys and the predicates over them.
 
-use crate::worksheet::bloom::Output;
+use crate::worksheet::Output;
 
 pub const KIND_WORKSHEET: &str = "worksheet";
 pub const KIND_ASSESSMENT: &str = "assessment";

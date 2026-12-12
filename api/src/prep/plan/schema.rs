@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use crate::ai::schema::{enum_of, obj, s_max, strings_max};
 use crate::objectives::TeacherObjectives;
 use crate::prep::plan_part::{PartKind, PartRef};
-use crate::worksheet::bloom::Bloom;
+use crate::worksheet::Bloom;
 
 // ---------------------------------------------------------------- schemas (properties in written order)
 

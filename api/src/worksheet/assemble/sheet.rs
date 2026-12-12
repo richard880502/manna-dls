@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 
-use crate::worksheet::tiered::SupportKind;
+use crate::worksheet::SupportKind;
 use crate::worksheet::{Audience, BlockKind, Bloom, Content, Level, Material, ScaffoldType};
 
 // ---------------------------------------------------------------- projection: one version, one audience

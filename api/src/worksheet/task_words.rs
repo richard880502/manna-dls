@@ -13,7 +13,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::bloom::Output;
+use super::Output;
 use super::{BlockKind, Content, ScaffoldType, Vocab};
 use crate::vocabulary::{self, Lexicon};
 

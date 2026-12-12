@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::text::{english_only, is_verbatim};
-use crate::worksheet::bloom::Bloom;
 use crate::worksheet::schemas::RawWarmup;
+use crate::worksheet::Bloom;
 use crate::worksheet::{student_tasks, ANSWER_FORMATS, FMT_CHOICE, FMT_MATCHING, FMT_SHORT};
 
 // ---------------------------------------------------------------- (d) warm-up

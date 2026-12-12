@@ -19,72 +19,9 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::bloom::Bloom;
+use super::model::{Bloom, SupportKind};
 use super::{Level, FMT_ORGANIZER, FMT_PARAGRAPH, FMT_SHORT, FMT_TABLE};
 use crate::ai::schema::{enum_of, obj, s_max, strings_max};
-
-// ---------------------------------------------------------------- support forms (T3)
-
-/// The support printed under a question, from least to most (T3: 預填較多字的克漏字 → 只給字庫 →
-/// 句型框架 → 句首 → 不給支持). The order of the variants is the amount of support.
-#[derive(
-    Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash, Default,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum SupportKind {
-    #[default]
-    None,
-    SentenceStarter,
-    SentenceFrame,
-    WordBank,
-    Cloze,
-}
-
-impl SupportKind {
-    pub const ALL: [SupportKind; 5] = [
-        SupportKind::None,
-        SupportKind::SentenceStarter,
-        SupportKind::SentenceFrame,
-        SupportKind::WordBank,
-        SupportKind::Cloze,
-    ];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::None => "none",
-            Self::SentenceStarter => "sentence_starter",
-            Self::SentenceFrame => "sentence_frame",
-            Self::WordBank => "word_bank",
-            Self::Cloze => "cloze",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|k| k.as_str() == s.trim())
-    }
-
-    /// The teacher's name of the form.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::None => "不給支持",
-            Self::SentenceStarter => "句首",
-            Self::SentenceFrame => "句型框架",
-            Self::WordBank => "字庫",
-            Self::Cloze => "預填克漏字",
-        }
-    }
-
-    /// The English heading printed above the support on the sheet.
-    pub fn heading(self) -> &'static str {
-        match self {
-            Self::None => "",
-            Self::SentenceStarter => "Start like this",
-            Self::SentenceFrame => "Sentence frame",
-            Self::WordBank => "Word bank",
-            Self::Cloze => "Fill in the blanks",
-        }
-    }
-}
 
 /// The forms each version may use: 基礎版 the most support, 一般版 less, 進階版 none or a starter
 /// (T3). On top of this, every question's support goes strictly down from 基礎版 to 進階版.
@@ -102,30 +39,6 @@ pub fn allowed_kinds(level: Level) -> &'static [SupportKind] {
         ],
         Level::Advanced => &[SupportKind::SentenceStarter, SupportKind::None],
     }
-}
-
-/// One version of a question of a 差異化學習單: the same question, with this version's support
-/// and the answer this version expects (T3–T6).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct ItemTier {
-    pub level: Level,
-    #[serde(default)]
-    pub support_kind: SupportKind,
-    /// The complete sentence a cloze or sentence frame is cut from (T4). Teacher version only.
-    #[serde(default)]
-    pub model_sentence: String,
-    /// What this version prints under the question, one line each; blanks are 「___」.
-    #[serde(default)]
-    pub support: Vec<String>,
-    /// Words printed as a word bank: for a cloze or frame, the words it took out.
-    #[serde(default)]
-    pub word_bank: Vec<String>,
-    /// The answer expected in this version (基礎版 accepts a phrase). Teacher version only.
-    #[serde(default)]
-    pub answer: String,
-    /// How to score the answer in this version (評分說明, Chinese). Teacher version only.
-    #[serde(default)]
-    pub scoring: String,
 }
 
 pub const MAX_SUPPORT_LINES: usize = 4;
