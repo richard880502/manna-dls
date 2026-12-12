@@ -290,9 +290,9 @@ impl MaterialRow {
 mod read;
 use read::check_count;
 pub use read::{
-    by_id, check_selection, detail, list, owned, platform, platform_used_bytes, readable,
-    readable_or_400, usable_text, usage, writable, Usage, MSG_NOT_FOUND, MSG_PLATFORM_READ_ONLY,
-    READABLE_SQL,
+    by_id, check_selection, detail, list, lock_readable_id, ocr_pages, owned, platform,
+    platform_used_bytes, readable, readable_or_400, usable_text, usage, writable, Usage,
+    MSG_NOT_FOUND, MSG_PLATFORM_READ_ONLY, READABLE_SQL,
 };
 
 mod create;
