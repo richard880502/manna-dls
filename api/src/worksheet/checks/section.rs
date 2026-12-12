@@ -1,6 +1,12 @@
 //! A block made from a template, and one block revised.
 
-use super::*;
+use super::items::{
+    blank_check, choice_rule, matching_rule, true_false_check, ChoiceFault, ChoiceRule,
+};
+use super::supports::{section_item, section_text_checks};
+use super::{
+    clean, contains_answer, normalize_choice, Eval, ObjectiveCopy, Tally, CHECK_NOT_AN_OBJECTIVE,
+};
 use crate::syllables;
 use crate::worksheet::organizer::Organizer;
 use crate::worksheet::table::RawTable;

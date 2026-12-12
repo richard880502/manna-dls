@@ -1,6 +1,12 @@
 //! Questions of one Bloom level, and the Bloom judge.
 
-use super::*;
+use super::items::{organizer_of, table_of};
+use super::objective::objective_check;
+use super::section::{item_checks, syllable_answer_from_dictionary};
+use super::{
+    checked_evidence, clean, clean_all, clean_prompt, contains_answer, hint_gives_away,
+    CleanSectionItem, Eval, Evidence, ObjectiveCopy, Tally, CHECK_NOT_AN_OBJECTIVE,
+};
 use crate::syllables;
 use crate::text::clip_chars;
 use crate::worksheet::bloom::{RawBloomCheck, RawBloomLevel, HINT_CHARS, REASON_CHARS};

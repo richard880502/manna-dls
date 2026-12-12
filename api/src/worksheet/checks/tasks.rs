@@ -1,8 +1,15 @@
 //! Step (c): the questions of each paragraph.
 
+use super::items::{
+    blank_check, frame_check, item_wellformed, organizer_of, table_of, true_false_check,
+};
+use super::objective::objective_check;
 use std::collections::HashSet;
 
-use super::*;
+use super::{
+    checked_bloom, checked_evidence, clean, clean_all, clean_prompt, contains_answer,
+    normalize_choice, Eval, Evidence, ObjectiveCopy, Tally, CHECK_NOT_AN_OBJECTIVE,
+};
 use crate::lesson_text::InfoFunction;
 use crate::memory::OptionHabits;
 use crate::text::english_only;

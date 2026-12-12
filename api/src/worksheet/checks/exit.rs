@@ -1,8 +1,15 @@
 //! Step (f): the exit ticket.
 
+use super::items::{
+    blank_check, choice_rule, frame_check, true_false_check, ChoiceFault, ChoiceRule,
+};
+use super::objective::objective_check;
 use std::collections::HashSet;
 
-use super::*;
+use super::{
+    checked_bloom, clean, clean_all, clean_prompt, contains_answer, normalize_choice, Eval,
+    ObjectiveCopy, Tally, CHECK_NOT_AN_OBJECTIVE,
+};
 use crate::lesson_text::ExitKind;
 use crate::text::{english_only, norm};
 use crate::worksheet::schemas::{RawExit, RawExitItem};

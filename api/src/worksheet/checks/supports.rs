@@ -1,6 +1,16 @@
 //! A template block's support boxes.
 
-use super::*;
+use super::items::{organizer_of, table_of, FRAME_PREFIX_NOTE};
+use super::objective::objective_check;
+use super::section::{
+    described, finish_section, item_checks, names_a_resource, section_core,
+    syllable_answer_from_dictionary,
+};
+use super::{
+    clean, clean_all, clean_prompt, greeting_frame, open_format, sentence_frame_only,
+    split_directions, split_frames, verbatim_piece, CleanSection, CleanSectionItem, Eval,
+    ObjectiveCopy, SectionCtx, Tally, CHECK_NOT_AN_OBJECTIVE,
+};
 use crate::syllables;
 use crate::text::clip_chars;
 use crate::text::norm;

@@ -1,6 +1,14 @@
 //! Differentiated worksheet (T1-T6) levels.
 
-use super::*;
+use super::bloom::{
+    clean_example, clean_steps, cut_to_count, shared_item, SharedRaw, BLOOM_CHECKS,
+    TIERED_EXTRA_CHECKS,
+};
+use super::word_count;
+use super::{
+    clean, contains_answer, BloomCtx, CleanBloomItem, CleanBloomLevel, CleanLinking, Eval,
+    ObjectiveCopy, Tally,
+};
 use crate::text::clip_chars;
 use crate::worksheet::tiered::{RawLinkingWords, RawTieredLevel, RawVersion};
 use crate::worksheet::{ItemTier, Level, FMT_TABLE};

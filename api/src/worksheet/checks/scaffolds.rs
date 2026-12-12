@@ -1,6 +1,10 @@
 //! Step (e): scaffolds (steps, frames, hints, word banks).
 
-use super::*;
+use super::supports::push_new;
+use super::{
+    clean, clean_all, contains_answer, has_blank_marker, hint_gives_away, mentions_frame,
+    repeated_frame_end, split_frames, Eval, Tally,
+};
 use crate::text::clip_chars;
 use crate::text::english_only;
 use crate::worksheet::schemas::{RawScaffoldSet, RawScaffolds, TARGET_WARMUP};
