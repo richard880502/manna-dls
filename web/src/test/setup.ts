@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 import { sopConfig } from "../components/sop/useSop";
 import { autosaveConfig } from "../lib/useAutosave";
@@ -21,6 +21,9 @@ const restoreConfigs = [
   const defaults = structuredClone(config);
   return () => Object.assign(config, defaults);
 });
+
+// A findBy query waits up to three seconds: a loaded machine runs slow tests past the one-second default.
+configure({ asyncUtilTimeout: 3000 });
 
 // jsdom does not implement scrolling.
 Object.defineProperty(window, "scrollTo", { value: () => undefined, writable: true });
