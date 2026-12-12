@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::ai::schemas::IcapLevel;
-use crate::audit::log_usage;
+use crate::audit::{events, log_usage};
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
 use crate::lesson_store::{
@@ -147,9 +147,9 @@ pub async fn create(
     log_usage(
         &state.db,
         teacher.id(),
-        "lesson_created",
+        events::LESSON_CREATED,
         json!({
-            "lesson_id": lesson.id, "unit_id": lesson.unit_id, "entry": entry,
+            "lesson_id": lesson.id, "unit_id": lesson.unit_id, (events::KEY_ENTRY): entry,
             "ui_version": entry.map(|_| HOME_UI_VERSION),
         }),
     )

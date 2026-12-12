@@ -90,10 +90,11 @@ impl Guard {
                     if self.enter_cooldown() {
                         if let Some(db) = self.events.get().cloned() {
                             tokio::spawn(async move {
-                                let _ = sqlx::query(
-                                    "INSERT INTO usage_logs (event, payload) VALUES ('ai_quota_exhausted', '{}')",
+                                let _ = crate::audit::log_system(
+                                    &db,
+                                    "ai_quota_exhausted",
+                                    serde_json::json!({}),
                                 )
-                                .execute(&db)
                                 .await;
                             });
                         }

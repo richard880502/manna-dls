@@ -11,7 +11,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::audit::log_usage;
+use crate::audit::{events, log_usage};
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
 use crate::materials::store::MSG_BAD_SELECTION;
@@ -198,14 +198,15 @@ async fn spawn_turn(
         store::finish(&state.db, turn.id, Err(message)).await?;
         return Err(e);
     }
-    let mut payload = json!({ "session_id": session.id, "turn_id": turn.id, "kind": kind });
+    let mut payload =
+        json!({ "session_id": session.id, "turn_id": turn.id, (events::KEY_KIND): kind });
     // The teacher's first message: what starts a conversation, made by hand or on opening a
     // worksheet (`prep_session_created.auto`).
     if turn.seq == 1 {
         payload["first"] = json!(true);
     }
     if let Some(template_id) = template_id {
-        payload["template_id"] = json!(template_id);
+        payload[events::KEY_TEMPLATE_ID] = json!(template_id);
     }
     // The worksheet the turn changes (or, for differentiation, starts from).
     if let Some(w) = worksheet_id {
@@ -214,7 +215,7 @@ async fn spawn_turn(
     if !image_ids.is_empty() {
         payload["images"] = json!(image_ids.len());
     }
-    log_usage(&state.db, teacher.id(), "prep_turn_created", payload).await?;
+    log_usage(&state.db, teacher.id(), events::PREP_TURN_CREATED, payload).await?;
     let turn_id = turn.id;
     run::start(
         state,

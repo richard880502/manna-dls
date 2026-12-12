@@ -47,7 +47,12 @@ pub(super) async fn get(
     teacher: AuthTeacher,
     ApiQuery(query): ApiQuery<StatsQuery>,
 ) -> AppResult<Json<Stats>> {
-    let stats = sqlx::query_as(
+    use crate::audit::events::{
+        DRAFT_REVIEW_CHECK_STARTED, KEY_ENTRY, KEY_KIND, KEY_OUTPUT, KEY_PREP_SESSION_ID,
+        KEY_TEMPLATE_ID, LESSON_CREATED, PREP_TURN_CREATED, WORKSHEET_BLOCK_REVISE_STARTED,
+        WORKSHEET_BUNDLE_EXPORTED, WORKSHEET_CREATED, WORKSHEET_EXPORTED,
+    };
+    let sql = format!(
         "WITH bounds AS (
             SELECT CASE WHEN $2 THEN '-infinity'::date
                      ELSE (now() AT TIME ZONE 'Asia/Taipei')::date - 29 END AS day
@@ -85,28 +90,28 @@ pub(super) async fn get(
              WHERE a.teacher_id = $1 AND a.day >= b.day
         ), feature_events AS (
             SELECT CASE event
-                   WHEN 'prep_turn_created' THEN CASE
-                       WHEN payload->>'kind' = 'worksheet' AND payload->>'template_id' IS NOT NULL
+                   WHEN '{PREP_TURN_CREATED}' THEN CASE
+                       WHEN payload->>'{KEY_KIND}' = 'worksheet' AND payload->>'{KEY_TEMPLATE_ID}' IS NOT NULL
                        THEN 'mimic'
-                       WHEN payload->>'kind' IN ('worksheet', 'comprehension', 'tiered', 'activity',
+                       WHEN payload->>'{KEY_KIND}' IN ('worksheet', 'comprehension', 'tiered', 'activity',
                              'assessment', 'kit', 'resources', 'ask', 'chat', 'revise')
-                       THEN payload->>'kind' END
-                   WHEN 'worksheet_created' THEN CASE
-                       WHEN payload->>'prep_session_id' IS NULL THEN CASE
-                           WHEN payload->>'template_id' IS NOT NULL THEN 'mimic'
-                           WHEN payload->>'output' IN ('tiered', 'comprehension') THEN payload->>'output'
+                       THEN payload->>'{KEY_KIND}' END
+                   WHEN '{WORKSHEET_CREATED}' THEN CASE
+                       WHEN payload->>'{KEY_PREP_SESSION_ID}' IS NULL THEN CASE
+                           WHEN payload->>'{KEY_TEMPLATE_ID}' IS NOT NULL THEN 'mimic'
+                           WHEN payload->>'{KEY_OUTPUT}' IN ('tiered', 'comprehension') THEN payload->>'{KEY_OUTPUT}'
                            ELSE 'worksheet' END END
-                   WHEN 'lesson_created' THEN CASE WHEN payload->>'entry' = 'home' THEN 'stepwise' END
-                   WHEN 'draft_review_check_started' THEN 'draft_review'
-                   WHEN 'worksheet_block_revise_started' THEN 'block_revise'
-                   WHEN 'worksheet_exported' THEN 'export'
-                   WHEN 'worksheet_bundle_exported' THEN 'export'
+                   WHEN '{LESSON_CREATED}' THEN CASE WHEN payload->>'{KEY_ENTRY}' = 'home' THEN 'stepwise' END
+                   WHEN '{DRAFT_REVIEW_CHECK_STARTED}' THEN 'draft_review'
+                   WHEN '{WORKSHEET_BLOCK_REVISE_STARTED}' THEN 'block_revise'
+                   WHEN '{WORKSHEET_EXPORTED}' THEN 'export'
+                   WHEN '{WORKSHEET_BUNDLE_EXPORTED}' THEN 'export'
                    END AS kind
               FROM usage_logs, window_start
              WHERE teacher_id = $1 AND created_at >= since
-               AND event IN ('prep_turn_created', 'worksheet_created', 'worksheet_block_revise_started',
-                             'worksheet_exported', 'worksheet_bundle_exported',
-                             'draft_review_check_started', 'lesson_created')
+               AND event IN ('{PREP_TURN_CREATED}', '{WORKSHEET_CREATED}', '{WORKSHEET_BLOCK_REVISE_STARTED}',
+                             '{WORKSHEET_EXPORTED}', '{WORKSHEET_BUNDLE_EXPORTED}',
+                             '{DRAFT_REVIEW_CHECK_STARTED}', '{LESSON_CREATED}')
         ), top_features AS (
             SELECT kind, count(*) AS count FROM feature_events WHERE kind IS NOT NULL
              GROUP BY kind ORDER BY count DESC, kind LIMIT 3
@@ -115,11 +120,12 @@ pub(super) async fn get(
                COALESCE((SELECT jsonb_agg(f ORDER BY f.count DESC, f.kind) FROM top_features f), '[]')
                    AS features
           FROM token_stats, worksheets_done, activity",
-    )
-    .bind(teacher.id())
-    .bind(matches!(query.period, Period::All))
-    .fetch_one(&state.db)
-    .await?;
+    );
+    let stats = sqlx::query_as(&sql)
+        .bind(teacher.id())
+        .bind(matches!(query.period, Period::All))
+        .fetch_one(&state.db)
+        .await?;
     Ok(Json(stats))
 }
 

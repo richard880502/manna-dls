@@ -20,7 +20,7 @@ use crate::application::worksheets::{
     synchronization::{self, ApplySync, LinkLesson, SaveAsLesson},
     CreateOverrides, CreateWorksheet, WorksheetService,
 };
-use crate::audit::log_usage;
+use crate::audit::{events, log_usage};
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiJsonOrDefault, ApiPath, ApiQuery, AppError, AppResult};
 use crate::progress::Progress;
@@ -361,7 +361,7 @@ pub async fn export(
     log_usage(
         db,
         teacher.id(),
-        "worksheet_exported",
+        events::WORKSHEET_EXPORTED,
         json!({
             "worksheet_id": id, "version_no": latest.version_no, "format": format,
             "level": level, "audience": audience, "base": base, "bytes": bytes.len(),
@@ -531,7 +531,7 @@ pub async fn export_bundle(
         let name = format!("{}_匯出.zip", crate::worksheet::safe_filename(&ws.title));
         (name, "application/zip", bytes)
     };
-    log_usage(db, teacher.id(), "worksheet_bundle_exported", json!({
+    log_usage(db, teacher.id(), events::WORKSHEET_BUNDLE_EXPORTED, json!({
         "worksheet_id": id, "version_no": latest.version_no, "parts": parts, "bytes": bytes.len(),
     })).await?;
     Ok(download(&name, content_type, bytes))
