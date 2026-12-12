@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useNavigate } from "react-router";
 import { api, errorMessage } from "../../api/client";
 import type { ObjectiveDraftKind, Unit } from "../../api/types";
 import { ErrorText } from "../common";
@@ -16,12 +16,10 @@ import { type DraftOutcome } from "../objectives/ObjectiveDrafts";
 import {
   SAMPLE_ATTACH,
   sampleFields,
-  sampleName,
   templateSample,
   type Sample,
   type SampleWay,
 } from "../template/SampleChooser";
-import type { FixedPresetId } from "../../lib/bloom";
 import {
   COUNT_MAX,
   COUNT_MIN,
@@ -51,15 +49,10 @@ import {
   KEPT_LINE,
   PICK_PARAGRAPHS,
   RETRY,
-  isLongMaterial,
-  loadHomeDraft,
   longMaterialLine,
   rememberOrigin,
-  saveHomeDraft,
-  selectedLine,
   usedParagraphCount,
   type HomeDraft,
-  type HomeRestore,
 } from "../../lib/longMaterial";
 import { objectiveOptions, type DraftDecision } from "../../lib/objectives";
 import { scrollToEl } from "../../lib/scroll";
@@ -99,18 +92,11 @@ import {
   NO_EDIT,
   QUICK_PLACEHOLDER,
   REQUEST_LABEL,
-  ROW_ARTICLE,
-  ROW_ARTICLE_MIMIC,
-  ROW_LONG,
-  ROW_MODE,
-  ROW_SAMPLE,
-  ROW_SHEET,
   ROW_TOOL,
   SAMPLE_Q,
   SETTINGS_LABEL,
   SETTING_LABEL,
   SETTING_Q,
-  SHEET_KEPT,
   START_GO,
   START_OVER,
   STEP_CONFIRM,
@@ -124,13 +110,13 @@ import {
   lastMode,
   longQuestion,
   rememberMode,
-  startToolOf,
   stepLine,
   type SettingKey,
   type StepKey,
 } from "../../lib/start";
 import { StartAnswers, StartCard, StartOption, StartOptions } from "./StartCard";
 import { StartDrafts, useStartFlow } from "./useStartFlow";
+import { PASTED_KEY, useGuidedDraft } from "./useGuidedDraft";
 
 type StartDialog =
   | { slot: "article"; way: AttachWay }
@@ -140,9 +126,6 @@ type StartDialog =
 
 /** A Bloom preset's name on its card: here 「自動」 is the default, so 均衡 is not called 預設. */
 const presetTitle = (label: string): string => label.replace(/（預設）$/, "");
-
-/** The id the long-material step is remembered under for pasted text (it has no id yet). */
-const PASTED_KEY = -1;
 
 /**
  * The questions of one tool, asked inside the home page's chat window (issue #321): one question at a
@@ -171,54 +154,57 @@ export function GuidedStart({
 }) {
   const ids = useId();
   const navigate = useNavigate();
-  const location = useLocation();
-  // The entry's own saved draft first: it is newer than the state that opened the entry. Only a draft
-  // of this tool counts, and the router state fills the window only when the entry has no saved draft.
-  const [initial] = useState<HomeDraft | null>(() => {
-    const saved = loadHomeDraft(location.key);
-    if (saved?.clicked?.tool === tool) return saved;
-    if (restore) return restore;
-    if (!fromState) return null;
-    const state = (location.state as HomeRestore | null)?.restore ?? null;
-    return state && startToolOf(state) === tool ? state : null;
-  });
-  const [text, setText] = useState(initial?.text ?? "");
-  const [choice, setChoice] = useState<MaterialChoice | null>(initial?.choice ?? null);
-  /** 照我的範本設計's sample; sent only with it. */
-  const [sample, setSample] = useState<Sample | null>(initial?.sample ?? null);
-  /** Materials the teacher said to keep as the article (no worksheet step for them). */
-  const [keptAsText, setKeptAsText] = useState<ReadonlySet<number>>(() => new Set(initial?.keptAsText ?? []));
-  /** 只選要用的段落: the ids used of the attached library material (null: all of it). */
-  const [selection, setSelection] = useState<string[] | null>(initial?.selection ?? null);
-  /** The long-material step was answered with 全部都用 for this material (its id; pasted: -1). */
-  const [longOk, setLongOk] = useState<number | null>(initial?.longOk ?? null);
-  /** 「這是哪個單元的？」, as picked. */
-  const [unitPick, setUnitPick] = useState<number | null>(initial?.unitId ?? null);
-  /** 學生什麼時候做？ and 題數 as typed ("": Manna decides). */
-  const [mode, setMode] = useState<ReadingMode>(initial?.mode ?? lastMode() ?? "during");
-  const [count, setCount] = useState(initial?.count ?? "");
+  const {
+    text,
+    setText,
+    choice,
+    setChoice,
+    sample,
+    setSample,
+    setKeptAsText,
+    selection,
+    setSelection,
+    longOk,
+    setLongOk,
+    unitPick,
+    setUnitPick,
+    mode,
+    setMode,
+    count,
+    setCount,
+    classPick,
+    setClassPick,
+    bloom,
+    setBloom,
+    formats,
+    setFormats,
+    setModeDone,
+    setLater,
+    setEditing,
+    draftNow,
+    stepwise,
+    designing,
+    mimic,
+    picked,
+    paragraphCount,
+    longId,
+    steps,
+    mainSteps,
+    editingStep,
+    answered,
+    current,
+    rowOf,
+  } = useGuidedDraft({ tool, restore, fromState });
   /** 自己填 on the 題數 card: what is typed there, kept apart until 好了. */
   const [ownCount, setOwnCount] = useState<string | null>(null);
   /** 好了 was refused because the typed 題數 is out of range. */
   const [countError, setCountError] = useState(false);
-  /** 這次的設定 (#328): 班級 (null: 不指定), a Bloom preset (null: 自動) and 題型 (empty: 自動). */
-  const [classPick, setClassPick] = useState<number | null>(initial?.classId ?? null);
-  const [bloom, setBloom] = useState<FixedPresetId | null>(initial?.bloom ?? null);
-  const [formats, setFormats] = useState<string[]>(initial?.formats ?? []);
   /** The setting whose card is open (改 on 這次的設定); null: the last card itself. */
   const [setting, setSetting] = useState<SettingKey | null>(null);
   /** The 題型 card's ticks, kept apart until 好了 (不改了 leaves 題型 as it was). */
   const [formatsDraft, setFormatsDraft] = useState<string[]>([]);
   const classes = useActiveClasses();
-  /** How many paragraphs pasted text would become (asked of the server, which owns the rule). */
-  const [counted, setCounted] = useState<{ text: string; count: number } | null>(null);
   const [dialog, setDialog] = useState<StartDialog | null>(null);
-  /** 學生什麼時候做？ was answered on this page. */
-  const [modeDone, setModeDone] = useState(initial?.modeDone ?? false);
-  /** 我想逐步設計: the article is put in later (之後再放). */
-  const [later, setLater] = useState(initial?.later ?? false);
-  /** The answered row whose card is open again (「改」). */
-  const [editing, setEditing] = useState<StepKey | null>(null);
   /** 上次用這個 on the mode card: what this browser chose last time, read once. */
   const [previousMode] = useState<ReadingMode | null>(() => lastMode());
   const boxRef = useRef<HTMLTextAreaElement>(null);
@@ -227,49 +213,6 @@ export function GuidedStart({
   const { openDialog, returnFocus } = useDialogOpener<StartDialog>(setDialog, headingRef);
   useAutoGrow(boxRef, text);
 
-  const draftNow = useCallback(
-    (): HomeDraft => ({
-      text,
-      choice,
-      sample,
-      clicked: { tool },
-      keptAsText: [...keptAsText],
-      selection,
-      longOk,
-      unitId: unitPick,
-      mode,
-      count,
-      modeDone,
-      later,
-      classId: classPick,
-      bloom,
-      formats,
-    }),
-    [text, choice, sample, tool, keptAsText, selection, longOk, unitPick, mode, count, modeDone, later, classPick, bloom, formats],
-  );
-  // Kept per history entry: Back finds the page as it was, even after it was left for a session.
-  useEffect(() => {
-    saveHomeDraft(location.key, draftNow());
-  }, [location.key, draftNow]);
-
-  const pastedText = choice?.way === "paste" ? choice.text : null;
-  useEffect(() => {
-    if (pastedText === null || !pastedText.trim()) return undefined;
-    let alive = true;
-    api
-      .splitPreview(pastedText)
-      .then((res) => alive && setCounted({ text: pastedText, count: res.paragraph_count }))
-      // The step is a convenience: without a count nothing is asked.
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [pastedText]);
-  const pasteCount = pastedText !== null && counted?.text === pastedText ? counted.count : null;
-
-  const stepwise = tool === "stepwise";
-  const designing = tool === "worksheet";
-  const mimic = tool === "mimic";
   const genTool: Tool | null = stepwise ? null : designing ? toolOfMode(mode) : "mimic";
   const kind: KindTool | null = genTool ? kindOf(genTool) : null;
   const asksUnit = !stepwise;
@@ -286,79 +229,7 @@ export function GuidedStart({
   const bloomTotal = countValue ?? (genTool ? defaultCount(genTool) : 8);
   /** Only the 題型 this tool offers. */
   const pickedFormats = genTool ? formatChoices(genTool).filter((f) => formats.includes(f)) : [];
-  const picked = choice?.picked ?? null;
-  const paragraphCount = choice?.way === "paste" ? pasteCount : (picked?.paragraph_count ?? null);
-  const longId = choice?.way === "paste" ? PASTED_KEY : (picked?.id ?? null);
-  const longApplies = !stepwise && isLongMaterial(paragraphCount) && longId !== null;
-  const sheetApplies = designing && picked?.looks_like_worksheet === true;
   const draftsOpen = drafts.state !== null;
-
-  // The steps that apply now, in the order they are asked.
-  const steps: StepKey[] = [];
-  if (stepwise) steps.push("article", "lesson");
-  else if (mimic) {
-    steps.push("sample", "article");
-    if (longApplies) steps.push("long");
-    steps.push("confirm");
-  } else {
-    steps.push("article");
-    if (sheetApplies) steps.push("sheet");
-    if (longApplies) steps.push("long");
-    steps.push("mode", "confirm");
-  }
-  /** The numbered questions: 這份檔案 and 段落 are what Manna found, 最後確認 is the last card. */
-  const mainSteps: StepKey[] = stepwise ? ["article", "lesson"] : mimic ? ["sample", "article"] : ["article", "mode"];
-
-  // A step that no longer applies (the material it was about is gone) is left: the page moves on.
-  /** The step reopened with 改, while it still applies (a step whose material is gone is simply left). */
-  const editingStep = editing !== null && steps.includes(editing) ? editing : null;
-
-  function answered(step: StepKey): boolean {
-    switch (step) {
-      case "sample":
-        return sample !== null;
-      case "article":
-        return choice !== null || (stepwise && later);
-      case "sheet":
-        return picked !== null && keptAsText.has(picked.id);
-      case "long":
-        return selection !== null || longOk === longId;
-      case "mode":
-        return modeDone;
-      default:
-        return false;
-    }
-  }
-
-  const current = editingStep ?? (steps.find((s) => !answered(s)) ?? null);
-
-  function rowOf(step: StepKey): { key: StepKey; label: string; value: string } | null {
-    switch (step) {
-      case "sample":
-        return sample ? { key: step, label: ROW_SAMPLE, value: sampleName(sample) } : null;
-      case "article": {
-        const label = mimic ? ROW_ARTICLE_MIMIC : ROW_ARTICLE;
-        if (!choice) return stepwise && later ? { key: step, label, value: LATER } : null;
-        const title = choiceTitle(choice);
-        return { key: step, label, value: paragraphCount === null ? title : `${title}（${paragraphCount} 段）` };
-      }
-      case "sheet":
-        return { key: step, label: ROW_SHEET, value: SHEET_KEPT };
-      case "long":
-        return {
-          key: step,
-          label: ROW_LONG,
-          value:
-            selection && picked && typeof picked.paragraph_count === "number"
-              ? selectedLine(selection.length, picked.paragraph_count)
-              : USE_ALL,
-        };
-      case "mode":
-        return { key: step, label: ROW_MODE, value: READING_MODES.find((m) => m.mode === mode)?.label ?? mode };
-      default:
-        return null;
-    }
-  }
 
   // 「要做什麼」 is always the first row while a tool is chosen, also while a later row is edited.
   const rows: Array<{ key: StepKey; label: string; value: string }> = [
