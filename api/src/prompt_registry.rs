@@ -103,6 +103,17 @@ const WS_COMMON: [VarSpec; 8] = [
 ];
 
 macro_rules! vars {
+    (ws_common; $($v:expr),* $(,)?) => { &[
+            opt("school_track", "學校類型"),
+            auto("class_profile", "班級特性"),
+            req("objectives_summary", "學習目標（含代號）"),
+            req("passage_numbered", "教材（每段有編號）"),
+            opt("student_task_labels", "學生任務的可選種類"),
+            opt("answer_format_labels", "作答方式的可選種類"),
+            auto("teacher_notes_for_ai", "老師給 AI 的教材註記（有才附上）"),
+            auto("unit_core", "單元想法（CoRe，有寫才附上）"),
+            $($v),*
+    ] };
     ($($v:expr),* $(,)?) => { &[$($v),*] };
 }
 
@@ -186,15 +197,7 @@ pub static REGISTRY: &[PromptInfo] = &[
         group: G_WORKSHEET,
         description: "一般學習單產生的第 1 步：依教材分段設計各區的任務與題目；單獨重做某一區時也用這個。",
         uses_user_template: true,
-        vars: vars![
-            opt("school_track", "學校類型"),
-            auto("class_profile", "班級特性"),
-            req("objectives_summary", "學習目標（含代號）"),
-            req("passage_numbered", "教材（每段有編號）"),
-            opt("student_task_labels", "學生任務的可選種類"),
-            opt("answer_format_labels", "作答方式的可選種類"),
-            auto("teacher_notes_for_ai", "老師給 AI 的教材註記（有才附上）"),
-            auto("unit_core", "單元想法（CoRe，有寫才附上）"),
+        vars: vars![ws_common;
             opt("material_types", "老師勾選的教材類型"),
             opt("minutes", "預計完成時間"),
             req("item_budget", "題數上限"),
@@ -211,15 +214,7 @@ pub static REGISTRY: &[PromptInfo] = &[
         group: G_WORKSHEET,
         description: "一般學習單產生的第 2 步：設計暖身（喚醒背景知識、關鍵字彙）。暖身的指示是活動介紹（In this activity, you will …），作答步驟由程序鷹架另外印。每個關鍵字除了英文解釋，還要給詞性（pos）與簡短中文意思（meaning_zh），印在學習單的 Key Vocabulary 字詞表（Content 欄）；詞性由程式對照詞彙表檢查。「照我的學習單做」不會用這一個，它用「照我的學習單做：每一區的題目」。",
         uses_user_template: true,
-        vars: vars![
-            opt("school_track", "學校類型"),
-            auto("class_profile", "班級特性"),
-            req("objectives_summary", "學習目標（含代號）"),
-            req("passage_numbered", "教材（每段有編號）"),
-            opt("student_task_labels", "學生任務的可選種類"),
-            opt("answer_format_labels", "作答方式的可選種類"),
-            auto("teacher_notes_for_ai", "老師給 AI 的教材註記（有才附上）"),
-            auto("unit_core", "單元想法（CoRe，有寫才附上）"),
+        vars: vars![ws_common;
             opt("vocab_count", "關鍵字彙的數量範圍"),
             opt("teacher_warmup", "老師自己寫的暖身"),
             opt("teacher_vocabulary", "老師指定的字彙"),
@@ -233,15 +228,7 @@ pub static REGISTRY: &[PromptInfo] = &[
         group: G_WORKSHEET,
         description: "一般學習單產生的第 3 步：為每一區設計語言、教學、程序三種鷹架。字詞表鷹架不要重複 Key Vocabulary 已列出的字（印出時，字都已在 Key Vocabulary 裡的字詞表鷹架會被省略）。",
         uses_user_template: true,
-        vars: vars![
-            opt("school_track", "學校類型"),
-            auto("class_profile", "班級特性"),
-            req("objectives_summary", "學習目標（含代號）"),
-            req("passage_numbered", "教材（每段有編號）"),
-            opt("student_task_labels", "學生任務的可選種類"),
-            opt("answer_format_labels", "作答方式的可選種類"),
-            auto("teacher_notes_for_ai", "老師給 AI 的教材註記（有才附上）"),
-            auto("unit_core", "單元想法（CoRe，有寫才附上）"),
+        vars: vars![ws_common;
             opt("verbal_kinds", "語言鷹架的種類"),
             opt("instructional_kinds", "教學鷹架的種類"),
             opt("procedural_kinds", "程序鷹架的種類"),
@@ -255,15 +242,7 @@ pub static REGISTRY: &[PromptInfo] = &[
         group: G_WORKSHEET,
         description: "一般學習單產生的第 4 步：在學習單最後設計出場票（形成性評量、反思）。",
         uses_user_template: true,
-        vars: vars![
-            opt("school_track", "學校類型"),
-            auto("class_profile", "班級特性"),
-            req("objectives_summary", "學習目標（含代號）"),
-            req("passage_numbered", "教材（每段有編號）"),
-            opt("student_task_labels", "學生任務的可選種類"),
-            opt("answer_format_labels", "作答方式的可選種類"),
-            auto("teacher_notes_for_ai", "老師給 AI 的教材註記（有才附上）"),
-            auto("unit_core", "單元想法（CoRe，有寫才附上）"),
+        vars: vars![ws_common;
             req("exit_count", "出場票題數"),
             opt("exit_minutes", "作答分鐘數"),
             opt("teacher_exit", "老師自己寫的出場票"),

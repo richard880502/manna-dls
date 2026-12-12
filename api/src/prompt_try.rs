@@ -100,11 +100,6 @@ struct Prepared {
     paragraphs: Vec<String>,
 }
 
-/// The paragraphs of a pasted passage (blank lines separate them).
-pub fn paragraphs_of(text: &str) -> Vec<String> {
-    crate::sop::split_paragraphs(text)
-}
-
 fn marked(paragraphs: &[String], label: impl Fn(usize) -> String) -> String {
     paragraphs
         .iter()
@@ -147,7 +142,7 @@ fn sample_candidates(paragraphs: &[String]) -> Vec<crate::worksheet::checks::Can
 }
 
 fn prepare(key: &str, sample: &Sample) -> Result<Prepared, String> {
-    let paragraphs = paragraphs_of(&sample.passage);
+    let paragraphs = crate::sop::split_paragraphs(&sample.passage);
     if paragraphs.is_empty() {
         return Err("請先貼上一段教材文字。".to_string());
     }
@@ -420,7 +415,7 @@ fn evaluate(key: &str, output: &Value, p: &Prepared, notes: &mut Vec<String>) ->
             match serde_json::from_value::<crate::objectives::RawDrafts>(output.clone()) {
                 Err(e) => vec![CheckResult::fail("schema", e.to_string())],
                 Ok(raw) => {
-                    let rules = crate::objectives::check_rules(&raw, false);
+                    let rules = crate::objectives::check_rules_after(&raw, false, 0);
                     let mut out = vec![CheckResult::pass("schema")];
                     let stage = crate::objectives::Stage::Content;
                     out.push(CheckResult::check(

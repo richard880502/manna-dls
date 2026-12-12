@@ -93,13 +93,8 @@ pub fn parse_pdfinfo_pages(stdout: &str) -> Option<i32> {
         .and_then(|n| n.trim().parse().ok())
 }
 
-/// Page `page` (from 1) of `pdf` as PNG bytes. The file is written into `dir` and removed.
-pub async fn render_pdf_page(pdf: &Path, dir: &Path, page: i32) -> Result<Vec<u8>, String> {
-    render_pdf_page_at(pdf, dir, page, PAGE_WIDTH_PX).await
-}
-
 /// Page `page` (from 1) of `pdf` as a PNG `width` pixels wide, however tall the page makes it:
-/// OCR ([`render_pdf_page`]) and the previews of worksheets, whose PDFs this server made itself.
+/// OCR and the previews of worksheets, whose PDFs this server made itself.
 pub async fn render_pdf_page_at(
     pdf: &Path,
     dir: &Path,

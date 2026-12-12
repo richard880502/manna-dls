@@ -212,16 +212,6 @@ async fn rank(state: &AppState, candidates: &[&Memory], query: &str) -> Ranking 
 
 /// The habits that go to `module`, with the record of the decision.
 pub async fn select(state: &AppState, all: &[Memory], module: &str, query: &str) -> Selection {
-    select_with_limit(state, all, module, query, MAX_INJECTED_CUSTOM).await
-}
-
-pub async fn select_with_limit(
-    state: &AppState,
-    all: &[Memory],
-    module: &str,
-    query: &str,
-    limit: usize,
-) -> Selection {
     let query: String = query.trim().chars().take(QUERY_CHARS).collect();
     let mut included: Vec<&Memory> = all.iter().filter(|m| !m.is_custom()).collect();
     let (custom, other_scope): (Vec<&Memory>, Vec<&Memory>) =
@@ -235,12 +225,17 @@ pub async fn select_with_limit(
         .map(|m| json!({"id": m.id, "kind": m.kind, "scope": m.scope, "reason": "scope"}))
         .collect();
 
-    let (method, fallback_reason, scores) = if custom.len() <= limit {
+    let (method, fallback_reason, scores) = if custom.len() <= MAX_INJECTED_CUSTOM {
         included.extend(custom.iter().copied());
         ("not_needed", None, HashMap::new())
     } else {
         let ranking = rank(state, &custom, &query).await;
-        let keep: Vec<i64> = ranking.order.iter().copied().take(limit).collect();
+        let keep: Vec<i64> = ranking
+            .order
+            .iter()
+            .copied()
+            .take(MAX_INJECTED_CUSTOM)
+            .collect();
         for m in &custom {
             if keep.contains(&m.id) {
                 included.push(m);
@@ -262,7 +257,7 @@ pub async fn select_with_limit(
     let record = json!({
         "policy": "closed_all+custom_scope_top_k",
         "module": module,
-        "k": limit,
+        "k": MAX_INJECTED_CUSTOM,
         "ranking": method,
         "fallback_reason": fallback_reason,
         "embedding": embedding,

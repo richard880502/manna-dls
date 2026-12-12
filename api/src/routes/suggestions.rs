@@ -113,14 +113,7 @@ pub async fn suggest(
 
     // ---- inputs
     let version = latest_version(&state.db, id).await?;
-    let objective = version
-        .as_ref()
-        .map(|v| v.objective.clone())
-        .unwrap_or_default();
-    let steps = version
-        .as_ref()
-        .map(|v| v.steps.clone())
-        .unwrap_or_default();
+    let (objective, steps) = version.map(|v| (v.objective, v.steps)).unwrap_or_default();
     let steps_text = if steps.is_empty() {
         "（尚未填寫）".to_string()
     } else {

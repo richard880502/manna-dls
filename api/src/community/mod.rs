@@ -1481,10 +1481,6 @@ fn template_of(settings: &Settings, content: &Content) -> AppResult<WsTemplate> 
     Ok(template)
 }
 
-fn saved_template_title(title: &str) -> String {
-    crate::text::with_suffix(title, "（收藏範本）", MAX_TITLE_CHARS)
-}
-
 /// Turns one still-shared worksheet in 我的收藏 into the caller's ready personal template.
 pub async fn use_as_template(
     state: &AppState,
@@ -1512,7 +1508,7 @@ pub async fn use_as_template(
         .ok_or_else(|| AppError::not_found(MSG_NOT_FOUND))?;
     let content = store::latest(&state.db, id).await?.content;
     let template = template_of(&source.settings, &content)?;
-    let title = saved_template_title(&source.title);
+    let title = crate::text::with_suffix(&source.title, "（收藏範本）", MAX_TITLE_CHARS);
     let category =
         crate::materials::catalog::suggest_sample_category(&template.worksheet_kind, &title);
     let row =

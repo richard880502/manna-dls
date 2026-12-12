@@ -264,7 +264,7 @@ async fn recorded(
     let start = Instant::now();
     let result = call.await;
     if let Ok((_, _, usage)) = &result {
-        interactions::record_usage(&state.db, id, *usage).await?;
+        interactions::record_usage_counted(&state.db, id, *usage, 0).await?;
     }
     let latency_ms = elapsed_ms(start);
     let (outcome, finish) = match result {

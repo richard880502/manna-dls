@@ -218,13 +218,6 @@ pub(crate) async fn lock_lesson(
     Ok(())
 }
 
-async fn latest_in_tx(
-    tx: &mut Transaction<'_, Postgres>,
-    lesson_id: i64,
-) -> sqlx::Result<Option<Version>> {
-    latest(&mut **tx, lesson_id).await
-}
-
 async fn material_in_tx(
     tx: &mut Transaction<'_, Postgres>,
     id: i64,
@@ -278,7 +271,7 @@ pub(crate) async fn save_content_in_tx(
     content: &SopContent,
 ) -> AppResult<Version> {
     lock_lesson(tx, lesson_id).await?;
-    let current = latest_in_tx(tx, lesson_id).await?;
+    let current = latest(&mut **tx, lesson_id).await?;
     if let Some(v) = &current {
         if v.content == *content {
             return Ok(v.clone());
@@ -360,7 +353,7 @@ pub(crate) async fn save_material_in_tx(
     text: &str,
 ) -> AppResult<Option<Version>> {
     lock_lesson(tx, lesson_id).await?;
-    let current = latest_in_tx(tx, lesson_id).await?;
+    let current = latest(&mut **tx, lesson_id).await?;
     let target = LinkTarget::Lesson(lesson_id);
 
     if text.trim().is_empty() {
@@ -452,7 +445,7 @@ pub async fn set_material(
 ) -> AppResult<Option<Version>> {
     let mut tx = db.begin().await?;
     lock_lesson(&mut tx, lesson_id).await?;
-    let current = latest_in_tx(&mut tx, lesson_id).await?;
+    let current = latest(&mut *tx, lesson_id).await?;
     let Some(material_id) = material_id else {
         let saved = detach(&mut tx, lesson_id, current).await?;
         tx.commit().await?;

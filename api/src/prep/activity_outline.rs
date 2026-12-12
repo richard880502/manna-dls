@@ -8,6 +8,30 @@ use std::collections::HashMap;
 use crate::text::clip_chars;
 use crate::worksheet::{Block, BlockKind, Content, ScaffoldType};
 
+/// Summarize scaffolds without including any reference answers.
+pub(crate) fn scaffolds_line(b: &Block) -> Option<String> {
+    let scaffolds: Vec<String> = b
+        .scaffolds
+        .iter()
+        .map(|s| match s.kind_type {
+            ScaffoldType::Procedural => format!("{}（{} 步）", s.kind, s.steps.len()),
+            _ => match &s.bank {
+                Some(bank) => format!(
+                    "{}：{}",
+                    s.kind,
+                    bank.words
+                        .iter()
+                        .map(|w| w.word.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+                None => s.kind.clone(),
+            },
+        })
+        .collect();
+    (!scaffolds.is_empty()).then(|| format!("  鷹架：{}", scaffolds.join("；")))
+}
+
 fn kind_name(b: &Block) -> &'static str {
     match b.kind {
         BlockKind::Warmup => "暖身",
@@ -76,27 +100,8 @@ pub fn outline(title: &str, content: &Content, labels: &HashMap<String, String>)
                 clip_chars(i.prompt.trim(), 120)
             ));
         }
-        let scaffolds: Vec<String> = b
-            .scaffolds
-            .iter()
-            .map(|s| match s.kind_type {
-                ScaffoldType::Procedural => format!("{}（{} 步）", s.kind, s.steps.len()),
-                _ => match &s.bank {
-                    Some(bank) => format!(
-                        "{}：{}",
-                        s.kind,
-                        bank.words
-                            .iter()
-                            .map(|w| w.word.as_str())
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ),
-                    None => s.kind.clone(),
-                },
-            })
-            .collect();
-        if !scaffolds.is_empty() {
-            out.push(format!("  鷹架：{}", scaffolds.join("；")));
+        if let Some(line) = scaffolds_line(b) {
+            out.push(line);
         }
         let framed: Vec<String> = b
             .items
