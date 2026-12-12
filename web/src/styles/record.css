@@ -481,11 +481,6 @@
   margin-top: 0;
 }
 
-/* A running lesson: the console's live state is green. */
-.live-classroom .live-status i {
-  background: var(--color-success);
-}
-
 .review-choice .pref-option {
   min-height: var(--control-h);
   padding: 0 var(--space-sm);
