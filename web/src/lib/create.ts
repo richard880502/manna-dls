@@ -148,7 +148,6 @@ export const formatChoices = (tool: Tool): readonly string[] =>
 export const MATERIAL_REQUIRED = "先附上文章或教材";
 
 export const TEXT_MAX = 30000;
-export const OBJECTIVE_MAX = 300;
 export const REQUEST_MAX = 2000;
 
 // ---------------------------------------------------------------- 照我的學習單做 (mimic-contract)

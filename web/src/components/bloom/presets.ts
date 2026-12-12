@@ -2,7 +2,7 @@
 // total become per-level counts by largest remainder. The level ids and Chinese labels are the
 // contract's fixed set; lib/bloom.ts holds the shared table and rule; this file adapts them for the generator.
 
-import { BLOOM_LABEL, BLOOM_ORDER, BLOOM_PRESETS as SHARED_PRESETS, countsFor as sharedCounts } from "../../lib/bloom";
+import { BLOOM_LABEL, BLOOM_ORDER, BLOOM_PRESETS as SHARED_PRESETS, MINUTES_PER_ITEM, countsFor as sharedCounts } from "../../lib/bloom";
 
 export const BLOOM_LEVELS = BLOOM_ORDER;
 export type BloomLevel = (typeof BLOOM_ORDER)[number];
@@ -33,13 +33,10 @@ const BALANCED_PCT: BloomPreset["pct"] = [15, 25, 20, 20, 10, 10];
 export const CUSTOM_LABEL = "自訂";
 export const DEFAULT_PRESET: PresetId = "balanced";
 
-/** Limits from the contract: each level 0–12, the whole set 3–30. */
-export const LEVEL_MAX = 12;
-export const TOTAL_MIN = 3;
-export const TOTAL_MAX = 30;
+export { LEVEL_MAX, TOTAL_MIN, TOTAL_MAX, countsTotal, countsLine } from "../../lib/bloom";
 
 /** 2.5 minutes a question, for the summary line. */
-export const MINUTES_PER_QUESTION = 2.5;
+export const MINUTES_PER_QUESTION = MINUTES_PER_ITEM;
 
 export const emptyCounts = (): BloomCounts => ({
   remember: 0,
@@ -62,20 +59,12 @@ export function presetCounts(pct: BloomPreset["pct"], total: number): BloomCount
   return { ...sharedCounts(preset?.id ?? "balanced", total) };
 }
 
-export const countsTotal = (counts: BloomCounts): number => BLOOM_LEVELS.reduce((sum, l) => sum + counts[l], 0);
-
 /** Only the levels that get questions, for the request body. */
 export function nonZeroCounts(counts: BloomCounts): Partial<BloomCounts> {
   const out: Partial<BloomCounts> = {};
   for (const l of BLOOM_LEVELS) if (counts[l] > 0) out[l] = counts[l];
   return out;
 }
-
-/** 「記憶 1、理解 2、應用 2」 */
-export const countsLine = (counts: BloomCounts): string =>
-  BLOOM_LEVELS.filter((l) => counts[l] > 0)
-    .map((l) => `${BLOOM_ZH[l]} ${counts[l]}`)
-    .join("、");
 
 /** 「約 20 分鐘」 */
 export const minutesLine = (total: number): string => `約 ${Math.round(total * MINUTES_PER_QUESTION)} 分鐘`;
