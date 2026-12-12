@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 
 use super::{Block, BlockKind, Content, Material, Objective, Origin, ScaffoldType};
+use crate::lesson_text;
 use crate::sop::{self, Objective as SopObjective, SopContent, Task, TaskBlock};
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -272,7 +273,7 @@ fn unique_id(wanted: &str, taken: &HashSet<String>) -> String {
 /// Worksheet paragraph id → the SOP material's id of the paragraph with the same text.
 fn paragraph_map(
     material: &Material,
-    sop_paragraphs: &[sop::Paragraph],
+    sop_paragraphs: &[lesson_text::Paragraph],
 ) -> HashMap<String, String> {
     material
         .paragraphs
@@ -292,7 +293,7 @@ pub fn apply(
     content: &mut Content,
     material: &Material,
     sop: &mut SopContent,
-    sop_paragraphs: &[sop::Paragraph],
+    sop_paragraphs: &[lesson_text::Paragraph],
     keys: &[String],
 ) -> usize {
     let wanted: HashSet<&str> = keys.iter().map(String::as_str).collect();
@@ -464,7 +465,7 @@ mod tests {
         );
         assert_eq!(pending(&changes), 3);
         let before = sop.clone();
-        let sop_paragraphs = vec![sop::Paragraph {
+        let sop_paragraphs = vec![lesson_text::Paragraph {
             id: "p9".into(),
             no: 1,
             text: "Two.".into(),

@@ -32,10 +32,10 @@ use crate::ai::interactions::{
 use crate::audit::log_usage;
 use crate::auth::sha256_hex;
 use crate::error::AppResult;
+use crate::lesson_text::{assign_paragraph_ids, Paragraph};
 use crate::materials::detect;
 use crate::materials::exam::PageLines;
 use crate::materials::extract::{Block, Extracted, TextStatus};
-use crate::sop::{assign_paragraph_ids, Paragraph};
 use crate::AppState;
 
 const MSG_INTERNAL: &str = "文字辨識時發生錯誤。請按「用 OCR 重新讀取」再試一次。";

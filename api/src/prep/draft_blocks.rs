@@ -32,12 +32,12 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::draft_check::DraftBlock;
+use crate::lesson_text::{is_heading_like, Paragraph};
 use crate::materials::ocr::html::{
     OcrPage, LABEL_LIST, LABEL_SECTION_HEADER, LABEL_TABLE, PICTURE_LABELS, SKIPPED_LABELS,
 };
 use crate::materials::ocr::job::in_order;
 use crate::materials::{docx, extract};
-use crate::sop::{is_heading_like, Paragraph};
 use crate::validation::MAX_FIELD_CHARS;
 use crate::worksheet::MAX_BLOCKS;
 
@@ -1197,7 +1197,7 @@ mod tests {
             .into_iter()
             .map(|b| b.text)
             .collect();
-        let (paragraphs, _) = crate::sop::assign_paragraph_ids(&[], 0, read);
+        let (paragraphs, _) = crate::lesson_text::assign_paragraph_ids(&[], 0, read);
         let pieces = ocr_pieces(&pages, &paragraphs).expect("the blocks give the paragraphs");
         assert_eq!(
             pieces.iter().map(|p| p.after_picture).collect::<Vec<_>>(),
@@ -1257,7 +1257,7 @@ mod tests {
         }];
         // The material's paragraphs as the OCR job stores them, with their groups and cover.
         let assembled = crate::materials::ocr::job::assemble(&pages);
-        let (mut paragraphs, _) = crate::sop::assign_paragraph_ids(
+        let (mut paragraphs, _) = crate::lesson_text::assign_paragraph_ids(
             &[],
             0,
             assembled.blocks.iter().map(|b| b.text.clone()).collect(),
@@ -1335,7 +1335,7 @@ mod tests {
             .into_iter()
             .map(|b| b.text)
             .collect();
-        let (paragraphs, _) = crate::sop::assign_paragraph_ids(&[], 0, read);
+        let (paragraphs, _) = crate::lesson_text::assign_paragraph_ids(&[], 0, read);
         let pieces = ocr_pieces(&pages, &paragraphs).expect("the blocks give the paragraphs");
         assert_eq!(
             pieces.iter().map(|p| p.page).collect::<Vec<_>>(),

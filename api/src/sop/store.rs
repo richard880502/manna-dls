@@ -10,8 +10,9 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use sqlx::{PgPool, Postgres, Transaction};
 
-use super::{namespace_paragraph_refs, restore_paragraph_refs, Paragraph, SopContent};
+use super::{namespace_paragraph_refs, restore_paragraph_refs, SopContent};
 use crate::error::{AppError, AppResult};
+use crate::lesson_text::Paragraph;
 use crate::materials::store::{self as library, LinkTarget, MaterialRow};
 
 /// The material a SOP version works on: a library material as the SOP steps need it.
@@ -52,7 +53,7 @@ impl From<MaterialRow> for Material {
             text_status: r.text_status,
             text_truncated: r.text_truncated,
             page_count: r.page_count,
-            word_count: super::word_count(&r.text),
+            word_count: crate::lesson_text::word_count(&r.text),
             text: r.text,
             paragraphs: r.paragraphs.0,
             created_at: r.created_at,

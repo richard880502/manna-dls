@@ -403,7 +403,7 @@ pub async fn split_preview(
 ) -> AppResult<Json<Value>> {
     teacher.require(Capability::UseMaterials)?;
     crate::materials::store::check_pasted(&req.text)?;
-    let paragraphs = crate::sop::split_paragraphs(&req.text);
+    let paragraphs = crate::lesson_text::split_paragraphs(&req.text);
     Ok(Json(json!({ "paragraph_count": paragraphs.len() })))
 }
 

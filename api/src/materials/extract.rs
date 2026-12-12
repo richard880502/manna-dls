@@ -4,11 +4,11 @@
 //! (`super::ocr`). Audio and video are stored and previewed, never analysed.
 //!
 //! Positions: every block knows the page it starts on (PDF) and its order; paragraphs are then
-//! numbered by `sop::assign_paragraph_ids`, so a position is 「第 n 段（第 p 頁）」.
+//! numbered by `lesson_text::assign_paragraph_ids`, so a position is 「第 n 段（第 p 頁）」.
 
 use super::exam::{self, normalize_line, PageLines};
 use super::{FileType, MAX_EXTRACTED_CHARS};
-use crate::sop::split_paragraphs;
+use crate::lesson_text::split_paragraphs;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextStatus {
@@ -275,7 +275,7 @@ fn pdf_blocks(pages: &[String]) -> Extracted {
 /// Paragraphs of one PDF page. A PDF only has lines: blank lines part paragraphs when the
 /// extractor produced any; otherwise a line that ends a sentence and stops well short of the
 /// right margin closes a paragraph. Words hyphenated across lines are joined. (The rule is
-/// shared with pasted text that looks hard-wrapped: `sop::wrap`.)
+/// shared with pasted text that looks hard-wrapped: `lesson_text::wrap`.)
 ///
 /// A page set with wide line spacing comes out with a blank line after almost every line: those
 /// blank lines are spacing, not paragraph breaks, when the lines read as wrapped prose.
@@ -290,10 +290,10 @@ pub fn page_blocks(page: &str) -> Vec<String> {
         _ => return Vec::new(),
     };
     let has_blank = inner.iter().any(|l| l.is_empty());
-    if has_blank && is_line_spaced(inner) && crate::sop::wrap::looks_hard_wrapped(&filled) {
-        return crate::sop::wrap::join_wrapped(&filled, true);
+    if has_blank && is_line_spaced(inner) && crate::lesson_text::wrap::looks_hard_wrapped(&filled) {
+        return crate::lesson_text::wrap::join_wrapped(&filled, true);
     }
-    crate::sop::wrap::join_wrapped(&lines, !has_blank)
+    crate::lesson_text::wrap::join_wrapped(&lines, !has_blank)
 }
 
 /// At least four lines, and blank lines after at least 80% of them.

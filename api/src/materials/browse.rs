@@ -22,9 +22,9 @@ use super::catalog::{
 };
 use crate::embedding::Embedder;
 use crate::error::{AppError, AppResult};
+use crate::lesson_text::word_count;
 use crate::material_embeddings::{self, Similar};
 use crate::search::{self, weight, Field, Query};
-use crate::sop::word_count;
 use crate::worksheet::template::WsTemplate;
 
 pub const DEFAULT_LIMIT: i64 = 24;

@@ -264,7 +264,7 @@ pub async fn run_goals(
         ("class_profile", or_blank(&input.profile.text)),
         (
             "passage_numbered",
-            super::super::numbered_passage(paragraphs),
+            crate::lesson_text::numbered_passage(paragraphs),
         ),
         (
             "analysis_summary",

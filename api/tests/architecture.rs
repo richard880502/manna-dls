@@ -321,6 +321,7 @@ const ORDER: &[&str] = &[
     "db",
     "jobs",
     "checks",
+    "lesson_text",
     "auth",
     "identity",
     "storage",

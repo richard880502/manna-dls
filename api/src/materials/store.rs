@@ -24,9 +24,9 @@ use super::{
 use crate::audit::log_usage;
 use crate::auth::{sha256_hex, AuthTeacher, Capability};
 use crate::error::{AppError, AppResult};
+use crate::lesson_text::{assign_paragraph_ids, split_paragraphs, word_count, Paragraph};
 use crate::sop::{
-    assign_paragraph_ids, namespace_paragraph_refs, scrub_material_evidence, split_paragraphs,
-    word_count, Paragraph, SopContent, DELETED_MATERIAL_MARK,
+    namespace_paragraph_refs, scrub_material_evidence, SopContent, DELETED_MATERIAL_MARK,
 };
 use crate::validation::max_chars_400;
 use crate::worksheet::material::MSG_BAD_SELECTION;
