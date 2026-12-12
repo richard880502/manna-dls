@@ -4,6 +4,8 @@ import { UPLOAD_WARNING } from "../../lib/materials";
 import { Dialog } from "../Dialog";
 import { Icon, type IconName } from "../Icon";
 import { useFirstOnPage } from "../OncePerPage";
+import { ARTICLE_HINT } from "../../lib/start";
+import { StartOption } from "../start/StartCard";
 import { LibraryStep, type MaterialChoice, type PickedMaterial } from "./MaterialChooser";
 
 export type AttachWay = "upload" | "library" | "paste";
@@ -20,6 +22,26 @@ export const ARTICLE_WAYS: ReadonlyArray<readonly [AttachWay, string]> = [
   ["library", ATTACH_LABEL.library],
   ["paste", ATTACH_LABEL.paste],
 ];
+
+/**
+ * The three ways to bring in a text (上傳檔案, 從教材挑選, 貼上文字) as start-card options, each with
+ * its line: the guided start and the review start both ask with these (#396).
+ */
+export function ArticleOptions({ disabled, onPick }: { disabled: boolean; onPick: (way: AttachWay) => void }) {
+  return (
+    <>
+      {ARTICLE_WAYS.map(([way, label]) => (
+        <StartOption
+          key={way}
+          title={label}
+          hint={ARTICLE_HINT[way]}
+          disabled={disabled}
+          onClick={() => onPick(way)}
+        />
+      ))}
+    </>
+  );
+}
 
 /** The privacy reminder, said once on the page (an upload form in a dialog may say it instead). */
 export function PrivacyReminder() {
