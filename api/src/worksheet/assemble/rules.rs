@@ -1,6 +1,7 @@
 //! Version rules and the scaffolds that go on a block.
 
 use crate::worksheet::schemas::{RawScaffoldSet, TIER_CHALLENGE, TIER_SUPPORT};
+use crate::worksheet::AnswerFormat;
 use crate::worksheet::{
     Block, BlockKind, Level, Scaffold, ScaffoldType, Settings, FMT_BLANK, FMT_CHOICE, FMT_MATCHING,
     FMT_ORGANIZER, FMT_PARAGRAPH, FMT_TABLE, FMT_TRUE_FALSE, GEN_EXAMPLE, GEN_FRAMES, GEN_GUIDING,
@@ -117,12 +118,7 @@ pub fn answer_lines(answer_format: Option<&str>, _level: Level) -> u8 {
 /// the model did not deliver a usable procedural scaffold, so every block has one (spec §3.3).
 pub fn auto_steps(block: &Block) -> Vec<String> {
     let has = |label: &str| block.student_tasks.iter().any(|t| t == label);
-    let format = |f: &str| {
-        block
-            .items
-            .iter()
-            .any(|i| i.answer_format.as_deref() == Some(f))
-    };
+    let format = |f: AnswerFormat| block.items.iter().any(|i| i.format().as_ref() == Some(&f));
     let mut steps = Vec::new();
     match block.kind {
         BlockKind::Warmup => {
@@ -140,7 +136,7 @@ pub fn auto_steps(block: &Block) -> Vec<String> {
             } else {
                 "Read the paragraph(s) on your own. Then read the questions.".to_string()
             });
-            if format(FMT_TABLE) || format(FMT_ORGANIZER) {
+            if format(AnswerFormat::Table) || format(AnswerFormat::Organizer) {
                 steps.push(
                     "Underline the information you need, then fill in the organizer.".to_string(),
                 );
@@ -160,7 +156,7 @@ pub fn auto_steps(block: &Block) -> Vec<String> {
             } else {
                 steps.push("Write your answers.".to_string());
             }
-            if format(FMT_PARAGRAPH) || has("寫作") {
+            if format(AnswerFormat::Paragraph) || has("寫作") {
                 steps.push(
                     "Read your writing once more and check it against the instructions."
                         .to_string(),
