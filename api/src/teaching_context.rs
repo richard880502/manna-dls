@@ -38,7 +38,6 @@ pub struct LessonRef {
     pub unit_id: i64,
     pub title: String,
     pub unit_title: String,
-    pub class_description: String,
     pub unit_class_profile: String,
     pub my_example: String,
 }
@@ -49,7 +48,7 @@ pub async fn owned_lesson(
     teacher_id: i64,
 ) -> AppResult<LessonRef> {
     sqlx::query_as(
-        "SELECT l.id, l.unit_id, l.title, u.title AS unit_title, l.class_description,
+        "SELECT l.id, l.unit_id, l.title, u.title AS unit_title,
                 u.class_profile AS unit_class_profile, l.my_example
            FROM lessons l JOIN units u ON u.id = l.unit_id
           WHERE l.id = $1 AND u.teacher_id = $2 AND l.deleted_at IS NULL AND u.deleted_at IS NULL",
