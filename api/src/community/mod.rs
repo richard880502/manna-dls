@@ -87,6 +87,7 @@ pub use sharing::{post_for_upload, set_share, ShareName, ShareRequest, ShareStat
 pub(crate) use sharing::{prepare_name, MSG_NEEDS_NAME};
 
 mod wall;
+use wall::page;
 use wall::{
     check_query, clamp, content_of, cover, explain, CardRow, CARD_COLUMNS, CARD_FROM, FIELDS,
     LABELS, OBJECTIVES, REMIXES, STICKERS_OF_P,

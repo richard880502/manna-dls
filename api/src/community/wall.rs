@@ -385,7 +385,7 @@ pub(crate) enum Scope {
     Card(i64, ShareName),
 }
 
-async fn page(db: &PgPool, viewer: i64, q: &Query, scope: Scope) -> AppResult<Page> {
+pub(super) async fn page(db: &PgPool, viewer: i64, q: &Query, scope: Scope) -> AppResult<Page> {
     let saved_only = scope == Scope::Saved;
     let (words, output, level) = check_query(q)?;
     let since_days = check_since_days(q)?;
