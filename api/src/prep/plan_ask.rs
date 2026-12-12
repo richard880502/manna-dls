@@ -15,7 +15,7 @@ use super::activity_outline;
 use super::plan::{part_schema, ActivityPlan};
 use super::plan_part::{apply_part, part_label, part_value, PartRef};
 use super::store::{SessionRow, TurnRow};
-use super::{KIND_ACTIVITY, KIND_KIT, STATUS_RUNNING};
+use super::{TurnKind, STATUS_RUNNING};
 use crate::ai::interactions::Links;
 use crate::ai::schema::{obj, s_max};
 use crate::audit::log_usage;
@@ -85,7 +85,7 @@ pub async fn ask(
     req: &AskPart,
 ) -> AppResult<PartAnswer> {
     let db = &state.db;
-    if turn.kind != KIND_ACTIVITY && turn.kind != KIND_KIT {
+    if turn.kind != TurnKind::Activity && turn.kind != TurnKind::Kit {
         return Err(AppError::bad_request("這一輪不是課堂活動。"));
     }
     if turn.status == STATUS_RUNNING {

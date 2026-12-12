@@ -12,9 +12,8 @@ use sqlx::PgPool;
 use super::run::Queued;
 use super::selfcheck::{self, SiopCheck};
 use super::{
-    is_worksheet_kind, kit_error, SessionOptions, KIND_ACTIVITY, KIND_KIT, KIND_REVISE,
-    KIND_TIERED, KIND_WORKSHEET, STATUS_DONE, STATUS_FAILED, STATUS_RUNNING, WORKSHEET_KINDS,
-    WORKSHEET_ONLY_KINDS,
+    kit_error, SessionOptions, TurnKind, KIND_KIT, KIND_TIERED, STATUS_DONE, STATUS_FAILED,
+    STATUS_RUNNING,
 };
 use crate::error::{AppError, AppResult};
 use crate::progress::{self, Progress, RunStatus, Step, StepStatus, Stored};
@@ -58,7 +57,8 @@ pub struct TurnRow {
     pub id: i64,
     pub session_id: i64,
     pub seq: i32,
-    pub kind: String,
+    #[sqlx(try_from = "String")]
+    pub kind: TurnKind,
     pub request: String,
     pub status: String,
     pub error: Option<String>,
@@ -227,7 +227,7 @@ pub async fn delete(db: &PgPool, id: i64, teacher_id: i64) -> sqlx::Result<Vec<i
 pub async fn start_turn(
     db: &PgPool,
     session_id: i64,
-    kind: &str,
+    kind: TurnKind,
     request: &str,
     template_id: Option<i64>,
     queue: Option<QueueTurn<'_>>,
@@ -255,7 +255,7 @@ pub async fn start_turn(
          RETURNING {TURN_COLS}"
     ))
     .bind(session_id)
-    .bind(kind)
+    .bind(kind.as_str())
     .bind(request)
     .bind(template_id)
     .fetch_one(&mut *tx)
@@ -344,7 +344,7 @@ async fn after_close(
         .bind(session_id)
         .execute(&mut **tx)
         .await?;
-    if status == STATUS_DONE && selfcheck::is_checked(&kind) {
+    if status == STATUS_DONE && TurnKind::parse(&kind).is_some_and(selfcheck::is_checked) {
         selfcheck::open(tx, turn_id).await
     } else {
         Ok(None)
@@ -588,7 +588,7 @@ pub async fn refresh(state: &AppState, session_id: i64) -> AppResult<()> {
             AND kind = ANY($2) AND worksheet_id IS NOT NULL"
     ))
     .bind(session_id)
-    .bind(WORKSHEET_ONLY_KINDS.as_slice())
+    .bind(TurnKind::names_where(TurnKind::is_worksheet_only))
     .fetch_all(db)
     .await?;
     for (turn_id, worksheet_id) in open {
@@ -632,7 +632,7 @@ pub async fn revise_target(db: &PgPool, session_id: i64) -> sqlx::Result<Option<
                   WHERE s.id = $1))",
     )
     .bind(session_id)
-    .bind(WORKSHEET_KINDS.as_slice())
+    .bind(TurnKind::names_where(TurnKind::is_worksheet))
     .fetch_one(db)
     .await
 }
@@ -790,8 +790,8 @@ const PREVIEW_CHARS: usize = 200;
 /// start of the answer; anything else the request.
 fn preview_text(row: &SummaryRow) -> Option<String> {
     let mut lines: Vec<String> = Vec::new();
-    match row.turn_kind.as_deref() {
-        Some("activity" | "kit") if row.plan_title.is_some() => {
+    match row.turn_kind.as_deref().and_then(TurnKind::parse) {
+        Some(TurnKind::Activity | TurnKind::Kit) if row.plan_title.is_some() => {
             lines.extend(row.plan_title.clone());
             if let Some(Value::Array(steps)) = row.plan_steps.as_ref().map(|s| &s.0) {
                 for (i, step) in steps.iter().filter_map(Value::as_str).enumerate() {
@@ -799,11 +799,21 @@ fn preview_text(row: &SummaryRow) -> Option<String> {
                 }
             }
         }
-        Some("ask" | "chat") => {
+        Some(TurnKind::Ask | TurnKind::Chat) => {
             lines.extend(row.turn_request.clone());
             lines.extend(row.answer_start.clone());
         }
-        _ => lines.extend(row.turn_request.clone()),
+        Some(
+            TurnKind::Worksheet
+            | TurnKind::Assessment
+            | TurnKind::Activity
+            | TurnKind::Resources
+            | TurnKind::Revise
+            | TurnKind::Comprehension
+            | TurnKind::Tiered
+            | TurnKind::Kit,
+        )
+        | None => lines.extend(row.turn_request.clone()),
     }
     let text = lines
         .iter()
@@ -984,7 +994,7 @@ pub struct TurnOcr {
 pub struct Turn {
     pub id: i64,
     pub seq: i32,
-    pub kind: String,
+    pub kind: TurnKind,
     pub request: String,
     pub status: String,
     pub error: Option<String>,
@@ -1209,7 +1219,7 @@ fn turn_progress(
     ocr: Option<TurnOcr>,
     check: Option<&SiopCheck>,
 ) -> Option<Progress> {
-    let kind = r.kind.as_str();
+    let kind = r.kind;
     let running = r.status == STATUS_RUNNING;
     let mut open = running;
     let own: Option<Vec<Step>> = r
@@ -1229,8 +1239,8 @@ fn turn_progress(
         steps
     });
     let mut steps: Vec<Step> = match kind {
-        KIND_ACTIVITY | KIND_REVISE | super::KIND_CHAT => own?,
-        KIND_KIT => {
+        TurnKind::Activity | TurnKind::Revise | TurnKind::Chat => own?,
+        TurnKind::Kit => {
             let own = own?;
             match ws_steps {
                 Some(ws) => progress::merge(own, ws),
@@ -1243,9 +1253,9 @@ fn turn_progress(
                 None => own,
             }
         }
-        _ if is_worksheet_kind(kind) => {
+        TurnKind::Worksheet | TurnKind::Assessment | TurnKind::Comprehension | TurnKind::Tiered => {
             let mut list = Vec::new();
-            if kind == KIND_WORKSHEET && r.template_id.is_some() {
+            if kind == TurnKind::Worksheet && r.template_id.is_some() {
                 list.push(sample_step(r, ocr));
             }
             match (r.worksheet_id, ws_steps) {
@@ -1257,7 +1267,7 @@ fn turn_progress(
             }
             list
         }
-        _ => return None,
+        TurnKind::Resources | TurnKind::Ask => return None,
     };
     if selfcheck::is_checked(kind) {
         steps.extend(siop_step(r, check));
@@ -1352,7 +1362,7 @@ pub async fn session(state: &AppState, id: i64) -> AppResult<Session> {
     let ocrs = turn_ocrs(&state.db, &waiting).await?;
     for mut r in rows {
         // 「這一輪的修改目前還能整輪復原」: the blocks it changed are still as it left them.
-        if r.kind == super::KIND_CHAT && r.result.as_ref().is_some_and(|v| v["undoable"] == true) {
+        if r.kind == TurnKind::Chat && r.result.as_ref().is_some_and(|v| v["undoable"] == true) {
             let ws_id = r
                 .chat_undo
                 .as_ref()
@@ -1387,7 +1397,7 @@ pub async fn session(state: &AppState, id: i64) -> AppResult<Session> {
             (Some(t), true, None) => ocrs.get(&t).copied(),
             _ => None,
         };
-        let siop_check = selfcheck::is_checked(&r.kind).then(|| checks.remove(&r.id));
+        let siop_check = selfcheck::is_checked(r.kind).then(|| checks.remove(&r.id));
         // Only the turns whose progress the page can use keep their row for it (below).
         let keep = wants_progress(
             &r,
@@ -1429,7 +1439,7 @@ pub async fn session(state: &AppState, id: i64) -> AppResult<Session> {
         .filter_map(|(t, keep)| {
             let r = keep.as_ref()?;
             let w = t.worksheet.as_ref()?;
-            (is_worksheet_kind(&r.kind) || r.kind == KIND_KIT).then_some(ws_ai::RunRef {
+            r.kind.is_worksheet().then_some(ws_ai::RunRef {
                 worksheet_id: w.id,
                 run_no: 1,
                 running: w.running,
@@ -1462,13 +1472,13 @@ pub async fn session(state: &AppState, id: i64) -> AppResult<Session> {
     let running = out.iter().any(|t| t.status == STATUS_RUNNING);
     let next = if summary.material.is_some()
         && out.iter().any(|t| {
-            super::is_differentiation_source(&t.kind)
+            t.kind.is_differentiation_source()
                 && t.status == STATUS_DONE
                 && t.worksheet.as_ref().is_some_and(|w| !w.running)
         })
         && !out
             .iter()
-            .any(|t| t.kind == KIND_TIERED && t.status == STATUS_DONE)
+            .any(|t| t.kind == TurnKind::Tiered && t.status == STATUS_DONE)
     {
         vec![KIND_TIERED]
     } else {

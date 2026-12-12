@@ -22,9 +22,7 @@ use super::activity::activity;
 use super::resources::resources;
 use super::store::{self, SessionRow, TurnRow};
 use super::worksheet::start_worksheet;
-use super::{
-    is_worksheet_kind, KIND_ACTIVITY, KIND_CHAT, KIND_KIT, KIND_RESOURCES, KIND_WORKSHEET,
-};
+use super::TurnKind;
 use crate::ai::pipeline::Links;
 use crate::error::{AppError, AppResult};
 use crate::progress::{self, Sink, Step, Tracker};
@@ -74,8 +72,8 @@ impl TurnInput {
 /// kinds are spawned.
 pub async fn start(state: &AppState, input: TurnInput) -> AppResult<()> {
     state.ai.remember_turn(input.turn.id);
-    let kind = input.turn.kind.as_str();
-    if let (KIND_WORKSHEET, Some(template_id)) = (kind, input.turn.template_id) {
+    let kind = input.turn.kind;
+    if let (TurnKind::Worksheet, Some(template_id)) = (kind, input.turn.template_id) {
         let teacher_id = input.session.teacher_id;
         match tpl_store::find(&state.db, template_id, teacher_id).await? {
             Some(t) if t.status == tpl_store::STATUS_EXTRACTING => {
@@ -93,7 +91,7 @@ pub async fn start(state: &AppState, input: TurnInput) -> AppResult<()> {
     // The steps the turn runs itself are shown from the start (docs/API.md「產生進度」).
     let tracker = open_progress(state, &input).await;
     let queued = state.config.ai_queue_enabled;
-    if kind == KIND_KIT {
+    if kind == TurnKind::Kit {
         let worksheet_error = start_worksheet(state, &input)
             .await
             .err()
@@ -110,7 +108,7 @@ pub async fn start(state: &AppState, input: TurnInput) -> AppResult<()> {
         spawn_kit(state, input, worksheet_error, tracker);
         return Ok(());
     }
-    if is_worksheet_kind(kind) {
+    if kind.is_worksheet() {
         if let Err(e) = start_worksheet(state, &input).await {
             let message = worksheet_failure(&input, &e);
             store::finish(&state.db, input.turn.id, Err(message)).await?;
@@ -129,8 +127,8 @@ pub async fn start(state: &AppState, input: TurnInput) -> AppResult<()> {
 /// Turn kinds that run as a `prep_turn` queue job made together with the turn. The worksheet
 /// kinds have no job of their own (their generation is a `worksheet_run` job), `kit` makes its
 /// plan's job after its worksheet, and `resources` calls no text model.
-pub fn queued_kind(kind: &str) -> bool {
-    matches!(kind, KIND_ACTIVITY | KIND_CHAT)
+pub fn queued_kind(kind: TurnKind) -> bool {
+    matches!(kind, TurnKind::Activity | TurnKind::Chat)
 }
 
 async fn enqueue_kit_plan(
@@ -192,7 +190,7 @@ pub async fn run_queued(state: &AppState, q: Queued) -> AppResult<()> {
         // After a restart: the settings in force now.
         state.ai.remember_turn(turn.id);
     }
-    let kit = turn.kind == KIND_KIT;
+    let kit = turn.kind == TurnKind::Kit;
     let input = TurnInput {
         turn,
         session,
@@ -214,21 +212,27 @@ pub const L_READ_WORKSHEET: &str = "讀學習單";
 
 /// The steps a turn of `kind` runs itself. `None` for the kinds whose work is their worksheet's
 /// generation (the worksheet keeps its own steps) and for the short ones (找教學資源).
-pub fn own_steps(kind: &str) -> Option<Vec<Step>> {
+pub fn own_steps(kind: TurnKind) -> Option<Vec<Step>> {
     match kind {
-        KIND_ACTIVITY | KIND_KIT => Some(vec![
+        TurnKind::Activity | TurnKind::Kit => Some(vec![
             Step::new(progress::READ, progress::L_READ),
             Step::new(progress::CURRICULUM, progress::L_CURRICULUM),
             Step::new(progress::PLAN, progress::L_PLAN),
         ]),
-        KIND_CHAT => Some(vec![Step::new(progress::READ, L_READ_WORKSHEET)]),
-        _ => None,
+        TurnKind::Chat => Some(vec![Step::new(progress::READ, L_READ_WORKSHEET)]),
+        TurnKind::Worksheet
+        | TurnKind::Assessment
+        | TurnKind::Resources
+        | TurnKind::Ask
+        | TurnKind::Revise
+        | TurnKind::Comprehension
+        | TurnKind::Tiered => None,
     }
 }
 
 /// Starts the progress of a turn's own steps (a tracker that writes nothing for the others).
 async fn open_progress(state: &AppState, input: &TurnInput) -> Arc<Tracker> {
-    match own_steps(&input.turn.kind) {
+    match own_steps(input.turn.kind) {
         Some(steps) => Tracker::open(Sink::Turn(state.db.clone(), input.turn.id), 0, steps).await,
         None => Tracker::off(),
     }
@@ -411,12 +415,19 @@ fn spawn_after_template(state: &AppState, input: TurnInput, template_id: i64) {
 }
 
 async fn run(state: &AppState, input: &TurnInput, progress: &Arc<Tracker>) -> AppResult<Outcome> {
-    match input.turn.kind.as_str() {
-        KIND_ACTIVITY => activity(state, input, progress).await,
-        KIND_RESOURCES => resources(state, input).await,
-        KIND_CHAT => super::chat::run(state, input, progress).await,
-        other => Err(AppError::Internal(anyhow::anyhow!(
-            "prep turn kind {other} is not run in the background"
+    match input.turn.kind {
+        TurnKind::Activity => activity(state, input, progress).await,
+        TurnKind::Resources => resources(state, input).await,
+        TurnKind::Chat => super::chat::run(state, input, progress).await,
+        other @ (TurnKind::Worksheet
+        | TurnKind::Assessment
+        | TurnKind::Ask
+        | TurnKind::Revise
+        | TurnKind::Comprehension
+        | TurnKind::Tiered
+        | TurnKind::Kit) => Err(AppError::Internal(anyhow::anyhow!(
+            "prep turn kind {} is not run in the background",
+            other.as_str()
         ))),
     }
 }
