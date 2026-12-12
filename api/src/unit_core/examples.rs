@@ -9,6 +9,8 @@
 use std::collections::{BTreeMap, HashSet};
 
 use chrono::NaiveDate;
+use sqlx::postgres::PgQueryResult;
+use sqlx::{PgPool, Postgres, Transaction};
 
 /// The three unit types (key, label), in display order.
 pub const UNIT_TYPES: [(&str, &str); 3] = [
@@ -486,6 +488,107 @@ fn first_group_with<'a>(
         }
     }
     None
+}
+
+/// Writes one version of an example; `created_by` is the teacher who wrote it. The version is one
+/// more than the highest version of this code so far, retired or not.
+pub async fn insert_version(
+    tx: &mut Transaction<'_, Postgres>,
+    input: &ExampleInput,
+    teacher_id: i64,
+) -> sqlx::Result<CoreExample> {
+    sqlx::query_as::<_, CoreExample>(&format!(
+        "INSERT INTO core_examples (code, version, source_unit, textbook, unit_type, big_idea, \
+         question_id, question_prompt, body, version_label, revised_on, created_by) \
+         VALUES ($1, (SELECT COALESCE(MAX(version), 0) + 1 FROM core_examples WHERE code = $1), \
+         $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) \
+         RETURNING {EXAMPLE_COLUMNS}"
+    ))
+    .bind(&input.code)
+    .bind(&input.source_unit)
+    .bind(&input.textbook)
+    .bind(&input.unit_type)
+    .bind(&input.big_idea)
+    .bind(&input.question_id)
+    .bind(&input.question_prompt)
+    .bind(&input.body)
+    .bind(&input.version_label)
+    .bind(input.revised_on)
+    .bind(teacher_id)
+    .fetch_one(&mut **tx)
+    .await
+}
+
+/// Serializes every back-office write to the example library: the advisory lock the import already
+/// uses, so a create, edit, retire or import never interleaves with another one.
+pub async fn lock_examples(tx: &mut Transaction<'_, Postgres>) -> sqlx::Result<PgQueryResult> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+        .bind("import:core_examples")
+        .execute(&mut **tx)
+        .await
+}
+
+pub async fn list_active(db: &PgPool) -> sqlx::Result<Vec<CoreExample>> {
+    sqlx::query_as::<_, CoreExample>(&format!(
+        "SELECT {EXAMPLE_COLUMNS} FROM core_examples WHERE retired_at IS NULL \
+         ORDER BY source_unit, textbook, question_id, code"
+    ))
+    .fetch_all(db)
+    .await
+}
+
+pub async fn code_taken(
+    tx: &mut Transaction<'_, Postgres>,
+    code: &str,
+) -> sqlx::Result<Option<i64>> {
+    sqlx::query_scalar("SELECT id FROM core_examples WHERE code = $1 AND retired_at IS NULL")
+        .bind(code)
+        .fetch_optional(&mut **tx)
+        .await
+}
+
+pub async fn current_for_update(
+    tx: &mut Transaction<'_, Postgres>,
+    code: &str,
+) -> sqlx::Result<Option<CoreExample>> {
+    sqlx::query_as::<_, CoreExample>(&format!(
+        "SELECT {EXAMPLE_COLUMNS} FROM core_examples \
+         WHERE code = $1 AND retired_at IS NULL FOR UPDATE"
+    ))
+    .bind(code)
+    .fetch_optional(&mut **tx)
+    .await
+}
+
+pub async fn retire_by_id(tx: &mut Transaction<'_, Postgres>, id: i64) -> sqlx::Result<u64> {
+    sqlx::query("UPDATE core_examples SET retired_at = now() WHERE id = $1 AND retired_at IS NULL")
+        .bind(id)
+        .execute(&mut **tx)
+        .await
+        .map(|done| done.rows_affected())
+}
+
+pub async fn retire_by_code(tx: &mut Transaction<'_, Postgres>, code: &str) -> sqlx::Result<u64> {
+    sqlx::query(
+        "UPDATE core_examples SET retired_at = now() WHERE code = $1 AND retired_at IS NULL",
+    )
+    .bind(code)
+    .execute(&mut **tx)
+    .await
+    .map(|done| done.rows_affected())
+}
+
+pub async fn active_by_codes(
+    tx: &mut Transaction<'_, Postgres>,
+    codes: &[&str],
+) -> sqlx::Result<Vec<CoreExample>> {
+    sqlx::query_as::<_, CoreExample>(&format!(
+        "SELECT {EXAMPLE_COLUMNS} FROM core_examples \
+         WHERE retired_at IS NULL AND code = ANY($1)"
+    ))
+    .bind(codes)
+    .fetch_all(&mut **tx)
+    .await
 }
 
 #[cfg(test)]
