@@ -10,9 +10,9 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
-use super::{Block, BlockKind, Content, Material, Objective, Origin, ScaffoldType};
 use crate::lesson_text;
 use crate::sop::{self, Objective as SopObjective, SopContent, Task, TaskBlock};
+use crate::worksheet::{Block, BlockKind, Content, Material, Objective, Origin, ScaffoldType};
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Change {
