@@ -9,6 +9,7 @@ import { BlockPicker } from "./BlockPicker";
 import { Counts } from "./Counts";
 import { PostExtras } from "./PostText";
 import { ReportButton } from "./ReportDialog";
+import { SaveButton } from "./SaveButton";
 import { StickerRow } from "./StickerRow";
 import { outputLabel } from "./labels";
 import { OwnerName } from "./OwnerName";
@@ -118,17 +119,7 @@ export function PreviewOverlay({
             <p className="field-hint">這是你分享的學習單，其他老師看到的就是這個樣子。</p>
           ) : (
             <div className="button-row">
-              <button
-                type="button"
-                className="secondary-button"
-                aria-pressed={card.saved}
-                aria-disabled={busy || undefined}
-                onClick={() => {
-                  if (!busy) onToggleSave(card);
-                }}
-              >
-                收藏
-              </button>
+              <SaveButton card={card} busy={busy} onToggle={() => onToggleSave(card)} />
               {card.allow_remix ? (
                 <button type="button" className="primary-button" disabled={busy} onClick={() => onRemix(card)}>
                   拿來改

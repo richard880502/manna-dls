@@ -5,6 +5,7 @@ import { Counts } from "./Counts";
 import { LINK_KIND_LABEL, linkText } from "./post";
 import { PostPicture } from "./PostText";
 import { OwnerName } from "./OwnerName";
+import { SaveButton } from "./SaveButton";
 
 const CHIPS_SHOWN = 3;
 
@@ -40,17 +41,7 @@ export function ResourceTile({
         </button>
         <div className="com-hover-acts">
           {!card.is_mine && (
-            <button
-              type="button"
-              className="secondary-button"
-              aria-pressed={card.saved}
-              aria-disabled={busy || undefined}
-              onClick={() => {
-                if (!busy) onToggleSave(card);
-              }}
-            >
-              收藏
-            </button>
+            <SaveButton card={card} busy={busy} onToggle={() => onToggleSave(card)} />
           )}
         </div>
       </div>

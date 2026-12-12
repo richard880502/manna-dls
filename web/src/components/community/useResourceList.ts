@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, api, errorMessage } from "../../api/client";
 import type { ResourceCard, ResourceQuery } from "../../api/types";
+import { useLoadMore } from "./useLoadMore";
 
 interface Loaded {
   /** The query (and retry count) this was loaded for: a different one is loading again. */
@@ -17,8 +18,6 @@ interface Loaded {
  */
 export function useResourceList(kind: "explore" | "saved" | "teacher", query: ResourceQuery, teacher = "") {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [moreError, setMoreError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -52,27 +51,8 @@ export function useResourceList(kind: "explore" | "saved" | "teacher", query: Re
 
   const current = loaded !== null && loaded.key === key ? loaded : null;
 
-  const loadMore = useCallback(async () => {
-    if (current === null) return;
-    setLoadingMore(true);
-    setMoreError(null);
-    try {
-      const page = await fetcher({ q, sort, offset: current.items.length });
-      setLoaded((now) =>
-        now === null || now.key !== key
-          ? now
-          : {
-              ...now,
-              total: page.total,
-              items: [...now.items, ...page.items.filter((c) => !now.items.some((x) => x.id === c.id))],
-            },
-      );
-    } catch (err) {
-      setMoreError(errorMessage(err));
-    } finally {
-      setLoadingMore(false);
-    }
-  }, [fetcher, current, key, q, sort]);
+  const fetchPage = useCallback((offset: number) => fetcher({ q, sort, offset }), [fetcher, q, sort]);
+  const { loadMore, loadingMore, moreError } = useLoadMore(current, key, fetchPage, setLoaded);
 
   /** Changes one card in place, or takes it out (`null`: no longer there). */
   const patch = useCallback((id: number, change: Partial<ResourceCard> | null) => {

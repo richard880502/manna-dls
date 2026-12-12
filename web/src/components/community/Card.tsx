@@ -5,6 +5,7 @@ import { Counts } from "./Counts";
 import { Cover } from "./Cover";
 import { outputLabel } from "./labels";
 import { OwnerName } from "./OwnerName";
+import { SaveButton } from "./SaveButton";
 
 /**
  * One shared worksheet as a tile: its cover (a button that opens the preview), the title on one
@@ -35,17 +36,7 @@ export function Card({
         </button>
         <div className="com-hover-acts">
           {!card.is_mine && (
-            <button
-              type="button"
-              className="secondary-button"
-              aria-pressed={card.saved}
-              aria-disabled={busy || undefined}
-              onClick={() => {
-                if (!busy) onToggleSave(card);
-              }}
-            >
-              收藏
-            </button>
+            <SaveButton card={card} busy={busy} onToggle={() => onToggleSave(card)} />
           )}
           {!card.is_mine && card.allow_remix && (
             <button
