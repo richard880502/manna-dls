@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 
-use super::*;
+use super::{Sheet, SheetBlock, SheetWord, KIND_SIMPLIFIED};
 use crate::worksheet::{pick_meaning, BankWord, BlockKind, WordBank, KIND_WORD_LIST};
 
 /// A word bank as it prints: every word with its part of speech (「plain (adj.)」, no 「(…)」

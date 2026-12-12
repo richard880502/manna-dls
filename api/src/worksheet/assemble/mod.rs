@@ -17,15 +17,27 @@ mod terms;
 mod tests;
 mod text_units;
 
-pub use blocks::*;
-pub use labels::*;
-pub use overlay::*;
-pub use project::*;
-pub use rules::*;
-pub use sheet::*;
-pub use support_layout::*;
-pub use terms::*;
-pub use text_units::*;
+pub use blocks::{activity_block, exit_block, lift_frames, placeholder, target_of, warmup_block};
+pub(crate) use labels::letter;
+pub use labels::{
+    option_label, printed_answer, printed_option, support_heading, without_heading,
+    without_option_label, SUPPORT_FALLBACK, SUPPORT_HEADINGS,
+};
+pub use overlay::{overlay, AddedKind, AddedMark, AddedPart, OverlayCount, OverlaySummary};
+#[cfg(test)]
+use project::renumber_refs;
+pub use project::{project, STEPS_LEAD};
+pub use rules::{
+    answer_lines, attach_scaffolds, auto_steps, frames_wanted, hints_wanted, item_levels,
+    scaffold_levels, selected_kinds, ANSWER_LINES,
+};
+pub use sheet::{
+    frame_shown, hint_shown, keep_original_text, Sheet, SheetBlock, SheetGloss, SheetImage,
+    SheetItem, SheetItemSupport, SheetSupport, SheetTable, SheetWord, KIND_SIMPLIFIED,
+};
+pub use support_layout::{layout_of, SupportField, SupportLayout};
+pub use terms::{blocks_text, unify_terms};
+pub use text_units::{bank_text, block_name, text_units, TextUnit, UnitKind};
 
 pub const WARMUP_ID: &str = "warmup";
 pub const EXIT_ID: &str = "exit";

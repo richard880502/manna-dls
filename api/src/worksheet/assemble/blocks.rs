@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use super::*;
+use super::{item_levels, EXIT_ID, WARMUP_ID};
 use crate::worksheet::checks::{CleanWarmup, CleanWord};
 use crate::worksheet::frames::{greeting_frame, open_format, sentence_frame_only, FRAME_TASK};
 use crate::worksheet::schemas::{RawBlock, RawExitItem, TARGET_WARMUP};

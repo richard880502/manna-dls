@@ -1,6 +1,11 @@
 //! A question must not copy a learning objective.
 
-use super::*;
+#[cfg(test)]
+use super::{
+    evaluate_exit, evaluate_tasks, evaluate_template_section, ExitCtx, SectionCtx, SupportsCtx,
+    TasksCtx,
+};
+use super::{Tally, BLANK_MARKER};
 use crate::text::clip_chars;
 use crate::text::norm;
 use crate::worksheet::FMT_TRUE_FALSE;

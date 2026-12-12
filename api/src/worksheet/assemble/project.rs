@@ -1,8 +1,15 @@
 //! Projection of the content to a sheet.
 
+use super::sheet::item_support;
+use super::text_units::drop_repeated_word_list;
 use std::collections::HashMap;
 
-use super::*;
+use super::{
+    answer_lines, bank_text, frame_shown, hint_shown, layout_of, letter, support_heading,
+    without_heading, Sheet, SheetBlock, SheetGloss, SheetItem, SheetSupport, SheetTable, SheetWord,
+};
+#[cfg(test)]
+use super::{attach_scaffolds, text_units, UnitKind, EXIT_ID, WARMUP_ID};
 use crate::worksheet::frames::without_own_number;
 use crate::worksheet::tiered;
 use crate::worksheet::{

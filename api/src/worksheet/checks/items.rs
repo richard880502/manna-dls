@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
 
-use super::*;
+use super::{greeting_frame, has_blank_marker, sentence_frame_only, Tally, BLANK, BLANK_MARKER};
 use crate::memory::OptionHabits;
 use crate::text::clip_chars;
 use crate::text::norm;

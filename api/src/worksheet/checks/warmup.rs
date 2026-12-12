@@ -1,6 +1,6 @@
 //! Step (d): the warm-up.
 
-use super::*;
+use super::{checked_bloom, clean, clean_prompt, Eval, Tally};
 use crate::text::{english_only, is_verbatim};
 use crate::worksheet::schemas::RawWarmup;
 use crate::worksheet::Bloom;

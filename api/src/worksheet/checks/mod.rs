@@ -7,7 +7,17 @@
 //! gets, so one bad item never costs the whole step; only an output with nothing usable left is
 //! blocked.
 
+#[cfg(test)]
+use super::frames::direction_line;
+#[cfg(test)]
+use items::{
+    item_wellformed, missing_blank, true_false_fix, true_false_question, MissingBlank, TrueFalseFix,
+};
+#[cfg(test)]
+use scaffolds::SCAFFOLD_CHECKS;
 use std::collections::BTreeMap;
+#[cfg(test)]
+use tiered::english_function;
 
 use crate::checks::CheckResult;
 use crate::text::clip_chars;
@@ -29,17 +39,34 @@ mod tests;
 mod tiered;
 mod warmup;
 
-pub use super::frames::*;
-pub use bloom::*;
-pub use exit::*;
-pub use items::*;
-pub use objective::*;
-pub use scaffolds::*;
-pub use section::*;
-pub use supports::*;
-pub use tasks::*;
-pub use tiered::*;
-pub use warmup::*;
+pub(crate) use super::frames::{
+    greeting_frame, has_blank_marker, mentions_frame, repeated_frame_end, sentence_frame_only,
+    split_directions, split_frames, word_count, BLANK_MARKER,
+};
+pub use super::frames::{open_format, without_own_number, BLANK, FRAME_TASK};
+pub use bloom::{
+    evaluate_bloom_check, evaluate_bloom_level, BloomCtx, CleanBloomItem, CleanBloomLevel,
+    CleanLinking, Judged,
+};
+pub use exit::{evaluate_exit, evaluate_exit_items, uncovered_objectives, ExitCtx};
+pub(crate) use items::normalize_choice;
+pub use items::YES_NO_REASON;
+pub(crate) use objective::ObjectiveCopy;
+pub use objective::{
+    objective_copy_note, objective_lines, CHECK_NOT_AN_OBJECTIVE, OBJECTIVE_COPY_WORDS,
+};
+pub use scaffolds::{
+    canonical_target, evaluate_scaffolds, item_frame, item_hint, without_cjk_glosses, ScaffoldsCtx,
+    TargetItems, ITEM_FRAME_CHARS, ITEM_HINT_CHARS,
+};
+pub use section::{
+    evaluate_revision, evaluate_section, CleanRevision, CleanSection, CleanSectionItem,
+    RevisionDraft, SectionCtx,
+};
+pub use supports::{evaluate_template_section, CleanSupport, SupportsCtx, TemplateSection};
+pub use tasks::{default_block_title, evaluate_tasks, uncovered_paragraphs, TasksCtx};
+pub use tiered::evaluate_tiered_level;
+pub use warmup::{evaluate_warmup, Candidate, CleanActivity, CleanWarmup, CleanWord, WarmupCtx};
 
 /// Collects failures per check, in the order the checks are declared.
 struct Tally {
