@@ -4,8 +4,7 @@
 //! The question itself comes from the unchanged `POST /api/core/assist` at level 3; the
 //! `core_follow_ups` rows only record that it was offered, opened, answered or dismissed.
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use serde_json::{json, Value};
