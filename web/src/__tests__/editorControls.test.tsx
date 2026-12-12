@@ -28,11 +28,9 @@ import {
   withAnswerFormat,
 } from "../lib/worksheet";
 import { worksheetContent, worksheetState, wsBlock, wsItem } from "../test/fixtures/worksheet";
-import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
-import { baseRoutes, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
+import { worksheetServer } from "../test/fixtures/worksheetServer";
+import { renderApp, signIn } from "../test/mockApi";
 import { clickBlockMore } from "../test/menus";
-
-const WS = "/api/worksheets/5";
 
 beforeEach(() => {
   signIn();
@@ -134,37 +132,6 @@ const tieredContent = (): WorksheetContent => worksheetContent([
 ], {
   levels: ["basic", "standard", "advanced"],
 });
-
-/**
- * A server that keeps what it is sent: a save is checked against the version it was edited from
- * (409 when another version came in between, like the real one) and a reload gets the latest.
- */
-function server(initial: WorksheetState) {
-  let current = initial;
-  const saves: SaveWorksheetRequest[] = [];
-  const api = mockApi({
-    ...baseRoutes(),
-    "GET /api/worksheets": [],
-    [`GET ${WS}`]: () => current,
-    [`PUT ${WS}`]: (call: MockCall) => {
-      const body = call.body as SaveWorksheetRequest;
-      saves.push(body);
-      if (body.content && body.base_version_no !== current.version_no) {
-        return respond(409, { error: { code: "conflict", message: "請重新載入" } });
-      }
-      const { base_version_no: _base, ...rest } = body;
-      current = {
-        ...current,
-        ...(rest as Partial<WorksheetState>),
-        content: body.content ?? current.content,
-        version_no: body.content ? current.version_no + 1 : current.version_no,
-        saved_at: "2026-11-18T09:30:00Z",
-      };
-      return current;
-    },
-  });
-  return { api, saves, now: () => current };
-}
 
 async function settle() {
   window.dispatchEvent(new Event("blur"));
@@ -283,7 +250,7 @@ describe("answer formats: the rules the editor shares with the server", () => {
 
 describe("report 1: choosing an answer format changes the sheet", { timeout: 20_000 }, () => {
   it("a new question turned into 表格整理 shows a table, its headings edit and save, and it survives a reload", async () => {
-    const srv = server(state(plain()));
+    const srv = worksheetServer(state(plain()));
     const user = userEvent.setup();
     const view = renderApp("/worksheets/5");
     const blockA = within(await screen.findByRole("region", { name: "區塊 A" }));
@@ -330,7 +297,7 @@ describe("report 1: choosing an answer format changes the sheet", { timeout: 20_
   });
 
   it("選擇題 shows editable choices, 是非題 True／False, 簡答／段落寫作 lines — and switching back brings the choices back", async () => {
-    const srv = server(state(plain()));
+    const srv = worksheetServer(state(plain()));
     const user = userEvent.setup();
     const view = renderApp("/worksheets/5");
     const select = await screen.findByRole("combobox", { name: "作答方式 1" });
@@ -375,7 +342,7 @@ describe("report 1: choosing an answer format changes the sheet", { timeout: 20_
   });
 
   it("a format that does not use choices keeps them, says so, and the teacher can drop them; 圖像組織 draws a chart", async () => {
-    server(state(plain()));
+    worksheetServer(state(plain()));
     const user = userEvent.setup();
     renderApp("/worksheets/5");
     const select = await screen.findByRole("combobox", { name: "作答方式 2" });
@@ -399,7 +366,7 @@ describe("report 1: choosing an answer format changes the sheet", { timeout: 20_
 
 describe("report 2: choosing a version's support form changes the support", { timeout: 20_000 }, () => {
   it("makes the support of each form from the model sentence, brings the earlier lines back, saves and survives a reload", async () => {
-    const srv = server(state(tieredContent(), { settings: { ...emptySettings(), output: "tiered" } }));
+    const srv = worksheetServer(state(tieredContent(), { settings: { ...emptySettings(), output: "tiered" } }));
     const user = userEvent.setup();
     const view = renderApp("/worksheets/5");
     const group = within(await screen.findByRole("group", { name: "基礎版的支持 1" }));
@@ -440,7 +407,7 @@ describe("report 2: choosing a version's support form changes the support", { ti
   });
 
   it("a version without a model sentence says so and keeps its lines; once one is written, the form is made from it", async () => {
-    server(state(tieredContent(), { settings: { ...emptySettings(), output: "tiered" } }));
+    worksheetServer(state(tieredContent(), { settings: { ...emptySettings(), output: "tiered" } }));
     const user = userEvent.setup();
     renderApp("/worksheets/5");
     await user.click(within(await screen.findByRole("tablist", { name: "版本" })).getByRole("tab", { name: "一般版" }));
@@ -463,7 +430,7 @@ describe("report 2: choosing a version's support form changes the support", { ti
   });
 
   it("a question added to a 差異化學習單 gets a support for each version and only the open formats", async () => {
-    server(state(tieredContent(), { settings: { ...emptySettings(), output: "tiered" } }));
+    worksheetServer(state(tieredContent(), { settings: { ...emptySettings(), output: "tiered" } }));
     const user = userEvent.setup();
     renderApp("/worksheets/5");
     await user.click(await screen.findByRole("button", { name: "加一題" }));
@@ -481,7 +448,7 @@ describe("report 2: choosing a version's support form changes the support", { ti
 
 describe("the other controls", { timeout: 20_000 }, () => {
   it("the last version of a question cannot be unticked (it would vanish from every tab)", async () => {
-    const srv = server(state(plain()));
+    const srv = worksheetServer(state(plain()));
     const user = userEvent.setup();
     renderApp("/worksheets/5");
     const versions = within(await screen.findByRole("group", { name: "題目 1 出現的版本" }));
@@ -492,7 +459,7 @@ describe("the other controls", { timeout: 20_000 }, () => {
   });
 
   it("while filtering by Bloom level, 上移 moves past the block shown and 加一個區塊 stays in view", async () => {
-    const srv = server(state(plain()));
+    const srv = worksheetServer(state(plain()));
     const user = userEvent.setup();
     renderApp("/worksheets/5");
     const dist = within(await screen.findByRole("group", { name: "Bloom 層次分布" }));
