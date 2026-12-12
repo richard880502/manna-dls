@@ -15,7 +15,7 @@ pub async fn cancel(
     teacher: AuthTeacher,
     ApiPath(id): ApiPath<i64>,
 ) -> AppResult<StatusCode> {
-    let job = super::cancel(&state.db, id, teacher.id()).await?;
-    super::handlers::cancelled(&state, &job).await;
+    let job = crate::queue::cancel(&state.db, id, teacher.id()).await?;
+    crate::queue::handlers::cancelled(&state, &job).await;
     Ok(StatusCode::NO_CONTENT)
 }

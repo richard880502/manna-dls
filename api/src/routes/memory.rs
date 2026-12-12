@@ -3,10 +3,10 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::candidates::{self, Dismissal, Filter};
-use super::{dirty, extract, list, IndexChange, MAX_ACTIVE};
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
+use crate::memory::candidates::{self, Dismissal, Filter};
+use crate::memory::{dirty, extract, list, IndexChange, MAX_ACTIVE};
 use crate::settings::EnabledSwitch;
 use crate::AppState;
 
@@ -23,7 +23,7 @@ pub async fn get(State(state): State<AppState>, teacher: AuthTeacher) -> AppResu
     Ok(Json(json!({"memories": history,
         "enabled":crate::settings::teacher_memory_enabled(&state.db).await?,
         "max_active": MAX_ACTIVE,
-        "scopes": super::scope::SCOPES.iter()
+        "scopes": crate::memory::scope::SCOPES.iter()
             .map(|(code, name, _)| json!({"code": code, "name": name})).collect::<Vec<_>>(),
         "pending": pending,
         "graph_enabled":graph_enabled,
@@ -233,7 +233,7 @@ pub async fn settings_put(
 pub async fn index_status(
     State(state): State<AppState>,
     teacher: AuthTeacher,
-) -> AppResult<Json<super::graph::IndexStatus>> {
+) -> AppResult<Json<crate::memory::graph::IndexStatus>> {
     teacher.require_pi()?;
-    Ok(Json(super::graph::index_status(&state).await?))
+    Ok(Json(crate::memory::graph::index_status(&state).await?))
 }
