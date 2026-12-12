@@ -142,7 +142,7 @@ fn sample_candidates(paragraphs: &[String]) -> Vec<crate::worksheet::checks::Can
 }
 
 fn prepare(key: &str, sample: &Sample) -> Result<Prepared, String> {
-    let paragraphs = crate::sop::split_paragraphs(&sample.passage);
+    let paragraphs = crate::lesson_text::split_paragraphs(&sample.passage);
     if paragraphs.is_empty() {
         return Err("請先貼上一段教材文字。".to_string());
     }

@@ -27,6 +27,7 @@ pub(crate) mod jobs;
 pub mod kb_embeddings;
 pub(crate) mod kb_import;
 pub(crate) mod lesson_store;
+pub(crate) mod lesson_text;
 pub mod material_embeddings;
 pub mod materials;
 pub mod memory;

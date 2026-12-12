@@ -162,7 +162,7 @@ pub async fn suggest_text_english(
     if !state.ai.enabled() {
         return Ok(result_json(AiResult::<Value>::disabled()));
     }
-    let passage = super::super::numbered_passage(paragraphs);
+    let passage = crate::lesson_text::numbered_passage(paragraphs);
     let has_passage = !passage.is_empty();
     let vars: HashMap<&'static str, String> = HashMap::from([
         ("school_track", track_label(track).to_string()),

@@ -29,7 +29,9 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::extract::Block;
-use crate::sop::wrap::{ends_sentence, join_wrapped, join_wrapped_within, line_width, SHORT_LINE};
+use crate::lesson_text::wrap::{
+    ends_sentence, join_wrapped, join_wrapped_within, line_width, SHORT_LINE,
+};
 use crate::text::is_cjk;
 
 /// The lines of one page in reading order (from OCR: one paragraph per line).

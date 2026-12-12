@@ -11,7 +11,7 @@ use serde::Serialize;
 use sqlx::PgPool;
 
 use crate::error::{AppError, AppResult};
-use crate::sop::Paragraph;
+use crate::lesson_text::Paragraph;
 
 pub const MAX_NOTE_CHARS: usize = 2_000;
 pub const MAX_QUOTE_CHARS: usize = 2_000;

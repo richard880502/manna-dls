@@ -11,7 +11,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::sop::{assign_paragraph_ids, split_paragraphs, Paragraph};
+use crate::lesson_text::{assign_paragraph_ids, split_paragraphs, Paragraph};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(default)]
@@ -85,7 +85,7 @@ fn without_leading_heading<T>(mut paragraphs: Vec<T>, text: impl Fn(&T) -> &str)
     if paragraphs.len() >= 3
         && paragraphs
             .first()
-            .is_some_and(|p| crate::sop::is_heading_like(text(p)))
+            .is_some_and(|p| crate::lesson_text::is_heading_like(text(p)))
     {
         paragraphs.remove(0);
     }
@@ -286,7 +286,7 @@ impl Material {
     }
 
     pub fn word_count(&self) -> usize {
-        crate::sop::word_count(&self.text())
+        crate::lesson_text::word_count(&self.text())
     }
 
     /// For 「Manna 已帶入的資訊」.

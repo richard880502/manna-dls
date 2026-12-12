@@ -49,7 +49,7 @@ impl PastedMaterial {
 /// Text taken out of an uploaded document. Longer documents are cut here and marked
 /// `text_truncated`; the original file is kept whole.
 pub const MAX_EXTRACTED_CHARS: usize = 300_000;
-pub const MAX_TITLE_CHARS: usize = crate::sop::MAX_TITLE_CHARS;
+pub const MAX_TITLE_CHARS: usize = crate::lesson_text::MAX_TITLE_CHARS;
 pub const MAX_SOURCE_NOTE_CHARS: usize = crate::validation::MAX_FIELD_CHARS;
 pub const MAX_URL_CHARS: usize = 2_000;
 

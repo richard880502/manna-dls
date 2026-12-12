@@ -17,7 +17,8 @@ use super::schemas::{
     ObjectivesSuggestion, ParagraphSuggestion, RawAnalysis, RawObjectives, SIOP_CONTENT,
     SIOP_LANGUAGE,
 };
-use super::{CurriculumLink, LinkStatus, ObjectiveType, Paragraph};
+use super::{CurriculumLink, LinkStatus, ObjectiveType};
+use crate::lesson_text::Paragraph;
 
 /// Most links kept per objective.
 pub const MAX_LINKS: usize = 3;
