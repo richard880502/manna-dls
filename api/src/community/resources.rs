@@ -14,8 +14,8 @@ use sqlx::{PgPool, Postgres, QueryBuilder};
 
 use super::attachments::{self, ImageRef, Link, LinkInput};
 use super::{
-    clamp_paging, owner_name, post_on_wall, prepare_name, require_resources, ShareName, Sort,
-    MSG_NEEDS_NAME, OWNER_AVATAR, OWNER_CODE, OWNER_KEY,
+    clamp_paging, owner_key, owner_name, post_on_wall, prepare_name, require_resources, ShareName,
+    Sort, MSG_NEEDS_NAME, OWNER_AVATAR, OWNER_CODE, OWNER_KEY,
 };
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
@@ -479,7 +479,7 @@ async fn cards_with(
                 links: links.remove(&r.id).unwrap_or_default(),
                 images: images.remove(&r.id).unwrap_or_default(),
                 title: r.title,
-                owner_key: r.owner_code.is_some().then_some(r.owner_key).flatten(),
+                owner_key: owner_key(r.owner_code.as_deref(), r.owner_key),
                 owner_avatar: crate::avatars::Avatar::from_column(r.owner_avatar.as_deref()),
                 owner_name: owner_name(r.owner_code),
                 shared_at: r.shared_at,
