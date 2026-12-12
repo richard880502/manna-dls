@@ -41,7 +41,7 @@ pub use client::{ImageConfig, ImageProviderKind, Images};
 
 use super::assemble::{Sheet, SheetImage};
 use super::export::{ExportImage, ImageBank};
-use super::store::Worksheet;
+use super::store::{VersionPictures, Worksheet};
 use super::{Block, Content};
 use crate::ai::schema::{enum_of, obj, s_max};
 use crate::audit::log_usage;
@@ -554,10 +554,9 @@ pub async fn of_version(
     worksheet_id: i64,
     pictures: &serde_json::Value,
 ) -> sqlx::Result<Vec<SlotState>> {
-    let ids: Vec<i64> = pictures
-        .as_object()
-        .map(|o| o.values().filter_map(|v| v.as_i64()).collect())
-        .unwrap_or_default();
+    let ids = VersionPictures::from_value(pictures)
+        .unwrap_or_default()
+        .ids();
     let rows: Vec<SlotRow> = sqlx::query_as(&format!(
         "SELECT {SLOT_COLS} FROM worksheet_images
           WHERE worksheet_id = $1 AND id = ANY($2) ORDER BY id"
@@ -651,7 +650,7 @@ pub async fn enqueue(
     .fetch_one(&mut *tx)
     .await?;
     let mut queued: Vec<(i64, DateTime<Utc>)> = Vec::new();
-    let mut made = serde_json::Map::new();
+    let mut made = VersionPictures::default();
     let (mut skipped, mut seen) = (0usize, HashSet::new());
     for (block, slot) in wanted {
         if known.contains(&slot.id) || !seen.insert(slot.id.clone()) {
@@ -682,7 +681,7 @@ pub async fn enqueue(
                 .bind(kind)
                 .fetch_one(&mut *tx)
                 .await?;
-                made.insert(slot.id.clone(), json!(id));
+                made.insert(slot.id.clone(), id);
                 skipped += 1;
             }
             None => {
@@ -698,7 +697,7 @@ pub async fn enqueue(
                 .bind(&slot.id)
                 .fetch_one(&mut *tx)
                 .await?;
-                made.insert(slot.id.clone(), json!(row.0));
+                made.insert(slot.id.clone(), row.0);
                 queued.push(row);
                 generated += 1;
             }
@@ -706,7 +705,7 @@ pub async fn enqueue(
     }
     if !made.is_empty() {
         // These pictures belong to the version just saved: its history step shows them.
-        super::store::merge_latest_pictures(&mut *tx, worksheet_id, &Value::Object(made)).await?;
+        super::store::merge_latest_pictures(&mut *tx, worksheet_id, &made).await?;
     }
     if !queued.is_empty() || skipped > 0 {
         log_usage(

@@ -12,6 +12,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 
 use super::retire_current;
 use crate::error::{AppError, AppResult};
+use crate::worksheet::store::VersionPictures;
 
 /// Said when a picture changed after the step (a redraw, an upload, a removal of its own).
 pub const MSG_PICTURES_CHANGED: &str = "這一區的圖片在採用之後又動過了，沒辦法直接復原到採用前。";
@@ -64,12 +65,12 @@ pub async fn snapshot(db: impl sqlx::PgExecutor<'_>, worksheet_id: i64) -> sqlx:
 }
 
 /// `{slot_id: image row id}` as kept in `worksheet_versions.pictures`.
-pub fn snapshot_json(s: &Snapshot) -> serde_json::Value {
-    serde_json::Value::Object(
-        s.iter()
-            .map(|(slot, (id, _))| (slot.clone(), serde_json::json!(id)))
-            .collect(),
-    )
+pub fn snapshot_pictures(s: &Snapshot) -> VersionPictures {
+    let mut pictures = VersionPictures::default();
+    for (slot, (id, _)) in s {
+        pictures.insert(slot.clone(), *id);
+    }
+    pictures
 }
 
 /// What changed for the slots of `block_id` between two snapshots; `added` are the slots the

@@ -1,8 +1,11 @@
 //! Reading and writing worksheets. Versions are append-only: a save is a new row, and a save
 //! that changes nothing adds none. Version numbers and dates are the server's.
 
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sqlx::types::Json;
 use sqlx::{PgPool, Postgres, Transaction};
 
@@ -668,20 +671,61 @@ pub(crate) async fn insert_version(
     Ok(row.into())
 }
 
+/// The current image row per slot. An empty map is a recorded version with no pictures.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct VersionPictures(BTreeMap<String, i64>);
+
+impl VersionPictures {
+    pub fn from_value(value: &Value) -> Option<Self> {
+        let object = value.as_object()?;
+        Some(Self(
+            object
+                .iter()
+                .filter_map(|(slot, v)| v.as_i64().map(|id| (slot.clone(), id)))
+                .collect(),
+        ))
+    }
+
+    pub fn to_value(&self) -> Value {
+        Value::Object(
+            self.0
+                .iter()
+                .map(|(slot, id)| (slot.clone(), Value::from(*id)))
+                .collect(),
+        )
+    }
+
+    pub fn get(&self, slot_id: &str) -> Option<i64> {
+        self.0.get(slot_id).copied()
+    }
+
+    pub fn insert(&mut self, slot_id: String, id: i64) {
+        self.0.insert(slot_id, id);
+    }
+
+    pub fn ids(&self) -> Vec<i64> {
+        self.0.values().copied().collect()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
 /// Writes which picture was current in each slot at a step (`{slot_id: worksheet_images.id}`),
 /// once the step's pictures are settled.
 pub async fn set_version_pictures(
     db: impl sqlx::PgExecutor<'_>,
     worksheet_id: i64,
     version_no: i32,
-    pictures: &serde_json::Value,
+    pictures: &VersionPictures,
 ) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE worksheet_versions SET pictures = $3 WHERE worksheet_id = $1 AND version_no = $2",
     )
     .bind(worksheet_id)
     .bind(version_no)
-    .bind(pictures)
+    .bind(pictures.to_value())
     .execute(db)
     .await?;
     Ok(())
@@ -712,7 +756,7 @@ pub async fn snapshot_version_pictures(
 pub async fn merge_latest_pictures(
     db: impl sqlx::PgExecutor<'_>,
     worksheet_id: i64,
-    added: &serde_json::Value,
+    added: &VersionPictures,
 ) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE worksheet_versions SET pictures = COALESCE(pictures, '{}'::jsonb) || $2
@@ -720,7 +764,7 @@ pub async fn merge_latest_pictures(
             AND version_no = (SELECT MAX(version_no) FROM worksheet_versions WHERE worksheet_id = $1)",
     )
     .bind(worksheet_id)
-    .bind(added)
+    .bind(added.to_value())
     .execute(db)
     .await?;
     Ok(())
@@ -1177,5 +1221,33 @@ mod tests {
                 "{source:?}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod version_pictures_tests {
+    use super::VersionPictures;
+    use serde_json::json;
+
+    #[test]
+    fn distinguish_unrecorded_and_empty_versions() {
+        assert_eq!(VersionPictures::from_value(&json!(null)), None);
+        assert_eq!(VersionPictures::from_value(&json!([])), None);
+        let empty = VersionPictures::from_value(&json!({})).unwrap();
+        assert!(empty.is_empty());
+        assert_eq!(empty.to_value(), json!({}));
+    }
+
+    #[test]
+    fn only_integer_picture_ids_are_kept() {
+        let mut pictures = VersionPictures::from_value(&json!({
+            "b": 2, "a": 1, "text": "3", "fraction": 1.5, "empty": null
+        }))
+        .unwrap();
+        assert_eq!(pictures.ids(), vec![1, 2]);
+        assert_eq!(pictures.get("text"), None);
+        pictures.insert("a".into(), 4);
+        assert_eq!(pictures.get("a"), Some(4));
+        assert_eq!(pictures.to_value(), json!({"a":4,"b":2}));
     }
 }

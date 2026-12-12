@@ -285,7 +285,7 @@ pub async fn undo_block(
         &mut *tx,
         id,
         saved.version_no,
-        &images::undo::snapshot_json(&pictures),
+        &images::undo::snapshot_pictures(&pictures),
     )
     .await?;
     store::mark_undone(&mut *tx, step.id, saved.version_no).await?;

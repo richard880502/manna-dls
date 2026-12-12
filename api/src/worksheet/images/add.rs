@@ -249,7 +249,7 @@ pub async fn add_picture(
         &mut *tx,
         ws.id,
         saved.version_no,
-        &undo::snapshot_json(&pictures),
+        &undo::snapshot_pictures(&pictures),
     )
     .await?;
 

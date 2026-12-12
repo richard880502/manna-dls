@@ -27,6 +27,7 @@ use sqlx::PgPool;
 use super::images::actions::{self, PictureAction, PictureOp, PictureOutcome};
 use super::images::{self, undo as picture_undo};
 use super::revise::{self as rv, Proposal};
+use super::store::VersionPictures;
 use super::{store, Block};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
@@ -170,18 +171,9 @@ async fn version_rows(
     .await
 }
 
-fn pictures_map(v: &Option<Value>) -> Option<HashMap<String, i64>> {
-    let obj = v.as_ref()?.as_object()?;
-    Some(
-        obj.iter()
-            .filter_map(|(k, v)| v.as_i64().map(|id| (k.clone(), id)))
-            .collect(),
-    )
-}
-
 /// The rows of the slots of `blocks` in a version's pictures: slot id → row (None: no picture).
 fn slot_rows(
-    map: &Option<HashMap<String, i64>>,
+    map: &Option<VersionPictures>,
     blocks: &[&Block],
 ) -> Option<Vec<(String, Option<i64>)>> {
     let map = map.as_ref()?;
@@ -192,7 +184,7 @@ fn slot_rows(
     Some(
         slots
             .into_iter()
-            .map(|s| (s.to_string(), map.get(s).copied()))
+            .map(|s| (s.to_string(), map.get(s)))
             .collect(),
     )
 }
@@ -257,12 +249,12 @@ fn proposal_line(p: &Proposal) -> String {
 async fn picture_previews(
     db: &PgPool,
     worksheet_id: i64,
-    wanted: &[(&Block, Option<HashMap<String, i64>>)],
+    wanted: &[(&Block, Option<VersionPictures>)],
 ) -> sqlx::Result<Vec<Option<Vec<PicturePreview>>>> {
     let ids: Vec<i64> = wanted
         .iter()
         .filter_map(|(_, m)| m.as_ref())
-        .flat_map(|m| m.values().copied())
+        .flat_map(VersionPictures::ids)
         .collect::<HashSet<_>>()
         .into_iter()
         .collect();
@@ -286,11 +278,11 @@ async fn picture_previews(
                     .map(|slot| {
                         match map
                             .get(&slot.id)
-                            .and_then(|id| by_id.get(id).map(|r| (id, r)))
+                            .and_then(|id| by_id.get(&id).map(|r| (id, r)))
                         {
                             Some((id, (status, source))) => PicturePreview {
                                 slot_id: slot.id.clone(),
-                                image_id: (status == images::STATUS_DONE).then_some(*id),
+                                image_id: (status == images::STATUS_DONE).then_some(id),
                                 status: status.clone(),
                                 source: source.clone(),
                                 purpose_zh: slot.purpose_zh.clone(),
@@ -361,10 +353,10 @@ pub async fn list(
     // ---- the steps of the versions
     struct Draft {
         step: Step,
-        pictures: Option<HashMap<String, i64>>,
+        pictures: Option<VersionPictures>,
     }
     let mut drafts: Vec<Draft> = Vec::new();
-    let mut prev: Option<(Block, Option<HashMap<String, i64>>)> = None;
+    let mut prev: Option<(Block, Option<VersionPictures>)> = None;
     for row in &rows {
         let Some(block) = row
             .block
@@ -374,7 +366,7 @@ pub async fn list(
             prev = None;
             continue;
         };
-        let map = pictures_map(&row.pictures);
+        let map = row.pictures.as_ref().and_then(VersionPictures::from_value);
         let first = prev.is_none();
         let picture_step = row.cause == "pictures"
             && source_str(&row.source, "block_id").is_some_and(|b| b == block_id);
@@ -454,7 +446,7 @@ pub async fn list(
     }
 
     // Pictures of the version steps.
-    let wanted: Vec<(&Block, Option<HashMap<String, i64>>)> = folded
+    let wanted: Vec<(&Block, Option<VersionPictures>)> = folded
         .iter()
         .map(|d| (&d.step.block, d.pictures.clone()))
         .collect();
@@ -562,7 +554,7 @@ pub async fn adopt(
         Version {
             no: i32,
             block: Box<Block>,
-            pictures: Option<HashMap<String, i64>>,
+            pictures: Option<VersionPictures>,
         },
         Proposal(Box<Proposal>),
     }
@@ -585,7 +577,7 @@ pub async fn adopt(
             What::Version {
                 no,
                 block: Box::new(block),
-                pictures: pictures_map(&row.pictures),
+                pictures: row.pictures.as_ref().and_then(VersionPictures::from_value),
             }
         }
         Target::Proposal(id) => {
@@ -667,7 +659,7 @@ pub async fn adopt(
                 .collect();
             picture_undo::put_back(&mut tx, ws.id, &before, slots_now, |slot| {
                 let in_restored = restored.image_slots.iter().any(|s| s.id == slot);
-                in_restored.then(|| map.get(slot).copied()).flatten()
+                in_restored.then(|| map.get(slot)).flatten()
             })
             .await?
         }
@@ -781,7 +773,7 @@ pub async fn adopt(
         db,
         ws.id,
         saved.version_no,
-        &picture_undo::snapshot_json(&after),
+        &picture_undo::snapshot_pictures(&after),
     )
     .await?;
     Ok(Adopted {
