@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 
 use super::RunInput;
 use crate::ai::pipeline::Links;
-use crate::audit::log_usage;
+use crate::audit::{events, log_usage};
 use crate::error::{AppError, AppResult};
 use crate::generation::{call, nothing, prep_snapshot, Call, CallFailure, Checked};
 use crate::queue::handlers::REF_WORKSHEET_PROPOSAL;
@@ -198,7 +198,7 @@ pub async fn start(
     log_usage(
         db,
         ws.teacher_id,
-        "worksheet_block_revise_started",
+        events::WORKSHEET_BLOCK_REVISE_STARTED,
         json!({
             "worksheet_id": ws.id, "block_id": block.id, "proposal_id": proposal.id,
             "round": round, "comments": comment_ids.len(), "instruction": !instruction.is_empty(),

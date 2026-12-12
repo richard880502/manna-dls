@@ -619,3 +619,23 @@ fn only_application_entry_points_reference_wiring() {
         );
     }
 }
+
+fn assert_insert_owner(table: &str, owner: &str) {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let insert = format!("INSERTINTO{table}");
+    let writers: Vec<_> = production_files(&src)
+        .into_iter()
+        .filter(|file| production(file).contains(&insert))
+        .collect();
+    assert_eq!(writers, [src.join(owner)]);
+}
+
+#[test]
+fn teacher_decisions_are_written_only_by_decisions() {
+    assert_insert_owner("teacher_decisions", "ai/decisions.rs");
+}
+
+#[test]
+fn usage_logs_are_written_only_by_audit() {
+    assert_insert_owner("usage_logs", "audit.rs");
+}

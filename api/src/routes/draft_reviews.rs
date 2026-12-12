@@ -7,7 +7,7 @@ use serde_json::json;
 use sqlx::types::Json as DbJson;
 use sqlx::PgExecutor;
 
-use crate::audit::log_usage;
+use crate::audit::{events, log_usage};
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
 use crate::materials::ocr::html::OcrPage;
@@ -666,7 +666,7 @@ pub(super) async fn start_check(
     log_usage(
         &mut *tx,
         teacher.id(),
-        "draft_review_check_started",
+        events::DRAFT_REVIEW_CHECK_STARTED,
         json!({
             "review_id": id, "version_no": req.version_no, "check_id": check_id, "rerun": rerun,
             "core_used": !core.is_empty(),

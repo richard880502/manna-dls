@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::json;
 use sqlx::PgPool;
 
-use crate::audit::log_usage;
+use crate::audit::{events, log_usage};
 use crate::error::{AppError, AppResult};
 use crate::materials::store::{self as material_store, LinkTarget};
 use crate::materials::store::{MaterialText, MSG_BAD_SELECTION};
@@ -348,13 +348,13 @@ impl<'a> WorksheetService<'a> {
         log_usage(
             db,
             teacher_id,
-            "worksheet_created",
+            events::WORKSHEET_CREATED,
             json!({
                 "worksheet_id": id, "lesson_id": req.lesson_id, "class_id": req.class_id,
                 "material_source": material.source.kind, "paragraphs": material.paragraphs.len(),
-                "template_id": req.template_id, "prep_session_id": overrides.prep_session_id,
-                "entry": store::Entry::of_created(overrides.prep_session_id, req.lesson_id).as_str(),
-                "output": settings.output.as_str(),
+                (events::KEY_TEMPLATE_ID): req.template_id, (events::KEY_PREP_SESSION_ID): overrides.prep_session_id,
+                (events::KEY_ENTRY): store::Entry::of_created(overrides.prep_session_id, req.lesson_id).as_str(),
+                (events::KEY_OUTPUT): settings.output.as_str(),
                 // What the worksheet starts with (labels only), and whether it came from the
                 // lesson's SOP choices (spec §7) rather than the generator's own defaults.
                 "from_sop": req.lesson_id.is_some(),

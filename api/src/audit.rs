@@ -2,6 +2,32 @@
 
 use sqlx::PgPool;
 
+/// Events and payload fields used by the personal homepage aggregates.
+pub mod events {
+    pub const PREP_TURN_CREATED: &str = "prep_turn_created";
+    pub const WORKSHEET_CREATED: &str = "worksheet_created";
+    pub const LESSON_CREATED: &str = "lesson_created";
+    pub const DRAFT_REVIEW_CHECK_STARTED: &str = "draft_review_check_started";
+    pub const WORKSHEET_BLOCK_REVISE_STARTED: &str = "worksheet_block_revise_started";
+    pub const WORKSHEET_EXPORTED: &str = "worksheet_exported";
+    pub const WORKSHEET_BUNDLE_EXPORTED: &str = "worksheet_bundle_exported";
+    pub const KEY_KIND: &str = "kind";
+    pub const KEY_TEMPLATE_ID: &str = "template_id";
+    pub const KEY_PREP_SESSION_ID: &str = "prep_session_id";
+    pub const KEY_OUTPUT: &str = "output";
+    pub const KEY_ENTRY: &str = "entry";
+}
+
+/// Record an event that belongs to neither a teacher nor a worksheet.
+pub async fn log_system(db: &PgPool, event: &str, payload: serde_json::Value) -> sqlx::Result<()> {
+    sqlx::query("INSERT INTO usage_logs (event, payload) VALUES ($1, $2)")
+        .bind(event)
+        .bind(payload)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// Latest version of a scaffold by code.
 pub async fn scaffold_id(db: &PgPool, code: &str) -> sqlx::Result<Option<i64>> {
     sqlx::query_scalar(
