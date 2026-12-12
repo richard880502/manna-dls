@@ -31,17 +31,6 @@ use crate::materials::detect;
 use crate::progress::{Step, Stored};
 use crate::AppState;
 
-pub const STEP_TASKS: &str = "tasks";
-pub const STEP_WARMUP: &str = "warmup";
-pub const STEP_SCAFFOLDS: &str = "scaffolds";
-pub const STEP_EXIT: &str = "exit_ticket";
-/// A generation from a template: one job, one model call per block.
-pub const STEP_TEMPLATE: &str = "template";
-/// 閱讀理解題／差異化學習單: one job for the calls of all Bloom levels …
-pub const STEP_BLOOM: &str = "bloom";
-/// … and one for the judge (and the regeneration of mismatched questions).
-pub const STEP_BLOOM_CHECK: &str = "bloom_check";
-
 pub mod adapt;
 pub mod adopt;
 pub mod bloom;
@@ -53,12 +42,12 @@ mod steps;
 pub mod template;
 
 pub use candidates::{candidate_line, key_word_candidates};
-pub use jobs::{is_running, jobs, progress, run_steps, running, runs_steps, Job, RunRef};
+pub use jobs::{is_running, jobs, progress, run_steps, running, runs_steps, Job, JobStep, RunRef};
 pub use run::RunInput;
 
 use jobs::{
     drive, expire_stale, mark_outcome, mark_running, open_progress, open_run, pictures_step,
-    queue_block, queue_run, Close, Start,
+    queue_block, queue_run, step_ids, Close, JobRow, Start,
 };
 use run::Run;
 use steps::{
@@ -173,7 +162,12 @@ pub async fn start_generation(state: &AppState, input: RunInput) -> AppResult<()
     }
     let worksheet_id = input.worksheet.id;
     expire_stale(state, &[worksheet_id]).await?;
-    let steps = [STEP_TASKS, STEP_WARMUP, STEP_SCAFFOLDS, STEP_EXIT];
+    let steps = [
+        JobStep::Tasks,
+        JobStep::Warmup,
+        JobStep::Scaffolds,
+        JobStep::ExitTicket,
+    ];
     let queue = queue_run(state, &input);
     let how = if queue.is_some() {
         Start::Queued
@@ -201,7 +195,7 @@ async fn begin_generation(
     state: &AppState,
     input: RunInput,
     run_no: i32,
-    ids: HashMap<&'static str, i64>,
+    ids: HashMap<JobStep, i64>,
     how: Start,
 ) {
     let worksheet_id = input.worksheet.id;
@@ -213,10 +207,10 @@ async fn begin_generation(
         worksheet_id,
         run_no,
         [
-            Some(Step::new(STEP_TASKS, L_TASKS)),
-            warmup.then(|| Step::new(STEP_WARMUP, L_WARMUP)),
-            Some(Step::new(STEP_SCAFFOLDS, L_SCAFFOLDS)),
-            Some(Step::new(STEP_EXIT, L_EXIT)),
+            Some(Step::new(JobStep::Tasks.as_str(), L_TASKS)),
+            warmup.then(|| Step::new(JobStep::Warmup.as_str(), L_WARMUP)),
+            Some(Step::new(JobStep::Scaffolds.as_str(), L_SCAFFOLDS)),
+            Some(Step::new(JobStep::ExitTicket.as_str(), L_EXIT)),
             pictures_step(state),
         ]
         .into_iter()
@@ -226,7 +220,7 @@ async fn begin_generation(
     let state2 = state.clone();
     let progress = tracker.clone();
     let work = async move {
-        let hold = ids.get(STEP_EXIT).copied();
+        let hold = ids.get(&JobStep::ExitTicket).copied();
         let run = Run::new(&state2, input, run_no, hold, progress).await?;
         generate(&run, &ids).await
     };
@@ -249,7 +243,7 @@ pub async fn run_queued(
     replay: bool,
 ) -> AppResult<()> {
     let db = &state.db;
-    let rows: Vec<(String, i64, Option<String>, String, i64)> = sqlx::query_as(
+    let rows: Vec<JobRow> = sqlx::query_as(
         "SELECT step, id, block_id, status, teacher_id FROM worksheet_jobs
           WHERE worksheet_id = $1 AND run_no = $2 ORDER BY id",
     )
@@ -262,32 +256,18 @@ pub async fn run_queued(
         return Ok(());
     }
     let teacher_id = rows[0].4;
-    let mut ids: HashMap<&'static str, i64> = HashMap::new();
-    for (step, id, ..) in &rows {
-        let known = [
-            STEP_TASKS,
-            STEP_WARMUP,
-            STEP_SCAFFOLDS,
-            STEP_EXIT,
-            STEP_TEMPLATE,
-            STEP_BLOOM,
-            STEP_BLOOM_CHECK,
-        ];
-        if let Some(name) = known.into_iter().find(|k| k == step) {
-            ids.insert(name, *id);
-        }
-    }
+    let ids = step_ids(&rows);
     if replay {
         reset_run(db, worksheet_id, run_no).await?;
     }
     let input = RunInput::load(db, teacher_id, track, worksheet_id).await?;
     let how = Start::Await;
-    if ids.contains_key(STEP_TEMPLATE) {
+    if ids.contains_key(&JobStep::Template) {
         let Some(tpl) = template::for_generation(db, &input.worksheet).await? else {
             return Err(AppError::bad_request("這份學習單用的版型已經不能用了。"));
         };
         template::begin_generation(state, input, tpl, run_no, ids, how).await;
-    } else if ids.contains_key(STEP_BLOOM) {
+    } else if ids.contains_key(&JobStep::Bloom) {
         bloom::begin_generation(state, input, run_no, ids, how).await;
     } else {
         begin_generation(state, input, run_no, ids, how).await;
@@ -339,7 +319,7 @@ async fn queue_pictures(run: &Run, content: &Content) {
     run.progress.pictures(ids).await;
 }
 
-async fn generate(run: &Run, jobs: &HashMap<&'static str, i64>) -> AppResult<()> {
+async fn generate(run: &Run, jobs: &HashMap<JobStep, i64>) -> AppResult<()> {
     let _db = run.db();
     let ws = &run.input.worksheet;
     let material = &ws.material;
@@ -351,10 +331,10 @@ async fn generate(run: &Run, jobs: &HashMap<&'static str, i64>) -> AppResult<()>
         run.hard_share,
     );
     if !chosen.settings.wants(GEN_WARMUP) {
-        run.progress.skip(STEP_WARMUP).await;
+        run.progress.skip(JobStep::Warmup.as_str()).await;
     }
     if chosen.settings.skip_exit_ticket {
-        run.progress.skip(STEP_EXIT).await;
+        run.progress.skip(JobStep::ExitTicket.as_str()).await;
     }
     let levels = chosen.settings.levels.clone();
     let ticked = assemble::selected_kinds(&chosen.settings);
@@ -364,7 +344,7 @@ async fn generate(run: &Run, jobs: &HashMap<&'static str, i64>) -> AppResult<()>
     // ---- (c) tasks
     let tasks = step_tasks(
         run,
-        jobs[STEP_TASKS],
+        jobs[&JobStep::Tasks],
         TasksRequest {
             chosen: &chosen,
             only: None,
@@ -421,10 +401,18 @@ async fn generate(run: &Run, jobs: &HashMap<&'static str, i64>) -> AppResult<()>
 
     // ---- (d) warm-up
     let warmup = if chosen.settings.wants(GEN_WARMUP) {
-        Some(step_warmup(run, jobs[STEP_WARMUP], chosen.settings.minutes, &raw_blocks).await?)
+        Some(
+            step_warmup(
+                run,
+                jobs[&JobStep::Warmup],
+                chosen.settings.minutes,
+                &raw_blocks,
+            )
+            .await?,
+        )
     } else {
         run.record_outcome(
-            jobs[STEP_WARMUP],
+            jobs[&JobStep::Warmup],
             "skipped",
             Some("沒有勾選「加入暖身活動」。"),
             None,
@@ -442,17 +430,25 @@ async fn generate(run: &Run, jobs: &HashMap<&'static str, i64>) -> AppResult<()>
     targets.extend(raw_blocks.iter().map(target_of_raw));
     let scaffold_sets: Vec<RawScaffoldSet> = if targets.is_empty() {
         run.record_outcome(
-            jobs[STEP_SCAFFOLDS],
+            jobs[&JobStep::Scaffolds],
             "skipped",
             Some("沒有可以安排鷹架的區塊。"),
             None,
             &[],
         )
         .await?;
-        run.progress.skip(STEP_SCAFFOLDS).await;
+        run.progress.skip(JobStep::Scaffolds.as_str()).await;
         Vec::new()
     } else {
-        match step_scaffolds(run, jobs[STEP_SCAFFOLDS], &chosen, &targets, &all_answers).await? {
+        match step_scaffolds(
+            run,
+            jobs[&JobStep::Scaffolds],
+            &chosen,
+            &targets,
+            &all_answers,
+        )
+        .await?
+        {
             Ok((sets, _)) => sets,
             Err(reason) => {
                 notices.push(format!(
@@ -469,7 +465,7 @@ async fn generate(run: &Run, jobs: &HashMap<&'static str, i64>) -> AppResult<()>
     // the run's last one: it is held open like a written exit ticket until the sheet is saved.
     let exit = if chosen.settings.skip_exit_ticket {
         run.record_outcome(
-            jobs[STEP_EXIT],
+            jobs[&JobStep::ExitTicket],
             "skipped",
             Some("課例 SOP 的產生設定沒有要 Exit ticket。"),
             None,
@@ -481,7 +477,7 @@ async fn generate(run: &Run, jobs: &HashMap<&'static str, i64>) -> AppResult<()>
         Some(
             step_exit(
                 run,
-                jobs[STEP_EXIT],
+                jobs[&JobStep::ExitTicket],
                 chosen.settings.minutes,
                 &raw_blocks,
                 &task_prompts,
@@ -785,11 +781,11 @@ pub async fn start_block_with_material(
 }
 
 /// The steps of regenerating `block` by the four-step generation.
-fn block_steps(block: &Block) -> &'static [&'static str] {
+fn block_steps(block: &Block) -> &'static [JobStep] {
     match block.kind {
-        BlockKind::Activity => &[STEP_TASKS, STEP_SCAFFOLDS],
-        BlockKind::Warmup => &[STEP_WARMUP, STEP_SCAFFOLDS],
-        BlockKind::ExitTicket => &[STEP_EXIT],
+        BlockKind::Activity => &[JobStep::Tasks, JobStep::Scaffolds],
+        BlockKind::Warmup => &[JobStep::Warmup, JobStep::Scaffolds],
+        BlockKind::ExitTicket => &[JobStep::ExitTicket],
     }
 }
 
@@ -799,7 +795,7 @@ async fn begin_block(
     input: RunInput,
     block: Block,
     run_no: i32,
-    ids: HashMap<&'static str, i64>,
+    ids: HashMap<JobStep, i64>,
     how: Start,
 ) {
     let worksheet_id = input.worksheet.id;
@@ -807,25 +803,25 @@ async fn begin_block(
     // Only an activity block asks for picture slots.
     let plan: Vec<Step> = match block.kind {
         BlockKind::Activity => [
-            Some(Step::new(STEP_TASKS, L_TASKS_AGAIN)),
-            Some(Step::new(STEP_SCAFFOLDS, L_SCAFFOLDS)),
+            Some(Step::new(JobStep::Tasks.as_str(), L_TASKS_AGAIN)),
+            Some(Step::new(JobStep::Scaffolds.as_str(), L_SCAFFOLDS)),
             pictures_step(state),
         ]
         .into_iter()
         .flatten()
         .collect(),
         BlockKind::Warmup => vec![
-            Step::new(STEP_WARMUP, L_WARMUP_AGAIN),
-            Step::new(STEP_SCAFFOLDS, L_SCAFFOLDS),
+            Step::new(JobStep::Warmup.as_str(), L_WARMUP_AGAIN),
+            Step::new(JobStep::Scaffolds.as_str(), L_SCAFFOLDS),
         ],
-        BlockKind::ExitTicket => vec![Step::new(STEP_EXIT, L_EXIT_AGAIN)],
+        BlockKind::ExitTicket => vec![Step::new(JobStep::ExitTicket.as_str(), L_EXIT_AGAIN)],
     };
     let tracker = open_progress(state, worksheet_id, run_no, plan).await;
     let last_step = steps.last().copied();
     let state2 = state.clone();
     let progress = tracker.clone();
     let work = async move {
-        let hold = last_step.and_then(|s| ids.get(s)).copied();
+        let hold = last_step.and_then(|s| ids.get(&s)).copied();
         let run = Run::new(&state2, input, run_no, hold, progress).await?;
         regenerate(&run, &ids, block).await
     };
@@ -843,7 +839,7 @@ pub async fn run_block_queued(
     replay: bool,
 ) -> AppResult<()> {
     let db = state.db.clone();
-    let rows: Vec<(String, i64, Option<String>, String, i64)> = sqlx::query_as(
+    let rows: Vec<JobRow> = sqlx::query_as(
         "SELECT step, id, block_id, status, teacher_id FROM worksheet_jobs
           WHERE worksheet_id = $1 AND run_no = $2 ORDER BY id",
     )
@@ -858,21 +854,7 @@ pub async fn run_block_queued(
         return Ok(());
     }
     let teacher_id = rows[0].4;
-    let mut ids: HashMap<&'static str, i64> = HashMap::new();
-    for (step, id, ..) in &rows {
-        let known = [
-            STEP_TASKS,
-            STEP_WARMUP,
-            STEP_SCAFFOLDS,
-            STEP_EXIT,
-            STEP_TEMPLATE,
-            STEP_BLOOM,
-            STEP_BLOOM_CHECK,
-        ];
-        if let Some(name) = known.into_iter().find(|k| k == step) {
-            ids.insert(name, *id);
-        }
-    }
+    let ids = step_ids(&rows);
     if replay {
         reset_run(&db, worksheet_id, run_no).await?;
     }
@@ -946,7 +928,7 @@ async fn skip(run: &Run, job_id: Option<&i64>, message: &str) -> sqlx::Result<()
     }
 }
 
-async fn regenerate(run: &Run, jobs: &HashMap<&'static str, i64>, old: Block) -> AppResult<()> {
+async fn regenerate(run: &Run, jobs: &HashMap<JobStep, i64>, old: Block) -> AppResult<()> {
     let ws = &run.input.worksheet;
     let material = &ws.material;
     let content = &run.input.content;
@@ -997,7 +979,7 @@ async fn regenerate(run: &Run, jobs: &HashMap<&'static str, i64>, old: Block) ->
                 .max(if old.items.is_empty() { 2 } else { 1 });
             let tasks = step_tasks(
                 run,
-                jobs[STEP_TASKS],
+                jobs[&JobStep::Tasks],
                 TasksRequest {
                     chosen: &chosen,
                     only: Some((&nos, budget, other_prompts.clone())),
@@ -1006,11 +988,11 @@ async fn regenerate(run: &Run, jobs: &HashMap<&'static str, i64>, old: Block) ->
             )
             .await?;
             let Ok((raw, interaction_id)) = tasks else {
-                skip(run, jobs.get(STEP_SCAFFOLDS), SKIPPED).await?;
+                skip(run, jobs.get(&JobStep::Scaffolds), SKIPPED).await?;
                 return Ok(());
             };
             let Some(mut raw) = raw.into_iter().next() else {
-                skip(run, jobs.get(STEP_SCAFFOLDS), SKIPPED).await?;
+                skip(run, jobs.get(&JobStep::Scaffolds), SKIPPED).await?;
                 return Ok(());
             };
             // Q4: the block keeps its place in 示範 → 獨立應用.
@@ -1025,7 +1007,7 @@ async fn regenerate(run: &Run, jobs: &HashMap<&'static str, i64>, old: Block) ->
             let answers: Vec<String> = raw.items.iter().map(|i| i.answer_en.clone()).collect();
             let sets = step_scaffolds(
                 run,
-                jobs[STEP_SCAFFOLDS],
+                jobs[&JobStep::Scaffolds],
                 &chosen,
                 &[target_of_raw(&raw)],
                 &answers,
@@ -1041,19 +1023,19 @@ async fn regenerate(run: &Run, jobs: &HashMap<&'static str, i64>, old: Block) ->
             let summary_blocks: Vec<RawBlock> = Vec::new();
             let warmup = step_warmup(
                 run,
-                jobs[STEP_WARMUP],
+                jobs[&JobStep::Warmup],
                 chosen.settings.minutes,
                 &summary_blocks,
             )
             .await?;
             let Ok((w, interaction_id)) = warmup else {
-                skip(run, jobs.get(STEP_SCAFFOLDS), SKIPPED).await?;
+                skip(run, jobs.get(&JobStep::Scaffolds), SKIPPED).await?;
                 return Ok(());
             };
             let mut block = assemble::warmup_block(&w, material, &levels);
             let sets = step_scaffolds(
                 run,
-                jobs[STEP_SCAFFOLDS],
+                jobs[&JobStep::Scaffolds],
                 &chosen,
                 &[target_of_warmup(&w)],
                 &[],
@@ -1067,7 +1049,7 @@ async fn regenerate(run: &Run, jobs: &HashMap<&'static str, i64>, old: Block) ->
         BlockKind::ExitTicket => {
             let exit = step_exit(
                 run,
-                jobs[STEP_EXIT],
+                jobs[&JobStep::ExitTicket],
                 chosen.settings.minutes,
                 &[],
                 &other_prompts,

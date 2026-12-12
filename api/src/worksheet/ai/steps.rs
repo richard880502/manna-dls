@@ -25,8 +25,8 @@ use crate::worksheet::{
 };
 
 use super::{
-    candidate_line, mark_running, scaffolds_max_tokens, tasks_max_tokens, Run, EXIT_MAX_TOKENS,
-    STEP_EXIT, STEP_SCAFFOLDS, STEP_TASKS, STEP_WARMUP, WARMUP_MAX_TOKENS,
+    candidate_line, mark_running, scaffolds_max_tokens, tasks_max_tokens, JobStep, Run,
+    EXIT_MAX_TOKENS, WARMUP_MAX_TOKENS,
 };
 
 pub(super) struct StepInfo {
@@ -48,7 +48,7 @@ pub(super) const TASKS: StepInfo = StepInfo {
     schema_name: schemas::TASKS_SCHEMA_NAME,
     phase: "正在依段落設計問題與任務",
     repair_phase: "有幾題沒有通過檢查，正在修正",
-    progress: STEP_TASKS,
+    progress: JobStep::Tasks.as_str(),
     retry_note: true,
 };
 pub(super) const WARMUP: StepInfo = StepInfo {
@@ -57,7 +57,7 @@ pub(super) const WARMUP: StepInfo = StepInfo {
     schema_name: schemas::WARMUP_SCHEMA_NAME,
     phase: "正在設計暖身活動與關鍵字彙",
     repair_phase: "正在修正暖身活動",
-    progress: STEP_WARMUP,
+    progress: JobStep::Warmup.as_str(),
     retry_note: true,
 };
 pub(super) const SCAFFOLDS: StepInfo = StepInfo {
@@ -66,7 +66,7 @@ pub(super) const SCAFFOLDS: StepInfo = StepInfo {
     schema_name: schemas::SCAFFOLDS_SCHEMA_NAME,
     phase: "正在為每個區塊安排鷹架",
     repair_phase: "正在修正鷹架",
-    progress: STEP_SCAFFOLDS,
+    progress: JobStep::Scaffolds.as_str(),
     retry_note: true,
 };
 pub(super) const EXIT: StepInfo = StepInfo {
@@ -75,7 +75,7 @@ pub(super) const EXIT: StepInfo = StepInfo {
     schema_name: schemas::EXIT_SCHEMA_NAME,
     phase: "正在設計 Exit ticket",
     repair_phase: "正在修正 Exit ticket",
-    progress: STEP_EXIT,
+    progress: JobStep::ExitTicket.as_str(),
     retry_note: true,
 };
 
