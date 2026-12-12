@@ -1,23 +1,5 @@
-import type { WorksheetPolishDecision, WorksheetPolishPreview, WorksheetPolishTarget } from "./types/worksheet";
 import type {
-  ComposeAdaptation,
-  TryPromptRequest,
-  UploadLibraryMaterialRequest,
-  CreateWorksheetSnapshotRequest,
-  FillVocabularyMeaningsRequest,
-  SopProceduralStepsRequest,
-  SopObjectiveEnglishRequest,
-  MemorySuggestionsQuery,
-  Home,
-  NotificationList,
-  SearchItem,
-  TeacherTag,
-  DraftBlockEdit,
-  DraftConversion, DraftDecision,
-  DraftReview,
-  DraftReviewCreate,
-  DraftSummary,
-  DraftVersion,
+  Account,
   AdminLibraryList,
   AdminLibraryMaterial,
   AdminLibraryMaterialRow,
@@ -26,192 +8,127 @@ import type {
   AdminLibraryTemplateRow,
   AdminLibraryUpdate,
   AdminLibraryUploadFields,
-  Account,
-  MemoryState, MemoryCandidate, MemorySuggestion, MemorySettings, MemoryIndexStatus,
   AdminSettings,
+  AdoptWsBlockVersionRequest,
   AiDailyLimit,
+  AiModelRequest,
   AiModelSettings,
   AiTraffic,
-  AiModelRequest,
-  AiResult,
-  AppConfig,
   AskPlanPartRequest,
-  PlanPartAnswer,
-  SavePlanPartRequest,
-  CommunityMine,
-  CommunityMinePage,
-  CommunityMineSummary,
-  CommunityPage,
-  CommunityPreview,
-  CommunityQuery,
-  CommunityAvailability,
-  CommunityComposeRequest,
-  CommunityComposeResult,
-  CommunityShareRequest,
-  AdminCommunityPostPage,
-  AdminCommunityCardPage,
-  MyCard,
-  Avatar,
-  SetupState,
-  MyCardInput,
-  TeacherCard,
-  AdminCommunityReport,
-  CommunityReported,
-  CommunityStickerState,
-  CommunityReportRequest,
-  PostImage,
-  ResourceDetail,
-  ResourceMinePage,
-  ResourcePage,
-  ResourceQuery,
-  ResourceRequest,
-  WorksheetResource,
-  WorksheetResourcePage,
-  CommunityShareState,
-  CommunitySettings,
-  ClassDetail,
-  CoreAssistOutput,
-  CoreAssistRequest,
-  RevisionCompleteRequest,
-  RevisionDraftRequest,
-  CoreDraftRequest,
-  CoreChanges,
+  ComposeAdaptation,
   CoreExample,
-  CoreExampleForUnit,
   CoreExampleImportResult,
   CoreExampleInput,
-  CoreFollowUp,
-  CoreQuestion,
-  CoreRevision,
-  CoreVersion,
-  CreateClassRequest,
   CreateAnnotationRequest,
-  CreateLessonRequest,
   CreateLibraryMaterialRequest,
+  CreatePrepSessionRequest,
+  CreatePrepTurnRequest,
   CreatePromptRequest,
-  CreateUnitRequest,
+  CreateWorksheetCommentRequest,
+  CreateWorksheetRequest,
+  CreateWorksheetSnapshotRequest,
+  CreateWsTemplateRequest,
   CurriculumQuery,
   CurriculumSearchResult,
-  DecisionRequest,
   EmbeddingStatus,
+  FillVocabularyMeaningsRequest,
   ImportResult,
   KnowledgeImportResult,
   KnowledgeItemRow,
   KnowledgeItemsQuery,
   KnowledgeSummary,
-  Lesson,
-  LessonDetail,
-  StepwiseLesson,
   LessonRun,
-  LoginResponse,
-  AuthConfig,
-  GoogleFinishResponse,
-  GoogleRegisterRequest,
   MaterialAnnotation,
+  MaterialBrowse,
+  MaterialBrowseQuery,
   MaterialDeleted,
   MaterialDetail,
   MaterialFileLink,
-  UploadedMaterial,
   MaterialLibrary,
+  ObjectiveDraftProgress,
+  ObjectiveDraftRequest,
+  ObjectiveDraftResult,
   OkResponse,
+  OpenedPrepSession,
   Page,
   PairResponse,
   Pairing,
-  PreferenceQuestionsResponse,
-  Preferences,
+  PlanPartAnswer,
+  PrepImage,
+  PrepSession,
+  PrepSessionList,
+  PrepTurn,
   PromptList,
   PromptVersion,
-  QuestionId,
   RecordEvent,
   RecordOp,
   RemoteRun,
   RetireDemoResult,
   ReviewRequest,
-  Role,
+  ReviseWorksheetBlockRequest,
   RevokePairingResponse,
+  Role,
   RunDetail,
-  SavePreferencesRequest,
-  SaveSopMaterialRequest,
-  SavedPrompt,
-  TryResponse,
-  SavedSop,
-  ScaffoldEventRequest,
-  SchoolClass,
-  SopContent,
-  SopEnglishSuggestion,
-  SopTextEnglishRequest,
-  SopJob,
-  SopJobKind,
-  SopProceduralSteps,
-  SopRedoRequest,
-  SopState,
-  SyncResponse,
-  Teacher,
-  Unit,
-  UpdateAnnotationRequest,
-  UpdateClassRequest,
-  UpdateLibraryMaterialRequest,
-  UpdateLessonRequest,
-  UpdateUnitRequest,
-  UnitDeletePreview,
-  UnitDeleted,
-  LessonDeletePreview,
-  LessonDeleted,
-  VocabularyItemsQuery,
-  VocabularyRow,
-  CreateWorksheetRequest,
+  SavePlanPartRequest,
   SaveWorksheetMaterialRequest,
   SaveWorksheetRequest,
+  SavedPrompt,
+  SiopCheck,
   SopSyncPreview,
   SopSyncResult,
+  SyncResponse,
+  TemplateBrowse,
+  TemplateBrowseQuery,
+  TryPromptRequest,
+  TryResponse,
+  UpdateAnnotationRequest,
+  UpdateLibraryMaterialRequest,
+  UpdatePrepSessionRequest,
+  UpdateWorksheetCommentRequest,
+  UpdateWsTemplateRequest,
+  UploadLibraryMaterialRequest,
+  UploadedMaterial,
+  VocabularyItemsQuery,
+  VocabularyRow,
+  WorksheetComment,
   WorksheetImages,
+  WorksheetPolishDecision,
+  WorksheetPolishPreview,
+  WorksheetPolishTarget,
   WorksheetState,
   WorksheetSummary,
-  WsExportQuery,
+  WsAudience,
+  WsBlockAdopted,
+  WsBlockHistory,
   WsExportPart,
+  WsExportQuery,
   WsJobsState,
   WsLevel,
+  WsProposal,
+  WsProposalAccepted,
+  WsSheet,
+  WsSnapshot,
+  WsTemplateDetail,
+  WsTemplateList,
+  WsVersionRestored,
+  WsVersionRow,
   WsVocabApplied,
   WsVocabApplyRequest,
   WsVocabCheck,
   WsVocabSuggestions,
-  CreateWsTemplateRequest,
-  UpdateWsTemplateRequest,
-  WsTemplateDetail,
-  MaterialBrowse,
-  MaterialBrowseQuery,
-  TemplateBrowse,
-  TemplateBrowseQuery,
-  WsTemplateList,
-  WsSheet,
-  WsSnapshot,
-  WsVersionRow,
-  WsVersionRestored,
-  WsAudience,
-  WorksheetComment,
-  CreateWorksheetCommentRequest,
-  UpdateWorksheetCommentRequest,
-  WsProposal,
-  WsProposalAccepted,
-  ReviseWorksheetBlockRequest,
-  AdoptWsBlockVersionRequest,
-  WsBlockAdopted,
-  WsBlockHistory,
-  PrepImage,
-  PrepSession,
-  PrepTurn,
-  PrepSessionList,
-  OpenedPrepSession,
-  CreatePrepSessionRequest,
-  ObjectiveDraftProgress,
-  ObjectiveDraftRequest,
-  ObjectiveDraftResult,
-  UpdatePrepSessionRequest,
-  CreatePrepTurnRequest,
-  SiopCheck,
 } from "./types";
-
 import { del, download, downloadBlob, formOf, get, importCsv, post, put, request } from "./http";
+import { authApi } from "./auth";
+import { aboutMeApi } from "./aboutMe";
+import { homeApi } from "./home";
+import { notificationsApi } from "./notifications";
+import { draftReviewsApi } from "./draftReviews";
+import { memoryApi } from "./memory";
+import { communityApi } from "./community";
+import { preferencesApi } from "./preferences";
+import { classesApi } from "./classes";
+import { coreRevisionApi } from "./coreRevision";
+import { sopApi } from "./sop";
 
 export {
   ApiError,
@@ -227,275 +144,17 @@ const blockPath = (id: number, blockId: string, suffix: string) =>
 const slotPath = (id: number, slotId: string) => `/worksheets/${id}/image-slots/${encodeURIComponent(slotId)}`;
 
 export const api = {
-  home: () => get<Home>("/home"),
-  /** 稱呼：空字串或 null 就清掉。 */
-  setDisplayName: (displayName: string | null) =>
-    put<{ display_name: string | null }>("/me/display-name", { display_name: displayName }),
-  /** 公開名稱：空字串或 null 就清掉；用公開名稱分享的作品和名片會跟著改。 */
-  setPublicName: (publicName: string | null) =>
-    put<{ public_name: string | null }>("/me/public-name", { public_name: publicName }),
-  /** 大頭貼：選預設圖案（null 清掉）、上傳自己的圖、讀自己上傳的圖 */
-  setAvatarPreset: (preset: string | null) => put<{ avatar: Avatar | null }>("/me/avatar", { preset }),
-  uploadAvatar: (file: File) => request<{ avatar: Avatar }>("POST", "/me/avatar", { form: formOf({}, file) }),
-  myAvatarImage: () => downloadBlob("/me/avatar", "avatar.jpg"),
-  /** 首頁「完成設定」（#313 B）：哪些還沒設定，以及「不用了」 */
-  setup: () => get<SetupState>("/me/setup"),
-  setSetupDismissed: (dismissed: boolean) => put<SetupState>("/me/setup", { dismissed }),
-  notifications: (limit?: number) => get<NotificationList>("/notifications", { limit }),
-  /** `ids` marks those; `upToId` marks everything up to it; neither marks every unread one. */
-  readNotifications: (opts: { ids?: number[]; upToId?: number } = {}) =>
-    post<{ marked: number; unread: number }>(
-      "/notifications/read",
-      opts.ids ? { ids: opts.ids } : opts.upToId !== undefined ? { up_to_id: opts.upToId } : {},
-    ),
-  myTags: () => get<{ tags: TeacherTag[] }>("/me/tags"),
-  saveMyTags: (tags: string[]) => put<{ tags: TeacherTag[] }>("/me/tags", { tags }),
-  search: (q: string, limit?: number) => get<{ items: SearchItem[] }>("/search", { q, limit }),
-  recordWorksheetActivity: (token: string, start: number, end: number) =>
-    request<null>("POST", "/home-stats/worksheet-activity", {
-      token,
-      skipAuthHandler: true,
-      keepalive: true,
-      json: { started_at: new Date(start).toISOString(), ended_at: new Date(end).toISOString() },
-    }),
-  draftReviews: {
-    list: () => get<DraftSummary[]>("/draft-reviews"),
-    create: (body: DraftReviewCreate) => post<{ id: number }>("/draft-reviews", body),
-    get: (id: number, versionNo?: number, checkId?: number) =>
-      get<DraftReview>(`/draft-reviews/${id}`, { version_no: versionNo, check_id: checkId }),
-    save: (id: number, version_no: number, blocks: DraftBlockEdit[]) =>
-      post<DraftVersion>(`/draft-reviews/${id}/versions`, { version_no, blocks }),
-    check: (id: number, version_no: number) =>
-      post<{ id: number }>(`/draft-reviews/${id}/checks`, { version_no }),
-    decide: (id: number, checkId: number, { item_id, ...decision }: DraftDecision) =>
-      put<DraftDecision>(`/draft-reviews/${id}/checks/${checkId}/decisions/${item_id}`, decision),
-    revisionHelp: (id: number, version_no: number, checkId: number, itemId: string, mode: "direction" | "manna") =>
-      post<{ direction: string | null }>(`/draft-reviews/${id}/checks/${checkId}/revision-help/${itemId}`, { version_no, mode }),
-    convert: (id: number, version_no: number) =>
-      post<DraftConversion>(`/draft-reviews/${id}/convert`, { version_no }),
-  },
-  // 公開
-  config: () => get<AppConfig>("/config"),
-  /** Whether Google sign-in and registration are open (no sign-in needed). */
-  authConfig: () => request<AuthConfig>("GET", "/auth/config", { token: null, skipAuthHandler: true }),
-  /** After Google's redirect: the ticket is an HttpOnly cookie the browser sends by itself. */
-  googleFinish: () =>
-    request<GoogleFinishResponse>("POST", "/auth/google/finish", { json: {}, token: null, skipAuthHandler: true }),
-  googleRegister: (body: GoogleRegisterRequest) =>
-    request<LoginResponse>("POST", "/auth/google/register", { json: body, token: null, skipAuthHandler: true }),
-  logout: () => request<OkResponse>("POST", "/auth/logout", { json: {}, skipAuthHandler: true }),
-
-  // 教師
-  me: () => get<Teacher>("/me"),
-  memories: () => get<MemoryState>("/me/memories"),
-  previewMemory: (text: string) => post<MemoryCandidate>("/me/memories/preview", { text }),
-  confirmMemory: (candidate_id: number) => post<{ id: number; unchanged?: boolean }>("/me/memories", { candidate_id, confirmed: true }),
-  /** 取消預覽：伺服器記錄老師拒絕這項整理結果，之後不能再確認。 */
-  /** `edit`: 老師要修改後再記住（研究紀錄為「修改」而不是「不用」）。 */
-  cancelMemory: (candidate_id: number, edit = false) => post<{ ok: boolean; cancelled: boolean }>("/me/memories", edit ? { candidate_id, confirmed: false, edit: true } : { candidate_id, confirmed: false }),
-  memorySuggestions: (filter: MemorySuggestionsQuery) =>
-    get<{ candidates: MemorySuggestion[] }>("/me/memories/candidates", {
-      prep_session_id: filter.prep_session_id ? String(filter.prep_session_id) : undefined,
-      worksheet_id: filter.worksheet_id ? String(filter.worksheet_id) : undefined,
-    }),
-  memorySuggestionShown: (id: number) => post<OkResponse>(`/me/memories/candidates/${id}/shown`, {}),
-  removeMemory: (id: number) => del<OkResponse>(`/me/memories/${id}`),
-  communitySettings: () => get<CommunitySettings>("/admin/community-settings"),
-  saveCommunitySettings: (change: { enabled?: boolean; resources_enabled?: boolean }) =>
-    put<CommunitySettings>("/admin/community-settings", change),
-  /** 主持人的社群貼文清單，新到舊；`hidden` 不給＝全部（分頁：`limit` 最多 60）。 */
-  communityPosts: (q: { hidden?: boolean; reported?: boolean; limit?: number; offset?: number } = {}) =>
-    get<AdminCommunityPostPage>("/admin/community/posts", q),
-  hideCommunityPost: (postId: number, hidden: boolean) =>
-    put<{ id: number; hidden: boolean }>(`/admin/community/posts/${postId}/hidden`, { hidden }),
-  /** 一則貼文的回報（含回報者代號和說明），主持人專用 */
-  communityReports: (postId: number) =>
-    get<{ items: AdminCommunityReport[] }>(`/admin/community/posts/${postId}/reports`),
-  /** 「不處理」：把這則貼文還沒處理的回報都結案 */
-  dismissCommunityReports: (postId: number) =>
-    put<{ id: number; dismissed: number }>(`/admin/community/posts/${postId}/reports`, { action: "dismiss" }),
-  communityCards: (q: { hidden?: boolean; reported?: boolean; limit?: number; offset?: number } = {}) =>
-    get<AdminCommunityCardPage>("/admin/community/cards", q),
-  setCommunityCardHidden: (key: string, hidden: boolean) =>
-    put<{ key: string; hidden: boolean }>(`/admin/community/cards/${encodeURIComponent(key)}/hidden`, { hidden }),
-  dismissCommunityCardReports: (key: string) =>
-    put<{ key: string; dismissed: number }>(`/admin/community/cards/${encodeURIComponent(key)}/reports`, {
-      action: "dismiss",
-    }),
-  community: {
-    explore: (q: CommunityQuery = {}) => get<CommunityPage>("/community/worksheets", q),
-    /** 名片（#313）：一個名字的名片、它的學習單與資源、回報、我的名片 */
-    /** `preview`: 個人設定's header reading her own card, which the server does not log as a visit (#339). */
-    teacher: (key: string, opts: { preview?: boolean } = {}) =>
-      get<TeacherCard>(`/community/teachers/${encodeURIComponent(key)}`, opts.preview ? { preview: true } : {}),
-    teacherWorksheets: (key: string, q: CommunityQuery = {}) =>
-      get<CommunityPage>(`/community/teachers/${encodeURIComponent(key)}/worksheets`, q),
-    teacherResources: (key: string, q: ResourceQuery = {}) =>
-      get<ResourcePage>(`/community/teachers/${encodeURIComponent(key)}/resources`, q),
-    reportTeacher: (key: string, body: { note?: string }) =>
-      post<CommunityReported>(`/community/teachers/${encodeURIComponent(key)}/report`, body),
-    /** 名片主人的大頭貼圖檔（只有她上傳了圖、名片沒被主持人隱藏時） */
-    teacherAvatar: (key: string) => downloadBlob(`/community/teachers/${encodeURIComponent(key)}/avatar`, "avatar.jpg"),
-    myCard: () => get<MyCard>("/community/my-card"),
-    setMyCard: (body: MyCardInput) => put<MyCard>("/community/my-card", body),
-    saved: (q: CommunityQuery = {}) => get<CommunityPage>("/community/saves", q),
-    mine: (q: CommunityQuery = {}) => get<CommunityMinePage>("/community/mine", q),
-    mineSummary: () => get<CommunityMineSummary>("/community/mine/summary"),
-    preview: (id: number, level?: string) => get<CommunityPreview>(`/community/worksheets/${id}`, { level }),
-    save: (id: number) => post<{ id: number; saved: boolean }>(`/community/worksheets/${id}/save`),
-    unsave: (id: number) => del<{ id: number; saved: boolean }>(`/community/worksheets/${id}/save`),
-    remix: (id: number) => post<{ worksheet_id: number }>(`/community/worksheets/${id}/remix`),
-    /** 送（或換）一張預設貼紙；一人一份學習單一張 */
-    giveSticker: (id: number, sticker: string) =>
-      put<CommunityStickerState>(`/community/worksheets/${id}/sticker`, { sticker }),
-    takeBackSticker: (id: number) => del<CommunityStickerState>(`/community/worksheets/${id}/sticker`),
-    useAsTemplate: (id: number) => post<WsTemplateDetail>(`/community/worksheets/${id}/template`),
-    compose: (body: CommunityComposeRequest) => post<CommunityComposeResult>("/community/compose", body),
-    composeAvailability: (worksheetIds: number[]) =>
-      post<CommunityAvailability>("/community/compose/availability", { worksheet_ids: worksheetIds }),
-    /** 一份自己的學習單的分享狀態（和「我的分享」的一列相同）：我的作品的「分享」用它打開分享視窗 */
-    shareState: (worksheetId: number) => get<CommunityMine>(`/worksheets/${worksheetId}/share`),
-    share: (worksheetId: number, body: CommunityShareRequest) =>
-      put<CommunityShareState>(`/worksheets/${worksheetId}/share`, body),
-    /** 預覽裡的一張圖（JPEG；帶老師的權杖） */
-    picture: (id: number, imageId: number) =>
-      downloadBlob(`/community/worksheets/${id}/images/${imageId}`, "picture.jpg"),
-    /** 貼文的一張圖（任何一種貼文；帶老師的權杖） */
-    postImage: (imageId: number) => downloadBlob(`/community/post-images/${imageId}`, "picture.jpg"),
-    deletePostImage: (imageId: number) => del<{ id: number; deleted: boolean }>(`/community/post-images/${imageId}`),
-    /** 回報一份分享的學習單或一則資源（作者不會知道） */
-    reportWorksheet: (id: number, body: CommunityReportRequest) =>
-      post<CommunityReported>(`/community/worksheets/${id}/report`, body),
-    reportResource: (id: number, body: CommunityReportRequest) =>
-      post<CommunityReported>(`/community/resources/${id}/report`, body),
-    /** 分享學習單時附上的圖片；貼文還沒有時由伺服器先建一則「不公開」的 */
-    addShareImage: (worksheetId: number, file: File) =>
-      request<PostImage>("POST", `/worksheets/${worksheetId}/share/images`, { form: formOf({}, file) }),
-    resources: {
-      explore: (q: ResourceQuery = {}) => get<ResourcePage>("/community/resources", q),
-      saved: (q: ResourceQuery = {}) => get<ResourcePage>("/community/resources/saves", q),
-      mine: (q: { limit?: number; offset?: number } = {}) => get<ResourceMinePage>("/community/resources/mine", q),
-      get: (id: number) => get<ResourceDetail>(`/community/resources/${id}`),
-      create: (body: ResourceRequest) => post<ResourceDetail>("/community/resources", body),
-      update: (id: number, body: ResourceRequest) => put<ResourceDetail>(`/community/resources/${id}`, body),
-      remove: (id: number) => del<{ id: number; deleted: boolean }>(`/community/resources/${id}`),
-      save: (id: number) => post<{ id: number; saved: boolean }>(`/community/resources/${id}/save`),
-      unsave: (id: number) => del<{ id: number; saved: boolean }>(`/community/resources/${id}/save`),
-      addImage: (id: number, file: File) =>
-        request<PostImage>("POST", `/community/resources/${id}/images`, { form: formOf({}, file) }),
-    },
-  },
-  /** 搭配資源：掛在自己的學習單上的教師端參考（docs/API.md「資源的關聯、搭配學習單」） */
-  worksheetResources: {
-    list: (worksheetId: number) => get<WorksheetResourcePage>(`/worksheets/${worksheetId}/resources`),
-    add: (worksheetId: number, body: { post_id: number; block_id?: string | null }) =>
-      post<WorksheetResource>(`/worksheets/${worksheetId}/resources`, body),
-    remove: (worksheetId: number, postId: number) =>
-      del<{ post_id: number; used: boolean }>(`/worksheets/${worksheetId}/resources/${postId}`),
-  },
-  memorySettings: () => get<MemorySettings>("/admin/memory-settings"),
-  saveMemorySettings: (enabled: boolean) => put<MemorySettings>("/admin/memory-settings", { enabled }),
-  memoryIndex: () => get<MemoryIndexStatus>("/admin/memory-index"),
-  rebuildMemoryIndex: () => post<OkResponse>("/admin/memory-index/rebuild", {}),
-  preferenceQuestions: () => get<PreferenceQuestionsResponse>("/preferences/questions"),
-  /** null＝尚未做初次設定 */
-  myPreferences: () => get<Preferences | null>("/me/preferences"),
-  savePreferences: (body: SavePreferencesRequest) => put<Preferences>("/me/preferences", body),
-  listUnits: () => get<Unit[]>("/units"),
-  createUnit: (body: CreateUnitRequest) => post<Unit>("/units", body),
-  getUnit: (unitId: number) => get<Unit>(`/units/${unitId}`),
-  updateUnit: (unitId: number, body: UpdateUnitRequest) => put<Unit>(`/units/${unitId}`, body),
-  unitDeletePreview: (unitId: number) => get<UnitDeletePreview>(`/units/${unitId}/delete-preview`),
-  /** 軟刪除：單元、課例與連到課例的學習單一起從畫面移除，研究紀錄保留 */
-  deleteUnit: (unitId: number) => del<UnitDeleted>(`/units/${unitId}`),
-
-  // 班級與備課庫（Phase 1.4）
-  listClasses: (includeArchived = false) =>
-    get<SchoolClass[]>("/classes", includeArchived ? { include_archived: "true" } : undefined),
-  createClass: (body: CreateClassRequest) => post<SchoolClass>("/classes", body),
-  getClass: (classId: number) => get<ClassDetail>(`/classes/${classId}`),
-  updateClass: (classId: number, body: UpdateClassRequest) => put<SchoolClass>(`/classes/${classId}`, body),
-  /** 封存（不刪除） */
-  archiveClass: (classId: number) => post<SchoolClass>(`/classes/${classId}/archive`),
-  unarchiveClass: (classId: number) => post<SchoolClass>(`/classes/${classId}/unarchive`),
-  /** 從備課庫加入單元（已取用則不重複） */
-  assignUnit: (classId: number, unitId: number, note?: string) =>
-    post<ClassDetail>(`/classes/${classId}/units`, { unit_id: unitId, ...(note !== undefined ? { note } : {}) }),
-  updateClassUnit: (classId: number, unitId: number, note: string) =>
-    put<ClassDetail>(`/classes/${classId}/units/${unitId}`, { note }),
-  /** 從這個班級移除（單元留在備課庫，上課紀錄保留） */
-  unassignUnit: (classId: number, unitId: number) => del<ClassDetail>(`/classes/${classId}/units/${unitId}`),
-  reorderClassUnits: (classId: number, unitIds: number[]) =>
-    put<ClassDetail>(`/classes/${classId}/units/order`, { unit_ids: unitIds }),
-
-  coreQuestions: () => get<CoreQuestion[]>("/core/questions"),
-  getCore: (unitId: number) => get<CoreVersion>(`/units/${unitId}/core`),
-  saveCoreDraft: (unitId: number, body: CoreDraftRequest) =>
-    put<CoreVersion>(`/units/${unitId}/core/draft`, body),
-  completeCore: (unitId: number) => post<CoreVersion>(`/units/${unitId}/core/complete`),
-  getCoreRevision: (unitId: number) => get<CoreRevision>(`/units/${unitId}/core/revision`),
-  startCoreRevision: (unitId: number) => post<CoreRevision>(`/units/${unitId}/core/revision`),
-  saveCoreRevisionDraft: (unitId: number, body: RevisionDraftRequest) =>
-    put<CoreRevision>(`/units/${unitId}/core/revision/draft`, body),
-  completeCoreRevision: (unitId: number, body: RevisionCompleteRequest) =>
-    post<CoreRevision>(`/units/${unitId}/core/revision/complete`, body),
-  getCoreChanges: (unitId: number, from?: string) =>
-    get<CoreChanges>(`/units/${unitId}/core/changes`, from ? { from } : undefined),
-  coreAssist: (body: CoreAssistRequest) => post<AiResult<CoreAssistOutput>>("/core/assist", body),
-  /** 「需要協助」第 2 層：同一種單元類型、其他單元的 CoRe 範例（#286）。 */
-  coreExample: (unitId: number, questionId: QuestionId, focusId?: number) =>
-    get<CoreExampleForUnit>(`/units/${unitId}/core/example`, {
-      question_id: questionId,
-      ...(focusId === undefined ? {} : { focus_id: focusId }),
-    }),
-  /** #286: offer 「Manna 有個問題想問你」 for a written cell (same answer → same follow-up). */
-  offerFollowUp: (unitId: number, body: { focus_id: number; question_id: QuestionId }) =>
-    post<CoreFollowUp>(`/units/${unitId}/core/follow-ups`, body),
-  openFollowUp: (id: number, body: { ai_interaction_id: number | null }) =>
-    post<CoreFollowUp>(`/core/follow-ups/${id}/open`, body),
-  answerFollowUp: (id: number, answer: string) => put<CoreFollowUp>(`/core/follow-ups/${id}`, { answer }),
-  dismissFollowUp: (id: number) => post<CoreFollowUp>(`/core/follow-ups/${id}/dismiss`),
-  listLessons: (unitId: number) => get<Lesson[]>(`/units/${unitId}/lessons`),
-  createLesson: (unitId: number, body: CreateLessonRequest) =>
-    post<Lesson>(`/units/${unitId}/lessons`, body),
-  listStepwiseLessons: () => get<StepwiseLesson[]>("/stepwise-lessons"),
-  getLesson: (lessonId: number, classId?: number | null) =>
-    get<LessonDetail>(`/lessons/${lessonId}`, { class_id: classId || undefined }),
-  updateLesson: (lessonId: number, body: UpdateLessonRequest, classId?: number | null) =>
-    put<LessonDetail>(`/lessons/${lessonId}`, body, { class_id: classId || undefined }),
-  lessonDeletePreview: (lessonId: number) => get<LessonDeletePreview>(`/lessons/${lessonId}/delete-preview`),
-  /** 軟刪除：課例與連到它的學習單一起從畫面移除，研究紀錄保留 */
-  deleteLesson: (lessonId: number) => del<LessonDeleted>(`/lessons/${lessonId}`),
-  sendDecision: (interactionId: number, body: DecisionRequest) =>
-    post<OkResponse>(`/ai/${interactionId}/decision`, body),
-  scaffoldEvent: (body: ScaffoldEventRequest) => post<OkResponse>("/scaffold-events", body),
-
-  // 課例 SOP
-  getSop: (lessonId: number) => get<SopState>(`/lessons/${lessonId}/sop`),
-  /** 自動儲存：內容有變才會多一個版本 */
-  saveSop: (lessonId: number, content: SopContent) => put<SavedSop>(`/lessons/${lessonId}/sop`, { content }),
-  /** 教材由伺服器分段；段落 id 在文字不變時沿用 */
-  saveSopMaterial: (lessonId: number, body: SaveSopMaterialRequest) =>
-    put<SopState>(`/lessons/${lessonId}/sop/material`, body),
-  /** 建立背景工作並立刻回來；之後用 getSopJob 輪詢 */
-  startSopJob: (lessonId: number, kind: SopJobKind, classId?: number | null, redo?: SopRedoRequest) =>
-    post<SopJob>(`/lessons/${lessonId}/sop/${kind === "exit_ticket" ? "exit-ticket" : kind}`, {
-      class_id: classId || undefined,
-      ...(redo ?? {}),
-    }),
-  /** 幫我修英文：一次短呼叫，直接回答 */
-  sopObjectiveEnglish: (lessonId: number, body: SopObjectiveEnglishRequest) =>
-    post<AiResult<SopEnglishSuggestion>>(`/lessons/${lessonId}/sop/objective-english`, body),
-  /** 幫我修英文（第 5、6、7 步）：教師寫的題目、暖身活動、Exit ticket 題目；一次短呼叫 */
-  sopTextEnglish: (lessonId: number, body: SopTextEnglishRequest) =>
-    post<AiResult<SopEnglishSuggestion>>(`/lessons/${lessonId}/sop/text-english`, body),
-  /** 產生程序鷹架：程式依任務產生，不用模型 */
-  sopProceduralSteps: (
-    lessonId: number,
-    body: SopProceduralStepsRequest,
-  ) => post<SopProceduralSteps>(`/lessons/${lessonId}/sop/procedural-steps`, body),
-  getSopJob: (jobId: number) => get<SopJob>(`/sop-jobs/${jobId}`),
-
+  ...authApi,
+  ...aboutMeApi,
+  ...homeApi,
+  ...notificationsApi,
+  ...draftReviewsApi,
+  ...memoryApi,
+  ...communityApi,
+  ...preferencesApi,
+  ...classesApi,
+  ...coreRevisionApi,
+  ...sopApi,
   // 學習單產生器（Phase 2.3）
   listWorksheets: (lessonId?: number) =>
     get<WorksheetSummary[]>("/worksheets", { lesson_id: lessonId || undefined }),
@@ -636,7 +295,6 @@ export const api = {
   /** 設定或拿掉版型；伺服器依版型重設 settings（拿掉時 settings 不動） */
   setWorksheetTemplate: (id: number, templateId: number | null) =>
     put<WorksheetState>(`/worksheets/${id}`, { template_id: templateId }),
-
   // 備課對話（prep sessions）
   listPrepSessions: () => get<PrepSessionList>("/prep-sessions"),
   /** 201：第一個 turn 已開始 */
@@ -666,7 +324,6 @@ export const api = {
   savePlanPart: (id: number, turnId: number, body: SavePlanPartRequest) => put<PrepTurn>(`/prep-sessions/${id}/turns/${turnId}/plan`, body),
   /** 問 Manna 這一部分要怎麼改（#351）；要求不合規則或呼叫失敗 → 400，這一輪還在跑 → 409 */
   askPlanPart: (id: number, turnId: number, body: AskPlanPartRequest) => post<PlanPartAnswer>(`/prep-sessions/${id}/turns/${turnId}/plan/ask`, body),
-
   /** 409 while the kit is still being made; 400 for a turn that is not a kit. */
   exportPrepKit: (id: number, turnId: number) =>
     download(`/prep-sessions/${id}/turns/${turnId}/kit`, { format: "docx" }, "教學套件.docx"),
@@ -689,7 +346,6 @@ export const api = {
   /** 202：再檢核一次；這一輪沒有完成或檢核還在跑 → 409 */
   rerunSiopCheck: (id: number, turnId: number) =>
     post<SiopCheck>(`/prep-sessions/${id}/turns/${turnId}/siop-check`, {}),
-
   listWorksheetTemplates: () => get<WsTemplateList>("/worksheet-templates"),
   /** 202：在背景讀這份學習單的設計（status=extracting），之後輪詢 */
   createWorksheetTemplate: (body: CreateWsTemplateRequest) => post<WsTemplateDetail>("/worksheet-templates", body),
@@ -703,13 +359,11 @@ export const api = {
   deleteWorksheetTemplate: (id: number) => del<OkResponse>(`/worksheet-templates/${id}`),
   /** 平台範本另存成我的範本（scope personal、標題加「（我的版本）」），回傳新的那一份 */
   copyWorksheetTemplate: (id: number) => post<WsTemplateDetail>(`/worksheet-templates/${id}/copy`),
-
   // ---- 教材參考、我的教材、學習單範本（Phase 2.9 瀏覽）
   /** area=reference：知識庫的教材；area=mine：我的教材。分面只依 area 與 q 計算 */
   browseMaterials: (query: MaterialBrowseQuery) => get<MaterialBrowse>("/browse/materials", query),
   /** area=platform：平台範本（ready）；area=mine：我的範本（任何狀態） */
   browseTemplates: (query: TemplateBrowseQuery) => get<TemplateBrowse>("/browse/templates", query),
-
   // ---- 教材庫與註記（Phase 2.2）
   /** 自己的教材、用量與上傳限制；帶 lessonId 時只列連到那個課例的教材 */
   listLibraryMaterials: (lessonId?: number) =>
@@ -755,7 +409,6 @@ export const api = {
     post<MaterialAnnotation>(`/materials/${materialId}/annotations`, body),
   updateAnnotation: (id: number, body: UpdateAnnotationRequest) => put<MaterialAnnotation>(`/annotations/${id}`, body),
   deleteAnnotation: (id: number) => del<{ deleted: boolean }>(`/annotations/${id}`),
-
   // Teach & Record
   listRuns: (classId?: number | null) => get<LessonRun[]>("/runs", { class_id: classId || undefined }),
   listLessonRuns: (lessonId: number) => get<LessonRun[]>(`/lessons/${lessonId}/runs`),
@@ -772,12 +425,10 @@ export const api = {
   createPairing: (runId: number) => post<Pairing>(`/runs/${runId}/pairing`),
   /** 撤銷未使用的配對碼與已配對的遙控器 */
   revokePairing: (runId: number) => del<RevokePairingResponse>(`/runs/${runId}/pairing`),
-
   // 知識庫與詞彙（Phase 2.0）：教師查詢
   /** 課綱條目：依關鍵字排序；沒有關鍵字時依代碼列出。預設高中、英語相關科目。 */
   searchCurriculum: (query: CurriculumQuery = {}) =>
     get<CurriculumSearchResult>("/knowledge/curriculum", query),
-
   // 知識庫管理（主持人或知識庫管理員）
   knowledge: {
     summary: () => get<KnowledgeSummary>("/admin/knowledge/summary"),
@@ -795,7 +446,6 @@ export const api = {
     vocabulary: (query: VocabularyItemsQuery = {}) =>
       get<Page<VocabularyRow>>("/admin/vocabulary/items", query),
   },
-
   // 主持人
   admin: {
     getSettings: () => get<AdminSettings>("/admin/settings"),
