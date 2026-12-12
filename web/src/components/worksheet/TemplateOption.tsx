@@ -1,7 +1,8 @@
-import { useEffect, useId, useState } from "react";
+import { useId } from "react";
 import { api } from "../../api/client";
-import type { WsTemplateDetail, WsTemplateSummary } from "../../api/types";
+import type { WsTemplateSummary } from "../../api/types";
 import { sectionLine } from "../../lib/templates";
+import { useLoad } from "../../lib/useLoad";
 import { TemplateSelect, useReadyTemplates } from "../template/TemplateSelect";
 import type { WorksheetController } from "./useWorksheet";
 
@@ -15,19 +16,10 @@ export function TemplateOption({ ws, locked }: { ws: WorksheetController; locked
   const ready = useReadyTemplates();
   const current = ws.state?.template ?? null;
   const currentId = current?.id ?? null;
-  const [detail, setDetail] = useState<WsTemplateDetail | null>(null);
-
-  useEffect(() => {
-    if (currentId === null) return undefined;
-    let alive = true;
-    api
-      .getWorksheetTemplate(currentId)
-      .then((d) => alive && setDetail(d))
-      .catch(() => alive && setDetail(null));
-    return () => {
-      alive = false;
-    };
-  }, [currentId]);
+  const detail = useLoad(() => api.getWorksheetTemplate(currentId!), currentId, {
+    enabled: currentId !== null,
+    optional: true,
+  }).data;
 
   if (ready === null) return null;
   if (ready.length === 0 && !current) return null;

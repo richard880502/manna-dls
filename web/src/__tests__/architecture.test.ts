@@ -39,7 +39,6 @@ const LOADER_BASELINE: Record<string, number> = {
   "components/settings/KeywordsEditor.tsx": 1,
   "components/sop/useSop.ts": 1,
   "components/worksheet/BlockHistory.tsx": 1,
-  "components/worksheet/TemplateOption.tsx": 1,
   "components/worksheet/VersionHistory.tsx": 2,
   "components/worksheet/VocabCheckPanel.tsx": 1,
   "components/worksheet/workspace/PrintPreviewDialog.tsx": 1,
