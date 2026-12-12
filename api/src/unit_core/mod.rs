@@ -8,9 +8,11 @@ use sqlx::PgExecutor;
 pub(crate) mod examples;
 pub(crate) mod questions;
 pub mod revision;
+pub(crate) mod rules;
+pub(crate) mod store;
 
 use crate::text::{clip_chars, collapse_ws};
-use questions::{self as core_questions, QUESTION_IDS};
+use questions::QUESTION_IDS;
 
 /// The prompt variable worksheet generation fills (`auto`: appended under [`LABEL`] when a
 /// prompt version has no placeholder for it).
@@ -149,7 +151,7 @@ fn notes(answers: &[CoreAnswer]) -> Option<(String, usize)> {
                 )
             });
         }
-        let question = core_questions::find(id).map_or(id.as_str(), |q| q.prompt);
+        let question = questions::find(id).map_or(id.as_str(), |q| q.prompt);
         text.push(format!(
             "- {id} {question}{}",
             clip_chars(&collapse_ws(answer), MAX_ANSWER_CHARS)

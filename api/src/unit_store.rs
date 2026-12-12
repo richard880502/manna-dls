@@ -43,8 +43,8 @@ pub struct UnitClassRef {
     pub note: String,
 }
 
-// `core_filled` trusts status 'filled': saving 單元想法 (`routes::core::normalize_cell`) stores an
-// answer that is only white space as blank. The latest version of a lesson is read by its
+// `core_filled` trusts status 'filled': saving 單元想法 (`unit_core::rules::normalize_cell`)
+// stores an answer that is only white space as blank. The latest version of a lesson is read by its
 // (lesson_id, version_no) index, not by scanning every autosave.
 pub(crate) const UNIT_SELECT: &str = "
     SELECT u.id, u.title, u.created_at,

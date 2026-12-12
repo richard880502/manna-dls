@@ -533,7 +533,7 @@ fn axum_stays_in_the_transport_layer() {
 
 const ROUTE_SQL: &[(&str, usize)] = &[
     ("draft_reviews.rs", 24),
-    ("core.rs", 23),
+    ("core.rs", 4),
     ("lessons.rs", 19),
     ("classes.rs", 18),
     ("admin/imports.rs", 15),

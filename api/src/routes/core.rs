@@ -1,7 +1,7 @@
 //! CoRe (spec §4.1): focuses × Q1–Q8, drafts with per-cell revision history, completion, and the
 //! three-level "需要協助" AI assist.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 use axum::extract::State;
 use axum::Json;
@@ -21,14 +21,12 @@ use crate::preferences::{self, preference_summary, snapshot as pref_snapshot, Ha
 use crate::prompts;
 use crate::teaching_context::{owned_unit, resolved_profile, track_label};
 use crate::text::or_blank;
-use crate::unit_core::examples::{self as core_examples, CoreExample, EXAMPLE_COLUMNS};
-use crate::unit_core::questions::{
-    self as core_questions, CoreQuestion, CORE_QUESTIONS, QUESTION_IDS,
-};
+use crate::unit_core::examples;
+use crate::unit_core::questions::{self as core_questions, CoreQuestion, CORE_QUESTIONS};
 use crate::unit_core::revision;
+use crate::unit_core::rules::{validate_draft, DraftFocus, DraftRequest};
+use crate::unit_core::store::{self, CoreResponseOut, CoreVersionOut};
 use crate::AppState;
-
-pub const MAX_FOCUSES: usize = 3;
 
 pub async fn questions() -> Json<&'static [CoreQuestion]> {
     Json(&CORE_QUESTIONS)
@@ -36,257 +34,17 @@ pub async fn questions() -> Json<&'static [CoreQuestion]> {
 
 // ---------------------------------------------------------------- read model
 
-#[derive(Debug, Serialize, Clone)]
-pub struct CoreResponseOut {
-    pub answer: String,
-    pub status: String,
-    pub content_source: String,
-    pub updated_at: Option<DateTime<Utc>>,
-}
-
-impl Default for CoreResponseOut {
-    fn default() -> Self {
-        Self {
-            answer: String::new(),
-            status: "blank".into(),
-            content_source: "self".into(),
-            updated_at: None,
-        }
-    }
-}
-
-#[derive(Debug, Serialize)]
-pub struct CoreFocusOut {
-    pub id: i64,
-    pub position: i32,
-    pub big_idea: String,
-    pub responses: BTreeMap<String, CoreResponseOut>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct CoreVersionOut {
-    pub id: i64,
-    pub unit_id: i64,
-    pub phase: String,
-    pub version_no: i32,
-    pub completed_at: Option<DateTime<Utc>>,
-    pub saw_ai_assist: bool,
-    pub focuses: Vec<CoreFocusOut>,
-}
-
-#[derive(Debug, sqlx::FromRow)]
-struct VersionRow {
-    id: i64,
-    unit_id: i64,
-    phase: String,
-    version_no: i32,
-    completed_at: Option<DateTime<Utc>>,
-    saw_ai_assist: bool,
-}
-
-#[derive(Debug, sqlx::FromRow)]
-struct FocusRow {
-    id: i64,
-    position: i32,
-    big_idea: String,
-}
-
-#[derive(Debug, sqlx::FromRow)]
-struct ResponseRow {
-    core_focus_id: i64,
-    question_id: String,
-    answer: String,
-    status: String,
-    content_source: String,
-    updated_at: DateTime<Utc>,
-}
-
-async fn latest_pre(db: &PgPool, unit_id: i64) -> sqlx::Result<Option<VersionRow>> {
-    sqlx::query_as(
-        "SELECT id, unit_id, phase, version_no, completed_at, saw_ai_assist
-           FROM core_versions WHERE unit_id = $1 AND phase = 'pre'
-          ORDER BY version_no DESC LIMIT 1",
-    )
-    .bind(unit_id)
-    .fetch_optional(db)
-    .await
-}
-
-/// The unit's latest pre-unit version, creating an empty version 1 on first access.
-async fn ensure_pre(db: &PgPool, unit_id: i64) -> AppResult<VersionRow> {
-    if let Some(v) = latest_pre(db, unit_id).await? {
-        return Ok(v);
-    }
-    sqlx::query(
-        "INSERT INTO core_versions (unit_id, phase, version_no) VALUES ($1, 'pre', 1)
-         ON CONFLICT (unit_id, phase, version_no) DO NOTHING",
-    )
-    .bind(unit_id)
-    .execute(db)
-    .await?;
-    latest_pre(db, unit_id)
-        .await?
-        .ok_or_else(|| AppError::Internal(anyhow::anyhow!("core version not created")))
-}
-
-async fn focus_rows(db: &PgPool, version_id: i64) -> sqlx::Result<Vec<FocusRow>> {
-    sqlx::query_as(
-        "SELECT id, position, big_idea FROM core_focuses
-          WHERE core_version_id = $1 AND deleted_at IS NULL
-          ORDER BY position, id",
-    )
-    .bind(version_id)
-    .fetch_all(db)
-    .await
-}
-
-async fn response_rows(db: &PgPool, focus_ids: &[i64]) -> sqlx::Result<Vec<ResponseRow>> {
-    sqlx::query_as(
-        "SELECT core_focus_id, question_id, answer, status, content_source, updated_at
-           FROM core_responses WHERE core_focus_id = ANY($1)",
-    )
-    .bind(focus_ids)
-    .fetch_all(db)
-    .await
-}
-
-/// All eight questions for each focus, defaulting to blank.
-fn responses_by_focus(rows: Vec<ResponseRow>) -> HashMap<i64, BTreeMap<String, CoreResponseOut>> {
-    let mut map: HashMap<i64, BTreeMap<String, CoreResponseOut>> = HashMap::new();
-    for r in rows {
-        map.entry(r.core_focus_id).or_default().insert(
-            r.question_id,
-            CoreResponseOut {
-                answer: r.answer,
-                status: r.status,
-                content_source: r.content_source,
-                updated_at: Some(r.updated_at),
-            },
-        );
-    }
-    map
-}
-
-fn full_responses(
-    mut partial: BTreeMap<String, CoreResponseOut>,
-) -> BTreeMap<String, CoreResponseOut> {
-    for q in QUESTION_IDS {
-        partial.entry(q.to_string()).or_default();
-    }
-    partial
-}
-
-async fn load_version(db: &PgPool, v: VersionRow) -> AppResult<CoreVersionOut> {
-    let focuses = focus_rows(db, v.id).await?;
-    let ids: Vec<i64> = focuses.iter().map(|f| f.id).collect();
-    let mut responses = responses_by_focus(response_rows(db, &ids).await?);
-    Ok(CoreVersionOut {
-        id: v.id,
-        unit_id: v.unit_id,
-        phase: v.phase,
-        version_no: v.version_no,
-        completed_at: v.completed_at,
-        saw_ai_assist: v.saw_ai_assist,
-        focuses: focuses
-            .into_iter()
-            .map(|f| CoreFocusOut {
-                responses: full_responses(responses.remove(&f.id).unwrap_or_default()),
-                id: f.id,
-                position: f.position,
-                big_idea: f.big_idea,
-            })
-            .collect(),
-    })
-}
-
 pub async fn get_core(
     State(state): State<AppState>,
     teacher: AuthTeacher,
     ApiPath(unit_id): ApiPath<i64>,
 ) -> AppResult<Json<CoreVersionOut>> {
     owned_unit(&state.db, unit_id, teacher.id()).await?;
-    let v = ensure_pre(&state.db, unit_id).await?;
-    Ok(Json(load_version(&state.db, v).await?))
+    let v = store::ensure_pre(&state.db, unit_id).await?;
+    Ok(Json(store::load_version(&state.db, v).await?))
 }
 
 // ---------------------------------------------------------------- draft
-
-#[derive(Debug, Deserialize)]
-pub struct DraftRequest {
-    pub focuses: Vec<DraftFocus>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct DraftFocus {
-    pub id: Option<i64>,
-    pub position: i32,
-    #[serde(default)]
-    pub big_idea: String,
-    #[serde(default)]
-    pub responses: HashMap<String, DraftResponse>,
-}
-
-fn default_source() -> String {
-    "self".into()
-}
-
-#[derive(Debug, Deserialize)]
-pub struct DraftResponse {
-    #[serde(default)]
-    pub answer: String,
-    pub status: String,
-    #[serde(default = "default_source")]
-    pub content_source: String,
-}
-
-pub fn valid_status(s: &str) -> bool {
-    matches!(s, "filled" | "blank" | "no_idea")
-}
-
-pub fn valid_content_source(s: &str) -> bool {
-    matches!(
-        s,
-        "self" | "self_after_ai" | "modified_ai_example" | "adopted_ai_example"
-    )
-}
-
-/// Normalizes a saved cell: 「目前沒有想法」 is a status only and stores no answer text
-/// (spec §4.1); otherwise the status follows the text (empty → blank, else filled).
-pub fn normalize_cell(answer: &str, status: &str) -> (String, &'static str) {
-    if status == "no_idea" {
-        (String::new(), "no_idea")
-    } else if answer.trim().is_empty() {
-        (String::new(), "blank")
-    } else {
-        (answer.to_string(), "filled")
-    }
-}
-
-pub(crate) fn validate_draft(req: &DraftRequest) -> AppResult<()> {
-    if req.focuses.len() > MAX_FOCUSES {
-        return Err(AppError::bad_request("每個單元最多 3 個重要概念。"));
-    }
-    let mut ids = HashSet::new();
-    for f in &req.focuses {
-        if let Some(id) = f.id {
-            if !ids.insert(id) {
-                return Err(AppError::bad_request("同一個重要概念出現了兩次。"));
-            }
-        }
-        for (qid, r) in &f.responses {
-            if core_questions::find(qid).is_none() {
-                return Err(AppError::bad_request(format!("題號 {qid} 不正確。")));
-            }
-            if !valid_status(&r.status) {
-                return Err(AppError::bad_request(format!("{qid} 的狀態值不正確。")));
-            }
-            if !valid_content_source(&r.content_source) {
-                return Err(AppError::bad_request(format!("{qid} 的內容來源不正確。")));
-            }
-        }
-    }
-    Ok(())
-}
 
 pub async fn save_draft(
     State(state): State<AppState>,
@@ -296,127 +54,14 @@ pub async fn save_draft(
 ) -> AppResult<Json<CoreVersionOut>> {
     owned_unit(&state.db, unit_id, teacher.id()).await?;
     validate_draft(&req)?;
-    let version = ensure_pre(&state.db, unit_id).await?;
+    let version = store::ensure_pre(&state.db, unit_id).await?;
 
     let mut tx = state.db.begin().await?;
-    write_draft(&mut tx, version.id, &req).await?;
+    store::write_draft(&mut tx, version.id, &req).await?;
     tx.commit().await?;
 
-    let v = ensure_pre(&state.db, unit_id).await?;
-    Ok(Json(load_version(&state.db, v).await?))
-}
-
-/// Saves a draft into one version (pre or post): locks it, soft-deletes the focuses the request
-/// leaves out and upserts the rest with a revision row per changed cell.
-pub(crate) async fn write_draft(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    version_id: i64,
-    req: &DraftRequest,
-) -> AppResult<()> {
-    let version = version_id;
-    sqlx::query("SELECT id FROM core_versions WHERE id = $1 FOR UPDATE")
-        .bind(version)
-        .execute(&mut **tx)
-        .await?;
-    let active: HashSet<i64> = sqlx::query_scalar::<_, i64>(
-        "SELECT id FROM core_focuses WHERE core_version_id = $1 AND deleted_at IS NULL",
-    )
-    .bind(version)
-    .fetch_all(&mut **tx)
-    .await?
-    .into_iter()
-    .collect();
-    let keep: Vec<i64> = req.focuses.iter().filter_map(|f| f.id).collect();
-    if let Some(bad) = keep.iter().find(|id| !active.contains(id)) {
-        return Err(AppError::bad_request(format!(
-            "重要概念 {bad} 不屬於這個單元的 CoRe。"
-        )));
-    }
-    // Focuses missing from the request are removed (soft delete).
-    sqlx::query(
-        "UPDATE core_focuses SET deleted_at = now()
-          WHERE core_version_id = $1 AND deleted_at IS NULL AND NOT (id = ANY($2))",
-    )
-    .bind(version)
-    .bind(&keep)
-    .execute(&mut **tx)
-    .await?;
-
-    for f in &req.focuses {
-        let focus_id: i64 = match f.id {
-            Some(id) => {
-                sqlx::query("UPDATE core_focuses SET position = $2, big_idea = $3 WHERE id = $1")
-                    .bind(id)
-                    .bind(f.position)
-                    .bind(&f.big_idea)
-                    .execute(&mut **tx)
-                    .await?;
-                id
-            }
-            None => {
-                sqlx::query_scalar(
-                    "INSERT INTO core_focuses (core_version_id, position, big_idea)
-                     VALUES ($1, $2, $3) RETURNING id",
-                )
-                .bind(version)
-                .bind(f.position)
-                .bind(&f.big_idea)
-                .fetch_one(&mut **tx)
-                .await?
-            }
-        };
-        let existing: HashMap<String, (String, String, String)> =
-            sqlx::query_as::<_, (String, String, String, String)>(
-                "SELECT question_id, answer, status, content_source
-                   FROM core_responses WHERE core_focus_id = $1",
-            )
-            .bind(focus_id)
-            .fetch_all(&mut **tx)
-            .await?
-            .into_iter()
-            .map(|(q, a, s, c)| (q, (a, s, c)))
-            .collect();
-
-        let mut qids: Vec<&String> = f.responses.keys().collect();
-        qids.sort();
-        for qid in qids {
-            let r = &f.responses[qid];
-            let (answer, status) = normalize_cell(&r.answer, &r.status);
-            let new = (answer, status.to_string(), r.content_source.clone());
-            match existing.get(qid.as_str()) {
-                Some(old) if *old == new => continue,
-                None if new.1 == "blank" && new.2 == "self" => continue,
-                _ => {}
-            }
-            let response_id: i64 = sqlx::query_scalar(
-                "INSERT INTO core_responses (core_focus_id, question_id, answer, status, content_source)
-                 VALUES ($1, $2, $3, $4, $5)
-                 ON CONFLICT (core_focus_id, question_id) DO UPDATE
-                   SET answer = EXCLUDED.answer, status = EXCLUDED.status,
-                       content_source = EXCLUDED.content_source, updated_at = now()
-                 RETURNING id",
-            )
-            .bind(focus_id)
-            .bind(qid)
-            .bind(&new.0)
-            .bind(&new.1)
-            .bind(&new.2)
-            .fetch_one(&mut **tx)
-            .await?;
-            // Every change is kept (spec §3: content is versioned, never overwritten).
-            sqlx::query(
-                "INSERT INTO core_response_revisions (core_response_id, answer, status, content_source)
-                 VALUES ($1, $2, $3, $4)",
-            )
-            .bind(response_id)
-            .bind(&new.0)
-            .bind(&new.1)
-            .bind(&new.2)
-            .execute(&mut **tx)
-            .await?;
-        }
-    }
-    Ok(())
+    let v = store::ensure_pre(&state.db, unit_id).await?;
+    Ok(Json(store::load_version(&state.db, v).await?))
 }
 
 pub async fn complete(
@@ -425,16 +70,11 @@ pub async fn complete(
     ApiPath(unit_id): ApiPath<i64>,
 ) -> AppResult<Json<CoreVersionOut>> {
     owned_unit(&state.db, unit_id, teacher.id()).await?;
-    let v = ensure_pre(&state.db, unit_id).await?;
+    let v = store::ensure_pre(&state.db, unit_id).await?;
     // Blanks are allowed (spec §4.1, §6.4). The first completion time is kept.
-    sqlx::query(
-        "UPDATE core_versions SET completed_at = COALESCE(completed_at, now()) WHERE id = $1",
-    )
-    .bind(v.id)
-    .execute(&state.db)
-    .await?;
-    let v = ensure_pre(&state.db, unit_id).await?;
-    Ok(Json(load_version(&state.db, v).await?))
+    store::mark_completed(&state.db, v.id).await?;
+    let v = store::ensure_pre(&state.db, unit_id).await?;
+    Ok(Json(store::load_version(&state.db, v).await?))
 }
 
 // ---------------------------------------------------------------- post-teaching revision
@@ -476,13 +116,7 @@ async fn revision_out(db: &PgPool, teacher_id: i64, unit_id: i64) -> AppResult<R
             links: Vec::new(),
         });
     };
-    let row: VersionRow = sqlx::query_as(
-        "SELECT id, unit_id, phase, version_no, completed_at, saw_ai_assist
-           FROM core_versions WHERE id = $1",
-    )
-    .bind(post.id)
-    .fetch_one(db)
-    .await?;
+    let row = store::version_row(db, post.id).await?;
     let mut conn = db.acquire().await?;
     let cells = revision::cells(&mut conn, post.id).await?;
     Ok(RevisionOut {
@@ -492,7 +126,7 @@ async fn revision_out(db: &PgPool, teacher_id: i64, unit_id: i64) -> AppResult<R
             "draft"
         },
         version: Some(RevisionVersionOut {
-            core: load_version(db, row).await?,
+            core: store::load_version(db, row).await?,
             headline: post.headline,
             headline_skipped: post.headline_skipped,
         }),
@@ -550,14 +184,11 @@ pub async fn save_revision_draft(
     validate_draft(&draft)?;
     // One transaction: lock the unit, find the open revision, then write the draft and the ticks.
     let mut tx = state.db.begin().await?;
-    sqlx::query("SELECT id FROM units WHERE id = $1 FOR UPDATE")
-        .bind(unit_id)
-        .execute(&mut *tx)
-        .await?;
+    store::lock_unit(&mut tx, unit_id).await?;
     let Some(post) = revision::open_post(&mut *tx, unit_id).await? else {
         return Err(AppError::Conflict("這個單元沒有進行中的修訂。".into()));
     };
-    write_draft(&mut tx, post.id, &draft).await?;
+    store::write_draft(&mut tx, post.id, &draft).await?;
     revision::set_links(&mut tx, teacher.id(), &post, &req.links).await?;
     tx.commit().await?;
     Ok(Json(revision_out(&state.db, teacher.id(), unit_id).await?))
@@ -686,14 +317,9 @@ pub async fn example(
     let question = core_questions::find(&q.question_id)
         .ok_or_else(|| AppError::bad_request("題號不正確。"))?;
     // `owned_unit` already checked the unit exists, and its type may still be NULL.
-    let unit_type: Option<String> =
-        sqlx::query_scalar::<_, Option<String>>("SELECT unit_type FROM units WHERE id = $1")
-            .bind(unit_id)
-            .fetch_one(&state.db)
-            .await?;
-    let sql = format!("SELECT {EXAMPLE_COLUMNS} FROM core_examples WHERE retired_at IS NULL");
-    let examples: Vec<CoreExample> = sqlx::query_as(&sql).fetch_all(&state.db).await?;
-    let picked = core_examples::pick(
+    let unit_type = store::unit_type(&state.db, unit_id).await?;
+    let examples = store::active_examples(&state.db).await?;
+    let picked = examples::pick(
         &examples,
         question.id,
         &unit.title,
@@ -702,32 +328,19 @@ pub async fn example(
     );
     if let Some(picked) = picked {
         // The focus is recorded only when it belongs to this unit and has not been removed.
-        let focus_id: Option<i64> = match q.focus_id {
-            Some(focus_id) => {
-                sqlx::query_scalar(
-                    "SELECT f.id FROM core_focuses f
-                      JOIN core_versions v ON v.id = f.core_version_id
-                     WHERE f.id = $1 AND v.unit_id = $2 AND f.deleted_at IS NULL",
-                )
-                .bind(focus_id)
-                .bind(unit_id)
-                .fetch_optional(&state.db)
-                .await?
-            }
+        let focus_id = match q.focus_id {
+            Some(focus_id) => store::focus_in_unit(&state.db, focus_id, unit_id).await?,
             None => None,
         };
-        sqlx::query(
-            "INSERT INTO core_example_views
-                   (teacher_id, unit_id, core_focus_id, question_id, unit_type, core_example_id)
-             VALUES ($1, $2, $3, $4, $5, $6)",
+        store::record_example_view(
+            &state.db,
+            teacher.id(),
+            unit_id,
+            focus_id,
+            question.id,
+            unit_type.as_deref(),
+            picked.id,
         )
-        .bind(teacher.id())
-        .bind(unit_id)
-        .bind(focus_id)
-        .bind(question.id)
-        .bind(unit_type.as_deref())
-        .bind(picked.id)
-        .execute(&state.db)
         .await?;
     }
     Ok(Json(json!({
@@ -801,9 +414,10 @@ pub async fn assist(
     let key = prompts::KEY_CORE_ASSIST[usize::from(req.level - 1)];
     let prompt = prompts::latest_required(&state.db, key).await?;
 
-    let mut responses = responses_by_focus(response_rows(&state.db, &[focus.id]).await?)
-        .remove(&focus.id)
-        .unwrap_or_default();
+    let mut responses =
+        store::responses_by_focus(store::response_rows(&state.db, &[focus.id]).await?)
+            .remove(&focus.id)
+            .unwrap_or_default();
     let current = responses.remove(question.id);
     let teacher_answer = describe_cell(current.as_ref());
     let others: Vec<String> = CORE_QUESTIONS
@@ -963,30 +577,5 @@ fn teacher_answer_text(described: &str) -> String {
         String::new()
     } else {
         described.to_string()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn no_idea_stores_no_text_and_status_follows_text() {
-        assert_eq!(
-            normalize_cell("something", "no_idea"),
-            (String::new(), "no_idea")
-        );
-        assert_eq!(normalize_cell("  ", "filled"), (String::new(), "blank"));
-        assert_eq!(
-            normalize_cell("答案", "blank"),
-            ("答案".to_string(), "filled")
-        );
-    }
-
-    #[test]
-    fn full_responses_has_eight_entries() {
-        let r = full_responses(BTreeMap::new());
-        assert_eq!(r.len(), 8);
-        assert_eq!(r["Q1"].status, "blank");
     }
 }

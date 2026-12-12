@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{PgPool, Postgres, Transaction};
 
-use super::questions::{self as core_questions, QUESTION_IDS};
+use super::questions::{self, QUESTION_IDS};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 
@@ -373,7 +373,7 @@ pub async fn cells(conn: &mut sqlx::PgConnection, version_id: i64) -> sqlx::Resu
         .map(|r| {
             let diff = diff_chars(&r.before, &r.after);
             Cell {
-                prompt: core_questions::find(&r.question_id)
+                prompt: questions::find(&r.question_id)
                     .map(|q| q.prompt.to_string())
                     .unwrap_or_default(),
                 link: links.remove(&(r.focus_id, r.question_id.clone())),
@@ -514,7 +514,7 @@ pub async fn set_links(
     .collect();
     let mut wanted: HashSet<LinkKey> = HashSet::new();
     for l in links {
-        if core_questions::find(&l.question_id).is_none() {
+        if questions::find(&l.question_id).is_none() {
             return Err(AppError::bad_request(format!(
                 "題號 {} 不正確。",
                 l.question_id
