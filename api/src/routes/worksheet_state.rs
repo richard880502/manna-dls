@@ -62,7 +62,7 @@ pub struct WorksheetState {
     pub block_sources: Vec<crate::community::compose::BlockSource>,
     /// 「回到初稿檢核」: the draft review this worksheet was converted from, while it still exists;
     /// otherwise `null`.
-    pub draft_review: Option<crate::prep::draft_origin::DraftReviewRef>,
+    pub draft_review: Option<crate::prep::draft_review::origin::DraftReviewRef>,
 }
 
 pub(crate) async fn state_of(state: &AppState, id: i64) -> AppResult<WorksheetState> {
@@ -131,7 +131,8 @@ pub(crate) async fn state_from(state: &AppState, ws: Worksheet) -> AppResult<Wor
             &latest_blocks,
         )
         .await?,
-        draft_review: crate::prep::draft_origin::of_worksheet(db, id, ws.teacher_id).await?,
+        draft_review: crate::prep::draft_review::origin::of_worksheet(db, id, ws.teacher_id)
+            .await?,
     })
 }
 

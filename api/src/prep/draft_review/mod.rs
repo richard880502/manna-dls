@@ -1,0 +1,10 @@
+//! 初稿檢核: a teacher's own draft worksheet, read into blocks (`blocks`, with `ocr` for an
+//! uploaded PDF and `upload` for the file), checked against SIOP (`check`), its checks carried
+//! onto later versions (`carry`), and a converted worksheet's link back to it (`origin`).
+
+pub(crate) mod blocks;
+pub(crate) mod carry;
+pub(crate) mod check;
+pub(crate) mod ocr;
+pub mod origin;
+pub mod upload;

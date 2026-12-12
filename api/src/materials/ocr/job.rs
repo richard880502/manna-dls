@@ -365,7 +365,7 @@ pub struct Assembled {
 }
 
 /// The stored pages in page order, one entry per page (the first wins). What [`assemble`] reads,
-/// and what a draft goes back to for the layout labels (`prep::draft_blocks::ocr_pieces`).
+/// and what a draft goes back to for the layout labels (`prep::draft_review::blocks::ocr_pieces`).
 pub fn in_order(pages: &[OcrPage]) -> Vec<&OcrPage> {
     let mut sorted: Vec<&OcrPage> = pages.iter().collect();
     sorted.sort_by_key(|p| p.page);

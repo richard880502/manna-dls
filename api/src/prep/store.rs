@@ -960,7 +960,7 @@ pub struct SourceWorksheet {
     /// `worksheets.entry`: `lesson` (逐步設計), `draft_review` (初稿檢核), `direct`,
     /// `community_remix`, …
     pub entry: Option<String>,
-    pub draft_review: Option<super::draft_origin::DraftReviewRef>,
+    pub draft_review: Option<super::draft_review::origin::DraftReviewRef>,
 }
 
 /// The template a `worksheet` turn follows, as it is now: while it is `extracting` the turn
@@ -1326,8 +1326,12 @@ pub async fn session(state: &AppState, id: i64) -> AppResult<Session> {
         Some(worksheet) => {
             let entry = summary.source_worksheet_entry.clone();
             let draft_review = if entry.as_deref() == Some("draft_review") {
-                super::draft_origin::of_worksheet(&state.db, worksheet.id, summary.teacher_id)
-                    .await?
+                super::draft_review::origin::of_worksheet(
+                    &state.db,
+                    worksheet.id,
+                    summary.teacher_id,
+                )
+                .await?
             } else {
                 None
             };

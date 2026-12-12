@@ -435,7 +435,7 @@ pub const FAKE_SLOW_SECS: u64 = 2;
 /// What the fake reads on every page of a `FAKE_OCR_WORKSHEET` file: a made-up one-page
 /// worksheet in reading order (title, name line, objective, then three tasks under ❶, ❷ and an
 /// unnumbered header, with a list, a table and a picture), with three of OCR's usual slips
-/// (「earIy」, 「vide0」, 「4O」) for the draft check to correct (`prep::draft_ocr`).
+/// (「earIy」, 「vide0」, 「4O」) for the draft check to correct (`prep::draft_review::ocr`).
 pub const FAKE_WORKSHEET: &str = r#"<div data-bbox="40 10 960 40" data-label="Page-Header">Unit 2 &middot; Owners at Home</div>
 <div data-bbox="60 50 940 100" data-label="Section-Header"><h1>My Ideal Pet</h1></div>
 <div data-bbox="60 110 940 140" data-label="Text"><p>Name: ________ Class: ____ No.: ____</p></div>

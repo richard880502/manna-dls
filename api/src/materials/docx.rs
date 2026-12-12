@@ -1,7 +1,7 @@
 //! Word files (DOCX): the text of every paragraph, and what Word knows about where it sits.
 //!
 //! Text extraction ([`super::extract`]) only needs the text. A teacher's draft worksheet also
-//! needs its structure to be cut into tasks (`prep::draft_blocks`): the heading level of a
+//! needs its structure to be cut into tasks (`prep::draft_review::blocks`): the heading level of a
 //! paragraph's style, the automatic numbering Word draws before it (「一、」 is often not in the
 //! text at all), the table cell it sits in and the empty paragraphs before it.
 

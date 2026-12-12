@@ -3,7 +3,7 @@
 
 use serde::Serialize;
 
-use super::draft_check::MAX_DRAFT_CHARS;
+use super::check::MAX_DRAFT_CHARS;
 use crate::error::AppResult;
 use crate::materials::ocr;
 use crate::materials::store::{self, MaterialRow};

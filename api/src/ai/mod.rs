@@ -1322,7 +1322,7 @@ mod tests {
             ("prep_selfcheck", crate::prep::selfcheck::schema(&ids)),
             (
                 "prep_draft_check",
-                crate::prep::draft_check::schema(&id_refs, &["A".into(), "B".into()]),
+                crate::prep::draft_review::check::schema(&id_refs, &["A".into(), "B".into()]),
             ),
         ]
         .into_iter()

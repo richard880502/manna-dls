@@ -1,6 +1,6 @@
 //! An uploaded draft worksheet cut into blocks, one per task.
 //!
-//! A draft is checked block by block (`draft_check` cites 「區塊 B 第 3 行」) and can be carried
+//! A draft is checked block by block (`check` cites 「區塊 B 第 3 行」) and can be carried
 //! into a worksheet, where a block is one task. A Word file has a paragraph for every heading,
 //! instruction, question, option and table cell, so taking every paragraph as a block put an
 //! ordinary worksheet over [`MAX_BLOCKS`] before anything was checked. Here:
@@ -31,7 +31,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::draft_check::DraftBlock;
+use super::check::DraftBlock;
 use crate::lesson_text::{is_heading_like, Paragraph};
 use crate::materials::ocr::html::{
     OcrPage, LABEL_LIST, LABEL_SECTION_HEADER, LABEL_TABLE, PICTURE_LABELS, SKIPPED_LABELS,
@@ -781,7 +781,7 @@ pub(crate) fn ocr_pieces(pages: &[OcrPage], paragraphs: &[Paragraph]) -> Option<
 }
 
 /// The blocks of an uploaded draft (see the module documentation). The caller checks the
-/// total length first: within [`super::draft_check::MAX_DRAFT_CHARS`] there are always at most
+/// total length first: within [`super::check::MAX_DRAFT_CHARS`] there are always at most
 /// [`MAX_BLOCKS`] blocks.
 pub(crate) fn blocks(pieces: Vec<Piece>) -> Vec<DraftBlock> {
     if pieces.iter().any(|p| p.group.is_some() || p.front) {

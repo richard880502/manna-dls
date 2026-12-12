@@ -1,5 +1,5 @@
 //! A PDF draft is read by OCR first (docs/API.md「初稿檢核」): OCR's layout labels decide the
-//! reading order and the structure (headings, lists, table rows, pages: [`super::draft_blocks`]),
+//! reading order and the structure (headings, lists, table rows, pages: [`super::blocks`]),
 //! and the PDF's own text layer, read again from the stored file, says which characters are
 //! there. The text layer of a worksheet made in Word or Canva often has every character right and
 //! the order wrong (text boxes, tables, words glued where lines met), so it never decides the
@@ -37,7 +37,7 @@ use aho_corasick::AhoCorasick;
 use regex::Regex;
 use unicode_normalization::UnicodeNormalization;
 
-use super::draft_blocks::Piece;
+use super::blocks::Piece;
 use crate::materials::extract::PdfLayer;
 use crate::materials::ocr::html::{OcrPage, SKIPPED_LABELS};
 use crate::materials::ocr::job::in_order;
@@ -460,7 +460,7 @@ pub(crate) struct DraftRead {
     pub note: Option<&'static str>,
 }
 
-/// A draft OCR read (`pieces` from [`super::draft_blocks::ocr_pieces`] of `pages`), checked
+/// A draft OCR read (`pieces` from [`super::blocks::ocr_pieces`] of `pages`), checked
 /// against the PDF's text layer when it has a readable one.
 pub(crate) fn check(pieces: Vec<Piece>, pages: &[OcrPage], layer: Option<&PdfLayer>) -> DraftRead {
     let as_read = |pieces| DraftRead {
