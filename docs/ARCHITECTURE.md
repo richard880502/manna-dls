@@ -27,9 +27,9 @@ flowchart TD
 `application::worksheets::WorksheetService` 接收 `PgPool`，提供：
 
 - `create`：教師權限、教材／版型選取、SOP 帶入、設定正規化、第一版內容及研究事件。
-- `prepare_generation`：依 id 驗證教師所有權，再讀取最新內容、課例連結與可見班級情境。
+- `prepare_generation`：依 id 驗證教師所有權，再讀取最新內容、課例連結與可見班級情境；本體是 `worksheet::ai::RunInput::load`，服務方法只是委派。
 
-HTTP 建立／產生／重做／逐區修改，以及備課對話產生學習單，都使用這一個服務。
+HTTP 建立／產生／重做／逐區修改，以及備課對話產生學習單，都使用這一個服務；`worksheet` 自己的背景工作（產生、逐區修改、調整）直接呼叫 `RunInput::load`，不往上引用 `application`。
 命令型別 `CreateWorksheet`、`CreateOverrides` 與 `PastedMaterial` 位於相同模組；
 它們沒有 HTTP extractor 或 response 的相依。`CreateWorksheet` 保留原本的 serde
 輸入形狀，讓 HTTP 與背景流程共用同一份正規化規則。
@@ -98,6 +98,7 @@ SOP 工作輪詢以 job id 限制同時一筆請求；回應必須仍對應目�
 - `prompts::latest_required`：載入有效提示詞，缺少配置時回報既有錯誤。
 - `text`：文字截取、空白欄位的提示詞表示、`clean_text`（去掉標記後截到上限字數）與 `tokenize`（檢索用的英文詞幹與中文雙字切分）。
 - `lesson_text`：各功能共用的課文詞彙：段落切分與編號（`Paragraph`、`split_paragraphs`、`assign_paragraph_ids`）、`wrap` 修復貼上時被折斷的行，以及 `ObjectiveType`、`InfoFunction`、`ExitKind` 三個課文 enum。
+- `request_images`：老師修改請求附上的圖片（截圖、圈題照片）：先上傳、重新編碼後存起來，送出請求時再交給模型。
 - `serde_support`：區分 PATCH 欄位未送出、明確 null 與值。
 
 這些工具不從 HTTP router 匯出，內容模組也不需要為了共用它們而依賴 routes。
