@@ -20,6 +20,52 @@ use super::{RunInput, MSG_STALE};
 
 // ---------------------------------------------------------------- jobs
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum JobStep {
+    Tasks,
+    Warmup,
+    Scaffolds,
+    ExitTicket,
+    Template,
+    Bloom,
+    BloomCheck,
+}
+
+impl JobStep {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Tasks => "tasks",
+            Self::Warmup => "warmup",
+            Self::Scaffolds => "scaffolds",
+            Self::ExitTicket => "exit_ticket",
+            Self::Template => "template",
+            Self::Bloom => "bloom",
+            Self::BloomCheck => "bloom_check",
+        }
+    }
+
+    pub fn parse(step: &str) -> Option<Self> {
+        match step {
+            "tasks" => Some(Self::Tasks),
+            "warmup" => Some(Self::Warmup),
+            "scaffolds" => Some(Self::Scaffolds),
+            "exit_ticket" => Some(Self::ExitTicket),
+            "template" => Some(Self::Template),
+            "bloom" => Some(Self::Bloom),
+            "bloom_check" => Some(Self::BloomCheck),
+            _ => None,
+        }
+    }
+}
+
+pub(super) type JobRow = (String, i64, Option<String>, String, i64);
+
+pub(super) fn step_ids(rows: &[JobRow]) -> HashMap<JobStep, i64> {
+    rows.iter()
+        .filter_map(|(step, id, ..)| Some((JobStep::parse(step)?, *id)))
+        .collect()
+}
+
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct Job {
     pub id: i64,
@@ -281,10 +327,10 @@ pub(super) async fn open_run(
     db: &PgPool,
     worksheet_id: i64,
     teacher_id: i64,
-    steps: &[&'static str],
+    steps: &[JobStep],
     block_id: Option<&str>,
     queue: Option<&QueueRun<'_>>,
-) -> AppResult<Option<(i32, HashMap<&'static str, i64>)>> {
+) -> AppResult<Option<(i32, HashMap<JobStep, i64>)>> {
     let mut tx = db.begin().await?;
     store::lock(&mut tx, worksheet_id).await?;
     let open: i64 = sqlx::query_scalar(
@@ -311,7 +357,7 @@ pub(super) async fn open_run(
         .bind(worksheet_id)
         .bind(teacher_id)
         .bind(run_no)
-        .bind(step)
+        .bind(step.as_str())
         .bind(block_id)
         .fetch_one(&mut *tx)
         .await?;
@@ -549,4 +595,29 @@ pub(super) async fn log_run_end(
         json!({ "worksheet_id": worksheet_id, "run_no": run_no, "failed": failed, "steps": steps }),
     )
     .await
+}
+
+#[cfg(test)]
+mod job_step_tests {
+    use super::JobStep;
+
+    #[test]
+    fn stored_steps_match_the_database_constraint() {
+        let steps = [
+            JobStep::Tasks,
+            JobStep::Warmup,
+            JobStep::Scaffolds,
+            JobStep::ExitTicket,
+            JobStep::Template,
+            JobStep::Bloom,
+            JobStep::BloomCheck,
+        ];
+        let values = steps.map(|step| {
+            assert_eq!(JobStep::parse(step.as_str()), Some(step));
+            format!("'{}'", step.as_str())
+        });
+        let migration = include_str!("../../../migrations/0014_bloom.sql");
+        assert!(migration.contains(&format!("CHECK (step IN ({}))", values.join(", "))));
+        assert_eq!(JobStep::parse("unknown"), None);
+    }
 }

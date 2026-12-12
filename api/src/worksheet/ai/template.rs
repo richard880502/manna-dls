@@ -18,8 +18,8 @@ use serde_json::json;
 
 use super::{
     close, drive, empty_message, expire_stale, mark_outcome, open_progress, open_run,
-    pictures_step, queue_block, queue_run, replace_block, run_step, Close, Run, RunInput, Start,
-    StepCall, StepInfo, StepResult, STEP_TEMPLATE,
+    pictures_step, queue_block, queue_run, replace_block, run_step, Close, JobStep, Run, RunInput,
+    Start, StepCall, StepInfo, StepResult,
 };
 use crate::error::{AppError, AppResult};
 use crate::progress::Step;
@@ -50,7 +50,7 @@ const SECTION: StepInfo = StepInfo {
     schema_name: SECTION_SCHEMA_NAME,
     phase: "正在依版型產生區塊",
     repair_phase: "有區塊沒有通過檢查，正在重試",
-    progress: STEP_TEMPLATE,
+    progress: JobStep::Template.as_str(),
     // The blocks are written side by side: the step counts them instead.
     retry_note: false,
 };
@@ -576,7 +576,7 @@ pub(super) async fn start_generation(
         &state.db,
         worksheet_id,
         input.worksheet.teacher_id,
-        &[STEP_TEMPLATE],
+        &[JobStep::Template],
         None,
         queue.as_ref(),
     )
@@ -594,13 +594,13 @@ pub(super) async fn begin_generation(
     input: RunInput,
     tpl: TemplateUse,
     run_no: i32,
-    ids: HashMap<&'static str, i64>,
+    ids: HashMap<JobStep, i64>,
     how: Start,
 ) {
     let worksheet_id = input.worksheet.id;
-    let job_id = ids[STEP_TEMPLATE];
+    let job_id = ids[&JobStep::Template];
     let steps = [
-        Some(Step::new(STEP_TEMPLATE, L_TEMPLATE)),
+        Some(Step::new(JobStep::Template.as_str(), L_TEMPLATE)),
         pictures_step(state),
     ];
     let tracker = open_progress(state, worksheet_id, run_no, steps.into_iter().flatten()).await;
@@ -651,7 +651,7 @@ async fn make_block(
         },
     )
     .await?;
-    run.progress.bump(STEP_TEMPLATE).await;
+    run.progress.bump(JobStep::Template.as_str()).await;
     Ok(match result {
         StepResult::Shown {
             interaction_id,
@@ -716,7 +716,9 @@ async fn generate(run: &Run, job_id: i64, tpl: &TemplateUse) -> AppResult<()> {
         .map(|t| tpl.content.sections[t.section].item_count.max(0) as usize)
         .sum();
     chosen.item_budget = budget;
-    run.progress.count(STEP_TEMPLATE, 0, total).await;
+    run.progress
+        .count(JobStep::Template.as_str(), 0, total)
+        .await;
     let done: Mutex<Vec<(usize, String)>> = Mutex::new(Vec::new());
     let levels = &levels;
     let done = &done;
@@ -747,8 +749,8 @@ async fn generate(run: &Run, job_id: i64, tpl: &TemplateUse) -> AppResult<()> {
         ("要產生的區塊", format!("{total} 個")),
     ]);
     match (failures.len() == total, &message) {
-        (true, Some(m)) => run.progress.fail(STEP_TEMPLATE, m).await,
-        _ => run.progress.done(STEP_TEMPLATE).await,
+        (true, Some(m)) => run.progress.fail(JobStep::Template.as_str(), m).await,
+        _ => run.progress.done(JobStep::Template.as_str()).await,
     }
     mark_outcome(
         db,
@@ -802,7 +804,7 @@ pub(super) async fn start_block(
         &state.db,
         worksheet_id,
         input.worksheet.teacher_id,
-        &[STEP_TEMPLATE],
+        &[JobStep::Template],
         Some(&old.id),
         queue.as_ref(),
     )
@@ -823,13 +825,13 @@ pub(super) async fn begin_block(
     tpl: TemplateUse,
     section: usize,
     run_no: i32,
-    ids: HashMap<&'static str, i64>,
+    ids: HashMap<JobStep, i64>,
     how: Start,
 ) {
     let worksheet_id = input.worksheet.id;
-    let job_id = ids[STEP_TEMPLATE];
+    let job_id = ids[&JobStep::Template];
     let steps = [
-        Some(Step::new(STEP_TEMPLATE, L_TEMPLATE_AGAIN)),
+        Some(Step::new(JobStep::Template.as_str(), L_TEMPLATE_AGAIN)),
         pictures_step(state),
     ];
     let tracker = open_progress(state, worksheet_id, run_no, steps.into_iter().flatten()).await;
@@ -899,7 +901,8 @@ async fn regenerate(
     )
     .await?;
     let context = run.context(&[("版型", format!("{}（第 {} 版）", tpl.title, tpl.version_no))]);
-    let Ok((out, interaction_id)) = close(run, job_id, STEP_TEMPLATE, result, &context).await?
+    let Ok((out, interaction_id)) =
+        close(run, job_id, JobStep::Template.as_str(), result, &context).await?
     else {
         return Ok(());
     };

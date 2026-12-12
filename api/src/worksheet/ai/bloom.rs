@@ -25,8 +25,8 @@ use serde_json::json;
 
 use super::{
     close, drive, empty_message, expire_stale, mark_outcome, open_progress, open_run, queue_block,
-    queue_run, replace_block, run_step, skip, Close, Run, RunInput, Start, StepCall, StepInfo,
-    StepResult, SKIPPED, STEP_BLOOM, STEP_BLOOM_CHECK,
+    queue_run, replace_block, run_step, skip, Close, JobStep, Run, RunInput, Start, StepCall,
+    StepInfo, StepResult, SKIPPED,
 };
 use crate::error::AppResult;
 use crate::progress::{Step, Tracker};
@@ -100,7 +100,7 @@ fn step_for(output: Output, b: Bloom, redo: bool) -> &'static StepInfo {
                     };
                     let (progress, phase, repair_phase) = if redo {
                         (
-                            STEP_BLOOM_CHECK,
+                            JobStep::BloomCheck.as_str(),
                             format!("正在重出層次不符的『{l}』題目"),
                             format!("正在修正重出的『{l}』題目"),
                         )
@@ -148,7 +148,7 @@ const CHECK: StepInfo = StepInfo {
     schema_name: CHECK_SCHEMA_NAME,
     phase: "正在檢查題目的 Bloom 層次",
     repair_phase: "正在重新檢查題目的 Bloom 層次",
-    progress: STEP_BLOOM_CHECK,
+    progress: JobStep::BloomCheck.as_str(),
     retry_note: true,
 };
 
@@ -530,7 +530,9 @@ async fn judge_and_fix(
             .collect();
         let note = redo_note(b, &pairs);
         let formats = formats_for(output, b, selected_formats);
-        run.progress.note(STEP_BLOOM_CHECK, Some(NOTE_REDO)).await;
+        run.progress
+            .note(JobStep::BloomCheck.as_str(), Some(NOTE_REDO))
+            .await;
         let result = level_call(
             run,
             job_id,
@@ -564,7 +566,7 @@ async fn judge_and_fix(
         let questions: Vec<(Bloom, CleanBloomItem)> =
             redone.iter().map(|r| question(drafts, *r)).collect();
         run.progress
-            .note(STEP_BLOOM_CHECK, Some(NOTE_RECHECK))
+            .note(JobStep::BloomCheck.as_str(), Some(NOTE_RECHECK))
             .await;
         // A second judgement that fails leaves the new questions with their target.
         if let StepResult::Shown { output, .. } = check_call(run, job_id, &questions).await? {
@@ -805,7 +807,7 @@ pub(super) async fn start_generation(state: &AppState, input: RunInput) -> AppRe
         &state.db,
         worksheet_id,
         input.worksheet.teacher_id,
-        &[STEP_BLOOM, STEP_BLOOM_CHECK],
+        &[JobStep::Bloom, JobStep::BloomCheck],
         None,
         queue.as_ref(),
     )
@@ -822,7 +824,7 @@ pub(super) async fn begin_generation(
     state: &AppState,
     input: RunInput,
     run_no: i32,
-    ids: HashMap<&'static str, i64>,
+    ids: HashMap<JobStep, i64>,
     how: Start,
 ) {
     let worksheet_id = input.worksheet.id;
@@ -831,13 +833,13 @@ pub(super) async fn begin_generation(
     let steps: Vec<Step> = bl::plan(&input.worksheet.settings)
         .into_iter()
         .map(|(b, _)| Step::new(level_key(b), &level_label(output, b, false)))
-        .chain([Step::new(STEP_BLOOM_CHECK, L_CHECK)])
+        .chain([Step::new(JobStep::BloomCheck.as_str(), L_CHECK)])
         .collect();
     let tracker = open_progress(state, worksheet_id, run_no, steps).await;
     let state2 = state.clone();
     let progress = tracker.clone();
     let work = async move {
-        let hold = ids.get(STEP_BLOOM_CHECK).copied();
+        let hold = ids.get(&JobStep::BloomCheck).copied();
         let run = Run::new(&state2, input, run_no, hold, progress).await?;
         generate(&run, &ids).await
     };
@@ -847,12 +849,12 @@ pub(super) async fn begin_generation(
 /// The judge's step of the run's progress, as the judge ended.
 async fn record_check(progress: &Arc<Tracker>, checked: &Checked) {
     match checked.outcome {
-        "shown" => progress.done(STEP_BLOOM_CHECK).await,
-        "skipped" => progress.skip(STEP_BLOOM_CHECK).await,
+        "shown" => progress.done(JobStep::BloomCheck.as_str()).await,
+        "skipped" => progress.skip(JobStep::BloomCheck.as_str()).await,
         _ => {
             progress
                 .fail(
-                    STEP_BLOOM_CHECK,
+                    JobStep::BloomCheck.as_str(),
                     checked.message.as_deref().unwrap_or_default(),
                 )
                 .await
@@ -935,7 +937,7 @@ fn first_numbers(drafts: &[LevelDraft], start: usize) -> Vec<usize> {
         .collect()
 }
 
-async fn generate(run: &Run, jobs: &HashMap<&'static str, i64>) -> AppResult<()> {
+async fn generate(run: &Run, jobs: &HashMap<JobStep, i64>) -> AppResult<()> {
     let db = run.db();
     let ws = &run.input.worksheet;
     let material = &ws.material;
@@ -944,8 +946,8 @@ async fn generate(run: &Run, jobs: &HashMap<&'static str, i64>) -> AppResult<()>
     let plan = bl::plan(settings);
     let chosen = chosen_for(settings, &plan);
     let levels = chosen.settings.levels.clone();
-    let level_job = jobs[STEP_BLOOM];
-    let check_job = jobs[STEP_BLOOM_CHECK];
+    let level_job = jobs[&JobStep::Bloom];
+    let check_job = jobs[&JobStep::BloomCheck];
 
     // ---- one call per level, one after another in Bloom order: every level sees all the
     // questions the lower levels wrote (run concurrently, 理解 re-asked what 記憶 had just asked).
@@ -1105,7 +1107,7 @@ pub(super) async fn start_block(
         &state.db,
         worksheet_id,
         input.worksheet.teacher_id,
-        &[STEP_BLOOM, STEP_BLOOM_CHECK],
+        &[JobStep::Bloom, JobStep::BloomCheck],
         Some(&old.id),
         queue.as_ref(),
     )
@@ -1124,7 +1126,7 @@ pub(super) async fn begin_block(
     old: Block,
     level: Bloom,
     run_no: i32,
-    ids: HashMap<&'static str, i64>,
+    ids: HashMap<JobStep, i64>,
     how: Start,
 ) {
     let worksheet_id = input.worksheet.id;
@@ -1135,13 +1137,13 @@ pub(super) async fn begin_block(
         .map_or(input.worksheet.settings.output, |c| c.settings.output);
     let steps = [
         Step::new(level_key(level), &level_label(output, level, true)),
-        Step::new(STEP_BLOOM_CHECK, L_CHECK),
+        Step::new(JobStep::BloomCheck.as_str(), L_CHECK),
     ];
     let tracker = open_progress(state, worksheet_id, run_no, steps).await;
     let state2 = state.clone();
     let progress = tracker.clone();
     let work = async move {
-        let hold = ids.get(STEP_BLOOM_CHECK).copied();
+        let hold = ids.get(&JobStep::BloomCheck).copied();
         let run = Run::new(&state2, input, run_no, hold, progress).await?;
         regenerate(&run, &ids, old, level).await
     };
@@ -1150,7 +1152,7 @@ pub(super) async fn begin_block(
 
 async fn regenerate(
     run: &Run,
-    jobs: &HashMap<&'static str, i64>,
+    jobs: &HashMap<JobStep, i64>,
     old: Block,
     b: Bloom,
 ) -> AppResult<()> {
@@ -1190,7 +1192,7 @@ async fn regenerate(
         .collect();
     let result = level_call(
         run,
-        jobs[STEP_BLOOM],
+        jobs[&JobStep::Bloom],
         LevelRequest {
             output,
             info: step_for(output, b, false),
@@ -1204,9 +1206,9 @@ async fn regenerate(
     .await?;
     let context = run.context(&[("Bloom 層次", b.label().to_string())]);
     let Ok((out, interaction_id)) =
-        close(run, jobs[STEP_BLOOM], level_key(b), result, &context).await?
+        close(run, jobs[&JobStep::Bloom], level_key(b), result, &context).await?
     else {
-        skip(run, jobs.get(STEP_BLOOM_CHECK), SKIPPED).await?;
+        skip(run, jobs.get(&JobStep::BloomCheck), SKIPPED).await?;
         return Ok(());
     };
     let mut drafts = vec![LevelDraft::from_output(b, out)];
@@ -1221,7 +1223,7 @@ async fn regenerate(
         .sum();
     let checked = judge_and_fix(
         run,
-        jobs[STEP_BLOOM_CHECK],
+        jobs[&JobStep::BloomCheck],
         output,
         &mut drafts,
         &[before + 1],
@@ -1233,7 +1235,7 @@ async fn regenerate(
     let context = run.check_context(&[("要檢查的題目", format!("{} 題", drafts[0].items.len()))]);
     mark_outcome(
         db,
-        jobs[STEP_BLOOM_CHECK],
+        jobs[&JobStep::BloomCheck],
         Close::Held,
         checked.outcome,
         checked.message.as_deref(),
