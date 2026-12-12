@@ -907,6 +907,11 @@ fn check_glosses(glosses: &mut Vec<Gloss>) -> Result<(), String> {
 }
 
 impl Content {
+    /// Regeneration uses the original generation settings when available.
+    pub fn generation_settings<'a>(&'a self, own: &'a Settings) -> &'a Settings {
+        self.chosen.as_ref().map_or(own, |chosen| &chosen.settings)
+    }
+
     /// Checks what a client sent and puts labels and levels in canonical order. Labels must come
     /// from the spec's sets here too, so an edit can never introduce another one.
     pub fn normalise(&mut self) -> Result<(), String> {

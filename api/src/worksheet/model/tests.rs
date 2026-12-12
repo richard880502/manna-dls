@@ -445,3 +445,43 @@ fn a_plain_text_word_bank_is_read_as_its_words() {
     s.set_text("fork");
     assert_eq!(s.bank.as_ref().unwrap().words.len(), 1);
 }
+
+#[test]
+fn regeneration_uses_the_saved_choice_before_current_settings() {
+    let own = Settings {
+        output: Output::Comprehension,
+        levels: vec![Level::Advanced],
+        ..Default::default()
+    };
+    let mut content = Content::default();
+    assert_eq!(content.generation_settings(&own), &own);
+    assert_eq!(own.output.levels(&own), [Level::Advanced]);
+    assert_eq!(own.output.levels(&Settings::default()), [Level::Standard]);
+
+    content.chosen = Some(Chosen {
+        settings: Settings {
+            output: Output::Tiered,
+            ..own.clone()
+        },
+        ..Default::default()
+    });
+    let saved = content.generation_settings(&own);
+    assert_eq!(saved.output, Output::Tiered);
+    assert_eq!(saved.output.levels(saved), Level::ALL);
+}
+
+#[test]
+fn level_calls_keep_their_prompt_and_schema_identifiers() {
+    for (output, key, scaffold) in [
+        (
+            Output::Comprehension,
+            "worksheet_bloom_level",
+            "SC-WS-BLOOM",
+        ),
+        (Output::Tiered, "worksheet_tiered_level", "SC-WS-TIERED"),
+    ] {
+        assert_eq!(output.level_key(), key);
+        assert_eq!(output.level_schema_name(), key);
+        assert_eq!(output.level_scaffold(), scaffold);
+    }
+}

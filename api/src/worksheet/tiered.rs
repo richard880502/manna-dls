@@ -168,8 +168,6 @@ pub const TIERED_REASON: &str = "差異化學習單：三個版本的學習目�
 
 // ---------------------------------------------------------------- model output and schema
 
-pub const LEVEL_SCHEMA_NAME: &str = "worksheet_tiered_level";
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(default)]
 pub struct RawVersion {

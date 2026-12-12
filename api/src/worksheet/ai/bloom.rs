@@ -33,9 +33,7 @@ use crate::teaching_context::track_label;
 use crate::text::{clip_chars, lines_or, or_blank, or_none, NONE};
 use crate::unit_core;
 use crate::worksheet::assemble::{auto_steps, option_label};
-use crate::worksheet::bloom::{
-    self as bl, RawBloomCheck, RawBloomLevel, CHECK_SCHEMA_NAME, LEVEL_SCHEMA_NAME,
-};
+use crate::worksheet::bloom::{self as bl, RawBloomCheck, RawBloomLevel, CHECK_SCHEMA_NAME};
 use crate::worksheet::checks::{
     evaluate_bloom_check, evaluate_bloom_level, evaluate_tiered_level, BloomCtx, CleanBloomItem,
     CleanBloomLevel, CleanLinking, Judged,
@@ -48,11 +46,7 @@ use crate::worksheet::{
 use crate::worksheet::{Bloom, Output};
 use crate::AppState;
 
-pub const KEY_LEVEL: &str = "worksheet_bloom_level";
-pub const KEY_TIERED: &str = "worksheet_tiered_level";
 pub const KEY_CHECK: &str = "worksheet_bloom_check";
-const SCAFFOLD_LEVEL: &str = "SC-WS-BLOOM";
-const SCAFFOLD_TIERED: &str = "SC-WS-TIERED";
 const SCAFFOLD_CHECK: &str = "SC-WS-BLOOM-CHECK";
 
 /// The step of a level in the run's progress.
@@ -76,10 +70,7 @@ const NOTE_RECHECK: &str = "再判斷一次";
 /// What the teacher reads for a level's step (`again`: one block regenerated).
 fn level_label(output: Output, b: Bloom, again: bool) -> String {
     let verb = if again { "重出" } else { "出" };
-    match output {
-        Output::Tiered => format!("{verb}『{}』題與三版支持", b.label()),
-        _ => format!("{verb}『{}』題", b.label()),
-    }
+    format!("{verb}『{}』題{}", b.label(), output.label_tail())
 }
 
 /// The level call of an output (`redo`: rewriting questions the judge rated as another level).
@@ -88,15 +79,13 @@ fn step_for(output: Output, b: Bloom, redo: bool) -> &'static StepInfo {
     static STEPS: LazyLock<Vec<StepInfo>> = LazyLock::new(|| {
         let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
         let mut steps = Vec::new();
-        for tiered in [false, true] {
+        for (output, tail) in [
+            (Output::Comprehension, ""),
+            (Output::Tiered, "與三個版本的支持"),
+        ] {
             for redo in [false, true] {
                 for b in Bloom::ALL {
                     let l = b.label();
-                    let (key, scaffold, schema_name) = if tiered {
-                        (KEY_TIERED, SCAFFOLD_TIERED, tiered::LEVEL_SCHEMA_NAME)
-                    } else {
-                        (KEY_LEVEL, SCAFFOLD_LEVEL, LEVEL_SCHEMA_NAME)
-                    };
                     let (progress, phase, repair_phase) = if redo {
                         (
                             JobStep::BloomCheck.as_str(),
@@ -104,11 +93,6 @@ fn step_for(output: Output, b: Bloom, redo: bool) -> &'static StepInfo {
                             format!("正在修正重出的『{l}』題目"),
                         )
                     } else {
-                        let tail = if tiered {
-                            "與三個版本的支持"
-                        } else {
-                            ""
-                        };
                         (
                             LEVEL_KEYS[b.rank()],
                             format!("正在出『{l}』層次的題目{tail}"),
@@ -116,9 +100,9 @@ fn step_for(output: Output, b: Bloom, redo: bool) -> &'static StepInfo {
                         )
                     };
                     steps.push(StepInfo {
-                        key,
-                        scaffold,
-                        schema_name,
+                        key: output.level_key(),
+                        scaffold: output.level_scaffold(),
+                        schema_name: output.level_schema_name(),
                         phase: leak(phase),
                         repair_phase: leak(repair_phase),
                         progress,
@@ -216,18 +200,6 @@ impl LevelDraft {
 
 // ---------------------------------------------------------------- the two calls
 
-/// What the questions are for. The 閱讀理解題 and 差異化學習單 requests must never be identical
-/// (the gateway would answer the second from its cache); they now use different prompts, and
-/// this line still tells them apart.
-fn purpose_line(output: Output) -> &'static str {
-    match output {
-        Output::Tiered => {
-            "差異化學習單：同一份題目印成基礎版、一般版、進階版，三版只差在支持的多寡。"
-        }
-        _ => "閱讀理解題：全班同一份，依 Bloom 層次由淺到深。",
-    }
-}
-
 struct LevelRequest<'a> {
     /// What the block is for (the generation's settings: a regenerated block keeps them).
     output: Output,
@@ -278,7 +250,7 @@ async fn level_call(
         ("bloom_stems", b.stems().to_string()),
         ("answer_formats", r.formats.join("、")),
         ("question_count", r.count.to_string()),
-        ("purpose", purpose_line(output).to_string()),
+        ("purpose", output.purpose().to_string()),
         ("evidence_rule", evidence_rule.to_string()),
         ("earlier_questions", earlier),
         ("passage_numbered", material.numbered()),
@@ -287,7 +259,7 @@ async fn level_call(
     // 內容目標 and 語言目標, and both in `{{teacher_objective}}` for version 1.
     vars.extend(run.teacher.vars());
     let fake_context = json!({
-        "task": if output == Output::Tiered { KEY_TIERED } else { KEY_LEVEL },
+        "task": output.level_key(),
         "bloom": b.as_str(),
         "count": r.count,
         "formats": r.formats,
@@ -607,13 +579,14 @@ fn level_scaffolds(
         ..Scaffold::procedural(format!("{}-sp", block.id), KIND_STEPS, steps, levels)
     }];
     if !draft.example.trim().is_empty() {
-        let shown: Vec<Level> = match output {
-            Output::Tiered => levels
+        let shown: Vec<Level> = if output.hides_example_for_advanced() {
+            levels
                 .iter()
                 .copied()
                 .filter(|l| *l != Level::Advanced)
-                .collect(),
-            _ => levels.to_vec(),
+                .collect()
+        } else {
+            levels.to_vec()
         };
         if !shown.is_empty() {
             out.push(Scaffold::support(
@@ -749,14 +722,10 @@ fn chosen_for(settings: &Settings, plan: &[(Bloom, usize)]) -> Chosen {
         crate::worksheet::normalise_bloom_levels(&settings.bloom).len()
     };
     let mut reasons = vec![bl::summary(plan)];
-    match settings.output {
-        Output::Tiered => s.levels = Level::ALL.to_vec(),
-        _ if s.levels.is_empty() => {
-            s.levels = vec![Level::Standard];
-            auto.push("levels".to_string());
-            reasons.push("版本：預設產生一般版。".to_string());
-        }
-        _ => {}
+    s.levels = settings.output.levels(settings);
+    if settings.levels.is_empty() && s.levels == [Level::Standard] {
+        auto.push("levels".to_string());
+        reasons.push("版本：預設產生一般版。".to_string());
     }
     if settings.bloom_counts.is_some() {
         reasons.push(format!("題數：依指定的各層次題數，共 {total} 題。"));
@@ -1011,7 +980,7 @@ async fn generate(run: &Run, jobs: &HashMap<JobStep, i64>) -> AppResult<()> {
         .collect();
     notices.extend(checked.notices);
     let mut content = super::content_from_latest(run, blocks, chosen, levels, notices).await?;
-    if output == Output::Tiered {
+    if output.shows_objectives() {
         // T1: every version of a 差異化學習單 starts with the shared objectives.
         content.show_objectives = true;
     } else {
@@ -1039,9 +1008,8 @@ async fn generate(run: &Run, jobs: &HashMap<JobStep, i64>) -> AppResult<()> {
 pub(super) fn level_of_block(input: &RunInput, block: &Block) -> Option<Bloom> {
     let output = input
         .content
-        .chosen
-        .as_ref()
-        .map_or(input.worksheet.settings.output, |c| c.settings.output);
+        .generation_settings(&input.worksheet.settings)
+        .output;
     if !output.by_bloom() {
         return None;
     }
@@ -1073,9 +1041,8 @@ pub(super) async fn begin_block(
     let worksheet_id = input.worksheet.id;
     let output = input
         .content
-        .chosen
-        .as_ref()
-        .map_or(input.worksheet.settings.output, |c| c.settings.output);
+        .generation_settings(&input.worksheet.settings)
+        .output;
     let steps = [
         Step::new(level_key(level), &level_label(output, level, true)),
         Step::new(JobStep::BloomCheck.as_str(), L_CHECK),
@@ -1101,22 +1068,15 @@ async fn regenerate(
     let ws = &run.input.worksheet;
     let content = &run.input.content;
     // The settings of the generation this block belongs to.
-    let settings = content
-        .chosen
-        .as_ref()
-        .map_or_else(|| ws.settings.clone(), |c| c.settings.clone());
+    let settings = content.generation_settings(&ws.settings);
     let output = settings.output;
-    let levels: Vec<Level> = if !content.levels.is_empty() {
+    let levels = if !content.levels.is_empty() {
         content.levels.clone()
-    } else if output == Output::Tiered {
-        Level::ALL.to_vec()
-    } else if !settings.levels.is_empty() {
-        settings.levels.clone()
     } else {
-        vec![Level::Standard]
+        output.levels(settings)
     };
     let count = if old.items.is_empty() {
-        bl::plan(&settings)
+        bl::plan(settings)
             .into_iter()
             .find(|(l, _)| *l == b)
             .map_or(1, |(_, n)| n)
