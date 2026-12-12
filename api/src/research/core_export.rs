@@ -222,25 +222,8 @@ fn make(format: Format, meta: ExportMeta, rows: Vec<ExportRow>) -> AppResult<Vec
 }
 
 fn csv(meta: &ExportMeta, rows: &[ExportRow]) -> AppResult<Vec<u8>> {
-    let mut writer = csv::Writer::from_writer(Vec::from("\u{feff}".as_bytes()));
-    writer
-        .write_record(COLUMNS)
-        .map_err(|error| AppError::Internal(error.into()))?;
-    for row in rows {
-        let mut fields = cells(meta, row);
-        for field in &mut fields {
-            // Spreadsheet applications can evaluate even a CSV field quoted by CSV syntax.
-            if field.trim_start().starts_with(['=', '+', '-', '@']) {
-                field.insert(0, '\'');
-            }
-        }
-        writer
-            .write_record(fields)
-            .map_err(|error| AppError::Internal(error.into()))?;
-    }
-    let bytes = writer
-        .into_inner()
-        .map_err(|error| AppError::Internal(error.into_error().into()))?;
+    let bytes =
+        super::export::csv_bytes(&COLUMNS, rows.iter().map(|row| Vec::from(cells(meta, row))))?;
     // This CSV carries full texts, so it is capped like the JSONL one.
     if bytes.len() > MAX_EXPORT_BYTES {
         return Err(AppError::bad_request("這批完整紀錄過大，請減少匯出筆數。"));

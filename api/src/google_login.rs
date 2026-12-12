@@ -641,7 +641,8 @@ async fn find_account(
     email: &str,
 ) -> Result<Ticket, Failure> {
     let db = &state.db;
-    let sub_hash = identity::sub_hash(sub);
+    // Google accounts are looked up by the SHA-256 hex digest of their sub.
+    let sub_hash = crate::auth::sha256_hex(sub);
 
     let bound: Option<Bound> = sqlx::query_as(
         "SELECT t.id, t.research_id,

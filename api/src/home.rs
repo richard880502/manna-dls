@@ -3,8 +3,6 @@
 //! 「那年今天」 look back. Everything is derived from rows that exist; nothing is stored here.
 //! The display name (稱呼) lives here too: it is the teacher's alone and goes into no other payload.
 
-use std::collections::HashMap;
-
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 use sqlx::PgPool;
@@ -110,7 +108,7 @@ pub async fn load(db: &PgPool, teacher_id: i64) -> AppResult<Home> {
             .cmp(&a.last_activity_at)
             .then(b.id.cmp(&a.id))
     });
-    let revised = revised_units(db, teacher_id).await?;
+    let revised = core_revision::revised_units(db, teacher_id).await?;
     let (recent_unit, other_units_in_progress) = match units.first() {
         None => (None, 0),
         Some(unit) => {
@@ -154,11 +152,6 @@ async fn nav(db: &PgPool, teacher_id: i64) -> AppResult<Nav> {
     .bind(teacher_id)
     .fetch_one(db)
     .await?)
-}
-
-/// The units whose 修訂單元想法 (the post-teaching CoRe) is completed, with the completion time.
-async fn revised_units(db: &PgPool, teacher_id: i64) -> AppResult<HashMap<i64, DateTime<Utc>>> {
-    Ok(core_revision::revised_units(db, teacher_id).await?)
 }
 
 /// The 修訂單元想法 step: done once the unit has a completed revision, dated by the newest one.

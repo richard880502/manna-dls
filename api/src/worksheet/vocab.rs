@@ -331,17 +331,8 @@ async fn kept_words(db: &PgPool, worksheet_id: i64, level: Level) -> sqlx::Resul
 }
 
 /// Analyses the student version of `level` as it is now and stores the result.
+/// The keep and unkeep lists are the words the teacher explicitly left or handled.
 pub async fn run(
-    state: &AppState,
-    worksheet: &Worksheet,
-    level: Level,
-    target_level: u8,
-) -> AppResult<VocabCheck> {
-    run_with(state, worksheet, level, target_level, &[], &[]).await
-}
-
-/// [`run`], with words the teacher has just chosen to leave (`keep`) or to handle (`unkeep`).
-pub async fn run_with(
     state: &AppState,
     worksheet: &Worksheet,
     level: Level,

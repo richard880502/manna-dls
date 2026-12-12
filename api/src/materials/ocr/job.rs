@@ -258,7 +258,9 @@ impl PageCtx<'_> {
         let image = match self.source {
             Source::Image(image) => image,
             Source::Pdf { dir, file } => {
-                match render::render_pdf_page(file, dir.path(), page).await {
+                match render::render_pdf_page_at(file, dir.path(), page, render::PAGE_WIDTH_PX)
+                    .await
+                {
                     Ok(bytes) => {
                         rendered = PageImage {
                             bytes,

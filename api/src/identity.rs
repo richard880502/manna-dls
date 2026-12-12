@@ -90,11 +90,6 @@ impl IdentityKey {
     }
 }
 
-/// How a Google account is looked up: SHA-256 hex of its `sub`.
-pub fn sub_hash(sub: &str) -> String {
-    crate::auth::sha256_hex(sub)
-}
-
 /// Emails compare case-insensitively (Google's own addresses are case-insensitive).
 pub fn normalize_email(email: &str) -> String {
     email.trim().to_lowercase()
@@ -173,13 +168,5 @@ mod tests {
             assert_eq!(clean_email(bad), None, "{bad}");
         }
         assert!(clean_email(&format!("{}@x.tw", "a".repeat(260))).is_none());
-    }
-
-    #[test]
-    fn the_sub_hash_is_stable_and_not_the_sub() {
-        assert_eq!(sub_hash("1234"), sub_hash("1234"));
-        assert_ne!(sub_hash("1234"), sub_hash("1235"));
-        assert!(!sub_hash("1234").contains("1234"));
-        assert_eq!(sub_hash("1234").len(), 64);
     }
 }

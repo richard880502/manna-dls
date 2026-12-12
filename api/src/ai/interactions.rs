@@ -115,13 +115,8 @@ pub async fn finish_interaction(db: &PgPool, id: i64, f: Finish<'_>) -> sqlx::Re
     Ok(())
 }
 
-/// Writes a call's token usage (nothing when the provider reported none).
-pub(crate) async fn record_usage(db: &PgPool, id: i64, usage: Option<Usage>) -> sqlx::Result<()> {
-    record_usage_counted(db, id, usage, 0).await
-}
-
-/// [`record_usage`] for a call whose repeats were counted separately (a failed call has no
-/// token usage, but its retries are still worth keeping).
+/// Records token usage and transport retries. Retries are kept even when a failed call has no
+/// token usage.
 pub(crate) async fn record_usage_counted(
     db: &PgPool,
     id: i64,

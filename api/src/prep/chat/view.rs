@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use super::super::activity_outline::scaffolds_line;
 use super::tools::Work;
 use crate::text::clip_chars;
 use crate::worksheet::images::{actions, SlotState};
@@ -105,27 +106,8 @@ pub fn compact(
             }
             out.push(line);
         }
-        let scaffolds: Vec<String> = b
-            .scaffolds
-            .iter()
-            .map(|s| match s.kind_type {
-                ScaffoldType::Procedural => format!("{}（{} 步）", s.kind, s.steps.len()),
-                _ => match &s.bank {
-                    Some(bank) => format!(
-                        "{}：{}",
-                        s.kind,
-                        bank.words
-                            .iter()
-                            .map(|w| w.word.as_str())
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ),
-                    None => s.kind.clone(),
-                },
-            })
-            .collect();
-        if !scaffolds.is_empty() {
-            out.push(format!("  鷹架：{}", scaffolds.join("；")));
+        if let Some(line) = scaffolds_line(b) {
+            out.push(line);
         }
         if !b.vocabulary.is_empty() {
             out.push(format!(

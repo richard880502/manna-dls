@@ -570,11 +570,7 @@ impl RuleOutcome {
 ///
 /// A 學習策略 is moved to the front of the 語言目標 (R2: strategy first), unless the unit
 /// needs another kind this time (`strategy_first = false`, see [`draft`]).
-pub fn check_rules(raw: &RawDrafts, strategy_first: bool) -> RuleOutcome {
-    check_rules_after(raw, strategy_first, 0)
-}
-
-/// [`check_rules`] when the teacher already decided `decided` 內容目標 (`C1` …): a 語言目標 may
+/// When the teacher already decided `decided` 內容目標 (`C1` …), a 語言目標 may
 /// support any of them.
 pub fn check_rules_after(raw: &RawDrafts, strategy_first: bool, decided: usize) -> RuleOutcome {
     let mut out = RuleOutcome {
@@ -804,11 +800,7 @@ pub fn evaluate_check(raw: &RawCheck, drafts: &[Draft]) -> (Vec<Verdict>, Vec<St
 
 /// The drafts that pass R3: a verdict without problems, and (for a 語言目標) the 內容目標 it
 /// supports passed too. The others with why, for the record and the next draft.
-pub fn passing(drafts: &[Draft], verdicts: &[Verdict]) -> (Vec<Draft>, Vec<String>) {
-    passing_after(drafts, verdicts, 0)
-}
-
-/// [`passing`] when the teacher already decided `decided` 內容目標 (they need no verdict).
+/// Already decided 內容目標 (the first `decided`) need no verdict.
 pub fn passing_after(
     drafts: &[Draft],
     verdicts: &[Verdict],
@@ -1087,7 +1079,7 @@ mod tests {
                 ),
             ],
         };
-        let r = check_rules(&raw, true);
+        let r = check_rules_after(&raw, true, 0);
         let codes: Vec<&str> = r.drafts.iter().map(|d| d.code.as_str()).collect();
         assert_eq!(codes, ["C1", "L2", "L1"], "C2 dropped, the strategy first");
         assert_eq!(r.drafts[0].text, "I can explain the writer's examples.");
@@ -1111,7 +1103,7 @@ mod tests {
                 no_relation,
             ],
         };
-        let r = check_rules(&raw, true);
+        let r = check_rules_after(&raw, true, 0);
         assert!(r.drafts.is_empty());
         assert!(r.dropped[0].contains("know"), "{:?}", r.dropped);
         assert!(r.dropped[1].contains("supports"), "{:?}", r.dropped);
@@ -1126,7 +1118,7 @@ mod tests {
             ],
             language_objectives: vec![language("grammar", "C1", "I can use because.")],
         };
-        let r = check_rules(&raw, true);
+        let r = check_rules_after(&raw, true, 0);
         assert!(r.drafts.is_empty());
         assert_eq!(r.dropped.len(), 3, "{:?}", r.dropped);
         assert!(line_problem("說明主旨", "I can 說明.").is_some());
@@ -1195,7 +1187,7 @@ mod tests {
         assert_eq!(verdicts.len(), 3);
         assert!(verdicts[0].problems.is_empty());
         assert_eq!(verdicts[1].problems, ["activity"]);
-        let (shown, hidden) = passing(&drafts, &verdicts);
+        let (shown, hidden) = passing_after(&drafts, &verdicts, 0);
         let codes: Vec<&str> = shown.iter().map(|d| d.code.as_str()).collect();
         assert_eq!(codes, ["C1", "L1"]);
         assert_eq!(hidden.len(), 2);
@@ -1222,7 +1214,7 @@ mod tests {
             .cloned()
             .collect::<Vec<_>>();
         let (verdicts, _) = evaluate_check(&raw, two);
-        let (shown, hidden) = passing(two, &verdicts);
+        let (shown, hidden) = passing_after(two, &verdicts, 0);
         assert!(shown.is_empty());
         assert!(hidden[1].contains("C1 沒有通過"), "{hidden:?}");
     }
@@ -1264,7 +1256,7 @@ mod tests {
         }];
         let (shown, hidden) = passing_after(&one.drafts, &verdicts, 1);
         assert_eq!(shown.len(), 1, "{hidden:?}");
-        let (shown, hidden) = passing(&one.drafts, &verdicts);
+        let (shown, hidden) = passing_after(&one.drafts, &verdicts, 0);
         assert!(
             shown.is_empty() && hidden[0].contains("沒有通過檢查"),
             "{hidden:?}"

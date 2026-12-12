@@ -633,7 +633,7 @@ pub async fn apply(
         handled,
         ..
     } = tally;
-    let check = vocab::run_with(state, ws, level, target, &left, &handled).await?;
+    let check = vocab::run(state, ws, level, target, &left, &handled).await?;
     Ok(Applied {
         version_no,
         glossed,

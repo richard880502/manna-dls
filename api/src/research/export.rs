@@ -220,12 +220,18 @@ fn make(format: Format, meta: ExportMeta, rows: Vec<ExportRow>) -> AppResult<Vec
 }
 
 fn csv(meta: &ExportMeta, rows: &[ExportRow]) -> AppResult<Vec<u8>> {
+    csv_bytes(&COLUMNS, rows.iter().map(|row| Vec::from(cells(meta, row))))
+}
+
+pub(super) fn csv_bytes(
+    columns: &[&str],
+    rows: impl Iterator<Item = Vec<String>>,
+) -> AppResult<Vec<u8>> {
     let mut writer = csv::Writer::from_writer(Vec::from("\u{feff}".as_bytes()));
     writer
-        .write_record(COLUMNS)
+        .write_record(columns)
         .map_err(|error| AppError::Internal(error.into()))?;
-    for row in rows {
-        let mut fields = cells(meta, row);
+    for mut fields in rows {
         for field in &mut fields {
             // Spreadsheet applications can evaluate even a CSV field quoted by CSV syntax.
             if field.trim_start().starts_with(['=', '+', '-', '@']) {
