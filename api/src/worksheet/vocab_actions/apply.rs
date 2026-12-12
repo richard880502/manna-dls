@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::ai::decisions::{self, NewDecision};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::text::{clip_chars, collapse_ws};
@@ -95,7 +96,7 @@ pub(super) type Edit = (usize, usize, String);
 pub(super) struct Decision {
     interaction_id: i64,
     item_index: i32,
-    decision: &'static str,
+    decision: decisions::Decision,
     revised_content: Option<String>,
     note: String,
 }
@@ -158,7 +159,7 @@ pub(super) fn decision_for(
         return Decision {
             interaction_id: id,
             item_index: index,
-            decision: "reject",
+            decision: decisions::Decision::Reject,
             revised_content: None,
             note: format!("詞彙級別：{}→{what}", choice.base),
         };
@@ -181,7 +182,11 @@ pub(super) fn decision_for(
     Decision {
         interaction_id: id,
         item_index: index,
-        decision: if adopted { "adopt" } else { "revise" },
+        decision: if adopted {
+            decisions::Decision::Adopt
+        } else {
+            decisions::Decision::Revise
+        },
         revised_content: (!adopted).then(|| final_text.to_string()),
         note,
     }
@@ -454,18 +459,19 @@ async fn write_version(
         version_no = Some(saved.version_no);
     }
     for d in &tally.decisions {
-        sqlx::query(
-            "INSERT INTO teacher_decisions
-               (ai_interaction_id, teacher_id, item_index, decision, revised_content, reason_note)
-             VALUES ($1, $2, $3, $4, $5, $6)",
+        decisions::record(
+            &mut *tx,
+            NewDecision {
+                interaction_id: d.interaction_id,
+                teacher_id: cx.teacher_id,
+                item_index: d.item_index,
+                decision: d.decision,
+                revised_content: d.revised_content.clone(),
+                reason: None,
+                reason_note: Some(d.note.clone()),
+                thumbs: None,
+            },
         )
-        .bind(d.interaction_id)
-        .bind(cx.teacher_id)
-        .bind(d.item_index)
-        .bind(d.decision)
-        .bind(&d.revised_content)
-        .bind(&d.note)
-        .execute(&mut *tx)
         .await?;
     }
     log_usage(

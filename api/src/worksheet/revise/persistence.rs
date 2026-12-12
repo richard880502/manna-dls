@@ -6,6 +6,7 @@ use super::{
     MSG_ANOTHER_RUNNING, MSG_CHANGED_MEANWHILE, MSG_EARLIER_CHANGED, STATUS_FAILED,
     STATUS_PROPOSED, STATUS_REJECTED, STATUS_RUNNING,
 };
+use crate::ai::decisions::{self, NewDecision};
 use crate::error::{AppError, AppResult};
 use crate::queue::handlers::REF_WORKSHEET_PROPOSAL;
 use chrono::{DateTime, Utc};
@@ -214,21 +215,25 @@ pub(crate) async fn decision(
     db: impl sqlx::PgExecutor<'_>,
     interaction_id: Option<i64>,
     teacher_id: i64,
-    decision: &str,
+    decision: decisions::Decision,
     note: &str,
 ) -> sqlx::Result<()> {
     let Some(interaction_id) = interaction_id else {
         return Ok(());
     };
-    sqlx::query(
-        "INSERT INTO teacher_decisions (ai_interaction_id, teacher_id, item_index, decision, reason_note)
-         VALUES ($1, $2, 0, $3, $4)",
+    decisions::record(
+        db,
+        NewDecision {
+            interaction_id,
+            teacher_id,
+            item_index: 0,
+            decision,
+            revised_content: None,
+            reason: None,
+            reason_note: Some(note.into()),
+            thumbs: None,
+        },
     )
-    .bind(interaction_id)
-    .bind(teacher_id)
-    .bind(decision)
-    .bind(note)
-    .execute(db)
     .await?;
     Ok(())
 }
@@ -267,7 +272,7 @@ pub async fn set_aside_previous(
             db,
             interaction_id,
             teacher_id,
-            "reject",
+            decisions::Decision::Reject,
             "學習單：逐區修改，再改一次",
         )
         .await?;
@@ -610,7 +615,7 @@ pub async fn accept(
                 &mut *tx,
                 other_interaction,
                 teacher_id,
-                "reject",
+                decisions::Decision::Reject,
                 "學習單：採用了同一輪的另一次建議",
             )
             .await?;
@@ -649,7 +654,7 @@ pub async fn accept(
             &mut *tx,
             interaction_id,
             teacher_id,
-            "adopt",
+            decisions::Decision::Adopt,
             "學習單：採用逐區修改",
         )
         .await?;
@@ -788,7 +793,7 @@ pub async fn reject(
             db,
             p.interaction_id,
             teacher_id,
-            "reject",
+            decisions::Decision::Reject,
             "學習單：放棄逐區修改",
         )
         .await?;

@@ -724,7 +724,7 @@ pub async fn adopt(
             &mut *tx,
             p.interaction_id,
             teacher_id,
-            "adopt",
+            crate::ai::decisions::Decision::Adopt,
             "學習單：從修改歷程採用先前沒採用的提案",
         )
         .await?;

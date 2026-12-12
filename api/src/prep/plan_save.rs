@@ -13,6 +13,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::PgPool;
 
+use crate::ai::decisions::{self, NewDecision};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::prep::plan::ActivityPlan;
@@ -159,36 +160,47 @@ pub async fn save_part(
             .map_err(|e| AppError::Internal(anyhow::Error::new(e)))?;
         record["label"] = json!(part_label(&edited, req.part));
         record["after"] = after_value.clone();
-        sqlx::query(
-            "INSERT INTO teacher_decisions
-                (ai_interaction_id, teacher_id, item_index, decision, revised_content)
-             VALUES ($1, $2, 0, 'revise', $3)",
+        decisions::record(
+            &mut *tx,
+            NewDecision {
+                interaction_id,
+                teacher_id,
+                item_index: 0,
+                decision: decisions::Decision::Revise,
+                revised_content: Some(record.to_string()),
+                reason: None,
+                reason_note: None,
+                thumbs: None,
+            },
         )
-        .bind(interaction_id)
-        .bind(teacher_id)
-        .bind(record.to_string())
-        .execute(&mut *tx)
         .await?;
     }
     // Adopting Manna's proposal is kept on the ask's own interaction, so the research log can tell
     // a proposal the teacher took as it is from one the teacher rewrote first.
     if let Some(from_ask) = &req.from_ask {
-        let decision = if from_ask.edited { "revise" } else { "adopt" };
+        let decision = if from_ask.edited {
+            decisions::Decision::Revise
+        } else {
+            decisions::Decision::Adopt
+        };
         let revised = if from_ask.edited {
             Some(after_value.to_string())
         } else {
             None
         };
-        sqlx::query(
-            "INSERT INTO teacher_decisions
-                (ai_interaction_id, teacher_id, item_index, decision, revised_content)
-             VALUES ($1, $2, 0, $3, $4)",
+        decisions::record(
+            &mut *tx,
+            NewDecision {
+                interaction_id: from_ask.interaction_id,
+                teacher_id,
+                item_index: 0,
+                decision,
+                revised_content: revised,
+                reason: None,
+                reason_note: None,
+                thumbs: None,
+            },
         )
-        .bind(from_ask.interaction_id)
-        .bind(teacher_id)
-        .bind(decision)
-        .bind(revised)
-        .execute(&mut *tx)
         .await?;
     }
     log_usage(

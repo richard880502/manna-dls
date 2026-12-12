@@ -541,7 +541,7 @@ const ROUTE_SQL: &[(&str, usize)] = &[
     ("admin_ai_traffic.rs", 6),
     ("memory.rs", 5),
     ("prep.rs", 4),
-    ("feedback.rs", 3),
+    ("feedback.rs", 2),
     ("worksheet_snapshots.rs", 3),
     ("suggestions.rs", 3),
     ("knowledge.rs", 2),
