@@ -31,7 +31,6 @@ use crate::worksheet::template::{
     SECTION_INSTRUCTIONS_CHARS, SECTION_TITLE_CHARS,
 };
 use crate::worksheet::words::{self, occurs_in, valid_word, WORD_CHARS};
-use crate::worksheet::words::{self, occurs_in, valid_word, WORD_CHARS};
 use crate::worksheet::{
     key_vocab, Block, BlockKind, Content, Level, Origin, Scaffold, ScaffoldType, VocabLang,
     ANSWER_FORMATS, KIND_STEPS, KIND_WORD_LIST, MAX_BANK_WORDS, MAX_BLOCKS,
