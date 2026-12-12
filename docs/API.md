@@ -3525,7 +3525,7 @@ interface Account {
 
 # Google 登入（issue #267）
 
-任何 Google 帳戶都能自己建立帳號（**開放註冊**，研究編號自動產生），只用 Google 登入。邀請碼在現有帳號都綁好 Google 之後移除（issue #267 第 3 部分：`POST /api/auth/login`、`POST /api/admin/invites`、`ADMIN_BOOTSTRAP_CODE` 都拿掉，migration `0086_drop_invite_codes.sql` 刪掉 `invite_codes`）。Migration `0085_google_login.sql`；程式在 `api/src/google_login.rs`（流程）、`api/src/identity.rs`（加密與雜湊）。
+任何 Google 帳戶都能自己建立帳號（**開放註冊**，研究編號自動產生），只用 Google 登入。邀請碼在現有帳號都綁好 Google 之後移除（issue #267 第 3 部分：`POST /api/auth/login`、`POST /api/admin/invites`、`ADMIN_BOOTSTRAP_CODE` 都拿掉，migration `0086_drop_invite_codes.sql` 刪掉 `invite_codes`）。Migration `0085_google_login.sql`；程式在 `api/src/routes/google_login.rs`（流程）、`api/src/google_login.rs`（Google 協定：交換 code、檢查 ID token）、`api/src/identity.rs`（加密與雜湊）。
 
 ## 流程
 

@@ -12,6 +12,7 @@ pub mod core_follow_ups;
 mod draft_reviews;
 pub mod embeddings;
 pub mod feedback;
+mod google_login;
 mod home;
 mod home_stats;
 pub mod http;
@@ -51,7 +52,6 @@ use axum::{Json, Router};
 use serde_json::json;
 
 use crate::error::{AppError, AppResult};
-use crate::google_login;
 use crate::AppState;
 
 /// Largest body of a knowledge, vocabulary or teacher-case import.
