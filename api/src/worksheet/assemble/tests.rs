@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use crate::worksheet::frames::{without_own_number, FRAME_TASK};
 use crate::worksheet::schemas::RawScaffoldSet;
+use crate::worksheet::AnswerFormat;
 use crate::worksheet::SupportKind;
 use crate::worksheet::{
     Audience, Block, BlockKind, Bloom, Content, Item, Level, Material, Origin, Scaffold,
@@ -344,7 +345,13 @@ fn a_frame_written_as_a_question_prints_in_the_sentence_frames_box() {
     };
     assert_eq!(lift_frames(&mut alone, ""), 1);
     assert_eq!(alone.items[0].prompt, FRAME_TASK);
-    assert_eq!(alone.items[0].answer_format.as_deref(), Some("簡答題"));
+    assert_eq!(
+        alone.items[0]
+            .answer_format
+            .as_ref()
+            .map(AnswerFormat::as_str),
+        Some("簡答題")
+    );
     assert_eq!(alone.items[0].answer, "Answer e1", "its answer stays");
 
     // The teacher's own frame is hers.

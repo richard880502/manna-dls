@@ -3,6 +3,7 @@ use crate::worksheet::checks::{evaluate_scaffolds, evaluate_tasks, ScaffoldsCtx,
 use crate::worksheet::schemas::{
     self as ws_schemas, RawBlock, RawScaffoldSet, RawScaffolds, RawTasks,
 };
+use crate::worksheet::AnswerFormat;
 
 // ---------------------------------------------------------------- step 5: tasks
 
@@ -55,7 +56,7 @@ pub fn auto_procedural_steps(
         items: answer_formats
             .iter()
             .map(|f| worksheet::Item {
-                answer_format: Some(f.clone()),
+                answer_format: Some(AnswerFormat::from(f.as_str())),
                 ..worksheet::Item::default()
             })
             .collect(),

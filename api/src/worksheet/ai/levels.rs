@@ -39,6 +39,7 @@ use crate::worksheet::checks::{
     CleanBloomLevel, CleanLinking, Judged,
 };
 use crate::worksheet::tiered::{self, RawTieredLevel};
+use crate::worksheet::AnswerFormat;
 use crate::worksheet::{
     Block, BlockKind, Chosen, Item, Level, Material, Origin, Scaffold, ScaffoldType, Settings,
     KIND_EXAMPLE, KIND_STEPS, KIND_WORD_LIST,
@@ -645,7 +646,7 @@ fn level_block(
         .enumerate()
         .map(|(k, d)| Item {
             id: format!("{id}-i{}", k + 1),
-            answer_format: Some(d.item.item.answer_format.clone()),
+            answer_format: Some(AnswerFormat::from(d.item.item.answer_format.as_str())),
             prompt: d.item.item.prompt.clone(),
             options: d.item.item.options.clone(),
             answer: d.item.item.answer.clone(),
