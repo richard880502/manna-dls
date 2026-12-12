@@ -510,12 +510,7 @@ const AXUM_ALLOWED: &[&str] = &[
     "memory/graph/client.rs",
     "memory/graph/forwarder.rs",
 ];
-const AXUM_TEMPORARY: &[&str] = &[
-    "ai/admin.rs",
-    "memory/routes.rs",
-    "queue/routes.rs",
-    "google_login.rs",
-];
+const AXUM_TEMPORARY: &[&str] = &["memory/routes.rs", "queue/routes.rs", "google_login.rs"];
 
 #[test]
 fn axum_stays_in_the_transport_layer() {
