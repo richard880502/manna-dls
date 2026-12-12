@@ -4,9 +4,9 @@ import { api, errorMessage } from "../../api/client";
 import type { ObjectiveDraftKind, Unit } from "../../api/types";
 import { ErrorText } from "../common";
 import { StepwiseForm } from "../home/StepwiseDialog";
-import { UNIT_PICK_HINT, byActivity, pickedUnit } from "../home/UnitPick";
+import { pickedUnit } from "../home/UnitPick";
 import { useActiveClasses } from "../prep/ContextChips";
-import { BLOOM_PRESETS, countsFor, countsLine, nonZeroCounts } from "../bloom/presets";
+import { BLOOM_PRESETS, countsFor, nonZeroCounts } from "../bloom/presets";
 import { ArticleOptions, AttachDialog, PrivacyReminder, choiceTitle, type AttachWay } from "../material/AttachDialog";
 import { useDialogOpener } from "../material/useDialogOpener";
 import { materialFields, type MaterialChoice } from "../material/MaterialChooser";
@@ -21,9 +21,6 @@ import {
   type SampleWay,
 } from "../template/SampleChooser";
 import {
-  COUNT_MAX,
-  COUNT_MIN,
-  COUNT_RANGE_ERROR,
   EXEMPLAR_TEXT,
   HOME_NAME,
   KEEP_AS_TEXT,
@@ -64,18 +61,10 @@ import {
   COMPOSER_HINT,
   COMPOSER_KEPT_HINT,
   AUTO,
-  BLOOM_AUTO_HINT,
-  CLASS_HINT,
   CLASS_NONE,
-  CLASS_NONE_HINT,
   CONFIRM_NOTE,
   CONFIRM_Q,
   COUNT_AUTO_HINT,
-  COUNT_CHOICES,
-  COUNT_OWN,
-  COUNT_OWN_LABEL,
-  FORMATS_AUTO_HINT,
-  FORMATS_DONE,
   HINT_EDIT_TEXT,
   HINT_KEEP_AS_TEXT,
   HINT_LATER,
@@ -96,7 +85,6 @@ import {
   SAMPLE_Q,
   SETTINGS_LABEL,
   SETTING_LABEL,
-  SETTING_Q,
   START_GO,
   START_OVER,
   STEP_CONFIRM,
@@ -104,7 +92,6 @@ import {
   TRY_EXEMPLAR,
   UNIT_NONE,
   USE_ALL,
-  bloomTotalLine,
   countValue as countValueLine,
   currentChoiceLine,
   lastMode,
@@ -117,15 +104,13 @@ import {
 import { StartAnswers, StartCard, StartOption, StartOptions } from "./StartCard";
 import { StartDrafts, useStartFlow } from "./useStartFlow";
 import { PASTED_KEY, useGuidedDraft } from "./useGuidedDraft";
+import { StartSettings, presetTitle } from "./StartSettings";
 
 type StartDialog =
   | { slot: "article"; way: AttachWay }
   | { slot: "sample"; way: SampleWay }
   | { slot: "edit-text"; id: number }
   | { slot: "pick-paragraphs"; id: number };
-
-/** A Bloom preset's name on its card: here 「自動」 is the default, so 均衡 is not called 預設. */
-const presetTitle = (label: string): string => label.replace(/（預設）$/, "");
 
 /**
  * The questions of one tool, asked inside the home page's chat window (issue #321): one question at a
@@ -680,218 +665,6 @@ export function GuidedStart({
     </div>
   );
 
-  function classCard() {
-    return (
-      <StartCard step={STEP_CONFIRM} title={SETTING_Q.class} headingRef={headingRef}>
-        <StartOptions label={SETTING_Q.class}>
-          <StartOption
-            title={CLASS_NONE}
-            hint={CLASS_NONE_HINT}
-            disabled={busy}
-            onClick={() => {
-              setClassPick(null);
-              settled();
-            }}
-          />
-          {(classes ?? []).map((c) => (
-            <StartOption
-              key={c.id}
-              title={c.name}
-              hint={[c.grade, c.course_label].filter(Boolean).join("・") || undefined}
-              disabled={busy}
-              onClick={() => {
-                setClassPick(c.id);
-                settled();
-              }}
-            />
-          ))}
-        </StartOptions>
-        <p className="quiet-note">{CLASS_HINT}</p>
-        {settingQuiet}
-      </StartCard>
-    );
-  }
-
-  function countCard() {
-    const own = ownCount ?? "";
-    const ownValue = own === "" ? null : Number(own);
-    const ownOk = ownValue !== null && Number.isInteger(ownValue) && ownValue >= COUNT_MIN && ownValue <= COUNT_MAX;
-    return (
-      <StartCard step={STEP_CONFIRM} title={SETTING_Q.count} headingRef={headingRef}>
-        <StartOptions label={SETTING_Q.count}>
-          <StartOption
-            title={AUTO}
-            hint={COUNT_AUTO_HINT[mode]}
-            disabled={busy}
-            onClick={() => {
-              setCount("");
-              settled();
-            }}
-          />
-          {COUNT_CHOICES.map((n) => (
-            <StartOption
-              key={n}
-              title={countValueLine(n)}
-              disabled={busy}
-              onClick={() => {
-                setCount(String(n));
-                settled();
-              }}
-            />
-          ))}
-          {ownCount === null && (
-            <StartOption title={COUNT_OWN} disabled={busy} onClick={() => setOwnCount(count)} />
-          )}
-        </StartOptions>
-        {ownCount !== null && (
-          <form
-            className="start-count"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!ownOk) {
-                setCountError(true);
-                return;
-              }
-              setCount(String(ownValue));
-              settled();
-            }}
-          >
-            <label htmlFor={`${ids}-count`}>{COUNT_OWN_LABEL}</label>
-            <input
-              id={`${ids}-count`}
-              type="text"
-              inputMode="numeric"
-              value={own}
-              ref={ownCountRef}
-              disabled={busy}
-              aria-invalid={countError ? true : undefined}
-              onChange={(e) => {
-                setOwnCount(e.target.value.replace(/\D/g, "").slice(0, 2));
-                setCountError(false);
-              }}
-            />
-            <button type="submit" className="secondary-button" disabled={busy}>
-              {FORMATS_DONE}
-            </button>
-            <ErrorText message={countError ? COUNT_RANGE_ERROR : null} />
-          </form>
-        )}
-        {settingQuiet}
-      </StartCard>
-    );
-  }
-
-  function bloomCard() {
-    return (
-      <StartCard step={STEP_CONFIRM} title={SETTING_Q.bloom} headingRef={headingRef}>
-        <StartOptions label={SETTING_Q.bloom}>
-          <StartOption
-            title={AUTO}
-            hint={BLOOM_AUTO_HINT}
-            disabled={busy}
-            onClick={() => {
-              setBloom(null);
-              settled();
-            }}
-          />
-          {BLOOM_PRESETS.map((p) => (
-            <StartOption
-              key={p.id}
-              title={presetTitle(p.label)}
-              hint={countsLine(countsFor(p.id, bloomTotal, null))}
-              disabled={busy}
-              onClick={() => {
-                setBloom(p.id);
-                settled();
-              }}
-            />
-          ))}
-        </StartOptions>
-        <p className="quiet-note">{bloomTotalLine(bloomTotal, countValue === null)}</p>
-        {settingQuiet}
-      </StartCard>
-    );
-  }
-
-  function formatsCard() {
-    const choices = genTool ? formatChoices(genTool) : [];
-    return (
-      <StartCard step={STEP_CONFIRM} title={SETTING_Q.formats} headingRef={headingRef}>
-        <StartOptions label={SETTING_Q.formats}>
-          <StartOption
-            title={AUTO}
-            hint={FORMATS_AUTO_HINT}
-            disabled={busy}
-            onClick={() => {
-              setFormats([]);
-              settled();
-            }}
-          />
-        </StartOptions>
-        <div className="format-chips" role="group" aria-label={SETTING_LABEL.formats}>
-          {choices.map((f) => (
-            <button
-              key={f}
-              type="button"
-              className="chip output-chip is-small"
-              aria-pressed={formatsDraft.includes(f)}
-              disabled={busy}
-              onClick={() =>
-                setFormatsDraft((list) => (list.includes(f) ? list.filter((x) => x !== f) : [...list, f]))
-              }
-            >
-              {f}
-            </button>
-          ))}
-        </div>
-        <div className="start-go">
-          <button
-            type="button"
-            className="primary-button"
-            disabled={busy}
-            onClick={() => {
-              setFormats(formatsDraft);
-              settled();
-            }}
-          >
-            {FORMATS_DONE}
-          </button>
-        </div>
-        {settingQuiet}
-      </StartCard>
-    );
-  }
-
-  function unitCard() {
-    return (
-      <StartCard step={STEP_CONFIRM} title={SETTING_Q.unit} headingRef={headingRef}>
-        <StartOptions label={SETTING_Q.unit}>
-          <StartOption
-            title={UNIT_NONE}
-            disabled={busy}
-            onClick={() => {
-              setUnitPick(null);
-              settled();
-            }}
-          />
-          {byActivity(units ?? []).map((u) => (
-            <StartOption
-              key={u.id}
-              title={u.title}
-              disabled={busy}
-              onClick={() => {
-                setUnitPick(u.id);
-                settled();
-              }}
-            />
-          ))}
-        </StartOptions>
-        <p className="quiet-note">{UNIT_PICK_HINT}</p>
-        {settingQuiet}
-      </StartCard>
-    );
-  }
-
   function lessonCard() {
     return (
       <StartCard step={stepLineOf("lesson")} title={LESSON_Q} headingRef={headingRef}>
@@ -918,16 +691,34 @@ export function GuidedStart({
       longCard()
     ) : current === "mode" ? (
       modeCard()
-    ) : settingOpen === "class" ? (
-      classCard()
-    ) : settingOpen === "count" ? (
-      countCard()
-    ) : settingOpen === "bloom" ? (
-      bloomCard()
-    ) : settingOpen === "formats" ? (
-      formatsCard()
-    ) : settingOpen === "unit" ? (
-      unitCard()
+    ) : settingOpen !== null ? (
+      <StartSettings
+        setting={settingOpen}
+        ids={ids}
+        headingRef={headingRef}
+        busy={busy}
+        settingQuiet={settingQuiet}
+        settled={settled}
+        classes={classes}
+        setClassPick={setClassPick}
+        mode={mode}
+        count={count}
+        setCount={setCount}
+        ownCount={ownCount}
+        setOwnCount={setOwnCount}
+        ownCountRef={ownCountRef}
+        countError={countError}
+        setCountError={setCountError}
+        bloomTotal={bloomTotal}
+        countValue={countValue}
+        setBloom={setBloom}
+        genTool={genTool}
+        formatsDraft={formatsDraft}
+        setFormatsDraft={setFormatsDraft}
+        setFormats={setFormats}
+        units={units}
+        setUnitPick={setUnitPick}
+      />
     ) : current === "confirm" ? (
       confirmCard()
     ) : current === "lesson" ? (
