@@ -8,7 +8,7 @@ use serde::Serialize;
 use sqlx::PgPool;
 
 use crate::error::{AppError, AppResult};
-use crate::unit_core::revision::{self as core_revision, Growth};
+use crate::unit_core::revision::{self, Growth};
 use crate::unit_store::{Unit, UNIT_SELECT};
 
 /// The longest 稱呼, in characters.
@@ -108,7 +108,7 @@ pub async fn load(db: &PgPool, teacher_id: i64) -> AppResult<Home> {
             .cmp(&a.last_activity_at)
             .then(b.id.cmp(&a.id))
     });
-    let revised = core_revision::revised_units(db, teacher_id).await?;
+    let revised = revision::revised_units(db, teacher_id).await?;
     let (recent_unit, other_units_in_progress) = match units.first() {
         None => (None, 0),
         Some(unit) => {
@@ -124,7 +124,7 @@ pub async fn load(db: &PgPool, teacher_id: i64) -> AppResult<Home> {
         nav,
         recent_unit,
         other_units_in_progress,
-        growth: core_revision::growth_for_teacher(db, teacher_id).await?,
+        growth: revision::growth_for_teacher(db, teacher_id).await?,
         lookback: lookback(db, teacher_id).await?,
     })
 }
