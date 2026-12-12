@@ -1,9 +1,11 @@
-//! The account rows behind Google sign-in (issue #383): bound identities, login tickets and new
-//! accounts. Only the SQL lives here; the order of the checks stays in `routes::google_login`.
+//! The account rows behind Google sign-in and the PI's account list (issue #383): bound
+//! identities, login tickets, new accounts and assigned Emails. Only the SQL lives here; the order
+//! of the checks stays in `routes::google_login` and `routes::admin::accounts`.
 
 use sqlx::PgPool;
 
 use crate::auth::{self, Teacher, BOOTSTRAP_RESEARCH_ID};
+use crate::error::{AppError, AppResult};
 use crate::identity::IdentityKey;
 
 // ---------------------------------------------------------------- finding the account
@@ -310,4 +312,111 @@ pub(crate) async fn next_research_id(
     .fetch_one(&mut **tx)
     .await?;
     Ok(format!("{prefix}{:03}", largest.unwrap_or(0) + 1))
+}
+
+// ---------------------------------------------------------------- the PI's account list
+
+/// `$1` is the signed-in PI's id.
+const ACCOUNT_SELECT: &str = "SELECT t.id, t.research_id, t.school_track, t.role, t.created_at,
+        t.id = $1 AS is_self, i.email_enc, i.assigned_email_enc,
+        i.google_sub_hash IS NOT NULL AS google_linked, t.disabled_at IS NOT NULL AS disabled
+   FROM teachers t LEFT JOIN identity_map i ON i.research_id = t.research_id";
+
+#[derive(sqlx::FromRow)]
+pub(crate) struct AccountRow {
+    pub(crate) id: i64,
+    pub(crate) research_id: String,
+    pub(crate) school_track: String,
+    pub(crate) role: String,
+    pub(crate) created_at: chrono::DateTime<chrono::Utc>,
+    pub(crate) is_self: bool,
+    pub(crate) email_enc: Option<Vec<u8>>,
+    pub(crate) assigned_email_enc: Option<Vec<u8>>,
+    pub(crate) google_linked: bool,
+    pub(crate) disabled: bool,
+}
+
+pub(crate) async fn load_account<'e, E: sqlx::PgExecutor<'e>>(
+    executor: E,
+    actor_id: i64,
+    id: i64,
+) -> AppResult<AccountRow> {
+    let row: Option<AccountRow> = sqlx::query_as(&format!(
+        "{ACCOUNT_SELECT} WHERE t.id = $2 AND t.deleted_at IS NULL"
+    ))
+    .bind(actor_id)
+    .bind(id)
+    .fetch_optional(executor)
+    .await?;
+    row.ok_or_else(|| AppError::not_found("找不到這個帳號。"))
+}
+
+/// The accounts that are not deleted, oldest first; `actor_id` is the signed-in PI.
+pub(crate) async fn account_rows(db: &PgPool, actor_id: i64) -> sqlx::Result<Vec<AccountRow>> {
+    let rows: Vec<AccountRow> = sqlx::query_as(&format!(
+        "{ACCOUNT_SELECT} WHERE t.deleted_at IS NULL ORDER BY t.created_at, t.id"
+    ))
+    .bind(actor_id)
+    .fetch_all(db)
+    .await?;
+    Ok(rows)
+}
+
+/// Another account's sealed Emails, compared with the one being assigned.
+#[derive(sqlx::FromRow)]
+pub(crate) struct StoredEmails {
+    pub(crate) email_enc: Option<Vec<u8>>,
+    pub(crate) assigned_email_enc: Option<Vec<u8>>,
+}
+
+/// The Emails of every other account that has one, bound or assigned.
+pub(crate) async fn other_emails(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: i64,
+) -> sqlx::Result<Vec<StoredEmails>> {
+    let others: Vec<StoredEmails> = sqlx::query_as(
+        "SELECT i.email_enc, i.assigned_email_enc
+           FROM identity_map i JOIN teachers t ON t.research_id = i.research_id
+          WHERE t.id <> $1 AND t.deleted_at IS NULL
+            AND (i.email_enc IS NOT NULL OR i.assigned_email_enc IS NOT NULL)",
+    )
+    .bind(id)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(others)
+}
+
+/// Assigns an Email to an account (replacing an earlier assignment).
+pub(crate) async fn assign_email(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    research_id: &str,
+    email_enc: &[u8],
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO identity_map (research_id, assigned_email_enc) VALUES ($1, $2)
+         ON CONFLICT (research_id) DO UPDATE
+           SET assigned_email_enc = EXCLUDED.assigned_email_enc, updated_at = now()",
+    )
+    .bind(research_id)
+    .bind(email_enc)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Forgets an account's Google binding and its Emails.
+pub(crate) async fn unbind_identity(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    research_id: &str,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE identity_map
+            SET google_sub_hash = NULL, email_enc = NULL, assigned_email_enc = NULL,
+                updated_at = now()
+          WHERE research_id = $1",
+    )
+    .bind(research_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }

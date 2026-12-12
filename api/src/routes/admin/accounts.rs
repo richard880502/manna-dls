@@ -4,6 +4,7 @@ use axum::extract::State;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
+use crate::accounts::{self, AccountRow};
 use crate::auth::{self, AuthTeacher, Capability};
 use crate::error::{ApiJson, ApiPath, AppError, AppResult};
 use crate::identity::{self, IdentityKey};
@@ -30,20 +31,6 @@ pub struct Account {
     pub disabled: bool,
 }
 
-#[derive(sqlx::FromRow)]
-struct AccountRow {
-    id: i64,
-    research_id: String,
-    school_track: String,
-    role: String,
-    created_at: chrono::DateTime<chrono::Utc>,
-    is_self: bool,
-    email_enc: Option<Vec<u8>>,
-    assigned_email_enc: Option<Vec<u8>>,
-    google_linked: bool,
-    disabled: bool,
-}
-
 impl AccountRow {
     fn into_account(self, key: Option<&IdentityKey>) -> Account {
         let open = |enc: Option<Vec<u8>>| enc.and_then(|e| key.and_then(|k| k.decrypt(&e)));
@@ -62,39 +49,13 @@ impl AccountRow {
     }
 }
 
-/// `$1` is the signed-in PI's id.
-const ACCOUNT_SELECT: &str = "SELECT t.id, t.research_id, t.school_track, t.role, t.created_at,
-        t.id = $1 AS is_self, i.email_enc, i.assigned_email_enc,
-        i.google_sub_hash IS NOT NULL AS google_linked, t.disabled_at IS NOT NULL AS disabled
-   FROM teachers t LEFT JOIN identity_map i ON i.research_id = t.research_id";
-
-async fn load_account<'e, E: sqlx::PgExecutor<'e>>(
-    executor: E,
-    actor_id: i64,
-    id: i64,
-) -> AppResult<AccountRow> {
-    let row: Option<AccountRow> = sqlx::query_as(&format!(
-        "{ACCOUNT_SELECT} WHERE t.id = $2 AND t.deleted_at IS NULL"
-    ))
-    .bind(actor_id)
-    .bind(id)
-    .fetch_optional(executor)
-    .await?;
-    row.ok_or_else(|| AppError::not_found("找不到這個帳號。"))
-}
-
 /// Accounts that are not deleted, oldest first.
 pub async fn list_accounts(
     State(state): State<AppState>,
     teacher: AuthTeacher,
 ) -> AppResult<Json<Vec<Account>>> {
     teacher.require_pi()?;
-    let rows: Vec<AccountRow> = sqlx::query_as(&format!(
-        "{ACCOUNT_SELECT} WHERE t.deleted_at IS NULL ORDER BY t.created_at, t.id"
-    ))
-    .bind(teacher.id())
-    .fetch_all(&state.db)
-    .await?;
+    let rows = accounts::account_rows(&state.db, teacher.id()).await?;
     let key = state.config.identity_key.as_ref();
     Ok(Json(
         rows.into_iter().map(|r| r.into_account(key)).collect(),
@@ -175,7 +136,7 @@ pub async fn update_account_role(
     let key = state.config.identity_key.as_ref();
     let mut tx = state.db.begin().await?;
     lock_accounts(&mut tx, teacher.id()).await?;
-    let account = load_account(&mut *tx, teacher.id(), id).await?;
+    let account = accounts::load_account(&mut *tx, teacher.id(), id).await?;
     if account.role == req.role {
         return Ok(Json(account.into_account(key)));
     }
@@ -197,7 +158,7 @@ pub async fn update_account_role(
         .bind(&req.role)
         .execute(&mut *tx)
         .await?;
-    let updated = load_account(&mut *tx, teacher.id(), id).await?;
+    let updated = accounts::load_account(&mut *tx, teacher.id(), id).await?;
     tx.commit().await?;
     tracing::info!(
         actor_id = teacher.id(),
@@ -213,13 +174,6 @@ fn identity_key(state: &AppState) -> AppResult<&IdentityKey> {
     state.config.identity_key.as_ref().ok_or_else(|| {
         AppError::Unavailable("伺服器尚未設定 IDENTITY_KEY，無法指定或讀取 Email。".into())
     })
-}
-
-/// Another account's sealed Emails, compared with the one being assigned.
-#[derive(sqlx::FromRow)]
-struct StoredEmails {
-    email_enc: Option<Vec<u8>>,
-    assigned_email_enc: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -243,20 +197,12 @@ pub async fn assign_google_email(
         .ok_or_else(|| AppError::bad_request("請輸入正確的 Email。"))?;
     let mut tx = state.db.begin().await?;
     lock_accounts(&mut tx, teacher.id()).await?;
-    let account = load_account(&mut *tx, teacher.id(), id).await?;
+    let account = accounts::load_account(&mut *tx, teacher.id(), id).await?;
     if account.google_linked {
         return Err(AppError::Conflict(ALREADY_LINKED.into()));
     }
     // The same Email may not wait on, or already belong to, another account.
-    let others: Vec<StoredEmails> = sqlx::query_as(
-        "SELECT i.email_enc, i.assigned_email_enc
-           FROM identity_map i JOIN teachers t ON t.research_id = i.research_id
-          WHERE t.id <> $1 AND t.deleted_at IS NULL
-            AND (i.email_enc IS NOT NULL OR i.assigned_email_enc IS NOT NULL)",
-    )
-    .bind(id)
-    .fetch_all(&mut *tx)
-    .await?;
+    let others = accounts::other_emails(&mut tx, id).await?;
     let matches = |enc: &Option<Vec<u8>>| {
         enc.as_deref()
             .and_then(|e| key.decrypt(e))
@@ -268,16 +214,8 @@ pub async fn assign_google_email(
     if others.iter().any(|o| matches(&o.assigned_email_enc)) {
         return Err(AppError::Conflict(EMAIL_ASSIGNED_ELSEWHERE.into()));
     }
-    sqlx::query(
-        "INSERT INTO identity_map (research_id, assigned_email_enc) VALUES ($1, $2)
-         ON CONFLICT (research_id) DO UPDATE
-           SET assigned_email_enc = EXCLUDED.assigned_email_enc, updated_at = now()",
-    )
-    .bind(&account.research_id)
-    .bind(key.encrypt(&email))
-    .execute(&mut *tx)
-    .await?;
-    let updated = load_account(&mut *tx, teacher.id(), id).await?;
+    accounts::assign_email(&mut tx, &account.research_id, &key.encrypt(&email)).await?;
+    let updated = accounts::load_account(&mut *tx, teacher.id(), id).await?;
     tx.commit().await?;
     tracing::info!(
         actor_id = teacher.id(),
@@ -302,20 +240,12 @@ pub async fn unbind_google(
     let key = state.config.identity_key.as_ref();
     let mut tx = state.db.begin().await?;
     lock_accounts(&mut tx, teacher.id()).await?;
-    let account = load_account(&mut *tx, teacher.id(), id).await?;
-    sqlx::query(
-        "UPDATE identity_map
-            SET google_sub_hash = NULL, email_enc = NULL, assigned_email_enc = NULL,
-                updated_at = now()
-          WHERE research_id = $1",
-    )
-    .bind(&account.research_id)
-    .execute(&mut *tx)
-    .await?;
+    let account = accounts::load_account(&mut *tx, teacher.id(), id).await?;
+    accounts::unbind_identity(&mut tx, &account.research_id).await?;
     if account.google_linked {
         auth::revoke_sessions(&mut *tx, id).await?;
     }
-    let updated = load_account(&mut *tx, teacher.id(), id).await?;
+    let updated = accounts::load_account(&mut *tx, teacher.id(), id).await?;
     tx.commit().await?;
     tracing::info!(
         actor_id = teacher.id(),
@@ -347,7 +277,7 @@ pub async fn set_disabled(
     let key = state.config.identity_key.as_ref();
     let mut tx = state.db.begin().await?;
     lock_accounts(&mut tx, teacher.id()).await?;
-    let account = load_account(&mut *tx, teacher.id(), id).await?;
+    let account = accounts::load_account(&mut *tx, teacher.id(), id).await?;
     if account.disabled == req.disabled {
         return Ok(Json(account.into_account(key)));
     }
@@ -363,7 +293,7 @@ pub async fn set_disabled(
             .execute(&mut *tx)
             .await?;
     }
-    let updated = load_account(&mut *tx, teacher.id(), id).await?;
+    let updated = accounts::load_account(&mut *tx, teacher.id(), id).await?;
     tx.commit().await?;
     tracing::info!(
         actor_id = teacher.id(),
