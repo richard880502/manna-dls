@@ -79,7 +79,7 @@ export const FLOW_COLUMN: Partial<Record<NodeKind, number>> = {
 };
 
 /** Points several teachers can meet at. */
-export const isBridge = (node: GraphNode) =>
+export const isBridge = (node: Pick<GraphNode, "kind">) =>
   node.kind === "platform_material" || node.kind === "curriculum" || node.kind === "resource";
 
 /** The key after `kind:`, e.g. the worksheet's id. */

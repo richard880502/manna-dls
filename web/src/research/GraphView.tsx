@@ -1,20 +1,17 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, JSX, PointerEvent as ReactPointerEvent } from "react";
-import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from "d3-force";
-import type { SimulationLinkDatum, SimulationNodeDatum } from "d3-force";
+import { useLayout, type Datum, type Plan } from "./graphLayout2d";
 import {
   CROSS_COLOR,
   EDGE_COLOR,
   EDGE_KINDS,
   EDGE_ORDER,
-  FLOW_COLUMN,
   NODE_KINDS,
   NODE_ORDER,
   buildModel,
   counts,
   days,
   defaultFilters,
-  isBridge,
   keyOf,
   layoutScope,
   lineageDepth,
@@ -24,7 +21,7 @@ import {
   shapePath,
   shown,
 } from "./graphModel";
-import type { EdgeKind, Filters, Graph, GraphNode, ModelEdge, NodeKind } from "./graphModel";
+import type { EdgeKind, Filters, Graph, GraphNode, NodeKind } from "./graphModel";
 import type { Graph3DHandle } from "./Graph3D";
 
 /** three.js is large: the 3D view loads the first time the PI turns the graph to 3D. */
@@ -40,27 +37,11 @@ function savedDimension(): Dimension {
   }
 }
 
-type Datum = GraphNode & SimulationNodeDatum;
-type Link = SimulationLinkDatum<Datum> & {
-  id: string;
-  kind: EdgeKind;
-  cross: boolean;
-  created_at: string;
-};
 interface DragState {
   node: Datum;
   startX: number;
   startY: number;
   moved: boolean;
-}
-/** overview: teachers on a ring. teacher: the focus teacher in the middle, the teachers whose
- *  work they borrow or lend on the ring. flow: one worksheet's line, left to right. */
-type Mode = "overview" | "teacher" | "flow";
-interface Plan {
-  mode: Mode;
-  focus: string | null;
-  /** Remix and compose steps from the focus worksheet (flow only). */
-  depth: Map<string, number>;
 }
 /** A teacher, as the dashboard opens one. */
 export interface TeacherRef { id: number; research_id: string }
@@ -169,11 +150,6 @@ async function pictureToPng(text: string, width: number, height: number): Promis
   }
 }
 
-const COLUMN_GAP = 300;
-const ROW_GAP = 120;
-/** Side by side within a row: worksheets the same number of steps away, and the teachers. */
-const SLOT_GAP = 160;
-
 interface PanState {
   pointerId: number;
   startX: number;
@@ -186,49 +162,6 @@ interface PanState {
 const DATE_FORMAT = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Taipei" });
 const formatDate = (created: string): string => DATE_FORMAT.format(new Date(created));
 const truncate = (label: string): string => (label.length > 18 ? `${label.slice(0, 17)}…` : label);
-
-function mulberry32(seed: number): () => number {
-  let a = seed;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function linkDist(link: Link): number {
-  const target = link.target as Datum;
-  if (link.kind === "own") return target.kind === "unit" ? 55 : 70;
-  if (link.kind === "belong" || link.kind === "plan") return 34;
-  if (link.kind === "use") return isBridge(target) ? 150 : 40;
-  if (link.kind === "aligns") return 150;
-  return link.cross ? 260 : 50;
-}
-function linkStr(link: Link): number {
-  const target = link.target as Datum;
-  if (link.kind === "own") return 0.05;
-  if (link.kind === "belong" || link.kind === "plan") return 0.5;
-  if (link.kind === "use") return isBridge(target) ? 0.02 : 0.4;
-  if (link.kind === "aligns") return 0.015;
-  return link.cross ? 0.008 : 0.15;
-}
-
-function clusterForce(byTeacher: Map<number, Datum>, k: number) {
-  let group: Datum[] = [];
-  const force = (alpha: number) => {
-    for (const node of group) {
-      if (node.kind === "teacher" || node.teacher_id === null) continue;
-      const owner = byTeacher.get(node.teacher_id);
-      if (!owner) continue;
-      node.vx = (node.vx ?? 0) + ((owner.x ?? 0) - (node.x ?? 0)) * k * alpha;
-      node.vy = (node.vy ?? 0) + ((owner.y ?? 0) - (node.y ?? 0)) * k * alpha;
-    }
-  };
-  Object.assign(force, { initialize: (nodes: Datum[]) => { group = nodes; } });
-  return force;
-}
 
 function pathFor(source: Datum, target: Datum, kind: EdgeKind): string {
   const sx = source.x ?? 0;
@@ -261,143 +194,6 @@ function EdgeSwatch({ kind }: { kind: EdgeKind }) {
       {arrow ? <path d="M25,2 L33,6 L25,10 Z" fill={EDGE_COLOR[kind]} /> : null}
     </svg>
   );
-}
-
-/** Columns by kind; worksheets in rows by remix step (sources above, remixes below), the
- *  teachers in a row underneath. Points sharing a row are spread side by side. */
-function flowSimulation(nodes: Datum[], links: Link[], depth: Map<string, number>) {
-  const rnd = mulberry32(11);
-  const steps = [...depth.values()];
-  const bottom = (steps.length ? Math.max(...steps) : 0) * ROW_GAP + 220;
-  const rows = new Map<string, Datum[]>();
-  for (const node of nodes) {
-    const row = node.kind === "teacher" ? "teachers" : node.kind === "worksheet" ? `w${depth.get(node.id) ?? 0}` : null;
-    if (row !== null) rows.set(row, [...(rows.get(row) ?? []), node]);
-  }
-  const slot = new Map<string, number>();
-  let widest = 0;
-  for (const [row, members] of rows) {
-    members.forEach((node, i) => slot.set(node.id, (i - (members.length - 1) / 2) * SLOT_GAP));
-    if (row !== "teachers") widest = Math.max(widest, (members.length - 1) * SLOT_GAP);
-  }
-  // A wide row of remixes pushes the material and activity columns outwards.
-  const gap = Math.max(COLUMN_GAP, widest / 2 + 200);
-  const x = (node: Datum) => slot.get(node.id) ?? (FLOW_COLUMN[node.kind] ?? 0) * gap;
-  const y = (node: Datum) => (node.kind === "teacher" ? bottom
-    : node.kind === "worksheet" ? (depth.get(node.id) ?? 0) * ROW_GAP : 0);
-  for (const node of nodes) {
-    node.x = x(node) + (rnd() - 0.5) * 80;
-    node.y = y(node) + (rnd() - 0.5) * 80;
-  }
-  return forceSimulation<Datum, Link>(nodes)
-    .force("link", forceLink<Datum, Link>(links).id((node) => node.id).distance(110).strength(0.08))
-    .force("charge", forceManyBody<Datum>().strength(-160).distanceMax(260))
-    .force(
-      "collide",
-      forceCollide<Datum>((node) => NODE_KINDS[node.kind].radius + (node.kind === "teacher" ? 12 : 8)).iterations(2),
-    )
-    .force("column", forceX<Datum>(x).strength((node) => (node.kind === "teacher" ? 0.3 : 0.6)))
-    .force("row", forceY<Datum>(y).strength((node) => (node.kind === "worksheet" || node.kind === "teacher" ? 0.6 : 0.04)));
-}
-
-/** Lays the scope out once (300 ticks, nothing animated) on copies of its points. The returned
- *  simulation is only restarted while a point is dragged; its ticks re-render through `rerender`. */
-function useLayout(scope: { nodes: GraphNode[]; edges: ModelEdge[] }, plan: Plan) {
-  const [, setTick] = useState(0);
-  const rerender = useCallback(() => setTick((n) => n + 1), []);
-
-  const layout = useMemo(() => {
-    const nodes: Datum[] = scope.nodes.map((node) => ({ ...node }));
-    const links: Link[] = scope.edges.map((edge) => ({
-      id: edge.id,
-      kind: edge.kind,
-      cross: edge.cross,
-      created_at: edge.created_at,
-      source: edge.source,
-      target: edge.target,
-    }));
-    if (plan.mode === "flow") {
-      const sim = flowSimulation(nodes, links, plan.depth);
-      sim.stop();
-      for (let i = 0; i < 300; i++) sim.tick();
-      return { nodes, edges: links, sim };
-    }
-    const rnd = mulberry32(11);
-    const teachersIn = nodes.filter((node) => node.kind === "teacher");
-    const byTeacher = new Map<number, Datum>();
-    for (const teacher of teachersIn) {
-      if (teacher.teacher_id !== null) byTeacher.set(teacher.teacher_id, teacher);
-    }
-    const asp = Math.max(1.2, Math.min(2.2, 1000 / 600));
-    const rx = 300 * asp;
-    const ry = 300;
-    const anchor = new Map<string, { x: number; y: number }>();
-    const middle = plan.mode === "teacher" ? teachersIn.find((teacher) => teacher.id === plan.focus) : undefined;
-    if (middle) {
-      anchor.set(middle.id, { x: 0, y: 0 });
-      middle.x = 0;
-      middle.y = 0;
-    }
-    const ring = teachersIn.filter((teacher) => teacher !== middle);
-    ring.forEach((teacher, i) => {
-      const angle = (i * 2 * Math.PI) / Math.max(1, ring.length) - Math.PI / 2;
-      const point = { x: rx * Math.cos(angle), y: ry * Math.sin(angle) };
-      anchor.set(teacher.id, point);
-      teacher.x = point.x;
-      teacher.y = point.y;
-    });
-    for (const node of nodes) {
-      if (node.kind === "teacher") continue;
-      const owner = node.teacher_id === null ? undefined : byTeacher.get(node.teacher_id);
-      node.x = (owner?.x ?? 0) + (rnd() - 0.5) * 140;
-      node.y = (owner?.y ?? 0) + (rnd() - 0.5) * 140;
-    }
-    const anchorStrength = (node: Datum) =>
-      anchor.has(node.id) ? 0.25 : (node.teacher_id === null ? 0.012 : 0);
-    const sim = forceSimulation<Datum, Link>(nodes)
-      .force("link", forceLink<Datum, Link>(links).id((node) => node.id).distance(linkDist).strength(linkStr))
-      .force(
-        "charge",
-        forceManyBody<Datum>()
-          .strength((node) => (node.kind === "teacher" ? -360 : -110))
-          .distanceMax(260),
-      )
-      .force(
-        "collide",
-        forceCollide<Datum>(
-          (node) => NODE_KINDS[node.kind].radius + (node.kind === "teacher" ? 12 : 6),
-        ).iterations(2),
-      )
-      .force("cluster", clusterForce(byTeacher, 0.1))
-      .force("anchorX", forceX<Datum>((node) => anchor.get(node.id)?.x ?? 0).strength(anchorStrength))
-      .force("anchorY", forceY<Datum>((node) => anchor.get(node.id)?.y ?? 0).strength(anchorStrength));
-    sim.stop();
-    for (let i = 0; i < 300; i++) sim.tick();
-    return { nodes, edges: links, sim };
-  }, [scope, plan]);
-
-  useEffect(() => {
-    const { sim } = layout;
-    let raf = 0;
-    const onTick = () => {
-      if (raf) return;
-      raf = requestAnimationFrame(() => {
-        raf = 0;
-        rerender();
-      });
-    };
-    sim.on("tick", onTick);
-    sim.on("end", () => { sim.stop(); });
-    return () => {
-      if (raf) cancelAnimationFrame(raf);
-      sim.on("tick", null);
-      sim.on("end", null);
-      sim.stop();
-    };
-  }, [layout, rerender]);
-
-  // Stable between renders: the points' positions change in place, not the object.
-  return useMemo(() => ({ ...layout, rerender }), [layout, rerender]);
 }
 
 export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet, onDownload }: {
