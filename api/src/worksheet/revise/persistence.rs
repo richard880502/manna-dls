@@ -687,7 +687,7 @@ pub async fn record_picture_step(
     done: &PicturesDone,
 ) -> AppResult<i32> {
     let ws_id = proposal.worksheet_id;
-    let snapshot = crate::worksheet::images::undo::snapshot_json(&done.after);
+    let snapshot = crate::worksheet::images::undo::snapshot_pictures(&done.after);
     if done.changed {
         if let Some(history_id) = done.history_id {
             if !done.undo.is_empty() {
