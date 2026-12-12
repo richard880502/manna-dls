@@ -249,9 +249,7 @@ pub async fn run_queued(
     if proposal.status != rv::STATUS_RUNNING {
         return Ok(());
     }
-    let input = crate::application::worksheets::WorksheetService::new(db)
-        .prepare_generation(teacher_id, track, worksheet_id)
-        .await?;
+    let input = RunInput::load(db, teacher_id, track, worksheet_id).await?;
     let latest = store::latest(db, worksheet_id).await?;
     let notes = if proposal.comment_ids.is_empty() {
         Vec::new()
