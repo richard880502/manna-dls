@@ -14,14 +14,12 @@
 
 use sqlx::PgPool;
 
-/// The limit while the PI has not set one: generous for a teacher's day (a worksheet is about
-/// 4–8 calls, a conversation turn 1–3), small enough to cap one account's cost.
-pub const DEFAULT_CALLS: i64 = 200;
+pub const DEFAULT_CALLS: i64 = crate::settings::DEFAULT_DAILY_AI_CALLS;
 
 /// Rows that are not a teacher's own request to the text model.
 pub const NOT_COUNTED: [&str; 5] = [
-    crate::worksheet::images::MODULE,
-    crate::materials::ocr::MODULE,
+    super::interactions::MODULE_WORKSHEET_IMAGE,
+    super::interactions::MODULE_MATERIAL_OCR,
     "teacher_memory_extract",
     "memory_graph_extract",
     "memory_graph_embedding",

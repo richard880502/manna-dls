@@ -46,7 +46,7 @@ pub const STATUS_FAILED: &str = "failed";
 pub const SOURCE_OCR: &str = "ocr";
 
 /// `ai_interactions.module` of every page call.
-pub const MODULE: &str = "material_ocr";
+pub const MODULE: &str = crate::ai::interactions::MODULE_MATERIAL_OCR;
 
 pub const MSG_DISABLED: &str = "這個環境沒有開啟文字辨識（OCR）。";
 pub const MSG_NOT_OCRABLE: &str = "只有上傳的 PDF 與圖片可以用 OCR 重新讀取。";

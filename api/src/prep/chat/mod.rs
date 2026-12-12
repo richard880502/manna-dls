@@ -224,7 +224,7 @@ impl Calls<'_> {
                 .iter()
                 .map(research_message)
                 .collect::<Vec<_>>();
-            crate::research::payload::capture(db, id, json!({ "messages": messages })).await?;
+            crate::ai::payload::capture(db, id, json!({ "messages": messages })).await?;
         }
         if self.paced {
             tokio::time::sleep(std::time::Duration::from_millis(400)).await;
@@ -243,7 +243,7 @@ impl Calls<'_> {
         match response {
             Ok(r) => {
                 if self.meta.links.worksheet_id.is_some() {
-                    crate::research::payload::reply(
+                    crate::ai::payload::reply(
                         db,
                         id,
                         json!({

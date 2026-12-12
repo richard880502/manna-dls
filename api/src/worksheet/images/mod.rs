@@ -62,7 +62,7 @@ pub const STATUS_REMOVED: &str = "removed";
 pub const SOURCE_GENERATED: &str = "generated";
 
 /// `ai_interactions.module` of every picture call.
-pub const MODULE: &str = "worksheet_image";
+pub const MODULE: &str = crate::ai::interactions::MODULE_WORKSHEET_IMAGE;
 pub const SCAFFOLD: &str = "SC-WS-IMAGE";
 /// The rules appended to a step that asks for `image_slots`.
 pub const SLOTS_RULES_KEY: &str = "worksheet_image_slots";

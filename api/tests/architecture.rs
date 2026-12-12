@@ -396,15 +396,12 @@ const ORDER: &[&str] = &[
 const EXEMPT: &[&str] = &["lib.rs", "main.rs", "config.rs", "wiring"];
 const BASELINE: &[(&str, &str, Option<&str>, &str)] = &[
     ("checks", "ai", None, "#385"),
-    ("settings", "ai", None, "#380"),
     ("google_login", "home", None, "#382"),
     ("ai", "memory", None, "#380"),
-    ("ai", "materials", None, "#380"),
     ("ai", "objectives", None, "#380"),
     ("ai", "worksheet", None, "#380"),
     ("ai", "sop", None, "#380"),
     ("ai", "prep", None, "#380"),
-    ("ai", "research", None, "#380"),
     ("queue", "worksheet", None, "#380"),
     ("queue", "sop", None, "#380"),
     ("queue", "prep", None, "#380"),
@@ -439,7 +436,6 @@ const BASELINE: &[(&str, &str, Option<&str>, &str)] = &[
         None,
         "Uses worksheet Objective, Origin, Settings, and Material types",
     ),
-    ("worksheet", "research", None, "#380"),
     (
         "avatars",
         "community",
@@ -447,7 +443,6 @@ const BASELINE: &[(&str, &str, Option<&str>, &str)] = &[
         "Shares attachment limits, messages, object cleanup, and teacher-card creation",
     ),
     ("community", "home", None, "#382"),
-    ("prep", "research", None, "#380"),
 ];
 
 #[test]

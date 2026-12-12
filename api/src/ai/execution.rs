@@ -71,7 +71,7 @@ pub(crate) async fn call_recorded(
             response: Err(ProviderError::DailyLimit),
         });
     }
-    crate::research::payload::text(db, meta, id, &req.system, &req.user).await?;
+    crate::ai::payload::text(db, meta, id, &req.system, &req.user).await?;
     if ai.kind == AiProviderKind::Fake && req.user.contains("FAKE_SLOW") {
         tokio::time::sleep(Duration::from_secs(3)).await;
     }

@@ -332,7 +332,7 @@ async fn call(
             retry_of,
         )
         .await?;
-        crate::research::payload::capture(db, interaction, json!({ "user": prompt })).await?;
+        crate::ai::payload::capture(db, interaction, json!({ "user": prompt })).await?;
         let started = Instant::now();
         let reply = state.images.generate(prompt, safety).await;
         let latency_ms = elapsed_ms(started);
