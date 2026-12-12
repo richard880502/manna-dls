@@ -379,7 +379,7 @@ pub fn snapshot_value(ctx: &HabitContext, graph: Option<&graph::GraphObservation
     })
 }
 
-/// Used by every model step through `application::ai::attempt`, including repairs. Steps outside
+/// Used by every model step through `generation::attempt::attempt`, including repairs. Steps outside
 /// [`HABIT_STEPS`] are returned untouched; with the switch off the request is untouched and
 /// the snapshot only records `enabled: false`.
 pub async fn augment(

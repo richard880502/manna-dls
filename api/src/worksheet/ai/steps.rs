@@ -6,8 +6,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
 use crate::ai::pipeline::{AiContextItem, Links};
-use crate::application::generation::{self, Attempted};
 use crate::error::AppResult;
+use crate::generation::{self, Attempted};
 use crate::text::{clip_chars, labels_or, lines_or, nos_label};
 use crate::unit_core;
 use crate::worksheet::assemble::{self};

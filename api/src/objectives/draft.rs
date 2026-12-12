@@ -37,11 +37,11 @@ use super::{
     KEY_CHECK, KEY_DRAFT, STRATEGY,
 };
 use crate::ai::pipeline::{AiContextItem, ContextList};
-use crate::application::ai::set_final;
-use crate::application::generation::{self, Attempted, CallFailure, Checked, MSG_DISABLED};
 use crate::checks::{self as base_checks, CheckResult};
 use crate::curriculum;
 use crate::error::AppResult;
+use crate::generation::attempt::set_final;
+use crate::generation::{self, Attempted, CallFailure, Checked, MSG_DISABLED};
 use crate::progress::{self, Step, Tracker};
 use crate::prompts;
 use crate::retrieval;

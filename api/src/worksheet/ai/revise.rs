@@ -5,7 +5,7 @@
 //! repeat each other); 「再改一次」 is a new proposal with the next `round`, which changes the
 //! request (the gateway caches identical ones).
 //!
-//! The call goes through the same helper as the 備課對話 calls (`application::generation::call`): `max_tokens`
+//! The call goes through the same helper as the 備課對話 calls (`generation::call`): `max_tokens`
 //! always set, one retry with the temperature raised and the failed checks listed, every
 //! attempt its own `ai_interactions` row, the material logged only as its length and a hash.
 
@@ -15,9 +15,9 @@ use serde_json::{json, Value};
 
 use super::RunInput;
 use crate::ai::pipeline::Links;
-use crate::application::generation::{call, nothing, prep_snapshot, Call, CallFailure, Checked};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
+use crate::generation::{call, nothing, prep_snapshot, Call, CallFailure, Checked};
 use crate::queue::handlers::REF_WORKSHEET_PROPOSAL;
 use crate::text::{clip_chars, lines_or, or_blank, or_none, NONE};
 use crate::validation::max_chars_400;

@@ -9,9 +9,9 @@ use sqlx::{PgExecutor, PgPool};
 
 use super::selfcheck::{self, Rating, SiopItem};
 use crate::ai::schema::{enum_of, obj};
-use crate::application::generation::{call_in, nothing, prep_snapshot, Call, CallFailure, Checked};
 use crate::audit::log_usage;
 use crate::error::AppResult;
+use crate::generation::{call_in, nothing, prep_snapshot, Call, CallFailure, Checked};
 use crate::queue::handlers::REF_DRAFT_REVIEW_CHECK;
 use crate::unit_core::{self, CoreAnswer};
 use crate::worksheet::assemble::letter;

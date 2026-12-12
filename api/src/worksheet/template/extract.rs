@@ -18,9 +18,9 @@ use super::{
     details_schema, from_extraction, outline_schema, RawDetails, RawOutline, WsTemplate,
     DETAILS_SCHEMA_NAME, MAX_SECTIONS, OUTLINE_SCHEMA_NAME,
 };
-use crate::application::generation::{self, Checked};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
+use crate::generation::{self, Checked};
 use crate::materials::catalog::suggest_sample_category;
 use crate::materials::store::{self as material_store, MaterialRow};
 use crate::materials::{MSG_MATERIAL_NOT_FOUND, MSG_NO_TEXT};

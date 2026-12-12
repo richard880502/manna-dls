@@ -18,6 +18,7 @@ pub mod curriculum;
 pub mod db;
 pub mod embedding;
 pub mod error;
+pub(crate) mod generation;
 pub(crate) mod global_search;
 pub mod google_login;
 pub(crate) mod home;

@@ -14,8 +14,8 @@ flowchart TD
     PREP[備課背景流程] --> WS
     WS --> STORE[worksheet::store / 教材與版型]
     WS --> CONTEXT[teaching_context]
-    FEATURES[備課 / SOP / 學習單 / 目標草擬] --> GEN[application::generation 或各功能自己的修復政策]
-    GEN --> APP_AI[application::ai]
+    FEATURES[備課 / SOP / 學習單 / 目標草擬] --> GEN[generation 或各功能自己的修復政策]
+    GEN --> APP_AI[generation::attempt]
     APP_AI --> HABITS[已確認習慣的上下文]
     APP_AI --> EXEC[ai::execution]
     EXEC --> PROVIDER[ActiveAi / 供應商 HTTP]
@@ -54,11 +54,11 @@ HTTP 建立／產生／重做／逐區修改，以及備課對話產生學習單
 
 | 模組 | 責任 |
 |---|---|
-| `application::ai` | 依功能／研究開關帶入已確認習慣，取得該工作的 `ActiveAi`，交給 traced attempt |
+| `generation::attempt` | 依功能／研究開關帶入已確認習慣，取得該工作的 `ActiveAi`，交給 traced attempt |
 | `ai::execution` | 一次模型呼叫、時間量測、研究互動紀錄、供應商失敗分類；不讀任何備課／學習單功能模組 |
-| `application::generation` | 共用的結構化輸出流程：提示詞組裝、遮罩、檢查後修復一次、保留可用結果及進度回報 |
+| `generation` | 共用的結構化輸出流程：提示詞組裝、遮罩、檢查後修復一次、保留可用結果及進度回報 |
 
-備課內容、SIOP 自我檢核及學習單逐區修改共用 `application::generation`。
+備課內容、SIOP 自我檢核及學習單逐區修改共用 `generation`。
 呼叫端提供內容檢查，以及「哪一些上下文變數必須依提示詞版本帶入」的政策；
 共用 runner 不引用 `objectives`、`prep` 或 `sop` 的功能程式。
 
@@ -72,11 +72,11 @@ HTTP 建立／產生／重做／逐區修改，以及備課對話產生學習單
 
 ## 逐步設計的 AI 步驟
 
-`sop::ai` 保留第 2、3 步與背景工作的共同部分（`lesson_sop_jobs`、slot、重啟與加入規則）；第 3 步的英文修改，以及第 4–7 步在 `sop::stages`。它們全部走 `application::generation::call_in`（檢查後修復一次、保留可用結果；`call_in` 比 `call` 多帶 unit／lesson 供研究紀錄），第 5–7 步直接使用 `worksheet::checks` 的檢查與 `worksheet::schemas`，不複製規則。`sop::stages` 不引用 `routes`。
+`sop::ai` 保留第 2、3 步與背景工作的共同部分（`lesson_sop_jobs`、slot、重啟與加入規則）；第 3 步的英文修改，以及第 4–7 步在 `sop::stages`。它們全部走 `generation::call_in`（檢查後修復一次、保留可用結果；`call_in` 比 `call` 多帶 unit／lesson 供研究紀錄），第 5–7 步直接使用 `worksheet::checks` 的檢查與 `worksheet::schemas`，不複製規則。`sop::stages` 不引用 `routes`。
 
 ### 共用生成入口的模型範圍
 
-`application::generation::call_in` 為整輪生成建立模型 pin，涵蓋第一次呼叫與修復重試；
+`generation::call_in` 為整輪生成建立模型 pin，涵蓋第一次呼叫與修復重試；
 若已有背景工作的 pin，沿用外層設定。同步的「幫我修英文」與背景生成具有相同保證，
 呼叫端不用自行補上 pin。
 

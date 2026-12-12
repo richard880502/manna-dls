@@ -12,7 +12,7 @@ use std::sync::Arc;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Map, Value};
 
-use super::ai::{attempt, finish_failure, finish_output, set_final, Attempt, Failure};
+use self::attempt::{attempt, finish_failure, finish_output, set_final, Attempt, Failure};
 use crate::ai::pipeline::{InteractionMeta, Links};
 use crate::ai::{ErrorKind, LlmRequest, ProviderError};
 use crate::audit::scaffold_id;
@@ -22,6 +22,8 @@ use crate::progress::{self, Tracker};
 use crate::prompts::{self, latest_required as prompt, Rendered};
 use crate::text::clip_chars;
 use crate::AppState;
+
+pub(crate) mod attempt;
 
 const RETRY_TEMPERATURE_STEP: f32 = 0.4;
 pub(crate) const MSG_UNREADABLE: &str =
@@ -407,7 +409,7 @@ impl Prepared<'_> {
             output: eval.output,
             passed: base_checks::all_passed(&results),
             kept: if own {
-                super::ai::report_with(&results, json!(eval.repairs))
+                self::attempt::report_with(&results, json!(eval.repairs))
             } else {
                 report.clone()
             },
