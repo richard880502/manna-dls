@@ -155,7 +155,7 @@ async fn enqueue_kit_plan(
 }
 
 /// What a queued `prep_turn` job carries (ids and fixed system text only). The keys of its
-/// `params` are what the handler reads back (`queue::handlers`), and what stored jobs have.
+/// `params` are what the handler reads back, and what stored jobs have.
 #[derive(Serialize)]
 pub struct Queued {
     pub turn_id: i64,

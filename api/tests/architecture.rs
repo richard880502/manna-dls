@@ -402,9 +402,6 @@ const BASELINE: &[(&str, &str, Option<&str>, &str)] = &[
     ("ai", "worksheet", None, "#380"),
     ("ai", "sop", None, "#380"),
     ("ai", "prep", None, "#380"),
-    ("queue", "worksheet", None, "#380"),
-    ("queue", "sop", None, "#380"),
-    ("queue", "prep", None, "#380"),
     (
         "kb_embeddings",
         "material_embeddings",

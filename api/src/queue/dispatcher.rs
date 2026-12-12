@@ -11,6 +11,7 @@ use futures_util::future::{AbortHandle, Abortable};
 use serde_json::json;
 use tokio::sync::Notify;
 
+use super::handlers::Handler;
 use super::{handlers, Job};
 use crate::error::AppError;
 use crate::AppState;
@@ -22,8 +23,8 @@ const RECOVER_EVERY: Duration = Duration::from_secs(60);
 
 /// The process-local half of the queue: wake-ups, the count of jobs running here and the stop
 /// flag. The jobs themselves are rows of `ai_jobs`.
-#[derive(Default)]
 pub struct Queue {
+    handlers: &'static [Handler],
     wake: Notify,
     stopped: Notify,
     stopping: AtomicBool,
@@ -33,6 +34,29 @@ pub struct Queue {
 }
 
 impl Queue {
+    pub fn new(handlers: &'static [Handler]) -> Self {
+        Self {
+            handlers,
+            wake: Default::default(),
+            stopped: Default::default(),
+            stopping: Default::default(),
+            running: Default::default(),
+            local: Default::default(),
+        }
+    }
+
+    pub fn handler(&self, kind: &str) -> Option<&'static Handler> {
+        self.handlers.iter().find(|h| h.kind == kind)
+    }
+
+    pub fn replayable_kinds(&self) -> Vec<&'static str> {
+        self.handlers
+            .iter()
+            .filter(|h| h.replayable)
+            .map(|h| h.kind)
+            .collect()
+    }
+
     /// Tells the dispatcher a job was added or finished.
     pub fn wake(&self) {
         self.wake.notify_one();
@@ -86,7 +110,7 @@ pub async fn recover(state: &AppState) -> sqlx::Result<(u64, usize)> {
     let recovery = super::recover_expired(
         &state.db,
         state.config.ai_job_max_attempts,
-        &handlers::replayable_kinds(),
+        &state.queue.replayable_kinds(),
     )
     .await?;
     for job in &recovery.failed {
@@ -155,7 +179,7 @@ pub async fn dispatch_ready(state: &AppState) {
 /// Runs one claimed job to its end, with a heartbeat on its lease.
 async fn work(state: &AppState, job: Job) {
     let lease = super::lease_of(&state.config);
-    let Some(handler) = handlers::handler(&job.kind) else {
+    let Some(handler) = state.queue.handler(&job.kind) else {
         let message = "這種工作不認得，沒有執行。";
         tracing::error!(job_id = job.id, kind = %job.kind, "unknown AI job kind");
         let _ = super::finish(&state.db, job.id, job.attempts, Err(message)).await;

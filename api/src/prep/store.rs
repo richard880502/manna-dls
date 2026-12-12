@@ -1539,6 +1539,20 @@ fn counts(
     )
 }
 
+/// A prep turn that was waiting for this worksheet's generation ends with it.
+pub async fn fail_turns_waiting_on(db: &PgPool, worksheet_id: i64, message: &str) {
+    let turns: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM prep_turns WHERE worksheet_id = $1 AND status = 'running'",
+    )
+    .bind(worksheet_id)
+    .fetch_all(db)
+    .await
+    .unwrap_or_default();
+    for turn_id in turns {
+        let _ = finish(db, turn_id, Err(message.into())).await;
+    }
+}
+
 #[cfg(test)]
 mod counts_tests {
     use super::counts;
