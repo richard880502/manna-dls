@@ -397,11 +397,6 @@ const EXEMPT: &[&str] = &["lib.rs", "main.rs", "config.rs", "wiring"];
 const BASELINE: &[(&str, &str, Option<&str>, &str)] = &[
     ("checks", "ai", None, "#385"),
     ("google_login", "home", None, "#382"),
-    ("ai", "memory", None, "#380"),
-    ("ai", "objectives", None, "#380"),
-    ("ai", "worksheet", None, "#380"),
-    ("ai", "sop", None, "#380"),
-    ("ai", "prep", None, "#380"),
     (
         "kb_embeddings",
         "material_embeddings",
@@ -614,4 +609,19 @@ fn route_sql_budget() {
         }
     }
     assert!(violations.is_empty(), "{}", violations.join("\n"));
+}
+
+#[test]
+fn only_application_entry_points_reference_wiring() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    for path in production_files(&src) {
+        if path == src.join("lib.rs") || path == src.join("main.rs") {
+            continue;
+        }
+        assert!(
+            !production(&path).contains("crate::wiring"),
+            "{} must not reference crate::wiring",
+            path.display()
+        );
+    }
 }

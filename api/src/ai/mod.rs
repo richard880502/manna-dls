@@ -559,6 +559,7 @@ struct Endpoints {
 /// The switch lives in the memory of this process. Only one API instance runs; with several,
 /// each would have to reload `app_settings` after a change.
 pub struct AiClient {
+    fakes: fake::Script,
     active: std::sync::RwLock<(Arc<AiSettings>, AiSource)>,
     env_default: AiSettings,
     /// The longest call timeout in effect since the process started, for the stale-job checks
@@ -577,6 +578,7 @@ pub struct AiClient {
 /// One consistent view of the active settings, taken at the start of a call.
 #[derive(Clone)]
 pub struct ActiveAi {
+    fakes: fake::Script,
     pub kind: AiProviderKind,
     pub model: String,
     pub effort: String,
@@ -588,6 +590,11 @@ pub struct ActiveAi {
 }
 
 impl AiClient {
+    pub fn with_fakes(mut self, script: fake::Script) -> Self {
+        self.fakes = script;
+        self
+    }
+
     pub fn from_config(cfg: &Config) -> Self {
         // No overall `timeout` here: it differs per call (the snapshot's) and is enforced in
         // `ActiveAi::complete`.
@@ -601,6 +608,7 @@ impl AiClient {
             longest_timeout_secs: AtomicU64::new(env_default.timeout_secs),
             turn_pins: std::sync::Mutex::default(),
             env_default,
+            fakes: fake::Script::NONE,
             change_lock: tokio::sync::Mutex::new(()),
             http,
             fake_latency: Duration::from_millis(cfg.fake_latency_ms),
@@ -620,6 +628,7 @@ impl AiClient {
 
     fn snapshot_of(&self, s: &AiSettings) -> ActiveAi {
         ActiveAi {
+            fakes: self.fakes,
             kind: s.kind,
             model: s.model.clone(),
             effort: s.effort.clone(),
@@ -840,7 +849,7 @@ impl ActiveAi {
                     AiProviderKind::None => Err(ProviderError::Disabled),
                     AiProviderKind::Fake => {
                         self.fake_delay().await;
-                        fake::complete(req, &self.model)
+                        fake::complete(req, &self.model, &self.fakes)
                     }
                     AiProviderKind::Anthropic => {
                         let key = e.anthropic_api_key.as_deref().unwrap_or_default();
@@ -941,7 +950,7 @@ impl ActiveAi {
                     AiProviderKind::None => Err(ProviderError::Disabled),
                     AiProviderKind::Fake => {
                         self.fake_delay().await;
-                        fake::chat_call(&self.model, &self.effort, req, crate::prep::fake::chat)
+                        fake::chat_call(&self.model, &self.effort, req, self.fakes.chat)
                     }
                     AiProviderKind::OpenAi => {
                         chat::call(

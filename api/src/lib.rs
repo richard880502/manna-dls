@@ -118,9 +118,14 @@ pub struct AppState {
     pub lexicon: Arc<vocabulary::LexiconCache>,
 }
 
+/// The same feature scripts as the application uses with the fake provider.
+pub fn fake_script() -> ai::fake::Script {
+    wiring::fakes::SCRIPT
+}
+
 impl AppState {
     pub fn new(db: PgPool, config: Config) -> Self {
-        let ai = Arc::new(AiClient::from_config(&config));
+        let ai = Arc::new(AiClient::from_config(&config).with_fakes(wiring::fakes::SCRIPT));
         ai.attach_db(db.clone());
         let embedder = Arc::new(Embedder::new(config.embedding.clone()));
         let storage = config.storage.build();
