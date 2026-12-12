@@ -204,7 +204,7 @@ impl TestApp {
         })
     }
 
-    /// Changes the shared state and rebuilds the public router on it.
+    /// Changes the shared state and rebuilds only the public router (`self.app`), not the internal one.
     pub fn with_state(&mut self, f: impl FnOnce(&mut AppState)) {
         f(&mut self.state);
         self.app = build_app(self.state.clone());
@@ -214,14 +214,19 @@ impl TestApp {
     /// has in production. The pool is `self.state.research_db`; the role goes with the test.
     pub async fn with_research_reader(&mut self) {
         let role = format!("reader_{}", self.db_name);
+        sqlx::query(&format!(
+            "CREATE ROLE {role} LOGIN PASSWORD 'test-only-dashboard'"
+        ))
+        .execute(&self.db)
+        .await
+        .unwrap();
+        self.reader_role = Some(role.clone());
         for statement in [
-            format!("CREATE ROLE {role} LOGIN PASSWORD 'test-only-dashboard'"),
             format!("GRANT USAGE ON SCHEMA research TO {role}"),
             format!("GRANT SELECT ON ALL TABLES IN SCHEMA research TO {role}"),
         ] {
             sqlx::query(&statement).execute(&self.db).await.unwrap();
         }
-        self.reader_role = Some(role.clone());
         let url = self
             .db
             .connect_options()
