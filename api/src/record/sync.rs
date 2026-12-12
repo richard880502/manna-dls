@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
 
+use super::runs::ended_at;
 use super::{parse_op, remote_create_allowed, Actor, RecordOp, Rejection, MAX_OPS_PER_SYNC};
 use crate::error::{AppError, AppResult};
 
@@ -119,14 +120,17 @@ pub async fn sync_ops(
     }
     let mut tx = db.begin().await?;
     // Holds off a concurrent 結束本節課 until this batch is in.
-    let (ended_at, auto_end_at): (Option<DateTime<Utc>>, Option<DateTime<Utc>>) = sqlx::query_as(
-        "SELECT COALESCE(ended_at, CASE WHEN auto_end_at <= now() THEN auto_end_at END),
+    let (ended_at, auto_end_at): (Option<DateTime<Utc>>, Option<DateTime<Utc>>) =
+        sqlx::query_as(concat!(
+            "SELECT ",
+            ended_at!(""),
+            ",
                                auto_end_at
-                          FROM lesson_runs WHERE id = $1 FOR SHARE",
-    )
-    .bind(run_id)
-    .fetch_one(&mut *tx)
-    .await?;
+                          FROM lesson_runs WHERE id = $1 FOR SHARE"
+        ))
+        .bind(run_id)
+        .fetch_one(&mut *tx)
+        .await?;
     let mut results = Vec::with_capacity(ops.len());
     for raw in ops {
         let op = match parse_op(raw) {

@@ -563,6 +563,21 @@ const ROUTE_SQL: &[(&str, usize)] = &[
 ];
 
 #[test]
+fn run_auto_end_rule_lives_in_record_runs() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let outside: Vec<_> = production_files(&src)
+        .into_iter()
+        .filter(|path| !path.ends_with("record/runs.rs"))
+        .filter(|path| production(path).contains("auto_end_at<=now()"))
+        .map(|path| path.display().to_string())
+        .collect();
+    assert!(
+        outside.is_empty(),
+        "the auto-end rule belongs in record::runs (ended_at!, has_ended!): {outside:?}"
+    );
+}
+
+#[test]
 fn route_sql_budget() {
     let routes = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/routes");
     let mut counts = std::collections::BTreeMap::new();

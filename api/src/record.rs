@@ -3,6 +3,7 @@
 //! engine is in [`sync`]. The routes live in `routes::runs` and `routes::remote`.
 
 pub mod clock;
+pub mod runs;
 pub mod sync;
 
 use chrono::{DateTime, Duration, Utc};
