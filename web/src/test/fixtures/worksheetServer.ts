@@ -14,6 +14,7 @@ export function worksheetServer(initial: WorksheetState, routes: Parameters<type
   const api = mockApi({
     ...baseRoutes(),
     "GET /api/worksheets": [],
+    ...routes,
     [`GET ${WS}`]: () => current,
     [`PUT ${WS}`]: (call: MockCall) => {
       const body = call.body as SaveWorksheetRequest;
@@ -31,7 +32,6 @@ export function worksheetServer(initial: WorksheetState, routes: Parameters<type
       };
       return current;
     },
-    ...routes,
   });
   return { api, saves, now: () => current };
 }

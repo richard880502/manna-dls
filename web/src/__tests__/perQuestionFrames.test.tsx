@@ -61,7 +61,6 @@ function state(content: WorksheetContent, extra: Partial<WorksheetState> = {}): 
   });
 }
 
-
 async function settle() {
   window.dispatchEvent(new Event("blur"));
   await screen.findByText(/^已自動儲存 \d\d:\d\d/);
