@@ -1,10 +1,13 @@
-//! CSV parsing for knowledge-base, vocabulary and teacher-case imports (no HTTP).
+//! CSV parsing for knowledge-base, vocabulary and teacher-case imports (no HTTP); the writes and
+//! reads behind them are in [`apply`].
 
 use std::collections::HashSet;
 
 use serde::Deserialize;
 
 use crate::auth;
+
+pub(crate) mod apply;
 
 pub(crate) const KNOWLEDGE_COLUMNS: [&str; 8] = [
     "item_code",
