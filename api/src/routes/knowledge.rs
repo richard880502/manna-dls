@@ -101,7 +101,7 @@ pub async fn search_curriculum(
                 Some(s) => json!(s),
             },
         },
-        "ranked": method == retrieval::Method::Hybrid || !retrieval::tokenize(&query).is_empty(),
+        "ranked": method == retrieval::Method::Hybrid || !crate::text::tokenize(&query).is_empty(),
         "method": method,
         "items": items,
     })))

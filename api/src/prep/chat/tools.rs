@@ -680,7 +680,7 @@ impl<'a> Work<'a> {
             let cleaned: Vec<String> = steps
                 .iter()
                 .map(|t| {
-                    crate::prep::clean_text(t, SCAFFOLD_STEP_CHARS)
+                    crate::text::clean_text(t, SCAFFOLD_STEP_CHARS)
                         .trim()
                         .to_string()
                 })
@@ -907,10 +907,10 @@ impl<'a> Work<'a> {
         for w in &a.add {
             let word = w.word.trim().to_string();
             let name = format!("字「{}」", clip_chars(&word, 30));
-            let definition = crate::prep::clean_text(&w.definition, MEANING_CHARS)
+            let definition = crate::text::clean_text(&w.definition, MEANING_CHARS)
                 .trim()
                 .to_string();
-            let zh = crate::prep::clean_text(&w.meaning_zh, 60)
+            let zh = crate::text::clean_text(&w.meaning_zh, 60)
                 .trim()
                 .to_string();
             if !valid_word(&word) {

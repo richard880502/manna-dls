@@ -4,7 +4,7 @@ use super::*;
 use std::collections::HashSet;
 
 use crate::objectives::TeacherObjectives;
-use crate::text::{clean_markup, clip_chars};
+use crate::text::{clean_text, clip_chars};
 use crate::text::{contains_cjk, is_cjk};
 use crate::worksheet::bloom::Bloom;
 
@@ -19,22 +19,6 @@ pub(super) fn teacher_text(teacher: &TeacherObjectives, kind: GoalKind) -> Strin
 }
 
 // ---------------------------------------------------------------- clean-up
-
-/// Markup removed, then cut to `max` characters (a provider that does not enforce
-/// `maxLength` cannot make the stored result longer than the contract says).
-pub fn clean_text(s: &str, max: usize) -> String {
-    let cleaned = clean_markup(s);
-    if cleaned.chars().count() <= max {
-        cleaned
-    } else {
-        cleaned
-            .chars()
-            .take(max)
-            .collect::<String>()
-            .trim_end()
-            .to_string()
-    }
-}
 
 fn clean_lines(lines: &[String], max_lines: usize, max_chars: usize) -> Vec<String> {
     lines

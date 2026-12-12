@@ -21,7 +21,7 @@ use super::super::{
     MAX_LIST,
 };
 use crate::ai::schema::{enum_of, obj, s_max, strings_max};
-use crate::prep::clean_text;
+use crate::text::clean_text;
 use crate::vocabulary::Lexicon;
 
 // ---------------------------------------------------------------- what the model writes

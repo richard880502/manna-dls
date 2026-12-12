@@ -30,14 +30,15 @@ use super::context;
 use super::run::BASE_TEMPERATURE;
 use super::store::{SessionRow, TurnRow};
 use super::{
-    clean_text, ActivityPlan, GoalKind, Step, KIND_ACTIVITY, KIND_COMPREHENSION, KIND_KIT,
-    KIND_TIERED, KIND_WORKSHEET, OPTION_NAMES_ZH, STATUS_DONE, STATUS_FAILED, STATUS_RUNNING,
+    ActivityPlan, GoalKind, Step, KIND_ACTIVITY, KIND_COMPREHENSION, KIND_KIT, KIND_TIERED,
+    KIND_WORKSHEET, OPTION_NAMES_ZH, STATUS_DONE, STATUS_FAILED, STATUS_RUNNING,
 };
 use crate::ai::pipeline::Links;
 use crate::ai::schema::{enum_of, obj, s_max};
 use crate::error::{AppError, AppResult};
 use crate::generation::{call, nothing, prep_snapshot, Call, CallFailure, Checked};
 use crate::queue::handlers::REF_SIOP_CHECK;
+use crate::text::clean_text;
 use crate::text::clip_chars;
 use crate::worksheet::assemble::{letter, option_label};
 use crate::worksheet::store as ws_store;
