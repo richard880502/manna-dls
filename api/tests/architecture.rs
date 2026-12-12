@@ -402,7 +402,6 @@ const ORDER: &[&str] = &[
 
 const EXEMPT: &[&str] = &["lib.rs", "main.rs", "config.rs", "wiring"];
 const BASELINE: &[(&str, &str, Option<&str>, &str)] = &[
-    ("checks", "ai", None, "#385"),
     (
         "kb_embeddings",
         "material_embeddings",

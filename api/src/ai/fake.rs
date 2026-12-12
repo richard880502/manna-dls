@@ -20,8 +20,9 @@
 //! the 備課對話 calls (`prep_*`) see `crate::prep::fake`; drafting objectives
 //! (`objective_draft`, `objective_check`) see `crate::objectives::fake`.
 //!
-//! Task-specific behaviour read from `fake_context` (the plan suggestion and material focus
-//! replies live in `crate::legacy_flows`):
+//! Task-specific behaviour read from `fake_context` (the core assist reply lives in
+//! `crate::unit_core::assist`, the plan suggestion and material focus replies in
+//! `crate::legacy_flows`):
 //! * core assist level 2 with `goal_emphasis: true` names the goal-related dimensions
 //!   (選文理由, 語言以外的內容目標, 課綱及考點);
 //! * plan suggestions with `differentiation: true` fill `duration_min`, `support_note` and
@@ -44,50 +45,6 @@ pub(crate) fn excerpt(s: &str, n: usize) -> String {
         .collect::<String>()
         .trim()
         .to_string()
-}
-
-/// 「問 Manna」 about one part of a 課堂活動 (#351): the part is left alone, or one text in it is
-/// changed, so the teacher has a proposal to adopt.
-pub(crate) fn part_ask(ctx: &Value, no_change: bool) -> Value {
-    if no_change {
-        return json!({
-            "reply": "（測試）這一部分不用改。",
-            "changed": false,
-            "part": ctx["value"],
-        });
-    }
-    let mut part = ctx["value"].clone();
-    match ctx["part"].as_str() {
-        // 學習目標: the first goal's 中文.
-        Some("goals") => {
-            if let Some(goal) = part.get_mut(0) {
-                let zh = goal
-                    .get("zh")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                goal["zh"] = json!(format!("{zh}（Manna 改過）"));
-            }
-        }
-        Some("prepare") => change_text(&mut part, "background", "（Manna 改過）"),
-        Some("step") => change_text(&mut part, "title", "（改）"),
-        _ => change_text(&mut part, "review", "（Manna 改過）"),
-    }
-    json!({
-        "reply": "（測試）照你的要求改好了。",
-        "changed": true,
-        "part": part,
-    })
-}
-
-/// `part[key]` with `suffix` added to its text.
-fn change_text(part: &mut Value, key: &str, suffix: &str) {
-    let text = part
-        .get(key)
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
-    part[key] = json!(format!("{text}{suffix}"));
 }
 
 pub type Reply = fn(&Value, i32, &dyn Fn(&str) -> bool, bool) -> Option<Value>;
@@ -172,35 +129,6 @@ pub fn complete(
         model_version: format!("{model}-fake-1"),
         usage: None,
     })
-}
-
-pub(crate) fn core_assist(ctx: &Value, invalid: bool) -> Value {
-    let level = ctx["level"].as_u64().unwrap_or(1);
-    if invalid {
-        // A pasteable answer: must be rejected by the checks.
-        return json!({ "level": level, "text": "答案：學生要能正確使用這個句型。" });
-    }
-    let help = ctx["question_help"].as_str().unwrap_or_default();
-    let big_idea = excerpt(ctx["big_idea"].as_str().unwrap_or_default(), 20);
-    let answer = excerpt(ctx["teacher_answer"].as_str().unwrap_or_default(), 20);
-    let text = match level {
-        1 => format!(
-            "這一題想了解的是：{help}。換句話說，請從你自己的教學經驗出發，想想這個重要概念對你的學生代表什麼。"
-        ),
-        2 if ctx["goal_emphasis"] == true => "可以從幾個面向想想：\n・選這篇課文或教材的理由是什麼\n・除了語言之外，這個重要概念有哪些內容目標\n・它和課綱學習表現及考點的連結在哪裡".to_string(),
-        2 => "可以從幾個面向想想：\n・學生在這個重要概念上已經有哪些經驗\n・這個重要概念會出現在哪些真實溝通情境\n・它和前後單元的關聯".to_string(),
-        _ => {
-            let anchor = if !answer.is_empty() {
-                answer
-            } else if !big_idea.is_empty() {
-                big_idea
-            } else {
-                "這個重要概念".to_string()
-            };
-            format!("你提到「{anchor}」，在這個單元裡，你會用哪一個具體的課堂情境讓學生用到它？")
-        }
-    };
-    json!({ "level": level, "text": text })
 }
 
 // ---------------------------------------------------------------- tool calls (the prep chat)
@@ -329,9 +257,9 @@ fn chat_wire(answer: &ChatResponse, step: usize) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai::schemas::CoreAssistOutput;
     use crate::checks;
     use crate::legacy_flows::{self, MaterialFocusesOutput, PlanSuggestOutput};
+    use crate::unit_core::assist::{self, CoreAssistOutput};
 
     fn req(user: &str, ctx: Value, attempt: i32) -> LlmRequest {
         LlmRequest::new(String::new(), user, "x", json!({}), ctx).attempt(attempt)
@@ -344,7 +272,7 @@ mod tests {
                              "big_idea": "倒裝句", "teacher_answer": "學生會用 Not only？"});
             let r = complete(&req("", ctx, 1), "m", &crate::fake_script()).unwrap();
             let out: CoreAssistOutput = serde_json::from_value(r.json).unwrap();
-            let results = checks::check_core_assist(&out, level);
+            let results = assist::check_core_assist(&out, level);
             assert!(checks::all_passed(&results), "level {level}: {results:?}");
         }
     }
@@ -407,7 +335,7 @@ mod tests {
         let r = complete(&req("", ctx, 1), "m", &crate::fake_script()).unwrap();
         let out: CoreAssistOutput = serde_json::from_value(r.json).unwrap();
         assert!(out.text.contains("選這篇課文或教材的理由"));
-        assert!(checks::all_passed(&checks::check_core_assist(&out, 2)));
+        assert!(checks::all_passed(&assist::check_core_assist(&out, 2)));
     }
 
     #[test]
