@@ -15,7 +15,7 @@ use crate::ai::{
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::generation::{call_in, nothing, Call, Checked};
-use crate::sop::ObjectiveType;
+use crate::lesson_text::ObjectiveType;
 use crate::teaching_context::{owned_lesson, resolved_profile};
 use crate::worksheet::{ai, store, Content, Origin, Settings};
 use crate::AppState;

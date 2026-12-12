@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use super::*;
-use crate::sop::ExitKind;
+use crate::lesson_text::ExitKind;
 use crate::text::{english_only, norm};
 use crate::worksheet::schemas::{RawExit, RawExitItem};
 use crate::worksheet::{

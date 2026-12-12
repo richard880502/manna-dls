@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::auth::AuthTeacher;
 use crate::curriculum;
 use crate::error::{ApiJson, ApiJsonOrDefault, ApiPath, AppError, AppResult};
-use crate::lesson_text::MAX_TITLE_CHARS;
+use crate::lesson_text::{self, MAX_TITLE_CHARS};
 use crate::sop::ai::{self, Job, JobInput, JobKind, Scope};
 use crate::sop::stages;
 use crate::sop::store::{self, Material, Version, VersionSummary};
@@ -320,11 +320,11 @@ pub async fn start_job(
         .content
         .objectives
         .iter()
-        .any(|o| o.kind == sop::ObjectiveType::Content && !o.text.trim().is_empty());
+        .any(|o| o.kind == lesson_text::ObjectiveType::Content && !o.text.trim().is_empty());
     let only = match req.only_type.as_deref() {
         None => None,
-        Some("content") => Some(sop::ObjectiveType::Content),
-        Some("language") => Some(sop::ObjectiveType::Language),
+        Some("content") => Some(lesson_text::ObjectiveType::Content),
+        Some("language") => Some(lesson_text::ObjectiveType::Language),
         Some(_) => {
             return Err(AppError::bad_request(
                 "only_type 需為 content 或 language。",
@@ -333,7 +333,7 @@ pub async fn start_job(
     };
     if kind == JobKind::Objectives
         && req.parent_job_id.is_none()
-        && only == Some(sop::ObjectiveType::Language)
+        && only == Some(lesson_text::ObjectiveType::Language)
         && !has_content
     {
         return Err(AppError::bad_request(MSG_CONTENT_FIRST));
@@ -365,9 +365,9 @@ pub async fn start_job(
             Scope::Item(ai::item_of(&state, teacher.id(), id, kind, parent_id, index).await?)
         }
         (JobKind::Objectives, None, _) => Scope::Kind(only.unwrap_or(if has_content {
-            sop::ObjectiveType::Language
+            lesson_text::ObjectiveType::Language
         } else {
-            sop::ObjectiveType::Content
+            lesson_text::ObjectiveType::Content
         })),
         _ => Scope::Whole,
     };
@@ -396,7 +396,7 @@ pub async fn start_job(
 #[derive(Debug, Deserialize)]
 pub struct EnglishRequest {
     #[serde(rename = "type")]
-    pub kind: sop::ObjectiveType,
+    pub kind: lesson_text::ObjectiveType,
     #[serde(default)]
     pub text: String,
     #[serde(default)]

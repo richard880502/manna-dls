@@ -169,6 +169,56 @@ pub fn numbered_passage(paragraphs: &[Paragraph]) -> String {
         .join("\n\n")
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ObjectiveType {
+    Content,
+    Language,
+}
+
+impl ObjectiveType {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Content => "內容目標",
+            Self::Language => "語言目標",
+        }
+    }
+}
+
+/// 資訊處理功能 (spec §2, §8): 發現／整理／分析／比較／創造資訊.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum InfoFunction {
+    Discover,
+    Organize,
+    Analyze,
+    Compare,
+    Create,
+}
+
+impl InfoFunction {
+    /// The verb of a block title for this function (「Find」 for 發現資訊).
+    pub fn verb(self) -> &'static str {
+        match self {
+            Self::Discover => "Find",
+            Self::Organize => "Organize",
+            Self::Analyze => "Analyze",
+            Self::Compare => "Compare",
+            Self::Create => "Create",
+        }
+    }
+}
+
+/// What an exit-ticket item is for (spec §2 step 7).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ExitKind {
+    #[default]
+    Formative,
+    Reflection,
+    Questions,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

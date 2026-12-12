@@ -17,7 +17,8 @@ use super::schemas::{
     ObjectivesSuggestion, ParagraphSuggestion, RawAnalysis, RawObjectives, SIOP_CONTENT,
     SIOP_LANGUAGE,
 };
-use super::{CurriculumLink, LinkStatus, ObjectiveType};
+use super::{CurriculumLink, LinkStatus};
+use crate::lesson_text::ObjectiveType;
 use crate::lesson_text::Paragraph;
 
 /// Most links kept per objective.

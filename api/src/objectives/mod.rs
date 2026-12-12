@@ -25,8 +25,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::ai::schema::{enum_of, obj, s_max};
+use crate::lesson_text::ObjectiveType;
 use crate::prompts::{has_placeholder, PromptVersion};
-use crate::sop::ObjectiveType;
 use crate::text::clean_markup;
 use crate::text::{contains_cjk, lines_or, one_line, NONE};
 use crate::validation::max_chars;

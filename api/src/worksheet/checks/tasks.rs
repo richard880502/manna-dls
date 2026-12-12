@@ -3,8 +3,8 @@
 use std::collections::HashSet;
 
 use super::*;
+use crate::lesson_text::InfoFunction;
 use crate::memory::OptionHabits;
-use crate::sop::InfoFunction;
 use crate::text::english_only;
 use crate::worksheet::organizer::RawOrganizer;
 use crate::worksheet::schemas::{

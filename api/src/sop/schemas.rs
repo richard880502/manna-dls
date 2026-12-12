@@ -5,7 +5,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{CurriculumLink, LinkStatus, ObjectiveType};
+use super::{CurriculumLink, LinkStatus};
+use crate::lesson_text::ObjectiveType;
 
 pub const ANALYSIS_SCHEMA_NAME: &str = "sop_passage_analysis";
 pub const OBJECTIVES_SCHEMA_NAME: &str = "sop_objectives";
