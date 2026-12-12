@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { Link } from "react-router";
 import { api, errorMessage } from "../../api/client";
-import type { SetupItemId, SetupState } from "../../api/types";
+import type { SetupItemId } from "../../api/types";
 import { ErrorText } from "../common";
+import { useLoad } from "../../lib/useLoad";
 import { useStoredFlag } from "../../lib/useStoredFlag";
 
 /**
@@ -25,25 +26,11 @@ export function setupLabel(id: SetupItemId): { text: string; to: string } {
 }
 
 export function SetupChecklist(): ReactElement | null {
-  const [state, setState] = useState<SetupState | null>(null);
+  // Load once per mount. The checklist is only a convenience, so a failed load shows nothing.
+  const { data: state, setData: setState } = useLoad(api.setup, undefined, { optional: true });
   const [dismissError, setDismissError] = useState<string | null>(null);
   // Remembered per device: a teacher who collapsed it once should not see it open again.
   const [open, setOpen] = useStoredFlag("manna.setup.open", true);
-
-  // Load once per mount. The checklist is only a convenience, so a failed load shows nothing.
-  useEffect(() => {
-    let alive = true;
-    api.setup()
-      .then((next) => {
-        if (alive) setState(next);
-      })
-      .catch(() => {
-        // Ignore on purpose: never get in the way of the home page.
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
 
   const dismiss = () => {
     api.setSetupDismissed(true)
