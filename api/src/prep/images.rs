@@ -54,7 +54,6 @@ pub struct PrepImage {
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Stored {
     pub id: i64,
-    pub session_id: i64,
     pub turn_id: Option<i64>,
     pub proposal_id: Option<i64>,
     pub storage_key: String,
@@ -65,7 +64,7 @@ pub struct Stored {
     pub sha256: String,
 }
 
-const COLS: &str = "id, session_id, turn_id, proposal_id, storage_key, bytes, original_bytes,
+const COLS: &str = "id, turn_id, proposal_id, storage_key, bytes, original_bytes,
     width, height, sha256";
 
 /// The extension of an accepted image upload: PNG, JPEG or WebP (no GIF).

@@ -43,8 +43,6 @@ pub struct SessionRow {
     pub class_id: Option<i64>,
     pub template_id: Option<i64>,
     pub options: Json<SessionOptions>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
     /// The worksheet the conversation was opened for (用對話修改 on a worksheet made outside a
     /// conversation); `None` for a conversation that makes its own.
     pub source_worksheet_id: Option<i64>,
@@ -53,7 +51,7 @@ pub struct SessionRow {
 }
 
 const SESSION_COLS: &str = "id, teacher_id, title, material_id, topic, class_id, template_id, \
-     options, created_at, updated_at, source_worksheet_id, unit_id";
+     options, source_worksheet_id, unit_id";
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct TurnRow {
