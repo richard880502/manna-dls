@@ -1,8 +1,7 @@
 //! 教完後修訂單元想法 (issue #259): copy of the pre-unit CoRe, character diff, the most changed
 //! question, ticked bookmarks, the one-line headline, the home page's growth and the research view.
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use manna_api::core_revision::{growth_for_teacher, revise_status};

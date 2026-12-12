@@ -1,7 +1,6 @@
 //! CoRe example library (#286): the back office and the example a teacher sees.
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use serde_json::{json, Value};

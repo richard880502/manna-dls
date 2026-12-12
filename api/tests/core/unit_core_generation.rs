@@ -2,8 +2,7 @@
 //! picked for the 備課對話, or the 對照單元 of the 初稿檢核 it came from. The prompts are read
 //! back from the research record of the exact text each model call was given.
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use serde_json::{json, Value};
