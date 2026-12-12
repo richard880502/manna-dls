@@ -57,6 +57,68 @@ pub const FMT_TABLE: &str = "表格整理";
 pub const FMT_ORGANIZER: &str = "圖像組織";
 pub const FMT_PARAGRAPH: &str = "段落寫作";
 
+/// Stored labels are lossless, including unknown values in older documents.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub enum AnswerFormat {
+    Blank,
+    Choice,
+    TrueFalse,
+    Matching,
+    Short,
+    Table,
+    Organizer,
+    Paragraph,
+    Other(String),
+}
+
+impl AnswerFormat {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Blank => FMT_BLANK,
+            Self::Choice => FMT_CHOICE,
+            Self::TrueFalse => FMT_TRUE_FALSE,
+            Self::Matching => FMT_MATCHING,
+            Self::Short => FMT_SHORT,
+            Self::Table => FMT_TABLE,
+            Self::Organizer => FMT_ORGANIZER,
+            Self::Paragraph => FMT_PARAGRAPH,
+            Self::Other(value) => value,
+        }
+    }
+}
+
+impl From<&str> for AnswerFormat {
+    fn from(value: &str) -> Self {
+        match value {
+            FMT_BLANK => Self::Blank,
+            FMT_CHOICE => Self::Choice,
+            FMT_TRUE_FALSE => Self::TrueFalse,
+            FMT_MATCHING => Self::Matching,
+            FMT_SHORT => Self::Short,
+            FMT_TABLE => Self::Table,
+            FMT_ORGANIZER => Self::Organizer,
+            FMT_PARAGRAPH => Self::Paragraph,
+            other => Self::Other(other.to_owned()),
+        }
+    }
+}
+
+impl From<String> for AnswerFormat {
+    fn from(value: String) -> Self {
+        Self::from(value.as_str())
+    }
+}
+
+impl From<AnswerFormat> for String {
+    fn from(value: AnswerFormat) -> Self {
+        match value {
+            AnswerFormat::Other(label) => label,
+            known => known.as_str().to_owned(),
+        }
+    }
+}
+
 pub const GEN_WARMUP: &str = "加入暖身活動";
 pub const GEN_OBJECTIVES: &str = "顯示學習目標";
 pub const GEN_GUIDING: &str = "提供引導問題";

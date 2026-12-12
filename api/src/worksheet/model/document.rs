@@ -1,7 +1,7 @@
 use super::{
-    labels_settings::normalise_labels, normalise_levels, student_tasks, BlockKind, Bloom, ItemTier,
-    Level, Origin, ScaffoldType, Settings, ANSWER_FORMATS, FMT_CHOICE, FMT_MATCHING, FMT_ORGANIZER,
-    FMT_TRUE_FALSE, KIND_WORD_LIST, MAX_BLOCKS, MAX_ITEMS, MAX_LIST,
+    labels_settings::normalise_labels, normalise_levels, student_tasks, AnswerFormat, BlockKind,
+    Bloom, ItemTier, Level, Origin, ScaffoldType, Settings, ANSWER_FORMATS, FMT_CHOICE,
+    FMT_MATCHING, FMT_ORGANIZER, FMT_TRUE_FALSE, KIND_WORD_LIST, MAX_BLOCKS, MAX_ITEMS, MAX_LIST,
 };
 use crate::lesson_text::{ExitKind, InfoFunction};
 use crate::validation::{max_chars, unique_ids, MAX_FIELD_CHARS, MAX_ID_CHARS};
@@ -190,6 +190,10 @@ pub struct Item {
 }
 
 impl Item {
+    pub fn format(&self) -> Option<AnswerFormat> {
+        self.answer_format.as_deref().map(AnswerFormat::from)
+    }
+
     /// The question's part for one version of a 差異化學習單, if it has one.
     pub fn tier(&self, level: Level) -> Option<&ItemTier> {
         self.tiers.iter().find(|t| t.level == level)

@@ -485,3 +485,28 @@ fn level_calls_keep_their_prompt_and_schema_identifiers() {
         assert_eq!(output.level_scaffold(), scaffold);
     }
 }
+
+#[test]
+fn answer_formats_preserve_exact_labels_and_json() {
+    for (label, expected) in [
+        (FMT_BLANK, AnswerFormat::Blank),
+        (FMT_CHOICE, AnswerFormat::Choice),
+        (FMT_TRUE_FALSE, AnswerFormat::TrueFalse),
+        (FMT_MATCHING, AnswerFormat::Matching),
+        (FMT_SHORT, AnswerFormat::Short),
+        (FMT_TABLE, AnswerFormat::Table),
+        (FMT_ORGANIZER, AnswerFormat::Organizer),
+        (FMT_PARAGRAPH, AnswerFormat::Paragraph),
+        ("連連看", AnswerFormat::Other("連連看".into())),
+        ("", AnswerFormat::Other(String::new())),
+        (" 填空題 ", AnswerFormat::Other(" 填空題 ".into())),
+    ] {
+        let format = AnswerFormat::from(label.to_owned());
+        assert_eq!(format, expected);
+        assert_eq!(AnswerFormat::from(label), format);
+        let json = serde_json::to_string(label).unwrap();
+        assert_eq!(serde_json::to_string(&format).unwrap(), json);
+        assert_eq!(serde_json::from_str::<AnswerFormat>(&json).unwrap(), format);
+        assert_eq!(String::from(format), label);
+    }
+}
