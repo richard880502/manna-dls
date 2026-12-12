@@ -13,12 +13,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::ai::pipeline::{self, AiResult, ContextList, InteractionMeta};
-use crate::ai::schemas::{self, MaterialFocusesOutput};
 use crate::ai::LlmRequest;
 use crate::audit::{log_usage, scaffold_id};
 use crate::auth::{self, AuthTeacher};
-use crate::checks;
 use crate::error::{ApiJson, ApiPath, AppError, AppResult};
+use crate::legacy_flows::{self, MaterialFocusesOutput};
 use crate::materials::MAX_PASTED_CHARS;
 use crate::preferences::{self, preference_summary, snapshot as pref_snapshot};
 use crate::prompts;
@@ -261,7 +260,7 @@ pub async fn material_focuses(
             "key": prompts::KEY_MATERIAL_FOCUSES, "version_no": prompt.version_no,
             "system": system, "user": logged_user
         },
-        "schema": schemas::MATERIAL_FOCUSES_SCHEMA_NAME,
+        "schema": legacy_flows::MATERIAL_FOCUSES_SCHEMA_NAME,
     });
     let meta = InteractionMeta {
         teacher_id: teacher.id(),
@@ -285,8 +284,8 @@ pub async fn material_focuses(
     let llm_req = LlmRequest {
         system,
         user,
-        schema_name: schemas::MATERIAL_FOCUSES_SCHEMA_NAME,
-        schema: schemas::material_focuses_schema(),
+        schema_name: legacy_flows::MATERIAL_FOCUSES_SCHEMA_NAME,
+        schema: legacy_flows::material_focuses_schema(),
         fake_context: json!({ "task": "material_focuses", "material_text": text }),
         attempt: 1,
         max_tokens: None,
@@ -302,7 +301,7 @@ pub async fn material_focuses(
         llm_req,
         |raw: &Value| {
             pipeline::parse_and_check::<MaterialFocusesOutput>(raw, |o| {
-                (checks::check_material_focuses(o, &text), Vec::new())
+                (legacy_flows::check_material_focuses(o, &text), Vec::new())
             })
         },
     )

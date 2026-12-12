@@ -8,7 +8,6 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::ai::schemas::IcapLevel;
 use crate::audit::{events, log_usage};
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
@@ -16,6 +15,7 @@ use crate::lesson_store::{
     self, latest_version, linked_focus_ids, selected_siop_ids, LessonStep, LessonVersion,
     VersionRow,
 };
+use crate::lesson_text::IcapLevel;
 use crate::prep::HOME_UI_VERSION;
 use crate::serde_support::double_option;
 use crate::sop::SopContent;

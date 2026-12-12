@@ -185,6 +185,15 @@ impl ObjectiveType {
     }
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum IcapLevel {
+    Passive,
+    Active,
+    Constructive,
+    Interactive,
+}
+
 /// 資訊處理功能 (spec §2, §8): 發現／整理／分析／比較／創造資訊.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]

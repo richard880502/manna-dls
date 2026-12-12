@@ -8,12 +8,11 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::ai::pipeline::{self, AiResult, ContextList, Finish, InteractionMeta, Source};
-use crate::ai::schemas::{self, PlanSuggestOutput};
 use crate::ai::LlmRequest;
 use crate::audit::scaffold_id;
 use crate::auth::AuthTeacher;
-use crate::checks::{self, RetrievedRef};
 use crate::error::{ApiJsonOrDefault, ApiPath, AppResult};
+use crate::legacy_flows::{self, PlanSuggestOutput, RetrievedRef};
 use crate::lesson_store::{latest_version, linked_focus_ids, selected_siop_ids, LessonStep};
 use crate::preferences::{self, preference_summary, snapshot as pref_snapshot, Hardest};
 use crate::prompts;
@@ -281,7 +280,7 @@ pub async fn suggest(
             "key": prompts::KEY_PLAN_SUGGEST, "version_no": prompt.version_no,
             "system": system, "user": logged_user
         },
-        "schema": schemas::PLAN_SUGGEST_SCHEMA_NAME,
+        "schema": legacy_flows::PLAN_SUGGEST_SCHEMA_NAME,
         "model_called": !retrieved.is_empty(),
     });
     let meta = InteractionMeta {
@@ -398,8 +397,8 @@ pub async fn suggest(
     let llm_req = LlmRequest {
         system,
         user,
-        schema_name: schemas::PLAN_SUGGEST_SCHEMA_NAME,
-        schema: schemas::plan_suggest_schema(),
+        schema_name: legacy_flows::PLAN_SUGGEST_SCHEMA_NAME,
+        schema: legacy_flows::plan_suggest_schema(),
         fake_context: json!({
             "task": "plan_suggest",
             "request_note": request_note,
@@ -422,9 +421,9 @@ pub async fn suggest(
         llm_req,
         |raw: &Value| {
             pipeline::parse_and_check::<PlanSuggestOutput>(raw, |o| {
-                let mut results = checks::check_plan(o, &refs, &track);
-                results.extend(checks::check_plan_differentiation(o, differentiation));
-                (results, checks::cited_codes(o))
+                let mut results = legacy_flows::check_plan(o, &refs, &track);
+                results.extend(legacy_flows::check_plan_differentiation(o, differentiation));
+                (results, legacy_flows::cited_codes(o))
             })
         },
     )
@@ -437,7 +436,7 @@ pub async fn suggest(
                     .iter()
                     .map(|s| (s.item.item_code.as_str(), s))
                     .collect();
-                checks::cited_codes(out)
+                legacy_flows::cited_codes(out)
                     .iter()
                     .filter_map(|c| by_code.get(c.as_str()))
                     .map(|s| Source {

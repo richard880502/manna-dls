@@ -387,6 +387,7 @@ const ORDER: &[&str] = &[
     "objectives",
     "worksheet",
     "sop",
+    "legacy_flows",
     "application",
     "avatars",
     "community",
