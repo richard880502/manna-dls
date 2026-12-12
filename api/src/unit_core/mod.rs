@@ -5,8 +5,12 @@
 use serde::{Deserialize, Serialize};
 use sqlx::PgExecutor;
 
-use crate::core_questions::{self, QUESTION_IDS};
+pub(crate) mod examples;
+pub(crate) mod questions;
+pub mod revision;
+
 use crate::text::{clip_chars, collapse_ws};
+use questions::{self as core_questions, QUESTION_IDS};
 
 /// The prompt variable worksheet generation fills (`auto`: appended under [`LABEL`] when a
 /// prompt version has no placeholder for it).

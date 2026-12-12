@@ -4,7 +4,7 @@
 use crate::common;
 
 use axum::http::StatusCode;
-use manna_api::core_revision::{growth_for_teacher, revise_status};
+use manna_api::unit_core::revision::{growth_for_teacher, revise_status};
 use serde_json::{json, Value};
 
 use common::{db, TestApp};

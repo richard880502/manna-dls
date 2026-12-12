@@ -7,8 +7,8 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 use sqlx::PgPool;
 
-use crate::core_revision::{self, Growth};
 use crate::error::{AppError, AppResult};
+use crate::unit_core::revision::{self as core_revision, Growth};
 use crate::unit_store::{Unit, UNIT_SELECT};
 
 /// The longest 稱呼, in characters.

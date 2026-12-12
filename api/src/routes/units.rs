@@ -240,7 +240,7 @@ pub async fn update(
     }
     let unit_type = req.unit_type.as_deref().map(str::trim);
     if let Some(t) = unit_type {
-        if !crate::core_examples::is_unit_type(t) {
+        if !crate::unit_core::examples::is_unit_type(t) {
             return Err(AppError::bad_request(
                 "單元類型必須是語言形式、文本讀寫或口語表達。",
             ));

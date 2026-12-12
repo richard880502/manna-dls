@@ -4331,7 +4331,7 @@ interface Home {
 
 - `nav`：`prep_count` 是「備課」頁列出的東西數（備課對話、不屬於任何對話的有內容學習單、逐步設計或有七步內容的課例），`run_count` 是已結束的上課紀錄數，`reflections_pending` 是其中還沒補寫（`review_completed_at` 為 null）的數目。
 - `recent_unit`：最近動過的單元。「動過」取單元的 `last_activity_at`、與單元相連的備課對話（`prep_sessions.updated_at`）和初稿檢核（`draft_reviews.created_at`）中最新的一個；`other_units_in_progress` 用同一個時間判斷。五個步驟依資料判斷：`core`（單元想法的「前」版本**按下完成**〔`completed_at`〕，只存草稿不算）、`plan`（有課例、學習單、備課對話或初稿檢核）、`record`（有上課紀錄，`note` 是「N 個標記」）、`reflect`（補寫完成）、`revise`（單元後修訂：單元有完成的修訂就算做完，`at` 是最近一次完成的時間；`hint` 是「教完後 3–7 天」）。`next` 是第一個沒做的步驟。沒有單元時是 `null`。
-- `growth`：老師未刪除的單元中最近完成、而且至少改了一格的修訂（什麼都沒改的修訂跳過，退回更早一次），取其中改動最多的一題（`core_revision::growth_for_teacher`）。前端放在「你多想到了這些」卡片；null 時卡片顯示「等待中」。「看其他改動 →」連到 `/units/:id/core?changes=1&from=home`，該頁讀 `GET /api/units/:id/core/changes?from=home` 時伺服器記 `usage_logs` 的 `home_growth_opened { unit_id, version_id }`（只有從首頁進來才記）。
+- `growth`：老師未刪除的單元中最近完成、而且至少改了一格的修訂（什麼都沒改的修訂跳過，退回更早一次），取其中改動最多的一題（`unit_core::revision::growth_for_teacher`）。前端放在「你多想到了這些」卡片；null 時卡片顯示「等待中」。「看其他改動 →」連到 `/units/:id/core?changes=1&from=home`，該頁讀 `GET /api/units/:id/core/changes?from=home` 時伺服器記 `usage_logs` 的 `home_growth_opened { unit_id, version_id }`（只有從首頁進來才記）。
 - `other_units_in_progress`：其他「建立後又動過」且修訂尚未完成的單元數（有完成修訂的單元不算）；0 時前端不顯示「查看更多」。
 - `lookback`：先找台灣日期今天、在往年建立的單元（「那年今天」）；沒有就取 28 天前以上、最接近 91 天前建立的單元；都沒有是 `null`。
 - `PUT /api/me/display-name`：去頭尾空白，1–20 字，不含控制字元；空字串或 `null` 清掉（回 `null`）；欄位缺少 → 400。超過 20 個字（以字元計）、含控制字元或 Unicode 格式字元（零寬、雙向控制）→ 400。記一筆 `usage_logs`（`event = display_name_changed`，`payload = {"set": true|false}`，**不記內容**）。
@@ -4917,11 +4917,11 @@ interface LessonDeletePreview { worksheets: number; runs: number; }
 
 ## 教完後修訂單元想法（CoRe post，issue #259）
 
-- 修訂 = `core_versions.phase = 'post'` 的新版本；教學前（pre）的版本與 `unit_core.rs` 讀的資料不受影響。邏輯在 `api/src/core_revision.rs`，路由在 `routes/core.rs`。
+- 修訂 = `core_versions.phase = 'post'` 的新版本；教學前（pre）的版本與 `unit_core/mod.rs` 讀的資料不受影響。邏輯在 `api/src/unit_core/revision.rs`，路由在 `routes/core.rs`。
 - **逐字比對**：以 Unicode 字元做最長共同子序列（中文不分詞），去掉共同頭尾後兩邊字數相乘超過 400 萬就整段視為換掉；因此不另外引入 diff 套件。
 - **改動最多的一題（規則 2）**：每個「學習重點 × 題號」格算「新增字數＋刪除字數」，最大者勝；同分取題號小的，再取學習重點順序在前的；全部為 0 就沒有（首頁不顯示「你多想到了這些」）。
 - **勾選課堂書籤（規則 1）**：由老師自己勾「這個想法來自這次上課」，可不勾；首頁卡片的「回到當時課堂」只在有勾時出現。
-- 首頁用的函式（`api/src/core_revision.rs`）：`growth_for_teacher(db, teacher_id) -> AppResult<Option<Growth>>`（老師未刪除單元中最近完成的一次修訂；標題空白時退回題目文字；`link` 只在有勾選時有值）與 `revised_units(db, teacher_id) -> HashMap<unit_id, 最近完成時間>`（首頁「修訂單元想法」步驟用它；`revise_status(db, unit_id)` 是單一單元的同一判斷）。`Growth`：`{ unit_id, unit_title, version_id, completed_at, headline, headline_written, question_id, prompt, before, after: Segment[], link: { run_id, event_id, run_date } \| null, other_changes }`（`other_changes` 是其他有改動的格數；「格」是學習重點 × 題號，所以 `core_revision_completed` 的 `changed_questions` 也是格數）。
+- 首頁用的函式（`api/src/unit_core/revision.rs`）：`growth_for_teacher(db, teacher_id) -> AppResult<Option<Growth>>`（老師未刪除單元中最近完成的一次修訂；標題空白時退回題目文字；`link` 只在有勾選時有值）與 `revised_units(db, teacher_id) -> HashMap<unit_id, 最近完成時間>`（首頁「修訂單元想法」步驟用它；`revise_status(db, unit_id)` 是單一單元的同一判斷）。`Growth`：`{ unit_id, unit_title, version_id, completed_at, headline, headline_written, question_id, prompt, before, after: Segment[], link: { run_id, event_id, run_date } \| null, other_changes }`（`other_changes` 是其他有改動的格數；「格」是學習重點 × 題號，所以 `core_revision_completed` 的 `changed_questions` 也是格數）。
 - 資料表（`0081_core_post_revision.sql`）：`core_versions.headline`（≤ 80 字）、`headline_skipped`（NULL 沒問過、true 略過、false 有寫）；`core_focuses.copied_from_id`；`core_revision_links`（勾選；取消勾選只寫 `removed_at`）；`core_revision_cells`（完成時存各格新增／刪除字數與 `before_text`、`after_text`）；`scaffolds` 的 `SC-CORE-REVISE`。
 - 研究視圖 `research.core_revisions`：每個「已完成修訂 × 學習重點 × 題號」一列，含完成時存下的教學前答案與修訂後答案（`pre_answer`／`post_answer`，取自 `core_revision_cells`）、`added_chars`、`removed_chars`、`headline`、`headline_skipped`、`linked_event_ids`（目前勾選）、`link_history`（勾選與取消的時間）、開始與完成時間。研究 API 目前只有逐項端點（`routes/research`），沒有「視圖清單」可加，視圖本身供研究帳號直接讀取。
 - `usage_logs` 新事件：`core_revision_started`、`core_revision_completed { unit_id, version_id, headline_written, changed_questions, linked_events }`、`core_revision_link_set`、`core_revision_link_removed`。
@@ -4966,7 +4966,7 @@ interface LessonDeletePreview { worksheets: number; runs: number; }
 `GET /api/units/:id/core/example?question_id=Q2&focus_id=11` → `{ example: CoreExample | null; unit_type: UnitType | null }`
 
 - 只能看自己的單元（別人的 → 404）；`question_id` 不是 Q1–Q8 → 400。`focus_id` 選填，不屬於這個單元時不記。
-- 怎麼挑（`api/src/core_examples.rs` 的 `pick`）：
+- 怎麼挑（`api/src/unit_core/examples.rs` 的 `pick`）：
   1. 排除老師正在寫的單元：老師的單元名稱和例子的出處單元**或教材**比對，去掉標點、不分大小寫後相同，或較短的一方被另一方包含（至少 4 個字；含中文時至少 3 個字；數字不能從中間切開，所以「Lesson 1」不算包含在「Lesson 12」裡）。老師常用課次當單元名稱，所以教材也要比。
   2. 老師選了單元類型、而且有這個類型的例子時，只從這個類型裡挑。
   3. 依（出處單元、教材）分組排序，從「單元 id 除以組數的餘數」那一組開始找這一題的例子，找不到就往下一組。所以同一份 CoRe 的八題會盡量用同一個範例單元。

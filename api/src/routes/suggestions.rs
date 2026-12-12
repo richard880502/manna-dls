@@ -13,7 +13,6 @@ use crate::ai::LlmRequest;
 use crate::audit::scaffold_id;
 use crate::auth::AuthTeacher;
 use crate::checks::{self, RetrievedRef};
-use crate::core_questions::CORE_QUESTIONS;
 use crate::error::{ApiJsonOrDefault, ApiPath, AppResult};
 use crate::lesson_store::{latest_version, linked_focus_ids, selected_siop_ids, LessonStep};
 use crate::preferences::{self, preference_summary, snapshot as pref_snapshot, Hardest};
@@ -21,6 +20,7 @@ use crate::prompts;
 use crate::retrieval::{self, Scored};
 use crate::teaching_context::{owned_lesson, resolved_profile, track_label};
 use crate::text::{clip_chars, or_blank};
+use crate::unit_core::questions::CORE_QUESTIONS;
 use crate::AppState;
 
 /// How much of 我的範例 is sent to the model (style reference only).

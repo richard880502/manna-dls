@@ -12,8 +12,8 @@ use serde_json::{json, Value};
 
 use crate::audit::log_usage;
 use crate::auth::{self, AuthTeacher, Capability};
-use crate::core_examples::{parse_csv, CoreExample, ExampleInput, EXAMPLE_COLUMNS};
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
+use crate::unit_core::examples::{parse_csv, CoreExample, ExampleInput, EXAMPLE_COLUMNS};
 use crate::AppState;
 
 use super::imports::ImportQuery;
