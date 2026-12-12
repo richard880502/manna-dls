@@ -1,5 +1,6 @@
 //! Dependency rules for the application/domain boundary. These checks prevent shared
 //! logic from drifting back into an HTTP module as new entry points are introduced.
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 fn rust_files(dir: &Path, files: &mut Vec<PathBuf>) {
@@ -13,10 +14,8 @@ fn rust_files(dir: &Path, files: &mut Vec<PathBuf>) {
     }
 }
 
-fn code(path: &Path) -> String {
-    std::fs::read_to_string(path)
-        .expect("Rust source")
-        .lines()
+fn strip(text: &str) -> String {
+    text.lines()
         .map(|line| line.split("//").next().unwrap_or_default())
         .collect::<String>()
         .chars()
@@ -24,19 +23,152 @@ fn code(path: &Path) -> String {
         .collect()
 }
 
+/// Return the name and the syntax following it on a module declaration.
+fn module_decl(line: &str) -> Option<(&str, &str)> {
+    let line = line.split("//").next()?.trim();
+    let line = ["pub ", "pub(crate) ", "pub(super) "]
+        .iter()
+        .find_map(|visibility| line.strip_prefix(visibility))
+        .unwrap_or(line);
+    let declaration = line.strip_prefix("mod ")?;
+    let name = identifier(declaration);
+    (!name.is_empty()).then(|| (name, declaration[name.len()..].trim()))
+}
+
+fn identifier(text: &str) -> &str {
+    text.split(|c: char| !c.is_alphanumeric() && c != '_')
+        .next()
+        .unwrap_or_default()
+}
+
+fn production_text(text: &str) -> (String, Vec<&str>) {
+    let lines: Vec<_> = text.lines().collect();
+    let mut inline_free = String::new();
+    let mut external_tests = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        if lines[i].trim() == "#[cfg(test)]" {
+            let mut item = i + 1;
+            while lines
+                .get(item)
+                .is_some_and(|line| line.trim_start().starts_with("#["))
+            {
+                item += 1;
+            }
+            if let Some((name, tail)) = lines.get(item).and_then(|line| module_decl(line)) {
+                if tail == ";" {
+                    external_tests.push(name);
+                    i = item + 1;
+                    continue;
+                }
+                if tail == "{" {
+                    let indent = lines[item].len() - lines[item].trim_start().len();
+                    let close = format!("{}{}", &lines[item][..indent], "}");
+                    let closing_line = lines[item + 1..]
+                        .iter()
+                        .position(|line| line.trim_end() == close)
+                        .unwrap_or_else(|| panic!("missing closing brace for test module {name}"));
+                    i = item + closing_line + 2;
+                    continue;
+                }
+            }
+        }
+        inline_free.push_str(lines[i]);
+        inline_free.push('\n');
+        i += 1;
+    }
+    (inline_free, external_tests)
+}
+
+fn production(path: &Path) -> String {
+    let text = std::fs::read_to_string(path).expect("Rust source");
+    strip(&production_text(&text).0)
+}
+
+fn production_files(root: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    rust_files(root, &mut files);
+    let mut tests = BTreeSet::new();
+    for path in &files {
+        let text = std::fs::read_to_string(path).expect("Rust source");
+        let (_, external) = production_text(&text);
+        let parent = path.parent().unwrap();
+        let directory = match path.file_name().and_then(|name| name.to_str()) {
+            Some("mod.rs" | "lib.rs" | "main.rs") => parent.to_path_buf(),
+            _ => parent.join(path.file_stem().unwrap()),
+        };
+        for name in external {
+            tests.insert(directory.join(format!("{name}.rs")));
+            tests.insert(directory.join(name).join("mod.rs"));
+        }
+    }
+    files.retain(|path| !tests.contains(path));
+    files.sort();
+    files
+}
+
+/// Names at the root of a path or import group, excluding names in nested groups.
+fn module_targets(text: &str) -> Vec<&str> {
+    let Some(group) = text.strip_prefix('{') else {
+        return vec![identifier(text)];
+    };
+    let mut targets = vec![identifier(group)];
+    let mut depth = 0;
+    for (i, token) in group.char_indices() {
+        match token {
+            '{' => depth += 1,
+            '}' if depth == 0 => break,
+            '}' => depth -= 1,
+            ',' if depth == 0 => targets.push(identifier(&group[i + 1..])),
+            _ => {}
+        }
+    }
+    targets.retain(|name| !name.is_empty());
+    targets
+}
+
+#[test]
+fn production_keeps_only_production_code() {
+    let (source, external) = production_text(
+        r#"
+#[cfg(test)]
+fn helper() {}
+use crate::before;
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) mod tests {
+        const BRACE: &str = "}";
+        use crate::only_in_tests;
+    }
+use crate::{after, other::{nested, deeper::item}, final_item};
+#[cfg(test)]
+mod external_tests;
+"#,
+    );
+    let source = strip(&source);
+    assert!(source.contains("fnhelper()"));
+    assert!(source.contains("crate::before"));
+    assert!(source.contains("final_item"));
+    assert!(!source.contains("only_in_tests"));
+    assert!(!source.contains("modexternal_tests;"));
+    assert_eq!(external, ["external_tests"]);
+    assert_eq!(
+        module_targets("{after,other::{nested,deeper::item},final_item,}"),
+        ["after", "other", "final_item"]
+    );
+}
+
 #[test]
 fn application_and_domain_code_do_not_import_http_routes() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = Vec::new();
-    rust_files(&root, &mut files);
-    for path in files {
+    for path in production_files(&root) {
         let relative = path.strip_prefix(&root).unwrap();
         if relative.starts_with("routes") || matches!(relative.to_str(), Some("lib.rs" | "main.rs"))
         {
             continue;
         }
         assert!(
-            !code(&path).contains("crate::routes"),
+            !production(&path).contains("crate::routes"),
             "{} depends on HTTP routes; move the reusable operation or type below the transport layer",
             relative.display()
         );
@@ -49,8 +181,7 @@ const SHARED_ROUTE_HELPERS: [&str; 2] = ["http", "upload"];
 #[test]
 fn route_modules_do_not_import_other_route_modules() {
     let routes = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/routes");
-    let mut files = Vec::new();
-    rust_files(&routes, &mut files);
+    let files = production_files(&routes);
     let siblings: Vec<String> = std::fs::read_dir(&routes)
         .expect("routes directory")
         .map(|e| e.expect("routes entry").path())
@@ -64,21 +195,10 @@ fn route_modules_do_not_import_other_route_modules() {
         }
         let own = relative.iter().next().unwrap().to_string_lossy();
         let own = own.trim_end_matches(".rs");
-        let source = code(&path);
+        let source = production(&path);
         let mut targets: Vec<String> = Vec::new();
         for part in source.split("crate::routes::").skip(1) {
-            // `crate::routes::{a, b::c}` lists several modules; otherwise one path follows.
-            let names = match part.strip_prefix('{') {
-                Some(group) => group.split('}').next().unwrap_or_default(),
-                None => part,
-            };
-            targets.extend(
-                names
-                    .split(',')
-                    .map(|n| n.split(|c: char| !c.is_alphanumeric() && c != '_').next())
-                    .map(|n| n.unwrap_or_default().to_string())
-                    .take(if part.starts_with('{') { usize::MAX } else { 1 }),
-            );
+            targets.extend(module_targets(part).into_iter().map(str::to_owned));
         }
         // A top-level route file may also name a sibling through `super::`.
         if relative.components().count() == 1 {
@@ -103,7 +223,7 @@ fn route_modules_do_not_import_other_route_modules() {
 #[test]
 fn provider_execution_has_no_application_or_feature_dependencies() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ai/execution.rs");
-    let source = code(&path);
+    let source = production(&path);
     for dependency in [
         "application",
         "memory",
@@ -122,8 +242,7 @@ fn provider_execution_has_no_application_or_feature_dependencies() {
 #[test]
 fn worksheet_revision_rules_do_not_depend_on_io_or_persistence() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/worksheet/revise/rules.rs");
-    let source = code(&path);
-    let production = source.split("#[cfg(test)]").next().unwrap();
+    let source = production(&path);
     for dependency in [
         "usesuper::*",
         "super::persistence",
@@ -136,8 +255,185 @@ fn worksheet_revision_rules_do_not_depend_on_io_or_persistence() {
         "crate::routes",
     ] {
         assert!(
-            !production.contains(dependency),
+            !source.contains(dependency),
             "worksheet revision rules must not depend on I/O or persistence: {dependency}"
         );
     }
+}
+
+const ORDER: &[&str] = &[
+    "error",
+    "text",
+    "validation",
+    "serde_support",
+    "syllables",
+    "db",
+    "jobs",
+    "checks",
+    "auth",
+    "identity",
+    "storage",
+    "audit",
+    "settings",
+    "progress",
+    "search",
+    "prompts",
+    "prompt_registry",
+    "embedding",
+    "retrieval",
+    "google_login",
+    "ai",
+    "queue",
+    "memory",
+    "preferences",
+    "teaching_context",
+    "core_questions",
+    "core_examples",
+    "core_revision",
+    "unit_core",
+    "unit_store",
+    "lesson_store",
+    "record",
+    "curriculum",
+    "vocabulary",
+    "kb_import",
+    "kb_embeddings",
+    "notifications",
+    "teacher_tags",
+    "materials",
+    "material_embeddings",
+    "objectives",
+    "worksheet",
+    "sop",
+    "application",
+    "avatars",
+    "community",
+    "prep",
+    "home",
+    "global_search",
+    "prompt_try",
+    "setup",
+    "research",
+    "routes",
+];
+
+const EXEMPT: &[&str] = &["lib.rs", "main.rs", "config.rs", "wiring"];
+const BASELINE: &[(&str, &str, Option<&str>, &str)] = &[
+    ("checks", "ai", None, "#385"),
+    ("settings", "ai", None, "#380"),
+    ("embedding", "retrieval", None, "#378"),
+    ("google_login", "home", None, "#382"),
+    ("ai", "memory", None, "#380"),
+    ("ai", "materials", None, "#380"),
+    ("ai", "objectives", None, "#380"),
+    ("ai", "worksheet", None, "#380"),
+    ("ai", "sop", None, "#380"),
+    ("ai", "prep", None, "#380"),
+    ("ai", "research", None, "#380"),
+    ("queue", "worksheet", None, "#380"),
+    ("queue", "sop", None, "#380"),
+    ("queue", "prep", None, "#380"),
+    (
+        "kb_embeddings",
+        "material_embeddings",
+        None,
+        "Shares the vector index with teacher materials",
+    ),
+    ("teacher_tags", "home", None, "#382"),
+    (
+        "materials",
+        "material_embeddings",
+        None,
+        "Similar-material search",
+    ),
+    (
+        "materials",
+        "worksheet",
+        None,
+        "Template cards; #378 scopes this to materials/browse.rs",
+    ),
+    (
+        "materials",
+        "sop",
+        None,
+        "Deletion cleanup; #378 scopes this to materials/store.rs",
+    ),
+    (
+        "objectives",
+        "worksheet",
+        None,
+        "Uses worksheet Objective, Origin, Settings, and Material types",
+    ),
+    ("objectives", "sop", None, "#378"),
+    ("objectives", "application", None, "#377"),
+    ("worksheet", "sop", None, "#379"),
+    ("worksheet", "application", None, "#379"),
+    ("worksheet", "prep", None, "#379"),
+    ("worksheet", "research", None, "#380"),
+    ("sop", "application", None, "#377"),
+    ("application", "community", None, "#379"),
+    ("application", "prep", None, "#379"),
+    (
+        "avatars",
+        "community",
+        None,
+        "Shares attachment limits, messages, object cleanup, and teacher-card creation",
+    ),
+    ("community", "home", None, "#382"),
+    ("prep", "research", None, "#380"),
+];
+
+#[test]
+fn modules_follow_the_layer_order() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let lib = std::fs::read_to_string(root.join("lib.rs")).expect("crate root");
+    let (lib, _) = production_text(&lib);
+    for (module, _) in lib.lines().filter_map(module_decl) {
+        assert!(
+            module == "config" || module == "wiring" || ORDER.contains(&module),
+            "add {module} to ORDER"
+        );
+    }
+
+    let mut seen = BTreeSet::new();
+    let mut unexpected = BTreeSet::new();
+    for path in production_files(&root) {
+        let relative = path.strip_prefix(&root).unwrap().to_str().unwrap();
+        let first = relative.split('/').next().unwrap();
+        if EXEMPT.contains(&first) {
+            continue;
+        }
+        let source = first.trim_end_matches(".rs");
+        let Some(rank) = ORDER.iter().position(|&module| module == source) else {
+            panic!("add {source} ({relative}) to ORDER");
+        };
+        let code = production(&path);
+        for target in code.split("crate::").skip(1).flat_map(module_targets) {
+            if !ORDER[rank + 1..].contains(&target) {
+                continue;
+            }
+            match BASELINE.iter().position(|&(from, to, file, _)| {
+                from == source && to == target && file.is_none_or(|file| file == relative)
+            }) {
+                Some(index) => {
+                    seen.insert(index);
+                }
+                None => {
+                    unexpected.insert(format!("{source} -> {target} in {relative}"));
+                }
+            }
+        }
+    }
+    let obsolete: Vec<_> = BASELINE
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| !seen.contains(index))
+        .map(|(_, &(from, to, file, _))| {
+            format!("{from} -> {to} ({})", file.unwrap_or("all files"))
+        })
+        .collect();
+    assert!(
+        unexpected.is_empty() && obsolete.is_empty(),
+        "Unexpected upward dependencies: {unexpected:#?}\nRemove unused BASELINE entries: {obsolete:#?}"
+    );
 }
