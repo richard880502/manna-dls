@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { Entry, Teacher, Worksheet } from "../research/client";
 import {
   DEFAULT_SORT,
-  HOME,
   dateTimeOf,
   dayLabel,
   dayOf,
@@ -13,14 +12,12 @@ import {
   nextSort,
   placeSearch,
   readPlace,
-  samePlace,
   teacherMatches,
   timeOf,
   timelineDays,
   timelineSpan,
   worksheetRows,
   type Place,
-  type Sort,
 } from "../research/dashboardModel";
 
 const sheet = (id: number, title: string, created: string, versions = 1, models = 0, estimated = 0): Worksheet => ({
@@ -53,8 +50,8 @@ const teacher = (extra: Partial<Teacher> = {}): Teacher => ({
 });
 
 describe("readPlace", () => {
-  it("defaults to HOME for an empty address", () => {
-    expect(readPlace("")).toEqual(HOME);
+  it("defaults to the overview for an empty address", () => {
+    expect(readPlace("")).toEqual({ teacher: null, worksheet: null, view: "list", section: "worksheets" });
   });
 
   it("reads a teacher's worksheet in the graph view", () => {
@@ -72,11 +69,11 @@ describe("readPlace", () => {
     expect(readPlace("?section=core").section).toBe("worksheets");
   });
 
-  it("ignores malformed ids", () => {
-    for (const search of ["?teacher=abc", "?teacher=0", "?teacher=-3", "?teacher=1.5", "?teacher=99999999999999999999"]) {
+  it.each(["?teacher=abc", "?teacher=0", "?teacher=-3", "?teacher=1.5", "?teacher=99999999999999999999"])(
+    "ignores malformed ids in %s", (search) => {
       expect(readPlace(search).teacher).toBeNull();
-    }
-  });
+    },
+  );
 
   it("falls back to the list view for an unknown view", () => {
     expect(readPlace("?view=table").view).toBe("list");
@@ -84,8 +81,8 @@ describe("readPlace", () => {
 });
 
 describe("placeSearch", () => {
-  it("writes nothing for HOME", () => {
-    expect(placeSearch(HOME)).toBe("");
+  it("writes nothing for the overview", () => {
+    expect(placeSearch({ teacher: null, worksheet: null, view: "list", section: "worksheets" })).toBe("");
   });
 
   it("writes only what differs from the default", () => {
@@ -114,32 +111,13 @@ describe("placeSearch", () => {
   });
 });
 
-describe("samePlace", () => {
-  it("ignores a section the address leaves out", () => {
-    expect(samePlace({ teacher: null, worksheet: null, view: "list", section: "core" }, HOME)).toBe(true);
-  });
-
-  it("tells places with different views apart", () => {
-    expect(samePlace({ ...HOME, view: "graph" }, HOME)).toBe(false);
-  });
-});
-
-describe("experienceShort", () => {
-  it("shows the years the teacher has", () => {
-    expect(experienceShort(teacher({ experience_years: 11 }))).toBe("年資 11 年");
-  });
-
-  it("shows zero years as a number", () => {
-    expect(experienceShort(teacher({ experience_years: 0 }))).toBe("年資 0 年");
-  });
-
-  it("marks a legacy answer as not backfilled", () => {
-    expect(experienceShort(teacher({ experience_legacy: "6-10" }))).toBe("年資未補填");
-  });
-
-  it("marks a missing answer as not filled", () => {
-    expect(experienceShort(teacher())).toBe("年資未填");
-  });
+it.each([
+  [{ experience_years: 11 }, "年資 11 年"],
+  [{ experience_years: 0 }, "年資 0 年"],
+  [{ experience_legacy: "6-10" }, "年資未補填"],
+  [{}, "年資未填"],
+] as const)("experienceShort for %j", (extra, expected) => {
+  expect(experienceShort(teacher(extra))).toBe(expected);
 });
 
 describe("experienceFull", () => {
@@ -182,41 +160,22 @@ describe("experienceFull", () => {
   });
 });
 
-describe("teacherMatches", () => {
-  it("matches ignoring case", () => {
-    expect(teacherMatches(teacher(), "t-2026-001")).toBe(true);
-  });
-
-  it("ignores surrounding spaces", () => {
-    expect(teacherMatches(teacher(), "  001 ")).toBe(true);
-  });
-
-  it("does not match other ids", () => {
-    expect(teacherMatches(teacher(), "002")).toBe(false);
-  });
-
-  it("matches everything with an empty query", () => {
-    expect(teacherMatches(teacher(), "")).toBe(true);
-  });
+it.each([
+  ["t-2026-001", true],
+  ["  001 ", true],
+  ["002", false],
+  ["", true],
+] as const)("teacherMatches for %j", (query, expected) => {
+  expect(teacherMatches(teacher(), query)).toBe(expected);
 });
 
-describe("nextSort", () => {
-  it("flips the current column", () => {
-    expect(nextSort(DEFAULT_SORT, "created")).toEqual({ key: "created", descending: false });
-  });
-
-  it("starts titles A to Z", () => {
-    expect(nextSort(DEFAULT_SORT, "title")).toEqual({ key: "title", descending: false });
-  });
-
-  it("starts other columns largest first", () => {
-    expect(nextSort(DEFAULT_SORT, "versions")).toEqual({ key: "versions", descending: true });
-  });
-
-  it("flips an ascending title column", () => {
-    const current: Sort = { key: "title", descending: false };
-    expect(nextSort(current, "title")).toEqual({ key: "title", descending: true });
-  });
+it.each([
+  [DEFAULT_SORT, "created", false],
+  [DEFAULT_SORT, "title", false],
+  [DEFAULT_SORT, "versions", true],
+  [{ key: "title", descending: false }, "title", true],
+] as const)("nextSort from %j to %s", (current, key, descending) => {
+  expect(nextSort(current, key)).toEqual({ key, descending });
 });
 
 describe("worksheetRows", () => {
@@ -227,29 +186,16 @@ describe("worksheetRows", () => {
   ];
   const ids = (rows: Worksheet[]): number[] => rows.map((row) => row.id);
 
-  it("lists the newest first by default", () => {
-    expect(ids(worksheetRows(list, "", DEFAULT_SORT))).toEqual([2, 3, 1]);
-  });
-
-  it("sorts oldest first by created", () => {
-    expect(ids(worksheetRows(list, "", { key: "created", descending: false }))).toEqual([1, 3, 2]);
-  });
-
-  it("sorts titles case-insensitively", () => {
-    expect(ids(worksheetRows(list, "", { key: "title", descending: false }))).toEqual([2, 3, 1]);
-  });
-
-  it("breaks version ties newest first", () => {
-    expect(ids(worksheetRows(list, "", { key: "versions", descending: true }))).toEqual([3, 1, 2]);
-  });
-
-  it("counts estimated models too", () => {
-    expect(ids(worksheetRows(list, "", { key: "models", descending: true }))).toEqual([2, 1, 3]);
-  });
-
-  it("filters by trimmed, case-insensitive text", () => {
-    expect(ids(worksheetRows(list, "  CYCLE ", DEFAULT_SORT))).toEqual([1]);
-    expect(ids(worksheetRows(list, "zzz", DEFAULT_SORT))).toEqual([]);
+  it.each([
+    ["", DEFAULT_SORT, [2, 3, 1]],
+    ["", { key: "created", descending: false }, [1, 3, 2]],
+    ["", { key: "title", descending: false }, [2, 3, 1]],
+    ["", { key: "versions", descending: true }, [3, 1, 2]],
+    ["", { key: "models", descending: true }, [2, 1, 3]],
+    ["  CYCLE ", DEFAULT_SORT, [1]],
+    ["zzz", DEFAULT_SORT, []],
+  ] as const)("filters by %j and sorts by %j", (query, sort, expected) => {
+    expect(ids(worksheetRows(list, query, sort))).toEqual(expected);
   });
 
   it("does not change the input array", () => {

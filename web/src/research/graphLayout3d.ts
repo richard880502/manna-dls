@@ -40,8 +40,6 @@ const FLOW_SLOT_GAP = 150;
 type Datum = GraphNode & SimulationNode3D;
 interface Link { source: string | Datum; target: string | Datum; kind: EdgeKind; cross: boolean }
 
-export { seeded };
-
 /** `count` points spread evenly over a sphere (a golden-angle spiral from top to bottom). */
 export function fibonacciSphere(count: number, radius: number): Point3[] {
   const golden = Math.PI * (3 - Math.sqrt(5));
@@ -108,13 +106,6 @@ export function startLayout3d(nodes: GraphNode[], edges: ModelEdge[], plan: Plan
       return left > 0;
     },
   };
-}
-
-/** The whole layout at once (`ticks` steps): each point's place. */
-export function layout3d(nodes: GraphNode[], edges: ModelEdge[], plan: Plan3, ticks = layoutTicks(nodes.length)): Map<string, Point3> {
-  const layout = startLayout3d(nodes, edges, plan, ticks);
-  while (layout.step(Infinity));
-  return new Map([...layout.placed].map(([id, node]) => [id, { x: node.x ?? 0, y: node.y ?? 0, z: node.z ?? 0 }]));
 }
 
 function sphereSimulation(data: Datum[], links: Link[], plan: Plan3, rnd: () => number) {

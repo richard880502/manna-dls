@@ -13,7 +13,6 @@ export interface Place {
   /** A teacher's worksheets or their CoRe records (a teacher's list only). */
   section: Section;
 }
-export const HOME: Place = { teacher: null, worksheet: null, view: "list", section: "worksheets" };
 
 const id = (value: string | null): number | null => {
   if (value === null || !/^[1-9]\d{0,15}$/.test(value)) return null;
@@ -45,8 +44,6 @@ export function placeSearch(place: Place): string {
   const text = query.toString();
   return text ? `?${text}` : "";
 }
-
-export const samePlace = (a: Place, b: Place): boolean => placeSearch(a) === placeSearch(b);
 
 /** A teacher's years of teaching in a few words, for the teacher list. */
 export function experienceShort(teacher: Teacher): string {

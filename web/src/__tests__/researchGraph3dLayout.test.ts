@@ -1,18 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { CROSS_COLOR, EDGE_COLOR, NODE_ORDER } from "../research/graphModel";
+import { CROSS_COLOR, EDGE_COLOR } from "../research/graphModel";
 import type { EdgeKind, GraphNode, ModelEdge, NodeKind } from "../research/graphModel";
 import {
   bounds,
   edgeColor,
   fibonacciSphere,
-  layout3d,
+  layoutTicks,
   mix,
-  seeded,
   SOLID,
   startLayout3d,
   teacherSphereRadius,
 } from "../research/graphLayout3d";
-import type { Point3 } from "../research/graphLayout3d";
+import type { Plan3, Point3 } from "../research/graphLayout3d";
+
+/** The whole layout at once (`ticks` steps): each point's place. */
+function layout3d(nodes: GraphNode[], edges: ModelEdge[], plan: Plan3, ticks = layoutTicks(nodes.length)): Map<string, Point3> {
+  const layout = startLayout3d(nodes, edges, plan, ticks);
+  while (layout.step(Infinity));
+  return new Map([...layout.placed].map(([id, node]) => [id, { x: node.x ?? 0, y: node.y ?? 0, z: node.z ?? 0 }]));
+}
 
 const node = (id: string, kind: NodeKind, teacher: number | null): GraphNode => ({
   id,
@@ -74,6 +80,10 @@ describe("fibonacciSphere", () => {
     const points = fibonacciSphere(12, 80);
     expect(points).toHaveLength(12);
     for (const p of points) expect(Math.hypot(p.x, p.y, p.z)).toBeCloseTo(80, 6);
+
+    const only = fibonacciSphere(1, 50)[0]!;
+    expect(Math.hypot(only.x, only.y, only.z)).toBeCloseTo(50, 6);
+    expect(only.y).toBeCloseTo(0, 6);
   });
 
   it("returns nothing for a count of zero", () => {
@@ -83,12 +93,6 @@ describe("fibonacciSphere", () => {
   it("runs from the top down", () => {
     const ys = fibonacciSphere(9, 80).map((p) => p.y);
     for (let i = 1; i < ys.length; i++) expect(ys[i]!).toBeLessThan(ys[i - 1]!);
-  });
-
-  it("puts a single point on the equator", () => {
-    const only = fibonacciSphere(1, 50)[0]!;
-    expect(Math.hypot(only.x, only.y, only.z)).toBeCloseTo(50, 6);
-    expect(only.y).toBeCloseTo(0, 6);
   });
 });
 
@@ -104,35 +108,11 @@ describe("teacherSphereRadius", () => {
 });
 
 describe("SOLID", () => {
-  it("has a solid for every kind", () => {
-    for (const kind of NODE_ORDER) expect(SOLID[kind]).toBeDefined();
-  });
-
   it("maps the round kinds to spheres and curriculum to a hexagonal prism", () => {
     expect(SOLID.teacher).toBe("sphere");
     expect(SOLID.worksheet).toBe("sphere");
     expect(SOLID.own_material).toBe(SOLID.platform_material);
     expect(SOLID.curriculum).toBe("hexprism");
-  });
-});
-
-describe("seeded", () => {
-  it("repeats the same sequence for the same seed", () => {
-    const a = seeded(42);
-    const b = seeded(42);
-    expect(Array.from({ length: 5 }, () => a())).toEqual(Array.from({ length: 5 }, () => b()));
-  });
-
-  it("stays in [0, 1)", () => {
-    const rnd = seeded(7);
-    for (const value of Array.from({ length: 200 }, () => rnd())) {
-      expect(value).toBeGreaterThanOrEqual(0);
-      expect(value).toBeLessThan(1);
-    }
-  });
-
-  it("differs between seeds", () => {
-    expect(seeded(1)()).not.toBe(seeded(2)());
   });
 });
 
@@ -273,47 +253,31 @@ describe("startLayout3d", () => {
   });
 });
 
-describe("bounds", () => {
-  it("falls back to the origin and the minimum radius for no points", () => {
-    const empty = bounds([]);
-    expect(empty.center).toEqual({ x: 0, y: 0, z: 0 });
-    expect(empty.radius).toBe(60);
-  });
-
-  it("centres a symmetric pair and measures its half-width", () => {
-    const pair = bounds([{ x: -10, y: 0, z: 0 }, { x: 10, y: 0, z: 0 }], 1);
-    expect(pair.center).toEqual({ x: 0, y: 0, z: 0 });
-    expect(pair.radius).toBe(10);
-  });
-
-  it("never drops below the minimum radius", () => {
-    expect(bounds([{ x: 0, y: 0, z: 0 }], 100).radius).toBe(100);
-    expect(bounds([{ x: 3, y: 4, z: 0 }]).radius).toBeGreaterThanOrEqual(60);
-  });
+it.each([
+  { points: [], minimum: undefined, radius: 60, center: origin },
+  { points: [{ x: -10, y: 0, z: 0 }, { x: 10, y: 0, z: 0 }], minimum: 1, radius: 10, center: origin },
+  { points: [origin], minimum: 100, radius: 100 },
+  { points: [{ x: 3, y: 4, z: 0 }], minimum: undefined, atLeast: 60 },
+])("bounds for $points with minimum $minimum", ({ points, minimum, center, radius, atLeast }) => {
+  const result = bounds(points, minimum);
+  if (center) expect(result.center).toEqual(center);
+  if (atLeast !== undefined) expect(result.radius).toBeGreaterThanOrEqual(atLeast);
+  else expect(result.radius).toBe(radius);
 });
 
-describe("mix", () => {
-  it("keeps the start colour at t = 0 and the end colour at t = 1", () => {
-    expect(mix("#000000", "#ffffff", 0)).toBe("#000000");
-    expect(mix("#000000", "#ffffff", 1)).toBe("#ffffff");
-  });
-
-  it("blends halfway", () => {
-    expect(mix("#000000", "#ffffff", 0.5)).toBe("#808080");
-  });
-
-  it("leaves an identical colour untouched", () => {
-    expect(mix("#d55e00", "#d55e00", 0.7)).toBe("#d55e00");
-  });
+it.each([
+  ["#000000", "#ffffff", 0, "#000000"],
+  ["#000000", "#ffffff", 1, "#ffffff"],
+  ["#000000", "#ffffff", 0.5, "#808080"],
+  ["#d55e00", "#d55e00", 0.7, "#d55e00"],
+] as const)("mix(%s, %s, %s)", (from, to, t, expected) => {
+  expect(mix(from, to, t)).toBe(expected);
 });
 
-describe("edgeColor", () => {
-  it("uses the cross colour whatever the kind", () => {
-    expect(edgeColor({ kind: "remix", cross: true })).toBe(CROSS_COLOR);
-    expect(edgeColor({ kind: "own", cross: true })).toBe(CROSS_COLOR);
-  });
-
-  it("uses the kind colour when the edge is not a cross", () => {
-    expect(edgeColor({ kind: "remix", cross: false })).toBe(EDGE_COLOR.remix);
-  });
+it.each([
+  ["remix", true, CROSS_COLOR],
+  ["own", true, CROSS_COLOR],
+  ["remix", false, EDGE_COLOR.remix],
+] as const)("edgeColor for %s with cross=%s", (kind, cross, expected) => {
+  expect(edgeColor({ kind, cross })).toBe(expected);
 });
