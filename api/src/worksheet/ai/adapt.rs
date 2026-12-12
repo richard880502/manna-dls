@@ -15,7 +15,8 @@ use serde_json::json;
 use sqlx::{PgPool, Postgres, Transaction};
 
 use super::revise::{self as block_revise, ReviseRequest};
-use crate::application::worksheets::{proposals, WorksheetService};
+use super::RunInput;
+use crate::application::worksheets::proposals;
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::worksheet::revise as rv;
@@ -217,9 +218,7 @@ async fn locked_step(state: &AppState, worksheet_id: i64) -> AppResult<()> {
             mark(db, worksheet_id, &block_id, "started", Some(id)).await?;
             continue;
         }
-        let input = WorksheetService::new(db)
-            .prepare_generation(teacher_id, &track, worksheet_id)
-            .await?;
+        let input = RunInput::load(db, teacher_id, &track, worksheet_id).await?;
         let started = block_revise::start(
             state,
             input,

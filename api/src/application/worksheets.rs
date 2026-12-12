@@ -21,8 +21,7 @@ use crate::materials::store::{self as material_store, LinkTarget};
 use crate::materials::store::{MaterialText, MSG_BAD_SELECTION};
 use crate::materials::PastedMaterial;
 use crate::sop::{self, store as sop_store};
-use crate::teaching_context::{owned_class, owned_lesson, resolved_profile};
-use crate::unit_core;
+use crate::teaching_context::{owned_class, owned_lesson};
 use crate::validation::max_chars_400;
 use crate::worksheet::ai::RunInput;
 use crate::worksheet::material::{SOURCE_LIBRARY, SOURCE_PASTED};
@@ -383,29 +382,6 @@ impl<'a> WorksheetService<'a> {
         track: &str,
         worksheet_id: i64,
     ) -> AppResult<RunInput> {
-        let db = self.db;
-        let ws = store::owned(db, worksheet_id, teacher_id).await?;
-        let content = store::latest(db, ws.id).await?.content;
-        let lesson = match ws.lesson_id {
-            Some(lesson_id) => owned_lesson(db, lesson_id, teacher_id).await.ok(),
-            None => None,
-        };
-        let unit_profile = lesson
-            .as_ref()
-            .map(|l| l.unit_class_profile.clone())
-            .unwrap_or_default();
-        let profile = resolved_profile(db, teacher_id, ws.class_id, &unit_profile).await?;
-        let core_unit = unit_core::unit_of_worksheet(db, ws.id).await?;
-        let core = unit_core::for_worksheet(db, teacher_id, core_unit).await?;
-        Ok(RunInput {
-            content,
-            track: track.to_string(),
-            class_profile: profile.text.clone(),
-            class_profile_label: profile.context_label(),
-            class_snapshot: profile.snapshot(),
-            unit_id: lesson.map(|l| l.unit_id),
-            core,
-            worksheet: ws,
-        })
+        RunInput::load(self.db, teacher_id, track, worksheet_id).await
     }
 }

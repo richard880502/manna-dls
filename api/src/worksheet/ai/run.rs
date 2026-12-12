@@ -10,13 +10,13 @@ use crate::ai::pipeline::{AiContextItem, ContextList};
 use crate::error::AppResult;
 use crate::objectives::LABEL_COMBINED;
 use crate::progress::{self, Tracker};
-use crate::teaching_context::track_label;
+use crate::teaching_context::{owned_lesson, resolved_profile, track_label};
 use crate::text::{clip_chars, or_blank};
 use crate::unit_core::{self, WorksheetCore};
 use crate::vocabulary;
 use crate::worksheet::checks::{self, Candidate};
 use crate::worksheet::schemas::RawExitItem;
-use crate::worksheet::store::Worksheet;
+use crate::worksheet::store::{self, Worksheet};
 use crate::worksheet::{student_tasks, Content, Objective, ANSWER_FORMATS};
 use crate::AppState;
 
@@ -40,6 +40,39 @@ pub struct RunInput {
     /// The 單元想法 (CoRe) the blocks are designed with; `None` without a unit
     /// ([`unit_core::unit_of_worksheet`]) or without an answer.
     pub core: Option<WorksheetCore>,
+}
+
+impl RunInput {
+    pub async fn load(
+        db: &PgPool,
+        teacher_id: i64,
+        track: &str,
+        worksheet_id: i64,
+    ) -> AppResult<RunInput> {
+        let ws = store::owned(db, worksheet_id, teacher_id).await?;
+        let content = store::latest(db, ws.id).await?.content;
+        let lesson = match ws.lesson_id {
+            Some(lesson_id) => owned_lesson(db, lesson_id, teacher_id).await.ok(),
+            None => None,
+        };
+        let unit_profile = lesson
+            .as_ref()
+            .map(|l| l.unit_class_profile.clone())
+            .unwrap_or_default();
+        let profile = resolved_profile(db, teacher_id, ws.class_id, &unit_profile).await?;
+        let core_unit = unit_core::unit_of_worksheet(db, ws.id).await?;
+        let core = unit_core::for_worksheet(db, teacher_id, core_unit).await?;
+        Ok(RunInput {
+            content,
+            track: track.to_string(),
+            class_profile: profile.text.clone(),
+            class_profile_label: profile.context_label(),
+            class_snapshot: profile.snapshot(),
+            unit_id: lesson.map(|l| l.unit_id),
+            core,
+            worksheet: ws,
+        })
+    }
 }
 
 pub(super) struct Run {

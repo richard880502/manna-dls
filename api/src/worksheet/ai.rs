@@ -279,9 +279,7 @@ pub async fn run_queued(
     if replay {
         reset_run(db, worksheet_id, run_no).await?;
     }
-    let input = crate::application::worksheets::WorksheetService::new(db)
-        .prepare_generation(teacher_id, track, worksheet_id)
-        .await?;
+    let input = RunInput::load(db, teacher_id, track, worksheet_id).await?;
     let how = Start::Await;
     if ids.contains_key(STEP_TEMPLATE) {
         let Some(tpl) = template::for_generation(db, &input.worksheet).await? else {
@@ -877,9 +875,7 @@ pub async fn run_block_queued(
     if replay {
         reset_run(&db, worksheet_id, run_no).await?;
     }
-    let input = crate::application::worksheets::WorksheetService::new(&db)
-        .prepare_generation(teacher_id, track, worksheet_id)
-        .await?;
+    let input = RunInput::load(&db, teacher_id, track, worksheet_id).await?;
     let Some(block) = input.content.block(&block_id).cloned() else {
         return Err(AppError::not_found("找不到這個區塊。"));
     };
