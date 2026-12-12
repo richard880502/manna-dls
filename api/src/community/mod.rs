@@ -610,14 +610,9 @@ const CARD_FROM: &str = "FROM worksheets w
                        WHERE worksheet_id = w.id ORDER BY version_no DESC LIMIT 1) v ON TRUE";
 
 /// On the wall: not deleted, and its post is shared and not hidden by the PI. The only
-/// worksheets the community ever shows. `alias` is the worksheets table's alias in the query
-/// (empty for a query over `worksheets` alone).
+/// worksheets the community ever shows. `alias` is the worksheets table's alias in the query.
 pub(crate) fn visible(alias: &str) -> String {
-    let p = if alias.is_empty() {
-        "worksheets.".to_string()
-    } else {
-        format!("{alias}.")
-    };
+    let p = format!("{alias}.");
     format!(
         "{p}deleted_at IS NULL AND EXISTS (
             SELECT 1 FROM community_posts vp WHERE vp.worksheet_id = {p}id AND {})",
