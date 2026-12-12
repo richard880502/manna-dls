@@ -742,9 +742,9 @@ pub fn api_router() -> Router<AppState> {
         )
         .route(
             "/admin/ai-model",
-            get(crate::ai::admin::get)
-                .put(crate::ai::admin::put)
-                .delete(crate::ai::admin::reset),
+            get(admin::ai_model::get)
+                .put(admin::ai_model::put)
+                .delete(admin::ai_model::reset),
         )
         .route(
             "/admin/prompts",

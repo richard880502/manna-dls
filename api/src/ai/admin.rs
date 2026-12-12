@@ -12,19 +12,14 @@
 
 use std::time::Instant;
 
-use axum::extract::State;
-use axum::Json;
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 
 use super::chat::{self, ChatMessage, ChatRequest, ToolChoice};
 use super::interactions::{self, elapsed_ms, Finish, InteractionMeta};
 use super::{ActiveAi, AiClient, AiSettings, AiSource, LlmRequest, ProviderError};
-use crate::audit::log_usage;
-use crate::auth::AuthTeacher;
 use crate::config::{AiProviderKind, VALID_EFFORTS};
-use crate::error::{ApiJson, AppError, AppResult};
+use crate::error::AppResult;
 use crate::settings;
 use crate::text::clip_chars;
 use crate::AppState;
@@ -58,16 +53,6 @@ fn provider_label(kind: AiProviderKind) -> &'static str {
         .iter()
         .find(|(k, _)| *k == kind)
         .map_or("", |(_, l)| l)
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ModelRequest {
-    pub provider: String,
-    pub model: String,
-    /// Only meaningful for `openai`; absent keeps the environment's effort.
-    pub effort: Option<String>,
-    pub timeout_secs: u64,
 }
 
 /// Checks a requested setting against what the PI may choose and what the environment offers.
@@ -202,13 +187,20 @@ fn explain_tools(e: &ProviderError) -> String {
     format!("備課對話的工具呼叫測試（Responses API）沒有通過：{why}")
 }
 
+pub struct ChatProbe {
+    pub tools: Vec<chat::ToolSpec>,
+    pub schema_name: &'static str,
+    pub schema: Value,
+}
+
 /// The test calls with `candidate`: the plain one, and for OpenAI also the prep chat's
 /// ([`tools_test_call`]). Returns the plain call's latency in milliseconds, or the message for
 /// the PI.
-async fn test_call(
+pub(crate) async fn test_call(
     state: &AppState,
     teacher_id: i64,
     candidate: &AiSettings,
+    probe: &ChatProbe,
 ) -> AppResult<Result<i32, String>> {
     let mut ai = state.ai.with_settings(candidate);
     ai.timeout = ai
@@ -219,7 +211,7 @@ async fn test_call(
         Err(why) => return Ok(Err(why)),
     };
     if candidate.kind == AiProviderKind::OpenAi {
-        if let Err(why) = tools_test_call(state, teacher_id, candidate, &ai).await? {
+        if let Err(why) = tools_test_call(state, teacher_id, candidate, &ai, probe).await? {
             return Ok(Err(why));
         }
     }
@@ -360,6 +352,7 @@ async fn tools_test_call(
     teacher_id: i64,
     candidate: &AiSettings,
     ai: &ActiveAi,
+    probe: &ChatProbe,
 ) -> AppResult<Result<i32, String>> {
     let system = "This is a connection test. Do not call any tool. Reply only with the JSON \
                   object requested.";
@@ -372,10 +365,10 @@ async fn tools_test_call(
                 images: Vec::new(),
             },
         ],
-        tools: crate::prep::chat::tools::specs(),
+        tools: probe.tools.clone(),
         tool_choice: ToolChoice::Auto,
-        answer_schema_name: crate::prep::chat::SCHEMA_NAME,
-        answer_schema: crate::prep::ask_schema(),
+        answer_schema_name: probe.schema_name,
+        answer_schema: probe.schema.clone(),
         max_tokens: 64,
         cache_key: None,
         fake_context: json!({ "task": "model_test" }),
@@ -404,127 +397,4 @@ async fn tools_test_call(
     Ok(recorded(state, teacher_id, ai, &snapshot, 2, call)
         .await?
         .map_err(|e| explain_tools(&e)))
-}
-
-async fn status(state: &AppState) -> AppResult<Value> {
-    let ai = &state.ai;
-    let (active, source) = ai.active_settings();
-    let env = ai.env_default();
-    let (changed_by, changed_at) = if source == AiSource::Admin {
-        match settings::get_stored(&state.db, settings::AI_TEXT_MODEL).await? {
-            Some(s) => (json!(s.updated_by), json!(s.updated_at)),
-            None => (Value::Null, Value::Null),
-        }
-    } else {
-        (Value::Null, Value::Null)
-    };
-    let providers: Vec<Value> = SELECTABLE
-        .iter()
-        .map(|(kind, label)| {
-            let mut models: Vec<String> = presets(*kind).iter().map(|m| m.to_string()).collect();
-            if env.kind == *kind && !models.contains(&env.model) {
-                models.push(env.model.clone());
-            }
-            json!({
-                "id": kind.as_str(),
-                "label": label,
-                "available": ai.provider_configured(*kind),
-                "models": models,
-                "uses_effort": *kind == AiProviderKind::OpenAi,
-            })
-        })
-        .collect();
-    Ok(json!({
-        "active": active.to_json(),
-        "source": source.as_str(),
-        "changed_by": changed_by,
-        "changed_at": changed_at,
-        "env_default": env.to_json(),
-        "providers": providers,
-        "efforts": VALID_EFFORTS,
-        "timeout_range": { "min": TIMEOUT_MIN_SECS, "max": TIMEOUT_MAX_SECS },
-    }))
-}
-
-pub async fn get(State(state): State<AppState>, teacher: AuthTeacher) -> AppResult<Json<Value>> {
-    teacher.require_pi()?;
-    Ok(Json(status(&state).await?))
-}
-
-/// Tests the new settings with one call; only when it works are they saved and activated.
-pub async fn put(
-    State(state): State<AppState>,
-    teacher: AuthTeacher,
-    ApiJson(req): ApiJson<ModelRequest>,
-) -> AppResult<Json<Saved>> {
-    teacher.require_pi()?;
-    let candidate = validate(
-        &state.ai,
-        &req.provider,
-        &req.model,
-        req.effort.as_deref(),
-        req.timeout_secs,
-    )
-    .map_err(AppError::BadRequest)?;
-    let _changing = state.ai.change_lock.lock().await;
-    let latency_ms = match test_call(&state, teacher.id(), &candidate).await? {
-        Ok(ms) => ms,
-        Err(why) => {
-            return Err(AppError::BadRequest(format!(
-                "測試呼叫沒有通過，設定沒有儲存，目前仍用原本的模型。原因：{why}"
-            )))
-        }
-    };
-    state.ai.clear_quota_cooldown();
-    let value = candidate.to_json();
-    let mut tx = state.db.begin().await?;
-    settings::set_logged(
-        &mut tx,
-        settings::AI_TEXT_MODEL,
-        &value,
-        teacher.id(),
-        json!({ "test_latency_ms": latency_ms }),
-    )
-    .await?;
-    tx.commit().await?;
-    state.ai.set_active(candidate, AiSource::Admin);
-    Ok(Json(Saved {
-        status: status(&state).await?,
-        test_latency_ms: latency_ms,
-    }))
-}
-
-/// The status after a save, plus how long the test call took.
-#[derive(Debug, Serialize)]
-pub struct Saved {
-    #[serde(flatten)]
-    pub status: Value,
-    pub test_latency_ms: i32,
-}
-
-/// Removes the PI's override: the environment's settings apply again.
-pub async fn reset(State(state): State<AppState>, teacher: AuthTeacher) -> AppResult<Json<Value>> {
-    teacher.require_pi()?;
-    let _changing = state.ai.change_lock.lock().await;
-    let mut tx = state.db.begin().await?;
-    let previous = settings::delete(&mut tx, settings::AI_TEXT_MODEL).await?;
-    if previous.is_some() {
-        log_usage(
-            &mut *tx,
-            teacher.id(),
-            "setting_changed",
-            json!({
-                "key": settings::AI_TEXT_MODEL,
-                "from": previous,
-                "to": null,
-                "reset_to_env": state.ai.env_default().to_json(),
-            }),
-        )
-        .await?;
-    }
-    tx.commit().await?;
-    state
-        .ai
-        .set_active(state.ai.env_default().clone(), AiSource::Env);
-    Ok(Json(status(&state).await?))
 }
