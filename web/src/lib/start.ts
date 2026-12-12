@@ -1,5 +1,6 @@
 // The guided start (issue #321): the words the home page's chat window shows and the small pure rules
 // behind it. Every fixed string lives here so the tests can read the same words the page shows.
+import type { MaterialWay } from "../api/types";
 import type { HomeTool, ReadingMode } from "./create";
 import { HOME_TOOLS } from "./create";
 import type { HomeDraft, HomeRestore } from "./longMaterial";
@@ -70,6 +71,13 @@ export const LESSON_Q = "這節課放進哪個單元？";
 export const HINT_ARTICLE_UPLOAD = "Word、PDF 或圖片";
 export const HINT_ARTICLE_LIBRARY = "平台教材，或你以前放過的";
 export const HINT_ARTICLE_PASTE = "直接貼上課文";
+
+/** The line under each way to bring in a text, in both start flows (#396). */
+export const ARTICLE_HINT: Record<MaterialWay, string> = {
+  upload: HINT_ARTICLE_UPLOAD,
+  library: HINT_ARTICLE_LIBRARY,
+  paste: HINT_ARTICLE_PASTE,
+};
 export const HINT_LATER = "進去後，在第一步再放";
 export const HINT_SAMPLE_UPLOAD = "你以前用過的學習單";
 export const HINT_SAMPLE_TEMPLATE = "平台範本，或你存過的範本";

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { api, errorMessage } from "../../api/client";
 import type { MaterialDetail, Unit } from "../../api/types";
@@ -13,9 +13,6 @@ import {
 import { emptyHomeDraft, saveHomeDraft, type HomeDraft } from "../../lib/longMaterial";
 import { canRunOcr, ocrFailed, ocrOpen } from "../../lib/ocr";
 import {
-  HINT_ARTICLE_LIBRARY,
-  HINT_ARTICLE_PASTE,
-  HINT_ARTICLE_UPLOAD,
   NO_EDIT,
   ROW_ARTICLE_MIMIC,
   ROW_TOOL,
@@ -63,7 +60,8 @@ import { useWorksheetActivity } from "../../lib/useWorksheetActivity";
 import { Dialog, DialogCancel, useDialogGuard } from "../Dialog";
 import { ErrorText, Loading } from "../common";
 import { LibraryPicker, pickedOf } from "../library/LibraryPicker";
-import { ARTICLE_WAYS, AttachDialog, PrivacyReminder, choiceTitle, type AttachWay } from "../material/AttachDialog";
+import { ArticleOptions, AttachDialog, PrivacyReminder, choiceTitle, type AttachWay } from "../material/AttachDialog";
+import { useDialogOpener } from "../material/useDialogOpener";
 import { materialFields } from "../material/MaterialChooser";
 import { OcrFollow } from "../material/Ocr";
 import { StartAnswers, StartCard, StartOption, StartOptions } from "./StartCard";
@@ -76,12 +74,6 @@ type ReviewRow = { key: StepKey; label: string; value: string };
 
 /** The questions in the order they are asked; 最後確認 is the last card. */
 const STEPS: readonly ReviewStep[] = ["draft", "article", "confirm"];
-
-const ARTICLE_HINT: Record<AttachWay, string> = {
-  upload: HINT_ARTICLE_UPLOAD,
-  library: HINT_ARTICLE_LIBRARY,
-  paste: HINT_ARTICLE_PASTE,
-};
 
 /** 貼上初稿: the two fields of the old form, in the dialog the window opens. */
 function PasteForm({
@@ -166,8 +158,7 @@ export function ReviewStart({
   const [error, setError] = useState<string | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  /** What had the focus when a dialog opened: it gets it back when the dialog closes without a choice. */
-  const openerRef = useRef<HTMLElement | null>(null);
+  const { openDialog, returnFocus } = useDialogOpener<ReviewDialog>(setDialog, headingRef);
   /** The review was created: the kept draft must not be written back (Back would offer it again). */
   const startedRef = useRef(false);
   useWorksheetActivity();
@@ -281,21 +272,6 @@ export function ReviewStart({
     el.focus({ preventScroll: true });
     scrollToEl(el, "center");
   }, [current]);
-
-  /** A dialog opens: what had the focus is remembered, so closing it without choosing gives it back. */
-  function openDialog(next: ReviewDialog, opener: Element | null = document.activeElement) {
-    // Safari and Firefox on macOS leave the focus on the body after a click: only a real control is
-    // remembered, so anything else falls back to the card's heading.
-    const control = opener instanceof HTMLElement && opener !== document.body && !opener.matches(":disabled");
-    openerRef.current = control ? opener : null;
-    setDialog(next);
-  }
-
-  const returnFocus = useCallback(() => {
-    const opener = openerRef.current;
-    if (opener?.isConnected) return opener;
-    return headingRef.current;
-  }, []);
 
   /** 上傳 Word／PDF: the hidden file input does the picking, so the option only clicks it. */
   function pickFile() {
@@ -437,15 +413,7 @@ export function ReviewStart({
           <p className="quiet-note">{currentChoiceLine(choiceTitle(draft.article))}</p>
         )}
         <StartOptions label={REVIEW_ARTICLE_Q}>
-          {ARTICLE_WAYS.map(([way, label]) => (
-            <StartOption
-              key={way}
-              title={label}
-              hint={ARTICLE_HINT[way]}
-              disabled={busy}
-              onClick={() => openDialog({ slot: "article", way })}
-            />
-          ))}
+          <ArticleOptions disabled={busy} onPick={(way) => openDialog({ slot: "article", way })} />
         </StartOptions>
         {dialog === null && <PrivacyReminder />}
         {quietRow}

@@ -7,7 +7,8 @@ import { StepwiseForm } from "../home/StepwiseDialog";
 import { UNIT_PICK_HINT, byActivity, pickedUnit } from "../home/UnitPick";
 import { useActiveClasses } from "../prep/ContextChips";
 import { BLOOM_PRESETS, countsFor, countsLine, nonZeroCounts } from "../bloom/presets";
-import { ARTICLE_WAYS, AttachDialog, PrivacyReminder, choiceTitle, type AttachWay } from "../material/AttachDialog";
+import { ArticleOptions, AttachDialog, PrivacyReminder, choiceTitle, type AttachWay } from "../material/AttachDialog";
+import { useDialogOpener } from "../material/useDialogOpener";
 import { materialFields, type MaterialChoice } from "../material/MaterialChooser";
 import { MaterialFixButtons, MaterialTextDialog, ParagraphPickerDialog } from "../material/LongMaterial";
 import { LibraryPicker, pickedOf } from "../library/LibraryPicker";
@@ -82,9 +83,6 @@ import {
   COUNT_OWN_LABEL,
   FORMATS_AUTO_HINT,
   FORMATS_DONE,
-  HINT_ARTICLE_LIBRARY,
-  HINT_ARTICLE_PASTE,
-  HINT_ARTICLE_UPLOAD,
   HINT_EDIT_TEXT,
   HINT_KEEP_AS_TEXT,
   HINT_LATER,
@@ -145,12 +143,6 @@ const presetTitle = (label: string): string => label.replace(/（預設）$/, ""
 
 /** The id the long-material step is remembered under for pasted text (it has no id yet). */
 const PASTED_KEY = -1;
-
-const ARTICLE_HINT: Record<AttachWay, string> = {
-  upload: HINT_ARTICLE_UPLOAD,
-  library: HINT_ARTICLE_LIBRARY,
-  paste: HINT_ARTICLE_PASTE,
-};
 
 /**
  * The questions of one tool, asked inside the home page's chat window (issue #321): one question at a
@@ -232,8 +224,7 @@ export function GuidedStart({
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const ownCountRef = useRef<HTMLInputElement>(null);
-  /** What had the focus when a dialog opened: it gets it back when the dialog closes without a choice. */
-  const openerRef = useRef<HTMLElement | null>(null);
+  const { openDialog, returnFocus } = useDialogOpener<StartDialog>(setDialog, headingRef);
   useAutoGrow(boxRef, text);
 
   const draftNow = useCallback(
@@ -384,15 +375,6 @@ export function GuidedStart({
     if (step === "sheet" || step === "long") return STEP_DISCOVERY;
     if (step === "confirm") return STEP_CONFIRM;
     return stepLine(mainSteps.indexOf(step) + 1, mainSteps.length);
-  }
-
-  /** A dialog opens: what had the focus is remembered, so closing it without choosing gives it back. */
-  function openDialog(next: StartDialog, opener: Element | null = document.activeElement) {
-    // Safari and Firefox on macOS leave the focus on the body after a click: only a real control is
-    // remembered, so anything else falls back to the card's heading.
-    const control = opener instanceof HTMLElement && opener !== document.body && !opener.matches(":disabled");
-    openerRef.current = control ? opener : null;
-    setDialog(next);
   }
 
   /** The attached material changed (another one, or none): what was chosen of the old one goes. */
@@ -574,11 +556,6 @@ export function GuidedStart({
     if (ownCountOpen) ownCountRef.current?.focus();
   }, [ownCountOpen]);
 
-  const returnFocus = useCallback(() => {
-    const opener = openerRef.current;
-    if (opener?.isConnected) return opener;
-    return headingRef.current;
-  }, []);
   const quietRow =
     editingStep !== null && current === editingStep ? (
       <div className="start-quiet">
@@ -643,15 +620,7 @@ export function GuidedStart({
       <StartCard step={stepLineOf("article")} title={question} headingRef={headingRef}>
         {editingStep === "article" && choice && <p className="quiet-note">{currentChoiceLine(choiceTitle(choice))}</p>}
         <StartOptions label={question}>
-          {ARTICLE_WAYS.map(([way, label]) => (
-            <StartOption
-              key={way}
-              title={label}
-              hint={ARTICLE_HINT[way]}
-              disabled={busy}
-              onClick={() => openDialog({ slot: "article", way })}
-            />
-          ))}
+          <ArticleOptions disabled={busy} onPick={(way) => openDialog({ slot: "article", way })} />
           {stepwise && (
             <StartOption
               title={LATER}
