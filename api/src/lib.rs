@@ -9,6 +9,7 @@ pub(crate) mod audit;
 pub mod auth;
 pub(crate) mod avatars;
 pub(crate) mod checks;
+pub(crate) mod class_store;
 pub mod community;
 pub mod config;
 pub(crate) mod core_examples;
