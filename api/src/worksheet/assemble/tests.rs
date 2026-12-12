@@ -82,7 +82,36 @@ struct BloomProjection {
 }
 
 #[derive(serde::Deserialize)]
+struct TieredFormats {
+    rust: Vec<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct AnswerFormats {
+    all: Vec<String>,
+    choices: Vec<String>,
+    tiered: TieredFormats,
+}
+
+#[derive(serde::Deserialize)]
+struct ScaffoldKinds {
+    verbal: Vec<String>,
+    instructional: Vec<String>,
+    procedural: Vec<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct BloomCounts {
+    total_min: i32,
+    total_max: i32,
+    level_max: i32,
+}
+
+#[derive(serde::Deserialize)]
 struct Rules {
+    answer_formats: AnswerFormats,
+    scaffold_kinds: ScaffoldKinds,
+    bloom_counts: BloomCounts,
     option_labels: Vec<LabelCase>,
     printed_options: Vec<OptionCase>,
     printed_answers: Vec<AnswerCase>,
@@ -99,6 +128,35 @@ struct Rules {
 fn rules() -> Rules {
     serde_json::from_str(include_str!("../../../tests/fixtures/worksheet_rules.json"))
         .expect("worksheet rules shared with Vitest")
+}
+
+#[test]
+fn labels_and_bloom_limits_match_the_shared_fixture() {
+    use crate::worksheet::{
+        bloom::{MAX_LEVEL_COUNT, QUESTION_COUNT_RANGE},
+        tiered::OPEN_FORMATS,
+        uses_choices, ANSWER_FORMATS, INSTRUCTIONAL_KINDS, PROCEDURAL_KINDS, VERBAL_KINDS,
+    };
+
+    let Rules {
+        answer_formats,
+        scaffold_kinds,
+        bloom_counts,
+        ..
+    } = rules();
+    assert_eq!(answer_formats.all, ANSWER_FORMATS);
+    let choice_formats: Vec<_> = ANSWER_FORMATS
+        .into_iter()
+        .filter(|format| uses_choices(Some(format)))
+        .collect();
+    assert_eq!(answer_formats.choices, choice_formats);
+    assert_eq!(answer_formats.tiered.rust, OPEN_FORMATS);
+    assert_eq!(scaffold_kinds.verbal, VERBAL_KINDS);
+    assert_eq!(scaffold_kinds.instructional, INSTRUCTIONAL_KINDS);
+    assert_eq!(scaffold_kinds.procedural, PROCEDURAL_KINDS);
+    assert_eq!(bloom_counts.total_min, *QUESTION_COUNT_RANGE.start());
+    assert_eq!(bloom_counts.total_max, *QUESTION_COUNT_RANGE.end());
+    assert_eq!(bloom_counts.level_max, MAX_LEVEL_COUNT);
 }
 
 #[test]

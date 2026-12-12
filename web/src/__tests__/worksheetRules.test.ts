@@ -1,13 +1,23 @@
 import { describe, expect, it } from "vitest";
 import rules from "../../../api/tests/fixtures/worksheet_rules.json";
 import type { Bloom, WsLevel } from "../api/types";
+import { LEVEL_MAX, TOTAL_MAX, TOTAL_MIN } from "../lib/bloom";
 import {
-  answerLines, columnsFromPrompt, isPlaceholderHeading, optionLabel, parseWordList,
-  printedAnswer, printedOption, projectSheet, renumberRefs, withoutOwnNumber,
+  ANSWER_FORMATS, TIERED_FORMATS, answerLines, columnsFromPrompt, isPlaceholderHeading, optionLabel, parseWordList,
+  printedAnswer, printedOption, projectSheet, renumberRefs, usesChoices, withoutOwnNumber,
 } from "../lib/worksheet";
 import { worksheetContent, wsBlock, wsItem } from "../test/fixtures/worksheet";
 
 describe("worksheet rules shared with Rust", () => {
+  it("matches the shared answer labels and Bloom limits", () => {
+    expect(ANSWER_FORMATS).toEqual(rules.answer_formats.all);
+    expect(ANSWER_FORMATS.filter(usesChoices)).toEqual(rules.answer_formats.choices);
+    expect(TIERED_FORMATS).toEqual(rules.answer_formats.tiered.web);
+    expect([...TIERED_FORMATS].sort()).toEqual([...rules.answer_formats.tiered.rust].sort());
+    expect({ total_min: TOTAL_MIN, total_max: TOTAL_MAX, level_max: LEVEL_MAX })
+      .toEqual(rules.bloom_counts);
+  });
+
   it.each(rules.option_labels)("labels option $index as $expected", ({ index, expected }) => {
     expect(optionLabel(index)).toBe(expected);
   });
