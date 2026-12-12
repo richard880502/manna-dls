@@ -105,7 +105,7 @@ const VISIBLE: &str = "NOT (n.kind = 'reflection_due' AND EXISTS (
 /// Writes the reminders that have become due since the last read. Each source is one statement
 /// keyed by its dedupe key; a new kind of reminder adds one function here.
 async fn sync_due(db: &PgPool, teacher_id: i64) -> sqlx::Result<()> {
-    crate::record::clock::expire_runs(db).await?;
+    crate::record::runs::expire_runs(db).await?;
     sync_reflection_due(db, teacher_id).await?;
     sync_core_revision_due(db, teacher_id).await
 }

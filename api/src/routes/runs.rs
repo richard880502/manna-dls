@@ -11,7 +11,8 @@ use sqlx::PgPool;
 
 use crate::auth::{new_token, sha256_hex, AuthTeacher};
 use crate::error::{ApiJson, ApiJsonOrDefault, ApiPath, ApiQuery, AppError, AppResult};
-use crate::record::clock::{expire_runs, LESSON_MINUTES};
+use crate::record::clock::LESSON_MINUTES;
+use crate::record::runs::expire_runs;
 use crate::record::sync::{
     run_events, sync_ops, RecordEvent, SyncRequest, SyncResponse, EVENT_COLS,
 };
