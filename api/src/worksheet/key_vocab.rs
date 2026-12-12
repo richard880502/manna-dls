@@ -13,8 +13,10 @@ use std::collections::{BTreeMap, HashMap};
 use serde_json::json;
 
 use super::material::MaterialParagraph;
-use super::revise::{occurs_in, sentence_with};
 use super::vocab_actions::{gloss_schema, RawGlosses, KEY_GLOSS, SCAFFOLD, SCHEMA_GLOSS};
+#[cfg(test)]
+use super::words::POS_SET;
+use super::words::{normalise_pos, occurs_in, sentence_with};
 use super::{task_words, BankWord, Content, Vocab, GLOSS_DEFINITION_CHARS, GLOSS_MEANING_CHARS};
 use crate::ai::pipeline::Links;
 use crate::checks::{self as base_checks, CheckResult};
@@ -27,41 +29,7 @@ use crate::AppState;
 
 // ---------------------------------------------------------------- part of speech
 
-/// The parts of speech a row may carry.
-pub const POS_SET: [&str; 11] = [
-    "n.", "v.", "adj.", "adv.", "prep.", "conj.", "pron.", "det.", "aux.", "interj.", "phr.",
-];
-
-/// One part of speech in any usual writing (`noun`, `n`, `n.`, `Adj.` …) as one of [`POS_SET`];
-/// `None` for anything else. Several written together (`n./v.`) count as the first.
-pub fn normalise_pos(raw: &str) -> Option<&'static str> {
-    let first = raw
-        .split(['/', ',', ';', '、'])
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .trim_matches(|c| c == '(' || c == ')')
-        .trim()
-        .trim_end_matches('.')
-        .trim()
-        .to_lowercase();
-    Some(match first.as_str() {
-        "n" | "noun" => "n.",
-        "v" | "verb" | "phrasal verb" | "vi" | "vt" => "v.",
-        "adj" | "a" | "adjective" => "adj.",
-        "adv" | "adverb" => "adv.",
-        "prep" | "preposition" => "prep.",
-        "conj" | "conjunction" => "conj.",
-        "pron" | "pronoun" => "pron.",
-        "det" | "determiner" | "art" | "article" => "det.",
-        "aux" | "auxiliary" | "modal" | "modal verb" => "aux.",
-        "interj" | "int" | "interjection" => "interj.",
-        "phr" | "phrase" | "idiom" => "phr.",
-        _ => return None,
-    })
-}
-
-/// The parts of speech the word list prints for a word (`n./v.` → n., v.), as [`POS_SET`].
+/// The parts of speech the word list prints for a word (`n./v.` → n., v.), as [`super::words::POS_SET`].
 fn listed_atoms(listed: &str) -> Vec<&'static str> {
     let mut out: Vec<&'static str> = Vec::new();
     for atom in listed.split('/') {

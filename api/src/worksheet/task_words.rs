@@ -579,7 +579,7 @@ mod tests {
                 assert!(!def.contains(&stem), "{} uses its stem", t.word);
             }
             assert!(
-                crate::worksheet::key_vocab::normalise_pos(t.pos).is_some(),
+                crate::worksheet::words::normalise_pos(t.pos).is_some(),
                 "{}",
                 t.word
             );

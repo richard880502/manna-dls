@@ -32,6 +32,7 @@ pub mod thumbnail;
 pub mod tiered;
 pub mod vocab;
 pub mod vocab_actions;
+pub mod words;
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -631,7 +632,7 @@ pub struct Vocab {
     /// the text.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub task_word: bool,
-    /// Part of speech as the word is used here (`n.`, `v.`, `adj.` …, see [`key_vocab`]); empty
+    /// Part of speech as the word is used here (`n.`, `v.`, `adj.` …, see [`words`]); empty
     /// when unknown (a worksheet made before this existed).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub pos: String,
@@ -916,7 +917,7 @@ pub struct Scaffold {
 #[serde(default)]
 pub struct BankWord {
     pub word: String,
-    /// Part of speech (one of `key_vocab::POS_SET`); empty when not known yet.
+    /// Part of speech (one of `words::POS_SET`); empty when not known yet.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub pos: String,
     /// The English meaning.
@@ -1085,9 +1086,7 @@ impl Scaffold {
                 let mut seen: Vec<String> = Vec::new();
                 b.words.retain_mut(|w| {
                     w.word = w.word.trim().to_string();
-                    w.pos = key_vocab::normalise_pos(&w.pos)
-                        .unwrap_or_default()
-                        .to_string();
+                    w.pos = words::normalise_pos(&w.pos).unwrap_or_default().to_string();
                     let key = w.word.to_lowercase();
                     let keep = !key.is_empty() && !seen.contains(&key);
                     seen.push(key);
@@ -1622,9 +1621,7 @@ impl Content {
                 max_chars("字詞解釋", &v.definition, MAX_FIELD_CHARS)?;
                 max_chars("字詞中文解釋", &v.meaning_zh, MAX_FIELD_CHARS)?;
                 // A part of speech is one of the fixed set (or empty), whatever the editor sent.
-                v.pos = key_vocab::normalise_pos(&v.pos)
-                    .unwrap_or_default()
-                    .to_string();
+                v.pos = words::normalise_pos(&v.pos).unwrap_or_default().to_string();
                 max_chars("字詞例句", &v.context, MAX_FIELD_CHARS)?;
             }
             check_glosses(&mut b.glosses)?;

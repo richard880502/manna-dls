@@ -113,7 +113,7 @@ pub fn key_word_candidates(
             continue;
         }
         let level = lexicon.and_then(|lex| vocabulary::word_level(lex, word).level);
-        let stem = crate::worksheet::revise::stem_of(word);
+        let stem = crate::worksheet::words::stem_of(word);
         let place = paragraphs.iter().enumerate().find_map(|(pi, p)| {
             sentences(p)
                 .into_iter()
