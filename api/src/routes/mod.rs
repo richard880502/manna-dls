@@ -28,6 +28,7 @@ pub mod preferences;
 pub mod prep;
 pub mod remote;
 pub mod runs;
+mod session;
 pub mod sop;
 pub mod suggestions;
 pub mod templates;
@@ -49,7 +50,6 @@ use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use serde_json::json;
 
-use crate::auth;
 use crate::error::{AppError, AppResult};
 use crate::google_login;
 use crate::AppState;
@@ -63,7 +63,7 @@ pub fn api_router() -> Router<AppState> {
         // public
         .route("/health", get(health))
         .route("/config", get(public_config))
-        .route("/auth/logout", post(auth::logout))
+        .route("/auth/logout", post(session::logout))
         .route("/auth/config", get(google_login::config))
         .route("/auth/google/start", get(google_login::start))
         .route("/auth/google/callback", get(google_login::callback))
@@ -227,7 +227,7 @@ pub fn api_router() -> Router<AppState> {
             "/admin/community/posts/{post_id}/reports",
             get(community_reports::admin_reports).put(community_reports::admin_reports_resolve),
         )
-        .route("/me", get(auth::me))
+        .route("/me", get(session::me))
         .route("/me/display-name", put(home::put_display_name))
         .route("/me/public-name", put(home::put_public_name))
         .route(

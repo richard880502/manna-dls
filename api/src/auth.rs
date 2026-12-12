@@ -3,13 +3,11 @@
 //!
 //! Session tokens are never stored in clear text: only their SHA-256 hex.
 
-use axum::extract::{FromRequestParts, State};
+use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use axum::http::HeaderMap;
-use axum::Json;
 use rand::RngCore;
 use serde::Serialize;
-use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 
@@ -323,21 +321,18 @@ where
     .rows_affected())
 }
 
-pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> AppResult<Json<Value>> {
-    if let Some(token) = bearer_token(&headers) {
-        sqlx::query(
-            "UPDATE sessions SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL",
-        )
-        .bind(sha256_hex(&token))
-        .execute(&state.db)
-        .await?;
-    }
-    Ok(Json(json!({ "ok": true })))
-}
-
-/// The signed-in account plus the capabilities its role holds.
-pub async fn me(teacher: AuthTeacher) -> Json<Me> {
-    Json(teacher.0.into())
+/// Ends the session of `token` (signing out); an unknown or already ended token changes nothing.
+pub async fn end_session<'e, E>(executor: E, token: &str) -> sqlx::Result<()>
+where
+    E: sqlx::PgExecutor<'e>,
+{
+    sqlx::query(
+        "UPDATE sessions SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL",
+    )
+    .bind(sha256_hex(token))
+    .execute(executor)
+    .await?;
+    Ok(())
 }
 
 #[cfg(test)]
