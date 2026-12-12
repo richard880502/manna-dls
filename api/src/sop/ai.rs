@@ -37,14 +37,14 @@ use crate::ai::pipeline::{
     self, AiContextItem, AiResult, ContextList, InteractionMeta, Outcome, Source,
 };
 use crate::ai::LlmRequest;
-use crate::application::ai::{
-    attempt, finish_failure, finish_output, finish_output_cited, report_with, set_final, Attempt,
-    Failure,
-};
 use crate::audit::scaffold_id;
 use crate::checks::{self, CheckResult};
 use crate::curriculum::{self, CurriculumItem};
 use crate::error::{AppError, AppResult};
+use crate::generation::attempt::{
+    attempt, finish_failure, finish_output, finish_output_cited, report_with, set_final, Attempt,
+    Failure,
+};
 use crate::prompts::{self, latest_required as prompt};
 use crate::queue::handlers::REF_SOP_JOB;
 use crate::teaching_context::{

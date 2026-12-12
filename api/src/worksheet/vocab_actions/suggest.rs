@@ -6,10 +6,10 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use crate::ai::pipeline::Links;
-use crate::application::ai::{finish_failure, finish_output, Failure};
-use crate::application::generation::{self, Checked};
 use crate::checks::{self as base_checks, CheckResult};
 use crate::error::{AppError, AppResult};
+use crate::generation::attempt::{finish_failure, finish_output, Failure};
+use crate::generation::{self, Checked};
 use crate::text::{clip_chars, collapse_ws};
 use crate::vocabulary::Lexicon;
 use crate::worksheet::store::{self, Worksheet};

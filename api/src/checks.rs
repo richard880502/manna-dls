@@ -67,7 +67,7 @@ impl CheckResult {
 
 /// What a validator made of one model output: the output with everything that failed taken
 /// out, every check it ran, what to tell the model in the repair call and what the code fixed.
-/// Shared by the worksheet steps and the checked calls of `application::generation`.
+/// Shared by the worksheet steps and the checked calls of `generation`.
 pub struct Eval<T> {
     /// The output with everything that failed taken out; `None` when nothing usable is left.
     pub output: Option<T>,

@@ -2,7 +2,7 @@
 //! the lesson SOP. Steps 2 and 3's first calls live in [`super::ai`].
 //!
 //! Every stage is a background job like steps 2 and 3 ([`super::ai::start`]); what is shared
-//! here is the checked structured call (`application::generation::call_in`: one repair call, the
+//! here is the checked structured call (`generation::call_in`: one repair call, the
 //! first call's usable output kept when the repair fails) and what each step adds to it:
 //!
 //! | step | prompt key | checks |
@@ -31,10 +31,8 @@ use serde_json::{json, Value};
 use super::ai::{result_json, set_phase, Done, JobInput, Swap};
 use super::{ExitKind, Objective, ObjectiveType, Paragraph, Scaffolds, SopContent};
 use crate::ai::pipeline::{AiContextItem, AiResult, ContextList};
-use crate::application::generation::{
-    self, call_in, prep_snapshot, Attempted, Call, CallFailure, Checked,
-};
 use crate::error::AppResult;
+use crate::generation::{self, call_in, prep_snapshot, Attempted, Call, CallFailure, Checked};
 use crate::teaching_context::track_label;
 use crate::text::{
     clip_chars, contains_cjk, labels_or, lines_or, nos_label, or_blank, paragraph_labels, NONE,

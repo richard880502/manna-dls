@@ -3,7 +3,7 @@
 //!
 //! What keeps it away from teachers and from the research data:
 //!
-//! * It never goes through `application::generation::call`, `application::ai::attempt` or any other path that
+//! * It never goes through `generation::call`, `generation::attempt::attempt` or any other path that
 //!   writes `ai_interactions`, `worksheets`, jobs or progress rows. The provider is called
 //!   directly with `AiClient::complete`; nothing a teacher can see is read or written, and no
 //!   teacher data (classes, materials, preferences) is read: the only inputs are what the lead

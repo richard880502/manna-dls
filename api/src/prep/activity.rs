@@ -9,9 +9,9 @@ use super::{
     activity_schema, clean_plan, is_bare_label, ActivityPlan, CurriculumRef, RawPlan,
     ACTIVITY_SCHEMA_NAME, CURRICULUM_TOP, KEY_ACTIVITY,
 };
-use crate::application::generation::{call, prep_snapshot, Attempted, Call, CallFailure, Checked};
 use crate::curriculum::{self};
 use crate::error::{AppError, AppResult};
+use crate::generation::{call, prep_snapshot, Attempted, Call, CallFailure, Checked};
 use crate::progress::{self, Tracker};
 use crate::retrieval::{self};
 use crate::text::{clip_chars, or_blank, or_none};
