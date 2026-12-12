@@ -77,8 +77,8 @@ fn worksheet_settings_of(
         .map(|m| crate::worksheet::Material::from_lesson_sop(lesson_id, m).0)
         .unwrap_or_default();
     (
-        crate::worksheet::suggest_from_sop(&ws_material, content),
-        crate::worksheet::defaults_from_sop(&ws_material, content),
+        crate::application::worksheets::from_sop::suggest_from_sop(&ws_material, content),
+        crate::application::worksheets::from_sop::defaults_from_sop(&ws_material, content),
     )
 }
 

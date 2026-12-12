@@ -1,13 +1,13 @@
 //! Teacher-confirmed synchronization between a worksheet and its lesson SOP.
 //! An application operation owns one transaction: ownership, preview versions, both
 //! documents and the research event are checked/written on that same connection.
+use super::sop_sync::{self as sync, Preview};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::sop::{self, store as sop_store};
 use crate::teaching_context::{owned_lesson, owned_unit};
 use crate::validation::max_chars_400;
 use crate::worksheet::store::{self, Worksheet};
-use crate::worksheet::sync::{self, Preview};
 use crate::worksheet::{Content, MAX_TITLE_CHARS};
 use serde::Deserialize;
 use serde_json::{json, Value};

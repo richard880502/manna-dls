@@ -4,9 +4,11 @@
 //! and synchronization commands live in submodules. None depend on HTTP extractors or views.
 
 pub mod editing;
+pub mod from_sop;
 pub(crate) mod polish;
 pub mod proposals;
 pub mod query;
+pub mod sop_sync;
 pub mod synchronization;
 
 use serde::Deserialize;
@@ -28,10 +30,10 @@ use crate::worksheet::store;
 use crate::worksheet::template::prefill_settings;
 use crate::worksheet::template::store as tpl_store;
 use crate::worksheet::{
-    auto_filename, auto_title, suggest_direct, suggest_from_sop, Brief, Content, Material,
-    Objective, Origin, Output, SeedExit, SeedTask, Settings, SettingsPatch, GEN_OBJECTIVES,
-    MAX_TITLE_CHARS,
+    auto_filename, auto_title, suggest_direct, Brief, Content, Material, Objective, Origin, Output,
+    SeedExit, SeedTask, Settings, SettingsPatch, GEN_OBJECTIVES, MAX_TITLE_CHARS,
 };
+use from_sop::suggest_from_sop;
 
 /// Most characters of 「教師的要求」.
 pub const MAX_REQUEST_CHARS: usize = 2000;

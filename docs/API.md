@@ -1093,7 +1093,7 @@ interface SopContent { …; options: SopOptions }
 | 加入暖身活動 | 第 6 步（`options.generation`） |
 | Exit ticket 要不要、預計完成時間 | 第 7 步「產生設定」（`options.exit_ticket`、`options.minutes`），同一處也看得到全部選項 |
 
-沒選過的項目用 SOP 內容推出的預設（`worksheet::suggest_from_sop`）。**從 SOP 產生學習單**（`POST /api/worksheets { lesson_id }`）的起始設定就是這些選擇：學生任務與作答方式為各區塊標籤的聯集（沒有標籤時依資訊處理功能推）、其他選項取 `options`；`Settings.skip_exit_ticket`（新，預設 false）為 true 時產生流程略過 Exit ticket 那一步，學習單最後不放。`worksheet_created` 使用事件多了 `from_sop` 與 `settings`（標籤陣列）。課例頁的「產生學習單」先顯示一個畫面列出這些設定：「產生」建立學習單並立刻開始產生；「調整設定」建立後開啟產生器表單，同樣的設定已經填好。直接從首頁／`/create` 做學習單的流程不變。
+沒選過的項目用 SOP 內容推出的預設（`application::worksheets::from_sop::suggest_from_sop`）。**從 SOP 產生學習單**（`POST /api/worksheets { lesson_id }`）的起始設定就是這些選擇：學生任務與作答方式為各區塊標籤的聯集（沒有標籤時依資訊處理功能推）、其他選項取 `options`；`Settings.skip_exit_ticket`（新，預設 false）為 true 時產生流程略過 Exit ticket 那一步，學習單最後不放。`worksheet_created` 使用事件多了 `from_sop` 與 `settings`（標籤陣列）。課例頁的「產生學習單」先顯示一個畫面列出這些設定：「產生」建立學習單並立刻開始產生；「調整設定」建立後開啟產生器表單，同樣的設定已經填好。直接從首頁／`/create` 做學習單的流程不變。
 
 ### 測試用假模型新增的標記（寫在教材文字裡）
 

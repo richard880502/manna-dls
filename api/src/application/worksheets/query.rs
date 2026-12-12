@@ -4,6 +4,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use super::sop_sync as sync;
 use super::synchronization::lesson_sop_diff;
 use crate::error::{AppError, AppResult};
 use crate::progress::Progress;
@@ -11,7 +12,6 @@ use crate::worksheet::ai::{self as ws_ai, Job};
 use crate::worksheet::assemble::{keep_original_text, overlay, project, Sheet};
 use crate::worksheet::images::{self, WorksheetImages};
 use crate::worksheet::store::{self, Summary, Worksheet};
-use crate::worksheet::sync;
 use crate::worksheet::{Audience, Brief, Content, Level, Material, Settings};
 use crate::AppState;
 

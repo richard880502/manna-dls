@@ -16,6 +16,7 @@ use serde_json::json;
 use crate::application::worksheets::query::{
     sheet_for, state_from, state_of, SheetQuery, WorksheetState,
 };
+use crate::application::worksheets::sop_sync::Preview;
 use crate::application::worksheets::{
     editing::{self, MaterialSelection, SaveWorksheet},
     synchronization::{self, ApplySync, LinkLesson, SaveAsLesson},
@@ -35,7 +36,6 @@ use crate::worksheet::export::{self, ExportError};
 use crate::worksheet::history;
 use crate::worksheet::images::{self, WorksheetImages};
 use crate::worksheet::store::{self, Summary, Worksheet};
-use crate::worksheet::sync::Preview;
 use crate::worksheet::thumbnail;
 use crate::worksheet::vocab::{self, VocabCheck};
 use crate::worksheet::{Audience, Content, Level};
