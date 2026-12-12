@@ -550,7 +550,7 @@ async fn build_prefix<'a>(
     // The recent turns and this turn's request.
     let (_, recent_text) = context::recent_turns_n(db, session.id, turn.seq, RECENT_TURNS).await?;
     let recent_message = format!("先前的對話（最近 {RECENT_TURNS} 輪以內）：\n{recent_text}");
-    let attached = super::images::load(state, Some(turn.id), None).await?;
+    let attached = crate::request_images::load(state, Some(turn.id), None).await?;
     let request_text = if request.is_empty() {
         "（老師沒有寫字）".to_string()
     } else {

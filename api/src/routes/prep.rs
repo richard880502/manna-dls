@@ -18,7 +18,6 @@ use crate::materials::store::MSG_BAD_SELECTION;
 use crate::materials::store::{self as material_store, MaterialRow};
 use crate::materials::{ocr, PastedMaterial, MSG_NO_TEXT};
 use crate::memory;
-use crate::prep::images as prep_images;
 use crate::prep::kit::{self, KitWorksheet};
 use crate::prep::plan_ask::{AskPart, PartAnswer};
 use crate::prep::plan_save::SavePart;
@@ -31,6 +30,7 @@ use crate::prep::{
     KIND_WORKSHEET, MAX_REQUEST_CHARS, MAX_TITLE_CHARS, MAX_TOPIC_CHARS, STATUS_DONE,
     STATUS_RUNNING,
 };
+use crate::request_images as prep_images;
 use crate::routes::http::{download, sandboxed};
 use crate::routes::upload::{single_file, upload_slot};
 use crate::serde_support::double_option;

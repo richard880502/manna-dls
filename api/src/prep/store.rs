@@ -189,7 +189,7 @@ pub async fn update(
 
 /// 刪除備課: hides the session and every worksheet made in it from the teacher (404 from then
 /// on) and keeps them, with the turns, for the research record. The rows of the attached pictures
-/// go (their files must be gone already: [`super::images::purge_session`]). Logged as
+/// go (their files must be gone already: [`crate::request_images::purge_session`]). Logged as
 /// `prep_session_deleted`. Returns the ids of the worksheets deleted with the session.
 pub async fn delete(db: &PgPool, id: i64, teacher_id: i64) -> sqlx::Result<Vec<i64>> {
     let mut tx = db.begin().await?;
@@ -996,7 +996,7 @@ pub struct Turn {
     pub created_at: DateTime<Utc>,
     pub finished_at: Option<DateTime<Utc>>,
     /// The pictures the teacher attached to the request (`[]` without any).
-    pub images: Vec<super::images::PrepImage>,
+    pub images: Vec<crate::request_images::PrepImage>,
     /// `"ocr"` while the turn waits for its worksheet sample to be read by OCR
     /// (「Manna 正在辨識掃描檔（3／8 頁）」); absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1305,7 +1305,7 @@ pub async fn session(state: &AppState, id: i64) -> AppResult<Session> {
     let pictures_window = pictures_window_secs(state);
     let mut pending: Vec<(Turn, Option<TurnRow>)> = Vec::with_capacity(rows.len());
     let turn_ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
-    let mut attached = super::images::for_turns(&state.db, &turn_ids).await?;
+    let mut attached = crate::request_images::for_turns(&state.db, &turn_ids).await?;
     let mut latest_content: HashMap<i64, Option<crate::worksheet::Content>> = HashMap::new();
     // The turns' worksheets, templates and OCR progress, each read once for all of them.
     let ids = |f: fn(&TurnRow) -> Option<i64>| -> Vec<i64> {

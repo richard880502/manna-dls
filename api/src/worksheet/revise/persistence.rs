@@ -44,7 +44,7 @@ pub struct Proposal {
     /// the teacher accepts (docs/API.md「改圖片」).
     pub picture_actions: Vec<PictureAction>,
     /// The pictures the teacher attached to the request.
-    pub images: Vec<crate::prep::images::PrepImage>,
+    pub images: Vec<crate::request_images::PrepImage>,
     pub interaction_id: Option<i64>,
     pub accepted_version_no: Option<i32>,
     pub created_at: DateTime<Utc>,
@@ -150,7 +150,7 @@ pub async fn open(db: &PgPool, worksheet_id: i64) -> sqlx::Result<Vec<Proposal>>
     .await?;
     let mut proposals: Vec<Proposal> = rows.into_iter().map(Proposal::from).collect();
     let ids: Vec<i64> = proposals.iter().map(|p| p.id).collect();
-    let mut images = crate::prep::images::for_proposals(db, &ids).await?;
+    let mut images = crate::request_images::for_proposals(db, &ids).await?;
     for p in &mut proposals {
         p.images = images.remove(&p.id).unwrap_or_default();
     }
@@ -203,7 +203,7 @@ pub async fn get(db: &PgPool, worksheet_id: i64, id: i64) -> AppResult<Proposal>
     let mut proposal = row
         .map(Proposal::from)
         .ok_or_else(|| AppError::not_found("找不到這個修改。"))?;
-    proposal.images = crate::prep::images::for_proposals(db, &[id])
+    proposal.images = crate::request_images::for_proposals(db, &[id])
         .await?
         .remove(&id)
         .unwrap_or_default();
