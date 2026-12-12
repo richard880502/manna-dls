@@ -1,10 +1,8 @@
 import { TextPolishButton, WorksheetPolish } from "./TextPolish";
 import { REQUEST_MAX } from "../../lib/create";
-import { OBJECTIVE_KIND_LABEL } from "../../lib/objectives";
-import { useNow } from "../../lib/useNow";
 import { useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import type { ExitKind, WorksheetSettings, WorksheetState, WsJob, WsLevel, WsOutput } from "../../api/types";
+import type { WorksheetSettings, WsLevel, WsOutput } from "../../api/types";
 import {
   COMPREHENSION_NO_WORD_BANK,
   OUTPUT_LABEL,
@@ -19,27 +17,21 @@ import {
 } from "../../lib/bloom";
 import {
   ANSWER_FORMATS,
-  EXIT_KIND_LABEL,
   GENERATION_SETTINGS,
-  INFO_FUNCTION_LABEL,
   LEVELS,
   LEVEL_LABEL,
   MATERIAL_TYPES,
-  STEP_LABEL,
   STUDENT_TASKS,
   STUDENT_TASK_GROUPS,
   TIERED_FORMATS,
   TIERED_VERSIONS_NOTE,
   VERSIONS_HEADING,
-  briefIsEmpty,
-  emptyBrief,
   toggleIn,
 } from "../../lib/worksheet";
-import { hasObjectives, isFromFields, syncedObjectives } from "../../lib/objectives";
-import { AiContextPanel } from "../AiContextPanel";
-import { RunProgressPanel, useRunPanel } from "../RunProgress";
-import { PROGRESS_WORDS } from "../../lib/progress";
-import { ErrorText, MannaWorking } from "../common";
+import { hasObjectives, syncedObjectives } from "../../lib/objectives";
+import { WorksheetRunProgress } from "./RunProgress";
+import { CarriedFromLesson } from "./CarriedFromLesson";
+import { ErrorText } from "../common";
 import { LongMaterialNotice, MaterialFixButtons } from "../material/LongMaterial";
 import { RETRY, isLongMaterial, usedParagraphCount } from "../../lib/longMaterial";
 import { ObjectiveFields } from "../objectives/ObjectiveFields";
@@ -67,92 +59,6 @@ const GENERATE_LABEL: Record<WsOutput, string> = {
 
 const SHOW_OBJECTIVES = "顯示學習目標";
 const OPTIONS_OBJECTIVES_HINT = "選填，一行一項，各寫一項就好。Manna 出題時會照這兩個目標，並印在學習單最上面。";
-
-/** What each step of a run is doing; the teacher can leave and come back. */
-export function ProgressPanel({ jobs }: { jobs: WsJob[] }) {
-  const [now] = useNow(true);
-  const started = jobs
-    .map((j) => (j.started_at ? new Date(j.started_at).getTime() : NaN))
-    .filter((t) => !Number.isNaN(t))
-    .sort((a, b) => a - b)[0];
-  const elapsed = started ? Math.max(0, Math.round((now - started) / 1000)) : 0;
-
-  return (
-    <div className="manna-well manna-progress ws-progress">
-      {/* The live region is the step list (and its title); the ticking seconds below stay out of it. */}
-      <div role="status" aria-label="產生進度">
-        <MannaWorking announce={false}>
-          Manna 正在產生
-        </MannaWorking>
-        <ol className="ws-steps">
-          {jobs.map((job) => (
-            <li key={job.id} className={`is-${job.status}`}>
-              <span className="ws-step-name">{STEP_LABEL[job.step]}</span>
-              <span className="ws-step-state">{jobStateText(job)}</span>
-            </li>
-          ))}
-        </ol>
-      </div>
-      <p className="why">
-        已經 {elapsed} 秒。每一步通常要 15 到 110 秒。你可以先離開這一頁，好了會留在這份學習單裡。
-      </p>
-    </div>
-  );
-}
-
-/**
- * While a run goes on: its steps (「進度」, docs/API.md「產生進度」), which stay a moment once done
- * and stay when a step failed. A run without steps (an older server or run) shows the job rows as
- * before; a closed panel leaves a working line while the run goes on.
- */
-export function WorksheetRunProgress({
-  state,
-  onCancelled,
-}: {
-  state: Pick<WorksheetState, "id" | "jobs" | "running" | "progress">;
-  onCancelled?: () => void;
-}) {
-  const progress = state.progress ?? null;
-  const runNo = state.jobs[0]?.run_no;
-  const panel = useRunPanel(progress, runNo === undefined ? null : `${state.id}:${runNo}`);
-  if (!progress) return state.running ? <ProgressPanel jobs={state.jobs} /> : null;
-  if (panel.visible) return <RunProgressPanel progress={progress} onClose={panel.close} onCancelled={onCancelled} className="ws-progress" />;
-  return state.running ? (
-    <MannaWorking className="manna-label ws-progress">
-      {PROGRESS_WORDS.stillWorking}
-    </MannaWorking>
-  ) : null;
-}
-
-export function jobStateText(job: WsJob): string {
-  if (job.status === "queued") return "排隊中";
-  if (job.status === "running") return `進行中${job.phase ? `：${job.phase}` : ""}`;
-  if (job.outcome === "shown") return "完成";
-  if (job.outcome === "skipped") return `略過${job.message ? `：${job.message}` : ""}`;
-  return `沒有成功${job.message ? `：${job.message}` : ""}`;
-}
-
-/** After a run: the steps that did not make it, said plainly. Nothing here blocks editing. */
-export function RunOutcome({ jobs, context: withContext = true }: { jobs: WsJob[]; context?: boolean }) {
-  const failed = jobs.filter((j) => j.status === "done" && j.outcome !== "shown" && j.outcome !== "skipped");
-  // 「Manna 已帶入的資訊」: the workspace keeps it in its ⓘ (`context={false}`).
-  const context = withContext ? (jobs.find((j) => j.context.length > 0)?.context ?? []) : [];
-  if (failed.length === 0 && context.length === 0) return null;
-  return (
-    <div className="ws-run-outcome">
-      {failed.length > 0 && (
-        <ul className="ws-failed" aria-label="沒有成功的步驟">
-          {failed.map((j) => (
-            <li key={j.id}>
-              {STEP_LABEL[j.step]}沒有成功{j.message ? `：${j.message}` : "。"}你可以自己寫，或按那一區塊的「重新產生」。
-            </li>
-          ))}
-        </ul>
-      )}
-      {context.length > 0 && <AiContextPanel items={context} />}
-    </div>
-  );
-}
 
 interface OptionsViewProps {
   ws: WorksheetController;
@@ -200,7 +106,7 @@ export function OptionsView({
     if (el.getBoundingClientRect().top < 0) scrollToEl(el, "start");
   }, [running0]);
   if (!state) return null;
-  const { settings, suggested, brief, content } = state;
+  const { settings, suggested } = state;
   const running = state.running;
   const locked = running || ws.busy;
   const fromLesson = state.lesson !== null;
@@ -252,10 +158,6 @@ export function OptionsView({
       suggested.generation.length +
       suggested.levels.length >
     0;
-
-  // The objectives of the two fields are edited above; the lesson's (and the teacher's own on the sheet) here.
-  const carried = content.objectives.filter((o) => !isFromFields(o));
-  const hasCarried = carried.length > 0 || !briefIsEmpty(brief);
 
   /**
    * One of the two objective fields changed: the worksheet's objectives follow (and, given where
@@ -437,152 +339,7 @@ export function OptionsView({
         </div>
       </section>
 
-      {hasCarried && (
-        <section className="ws-carried" aria-labelledby={`${ids}-carried`}>
-          <div className="head-row">
-            <h2 id={`${ids}-carried`}>從課例帶入的內容</h2>
-            <button
-              type="button"
-              className="text-link is-plain"
-              disabled={locked}
-              onClick={() => {
-                ws.setBrief(() => emptyBrief());
-                ws.setContent((c) => ({ ...c, objectives: c.objectives.filter(isFromFields) }));
-              }}
-            >
-              全部不帶入
-            </button>
-          </div>
-          <p className="quiet-note">這些只是起點。可以改、可以拿掉；在這裡改不會動到課例。</p>
-
-          {carried.length > 0 && (
-            <div role="group" aria-label="帶入的學習目標">
-              <p className="ws-sub">學習目標</p>
-              <ul className="ws-carried-list">
-                {carried.map((o, i) => (
-                  <li key={o.id}>
-                    <span className="soft-tag">{OBJECTIVE_KIND_LABEL[o.type]}</span>
-                    <input
-                      type="text"
-                      lang="en"
-                      aria-label={`學習目標 ${i + 1}`}
-                      value={o.student_facing_en}
-                      placeholder={o.text || "I can …"}
-                      disabled={locked}
-                      onChange={(e) =>
-                        ws.setContent((c) => ({
-                          ...c,
-                          objectives: c.objectives.map((x) =>
-                            x.id === o.id ? { ...x, student_facing_en: e.target.value } : x,
-                          ),
-                        }))
-                      }
-                    />
-                    <button
-                      type="button"
-                      className="text-link is-plain"
-                      aria-label={`拿掉學習目標 ${i + 1}`}
-                      disabled={locked}
-                      onClick={() =>
-                        ws.setContent((c) => ({ ...c, objectives: c.objectives.filter((x) => x.id !== o.id) }))
-                      }
-                    >
-                      拿掉
-                    </button>
-                    {o.text && <p className="quiet-note">{o.text}</p>}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {brief.tasks.length > 0 && (
-            <div role="group" aria-label="帶入的問題與任務">
-              <p className="ws-sub">問題與任務</p>
-              <ul className="ws-carried-list">
-                {brief.tasks.map((t, i) => (
-                  <li key={t.id}>
-                    {t.function && <span className="soft-tag">{INFO_FUNCTION_LABEL[t.function]}</span>}
-                    <input
-                      type="text"
-                      aria-label={`帶入的任務 ${i + 1}`}
-                      value={t.text}
-                      disabled={locked}
-                      onChange={(e) =>
-                        ws.setBrief((b) => ({
-                          ...b,
-                          tasks: b.tasks.map((x) => (x.id === t.id ? { ...x, text: e.target.value } : x)),
-                        }))
-                      }
-                    />
-                    <button
-                      type="button"
-                      className="text-link is-plain"
-                      aria-label={`拿掉任務 ${i + 1}`}
-                      disabled={locked}
-                      onClick={() => ws.setBrief((b) => ({ ...b, tasks: b.tasks.filter((x) => x.id !== t.id) }))}
-                    >
-                      拿掉
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          <TextList
-            title="暖身想法"
-            itemName="暖身想法"
-            values={brief.warmup}
-            locked={locked}
-            onChange={(warmup) => ws.setBrief((b) => ({ ...b, warmup }))}
-          />
-          <TextList
-            title="關鍵字彙"
-            itemName="關鍵字"
-            values={brief.vocabulary}
-            locked={locked}
-            lang="en"
-            onChange={(vocabulary) => ws.setBrief((b) => ({ ...b, vocabulary }))}
-          />
-          {brief.exit_ticket.length > 0 && (
-            <div role="group" aria-label="帶入的 Exit ticket">
-              <p className="ws-sub">Exit ticket</p>
-              <ul className="ws-carried-list">
-                {brief.exit_ticket.map((e, i) => (
-                  // oxlint-disable-next-line react/no-array-index-key -- plain strings, edited in place
-                  <li key={i}>
-                    <span className="soft-tag">{EXIT_KIND_LABEL[e.kind as ExitKind]}</span>
-                    <input
-                      type="text"
-                      aria-label={`帶入的 Exit ticket ${i + 1}`}
-                      value={e.text}
-                      disabled={locked}
-                      onChange={(ev) =>
-                        ws.setBrief((b) => ({
-                          ...b,
-                          exit_ticket: b.exit_ticket.map((x, j) => (j === i ? { ...x, text: ev.target.value } : x)),
-                        }))
-                      }
-                    />
-                    <button
-                      type="button"
-                      className="text-link is-plain"
-                      aria-label={`拿掉 Exit ticket ${i + 1}`}
-                      disabled={locked}
-                      onClick={() =>
-                        ws.setBrief((b) => ({ ...b, exit_ticket: b.exit_ticket.filter((_, j) => j !== i) }))
-                      }
-                    >
-                      拿掉
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </section>
-      )}
+      <CarriedFromLesson ws={ws} locked={locked} />
 
       {!running &&
         !longSeen &&
@@ -675,53 +432,6 @@ export function OptionsView({
           : "會同時產生學生版和教師版；教師版每一題都標出 Bloom 層次。"}
         {state.generated ? "再產生一次會換掉目前的區塊；之前的內容仍在版本紀錄裡。" : ""}
       </p>
-    </div>
-  );
-}
-
-function TextList({
-  title,
-  itemName,
-  values,
-  locked,
-  lang,
-  onChange,
-}: {
-  title: string;
-  itemName: string;
-  values: string[];
-  locked: boolean;
-  lang?: string;
-  onChange: (next: string[]) => void;
-}) {
-  if (values.length === 0) return null;
-  return (
-    <div role="group" aria-label={`帶入的${title}`}>
-      <p className="ws-sub">{title}</p>
-      <ul className="ws-carried-list">
-        {values.map((value, i) => (
-          // oxlint-disable-next-line react/no-array-index-key -- plain strings, edited in place
-          <li key={i}>
-            <input
-              type="text"
-              lang={lang}
-              aria-label={`帶入的${itemName} ${i + 1}`}
-              value={value}
-              disabled={locked}
-              onChange={(e) => onChange(values.map((v, j) => (j === i ? e.target.value : v)))}
-            />
-            <button
-              type="button"
-              className="text-link is-plain"
-              aria-label={`拿掉${itemName} ${i + 1}`}
-              disabled={locked}
-              onClick={() => onChange(values.filter((_, j) => j !== i))}
-            >
-              拿掉
-            </button>
-          </li>
-        ))}
-      </ul>
     </div>
   );
 }

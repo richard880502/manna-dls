@@ -30,7 +30,7 @@ import { BloomDistribution } from "./Bloom";
 import { SheetText } from "./SheetText";
 import { LostNotes, useBlockRevise } from "./BlockRevise";
 import { LessonLinkControls } from "./LessonLink";
-import { RunOutcome, WorksheetRunProgress } from "./OptionsView";
+import { RunOutcome, WorksheetRunProgress } from "./RunProgress";
 import { SopSyncNotice } from "./SopSync";
 import type { WorksheetController } from "./useWorksheet";
 import { BlockSection, type BlockTarget } from "./BlockSection";
