@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 use crate::text::clip_chars;
+use crate::worksheet::AnswerFormat;
 use crate::worksheet::{Block, BlockKind, Content, ScaffoldType};
 
 /// Summarize scaffolds without including any reference answers.
@@ -96,7 +97,10 @@ pub fn outline(title: &str, content: &Content, labels: &HashMap<String, String>)
             out.push(format!(
                 "  第 {} 題（{}）：{}",
                 k + 1,
-                i.answer_format.as_deref().unwrap_or("未指定"),
+                i.format()
+                    .as_ref()
+                    .map(AnswerFormat::as_str)
+                    .unwrap_or("未指定"),
                 clip_chars(i.prompt.trim(), 120)
             ));
         }

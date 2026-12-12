@@ -655,8 +655,8 @@ fn block_text(no: usize, b: &Block, several: bool, out: &mut Vec<String>) {
         }
         n += 1;
         let mut tags = Vec::new();
-        if let Some(f) = &it.answer_format {
-            tags.push(f.clone());
+        if let Some(f) = it.format() {
+            tags.push(String::from(f));
         }
         if let Some(bloom) = it.bloom {
             tags.push(format!("Bloom：{}", bloom.label()));

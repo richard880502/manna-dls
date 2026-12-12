@@ -11,6 +11,7 @@ use crate::worksheet::revise::sheet_index;
 use crate::worksheet::store::Worksheet;
 use crate::worksheet::table::{self, RawTable};
 use crate::worksheet::template::{RawOutItem, RawSectionOut};
+use crate::worksheet::AnswerFormat;
 use crate::worksheet::{Audience, Block, Content, Item, ItemTable, Level, Origin, FMT_TABLE};
 
 /// A block's name in the reply: 「B 區」, or its title when it is not lettered.
@@ -101,9 +102,9 @@ fn keep_table_when_left_out(it: &mut RawOutItem, old: Option<&Item>) {
     if it.answer_format.trim() != FMT_TABLE || it.table.is_some() {
         return;
     }
-    let Some(old) = old.filter(|o| {
-        o.answer_format.as_deref() == Some(FMT_TABLE) && o.prompt.trim() == it.prompt.trim()
-    }) else {
+    let Some(old) = old
+        .filter(|o| o.format() == Some(AnswerFormat::Table) && o.prompt.trim() == it.prompt.trim())
+    else {
         return;
     };
     let Some(table) = old.table.as_ref() else {
@@ -215,7 +216,9 @@ pub(super) fn revised_block(
                 // the one it had.
                 organizer: it.organizer.clone().or_else(|| {
                     replaced
-                        .filter(|i| i.answer_format.as_deref() == Some(it.answer_format.as_str()))
+                        .filter(|i| {
+                            i.format() == Some(AnswerFormat::from(it.answer_format.as_str()))
+                        })
                         .and_then(|i| i.organizer.clone())
                 }),
             }
@@ -231,7 +234,7 @@ pub(super) fn same_content(a: &Block, b: &Block) -> bool {
             .iter()
             .map(|i| {
                 (
-                    i.answer_format.clone(),
+                    i.format().map(String::from),
                     i.prompt.clone(),
                     i.options.clone(),
                     i.answer.clone(),

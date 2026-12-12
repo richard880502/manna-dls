@@ -11,7 +11,8 @@ use super::super::activity_outline::scaffolds_line;
 use super::tools::Work;
 use crate::text::clip_chars;
 use crate::worksheet::images::{actions, SlotState};
-use crate::worksheet::{Block, Content, ScaffoldType, VocabLang, FMT_TABLE};
+use crate::worksheet::AnswerFormat;
+use crate::worksheet::{Block, Content, ScaffoldType, VocabLang};
 
 /// One line of 「這一輪改了」 (`PrepChatResult.changes`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -84,13 +85,16 @@ pub fn compact(
             let mut line = format!(
                 "  第 {} 題（{}{no}）：{}",
                 k + 1,
-                i.answer_format.as_deref().unwrap_or("未指定"),
+                i.format()
+                    .as_ref()
+                    .map(AnswerFormat::as_str)
+                    .unwrap_or("未指定"),
                 clip_chars(i.prompt.trim(), 160)
             );
             if let Some(t) = i
                 .table
                 .as_ref()
-                .filter(|_| i.answer_format.as_deref() == Some(FMT_TABLE))
+                .filter(|_| i.format() == Some(AnswerFormat::Table))
             {
                 line.push_str(&format!(
                     "［表格 欄：{}｜列：{}］",
@@ -155,7 +159,7 @@ pub fn fake_blocks(content: &Content, labels: &HashMap<String, String>) -> Value
             "has_vocabulary": !b.vocabulary.is_empty(),
             "slots": b.image_slots.iter().map(|s| s.id.clone()).collect::<Vec<_>>(),
             "items": b.items.iter().map(|i| json!({
-                "answer_format": i.answer_format, "prompt": i.prompt,
+                "answer_format": i.format().map(String::from), "prompt": i.prompt,
                 "options": i.options, "answer": i.answer,
                 "table": i.table.as_ref().map(crate::worksheet::table::RawTable::from),
             })).collect::<Vec<_>>(),
@@ -177,17 +181,20 @@ fn block_parts(before: &Block, after: &Block) -> Vec<String> {
     for k in 0..n {
         let (b, a) = (&before.items[k], &after.items[k]);
         let no = k + 1;
-        if b.answer_format != a.answer_format && a.answer_format.as_deref() == Some(FMT_TABLE) {
+        if b.format() != a.format() && a.format() == Some(AnswerFormat::Table) {
             let cols = a
                 .table
                 .as_ref()
                 .map(|t| format!("（欄：{}）", t.columns.join("、")))
                 .unwrap_or_default();
             parts.push(format!("第 {no} 題改成表格整理{cols}"));
-        } else if b.answer_format != a.answer_format {
+        } else if b.format() != a.format() {
             parts.push(format!(
                 "第 {no} 題改成{}",
-                a.answer_format.as_deref().unwrap_or("未指定")
+                a.format()
+                    .as_ref()
+                    .map(AnswerFormat::as_str)
+                    .unwrap_or("未指定")
             ));
         } else if b.prompt != a.prompt {
             parts.push(format!("第 {no} 題改了題目"));
