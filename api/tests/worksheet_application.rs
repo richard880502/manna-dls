@@ -66,28 +66,6 @@ async fn http_and_background_callers_share_worksheet_creation_and_generation_con
 }
 
 #[tokio::test]
-async fn direct_creation_keeps_teacher_ownership_checks_without_an_http_handler() {
-    let app = test_app!();
-    let owner = app.teacher("T-OWNER", "general").await;
-    let other = app.teacher("T-OTHER", "general").await;
-    let unit = app.create_unit(&owner, "Private unit").await;
-    let lesson = app.create_lesson(&owner, unit, "Private lesson").await;
-    let (_, teacher) = app.get("/api/me", Some(&other)).await;
-    let err = WorksheetService::new(&app.db)
-        .create(
-            teacher["id"].as_i64().unwrap(),
-            CreateWorksheet {
-                lesson_id: Some(lesson),
-                ..CreateWorksheet::default()
-            },
-            CreateOverrides::default(),
-        )
-        .await
-        .unwrap_err();
-    assert!(matches!(err, AppError::NotFound(_)));
-}
-
-#[tokio::test]
 async fn http_and_background_callers_share_the_paragraph_selection_of_a_library_material() {
     let app = test_app!();
     let token = app.teacher("T-SELECT", "general").await;

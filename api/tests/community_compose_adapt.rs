@@ -340,30 +340,22 @@ async fn a_text_the_model_cannot_use_fails_every_block_and_changes_nothing() {
 }
 
 #[tokio::test]
-async fn a_provider_error_fails_that_block_and_the_next_one_still_runs() {
+async fn a_provider_error_or_timeout_fails_that_block_and_the_next_one_still_runs() {
     let app = test_app!();
-    let (t, tid) = app.teacher_with_id("T-AD-ERR", "general").await;
-    let (ws, blocks) = generated(&app, &t, 2).await;
-    new_passage(&app, &t, ws, "FAKE_ERROR").await;
-    begin(&app, ws, tid, &blocks).await;
-    let done = until_ended(&app, &t, ws).await;
-    assert_eq!(done["status"], "done", "{done}");
-    assert_eq!(
-        (done["failed"].as_i64(), done["adjusted"].as_i64()),
-        (Some(2), Some(0))
-    );
-}
-
-#[tokio::test]
-async fn a_timeout_fails_that_block_and_the_next_one_still_runs() {
-    let app = test_app!();
-    let (t, tid) = app.teacher_with_id("T-AD-TIMEOUT", "general").await;
-    let (ws, blocks) = generated(&app, &t, 2).await;
-    new_passage(&app, &t, ws, "FAKE_TIMEOUT").await;
-    begin(&app, ws, tid, &blocks).await;
-    let done = until_ended(&app, &t, ws).await;
-    assert_eq!(done["status"], "done", "{done}");
-    assert_eq!(done["failed"], 2);
+    for (code, marker) in [("T-AD-ERR", "FAKE_ERROR"), ("T-AD-TIMEOUT", "FAKE_TIMEOUT")] {
+        let (t, tid) = app.teacher_with_id(code, "general").await;
+        let (ws, blocks) = generated(&app, &t, 2).await;
+        new_passage(&app, &t, ws, marker).await;
+        begin(&app, ws, tid, &blocks).await;
+        let done = until_ended(&app, &t, ws).await;
+        assert_eq!(done["status"], "done", "{marker}: {done}");
+        assert_eq!(done["failed"], 2, "{marker}: {done}");
+        assert_eq!(
+            (done["failed"].as_i64(), done["adjusted"].as_i64()),
+            (Some(2), Some(0)),
+            "{marker}: {done}"
+        );
+    }
 }
 
 #[tokio::test]

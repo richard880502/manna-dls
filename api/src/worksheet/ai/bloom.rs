@@ -1426,6 +1426,19 @@ mod tests {
         assert_eq!(c.settings.levels, [Level::Standard]);
         assert_eq!(c.settings.question_count, Some(8));
         assert!(c.settings.normalised().is_ok());
+        let few = Settings {
+            output: Output::Comprehension,
+            question_count: Some(4),
+            ..Settings::default()
+        };
+        let c = chosen_for(&few, &bl::plan(&few));
+        assert!(
+            c.reasons
+                .iter()
+                .any(|r| r == "題數：共 4 題，比層次少，所以從淺到深挑 4 個層次，各 1 題。"),
+            "{:?}",
+            c.reasons
+        );
         let t = Settings {
             output: Output::Tiered,
             ..Settings::default()

@@ -672,17 +672,6 @@ C-Q3,Malala,Longman 3 L1,語言形式,遷移,Q9,還有哪些相關內容這次�
     }
 
     #[test]
-    fn csv_unequal_lengths_is_explained() {
-        let text = "範例編號,出處單元,教材,單元類型,可以遷移到新情境的重要概念,題號,題目,範例文字,版本,修改日期\n\
-A-Q1,Battling Fake News,New Headway 5 L2,口語表達,澄清立場,Q1,你希望學生學會什麼？,範例文字一,研究版\n";
-        let error = parse_csv(&csv_bytes(text)).expect_err("the row has one field too few");
-        assert_eq!(
-            error,
-            "第 2 列：欄位數和標題列不一樣（可能多了或少了逗號；含逗號的內容要用雙引號包起來）。"
-        );
-    }
-
-    #[test]
     fn same_unit_matches_normalized_titles() {
         assert!(same_unit("Battling Fake News", "battling fake news (L2)"));
         assert!(same_unit("battling fake news (L2)", "Battling Fake News"));
@@ -814,14 +803,23 @@ C-Q3,Malala,Longman 3 L1,文本讀寫,遷移,Q3,這個重點可能哪裡難教�
     }
 
     #[test]
-    fn csv_refuses_a_date_it_cannot_read() {
-        let text = "範例編號,出處單元,教材,單元類型,可以遷移到新情境的重要概念,題號,題目,範例文字,版本,修改日期\n\
-A-Q1,Battling Fake News,New Headway 5 L2,口語表達,澄清立場,Q1,你希望學生學會什麼？,範例文字一,研究版,12/6/2026\n";
-        let error = parse_csv(&csv_bytes(text)).expect_err("12/6/2026 is not a date");
-        assert_eq!(
-            error,
-            "第 2 列：修改日期要寫成 2026-12-06 或 2026/12/6 這樣的格式。"
-        );
+    fn csv_explains_a_row_it_cannot_read() {
+        let header = "範例編號,出處單元,教材,單元類型,可以遷移到新情境的重要概念,題號,題目,範例文字,版本,修改日期\n";
+        let row = "A-Q1,Battling Fake News,New Headway 5 L2,口語表達,澄清立場,Q1,你希望學生學會什麼？,範例文字一,研究版";
+        let cases = [
+            (
+                format!("{header}{row}\n"),
+                "第 2 列：欄位數和標題列不一樣（可能多了或少了逗號；含逗號的內容要用雙引號包起來）。",
+            ),
+            (
+                format!("{header}{row},12/6/2026\n"),
+                "第 2 列：修改日期要寫成 2026-12-06 或 2026/12/6 這樣的格式。",
+            ),
+        ];
+        for (text, expected) in cases {
+            let error = parse_csv(&csv_bytes(&text)).expect_err("the file is refused");
+            assert_eq!(error, expected, "{text:?}");
+        }
     }
 
     #[test]
