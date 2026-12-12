@@ -1,8 +1,7 @@
 //! A background job keeps the text model it started with, even when the PI switches the model
 //! while it runs (docs/API.md「文字模型設定」); a job started after the switch uses the new one.
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::fixtures::passage;

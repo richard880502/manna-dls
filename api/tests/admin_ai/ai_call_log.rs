@@ -3,8 +3,7 @@
 //! once, and a call keeps the guard's transport retries whether it succeeded or failed (the
 //! habit extraction included). The OpenAI calls go to a local stand-in; no network.
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;

@@ -1,7 +1,6 @@
 //! 貼紙 (docs/COMMUNITY.md「貼紙」): one preset sticker per teacher per shared worksheet; the
 //! author sees counts only, never who gave them.
-#[macro_use]
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use serde_json::{json, Value};

@@ -2,8 +2,7 @@
 //! what the teacher types (prep messages, block revisions), confirmed with one tap; free-form
 //! habits with a scope and personal-information checks; 100 habits; which habits a step receives
 //! when there are many; the incremental Graphiti index.
-#[macro_use]
-mod common;
+use crate::common;
 
 use std::sync::atomic::Ordering;
 use std::time::Duration;

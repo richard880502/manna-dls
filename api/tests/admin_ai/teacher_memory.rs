@@ -1,8 +1,7 @@
 //! Issue #82 (docs/TEACHER_MEMORY.md): confirmed teaching habits, their history, the PI switch
 //! (off: nothing changes; on: habits in the generation prompts and the option checks relaxed per
 //! confirmed habit), the optional Graphiti index and the internal model forwarder.
-#[macro_use]
-mod common;
+use crate::common;
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};

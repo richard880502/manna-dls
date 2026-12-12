@@ -3,8 +3,7 @@
 //! applies to new AI calls at once, is recorded per call in `ai_interactions`, and every change
 //! is logged. Contract: docs/API.md「文字模型設定」.
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 

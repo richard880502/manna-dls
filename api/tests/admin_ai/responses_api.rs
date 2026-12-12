@@ -4,8 +4,7 @@
 //! with the reasoning sent back, the tokens kept, 400 and 429 handled like every other call, and
 //! the PI's test of an OpenAI model that also tries the chat's call. No network.
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 

@@ -1,8 +1,7 @@
 //! 回報 (docs/COMMUNITY.md「回報」): a teacher reports a post on the wall, the PI decides. What
 //! is never exposed: reports to the author or other teachers, the note to anyone but the PI,
 //! the note's words to the research log.
-#[macro_use]
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use serde_json::{json, Value};

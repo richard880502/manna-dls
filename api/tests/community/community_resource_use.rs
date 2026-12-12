@@ -1,8 +1,7 @@
 //! 搭配資源 (docs/COMMUNITY.md「資源用在學習單」): a teacher attaches a community resource to her
 //! own worksheet as a reference for herself. It is a live reference that never travels with the
 //! worksheet.
-#[macro_use]
-mod common;
+use crate::common;
 
 use std::future::Future;
 use std::time::Duration;

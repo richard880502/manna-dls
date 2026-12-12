@@ -1,6 +1,5 @@
 //! 挑大題合成 (docs/COMMUNITY.md): one private worksheet made of blocks of several shared ones.
-#[macro_use]
-mod common;
+use crate::common;
 
 use std::collections::HashSet;
 

@@ -2,8 +2,7 @@
 //! is revised one block at a time through the 「改這一區」 proposals and each result is applied by
 //! the server. Part C (compose) is not needed here: the `pending` rows are written by hand and
 //! `begin` is called as compose does; the page's poll (GET) starts the work.
-#[macro_use]
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

@@ -2,8 +2,7 @@
 //! limit of model calls per Taiwan day; a call over it is not sent, does not count, and tells the
 //! teacher why. Other roles, pictures, OCR and the memory index are not limited.
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use manna_api::ai::pipeline::MSG_DAILY_LIMIT;

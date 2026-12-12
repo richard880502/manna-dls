@@ -1,7 +1,6 @@
 //! A synchronous generation keeps its model through a repair, even during an admin switch.
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use axum::{extract::State, http::StatusCode, routing::post, Json, Router};
 use manna_api::{

@@ -3,8 +3,7 @@
 //! fake provider (slowed with `fake_latency_ms`): worksheets and prep turns run through the
 //! dispatcher, never more than `ai_max_running_jobs` at once.
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;

@@ -2,8 +2,7 @@
 //! older version (a new version, never an edit), who saved it and why, and the check of the
 //! `{{variables}}` a new version goes through.
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use std::collections::BTreeSet;
 
