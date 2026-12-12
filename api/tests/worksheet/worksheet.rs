@@ -2,8 +2,7 @@
 //! fake provider, label validation, versions and amount, per-block regeneration and undo, the
 //! lesson SOP prefill and sync-back, the vocabulary check, DOCX / PDF export and ownership.
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};

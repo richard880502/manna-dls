@@ -3,8 +3,7 @@
 //! server, 採用／放棄／再改一次, the block history and undo, ownership, notes for AI in the prompts,
 //! and the 409 of an editor that saves over a newer version.
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::fixtures::{passage, UMBRELLA_2};

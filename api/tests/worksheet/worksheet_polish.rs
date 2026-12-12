@@ -1,6 +1,5 @@
 //! Single-field polishing previews and applies without touching the rest of the worksheet.
-#[macro_use]
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use manna_api::worksheet::{store, Block, Item};

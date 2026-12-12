@@ -8,8 +8,7 @@
 //! (poppler-utils): without it locally the PDF test checks the 503 instead (CI installs it and
 //! checks the picture).
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use std::io::Cursor;
 use std::path::{Path, PathBuf};

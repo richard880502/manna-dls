@@ -1,6 +1,5 @@
 //! Compound worksheet/SOP commands commit both documents and their research event together.
-#[macro_use]
-mod common;
+use crate::common;
 
 use manna_api::application::worksheets::{
     synchronization as sync, CreateOverrides, CreateWorksheet, WorksheetService,

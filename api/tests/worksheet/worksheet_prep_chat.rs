@@ -2,8 +2,7 @@
 //! gets one conversation, made the first time it is asked for; the chat changes that worksheet;
 //! a worksheet converted from 初稿檢核 lets the chat read the draft's latest completed SIOP check.
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

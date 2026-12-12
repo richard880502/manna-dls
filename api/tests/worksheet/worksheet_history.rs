@@ -1,8 +1,7 @@
 //! #131 (製作歷程): every model call and every logged step of a worksheet names it, the worksheet
 //! says where it was started, and the history tables keep every row (migration 0064).
 
-#[macro_use]
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use serde_json::{json, Value};
