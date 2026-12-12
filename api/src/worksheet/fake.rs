@@ -822,18 +822,6 @@ pub fn exit_ticket(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Val
     json!({ "estimated_minutes": if count <= 2 { 3 } else { 5 }, "items": items })
 }
 
-#[allow(dead_code)]
-const ALL_FORMATS_COVERED: [&str; 8] = [
-    FMT_BLANK,
-    FMT_CHOICE,
-    FMT_TRUE_FALSE,
-    FMT_MATCHING,
-    FMT_SHORT,
-    FMT_TABLE,
-    FMT_ORGANIZER,
-    FMT_PARAGRAPH,
-];
-
 // ---------------------------------------------------------------- templates (我的學習單版型)
 
 /// Call A: every `## <title>` line of the worksheet is one outline item (three generic ones

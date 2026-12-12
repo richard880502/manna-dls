@@ -26,8 +26,6 @@ const DEFAULT_LIMIT: i64 = 30;
 pub enum Kind {
     Borrowed,
     Sticker,
-    ReflectionDue,
-    CoreRevisionDue,
 }
 
 impl Kind {
@@ -35,8 +33,6 @@ impl Kind {
         match self {
             Kind::Borrowed => "borrowed",
             Kind::Sticker => "sticker",
-            Kind::ReflectionDue => "reflection_due",
-            Kind::CoreRevisionDue => "core_revision_due",
         }
     }
 }
