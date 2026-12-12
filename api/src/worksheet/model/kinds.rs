@@ -1,8 +1,8 @@
-use crate::text::clip_chars;
-use crate::worksheet::{
+use super::{
     Level, FMT_BLANK, FMT_CHOICE, FMT_MATCHING, FMT_ORGANIZER, FMT_PARAGRAPH, FMT_SHORT, FMT_TABLE,
     FMT_TRUE_FALSE, GEN_FRAMES, GEN_WARMUP, GEN_WORD_LIST,
 };
+use crate::text::clip_chars;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
 
