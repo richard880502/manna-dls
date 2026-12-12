@@ -101,7 +101,7 @@ pub(crate) static HANDLERS: [Handler; 8] = [
         on_cancel: None,
         fail: |s, _, id, m| {
             Box::pin(async move {
-                crate::prep::draft_review::check::close_failed(&s.db, id, m)
+                crate::prep::draft_review::store::close_failed(&s.db, id, m)
                     .await
                     .map(|_| ())
             })

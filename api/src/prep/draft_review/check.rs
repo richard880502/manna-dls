@@ -5,18 +5,18 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sqlx::{PgExecutor, PgPool};
+use sqlx::PgExecutor;
 
 use crate::ai::schema::{enum_of, obj};
 use crate::audit::log_usage;
 use crate::error::AppResult;
 use crate::generation::{call_in, nothing, prep_snapshot, Call, CallFailure, Checked};
 use crate::prep::selfcheck::{self, Rating, SiopItem};
-use crate::queue::handlers::REF_DRAFT_REVIEW_CHECK;
 use crate::unit_core::{self, CoreAnswer};
 use crate::worksheet::assemble::letter;
-use crate::worksheet::Material;
 use crate::AppState;
+
+use super::store::{self, Input};
 
 pub(crate) const KEY: &str = "siop_draft_check";
 pub(crate) const MSG_FAILED: &str = "初稿檢核沒有完成，請再試一次。";
@@ -333,18 +333,6 @@ fn numbered(blocks: &[DraftBlock]) -> (String, BTreeMap<String, Evidence>) {
     (draft, locations)
 }
 
-#[derive(sqlx::FromRow)]
-struct Input {
-    review_id: i64,
-    teacher_id: i64,
-    unit_id: Option<i64>,
-    version_no: i32,
-    passage: sqlx::types::Json<Material>,
-    class_profile: String,
-    blocks: sqlx::types::Json<Vec<DraftBlock>>,
-    core_context: sqlx::types::Json<Vec<CoreAnswer>>,
-}
-
 type ResultItems = (Vec<Judgement>, Vec<i64>);
 
 async fn judge(
@@ -470,34 +458,18 @@ async fn judge(
 }
 
 pub(crate) async fn run(state: &AppState, check_id: i64) -> AppResult<()> {
-    let input: Option<Input> = sqlx::query_as(
-        "SELECT c.review_id, r.teacher_id, r.unit_id, c.version_no, r.passage, r.class_profile, v.blocks, c.core_context
-           FROM draft_review_checks c
-           JOIN draft_reviews r ON r.id = c.review_id
-           JOIN draft_review_versions v ON (v.review_id, v.version_no) = (c.review_id, c.version_no)
-          WHERE c.id = $1 AND c.status = 'running'",
-    )
-    .bind(check_id)
-    .fetch_optional(&state.db)
-    .await?;
+    let input = store::check_input(&state.db, check_id).await?;
     let Some(input) = input else { return Ok(()) };
     let result = state.ai.pinned(judge(state, check_id, &input)).await;
     let mut tx = state.db.begin().await?;
     let changed = match result {
-        Ok(Ok((items, interactions))) => sqlx::query(
-            "UPDATE draft_review_checks SET status = 'done', items = $2, interaction_ids = $3,
-                    finished_at = now() WHERE id = $1 AND status = 'running'",
-        )
-        .bind(check_id)
-        .bind(sqlx::types::Json(items))
-        .bind(interactions)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected(),
-        Ok(Err(message)) => close_failed(&mut *tx, check_id, &message).await?,
+        Ok(Ok((items, interactions))) => {
+            store::finish_check(&mut *tx, check_id, items, interactions).await?
+        }
+        Ok(Err(message)) => store::close_failed(&mut *tx, check_id, &message).await?,
         Err(error) => {
             tracing::error!(check_id, %error, "draft review failed");
-            close_failed(&mut *tx, check_id, MSG_FAILED).await?
+            store::close_failed(&mut *tx, check_id, MSG_FAILED).await?
         }
     };
     if changed > 0 {
@@ -513,22 +485,6 @@ pub(crate) async fn run(state: &AppState, check_id: i64) -> AppResult<()> {
     Ok(())
 }
 
-pub(crate) async fn close_failed(
-    db: impl PgExecutor<'_>,
-    check_id: i64,
-    message: &str,
-) -> sqlx::Result<u64> {
-    Ok(sqlx::query(
-        "UPDATE draft_review_checks SET status = 'failed', error = $2, finished_at = now()
-          WHERE id = $1 AND status = 'running'",
-    )
-    .bind(check_id)
-    .bind(message)
-    .execute(db)
-    .await?
-    .rows_affected())
-}
-
 pub(crate) fn spawn(state: &AppState, check_id: i64) {
     let pin = state.ai.active();
     let state = state.clone();
@@ -537,29 +493,11 @@ pub(crate) fn spawn(state: &AppState, check_id: i64) {
         let work = pin.scope(async move { run(&worker, check_id).await });
         if let Err(error) = crate::jobs::run(KEY, check_id, work).await {
             tracing::error!(check_id, %error, "could not finish draft review");
-            if let Err(error) = close_failed(&state.db, check_id, MSG_FAILED).await {
+            if let Err(error) = store::close_failed(&state.db, check_id, MSG_FAILED).await {
                 tracing::error!(check_id, %error, "could not close failed draft review");
             }
         }
     });
-}
-
-pub(crate) async fn expire_stale(db: &PgPool, review_id: i64, seconds: f64) -> sqlx::Result<()> {
-    sqlx::query(&format!(
-        "UPDATE draft_review_checks c SET status = 'failed', error = $3, finished_at = now()
-          WHERE c.review_id = $1 AND c.status = 'running'
-            AND c.created_at < now() - make_interval(secs => $2)
-            AND NOT EXISTS (
-                SELECT 1 FROM ai_jobs j WHERE j.ref_kind = '{REF_DRAFT_REVIEW_CHECK}' AND j.ref_id = c.id
-                  AND j.status IN ('queued', 'running')
-            )"
-    ))
-    .bind(review_id)
-    .bind(seconds)
-    .bind(crate::queue::MSG_LOST)
-    .execute(db)
-    .await?;
-    Ok(())
 }
 
 #[cfg(test)]

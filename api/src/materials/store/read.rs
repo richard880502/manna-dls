@@ -98,6 +98,38 @@ pub async fn by_id(db: &PgPool, id: i64) -> sqlx::Result<Option<MaterialRow>> {
         .await
 }
 
+/// What OCR read of a material, page by page with its layout labels (`ocr_pages`); `None` when
+/// OCR never read it.
+pub async fn ocr_pages(
+    db: &PgPool,
+    id: i64,
+) -> sqlx::Result<Option<Json<Vec<ocr::html::OcrPage>>>> {
+    Ok(
+        sqlx::query_scalar("SELECT ocr_pages FROM materials WHERE id = $1")
+            .bind(id)
+            .fetch_optional(db)
+            .await?
+            .flatten(),
+    )
+}
+
+/// The material's id while the teacher may read it (hers, or a platform one), locked against
+/// deletion (`FOR KEY SHARE`) until the transaction ends; `None` otherwise.
+pub async fn lock_readable_id<'e, E: sqlx::PgExecutor<'e>>(
+    executor: E,
+    id: i64,
+    teacher_id: i64,
+) -> sqlx::Result<Option<i64>> {
+    sqlx::query_scalar(
+        "SELECT id FROM materials WHERE id = $1 AND (teacher_id = $2 OR scope = 'platform')
+         FOR KEY SHARE",
+    )
+    .bind(id)
+    .bind(teacher_id)
+    .fetch_optional(executor)
+    .await
+}
+
 /// The viewer's lessons that use these materials (a platform material can be in many teachers'
 /// lessons; each sees only her own).
 async fn lesson_uses(
