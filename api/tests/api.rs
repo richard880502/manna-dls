@@ -1178,7 +1178,7 @@ async fn admin_prompts_imports_and_permissions() {
         .iter()
         .map(|p| p["prompt_key"].as_str().unwrap())
         .collect();
-    assert!(keys.is_sorted(), "{keys:?}");
+    assert!(keys.windows(2).all(|w| w[0] < w[1]), "{keys:?}");
     let registry: BTreeSet<&str> = manna_api::prompt_registry::REGISTRY
         .iter()
         .map(|p| p.key)
@@ -1186,7 +1186,7 @@ async fn admin_prompts_imports_and_permissions() {
     assert_eq!(keys.iter().copied().collect::<BTreeSet<_>>(), registry);
     let gaps: Vec<String> = sqlx::query_scalar(
         "SELECT prompt_key FROM prompt_versions GROUP BY prompt_key
-         HAVING max(version_no) <> count(*)",
+         HAVING max(version_no) <> count(*) OR min(version_no) <> 1",
     )
     .fetch_all(&app.db)
     .await
