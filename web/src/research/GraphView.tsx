@@ -1,5 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, JSX, PointerEvent as ReactPointerEvent } from "react";
+import { pictureSvg, pictureToPng } from "./graphExport";
+import { usePanZoom } from "./usePanZoom";
 import { useLayout, type Datum, type Plan } from "./graphLayout2d";
 import {
   CROSS_COLOR,
@@ -64,101 +66,6 @@ export interface GraphPicture {
   };
 }
 
-/** The page's colours the graph's styles refer to, copied into a downloaded SVG. */
-const CSS_VARIABLES = ["--g-paper", "--g-ink", "--g-ink-2", "--g-faint", "--g-hair", "--g-accent", "--g-mono", "--cross"];
-
-/** The graph as a standalone SVG file: every drawn point in view at scale 1, the graph's own
- *  style rules and colours inlined, no hover or search dimming, on a white background. */
-function pictureSvg(svg: SVGSVGElement, nodes: Datum[]): { text: string; width: number; height: number } {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const node of nodes) {
-    const r = NODE_KINDS[node.kind].radius * 1.3 + 4;
-    x0 = Math.min(x0, (node.x ?? 0) - r - 60);
-    x1 = Math.max(x1, (node.x ?? 0) + r + 60);
-    y0 = Math.min(y0, (node.y ?? 0) - r - (node.kind === "teacher" ? 24 : 0));
-    y1 = Math.max(y1, (node.y ?? 0) + r + 16);
-  }
-  const pad = 24;
-  const [x, y] = [Math.floor(x0 - pad), Math.floor(y0 - pad)];
-  const [width, height] = [Math.ceil(x1 - x0 + 2 * pad), Math.ceil(y1 - y0 + 2 * pad)];
-  const ns = "http://www.w3.org/2000/svg";
-  const clone = svg.cloneNode(true) as SVGSVGElement;
-  clone.setAttribute("xmlns", ns);
-  clone.setAttribute("viewBox", `${x} ${y} ${width} ${height}`);
-  clone.setAttribute("width", String(width));
-  clone.setAttribute("height", String(height));
-  clone.setAttribute("class", "graph-svg");
-  for (const name of ["style", "role", "aria-label"]) clone.removeAttribute(name);
-  for (const el of clone.querySelectorAll("[tabindex]")) {
-    for (const name of ["tabindex", "role", "aria-label", "aria-pressed"]) el.removeAttribute(name);
-  }
-  // What the PI pointed at or searched for is not part of the picture.
-  for (const el of clone.querySelectorAll(".hl, .sel, .match")) el.classList.remove("hl", "sel", "match");
-  clone.querySelector(":scope > g")?.removeAttribute("transform");
-  const live = getComputedStyle(svg);
-  const variables = CSS_VARIABLES.map((name) => `${name}: ${live.getPropertyValue(name).trim() || "#202424"};`).join(" ");
-  const rules: string[] = [`svg { --k: 1; ${variables} font-family: ${live.fontFamily || "sans-serif"}; }`];
-  for (const sheet of Array.from(document.styleSheets)) {
-    let list: CSSRuleList;
-    try {
-      list = sheet.cssRules;
-    } catch {
-      continue;
-    }
-    for (const rule of Array.from(list)) {
-      if (rule instanceof CSSStyleRule && /\.(graph-(svg|edge|node|shape|label|tlabel|ring)|[ke]-)/.test(rule.selectorText)) {
-        rules.push(rule.cssText);
-      }
-    }
-  }
-  const title = document.createElementNS(ns, "title");
-  title.textContent = "知識圖譜";
-  const style = document.createElementNS(ns, "style");
-  style.textContent = rules.join("\n");
-  const background = document.createElementNS(ns, "rect");
-  for (const [name, value] of [["x", x], ["y", y], ["width", width], ["height", height]] as const) {
-    background.setAttribute(name, String(value));
-  }
-  background.setAttribute("fill", "#ffffff");
-  clone.prepend(title, style, background);
-  return { text: new XMLSerializer().serializeToString(clone), width, height };
-}
-
-/** The SVG drawn onto a canvas at twice its size (at most 8,000 px a side), as PNG bytes. */
-async function pictureToPng(text: string, width: number, height: number): Promise<Uint8Array<ArrayBuffer>> {
-  const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml" }));
-  try {
-    const image = new Image();
-    await new Promise<void>((resolve, reject) => {
-      image.onload = () => resolve();
-      image.onerror = () => reject(new Error("無法把圖轉成 PNG。"));
-      image.src = url;
-    });
-    const scale = Math.min(2, 8000 / Math.max(width, height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(width * scale);
-    canvas.height = Math.round(height * scale);
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("無法把圖轉成 PNG。");
-    context.scale(scale, scale);
-    context.drawImage(image, 0, 0, width, height);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-    if (!blob) throw new Error("無法把圖轉成 PNG。");
-    return new Uint8Array(await blob.arrayBuffer());
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
-interface PanState {
-  pointerId: number;
-  startX: number;
-  startY: number;
-  tx: number;
-  ty: number;
-  moved: boolean;
-}
-
 const DATE_FORMAT = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Taipei" });
 const formatDate = (created: string): string => DATE_FORMAT.format(new Date(created));
 const truncate = (label: string): string => (label.length > 18 ? `${label.slice(0, 17)}…` : label);
@@ -217,7 +124,6 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState("");
   const [hovered, setHovered] = useState<string | null>(null);
-  const [transform, setTransform] = useState({ x: 0, y: 0, k: 1 });
   const [tip, setTip] = useState<{ node: GraphNode; x: number; y: number } | null>(null);
   const tipNode = tip?.node ?? null;
   const [dimension, setDimension] = useState<Dimension>(savedDimension);
@@ -285,30 +191,12 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
   const svgRef = useRef<SVGSVGElement | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const tipRef = useRef<HTMLDivElement | null>(null);
-  const panRef = useRef<PanState | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const suppressClick = useRef(false);
-  const transformRef = useRef(transform);
-  useEffect(() => { transformRef.current = transform; }, [transform]);
 
   const hasContent = drawn.nodes.length > 0;
-
-  useEffect(() => {
-    const el = svgRef.current;
-    if (!el) return;
-    const onWheel = (ev: WheelEvent) => {
-      ev.preventDefault();
-      const rect = el.getBoundingClientRect();
-      const px = ev.clientX - rect.left;
-      const py = ev.clientY - rect.top;
-      setTransform((t) => {
-        const k = Math.max(0.25, Math.min(6, t.k * Math.exp(-ev.deltaY * 0.002)));
-        return { k, x: px - (px - t.x) * (k / t.k), y: py - (py - t.y) * (k / t.k) };
-      });
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [hasContent]);
+  const { transform, setTransform, transformRef, onSvgPointerDown, onSvgPointerMove, onSvgPointerUp } =
+    usePanZoom(svgRef, dragRef, hasContent);
 
   const fit = useCallback((nodes: Datum[]) => {
     const el = svgRef.current;
@@ -330,7 +218,7 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
     }
     const k = Math.min((w - 80) / Math.max(1, x1 - x0), (h - 80) / Math.max(1, y1 - y0), 1.6);
     setTransform({ k, x: w / 2 - (k * (x0 + x1)) / 2, y: h / 2 - (k * (y0 + y1)) / 2 });
-  }, []);
+  }, [setTransform]);
 
   const centerOn = useCallback((node: { x?: number; y?: number }) => {
     const el = svgRef.current;
@@ -339,7 +227,7 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
     const h = el.clientHeight;
     if (w < 10 || h < 10) return;
     setTransform((t) => ({ k: t.k, x: w / 2 - t.k * (node.x ?? 0), y: h / 2 - t.k * (node.y ?? 0) }));
-  }, []);
+  }, [setTransform]);
 
   // Fit once per layout: filters and the time slider then leave the view where it is.
   useEffect(() => {
@@ -427,38 +315,8 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
     window.addEventListener("pointercancel", up);
   };
 
-  const onSvgPointerDown = (ev: ReactPointerEvent<SVGSVGElement>) => {
-    if (dragRef.current) return;
-    if (ev.pointerType === "mouse" && ev.button !== 0) return;
-    const el = svgRef.current;
-    if (!el) return;
-    panRef.current = {
-      pointerId: ev.pointerId,
-      startX: ev.clientX,
-      startY: ev.clientY,
-      tx: transform.x,
-      ty: transform.y,
-      moved: false,
-    };
-    el.setPointerCapture(ev.pointerId);
-  };
-
-  const onSvgPointerMove = (ev: ReactPointerEvent<SVGSVGElement>) => {
-    const pan = panRef.current;
-    if (!pan || pan.pointerId !== ev.pointerId) return;
-    const dx = ev.clientX - pan.startX;
-    const dy = ev.clientY - pan.startY;
-    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) pan.moved = true;
-    setTransform((t) => ({ ...t, x: pan.tx + dx, y: pan.ty + dy }));
-  };
-
-  const onSvgPointerUp = (ev: ReactPointerEvent<SVGSVGElement>) => {
-    const pan = panRef.current;
-    if (!pan || pan.pointerId !== ev.pointerId) return;
-    panRef.current = null;
-    const el = svgRef.current;
-    if (el && el.hasPointerCapture(ev.pointerId)) el.releasePointerCapture(ev.pointerId);
-    if (!pan.moved) {
+  const finishPan = (ev: ReactPointerEvent<SVGSVGElement>) => {
+    if (onSvgPointerUp(ev)) {
       setSelected(null);
       setHovered(null);
       hideTip();
@@ -722,8 +580,8 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
                 style={{ "--k": transform.k } as CSSProperties}
                 onPointerDown={onSvgPointerDown}
                 onPointerMove={onSvgPointerMove}
-                onPointerUp={onSvgPointerUp}
-                onPointerCancel={onSvgPointerUp}
+                onPointerUp={finishPan}
+                onPointerCancel={finishPan}
                 onKeyDown={(ev) => {
                   if (ev.key === "Escape") {
                     setSelected(null);
