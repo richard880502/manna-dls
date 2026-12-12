@@ -1,7 +1,7 @@
 import { useId } from "react";
 import type { HomeGrowth } from "../../api/types";
 import { Lupine } from "../shell/Lupine";
-import { GrowthContent } from "./GrowthContent";
+import { GrowthSummary } from "../core/GrowthSummary";
 
 /**
  * 「你多想到了這些」: shows what she added to a unit's 單元想法 after teaching it. Until a revision
@@ -14,7 +14,7 @@ export function GrowthCard({ growth }: { growth: HomeGrowth | null }) {
       <Lupine className="growth-lupine" />
       <h2 id={`${id}-title`}>你多想到了這些</h2>
       {growth ? (
-        <GrowthContent growth={growth} />
+        <GrowthSummary growth={growth} />
       ) : (
         <div className="growth-waiting">
           <p className="growth-waiting-tag">等待中</p>

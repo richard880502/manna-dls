@@ -1,4 +1,4 @@
-import { ANSWER_FORMATS, STUDENT_TASK_GROUPS } from "../../lib/worksheet";
+import { STUDENT_TASK_GROUPS } from "../../lib/worksheet";
 
 /** One of the generator's option chips; a star (✦) marks what Manna chose first. */
 export function Chip({
@@ -63,9 +63,4 @@ export function StudentTaskChips(props: RowProps) {
       ))}
     </div>
   );
-}
-
-/** 作答方式 (spec §5.3). */
-export function AnswerFormatChips(props: RowProps) {
-  return <ChipRow labels={ANSWER_FORMATS} {...props} />;
 }

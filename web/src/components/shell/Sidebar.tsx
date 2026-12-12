@@ -5,7 +5,8 @@ import { useApp } from "../../context/AppContext";
 import { Icon, type IconName } from "../Icon";
 import { Lupine } from "./Lupine";
 import { NewPrepMenu } from "./NewPrepMenu";
-import { AboutMeSlot, SearchSlot } from "./slots";
+import { SearchPalette } from "./SearchPalette";
+import { AboutMeSlot } from "./slots";
 
 /** 課程反思's address: the record list showing only the runs whose 課後補寫 is still to do. */
 export const REFLECTIONS_PATH = "/record?show=reflection";
@@ -187,7 +188,7 @@ export function Sidebar({
           </button>
         </div>
 
-        <SearchSlot collapsed={collapsed} />
+        <SearchPalette compact={collapsed} />
         <NewPrepMenu collapsed={collapsed} onNavigate={onCloseDrawer} />
 
         <nav className="side-nav" aria-label="主要導覽">
