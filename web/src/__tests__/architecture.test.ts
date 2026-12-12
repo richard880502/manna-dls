@@ -12,7 +12,7 @@ const root = new URL("../", here);
 const layers = new Map(["api", "lib", "context", "components", "pages"].map((name, index) => [name, index]));
 const ALLOWED: readonly string[] = [
   // Transport reads the stored sign-in state. Storage is a leaf with type-only imports.
-  "api/client.ts -> lib/storage.ts",
+  "api/http.ts -> lib/storage.ts",
 ];
 const BASELINE: readonly string[] = [];
 
@@ -79,5 +79,5 @@ it("keeps the research bundle out of the application", () => {
 });
 
 it("calls fetch only in the two client modules", () => {
-  expect([...fetchCallers].sort()).toEqual(["api/client.ts", "research/client.ts"]);
+  expect([...fetchCallers].sort()).toEqual(["api/http.ts", "research/client.ts"]);
 });
