@@ -8,6 +8,7 @@ pub mod admin;
 pub mod anthropic;
 pub mod chat;
 pub mod daily_limit;
+pub mod decisions;
 pub(crate) mod execution;
 pub mod fake;
 pub mod guard;

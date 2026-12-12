@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{Postgres, QueryBuilder};
 
+use crate::ai::decisions::{self, NewDecision};
 use crate::audit::scaffold_id;
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
@@ -67,20 +68,20 @@ pub async fn decision(
     if owned.is_none() {
         return Err(AppError::not_found("找不到這筆 AI 建議。"));
     }
-    sqlx::query(
-        "INSERT INTO teacher_decisions
-           (ai_interaction_id, teacher_id, item_index, decision, revised_content, reason, reason_note, thumbs)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+    decisions::record(
+        &state.db,
+        NewDecision {
+            interaction_id,
+            teacher_id: teacher.id(),
+            item_index,
+            decision: decisions::Decision::parse(&req.decision)
+                .ok_or_else(|| AppError::bad_request("判斷類型不正確。"))?,
+            revised_content: req.revised_content,
+            reason: reason.as_deref().and_then(decisions::Reason::parse),
+            reason_note: req.reason_note,
+            thumbs: thumbs.as_deref().and_then(decisions::Thumbs::parse),
+        },
     )
-    .bind(interaction_id)
-    .bind(teacher.id())
-    .bind(item_index)
-    .bind(&req.decision)
-    .bind(&req.revised_content)
-    .bind(&reason)
-    .bind(&req.reason_note)
-    .bind(&thumbs)
-    .execute(&state.db)
     .await?;
     Ok(Json(json!({ "ok": true })))
 }

@@ -9,6 +9,7 @@ use sqlx::PgPool;
 
 use super::extraction::Proposed;
 use super::{dirty, selection, IndexChange, CUSTOM, MAX_ACTIVE};
+use crate::ai::decisions::{self, NewDecision};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::AppState;
@@ -200,13 +201,19 @@ pub async fn sweep_expired(db: &PgPool, teacher_id: i64) -> sqlx::Result<()> {
     .fetch_all(db)
     .await?;
     for (id, source, kind, scope, interaction_id) in expired {
-        sqlx::query(
-            "INSERT INTO teacher_decisions (ai_interaction_id, teacher_id, item_index, decision, reason_note)
-             VALUES ($1, $2, 0, 'no_response', 'expired')",
+        decisions::record(
+            db,
+            NewDecision {
+                interaction_id,
+                teacher_id,
+                item_index: 0,
+                decision: decisions::Decision::NoResponse,
+                revised_content: None,
+                reason: None,
+                reason_note: Some("expired".into()),
+                thumbs: None,
+            },
         )
-        .bind(interaction_id)
-        .bind(teacher_id)
-        .execute(db)
         .await?;
         log_usage(
             db,
@@ -305,18 +312,22 @@ async fn decide(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     interaction_id: i64,
     teacher_id: i64,
-    decision: &str,
+    decision: decisions::Decision,
     note: &str,
 ) -> sqlx::Result<()> {
-    sqlx::query(
-        "INSERT INTO teacher_decisions (ai_interaction_id, teacher_id, item_index, decision, reason_note)
-         VALUES ($1, $2, 0, $3, $4)",
+    decisions::record(
+        &mut **tx,
+        NewDecision {
+            interaction_id,
+            teacher_id,
+            item_index: 0,
+            decision,
+            revised_content: None,
+            reason: None,
+            reason_note: Some(note.into()),
+            thumbs: None,
+        },
     )
-    .bind(interaction_id)
-    .bind(teacher_id)
-    .bind(decision)
-    .bind(note)
-    .execute(&mut **tx)
     .await?;
     Ok(())
 }
@@ -386,7 +397,7 @@ pub async fn confirm(state: &AppState, teacher_id: i64, candidate_id: i64) -> Ap
             &mut tx,
             c.interaction_id,
             teacher_id,
-            "adopt",
+            decisions::Decision::Adopt,
             "already_active",
         )
         .await?;
@@ -471,7 +482,14 @@ pub async fn confirm(state: &AppState, teacher_id: i64, candidate_id: i64) -> Ap
         .bind(at)
         .execute(&mut *tx)
         .await?;
-    decide(&mut tx, c.interaction_id, teacher_id, "adopt", "confirmed").await?;
+    decide(
+        &mut tx,
+        c.interaction_id,
+        teacher_id,
+        decisions::Decision::Adopt,
+        "confirmed",
+    )
+    .await?;
     log_usage(
         &mut *tx,
         teacher_id,
@@ -533,12 +551,18 @@ pub async fn dismiss(
     let from_conversation = source != "manual";
     let (decision, note, event) = match (how, from_conversation) {
         (Dismissal::Edit, _) => (
-            "revise",
+            decisions::Decision::Revise,
             "edit_requested",
             "memory_candidate_edit_requested",
         ),
-        (Dismissal::Cancel, true) => ("reject", "dismissed", "memory_candidate_dismissed"),
-        (Dismissal::Cancel, false) => ("reject", "cancelled", "memory_cancelled"),
+        (Dismissal::Cancel, true) => (
+            decisions::Decision::Reject,
+            "dismissed",
+            "memory_candidate_dismissed",
+        ),
+        (Dismissal::Cancel, false) => {
+            (decisions::Decision::Reject, "cancelled", "memory_cancelled")
+        }
     };
     decide(&mut tx, interaction_id, teacher_id, decision, note).await?;
     log_usage(

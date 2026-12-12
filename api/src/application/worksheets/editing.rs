@@ -1,5 +1,6 @@
 //! Teacher-owned worksheet editing commands, independent of HTTP extraction and views.
 use super::{check_template_output, checked_request, library_material};
+use crate::ai::decisions::{self, NewDecision};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::materials::store::{
@@ -300,13 +301,19 @@ pub async fn undo_block(
     }
     if let Some(interaction_id) = step.interaction_id {
         // Going back is the teacher turning the regenerated block down.
-        sqlx::query(
-            "INSERT INTO teacher_decisions (ai_interaction_id, teacher_id, item_index, decision, reason_note)
-             VALUES ($1, $2, 0, 'reject', '學習單：復原上一版')",
+        decisions::record(
+            &mut *tx,
+            NewDecision {
+                interaction_id,
+                teacher_id,
+                item_index: 0,
+                decision: decisions::Decision::Reject,
+                revised_content: None,
+                reason: None,
+                reason_note: Some("學習單：復原上一版".into()),
+                thumbs: None,
+            },
         )
-        .bind(interaction_id)
-        .bind(teacher_id)
-        .execute(&mut *tx)
         .await?;
     }
     log_usage(
