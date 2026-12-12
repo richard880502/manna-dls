@@ -1003,6 +1003,37 @@ async fn plan_suggestions_shown_kb_empty_and_failures() {
         ]
     );
 
+    for (request, message) in [
+        (json!({"decision":"no_response"}), "判斷類型不正確。"),
+        (json!({"decision":"skip", "reason":" "}), "理由選項不正確。"),
+        (
+            json!({"decision":"answer", "thumbs":"neutral"}),
+            "👍／👎 的值不正確。",
+        ),
+        (
+            json!({"decision":"adopt", "item_index":-1}),
+            "item_index 不可為負數。",
+        ),
+    ] {
+        let (status, body) = app.post(&dpath, Some(&t), request).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["error"]["message"], message);
+    }
+    let (status, _) = app
+        .post(
+            &dpath,
+            Some(&t),
+            json!({
+                "decision":"skip", "reason":"", "thumbs":"", "item_index":2
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let empty: (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT reason, thumbs FROM teacher_decisions WHERE ai_interaction_id = $1 AND item_index = 2",
+    ).bind(iid).fetch_one(&app.db).await.unwrap();
+    assert_eq!(empty, (None, None));
+
     // Nothing retrieved → kb_empty without calling the model.
     let empty_lesson = lesson_with_plan(&app, &t, "zzqx qwvb", "").await;
     let (s, r) = app
