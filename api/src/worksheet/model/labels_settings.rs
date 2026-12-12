@@ -1,0 +1,541 @@
+use super::{check_counts, normalise_bloom_levels, Bloom, Output, QUESTION_COUNT_RANGE};
+use crate::lesson_text::{ExitKind, InfoFunction};
+use crate::validation::{max_chars, MAX_FIELD_CHARS};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+// ---------------------------------------------------------------- fixed labels (spec §5)
+// These are display labels fixed by the spec: never rename, merge or split them.
+
+pub const MATERIAL_TYPES: [&str; 5] =
+    ["閱讀文本", "聽力素材", "影片素材", "圖像素材", "資料／數據"];
+
+/// 學生任務, grouped only for display (spec §5.2, §6).
+pub const STUDENT_TASK_GROUPS: [(&str, &[&str]); 5] = [
+    (
+        "語言與內容學習",
+        &["理解內容", "字彙練習", "文法／句型練習"],
+    ),
+    (
+        "思考與資訊處理",
+        &[
+            "比較／分類",
+            "推論／預測",
+            "評估／提出理由",
+            "蒐集資料",
+            "整理／分析資料",
+        ],
+    ),
+    ("互動與合作", &["討論／分享", "小組共同完成"]),
+    ("表達與成果", &["寫作", "製作成果", "成果發表"]),
+    ("反思與評量", &["學習反思", "自我評量", "同儕互評"]),
+];
+
+pub fn student_tasks() -> Vec<&'static str> {
+    STUDENT_TASK_GROUPS
+        .iter()
+        .flat_map(|(_, labels)| labels.iter().copied())
+        .collect()
+}
+
+pub const ANSWER_FORMATS: [&str; 8] = [
+    "填空題",
+    "選擇題",
+    "是非題",
+    "配對題",
+    "簡答題",
+    "表格整理",
+    "圖像組織",
+    "段落寫作",
+];
+pub const FMT_BLANK: &str = "填空題";
+pub const FMT_CHOICE: &str = "選擇題";
+pub const FMT_TRUE_FALSE: &str = "是非題";
+pub const FMT_MATCHING: &str = "配對題";
+pub const FMT_SHORT: &str = "簡答題";
+pub const FMT_TABLE: &str = "表格整理";
+pub const FMT_ORGANIZER: &str = "圖像組織";
+pub const FMT_PARAGRAPH: &str = "段落寫作";
+
+pub const GEN_WARMUP: &str = "加入暖身活動";
+pub const GEN_OBJECTIVES: &str = "顯示學習目標";
+pub const GEN_GUIDING: &str = "提供引導問題";
+pub const GEN_EXAMPLE: &str = "顯示作答示例";
+pub const GEN_WORD_LIST: &str = "提供字詞表";
+pub const GEN_FRAMES: &str = "提供句型框架";
+/// 產生設定 without its seventh entry, 「產生基礎版／一般版／進階版」, which is the three
+/// independently selectable versions in [`Settings::levels`].
+pub const GENERATION_OPTIONS: [&str; 6] = [
+    GEN_WARMUP,
+    GEN_OBJECTIVES,
+    GEN_GUIDING,
+    GEN_EXAMPLE,
+    GEN_WORD_LIST,
+    GEN_FRAMES,
+];
+
+/// Labels the spec explicitly keeps out of the options (§5, §6, §10.2). Only used by tests and
+/// documentation: they are rejected like any other string outside the sets.
+pub const FORBIDDEN_LABELS: [&str; 7] = [
+    "課綱議題",
+    "SDGs",
+    "SEL",
+    "探究",
+    "高層次思考",
+    "專題任務",
+    "合作活動",
+];
+
+// Scaffold kinds: the examples the spec lists for each of the three scaffold types (§3).
+pub const KIND_GUIDING: &str = "引導問題";
+pub const KIND_WORD_LIST: &str = "字詞表";
+pub const KIND_FRAMES: &str = "句型框架";
+pub const KIND_EXAMPLE: &str = "作答示例";
+pub const VERBAL_KINDS: [&str; 8] = [
+    "改述或重述",
+    "思考放聲",
+    "提示與追問",
+    "透過上下文解釋詞義",
+    KIND_GUIDING,
+    KIND_WORD_LIST,
+    KIND_FRAMES,
+    KIND_EXAMPLE,
+];
+pub const INSTRUCTIONAL_KINDS: [&str; 4] = [
+    "圖像組織",
+    "部分完成的大綱或內容",
+    "調整文本",
+    "標示關鍵概念或字彙",
+];
+pub const KIND_STEPS: &str = "清楚的分步指示及完成順序";
+pub const PROCEDURAL_KINDS: [&str; 4] = [
+    KIND_STEPS,
+    "個別或小組指導安排",
+    "策略性配對或分組",
+    "逐步減少支持",
+];
+
+pub const INFO_FUNCTIONS: [(InfoFunction, &str); 5] = [
+    (InfoFunction::Discover, "發現資訊"),
+    (InfoFunction::Organize, "整理資訊"),
+    (InfoFunction::Analyze, "分析資訊"),
+    (InfoFunction::Compare, "比較資訊"),
+    (InfoFunction::Create, "創造資訊"),
+];
+
+pub fn info_function_label(f: InfoFunction) -> &'static str {
+    INFO_FUNCTIONS
+        .iter()
+        .find(|(x, _)| *x == f)
+        .map(|(_, l)| *l)
+        .unwrap_or("")
+}
+
+pub fn info_function_from_label(label: &str) -> Option<InfoFunction> {
+    INFO_FUNCTIONS
+        .iter()
+        .find(|(_, l)| *l == label)
+        .map(|(f, _)| *f)
+}
+
+/// The first student-task label the spec relates to an information function (§8). A reference
+/// relation for suggestions, never a restriction.
+pub fn task_for_function(f: InfoFunction) -> &'static str {
+    match f {
+        InfoFunction::Discover => "理解內容",
+        InfoFunction::Organize => "整理／分析資料",
+        InfoFunction::Analyze => "推論／預測",
+        InfoFunction::Compare => "比較／分類",
+        InfoFunction::Create => "寫作",
+    }
+}
+
+pub const EXIT_PURPOSES: [(ExitKind, &str); 3] = [
+    (ExitKind::Formative, "形成性評量"),
+    (ExitKind::Reflection, "學生反思"),
+    (ExitKind::Questions, "蒐集問題"),
+];
+
+pub fn exit_kind_label(kind: ExitKind) -> &'static str {
+    EXIT_PURPOSES
+        .iter()
+        .find(|(k, _)| *k == kind)
+        .map_or("", |(_, l)| *l)
+}
+
+pub fn exit_kind_from_label(label: &str) -> Option<ExitKind> {
+    EXIT_PURPOSES
+        .iter()
+        .find(|(_, l)| *l == label)
+        .map(|(k, _)| *k)
+}
+
+// ---------------------------------------------------------------- limits
+
+pub const MAX_TITLE_CHARS: usize = 200;
+pub const MAX_BLOCKS: usize = 60;
+pub const MAX_ITEMS: usize = 60;
+pub const MAX_LIST: usize = 60;
+pub const MINUTES_RANGE: std::ops::RangeInclusive<i32> = 5..=240;
+
+// ---------------------------------------------------------------- enums
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum Level {
+    Basic,
+    Standard,
+    Advanced,
+}
+
+impl Level {
+    pub const ALL: [Level; 3] = [Level::Basic, Level::Standard, Level::Advanced];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Basic => "basic",
+            Self::Standard => "standard",
+            Self::Advanced => "advanced",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|l| l.as_str() == s)
+    }
+
+    /// The spec's label of the version.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Basic => "基礎版",
+            Self::Standard => "一般版",
+            Self::Advanced => "進階版",
+        }
+    }
+
+    pub fn english(self) -> &'static str {
+        match self {
+            Self::Basic => "Basic",
+            Self::Standard => "Standard",
+            Self::Advanced => "Advanced",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Audience {
+    Student,
+    Teacher,
+}
+
+impl Audience {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "student" => Some(Self::Student),
+            "teacher" => Some(Self::Teacher),
+            _ => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Student => "學生版",
+            Self::Teacher => "教師參考版",
+        }
+    }
+}
+
+/// Who wrote something: the teacher, Manna, or Manna and then edited by the teacher.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Origin {
+    #[default]
+    Teacher,
+    Ai,
+    AiEdited,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum BlockKind {
+    Warmup,
+    #[default]
+    Activity,
+    ExitTicket,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ScaffoldType {
+    #[default]
+    Verbal,
+    Instructional,
+    Procedural,
+}
+
+impl ScaffoldType {
+    pub fn kinds(self) -> &'static [&'static str] {
+        match self {
+            Self::Verbal => &VERBAL_KINDS,
+            Self::Instructional => &INSTRUCTIONAL_KINDS,
+            Self::Procedural => &PROCEDURAL_KINDS,
+        }
+    }
+}
+
+// ---------------------------------------------------------------- settings
+
+/// The teacher's selections in the four option blocks (all multi-select, all optional), the
+/// selected versions and the optional 預計完成時間; what to make (`output`) and, for the outputs
+/// made per Bloom level, the target levels and how many questions.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct Settings {
+    pub material_types: Vec<String>,
+    pub student_tasks: Vec<String>,
+    pub answer_formats: Vec<String>,
+    pub generation: Vec<String>,
+    pub levels: Vec<Level>,
+    pub minutes: Option<i32>,
+    /// `worksheet` (the four-step pipeline), `comprehension` or `tiered`.
+    pub output: Output,
+    /// Target levels, in Bloom order; empty means all six.
+    pub bloom: Vec<Bloom>,
+    /// 3–30; `None` uses the output's default (8, tiered 6).
+    pub question_count: Option<i32>,
+    /// Explicit questions per level (each 0–12, 3–30 in all); overrides `bloom` and
+    /// `question_count` when set.
+    pub bloom_counts: Option<BTreeMap<Bloom, i32>>,
+    /// 內容目標 (≤300; one objective per line), the teacher's own or a draft she adopted. A row
+    /// stored before the two fields existed has one `objective`: it is read as the 內容目標.
+    #[serde(alias = "objective")]
+    pub content_objective: Option<String>,
+    /// 語言目標 (≤300; one objective per line).
+    pub language_objective: Option<String>,
+    /// The sheet has no exit ticket (a lesson's SOP turned it off). False: it ends with one.
+    pub skip_exit_ticket: bool,
+}
+
+/// A partial `Settings` (`POST /api/worksheets { settings }`, `PUT …/:id { settings }`): the
+/// fields given replace the current ones, the others stay. `null` clears the optional ones.
+#[derive(Debug, Clone, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct SettingsPatch {
+    pub material_types: Option<Vec<String>>,
+    pub student_tasks: Option<Vec<String>>,
+    pub answer_formats: Option<Vec<String>>,
+    pub generation: Option<Vec<String>>,
+    pub levels: Option<Vec<Level>>,
+    #[serde(deserialize_with = "crate::serde_support::double_option")]
+    pub minutes: Option<Option<i32>>,
+    pub output: Option<Output>,
+    pub bloom: Option<Vec<Bloom>>,
+    #[serde(deserialize_with = "crate::serde_support::double_option")]
+    pub question_count: Option<Option<i32>>,
+    #[serde(deserialize_with = "crate::serde_support::double_option")]
+    pub bloom_counts: Option<Option<BTreeMap<Bloom, i32>>>,
+    /// `objective` (the single field before 內容目標 and 語言目標) is the 內容目標.
+    #[serde(
+        alias = "objective",
+        deserialize_with = "crate::serde_support::double_option"
+    )]
+    pub content_objective: Option<Option<String>>,
+    #[serde(deserialize_with = "crate::serde_support::double_option")]
+    pub language_objective: Option<Option<String>>,
+    pub skip_exit_ticket: Option<bool>,
+}
+
+impl SettingsPatch {
+    /// `base` with the given fields replaced (not yet validated: call `normalised`).
+    pub fn apply(&self, base: &Settings) -> Settings {
+        let mut s = base.clone();
+        let take = |v: &Option<Vec<String>>, old: &mut Vec<String>| {
+            if let Some(v) = v {
+                *old = v.clone();
+            }
+        };
+        take(&self.material_types, &mut s.material_types);
+        take(&self.student_tasks, &mut s.student_tasks);
+        take(&self.answer_formats, &mut s.answer_formats);
+        take(&self.generation, &mut s.generation);
+        if let Some(v) = &self.levels {
+            s.levels = v.clone();
+        }
+        if let Some(v) = self.minutes {
+            s.minutes = v;
+        }
+        if let Some(v) = self.output {
+            s.output = v;
+        }
+        if let Some(v) = &self.bloom {
+            s.bloom = v.clone();
+        }
+        if let Some(v) = self.question_count {
+            s.question_count = v;
+        }
+        if let Some(v) = &self.bloom_counts {
+            s.bloom_counts = v.clone();
+        }
+        if let Some(v) = &self.content_objective {
+            s.content_objective = v.clone();
+        }
+        if let Some(v) = &self.language_objective {
+            s.language_objective = v.clone();
+        }
+        if let Some(v) = self.skip_exit_ticket {
+            s.skip_exit_ticket = v;
+        }
+        s
+    }
+}
+
+/// Keeps `chosen` in the order of `allowed`, without duplicates; a value outside the set is an
+/// error naming it.
+pub(super) fn normalise_labels(
+    what: &str,
+    chosen: &[String],
+    allowed: &[&str],
+) -> Result<Vec<String>, String> {
+    if let Some(bad) = chosen.iter().find(|c| !allowed.contains(&c.as_str())) {
+        return Err(format!(
+            "「{}」不是「{what}」的選項。",
+            crate::text::clip_chars(bad, 40)
+        ));
+    }
+    Ok(allowed
+        .iter()
+        .filter(|a| chosen.iter().any(|c| c == *a))
+        .map(|a| a.to_string())
+        .collect())
+}
+
+pub(crate) fn normalise_levels(levels: &[Level]) -> Vec<Level> {
+    Level::ALL
+        .into_iter()
+        .filter(|l| levels.contains(l))
+        .collect()
+}
+
+impl Settings {
+    /// Validates against the spec's label sets and puts every list in the spec's order.
+    pub fn normalised(&self) -> Result<Settings, String> {
+        if let Some(m) = self.minutes {
+            if !MINUTES_RANGE.contains(&m) {
+                return Err(format!(
+                    "預計完成時間需為 {} 到 {} 分鐘；也可以不填。",
+                    MINUTES_RANGE.start(),
+                    MINUTES_RANGE.end()
+                ));
+            }
+        }
+        if let Some(n) = self.question_count {
+            if !QUESTION_COUNT_RANGE.contains(&n) {
+                return Err(format!(
+                    "題數需為 {} 到 {} 題；也可以不填。",
+                    QUESTION_COUNT_RANGE.start(),
+                    QUESTION_COUNT_RANGE.end()
+                ));
+            }
+        }
+        if let Some(counts) = &self.bloom_counts {
+            check_counts(counts)?;
+        }
+        let content_objective =
+            crate::objectives::normalised_field("內容目標", self.content_objective.as_deref())?;
+        let language_objective =
+            crate::objectives::normalised_field("語言目標", self.language_objective.as_deref())?;
+        Ok(Settings {
+            material_types: normalise_labels("素材類型", &self.material_types, &MATERIAL_TYPES)?,
+            student_tasks: normalise_labels("學生任務", &self.student_tasks, &student_tasks())?,
+            answer_formats: normalise_labels("作答方式", &self.answer_formats, &ANSWER_FORMATS)?,
+            generation: normalise_labels("產生設定", &self.generation, &GENERATION_OPTIONS)?,
+            levels: normalise_levels(&self.levels),
+            minutes: self.minutes,
+            output: self.output,
+            bloom: normalise_bloom_levels(&self.bloom),
+            question_count: self.question_count,
+            bloom_counts: self.bloom_counts.clone(),
+            content_objective,
+            language_objective,
+            skip_exit_ticket: self.skip_exit_ticket,
+        })
+    }
+
+    /// The same settings with what says what to make (`output`, `bloom`, `question_count`,
+    /// `bloom_counts`, the two objectives) taken from `other`.
+    pub fn with_focus_of(mut self, other: &Settings) -> Settings {
+        self.output = other.output;
+        self.bloom = other.bloom.clone();
+        self.question_count = other.question_count;
+        self.bloom_counts = other.bloom_counts.clone();
+        self.content_objective = other.content_objective.clone();
+        self.language_objective = other.language_objective.clone();
+        self
+    }
+
+    /// The teacher's 內容目標 and 語言目標, one line per objective.
+    pub fn teacher_objectives(&self) -> crate::objectives::TeacherObjectives {
+        crate::objectives::TeacherObjectives::from_fields(
+            self.content_objective.as_deref(),
+            self.language_objective.as_deref(),
+        )
+    }
+
+    pub fn wants(&self, generation_option: &str) -> bool {
+        self.generation.iter().any(|g| g == generation_option)
+    }
+}
+
+// ---------------------------------------------------------------- brief (carried over from the SOP)
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct SeedTask {
+    pub id: String,
+    pub paragraph_ids: Vec<String>,
+    pub function: Option<InfoFunction>,
+    pub text: String,
+    pub sop_block_id: Option<String>,
+    pub sop_task_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct SeedExit {
+    pub kind: ExitKind,
+    pub text: String,
+}
+
+/// What a lesson's SOP put in front of the generator. Suggestions only: the teacher can edit or
+/// remove every entry before generating.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct Brief {
+    pub tasks: Vec<SeedTask>,
+    pub warmup: Vec<String>,
+    pub vocabulary: Vec<String>,
+    pub exit_ticket: Vec<SeedExit>,
+}
+
+impl Brief {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.tasks.len() > MAX_LIST
+            || self.warmup.len() > MAX_LIST
+            || self.vocabulary.len() > MAX_LIST
+            || self.exit_ticket.len() > MAX_LIST
+        {
+            return Err(format!("帶入的內容每一類最多 {MAX_LIST} 項。"));
+        }
+        let texts = self
+            .tasks
+            .iter()
+            .map(|t| &t.text)
+            .chain(&self.warmup)
+            .chain(&self.vocabulary)
+            .chain(self.exit_ticket.iter().map(|e| &e.text));
+        for t in texts {
+            max_chars("帶入的內容每一項", t, MAX_FIELD_CHARS)?;
+        }
+        Ok(())
+    }
+}
