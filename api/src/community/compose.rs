@@ -21,8 +21,8 @@ use sqlx::types::Json;
 use sqlx::{PgPool, Postgres, Transaction};
 
 use super::{
-    notify_borrowed, owner_name, post_on_wall, require_enabled, visible, RemixSource, OWNER_CODE,
-    OWNER_KEY,
+    notify_borrowed, owner_key, owner_name, post_on_wall, require_enabled, visible, RemixSource,
+    OWNER_CODE, OWNER_KEY,
 };
 use crate::application::worksheets::{chosen_material, library_material};
 use crate::audit::log_usage;
@@ -342,7 +342,7 @@ pub async fn sources_of(db: &PgPool, worksheet_id: i64) -> AppResult<Vec<RemixSo
         .map(|(id, title, code, key)| RemixSource {
             id,
             title,
-            owner_key: code.is_some().then_some(key).flatten(),
+            owner_key: owner_key(code.as_deref(), key),
             owner_name: owner_name(code),
         })
         .collect())
@@ -399,7 +399,9 @@ pub async fn block_sources(
             block_id,
             id,
             title,
-            owner_key: (!is_mine && code.is_some()).then_some(key).flatten(),
+            owner_key: (!is_mine)
+                .then(|| owner_key(code.as_deref(), key))
+                .flatten(),
             owner_name: (!is_mine).then(|| owner_name(code)),
             is_mine,
         })

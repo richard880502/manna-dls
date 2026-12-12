@@ -517,6 +517,12 @@ pub(crate) fn owner_name(code: Option<String>) -> String {
     code.unwrap_or_else(|| crate::teacher_names::ANONYMOUS_NAME.to_string())
 }
 
+/// The key of the owner's 名片, given only when the post is signed with a 公開名稱 (`code`, as
+/// [`owner_name`] takes it): an anonymous post never links to its teacher.
+pub(crate) fn owner_key(code: Option<&str>, key: Option<String>) -> Option<String> {
+    code.is_some().then_some(key).flatten()
+}
+
 /// The name the post `cp` (its teacher aliased `t`) shows when its owner chose one: her 公開名稱
 /// (while she has none, none). For an anonymous post it is not even selected; [`owner_name`] says
 /// 「一位老師」 for none. The research id is never shown to other teachers.
@@ -677,11 +683,7 @@ impl CardRow {
             meta: Meta {
                 id: self.id,
                 title: self.title,
-                owner_key: self
-                    .owner_code
-                    .is_some()
-                    .then_some(self.owner_key)
-                    .flatten(),
+                owner_key: owner_key(self.owner_code.as_deref(), self.owner_key),
                 owner_avatar: crate::avatars::Avatar::from_column(self.owner_avatar.as_deref()),
                 owner_name: owner_name(self.owner_code),
                 shared_at: self.shared_at,
@@ -1690,7 +1692,20 @@ pub async fn remix_source(db: &PgPool, worksheet_id: i64) -> AppResult<Option<Re
     Ok(row.map(|(id, title, code, key)| RemixSource {
         id,
         title,
-        owner_key: code.is_some().then_some(key).flatten(),
+        owner_key: owner_key(code.as_deref(), key),
         owner_name: owner_name(code),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::owner_key;
+
+    #[test]
+    fn only_a_signed_post_links_to_its_owner() {
+        let key = || Some("k".to_string());
+        assert_eq!(owner_key(Some("王老師"), key()), key());
+        assert_eq!(owner_key(None, key()), None);
+        assert_eq!(owner_key(Some("王老師"), None), None);
+    }
 }
