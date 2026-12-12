@@ -24,10 +24,11 @@ use crate::worksheet::checks::{item_frame, item_hint};
 use crate::worksheet::images::{self, SlotState, WorksheetImages};
 use crate::worksheet::revise::{revision_levels, sheet_index};
 use crate::worksheet::revise::{MAX_STEPS, MEANING_CHARS, SCAFFOLD_STEP_CHARS};
+use crate::worksheet::schemas::RawOutItem;
 use crate::worksheet::store::Worksheet;
 use crate::worksheet::table::RawTable;
 use crate::worksheet::template::{
-    RawOutItem, ITEM_ANSWER_CHARS, ITEM_OPTIONS, ITEM_OPTION_CHARS, ITEM_PROMPT_CHARS,
+    ITEM_ANSWER_CHARS, ITEM_OPTIONS, ITEM_OPTION_CHARS, ITEM_PROMPT_CHARS,
     SECTION_INSTRUCTIONS_CHARS, SECTION_TITLE_CHARS,
 };
 use crate::worksheet::words::{self, occurs_in, valid_word, WORD_CHARS};

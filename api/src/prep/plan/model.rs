@@ -443,5 +443,5 @@ pub(super) fn goals_key(kind: GoalKind) -> &'static str {
 pub struct RawChange {
     pub title: String,
     pub instructions: String,
-    pub items: Vec<crate::worksheet::template::RawOutItem>,
+    pub items: Vec<crate::worksheet::schemas::RawOutItem>,
 }

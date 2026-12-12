@@ -8,9 +8,10 @@ use crate::text::clip_chars;
 use crate::validation::MAX_ID_CHARS;
 use crate::worksheet::checks::{evaluate_section, CleanSection, CleanSectionItem, SectionCtx};
 use crate::worksheet::revise::sheet_index;
+use crate::worksheet::schemas::{RawOutItem, RawSectionOut};
 use crate::worksheet::store::Worksheet;
 use crate::worksheet::table::{self, RawTable};
-use crate::worksheet::template::{RawOutItem, RawSectionOut};
+
 use crate::worksheet::AnswerFormat;
 use crate::worksheet::{Audience, Block, Content, Item, ItemTable, Level, Origin, FMT_TABLE};
 

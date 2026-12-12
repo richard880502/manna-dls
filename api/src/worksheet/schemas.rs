@@ -397,6 +397,87 @@ pub fn exit_schema() -> Value {
     })
 }
 
+// ---------------------------------------------------------------- template section output
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RawOutItem {
+    pub answer_format: String,
+    pub prompt: String,
+    pub options: Vec<String>,
+    pub answer: String,
+    /// The item's Bloom level (`worksheet_template_section` version 2); a value outside the
+    /// fixed six is dropped by the checks. Absent in a revision (`prep_revise`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bloom: Option<String>,
+    /// 圖像組織 (`worksheet_template_section` version 3, when the section may use it): the
+    /// organizer to draw; absent or `null` otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organizer: Option<crate::worksheet::organizer::RawOrganizer>,
+    /// 表格整理 (`worksheet_template_section` version 7, when the section may use it): the
+    /// column headings and row labels; absent or `null` otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<crate::worksheet::table::RawTable>,
+}
+
+/// One generated block.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RawSectionOut {
+    pub title: String,
+    pub instructions: String,
+    /// One line per step, frame or question. The schema asks for an array of lines (version 2:
+    /// gemma ends a JSON string where it wants a line break); a single string is read as well.
+    /// A section with supports is asked for `supports` instead (absent then).
+    #[serde(default, deserialize_with = "lines_or_string")]
+    pub scaffold: String,
+    /// One entry per support box of the section, in its order (sections with supports only).
+    #[serde(default)]
+    pub supports: Vec<RawSupportOut>,
+    pub items: Vec<RawOutItem>,
+}
+
+/// One support box as generated: the heading it belongs to and its lines.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct RawSupportOut {
+    #[serde(default)]
+    pub heading: String,
+    #[serde(default, deserialize_with = "line_list")]
+    pub lines: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Lines {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl Lines {
+    fn list(self) -> Vec<String> {
+        let all = match self {
+            Lines::One(s) => s.lines().map(str::to_string).collect::<Vec<_>>(),
+            Lines::Many(lines) => lines,
+        };
+        all.iter()
+            .map(|l| l.trim())
+            .filter(|l| !l.is_empty())
+            .map(str::to_string)
+            .collect()
+    }
+}
+
+/// An array of lines joined with line breaks, or a string as it is.
+fn lines_or_string<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(match Lines::deserialize(d)? {
+        Lines::One(s) => s,
+        many => many.list().join("\n"),
+    })
+}
+
+/// An array of lines, or a string split at its line breaks; blank lines dropped.
+fn line_list<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    Ok(Lines::deserialize(d)?.list())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

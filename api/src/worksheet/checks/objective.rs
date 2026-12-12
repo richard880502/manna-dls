@@ -329,12 +329,8 @@ mod objective_copy_tests {
         copied_objective(format, prompt, answer, &objectives(), POEM).map(str::to_string)
     }
 
-    fn out_item(
-        format: &str,
-        prompt: &str,
-        answer: &str,
-    ) -> crate::worksheet::template::RawOutItem {
-        crate::worksheet::template::RawOutItem {
+    fn out_item(format: &str, prompt: &str, answer: &str) -> crate::worksheet::schemas::RawOutItem {
+        crate::worksheet::schemas::RawOutItem {
             answer_format: format.into(),
             prompt: prompt.into(),
             options: Vec::new(),
@@ -590,7 +586,7 @@ mod objective_copy_tests {
             "The speaker chose the road that was grassy and wanted ______.",
             "wear",
         );
-        let raw = crate::worksheet::template::RawSectionOut {
+        let raw = crate::worksheet::schemas::RawSectionOut {
             title: "Concept Introduction".into(),
             instructions: "Complete the sentences.".into(),
             scaffold: String::new(),
@@ -616,7 +612,7 @@ mod objective_copy_tests {
         assert_eq!(out.section.items[0].prompt, content.prompt);
 
         // The first call's bare frame: refused as a copy, not lifted into the frames box.
-        let bare = crate::worksheet::template::RawSectionOut {
+        let bare = crate::worksheet::schemas::RawSectionOut {
             items: vec![
                 content.clone(),
                 out_item(
@@ -637,7 +633,7 @@ mod objective_copy_tests {
             .all(|s| s.lines.iter().all(|l| !l.contains("symbolize"))));
 
         // A self-rating with no answer stays (here a frame of its own: lifted as before).
-        let rating = crate::worksheet::template::RawSectionOut {
+        let rating = crate::worksheet::schemas::RawSectionOut {
             items: vec![
                 content,
                 out_item(
@@ -667,7 +663,7 @@ mod objective_copy_tests {
             supports: &[],
             legacy: (ScaffoldType::Verbal, KIND_FRAMES),
         };
-        let raw = crate::worksheet::template::RawSectionOut {
+        let raw = crate::worksheet::schemas::RawSectionOut {
             title: "Concept Introduction".into(),
             instructions: "Complete the sentences.".into(),
             scaffold: String::new(),
