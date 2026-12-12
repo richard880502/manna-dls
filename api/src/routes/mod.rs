@@ -36,6 +36,7 @@ pub mod worksheet_history;
 pub mod worksheet_resources;
 pub mod worksheet_revise;
 pub mod worksheet_snapshots;
+mod worksheet_state;
 pub mod worksheet_vocab;
 pub mod worksheets;
 

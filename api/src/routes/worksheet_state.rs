@@ -4,8 +4,8 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use super::sop_sync as sync;
-use super::synchronization::lesson_sop_diff;
+use crate::application::worksheets::sop_sync as sync;
+use crate::application::worksheets::synchronization::lesson_sop_diff;
 use crate::error::{AppError, AppResult};
 use crate::progress::Progress;
 use crate::worksheet::ai::{self as ws_ai, Job};

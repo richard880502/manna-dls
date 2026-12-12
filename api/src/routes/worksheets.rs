@@ -13,9 +13,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::application::worksheets::query::{
-    sheet_for, state_from, state_of, SheetQuery, WorksheetState,
-};
+use super::worksheet_state::{sheet_for, state_from, state_of, SheetQuery, WorksheetState};
 use crate::application::worksheets::sop_sync::Preview;
 use crate::application::worksheets::{
     editing::{self, MaterialSelection, SaveWorksheet},
