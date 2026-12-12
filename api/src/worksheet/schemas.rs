@@ -42,7 +42,6 @@ pub struct RawItem {
     pub answer_en: String,
     pub evidence: Option<String>,
     /// The item's Bloom level (prompt version 2); checked against the fixed set.
-    #[serde(default)]
     pub bloom: Option<String>,
 }
 
@@ -53,7 +52,6 @@ pub struct RawBlock {
     pub title_en: String,
     pub info_function: String,
     /// SIOP Q4 (prompt version 3): 示範／共同練習／同儕練習／獨立應用; checked by the server.
-    #[serde(default)]
     pub practice: Option<String>,
     pub student_tasks: Vec<String>,
     pub objective_refs: Vec<String>,
@@ -149,7 +147,6 @@ pub struct RawBackground {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RawWarmupPrompt {
     pub text: String,
-    #[serde(default)]
     pub bloom: Option<String>,
 }
 
@@ -359,7 +356,6 @@ pub struct RawExitItem {
     pub student_tasks: Vec<String>,
     pub objective_refs: Vec<String>,
     pub sample_answer_en: Option<String>,
-    #[serde(default)]
     pub bloom: Option<String>,
 }
 

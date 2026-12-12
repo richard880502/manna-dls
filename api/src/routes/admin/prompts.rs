@@ -94,10 +94,8 @@ pub struct NewPrompt {
     pub system_text: String,
     pub user_template: String,
     /// 這次改了什麼 (at most [`NOTE_MAX_CHARS`]).
-    #[serde(default)]
     pub note: Option<String>,
     /// The version_no this one restores (its text was copied from there).
-    #[serde(default)]
     pub restored_from: Option<i32>,
 }
 

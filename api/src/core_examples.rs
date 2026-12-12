@@ -48,7 +48,6 @@ pub struct ExampleInput {
     pub body: String,
     #[serde(default)]
     pub version_label: String,
-    #[serde(default)]
     pub revised_on: Option<chrono::NaiveDate>,
 }
 

@@ -29,7 +29,6 @@ pub struct SavePart {
     pub part: PartRef,
     pub before: Value,
     pub after: Value,
-    #[serde(default)]
     pub from_ask: Option<FromAsk>,
 }
 

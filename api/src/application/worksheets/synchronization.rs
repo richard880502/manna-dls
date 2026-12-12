@@ -100,14 +100,10 @@ pub struct ApplySync {
     pub confirm: bool,
     #[serde(default)]
     pub keys: Vec<String>,
-    #[serde(default)]
     pub sop_version_no: Option<i32>,
     /// New clients also guard the worksheet and its link against a stale preview.
-    #[serde(default)]
     pub worksheet_version_no: Option<i32>,
-    #[serde(default)]
     pub worksheet_updated_at: Option<chrono::DateTime<chrono::Utc>>,
-    #[serde(default)]
     pub lesson_id: Option<i64>,
 }
 

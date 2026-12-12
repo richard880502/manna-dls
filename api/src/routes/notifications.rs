@@ -12,7 +12,6 @@ use crate::AppState;
 
 #[derive(Debug, Deserialize)]
 pub struct ListQuery {
-    #[serde(default)]
     limit: Option<i64>,
 }
 
@@ -31,10 +30,8 @@ pub async fn list(
 #[serde(deny_unknown_fields)]
 pub struct ReadRequest {
     /// Absent: every unread notification.
-    #[serde(default)]
     ids: Option<Vec<i64>>,
     /// Mark everything up to this id (what the bell shows); used when `ids` is absent.
-    #[serde(default)]
     up_to_id: Option<i64>,
 }
 

@@ -91,7 +91,6 @@ const MSG_NO_MATERIAL_NEEDED: &str = "照原樣搬過來時不需要另外選課
 #[serde(deny_unknown_fields)]
 pub struct ComposeRequest {
     /// 1–80 characters; left out or blank: 「組合學習單」.
-    #[serde(default)]
     pub title: Option<String>,
     /// The blocks in the order of the new worksheet. A worksheet may appear in several parts
     /// (the order of the blocks is the caller's); at most [`MAX_SOURCES`] different ones.
@@ -100,13 +99,10 @@ pub struct ComposeRequest {
     #[serde(default)]
     pub mode: Mode,
     /// `adapt` only: a library material of the caller's (or a platform one) ...
-    #[serde(default)]
     pub material_id: Option<i64>,
     /// ... of which only these paragraphs (empty or absent: all).
-    #[serde(default)]
     pub paragraph_ids: Option<Vec<String>>,
     /// ... or a pasted text (which goes into her library like anywhere else). `material_id` wins.
-    #[serde(default)]
     pub material: Option<PastedMaterial>,
 }
 

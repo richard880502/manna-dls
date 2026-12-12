@@ -230,11 +230,8 @@ fn check_template_title(raw: &str) -> AppResult<Option<String>> {
 /// `{ title?, category?, tags? }`; `tags` is a list or one comma-separated string.
 #[derive(Debug, Deserialize)]
 pub struct PatchItem {
-    #[serde(default)]
     pub title: Option<String>,
-    #[serde(default)]
     pub category: Option<String>,
-    #[serde(default)]
     pub tags: Option<TagsInput>,
 }
 

@@ -145,21 +145,16 @@ pub(crate) async fn prepare_name(
 pub struct ShareRequest {
     pub shared: bool,
     /// Required when sharing for the first time: the choice is the teacher's, there is no default.
-    #[serde(default)]
     pub name: Option<ShareName>,
     /// Default: allowed for a new share, unchanged for a share that is updated.
-    #[serde(default)]
     pub allow_remix: Option<bool>,
     /// 說明文字 (≤ 2000 characters). Absent: unchanged. Needs the resources switch unless empty.
-    #[serde(default)]
     pub note: Option<String>,
     /// The whole list of links (≤ 5). Absent: unchanged. Needs the resources switch unless empty.
-    #[serde(default)]
     pub links: Option<Vec<LinkInput>>,
     /// The pictures to keep, in order (≤ 4): these are published, every other picture of the post
     /// (an upload left out, or a published one the owner removed) is deleted. Absent: unchanged.
     /// Needs the resources switch unless empty.
-    #[serde(default)]
     pub images: Option<Vec<i64>>,
 }
 

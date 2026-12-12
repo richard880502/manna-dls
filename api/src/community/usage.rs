@@ -25,7 +25,6 @@ const MSG_FULL: &str = "每份學習單最多搭配 10 則資源，請先移除�
 pub struct AddRequest {
     pub post_id: i64,
     /// The block it goes with; absent: the whole worksheet.
-    #[serde(default)]
     pub block_id: Option<String>,
 }
 

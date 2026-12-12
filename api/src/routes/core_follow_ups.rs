@@ -163,7 +163,6 @@ pub async fn offer(
 pub struct OpenRequest {
     /// The `ai_interactions` row of the level-3 assist the hint was clicked from, when the
     /// teacher clicked it right after Manna answered.
-    #[serde(default)]
     pub ai_interaction_id: Option<i64>,
 }
 

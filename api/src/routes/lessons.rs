@@ -62,7 +62,6 @@ pub struct LessonDetail {
 /// `?class_id=`: the class the teacher is working in (optional).
 #[derive(Debug, Default, Deserialize)]
 pub struct ClassQuery {
-    #[serde(default)]
     pub class_id: Option<i64>,
 }
 
@@ -90,11 +89,9 @@ pub struct CreateLesson {
     pub title: String,
     pub lesson_date: Option<String>,
     pub class_description: Option<String>,
-    #[serde(default)]
     pub my_example: Option<String>,
     /// Which page started the lesson (`home`: the home page's 逐步設計 card), for the research
     /// log and 我的作品. Anything else (another string, another type) is ignored, never an error.
-    #[serde(default)]
     pub entry: Option<Value>,
 }
 
@@ -290,15 +287,12 @@ pub async fn detail(
 
 #[derive(Debug, Deserialize)]
 pub struct UpdateLesson {
-    #[serde(default)]
     pub title: Option<String>,
     /// Absent: unchanged; null or "": cleared; "YYYY-MM-DD": set.
     #[serde(default, deserialize_with = "double_option")]
     pub lesson_date: Option<Option<String>>,
-    #[serde(default)]
     pub class_description: Option<String>,
     /// Overwritten in place (not versioned): clearing it deletes the text (D5).
-    #[serde(default)]
     pub my_example: Option<String>,
 }
 

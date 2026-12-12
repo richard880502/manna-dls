@@ -21,16 +21,11 @@ use serde_json::json;
 
 #[derive(Debug, Deserialize)]
 pub struct SaveWorksheet {
-    #[serde(default)]
     pub title: Option<String>,
-    #[serde(default)]
     pub filename: Option<String>,
     /// The fields given replace the current ones (a full `WorksheetSettings` replaces them all).
-    #[serde(default)]
     pub settings: Option<SettingsPatch>,
-    #[serde(default)]
     pub brief: Option<Brief>,
-    #[serde(default)]
     pub content: Option<Content>,
     /// 「教師的要求」; `null` or "" clears it.
     #[serde(default, deserialize_with = "double_option")]
@@ -42,7 +37,6 @@ pub struct SaveWorksheet {
     /// The version the editor last saw. With `content`: when a newer version exists and the
     /// content differs from it, nothing is saved (409, 「請重新載入」). Leaving it out saves as
     /// before (the last save wins).
-    #[serde(default)]
     pub base_version_no: Option<i32>,
 }
 
@@ -351,7 +345,6 @@ pub async fn delete(state: &AppState, teacher_id: i64, id: i64) -> AppResult<()>
 #[derive(Debug, Deserialize)]
 pub struct MaterialSelection {
     /// Paragraph ids of the library material to use; `null` or empty = all of them.
-    #[serde(default)]
     pub paragraph_ids: Option<Vec<String>>,
 }
 

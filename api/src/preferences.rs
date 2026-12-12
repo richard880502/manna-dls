@@ -93,25 +93,20 @@ pub enum Detail {
 #[serde(deny_unknown_fields)]
 pub struct PreferenceAnswers {
     /// Legacy P1 bracket (question set 1); cleared once `teaching_start_year` is given.
-    #[serde(default)]
     pub experience: Option<Experience>,
     /// P1: the 民國學年度 the teacher started teaching (full-time or substitute, not the
     /// practicum; primary and junior high count).
-    #[serde(default)]
     pub teaching_start_year: Option<i32>,
     /// P1: years away from teaching since then (0 unless the teacher says otherwise).
     #[serde(default)]
     pub teaching_break_years: i32,
-    #[serde(default)]
     pub start_from: Option<PrepRoute>,
     #[serde(default)]
     pub hardest: Vec<Hardest>,
     /// P3 「其它」: what the teacher wrote; empty unless `hardest` has `other`.
     #[serde(default)]
     pub hardest_other: String,
-    #[serde(default)]
     pub ai_experience: Option<AiExperience>,
-    #[serde(default)]
     pub detail: Option<Detail>,
     #[serde(default)]
     pub class_profile: String,

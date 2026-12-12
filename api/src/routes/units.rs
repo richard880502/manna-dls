@@ -50,12 +50,9 @@ pub async fn get_one(
 #[derive(Deserialize)]
 pub struct CreateUnit {
     pub title: String,
-    #[serde(default)]
     pub prep_route: Option<PrepRoute>,
-    #[serde(default)]
     pub class_profile: Option<String>,
     /// Phase 1.4: create the unit in the library and assign it to this class in one step.
-    #[serde(default)]
     pub class_id: Option<i64>,
 }
 
@@ -216,13 +213,9 @@ pub async fn create(
 
 #[derive(Deserialize)]
 pub struct UpdateUnit {
-    #[serde(default)]
     pub title: Option<String>,
-    #[serde(default)]
     pub prep_route: Option<PrepRoute>,
-    #[serde(default)]
     pub class_profile: Option<String>,
-    #[serde(default)]
     pub unit_type: Option<String>,
 }
 

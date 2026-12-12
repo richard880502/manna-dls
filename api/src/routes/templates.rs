@@ -49,12 +49,9 @@ fn check_title(title: &str) -> AppResult<String> {
 #[derive(Debug, Deserialize)]
 pub struct CreateTemplate {
     pub material_id: i64,
-    #[serde(default)]
     pub title: Option<String>,
     /// From the sample list; blank or absent: suggested when the extraction finishes.
-    #[serde(default)]
     pub category: Option<String>,
-    #[serde(default)]
     pub tags: Option<Vec<String>>,
 }
 
@@ -118,14 +115,10 @@ pub async fn get(
 
 #[derive(Debug, Deserialize)]
 pub struct SaveTemplate {
-    #[serde(default)]
     pub title: Option<String>,
-    #[serde(default)]
     pub content: Option<WsTemplate>,
     /// From the sample list, or "" (none).
-    #[serde(default)]
     pub category: Option<String>,
-    #[serde(default)]
     pub tags: Option<TagsInput>,
 }
 

@@ -61,7 +61,6 @@ pub struct LessonStep {
     pub icap_level: Option<String>,
     #[serde(default)]
     pub content: String,
-    #[serde(default)]
     pub duration_min: Option<i32>,
     #[serde(default)]
     pub support_note: String,

@@ -31,13 +31,10 @@ pub struct PlanSuggestion {
     pub icap_level: Option<IcapLevel>,
     pub citations: Vec<String>,
     /// Estimated minutes (required when the teacher's P3 includes differentiation).
-    #[serde(default)]
     pub duration_min: Option<i32>,
     /// Support for weaker students.
-    #[serde(default)]
     pub support_note: Option<String>,
     /// Extension for stronger students.
-    #[serde(default)]
     pub extension_note: Option<String>,
 }
 

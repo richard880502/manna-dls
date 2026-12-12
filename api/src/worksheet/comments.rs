@@ -214,16 +214,12 @@ pub fn resolve(a: &StoredAnchor, content: &Content) -> CommentAnchor {
 pub struct AnchorInput {
     pub block_id: String,
     pub field: Option<Field>,
-    #[serde(default)]
     pub item_id: Option<String>,
     /// UTF-16 offsets inside the field's text as the sheet shows it.
-    #[serde(default)]
     pub start: Option<usize>,
-    #[serde(default)]
     pub end: Option<usize>,
     /// The selected text. Kept when it cannot be placed exactly (a printed title such as
     /// 「Part B · …」 differs from the stored one); the note then belongs to the whole field.
-    #[serde(default)]
     pub quote: Option<String>,
 }
 

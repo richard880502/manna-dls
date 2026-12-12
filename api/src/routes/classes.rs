@@ -314,7 +314,6 @@ pub fn check_note(note: &str) -> AppResult<()> {
 
 #[derive(Debug, Default, Deserialize)]
 pub struct ListQuery {
-    #[serde(default)]
     pub include_archived: Option<bool>,
 }
 
@@ -338,17 +337,11 @@ pub async fn list(
 #[derive(Debug, Deserialize)]
 pub struct CreateClass {
     pub name: String,
-    #[serde(default)]
     pub grade: Option<String>,
-    #[serde(default)]
     pub school_track: Option<String>,
-    #[serde(default)]
     pub course_label: Option<String>,
-    #[serde(default)]
     pub class_profile: Option<String>,
-    #[serde(default)]
     pub school_year: Option<String>,
-    #[serde(default)]
     pub term: Option<String>,
 }
 
@@ -437,19 +430,12 @@ pub async fn get_one(
 
 #[derive(Debug, Deserialize)]
 pub struct UpdateClass {
-    #[serde(default)]
     pub name: Option<String>,
-    #[serde(default)]
     pub grade: Option<String>,
-    #[serde(default)]
     pub school_track: Option<String>,
-    #[serde(default)]
     pub course_label: Option<String>,
-    #[serde(default)]
     pub class_profile: Option<String>,
-    #[serde(default)]
     pub school_year: Option<String>,
-    #[serde(default)]
     pub term: Option<String>,
 }
 
@@ -653,7 +639,6 @@ pub async fn reorder(
 #[derive(Debug, Deserialize)]
 pub struct AssignUnit {
     pub unit_id: i64,
-    #[serde(default)]
     pub note: Option<String>,
 }
 

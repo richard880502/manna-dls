@@ -32,11 +32,9 @@ pub const MSG_NO_TEXT: &str =
 /// A text pasted into a request instead of picked from the library.
 #[derive(Debug, Default, serde::Deserialize)]
 pub struct PastedMaterial {
-    #[serde(default)]
     pub title: Option<String>,
     #[serde(default)]
     pub text: String,
-    #[serde(default)]
     pub source_note: Option<String>,
 }
 
