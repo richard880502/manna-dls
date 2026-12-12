@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { GoogleButton } from "../components/GoogleButton";
+import { saveBlob } from "../lib/download";
 import { SCHOOL_TRACK_LABELS } from "../lib/labels";
 import { loadToken } from "../lib/storage";
 import {
-  collect, research, RequestError, saveBlob, type CoreFormat, type Entry, type Format, type GraphScope,
+  collect, research, RequestError, type CoreFormat, type Entry, type Format, type GraphScope,
   type Overview, type Teacher, type Worksheet, type WorksheetRecord,
 } from "./client";
 import {

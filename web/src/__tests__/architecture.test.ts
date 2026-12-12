@@ -123,8 +123,8 @@ it("keeps the research bundle out of the application", () => {
   expect([...researchImports].sort()).toEqual([]);
 });
 
-it("calls fetch only in the two client modules", () => {
-  expect([...fetchCallers].sort()).toEqual(["api/http.ts", "research/client.ts"]);
+it("calls fetch only in api/http.ts", () => {
+  expect([...fetchCallers].sort()).toEqual(["api/http.ts"]);
 });
 
 it("only lowers the hand-written loader baseline", () => {
