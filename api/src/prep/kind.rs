@@ -59,6 +59,15 @@ impl TurnKind {
         TurnKind::ALL.into_iter().find(|k| k.as_str() == name)
     }
 
+    /// The stored names of the kinds `keep` picks, for a `kind = ANY($n)` bind.
+    pub fn names_where(keep: fn(TurnKind) -> bool) -> Vec<&'static str> {
+        TurnKind::ALL
+            .into_iter()
+            .filter(|k| keep(*k))
+            .map(TurnKind::as_str)
+            .collect()
+    }
+
     /// The chip label a turn of this kind stands for, used as its request when the teacher
     /// typed none.
     pub const fn label(self) -> &'static str {
@@ -85,6 +94,15 @@ impl TurnKind {
                 | TurnKind::Comprehension
                 | TurnKind::Tiered
                 | TurnKind::Kit
+        )
+    }
+
+    /// [`TurnKind::is_worksheet`] without the kit: the turn is `running` exactly while its
+    /// worksheet generates.
+    pub const fn is_worksheet_only(self) -> bool {
+        matches!(
+            self,
+            TurnKind::Worksheet | TurnKind::Assessment | TurnKind::Comprehension | TurnKind::Tiered
         )
     }
 
@@ -123,32 +141,10 @@ impl TryFrom<String> for TurnKind {
     }
 }
 
-pub const KIND_WORKSHEET: &str = TurnKind::Worksheet.as_str();
-pub const KIND_ASSESSMENT: &str = TurnKind::Assessment.as_str();
+/// Stored names still used as strings: bound into SQL, and `Session.next`.
 pub const KIND_ACTIVITY: &str = TurnKind::Activity.as_str();
-pub const KIND_RESOURCES: &str = TurnKind::Resources.as_str();
-pub const KIND_ASK: &str = TurnKind::Ask.as_str();
-pub const KIND_REVISE: &str = TurnKind::Revise.as_str();
-pub const KIND_COMPREHENSION: &str = TurnKind::Comprehension.as_str();
 pub const KIND_TIERED: &str = TurnKind::Tiered.as_str();
 pub const KIND_KIT: &str = TurnKind::Kit.as_str();
-pub const KIND_CHAT: &str = TurnKind::Chat.as_str();
-pub const KINDS: [&str; 10] = [
-    KIND_WORKSHEET,
-    KIND_ASSESSMENT,
-    KIND_ACTIVITY,
-    KIND_RESOURCES,
-    KIND_ASK,
-    KIND_REVISE,
-    KIND_COMPREHENSION,
-    KIND_TIERED,
-    KIND_KIT,
-    KIND_CHAT,
-];
-/// A worksheet that can serve as the starting design for differentiation.
-pub fn is_differentiation_source(kind: &str) -> bool {
-    TurnKind::parse(kind).is_some_and(TurnKind::is_differentiation_source)
-}
 
 pub const STATUS_RUNNING: &str = "running";
 pub const STATUS_DONE: &str = "done";
@@ -162,11 +158,6 @@ pub const MAX_TOPIC_CHARS: usize = 200;
 pub const MAX_REQUEST_CHARS: usize = 2000;
 /// A session's default title from the first request: at most this many characters.
 pub const AUTO_TITLE_CHARS: usize = 40;
-
-/// The chip label a turn of `kind` stands for, used as its request when the teacher typed none.
-pub fn chip_label(kind: &str) -> &'static str {
-    TurnKind::parse(kind).map_or(TurnKind::Revise.label(), TurnKind::label)
-}
 
 /// Labels the pages send as a request when the teacher typed nothing: the server's chip labels
 /// and the home page's chips and tool names. Such a request is no 「教師的要求」. 差異化學習單 was
@@ -196,32 +187,4 @@ pub const ACTIVITY_FROM_WORKSHEET: &str = "依這份學習單做課堂活動";
 /// Whether a request is only a chip or tool label.
 pub fn is_bare_label(request: &str) -> bool {
     BARE_LABELS.contains(&request.trim())
-}
-
-/// Kinds whose turn makes a worksheet (a kit makes one beside its activity plan).
-pub const WORKSHEET_KINDS: [&str; 5] = [
-    KIND_WORKSHEET,
-    KIND_ASSESSMENT,
-    KIND_COMPREHENSION,
-    KIND_TIERED,
-    KIND_KIT,
-];
-
-/// [`WORKSHEET_KINDS`] without the kit: the turn is `running` exactly while its worksheet
-/// generates.
-pub const WORKSHEET_ONLY_KINDS: [&str; 4] = [
-    KIND_WORKSHEET,
-    KIND_ASSESSMENT,
-    KIND_COMPREHENSION,
-    KIND_TIERED,
-];
-
-pub fn is_worksheet_kind(kind: &str) -> bool {
-    TurnKind::parse(kind).is_some_and(TurnKind::is_worksheet)
-}
-
-/// What the worksheet of a turn of `kind` makes: `None` for the full worksheet (`worksheet`,
-/// `assessment`).
-pub fn output_of(kind: &str) -> Option<Output> {
-    TurnKind::parse(kind).and_then(TurnKind::output)
 }
