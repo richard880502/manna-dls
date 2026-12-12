@@ -33,7 +33,7 @@ import { clipQuote } from "../../lib/materials";
 import { printedAnswer, printedOption } from "../../lib/worksheet";
 import { ErrorText, MannaWorking } from "../common";
 import { QueueLine } from "../RunProgress";
-import { habitWordsSent } from "../memory/MemorySuggestions";
+import { habitWordsSent } from "../../lib/memory";
 import { PictureOutcomeList, PrepImageThumbs } from "../prep/ImageAttach";
 import { Icon } from "../Icon";
 

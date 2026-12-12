@@ -24,7 +24,7 @@ import { HelpPanel, type HelpState } from "../components/core/HelpPanel";
 import { FollowUpPrompt, type FollowUpState } from "../components/core/FollowUpPrompt";
 import { UnitTypePicker } from "../components/core/UnitTypePicker";
 import { useApp } from "../context/AppContext";
-import { useActiveClass } from "../lib/classes";
+import { useActiveClass } from "../context/useActiveClass";
 import {
   CORE_PRE_QUESTION,
   FALLBACK_QUESTIONS,

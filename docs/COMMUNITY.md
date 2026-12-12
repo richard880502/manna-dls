@@ -265,7 +265,7 @@
 - 預設的貼紙（代號 → 顯示文字）：`perfect_for_class`「Perfect for my class」、`thank_you`「謝謝分享」、
   `students_loved_it`「學生很喜歡」、`so_useful`「好用」、`clever_idea`「好有創意」。
   要調整這組字：代號與資料庫的 CHECK 在 `api/migrations/0082_community_stickers.sql`、`api/src/community/stickers.rs`（`STICKERS`），
-  文字與顏色在 `web/src/components/community/stickers.ts`（顏色在 `tokens.css` 的 `--sticker-*`）。換字不必動資料庫；增減代號要新增 migration 改 CHECK。
+  文字與顏色在 `web/src/lib/stickers.ts`（顏色在 `tokens.css` 的 `--sticker-*`）。換字不必動資料庫；增減代號要新增 migration 改 CHECK。
 - 每人每份學習單**一張**（`UNIQUE(post_id, teacher_id)`）：再送另一張就是換，再按同一張就是收回。
 - 不能送給自己的（400）；學習單要在牆上（分享中、沒被主持人隱藏、沒刪除，否則 404）；社群關閉 503。送出時在交易裡鎖住貼文那一列再檢查，
   進行中的取消分享或隱藏以取消為準。收回不需要學習單還在牆上（和取消收藏一樣）。

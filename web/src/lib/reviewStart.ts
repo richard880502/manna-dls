@@ -1,7 +1,7 @@
 // 「幫我檢核初稿」 in the home page's chat window (issue #321): the words it asks, and the draft it
 // keeps per history entry so Back — or 回上一步 — finds the questions again where they were.
 import type { DraftUploadNote, MaterialDetail } from "../api/types";
-import type { MaterialChoice } from "../components/material/MaterialChooser";
+import type { MaterialChoice } from "../api/types";
 import { readJson, writeJson, writeStored } from "./storage";
 
 /** The kept draft's storage keys, one per history entry (like the home page's drafts). */

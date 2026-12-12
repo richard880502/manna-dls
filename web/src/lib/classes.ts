@@ -1,34 +1,11 @@
 // 班級與備課庫 (Phase 1.4): the class a unit or lesson is worked on in, and the words for a class's next lesson.
-import type { ClassNextAction, LessonRun, SchoolClass, Unit, UnitClassRef } from "../api/types";
-import { useApp } from "../context/AppContext";
+import type { ClassNextAction, LessonRun, SchoolClass, UnitClassRef } from "../api/types";
 import { SCHOOL_TRACK_LABELS } from "./labels";
 
 export const CLASS_NAME_MAX_CHARS = 60;
 export const CLASS_LABEL_MAX_CHARS = 60;
 export const CLASS_SHORT_MAX_CHARS = 20;
 export const CLASS_NOTE_MAX_CHARS = 500;
-
-export interface ActiveClass {
-  /** The classes that use this unit (empty while the unit loads). */
-  classes: UnitClassRef[];
-  /**
-   * The class in play for this unit: the class the teacher came from when it uses this unit;
-   * otherwise the unit's only class; otherwise null (several classes use it and the teacher came
-   * from the library, or none uses it). It is never asked for on the page: the class is context,
-   * shown once in the breadcrumb (docs/DESIGN_OVERHAUL.md, principle 6).
-   */
-  active: UnitClassRef | null;
-  choose: (classId: number | null) => void;
-}
-
-/** The class context of a unit, lesson or 單元想法 page. */
-export function useActiveClass(unit: Pick<Unit, "classes"> | null | undefined): ActiveClass {
-  const { currentClassId, setCurrentClassId } = useApp();
-  const classes = unit?.classes ?? [];
-  const active =
-    classes.find((c) => c.id === currentClassId) ?? (classes.length === 1 ? (classes[0] ?? null) : null);
-  return { classes, active, choose: setCurrentClassId };
-}
 
 /** 「高一」「普高」「英文閱讀選修」「115 學年度 上學期」, one item each: only the parts that are filled in. */
 export function classSubtitle(

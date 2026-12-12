@@ -2,10 +2,12 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Muta
 import { createPortal } from "react-dom";
 import type { WorksheetState } from "../../api/types";
 import { useCommunityResourcesEnabled } from "../../context/AppContext";
+import type { SheetFlush } from "../../lib/prep";
+import { sheetBlockNames } from "../../lib/worksheet";
 import { ErrorText, Loading } from "../common";
 import { Icon } from "../Icon";
 import { DecisionCard } from "./DecisionCard";
-import { DraftCheckSide, sheetBlockNames } from "../draftReview/DraftCheckSide";
+import { DraftCheckSide } from "../draftReview/DraftCheckSide";
 import { SideTabs, sidePanelProps, sideTabId, type SideView } from "../draftReview/SideTabs";
 import { MaterialTextDialog, ParagraphPickerDialog } from "../material/LongMaterial";
 import { useBlockSpot } from "../../lib/useBlockSpot";
@@ -17,8 +19,7 @@ import { SaveStatus } from "../worksheet/workspace/SaveStatus";
 import { WorksheetWorkspace, type WorkspaceChat } from "../worksheet/workspace/WorksheetWorkspace";
 import { useFlushOnUnmount, useWorksheet } from "../worksheet/useWorksheet";
 
-/** Saves what is pending and answers why it could not (null: all saved). Registered by the pane. */
-export type SheetFlush = () => Promise<string | null>;
+export type { SheetFlush } from "../../lib/prep";
 
 /** What the page needs to know of the worksheet in the pane: its lesson (for the path) and whether Manna is making it. */
 export interface SheetInfo {

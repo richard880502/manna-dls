@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { api } from "../api/client";
 import type { NotificationItem, NotificationList } from "../api/types";
-import { stickerOf } from "../components/community/stickers";
+import { stickerOf } from "./stickers";
 
 /** How often the bell asks again while the page stays open. */
 export const NOTIFICATION_POLL_MS = 2 * 60 * 1000;
