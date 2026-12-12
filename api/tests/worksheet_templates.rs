@@ -79,18 +79,6 @@ async fn put_content(app: &common::TestApp, t: &str, id: i64, c: Value) -> (Stat
     .await
 }
 
-async fn generate(app: &common::TestApp, t: &str, id: i64) -> Value {
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    app.wait_worksheet(t, id).await
-}
-
 fn blocks(state: &Value) -> Vec<Value> {
     state["content"]["blocks"].as_array().cloned().unwrap()
 }
@@ -1005,7 +993,7 @@ async fn a_worksheet_follows_the_template_on_a_library_material() {
         .await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
 
-    let state = generate(&app, &t, ws_id).await;
+    let state = app.generate_and_wait(&t, ws_id).await;
     let jobs = state["jobs"].as_array().unwrap();
     assert_eq!(jobs.len(), 1, "{jobs:?}");
     assert_eq!(
@@ -1177,7 +1165,7 @@ async fn expansion_is_capped_and_a_failed_block_keeps_a_message() {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{ws}");
     assert_eq!(ws["material"]["source"]["kind"], "pasted");
-    let state = generate(&app, &t, ws["id"].as_i64().unwrap()).await;
+    let state = app.generate_and_wait(&t, ws["id"].as_i64().unwrap()).await;
     let bs = blocks(&state);
     // 4 sections; the first per-paragraph one expands to 10 (13 blocks), the second would make
     // 22 > 16, so it is done once over the whole text.
@@ -1229,7 +1217,7 @@ async fn a_template_block_is_regenerated_on_its_own() {
         )
         .await;
     let ws_id = ws["id"].as_i64().unwrap();
-    let before = generate(&app, &t, ws_id).await;
+    let before = app.generate_and_wait(&t, ws_id).await;
     let old = blocks(&before)[3].clone();
     assert_eq!(old["title"], "Paragraph 3: Details");
     let block_id = old["id"].as_str().unwrap().to_string();
@@ -1303,7 +1291,7 @@ async fn a_template_block_is_regenerated_on_its_own() {
     assert_eq!(blocks(&v)[3], old);
 
     // A new generation uses the template's latest version.
-    let again = generate(&app, &t, ws_id).await;
+    let again = app.generate_and_wait(&t, ws_id).await;
     assert_eq!(again["template"]["version_no"], 3);
     assert_eq!(blocks(&again)[1]["items"].as_array().unwrap().len(), 1);
 }
@@ -1325,7 +1313,7 @@ async fn a_block_takes_the_teachers_own_material() {
         )
         .await;
     let ws_id = ws["id"].as_i64().unwrap();
-    let state = generate(&app, &t, ws_id).await;
+    let state = app.generate_and_wait(&t, ws_id).await;
     let before = blocks(&state);
     // The section that needs the teacher's own video waits for it.
     assert_eq!(before[5]["message"], MSG_EXTERNAL);
@@ -1707,7 +1695,7 @@ async fn each_box_prints_under_the_samples_heading_and_frames_are_never_numbered
         &format!("{} FAKE_TPL_BAD_SHAPES_ALWAYS", passage("")),
     )
     .await;
-    let state = generate(&app, &t, ws).await;
+    let state = app.generate_and_wait(&t, ws).await;
     let bs = blocks(&state);
     assert_eq!(bs.len(), 4, "one per paragraph");
     for (i, b) in bs.iter().enumerate() {
@@ -1810,7 +1798,7 @@ async fn each_box_prints_under_the_samples_heading_and_frames_are_never_numbered
         &format!("{} FAKE_TPL_BAD_SHAPES", passage("")),
     )
     .await;
-    let state = generate(&app, &t, ws).await;
+    let state = app.generate_and_wait(&t, ws).await;
     let b = &blocks(&state)[1];
     let sc = b["scaffolds"].as_array().unwrap();
     assert_eq!(
@@ -1842,7 +1830,7 @@ async fn a_template_read_before_supports_prints_directions_and_the_sharing_frame
         &format!("{} FAKE_TPL_BAD_SHAPES_ALWAYS", passage("")),
     )
     .await;
-    let state = generate(&app, &t, ws).await;
+    let state = app.generate_and_wait(&t, ws).await;
     for b in blocks(&state) {
         let sc = b["scaffolds"].as_array().unwrap();
         let shape: Vec<(&str, Option<&str>)> = sc
@@ -1942,7 +1930,7 @@ async fn a_question_copied_from_an_objective_is_sent_back_and_then_dropped() {
         .await;
     assert_eq!(st, StatusCode::CREATED, "{ws}");
     let ws = ws["id"].as_i64().unwrap();
-    let state = generate(&app, &t, ws).await;
+    let state = app.generate_and_wait(&t, ws).await;
     assert_eq!(state["settings"]["content_objective"], OBJECTIVE);
     let b = &blocks(&state)[0];
     assert_eq!(copies(b), 0, "{b}");
@@ -1988,7 +1976,7 @@ async fn a_question_copied_from_an_objective_is_sent_back_and_then_dropped() {
         .await;
     assert_eq!(st, StatusCode::CREATED, "{ws}");
     let ws = ws["id"].as_i64().unwrap();
-    let state = generate(&app, &t, ws).await;
+    let state = app.generate_and_wait(&t, ws).await;
     let b = &blocks(&state)[0];
     assert_eq!(copies(b), 0, "{b}");
     assert_eq!(
@@ -2018,7 +2006,7 @@ async fn one_sheet_uses_the_templates_name_for_the_genre() {
     let (s, v) = put_content(&app, &t, id, c).await;
     assert_eq!(s, StatusCode::OK, "{v}");
     let ws = worksheet_from(&app, &t, id, &format!("{} FAKE_TPL_TERMS", passage(""))).await;
-    let state = generate(&app, &t, ws).await;
+    let state = app.generate_and_wait(&t, ws).await;
     for b in blocks(&state) {
         let instructions = b["instructions"].as_str().unwrap();
         assert!(
@@ -2048,7 +2036,7 @@ async fn a_template_read_before_supports_gets_its_labelled_boxes() {
     assert_eq!(s, StatusCode::OK, "{v}");
     assert!(v["content"]["sections"][0].get("supports").is_none());
     let ws = worksheet_from(&app, &t, id, &passage("")).await;
-    generate(&app, &t, ws).await;
+    app.generate_and_wait(&t, ws).await;
     let sheet = student_sheet(&app, &t, ws).await;
     for b in sheet["blocks"].as_array().unwrap() {
         assert_eq!(

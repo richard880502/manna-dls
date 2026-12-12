@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use serde_json::Value;
+use serde_json::{json, Value};
 use tokio::time::{sleep_until, timeout_at, Instant};
 
 use super::TestApp;
@@ -32,6 +32,19 @@ impl TestApp {
             sleep_until((Instant::now() + INTERVAL).min(deadline)).await;
         }
         panic!("timed out waiting for {what}: GET {path}; last response: {last}");
+    }
+
+    /// Starts generation of a worksheet (202) and waits for its jobs to finish.
+    pub async fn generate_and_wait(&self, token: &str, id: i64) -> Value {
+        let (s, v) = self
+            .post(
+                &format!("/api/worksheets/{id}/generate"),
+                Some(token),
+                json!({}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+        self.wait_worksheet(token, id).await
     }
 
     pub async fn wait_session(&self, token: &str, id: i64) -> Value {

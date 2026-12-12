@@ -630,18 +630,6 @@ async fn a_prompt_try_applies_the_leads_habits_exactly_like_a_real_run() {
     );
 }
 
-async fn generate(app: &common::TestApp, t: &str, id: i64) -> Value {
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    app.wait_worksheet(t, id).await
-}
-
 /// Option counts of the 選擇題 in the activity blocks (the `worksheet_tasks` step).
 fn choice_option_counts(state: &Value) -> Vec<usize> {
     let mut out = vec![];
@@ -685,7 +673,7 @@ async fn a_worksheet_run_uses_confirmed_habits_only_with_the_switch_on() {
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     // ---- off: the default prompts and rules (4 options), no habit recorded as used.
-    let off = generate(&app, &t, id).await;
+    let off = app.generate_and_wait(&t, id).await;
     let counts = choice_option_counts(&off);
     assert!(!counts.is_empty());
     assert!(counts.iter().all(|n| *n == 4), "{counts:?}");
@@ -704,7 +692,7 @@ async fn a_worksheet_run_uses_confirmed_habits_only_with_the_switch_on() {
     );
     // ---- on: every generation step gets the habit, the 3-option items pass without repair.
     switch(&app, true).await;
-    let on = generate(&app, &t, id).await;
+    let on = app.generate_and_wait(&t, id).await;
     let counts = choice_option_counts(&on);
     assert!(!counts.is_empty());
     assert!(counts.iter().all(|n| *n == 3), "{counts:?}");

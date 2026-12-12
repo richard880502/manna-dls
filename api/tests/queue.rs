@@ -358,7 +358,7 @@ async fn new_worksheet(app: &common::TestApp, t: &str) -> i64 {
     v["id"].as_i64().unwrap()
 }
 
-async fn generate(app: &common::TestApp, t: &str, id: i64) -> Value {
+async fn start_generate(app: &common::TestApp, t: &str, id: i64) -> Value {
     let (s, v) = app
         .post(
             &format!("/api/worksheets/{id}/generate"),
@@ -390,7 +390,7 @@ async fn recovery_requeues_replayable_work_and_fails_the_rest_with_their_rows() 
 
     // A worksheet run lost on its second attempt: failed, its steps closed for 再試一次.
     let lost = new_worksheet(&app, &t).await;
-    let started = generate(&app, &t, lost).await;
+    let started = start_generate(&app, &t, lost).await;
     assert_eq!(started["progress"]["status"], "running");
     let (job, state, _) = job_of(&app.db, "worksheet", lost).await;
     assert_eq!(state, "queued");
@@ -405,7 +405,7 @@ async fn recovery_requeues_replayable_work_and_fails_the_rest_with_their_rows() 
 
     // A worksheet run lost on its first attempt: queued again.
     let again = new_worksheet(&app, &t).await;
-    generate(&app, &t, again).await;
+    start_generate(&app, &t, again).await;
     let (again_job, ..) = job_of(&app.db, "worksheet", again).await;
     sqlx::query(
         "UPDATE ai_jobs SET status = 'running', attempts = 1, started_at = now(),
@@ -507,7 +507,7 @@ async fn ten_worksheets_all_finish_and_never_more_than_two_run() {
     for t in &tokens {
         for _ in 0..2 {
             let id = new_worksheet(&app, t).await;
-            generate(&app, t, id).await;
+            start_generate(&app, t, id).await;
             worksheets.push((t.clone(), id));
         }
     }
@@ -569,7 +569,7 @@ async fn a_chat_turn_behind_worksheets_runs_first_and_the_page_sees_the_queue() 
     let mut worksheets = Vec::new();
     for _ in 0..3 {
         let id = new_worksheet(&app, &t).await;
-        generate(&app, &t, id).await;
+        start_generate(&app, &t, id).await;
         worksheets.push(id);
     }
     // The second worksheet has the first ahead of it, in the answer of the page.
@@ -639,7 +639,7 @@ async fn cancelling_a_queued_worksheet_run_and_a_queued_turn_closes_their_rows()
     let app = test_app!(queued);
     let t = app.teacher("T-Q-CANCEL-ROWS", "general").await;
     let ws = new_worksheet(&app, &t).await;
-    generate(&app, &t, ws).await;
+    start_generate(&app, &t, ws).await;
     let (job, ..) = job_of(&app.db, "worksheet", ws).await;
     let (s, v) = app.delete(&format!("/api/ai-jobs/{job}"), Some(&t)).await;
     assert_eq!(s, StatusCode::NO_CONTENT, "{v}");
@@ -649,7 +649,7 @@ async fn cancelling_a_queued_worksheet_run_and_a_queued_turn_closes_their_rows()
     assert_eq!(jobs["running"], false, "{jobs}");
     assert_eq!(jobs["progress"]["status"], "failed", "{jobs}");
     // The worksheet can be generated again.
-    generate(&app, &t, ws).await;
+    start_generate(&app, &t, ws).await;
 
     let (s, session) = app
         .post(
@@ -680,7 +680,7 @@ async fn the_queue_refuses_when_too_many_jobs_wait() {
     let t = app.teacher("T-Q-TOOMANY", "general").await;
     for _ in 0..2 {
         let id = new_worksheet(&app, &t).await;
-        generate(&app, &t, id).await;
+        start_generate(&app, &t, id).await;
     }
     let id = new_worksheet(&app, &t).await;
     let (s, v) = app
@@ -713,7 +713,7 @@ async fn a_replayed_worksheet_run_starts_over_and_finishes() {
     let app = test_app!(queued);
     let t = app.teacher("T-Q-REPLAY", "general").await;
     let ws = new_worksheet(&app, &t).await;
-    generate(&app, &t, ws).await;
+    start_generate(&app, &t, ws).await;
     let (job, ..) = job_of(&app.db, "worksheet", ws).await;
     // The first attempt died half way: its jobs were running, its lease ran out.
     sqlx::query("UPDATE worksheet_jobs SET status = 'running', phase = 'x' WHERE worksheet_id = $1 AND step = 'tasks'")
@@ -914,7 +914,7 @@ async fn run_until_ended(app: &common::TestApp, ref_kind: &str, ref_id: i64) {
 /// A worksheet with a generated version (through the queue) and its first activity block.
 async fn generated_worksheet(app: &common::TestApp, t: &str) -> (i64, String) {
     let ws = new_worksheet(app, t).await;
-    generate(app, t, ws).await;
+    start_generate(app, t, ws).await;
     run_until_ended(app, "worksheet", ws).await;
     let (_, state) = app.get(&format!("/api/worksheets/{ws}"), Some(t)).await;
     let block = state["content"]["blocks"]

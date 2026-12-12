@@ -46,6 +46,8 @@ pub struct TestApp {
     pub state: AppState,
     pub db: PgPool,
     db_name: String,
+    /// The research reader role made by `with_research_reader`, dropped with the database.
+    reader_role: Option<String>,
     admin_opts: PgConnectOptions,
 }
 
@@ -197,8 +199,41 @@ impl TestApp {
             state,
             db: pool,
             db_name,
+            reader_role: None,
             admin_opts,
         })
+    }
+
+    /// Changes the shared state and rebuilds the public router on it.
+    pub fn with_state(&mut self, f: impl FnOnce(&mut AppState)) {
+        f(&mut self.state);
+        self.app = build_app(self.state.clone());
+    }
+
+    /// Points the research routes at a read-only login on this test's database, as the dashboard
+    /// has in production. The pool is `self.state.research_db`; the role goes with the test.
+    pub async fn with_research_reader(&mut self) {
+        let role = format!("reader_{}", self.db_name);
+        for statement in [
+            format!("CREATE ROLE {role} LOGIN PASSWORD 'test-only-dashboard'"),
+            format!("GRANT USAGE ON SCHEMA research TO {role}"),
+            format!("GRANT SELECT ON ALL TABLES IN SCHEMA research TO {role}"),
+        ] {
+            sqlx::query(&statement).execute(&self.db).await.unwrap();
+        }
+        self.reader_role = Some(role.clone());
+        let url = self
+            .db
+            .connect_options()
+            .as_ref()
+            .clone()
+            .username(&role)
+            .password("test-only-dashboard")
+            .to_url_lossy();
+        let reader = manna_api::research::connect_reader(url.as_str(), &self.db)
+            .await
+            .unwrap();
+        self.with_state(|state| state.research_db = Some(reader));
     }
 
     /// A request to the internal listener (`INTERNAL_PORT`): the memory index's forwarder.
@@ -450,6 +485,7 @@ impl TestApp {
 impl Drop for TestApp {
     fn drop(&mut self) {
         let name = self.db_name.clone();
+        let role = self.reader_role.take();
         let opts = self.admin_opts.clone();
         // Drop the database from a separate runtime: Drop cannot await.
         let _ = std::thread::spawn(move || {
@@ -463,6 +499,11 @@ impl Drop for TestApp {
                         sqlx::query(&format!("DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)"))
                             .execute(&mut conn)
                             .await;
+                    if let Some(role) = role {
+                        let _ = sqlx::query(&format!("DROP ROLE IF EXISTS {role}"))
+                            .execute(&mut conn)
+                            .await;
+                    }
                     let _ = conn.close().await;
                 }
             });

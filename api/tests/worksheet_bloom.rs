@@ -51,18 +51,6 @@ async fn made(app: &common::TestApp, t: &str, marker: &str, settings: Value, req
     v["id"].as_i64().unwrap()
 }
 
-async fn generate(app: &common::TestApp, t: &str, id: i64) -> Value {
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    app.wait_worksheet(t, id).await
-}
-
 async fn sheet(app: &common::TestApp, t: &str, id: i64, level: &str, audience: &str) -> Value {
     let (s, v) = app
         .get(
@@ -155,7 +143,7 @@ async fn comprehension_end_to_end() {
     assert_eq!(v["settings"]["material_types"], json!(["閱讀文本"]));
     let id = v["id"].as_i64().unwrap();
 
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let jobs = state["jobs"].as_array().unwrap();
     let steps: Vec<&str> = jobs.iter().map(|j| j["step"].as_str().unwrap()).collect();
     assert_eq!(steps, ["bloom", "bloom_check"]);
@@ -384,7 +372,7 @@ async fn differentiated_worksheet_end_to_end() {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     assert_eq!(
         state["content"]["levels"],
         json!(["basic", "standard", "advanced"])
@@ -570,7 +558,7 @@ async fn support_that_does_not_go_down_is_repaired() {
         "",
     )
     .await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let level_calls = calls(&app, "worksheet_tiered_level").await;
     let attempts: Vec<(i32, &str)> = level_calls
         .iter()
@@ -686,7 +674,7 @@ async fn the_judge_relabels_what_still_misses_with_a_notice() {
         "",
     )
     .await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     assert_eq!(
         state["content"]["notices"],
         json!(["第 7 題原本要出『評鑑』，Manna 判斷是『理解』，已改標為『理解』。"])
@@ -734,7 +722,7 @@ async fn remember_evidence_that_is_not_verbatim_is_repaired() {
         "",
     )
     .await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let bs = blocks(&state);
     assert_eq!(
         bs.iter()
@@ -833,7 +821,7 @@ async fn invalid_bloom_settings_and_templates_with_other_outputs_are_400s() {
         assert_eq!(s, StatusCode::BAD_REQUEST, "{settings}: {v}");
         assert!(error_message(&v).contains(needle), "{settings}: {v}");
     }
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let mut content = state["content"].clone();
     content["blocks"][0]["items"][0]["bloom"] = json!("synthesis");
     let (s, v) = app
@@ -974,7 +962,7 @@ async fn one_levels_block_is_regenerated_and_undone() {
     let app = test_app!();
     let t = app.teacher("T-BLOOM-6", "general").await;
     let id = made(&app, &t, "", json!({ "output": "comprehension" }), "").await;
-    let before = generate(&app, &t, id).await;
+    let before = app.generate_and_wait(&t, id).await;
     let target = blocks(&before)[3].clone();
     assert_eq!(target["bloom"], "analyze");
     let block_id = target["id"].as_str().unwrap().to_string();
@@ -1057,7 +1045,7 @@ async fn the_request_and_the_objective_reach_every_prompt() {
         request,
     )
     .await;
-    generate(&app, &t, id).await;
+    app.generate_and_wait(&t, id).await;
     let level = calls(&app, "worksheet_bloom_level").await;
     let user = level[0].2["prompt"]["user"].as_str().unwrap();
     let combined = format!("內容目標：{objective}｜語言目標：{language}");
@@ -1080,7 +1068,7 @@ async fn the_request_and_the_objective_reach_every_prompt() {
         request,
     )
     .await;
-    generate(&app, &t, id).await;
+    app.generate_and_wait(&t, id).await;
     for module in [
         "worksheet_tasks",
         "worksheet_warmup",
@@ -1127,7 +1115,7 @@ async fn explicit_counts_override_levels_and_total() {
         json!({ "understand": 3, "analyze": 0, "create": 2 }),
         "echoed, in Bloom order"
     );
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let bs = blocks(&state);
     assert_eq!(
         bs.iter()
@@ -1149,7 +1137,7 @@ async fn explicit_counts_override_levels_and_total() {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let bs = blocks(&state);
     assert_eq!(bs.len(), 1);
     assert_eq!(items(&bs[0]).len(), 5);
@@ -1169,7 +1157,7 @@ async fn the_teachers_answer_formats_are_respected() {
         "",
     )
     .await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let formats: Vec<Vec<String>> = blocks(&state)
         .iter()
         .map(|b| {
@@ -1210,7 +1198,7 @@ async fn the_teachers_answer_formats_are_respected() {
         "",
     )
     .await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let used: Vec<String> = items(&blocks(&state)[0])
         .iter()
         .map(|i| i["answer_format"].as_str().unwrap().to_string())
@@ -1266,7 +1254,7 @@ async fn a_comprehension_does_not_claim_a_word_bank_it_does_not_make() {
         "",
     )
     .await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let bs = blocks(&state);
     assert_eq!(bs.len(), 2);
     let empty = |v: &Value| v.as_array().is_none_or(|a| a.is_empty());
@@ -1315,7 +1303,7 @@ async fn the_full_worksheet_still_works_and_labels_its_items() {
     assert_eq!(v["settings"]["output"], "worksheet");
     assert_eq!(v["request"], "");
     let id = v["id"].as_i64().unwrap();
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let steps: Vec<&str> = state["jobs"]
         .as_array()
         .unwrap()
@@ -1403,7 +1391,7 @@ async fn another_teachers_worksheet_is_a_404() {
     let t = app.teacher("T-BLOOM-11", "general").await;
     let other = app.teacher("T-BLOOM-12", "general").await;
     let id = made(&app, &t, "", json!({ "output": "tiered" }), "x").await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let block_id = blocks(&state)[0]["id"].as_str().unwrap().to_string();
     for (method, path) in [
         ("get", format!("/api/worksheets/{id}")),

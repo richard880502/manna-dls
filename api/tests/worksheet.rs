@@ -55,18 +55,6 @@ async fn put_settings(
     .await
 }
 
-async fn generate(app: &common::TestApp, t: &str, id: i64) -> Value {
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    app.wait_worksheet(t, id).await
-}
-
 async fn sheet(app: &common::TestApp, t: &str, id: i64, level: &str, audience: &str) -> Value {
     let (s, v) = app
         .get(
@@ -206,7 +194,7 @@ async fn nothing_selected_still_generates_and_says_what_was_chosen() {
     // The teacher unticks everything: zero selections in all four blocks.
     let (s, v) = put_settings(&app, &t, id, empty_settings()).await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     assert_eq!(state["generated"], true);
     let jobs = state["jobs"].as_array().unwrap();
     assert_eq!(
@@ -427,7 +415,7 @@ async fn labels_outside_the_spec_sets_are_rejected() {
     );
 
     // Edits of the document are checked against the same sets.
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let mut content = state["content"].clone();
     content["blocks"][1]["student_tasks"] = json!(["探究"]);
     let (status, _) = app
@@ -459,7 +447,7 @@ async fn only_the_selected_versions_are_made_and_they_ask_the_same_questions() {
     s["levels"] = json!(["basic", "advanced"]);
     s["generation"] = json!(["加入暖身活動", "提供引導問題"]);
     put_settings(&app, &t, id, s).await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     assert_eq!(state["content"]["levels"], json!(["basic", "advanced"]));
     let (status, _) = app
         .get(
@@ -499,7 +487,7 @@ async fn the_amount_follows_the_time() {
         let mut s = empty_settings();
         s["minutes"] = json!(minutes);
         put_settings(&app, &t, id, s).await;
-        let state = generate(&app, &t, id).await;
+        let state = app.generate_and_wait(&t, id).await;
         let budget = state["content"]["chosen"]["item_budget"].as_u64().unwrap();
         let levels = state["content"]["levels"].as_array().unwrap().len();
         let core = blocks(&state)
@@ -527,7 +515,7 @@ async fn failures_are_honest_and_never_block_editing() {
     .await["id"]
         .as_i64()
         .unwrap();
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let warm = &blocks(&state)[0];
     assert_eq!(warm["kind"], "warmup");
     assert!(
@@ -590,7 +578,7 @@ async fn failures_are_honest_and_never_block_editing() {
     let id = direct(&app, &t, &passage("FAKE_TIMEOUT")).await["id"]
         .as_i64()
         .unwrap();
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let outcomes: Vec<&str> = state["jobs"]
         .as_array()
         .unwrap()
@@ -671,7 +659,7 @@ async fn a_fill_in_item_always_has_a_blank_to_write_in() {
         let id = direct(&app, &t, &passage(marker)).await["id"]
             .as_i64()
             .unwrap();
-        let state = generate(&app, &t, id).await;
+        let state = app.generate_and_wait(&t, id).await;
         let item = blocks(&state)
             .iter()
             .flat_map(|b| b["items"].as_array().unwrap().clone())
@@ -750,7 +738,7 @@ async fn a_sentence_frame_is_printed_apart_not_numbered_as_a_question() {
         let id = direct(&app, &t, &passage(marker)).await["id"]
             .as_i64()
             .unwrap();
-        let state = generate(&app, &t, id).await;
+        let state = app.generate_and_wait(&t, id).await;
         let exit = blocks(&state)
             .into_iter()
             .find(|b| b["kind"] == "exit_ticket")
@@ -856,7 +844,7 @@ async fn directions_written_as_sentence_frames_join_the_steps() {
     let id = direct(&app, &t, &passage("FAKE_WS_FRAME_STEPS_ALWAYS")).await["id"]
         .as_i64()
         .unwrap();
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let calls: Vec<(i32, Value)> = sqlx::query_as(
         "SELECT attempt, check_results FROM ai_interactions
           WHERE module = 'worksheet_scaffolds' ORDER BY id",
@@ -923,7 +911,7 @@ async fn a_regeneration_that_cannot_be_saved_leaves_no_undo_step() {
     let app = test_app!();
     let t = app.teacher("T-001", "general").await;
     let id = direct(&app, &t, &passage("")).await["id"].as_i64().unwrap();
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let before = blocks(&state)[2].clone();
     let block_id = before["id"].as_str().unwrap();
     let versions_before = state["versions_count"].clone();
@@ -965,7 +953,7 @@ async fn one_block_regenerates_and_undo_brings_back_the_previous_version() {
     let app = test_app!();
     let t = app.teacher("T-001", "general").await;
     let id = direct(&app, &t, &passage("")).await["id"].as_i64().unwrap();
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let before = blocks(&state)[2].clone();
     let others: Vec<Value> = blocks(&state)
         .iter()
@@ -1161,7 +1149,7 @@ async fn from_a_lesson_everything_is_prefilled_and_the_sop_is_only_changed_on_co
         "no automatic overwrite"
     );
     assert!(v["sop_sync"]["changes"].as_u64().unwrap() >= 1);
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     assert_eq!(state["generated"], true);
     assert_eq!(
         sop_versions(&app, &t, lesson).await,
@@ -1235,7 +1223,7 @@ async fn a_standalone_worksheet_can_be_linked_or_saved_as_a_lesson() {
         .get(&format!("/api/worksheets/{id}/sop-sync"), Some(&t))
         .await;
     assert_eq!(s, StatusCode::CONFLICT, "not linked");
-    generate(&app, &t, id).await;
+    app.generate_and_wait(&t, id).await;
     let unit = app.create_unit(&t, "L3").await;
     let (s, v) = app
         .post(
@@ -1308,7 +1296,7 @@ async fn vocabulary_check_is_stored_with_its_version_and_goes_stale() {
     let app = test_app!();
     let t = app.teacher("T-001", "general").await;
     let id = direct(&app, &t, &passage("")).await["id"].as_i64().unwrap();
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let (s, v) = app
         .post(
             &format!("/api/worksheets/{id}/checks/vocabulary"),
@@ -1402,7 +1390,7 @@ async fn export_returns_docx_and_pdf_for_both_audiences() {
     let mut s = empty_settings();
     s["levels"] = json!(["basic", "standard"]);
     put_settings(&app, &t, id, s).await;
-    generate(&app, &t, id).await;
+    app.generate_and_wait(&t, id).await;
 
     let (s, ct, cd, bytes) = raw_get(
         &app,
@@ -1488,7 +1476,7 @@ async fn an_edited_answer_format_is_saved_projected_and_exported() {
     let mut s = empty_settings();
     s["levels"] = json!(["standard"]);
     put_settings(&app, &t, id, s).await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let mut content = state["content"].clone();
     let b = blocks(&state)
         .iter()
@@ -1583,7 +1571,7 @@ async fn worksheets_belong_to_their_teacher() {
     let t = app.teacher("T-001", "general").await;
     let other = app.teacher("T-002", "general").await;
     let id = direct(&app, &t, &passage("")).await["id"].as_i64().unwrap();
-    generate(&app, &t, id).await;
+    app.generate_and_wait(&t, id).await;
     for path in [
         format!("/api/worksheets/{id}"),
         format!("/api/worksheets/{id}/jobs"),
@@ -1669,7 +1657,7 @@ async fn pasted_material_goes_to_the_library_and_only_shared_notes_reach_the_mod
             .await;
         assert_eq!(s, StatusCode::OK, "{v}");
     }
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let users: Vec<String> = sqlx::query_scalar(
         "SELECT input_snapshot -> 'prompt' ->> 'user' FROM ai_interactions WHERE module = 'worksheet_tasks'",
     )
@@ -1702,7 +1690,7 @@ async fn a_runaway_output_is_kept_for_diagnosis_and_repaired() {
     let id = direct(&app, &t, &passage("FAKE_RUNAWAY")).await["id"]
         .as_i64()
         .unwrap();
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let outcomes: Vec<&str> = state["jobs"]
         .as_array()
         .unwrap()
@@ -1755,7 +1743,7 @@ async fn failed_steps_are_not_printed_and_scaffold_targets_are_forgiving() {
     .await["id"]
         .as_i64()
         .unwrap();
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let job = |step: &str| {
         state["jobs"]
             .as_array()
@@ -1836,7 +1824,7 @@ async fn the_word_table_can_move_to_the_end_of_every_printed_form() {
     let app = test_app!();
     let t = app.teacher("T-001", "general").await;
     let id = direct(&app, &t, &passage("")).await["id"].as_i64().unwrap();
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let warm_words = state["content"]["blocks"][0]["vocabulary"]
         .as_array()
         .unwrap()
@@ -1909,7 +1897,7 @@ async fn a_deleted_word_table_comes_back_with_levels_from_the_word_list() {
         .post_csv("/api/admin/vocabulary/import", Some(&pi), &vocabulary_csv())
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let block_id = state["content"]["blocks"][0]["id"]
         .as_str()
         .unwrap()
@@ -1971,7 +1959,7 @@ async fn a_deleted_scaffold_is_kept_out_of_print_and_can_be_put_back() {
     let app = test_app!();
     let t = app.teacher("T-001", "general").await;
     let id = direct(&app, &t, &passage("")).await["id"].as_i64().unwrap();
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let blocks = state["content"]["blocks"].as_array().unwrap();
     let index = blocks
         .iter()
@@ -2028,7 +2016,7 @@ async fn sentence_frames_and_hints_go_under_their_own_question() {
     s["levels"] = json!(["basic", "standard"]);
     s["generation"] = json!(["加入暖身活動", "提供引導問題", "提供字詞表", "提供句型框架"]);
     put_settings(&app, &t, id, s).await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
 
     // Call 1 wrote a frame without a blank and one for a question that is not there: the
     // problem was stated to the model, and the second call's frames are the ones kept.
@@ -2158,7 +2146,7 @@ async fn a_new_generation_stores_the_part_of_speech_and_both_meanings() {
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     let id = direct(&app, &t, &passage("")).await["id"].as_i64().unwrap();
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let listed = [
         ("umbrella", "n."),
         ("neighbor", "n."),

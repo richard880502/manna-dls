@@ -8,18 +8,15 @@
 mod common;
 
 use std::io::Cursor;
-use std::time::Duration;
 
 use axum::http::StatusCode;
 use manna_api::config::Config;
 use manna_api::worksheet::images::{self, ImageConfig};
-use manna_api::AppState;
 use serde_json::{json, Value};
 
 use common::db::interactions;
 use common::err_message;
-use common::fixtures::passage;
-use common::fixtures::png;
+use common::fixtures::{passage, png, slot, slots_of, wait_images_released};
 use common::storage::{fake_images, TempDir};
 use common::Part;
 
@@ -35,59 +32,6 @@ async fn direct(app: &common::TestApp, t: &str, text: &str) -> i64 {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     v["id"].as_i64().unwrap()
-}
-
-async fn generate(app: &common::TestApp, t: &str, id: i64) -> Value {
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    app.wait_worksheet(t, id).await
-}
-
-/// The pictures once none is queued or running any more.
-/// Once no picture job of `state` holds a row any more. A job writes its row's final status and
-/// lets go of the row only after logging it, so a row [`common::TestApp::wait_images`] already saw closed can
-/// still count as held for a moment, and [`images::expire_stale`] leaves a held row open.
-async fn wait_released(state: &AppState) {
-    for _ in 0..800 {
-        if state.images.live_ids().is_empty() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("picture jobs still hold rows {:?}", state.images.live_ids());
-}
-
-fn slot<'a>(images: &'a Value, slot_id: &str) -> &'a Value {
-    images["slots"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|s| s["slot_id"] == slot_id)
-        .unwrap_or_else(|| panic!("no slot {slot_id} in {images}"))
-}
-
-/// Every slot of the content, in order: (block id, slot).
-fn slots_of(state: &Value) -> Vec<(String, Value)> {
-    state["content"]["blocks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .flat_map(|b| {
-            let id = b["id"].as_str().unwrap().to_string();
-            b["image_slots"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default()
-                .into_iter()
-                .map(move |s| (id.clone(), s))
-        })
-        .collect()
 }
 
 async fn sheet(app: &common::TestApp, t: &str, id: i64, audience: &str) -> Value {
@@ -145,7 +89,7 @@ async fn a_generated_worksheet_gets_its_pictures_in_the_background() {
     let t = app.teacher("T-IMG-1", "general").await;
     let other = app.teacher("T-IMG-1B", "general").await;
     let id = direct(&app, &t, &passage("FAKE_IMG_PHOTO")).await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
 
     // The tasks step wrote one slot for the first block, and asked for a map in the second. A map
     // is drawn like anything else (no "real photo" exception); this one's picture fails.
@@ -335,7 +279,7 @@ async fn with_pictures_off_nothing_changes() {
     let app = test_app!();
     let t = app.teacher("T-IMG-OFF", "general").await;
     let id = direct(&app, &t, &passage("FAKE_IMG_PHOTO")).await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     assert!(slots_of(&state).is_empty());
     assert_eq!(
         state["images"],
@@ -370,7 +314,7 @@ async fn a_failed_picture_leaves_a_box_and_is_retried_once() {
     let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-IMG-2", "general").await;
     let id = direct(&app, &t, &format!("FAKE_IMG_FAIL {}", passage(""))).await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let slot_id = slots_of(&state)[0].1["id"].as_str().unwrap().to_string();
     let images = app.wait_images(&t, id).await;
     let failed = slot(&images, &slot_id);
@@ -400,7 +344,7 @@ async fn a_failed_picture_leaves_a_box_and_is_retried_once() {
 
     // A refusal by the provider's safety system: not retried, a generic message.
     let id2 = direct(&app, &t, &format!("FAKE_IMG_BLOCKED {}", passage(""))).await;
-    let state = generate(&app, &t, id2).await;
+    let state = app.generate_and_wait(&t, id2).await;
     let slot_id = slots_of(&state)[0].1["id"].as_str().unwrap().to_string();
     let images = app.wait_images(&t, id2).await;
     let blocked = slot(&images, &slot_id);
@@ -420,7 +364,7 @@ async fn regenerate_upload_and_remove_are_the_owners() {
     let t = app.teacher("T-IMG-3", "general").await;
     let other = app.teacher("T-IMG-3B", "general").await;
     let id = direct(&app, &t, &passage("FAKE_IMG_PHOTO")).await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let slots = slots_of(&state);
     let slot_id = slots[0].1["id"].as_str().unwrap().to_string();
     let photo_id = slots[1].1["id"].as_str().unwrap().to_string();
@@ -702,7 +646,7 @@ async fn a_regenerated_block_gets_new_slots_and_undo_brings_the_old_picture_back
     let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-IMG-5", "general").await;
     let id = direct(&app, &t, &passage("")).await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let (block_id, old_slot) = slots_of(&state)[0].clone();
     let old_id = old_slot["id"].as_str().unwrap().to_string();
     app.wait_images(&t, id).await;
@@ -782,7 +726,7 @@ async fn template_blocks_ask_for_pictures_within_the_cap() {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     let id = v["id"].as_i64().unwrap();
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let blocks = state["content"]["blocks"].as_array().unwrap();
     // 1 warm-up + 4 paragraphs + the video block + writing; the video block needs the
     // teacher's material and gets no picture.
@@ -853,11 +797,11 @@ async fn open_pictures_are_resumed_or_failed_after_a_restart() {
     let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-IMG-7", "general").await;
     let id = direct(&app, &t, &passage("")).await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let slot_id = slots_of(&state)[0].1["id"].as_str().unwrap().to_string();
     app.wait_images(&t, id).await;
     // The row is rewritten below as if its job had died, so no job may still hold it.
-    wait_released(&app.state).await;
+    wait_images_released(&app.state).await;
     let interrupt = |minutes: i32| {
         sqlx::query(
             "UPDATE worksheet_images

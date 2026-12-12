@@ -26,18 +26,6 @@ async fn made(app: &common::TestApp, t: &str, marker: &str, settings: Value) -> 
     v["id"].as_i64().unwrap()
 }
 
-async fn generate(app: &common::TestApp, t: &str, id: i64) -> Value {
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    app.wait_worksheet(t, id).await
-}
-
 async fn sheet(app: &common::TestApp, t: &str, id: i64, audience: &str) -> Value {
     let (s, v) = app
         .get(
@@ -152,7 +140,7 @@ async fn comprehension_tables_carry_headings_and_row_labels_to_the_sheet_and_exp
                 "answer_formats": ["表格整理"] }),
     )
     .await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let tables = table_items(&state);
     assert_eq!(tables.len(), 3);
     for it in &tables {
@@ -197,7 +185,7 @@ async fn a_placeholder_heading_is_repaired_from_the_question_in_the_full_workshe
         json!({ "answer_formats": ["表格整理"] }),
     )
     .await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let tables = table_items(&state);
     assert!(!tables.is_empty());
     for it in &tables {
@@ -218,7 +206,7 @@ async fn old_tables_still_load_and_the_teacher_edits_headings_and_row_labels() {
     let app = test_app!();
     let t = app.teacher("T-TBL-3", "general").await;
     let id = made(&app, &t, "", json!({ "answer_formats": ["表格整理"] })).await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let mut content = state["content"].clone();
     let (bi, ii) = content["blocks"]
         .as_array()

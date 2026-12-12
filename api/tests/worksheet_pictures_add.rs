@@ -8,16 +8,12 @@
 #[macro_use]
 mod common;
 
-use std::time::Duration;
-
 use axum::http::StatusCode;
 use manna_api::worksheet::images::ImageConfig;
-use manna_api::AppState;
 use serde_json::{json, Value};
 
 use common::err_message;
-use common::fixtures::passage;
-use common::fixtures::png;
+use common::fixtures::{passage, png, slot, slots_of, wait_images_released};
 use common::storage::{fake_images, TempDir};
 use common::Part;
 
@@ -33,58 +29,6 @@ async fn direct(app: &common::TestApp, t: &str, text: &str) -> i64 {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     v["id"].as_i64().unwrap()
-}
-
-async fn generate(app: &common::TestApp, t: &str, id: i64) -> Value {
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    app.wait_worksheet(t, id).await
-}
-
-/// Once no picture job of `state` holds a row any more.
-async fn wait_released(state: &AppState) {
-    for _ in 0..800 {
-        if state.images.live_ids().is_empty() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("picture jobs still hold rows {:?}", state.images.live_ids());
-}
-
-/// One slot of a `WorksheetImages`: either `GET /api/worksheets/:id/images` itself, or the
-/// `images` of a `WorksheetState` (`state["images"]`).
-fn slot<'a>(images: &'a Value, slot_id: &str) -> &'a Value {
-    images["slots"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|s| s["slot_id"] == slot_id)
-        .unwrap_or_else(|| panic!("no slot {slot_id} in {images}"))
-}
-
-/// Every slot of the content, in order: (block id, slot).
-fn slots_of(state: &Value) -> Vec<(String, Value)> {
-    state["content"]["blocks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .flat_map(|b| {
-            let id = b["id"].as_str().unwrap().to_string();
-            b["image_slots"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default()
-                .into_iter()
-                .map(move |s| (id.clone(), s))
-        })
-        .collect()
 }
 
 async fn sheet(app: &common::TestApp, t: &str, id: i64, audience: &str) -> Value {
@@ -153,7 +97,7 @@ async fn manna_draws_a_picture_in_a_new_slot_and_undo_takes_it_away() {
     let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-PIC-ADD-1", "general").await;
     let id = direct(&app, &t, &passage("")).await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let block_id = block_with_room(&state);
     let before = block_slots(&block_of(&state, &block_id));
     let description = "兩位學生在教室裡看地圖";
@@ -187,7 +131,7 @@ async fn manna_draws_a_picture_in_a_new_slot_and_undo_takes_it_away() {
     );
 
     // Made in the background like any generated picture.
-    wait_released(&app.state).await;
+    wait_images_released(&app.state).await;
     let (s, images) = app
         .get(&format!("/api/worksheets/{id}/images"), Some(&t))
         .await;
@@ -233,7 +177,7 @@ async fn the_teachers_own_picture_goes_into_a_new_slot() {
     let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-PIC-ADD-2", "general").await;
     let id = direct(&app, &t, &passage("")).await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let block_id = block_with_room(&state);
     let before = block_slots(&block_of(&state, &block_id));
 
@@ -282,7 +226,7 @@ async fn adding_a_picture_is_checked() {
     let t = app.teacher("T-PIC-ADD-3", "general").await;
     let other = app.teacher("T-PIC-ADD-3B", "general").await;
     let id = direct(&app, &t, &passage("")).await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let block_id = block_with_room(&state);
     let before = block_slots(&block_of(&state, &block_id)).len();
     let path = format!("/api/worksheets/{id}/blocks/{block_id}/pictures");
@@ -452,7 +396,7 @@ async fn manna_stops_drawing_new_pictures_at_the_cap() {
     let app = test_app!(dir.configure(Some(fake_images(|c| c.max_per_worksheet = 1)), None));
     let t = app.teacher("T-PIC-ADD-5", "general").await;
     let id = direct(&app, &t, &passage("")).await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let used = generated_pictures(&state);
 
     // A block of its own, with room for a picture.
@@ -516,7 +460,7 @@ async fn redrawing_an_uploaded_picture_without_a_caption_needs_a_note() {
     let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-PIC-ADD-6", "general").await;
     let id = direct(&app, &t, &passage("")).await;
-    let state = generate(&app, &t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let block_id = block_with_room(&state);
 
     let (s, v) = app

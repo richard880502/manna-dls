@@ -47,18 +47,6 @@ async fn create_worksheet(app: &common::TestApp, t: &str, marker: &str, settings
     v
 }
 
-async fn generate(app: &common::TestApp, t: &str, id: i64) -> Value {
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    app.wait_worksheet(t, id).await
-}
-
 fn objective_ids(state: &Value) -> Vec<String> {
     state["content"]["objectives"]
         .as_array()
@@ -244,7 +232,7 @@ async fn the_old_single_objective_is_read_as_the_content_objective() {
     assert_eq!(v["settings"]["content_objective"], "學生能說出主旨");
     assert!(objective_ids(&v).is_empty());
     // The next generation adds it to the worksheet's objectives and to the prompts.
-    let done = generate(&app, &t, id).await;
+    let done = app.generate_and_wait(&t, id).await;
     assert_eq!(objective_ids(&done), ["teacher-c1"]);
     assert_eq!(done["content"]["objectives"][0]["text"], "學生能說出主旨");
     let tasks = interactions(&app, "worksheet_tasks").await;
@@ -353,7 +341,7 @@ async fn the_full_worksheet_checks_every_objective_and_moves_from_modelling_to_i
     let settings = json!({ "content_objective": CONTENT, "language_objective": LANGUAGE });
     let ws = create_worksheet(&app, &t, "", settings.clone()).await;
     let id = ws["id"].as_i64().unwrap();
-    let done = generate(&app, &t, id).await;
+    let done = app.generate_and_wait(&t, id).await;
     let blocks = done["content"]["blocks"].as_array().unwrap();
 
     // E1: the exit ticket checks both objectives; no notice, one call.
@@ -533,7 +521,7 @@ async fn an_unchecked_objective_or_a_backwards_order_is_repaired_or_reported() {
     )
     .await;
     let id = ws["id"].as_i64().unwrap();
-    let done = generate(&app, &t, id).await;
+    let done = app.generate_and_wait(&t, id).await;
     let calls = interactions(&app, "worksheet_exit_ticket").await;
     assert_eq!(calls.len(), 2, "one repair call");
     let checks: Value =
@@ -572,7 +560,7 @@ async fn an_unchecked_objective_or_a_backwards_order_is_repaired_or_reported() {
 
     // When the repair call does no better, the server puts them in order itself.
     let ws = create_worksheet(&app, &t, "FAKE_WS_PRACTICE_ALWAYS", json!({})).await;
-    let done = generate(&app, &t, ws["id"].as_i64().unwrap()).await;
+    let done = app.generate_and_wait(&t, ws["id"].as_i64().unwrap()).await;
     let stages: Vec<&str> = done["content"]["blocks"]
         .as_array()
         .unwrap()

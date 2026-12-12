@@ -71,8 +71,7 @@ async fn a_failing_write_does_not_say_there_is_no_storage() {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{ok}");
 
-    app.state.storage = Some(Arc::new(RefusesWrites));
-    app.app = manna_api::build_app(app.state.clone());
+    app.with_state(|state| state.storage = Some(Arc::new(RefusesWrites)));
     let (s, v) = app
         .post_multipart(&path, Some(&t), &[Part::File("file", "a.png", &png())])
         .await;
