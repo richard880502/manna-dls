@@ -5,15 +5,14 @@ interface NoteFieldProps {
   /** The bookmark the sentence belongs to (the newest tap); null hides the field. */
   target: string | null;
   onCommit: (deviceEventId: string, note: string) => void;
-  idleSeconds?: number;
 }
 
 /**
- * 「加一句話」(optional). Opens after each tap and collapses by itself after `idleSeconds`
+ * 「加一句話」(optional). Opens after each tap and collapses by itself after `NOTE_IDLE_SECONDS`
  * without typing; whatever was typed is kept. It never blocks the next tap: a new tap saves the
  * sentence on the previous bookmark and starts fresh for the new one.
  */
-export function NoteField({ target, onCommit, idleSeconds = NOTE_IDLE_SECONDS }: NoteFieldProps) {
+export function NoteField({ target, onCommit }: NoteFieldProps) {
   const inputId = useId();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
@@ -57,9 +56,9 @@ export function NoteField({ target, onCommit, idleSeconds = NOTE_IDLE_SECONDS }:
     const id = setTimeout(() => {
       commit();
       setOpen(false);
-    }, idleSeconds * 1000);
+    }, NOTE_IDLE_SECONDS * 1000);
     return () => clearTimeout(id);
-  }, [open, activity, idleSeconds, commit]);
+  }, [open, activity, commit]);
 
   // Leaving the page keeps the sentence too.
   useEffect(() => commit, [commit]);
@@ -121,7 +120,7 @@ export function NoteField({ target, onCommit, idleSeconds = NOTE_IDLE_SECONDS }:
           收起
         </button>
       </div>
-      <p className="field-hint">不要寫學生姓名。{idleSeconds} 秒沒有動作會自動收起，打好的字會保留。</p>
+      <p className="field-hint">不要寫學生姓名。{NOTE_IDLE_SECONDS} 秒沒有動作會自動收起，打好的字會保留。</p>
     </div>
   );
 }

@@ -3,14 +3,6 @@ import type { Avatar as AvatarData, TeacherCardProfile } from "../../api/types";
 import { Avatar, type AvatarSource } from "../avatar/Avatar";
 import { Icon } from "../Icon";
 
-/** The first character of a card name, drawn as the round icon (there are no photos). */
-export function cardInitial(name: string): string {
-  // Array.from, not name[0]: a name may start with a character outside the basic plane, and
-  // name[0] would cut such a character in half.
-  const [first] = Array.from(name.trim());
-  return first ?? "";
-}
-
 /**
  * 個人設定's camera on the 大頭貼 (#341): the whole picture is one button, named 換大頭貼, that
  * opens `picker` under it.

@@ -150,11 +150,6 @@ export function teachingYearsError(answers: PreferenceAnswers, currentYear: numb
   return null;
 }
 
-/** P1 still has only the question-set-1 bracket: the teacher is asked to give the start year. */
-export function needsStartYear(prefs: Preferences | null | undefined): boolean {
-  return typeof prefs?.answers?.teaching_start_year !== "number";
-}
-
 /** Keeps only P1–P6 in their canonical order; unknown ids from a newer question set are ignored. */
 export function normaliseQuestions(list: PreferenceQuestion[] | null | undefined): PreferenceQuestion[] {
   if (!Array.isArray(list) || list.length === 0) return FALLBACK_PREFERENCE_QUESTIONS;
