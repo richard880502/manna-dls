@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { MaterialDetail } from "../../api/types";
 import {
@@ -17,6 +17,7 @@ import {
   toggleMany,
   toggleRange,
 } from "../../lib/longMaterial";
+import { useLoad } from "../../lib/useLoad";
 import { Dialog, DialogCancel } from "../Dialog";
 import { ErrorText, Loading } from "../common";
 
@@ -114,18 +115,7 @@ export function MaterialFixButtons({
 }
 
 function useMaterialDetail(materialId: number) {
-  const [detail, setDetail] = useState<MaterialDetail | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    api
-      .getLibraryMaterial(materialId)
-      .then((d) => alive && setDetail(d))
-      .catch((err: unknown) => alive && setError(errorMessage(err)));
-    return () => {
-      alive = false;
-    };
-  }, [materialId]);
+  const { data: detail, error } = useLoad(() => api.getLibraryMaterial(materialId), materialId);
   return { detail, error };
 }
 

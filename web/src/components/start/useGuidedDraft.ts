@@ -28,6 +28,7 @@ import {
   startToolOf,
   type StepKey,
 } from "../../lib/start";
+import { useLoad } from "../../lib/useLoad";
 
 /** The id the long-material step is remembered under for pasted text (it has no id yet). */
 export const PASTED_KEY = -1;
@@ -77,8 +78,6 @@ export function useGuidedDraft({
   const [classPick, setClassPick] = useState<number | null>(initial?.classId ?? null);
   const [bloom, setBloom] = useState<FixedPresetId | null>(initial?.bloom ?? null);
   const [formats, setFormats] = useState<string[]>(initial?.formats ?? []);
-  /** How many paragraphs pasted text would become (asked of the server, which owns the rule). */
-  const [counted, setCounted] = useState<{ text: string; count: number } | null>(null);
   /** 學生什麼時候做？ was answered on this page. */
   const [modeDone, setModeDone] = useState(initial?.modeDone ?? false);
   /** 我想逐步設計: the article is put in later (之後再放). */
@@ -112,19 +111,13 @@ export function useGuidedDraft({
   }, [location.key, draftNow]);
 
   const pastedText = choice?.way === "paste" ? choice.text : null;
-  useEffect(() => {
-    if (pastedText === null || !pastedText.trim()) return undefined;
-    let alive = true;
-    api
-      .splitPreview(pastedText)
-      .then((res) => alive && setCounted({ text: pastedText, count: res.paragraph_count }))
-      // The step is a convenience: without a count nothing is asked.
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [pastedText]);
-  const pasteCount = pastedText !== null && counted?.text === pastedText ? counted.count : null;
+  // How many paragraphs pasted text would become (asked of the server, which owns the rule).
+  // The step is a convenience: without a count nothing is asked.
+  const pasteCount = useLoad(
+    () => api.splitPreview(pastedText ?? "").then((res) => res.paragraph_count),
+    pastedText,
+    { enabled: pastedText !== null && pastedText.trim() !== "", optional: true },
+  ).data;
 
   const stepwise = tool === "stepwise";
   const designing = tool === "worksheet";
