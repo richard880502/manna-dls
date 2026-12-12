@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 import type { SaveWorksheetRequest, WorksheetState } from "../../api/types";
 import { baseRoutes, respond, type MockCall } from "../mockApi";
 import { mockWorksheetApi as mockApi } from "./prep";
@@ -34,4 +35,22 @@ export function worksheetServer(initial: WorksheetState, routes: Parameters<type
     },
   });
   return { api, saves, now: () => current };
+}
+
+/** Stored pictures answer a small JPEG, shown as `blob:img-<id>`. */
+export function stubPictures() {
+  const mocked = globalThis.fetch;
+  const urls = new Map<Blob, string>();
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const id = /\/api\/worksheets\/\d+\/images\/(\d+)$/.exec(String(input))?.[1];
+    if (id === undefined) return mocked(input, init);
+    await mocked(input, init);
+    const blob = new Blob(["jpeg"], { type: "image/jpeg" });
+    urls.set(blob, `blob:img-${id}`);
+    return { ok: true, status: 200, blob: async () => blob, headers: { get: () => null } } as unknown as Response;
+  });
+  vi.stubGlobal(
+    "URL",
+    Object.assign(URL, { createObjectURL: (b: Blob) => urls.get(b) ?? "blob:unknown", revokeObjectURL: vi.fn() }),
+  );
 }
