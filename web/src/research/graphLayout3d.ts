@@ -1,9 +1,10 @@
 // Where the 3D research graph puts its points, and how it colours them. Free of three.js, so it
 // runs in tests; only the lazily loaded 3D view imports it, so the 2D page never loads it.
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, forceZ } from "d3-force-3d";
-import type { Force, SimulationNode3D } from "d3-force-3d";
-import { CROSS_COLOR, EDGE_COLOR, FLOW_COLUMN, NODE_KINDS, isBridge } from "./graphModel";
+import type { SimulationNode3D } from "d3-force-3d";
+import { CROSS_COLOR, EDGE_COLOR, FLOW_COLUMN, NODE_KINDS } from "./graphModel";
 import type { EdgeKind, GraphNode, ModelEdge, NodeKind } from "./graphModel";
+import { clusterForce, linkDistance, linkStrength, seeded } from "./graphForces";
 
 export interface Point3 { x: number; y: number; z: number }
 
@@ -31,6 +32,7 @@ export const SOLID: Record<NodeKind, Solid> = {
   resource: "icosahedron",
 };
 
+const FAR = { use: 170, aligns: 170, cross: 280 };
 const FLOW_COLUMN_GAP = 300;
 const FLOW_ROW_GAP = 130;
 const FLOW_SLOT_GAP = 150;
@@ -38,17 +40,7 @@ const FLOW_SLOT_GAP = 150;
 type Datum = GraphNode & SimulationNode3D;
 interface Link { source: string | Datum; target: string | Datum; kind: EdgeKind; cross: boolean }
 
-/** A seeded random stream, so the same graph always lands the same way. */
-export function seeded(seed: number): () => number {
-  let a = seed;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+export { seeded };
 
 /** `count` points spread evenly over a sphere (a golden-angle spiral from top to bottom). */
 export function fibonacciSphere(count: number, radius: number): Point3[] {
@@ -65,39 +57,6 @@ export function fibonacciSphere(count: number, radius: number): Point3[] {
 
 /** How far apart the teachers sit: more teachers, a larger sphere. */
 export const teacherSphereRadius = (teachers: number): number => 220 + 40 * Math.sqrt(Math.max(1, teachers));
-
-function linkDistance(link: Link): number {
-  const target = link.target as Datum;
-  if (link.kind === "own") return target.kind === "unit" ? 55 : 70;
-  if (link.kind === "belong" || link.kind === "plan") return 34;
-  if (link.kind === "use") return isBridge(target) ? 170 : 40;
-  if (link.kind === "aligns") return 170;
-  return link.cross ? 280 : 50;
-}
-function linkStrength(link: Link): number {
-  const target = link.target as Datum;
-  if (link.kind === "own") return 0.05;
-  if (link.kind === "belong" || link.kind === "plan") return 0.5;
-  if (link.kind === "use") return isBridge(target) ? 0.02 : 0.4;
-  if (link.kind === "aligns") return 0.015;
-  return link.cross ? 0.008 : 0.15;
-}
-
-/** Pulls each teacher's work towards that teacher. */
-function clusterForce(byTeacher: Map<number, Datum>, k: number): Force<Datum> {
-  let group: Datum[] = [];
-  const force = (alpha: number) => {
-    for (const node of group) {
-      if (node.kind === "teacher" || node.teacher_id === null) continue;
-      const owner = byTeacher.get(node.teacher_id);
-      if (!owner) continue;
-      node.vx = (node.vx ?? 0) + ((owner.x ?? 0) - (node.x ?? 0)) * k * alpha;
-      node.vy = (node.vy ?? 0) + ((owner.y ?? 0) - (node.y ?? 0)) * k * alpha;
-      node.vz = (node.vz ?? 0) + ((owner.z ?? 0) - (node.z ?? 0)) * k * alpha;
-    }
-  };
-  return Object.assign(force, { initialize: (nodes: Datum[]) => { group = nodes; } });
-}
 
 const collideRadius = (node: Datum): number => NODE_KINDS[node.kind].radius + (node.kind === "teacher" ? 12 : 6);
 
@@ -183,10 +142,11 @@ function sphereSimulation(data: Datum[], links: Link[], plan: Plan3, rnd: () => 
   }
   const anchorStrength = (node: Datum) => (anchor.has(node.id) ? 0.25 : node.teacher_id === null ? 0.012 : 0);
   return forceSimulation<Datum>(data, 3)
-    .force("link", forceLink<Datum, Link>(links).id((node) => node.id).distance(linkDistance).strength(linkStrength))
+    .force("link", forceLink<Datum, Link>(links).id((node) => node.id)
+      .distance((link) => linkDistance(link, FAR)).strength(linkStrength))
     .force("charge", forceManyBody<Datum>().strength((node) => (node.kind === "teacher" ? -360 : -110)).distanceMax(280))
     .force("collide", forceCollide<Datum>(collideRadius))
-    .force("cluster", clusterForce(byTeacher, 0.1))
+    .force("cluster", clusterForce(byTeacher, 0.1, ["x", "y", "z"]))
     .force("anchorX", forceX<Datum>((node) => anchor.get(node.id)?.x ?? 0).strength(anchorStrength))
     .force("anchorY", forceY<Datum>((node) => anchor.get(node.id)?.y ?? 0).strength(anchorStrength))
     .force("anchorZ", forceZ<Datum>((node) => anchor.get(node.id)?.z ?? 0).strength(anchorStrength));
