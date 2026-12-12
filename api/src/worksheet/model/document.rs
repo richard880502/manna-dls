@@ -289,7 +289,7 @@ impl ItemTable {
 
 /// The columns a prompt lists after its last colon, separated by 「/」 or 「|」: two to six short
 /// headings, else `None`. A closing 「(Question 3)」 is not part of the list. The editor reads
-/// prompts the same way (`columnsFromPrompt` in web/src/lib/worksheet.ts).
+/// prompts the same way (`columnsFromPrompt` in web/src/lib/worksheet/tables.ts).
 pub fn columns_from_prompt(prompt: &str) -> Option<Vec<String>> {
     let mut s = prompt.trim();
     if s.ends_with(')') {

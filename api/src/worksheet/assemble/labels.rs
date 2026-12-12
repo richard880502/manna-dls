@@ -62,7 +62,7 @@ fn label_char(index: usize) -> char {
 
 /// A letter label at the start of a choice the model (or a teacher) wrote: 「(A) …」「（A）…」,
 /// 「A. …」「A) …」「A: …」 (a space after these) or 「A．…」「A、…」「A：…」. The web uses the same
-/// pattern (`OPTION_LABEL` in web/src/lib/worksheet.ts).
+/// pattern (`OPTION_LABEL` in web/src/lib/worksheet/formats.ts).
 static OPTION_LABEL: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
     regex::Regex::new(
         r"^[ \t]*(?:[(（][ \t]*([A-Za-z])[ \t]*[)）][ \t]*|([A-Za-z])(?:[.):][ \t]+|[．、：][ \t]*))([^ \t][\s\S]*)$",
