@@ -4,7 +4,6 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import type {
-  SaveWorksheetRequest,
   WorksheetContent,
   WorksheetState,
   WsBlock,
@@ -14,10 +13,8 @@ import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { autosaveConfig } from "../lib/useAutosave";
 import { frameShown } from "../lib/worksheet";
 import { worksheetContent, worksheetState, wsBlock, wsItem } from "../test/fixtures/worksheet";
-import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
-import { baseRoutes, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
-
-const WS = "/api/worksheets/5";
+import { worksheetServer } from "../test/fixtures/worksheetServer";
+import { renderApp, signIn } from "../test/mockApi";
 
 beforeEach(() => {
   signIn();
@@ -65,37 +62,6 @@ function state(content: WorksheetContent, extra: Partial<WorksheetState> = {}): 
 }
 
 
-/**
- * A server that keeps what it is sent: a save is checked against the version it was edited from
- * (409 when another version came in between, like the real one) and a reload gets the latest.
- */
-function server(initial: WorksheetState) {
-  let current = initial;
-  const saves: SaveWorksheetRequest[] = [];
-  const api = mockApi({
-    ...baseRoutes(),
-    "GET /api/worksheets": [],
-    [`GET ${WS}`]: () => current,
-    [`PUT ${WS}`]: (call: MockCall) => {
-      const body = call.body as SaveWorksheetRequest;
-      saves.push(body);
-      if (body.content && body.base_version_no !== current.version_no) {
-        return respond(409, { error: { code: "conflict", message: "請重新載入" } });
-      }
-      const { base_version_no: _base, ...rest } = body;
-      current = {
-        ...current,
-        ...(rest as Partial<WorksheetState>),
-        content: body.content ?? current.content,
-        version_no: body.content ? current.version_no + 1 : current.version_no,
-        saved_at: "2026-11-18T09:30:00Z",
-      };
-      return current;
-    },
-  });
-  return { api, saves, now: () => current };
-}
-
 async function settle() {
   window.dispatchEvent(new Event("blur"));
   await screen.findByText(/^已自動儲存 \d\d:\d\d/);
@@ -121,7 +87,7 @@ const question = (no: number) => within(screen.getByRole("textbox", { name: `題
 
 describe("a sentence frame under its own question", () => {
   it("is written under the question, edited in place and deleted with 刪除", async () => {
-    const srv = server(state(content()));
+    const srv = worksheetServer(state(content()));
     const user = userEvent.setup();
     renderApp("/worksheets/5");
     await screen.findByRole("textbox", { name: "題目 1" });
@@ -144,7 +110,7 @@ describe("a sentence frame under its own question", () => {
   });
 
   it("an old worksheet without frames still loads", async () => {
-    server(state({ ...content(), blocks: [block("b1", "Old", [item("q1", "Why?")])] }));
+    worksheetServer(state({ ...content(), blocks: [block("b1", "Old", [item("q1", "Why?")])] }));
     renderApp("/worksheets/5");
     expect(await screen.findByRole("textbox", { name: "題目 1" })).toBeInTheDocument();
   });
