@@ -2405,11 +2405,11 @@ button.bloom-seg:focus-visible {
 
 /* ---------- Overlay teacher version (issue #289) ---------- */
 
-.ws-added-hint { --added: #1F6FB2; }
-.ws-added-organizer { --added: #2E7D32; }
-.ws-added-example { --added: #6A1B9A; }
-.ws-added-checklist { --added: #00796B; }
-.ws-added-gloss { --added: #8D6E63; }
+.ws-added-hint { --added: var(--color-added-hint); }
+.ws-added-organizer { --added: var(--color-added-organizer); }
+.ws-added-example { --added: var(--color-added-example); }
+.ws-added-checklist { --added: var(--color-added-checklist); }
+.ws-added-gloss { --added: var(--color-added-gloss); }
 
 .ws-added {
   border-left: 3px solid var(--added);
