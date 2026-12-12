@@ -315,7 +315,8 @@ fn hints_are_rewritten_in_the_version_that_prints_them() {
 
 #[test]
 fn an_organizer_is_analysed_and_only_its_title_and_labels_are_rewritten() {
-    use crate::worksheet::organizer::{OrgCell, OrgSection, Organizer, OrganizerKind};
+    use crate::worksheet::organizer::{OrgCell, OrgSection, Organizer};
+    use crate::worksheet::OrganizerKind;
     use crate::worksheet::FMT_ORGANIZER;
     let lex = lex();
     let cell = |answer: &str, given: &str| OrgCell {

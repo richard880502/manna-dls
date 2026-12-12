@@ -19,9 +19,9 @@
 
 use super::{ActivityPlan, Goal, GoalKind, Step, OPTION_NAMES_ZH};
 use crate::worksheet::assemble::{keep_original_text, project, Sheet};
-use crate::worksheet::bloom::Bloom;
 use crate::worksheet::export::{self, Line, Part};
 use crate::worksheet::tiered::{version_code, version_label};
+use crate::worksheet::Bloom;
 use crate::worksheet::{Audience, Content, Level, Material};
 
 pub const HEADING_PLAN: &str = "教學流程";

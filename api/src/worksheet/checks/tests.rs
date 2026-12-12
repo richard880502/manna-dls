@@ -3,7 +3,7 @@
 use super::*;
 use crate::checks::CheckResult;
 use crate::memory::OptionHabits;
-use crate::worksheet::bloom::{Bloom, RawBloomCheck, RawBloomLevel};
+use crate::worksheet::bloom::{RawBloomCheck, RawBloomLevel};
 use crate::worksheet::organizer::RawOrganizer;
 use crate::worksheet::schemas::{
     RawBlock, RawExit, RawExitItem, RawItem, RawScaffoldSet, RawScaffolds, RawTasks, RawWarmup,
@@ -12,6 +12,7 @@ use crate::worksheet::schemas::{RawProcedure, RawSupport};
 use crate::worksheet::table::RawTable;
 use crate::worksheet::template::{SupportRole, WsTemplateSupport};
 use crate::worksheet::tiered::{RawLinkingWords, RawTieredLevel, RawVersion};
+use crate::worksheet::Bloom;
 use crate::worksheet::FMT_PARAGRAPH;
 use crate::worksheet::{
     Level, Practice, ScaffoldType, FMT_BLANK, FMT_CHOICE, FMT_MATCHING, FMT_SHORT, FMT_TRUE_FALSE,

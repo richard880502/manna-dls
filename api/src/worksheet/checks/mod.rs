@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use crate::checks::CheckResult;
 use crate::text::clip_chars;
 use crate::text::{clean_markup, locate_verbatim, norm};
-use crate::worksheet::bloom::Bloom;
+use crate::worksheet::Bloom;
 
 pub use crate::checks::Eval;
 

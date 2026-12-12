@@ -46,8 +46,8 @@ mod rules;
 use std::collections::HashMap;
 
 use super::assemble::project;
-use super::bloom::Output;
 use super::store::Worksheet;
+use super::Output;
 use super::{Audience, Content, Level};
 
 /// What the worksheet's current questions were made as (the generation's settings; before any

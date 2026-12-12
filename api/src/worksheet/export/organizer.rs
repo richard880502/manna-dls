@@ -18,8 +18,9 @@ use super::{
     MARGIN, MUTED_INK, RULE, TEACHER_INK,
 };
 use crate::worksheet::organizer::{
-    web_rows, web_slots, Family, SheetOrgCell, SheetOrganizer, CHAIN_PER_ROW,
+    web_rows, web_slots, SheetOrgCell, SheetOrganizer, CHAIN_PER_ROW,
 };
+use crate::worksheet::Family;
 
 // ================================================================ DOCX
 
@@ -793,8 +794,9 @@ impl Layout<'_> {
 mod tests {
     use super::super::*;
     use crate::worksheet::assemble::project;
-    use crate::worksheet::organizer::{Family, OrgCell, Organizer, OrganizerKind};
+    use crate::worksheet::organizer::{OrgCell, Organizer};
     use crate::worksheet::{Block, Content, Item, Level, FMT_ORGANIZER};
+    use crate::worksheet::{Family, OrganizerKind};
 
     /// A worksheet with one organizer question of `kind`: every section's first cell pre-filled
     /// with 「Given i」, the others with answers 「Key i.j」.

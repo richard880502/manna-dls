@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::worksheet::bloom::Bloom;
+use crate::worksheet::Bloom;
 
 /// The three phases of a lesson plan (fixed labels).
 pub const PHASE_WARMUP: &str = "引起動機";

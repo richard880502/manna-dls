@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::objectives::TeacherObjectives;
-use crate::worksheet::bloom::{Bloom, Output};
+use crate::worksheet::{Bloom, Output};
 use crate::worksheet::{Settings, SettingsPatch};
 
 /// A list that may also be sent as `null` (taken as empty).

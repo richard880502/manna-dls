@@ -24,7 +24,8 @@ use super::assemble::{
     SheetImage, SheetItem, SheetItemSupport, SheetSupport, SheetTable, SheetWord, SupportLayout,
 };
 use super::organizer::SheetOrganizer;
-use super::tiered::{student_version_name, SupportKind};
+use super::tiered::student_version_name;
+use super::SupportKind;
 use super::{Audience, BlockKind, FMT_ORGANIZER, FMT_TABLE};
 use crate::objectives::printed_objective;
 use crate::text::is_cjk;

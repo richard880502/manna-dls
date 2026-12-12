@@ -5,7 +5,6 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::super::bloom::Bloom;
 use super::super::checks::{
     evaluate_revision, item_frame, CleanSectionItem, RevisionDraft, SectionCtx, ITEM_FRAME_CHARS,
 };
@@ -16,6 +15,7 @@ use super::super::template::{
     RawOutItem, ITEM_ANSWER_CHARS, ITEM_OPTIONS, ITEM_OPTION_CHARS, ITEM_PROMPT_CHARS,
     MSG_EXTERNAL, SECTION_INSTRUCTIONS_CHARS, SECTION_TITLE_CHARS,
 };
+use super::super::Bloom;
 use super::super::{
     Block, Gloss, Item, Level, Origin, Scaffold, ScaffoldType, Vocab, ANSWER_FORMATS, FMT_TABLE,
     KIND_EXAMPLE, KIND_FRAMES, KIND_GUIDING, KIND_STEPS, KIND_WORD_LIST, MAX_ID_CHARS, MAX_ITEMS,

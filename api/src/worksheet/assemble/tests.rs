@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use crate::worksheet::frames::{without_own_number, FRAME_TASK};
 use crate::worksheet::schemas::RawScaffoldSet;
-use crate::worksheet::tiered::SupportKind;
+use crate::worksheet::SupportKind;
 use crate::worksheet::{
     Audience, Block, BlockKind, Bloom, Content, Item, Level, Material, Origin, Scaffold,
     ScaffoldType, Vocab, FMT_BLANK, FMT_CHOICE, FMT_ORGANIZER, FMT_PARAGRAPH, FMT_TABLE,
@@ -133,9 +133,8 @@ fn rules() -> Rules {
 #[test]
 fn labels_and_bloom_limits_match_the_shared_fixture() {
     use crate::worksheet::{
-        bloom::{MAX_LEVEL_COUNT, QUESTION_COUNT_RANGE},
-        tiered::OPEN_FORMATS,
-        uses_choices, ANSWER_FORMATS, INSTRUCTIONAL_KINDS, PROCEDURAL_KINDS, VERBAL_KINDS,
+        tiered::OPEN_FORMATS, uses_choices, ANSWER_FORMATS, INSTRUCTIONAL_KINDS, MAX_LEVEL_COUNT,
+        PROCEDURAL_KINDS, QUESTION_COUNT_RANGE, VERBAL_KINDS,
     };
 
     let Rules {

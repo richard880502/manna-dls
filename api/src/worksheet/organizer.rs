@@ -7,7 +7,7 @@
 //! each with a label (a column heading, a box title, a branch) and 1–6 cells. A cell has its
 //! answer (teacher version only) and the text the student sheet prints in the versions it is
 //! pre-filled in (`prefilled`: SIOP Q2 教學鷹架, T3: 基礎版 gets the most pre-filled cells). The
-//! types fall into five layouts ([`Family`]), drawn the same way in all three outputs.
+//! types fall into five layouts ([`super::Family`]), drawn the same way in all three outputs.
 //!
 //! Why these eight: they are the organizers SIOP lists for 教學鷹架 (Q2) and 應用活動 (A4) that a
 //! reading worksheet of a Taiwanese high-school English class actually uses: comparing (T-chart,
@@ -19,170 +19,16 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use super::model::{OrganizerKind, MAX_CELLS};
 use super::Level;
 use crate::ai::schema::{enum_of, obj, s_max};
 use crate::text::clip_chars;
 use crate::text::{clean_markup, english_only, one_line};
 
-// ---------------------------------------------------------------- the types
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum OrganizerKind {
-    #[default]
-    TChart,
-    Venn,
-    Sequence,
-    CauseEffect,
-    ProblemSolution,
-    StoryMap,
-    Kwl,
-    MindMap,
-}
-
-/// How a type is laid out on paper.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Family {
-    /// Headed columns with rows of cells (T-chart, KWL).
-    Columns,
-    /// Boxes joined by arrows (sequence, cause → effect, problem → solution).
-    Chain,
-    /// Two overlapping circles: only A, both, only B.
-    Venn,
-    /// A centre with branches around it (mind map).
-    Web,
-    /// Labelled rows (story map).
-    Rows,
-}
-
-impl OrganizerKind {
-    pub const ALL: [OrganizerKind; 8] = [
-        OrganizerKind::TChart,
-        OrganizerKind::Venn,
-        OrganizerKind::Sequence,
-        OrganizerKind::CauseEffect,
-        OrganizerKind::ProblemSolution,
-        OrganizerKind::StoryMap,
-        OrganizerKind::Kwl,
-        OrganizerKind::MindMap,
-    ];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::TChart => "t_chart",
-            Self::Venn => "venn",
-            Self::Sequence => "sequence",
-            Self::CauseEffect => "cause_effect",
-            Self::ProblemSolution => "problem_solution",
-            Self::StoryMap => "story_map",
-            Self::Kwl => "kwl",
-            Self::MindMap => "mind_map",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<Self> {
-        let s = s.trim().to_ascii_lowercase().replace(['-', ' '], "_");
-        Self::ALL.into_iter().find(|k| k.as_str() == s)
-    }
-
-    /// The teacher's name of the type.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::TChart => "T 字表",
-            Self::Venn => "文氏圖",
-            Self::Sequence => "順序鏈",
-            Self::CauseEffect => "因果鏈",
-            Self::ProblemSolution => "問題與解決",
-            Self::StoryMap => "故事地圖",
-            Self::Kwl => "KWL 表",
-            Self::MindMap => "心智圖",
-        }
-    }
-
-    /// The English name (accessibility text, never a heading on paper).
-    pub fn english(self) -> &'static str {
-        match self {
-            Self::TChart => "T-chart",
-            Self::Venn => "Venn diagram",
-            Self::Sequence => "Sequence chain",
-            Self::CauseEffect => "Cause and effect chain",
-            Self::ProblemSolution => "Problem and solution",
-            Self::StoryMap => "Story map",
-            Self::Kwl => "KWL chart",
-            Self::MindMap => "Mind map",
-        }
-    }
-
-    pub fn family(self) -> Family {
-        match self {
-            Self::TChart | Self::Kwl => Family::Columns,
-            Self::Sequence | Self::CauseEffect | Self::ProblemSolution => Family::Chain,
-            Self::Venn => Family::Venn,
-            Self::MindMap => Family::Web,
-            Self::StoryMap => Family::Rows,
-        }
-    }
-
-    /// Fewest and most sections.
-    pub fn sections(self) -> (usize, usize) {
-        match self {
-            Self::TChart => (2, 2),
-            Self::Venn | Self::Kwl => (3, 3),
-            Self::Sequence | Self::MindMap => (3, 6),
-            Self::CauseEffect => (2, 6),
-            Self::ProblemSolution => (2, 4),
-            Self::StoryMap => (5, 5),
-        }
-    }
-
-    /// Most cells in one section.
-    pub fn max_cells(self) -> usize {
-        match self.family() {
-            Family::Columns => MAX_CELLS,
-            Family::Venn => 5,
-            Family::Rows => 4,
-            Family::Web => 3,
-            Family::Chain => 2,
-        }
-    }
-
-    /// How many cells a section of a new organizer of this type has.
-    fn new_cells(self, index: usize) -> usize {
-        match self {
-            Self::TChart | Self::Kwl | Self::Venn => 3,
-            Self::StoryMap if index == 3 => 3,
-            Self::MindMap => 2,
-            _ => 1,
-        }
-    }
-
-    /// The label a section at `index` of `count` gets when it has none.
-    pub fn default_label(self, index: usize, count: usize) -> String {
-        let pick = |list: &[&str]| list.get(index).copied().unwrap_or("").to_string();
-        match self {
-            Self::TChart => pick(&["Topic A", "Topic B"]),
-            Self::Venn => pick(&["Topic A", "Both", "Topic B"]),
-            Self::Kwl => pick(&["What I Know", "What I Want to Know", "What I Learned"]),
-            Self::StoryMap => pick(&["Setting", "Characters", "Problem", "Events", "Solution"]),
-            Self::Sequence if index == 0 => "First".to_string(),
-            Self::Sequence if index + 1 == count => "Finally".to_string(),
-            Self::Sequence => pick(&["", "Next", "Then", "After that", "Later"]),
-            Self::CauseEffect if index == 0 => "Cause".to_string(),
-            Self::CauseEffect => "Effect".to_string(),
-            Self::ProblemSolution if index == 0 => "Problem".to_string(),
-            Self::ProblemSolution if index + 1 == count && count >= 3 => "Result".to_string(),
-            Self::ProblemSolution => "Solution".to_string(),
-            Self::MindMap => format!("Idea {}", index + 1),
-        }
-    }
-}
-
 // ---------------------------------------------------------------- limits
 
 /// Most sections of any organizer (boxes of a chain, branches of a mind map).
 pub const MAX_SECTIONS: usize = 6;
-/// Most cells of one section (rows of a column).
-pub const MAX_CELLS: usize = 6;
 /// What the model may write (the gateway enforces these while decoding).
 pub const TITLE_CHARS: usize = 80;
 pub const CENTER_CHARS: usize = 60;

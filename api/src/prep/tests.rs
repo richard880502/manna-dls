@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use serde_json::{json, Value};
 
 use crate::objectives::TeacherObjectives;
-use crate::worksheet::bloom::{Bloom, Output};
+use crate::worksheet::{Bloom, Output};
 
 fn role(role: &str, task: &str) -> RawRole {
     RawRole {

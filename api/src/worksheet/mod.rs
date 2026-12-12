@@ -20,6 +20,7 @@ pub mod history;
 pub mod images;
 pub mod key_vocab;
 pub mod material;
+pub mod model;
 pub mod organizer;
 pub mod restore;
 pub mod revise;
@@ -39,10 +40,13 @@ use std::collections::{BTreeMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::lesson_text::{ExitKind, InfoFunction};
-pub use bloom::{Bloom, Output};
 pub use material::Material;
-pub use organizer::{Organizer, OrganizerKind};
-pub use tiered::{ItemTier, SupportKind};
+pub use model::{
+    check_counts, normalise_bloom_levels, Bloom, Family, ItemTier, OrganizerKind, Output,
+    SupportKind, DEFAULT_COMPREHENSION_COUNT, DEFAULT_TIERED_COUNT, MAX_CELLS, MAX_LEVEL_COUNT,
+    QUESTION_COUNT_RANGE,
+};
+pub use organizer::Organizer;
 
 // ---------------------------------------------------------------- fixed labels (spec §5)
 // These are display labels fixed by the spec: never rename, merge or split them.
@@ -471,16 +475,16 @@ impl Settings {
             }
         }
         if let Some(n) = self.question_count {
-            if !bloom::QUESTION_COUNT_RANGE.contains(&n) {
+            if !QUESTION_COUNT_RANGE.contains(&n) {
                 return Err(format!(
                     "題數需為 {} 到 {} 題；也可以不填。",
-                    bloom::QUESTION_COUNT_RANGE.start(),
-                    bloom::QUESTION_COUNT_RANGE.end()
+                    QUESTION_COUNT_RANGE.start(),
+                    QUESTION_COUNT_RANGE.end()
                 ));
             }
         }
         if let Some(counts) = &self.bloom_counts {
-            bloom::check_counts(counts)?;
+            check_counts(counts)?;
         }
         let content_objective =
             crate::objectives::normalised_field("內容目標", self.content_objective.as_deref())?;
@@ -494,7 +498,7 @@ impl Settings {
             levels: normalise_levels(&self.levels),
             minutes: self.minutes,
             output: self.output,
-            bloom: bloom::normalise_levels(&self.bloom),
+            bloom: normalise_bloom_levels(&self.bloom),
             question_count: self.question_count,
             bloom_counts: self.bloom_counts.clone(),
             content_objective,
@@ -1775,10 +1779,7 @@ pub fn resolve(
     // 題數 the teacher gave is the exact number of core items (issue #288); without one the
     // time or the paragraphs decide, as before.
     let budget = match s.question_count {
-        Some(n) => n.clamp(
-            *bloom::QUESTION_COUNT_RANGE.start(),
-            *bloom::QUESTION_COUNT_RANGE.end(),
-        ) as usize,
+        Some(n) => n.clamp(*QUESTION_COUNT_RANGE.start(), *QUESTION_COUNT_RANGE.end()) as usize,
         None => item_budget(s.minutes, material.paragraphs.len(), warmup),
     };
     if s.question_count.is_some() {

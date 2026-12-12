@@ -6,188 +6,17 @@
 //! in code. The model writes the questions of one level per call (`worksheet_bloom_level`) and a
 //! separate judge call (`worksheet_bloom_check`) classifies every question independently.
 
+#[cfg(test)]
+use super::{check_counts, Output, FMT_BLANK, FMT_CHOICE, FMT_PARAGRAPH, FMT_SHORT, FMT_TABLE};
+#[cfg(test)]
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{
-    Settings, ANSWER_FORMATS, FMT_BLANK, FMT_CHOICE, FMT_MATCHING, FMT_ORGANIZER, FMT_PARAGRAPH,
-    FMT_SHORT, FMT_TABLE, FMT_TRUE_FALSE, GEN_FRAMES, GEN_WARMUP, GEN_WORD_LIST,
-};
+use super::model::{normalise_bloom_levels, Bloom};
+use super::{Settings, ANSWER_FORMATS, FMT_ORGANIZER};
 use crate::ai::schema::{enum_of, obj, s_max, strings_max};
-use crate::text::clip_chars;
-
-// ---------------------------------------------------------------- the six levels
-
-/// One of Bloom's six cognitive levels, ordered from remember (lowest) to create (highest).
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
-#[serde(rename_all = "snake_case")]
-pub enum Bloom {
-    Remember,
-    Understand,
-    Apply,
-    Analyze,
-    Evaluate,
-    Create,
-}
-
-impl Bloom {
-    pub const ALL: [Bloom; 6] = [
-        Bloom::Remember,
-        Bloom::Understand,
-        Bloom::Apply,
-        Bloom::Analyze,
-        Bloom::Evaluate,
-        Bloom::Create,
-    ];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Remember => "remember",
-            Self::Understand => "understand",
-            Self::Apply => "apply",
-            Self::Analyze => "analyze",
-            Self::Evaluate => "evaluate",
-            Self::Create => "create",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|b| b.as_str() == s.trim())
-    }
-
-    /// 0 for remember … 5 for create.
-    pub fn rank(self) -> usize {
-        self as usize
-    }
-
-    /// The Chinese label shown to teachers: 記憶、理解…
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Remember => "記憶",
-            Self::Understand => "理解",
-            Self::Apply => "應用",
-            Self::Analyze => "分析",
-            Self::Evaluate => "評鑑",
-            Self::Create => "創造",
-        }
-    }
-
-    pub fn english(self) -> &'static str {
-        match self {
-            Self::Remember => "Remember",
-            Self::Understand => "Understand",
-            Self::Apply => "Apply",
-            Self::Analyze => "Analyze",
-            Self::Evaluate => "Evaluate",
-            Self::Create => "Create",
-        }
-    }
-
-    /// What the students do at this level (prompt text).
-    pub fn definition(self) -> &'static str {
-        match self {
-            Self::Remember => "回想或找出文本明白寫出的事實（人物、事件、時間、地點、數字、細節）。",
-            Self::Understand => {
-                "解釋、改述、摘要文本的意思，或從上下文推知詞義（例如段落主旨、用自己的話說明）。"
-            }
-            Self::Apply => "把文本的概念或語言用在新的情境（例如自己的生活、學校，或用文中的詞語造句）。",
-            Self::Analyze => {
-                "分析關係：因果、比較、文章結構、寫作目的，或分辨事實與意見（例如作者為什麼這樣寫、第 2 段和第 3 段有什麼不同）。"
-            }
-            Self::Evaluate => "根據文本的證據做判斷並說明理由（例如是否同意、哪一個做法最好，並舉出文中的理由）。",
-            Self::Create => "根據文本產出新的東西（例如改寫結局、設計海報或計畫、寫出想問作者的問題）。",
-        }
-    }
-
-    /// English question stems for EFL high-school students (prompt text).
-    pub fn stems(self) -> &'static str {
-        match self {
-            Self::Remember => {
-                "Who / What / When / Where …? According to paragraph n, …? List the …"
-            }
-            Self::Understand => {
-                "What is the main idea of paragraph n? In your own words, …? What does \"X\" mean in paragraph n?"
-            }
-            Self::Apply => {
-                "How could you use … at your school? Give an example from your own life of … Use \"X\" in a sentence about …"
-            }
-            Self::Analyze => {
-                "Why does the writer …? Compare paragraph 2 and 3. What is the purpose of …? Which sentence is an opinion?"
-            }
-            Self::Evaluate => {
-                "Do you agree that …? Give two reasons from the text. Which solution is the best, and why?"
-            }
-            Self::Create => {
-                "Write a new ending … Design a poster/plan … Write three questions you would ask the writer."
-            }
-        }
-    }
-
-    /// The answer formats that suit this level (fixed labels, in the contract's order).
-    pub fn formats(self) -> &'static [&'static str] {
-        match self {
-            Self::Remember => &[
-                FMT_CHOICE,
-                FMT_TRUE_FALSE,
-                FMT_BLANK,
-                FMT_MATCHING,
-                FMT_SHORT,
-            ],
-            Self::Understand => &[FMT_CHOICE, FMT_BLANK, FMT_SHORT, FMT_MATCHING],
-            Self::Apply => &[FMT_SHORT, FMT_BLANK],
-            Self::Analyze => &[FMT_TABLE, FMT_ORGANIZER, FMT_SHORT, FMT_CHOICE],
-            Self::Evaluate => &[FMT_SHORT, FMT_PARAGRAPH],
-            Self::Create => &[FMT_PARAGRAPH, FMT_SHORT],
-        }
-    }
-
-    /// Remember and understand questions must quote the text as their evidence.
-    pub fn needs_evidence(self) -> bool {
-        matches!(self, Self::Remember | Self::Understand)
-    }
-
-    /// The 學生任務 labels of a block of this level.
-    pub fn student_tasks(self) -> &'static [&'static str] {
-        match self {
-            Self::Remember | Self::Understand => &["理解內容"],
-            Self::Apply => &["字彙練習"],
-            Self::Analyze => &["推論／預測", "比較／分類"],
-            Self::Evaluate => &["評估／提出理由"],
-            Self::Create => &["寫作"],
-        }
-    }
-
-    /// The fixed part of a block's title (after 「Part A · 」).
-    pub fn title_name(self) -> &'static str {
-        match self {
-            Self::Remember => "Find the Facts",
-            Self::Understand => "Understand the Text",
-            Self::Apply => "Use It",
-            Self::Analyze => "Look Closer",
-            Self::Evaluate => "What Do You Think?",
-            Self::Create => "Make Something New",
-        }
-    }
-
-    /// The tag printed after a question in the teacher version: 〔Bloom：分析 Analyze〕.
-    pub fn tag(self) -> String {
-        format!("〔Bloom：{} {}〕", self.label(), self.english())
-    }
-}
-
-impl<'de> Deserialize<'de> for Bloom {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let s = String::deserialize(d)?;
-        Bloom::parse(&s).ok_or_else(|| {
-            serde::de::Error::custom(format!(
-                "「{}」不是 Bloom 認知層次的選項（remember、understand、apply、analyze、evaluate、create）。",
-                clip_chars(&s, 40)
-            ))
-        })
-    }
-}
 
 /// A block title: 「Find the Facts」. The sheet, the editor and the exports print the block's
 /// letter in front of it (「A. Find the Facts」), so the title does not carry one: it would be
@@ -225,116 +54,13 @@ pub fn summary(counts: &[(Bloom, usize)]) -> String {
     )
 }
 
-// ---------------------------------------------------------------- what to generate
-
-/// What a worksheet generation makes: the full worksheet (the existing pipeline), reading
-/// comprehension questions, or a 差異化學習單 (`tiered`, formerly 分層練習).
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum Output {
-    #[default]
-    Worksheet,
-    Comprehension,
-    Tiered,
-}
-
-impl Output {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Worksheet => "worksheet",
-            Self::Comprehension => "comprehension",
-            Self::Tiered => "tiered",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<Self> {
-        [Self::Worksheet, Self::Comprehension, Self::Tiered]
-            .into_iter()
-            .find(|o| o.as_str() == s.trim())
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Worksheet => "學習單",
-            Self::Comprehension => "閱讀理解題",
-            Self::Tiered => "差異化學習單",
-        }
-    }
-
-    /// Generated per Bloom level (`worksheet::ai::bloom`).
-    pub fn by_bloom(self) -> bool {
-        self != Self::Worksheet
-    }
-
-    pub fn default_count(self) -> usize {
-        match self {
-            Self::Tiered => DEFAULT_TIERED_COUNT,
-            _ => DEFAULT_COMPREHENSION_COUNT,
-        }
-    }
-
-    /// The 產生設定 options this output has nothing to do with: a 閱讀理解題 has no warm-up, no
-    /// word bank (字詞表) and no sentence frames. Its settings page does not offer them; they are
-    /// only carried over from the worksheet's defaults (or a 完整學習單 chosen before), so the
-    /// generation's settings (`content.chosen`) leave them out instead of claiming them.
-    pub fn unused_generation(self) -> &'static [&'static str] {
-        match self {
-            Self::Comprehension => &[GEN_WARMUP, GEN_WORD_LIST, GEN_FRAMES],
-            _ => &[],
-        }
-    }
-}
-
-impl<'de> Deserialize<'de> for Output {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let s = String::deserialize(d)?;
-        Output::parse(&s).ok_or_else(|| {
-            serde::de::Error::custom(format!(
-                "「{}」不是「要做什麼」的選項（worksheet、comprehension、tiered）。",
-                clip_chars(&s, 40)
-            ))
-        })
-    }
-}
-
-pub const DEFAULT_COMPREHENSION_COUNT: usize = 8;
-/// Every question of a 差異化學習單 is in all three versions (T2), so one per level by default
-/// (before the redesign the 12 questions were spread over the versions).
-pub const DEFAULT_TIERED_COUNT: usize = 6;
-pub const QUESTION_COUNT_RANGE: std::ops::RangeInclusive<i32> = 3..=30;
-/// Most questions of one level in `bloom_counts`.
-pub const MAX_LEVEL_COUNT: i32 = 12;
-
-/// Keeps the levels in Bloom order, without duplicates.
-pub fn normalise_levels(levels: &[Bloom]) -> Vec<Bloom> {
-    Bloom::ALL
-        .into_iter()
-        .filter(|b| levels.contains(b))
-        .collect()
-}
-
-/// Checks `bloom_counts`: every count 0–12 and 3–30 in all.
-pub fn check_counts(counts: &BTreeMap<Bloom, i32>) -> Result<(), String> {
-    let total: i32 = counts.values().sum();
-    if counts.values().any(|n| !(0..=MAX_LEVEL_COUNT).contains(n))
-        || !QUESTION_COUNT_RANGE.contains(&total)
-    {
-        return Err(format!(
-            "每個 Bloom 層次的題數需為 0 到 {MAX_LEVEL_COUNT} 題，合計 {} 到 {} 題。",
-            QUESTION_COUNT_RANGE.start(),
-            QUESTION_COUNT_RANGE.end()
-        ));
-    }
-    Ok(())
-}
-
 /// Spreads `total` questions over `levels` (in Bloom order): every level gets one, and the rest
 /// go to the lower levels first, round-robin upward (8 over six levels: 2, 2, 1, 1, 1, 1).
 /// Fewer questions than levels keep the total (issue #288: 老師填幾題就出幾題): one each for
 /// `total` levels picked evenly from the lowest to the highest (3 over six levels: 記憶, 分析,
 /// 創造), so the questions still go from easy to hard.
 pub fn distribute(levels: &[Bloom], total: usize) -> Vec<(Bloom, usize)> {
-    let levels = normalise_levels(levels);
+    let levels = normalise_bloom_levels(levels);
     let n = levels.len();
     if n == 0 || total == 0 {
         return Vec::new();

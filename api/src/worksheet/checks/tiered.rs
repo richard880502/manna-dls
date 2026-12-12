@@ -43,8 +43,9 @@ fn tier_of(
     t: &mut Tally,
 ) -> Option<ItemTier> {
     use crate::worksheet::tiered::{
-        allowed_kinds, points_to_answer_location, SupportKind, MAX_SUPPORT_LINES, MAX_WORD_BANK,
+        allowed_kinds, points_to_answer_location, MAX_SUPPORT_LINES, MAX_WORD_BANK,
     };
+    use crate::worksheet::SupportKind;
     let vname = format!("{iname}的{}", level.label());
     let Some(kind) = SupportKind::parse(&raw.support_kind) else {
         t.fail(
