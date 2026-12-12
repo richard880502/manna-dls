@@ -2,7 +2,7 @@
 //! version. This moves the check's positions (block letters, lines) onto the version on screen
 //! when the response is built. Nothing stored is rewritten.
 
-use super::draft_check::{DraftBlock, Evidence, FixAt, Judgement};
+use super::check::{DraftBlock, Evidence, FixAt, Judgement};
 use crate::text::clip_chars;
 use crate::worksheet::assemble::letter;
 
@@ -97,7 +97,7 @@ pub(crate) fn carry(items: Vec<Judgement>, versions: &[Vec<DraftBlock>]) -> Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::prep::draft_check::Place;
+    use crate::prep::draft_review::check::Place;
 
     fn block(text: &str, from: Option<usize>) -> DraftBlock {
         DraftBlock {

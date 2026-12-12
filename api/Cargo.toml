@@ -16,7 +16,7 @@ path = "src/main.rs"
 [dependencies]
 # Email in identity_map, encrypted with IDENTITY_KEY (identity.rs).
 aes-gcm = "0.10"
-# Counting many words in one pass (a draft's text layer in what OCR read, prep::draft_ocr).
+# Counting many words in one pass (a draft's text layer in what OCR read, prep::draft_review::ocr).
 aho-corasick = "1"
 anyhow = "1"
 async-trait = "0.1"

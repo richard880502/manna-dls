@@ -7,11 +7,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{PgExecutor, PgPool};
 
-use super::selfcheck::{self, Rating, SiopItem};
 use crate::ai::schema::{enum_of, obj};
 use crate::audit::log_usage;
 use crate::error::AppResult;
 use crate::generation::{call_in, nothing, prep_snapshot, Call, CallFailure, Checked};
+use crate::prep::selfcheck::{self, Rating, SiopItem};
 use crate::queue::handlers::REF_DRAFT_REVIEW_CHECK;
 use crate::unit_core::{self, CoreAnswer};
 use crate::worksheet::assemble::letter;
@@ -82,7 +82,7 @@ pub(crate) struct DraftBlock {
     pub text: String,
     pub page: Option<i32>,
     /// Position of this block in the version it was edited from; lets a check of an earlier
-    /// version find its blocks again (`draft_carry`). Absent for new blocks and for versions
+    /// version find its blocks again (`carry`). Absent for new blocks and for versions
     /// saved before this existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<usize>,
@@ -113,7 +113,7 @@ pub(crate) struct Evidence {
     pub(crate) line: usize,
     pub(crate) page: Option<i32>,
     pub(crate) quote: String,
-    /// Only set when the check is shown on a later version of the draft (`draft_carry`), never
+    /// Only set when the check is shown on a later version of the draft (`carry`), never
     /// stored: the quoted line is no longer at that place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) changed: Option<bool>,
@@ -608,7 +608,7 @@ mod tests {
 
     #[test]
     fn locations_point_into_merged_task_blocks() {
-        use crate::prep::draft_blocks::{blocks, Piece};
+        use crate::prep::draft_review::blocks::{blocks, Piece};
         let piece = |text: &str, page: i32| Piece {
             text: text.into(),
             page: Some(page),

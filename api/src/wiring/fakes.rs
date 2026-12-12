@@ -63,7 +63,7 @@ fn reply(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool, invalid: bool) -
         Some("objective_check") => crate::objectives::fake::check(ctx, attempt, has),
         // SIOP 自我檢核 (see `prep::fake`).
         Some("siop_selfcheck") => crate::prep::fake::selfcheck(ctx, attempt, has),
-        Some("siop_draft_check") => crate::prep::draft_check::fake(
+        Some("siop_draft_check") => crate::prep::draft_review::check::fake(
             ctx,
             has("[[draft-rewrite-always]]") || (attempt == 1 && has("[[draft-rewrite-once]]")),
         ),

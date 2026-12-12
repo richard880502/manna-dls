@@ -288,7 +288,8 @@ pub async fn start_manual(state: &AppState, row: &MaterialRow) -> AppResult<Mate
 /// looks like: its layout decides the draft's blocks, and the text layer only checks the
 /// characters (docs/API.md「初稿檢核」). Opens a run on a stored PDF that OCR never read; `None`
 /// when OCR or storage is off, or OCR has run on it. What else keeps a draft from this run
-/// (its length, its pages, a reused file in use) is the draft form's (`prep::draft_upload`).
+/// (its length, its pages, a reused file in use) is the draft form's
+/// (`prep::draft_review::upload`).
 pub async fn open_layout_run(
     state: &AppState,
     row: &MaterialRow,

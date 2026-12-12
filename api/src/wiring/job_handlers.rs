@@ -101,7 +101,7 @@ pub(crate) static HANDLERS: [Handler; 8] = [
         on_cancel: None,
         fail: |s, _, id, m| {
             Box::pin(async move {
-                crate::prep::draft_check::close_failed(&s.db, id, m)
+                crate::prep::draft_review::check::close_failed(&s.db, id, m)
                     .await
                     .map(|_| ())
             })
@@ -195,7 +195,7 @@ async fn siop_check(state: AppState, job: Job) -> AppResult<()> {
 
 async fn draft_review_check(state: AppState, job: Job) -> AppResult<()> {
     let check_id = id_param(&job, "check_id")?;
-    crate::prep::draft_check::run(&state, check_id).await
+    crate::prep::draft_review::check::run(&state, check_id).await
 }
 
 async fn close_run_failed(

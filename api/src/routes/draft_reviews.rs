@@ -13,11 +13,11 @@ use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
 use crate::materials::ocr::html::OcrPage;
 use crate::materials::store as materials;
 use crate::materials::PastedMaterial;
-use crate::prep::draft_blocks::{self, Piece};
-use crate::prep::draft_carry;
-use crate::prep::draft_check::{self, DraftBlock, Judgement, MAX_DRAFT_CHARS};
-use crate::prep::draft_ocr::{self, DraftRead};
-use crate::prep::draft_upload::{self, draft_chars};
+use crate::prep::draft_review;
+use crate::prep::draft_review::blocks::Piece;
+use crate::prep::draft_review::check::{DraftBlock, Judgement, MAX_DRAFT_CHARS};
+use crate::prep::draft_review::ocr::DraftRead;
+use crate::prep::draft_review::upload::draft_chars;
 use crate::prep::selfcheck::{self, Rating};
 use crate::queue::handlers::{KIND_DRAFT_REVIEW_CHECK, REF_DRAFT_REVIEW_CHECK};
 use crate::teaching_context::owned_unit;
@@ -122,7 +122,7 @@ fn check_blocks(blocks: &[DraftBlock]) -> AppResult<()> {
 }
 
 fn too_long(chars: usize) -> AppError {
-    AppError::bad_request(draft_upload::too_long_message(chars))
+    AppError::bad_request(draft_review::upload::too_long_message(chars))
 }
 
 /// A Word draft read again from its stored file, for what only the file knows: heading styles,
@@ -171,19 +171,20 @@ async fn ocr_pieces(
             .await?
             .flatten();
     Ok(pages.and_then(|pages| {
-        draft_blocks::ocr_pieces(&pages.0, &row.paragraphs.0).map(|pieces| (pieces, pages.0))
+        draft_review::blocks::ocr_pieces(&pages.0, &row.paragraphs.0)
+            .map(|pieces| (pieces, pages.0))
     }))
 }
 
 /// A PDF draft: cut by what OCR read and checked against the PDF's text layer, read again from
-/// the stored file (`prep::draft_ocr`). Not read by OCR (OCR off, or its run failed): its
+/// the stored file (`prep::draft_review::ocr`). Not read by OCR (OCR off, or its run failed): its
 /// paragraphs, as before.
 async fn pdf_read(state: &AppState, row: &materials::MaterialRow) -> AppResult<DraftRead> {
     let Some((pieces, pages)) = ocr_pieces(&state.db, row).await? else {
         let read_by = if row.text_source == crate::materials::ocr::SOURCE_OCR {
-            draft_ocr::READ_BY_OCR
+            draft_review::ocr::READ_BY_OCR
         } else {
-            draft_ocr::READ_BY_TEXT
+            draft_review::ocr::READ_BY_TEXT
         };
         return Ok(DraftRead {
             pieces: stored_pieces(row),
@@ -204,7 +205,7 @@ async fn pdf_read(state: &AppState, row: &materials::MaterialRow) -> AppResult<D
     };
     let checked = tokio::task::spawn_blocking(move || {
         let layer = data.and_then(|data| crate::materials::extract::pdf_layer(&data));
-        draft_ocr::check(pieces, &pages, layer.as_ref())
+        draft_review::ocr::check(pieces, &pages, layer.as_ref())
     })
     .await
     .map_err(|e| AppError::Internal(anyhow::anyhow!("draft check task failed: {e}")))?;
@@ -262,7 +263,8 @@ pub(super) async fn create(
     if passage.paragraphs.is_empty() {
         return Err(AppError::bad_request("這份課文沒有可讀取的文字。"));
     }
-    // How an uploaded draft was read: `read_by`, the coverage and the note (`prep::draft_ocr`).
+    // How an uploaded draft was read: `read_by`, the coverage and the note
+    // (`prep::draft_review::ocr`).
     let (title, blocks, how) = match (req.source_material_id, req.draft) {
         (Some(id), None) => {
             let row = materials::owned(db, id, teacher.id()).await?;
@@ -287,7 +289,7 @@ pub(super) async fn create(
                         Some(pieces) => pieces,
                         None => stored_pieces(&row),
                     },
-                    read_by: draft_ocr::READ_BY_TEXT,
+                    read_by: draft_review::ocr::READ_BY_TEXT,
                     coverage: None,
                     note: None,
                 },
@@ -297,7 +299,7 @@ pub(super) async fn create(
             if chars > MAX_DRAFT_CHARS {
                 return Err(too_long(chars));
             }
-            let blocks = draft_blocks::blocks(read.pieces);
+            let blocks = draft_review::blocks::blocks(read.pieces);
             let how = Some((read.read_by, read.coverage, read.note));
             (row.title, blocks, how)
         }
@@ -379,7 +381,7 @@ struct CheckSummary {
 struct Check {
     id: i64,
     /// The version the check read. A check shown on a later version has its positions moved
-    /// onto that version (`draft_carry`).
+    /// onto that version (`draft_review::carry`).
     version_no: i32,
     status: String,
     error: Option<String>,
@@ -417,8 +419,8 @@ pub(super) struct Detail {
     worksheet_id: Option<i64>,
     latest_conversion: Option<Converted>,
     items: &'static [selfcheck::SiopItem],
-    /// How an uploaded PDF was read, when the teacher should know (`prep::draft_ocr::notice`);
-    /// only on version 1, the one cut from the file.
+    /// How an uploaded PDF was read, when the teacher should know
+    /// (`prep::draft_review::ocr::notice`); only on version 1, the one cut from the file.
     #[serde(skip_serializing_if = "Option::is_none")]
     notice: Option<&'static str>,
 }
@@ -449,7 +451,7 @@ pub(super) async fn get(
 ) -> AppResult<Json<Detail>> {
     let db = &state.db;
     let review = owned(db, id, teacher.id(), false).await?;
-    draft_check::expire_stale(db, id, 4.0 * selfcheck::stale_after(&state)).await?;
+    draft_review::check::expire_stale(db, id, 4.0 * selfcheck::stale_after(&state)).await?;
     let versions: Vec<VersionSummary> = sqlx::query_as(
         "SELECT version_no, created_at FROM draft_review_versions WHERE review_id = $1 ORDER BY version_no DESC",
     )
@@ -504,7 +506,7 @@ pub(super) async fn get(
             .fetch_all(db)
             .await?;
             let chain: Vec<Vec<DraftBlock>> = chain.into_iter().map(|b| b.0).collect();
-            check.items = DbJson(draft_carry::carry(check.items.0, &chain));
+            check.items = DbJson(draft_review::carry::carry(check.items.0, &chain));
         }
         let decisions = sqlx::query_as(
             "SELECT DISTINCT ON (item_id) item_id, choice, reason FROM draft_review_decisions
@@ -545,7 +547,7 @@ pub(super) async fn get(
             .read_note
             .as_deref()
             .filter(|_| version_no == 1)
-            .and_then(draft_ocr::notice),
+            .and_then(draft_review::ocr::notice),
     }))
 }
 
@@ -631,7 +633,7 @@ pub(super) async fn start_check(
 ) -> AppResult<(StatusCode, Json<Created>)> {
     let db = &state.db;
     owned(db, id, teacher.id(), false).await?;
-    draft_check::expire_stale(db, id, 4.0 * selfcheck::stale_after(&state)).await?;
+    draft_review::check::expire_stale(db, id, 4.0 * selfcheck::stale_after(&state)).await?;
     let mut tx = db.begin().await?;
     let review = owned(&mut *tx, id, teacher.id(), true).await?;
     assert_latest(&mut *tx, id, req.version_no).await?;
@@ -646,7 +648,7 @@ pub(super) async fn start_check(
             "初稿檢核正在進行，完成後可以再檢核。".into(),
         ));
     }
-    let core = draft_check::core_context(&mut *tx, teacher.id(), review.unit_id).await?;
+    let core = draft_review::check::core_context(&mut *tx, teacher.id(), review.unit_id).await?;
     let check_id: i64 = sqlx::query_scalar(
         "INSERT INTO draft_review_checks (review_id, version_no, core_context)
           VALUES ($1, $2, $3) RETURNING id",
@@ -692,7 +694,7 @@ pub(super) async fn start_check(
     if state.config.ai_queue_enabled {
         state.queue.wake();
     } else {
-        draft_check::spawn(&state, check_id);
+        draft_review::check::spawn(&state, check_id);
     }
     Ok((StatusCode::ACCEPTED, Json(Created { id: check_id })))
 }
@@ -842,7 +844,7 @@ pub(super) async fn revision_help(
     tx.commit().await?;
     Ok(Json(RevisionHelp {
         direction: matches!(req.mode, HelpMode::Direction)
-            .then(|| draft_check::revision_direction(item)),
+            .then(|| draft_review::check::revision_direction(item)),
     }))
 }
 
