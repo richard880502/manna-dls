@@ -166,7 +166,7 @@ cd api && S3_TEST_ENDPOINT=http://127.0.0.1:59000 S3_TEST_ACCESS_KEY=manna-test-
   S3_TEST_SECRET_KEY=manna-test-secret-key cargo test --test accounts_home_misc storage_s3
 ```
 
-CI 只用 `fs`（`api/tests/materials.rs`）；`storage_s3` 測試沒有 `S3_TEST_ENDPOINT` 時自動略過。
+CI 只用 `fs`（`api/tests/accounts_home_misc/materials.rs`）；`storage_s3` 測試沒有 `S3_TEST_ENDPOINT` 時自動略過。
 
 ## 部署
 

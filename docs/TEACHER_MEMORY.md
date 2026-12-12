@@ -501,7 +501,7 @@ Sidecar（只在記憶資源內部，服務 token）：`GET /health`、`POST /in
 
 ## 驗證
 
-- API（`api/tests/teacher_memory.rs`）：確認前不存記憶、取消送到伺服器並記錄、跨老師隔離、
+- API（`api/tests/admin_ai/teacher_memory.rs`）：確認前不存記憶、取消送到伺服器並記錄、跨老師隔離、
   取代／移除歷程、相同習慣重複確認不新增版本、trigger 擋補登／預先失效 INSERT、TRUNCATE、
   跨老師 superseded_by；開關關閉時每個步驟提示詞逐字不變、檢查規則不變；開關開啟時只有名單內步驟
   帶入、紀錄附加內容與版本；端到端學習單（開關關：4 個選項；開：3 個選項且不需修復）；試產生；
@@ -509,7 +509,7 @@ Sidecar（只在記憶資源內部，服務 token）：`GET /health`、`POST /in
   觸發重建且不搜尋、清除不刪已發布 group 並回收孤兒 group、健康檢查快取、不相容（介面與 policy）
   回到 Postgres；轉發只在內部連接埠、先驗證再讀 body、服務秘密與 job token、版本 header、
   欄位白名單、n／max_tokens／batch／每工作次數上限、embedding 只存維度與 hash。
-- 對話中偵測（`api/tests/memory_in_conversation.rs`）：前置篩選命中／未命中（含單次要求）；單次要求
+- 對話中偵測（`api/tests/admin_ai/memory_in_conversation.rs`）：前置篩選命中／未命中（含單次要求）；單次要求
   `persistent=false`、個人資訊被拒（句子不寫入任何表）、不合格的句子、`replaces_id` 檢查；備課訊息與逐區修改產生候選
   （顯示、確認建立記憶與歷程、不用記 reject、修改記 revise、過期、重複文字不再詢問、已記住不再詢問）；開關關閉不偵測；
   100 項上限（含取代）；scope 篩選與前 K 項選擇寫入 snapshot（fake embedding）、無 embedding 時改取最近確認、
