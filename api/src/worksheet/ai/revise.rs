@@ -608,7 +608,7 @@ async fn run(state: &AppState, job: Job) -> AppResult<()> {
         None => String::new(),
     };
     let block_bloom = if output.by_bloom() {
-        super::bloom::level_of_block(&input, &block)
+        super::levels::level_of_block(&input, &block)
     } else {
         None
     };

@@ -117,7 +117,7 @@ macro_rules! vars {
     ($($v:expr),* $(,)?) => { &[$($v),*] };
 }
 
-// The bloom / tiered level prompts share one call (`worksheet/ai/bloom.rs` `level_call`).
+// The bloom / tiered level prompts share one call (`worksheet/ai/levels.rs` `level_call`).
 const BLOOM_VARS: &[VarSpec] = vars![
     opt("school_track", "學校類型"),
     auto("class_profile", "班級特性"),

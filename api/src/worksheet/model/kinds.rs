@@ -213,7 +213,7 @@ impl Output {
         }
     }
 
-    /// Generated per Bloom level (`worksheet::ai::bloom`).
+    /// Generated per Bloom level (`worksheet::ai::levels`).
     pub fn by_bloom(self) -> bool {
         self != Self::Worksheet
     }

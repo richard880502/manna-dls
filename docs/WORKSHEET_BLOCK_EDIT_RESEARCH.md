@@ -195,7 +195,7 @@ CREATE TABLE worksheet_block_proposals (
 - **每個字串和陣列都要設 `maxLength`／`maxItems`**，沿用 `s_max`、`strings_max`。
 - **gemma 想換行時會直接結束字串**：多行內容（例如步驟、鷹架）用字串陣列，一行一項（同 `RawAnswer`，`api/src/prep/mod.rs:346`）。
 - **相同請求會被閘道快取**：「再改一次」時溫度要調高，或把嘗試次數放進請求，否則會拿到同一個答案。
-- **同一份東西的不同部分並行呼叫會互相重複**（`api/src/worksheet/ai/bloom.rs:745-746`）：多區修改要依序跑，後面的呼叫看得到前面已改好的內容。
+- **同一份東西的不同部分並行呼叫會互相重複**（`api/src/worksheet/ai/levels.rs (make_level)`）：多區修改要依序跑，後面的呼叫看得到前面已改好的內容。
 
 ### 5.5 和編輯器自動儲存的衝突
 
