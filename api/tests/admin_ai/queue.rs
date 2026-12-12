@@ -634,6 +634,38 @@ async fn a_chat_turn_behind_worksheets_runs_first_and_the_page_sees_the_queue() 
 }
 
 #[tokio::test]
+async fn cancelling_a_queued_worksheet_run_fails_the_waiting_prep_turn() {
+    let app = test_app!(queued);
+    let t = app.teacher("T-Q-CANCEL-WAIT", "general").await;
+    let ws = new_worksheet(&app, &t).await;
+    start_generate(&app, &t, ws).await;
+    let (job, ..) = job_of(&app.db, "worksheet", ws).await;
+    let (s, session) = app
+        .post(
+            "/api/prep-sessions",
+            Some(&t),
+            json!({ "kind": "chat", "request": "請幫我製作學習單" }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{session}");
+    let id = session["id"].as_i64().unwrap();
+    let turn = session["turns"][0]["id"].as_i64().unwrap();
+    assert_eq!(session["turns"][0]["status"], "running");
+    sqlx::query("UPDATE prep_turns SET worksheet_id = $2 WHERE id = $1")
+        .bind(turn)
+        .bind(ws)
+        .execute(&app.db)
+        .await
+        .unwrap();
+
+    let (s, v) = app.delete(&format!("/api/ai-jobs/{job}"), Some(&t)).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{v}");
+    let (_, state) = app.get(&format!("/api/prep-sessions/{id}"), Some(&t)).await;
+    assert_eq!(state["turns"][0]["status"], "failed", "{state}");
+    assert_eq!(state["turns"][0]["error"], "已取消排隊。");
+}
+
+#[tokio::test]
 async fn cancelling_a_queued_worksheet_run_and_a_queued_turn_closes_their_rows() {
     let app = test_app!(queued);
     let t = app.teacher("T-Q-CANCEL-ROWS", "general").await;
