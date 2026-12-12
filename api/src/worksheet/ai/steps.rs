@@ -311,7 +311,7 @@ pub(super) async fn step_tasks(
     };
     // 題數 the teacher gave (issue #288) holds for the whole sheet, not for one block redone.
     let exact = request.only.is_none() && s.question_count.is_some();
-    let seeds: Vec<(Vec<i64>, String, Option<crate::sop::InfoFunction>)> = run
+    let seeds: Vec<(Vec<i64>, String, Option<crate::lesson_text::InfoFunction>)> = run
         .input
         .worksheet
         .brief

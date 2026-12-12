@@ -8,7 +8,7 @@ use crate::worksheet::schemas::{
 
 #[derive(Debug, Clone, Serialize, PartialEq, Default)]
 pub struct TaskSuggestion {
-    pub function: Option<super::super::InfoFunction>,
+    pub function: Option<crate::lesson_text::InfoFunction>,
     pub text: String,
     pub answer_format: String,
     pub options: Vec<String>,

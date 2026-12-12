@@ -38,7 +38,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::sop::{ExitKind, InfoFunction};
+use crate::lesson_text::{ExitKind, InfoFunction};
 pub use bloom::{Bloom, Output};
 pub use material::Material;
 pub use organizer::{Organizer, OrganizerKind};
@@ -588,7 +588,7 @@ impl Brief {
 pub struct Objective {
     pub id: String,
     #[serde(rename = "type")]
-    pub kind: crate::sop::ObjectiveType,
+    pub kind: crate::lesson_text::ObjectiveType,
     #[serde(default)]
     pub text: String,
     #[serde(default)]

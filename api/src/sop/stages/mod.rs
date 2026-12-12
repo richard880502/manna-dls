@@ -29,11 +29,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::ai::{result_json, set_phase, Done, JobInput, Swap};
-use super::{ExitKind, Objective, ObjectiveType, Scaffolds, SopContent};
+use super::{Objective, Scaffolds, SopContent};
 use crate::ai::pipeline::{AiContextItem, AiResult, ContextList};
 use crate::error::AppResult;
 use crate::generation::{self, call_in, prep_snapshot, Attempted, Call, CallFailure, Checked};
 use crate::lesson_text::Paragraph;
+use crate::lesson_text::{ExitKind, ObjectiveType};
 use crate::teaching_context::track_label;
 use crate::text::{
     clip_chars, contains_cjk, labels_or, lines_or, nos_label, or_blank, paragraph_labels, NONE,

@@ -391,7 +391,7 @@ pub fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sop::ObjectiveType;
+    use crate::lesson_text::ObjectiveType;
     use crate::worksheet::{Item, Level};
 
     fn material() -> Material {
