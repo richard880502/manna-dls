@@ -47,7 +47,7 @@ fn excerpt(s: &str, n: usize) -> String {
 
 /// 「問 Manna」 about one part of a 課堂活動 (#351): the part is left alone, or one text in it is
 /// changed, so the teacher has a proposal to adopt.
-fn part_ask(ctx: &Value, no_change: bool) -> Value {
+pub(crate) fn part_ask(ctx: &Value, no_change: bool) -> Value {
     if no_change {
         return json!({
             "reply": "（測試）這一部分不用改。",
@@ -89,7 +89,30 @@ fn change_text(part: &mut Value, key: &str, suffix: &str) {
     part[key] = json!(format!("{text}{suffix}"));
 }
 
-pub fn complete(req: &LlmRequest, model: &str) -> Result<LlmResponse, ProviderError> {
+pub type Reply = fn(&Value, i32, &dyn Fn(&str) -> bool, bool) -> Option<Value>;
+
+#[derive(Clone, Copy)]
+pub struct Script {
+    pub reply: Reply,
+    pub chat: fn(&ChatRequest, &str) -> Result<ChatResponse, ProviderError>,
+}
+
+impl Script {
+    pub const NONE: Self = Self {
+        reply: |_, _, _, _| None,
+        chat: |_, _| {
+            Err(ProviderError::InvalidOutput(
+                "fake provider: no chat script".into(),
+            ))
+        },
+    };
+}
+
+pub fn complete(
+    req: &LlmRequest,
+    model: &str,
+    script: &Script,
+) -> Result<LlmResponse, ProviderError> {
     let context_text = req.fake_context.to_string();
     let has = |marker: &str| req.user.contains(marker) || context_text.contains(marker);
     if has("FAKE_TIMEOUT") {
@@ -129,78 +152,11 @@ pub fn complete(req: &LlmRequest, model: &str) -> Result<LlmResponse, ProviderEr
         has("FAKE_BLOCK")
     };
     let ctx = &req.fake_context;
-    let json = match ctx["task"].as_str() {
-        Some("teacher_memory_extract") => crate::memory::fake_extract(ctx),
-        Some("worksheet_text_polish") => json!({
-            "text": ctx["original"].as_str().unwrap_or_default().replace("Kindly ", "Please "),
-        }),
-        Some("prep_activity_part") => part_ask(ctx, has("FAKE_NO_CHANGE")),
-        Some("core_assist") => core_assist(ctx, invalid),
-        Some("plan_suggest") => {
-            plan_suggest(ctx, invalid, has("FAKE_KB_EMPTY"), has("FAKE_NO_DIFF"))
-        }
-        Some("material_focuses") => material_focuses(ctx, invalid),
-        // The lesson SOP stages have their own markers (see `sop::fake`).
-        Some("sop_passage_analysis") => crate::sop::fake::analysis(ctx, req.attempt, &has),
-        Some("sop_objectives") => crate::sop::fake::objectives(ctx, req.attempt, &has),
-        Some("sop_paragraph_goals") => crate::sop::fake::goals(ctx, req.attempt, &has),
-        Some("sop_objective_english") => crate::sop::fake::english(ctx, req.attempt, &has),
-        // The worksheet steps (see `worksheet::fake`).
-        Some("worksheet_tasks") => crate::worksheet::fake::tasks(ctx, req.attempt, &has),
-        Some("worksheet_warmup") => crate::worksheet::fake::warmup(ctx, req.attempt, &has),
-        Some("worksheet_scaffolds") => crate::worksheet::fake::scaffolds(ctx, req.attempt, &has),
-        Some("worksheet_exit_ticket") => {
-            crate::worksheet::fake::exit_ticket(ctx, req.attempt, &has)
-        }
-        // Worksheet templates (see `worksheet::fake`).
-        Some("worksheet_template_outline") => {
-            crate::worksheet::fake::template_outline(ctx, req.attempt, &has)
-        }
-        Some("worksheet_template_details") => {
-            crate::worksheet::fake::template_details(ctx, req.attempt, &has)
-        }
-        Some("worksheet_template_section") => {
-            crate::worksheet::fake::template_section(ctx, req.attempt, &has)
-        }
-        // 閱讀理解題／分層練習 (see `worksheet::fake`).
-        Some("worksheet_bloom_level") => {
-            crate::worksheet::fake::bloom_level(ctx, req.attempt, &has)
-        }
-        // 差異化學習單 (see `worksheet::fake::tiered_level`).
-        Some("worksheet_tiered_level") => {
-            crate::worksheet::fake::tiered_level(ctx, req.attempt, &has)
-        }
-        Some("worksheet_bloom_check") => {
-            crate::worksheet::fake::bloom_check(ctx, req.attempt, &has)
-        }
-        // 詞彙級別檢查：字義與換字 (see `worksheet::fake::vocab`).
-        Some("worksheet_vocab_gloss") => {
-            crate::worksheet::fake::vocab::gloss(ctx, req.attempt, &has)
-        }
-        Some("worksheet_vocab_replace") => {
-            crate::worksheet::fake::vocab::replace(ctx, req.attempt, &has)
-        }
-        // 逐區修改 (see `worksheet::fake`).
-        Some("worksheet_block_revise") => {
-            crate::worksheet::fake::block_revise(ctx, req.attempt, &has)
-        }
-        // 備課對話 (see `prep::fake`).
-        Some("prep_activity") => crate::prep::fake::activity(ctx, req.attempt, &has),
-        Some("prep_ask") => crate::prep::fake::ask(ctx, req.attempt, &has),
-        // 內容目標與語言目標的草擬與審查 (see `objectives::fake`).
-        Some("objective_draft") => crate::objectives::fake::draft(ctx, req.attempt, &has),
-        Some("objective_check") => crate::objectives::fake::check(ctx, req.attempt, &has),
-        // SIOP 自我檢核 (see `prep::fake`).
-        Some("siop_selfcheck") => crate::prep::fake::selfcheck(ctx, req.attempt, &has),
-        Some("siop_draft_check") => crate::prep::draft_check::fake(
-            ctx,
-            has("[[draft-rewrite-always]]") || (req.attempt == 1 && has("[[draft-rewrite-once]]")),
-        ),
-        other => {
-            return Err(ProviderError::InvalidOutput(format!(
-                "fake provider: unknown task {other:?}"
-            )))
-        }
+    let Some(json) = (script.reply)(ctx, req.attempt, &has, invalid) else {
+        return Err(ProviderError::InvalidOutput(format!(
+            "fake provider: unknown task {:?}",
+            ctx["task"].as_str()
+        )));
     };
     // Pictures that came with the request are recorded in the reply of the revisions (the only
     // calls that take any), so a test can tell that they arrived: 「（收到 2 張圖片）」.
@@ -217,7 +173,7 @@ pub fn complete(req: &LlmRequest, model: &str) -> Result<LlmResponse, ProviderEr
     })
 }
 
-fn core_assist(ctx: &Value, invalid: bool) -> Value {
+pub(crate) fn core_assist(ctx: &Value, invalid: bool) -> Value {
     let level = ctx["level"].as_u64().unwrap_or(1);
     if invalid {
         // A pasteable answer: must be rejected by the checks.
@@ -246,7 +202,7 @@ fn core_assist(ctx: &Value, invalid: bool) -> Value {
     json!({ "level": level, "text": text })
 }
 
-fn plan_suggest(ctx: &Value, invalid: bool, kb_empty: bool, no_diff: bool) -> Value {
+pub(crate) fn plan_suggest(ctx: &Value, invalid: bool, kb_empty: bool, no_diff: bool) -> Value {
     if kb_empty {
         return json!({ "kb_empty": true, "suggestions": [] });
     }
@@ -315,7 +271,7 @@ fn sentences(text: &str) -> Vec<&str> {
     out
 }
 
-fn material_focuses(ctx: &Value, invalid: bool) -> Value {
+pub(crate) fn material_focuses(ctx: &Value, invalid: bool) -> Value {
     if invalid {
         return json!({ "candidates": [{
             "big_idea": "Inversion",
@@ -477,7 +433,7 @@ mod tests {
         for level in 1..=3u8 {
             let ctx = json!({"task": "core_assist", "level": level, "question_help": "說明",
                              "big_idea": "倒裝句", "teacher_answer": "學生會用 Not only？"});
-            let r = complete(&req("", ctx, 1), "m").unwrap();
+            let r = complete(&req("", ctx, 1), "m", &crate::fake_script()).unwrap();
             let out: CoreAssistOutput = serde_json::from_value(r.json).unwrap();
             let results = checks::check_core_assist(&out, level);
             assert!(checks::all_passed(&results), "level {level}: {results:?}");
@@ -489,7 +445,7 @@ mod tests {
         let ctx = json!({"task": "plan_suggest", "items": [
             {"item_code": "A-1", "title": "倒裝句"}, {"item_code": "B-2", "title": "子句"},
             {"item_code": "C-3", "title": "其他"}]});
-        let r = complete(&req("", ctx, 1), "m").unwrap();
+        let r = complete(&req("", ctx, 1), "m", &crate::fake_script()).unwrap();
         let out: PlanSuggestOutput = serde_json::from_value(r.json).unwrap();
         assert_eq!(checks::cited_codes(&out), vec!["A-1", "B-2"]);
     }
@@ -498,29 +454,48 @@ mod tests {
     fn markers() {
         let ctx = json!({"task": "plan_suggest", "items": [{"item_code": "A-1", "title": "t"}]});
         assert_eq!(
-            complete(&req("note FAKE_TIMEOUT", ctx.clone(), 1), "m"),
+            complete(
+                &req("note FAKE_TIMEOUT", ctx.clone(), 1),
+                "m",
+                &crate::fake_script()
+            ),
             Err(ProviderError::Timeout)
         );
-        let blocked = complete(&req("FAKE_BLOCK", ctx.clone(), 2), "m").unwrap();
+        let blocked = complete(
+            &req("FAKE_BLOCK", ctx.clone(), 2),
+            "m",
+            &crate::fake_script(),
+        )
+        .unwrap();
         assert_eq!(
             blocked.json["suggestions"][0]["citations"][0],
             "NOT-A-REAL-CODE"
         );
-        let once1 = complete(&req("FAKE_BLOCK_ONCE", ctx.clone(), 1), "m").unwrap();
-        let once2 = complete(&req("FAKE_BLOCK_ONCE", ctx.clone(), 2), "m").unwrap();
+        let once1 = complete(
+            &req("FAKE_BLOCK_ONCE", ctx.clone(), 1),
+            "m",
+            &crate::fake_script(),
+        )
+        .unwrap();
+        let once2 = complete(
+            &req("FAKE_BLOCK_ONCE", ctx.clone(), 2),
+            "m",
+            &crate::fake_script(),
+        )
+        .unwrap();
         assert_eq!(
             once1.json["suggestions"][0]["citations"][0],
             "NOT-A-REAL-CODE"
         );
         assert_eq!(once2.json["suggestions"][0]["citations"][0], "A-1");
-        let empty = complete(&req("FAKE_KB_EMPTY", ctx, 1), "m").unwrap();
+        let empty = complete(&req("FAKE_KB_EMPTY", ctx, 1), "m", &crate::fake_script()).unwrap();
         assert_eq!(empty.json, json!({"kb_empty": true, "suggestions": []}));
     }
 
     #[test]
     fn core_level2_goal_emphasis() {
         let ctx = json!({"task": "core_assist", "level": 2, "goal_emphasis": true});
-        let r = complete(&req("", ctx, 1), "m").unwrap();
+        let r = complete(&req("", ctx, 1), "m", &crate::fake_script()).unwrap();
         let out: CoreAssistOutput = serde_json::from_value(r.json).unwrap();
         assert!(out.text.contains("選這篇課文或教材的理由"));
         assert!(checks::all_passed(&checks::check_core_assist(&out, 2)));
@@ -530,12 +505,12 @@ mod tests {
     fn plan_differentiation_fields() {
         let ctx = json!({"task": "plan_suggest", "differentiation": true,
                          "items": [{"item_code": "A-1", "title": "t"}]});
-        let r = complete(&req("", ctx.clone(), 1), "m").unwrap();
+        let r = complete(&req("", ctx.clone(), 1), "m", &crate::fake_script()).unwrap();
         let out: PlanSuggestOutput = serde_json::from_value(r.json).unwrap();
         assert!(checks::all_passed(&checks::check_plan_differentiation(
             &out, true
         )));
-        let r = complete(&req("FAKE_NO_DIFF", ctx, 1), "m").unwrap();
+        let r = complete(&req("FAKE_NO_DIFF", ctx, 1), "m", &crate::fake_script()).unwrap();
         let out: PlanSuggestOutput = serde_json::from_value(r.json).unwrap();
         assert_eq!(out.suggestions[0].duration_min, None);
         assert!(!checks::all_passed(&checks::check_plan_differentiation(
@@ -547,7 +522,7 @@ mod tests {
     fn material_candidates_quote_the_material() {
         let text = "Not only does Taiwan have mountains, but it also has beaches.\n夜市是台灣很有名的文化。\n短\nHe never gives up!";
         let ctx = json!({"task": "material_focuses", "material_text": text});
-        let r = complete(&req("", ctx, 1), "m").unwrap();
+        let r = complete(&req("", ctx, 1), "m", &crate::fake_script()).unwrap();
         let out: MaterialFocusesOutput = serde_json::from_value(r.json).unwrap();
         assert_eq!(out.candidates.len(), 3);
         for c in &out.candidates {
@@ -563,6 +538,7 @@ mod tests {
                 1,
             ),
             "m",
+            &crate::fake_script(),
         )
         .unwrap();
         assert_eq!(empty.json, json!({"candidates": []}));
@@ -573,6 +549,7 @@ mod tests {
                 1,
             ),
             "m",
+            &crate::fake_script(),
         )
         .unwrap();
         let out: MaterialFocusesOutput = serde_json::from_value(blocked.json).unwrap();
