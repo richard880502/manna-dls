@@ -451,3 +451,115 @@ fn modules_follow_the_layer_order() {
         "Unexpected upward dependencies: {unexpected:#?}\nRemove unused BASELINE entries: {obsolete:#?}"
     );
 }
+
+const AXUM_ALLOWED: &[&str] = &[
+    "error.rs",
+    "auth.rs",
+    "lib.rs",
+    "main.rs",
+    "memory/graph/client.rs",
+    "memory/graph/forwarder.rs",
+];
+const AXUM_TEMPORARY: &[&str] = &[
+    "ai/admin.rs",
+    "memory/routes.rs",
+    "queue/routes.rs",
+    "google_login.rs",
+];
+
+#[test]
+fn axum_stays_in_the_transport_layer() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let using_axum: BTreeSet<_> = production_files(&root)
+        .into_iter()
+        .filter(|path| production(path).contains("axum::"))
+        .map(|path| {
+            path.strip_prefix(&root)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    let unexpected: Vec<_> = using_axum
+        .iter()
+        .filter(|path| {
+            !path.starts_with("routes/")
+                && !path.starts_with("research/")
+                && !AXUM_ALLOWED.contains(&path.as_str())
+                && !AXUM_TEMPORARY.contains(&path.as_str())
+        })
+        .collect();
+    let obsolete: Vec<_> = AXUM_TEMPORARY
+        .iter()
+        .filter(|&&path| !using_axum.contains(path))
+        .collect();
+    assert!(
+        unexpected.is_empty() && obsolete.is_empty(),
+        "Unexpected axum usage: {unexpected:#?}\nRemove unused AXUM_TEMPORARY entries: {obsolete:#?}"
+    );
+}
+
+const ROUTE_SQL: &[(&str, usize)] = &[
+    ("draft_reviews.rs", 24),
+    ("core.rs", 23),
+    ("runs.rs", 20),
+    ("lessons.rs", 19),
+    ("classes.rs", 18),
+    ("admin/imports.rs", 15),
+    ("core_follow_ups.rs", 14),
+    ("admin/accounts.rs", 11),
+    ("units.rs", 10),
+    ("admin/prompts.rs", 9),
+    ("admin/core_examples.rs", 9),
+    ("materials.rs", 7),
+    ("remote.rs", 6),
+    ("admin_ai_traffic.rs", 6),
+    ("prep.rs", 4),
+    ("feedback.rs", 3),
+    ("worksheet_snapshots.rs", 3),
+    ("suggestions.rs", 3),
+    ("knowledge.rs", 2),
+    ("home_stats.rs", 2),
+    ("library.rs", 1),
+    ("sop.rs", 1),
+    ("worksheets.rs", 1),
+];
+
+#[test]
+fn route_sql_budget() {
+    let routes = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/routes");
+    let mut counts = std::collections::BTreeMap::new();
+    for path in production_files(&routes) {
+        let relative = path.strip_prefix(&routes).unwrap().to_str().unwrap();
+        let actual = production(&path).matches("sqlx::query").count();
+        counts.insert(relative.to_owned(), actual);
+    }
+
+    let mut violations = Vec::new();
+    for (path, actual) in &counts {
+        let cap = ROUTE_SQL
+            .iter()
+            .find(|(route, _)| *route == path)
+            .map_or(0, |(_, cap)| *cap);
+        if *actual > cap {
+            violations.push(format!(
+                "{path} uses {actual} SQL calls (limit {cap}); move SQL below the route"
+            ));
+        }
+    }
+    for &(path, cap) in ROUTE_SQL {
+        let actual = counts.get(path).copied().unwrap_or_default();
+        if actual < cap {
+            let change = if actual == 0 {
+                "remove the ROUTE_SQL entry".to_owned()
+            } else {
+                format!("lower its ROUTE_SQL limit to {actual}")
+            };
+            violations.push(format!(
+                "{path} now uses {actual} SQL calls (limit {cap}); {change}"
+            ));
+        }
+    }
+    assert!(violations.is_empty(), "{}", violations.join("\n"));
+}
