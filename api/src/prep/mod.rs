@@ -23,7 +23,6 @@ pub(crate) mod draft_ocr;
 pub mod draft_origin;
 pub mod draft_upload;
 pub mod fake;
-pub mod images;
 pub mod kind;
 pub mod kit;
 pub mod options;

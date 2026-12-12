@@ -158,7 +158,7 @@ pub async fn start(
                 "這份學習單不是在備課對話裡做的，沒有地方可以附上圖片。",
             ));
         };
-        crate::prep::images::check_ids(db, ws.teacher_id, session_id, &req.image_ids).await?
+        crate::request_images::check_ids(db, ws.teacher_id, session_id, &req.image_ids).await?
     };
     expire_stale(state, ws.id).await?;
     // Checked before the block's open proposal is set aside (the insert checks again).
@@ -187,7 +187,7 @@ pub async fn start(
         },
     )
     .await?;
-    if let Err(e) = crate::prep::images::attach_to_proposal(db, &image_ids, proposal.id).await {
+    if let Err(e) = crate::request_images::attach_to_proposal(db, &image_ids, proposal.id).await {
         let message = match &e {
             AppError::Conflict(m) | AppError::BadRequest(m) => m.clone(),
             _ => MSG_INTERNAL.to_string(),
@@ -653,7 +653,7 @@ async fn run(state: &AppState, job: Job) -> AppResult<()> {
     let pictures_on = state.images.enabled();
     let states = crate::worksheet::images::current(db, ws.id).await?;
     let slot_ids = actions::slot_ids(&content, Some(&block.id));
-    let attached = crate::prep::images::load(state, None, Some(proposal_id)).await?;
+    let attached = crate::request_images::load(state, None, Some(proposal_id)).await?;
     let mut vars: HashMap<&'static str, String> = HashMap::from([
         ("picture_rules", actions::rules(state).await?),
         (

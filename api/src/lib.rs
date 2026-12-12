@@ -41,6 +41,7 @@ pub(crate) mod prompt_try;
 pub(crate) mod prompts;
 pub mod queue;
 pub(crate) mod record;
+pub(crate) mod request_images;
 pub mod research;
 pub mod retrieval;
 pub(crate) mod routes;

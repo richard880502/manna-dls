@@ -567,7 +567,7 @@ pub fn api_router() -> Router<AppState> {
         .route(
             "/prep-sessions/{id}/images",
             post(prep::upload_image).layer(DefaultBodyLimit::max(
-                (crate::prep::images::MAX_BYTES + 1024 * 1024) as usize,
+                (crate::request_images::MAX_BYTES + 1024 * 1024) as usize,
             )),
         )
         .route(
