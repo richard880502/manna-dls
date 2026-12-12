@@ -638,7 +638,6 @@ impl<'a> Work<'a> {
                 .collect()
         });
         let change = RawChange {
-            block_id: a.block_id.clone(),
             title: a.title.unwrap_or_else(|| old.title.clone()),
             instructions: a.instructions.unwrap_or_else(|| old.instructions.clone()),
             items,
@@ -1123,7 +1122,6 @@ impl<'a> Work<'a> {
             ..Block::default()
         };
         let change = RawChange {
-            block_id: id.clone(),
             title: a.title,
             instructions: a.instructions,
             items: a.items,

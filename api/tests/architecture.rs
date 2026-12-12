@@ -135,6 +135,45 @@ fn module_targets(text: &str) -> Vec<&str> {
     targets
 }
 
+/// Top-level modules kept public for the server binary and integration tests.
+const PUB_MODULES: &[&str] = &[
+    "ai",
+    "application",
+    "auth",
+    "community",
+    "config",
+    "core_revision",
+    "curriculum",
+    "db",
+    "embedding",
+    "error",
+    "google_login",
+    "identity",
+    "kb_embeddings",
+    "material_embeddings",
+    "materials",
+    "memory",
+    "notifications",
+    "preferences",
+    "prompt_registry",
+    "queue",
+    "research",
+    "retrieval",
+    "storage",
+    "vocabulary",
+    "worksheet",
+];
+
+#[test]
+fn only_listed_modules_are_pub() {
+    let source = include_str!("../src/lib.rs");
+    let actual: BTreeSet<_> = without_comments(source)
+        .filter_map(|line| line.trim().strip_prefix("pub mod ")?.strip_suffix(';'))
+        .collect();
+    let expected = PUB_MODULES.iter().copied().collect();
+    assert_eq!(actual, expected);
+}
+
 #[test]
 fn production_keeps_only_production_code() {
     let (source, external) = production_text(

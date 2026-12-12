@@ -270,7 +270,6 @@ mod tests {
 
     fn change(format: &str) -> RawChange {
         RawChange {
-            block_id: "b1".into(),
             title: "Details".into(),
             instructions: "Answer.".into(),
             items: vec![RawOutItem {
@@ -308,7 +307,6 @@ mod tests {
 
     fn table_change(prompt: &str, columns: &[&str], rows: &[&str]) -> RawChange {
         RawChange {
-            block_id: "b1".into(),
             title: String::new(),
             instructions: "Compare.".into(),
             items: vec![RawOutItem {

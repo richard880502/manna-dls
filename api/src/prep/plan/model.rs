@@ -439,9 +439,8 @@ pub(super) fn goals_key(kind: GoalKind) -> &'static str {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct RawChange {
-    pub block_id: String,
     pub title: String,
     pub instructions: String,
     pub items: Vec<crate::worksheet::template::RawOutItem>,
