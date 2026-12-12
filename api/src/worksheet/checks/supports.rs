@@ -98,7 +98,7 @@ fn same_heading(a: &str, b: &str) -> bool {
 /// sentence frames (as [`crate::worksheet::assemble::lift_frames`] does it, the question it
 /// supports keeps its place). Boxes left empty are not printed.
 pub fn evaluate_template_section(
-    raw: &crate::worksheet::template::RawSectionOut,
+    raw: &crate::worksheet::schemas::RawSectionOut,
     ctx: &SectionCtx<'_>,
     sup: &SupportsCtx<'_>,
 ) -> Eval<TemplateSection> {
@@ -117,7 +117,7 @@ pub fn evaluate_template_section(
 /// The boxes as written: one per box of the section (matched by heading, else by position), or
 /// the legacy scaffold. Each line is cleaned and checked like the block's own text.
 fn supports_of(
-    raw: &crate::worksheet::template::RawSectionOut,
+    raw: &crate::worksheet::schemas::RawSectionOut,
     scaffold: &str,
     sup: &SupportsCtx<'_>,
     syllable_section: bool,
@@ -423,7 +423,7 @@ pub(super) fn section_text_checks<const N: usize>(
 /// dictionary's syllables); `None` when it failed (recorded in `t`). An answer quoted from the
 /// material gets that quote as its evidence.
 pub(super) fn section_item(
-    it: &crate::worksheet::template::RawOutItem,
+    it: &crate::worksheet::schemas::RawOutItem,
     iname: &str,
     syllable_section: bool,
     (ctx, copy): (&SectionCtx<'_>, &ObjectiveCopy<'_>),

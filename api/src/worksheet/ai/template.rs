@@ -29,11 +29,12 @@ use crate::worksheet::checks::{
     evaluate_template_section, CleanSupport, Eval, SectionCtx, SupportsCtx, TemplateSection,
 };
 use crate::worksheet::images::{self, ImageSlot, WithSlots, MAX_SLOTS_PER_BLOCK};
+use crate::worksheet::schemas::RawSectionOut;
 use crate::worksheet::store::Worksheet;
 use crate::worksheet::template::store::{self as tpl_store, STATUS_READY};
 use crate::worksheet::template::{
-    plan_blocks, scaffold_type_of, section_out_schema, title_for, RawSectionOut, WsTemplate,
-    WsTemplateSection, MSG_EXTERNAL, SECTION_SCHEMA_NAME,
+    plan_blocks, scaffold_type_of, section_out_schema, title_for, WsTemplate, WsTemplateSection,
+    MSG_EXTERNAL, SECTION_SCHEMA_NAME,
 };
 use crate::worksheet::AnswerFormat;
 use crate::worksheet::{

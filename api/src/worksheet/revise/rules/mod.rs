@@ -13,8 +13,8 @@ use super::super::comments::{Comment, Field};
 use super::super::images::actions::{self, RawPictureAction};
 use super::super::material::MaterialParagraph as Paragraph;
 use super::super::template::{
-    RawOutItem, ITEM_ANSWER_CHARS, ITEM_OPTIONS, ITEM_OPTION_CHARS, ITEM_PROMPT_CHARS,
-    MSG_EXTERNAL, SECTION_INSTRUCTIONS_CHARS, SECTION_TITLE_CHARS,
+    ITEM_ANSWER_CHARS, ITEM_OPTIONS, ITEM_OPTION_CHARS, ITEM_PROMPT_CHARS, MSG_EXTERNAL,
+    SECTION_INSTRUCTIONS_CHARS, SECTION_TITLE_CHARS,
 };
 use super::super::Bloom;
 use super::super::{
@@ -24,6 +24,7 @@ use super::super::{
 use crate::ai::schema::{enum_of, obj, s_max, strings_max};
 use crate::text::clean_text;
 use crate::vocabulary::Lexicon;
+use crate::worksheet::schemas::RawOutItem;
 
 mod wire;
 pub use wire::{

@@ -101,8 +101,8 @@ fn out_item(
     prompt: &str,
     options: &[&str],
     answer: &str,
-) -> crate::worksheet::template::RawOutItem {
-    crate::worksheet::template::RawOutItem {
+) -> crate::worksheet::schemas::RawOutItem {
+    crate::worksheet::schemas::RawOutItem {
         answer_format: format.into(),
         prompt: prompt.into(),
         options: options.iter().map(|o| o.to_string()).collect(),
@@ -153,7 +153,7 @@ fn choice_letters_are_stripped_and_letter_answers_become_the_option() {
 #[test]
 fn syllable_answers_come_from_the_dictionary() {
     let passage = paragraphs().join("\n");
-    let raw = crate::worksheet::template::RawSectionOut {
+    let raw = crate::worksheet::schemas::RawSectionOut {
         title: "Task I. Syllable Separation and Oral Reading".into(),
         instructions: "Separate the words into syllables (e.g., be-ha-vior).".into(),
         scaffold: "".into(),
@@ -204,7 +204,7 @@ fn syllable_answers_come_from_the_dictionary() {
     assert!(!result.passed, "the dropped choice item fails the check");
 
     // Outside a syllable section an answer with a hyphen is not touched.
-    let other = crate::worksheet::template::RawSectionOut {
+    let other = crate::worksheet::schemas::RawSectionOut {
         title: "Paragraph 1: Details".into(),
         instructions: "Answer.".into(),
         scaffold: "".into(),
@@ -218,7 +218,7 @@ fn syllable_answers_come_from_the_dictionary() {
 #[test]
 fn template_sections_are_checked_and_grounded() {
     let passage = paragraphs().join("\n");
-    let raw = crate::worksheet::template::RawSectionOut {
+    let raw = crate::worksheet::schemas::RawSectionOut {
         title: "Paragraph 1: Details".into(),
         instructions: "請閱讀第一段並回答。".into(),
         scaffold: "".into(),
@@ -256,7 +256,7 @@ fn template_sections_are_checked_and_grounded() {
     assert_eq!(out.items[0].answer, P1, "a bare letter names the option");
     assert_eq!(out.items[0].evidence.as_deref(), Some(P1));
 
-    let external = crate::worksheet::template::RawSectionOut {
+    let external = crate::worksheet::schemas::RawSectionOut {
         title: "Watch https://youtube.com/x".into(),
         instructions: "Watch the video your teacher gives you.".into(),
         scaffold: "".into(),
@@ -291,7 +291,7 @@ fn template_sections_are_checked_and_grounded() {
     assert_eq!(out.title, "");
     assert_eq!(out.items.len(), 1);
     assert_eq!(out.items[0].evidence, None);
-    let empty = crate::worksheet::template::RawSectionOut {
+    let empty = crate::worksheet::schemas::RawSectionOut {
         items: Vec::new(),
         ..external
     };
@@ -788,7 +788,7 @@ fn a_fill_in_needs_a_blank_in_every_generator() {
     assert!(!evaluate_tasks(&raw, &one).needs_repair());
 
     // 照版型產生, 逐區修改 and the prep revise (evaluate_section / evaluate_revision).
-    let raw = crate::worksheet::template::RawSectionOut {
+    let raw = crate::worksheet::schemas::RawSectionOut {
         title: "Paragraph 2".into(),
         instructions: "Answer.".into(),
         scaffold: "".into(),
@@ -2104,7 +2104,7 @@ fn a_true_false_item_is_a_statement_to_judge() {
     );
 
     // A template block (and every path that shares `item_checks`).
-    let raw = crate::worksheet::template::RawSectionOut {
+    let raw = crate::worksheet::schemas::RawSectionOut {
         title: "Paragraph 1".into(),
         instructions: "Answer.".into(),
         scaffold: String::new(),
@@ -2177,8 +2177,8 @@ fn box_of(heading: &str, role: SupportRole) -> WsTemplateSupport {
     }
 }
 
-fn written(heading: &str, lines: &[&str]) -> crate::worksheet::template::RawSupportOut {
-    crate::worksheet::template::RawSupportOut {
+fn written(heading: &str, lines: &[&str]) -> crate::worksheet::schemas::RawSupportOut {
+    crate::worksheet::schemas::RawSupportOut {
         heading: heading.into(),
         lines: lines.iter().map(|l| l.to_string()).collect(),
     }
@@ -2198,7 +2198,7 @@ fn printed(out: &TemplateSection) -> Vec<(Option<&str>, Vec<&str>)> {
 
 /// The shapes of the teacher's report: an opinion as a 是非題, the sharing frame numbered
 /// twice (once wrapped in a writing task), and the directions printed as sentence frames.
-fn reported_items() -> Vec<crate::worksheet::template::RawOutItem> {
+fn reported_items() -> Vec<crate::worksheet::schemas::RawOutItem> {
     vec![
         out_item(
             FMT_TRUE_FALSE,
@@ -2249,7 +2249,7 @@ fn a_template_block_prints_each_box_of_the_sample_apart() {
         objectives: &[],
     };
     // Written well: each box under its heading, in the sample's order (matched by heading).
-    let raw = crate::worksheet::template::RawSectionOut {
+    let raw = crate::worksheet::schemas::RawSectionOut {
         title: "Paragraph 1".into(),
         instructions: "Read paragraph 1.".into(),
         scaffold: String::new(),
@@ -2287,7 +2287,7 @@ fn a_template_block_prints_each_box_of_the_sample_apart() {
 
     // The reported shapes: the directions leave the frames for the Directions box, the
     // sharing frame leaves the numbering for its box, the opinion becomes a statement.
-    let bad = crate::worksheet::template::RawSectionOut {
+    let bad = crate::worksheet::schemas::RawSectionOut {
         supports: vec![
             written("Directions", &[]),
             written("Sentence Frames", &REPORTED_BOX),
@@ -2336,7 +2336,7 @@ fn a_template_block_prints_each_box_of_the_sample_apart() {
         .all(|i| greeting_frame(&i.prompt, "").is_none()));
 
     // A box the output left empty is reported and not printed.
-    let empty = crate::worksheet::template::RawSectionOut {
+    let empty = crate::worksheet::schemas::RawSectionOut {
         supports: vec![
             written("Directions", &["Underline the topic sentence."]),
             written("Sentence Frames", &[]),
@@ -2367,7 +2367,7 @@ fn a_template_read_before_supports_gets_the_same_boxes() {
         english_tables: false,
         objectives: &[],
     };
-    let raw = crate::worksheet::template::RawSectionOut {
+    let raw = crate::worksheet::schemas::RawSectionOut {
         title: "Paragraph 1".into(),
         instructions: "Read paragraph 1.".into(),
         scaffold: REPORTED_BOX.join("\n"),
@@ -2391,7 +2391,7 @@ fn a_template_read_before_supports_gets_the_same_boxes() {
     assert_eq!(out.section.items.len(), 2);
     // A plain frame in the student's voice is lifted as #71 does it: right after an open
     // question its number goes.
-    let raw = crate::worksheet::template::RawSectionOut {
+    let raw = crate::worksheet::schemas::RawSectionOut {
         scaffold: "The author says ______.".into(),
         items: vec![
             out_item(FMT_SHORT, "Why do bees matter?", &[], "They carry pollen."),
@@ -2413,7 +2413,7 @@ fn a_template_read_before_supports_gets_the_same_boxes() {
         supports: &[],
         legacy: (ScaffoldType::Verbal, "透過上下文解釋詞義"),
     };
-    let raw_words = crate::worksheet::template::RawSectionOut {
+    let raw_words = crate::worksheet::schemas::RawSectionOut {
         scaffold: "Step 1: Look for the sentence that tells the main idea.\nSentence Frame: Hi! In Paragraph 1, the author describes ______.".into(),
         items: vec![out_item(FMT_SHORT, "Why do bees matter?", &[], "They carry pollen.")],
         ..raw.clone()

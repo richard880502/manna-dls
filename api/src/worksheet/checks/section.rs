@@ -207,7 +207,7 @@ pub(super) fn item_checks(item: &mut CleanSectionItem, iname: &str, t: &mut Tall
 /// material, no named or invented resource. An answer quoted from the material gets that quote
 /// as its evidence (material grounding for the teacher version).
 pub fn evaluate_section(
-    raw: &crate::worksheet::template::RawSectionOut,
+    raw: &crate::worksheet::schemas::RawSectionOut,
     ctx: &SectionCtx<'_>,
 ) -> Eval<CleanSection> {
     let mut t = Tally::new(SECTION_CHECKS);
@@ -218,7 +218,7 @@ pub fn evaluate_section(
 /// The title, instructions, scaffold text and items of a generated block, cleaned and checked
 /// (see [`evaluate_section`]); also whether the block is about syllables.
 pub(super) fn section_core(
-    raw: &crate::worksheet::template::RawSectionOut,
+    raw: &crate::worksheet::schemas::RawSectionOut,
     ctx: &SectionCtx<'_>,
     t: &mut Tally,
 ) -> (CleanSection, bool) {
@@ -302,7 +302,7 @@ pub struct RevisionDraft<'a> {
     pub effective_instructions: &'a str,
     /// The items the model modified or added, with the name the model knows them by ("Q2",
     /// "新增的第 1 題"). Items it kept are the teacher's and are never checked here.
-    pub items: Vec<(String, &'a crate::worksheet::template::RawOutItem)>,
+    pub items: Vec<(String, &'a crate::worksheet::schemas::RawOutItem)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
