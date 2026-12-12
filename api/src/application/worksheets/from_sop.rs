@@ -1,3 +1,5 @@
+//! Worksheet settings derived from a lesson SOP.
+
 use crate::worksheet::{
     material_types_for, task_for_function, Level, Material, Settings, GEN_FRAMES, GEN_GUIDING,
     GEN_OBJECTIVES, GEN_WARMUP, GEN_WORD_LIST,

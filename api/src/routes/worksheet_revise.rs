@@ -8,8 +8,8 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use super::worksheet_state::{state_of, WorksheetState};
 use crate::application::worksheets::polish;
-use crate::application::worksheets::query::{state_of, WorksheetState};
 use crate::application::worksheets::WorksheetService;
 use crate::audit::log_usage;
 use crate::auth::AuthTeacher;

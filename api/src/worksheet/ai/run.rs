@@ -43,6 +43,7 @@ pub struct RunInput {
 }
 
 impl RunInput {
+    /// What a generation of the worksheet works with, for the teacher who owns it.
     pub async fn load(
         db: &PgPool,
         teacher_id: i64,

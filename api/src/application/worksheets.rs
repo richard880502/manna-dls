@@ -6,7 +6,6 @@
 pub mod editing;
 pub mod from_sop;
 pub(crate) mod polish;
-pub mod query;
 pub mod sop_sync;
 pub mod synchronization;
 

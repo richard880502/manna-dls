@@ -223,7 +223,7 @@ fn application_and_domain_code_do_not_import_http_routes() {
 }
 
 /// Route modules that others may import: they hold HTTP-only helpers.
-const SHARED_ROUTE_HELPERS: [&str; 2] = ["http", "upload"];
+const SHARED_ROUTE_HELPERS: [&str; 3] = ["http", "upload", "worksheet_state"];
 
 #[test]
 fn route_modules_do_not_import_other_route_modules() {
@@ -419,8 +419,6 @@ const BASELINE: &[(&str, &str, Option<&str>, &str)] = &[
         "Uses worksheet Objective, Origin, Settings, and Material types",
     ),
     ("worksheet", "research", None, "#380"),
-    ("application", "community", None, "#379"),
-    ("application", "prep", None, "#379"),
     (
         "avatars",
         "community",
@@ -559,6 +557,7 @@ const ROUTE_SQL: &[(&str, usize)] = &[
     ("home_stats.rs", 2),
     ("library.rs", 1),
     ("sop.rs", 1),
+    ("worksheet_state.rs", 1),
     ("worksheets.rs", 1),
 ];
 
