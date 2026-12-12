@@ -13,6 +13,10 @@ use sqlx::PgPool;
 
 use super::Usage;
 
+pub const MODULE_WORKSHEET_IMAGE: &str = "worksheet_image";
+
+pub const MODULE_MATERIAL_OCR: &str = "material_ocr";
+
 pub struct InteractionMeta {
     pub teacher_id: i64,
     pub module: &'static str,

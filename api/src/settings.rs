@@ -3,6 +3,10 @@
 use serde_json::Value;
 use sqlx::PgPool;
 
+/// The limit while the PI has not set one: generous for a teacher's day (a worksheet is about
+/// 4–8 calls, a conversation turn 1–3), small enough to cap one account's cost.
+pub const DEFAULT_DAILY_AI_CALLS: i64 = 200;
+
 pub const ROUTE_CHOICE_ENABLED: &str = "route_choice_enabled";
 pub const TEACHER_MEMORY_ENABLED: &str = "teacher_memory_enabled";
 /// 社群 (docs/COMMUNITY.md): teachers may share worksheets with each other. Default off.
@@ -17,7 +21,7 @@ pub const AI_TEXT_MODEL: &str = "ai_text_model";
 /// row); when off, only accounts that exist or that the PI assigned an Email to can sign in.
 pub const REGISTRATION_OPEN: &str = "registration_open";
 /// 每日 AI 用量上限: model calls a `teacher` account may make per day (Taiwan time). 0 = no limit;
-/// no stored row = [`crate::ai::daily_limit::DEFAULT_CALLS`].
+/// no stored row = [`DEFAULT_DAILY_AI_CALLS`].
 pub const AI_DAILY_LIMIT: &str = "ai_daily_limit";
 
 /// A boolean switch; `default` applies while it is unset or not a boolean.
@@ -52,7 +56,7 @@ pub async fn ai_daily_limit(db: &PgPool) -> sqlx::Result<i64> {
         .await?
         .and_then(|v| v.as_i64())
         .filter(|n| *n >= 0)
-        .unwrap_or(crate::ai::daily_limit::DEFAULT_CALLS))
+        .unwrap_or(DEFAULT_DAILY_AI_CALLS))
 }
 
 /// Whether a new Google account may register (default true).

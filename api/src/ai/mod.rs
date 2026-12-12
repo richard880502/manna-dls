@@ -13,6 +13,7 @@ pub mod fake;
 pub mod guard;
 pub mod interactions;
 pub mod openai;
+pub(crate) mod payload;
 pub mod pipeline;
 pub(crate) mod schema;
 pub mod schemas;

@@ -4,7 +4,6 @@
 mod core_export;
 mod export;
 mod graph;
-pub(crate) mod payload;
 
 use std::path::PathBuf;
 use std::time::Duration;
