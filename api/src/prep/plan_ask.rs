@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::activity_outline;
-use super::plan::{clean_text, part_schema, ActivityPlan};
+use super::plan::{part_schema, ActivityPlan};
 use super::plan_part::{apply_part, part_label, part_value, PartRef};
 use super::store::{SessionRow, TurnRow};
 use super::{KIND_ACTIVITY, KIND_KIT, STATUS_RUNNING};
@@ -21,6 +21,7 @@ use crate::ai::schema::{obj, s_max};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::generation::{call_in, nothing, prep_snapshot, Call, Checked};
+use crate::text::clean_text;
 use crate::worksheet::revise::sheet_index;
 use crate::worksheet::store as ws_store;
 use crate::worksheet::{Audience, Level};

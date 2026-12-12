@@ -304,6 +304,7 @@ fn worksheet_revision_rules_do_not_depend_on_io_or_persistence() {
         "reqwest::",
         "axum::",
         "crate::routes",
+        "crate::prep",
     ] {
         assert!(
             !source.contains(dependency),
@@ -374,7 +375,6 @@ const EXEMPT: &[&str] = &["lib.rs", "main.rs", "config.rs", "wiring"];
 const BASELINE: &[(&str, &str, Option<&str>, &str)] = &[
     ("checks", "ai", None, "#385"),
     ("settings", "ai", None, "#380"),
-    ("embedding", "retrieval", None, "#378"),
     ("google_login", "home", None, "#382"),
     ("ai", "memory", None, "#380"),
     ("ai", "materials", None, "#380"),
@@ -402,14 +402,14 @@ const BASELINE: &[(&str, &str, Option<&str>, &str)] = &[
     (
         "materials",
         "worksheet",
-        None,
-        "Template cards; #378 scopes this to materials/browse.rs",
+        Some("materials/browse.rs"),
+        "教材庫的版型卡片",
     ),
     (
         "materials",
         "sop",
-        None,
-        "Deletion cleanup; #378 scopes this to materials/store.rs",
+        Some("materials/store.rs"),
+        "刪除教材時清掉 SOP 版本中的證據",
     ),
     (
         "objectives",

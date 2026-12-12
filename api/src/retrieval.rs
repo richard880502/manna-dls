@@ -40,90 +40,7 @@ use sqlx::PgPool;
 
 use crate::embedding::{vector_literal, Embedder};
 use crate::search;
-use crate::text::is_cjk;
-
-const EN_STOPWORDS: &[&str] = &[
-    "the", "and", "for", "are", "but", "not", "you", "all", "any", "can", "had", "her", "was",
-    "one", "our", "out", "has", "have", "him", "his", "how", "its", "may", "new", "now", "see",
-    "two", "did", "get", "let", "put", "say", "she", "too", "use", "with", "this", "that", "from",
-    "they", "will", "would", "there", "their", "what", "about", "like", "into", "than", "then",
-    "them", "these", "those", "some", "could", "other", "been", "were", "your", "more", "most",
-    "such", "each", "very", "just", "over", "should", "does", "doing", "done", "here", "while",
-    "after", "before", "because", "being", "both", "own", "same", "few", "via", "per", "etc",
-];
-
-// Words that name grammar points are deliberately not stopwords: "only"/"also"
-// (Not only … but also), "who"/"which"/"where"/"when"/"why" (relative clauses), "make"
-// (collocations). Domain-generic CJK bigrams that would match almost every item are dropped;
-// 示範 also appears in every DEMO item's "（示範）" marker.
-const CJK_STOP_BIGRAMS: &[&str] = &[
-    "學生", "老師", "教師", "我們", "這個", "一個", "可以", "什麼", "如何", "進行", "本課", "課程",
-    "這節", "節課", "希望", "能夠", "以及", "或是", "還是", "使用", "他們", "自己", "然後", "因為",
-    "所以", "的是", "了解", "一下", "示範",
-];
-
-fn stem_en(word: &str) -> String {
-    if word.len() > 4 && word.ends_with("ies") {
-        format!("{}y", &word[..word.len() - 3])
-    } else if word.len() > 3 && word.ends_with('s') && !word.ends_with("ss") {
-        word[..word.len() - 1].to_string()
-    } else {
-        word.to_string()
-    }
-}
-
-#[derive(Default)]
-struct Acc {
-    seen: HashSet<String>,
-    out: Vec<String>,
-}
-
-impl Acc {
-    fn push(&mut self, t: String) {
-        if self.seen.insert(t.clone()) {
-            self.out.push(t);
-        }
-    }
-
-    fn flush_word(&mut self, word: &mut String) {
-        if word.len() >= 3 && !EN_STOPWORDS.contains(&word.as_str()) {
-            self.push(stem_en(word));
-        }
-        word.clear();
-    }
-
-    fn flush_cjk(&mut self, run: &mut Vec<char>) {
-        for pair in run.windows(2) {
-            let bigram: String = pair.iter().collect();
-            if !CJK_STOP_BIGRAMS.contains(&bigram.as_str()) {
-                self.push(bigram);
-            }
-        }
-        run.clear();
-    }
-}
-
-/// Distinct tokens in first-seen order.
-pub fn tokenize(text: &str) -> Vec<String> {
-    let mut acc = Acc::default();
-    let mut word = String::new();
-    let mut run: Vec<char> = Vec::new();
-    for c in text.chars() {
-        if c.is_ascii_alphanumeric() {
-            acc.flush_cjk(&mut run);
-            word.push(c.to_ascii_lowercase());
-        } else if is_cjk(c) {
-            acc.flush_word(&mut word);
-            run.push(c);
-        } else {
-            acc.flush_word(&mut word);
-            acc.flush_cjk(&mut run);
-        }
-    }
-    acc.flush_word(&mut word);
-    acc.flush_cjk(&mut run);
-    acc.out
-}
+use crate::text::tokenize;
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct KbItem {
@@ -973,42 +890,6 @@ mod tests {
     }
 
     #[test]
-    fn english_tokens_lowercased_filtered_and_stemmed() {
-        let t = tokenize("The Relative Clauses and an IS of Inversion, inversion!");
-        assert_eq!(t, vec!["relative", "clause", "inversion"]);
-    }
-
-    #[test]
-    fn plural_stemming() {
-        assert_eq!(
-            tokenize("activities class buses"),
-            vec!["activity", "class", "buse"]
-        );
-    }
-
-    #[test]
-    fn cjk_bigrams_with_stoplist() {
-        let t = tokenize("倒裝句教學");
-        assert_eq!(t, vec!["倒裝", "裝句", "句教", "教學"]);
-        // "學生" is a stop bigram; single CJK characters yield nothing.
-        let t = tokenize("學生 句");
-        assert!(t.is_empty(), "{t:?}");
-    }
-
-    #[test]
-    fn mixed_text_splits_runs() {
-        let t = tokenize("用Not only倒裝");
-        assert_eq!(t, vec!["only", "倒裝"]);
-        let t = tokenize("relative子句clause");
-        assert_eq!(t, vec!["relative", "子句", "clause"]);
-    }
-
-    #[test]
-    fn digits_count_as_words() {
-        assert_eq!(tokenize("2000 字 a1"), vec!["2000"]);
-    }
-
-    #[test]
     fn ranking_prefers_more_matches_then_title() {
         let items = vec![
             item("B", "關係子句", "relative clause 與 who/which"),
@@ -1052,15 +933,6 @@ mod tests {
             8,
         );
         assert_eq!(r[0].item.item_code, "B");
-    }
-
-    #[test]
-    fn grammar_words_are_kept() {
-        assert_eq!(
-            tokenize("who which where make that"),
-            vec!["who", "which", "where", "make"]
-        );
-        assert!(tokenize("（示範）").is_empty());
     }
 
     fn kw(pairs: &[(&str, usize)]) -> Vec<(String, usize)> {

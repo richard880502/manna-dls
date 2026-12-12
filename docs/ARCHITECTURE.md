@@ -96,7 +96,8 @@ SOP 工作輪詢以 job id 限制同時一筆請求；回應必須仍對應目�
 - `teaching_context`：教師所擁有的單元／課例／班級查詢，以及可見班級特性的優先順序。
 - `audit`：研究使用事件與 scaffold 參照查詢。
 - `prompts::latest_required`：載入有效提示詞，缺少配置時回報既有錯誤。
-- `text`：文字截取與空白欄位的提示詞表示。
+- `text`：文字截取、空白欄位的提示詞表示、`clean_text`（去掉標記後截到上限字數）與 `tokenize`（檢索用的英文詞幹與中文雙字切分）。
+- `lesson_text`：各功能共用的課文詞彙：段落切分與編號（`Paragraph`、`split_paragraphs`、`assign_paragraph_ids`）、`wrap` 修復貼上時被折斷的行，以及 `ObjectiveType`、`InfoFunction`、`ExitKind` 三個課文 enum。
 - `serde_support`：區分 PATCH 欄位未送出、明確 null 與值。
 
 這些工具不從 HTTP router 匯出，內容模組也不需要為了共用它們而依賴 routes。
