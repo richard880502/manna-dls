@@ -1122,11 +1122,7 @@ async fn page_of(
 ) -> AppResult<Result<Page, String>> {
     let db = &state.db;
     let plan: Option<ActivityPlan> = matches!(turn.kind, TurnKind::Activity | TurnKind::Kit)
-        .then(|| {
-            turn.result
-                .clone()
-                .and_then(|r| serde_json::from_value(r).ok())
-        })
+        .then(|| turn.plan())
         .flatten();
     let worksheet = match turn.worksheet_id {
         Some(ws_id) if turn.kind != TurnKind::Activity => {
