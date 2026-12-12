@@ -22,6 +22,10 @@ import { useActiveClass } from "../context/useActiveClass";
 import { startOrResumeRun } from "../lib/runs";
 import { STAGES, stageName, type StageKey } from "../lib/sop";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
+import { useLoad } from "../lib/useLoad";
+
+/** The lesson's worksheets before they load, or when they could not be listed. */
+const NO_WORKSHEETS: WorksheetSummary[] = [];
 
 function readStoredStage(lessonId: number): StageKey | null {
   const step = Number(readStored(stageStorageKey(lessonId), "session"));
@@ -130,24 +134,11 @@ function LessonWorkspace({ lessonId }: { lessonId: number }) {
   const saveAll = useCallback((): Promise<string | null> => flushSop(), [flushSop]);
 
   // 學習單: made from this lesson at any step (spec §4.1); nothing in the SOP has to be finished.
-  const [worksheets, setWorksheets] = useState<WorksheetSummary[]>([]);
+  // The list is a convenience; the lesson page does not depend on it.
+  const listed = useLoad(() => api.listWorksheets(lessonId), lessonId, { optional: true }).data;
+  const worksheets = Array.isArray(listed) ? listed : NO_WORKSHEETS;
   const [makingWorksheet, setMakingWorksheet] = useState(false);
   const [worksheetError, setWorksheetError] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    api
-      .listWorksheets(lessonId)
-      .then((rows) => {
-        if (alive && Array.isArray(rows)) setWorksheets(rows);
-      })
-      .catch(() => {
-        // The list is a convenience; the lesson page does not depend on it.
-      });
-    return () => {
-      alive = false;
-    };
-  }, [lessonId]);
-
   const [summaryOpen, setSummaryOpen] = useState(false);
 
   /** 產生學習單: saves what is pending, then shows what the worksheet will use (the steps' choices). */

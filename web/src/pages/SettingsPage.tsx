@@ -7,10 +7,10 @@ import { ProfileForm } from "../components/settings/ProfileForm";
 import { WhoFixed } from "../components/settings/ProfileRow";
 import { useMyCard } from "../components/settings/myCard";
 import { api, errorMessage } from "../api/client";
-import type { SetupState } from "../api/types";
 import { useApp } from "../context/AppContext";
 import { useCurrentSection } from "../lib/useCurrentSection";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
+import { useLoad } from "../lib/useLoad";
 
 /** Old links (the home checklist, the card page, /community/my-card) still say #card. */
 const OLD_ANCHORS: Record<string, string> = { card: "about" };
@@ -32,25 +32,11 @@ export function SettingsPage(): ReactElement {
   const { communityEnabled } = useApp();
   const location = useLocation();
   useDocumentTitle("個人設定");
-  const [setup, setSetup] = useState<SetupState | null>(null);
+  // Load the checklist state once; on error the whole section stays hidden (it is only informational).
+  const setup = useLoad(api.setup, undefined, { optional: true }).data;
   const [restored, setRestored] = useState(false);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const { card, error: cardError, reload: reloadCard, setCard, keywords } = useMyCard(communityEnabled);
-
-  // Load the checklist state once; on error the whole section stays hidden (it is only informational).
-  useEffect(() => {
-    let alive = true;
-    api.setup()
-      .then((next) => {
-        if (alive) setSetup(next);
-      })
-      .catch(() => {
-        // Ignore on purpose.
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
 
   // Deep links from the home checklist land here with a hash, e.g. /settings#keywords.
   useEffect(() => {
