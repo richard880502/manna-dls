@@ -109,8 +109,7 @@ select.is-small {
 .primary-button:disabled,
 .secondary-button:disabled,
 .ghost-button:disabled,
-.decision-button:disabled,
-.static-fieldset button:disabled {
+.decision-button:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
@@ -349,10 +348,6 @@ input[type="file"]::file-selector-button {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0 var(--space-md);
-}
-
-.two-fields.single-field {
-  grid-template-columns: minmax(0, 1fr);
 }
 
 .inline-form {
@@ -602,13 +597,6 @@ summary {
   .card-heading:has(> button) > :first-child {
     flex-basis: 100%;
   }
-}
-
-.card-heading-tags {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-2xs);
 }
 
 .section-heading {

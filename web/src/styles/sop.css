@@ -220,18 +220,6 @@
   text-align: right;
 }
 
-.sop-entry {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2xs) var(--space-md);
-  margin-top: var(--space-sm);
-}
-
-.sop-entry .quiet-note {
-  margin-top: 0;
-}
-
 .stage .suggestion-card {
   margin-top: var(--space-2xl);
   padding-top: var(--space-lg);
