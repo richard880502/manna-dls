@@ -626,7 +626,7 @@ impl<'a> Work<'a> {
             old.items
                 .iter()
                 .map(|i| RawOutItem {
-                    answer_format: i.answer_format.clone().unwrap_or_default(),
+                    answer_format: i.format().map(String::from).unwrap_or_default(),
                     prompt: i.prompt.clone(),
                     options: i.options.clone(),
                     answer: i.answer.clone(),

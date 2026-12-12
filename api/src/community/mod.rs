@@ -30,6 +30,7 @@ use crate::worksheet::template::{
     MAX_INSTRUCTION_STYLE_CHARS, MAX_ITEM_PATTERN_CHARS, MAX_SECTIONS, MAX_SUPPORTS,
     MAX_SUPPORT_HEADING_CHARS, MAX_SUPPORT_PATTERN_CHARS, MAX_TITLE_CHARS,
 };
+use crate::worksheet::AnswerFormat;
 use crate::worksheet::{
     auto_filename, student_tasks, Audience, Content, Level, Settings, ANSWER_FORMATS,
     GENERATION_OPTIONS,
@@ -1384,7 +1385,7 @@ fn template_of(settings: &Settings, content: &Content) -> AppResult<WsTemplate> 
                     block
                         .items
                         .iter()
-                        .any(|item| item.answer_format.as_deref() == Some(**format))
+                        .any(|item| item.format() == Some(AnswerFormat::from(**format)))
                 })
                 .map(|s| s.to_string())
                 .collect();

@@ -103,7 +103,7 @@ fn block_tasks(block: &Block) -> Vec<Task> {
                 sop::Scaffolds::default()
             },
             origin: origin_to_sop(i.origin),
-            answer_format: i.answer_format.clone().unwrap_or_default(),
+            answer_format: i.format().map(String::from).unwrap_or_default(),
             options: i.options.iter().map(|o| clip(o)).collect(),
             answer: clip(i.answer.trim()),
             evidence: clip(i.evidence.trim()),
