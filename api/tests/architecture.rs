@@ -14,11 +14,14 @@ fn rust_files(dir: &Path, files: &mut Vec<PathBuf>) {
     }
 }
 
-fn strip(text: &str) -> String {
+fn without_comments(text: &str) -> impl Iterator<Item = &str> {
     text.lines()
         .map(|line| line.split("//").next().unwrap_or_default())
-        .collect::<String>()
-        .chars()
+}
+
+fn strip(text: &str) -> String {
+    without_comments(text)
+        .flat_map(str::chars)
         .filter(|c| !c.is_whitespace())
         .collect()
 }
@@ -80,9 +83,13 @@ fn production_text(text: &str) -> (String, Vec<&str>) {
     (inline_free, external_tests)
 }
 
-fn production(path: &Path) -> String {
+fn read_production(path: &Path) -> String {
     let text = std::fs::read_to_string(path).expect("Rust source");
-    strip(&production_text(&text).0)
+    production_text(&text).0
+}
+
+fn production(path: &Path) -> String {
+    strip(&read_production(path))
 }
 
 fn production_files(root: &Path) -> Vec<PathBuf> {
@@ -109,17 +116,18 @@ fn production_files(root: &Path) -> Vec<PathBuf> {
 
 /// Names at the root of a path or import group, excluding names in nested groups.
 fn module_targets(text: &str) -> Vec<&str> {
+    let text = text.trim_start();
     let Some(group) = text.strip_prefix('{') else {
         return vec![identifier(text)];
     };
-    let mut targets = vec![identifier(group)];
+    let mut targets = vec![identifier(group.trim_start())];
     let mut depth = 0;
     for (i, token) in group.char_indices() {
         match token {
             '{' => depth += 1,
             '}' if depth == 0 => break,
             '}' => depth -= 1,
-            ',' if depth == 0 => targets.push(identifier(&group[i + 1..])),
+            ',' if depth == 0 => targets.push(identifier(group[i + 1..].trim_start())),
             _ => {}
         }
     }
@@ -153,7 +161,7 @@ mod external_tests;
     assert!(!source.contains("modexternal_tests;"));
     assert_eq!(external, ["external_tests"]);
     assert_eq!(
-        module_targets("{after,other::{nested,deeper::item},final_item,}"),
+        module_targets("{after as alias, other::{nested, deeper::item}, final_item,}"),
         ["after", "other", "final_item"]
     );
 }
@@ -195,11 +203,15 @@ fn route_modules_do_not_import_other_route_modules() {
         }
         let own = relative.iter().next().unwrap().to_string_lossy();
         let own = own.trim_end_matches(".rs");
-        let source = production(&path);
-        let mut targets: Vec<String> = Vec::new();
-        for part in source.split("crate::routes::").skip(1) {
-            targets.extend(module_targets(part).into_iter().map(str::to_owned));
-        }
+        let raw = read_production(&path);
+        let imports = without_comments(&raw).collect::<Vec<_>>().join("\n");
+        let mut targets: Vec<String> = imports
+            .split("crate::routes::")
+            .skip(1)
+            .flat_map(module_targets)
+            .map(str::to_owned)
+            .collect();
+        let source = strip(&raw);
         // A top-level route file may also name a sibling through `super::`.
         if relative.components().count() == 1 {
             for sibling in &siblings {
@@ -407,8 +419,10 @@ fn modules_follow_the_layer_order() {
         let Some(rank) = ORDER.iter().position(|&module| module == source) else {
             panic!("add {source} ({relative}) to ORDER");
         };
-        let code = production(&path);
-        for target in code.split("crate::").skip(1).flat_map(module_targets) {
+        // Keep identifier boundaries, so `crate::module as alias` still names `module`.
+        let raw = read_production(&path);
+        let imports = without_comments(&raw).collect::<Vec<_>>().join("\n");
+        for target in imports.split("crate::").skip(1).flat_map(module_targets) {
             if !ORDER[rank + 1..].contains(&target) {
                 continue;
             }
