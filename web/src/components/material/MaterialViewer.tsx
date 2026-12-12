@@ -38,8 +38,6 @@ export interface MaterialViewerProps {
   material?: MaterialDetail | SopMaterial | null;
   /** What to say when there is no material. */
   empty?: ReactNode;
-  /** Pane mode: start collapsed. */
-  defaultCollapsed?: boolean;
   /** Notes on the text (the teacher's own materials). A platform material is read only. */
   annotate?: boolean;
 }
@@ -62,13 +60,12 @@ export function MaterialViewer({
   onClose,
   material,
   empty,
-  defaultCollapsed = false,
   annotate = true,
 }: MaterialViewerProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
   // The material pane starts closed where it would cover the worksheet on arrival.
   const overlayWidth = useMediaQuery("(max-width: 75rem)");
-  const [collapsed, setCollapsed] = useState(() => defaultCollapsed || (mode === "pane" && overlayWidth));
+  const [collapsed, setCollapsed] = useState(() => mode === "pane" && overlayWidth);
   const [full, setFull] = useState(false);
   const [width, setWidth] = useState(loadPaneWidth);
   const showing = mode === "panel" ? open : !collapsed;

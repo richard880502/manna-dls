@@ -189,11 +189,6 @@ export function stageSummary(step: number, material: SopMaterial | null, content
   }
 }
 
-/** True once the lesson has anything of the SOP: material, or any step with content. */
-export function hasSopContent(material: SopMaterial | null, content: SopContent): boolean {
-  return STAGES.some((s) => stageSummary(s.step, material, content) !== null);
-}
-
 /** 「內容目標 1」「語言目標 2」: how an objective is referred to from the other steps. */
 export function objectiveLabels(objectives: SopObjective[]): Map<string, string> {
   const labels = new Map<string, string>();

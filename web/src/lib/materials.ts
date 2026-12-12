@@ -53,15 +53,6 @@ export function materialMeta(m: Material): string[] {
   return parts;
 }
 
-/** 「用在：L3 第 2 節、…」 or 「還沒有用在課例」. */
-export function usedInText(m: Material): string {
-  if (m.lessons.length === 0 && m.worksheet_count === 0) return "還沒有用在課例";
-  const lessons = m.lessons.map((l) => `${l.unit_title}／${l.lesson_title}`);
-  const parts = [...lessons];
-  if (m.worksheet_count > 0) parts.push(`${m.worksheet_count} 份學習單`);
-  return `用在：${parts.join("、")}`;
-}
-
 /** `accept` for the file input, from the server's list. */
 export function acceptAttribute(rules: MaterialFileRule[]): string {
   const list = rules.map((r) => `.${r.ext}`);

@@ -19,7 +19,6 @@ export interface BasketBlock {
 }
 
 export const MAX_BASKET_BLOCKS = 20;
-export const MAX_BASKET_WORKSHEETS = 6;
 
 const keyOf = (teacherId: number | null) => `manna.community.basket:${teacherId ?? "none"}`;
 

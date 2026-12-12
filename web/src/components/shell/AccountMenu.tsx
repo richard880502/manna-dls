@@ -7,15 +7,8 @@ import { usePopover } from "../Popover";
 import { Avatar } from "../avatar/Avatar";
 import type { Avatar as AvatarData } from "../../api/types";
 
-/** The longest 稱呼 (the server's rule). */
-export const DISPLAY_NAME_MAX = 20;
-
 /** What the teacher is called on screen: her 稱呼, else her research id. */
 export const shownName = (t: { display_name?: string | null; research_id: string }) => t.display_name?.trim() || t.research_id;
-
-/** The avatar's letter: the first character of the shown name. */
-export const avatarInitial = (t: { display_name?: string | null; research_id: string }) =>
-  [...shownName(t)][0] ?? "";
 
 /**
  * The avatar at the right of the top bar: opens the account menu with a small preview of the

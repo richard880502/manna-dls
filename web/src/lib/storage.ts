@@ -147,10 +147,6 @@ export function loadSidebarPreference(): boolean | null {
   return readFlag(SIDEBAR_KEY);
 }
 
-export function loadSidebarCollapsed(): boolean {
-  return loadSidebarPreference() === true;
-}
-
 export function saveSidebarCollapsed(collapsed: boolean): void {
   writeStored(SIDEBAR_KEY, collapsed ? "1" : "0");
 }

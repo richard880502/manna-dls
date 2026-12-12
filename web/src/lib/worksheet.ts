@@ -934,13 +934,6 @@ export function withSavedWordLevels(local: WorksheetContent, saved: WorksheetCon
   return changed ? { ...local, blocks } : local;
 }
 
-/** The meaning of a row in the worksheet's language: the Chinese one falls back to the English one. */
-export function vocabMeaning(v: { definition: string; meaning_zh?: string }, lang: "en" | "zh" | undefined): string {
-  const en = v.definition.trim();
-  const zh = (v.meaning_zh ?? "").trim();
-  return lang === "zh" && zh ? zh : en || zh;
-}
-
 /** The words of a word bank's text (comma separated), the way the server reads it; null for anything else. */
 export function parseWordList(text: string): string[] | null {
   let t = text.trim();

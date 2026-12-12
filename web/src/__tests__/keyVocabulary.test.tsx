@@ -8,7 +8,7 @@ import type { WorksheetContent, WorksheetState, WsBlock, WsScaffold, WsSheet, Ws
 import { SheetPreview } from "../components/prep/SheetPreview";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { autosaveConfig } from "../lib/useAutosave";
-import { bankWithText, parseWordList, vocabMeaning } from "../lib/worksheet";
+import { bankWithText, parseWordList } from "../lib/worksheet";
 import { worksheetContent, worksheetState, wsBlock, wsSheet } from "../test/fixtures/worksheet";
 import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
 import { baseRoutes, renderApp, signIn, type MockCall } from "../test/mockApi";
@@ -393,11 +393,5 @@ describe("the word list helpers agree with the server", () => {
     expect(next.words[0]).toMatchObject({ word: "Plain", pos: "adj.", show_meaning: true });
     expect(next.words[2]).toEqual({ word: "hesitate" });
     expect(bankWithText(bank, "Not: a list")).toBeUndefined();
-  });
-
-  it("falls back to the other language when a meaning is missing", () => {
-    expect(vocabMeaning({ definition: "easy to see", meaning_zh: "明顯的" }, "zh")).toBe("明顯的");
-    expect(vocabMeaning({ definition: "easy to see" }, "zh")).toBe("easy to see");
-    expect(vocabMeaning({ definition: "easy to see", meaning_zh: "明顯的" }, undefined)).toBe("easy to see");
   });
 });

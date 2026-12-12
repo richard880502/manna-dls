@@ -106,12 +106,6 @@ export const toolOfMode = (mode: ReadingMode): KindTool => (mode === "after" ? "
 export const COUNT_MIN = 3;
 export const COUNT_MAX = 30;
 export const COUNT_RANGE_ERROR = `題數要在 ${COUNT_MIN} 到 ${COUNT_MAX} 題之間，或不填由 Manna 決定`;
-/** What 題數 counts in each mode (邊讀邊做: the tasks only, the warm-up and the exit ticket come on top). */
-export const COUNT_HINT: Record<ReadingMode, string> = {
-  during: "不含暖身和 Exit ticket；不填由 Manna 依段落決定",
-  after: "不填就是 8 題",
-};
-
 /** The generator's subtitle: what the tool makes from what. */
 export const TOOL_SUBTITLE: Record<Tool, string> = {
   mimic: "上傳你以前的學習單，Manna 照它的樣式為新課文出題。",
