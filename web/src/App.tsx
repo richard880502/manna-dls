@@ -34,7 +34,6 @@ import { RunReviewPage } from "./pages/RunReviewPage";
 import { TemplatePage } from "./pages/TemplatePage";
 import { TemplatesPage } from "./pages/TemplatesPage";
 import { UnitPage } from "./pages/UnitPage";
-import { WorksheetCheckPage } from "./pages/WorksheetCheckPage";
 import { WorksheetOpenPage } from "./pages/WorksheetOpenPage";
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -118,7 +117,6 @@ export function AppRoutes() {
         <Route path="runs/:runId/review" element={<RunReviewPage />} />
         <Route path="worksheets" element={<Navigate to="/prep" replace />} />
         <Route path="worksheets/:worksheetId" element={<WorksheetOpenPage />} />
-        <Route path="worksheets/:worksheetId/check" element={<WorksheetCheckPage />} />
         <Route path="preferences" element={<PreferencesPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="welcome" element={<WelcomePage />} />

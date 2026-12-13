@@ -1,6 +1,5 @@
 import { shortDateTime } from "../../lib/time";
 import { useEffect, useId, useState } from "react";
-import { Link } from "react-router";
 import { api, errorMessage } from "../../api/client";
 import type { VocabularyListed, WorksheetState, WsLevel, WsVocabApplied, WsVocabCheck } from "../../api/types";
 import { ErrorText } from "../common";
@@ -43,8 +42,8 @@ export interface VocabCheck {
 
 /**
  * 詞彙級別檢查 (spec §9.6, the deterministic part): the student version of one level against the
- * imported CEEC word list. No model call. Loads the worksheet and its checks; shared by the page
- * (`/worksheets/:id/check`) and the workspace's dialog.
+ * imported CEEC word list. No model call. Loads the worksheet and its checks for the workspace's
+ * dialog (`VocabCheckDialog`).
  */
 export function useVocabCheck(id: number, onChanged?: () => void): VocabCheck {
   const [state, setState] = useState<WorksheetState | null>(null);
@@ -112,10 +111,10 @@ export function useVocabCheck(id: number, onChanged?: () => void): VocabCheck {
 
 /**
  * The body of 詞彙級別檢查: the basis and disclaimer, the form, the distribution, the words above
- * the target (with their actions) and the limits. In the dialog (`inDialog`) it does not link back
- * to the page: closing the dialog is the way back.
+ * the target (with their actions) and the limits. Closing the dialog is the way back to the
+ * worksheet.
  */
-export function VocabCheckPanel({ id, ctl, inDialog = false }: { id: number; ctl: VocabCheck; inDialog?: boolean }) {
+export function VocabCheckPanel({ id, ctl }: { id: number; ctl: VocabCheck }) {
   const ids = useId();
   const { state, checks, level, target, running, error, applied } = ctl;
   if (!state) return null;
@@ -148,7 +147,7 @@ export function VocabCheckPanel({ id, ctl, inDialog = false }: { id: number; ctl
 
     {levels.length === 0 ? (
       <p className="empty-line">
-        這份學習單還沒有產生內容，沒有東西可以分析。{!inDialog && <Link to={`/worksheets/${id}`}>回學習單</Link>}
+        這份學習單還沒有產生內容，沒有東西可以分析。
       </p>
     ) : (
       <form
@@ -235,7 +234,7 @@ export function VocabCheckPanel({ id, ctl, inDialog = false }: { id: number; ctl
           <h2 id={`${ids}-above`}>超出目標級別的詞</h2>
           {applied && (
             <p className="notice" role="status">
-              {applied} {!inDialog && <Link to={`/worksheets/${id}`}>回學習單看看</Link>}
+              {applied}
             </p>
           )}
           {a.above_target.length === 0 ? (
