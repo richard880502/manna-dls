@@ -1,6 +1,6 @@
 # Manna 程式模組與依賴邊界
 
-HTTP 合約見 [API.md](API.md)，部署、資料表與研究規格見 [BLUEPRINT.md](BLUEPRINT.md)。
+HTTP 合約見 [API.md](API.md)（章節索引，內文在 `docs/api/`），部署、資料表與研究規格見 [BLUEPRINT.md](BLUEPRINT.md)。
 
 ## API 的七個階層
 
