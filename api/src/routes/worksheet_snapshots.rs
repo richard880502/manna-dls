@@ -12,13 +12,13 @@ use serde_json::json;
 use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, AppError, AppResult};
+use crate::validation::max_chars_400;
 use crate::worksheet::{restore, store};
 use crate::AppState;
 
 pub const MAX_NAME_CHARS: usize = 60;
 const MSG_STALE: &str = "你按下之後這份學習單又有了新的版本，請再為最新這一版命名一次。";
 const MSG_HAS_SNAPSHOT: &str = "這一版已經有名字了，可以在版本紀錄裡改名。";
-const MSG_NAME_LONG: &str = "版本名稱最多 60 個字。";
 const MSG_NAME_EMPTY: &str = "版本名稱不能是空的。";
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
@@ -52,9 +52,7 @@ fn clean_name(raw: &str) -> AppResult<String> {
     if name.is_empty() {
         return Err(AppError::bad_request(MSG_NAME_EMPTY));
     }
-    if name.chars().count() > MAX_NAME_CHARS {
-        return Err(AppError::bad_request(MSG_NAME_LONG));
-    }
+    max_chars_400("版本名稱", name, MAX_NAME_CHARS)?;
     Ok(name.to_string())
 }
 

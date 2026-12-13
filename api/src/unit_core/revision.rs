@@ -13,6 +13,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 use super::questions::{self, QUESTION_IDS};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
+use crate::validation::max_chars_400;
 
 /// 單元想法一句話的字數上限（資料庫 CHECK 也是 80）。
 pub const MAX_HEADLINE_CHARS: usize = 80;
@@ -593,11 +594,7 @@ async fn log_link(
 /// What the teacher answered to 「這次你多想到了什麼？」.
 pub fn headline_of(headline: Option<&str>) -> AppResult<String> {
     let text = headline.unwrap_or("").trim().to_string();
-    if text.chars().count() > MAX_HEADLINE_CHARS {
-        return Err(AppError::bad_request(format!(
-            "這一句話最多 {MAX_HEADLINE_CHARS} 個字。"
-        )));
-    }
+    max_chars_400("這一句話", &text, MAX_HEADLINE_CHARS)?;
     Ok(text)
 }
 

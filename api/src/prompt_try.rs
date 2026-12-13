@@ -325,11 +325,8 @@ pub async fn run(
     sample: &Sample,
 ) -> Result<TryResult, String> {
     max_chars("範例教材", &sample.passage, MAX_PASSAGE_CHARS)?;
-    if sample.question.chars().count() > MAX_QUESTION_CHARS
-        || sample.class_profile.chars().count() > MAX_QUESTION_CHARS
-    {
-        return Err(format!("問題與班級描述各最多 {MAX_QUESTION_CHARS} 字。"));
-    }
+    max_chars("問題", &sample.question, MAX_QUESTION_CHARS)?;
+    max_chars("班級描述", &sample.class_profile, MAX_QUESTION_CHARS)?;
     max_chars("單元想法", &sample.unit_core, unit_core::MAX_TEXT_CHARS)?;
     let p = prepare(key, sample)?;
     let draft = draft_version(key, system_text, user_template);

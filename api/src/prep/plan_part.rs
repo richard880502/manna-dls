@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 
 use crate::prep::plan::*;
 use crate::text::clean_text;
+use crate::validation::max_chars;
 
 // ---------------------------------------------------------------- the parts
 
@@ -158,11 +159,7 @@ fn read<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T, String> {
 
 /// A text longer than its limit is an error, not shortened.
 fn within(label: &str, s: &str, max: usize) -> Result<(), String> {
-    if s.trim().chars().count() > max {
-        Err(format!("「{label}」最多 {max} 個字。"))
-    } else {
-        Ok(())
-    }
+    max_chars(&format!("「{label}」"), s.trim(), max)
 }
 
 fn within_minutes(m: i64) -> Result<(), String> {
@@ -591,7 +588,7 @@ mod tests {
             (
                 pref(PartKind::Goals, None),
                 json!([{ "zh": long_zh }, { "zh": "x" }]),
-                format!("「學習目標（中文）」最多 {GOAL_ZH_CHARS} 個字。"),
+                format!("「學習目標（中文）」最多 {GOAL_ZH_CHARS} 字。"),
             ),
             (
                 pref(PartKind::Prepare, None),

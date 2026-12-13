@@ -238,7 +238,7 @@ async fn what_cannot_be_asked() {
             path: ask_url.clone(),
             body: json!({ "part": "review", "request": "問".repeat(1001) }),
             want: StatusCode::BAD_REQUEST,
-            message: Some("最多 1000 字。"),
+            message: Some("想問或想請 Manna 改的地方最多 1000 字。"),
         },
         Case {
             name: "a step index that is not there",

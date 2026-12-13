@@ -3,6 +3,7 @@
 //! only: saving a name is [`crate::home`]'s.
 
 use crate::error::{AppError, AppResult};
+use crate::validation::max_chars_400;
 
 /// The longest 稱呼, in characters.
 pub const DISPLAY_NAME_MAX: usize = 20;
@@ -28,11 +29,7 @@ pub fn clean_display_name(raw: Option<&str>) -> AppResult<Option<String>> {
     let Some(name) = raw.map(str::trim).filter(|n| !n.is_empty()) else {
         return Ok(None);
     };
-    if name.chars().count() > DISPLAY_NAME_MAX {
-        return Err(AppError::bad_request(format!(
-            "稱呼最多 {DISPLAY_NAME_MAX} 個字。"
-        )));
-    }
+    max_chars_400("稱呼", name, DISPLAY_NAME_MAX)?;
     if name.chars().any(|c| c.is_control() || is_format_char(c)) {
         return Err(AppError::bad_request("稱呼不能包含換行或控制字元。"));
     }
@@ -47,11 +44,7 @@ pub fn clean_public_name(raw: Option<&str>) -> AppResult<Option<String>> {
     let Some(name) = raw.map(str::trim).filter(|n| !n.is_empty()) else {
         return Ok(None);
     };
-    if name.chars().count() > PUBLIC_NAME_MAX {
-        return Err(AppError::bad_request(format!(
-            "公開名稱最多 {PUBLIC_NAME_MAX} 個字。"
-        )));
-    }
+    max_chars_400("公開名稱", name, PUBLIC_NAME_MAX)?;
     let fits = |c: char| c.is_alphabetic() || matches!(c, ' ' | '-' | '\'' | '’' | '·' | '・');
     if !name.chars().all(fits) || name.chars().any(is_format_char) {
         return Err(AppError::bad_request(

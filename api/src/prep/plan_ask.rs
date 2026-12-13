@@ -22,6 +22,7 @@ use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::generation::{call_in, nothing, prep_snapshot, Call, Checked};
 use crate::text::clean_text;
+use crate::validation::max_chars_400;
 use crate::worksheet::revise::sheet_index;
 use crate::worksheet::store as ws_store;
 use crate::worksheet::{Audience, Level};
@@ -98,9 +99,7 @@ pub async fn ask(
     if request.is_empty() {
         return Err(AppError::bad_request("請寫下想問或想請 Manna 改的地方。"));
     }
-    if request.chars().count() > 1000 {
-        return Err(AppError::bad_request("最多 1000 字。"));
-    }
+    max_chars_400("想問或想請 Manna 改的地方", &request, 1000)?;
     // The material and the worksheet the plan was made from, when they are still the teacher's.
     let source = match turn.worksheet_id {
         Some(id) => match ws_store::owned(db, id, session.teacher_id).await {

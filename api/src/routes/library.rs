@@ -733,12 +733,11 @@ fn stored_anchor(
         })?;
     let anchor = annotations::make_anchor(paragraph, input.start, input.end)
         .ok_or_else(|| AppError::bad_request("選取的範圍不在這個段落裡。"))?;
-    if anchor.quote.chars().count() > annotations::MAX_QUOTE_CHARS {
-        return Err(AppError::bad_request(format!(
-            "一則註記最多標記 {} 字。",
-            annotations::MAX_QUOTE_CHARS
-        )));
-    }
+    max_chars_400(
+        "註記標記的文字",
+        &anchor.quote,
+        annotations::MAX_QUOTE_CHARS,
+    )?;
     if anchor.quote.trim().is_empty() {
         return Err(AppError::bad_request("請選取一段文字。"));
     }

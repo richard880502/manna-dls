@@ -15,6 +15,7 @@ use sqlx::{PgConnection, Postgres, Transaction};
 
 use super::post_on_wall;
 use crate::error::{AppError, AppResult};
+use crate::validation::max_chars_400;
 use crate::AppState;
 
 pub const MAX_BODY_CHARS: usize = 2000;
@@ -100,12 +101,7 @@ pub struct ImageRef {
 pub fn clean_text(what: &str, raw: &str, max: usize) -> AppResult<String> {
     let text = raw.replace("\r\n", "\n").replace('\r', "\n");
     let text = text.trim().to_string();
-    if text.chars().count() > max {
-        return Err(AppError::bad_request(format!(
-            "{what}最多 {max} 個字，目前 {} 個字。",
-            text.chars().count()
-        )));
-    }
+    max_chars_400(what, &text, max)?;
     Ok(text)
 }
 
@@ -147,11 +143,7 @@ pub fn check_links(inputs: &[LinkInput]) -> AppResult<Vec<Link>> {
                 ));
             }
             let label = input.label.trim();
-            if label.chars().count() > MAX_LABEL_CHARS {
-                return Err(AppError::bad_request(format!(
-                    "連結的名稱最多 {MAX_LABEL_CHARS} 個字。"
-                )));
-            }
+            max_chars_400("連結的名稱", label, MAX_LABEL_CHARS)?;
             Ok(Link {
                 url: url.to_string(),
                 label: label.to_string(),

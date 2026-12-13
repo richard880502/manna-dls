@@ -7,6 +7,7 @@ pub mod clock;
 pub mod runs;
 pub mod sync;
 
+use crate::validation::max_chars;
 use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
 use serde_json::Value;
@@ -228,14 +229,7 @@ pub fn validate_op(op: &RecordOp) -> Result<(), Rejection> {
         ));
     }
     let check_note = |note: &str| {
-        if note.chars().count() > MAX_NOTE_CHARS {
-            Err(Rejection::new(
-                "bad_request",
-                format!("一句話最多 {MAX_NOTE_CHARS} 字。"),
-            ))
-        } else {
-            Ok(())
-        }
+        max_chars("一句話", note, MAX_NOTE_CHARS).map_err(|m| Rejection::new("bad_request", m))
     };
     match op {
         RecordOp::Create {

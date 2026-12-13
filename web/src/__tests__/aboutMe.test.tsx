@@ -100,7 +100,7 @@ describe("AboutMe", () => {
     const user = userEvent.setup();
     mockApi({
       "GET /api/me/tags": { tags: [] },
-      "PUT /api/me/tags": () => respond(400, { error: { code: "bad_request", message: "標籤最多 12 個字。" } }),
+      "PUT /api/me/tags": () => respond(400, { error: { code: "bad_request", message: "標籤最多 12 字。" } }),
     });
     render(
       <MemoryRouter>
@@ -110,7 +110,7 @@ describe("AboutMe", () => {
     await screen.findByText(/按 ＋/);
     await user.click(screen.getByRole("button", { name: "新增標籤" }));
     await user.type(screen.getByRole("textbox", { name: "新標籤" }), "好{Enter}");
-    expect(await screen.findByRole("alert")).toHaveTextContent("標籤最多 12 個字。");
+    expect(await screen.findByRole("alert")).toHaveTextContent("標籤最多 12 字。");
 
     const toggle = screen.getByRole("button", { name: "我的關鍵字" });
     expect(toggle).toHaveAttribute("aria-expanded", "true");
