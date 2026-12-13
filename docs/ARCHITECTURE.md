@@ -1,126 +1,33 @@
 # Manna 程式模組與依賴邊界
 
-本文件描述目前的程式分工；HTTP 合約仍以 [API.md](API.md) 為準。
-部署架構、資料表與研究規格見 [BLUEPRINT.md](BLUEPRINT.md)。
+HTTP 合約見 [API.md](API.md)，部署、資料表與研究規格見 [BLUEPRINT.md](BLUEPRINT.md)。
 
-## 入口與應用服務
+## API 的七個階層
 
-HTTP handlers 負責登入身分、解析請求與產生回應；背景工作也可直接呼叫相同的應用操作。
-應用服務與內容規則不依賴 `routes`，避免為了重用建立流程而引用 HTTP 功能模組。
+`api/src` 是一個 Rust crate。[架構測試](../api/tests/architecture.rs) 的 `ORDER` 從低到高排列頂層模組。
+讀下表時由上往下，同一列由左往右。跨模組的 `crate::x` 只能指向排在來源之前的模組，
+同一層也適用。例如 `prep` 可以用 `worksheet`，反向引用就會失敗。六組例外列在下方。
 
-```mermaid
-flowchart TD
-    HTTP[HTTP routes] --> WS[application::worksheets]
-    PREP[備課背景流程] --> WS
-    WS --> STORE[worksheet::store / 教材與版型]
-    WS --> CONTEXT[teaching_context]
-    FEATURES[備課 / SOP / 學習單 / 目標草擬] --> GEN[generation 或各功能自己的修復政策]
-    GEN --> APP_AI[generation::attempt]
-    APP_AI --> HABITS[已確認習慣的上下文]
-    APP_AI --> EXEC[ai::execution]
-    EXEC --> PROVIDER[ActiveAi / 供應商 HTTP]
-    EXEC --> TRACE[ai::pipeline 研究紀錄]
-```
+| 階層 | 模組（依序） | 責任 |
+|---|---|---|
+| 1. 基礎層 | `error`、`text`、`validation`、`teacher_names`、`serde_support`、`syllables`、`db`、`jobs`、`checks`、`lesson_text` | 錯誤、文字、驗證、資料庫連線與通用檢查 |
+| 2. 平台層 | `auth`、`identity`、`storage`、`audit`、`settings`、`progress`、`search`、`prompts`、`prompt_registry`、`embedding`、`retrieval`、`google_login`、`ai`、`queue` | 身分、儲存、事件、檢索、模型執行與工作排程 |
+| 3. 記憶與生成 | `memory`、`generation` | 挑選教師習慣、檢查及修復生成結果 |
+| 4. 領域資料層 | `preferences`、`teaching_context`、`unit_core`、`unit_store`、`lesson_store`、`record`、`class_store`、`accounts`、`curriculum`、`vocabulary`、`kb_import`、`kb_embeddings`、`notifications`、`teacher_tags` | 各領域的資料存取與規則 |
+| 5. 功能層 | `materials`、`material_embeddings`、`request_images`、`objectives`、`worksheet`、`sop`、`legacy_flows`、`application`、`avatars`、`community`、`prep`、`home`、`global_search`、`prompt_try`、`setup` | 教師操作、跨文件協調與背景流程 |
+| 6. 傳輸層 | `research`、`routes` | HTTP 路由、請求與回應 |
+| 7. 組裝點 | `lib.rs`、`main.rs`、`config.rs`、`wiring/` | 接上設定和實作，列在 `EXEMPT`，不受排序限制 |
 
-### 學習單建立與產生輸入
+### 基礎層與平台層
 
-`application::worksheets::WorksheetService` 接收 `PgPool`，提供：
+- `text` 負責清理、截取與檢索斷詞，`lesson_text` 負責段落切分、編號、斷行修復及 `IcapLevel` 等課文詞彙。
+  `teacher_names` 整理顯示名稱。`serde_support` 區分 PATCH 欄位未送、明確傳入 null 與傳入值。
+- `prompts::latest_required` 取有效提示詞。`ai::execution` 執行一次模型呼叫、計時、記錄互動並分類供應商錯誤。
+  只有 `ai::decisions` 寫入 `teacher_decisions`，只有 `audit` 寫入 `usage_logs`。
+- `jobs::run` 隔離非同步工作，將執行錯誤與 panic 交還呼叫端。`queue` 負責排隊、領取、租約與取消，
+  各功能仍管理自己的結果與進度。工作排入時固定模型設定，隔離的 task 沿用該設定，避免切換模型影響進行中的工作。
 
-- `create`：教師權限、教材／版型選取、SOP 帶入、設定正規化、第一版內容及研究事件。
-- `prepare_generation`：依 id 驗證教師所有權，再讀取最新內容、課例連結與可見班級情境；本體是 `worksheet::ai::RunInput::load`，服務方法只是委派。
-
-HTTP 建立／產生／重做／逐區修改，以及備課對話產生學習單，都使用這一個服務；`worksheet` 自己的背景工作（產生、逐區修改、調整）直接呼叫 `RunInput::load`，不往上引用 `application`。
-命令型別 `CreateWorksheet`、`CreateOverrides` 與 `PastedMaterial` 位於相同模組；
-它們沒有 HTTP extractor 或 response 的相依。`CreateWorksheet` 保留原本的 serde
-輸入形狀，讓 HTTP 與背景流程共用同一份正規化規則。
-「只選要用的段落」也在這裡：`POST /api/worksheets` 的 `paragraph_ids` 與備課對話的
-`options.paragraph_ids` 都經 `CreateWorksheet.paragraph_ids` 走同一個 `chosen_material`。
-
-`application::worksheets::editing` 提供儲存、換教材、段落選取、區塊復原與刪除；
-`application::worksheets::synchronization` 提供同步預覽／確認、連結課例與另存新課例。
-命令接收教師 id 與一般 Rust 型別，內部驗證所有權；同步操作只需要 `PgPool`，編輯操作
-需要工作狀態與縮圖處理，因此接收 `AppState`。HTTP handler 只解開請求並組裝回應。
-
-同步、連結與另存課例各由應用操作持有一筆 transaction。跨文件寫入以 worksheet → lesson
-順序鎖定，於鎖內重讀所有權及預覽版本；課例、學習單、教材連結與研究事件一起提交。
-預覽使用唯讀 repeatable-read 快照，新版確認同時帶入 worksheet 版本、更新時間與 lesson id，避免確認
-期間課例連結變動。store 保留原本獨立操作，並提供 `*_in_tx` 讓應用操作共用同一連線；
-課綱查詢也使用該連線，不在持有鎖時另外向 pool 要連線。
-
-`WorksheetState` 仍是 HTTP 查詢視圖。檔案串流、匯出格式、multipart 上傳、圖片回應快取
-與 HTTP status／header 保留在 transport 層，內容規則由既有 worksheet 模組負責。
-
-## AI 呼叫的三個責任
-
-| 模組 | 責任 |
-|---|---|
-| `generation::attempt` | 依功能／研究開關帶入已確認習慣，取得該工作的 `ActiveAi`，交給 traced attempt |
-| `ai::execution` | 一次模型呼叫、時間量測、研究互動紀錄、供應商失敗分類；不讀任何備課／學習單功能模組 |
-| `generation` | 共用的結構化輸出流程：提示詞組裝、遮罩、檢查後修復一次、保留可用結果及進度回報 |
-
-備課內容、SIOP 自我檢核及學習單逐區修改共用 `generation`。
-呼叫端提供內容檢查，以及「哪一些上下文變數必須依提示詞版本帶入」的政策；
-共用 runner 不引用 `objectives`、`prep` 或 `sop` 的功能程式。
-
-一般學習單與 SOP 的既有合併／修復政策仍各自保留，使用相同的 traced attempt；
-這些不同的結果採用規則不強制合併成一個泛用 workflow。
-`ai::pipeline` 中的既有通用流程與研究紀錄型別也繼續使用。
-
-這次模組整理保留原有模型設定 pin、提示詞、schema、修復溫度、輸出採用規則與 snapshot
-欄位（包含歷史上的 `prep` trace 欄位名稱）。共用工具的檔案位置不是研究版本，
-因此沒有新增提示詞版本或修改資料庫 schema。
-
-## 逐步設計的 AI 步驟
-
-`sop::ai` 保留第 2、3 步與背景工作的共同部分（`lesson_sop_jobs`、slot、重啟與加入規則）；第 3 步的英文修改，以及第 4–7 步在 `sop::stages`。它們全部走 `generation::call_in`（檢查後修復一次、保留可用結果；`call_in` 比 `call` 多帶 unit／lesson 供研究紀錄），第 5–7 步直接使用 `worksheet::checks` 的檢查與 `worksheet::schemas`，不複製規則。`sop::stages` 不引用 `routes`。
-
-### 共用生成入口的模型範圍
-
-`generation::call_in` 為整輪生成建立模型 pin，涵蓋第一次呼叫與修復重試；
-若已有背景工作的 pin，沿用外層設定。同步的「幫我修英文」與背景生成具有相同保證，
-呼叫端不用自行補上 pin。
-
-### 依步驟與規則拆分
-
-`sop::stages` 的 goals、tasks、warmup、exit、english 各自維護對應 schema、檢查與生成流程，
-共用 runner／上下文放在入口；原有公開路徑透過 re-export 保留。`worksheet::revise::rules`
-負責 schema 與純合併，`persistence` 負責 proposal、交易、採用／放棄及歷程。
-前端 `StagesManual` 保留相容入口，實作分為 StageIntegrate、StageTasks、StageWarmup、StageExit。
-
-SOP 工作輪詢以 job id 限制同時一筆請求；回應必須仍對應目前的 running 工作才可更新。
-研究 show 事件只在有效 running → done/shown 轉換後送出，與 React state updater 的執行次數
-無關。新增工作導致 effect 重建時，既有進行中的請求仍受相同限制。
-
-## 跨功能的支援模組
-
-- `teaching_context`：教師所擁有的單元／課例／班級查詢，以及可見班級特性的優先順序。
-- `audit`：研究使用事件與 scaffold 參照查詢。
-- `prompts::latest_required`：載入有效提示詞，缺少配置時回報既有錯誤。
-- `text`：文字截取、空白欄位的提示詞表示、`clean_text`（去掉標記後截到上限字數）與 `tokenize`（檢索用的英文詞幹與中文雙字切分）。
-- `lesson_text`：各功能共用的課文詞彙：段落切分與編號（`Paragraph`、`split_paragraphs`、`assign_paragraph_ids`）、`wrap` 修復貼上時被折斷的行，以及 `ObjectiveType`、`InfoFunction`、`ExitKind` 三個課文 enum。
-- `request_images`：老師修改請求附上的圖片（截圖、圈題照片）：先上傳、重新編碼後存起來，送出請求時再交給模型。
-- `serde_support`：區分 PATCH 欄位未送出、明確 null 與值。
-
-這些工具不從 HTTP router 匯出，內容模組也不需要為了共用它們而依賴 routes。
-
-## 背景工作與設定切換
-
-`jobs::run` 為備課、SOP、學習單生成／修改、版型、SIOP 檢核、OCR、產圖及 Graphiti
-同步隔離工作 task，把 panic 與執行錯誤交回擁有結果的呼叫端。呼叫端仍負責關閉資料列、
-更新進度與保留原本的教師訊息；執行器不重送模型請求，也不替所有功能發明同一套資料表。
-模型 pin 必須在排入工作時取得，再隨 future 進入隔離的 task；`AiClient::enabled` 和
-`active` 都讀取該 pin，因此全域設定變更不會提前終止已啟動的工作。
-
-| 工作 | 既有持久化及中斷處理政策 |
-|---|---|
-| 備課／SOP／學習單／修改／版型／檢核 | 結果及進度存於各自資料表；錯誤／panic 由呼叫端結束，程序中斷後由既有 stale 判斷回報教師重試 |
-| OCR／產圖 | 啟動時接手未完成工作；每次寫入檢查 run 標記，舊工作不能覆蓋接手後的結果 |
-| Graphiti | Postgres outbox、到期 lease、重試退避、獨立 attempt group 與 revision 比對後發布；worker 的單次同步失敗／panic 後仍繼續輪詢 |
-
-這些恢復政策適用不同副作用：本次整合共同執行與錯誤處理，保留各功能既有的持久化與
-重啟政策。多 API instance 協調、統一 durable queue 或自動重播文字生成，不是目前的能力。
-
-## 教師長期記憶的模組分工
+### 記憶與生成層的教師習慣
 
 | 模組 | 責任 |
 |---|---|
@@ -134,7 +41,7 @@ SOP 工作輪詢以 job id 限制同時一筆請求；回應必須仍對應目�
 `memory::detect` 由備課對話、逐區修改與學習單建立的 route 在請求完成後呼叫；它不引用 `routes`，
 與其他背景工作一樣在排入時固定模型（備課對話沿用該輪的 pin）。
 
-## Graphiti 邊界與可用性
+#### Graphiti 邊界與可用性
 
 `memory::graph` 是入口，內部分工如下：
 
@@ -154,18 +61,154 @@ SOP 工作輪詢以 job id 限制同時一筆請求；回應必須仍對應目�
 管理頁分別顯示「有接線」、「provider 可用」與「sidecar 相容」，保留實際待同步數；
 文字模型套用／恢復成功後，由管理頁通知記憶面板重讀狀態，不需要重新整理整頁。
 
+### 領域資料與功能層的學習單流程
+
+`teaching_context` 查詢教師擁有的單元、課例與可見班級特性。`unit_core::rules` 管理 CoRe 格子規則，
+`record::runs` 管理自動下課。功能層的 `prep::kind::TurnKind` 表達備課輪次，`prep::draft_review`
+將初稿檢核的操作放在 `service`、查詢放在 `store`。
+
+HTTP 與備課流程共用 `application/worksheets.rs` 的 `WorksheetService`。
+`create` 驗證權限、選取教材與版型、帶入 SOP，寫入第一版及研究事件。
+`CreateWorksheet` 與 `CreateOverrides` 使用一般 Rust 型別，貼上的教材由 `materials::PastedMaterial` 表達。
+兩個入口的 `paragraph_ids` 都交給 `chosen_material`，共用選段規則。
+
+`prepare_generation` 委派給 `worksheet::ai::RunInput::load`，核對所有權並載入最新內容、課例與班級情境。
+學習單背景工作直接呼叫 `RunInput::load`，因此無須向上引用 `application`。
+`application/worksheets/` 下的 `editing` 管理儲存、換教材、選段、復原與刪除，
+`synchronization` 管理同步預覽與確認、連結課例與另存新課例。
+
+同步、連結與另存課例各由應用操作持有一筆 transaction。跨文件寫入以 worksheet → lesson
+順序鎖定，於鎖內重讀所有權及預覽版本；課例、學習單、教材連結與研究事件一起提交。
+預覽使用唯讀 repeatable-read 快照，新版確認同時帶入 worksheet 版本、更新時間與 lesson id，避免確認
+期間課例連結變動。store 保留原本獨立操作，並提供 `*_in_tx` 讓應用操作共用同一連線；
+課綱查詢也使用該連線，不在持有鎖時另外向 pool 要連線。
+
+`worksheet::revise::rules` 管理 schema 與純合併，`persistence` 管理提案、採用、放棄與歷程。
+`worksheet/model/`、`worksheet/words.rs` 與修改規則都要保持純粹，不讀資料庫或呼叫網路服務。
+
+### 傳輸層與對外介面
+
+`routes/` 處理身分、請求解析、上傳、串流與回應。路由之間只共用 `http`、`upload` 與 `worksheet_state`。
+`WorksheetState` 是 HTTP 查詢視圖。應用服務和領域規則不引用 `crate::routes`。
+
+`axum::` 限於 `routes/`、`research/` 以及 `AXUM_ALLOWED` 列出的 `error.rs`、`auth.rs`、
+`lib.rs`、`main.rs`、`memory/graph/client.rs`、`memory/graph/forwarder.rs`。
+`lib.rs` 對外公開的頂層模組須與 `PUB_MODULES` 完全一致。只供 crate 內部使用的模組維持內部可見。
+
+## 如何選擇 AI 呼叫策略
+
+先判斷檢查未全數通過時，教師能否使用部分成果。兩種策略各有適用情境，保留各自的採用規則。
+
+| 入口 | 適用情境 | 第一次檢查失敗後 |
+|---|---|---|
+| `generation::call_in` | 部分結果仍可用，例如備課初稿檢核、逐步設計的活動 | 帶入問題修復一次。優先採用修復後的可用結果，否則保留第一次可用的輸出。兩次都不可用才回報失敗。 |
+| `ai::pipeline::run` | 所有檢查都必須通過，例如 CoRe 協助、舊版教材焦點 | 重新產生一次。第二次互動用 `retry_of` 連回第一次，只有通過檢查才顯示，仍未通過則標為 `blocked`。 |
+
+`generation::attempt` 依功能與研究開關帶入已確認習慣，再交由 `ai::execution` 執行。
+`generation::call_in` 在首次呼叫及修復期間固定同一模型，已有背景工作設定時沿用外層設定。
+功能提供內容檢查與必填上下文，共用流程負責提示詞組裝、遮罩、進度及互動紀錄。
+
+`sop::stages` 的英文修改及第 4–7 步使用共用生成流程，第 5–7 步沿用學習單的檢查與 schema。
+`sop::ai` 的課文分析與目標草擬，以及一般學習單生成，各自保留合併與修復政策。
+例如課文分析可只修缺漏的段落，修復失敗仍可顯示第一輪正確的部分。
+
+## 組裝點如何交付功能函式
+
+只有組裝點把功能函式交給較低階層，只有 `lib.rs` 與 `main.rs` 可以引用 `crate::wiring`。
+這讓 `queue` 和 `ai` 能執行功能程式，又不必匯入功能模組。
+
+- `wiring/job_handlers.rs` 的 `HANDLERS` 按工作種類登記執行、失敗與取消處理，並指定能否重播。
+- `wiring/fakes.rs` 的 `SCRIPT` 將 fake provider 的任務與對話分派給各功能的測試回覆。AI 測試使用 fake provider。
+
+## 允許的向上依賴
+
+下表沿用 `BASELINE` 的理由。檔案相對於 `api/src/`，有指定檔案的例外只在該檔案有效。
+`modules_follow_the_layer_order` 會拒絕新的向上引用，也會指出已經用不到的例外。
+
+| 來源 | 目標 | 限定檔案 | 原因 |
+|---|---|---|---|
+| `kb_embeddings` | `material_embeddings` | — | Shares the vector index with teacher materials |
+| `materials` | `material_embeddings` | — | Similar-material search |
+| `materials` | `worksheet` | `materials/browse.rs` | 教材庫的版型卡片 |
+| `materials` | `sop` | `materials/store/delete.rs` | 刪除教材時清掉 SOP 版本中的證據 |
+| `objectives` | `worksheet` | — | Uses worksheet Objective, Origin, Settings, and Material types |
+| `avatars` | `community` | — | Shares attachment limits, messages, object cleanup, and teacher-card creation |
+
+## 逐檔降低的額度
+
+- [API 架構測試](../api/tests/architecture.rs) 的 `ROUTE_SQL` 記錄 `routes/` 各檔的 `sqlx::query` 呼叫上限。
+  `route_sql_budget` 會指出超額、額度過高或應移除的項目。
+- [前端架構測試](../web/src/__tests__/architecture.test.ts) 的 `LOADER_BASELINE` 記錄每檔手寫
+  `let alive` 或 `let cancelled` 的數量。簡單載入改用 `useLoad`，單一動作可用 `useAction`。
+
+兩份清單都以測試內的數字為準。未列出的檔案額度為零，減少時同步下調，歸零或移除檔案時刪除該列。
+
+## 修改程式碼時的四條 PR 規則
+
+1. 新增或改名頂層模組時，在同一個 PR 更新 `ORDER`。
+2. 消除一組向上依賴時，在同一個 PR 刪除 `BASELINE` 對應的那一列。
+3. 把 SQL 搬進或搬出路由時，在同一個 PR 更新該檔的 `ROUTE_SQL` 額度。
+4. 搬移程式碼用腳本或編輯器依行號剪貼，在 PR 說明附上 [scripts/move-check.sh](../scripts/move-check.sh) 的輸出。若有差異，逐行說明。
+
+## 新程式碼放哪裡
+
+| 需求 | 放置位置 |
+|---|---|
+| 新 HTTP 入口 | 在 `routes/` 寫 handler，將資料查詢放在對應領域的 store。 |
+| 新 AI 呼叫 | 可保留部分成果選 `generation::call_in`，必須全數通過選 `ai::pipeline::run`。 |
+| 新佇列工作 | 在 `queue/handlers.rs` 定義種類，實作放在功能模組，到 `wiring/job_handlers.rs` 登記。 |
+| 新作答方式 | 在 `worksheet/model/` 維護型別與規則。前後端共用標籤時一併檢查 `api/tests/fixtures/worksheet_rules.json`。 |
+| 新 API client 方法 | 放入 `web/src/api/` 對應領域檔，經 `client.ts` 組合。`apiAreas.test.ts` 會檢查重複鍵。 |
+
+## 前端的匯入方向
+
+從使用者介面往下讀，`App.tsx` → `pages/` → `components/` → `context/` → `lib/` → `api/`。
+可略過中間層直接引用更低層。架構測試的 `layers` 檢查這五個目錄，`App.tsx` 是組裝入口。
+`BASELINE` 為空。`ALLOWED` 唯一例外是 `api/http.ts` 讀取 `lib/storage.ts` 的登入狀態，
+而 `lib/storage.ts` 只匯入型別。
+
+`research/` 是獨立 bundle，主程式不可匯入它。研究端 `research/client.ts` 也使用共用的 `send`，
+整個 `web/src` 只有 `api/http.ts` 可以呼叫 `fetch`。
+
+### SOP 工作輪詢
+
+`components/sop/useSop.ts` 以 job id 限制同時一筆輪詢請求；回應必須仍對應目前的 running 工作才可更新。
+研究 show 事件只在有效 running → done/shown 轉換後送出，與 React state updater 的執行次數
+無關。新增工作導致 effect 重建時，既有進行中的請求仍受相同限制。
+
 ## 驗證
 
-`api/tests/architecture.rs` 檢查應用／內容模組沒有直接引用 `crate::routes`，以及 provider
-execution 沒有反向引用應用與功能模組。這是輕量的原始碼依賴檢查，不取代 Rust 的型別
-檢查與功能整合測試。
-`worksheet_application.rs` 比較直接服務與 HTTP 建立及產生情境，並直接驗證編輯、清除
+### 架構測試檢查什麼
+
+[API 架構測試](../api/tests/architecture.rs) 讀取 `api/src` 的原始碼文字，略過 `//` 註解與 `#[cfg(test)]` 測試模組。
+這是輕量的依賴檢查，不取代 Rust 的型別檢查與功能整合測試。
+
+| 測試 | 檢查內容 |
+|---|---|
+| `modules_follow_the_layer_order` | `lib.rs` 宣告的模組都在 `ORDER`；`crate::x` 不指向排在後面的模組，`BASELINE` 的例外除外，已用不到的例外也會報錯 |
+| `application_and_domain_code_do_not_import_http_routes` | `routes/`、`lib.rs`、`main.rs` 以外的檔案不引用 `crate::routes` |
+| `route_modules_do_not_import_other_route_modules` | 路由檔只引用自己，以及 `http`、`upload`、`worksheet_state` |
+| `axum_stays_in_the_transport_layer` | `axum::` 只出現在 `routes/`、`research/` 與 `AXUM_ALLOWED` |
+| `only_listed_modules_are_pub` | `lib.rs` 的 `pub mod` 與 `PUB_MODULES` 完全相同 |
+| `only_application_entry_points_reference_wiring` | 只有 `lib.rs`、`main.rs` 引用 `crate::wiring` |
+| `provider_execution_has_no_application_or_feature_dependencies` | `ai/execution.rs` 不引用 `application`、`memory`、`prep`、`sop`、`worksheet`、`objectives` |
+| `worksheet_revision_rules_do_not_depend_on_io_or_persistence` | `worksheet/revise/rules/` 不引用 `persistence` 與 store；`worksheet/model/`、`worksheet/words.rs` 不引用 `ai`、`generation` 與 `AppState`；三者都不用 `sqlx`、`reqwest`、`axum`，也不引用 `prep`、`routes` |
+| `route_sql_budget` | `routes/` 各檔的 `sqlx::query` 數等於 `ROUTE_SQL` 的額度，未列出的檔案為零 |
+| `run_auto_end_rule_lives_in_record_runs` | 自動下課的時間條件只寫在 `record/runs.rs` |
+| `teacher_decisions_are_written_only_by_decisions`、`usage_logs_are_written_only_by_audit` | `teacher_decisions` 只由 `ai/decisions.rs`、`usage_logs` 只由 `audit.rs` 寫入 |
+
+[前端架構測試](../web/src/__tests__/architecture.test.ts) 檢查四件事：匯入方向只有 `ALLOWED` 與 `BASELINE` 列出的例外、
+主程式不匯入 `research/`、只有 `api/http.ts` 呼叫 `fetch`，以及 `LOADER_BASELINE` 只減不增。
+
+### 行為測試
+
+`api/tests/worksheet/worksheet_application.rs` 比較直接服務與 HTTP 建立及產生情境，並直接驗證編輯、清除
 request、連結與另存課例的所有權；既有 API 測試保護輸入輸出、版本衝突、SOP 同步與復原。
-`teacher_memory.rs` 驗證環境預設關閉時載入管理員覆蓋、工作中途切換模型、停用時保留
-待同步工作，以及重新啟用後發布／搜尋的完整路徑。`jobs` 測試確保錯誤／panic 回到呼叫端，
+`api/tests/admin_ai/teacher_memory.rs` 驗證環境預設關閉時載入管理員覆蓋、工作中途切換模型、停用時保留
+待同步工作，以及重新啟用後發布／搜尋的完整路徑。`api/src/jobs.rs` 的單元測試確保錯誤／panic 回到呼叫端，
 並驗證隔離 task 內的模型啟用判斷遵守 pin。
 
-跨文件儲存的回滾與並行版本檢查由 `worksheet_transactions.rs` 驗證，包括注入學習單寫入／
+跨文件儲存的回滾與並行版本檢查由 `api/tests/worksheet/worksheet_transactions.rs` 驗證，包括注入學習單寫入／
 研究事件失敗、相同預覽同時確認、鎖等待期間的 SOP 修改，以及只有一條 pool 連線的成功路徑。
-`generation_model_pin.rs` 使用本機供應商 fixture，驗證修復重試期間切換模型仍沿用原模型，
-下一次請求才使用新設定。前端 `sopPolling.test.tsx` 驗證慢回應與 effect 重建的請求／事件去重。
+`api/tests/admin_ai/generation_model_pin.rs` 使用本機供應商 fixture，驗證修復重試期間切換模型仍沿用原模型，
+下一次請求才使用新設定。前端 `web/src/__tests__/sopPolling.test.tsx` 驗證慢回應與 effect 重建的請求／事件去重。
