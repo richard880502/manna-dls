@@ -3,8 +3,6 @@
 //!
 //! * Candidates are filtered by the teacher's school track (`track` or `both`) and exclude
 //!   retired items; only the latest version of each `item_code` is considered.
-//! * Approved teacher cases with `in_rag = true` join as items with category `teacher_case`
-//!   (`in_rag` defaults to false, so they are normally excluded — see BLUEPRINT §8).
 //! * Query and items are tokenized the same way: lowercased English words (≥ 3 chars,
 //!   stopwords removed, naive plural stripping) plus CJK character bigrams. An item's score is
 //!   the number of distinct query tokens it contains (title ∪ content) plus the number found in
@@ -30,7 +28,7 @@
 //! * Embeddings are optional. With `EMBEDDING_PROVIDER=none`, an empty query, a slow or failing
 //!   embedding call, or no stored vectors, the result is exactly the keyword ranking and
 //!   [`Trace::fallback_reason`] says why. Nothing here returns an error because of embeddings.
-//! * Items without a vector (not indexed yet, teacher cases) still compete through keywords.
+//! * Items without a vector (not indexed yet) still compete through keywords.
 //! * [`log`] records the method and the fused candidates in `retrieval_logs`.
 
 use std::collections::{HashMap, HashSet};
@@ -200,12 +198,10 @@ pub fn search_curriculum(
 }
 
 /// Pure exact-code match after [`normalize_code`]. A code equal to an `item_code` (unique)
-/// always matches; a code equal to an `official_code` matches the items of `track` (plus
-/// `both`), or of every track when `track` is `None` — the same official code exists in several
-/// 領綱. Results follow the order of `codes`, without duplicates. No fuzzy matching.
-pub fn match_codes(items: &[KbItem], track: Option<&str>, codes: &[String]) -> Vec<KbItem> {
-    let in_track =
-        |item: &KbItem| track.is_none_or(|t| tracks_for(t).contains(&item.school_track.as_str()));
+/// matches that item; a code equal to an `official_code` matches the items of every track — the
+/// same official code exists in several 領綱. Results follow the order of `codes`, without
+/// duplicates. No fuzzy matching.
+pub fn match_codes(items: &[KbItem], codes: &[String]) -> Vec<KbItem> {
     let mut out: Vec<KbItem> = Vec::new();
     for code in codes {
         let want = normalize_code(code);
@@ -214,7 +210,7 @@ pub fn match_codes(items: &[KbItem], track: Option<&str>, codes: &[String]) -> V
         }
         for item in items.iter().filter(|i| is_official_curriculum(i)) {
             let hit = normalize_code(&item.item_code) == want
-                || (in_track(item) && normalize_code(&item.official_code) == want);
+                || normalize_code(&item.official_code) == want;
             if hit && !out.iter().any(|o| o.item_code == item.item_code) {
                 out.push(item.clone());
             }
@@ -540,10 +536,10 @@ where
     Ok(())
 }
 
-async fn active_items(
+/// The latest version of every active curriculum item, of `track` (plus `both`) or of every track.
+async fn active_curriculum(
     db: impl sqlx::PgExecutor<'_>,
     track: Option<&str>,
-    curriculum_only: bool,
 ) -> sqlx::Result<Vec<KbItem>> {
     let tracks: Option<Vec<&str>> = track.map(|t| tracks_for(t).to_vec());
     sqlx::query_as(&format!(
@@ -551,62 +547,12 @@ async fn active_items(
            FROM knowledge_items
           WHERE retired_at IS NULL
             AND ($1::text[] IS NULL OR school_track = ANY($1))
-            AND (NOT $2 OR category = 'curriculum')
+            AND category = 'curriculum'
           ORDER BY item_code, version DESC"
     ))
     .bind(tracks)
-    .bind(curriculum_only)
     .fetch_all(db)
     .await
-}
-
-/// Candidates for plan suggestions: the track's active items (curriculum items only within
-/// the default scope) plus approved teacher cases marked `in_rag`.
-async fn suggestion_candidates(db: &PgPool, track: &str) -> sqlx::Result<Vec<KbItem>> {
-    let scope = CurriculumFilter::default();
-    let mut items: Vec<KbItem> = active_items(db, Some(track), false)
-        .await?
-        .into_iter()
-        .filter(|i| i.category != "curriculum" || scope.accepts(i))
-        .collect();
-    let cases: Vec<KbItem> = sqlx::query_as(
-        "SELECT case_code AS item_code, 1 AS version, 'teacher_case' AS category, school_track,
-                CASE WHEN topic = '' THEN summary ELSE topic END AS title,
-                summary || E'\n' || details AS content,
-                '教師備課經驗（非官方來源）' AS source_doc, '' AS source_version,
-                '' AS source_page, '' AS official_code, '' AS item_kind, '' AS strand_name,
-                '' AS stage, '' AS subject, false AS advanced, false AS recurring
-           FROM teacher_cases
-          WHERE approved AND in_rag AND school_track = ANY($1)",
-    )
-    .bind(tracks_for(track).to_vec())
-    .fetch_all(db)
-    .await?;
-    items.extend(cases);
-    Ok(items)
-}
-
-/// Loads candidates for `track` and ranks them by keyword. Curriculum items outside the
-/// default scope (other stages, non-English subjects) are not candidates.
-pub async fn retrieve(
-    db: &PgPool,
-    track: &str,
-    query: &str,
-    top_k: usize,
-) -> sqlx::Result<Vec<Scored>> {
-    Ok(rank(query, suggestion_candidates(db, track).await?, top_k))
-}
-
-/// [`retrieve`] with hybrid ranking when embeddings are available (plan suggestions).
-pub async fn retrieve_hybrid(
-    db: &PgPool,
-    embedder: &Embedder,
-    track: &str,
-    query: &str,
-    top_k: usize,
-) -> sqlx::Result<Retrieval> {
-    let items = suggestion_candidates(db, track).await?;
-    Ok(rank_with_embeddings(db, embedder, query, items, top_k).await)
 }
 
 /// Curriculum items of `track` (plus `both`) matching `filter`, ranked by `query`; with an empty
@@ -618,7 +564,7 @@ pub async fn retrieve_curriculum(
     query: &str,
     top_k: usize,
 ) -> sqlx::Result<Vec<Scored>> {
-    let items = active_items(db, Some(track), true).await?;
+    let items = active_curriculum(db, Some(track)).await?;
     Ok(search_curriculum(items, filter, query, top_k))
 }
 
@@ -632,7 +578,7 @@ pub async fn retrieve_curriculum_hybrid(
     query: &str,
     top_k: usize,
 ) -> sqlx::Result<Retrieval> {
-    let items: Vec<KbItem> = active_items(db, Some(track), true)
+    let items: Vec<KbItem> = active_curriculum(db, Some(track))
         .await?
         .into_iter()
         .filter(|i| is_official_curriculum(i) && filter.accepts(i))
@@ -659,19 +605,18 @@ pub async fn retrieve_curriculum_hybrid(
 }
 
 /// Active curriculum items with exactly these codes (`item_code` such as `108-G-3-V-7`, or the
-/// official code such as `3-Ⅴ-7` / `3-V-7`; see [`match_codes`] for how `track` applies). Codes
-/// that match nothing are simply absent from the result: the caller must treat them as
-/// unsupported and never fill in a text.
+/// official code such as `3-Ⅴ-7` / `3-V-7`; see [`match_codes`]). Codes that match nothing are
+/// simply absent from the result: the caller must treat them as unsupported and never fill in a
+/// text.
 pub async fn curriculum_by_codes(
     db: impl sqlx::PgExecutor<'_>,
-    track: Option<&str>,
     codes: &[String],
 ) -> sqlx::Result<Vec<KbItem>> {
     if codes.is_empty() {
         return Ok(Vec::new());
     }
-    let items = active_items(db, None, true).await?;
-    Ok(match_codes(&items, track, codes))
+    let items = active_curriculum(db, None).await?;
+    Ok(match_codes(&items, codes))
 }
 
 #[cfg(test)]
@@ -853,35 +798,26 @@ mod tests {
     #[test]
     fn exact_code_lookup_matches_item_code_or_official_code() {
         let items = fixtures();
-        let by = |track: Option<&str>, codes: &[&str]| -> Vec<String> {
+        let by = |codes: &[&str]| -> Vec<String> {
             let codes: Vec<String> = codes.iter().map(|c| c.to_string()).collect();
-            match_codes(&items, track, &codes)
+            match_codes(&items, &codes)
                 .into_iter()
                 .map(|i| i.item_code)
                 .collect()
         };
-        assert_eq!(by(None, &["T-G-3-V-10"]), vec!["T-G-3-V-10"]);
+        assert_eq!(by(&["T-G-3-V-10"]), vec!["T-G-3-V-10"]);
         // official code in either spelling; marks ignored; out-of-default-scope items included
-        assert_eq!(
-            by(None, &["3-V-10", "3-Ⅳ-1"]),
-            vec!["T-G-3-V-10", "T-G-3-IV-1"]
-        );
-        // an official code shared by two tracks: both without a track, one with it
-        assert_eq!(by(None, &["3-Ⅴ-2"]), vec!["T-G-3-V-2", "T-C-3-V-2"]);
-        assert_eq!(by(Some("comprehensive"), &["3-Ⅴ-2"]), vec!["T-C-3-V-2"]);
-        assert_eq!(by(Some("general"), &["◎3-V-2"]), vec!["T-G-3-V-2"]);
-        // a unique item_code is found whatever the track; another track's official code is not
-        assert_eq!(by(Some("vocational"), &["T-C-3-V-2"]), vec!["T-C-3-V-2"]);
-        assert!(by(Some("vocational"), &["3-V-2"]).is_empty());
+        assert_eq!(by(&["3-V-10", "3-Ⅳ-1"]), vec!["T-G-3-V-10", "T-G-3-IV-1"]);
+        // an official code shared by two tracks matches both
+        assert_eq!(by(&["3-Ⅴ-2"]), vec!["T-G-3-V-2", "T-C-3-V-2"]);
+        assert_eq!(by(&["◎3-V-2"]), vec!["T-G-3-V-2", "T-C-3-V-2"]);
+        // a unique item_code is found whatever its track
+        assert_eq!(by(&["T-C-3-V-2"]), vec!["T-C-3-V-2"]);
         // unknown codes and near misses return nothing: no fuzzy matching
-        assert!(by(None, &["3-V-1", "9-V-99", ""]).is_empty());
+        assert!(by(&["3-V-1", "9-V-99", ""]).is_empty());
         // items without an official code are not curriculum text
-        assert!(by(None, &["T-GRM-1", "T-NOTE-1"]).is_empty());
-        assert_eq!(
-            by(None, &["3-V-10", "T-G-3-V-10"]).len(),
-            1,
-            "no duplicates"
-        );
+        assert!(by(&["T-GRM-1", "T-NOTE-1"]).is_empty());
+        assert_eq!(by(&["3-V-10", "T-G-3-V-10"]).len(), 1, "no duplicates");
     }
 
     #[test]

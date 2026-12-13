@@ -14,7 +14,7 @@ HTTP 合約見 [API.md](API.md)（章節索引，內文在 `docs/api/`），部�
 | 2. 平台層 | `auth`、`identity`、`storage`、`audit`、`settings`、`progress`、`search`、`prompts`、`prompt_registry`、`embedding`、`retrieval`、`google_login`、`ai`、`queue` | 身分、儲存、事件、檢索、模型執行與工作排程 |
 | 3. 記憶與生成 | `memory`、`generation` | 挑選教師習慣、檢查及修復生成結果 |
 | 4. 領域資料層 | `preferences`、`teaching_context`、`unit_core`、`unit_store`、`lesson_store`、`record`、`class_store`、`accounts`、`curriculum`、`vocabulary`、`kb_import`、`kb_embeddings`、`notifications`、`teacher_tags` | 各領域的資料存取與規則 |
-| 5. 功能層 | `materials`、`material_embeddings`、`request_images`、`objectives`、`worksheet`、`sop`、`legacy_flows`、`application`、`avatars`、`community`、`prep`、`home`、`global_search`、`prompt_try`、`setup` | 教師操作、跨文件協調與背景流程 |
+| 5. 功能層 | `materials`、`material_embeddings`、`request_images`、`objectives`、`worksheet`、`sop`、`application`、`avatars`、`community`、`prep`、`home`、`global_search`、`prompt_try`、`setup` | 教師操作、跨文件協調與背景流程 |
 | 6. 傳輸層 | `research`、`routes` | HTTP 路由、請求與回應 |
 | 7. 組裝點 | `lib.rs`、`main.rs`、`config.rs`、`wiring/` | 接上設定和實作，列在 `EXEMPT`，不受排序限制 |
 

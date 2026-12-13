@@ -139,7 +139,7 @@ async fn roles_and_permissions() {
     // Everything else under /api/admin stays PI-only: kb_manager gets 403.
     for (path, body) in [(
         "/api/admin/prompts",
-        json!({ "prompt_key": "plan_suggest", "system_text": "s", "user_template": "u" }),
+        json!({ "prompt_key": "core_assist_l1", "system_text": "s", "user_template": "u" }),
     )] {
         let (s, v) = app.post(path, Some(&manager), body).await;
         assert_eq!(s, StatusCode::FORBIDDEN, "{path}");
@@ -507,7 +507,7 @@ async fn demo_items_are_retired_only_on_request() {
 }
 
 #[tokio::test]
-async fn curriculum_search_and_exact_code_lookup() {
+async fn curriculum_search() {
     let app = test_app!();
     let pi = app.pi_token().await;
     let (s, _) = app
@@ -593,79 +593,14 @@ async fn curriculum_search_and_exact_code_lookup() {
     }
     let (s, _) = app.get("/api/knowledge/curriculum", None).await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
-
-    // Exact codes: the official text comes from the database; unknown codes are reported.
-    let (s, v) = app
-        .get(
-            "/api/knowledge/curriculum/by-code?codes=3-V-2,T-G-3-V-10,9-V-99",
-            Some(&general),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    assert_eq!(codes(&v), vec!["T-G-3-V-2", "T-G-3-V-10"]);
-    assert_eq!(v["items"][0]["content"], "能讀懂測試用的短文並找出主旨。");
-    assert_eq!(v["items"][0]["source_version"], "測試版");
-    assert_eq!(v["not_found"], json!(["9-V-99"]));
-    // the same official code resolves per track
-    let (_, v) = app
-        .get(
-            "/api/knowledge/curriculum/by-code?codes=3-%E2%85%A4-2",
-            Some(&comprehensive),
-        )
-        .await;
-    assert_eq!(codes(&v), vec!["T-C-3-V-2"]);
-    let (_, v) = app
-        .get(
-            "/api/knowledge/curriculum/by-code?codes=3-V-2&track=all",
-            Some(&vocational),
-        )
-        .await;
-    assert_eq!(codes(&v), vec!["T-C-3-V-2", "T-G-3-V-2"]);
-    let (_, v) = app
-        .get(
-            "/api/knowledge/curriculum/by-code?codes=3-V-2",
-            Some(&vocational),
-        )
-        .await;
-    assert!(codes(&v).is_empty());
-    assert_eq!(v["not_found"], json!(["3-V-2"]));
-    let (s, _) = app
-        .get("/api/knowledge/curriculum/by-code?codes=,", Some(&general))
-        .await;
-    assert_eq!(s, StatusCode::BAD_REQUEST);
-
-    // Retired items are no longer found.
-    sqlx::query("UPDATE knowledge_items SET retired_at = now() WHERE item_code = 'T-G-3-V-10'")
-        .execute(&app.db)
-        .await
-        .unwrap();
-    let (_, v) = app
-        .get(
-            "/api/knowledge/curriculum/by-code?codes=T-G-3-V-10",
-            Some(&general),
-        )
-        .await;
-    assert_eq!(v["not_found"], json!(["T-G-3-V-10"]));
 }
 
 #[tokio::test]
 async fn vocabulary_import_and_analysis() {
     let app = test_app!();
     let manager = staff(&app, "KB-001", "general", "kb_manager").await;
-    let teacher = app.teacher("T-001", "vocational").await;
     let text =
         "She studies in the classroom. An agreement in Taipei on Monday: conserve the capital.";
-
-    // Nothing imported yet: the teacher is told, no level is made up.
-    let (s, v) = app
-        .post(
-            "/api/vocabulary/analyze",
-            Some(&teacher),
-            json!({ "text": text }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CONFLICT, "{v}");
-    assert!(v["error"]["message"].as_str().unwrap().contains("尚未匯入"));
 
     let csv = vocabulary_csv();
     let (s, v) = app
@@ -765,15 +700,12 @@ async fn vocabulary_import_and_analysis() {
         .await;
     assert_eq!(summary["vocabulary"]["active_forms"], 14);
 
-    // Analysis (any signed-in account).
-    let (s, a) = app
-        .post(
-            "/api/vocabulary/analyze",
-            Some(&teacher),
-            json!({ "text": text, "target_level": 4 }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{a}");
+    // Analysis against the imported list (what the worksheet vocabulary checks use).
+    let lex = manna_api::vocabulary::active(&app.state)
+        .await
+        .unwrap()
+        .unwrap();
+    let a = serde_json::to_value(manna_api::vocabulary::analyze(text, &lex, 4)).unwrap();
     assert_eq!(a["wordlist_version"], "TEST LIST v1");
     // she studies in the | an agreement in | conserve the capital  (on: unknown)
     assert_eq!(a["basis"]["counted_tokens"], 10);
@@ -796,79 +728,7 @@ async fn vocabulary_import_and_analysis() {
         .as_str()
         .unwrap()
         .contains("不是大考中心的官方評定"));
-
-    // target_level defaults to 4 and is validated; the text is required and never stored.
-    let (_, a) = app
-        .post(
-            "/api/vocabulary/analyze",
-            Some(&teacher),
-            json!({ "text": text, "target_level": 6 }),
-        )
-        .await;
-    assert_eq!(a["above_target"], json!([]));
-    for body in [
-        json!({ "text": "  " }),
-        json!({ "text": text, "target_level": 0 }),
-        json!({ "text": text, "target_level": 7 }),
-    ] {
-        let (s, _) = app
-            .post("/api/vocabulary/analyze", Some(&teacher), body)
-            .await;
-        assert_eq!(s, StatusCode::BAD_REQUEST);
-    }
-    let (s, _) = app
-        .post(
-            "/api/vocabulary/analyze",
-            Some(&teacher),
-            json!({ "text": text, "list_version": "no such list" }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CONFLICT);
-    let (s, _) = app
-        .post("/api/vocabulary/analyze", None, json!({ "text": text }))
-        .await;
-    assert_eq!(s, StatusCode::UNAUTHORIZED);
-    let logged: Vec<Value> = sqlx::query_scalar(
-        "SELECT payload FROM usage_logs WHERE event = 'vocabulary_analyzed' ORDER BY id",
-    )
-    .fetch_all(&app.db)
-    .await
-    .unwrap();
-    assert_eq!(logged.len(), 2);
-    assert!(
-        !logged[0].to_string().contains("classroom"),
-        "only counts are logged"
-    );
-}
-
-#[tokio::test]
-async fn plan_suggestions_stay_inside_the_default_curriculum_scope() {
-    let app = test_app!();
-    let pi = app.pi_token().await;
-    let (s, _) = app
-        .post_csv("/api/admin/knowledge/import", Some(&pi), &curriculum_csv())
-        .await;
-    assert_eq!(s, StatusCode::OK);
-    for (track, expect, never) in [
-        (
-            "general",
-            "T-G-3-V-2",
-            vec!["T-G-3-IV-1", "T-C-3-V-2", "T-V-JP-1"],
-        ),
-        ("comprehensive", "T-C-3-V-2", vec!["T-G-3-V-2", "T-V-JP-1"]),
-    ] {
-        let found = manna_api::retrieval::retrieve(&app.db, track, "測試用的短文 閱讀", 20)
-            .await
-            .unwrap();
-        let got: Vec<&str> = found.iter().map(|s| s.item.item_code.as_str()).collect();
-        assert!(got.contains(&expect), "{track}: {got:?}");
-        for n in never {
-            assert!(!got.contains(&n), "{track}: {n} in {got:?}");
-        }
-    }
-    // the vocational teacher's only curriculum fixture is Japanese: out of the default scope
-    let found = manna_api::retrieval::retrieve(&app.db, "vocational", "測試用的日語短文", 20)
-        .await
-        .unwrap();
-    assert!(found.iter().all(|s| s.item.item_code != "T-V-JP-1"));
+    assert!(manna_api::vocabulary::analyze(text, &lex, 6)
+        .above_target
+        .is_empty());
 }

@@ -128,7 +128,7 @@ pub(crate) async fn by_codes_in(
         return Ok(HashMap::new());
     }
     let mut found: HashMap<String, CurriculumItem> =
-        retrieval::curriculum_by_codes(&mut *db, None, codes)
+        retrieval::curriculum_by_codes(&mut *db, codes)
             .await?
             .into_iter()
             // The lookup also matches official codes (shared between 領綱); a stored link names

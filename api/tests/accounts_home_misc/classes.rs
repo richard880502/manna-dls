@@ -564,11 +564,6 @@ async fn units_are_assigned_to_classes_many_to_many() {
         json!({ "class_profile": "單元舊描述" }),
     )
     .await;
-    let (_, d) = app.get("/api/units/class-profile-default", Some(&t)).await;
-    assert_eq!(
-        d,
-        json!({ "class_profile": "", "source": "none", "source_unit": null })
-    );
     let (_, u4) = app
         .post("/api/units", Some(&t), json!({ "title": "L6 只放備課庫" }))
         .await;
@@ -736,11 +731,6 @@ async fn other_teachers_classes_are_404() {
             Method::GET,
             format!("/api/lessons/{b_lesson}?class_id={a_class}"),
             none(),
-        ),
-        (
-            Method::POST,
-            format!("/api/lessons/{b_lesson}/suggestions"),
-            json_body(json!({ "class_id": a_class })),
         ),
     ];
     for (method, path, body) in cases {
@@ -1027,25 +1017,6 @@ async fn ai_context_uses_the_class_profile_by_precedence() {
         detail(Some(no_profile)).await,
         ("單元舊描述".to_string(), "unit".to_string())
     );
-    let suggest = |class: i64| {
-        let (app, t) = (&app, &t);
-        async move {
-            let (s, r) = app
-                .post(
-                    &format!("/api/lessons/{lesson}/suggestions"),
-                    Some(t),
-                    json!({ "class_id": class }),
-                )
-                .await;
-            assert_eq!(s, StatusCode::OK, "{r}");
-            r
-        }
-    };
-    let r = suggest(with_profile).await;
-    assert_eq!(
-        context_preview(&r, "班級特性（高一 3 班）"),
-        "三班：不太敢開口"
-    );
 
     let (s, v) = app
         .put(
@@ -1057,36 +1028,9 @@ async fn ai_context_uses_the_class_profile_by_precedence() {
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["effective_class_profile"], "三班：不太敢開口");
     assert_eq!(v["class_profile_source"], "class");
-    let r = suggest(with_profile).await;
     assert_eq!(
-        context_preview(&r, "班級特性（高一 3 班）"),
-        "三班：不太敢開口"
-    );
-    let snap = snapshot(r).await;
-    assert_eq!(
-        snap["class_context"],
-        json!({ "class_id": with_profile, "class_profile_source": "class" })
-    );
-
-    // 教材優先 candidates take the class too.
-    let (_, material) = app
-        .post(
-            &format!("/api/units/{legacy}/materials"),
-            Some(&t),
-            json!({ "text": "Night markets are popular in Taiwan. Never have I seen such a crowd. Not only is the food cheap, but it is also delicious.", "filename": "L3 課文" }),
-        )
-        .await;
-    let (s, r) = app
-        .post(
-            &format!("/api/units/{legacy}/material-focuses"),
-            Some(&t),
-            json!({ "material_id": material["id"], "class_id": with_profile }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{r}");
-    assert_eq!(
-        context_preview(&r, "班級特性（高一 3 班）"),
-        "三班：不太敢開口"
+        detail(Some(with_profile)).await,
+        ("三班：不太敢開口".to_string(), "class".to_string())
     );
 
     // Editing the class profile changes what the next call uses.

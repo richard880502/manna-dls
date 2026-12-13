@@ -33,9 +33,11 @@ async fn every_seeded_key_has_a_registry_entry_and_passes_its_own_check() {
         .iter()
         .map(|p| p["prompt_key"].as_str().unwrap().to_string())
         .collect();
+    // Only the retired plan suggestions and 教材優先 focuses (#400): their stored versions are
+    // kept as history and listed as not registered.
     assert_eq!(
         seeded.difference(&registry).collect::<Vec<_>>(),
-        Vec::<&String>::new(),
+        ["material_focuses", "plan_suggest"],
         "seeded keys without a registry entry"
     );
     assert_eq!(

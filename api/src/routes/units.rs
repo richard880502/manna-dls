@@ -57,8 +57,7 @@ pub struct CreateUnit {
 }
 
 /// Where a new unit's class profile came from (docs/API.md「班級特性沿用」).
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClassProfileSource {
     /// Sent explicitly on create: the teacher typed or edited it.
     Teacher,
@@ -81,20 +80,14 @@ impl ClassProfileSource {
     }
 }
 
-#[derive(Debug, Serialize)]
-pub struct SourceUnit {
-    pub id: i64,
-    pub title: String,
-}
-
 /// The class profile a new unit gets when the create request does not carry one.
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct ClassProfileDefault {
     pub class_profile: String,
     /// `previous_unit`, `preference` or `none` (never `teacher`).
     pub source: ClassProfileSource,
     /// The unit the profile is copied from (only with `previous_unit`).
-    pub source_unit: Option<SourceUnit>,
+    pub source_unit_id: Option<i64>,
 }
 
 /// R3 / D2: the teacher's most recently created, non-deleted unit with a non-empty class
@@ -115,11 +108,11 @@ pub async fn class_profile_default(
         return Ok(ClassProfileDefault {
             class_profile: String::new(),
             source: ClassProfileSource::None,
-            source_unit: None,
+            source_unit_id: None,
         });
     }
-    let previous: Option<(i64, String, String)> = sqlx::query_as(
-        "SELECT id, title, class_profile FROM units
+    let previous: Option<(i64, String)> = sqlx::query_as(
+        "SELECT id, class_profile FROM units
           WHERE teacher_id = $1 AND deleted_at IS NULL AND btrim(class_profile) <> ''
           ORDER BY created_at DESC, id DESC
           LIMIT 1",
@@ -127,11 +120,11 @@ pub async fn class_profile_default(
     .bind(teacher_id)
     .fetch_optional(db)
     .await?;
-    if let Some((id, title, class_profile)) = previous {
+    if let Some((id, class_profile)) = previous {
         return Ok(ClassProfileDefault {
             class_profile: class_profile.trim().to_string(),
             source: ClassProfileSource::PreviousUnit,
-            source_unit: Some(SourceUnit { id, title }),
+            source_unit_id: Some(id),
         });
     }
     let prefs = preferences::latest_answers(db, teacher_id).await?;
@@ -143,17 +136,8 @@ pub async fn class_profile_default(
         } else {
             ClassProfileSource::Preference
         },
-        source_unit: None,
+        source_unit_id: None,
     })
-}
-
-/// `GET /api/units/class-profile-default`: what [`create`] uses when `class_profile` is omitted,
-/// so the create form can show it, with its source, as an editable prefill.
-pub async fn get_class_profile_default(
-    State(state): State<AppState>,
-    teacher: AuthTeacher,
-) -> AppResult<Json<ClassProfileDefault>> {
-    Ok(Json(class_profile_default(&state.db, teacher.id()).await?))
 }
 
 /// Defaults (docs/API.md): prep_route from the preference `start_from` (else goal); class_profile
@@ -186,7 +170,7 @@ pub async fn create(
         Some(c) => (c.trim().to_string(), ClassProfileSource::Teacher, None),
         None => {
             let d = class_profile_default(&state.db, teacher.id()).await?;
-            (d.class_profile, d.source, d.source_unit.map(|u| u.id))
+            (d.class_profile, d.source, d.source_unit_id)
         }
     };
     check_class_profile(&class_profile)?;

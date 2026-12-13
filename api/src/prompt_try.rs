@@ -446,11 +446,7 @@ fn evaluate(key: &str, output: &Value, p: &Prepared, notes: &mut Vec<String>) ->
                     let eval = crate::worksheet::checks::evaluate_warmup(&raw, &ctx);
                     notes.extend(eval.repairs.iter().cloned());
                     let mut out = vec![CheckResult::pass("schema")];
-                    // The try shows each check once, without the item it was about (as before).
-                    out.extend(eval.results.iter().map(|r| CheckResult {
-                        item_index: None,
-                        ..r.clone()
-                    }));
+                    out.extend(eval.results);
                     out
                 }
             }

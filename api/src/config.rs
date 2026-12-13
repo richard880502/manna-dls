@@ -124,7 +124,6 @@ pub struct Config {
     pub google: Option<GoogleConfig>,
     /// `IDENTITY_KEY`: encrypts the Emails in `identity_map`. Required with Google sign-in.
     pub identity_key: Option<IdentityKey>,
-    pub rag_top_k: usize,
     /// Where material files are kept (`STORAGE_BACKEND`, docs/API.md Phase 2.2).
     pub storage: StorageConfig,
     /// Embeddings for hybrid retrieval. Never fails: a bad setting disables embeddings.
@@ -159,7 +158,6 @@ impl std::fmt::Debug for Config {
             .field("ai_timeout_secs", &self.ai_timeout_secs)
             .field("openai_compat_base_url", &self.openai_compat_base_url)
             .field("demo_mode", &self.demo_mode)
-            .field("rag_top_k", &self.rag_top_k)
             .field("storage", &self.storage)
             .field("embedding", &self.embedding)
             .field("platform_library_bytes", &self.platform_library_bytes)
@@ -273,14 +271,6 @@ impl Config {
             });
         }
         let ai_queue_enabled = parse_bool("AI_QUEUE_ENABLED", get("AI_QUEUE_ENABLED"))?;
-        let rag_top_k = parse_num("RAG_TOP_K", get("RAG_TOP_K"), 8usize)?;
-        if rag_top_k == 0 {
-            return Err(ConfigError::Invalid {
-                var: "RAG_TOP_K",
-                value: "0".into(),
-                reason: "must be greater than zero",
-            });
-        }
 
         let platform_library_bytes = parse_num(
             "PLATFORM_LIBRARY_BYTES",
@@ -377,7 +367,6 @@ impl Config {
                 .map(|e| crate::identity::normalize_email(&e)),
             google,
             identity_key,
-            rag_top_k,
             // Never an error: a broken storage configuration only turns uploads off.
             storage: StorageConfig::from_lookup(get),
             embedding,
@@ -423,7 +412,6 @@ impl Config {
             admin_bootstrap_email: None,
             google: None,
             identity_key: None,
-            rag_top_k: 8,
             storage: StorageConfig::none(),
             embedding: EmbeddingConfig::disabled(),
             platform_library_bytes: DEFAULT_PLATFORM_LIBRARY_BYTES,
@@ -508,7 +496,6 @@ mod tests {
         assert!(!c.ai_enabled());
         assert_eq!(c.ai_effort, "medium");
         assert_eq!(c.ai_timeout_secs, 60);
-        assert_eq!(c.rag_top_k, 8);
         assert!(!c.demo_mode);
         assert_eq!(c.static_dir, PathBuf::from("./web-dist"));
     }
@@ -630,7 +617,6 @@ mod tests {
         assert!(!format!("{o:?}").contains("sk-very-secret"));
         assert!(cfg(&[DB, ("PORT", "eighty")]).is_err());
         assert!(cfg(&[DB, ("DEMO_MODE", "maybe")]).is_err());
-        assert!(cfg(&[DB, ("RAG_TOP_K", "0")]).is_err());
         assert!(cfg(&[DB, ("AI_TIMEOUT_SECS", "0")]).is_err());
         assert_eq!(o.internal_port, 8081);
         assert!(cfg(&[DB, ("INTERNAL_PORT", "8080")]).is_err());

@@ -1,9 +1,9 @@
 //! Phase 1.1 (docs/API.md「初次使用設定與備課菜單」): preferences, prep routes, platform
-//! settings, lesson/step fields, unit materials, 教材優先 candidates and AI context.
+//! settings, lesson/step fields and AI context.
 
 use crate::common;
 
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use serde_json::{json, Value};
 
 use common::err_code;
@@ -53,16 +53,6 @@ async fn snapshot(app: &common::TestApp, interaction_id: &Value) -> Value {
         .fetch_one(&app.db)
         .await
         .unwrap()
-}
-
-fn failed_checks(report: &Value) -> Vec<String> {
-    report["checks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|c| c["passed"] == false)
-        .map(|c| c["name"].as_str().unwrap().to_string())
-        .collect()
 }
 
 // ---------------------------------------------------------------- preferences
@@ -276,8 +266,6 @@ async fn unit_defaults_follow_preferences() {
 
 // ---------------------------------------------------------------- class profile carry-over (R3)
 
-const PROFILE_DEFAULT: &str = "/api/units/class-profile-default";
-
 async fn create_unit_with(app: &common::TestApp, t: &str, body: Value) -> Value {
     let (s, u) = app.post("/api/units", Some(t), body).await;
     assert_eq!(s, StatusCode::OK, "{u}");
@@ -297,20 +285,16 @@ async fn stored_source(app: &common::TestApp, unit_id: &Value) -> (Option<String
 #[tokio::test]
 async fn first_unit_class_profile_falls_back_to_the_preference() {
     let app = test_app!();
-    let (s, _) = app.get(PROFILE_DEFAULT, None).await;
-    assert_eq!(s, StatusCode::UNAUTHORIZED);
 
     // No preference, no unit: nothing to carry over.
     let t = app.teacher("T-CP0", "general").await;
-    let (s, d) = app.get(PROFILE_DEFAULT, Some(&t)).await;
-    assert_eq!(s, StatusCode::OK, "{d}");
-    assert_eq!(
-        d,
-        json!({ "class_profile": "", "source": "none", "source_unit": null })
-    );
     let u = create_unit_with(&app, &t, json!({ "title": "Nothing yet" })).await;
     assert_eq!(u["class_profile"], "");
     assert_eq!(u["class_profile_source"], "none");
+    assert_eq!(
+        stored_source(&app, &u["id"]).await,
+        (Some("none".into()), None)
+    );
 
     // First unit with a preference answer: P6 is the default.
     let t = app.teacher("T-CP1", "general").await;
@@ -320,11 +304,6 @@ async fn first_unit_class_profile_falls_back_to_the_preference() {
         answers(json!("goal"), json!([]), json!(null), "問卷：高一普通班"),
     )
     .await;
-    let (_, d) = app.get(PROFILE_DEFAULT, Some(&t)).await;
-    assert_eq!(
-        d,
-        json!({ "class_profile": "問卷：高一普通班", "source": "preference", "source_unit": null })
-    );
     let u = create_unit_with(&app, &t, json!({ "title": "First" })).await;
     assert_eq!(u["class_profile"], "問卷：高一普通班");
     assert_eq!(u["class_profile_source"], "preference");
@@ -358,15 +337,6 @@ async fn new_unit_class_profile_carries_over_from_the_previous_unit() {
     assert_eq!(s, StatusCode::OK);
 
     // Second unit: the previous unit's profile, not the stale survey answer.
-    let (_, d) = app.get(PROFILE_DEFAULT, Some(&t)).await;
-    assert_eq!(
-        d,
-        json!({
-            "class_profile": "高二 207 普通班 34 人，用計時與角色卡比較順",
-            "source": "previous_unit",
-            "source_unit": { "id": first["id"], "title": "L2 分詞構句" }
-        })
-    );
     let second = create_unit_with(&app, &t, json!({ "title": "L3 倒裝句" })).await;
     assert_eq!(
         second["class_profile"],
@@ -409,9 +379,12 @@ async fn new_unit_class_profile_carries_over_from_the_previous_unit() {
         json!({ "title": "Other", "class_profile": "別人的班級" }),
     )
     .await;
-    let (_, d) = app.get(PROFILE_DEFAULT, Some(&t)).await;
-    assert_eq!(d["class_profile"], "第二單元改寫過的描述");
-    assert_eq!(d["source_unit"]["id"], third["id"]);
+    let fourth = create_unit_with(&app, &t, json!({ "title": "L5 關係子句" })).await;
+    assert_eq!(fourth["class_profile"], "第二單元改寫過的描述");
+    assert_eq!(
+        stored_source(&app, &fourth["id"]).await,
+        (Some("previous_unit".into()), third["id"].as_i64())
+    );
 }
 
 #[tokio::test]
@@ -482,23 +455,23 @@ async fn deleted_units_are_ignored_for_the_class_profile_default() {
     };
 
     soft_delete(&newer["id"]).await.unwrap();
-    let (_, d) = app.get(PROFILE_DEFAULT, Some(&t)).await;
-    assert_eq!(d["class_profile"], "較舊的單元描述");
-    assert_eq!(d["source_unit"]["id"], older["id"]);
     let u = create_unit_with(&app, &t, json!({ "title": "After delete" })).await;
     assert_eq!(u["class_profile"], "較舊的單元描述");
+    assert_eq!(
+        stored_source(&app, &u["id"]).await,
+        (Some("previous_unit".into()), older["id"].as_i64())
+    );
 
     // With every unit that had a profile deleted, the preference is the fallback again.
     soft_delete(&older["id"]).await.unwrap();
     soft_delete(&u["id"]).await.unwrap();
-    let (_, d) = app.get(PROFILE_DEFAULT, Some(&t)).await;
-    assert_eq!(
-        d,
-        json!({ "class_profile": "問卷：高三選修", "source": "preference", "source_unit": null })
-    );
     let u = create_unit_with(&app, &t, json!({ "title": "Fresh start" })).await;
     assert_eq!(u["class_profile"], "問卷：高三選修");
     assert_eq!(u["class_profile_source"], "preference");
+    assert_eq!(
+        stored_source(&app, &u["id"]).await,
+        (Some("preference".into()), None)
+    );
 }
 
 #[tokio::test]
@@ -809,434 +782,7 @@ async fn lesson_update_step_fields_and_effective_class_profile() {
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
 
-// ---------------------------------------------------------------- materials
-
-const MATERIAL: &str = "Night markets are an important part of Taiwanese culture.\n\
-Not only do they sell delicious food, but they also offer games and clothes.\n\n\
-夜市通常從傍晚開始營業，一直到深夜才結束。\n\
-Many tourists visit Shilin Night Market every year.";
-
-async fn add_material(app: &common::TestApp, t: &str, unit: i64, text: &str) -> Value {
-    let (s, v) = app
-        .post(
-            &format!("/api/units/{unit}/materials"),
-            Some(t),
-            json!({ "text": text, "filename": "Lesson 3 課文" }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
-}
-
-#[tokio::test]
-async fn materials_create_list_hard_delete_and_limit() {
-    let app = test_app!();
-    let t = app.teacher("T-M1", "general").await;
-    let unit = app.create_unit(&t, "Unit M").await;
-    let base = format!("/api/units/{unit}/materials");
-
-    let m = add_material(&app, &t, unit, MATERIAL).await;
-    assert_eq!(m["filename"], "Lesson 3 課文");
-    assert_eq!(m["char_count"], MATERIAL.chars().count());
-    assert!(m["created_at"].is_string());
-    let mid = m["id"].as_i64().unwrap();
-    let (s, m2) = app
-        .post(&base, Some(&t), json!({ "text": "第二份教材內容。" }))
-        .await;
-    assert_eq!(s, StatusCode::OK);
-    assert_eq!(m2["filename"], "貼上的教材");
-    let (_, list) = app.get(&base, Some(&t)).await;
-    assert_eq!(list.as_array().unwrap().len(), 2);
-    assert_eq!(list[0]["id"], mid);
-    assert!(list[0].get("text").is_none(), "list carries no text");
-
-    let chunks: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM unit_material_chunks WHERE unit_material_id = $1")
-            .bind(mid)
-            .fetch_one(&app.db)
-            .await
-            .unwrap();
-    assert!(chunks >= 1);
-
-    // Limit: 50,000 characters (CJK counts as one each).
-    let (s, _) = app
-        .post(&base, Some(&t), json!({ "text": "字".repeat(50_000) }))
-        .await;
-    assert_eq!(s, StatusCode::OK);
-    let (s, v) = app
-        .post(&base, Some(&t), json!({ "text": "字".repeat(50_001) }))
-        .await;
-    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
-    assert!(v["error"]["message"].as_str().unwrap().contains("50000"));
-    let (s, _) = app.post(&base, Some(&t), json!({ "text": "  \n " })).await;
-    assert_eq!(s, StatusCode::BAD_REQUEST);
-
-    // Owner only.
-    let other = app.teacher("T-M2", "general").await;
-    let (s, _) = app.get(&base, Some(&other)).await;
-    assert_eq!(s, StatusCode::NOT_FOUND);
-    let (s, _) = app.post(&base, Some(&other), json!({ "text": "x" })).await;
-    assert_eq!(s, StatusCode::NOT_FOUND);
-    let (s, _) = app
-        .send(
-            Method::DELETE,
-            &format!("{base}/{mid}"),
-            Some(&other),
-            None,
-            vec![],
-        )
-        .await;
-    assert_eq!(s, StatusCode::NOT_FOUND);
-    let other_unit = app.create_unit(&t, "Other unit").await;
-    let (s, _) = app
-        .send(
-            Method::DELETE,
-            &format!("/api/units/{other_unit}/materials/{mid}"),
-            Some(&t),
-            None,
-            vec![],
-        )
-        .await;
-    assert_eq!(s, StatusCode::NOT_FOUND, "material of another unit");
-
-    // DELETE removes the row and its chunks physically.
-    let (s, v) = app
-        .send(
-            Method::DELETE,
-            &format!("{base}/{mid}"),
-            Some(&t),
-            None,
-            vec![],
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    assert_eq!(v, json!({ "ok": true }));
-    let (rows, chunk_rows, text_left): (i64, i64, i64) = sqlx::query_as(
-        "SELECT (SELECT COUNT(*) FROM unit_materials WHERE id = $1),
-                (SELECT COUNT(*) FROM unit_material_chunks WHERE unit_material_id = $1),
-                (SELECT COUNT(*) FROM unit_material_chunks WHERE text LIKE '%Shilin%')",
-    )
-    .bind(mid)
-    .fetch_one(&app.db)
-    .await
-    .unwrap();
-    assert_eq!((rows, chunk_rows, text_left), (0, 0, 0));
-    let log: Value =
-        sqlx::query_scalar("SELECT payload FROM usage_logs WHERE event = 'material_deleted'")
-            .fetch_one(&app.db)
-            .await
-            .unwrap();
-    assert_eq!(log["material_id"], mid);
-    let (_, list) = app.get(&base, Some(&t)).await;
-    assert_eq!(list.as_array().unwrap().len(), 2);
-    let (s, _) = app
-        .send(
-            Method::DELETE,
-            &format!("{base}/{mid}"),
-            Some(&t),
-            None,
-            vec![],
-        )
-        .await;
-    assert_eq!(s, StatusCode::NOT_FOUND);
-}
-
-#[tokio::test]
-async fn material_focuses_quote_the_material_or_are_blocked() {
-    let app = test_app!();
-    let t = app.teacher("T-M3", "general").await;
-    set_prefs(
-        &app,
-        &t,
-        answers(
-            json!("material"),
-            json!(["ai_communication"]),
-            json!("concise"),
-            "高一普通班",
-        ),
-    )
-    .await;
-    let unit = app.create_unit(&t, "Night markets").await;
-    let m = add_material(&app, &t, unit, MATERIAL).await;
-    let path = format!("/api/units/{unit}/material-focuses");
-
-    let (s, r) = app
-        .post(&path, Some(&t), json!({ "material_id": m["id"] }))
-        .await;
-    assert_eq!(s, StatusCode::OK, "{r}");
-    assert_eq!(r["status"], "shown", "{r}");
-    assert_eq!(r["sources"], json!([]), "no knowledge-base retrieval");
-    let candidates = r["output"]["candidates"].as_array().unwrap();
-    assert!((1..=5).contains(&candidates.len()), "{r}");
-    for c in candidates {
-        let excerpt = c["excerpt"].as_str().unwrap();
-        assert!(!excerpt.is_empty());
-        assert!(MATERIAL.contains(excerpt), "verbatim: {excerpt}");
-        assert!(c["big_idea"]
-            .as_str()
-            .unwrap()
-            .chars()
-            .any(|ch| ('\u{4e00}'..='\u{9fff}').contains(&ch)));
-        assert!(!c["rationale"].as_str().unwrap().is_empty());
-    }
-    assert!(context_preview(&r, "教材摘錄").starts_with("Lesson 3 課文：Night markets"));
-    assert_eq!(context_preview(&r, "班級特性"), "高一普通班");
-    assert!(context_preview(&r, "你的備課偏好").contains("精簡"));
-
-    let iid = &r["interaction_id"];
-    let (module, scaffold, checks): (String, String, Value) = sqlx::query_as(
-        "SELECT i.module, s.scaffold_code, i.check_results
-           FROM ai_interactions i JOIN scaffolds s ON s.id = i.scaffold_id WHERE i.id = $1",
-    )
-    .bind(iid.as_i64().unwrap())
-    .fetch_one(&app.db)
-    .await
-    .unwrap();
-    assert_eq!(module, "material_focuses");
-    assert_eq!(scaffold, "SC-MATERIAL");
-    assert_eq!(checks["passed"], true);
-    let snap = snapshot(&app, iid).await;
-    assert_eq!(snap["prompt"]["key"], "material_focuses");
-    assert_eq!(snap["material"]["material_id"], m["id"]);
-    assert_eq!(
-        snap["material"]["sha256"],
-        manna_api::auth::sha256_hex(MATERIAL)
-    );
-    assert!(snap["prompt"]["user"]
-        .as_str()
-        .unwrap()
-        .contains("高一普通班"));
-    assert!(
-        !snap.to_string().contains("Shilin"),
-        "material text never enters the input snapshot"
-    );
-
-    // An output that does not quote the material is blocked (after one regeneration).
-    let bad = add_material(
-        &app,
-        &t,
-        unit,
-        "FAKE_BLOCK This text asks for a broken answer.",
-    )
-    .await;
-    let (_, r) = app
-        .post(&path, Some(&t), json!({ "material_id": bad["id"] }))
-        .await;
-    assert_eq!(r["status"], "blocked", "{r}");
-    assert_eq!(r["output"], Value::Null);
-    assert!(
-        labels(&r).contains(&"教材摘錄"),
-        "context is listed even when blocked"
-    );
-    let rows: Vec<(i32, Value)> = sqlx::query_as(
-        "SELECT attempt, check_results FROM ai_interactions
-          WHERE id = $1 OR id = (SELECT retry_of FROM ai_interactions WHERE id = $1) ORDER BY attempt",
-    )
-    .bind(r["interaction_id"].as_i64().unwrap())
-    .fetch_all(&app.db)
-    .await
-    .unwrap();
-    assert_eq!(rows.len(), 2);
-    for (_, report) in &rows {
-        let failed = failed_checks(report);
-        assert!(
-            failed.contains(&"excerpt_verbatim".to_string()),
-            "{failed:?}"
-        );
-        assert!(failed.contains(&"big_idea_zh".to_string()), "{failed:?}");
-    }
-
-    // Unknown / foreign materials.
-    let (s, _) = app
-        .post(&path, Some(&t), json!({ "material_id": 99_999_999 }))
-        .await;
-    assert_eq!(s, StatusCode::NOT_FOUND);
-    let other_unit = app.create_unit(&t, "Other").await;
-    let (s, _) = app
-        .post(
-            &format!("/api/units/{other_unit}/material-focuses"),
-            Some(&t),
-            json!({ "material_id": m["id"] }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::NOT_FOUND);
-    let other = app.teacher("T-M4", "general").await;
-    let (s, _) = app
-        .post(&path, Some(&other), json!({ "material_id": m["id"] }))
-        .await;
-    assert_eq!(s, StatusCode::NOT_FOUND);
-}
-
 // ---------------------------------------------------------------- AI behaviour
-
-async fn lesson_with_plan(app: &common::TestApp, t: &str) -> (i64, i64) {
-    let unit = app.create_unit(t, "Unit inversion").await;
-    let lid = app
-        .create_lesson(t, unit, "Inversion: Not only … but also")
-        .await;
-    let (s, v) = app
-        .post(
-            &format!("/api/lessons/{lid}/versions"),
-            Some(t),
-            json!({ "objective": "學生能用 Not only … but also 倒裝句型介紹自己的家鄉", "steps": [
-                { "position": 1, "activity_type": "全班講解", "icap_level": "passive",
-                  "content": "示範倒裝句型", "duration_min": 10 }] }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    (unit, lid)
-}
-
-#[tokio::test]
-async fn plan_suggestions_follow_preferences_and_list_context() {
-    let app = test_app!();
-    let t = app.teacher("T-S1", "general").await;
-    set_prefs(
-        &app,
-        &t,
-        answers(
-            json!("goal"),
-            json!(["differentiation", "ai_communication"]),
-            json!("detailed"),
-            "高二普通班，程度落差大",
-        ),
-    )
-    .await;
-    let (_, lid) = lesson_with_plan(&app, &t).await;
-    let my_example = "我的舊學習單 SECRET-EXAMPLE：先給三個例句，再請學生改寫成倒裝句。";
-    app.put(
-        &format!("/api/lessons/{lid}"),
-        Some(&t),
-        json!({ "my_example": my_example }),
-    )
-    .await;
-    let path = format!("/api/lessons/{lid}/suggestions");
-
-    let (s, r) = app.post(&path, Some(&t), json!({})).await;
-    assert_eq!(s, StatusCode::OK, "{r}");
-    assert_eq!(r["status"], "shown", "{r}");
-    let suggestions = r["output"]["suggestions"].as_array().unwrap();
-    assert!(!suggestions.is_empty());
-    for sug in suggestions {
-        let d = sug["duration_min"].as_i64().expect("duration_min");
-        assert!((1..=120).contains(&d));
-        assert!(!sug["support_note"].as_str().unwrap().is_empty());
-        assert!(!sug["extension_note"].as_str().unwrap().is_empty());
-    }
-
-    // Context: what Manna injected, with short previews.
-    let l = labels(&r);
-    for want in [
-        "班級特性",
-        "本課目標",
-        "教案步驟",
-        "我的範例",
-        "你的備課偏好",
-    ] {
-        assert!(l.contains(&want), "{want} in {l:?}");
-    }
-    assert_eq!(context_preview(&r, "班級特性"), "高二普通班，程度落差大");
-    assert!(context_preview(&r, "我的範例").starts_with("我的舊學習單"));
-    assert!(context_preview(&r, "教案步驟").starts_with("共 1 步"));
-    assert!(context_preview(&r, "你的備課偏好").contains("詳細"));
-    for c in r["context"].as_array().unwrap() {
-        assert!(c["preview"].as_str().unwrap().chars().count() <= 61);
-    }
-
-    // Prompt v2 carries class profile, detail and the differentiation rule; 我的範例 reaches
-    // the model but the logged snapshot keeps only a hash.
-    let snap = snapshot(&app, &r["interaction_id"]).await;
-    assert_eq!(snap["prompt"]["version_no"], 2);
-    let system = snap["prompt"]["system"].as_str().unwrap();
-    assert!(system.contains("每一項建議都必須填寫"));
-    assert!(system.contains("五句以內"));
-    let user = snap["prompt"]["user"].as_str().unwrap();
-    assert!(user.contains("班級特性：高二普通班，程度落差大"));
-    assert!(user.contains("預估 10 分鐘"));
-    assert!(user.contains("［我的範例："));
-    assert!(!snap.to_string().contains("SECRET-EXAMPLE"));
-    assert_eq!(
-        snap["preferences"]["hardest"],
-        json!(["differentiation", "ai_communication"])
-    );
-    // #287: no start year yet, so AI keeps the old P1 bracket.
-    assert_eq!(snap["preferences"]["experience_band"], "3-9");
-    assert_eq!(snap["preferences"]["experience_from"], "legacy");
-
-    // Missing differentiation fields fail the check → blocked.
-    let (_, r) = app
-        .post(&path, Some(&t), json!({ "request_note": "FAKE_NO_DIFF" }))
-        .await;
-    assert_eq!(r["status"], "blocked", "{r}");
-    let report: Value =
-        sqlx::query_scalar("SELECT check_results FROM ai_interactions WHERE id = $1")
-            .bind(r["interaction_id"].as_i64().unwrap())
-            .fetch_one(&app.db)
-            .await
-            .unwrap();
-    let failed = failed_checks(&report);
-    assert!(!failed.is_empty(), "{report}");
-    assert!(
-        failed.iter().all(|n| n == "differentiation_fields"),
-        "{failed:?}"
-    );
-
-    // Without the differentiation preference the fields stay null.
-    let t2 = app.teacher("T-S2", "general").await;
-    let (_, lid2) = lesson_with_plan(&app, &t2).await;
-    let (_, r) = app
-        .post(
-            &format!("/api/lessons/{lid2}/suggestions"),
-            Some(&t2),
-            json!({}),
-        )
-        .await;
-    assert_eq!(r["status"], "shown", "{r}");
-    let first = &r["output"]["suggestions"][0];
-    assert_eq!(first["duration_min"], Value::Null);
-    assert_eq!(first["support_note"], Value::Null);
-    let l = labels(&r);
-    assert!(
-        !l.contains(&"班級特性"),
-        "no class profile → not listed: {l:?}"
-    );
-    assert!(!l.contains(&"我的範例"));
-    let snap = snapshot(&app, &r["interaction_id"]).await;
-    assert!(snap["prompt"]["system"]
-        .as_str()
-        .unwrap()
-        .contains("可以填 null"));
-    assert_eq!(snap["preferences"]["experience_band"], Value::Null);
-
-    // #282 split 差異化與時間安排: 安排課堂時間 alone still asks for the three fields, and the
-    // start year gives the AI one of the four bands.
-    let now = manna_api::preferences::current_academic_year();
-    set_prefs(
-        &app,
-        &t2,
-        json!({ "hardest": ["timing"], "teaching_start_year": now - 5 }),
-    )
-    .await;
-    let (_, r) = app
-        .post(
-            &format!("/api/lessons/{lid2}/suggestions"),
-            Some(&t2),
-            json!({}),
-        )
-        .await;
-    assert_eq!(r["status"], "shown", "{r}");
-    assert!(
-        r["output"]["suggestions"][0]["duration_min"].is_i64(),
-        "{r}"
-    );
-    let snap = snapshot(&app, &r["interaction_id"]).await;
-    assert!(snap["prompt"]["system"]
-        .as_str()
-        .unwrap()
-        .contains("每一項建議都必須填寫"));
-    assert_eq!(snap["preferences"]["experience_band"], "4-7");
-    assert_eq!(snap["preferences"]["experience_from"], "start_year");
-}
 
 #[tokio::test]
 async fn start_year_replaces_the_old_bracket_which_stays_in_history() {
@@ -1329,6 +875,10 @@ async fn core_assist_uses_class_profile_and_goal_emphasis() {
     assert!(context_preview(&r, "你的備課偏好").contains("選文理由"));
     let snap = snapshot(&app, &r["interaction_id"]).await;
     assert_eq!(snap["prompt"]["key"], "core_assist_l2");
+    assert_eq!(snap["preferences"]["hardest"], json!(["goal"]));
+    // #287: no start year yet, so AI keeps the old P1 bracket.
+    assert_eq!(snap["preferences"]["experience_band"], "3-9");
+    assert_eq!(snap["preferences"]["experience_from"], "legacy");
     let latest: (i32,) = sqlx::query_as(
         "SELECT MAX(version_no) FROM prompt_versions WHERE prompt_key = 'core_assist_l2'",
     )

@@ -1,8 +1,8 @@
 //! Knowledge base and vocabulary: what teachers can look up, and the read-only browse for
 //! knowledge-base managers (docs/API.md「Phase 2.0：知識庫與詞彙」).
 //!
-//! * Teachers (any signed-in account): curriculum search, official text by exact code,
-//!   vocabulary-level analysis. Curriculum text always comes from the database.
+//! * Teachers (any signed-in account): curriculum search. Curriculum text always comes from the
+//!   database.
 //! * Managers ([`Capability::ManageKnowledge`]): browse every knowledge item and vocabulary row,
 //!   retired ones included. Imports live in `routes::admin`.
 
@@ -12,18 +12,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{Postgres, QueryBuilder};
 
-use crate::audit::log_usage;
 use crate::auth::{valid_track, AuthTeacher, Capability};
 use crate::db::escape_like;
-use crate::error::{ApiJson, ApiQuery, AppError, AppResult};
-use crate::retrieval::{self, CurriculumFilter, ANY};
+use crate::error::{ApiQuery, AppError, AppResult};
+use crate::retrieval::{self, CurriculumFilter};
 use crate::search;
-use crate::vocabulary;
 use crate::AppState;
 
 const DEFAULT_LIMIT: i64 = 20;
 const MAX_LIMIT: i64 = 100;
-const MAX_CODES: usize = 50;
 
 fn some_text(s: Option<String>) -> Option<String> {
     s.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
@@ -105,128 +102,6 @@ pub async fn search_curriculum(
         "method": method,
         "items": items,
     })))
-}
-
-#[derive(Debug, Deserialize)]
-pub struct ByCodeQuery {
-    /// Comma-separated codes.
-    pub codes: String,
-    /// A track, or `all`. Default: the caller's track.
-    pub track: Option<String>,
-}
-
-/// The official text and source of cited curriculum codes. A code may be an `item_code`
-/// (unique) or an official code as printed (`3-Ⅴ-7` or `3-V-7`); official codes are resolved
-/// within `track`. Codes with no active item are returned in `not_found` and must be shown as
-/// unsupported, never filled in.
-pub async fn curriculum_by_code(
-    State(state): State<AppState>,
-    teacher: AuthTeacher,
-    ApiQuery(q): ApiQuery<ByCodeQuery>,
-) -> AppResult<Json<Value>> {
-    let codes: Vec<String> = q
-        .codes
-        .split([',', '，', '、'])
-        .map(|c| c.trim().to_string())
-        .filter(|c| !c.is_empty())
-        .collect();
-    if codes.is_empty() {
-        return Err(AppError::bad_request("請提供至少一個課綱代碼。"));
-    }
-    if codes.len() > MAX_CODES {
-        return Err(AppError::bad_request(format!(
-            "一次最多查詢 {MAX_CODES} 個代碼。"
-        )));
-    }
-    let track = match q.track.as_deref().map(str::trim) {
-        Some(ANY) => None,
-        _ => Some(track_of(&teacher, q.track)?),
-    };
-    let items = retrieval::curriculum_by_codes(&state.db, track.as_deref(), &codes).await?;
-    let not_found: Vec<&String> = codes
-        .iter()
-        .filter(|c| {
-            let want = retrieval::normalize_code(c);
-            !items.iter().any(|i| {
-                retrieval::normalize_code(&i.item_code) == want
-                    || retrieval::normalize_code(&i.official_code) == want
-            })
-        })
-        .collect();
-    Ok(Json(json!({
-        "track": track.as_deref().unwrap_or(ANY),
-        "items": items,
-        "not_found": not_found,
-    })))
-}
-
-// ---------------------------------------------------------------- vocabulary analysis (teachers)
-
-#[derive(Debug, Deserialize)]
-pub struct AnalyzeRequest {
-    pub text: String,
-    /// 1–6; default 4.
-    pub target_level: Option<i64>,
-    /// Optional multiword expressions to set aside (the list has no phrases).
-    #[serde(default)]
-    pub phrases: Vec<String>,
-    /// Default: the most recently imported list.
-    pub list_version: Option<String>,
-}
-
-/// Deterministic vocabulary-level analysis of a text (no model call; nothing of the text is
-/// stored, only the counts are logged).
-pub async fn analyze_vocabulary(
-    State(state): State<AppState>,
-    teacher: AuthTeacher,
-    ApiJson(req): ApiJson<AnalyzeRequest>,
-) -> AppResult<Json<vocabulary::Analysis>> {
-    if req.text.trim().is_empty() {
-        return Err(AppError::bad_request("請提供要分析的文字。"));
-    }
-    if req.text.chars().count() > vocabulary::MAX_TEXT_CHARS {
-        return Err(AppError::bad_request(format!(
-            "文字太長（上限 {} 字元），請分段分析。",
-            vocabulary::MAX_TEXT_CHARS
-        )));
-    }
-    let target = req
-        .target_level
-        .unwrap_or(vocabulary::DEFAULT_TARGET_LEVEL as i64);
-    if !(1..=6).contains(&target) {
-        return Err(AppError::bad_request("target_level 需為 1 到 6。"));
-    }
-    if req.phrases.len() > vocabulary::MAX_PHRASES {
-        return Err(AppError::bad_request(format!(
-            "phrases 最多 {} 個。",
-            vocabulary::MAX_PHRASES
-        )));
-    }
-    let list_version = some_text(req.list_version);
-    let lexicon = vocabulary::load_lexicon(&state.db, list_version.as_deref())
-        .await?
-        .filter(|l| !l.is_empty())
-        .ok_or_else(|| {
-            AppError::Conflict(match &list_version {
-                Some(v) => format!("找不到詞彙表版本「{v}」，無法分析。"),
-                None => crate::worksheet::vocab::MSG_NO_LEXICON.to_string(),
-            })
-        })?;
-    let analysis = vocabulary::analyze(&req.text, &lexicon, target as u8, &req.phrases);
-    log_usage(
-        &state.db,
-        teacher.id(),
-        "vocabulary_analyzed",
-        json!({
-            "wordlist_version": analysis.wordlist_version,
-            "target_level": analysis.target_level,
-            "counted_tokens": analysis.basis.counted_tokens,
-            "above_target": analysis.above_target.len(),
-            "unknown": analysis.basis.excluded_tokens.unknown,
-        }),
-    )
-    .await?;
-    Ok(Json(analysis))
 }
 
 // ---------------------------------------------------------------- browse (managers)

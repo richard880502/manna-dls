@@ -167,7 +167,7 @@ mod tests {
         let req = LlmRequest::new(
             "s",
             "u",
-            "plan_suggestions",
+            "core_assist",
             json!({"type": "object"}),
             json!({}),
         );
@@ -175,10 +175,7 @@ mod tests {
         assert_eq!(b["messages"][0]["role"], "system");
         assert_eq!(b["messages"][1]["content"], "u");
         assert_eq!(b["response_format"]["type"], "json_schema");
-        assert_eq!(
-            b["response_format"]["json_schema"]["name"],
-            "plan_suggestions"
-        );
+        assert_eq!(b["response_format"]["json_schema"]["name"], "core_assist");
         assert_eq!(b["response_format"]["json_schema"]["strict"], true);
         assert_eq!(endpoint("http://h/v1/"), "http://h/v1/chat/completions");
         // Neither is sent unless the caller sets it.

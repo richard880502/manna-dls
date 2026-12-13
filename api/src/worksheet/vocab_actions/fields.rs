@@ -292,7 +292,7 @@ pub fn collect_places(
         if text.trim().is_empty() {
             continue;
         }
-        let analysis = vocabulary::analyze(&text, lex, target, &[]);
+        let analysis = vocabulary::analyze(&text, lex, target);
         let chars: Vec<char> = text.chars().collect();
         let mut line_starts = vec![0usize];
         line_starts.extend(

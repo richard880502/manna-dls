@@ -8,8 +8,7 @@
 //! * the level distribution (tokens and distinct words) with its denominator,
 //! * words above a target level with their positions,
 //! * and, kept OUT of the distribution: proper nouns, unknown words, multiword items (hyphenated
-//!   words, closed compounds, phrases from a caller-supplied list), appendix words (numbers,
-//!   days, countries…), plus the flags a teacher needs to judge the numbers: ambiguous forms,
+//!   words, closed compounds), appendix words (numbers, days, countries…), plus the flags a teacher needs to judge the numbers: ambiguous forms,
 //!   rule-derived matches and words listed at more than one level.
 //!
 //! Lemmatisation is rule-based: exact match → irregular table → inflection rules (-s, -es,
@@ -18,8 +17,8 @@
 //! un-, -less, -ly, -ness): these are reported as `derived` with the base word's level, never
 //! silently merged.
 //!
-//! Limits ([`LIMITS`]): no part-of-speech or word-sense disambiguation; phrases are not detected
-//! unless supplied; a sentence-initial capitalised unknown word cannot be told apart from a
+//! Limits ([`LIMITS`]): no part-of-speech or word-sense disambiguation; phrases are not
+//! detected; a sentence-initial capitalised unknown word cannot be told apart from a
 //! proper noun; British spellings and irregular forms missing from the table end up unknown;
 //! the lemmatiser's accuracy has not yet been measured against hand-labelled worksheets.
 
@@ -30,8 +29,6 @@ use serde::Serialize;
 use sqlx::PgPool;
 
 pub const DEFAULT_TARGET_LEVEL: u8 = 4;
-pub const MAX_TEXT_CHARS: usize = 100_000;
-pub const MAX_PHRASES: usize = 200;
 
 pub const DENOMINATOR_NOTE: &str =
     "比例的分母＝可對應到詞彙表的詞（含可還原的詞形變化與規則衍生詞）；專有名詞、未收錄詞、連字號與複合詞、片語、附錄詞彙不計入分母，另外列出。";
@@ -190,31 +187,15 @@ impl Lexicon {
     }
 }
 
-/// Loads the active list. With several list versions active, the requested one, otherwise the
-/// most recently imported. `None` when no vocabulary has been imported.
-pub async fn load_lexicon(
-    db: &PgPool,
-    list_version: Option<&str>,
-) -> sqlx::Result<Option<Lexicon>> {
-    let version: Option<String> = match list_version {
-        Some(v) => {
-            sqlx::query_scalar(
-                "SELECT list_version FROM vocabulary_items
-              WHERE retired_at IS NULL AND list_version = $1 LIMIT 1",
-            )
-            .bind(v)
-            .fetch_optional(db)
-            .await?
-        }
-        None => {
-            sqlx::query_scalar(
-                "SELECT list_version FROM vocabulary_items
-              WHERE retired_at IS NULL ORDER BY id DESC LIMIT 1",
-            )
-            .fetch_optional(db)
-            .await?
-        }
-    };
+/// Loads the active list; with several list versions active, the most recently imported.
+/// `None` when no vocabulary has been imported.
+pub async fn load_lexicon(db: &PgPool) -> sqlx::Result<Option<Lexicon>> {
+    let version: Option<String> = sqlx::query_scalar(
+        "SELECT list_version FROM vocabulary_items
+          WHERE retired_at IS NULL ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_optional(db)
+    .await?;
     let Some(version) = version else {
         return Ok(None);
     };
@@ -258,7 +239,7 @@ pub async fn active(state: &crate::AppState) -> sqlx::Result<Option<Arc<Lexicon>
         }
         g.0
     };
-    let lex = load_lexicon(&state.db, None)
+    let lex = load_lexicon(&state.db)
         .await?
         .filter(|l| !l.is_empty())
         .map(Arc::new);
@@ -643,7 +624,7 @@ pub struct Occurrence {
     pub note: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context: Option<String>,
-    /// multiword: `hyphenated` | `compound` | `phrase`
+    /// multiword: `hyphenated` | `compound`
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -801,9 +782,8 @@ fn ratio(n: usize, total: usize) -> f64 {
     }
 }
 
-/// Analyses `text` against `lex`. `target` is the highest level considered within reach (1–6);
-/// `phrases` are optional multiword expressions to set aside (matched case-insensitively).
-pub fn analyze(text: &str, lex: &Lexicon, target: u8, phrases: &[String]) -> Analysis {
+/// Analyses `text` against `lex`. `target` is the highest level considered within reach (1–6).
+pub fn analyze(text: &str, lex: &Lexicon, target: u8) -> Analysis {
     let chars: Vec<char> = text.chars().collect();
     let mut line_starts = vec![0usize];
     line_starts.extend(
@@ -834,38 +814,6 @@ pub fn analyze(text: &str, lex: &Lexicon, target: u8, phrases: &[String]) -> Ana
     };
 
     let mut multiword: Vec<(String, Occurrence)> = Vec::new();
-    let mut masked = chars.clone();
-    let word_char = |c: char| c.is_alphanumeric() || c == '_';
-    for phrase in phrases {
-        let p: Vec<char> = phrase.trim().chars().collect();
-        if p.is_empty() || p.len() > chars.len() {
-            continue;
-        }
-        let mut i = 0;
-        while i + p.len() <= chars.len() {
-            let end = i + p.len();
-            let same = chars[i..end]
-                .iter()
-                .zip(&p)
-                .all(|(a, b)| a.to_lowercase().eq(b.to_lowercase()));
-            let bounded = (i == 0 || !word_char(chars[i - 1]) || !word_char(p[0]))
-                && (end == chars.len() || !word_char(chars[end]) || !word_char(p[p.len() - 1]));
-            if same && bounded {
-                multiword.push((
-                    chars[i..end].iter().collect(),
-                    Occurrence {
-                        kind: Some("phrase"),
-                        ..at(i)
-                    },
-                ));
-                masked[i..end].fill(' ');
-                i = end;
-            } else {
-                i += 1;
-            }
-        }
-    }
-
     struct Counted {
         word: String,
         hit: Hit,
@@ -878,7 +826,7 @@ pub fn analyze(text: &str, lex: &Lexicon, target: u8, phrases: &[String]) -> Ana
     let mut appendix: Vec<(String, Occurrence)> = Vec::new();
     let mut multi_level: BTreeMap<String, Vec<u8>> = BTreeMap::new();
 
-    for t in tokens(&masked) {
+    for t in tokens(&chars) {
         let raw = t.raw;
         let low = raw.to_ascii_lowercase();
         if CONTRACTION_PARTS.contains(&low.as_str()) || (raw.len() == 1 && low != "a" && low != "i")
@@ -1294,7 +1242,7 @@ mod tests {
     fn analysis_reports_distribution_with_denominators() {
         let text = "She studies in the classroom. We can't conserve momentum, and Taipei is big.\n\
                     Monday in Japan: three flood-resistant books broke. Blorf is civic.";
-        let a = analyze(text, &lexicon(), 4, &[]);
+        let a = analyze(text, &lexicon(), 4);
         assert_eq!(a.wordlist_version, "TEST LIST v1");
         assert_eq!(a.target_level, 4);
         // she studies in the | we can't conserve momentum and … is big | in | books broke | is civic
@@ -1329,7 +1277,7 @@ mod tests {
     fn analysis_lists_words_above_target_with_positions() {
         let text = "She studies in the classroom. We can't conserve momentum, and Taipei is big.\n\
                     Monday in Japan: three flood-resistant books broke. Blorf is civic.";
-        let a = analyze(text, &lexicon(), 4, &[]);
+        let a = analyze(text, &lexicon(), 4);
         let above: Vec<(&str, u8)> = a
             .above_target
             .iter()
@@ -1342,14 +1290,14 @@ mod tests {
         let civic = &a.above_target[2].positions[0];
         assert_eq!((civic.line, civic.col), (2, 62));
         // a higher target removes them
-        assert!(analyze(text, &lexicon(), 6, &[]).above_target.is_empty());
+        assert!(analyze(text, &lexicon(), 6).above_target.is_empty());
     }
 
     #[test]
     fn analysis_separates_proper_unknown_multiword_and_appendix() {
         let text = "She studies in the classroom. We can't conserve momentum, and Taipei is big.\n\
                     Monday in Japan: three flood-resistant books broke. Blorf is civic.";
-        let a = analyze(text, &lexicon(), 4, &[]);
+        let a = analyze(text, &lexicon(), 4);
         let words = |l: &[Listed]| -> Vec<String> { l.iter().map(|x| x.word.clone()).collect() };
         assert_eq!(words(&a.proper_nouns), vec!["Taipei"]);
         assert_eq!(words(&a.unknown), vec!["Blorf"]);
@@ -1404,26 +1352,21 @@ mod tests {
     #[test]
     fn capitalised_listed_words_and_month_names() {
         // Sentence-initial "May" is the modal; mid-sentence "May" / "March" are months.
-        let a = analyze(
-            "May I use it? We study in May and March.",
-            &lexicon(),
-            4,
-            &[],
-        );
+        let a = analyze("May I use it? We study in May and March.", &lexicon(), 4);
         let months: Vec<&str> = a.appendix_words.iter().map(|x| x.word.as_str()).collect();
         assert_eq!(months, vec!["March", "May"]);
         assert_eq!(a.basis.counted_tokens, 8);
         // "I" mid-sentence is the listed pronoun, not a proper noun
         assert!(a.proper_nouns.is_empty());
         // a name seen mid-sentence is also a name at the start of a sentence
-        let a = analyze("Blorf can stop. We know Blorf.", &lexicon(), 4, &[]);
+        let a = analyze("Blorf can stop. We know Blorf.", &lexicon(), 4);
         assert_eq!(a.proper_nouns[0].count, 2);
         assert!(a.unknown.is_empty());
     }
 
     #[test]
     fn multi_level_words_use_the_lowest_level() {
-        let a = analyze("The capital is big.", &lexicon(), 4, &[]);
+        let a = analyze("The capital is big.", &lexicon(), 4);
         assert_eq!(
             a.multi_level_words,
             vec![MultiLevelWord {
@@ -1441,7 +1384,6 @@ mod tests {
             "We don't stop. The teacher's e-mail can't be used at three o'clock.",
             &lexicon(),
             4,
-            &[],
         );
         // we do stop the teacher can be used o'clock (+ "at" unknown, "three" appendix)
         assert_eq!(a.basis.counted_tokens, 9);
@@ -1452,22 +1394,11 @@ mod tests {
     }
 
     #[test]
-    fn supplied_phrases_are_set_aside() {
-        let phrases = vec!["break in".to_string()];
-        let a = analyze("We Break In and break into it.", &lexicon(), 4, &phrases);
-        assert_eq!(a.multiword.len(), 1);
-        assert_eq!(a.multiword[0].word, "Break In");
-        assert_eq!(a.multiword[0].occurrences[0].kind, Some("phrase"));
-        // "break into" is not the phrase (word boundary): break counts, into is unknown
-        assert_eq!(a.basis.counted_tokens, 4);
-    }
-
-    #[test]
     fn empty_text_and_empty_lexicon_do_not_divide_by_zero() {
-        let a = analyze("", &lexicon(), 4, &[]);
+        let a = analyze("", &lexicon(), 4);
         assert_eq!(a.basis.counted_tokens, 0);
         assert!(a.level_distribution.iter().all(|l| l.token_ratio == 0.0));
-        let a = analyze("We stop.", &Lexicon::default(), 4, &[]);
+        let a = analyze("We stop.", &Lexicon::default(), 4);
         assert_eq!(a.basis.counted_tokens, 0);
         assert_eq!(a.unknown.len(), 2);
     }
@@ -1484,7 +1415,7 @@ mod tests {
 
     #[test]
     fn output_shape() {
-        let a = analyze("She conserves it, unhappy.", &lexicon(), 4, &[]);
+        let a = analyze("She conserves it, unhappy.", &lexicon(), 4);
         let v = serde_json::to_value(&a).unwrap();
         assert_eq!(v["above_target"][0]["positions"][0]["match"], "inflection");
         assert_eq!(v["derived_matches"][0]["rule"], "un-");

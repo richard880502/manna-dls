@@ -618,6 +618,31 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_says_where_the_experience_band_comes_from() {
+        let now = current_academic_year();
+        let from_year = PreferenceAnswers {
+            experience: Some(Experience::Mid),
+            teaching_start_year: Some(now - 5),
+            hardest: vec![Hardest::Goal],
+            ..Default::default()
+        };
+        let snap = snapshot(&from_year);
+        assert_eq!(snap["experience_band"], "4-7");
+        assert_eq!(snap["experience_from"], "start_year");
+        assert_eq!(snap["hardest"], json!(["goal"]));
+        let legacy = PreferenceAnswers {
+            experience: Some(Experience::Mid),
+            ..Default::default()
+        };
+        let snap = snapshot(&legacy);
+        assert_eq!(snap["experience_band"], "3-9");
+        assert_eq!(snap["experience_from"], "legacy");
+        let snap = snapshot(&PreferenceAnswers::default());
+        assert_eq!(snap["experience_band"], Value::Null);
+        assert_eq!(snap["experience_from"], Value::Null);
+    }
+
+    #[test]
     fn experience_years_and_bands() {
         let a = PreferenceAnswers {
             teaching_start_year: Some(105),

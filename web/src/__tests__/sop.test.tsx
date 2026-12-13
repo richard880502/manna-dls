@@ -264,7 +264,6 @@ describe("lesson workspace: steps", () => {
       expect(screen.queryByText(gone)).not.toBeInTheDocument();
     }
     expect(api.callsTo("GET", "/api/siop")).toHaveLength(0);
-    expect(api.callsTo("POST", "/api/lessons/7/suggestions")).toHaveLength(0);
     // The lesson's earlier 今天要教什麼？ line is still offered where objectives are written.
     const user = userEvent.setup();
     await goToStep(user, /內容目標與語言目標/);

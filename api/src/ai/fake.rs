@@ -1,7 +1,7 @@
 //! Deterministic offline provider for tests and CI. No network.
 //!
-//! Valid outputs pass the automatic checks (plan suggestions cite the first retrieved items).
-//! Markers anywhere in the request text simulate failures:
+//! Valid outputs pass the automatic checks. Markers anywhere in the request text simulate
+//! failures:
 //!
 //! | marker            | effect                                                          |
 //! |-------------------|-----------------------------------------------------------------|
@@ -11,8 +11,6 @@
 //! | `FAKE_RUNAWAY`    | first attempt runs to `max_tokens` in whitespace (with the partial output); the regeneration is normal |
 //! | `FAKE_BLOCK`      | output that fails the checks (both attempts → `blocked`)        |
 //! | `FAKE_BLOCK_ONCE` | first attempt fails the checks, the regeneration passes         |
-//! | `FAKE_KB_EMPTY`   | plan suggestions: the model answers `kb_empty` (items irrelevant) |
-//! | `FAKE_NO_DIFF`    | plan suggestions: differentiation fields left null (fails the check when the teacher's P3 includes differentiation) |
 //!
 //! The lesson SOP stages (`sop_passage_analysis`, `sop_objectives`, `sop_paragraph_goals`,
 //! `sop_objective_english`; steps 5–7 use the worksheet's fakes) add their own markers:
@@ -21,15 +19,8 @@
 //! (`objective_draft`, `objective_check`) see `crate::objectives::fake`.
 //!
 //! Task-specific behaviour read from `fake_context` (the core assist reply lives in
-//! `crate::unit_core::assist`, the plan suggestion and material focus replies in
-//! `crate::legacy_flows`):
-//! * core assist level 2 with `goal_emphasis: true` names the goal-related dimensions
-//!   (選文理由, 語言以外的內容目標, 課綱及考點);
-//! * plan suggestions with `differentiation: true` fill `duration_min`, `support_note` and
-//!   `extension_note`;
-//! * material focuses quote up to three sentences of `material_text` verbatim (fewer when the
-//!   material is short; none for an empty material); `FAKE_BLOCK` yields an English big idea
-//!   with an excerpt that is not in the material.
+//! `crate::unit_core::assist`): core assist level 2 with `goal_emphasis: true` names the
+//! goal-related dimensions (選文理由, 語言以外的內容目標, 課綱及考點).
 
 pub(crate) mod support;
 
@@ -258,7 +249,6 @@ fn chat_wire(answer: &ChatResponse, step: usize) -> Value {
 mod tests {
     use super::*;
     use crate::checks;
-    use crate::legacy_flows::{self, MaterialFocusesOutput, PlanSuggestOutput};
     use crate::unit_core::assist::{self, CoreAssistOutput};
 
     fn req(user: &str, ctx: Value, attempt: i32) -> LlmRequest {
@@ -278,55 +268,26 @@ mod tests {
     }
 
     #[test]
-    fn plan_outputs_cite_first_items() {
-        let ctx = json!({"task": "plan_suggest", "items": [
-            {"item_code": "A-1", "title": "倒裝句"}, {"item_code": "B-2", "title": "子句"},
-            {"item_code": "C-3", "title": "其他"}]});
-        let r = complete(&req("", ctx, 1), "m", &crate::fake_script()).unwrap();
-        let out: PlanSuggestOutput = serde_json::from_value(r.json).unwrap();
-        assert_eq!(legacy_flows::cited_codes(&out), vec!["A-1", "B-2"]);
-    }
-
-    #[test]
     fn markers() {
-        let ctx = json!({"task": "plan_suggest", "items": [{"item_code": "A-1", "title": "t"}]});
-        assert_eq!(
-            complete(
-                &req("note FAKE_TIMEOUT", ctx.clone(), 1),
-                "m",
-                &crate::fake_script()
-            ),
-            Err(ProviderError::Timeout)
-        );
-        let blocked = complete(
-            &req("FAKE_BLOCK", ctx.clone(), 2),
-            "m",
-            &crate::fake_script(),
-        )
-        .unwrap();
-        assert_eq!(
-            blocked.json["suggestions"][0]["citations"][0],
-            "NOT-A-REAL-CODE"
-        );
-        let once1 = complete(
-            &req("FAKE_BLOCK_ONCE", ctx.clone(), 1),
-            "m",
-            &crate::fake_script(),
-        )
-        .unwrap();
-        let once2 = complete(
-            &req("FAKE_BLOCK_ONCE", ctx.clone(), 2),
-            "m",
-            &crate::fake_script(),
-        )
-        .unwrap();
-        assert_eq!(
-            once1.json["suggestions"][0]["citations"][0],
-            "NOT-A-REAL-CODE"
-        );
-        assert_eq!(once2.json["suggestions"][0]["citations"][0], "A-1");
-        let empty = complete(&req("FAKE_KB_EMPTY", ctx, 1), "m", &crate::fake_script()).unwrap();
-        assert_eq!(empty.json, json!({"kb_empty": true, "suggestions": []}));
+        let ctx = json!({"task": "core_assist", "level": 1, "question_help": "說明"});
+        let fake = |user: &str, attempt: i32| {
+            complete(&req(user, ctx.clone(), attempt), "m", &crate::fake_script())
+        };
+        let text = |r: Result<LlmResponse, ProviderError>| r.unwrap().json["text"].clone();
+        assert_eq!(fake("note FAKE_TIMEOUT", 1), Err(ProviderError::Timeout));
+        assert!(matches!(
+            fake("FAKE_ERROR", 1),
+            Err(ProviderError::Http { status: 500, .. })
+        ));
+        assert!(matches!(
+            fake("FAKE_REFUSAL", 1),
+            Err(ProviderError::Refusal(_))
+        ));
+        let pasteable = json!("答案：學生要能正確使用這個句型。");
+        assert_eq!(text(fake("FAKE_BLOCK", 2)), pasteable);
+        assert_eq!(text(fake("FAKE_BLOCK_ONCE", 1)), pasteable);
+        assert_ne!(text(fake("FAKE_BLOCK_ONCE", 2)), pasteable);
+        assert_ne!(text(fake("", 1)), pasteable);
     }
 
     #[test]
@@ -336,63 +297,6 @@ mod tests {
         let out: CoreAssistOutput = serde_json::from_value(r.json).unwrap();
         assert!(out.text.contains("選這篇課文或教材的理由"));
         assert!(checks::all_passed(&assist::check_core_assist(&out, 2)));
-    }
-
-    #[test]
-    fn plan_differentiation_fields() {
-        let ctx = json!({"task": "plan_suggest", "differentiation": true,
-                         "items": [{"item_code": "A-1", "title": "t"}]});
-        let r = complete(&req("", ctx.clone(), 1), "m", &crate::fake_script()).unwrap();
-        let out: PlanSuggestOutput = serde_json::from_value(r.json).unwrap();
-        assert!(checks::all_passed(
-            &legacy_flows::check_plan_differentiation(&out, true)
-        ));
-        let r = complete(&req("FAKE_NO_DIFF", ctx, 1), "m", &crate::fake_script()).unwrap();
-        let out: PlanSuggestOutput = serde_json::from_value(r.json).unwrap();
-        assert_eq!(out.suggestions[0].duration_min, None);
-        assert!(!checks::all_passed(
-            &legacy_flows::check_plan_differentiation(&out, true)
-        ));
-    }
-
-    #[test]
-    fn material_candidates_quote_the_material() {
-        let text = "Not only does Taiwan have mountains, but it also has beaches.\n夜市是台灣很有名的文化。\n短\nHe never gives up!";
-        let ctx = json!({"task": "material_focuses", "material_text": text});
-        let r = complete(&req("", ctx, 1), "m", &crate::fake_script()).unwrap();
-        let out: MaterialFocusesOutput = serde_json::from_value(r.json).unwrap();
-        assert_eq!(out.candidates.len(), 3);
-        for c in &out.candidates {
-            assert!(text.contains(&c.excerpt), "{}", c.excerpt);
-        }
-        assert!(checks::all_passed(&legacy_flows::check_material_focuses(
-            &out, text
-        )));
-        let empty = complete(
-            &req(
-                "",
-                json!({"task": "material_focuses", "material_text": ""}),
-                1,
-            ),
-            "m",
-            &crate::fake_script(),
-        )
-        .unwrap();
-        assert_eq!(empty.json, json!({"candidates": []}));
-        let blocked = complete(
-            &req(
-                "FAKE_BLOCK",
-                json!({"task": "material_focuses", "material_text": text}),
-                1,
-            ),
-            "m",
-            &crate::fake_script(),
-        )
-        .unwrap();
-        let out: MaterialFocusesOutput = serde_json::from_value(blocked.json).unwrap();
-        assert!(!checks::all_passed(&legacy_flows::check_material_focuses(
-            &out, text
-        )));
     }
 
     // ------------------------------------------------------------ tool calls (the prep chat)
