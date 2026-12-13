@@ -843,8 +843,10 @@ describe("詞彙級別檢查", () => {
       }),
     );
     const user = userEvent.setup();
-    renderApp("/worksheets/5/check");
-    expect(await screen.findByRole("heading", { name: "詞彙級別檢查", level: 1 })).toBeInTheDocument();
+    renderApp("/worksheets/5");
+    await user.click(await screen.findByRole("button", { name: "詞彙檢查" }));
+    expect(await screen.findByRole("dialog", { name: "詞彙級別檢查" })).toBeInTheDocument();
+    await screen.findByRole("note");
     expect(screen.getByRole("note")).toHaveTextContent("不是大考中心的官方評定、命題預測或品質保證");
     expect(screen.getByRole("note")).toHaveTextContent("分析的是「基礎版」學生版第 2 版");
     expect(screen.getByText("這是第 2 版的結果，學習單之後改過，請重新分析。")).toBeInTheDocument();
@@ -876,7 +878,6 @@ describe("詞彙級別檢查", () => {
     await user.click(screen.getByRole("button", { name: "重新分析" }));
     await waitFor(() => expect(screen.queryByText(/學習單之後改過/)).not.toBeInTheDocument());
     expect(api.lastBody("POST", `${WS}/checks/vocabulary`)).toEqual({ level: "basic", target_level: 4 });
-    expect(screen.getByRole("link", { name: "回學習單修改" })).toHaveAttribute("href", "/worksheets/5");
   });
 
   it("says so when no word list has been imported", async () => {
@@ -889,7 +890,8 @@ describe("詞彙級別檢查", () => {
       }),
     );
     const user = userEvent.setup();
-    renderApp("/worksheets/5/check");
+    renderApp("/worksheets/5");
+    await user.click(await screen.findByRole("button", { name: "詞彙檢查" }));
     await user.click(await screen.findByRole("button", { name: "分析" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("系統尚未匯入大考中心參考詞彙表，無法分析詞彙級別。");
     expect(screen.queryByRole("region", { name: "詞彙級別分布" })).not.toBeInTheDocument();

@@ -138,6 +138,21 @@ const WORDS = [
 ];
 
 /** The row of a word in the table of words above the level. */
+/** The workspace's own reads, for the tests that open 詞彙檢查 from it. */
+const workspaceRoutes = () => ({
+  [`GET ${WS}/jobs`]: { running: false, jobs: [], version_no: 3 },
+  [`GET ${WS}/comments`]: [],
+  [`GET ${WS}/proposals`]: [],
+  [`GET ${WS}/images`]: { enabled: false, slots: [] },
+});
+
+/** 詞彙檢查 lives in a dialog over the workspace: open it from the toolbar. */
+async function openCheck(user: ReturnType<typeof userEvent.setup>) {
+  renderApp("/worksheets/11");
+  await user.click(await screen.findByRole("button", { name: "詞彙檢查" }));
+  await screen.findByRole("dialog", { name: "詞彙級別檢查" });
+}
+
 const row = (base: string) => {
   const found = screen
     .getAllByRole("row")
@@ -238,12 +253,13 @@ describe("詞彙級別檢查：處理超出級別的字", () => {
     };
     const { calls } = mockApi({
       ...baseRoutes(),
+      ...workspaceRoutes(),
       [`GET ${WS}`]: worksheet(),
       [`GET ${WS}/checks`]: [check(WORDS)],
       [`POST ${WS}/checks/41/suggest`]: suggestions,
       [`POST ${WS}/checks/41/apply`]: applied,
     });
-    renderApp("/worksheets/11/check");
+    await openCheck(user);
     await screen.findByRole("heading", { name: "超出目標級別的詞" });
 
     // A key word cannot be replaced; the suggestion says why.
@@ -323,6 +339,7 @@ describe("詞彙級別檢查：處理超出級別的字", () => {
     const user = userEvent.setup();
     mockApi({
       ...baseRoutes(),
+      ...workspaceRoutes(),
       [`GET ${WS}`]: worksheet(),
       [`GET ${WS}/checks`]: [check(WORDS)],
       [`POST ${WS}/checks/41/suggest`]: {
@@ -356,7 +373,7 @@ describe("詞彙級別檢查：處理超出級別的字", () => {
         ],
       } satisfies WsVocabSuggestions,
     });
-    renderApp("/worksheets/11/check");
+    await openCheck(user);
     await screen.findByRole("heading", { name: "超出目標級別的詞" });
     await user.click(screen.getByRole("radio", { name: "enormous：換字" }));
     await user.click(screen.getByRole("button", { name: "請 Manna 建議（1 個字）" }));
@@ -370,12 +387,13 @@ describe("詞彙級別檢查：處理超出級別的字", () => {
     const user = userEvent.setup();
     mockApi({
       ...baseRoutes(),
+      ...workspaceRoutes(),
       [`GET ${WS}`]: worksheet(),
       [`GET ${WS}/checks`]: [check(WORDS)],
       [`POST ${WS}/checks/41/apply`]: () =>
         respond(409, { error: { code: "conflict", message: "學習單在這次分析之後改過了，請重新分析，再處理超出級別的字。" } }),
     });
-    renderApp("/worksheets/11/check");
+    await openCheck(user);
     await screen.findByRole("heading", { name: "超出目標級別的詞" });
     await user.click(screen.getByRole("button", { name: "全部不處理" }));
     await user.click(screen.getByRole("button", { name: "套用到學習單（3 個字）" }));
@@ -385,16 +403,14 @@ describe("詞彙級別檢查：處理超出級別的字", () => {
   it("shows only the old list for a stale result", async () => {
     mockApi({
       ...baseRoutes(),
+      ...workspaceRoutes(),
       [`GET ${WS}`]: worksheet(),
       [`GET ${WS}/checks`]: [check(WORDS, { stale: true })],
     });
-    const { router } = renderApp("/worksheets/11/check");
+    await openCheck(userEvent.setup());
     await screen.findByRole("heading", { name: "超出目標級別的詞" });
     expect(screen.queryByRole("button", { name: "全部提供字義" })).not.toBeInTheDocument();
     expect(screen.getByText(/學習單之後改過，請重新分析/)).toBeInTheDocument();
-    await userEvent.setup().click(screen.getByRole("link", { name: "回學習單修改" }));
-    expect(await screen.findByRole("complementary", { name: "目前的學習單" })).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe("/prep/100011");
   });
 
   it("shows the Glossary in the editor and takes an entry off the version shown", async () => {

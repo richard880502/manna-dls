@@ -41,7 +41,7 @@ components/worksheet/workspace/
   DisplayPopover.tsx       顯示設定
   InfoPopover.tsx          ⓘ 說明
   PrintPreviewDialog.tsx   列印樣式預覽（SheetPreview 唯讀）
-  VocabCheckDialog.tsx     詞彙檢查（內容抽自 WorksheetCheckPage，頁面改為包同一個元件）
+  VocabCheckDialog.tsx     詞彙檢查（內容抽自原本的 WorksheetCheckPage；那一頁已刪除，#400）
   VersionMenu.tsx          「第 N 版 ▾」：為這一版命名…、版本紀錄
   NameVersionDialog.tsx    為這一版命名
   VersionHistory.tsx       （搬入）版本紀錄＋名字
