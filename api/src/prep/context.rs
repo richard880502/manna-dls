@@ -3,10 +3,7 @@
 use serde_json::{json, Value};
 
 use super::store::{self, SessionRow, TurnRow};
-use super::{
-    chip_label, is_worksheet_kind, CurriculumRef, KIND_ACTIVITY, KIND_ASK, KIND_CHAT, KIND_KIT,
-    KIND_RESOURCES,
-};
+use super::{CurriculumRef, TurnKind};
 use crate::curriculum::CurriculumItem;
 use crate::error::{AppError, AppResult};
 use crate::materials::store as material_store;
@@ -123,14 +120,16 @@ async fn turn_summary(db: &sqlx::PgPool, t: &TurnRow) -> AppResult<String> {
         return Ok("（還在處理中）".to_string());
     }
     let r = t.result.clone().unwrap_or(Value::Null);
-    let text = match t.kind.as_str() {
-        KIND_KIT => format!(
+    let text = match t.kind {
+        TurnKind::Kit => format!(
             "教學套件：{}；{}",
             r["title"].as_str().unwrap_or("教學活動規劃"),
             worksheet_summary(db, t.worksheet_id).await
         ),
-        k if is_worksheet_kind(k) => worksheet_summary(db, t.worksheet_id).await,
-        KIND_ACTIVITY => {
+        TurnKind::Worksheet | TurnKind::Assessment | TurnKind::Comprehension | TurnKind::Tiered => {
+            worksheet_summary(db, t.worksheet_id).await
+        }
+        TurnKind::Activity => {
             let steps: Vec<String> = r["steps"]
                 .as_array()
                 .map(|a| {
@@ -151,7 +150,7 @@ async fn turn_summary(db: &sqlx::PgPool, t: &TurnRow) -> AppResult<String> {
                 steps.join("；")
             )
         }
-        KIND_RESOURCES => {
+        TurnKind::Resources => {
             let codes: Vec<&str> = r["curriculum"]
                 .as_array()
                 .map(|a| a.iter().filter_map(|c| c["code"].as_str()).collect())
@@ -162,8 +161,8 @@ async fn turn_summary(db: &sqlx::PgPool, t: &TurnRow) -> AppResult<String> {
                 format!("找到的課綱條目：{}", codes.join("、"))
             }
         }
-        KIND_ASK => r["answer"].as_str().unwrap_or_default().to_string(),
-        KIND_CHAT => {
+        TurnKind::Ask => r["answer"].as_str().unwrap_or_default().to_string(),
+        TurnKind::Chat => {
             let changes: Vec<String> = r["changes"]
                 .as_array()
                 .map(|a| {
@@ -185,11 +184,11 @@ async fn turn_summary(db: &sqlx::PgPool, t: &TurnRow) -> AppResult<String> {
                 format!("{answer} ｜改了：{}", changes.join("；"))
             }
         }
-        _ => r["reply"].as_str().unwrap_or_default().to_string(),
+        TurnKind::Revise => r["reply"].as_str().unwrap_or_default().to_string(),
     };
     Ok(clip_chars(
         text.trim(),
-        if t.kind == KIND_CHAT { 700 } else { 300 },
+        if t.kind == TurnKind::Chat { 700 } else { 300 },
     ))
 }
 
@@ -202,28 +201,20 @@ pub(super) async fn recent_turns_n(
     n: usize,
 ) -> AppResult<(Vec<Value>, String)> {
     let mut recent = Vec::new();
+    let mut lines = Vec::new();
     for t in &store::recent_turns(db, session_id, seq, n).await? {
-        recent.push(json!({
-            "kind": t.kind,
-            "request": clip_chars(&t.request, 300),
-            "summary": turn_summary(db, t).await?,
-        }));
+        let request = clip_chars(&t.request, 300);
+        let summary = turn_summary(db, t).await?;
+        lines.push(format!(
+            "- {}｜教師：{request}｜結果：{summary}",
+            t.kind.label()
+        ));
+        recent.push(json!({ "kind": t.kind, "request": request, "summary": summary }));
     }
     let text = if recent.is_empty() {
         "（這是這段對話的第一個問題）".to_string()
     } else {
-        recent
-            .iter()
-            .map(|r| {
-                format!(
-                    "- {}｜教師：{}｜結果：{}",
-                    chip_label(r["kind"].as_str().unwrap_or_default()),
-                    r["request"].as_str().unwrap_or_default(),
-                    r["summary"].as_str().unwrap_or_default()
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
+        lines.join("\n")
     };
     Ok((recent, text))
 }

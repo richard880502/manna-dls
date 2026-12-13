@@ -25,10 +25,8 @@ use crate::prep::run::{self, TurnInput};
 use crate::prep::selfcheck::{self, SiopCheck};
 use crate::prep::store::{self, Session, SessionRow, Summary};
 use crate::prep::{
-    chip_label, is_worksheet_kind, ActivityPlan, SessionOptions, AUTO_TITLE_CHARS, KINDS,
-    KIND_ACTIVITY, KIND_ASK, KIND_CHAT, KIND_KIT, KIND_RESOURCES, KIND_REVISE, KIND_TIERED,
-    KIND_WORKSHEET, MAX_REQUEST_CHARS, MAX_TITLE_CHARS, MAX_TOPIC_CHARS, STATUS_DONE,
-    STATUS_RUNNING,
+    ActivityPlan, SessionOptions, TurnKind, AUTO_TITLE_CHARS, MAX_REQUEST_CHARS, MAX_TITLE_CHARS,
+    MAX_TOPIC_CHARS, STATUS_DONE, STATUS_RUNNING,
 };
 use crate::request_images as prep_images;
 use crate::routes::http::{download, sandboxed};
@@ -83,14 +81,14 @@ pub async fn list(
 
 /// A kind the server makes turns of. `ask` and `revise` were replaced by `chat`: earlier turns
 /// still load, but no new ones are made.
-fn check_kind(kind: &str) -> AppResult<()> {
-    if !KINDS.contains(&kind) {
+fn check_kind(kind: &str) -> AppResult<TurnKind> {
+    let Some(kind) = TurnKind::parse(kind) else {
         return Err(AppError::bad_request(MSG_KIND));
-    }
-    if matches!(kind, KIND_ASK | KIND_REVISE) {
+    };
+    if matches!(kind, TurnKind::Ask | TurnKind::Revise) {
         return Err(AppError::bad_request(MSG_LEGACY_KIND));
     }
-    Ok(())
+    Ok(kind)
 }
 
 fn check_request(request: &str) -> AppResult<String> {
@@ -100,9 +98,9 @@ fn check_request(request: &str) -> AppResult<String> {
 }
 
 /// The request a turn records: the teacher's words, or the chip's label.
-fn request_or_label(kind: &str, request: String) -> String {
+fn request_or_label(kind: TurnKind, request: String) -> String {
     if request.is_empty() {
-        chip_label(kind).to_string()
+        kind.label().to_string()
     } else {
         request
     }
@@ -170,13 +168,13 @@ async fn spawn_turn(
     state: &AppState,
     teacher: &AuthTeacher,
     session: SessionRow,
-    kind: &str,
+    kind: TurnKind,
     request: &str,
     worksheet_id: Option<i64>,
     image_ids: &[i64],
 ) -> AppResult<i64> {
     // A worksheet turn follows the session's template; it waits while that is extracting.
-    let template_id = if kind == KIND_WORKSHEET {
+    let template_id = if kind == TurnKind::Worksheet {
         session.template_id
     } else {
         None
@@ -250,13 +248,12 @@ pub async fn create(
     ApiJson(req): ApiJson<CreateSession>,
 ) -> AppResult<(StatusCode, Json<Session>)> {
     let db = &state.db;
-    let kind = req.kind.trim();
-    check_kind(kind)?;
+    let kind = check_kind(req.kind.trim())?;
     // The worksheet sample (照我的學習單做); a template given as well wins.
     let sample_id = req
         .template_material_id
         .filter(|_| req.template_id.is_none());
-    if sample_id.is_some() && kind != KIND_WORKSHEET {
+    if sample_id.is_some() && kind != TurnKind::Worksheet {
         return Err(AppError::bad_request(MSG_SAMPLE_KIND));
     }
     let request = check_request(req.request.as_deref().unwrap_or_default())?;
@@ -278,15 +275,25 @@ pub async fn create(
         .filter(|m| !m.text.trim().is_empty() || m.title.is_some());
     let has_material = req.material_id.is_some() || pasted.is_some();
     match kind {
-        KIND_CHAT if request.is_empty() => {
+        TurnKind::Chat if request.is_empty() => {
             return Err(AppError::bad_request("請寫下你想問 Manna 的問題。"))
         }
-        KIND_RESOURCES if !has_material && topic.is_none() => {
+        TurnKind::Resources if !has_material && topic.is_none() => {
             return Err(AppError::bad_request(MSG_NEEDS_MATERIAL_OR_TOPIC))
         }
-        KIND_CHAT | KIND_RESOURCES => {}
-        _ if !has_material => return Err(AppError::bad_request(MSG_NEEDS_MATERIAL)),
-        _ => {}
+        TurnKind::Chat | TurnKind::Resources => {}
+        TurnKind::Worksheet
+        | TurnKind::Assessment
+        | TurnKind::Activity
+        | TurnKind::Ask
+        | TurnKind::Revise
+        | TurnKind::Comprehension
+        | TurnKind::Tiered
+        | TurnKind::Kit => {
+            if !has_material {
+                return Err(AppError::bad_request(MSG_NEEDS_MATERIAL));
+            }
+        }
     }
     if let Some(class_id) = req.class_id {
         owned_class(db, class_id, teacher.id()).await?;
@@ -803,19 +810,17 @@ pub async fn create_turn(
     store::refresh(&state, id).await?;
     let turns = store::turns(db, id).await?;
     let kind = match req.kind.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
-        Some(k) => {
-            check_kind(k)?;
-            k.to_string()
-        }
+        Some(k) => check_kind(k)?,
         // The bottom bar.
-        None => KIND_CHAT.to_string(),
+        None => TurnKind::Chat,
     };
-    let kind = kind.as_str();
     // Pictures go with a chat message only (the other turns do not read them).
-    if !req.image_ids.is_empty() && kind != KIND_CHAT {
+    if !req.image_ids.is_empty() && kind != TurnKind::Chat {
         return Err(AppError::bad_request("只有對話的訊息可以附上圖片。"));
     }
-    if req.worksheet_id.is_some() && !matches!(kind, KIND_CHAT | KIND_TIERED | KIND_ACTIVITY) {
+    if req.worksheet_id.is_some()
+        && !matches!(kind, TurnKind::Chat | TurnKind::Tiered | TurnKind::Activity)
+    {
         return Err(AppError::bad_request(
             "只有對話、差異化學習單或課堂活動可以指定來源學習單。",
         ));
@@ -828,13 +833,15 @@ pub async fn create_turn(
         .is_some_and(|t| !t.trim().is_empty());
     let mut worksheet_id = None;
     match kind {
-        KIND_CHAT if request.is_empty() => return Err(AppError::bad_request(MSG_NEEDS_REQUEST)),
-        KIND_RESOURCES if !has_material && !has_topic => {
+        TurnKind::Chat if request.is_empty() => {
+            return Err(AppError::bad_request(MSG_NEEDS_REQUEST))
+        }
+        TurnKind::Resources if !has_material && !has_topic => {
             return Err(AppError::bad_request(MSG_NEEDS_MATERIAL_OR_TOPIC))
         }
         // 依這份學習單做課堂活動 (#351): the plan reads that worksheet's material, so the
         // conversation needs none (one opened for a worksheet has none).
-        KIND_ACTIVITY if req.worksheet_id.is_some() => {
+        TurnKind::Activity if req.worksheet_id.is_some() => {
             let wid = session_worksheet(db, teacher.id(), id, req.worksheet_id).await?;
             if ws_ai::is_running(&state, wid).await? {
                 return Err(AppError::Conflict(
@@ -843,22 +850,29 @@ pub async fn create_turn(
             }
             worksheet_id = Some(wid);
         }
-        k if (is_worksheet_kind(k) || k == KIND_ACTIVITY) && !has_material => {
+        TurnKind::Worksheet
+        | TurnKind::Assessment
+        | TurnKind::Comprehension
+        | TurnKind::Tiered
+        | TurnKind::Kit
+        | TurnKind::Activity
+            if !has_material =>
+        {
             let had = turns
                 .iter()
-                .any(|t| !matches!(t.kind.as_str(), KIND_ASK | KIND_RESOURCES | KIND_CHAT));
+                .any(|t| !matches!(t.kind, TurnKind::Ask | TurnKind::Resources | TurnKind::Chat));
             return Err(AppError::bad_request(if had {
                 MSG_MATERIAL_DELETED
             } else {
                 MSG_NEEDS_MATERIAL
             }));
         }
-        KIND_TIERED => {
+        TurnKind::Tiered => {
             if let Some(wid) = req.worksheet_id {
                 if !turns.iter().any(|t| {
                     t.worksheet_id == Some(wid)
                         && t.status == STATUS_DONE
-                        && crate::prep::is_differentiation_source(&t.kind)
+                        && t.kind.is_differentiation_source()
                 }) {
                     return Err(AppError::not_found("找不到可用來做差異化的學習單。"));
                 }
@@ -869,14 +883,21 @@ pub async fn create_turn(
                 worksheet_id = Some(wid);
             }
         }
-        KIND_CHAT => {
+        TurnKind::Chat => {
             // The worksheet asked for, which must be one of this session's; else the latest.
             worksheet_id = match req.worksheet_id {
                 Some(_) => Some(session_worksheet(db, teacher.id(), id, req.worksheet_id).await?),
                 None => store::revise_target(db, id).await?,
             };
         }
-        _ => {}
+        TurnKind::Worksheet
+        | TurnKind::Assessment
+        | TurnKind::Activity
+        | TurnKind::Resources
+        | TurnKind::Ask
+        | TurnKind::Revise
+        | TurnKind::Comprehension
+        | TurnKind::Kit => {}
     }
     if turns
         .iter()
@@ -884,7 +905,7 @@ pub async fn create_turn(
     {
         return Err(AppError::Conflict(store::MSG_BUSY.to_string()));
     }
-    let retry = if kind == KIND_WORKSHEET {
+    let retry = if kind == TurnKind::Worksheet {
         template_to_retry(&state, teacher.id(), &session).await?
     } else {
         None
@@ -979,7 +1000,7 @@ pub async fn kit(
 ) -> AppResult<Response> {
     let db = &state.db;
     let (session, turn) = export_turn(&state, &teacher, id, turn_id, &q).await?;
-    if turn.kind != KIND_KIT {
+    if turn.kind != TurnKind::Kit {
         return Err(AppError::bad_request(MSG_NOT_KIT));
     }
     if turn.status == STATUS_RUNNING {
@@ -1050,7 +1071,7 @@ pub async fn activity(
     ApiQuery(q): ApiQuery<KitQuery>,
 ) -> AppResult<Response> {
     let (session, turn) = export_turn(&state, &teacher, id, turn_id, &q).await?;
-    if turn.kind != KIND_ACTIVITY {
+    if turn.kind != TurnKind::Activity {
         return Err(AppError::bad_request(MSG_NOT_ACTIVITY));
     }
     if turn.status == STATUS_RUNNING {

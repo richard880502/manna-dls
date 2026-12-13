@@ -5,10 +5,7 @@ use serde_json::Value;
 use super::activity::teacher_request;
 use super::run::{TurnInput, MSG_MATERIAL_GONE};
 use super::store::{self};
-use super::{
-    output_of, warmup_ideas, ActivityPlan, KIND_ACTIVITY, KIND_ASSESSMENT, KIND_TIERED,
-    KIND_WORKSHEET,
-};
+use super::{warmup_ideas, ActivityPlan, TurnKind, KIND_ACTIVITY};
 use crate::application::worksheets::{CreateOverrides, CreateWorksheet, WorksheetService};
 use crate::error::{AppError, AppResult};
 use crate::text::clip_chars;
@@ -73,10 +70,10 @@ pub(super) async fn start_worksheet(state: &AppState, input: &TurnInput) -> AppR
     let Some(material_id) = session.material_id else {
         return Err(AppError::bad_request(MSG_MATERIAL_GONE));
     };
-    let kind = input.turn.kind.as_str();
-    let assessment = kind == KIND_ASSESSMENT;
+    let kind = input.turn.kind;
+    let assessment = kind == TurnKind::Assessment;
     // The template the turn recorded when it started (the session's then).
-    let template_id = if kind == KIND_WORKSHEET {
+    let template_id = if kind == TurnKind::Worksheet {
         input.turn.template_id
     } else {
         None
@@ -100,7 +97,7 @@ pub(super) async fn start_worksheet(state: &AppState, input: &TurnInput) -> AppR
         }
     } else {
         CreateOverrides {
-            warmup: if kind == KIND_WORKSHEET && template_id.is_none() {
+            warmup: if kind == TurnKind::Worksheet && template_id.is_none() {
                 plan_warmup(db, session.id).await?
             } else {
                 Vec::new()
@@ -110,11 +107,8 @@ pub(super) async fn start_worksheet(state: &AppState, input: &TurnInput) -> AppR
         }
     };
     let mut request = teacher_request(db, input).await?;
-    let mut settings = session
-        .options
-        .0
-        .settings_patch(output_of(kind), !assessment);
-    if let (KIND_TIERED, Some(source_id)) = (kind, input.worksheet_id) {
+    let mut settings = session.options.0.settings_patch(kind.output(), !assessment);
+    if let (TurnKind::Tiered, Some(source_id)) = (kind, input.worksheet_id) {
         let source = ws_store::owned(db, source_id, teacher_id).await?;
         let current = ws_store::latest(db, source_id).await?;
         let sheet = project(
