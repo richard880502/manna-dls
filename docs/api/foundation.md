@@ -61,15 +61,9 @@ interface AiResult<T> {
 }
 
 interface CoreAssistOutput { level: 1 | 2 | 3; text: string; }
-interface PlanSuggestion {
-  title: string; body: string;
-  activity_type: string | null; icap_level: IcapLevel | null;
-  citations: string[];             // item_code，至少一個
-}
-interface PlanSuggestOutput { kb_empty: boolean; suggestions: PlanSuggestion[]; }  // kb_empty=true 時 suggestions 為空，前端顯示「知識庫查無」
 ```
 
-`/api/core/assist`、`/api/lessons/:id/suggestions`、`/api/units/:id/material-focuses` 每次請求最多呼叫模型兩次：輸出沒通過檢查、模型拒答、輸出讀不懂，或寫到 `max_tokens`（記成 `blocked`，`output` 留下失控的摘錄，見「輸出失控」）時重新產生一次；第 2 次是另一筆 `ai_interactions`（`attempt = 2`，`retry_of` 指向第 1 筆）。逾時與供應商錯誤不重試。每一筆都記 token 用量與自動重試的次數（`usage.transport_retries`，成功與失敗的呼叫都記）。
+`/api/core/assist` 每次請求最多呼叫模型兩次：輸出沒通過檢查、模型拒答、輸出讀不懂，或寫到 `max_tokens`（記成 `blocked`，`output` 留下失控的摘錄，見「輸出失控」）時重新產生一次；第 2 次是另一筆 `ai_interactions`（`attempt = 2`，`retry_of` 指向第 1 筆）。逾時與供應商錯誤不重試。每一筆都記 token 用量與自動重試的次數（`usage.transport_retries`，成功與失敗的呼叫都記）。
 
 ## 端點
 
@@ -107,7 +101,6 @@ interface PlanSuggestOutput { kb_empty: boolean; suggestions: PlanSuggestion[]; 
 | PUT | `/api/lessons/:id/core-links` | `{ focus_ids: number[] }`（0–3 個，必須屬於同單元） | `{ focus_ids: number[] }` |
 | GET | `/api/siop` | – | `Array<{ id: number; internal_id: string; component: string; summary: string }>`（只回已核准） |
 | PUT | `/api/lessons/:id/siop` | `{ siop_feature_ids: number[] }` | `{ siop_feature_ids: number[] }` |
-| POST | `/api/lessons/:id/suggestions` | `{ request_note?: string }` | `AiResult<PlanSuggestOutput>` |
 | POST | `/api/ai/:interaction_id/decision` | `{ item_index?: number; decision: "adopt" \| "revise" \| "reject" \| "answer" \| "skip"; revised_content?: string; reason?: "source_problem" \| "curriculum_mismatch" \| "not_feasible" \| "unclear" \| "better_idea" \| "other"; reason_note?: string; thumbs?: "up" \| "down" }` | `{ ok: true }` |
 | POST | `/api/scaffold-events` | `{ scaffold_code: string; action: "show" \| "expand" \| "use" \| "skip"; trigger?: string; dwell_ms?: number }` | `{ ok: true }` |
 | GET | `/api/teacher-cases` | query：`q?`（搜尋字，規則見 `docs/SEARCH.md`：以空白或 `、，,；;。` 分詞，每個詞都要出現在某個欄位；英文單字要完整、其餘照片段比對） | `Array<{ case_code: string; school_track: "general" \| "vocational" \| "both"; grade: string; topic: string; summary: string; details: string; match?: { fields: string[]; snippet: string \| null } }>`（只回已核准；依教師學校類型過濾，含 both）。搜尋欄位與權重：`code`＝case_code 8、`topic` 5、`grade` 3、`summary` 2、`details` 1。有搜尋字時依相關程度（高到低）再依 `case_code` 排；沒有時依 `case_code`。`match` 只在有搜尋字時出現：`{ fields: string[]; snippet: string \| null }`，`fields` 是有詞出現的欄位名，`snippet` 是 `details` 第一個命中處前後約 110 字（沒有命中為 null） |
@@ -178,14 +171,6 @@ interface LessonDetail { /* 原欄位… */ effective_class_profile: string; }  
 // LessonStep 新增（皆可空）
 interface LessonStep { /* 原欄位… */ duration_min: number | null; support_note: string; extension_note: string; }
 
-// PlanSuggestion 新增
-interface PlanSuggestion { /* 原欄位… */ duration_min: number | null; support_note: string | null; extension_note: string | null; }
-
-// 教材優先：AI 從教材提出的候選學習重點
-interface MaterialCandidate { big_idea: string; rationale: string; excerpt: string; }  // excerpt 必須逐字出自教師貼上的教材
-interface MaterialFocusesOutput { candidates: MaterialCandidate[]; }  // 3–5 項；教材不足時可為空
-interface UnitMaterial { id: number; filename: string; char_count: number; created_at: string; }
-
 // AiContext：每次 AI 回應附上「Manna 已帶入的資訊」，給 P3 選了 ai_communication 的教師看
 interface AiContextItem { label: string; preview: string; }   // 例：{label:"班級特性", preview:"高一普通班，…"}
 // AiResult<T> 新增欄位：context: AiContextItem[]
@@ -203,21 +188,16 @@ interface AiContextItem { label: string; preview: string; }   // 例：{label:"�
 | PUT | `/api/units/:id` | `{ title?; prep_route?; class_profile? }` | `Unit`。prep_route 變更寫入 usage_logs（event=`prep_route_changed`）；`route_choice_enabled=false` 時改 prep_route 回 409 |
 | PUT | `/api/lessons/:id` | `{ title?; lesson_date?; class_description?; my_example? }` | `LessonDetail` |
 | POST | `/api/lessons/:id/versions` | steps 帶新欄位 | 同原本 |
-| GET | `/api/units/:id/materials` | – | `UnitMaterial[]` |
-| POST | `/api/units/:id/materials` | `{ text: string; filename?: string }`（手動貼上的教材文字，上限 50,000 字） | `UnitMaterial` |
-| DELETE | `/api/units/:id/materials/:mid` | – | `{ ok: true }`（**實際刪除**原文與切塊，規格 4.5） |
-| POST | `/api/units/:id/material-focuses` | `{ material_id: number }` | `AiResult<MaterialFocusesOutput>`；檢核：每項 excerpt 必須是教材原文的子字串、big_idea 含中文 |
 | POST | `/api/scaffold-events` | 原欄位；`trigger` 可帶 `preference:hardest=differentiation` 這類值 | 同原本 |
 | GET | `/api/admin/settings` | – | `{ route_choice_enabled: boolean }` |
 | PUT | `/api/admin/settings` | `{ route_choice_enabled: boolean }` | 同上 |
 
 ## AI 行為變更（提示詞 v2，舊版保留）
 
-- 所有 AI 呼叫帶入：有效班級特性、（備課建議）我的範例、教師偏好的 `detail`（concise＝每項正文兩句內；medium＝三句內；detailed＝五句內）。
+- 所有 AI 呼叫帶入：有效班級特性、教師偏好的 `detail`（concise＝每項正文兩句內；medium＝三句內；detailed＝五句內）。
 - CoRe 第二層：偏好 `hardest` 含 `goal` 時，思考面向強調選文理由、語言以外的內容目標、與課綱及考點的連結。仍只給面向、不給答案。
-- 備課建議：偏好 `hardest` 含 `differentiation` 或 `timing`（第 1 版的「差異化與時間安排」拆成兩項，#282）時，每項建議必須填 `duration_min`、`support_note`、`extension_note`；其他情況可為 null。時間在前端標示「AI 估計，請依班級調整」。
 - 教學年資（#287）：AI 呼叫的 `input_snapshot.preferences` 記 `experience_band`（有起始學年度時是四級 `0-3`／`4-7`／`8-15`／`16+`，`experience_from: "start_year"`；還沒補填時沿用舊答案 `0-2`／`3-9`／`10+`，`experience_from: "legacy"`；都沒有時 null）。目前的提示詞沒有依年資改寫內容，這個欄位是之後依年資調整建議時要用的分級。
-- 新鷹架：`SC-MATERIAL`（教材優先候選重點，content_design_support）、`SC-PREF`（偏好驅動的預設展開，teacher_control_fading）、`SC-CONTEXT`（Manna 已帶入的資訊，teacher_control_fading）。
+- 新鷹架：`SC-MATERIAL`（教材優先候選重點，content_design_support；#400 移除端點後不再使用，資料列保留）、`SC-PREF`（偏好驅動的預設展開，teacher_control_fading）、`SC-CONTEXT`（Manna 已帶入的資訊，teacher_control_fading）。
 
 ---
 
@@ -241,20 +221,13 @@ type ClassProfileSource = "teacher" | "previous_unit" | "preference" | "none";
 // Unit 新增
 interface Unit { /* 原欄位… */ class_profile_source: ClassProfileSource | null; }
 // 建立單元時班級特性的來源；此功能之前建立的單元為 null。之後用 PUT 修改班級特性不會改變它
-
-interface ClassProfileDefault {
-  class_profile: string;
-  source: Exclude<ClassProfileSource, "teacher">;
-  source_unit: { id: number; title: string } | null;   // 只有 previous_unit 時有值
-}
 ```
 
 | 方法 | 路徑 | 請求 | 回應 |
 |---|---|---|---|
-| GET | `/api/units/class-profile-default` | – | `ClassProfileDefault`：現在建立新單元、不帶 `class_profile` 時會用的班級特性與來源。建立表單用它顯示可修改的預填內容，例如「沿用上一個單元『L3 倒裝句』的班級特性，可修改」 |
 | POST | `/api/units` | 同原本 | `Unit`。依上方規則決定預設；來源記在 `units.class_profile_source`，沿用的單元記在 `units.class_profile_source_unit_id`，供研究追溯 |
 
-前端：教師沒有修改預填內容時不帶 `class_profile`（由後端套用預設並記錄來源）；修改過才帶上修改後的文字（記為 `teacher`）。
+前端建立單元時不帶 `class_profile`（由後端套用預設並記錄來源）；帶了就記為 `teacher`。
 
 ## 課例頁首屏與收合（R1）
 

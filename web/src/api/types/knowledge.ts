@@ -190,7 +190,7 @@ export interface VocabularyOccurrence {
   col: number;
   note?: string;
   context?: string;
-  kind?: "hyphenated" | "compound" | "phrase";
+  kind?: "hyphenated" | "compound";
   component_levels?: { part: string; level: number | null }[];
   listed_as_single_word_level?: number;
   category?: string;

@@ -58,7 +58,6 @@ when `CI` is set, where they fail. Tests always use the fake AI provider; no net
 | `ADMIN_BOOTSTRAP_EMAIL` | – | while there is no `PI-001`, the Google account with this Email becomes `PI-001` (pi, general) on its first sign-in |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | – | Google sign-in, the only way in; all three or none |
 | `IDENTITY_KEY` | – | 32 bytes, base64: encrypts the stored Emails. Required with Google sign-in; back it up |
-| `RAG_TOP_K` | `8` | knowledge items retrieved per suggestion request |
 | `EMBEDDING_PROVIDER` | `none` | `openai_compatible` \| `fake` \| `none`: semantic index for hybrid retrieval. Invalid settings disable it with a warning instead of failing startup |
 | `EMBEDDING_BASE_URL` | – | required for `openai_compatible`; we POST `{base}/embeddings` |
 | `EMBEDDING_API_KEY` | – | bearer token (NCHC: separate from the chat key); never logged |
@@ -88,22 +87,20 @@ Application/provider dependency rules and the refactoring boundaries: [ARCHITECT
 | `src/config.rs` | env parsing and validation |
 | `src/auth.rs` | bearer sessions (SHA-256 of tokens only), role checks |
 | `src/google_login.rs`, `src/identity.rs` | Google sign-in and registration; Email encryption and hashing |
-| `src/routes/` | `units` (incl. prep route), `core` (CoRe + assist), `lessons` (versions, links, SIOP), `suggestions` (RAG), `materials` (pasted unit materials, 教材優先 candidates), `preferences` (onboarding P1–P6), `feedback` (decisions, scaffold events, teacher cases), `admin` (incl. settings) |
+| `src/routes/` | `units` (incl. prep route), `core` (CoRe + assist), `lessons` (versions, links, SIOP), `preferences` (onboarding P1–P6), `feedback` (decisions, scaffold events, teacher cases), `admin` (incl. settings) |
 | `src/preferences.rs`, `src/settings.rs` | preference question set + answer types; `app_settings` (`route_choice_enabled`) |
 | `src/ai/` | provider abstraction: `anthropic` (raw HTTP), `openai` (compatible), `fake`; `schemas` (structured output); `pipeline` (log → call → check → regenerate once → blocked/shown/timeout/error) |
 | `src/checks.rs` | automatic output checks (citations, track, language, 大考-level ↔ CEFR/grade heuristic, pasteable-answer heuristic, single question) |
 | `src/retrieval.rs` | keyword retrieval (English words + CJK bigrams), track-filtered; hybrid ranking (`fuse`: weighted RRF with embedding similarity) with keyword fallback; `retrieval_logs` |
 | `src/embedding.rs`, `src/kb_embeddings.rs` | embedding provider (`openai_compatible`, deterministic `fake`, query cache, timeouts); what is embedded per item and the background indexing job (`knowledge_embeddings`, `embedding_jobs`) |
-| `src/prompts.rs` | prompt versions from `prompt_versions`, `{{placeholder}}` rendering; required context (class profile, length preference…) is appended when a template lacks its placeholder; `redacted` keeps deletable text (materials, 我的範例) out of AI input snapshots |
+| `src/prompts.rs` | prompt versions from `prompt_versions`, `{{placeholder}}` rendering; required context (class profile, length preference…) is appended when a template lacks its placeholder; `redacted` keeps deletable text (materials, conversation turns) out of AI input snapshots |
 | `migrations/` | `0001_init.sql` schema, `0002_seed.sql` prompts v1, scaffolds, DEMO SIOP/knowledge items, `0003_onboarding.sql` preferences, settings, prep routes, step fields, prompts v2 + `material_focuses`, SC-MATERIAL/SC-PREF/SC-CONTEXT |
 
 ### Fake provider markers (tests)
 
-Text in the request (e.g. a lesson `request_note` or a CoRe answer) containing `FAKE_TIMEOUT`,
-`FAKE_ERROR`, `FAKE_REFUSAL`, `FAKE_BLOCK` (fails checks on both attempts), `FAKE_BLOCK_ONCE`
-(fails once, regeneration passes) or `FAKE_KB_EMPTY` simulates that outcome; `FAKE_NO_DIFF`
-leaves the plan-suggestion differentiation fields null. Material candidates quote sentences of
-the pasted material verbatim (put a marker in the material text to trigger a failure).
+Text in the request (e.g. a CoRe answer) containing `FAKE_TIMEOUT`, `FAKE_ERROR`,
+`FAKE_REFUSAL`, `FAKE_BLOCK` (fails checks on both attempts) or `FAKE_BLOCK_ONCE` (fails once,
+regeneration passes) simulates that outcome.
 
 ### Seed content
 

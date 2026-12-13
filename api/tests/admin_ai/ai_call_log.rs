@@ -160,7 +160,7 @@ async fn the_older_features_runner_keeps_the_retries_of_a_call_that_succeeded() 
     let ai = app.state.ai.active();
     let meta = InteractionMeta {
         teacher_id: teacher,
-        module: "plan_suggest",
+        module: "core_assist",
         unit_id: None,
         lesson_id: None,
         scaffold_id: None,

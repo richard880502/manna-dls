@@ -420,87 +420,67 @@ async fn hybrid_search_fuses_both_rankings_and_keeps_the_filters() {
     assert_eq!(codes(&listed), ["T-G-LISTEN", "T-G-READ", "T-G-WRITE"]);
 }
 
-async fn lesson_with_plan(app: &common::TestApp, t: &str, title: &str, objective: &str) -> i64 {
-    let unit = app.create_unit(t, "Unit RAG").await;
-    let lid = app.create_lesson(t, unit, title).await;
-    let (s, v) = app
-        .post(
-            &format!("/api/lessons/{lid}/versions"),
-            Some(t),
-            json!({ "objective": objective, "steps": [
-                { "position": 1, "activity_type": "全班講解", "icap_level": "passive",
-                  "content": "skim the passage" }] }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    lid
+/// Hybrid curriculum retrieval for `query` (the default scope of a general-track teacher), logged
+/// the way the prep and SOP flows log it; returns the logged row.
+async fn retrieve_and_log(
+    app: &common::TestApp,
+    query: &str,
+) -> (Vec<String>, String, Option<String>, Option<String>, Value) {
+    let found = retrieval::retrieve_curriculum_hybrid(
+        &app.state.db,
+        &app.state.embedder,
+        "general",
+        &CurriculumFilter::default(),
+        query,
+        8,
+    )
+    .await
+    .unwrap();
+    let codes: Vec<String> = found
+        .items
+        .iter()
+        .map(|s| s.item.item_code.clone())
+        .collect();
+    retrieval::log(&app.db, None, query, "general", &codes, &found.trace)
+        .await
+        .unwrap();
+    sqlx::query_as(
+        "SELECT item_codes, method, embedding_model, fallback_reason, candidates
+           FROM retrieval_logs WHERE query_text = $1 ORDER BY id DESC LIMIT 1",
+    )
+    .bind(query)
+    .fetch_one(&app.db)
+    .await
+    .unwrap()
 }
 
 #[tokio::test]
-async fn plan_suggestions_log_the_method_and_the_candidates() {
+async fn hybrid_retrieval_logs_the_method_and_the_candidates() {
     let app = test_app!(with_fake);
     let pi = app.pi_token().await;
-    let teacher = app.teacher("T-001", "general").await;
     import(&app, &pi, &curriculum_csv()).await;
     indexing(&app, &pi, fully_indexed).await;
 
-    let lid = lesson_with_plan(
-        &app,
-        &teacher,
-        "Inversion: Not only … but also",
-        "學生能用 Not only … but also 倒裝句型介紹自己的家鄉",
-    )
-    .await;
-    let (s, r) = app
-        .post(
-            &format!("/api/lessons/{lid}/suggestions"),
-            Some(&teacher),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{r}");
-    assert_eq!(r["status"], "shown", "{r}");
-    let iid = r["interaction_id"].as_i64().unwrap();
-    let (codes, method, model, reason, candidates): (
-        Vec<String>,
-        String,
-        Option<String>,
-        Option<String>,
-        Value,
-    ) = sqlx::query_as(
-        "SELECT item_codes, method, embedding_model, fallback_reason, candidates
-           FROM retrieval_logs WHERE ai_interaction_id = $1",
-    )
-    .bind(iid)
-    .fetch_one(&app.db)
-    .await
-    .unwrap();
+    let query = "短文 主旨";
+    set_vector(&app, "T-G-READ", &fake_embedding(query, 64)).await;
+    let (codes, method, model, reason, candidates) = retrieve_and_log(&app, query).await;
     assert_eq!(method, "hybrid");
     assert_eq!(model.as_deref(), Some("fake-embedding"));
     assert_eq!(reason, None);
-    assert!(codes.contains(&"DEMO-GRM-001".to_string()), "{codes:?}");
-    assert_eq!(codes.len(), 8, "top_k");
+    assert_eq!(codes[0], "T-G-READ", "{codes:?}");
+    for out in ["T-G-JUNIOR", "T-V-READ"] {
+        assert!(!codes.contains(&out.to_string()), "{out} in {codes:?}");
+    }
     let candidates = candidates.as_array().unwrap();
     let logged: Vec<&str> = candidates
         .iter()
         .map(|c| c["item_code"].as_str().unwrap())
         .collect();
     assert_eq!(logged, codes, "candidates are the returned items, in order");
-    let grammar = candidates
-        .iter()
-        .find(|c| c["item_code"] == "DEMO-GRM-001")
-        .unwrap();
-    assert!(grammar["keyword_rank"].is_u64() && grammar["vector_rank"].is_u64());
-    assert!(grammar["similarity"].as_f64().unwrap() > 0.0);
-    assert!(grammar["fused"].as_f64().unwrap() > 0.0);
-    // The interaction snapshot says how the items were found.
-    let snapshot: Value =
-        sqlx::query_scalar("SELECT input_snapshot FROM ai_interactions WHERE id = $1")
-            .bind(iid)
-            .fetch_one(&app.db)
-            .await
-            .unwrap();
-    assert_eq!(snapshot["retrieval"]["method"], "hybrid");
+    let read = &candidates[0];
+    assert!(read["keyword_rank"].is_u64() && read["vector_rank"].is_u64());
+    assert!(read["similarity"].as_f64().unwrap() > 0.99);
+    assert!(read["fused"].as_f64().unwrap() > 0.0);
 }
 
 #[tokio::test]
@@ -532,23 +512,9 @@ async fn without_a_provider_everything_is_keyword_only() {
     let v = search(&app, &teacher, "understanding announcements").await;
     assert!(codes(&v).is_empty());
 
-    let lid = lesson_with_plan(&app, &teacher, "Inversion", "學生能用倒裝句型介紹家鄉").await;
-    let (s, r) = app
-        .post(
-            &format!("/api/lessons/{lid}/suggestions"),
-            Some(&teacher),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{r}");
-    let (method, reason): (String, Option<String>) = sqlx::query_as(
-        "SELECT method, fallback_reason FROM retrieval_logs WHERE ai_interaction_id = $1",
-    )
-    .bind(r["interaction_id"].as_i64().unwrap())
-    .fetch_one(&app.db)
-    .await
-    .unwrap();
-    assert_eq!((method.as_str(), reason), ("keyword", None));
+    let (codes, method, model, reason, _) = retrieve_and_log(&app, "短文 主旨").await;
+    assert_eq!(codes, ["T-G-READ"]);
+    assert_eq!((method.as_str(), model, reason), ("keyword", None, None));
 }
 
 #[tokio::test]
@@ -568,27 +534,12 @@ async fn a_failing_provider_never_breaks_imports_or_retrieval() {
     assert!(error.contains("embedding request failed"), "{error}");
     assert!(!v.to_string().contains("test-embedding-key"), "{v}");
 
-    // Search and suggestions answer from keywords.
+    // Search and retrieval answer from keywords, and the log says why.
     let v = search(&app, &teacher, "短文 主旨").await;
     assert_eq!(v["method"], "keyword");
     assert_eq!(codes(&v), ["T-G-READ"]);
-    let lid = lesson_with_plan(&app, &teacher, "Inversion", "學生能用倒裝句型介紹家鄉").await;
-    let (s, r) = app
-        .post(
-            &format!("/api/lessons/{lid}/suggestions"),
-            Some(&teacher),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{r}");
-    assert_eq!(r["status"], "shown", "{r}");
-    let (method, reason): (String, Option<String>) = sqlx::query_as(
-        "SELECT method, fallback_reason FROM retrieval_logs WHERE ai_interaction_id = $1",
-    )
-    .bind(r["interaction_id"].as_i64().unwrap())
-    .fetch_one(&app.db)
-    .await
-    .unwrap();
+    let (codes, method, _, reason, _) = retrieve_and_log(&app, "短文 主旨").await;
+    assert_eq!(codes, ["T-G-READ"]);
     assert_eq!(method, "keyword");
     assert_eq!(reason.as_deref(), Some("embedding_failed"));
 }
@@ -632,9 +583,16 @@ async fn a_slow_provider_times_out_into_keyword_retrieval() {
         c.embedding = http_provider(format!("{url}/v1"));
         c
     });
-    let found = retrieval::retrieve_hybrid(&state.db, &state.embedder, "general", "短文 主旨", 8)
-        .await
-        .unwrap();
+    let found = retrieval::retrieve_curriculum_hybrid(
+        &state.db,
+        &state.embedder,
+        "general",
+        &CurriculumFilter::default(),
+        "短文 主旨",
+        8,
+    )
+    .await
+    .unwrap();
     assert_eq!(found.trace.fallback_reason, Some("embedding_timeout"));
     assert!(!found.items.is_empty());
 }

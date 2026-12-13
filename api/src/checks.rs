@@ -14,8 +14,6 @@ pub struct CheckResult {
     pub name: &'static str,
     pub passed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub item_index: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
 }
 
@@ -51,13 +49,8 @@ impl CheckResult {
         Self {
             name,
             passed,
-            item_index: None,
             detail,
         }
-    }
-    pub(crate) fn at(mut self, i: usize) -> Self {
-        self.item_index = Some(i);
-        self
     }
 }
 
@@ -192,12 +185,6 @@ pub fn question_mark_count(text: &str) -> usize {
         .chars()
         .filter(|c| matches!(c, '？' | '?'))
         .count()
-}
-
-/// Whitespace-insensitive form used to compare excerpts with the material: every whitespace
-/// character is removed, so line breaks or doubled spaces in either text do not matter.
-pub fn normalize_ws(s: &str) -> String {
-    s.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
 #[cfg(test)]

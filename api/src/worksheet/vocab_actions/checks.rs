@@ -35,7 +35,7 @@ pub(super) fn over_level_word<'a>(
 
 /// The words of `text` above `target`, as the analysis finds them.
 pub(super) fn words_above(text: &str, lex: &Lexicon, target: u8) -> Vec<String> {
-    vocabulary::analyze(text, lex, target, &[])
+    vocabulary::analyze(text, lex, target)
         .above_target
         .into_iter()
         .map(|a| a.base)
@@ -245,8 +245,8 @@ pub fn check_rewrite(
     if new == collapse_ws(original) {
         return Err("句子沒有改。".to_string());
     }
-    let before = vocabulary::analyze(original, lex, target, &[]);
-    let after = vocabulary::analyze(&new, lex, target, &[]);
+    let before = vocabulary::analyze(original, lex, target);
+    let after = vocabulary::analyze(&new, lex, target);
     let chars: Vec<char> = new.chars().collect();
     for base in bases {
         if let Some(e) = after.above_target.iter().find(|a| &a.base == base) {

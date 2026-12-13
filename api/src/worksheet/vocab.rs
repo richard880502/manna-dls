@@ -203,7 +203,7 @@ fn bases_above(text: &str, lex: &Lexicon, target: u8) -> BTreeSet<String> {
     if text.trim().is_empty() {
         return BTreeSet::new();
     }
-    vocabulary::analyze(text, lex, target, &[])
+    vocabulary::analyze(text, lex, target)
         .above_target
         .into_iter()
         .map(|a| a.base)
@@ -359,7 +359,7 @@ pub async fn run(
     if text.trim().is_empty() {
         return Err(AppError::bad_request("學習單還沒有內容可以分析。"));
     }
-    let analysis = vocabulary::analyze(&text, &lexicon, target_level, &[]);
+    let analysis = vocabulary::analyze(&text, &lexicon, target_level);
     let mut kept: BTreeSet<String> = kept_words(db, worksheet.id, level)
         .await?
         .into_iter()

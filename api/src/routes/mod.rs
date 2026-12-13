@@ -20,7 +20,6 @@ pub mod knowledge;
 pub mod lessons;
 pub mod library;
 pub mod library_admin;
-pub mod materials;
 mod me_tags;
 mod memory;
 mod notifications;
@@ -31,7 +30,6 @@ pub mod remote;
 pub mod runs;
 mod session;
 pub mod sop;
-pub mod suggestions;
 pub mod templates;
 pub mod units;
 pub mod upload;
@@ -262,23 +260,10 @@ pub fn api_router() -> Router<AppState> {
         .route("/search", get(me_tags::search))
         .route("/units", get(units::list).post(units::create))
         .route(
-            "/units/class-profile-default",
-            get(units::get_class_profile_default),
-        )
-        .route(
             "/units/{id}",
             get(units::get_one).put(units::update).delete(units::delete),
         )
         .route("/units/{id}/delete-preview", get(units::delete_preview))
-        .route(
-            "/units/{id}/materials",
-            get(materials::list).post(materials::create),
-        )
-        .route("/units/{id}/materials/{mid}", delete(materials::remove))
-        .route(
-            "/units/{id}/material-focuses",
-            post(materials::material_focuses),
-        )
         // classes and the design library (Phase 1.4)
         .route("/classes", get(classes::list).post(classes::create))
         .route("/classes/order", put(classes::reorder))
@@ -333,7 +318,6 @@ pub fn api_router() -> Router<AppState> {
         .route("/lessons/{id}/core-links", put(lessons::set_core_links))
         .route("/siop", get(lessons::list_siop))
         .route("/lessons/{id}/siop", put(lessons::set_siop))
-        .route("/lessons/{id}/suggestions", post(suggestions::suggest))
         .route("/lessons/{id}/sop", get(sop::get).put(sop::put))
         .route("/lessons/{id}/sop/material", put(sop::put_material))
         .route("/lessons/{id}/sop/versions", get(sop::versions))
@@ -654,16 +638,8 @@ pub fn api_router() -> Router<AppState> {
         .route("/remote/pair", post(remote::pair))
         .route("/remote/run", get(remote::get_run))
         .route("/remote/events/sync", post(remote::sync))
-        // knowledge base and vocabulary (Phase 2.0)
+        // knowledge base (Phase 2.0)
         .route("/knowledge/curriculum", get(knowledge::search_curriculum))
-        .route(
-            "/knowledge/curriculum/by-code",
-            get(knowledge::curriculum_by_code),
-        )
-        .route(
-            "/vocabulary/analyze",
-            post(knowledge::analyze_vocabulary).layer(DefaultBodyLimit::max(2 * 1024 * 1024)),
-        )
         // knowledge-base management (PI or 知識庫管理員)
         .route(
             "/admin/knowledge/import",

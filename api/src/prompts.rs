@@ -8,8 +8,6 @@ use serde::Serialize;
 use sqlx::PgPool;
 
 pub const KEY_CORE_ASSIST: [&str; 3] = ["core_assist_l1", "core_assist_l2", "core_assist_l3"];
-pub const KEY_PLAN_SUGGEST: &str = "plan_suggest";
-pub const KEY_MATERIAL_FOCUSES: &str = "material_focuses";
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct PromptVersion {

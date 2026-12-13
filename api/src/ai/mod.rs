@@ -1162,11 +1162,8 @@ mod tests {
 
     #[test]
     fn schemas_are_strict() {
-        use crate::legacy_flows::{material_focuses_schema, plan_suggest_schema};
         use crate::unit_core::assist::core_assist_schema;
         assert_strict(&core_assist_schema(), "core");
-        assert_strict(&plan_suggest_schema(), "plan");
-        assert_strict(&material_focuses_schema(), "material");
     }
 
     /// Every structured output the server asks for, with sample arguments for the schemas that
@@ -1203,11 +1200,6 @@ mod tests {
             (
                 "core_assist",
                 crate::unit_core::assist::core_assist_schema(),
-            ),
-            ("plan_suggest", crate::legacy_flows::plan_suggest_schema()),
-            (
-                "material_focuses",
-                crate::legacy_flows::material_focuses_schema(),
             ),
             ("sop_analysis", crate::sop::schemas::analysis_schema()),
             ("sop_objectives", crate::sop::schemas::objectives_schema()),

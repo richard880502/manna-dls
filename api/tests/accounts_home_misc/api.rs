@@ -555,6 +555,102 @@ async fn core_assist_levels_continued_and_failures() {
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
 
+    // Decisions, with their reasons, on another shown output.
+    let i2 = r2["interaction_id"].as_i64().unwrap();
+    let dpath = format!("/api/ai/{i2}/decision");
+    let (s, v) = app
+        .post(
+            &dpath,
+            Some(&t),
+            json!({ "item_index": 0, "decision": "adopt" }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v, json!({ "ok": true }));
+    let (s, _) = app
+        .post(
+            &dpath,
+            Some(&t),
+            json!({ "item_index": 1, "decision": "revise", "revised_content": "改成小組任務",
+                    "reason": "not_feasible", "reason_note": "時間不夠" }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _) = app
+        .post(
+            &dpath,
+            Some(&t),
+            json!({ "decision": "reject", "reason": "source_problem" }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _) = app
+        .post(&dpath, Some(&t), json!({ "decision": "love" }))
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, _) = app
+        .post(
+            &dpath,
+            Some(&t),
+            json!({ "decision": "reject", "reason": "boring" }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, _) = app
+        .post(
+            "/api/ai/99999999/decision",
+            Some(&t),
+            json!({ "decision": "adopt" }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let decisions: Vec<(i32, String, Option<String>)> = sqlx::query_as(
+        "SELECT item_index, decision, reason FROM teacher_decisions WHERE ai_interaction_id = $1 ORDER BY id",
+    )
+    .bind(i2)
+    .fetch_all(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(
+        decisions,
+        vec![
+            (0, "adopt".into(), None),
+            (1, "revise".into(), Some("not_feasible".into())),
+            (0, "reject".into(), Some("source_problem".into()))
+        ]
+    );
+
+    for (request, message) in [
+        (json!({"decision":"no_response"}), "判斷類型不正確。"),
+        (json!({"decision":"skip", "reason":" "}), "理由選項不正確。"),
+        (
+            json!({"decision":"answer", "thumbs":"neutral"}),
+            "👍／👎 的值不正確。",
+        ),
+        (
+            json!({"decision":"adopt", "item_index":-1}),
+            "item_index 不可為負數。",
+        ),
+    ] {
+        let (status, body) = app.post(&dpath, Some(&t), request).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["error"]["message"], message);
+    }
+    let (status, _) = app
+        .post(
+            &dpath,
+            Some(&t),
+            json!({
+                "decision":"skip", "reason":"", "thumbs":"", "item_index":2
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let empty: (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT reason, thumbs FROM teacher_decisions WHERE ai_interaction_id = $1 AND item_index = 2",
+    ).bind(i2).fetch_one(&app.db).await.unwrap();
+    assert_eq!(empty, (None, None));
+
     // Blocked: the teacher's text makes the fake model produce a pasteable answer twice.
     let (s, _) = app
         .put(
@@ -622,6 +718,40 @@ async fn core_assist_levels_continued_and_failures() {
         .await
         .unwrap();
     assert_eq!(n, 1, "timeouts are not retried");
+
+    // Fails once, the regeneration passes → shown from attempt 2; a provider error and a
+    // refusal are not shown.
+    let outcome = |name: &'static str, marker: &'static str| {
+        let (app, t) = (&app, &t);
+        async move {
+            let unit = app.create_unit(t, name).await;
+            let focus = setup_focus(app, t, unit, "被動語態", marker).await;
+            let (s, r) = app
+                .post(
+                    "/api/core/assist",
+                    Some(t),
+                    json!({ "unit_id": unit, "focus_id": focus, "question_id": "Q1", "level": 1 }),
+                )
+                .await;
+            assert_eq!(s, StatusCode::OK, "{r}");
+            r
+        }
+    };
+    let r = outcome("Unit block once", "FAKE_BLOCK_ONCE").await;
+    assert_eq!(r["status"], "shown", "{r}");
+    let (attempt, retry_of): (i32, Option<i64>) =
+        sqlx::query_as("SELECT attempt, retry_of FROM ai_interactions WHERE id = $1")
+            .bind(r["interaction_id"].as_i64().unwrap())
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    assert_eq!(attempt, 2);
+    assert!(retry_of.is_some());
+    let r = outcome("Unit error", "FAKE_ERROR").await;
+    assert_eq!(r["status"], "error", "{r}");
+    assert!(r["message"].as_str().unwrap().contains("手動完成"));
+    let r = outcome("Unit refusal", "FAKE_REFUSAL").await;
+    assert_eq!(r["status"], "blocked", "{r}");
 
     // Validation and ownership.
     let (s, _) = app
@@ -843,330 +973,6 @@ async fn lessons_versions_core_links_and_siop() {
     assert_eq!(s, StatusCode::BAD_REQUEST);
 }
 
-// ---------------------------------------------------------------- plan suggestions
-
-async fn lesson_with_plan(app: &common::TestApp, t: &str, title: &str, objective: &str) -> i64 {
-    let unit = app.create_unit(t, "Unit RAG").await;
-    let lid = app.create_lesson(t, unit, title).await;
-    if !objective.is_empty() {
-        let (s, v) = app
-            .post(
-                &format!("/api/lessons/{lid}/versions"),
-                Some(t),
-                json!({ "objective": objective, "steps": [
-                    { "position": 1, "activity_type": "全班講解", "icap_level": "passive", "content": "示範倒裝句型" }] }),
-            )
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-    }
-    lid
-}
-
-#[tokio::test]
-async fn plan_suggestions_shown_kb_empty_and_failures() {
-    let app = test_app!();
-    let t = app.teacher("T-G", "general").await;
-    let lid = lesson_with_plan(
-        &app,
-        &t,
-        "Inversion: Not only … but also",
-        "學生能用 Not only … but also 倒裝句型介紹自己的家鄉",
-    )
-    .await;
-    let path = format!("/api/lessons/{lid}/suggestions");
-
-    let (s, r) = app.post(&path, Some(&t), json!({})).await;
-    assert_eq!(s, StatusCode::OK, "{r}");
-    assert_eq!(r["status"], "shown", "{r}");
-    assert_eq!(r["output"]["kb_empty"], false);
-    let suggestions = r["output"]["suggestions"].as_array().unwrap();
-    assert!(!suggestions.is_empty());
-    let sources: Vec<&str> = r["sources"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|s| s["item_code"].as_str().unwrap())
-        .collect();
-    assert!(sources.contains(&"DEMO-GRM-001"), "{sources:?}");
-    for s in suggestions {
-        let cites = s["citations"].as_array().unwrap();
-        assert!(!cites.is_empty());
-        for c in cites {
-            assert!(sources.contains(&c.as_str().unwrap()));
-        }
-    }
-    let src = &r["sources"][0];
-    assert_eq!(
-        src["source_doc"],
-        "示範條目（非官方，待主持人提供正式來源）"
-    );
-    for key in ["title", "category", "source_page"] {
-        assert!(src.get(key).is_some(), "source has {key}");
-    }
-    let iid = r["interaction_id"].as_i64().unwrap();
-
-    // Retrieval log, track filtering, and the interaction record.
-    let (codes, track): (Vec<String>, String) = sqlx::query_as(
-        "SELECT item_codes, school_track FROM retrieval_logs WHERE ai_interaction_id = $1",
-    )
-    .bind(iid)
-    .fetch_one(&app.db)
-    .await
-    .unwrap();
-    assert_eq!(track, "general");
-    assert!(codes.contains(&"DEMO-GRM-001".to_string()));
-    assert!(codes.len() <= 8);
-    for vocational_only in ["DEMO-GRM-006", "DEMO-VOC-003", "DEMO-CUR-003"] {
-        assert!(!codes.contains(&vocational_only.to_string()));
-    }
-    let row = sqlx::query(
-        "SELECT status, citations, check_results, model_version, lesson_id, scaffold_id, prompt_version_id
-           FROM ai_interactions WHERE id = $1",
-    )
-    .bind(iid)
-    .fetch_one(&app.db)
-    .await
-    .unwrap();
-    assert_eq!(row.get::<String, _>("status"), "shown");
-    assert!(!row.get::<Vec<String>, _>("citations").is_empty());
-    assert_eq!(row.get::<Value, _>("check_results")["passed"], true);
-    assert_eq!(row.get::<Option<i64>, _>("lesson_id"), Some(lid));
-    assert!(row.get::<Option<i64>, _>("prompt_version_id").is_some());
-    let scaffold: String = sqlx::query_scalar("SELECT scaffold_code FROM scaffolds WHERE id = $1")
-        .bind(row.get::<Option<i64>, _>("scaffold_id").unwrap())
-        .fetch_one(&app.db)
-        .await
-        .unwrap();
-    assert_eq!(scaffold, "SC-RAG");
-
-    // Decisions on the shown suggestion.
-    let dpath = format!("/api/ai/{iid}/decision");
-    let (s, v) = app
-        .post(
-            &dpath,
-            Some(&t),
-            json!({ "item_index": 0, "decision": "adopt" }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    assert_eq!(v, json!({ "ok": true }));
-    let (s, _) = app
-        .post(
-            &dpath,
-            Some(&t),
-            json!({ "item_index": 1, "decision": "revise", "revised_content": "改成小組任務",
-                    "reason": "not_feasible", "reason_note": "時間不夠" }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK);
-    let (s, _) = app
-        .post(
-            &dpath,
-            Some(&t),
-            json!({ "decision": "reject", "reason": "source_problem" }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK);
-    let (s, _) = app
-        .post(&dpath, Some(&t), json!({ "decision": "love" }))
-        .await;
-    assert_eq!(s, StatusCode::BAD_REQUEST);
-    let (s, _) = app
-        .post(
-            &dpath,
-            Some(&t),
-            json!({ "decision": "reject", "reason": "boring" }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::BAD_REQUEST);
-    let (s, _) = app
-        .post(
-            "/api/ai/99999999/decision",
-            Some(&t),
-            json!({ "decision": "adopt" }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::NOT_FOUND);
-    let decisions: Vec<(i32, String, Option<String>)> = sqlx::query_as(
-        "SELECT item_index, decision, reason FROM teacher_decisions WHERE ai_interaction_id = $1 ORDER BY id",
-    )
-    .bind(iid)
-    .fetch_all(&app.db)
-    .await
-    .unwrap();
-    assert_eq!(
-        decisions,
-        vec![
-            (0, "adopt".into(), None),
-            (1, "revise".into(), Some("not_feasible".into())),
-            (0, "reject".into(), Some("source_problem".into()))
-        ]
-    );
-
-    for (request, message) in [
-        (json!({"decision":"no_response"}), "判斷類型不正確。"),
-        (json!({"decision":"skip", "reason":" "}), "理由選項不正確。"),
-        (
-            json!({"decision":"answer", "thumbs":"neutral"}),
-            "👍／👎 的值不正確。",
-        ),
-        (
-            json!({"decision":"adopt", "item_index":-1}),
-            "item_index 不可為負數。",
-        ),
-    ] {
-        let (status, body) = app.post(&dpath, Some(&t), request).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert_eq!(body["error"]["message"], message);
-    }
-    let (status, _) = app
-        .post(
-            &dpath,
-            Some(&t),
-            json!({
-                "decision":"skip", "reason":"", "thumbs":"", "item_index":2
-            }),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    let empty: (Option<String>, Option<String>) = sqlx::query_as(
-        "SELECT reason, thumbs FROM teacher_decisions WHERE ai_interaction_id = $1 AND item_index = 2",
-    ).bind(iid).fetch_one(&app.db).await.unwrap();
-    assert_eq!(empty, (None, None));
-
-    // Nothing retrieved → kb_empty without calling the model.
-    let empty_lesson = lesson_with_plan(&app, &t, "zzqx qwvb", "").await;
-    let (s, r) = app
-        .send(
-            axum::http::Method::POST,
-            &format!("/api/lessons/{empty_lesson}/suggestions"),
-            Some(&t),
-            None,
-            vec![],
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{r}");
-    assert_eq!(r["status"], "shown");
-    assert_eq!(r["output"], json!({ "kb_empty": true, "suggestions": [] }));
-    assert_eq!(r["sources"], json!([]));
-    let (model_version, snapshot): (Option<String>, Value) =
-        sqlx::query_as("SELECT model_version, input_snapshot FROM ai_interactions WHERE id = $1")
-            .bind(r["interaction_id"].as_i64().unwrap())
-            .fetch_one(&app.db)
-            .await
-            .unwrap();
-    assert_eq!(model_version, None);
-    assert_eq!(snapshot["model_called"], false);
-
-    // The model itself may answer kb_empty when the items are irrelevant.
-    let (_, r) = app
-        .post(&path, Some(&t), json!({ "request_note": "FAKE_KB_EMPTY" }))
-        .await;
-    assert_eq!(r["status"], "shown", "{r}");
-    assert_eq!(r["output"]["kb_empty"], true);
-
-    // Invalid citations twice → blocked, both attempts logged with their outputs.
-    let (_, r) = app
-        .post(&path, Some(&t), json!({ "request_note": "FAKE_BLOCK" }))
-        .await;
-    assert_eq!(r["status"], "blocked", "{r}");
-    assert_eq!(r["message"], "目前暫無建議，你可以繼續手動完成。");
-    assert_eq!(r["output"], Value::Null);
-    let last = r["interaction_id"].as_i64().unwrap();
-    let rows: Vec<(i32, String, Value, Value)> = sqlx::query_as(
-        "SELECT attempt, status, output, check_results FROM ai_interactions
-          WHERE id = $1 OR id = (SELECT retry_of FROM ai_interactions WHERE id = $1) ORDER BY attempt",
-    )
-    .bind(last)
-    .fetch_all(&app.db)
-    .await
-    .unwrap();
-    assert_eq!(rows.len(), 2);
-    for (attempt, status, output, checks) in &rows {
-        assert_eq!(status, "blocked", "attempt {attempt}");
-        assert_eq!(output["suggestions"][0]["citations"][0], "NOT-A-REAL-CODE");
-        assert_eq!(checks["passed"], false);
-        let failed: Vec<&str> = checks["checks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|c| c["passed"] == false)
-            .map(|c| c["name"].as_str().unwrap())
-            .collect();
-        assert_eq!(failed, vec!["citations_retrieved"]);
-    }
-
-    // Fails once, regeneration passes → shown from attempt 2.
-    let (_, r) = app
-        .post(
-            &path,
-            Some(&t),
-            json!({ "request_note": "FAKE_BLOCK_ONCE" }),
-        )
-        .await;
-    assert_eq!(r["status"], "shown", "{r}");
-    let (attempt, retry_of): (i32, Option<i64>) =
-        sqlx::query_as("SELECT attempt, retry_of FROM ai_interactions WHERE id = $1")
-            .bind(r["interaction_id"].as_i64().unwrap())
-            .fetch_one(&app.db)
-            .await
-            .unwrap();
-    assert_eq!(attempt, 2);
-    assert!(retry_of.is_some());
-
-    let (_, r) = app
-        .post(&path, Some(&t), json!({ "request_note": "FAKE_TIMEOUT" }))
-        .await;
-    assert_eq!(r["status"], "timeout", "{r}");
-    assert!(r["interaction_id"].is_i64());
-    let (_, r) = app
-        .post(&path, Some(&t), json!({ "request_note": "FAKE_ERROR" }))
-        .await;
-    assert_eq!(r["status"], "error", "{r}");
-    assert!(r["message"].as_str().unwrap().contains("手動完成"));
-    let (_, r) = app
-        .post(&path, Some(&t), json!({ "request_note": "FAKE_REFUSAL" }))
-        .await;
-    assert_eq!(r["status"], "blocked", "{r}");
-
-    // Ownership.
-    let other = app.teacher("T-H", "general").await;
-    let (s, _) = app.post(&path, Some(&other), json!({})).await;
-    assert_eq!(s, StatusCode::NOT_FOUND);
-}
-
-#[tokio::test]
-async fn vocational_teacher_gets_vocational_items() {
-    let app = test_app!();
-    let t = app.teacher("T-V", "vocational").await;
-    let lid = lesson_with_plan(
-        &app,
-        &t,
-        "餐旅服務用語 reservation menu",
-        "學生能在櫃台情境使用餐旅服務用語",
-    )
-    .await;
-    let (_, r) = app
-        .post(
-            &format!("/api/lessons/{lid}/suggestions"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(r["status"], "shown", "{r}");
-    let codes: Vec<String> = sqlx::query_scalar(
-        "SELECT unnest(item_codes) FROM retrieval_logs WHERE ai_interaction_id = $1",
-    )
-    .bind(r["interaction_id"].as_i64().unwrap())
-    .fetch_all(&app.db)
-    .await
-    .unwrap();
-    assert!(codes.contains(&"DEMO-VOC-003".to_string()), "{codes:?}");
-    for general_only in ["DEMO-GRM-005", "DEMO-VOC-004", "DEMO-CUR-002"] {
-        assert!(!codes.contains(&general_only.to_string()));
-    }
-}
-
 // ---------------------------------------------------------------- admin
 
 #[tokio::test]
@@ -1180,7 +986,7 @@ async fn admin_prompts_imports_and_permissions() {
         .post(
             "/api/admin/prompts",
             Some(&t),
-            json!({ "prompt_key": "plan_suggest", "system_text": "s", "user_template": "u" }),
+            json!({ "prompt_key": "core_assist_l2", "system_text": "s", "user_template": "u" }),
         )
         .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
@@ -1209,11 +1015,20 @@ async fn admin_prompts_imports_and_permissions() {
         .map(|p| p["prompt_key"].as_str().unwrap())
         .collect();
     assert!(keys.windows(2).all(|w| w[0] < w[1]), "{keys:?}");
-    let registry: BTreeSet<&str> = manna_api::prompt_registry::REGISTRY
+    // Every registered key, plus the stored versions of the retired plan suggestions and
+    // 教材優先 focuses (kept as history; the page lists them as not registered).
+    let mut expected: BTreeSet<&str> = manna_api::prompt_registry::REGISTRY
         .iter()
         .map(|p| p.key)
         .collect();
-    assert_eq!(keys.iter().copied().collect::<BTreeSet<_>>(), registry);
+    for retired in ["material_focuses", "plan_suggest"] {
+        assert!(
+            manna_api::prompt_registry::find(retired).is_none(),
+            "{retired}"
+        );
+        expected.insert(retired);
+    }
+    assert_eq!(keys.iter().copied().collect::<BTreeSet<_>>(), expected);
     let gaps: Vec<String> = sqlx::query_scalar(
         "SELECT prompt_key FROM prompt_versions GROUP BY prompt_key
          HAVING max(version_no) <> count(*) OR min(version_no) <> 1",
@@ -1230,24 +1045,30 @@ async fn admin_prompts_imports_and_permissions() {
     .await
     .unwrap();
     assert_eq!(v1_kept, 2);
+    let latest: i32 = sqlx::query_scalar(
+        "SELECT max(version_no) FROM prompt_versions WHERE prompt_key = 'core_assist_l2'",
+    )
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
     let (s, created) = app
         .post(
             "/api/admin/prompts",
             Some(&pi),
-            json!({ "prompt_key": "plan_suggest", "system_text": "新版系統提示", "user_template": "{{lesson_title}}\n{{steps}}\n{{knowledge_items}}\n{{allowed_codes}}" }),
+            json!({ "prompt_key": "core_assist_l2", "system_text": "新版系統提示", "user_template": "{{question_prompt}}" }),
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{created}");
-    assert_eq!(created["version_no"], 3);
+    assert_eq!(created["version_no"], latest + 1);
     let (_, listed) = app.get("/api/admin/prompts", Some(&pi)).await;
-    let plan = listed["prompts"]
+    let core = listed["prompts"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|p| p["prompt_key"] == "plan_suggest")
+        .find(|p| p["prompt_key"] == "core_assist_l2")
         .unwrap();
-    assert_eq!(plan["version_no"], 3);
-    assert_eq!(plan["system_text"], "新版系統提示");
+    assert_eq!(core["version_no"], latest + 1);
+    assert_eq!(core["system_text"], "新版系統提示");
     let (s, _) = app
         .post(
             "/api/admin/prompts",
@@ -1307,26 +1128,6 @@ async fn admin_prompts_imports_and_permissions() {
         .await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
     assert!(v["error"]["message"].as_str().unwrap().contains("缺少欄位"));
-
-    // Imported items are retrievable and citable.
-    let lid = lesson_with_plan(&app, &t, "Phrasal verbs 片語動詞", "").await;
-    let (_, r) = app
-        .post(
-            &format!("/api/lessons/{lid}/suggestions"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(r["status"], "shown", "{r}");
-    let cited: Vec<&str> = r["sources"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|s| s["item_code"].as_str().unwrap())
-        .collect();
-    assert!(cited.contains(&"IMP-001"), "{r}");
-    assert_eq!(r["sources"][0]["source_page"], "p.1");
-    assert!(!cited.contains(&"IMP-002"));
 
     // Teacher cases import + listing (approved only, track-filtered, keyword search).
     let cases = "case_code,school_track,grade,topic,summary,details,approved\n\
@@ -1459,33 +1260,6 @@ async fn ai_disabled_returns_disabled_status() {
     assert_eq!(r["status"], "disabled");
     assert_eq!(r["interaction_id"], Value::Null);
     assert!(r["message"].as_str().unwrap().contains("手動完成"));
-    let lid = app.create_lesson(&t, unit, "Inversion").await;
-    let (_, r) = app
-        .post(
-            &format!("/api/lessons/{lid}/suggestions"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(r["status"], "disabled");
-    assert_eq!(r["context"], json!([]), "nothing was sent");
-    let (s, m) = app
-        .post(
-            &format!("/api/units/{unit}/materials"),
-            Some(&t),
-            json!({ "text": "Not only is it fun, but it is also useful." }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{m}");
-    let (s, r) = app
-        .post(
-            &format!("/api/units/{unit}/material-focuses"),
-            Some(&t),
-            json!({ "material_id": m["id"] }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{r}");
-    assert_eq!(r["status"], "disabled");
     let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM ai_interactions")
         .fetch_one(&app.db)
         .await

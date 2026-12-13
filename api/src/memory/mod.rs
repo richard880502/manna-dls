@@ -519,8 +519,6 @@ mod tests {
             "teacher_memory_extract",
             "teacher_memory_context",
             "core_assist",
-            "plan_suggest",
-            "material_focuses",
         ] {
             assert!(!receives_habits(judge_or_reader), "{judge_or_reader}");
         }

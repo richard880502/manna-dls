@@ -375,7 +375,7 @@ fn an_organizer_is_analysed_and_only_its_title_and_labels_are_rewritten() {
         .join("\n");
     assert!(text.contains("obstacle") && text.contains("They abandon the old house."));
     assert!(!text.contains("enormous tree"));
-    let analysis = vocabulary::analyze(&text, &lex, 4, &[]);
+    let analysis = vocabulary::analyze(&text, &lex, 4);
     let words = vocab::over_level_words(
         &analysis,
         &units,
