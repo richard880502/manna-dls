@@ -12,8 +12,8 @@ use sqlx::PgPool;
 use super::run::Queued;
 use super::selfcheck::{self, SiopCheck};
 use super::{
-    kit_error, SessionOptions, TurnKind, KIND_KIT, KIND_TIERED, STATUS_DONE, STATUS_FAILED,
-    STATUS_RUNNING,
+    kit_error, ActivityPlan, SessionOptions, TurnKind, KIND_KIT, KIND_TIERED, STATUS_DONE,
+    STATUS_FAILED, STATUS_RUNNING,
 };
 use crate::error::{AppError, AppResult};
 use crate::progress::{self, Progress, RunStatus, Step, StepStatus, Stored};
@@ -81,6 +81,15 @@ pub struct TurnRow {
 const TURN_COLS: &str = "id, session_id, seq, kind, request, status, error, worksheet_id, result,
     interaction_id, created_at, finished_at, template_id, progress, chat_undo, plan_edited_at";
 
+impl TurnRow {
+    /// The activity plan in the turn's result (課堂活動 and 教學套件), when it holds one.
+    pub fn plan(&self) -> Option<ActivityPlan> {
+        self.result
+            .clone()
+            .and_then(|r| serde_json::from_value(r).ok())
+    }
+}
+
 /// The session if it exists, is not deleted and belongs to `teacher_id`; otherwise 404 (no
 /// existence leak).
 pub async fn owned(db: &PgPool, id: i64, teacher_id: i64) -> AppResult<SessionRow> {
@@ -115,6 +124,17 @@ pub async fn turn(db: &PgPool, id: i64) -> AppResult<TurnRow> {
         .fetch_optional(db)
         .await?
         .ok_or_else(|| AppError::not_found(MSG_TURN_NOT_FOUND))
+}
+
+/// The turn `id`, its row locked until the transaction ends.
+pub async fn lock_turn(conn: &mut sqlx::PgConnection, id: i64) -> AppResult<TurnRow> {
+    sqlx::query_as(&format!(
+        "SELECT {TURN_COLS} FROM prep_turns WHERE id = $1 FOR UPDATE"
+    ))
+    .bind(id)
+    .fetch_optional(conn)
+    .await?
+    .ok_or_else(|| AppError::not_found(MSG_TURN_NOT_FOUND))
 }
 
 pub struct NewSession<'a> {

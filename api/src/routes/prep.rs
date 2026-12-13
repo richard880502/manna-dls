@@ -1006,10 +1006,7 @@ pub async fn kit(
     if turn.status == STATUS_RUNNING {
         return Err(AppError::Conflict(MSG_KIT_RUNNING.to_string()));
     }
-    let plan: Option<ActivityPlan> = turn
-        .result
-        .clone()
-        .and_then(|r| serde_json::from_value(r).ok());
+    let plan: Option<ActivityPlan> = turn.plan();
     let worksheet = match turn.worksheet_id {
         Some(ws_id) => match ws_store::owned(db, ws_id, teacher.id()).await {
             Ok(ws) => Some((ws, ws_store::latest(db, ws_id).await?)),
@@ -1078,8 +1075,7 @@ pub async fn activity(
         return Err(AppError::Conflict(MSG_ACTIVITY_RUNNING.to_string()));
     }
     let plan: ActivityPlan = turn
-        .result
-        .and_then(|r| serde_json::from_value(r).ok())
+        .plan()
         .ok_or_else(|| AppError::Conflict(MSG_ACTIVITY_EMPTY.to_string()))?;
     let title = session.title.clone();
     let made = tokio::task::spawn_blocking(move || kit::activity_docx(&title, &plan))
