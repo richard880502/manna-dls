@@ -1,15 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { WsBlock, WsLevel, WsScaffold } from "../../api/types";
-import { SCAFFOLD_TYPE_LABEL, STEPS_LEAD } from "../../lib/worksheet";
+import { MAX_REMOVED_SCAFFOLDS, SCAFFOLD_TYPE_LABEL, STEPS_LEAD } from "../../lib/worksheet";
 import { SheetText } from "./SheetText";
 import { WordBankEditor } from "./WordBankEditor";
 import type { WorksheetController } from "./useWorksheet";
 import type { BlockPatch } from "./blockPatch";
 import { LevelChips } from "./LevelChips";
 import { PrintedAs } from "./PrintedAs";
-
-/** 刪除的鷹架留幾個（最舊的先丟；伺服器上限 60）。 */
-const MAX_REMOVED_SCAFFOLDS = 20;
 
 /** 刪除 keeps the scaffold apart so 恢復 can put it back as it was. */
 const removeScaffold = (b: WsBlock, s: WsScaffold): WsBlock => ({

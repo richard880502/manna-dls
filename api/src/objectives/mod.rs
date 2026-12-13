@@ -249,7 +249,9 @@ pub const EN_CHARS: usize = 180;
 pub const RELATION_CHARS: usize = 160;
 pub const CHECK_CHARS: usize = 100;
 pub const REASON_CHARS: usize = 100;
-/// A student's line longer than this is not one a teacher reads out in one breath.
+/// A student's line longer than this is not one a teacher reads out in one breath. The SOP's
+/// English fix allows 25 (`sop::stages::ENGLISH_MAX_WORDS`); the two are kept apart on purpose
+/// (#400 item 12): changing either changes what teachers are told.
 pub const EN_WORDS_MAX: usize = 30;
 
 /// R2's four kinds of language objective, in Manna's order: a learning strategy first.
@@ -401,7 +403,11 @@ pub struct Draft {
 
 // ---------------------------------------------------------------- G2: R1 by rule
 
-/// Verbs that name no performance (R1: not learn, know, understand).
+/// Verbs that name no performance (R1: not learn, know, understand). Matched against each main
+/// verb of a draft, one word at a time, so the list holds inflected forms and single words.
+/// `prep::plan::clean` has its own lists, matched as the opening words of a lesson plan's goal;
+/// the two are kept apart on purpose (#400 item 12): merging them changes what one of the two
+/// checks tells teachers.
 const VAGUE_EN: [&str; 14] = [
     "learn",
     "learns",

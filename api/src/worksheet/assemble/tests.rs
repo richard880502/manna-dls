@@ -83,15 +83,10 @@ struct BloomProjection {
 }
 
 #[derive(serde::Deserialize)]
-struct TieredFormats {
-    rust: Vec<String>,
-}
-
-#[derive(serde::Deserialize)]
 struct AnswerFormats {
     all: Vec<String>,
     choices: Vec<String>,
-    tiered: TieredFormats,
+    tiered: Vec<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -99,6 +94,13 @@ struct ScaffoldKinds {
     verbal: Vec<String>,
     instructional: Vec<String>,
     procedural: Vec<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct Limits {
+    material_text_chars: usize,
+    material_title_chars: usize,
+    removed_scaffolds: usize,
 }
 
 #[derive(serde::Deserialize)]
@@ -113,6 +115,7 @@ struct Rules {
     answer_formats: AnswerFormats,
     scaffold_kinds: ScaffoldKinds,
     bloom_counts: BloomCounts,
+    limits: Limits,
     option_labels: Vec<LabelCase>,
     printed_options: Vec<OptionCase>,
     printed_answers: Vec<AnswerCase>,
@@ -133,15 +136,17 @@ fn rules() -> Rules {
 
 #[test]
 fn labels_and_bloom_limits_match_the_shared_fixture() {
+    use crate::materials::{MAX_PASTED_CHARS, MAX_TITLE_CHARS};
     use crate::worksheet::{
         tiered::OPEN_FORMATS, uses_choices, ANSWER_FORMATS, INSTRUCTIONAL_KINDS, MAX_LEVEL_COUNT,
-        PROCEDURAL_KINDS, QUESTION_COUNT_RANGE, VERBAL_KINDS,
+        MAX_REMOVED_SCAFFOLDS, PROCEDURAL_KINDS, QUESTION_COUNT_RANGE, VERBAL_KINDS,
     };
 
     let Rules {
         answer_formats,
         scaffold_kinds,
         bloom_counts,
+        limits,
         ..
     } = rules();
     assert_eq!(answer_formats.all, ANSWER_FORMATS);
@@ -150,13 +155,16 @@ fn labels_and_bloom_limits_match_the_shared_fixture() {
         .filter(|format| uses_choices(Some(format)))
         .collect();
     assert_eq!(answer_formats.choices, choice_formats);
-    assert_eq!(answer_formats.tiered.rust, OPEN_FORMATS);
+    assert_eq!(answer_formats.tiered, OPEN_FORMATS);
     assert_eq!(scaffold_kinds.verbal, VERBAL_KINDS);
     assert_eq!(scaffold_kinds.instructional, INSTRUCTIONAL_KINDS);
     assert_eq!(scaffold_kinds.procedural, PROCEDURAL_KINDS);
     assert_eq!(bloom_counts.total_min, *QUESTION_COUNT_RANGE.start());
     assert_eq!(bloom_counts.total_max, *QUESTION_COUNT_RANGE.end());
     assert_eq!(bloom_counts.level_max, MAX_LEVEL_COUNT);
+    assert_eq!(limits.material_text_chars, MAX_PASTED_CHARS);
+    assert_eq!(limits.material_title_chars, MAX_TITLE_CHARS);
+    assert_eq!(limits.removed_scaffolds, MAX_REMOVED_SCAFFOLDS);
 }
 
 #[test]

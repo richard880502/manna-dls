@@ -21,7 +21,7 @@ import { OcrFollow } from "../components/material/Ocr";
 import { OncePerPage } from "../components/OncePerPage";
 import { RenameDialog } from "../components/RenameDialog";
 import { useApp } from "../context/AppContext";
-import { formatBytes } from "../lib/materials";
+import { MATERIAL_TITLE_MAX, formatBytes } from "../lib/materials";
 import { ocrOpen } from "../lib/ocr";
 import { can } from "../lib/permissions";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
@@ -190,7 +190,7 @@ function MyMaterials() {
           label="教材標題"
           initial={renaming.title}
           emptyMessage="請輸入教材標題。"
-          maxLength={200}
+          maxLength={MATERIAL_TITLE_MAX}
           formClassName="material-rename"
           saveLabel="儲存標題"
           saveButtonClassName="primary-button small-button"

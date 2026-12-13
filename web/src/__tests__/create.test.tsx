@@ -209,7 +209,7 @@ describe("建立: the generator", () => {
     expect(heading()).not.toHaveTextContent("分層");
     expect(screen.getByText("同一篇文章做成基礎／一般／進階三個版本。三個版本目標相同，差在提示與支持的多寡。")).toBeInTheDocument();
     const formats = within(screen.getByRole("group", { name: "題型" }));
-    expect(formats.getAllByRole("button").map((b) => b.textContent)).toEqual(["簡答題", "表格整理", "圖像組織", "段落寫作"]);
+    expect(formats.getAllByRole("button").map((b) => b.textContent)).toEqual(["簡答題", "段落寫作", "表格整理", "圖像組織"]);
   });
 
   it.each(["/create", "/create/nonsense"])("%s opens 閱讀理解題", async (path) => {
@@ -292,12 +292,12 @@ describe("建立: the generator", () => {
     mockApi(routes());
     const user = userEvent.setup();
     await open("/create/comprehension");
-    expect(screen.getByText("0/30000")).toBeInTheDocument();
+    expect(screen.getByText("0/50000")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "用範例試試" }));
     expect(article()).toHaveValue(EXEMPLAR_TEXT);
     expect(EXEMPLAR_TEXT.split("\n\n")).toHaveLength(6);
     expect(EXEMPLAR_TEXT.split("\n\n")[0]).toBe("Why Bees Matter");
-    expect(screen.getByText(`${EXEMPLAR_TEXT.length}/30000`)).toBeInTheDocument();
+    expect(screen.getByText(`${EXEMPLAR_TEXT.length}/50000`)).toBeInTheDocument();
   });
 
   it("without an article or a material, 產生 says 先附上文章或教材 and sends nothing", async () => {
@@ -329,7 +329,7 @@ describe("建立: the generator", () => {
     await user.click(await dialog.findByRole("button", { name: "選用「The Umbrella Stand」" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "文章或主題" })).not.toBeInTheDocument();
-    expect(screen.queryByText(/\/30000$/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\/50000$/)).not.toBeInTheDocument();
     // Taking the chip away brings the pasted text back.
     await user.click(screen.getByRole("button", { name: "移除「The Umbrella Stand」" }));
     expect(article()).toHaveValue("this text gives way");

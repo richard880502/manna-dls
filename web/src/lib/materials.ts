@@ -12,6 +12,11 @@ import type {
 } from "../api/types";
 import { ocrBadge, ocrOpen } from "./ocr";
 
+/** The API's limits on pasted material (`MAX_PASTED_CHARS`) and on a material's title; checked
+ * against api/tests/fixtures/worksheet_rules.json. */
+export const MATERIAL_TEXT_MAX = 50000;
+export const MATERIAL_TITLE_MAX = 300;
+
 export const KIND_LABEL: Record<MaterialKind, string> = {
   text: "貼上的文字",
   document: "文件",
