@@ -14,37 +14,30 @@ fn text_height(l: &Layout<'_>, text: &str, weight: Weight, size: f32, width: f32
     l.wrap(text, weight, size, width).len() as f32 * Layout::line_height(size)
 }
 
-/// How tall a question prints up to the start of its answer space (the part [`pdf_item`] keeps
-/// on one page): the stem, choices, support lines, hint and frame, and the first line, row or
+/// The room a question's answer space needs on the page of its stem: its first line, row or
 /// box to answer in.
-fn item_height(l: &Layout<'_>, it: &SheetItem, body: Style, indent: f32) -> f32 {
-    let width = CONTENT_W - indent;
-    let mut h = text_height(l, &it.prompt, Weight::Regular, body.size, width);
-    for (i, o) in it.options.iter().enumerate() {
-        h += text_height(
-            l,
-            &printed_option(o, i),
-            Weight::Regular,
-            body.size,
-            width - 14.0,
-        ) + 1.0;
-    }
-    let small = |text: String| text_height(l, &text, Weight::Regular, 10.5, width) + 3.0;
-    for (label, text) in it.support.iter().flat_map(support_lines) {
-        h += small(format!("{label}{text}"));
-    }
-    if let Some(hint) = &it.hint {
-        h += small(format!("{}{hint}", label::HINT));
-    }
-    if let Some(f) = &it.frame {
-        h += small(format!("{}{f}", label::FRAME));
-    }
-    h + match answer_space(it) {
+fn answer_start(it: &SheetItem) -> f32 {
+    match answer_space(it) {
         AnswerSpace::Lines(0) => 0.0,
         AnswerSpace::Lines(_) => 22.0,
         AnswerSpace::Table(_) => 60.0,
         AnswerSpace::Organizer(_) => 90.0,
         AnswerSpace::Box => 104.0,
+    }
+}
+
+/// How tall a question prints up to the start of its answer space (the part [`pdf_item`] keeps
+/// on one page): [`pdf_item_head`] drawn on a scratch layout and measured, so the height is the
+/// one that prints. A hand-made estimate left out the teacher version's Bloom tag and measured
+/// a support line without a label at the full width (#400 item 18). A head taller than a page
+/// measures as one page.
+fn head_height(l: &Layout<'_>, it: &SheetItem, teacher: bool) -> f32 {
+    let mut scratch = Layout::new(l.fonts, l.bank);
+    pdf_item_head(&mut scratch, it, teacher);
+    if scratch.pages.len() > 1 {
+        PAGE_ROOM
+    } else {
+        scratch.y - MARGIN
     }
 }
 
@@ -209,14 +202,57 @@ fn pdf_support(l: &mut Layout<'_>, s: &SheetSupport, body: Style) {
     }
 }
 
+/// How far a question's stem and what prints under it sit from the margin.
+const ITEM_INDENT: f32 = 20.0;
+
 fn pdf_item(l: &mut Layout<'_>, it: &SheetItem, teacher: bool) {
     let body = Style::body();
-    let indent = 20.0;
+    let indent = ITEM_INDENT;
     // Keep the question together on one page when it fits: its number, stem, choices, support,
     // hint, frame and the start of its answer space (issue #289: stems were cut by the page
     // break). One taller than a page starts on a new page.
     l.y += 6.0;
-    l.ensure(item_height(l, it, body, indent).min(PAGE_ROOM));
+    l.ensure((head_height(l, it, teacher) + answer_start(it)).min(PAGE_ROOM));
+    pdf_item_head(l, it, teacher);
+    let bar_x = MARGIN + indent - 6.0;
+    match answer_space(it) {
+        AnswerSpace::Table(t) => l.answer_table(indent, &t, 26.0),
+        AnswerSpace::Organizer(o) => {
+            let from = l.here();
+            l.organizer(o, indent);
+            if let Some(kind) = added_on(it, AddedPart::Organizer) {
+                l.added_bar(from, bar_x, kind);
+            }
+        }
+        AnswerSpace::Box => l.grid(indent, 1, 1, 96.0, &[]),
+        AnswerSpace::Lines(n) => l.answer_lines(n, indent),
+    }
+    let gold = Style {
+        color: GOLD,
+        indent,
+        size: 10.5,
+        before: 2.0,
+        after: 1.0,
+        ..body
+    };
+    for x in item_extras(it, teacher) {
+        let style = if x.italic {
+            Style {
+                weight: Weight::Italic,
+                ..gold
+            }
+        } else {
+            gold
+        };
+        l.labelled(x.label, &x.text, style, Weight::Bold);
+    }
+}
+
+/// A question up to its answer space: its number, stem, the teacher version's Bloom tag,
+/// choices, support, hint and frame, with the overlay version's bars beside what it adds.
+fn pdf_item_head(l: &mut Layout<'_>, it: &SheetItem, teacher: bool) {
+    let body = Style::body();
+    let indent = ITEM_INDENT;
     let no = format!("{}.", it.no);
     l.draw_line(
         &no,
@@ -316,37 +352,6 @@ fn pdf_item(l: &mut Layout<'_>, it: &SheetItem, teacher: bool) {
     }
     if let Some(kind) = added_on(it, AddedPart::Frame) {
         l.added_bar(from, bar_x, kind);
-    }
-    match answer_space(it) {
-        AnswerSpace::Table(t) => l.answer_table(indent, &t, 26.0),
-        AnswerSpace::Organizer(o) => {
-            let from = l.here();
-            l.organizer(o, indent);
-            if let Some(kind) = added_on(it, AddedPart::Organizer) {
-                l.added_bar(from, bar_x, kind);
-            }
-        }
-        AnswerSpace::Box => l.grid(indent, 1, 1, 96.0, &[]),
-        AnswerSpace::Lines(n) => l.answer_lines(n, indent),
-    }
-    let gold = Style {
-        color: GOLD,
-        indent,
-        size: 10.5,
-        before: 2.0,
-        after: 1.0,
-        ..body
-    };
-    for x in item_extras(it, teacher) {
-        let style = if x.italic {
-            Style {
-                weight: Weight::Italic,
-                ..gold
-            }
-        } else {
-            gold
-        };
-        l.labelled(x.label, &x.text, style, Weight::Bold);
     }
 }
 
@@ -706,4 +711,70 @@ pub fn pdf_with_images(sheet: &Sheet, images: &ImageBank) -> Result<Vec<u8>, Exp
     document
         .finish()
         .map_err(|e| ExportError::Other(anyhow::anyhow!("PDF: {e:?}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::worksheet::assemble::project;
+    use crate::worksheet::{Audience, Block, Bloom, Content, Item, Level};
+
+    /// The teacher version (in 基礎版, which prints the hint) of a question with a Bloom tag.
+    fn tagged() -> SheetItem {
+        let content = Content {
+            blocks: vec![Block {
+                id: "b1".into(),
+                items: vec![Item {
+                    id: "i1".into(),
+                    answer_format: Some("簡答題".into()),
+                    prompt: "Why does the writer compare trust to an umbrella?".into(),
+                    levels: Level::ALL.to_vec(),
+                    bloom: Some(Bloom::Analyze),
+                    hint: "Think about what an umbrella does.".into(),
+                    ..Item::default()
+                }],
+                ..Block::default()
+            }],
+            levels: Level::ALL.to_vec(),
+            ..Content::default()
+        };
+        project("T", &content, Level::Basic, Audience::Teacher).blocks[0].items[0].clone()
+    }
+
+    #[test]
+    fn a_question_is_kept_together_by_the_height_it_prints() {
+        let fonts = Fonts::new(None).unwrap();
+        let bank = ImageBank::new();
+        let it = tagged();
+        let probe = Layout::new(&fonts, &bank);
+        let teacher = head_height(&probe, &it, true);
+        let student = head_height(&probe, &it, false);
+        assert!(
+            teacher > student,
+            "the Bloom tag counts: {teacher} vs {student}"
+        );
+        let room = teacher + answer_start(&it);
+        // `spare`: what the page has left beyond the room the question keeps.
+        for (spare, moves) in [(-1.0, true), (1.0, false)] {
+            let mut l = Layout::new(&fonts, &bank);
+            l.y = PAGE_H - MARGIN - 14.0 - 6.0 - room - spare;
+            pdf_item(&mut l, &it, true);
+            let page_of = |needle: &str| {
+                l.pages
+                    .iter()
+                    .position(|ops| {
+                        ops.iter()
+                            .any(|op| matches!(op, Op::Text { text, .. } if text.contains(needle)))
+                    })
+                    .unwrap_or_else(|| panic!("no {needle}"))
+            };
+            assert_eq!(page_of("1."), usize::from(moves), "spare {spare}");
+            assert_eq!(
+                page_of("Bloom"),
+                page_of("1."),
+                "the tag stays with its question"
+            );
+            assert_eq!(page_of("umbrella does"), page_of("1."), "so does the hint");
+        }
+    }
 }
