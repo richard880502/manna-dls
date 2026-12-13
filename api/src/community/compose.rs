@@ -694,17 +694,15 @@ pub(super) fn build(
 
         // A word row names the paragraph it was taken from: the copy of that paragraph, or none
         // when the paragraph did not come along.
-        for v in block
-            .vocabulary
-            .iter_mut()
-            .chain(block.vocabulary_removed.iter_mut())
-        {
+        for v in &mut block.vocabulary {
             v.paragraph_id = v
                 .paragraph_id
                 .as_deref()
                 .and_then(|id| new_paragraph.get(&(*index, id)).cloned());
         }
-        // The removed scaffolds are the author's discarded drafts: they do not come along.
+        // The words and scaffolds the author removed are her discarded drafts: they do not come
+        // along, as in a remix.
+        block.vocabulary_removed.clear();
         block.scaffolds_removed.clear();
 
         block.objective_ids = old

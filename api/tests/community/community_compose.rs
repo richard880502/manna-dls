@@ -1330,9 +1330,19 @@ async fn nothing_that_belongs_to_the_owners_comes_along() {
         .execute(&app.db)
         .await
         .unwrap();
+    // A word she took off the sheet: restorable on hers, not on the copy.
+    edit(&app, &owner, a, |c| {
+        block_mut(c, "r1b1")["vocabulary_removed"] =
+            json!([{"word": "idea", "paragraph_id": "p1"}]);
+    })
+    .await;
     share(&app, &owner, a, "anonymous", true).await;
     let copy = composed(&app, &me, &[(a, &["r1b1", "r1b2"])]).await;
     let st = state(&app, &me, copy).await;
+    for b in st["content"]["blocks"].as_array().unwrap() {
+        assert!(b.get("vocabulary_removed").is_none(), "{b}");
+        assert!(b.get("scaffolds_removed").is_none(), "{b}");
+    }
     let text = st.to_string();
     for needle in [
         PRIVATE_REQUEST,
