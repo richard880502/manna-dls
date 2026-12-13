@@ -1348,7 +1348,7 @@ async fn admins_upload_edit_and_delete_platform_materials_and_templates() {
         ("", "", "Some text.", "請選擇分類"),
         ("字彙", "", "Some text.", "不是分類的選項"),
         ("課綱", thirteen.as_str(), "Some text.", "標籤最多 12 個"),
-        ("課綱", too_long.as_str(), "Some text.", "太長了"),
+        ("課綱", too_long.as_str(), "Some text.", "最多 20 字"),
         ("課綱", "", "  ", "請選擇要上傳的檔案"),
     ] {
         let (s, v) = admin_text(&app, &kb, "", category, tags, text).await;

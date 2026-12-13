@@ -8,6 +8,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
+use crate::validation::max_chars;
 use chrono::NaiveDate;
 use sqlx::postgres::PgQueryResult;
 use sqlx::{PgPool, Postgres, Transaction};
@@ -106,9 +107,7 @@ impl ExampleInput {
         if !super::questions::QUESTION_IDS.contains(&self.question_id.as_str()) {
             return Err("題號必須是 Q1 到 Q8。".to_string());
         }
-        if self.body.chars().count() > MAX_BODY_CHARS {
-            return Err(format!("範例文字最多 {MAX_BODY_CHARS} 字。"));
-        }
+        max_chars("範例文字", &self.body, MAX_BODY_CHARS)?;
         for (name, value) in [
             ("範例編號", &self.code),
             ("出處單元", &self.source_unit),
@@ -117,9 +116,7 @@ impl ExampleInput {
             ("題目", &self.question_prompt),
             ("版本", &self.version_label),
         ] {
-            if value.chars().count() > MAX_FIELD_CHARS {
-                return Err(format!("{name}最多 {MAX_FIELD_CHARS} 字。"));
-            }
+            max_chars(name, value, MAX_FIELD_CHARS)?;
         }
         Ok(())
     }

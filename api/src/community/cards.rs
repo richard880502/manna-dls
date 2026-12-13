@@ -25,6 +25,7 @@ use crate::avatars::Avatar;
 use crate::error::{AppError, AppResult};
 use crate::preferences;
 use crate::teacher_names::is_format_char;
+use crate::validation::max_chars_400;
 use crate::AppState;
 
 pub const MSG_NO_CARD: &str = "找不到這張名片。";
@@ -482,9 +483,7 @@ pub async fn mine(state: &AppState, teacher_id: i64) -> AppResult<MyCard> {
 /// control or invisible characters (they could make the card read differently than it shows).
 fn clean_line(what: &str, raw: &str, max: usize) -> AppResult<String> {
     let text = raw.trim();
-    if text.chars().count() > max {
-        return Err(AppError::bad_request(format!("{what}最多 {max} 個字。")));
-    }
+    max_chars_400(what, text, max)?;
     if text.chars().any(|c| c.is_control() || is_format_char(c)) {
         return Err(AppError::bad_request(format!(
             "{what}不能換行，也不能有看不見的字元。"

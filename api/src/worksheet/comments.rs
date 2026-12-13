@@ -20,6 +20,7 @@ use crate::materials::annotations::{
     byte_index, context_after, context_before, utf16_len, utf16_slice, AnchorStatus,
 };
 use crate::text::clip_chars;
+use crate::validation::max_chars_400;
 
 pub const MAX_NOTE_CHARS: usize = 2_000;
 pub const MAX_QUOTE_CHARS: usize = 500;
@@ -307,11 +308,7 @@ pub fn make_anchor(input: &AnchorInput, content: &Content) -> AppResult<StoredAn
             }
         }
     }
-    if anchor.quote.chars().count() > MAX_QUOTE_CHARS {
-        return Err(AppError::bad_request(format!(
-            "一則註記最多標記 {MAX_QUOTE_CHARS} 字。"
-        )));
-    }
+    max_chars_400("註記標記的文字", &anchor.quote, MAX_QUOTE_CHARS)?;
     Ok(anchor)
 }
 

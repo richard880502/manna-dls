@@ -618,10 +618,9 @@ pub async fn patch(
     store::owned(db, id, teacher.id()).await?;
     let title = match req.title.as_deref().map(str::trim) {
         Some("") => return Err(AppError::bad_request("標題不能是空的。")),
-        Some(t) if t.chars().count() > MAX_TITLE_CHARS => {
-            return Err(AppError::bad_request(format!(
-                "標題最多 {MAX_TITLE_CHARS} 字。"
-            )))
+        Some(t) => {
+            max_chars_400("標題", t, MAX_TITLE_CHARS)?;
+            Some(t)
         }
         other => other,
     };

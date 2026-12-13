@@ -14,6 +14,7 @@ use serde_json::json;
 use super::{post_on_wall, require_enabled, require_resources, visible, MSG_NOT_FOUND};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
+use crate::validation::max_chars_400;
 use crate::AppState;
 
 /// Reports one teacher may file in 24 hours; more is a 409 (the API has no 429).
@@ -107,11 +108,7 @@ pub async fn report_resource(
 
 pub(super) fn clean_note(note: Option<String>) -> AppResult<String> {
     let note = note.unwrap_or_default().trim().to_string();
-    if note.chars().count() > MAX_NOTE_CHARS {
-        return Err(AppError::bad_request(format!(
-            "補充說明最多 {MAX_NOTE_CHARS} 個字。"
-        )));
-    }
+    max_chars_400("補充說明", &note, MAX_NOTE_CHARS)?;
     Ok(note)
 }
 

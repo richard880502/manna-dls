@@ -417,13 +417,8 @@ pub async fn objective_english(
             "請先寫中文的目標，Manna 才能照它修英文。",
         ));
     }
-    if req.text.chars().count() > MAX_FIELD_CHARS
-        || req.student_facing_en.chars().count() > MAX_FIELD_CHARS
-    {
-        return Err(AppError::bad_request(format!(
-            "目標最多 {MAX_FIELD_CHARS} 字。"
-        )));
-    }
+    max_chars_400("目標", &req.text, MAX_FIELD_CHARS)?;
+    max_chars_400("英文目標", &req.student_facing_en, MAX_FIELD_CHARS)?;
     let out = stages::suggest_english(
         &state,
         teacher.id(),

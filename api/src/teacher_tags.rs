@@ -11,6 +11,7 @@ use sqlx::PgPool;
 use crate::audit;
 use crate::error::{AppError, AppResult};
 use crate::teacher_names::is_format_char;
+use crate::validation::max_chars_400;
 
 pub const MAX_TAGS: usize = 4;
 pub const MAX_LABEL_CHARS: usize = 12;
@@ -50,11 +51,7 @@ pub fn clean(raw: &[String]) -> AppResult<Vec<String>> {
         if label.is_empty() {
             continue;
         }
-        if label.chars().count() > MAX_LABEL_CHARS {
-            return Err(AppError::bad_request(format!(
-                "標籤最多 {MAX_LABEL_CHARS} 個字。"
-            )));
-        }
+        max_chars_400("標籤", label, MAX_LABEL_CHARS)?;
         if label.chars().any(|c| c.is_control() || is_format_char(c)) {
             return Err(AppError::bad_request("標籤不能含控制字元或看不見的字元。"));
         }

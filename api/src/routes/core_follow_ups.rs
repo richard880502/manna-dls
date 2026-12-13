@@ -15,6 +15,7 @@ use crate::error::{ApiJson, ApiPath, AppError, AppResult};
 use crate::teaching_context::owned_unit;
 use crate::unit_core::follow_ups::{self, own_follow_up, CoreFollowUp};
 use crate::unit_core::questions as core_questions;
+use crate::validation::max_chars_400;
 use crate::AppState;
 
 /// The longest answer the teacher may write to Manna's question.
@@ -156,9 +157,7 @@ pub async fn answer(
     if answer.is_empty() {
         return Err(AppError::bad_request("回答是空的。"));
     }
-    if answer.chars().count() > MAX_ANSWER_CHARS {
-        return Err(AppError::bad_request("回答最多 2000 字。"));
-    }
+    max_chars_400("回答", answer, MAX_ANSWER_CHARS)?;
     let mut tx = state.db.begin().await?;
     follow_ups::lock_follow_up(&mut tx, id, teacher.id()).await?;
     let follow_up = own_follow_up(&mut *tx, id, teacher.id()).await?;

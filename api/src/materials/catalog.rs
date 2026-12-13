@@ -12,6 +12,7 @@
 //! [`crate::auth::Capability::ManageKnowledge`]; personal rows stay owner-only.
 
 use crate::error::{AppError, AppResult};
+use crate::validation::max_chars_400;
 
 pub const SCOPE_PERSONAL: &str = "personal";
 pub const SCOPE_PLATFORM: &str = "platform";
@@ -152,11 +153,7 @@ where
         if tag.is_empty() || out.iter().any(|t| t == tag) {
             continue;
         }
-        if tag.chars().count() > MAX_TAG_CHARS {
-            return Err(AppError::bad_request(format!(
-                "標籤「{tag}」太長了：每個標籤最多 {MAX_TAG_CHARS} 字。"
-            )));
-        }
+        max_chars_400(&format!("標籤「{tag}」"), tag, MAX_TAG_CHARS)?;
         out.push(tag.to_string());
     }
     if out.len() > MAX_TAGS {

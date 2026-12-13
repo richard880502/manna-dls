@@ -24,6 +24,7 @@ use super::Level;
 use crate::ai::schema::{enum_of, obj, s_max};
 use crate::text::clip_chars;
 use crate::text::{clean_markup, english_only, one_line};
+use crate::validation::max_chars;
 
 // ---------------------------------------------------------------- limits
 
@@ -214,23 +215,16 @@ impl Organizer {
         if self.sections.len() > MAX_SECTIONS {
             return Err(format!("一個圖像組織最多 {MAX_SECTIONS} 格。"));
         }
-        let long = |s: &str, max: usize| s.chars().count() > max;
-        if long(&self.title, MAX_TITLE_CHARS) || long(&self.center, MAX_LABEL_CHARS) {
-            return Err(format!(
-                "圖像組織的標題最多 {MAX_TITLE_CHARS} 字，中心詞最多 {MAX_LABEL_CHARS} 字。"
-            ));
-        }
+        max_chars("圖像組織的標題", &self.title, MAX_TITLE_CHARS)?;
+        max_chars("圖像組織的中心詞", &self.center, MAX_LABEL_CHARS)?;
         for s in &mut self.sections {
             if s.cells.len() > MAX_CELLS {
                 return Err(format!("圖像組織的每一格最多 {MAX_CELLS} 個空格。"));
             }
-            if long(&s.label, MAX_LABEL_CHARS) {
-                return Err(format!("圖像組織的格子標題最多 {MAX_LABEL_CHARS} 字。"));
-            }
+            max_chars("圖像組織的格子標題", &s.label, MAX_LABEL_CHARS)?;
             for c in &mut s.cells {
-                if long(&c.answer, MAX_CELL_CHARS) || long(&c.given, MAX_CELL_CHARS) {
-                    return Err(format!("圖像組織的每個空格最多 {MAX_CELL_CHARS} 字。"));
-                }
+                max_chars("圖像組織的每個空格", &c.answer, MAX_CELL_CHARS)?;
+                max_chars("圖像組織的每個空格", &c.given, MAX_CELL_CHARS)?;
                 c.prefilled = super::normalise_levels(&c.prefilled);
             }
         }

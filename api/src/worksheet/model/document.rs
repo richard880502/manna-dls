@@ -893,15 +893,14 @@ fn check_glosses(glosses: &mut Vec<Gloss>) -> Result<(), String> {
         if g.word.is_empty() || g.meaning_zh.is_empty() {
             return Err("字義註解要有字和中文意思。".to_string());
         }
-        if g.word.chars().count() > GLOSS_WORD_CHARS
-            || g.pos.chars().count() > GLOSS_POS_CHARS
-            || g.meaning_zh.chars().count() > GLOSS_MEANING_CHARS
-            || g.definition_en.chars().count() > GLOSS_DEFINITION_CHARS
-        {
-            return Err(format!(
-                "字義註解太長了（中文意思最多 {GLOSS_MEANING_CHARS} 字，英文解釋最多 {GLOSS_DEFINITION_CHARS} 字）。"
-            ));
-        }
+        max_chars("字義註解的字", &g.word, GLOSS_WORD_CHARS)?;
+        max_chars("字義註解的詞性", &g.pos, GLOSS_POS_CHARS)?;
+        max_chars("字義註解的中文意思", &g.meaning_zh, GLOSS_MEANING_CHARS)?;
+        max_chars(
+            "字義註解的英文解釋",
+            &g.definition_en,
+            GLOSS_DEFINITION_CHARS,
+        )?;
         if !seen.insert(g.word.to_lowercase()) {
             return Err(format!("字義註解「{}」重複。", g.word));
         }
@@ -1005,8 +1004,8 @@ impl Content {
                     {
                         return Err("列標籤太多或太長了。".to_string());
                     }
-                    if t.columns.iter().any(|c| c.chars().count() > 200) {
-                        return Err("表格的欄名最多 200 字。".to_string());
+                    for c in &t.columns {
+                        max_chars("表格的欄名", c, 200)?;
                     }
                 }
                 if let Some(f) = &i.answer_format {
@@ -1024,22 +1023,15 @@ impl Content {
                 if let Some(bank) = &mut s.bank {
                     bank.words.truncate(MAX_BANK_WORDS);
                     for w in &bank.words {
-                        if w.word.chars().count() > 80 {
-                            return Err("字詞最多 80 個字元。".to_string());
-                        }
+                        max_chars("字詞", &w.word, 80)?;
                         max_chars("字詞解釋", &w.definition, MAX_FIELD_CHARS)?;
                         max_chars("字詞中文解釋", &w.meaning_zh, MAX_FIELD_CHARS)?;
                     }
                 }
                 s.sync_bank();
                 s.heading = s.own_heading().map(str::to_string);
-                if s.heading
-                    .as_deref()
-                    .is_some_and(|h| h.chars().count() > MAX_SCAFFOLD_HEADING_CHARS)
-                {
-                    return Err(format!(
-                        "鷹架的標題最多 {MAX_SCAFFOLD_HEADING_CHARS} 個字。"
-                    ));
+                if let Some(h) = &s.heading {
+                    max_chars("鷹架的標題", h, MAX_SCAFFOLD_HEADING_CHARS)?;
                 }
                 if s.steps.len() > 12 {
                     return Err("一個程序鷹架最多 12 個步驟。".to_string());
@@ -1056,9 +1048,7 @@ impl Content {
                 s.levels = normalise_levels(&s.levels);
             }
             for v in b.vocabulary.iter_mut().chain(&mut b.vocabulary_removed) {
-                if v.word.chars().count() > 80 {
-                    return Err("字詞最多 80 個字元。".to_string());
-                }
+                max_chars("字詞", &v.word, 80)?;
                 max_chars("字詞解釋", &v.definition, MAX_FIELD_CHARS)?;
                 max_chars("字詞中文解釋", &v.meaning_zh, MAX_FIELD_CHARS)?;
                 // A part of speech is one of the fixed set (or empty), whatever the editor sent.

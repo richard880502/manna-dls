@@ -29,6 +29,7 @@ use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::materials::store::{self as material_store, LinkTarget};
 use crate::materials::PastedMaterial;
+use crate::validation::max_chars_400;
 use crate::worksheet::ai::adapt;
 use crate::worksheet::assemble::{project, Sheet};
 use crate::worksheet::material::{
@@ -132,12 +133,10 @@ pub(super) struct Picks {
 fn check_request(req: &ComposeRequest) -> AppResult<Picks> {
     let title = match req.title.as_deref().map(str::trim) {
         None | Some("") => DEFAULT_TITLE.to_string(),
-        Some(t) if t.chars().count() > MAX_TITLE_CHARS => {
-            return Err(AppError::bad_request(format!(
-                "標題最多 {MAX_TITLE_CHARS} 個字。"
-            )))
+        Some(t) => {
+            max_chars_400("標題", t, MAX_TITLE_CHARS)?;
+            t.to_string()
         }
-        Some(t) => t.to_string(),
     };
     let has_material = req.material_id.is_some()
         || req
