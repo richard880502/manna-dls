@@ -295,7 +295,7 @@ describe("我的教材 (the material library page)", () => {
     const dialog = within(screen.getByRole("dialog", { name: "教材改名" }));
     const input = dialog.getByRole("textbox", { name: "教材標題" });
     expect(input).toHaveFocus();
-    expect(input).toHaveAttribute("maxlength", "200");
+    expect(input).toHaveAttribute("maxlength", "300");
     await user.click(dialog.getByRole("button", { name: "儲存標題" }));
     expect(api.callsTo("PUT", "/api/materials/5")).toHaveLength(0);
 

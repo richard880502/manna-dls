@@ -50,7 +50,6 @@ import {
   NEED_SAMPLE,
   SAMPLE_HEADING,
   SAMPLE_LINE,
-  TEXT_MAX,
   TOOLS,
   TOOL_BLURB,
   TOOL_CHIP,
@@ -66,6 +65,7 @@ import {
   styleLine,
   type Tool,
 } from "../lib/create";
+import { MATERIAL_TEXT_MAX } from "../lib/materials";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useLoad } from "../lib/useLoad";
 import { useWorksheetActivity } from "../lib/useWorksheetActivity";
@@ -443,7 +443,7 @@ function Generator({ tool }: { tool: Tool }) {
             className="prompt-input is-article"
             rows={8}
             lang="en"
-            maxLength={TEXT_MAX}
+            maxLength={MATERIAL_TEXT_MAX}
             value={text}
             disabled={busy}
             placeholder="貼上課文或文章；段落之間空一行。"
@@ -471,7 +471,7 @@ function Generator({ tool }: { tool: Tool }) {
           </button>
           {!picked && (
             <span className="prompt-counter" id={`${ids}-count`}>
-              {text.length}/{TEXT_MAX}
+              {text.length}/{MATERIAL_TEXT_MAX}
             </span>
           )}
         </div>

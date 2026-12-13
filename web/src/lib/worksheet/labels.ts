@@ -58,8 +58,11 @@ export const AUDIENCE_LABEL: Record<WsAudience, string> = { student: "學生版"
 export const TIERED_VERSIONS_NOTE =
   "差異化學習單固定做基礎版、一般版、進階版三個版本：三個版本目標與題目相同，差在提示與支持的多寡。學生版只印 A、B、C 版，不印程度名稱。";
 
-/** The answer formats a 差異化學習單 uses (open answers only). */
-export const TIERED_FORMATS = ["簡答題", "表格整理", "圖像組織", "段落寫作"] as const;
+/** The answer formats a 差異化學習單 uses (open answers only), in the API's order (`OPEN_FORMATS`). */
+export const TIERED_FORMATS = ["簡答題", "段落寫作", "表格整理", "圖像組織"] as const;
+
+/** Removed scaffolds a block keeps for 恢復 (oldest dropped first); the API keeps as many. */
+export const MAX_REMOVED_SCAFFOLDS = 20;
 
 /**
  * The neutral code a version's student sheet prints (T9): 「A」「B」「C」 by its place in the

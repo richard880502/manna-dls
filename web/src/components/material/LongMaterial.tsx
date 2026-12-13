@@ -17,6 +17,7 @@ import {
   toggleMany,
   toggleRange,
 } from "../../lib/longMaterial";
+import { MATERIAL_TEXT_MAX, MATERIAL_TITLE_MAX } from "../../lib/materials";
 import { useLoad } from "../../lib/useLoad";
 import { Dialog, DialogCancel } from "../Dialog";
 import { ErrorText, Loading } from "../common";
@@ -402,7 +403,7 @@ export function MaterialTextDialog({
           <input
             id={`${ids}-title`}
             type="text"
-            maxLength={200}
+            maxLength={MATERIAL_TITLE_MAX}
             value={shownTitle}
             onChange={(e) => setTitle(e.target.value)}
           />
@@ -414,7 +415,7 @@ export function MaterialTextDialog({
             className="print-input"
             rows={14}
             lang="en"
-            maxLength={50000}
+            maxLength={MATERIAL_TEXT_MAX}
             value={shownText}
             aria-describedby={`${ids}-hint`}
             onChange={(e) => setText(e.target.value)}

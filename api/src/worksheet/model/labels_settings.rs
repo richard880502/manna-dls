@@ -238,6 +238,9 @@ pub const MAX_TITLE_CHARS: usize = 200;
 pub const MAX_BLOCKS: usize = 60;
 pub const MAX_ITEMS: usize = 60;
 pub const MAX_LIST: usize = 60;
+/// Removed scaffolds a block keeps for 恢復: saving drops the oldest beyond this (the page keeps
+/// the same number, `web/src/lib/worksheet/labels.ts`).
+pub const MAX_REMOVED_SCAFFOLDS: usize = 20;
 pub const MINUTES_RANGE: std::ops::RangeInclusive<i32> = 5..=240;
 
 // ---------------------------------------------------------------- enums
@@ -396,11 +399,7 @@ pub struct SettingsPatch {
     pub question_count: Option<Option<i32>>,
     #[serde(deserialize_with = "crate::serde_support::double_option")]
     pub bloom_counts: Option<Option<BTreeMap<Bloom, i32>>>,
-    /// `objective` (the single field before 內容目標 and 語言目標) is the 內容目標.
-    #[serde(
-        alias = "objective",
-        deserialize_with = "crate::serde_support::double_option"
-    )]
+    #[serde(deserialize_with = "crate::serde_support::double_option")]
     pub content_objective: Option<Option<String>>,
     #[serde(deserialize_with = "crate::serde_support::double_option")]
     pub language_objective: Option<Option<String>>,

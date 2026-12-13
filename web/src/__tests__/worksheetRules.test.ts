@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import rules from "../../../api/tests/fixtures/worksheet_rules.json";
 import type { Bloom, WsLevel } from "../api/types";
 import { LEVEL_MAX, TOTAL_MAX, TOTAL_MIN } from "../lib/bloom";
+import { MATERIAL_TEXT_MAX, MATERIAL_TITLE_MAX } from "../lib/materials";
 import {
-  ANSWER_FORMATS, TIERED_FORMATS, answerLines, columnsFromPrompt, isPlaceholderHeading, optionLabel, parseWordList,
+  ANSWER_FORMATS, MAX_REMOVED_SCAFFOLDS, TIERED_FORMATS, answerLines, columnsFromPrompt, isPlaceholderHeading, optionLabel, parseWordList,
   printedAnswer, printedOption, projectSheet, renumberRefs, usesChoices, withoutOwnNumber,
 } from "../lib/worksheet";
 import { worksheetContent, wsBlock, wsItem } from "../test/fixtures/worksheet";
@@ -12,10 +13,14 @@ describe("worksheet rules shared with Rust", () => {
   it("matches the shared answer labels and Bloom limits", () => {
     expect(ANSWER_FORMATS).toEqual(rules.answer_formats.all);
     expect(ANSWER_FORMATS.filter(usesChoices)).toEqual(rules.answer_formats.choices);
-    expect(TIERED_FORMATS).toEqual(rules.answer_formats.tiered.web);
-    expect([...TIERED_FORMATS].sort()).toEqual([...rules.answer_formats.tiered.rust].sort());
+    expect(TIERED_FORMATS).toEqual(rules.answer_formats.tiered);
     expect({ total_min: TOTAL_MIN, total_max: TOTAL_MAX, level_max: LEVEL_MAX })
       .toEqual(rules.bloom_counts);
+    expect({
+      material_text_chars: MATERIAL_TEXT_MAX,
+      material_title_chars: MATERIAL_TITLE_MAX,
+      removed_scaffolds: MAX_REMOVED_SCAFFOLDS,
+    }).toEqual(rules.limits);
   });
 
   it.each(rules.option_labels)("labels option $index as $expected", ({ index, expected }) => {

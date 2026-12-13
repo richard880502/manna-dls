@@ -783,8 +783,6 @@ async fn invalid_bloom_settings_and_templates_with_other_outputs_are_400s() {
             "題數",
         ),
         (json!({ "bloom_counts": { "synthesis": 3 } }), "Bloom"),
-        // The single field of old clients is the 內容目標.
-        (json!({ "objective": "o".repeat(301) }), "內容目標"),
         (json!({ "content_objective": "o".repeat(301) }), "內容目標"),
         (json!({ "language_objective": "o".repeat(301) }), "語言目標"),
     ];

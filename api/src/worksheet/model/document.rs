@@ -2,6 +2,7 @@ use super::{
     labels_settings::normalise_labels, normalise_levels, student_tasks, AnswerFormat, BlockKind,
     Bloom, ItemTier, Level, Origin, ScaffoldType, Settings, ANSWER_FORMATS, FMT_CHOICE,
     FMT_MATCHING, FMT_ORGANIZER, FMT_TRUE_FALSE, KIND_WORD_LIST, MAX_BLOCKS, MAX_ITEMS, MAX_LIST,
+    MAX_REMOVED_SCAFFOLDS,
 };
 use crate::lesson_text::{ExitKind, InfoFunction};
 use crate::validation::{max_chars, unique_ids, MAX_FIELD_CHARS, MAX_ID_CHARS};
@@ -944,9 +945,13 @@ impl Content {
         }
         let all_tasks = student_tasks();
         for b in &mut self.blocks {
+            let dropped = b
+                .scaffolds_removed
+                .len()
+                .saturating_sub(MAX_REMOVED_SCAFFOLDS);
+            b.scaffolds_removed.drain(..dropped);
             if b.items.len() > MAX_ITEMS
                 || b.scaffolds.len() > MAX_LIST
-                || b.scaffolds_removed.len() > MAX_LIST
                 || b.vocabulary.len() > MAX_LIST
                 || b.vocabulary_removed.len() > MAX_LIST
             {

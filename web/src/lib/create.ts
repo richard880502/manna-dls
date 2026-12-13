@@ -3,6 +3,7 @@
 // (docs: bloom-contract, "Shell and home" and Addendum 1; mimic-contract, "Frontend"), word for word,
 // except the home tiles' three titles (HOME_NAME), which the PI renamed in 2026-11 (docs/DESIGN.md).
 import type { CreatePrepSessionRequest } from "../api/types";
+import { TIERED_FORMATS } from "./worksheet";
 
 /**
  * The generator's tools, in the home page's tile order. 照我的學習單做 (mimic) comes
@@ -143,11 +144,10 @@ export const FORMAT_CHOICES = ["選擇題", "是非題", "配對題", "填空題
  * expected answers (a phrase in 基礎版, full sentences above) mean something.
  */
 export const formatChoices = (tool: Tool): readonly string[] =>
-  tool === "tiered" ? FORMAT_CHOICES.filter((f) => ["簡答題", "表格整理", "圖像組織", "段落寫作"].includes(f)) : FORMAT_CHOICES;
+  tool === "tiered" ? TIERED_FORMATS : FORMAT_CHOICES;
 
 export const MATERIAL_REQUIRED = "先附上文章或教材";
 
-export const TEXT_MAX = 30000;
 export const REQUEST_MAX = 2000;
 
 // ---------------------------------------------------------------- 照我的學習單做 (mimic-contract)

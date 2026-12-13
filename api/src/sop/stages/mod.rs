@@ -83,7 +83,8 @@ pub const PHASE_REDO_EXIT: &str = "正在換一題";
 pub const GOAL_NOTE_MAX_CHARS: usize = 120;
 /// Most objectives one paragraph can be tied to.
 pub const GOAL_MAX_OBJECTIVES: usize = 3;
-/// Most words of the student-facing English of an objective.
+/// Most words of the student-facing English of an objective. The objective drafts allow 30
+/// (`objectives::EN_WORDS_MAX`); kept apart on purpose (#400 item 12).
 pub const ENGLISH_MAX_WORDS: usize = 25;
 
 // ---------------------------------------------------------------- shared

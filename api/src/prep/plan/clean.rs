@@ -52,7 +52,10 @@ fn is_english(s: &str) -> bool {
 }
 
 /// Verbs that do not show what a student can do (SIOP R1: no learn / know / understand), as the
-/// first verb of a goal. Matched after 「學生能（夠）」 or "Students will be able to".
+/// first verb of a goal. Matched after 「學生能（夠）」 or "Students will be able to", so the English
+/// list can hold phrases ("be aware"). The objective drafts (`objectives`) keep their own lists,
+/// matched word by word; the two are kept apart on purpose (#400 item 12): merging them changes
+/// what one of the two checks tells teachers.
 const VAGUE_ZH: [&str; 13] = [
     "了解", "瞭解", "理解", "認識", "知道", "學會", "學習", "明白", "熟悉", "體會", "欣賞", "懂得",
     "懂",

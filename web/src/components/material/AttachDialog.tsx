@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from "react";
 import type { MaterialPurpose } from "../../api/types";
-import { UPLOAD_WARNING } from "../../lib/materials";
+import { MATERIAL_TEXT_MAX, MATERIAL_TITLE_MAX, UPLOAD_WARNING } from "../../lib/materials";
 import { Dialog } from "../Dialog";
 import { Icon, type IconName } from "../Icon";
 import { useFirstOnPage } from "../OncePerPage";
@@ -137,7 +137,7 @@ function PasteForm({
       <label className="field-label" htmlFor={`${ids}-title`}>
         教材標題 <span className="optional-label">可以不填</span>
       </label>
-      <input id={`${ids}-title`} type="text" maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
+      <input id={`${ids}-title`} type="text" maxLength={MATERIAL_TITLE_MAX} value={title} onChange={(e) => setTitle(e.target.value)} />
       <label className="field-label" htmlFor={`${ids}-text`}>
         貼上教材文字
       </label>
@@ -147,7 +147,7 @@ function PasteForm({
         className="print-input"
         rows={10}
         lang="en"
-        maxLength={50000}
+        maxLength={MATERIAL_TEXT_MAX}
         value={text}
         aria-describedby={`${ids}-hint`}
         onChange={(e) => {

@@ -124,11 +124,6 @@ fn bloom_settings_are_validated_and_patched() {
     assert_eq!(p.bloom, n.bloom, "not named, kept");
     assert_eq!(p.content_objective, n.content_objective);
     assert_eq!(p.language_objective, n.language_objective);
-    // An old client's `objective` patches the 內容目標.
-    let legacy: SettingsPatch =
-        serde_json::from_value(serde_json::json!({ "objective": null })).unwrap();
-    assert_eq!(legacy.apply(&n).content_objective, None);
-    assert_eq!(legacy.apply(&n).language_objective, n.language_objective);
     assert_eq!(p.bloom_counts, Some(BTreeMap::from([(Bloom::Analyze, 4)])));
     let err = serde_json::from_value::<SettingsPatch>(serde_json::json!({ "bloom": ["think"] }))
         .unwrap_err();
@@ -340,6 +335,40 @@ fn a_saved_table_and_kept_choices_are_checked() {
     assert!(!json.contains("table") && !json.contains("kept_options"));
     let t: ItemTable = serde_json::from_str(r#"{"columns":["A"]}"#).unwrap();
     assert_eq!(t.rows, TABLE_ROWS);
+}
+
+#[test]
+fn saving_keeps_only_the_newest_removed_scaffolds() {
+    let removed = |n: usize| -> Vec<Scaffold> {
+        (0..n)
+            .map(|k| Scaffold {
+                id: format!("s{k}"),
+                kind: KIND_FRAMES.into(),
+                content: format!("frame {k}"),
+                ..Scaffold::default()
+            })
+            .collect()
+    };
+    let mut c = Content {
+        blocks: vec![Block {
+            id: "b1".into(),
+            scaffolds_removed: removed(MAX_REMOVED_SCAFFOLDS + 5),
+            ..Block::default()
+        }],
+        ..Content::default()
+    };
+    c.normalise().unwrap();
+    let ids: Vec<_> = c.blocks[0]
+        .scaffolds_removed
+        .iter()
+        .map(|s| s.id.as_str())
+        .collect();
+    assert_eq!(ids.len(), MAX_REMOVED_SCAFFOLDS);
+    assert_eq!(
+        (ids[0], ids[ids.len() - 1]),
+        ("s5", "s24"),
+        "the oldest go first"
+    );
 }
 
 #[test]

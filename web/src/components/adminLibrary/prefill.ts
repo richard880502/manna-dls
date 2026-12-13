@@ -1,4 +1,5 @@
 import { langLabel } from "../../lib/library";
+import { MATERIAL_TITLE_MAX } from "../../lib/materials";
 // 教材與範本管理: the fixed lists and what a bulk upload fills in from a file's name and the folders
 // it came from (docs/API.md「Phase 2.9」, "Frontend: admin side"). The server validates again.
 
@@ -20,7 +21,6 @@ export const AUTO_CATEGORY_LABEL = "自動判斷";
 
 export const MAX_TAGS = 12;
 export const MAX_TAG_CHARS = 20;
-export const MAX_TITLE_CHARS = 200;
 
 /** What the server accepts for a platform material (api/src/materials/mod.rs FILE_TYPES). */
 export const MATERIAL_EXTENSIONS = [
@@ -92,7 +92,7 @@ export function titleFromPath(path: string): string {
   const name = fileNameOf(path);
   const dot = name.lastIndexOf(".");
   const base = (dot > 0 ? name.slice(0, dot) : name).trim();
-  return base.slice(0, MAX_TITLE_CHARS);
+  return base.slice(0, MATERIAL_TITLE_MAX);
 }
 
 /** The 平台教材 category the path's words point to, or "" when none does. */
@@ -153,7 +153,7 @@ export function tagsProblem(tags: string[]): string | null {
 /** Why this title cannot be sent, or null. */
 export function titleProblem(title: string): string | null {
   if (title.trim() === "") return "請填標題。";
-  if ([...title.trim()].length > MAX_TITLE_CHARS) return `標題最多 ${MAX_TITLE_CHARS} 字。`;
+  if ([...title.trim()].length > MATERIAL_TITLE_MAX) return `標題最多 ${MATERIAL_TITLE_MAX} 字。`;
   return null;
 }
 

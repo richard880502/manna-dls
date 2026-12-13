@@ -191,7 +191,8 @@ async fn a_new_prompt_version_gets_the_two_fields_under_their_headings() {
 async fn the_old_single_objective_is_read_as_the_content_objective() {
     let app = test_app!();
     let t = app.teacher("R-OBJ-3", "general").await;
-    // An old client sends `objective`.
+    // A request's `objective` (the single field before 內容目標 and 語言目標) is no longer read
+    // (#400 item 7): only stored rows keep that name.
     let ws = create_worksheet(
         &app,
         &t,
@@ -200,12 +201,9 @@ async fn the_old_single_objective_is_read_as_the_content_objective() {
     )
     .await;
     let id = ws["id"].as_i64().unwrap();
-    assert_eq!(
-        ws["settings"]["content_objective"],
-        "學生能說明林太太為什麼不收起傘架"
-    );
+    assert_eq!(ws["settings"]["content_objective"], Value::Null);
     assert_eq!(ws["settings"]["language_objective"], Value::Null);
-    assert_eq!(objective_ids(&ws), ["teacher-c1"]);
+    assert!(objective_ids(&ws).is_empty());
     // A row stored before the two fields: settings with `objective`, no objectives yet.
     sqlx::query(
         "UPDATE worksheets

@@ -440,7 +440,7 @@ describe("report 2: choosing a version's support form changes the support", { ti
     const formats = within(screen.getByRole("combobox", { name: "作答方式 2" }))
       .getAllByRole("option")
       .map((o) => o.textContent);
-    expect(formats).toEqual(["簡答題", "表格整理", "圖像組織", "段落寫作"]);
+    expect(formats).toEqual(["簡答題", "段落寫作", "表格整理", "圖像組織"]);
   });
 });
 
