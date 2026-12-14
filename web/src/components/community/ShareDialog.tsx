@@ -14,7 +14,7 @@ import { usePostPictures } from "./usePostPictures";
  * answered: it says what others will see and what they never will, asks how the name is shown
  * (her 公開名稱 or 匿名) and whether others may remix it, and says it can be withdrawn at any time.
  * Opened again for a shared worksheet it changes those two options, and with `onUnshared` it
- * also withdraws the share (我的作品, which has no switch of its own).
+ * also withdraws the share (我的備課, which has no switch of its own).
  *
  * With the second research switch on (說明與資源) it also takes a note, links and pictures for the
  * other teachers. A picked picture is uploaded at once but nobody else sees it until 分享／儲存設定

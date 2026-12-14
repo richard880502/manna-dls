@@ -94,7 +94,7 @@ export function PrepSessionHead({
     <div className="page-head prep-head">
       <div className="prep-head-top">
         <p className="crumbs">
-          <Link to="/prep">我的作品</Link>
+          <Link to="/prep">我的備課</Link>
           {draftReview && <> / <Link to={`/draft-reviews/${draftReview.review_id}`}>回 SIOP 檢核</Link></>}
           {lesson && (
             <>

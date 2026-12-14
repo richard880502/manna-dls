@@ -13,7 +13,7 @@ export const REFLECTIONS_PATH = "/record?show=reflection";
 
 /**
  * Where a link stands relative to the page: "page" on the page itself, "true" on a page inside it
- * (a session inside 備課, a unit inside 班級與課例), otherwise nothing.
+ * (a session inside 我的備課, a unit inside 班級), otherwise nothing.
  */
 type Current = "page" | "true" | undefined;
 
@@ -25,11 +25,8 @@ const inside = (exact: boolean, within: boolean): Current => (exact ? "page" : w
  */
 const IconsOnly = createContext(false);
 
-/** The pages inside 更多 (教材與範本, 班級與課例). */
+/** The pages inside 更多 (教材與範本). */
 const inMore = (p: string) =>
-  p.startsWith("/classes") ||
-  p.startsWith("/units") ||
-  p.startsWith("/lessons") ||
   p === "/materials" ||
   p === "/reference" ||
   p.startsWith("/templates");
@@ -74,20 +71,6 @@ function SideLink({
         )}
       </Link>
     </li>
-  );
-}
-
-/** A small label over a list of links (not a heading: the page's own headings stay the page's). */
-function SideSection({ id, label, children }: { id: string; label: string; children: ReactNode }) {
-  return (
-    <div className="side-section">
-      <p className="side-heading side-label" id={id}>
-        {label}
-      </p>
-      <ul className="side-list" aria-labelledby={id}>
-        {children}
-      </ul>
-    </div>
   );
 }
 
@@ -144,7 +127,7 @@ export function Sidebar({
   ref?: Ref<HTMLDivElement>;
   /** Folded to icons (wide screens only). */
   collapsed: boolean;
-  /** The counts beside 我的課例 (null until the home data has loaded). */
+  /** The counts beside 我的備課 and 課堂紀錄 (null until the home data has loaded). */
   nav: Home["nav"] | null;
   onToggleCollapsed: () => void;
   /** Closes the drawer (narrow screens only). */
@@ -202,11 +185,11 @@ export function Sidebar({
             />
           </ul>
 
-          <SideSection id={`${id}-cases`} label="我的課例">
+          <ul className="side-list" aria-label="我的備課與課堂">
             <SideLink
               to="/prep"
               icon="workspace"
-              label="備課"
+              label="我的備課"
               count={nav?.prep_count}
               current={inside(pathname === "/prep", pathname.startsWith("/prep/") || pathname.startsWith("/worksheets"))}
             />
@@ -224,11 +207,20 @@ export function Sidebar({
               badge={nav ? { value: nav.reflections_pending, hint: "篇待補寫" } : undefined}
               current={inside(pathname === "/record" && reflections, writingUp)}
             />
-          </SideSection>
+            <SideLink
+              to="/classes"
+              icon="classes"
+              label="班級"
+              current={inside(
+                pathname === "/classes",
+                pathname.startsWith("/classes/") || pathname.startsWith("/units") || pathname.startsWith("/lessons"),
+              )}
+            />
+          </ul>
 
-          {/* 社群 is the PI's research switch: off, nothing about it shows. */}
+          {/* 社群分享 is the PI's research switch: off, nothing about it shows. */}
           {communityEnabled && (
-            <ul className="side-list" aria-label="社群">
+            <ul className="side-list" aria-label="社群分享">
               <SideLink
                 to="/community"
                 icon="community"
@@ -260,17 +252,6 @@ export function Sidebar({
                   icon="template"
                   label="學習單範本"
                   current={inside(pathname === "/templates", pathname.startsWith("/templates/"))}
-                />
-              </ul>
-              <ul className="side-list">
-                <SideLink
-                  to="/classes"
-                  icon="classes"
-                  label="班級與課例"
-                  current={inside(
-                    pathname === "/classes",
-                    pathname.startsWith("/classes/") || pathname.startsWith("/units") || pathname.startsWith("/lessons"),
-                  )}
                 />
               </ul>
             </SideGroup>

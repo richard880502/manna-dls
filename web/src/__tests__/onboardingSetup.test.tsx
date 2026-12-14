@@ -328,8 +328,8 @@ describe("onboarding setup (#313 B)", () => {
     signIn();
     const mine = renderApp("/community?tab=mine");
 
-    expect(await screen.findByText(/你還沒有分享學習單/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "我的作品" }).getAttribute("href")).toBe("/prep");
+    const empty = await screen.findByText(/你還沒有分享學習單/);
+    expect(within(empty).getByRole("link", { name: "我的備課" }).getAttribute("href")).toBe("/prep");
     mine.unmount();
   });
 });

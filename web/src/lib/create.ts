@@ -67,7 +67,7 @@ export const HOME_NAME: Record<HomeTool, string> = {
   mimic: "照我的範本設計",
   stepwise: "我想逐步設計",
 };
-/** The 我的作品 tag of a lesson made in the step-by-step workspace. */
+/** The 我的備課 tag of a lesson made in the step-by-step workspace. */
 export const STEPWISE_TAG = "逐步設計";
 /**
  * The four ways into prepping, defined once: the home page's four coloured cards and the sidebar's

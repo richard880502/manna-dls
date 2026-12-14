@@ -30,7 +30,7 @@ pub async fn remix(state: &AppState, teacher_id: i64, id: i64) -> AppResult<i64>
     let (owner, allow_remix) = shared_owner(db, id).await?;
     if owner == teacher_id {
         return Err(AppError::bad_request(
-            "這是你自己的學習單，直接在我的作品裡編修就好。",
+            "這是你自己的學習單，直接在我的備課裡編修就好。",
         ));
     }
     if !allow_remix {

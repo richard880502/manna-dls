@@ -948,7 +948,7 @@
   }
 }
 
-/* 我的作品: the type tag that leads a row meta line. */
+/* 我的備課: the type tag that leads a row meta line. */
 .mywork-tag {
   display: inline-block;
   margin-right: var(--space-xs);

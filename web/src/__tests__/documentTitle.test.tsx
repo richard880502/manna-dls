@@ -7,8 +7,8 @@ import { baseRoutes, mockApi, renderApp, signIn } from "../test/mockApi";
 describe("useDocumentTitle", () => {
   it("names the tab after the page and restores the old title on leaving", () => {
     document.title = "Manna DLS";
-    const { rerender, unmount } = renderHook(({ page }) => useDocumentTitle(page), { initialProps: { page: "我的作品" as string | null } });
-    expect(document.title).toBe("我的作品｜Manna DLS");
+    const { rerender, unmount } = renderHook(({ page }) => useDocumentTitle(page), { initialProps: { page: "我的備課" as string | null } });
+    expect(document.title).toBe("我的備課｜Manna DLS");
     rerender({ page: "The Umbrella Stand" });
     expect(document.title).toBe("The Umbrella Stand｜Manna DLS");
     unmount();
@@ -26,8 +26,8 @@ describe("a routed page", () => {
     signIn();
     mockApi({ ...baseRoutes(), "GET /api/worksheets": [] });
     renderApp("/prep");
-    await screen.findByRole("heading", { level: 1, name: "我的作品" });
+    await screen.findByRole("heading", { level: 1, name: "我的備課" });
     // The title is set by an effect, which may run a moment after the heading is painted.
-    await waitFor(() => expect(document.title).toBe("我的作品｜Manna DLS"));
+    await waitFor(() => expect(document.title).toBe("我的備課｜Manna DLS"));
   });
 });

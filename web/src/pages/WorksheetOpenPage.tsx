@@ -23,7 +23,7 @@ export function WorksheetOpenPage() {
       <>
         <ErrorText message="找不到這份學習單。" />
         <p className="after-rows">
-          <Link to="/prep">回我的作品</Link>
+          <Link to="/prep">回我的備課</Link>
         </p>
       </>
     );
@@ -81,7 +81,7 @@ function OpenWorksheet({ id }: { id: number }) {
         }}
       />
       <p className="after-rows">
-        <Link to="/prep">回我的作品</Link>
+        <Link to="/prep">回我的備課</Link>
       </p>
     </>
   );

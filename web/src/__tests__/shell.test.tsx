@@ -1,7 +1,7 @@
-// The app shell (docs/DESIGN.md, "Shell"): a left sidebar — 新增備課, 首頁, 我的課例 (備課, 課堂紀錄,
-// 課程反思), 社群 (only while the switch is on), a folded 更多 (教材與範本, 班級與課例) — that folds to
+// The app shell (docs/DESIGN.md, "Shell"): a left sidebar — 新增備課, 首頁, 我的備課, 課堂紀錄,
+// 課程反思, 班級, 社群分享 (only while the switch is on), a folded 更多 (教材與範本) — that folds to
 // icons on a wide screen and is a drawer behind ☰ on a phone; a top bar with the greeting, the
-// settings gear and the account menu. Every page renders inside it, and old addresses keep working.
+// 我的備課偏好 gear and the account menu. Every page renders inside it, and old addresses keep working.
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -43,25 +43,26 @@ describe("app shell: the sidebar", () => {
     expect(screen.getByRole("main")).toHaveFocus();
   });
 
-  it("lists 新增備課, 首頁, 我的課例 and a folded 更多; no 最近, 通知 or tool links", async () => {
+  it("lists 新增備課, 首頁, 我的備課, 課堂紀錄, 課程反思, 班級 and a folded 更多; no 最近, 通知 or tool links", async () => {
     signIn();
     mockApi({ ...baseRoutes(), "GET /api/home": homeData({ nav: { prep_count: 4, run_count: 12, reflections_pending: 3 } }) });
     const user = userEvent.setup();
     renderApp("/");
     expect(await screen.findByRole("heading", { name: HOME, level: 2 })).toBeInTheDocument();
-    await waitFor(() => expect(nav().getByRole("link", { name: /^備課/ })).toHaveTextContent("4"));
+    await waitFor(() => expect(nav().getByRole("link", { name: /^我的備課/ })).toHaveTextContent("4"));
 
     // Community is off: 社群 is not offered. 更多 is folded, so its links are not in the list yet.
     expect(nav().getAllByRole("link").map((a) => [a.textContent?.replace(/\s+/g, " ").trim(), a.getAttribute("href")])).toEqual([
       ["首頁", "/"],
-      ["備課 4", "/prep"],
+      ["我的備課 4", "/prep"],
       ["課堂紀錄 12", "/record"],
       ["課程反思 3 篇待補寫", "/record?show=reflection"],
+      ["班級", "/classes"],
       // 我的關鍵字 leads to 個人設定 (#313 B).
       ["在個人設定編輯", "/settings#keywords"],
     ]);
-    expect(within(nav().getByRole("list", { name: "我的課例" })).getAllByRole("link")).toHaveLength(3);
-    expect(nav().queryByRole("list", { name: "社群" })).not.toBeInTheDocument();
+    expect(within(nav().getByRole("list", { name: "我的備課與課堂" })).getAllByRole("link")).toHaveLength(4);
+    expect(nav().queryByRole("list", { name: "社群分享" })).not.toBeInTheDocument();
     expect(nav().getByRole("link", { name: "首頁" })).toHaveAttribute("aria-current", "page");
     // The old 最近 list and 通知 are gone; creating starts from the 新增備課 menu or the home cards.
     expect(screen.queryByRole("region", { name: "最近" })).not.toBeInTheDocument();
@@ -70,7 +71,7 @@ describe("app shell: the sidebar", () => {
       expect(nav().queryByRole("link", { name: tool })).not.toBeInTheDocument();
     }
 
-    // 更多 is folded; opening it shows 教材與範本 and 班級與課例.
+    // 更多 is folded; opening it shows 教材與範本.
     const more = nav().getByRole("button", { name: "更多" });
     expect(more).toHaveAttribute("aria-expanded", "false");
     expect(nav().queryByRole("link", { name: "班級與課例" })).not.toBeInTheDocument();
@@ -85,7 +86,6 @@ describe("app shell: the sidebar", () => {
       ["平台教材", "/reference"],
       ["學習單範本", "/templates"],
     ]);
-    expect(nav().getByRole("link", { name: "班級與課例" })).toHaveAttribute("href", "/classes");
     // With the names showing, no link repeats its name in a hover tooltip.
     expect(nav().getAllByRole("link").filter((a) => a.hasAttribute("title"))).toEqual([]);
     expect(more).not.toHaveAttribute("title");
@@ -101,7 +101,7 @@ describe("app shell: the sidebar", () => {
     mockApi(baseRoutes());
     renderApp("/");
     await screen.findByRole("heading", { name: HOME, level: 2 });
-    expect(nav().getAllByRole("link").map((a) => a.textContent)).toEqual(["首頁", "備課", "課堂紀錄", "課程反思", "在個人設定編輯"]);
+    expect(nav().getAllByRole("link").map((a) => a.textContent)).toEqual(["首頁", "我的備課", "課堂紀錄", "課程反思", "班級", "在個人設定編輯"]);
   });
 
   it("offers 社群 only while the research switch is on", async () => {
@@ -156,16 +156,16 @@ describe("app shell: the sidebar", () => {
     ["/prep/2", "true"],
     ["/worksheets", "true"],
     ["/worksheets/3", "true"],
-  ] as const)("%s marks 備課 as the current item (%s)", async (path, current) => {
+  ] as const)("%s marks 我的備課 as the current item (%s)", async (path, current) => {
     signIn();
     mockApi({
       ...baseRoutes(),
       "GET /api/worksheets": [],
     });
     renderApp(path);
-    await screen.findByRole("link", { name: /^備課/ });
-    await waitFor(() => expect(currentNav()).toContain("備課"));
-    expect(nav().getByRole("link", { name: /^備課/ })).toHaveAttribute("aria-current", current);
+    await screen.findByRole("navigation", { name: "主要導覽" });
+    await waitFor(() => expect(currentNav()).toContain("我的備課"));
+    expect(nav().getByRole("link", { name: /^我的備課/ })).toHaveAttribute("aria-current", current);
   });
 
   it("while creating (/create/*), 首頁 is the current sidebar item", async () => {
@@ -184,12 +184,12 @@ describe("app shell: the sidebar", () => {
     await screen.findByRole("heading", { name: HOME, level: 2 });
     const toggle = screen.getByRole("button", { name: "側邊欄" });
     expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(nav().getByRole("link", { name: /^備課/ })).not.toHaveAttribute("title");
+    expect(nav().getByRole("link", { name: /^我的備課/ })).not.toHaveAttribute("title");
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(document.querySelector(".shell")).toHaveClass("is-collapsed");
     // Folded to icons, each one names itself on hover.
-    expect(nav().getByRole("link", { name: /^備課/ })).toHaveAttribute("title", "備課");
+    expect(nav().getByRole("link", { name: /^我的備課/ })).toHaveAttribute("title", "我的備課");
     expect(nav().getByRole("button", { name: "更多" })).toHaveAttribute("title", "更多");
     unmount();
 
@@ -227,7 +227,7 @@ describe("app shell: the sidebar", () => {
     expect(menu).toHaveAttribute("aria-expanded", "false");
 
     await user.click(menu);
-    await user.click(nav().getByRole("link", { name: /^備課/ }));
+    await user.click(nav().getByRole("link", { name: /^我的備課/ }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/prep"));
     expect(menu).toHaveAttribute("aria-expanded", "false");
     expect(document.querySelector(".shell")).not.toHaveClass("is-drawer-open");
@@ -256,16 +256,16 @@ describe("app shell: the sidebar", () => {
   it.each([
     ["/units/1", "倒裝句單元"],
     ["/units", "備課庫"],
-  ])("%s is inside 班級與課例 (under 更多, which opens)", async (path, heading) => {
+  ])("%s is inside 班級 (更多 stays folded)", async (path, heading) => {
     signIn();
     mockApi({ ...baseRoutes(), "GET /api/units/1/lessons": [] });
     renderApp(path);
     expect(await screen.findByRole("heading", { name: heading, level: 1 })).toBeInTheDocument();
-    expect(nav().getByRole("button", { name: "更多" })).toHaveAttribute("aria-expanded", "true");
-    expect(currentNav()).toEqual(["班級與課例"]);
+    expect(nav().getByRole("button", { name: "更多" })).toHaveAttribute("aria-expanded", "false");
+    expect(currentNav()).toEqual(["班級"]);
   });
 
-  it("a lesson reached from a class marks 班級與課例, not another place", async () => {
+  it("a lesson reached from a class marks 班級, not another place", async () => {
     signIn();
     const c = schoolClass();
     mockApi({
@@ -278,7 +278,7 @@ describe("app shell: the sidebar", () => {
     });
     renderApp("/lessons/7");
     expect(await screen.findByRole("heading", { name: lessonDetail().title, level: 1 })).toBeInTheDocument();
-    expect(currentNav()).toEqual(["班級與課例"]);
+    expect(currentNav()).toEqual(["班級"]);
   });
 
   it("教材與範本: 平台教材, 我的教材 and 學習單範本 each mark their page; a template page is inside 學習單範本", async () => {
@@ -319,19 +319,18 @@ describe("app shell: the sidebar", () => {
     expect(await screen.findByRole("heading", { name: "備課庫", level: 1 })).toBeInTheDocument();
     // The heading is there before the list has loaded.
     expect(await screen.findByRole("link", { name: "倒裝句單元" })).toHaveAttribute("href", "/units/1");
-    expect(currentNav()).toEqual(["班級與課例"]);
+    expect(currentNav()).toEqual(["班級"]);
   });
 
-  it("班級與課例 (under 更多) keeps the class home at /classes; 首頁 leads back", async () => {
+  it("班級 keeps the class home at /classes; 首頁 leads back", async () => {
     signIn();
     mockApi(baseRoutes());
     const user = userEvent.setup();
     renderApp("/");
     await screen.findByRole("heading", { name: HOME, level: 2 });
-    await user.click(nav().getByRole("button", { name: "更多" }));
-    await user.click(nav().getByRole("link", { name: "班級與課例" }));
+    await user.click(nav().getByRole("link", { name: "班級" }));
     expect(await screen.findByRole("heading", { name: "班級", level: 1 })).toBeInTheDocument();
-    expect(currentNav()).toEqual(["班級與課例"]);
+    expect(currentNav()).toEqual(["班級"]);
     await user.click(nav().getByRole("link", { name: "首頁" }));
     expect(await screen.findByRole("heading", { name: HOME, level: 2 })).toBeInTheDocument();
     expect(currentNav()).toEqual(["首頁"]);
@@ -343,7 +342,7 @@ describe("app shell: the sidebar", () => {
     renderApp("/");
     expect(await screen.findByRole("heading", { name: HOME, level: 2 })).toBeInTheDocument();
     expect(screen.queryByText(/初次使用設定/)).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "設定" })).toHaveAttribute("href", "/preferences");
+    expect(screen.getByRole("link", { name: "我的備課偏好" })).toHaveAttribute("href", "/preferences");
   });
 
   it("puts the notification bell in the top bar, before the gear, with the unread count", async () => {
@@ -357,7 +356,7 @@ describe("app shell: the sidebar", () => {
     });
     renderApp("/");
     const bell = await screen.findByRole("button", { name: "通知，1 則未讀" });
-    const gear = screen.getByRole("link", { name: "設定" });
+    const gear = screen.getByRole("link", { name: "我的備課偏好" });
     expect(bell.compareDocumentPosition(gear)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(bell.closest(".top-tools")).toBe(gear.closest(".top-tools"));
   });

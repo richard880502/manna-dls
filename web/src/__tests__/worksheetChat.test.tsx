@@ -1,6 +1,6 @@
 // An old worksheet URL opens its conversation (made on first open if needed); the
 // conversation shows that worksheet beside it before any turn, the bar's words change it, and
-// 我的作品 lists the conversation as that worksheet's row.
+// 我的備課 lists the conversation as that worksheet's row.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -132,7 +132,7 @@ describe("Opening an old worksheet URL", () => {
   });
 });
 
-describe("我的作品", () => {
+describe("我的備課", () => {
   const summary = (overrides: Partial<PrepSessionSummary>): PrepSessionSummary => ({
     id: 7,
     title: "學習單一",
@@ -172,7 +172,7 @@ describe("我的作品", () => {
       "GET /api/stepwise-lessons": [],
     });
     renderApp("/prep");
-    const list = within(await screen.findByRole("list", { name: "我的作品" }));
+    const list = within(await screen.findByRole("list", { name: "我的備課" }));
     for (const name of ["學習單一", "初稿學習單"]) {
       expect(within(list.getByRole("link", { name }).closest("li")!).getByText("來自初稿檢核")).toBeInTheDocument();
     }
@@ -193,7 +193,7 @@ describe("我的作品", () => {
     });
     const user = userEvent.setup();
     renderApp("/prep");
-    const list = within(await screen.findByRole("list", { name: "我的作品" }));
+    const list = within(await screen.findByRole("list", { name: "我的備課" }));
     // The worksheet itself is not a second row: the conversation stands for it.
     expect(list.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/prep/7", "/prep/8", "/prep/9"]);
     const card = (name: string) => within(list.getByRole("link", { name }).closest("li") as HTMLElement);

@@ -24,7 +24,7 @@ function frameClass(pathname: string): string {
   if (/^\/(lessons\/\d+|units\/\d+\/core|runs\/\d+\/review|admin|draft-reviews(?:\/|$)|worksheets\/\d+)/.test(pathname)) return " is-wide";
   // 我的備課偏好: P1–P5 beside the habits on a wide screen (#284).
   if (pathname === "/preferences") return " is-wide";
-  // 我的作品 (cards or a list): the one page whose cards need a wider frame than the list pages.
+  // 我的備課 (cards or a list): the one page whose cards need a wider frame than the list pages.
   if (pathname === "/prep") return " is-gallery";
   // 資源 (平台教材, 我的教材, 學習單範本): a grid of cards, three across on a wide screen; 知識庫 a
   // wall of smaller ones, four or five across.

@@ -788,7 +788,7 @@ describe("備課對話 (session page)", () => {
     });
     renderApp("/prep/7");
     expect(await screen.findByText("找不到這個備課對話。")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "回我的作品" })).toHaveAttribute("href", "/prep");
+    expect(screen.getByRole("link", { name: "回我的備課" })).toHaveAttribute("href", "/prep");
   });
 
   it("a worksheet turn shows the job progress while it runs", async () => {
@@ -1232,7 +1232,7 @@ describe("the shell around a session", () => {
     renderApp("/prep/7");
     await screen.findByRole("heading", { name: "The Umbrella Stand", level: 1 });
     const nav = within(screen.getByRole("navigation", { name: "主要導覽" }));
-    expect(nav.getByRole("link", { name: /^備課/ })).toHaveAttribute("aria-current", "true");
+    expect(nav.getByRole("link", { name: /^我的備課/ })).toHaveAttribute("aria-current", "true");
     expect(nav.getAllByRole("link").filter((a) => a.getAttribute("aria-current") === "page")).toHaveLength(0);
   });
 

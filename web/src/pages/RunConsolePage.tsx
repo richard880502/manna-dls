@@ -161,7 +161,7 @@ export function RunConsolePage() {
               <Link to="/classes">班級</Link> / <Link to={`/classes/${detail.class_id}`}>{detail.class_name}</Link>
             </>
           ) : (
-            <Link to="/record">上課紀錄</Link>
+            <Link to="/record">課堂紀錄</Link>
           )}{" "}
           / <Link to={`/lessons/${detail.lesson_id}`}>{detail.lesson_title}</Link>
         </p>
