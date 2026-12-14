@@ -583,15 +583,15 @@ mod share_frame_tests {
 
     #[test]
     fn every_share_frame_fits_its_own_slot_only() {
-        for i in 0..5 {
+        for (i, frame) in SHARE_FRAMES.iter().enumerate() {
             assert!(
-                fits_share_frame(SHARE_FRAMES[i].text, i),
+                fits_share_frame(frame.text, i),
                 "frame {} rejected by its own slot {}",
                 i,
                 i
             );
             assert!(
-                fits_share_frame(SHARE_FRAMES[i].text, i + 5),
+                fits_share_frame(frame.text, i + 5),
                 "frame {} rejected by the wrapped slot {}",
                 i,
                 i + 5
@@ -599,7 +599,7 @@ mod share_frame_tests {
             for j in 0..5 {
                 if j != i {
                     assert!(
-                        !fits_share_frame(SHARE_FRAMES[i].text, j),
+                        !fits_share_frame(frame.text, j),
                         "frame {} wrongly accepted by slot {}",
                         i,
                         j
