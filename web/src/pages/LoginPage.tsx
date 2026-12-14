@@ -1,11 +1,10 @@
-import { useEffect, useState } from "react";
+import { useLoad } from "../lib/useLoad";
 import { Link, Navigate, useSearchParams } from "react-router";
 import { api } from "../api/client";
-import type { AuthConfig } from "../api/types";
-import { DemoBanner, ErrorText, Loading } from "../components/common";
+import { DemoBanner, ErrorText, LoadError, Loading } from "../components/common";
 import { GoogleButton } from "../components/GoogleButton";
 import { useApp } from "../context/AppContext";
-import { googleErrorMessage, safeNext } from "../lib/googleLogin";
+import { googleErrorMessage, isOwnPage, safeNext } from "../lib/googleLogin";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 
 export function LoginPage() {
@@ -14,18 +13,9 @@ export function LoginPage() {
   const [params] = useSearchParams();
   const next = safeNext(params.get("next"));
   const googleError = googleErrorMessage(params.get("error"));
-  /** undefined while asking; null when the server could not be asked. */
-  const [auth, setAuth] = useState<AuthConfig | null | undefined>(undefined);
+  const { data: auth, loading, error, reload } = useLoad(api.authConfig);
 
-  useEffect(() => {
-    let current = true;
-    api.authConfig()
-      .then((value) => { if (current) setAuth(value); })
-      .catch(() => { if (current) setAuth(null); });
-    return () => { current = false; };
-  }, []);
-
-  if (token && teacher) return <Navigate to="/" replace />;
+  if (token && teacher) return <Navigate to={isOwnPage(next) ? "/" : next} replace />;
   const google = auth?.google === true;
 
   return (
@@ -43,7 +33,7 @@ export function LoginPage() {
             </div>
           </div>
           <h1 id="login-title">教師登入</h1>
-          {auth === undefined && <Loading />}
+          {loading && <Loading />}
           {google && (
             <p>
               {auth.registration_open
@@ -64,11 +54,10 @@ export function LoginPage() {
               </p>
             </>
           )}
-          {auth !== undefined && !google && (
+          {error && <LoadError message="連不上伺服器，請稍後重新整理再試。" retry={reload} />}
+          {auth && !google && (
             <div className="notice notice-warn" role="alert">
-              {auth === null
-                ? "連不上伺服器，請稍後重新整理再試。"
-                : "目前無法登入：這個站還沒有設定 Google 登入。請聯絡計畫團隊。"}
+              目前無法登入：這個站還沒有設定 Google 登入。請聯絡計畫團隊。
             </div>
           )}
         </section>

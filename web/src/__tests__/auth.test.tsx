@@ -62,6 +62,22 @@ describe("login", () => {
 describe("Google sign-in", () => {
   const googleOn = { google: true, registration_open: true };
 
+  it("keeps a deep link through a failed config read and a retry", async () => {
+    let offline = true;
+    mockApi({
+      ...baseRoutes(),
+      "GET /api/auth/config": () => offline ? respond(503, {}) : googleOn,
+    });
+    const user = userEvent.setup();
+    const next = "/units/3?tab=core#notes";
+    renderApp(next);
+    const retry = await screen.findByRole("button", { name: "再試一次" });
+    offline = false;
+    await user.click(retry);
+    expect(await screen.findByRole("link", { name: "使用 Google 帳戶繼續" }))
+      .toHaveAttribute("href", "/api/auth/google/start?next=" + encodeURIComponent(next));
+  });
+
   it("offers Google sign-in, links the privacy page and explains a refusal", async () => {
     mockApi({ "GET /api/config": config(), "GET /api/auth/config": googleOn });
     renderApp("/login?error=registration_closed&next=%2Fdashboard");

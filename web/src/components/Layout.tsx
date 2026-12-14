@@ -71,7 +71,12 @@ export function TopBarSlot({ children }: { children: ReactNode }) {
  */
 function useScrollOnNavigate(pathname: string, hash: string) {
   useEffect(() => {
-    const id = decodeURIComponent(hash.replace(/^#/, ""));
+    let id = hash.slice(1);
+    try {
+      id = decodeURIComponent(id);
+    } catch {
+      // A pasted fragment may include a literal %. Keep the page usable.
+    }
     if (!id) {
       try {
         window.scrollTo({ top: 0 });
@@ -126,14 +131,16 @@ export function Layout() {
   const collapsed = preference ?? autoCollapsesSidebar(pathname, compact);
   // The drawer belongs to the location it was opened at: any navigation closes it.
   const [drawerAt, setDrawerAt] = useState<string | null>(null);
-  const drawerOpen = drawerAt === location.key;
+  const drawerOpen = drawerAt === location.key && !wide;
+  // Clear the old history entry too, so Back or resizing cannot reopen the drawer.
+  if (drawerAt !== null && !drawerOpen) setDrawerAt(null);
   const menuRef = useRef<HTMLButtonElement>(null);
   const sideRef = useRef<HTMLDivElement>(null);
 
   useScrollOnNavigate(pathname, hash);
   usePendingUploads(pathname);
 
-  // The open drawer: Escape or a tap outside closes it. It does not hold focus in.
+  // Let Tab leave the drawer, then uncover the newly focused control.
   useEffect(() => {
     if (!drawerOpen) return undefined;
     sideRef.current?.querySelector<HTMLElement>("a[href]")?.focus();
@@ -147,10 +154,19 @@ export function Layout() {
       if (target && (sideRef.current?.contains(target) || menuRef.current?.contains(target))) return;
       setDrawerAt(null);
     };
+    const onFocus = (event: FocusEvent) => {
+      if (event.target instanceof Node && !sideRef.current?.contains(event.target)) setDrawerAt(null);
+    };
+    // An immediate Back may arrive before the router commits the new screen.
+    const onHistory = () => setDrawerAt(null);
+    window.addEventListener("popstate", onHistory);
+    document.addEventListener("focusin", onFocus);
     document.addEventListener("keydown", onKey);
     document.addEventListener("mousedown", onPointer);
     document.addEventListener("touchstart", onPointer);
     return () => {
+      window.removeEventListener("popstate", onHistory);
+      document.removeEventListener("focusin", onFocus);
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("mousedown", onPointer);
       document.removeEventListener("touchstart", onPointer);

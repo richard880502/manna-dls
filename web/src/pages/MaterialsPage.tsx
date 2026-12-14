@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router";
 import { Navigate, useLocation } from "react-router";
 import { api } from "../api/client";
 import type { MaterialCard as MaterialCardData, MaterialDetail } from "../api/types";
-import { ErrorText } from "../components/common";
+import { LoadError, Loading } from "../components/common";
 import { MaterialBrowser } from "../components/library/BrowsePanel";
 import { MoreMenu, UseMaterialMenu } from "../components/library/Cards";
 import { PREVIEW, cardTitle, unusableReason, usableMaterial } from "../components/library/labels";
@@ -38,7 +38,7 @@ function materialIdOf(param: string | null): number | null {
  */
 function MyMaterials() {
   const ids = useId();
-  const { library, error, reload } = useMaterialLibrary();
+  const { library, error, reload, loading } = useMaterialLibrary();
   const [adding, setAdding] = useState<AddWay | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [changed, setChanged] = useState(0);
@@ -68,10 +68,14 @@ function MyMaterials() {
   const opener = useRef<HTMLElement | null>(null);
   const backToOpener = useCallback(() => opener.current, []);
 
-  const listChanged = (message: string) => {
-    setNotice(message);
+  const refreshMaterials = () => {
     setChanged((n) => n + 1);
     reload();
+  };
+
+  const listChanged = (message: string) => {
+    setNotice(message);
+    refreshMaterials();
   };
 
   return (
@@ -89,7 +93,8 @@ function MyMaterials() {
         )}
       </div>
 
-      <ErrorText message={error} />
+      {error && <LoadError message={`無法讀取教材庫設定。${error}`} retry={refreshMaterials} />}
+      {loading && !library && <Loading label="正在讀取教材庫設定…" />}
       <div className="button-row materials-add-row" role="group" aria-label="新增教材">
         {(["upload", "paste", "link"] as const).map((way) => (
           <button
@@ -141,8 +146,9 @@ function MyMaterials() {
 
       <MaterialBrowser
         area="mine"
+        hasLibraryError={!!error}
         refreshSignal={changed}
-        empty={<p className="empty-line">還沒有教材。上傳檔案、貼上文字或加入網址，就能在出題和學習單裡取用。</p>}
+        empty={<p className="empty-line">還沒有教材。{library && "上傳檔案、貼上文字或加入網址，就能在出題和學習單裡取用。"}</p>}
         renderActions={(card) => {
           const title = cardTitle(card);
           return (

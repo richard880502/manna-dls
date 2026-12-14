@@ -9,7 +9,7 @@ import {
 import { Dialog } from "../components/Dialog";
 import { CheckResults,blockLetter } from "../components/draftReview/CheckResults";
 import { OncePerPage } from "../components/OncePerPage";
-import { ErrorText,Loading } from "../components/common";
+import { ErrorText, LoadError, Loading } from "../components/common";
 import { OriginalFile } from "../components/draftReview/OriginalFile";
 import {
   DRAFT_REVIEW_TITLE,
@@ -246,10 +246,7 @@ function Review({ reviewId }: { reviewId: number }) {
       <div className="draft-review-page">
         <Link className="text-link is-plain" to="/draft-reviews">回初稿檢核</Link>
         {loadError ? (
-          <>
-            <ErrorText message={loadError} />
-            <button type="button" className="text-link is-plain" onClick={() => setSelection({ ...selection })}>再試一次</button>
-          </>
+          <LoadError message={loadError} retry={() => setSelection({ ...selection })} />
         ) : <Loading label="讀取初稿中…" />}
       </div>
     );

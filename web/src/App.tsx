@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { Navigate, Route, Routes } from "react-router";
+import { Navigate, Route, Routes, useLocation } from "react-router";
+import { safeNext } from "./lib/googleLogin";
 import { DemoBanner, ErrorText, Loading } from "./components/common";
 import { Layout } from "./components/Layout";
 import { AppProvider, useApp } from "./context/AppContext";
@@ -38,7 +39,11 @@ import { WorksheetOpenPage } from "./pages/WorksheetOpenPage";
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { token, teacher, authChecked, authError, retryAuth, logout } = useApp();
-  if (!token) return <Navigate to="/login" replace />;
+  const { pathname, search, hash } = useLocation();
+  if (!token) {
+    const next = safeNext(pathname + search + hash);
+    return <Navigate to={next === "/" ? "/login" : `/login?next=${encodeURIComponent(next)}`} replace />;
+  }
   if (!teacher) {
     if (!authChecked) {
       return (

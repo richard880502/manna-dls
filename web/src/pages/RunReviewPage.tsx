@@ -1,9 +1,10 @@
+import { useLoadRetry } from "../lib/useLoad";
 import { clock, clockWithSeconds, dateTime } from "../lib/time";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router";
 import { api, errorMessage } from "../api/client";
 import type { Handling, PlanStepRef, ReviewRequest, RunDetail, StudentBehavior } from "../api/types";
-import { ErrorText, Loading, Notice } from "../components/common";
+import { ErrorText, LoadError, Loading, Notice } from "../components/common";
 import { LeaveConfirm, useLeaveGuard } from "../components/LeaveGuard";
 import { EventControls, SyncStatus } from "../components/record/EventControls";
 import { RunSummary } from "../components/record/RunSummary";
@@ -248,7 +249,7 @@ export function RunReviewPage() {
   }, [hash]);
   const [detail, setDetail] = useState<RunDetail | null>(null);
   useDocumentTitle(detail?.lesson_title ?? "課後補寫");
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const { loadError, setLoadError, attempt, retryLoad } = useLoadRetry();
   const send = useCallback((ops: Parameters<typeof api.syncRunEvents>[1]) => api.syncRunEvents(runId, ops), [runId]);
   const [state, sync] = useRecordSync(runQueueScope(runId), send);
   const [busy, setBusy] = useState(false);
@@ -300,7 +301,7 @@ export function RunReviewPage() {
     return () => {
       alive = false;
     };
-  }, [refresh]);
+  }, [refresh, attempt, setLoadError]);
 
   useEffect(() => {
     if (detail && !shownLogged.current) {
@@ -343,7 +344,7 @@ export function RunReviewPage() {
     }
   }
 
-  if (loadError) return <ErrorText message={loadError} />;
+  if (loadError) return <LoadError message={loadError} retry={retryLoad} />;
   if (!detail) return <Loading />;
 
   const endedAt = state.endedAt ?? detail.ended_at;

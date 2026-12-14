@@ -7,7 +7,7 @@ import { api, errorMessage } from "../api/client";
 import type { CreateClassRequest, SchoolClass } from "../api/types";
 import { ClassForm, emptyClassValues } from "../components/classes/ClassForm";
 import { NextLesson, useStartInClass } from "../components/classes/NextLesson";
-import { ErrorText, Loading, Notice } from "../components/common";
+import { ErrorText, LoadError, Loading, Notice } from "../components/common";
 import { Dialog } from "../components/Dialog";
 import { useApp } from "../context/AppContext";
 import { classSubtitle, focalClass, nextLine } from "../lib/classes";
@@ -93,7 +93,7 @@ export function ClassesPage() {
   useDocumentTitle("班級");
   const { teacher, preferences } = useApp();
   const navigate = useNavigate();
-  const { data: classes, error: loadError, setData: setClasses } = useLoad(() => api.listClasses(true));
+  const { data: classes, error: loadError, reload, setData: setClasses } = useLoad(() => api.listClasses(true));
   const { data: runsData } = useLoad(api.listRuns, undefined, { optional: true });
   const runs = runsData ?? [];
   const [adding, setAdding] = useState(false);
@@ -186,7 +186,7 @@ export function ClassesPage() {
           </span>
         </div>
 
-        {loadError && <ErrorText message={loadError} />}
+        {loadError && <LoadError message={loadError} retry={reload} />}
         {!classes && !loadError && <Loading />}
 
         {classes && active.length === 0 && !skipped && (

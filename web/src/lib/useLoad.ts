@@ -61,3 +61,14 @@ export function useLoad<T>(
     setData,
   };
 }
+
+/** For page effects that coordinate several reads and cannot use a single useLoad. */
+export function useLoadRetry() {
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  function retryLoad() {
+    setLoadError(null);
+    setAttempt((n) => n + 1);
+  }
+  return { loadError, setLoadError, attempt, retryLoad };
+}

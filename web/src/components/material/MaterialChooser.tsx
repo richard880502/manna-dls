@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Material, MaterialChoice, MaterialDetail, MaterialPurpose, PickedMaterial } from "../../api/types";
 import { ocrBusyLine, ocrFailed, ocrFailedLine, ocrOpen } from "../../lib/ocr";
 import { withTextOnly } from "../../lib/templates";
-import { ErrorText, Loading } from "../common";
+import { ErrorText, LoadError, Loading } from "../common";
 import { MaterialAddForm, MaterialPicker, useMaterialLibrary } from "./MaterialLibrary";
 import { OcrFollow } from "./Ocr";
 
@@ -70,16 +70,7 @@ export function LibraryStep({
     take(m);
   }
 
-  if (error) {
-    return (
-      <div>
-        <ErrorText message={error} />
-        <button type="button" className="text-link is-plain" onClick={reload}>
-          再試一次
-        </button>
-      </div>
-    );
-  }
+  if (error) return <LoadError message={error} retry={reload} />;
   if (!library) return <Loading />;
   if (reading) {
     return (

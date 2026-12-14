@@ -12,7 +12,7 @@ import type {
 } from "../../api/types";
 import { ocrConfig, ocrOpen } from "../../lib/ocr";
 import { templateConfig } from "../../lib/templates";
-import { ErrorText } from "../common";
+import { LoadError } from "../common";
 import { Icon, type IconName } from "../Icon";
 import { MaterialCard, SkeletonCards, TemplateCard } from "./Cards";
 import {
@@ -194,16 +194,9 @@ function BrowseFrame<T>({
         </div>
       )}
 
-      {error && (
-        <div className="lib-error">
-          <ErrorText message={error} />
-          <button type="button" className="text-link is-plain" onClick={retry}>
-            再試一次
-          </button>
-        </div>
-      )}
+      {error && !loading && <LoadError message={error} retry={retry} />}
 
-      {items === null && !error && (
+      {items === null && loading && (
         <>
           <p className="sr-only" role="status">
             載入中…
@@ -267,9 +260,12 @@ export function MaterialBrowser({
   layout = "grid",
   labels,
   empty,
+  hasLibraryError = false,
   refreshSignal = 0,
 }: {
   area: MaterialArea;
+  /** The page already offers a single retry for both reads when library settings failed. */
+  hasLibraryError?: boolean;
   /** The actions under each standard card. */
   renderActions?: (card: MaterialCardData) => ReactNode;
   /** A card of the caller's own instead of the standard one (an `<li>`). */
@@ -359,7 +355,7 @@ export function MaterialBrowser({
       tags={facets?.tags ?? []}
       activeTags={tags}
       onTag={(key) => setTags((list) => toggleIn(list, key))}
-      result={result}
+      result={hasLibraryError && result.error ? { ...result, error: null } : result}
       narrowed={narrowed}
       onReset={reset}
       noMatch={NO_MATERIALS}

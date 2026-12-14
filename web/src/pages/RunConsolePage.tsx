@@ -1,3 +1,4 @@
+import { useLoadRetry } from "../lib/useLoad";
 import { clock } from "../lib/time";
 import { useNow } from "../lib/useNow";
 import { usePoll } from "../lib/usePoll";
@@ -5,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { ApiError, api, errorMessage } from "../api/client";
 import type { Polarity, RunDetail } from "../api/types";
-import { ErrorText, Loading, Notice } from "../components/common";
+import { ErrorText, LoadError, Loading, Notice } from "../components/common";
 import { TopBarSlot } from "../components/Layout";
 import { EventControls, SyncStatus } from "../components/record/EventControls";
 import { InstallHint } from "../components/record/InstallHint";
@@ -42,7 +43,7 @@ export function RunConsolePage() {
   const saved = useMemo(() => loadRunSnapshot(runId), [runId]);
   const detail = fetched?.id === runId ? fetched : saved;
   useDocumentTitle(detail?.lesson_title ?? "上課");
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const { loadError, setLoadError, attempt, retryLoad } = useLoadRetry();
   /** The server could not be reached, so the page shows what this device saw last. */
   const [unreached, setUnreached] = useState(false);
   const send = useCallback((ops: Parameters<typeof api.syncRunEvents>[1]) => api.syncRunEvents(runId, ops), [runId]);
@@ -80,7 +81,7 @@ export function RunConsolePage() {
       setLoadError(errorMessage(err));
     });
     return () => controller.abort();
-  }, [refresh, runId, saved, sync]);
+  }, [refresh, runId, saved, sync, attempt, setLoadError]);
 
   useEffect(() => {
     const server = sync.confirmed();
@@ -146,7 +147,7 @@ export function RunConsolePage() {
     }
   }
 
-  if (loadError) return <ErrorText message={loadError} />;
+  if (loadError) return <LoadError message={loadError} retry={retryLoad} />;
   if (!detail) return <Loading />;
 
   const context = [detail.class_name, detail.unit_title];

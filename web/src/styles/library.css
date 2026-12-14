@@ -563,10 +563,6 @@
   margin-top: var(--space-lg);
 }
 
-.lib-error {
-  margin-top: var(--space-sm);
-}
-
 /* ================= picker dialog content ================= */
 .dialog.is-large .lib-tabs {
   margin-top: 0;

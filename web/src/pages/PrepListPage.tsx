@@ -12,7 +12,7 @@ import type {
   StepwiseLesson,
   WorksheetSummary,
 } from "../api/types";
-import { ErrorText, Loading } from "../components/common";
+import { ErrorText, LoadError, Loading } from "../components/common";
 import { ShareDialog } from "../components/community/ShareDialog";
 import { useApp } from "../context/AppContext";
 import { DraftMark, WorkCard, WorkCardSkeleton, type WorkCardData } from "../components/mywork/WorkCard";
@@ -427,14 +427,7 @@ export function PrepListPage() {
         </Link>
       </div>
 
-      <ErrorText message={error} />
-      {error && (
-        <p>
-          <button type="button" className="text-link" onClick={retry}>
-            再試一次
-          </button>
-        </p>
-      )}
+      {error && <LoadError message={error} retry={retry} />}
       {items === null && !error && view === "list" && <Loading />}
       {items === null && !error && view === "cards" && (
         <>

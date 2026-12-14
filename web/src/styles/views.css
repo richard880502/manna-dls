@@ -145,7 +145,7 @@
 }
 
 @media (hover: hover) {
-  .text-link:not(:disabled):hover {
+  .text-link:not(:disabled, [aria-disabled="true"]):hover {
     text-decoration-color: currentColor;
   }
 }

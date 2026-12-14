@@ -7,7 +7,7 @@ import type {
   MaterialDetail,
   TemplateCard as TemplateCardData,
 } from "../api/types";
-import { ErrorText, Loading } from "../components/common";
+import { ErrorText, LoadError, Loading } from "../components/common";
 import { ConfirmDeleteDialog } from "../components/ConfirmDeleteDialog";
 import { Dialog, useDialogGuard } from "../components/Dialog";
 import { TemplateBrowser } from "../components/library/BrowsePanel";
@@ -74,16 +74,7 @@ function UploadSample({ onStarted, onCancel }: { onStarted: (title: string) => v
     }
   }
 
-  if (error) {
-    return (
-      <div>
-        <ErrorText message={error} />
-        <button type="button" className="text-link is-plain" onClick={reload}>
-          再試一次
-        </button>
-      </div>
-    );
-  }
+  if (error) return <LoadError message={error} retry={reload} />;
   if (!library) return <Loading />;
   if (reading) {
     return (

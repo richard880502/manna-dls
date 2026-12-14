@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, errorMessage } from "../api/client";
 import type { WsTemplate, WsTemplateDetail, WsTemplateSection } from "../api/types";
-import { ErrorText, Loading } from "../components/common";
+import { ErrorText, LoadError, Loading } from "../components/common";
 import { LeaveConfirm, useLeaveGuard } from "../components/LeaveGuard";
 import { MaterialViewer } from "../components/material/MaterialViewer";
 import { QueueLine } from "../components/RunProgress";
@@ -160,19 +160,15 @@ function TemplateWorkspace({ id }: { id: number }) {
   if (loadError) {
     return (
       <>
-        <ErrorText message={loadError} />
+        <LoadError
+          message={loadError}
+          retry={() => {
+            setLoadError(null);
+            setLoadSeq((n) => n + 1);
+          }}
+        />
         <p className="after-rows">
-          <button
-            type="button"
-            className="text-link is-plain"
-            onClick={() => {
-              setLoadError(null);
-              setLoadSeq((n) => n + 1);
-            }}
-          >
-            再試一次
-          </button>
-          　<Link to="/templates">回學習單範本</Link>
+          <Link to="/templates">回學習單範本</Link>
         </p>
       </>
     );

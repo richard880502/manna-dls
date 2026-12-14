@@ -167,6 +167,11 @@ button:disabled {
 }
 
 /* ---------- the focus ring: instant, never animated, 3:1 against paper and wells ---------- */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  scroll-margin-block-start: calc(var(--sticky-top) + var(--space-xs));
+  scroll-margin-block-end: var(--space-sm);
+}
+
 :focus-visible {
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);

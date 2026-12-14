@@ -6,7 +6,7 @@ import { api, errorMessage } from "../api/client";
 import type { LessonDetail, LessonRun, Unit, WorksheetSummary } from "../api/types";
 import { StartClassDialog } from "../components/classes/StartClassDialog";
 import { WorksheetPlan } from "../components/sop/WorksheetSummary";
-import { ErrorText, Loading, Notice } from "../components/common";
+import { ErrorText, LoadError, Loading, Notice } from "../components/common";
 import { LeaveConfirm, useLeaveGuard } from "../components/LeaveGuard";
 import { MaterialViewer } from "../components/material/MaterialViewer";
 import { Rail } from "../components/sop/Rail";
@@ -22,7 +22,7 @@ import { useActiveClass } from "../context/useActiveClass";
 import { startOrResumeRun } from "../lib/runs";
 import { STAGES, stageName, type StageKey } from "../lib/sop";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
-import { useLoad } from "../lib/useLoad";
+import { useLoad, useLoadRetry } from "../lib/useLoad";
 
 /** The lesson's worksheets before they load, or when they could not be listed. */
 const NO_WORKSHEETS: WorksheetSummary[] = [];
@@ -61,7 +61,7 @@ function LessonWorkspace({ lessonId }: { lessonId: number }) {
   const [lesson, setLesson] = useState<LessonDetail | null>(null);
   useDocumentTitle(lesson?.title ?? "課例");
   const [unit, setUnit] = useState<Unit | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const { loadError, setLoadError, attempt, retryLoad } = useLoadRetry();
 
   const [runs, setRuns] = useState<LessonRun[] | null>(null);
   const [starting, setStarting] = useState(false);
@@ -104,7 +104,7 @@ function LessonWorkspace({ lessonId }: { lessonId: number }) {
     return () => {
       alive = false;
     };
-  }, [lessonId]);
+  }, [lessonId, attempt, setLoadError]);
 
   const flushSop = sop.flush;
   const goStage = useCallback(
@@ -249,7 +249,7 @@ function LessonWorkspace({ lessonId }: { lessonId: number }) {
     }
   }
 
-  if (loadError) return <ErrorText message={loadError} />;
+  if (loadError) return <LoadError message={loadError} retry={retryLoad} />;
   if (!lesson) return <Loading />;
 
   // The open run of the class in play; a lesson can be open in another class at the same time.

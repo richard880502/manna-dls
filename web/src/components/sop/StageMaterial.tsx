@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Material } from "../../api/types";
 import { KIND_LABEL } from "../../lib/materials";
-import { ErrorText, Loading, Notice, PrivacyHint } from "../common";
+import { ErrorText, LoadError, Loading, Notice, PrivacyHint } from "../common";
 import { Dialog, useDialogGuard } from "../Dialog";
 import { MaterialAddForm, MaterialPicker, useMaterialLibrary } from "../material/MaterialLibrary";
 import { MaterialContent } from "../material/MaterialViewer";
@@ -33,16 +33,7 @@ function LibraryWays({ way, sop, lessonId, onDone }: { way: "library" | "upload"
     else onDone();
   }
 
-  if (error) {
-    return (
-      <div>
-        <ErrorText message={error} />
-        <button type="button" className="text-link is-plain" onClick={reload}>
-          再試一次
-        </button>
-      </div>
-    );
-  }
+  if (error) return <LoadError message={error} retry={reload} />;
   if (!library) return <Loading />;
   return (
     <>

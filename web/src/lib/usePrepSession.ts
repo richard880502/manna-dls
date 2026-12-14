@@ -1,3 +1,4 @@
+import { useLoadRetry } from "./useLoad";
 import { usePoll } from "./usePoll";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../api/client";
@@ -27,7 +28,7 @@ export function reviseTargets(turns: PrepTurn[], initial: number | null = null):
 
 export function usePrepSession(id: number, editFlush: RefObject<SheetFlush | null>, openedWorksheetId?: number) {
   const [session, setSession] = useState<PrepSession | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const { loadError, setLoadError, attempt, retryLoad } = useLoadRetry();
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [pollError, setPollError] = useState<string | null>(null);
@@ -76,7 +77,7 @@ export function usePrepSession(id: number, editFlush: RefObject<SheetFlush | nul
     return () => {
       alive = false;
     };
-  }, [id, apply]);
+  }, [id, apply, attempt, setLoadError]);
 
   // While a turn runs, ask again every couple of seconds; stop as soon as nothing runs. The last
   // turn's progress may stay open a little longer (its pictures, its SIOP 自我檢核): follow it too.
@@ -169,7 +170,7 @@ export function usePrepSession(id: number, editFlush: RefObject<SheetFlush | nul
   }
 
   return {
-    session, apply, loadError, sending, setSending, sendError, setSendError, pollError,
+    session, apply, loadError, retryLoad, sending, setSending, sendError, setSendError, pollError,
     lastTurn, following, refreshSession, flash, pickedTurn, setPickedTurn, send,
     undoTurn, undone, afterVersionRestore,
   };

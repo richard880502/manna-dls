@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { api, errorMessage } from "../api/client";
-import { ErrorText, Loading } from "../components/common";
+import { ErrorText, LoadError, Loading } from "../components/common";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import type { SheetToShow } from "../lib/prep";
 
@@ -73,19 +73,14 @@ function OpenWorksheet({ id }: { id: number }) {
   if (errMsg === null) return <Loading label="正在打開學習單…" />;
   return (
     <>
-      <ErrorText message={errMsg} />
+      <LoadError
+        message={errMsg}
+        retry={() => {
+          setErrMsg(null);
+          setAttempt((n) => n + 1);
+        }}
+      />
       <p className="after-rows">
-        <button
-          type="button"
-          className="text-link is-plain"
-          onClick={() => {
-            setErrMsg(null);
-            setAttempt((a) => a + 1);
-          }}
-        >
-          再試一次
-        </button>
-        {"\u3000"}
         <Link to="/prep">回我的作品</Link>
       </p>
     </>

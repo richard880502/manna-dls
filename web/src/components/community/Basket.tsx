@@ -3,7 +3,7 @@ import { useNavigate } from "react-router";
 import { api, errorMessage } from "../../api/client";
 import type { CommunityComposeRequest } from "../../api/types";
 import { Dialog, useDialogGuard } from "../Dialog";
-import { ErrorText, Loading } from "../common";
+import { ErrorText, LoadError, Loading } from "../common";
 import { MaterialPicker, titleOf, useMaterialLibrary } from "../material/MaterialLibrary";
 import { useBasket, type BasketBlock } from "./useBasket";
 import { OwnerName } from "./OwnerName";
@@ -294,16 +294,7 @@ function AdaptLibrary({
   onPick: (material: { id: number; title: string }) => void;
 }) {
   const { library, error, reload } = useMaterialLibrary();
-  if (error) {
-    return (
-      <div>
-        <ErrorText message={error} />
-        <button type="button" className="text-link is-plain" onClick={reload}>
-          再試一次
-        </button>
-      </div>
-    );
-  }
+  if (error) return <LoadError message={error} retry={reload} />;
   if (!library) return <Loading />;
   return (
     <>

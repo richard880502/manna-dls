@@ -31,7 +31,6 @@ const LOADER_BASELINE: Record<string, number> = {
   "components/core/CoreRevision.tsx": 1,
   "components/library/useBrowse.ts": 1,
   "components/material/MaterialContent.tsx": 2,
-  "components/material/MaterialLibrary.tsx": 1,
   "components/material/useAnnotations.ts": 1,
   "components/memory/MemorySuggestions.tsx": 1,
   "components/prefs/useHabits.ts": 1,
