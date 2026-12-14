@@ -38,11 +38,11 @@ const isFilter = (v: string | null): v is Filter => FILTERS.some((f) => f.key ==
 const WORKSHEET_KINDS: readonly PrepKind[] = ["worksheet", "comprehension", "tiered", "kit", "assessment", "revise"];
 
 /**
- * A conversation opened for a worksheet (用對話修改) stands for that worksheet: while it has no turn,
- * or its last turn is a chat about it, it is a 學習單 row.
+ * A conversation opened for a worksheet (用對話修改) stands for that worksheet: while it has no turn
+ * other than chats about it (none, or only chats), it is a 學習單 row.
  */
 const isWorksheetRow = (s: PrepSessionSummary) =>
-  s.source_worksheet_id != null && (s.last_kind === null || s.last_kind === "chat");
+  s.source_worksheet_id != null && s.kinds.every((k) => k === "chat");
 
 /** Every filter a session falls under: one for each kind of step it has (none: only under 全部). */
 const filtersOfSession = (s: PrepSessionSummary): Filter[] =>
@@ -55,6 +55,12 @@ const filterOfKind = (kind: PrepKind): Filter | null => {
   // 問 Manna: a chat (what the home page's typed words start now), or an earlier ask.
   if (kind === "ask" || kind === "chat") return "ask";
   return null;
+};
+
+/** Where a kind's filter sits among the chips (no filter of its own: after all of them). */
+const filterRank = (kind: PrepKind) => {
+  const f = filterOfKind(kind);
+  return f === null ? FILTERS.length : FILTERS.findIndex((x) => x.key === f);
 };
 
 /**
@@ -182,8 +188,13 @@ const sessionTag = (s: PrepSessionSummary) =>
     : isWorksheetRow(s) ? TOOL_NAME.worksheet : kindTags(s) || null;
 
 /** The tags of every kind a session has, the last step's first, each once: 「課堂活動・學習單」. */
-const kindTags = (s: PrepSessionSummary) =>
-  [...new Set([s.last_kind, ...s.kinds].filter((k) => k !== null).map((k) => KIND_TAG[k]))].join("・");
+const kindTags = (s: PrepSessionSummary) => {
+  const kinds = [s.last_kind, ...s.kinds].filter((k): k is PrepKind => k !== null);
+  const [first, ...rest] = kinds;
+  if (first === undefined) return "";
+  const tags = [KIND_TAG[first], ...rest.sort((a, b) => filterRank(a) - filterRank(b)).map((k) => KIND_TAG[k])];
+  return [...new Set(tags)].join("・");
+};
 
 const worksheetTag = (w: WorksheetSummary) => w.entry === "draft_review" ? DRAFT_ORIGIN_TAG : TOOL_NAME.worksheet;
 
