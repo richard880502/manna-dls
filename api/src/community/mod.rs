@@ -90,7 +90,7 @@ mod wall;
 use wall::page;
 use wall::{
     check_query, clamp, content_of, cover, explain, CardRow, CARD_COLUMNS, CARD_FROM, FIELDS,
-    HAS_BLOCKS, LABELS, OBJECTIVES, REMIXES, STICKERS_OF_P,
+    LABELS, OBJECTIVES, REMIXES, STICKERS_OF_P,
 };
 pub use wall::{clamp_paging, explore, saved, Card, Meta, Page, Query, Sort};
 pub(crate) use wall::{

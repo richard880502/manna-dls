@@ -898,7 +898,7 @@ async fn explore_lists_shared_worksheets_with_search_sort_and_counts() {
             json!({"shared": true, "name": "name"}),
         )
         .await;
-    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
 }
 
 #[tokio::test]

@@ -393,10 +393,16 @@ pub async fn create_upload(
         let stem = filename
             .rsplit_once('.')
             .map_or(filename.as_str(), |(s, _)| s);
-        stem.replace('_', " ")
+        let spaced = stem
+            .replace('_', " ")
             .split_whitespace()
             .collect::<Vec<_>>()
-            .join(" ")
+            .join(" ");
+        if spaced.is_empty() {
+            stem.to_string()
+        } else {
+            spaced
+        }
     } else {
         title.to_string()
     };
