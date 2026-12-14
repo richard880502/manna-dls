@@ -38,8 +38,9 @@ const routes = (extra: Record<string, unknown> = {}) => ({
 
 
 const ROWS: WsVersionRow[] = [
-  { version_no: 3, cause: "edit", source: { cause: "edit" }, snapshot: null, empty: false, created_at: "2026-11-25T09:00:00Z" },
-  { version_no: 2, cause: "generate", source: { cause: "generate" }, snapshot: null, empty: false, created_at: "2026-11-25T08:30:00Z" },
+  { version_no: 4, cause: "edit", source: { cause: "edit" }, snapshot: null, empty: false, created_at: "2026-11-25T09:30:00Z" },
+  { version_no: 3, cause: "generate", source: { cause: "generate" }, snapshot: null, empty: false, created_at: "2026-11-25T09:00:00Z" },
+  { version_no: 2, cause: "edit", source: { cause: "edit" }, snapshot: null, empty: true, created_at: "2026-11-25T08:30:00Z" },
   { version_no: 1, cause: "created", source: null, snapshot: null, empty: true, created_at: "2026-11-25T08:00:00Z" },
 ];
 
@@ -51,9 +52,11 @@ const versionSheet = (no: number): WsSheet => {
 const versionRoutes = (extra: Record<string, unknown> = {}) =>
   routes({
     [`GET ${WS}/versions`]: ROWS,
+    [`GET ${WS}/versions/4/sheet`]: versionSheet(4),
     [`GET ${WS}/versions/3/sheet`]: versionSheet(3),
     [`GET ${WS}/versions/2/sheet`]: versionSheet(2),
     [`GET ${WS}/versions/1/sheet`]: versionSheet(1),
+    [`GET ${WS}`]: worksheet(PROMPT, 4),
     ...extra,
   });
 
@@ -73,7 +76,7 @@ describe("版本紀錄", () => {
   it("names the current version from the 「第 N 版」 menu, says so, and gives focus back to the menu", async () => {
     const api = mockApi(
       versionRoutes({
-        [`POST ${WS}/snapshots`]: { id: 5, version_no: 3, name: "上課用定稿", created_at: "2026-11-26T08:00:00Z" },
+        [`POST ${WS}/snapshots`]: { id: 5, version_no: 4, name: "上課用定稿", created_at: "2026-11-26T08:00:00Z" },
       }),
     );
     const user = userEvent.setup();
@@ -85,9 +88,9 @@ describe("版本紀錄", () => {
     await user.click(within(dialog).getByRole("button", { name: "儲存名稱" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     // Nothing was pending: the name goes on the version the page shows.
-    expect(api.lastBody("POST", `${WS}/snapshots`)).toEqual({ name: "上課用定稿", base_version_no: 3 });
-    expect(screen.getByText(/^已把第 3 版命名為「上課用定稿」/)).toHaveAttribute("role", "status");
-    await waitFor(() => expect(screen.getByRole("button", { name: "版本：第 3 版" })).toHaveFocus());
+    expect(api.lastBody("POST", `${WS}/snapshots`)).toEqual({ name: "上課用定稿", base_version_no: 4 });
+    expect(screen.getByText(/^已把第 4 版命名為「上課用定稿」/)).toHaveAttribute("role", "status");
+    await waitFor(() => expect(screen.getByRole("button", { name: "版本：第 4 版" })).toHaveFocus());
   });
 
   it("lists every version newest first with what made it, and previews the selected one", async () => {
@@ -97,13 +100,14 @@ describe("版本紀錄", () => {
     const dialog = await openDialog(user);
     const list = await within(dialog).findByRole("list", { name: "學習單的版本" });
     const items = within(list).getAllByRole("listitem");
-    expect(items).toHaveLength(3);
-    expect(items[0]).toHaveTextContent("第 3 版：手動編輯");
+    expect(items).toHaveLength(4);
+    expect(items[0]).toHaveTextContent("第 4 版：手動編輯");
     expect(items[0]).toHaveTextContent("目前");
-    expect(items[1]).toHaveTextContent("第 2 版：Manna 產生");
-    expect(items[2]).toHaveTextContent("第 1 版：建立（還沒有內容）");
-    // The version before the current one is shown first; its sheet is the one asked for.
-    await waitFor(() => expect(api.callsTo("GET", `${WS}/versions/2/sheet`)).toHaveLength(1));
+    expect(items[1]).toHaveTextContent("第 3 版：Manna 產生");
+    expect(items[2]).toHaveTextContent("第 2 版：手動編輯");
+    expect(items[3]).toHaveTextContent("第 1 版：建立（還沒有內容）");
+    // The newest earlier version that has content is shown first; its sheet is the one asked for.
+    await waitFor(() => expect(api.callsTo("GET", `${WS}/versions/3/sheet`)).toHaveLength(1));
     expect(await within(dialog).findByRole("article", { name: /學生版/ })).toBeInTheDocument();
     await user.click(within(list).getByRole("button", { name: /第 1 版/ }));
     await waitFor(() => expect(api.callsTo("GET", `${WS}/versions/1/sheet`)).toHaveLength(1));
@@ -114,9 +118,9 @@ describe("版本紀錄", () => {
     await waitFor(() => expect(api.callsTo("GET", `${WS}/versions/1/sheet`)).toHaveLength(2));
     // An empty version (only learning objectives) cannot be restored either.
     expect(within(dialog).getByRole("button", { name: "還原成這一版" })).toBeDisabled();
-    expect(within(dialog).getByText("這一版還沒有內容，不能還原。")).toBeInTheDocument();
+    expect(within(dialog).getByText("這一版沒有任何區塊，不能還原。")).toBeInTheDocument();
     // The current version cannot be restored.
-    await user.click(within(list).getByRole("button", { name: /第 3 版/ }));
+    await user.click(within(list).getByRole("button", { name: /第 4 版/ }));
     expect(within(dialog).getByRole("button", { name: "還原成這一版" })).toBeDisabled();
   });
 
@@ -124,10 +128,10 @@ describe("版本紀錄", () => {
     let restored = false;
     const api = mockApi(
       versionRoutes({
-        [`GET ${WS}`]: () => (restored ? worksheet("Back to the old one", 4) : worksheet(PROMPT)),
-        [`POST ${WS}/versions/2/restore`]: () => {
+        [`GET ${WS}`]: () => (restored ? worksheet("Back to the old one", 5) : worksheet(PROMPT, 4)),
+        [`POST ${WS}/versions/3/restore`]: () => {
           restored = true;
-          return { version_no: 4, from_version_no: 2, worksheet: worksheet("Back to the old one", 4) };
+          return { version_no: 5, from_version_no: 3, worksheet: worksheet("Back to the old one", 5) };
         },
       }),
     );
@@ -137,26 +141,26 @@ describe("版本紀錄", () => {
     await user.click(await within(dialog).findByRole("button", { name: "還原成這一版" }));
     const safe = within(dialog).getByRole("button", { name: "不要還原" });
     await waitFor(() => expect(safe).toHaveFocus());
-    expect(api.callsTo("POST", `${WS}/versions/2/restore`)).toHaveLength(0);
+    expect(api.callsTo("POST", `${WS}/versions/3/restore`)).toHaveLength(0);
     // 不要還原 goes back without calling the server.
     await user.click(safe);
-    expect(api.callsTo("POST", `${WS}/versions/2/restore`)).toHaveLength(0);
+    expect(api.callsTo("POST", `${WS}/versions/3/restore`)).toHaveLength(0);
 
     await user.click(within(dialog).getByRole("button", { name: "還原成這一版" }));
     await user.click(within(dialog).getByRole("button", { name: "還原" }));
-    await waitFor(() => expect(api.callsTo("POST", `${WS}/versions/2/restore`)).toHaveLength(1));
-    expect(api.lastBody("POST", `${WS}/versions/2/restore`)).toEqual({ base_version_no: 3 });
+    await waitFor(() => expect(api.callsTo("POST", `${WS}/versions/3/restore`)).toHaveLength(1));
+    expect(api.lastBody("POST", `${WS}/versions/3/restore`)).toEqual({ base_version_no: 4 });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "版本紀錄" })).not.toBeInTheDocument());
     // The editor beside the conversation shows the restored version.
     expect(await screen.findByDisplayValue("Back to the old one")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "版本：第 4 版" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "版本：第 5 版" })).toBeInTheDocument();
   });
 
   it("shows the reason of a 409 inside the dialog and keeps it open", async () => {
     const WHY = "備課對話正在修改這份學習單，等這一輪結束後再還原。";
     mockApi(
       versionRoutes({
-        [`POST ${WS}/versions/2/restore`]: respond(409, { error: { code: "conflict", message: WHY } }),
+        [`POST ${WS}/versions/3/restore`]: respond(409, { error: { code: "conflict", message: WHY } }),
       }),
     );
     const user = userEvent.setup();
@@ -186,7 +190,7 @@ describe("版本紀錄", () => {
     window.localStorage.setItem(MODE_KEY, "edit");
     const api = mockApi(
       versionRoutes({
-        [`POST ${WS}/versions/2/restore`]: { version_no: 4, from_version_no: 2, worksheet: worksheet("Back to the old one", 4) },
+        [`POST ${WS}/versions/3/restore`]: { version_no: 5, from_version_no: 3, worksheet: worksheet("Back to the old one", 5) },
       }),
     );
     const user = userEvent.setup();

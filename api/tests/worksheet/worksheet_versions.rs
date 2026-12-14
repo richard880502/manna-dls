@@ -164,7 +164,7 @@ async fn versions_are_listed_readable_and_restorable_as_a_new_version() {
     assert_eq!(s, StatusCode::NOT_FOUND);
     let (s, v) = restore(&app, &t, ws, 1, latest_no).await;
     assert_eq!(s, StatusCode::CONFLICT, "{v}");
-    assert!(v.to_string().contains("還沒有內容"), "{v}");
+    assert!(v.to_string().contains("沒有任何區塊"), "{v}");
     let (s, _) = restore(&app, &other, ws, first_no, latest_no).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 
