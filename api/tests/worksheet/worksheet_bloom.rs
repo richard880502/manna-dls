@@ -99,6 +99,19 @@ fn strs(v: &Value) -> Vec<String> {
 }
 
 /// (attempt, status, input_snapshot) of every call of a module, in order.
+/// The instruction a level's block gets when the model wrote none (`Bloom::intro`, #533).
+fn intro(level: &str) -> &'static str {
+    match level {
+        "remember" => "In this part, you will find facts that the text gives.",
+        "understand" => "In this part, you will think about what the text means.",
+        "apply" => "In this part, you will use ideas from the text in a new situation.",
+        "analyze" => "In this part, you will look at how the ideas in the text connect.",
+        "evaluate" => "In this part, you will decide what you think about the text and give reasons.",
+        "create" => "In this part, you will use ideas from the text to make something new.",
+        other => panic!("unknown level {other}"),
+    }
+}
+
 async fn calls(app: &common::TestApp, module: &str) -> Vec<(i32, String, Value)> {
     sqlx::query_as(
         "SELECT attempt, status, input_snapshot FROM ai_interactions WHERE module = $1 ORDER BY id",
@@ -176,8 +189,8 @@ async fn comprehension_end_to_end() {
         assert_eq!(b["kind"], "activity");
         assert_eq!(b["bloom"], level);
         assert_eq!(b["origin"], "ai");
-        // R5: no one-line instruction; the model's written steps (a procedural scaffold) and
-        // its worked example.
+        // R5: the model's written steps (a procedural scaffold) and its worked example; the
+        // instruction is the level's fixed introduction (#533: it was empty).
         let scaffolds = b["scaffolds"].as_array().unwrap();
         assert_eq!(scaffolds[0]["type"], "procedural");
         assert_eq!(scaffolds[0]["auto"], false);
@@ -185,7 +198,7 @@ async fn comprehension_end_to_end() {
         assert_eq!(scaffolds[0]["levels"], json!(["standard"]));
         assert_eq!(scaffolds[1]["kind"], "作答示例");
         assert_eq!(b["message"], Value::Null);
-        assert_eq!(b["instructions"], "");
+        assert_eq!(b["instructions"], intro(level));
         assert!(!b["paragraph_ids"].as_array().unwrap().is_empty());
         for it in items(b) {
             assert_eq!(it["bloom"], level);
@@ -380,7 +393,9 @@ async fn differentiated_worksheet_end_to_end() {
     let bs = blocks(&state);
     let counts: Vec<usize> = bs.iter().map(|b| items(b).len()).collect();
     assert_eq!(counts, [1; 6], "6 questions by default, one per level");
-    for b in &bs {
+    for (b, level) in bs.iter().zip(LEVELS) {
+        // Every version reads the level's introduction (#533).
+        assert_eq!(b["instructions"], intro(level));
         // R5: the model's written steps, for every version; linking words per version (T5).
         let scaffolds = b["scaffolds"].as_array().unwrap();
         assert_eq!(scaffolds[0]["type"], "procedural");

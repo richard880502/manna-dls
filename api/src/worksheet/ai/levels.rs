@@ -673,8 +673,11 @@ fn level_block(
         id: id.to_string(),
         kind: BlockKind::Activity,
         title: bl::block_title(b),
+        // Prompt version 2 writes steps and no instructions: the block then gets its level's
+        // introduction, so no block's 作答指示 is left empty (#533).
         instructions: match &draft.failure {
             Some(_) => String::new(),
+            None if draft.instructions.trim().is_empty() => b.intro().to_string(),
             None => draft.instructions.trim().to_string(),
         },
         paragraph_ids: nos

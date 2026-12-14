@@ -159,6 +159,24 @@ impl Bloom {
         }
     }
 
+    /// The block's instruction (作答指示) when the model wrote none (prompt version 2 writes
+    /// steps, not instructions): one sentence that introduces the part, in the form the PI asked
+    /// for introductions (「In this …, you will …」, migration 0053). How to work is the steps
+    /// printed under it, so it names no answer format, and it points at no paragraph (where the
+    /// answer is stays for the students to find). Issue #533.
+    pub fn intro(self) -> &'static str {
+        match self {
+            Self::Remember => "In this part, you will find facts that the text gives.",
+            Self::Understand => "In this part, you will think about what the text means.",
+            Self::Apply => "In this part, you will use ideas from the text in a new situation.",
+            Self::Analyze => "In this part, you will look at how the ideas in the text connect.",
+            Self::Evaluate => {
+                "In this part, you will decide what you think about the text and give reasons."
+            }
+            Self::Create => "In this part, you will use ideas from the text to make something new.",
+        }
+    }
+
     /// The tag printed after a question in the teacher version: 〔Bloom：分析 Analyze〕.
     pub fn tag(self) -> String {
         format!("〔Bloom：{} {}〕", self.label(), self.english())
