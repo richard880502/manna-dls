@@ -1,6 +1,9 @@
 //! The ⌘K search over everything that is the teacher's own: units, worksheets, prep sessions,
 //! materials and worksheet templates (docs/SEARCH.md「全站搜尋」). Same parsing and scoring as
-//! every other search box ([`crate::search`]); only the teacher's own, not deleted rows.
+//! every other search box ([`crate::search`]); only the teacher's own, not deleted rows. A
+//! worksheet result also carries `worksheet` facts — the kind of sheet, its newest version, the
+//! prep conversation it was made in and the turn number (第 N 則) — so that two worksheets of the
+//! same title can be told apart (issue #546).
 
 use serde::Serialize;
 use sqlx::{PgPool, Postgres, QueryBuilder};
@@ -33,6 +36,29 @@ impl Kind {
     }
 }
 
+/// What tells two worksheets of the same title apart (issue #546): the kind of sheet, its newest
+/// version and the prep conversation it was made in.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct WorksheetFacts {
+    /// `worksheet`, `comprehension` or `tiered` (`settings.output`; `worksheet` when unset or empty).
+    pub output: String,
+    /// The newest version (`MAX(worksheet_versions.version_no)`); `None` before the first one.
+    pub version_no: Option<i32>,
+    /// The prep conversation it was made in or opened in (not deleted); absent when none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prep: Option<PrepFacts>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct PrepFacts {
+    pub session_id: i64,
+    /// `prep_sessions.title` as stored (may be empty: the page says 未命名的備課).
+    pub title: String,
+    /// The number (`prep_turns.seq`) of the turn that made the worksheet: 第 N 則. `None` when the
+    /// worksheet was not made by a turn but opened in the conversation (`prep_sessions.source_worksheet_id`).
+    pub seq: Option<i32>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Item {
     pub kind: Kind,
@@ -40,6 +66,8 @@ pub struct Item {
     pub title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub snippet: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worksheet: Option<WorksheetFacts>,
     pub url: String,
     pub updated_at: chrono::DateTime<chrono::Utc>,
     #[serde(skip)]
@@ -53,6 +81,16 @@ struct Row {
     snippet: Option<String>,
     updated_at: chrono::DateTime<chrono::Utc>,
     score: i32,
+}
+
+#[derive(sqlx::FromRow)]
+struct FactsRow {
+    id: i64,
+    output: String,
+    version_no: Option<i32>,
+    session_id: Option<i64>,
+    session_title: Option<String>,
+    seq: Option<i32>,
 }
 
 /// One kind's SQL: `from` is the table with its own-and-not-deleted condition (`WHERE ...`).
@@ -102,6 +140,7 @@ async fn run(
             id: r.id,
             title: r.title,
             snippet: tidy_snippet(r.snippet),
+            worksheet: None,
             url: source.kind.url(r.id),
             updated_at: r.updated_at,
             score: r.score,
@@ -190,5 +229,70 @@ pub async fn search(
             .then(b.id.cmp(&a.id))
     });
     items.truncate(limit as usize);
+    add_worksheet_facts(db, teacher_id, &mut items).await?;
     Ok(items)
+}
+
+/// Fill in `worksheet` for every worksheet result (issue #546) with one query: the kind of sheet,
+/// its newest version and the prep conversation (and turn) it was made in or opened in.
+async fn add_worksheet_facts(db: &PgPool, teacher_id: i64, items: &mut [Item]) -> sqlx::Result<()> {
+    let ids: Vec<i64> = items
+        .iter()
+        .filter(|item| item.kind == Kind::Worksheet)
+        .map(|item| item.id)
+        .collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let rows: Vec<FactsRow> = sqlx::query_as::<_, FactsRow>(
+        "SELECT w.id,
+       COALESCE(NULLIF(w.settings->>'output', ''), 'worksheet') AS output,
+       (SELECT MAX(v.version_no) FROM worksheet_versions v WHERE v.worksheet_id = w.id) AS version_no,
+       p.session_id, p.session_title, p.seq
+  FROM worksheets w
+  LEFT JOIN LATERAL (
+        SELECT session_id, session_title, seq FROM (
+            SELECT s.id AS session_id, s.title AS session_title, t.seq AS seq
+              FROM prep_turns t
+              JOIN prep_sessions s ON s.id = t.session_id AND s.deleted_at IS NULL
+             WHERE t.worksheet_id = w.id
+            UNION ALL
+            SELECT s.id, s.title, NULL::int
+              FROM prep_sessions s
+             WHERE s.source_worksheet_id = w.id AND s.deleted_at IS NULL
+        ) found
+         ORDER BY seq NULLS LAST, session_id
+         LIMIT 1
+  ) p ON true
+ WHERE w.id = ANY($1) AND w.teacher_id = $2",
+    )
+    .bind(&ids)
+    .bind(teacher_id)
+    .fetch_all(db)
+    .await?;
+    for row in rows {
+        let FactsRow {
+            id,
+            output,
+            version_no,
+            session_id,
+            session_title,
+            seq,
+        } = row;
+        if let Some(item) = items
+            .iter_mut()
+            .find(|item| item.kind == Kind::Worksheet && item.id == id)
+        {
+            item.worksheet = Some(WorksheetFacts {
+                output,
+                version_no,
+                prep: session_id.map(|session_id| PrepFacts {
+                    session_id,
+                    title: session_title.unwrap_or_default(),
+                    seq,
+                }),
+            });
+        }
+    }
+    Ok(())
 }
