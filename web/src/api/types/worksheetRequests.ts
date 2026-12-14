@@ -22,6 +22,8 @@ export interface ProgressStep {
   count?: { done: number; total: number };
   /** 失敗的一步：頁面原本就會顯示的錯誤文字 */
   message?: string;
+  /** 這一步寫好的題目（最多 12 行），整份還沒做完時先給老師看（#547） */
+  preview?: string[];
 }
 
 /** 排隊中的 AI 工作：前面還有幾個、大概要等多久（docs/API.md「AI 工作佇列」）；開始執行後就沒有 */
@@ -39,6 +41,8 @@ export interface RunProgress {
   status: JobStatus;
   /** 這次產生的工作還在排隊時才有（docs/AI_REQUEST_CONTROL.md 步驟 5）；開始執行後就沒有 */
   queue?: QueueInfo;
+  /** 整份學習單通常要多久（秒，最近 30 次的中位數）；沒有足夠紀錄時沒有（#547） */
+  estimate_secs?: number;
 }
 
 export interface CreateWorksheetRequest {

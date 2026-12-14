@@ -161,6 +161,18 @@ async fn generate(run: &Run, jobs: &HashMap<JobStep, i64>) -> AppResult<()> {
         None
     };
 
+    // The questions are written: the page shows them while the rest is made (issue #547).
+    run.progress
+        .preview(
+            JobStep::Tasks.as_str(),
+            raw_blocks
+                .iter()
+                .flat_map(|b| b.items.iter())
+                .map(|i| i.prompt_en.clone())
+                .collect(),
+        )
+        .await;
+
     // ---- (e) scaffolds
     let mut targets: Vec<ScaffoldTarget> = Vec::new();
     if let Some(Ok((w, _))) = &warmup {

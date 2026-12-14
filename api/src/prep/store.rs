@@ -1321,6 +1321,7 @@ async fn queue_progress(state: &AppState, turn: &mut Turn) -> sqlx::Result<()> {
         current: Some(0),
         status: RunStatus::Running,
         queue: None,
+        estimate_secs: None,
     });
     progress.queue = Some(info);
     Ok(())
@@ -1482,6 +1483,17 @@ pub async fn session(state: &AppState, id: i64) -> AppResult<Session> {
                 turn.ocr,
                 turn.siop_check.as_ref().and_then(Option::as_ref),
             );
+        }
+        // A worksheet being made in this turn: the teacher is looking at it, and its progress says
+        // about how long it takes (issue #547).
+        if turn.status == STATUS_RUNNING {
+            if let Some(w) = &turn.worksheet {
+                crate::worksheet::watch::seen(w.id);
+                if let Some(p) = turn.progress.as_mut() {
+                    p.estimate_secs =
+                        crate::worksheet::ai::jobs::estimate_secs(&state.db, w.id).await?;
+                }
+            }
         }
         if turn.status == STATUS_RUNNING && state.config.ai_queue_enabled {
             queue_progress(state, &mut turn).await?;

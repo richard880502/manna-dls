@@ -62,6 +62,11 @@ export function notificationLine(item: NotificationItem): NotificationLine {
       };
     case "core_revision_due":
       return { text: `〈${p.unit_title ?? "單元"}〉教完一陣子了，來修訂單元想法吧`, to: p.unit_id ? `/units/${p.unit_id}/core?revise=1` : null };
+    case "worksheet_ready":
+      return {
+        text: `〈${p.title || "你的學習單"}〉做好了`,
+        to: p.prep_session_id ? `/prep/${p.prep_session_id}` : p.worksheet_id ? `/worksheets/${p.worksheet_id}` : null,
+      };
     default:
       // A newer server may send a kind this client does not know yet.
       return { text: "有一則新通知", to: null };

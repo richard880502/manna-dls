@@ -15,6 +15,10 @@ export const PROGRESS_WORDS = {
   } satisfies Record<ProgressStep["status"], string>,
   /** Said where the panel was, once the teacher closed it while the run goes on. */
   stillWorking: "Manna 正在產生…",
+  /** A worksheet run: she may go; the bell says when it is done (#547). */
+  leaveBell: "你可以先離開這一頁；做好時，右上角的鈴鐺會通知你。",
+  /** The summary over a finished step's questions (#547). */
+  previewSummary: (n: number) => `先看看寫好的 ${n} 題`,
   failedFallback: "這一步沒有成功。",
 };
 
@@ -36,6 +40,11 @@ export function queueText(queue: NonNullable<RunProgress["queue"]>): string {
         ? "（不到 1 分鐘）"
         : `（約 ${Math.ceil(queue.eta_secs / 60)} 分鐘）`;
   return `排隊中，前面還有 ${queue.ahead} 個${eta}`;
+}
+
+/** About how long a whole worksheet takes (#547): 「通常大約 3 分鐘做好」. */
+export function estimateText(secs: number): string {
+  return secs < 60 ? "通常不到 1 分鐘就做好" : `通常大約 ${Math.round(secs / 60)} 分鐘做好`;
 }
 
 /** One line of the list: 「配圖中（3／6）」. */

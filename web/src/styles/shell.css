@@ -1099,3 +1099,20 @@
   color: var(--color-muted);
   font-size: var(--text-xs);
 }
+
+/* #547: what a worksheet run has written so far, and how long it usually takes. */
+.run-progress-preview {
+  margin: var(--space-2xs) 0 0;
+  font-size: var(--text-sm);
+}
+
+.run-progress-preview ol {
+  margin: var(--space-2xs) 0 0;
+  padding-left: 1.25rem;
+}
+
+.run-progress-wait {
+  margin: var(--space-sm) 0 0;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}

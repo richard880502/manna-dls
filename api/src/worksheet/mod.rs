@@ -33,6 +33,7 @@ pub mod thumbnail;
 pub mod tiered;
 pub mod vocab;
 pub mod vocab_actions;
+pub mod watch;
 pub mod words;
 
 use crate::validation::MAX_ID_CHARS;

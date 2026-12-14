@@ -29,7 +29,7 @@ pub mod adapt;
 pub mod adopt;
 mod candidates;
 mod classic;
-mod jobs;
+pub(crate) mod jobs;
 pub mod levels;
 pub mod revise;
 mod run;
@@ -439,6 +439,15 @@ async fn save_generated(
     let steps_dropped = super::assemble::drop_repeated_steps(&mut content);
     let saved = store::save(db, ws.id, &content, None, &store::VersionSource::Generate).await?;
     store::set_generated(db, ws.id).await?;
+    // Left while it was being made: the bell says it is done (issue #547).
+    if !super::watch::watched(ws.id) {
+        if let Err(e) = notify_ready(db, ws, run.run_no).await {
+            tracing::warn!(
+                worksheet_id = ws.id,
+                "worksheet_ready notification failed: {e}"
+            );
+        }
+    }
     if pictures {
         // The blocks passed their checks and are saved: their pictures are made in the background.
         queue_pictures(run, &content).await;
@@ -454,6 +463,24 @@ async fn save_generated(
     }
     log_usage(db, ws.teacher_id, "worksheet_generated", details).await?;
     Ok(())
+}
+
+/// 「學習單做好了」 in the bell (issue #547): once per run.
+async fn notify_ready(db: &PgPool, ws: &Worksheet, run_no: i32) -> sqlx::Result<bool> {
+    let mut conn = db.acquire().await?;
+    let title = if ws.title.trim().is_empty() {
+        ws.filename.trim()
+    } else {
+        ws.title.trim()
+    };
+    crate::notifications::notify(
+        &mut conn,
+        ws.teacher_id,
+        crate::notifications::Kind::WorksheetReady,
+        json!({ "worksheet_id": ws.id, "title": title, "prep_session_id": ws.prep_session_id }),
+        Some(&format!("worksheet_ready:{}:{run_no}", ws.id)),
+    )
+    .await
 }
 
 // ---------------------------------------------------------------- one block again
