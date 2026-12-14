@@ -82,6 +82,8 @@ pub async fn get(
     ApiPath(id): ApiPath<i64>,
 ) -> AppResult<Json<WorksheetState>> {
     let ws = store::owned(&state.db, id, teacher.id()).await?;
+    crate::worksheet::watch::seen(id);
+    crate::notifications::read_worksheet_ready(&state.db, teacher.id(), id).await?;
     Ok(Json(state_from(&state, ws).await?))
 }
 
@@ -156,6 +158,7 @@ pub async fn jobs(
     ApiPath(id): ApiPath<i64>,
 ) -> AppResult<Json<JobsState>> {
     store::owned(&state.db, id, teacher.id()).await?;
+    crate::worksheet::watch::seen(id);
     let (jobs, running) = ws_ai::jobs(&state, id).await?;
     let version_no = store::latest(&state.db, id).await?.version_no;
     let progress = ws_ai::progress(&state, id, &jobs, running).await?;

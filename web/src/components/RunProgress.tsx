@@ -1,7 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
 import type { QueueInfo, RunProgress } from "../api/types";
 import { api, errorMessage } from "../api/client";
-import { PROGRESS_WORDS, QUEUE_WORDS, announcement, queueText, stepText } from "../lib/progress";
+import { PROGRESS_WORDS, QUEUE_WORDS, announcement, estimateText, queueText, stepText } from "../lib/progress";
 import { useConfirmFocus } from "../lib/useConfirmFocus";
 import { ErrorText } from "./common";
 import { Icon } from "./Icon";
@@ -94,6 +94,8 @@ interface RunProgressPanelProps {
    * (the worksheet being loaded) passes false until it is there.
    */
   hideDone?: boolean;
+  /** A worksheet run: say she may leave and the bell will tell her (#547). */
+  leaveNote?: boolean;
 }
 
 /**
@@ -103,7 +105,7 @@ interface RunProgressPanelProps {
  * when everything is done, or which step failed — it stays even once the panel goes away. × hides
  * the panel; the run goes on. Once every step is done the panel goes away by itself (`hideDone`).
  */
-export function RunProgressPanel({ progress, error, onClose, onCancelled, className, hideDone = true }: RunProgressPanelProps) {
+export function RunProgressPanel({ progress, error, onClose, onCancelled, className, hideDone = true, leaveNote = false }: RunProgressPanelProps) {
   const ids = useId();
   const hidden = progress.status === "done" && hideDone;
   return (
@@ -139,9 +141,25 @@ export function RunProgressPanel({ progress, error, onClose, onCancelled, classN
                   {step.status === "failed" && (
                     <span className="run-progress-message">{step.message || error || PROGRESS_WORDS.failedFallback}</span>
                   )}
+                  {step.status === "done" && progress.status === "running" && step.preview && step.preview.length > 0 && (
+                    <details className="run-progress-preview">
+                      <summary>{PROGRESS_WORDS.previewSummary(step.preview.length)}</summary>
+                      <ol lang="en">
+                        {step.preview.map((line, k) => (
+                          <li key={k}>{line}</li>
+                        ))}
+                      </ol>
+                    </details>
+                  )}
                 </li>
               ))}
             </ol>
+          )}
+          {progress.status === "running" && (progress.estimate_secs !== undefined || leaveNote) && (
+            <p className="run-progress-wait">
+              {progress.estimate_secs !== undefined && `${estimateText(progress.estimate_secs)}。`}
+              {leaveNote && PROGRESS_WORDS.leaveBell}
+            </p>
           )}
         </section>
       )}
@@ -163,6 +181,7 @@ export function RunProgressSlot({
   fallback = null,
   className,
   onCancelled,
+  leaveNote = false,
 }: {
   onCancelled?: () => void;
   progress: RunProgress | null | undefined;
@@ -170,10 +189,11 @@ export function RunProgressSlot({
   error?: string | null;
   fallback?: ReactNode;
   className?: string;
+  leaveNote?: boolean;
 }) {
   const panel = useRunPanel(progress, runKey);
   if (panel.visible && progress) {
-    return <RunProgressPanel progress={progress} error={error} onClose={panel.close} onCancelled={onCancelled} className={className} />;
+    return <RunProgressPanel progress={progress} error={error} onClose={panel.close} onCancelled={onCancelled} className={className} leaveNote={leaveNote} />;
   }
   return <>{fallback}</>;
 }

@@ -34,7 +34,7 @@ export function ProgressPanel({ jobs }: { jobs: WsJob[] }) {
         </ol>
       </div>
       <p className="why">
-        已經 {elapsed} 秒。每一步通常要 15 到 110 秒。你可以先離開這一頁，好了會留在這份學習單裡。
+        已經 {elapsed} 秒。每一步通常要 15 到 110 秒。{PROGRESS_WORDS.leaveBell}
       </p>
     </div>
   );
@@ -56,7 +56,7 @@ export function WorksheetRunProgress({
   const runNo = state.jobs[0]?.run_no;
   const panel = useRunPanel(progress, runNo === undefined ? null : `${state.id}:${runNo}`);
   if (!progress) return state.running ? <ProgressPanel jobs={state.jobs} /> : null;
-  if (panel.visible) return <RunProgressPanel progress={progress} onClose={panel.close} onCancelled={onCancelled} className="ws-progress" />;
+  if (panel.visible) return <RunProgressPanel progress={progress} onClose={panel.close} onCancelled={onCancelled} className="ws-progress" leaveNote />;
   return state.running ? (
     <MannaWorking className="manna-label ws-progress">
       {PROGRESS_WORDS.stillWorking}

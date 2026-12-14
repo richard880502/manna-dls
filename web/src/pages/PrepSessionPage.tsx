@@ -484,6 +484,7 @@ function PrepSessionView({ id, openedSheet }: { id: number; openedSheet: SheetTo
                       onClose={lastPanel.close}
                       onCancelled={refreshSession}
                       className="prep-turn-progress"
+                      leaveNote={Boolean(turn.worksheet)}
                     />
                   )}
                   <TurnResult

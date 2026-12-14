@@ -65,6 +65,7 @@ export function WorksheetProgress({ turn, stepsShown = false }: { turn: PrepTurn
         progress={wsProgress}
         runKey={`ws-${wsId}-${jobs[0]?.run_no ?? 0}`}
         className="prep-turn-progress"
+        leaveNote
         fallback={GENERATING_WORKSHEET}
       />
     );

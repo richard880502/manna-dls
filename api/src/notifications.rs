@@ -26,6 +26,8 @@ const DEFAULT_LIMIT: i64 = 30;
 pub enum Kind {
     Borrowed,
     Sticker,
+    /// A worksheet the teacher left while it was being made is done (issue #547).
+    WorksheetReady,
 }
 
 impl Kind {
@@ -33,6 +35,7 @@ impl Kind {
         match self {
             Kind::Borrowed => "borrowed",
             Kind::Sticker => "sticker",
+            Kind::WorksheetReady => "worksheet_ready",
         }
     }
 }
@@ -58,6 +61,24 @@ pub async fn notify(
     .execute(tx)
     .await?;
     Ok(done.rows_affected() > 0)
+}
+
+/// Opening a worksheet marks its 「學習單做好了」 read: the teacher has seen it (issue #547).
+pub async fn read_worksheet_ready(
+    db: &PgPool,
+    teacher_id: i64,
+    worksheet_id: i64,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE notifications SET read_at = now()
+          WHERE teacher_id = $1 AND kind = 'worksheet_ready' AND read_at IS NULL
+            AND (payload->>'worksheet_id')::bigint = $2",
+    )
+    .bind(teacher_id)
+    .bind(worksheet_id)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
@@ -87,7 +108,7 @@ const VISIBLE: &str = "NOT (n.kind = 'reflection_due' AND EXISTS (
           JOIN units u ON u.id = l.unit_id
          WHERE r.id = (n.payload->>'run_id')::bigint
            AND (l.deleted_at IS NOT NULL OR u.deleted_at IS NOT NULL)))
-     AND NOT (n.kind IN ('borrowed', 'sticker') AND EXISTS (
+     AND NOT (n.kind IN ('borrowed', 'sticker', 'worksheet_ready') AND EXISTS (
         SELECT 1 FROM worksheets w
          WHERE w.id = (n.payload->>'worksheet_id')::bigint AND w.deleted_at IS NOT NULL))
      AND NOT (n.kind = 'core_revision_due' AND EXISTS (

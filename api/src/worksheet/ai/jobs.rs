@@ -306,8 +306,41 @@ pub async fn progress(
         .and_then(|(steps, open)| Progress::of(steps, open));
     if let Some(p) = progress.as_mut().filter(|_| running) {
         p.queue = crate::queue::info_for_ref(state, REF_WORKSHEET, worksheet_id).await?;
+        p.estimate_secs = estimate_secs(&state.db, worksheet_id).await?;
     }
     Ok(progress)
+}
+
+/// About how long a whole generation of this worksheet's kind takes: the median of the last 30 in
+/// the last 30 days (`worksheet_generated` in the usage log, timed from the run's first job);
+/// `None` with fewer than 3 (issue #547).
+pub(crate) async fn estimate_secs(db: &PgPool, worksheet_id: i64) -> sqlx::Result<Option<i64>> {
+    let row: Option<(Option<f64>, i64)> = sqlx::query_as(
+        "WITH kind AS (
+             SELECT COALESCE(NULLIF(settings->>'output', ''), 'worksheet') AS output
+               FROM worksheets WHERE id = $1),
+         runs AS (
+             SELECT EXTRACT(EPOCH FROM (u.created_at - MIN(j.created_at)))::float8 AS secs
+               FROM usage_logs u
+               JOIN worksheet_jobs j
+                 ON j.worksheet_id = (u.payload->>'worksheet_id')::bigint
+                AND j.run_no = (u.payload->>'run_no')::int
+               JOIN worksheets w ON w.id = j.worksheet_id
+              WHERE u.event = 'worksheet_generated'
+                AND u.created_at > now() - interval '30 days'
+                AND COALESCE(NULLIF(w.settings->>'output', ''), 'worksheet') = (SELECT output FROM kind)
+              GROUP BY u.id, u.created_at
+              ORDER BY u.created_at DESC
+              LIMIT 30)
+         SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY secs), COUNT(*) FROM runs",
+    )
+    .bind(worksheet_id)
+    .fetch_optional(db)
+    .await?;
+    Ok(match row {
+        Some((Some(secs), n)) if n >= 3 && secs > 0.0 => Some(secs.round() as i64),
+        _ => None,
+    })
 }
 
 /// Whether the worksheet has a run in progress (any job not yet done).

@@ -42,6 +42,9 @@ pub const L_SAMPLE: &str = "讀你的學習單範本";
 /// A step whose model call is being repaired (the second call of a step).
 pub const NOTE_RETRY: &str = "重試中";
 
+/// Most questions a step's preview lists.
+pub const PREVIEW_MAX: usize = 12;
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum StepStatus {
@@ -73,6 +76,10 @@ pub struct Step {
     /// A failed step: the error text the page already shows for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// The questions this step wrote, one line each (at most [`PREVIEW_MAX`]): shown while the
+    /// rest of the run is still being made (issue #547).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub preview: Vec<String>,
 }
 
 impl Step {
@@ -84,6 +91,7 @@ impl Step {
             note: None,
             count: None,
             message: None,
+            preview: Vec::new(),
         }
     }
 
@@ -197,6 +205,10 @@ pub struct Progress {
     /// While the run's job waits in the AI queue: where it stands (docs/API.md「AI 工作佇列」).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub queue: Option<QueueInfo>,
+    /// About how long a whole run of this kind takes, in seconds: the median of the last 30
+    /// (issue #547). Only on a running worksheet run with enough history.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub estimate_secs: Option<i64>,
 }
 
 /// A run that waits in the AI queue.
@@ -235,6 +247,7 @@ impl Progress {
             current,
             status,
             queue: None,
+            estimate_secs: None,
         })
     }
 
@@ -268,6 +281,7 @@ impl Progress {
             current: None,
             status: RunStatus::Failed,
             queue: None,
+            estimate_secs: None,
         })
     }
 }
@@ -427,6 +441,25 @@ impl Tracker {
                 step.status = StepStatus::Failed;
                 step.note = None;
                 step.message = Some(message.to_string());
+                true
+            }
+            _ => false,
+        })
+        .await;
+    }
+
+    /// What the step wrote, for the page to show before the run is over (issue #547): the first
+    /// [`PREVIEW_MAX`] non-empty lines, trimmed.
+    pub async fn preview(&self, key: &str, lines: Vec<String>) {
+        let lines: Vec<String> = lines
+            .iter()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .take(PREVIEW_MAX)
+            .collect();
+        self.change(|s| match s.step_mut(key) {
+            Some(step) if step.preview != lines => {
+                step.preview = lines.clone();
                 true
             }
             _ => false,

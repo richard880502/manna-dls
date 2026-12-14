@@ -878,7 +878,19 @@ async fn record_check(progress: &Arc<Tracker>, checked: &Checked) {
 async fn record_level(progress: &Arc<Tracker>, draft: &LevelDraft) {
     let key = level_key(draft.bloom);
     match &draft.failure {
-        None => progress.done(key).await,
+        None => {
+            progress
+                .preview(
+                    key,
+                    draft
+                        .items
+                        .iter()
+                        .map(|d| d.item.item.prompt.clone())
+                        .collect(),
+                )
+                .await;
+            progress.done(key).await
+        }
         Some(reason) => {
             let what = format!("『{}』層次的題目", draft.bloom.label());
             progress.fail(key, &empty_message(&what, reason)).await
