@@ -516,6 +516,7 @@ pub static REGISTRY: &[PromptInfo] = &[
         vars: vars![
             opt("output_kind", "產出的種類"),
             auto("class_profile", "班級特性"),
+            opt("teacher_request", "教師的要求"),
             opt("passage_numbered", "教材（每段有編號）"),
             req("output_text", "要檢核的產出"),
             opt("item_count", "檢核項目數"),

@@ -139,7 +139,7 @@ async fn an_activity_plan_is_checked_on_the_page_only() {
     let (attempt, status, snapshot) = &rows[0];
     assert_eq!((*attempt, status.as_str()), (1, "shown"));
     assert_eq!(snapshot["prompt"]["key"], "siop_selfcheck");
-    assert_eq!(snapshot["prompt"]["version_no"], 1);
+    assert_eq!(snapshot["prompt"]["version_no"], 2);
     assert_eq!(snapshot["schema"], "siop_selfcheck");
     assert_eq!(snapshot["prep"]["turn_id"], turn_id);
     let user = snapshot["prompt"]["user"].as_str().unwrap();
@@ -189,7 +189,18 @@ async fn an_activity_plan_is_checked_on_the_page_only() {
 async fn worksheets_and_kits_are_checked_with_their_version() {
     let app = test_app!();
     let t = app.teacher("T-SIOP-2", "general").await;
-    let session = create(&app, &t, "comprehension", "").await;
+    let (s, session) = app
+        .post(
+            "/api/prep-sessions",
+            Some(&t),
+            json!({
+                "kind": "comprehension",
+                "material": material(""),
+                "request": "Grade 8 students, about A2-B1 level",
+            }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{session}");
     let id = session["id"].as_i64().unwrap();
     let turn = last(&app.wait_session(&t, id).await);
     assert_eq!(turn["status"], "done", "{turn}");
@@ -206,6 +217,12 @@ async fn worksheets_and_kits_are_checked_with_their_version() {
         .unwrap()
         .to_string();
     assert!(user.contains("產出種類：閱讀理解題學習單"), "{user}");
+    // The teacher's request reaches the check; a single-version sheet has no 基礎版 hint.
+    assert!(
+        user.contains("教師的要求：Grade 8 students, about A2-B1 level"),
+        "{user}"
+    );
+    assert!(!user.contains("印在基礎版"), "{user}");
 
     // A kit: one check of both parts, once both are done.
     let (s, v) = app

@@ -40,7 +40,7 @@ use crate::generation::{call, nothing, prep_snapshot, Call, CallFailure, Checked
 use crate::queue::handlers::REF_SIOP_CHECK;
 use crate::text::clean_text;
 use crate::text::clip_chars;
-use crate::worksheet::assemble::{letter, option_label};
+use crate::worksheet::assemble::{hint_shown, letter, option_label};
 use crate::worksheet::store as ws_store;
 use crate::worksheet::{
     exit_kind_label, info_function_label, Block, BlockKind, Content, Level, Settings,
@@ -601,7 +601,7 @@ fn levels_text(levels: &[Level]) -> String {
         .join("、")
 }
 
-fn block_text(no: usize, b: &Block, several: bool, out: &mut Vec<String>) {
+fn block_text(no: usize, b: &Block, several: bool, hint_label: &str, out: &mut Vec<String>) {
     let kind = match b.kind {
         BlockKind::Warmup => "暖身",
         BlockKind::Activity => "活動",
@@ -687,12 +687,7 @@ fn block_text(no: usize, b: &Block, several: bool, out: &mut Vec<String>) {
         }
         push_line(out, 2, "參考答案：", &clip_chars(it.answer.trim(), 300));
         push_line(out, 2, "依據：", &clip_chars(it.evidence.trim(), 200));
-        push_line(
-            out,
-            2,
-            "提示（印在基礎版）：",
-            &clip_chars(it.hint.trim(), 200),
-        );
+        push_line(out, 2, hint_label, &clip_chars(it.hint.trim(), 200));
         // 圖像組織 (SIOP 4 補充教材, 14 鷹架): the type, its labels and what is pre-filled.
         if let Some(o) = it.printed_organizer() {
             push_line(out, 2, "圖像組織：", &o.summary(several));
@@ -746,8 +741,17 @@ pub fn render_worksheet(title: &str, content: &Content, settings: &Settings) -> 
             extras(&json!(o), &OBJECTIVE_KEYS, 2, &mut out);
         }
     }
+    // The hint prints on one version only (the sheet's rule): name it when there are several.
+    let hint_label = match content
+        .levels
+        .iter()
+        .find(|l| hint_shown(**l, &content.levels))
+    {
+        Some(l) if several => format!("提示（印在{}）：", l.label()),
+        _ => "提示：".to_string(),
+    };
     for (no, b) in content.blocks.iter().filter(|b| b.enabled).enumerate() {
-        block_text(no, b, several, &mut out);
+        block_text(no, b, several, &hint_label, &mut out);
     }
     if !content.notices.is_empty() {
         push_line(&mut out, 0, "提醒：", &joined(&content.notices, "；"));
@@ -1113,6 +1117,8 @@ struct Page {
     passage: String,
     worksheet: Option<(i64, i32)>,
     has_template: bool,
+    /// 「教師的要求」 the output was made from; "" when none.
+    request: String,
 }
 
 async fn page_of(
@@ -1145,6 +1151,10 @@ async fn page_of(
     let mut judged = None;
     let mut passage = None;
     let mut has_template = false;
+    let mut request = String::new();
+    if plan.is_some() {
+        request = super::activity::request_of(db, turn, session.id).await?;
+    }
     if let Some((v, ws)) = &worksheet {
         let items: usize = v.content.blocks.iter().map(|b| b.items.len()).sum();
         if items == 0 && plan.is_none() {
@@ -1159,6 +1169,9 @@ async fn page_of(
         judged = Some((ws.id, v.version_no));
         passage = Some(ws.material.marked());
         has_template = ws.template_id.is_some();
+        if request.is_empty() {
+            request = ws.request.clone();
+        }
     }
     match turn.kind {
         TurnKind::Activity | TurnKind::Kit => {
@@ -1191,6 +1204,7 @@ async fn page_of(
         passage,
         worksheet: judged,
         has_template,
+        request,
     }))
 }
 
@@ -1216,6 +1230,7 @@ async fn run(state: &AppState, check_id: i64) -> AppResult<Outcome> {
     let vars: HashMap<&'static str, String> = HashMap::from([
         ("output_kind", output.to_string()),
         ("class_profile", crate::text::or_blank(&profile)),
+        ("teacher_request", crate::text::or_blank(&page.request)),
         ("passage_numbered", page.passage),
         ("output_text", page.text),
         ("item_count", ids.len().to_string()),
@@ -1692,6 +1707,7 @@ mod tests {
             blocks: vec![Block {
                 items: vec![Item {
                     prompt: "Why?".into(),
+                    hint: "Look.".into(),
                     levels: vec![Level::Standard],
                     ..Item::default()
                 }],
@@ -1704,5 +1720,6 @@ mod tests {
         let text = render_worksheet("T", &one, &Settings::default());
         assert!(text.contains("  第 1 題：Why?"), "{text}");
         assert!(!text.contains("版本"));
+        assert!(text.contains("    提示：Look."), "{text}");
     }
 }
