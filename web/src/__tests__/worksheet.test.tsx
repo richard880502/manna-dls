@@ -418,15 +418,15 @@ describe("result editor", () => {
     const user = userEvent.setup();
     renderApp("/worksheets/5");
     const tabs = within(await screen.findByRole("tablist", { name: "版本" }));
-    expect(tabs.getAllByRole("tab").map((t) => t.textContent)).toEqual(["基礎版", "一般版"]);
-    expect(tabs.getByRole("tab", { name: "基礎版" })).toHaveAttribute("aria-selected", "true");
+    expect(tabs.getAllByRole("tab").map((t) => t.textContent)).toEqual(["基礎版（A）", "一般版（B）"]);
+    expect(tabs.getByRole("tab", { name: "基礎版（A）" })).toHaveAttribute("aria-selected", "true");
 
     // 基礎版: the support item and the sentence frame are there.
     expect(screen.getByDisplayValue("Circle the word that means the same as shop.")).toBeInTheDocument();
     expect(screen.getByDisplayValue("Mrs. Lin started the stand because ___.")).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "題目 4" })).toHaveValue("What did the neighbors expect?");
 
-    await user.click(tabs.getByRole("tab", { name: "一般版" }));
+    await user.click(tabs.getByRole("tab", { name: "一般版（B）" }));
     expect(screen.queryByDisplayValue("Circle the word that means the same as shop.")).not.toBeInTheDocument();
     expect(screen.queryByDisplayValue("Mrs. Lin started the stand because ___.")).not.toBeInTheDocument();
     // Core items stay, renumbered.
@@ -698,9 +698,9 @@ describe("result editor", () => {
     const button = await screen.findByRole("button", { name: /匯出/ });
     expect(button).toHaveAttribute("aria-haspopup", "dialog");
     expect(screen.queryByRole("button", { name: "學生版 DOCX" })).not.toBeInTheDocument();
-    await user.click(within(screen.getByRole("tablist", { name: "版本" })).getByRole("tab", { name: "一般版" }));
+    await user.click(within(screen.getByRole("tablist", { name: "版本" })).getByRole("tab", { name: "一般版（B）" }));
     await user.click(button);
-    const dialog = within(screen.getByRole("dialog", { name: "匯出：一般版" }));
+    const dialog = within(screen.getByRole("dialog", { name: "匯出：一般版（B）" }));
     expect(dialog.getAllByRole("checkbox").map((b) => b.closest("label")?.textContent)).toEqual([
       "學生版 Word",
       "學生版 PDF",

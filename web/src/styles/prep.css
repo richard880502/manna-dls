@@ -262,6 +262,13 @@
   border-color: var(--color-manna-ink);
 }
 
+/* 差異化學習單's 「以第 N 版為基礎」 (#538): which version it continues, quieter than the label. */
+.prep-chip-note {
+  margin-left: var(--space-xs);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+}
+
 /* 接著可以問 (#330): one suggestion per line, the whole line pressable; a long one wraps inside its
  * own box, so the boxes never stand uneven side by side. */
 .prep-chips.is-stacked {

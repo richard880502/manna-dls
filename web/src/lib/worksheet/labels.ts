@@ -88,6 +88,14 @@ export const studentVersionName = (code: string) => `Version ${code}`;
 /** The code in the teacher's words: 「A 版」. */
 export const versionLabel = (code: string) => `${code} 版`;
 
+/**
+ * A version in the teacher's words with the code its student sheet prints (#538): 「基礎版（A）」,
+ * so the level the screen shows and the 「Version A」 on paper can be matched (the paper never
+ * names the level, T9); just the level when the sheet has one version.
+ */
+export const levelWithCode = (level: WsLevel, code: string | null) =>
+  code ? `${LEVEL_LABEL[level]}（${code}）` : LEVEL_LABEL[level];
+
 /** The support forms, from most to least (T3), in the teacher's words. */
 export const SUPPORT_KIND_LABEL: Record<WsSupportKind, string> = {
   cloze: "預填克漏字",

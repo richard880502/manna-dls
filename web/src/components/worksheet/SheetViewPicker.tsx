@@ -1,6 +1,6 @@
 import { useId } from "react";
 import type { WsAudience, WsLevel } from "../../api/types";
-import { AUDIENCE_LABEL, LEVEL_LABEL } from "../../lib/worksheet";
+import { AUDIENCE_LABEL, levelWithCode, versionCode } from "../../lib/worksheet";
 import { Tabs } from "../Tabs";
 
 const AUDIENCES: readonly WsAudience[] = ["student", "teacher"];
@@ -34,6 +34,7 @@ export function SheetViewPicker({
   panelId,
   label = "版本程度",
   audience,
+  studentOrder = [],
 }: {
   levels: readonly WsLevel[];
   level: WsLevel | undefined;
@@ -41,6 +42,8 @@ export function SheetViewPicker({
   panelId: string;
   label?: string;
   audience?: { current: WsAudience; onChange: (audience: WsAudience) => void };
+  /** The worksheet's `student_order`: each tab shows the code its student sheet prints. */
+  studentOrder?: readonly WsLevel[];
 }) {
   return (
     <>
@@ -48,7 +51,7 @@ export function SheetViewPicker({
       {levels.length > 1 && (
         <Tabs
           label={label}
-          tabs={levels.map((option) => [option, LEVEL_LABEL[option]])}
+          tabs={levels.map((option) => [option, levelWithCode(option, versionCode(levels, option, studentOrder))])}
           current={level}
           panelId={panelId}
           className="ws-tabs"

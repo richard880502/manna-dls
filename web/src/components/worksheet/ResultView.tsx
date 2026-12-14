@@ -8,13 +8,13 @@ import {
   BLOCK_KIND_LABEL,
   LEVEL_LABEL,
   editedOrigin,
+  levelWithCode,
   newBlock,
   newId,
   newItem,
   projectSheet,
   studentVersionName,
   versionCode,
-  versionLabel,
 } from "../../lib/worksheet";
 import {
   BLOOM_LABEL,
@@ -151,17 +151,23 @@ export function ResultView({
       (view || !block.enabled) &&
       (filter === null || view?.items.some(({ item }) => matchesFilter(item.bloom, filter))),
     );
-  // T9: the student sheet carries a neutral code, never the level's name.
+  // T9: the student sheet prints only a neutral code; the screen names the level with it (#538).
   const code = versionCode(levels, current, state?.content.student_order);
-  const sheetName =
-    audience === "student" && code ? `${versionLabel(code)} ${AUDIENCE_LABEL.student}` : `${LEVEL_LABEL[current]} ${AUDIENCE_LABEL[audience]}`;
+  const sheetName = `${levelWithCode(current, code)} ${AUDIENCE_LABEL[audience]}`;
 
   return (
     <div className="ws-result">
       <SopSyncNotice ws={ws} />
 
       {/* One version only: no tab that says 「一般版」 for nothing. */}
-      <SheetViewPicker levels={levels} level={current} onLevel={onLevel} panelId={sheetPanelId} label="版本" />
+      <SheetViewPicker
+        levels={levels}
+        level={current}
+        onLevel={onLevel}
+        panelId={sheetPanelId}
+        label="版本"
+        studentOrder={state?.content.student_order}
+      />
 
       <WorksheetRunProgress state={state} onCancelled={() => void ws.refresh()} />
       {!state.running && <RunOutcome jobs={state.jobs} context={false} />}

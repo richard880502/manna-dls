@@ -18,7 +18,7 @@ import type {
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { prepConfig } from "../lib/prep";
 import { autosaveConfig } from "../lib/useAutosave";
-import { emptySettings, versionCode } from "../lib/worksheet";
+import { emptySettings, levelWithCode, versionCode } from "../lib/worksheet";
 import { prepSession, prepTurn } from "../test/fixtures/prep";
 import { worksheetContent, worksheetState, wsBlock, wsItem, wsSheet } from "../test/fixtures/worksheet";
 import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
@@ -124,6 +124,9 @@ describe("差異化學習單: neutral codes and per-version support", () => {
     expect(versionCode(["basic", "standard", "advanced"], "advanced", order)).toBe("A");
     // … unless it doesn't list exactly the worksheet's versions.
     expect(versionCode(["basic", "standard", "advanced"], "basic", ["advanced", "basic"])).toBe("A");
+    // The screen names a version by its level and the code its paper prints (#538).
+    expect(levelWithCode("basic", "A")).toBe("基礎版（A）");
+    expect(levelWithCode("standard", null)).toBe("一般版");
   });
 
   it("the editor names a student sheet by its code and edits the version's support and scoring", async () => {
@@ -137,7 +140,7 @@ describe("差異化學習單: neutral codes and per-version support", () => {
     const user = userEvent.setup();
     renderApp("/worksheets/5");
     // 基礎版 tab, student view: printed as Version A, with its sentence frame.
-    const sheetA = await screen.findByRole("article", { name: "A 版 學生版" });
+    const sheetA = await screen.findByRole("article", { name: "基礎版（A） 學生版" });
     expect(within(sheetA).getByText("Version A")).toBeInTheDocument();
     const support = within(sheetA).getByRole("group", { name: "基礎版的支持 1" });
     expect(within(support).getByRole("combobox", { name: "支持形式 1" })).toHaveValue("sentence_frame");
@@ -150,8 +153,8 @@ describe("差異化學習單: neutral codes and per-version support", () => {
 
     // Only the active tab is in the Tab order; arrows wrap and Home/End jump to the ends.
     const versions = within(screen.getByRole("tablist", { name: "版本" }));
-    const basic = versions.getByRole("tab", { name: "基礎版" });
-    const advanced = versions.getByRole("tab", { name: "進階版" });
+    const basic = versions.getByRole("tab", { name: "基礎版（A）" });
+    const advanced = versions.getByRole("tab", { name: "進階版（C）" });
     expect(basic).toHaveAttribute("tabindex", "0");
     expect(advanced).toHaveAttribute("tabindex", "-1");
     basic.focus();
@@ -165,7 +168,7 @@ describe("差異化學習單: neutral codes and per-version support", () => {
     expect(advanced).toHaveAttribute("tabindex", "0");
 
     // 進階版: Version C, no support.
-    const sheetC = await screen.findByRole("article", { name: "C 版 學生版" });
+    const sheetC = await screen.findByRole("article", { name: "進階版（C） 學生版" });
     expect(within(sheetC).getByText("Version C")).toBeInTheDocument();
     expect(within(sheetC).getByRole("combobox", { name: "支持形式 1" })).toHaveValue("none");
     expect(within(sheetC).queryByRole("textbox", { name: "支持 1（每行一項）" })).not.toBeInTheDocument();
@@ -174,7 +177,7 @@ describe("差異化學習單: neutral codes and per-version support", () => {
 
     // The teacher view: this version's answer and scoring note, edited in its own part.
     await user.click(screen.getByRole("radio", { name: "教師版" }));
-    await screen.findByRole("article", { name: "進階版 教師版" });
+    await screen.findByRole("article", { name: "進階版（C） 教師版" });
     expect(screen.getByRole("textbox", { name: "參考答案 1" })).toHaveValue("They were sure every umbrella would be gone.");
     const scoring = screen.getByRole("textbox", { name: "評分說明 1" });
     expect(scoring).toHaveValue("1–2 個完整句");
@@ -262,11 +265,11 @@ describe("差異化學習單: neutral codes and per-version support", () => {
     renderApp("/prep/7");
     const result = within(await screen.findByRole("complementary", { name: "目前的學習單" }));
     // The editor beside the conversation names the version by its neutral code too.
-    await result.findByRole("article", { name: "A 版 學生版" });
+    await result.findByRole("article", { name: "基礎版（A） 學生版" });
     // The print preview is the server's projection: what the exports print.
     await user.click(screen.getByRole("button", { name: "預覽" }));
     const dialog = within(await screen.findByRole("dialog", { name: "列印樣式預覽" }));
-    const a = await dialog.findByRole("article", { name: "A 版 學生版" });
+    const a = await dialog.findByRole("article", { name: "基礎版（A） 學生版" });
     expect(within(a).getByText("Version A")).toBeInTheDocument();
     expect(within(a).getByText("Sentence frame:")).toBeInTheDocument();
     expect(within(a).getByText("gone / umbrellas")).toBeInTheDocument();
@@ -274,15 +277,15 @@ describe("差異化學習單: neutral codes and per-version support", () => {
     expect(a.textContent).not.toContain("片語即可給分");
 
     const tabs = within(dialog.getByRole("tablist", { name: "版本程度" }));
-    await user.click(tabs.getByRole("tab", { name: "一般版" }));
-    const b = await dialog.findByRole("article", { name: "B 版 學生版" });
+    await user.click(tabs.getByRole("tab", { name: "一般版（B）" }));
+    const b = await dialog.findByRole("article", { name: "一般版（B） 學生版" });
     expect(within(b).getByText("Version B")).toBeInTheDocument();
     expect(within(b).getByText("The neighbors thought that …")).toBeInTheDocument();
     for (const name of LEVEL_NAMES) expect(b.textContent).not.toContain(name);
 
     // The teacher keeps the level name, this version's answer and scoring note, and the 分層說明.
     await user.click(dialog.getByRole("radio", { name: "教師版" }));
-    const teacher = await dialog.findByRole("article", { name: "一般版 教師版" });
+    const teacher = await dialog.findByRole("article", { name: "一般版（B） 教師版" });
     expect(within(teacher).getByText("一個完整句")).toBeInTheDocument();
     expect(within(teacher).getByText(/^差異化學習單：三個版本/)).toBeInTheDocument();
   });

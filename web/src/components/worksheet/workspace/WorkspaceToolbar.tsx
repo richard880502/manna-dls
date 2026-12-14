@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import type { WsAudience, WsLevel } from "../../../api/types";
-import { LEVEL_LABEL } from "../../../lib/worksheet";
+import { levelWithCode, versionCode } from "../../../lib/worksheet";
 import { ErrorText } from "../../common";
 import { ExportMenu } from "../ExportMenu";
 import { SheetAudiencePicker } from "../SheetViewPicker";
@@ -110,7 +110,7 @@ export function WorkspaceToolbar({
           <ExportMenu
             worksheetId={state.id}
             level={level}
-            levelLabel={levels.length > 1 ? LEVEL_LABEL[level] : null}
+            levelLabel={levels.length > 1 ? levelWithCode(level, versionCode(levels, level, state.content.student_order)) : null}
             hasPrepSession={state.prep_session_id != null}
             disabled={state.running}
             beforeExport={ws.flush}

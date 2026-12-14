@@ -695,10 +695,10 @@ describe("session page: 閱讀理解題, 差異化學習單, 教學套件", () =
     renderApp("/prep/7");
     const result = await pane();
     const tabs = within(await result.findByRole("tablist", { name: "版本" }));
-    expect(tabs.getAllByRole("tab").map((t) => t.textContent)).toEqual(["基礎版", "一般版", "進階版"]);
+    expect(tabs.getAllByRole("tab").map((t) => t.textContent)).toEqual(["基礎版（A）", "一般版（B）", "進階版（C）"]);
     expect(await result.findByRole("textbox", { name: "提示（只印在基礎版） 1" })).toBeInTheDocument();
-    await user.click(tabs.getByRole("tab", { name: "進階版" }));
-    expect(tabs.getByRole("tab", { name: "進階版" })).toHaveAttribute("aria-selected", "true");
+    await user.click(tabs.getByRole("tab", { name: "進階版（C）" }));
+    expect(tabs.getByRole("tab", { name: "進階版（C）" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("a 教學套件 turn: the plan with Bloom chips on its steps, the worksheet card, and one DOCX download", async () => {

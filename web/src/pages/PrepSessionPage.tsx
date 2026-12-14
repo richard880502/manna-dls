@@ -216,6 +216,12 @@ function PrepSessionView({ id, openedSheet }: { id: number; openedSheet: SheetTo
     !currentSheet.running
       ? currentSheet.id
       : null;
+  // The version the 差異化學習單 continues (#538): the one the editor beside the conversation
+  // last saved, else the one the session knows.
+  const differentiationVersion =
+    sheetInfo?.worksheetId === differentiationSource && sheetInfo?.versionNo
+      ? sheetInfo.versionNo
+      : (currentSheet?.version_no ?? 1);
   // 依這份學習單做課堂活動 (#351): any finished worksheet beside the conversation, the one it was
   // opened for included. The plan reads that worksheet's material, so none is needed here.
   const activitySource = sheetTurn?.status === "done" && currentSheet && !currentSheet.running ? currentSheet.id : null;
@@ -529,6 +535,7 @@ function PrepSessionView({ id, openedSheet }: { id: number; openedSheet: SheetTo
                   onClick={() => void send({ kind: "tiered", request: "差異化學習單", worksheet_id: differentiationSource })}
                 >
                   差異化學習單
+                  <span className="prep-chip-note">以第 {differentiationVersion} 版為基礎</span>
                 </button>
               )}
               {activitySource !== null && (
