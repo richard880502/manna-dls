@@ -106,7 +106,9 @@ fn intro(level: &str) -> &'static str {
         "understand" => "In this part, you will think about what the text means.",
         "apply" => "In this part, you will use ideas from the text in a new situation.",
         "analyze" => "In this part, you will look at how the ideas in the text connect.",
-        "evaluate" => "In this part, you will decide what you think about the text and give reasons.",
+        "evaluate" => {
+            "In this part, you will decide what you think about the text and give reasons."
+        }
         "create" => "In this part, you will use ideas from the text to make something new.",
         other => panic!("unknown level {other}"),
     }
