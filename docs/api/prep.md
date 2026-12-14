@@ -43,6 +43,7 @@ interface PrepSessionSummary {
   class: { id: number; name: string } | null;
   template: { id: number; title: string } | null;
   turn_count: number; last_kind: PrepKind | null; updated_at: string; created_at: string;
+  kinds: PrepKind[];                                              // 這段備課有過的每一種步驟（各一次）：我的作品把它歸到每一個對應的篩選
   preview_worksheet: { id: number; version_no: number } | null;   // 卡片預覽：見「我的作品：卡片預覽」
   preview_text: string | null;                                    // 同上（≤200 字）
 }
