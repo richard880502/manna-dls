@@ -706,6 +706,7 @@ describe("result editor", () => {
       "學生版 PDF",
       "教師版 Word",
       "教師版 PDF",
+      "列印時附上課文",
     ]);
     await user.click(dialog.getByRole("checkbox", { name: "教師版 PDF" }));
     await user.click(dialog.getByRole("button", { name: "下載" }));

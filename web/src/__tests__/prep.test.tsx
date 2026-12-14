@@ -914,6 +914,7 @@ describe("備課對話 (session page)", () => {
       "學生版 PDF",
       "教師版 Word",
       "教師版 PDF",
+      "列印時附上課文",
     ]);
     // The student version is shown, and 教師版 PDF still asks for the teacher file of this level.
     await user.click(screen.getByRole("checkbox", { name: "教師版 PDF" }));
