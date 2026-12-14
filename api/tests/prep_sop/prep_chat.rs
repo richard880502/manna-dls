@@ -134,7 +134,7 @@ async fn a_how_to_question_gets_the_matching_part_of_the_site_manual() {
     assert_eq!(edit["inputs"]["site_help_found"], json!([]));
     assert_eq!(how_to["messages"].as_array().unwrap().len(), 5);
     let titles = how_to["inputs"]["site_help_found"].as_array().unwrap();
-    assert!(titles.contains(&json!("社群")), "{titles:?}");
+    assert!(titles.contains(&json!("社群分享")), "{titles:?}");
 }
 
 // ---------------------------------------------------------------- answering and editing
