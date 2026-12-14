@@ -107,7 +107,17 @@ export function RecordIndexPage() {
         </p>
       )}
 
-      {runs.length === 0 && <p className="empty-line">還沒有上過的課。</p>}
+      {/* #546: an empty list says where lessons start (the class page). */}
+      {runs.length === 0 && (
+        <div className="empty-line">
+          <p>還沒有上過的課。</p>
+          <p className="empty-next">
+            <Link className="primary-button link-button" to="/classes">
+              開始上課
+            </Link>
+          </p>
+        </div>
+      )}
       {reflectionOnly && runs.length > 0 && pastRuns.length === 0 && (
         <p className="empty-line">沒有等著補寫的課，都寫完了。</p>
       )}

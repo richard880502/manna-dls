@@ -32,6 +32,7 @@ export function LoginPage() {
             </div>
           </div>
           <h1 id="login-title">教師登入</h1>
+          <p className="login-about">第一次來？先看看<Link to="/about">蔓娜是什麼</Link>。</p>
           {loading && <Loading />}
           {google && (
             <p>

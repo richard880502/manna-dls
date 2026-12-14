@@ -198,6 +198,46 @@ describe("Google sign-in", () => {
     expect(screen.getByText(/你的 Google 密碼/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "回到登入頁" })).toHaveAttribute("href", "/login");
   });
+
+  it("shows the about page without signing in, with the Google sign-in and the privacy page", async () => {
+    const aboutGoogle = { google: true, registration_open: true };
+    mockApi({ "GET /api/config": config(), "GET /api/auth/config": aboutGoogle });
+    renderApp("/about");
+    expect(await screen.findByRole("heading", { name: "關於蔓娜", level: 1 })).toBeInTheDocument();
+    expect(screen.getByText(/In Lak'ech Ala K'in!/)).toBeInTheDocument();
+    expect(screen.getByText("本平台由國科會研究計畫支持。")).toBeInTheDocument();
+    const contact = screen.getByRole("link", { name: "jochi@gm.ntpu.edu.tw" });
+    expect(contact).toHaveAttribute("href", "mailto:jochi@gm.ntpu.edu.tw");
+    const google = await screen.findByRole("link", { name: "用 Google 帳號登入" });
+    expect(google).toHaveAttribute("href", "/api/auth/google/start");
+    const privacy = screen.getByRole("link", { name: "隱私說明" });
+    expect(privacy).toHaveAttribute("href", "/privacy");
+  });
+
+  it("the about page sends a signed-in teacher back to Manna", async () => {
+    signIn();
+    mockApi(baseRoutes());
+    renderApp("/about");
+    const home = await screen.findByRole("link", { name: "回到 Manna" });
+    expect(home).toHaveAttribute("href", "/");
+    expect(screen.queryByRole("link", { name: "用 Google 帳號登入" })).toBeNull();
+  });
+
+  it("the login page leads to the about page", async () => {
+    const aboutGoogle = { google: true, registration_open: true };
+    mockApi({ "GET /api/config": config(), "GET /api/auth/config": aboutGoogle });
+    renderApp("/login");
+    expect(await screen.findByRole("link", { name: "蔓娜是什麼" })).toHaveAttribute("href", "/about");
+  });
+
+  it("the privacy page names the project's contact", async () => {
+    mockApi({ "GET /api/config": config() });
+    renderApp("/privacy");
+    const contact = await screen.findByRole("link", { name: "jochi@gm.ntpu.edu.tw" });
+    expect(contact).toHaveAttribute("href", "mailto:jochi@gm.ntpu.edu.tw");
+    const about = screen.getByRole("link", { name: "關於蔓娜" });
+    expect(about).toHaveAttribute("href", "/about");
+  });
 });
 
 describe("demo banner", () => {

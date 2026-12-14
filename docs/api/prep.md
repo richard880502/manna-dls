@@ -483,12 +483,13 @@ prompt key：`prep_activity`（第 4 版）、`prep_ask`、`prep_revise`、`siop
 
 - 搜老師自己的：單元（`units.title`）、學習單（`worksheets.title`）、備課（`prep_sessions.title`、`topic`）、我的教材（`materials`，`scope = personal`、`purpose = material`；標題、類別、標籤、來源說明、全文，全文命中時附 `snippet`）、我的範本（`worksheet_templates.title`，`scope = personal`）。已刪除的與別人的不會出現；平台教材不在這裡（用教材頁搜）。角色沒有教材權限（`UseMaterials`，教材相關路由都要這個權限）時，教材和範本都不搜。
 - `q` 的拆詞與比對、欄位權重同所有搜尋框（`api/src/search.rs`、`docs/SEARCH.md`）；空白的 `q` → `{ items: [] }`。`limit` 預設 12，最多 30。
-- 回應 `{ items: [{ kind, id, title, snippet?, url, updated_at }] }`，`kind` ∈ `unit | worksheet | prep_session | material | template`。排序：分數高的先，同分新的先（單元用建立時間，其他用 `updated_at`）。`url` 是前端頁面路徑：`/units/:id`、`/worksheets/:id`、`/prep/:id`、`/templates/:id`；教材是 `/materials?open=:id`（我的教材頁會直接開啟那份教材的檢視，已經在教材頁上也一樣；讀到後只把 `open` 從網址拿掉，重新整理不會再開，同一份也能再從搜尋開一次）。
+- 回應 `{ items: [{ kind, id, title, snippet?, worksheet?, url, updated_at }] }`，`kind` ∈ `unit | worksheet | prep_session | material | template`。排序：分數高的先，同分新的先（單元用建立時間，其他用 `updated_at`）。`url` 是前端頁面路徑：`/units/:id`、`/worksheets/:id`、`/prep/:id`、`/templates/:id`；教材是 `/materials?open=:id`（我的教材頁會直接開啟那份教材的檢視，已經在教材頁上也一樣；讀到後只把 `open` 從網址拿掉，重新整理不會再開，同一份也能再從搜尋開一次）。
+- 學習單的結果多一個 `worksheet`（issue #546，同名的學習單才分得出來）：`{ output, version_no, prep? }`。`output` 是 `worksheet | comprehension | tiered`（`settings.output`，沒有時是 `worksheet`）；`version_no` 是最新的版本號（還沒有版本時 `null`）；`prep` 是它所屬、沒刪除的備課對話 `{ session_id, title, seq }`：由對話的某一則產生時 `seq` 是那一則的編號（第 N 則），是在對話裡打開的學習單（`prep_sessions.source_worksheet_id`）時 `seq` 是 `null`；都不是就沒有 `prep`。其他種類的結果沒有 `worksheet`。
 - 實作在 `api/src/global_search.rs`（路由 `routes/me_tags.rs` 只做 HTTP）；標籤在 `api/src/teacher_tags.rs`。
 
 ### 前端
 
-- `web/src/components/shell/SearchPalette.tsx`：左欄的搜尋入口（「搜尋」＋「⌘K」，非 Apple 平台寫「Ctrl K」；`compact` 只顯示圖示）與全域快捷鍵（⌘K／Ctrl+K，在輸入框裡也有效）。開出命令面板對話框：輸入後稍停（250 ms）才送出，結果依 單元／學習單／備課／教材／範本 分組，↑↓ 移動、Enter 開啟、Esc 關閉，另有「輸入關鍵字」、「搜尋中」、「找不到」與錯誤狀態。
+- `web/src/components/shell/SearchPalette.tsx`：左欄的搜尋入口（「搜尋」＋「⌘K」，非 Apple 平台寫「Ctrl K」；`compact` 只顯示圖示）與全域快捷鍵（⌘K／Ctrl+K，在輸入框裡也有效）。開出命令面板對話框：輸入後稍停（250 ms）才送出，結果依 單元／學習單／備課／教材／範本 分組（學習單的標題下多一行，例如「差異化學習單・第 3 版・備課「…」第 4 則」，`searchSubtitle`），↑↓ 移動、Enter 開啟、Esc 關閉，另有「輸入關鍵字」、「搜尋中」、「找不到」與錯誤狀態。
 - `web/src/components/shell/AboutMe.tsx`：可收合的「關於我」，＋ 在行內新增（Enter 送出、Esc 取消），標籤顯示為「# 標籤」小膠囊，每個有 × 可移除；滿 4 個時 ＋ 停用並寫「最多 4 個，先移除一個再新增。」收合狀態記在這台裝置。
 - 樣式 `web/src/components/shell/searchAboutMe.css`，只用語意色票（accent、wash、ink、rule）。
 

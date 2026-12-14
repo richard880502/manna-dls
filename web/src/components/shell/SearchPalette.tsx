@@ -2,7 +2,13 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { api, errorMessage } from "../../api/client";
 import type { SearchItem } from "../../api/types";
-import { SEARCH_GROUPS, isApplePlatform, searchConfig, shortcutHint } from "../../lib/globalSearch";
+import {
+  SEARCH_GROUPS,
+  isApplePlatform,
+  searchConfig,
+  searchSubtitle,
+  shortcutHint,
+} from "../../lib/globalSearch";
 import { Dialog } from "../Dialog";
 import { Icon } from "../Icon";
 import { Highlighted } from "../search/Highlighted";
@@ -118,29 +124,33 @@ function Palette({ onClose }: { onClose: () => void }) {
             <div className="search-palette-group" id={`${ids}-g-${group.kind}`}>
               {group.label}
             </div>
-            {group.items.map((item) => (
-              <div
-                key={`${item.kind}-${item.id}`}
-                id={optionId(item)}
-                role="option"
-                aria-selected={item === activeItem}
-                className={`search-palette-item${item === activeItem ? " is-active" : ""}`}
-                onMouseMove={() => setActive(flat.indexOf(item))}
-                onMouseDown={(e) => e.preventDefault()}
-                tabIndex={-1}
-                onClick={() => open(item)}
-                onKeyDown={(e) => e.key === "Enter" && open(item)}
-              >
-                <span className="search-palette-title">
-                  <Highlighted text={item.title.trim() || UNTITLED} q={q} />
-                </span>
-                {item.snippet && (
-                  <span className="search-palette-snippet">
-                    <Highlighted text={item.snippet} q={q} />
+            {group.items.map((item) => {
+              const subtitle = searchSubtitle(item);
+              return (
+                <div
+                  key={`${item.kind}-${item.id}`}
+                  id={optionId(item)}
+                  role="option"
+                  aria-selected={item === activeItem}
+                  className={`search-palette-item${item === activeItem ? " is-active" : ""}`}
+                  onMouseMove={() => setActive(flat.indexOf(item))}
+                  onMouseDown={(e) => e.preventDefault()}
+                  tabIndex={-1}
+                  onClick={() => open(item)}
+                  onKeyDown={(e) => e.key === "Enter" && open(item)}
+                >
+                  <span className="search-palette-title">
+                    <Highlighted text={item.title.trim() || UNTITLED} q={q} />
                   </span>
-                )}
-              </div>
-            ))}
+                  {subtitle && <span className="search-palette-sub">{subtitle}</span>}
+                  {item.snippet && (
+                    <span className="search-palette-snippet">
+                      <Highlighted text={item.snippet} q={q} />
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
         ))}
       </div>
