@@ -222,7 +222,7 @@ function OrgText({
   className?: string;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
-  useAutoGrow(ref, value, { refitKey: useContext(SheetScaleContext) });
+  useAutoGrow(ref, value, { refitOnWidthChange: true, refitKey: useContext(SheetScaleContext) });
   return (
     <textarea
       ref={ref}
