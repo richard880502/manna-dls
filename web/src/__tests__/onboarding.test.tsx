@@ -23,7 +23,7 @@ describe("備課偏好 is optional", () => {
     expect(screen.queryByText(/初次使用設定/)).not.toBeInTheDocument();
     expect(api.callsTo("PUT", PREFS)).toHaveLength(0);
 
-    await user.click(screen.getByRole("link", { name: "設定" }));
+    await user.click(screen.getByRole("link", { name: "我的備課偏好" }));
     expect(await screen.findByText("尚未設定")).toBeInTheDocument();
     await user.type(await screen.findByRole("spinbutton", { name: "開始任教的學年度" }), "105");
     expect(screen.getByText(/目前年資：10 年/)).toBeInTheDocument();
@@ -54,7 +54,7 @@ describe("我的備課偏好 page", () => {
     renderApp("/preferences");
 
     expect(await screen.findByText(/目前第 3 版/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "設定" })).toHaveAttribute("href", "/preferences");
+    expect(screen.getByRole("link", { name: "我的備課偏好" })).toHaveAttribute("href", "/preferences");
     // The old P1 bracket is not a choice any more; the page says it is kept until the year is given.
     expect(await screen.findByText(/你之前選的是「10 年以上」/)).toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: "10 年以上" })).not.toBeInTheDocument();

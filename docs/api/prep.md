@@ -43,8 +43,8 @@ interface PrepSessionSummary {
   class: { id: number; name: string } | null;
   template: { id: number; title: string } | null;
   turn_count: number; last_kind: PrepKind | null; updated_at: string; created_at: string;
-  kinds: PrepKind[];                                              // 這段備課有過的每一種步驟（各一次）：我的作品把它歸到每一個對應的篩選
-  preview_worksheet: { id: number; version_no: number } | null;   // 卡片預覽：見「我的作品：卡片預覽」
+  kinds: PrepKind[];                                              // 這段備課有過的每一種步驟（各一次）：我的備課把它歸到每一個對應的篩選
+  preview_worksheet: { id: number; version_no: number } | null;   // 卡片預覽：見「我的備課：卡片預覽」
   preview_text: string | null;                                    // 同上（≤200 字）
 }
 interface PrepTurn {
@@ -356,9 +356,9 @@ prompt key：`prep_activity`（第 4 版）、`prep_ask`、`prep_revise`、`siop
   - 第一次 → 201 `{ session_id, created: true }`：建立對話（沒有輪次），學習單的 `prep_session_id` 設成它，對話記下 `source_worksheet_id`。對話的標題、教材（學習單的教材庫來源，老師還讀得到時）、班級（還是自己的時）從學習單帶入。
   - 之後 → 200 `{ session_id, created: false }`，同一個對話。同時開兩個分頁也只會有一個（鎖住學習單那一列；`prep_sessions (source_worksheet_id)` 對未刪除的對話有唯一索引）。在對話裡做的學習單回傳那個對話。
   - 別人的學習單、已刪除的學習單 → 404。
-- 首次開啟沿用學習單的更新時間，在「我的作品」由同一位置的對話列代表它。對話更新或修改其中的學習單後，排序取兩者較新的時間。
+- 首次開啟沿用學習單的更新時間，在「我的備課」由同一位置的對話列代表它。對話更新或修改其中的學習單後，排序取兩者較新的時間。
 - `PrepSession.source_worksheet`：`{ id, title, version_no, running, entry }`（`entry` 是學習單怎麼來的：`lesson`＝逐步設計、`draft_review`＝初稿檢核、`direct`、`community_remix`、`community_compose`…）；學習單刪掉了是 `null`。`PrepSessionSummary.source_worksheet_id`（對話自己做學習單的是 `null`）。還沒有輪次做出學習單時，旁邊的窗格顯示這份；`chat` 沒有 `worksheet_id` 時改這份（輪次做出別的學習單後改最新的，選單第一項是「原本的學習單」）。卡片的預覽圖在沒有輪次的學習單時也用它。
-- 刪除對話照舊連同學習單一起刪除（「我的作品」裡那一列代表兩者）。
+- 刪除對話照舊連同學習單一起刪除（「我的備課」裡那一列代表兩者）。
 - 對話讀到的學習單來源（只有對話為之而開的那份，放在固定前綴的最後，習慣之前；`input_snapshot.prep.worksheet_origin` 記 id 與數量，`prompt.user` 只記字數與雜湊）：
   - 逐步設計：單元與課例名稱。
   - 初稿檢核：那份初稿**最近一次完成**的 SIOP 檢核（轉入的那一版；那一版沒有檢核時用更早、最近一次完成的，並註明），逐項列出部分符合與未見：項目、缺項 `gap`、依據的位置與原文、檢核建議修改或新增的位置（`fix_at`；舊的檢核沒有），以及老師在檢核頁記錄的處理（我會修改／保留原設計與理由／不適用）；符合的只列編號。依據與建議位置的區塊字母換成學習單現在對應的區塊名稱與 `block_id`（轉入時初稿第 k 區就是 `b{k}`；改過字母、關閉或刪掉的照實寫）。所以老師可以問「照 SIOP 1-2 的缺項，建議我改哪一區、怎麼改」。這是對話的 context 而不是工具：內容短、整場對話都一樣（命中提示快取），而且正是這個對話要回答的問題，不必多花一次呼叫去拿。

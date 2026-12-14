@@ -13,7 +13,7 @@
 //! * The draft text is used for this one call only. It is rendered here, never stored as a
 //!   `prompt_versions` row, and `prompts::latest` is not involved.
 //! * The result is stored in its own table, `prompt_try_runs` (every row is a preview, enforced
-//!   by a CHECK), so research exports, 我的作品 and the usage statistics, which read
+//!   by a CHECK), so research exports, 我的備課 and the usage statistics, which read
 //!   `ai_interactions` / `worksheets`, cannot contain it.
 //! * The sample text is kept only as its length and a hash (the same rule as the logged copies
 //!   of teacher materials); the model's output is kept so the lead can look at it again.

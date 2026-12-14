@@ -32,7 +32,7 @@ const paramsFor = (tab: CommunityTab, kind: WallKind): Record<string, string> =>
  * and 分享資源 is offered. With the switch off the page does not exist for teachers: it sends them home.
  */
 export function CommunityPage() {
-  useDocumentTitle("社群");
+  useDocumentTitle("社群分享");
   const { config, communityEnabled, communityResourcesEnabled } = useApp();
   const ids = useId();
   const [params, setParams] = useSearchParams();
@@ -46,7 +46,7 @@ export function CommunityPage() {
   return (
     <section className="com-page" aria-labelledby={`${ids}-h`}>
       <div className="page-intro">
-        <h1 id={`${ids}-h`}>社群</h1>
+        <h1 id={`${ids}-h`}>社群分享</h1>
         <p>
           {communityResourcesEnabled
             ? "看看其他老師分享的學習單和資源，收藏起來，或把學習單拿來改成自己的版本。你的學習單預設不公開，要不要分享由你決定。"
@@ -61,7 +61,7 @@ export function CommunityPage() {
         )}
       </div>
       <Tabs
-        label="社群的內容"
+        label="社群分享的內容"
         tabs={COMMUNITY_TABS}
         current={tab}
         panelId={`${ids}-panel`}

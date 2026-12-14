@@ -39,7 +39,7 @@ export interface LessonRun {
   review_completed_at: string | null;
   good_count: number;
   stuck_count: number;
-  /** 這節課是哪一班上的；null＝沒有班級的上課紀錄 */
+  /** 這節課是哪一班上的；null＝沒有班級的課堂紀錄 */
   class_id: number | null;
   class_name: string | null;
 }

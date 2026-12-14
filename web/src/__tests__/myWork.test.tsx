@@ -1,4 +1,4 @@
-// 我的作品 (/prep): prep sessions and standalone worksheets as cards (or the list), filter chips
+// 我的備課 (/prep): prep sessions and standalone worksheets as cards (or the list), filter chips
 // kept in the URL, the picture or text preview of each card, the 卡片／清單 switch and its memory,
 // 「草稿」 on a worksheet not yet made, delete of a standalone worksheet in both views, the empty
 // state, and /worksheets leading to it. The 逐步設計 lessons are in stepwise.test.tsx.
@@ -106,23 +106,23 @@ function stubThumbnails(ok: number[]) {
   );
 }
 
-const list = () => within(screen.getByRole("list", { name: "我的作品" }));
+const list = () => within(screen.getByRole("list", { name: "我的備課" }));
 const card = (title: string) => list().getByRole("link", { name: title }).closest("li") as HTMLElement;
 const showList = (user: ReturnType<typeof userEvent.setup>) =>
   user.click(within(screen.getByRole("group", { name: "檢視方式" })).getByRole("button", { name: "清單" }));
 
 const titles = () =>
-  within(screen.getByRole("list", { name: "我的作品" }))
+  within(screen.getByRole("list", { name: "我的備課" }))
     .getAllByRole("heading", { level: 3 })
     .map((h) => h.textContent);
 
-describe("我的作品", () => {
+describe("我的備課", () => {
   it("shows sessions and standalone worksheets together as cards, newest first, without repeating session worksheets", async () => {
     signIn();
     mockApi(routes());
     renderApp("/prep");
-    expect(await screen.findByRole("heading", { name: "我的作品", level: 1 })).toBeInTheDocument();
-    await screen.findByRole("list", { name: "我的作品" });
+    expect(await screen.findByRole("heading", { name: "我的備課", level: 1 })).toBeInTheDocument();
+    await screen.findByRole("list", { name: "我的備課" });
     expect(titles()).toEqual(["最新的獨立學習單", "The Umbrella Stand", "暖身遊戲", "獨立的學習單", "環境保護"]);
     // Each card is one link, named by the title alone.
     expect(list().getAllByRole("link")).toHaveLength(5);
@@ -146,7 +146,7 @@ describe("我的作品", () => {
     const link = list().getByRole("link", { name: "The Umbrella Stand" });
     expect(link).toHaveAccessibleDescription(/^完整學習單 高一 3 班 \d+\/15 \d+:\d+$/);
     // One primary action.
-    expect(screen.getByRole("link", { name: "新的備課" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "新增備課" })).toHaveAttribute("href", "/");
   });
 
   it("gives a card a page picture when it has a worksheet, and its first lines when it has none", async () => {
@@ -154,7 +154,7 @@ describe("我的作品", () => {
     const api = mockApi(routes());
     stubThumbnails([22, 21]);
     renderApp("/prep");
-    await screen.findByRole("list", { name: "我的作品" });
+    await screen.findByRole("list", { name: "我的備課" });
 
     // A session with a worksheet: the student version's first page, asked for with the token.
     const img = await within(card("The Umbrella Stand")).findByRole("img", { name: "The Umbrella Stand 學生版第一頁" });
@@ -183,7 +183,7 @@ describe("我的作品", () => {
     const api = mockApi(routes());
     stubThumbnails([21]);
     renderApp("/prep");
-    await screen.findByRole("list", { name: "我的作品" });
+    await screen.findByRole("list", { name: "我的備課" });
     // Session 7's worksheet answers 409 (still being made): its first lines instead, asked once.
     await waitFor(() => expect(api.callsTo("GET", "/api/worksheets/22/thumbnail")).toHaveLength(1));
     await waitFor(() =>
@@ -206,7 +206,7 @@ describe("我的作品", () => {
       mockApi(routes({ [WORKSHEETS]: [...worksheets, fromDraft] }));
       if (view === "list") window.localStorage.setItem("manna.mywork.view", "list");
       renderApp("/prep");
-      await screen.findByRole("list", { name: "我的作品" });
+      await screen.findByRole("list", { name: "我的備課" });
       expect(within(card("最新的獨立學習單")).getByText("草稿")).toHaveClass("mywork-tag", "is-draft");
       for (const title of ["獨立的學習單", "初稿轉成的學習單", "The Umbrella Stand"]) {
         expect(within(card(title)).queryByText("草稿"), title).not.toBeInTheDocument();
@@ -221,7 +221,7 @@ describe("我的作品", () => {
     mockApi(routes());
     const user = userEvent.setup();
     const first = renderApp("/prep");
-    await screen.findByRole("list", { name: "我的作品" });
+    await screen.findByRole("list", { name: "我的備課" });
     const switcher = within(screen.getByRole("group", { name: "檢視方式" }));
     expect(switcher.getAllByRole("button").map((b) => b.textContent)).toEqual(["卡片", "清單"]);
     expect(switcher.getByRole("button", { name: "卡片" })).toHaveAttribute("aria-pressed", "true");
@@ -244,7 +244,7 @@ describe("我的作品", () => {
     // Remembered on the next visit.
     first.unmount();
     renderApp("/prep");
-    await screen.findByRole("list", { name: "我的作品" });
+    await screen.findByRole("list", { name: "我的備課" });
     expect(document.querySelector("ul.rows")).not.toBeNull();
     await user.click(within(screen.getByRole("group", { name: "檢視方式" })).getByRole("button", { name: "卡片" }));
     expect(document.querySelector(".work-grid")).not.toBeNull();
@@ -266,7 +266,7 @@ describe("我的作品", () => {
       put.call(this, key, value);
     });
     renderApp("/prep");
-    await screen.findByRole("list", { name: "我的作品" });
+    await screen.findByRole("list", { name: "我的備課" });
     expect(document.querySelector(".work-grid")).not.toBeNull();
     await showList(user);
     expect(set).toHaveBeenCalled();
@@ -279,7 +279,7 @@ describe("我的作品", () => {
     mockApi(routes());
     const user = userEvent.setup();
     const { router } = renderApp("/prep");
-    await screen.findByRole("list", { name: "我的作品" });
+    await screen.findByRole("list", { name: "我的備課" });
     const chips = within(screen.getByRole("group", { name: "作品類型" }));
     expect(chips.getAllByRole("button").map((b) => b.textContent)).toEqual(["全部 5", "學習單 3", "課堂活動 1", "問 Manna 1", "逐步設計 0"]);
     expect(chips.getByRole("button", { name: /^全部/ })).toHaveAttribute("aria-pressed", "true");
@@ -311,7 +311,7 @@ describe("我的作品", () => {
     );
     const user = userEvent.setup();
     renderApp("/prep?type=worksheet");
-    await screen.findByRole("list", { name: "我的作品" });
+    await screen.findByRole("list", { name: "我的備課" });
     const chips = within(screen.getByRole("group", { name: "作品類型" }));
     expect(chips.getAllByRole("button").map((b) => b.textContent)).toEqual(["全部 1", "學習單 1", "課堂活動 1", "問 Manna 1", "逐步設計 0"]);
     expect(titles()).toEqual(["做了很多"]);
@@ -326,7 +326,7 @@ describe("我的作品", () => {
     const user = userEvent.setup();
     window.localStorage.setItem("manna.mywork.view", "list");
     const { router } = renderApp("/prep");
-    await screen.findByRole("list", { name: "我的作品" });
+    await screen.findByRole("list", { name: "我的備課" });
     expect(document.querySelector("ul.rows")).not.toBeNull();
     await user.click(within(screen.getByRole("group", { name: "作品類型" })).getByRole("button", { name: /^課堂活動/ }));
     expect(router.state.location.search).toBe("?type=activity");
@@ -338,7 +338,7 @@ describe("我的作品", () => {
     signIn();
     mockApi(routes());
     renderApp("/prep?type=activity");
-    await screen.findByRole("list", { name: "我的作品" });
+    await screen.findByRole("list", { name: "我的備課" });
     expect(titles()).toEqual(["暖身遊戲"]);
   });
 
@@ -346,7 +346,7 @@ describe("我的作品", () => {
     signIn();
     mockApi(routes());
     renderApp("/prep");
-    await screen.findByRole("list", { name: "我的作品" });
+    await screen.findByRole("list", { name: "我的備課" });
     for (const [title, kind] of [
       ["獨立的學習單", "worksheet"],
       ["The Umbrella Stand", "session"],
@@ -364,7 +364,7 @@ describe("我的作品", () => {
     const api = mockApi(routes({ "DELETE /api/prep-sessions/7": { ok: true, worksheets_deleted: 1 } }));
     const user = userEvent.setup();
     renderApp("/prep");
-    await screen.findByRole("list", { name: "我的作品" });
+    await screen.findByRole("list", { name: "我的備課" });
     await user.click(screen.getByRole("button", { name: "刪除 The Umbrella Stand" }));
     expect(within(card("The Umbrella Stand")).getByText("刪除這份備課？裡面的學習單也會一起刪除。")).toBeInTheDocument();
     expect(api.callsTo("DELETE", "/api/prep-sessions/7")).toHaveLength(0);
@@ -382,7 +382,7 @@ describe("我的作品", () => {
     const api = mockApi(routes({ "DELETE /api/worksheets/21": { deleted: true } }));
     const user = userEvent.setup();
     renderApp("/prep");
-    await screen.findByRole("list", { name: "我的作品" });
+    await screen.findByRole("list", { name: "我的備課" });
     await user.click(screen.getByRole("button", { name: "刪除 獨立的學習單" }));
     expect(within(card("獨立的學習單")).getByText("確定刪除？")).toBeInTheDocument();
     expect(api.callsTo("DELETE", "/api/worksheets/21")).toHaveLength(0);
@@ -406,7 +406,7 @@ describe("我的作品", () => {
     const user = userEvent.setup();
     window.localStorage.setItem("manna.mywork.view", "list");
     renderApp("/prep");
-    await screen.findByRole("list", { name: "我的作品" });
+    await screen.findByRole("list", { name: "我的備課" });
     expect(document.querySelector("ul.rows")).not.toBeNull();
     expect(screen.getAllByRole("button", { name: /^刪除/ })).toHaveLength(5);
 
@@ -428,7 +428,7 @@ describe("我的作品", () => {
     mockApi(routes({ "DELETE /api/worksheets/21": respond(500, { error: { message: "刪不掉" } }) }));
     const user = userEvent.setup();
     renderApp("/prep");
-    await screen.findByRole("list", { name: "我的作品" });
+    await screen.findByRole("list", { name: "我的備課" });
     await user.click(screen.getByRole("button", { name: "刪除 獨立的學習單" }));
     expect(screen.getByRole("button", { name: "不刪" })).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "不刪" }));
@@ -463,7 +463,7 @@ describe("我的作品", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("伺服器出錯了");
     fail = false;
     await user.click(screen.getByRole("button", { name: "再試一次" }));
-    await screen.findByRole("list", { name: "我的作品" });
+    await screen.findByRole("list", { name: "我的備課" });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(titles()).toHaveLength(5);
   });
@@ -481,7 +481,7 @@ describe("我的作品", () => {
     await waitFor(() => expect(document.querySelectorAll(".work-card.is-skeleton").length).toBeGreaterThan(0));
     expect(screen.getByRole("status")).toHaveTextContent("載入中…");
     await act(async () => release());
-    await screen.findByRole("list", { name: "我的作品" });
+    await screen.findByRole("list", { name: "我的備課" });
     expect(document.querySelector(".is-skeleton")).toBeNull();
   });
 
@@ -490,7 +490,7 @@ describe("我的作品", () => {
     mockApi(routes());
     const user = userEvent.setup();
     renderApp("/prep?type=activity");
-    await screen.findByRole("list", { name: "我的作品" });
+    await screen.findByRole("list", { name: "我的備課" });
     await user.click(within(screen.getByRole("group", { name: "作品類型" })).getByRole("button", { name: /課堂活動/ }));
     // 課堂活動 has one: pick the type with none instead.
     await user.click(within(screen.getByRole("group", { name: "作品類型" })).getByRole("button", { name: /問 Manna/ }));
@@ -502,6 +502,6 @@ describe("我的作品", () => {
     mockApi(routes());
     const { router } = renderApp("/worksheets");
     await waitFor(() => expect(router.state.location.pathname).toBe("/prep"));
-    expect(await screen.findByRole("heading", { name: "我的作品", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "我的備課", level: 1 })).toBeInTheDocument();
   });
 });

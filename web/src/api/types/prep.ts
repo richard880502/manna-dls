@@ -205,9 +205,9 @@ export interface PrepSessionSummary {
   template: { id: number; title: string } | null;
   turn_count: number;
   last_kind: PrepKind | null;
-  /** 對話做過的每一種步驟（各一次）：我的作品的篩選用。 */
+  /** 對話做過的每一種步驟（各一次）：我的備課的篩選用。 */
   kinds: PrepKind[];
-  /** 我的作品卡片的預覽：這個對話最近的學習單（沒有則 null）。 */
+  /** 我的備課卡片的預覽：這個對話最近的學習單（沒有則 null）。 */
   preview_worksheet: { id: number; version_no: number } | null;
   /** 沒有學習單圖片時卡片上的幾行字（≤200 字，行與行之間 \n）。 */
   preview_text: string | null;

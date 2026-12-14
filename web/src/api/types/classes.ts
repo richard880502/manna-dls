@@ -205,7 +205,7 @@ export interface UnitDeletePreview {
   lessons: number;
   /** The teacher's worksheets linked to those lessons. */
   worksheets: number;
-  /** 上課紀錄 of those lessons (they stop showing). */
+  /** 課堂紀錄 of those lessons (they stop showing). */
   runs: number;
 }
 
@@ -315,7 +315,7 @@ export interface CreateLessonRequest {
   entry?: "home";
 }
 
-/** 我的作品裡的一堂逐步設計課例（GET /stepwise-lessons） */
+/** 我的備課裡的一堂逐步設計課例（GET /stepwise-lessons） */
 export interface StepwiseLesson {
   id: number;
   title: string;

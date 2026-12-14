@@ -74,12 +74,12 @@ interface RemoteRun { run_id: number; lesson_title: string; started_at: string; 
 
 ## 端點
 
-### 教師（Bearer 登入權杖；只能存取自己課例的上課紀錄，其他人的回 404）
+### 教師（Bearer 登入權杖；只能存取自己課例的課堂紀錄，其他人的回 404）
 
 | 方法 | 路徑 | 請求 | 回應 |
 |---|---|---|---|
 | GET | `/api/runs` | – | `LessonRun[]`（進行中的在前，其餘依開始時間新到舊；最多 100 筆） |
-| GET | `/api/lessons/:id/runs` | – | `LessonRun[]`（該課例的所有上課紀錄，新到舊） |
+| GET | `/api/lessons/:id/runs` | – | `LessonRun[]`（該課例的所有課堂紀錄，新到舊） |
 | POST | `/api/lessons/:id/runs` | – | `LessonRun`。「開始本節課」：建立 lesson_runs（記下當時的最新教案版本）。同一課例已有進行中的上課 → 409 |
 | GET | `/api/runs/:id` | – | `RunDetail` |
 | POST | `/api/runs/:id/end` | – | `LessonRun`。「結束本節課並回顧」：設定 ended_at；重送不改變第一次的結束時間 |
@@ -205,13 +205,13 @@ UPDATE sessions SET revoked_at = now()
 教師 ─┬─ 備課庫：單元設計（單元 ＋ 單元前 CoRe ＋ 課例與教案）   一份設計，可給多個班級用
       └─ 班級（高一 3 班、高一 7 班…）
             └─ 取用（class_units）：班級 ↔ 單元，多對多、班級內有順序、可附「這班的備註」
-                  └─ 上課紀錄（lesson_runs.class_id）：同一個課例在 A 班、B 班各有各的紀錄、書籤與補寫
+                  └─ 課堂紀錄（lesson_runs.class_id）：同一個課例在 A 班、B 班各有各的紀錄、書籤與補寫
 ```
 
 - **備課庫**是教師自己已經準備好的範本集合。單元設計只有一份：在 A 班修改教案，B 班看到的是同一份（不做各班分支；各班差異先用「這班的備註」記下）。
 - **班級**只有名稱、年級、學校類型、課程名稱、班級特性、學年度與學期。**不存任何學生資料。** 班級只封存、不刪除。
 - **取用**：班級從備課庫取用單元。從班級移除單元是軟移除（`class_units.removed_at`），單元設計留在備課庫、在該班上過的紀錄也保留；重新加入會新增一筆取用紀錄。
-- **上課紀錄屬於班級**：`lesson_runs.class_id`。同一個課例、同一個班級同時只能有一節進行中的課；不同班級可以同時進行。
+- **課堂紀錄屬於班級**：`lesson_runs.class_id`。同一個課例、同一個班級同時只能有一節進行中的課；不同班級可以同時進行。
 - 「不同的課」指同一科目的不同單元（L1、L2…）。教選修等其他課程的教師，可在班級填選填的課程名稱（`course_label`）。
 
 ## 型別
@@ -266,7 +266,7 @@ interface ClassUnit {                       // 一個班級取用的一個單元
 interface ClassDetail extends SchoolClass { units: ClassUnit[]; }   // 依班級內順序
 
 // LessonRun（與 RunDetail）新增
-interface LessonRun { /* 原欄位… */ class_id: number | null; class_name: string | null; }   // null＝沒有班級的上課紀錄
+interface LessonRun { /* 原欄位… */ class_id: number | null; class_name: string | null; }   // null＝沒有班級的課堂紀錄
 
 // LessonDetail 新增
 type ClassProfileSourceUsed = "class" | "unit" | "none";
@@ -283,7 +283,7 @@ interface LessonDetail { /* 原欄位… */ class_profile_source: ClassProfileSo
 | POST | `/api/classes` | `{ name: string; grade?; school_track?; course_label?; class_profile?; school_year?; term? }` | `SchoolClass`。`name` 必填（60 字內）。未帶 `school_track` 用教師的學校類型。未帶 `class_profile`：教師的**第一個班級**沿用偏好 P6（`preference`），之後的班級為空白（`none`）；有帶（含空字串）以請求為準（`teacher`） |
 | GET | `/api/classes/:id` | – | `ClassDetail`（已封存的也可以讀） |
 | PUT | `/api/classes/:id` | `{ name?; grade?; school_track?; course_label?; class_profile?; school_year?; term? }` | `SchoolClass`。只改有帶的欄位；變更的欄位名稱寫入 usage_logs（event=`class_updated`） |
-| POST | `/api/classes/:id/archive` | – | `SchoolClass`。封存：不出現在清單與單元的 `classes`，資料與上課紀錄都保留；重送不改變第一次的封存時間。**沒有刪除班級的端點** |
+| POST | `/api/classes/:id/archive` | – | `SchoolClass`。封存：不出現在清單與單元的 `classes`，資料與課堂紀錄都保留；重送不改變第一次的封存時間。**沒有刪除班級的端點** |
 | POST | `/api/classes/:id/unarchive` | – | `SchoolClass` |
 | PUT | `/api/classes/order` | `{ class_ids: number[] }` | `SchoolClass[]`（未封存）。列出的班級依序排在最前，沒列出的維持原相對順序排在後面 |
 | POST | `/api/classes/:id/units` | `{ unit_id: number; note?: string }` | `ClassDetail`。「從備課庫加入單元」：排在班級最後。已取用則不重複新增（有帶 `note` 時更新備註）。班級已封存 → 409 |
@@ -293,7 +293,7 @@ interface LessonDetail { /* 原欄位… */ class_profile_source: ClassProfileSo
 | GET | `/api/units` | – | `Unit[]`（含 `classes`）＝備課庫清單 |
 | POST | `/api/units` | 原欄位＋`class_id?: number` | `Unit`。帶 `class_id` 時：單元建在備課庫，同時由該班級取用（一步完成）；班級已封存 → 409。**教師只要有任何班級**，未帶 `class_profile` 時單元的 `class_profile` 就留空（來源 `none`）：班級特性在班級上，不再沿用上一個單元（R3 的沿用只適用於還沒有班級的教師） |
 | POST | `/api/lessons/:id/runs` | `{ class_id?: number \| null }`（可不帶請求內容） | `LessonRun`。班級的決定見下方。同一課例在同一班級已有進行中的課 → 409 |
-| GET | `/api/runs` | query：`class_id?` | `LessonRun[]`。帶 `class_id` 只回該班級的上課紀錄 |
+| GET | `/api/runs` | query：`class_id?` | `LessonRun[]`。帶 `class_id` 只回該班級的課堂紀錄 |
 | GET | `/api/lessons/:id/runs` | query：`class_id?` | 同上（該課例） |
 | GET／PUT | `/api/lessons/:id` | query：`class_id?` | `LessonDetail`。`effective_class_profile` 與 `class_profile_source` 依下方優先順序計算 |
 | POST | `/api/core/assist` | 原欄位＋`class_id?: number` | 同原本 |
@@ -304,7 +304,7 @@ interface LessonDetail { /* 原欄位… */ class_profile_source: ClassProfileSo
 
 1. 有帶 `class_id`：必須是自己的班級（否則 404）、未封存、且有取用這個課例的單元（否則 409）。
 2. 沒帶（或 null）：看取用這個單元、未封存的班級數——
-   - **0 個**：建立沒有班級的上課紀錄（`class_id = null`）。不阻擋。
+   - **0 個**：建立沒有班級的課堂紀錄（`class_id = null`）。不阻擋。
    - **1 個**：預設就是那個班級。
    - **多個**：409（訊息請教師選擇是哪一班），由前端先讓教師選好再帶 `class_id`。
 
@@ -332,7 +332,7 @@ interface LessonDetail { /* 原欄位… */ class_profile_source: ClassProfileSo
 
 1. 建立一個預設班級「我的班級」：學校類型取教師的；班級特性取該教師**最近建立、未刪除、班級特性不是空白**的單元的 `class_profile`（來源 `migration`；都沒有則空白）。
 2. 該教師所有未刪除的單元都由「我的班級」取用，依建立時間由舊到新排序。
-3. 既有的上課紀錄（`lesson_runs`）都掛到「我的班級」。
+3. 既有的課堂紀錄（`lesson_runs`）都掛到「我的班級」。
 
 沒有單元的教師不會有預設班級；第一次進工作檯時會被邀請建立第一個班級（可略過，預填偏好 P6）。單元原本的 `class_profile` 原樣保留。
 
@@ -345,13 +345,13 @@ interface LessonDetail { /* 原欄位… */ class_profile_source: ClassProfileSo
 改版第 1 步（`docs/DESIGN_OVERHAUL.md`）之後的畫面；**API 沒有變動**，只是用法不同：
 
 - **班級（首頁）** `/`：最上面只有一件事，「接下來」那一班的下一節與「開始上課」。沒有課表，所以挑選順序是：有課正在上的班級（`next_action.kind = resume_run`）→ `GET /api/runs` 裡最近上過課、且有下一節可上的班級 → 第一個有下一節的班級 → 第一個有單元待備課的班級。下面是「我的班級」（一班一列）與「上完還沒補寫」（`GET /api/runs` 中已結束、`review_completed_at` 為 null 的課）。沒有班級時邀請建立第一個班級（可略過）。
-- **班級頁** `/classes/:id`：這班的下一節與「開始上課」、這班的單元（順序、進度、這班的備註；排序與移出收在「更多」）、上課紀錄（`GET /api/runs?class_id=`，補寫／回顧）、班級特性、班級資料與封存。
+- **班級頁** `/classes/:id`：這班的下一節與「開始上課」、這班的單元（順序、進度、這班的備註；排序與移出收在「更多」）、課堂紀錄（`GET /api/runs?class_id=`，補寫／回顧）、班級特性、班級資料與封存。
 - **備課庫** `/library`（`/plan` 亦同）：單元一列一個（課例數、單元想法寫到哪、哪些班在用）、「新增單元」、「加到班級」。
 - **單元頁** `/units/:id`：課例清單（哪些班上過，取自 `GET /api/runs`）與旁欄「單元想法」（CoRe）。`core_status = "none"` 的單元不會呼叫 `GET /api/units/:id/core`（那個端點第一次呼叫會建立空白版本），旁欄只顯示空白題目。
 - **班級是情境，不是欄位**：從班級進入單元或課例時，那一班就是這次的班級，只在麵包屑出現一次，頁面上沒有切換班級的欄位；存在瀏覽器的 sessionStorage（`manna.currentClass`）。從備課庫進入時清除；單元只有一個班級取用時自動視為該班。帶 `class_id` 的呼叫（課例、CoRe 協助）都用這個班級。
-- **班級只問一次**：從首頁或班級頁按「開始上課」直接帶該班的 `class_id`。只有從備課庫進到課例、而單元有多個班級取用時，按「開始上課」才跳出「這節課在哪一班上？」對話框（預設選這節課正在上的班，其次是還沒上過這一節的班）。單元沒有班級取用時照舊建立沒有班級的上課紀錄。伺服器不接受「多個班級取用卻不指定班級」（409），所以對話框沒有「不記在任何班級」的選項。
-- **上課紀錄** `/record`：所有上課紀錄依班級分組（含沒有班級的），只供補寫與回顧；不再從這裡開始上課。上課畫面與課後補寫頁顯示班級。
-- 已移除的頁面（`/reflect`、`/share`、`/profile`、`/community`）一律導回首頁；`/worksheets`（清單）轉到 `/prep`「我的作品」。
+- **班級只問一次**：從首頁或班級頁按「開始上課」直接帶該班的 `class_id`。只有從備課庫進到課例、而單元有多個班級取用時，按「開始上課」才跳出「這節課在哪一班上？」對話框（預設選這節課正在上的班，其次是還沒上過這一節的班）。單元沒有班級取用時照舊建立沒有班級的課堂紀錄。伺服器不接受「多個班級取用卻不指定班級」（409），所以對話框沒有「不記在任何班級」的選項。
+- **課堂紀錄** `/record`：所有課堂紀錄依班級分組（含沒有班級的），只供補寫與回顧；不再從這裡開始上課。上課畫面與課後補寫頁顯示班級。
+- 已移除的頁面（`/reflect`、`/share`、`/profile`、`/community`）一律導回首頁；`/worksheets`（清單）轉到 `/prep`「我的備課」。
 
 ---
 
@@ -637,10 +637,10 @@ interface SopContent { …; options: SopOptions }
 
 - `POST /api/units/:id/lessons` 可帶 `entry?: "home"`：由首頁卡片開始。其他值一律忽略（記成 `null`），不是錯誤；舊的客戶端不帶也照常。`entry` 為 `"home"` 時課例標為逐步設計（資料表 `lessons.stepwise`，migration 0043）。
 - 研究紀錄：每次建立課例都記 `lesson_created`（`lesson_id`、`unit_id`、`entry`、`ui_version`）；`entry` 是 `"home"` 時 `ui_version` 為 `5`（#288 之前是 `4`），否則兩者為 `null`。只記研究用 id，不記名稱。
-- `GET /api/stepwise-lessons`：我的作品用。只回登入教師自己（單元屬於他、未刪除）的課例，且是「首頁卡片開始的課例」或「已有存過的 SOP 版本（教材或任一步）的課例」；只有舊教案、沒在工作區開過的課例不列。依 `updated_at`（最近一次 SOP 存檔，沒有則為建立時間）新到舊。每筆 `{ id, title, unit_id, unit_title, updated_at, steps_done, next_step }`：`steps_done` 是七步裡已有內容的步數（0 到 7），`next_step` 是第一個還空著的步驟（1 到 7，對應 `STAGES`），七步都有內容時為 `null`（顯示「已完成」）。「有內容」與工作區進度欄的 `stageSummary` 同一套規則。刪除用單元頁同一支 `DELETE /api/lessons/:id`（見「備課庫：單元與課例改名、刪除（#132）」）。
-- 「我的作品」把這些課例和備課對話、獨立學習單混排（依更新時間），標籤「逐步設計」；多一個篩選晶片「逐步設計」。進度只講一次（#344）：卡片的預覽區寫「已填 N／7 步」和「下一步：步驟名稱」（七步都有內容時寫「已完成」「七步都填好了」），標題下面只寫單元名稱；清單檢視沒有預覽區，那一行是「單元名稱 · 第 N 步：步驟名稱」或「已完成」。
+- `GET /api/stepwise-lessons`：我的備課用。只回登入教師自己（單元屬於他、未刪除）的課例，且是「首頁卡片開始的課例」或「已有存過的 SOP 版本（教材或任一步）的課例」；只有舊教案、沒在工作區開過的課例不列。依 `updated_at`（最近一次 SOP 存檔，沒有則為建立時間）新到舊。每筆 `{ id, title, unit_id, unit_title, updated_at, steps_done, next_step }`：`steps_done` 是七步裡已有內容的步數（0 到 7），`next_step` 是第一個還空著的步驟（1 到 7，對應 `STAGES`），七步都有內容時為 `null`（顯示「已完成」）。「有內容」與工作區進度欄的 `stageSummary` 同一套規則。刪除用單元頁同一支 `DELETE /api/lessons/:id`（見「備課庫：單元與課例改名、刪除（#132）」）。
+- 「我的備課」把這些課例和備課對話、獨立學習單混排（依更新時間），標籤「逐步設計」；多一個篩選晶片「逐步設計」。進度只講一次（#344）：卡片的預覽區寫「已填 N／7 步」和「下一步：步驟名稱」（七步都有內容時寫「已完成」「七步都填好了」），標題下面只寫單元名稱；清單檢視沒有預覽區，那一行是「單元名稱 · 第 N 步：步驟名稱」或「已完成」。
 - 「草稿」（#344）：`next_step` 不是 `null` 的課例，以及還沒產生內容的獨立學習單（`generated` 為 false），在類型標籤旁多一個「草稿」（虛線外框和字本身，不靠顏色、不加底色），卡片和清單都有；已經產生的學習單（包括「來自初稿檢核」的）沒有。「草稿」是還沒做完的作品，和初稿檢核的「初稿」是兩件事。
-- 課例的卡片和清單也有「刪除」（#344），按了打開單元頁的「刪除課例」確認視窗（先讀 `delete-preview`，列出會一起刪除的學習單和上課紀錄），不用其他作品那種原地確認。刪除後那一列和連到它的學習單從清單消失，篩選晶片的數量跟著變，焦點回到清單；取消時焦點回到「刪除」，刪除失敗時原因寫在視窗裡、課例留在清單。單元不會跟著刪除。
+- 課例的卡片和清單也有「刪除」（#344），按了打開單元頁的「刪除課例」確認視窗（先讀 `delete-preview`，列出會一起刪除的學習單和課堂紀錄），不用其他作品那種原地確認。刪除後那一列和連到它的學習單從清單消失，篩選晶片的數量跟著變，焦點回到清單；取消時焦點回到「刪除」，刪除失敗時原因寫在視窗裡、課例留在清單。單元不會跟著刪除。
 
 ---
 
@@ -652,9 +652,9 @@ interface SopContent { …; options: SopOptions }
 
 依 `0001_init.sql` 的原則（內容版本化、刪除用 `deleted_at`）與研究紀錄 #131：刪除只是把列標上 `deleted_at`，**不刪任何一列**。
 
-- **刪除單元**：一個交易內把單元、它底下還在的課例、以及**連到這些課例的教師自己的學習單**都標上 `deleted_at`。單元的 CoRe（版本、重點、回答與修訂紀錄）、班級取用（`class_units`，`removed_at` 不變）、課例底下的教案版本、SOP 版本、上課紀錄與書籤、AI 互動、教師決定都**原樣保留**；它們只能經由單元或課例讀到，而所有讀取路徑原本就排除已刪除的單元與課例，所以畫面上不會再出現。
+- **刪除單元**：一個交易內把單元、它底下還在的課例、以及**連到這些課例的教師自己的學習單**都標上 `deleted_at`。單元的 CoRe（版本、重點、回答與修訂紀錄）、班級取用（`class_units`，`removed_at` 不變）、課例底下的教案版本、SOP 版本、課堂紀錄與書籤、AI 互動、教師決定都**原樣保留**；它們只能經由單元或課例讀到，而所有讀取路徑原本就排除已刪除的單元與課例，所以畫面上不會再出現。
 - **刪除課例**：同上，只是範圍是這一個課例和連到它的學習單。
-- 學習單一起隱藏後，社群分享、我的作品、備課頁都不再列出（同 `DELETE /api/worksheets/:id`）。保留的預覽圖在提交後盡力移除，失敗不影響刪除。
+- 學習單一起隱藏後，社群分享、我的備課、備課頁都不再列出（同 `DELETE /api/worksheets/:id`）。保留的預覽圖在提交後盡力移除，失敗不影響刪除。
 - 教師畫面上無法復原（沒有「還原」端點）。
 
 ## 端點（皆需登入；只能刪除、改名自己的，別人的回 404）
@@ -670,7 +670,7 @@ interface SopContent { …; options: SopOptions }
 interface UnitDeletePreview {
   lessons: number;      // 還在的課例
   worksheets: number;   // 連到這些課例、教師自己、還在的學習單
-  runs: number;         // 這些課例的上課紀錄（刪除後不再顯示）
+  runs: number;         // 這些課例的課堂紀錄（刪除後不再顯示）
 }
 interface LessonDeletePreview { worksheets: number; runs: number; }
 ```
@@ -686,9 +686,9 @@ interface LessonDeletePreview { worksheets: number; runs: number; }
 
 - **備課庫**（`/units`）：每一列「加到班級」旁有「更多動作」（⋯）→「改名」、「刪除」。
 - **單元頁**（`/units/:id`）：單元名稱旁的 ⋯ 可改單元名稱或刪除單元（刪除後回到備課庫並說一次「已刪除單元「…」。」）；每一節課例的列也有 ⋯ →「改名」、「刪除」。
-- **我的作品**（`/prep`，#344）：逐步設計課例的卡片和清單有「刪除」，打開同一個「刪除課例」確認視窗；刪除後焦點回到作品清單（見「逐步設計（首頁第三張卡片）」）。
+- **我的備課**（`/prep`，#344）：逐步設計課例的卡片和清單有「刪除」，打開同一個「刪除課例」確認視窗；刪除後焦點回到作品清單（見「逐步設計（首頁第三張卡片）」）。
 - **改名**開對話框，欄位帶目前的名稱；空白時直接提示「請輸入單元名稱。」／「請輸入課例名稱。」不送出，名稱沒變就直接關閉。
-- **刪除**開確認視窗（`role="alertdialog"`，標題「刪除單元「…」？」／「刪除課例「…」？」），先讀 `delete-preview` 再列出「會一起刪除：3 節課例、5 份學習單、單元想法（`core_status` 不是 `none` 時）、2 次上課紀錄」，單元另說「也會從高一 3 班、高一 7 班移除。」，最後「刪除後無法復原。」。讀取完成前刪除按鈕不能按；讀不到時改說一般的說明，仍可刪除。取消時焦點回到 ⋯；刪除後那一列不在了，焦點移到頁面標題（備課庫）或「課例」標題。
+- **刪除**開確認視窗（`role="alertdialog"`，標題「刪除單元「…」？」／「刪除課例「…」？」），先讀 `delete-preview` 再列出「會一起刪除：3 節課例、5 份學習單、單元想法（`core_status` 不是 `none` 時）、2 次課堂紀錄」，單元另說「也會從高一 3 班、高一 7 班移除。」，最後「刪除後無法復原。」。讀取完成前刪除按鈕不能按；讀不到時改說一般的說明，仍可刪除。取消時焦點回到 ⋯；刪除後那一列不在了，焦點移到頁面標題（備課庫）或「課例」標題。
 - **教材平台**：`manage_knowledge` 帳號（`pi`、`kb_manager`）在「平台教材」（`/reference`）的卡片、「學習單範本」的平台範本卡片上有 ⋯ →「刪除」，確認文字與「教材與範本管理」相同（兩處共用 `PLATFORM_MATERIAL_DELETE_NOTE`／`PLATFORM_TEMPLATE_DELETE_NOTE`），送的是既有的 `DELETE /api/admin/library/:id`／`DELETE /api/admin/library/templates/:id`（真的刪除，規則見「我的範本：刪除範本連同原檔」）。一般老師看不到 ⋯。
 
 ## 尚未處理

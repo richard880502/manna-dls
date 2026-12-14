@@ -67,7 +67,7 @@ export function RecentUnit({ home }: { home: Home }) {
           {/* #313 B: an empty home says where to start. */}
           <p className="empty-next">
             <Link to="/units">建立第一個單元</Link>
-            {communityEnabled && <Link to="/community">看看社群上的學習單</Link>}
+            {communityEnabled && <Link to="/community">看看社群分享的學習單</Link>}
           </p>
         </div>
       ) : (

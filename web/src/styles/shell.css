@@ -808,7 +808,7 @@
   max-width: var(--container-narrow);
 }
 
-/* 我的作品: the cards are the page, so they get the room (previews are unreadable at 185px). */
+/* 我的備課: the cards are the page, so they get the room (previews are unreadable at 185px). */
 .workspace.is-gallery {
   max-width: var(--container-gallery);
 }

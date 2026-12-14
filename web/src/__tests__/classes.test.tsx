@@ -145,7 +145,7 @@ describe("班級 (home)", () => {
     expect(todo.getByText("有好事 4 次")).toBeInTheDocument();
     expect(todo.getByText("有問題 2 次")).toBeInTheDocument();
     expect(todo.getByRole("link", { name: /^補寫/ })).toHaveAttribute("href", "/runs/22/review");
-    expect(todo.getByRole("link", { name: "全部上課紀錄" })).toHaveAttribute("href", "/record");
+    expect(todo.getByRole("link", { name: "全部課堂紀錄" })).toHaveAttribute("href", "/record");
   });
 
   it("with no lesson in progress, leads with the class taught most recently", async () => {
@@ -462,7 +462,7 @@ describe("class page", () => {
     expect(next.getByRole("link", { name: "繼續備課" })).toHaveAttribute("href", "/lessons/7");
     expect(document.querySelectorAll(".primary-button")).toHaveLength(1);
 
-    const records = within(await screen.findByRole("region", { name: "上課紀錄" }));
+    const records = within(await screen.findByRole("region", { name: "課堂紀錄" }));
     const rows = rowItems(records.getAllByRole("listitem"));
     expect(rows).toHaveLength(2);
     expect(itemTexts(within(rows[0] as HTMLElement).getByRole("list"))).toEqual(["11/12", "有好事 5 次", "有問題 1 次", "還沒補寫"]);
@@ -563,7 +563,7 @@ describe("class page", () => {
     await user.click(screen.getByRole("button", { name: "封存這個班級" }));
     expect(api.callsTo("POST", "/api/classes/3/archive")).toHaveLength(0);
     const confirm = within(screen.getByRole("group", { name: "封存這個班級" }));
-    expect(confirm.getByText(/這班的上課紀錄與補寫都保留，之後可以取消封存。/)).toBeInTheDocument();
+    expect(confirm.getByText(/這班的課堂紀錄與補寫都保留，之後可以取消封存。/)).toBeInTheDocument();
     await user.click(confirm.getByRole("button", { name: "確定封存" }));
     await waitFor(() => expect(api.callsTo("POST", "/api/classes/3/archive")).toHaveLength(1));
     await waitFor(() => expect(router.state.location.pathname).toBe("/classes"));
@@ -900,7 +900,7 @@ describe("開始上課: the class is asked once, and only when it is not known",
   });
 });
 
-describe("全部上課紀錄", () => {
+describe("全部課堂紀錄", () => {
   it("groups past runs by class; lessons are not started from here", async () => {
     signIn();
     mockApi({
@@ -916,7 +916,7 @@ describe("全部上課紀錄", () => {
     });
     renderApp("/record");
 
-    expect(await screen.findByRole("heading", { name: "上課紀錄", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "課堂紀錄", level: 1 })).toBeInTheDocument();
     // The lesson in progress first; then groups in the teacher's class order; runs without a class last.
     await waitFor(() =>
       expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([

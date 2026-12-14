@@ -61,7 +61,7 @@ export const materialsApi = {
     downloadBlob(`/materials/${id}/pages/${page}`, "page.jpg", signal),
   /** 知識庫的預覽圖：上傳的 PDF 第 1 頁或圖片，480 px 寬的 JPEG；其他教材 404 */
   materialThumbnail: (id: number) => downloadBlob(`/materials/${id}/thumbnail`, "thumbnail.jpg"),
-  /** 我的作品卡片的預覽圖：學生版第 1 頁，480 px 寬的 JPEG；還在產生（409）或做不出圖時錯誤 */
+  /** 我的備課卡片的預覽圖：學生版第 1 頁，480 px 寬的 JPEG；還在產生（409）或做不出圖時錯誤 */
   worksheetThumbnail: (id: number) => downloadBlob(`/worksheets/${id}/thumbnail`, "thumbnail.jpg"),
   listAnnotations: (materialId: number) => get<MaterialAnnotation[]>(`/materials/${materialId}/annotations`),
   createAnnotation: (materialId: number, body: CreateAnnotationRequest) =>

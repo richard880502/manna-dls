@@ -32,7 +32,7 @@ export function TeacherCardPage() {
 
   const back = (
     <p className="tcard-back">
-      <Link to="/community">← 回到社群</Link>
+      <Link to="/community">← 回到社群分享</Link>
     </p>
   );
   if (data === null) {

@@ -1,4 +1,4 @@
-// 我的作品's 分享: a worksheet's own row and a session's card share through the dialog of
+// 我的備課's 分享: a worksheet's own row and a session's card share through the dialog of
 // 社群 → 我的分享; 已分享 opens the settings with 撤回分享; nothing while the community is off.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -94,10 +94,10 @@ const worksheets = (first: Partial<WorksheetSummary> = {}) => [
   sheet({ id: 23, title: "還沒產生的學習單", generated: false, levels: [], updated_at: "2026-11-17T09:00:00Z" }),
 ];
 
-const list = () => within(screen.getByRole("list", { name: "我的作品" }));
+const list = () => within(screen.getByRole("list", { name: "我的備課" }));
 const card = (title: string) => within(list().getByRole("link", { name: title }).closest("li") as HTMLElement);
 
-describe("我的作品: 分享", () => {
+describe("我的備課: 分享", () => {
   it("offers 分享 on a worksheet and on the session card that shows one, and shares through the dialog", async () => {
     signIn();
     const api = mockApi(
@@ -108,7 +108,7 @@ describe("我的作品: 分享", () => {
     );
     const user = userEvent.setup();
     renderApp("/prep");
-    await screen.findByRole("list", { name: "我的作品" });
+    await screen.findByRole("list", { name: "我的備課" });
     // The session's card shares the worksheet it shows, named in the button.
     expect(card("The Umbrella Stand").getByRole("button", { name: "分享 屬於備課 7 的學習單" })).toBeInTheDocument();
     expect(card("還沒產生的學習單").queryByRole("button", { name: /分享/ })).toBeNull();
@@ -141,7 +141,7 @@ describe("我的作品: 分享", () => {
     );
     const user = userEvent.setup();
     renderApp("/prep");
-    await screen.findByRole("list", { name: "我的作品" });
+    await screen.findByRole("list", { name: "我的備課" });
     // The list view has the same control.
     await user.click(within(screen.getByRole("group", { name: "檢視方式" })).getByRole("button", { name: "清單" }));
     await user.click(await screen.findByRole("button", { name: "已分享 獨立的學習單：分享設定" }));
@@ -162,7 +162,7 @@ describe("我的作品: 分享", () => {
     );
     const user = userEvent.setup();
     renderApp("/prep");
-    await screen.findByRole("list", { name: "我的作品" });
+    await screen.findByRole("list", { name: "我的備課" });
     await user.click(card("獨立的學習單").getByRole("button", { name: "分享 獨立的學習單" }));
     expect(await card("獨立的學習單").findByText("找不到這份學習單。")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -179,7 +179,7 @@ describe("我的作品: 分享", () => {
     );
     const user = userEvent.setup();
     renderApp("/prep");
-    await screen.findByRole("list", { name: "我的作品" });
+    await screen.findByRole("list", { name: "我的備課" });
     const first = card("獨立的學習單").getByRole("button", { name: "分享 獨立的學習單" });
     await user.click(first);
     expect(first).toHaveAttribute("aria-disabled", "true");
@@ -196,7 +196,7 @@ describe("我的作品: 分享", () => {
     signIn();
     const api = mockApi(routes(worksheets({ shared: true }), {}, false));
     renderApp("/prep");
-    await screen.findByRole("list", { name: "我的作品" });
+    await screen.findByRole("list", { name: "我的備課" });
     expect(list().queryByRole("button", { name: /分享/ })).toBeNull();
     expect(list().getAllByRole("button", { name: /^刪除/ }).length).toBeGreaterThan(0);
     expect(api.calls.filter((c) => c.path.endsWith("/share"))).toEqual([]);

@@ -1,5 +1,5 @@
-//! The first page of a worksheet's student sheet as a small picture, for the cards of 我的作品
-//! (`GET /api/worksheets/:id/thumbnail`, docs/API.md「我的作品：學習單預覽圖」).
+//! The first page of a worksheet's student sheet as a small picture, for the cards of 我的備課
+//! (`GET /api/worksheets/:id/thumbnail`, docs/API.md「我的備課：學習單預覽圖」).
 //!
 //! The page is the one the PDF export prints (default level, student version, pictures
 //! included), rendered by the same code ([`super::export::pdf_with_images`]), turned into a

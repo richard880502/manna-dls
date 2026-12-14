@@ -214,14 +214,14 @@ const time = (iso: string) => {
 };
 
 /**
- * 我的作品: every prep session, every worksheet made outside one and every 逐步設計 lesson, newest
+ * 我的備課: every prep session, every worksheet made outside one and every 逐步設計 lesson, newest
  * first, as cards or a list. What is not done yet says 「草稿」. Every item has 刪除: a session's
  * takes its worksheets with it, and a lesson's opens the unit page's 刪除課例 dialog, which says
  * what goes with it first. While the community is on, an item with a worksheet also has 分享 (已分享
  * once shared): the dialog of 社群 → 我的分享.
  */
 export function PrepListPage() {
-  useDocumentTitle("我的作品");
+  useDocumentTitle("我的備課");
   const { communityEnabled } = useApp();
   const [params, setParams] = useSearchParams();
   const [sessions, setSessions] = useState<PrepSessionSummary[] | null>(null);
@@ -392,7 +392,7 @@ export function PrepListPage() {
   /** The delete controls of an item: the same in both views. */
   function deleteControl(item: Item) {
     if (item.type === "lesson") {
-      // Not the in-place confirm: a lesson takes its worksheets and 上課紀錄 with it, so the unit
+      // Not the in-place confirm: a lesson takes its worksheets and 課堂紀錄 with it, so the unit
       // page's dialog says how many first.
       const lesson = item.lesson;
       return (
@@ -433,11 +433,11 @@ export function PrepListPage() {
     <>
       <div className="head-row page-head">
         <div>
-          <h1>我的作品</h1>
+          <h1>我的備課</h1>
           <p className="lead">做過的備課、學習單、課堂活動和逐步設計的課例都在這裡，最近用過的在最上面。</p>
         </div>
         <Link className="primary-button link-button" to="/">
-          新的備課
+          新增備課
         </Link>
       </div>
 
@@ -494,14 +494,14 @@ export function PrepListPage() {
           )}
           {shown.length > 0 && <h2 className="sr-only">作品清單</h2>}
           {shown.length > 0 && view === "cards" && (
-            <ul className="work-grid" aria-label="我的作品" ref={listRef} tabIndex={-1}>
+            <ul className="work-grid" aria-label="我的備課" ref={listRef} tabIndex={-1}>
               {shown.map((item) => (
                 <WorkCard key={item.key} data={cardOf(item)} tools={tools(item)} />
               ))}
             </ul>
           )}
           {shown.length > 0 && view === "list" && (
-            <ul className="rows mywork-rows" aria-label="我的作品" ref={listRef} tabIndex={-1}>
+            <ul className="rows mywork-rows" aria-label="我的備課" ref={listRef} tabIndex={-1}>
               {shown.map((item) =>
                 item.type === "session" ? (
                   <SessionRow key={item.key} s={item.session} tools={tools(item)} />

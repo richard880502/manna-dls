@@ -101,7 +101,7 @@ describe("社群: the PI's switch", () => {
     const { router } = renderApp("/community");
     await screen.findByRole("heading", { name: "今天想準備什麼？", level: 2 });
     expect(router.state.location.pathname).toBe("/");
-    expect(nav().queryByRole("link", { name: "社群" })).toBeNull();
+    expect(nav().queryByRole("link", { name: "社群分享" })).toBeNull();
     expect(screen.queryByText(/社群/)).toBeNull();
     // Nothing about the community was even asked for.
     expect(api.calls.filter((c) => c.path.startsWith("/api/community"))).toEqual([]);
@@ -122,7 +122,7 @@ describe("社群: tabs and explore", () => {
     mockApi(on());
     const user = userEvent.setup();
     const { router } = renderApp("/community");
-    expect(await screen.findByRole("heading", { name: "社群", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "社群分享", level: 1 })).toBeInTheDocument();
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["探索", "我的收藏", "我的分享"]);
     expect(screen.getByRole("tab", { name: "探索" })).toHaveAttribute("aria-selected", "true");
     await user.click(screen.getByRole("tab", { name: "我的收藏" }));

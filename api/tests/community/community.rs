@@ -495,7 +495,7 @@ async fn only_the_owner_shares_and_a_new_worksheet_is_private() {
     );
 }
 
-/// 我的作品's 分享: the share of one worksheet as 我的分享 lists it, and 已分享 in the list.
+/// 我的備課's 分享: the share of one worksheet as 我的分享 lists it, and 已分享 in the list.
 #[tokio::test]
 async fn the_owner_reads_the_share_of_one_worksheet_and_her_list_says_which_are_shared() {
     let app = test_app!();

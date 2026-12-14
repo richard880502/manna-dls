@@ -538,7 +538,7 @@ pub async fn export_bundle(
 }
 
 /// `GET /api/worksheets/:id/thumbnail`: page 1 of the student PDF (default level, pictures
-/// included) as a 480 px wide JPEG, for the cards of 我的作品. A preview, not an export: no
+/// included) as a 480 px wide JPEG, for the cards of 我的備課. A preview, not an export: no
 /// usage log. 409 while the worksheet is being made. `Cache-Control: private, max-age=0,
 /// must-revalidate` + an `ETag` of the state the picture shows (304 on `If-None-Match`).
 pub async fn thumbnail(

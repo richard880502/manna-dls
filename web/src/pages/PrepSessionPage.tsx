@@ -175,7 +175,7 @@ function PrepSessionView({ id, openedSheet }: { id: number; openedSheet: SheetTo
       <>
         <LoadError message={loadError} retry={retryLoad} />
         <p className="after-rows">
-          <Link to="/prep">回我的作品</Link>
+          <Link to="/prep">回我的備課</Link>
         </p>
       </>
     );

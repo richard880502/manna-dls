@@ -356,7 +356,7 @@ describe("首頁: 最近備課", () => {
     renderApp("/");
     expect(await screen.findByRole("link", { name: "建立第一個單元" })).toHaveAttribute("href", "/units");
     // 社群 is off here, so the empty home does not point there (#313 B).
-    expect(screen.queryByRole("link", { name: "看看社群上的學習單" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "看看社群分享的學習單" })).toBeNull();
   });
 });
 
@@ -424,7 +424,7 @@ describe("the top bar", () => {
     const user = userEvent.setup();
     renderApp("/");
     await screen.findByRole("heading", { name: HOME, level: 2 });
-    expect(screen.getByRole("link", { name: "設定" })).toHaveAttribute("href", "/preferences");
+    expect(screen.getByRole("link", { name: "我的備課偏好" })).toHaveAttribute("href", "/preferences");
     const sidebar = within(document.getElementById("shell-sidebar") as HTMLElement);
     expect(sidebar.queryByRole("button", { name: "登出" })).not.toBeInTheDocument();
     expect(sidebar.queryByRole("link", { name: /備課偏好/ })).not.toBeInTheDocument();
@@ -523,11 +523,11 @@ describe("課程反思 (/record?show=reflection)", () => {
     signIn();
     mockApi({ ...baseRoutes(), "GET /api/runs": [run(1, true, false), run(2, true, true), run(3, false, false)] });
     renderApp("/record?show=reflection");
-    expect(await screen.findByRole("heading", { name: "上課紀錄", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "課程反思", level: 1 })).toBeInTheDocument();
     expect((await screen.findAllByRole("link", { name: /課例 1/ })).length).toBeGreaterThan(0);
     expect(screen.queryAllByRole("link", { name: /課例 2/ })).toHaveLength(0);
     expect(screen.queryAllByRole("link", { name: /課例 3/ })).toHaveLength(0);
-    expect(screen.getByRole("link", { name: "看全部上課紀錄" })).toHaveAttribute("href", "/record");
+    expect(screen.getByRole("link", { name: "看全部課堂紀錄" })).toHaveAttribute("href", "/record");
   });
 
   it("lists everything without the filter", async () => {
@@ -536,7 +536,7 @@ describe("課程反思 (/record?show=reflection)", () => {
     renderApp("/record");
     expect((await screen.findAllByRole("link", { name: /課例 2/ })).length).toBeGreaterThan(0);
     expect(screen.getAllByRole("link", { name: /課例 3/ }).length).toBeGreaterThan(0);
-    expect(screen.queryByRole("link", { name: "看全部上課紀錄" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "看全部課堂紀錄" })).not.toBeInTheDocument();
   });
 });
 
