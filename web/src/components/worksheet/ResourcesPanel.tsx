@@ -150,7 +150,7 @@ function AddFromMine({
       <ErrorText message={saved.error ?? mine.error} />
       {loading && <Loading />}
       {!loading && options.length === 0 && (
-        <p className="quiet-note">還沒有收藏的資源。到社群的資源頁收藏喜歡的，再回來加。</p>
+        <p className="quiet-note">還沒有收藏的資源。到「社群分享」的資源頁收藏喜歡的，再回來加。</p>
       )}
       {options.length > 0 && (
         <ul className="ws-resource-list" aria-label="可以加入的資源">

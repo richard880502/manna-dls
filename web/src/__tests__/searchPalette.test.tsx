@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SearchPalette } from "../components/shell/SearchPalette";
-import { searchConfig } from "../lib/globalSearch";
+import { searchConfig, searchSubtitle } from "../lib/globalSearch";
 import { mockApi } from "../test/mockApi";
 
 const item = (kind: string, id: number, title: string, extra: object = {}) => ({
@@ -122,5 +122,54 @@ describe("SearchPalette", () => {
     expect(await screen.findByText("找不到符合「沒有的詞」的內容。")).toBeInTheDocument();
     await user.keyboard("{Enter}");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("says the kind, the newest version and the conversation under a worksheet, so two of one title differ", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      "GET /api/search": {
+        items: [
+          item("worksheet", 7, "The Night Market Map: Worksheet", {
+            worksheet: {
+              output: "worksheet",
+              version_no: 2,
+              prep: { session_id: 42, title: "The Night Market Map", seq: 1 },
+            },
+          }),
+          item("worksheet", 8, "The Night Market Map: Worksheet", {
+            worksheet: {
+              output: "tiered",
+              version_no: 3,
+              prep: { session_id: 42, title: "The Night Market Map", seq: 4 },
+            },
+          }),
+          item("unit", 3, "The Night Market Map"),
+        ],
+      },
+    });
+    const router = createMemoryRouter([{ path: "*", element: <SearchPalette /> }]);
+    render(<RouterProvider router={router} />);
+
+    await user.keyboard("{Control>}k{/Control}");
+    await user.type(screen.getByRole("combobox"), "night");
+
+    // 單元 comes first (SEARCH_GROUPS order), then the two worksheets.
+    const [unit, plain, tiered] = await screen.findAllByRole("option");
+    expect(plain).toHaveTextContent("學習單・第 2 版・備課「The Night Market Map」第 1 則");
+    expect(tiered).toHaveTextContent("差異化學習單・第 3 版・備課「The Night Market Map」第 4 則");
+    expect(unit!.querySelector(".search-palette-sub")).toBeNull();
+  });
+
+  it("searchSubtitle builds the subtitle from the worksheet facts", () => {
+    const ws = (extra: object) =>
+      searchSubtitle(item("worksheet", 7, "The Night Market Map: Worksheet", extra) as Parameters<typeof searchSubtitle>[0]);
+
+    expect(searchSubtitle(item("unit", 3, "The Night Market Map") as Parameters<typeof searchSubtitle>[0])).toBeNull();
+    expect(ws({ worksheet: { output: "comprehension", version_no: null } })).toBe("閱讀理解題");
+    expect(
+      ws({
+        worksheet: { output: "worksheet", version_no: 1, prep: { session_id: 42, title: "   ", seq: null } },
+      }),
+    ).toBe("學習單・第 1 版・備課「未命名的備課」");
   });
 });

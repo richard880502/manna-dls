@@ -52,7 +52,7 @@ export const classesApi = {
     post<ClassDetail>(`/classes/${classId}/units`, { unit_id: unitId, ...(note !== undefined ? { note } : {}) }),
   updateClassUnit: (classId: number, unitId: number, note: string) =>
     put<ClassDetail>(`/classes/${classId}/units/${unitId}`, { note }),
-  /** 從這個班級移除（單元留在備課庫，上課紀錄保留） */
+  /** 從這個班級移除（單元留在備課庫，課堂紀錄保留） */
   unassignUnit: (classId: number, unitId: number) => del<ClassDetail>(`/classes/${classId}/units/${unitId}`),
   reorderClassUnits: (classId: number, unitIds: number[]) =>
     put<ClassDetail>(`/classes/${classId}/units/order`, { unit_ids: unitIds }),

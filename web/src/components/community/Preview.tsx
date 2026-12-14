@@ -82,7 +82,7 @@ export function PreviewOverlay({
           {preview && <PostExtras note={preview.note} links={preview.links} images={preview.images} label="作者的說明" />}
           {preview?.resources && preview.resources.length > 0 && (
             <div className="com-ov-resources">
-              <p className="field-hint">搭配這份學習單的資源（在社群的「資源」可以找到）：</p>
+              <p className="field-hint">搭配這份學習單的資源（在「社群分享」的「資源」可以找到）：</p>
               <ul>
                 {preview.resources.map((r) => (
                   <li key={r.id}>{r.title}</li>

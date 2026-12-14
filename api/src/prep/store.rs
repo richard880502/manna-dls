@@ -685,7 +685,7 @@ pub struct ForWorksheet<'a> {
 /// second gets the first's); a worksheet whose conversation was deleted gets a new one. The new
 /// conversation is the worksheet's (`worksheets.prep_session_id`: the chat may change it) and
 /// remembers it (`prep_sessions.source_worksheet_id`). It takes the worksheet's `updated_at`, so
-/// opening it does not move it in 我的作品. 404 for a worksheet that is not the teacher's.
+/// opening it does not move it in 我的備課. 404 for a worksheet that is not the teacher's.
 pub async fn open_for_worksheet(db: &PgPool, new: ForWorksheet<'_>) -> AppResult<Opened> {
     let mut tx = db.begin().await?;
     let row: Option<(Option<i64>,)> = sqlx::query_as(
@@ -737,7 +737,7 @@ pub async fn open_for_worksheet(db: &PgPool, new: ForWorksheet<'_>) -> AppResult
         .bind(session.id)
         .execute(&mut *tx)
         .await?;
-    // Opened, not worked on: 我的作品 keeps it where the worksheet was.
+    // Opened, not worked on: 我的備課 keeps it where the worksheet was.
     sqlx::query(
         "UPDATE prep_sessions
             SET updated_at = (SELECT updated_at FROM worksheets WHERE id = $2)
@@ -784,7 +784,7 @@ pub struct Summary {
     /// Every kind of turn the session has, each once (a card is found under all of them).
     pub kinds: Vec<String>,
     /// The session's most recent worksheet (not deleted) and its latest version: what a card
-    /// of 我的作品 draws the first page of (`GET /api/worksheets/:id/thumbnail`).
+    /// of 我的備課 draws the first page of (`GET /api/worksheets/:id/thumbnail`).
     pub preview_worksheet: Option<PreviewWorksheet>,
     /// A few lines from the last turn for a card without a worksheet picture (≤200 chars).
     pub preview_text: Option<String>,

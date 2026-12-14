@@ -93,7 +93,7 @@ describe("備課庫: a unit's ⋯", () => {
       "3 節課例",
       "5 份學習單",
       "單元想法",
-      "2 次上課紀錄",
+      "2 次課堂紀錄",
     ]);
     expect(confirm.getByText("也會從高一 3 班、高一 7 班移除。")).toBeInTheDocument();
     expect(confirm.getByText("刪除後無法復原。")).toBeInTheDocument();
@@ -181,7 +181,7 @@ describe("單元頁: the unit's and each lesson's ⋯", () => {
     expect(screen.getByText("要放棄剛才輸入的內容嗎？")).toBeInTheDocument();
   });
 
-  it("刪除 a lesson says its worksheets and 上課紀錄 go too, then takes it off the list", async () => {
+  it("刪除 a lesson says its worksheets and 課堂紀錄 go too, then takes it off the list", async () => {
     const api = mockApi(
       routes({
         "GET /api/lessons/7/delete-preview": { worksheets: 2, runs: 1 } satisfies LessonDeletePreview,
@@ -194,7 +194,7 @@ describe("單元頁: the unit's and each lesson's ⋯", () => {
     await user.click(row("第 1 節 讀懂故事").getByRole("button", { name: "刪除" }));
     const confirm = within(await screen.findByRole("alertdialog", { name: "刪除課例「第 1 節 讀懂故事」？" }));
     await confirm.findByText("會一起刪除：");
-    expect(confirm.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["2 份學習單", "1 次上課紀錄"]);
+    expect(confirm.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["2 份學習單", "1 次課堂紀錄"]);
     await user.click(confirm.getByRole("button", { name: "刪除課例" }));
     await waitFor(() => expect(api.callsTo("DELETE", "/api/lessons/7")).toHaveLength(1));
     expect(await screen.findByText("已刪除課例「第 1 節 讀懂故事」。")).toBeInTheDocument();
@@ -210,7 +210,7 @@ describe("單元頁: the unit's and each lesson's ⋯", () => {
     renderApp("/units/1");
     await user.click(await screen.findByRole("button", { name: "更多動作「第 2 節 精讀」" }));
     await user.click(row("第 2 節 精讀").getByRole("button", { name: "刪除" }));
-    expect(await screen.findByText("這節課例還沒有學習單或上課紀錄。")).toBeInTheDocument();
+    expect(await screen.findByText("這節課例還沒有學習單或課堂紀錄。")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "取消" }));
 
     // Lesson 7's preview is not routed (404): the general line, and the delete is still offered.

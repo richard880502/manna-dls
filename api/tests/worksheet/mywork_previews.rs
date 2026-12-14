@@ -1,4 +1,4 @@
-//! 我的作品 cards (docs/API.md「我的作品：卡片預覽」): the preview fields of the session list
+//! 我的備課 cards (docs/API.md「我的備課：卡片預覽」): the preview fields of the session list
 //! and `GET /api/worksheets/:id/thumbnail` (owner only, a JPEG of page 1 of the student PDF,
 //! `ETag` / 304, 409 while the worksheet is made, kept in the storage and removed with the
 //! worksheet, never logged as an export).

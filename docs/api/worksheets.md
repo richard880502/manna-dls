@@ -206,7 +206,7 @@ interface WsSheet {
 
 | Method | Path | 請求 | 回應 |
 |---|---|---|---|
-| GET | `/api/worksheets` | `?lesson_id=` | `WorksheetSummary[]`，新到舊。`shared`：在社群分享中（主持人隱藏的也是 true），「我的作品」顯示「已分享」 |
+| GET | `/api/worksheets` | `?lesson_id=` | `WorksheetSummary[]`，新到舊。`shared`：在社群分享中（主持人隱藏的也是 true），「我的備課」顯示「已分享」 |
 | POST | `/api/worksheets` | `{ lesson_id?, class_id?, material?: { title?, text, source_note? } }` | 201 `WorksheetState`。有 `lesson_id`：從課例 SOP 帶入教材、目標、任務、暖身、Exit ticket 與建議選項（沒有 SOP 內容也可以）。沒有：直接使用，`material.text` 可以先空著 |
 | GET | `/api/worksheets/:id` | – | `WorksheetState` |
 | PUT | `/api/worksheets/:id` | `{ title?, filename?, settings?, brief?, content?, base_version_no? }` | `WorksheetState`。`content` 與最新版本不同才新增一個版本（只增不改）。標籤不在規格集合內 → 400；產生中送 `content` → 409（產生完會整份取代）；`base_version_no`（編輯器上次看到的版本）不是最新版本、而 `content` 又和最新版本不同 → 409，什麼都不存（見「學習單：逐區修改與註記」） |
@@ -238,7 +238,7 @@ interface WsSheet {
 | GET | `/api/worksheets/:id/export` | `?format=docx\|pdf&level=&audience=&base=` | 檔案本體（`Content-Disposition: attachment`）。`level` 不在這份學習單的版本裡 → 400；`base` 給了疊加式教師版（只限教師版、要是另一個版本，否則 400）；`with_text=true`（「列印時附上課文」，issue #544，預設不附，因為課文可能有著作權）在檔案最後另起一頁印出教材標題與各段（編號 [1]、[2]…） |
 | GET | `/api/worksheets/:id/export-options` | — | `{activity: boolean}`，同一備課對話是否有已產出的課堂活動或舊教學套件的教學流程 |
 | GET | `/api/worksheets/:id/export-bundle` | `?level=&parts=student-docx,teacher-pdf,activity` | 按所選項目下載。可選 `student-docx`、`student-pdf`、`teacher-docx`、`teacher-pdf`、`activity`（Word）。選多項回一個 ZIP；沒有可匯出的活動卻選了它 → 409；`with_text=true` 同上，套用到每一份學習單檔案 |
-| GET | `/api/worksheets/:id/thumbnail` | – | 學生版第 1 頁的預覽圖（JPEG，寬 480 px），給「我的作品」的卡片。見「我的作品：卡片預覽」 |
+| GET | `/api/worksheets/:id/thumbnail` | – | 學生版第 1 頁的預覽圖（JPEG，寬 480 px），給「我的備課」的卡片。見「我的備課：卡片預覽」 |
 
 ## 兩個入口
 
@@ -516,7 +516,7 @@ interface WsGloss { word: string; pos: string; meaning_zh: string; definition_en
 
 ## 前端
 
-- `/prep`「我的作品」：一份清單，依 `updated_at` 新到舊，含每一次備課對話（連到 `/prep/:id`）和不屬於任何備課對話的獨立學習單（`prep_session_id` 為空，連到 `/worksheets/:id`，可刪除）；屬於備課對話的學習單不另列。社群打開時，有內容的學習單（備課對話則是卡片上的那份）另有「分享」／「已分享」（見 docs/COMMUNITY.md「分享什麼」）。上方篩選晶片「全部／學習單／課堂活動／問 Manna」（單選，記在 `?type=worksheet|activity|ask`；學習單包含 kind 為 worksheet、comprehension、tiered、kit、assessment、revise 的備課對話與獨立學習單；問 Manna 包含最後一輪是 chat 或舊的 ask 的備課對話）。`/worksheets`（清單）轉到 `/prep`；已沒有「直接做一份」的表單，新的學習單一律從首頁的備課開始（`POST /api/worksheets` 仍供課例頁「產生學習單」使用）。`/worksheets/:id`：還沒產生過→設定頁（教材在左、四個區塊在右）；產生過→結果頁（版本分頁、學生版／教師參考版、區塊工具）。`/worksheets/:id/check`：詞彙級別檢查。課例頁的「產生學習單」會建立並開啟一份連結這個課例的學習單。
+- `/prep`「我的備課」：一份清單，依 `updated_at` 新到舊，含每一次備課對話（連到 `/prep/:id`）和不屬於任何備課對話的獨立學習單（`prep_session_id` 為空，連到 `/worksheets/:id`，可刪除）；屬於備課對話的學習單不另列。社群打開時，有內容的學習單（備課對話則是卡片上的那份）另有「分享」／「已分享」（見 docs/COMMUNITY.md「分享什麼」）。上方篩選晶片「全部／學習單／課堂活動／問 Manna」（單選，記在 `?type=worksheet|activity|ask`；學習單包含 kind 為 worksheet、comprehension、tiered、kit、assessment、revise 的備課對話與獨立學習單；問 Manna 包含最後一輪是 chat 或舊的 ask 的備課對話）。`/worksheets`（清單）轉到 `/prep`；已沒有「直接做一份」的表單，新的學習單一律從首頁的備課開始（`POST /api/worksheets` 仍供課例頁「產生學習單」使用）。`/worksheets/:id`：還沒產生過→設定頁（教材在左、四個區塊在右）；產生過→結果頁（版本分頁、學生版／教師參考版、區塊工具）。`/worksheets/:id/check`：詞彙級別檢查。課例頁的「產生學習單」會建立並開啟一份連結這個課例的學習單。
 - 教材欄是一個可替換的插槽（`materialPane`）：這一版放唯讀的教材檢視；教材庫分支的 `MaterialViewer`（含註記）之後接在同一個位置。
 
 ---
@@ -1778,9 +1778,9 @@ interface ObjectiveDraft {
 
 `objectives`（欄位、變數、`content.objectives`、R1 規則、R3 審查的檢查）、`objectives::draft`（草擬流程）、`objectives::fake`、`routes::objectives`；`worksheet::checks`（`covers_every_objective`、`practice_in_order`）、`worksheet::task_words`、`worksheet::Practice`。測試 `api/tests/prep_sop/objectives.rs`、`web/src/__tests__/objectives.test.tsx`。
 
-# 我的作品：卡片預覽
+# 我的備課：卡片預覽
 
-`/prep`（我的作品）預設是卡片格狀：每張卡片上方是一張 A4 直式的預覽框。沒有資料表變動。
+`/prep`（我的備課）預設是卡片格狀：每張卡片上方是一張 A4 直式的預覽框。沒有資料表變動。
 
 ## 對話列表多兩個欄位
 

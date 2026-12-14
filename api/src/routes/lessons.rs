@@ -91,7 +91,7 @@ pub struct CreateLesson {
     pub class_description: Option<String>,
     pub my_example: Option<String>,
     /// Which page started the lesson (`home`: the home page's 逐步設計 card), for the research
-    /// log and 我的作品. Anything else (another string, another type) is ignored, never an error.
+    /// log and 我的備課. Anything else (another string, another type) is ignored, never an error.
     pub entry: Option<Value>,
 }
 
@@ -157,7 +157,7 @@ pub async fn create(
     Ok(Json(lesson))
 }
 
-/// One row of 我的作品 for a lesson worked in the 逐步設計 workspace.
+/// One row of 我的備課 for a lesson worked in the 逐步設計 workspace.
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct StepwiseLesson {
     pub id: i64,
@@ -352,7 +352,7 @@ pub async fn update(
 pub struct LessonDeletePreview {
     /// The teacher's worksheets linked to the lesson (hidden with it).
     pub worksheets: i64,
-    /// Its 上課紀錄 (lesson runs), which no longer show either.
+    /// Its 課堂紀錄 (lesson runs), which no longer show either.
     pub runs: i64,
 }
 

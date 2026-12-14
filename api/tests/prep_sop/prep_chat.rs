@@ -134,7 +134,7 @@ async fn a_how_to_question_gets_the_matching_part_of_the_site_manual() {
     assert_eq!(edit["inputs"]["site_help_found"], json!([]));
     assert_eq!(how_to["messages"].as_array().unwrap().len(), 5);
     let titles = how_to["inputs"]["site_help_found"].as_array().unwrap();
-    assert!(titles.contains(&json!("社群")), "{titles:?}");
+    assert!(titles.contains(&json!("社群分享")), "{titles:?}");
 }
 
 // ---------------------------------------------------------------- answering and editing
@@ -196,7 +196,7 @@ async fn typed_words_alone_on_the_home_page_start_a_chat_that_answers() {
     let next = chat(&app, &t, id, "再多一個").await;
     assert_eq!(next["kind"], "chat");
     assert_eq!(next["status"], "done", "{next}");
-    // 我的作品: a 問 Manna card, the question and then the start of the answer.
+    // 我的備課: a 問 Manna card, the question and then the start of the answer.
     let (_, list) = app.get("/api/prep-sessions", Some(&t)).await;
     let card = &list["sessions"][0];
     assert_eq!(card["last_kind"], "chat");

@@ -13,7 +13,7 @@ it("returns focus after cancellation and after async deletion of the whole row",
     const [visible, setVisible] = useState(true);
     return (
       <>
-        <h1 ref={heading} tabIndex={-1}>我的作品</h1>
+        <h1 ref={heading} tabIndex={-1}>我的備課</h1>
         {visible && (
           <InlineConfirm
             question="確定刪除？"
@@ -40,5 +40,5 @@ it("returns focus after cancellation and after async deletion of the whole row",
   await user.keyboard("{Enter}");
   await user.click(screen.getByRole("button", { name: "確定刪除" }));
   finishDelete();
-  await waitFor(() => expect(screen.getByRole("heading", { name: "我的作品" })).toHaveFocus());
+  await waitFor(() => expect(screen.getByRole("heading", { name: "我的備課" })).toHaveFocus());
 });

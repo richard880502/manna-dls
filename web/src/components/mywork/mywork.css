@@ -1,4 +1,4 @@
-/* 我的作品 (/prep): the card grid, the 卡片／清單 switch, and the list kept beside it.
+/* 我的備課 (/prep): the card grid, the 卡片／清單 switch, and the list kept beside it.
  * The page has its own wide frame (.workspace.is-gallery); the grid fills it with cards at least
  * 15rem wide (two across at 1024px, four at 1440px). Every card has the same parts in the same
  * places: a window onto the work (the top of the first page, or its first lines) wearing the

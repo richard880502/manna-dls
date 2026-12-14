@@ -237,7 +237,7 @@ async fn a_deleted_unit_takes_its_lessons_and_worksheets_out_of_every_list_and_k
         json!({ "ok": true, "lessons_deleted": 2, "worksheets_deleted": 1 })
     );
 
-    // Gone from 備課庫, the class, 我的作品 and every page under it.
+    // Gone from 備課庫, the class, 我的備課 and every page under it.
     let (_, units) = app.get("/api/units", Some(&t)).await;
     assert_eq!(ids(&units), vec![kept_unit]);
     for path in [

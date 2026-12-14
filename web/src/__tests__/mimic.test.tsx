@@ -756,7 +756,7 @@ describe("照我的範本設計 on /start/mimic", () => {
     await user.click(dialog.getByRole("tab", { name: "我的範本" }));
     expect(await dialog.findByText(/^還沒有我的範本。/)).toBeInTheDocument();
     await user.click(dialog.getByRole("tab", { name: "我的收藏" }));
-    expect(await dialog.findByText(/在「社群」的「探索」看到喜歡的學習單/)).toBeInTheDocument();
+    expect(await dialog.findByText(/在「社群分享」的「探索」看到喜歡的學習單/)).toBeInTheDocument();
   });
 
   it("開始產生 is not there before the 範本 and the 課文 are answered; with both, the typed request is sent", async () => {

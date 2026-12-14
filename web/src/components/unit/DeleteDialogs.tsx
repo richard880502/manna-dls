@@ -4,22 +4,22 @@ import { ConfirmDeleteDialog } from "../ConfirmDeleteDialog";
 
 /**
  * What deleting a unit takes with it, one item a line: its lessons, the worksheets linked to them,
- * 單元想法 when it was started, and the 上課紀錄 that stop showing. Empty: nothing under it.
+ * 單元想法 when it was started, and the 課堂紀錄 that stop showing. Empty: nothing under it.
  */
 export function unitDeleteItems(unit: Pick<Unit, "core_status">, preview: UnitDeletePreview): string[] {
   const items: string[] = [];
   if (preview.lessons > 0) items.push(`${preview.lessons} 節課例`);
   if (preview.worksheets > 0) items.push(`${preview.worksheets} 份學習單`);
   if (unit.core_status !== "none") items.push("單元想法");
-  if (preview.runs > 0) items.push(`${preview.runs} 次上課紀錄`);
+  if (preview.runs > 0) items.push(`${preview.runs} 次課堂紀錄`);
   return items;
 }
 
-/** What deleting a lesson takes with it: its worksheets and the 上課紀錄 that stop showing. */
+/** What deleting a lesson takes with it: its worksheets and the 課堂紀錄 that stop showing. */
 export function lessonDeleteItems(preview: LessonDeletePreview): string[] {
   const items: string[] = [];
   if (preview.worksheets > 0) items.push(`${preview.worksheets} 份學習單`);
-  if (preview.runs > 0) items.push(`${preview.runs} 次上課紀錄`);
+  if (preview.runs > 0) items.push(`${preview.runs} 次課堂紀錄`);
   return items;
 }
 
@@ -41,7 +41,7 @@ function GoesWith({ items, none }: { items: string[]; none: string }) {
 }
 
 /**
- * 刪除單元 (備課庫, 單元頁): says how many lessons, worksheets and 上課紀錄 go with it, and which
+ * 刪除單元 (備課庫, 單元頁): says how many lessons, worksheets and 課堂紀錄 go with it, and which
  * classes lose it, before anything is sent. `onDeleted` runs once the server has hidden it.
  */
 export function DeleteUnitDialog({
@@ -82,7 +82,7 @@ export function DeleteUnitDialog({
   );
 }
 
-/** 刪除課例 (單元頁, and a 逐步設計 lesson in 我的作品): says how many worksheets and 上課紀錄 go with it first. */
+/** 刪除課例 (單元頁, and a 逐步設計 lesson in 我的備課): says how many worksheets and 課堂紀錄 go with it first. */
 export function DeleteLessonDialog({
   lesson,
   returnFocus,
@@ -103,7 +103,7 @@ export function DeleteLessonDialog({
         key: lesson.id,
         load: () => api.lessonDeletePreview(lesson.id),
         describe: (preview) => (
-          <GoesWith items={lessonDeleteItems(preview)} none="這節課例還沒有學習單或上課紀錄。" />
+          <GoesWith items={lessonDeleteItems(preview)} none="這節課例還沒有學習單或課堂紀錄。" />
         ),
       }}
       note="連到這節課例的學習單會一起刪除。"

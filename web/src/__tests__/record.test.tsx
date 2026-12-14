@@ -726,7 +726,7 @@ describe("starting a run", () => {
       "GET /api/runs": [run({ id: 5, lesson_title: "第 0 課", ended_at: "2026-11-10T02:00:00Z", review_completed_at: "2026-11-10T03:00:00Z" })],
     });
     renderApp("/record");
-    expect(await screen.findByRole("heading", { name: "上課紀錄", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "課堂紀錄", level: 1 })).toBeInTheDocument();
     expect(screen.getByText(/已補寫/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /^回顧/ })).toHaveAttribute("href", "/runs/5/review");
     expect(screen.queryByRole("button", { name: /開始上課/ })).not.toBeInTheDocument();

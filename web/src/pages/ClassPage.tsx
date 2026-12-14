@@ -116,7 +116,7 @@ export function ClassPage() {
 
       {archived && (
         <Notice tone="warn">
-          這個班級已在 {date(detail.archived_at)} 封存：資料與上課紀錄都還在，但不會出現在班級清單。{" "}
+          這個班級已在 {date(detail.archived_at)} 封存：資料與課堂紀錄都還在，但不會出現在班級清單。{" "}
           <button type="button" className="text-link" onClick={() => void setArchived(false)}>
             取消封存
           </button>
@@ -127,7 +127,7 @@ export function ClassPage() {
 
       {runs.length > 0 && (
         <section className="section" aria-labelledby="class-runs-heading">
-          <h2 id="class-runs-heading">上課紀錄</h2>
+          <h2 id="class-runs-heading">課堂紀錄</h2>
           <ul className="rows">
             {runs.map((r) => {
               const open = r.ended_at === null;
@@ -206,7 +206,7 @@ export function ClassPage() {
             {confirmArchive && (
               <div className="notice notice-warn" role="group" aria-label="封存這個班級">
                 <p>
-                  封存後，這個班級不會出現在班級清單；單元留在備課庫，這班的上課紀錄與補寫都保留，之後可以取消封存。
+                  封存後，這個班級不會出現在班級清單；單元留在備課庫，這班的課堂紀錄與補寫都保留，之後可以取消封存。
                 </p>
                 <div className="button-row">
                   <button type="button" className="secondary-button" onClick={() => void setArchived(true)}>

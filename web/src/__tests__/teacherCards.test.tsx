@@ -117,7 +117,7 @@ describe("老師名片", () => {
       api.calls.some((call) => call.method === "GET" && call.path === "/api/community/teachers/card-7/worksheets"),
     ).toBe(true);
 
-    const back = screen.getByRole("link", { name: "← 回到社群" });
+    const back = screen.getByRole("link", { name: "← 回到社群分享" });
     expect(back.getAttribute("href")).toBe("/community");
   });
 
@@ -180,7 +180,7 @@ describe("老師名片", () => {
     renderApp("/community/teachers/card-7");
 
     expect(await screen.findByText("找不到這張名片。")).toBeTruthy();
-    const back = screen.getByRole("link", { name: "← 回到社群" });
+    const back = screen.getByRole("link", { name: "← 回到社群分享" });
     expect(back.getAttribute("href")).toBe("/community");
   });
 });

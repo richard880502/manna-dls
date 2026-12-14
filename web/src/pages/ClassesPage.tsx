@@ -166,7 +166,7 @@ export function ClassesPage() {
       ) : (
         <div className="page-head">
           <h1 id="home-heading">班級</h1>
-          <p className="lead">每個班級有自己的進度與上課紀錄；一份單元可以給好幾個班用。</p>
+          <p className="lead">每個班級有自己的進度與課堂紀錄；一份單元可以給好幾個班用。</p>
         </div>
       )}
 
@@ -193,7 +193,7 @@ export function ClassesPage() {
           <section className="inline-form-block" aria-labelledby="first-class-heading">
             <h3 id="first-class-heading">{isFirst ? "先建立你的第一個班級" : "建立一個班級"}</h3>
             <p className="lead">
-              班級只需要一個名稱。之後每個班級會有自己的進度與上課紀錄，同一份單元可以給不同班級用。平台不存任何學生資料。
+              班級只需要一個名稱。之後每個班級會有自己的進度與課堂紀錄，同一份單元可以給不同班級用。平台不存任何學生資料。
             </p>
             <div className="button-row">
               <button type="button" className="primary-button" aria-haspopup="dialog" onClick={openAdd}>
@@ -241,7 +241,7 @@ export function ClassesPage() {
           <div className="head-row">
             <h2 id="unreviewed-heading">上完還沒補寫</h2>
             <Link className="text-link is-plain" to="/record">
-              全部上課紀錄
+              全部課堂紀錄
             </Link>
           </div>
           <ul className="rows">
@@ -277,7 +277,7 @@ export function ClassesPage() {
       {classes && unreviewed.length === 0 && runs.length > 0 && (
         <p className="page-foot">
           <Link className="text-link is-plain" to="/record">
-            全部上課紀錄
+            全部課堂紀錄
           </Link>
         </p>
       )}

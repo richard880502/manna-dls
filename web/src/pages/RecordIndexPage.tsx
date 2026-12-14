@@ -72,16 +72,17 @@ export function groupRunsByClass(runs: LessonRun[], classes: SchoolClass[]): Run
 }
 
 /**
- * 全部上課紀錄: every lesson the teacher has taught, grouped by class, each a way into its
+ * 全部課堂紀錄: every lesson the teacher has taught, grouped by class, each a way into its
  * write-up or review. Lessons are started from a class (or from the lesson itself), not here;
  * each class page shows its own records, and this page also holds the ones without a class.
  */
 export function RecordIndexPage() {
-  useDocumentTitle("上課紀錄");
   const ids = useId();
   // 課程反思 (the sidebar): only the lessons that were taught and not yet written up.
   const [params] = useSearchParams();
   const reflectionOnly = params.get("show") === "reflection";
+  const title = reflectionOnly ? "課程反思" : "課堂紀錄";
+  useDocumentTitle(title);
   const { data: runs, error: loadError, reload } = useLoad(api.listRuns);
   const { data: classes } = useLoad(api.listClasses, undefined, { optional: true });
   if (loadError) return <LoadError message={loadError} retry={reload} />;
@@ -93,11 +94,8 @@ export function RecordIndexPage() {
 
   return (
     <>
-      <p className="crumbs">
-        <Link to="/classes">班級</Link> / 上課紀錄
-      </p>
       <div className="page-head">
-        <h1 id="record-heading">上課紀錄</h1>
+        <h1 id="record-heading">{title}</h1>
         <p className="lead">
           上課時按「有好事」或「有問題」記下那一刻，下課後再回顧、補寫。沒有書籤或沒有補寫，都沒關係。上課從班級頁或課例頁開始。
         </p>
@@ -105,11 +103,21 @@ export function RecordIndexPage() {
 
       {reflectionOnly && (
         <p className="quiet-note">
-          這裡只列出上完課、還沒補寫的課。補寫完就會從這裡消失。<Link to="/record">看全部上課紀錄</Link>
+          這裡只列出上完課、還沒補寫的課。補寫完就會從這裡消失。<Link to="/record">看全部課堂紀錄</Link>
         </p>
       )}
 
-      {runs.length === 0 && <p className="empty-line">還沒有上過的課。</p>}
+      {/* #546: an empty list says where lessons start (the class page). */}
+      {runs.length === 0 && (
+        <div className="empty-line">
+          <p>還沒有上過的課。</p>
+          <p className="empty-next">
+            <Link className="primary-button link-button" to="/classes">
+              開始上課
+            </Link>
+          </p>
+        </div>
+      )}
       {reflectionOnly && runs.length > 0 && pastRuns.length === 0 && (
         <p className="empty-line">沒有等著補寫的課，都寫完了。</p>
       )}

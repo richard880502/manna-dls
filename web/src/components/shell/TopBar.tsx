@@ -8,7 +8,7 @@ import { NotificationBell } from "./NotificationBell";
 
 /**
  * The top bar. Wide screens: the home page's greeting on the left; the tools on the right (the
- * bell, 設定, the account menu). Narrow screens: ☰ (opens the sidebar drawer) and the wordmark on
+ * bell, the 我的備課偏好 gear, the account menu). Narrow screens: ☰ (opens the sidebar drawer) and the wordmark on
  * the left, the same tools on the right. A page that takes the bar over (the in-class console)
  * fills `slotRef`'s box; the sidebar, ☰ and the tools then step aside (shell.css).
  */
@@ -53,7 +53,7 @@ export function TopBar({
         <div className="top-slot" ref={slotRef} />
         <div className="top-tools">
           <NotificationBell />
-          <Link className="top-tool" to="/preferences" aria-label="設定" title="設定">
+          <Link className="top-tool" to="/preferences" aria-label="我的備課偏好" title="我的備課偏好">
             <Icon name="settings" />
           </Link>
           <AccountMenu />
