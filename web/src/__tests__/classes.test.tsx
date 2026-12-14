@@ -939,4 +939,13 @@ describe("全部上課紀錄", () => {
     expect(screen.queryByRole("button", { name: /開始上課/ })).not.toBeInTheDocument();
     expectNoClassField();
   });
+
+  it("with no lesson yet, 開始上課 leads to the class page", async () => {
+    signIn();
+    mockApi({ ...baseRoutes(), "GET /api/classes": [], "GET /api/runs": [] });
+    renderApp("/record");
+
+    expect(await screen.findByText("還沒有上過的課。")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "開始上課" })).toHaveAttribute("href", "/classes");
+  });
 });

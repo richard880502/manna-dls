@@ -73,6 +73,7 @@
 }
 .search-palette-item.is-active { background: var(--color-accent-wash); color: var(--color-accent-text); }
 .search-palette-snippet { font-size: 0.8125rem; color: var(--color-muted); }
+.search-palette-sub { font-size: 0.8125rem; color: var(--color-muted); }
 .search-palette-note { margin: 0.5rem 0.25rem 0; color: var(--color-muted); }
 .search-palette-note:empty { display: none; }
 .search-palette-keys { margin: 0.5rem 0.25rem 0; font-size: 0.8125rem; color: var(--color-muted); }

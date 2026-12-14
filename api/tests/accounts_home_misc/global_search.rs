@@ -215,3 +215,138 @@ async fn empty_search_and_limit() {
     let (status, _) = app.get("/api/search?q=x", None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
+
+async fn set_output(db: &PgPool, ws: i64, output: &str) {
+    sqlx::query(
+        "UPDATE worksheets SET settings = jsonb_build_object('output', $2::text) WHERE id = $1",
+    )
+    .bind(ws)
+    .bind(output)
+    .execute(db)
+    .await
+    .unwrap();
+}
+
+async fn add_version(db: &PgPool, ws: i64, no: i32) {
+    sqlx::query(
+        "INSERT INTO worksheet_versions (worksheet_id, version_no, content, cause) VALUES ($1, $2, '{}', 'edit')",
+    )
+    .bind(ws)
+    .bind(no)
+    .execute(db)
+    .await
+    .unwrap();
+}
+
+async fn turn(db: &PgPool, session: i64, seq: i32, ws: i64) {
+    sqlx::query(
+        "INSERT INTO prep_turns (session_id, seq, kind, request, status, worksheet_id) VALUES ($1, $2, 'worksheet', '', 'done', $3)",
+    )
+    .bind(session)
+    .bind(seq)
+    .bind(ws)
+    .execute(db)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn worksheets_of_one_title_say_their_kind_version_and_conversation() {
+    let app = test_app!();
+    let db = &app.db;
+    let (token, id) = app.teacher_with_id("T-SEARCH-FACTS", "general").await;
+    let s = session(db, id, "夜市備課", None, false).await;
+    let plain = worksheet(db, id, "夜市地圖: Worksheet", false).await;
+    let tiered = worksheet(db, id, "夜市地圖: Worksheet", false).await;
+    set_output(db, tiered, "tiered").await;
+    add_version(db, plain, 1).await;
+    add_version(db, plain, 2).await;
+    add_version(db, tiered, 1).await;
+    turn(db, s, 1, plain).await;
+    turn(db, s, 4, tiered).await;
+    let alone = worksheet(db, id, "夜市地圖 單張", false).await;
+
+    let items = find(&app, &token, "夜市地圖").await;
+    let by_id = |want: i64| {
+        items
+            .iter()
+            .find(|i| i["kind"] == "worksheet" && i["id"].as_i64() == Some(want))
+            .unwrap_or_else(|| panic!("worksheet {want} missing from {items:?}"))
+    };
+
+    let plain_item = by_id(plain);
+    assert_eq!(
+        plain_item["worksheet"]["output"].as_str(),
+        Some("worksheet")
+    );
+    assert_eq!(plain_item["worksheet"]["version_no"].as_i64(), Some(2));
+    assert_eq!(
+        plain_item["worksheet"]["prep"]["session_id"].as_i64(),
+        Some(s)
+    );
+    assert_eq!(
+        plain_item["worksheet"]["prep"]["title"].as_str(),
+        Some("夜市備課")
+    );
+    assert_eq!(plain_item["worksheet"]["prep"]["seq"].as_i64(), Some(1));
+
+    let tiered_item = by_id(tiered);
+    assert_eq!(tiered_item["worksheet"]["output"].as_str(), Some("tiered"));
+    assert_eq!(tiered_item["worksheet"]["version_no"].as_i64(), Some(1));
+    assert_eq!(
+        tiered_item["worksheet"]["prep"]["session_id"].as_i64(),
+        Some(s)
+    );
+    assert_eq!(tiered_item["worksheet"]["prep"]["seq"].as_i64(), Some(4));
+
+    let alone_item = by_id(alone);
+    assert_eq!(
+        alone_item["worksheet"]["output"].as_str(),
+        Some("worksheet")
+    );
+    assert!(alone_item["worksheet"]["version_no"].is_null());
+    assert!(alone_item["worksheet"].get("prep").is_none());
+
+    let sessions = find(&app, &token, "夜市備課").await;
+    let prep_item = sessions
+        .iter()
+        .find(|i| i["kind"] == "prep_session" && i["id"].as_i64() == Some(s))
+        .unwrap_or_else(|| panic!("prep session {s} missing from {sessions:?}"));
+    assert!(prep_item.get("worksheet").is_none());
+}
+
+#[tokio::test]
+async fn a_worksheet_opened_in_a_conversation_names_it_without_a_turn() {
+    let app = test_app!();
+    let db = &app.db;
+    let (token, id) = app.teacher_with_id("T-SEARCH-OPENED", "general").await;
+    let ws = worksheet(db, id, "鳳梨酥 學習單", false).await;
+    let s = session(db, id, "鳳梨酥備課", None, false).await;
+    sqlx::query("UPDATE prep_sessions SET source_worksheet_id = $1 WHERE id = $2")
+        .bind(ws)
+        .bind(s)
+        .execute(db)
+        .await
+        .unwrap();
+
+    let items = find(&app, &token, "鳳梨酥").await;
+    let item = items
+        .iter()
+        .find(|i| i["kind"] == "worksheet" && i["id"].as_i64() == Some(ws))
+        .unwrap_or_else(|| panic!("worksheet {ws} missing from {items:?}"));
+    assert_eq!(item["worksheet"]["prep"]["session_id"].as_i64(), Some(s));
+    assert!(item["worksheet"]["prep"]["seq"].is_null());
+
+    sqlx::query("UPDATE prep_sessions SET deleted_at = now() WHERE id = $1")
+        .bind(s)
+        .execute(db)
+        .await
+        .unwrap();
+
+    let items = find(&app, &token, "鳳梨酥").await;
+    let item = items
+        .iter()
+        .find(|i| i["kind"] == "worksheet" && i["id"].as_i64() == Some(ws))
+        .unwrap_or_else(|| panic!("worksheet {ws} missing from {items:?}"));
+    assert!(item["worksheet"].get("prep").is_none());
+}
