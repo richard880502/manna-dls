@@ -52,8 +52,8 @@ export function SheetText({
   const pressed = useRef(false);
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const [offer, setOffer] = useState<Offer | null>(null);
-  // The pane's scale changes the type size: the height is measured again with it.
-  useAutoGrow(ref, value, { refitKey: useContext(SheetScaleContext) });
+  // The pane's scale changes the type size, and a hidden (narrow screen) pane has no width yet: measured again with both.
+  useAutoGrow(ref, value, { refitOnWidthChange: true, refitKey: useContext(SheetScaleContext) });
 
   const hide = () => setOffer(null);
   const active = note && !disabled;
