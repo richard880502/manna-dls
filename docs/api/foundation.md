@@ -442,12 +442,14 @@ interface ProgressStep {
   note?: string;    // 進行中的補充：「重試中」（同一步的第二次呼叫）、「重出層次不符的題目」、「再判斷一次」、「辨識掃描檔」
   count?: { done: number; total: number };  // 由好幾件組成的一步：配圖中（3／6）、照版型寫各區塊（2／8）、讀範本時的 OCR 頁數
   message?: string; // failed 的一步：原本的錯誤文字（例如工作的 message、這一輪的 error）
+  preview?: string[]; // 這一步寫好的題目（英文，最多 12 行）：產生學習單時「出題」與逐層次的每一層完成就附上，整份還在做時頁面先給老師看（#547）
 }
 interface RunProgress {
   steps: ProgressStep[];       // 依執行順序；略過的步驟（沒勾暖身、圖片關閉…）不列出
   current: number | null;      // 正在做的那一步（教學套件兩部分同時進行時是第一個）；結束後是 null
   status: "running" | "done" | "failed";  // 還有步驟在做或還沒做 → running；之後有一步失敗 → failed，否則 done
   queue?: { job_id: number; ahead: number; eta_secs: number | null };  // 只在排隊中才有（見「AI 工作佇列」）
+  estimate_secs?: number;      // 整份學習單通常要多久（秒）：同一種產出最近 30 天內最近 30 次整份產生的中位數（從第一個工作建立到存檔），少於 3 次時沒有；只在學習單還在產生時才有（#547）
 }
 ```
 
@@ -456,6 +458,8 @@ interface RunProgress {
 - `WorksheetState.progress`（`GET /api/worksheets/:id`、產生與重新產生的 202）與 `GET /api/worksheets/:id/jobs` 的 `progress`：這份學習單**最近一次**產生或單區重新產生的步驟。
 - `PrepTurn.progress`（`GET /api/prep-sessions/:id` 等回傳整個對話的端點）：這一輪自己的步驟、它的學習單第一次產生的步驟、照版型的輪次在等的範本，以及 SIOP 自我檢核。**只有頁面還用得到的輪次才有**：還在進行的輪次、SIOP 自我檢核還在跑的輪次、結束不到 60 秒的輪次（頁面看得到結果：全部完成或失敗的那一步），以及做了學習單、結束時間還在圖片工作的逾時上限內（圖片開啟時約 8 分鐘：兩倍 `IMAGE_TIMEOUT_SECS` 加 120 秒）的輪次（配圖可能還在畫）。其他輪次一律 `null`，不為它們查資料庫；需要的那幾輪的學習單步驟與圖片張數各用一個查詢一起讀（`WHERE id = ANY(…)`），所以對話再長，每次輪詢多出的查詢最多兩個。頁面載入時已經結束的產生本來就不顯示進度表。
 - `POST /api/objective-drafts` 多一個選填的 `progress_id`（頁面自己取，8–64 個英數、`-` 或 `_`；格式不對 400）；等待時 `GET /api/objective-drafts/progress/:progress_id` → `{ progress: RunProgress | null }`（只看得到自己的；還沒開始、別人的鍵或結束 15 分鐘後是 `null`）。
+
+**等待時**（#547）：進度表在學習單還在產生時顯示「通常大約 N 分鐘做好」（`estimate_secs`）與「你可以先離開這一頁；做好時，右上角的鈴鐺會通知你。」（老師離開超過 30 秒，做好時寫一則 `worksheet_ready` 通知，見 knowledge.md「通知」）；已完成的步驟有 `preview` 時可以展開「先看看寫好的 N 題」。預估讀 `usage_logs` 的 `worksheet_generated`（部分索引 `usage_logs_worksheet_generated_idx`），每次輪詢一個查詢。
 
 `null`：進度功能之前做的學習單與輪次（欄位是 NULL）、還沒產生過的學習單、找教學資源與直接問 AI。頁面這時照舊顯示原本的「Manna 正在…」與工作列表。
 
