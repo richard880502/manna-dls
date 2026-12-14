@@ -931,6 +931,19 @@ fn sheet_body(sheet: &Sheet, banner: Option<&str>, media: &mut Media<'_>) -> Str
         }
     }
     docx_words(&mut body, &sheet.end_words, teacher);
+    if let Some(t) = &sheet.end_text {
+        body.push_str(PAGE_BREAK);
+        body.push_str(&para(
+            &[run(&t.title, RunStyle::BOLD)],
+            &ParaStyle::default().after(120).keep_next(),
+        ));
+        for (i, p) in t.paragraphs.iter().enumerate() {
+            body.push_str(&para(
+                &[run(&format!("[{}] {}", i + 1, p), RunStyle::default())],
+                &ParaStyle::default().after(120),
+            ));
+        }
+    }
     body
 }
 

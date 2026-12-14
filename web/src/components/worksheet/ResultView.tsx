@@ -201,7 +201,7 @@ export function ResultView({
         </section>
       )}
 
-      <article id={sheetPanelId} className="ws" lang="en" aria-label={sheetName}>
+      <article id={sheetPanelId} className={audience === "student" ? "ws is-student" : "ws"} lang="en" aria-label={sheetName}>
         <SheetTitle value={state.title} onChange={ws.setTitle} />
         <p className="ws-meta">
           <span>Class ______</span>

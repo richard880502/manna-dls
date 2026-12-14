@@ -9,10 +9,10 @@ export const worksheetRequestsApi = {
   exportWorksheet: (id: number, query: WsExportQuery) =>
     download(`/worksheets/${id}/export`, { ...query }, `worksheet.${query.format}`),
   worksheetExportOptions: (id: number) => get<{ activity: boolean }>(`/worksheets/${id}/export-options`),
-  exportWorksheetBundle: (id: number, level: WsLevel, parts: WsExportPart[]) =>
+  exportWorksheetBundle: (id: number, level: WsLevel, parts: WsExportPart[], withText = false) =>
     download(
       `/worksheets/${id}/export-bundle`,
-      { level, parts: parts.join(",") },
+      { level, parts: parts.join(","), ...(withText ? { with_text: true } : {}) },
       `worksheet.${parts.length > 1 ? "zip" : parts[0]?.endsWith("-pdf") ? "pdf" : "docx"}`,
     ),
 };

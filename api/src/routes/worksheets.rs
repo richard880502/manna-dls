@@ -448,6 +448,8 @@ pub async fn export_options(
 pub struct ExportBundleQuery {
     parts: String,
     level: Option<String>,
+    /// 「列印時附上課文」 (issue #544).
+    with_text: Option<bool>,
 }
 
 pub async fn export_bundle(
@@ -486,6 +488,7 @@ pub async fn export_bundle(
                 audience: Some(audience.to_string()),
                 format: None,
                 base: None,
+                with_text: q.with_text,
             };
             sheets.push((audience, decorated(&ws, &latest.content, &q, &slots)?));
         }

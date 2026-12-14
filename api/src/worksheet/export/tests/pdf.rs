@@ -779,3 +779,44 @@ fn a_word_list_that_repeats_the_key_vocabulary_is_not_printed() {
     let xml = document(docx(&s).unwrap());
     assert!(xml.contains(">Key Vocabulary<") && !xml.contains("Word bank"));
 }
+
+// Issue #544: the reading text must start on a page of its own, never sharing one with the questions.
+#[test]
+fn the_reading_text_starts_on_a_page_of_its_own() {
+    use crate::worksheet::assemble::SheetText;
+
+    let mut s = sheet(Audience::Student);
+    s.end_text = Some(SheetText {
+        title: "The Umbrella Stand".into(),
+        paragraphs: vec![
+            "Mrs. Lin opened a small stand.".into(),
+            "Everyone laughed.".into(),
+        ],
+    });
+
+    let texts = pdf_texts(&s);
+    let last_question = texts
+        .iter()
+        .filter(|(_, _, _, t)| t.contains("Question 30"))
+        .map(|(p, ..)| *p)
+        .max()
+        .unwrap();
+    let reading = texts
+        .iter()
+        .find(|(_, _, _, t)| t.contains("[1] Mrs. Lin"))
+        .map(|(p, ..)| *p)
+        .unwrap();
+    assert!(
+        reading > last_question,
+        "the reading text must start on a page after the last question (last question on page {last_question}, reading text on page {reading})"
+    );
+
+    let mut plain = sheet(Audience::Student);
+    plain.end_text = None;
+    assert!(
+        pdf_texts(&plain)
+            .iter()
+            .all(|(_, _, _, t)| !t.contains("[1] Mrs. Lin")),
+        "no reading text may be drawn when the sheet does not ask for one"
+    );
+}

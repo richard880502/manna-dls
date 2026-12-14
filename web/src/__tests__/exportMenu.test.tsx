@@ -17,6 +17,25 @@ function setup(props: Partial<React.ComponentProps<typeof ExportMenu>> = {}) {
 }
 
 describe("worksheet export", () => {
+  it("列印時附上課文 is off by default and sends with_text when ticked", async () => {
+    const file = { blob: new Blob(["x"]), filename: "worksheet.pdf" };
+    const single = vi.spyOn(api, "exportWorksheet").mockResolvedValue(file);
+    const bundle = vi.spyOn(api, "exportWorksheetBundle").mockResolvedValue(file);
+    const { user } = setup();
+    await user.click(screen.getByRole("button", { name: "匯出" }));
+    await user.click(screen.getByRole("checkbox", { name: "學生版 Word" }));
+    expect(screen.getByRole("checkbox", { name: "列印時附上課文" })).not.toBeChecked();
+    await user.click(screen.getByRole("button", { name: "下載" }));
+    expect(single).toHaveBeenCalledWith(9, { format: "docx", level: "standard", audience: "student" });
+    expect(single.mock.calls[0]?.[1]).not.toHaveProperty("with_text");
+    await user.click(screen.getByRole("button", { name: "匯出" }));
+    await user.click(screen.getByRole("checkbox", { name: "學生版 Word" }));
+    await user.click(screen.getByRole("checkbox", { name: "學生版 PDF" }));
+    await user.click(screen.getByRole("checkbox", { name: "列印時附上課文" }));
+    await user.click(screen.getByRole("button", { name: "下載 ZIP" }));
+    expect(bundle).toHaveBeenCalledWith(9, "standard", ["student-docx", "student-pdf"], true);
+  });
+
   it("opens the accessible chooser by keyboard and returns focus on Escape", async () => {
     const { user } = setup({ levelLabel: "基礎版" });
     const trigger = screen.getByRole("button", { name: "匯出" });
@@ -24,7 +43,9 @@ describe("worksheet export", () => {
     trigger.focus();
     await user.keyboard("{Enter}");
     const dialog = within(screen.getByRole("dialog", { name: "匯出：基礎版" }));
-    expect(dialog.getAllByRole("checkbox")).toHaveLength(4);
+    // The four files, then 列印時附上課文 (issue #544).
+    expect(within(dialog.getByRole("group", { name: "要匯出的項目" })).getAllByRole("checkbox")).toHaveLength(4);
+    expect(dialog.getByRole("checkbox", { name: "列印時附上課文" })).not.toBeChecked();
     expect(dialog.getByRole("button", { name: "下載" })).toBeDisabled();
     expect(dialog.getByRole("checkbox", { name: "學生版 Word" })).toHaveFocus();
     await user.keyboard("{Escape}");
@@ -56,7 +77,7 @@ describe("worksheet export", () => {
     await user.click(screen.getByRole("button", { name: "下載 ZIP" }));
     expect(options).toHaveBeenCalledWith(9);
     expect(beforeExport).toHaveBeenCalledTimes(1);
-    expect(bundle).toHaveBeenCalledExactlyOnceWith(9, "standard", ["activity", "student-docx", "teacher-pdf"]);
+    expect(bundle).toHaveBeenCalledExactlyOnceWith(9, "standard", ["activity", "student-docx", "teacher-pdf"], false);
     expect(save).toHaveBeenCalledExactlyOnceWith(file.blob, file.filename);
   });
 

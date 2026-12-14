@@ -33,6 +33,7 @@ export function ExportMenu({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<WsExportPart[]>([]);
+  const [withText, setWithText] = useState(false);
   const [activity, setActivity] = useState(false);
   const [activityError, setActivityError] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -66,8 +67,9 @@ export function ExportMenu({
             format: single.id.endsWith("-pdf") ? "pdf" : "docx",
             level,
             audience: single.id.startsWith("student-") ? "student" : "teacher",
+            ...(withText ? { with_text: true } : {}),
           })
-        : await api.exportWorksheetBundle(worksheetId, level, selected);
+        : await api.exportWorksheetBundle(worksheetId, level, selected, withText);
       saveBlob(blob, filename);
     } catch (err) {
       onError(err instanceof Error && !("status" in err) ? `沒有匯出：${err.message}` : errorMessage(err));
@@ -87,6 +89,7 @@ export function ExportMenu({
         disabled={disabled || busy}
         onClick={() => {
           setSelected([]);
+          setWithText(false);
           setActivity(false);
           setActivityError(false);
           setOpen(true);
@@ -116,6 +119,11 @@ export function ExportMenu({
               </label>
             )}
           </fieldset>
+          <label className="ws-export-text">
+            <input type="checkbox" checked={withText} onChange={(e) => setWithText(e.target.checked)} />
+            列印時附上課文
+          </label>
+          <p className="quiet-note">預設不附：課文可能有著作權，只在需要時附上。</p>
           {activityError && <p role="status">無法確認是否有可匯出的課堂活動。</p>}
           {footnote && <p className="quiet-note">{footnote}</p>}
           <div className="button-row">

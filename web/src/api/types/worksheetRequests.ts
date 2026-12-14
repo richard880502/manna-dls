@@ -112,4 +112,6 @@ export interface WsExportQuery {
   audience: WsAudience;
   /** 疊加式教師版：拿哪一個版本當底稿（只限教師版） */
   base?: WsLevel;
+  /** 列印時附上課文（#544）：true 時在檔案最後另起一頁印出課文 */
+  with_text?: boolean;
 }

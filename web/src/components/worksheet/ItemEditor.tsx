@@ -88,7 +88,7 @@ export function ItemEditor({
               polish={{ field: "item_support", kind: "hint", block_id: blockId, item_id: item.id }}
               note={{ block_id: blockId, field: "item", item_id: item.id, offsets: false, onNote: setDraft }}
               value={hint}
-              placeholder="Hint: …"
+              placeholder="給需要的學生的英文提示：去哪裡找、注意什麼"
               disabled={locked}
               onChange={(text) => changeItem((it) => ({ ...it, hint: text }))}
             />

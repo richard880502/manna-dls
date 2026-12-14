@@ -1,6 +1,7 @@
 //! Sentence-frame helpers shared by the checks and the assembly.
 
 use crate::text::norm;
+use crate::worksheet::{BlockKind, Content};
 // ---------------------------------------------------------------- 填空題: a blank to write in
 
 /// The blank the prompts ask a fill-in item to show where the answer goes.
@@ -449,4 +450,245 @@ pub fn without_own_number(prompt: &str) -> &str {
 
 pub(crate) fn word_count(s: &str) -> usize {
     s.split_whitespace().count()
+}
+
+/// One of the five share frames (issue #543): `text` as the PI wrote it, `lead` the words it
+/// starts with (its opening) and `close` its thank-you (the sentences after the last blank).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShareFrame {
+    pub text: &'static str,
+    pub lead: &'static str,
+    pub close: &'static str,
+}
+
+/// The five share frames, in the order they take turns down a worksheet.
+pub const SHARE_FRAMES: [ShareFrame; 5] = [
+    ShareFrame {
+        text: "Hello, everyone. My answer is ___ because ___. Thank you.",
+        lead: "Hello, everyone.",
+        close: "Thank you.",
+    },
+    ShareFrame {
+        text: "I'd like to share my answer. I think ___. The story says ___. Thanks for listening.",
+        lead: "I'd like to share my answer.",
+        close: "Thanks for listening.",
+    },
+    ShareFrame {
+        text: "My idea is ___. One reason is ___. Thank you for listening.",
+        lead: "My idea is",
+        close: "Thank you for listening.",
+    },
+    ShareFrame {
+        text: "I chose ___. In the text, ___, so ___. That's all. Thank you.",
+        lead: "I chose",
+        close: "That's all. Thank you.",
+    },
+    ShareFrame {
+        text: "Let me tell you what I found. ___, because ___. Thanks, everyone.",
+        lead: "Let me tell you what I found.",
+        close: "Thanks, everyone.",
+    },
+];
+
+/// The words of `s` once normalised: lowercased, split on every character that is neither
+/// alphanumeric nor `'`, with `'` trimmed off both ends of each piece and empty pieces dropped.
+/// "That's all. Thank you." → ["that's", "all", "thank", "you"].
+fn share_words(s: &str) -> Vec<String> {
+    let flat: String = norm(s)
+        .to_lowercase()
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '\'' {
+                c
+            } else {
+                ' '
+            }
+        })
+        .collect();
+    flat.split(' ')
+        .map(|piece| piece.trim_matches('\''))
+        .filter(|piece| !piece.is_empty())
+        .map(|piece| piece.to_string())
+        .collect()
+}
+
+/// True when `frame` keeps the opening and thank-you of its slot and has a blank between them;
+/// the answer and reason in the middle may be adapted to the question.
+pub fn fits_share_frame(frame: &str, slot: usize) -> bool {
+    let f = SHARE_FRAMES[slot % 5];
+    if !has_blank_marker(frame) {
+        return false;
+    }
+    let words = share_words(frame);
+    let lead = share_words(f.lead);
+    let close = share_words(f.close);
+    if words.len() <= lead.len() + close.len() {
+        return false;
+    }
+    if !words.starts_with(&lead) {
+        return false;
+    }
+    let mut tail: Vec<&str> = Vec::new();
+    for sentence in sentences(frame).iter().rev().copied() {
+        if has_blank_marker(sentence) {
+            break;
+        }
+        tail.push(sentence);
+    }
+    tail.reverse();
+    share_words(&tail.join(" ")) == close
+}
+
+/// Makes a freshly generated worksheet's frames take turns through the five share frames
+/// (issue #543); called once on a generated worksheet before it is saved, never on the
+/// teacher's edits.
+pub fn rotate_share_frames(content: &mut Content) -> usize {
+    let mut replaced = 0usize;
+    let mut slot = 0usize;
+    for block in &mut content.blocks {
+        if !block.enabled || matches!(block.kind, BlockKind::Warmup) {
+            continue;
+        }
+        for item in &mut block.items {
+            if !item.frame.trim().is_empty() && !fits_share_frame(&item.frame, slot) {
+                item.frame = SHARE_FRAMES[slot % 5].text.to_string();
+                replaced += 1;
+            }
+            slot += 1;
+        }
+    }
+    replaced
+}
+
+#[cfg(test)]
+mod share_frame_tests {
+    use super::*;
+    use crate::worksheet::{Block, BlockKind, Content, Item};
+
+    fn item(frame: &str) -> Item {
+        Item {
+            frame: frame.to_string(),
+            ..Default::default()
+        }
+    }
+
+    fn block(kind: BlockKind, enabled: bool, frames: &[&str]) -> Block {
+        Block {
+            kind,
+            enabled,
+            items: frames.iter().map(|frame| item(frame)).collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn every_share_frame_fits_its_own_slot_only() {
+        for i in 0..5 {
+            assert!(
+                fits_share_frame(SHARE_FRAMES[i].text, i),
+                "frame {} rejected by its own slot {}",
+                i,
+                i
+            );
+            assert!(
+                fits_share_frame(SHARE_FRAMES[i].text, i + 5),
+                "frame {} rejected by the wrapped slot {}",
+                i,
+                i + 5
+            );
+            for j in 0..5 {
+                if j != i {
+                    assert!(
+                        !fits_share_frame(SHARE_FRAMES[i].text, j),
+                        "frame {} wrongly accepted by slot {}",
+                        i,
+                        j
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_adapted_middle_fits_but_a_changed_opening_or_closing_does_not() {
+        assert!(fits_share_frame(
+            "Hello, everyone. The three risks are ___, ___, and ___ because ___. Thank you.",
+            0
+        ));
+        assert!(fits_share_frame(
+            "Hello, everyone. I think the map was a better choice because ___. / I don't think the map was a better choice because ___. Thank you.",
+            0
+        ));
+        assert!(!fits_share_frame(
+            "Hi, everyone. My answer is ___ because ___. Thank you.",
+            0
+        ));
+        assert!(!fits_share_frame(
+            "Hello, everyone. My answer is ___ because ___. Thank you very much.",
+            0
+        ));
+        assert!(!fits_share_frame(
+            "Hello, everyone. My answer is ___ because ___. That's all. Thank you.",
+            0
+        ));
+        assert!(!fits_share_frame(
+            "Hello, everyone. My answer is clear. Thank you.",
+            0
+        ));
+        assert!(fits_share_frame(
+            "I chose ___. In the text, ___, so ___. That’s all. Thank you.",
+            3
+        ));
+    }
+
+    #[test]
+    fn rotate_share_frames_takes_turns_over_the_worksheet() {
+        let mut content = Content {
+            blocks: vec![
+                block(BlockKind::Warmup, true, &["Warm up with ___."]),
+                block(
+                    BlockKind::Activity,
+                    true,
+                    &[
+                        "Hello, everyone. The main idea is ___ because ___. Thank you.",
+                        "Hi, everyone. I think ___. Thanks for listening.",
+                        "",
+                        SHARE_FRAMES[3].text,
+                    ],
+                ),
+                block(BlockKind::Activity, false, &["Skip ___ here."]),
+                block(
+                    BlockKind::Activity,
+                    true,
+                    &[
+                        SHARE_FRAMES[0].text,
+                        "Hello, everyone. My answer is ___ because ___. Thank you.",
+                    ],
+                ),
+                block(BlockKind::ExitTicket, true, &[SHARE_FRAMES[4].text]),
+            ],
+            ..Default::default()
+        };
+        let replaced = rotate_share_frames(&mut content);
+        assert_eq!(replaced, 3);
+        let frames: Vec<&str> = content
+            .blocks
+            .iter()
+            .flat_map(|b| b.items.iter().map(|i| i.frame.as_str()))
+            .collect();
+        assert_eq!(
+            frames,
+            vec![
+                "Warm up with ___.",
+                "Hello, everyone. The main idea is ___ because ___. Thank you.",
+                SHARE_FRAMES[1].text,
+                "",
+                SHARE_FRAMES[3].text,
+                "Skip ___ here.",
+                SHARE_FRAMES[4].text,
+                "Hello, everyone. My answer is ___ because ___. Thank you.",
+                SHARE_FRAMES[1].text,
+            ]
+        );
+    }
 }

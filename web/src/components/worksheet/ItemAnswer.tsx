@@ -22,16 +22,17 @@ const letter = (i: number) => String.fromCharCode(65 + (i % 26));
 
 /** What the prompt field says while it is empty: what this format asks for. */
 const PROMPT_PLACEHOLDER: Record<string, string> = {
-  填空題: "A sentence with a ______ to fill in",
-  選擇題: "Question (students choose one answer)",
-  是非題: "Statement (students mark it true or false)",
-  配對題: "Items to match: 1. …  2. …  3. …",
-  簡答題: "Question",
-  表格整理: "Complete a table with two columns: Pros and Cons. (what each row asks for)",
-  圖像組織: "What to draw or fill in",
-  段落寫作: "Writing task",
+  填空題: "給學生的英文句子，用 ______ 標出要填的地方",
+  選擇題: "給學生的英文題目（學生選一個答案）",
+  是非題: "給學生判斷對錯的英文敘述",
+  配對題: "要配對的英文項目：1. …  2. …  3. …",
+  簡答題: "給學生的英文題目",
+  表格整理: "給學生的英文作答指示：表格有哪幾欄、每一列要寫什麼",
+  圖像組織: "給學生的英文作答指示：要畫或填什麼",
+  段落寫作: "給學生的英文寫作題目",
 };
-export const promptPlaceholder = (format: string | null) => (format && PROMPT_PLACEHOLDER[format]) || "Question";
+/** What a question's empty field asks for, in Chinese (issue #543); never printed. */
+export const promptPlaceholder = (format: string | null) => (format && PROMPT_PLACEHOLDER[format]) || "給學生的英文題目";
 
 /**
  * The choices under a question, printed (A), (B), …: edited one by one, for the formats that use
@@ -89,7 +90,7 @@ export function ChoicesArea({
             <SheetText
               label={`選項 ${letter(i)}（題目 ${no}）`}
               value={o}
-              placeholder={`Option ${letter(i)}`}
+              placeholder={`選項 ${letter(i)}（英文）`}
               disabled={disabled}
               onChange={(text) => setOptions(item.options.map((x, j) => (j === i ? text : x)))}
             />

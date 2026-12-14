@@ -858,11 +858,27 @@ async fn directions_written_as_sentence_frames_join_the_steps() {
         .as_str()
         .unwrap()
         .contains("句型框架裡寫了作答步驟"));
-    let activities: Vec<Value> = blocks(&state)
-        .into_iter()
+    let all = blocks(&state);
+    let steps_of = |b: &Value| -> Vec<String> {
+        b["scaffolds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|s| s["type"] == "procedural")
+            .flat_map(|s| s["steps"].as_array().unwrap())
+            .map(|s| s.as_str().unwrap().to_string())
+            .collect()
+    };
+    let activities: Vec<Value> = all
+        .iter()
         .filter(|b| b["kind"] == "activity")
+        .cloned()
         .collect();
     assert!(!activities.is_empty());
+    let directions = [
+        "Identify the main idea in the first sentence.",
+        "Use one detail from the text as evidence.",
+    ];
     for b in &activities {
         let scaffolds = b["scaffolds"].as_array().unwrap();
         let frames = scaffolds
@@ -870,19 +886,24 @@ async fn directions_written_as_sentence_frames_join_the_steps() {
             .find(|s| s["kind"] == "句型框架")
             .unwrap_or_else(|| panic!("{b}"));
         assert_eq!(frames["content"], "The writer says ___ in order to ___.");
-        let steps: Vec<&str> = scaffolds
-            .iter()
-            .filter(|s| s["type"] == "procedural")
-            .flat_map(|s| s["steps"].as_array().unwrap())
-            .map(|s| s.as_str().unwrap())
-            .collect();
-        for direction in [
-            "Identify the main idea in the first sentence.",
-            "Use one detail from the text as evidence.",
-        ] {
-            assert!(steps.contains(&direction), "{steps:?}");
-        }
     }
+    // The directions join the steps; a block right after one that has them leaves them out
+    // (issue #544: no step repeats from one block to the next, the warm-up included).
+    let mut before: Vec<String> = Vec::new();
+    let mut joined = false;
+    for b in all.iter().filter(|b| b["enabled"] != false) {
+        let steps = steps_of(b);
+        if b["kind"] == "activity" {
+            for direction in directions {
+                let has = steps.iter().any(|s| s == direction);
+                let had = before.iter().any(|s| s == direction);
+                assert!(has != had, "{steps:?} after {before:?}");
+                joined |= has;
+            }
+        }
+        before = steps;
+    }
+    assert!(joined, "the directions joined the steps of some block");
     let printed = sheet(&app, &t, id, "standard", "student").await;
     assert!(!printed.to_string().contains("Use this frame"));
 }
@@ -2616,4 +2637,75 @@ async fn a_malformed_vocabulary_meanings_body_is_a_json_400() {
         .await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
     assert_eq!(v["error"]["code"], "bad_request", "{v}");
+}
+
+/// 列印時附上課文：只有明確要求 with_text 時，docx 匯出（或單一部分的 export-bundle）才會在最後一頁附上課文，且每段以 "[n] " 編號。
+#[tokio::test]
+async fn the_reading_text_is_attached_to_an_export_only_when_asked() {
+    let app = test_app!();
+    let t = app.teacher("T-001", "general").await;
+    let id = direct(&app, &t, &passage("ATTACHED_TEXT_MARKER")).await["id"]
+        .as_i64()
+        .unwrap();
+
+    let mut s = empty_settings();
+    s["levels"] = json!(["standard"]);
+    put_settings(&app, &t, id, s).await;
+    app.generate_and_wait(&t, id).await;
+
+    async fn xml(app: &common::TestApp, t: &str, path: &str) -> String {
+        let (status, _, _, bytes) = raw_get(app, path, t).await;
+        assert_eq!(status, StatusCode::OK);
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut xml = String::new();
+        std::io::Read::read_to_string(&mut zip.by_name("word/document.xml").unwrap(), &mut xml)
+            .unwrap();
+        xml
+    }
+
+    let plain = xml(
+        &app,
+        &t,
+        &format!(
+            "/api/worksheets/{}/export?format=docx&level=standard&audience=student",
+            id
+        ),
+    )
+    .await;
+    assert!(!plain.contains("[1] "));
+
+    let off = xml(
+        &app,
+        &t,
+        &format!(
+            "/api/worksheets/{}/export?format=docx&level=standard&audience=student&with_text=false",
+            id
+        ),
+    )
+    .await;
+    assert!(!off.contains("[1] "));
+
+    let on = xml(
+        &app,
+        &t,
+        &format!(
+            "/api/worksheets/{}/export?format=docx&level=standard&audience=student&with_text=true",
+            id
+        ),
+    )
+    .await;
+    assert!(on.contains("[1] "));
+    assert!(on.contains("ATTACHED_TEXT_MARKER"));
+    assert!(on.contains("w:type=\"page\""));
+
+    let bundle = xml(
+        &app,
+        &t,
+        &format!(
+            "/api/worksheets/{}/export-bundle?level=standard&parts=student-docx&with_text=true",
+            id
+        ),
+    )
+    .await;
+    assert!(bundle.contains("[1] "));
 }

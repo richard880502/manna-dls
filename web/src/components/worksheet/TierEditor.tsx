@@ -14,10 +14,10 @@ const wordsOf = (text: string) => text.split(/[,、]/).map((w) => w.trimStart())
 export type SupportMemory = Map<string, string[]>;
 
 const SUPPORT_PLACEHOLDER: Record<WsSupportKind, string> = {
-  cloze: "The neighbors thought the ___ would be ___.",
-  word_bank: "Use two of these words. (optional)",
-  sentence_frame: "I think ___ because ___.",
-  sentence_starter: "The writer thinks that …",
+  cloze: "克漏字：英文句子，挖空 1–3 個關鍵字（___）",
+  word_bank: "字庫的英文使用說明（可不寫）",
+  sentence_frame: "句型框架：用 ___ 留空的英文句子",
+  sentence_starter: "句首：英文句子的開頭",
   none: "",
 };
 
@@ -114,7 +114,7 @@ export function TierEditor({
               <SheetText
                 label={`字庫 ${no}（用逗號分開）`}
                 value={tier.word_bank.join(", ")}
-                placeholder="Word bank"
+                placeholder="字庫：英文字詞，用逗號分開"
                 disabled={disabled}
                 onChange={(text) => onChange((t) => ({ ...t, word_bank: wordsOf(text) }))}
               />
@@ -138,7 +138,7 @@ export function TierEditor({
             <SheetText
               label={`範句 ${no}（不印出）`}
               value={tier.model_sentence}
-              placeholder="A complete model sentence"
+              placeholder="完整的英文範句"
               disabled={disabled}
               onChange={(model_sentence) => onChange((t) => ({ ...t, model_sentence }))}
             />

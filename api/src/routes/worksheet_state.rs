@@ -145,6 +145,8 @@ pub struct SheetQuery {
     /// advanced) this one is compared with; every support this version adds over it is marked
     /// and a summary card goes on top. Teacher sheets only.
     pub base: Option<String>,
+    /// 「列印時附上課文」 (issue #544): `true` prints the reading text at the end of an export.
+    pub with_text: Option<bool>,
 }
 
 pub(crate) fn sheet_for(ws: &Worksheet, content: &Content, q: &SheetQuery) -> AppResult<Sheet> {
@@ -179,6 +181,9 @@ pub(crate) fn sheet_for(ws: &Worksheet, content: &Content, q: &SheetQuery) -> Ap
         overlay(&mut sheet, &ws.title, content, base);
     }
     keep_original_text(&mut sheet, content, &ws.material);
+    if q.with_text == Some(true) {
+        crate::worksheet::assemble::attach_text(&mut sheet, &ws.material);
+    }
     Ok(sheet)
 }
 

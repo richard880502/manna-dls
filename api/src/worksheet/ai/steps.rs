@@ -659,12 +659,44 @@ pub(super) fn target_of_warmup(w: &CleanWarmup) -> ScaffoldTarget {
     }
 }
 
+/// The share frame each question of the scaffolds step is to follow (issue #543), appended to
+/// the prompt's block list: questions are counted over the targets in order, the warm-up left
+/// out, the same way `frames::rotate_share_frames` counts them on the saved worksheet. Empty
+/// when no line was made.
+pub(super) fn share_frame_plan(targets: &[ScaffoldTarget]) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    let mut slot = 0usize;
+    for target in targets {
+        if target.target == TARGET_WARMUP || target.items.is_empty() {
+            continue;
+        }
+        let mut parts: Vec<String> = Vec::new();
+        for no in 1..=target.items.len() {
+            parts.push(format!("第 {no} 題：句型 {}", slot % 5 + 1));
+            slot += 1;
+        }
+        lines.push(format!("[{}] {}", target.target, parts.join("、")));
+    }
+    if lines.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("口頭分享句型的輪流順序（每一題用哪一個句型，照這個用）：");
+    for line in lines {
+        out.push('\n');
+        out.push_str(&line);
+    }
+    out
+}
+
+/// `whole_sheet`: the targets are the whole worksheet in order (not one block made again), so
+/// the prompt also gets the order in which the share frames take turns ([`share_frame_plan`]).
 pub(super) async fn step_scaffolds(
     run: &Run,
     job_id: i64,
     chosen: &Chosen,
     targets: &[ScaffoldTarget],
     all_answers: &[String],
+    whole_sheet: bool,
 ) -> AppResult<Result<(Vec<RawScaffoldSet>, i64), String>> {
     let ticked = assemble::selected_kinds(&chosen.settings);
     let mut vars = run.common_vars();
@@ -680,14 +712,23 @@ pub(super) async fn step_scaffolds(
                 ticked.join("、")
             },
         ),
-        (
-            "blocks_detail",
-            targets
+        ("blocks_detail", {
+            let mut detail = targets
                 .iter()
                 .map(|t| t.detail.clone())
                 .collect::<Vec<_>>()
-                .join("\n\n"),
-        ),
+                .join("\n\n");
+            let plan = if whole_sheet {
+                share_frame_plan(targets)
+            } else {
+                String::new()
+            };
+            if !plan.is_empty() {
+                detail.push_str("\n\n");
+                detail.push_str(&plan);
+            }
+            detail
+        }),
     ]);
     let names: Vec<String> = targets.iter().map(|t| t.target.clone()).collect();
     let target_items: Vec<TargetItems> = targets
