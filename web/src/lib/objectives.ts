@@ -34,6 +34,15 @@ export function printedObjective(line: string): string {
   return I_CAN_LEAD.exec(line)?.[1] ?? line;
 }
 
+/**
+ * The stored line for what the teacher typed into the field that shows `printedObjective`: the
+ * "I can " the stored line had is put back, unless they typed their own or emptied the field.
+ */
+export function storedObjective(previous: string, typed: string): string {
+  const leads = (s: string) => printedObjective(s) !== s;
+  return typed.trim() === "" || leads(typed) || !leads(previous) ? typed : `I can ${typed}`;
+}
+
 export const OBJECTIVE_KIND_LABEL: Record<ObjectiveKind, string> = { content: "內容目標", language: "語言目標" };
 export const OBJECTIVE_KIND_HINT: Record<ObjectiveKind, string> = {
   content: "學生要理解或完成什麼",

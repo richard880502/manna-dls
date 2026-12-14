@@ -5,6 +5,7 @@ import { Fragment, useContext, useEffect, useRef, useState } from "react";
 import { SheetScaleContext } from "../prep/useSheetScale";
 import { QUOTE_MAX, type SheetSelection } from "../../lib/blockRevise";
 import { snapToWords } from "../../lib/materials";
+import { printedObjective, storedObjective } from "../../lib/objectives";
 
 /** Where a text lives on the sheet, so a selection in it can become a note. */
 export interface NoteTarget {
@@ -36,6 +37,7 @@ export function SheetText({
   lang = "en",
   note,
   polish,
+  hideICan = false,
 }: {
   label: string;
   value: string;
@@ -46,14 +48,17 @@ export function SheetText({
   lang?: string;
   note?: NoteTarget;
   polish?: WorksheetPolishTarget;
+  /** An objective: the field shows the line without its "I can" (the heading says it); the stored line keeps it. */
+  hideICan?: boolean;
 }) {
+  const display = hideICan ? printedObjective(value) : value;
   const ref = useRef<HTMLTextAreaElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const pressed = useRef(false);
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const [offer, setOffer] = useState<Offer | null>(null);
   // The pane's scale changes the type size, and a hidden (narrow screen) pane has no width yet: measured again with both.
-  useAutoGrow(ref, value, { refitOnWidthChange: true, refitKey: useContext(SheetScaleContext) });
+  useAutoGrow(ref, display, { refitOnWidthChange: true, refitKey: useContext(SheetScaleContext) });
 
   const hide = () => setOffer(null);
   const active = note && !disabled;
@@ -105,10 +110,10 @@ export function SheetText({
         rows={1}
         lang={lang}
         aria-label={label}
-        value={value}
+        value={display}
         placeholder={placeholder}
         disabled={disabled}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => onChange(hideICan ? storedObjective(value, e.target.value) : e.target.value)}
         onMouseDown={
           active
             ? () => {
