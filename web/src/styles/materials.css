@@ -554,6 +554,14 @@ mark.anno.is-focused {
   margin-top: var(--space-md);
 }
 
+/* Three equal actions on phones. With larger text they can still wrap. */
+@media (max-width: 30rem) {
+  .materials-add-row > .secondary-button {
+    flex: 1 0 auto;
+    padding-inline: var(--space-xs);
+  }
+}
+
 .material-rows.rows {
   margin-top: var(--space-lg);
 }

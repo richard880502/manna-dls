@@ -4,7 +4,7 @@ import { useId } from "react";
 import { Link, useSearchParams } from "react-router";
 import { api } from "../api/client";
 import type { LessonRun, SchoolClass } from "../api/types";
-import { ErrorText, Loading } from "../components/common";
+import { LoadError, Loading } from "../components/common";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { MetaList } from "../components/MetaList";
 
@@ -82,9 +82,9 @@ export function RecordIndexPage() {
   // 課程反思 (the sidebar): only the lessons that were taught and not yet written up.
   const [params] = useSearchParams();
   const reflectionOnly = params.get("show") === "reflection";
-  const { data: runs, error: loadError } = useLoad(api.listRuns);
+  const { data: runs, error: loadError, reload } = useLoad(api.listRuns);
   const { data: classes } = useLoad(api.listClasses, undefined, { optional: true });
-  if (loadError) return <ErrorText message={loadError} />;
+  if (loadError) return <LoadError message={loadError} retry={reload} />;
   if (!runs) return <Loading />;
 
   const openRuns = reflectionOnly ? [] : runs.filter((r) => r.ended_at === null);

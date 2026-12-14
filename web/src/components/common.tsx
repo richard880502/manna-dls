@@ -24,6 +24,18 @@ export function ErrorText({ message }: { message: string | null | undefined }) {
   );
 }
 
+/** Retry only the failed read. Mutations keep their own confirmation and recovery UI. */
+export function LoadError({ message, retry }: { message: string; retry: () => void }) {
+  return (
+    <div className="load-error">
+      <ErrorText message={message} />
+      <button type="button" className="secondary-button small-button" onClick={retry}>
+        再試一次
+      </button>
+    </div>
+  );
+}
+
 export function Notice({ children, tone = "info" }: { children: ReactNode; tone?: "info" | "success" | "warn" }) {
   return <div className={`notice notice-${tone}`}>{children}</div>;
 }

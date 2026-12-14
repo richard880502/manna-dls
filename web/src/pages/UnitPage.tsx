@@ -4,7 +4,7 @@ import { useCallback, useId, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, errorMessage } from "../api/client";
 import type { Lesson, LessonRun } from "../api/types";
-import { ErrorText, Loading } from "../components/common";
+import { ErrorText, LoadError, Loading } from "../components/common";
 import { Dialog, useDialogGuard } from "../components/Dialog";
 import { MoreMenu } from "../components/library/Cards";
 import { DeleteLessonDialog, DeleteUnitDialog } from "../components/unit/DeleteDialogs";
@@ -113,7 +113,7 @@ function NewLessonForm({
 export function UnitPage() {
   const unitId = Number(useParams().unitId);
   const navigate = useNavigate();
-  const { data, error: loadError, setData } = useLoad(async () => {
+  const { data, error: loadError, reload, setData } = useLoad(async () => {
     const [unit, lessons] = await Promise.all([api.getUnit(unitId), api.listLessons(unitId)]);
     return { unit, lessons };
   }, unitId);
@@ -145,7 +145,7 @@ export function UnitPage() {
 
   const { active: activeClass } = useActiveClass(unit);
 
-  if (loadError) return <ErrorText message={loadError} />;
+  if (loadError) return <LoadError message={loadError} retry={reload} />;
   if (!unit || !lessons) return <Loading />;
 
   // The lesson to carry on with: the first one not taught yet (in this class, when there is one).

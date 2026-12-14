@@ -1,3 +1,4 @@
+import { useLoadRetry } from "../lib/useLoad";
 import { date, shortDate } from "../lib/time";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
@@ -7,7 +8,7 @@ import { ClassForm } from "../components/classes/ClassForm";
 import { ClassProfile, useClassProfile } from "../components/classes/ClassProfile";
 import { ClassUnits } from "../components/classes/ClassUnits";
 import { NextLesson } from "../components/classes/NextLesson";
-import { ErrorText, Loading, Notice } from "../components/common";
+import { ErrorText, LoadError, Loading, Notice } from "../components/common";
 import { LeaveConfirm, useLeaveGuard } from "../components/LeaveGuard";
 import { useApp } from "../context/AppContext";
 import { classSubtitle } from "../lib/classes";
@@ -25,7 +26,7 @@ export function ClassPage() {
   const { setCurrentClassId } = useApp();
   const [detail, setDetail] = useState<ClassDetail | null>(null);
   useDocumentTitle(detail?.name ?? "班級");
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const { loadError, setLoadError, attempt, retryLoad } = useLoadRetry();
   const [runs, setRuns] = useState<LessonRun[]>([]);
 
   const patchClass = (c: SchoolClass) => setDetail((prev) => (prev ? { ...prev, ...c } : prev));
@@ -57,7 +58,7 @@ export function ClassPage() {
     return () => {
       alive = false;
     };
-  }, [classId, setCurrentClassId, setProfile]);
+  }, [classId, setCurrentClassId, setProfile, attempt, setLoadError]);
 
   async function saveSettings(body: CreateClassRequest): Promise<string | null> {
     try {
@@ -85,7 +86,7 @@ export function ClassPage() {
     }
   }
 
-  if (loadError) return <ErrorText message={loadError} />;
+  if (loadError) return <LoadError message={loadError} retry={retryLoad} />;
   if (!detail) return <Loading />;
 
   const archived = detail.archived_at !== null;

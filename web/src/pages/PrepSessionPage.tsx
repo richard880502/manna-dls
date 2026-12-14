@@ -5,7 +5,7 @@ import { Icon } from "../components/Icon";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { api } from "../api/client";
 import type { PrepTurn } from "../api/types";
-import { ErrorText, Loading } from "../components/common";
+import { ErrorText, LoadError, Loading } from "../components/common";
 import { RunProgressPanel, useRunPanel } from "../components/RunProgress";
 import { MaterialViewer } from "../components/material/MaterialViewer";
 import {
@@ -78,7 +78,7 @@ function PrepSessionView({ id, openedSheet }: { id: number; openedSheet: SheetTo
   // saved version.
   const editFlush = useRef<SheetFlush | null>(null);
   const {
-    session, apply, loadError, sending, setSending, sendError, setSendError, pollError,
+    session, apply, loadError, retryLoad, sending, setSending, sendError, setSendError, pollError,
     lastTurn, following, refreshSession, flash, pickedTurn, setPickedTurn, send,
     undoTurn, undone, afterVersionRestore,
   } = usePrepSession(id, editFlush, openedSheet?.worksheetId);
@@ -173,7 +173,7 @@ function PrepSessionView({ id, openedSheet }: { id: number; openedSheet: SheetTo
   if (loadError && !session) {
     return (
       <>
-        <ErrorText message={loadError} />
+        <LoadError message={loadError} retry={retryLoad} />
         <p className="after-rows">
           <Link to="/prep">回我的作品</Link>
         </p>

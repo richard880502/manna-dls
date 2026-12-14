@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { Thumbs } from "../../api/types";
 import { copyText } from "../../lib/download";
@@ -78,6 +78,11 @@ export function SectionTools({
   // what a teacher presses most, so they carry the weight.
   const itemClass = inMenu ? "popover-item" : "prep-tool";
   const { open, toggle, close, rootRef, triggerRef, onBlur } = menu;
+  const panelRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (open) panelRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [open]);
+
   const closeAndFocus = useCallback(() => {
     close();
     triggerRef.current?.focus();
@@ -155,6 +160,7 @@ export function SectionTools({
           </button>
           {/* Always mounted (hidden): an item may own a dialog that outlives the menu. */}
           <div
+            ref={panelRef}
             className="popover prep-more-popover"
             id={`${ids}-more`}
             role="group"

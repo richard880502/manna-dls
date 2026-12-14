@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import type { CommunityCard, CommunityMeta, CommunitySort } from "../../api/types";
 import { LEVEL_LABEL } from "../../lib/worksheet";
-import { ErrorText, Loading } from "../common";
+import { ErrorText, LoadError, Loading } from "../common";
 import { SearchField } from "../search/SearchField";
 import { useSearchText } from "../search/useSearchText";
 import { useSearchSort } from "../search/useSearchSort";
@@ -88,12 +88,7 @@ export function BrowseTab({ kind, teacher = "" }: { kind: CommunityListKind; tea
       </div>
 
       <ErrorText message={actions.error} />
-      <ErrorText message={list.error} />
-      {list.error && (
-        <button type="button" className="text-link is-plain" onClick={list.retry}>
-          再試一次
-        </button>
-      )}
+      {list.error && <LoadError message={list.error} retry={list.retry} />}
       {items === null && <Loading />}
       {items !== null && (
         <p className="lib-count" role="status">

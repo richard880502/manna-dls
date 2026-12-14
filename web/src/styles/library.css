@@ -89,6 +89,11 @@
   font-size: var(--text-md);
 }
 
+/* Leave space for the clear button only when it is present. */
+.lib-search .lib-search-input:placeholder-shown {
+  padding-right: var(--space-sm);
+}
+
 /* The browser's own clear button: ours is the × beside it. */
 .lib-search-input::-webkit-search-cancel-button {
   appearance: none;
@@ -563,10 +568,6 @@
   margin-top: var(--space-lg);
 }
 
-.lib-error {
-  margin-top: var(--space-sm);
-}
-
 /* ================= picker dialog content ================= */
 .dialog.is-large .lib-tabs {
   margin-top: 0;
@@ -648,6 +649,27 @@
 
   .lib-thumb {
     height: 10rem;
+  }
+
+  /* Keep file types together and give the longer eligibility filter its own row. */
+  .lib-filters:not(.is-tags) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
+  }
+
+  .lib-filters:has([data-filter="fits"]) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .lib-filters-label,
+  .lib-filter[data-filter="fits"] {
+    grid-column: 1 / -1;
+  }
+
+  .lib-filters:not(.is-tags) .lib-filter {
+    justify-content: center;
+    padding-inline: var(--space-2xs);
+    white-space: normal;
   }
 
   /* Tags are many: one row that scrolls sideways, like the categories. The padding keeps the focus

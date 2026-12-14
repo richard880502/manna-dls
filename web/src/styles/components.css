@@ -74,27 +74,26 @@ select.is-small {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .primary-button:hover {
+  .primary-button:not(:disabled, [aria-disabled="true"]):hover {
     background: var(--color-accent-hover);
   }
 
-  .secondary-button:not(:disabled):hover {
+  .secondary-button:not(:disabled, [aria-disabled="true"]):hover {
     border-color: var(--color-ink);
     background: var(--color-field);
   }
 
-  .ghost-button:hover {
+  .ghost-button:not(:disabled, [aria-disabled="true"]):hover {
     background: var(--color-paper-2);
     color: var(--color-ink);
   }
 }
 
-.primary-button:active {
+.primary-button:not(:disabled, [aria-disabled="true"]):active {
   background: var(--color-accent-press);
 }
 
-.secondary-button:active,
-.ghost-button:active {
+:is(.secondary-button, .ghost-button):not(:disabled, [aria-disabled="true"]):active {
   background: var(--color-paper-3);
 }
 
@@ -106,10 +105,7 @@ select.is-small {
   transform: scale(0.97);
 }
 
-.primary-button:disabled,
-.secondary-button:disabled,
-.ghost-button:disabled,
-.decision-button:disabled {
+:is(.primary-button, .secondary-button, .ghost-button, .decision-button):is(:disabled, [aria-disabled="true"]) {
   opacity: 0.55;
   cursor: not-allowed;
 }
@@ -510,6 +506,29 @@ summary {
   background: var(--color-warn-wash);
 }
 
+.notice,
+.error-text,
+.loading-text {
+  overflow-wrap: anywhere;
+}
+
+.load-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-sm);
+  margin-block: var(--space-sm);
+  padding: var(--space-sm);
+  background: var(--color-error-wash);
+  border-radius: var(--radius-control);
+}
+
+.load-error > .error-text {
+  flex: 1 1 14rem;
+  min-width: 0;
+  margin: 0;
+}
+
 .error-text {
   margin-top: var(--space-xs);
   color: var(--color-error);
@@ -523,10 +542,30 @@ summary {
   font-size: var(--text-sm);
 }
 
+.loading-text::before {
+  content: "";
+  display: inline-block;
+  width: 0.85em;
+  height: 0.85em;
+  margin-inline-end: var(--space-xs);
+  vertical-align: -0.08em;
+  border: 2px solid var(--color-accent-rule);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+}
+
 /* A load that finishes quickly never flashes its label: it shows up after 300 ms. */
 @media (prefers-reduced-motion: no-preference) {
   .loading-text {
     animation: manna-reveal 0s linear 300ms backwards;
+  }
+
+  .loading-text::before {
+    animation: loading-spin 900ms linear infinite;
+  }
+
+  @keyframes loading-spin {
+    to { transform: rotate(1turn); }
   }
 
   @keyframes manna-reveal {
@@ -811,7 +850,7 @@ summary {
   font-size: var(--text-sm);
 }
 
-[aria-disabled="true"]:is(.text-link, .primary-button, .secondary-button, .ghost-button, .decision-button) {
+.text-link[aria-disabled="true"] {
   opacity: 0.55;
   cursor: not-allowed;
 }
@@ -1007,6 +1046,21 @@ summary {
   font-weight: var(--weight-strong);
   white-space: nowrap;
   cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .chip,
+  .chip.is-small,
+  .tool-button,
+  .segmented-option {
+    min-height: var(--hit);
+  }
+
+  .segmented-option {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
 }
 
 .tool-button .ui-icon {

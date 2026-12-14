@@ -120,6 +120,26 @@ function selectText(pid: string, quote: string) {
 }
 
 describe("我的教材 (the material library page)", () => {
+  it("recovers the add controls and list together after an outage", async () => {
+    signIn();
+    let offline = true;
+    mockApi({
+      ...baseRoutes(),
+      "GET /api/materials": () => offline ? respond(503, {}) : library(),
+      "GET /api/browse/materials": () => offline ? respond(503, {}) : browse(),
+    });
+    const user = userEvent.setup();
+    const section = await openLibrary();
+    await section.findByText(/無法讀取教材庫設定/);
+    const add = section.getByRole("button", { name: "貼上文字" });
+    expect(add).toBeDisabled();
+    offline = false;
+    await user.click(section.getByRole("button", { name: "再試一次" }));
+    await section.findByRole("article", { name: "The Umbrella Stand" });
+    expect(add).toBeEnabled();
+    expect(section.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("shows the teacher's materials as cards (area=mine) and how much space is left", async () => {
     signIn();
     const api = mockApi({ ...baseRoutes(), "GET /api/materials": library(), "GET /api/browse/materials": browse() });

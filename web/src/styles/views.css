@@ -145,7 +145,7 @@
 }
 
 @media (hover: hover) {
-  .text-link:not(:disabled):hover {
+  .text-link:not(:disabled, [aria-disabled="true"]):hover {
     text-decoration-color: currentColor;
   }
 }
@@ -589,10 +589,6 @@
 .manna-avatar .star {
   width: 1.25rem;
   height: 1.25rem;
-}
-
-.brand-name {
-  font-size: var(--text-lg);
 }
 
 .brand-sub {

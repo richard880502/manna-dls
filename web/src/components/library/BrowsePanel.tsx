@@ -1,3 +1,4 @@
+import { useMediaQuery } from "../../lib/useMediaQuery";
 import { usePoll } from "../../lib/usePoll";
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { api } from "../../api/client";
@@ -12,7 +13,7 @@ import type {
 } from "../../api/types";
 import { ocrConfig, ocrOpen } from "../../lib/ocr";
 import { templateConfig } from "../../lib/templates";
-import { ErrorText } from "../common";
+import { LoadError } from "../common";
 import { Icon, type IconName } from "../Icon";
 import { MaterialCard, SkeletonCards, TemplateCard } from "./Cards";
 import {
@@ -89,7 +90,7 @@ function FilterChips({ filters, onToggle }: { filters: FilterChip[]; onToggle: (
         {FILTER_LABEL}
       </span>
       {filters.map((f) => (
-        <button key={f.id} type="button" className="chip is-small lib-filter" aria-pressed={f.pressed} onClick={() => onToggle(f.id)}>
+        <button key={f.id} type="button" className="chip is-small lib-filter" data-filter={f.id} aria-pressed={f.pressed} onClick={() => onToggle(f.id)}>
           <Icon name={f.icon} />
           {f.label}
         </button>
@@ -129,6 +130,7 @@ function TagChips({ tags, active, onToggle }: { tags: FacetCount[]; active: stri
 interface FrameProps<T> {
   searchLabel: string;
   searchPlaceholder: string;
+  compactPlaceholder: string;
   search: SearchText;
   categories: FacetCount[];
   allCount: number | null;
@@ -157,6 +159,7 @@ interface FrameProps<T> {
 function BrowseFrame<T>({
   searchLabel,
   searchPlaceholder,
+  compactPlaceholder,
   search,
   categories,
   allCount,
@@ -177,10 +180,15 @@ function BrowseFrame<T>({
   layout = "grid",
   renderCard,
 }: FrameProps<T>) {
+  const narrow = useMediaQuery("(max-width: 47.5rem)");
   const { items, total, loading, loadingMore, hasMore, error, loadMore, retry } = result;
   return (
     <div className="lib-browse">
-      <SearchField label={searchLabel} placeholder={searchPlaceholder} search={search} />
+      <SearchField
+        label={searchLabel}
+        placeholder={narrow ? compactPlaceholder : searchPlaceholder}
+        search={search}
+      />
       <CategoryChips chips={categories} allCount={allCount} active={category} onChange={onCategory} />
       <FilterChips filters={filters} onToggle={onFilter} />
       <TagChips tags={tags} active={activeTags} onToggle={onTag} />
@@ -194,16 +202,9 @@ function BrowseFrame<T>({
         </div>
       )}
 
-      {error && (
-        <div className="lib-error">
-          <ErrorText message={error} />
-          <button type="button" className="text-link is-plain" onClick={retry}>
-            再試一次
-          </button>
-        </div>
-      )}
+      {error && !loading && <LoadError message={error} retry={retry} />}
 
-      {items === null && !error && (
+      {items === null && loading && (
         <>
           <p className="sr-only" role="status">
             載入中…
@@ -267,9 +268,12 @@ export function MaterialBrowser({
   layout = "grid",
   labels,
   empty,
+  hasLibraryError = false,
   refreshSignal = 0,
 }: {
   area: MaterialArea;
+  /** The page already offers a single retry for both reads when library settings failed. */
+  hasLibraryError?: boolean;
   /** The actions under each standard card. */
   renderActions?: (card: MaterialCardData) => ReactNode;
   /** A card of the caller's own instead of the standard one (an `<li>`). */
@@ -345,6 +349,7 @@ export function MaterialBrowser({
   return (
     <BrowseFrame
       searchLabel={labels?.search ?? (area === "reference" ? "搜尋平台教材" : "搜尋我的教材")}
+      compactPlaceholder="搜尋標題、內容或標籤"
       searchPlaceholder={
         labels?.placeholder ??
         (area === "reference" ? "搜尋標題、內容或標籤，例如：114 學測、閱讀測驗" : "搜尋我的教材的標題、內容或標籤")
@@ -359,7 +364,7 @@ export function MaterialBrowser({
       tags={facets?.tags ?? []}
       activeTags={tags}
       onTag={(key) => setTags((list) => toggleIn(list, key))}
-      result={result}
+      result={hasLibraryError && result.error ? { ...result, error: null } : result}
       narrowed={narrowed}
       onReset={reset}
       noMatch={NO_MATERIALS}
@@ -456,6 +461,7 @@ export function TemplateBrowser({
   return (
     <BrowseFrame
       searchLabel={area === "platform" ? "搜尋平台範本" : "搜尋我的範本"}
+      compactPlaceholder="搜尋標題、區塊或標籤"
       searchPlaceholder="搜尋範本的標題、區塊或標籤，例如：閱讀理解、三民"
       search={search}
       categories={categoryChips(SAMPLE_CATEGORIES, facets?.categories ?? [], category)}

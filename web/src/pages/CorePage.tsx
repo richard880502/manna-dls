@@ -1,3 +1,4 @@
+import { useLoadRetry } from "../lib/useLoad";
 import { clock, dateTime } from "../lib/time";
 import { InlineConfirm } from "../components/InlineConfirm";
 import { Tabs } from "../components/Tabs";
@@ -13,7 +14,7 @@ import type {
   QuestionId,
   Unit,
 } from "../api/types";
-import { ErrorText, Loading, Notice, PrivacyHint } from "../components/common";
+import { ErrorText, LoadError, Loading, Notice, PrivacyHint } from "../components/common";
 import { CoreCell } from "../components/core/CoreCell";
 import { CoreChanges } from "../components/core/CoreChanges";
 import { CoreRevision } from "../components/core/CoreRevision";
@@ -64,7 +65,7 @@ function CoreEditor({ unitId }: { unitId: number }) {
   const { active: activeClass } = useActiveClass(unit);
   const [questions, setQuestions] = useState<CoreQuestion[]>(FALLBACK_QUESTIONS);
   const [meta, setMeta] = useState<VersionMeta | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const { loadError, setLoadError, attempt, retryLoad } = useLoadRetry();
 
   const [focuses, setFocuses] = useState<FocusState[]>([]);
   const focusesRef = useRef<FocusState[]>([]);
@@ -101,6 +102,10 @@ function CoreEditor({ unitId }: { unitId: number }) {
 
   // ---------- loading ----------
   useEffect(() => {
+    logScaffold("SC-CORE", "show");
+  }, [unitId]);
+
+  useEffect(() => {
     let alive = true;
     api
       .getUnit(unitId)
@@ -128,11 +133,10 @@ function CoreEditor({ unitId }: { unitId: number }) {
         setMeta(version);
       })
       .catch((err: unknown) => alive && setLoadError(errorMessage(err)));
-    logScaffold("SC-CORE", "show");
     return () => {
       alive = false;
     };
-  }, [unitId, rememberUnitType]);
+  }, [unitId, rememberUnitType, attempt, setLoadError]);
 
   // ---------- saving ----------
   const setFocusesSilently = useCallback((updater: (prev: FocusState[]) => FocusState[]) => {
@@ -402,7 +406,7 @@ function CoreEditor({ unitId }: { unitId: number }) {
   }
 
   // ---------- render ----------
-  if (loadError) return <ErrorText message={loadError} />;
+  if (loadError) return <LoadError message={loadError} retry={retryLoad} />;
   if (!meta) return <Loading />;
 
   const route = effectiveRoute(routeChoiceEnabled, unit?.prep_route);

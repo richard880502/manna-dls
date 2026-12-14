@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { Link, useLocation, useNavigate } from "react-router";
 import { api, errorMessage } from "../api/client";
 import type { CreateUnitRequest, SchoolClass, Unit } from "../api/types";
-import { ErrorText, Loading } from "../components/common";
+import { ErrorText, LoadError, Loading } from "../components/common";
 import { Dialog, useDialogGuard } from "../components/Dialog";
 import { MoreMenu } from "../components/library/Cards";
 import { DeleteUnitDialog } from "../components/unit/DeleteDialogs";
@@ -166,7 +166,7 @@ export function LibraryPage() {
   const { setCurrentClassId } = useApp();
   const navigate = useNavigate();
   const location = useLocation();
-  const { data: units, error: loadError, setData: setUnits } = useLoad(api.listUnits);
+  const { data: units, error: loadError, reload, setData: setUnits } = useLoad(api.listUnits);
   const { data: classData } = useLoad(api.listClasses, undefined, { optional: true });
   const classes = classData ?? [];
   const [adding, setAdding] = useState(false);
@@ -289,7 +289,7 @@ export function LibraryPage() {
         />
       )}
 
-      {loadError && <ErrorText message={loadError} />}
+      {loadError && <LoadError message={loadError} retry={reload} />}
       {!units && !loadError && <Loading />}
       {units && units.length === 0 && <p className="empty-line">備課庫還沒有單元。建立第一個單元就能開始備課。</p>}
       {units && units.length > 0 && <h2 className="sr-only">單元</h2>}

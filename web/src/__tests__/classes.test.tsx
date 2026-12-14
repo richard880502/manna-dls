@@ -73,6 +73,19 @@ const expectNoClassField = () => {
 };
 
 describe("班級 (home)", () => {
+  it("retries a failed class list without reloading the page", async () => {
+    signIn();
+    let offline = true;
+    const api = mockApi({ ...baseRoutes(), "GET /api/classes": () => offline ? respond(503, {}) : [] });
+    const user = userEvent.setup();
+    renderApp("/classes");
+    const retry = await screen.findByRole("button", { name: "再試一次" });
+    offline = false;
+    await user.click(retry);
+    expect(await screen.findByRole("button", { name: "新增班級" })).toBeEnabled();
+    expect(api.callsTo("GET", "/api/classes")).toHaveLength(2);
+  });
+
   it("leads with one next lesson, lists the classes as rows, and shows what is not written up yet", async () => {
     signIn();
     mockApi({

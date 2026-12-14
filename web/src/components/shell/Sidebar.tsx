@@ -228,21 +228,21 @@ export function Sidebar({
 
           {/* 社群 is the PI's research switch: off, nothing about it shows. */}
           {communityEnabled && (
-            <SideSection id={`${id}-community`} label="社群">
+            <ul className="side-list" aria-label="社群">
               <SideLink
                 to="/community"
                 icon="community"
                 label="社群分享"
                 current={inside(pathname === "/community", false)}
               />
-            </SideSection>
+            </ul>
           )}
 
           <AboutMeSlot collapsed={collapsed} />
 
           <ul className="side-list side-more">
             <SideGroup id={`${id}-more`} icon="more" label="更多" open={moreOpen} onToggle={() => setMoreOpen((o) => !o)}>
-              <SideSection id={`${id}-resources`} label="教材與範本">
+              <ul className="side-list" aria-label="教材與範本">
                 <SideLink
                   to="/materials"
                   icon="library"
@@ -261,7 +261,7 @@ export function Sidebar({
                   label="學習單範本"
                   current={inside(pathname === "/templates", pathname.startsWith("/templates/"))}
                 />
-              </SideSection>
+              </ul>
               <ul className="side-list">
                 <SideLink
                   to="/classes"

@@ -6,6 +6,7 @@ import type {
   MaterialCard as MaterialCardData,
   TemplateCard as TemplateCardData,
 } from "../../api/types";
+import { LoadError, Loading } from "../common";
 import { Dialog } from "../Dialog";
 import { Cover } from "../community/Cover";
 import type { PickedMaterial } from "../material/MaterialChooser";
@@ -135,17 +136,8 @@ function SavedTemplateBrowser({
           {error}
         </p>
       )}
-      {list.error && (
-        <div className="lib-error">
-          <p className="error-text" role="alert">
-            {list.error}
-          </p>
-          <button type="button" className="text-link is-plain" onClick={list.retry}>
-            再試一次
-          </button>
-        </div>
-      )}
-      {list.items === null && !list.error && <p role="status">載入中…</p>}
+      {list.error && <LoadError message={list.error} retry={list.retry} />}
+      {list.items === null && !list.error && <Loading />}
       {list.items !== null && list.items.length === 0 && !list.error && (
         <div className="com-empty">
           <p>

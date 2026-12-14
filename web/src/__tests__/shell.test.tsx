@@ -232,6 +232,13 @@ describe("app shell: the sidebar", () => {
     expect(menu).toHaveAttribute("aria-expanded", "false");
     expect(document.querySelector(".shell")).not.toHaveClass("is-drawer-open");
 
+    await act(() => router.navigate(-1));
+    expect(menu).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(menu);
+    await user.tab({ shift: true });
+    expect(menu).toHaveAttribute("aria-expanded", "false");
+
     // A navigation that does not come from the drawer closes it too.
     await user.click(menu);
     await act(() => router.navigate("/materials"));

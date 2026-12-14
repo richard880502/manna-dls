@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
+import { useLoad } from "../../lib/useLoad";
 import { api, errorMessage } from "../../api/client";
 import type { Material, MaterialDetail, MaterialLibrary, MaterialPurpose } from "../../api/types";
 import {
@@ -17,27 +18,8 @@ import { MetaList } from "../MetaList";
 
 /** The teacher's library as the server reports it: materials, usage, limits, whether uploads work. */
 export function useMaterialLibrary() {
-  const [library, setLibrary] = useState<MaterialLibrary | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [seq, setSeq] = useState(0);
-  useEffect(() => {
-    let alive = true;
-    api
-      .listLibraryMaterials()
-      .then((lib) => {
-        if (!alive) return;
-        setLibrary(lib);
-        setError(null);
-      })
-      .catch((err: unknown) => {
-        if (alive) setError(errorMessage(err));
-      });
-    return () => {
-      alive = false;
-    };
-  }, [seq]);
-  const reload = useCallback(() => setSeq((n) => n + 1), []);
-  return { library, error, reload };
+  const { data: library, error, reload, loading } = useLoad(() => api.listLibraryMaterials(), undefined, { keepPrevious: true });
+  return { library, error, reload, loading };
 }
 
 export type AddWay = "upload" | "paste" | "link";

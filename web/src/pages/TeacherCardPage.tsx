@@ -6,7 +6,7 @@ import { BrowseTab } from "../components/community/BrowseTab";
 import { ReportButton } from "../components/community/ReportDialog";
 import { ResourceTab } from "../components/community/ResourceTab";
 import { TeacherCardHeader } from "../components/community/TeacherCardView";
-import { ErrorText, Loading } from "../components/common";
+import { LoadError, Loading } from "../components/common";
 import { useApp } from "../context/AppContext";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useLoad } from "../lib/useLoad";
@@ -24,7 +24,7 @@ export function TeacherCardPage() {
   const ids = useId();
   // Kept in local state, not in the address: the card page has nothing else to remember.
   const [kind, setKind] = useState<CardKind>("worksheets");
-  const { data, error } = useLoad(() => api.community.teacher(key), key);
+  const { data, error, reload } = useLoad(() => api.community.teacher(key), key);
   useDocumentTitle(data?.name ?? "名片");
   // Every hook above runs on each render, so the two early returns come after them.
   if (config === null) return <Loading />;
@@ -42,7 +42,7 @@ export function TeacherCardPage() {
     ) : (
       <>
         {back}
-        <ErrorText message={error} />
+        <LoadError message={error} retry={reload} />
       </>
     );
   }

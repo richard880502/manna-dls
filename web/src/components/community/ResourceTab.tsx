@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import type { ResourceCard, ResourceSort } from "../../api/types";
-import { ErrorText, Loading } from "../common";
+import { ErrorText, LoadError, Loading } from "../common";
 import { SearchField } from "../search/SearchField";
 import { useSearchSort } from "../search/useSearchSort";
 import { useSearchText } from "../search/useSearchText";
@@ -52,12 +52,7 @@ export function ResourceTab({ kind, teacher = "" }: { kind: "explore" | "saved" 
       </div>
 
       <ErrorText message={list.actionError} />
-      <ErrorText message={list.error} />
-      {list.error && (
-        <button type="button" className="text-link is-plain" onClick={list.retry}>
-          再試一次
-        </button>
-      )}
+      {list.error && <LoadError message={list.error} retry={list.retry} />}
       {items === null && <Loading />}
       {items !== null && (
         <p className="lib-count" role="status">
