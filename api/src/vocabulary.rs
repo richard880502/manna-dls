@@ -731,6 +731,28 @@ fn sentence_start(chars: &[char], p: usize) -> bool {
         || (prev == ')' && i >= 2 && chars[i - 2].is_ascii_digit())
 }
 
+/// Short words that stay lower-case in a Title Case heading.
+const HEADING_SMALL_WORDS: &[&str] = &[
+    "a", "an", "the", "of", "in", "on", "at", "to", "for", "by", "and", "or", "but", "with", "from",
+];
+
+/// Whether a line is a Title Case heading ("Part B · Look Closer", "Find the Facts"): at least two
+/// capitalised words and no lower-case word besides the small ones. On such a line a capitalised
+/// word the list knows is not a name signal; one the list does not know still is.
+fn title_case_line(line: &[char]) -> bool {
+    let line: String = line.iter().collect();
+    let (mut caps, mut other) = (0, 0);
+    for w in line.split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '’')) {
+        match w.chars().next() {
+            Some(c) if c.is_ascii_uppercase() => caps += 1,
+            Some(c) if c.is_ascii_lowercase() && !HEADING_SMALL_WORDS.contains(&w) => other += 1,
+            Some(c) if !c.is_ascii() && c.is_alphabetic() => other += 1,
+            _ => {}
+        }
+    }
+    caps >= 2 && other == 0
+}
+
 fn strip_contraction(low: &str) -> String {
     let base = if low.contains('\'') {
         CONTRACTION_SUFFIXES
@@ -793,6 +815,14 @@ pub fn analyze(text: &str, lex: &Lexicon, target: u8) -> Analysis {
             .filter(|(_, c)| **c == '\n')
             .map(|(i, _)| i + 1),
     );
+    let title_lines: Vec<bool> = line_starts
+        .iter()
+        .enumerate()
+        .map(|(i, a)| {
+            let b = line_starts.get(i + 1).map_or(chars.len(), |b| b - 1);
+            title_case_line(&chars[*a..b.max(*a)])
+        })
+        .collect();
     let pos_of = |off: usize| -> (usize, usize) {
         let line = line_starts.partition_point(|s| *s <= off) - 1;
         (line + 1, off - line_starts[line] + 1)
@@ -864,6 +894,7 @@ pub fn analyze(text: &str, lex: &Lexicon, target: u8) -> Analysis {
             continue;
         }
         let initial = sentence_start(&chars, t.start);
+        let heading = title_lines[pos_of(t.start).0 - 1];
         let hit = lookup(lex, &base_raw);
         if let Some(category) = lex.appendix.get(&low) {
             let applies = is_cap || LOWERCASE_APPENDIX.contains(&category.as_str());
@@ -880,12 +911,17 @@ pub fn analyze(text: &str, lex: &Lexicon, target: u8) -> Analysis {
         }
         // Capitalised mid-sentence and not listed as such (unknown, or reachable only through
         // rules): a name.
-        if is_cap && !initial && hit.as_ref().is_none_or(|h| h.matched != Match::Exact) {
+        if is_cap
+            && !initial
+            && hit
+                .as_ref()
+                .is_none_or(|h| !heading && h.matched != Match::Exact)
+        {
             proper.push((raw, at(t.start)));
             continue;
         }
         let Some(hit) = hit else {
-            if !is_cap {
+            if !is_cap || heading {
                 if let Some(parts) = split_compound(lex, &base_raw) {
                     multiword.push((
                         raw,
@@ -1091,6 +1127,18 @@ mod tests {
             ("o'clock", 1, "adv."),
             ("e-mail", 3, "n./v."),
             ("child", 1, "n."),
+            ("close", 1, "adj./v."),
+            ("fact", 1, "n."),
+            ("look", 1, "v."),
+            ("work", 1, "v./n."),
+            ("sheet", 1, "n."),
+            ("night", 1, "n."),
+            ("market", 2, "n."),
+            ("map", 2, "n."),
+            ("website", 3, "n."),
+            ("many", 1, "adj."),
+            ("student", 2, "n."),
+            ("meet", 1, "v."),
             ("three", 9, ""), // replaced below by the appendix row
         ];
         let mut rows: Vec<LexiconRow> = listed
@@ -1362,6 +1410,33 @@ mod tests {
         let a = analyze("Blorf can stop. We know Blorf.", &lexicon(), 4);
         assert_eq!(a.proper_nouns[0].count, 2);
         assert!(a.unknown.is_empty());
+    }
+
+    #[test]
+    fn title_case_headings_carry_no_name_signal() {
+        // (text, counted tokens, proper nouns, compounds)
+        let cases = [
+            ("Part B · Look Closer", 2, 0, 0),
+            ("Find the Facts", 2, 0, 0),
+            ("The Night Market Map: Worksheet", 4, 0, 1),
+            ("Look at the book. We went with Mei to the room.", 7, 1, 0),
+            (
+                "Facebook is a website. Many students use Facebook.",
+                6,
+                1,
+                0,
+            ),
+            ("Meet Mei and Jun", 2, 2, 0),
+        ];
+        for (text, counted, names, compounds) in cases {
+            let a = analyze(text, &lexicon(), 4);
+            let got = (
+                a.basis.counted_tokens,
+                a.proper_nouns.len(),
+                a.multiword.len(),
+            );
+            assert_eq!(got, (counted, names, compounds), "{text}");
+        }
     }
 
     #[test]
