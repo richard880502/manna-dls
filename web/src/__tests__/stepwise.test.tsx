@@ -189,6 +189,7 @@ describe("我的作品 with 逐步設計 lessons", () => {
         template: null,
         turn_count: 1,
         last_kind: "activity",
+        kinds: ["activity"],
         preview_worksheet: null,
         preview_text: null,
         updated_at: "2026-11-12T09:00:00Z",

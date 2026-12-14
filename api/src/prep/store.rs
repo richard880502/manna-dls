@@ -781,6 +781,8 @@ pub struct Summary {
     pub template: Option<Named>,
     pub turn_count: i64,
     pub last_kind: Option<String>,
+    /// Every kind of turn the session has, each once (a card is found under all of them).
+    pub kinds: Vec<String>,
     /// The session's most recent worksheet (not deleted) and its latest version: what a card
     /// of 我的作品 draws the first page of (`GET /api/worksheets/:id/thumbnail`).
     pub preview_worksheet: Option<PreviewWorksheet>,
@@ -863,6 +865,7 @@ struct SummaryRow {
     template_title: Option<String>,
     turn_count: i64,
     last_kind: Option<String>,
+    kinds: Vec<String>,
     preview_worksheet_id: Option<i64>,
     preview_version_no: Option<i32>,
     turn_kind: Option<String>,
@@ -898,6 +901,7 @@ impl From<SummaryRow> for Summary {
                 .map(|(id, title)| Named { id, title }),
             turn_count: r.turn_count,
             last_kind: r.last_kind,
+            kinds: r.kinds,
             preview_worksheet: r
                 .preview_worksheet_id
                 .zip(r.preview_version_no)
@@ -917,6 +921,7 @@ const SUMMARY_SELECT: &str = "SELECT s.id, s.title, s.material_id, m.title AS ma
         (SELECT COUNT(*) FROM prep_turns x WHERE x.session_id = s.id) AS turn_count,
         (SELECT x.kind FROM prep_turns x WHERE x.session_id = s.id
           ORDER BY x.seq DESC LIMIT 1) AS last_kind,
+        ARRAY(SELECT DISTINCT x.kind FROM prep_turns x WHERE x.session_id = s.id ORDER BY 1) AS kinds,
         COALESCE(pw.id, sw.id) AS preview_worksheet_id,
         CASE WHEN pw.id IS NOT NULL THEN pw.version_no ELSE sw.version_no END
             AS preview_version_no,

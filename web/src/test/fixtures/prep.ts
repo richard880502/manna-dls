@@ -37,6 +37,7 @@ export function prepSession(
     template: null,
     turn_count: turns.length,
     last_kind: turns.at(-1)?.kind ?? null,
+    kinds: [...new Set(turns.map((turn) => turn.kind))].sort(),
     updated_at: "2026-11-15T09:00:00Z",
     created_at: STARTED_AT,
     turns: turns.map((turn, index) => ({ ...turn, seq: index + 1 })),

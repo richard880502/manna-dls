@@ -20,6 +20,7 @@ const session = (overrides: Partial<PrepSessionSummary> = {}): PrepSessionSummar
   source_worksheet_id: null,
   updated_at: "2026-11-15T09:00:00Z",
   created_at: "2026-11-15T08:00:00Z",
+  kinds: [overrides.last_kind ?? "worksheet"],
   ...overrides,
 });
 

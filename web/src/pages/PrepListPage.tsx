@@ -38,24 +38,29 @@ const isFilter = (v: string | null): v is Filter => FILTERS.some((f) => f.key ==
 const WORKSHEET_KINDS: readonly PrepKind[] = ["worksheet", "comprehension", "tiered", "kit", "assessment", "revise"];
 
 /**
- * A conversation opened for a worksheet (用對話修改) stands for that worksheet: while it has no turn,
- * or its last turn is a chat about it, it is a 學習單 row.
+ * A conversation opened for a worksheet (用對話修改) stands for that worksheet: while it has no turn
+ * other than chats about it (none, or only chats), it is a 學習單 row.
  */
 const isWorksheetRow = (s: PrepSessionSummary) =>
-  s.source_worksheet_id != null && (s.last_kind === null || s.last_kind === "chat");
+  s.source_worksheet_id != null && s.kinds.every((k) => k === "chat");
 
-/** Which filter a session falls under (null: only under 全部). */
-const filterOfSession = (s: PrepSessionSummary): Filter | null =>
-  isWorksheetRow(s) ? "worksheet" : filterOfKind(s.last_kind);
+/** Every filter a session falls under: one for each kind of step it has (none: only under 全部). */
+const filtersOfSession = (s: PrepSessionSummary): Filter[] =>
+  isWorksheetRow(s) ? ["worksheet"] : [...new Set(s.kinds.map(filterOfKind).filter((f) => f !== null))];
 
-/** Which filter a session's last step falls under (null: only under 全部). */
-const filterOfKind = (kind: PrepKind | null): Filter | null => {
-  if (kind === null) return null;
+/** Which filter a kind of step falls under (null: only under 全部). */
+const filterOfKind = (kind: PrepKind): Filter | null => {
   if (WORKSHEET_KINDS.includes(kind)) return "worksheet";
   if (kind === "activity") return "activity";
   // 問 Manna: a chat (what the home page's typed words start now), or an earlier ask.
   if (kind === "ask" || kind === "chat") return "ask";
   return null;
+};
+
+/** Where a kind's filter sits among the chips (no filter of its own: after all of them). */
+const filterRank = (kind: PrepKind) => {
+  const f = filterOfKind(kind);
+  return f === null ? FILTERS.length : FILTERS.findIndex((x) => x.key === f);
 };
 
 /**
@@ -87,9 +92,9 @@ function loadView(): View {
 }
 
 type Item =
-  | { type: "session"; key: string; at: string; filter: Filter | null; session: PrepSessionSummary }
-  | { type: "worksheet"; key: string; at: string; filter: Filter | null; worksheet: WorksheetSummary }
-  | { type: "lesson"; key: string; at: string; filter: Filter | null; lesson: StepwiseLesson };
+  | { type: "session"; key: string; at: string; filters: Filter[]; session: PrepSessionSummary }
+  | { type: "worksheet"; key: string; at: string; filters: Filter[]; worksheet: WorksheetSummary }
+  | { type: "lesson"; key: string; at: string; filters: Filter[]; lesson: StepwiseLesson };
 
 /**
  * What tells a session from another of the same name, besides its type and date: the material
@@ -180,7 +185,16 @@ function cardOf(item: Item): WorkCardData {
 
 const sessionTag = (s: PrepSessionSummary) =>
   s.source_worksheet_entry === "draft_review" ? DRAFT_ORIGIN_TAG
-    : isWorksheetRow(s) ? TOOL_NAME.worksheet : s.last_kind ? KIND_TAG[s.last_kind] : null;
+    : isWorksheetRow(s) ? TOOL_NAME.worksheet : kindTags(s) || null;
+
+/** The tags of every kind a session has, the last step's first, each once: 「課堂活動・學習單」. */
+const kindTags = (s: PrepSessionSummary) => {
+  const kinds = [s.last_kind, ...s.kinds].filter((k): k is PrepKind => k !== null);
+  const [first, ...rest] = kinds;
+  if (first === undefined) return "";
+  const tags = [KIND_TAG[first], ...rest.sort((a, b) => filterRank(a) - filterRank(b)).map((k) => KIND_TAG[k])];
+  return [...new Set(tags)].join("・");
+};
 
 const worksheetTag = (w: WorksheetSummary) => w.entry === "draft_review" ? DRAFT_ORIGIN_TAG : TOOL_NAME.worksheet;
 
@@ -263,21 +277,21 @@ export function PrepListPage() {
     if (sessions === null || worksheets === null || lessons === null) return null;
     const all: Item[] = [
       ...sessions.map(
-        (s): Item => ({ type: "session", key: `s${s.id}`, at: s.updated_at, filter: filterOfSession(s), session: s }),
+        (s): Item => ({ type: "session", key: `s${s.id}`, at: s.updated_at, filters: filtersOfSession(s), session: s }),
       ),
       // A worksheet made in a prep session is that session's row, not a row of its own.
       ...worksheets
         .filter((w) => w.prep_session_id == null)
-        .map((w): Item => ({ type: "worksheet", key: `w${w.id}`, at: w.updated_at, filter: "worksheet", worksheet: w })),
+        .map((w): Item => ({ type: "worksheet", key: `w${w.id}`, at: w.updated_at, filters: ["worksheet"], worksheet: w })),
       ...lessons.map(
-        (l): Item => ({ type: "lesson", key: `l${l.id}`, at: l.updated_at, filter: "stepwise", lesson: l }),
+        (l): Item => ({ type: "lesson", key: `l${l.id}`, at: l.updated_at, filters: ["stepwise"], lesson: l }),
       ),
     ];
     return all.sort((a, b) => time(b.at) - time(a.at));
   }, [sessions, worksheets, lessons]);
 
-  const count = (f: Filter) => (items ? items.filter((i) => f === "all" || i.filter === f).length : 0);
-  const shown = items?.filter((i) => filter === "all" || i.filter === filter) ?? [];
+  const count = (f: Filter) => (items ? items.filter((i) => f === "all" || i.filters.includes(f)).length : 0);
+  const shown = items?.filter((i) => filter === "all" || i.filters.includes(filter)) ?? [];
 
   function retry() {
     setError(null);

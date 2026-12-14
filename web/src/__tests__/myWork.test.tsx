@@ -26,6 +26,7 @@ const session = (overrides: Partial<PrepSessionSummary> = {}): PrepSessionSummar
   source_worksheet_id: null,
   updated_at: "2026-11-15T09:00:00Z",
   created_at: "2026-11-15T08:00:00Z",
+  kinds: [overrides.last_kind ?? "worksheet"],
   ...overrides,
 });
 
@@ -298,6 +299,25 @@ describe("我的作品", () => {
     await user.click(chips.getByRole("button", { name: /^全部/ }));
     expect(router.state.location.search).toBe("");
     expect(titles()).toHaveLength(5);
+  });
+
+  it("finds a conversation under every kind of step it has, not only its last", async () => {
+    signIn();
+    mockApi(
+      routes({
+        [SESSIONS]: { sessions: [session({ title: "做了很多", last_kind: "activity", kinds: ["activity", "chat", "tiered", "worksheet"] })] },
+        [WORKSHEETS]: [],
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/prep?type=worksheet");
+    await screen.findByRole("list", { name: "我的作品" });
+    const chips = within(screen.getByRole("group", { name: "作品類型" }));
+    expect(chips.getAllByRole("button").map((b) => b.textContent)).toEqual(["全部 1", "學習單 1", "課堂活動 1", "問 Manna 1", "逐步設計 0"]);
+    expect(titles()).toEqual(["做了很多"]);
+    expect(within(card("做了很多")).getByText(/^課堂活動・/)).toBeInTheDocument();
+    await user.click(chips.getByRole("button", { name: /^問 Manna/ }));
+    expect(titles()).toEqual(["做了很多"]);
   });
 
   it("filters the list view the same way", async () => {
