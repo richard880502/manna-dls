@@ -214,7 +214,8 @@ export function ResultView({
                     label={`學習目標 ${i + 1}`}
                     polish={{ field: "objective", objective_id: o.id }}
                     value={o.student_facing_en}
-                    placeholder={o.text || "I can …"}
+                    hideICan
+                    placeholder={o.text || "…"}
                     disabled={locked}
                     onChange={(text) =>
                       ws.setContent((c) => ({

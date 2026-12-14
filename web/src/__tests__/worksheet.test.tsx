@@ -575,6 +575,18 @@ describe("result editor", () => {
     expect(screen.getByRole("textbox", { name: "區塊標題 B" })).toHaveValue("Paragraph 2: Compare");
   });
 
+  it("shows an objective without its own I can under 「Today I can …」 and stores it with it", async () => {
+    const api = mockApi(routes(generated()));
+    const user = userEvent.setup();
+    renderApp("/worksheets/5");
+    const goal = await screen.findByRole("textbox", { name: "學習目標 1" });
+    expect(goal).toHaveValue("explain why Mrs. Lin started the stand.");
+    await user.type(goal, "x");
+    await settle();
+    const body = api.lastBody("PUT", WS) as SaveWorksheetRequest;
+    expect(body.content?.objectives[0]?.student_facing_en).toBe("I can explain why Mrs. Lin started the stand.x");
+  });
+
   it("上移 slides the blocks that changed place for a pointer, and not for the keyboard", async () => {
     mockApi(routes(generated()));
     const user = userEvent.setup();
