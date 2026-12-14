@@ -1176,3 +1176,126 @@ async fn a_worksheet_turn_without_a_count_keeps_two_per_paragraph() {
         ws["content"]
     );
 }
+
+// ---------------------------------------------------------------- 差異化學習單 from a version (#538)
+
+/// A 差異化學習單 made from a 閱讀理解題 continues the version the teacher left: each level is
+/// written from the block of the same level of that version, with as many questions, and keeps
+/// the block's instruction when it names no format the new questions lack.
+#[tokio::test]
+async fn a_tiered_worksheet_continues_the_current_version_of_its_source() {
+    let app = test_app!();
+    let t = app.teacher("T-PB-538", "general").await;
+    let session = create(
+        &app,
+        &t,
+        json!({ "kind": "comprehension", "material": material(""),
+                "options": { "bloom": ["remember", "analyze"], "question_count": 4 } }),
+    )
+    .await;
+    let id = sid(&session);
+    let done = app.wait_session(&t, id).await;
+    let turn = last(&done);
+    assert_eq!(turn["status"], "done", "{turn}");
+    let source = worksheet(&app, &t, &turn).await;
+    let source_id = source["id"].as_i64().unwrap();
+
+    // The teacher rewrites a 記憶 question, the 分析 instruction, and drops a 分析 question.
+    let mut content = source["content"].clone();
+    let level = |content: &Value, bloom: &str| {
+        content["blocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|b| b["bloom"] == bloom)
+            .unwrap_or_else(|| panic!("no {bloom} block"))
+    };
+    let (remember, analyze) = (level(&content, "remember"), level(&content, "analyze"));
+    let edited = "Who put the umbrellas by the door? (edited)";
+    content["blocks"][remember]["items"][0]["prompt"] = json!(edited);
+    let instruction = "In this part, you will compare what the neighbors did. (edited)";
+    content["blocks"][analyze]["instructions"] = json!(instruction);
+    content["blocks"][analyze]["items"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(1);
+    let (s, v) = app
+        .put(
+            &format!("/api/worksheets/{source_id}"),
+            Some(&t),
+            json!({ "content": content }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let version_no: i32 = sqlx::query_scalar(
+        "SELECT MAX(version_no) FROM worksheet_versions WHERE worksheet_id = $1",
+    )
+    .bind(source_id)
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+
+    let (s, v) = post_turn(
+        &app,
+        &t,
+        id,
+        json!({ "kind": "tiered", "worksheet_id": source_id }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let done = app.wait_session(&t, id).await;
+    let turn = last(&done);
+    assert_eq!(turn["status"], "done", "{turn}");
+    let ws = worksheet(&app, &t, &turn).await;
+    assert_eq!(ws["settings"]["output"], "tiered");
+    let request = ws["request"].as_str().unwrap();
+    assert!(
+        request.contains(&format!("第 {version_no} 版為基礎")),
+        "{request}"
+    );
+    let based_on = &ws["brief"]["based_on"];
+    assert_eq!(based_on["worksheet_id"], source_id);
+    assert_eq!(based_on["version_no"], version_no);
+
+    // The levels and counts of the version, not of the session's options.
+    let made: Vec<(String, usize)> = blocks(&ws)
+        .iter()
+        .map(|b| {
+            (
+                b["bloom"].as_str().unwrap().to_string(),
+                b["items"].as_array().unwrap().len(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        made,
+        [("remember".to_string(), 2), ("analyze".to_string(), 1)]
+    );
+    // Each level call was given its block of that version: the edited question and instruction.
+    let level_calls = calls(&app, "worksheet_tiered_level").await;
+    let logged: Vec<String> = level_calls.iter().map(|c| c.2.to_string()).collect();
+    assert!(logged.iter().any(|l| l.contains(edited)), "{logged:?}");
+    assert!(
+        logged
+            .iter()
+            .any(|l| l.contains(&format!("作答指示：{instruction}"))),
+        "{logged:?}"
+    );
+    // The fake writes no instruction: each block keeps the one of the version it continues.
+    let analyze_block = &blocks(&ws)[1];
+    assert_eq!(analyze_block["instructions"], instruction);
+
+    // A save sends the brief back; what the sheet continues stays the server's.
+    let ws_id = ws["id"].as_i64().unwrap();
+    let mut brief = ws["brief"].clone();
+    brief["based_on"] = Value::Null;
+    let (s, v) = app
+        .put(
+            &format!("/api/worksheets/{ws_id}"),
+            Some(&t),
+            json!({ "brief": brief }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["brief"]["based_on"]["version_no"], version_no, "{v}");
+}

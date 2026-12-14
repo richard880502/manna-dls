@@ -45,8 +45,8 @@ pub(crate) use super::frames::{
 };
 pub use super::frames::{open_format, without_own_number, BLANK, FRAME_TASK};
 pub use bloom::{
-    evaluate_bloom_check, evaluate_bloom_level, BloomCtx, CleanBloomItem, CleanBloomLevel,
-    CleanLinking, Judged,
+    evaluate_bloom_check, evaluate_bloom_level, formats_named, BloomCtx, CleanBloomItem,
+    CleanBloomLevel, CleanLinking, Judged,
 };
 pub use exit::{evaluate_exit, evaluate_exit_items, uncovered_objectives, ExitCtx};
 pub(crate) use items::normalize_choice;

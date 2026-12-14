@@ -234,7 +234,7 @@ static FORMAT_WORDS: std::sync::LazyLock<Vec<(&'static str, regex::Regex)>> =
     });
 
 /// The answer formats a step names ([`FORMAT_WORDS`]), in that list's order.
-pub(super) fn formats_named(step: &str) -> Vec<&'static str> {
+pub fn formats_named(step: &str) -> Vec<&'static str> {
     FORMAT_WORDS
         .iter()
         .filter(|(_, re)| re.is_match(step))
