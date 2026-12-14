@@ -36,11 +36,16 @@ export function printedObjective(line: string): string {
 
 /**
  * The stored line for what the teacher typed into the field that shows `printedObjective`: the
- * "I can " the stored line had is put back, unless they typed their own or emptied the field.
+ * "I can " the stored line had is put back, unless they typed their own or emptied the field. An
+ * empty previous line (a new objective, or one they cleared and typed again) takes the lead back
+ * too, but only for a line that starts with a Latin letter — Chinese stays as typed.
  */
 export function storedObjective(previous: string, typed: string): string {
   const leads = (s: string) => printedObjective(s) !== s;
-  return typed.trim() === "" || leads(typed) || !leads(previous) ? typed : `I can ${typed}`;
+  if (typed.trim() === "" || leads(typed)) return typed;
+  if (leads(previous)) return `I can ${typed}`;
+  if (previous.trim() !== "") return typed;
+  return /^[ \t]*[A-Za-z]/.test(typed) ? `I can ${typed}` : typed;
 }
 
 export const OBJECTIVE_KIND_LABEL: Record<ObjectiveKind, string> = { content: "內容目標", language: "語言目標" };

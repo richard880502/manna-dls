@@ -215,7 +215,7 @@ export function ResultView({
                     polish={{ field: "objective", objective_id: o.id }}
                     value={o.student_facing_en}
                     hideICan
-                    placeholder={o.text || "I can …"}
+                    placeholder={o.text || "…"}
                     disabled={locked}
                     onChange={(text) =>
                       ws.setContent((c) => ({

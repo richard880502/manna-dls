@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { ObjectiveDraft, ObjectiveDraftResult, PrepSession } from "../api/types";
 import { EXEMPLAR_TEXT } from "../lib/create";
-import { checkedSetNote, choiceFor, decisionsFor, fieldsFrom, mergeRedraw, objectiveLines, objectiveOptions } from "../lib/objectives";
+import { checkedSetNote, choiceFor, decisionsFor, fieldsFrom, mergeRedraw, objectiveLines, objectiveOptions, storedObjective } from "../lib/objectives";
 import { prepSession } from "../test/fixtures/prep";
 import { baseRoutes, mockApi, renderApp, respond, signIn } from "../test/mockApi";
 
@@ -103,6 +103,17 @@ describe("the lib: fields and decisions", () => {
       { item_index: 2, decision: "adopt" },
     ]);
     expect(decisionsFor(drafts, choices, true).map((d) => d.decision)).toEqual(["skip", "skip", "skip"]);
+  });
+
+  it.each([
+    ["I can explain.", "identify.", "I can identify."],
+    ["", "identify.", "I can identify."],
+    ["", "學生能…", "學生能…"],
+    ["Explain.", "identify.", "identify."],
+    ["I can explain.", "I can say it.", "I can say it."],
+    ["I can x.", "", ""],
+  ])("storedObjective(%j, %j) stores %j", (previous, typed, expected) => {
+    expect(storedObjective(previous, typed)).toBe(expected);
   });
 });
 
