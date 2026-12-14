@@ -195,12 +195,13 @@ pub(super) async fn activity(
     Ok(result.map(|(plan, id): (ActivityPlan, i64)| (Some(json!(plan)), Some(id))))
 }
 
-/// 「教師的要求」 of a turn that makes something: what the teacher typed for this turn, or else
-/// the session's first request. A bare chip or tool label is no request.
+/// [`request_of`] for the turn being made.
 pub(super) async fn teacher_request(db: &sqlx::PgPool, input: &TurnInput) -> AppResult<String> {
     request_of(db, &input.turn, input.session.id).await
 }
 
+/// 「教師的要求」 of a turn that makes something: what the teacher typed for this turn, or else
+/// the session's first request. A bare chip or tool label is no request.
 pub(super) async fn request_of(
     db: &sqlx::PgPool,
     turn: &TurnRow,

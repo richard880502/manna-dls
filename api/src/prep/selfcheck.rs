@@ -40,7 +40,7 @@ use crate::generation::{call, nothing, prep_snapshot, Call, CallFailure, Checked
 use crate::queue::handlers::REF_SIOP_CHECK;
 use crate::text::clean_text;
 use crate::text::clip_chars;
-use crate::worksheet::assemble::{hint_shown, letter, option_label};
+use crate::worksheet::assemble::{letter, option_label};
 use crate::worksheet::store as ws_store;
 use crate::worksheet::{
     exit_kind_label, info_function_label, Block, BlockKind, Content, Level, Settings,
@@ -742,11 +742,7 @@ pub fn render_worksheet(title: &str, content: &Content, settings: &Settings) -> 
         }
     }
     // The hint prints on one version only (the sheet's rule): name it when there are several.
-    let hint_label = match content
-        .levels
-        .iter()
-        .find(|l| hint_shown(**l, &content.levels))
-    {
+    let hint_label = match content.levels.iter().min() {
         Some(l) if several => format!("提示（印在{}）：", l.label()),
         _ => "提示：".to_string(),
     };
@@ -1151,10 +1147,7 @@ async fn page_of(
     let mut judged = None;
     let mut passage = None;
     let mut has_template = false;
-    let mut request = String::new();
-    if plan.is_some() {
-        request = super::activity::request_of(db, turn, session.id).await?;
-    }
+    let request = super::activity::request_of(db, turn, session.id).await?;
     if let Some((v, ws)) = &worksheet {
         let items: usize = v.content.blocks.iter().map(|b| b.items.len()).sum();
         if items == 0 && plan.is_none() {
@@ -1169,9 +1162,6 @@ async fn page_of(
         judged = Some((ws.id, v.version_no));
         passage = Some(ws.material.marked());
         has_template = ws.template_id.is_some();
-        if request.is_empty() {
-            request = ws.request.clone();
-        }
     }
     match turn.kind {
         TurnKind::Activity | TurnKind::Kit => {
@@ -1230,7 +1220,7 @@ async fn run(state: &AppState, check_id: i64) -> AppResult<Outcome> {
     let vars: HashMap<&'static str, String> = HashMap::from([
         ("output_kind", output.to_string()),
         ("class_profile", crate::text::or_blank(&profile)),
-        ("teacher_request", crate::text::or_blank(&page.request)),
+        ("teacher_request", crate::text::or_none(&page.request)),
         ("passage_numbered", page.passage),
         ("output_text", page.text),
         ("item_count", ids.len().to_string()),
@@ -1242,7 +1232,10 @@ async fn run(state: &AppState, check_id: i64) -> AppResult<Outcome> {
         schema_name: SCHEMA_NAME,
         schema: schema(&ids),
         vars,
-        required: vec![("class_profile", "班級特性")],
+        required: vec![
+            ("class_profile", "班級特性"),
+            ("teacher_request", "教師的要求"),
+        ],
         // The material, and the output made from it, are logged only as their length and hash.
         redact: vec![
             ("passage_numbered", "備課對話教材"),
