@@ -378,7 +378,7 @@ async fn uploads_enforce_type_content_size_and_quota() {
     assert!(dir.files().is_empty(), "nothing refused was stored");
 
     // A good image is stored, described, and not analysed.
-    let image = upload_ok(&app, &t, "board photo.PNG", &png(2000)).await;
+    let image = upload_ok(&app, &t, "board_photo__.PNG", &png(2000)).await;
     assert_eq!(
         (image["kind"].as_str(), image["text_status"].as_str()),
         (Some("image"), Some("not_applicable"))
@@ -386,9 +386,9 @@ async fn uploads_enforce_type_content_size_and_quota() {
     assert_eq!(image["content_type"], "image/png");
     assert_eq!(
         image["title"], "board photo",
-        "the title defaults to the file name"
+        "the title defaults to the file name, its underscores spaces"
     );
-    assert_eq!(image["filename"], "board photo.PNG");
+    assert_eq!(image["filename"], "board_photo__.PNG");
     assert_eq!(image["size_bytes"], 2008);
     assert_eq!(image["sha256"], manna_api::auth::sha256_hex(png(2000)));
     assert_eq!(image["has_file"], true);

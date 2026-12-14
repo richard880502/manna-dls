@@ -389,10 +389,20 @@ pub async fn create_upload(
         p.front = block.front;
     }
     let title = if title.trim().is_empty() {
-        filename
+        // The file name's stem, its underscores read as spaces.
+        let stem = filename
             .rsplit_once('.')
-            .map(|(stem, _)| stem.to_string())
-            .unwrap_or_else(|| filename.clone())
+            .map_or(filename.as_str(), |(s, _)| s);
+        let spaced = stem
+            .replace('_', " ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if spaced.is_empty() {
+            stem.to_string()
+        } else {
+            spaced
+        }
     } else {
         title.to_string()
     };

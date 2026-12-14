@@ -866,6 +866,39 @@ async fn explore_lists_shared_worksheets_with_search_sort_and_counts() {
         ),
         (Some(3), 1)
     );
+
+    // No versions set means 一般版 and still has a cover; a sheet with no blocks has nothing to
+    // show: it can't be shared, and one already shared leaves the list.
+    let edit = |sql: &'static str, id: i64| {
+        let db = app.db.clone();
+        async move {
+            sqlx::query(sql).bind(id).execute(&db).await.unwrap();
+        }
+    };
+    edit(
+        "INSERT INTO worksheet_versions (worksheet_id, version_no, content, cause)
+         SELECT worksheet_id, version_no + 1, jsonb_set(content, '{levels}', '[]'::jsonb), cause
+           FROM worksheet_versions WHERE worksheet_id = $1 ORDER BY version_no DESC LIMIT 1",
+        mid,
+    )
+    .await;
+    let cover = explore(&app, &c, "?q=50%25_").await["items"][0]["cover"].clone();
+    assert!(cover["blocks"].as_array().is_some_and(|b| !b.is_empty()));
+    let blank = "INSERT INTO worksheet_versions (worksheet_id, version_no, content, cause)
+         SELECT worksheet_id, version_no + 1, jsonb_set(content, '{blocks}', '[]'::jsonb), cause
+           FROM worksheet_versions WHERE worksheet_id = $1 ORDER BY version_no DESC LIMIT 1";
+    edit(blank, mid).await;
+    assert_eq!(ids(&explore(&app, &c, "").await), vec![new, old]);
+    let empty = simple_worksheet(&app, &a, "Nothing Here").await;
+    edit(blank, empty).await;
+    let (s, v) = app
+        .put(
+            &format!("/api/worksheets/{empty}/share"),
+            Some(&a),
+            json!({"shared": true, "name": "name"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
 }
 
 #[tokio::test]

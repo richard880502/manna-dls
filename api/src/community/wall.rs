@@ -91,7 +91,8 @@ pub struct Query {
 
 /// The student sheet of the first version, cut to the top of the page.
 pub(super) fn cover(title: &str, content: &Content) -> Option<Sheet> {
-    let level = *content.levels.first()?;
+    // No versions set: 一般版, as everywhere else.
+    let level = content.levels.first().copied().unwrap_or(Level::Standard);
     let mut sheet = project(title, content, level, Audience::Student);
     if sheet.blocks.is_empty() {
         return None;
@@ -212,6 +213,9 @@ pub(super) const CARD_FROM: &str = "FROM worksheets w
         JOIN teachers t ON t.id = w.teacher_id
         JOIN LATERAL (SELECT content FROM worksheet_versions
                        WHERE worksheet_id = w.id ORDER BY version_no DESC LIMIT 1) v ON TRUE";
+
+/// The latest version (`v`) has blocks: a worksheet with none has nothing to show on the wall.
+const HAS_BLOCKS: &str = "jsonb_array_length(v.content -> 'blocks') > 0";
 
 /// On the wall: not deleted, and its post is shared and not hidden by the PI. The only
 /// worksheets the community ever shows. `alias` is the worksheets table's alias in the query.
@@ -412,11 +416,17 @@ pub(super) async fn page(db: &PgPool, viewer: i64, q: &Query, scope: Scope) -> A
         ("NULL::timestamptz", "")
     };
     let visible_sql = visible("w");
+    // Only 探索 keeps the guard: 我的收藏 and a card page list what they listed before.
+    let guard = if scope == Scope::Wall {
+        format!(" AND {HAS_BLOCKS}")
+    } else {
+        String::new()
+    };
     let head = format!(
         "SELECT {CARD_COLUMNS}, {saved_col} AS saved_at, {LABELS} AS labels,
                 {OBJECTIVES} AS objectives, COUNT(*) OVER () AS total
            {CARD_FROM} {saved_join}
-          WHERE {visible_sql} AND ("
+          WHERE {visible_sql}{guard} AND ("
     )
     .replace("$1", &me);
     let mut qb = QueryBuilder::<Postgres>::new(head);
@@ -425,9 +435,11 @@ pub(super) async fn page(db: &PgPool, viewer: i64, q: &Query, scope: Scope) -> A
     qb.push_bind(output);
     qb.push(") AND (");
     qb.push_bind(level);
-    qb.push("::TEXT IS NULL OR jsonb_exists(v.content -> 'levels', ");
+    qb.push("::TEXT IS NULL OR (jsonb_exists(v.content -> 'levels', ");
     qb.push_bind(level);
-    qb.push("))");
+    qb.push(") OR (");
+    qb.push_bind(level);
+    qb.push(" = 'standard' AND jsonb_array_length(v.content -> 'levels') = 0)))");
     if let Some(days) = since_days {
         qb.push(" AND cp.shared_at >= now() - make_interval(days => ");
         qb.push_bind(days);
