@@ -123,6 +123,8 @@ export interface WsVersionRow {
   cause: string;
   /** 這一版是怎麼來的（docs/API.md「版本紀錄」）；更早的版本是 null */
   source: Record<string, unknown> | null;
+  /** 這一版沒有任何區塊（Manna 還沒寫的第一版，只有學習目標）：不能還原 */
+  empty: boolean;
   created_at: string;
   /** 老師給這一版取的名字（為這一版命名）；沒有名字時是 null */
   snapshot: WsSnapshotLabel | null;

@@ -97,6 +97,7 @@ const edit = (no: number, hhmm: string, snapshot: WsVersionRow["snapshot"] = nul
   source: { cause: "edit" },
   created_at: at(hhmm),
   snapshot,
+  empty: false,
 });
 
 const ROWS: WsVersionRow[] = [
@@ -105,9 +106,9 @@ const ROWS: WsVersionRow[] = [
   edit(6, "17:10", { id: 3, name: "考前版" }),
   edit(5, "17:05"),
   edit(4, "17:02"),
-  { version_no: 3, cause: "prep_turn", source: { cause: "prep_turn" }, created_at: at("16:00"), snapshot: null },
-  { version_no: 2, cause: "regenerate", source: { cause: "regenerate" }, created_at: at("15:30"), snapshot: { id: 2, name: "第一稿" } },
-  { version_no: 1, cause: "generate", source: null, created_at: at("15:00"), snapshot: null },
+  { version_no: 3, cause: "prep_turn", source: { cause: "prep_turn" }, created_at: at("16:00"), snapshot: null, empty: false },
+  { version_no: 2, cause: "regenerate", source: { cause: "regenerate" }, created_at: at("15:30"), snapshot: { id: 2, name: "第一稿" }, empty: false },
+  { version_no: 1, cause: "generate", source: null, created_at: at("15:00"), snapshot: null, empty: false },
 ];
 
 const sheet: WsSheet = wsSheet("student", { title: "學習單一", level: "standard" });
