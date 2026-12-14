@@ -53,9 +53,12 @@ use crate::AppState;
 
 pub const SCAFFOLD: &str = "SC-PREP-CHAT";
 pub const SCHEMA_NAME: &str = "prep_chat";
-/// Most tool calls and model calls of one turn.
-pub const MAX_TOOL_CALLS: u32 = 8;
-pub const MAX_MODEL_CALLS: u32 = 10;
+/// Most tool calls and model calls of one turn. A teacher who asks for something in every
+/// block of a sheet (an instruction for each of six blocks, #536) needs a call per block and a
+/// few more; 8 ran out after two blocks. One model call runs one tool (`parallel_tool_calls`
+/// is off), so the model calls are the tool calls plus the answer and a spare.
+pub const MAX_TOOL_CALLS: u32 = 16;
+pub const MAX_MODEL_CALLS: u32 = MAX_TOOL_CALLS + 2;
 /// Output budget of one call (the reasoning gets room on top of it).
 const MAX_TOKENS: u32 = 6000;
 /// Turns of the conversation the model reads.

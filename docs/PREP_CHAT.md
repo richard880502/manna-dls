@@ -34,7 +34,7 @@
 2. 呼叫模型（OpenAI Responses API，見第 6 節：`tools`＝嚴格 JSON schema 的函式、`tool_choice: "auto"`、`parallel_tool_calls: false`；同一輪每次呼叫的 `text.format` 相同）。
 3. 模型回 `function_call` → 伺服器逐一在**工作副本**上執行 → 以 `function_call_output`（同一個 `call_id`）把結果（成功的摘要，或檢查不通過的原因）回給模型 → 再呼叫；後面的呼叫只在後面追加項目。直到模型不再呼叫工具：它的最後一則訊息就是回答。
 4. **回答怎麼產生**：最後一則訊息受嚴格 JSON schema 約束（`{ paragraphs[], follow_ups[] }`，同 `prep_ask`；schema 在每次呼叫都一樣，所以請求前綴不變，也不用多花一次呼叫）。伺服器把段落用空行接成 `answer`（每段去掉 Markdown 符號、最多 400 字，全文最多 2500 字；追問最多 3 個、每個 40 字）；訊息不是這個 JSON 時（不應發生）就把全文依空行分段，照同樣的規則清理，追問為空——所以一輪不會因為最後一則訊息的格式而失敗。沒有文字時伺服器補一句（「已依你的要求處理…」「這次沒有改成…」「這一輪處理完了…」），`answer` 一定是字串。
-5. 上限：一輪最多 8 次工具呼叫、最多 10 次模型呼叫、每次呼叫沿用 AI 設定的等待上限。模型想做第 9 次工具呼叫時，那次呼叫不執行（回「次數已用完」），再叫一次模型（`tool_choice: "none"`）請它用文字收尾；回答後面加一段說明（「這一輪的工具次數已經用完…」）。
+5. 上限：一輪最多 16 次工具呼叫、最多 18 次模型呼叫、每次呼叫沿用 AI 設定的等待上限（#536：老師要每一區都加作答指示時，8 次在改完 A、B 兩區後就用完了）。只改標題或作答指示不用先 `read_block`（精簡版學習單已有作答指示，沒有的寫「（沒有）」）。模型想做第 17 次工具呼叫時，那次呼叫不執行（回「次數已用完」），再叫一次模型（`tool_choice: "none"`）請它用文字收尾；回答後面加一段說明（「這一輪的工具次數已經用完…」）。
 6. 所有修改在記憶體裡的**工作副本**上進行；整輪結束時**一次**寫成學習單的一個新版本（`cause = "revise"`，`source = { cause: "prep_turn", turn_id, block_ids }`），每個被改的區塊先放進 `worksheet_block_history`（附 `after_block` 與 `version_no`），沒有任何修改就不寫版本。
 7. 寫入前檢查：學習單開始產生、被刪除、或最新版本不是這一輪開始時的那一版（別處改了）→ 這一輪 `failed`（「這份學習單在 Manna 處理的時候被改過了…」），什麼都不套用，圖也不重畫。
 8. 圖的重畫是背景工作（`images::regenerate`）：整輪寫入版本**之後**才送出；每份學習單的重畫上限照舊（不夠就在工具階段拒絕，列在 `not_applied`）。
@@ -49,7 +49,7 @@
 | 工具 | 參數 | 做什麼 | 檢查沿用 |
 |---|---|---|---|
 | `read_block` | `block_id` | 回傳該區完整內容（題目含答案、表格、鷹架全文、字詞表、Glossary、圖格描述） | — |
-| `edit_block` | `block_id`, `title?`, `instructions?`, `items?`（完整取代這一區的題目；每題 `answer_format, prompt, options, answer, table?{columns, row_labels}`） | 改標題／作答指示／題目 | `check_block_change`（`evaluate_section`：固定作答方式、題幹不含答案、音節、題數、表格欄列與標題檢查）；每題保留原本的 Bloom、提示、versions，句型框架與表格只在題目沒變時保留 |
+| `edit_block` | `block_id`, `title?`, `instructions?`, `items?`（完整取代這一區的題目；每題 `answer_format, prompt, options, answer, table?{columns, row_labels}`） | 改標題／作答指示／題目 | `check_block_change`（`evaluate_section`：固定作答方式、題幹不含答案、音節、題數、表格欄列與標題檢查）；每題保留原本的 Bloom 與 versions；提示與句型框架只在題幹和作答方式都沒變時保留（#536：改成簡答題的題目留著舊的提示），拿掉時工具回覆會列出是哪幾題、請模型需要時用 `edit_scaffolds` 寫新的；表格只在題目沒變時保留 |
 | `edit_scaffolds` | `block_id`, `steps?`（程序鷹架的步驟）, `frames?`（`[{item_no, frame}]`，`""` 拿掉）, `hints?`（`[{item_no, hint}]`）, `word_bank?{words, lang, show_meaning[]}` | 改步驟鷹架、逐題句型框架與提示、Word bank | 步驟 1–12 步；`item_frame`（任何題型都可以有、英文、要有空格、不含答案）；`item_hint`（不可有空格或指向句型框架）；Word bank 的字要是英文字，詞性由詞彙表補，沒有字義的字不能勾選印出字義 |
 | `edit_key_vocabulary` | `block_id?`（預設有 Key Vocabulary 的那一區）, `add[]{word, pos, definition, meaning_zh}`, `remove[]`, `language?`（`en`｜`zh`） | 增減 Key Vocabulary、切換字義語言 | 字要出現在教材或這一區；詞性經 `key_vocab::normalise_pos`／`resolve_pos`（詞彙表只有一個詞性時以詞彙表為準）；級別一律由程式查詞彙表；指示用語不能拿掉；全部拿掉時保留 `vocabulary_removed` |
 | `redraw_picture` | `slot_id`, `note` | 依老師的要求重畫一張圖（記為重畫，`note` 當附註） | 圖片要開、有儲存空間、這張圖已畫過且沒在繪製中；每份學習單的重畫上限（這一輪已排的也算）；`checked_hint`（≤200 字、沒有網址） |
@@ -103,7 +103,7 @@ interface PrepChatResult {
 - 提示快取：固定前綴放最前面，同一輪內的後續呼叫只在後面追加（`tools` 與 `text.format` 每次都一樣）；另送 `prompt_cache_key = prep-chat-<對話 id>`（穩定、不含個資），讓同一場備課的呼叫落在同一份快取。`ai_interactions.usage` 記 `prompt_tokens`（`input_tokens`）、`completion_tokens`（`output_tokens`）、`cached_tokens`（`input_tokens_details.cached_tokens`）與 `reasoning_tokens`（`output_tokens_details.reasoning_tokens`，已含在 completion 裡）。
 - 錯誤與重試：和其他呼叫走同一個守門（`ActiveAi::complete_chat`，docs/AI_REQUEST_CONTROL.md）：429 依 `retry-after` 重試、額度用完進入冷卻並顯示 `MSG_QUOTA`、5xx 重試一次、逾時不重試；400 是一般錯誤（`error_detail` 留 OpenAI 的原文）。設定快照、輪次固定模型、佇列、取消都與以前相同；只有工具呼叫走 Responses API，其他功能的呼叫（嚴格 JSON schema）照舊用 chat completions。
 - 後台「測試並套用」：選 OpenAI 時，除了原本的小測試，還用備課對話自己的工具與回答格式、選定的推理強度送一次 Responses API（`tool_choice: "auto"`；模型回答或呼叫工具都算通過，不執行工具），兩次都過才儲存。所以只接受 chat completions、不接受「工具＋推理強度」的模型不會被套用。
-- 費用估計：一般一輪 1–3 次模型呼叫；上限 10 次。
+- 費用估計：一般一輪 1–3 次模型呼叫；上限 18 次（每一區都要改時才會用到那麼多）。
 
 ## 7. 測試用假模型
 
