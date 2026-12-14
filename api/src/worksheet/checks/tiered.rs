@@ -341,7 +341,12 @@ pub fn evaluate_tiered_level(raw: &RawTieredLevel, ctx: &BloomCtx<'_>) -> Eval<C
         .flat_map(|i| i.tiers.iter().map(|x| x.answer.clone()))
         .collect();
     let answers: Vec<&str> = answers.iter().map(String::as_str).collect();
-    out.steps = clean_steps(&raw.steps, &answers, &mut t);
+    let formats: Vec<&str> = out
+        .items
+        .iter()
+        .map(|i| i.item.answer_format.as_str())
+        .collect();
+    out.steps = clean_steps(&raw.steps, &answers, &formats, &mut t);
     out.example = clean_example(&raw.example, &answers, &mut t);
     out.linking = linking_of(&raw.linking_words, &mut t);
     if out.items.is_empty() {

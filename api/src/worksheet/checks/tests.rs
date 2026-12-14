@@ -2441,3 +2441,216 @@ fn a_template_read_before_supports_gets_the_same_boxes() {
         )]
     );
 }
+
+// ------------------------------------------------------------ steps name the formats the block has (#534)
+
+#[test]
+fn a_step_names_a_format_only_by_words_that_mean_it() {
+    // issue #534: formats_named names the answer formats a step mentions, by paraphrase, in FORMAT_WORDS order.
+    let cases: Vec<(&str, Vec<&str>)> = vec![
+        (
+            "For the short answer, circle \"At first\" in paragraph 2.",
+            vec![FMT_SHORT],
+        ),
+        (
+            "Use your own words to write the short-answer question.",
+            vec![FMT_SHORT],
+        ),
+        (
+            "Read each multiple-choice question and choose the best answer.",
+            vec![FMT_CHOICE],
+        ),
+        ("Circle the correct letter.", vec![FMT_CHOICE]),
+        (
+            "Decide TRUE OR FALSE for each sentence.",
+            vec![FMT_TRUE_FALSE],
+        ),
+        (
+            "Complete the table with words from the text.",
+            vec![crate::worksheet::FMT_TABLE],
+        ),
+        (
+            "Fill in the graphic organiser.",
+            vec![crate::worksheet::FMT_ORGANIZER],
+        ),
+        (
+            "Write one paragraph about your choice.",
+            vec![FMT_PARAGRAPH],
+        ),
+        (
+            "Write a short answer, then write a paragraph.",
+            vec![FMT_SHORT, FMT_PARAGRAPH],
+        ),
+        ("Circle the words that show time.", vec![]),
+        ("Fill in the blank in the sentence frame.", vec![]),
+        ("Match each word with its meaning in the text.", vec![]),
+        ("Read paragraph 2 again.", vec![]),
+        ("Answer in short sentences.", vec![]),
+        ("Underline the answer in the text.", vec![]),
+    ];
+    for (step, expected) in cases {
+        assert_eq!(bloom::formats_named(step), expected, "step: {step}");
+    }
+}
+
+#[test]
+fn steps_that_name_a_format_the_block_lacks_are_sent_back() {
+    // issue #534: a step naming an answer format none of the kept questions has is dropped and reported as a failed check.
+    let passage = [P1, P2, P3].join("\n");
+    let codes = crate::worksheet::bloom::paragraph_codes(3);
+    let formats = Bloom::Analyze.formats();
+    let ctx = BloomCtx {
+        bloom: Bloom::Analyze,
+        formats,
+        passage: &passage,
+        paragraph_codes: &codes,
+        count: 2,
+        objectives: &[],
+    };
+    let raw = RawBloomLevel {
+        instructions: String::new(),
+        steps: vec![
+            "Read the question and look back at the text.".into(),
+            "For the short answer, circle the clue words first.".into(),
+            "Then use your own words to write the short answer.".into(),
+            "Check your answer once more.".into(),
+        ],
+        example: String::new(),
+        items: vec![
+            bloom_item(
+                FMT_CHOICE,
+                "What is the purpose of paragraph 3?",
+                &["To warn", "To surprise", "To list", "To end"],
+                "B",
+                "",
+            ),
+            bloom_item(
+                FMT_CHOICE,
+                "Why did the neighbors laugh?",
+                &[
+                    "They liked the rain",
+                    "They thought the idea would fail",
+                    "They owned a shop",
+                    "They lost an umbrella",
+                ],
+                "They thought the idea would fail",
+                "",
+            ),
+        ],
+    };
+
+    let e = evaluate_bloom_level(&raw, &ctx);
+    assert!(e.needs_repair(), "{:?}", e.results);
+    assert!(
+        e.results
+            .iter()
+            .any(|r| r.name == "steps_written" && !r.passed),
+        "{:?}",
+        e.results
+    );
+    let steps = e
+        .output
+        .as_ref()
+        .map(|o| o.steps.clone())
+        .unwrap_or_default();
+    assert_eq!(
+        steps,
+        vec![
+            "Read the question and look back at the text.".to_string(),
+            "Check your answer once more.".to_string(),
+        ],
+        "{steps:?}"
+    );
+    assert!(
+        e.repairs
+            .iter()
+            .any(|n| n.contains("拿掉這一步") && n.contains("簡答題") && n.contains("選擇題")),
+        "{:?}",
+        e.repairs
+    );
+
+    let mut raw = raw;
+    raw.steps = vec![
+        "For the short answer, circle the clue words first.".into(),
+        "Then use your own words to write the short answer.".into(),
+        "Check your answer once more.".into(),
+    ];
+    let e = evaluate_bloom_level(&raw, &ctx);
+    assert!(e.needs_repair(), "{:?}", e.results);
+    let steps = e
+        .output
+        .as_ref()
+        .map(|o| o.steps.clone())
+        .unwrap_or_default();
+    assert!(steps.is_empty(), "{steps:?}");
+}
+
+#[test]
+fn steps_that_match_the_formats_pass() {
+    // issue #534: steps that only name formats the kept questions actually have pass with no repair.
+    let passage = [P1, P2, P3].join("\n");
+    let codes = crate::worksheet::bloom::paragraph_codes(3);
+    let formats = Bloom::Analyze.formats();
+    let ctx = BloomCtx {
+        bloom: Bloom::Analyze,
+        formats,
+        passage: &passage,
+        paragraph_codes: &codes,
+        count: 2,
+        objectives: &[],
+    };
+    let raw = RawBloomLevel {
+        instructions: String::new(),
+        steps: vec![
+            "Choose the best answer for the first question.".into(),
+            "Write a short answer for the second question.".into(),
+            "Check both answers.".into(),
+        ],
+        example: String::new(),
+        items: vec![
+            bloom_item(
+                FMT_SHORT,
+                "Why does the writer mention the first month?",
+                &[],
+                "To show the change.",
+                "",
+            ),
+            bloom_item(
+                FMT_CHOICE,
+                "What is the purpose of paragraph 3?",
+                &["To warn", "To surprise", "To list", "To end"],
+                "B",
+                "",
+            ),
+        ],
+    };
+    let e = evaluate_bloom_level(&raw, &ctx);
+    assert!(!e.needs_repair(), "{:?}", e.results);
+    let steps = e
+        .output
+        .as_ref()
+        .map(|o| o.steps.clone())
+        .unwrap_or_default();
+    assert_eq!(steps.len(), 3, "{steps:?}");
+
+    let mut raw = tiered_raw(vec![tiered_item("What did the neighbors think?")]);
+    raw.steps = vec![
+        "Read the question first.".into(),
+        "Write your short answer under the question.".into(),
+    ];
+    let e = evaluate_tiered_level(&raw, &tiered_ctx(&passage, &codes, 1));
+    assert!(!e.needs_repair(), "{:?}", e.results);
+    let steps = e
+        .output
+        .as_ref()
+        .map(|o| o.steps.clone())
+        .unwrap_or_default();
+    assert_eq!(steps.len(), 2, "{steps:?}");
+    assert!(
+        e.results
+            .iter()
+            .any(|r| r.name == "steps_written" && r.passed),
+        "{:?}",
+        e.results
+    );
+}
