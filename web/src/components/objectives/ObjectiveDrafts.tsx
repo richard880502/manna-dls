@@ -31,6 +31,7 @@ import {
   mergeRedraw,
   useCheckboxLabel,
   useDrafts,
+  useObjectiveSets,
   type DraftDecision,
   type DraftSource,
   DRAFTING_LINE,
@@ -510,7 +511,11 @@ function ReadyDrafts({
             }
           }}
         >
-          {awaitingLanguage ? DRAFT_LANGUAGE_ACTION : useDrafts(n, fill ?? false)}
+          {awaitingLanguage
+            ? DRAFT_LANGUAGE_ACTION
+            : inLanguage
+              ? useObjectiveSets(n, fill ?? false)
+              : useDrafts(n, fill ?? false)}
         </button>
         {awaitingLanguage && <p className="quiet-note objective-drafts-language-hint" id={languageHintId}>{DRAFT_LANGUAGE_HINT}</p>}
         {awaitingLanguage && (

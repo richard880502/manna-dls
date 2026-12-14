@@ -9,6 +9,7 @@ mod blocks;
 mod labels;
 mod overlay;
 mod project;
+mod repeats;
 mod rules;
 mod sheet;
 mod support_layout;
@@ -27,13 +28,15 @@ pub use overlay::{overlay, AddedKind, AddedMark, AddedPart, OverlayCount, Overla
 #[cfg(test)]
 use project::renumber_refs;
 pub use project::{project, STEPS_LEAD};
+pub use repeats::drop_repeated_steps;
 pub use rules::{
     answer_lines, attach_scaffolds, auto_steps, frames_wanted, hints_wanted, item_levels,
     scaffold_levels, selected_kinds, ANSWER_LINES,
 };
 pub use sheet::{
-    frame_shown, hint_shown, keep_original_text, Sheet, SheetBlock, SheetGloss, SheetImage,
-    SheetItem, SheetItemSupport, SheetSupport, SheetTable, SheetWord, KIND_SIMPLIFIED,
+    attach_text, frame_shown, hint_shown, keep_original_text, Sheet, SheetBlock, SheetGloss,
+    SheetImage, SheetItem, SheetItemSupport, SheetSupport, SheetTable, SheetText, SheetWord,
+    KIND_SIMPLIFIED,
 };
 pub use support_layout::{layout_of, SupportField, SupportLayout};
 pub use terms::{blocks_text, unify_terms};

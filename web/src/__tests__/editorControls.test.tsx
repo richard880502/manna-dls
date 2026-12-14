@@ -269,7 +269,7 @@ describe("report 1: choosing an answer format changes the sheet", { timeout: 20_
     expect(linesOf(3)).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "題目 3" })).toHaveAttribute(
       "placeholder",
-      "Complete a table with two columns: Pros and Cons. (what each row asks for)",
+      "給學生的英文作答指示：表格有哪幾欄、每一列要寫什麼",
     );
 
     // The prompt names columns: the table follows it until the teacher edits a heading.

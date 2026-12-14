@@ -185,6 +185,7 @@ async fn generate(run: &Run, jobs: &HashMap<JobStep, i64>) -> AppResult<()> {
             &chosen,
             &targets,
             &all_answers,
+            true,
         )
         .await?
         {
@@ -460,6 +461,7 @@ async fn regenerate(run: &Run, jobs: &HashMap<JobStep, i64>, old: Block) -> AppR
                 &chosen,
                 &[target_of_raw(&raw)],
                 &answers,
+                false,
             )
             .await?
             .map(|(sets, _)| sets)
@@ -488,6 +490,7 @@ async fn regenerate(run: &Run, jobs: &HashMap<JobStep, i64>, old: Block) -> AppR
                 &chosen,
                 &[target_of_warmup(&w)],
                 &[],
+                false,
             )
             .await?
             .map(|(sets, _)| sets)

@@ -433,6 +433,10 @@ async fn save_generated(
             "generated worksheet failed validation: {e}"
         ))
     })?;
+    // The share frames take turns through the PI's five (issue #543) and no step repeats from
+    // one block to the next (issue #544): made sure of here, once, on what the model wrote.
+    let frames_replaced = super::frames::rotate_share_frames(&mut content);
+    let steps_dropped = super::assemble::drop_repeated_steps(&mut content);
     let saved = store::save(db, ws.id, &content, None, &store::VersionSource::Generate).await?;
     store::set_generated(db, ws.id).await?;
     if pictures {
@@ -443,6 +447,7 @@ async fn save_generated(
         "worksheet_id": ws.id, "run_no": run.run_no, "version_no": saved.version_no,
         "blocks": content.blocks.len(), "levels": content.levels,
         "core_used": run.input.core.is_some(),
+        "frames_replaced": frames_replaced, "steps_dropped": steps_dropped,
     });
     if let (Some(d), Value::Object(extra)) = (details.as_object_mut(), extra) {
         d.extend(extra);

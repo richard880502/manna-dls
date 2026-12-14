@@ -265,6 +265,35 @@ pub fn keep_original_text(sheet: &mut Sheet, content: &Content, material: &Mater
     }
 }
 
+/// 「列印時附上課文」 (issue #544): puts the material's paragraphs (trimmed, empty ones left out)
+/// at the end of `sheet`, under the material's title (「Reading」 when it has none). Nothing when
+/// the material has no text.
+pub fn attach_text(sheet: &mut Sheet, material: &Material) {
+    let paragraphs: Vec<String> = material
+        .paragraphs
+        .iter()
+        .map(|paragraph| paragraph.text.trim().to_string())
+        .filter(|text| !text.is_empty())
+        .collect();
+    if paragraphs.is_empty() {
+        return;
+    }
+    let title = material.title.trim();
+    let title = if title.is_empty() { "Reading" } else { title };
+    sheet.end_text = Some(SheetText {
+        title: title.to_string(),
+        paragraphs,
+    });
+}
+
+/// The reading text printed at the end of an export when the teacher asks for it (「列印時附上課文」,
+/// issue #544): the material's title and its paragraphs, numbered on paper.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct SheetText {
+    pub title: String,
+    pub paragraphs: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Sheet {
     pub title: String,
@@ -286,6 +315,9 @@ pub struct Sheet {
     /// sheet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub overlay: Option<super::OverlaySummary>,
+    /// 「列印時附上課文」: the reading text after everything else; only on an export that asks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end_text: Option<SheetText>,
 }
 
 /// Whether `level` prints the questions' own sentence frames: the versions that print the

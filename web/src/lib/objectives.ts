@@ -78,6 +78,12 @@ export const DRAFTS_READY_FILL_LINE = "Manna 擬了一組目標，看一下再�
 export const DRAFTS_CONTENT_READY_LINE = "Manna 擬了內容目標，看一下，決定後再擬語言目標。";
 /** The primary says how many are checked (「用勾選的 2 個目標產生」). */
 export const useDrafts = (n: number, fill: boolean) => `用勾選的 ${n} 個目標${fill ? "" : "產生"}`;
+
+/**
+ * The primary once the 語言目標 are drafted from the decided 內容目標: each checked one goes with
+ * its 內容目標 as a set (「用這 1 組目標（內容＋語言）產生」, issue #544).
+ */
+export const useObjectiveSets = (n: number, fill: boolean) => `用這 ${n} 組目標（內容＋語言）${fill ? "" : "產生"}`;
 export const NOTHING_CHECKED = "還沒勾選任何目標。勾一個，或按「不用目標」。";
 export const NOTHING_CHECKED_GENERATE = "還沒勾選任何目標。勾一個，或按「不用目標，直接產生」。";
 export const useCheckboxLabel = (kind: ObjectiveKind, code: string) => `使用 ${OBJECTIVE_KIND_LABEL[kind]} ${code}`;

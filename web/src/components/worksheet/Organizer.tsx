@@ -277,7 +277,7 @@ export function OrganizerEditor({
         label={`圖表標題 ${no}`}
         className="is-org-title"
         value={org.title}
-        placeholder="Title (optional)"
+        placeholder="圖表的英文標題（可不寫）"
         disabled={disabled}
         onChange={(title) => onChange({ ...org, title })}
       />
@@ -286,7 +286,7 @@ export function OrganizerEditor({
       <OrgText
         label={`中心詞 ${no}`}
         value={org.center}
-        placeholder="Main idea"
+        placeholder="中心詞（英文）"
         disabled={disabled}
         onChange={(center) => onChange({ ...org, center })}
       />
@@ -296,7 +296,7 @@ export function OrganizerEditor({
         label={`格子標題 ${where(si)}`}
         className="is-org-label"
         value={org.sections[si]?.label ?? ""}
-        placeholder="Heading"
+        placeholder="格子的英文標題"
         disabled={disabled}
         onChange={(label) => onChange(patchSection(org, si, (s) => ({ ...s, label })))}
       />
@@ -313,7 +313,7 @@ export function OrganizerEditor({
               label={`參考答案 ${name}`}
               className="ws-org-key"
               value={cell.answer}
-              placeholder="Answer"
+              placeholder="參考答案（英文）"
               disabled={disabled}
               onChange={(answer) => onChange(patchCell(org, si, ci, (c) => ({ ...c, answer })))}
             />

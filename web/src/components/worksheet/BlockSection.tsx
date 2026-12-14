@@ -193,7 +193,7 @@ export function BlockSection({
           className="is-title"
           note={{ block_id: block.id, field: "title", onNote: setDraft }}
           value={block.title}
-          placeholder="Title"
+          placeholder="這一區的英文標題"
           disabled={locked}
           onChange={(title) => patch((b) => ({ ...b, title }))}
         />
@@ -253,7 +253,7 @@ export function BlockSection({
         className="is-steps"
         note={{ block_id: block.id, field: "instructions", onNote: setDraft }}
         value={block.instructions}
-        placeholder="Instructions"
+        placeholder="給學生的英文作答指示"
         disabled={locked}
         onChange={(instructions) => patch((b) => ({ ...b, instructions }))}
       />

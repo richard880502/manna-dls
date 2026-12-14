@@ -750,7 +750,8 @@
   border-radius: var(--radius-control);
 }
 
-.ws-export-choices label {
+.ws-export-choices label,
+.ws-export-text {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
@@ -2513,4 +2514,16 @@ button.bloom-seg:focus-visible {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2xs) var(--space-md);
+}
+
+/* Placeholders say in Chinese what to write (issue #543): only for the teacher's own view, never
+   in the student version and never on paper. */
+.ws.is-student ::placeholder {
+  color: transparent;
+}
+
+@media print {
+  .ws ::placeholder {
+    color: transparent;
+  }
 }

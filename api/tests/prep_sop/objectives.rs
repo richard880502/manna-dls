@@ -390,8 +390,9 @@ async fn the_full_worksheet_checks_every_objective_and_moves_from_modelling_to_i
     // objectives are not questions, version 12 reinforces per-question Bloom labels
     // (0061_generated_question_bloom.sql), and versions 13 and 14
     // (0090_versions_same_questions.sql) give every version the same questions and leave the
-    // label column's heading out of a table's columns.
-    assert_eq!(tasks[0].3["prompt"]["version_no"], 14);
+    // label column's heading out of a table's columns; version 15 (0109_share_frames_and_steps.sql)
+    // gives open questions their text evidence too.
+    assert_eq!(tasks[0].3["prompt"]["version_no"], 15);
     assert!(tasks[0].3["prompt"]["system"]
         .as_str()
         .unwrap()

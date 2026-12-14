@@ -194,6 +194,13 @@ impl<'a> Layout<'a> {
         self.y = MARGIN;
     }
 
+    /// Starts a new page unless this one is still empty (「列印時附上課文」 starts on its own page).
+    pub(super) fn page_break(&mut self) {
+        if self.y > MARGIN + 1.0 {
+            self.new_page();
+        }
+    }
+
     /// Starts a new page unless `h` more points fit on this one.
     pub(crate) fn ensure(&mut self, h: f32) {
         if self.y + h > PAGE_H - MARGIN - 14.0 && self.y > MARGIN + 1.0 {

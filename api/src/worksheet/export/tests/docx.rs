@@ -86,3 +86,35 @@ fn docx_embeds_pictures_and_prints_boxes_for_the_missing_ones() {
     // A sheet without pictures is what it was.
     assert!(!document(docx(&sheet(Audience::Student)).unwrap()).contains("w:drawing"));
 }
+
+// Issue #544: the reading text must be printed only when the sheet actually asks for it.
+#[test]
+fn the_reading_text_is_printed_only_when_asked() {
+    use crate::worksheet::assemble::SheetText;
+
+    let mut s = sheet(Audience::Student);
+
+    let plain = document(docx(&s).unwrap());
+    assert!(!plain.contains("Mrs. Lin opened a small stand"));
+
+    s.end_text = Some(SheetText {
+        title: "The Umbrella Stand".into(),
+        paragraphs: vec![
+            "Mrs. Lin opened a small stand.".into(),
+            "Everyone laughed.".into(),
+        ],
+    });
+
+    let xml = document(docx(&s).unwrap());
+    assert!(xml.contains("The Umbrella Stand"));
+    assert!(xml.contains("[1] Mrs. Lin opened a small stand."));
+    assert!(xml.contains("[2] Everyone laughed."));
+    // A page of its own: the page break comes after the questions, right before the title.
+    let at = xml.find("The Umbrella Stand<").unwrap();
+    let last_question = xml.find("Question 30:").unwrap();
+    let page_break = xml[..at].rfind("w:type=\"page\"").unwrap();
+    assert!(
+        page_break > last_question,
+        "the reading text starts on a new page"
+    );
+}

@@ -565,6 +565,21 @@ pub(crate) fn layout_sheet(l: &mut Layout<'_>, sheet: &Sheet) {
         }
     }
     pdf_words(l, &sheet.end_words, teacher, body);
+    if let Some(t) = &sheet.end_text {
+        l.page_break();
+        l.paragraph(
+            &t.title,
+            Style {
+                weight: Weight::Bold,
+                size: 13.0,
+                after: 6.0,
+                ..body
+            },
+        );
+        for (i, p) in t.paragraphs.iter().enumerate() {
+            l.paragraph(&format!("[{}] {}", i + 1, p), Style { after: 4.0, ..body });
+        }
+    }
 }
 
 pub fn pdf(sheet: &Sheet) -> Result<Vec<u8>, ExportError> {

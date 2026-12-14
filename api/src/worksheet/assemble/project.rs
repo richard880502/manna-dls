@@ -393,6 +393,7 @@ pub fn project(title: &str, content: &Content, level: Level, audience: Audience)
         blocks,
         end_words,
         overlay: None,
+        end_text: None,
     }
 }
 

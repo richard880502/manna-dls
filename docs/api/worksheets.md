@@ -109,6 +109,14 @@ interface WsItem {
 
 修復後仍有問題就照樣顯示，和其他檢查一樣。已經產生的學習單不會改變。
 
+**五個分享句型輪流、看法題正反兩種、相鄰區步驟不重複、開放題附課文依據**（`0109_share_frames_and_steps.sql`，issues #543、#544，主持人的決定；取代上面「開頭和結尾每一題換一種」那一條）：
+- 一份學習單不重複同一個分享句型：每個句型有開頭、答案、理由或課文證據、感謝四個部分，五個句型依序輪流，感謝語各不相同——`Hello, everyone. My answer is ___ because ___. Thank you.`／`I'd like to share my answer. I think ___. The story says ___. Thanks for listening.`／`My idea is ___. One reason is ___. Thank you for listening.`／`I chose ___. In the text, ___, so ___. That's all. Thank you.`／`Let me tell you what I found. ___, because ___. Thanks, everyone.`（`frames::SHARE_FRAMES`）。中間的答案和理由可以貼著題目改寫，開頭和感謝一字不改。
+- 產生整份學習單時，鷹架步驟的提示詞最後列出每一題該用第幾個句型（`share_frame_plan`，暖身不算）；存檔前程式再核對一次（`frames::rotate_share_frames`，在 `save_generated`，三種產生路徑都經過）：題目依序（暖身與停用的區塊不算）輪到第 k 個句型，開頭或感謝不符、或沒有空格的框架換成那個句型原句；沒有框架的題目維持沒有。只在剛產生的學習單上做，不動教師改過的內容；重新產生一區、改這一區不經過它。
+- 問看法、立場或選擇的題目，句型同時給正反兩種（`I think … because … / I don't think … because …`）；逐層次與差異化學習單的提示、句首與句型框架也一樣。
+- 同一個分步指示不出現在相鄰兩區：存檔前把和前一個（啟用的）區塊相同的步驟拿掉（`assemble::drop_repeated_steps`，比對時忽略大小寫、引號與標點）；一區的步驟全部和前一區相同時整組保留。
+- 開放題（看法、推論、評論、比較）只要課文中有支持答案的句子，也附上最關鍵的一句（逐字，`evidence`），教師版印在題目下方；逐層次產生的分析、評鑑、創造層次也一樣（可有可無，不是逐字就拿掉）。
+- 用量紀錄 `worksheet_generated` 多記 `frames_replaced`、`steps_dropped`。
+
 ```ts
 interface WsScaffold {
   id: string; type: WsScaffoldType;
@@ -227,9 +235,9 @@ interface WsSheet {
 | GET | `/api/worksheets/:id/checks` | – | `WsVocabCheck[]`：每個版本最近一次的結果 |
 | POST | `/api/worksheets/:id/checks/:check_id/suggest` | `{ action, words }` | `WsVocabSuggestions`（見「詞彙級別檢查：處理超出級別的字」） |
 | POST | `/api/worksheets/:id/checks/:check_id/apply` | `WsVocabApplyRequest` | `WsVocabApplied` |
-| GET | `/api/worksheets/:id/export` | `?format=docx\|pdf&level=&audience=&base=` | 檔案本體（`Content-Disposition: attachment`）。`level` 不在這份學習單的版本裡 → 400；`base` 給了疊加式教師版（只限教師版、要是另一個版本，否則 400） |
+| GET | `/api/worksheets/:id/export` | `?format=docx\|pdf&level=&audience=&base=` | 檔案本體（`Content-Disposition: attachment`）。`level` 不在這份學習單的版本裡 → 400；`base` 給了疊加式教師版（只限教師版、要是另一個版本，否則 400）；`with_text=true`（「列印時附上課文」，issue #544，預設不附，因為課文可能有著作權）在檔案最後另起一頁印出教材標題與各段（編號 [1]、[2]…） |
 | GET | `/api/worksheets/:id/export-options` | — | `{activity: boolean}`，同一備課對話是否有已產出的課堂活動或舊教學套件的教學流程 |
-| GET | `/api/worksheets/:id/export-bundle` | `?level=&parts=student-docx,teacher-pdf,activity` | 按所選項目下載。可選 `student-docx`、`student-pdf`、`teacher-docx`、`teacher-pdf`、`activity`（Word）。選多項回一個 ZIP；沒有可匯出的活動卻選了它 → 409 |
+| GET | `/api/worksheets/:id/export-bundle` | `?level=&parts=student-docx,teacher-pdf,activity` | 按所選項目下載。可選 `student-docx`、`student-pdf`、`teacher-docx`、`teacher-pdf`、`activity`（Word）。選多項回一個 ZIP；沒有可匯出的活動卻選了它 → 409；`with_text=true` 同上，套用到每一份學習單檔案 |
 | GET | `/api/worksheets/:id/thumbnail` | – | 學生版第 1 頁的預覽圖（JPEG，寬 480 px），給「我的備課」的卡片。見「我的備課：卡片預覽」 |
 
 ## 兩個入口
@@ -482,6 +490,9 @@ interface WsGloss { word: string; pos: string; meaning_zh: string; definition_en
 - **DOCX**：直接寫 WordprocessingML（`zip` crate），段落、編號、表格、作答線皆為 Word 原生物件，可編輯。
 - **PDF**：純 Rust 產生，字型子集化後內嵌。內嵌的拉丁字型是 Libertinus Serif（OFL，來自 `typst-assets` crate）；中文字由 `WORKSHEET_CJK_FONT`（或映像檔內建的中文字型）提供。學習單含中文而環境沒有中文字型時回 409，請教師改用 DOCX。
 - 檔名：`<filename>_<版本>_<學生版|教師參考版>.<副檔名>`（RFC 5987 `filename*`）。教師參考版在每題下方印參考答案與依據，並印 `teacher_notes`。
+- **列印時附上課文**（issue #544）：匯出視窗的勾選「列印時附上課文」，預設不勾（課文可能有著作權，只在需要時附上），每次打開視窗都重設。勾了就送 `with_text=true`：檔案最後另起一頁，印教材標題（沒有標題時印 `Reading`）與各段（`[1] …`、`[2] …`，空段略過；`assemble::attach_text` → `Sheet.end_text`）。
+
+**編輯器的提示文字**（issue #543）：題目、選項、提示、區塊標題與指示、圖表各欄位空著時的提示文字改用中文說明要寫什麼（例如「給學生的英文題目」「選項 A（英文）」），內容本身仍是英文。學生版畫面（`.ws.is-student`）與列印時不顯示提示文字（`::placeholder` 透明）。
 
 ## 測試用假模型（`AI_PROVIDER=fake`）新增的標記（寫在教材文字裡）
 
@@ -1700,7 +1711,7 @@ interface ObjectiveDraft {
 | 改寫（不要這句，自己寫） | `{ decision: "reject", reason: "better_idea", revised_content: 自己的句子 }`；留空＝不放這一項：`{ decision: "reject" }` |
 | 不用目標，直接產生 | 每一項 `{ decision: "skip" }` |
 
-**每一項各自勾選**（前端）：每一項有「使用」勾選（預設勾；沒勾的變淡、還是可以改）。按鈕「用勾選的 N 個目標(產生)」只用勾了的（沒勾任何一項時按鈕關閉，說明「不用目標，直接產生」才是出口）；沒勾的目標不放進欄位。決定照每一項的狀態送：沒勾＝`skip`；勾了沒改字＝`adopt`；勾了改了字＝`revise`；勾了但清空＝`reject`（和以前一樣）。只勾了一種目標時（只有內容目標或只有語言目標）在按鈕旁提醒 R1（兩種各寫一個以上，語言目標用來支持內容目標），不擋——是否採用由教師決定（G2）。
+**每一項各自勾選**（前端）：每一項有「使用」勾選（預設勾；沒勾的變淡、還是可以改）。按鈕「用勾選的 N 個目標(產生)」只用勾了的；擬好語言目標、兩種目標配成一組之後，按鈕改說「用這 N 組目標（內容＋語言）(產生)」（issue #544：一組＝一個內容目標加上支持它的語言目標，避免老師以為只用了一個目標）（沒勾任何一項時按鈕關閉，說明「不用目標，直接產生」才是出口）；沒勾的目標不放進欄位。決定照每一項的狀態送：沒勾＝`skip`；勾了沒改字＝`adopt`；勾了改了字＝`revise`；勾了但清空＝`reject`（和以前一樣）。只勾了一種目標時（只有內容目標或只有語言目標）在按鈕旁提醒 R1（兩種各寫一個以上，語言目標用來支持內容目標），不擋——是否採用由教師決定（G2）。
 
 **換掉沒勾的**：有勾也有沒勾的時候，「換一組」變成「換掉沒勾的」，只重擬沒勾的。請求帶 `avoid`（沒勾的句子）與 `keep`（勾了的，句子是她現在的版本）；伺服器照常整組草擬並經過 R1、R3 檢查，`{{avoid_note}}` 另外說明留下來的目標（照教師的句子、不重複、不衝突、語言目標仍要說明支持哪個內容目標），不需要新的 prompt 版本。前端把新的草稿放進沒勾的位置（同一種、先取代號相同的），勾了的原地不動（改過的字也留著）、全部重新勾選。紀錄：沒勾而被換掉的在換的當下記 `skip`（記在原本那一輪）；留下的在最後用的時候記 `adopt`／`revise`（也記在原本那一輪，`item_index` 是原本的）；新的記在新的那一輪。`objectives_drafted` 事件多 `kept`（留下的代號），`again` 也是 true。全勾或全沒勾時還是「換一組」（整組重擬，沒有 `keep`）；換不成（失敗、沒有草稿）就維持原樣並說明，不記任何決定。
 
