@@ -13,7 +13,9 @@ use crate::worksheet::bloom::{RawBloomCheck, RawBloomLevel, HINT_CHARS, REASON_C
 use crate::worksheet::organizer::RawOrganizer;
 use crate::worksheet::table::RawTable;
 use crate::worksheet::Bloom;
-use crate::worksheet::{ItemTier, Level, FMT_TRUE_FALSE};
+use crate::worksheet::{
+    ItemTier, Level, FMT_CHOICE, FMT_ORGANIZER, FMT_PARAGRAPH, FMT_SHORT, FMT_TABLE, FMT_TRUE_FALSE,
+};
 
 // ---------------------------------------------------------------- questions of one Bloom level
 
@@ -206,9 +208,50 @@ pub(super) fn shared_item(
     Some((item, paragraph_nos))
 }
 
-/// The written steps (R5): trimmed, empty ones and ones that give an answer away dropped, at
-/// most five. Fewer than two usable steps is a failed check (the program then writes its own).
-pub(super) fn clean_steps(raw: &[String], answers: &[&str], t: &mut Tally) -> Vec<String> {
+/// Words in a step that name one answer format: a step that says 「write the short answer」
+/// is only right on a block that has a 簡答題. Only wordings that mean that format and nothing
+/// else are here (「circle」「blank」「match」 are also said of the text, of a sentence frame or
+/// of a word, so they are not).
+static FORMAT_WORDS: std::sync::LazyLock<Vec<(&'static str, regex::Regex)>> =
+    std::sync::LazyLock::new(|| {
+        [
+            (FMT_SHORT, r"\bshort[- ]answers?\b"),
+            (
+                FMT_CHOICE,
+                r"\bmultiple[- ]choice\b|\b(?:choose|circle|pick|mark|select) the (?:best|correct|right) (?:answer|option|choice|letter)s?\b",
+            ),
+            (FMT_TRUE_FALSE, r"\btrue or false\b|\btrue/false\b|\bT/F\b"),
+            (FMT_TABLE, r"\b(?:complete|fill in|fill out) the (?:table|chart)\b"),
+            (FMT_ORGANIZER, r"\bgraphic organi[sz]er\b"),
+            (FMT_PARAGRAPH, r"\bwrite (?:a|one|your) (?:short )?paragraph\b"),
+        ]
+        .into_iter()
+        .map(|(format, words)| {
+            let re = regex::Regex::new(&format!("(?i){words}")).expect("valid regex");
+            (format, re)
+        })
+        .collect()
+    });
+
+/// The answer formats a step names ([`FORMAT_WORDS`]), in that list's order.
+pub(super) fn formats_named(step: &str) -> Vec<&'static str> {
+    FORMAT_WORDS
+        .iter()
+        .filter(|(_, re)| re.is_match(step))
+        .map(|(format, _)| *format)
+        .collect()
+}
+
+/// The written steps (R5): trimmed, empty ones, ones that give an answer away and ones that
+/// name an answer format none of the questions has (「write the short answer」 over choice
+/// questions, #534) dropped, at most five. Fewer than two usable steps is a failed check (the
+/// program then writes its own). `formats` are the formats of the questions kept.
+pub(super) fn clean_steps(
+    raw: &[String],
+    answers: &[&str],
+    formats: &[&str],
+    t: &mut Tally,
+) -> Vec<String> {
     let mut steps: Vec<String> = Vec::new();
     for s in raw {
         let s = clean(s);
@@ -219,6 +262,29 @@ pub(super) fn clean_steps(raw: &[String], answers: &[&str], t: &mut Tally) -> Ve
             t.fixed(
                 "steps_written",
                 format!("步驟「{}」寫出了題目的答案。", clip_chars(&s, 80)),
+                "拿掉這一步",
+            );
+            continue;
+        }
+        let missing: Vec<&str> = formats_named(&s)
+            .into_iter()
+            .filter(|f| !formats.contains(f))
+            .collect();
+        if !missing.is_empty() {
+            let mut used: Vec<&str> = Vec::new();
+            for f in formats {
+                if !used.contains(f) {
+                    used.push(f);
+                }
+            }
+            t.fail(
+                "steps_written",
+                format!(
+                    "步驟「{}」提到{}，但這一區的題目沒有這種題型（這一區是{}）；步驟要配合題目實際的作答方式。",
+                    clip_chars(&s, 80),
+                    missing.join("、"),
+                    used.join("、")
+                ),
                 "拿掉這一步",
             );
             continue;
@@ -301,9 +367,14 @@ pub fn evaluate_bloom_level(raw: &RawBloomLevel, ctx: &BloomCtx<'_>) -> Eval<Cle
     cut_to_count(&mut out, ctx, &mut t);
     let answers: Vec<String> = out.items.iter().map(|i| i.item.answer.clone()).collect();
     let answers: Vec<&str> = answers.iter().map(String::as_str).collect();
+    let formats: Vec<&str> = out
+        .items
+        .iter()
+        .map(|i| i.item.answer_format.as_str())
+        .collect();
     // Version 1 wrote one sentence of instructions and no steps: that is not a failure.
     if !(raw.steps.is_empty() && !out.instructions.is_empty()) {
-        out.steps = clean_steps(&raw.steps, &answers, &mut t);
+        out.steps = clean_steps(&raw.steps, &answers, &formats, &mut t);
     }
     out.example = clean_example(&raw.example, &answers, &mut t);
     if out.items.is_empty() {
