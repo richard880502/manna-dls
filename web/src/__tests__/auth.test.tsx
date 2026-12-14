@@ -44,7 +44,8 @@ describe("login", () => {
   it("says when the server cannot be asked", async () => {
     mockApi({ "GET /api/config": config() });
     renderApp("/login");
-    expect(await screen.findByRole("alert")).toHaveTextContent("連不上伺服器，請稍後重新整理再試。");
+    expect(await screen.findByRole("alert")).toHaveTextContent("暫時無法連線，請稍後再試。");
+    expect(screen.getByRole("button", { name: "再試一次" })).toBeEnabled();
   });
 
   it("redirects to login without a token, and drops an expired token", async () => {

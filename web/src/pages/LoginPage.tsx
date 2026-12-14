@@ -2,6 +2,7 @@ import { useLoad } from "../lib/useLoad";
 import { Link, Navigate, useSearchParams } from "react-router";
 import { api } from "../api/client";
 import { DemoBanner, ErrorText, LoadError, Loading } from "../components/common";
+import { Lupine } from "../components/shell/Lupine";
 import { GoogleButton } from "../components/GoogleButton";
 import { useApp } from "../context/AppContext";
 import { googleErrorMessage, isOwnPage, safeNext } from "../lib/googleLogin";
@@ -24,11 +25,9 @@ export function LoginPage() {
       <div className="login-shell">
         <section className="login-card panel-card" aria-labelledby="login-title">
           <div className="brand login-brand">
-            <div className="brand-mark star-mascot" aria-hidden="true">
-              <span className="star" />
-            </div>
+            <Lupine className="side-lupine" />
             <div>
-              <div className="brand-name">Manna DLS</div>
+              <div className="wordmark">manna<span className="sr-only"> DLS</span></div>
               <div className="brand-sub">AI 賦能英文教師專業學習</div>
             </div>
           </div>
@@ -54,7 +53,7 @@ export function LoginPage() {
               </p>
             </>
           )}
-          {error && <LoadError message="連不上伺服器，請稍後重新整理再試。" retry={reload} />}
+          {error && <LoadError message="暫時無法連線，請稍後再試。" retry={reload} />}
           {auth && !google && (
             <div className="notice notice-warn" role="alert">
               目前無法登入：這個站還沒有設定 Google 登入。請聯絡計畫團隊。

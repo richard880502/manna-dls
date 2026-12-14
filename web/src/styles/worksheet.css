@@ -313,6 +313,16 @@
   line-height: 1.5;
 }
 
+.ws-block-head .ws-text.is-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.ws-block-head .ws-text-polish-action {
+  flex: none;
+  white-space: nowrap;
+}
+
 .ws-text.is-title {
   font-weight: var(--weight-display);
 }
@@ -542,6 +552,7 @@
   color: var(--color-muted);
 }
 
+.ws-item-actions,
 .ws-levels {
   display: inline-flex;
   flex-wrap: wrap;
@@ -940,6 +951,7 @@
   .ws-tabs [role="tab"],
   .ws-tools .text-link,
   .ws-item-tools .text-link,
+  .ws-item-tools select.is-small,
   .ws-add .text-link {
     min-height: var(--hit);
   }
@@ -2334,6 +2346,12 @@ button.bloom-seg:focus-visible {
 
 .ws-text-polish-comparison textarea {
   width: 100%;
+}
+
+@media (max-width: 35rem) {
+  .ws-text-polish-comparison {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media print {

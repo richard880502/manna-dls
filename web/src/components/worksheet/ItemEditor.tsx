@@ -194,24 +194,26 @@ export function ItemEditor({
           disabled={locked}
           onChange={(next) => changeItem((it) => ({ ...it, levels: next }))}
         />
-        <button
-          type="button"
-          className="text-link is-plain"
-          aria-label={`註記題目 ${no}`}
-          disabled={editorLocked}
-          onClick={() => setDraft({ block_id: blockId, field: "item", item_id: item.id, quote: "" })}
-        >
-          註記
-        </button>
-        <button
-          type="button"
-          className="text-link is-plain"
-          aria-label={`刪除題目 ${no}`}
-          disabled={locked}
-          onClick={() => patch((b) => ({ ...b, items: b.items.filter((it) => it.id !== item.id) }))}
-        >
-          刪除
-        </button>
+        <span className="ws-item-actions">
+          <button
+            type="button"
+            className="text-link is-plain"
+            aria-label={`註記題目 ${no}`}
+            disabled={editorLocked}
+            onClick={() => setDraft({ block_id: blockId, field: "item", item_id: item.id, quote: "" })}
+          >
+            註記
+          </button>
+          <button
+            type="button"
+            className="text-link is-plain"
+            aria-label={`刪除題目 ${no}`}
+            disabled={locked}
+            onClick={() => patch((b) => ({ ...b, items: b.items.filter((it) => it.id !== item.id) }))}
+          >
+            刪除
+          </button>
+        </span>
       </p>
     </li>
   );

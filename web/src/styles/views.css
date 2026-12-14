@@ -591,10 +591,6 @@
   height: 1.25rem;
 }
 
-.brand-name {
-  font-size: var(--text-lg);
-}
-
 .brand-sub {
   margin-top: var(--space-2xs);
   color: var(--color-muted);

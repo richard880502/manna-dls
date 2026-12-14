@@ -132,11 +132,6 @@
   cursor: not-allowed;
 }
 
-.ws-bar-popover .popover {
-  min-width: 14rem;
-  max-width: 100cqw;
-}
-
 @container ws-bar (max-width: 40rem) {
   .ws-bar {
     gap: var(--space-xs) var(--space-sm);
@@ -192,9 +187,100 @@
   }
 }
 
+/* Position panels against the whole tool group so buttons near an edge never clip them. */
+.ws-bar-start,
+.ws-bar-end {
+  position: relative;
+}
+
+.ws-bar .ws-bar-popover {
+  position: static;
+}
+
+.ws-bar .ws-bar-panel {
+  max-height: 55dvh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  max-width: min(100%, 100cqw);
+  min-width: min(14rem, 100%);
+}
+
+.ws-bar .ws-display-panel {
+  min-width: min(18rem, 100%);
+}
+
+@media (pointer: coarse) {
+  .ws-bar-tool {
+    min-height: var(--hit);
+    min-width: var(--hit);
+    justify-content: center;
+  }
+}
+
+@container ws-bar (max-width: 27rem) {
+  .ws-bar {
+    gap: var(--space-2xs);
+  }
+
+  .ws-bar-start,
+  .ws-bar-end {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .ws-bar .ws-seg {
+    width: 100%;
+    margin: 0;
+  }
+
+  .ws-bar .ws-seg > label {
+    flex: 1;
+    text-align: center;
+  }
+
+  .ws-bar-tool {
+    padding-inline: var(--space-2xs);
+  }
+
+  .ws-bar .saved {
+    margin: 0;
+    font-size: var(--text-xs);
+  }
+
+  .ws-bar-end {
+    border-top: var(--rule-hair) solid var(--color-rule);
+    padding-top: var(--space-2xs);
+  }
+
+  .ws-bar-end .small-button {
+    padding-inline: var(--space-xs);
+  }
+}
+
 /* A block's tools: 改這一區 and 加註記 in the row, the rest behind 「更多…」. */
 .ws-tools .prep-tools {
+  position: relative;
   margin-top: 0;
+}
+
+.ws-tools .prep-tools > .popover-root {
+  position: static;
+}
+
+.ws-tools .prep-more-popover {
+  left: auto;
+  right: 0;
+  min-width: min(11rem, 100%);
+  max-height: 55dvh;
+  overflow-y: auto;
+  scroll-margin-block-end: var(--space-sm);
+}
+
+@media (max-width: 24rem) {
+  .ws-tools,
+  .ws-tools .prep-tools {
+    gap: var(--space-2xs);
+  }
 }
 
 /* Manna changed this block in the last chat turn (and the one the bottom bar will revise). */
@@ -225,11 +311,6 @@
 .ws-print-preview .prep-sheet,
 .ws-check-dialog .section {
   max-width: none;
-}
-
-/* 顯示 names its switches by what they print (「Key Vocabulary 放在學習單最後」): room for one line each. */
-.ws-bar-popover .ws-display-panel {
-  min-width: 18rem;
 }
 
 /* 顯示 without Key Vocabulary: why its two switches are off. */

@@ -88,7 +88,8 @@
 
 /* The sidebar's wordmark: a small lupine and 「manna」 in 主紫. */
 .side-brand,
-.shell-brand {
+.shell-brand,
+.login-brand {
   gap: var(--space-xs);
   color: var(--color-accent-text);
 }
@@ -438,6 +439,15 @@
 
 /* ---------- folded to icons (wide screens only) ---------- */
 @media (min-width: 56.25rem) {
+  .side-nav {
+    gap: var(--space-sm);
+  }
+
+  .side-more {
+    padding-top: var(--space-xs);
+    border-top: var(--rule-hair) solid var(--color-side-rule);
+  }
+
   .shell.is-collapsed {
     grid-template-columns: var(--side-w-icons) minmax(0, 1fr);
   }
@@ -823,22 +833,11 @@
 
 .login-brand {
   margin-bottom: var(--space-xl);
-  font-size: var(--text-xl);
 }
 
-.login-brand .star {
-  width: 1.5rem;
-  height: 1.5rem;
-}
-
-.login-brand small {
-  display: block;
-  margin-top: var(--space-2xs);
-  color: var(--color-muted);
-  font-family: var(--font-body);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-regular);
-  line-height: var(--leading-ui);
+.login-brand .side-lupine {
+  width: 2.5rem;
+  height: 3rem;
 }
 
 .login-card h1 {
