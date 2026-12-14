@@ -71,12 +71,13 @@ pub fn compact(
                 clip_chars(m.title.trim(), 80)
             ));
         }
-        if !b.instructions.trim().is_empty() {
-            out.push(format!(
-                "  作答指示：{}",
-                clip_chars(b.instructions.trim(), 200)
-            ));
-        }
+        // An empty instruction is said, so 「每一區都加作答指示」 finds the blocks without one
+        // without reading them (#536).
+        out.push(if b.instructions.trim().is_empty() {
+            "  作答指示：（沒有）".to_string()
+        } else {
+            format!("  作答指示：{}", clip_chars(b.instructions.trim(), 200))
+        });
         for (k, i) in b.items.iter().enumerate() {
             let no = printed
                 .get(&i.id)

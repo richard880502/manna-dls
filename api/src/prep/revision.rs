@@ -162,9 +162,19 @@ fn revised_table(replaced: Option<&Item>, it: &CleanSectionItem) -> Option<ItemT
     }
 }
 
-/// `old` with the change applied. Like the exit ticket's purpose, an item's Bloom label, hint
-/// and versions stay with its position; a new item takes the block's Bloom level (blocks made
-/// per Bloom level have one) and every version.
+/// Whether a revised question is still the one it replaces: the same stem and answer format.
+/// Its hint and sentence frame were written for that question, so they stay only then (a
+/// choice question rewritten as a short answer kept a hint about a sentence starter, #536).
+fn same_question(replaced: &Item, it: &CleanSectionItem) -> bool {
+    let format = replaced.format();
+    replaced.prompt.trim() == it.prompt.trim()
+        && format.as_ref().map_or("", AnswerFormat::as_str) == it.answer_format.trim()
+}
+
+/// `old` with the change applied. Like the exit ticket's purpose, an item's Bloom label and
+/// versions stay with its position, its hint and frame with the same question
+/// ([`same_question`]); a new item takes the block's Bloom level (blocks made per Bloom level
+/// have one) and every version.
 pub(super) fn revised_block(
     old: &Block,
     out: &CleanSection,
@@ -198,10 +208,13 @@ pub(super) fn revised_block(
                 levels: revised_levels(replaced, levels),
                 origin: Origin::Ai,
                 bloom,
-                hint: replaced.map(|i| i.hint.clone()).unwrap_or_default(),
-                // The frame fits the question it was written for only.
+                // The hint and the frame fit the question they were written for only.
+                hint: replaced
+                    .filter(|i| same_question(i, it))
+                    .map(|i| i.hint.clone())
+                    .unwrap_or_default(),
                 frame: replaced
-                    .filter(|i| i.prompt.trim() == it.prompt.trim())
+                    .filter(|i| same_question(i, it))
                     .map(|i| i.frame.clone())
                     .unwrap_or_default(),
                 // A 差異化學習單 question keeps its versions' support only while the question
@@ -439,11 +452,12 @@ mod tests {
             scaffold: String::new(),
         };
         let b = revised_block(&old, &section(2), &all, 9, 1);
-        // The replaced item keeps its versions, label and hint; a new one is in every version
-        // (a 差異化學習單 has every question in all three) with the block's level.
+        // The replaced item keeps its versions and label; its hint was written for the question
+        // it replaces, which was rewritten, so it goes (#536). A new one is in every version (a
+        // 差異化學習單 has every question in all three) with the block's level.
         assert_eq!(b.items[0].levels, [Level::Advanced]);
         assert_eq!(b.items[0].bloom, Some(Bloom::Analyze));
-        assert_eq!(b.items[0].hint, "Look at paragraph 2.");
+        assert_eq!(b.items[0].hint, "");
         assert_eq!(b.items[1].levels, all);
         assert_eq!(b.items[1].bloom, Some(Bloom::Analyze));
         assert_eq!(b.items[1].hint, "");
@@ -520,5 +534,87 @@ mod tests {
             "same question: its versions stay"
         );
         assert!(b.items[1].tiers.is_empty(), "a changed question loses them");
+    }
+
+    // #536: a hint and a frame belong to the question they were written for.
+    #[test]
+    fn a_hint_and_frame_stay_only_with_the_same_question() {
+        use crate::worksheet::FMT_CHOICE;
+        let replaced = Item {
+            prompt: "Why did she put it there?".into(),
+            answer_format: Some(FMT_SHORT.into()),
+            ..Item::default()
+        };
+        let same = CleanSectionItem {
+            answer_format: FMT_SHORT.to_string(),
+            prompt: "  Why did she put it there? ".into(),
+            options: vec![],
+            answer: "To help people.".into(),
+            evidence: None,
+            bloom: None,
+            organizer: None,
+            table: None,
+        };
+        assert!(same_question(&replaced, &same));
+
+        let other_format = CleanSectionItem {
+            answer_format: FMT_CHOICE.to_string(),
+            ..same.clone()
+        };
+        assert!(!same_question(&replaced, &other_format));
+
+        let other_prompt = CleanSectionItem {
+            prompt: "Why did she leave?".into(),
+            ..same.clone()
+        };
+        assert!(!same_question(&replaced, &other_prompt));
+
+        let bare = Item {
+            prompt: "Why did she put it there?".into(),
+            answer_format: None,
+            ..Item::default()
+        };
+        let bare_section = CleanSectionItem {
+            answer_format: "".into(),
+            prompt: "Why did she put it there?".into(),
+            options: vec![],
+            answer: "To help people.".into(),
+            evidence: None,
+            bloom: None,
+            organizer: None,
+            table: None,
+        };
+        assert!(same_question(&bare, &bare_section));
+    }
+
+    // #536: a rewritten question must not keep the hint written for the old one.
+    #[test]
+    fn a_rewritten_question_drops_its_hint_and_frame() {
+        let mut c = content();
+        c.blocks[0].items[0].hint = "Look at paragraph 1.".into();
+        c.blocks[0].items[0].frame = "She put it there because ___.".into();
+
+        let unchanged = RawChange {
+            title: "Details".into(),
+            instructions: "Answer.".into(),
+            items: vec![RawOutItem {
+                answer_format: FMT_SHORT.to_string(),
+                prompt: "Why did she put it there?".into(),
+                options: vec![],
+                answer: "To help people.".into(),
+                bloom: None,
+                organizer: None,
+                table: None,
+            }],
+        };
+        let section = check_block_change(&unchanged, &c.blocks[0], "text", &[]).unwrap();
+        let b = revised_block(&c.blocks[0], &section, &[Level::Standard], 7, 1);
+        assert_eq!(b.items[0].hint, "Look at paragraph 1.");
+        assert_eq!(b.items[0].frame, "She put it there because ___.");
+
+        let section = check_block_change(&change(FMT_SHORT), &c.blocks[0], "text", &[]).unwrap();
+        let b = revised_block(&c.blocks[0], &section, &[Level::Standard], 7, 1);
+        assert_eq!(b.items[0].hint, "");
+        assert_eq!(b.items[0].frame, "");
     }
 }

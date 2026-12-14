@@ -127,7 +127,8 @@ async fn a_how_to_question_gets_the_matching_part_of_the_site_manual() {
         let prefix = row["prompt"]["user"].as_str().unwrap();
         assert!(prefix.contains("網站的頁面（全站目錄）"), "{prefix}");
         assert!(prefix.contains("「加一張圖」"), "{prefix}");
-        assert_eq!(row["prompt"]["version_no"], 2);
+        // Version 3 (#536): every block can be changed in one turn.
+        assert_eq!(row["prompt"]["version_no"], 3);
     }
     assert_eq!(edit["messages"].as_array().unwrap().len(), 4);
     assert_eq!(edit["inputs"]["site_help_found"], json!([]));
@@ -235,6 +236,10 @@ async fn an_edit_writes_one_version_with_history_and_the_server_lists_the_change
         .unwrap()
         .ends_with("(revised)"));
     assert_eq!(new_block["items"][0]["origin"], "ai");
+    // The rewritten question loses the hint and frame written for the old one (#536).
+    let item = &new_block["items"][0];
+    assert_eq!(item["hint"].as_str().unwrap_or_default(), "", "{item}");
+    assert_eq!(item["frame"].as_str().unwrap_or_default(), "", "{item}");
     // The block history has the block as it was; the editor's undo knows about it.
     assert_eq!(after["undoable"], json!([block_id]));
     let (cause, source): (String, Value) = sqlx::query_as(
@@ -561,7 +566,7 @@ async fn a_redraw_beyond_the_cap_is_refused_and_listed() {
 // ---------------------------------------------------------------- limits and failures
 
 #[tokio::test]
-async fn a_loop_stops_at_eight_tool_calls_and_says_so() {
+async fn a_loop_stops_at_sixteen_tool_calls_and_says_so() {
     let app = test_app!();
     let t = app.teacher("T-CHAT-9", "general").await;
     let (id, ws) = session(&app, &t).await;
@@ -571,10 +576,11 @@ async fn a_loop_stops_at_eight_tool_calls_and_says_so() {
     let turn = chat(&app, &t, id, "一直讀 FAKE_CHAT_LOOP").await;
     assert_eq!(turn["status"], "done", "{turn}");
     let r = &turn["result"];
-    assert_eq!(r["tool_calls"], 8);
+    // 16 tool calls (#536: 8 ran out before every block of a sheet was changed).
+    assert_eq!(r["tool_calls"], 16);
     assert!(r["answer"].as_str().unwrap().contains("工具次數已經用完"));
     assert_eq!(r["version_no"], Value::Null);
-    assert!(calls(&app).await.len() <= 10);
+    assert!(calls(&app).await.len() <= 18);
     assert_eq!(
         worksheet(&app, &t, ws).await["versions_count"]
             .as_i64()
@@ -582,8 +588,8 @@ async fn a_loop_stops_at_eight_tool_calls_and_says_so() {
         versions
     );
     let tools = usage(&app, "prep_chat_tool").await;
-    assert_eq!(tools.len(), 9, "the ninth was refused");
-    assert_eq!(tools[8]["reason_code"], "limit");
+    assert_eq!(tools.len(), 17, "the 17th was refused");
+    assert_eq!(tools[16]["reason_code"], "limit");
 }
 
 #[tokio::test]

@@ -81,12 +81,12 @@ pub fn specs() -> Vec<ToolSpec> {
     vec![
         ToolSpec {
             name: T_READ,
-            description: "讀一區的完整內容：每一題（含參考答案與表格）、程序鷹架與句型框架全文、字詞表、字義註解、圖片格。修改前先讀。",
+            description: "讀一區的完整內容：每一題（含參考答案與表格）、程序鷹架與句型框架全文、字詞表、字義註解、圖片格。改題目、鷹架、字詞表或圖之前先讀；只改標題或作答指示不用先讀。",
             parameters: obj(vec![("block_id", block_id())]),
         },
         ToolSpec {
             name: T_EDIT,
-            description: "修改一區的標題、作答指示或題目。title、instructions 給 null 表示不改；items 給 null 表示題目不改，否則要寫出這一區完整的題目清單（沒改的題目照抄，包含表格），會整個取代這一區的題目。",
+            description: "修改一區的標題、作答指示或題目。title、instructions 給 null 表示不改；items 給 null 表示題目不改，否則要寫出這一區完整的題目清單（沒改的題目照抄，包含表格），會整個取代這一區的題目。題幹或作答方式改了的題目，原本的提示與句型框架會拿掉（它們是為舊題目寫的），需要的話再用 edit_scaffolds 寫新的。",
             parameters: obj(vec![
                 ("block_id", block_id()),
                 ("title", nullable(s_max(SECTION_TITLE_CHARS))),
@@ -260,6 +260,22 @@ struct RemoveArgs {
 struct MoveArgs {
     block_id: String,
     after_block_id: Option<String>,
+}
+
+/// The questions (「第 2 題」, by position) whose hint or sentence frame the edit took away: a
+/// question whose stem or answer format changed loses the ones written for the old question
+/// ([`revised_block`]), and the model is told so it can write new ones (#536).
+fn cleared_supports(old: &Block, new: &Block) -> Vec<String> {
+    old.items
+        .iter()
+        .zip(&new.items)
+        .enumerate()
+        .filter(|(_, (o, n))| {
+            (!o.hint.trim().is_empty() && n.hint.trim().is_empty())
+                || (!o.frame.trim().is_empty() && n.frame.trim().is_empty())
+        })
+        .map(|(k, _)| format!("第 {} 題", k + 1))
+        .collect()
 }
 
 // ---------------------------------------------------------------- the working copy
@@ -649,15 +665,20 @@ impl<'a> Work<'a> {
         if same_content(&old, &block) {
             return ToolResult::ok("這一區的內容和現在一樣，沒有任何變動。", Some(a.block_id));
         }
+        let cleared = cleared_supports(&old, &block);
         let before = self.content.clone();
         self.content.blocks[pos] = block;
         if let Err(r) = self.validated(before, &a.block_id) {
             return r;
         }
-        ToolResult::ok(
-            format!("已修改 {}。", self.name(&a.block_id)),
-            Some(a.block_id),
-        )
+        let mut summary = format!("已修改 {}。", self.name(&a.block_id));
+        if !cleared.is_empty() {
+            summary.push_str(&format!(
+                "{} 的題目改了，原本為舊題目寫的提示或句型框架已經拿掉；如果新題目需要，用 edit_scaffolds 寫配合新題目的提示或句型框架。",
+                cleared.join("、")
+            ));
+        }
+        ToolResult::ok(summary, Some(a.block_id))
     }
 
     // ------------------------------------------------------------ edit_scaffolds
@@ -1226,4 +1247,58 @@ pub fn changed_block_ids(before: &Content, after: &Content) -> HashSet<String> {
         .filter(|b| before.block(&b.id) != Some(*b))
         .map(|b| b.id.clone())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::worksheet::{Block, Item};
+
+    fn item(hint: &str, frame: &str) -> Item {
+        Item {
+            hint: hint.into(),
+            frame: frame.into(),
+            ..Item::default()
+        }
+    }
+
+    fn three() -> Block {
+        Block {
+            id: "b1".into(),
+            items: vec![
+                item("Look at paragraph 1.", ""),
+                item("", "I think ___."),
+                item("Look again.", ""),
+            ],
+            ..Block::default()
+        }
+    }
+
+    // #536: name the questions whose hint or sentence frame the edit took away.
+    #[test]
+    fn cleared_supports_names_the_questions_that_lost_a_hint_or_frame() {
+        let old = three();
+        let new = Block {
+            id: "b1".into(),
+            items: vec![item("", ""), item("", ""), item("Look again.", "")],
+            ..Block::default()
+        };
+        assert_eq!(
+            cleared_supports(&old, &new),
+            vec!["第 1 題".to_string(), "第 2 題".to_string()]
+        );
+
+        let shorter = Block {
+            id: "b1".into(),
+            items: vec![item("", "")],
+            ..Block::default()
+        };
+        assert_eq!(
+            cleared_supports(&old, &shorter),
+            vec!["第 1 題".to_string()]
+        );
+
+        let same = three();
+        assert!(cleared_supports(&old, &same).is_empty());
+    }
 }
