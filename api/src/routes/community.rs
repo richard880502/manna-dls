@@ -167,7 +167,7 @@ pub async fn use_as_template(
 }
 
 /// `GET /api/worksheets/{id}/share`: the owner's share of one worksheet, as 我的分享 lists it
-/// (分享 on 我的作品 opens the dialog with it).
+/// (分享 on 我的備課 opens the dialog with it).
 pub async fn share_state(
     State(state): State<AppState>,
     teacher: AuthTeacher,

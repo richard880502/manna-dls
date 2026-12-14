@@ -305,7 +305,7 @@ pub struct UnitDeletePreview {
     pub lessons: i64,
     /// The teacher's worksheets linked to those lessons (hidden too).
     pub worksheets: i64,
-    /// The lessons' 上課紀錄, which no longer show either.
+    /// The lessons' 課堂紀錄, which no longer show either.
     pub runs: i64,
 }
 

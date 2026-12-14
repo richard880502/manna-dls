@@ -104,7 +104,7 @@ pub async fn mine_summary(state: &AppState, teacher_id: i64) -> AppResult<MineSu
     Ok(MineSummary { remixes, stickers })
 }
 
-/// One of the caller's worksheets as 我的分享 lists it: what 分享 on 我的作品 opens the dialog
+/// One of the caller's worksheets as 我的分享 lists it: what 分享 on 我的備課 opens the dialog
 /// with. Only hers, not deleted and with content (the ones that can be shared); a 404 otherwise,
 /// like `PUT /worksheets/{id}/share`.
 pub async fn mine_one(state: &AppState, teacher_id: i64, worksheet_id: i64) -> AppResult<Mine> {

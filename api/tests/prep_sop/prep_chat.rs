@@ -196,7 +196,7 @@ async fn typed_words_alone_on_the_home_page_start_a_chat_that_answers() {
     let next = chat(&app, &t, id, "再多一個").await;
     assert_eq!(next["kind"], "chat");
     assert_eq!(next["status"], "done", "{next}");
-    // 我的作品: a 問 Manna card, the question and then the start of the answer.
+    // 我的備課: a 問 Manna card, the question and then the start of the answer.
     let (_, list) = app.get("/api/prep-sessions", Some(&t)).await;
     let card = &list["sessions"][0];
     assert_eq!(card["last_kind"], "chat");

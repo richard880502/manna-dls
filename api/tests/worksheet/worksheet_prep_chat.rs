@@ -147,14 +147,14 @@ async fn a_stepwise_worksheet_gets_one_conversation_and_the_chat_changes_it() {
         .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 
-    // 我的作品: the conversation's card shows the worksheet.
+    // 我的備課: the conversation's card shows the worksheet.
     let (_, list) = app.get("/api/prep-sessions", Some(&t)).await;
     let card = &list["sessions"][0];
     assert_eq!(card["id"], id);
     assert_eq!(card["source_worksheet_id"], ws);
     assert_eq!(card["preview_worksheet"]["id"], ws);
     assert_eq!(card["last_kind"], Value::Null);
-    // Opening it did not move it in 我的作品: the conversation keeps the worksheet's time.
+    // Opening it did not move it in 我的備課: the conversation keeps the worksheet's time.
     assert_eq!(card["updated_at"], before["updated_at"]);
 
     // The chat changes the worksheet it was opened for (no worksheet_id needed).
@@ -252,7 +252,7 @@ async fn two_presses_at_once_make_one_conversation() {
     assert_eq!(created_logs(&app).await.len(), 1);
 
     // Deleting the conversation takes the worksheet with it, as for any conversation (its card
-    // in 我的作品 stood for both).
+    // in 我的備課 stood for both).
     let id = a["session_id"].as_i64().unwrap();
     let (s, v) = app
         .delete(&format!("/api/prep-sessions/{id}"), Some(&t))

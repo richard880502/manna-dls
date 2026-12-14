@@ -18,7 +18,7 @@ const STEP_KEYS: [&str; 5] = ["core", "plan", "record", "reflect", "revise"];
 /// Counts for the sidebar (`nav`).
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct Nav {
-    /// The rows of 我的作品 (`/prep`): conversations, worksheets made on their own and 逐步設計 lessons.
+    /// The rows of 我的備課 (`/prep`): conversations, worksheets made on their own and 逐步設計 lessons.
     pub prep_count: i64,
     /// Ended lesson runs (課堂紀錄).
     pub run_count: i64,

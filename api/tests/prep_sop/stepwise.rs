@@ -1,4 +1,4 @@
-//! 逐步設計 (docs/API.md「逐步設計」): the lessons list behind 我的作品, a lesson started from the
+//! 逐步設計 (docs/API.md「逐步設計」): the lessons list behind 我的備課, a lesson started from the
 //! home page, and what the usage log records for it.
 
 use crate::common;

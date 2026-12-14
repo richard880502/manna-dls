@@ -231,7 +231,7 @@ interface Unit { /* 原欄位… */ class_profile_source: ClassProfileSource | n
 
 ## 課例頁首屏與收合（R1）
 
-課例頁首屏只有「今天要教什麼？」（教案的 `objective`）與正下方的「開始本節課」。CoRe 連結、教學步驟（含時間與差異化欄位）、上課紀錄、本課背景、SIOP 提示、其他老師怎麼教都收合，標題帶數量（例如「教學步驟（3）」「連結的 CoRe 重點（2）」）；課例已有步驟時「教學步驟」預設展開。沒有新增端點。
+課例頁首屏只有「今天要教什麼？」（教案的 `objective`）與正下方的「開始本節課」。CoRe 連結、教學步驟（含時間與差異化欄位）、課堂紀錄、本課背景、SIOP 提示、其他老師怎麼教都收合，標題帶數量（例如「教學步驟（3）」「連結的 CoRe 重點（2）」）；課例已有步驟時「教學步驟」預設展開。沒有新增端點。
 
 `POST /api/scaffold-events` 新的 trigger 值：
 
@@ -247,7 +247,7 @@ interface Unit { /* 原欄位… */ class_profile_source: ClassProfileSource | n
 
 ## 不會默默丟掉沒存的內容（R2）
 
-- 「開始本節課」：教案有未儲存的修改時，先 `POST /api/lessons/:id/versions` 存成新版本，再 `POST /api/lessons/:id/runs`（上課紀錄因此記到正確的教案版本）；存檔失敗就不開始，並顯示原因。本課背景有未儲存的修改時一併先 `PUT /api/lessons/:id`。
+- 「開始本節課」：教案有未儲存的修改時，先 `POST /api/lessons/:id/versions` 存成新版本，再 `POST /api/lessons/:id/runs`（課堂紀錄因此記到正確的教案版本）；存檔失敗就不開始，並顯示原因。本課背景有未儲存的修改時一併先 `PUT /api/lessons/:id`。
 - 「完成課後補寫」：有改過但沒按「儲存這張書籤」的書籤，先逐張 `PUT …/review`，全部成功才 `POST /api/runs/:id/review/complete`；任何一張失敗就不完成。
 - 課例頁與課後補寫頁有未儲存的內容時，站內換頁先在頁面上確認（儲存後離開／留在這頁／不儲存，直接離開），關閉或重新整理分頁由瀏覽器提醒（`beforeunload`）。
 - 仍是教師按鈕觸發的存檔，「每次存檔產生新版本」不變；沒有改動時不會多存一個版本。
@@ -568,8 +568,8 @@ interface Home {
 }
 ```
 
-- `nav`：`prep_count` 是「備課」頁列出的東西數（備課對話、不屬於任何對話的有內容學習單、逐步設計或有七步內容的課例），`run_count` 是已結束的上課紀錄數，`reflections_pending` 是其中還沒補寫（`review_completed_at` 為 null）的數目。
-- `recent_unit`：最近動過的單元。「動過」取單元的 `last_activity_at`、與單元相連的備課對話（`prep_sessions.updated_at`）和初稿檢核（`draft_reviews.created_at`）中最新的一個；`other_units_in_progress` 用同一個時間判斷。五個步驟依資料判斷：`core`（單元想法的「前」版本**按下完成**〔`completed_at`〕，只存草稿不算）、`plan`（有課例、學習單、備課對話或初稿檢核）、`record`（有上課紀錄，`note` 是「N 個標記」）、`reflect`（補寫完成）、`revise`（單元後修訂：單元有完成的修訂就算做完，`at` 是最近一次完成的時間；`hint` 是「教完後 3–7 天」）。`next` 是第一個沒做的步驟。沒有單元時是 `null`。
+- `nav`：`prep_count` 是「備課」頁列出的東西數（備課對話、不屬於任何對話的有內容學習單、逐步設計或有七步內容的課例），`run_count` 是已結束的課堂紀錄數，`reflections_pending` 是其中還沒補寫（`review_completed_at` 為 null）的數目。
+- `recent_unit`：最近動過的單元。「動過」取單元的 `last_activity_at`、與單元相連的備課對話（`prep_sessions.updated_at`）和初稿檢核（`draft_reviews.created_at`）中最新的一個；`other_units_in_progress` 用同一個時間判斷。五個步驟依資料判斷：`core`（單元想法的「前」版本**按下完成**〔`completed_at`〕，只存草稿不算）、`plan`（有課例、學習單、備課對話或初稿檢核）、`record`（有課堂紀錄，`note` 是「N 個標記」）、`reflect`（補寫完成）、`revise`（單元後修訂：單元有完成的修訂就算做完，`at` 是最近一次完成的時間；`hint` 是「教完後 3–7 天」）。`next` 是第一個沒做的步驟。沒有單元時是 `null`。
 - `growth`：老師未刪除的單元中最近完成、而且至少改了一格的修訂（什麼都沒改的修訂跳過，退回更早一次），取其中改動最多的一題（`unit_core::revision::growth_for_teacher`）。前端放在「你多想到了這些」卡片；null 時卡片顯示「等待中」。「看其他改動 →」連到 `/units/:id/core?changes=1&from=home`，該頁讀 `GET /api/units/:id/core/changes?from=home` 時伺服器記 `usage_logs` 的 `home_growth_opened { unit_id, version_id }`（只有從首頁進來才記）。
 - `other_units_in_progress`：其他「建立後又動過」且修訂尚未完成的單元數（有完成修訂的單元不算）；0 時前端不顯示「查看更多」。
 - `lookback`：先找台灣日期今天、在往年建立的單元（「那年今天」）；沒有就取 28 天前以上、最接近 91 天前建立的單元；都沒有是 `null`。

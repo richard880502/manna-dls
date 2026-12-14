@@ -156,7 +156,7 @@ pub struct Summary {
     /// The 備課對話 that made this worksheet (「回到備課對話」); cleared when it is deleted.
     pub prep_session_id: Option<i64>,
     pub generated: bool,
-    /// On the community wall (我的作品 says 已分享); still true while the PI hides it.
+    /// On the community wall (我的備課 says 已分享); still true while the PI hides it.
     pub shared: bool,
     pub levels: Vec<Level>,
     pub version_no: i32,

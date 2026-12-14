@@ -22,7 +22,7 @@
 
 - `image_ids`：照舊，從 `POST /api/prep-sessions/{id}/images` 上傳的圖片 id（最多 2 張）。
 - `worksheet_id`：只有老師選了「不是這個對話最新的學習單」時才送；沒有時用這個對話最新的學習單（最近一個做出學習單的輪次；還沒有時，用對話為之而開的學習單，見第 9 節）。必須是這個老師在這個對話裡的學習單，否則 404。對話還沒有學習單時 chat 只能回答，不能修改（不提供工具）。這份學習單正在產生時也一樣只回答，並告訴模型這一輪不能修改。
-- 對話裡的 `ask`／`revise` 不能再新建：`POST /turns` 與 `POST /prep-sessions` 收到這兩種 `kind` 回 400；舊輪次照舊載入與顯示（答案、存下來的進度、「我的作品」預覽）。
+- 對話裡的 `ask`／`revise` 不能再新建：`POST /turns` 與 `POST /prep-sessions` 收到這兩種 `kind` 回 400；舊輪次照舊載入與顯示（答案、存下來的進度、「我的備課」預覽）。
 
 一輪的步驟：
 
@@ -116,7 +116,7 @@ interface PrepChatResult {
 
 ## 9. 從學習單網址開啟對話
 
-`/worksheets/:id` 呼叫 `POST /api/worksheets/:id/prep-session` 取得該學習單的對話，並以 `/prep/:sessionId` 取代舊網址。逐步設計、初稿檢核、直接建立或社群改編的學習單會在第一次開啟時自動建立對話（`prep_sessions.source_worksheet_id`），保持在「我的作品」原本的位置。別人的學習單回傳 404。若對話有多份學習單，舊網址會開指定的那份，初稿檢核也可帶到指定的區塊。
+`/worksheets/:id` 呼叫 `POST /api/worksheets/:id/prep-session` 取得該學習單的對話，並以 `/prep/:sessionId` 取代舊網址。逐步設計、初稿檢核、直接建立或社群改編的學習單會在第一次開啟時自動建立對話（`prep_sessions.source_worksheet_id`），保持在「我的備課」原本的位置。別人的學習單回傳 404。若對話有多份學習單，舊網址會開指定的那份，初稿檢核也可帶到指定的區塊。
 
 對話沒有輪次時，旁邊也會顯示學習單。設定、搭配資源、課文和來源同樣在對話頁，見 docs/WORKSHEET_WORKSPACE.md 第 4 節。逐步設計的七步驟工作區與初稿檢核頁仍各自保留。
 
