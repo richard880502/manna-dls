@@ -38,9 +38,9 @@ const routes = (extra: Record<string, unknown> = {}) => ({
 
 
 const ROWS: WsVersionRow[] = [
-  { version_no: 3, cause: "edit", source: { cause: "edit" }, snapshot: null, created_at: "2026-11-25T09:00:00Z" },
-  { version_no: 2, cause: "regenerate", source: { cause: "regenerate" }, snapshot: null, created_at: "2026-11-25T08:30:00Z" },
-  { version_no: 1, cause: "generate", source: null, snapshot: null, created_at: "2026-11-25T08:00:00Z" },
+  { version_no: 3, cause: "edit", source: { cause: "edit" }, snapshot: null, empty: false, created_at: "2026-11-25T09:00:00Z" },
+  { version_no: 2, cause: "generate", source: { cause: "generate" }, snapshot: null, empty: false, created_at: "2026-11-25T08:30:00Z" },
+  { version_no: 1, cause: "created", source: null, snapshot: null, empty: true, created_at: "2026-11-25T08:00:00Z" },
 ];
 
 const versionSheet = (no: number): WsSheet => {
@@ -100,8 +100,8 @@ describe("版本紀錄", () => {
     expect(items).toHaveLength(3);
     expect(items[0]).toHaveTextContent("第 3 版：手動編輯");
     expect(items[0]).toHaveTextContent("目前");
-    expect(items[1]).toHaveTextContent("第 2 版：重新產生一區");
-    expect(items[2]).toHaveTextContent("第 1 版：Manna 產生");
+    expect(items[1]).toHaveTextContent("第 2 版：Manna 產生");
+    expect(items[2]).toHaveTextContent("第 1 版：建立（還沒有內容）");
     // The version before the current one is shown first; its sheet is the one asked for.
     await waitFor(() => expect(api.callsTo("GET", `${WS}/versions/2/sheet`)).toHaveLength(1));
     expect(await within(dialog).findByRole("article", { name: /學生版/ })).toBeInTheDocument();
@@ -112,6 +112,9 @@ describe("版本紀錄", () => {
     );
     await user.click(within(dialog).getByRole("radio", { name: "教師版" }));
     await waitFor(() => expect(api.callsTo("GET", `${WS}/versions/1/sheet`)).toHaveLength(2));
+    // An empty version (only learning objectives) cannot be restored either.
+    expect(within(dialog).getByRole("button", { name: "還原成這一版" })).toBeDisabled();
+    expect(within(dialog).getByText("這一版還沒有內容，不能還原。")).toBeInTheDocument();
     // The current version cannot be restored.
     await user.click(within(list).getByRole("button", { name: /第 3 版/ }));
     expect(within(dialog).getByRole("button", { name: "還原成這一版" })).toBeDisabled();

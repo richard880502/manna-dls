@@ -127,6 +127,10 @@ async fn versions_are_listed_readable_and_restorable_as_a_new_version() {
     assert_eq!(*nos.last().unwrap(), 1);
     assert!(nos.windows(2).all(|w| w[0] > w[1]));
     assert_eq!(list[0]["cause"], "edit");
+    let last = list.as_array().unwrap().last().unwrap();
+    assert_eq!(last["cause"], "created");
+    assert_eq!(last["empty"], true);
+    assert_eq!(list[0]["empty"], false);
 
     // An earlier version as a sheet (the title it had), the other teacher gets 404.
     let q = "level=standard&audience=teacher";
@@ -158,6 +162,9 @@ async fn versions_are_listed_readable_and_restorable_as_a_new_version() {
         )
         .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, v) = restore(&app, &t, ws, 1, latest_no).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
+    assert!(v.to_string().contains("還沒有內容"), "{v}");
     let (s, _) = restore(&app, &other, ws, first_no, latest_no).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 

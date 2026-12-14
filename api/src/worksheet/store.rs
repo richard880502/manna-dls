@@ -472,6 +472,8 @@ pub async fn versions_count(db: &PgPool, worksheet_id: i64) -> sqlx::Result<i64>
 pub struct VersionSummary {
     pub version_no: i32,
     pub cause: String,
+    /// The version has no blocks (the first version of a worksheet made before Manna wrote it): nothing to restore.
+    pub empty: bool,
     /// What produced the version (docs/API.md「修改歷程」); `null` for a version made before
     /// the source was kept.
     pub source: Option<serde_json::Value>,
@@ -489,6 +491,7 @@ pub struct SnapshotLabel {
 pub async fn list_versions(db: &PgPool, worksheet_id: i64) -> sqlx::Result<Vec<VersionSummary>> {
     sqlx::query_as(
         "SELECT v.version_no, v.cause, v.source, v.created_at,
+                COALESCE(jsonb_array_length(v.content -> 'blocks'), 0) = 0 AS empty,
                 CASE WHEN s.id IS NULL THEN NULL
                      ELSE jsonb_build_object('id', s.id, 'name', s.name) END AS snapshot
            FROM worksheet_versions v

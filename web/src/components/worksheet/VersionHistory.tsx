@@ -16,12 +16,15 @@ import { SheetPreview } from "../prep/SheetPreview";
 
 
 /** What produced a version, in one short phrase (`oldest`: the first version of the worksheet). */
-export function versionLabel(row: Pick<WsVersionRow, "cause" | "source" | "version_no">, oldest: boolean): string {
+export function versionLabel(
+  row: Pick<WsVersionRow, "cause" | "source" | "version_no" | "empty">,
+  oldest: boolean,
+): string {
   const src = row.source ?? null;
   const cause = typeof src?.cause === "string" ? src.cause : row.cause;
   switch (cause) {
     case "created":
-      return "建立";
+      return row.empty ? "建立（還沒有內容）" : "建立";
     case "generate":
       return oldest ? "Manna 產生" : "整份重新產生";
     case "regenerate":
@@ -179,6 +182,8 @@ export function VersionHistoryDialog({
 
   const latest = rows?.[0]?.version_no ?? null;
   const oldest = rows ? rows[rows.length - 1]?.version_no : null;
+  // The first version can be empty (only learning objectives): the version right after it is Manna's first generation.
+  const firstReal = rows?.[rows.length - 1]?.empty ? (rows[rows.length - 2]?.version_no ?? null) : oldest;
   const row = rows?.find((r) => r.version_no === picked) ?? null;
   const isLatest = picked !== null && picked === latest;
   const entries = useMemo<Entry[]>(
@@ -245,7 +250,7 @@ export function VersionHistoryDialog({
           onClick={() => pick(r.version_no)}
         >
           <span className="ws-history-label">
-            第 {r.version_no} 版：{versionLabel(r, r.version_no === oldest)}
+            第 {r.version_no} 版：{versionLabel(r, r.version_no === oldest || r.version_no === firstReal)}
           </span>
           {r.snapshot && (
             <span className="ws-history-snap">
@@ -417,10 +422,11 @@ export function VersionHistoryDialog({
                   </div>
                 ) : (
                   <div className="button-row ws-history-actions">
-                    <button type="button" className="secondary-button" disabled={isLatest || busy} onClick={() => setAsking(true)}>
+                    <button type="button" className="secondary-button" disabled={isLatest || row.empty || busy} onClick={() => setAsking(true)}>
                       還原成這一版
                     </button>
                     {isLatest && <span className="quiet-note">這就是現在的版本。</span>}
+                    {!isLatest && row.empty && <span className="quiet-note">這一版還沒有內容，不能還原。</span>}
                   </div>
                 )}
               </section>

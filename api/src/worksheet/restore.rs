@@ -23,6 +23,7 @@ pub const MSG_GENERATING: &str = "Manna 正在產生這份學習單，好了之�
 pub const MSG_CHAT_RUNNING: &str = "備課對話正在修改這份學習單，等這一輪結束後再還原。";
 pub const MSG_STALE: &str =
     "這份學習單在你開啟版本紀錄之後又有了新的版本，請重新開啟版本紀錄再還原。";
+pub const MSG_EMPTY: &str = "這一版還沒有內容（只有學習目標），不能還原。";
 
 /// Whether a prep chat turn that works on the worksheet is still running.
 pub async fn chat_running(state: &AppState, worksheet_id: i64) -> sqlx::Result<bool> {
@@ -67,6 +68,9 @@ pub async fn restore(
     let (target, target_pictures) = store::version_at(db, ws.id, version_no)
         .await?
         .ok_or_else(|| AppError::not_found("找不到這一版。"))?;
+    if target.content.blocks.is_empty() {
+        return Err(AppError::Conflict(MSG_EMPTY.to_string()));
+    }
 
     let mut tx = db.begin().await?;
     let latest = store::lock_latest(&mut tx, ws.id).await?;
