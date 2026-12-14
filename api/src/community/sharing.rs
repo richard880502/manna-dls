@@ -96,6 +96,7 @@ pub struct ShareState {
 #[derive(sqlx::FromRow)]
 struct ShareRow {
     generated: bool,
+    has_blocks: bool,
     post_id: Option<i64>,
     shared_at: Option<DateTime<Utc>>,
     share_name: Option<String>,
@@ -209,19 +210,23 @@ pub async fn set_share(
 
     let mut tx = state.db.begin().await?;
     // Only the owner finds it (a 404 for anybody else, like every other worksheet endpoint).
-    let current: Option<ShareRow> = sqlx::query_as(
-        "SELECT w.generated, p.id AS post_id, p.shared_at, p.share_name,
+    let current: Option<ShareRow> = sqlx::query_as(&format!(
+        "SELECT w.generated, COALESCE({HAS_BLOCKS}, FALSE) AS has_blocks, p.id AS post_id,
+                p.shared_at, p.share_name,
                 COALESCE(p.allow_remix, TRUE) AS allow_remix, (p.hidden_at IS NOT NULL) AS hidden
            FROM worksheets w
            LEFT JOIN community_posts p ON p.worksheet_id = w.id
-          WHERE w.id = $1 AND w.teacher_id = $2 AND w.deleted_at IS NULL FOR UPDATE OF w",
-    )
+           LEFT JOIN LATERAL (SELECT content FROM worksheet_versions
+                               WHERE worksheet_id = w.id ORDER BY version_no DESC LIMIT 1) v ON TRUE
+          WHERE w.id = $1 AND w.teacher_id = $2 AND w.deleted_at IS NULL FOR UPDATE OF w"
+    ))
     .bind(id)
     .bind(teacher_id)
     .fetch_optional(&mut *tx)
     .await?;
     let Some(ShareRow {
         generated,
+        has_blocks,
         mut post_id,
         shared_at,
         share_name: name,
@@ -237,6 +242,11 @@ pub async fn set_share(
         if !generated {
             return Err(AppError::Conflict(
                 "這份學習單還沒有內容，產生之後才能分享。".into(),
+            ));
+        }
+        if !has_blocks {
+            return Err(AppError::bad_request(
+                "這份學習單沒有可以顯示的內容，補上題目之後才能分享。",
             ));
         }
         let Some(chosen) = req.name.or(name) else {

@@ -91,7 +91,8 @@ pub struct Query {
 
 /// The student sheet of the first version, cut to the top of the page.
 pub(super) fn cover(title: &str, content: &Content) -> Option<Sheet> {
-    let level = *content.levels.first()?;
+    // No versions set: 一般版, as everywhere else.
+    let level = content.levels.first().copied().unwrap_or(Level::Standard);
     let mut sheet = project(title, content, level, Audience::Student);
     if sheet.blocks.is_empty() {
         return None;
@@ -212,6 +213,9 @@ pub(super) const CARD_FROM: &str = "FROM worksheets w
         JOIN teachers t ON t.id = w.teacher_id
         JOIN LATERAL (SELECT content FROM worksheet_versions
                        WHERE worksheet_id = w.id ORDER BY version_no DESC LIMIT 1) v ON TRUE";
+
+/// The latest version (`v`) has blocks: a worksheet with none has nothing to show on the wall.
+pub(crate) const HAS_BLOCKS: &str = "jsonb_array_length(v.content -> 'blocks') > 0";
 
 /// On the wall: not deleted, and its post is shared and not hidden by the PI. The only
 /// worksheets the community ever shows. `alias` is the worksheets table's alias in the query.
@@ -416,7 +420,7 @@ pub(super) async fn page(db: &PgPool, viewer: i64, q: &Query, scope: Scope) -> A
         "SELECT {CARD_COLUMNS}, {saved_col} AS saved_at, {LABELS} AS labels,
                 {OBJECTIVES} AS objectives, COUNT(*) OVER () AS total
            {CARD_FROM} {saved_join}
-          WHERE {visible_sql} AND ("
+          WHERE {visible_sql} AND {HAS_BLOCKS} AND ("
     )
     .replace("$1", &me);
     let mut qb = QueryBuilder::<Postgres>::new(head);
