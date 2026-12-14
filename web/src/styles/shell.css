@@ -905,6 +905,47 @@
   margin-top: var(--space-xs);
 }
 
+.about-page {
+  width: min(40rem, 100%);
+}
+
+.about-page > p,
+.about-list {
+  line-height: var(--leading-body);
+}
+
+.about-greeting {
+  margin-top: var(--space-md);
+}
+
+.about-list {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-md) 0;
+}
+
+.about-list li + li {
+  margin-top: var(--space-xs);
+}
+
+.about-footer {
+  margin-top: var(--space-xl);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-sm);
+}
+
+.about-privacy,
+.login-about {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+
+.login-about {
+  margin-top: var(--space-2xs);
+}
+
 /* ================= under 900px: a top bar with ☰, the sidebar as a drawer ================= */
 @media (max-width: 56.1875rem) {
   .shell {
