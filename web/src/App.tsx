@@ -4,6 +4,7 @@ import { safeNext } from "./lib/googleLogin";
 import { DemoBanner, ErrorText, Loading } from "./components/common";
 import { Layout } from "./components/Layout";
 import { AppProvider, useApp } from "./context/AppContext";
+import { AboutPage } from "./pages/AboutPage";
 import { AdminLibraryPage } from "./pages/AdminLibraryPage";
 import { AdminPage } from "./pages/AdminPage";
 import { ClassPage } from "./pages/ClassPage";
@@ -81,6 +82,8 @@ export function AppRoutes() {
       {/* Google sends the browser back here (through the API) with a one-time ticket cookie. */}
       <Route path="/login/google" element={<GoogleLoginPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
+      {/* No sign-in needed: what the site is, for a teacher who comes for the first time (#547). */}
+      <Route path="/about" element={<AboutPage />} />
       {/* Phone remote opened from the QR code: no teacher login, run-scoped token only. */}
       <Route path="/remote" element={<RemotePage />} />
       <Route

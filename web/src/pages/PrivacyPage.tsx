@@ -1,14 +1,8 @@
 import { Link } from "react-router";
 import { DemoBanner } from "../components/common";
 import { useApp } from "../context/AppContext";
+import { CONTACT_EMAIL, CONTACT_PERSON } from "../lib/contact";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
-
-/**
- * How to ask about or delete one's data. The wording is the PI's to give (issue #267); until then
- * it names the project team.
- */
-export const PRIVACY_CONTACT =
-  "想查詢、更正或刪除你的資料（包括整個帳號），請聯絡國科會蔓娜計畫團隊。我們確認是你本人之後就會處理。";
 
 /** `/privacy`: no sign-in needed; Google's OAuth consent screen links here too. */
 export function PrivacyPage() {
@@ -53,10 +47,16 @@ export function PrivacyPage() {
           </ul>
 
           <h2>聯絡與刪除</h2>
-          <p>{PRIVACY_CONTACT}</p>
+          <p>
+            想查詢、更正或刪除你的資料（包括整個帳號），請寫信給計畫聯絡窗口{" "}
+            <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>（{CONTACT_PERSON}）。我們確認是你本人之後就會處理。
+          </p>
+          <p>對這個研究或平台有任何疑問，也歡迎寫信到同一個信箱。</p>
 
           <p>
             <Link to={token ? "/" : "/login"}>{token ? "回到 Manna" : "回到登入頁"}</Link>
+            {" · "}
+            <Link to="/about">關於蔓娜</Link>
           </p>
         </article>
       </div>
