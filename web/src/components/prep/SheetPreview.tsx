@@ -4,12 +4,11 @@ import { blockBloomLine, isBloom } from "../../lib/bloom";
 import {
   AUDIENCE_LABEL,
   BLOCK_KIND_LABEL,
-  LEVEL_LABEL,
+  levelWithCode,
   type KeyWordRow,
   printedAnswer,
   printedOption,
   studentVersionName,
-  versionLabel,
 } from "../../lib/worksheet";
 import { BloomChip } from "../worksheet/Bloom";
 import { KeyVocabulary } from "../worksheet/KeyVocabulary";
@@ -108,10 +107,9 @@ export function SheetPreview({
   showAdded?: boolean;
 }) {
   const teacher = sheet.audience === "teacher";
-  // T9: a student sheet is named by its neutral code, never by the level.
+  // T9: the paper prints only the neutral code; the screen names the level with it (#538).
   const code = sheet.version_code;
-  const name =
-    !teacher && code ? `${versionLabel(code)} ${AUDIENCE_LABEL.student}` : `${LEVEL_LABEL[sheet.level]} ${AUDIENCE_LABEL[sheet.audience]}`;
+  const name = `${levelWithCode(sheet.level, code)} ${AUDIENCE_LABEL[sheet.audience]}`;
   return (
     <article className={`ws prep-sheet${showAdded ? "" : " hide-added"}`} lang="en" aria-label={name}>
       <p className="prep-sheet-title">{sheet.title}</p>

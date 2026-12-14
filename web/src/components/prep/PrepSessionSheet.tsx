@@ -128,7 +128,7 @@ export function PrepSessionSheet({
               <option key={t.id} value={t.id}>
                 {t.id === SOURCE_TURN_ID
                   ? `原本的學習單：${t.worksheet?.title.trim() || "未命名的學習單"}`
-                  : `第 ${t.seq} 則：${t.worksheet?.title.trim() || KIND_LABEL[t.kind]}`}
+                  : `第 ${t.seq} 則${t.kind === "worksheet" ? "" : `・${KIND_LABEL[t.kind]}`}：${t.worksheet?.title.trim() || "未命名的學習單"}`}
               </option>
             ))}
           </select>

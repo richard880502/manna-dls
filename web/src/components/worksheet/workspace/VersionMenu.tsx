@@ -106,6 +106,7 @@ export function VersionMenu({
           worksheetId={state.id}
           beforeOpen={ws.flush}
           levels={levels}
+          studentOrder={state.content.student_order}
           returnFocus={returnFocus}
           onClose={() => setDialog(null)}
           onRestored={(done) => {

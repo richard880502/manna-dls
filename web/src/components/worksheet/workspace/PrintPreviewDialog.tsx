@@ -22,6 +22,7 @@ export function PrintPreviewDialog({
   levels,
   level: initialLevel,
   audience: initialAudience,
+  studentOrder = [],
   returnFocus,
   onClose,
 }: {
@@ -29,6 +30,8 @@ export function PrintPreviewDialog({
   levels: WsLevel[];
   level: WsLevel;
   audience: WsAudience;
+  /** The worksheet's `student_order`, for the code each version tab shows. */
+  studentOrder?: readonly WsLevel[];
   returnFocus: () => HTMLElement | null;
   onClose: () => void;
 }) {
@@ -86,6 +89,7 @@ export function PrintPreviewDialog({
             level={level}
             onLevel={setLevel}
             panelId={`${ids}-sheet`}
+            studentOrder={studentOrder}
           />
         </div>
         {audience === "teacher" && bases.length > 0 && (

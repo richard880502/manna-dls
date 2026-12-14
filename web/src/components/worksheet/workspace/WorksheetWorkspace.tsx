@@ -159,6 +159,7 @@ export function WorksheetWorkspace({
       {dialog?.kind === "print" && (
         <PrintPreviewDialog
           worksheetId={state.id}
+          studentOrder={state.content.student_order}
           levels={levels}
           level={level}
           audience={audience}

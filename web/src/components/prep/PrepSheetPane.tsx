@@ -27,6 +27,9 @@ export interface SheetInfo {
   running: boolean;
   /** It has content: the conversation can change it. */
   generated: boolean;
+  /** The worksheet on screen and its saved version, which a 差異化學習單 made now continues (#538). */
+  worksheetId: number | null;
+  versionNo: number | null;
 }
 
 /** 課文 beside the conversation (#345): the page owns the panel, the pane fills it. */
@@ -157,14 +160,17 @@ export function PrepSheetPane({
   const lesson = ws.state?.lesson ?? null;
   const running = ws.state?.running ?? false;
   const generated = ws.state?.generated ?? true;
-  const infoKey = JSON.stringify([lesson, running, generated]);
+  // The loaded worksheet, not the one asked for: its version is the one saved.
+  const shownId = ws.state?.id ?? null;
+  const versionNo = ws.state?.version_no ?? null;
+  const infoKey = JSON.stringify([lesson, running, generated, shownId, versionNo]);
   const onInfoRef = useRef(onInfo);
   useLayoutEffect(() => {
     onInfoRef.current = onInfo;
   });
   useEffect(() => {
-    onInfoRef.current?.({ lesson, running, generated });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `infoKey` stands for both
+    onInfoRef.current?.({ lesson, running, generated, worksheetId: shownId, versionNo });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `infoKey` stands for all of them
   }, [infoKey]);
   useEffect(() => () => onInfoRef.current?.(null), []);
 

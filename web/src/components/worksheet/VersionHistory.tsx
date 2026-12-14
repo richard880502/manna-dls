@@ -85,6 +85,7 @@ export function VersionHistoryDialog({
   worksheetId,
   beforeOpen,
   levels = [],
+  studentOrder = [],
   initialVersionNo,
   returnFocus,
   onClose,
@@ -95,6 +96,8 @@ export function VersionHistoryDialog({
   /** Where focus goes when the dialog closes (the menu item that opened it is gone by then). */
   returnFocus?: () => HTMLElement | null;
   levels?: WsLevel[];
+  /** The worksheet's `student_order`, for the code each version tab shows. */
+  studentOrder?: readonly WsLevel[];
   /** Open with this version selected (a chat card's 「產生了第 N 版」); ignored when it does not exist. */
   initialVersionNo?: number;
   onClose: () => void;
@@ -390,6 +393,7 @@ export function VersionHistoryDialog({
                     level={level ?? sheet?.sheet.level}
                     onLevel={setLevel}
                     panelId={`${ids}-sheet`}
+                    studentOrder={studentOrder}
                   />
                 </div>
                 <div

@@ -410,7 +410,7 @@ describe("report 2: choosing a version's support form changes the support", { ti
     worksheetServer(state(tieredContent(), { settings: { ...emptySettings(), output: "tiered" } }));
     const user = userEvent.setup();
     renderApp("/worksheets/5");
-    await user.click(within(await screen.findByRole("tablist", { name: "版本" })).getByRole("tab", { name: "一般版" }));
+    await user.click(within(await screen.findByRole("tablist", { name: "版本" })).getByRole("tab", { name: "一般版（B）" }));
     const group = within(screen.getByRole("group", { name: "一般版的支持 1" }));
     await user.selectOptions(group.getByRole("combobox", { name: "支持形式 1" }), "sentence_frame");
     expect(group.getByRole("status")).toHaveTextContent("這個版本沒有範句，沒辦法自動做成「句型框架」");
