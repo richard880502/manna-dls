@@ -147,6 +147,7 @@ describe("我的作品", () => {
     source_worksheet_id: 11,
     updated_at: "2026-11-15T09:00:00Z",
     created_at: "2026-11-15T08:00:00Z",
+    kinds: overrides.last_kind ? [overrides.last_kind] : [],
     ...overrides,
   });
   const sheet: WorksheetSummary = {

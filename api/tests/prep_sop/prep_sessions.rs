@@ -705,6 +705,16 @@ async fn an_activity_can_follow_a_worksheet_of_the_conversation() {
     assert!(!user.contains("學習單標題："), "{user}");
     assert!(!user.contains("依這份學習單做課堂活動"), "{user}");
     assert_eq!(snap["prep"]["worksheet_id"], ws_id);
+    // 我的作品 finds the conversation under every kind it has, not only the last one.
+    let (_, list) = app.get("/api/prep-sessions", Some(&t)).await;
+    let card = list["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == id)
+        .unwrap();
+    assert_eq!(card["last_kind"], "activity");
+    assert_eq!(card["kinds"], json!(["activity", "worksheet"]));
 }
 
 fn goal_kinds(turn: &Value) -> Vec<String> {
