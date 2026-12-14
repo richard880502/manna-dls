@@ -172,6 +172,7 @@ fn prefill_from_sop(content: &sop::SopContent) -> (Vec<Objective>, Brief) {
                 text: i.text.clone(),
             })
             .collect(),
+        based_on: None,
     };
     (objectives, brief)
 }
@@ -185,6 +186,8 @@ pub struct CreateOverrides {
     /// Warm-up ideas added to the brief.
     pub warmup: Vec<String>,
     pub prep_session_id: Option<i64>,
+    /// The version a 差異化學習單 continues (#538), put in the brief.
+    pub based_on: Option<crate::worksheet::BasedOn>,
 }
 
 /// Application service for creating a worksheet and preparing its generation input.
@@ -302,6 +305,9 @@ impl<'a> WorksheetService<'a> {
         }
         let mut brief = brief;
         brief.warmup.extend(overrides.warmup);
+        if overrides.based_on.is_some() {
+            brief.based_on = overrides.based_on;
+        }
         brief.validate().map_err(AppError::bad_request)?;
         let mut title = auto_title(&material);
         if material.title.trim().is_empty() {

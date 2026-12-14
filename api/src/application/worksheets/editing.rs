@@ -88,7 +88,9 @@ pub async fn save(state: &AppState, teacher_id: i64, id: i64, req: SaveWorksheet
             "Manna 正在產生這份學習單，好了之後再換版型。".to_string(),
         ));
     }
-    let brief = req.brief.unwrap_or_else(|| ws.brief.clone());
+    let mut brief = req.brief.unwrap_or_else(|| ws.brief.clone());
+    // The version a 差異化學習單 continues is the server's (#538): a save keeps it as it is.
+    brief.based_on = ws.brief.based_on.clone();
     brief.validate().map_err(AppError::bad_request)?;
     let mut changed: Vec<&'static str> = Vec::new();
     if req.content.is_some() {

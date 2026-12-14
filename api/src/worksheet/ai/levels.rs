@@ -35,14 +35,14 @@ use crate::unit_core;
 use crate::worksheet::assemble::{auto_steps, option_label};
 use crate::worksheet::bloom::{self as bl, RawBloomCheck, RawBloomLevel, CHECK_SCHEMA_NAME};
 use crate::worksheet::checks::{
-    evaluate_bloom_check, evaluate_bloom_level, evaluate_tiered_level, BloomCtx, CleanBloomItem,
-    CleanBloomLevel, CleanLinking, Judged,
+    evaluate_bloom_check, evaluate_bloom_level, evaluate_tiered_level, formats_named, BloomCtx,
+    CleanBloomItem, CleanBloomLevel, CleanLinking, Judged,
 };
 use crate::worksheet::tiered::{self, RawTieredLevel};
 use crate::worksheet::AnswerFormat;
 use crate::worksheet::{
-    Block, BlockKind, Chosen, Item, Level, Material, Origin, Scaffold, ScaffoldType, Settings,
-    KIND_EXAMPLE, KIND_STEPS, KIND_WORD_LIST,
+    BaseBlock, BasedOn, Block, BlockKind, Chosen, Item, Level, Material, Origin, Scaffold,
+    ScaffoldType, Settings, KIND_EXAMPLE, KIND_STEPS, KIND_WORD_LIST,
 };
 use crate::worksheet::{Bloom, Output};
 use crate::AppState;
@@ -214,6 +214,48 @@ struct LevelRequest<'a> {
     redo: Option<String>,
 }
 
+/// The teacher's request as a level reads it. A 差異化學習單 that continues another version
+/// (#538) adds the block of the same level from that version: its title, instruction and
+/// questions, to be asked the same way (a closed format as an open question about the same
+/// thing).
+fn level_request(request: &str, base: Option<&BasedOn>, b: Bloom) -> String {
+    let Some((base, block)) = base.and_then(|base| Some((base, base.block(b)?))) else {
+        return or_none(request);
+    };
+    if block.questions.is_empty() {
+        return or_none(request);
+    }
+    let mut lines = vec![format!(
+        "這一個層次延續第 {} 版的「{}」那一區：題目照下面的原題寫，問法、順序和題數都照原本的；選擇題、是非題、配對題、填空題改寫成問同一件事的開放題。不要另外出新的題目。",
+        base.version_no,
+        clip_chars(block.title.trim(), 80)
+    )];
+    if !block.instructions.trim().is_empty() {
+        lines.push(format!(
+            "作答指示：{}",
+            clip_chars(block.instructions.trim(), 300)
+        ));
+    }
+    for (k, q) in block.questions.iter().enumerate() {
+        let format = if q.answer_format.trim().is_empty() {
+            String::new()
+        } else {
+            format!("（{}）", q.answer_format.trim())
+        };
+        lines.push(format!(
+            "{}.{format}{}",
+            k + 1,
+            clip_chars(q.prompt.trim(), 300)
+        ));
+    }
+    let request = request.trim();
+    if request.is_empty() {
+        lines.join("\n")
+    } else {
+        format!("{request}\n\n{}", lines.join("\n"))
+    }
+}
+
 async fn level_call(
     run: &Run,
     job_id: i64,
@@ -243,7 +285,10 @@ async fn level_call(
             "objectives",
             crate::objectives::summary_lines(&run.input.content.objectives),
         ),
-        ("teacher_request", or_none(&run.request)),
+        (
+            "teacher_request",
+            level_request(&run.request, run.input.worksheet.brief.based_on.as_ref(), b),
+        ),
         ("teacher_notes_for_ai", run.ai_notes.clone()),
         ("bloom_id", b.as_str().to_string()),
         ("bloom_label", b.label().to_string()),
@@ -631,6 +676,7 @@ fn level_block(
     material: &Material,
     output: Output,
     levels: &[Level],
+    base: Option<&BaseBlock>,
 ) -> Block {
     let b = draft.bloom;
     let mut nos: Vec<usize> = draft
@@ -673,11 +719,14 @@ fn level_block(
         id: id.to_string(),
         kind: BlockKind::Activity,
         title: bl::block_title(b),
-        // Prompt version 2 writes steps and no instructions: the block then gets its level's
-        // introduction, so no block's 作答指示 is left empty (#533).
+        // Prompt version 2 writes steps and no instructions: the block then keeps the one of the
+        // version it continues (#538) or gets its level's introduction, so no block's 作答指示 is
+        // left empty (#533).
         instructions: match &draft.failure {
             Some(_) => String::new(),
-            None if draft.instructions.trim().is_empty() => b.intro().to_string(),
+            None if draft.instructions.trim().is_empty() => base
+                .and_then(|base| kept_instruction(base, &draft_formats(draft)))
+                .unwrap_or_else(|| b.intro().to_string()),
             None => draft.instructions.trim().to_string(),
         },
         paragraph_ids: nos
@@ -703,6 +752,24 @@ fn level_block(
         block.scaffolds = level_scaffolds(&block, draft, output, levels);
     }
     block
+}
+
+/// The answer formats of a level's questions.
+fn draft_formats(draft: &LevelDraft) -> Vec<&str> {
+    draft
+        .items
+        .iter()
+        .map(|d| d.item.item.answer_format.as_str())
+        .collect()
+}
+
+/// The instruction of the continued version's block, when it has one that fits the new
+/// questions: one that names an answer format they do not have (「circle the best answer」 over
+/// open questions) is not kept.
+fn kept_instruction(base: &BaseBlock, formats: &[&str]) -> Option<String> {
+    let text = base.instructions.trim();
+    let fits = formats_named(text).iter().all(|f| formats.contains(f));
+    (!text.is_empty() && fits).then(|| text.to_string())
 }
 
 impl Draft {
@@ -965,6 +1032,10 @@ async fn generate(run: &Run, jobs: &HashMap<JobStep, i64>) -> AppResult<()> {
                 material,
                 output,
                 &levels,
+                ws.brief
+                    .based_on
+                    .as_ref()
+                    .and_then(|base| base.block(d.bloom)),
             )
         })
         .collect();
@@ -1148,14 +1219,19 @@ async fn regenerate(
         &context,
     )
     .await?;
-    let block = level_block(&old.id, &drafts[0], &ws.material, output, &levels);
+    let base = ws
+        .brief
+        .based_on
+        .as_ref()
+        .and_then(|b| b.block(drafts[0].bloom));
+    let block = level_block(&old.id, &drafts[0], &ws.material, output, &levels, base);
     replace_block(run, &old, block, interaction_id, checked.notices).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::worksheet::GEN_OBJECTIVES;
+    use crate::worksheet::{BaseQuestion, GEN_OBJECTIVES};
 
     /// The progress strings the four per-level tables held before they were built from the
     /// level's label.
@@ -1385,5 +1461,93 @@ mod tests {
         assert!([GEN_WARMUP, GEN_WORD_LIST, GEN_FRAMES]
             .iter()
             .all(|g| c.settings.wants(g)));
+    }
+
+    // The level a 差異化學習單 continues (#538). Written by Qwen4-35B-A3B-NVFP4; reviewed by Claude.
+    #[test]
+    fn a_level_continuing_a_version_is_given_its_block() {
+        let base = BasedOn {
+            version_no: 4,
+            blocks: vec![BaseBlock {
+                bloom: Some(Bloom::Understand),
+                title: "Think about meaning".into(),
+                instructions: "Circle the best answer.".into(),
+                questions: vec![
+                    BaseQuestion {
+                        answer_format: "選擇題".into(),
+                        prompt: "What does flood mean?".into(),
+                    },
+                    BaseQuestion {
+                        answer_format: "".into(),
+                        prompt: "Why did they leave?".into(),
+                    },
+                ],
+            }],
+            ..Default::default()
+        };
+
+        let r = level_request("Make it easier", Some(&base), Bloom::Understand);
+        assert!(r.starts_with("Make it easier\n\n"), "starts_with: {r:?}");
+        assert!(
+            r.contains("第 4 版的「Think about meaning」"),
+            "version and title: {r:?}"
+        );
+        assert!(
+            r.contains("\n作答指示：Circle the best answer.\n"),
+            "instructions: {r:?}"
+        );
+        assert!(
+            r.contains("\n1.（選擇題）What does flood mean?"),
+            "first question: {r:?}"
+        );
+        assert!(r.ends_with("\n2.Why did they leave?"), "ends_with: {r:?}");
+
+        let blank = level_request("  ", Some(&base), Bloom::Understand);
+        assert!(
+            blank.starts_with("這一個層次延續第 4 版"),
+            "blank request: {blank:?}"
+        );
+
+        let other_level = level_request("Make it easier", Some(&base), Bloom::Apply);
+        assert_eq!(
+            other_level,
+            or_none("Make it easier"),
+            "other level: {other_level:?}"
+        );
+
+        let no_base = level_request("Make it easier", None, Bloom::Understand);
+        assert_eq!(no_base, or_none("Make it easier"), "no base: {no_base:?}");
+    }
+
+    #[test]
+    fn a_kept_instruction_names_only_formats_the_new_questions_have() {
+        let base = |s: &str| BaseBlock {
+            instructions: s.into(),
+            ..Default::default()
+        };
+
+        assert_eq!(
+            kept_instruction(&base(" Circle the best answer. "), &["簡答題"]),
+            None,
+            "instruction names a format the new questions lack"
+        );
+        assert_eq!(
+            kept_instruction(&base(" Circle the best answer. "), &["選擇題", "簡答題"]),
+            Some("Circle the best answer.".to_string()),
+            "instruction names a format the new questions have"
+        );
+        assert_eq!(
+            kept_instruction(
+                &base("In this part, you will think about the text."),
+                &["簡答題"]
+            ),
+            Some("In this part, you will think about the text.".to_string()),
+            "instruction names no format"
+        );
+        assert_eq!(
+            kept_instruction(&base("   "), &["簡答題"]),
+            None,
+            "blank instruction"
+        );
     }
 }

@@ -173,6 +173,8 @@ interface WorksheetSummary { /* …既有欄位… */ prep_session_id: number | 
 
 和 `worksheet` 一樣（學習單立刻建立、產生中 `running`、結束 `done`），但學習單的 `settings.output` 是 `comprehension`／`tiered`，依 Bloom 層次產生（見「Phase 2.7」）；**不用對話的版型**（版型只做完整學習單），也沒有暖身。標題是學習單預設的標題。
 
+**從一份學習單做差異化學習單**（「接下來可以」的「差異化學習單」：`{ kind: "tiered", worksheet_id }`）：用那份學習單**目前的版本**（老師改過的樣子），不是當初產生的樣子（#538）。那份學習單是依 Bloom 層次產生的（閱讀理解題）時，新學習單的 `brief.based_on` 記下那一版每一個使用中的區塊，每個層次照同一層次那一區寫、題數照那一區（見 [worksheets.md](worksheets.md)「延續目前版本」），請求文字是「以這份學習單目前的第 N 版為基礎做差異化學習單：…」；其他學習單照舊附上一般版的題目。畫面上按鈕旁寫「以第 N 版為基礎」（N 是旁邊編輯器最後存下的版本）。
+
 ### `assessment`（設計評量）
 
 和 `worksheet` 一樣，但：標題「評量：<教材標題>」，不用版型，`settings` 固定為 `student_tasks` = 理解內容、字彙練習、文法／句型練習，`answer_formats` = 選擇題、是非題、填空題、配對題、簡答題，`generation` = 顯示學習目標（沒有暖身），`levels` = 一般版。
