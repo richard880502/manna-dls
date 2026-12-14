@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
+use super::store::TurnRow;
 use super::{
     activity_schema, clean_plan, is_bare_label, ActivityPlan, CurriculumRef, RawPlan,
     ACTIVITY_SCHEMA_NAME, CURRICULUM_TOP, KEY_ACTIVITY,
@@ -194,17 +195,26 @@ pub(super) async fn activity(
     Ok(result.map(|(plan, id): (ActivityPlan, i64)| (Some(json!(plan)), Some(id))))
 }
 
+/// [`request_of`] for the turn being made.
+pub(super) async fn teacher_request(db: &sqlx::PgPool, input: &TurnInput) -> AppResult<String> {
+    request_of(db, &input.turn, input.session.id).await
+}
+
 /// 「教師的要求」 of a turn that makes something: what the teacher typed for this turn, or else
 /// the session's first request. A bare chip or tool label is no request.
-pub(super) async fn teacher_request(db: &sqlx::PgPool, input: &TurnInput) -> AppResult<String> {
-    let own = input.turn.request.trim();
+pub(super) async fn request_of(
+    db: &sqlx::PgPool,
+    turn: &TurnRow,
+    session_id: i64,
+) -> AppResult<String> {
+    let own = turn.request.trim();
     if !own.is_empty() && !is_bare_label(own) {
         return Ok(own.to_string());
     }
     let first: Option<String> = sqlx::query_scalar(
         "SELECT request FROM prep_turns WHERE session_id = $1 ORDER BY seq LIMIT 1",
     )
-    .bind(input.session.id)
+    .bind(session_id)
     .fetch_optional(db)
     .await?;
     Ok(first
