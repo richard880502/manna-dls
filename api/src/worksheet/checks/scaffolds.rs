@@ -3,7 +3,7 @@
 use super::supports::push_new;
 use super::{
     clean, clean_all, contains_answer, has_blank_marker, hint_gives_away, mentions_frame,
-    repeated_frame_end, split_frames, Eval, Tally,
+    repeated_frame_end, split_frames, Eval, Tally, CHECK_STEPS_MATCH,
 };
 use crate::text::clip_chars;
 use crate::text::english_only;
@@ -35,6 +35,12 @@ pub struct TargetItems {
     pub target: String,
     /// (answer format, reference answer) of each question.
     pub items: Vec<(String, String)>,
+    /// The prompt of each question, in the same order as `items` (empty when unknown, as in the
+    /// SOP's step 5).
+    pub prompts: Vec<String>,
+    /// Whether this target's questions ask for a comparison: a 比較資訊 block, or a prompt or
+    /// reference answer that compares (#584).
+    pub compares: bool,
 }
 
 /// Most characters of a question's own sentence frame.
@@ -103,13 +109,14 @@ pub fn item_frame(raw: &str, answer: &str) -> Result<String, String> {
     Ok(text)
 }
 
-pub(super) const SCAFFOLD_CHECKS: [&str; 6] = [
+pub(super) const SCAFFOLD_CHECKS: [&str; 7] = [
     "targets_match_blocks_and_warmup",
     "each_target_has_procedural",
     "kinds_from_spec_sets",
     "english_only",
     "no_answer_leak",
     "supports_wellformed",
+    super::CHECK_STEPS_MATCH,
 ];
 
 /// Most steps a procedural scaffold of the scaffolds step keeps once directions written in a
@@ -272,11 +279,13 @@ pub fn evaluate_scaffolds(raw: &RawScaffolds, ctx: &ScaffoldsCtx<'_>) -> Eval<Ve
             .iter()
             .map(|h| (h.item_no, h.hint_en.as_str()))
             .collect();
-        let item_hints = per_item(&target, &hints, ctx, &ITEM_HINTS, &mut t)
+        let item_hints = per_item(&target, &hints, ctx, &ITEM_HINTS, &mut t);
+        let item_hints = hints_that_fit(&target, item_hints, ctx, &mut t)
             .into_iter()
             .map(|(item_no, hint_en)| crate::worksheet::schemas::RawItemHint { item_no, hint_en })
             .collect();
         let mut procedural = Vec::new();
+        let this_target = ctx.items.iter().find(|x| x.target == target);
         for p in &s.procedural {
             let mut steps = clean_all(&p.steps_en);
             steps.truncate(5);
@@ -302,10 +311,29 @@ pub fn evaluate_scaffolds(raw: &RawScaffolds, ctx: &ScaffoldsCtx<'_>) -> Eval<Ve
                     "拿掉這個鷹架",
                 );
             } else {
-                procedural.push(crate::worksheet::schemas::RawProcedure {
-                    kind: p.kind.clone(),
-                    steps_en: steps,
-                });
+                // Steps ask only for what this block's questions ask (#584).
+                if this_target.is_some_and(|x| !x.compares) {
+                    steps.retain(|step| {
+                        if !super::asks_comparison(step) {
+                            return true;
+                        }
+                        t.fail(
+                            CHECK_STEPS_MATCH,
+                            format!(
+                                "{target} 的程序鷹架步驟「{}」要學生比較，但這一區的題目沒有要求比較；請只重寫這一步，題目不要改。",
+                                clip_chars(step, 80)
+                            ),
+                            "拿掉這一步",
+                        );
+                        false
+                    });
+                }
+                if !steps.is_empty() {
+                    procedural.push(crate::worksheet::schemas::RawProcedure {
+                        kind: p.kind.clone(),
+                        steps_en: steps,
+                    });
+                }
             }
         }
         procedural.truncate(2);
@@ -414,6 +442,47 @@ fn frameless_questions(
             "",
         );
     }
+}
+
+/// The hints of `target` that stay: one that asks for a comparison its question does not ask
+/// for is dropped and fails the check, for the repair call (#584). Nothing is dropped when the
+/// questions' prompts are not known.
+fn hints_that_fit(
+    target: &str,
+    hints: Vec<(i64, String)>,
+    ctx: &ScaffoldsCtx<'_>,
+    t: &mut Tally,
+) -> Vec<(i64, String)> {
+    let Some(x) = ctx.items.iter().find(|x| x.target == target) else {
+        return hints;
+    };
+    if x.prompts.is_empty() {
+        return hints;
+    }
+    hints
+        .into_iter()
+        .filter(|(item_no, hint)| {
+            let Some(n) = usize::try_from(*item_no).ok().filter(|n| *n >= 1) else {
+                return true;
+            };
+            let (Some(prompt), Some((_, answer))) = (x.prompts.get(n - 1), x.items.get(n - 1))
+            else {
+                return true;
+            };
+            if !super::asks_comparison(hint) || super::question_compares(prompt, answer) {
+                return true;
+            }
+            t.fail(
+                CHECK_STEPS_MATCH,
+                format!(
+                    "{target} 第 {n} 題的提示（「{}」）要學生比較，但這一題沒有要求比較；請只重寫這個提示，題目不要改。",
+                    clip_chars(hint, 80)
+                ),
+                "拿掉這個提示",
+            );
+            false
+        })
+        .collect()
 }
 
 /// What differs between the per-question frames and hints of a target.
@@ -666,6 +735,12 @@ mod item_frame_tests {
                 ("選擇題".into(), "B".into()),
                 ("段落寫作".into(), "".into()),
             ],
+            prompts: vec![
+                "Why did the match stop?".into(),
+                "Which word is a noun?".into(),
+                "Write about your weekend.".into(),
+            ],
+            compares: false,
         }]
     }
 
@@ -684,6 +759,61 @@ mod item_frame_tests {
 
     fn run(raw: &RawScaffolds) -> Eval<Vec<RawScaffoldSet>> {
         run_with(raw, true)
+    }
+
+    #[test]
+    fn procedural_steps_and_hints_that_compare_need_a_question_that_compares() {
+        let mut raw = set(
+            &[],
+            &[
+                (1, "Use whereas to compare the two."),
+                (2, "Look at the text."),
+            ],
+        );
+        raw.scaffolds[0].procedural[0].steps_en = vec![
+            "Read.".into(),
+            "Join the two eclipses with whereas.".into(),
+            "Write.".into(),
+        ];
+        let e = run_with(&raw, false);
+        assert!(e.needs_repair(), "{:?}", e.results);
+        assert!(
+            e.results
+                .iter()
+                .any(|r| r.name == CHECK_STEPS_MATCH && !r.passed),
+            "{:?}",
+            e.results
+        );
+        let out = e.output.expect("a set is kept");
+        assert_eq!(out[0].procedural[0].steps_en, vec!["Read.", "Write."]);
+        let hints: Vec<i64> = out[0].item_hints.iter().map(|h| h.item_no).collect();
+        assert_eq!(hints, vec![2]);
+        assert!(e.repairs.iter().any(|r| r.contains("拿掉這一步")));
+        assert!(e.repairs.iter().any(|r| r.contains("拿掉這個提示")));
+
+        // A comparing question keeps both.
+        let mut items = ctx_items();
+        items[0].compares = true;
+        items[0].prompts[0] = "Compare the two eclipses.".into();
+        let e = evaluate_scaffolds(
+            &raw,
+            &ScaffoldsCtx {
+                targets: &["B1".to_string()],
+                answers: &[],
+                items: &items,
+                frames_required: false,
+            },
+        );
+        assert!(
+            e.results
+                .iter()
+                .any(|r| r.name == CHECK_STEPS_MATCH && r.passed),
+            "{:?}",
+            e.results
+        );
+        let out = e.output.expect("a set is kept");
+        assert_eq!(out[0].procedural[0].steps_en.len(), 3);
+        assert_eq!(out[0].item_hints.len(), 2);
     }
 
     #[test]

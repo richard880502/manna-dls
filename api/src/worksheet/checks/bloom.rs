@@ -6,6 +6,7 @@ use super::section::{item_checks, syllable_answer_from_dictionary};
 use super::{
     checked_evidence, clean, clean_all, clean_prompt, contains_answer, hint_gives_away,
     CleanSectionItem, Eval, Evidence, ObjectiveCopy, Tally, CHECK_NOT_AN_OBJECTIVE,
+    CHECK_STEPS_MATCH,
 };
 use crate::syllables;
 use crate::text::clip_chars;
@@ -81,7 +82,7 @@ pub struct CleanBloomLevel {
     pub items: Vec<CleanBloomItem>,
 }
 
-pub(super) const BLOOM_CHECKS: [&str; 10] = [
+pub(super) const BLOOM_CHECKS: [&str; 11] = [
     "labels_from_spec_sets",
     "items_wellformed",
     "organizer_wellformed",
@@ -92,6 +93,7 @@ pub(super) const BLOOM_CHECKS: [&str; 10] = [
     "has_items",
     "syllables_match_dictionary",
     "steps_written",
+    CHECK_STEPS_MATCH,
 ];
 
 /// What a tiered level checks besides [`BLOOM_CHECKS`].
@@ -244,12 +246,15 @@ pub fn formats_named(step: &str) -> Vec<&'static str> {
 
 /// The written steps (R5): trimmed, empty ones, ones that give an answer away and ones that
 /// name an answer format none of the questions has (「write the short answer」 over choice
-/// questions, #534) dropped, at most five. Fewer than two usable steps is a failed check (the
-/// program then writes its own). `formats` are the formats of the questions kept.
+/// questions, #534) dropped, and so are steps that ask for a comparison none of the kept
+/// questions asks for (#584); at most five. Fewer than two usable steps is a failed check (the
+/// program then writes its own). `formats` are the formats of the questions kept; `compares`
+/// is whether any kept question asks for a comparison.
 pub(super) fn clean_steps(
     raw: &[String],
     answers: &[&str],
     formats: &[&str],
+    compares: bool,
     t: &mut Tally,
 ) -> Vec<String> {
     let mut steps: Vec<String> = Vec::new();
@@ -289,6 +294,17 @@ pub(super) fn clean_steps(
             );
             continue;
         }
+        if !compares && super::asks_comparison(&s) {
+            t.fail(
+                CHECK_STEPS_MATCH,
+                format!(
+                    "步驟「{}」要學生比較，但這一區的題目沒有要求比較；請只重寫這一步，題目不要改。",
+                    clip_chars(&s, 80)
+                ),
+                "拿掉這一步",
+            );
+            continue;
+        }
         steps.push(s);
     }
     steps.truncate(crate::worksheet::tiered::MAX_STEPS);
@@ -305,6 +321,27 @@ pub(super) fn clean_steps(
         return Vec::new();
     }
     steps
+}
+
+/// The steps kept when the questions they were written for were replaced (#584): those that ask
+/// for a comparison none of the new questions asks for go, and fewer than two left means none
+/// (the program writes its own). `questions` are the (prompt, answer) of each new question.
+pub fn steps_for_questions(steps: &[String], questions: &[(&str, &str)]) -> Vec<String> {
+    if questions
+        .iter()
+        .any(|(p, a)| super::question_compares(p, a))
+    {
+        return steps.to_vec();
+    }
+    let kept: Vec<String> = steps
+        .iter()
+        .filter(|s| !super::asks_comparison(s))
+        .cloned()
+        .collect();
+    if kept.len() < crate::worksheet::tiered::MIN_STEPS {
+        return Vec::new();
+    }
+    kept
 }
 
 /// A worked example must not be one of the sheet's answers.
@@ -357,6 +394,22 @@ pub fn evaluate_bloom_level(raw: &RawBloomLevel, ctx: &BloomCtx<'_>) -> Eval<Cle
             );
             hint.clear();
         }
+        // A hint helps with this question only: it asks for a comparison only when the question
+        // does (#584).
+        if !hint.is_empty()
+            && super::asks_comparison(&hint)
+            && !super::question_compares(&item.prompt, &item.answer)
+        {
+            t.fail(
+                CHECK_STEPS_MATCH,
+                format!(
+                    "{iname} 的提示（「{}」）要學生比較，但這一題沒有要求比較；請只重寫這個提示，題目不要改。",
+                    clip_chars(&hint, 80)
+                ),
+                "拿掉這個提示",
+            );
+            hint.clear();
+        }
         out.items.push(CleanBloomItem {
             item,
             paragraph_nos,
@@ -372,9 +425,13 @@ pub fn evaluate_bloom_level(raw: &RawBloomLevel, ctx: &BloomCtx<'_>) -> Eval<Cle
         .iter()
         .map(|i| i.item.answer_format.as_str())
         .collect();
+    let compares = out
+        .items
+        .iter()
+        .any(|i| super::question_compares(&i.item.prompt, &i.item.answer));
     // Version 1 wrote one sentence of instructions and no steps: that is not a failure.
     if !(raw.steps.is_empty() && !out.instructions.is_empty()) {
-        out.steps = clean_steps(&raw.steps, &answers, &formats, &mut t);
+        out.steps = clean_steps(&raw.steps, &answers, &formats, compares, &mut t);
     }
     out.example = clean_example(&raw.example, &answers, &mut t);
     if out.items.is_empty() {

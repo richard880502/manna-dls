@@ -1369,7 +1369,11 @@ fn scaffolds_need_a_procedure_and_must_not_give_the_answer() {
         },
     );
     let names = failed(&e.results);
-    for expected in SCAFFOLD_CHECKS {
+    // No questions are given here, so there is nothing for the steps to match (#584).
+    for expected in SCAFFOLD_CHECKS
+        .into_iter()
+        .filter(|c| *c != CHECK_STEPS_MATCH)
+    {
         assert!(names.contains(&expected), "{expected} in {names:?}");
     }
     let sets = e.output.unwrap();
@@ -2710,4 +2714,228 @@ fn steps_that_match_the_formats_pass() {
         "{:?}",
         e.results
     );
+}
+
+// ------------------------------------------------------------ steps match the questions (#584)
+
+fn analyze_ctx<'a>(passage: &'a str, codes: &'a [String], count: usize) -> BloomCtx<'a> {
+    BloomCtx {
+        bloom: Bloom::Analyze,
+        formats: Bloom::Analyze.formats(),
+        passage,
+        paragraph_codes: codes,
+        count,
+        objectives: &[],
+    }
+}
+
+fn steps_match_passed(e: &Eval<CleanBloomLevel>) -> Option<bool> {
+    e.results
+        .iter()
+        .find(|r| r.name == CHECK_STEPS_MATCH)
+        .map(|r| r.passed)
+}
+
+#[test]
+fn comparison_words_are_found_only_where_they_compare() {
+    let cases = [
+        ("Join the two eclipses with whereas.", true),
+        ("Compare the two shadows.", true),
+        ("In contrast, the Moon blocks the light.", true),
+        ("Unlike a solar eclipse, a lunar eclipse is long.", true),
+        ("On the other hand, the Moon is dark.", true),
+        ("List two differences.", true),
+        ("How do they differ?", true),
+        ("Find one similarity.", true),
+        ("Read paragraph 2 again.", false),
+        // 「different」 is also said of one thing (different colours), so it is not a comparison.
+        ("Use different colours for each part.", false),
+        ("Find the shadow in paragraph 1.", false),
+        ("Quote one sentence that supports your answer.", false),
+        // 「both」 is also said of one thing (both pictures), so it is not a comparison.
+        ("Both pictures show the Sun.", false),
+        // Checking one's own work is not a comparison of two things in the text.
+        ("Compare your answers with a partner.", false),
+        ("Check and compare your answer with the text.", false),
+        ("Compare with a partner.", false),
+        // The two eclipses are compared; the partner is only who does it with.
+        ("Compare the two eclipses with your partner.", true),
+        // 「whereas」 still counts.
+        (
+            "Compare your answer with the text, whereas the picture shows the Moon.",
+            true,
+        ),
+    ];
+    for (text, expected) in cases {
+        assert_eq!(asks_comparison(text), expected, "text: {text}");
+    }
+}
+
+#[test]
+fn a_step_that_compares_when_the_questions_do_not_is_sent_back() {
+    // issue #584: a block whose questions do not compare must not have a step that joins two
+    // things with 「whereas」.
+    let passage = [P1, P2, P3].join("\n");
+    let codes = crate::worksheet::bloom::paragraph_codes(3);
+    let ctx = analyze_ctx(&passage, &codes, 2);
+    let raw = RawBloomLevel {
+        instructions: String::new(),
+        steps: vec![
+            "Read the question and find the paragraph about the solar eclipse.".into(),
+            "Join the solar eclipse and the lunar eclipse with whereas.".into(),
+            "Quote one sentence that supports your answer.".into(),
+        ],
+        example: String::new(),
+        items: vec![
+            bloom_item(
+                FMT_SHORT,
+                "Why does the Sun seem to disappear during a solar eclipse? Quote one sentence that supports your answer.",
+                &[],
+                "Because the Moon blocks the Sun's light.",
+                "",
+            ),
+            bloom_item(
+                FMT_CHOICE,
+                "What is the purpose of paragraph 3?",
+                &["To warn", "To surprise", "To list", "To end"],
+                "B",
+                "",
+            ),
+        ],
+    };
+    let e = evaluate_bloom_level(&raw, &ctx);
+    assert!(e.needs_repair(), "{:?}", e.results);
+    assert_eq!(steps_match_passed(&e), Some(false), "{:?}", e.results);
+    let steps = e
+        .output
+        .as_ref()
+        .map(|o| o.steps.clone())
+        .unwrap_or_default();
+    assert_eq!(
+        steps,
+        vec![
+            "Read the question and find the paragraph about the solar eclipse.".to_string(),
+            "Quote one sentence that supports your answer.".to_string(),
+        ],
+        "{steps:?}"
+    );
+    assert!(
+        e.repairs
+            .iter()
+            .any(|n| n.contains("拿掉這一步") && n.contains("題目不要改")),
+        "{:?}",
+        e.repairs
+    );
+}
+
+#[test]
+fn a_hint_that_compares_when_its_question_does_not_is_sent_back() {
+    let passage = [P1, P2, P3].join("\n");
+    let codes = crate::worksheet::bloom::paragraph_codes(3);
+    let ctx = analyze_ctx(&passage, &codes, 1);
+    let mut item = bloom_item(
+        FMT_SHORT,
+        "Why does the Sun seem to disappear during a solar eclipse?",
+        &[],
+        "Because the Moon blocks the Sun's light.",
+        "",
+    );
+    item.hint = "Use whereas to compare the two eclipses.".into();
+    let raw = RawBloomLevel {
+        instructions: String::new(),
+        steps: Vec::new(),
+        example: String::new(),
+        items: vec![item],
+    };
+    let e = evaluate_bloom_level(&raw, &ctx);
+    assert!(e.needs_repair(), "{:?}", e.results);
+    assert_eq!(steps_match_passed(&e), Some(false), "{:?}", e.results);
+    let out = e.output.as_ref().expect("the question is kept");
+    assert_eq!(out.items.len(), 1);
+    assert_eq!(out.items[0].hint, "");
+}
+
+#[test]
+fn steps_and_hints_that_compare_stay_when_the_question_compares() {
+    let passage = [P1, P2, P3].join("\n");
+    let codes = crate::worksheet::bloom::paragraph_codes(3);
+    let ctx = analyze_ctx(&passage, &codes, 1);
+    let mut item = bloom_item(
+        FMT_SHORT,
+        "Compare a solar eclipse with a lunar eclipse. Use whereas in your answer.",
+        &[],
+        "A solar eclipse happens in the day, whereas a lunar eclipse happens at night.",
+        "",
+    );
+    item.hint = "Use whereas to join the two eclipses.".into();
+    let raw = RawBloomLevel {
+        instructions: String::new(),
+        steps: vec![
+            "Find what is the same and what is different about the two eclipses.".into(),
+            "Join the two eclipses with whereas.".into(),
+            "Check that your sentence has both eclipses.".into(),
+        ],
+        example: String::new(),
+        items: vec![item],
+    };
+    let e = evaluate_bloom_level(&raw, &ctx);
+    assert_eq!(steps_match_passed(&e), Some(true), "{:?}", e.results);
+    let out = e.output.as_ref().expect("the question is kept");
+    assert_eq!(out.steps.len(), 3, "{:?}", out.steps);
+    assert_eq!(out.items[0].hint, "Use whereas to join the two eclipses.");
+}
+
+#[test]
+fn tiered_steps_that_compare_when_the_questions_do_not_go() {
+    let passage = [P1, P2, P3].join("\n");
+    let codes = crate::worksheet::bloom::paragraph_codes(3);
+    let mut raw = tiered_raw(vec![tiered_item("What did the neighbors think?")]);
+    raw.steps = vec![
+        "Read the question first.".into(),
+        "Join the two ideas with whereas.".into(),
+        "Write your short answer under the question.".into(),
+    ];
+    let e = evaluate_tiered_level(&raw, &tiered_ctx(&passage, &codes, 1));
+    assert!(e.needs_repair(), "{:?}", e.results);
+    let steps = e
+        .output
+        .as_ref()
+        .map(|o| o.steps.clone())
+        .unwrap_or_default();
+    assert_eq!(
+        steps,
+        vec![
+            "Read the question first.".to_string(),
+            "Write your short answer under the question.".to_string(),
+        ],
+        "{steps:?}"
+    );
+}
+
+#[test]
+fn steps_for_replaced_questions_keep_only_what_fits() {
+    let steps = |list: &[&str]| -> Vec<String> { list.iter().map(|s| s.to_string()).collect() };
+    let plain = [("Why did the Sun disappear?", "The Moon blocked it.")];
+    let comparing = [("Compare the two eclipses.", "One is in the day.")];
+    let three = steps(&[
+        "Read the question.",
+        "Join the two eclipses with whereas.",
+        "Write your answer.",
+    ]);
+    // The comparing step goes when no new question compares.
+    assert_eq!(
+        steps_for_questions(&three, &plain),
+        steps(&["Read the question.", "Write your answer."])
+    );
+    // Fewer than two left: none, so the program writes its own.
+    let two = steps(&["Read the question.", "Compare the two eclipses."]);
+    assert!(steps_for_questions(&two, &plain).is_empty());
+    // A question that compares keeps every step.
+    assert_eq!(steps_for_questions(&three, &comparing), three);
+    // The answer counts too.
+    let by_answer = [(
+        "What happens at night?",
+        "In contrast to the day, it is dark.",
+    )];
+    assert_eq!(steps_for_questions(&three, &by_answer), three);
 }

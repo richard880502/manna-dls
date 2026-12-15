@@ -35,8 +35,8 @@ use crate::unit_core;
 use crate::worksheet::assemble::{auto_steps, option_label};
 use crate::worksheet::bloom::{self as bl, RawBloomCheck, RawBloomLevel, CHECK_SCHEMA_NAME};
 use crate::worksheet::checks::{
-    evaluate_bloom_check, evaluate_bloom_level, evaluate_tiered_level, formats_named, BloomCtx,
-    CleanBloomItem, CleanBloomLevel, CleanLinking, Judged,
+    evaluate_bloom_check, evaluate_bloom_level, evaluate_tiered_level, formats_named,
+    steps_for_questions, BloomCtx, CleanBloomItem, CleanBloomLevel, CleanLinking, Judged,
 };
 use crate::worksheet::tiered::{self, RawTieredLevel};
 use crate::worksheet::AnswerFormat;
@@ -578,6 +578,15 @@ async fn judge_and_fix(
                 None => relabel(drafts, &mut notices, (li, *ii), j.bloom),
             }
         }
+        // The steps were written for the questions just replaced (#584): keep only those that
+        // still fit the level's questions.
+        let questions: Vec<(&str, &str)> = drafts[li]
+            .items
+            .iter()
+            .map(|d| (d.item.item.prompt.as_str(), d.item.item.answer.as_str()))
+            .collect();
+        let steps = steps_for_questions(&drafts[li].steps, &questions);
+        drafts[li].steps = steps;
     }
     if !redone.is_empty() {
         let questions: Vec<(Bloom, CleanBloomItem)> =

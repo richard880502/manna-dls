@@ -16,6 +16,7 @@ use items::{
 #[cfg(test)]
 use scaffolds::SCAFFOLD_CHECKS;
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 #[cfg(test)]
 use tiered::english_function;
 
@@ -23,6 +24,7 @@ use crate::checks::CheckResult;
 use crate::text::clip_chars;
 use crate::text::{clean_markup, locate_verbatim, norm};
 use crate::worksheet::Bloom;
+use regex::Regex;
 
 pub use crate::checks::Eval;
 
@@ -45,8 +47,8 @@ pub(crate) use super::frames::{
 };
 pub use super::frames::{open_format, without_own_number, BLANK, FRAME_TASK};
 pub use bloom::{
-    evaluate_bloom_check, evaluate_bloom_level, formats_named, BloomCtx, CleanBloomItem,
-    CleanBloomLevel, CleanLinking, Judged,
+    evaluate_bloom_check, evaluate_bloom_level, formats_named, steps_for_questions, BloomCtx,
+    CleanBloomItem, CleanBloomLevel, CleanLinking, Judged,
 };
 pub use exit::{evaluate_exit, evaluate_exit_items, uncovered_objectives, ExitCtx};
 pub(crate) use items::normalize_choice;
@@ -67,6 +69,39 @@ pub use supports::{evaluate_template_section, CleanSupport, SupportsCtx, Templat
 pub use tasks::{default_block_title, evaluate_tasks, uncovered_paragraphs, TasksCtx};
 pub use tiered::evaluate_tiered_level;
 pub use warmup::{evaluate_warmup, Candidate, CleanActivity, CleanWarmup, CleanWord, WarmupCtx};
+
+/// The check that a block's steps and hints ask only for what its questions ask (#584).
+pub const CHECK_STEPS_MATCH: &str = "steps_match_questions";
+
+/// Words that ask students to compare two things (#584). Only wordings that mean a comparison
+/// and nothing else: 「different」 or 「both」 are also said of one thing, so they are not here.
+static COMPARE_WORDS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)\bwhereas\b|\bcompar(?:e|es|ed|ing|ison|isons)\b|\bcontrast(?:s|ed|ing)?\b|\bunlike\b|\bon the other hand\b|\bdifferences?\b|\bdiffer(?:s|ed)?\b|\bsimilarit(?:y|ies)\b",
+    )
+    .expect("valid regex")
+});
+
+/// Checking one's own work is not a comparison of two things in the text: 「compare your
+/// answers」「compare with a partner」 (#584).
+static PEER_CHECK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)\bcompar(?:e|ing)\s+(?:your|the|their|our)\s+(?:answers?|notes|work|ideas)\b|\bcompar(?:e|ing)\s+(?:answers?|notes)\b|\bcompar(?:e|ing)\s+with\s+(?:a|your)\s+(?:partner|classmate|group)\b",
+    )
+    .expect("valid regex")
+});
+
+/// Whether `text` asks students to compare (a step, a hint, a question or its answer). Checking
+/// one's own work ([`PEER_CHECK`]) is taken out first: it does not compare two things.
+pub fn asks_comparison(text: &str) -> bool {
+    COMPARE_WORDS.is_match(&PEER_CHECK.replace_all(text, " "))
+}
+
+/// Whether a question asks for a comparison: its prompt or reference answer compares. The hint
+/// is left out: a hint is what is being checked. (The checked items carry no sentence frame.)
+pub fn question_compares(prompt: &str, answer: &str) -> bool {
+    asks_comparison(prompt) || asks_comparison(answer)
+}
 
 /// Collects failures per check, in the order the checks are declared.
 struct Tally {
