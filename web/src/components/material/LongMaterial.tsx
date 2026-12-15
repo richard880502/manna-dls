@@ -21,6 +21,7 @@ import { MATERIAL_TEXT_MAX, MATERIAL_TITLE_MAX } from "../../lib/materials";
 import { useLoad } from "../../lib/useLoad";
 import { Dialog, DialogCancel } from "../Dialog";
 import { ErrorText, Loading } from "../common";
+import { LINK_NEEDS_TEXT } from "../library/labels";
 
 /**
  * Before generating a material of more than 40 paragraphs: it is only said, never refused. The
@@ -316,9 +317,10 @@ export function ParagraphPickerDialog({
 }
 
 /**
- * 修改課文: the pasted text of a library material, edited in place (`PUT /api/materials/:id`).
- * An uploaded file's text cannot be edited; the dialog then says so and offers the way out the
- * caller gives (換一份教材 or 回上一步).
+ * 修改課文: the pasted text of a library material, edited in place (`PUT /api/materials/:id`). A
+ * link takes its text the same way (#583: 加入網址 keeps only the address, so the teacher pastes the
+ * text into the same material, which keeps its address). An uploaded file's text cannot be
+ * edited; the dialog then says so and offers the way out the caller gives (換一份教材 or 回上一步).
  */
 export function MaterialTextDialog({
   materialId,
@@ -327,14 +329,19 @@ export function MaterialTextDialog({
   onClose,
   otherWay,
   returnFocus,
+  heading = EDIT_TEXT,
+  saveLabel = "儲存課文",
 }: {
   materialId: number;
-  from: "home" | "prep_session" | "worksheet";
+  from: "home" | "prep_session" | "worksheet" | "library";
   onSaved: (detail: MaterialDetail) => Promise<void> | void;
   onClose: () => void;
   /** For a text that cannot be edited: where to go instead (換一份教材, 回上一步). */
   otherWay?: { label: string; onClick: () => void };
   returnFocus?: () => HTMLElement | null;
+  /** The dialog's title (修改課文 unless the caller says, e.g. 貼上內文後出題). */
+  heading?: string;
+  saveLabel?: string;
 }) {
   const ids = useId();
   const { detail, error } = useMaterialDetail(materialId);
@@ -342,7 +349,8 @@ export function MaterialTextDialog({
   const [text, setText] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const editable = detail?.origin === "paste";
+  const editable = detail?.origin === "paste" || detail?.origin === "url";
+  const link = detail?.origin === "url" ? detail.url : null;
   const shownTitle = title ?? detail?.title ?? "";
   const shownText = text ?? detail?.text ?? "";
   const dirty = title !== null || text !== null;
@@ -366,7 +374,7 @@ export function MaterialTextDialog({
   }
 
   return (
-    <Dialog title={EDIT_TEXT} returnFocus={returnFocus} onClose={onClose} busy={saving} dirty={dirty}>
+    <Dialog title={heading} returnFocus={returnFocus} onClose={onClose} busy={saving} dirty={dirty}>
       {error && <ErrorText message={error} />}
       {!detail && !error && <Loading />}
       {detail && !editable && (
@@ -407,6 +415,17 @@ export function MaterialTextDialog({
             value={shownTitle}
             onChange={(e) => setTitle(e.target.value)}
           />
+          {link && (
+            <>
+              <p className="field-label">來源網址</p>
+              <p className="material-source-url">
+                <a href={link} target="_blank" rel="noopener noreferrer">
+                  {link}
+                </a>
+              </p>
+              <p className="field-hint">{LINK_NEEDS_TEXT}。貼上的內文會存在這份教材裡，網址照舊保留。</p>
+            </>
+          )}
           <label className="field-label" htmlFor={`${ids}-text`}>
             課文
           </label>
@@ -426,7 +445,7 @@ export function MaterialTextDialog({
           <ErrorText message={saveError} />
           <div className="button-row">
             <button type="submit" className="primary-button" disabled={saving || shownText.trim() === ""}>
-              {saving ? "儲存中…" : "儲存課文"}
+              {saving ? "儲存中…" : saveLabel}
             </button>
             <DialogCancel disabled={saving} />
           </div>

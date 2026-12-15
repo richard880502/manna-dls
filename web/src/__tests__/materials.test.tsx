@@ -296,6 +296,128 @@ describe("我的教材 (the material library page)", () => {
     expect(dialog.getByRole("textbox", { name: "教材文字" })).toHaveValue(P1);
   });
 
+  describe("a link kept without its text (#583)", () => {
+    const URL = "https://spaceplace.nasa.gov/eclipses/en/";
+    const link = (overrides: Partial<Material> = {}) =>
+      summary({
+        id: 9,
+        kind: "link",
+        origin: "url",
+        title: "Eclipses",
+        source_note: "",
+        url: URL,
+        text_status: "not_applicable",
+        paragraph_count: 0,
+        word_count: 0,
+        ...overrides,
+      });
+    const linkDetail = (overrides: Partial<MaterialDetail> = {}) => detail({ ...link(), text: "", paragraphs: [], ...overrides });
+    /** 我的教材 with the link and a pasted text; `filled` says whether the link has its text yet. */
+    const routes = (state: { filled: boolean }, put: (call: MockCall) => unknown = () => linkDetail()) => ({
+      ...baseRoutes(),
+      "GET /api/materials": () => library([link(), summary()]),
+      "GET /api/browse/materials": () =>
+        browse([state.filled ? link({ text_status: "ready", paragraph_count: 2, word_count: 24 }) : link(), summary()]),
+      "GET /api/materials/9": linkDetail(),
+      "PUT /api/materials/9": put,
+    });
+    const card = async (name: string) => within(await screen.findByRole("article", { name }));
+
+    it("offers 貼上內文後出題 with the reason in view, and a card with text keeps 用這篇出題", async () => {
+      signIn();
+      mockApi(routes({ filled: false }));
+      renderApp("/materials");
+      const linkCard = await card("Eclipses");
+      const paste = linkCard.getByRole("button", { name: "貼上內文後出題「Eclipses」" });
+      expect(paste).toBeEnabled();
+      expect(paste).toHaveAttribute("aria-haspopup", "dialog");
+      // The reason is on the card, not only in a tooltip, and it describes the button.
+      expect(linkCard.getByText("網址只會收藏連結，出題需要課文內文")).toBeVisible();
+      expect(paste).toHaveAccessibleDescription("網址只會收藏連結，出題需要課文內文");
+      expect(linkCard.queryByRole("button", { name: /^用這篇出題/ })).not.toBeInTheDocument();
+
+      const textCard = await card("The Umbrella Stand");
+      expect(textCard.getByRole("button", { name: "用這篇出題「The Umbrella Stand」" })).toBeEnabled();
+      expect(textCard.queryByRole("button", { name: /^貼上內文後出題/ })).not.toBeInTheDocument();
+    });
+
+    it("opens from the keyboard with the material's title and source address already there", async () => {
+      signIn();
+      mockApi(routes({ filled: false }));
+      const user = userEvent.setup();
+      renderApp("/materials");
+      const paste = (await card("Eclipses")).getByRole("button", { name: "貼上內文後出題「Eclipses」" });
+      paste.focus();
+      await user.keyboard("{Enter}");
+      const dialog = within(await screen.findByRole("dialog", { name: "貼上內文後出題" }));
+      expect(await dialog.findByRole("textbox", { name: /教材標題/ })).toHaveValue("Eclipses");
+      expect(dialog.getByRole("link", { name: URL })).toHaveAttribute("href", URL);
+      expect(dialog.getByText(/網址只會收藏連結，出題需要課文內文/)).toBeInTheDocument();
+      expect(dialog.getByRole("textbox", { name: "課文" })).toHaveValue("");
+      expect(dialog.getByRole("button", { name: "儲存內文" })).toBeDisabled();
+    });
+
+    it("saves the text into the same material, then opens its 用這篇出題 menu", async () => {
+      signIn();
+      const state = { filled: false };
+      const api = mockApi(
+        routes(state, () => {
+          state.filled = true;
+          return linkDetail({ text: P1, paragraphs: [{ id: "p1", no: 1, text: P1 }], text_status: "ready", revision: 2 });
+        }),
+      );
+      const user = userEvent.setup();
+      renderApp("/materials");
+      await user.click((await card("Eclipses")).getByRole("button", { name: "貼上內文後出題「Eclipses」" }));
+      const dialog = within(await screen.findByRole("dialog", { name: "貼上內文後出題" }));
+      await user.click(await dialog.findByRole("textbox", { name: "課文" }));
+      await user.paste(P1);
+      await user.click(dialog.getByRole("button", { name: "儲存內文" }));
+
+      await waitFor(() =>
+        expect(api.lastBody("PUT", "/api/materials/9")).toEqual({ title: "Eclipses", text: P1, edit_from: "library" }),
+      );
+      // The link took the text: nothing new was added to the library.
+      expect(api.callsTo("POST", "/api/materials")).toHaveLength(0);
+      const linkCard = await card("Eclipses");
+      const tools = within(await linkCard.findByRole("group", { name: "用這篇出題" }));
+      await waitFor(() => expect(tools.getAllByRole("link")[0]).toHaveFocus());
+      expect(tools.getAllByRole("link")[0]).toHaveAttribute("href", "/create/mimic?material=9");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ["取消", null],
+      ["a failed save", "教材文字太長"],
+    ] as const)("%s leaves the link as it was, and adds nothing", async (_, failure) => {
+      signIn();
+      const api = mockApi(
+        routes({ filled: false }, () => respond(400, { error: { code: "bad_request", message: failure ?? "" } })),
+      );
+      const user = userEvent.setup();
+      renderApp("/materials");
+      const paste = (await card("Eclipses")).getByRole("button", { name: "貼上內文後出題「Eclipses」" });
+      await user.click(paste);
+      const dialog = within(await screen.findByRole("dialog", { name: "貼上內文後出題" }));
+      if (failure === null) {
+        await user.click(await dialog.findByRole("button", { name: "取消" }));
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        expect(paste).toHaveFocus();
+        expect(api.callsTo("PUT", "/api/materials/9")).toHaveLength(0);
+      } else {
+        await user.click(await dialog.findByRole("textbox", { name: "課文" }));
+        await user.paste(P1);
+        await user.click(dialog.getByRole("button", { name: "儲存內文" }));
+        // The reason stays in the dialog, with what was typed.
+        expect(await dialog.findByRole("alert")).toHaveTextContent(failure);
+        expect(screen.getByRole("dialog", { name: "貼上內文後出題" })).toBeInTheDocument();
+        expect(dialog.getByRole("textbox", { name: "課文" })).toHaveValue(P1);
+      }
+      expect(api.callsTo("POST", "/api/materials")).toHaveLength(0);
+      expect((await card("Eclipses")).getByRole("button", { name: "貼上內文後出題「Eclipses」" })).toBeInTheDocument();
+    });
+  });
+
   it("renames from the card's ⋯ menu", async () => {
     signIn();
     let title = "The Umbrella Stand";

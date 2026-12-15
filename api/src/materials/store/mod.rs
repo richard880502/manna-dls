@@ -196,7 +196,7 @@ pub struct Material {
     pub page_count: Option<i32>,
     pub paragraph_count: usize,
     pub word_count: usize,
-    /// +1 whenever the text changes (pasted text only).
+    /// +1 whenever the text changes (pasted text, or the text pasted for a link).
     pub revision: i32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
