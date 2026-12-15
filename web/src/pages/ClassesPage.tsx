@@ -174,9 +174,10 @@ export function ClassesPage() {
         <div className="head-row">
           <h2 id="classes-heading">我的班級</h2>
           <span className="actions">
-            {/* Every unit, to reuse one in another class: reached from here, not from the top bar. */}
+            {/* Every unit, to reuse one in another class: reached from here, not from the top bar.
+                Named like the page it opens (#575). */}
             <Link className="text-link is-plain" to="/units">
-              所有單元
+              備課庫
             </Link>
             {classes && active.length > 0 && (
               <button type="button" className="text-link" aria-haspopup="dialog" onClick={openAdd}>
