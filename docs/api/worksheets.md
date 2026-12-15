@@ -117,6 +117,13 @@ interface WsItem {
 - 開放題（看法、推論、評論、比較）只要課文中有支持答案的句子，也附上最關鍵的一句（逐字，`evidence`），教師版印在題目下方；逐層次產生的分析、評鑑、創造層次也一樣（可有可無，不是逐字就拿掉）。
 - 用量紀錄 `worksheet_generated` 多記 `frames_replaced`、`steps_dropped`。
 
+**分步指示只做題目問的事、每一步只用題目裡有的細節**（`0111_steps_match_questions.sql`，issue #584）：
+- 分步指示或單題提示要學生比較（`whereas`、`compare`、`contrast`、`unlike`、`on the other hand`、`differ`／`differences`、`similarity`），但那區的題目沒有一題問比較（不是比較資訊區塊，題幹與參考答案也沒有在比）→ 這一步被拿掉，並請模型一次（修復呼叫）只改寫這一步。要學生互相對答案（`compare your answers with a partner`）不算比較。閱讀理解題與差異化學習單的每個層次都跑（判斷換掉某層次的題目後再跑一次），完整學習單的程序鷹架也跑；單元 SOP 不受影響。
+- 分步指示的內容詞（停用詞、通用字與 `underline`、`paragraph`、`partner` 這類操作字不算）沒有一個出現在該區題目、答案、課文依據或提示（暖身看題目與關鍵詞）裡 → 退回一次。程式不能確定它錯（可能是改寫），所以永不刪除：修復後還在就留著，並寫進鷹架的 `review`。限制：只要有一個相同的詞就算通過，所以點出主題、又帶一個無關細節的步驟（`Find the names of the birds in the garden.`）會過關。
+- `Scaffold.review?: string[]`：Manna 寫的分步指示裡，用到這一區題目沒有的細節的那幾步。編輯器在每一步下面顯示「請老師確認：這一步用到的細節，這一區的題目裡沒有。」；不印出、不匯出。教師改過這一步，提示消失，存檔時伺服器也移除對應的項目（只保留還在步驟裡的項目）。
+- 產生後存檔時（`assemble::settle_review`，在 `save_generated`）：每個有被標記步驟的（啟用）區塊在 `content.notices` 加一行「「{區塊標題}」的步驟用到這一區題目裡沒有的細節，請確認：「{第一個被標記的步驟}」等 N 步。」（超過一步才有「等 N 步」）；用量紀錄 `worksheet_generated` 多記 `steps_flagged`。
+- 提示詞（`0111_steps_match_questions.sql`）：`worksheet_bloom_level`、`worksheet_tiered_level`、`worksheet_scaffolds` 與 `worksheet_block_revise` 都多一段，說明分步指示與提示只做題目問的事、只用題目裡有的細節。
+
 ```ts
 interface WsScaffold {
   id: string; type: WsScaffoldType;
@@ -126,6 +133,7 @@ interface WsScaffold {
   auto: boolean;                 // 系統自動加入的程序鷹架
   origin: WsOrigin;
   heading?: string;              // 印在它上面的標題（≤80）；沒有時印種類的英文標題（Sentence frames、Hints…）。照版型產生的區塊印原學習單的標題（Directions、Sentence Frame for Sharing…）；有標題的程序鷹架印成一個方框（一行一步），不併進區塊的編號步驟
+  review?: string[];             // 這一步用到這一區題目裡沒有的細節：編輯器在該步下面顯示「請老師確認：這一步用到的細節，這一區的題目裡沒有。」，不印出、不匯出；教師改過這一步，存檔時伺服器移除對應的項目（只保留還在步驟裡的）
 }
 interface WsBlock {
   id: string; kind: WsBlockKind;
@@ -682,6 +690,7 @@ interface WsJob { step: "tasks" | "warmup" | "scaffolds" | "exit_ticket" | "temp
 | `FAKE_TPL_BAD_SHAPES_ALWAYS` | 兩次呼叫都這樣 → 伺服器拆開、移出題號、改成直述句 |
 | `FAKE_TPL_TERMS` | 照版型產生：單數段的指示語寫 expository writing，雙數段寫 informative writing → 伺服器統一成一個 |
 | `FAKE_WS_FRAME_STEPS`／`FAKE_WS_FRAME_STEPS_ALWAYS` | 完整學習單的鷹架步驟：句型框架裡有兩句步驟與「Use this frame:」（第 1 次／兩次都是）→ 修正，或步驟移到分步指示 |
+| `FAKE_WS_STEPS_OFF_TOPIC` | 完整學習單的程序鷹架：每次呼叫都在暖身的步驟最後加一步「Find the names of the birds.」→ 不刪除，寫進 `review`，`notices` 有一行 |
 
 ## usage_logs 新事件
 
@@ -857,6 +866,8 @@ interface WsSheetBlock { /* …既有欄位… */
 |---|---|
 | `FAKE_BLOOM_MISMATCH` | 判斷把第一個評鑑／創造題判為 `understand`，兩次判斷都一樣 → 重出一次後改標，`notices` 有一行說明 |
 | `FAKE_BLOOM_NO_EVIDENCE` | 第一個記憶題的依據不在教材裡，只有第 1 次 → 修復呼叫改正 |
+| `FAKE_STEPS_COMPARE` | 逐層次的第 1 次呼叫（不是判斷後的重出）多一步「Join the two ideas with whereas.」，但那區沒有比較題 → 這一步被拿掉，修復呼叫只改寫這一步 |
+| `FAKE_STEPS_OFF_TASK` | 每個層次的呼叫都在步驟最後加「Find the names of the birds.」→ 不刪除，寫進 `review`，存檔後 `notices` 有一行 |
 | `FAKE_BLOCK` | 每個層次的呼叫只用表外的作答方式 → 區塊留空並附說明 |
 
 既有的 `FAKE_TIMEOUT`、`FAKE_ERROR`、`FAKE_RUNAWAY`、`FAKE_SLOW` 照舊。
