@@ -1,11 +1,11 @@
-// 首頁 (docs/DESIGN.md, "Home"): the greeting, the activity strip, the unit she touched last, the
+// 首頁 (docs/DESIGN.md, "Home"): the greeting, the activity strip, her latest preps, the
 // growth card waiting, then the chat window that asks 「今天想準備什麼？」 and the questions that
 // follow (#321), and the community column; and the top bar around it (the settings gear, the account
 // menu, 稱呼).
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import type { CommunityCard, CommunityMine, Home, HomeStep } from "../api/types";
+import type { CommunityCard, CommunityMine, PrepSessionSummary, StepwiseLesson, WorksheetSummary } from "../api/types";
 import { wsSheet } from "../test/fixtures/worksheet";
 import { openAccountMenu } from "../test/menus";
 import { baseRoutes, homeData, mockApi, piTeacher, renderApp, signIn, teacher, type MockCall } from "../test/mockApi";
@@ -14,23 +14,6 @@ import { lookbackMeta } from "../components/home/ActivityStrip";
 import { emptyHomeDraft, saveHomeDraft } from "../lib/longMaterial";
 
 const HOME = "今天想準備什麼？";
-
-const steps = (done: string[]): HomeStep[] =>
-  (["core", "plan", "record", "reflect", "revise"] as const).map((key) => ({
-    key,
-    done: done.includes(key),
-    at: done.includes(key) ? "2026-11-20T08:00:00Z" : null,
-    note: key === "record" && done.includes(key) ? "3 個標記" : null,
-  }));
-
-const recentUnit = (): NonNullable<Home["recent_unit"]> => ({
-  id: 1,
-  title: "倒裝句單元",
-  updated_at: "2026-11-21T08:00:00Z",
-  done: 3,
-  steps: steps(["core", "plan", "record"]),
-  next: { key: "reflect", hint: "教完當天補幾句" },
-});
 
 const sheet = wsSheet("student", { title: "分享的學習單", level: "standard", version_code: null, blocks: [] });
 
@@ -224,20 +207,6 @@ describe("首頁: the growth card with a completed revision", () => {
     renderApp("/");
     expect(await screen.findByRole("link", { name: "回到當時課堂 →" })).toHaveAttribute("href", "/runs/31/review");
   });
-
-  it("sends 修訂單元想法 to the revision when it is the next step, and dates it when done", async () => {
-    signIn();
-    const next = { ...recentUnit(), done: 4, steps: steps(["core", "plan", "record", "reflect"]), next: { key: "revise" as const, hint: "教完後 3–7 天" } };
-    mockApi({ ...baseRoutes(), "GET /api/home": homeData({ recent_unit: next }) });
-    const { unmount } = renderApp("/");
-    expect(await screen.findByRole("link", { name: "修訂單元想法" })).toHaveAttribute("href", "/units/1/core?revise=1");
-    unmount();
-    const done = { ...recentUnit(), done: 5, steps: steps(["core", "plan", "record", "reflect", "revise"]), next: null };
-    mockApi({ ...baseRoutes(), "GET /api/home": homeData({ recent_unit: done }) });
-    renderApp("/");
-    const row = (await screen.findByRole("link", { name: "修訂單元想法" })).closest("li") as HTMLElement;
-    expect(within(row).getByText("11/20")).toBeInTheDocument();
-  });
 });
 
 describe("首頁: the chat window", () => {
@@ -311,10 +280,54 @@ describe("首頁: the chat window", () => {
   });
 });
 
+const prepSession = (overrides: Partial<PrepSessionSummary> = {}): PrepSessionSummary => ({
+  id: 7,
+  title: "The Umbrella Stand",
+  material: { id: 5, title: "The Umbrella Stand" },
+  topic: null,
+  class: null,
+  template: null,
+  turn_count: 1,
+  last_kind: "worksheet",
+  kinds: ["worksheet"],
+  preview_worksheet: null,
+  preview_text: null,
+  source_worksheet_id: null,
+  updated_at: "2026-11-15T09:00:00Z",
+  created_at: "2026-11-15T08:00:00Z",
+  ...overrides,
+});
+
+const worksheetRow = (overrides: Partial<WorksheetSummary> = {}): WorksheetSummary => ({
+  id: 21,
+  title: "獨立的學習單",
+  filename: "x",
+  lesson: null,
+  class_id: null,
+  generated: true,
+  levels: ["standard"],
+  version_no: 1,
+  created_at: "2026-11-10T08:00:00Z",
+  updated_at: "2026-11-10T09:00:00Z",
+  prep_session_id: null,
+  ...overrides,
+});
+
+const stepwiseLesson = (overrides: Partial<StepwiseLesson> = {}): StepwiseLesson => ({
+  id: 41,
+  title: "逐步設計的課",
+  unit_id: 1,
+  unit_title: "單元",
+  updated_at: "2026-11-12T09:00:00Z",
+  steps_done: 2,
+  next_step: 3,
+  ...overrides,
+});
+
 describe("首頁: 最近備課", () => {
   it("comes first in the main column, then 你多想到了這些, then the chat window", async () => {
     signIn();
-    mockApi({ ...baseRoutes(), "GET /api/home": homeData({ recent_unit: recentUnit() }) });
+    mockApi({ ...baseRoutes(), "GET /api/prep-sessions": { sessions: [prepSession()] } });
     renderApp("/");
     const recent = await screen.findByRole("heading", { name: "最近備課", level: 2 });
     const growth = screen.getByRole("heading", { name: "你多想到了這些", level: 2 });
@@ -323,40 +336,44 @@ describe("首頁: 最近備課", () => {
     expect(growth.compareDocumentPosition(chat) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("ticks off the five steps and marks the next one", async () => {
+  it("lists the three newest preps with their links, and leads to all of them", async () => {
     signIn();
-    mockApi({ ...baseRoutes(), "GET /api/home": homeData({ recent_unit: recentUnit(), other_units_in_progress: 2 }) });
+    mockApi({
+      ...baseRoutes(),
+      "GET /api/prep-sessions": {
+        sessions: [
+          prepSession({ id: 7, title: "較新的備課", updated_at: "2026-11-15T09:00:00Z" }),
+          prepSession({ id: 8, title: "最舊的備課", updated_at: "2026-11-01T09:00:00Z" }),
+        ],
+      },
+      "GET /api/worksheets": [
+        worksheetRow({ id: 21, title: "獨立的學習單", updated_at: "2026-11-17T09:00:00Z" }),
+        // Made in a prep session: that session's row, not listed on its own.
+        worksheetRow({ id: 22, title: "屬於備課的學習單", prep_session_id: 7, updated_at: "2026-11-20T09:00:00Z" }),
+      ],
+      "GET /api/stepwise-lessons": [stepwiseLesson({ id: 41, title: "逐步設計的課", updated_at: "2026-11-12T09:00:00Z" })],
+    });
     renderApp("/");
     const section = within((await screen.findByRole("heading", { name: "最近備課", level: 2 })).closest("section") as HTMLElement);
-    expect(section.getByRole("link", { name: "倒裝句單元" })).toHaveAttribute("href", "/units/1");
-    expect(section.getAllByRole("listitem").map((li) => li.querySelector(".unit-step-name")?.textContent)).toEqual([
-      "寫單元想法",
-      "做教案與學習單",
-      "課堂紀錄",
-      "反思",
-      "修訂單元想法",
+    const links = await section.findAllByRole("link", { name: /^(?!查看全部)/ });
+    expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["獨立的學習單", "/worksheets/21"],
+      ["較新的備課", "/prep/7"],
+      ["逐步設計的課", "/lessons/41"],
     ]);
-    expect(section.getByText("3 個標記")).toBeInTheDocument();
-    expect(section.getByText("下一步・教完當天補幾句")).toBeInTheDocument();
-    expect(section.getByRole("link", { name: "反思" }).closest("li")).toHaveAttribute("aria-current", "step");
-    expect(section.getByRole("link", { name: "查看更多（另有 2 個單元進行中）" })).toHaveAttribute("href", "/units");
+    expect(section.queryByText("屬於備課的學習單")).toBeNull();
+    expect(section.queryByText("最舊的備課")).toBeNull();
+    expect(section.getByRole("link", { name: "查看全部（共 4 份）" })).toHaveAttribute("href", "/prep");
   });
 
-  it("has no 查看更多 when no other unit is in progress", async () => {
-    signIn();
-    mockApi({ ...baseRoutes(), "GET /api/home": homeData({ recent_unit: recentUnit(), other_units_in_progress: 0 }) });
-    renderApp("/");
-    await screen.findByRole("link", { name: "倒裝句單元" });
-    expect(screen.queryByRole("link", { name: /查看更多/ })).not.toBeInTheDocument();
-  });
-
-  it("says so when there is no unit yet", async () => {
+  it("says so when there is no prep yet", async () => {
     signIn();
     mockApi(baseRoutes());
     renderApp("/");
-    expect(await screen.findByRole("link", { name: "建立第一個單元" })).toHaveAttribute("href", "/units");
+    expect(await screen.findByText("還沒有備課。")).toBeInTheDocument();
     // 社群 is off here, so the empty home does not point there (#313 B).
     expect(screen.queryByRole("link", { name: "看看社群分享的學習單" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /查看全部/ })).toBeNull();
   });
 });
 
@@ -412,8 +429,22 @@ describe("首頁: the community column", () => {
       }),
     );
     renderApp("/");
-    expect(await screen.findByText("這週還沒有新的分享。")).toBeInTheDocument();
+    expect(await screen.findByText("還沒有分享。")).toBeInTheDocument();
     expect(await screen.findByText(/還沒有分享出去的學習單/)).toBeInTheDocument();
+  });
+
+  it("shows the most borrowed of all time under a note when the week has no share", async () => {
+    signIn();
+    mockApi(
+      communityRoutes({
+        "GET /api/community/worksheets": (call: MockCall) =>
+          page(call.url.includes("since_days") ? [] : [card({ title: "去年的熱門" })]),
+      }),
+    );
+    renderApp("/");
+    const trending = within((await screen.findByRole("heading", { name: "本週熱門" })).closest("section") as HTMLElement);
+    expect(await trending.findByText("去年的熱門")).toBeInTheDocument();
+    expect(trending.getByText("這週還沒有新的分享，先看之前最受歡迎的。")).toBeInTheDocument();
   });
 });
 

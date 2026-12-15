@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { Link } from "react-router";
 import { api } from "../../api/client";
-import type { CommunityCard, CommunityQuery } from "../../api/types";
+import type { CommunityCard, CommunityPage, CommunityQuery } from "../../api/types";
 import { useLoad } from "../../lib/useLoad";
 import { BorrowCount, Thumb } from "./Thumb";
 
@@ -21,6 +21,18 @@ const QUERY: Record<Mode, CommunityQuery> = {
   newest: { sort: "newest", limit: SHOWN },
 };
 
+interface Shown {
+  page: CommunityPage;
+  /** True when the week had no share and the most borrowed of all time is shown instead. */
+  fallback: boolean;
+}
+
+async function load(mode: Mode): Promise<Shown> {
+  const page = await api.community.explore(QUERY[mode]);
+  if (mode !== "popular" || page.items.length > 0) return { page, fallback: false };
+  return { page: await api.community.explore({ sort: "remixed", limit: SHOWN }), fallback: true };
+}
+
 function Row({ card }: { card: CommunityCard }) {
   return (
     <li className={`share-row${card.is_mine ? " is-mine" : ""}`}>
@@ -36,11 +48,14 @@ function Row({ card }: { card: CommunityCard }) {
   );
 }
 
-/** 「本週熱門」: the three most borrowed shares of the week (or the newest three); her own is marked. */
+/**
+ * 「本週熱門」: the three most borrowed shares of the week, or of all time while the week has none
+ * (#566), or the newest three; her own is marked.
+ */
 export function Trending() {
   const id = useId();
   const [mode, setMode] = useState<Mode>("popular");
-  const { data, error, loading, reload } = useLoad(() => api.community.explore(QUERY[mode]), mode, { keepPrevious: true });
+  const { data, error, loading, reload } = useLoad<Shown>(() => load(mode), mode, { keepPrevious: true });
   return (
     <section className="home-card trending" aria-labelledby={`${id}-title`}>
       <div className="side-card-head">
@@ -62,10 +77,13 @@ export function Trending() {
         </p>
       ) : !data && loading ? (
         <p className="quiet-note">讀取中…</p>
-      ) : data && data.items.length === 0 ? (
-        <p className="empty-line">{mode === "popular" ? "這週還沒有新的分享。" : "還沒有分享。"}</p>
+      ) : data && data.page.items.length === 0 ? (
+        <p className="empty-line">還沒有分享。</p>
       ) : (
-        <ul className="share-list">{data?.items.map((card) => <Row key={card.id} card={card} />)}</ul>
+        <>
+          {data?.fallback && <p className="quiet-note">這週還沒有新的分享，先看之前最受歡迎的。</p>}
+          <ul className="share-list">{data?.page.items.map((card) => <Row key={card.id} card={card} />)}</ul>
+        </>
       )}
     </section>
   );

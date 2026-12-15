@@ -404,126 +404,32 @@
   }
 }
 
-/* ---------- 最近備課 ---------- */
-.recent-unit {
+/* 最近備課 (#566): her latest preps, one line each. */
+.recent-preps-list {
   display: grid;
-  gap: var(--space-2xs);
-}
-
-.recent-updated {
-  position: absolute;
-  top: var(--card-pad);
-  right: var(--card-pad);
-  color: var(--color-muted);
-  font-size: var(--text-xs);
-}
-
-.recent-title {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-  font-size: var(--text-xl);
-}
-
-.recent-title a {
-  color: var(--color-ink);
-  text-decoration: none;
-}
-
-.recent-progress {
-  color: var(--color-muted);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-regular);
-  letter-spacing: 0;
-}
-
-.unit-steps {
-  display: grid;
-  gap: var(--space-3xs);
-  margin-top: var(--space-xs);
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
   list-style: none;
 }
 
-.unit-step {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
+.recent-preps-list li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
   gap: var(--space-sm);
-  min-height: var(--control-h);
-  padding: 0 var(--space-sm);
-  border-radius: var(--radius-control);
 }
 
-.unit-step-mark {
-  display: grid;
-  place-items: center;
-  width: 1.5rem;
-  height: 1.5rem;
-  border: 2px solid var(--color-field-edge);
-  border-radius: var(--radius-pill);
-}
-
-.unit-step-mark .ui-icon {
-  width: 0.9rem;
-  height: 0.9rem;
-}
-
-.unit-step-name {
-  color: var(--color-ink-2);
-  font-weight: var(--weight-regular);
-  text-decoration: none;
-}
-
-.unit-step-detail {
-  color: var(--color-muted);
-  font-size: var(--text-xs);
-  white-space: nowrap;
-}
-
-.unit-step.is-done .unit-step-mark {
-  border-color: var(--color-lupine-leaf);
-  background: var(--color-lupine-leaf);
-  color: var(--color-paper);
-}
-
-.unit-step.is-done .unit-step-name {
-  color: var(--color-muted);
-  text-decoration: line-through;
-}
-
-.unit-step.is-next {
-  background: var(--color-accent-wash);
-}
-
-.unit-step.is-next .unit-step-mark {
-  border-color: var(--color-accent);
-}
-
-.unit-step.is-next .unit-step-name {
-  color: var(--color-ink);
+.recent-preps-list a {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-weight: var(--weight-strong);
 }
 
-.unit-step-detail.is-next {
-  color: var(--color-accent-text);
-  font-weight: var(--weight-strong);
-}
-
-.unit-step-name:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-offset);
-}
-
-@media (hover: hover) {
-  .unit-step-name:hover,
-  .recent-title a:hover {
-    text-decoration: underline;
-  }
-
-  .unit-step.is-done .unit-step-name:hover {
-    text-decoration: line-through underline;
-  }
+.recent-preps-when {
+  flex: none;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
 }
 
 .recent-more {
@@ -532,17 +438,6 @@
   border-top: var(--rule-hair) solid var(--color-rule);
   text-align: center;
   font-weight: var(--weight-strong);
-}
-
-@media (max-width: 30rem) {
-  .unit-step {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .unit-step-detail {
-    grid-column: 2;
-    white-space: normal;
-  }
 }
 
 /* ---------- the right column: 本週熱門 and 我的分享 ---------- */

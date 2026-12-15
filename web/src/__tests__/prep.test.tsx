@@ -628,10 +628,11 @@ describe("首頁的聊天視窗 (一次一個問題)", () => {
     await answerWhen(user);
     expect(screen.queryByRole("link", { name: /更多設定/ })).not.toBeInTheDocument();
     // What is used when nothing is changed is said on each row.
-    expect(await settings().findByText("不指定")).toBeInTheDocument();
+    // 班級 and 年級／程度 (#568) both say 不指定.
+    expect(await settings().findAllByText("不指定")).toHaveLength(2);
     expect(settings().getAllByText("自動")).toHaveLength(2);
 
-    await changeSetting(user, "班級／程度", "這份學習單給哪個班級用？", "高一 3 班");
+    await changeSetting(user, "班級", "這份學習單給哪個班級用？", "高一 3 班");
     expect(settings().getByText("高一 3 班")).toBeInTheDocument();
     // A preset needs a total: with 題數 自動 it is worked out from 8, as its card says.
     await user.click(settings().getByRole("button", { name: "改思考層次（Bloom）" }));
@@ -667,6 +668,78 @@ describe("首頁的聊天視窗 (一次一個問題)", () => {
     expect(api.lastBody("POST", "/api/objective-drafts")).toMatchObject({ class_id: 3 });
   });
 
+  it("without a class, 年級／程度 is a row of its own: asked on a card, sent before the request, and remembered (#568)", async () => {
+    signIn();
+    const api = mockApi({
+      ...baseRoutes(),
+      "GET /api/materials": library(),
+      "GET /api/browse/materials": browse(),
+      [`POST ${SESSIONS}`]: session([turn("ask", { status: "running" })]),
+      [`GET ${S7}`]: session([turn("ask", { status: "running" })]),
+    });
+    const user = userEvent.setup();
+    const first = renderApp("/start/worksheet");
+    expect(await screen.findByRole("region", { name: ARTICLE })).toBeInTheDocument();
+    await attachFromLibrary(user);
+    await answerWhen(user);
+    const row = () => settings().getByText("年級／程度").closest("li") as HTMLElement;
+    expect(within(row()).getByText("不指定")).toBeInTheDocument();
+
+    await user.click(settings().getByRole("button", { name: "改年級／程度" }));
+    expect(await screen.findByRole("heading", { name: "學生是幾年級、程度如何？", level: 2 })).toHaveFocus();
+    await user.selectOptions(screen.getByRole("combobox", { name: "年級" }), "國一");
+    await user.selectOptions(screen.getByRole("combobox", { name: "程度" }), "中等");
+    await user.click(screen.getByRole("button", { name: "好了" }));
+    expect(await screen.findByRole("heading", { name: LAST, level: 2 })).toHaveFocus();
+    expect(within(row()).getByText("國一・程度中等")).toBeInTheDocument();
+
+    await user.type(box(), "B1");
+    await user.click(screen.getByRole("button", { name: "開始產生" }));
+    await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));
+    expect(api.lastBody("POST", SESSIONS)).toMatchObject({ request: "學生：國一，程度中等。\nB1" });
+    first.unmount();
+
+    // Remembered on this browser: the next visit starts with the same choice.
+    renderApp("/start/worksheet");
+    expect(await screen.findByRole("region", { name: ARTICLE })).toBeInTheDocument();
+    await attachFromLibrary(user);
+    await answerWhen(user);
+    expect(within(row()).getByText("國一・程度中等")).toBeInTheDocument();
+  });
+
+  it("with a class chosen there is no 年級／程度 row, and nothing about the students is sent (#568)", async () => {
+    signIn();
+    const api = mockApi({
+      ...baseRoutes(),
+      "GET /api/classes": [schoolClass({ id: 3, name: "高一 3 班" })],
+      "GET /api/materials": library(),
+      "GET /api/browse/materials": browse(),
+      [`POST ${SESSIONS}`]: session([turn("ask", { status: "running" })]),
+      [`GET ${S7}`]: session([turn("ask", { status: "running" })]),
+    });
+    const user = userEvent.setup();
+    renderApp("/start/worksheet");
+    expect(await screen.findByRole("region", { name: ARTICLE })).toBeInTheDocument();
+    await attachFromLibrary(user);
+    await answerWhen(user);
+    // Chosen first, then taken back by choosing a class: the line is not sent with a class.
+    await user.click(await settings().findByRole("button", { name: "改年級／程度" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "年級" }), "高二");
+    await user.click(screen.getByRole("button", { name: "好了" }));
+    expect(await screen.findByRole("heading", { name: LAST, level: 2 })).toHaveFocus();
+    await changeSetting(user, "班級", "這份學習單給哪個班級用？", "高一 3 班");
+    expect(settings().queryByText("年級／程度")).not.toBeInTheDocument();
+    expect(settings().queryByRole("button", { name: "改年級／程度" })).not.toBeInTheDocument();
+
+    await user.type(box(), "B1");
+    await user.click(screen.getByRole("button", { name: "開始產生" }));
+    await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));
+    const body = api.lastBody("POST", SESSIONS) as { request: string; class_id: number };
+    expect(body.class_id).toBe(3);
+    expect(body.request).toBe("B1");
+    expect(body.request).not.toContain("學生：");
+  });
+
   it("照我的範本設計's last card asks only for 班級 and 單元: its sample decides the rest", async () => {
     signIn();
     mockApi({
@@ -686,7 +759,7 @@ describe("首頁的聊天視窗 (一次一個問題)", () => {
     expect(await screen.findByRole("region", { name: LAST })).toBeInTheDocument();
     // The rows come with her classes and units; 照我的範本設計 has no other setting to show.
     await screen.findByRole("list", { name: "這次的設定" });
-    expect(await settings().findByRole("button", { name: "改班級／程度" })).toBeInTheDocument();
+    expect(await settings().findByRole("button", { name: "改班級" })).toBeInTheDocument();
     expect(await settings().findByRole("button", { name: "改單元" })).toBeInTheDocument();
     expect(settings().queryByRole("button", { name: "改題數" })).not.toBeInTheDocument();
     expect(settings().queryByRole("button", { name: "改思考層次（Bloom）" })).not.toBeInTheDocument();

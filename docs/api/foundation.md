@@ -576,7 +576,8 @@ interface Home {
 - `nav`：`prep_count` 是「備課」頁列出的東西數（備課對話、不屬於任何對話的有內容學習單、逐步設計或有七步內容的課例），`run_count` 是已結束的課堂紀錄數，`reflections_pending` 是其中還沒補寫（`review_completed_at` 為 null）的數目。
 - `recent_unit`：最近動過的單元。「動過」取單元的 `last_activity_at`、與單元相連的備課對話（`prep_sessions.updated_at`）和初稿檢核（`draft_reviews.created_at`）中最新的一個；`other_units_in_progress` 用同一個時間判斷。五個步驟依資料判斷：`core`（單元想法的「前」版本**按下完成**〔`completed_at`〕，只存草稿不算）、`plan`（有課例、學習單、備課對話或初稿檢核）、`record`（有課堂紀錄，`note` 是「N 個標記」）、`reflect`（補寫完成）、`revise`（單元後修訂：單元有完成的修訂就算做完，`at` 是最近一次完成的時間；`hint` 是「教完後 3–7 天」）。`next` 是第一個沒做的步驟。沒有單元時是 `null`。
 - `growth`：老師未刪除的單元中最近完成、而且至少改了一格的修訂（什麼都沒改的修訂跳過，退回更早一次），取其中改動最多的一題（`unit_core::revision::growth_for_teacher`）。前端放在「你多想到了這些」卡片；null 時卡片顯示「等待中」。「看其他改動 →」連到 `/units/:id/core?changes=1&from=home`，該頁讀 `GET /api/units/:id/core/changes?from=home` 時伺服器記 `usage_logs` 的 `home_growth_opened { unit_id, version_id }`（只有從首頁進來才記）。
-- `other_units_in_progress`：其他「建立後又動過」且修訂尚未完成的單元數（有完成修訂的單元不算）；0 時前端不顯示「查看更多」。
+- `other_units_in_progress`：其他「建立後又動過」且修訂尚未完成的單元數（有完成修訂的單元不算）。
+- 首頁的「最近備課」（#566）不再用 `recent_unit` 與 `other_units_in_progress`：改用「我的備課」頁的三個清單（`GET /api/prep-sessions`、`GET /api/worksheets`、`GET /api/stepwise-lessons`，同樣去掉屬於備課對話的學習單），列最新的三份，和 `nav.prep_count` 一致。這兩個欄位仍在回應裡。
 - `lookback`：先找台灣日期今天、在往年建立的單元（「那年今天」）；沒有就取 28 天前以上、最接近 91 天前建立的單元；都沒有是 `null`。
 - `PUT /api/me/display-name`：去頭尾空白，1–20 字，不含控制字元；空字串或 `null` 清掉（回 `null`）；欄位缺少 → 400。超過 20 個字（以字元計）、含控制字元或 Unicode 格式字元（零寬、雙向控制）→ 400。記一筆 `usage_logs`（`event = display_name_changed`，`payload = {"set": true|false}`，**不記內容**）。
 - `GET /api/me` 的 `Teacher` 多 `display_name: string | null`。稱呼只給本人看：不出現在社群的卡片與貼文、研究匯出與 `research.*` 視圖（`research.teachers` 不含它）。
@@ -588,7 +589,7 @@ interface Home {
 - 公開名稱（migration `0098_public_names_avatars.sql`，取代 #281 的姓氏）：`Teacher.public_name: string | null`；`PUT /api/me/public-name { public_name }` 設定（`null` 或空白清掉）→ `{ public_name }`，註冊時也可以選填。1–20 個字，只能是文字（字母，加上名字裡的空白、連字號、撇號、間隔號），不能是「一位老師」；不合規則 400。只在用它分享的貼文和名片上給其他老師看到，不進通知、研究視圖與匯出；`usage_logs` 的 `public_name_changed` 只記有沒有設定。原本的 `PUT /api/me/surname` 已移除。
 - 大頭貼（同一個 migration）：`Teacher.avatar_preset: string | null`（預設圖案代號：`leaf`、`sun`、`moon`、`star`、`cloud`、`wave`、`mountain`、`book`、`pencil`、`apple`、`flower`、`bird`）、`Teacher.avatar_image: string | null`（上傳的圖的版本，換圖就變）。`PUT /api/me/avatar { preset: string | null }` → `{ avatar }`（選圖案並刪掉上傳的圖；`null` 什麼都不留；沒有這個圖案 400）；`POST /api/me/avatar`（multipart `file`，PNG／JPEG／WebP ≤ 5 MB）→ `{ avatar }`（轉正、裁成 256×256 JPEG、不留 EXIF，清掉圖案；讀不出來 400）；`GET /api/me/avatar` → 自己上傳的 JPEG（`Cache-Control: private, no-cache` 加 ETag；沒有 404）。`avatar` ＝ `{ preset } | { image } | null`。記 `avatar_changed`（`kind`，不記圖）。
 - `teachers.display_name`（`TEXT`，可空，`CHECK` 去空白後 1–20 字）與視圖 `research.teacher_usage`（`teacher_id`、`research_id`、`prompt_tokens`、`completion_tokens`、`model_calls`、`active_seconds`）由 migration `0080` 建立；視圖取代舊首頁統計的查詢條件（排除 `pending` 與 `admin_model_test`），不含稱呼。
-- 「本週熱門」的一週是依**分享時間**（`shared_at`）算的，卡片上的被借用次數則是累計的全部次數，不只這一週。
+- 「本週熱門」的一週是依**分享時間**（`shared_at`）算的，卡片上的被借用次數則是累計的全部次數，不只這一週。這一週沒有分享時，前端改讀不限時間的 `sort=remixed&limit=3`，並說明「這週還沒有新的分享，先看之前最受歡迎的。」（#566）。
 - 舊的 `GET /api/home-stats` 仍在，但網頁不再呼叫；`POST /api/home-stats/worksheet-activity`（接受 UTC 時戳 `{ started_at, ended_at }`，每次最多 30 秒，成功回 `204`，只記有互動的前景學習單工作頁，伺服器按教師與台灣日期合併重疊區間）仍由學習單工作頁使用。
 
 首頁右欄（只在研究開關「社群」開啟時）用社群的三個讀取：`GET /api/community/worksheets?sort=remixed&since_days=7&limit=3`（本週熱門；「最新」是 `sort=newest`）、`GET /api/community/mine?shared_only=true&sort=remixed&limit=5` 與 `GET /api/community/mine/summary`（我的分享）。社群關閉時前端完全不呼叫。
