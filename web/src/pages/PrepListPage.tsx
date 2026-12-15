@@ -360,7 +360,7 @@ export function PrepListPage() {
       <>
         <button
           type="button"
-          className="text-link is-plain"
+          className="secondary-button small-button"
           aria-label={w.shared ? `已分享 ${name}：分享設定` : `分享 ${name}`}
           // aria-disabled, not disabled: the button keeps focus, so closing the dialog returns to it.
           aria-disabled={opening === item.key || undefined}
@@ -399,7 +399,7 @@ export function PrepListPage() {
       return (
         <button
           type="button"
-          className="text-link is-plain"
+          className="secondary-button small-button is-danger"
           aria-label={`刪除 ${lesson.title}`}
           aria-haspopup="dialog"
           onClick={(event) => {
@@ -416,6 +416,7 @@ export function PrepListPage() {
       <>
         <InlineConfirm
           triggerAria={`刪除 ${item.type === "session" ? sessionTitle(item.session) : worksheetName(item.worksheet)}`}
+          triggerClassName="secondary-button small-button is-danger"
           question={item.type === "session" ? DELETE_CONFIRM : "確定刪除？"}
           open={confirming === item.key}
           onOpenChange={(open) => {
