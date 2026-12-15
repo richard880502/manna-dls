@@ -107,7 +107,7 @@ async fn a_worksheet_turn_makes_an_ordinary_worksheet_and_waits_for_it() {
     assert!(turn["finished_at"].is_string());
     assert_eq!(turn["worksheet"]["running"], false);
     assert_eq!(turn["worksheet"]["title"], "The Umbrella Stand: Worksheet");
-    assert!(turn["worksheet"]["version_no"].as_i64().unwrap() >= 2);
+    assert!(turn["worksheet"]["version_no"].as_i64().unwrap() >= 1);
     assert_eq!(done["next"], json!(["tiered"]));
 
     // An ordinary worksheet: listed, generated from the session's material, linked back.

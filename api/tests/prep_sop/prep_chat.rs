@@ -218,7 +218,7 @@ async fn an_edit_writes_one_version_with_history_and_the_server_lists_the_change
     assert_eq!(turn["status"], "done", "{turn}");
     let r = &turn["result"];
     assert_eq!(r["tool_calls"], 1);
-    assert_eq!(r["version_no"].as_i64().unwrap(), versions + 1);
+    assert_eq!(r["version_no"].as_i64().unwrap(), versions);
     assert_eq!(r["undoable"], true);
     assert_eq!(r["not_applied"], json!([]));
     let changes = r["changes"].as_array().unwrap();

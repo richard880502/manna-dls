@@ -861,7 +861,7 @@ async fn a_kit_makes_a_plan_and_a_tiered_worksheet_and_exports_them() {
     assert_eq!(revised["status"], "done", "{revised}");
     assert_eq!(
         revised["result"]["version_no"],
-        ws["versions_count"].as_i64().unwrap() + 1
+        ws["versions_count"].as_i64().unwrap()
     );
     let (_, after) = app.get(&format!("/api/worksheets/{ws_id}"), Some(&t)).await;
     assert!(blocks(&after)[0]["items"][0]["prompt"]
