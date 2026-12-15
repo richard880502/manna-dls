@@ -110,6 +110,15 @@ select.is-small {
   cursor: not-allowed;
 }
 
+/* A filled button that cannot be pressed loses its fill: gray on gray, so it never reads as the
+ * action to take (#571). */
+.primary-button:is(:disabled, [aria-disabled="true"]) {
+  border-color: var(--color-rule-strong);
+  background: var(--color-paper-3);
+  color: var(--color-muted);
+  opacity: 1;
+}
+
 /* The round send arrow of the prep conversation. */
 .prep-send {
   display: inline-grid;
@@ -912,6 +921,12 @@ summary {
 
 .confirm-well.is-info {
   background: var(--color-accent-wash);
+}
+
+/* An outlined action that destroys something (刪除 on a card, #569): red edge and text. */
+.secondary-button.is-danger {
+  border-color: var(--color-error);
+  color: var(--color-error);
 }
 
 .danger-button {

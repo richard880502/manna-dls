@@ -421,9 +421,10 @@
   margin-top: var(--space-xs);
 }
 
+/* The box, then its 潤飾 and 刪除 side by side at the right (#570). */
 .ws-objectives li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   gap: var(--space-xs);
   align-items: baseline;
 }
@@ -1166,10 +1167,25 @@ button.bloom-seg:focus-visible {
   font-size: var(--text-sm);
 }
 
+/* A frame or hint row: label | box | 潤飾 | 刪除, the actions together at the right (#570). */
+.ws-hint:not(.ws-tier) {
+  grid-template-columns: 8.5em minmax(0, 1fr) auto auto;
+}
+
 .ws-hint .ws-text {
   color: var(--color-ink-2);
   font-family: var(--font-print);
   font-size: var(--text-sm-plus);
+}
+
+/* 「＋ 加句型框架」 under a question without a frame (#573). */
+.ws-add-frame-row {
+  margin: var(--space-2xs) 0 0;
+}
+
+.ws-add-frame {
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
 }
 
 .ws-hint-print {
@@ -1388,6 +1404,15 @@ button.bloom-seg:focus-visible {
 
   .ws-hint {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The label on its own line, then the box with its actions at the right. */
+  .ws-hint:not(.ws-tier) {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
+  .ws-hint:not(.ws-tier) > span:first-child {
+    grid-column: 1 / -1;
   }
 }
 

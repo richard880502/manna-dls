@@ -454,6 +454,9 @@ export function VocabActions({
           {applying ? "套用中…" : `套用到學習單${chosen.length > 0 ? `（${chosen.length} 個字）` : ""}`}
         </button>
       </p>
+      {chosen.length === 0 && !busy && (
+        <p className="quiet-note">先替要處理的字選「提供字義」或「換字」，才能套用到學習單。</p>
+      )}
       {notReady.length > 0 && (
         <p className="quiet-note" role="status">
           還差：{notReady.map((w) => w.base).join("、")}（提供字義要有中文意思，換字要至少勾選一句可用的改寫）。

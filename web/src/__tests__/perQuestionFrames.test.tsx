@@ -91,9 +91,14 @@ describe("a sentence frame under its own question", () => {
     renderApp("/worksheets/5");
     await screen.findByRole("textbox", { name: "題目 1" });
     expect(question(1).getByRole("textbox", { name: "句型框架 1" })).toHaveValue(FRAME);
-    // Every question is shared aloud (issue #272): one without a frame offers an empty box, a
-    // choice question too, with a gray sample that says it is only an example.
+    // Every question is shared aloud (issue #272): one without a frame offers 「＋ 加句型框架」
+    // instead of an empty box (#573), a choice question too; the box it opens has a gray sample
+    // that says it is only an example.
+    expect(question(3).queryByRole("textbox", { name: "句型框架 3" })).toBeNull();
+    await user.click(question(3).getByRole("button", { name: "加句型框架 3" }));
+    expect(question(3).getByRole("textbox", { name: "句型框架 3" })).toHaveFocus();
     expect(question(3).getByRole("textbox", { name: "句型框架 3" })).toHaveValue("");
+    await user.click(question(2).getByRole("button", { name: "加句型框架 2" }));
     const choice = question(2).getByRole("textbox", { name: "句型框架 2" });
     expect(choice).toHaveValue("");
     expect(choice).toHaveAttribute("placeholder", expect.stringMatching(/^例：/));
@@ -101,11 +106,25 @@ describe("a sentence frame under its own question", () => {
     await user.type(question(3).getByRole("textbox", { name: "句型框架 3" }), "I would ___ because ___.");
     await user.type(choice, "Hi, everyone. I chose ___ because ___.");
     await user.click(question(1).getByRole("button", { name: "刪除句型框架 1" }));
+    // The row closes; the button offers it again.
+    expect(question(1).queryByRole("textbox", { name: "句型框架 1" })).toBeNull();
+    expect(question(1).getByRole("button", { name: "加句型框架 1" })).toBeInTheDocument();
     await settle();
     const items = srv.now().content.blocks[0]?.items ?? [];
     expect(items[0]?.frame).toBe("");
     expect(items[2]?.frame).toBe("I would ___ because ___.");
     expect(items[1]?.frame).toBe("Hi, everyone. I chose ___ because ___.");
+  });
+
+  it("keeps the box while a frame is cleared to be rewritten (#573)", async () => {
+    worksheetServer(state(content()));
+    const user = userEvent.setup();
+    renderApp("/worksheets/5");
+    await user.clear(await screen.findByRole("textbox", { name: "句型框架 1" }));
+    const box = question(1).getByRole("textbox", { name: "句型框架 1" });
+    expect(box).toHaveFocus();
+    await user.type(box, "My answer is ___.");
+    expect(question(1).getByRole("textbox", { name: "句型框架 1" })).toHaveValue("My answer is ___.");
   });
 
   it("an old worksheet without frames still loads", async () => {

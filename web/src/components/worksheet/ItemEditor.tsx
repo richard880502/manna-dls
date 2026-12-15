@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import type { WsItem, WsLevel } from "../../api/types";
 import {
   ANSWER_FORMATS,
@@ -53,7 +54,20 @@ export function ItemEditor({
   const frame = item.frame ?? "";
   const framePrints = frameShown(level, levels);
   const frameLabel = framePrints ? "句型框架" : "句型框架（這個版本不印）";
-  const showFrame = !tier && (frame.trim() !== "" || framePrints);
+  // The row stays open once she opens it or types in it, so clearing a frame to rewrite it does not
+  // take the box away mid-edit; only 刪除 closes it.
+  const [frameOpen, setFrameOpen] = useState(false);
+  const focusFrame = useRef(false);
+  const frameRow = useRef<HTMLDivElement>(null);
+  const hasFrame = frame.trim() !== "";
+  // An empty frame takes no room: 「＋ 加句型框架」 opens the box (#573).
+  const showFrame = !tier && (hasFrame || frameOpen);
+  const offerFrame = !tier && framePrints && !hasFrame && !frameOpen;
+  useEffect(() => {
+    if (!frameOpen || !focusFrame.current) return;
+    focusFrame.current = false;
+    frameRow.current?.querySelector("textarea")?.focus();
+  }, [frameOpen]);
   const organizer = printedOrganizer(item);
   return (
     <li value={no}>
@@ -96,7 +110,7 @@ export function ItemEditor({
         )
       )}
       {showFrame && (
-        <div className="ws-hint ws-frame" lang="zh-Hant">
+        <div ref={frameRow} className="ws-hint ws-frame" lang="zh-Hant">
           <span>{frameLabel}</span>
           <SheetText
             label={`${frameLabel} ${no}`}
@@ -105,7 +119,10 @@ export function ItemEditor({
             value={frame}
             placeholder="例：Hello, everyone. My answer is ___ because ___. Thank you."
             disabled={locked}
-            onChange={(text) => changeItem((it) => ({ ...it, frame: text }))}
+            onChange={(text) => {
+              setFrameOpen(true);
+              changeItem((it) => ({ ...it, frame: text }));
+            }}
           />
           {frame.trim() !== "" && (
             <button
@@ -113,12 +130,32 @@ export function ItemEditor({
               className="text-link is-plain"
               disabled={locked}
               aria-label={`刪除句型框架 ${no}`}
-              onClick={() => changeItem((it) => ({ ...it, frame: "" }))}
+              onClick={() => {
+                changeItem((it) => ({ ...it, frame: "" }));
+                setFrameOpen(false);
+              }}
             >
               刪除
             </button>
           )}
         </div>
+      )}
+      {offerFrame && (
+        <p className="ws-add-frame-row">
+          <button
+            type="button"
+            className="text-link is-plain ws-add-frame"
+            disabled={locked}
+            aria-label={`加句型框架 ${no}`}
+            lang="zh-Hant"
+            onClick={() => {
+              focusFrame.current = true;
+              setFrameOpen(true);
+            }}
+          >
+            ＋ 加句型框架
+          </button>
+        </p>
       )}
       {/* 圖像組織 with an organizer: the chart, edited in place; every other format (and an
           organizer question without one, which prints a box) answers as ItemAnswer draws it. */}

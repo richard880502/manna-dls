@@ -20,6 +20,7 @@ export function ExportMenu({
   beforeExport,
   onError,
   footnote,
+  triggerClassName = "secondary-button small-button",
 }: {
   worksheetId: number;
   level: WsLevel;
@@ -29,6 +30,8 @@ export function ExportMenu({
   beforeExport?: () => Promise<string | null | undefined | void>;
   onError: (message: string | null) => void;
   footnote?: string;
+  /** The trigger's look; a toolbar passes its own (#570). */
+  triggerClassName?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -84,7 +87,7 @@ export function ExportMenu({
       <button
         ref={trigger}
         type="button"
-        className="secondary-button small-button"
+        className={triggerClassName}
         aria-haspopup="dialog"
         disabled={disabled || busy}
         onClick={() => {

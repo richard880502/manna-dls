@@ -67,17 +67,17 @@
   white-space: normal;
 }
 
-/* The toolbar's tools: quiet until pointed at or open, so the segmented switch and 匯出 carry the
- * weight and the row reads as one strip instead of a line of equal pills. */
+/* The toolbar's tools, 匯出 included: one small outlined button each, so the row has two looks
+ * only, the segmented switch (what is shown) and the tools (#570). */
 .ws-bar-tool {
   display: inline-flex;
   align-items: center;
   gap: var(--space-3xs);
   min-height: var(--control-h-sm);
   padding: 0 var(--space-sm);
-  border: var(--rule-hair) solid transparent;
+  border: var(--rule-hair) solid var(--color-field-edge);
   border-radius: var(--radius-control);
-  background: transparent;
+  background: var(--color-field);
   color: var(--color-ink);
   font-family: var(--font-body);
   font-size: var(--text-sm);
@@ -104,6 +104,8 @@
 
 .ws-bar-tool[aria-disabled="true"],
 .ws-bar-tool:disabled {
+  border-color: var(--color-rule);
+  background: transparent;
   color: var(--color-muted);
   cursor: not-allowed;
 }
