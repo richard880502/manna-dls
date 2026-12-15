@@ -346,7 +346,11 @@ pub fn evaluate_tiered_level(raw: &RawTieredLevel, ctx: &BloomCtx<'_>) -> Eval<C
         .iter()
         .map(|i| i.item.answer_format.as_str())
         .collect();
-    out.steps = clean_steps(&raw.steps, &answers, &formats, &mut t);
+    let compares = out
+        .items
+        .iter()
+        .any(|i| super::question_compares(&i.item.prompt, &i.item.answer));
+    out.steps = clean_steps(&raw.steps, &answers, &formats, compares, &mut t);
     out.example = clean_example(&raw.example, &answers, &mut t);
     out.linking = linking_of(&raw.linking_words, &mut t);
     if out.items.is_empty() {
