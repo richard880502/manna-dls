@@ -286,6 +286,8 @@ describe("worksheet editor: Bloom chip, distribution and hint", () => {
       "全部",
     ]);
     expect(dist.getByRole("button", { name: "全部" })).toHaveAttribute("aria-pressed", "true");
+    // One version only: the line does not call it 一般版 (#572).
+    expect(screen.getByText("Bloom 層次：共 4 題")).toBeInTheDocument();
     expect(screen.getAllByRole("textbox", { name: /^題目 \d$/ })).toHaveLength(4);
 
     await user.click(dist.getByRole("button", { name: "只看分析（1 題）" }));

@@ -116,7 +116,7 @@ function sessionDetail(s: PrepSessionSummary): string[] {
 function worksheetDetail(w: WorksheetSummary): string[] {
   return [
     w.lesson ? `${w.lesson.unit_title} / ${w.lesson.title}` : null,
-    w.generated ? (w.levels.length > 0 ? w.levels.map((l) => LEVEL_LABEL[l]).join("、") : "已產生") : "還沒產生",
+    w.generated ? (w.levels.length > 1 ? w.levels.map((l) => LEVEL_LABEL[l]).join("、") : "已產生") : "還沒產生",
   ].filter((p): p is string => Boolean(p));
 }
 

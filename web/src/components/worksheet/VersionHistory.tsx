@@ -253,7 +253,8 @@ export function VersionHistoryDialog({
           onClick={() => pick(r.version_no)}
         >
           <span className="ws-history-label">
-            第 {r.version_no} 版：{versionLabel(r, r.version_no === firstFilled)}
+            {r.version_no === 0 ? "" : `第 ${r.version_no} 版：`}
+            {versionLabel(r, r.version_no === firstFilled)}
           </span>
           {r.snapshot && (
             <span className="ws-history-snap">
@@ -328,7 +329,7 @@ export function VersionHistoryDialog({
                   })}
                 </ol>
               </div>
-              <section className="ws-history-preview" ref={previewRef} tabIndex={-1} aria-label={`第 ${row.version_no} 版的內容`}>
+              <section className="ws-history-preview" ref={previewRef} tabIndex={-1} aria-label={row.version_no === 0 ? "建立時的內容" : `第 ${row.version_no} 版的內容`}>
                 {row.snapshot && (
                   <div className="ws-history-snapshot">
                     {renaming !== null ? (
