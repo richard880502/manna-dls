@@ -375,7 +375,10 @@
   }
 }
 
-/* Fixed to the screen (the sidebar scrolls and would clip it); its place is set from the button. */
+/*
+ * Fixed to the screen (the sidebar scrolls and would clip it); its place is set from the button: on a
+ * wide screen beside the sidebar, never over its navigation; on 我的備課 under its button.
+ */
 .new-prep-panel {
   position: fixed;
   z-index: var(--z-overlay);
@@ -387,6 +390,13 @@
   background: var(--color-paper);
   box-shadow: var(--shadow-float);
   list-style: none;
+}
+
+/* In the drawer (narrow screens) the panel takes its place in the column and pushes the navigation down. */
+.new-prep-panel.is-inline {
+  position: static;
+  margin-top: var(--space-xs);
+  box-shadow: none;
 }
 
 .new-prep-item {

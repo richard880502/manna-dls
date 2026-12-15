@@ -130,13 +130,20 @@ describe("app shell: the sidebar", () => {
     mockApi(baseRoutes());
     const user = userEvent.setup();
     const { router } = renderApp("/prep");
-    const open = await screen.findByRole("button", { name: /新增備課/ });
+    const open = (await screen.findAllByRole("button", { name: /新增備課/ }))[0]!;
     expect(open).toHaveAttribute("aria-expanded", "false");
     await user.click(open);
+    // jsdom has no wide screen, so this is the drawer: the panel sits in the column and pushes the navigation down (#567).
+    expect(document.getElementById(open.getAttribute("aria-controls") ?? "")).toHaveClass("is-inline");
     const menu = within(document.getElementById(open.getAttribute("aria-controls") ?? "") as HTMLElement);
-    // All four lead to the home page: the tool rides in the router state.
-    for (const name of [/Manna 幫我設計/, /照我的範本設計/, /我想逐步設計/, /幫我檢核初稿/]) {
-      expect(menu.getByRole("link", { name })).toHaveAttribute("href", "/");
+    // Each entry names its tool in its own path.
+    for (const [name, path] of [
+      [/Manna 幫我設計/, "/start/worksheet"],
+      [/照我的範本設計/, "/start/mimic"],
+      [/我想逐步設計/, "/start/stepwise"],
+      [/幫我檢核初稿/, "/start/review"],
+    ] as const) {
+      expect(menu.getByRole("link", { name })).toHaveAttribute("href", path);
     }
 
     await user.click(menu.getByRole("link", { name: /幫我檢核初稿/ }));
@@ -149,6 +156,31 @@ describe("app shell: the sidebar", () => {
     const answers = screen.getByRole("list", { name: "已經決定的" });
     expect(within(answers).getByText("要做什麼")).toBeInTheDocument();
     expect(within(answers).getByText("幫我檢核初稿")).toBeInTheDocument();
+  });
+
+  it("我的備課's 新增備課 opens the four ways in; an entry opens the chat window on that tool (#567)", async () => {
+    signIn();
+    mockApi(baseRoutes());
+    const user = userEvent.setup();
+    const { router } = renderApp("/prep");
+    const open = within(await screen.findByRole("main")).getByRole("button", { name: "新增備課" });
+    await user.click(open);
+    expect(open).toHaveAttribute("aria-expanded", "true");
+    const panel = document.getElementById(open.getAttribute("aria-controls") ?? "") as HTMLElement;
+    expect(panel).not.toHaveClass("is-inline");
+    const menu = within(panel);
+    expect(menu.getAllByRole("link")).toHaveLength(4);
+    await user.click(menu.getByRole("link", { name: /照我的範本設計/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    expect(await screen.findByRole("region", { name: "要照哪一份學習單的樣式？" })).toBeInTheDocument();
+  });
+
+  it("/start/review opens the home page's chat window on 幫我檢核初稿 (#567)", async () => {
+    signIn();
+    mockApi(baseRoutes());
+    const { router } = renderApp("/start/review");
+    expect(await screen.findByRole("region", { name: "要檢核的初稿在哪裡？" })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/");
   });
 
   it.each([
