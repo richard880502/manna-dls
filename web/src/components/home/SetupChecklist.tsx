@@ -29,8 +29,8 @@ export function SetupChecklist(): ReactElement | null {
   // Load once per mount. The checklist is only a convenience, so a failed load shows nothing.
   const { data: state, setData: setState } = useLoad(api.setup, undefined, { optional: true });
   const [dismissError, setDismissError] = useState<string | null>(null);
-  // Remembered per device: a teacher who collapsed it once should not see it open again.
-  const [open, setOpen] = useStoredFlag("manna.setup.open", true);
+  // Closed until she opens it (#566): it is all optional, and the page is for preparing. Remembered per device.
+  const [open, setOpen] = useStoredFlag("manna.setup.open", false);
 
   const dismiss = () => {
     api.setSetupDismissed(true)

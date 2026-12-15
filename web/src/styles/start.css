@@ -233,6 +233,19 @@
   flex-basis: 100%;
 }
 
+/* 年級／程度 (#568): two dropdowns and 好了 on one line, wrapping on a phone. */
+.start-level {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.start-level select {
+  width: auto;
+  min-width: 6rem;
+}
+
 .start-go {
   display: flex;
   flex-wrap: wrap;

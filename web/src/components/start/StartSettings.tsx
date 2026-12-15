@@ -1,4 +1,4 @@
-import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
+import { useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from "react";
 import type { SchoolClass, Unit } from "../../api/types";
 import { ErrorText } from "../common";
 import { UNIT_PICK_HINT, byActivity } from "../home/UnitPick";
@@ -24,6 +24,12 @@ import {
   COUNT_OWN_LABEL,
   FORMATS_AUTO_HINT,
   FORMATS_DONE,
+  GRADES,
+  GRADE_LABEL,
+  LEVELS,
+  LEVEL_HINT,
+  LEVEL_LABEL,
+  LEVEL_UNSET,
   SETTING_LABEL,
   SETTING_Q,
   STEP_CONFIRM,
@@ -31,6 +37,7 @@ import {
   bloomTotalLine,
   countValue as countValueLine,
   type SettingKey,
+  type StudentLevel,
 } from "../../lib/start";
 import { StartCard, StartOption, StartOptions } from "./StartCard";
 
@@ -53,6 +60,9 @@ export interface StartSettingsProps {
   settled: () => void;
   classes: SchoolClass[] | null;
   setClassPick: (classId: number | null) => void;
+  /** 年級／程度 chosen so far (kept on this browser by the guided start). */
+  studentLevel: StudentLevel;
+  setStudentLevel: (s: StudentLevel) => void;
   mode: ReadingMode;
   count: string;
   setCount: (count: string) => void;
@@ -75,9 +85,71 @@ export interface StartSettingsProps {
   setUnitPick: (unitId: number | null) => void;
 }
 
+/** 年級／程度 (#568): two dropdowns, kept apart until 好了. */
+function LevelCard({
+  ids,
+  headingRef,
+  busy,
+  settingQuiet,
+  settled,
+  studentLevel,
+  setStudentLevel,
+}: Pick<
+  StartSettingsProps,
+  "ids" | "headingRef" | "busy" | "settingQuiet" | "settled" | "studentLevel" | "setStudentLevel"
+>) {
+  const [draft, setDraft] = useState<StudentLevel>(studentLevel);
+  return (
+    <StartCard step={STEP_CONFIRM} title={SETTING_Q.level} headingRef={headingRef}>
+      <form
+        className="start-level"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setStudentLevel(draft);
+          settled();
+        }}
+      >
+        <label htmlFor={`${ids}-grade`}>{GRADE_LABEL}</label>
+        <select
+          id={`${ids}-grade`}
+          value={draft.grade ?? ""}
+          disabled={busy}
+          onChange={(e) => setDraft((d) => ({ ...d, grade: GRADES.find((g) => g === e.target.value) ?? null }))}
+        >
+          <option value="">{LEVEL_UNSET}</option>
+          {GRADES.map((g) => (
+            <option key={g} value={g}>
+              {g}
+            </option>
+          ))}
+        </select>
+        <label htmlFor={`${ids}-level`}>{LEVEL_LABEL}</label>
+        <select
+          id={`${ids}-level`}
+          value={draft.level ?? ""}
+          disabled={busy}
+          onChange={(e) => setDraft((d) => ({ ...d, level: LEVELS.find((l) => l === e.target.value) ?? null }))}
+        >
+          <option value="">{LEVEL_UNSET}</option>
+          {LEVELS.map((l) => (
+            <option key={l} value={l}>
+              {l}
+            </option>
+          ))}
+        </select>
+        <button type="submit" className="primary-button" disabled={busy}>
+          {FORMATS_DONE}
+        </button>
+      </form>
+      <p className="quiet-note">{LEVEL_HINT}</p>
+      {settingQuiet}
+    </StartCard>
+  );
+}
+
 /**
- * 這次的設定 (#328): the card of one setting (班級, 題數, Bloom, 題型, 單元), asked on 最後確認 when
- * its 改 is pressed. One component for the five (#396), with what each needs passed in.
+ * 這次的設定 (#328): the card of one setting (班級, 年級／程度, 題數, Bloom, 題型, 單元), asked on
+ * 最後確認 when its 改 is pressed. One component for the six (#396), with what each needs passed in.
  */
 export function StartSettings({
   setting,
@@ -88,6 +160,8 @@ export function StartSettings({
   settled,
   classes,
   setClassPick,
+  studentLevel,
+  setStudentLevel,
   mode,
   count,
   setCount,
@@ -318,13 +392,25 @@ export function StartSettings({
     );
   }
 
-  return setting === "class"
-    ? classCard()
-    : setting === "count"
-      ? countCard()
-      : setting === "bloom"
-        ? bloomCard()
-        : setting === "formats"
-          ? formatsCard()
-          : unitCard();
+  return setting === "class" ? (
+    classCard()
+  ) : setting === "level" ? (
+    <LevelCard
+      ids={ids}
+      headingRef={headingRef}
+      busy={busy}
+      settingQuiet={settingQuiet}
+      settled={settled}
+      studentLevel={studentLevel}
+      setStudentLevel={setStudentLevel}
+    />
+  ) : setting === "count" ? (
+    countCard()
+  ) : setting === "bloom" ? (
+    bloomCard()
+  ) : setting === "formats" ? (
+    formatsCard()
+  ) : (
+    unitCard()
+  );
 }

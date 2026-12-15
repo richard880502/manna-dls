@@ -94,12 +94,17 @@ import {
   USE_ALL,
   countValue as countValueLine,
   currentChoiceLine,
+  lastLevel,
   lastMode,
+  levelLine,
+  levelValue,
   longQuestion,
+  rememberLevel,
   rememberMode,
   stepLine,
   type SettingKey,
   type StepKey,
+  type StudentLevel,
 } from "../../lib/start";
 import { StartAnswers, StartCard, StartOption, StartOptions } from "./StartCard";
 import { StartDrafts, useStartFlow } from "./useStartFlow";
@@ -186,6 +191,8 @@ export function GuidedStart({
   const [countError, setCountError] = useState(false);
   /** The setting whose card is open (改 on 這次的設定); null: the last card itself. */
   const [setting, setSetting] = useState<SettingKey | null>(null);
+  /** 年級／程度 (#568), remembered on this browser. */
+  const [studentLevel, setStudentLevel] = useState<StudentLevel>(() => lastLevel());
   /** The 題型 card's ticks, kept apart until 好了 (不改了 leaves 題型 as it was). */
   const [formatsDraft, setFormatsDraft] = useState<string[]>([]);
   const classes = useActiveClasses();
@@ -210,6 +217,8 @@ export function GuidedStart({
   const countValue = count.trim() === "" ? null : Number(count);
   /** A class kept from before that is gone (archived, deleted) is not sent, as the row then says. */
   const classId = classPick !== null && (classes === null || classes.some((c) => c.id === classPick)) ? classPick : null;
+  /** 年級／程度 goes in front of the request only while no class is chosen (#568). */
+  const levelPrefix = classId === null ? levelLine(studentLevel) : "";
   /** The total a Bloom preset is worked out from: the 題數 chosen, else the tool's default. */
   const bloomTotal = countValue ?? (genTool ? defaultCount(genTool) : 8);
   /** Only the 題型 this tool offers. */
@@ -347,7 +356,7 @@ export function GuidedStart({
       ...material,
       ...(selection && "material_id" in material ? { paragraph_ids: selection } : {}),
       ...(classId !== null ? { class_id: classId } : {}),
-      ...(typed ? { request: typed } : {}),
+      ...(typed || levelPrefix ? { request: [levelPrefix, typed].filter(Boolean).join("\n") } : {}),
     });
     if (none) await create("", "");
   }
@@ -360,7 +369,7 @@ export function GuidedStart({
   async function create(content: string, language: string) {
     if (kind === null) return;
     await flow.submit(async () => {
-      const request = typed || TOOL_CHIP[kind];
+      const request = [levelPrefix, typed || TOOL_CHIP[kind]].filter(Boolean).join("\n");
       const options = {
         ...objectiveOptions(content, language),
         ...(selection && material && "material_id" in material ? { paragraph_ids: selection } : {}),
@@ -602,6 +611,10 @@ export function GuidedStart({
       const named = classes.find((c) => c.id === classId);
       rows.push({ key: "class", label: SETTING_LABEL.class, value: named ? named.name : CLASS_NONE });
     }
+    // #568: without a class, the grade and level the teacher would otherwise type.
+    if (classId === null) {
+      rows.push({ key: "level", label: SETTING_LABEL.level, value: levelValue(studentLevel) });
+    }
     if (designing) {
       rows.push({
         key: "count",
@@ -701,6 +714,11 @@ export function GuidedStart({
         settled={settled}
         classes={classes}
         setClassPick={setClassPick}
+        studentLevel={studentLevel}
+        setStudentLevel={(s: StudentLevel) => {
+          setStudentLevel(s);
+          rememberLevel(s);
+        }}
         mode={mode}
         count={count}
         setCount={setCount}

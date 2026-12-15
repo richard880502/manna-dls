@@ -97,6 +97,7 @@ describe("onboarding setup (#313 B)", () => {
 
     const region = await screen.findByRole("region", { name: "完成設定" });
     expect(within(region).getByText("已完成 1／4")).toBeTruthy();
+    await user.click(within(region).getByRole("button", { name: "展開" }));
 
     expect(
       within(region).getByRole("link", { name: "關於你：稱呼、開始任教學年度" }).getAttribute("href"),
@@ -114,6 +115,26 @@ describe("onboarding setup (#313 B)", () => {
       expect(screen.queryByRole("region", { name: "完成設定" })).toBeNull(),
     );
     unmount();
+  });
+
+  it("首頁 shows 完成設定 closed on a first visit, and its items after 展開 (#566)", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      ...baseRoutes(),
+      "GET /api/me/setup": () => ({ dismissed: false, items: setupItems }),
+    });
+    signIn();
+    renderApp("/");
+
+    const region = within(await screen.findByRole("region", { name: "完成設定" }));
+    expect(region.getByText("已完成 1／4")).toBeTruthy();
+    expect(region.getByRole("button", { name: "展開" })).toBeTruthy();
+    expect(region.queryByText("我的備課偏好")).toBeNull();
+    expect(region.queryByRole("button", { name: "不用了" })).toBeNull();
+
+    await user.click(region.getByRole("button", { name: "展開" }));
+    expect(region.getByRole("link", { name: "我的備課偏好" })).toBeTruthy();
+    expect(region.getByRole("button", { name: "收起" })).toBeTruthy();
   });
 
   it("首頁 shows no checklist once everything is done or it was put away", async () => {

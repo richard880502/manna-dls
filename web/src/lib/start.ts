@@ -4,7 +4,7 @@ import type { MaterialWay } from "../api/types";
 import type { HomeTool, ReadingMode } from "./create";
 import { HOME_TOOLS } from "./create";
 import type { HomeDraft } from "./longMaterial";
-import { START_LAST_MODE_KEY, readStored, writeStored } from "./storage";
+import { START_LAST_MODE_KEY, START_LEVEL_KEY, readStored, writeStored } from "./storage";
 
 /**
  * Where a tile starts from: the home page's chat window, opened on this tool and nothing else. The
@@ -107,11 +107,12 @@ export const ANSWERS_LABEL = "已經決定的";
  * (the full form `/create/:tool` is no longer linked from here). Not changing one sends what the
  * home page always sent: nothing for it.
  */
-export type SettingKey = "class" | "count" | "bloom" | "formats" | "unit";
+export type SettingKey = "class" | "level" | "count" | "bloom" | "formats" | "unit";
 
 export const SETTINGS_LABEL = "這次的設定";
 export const SETTING_LABEL: Record<SettingKey, string> = {
-  class: "班級／程度",
+  class: "班級",
+  level: "年級／程度",
   count: "題數",
   bloom: "思考層次（Bloom）",
   formats: "題型",
@@ -119,6 +120,7 @@ export const SETTING_LABEL: Record<SettingKey, string> = {
 };
 export const SETTING_Q: Record<SettingKey, string> = {
   class: "這份學習單給哪個班級用？",
+  level: "學生是幾年級、程度如何？",
   count: "要幾題？",
   bloom: "題目的思考層次要怎麼分配？",
   formats: "要哪些題型？（可以複選）",
@@ -127,6 +129,52 @@ export const SETTING_Q: Record<SettingKey, string> = {
 export const CLASS_NONE = "不指定";
 export const CLASS_NONE_HINT = "Manna 依文章決定難度";
 export const CLASS_HINT = "Manna 會照這個班級的程度和你寫的班級描述設計";
+
+/** 年級／程度 (#568): asked while no class is chosen, remembered on this browser. */
+export const GRADES = ["國一", "國二", "國三", "高一", "高二", "高三"] as const;
+export const LEVELS = ["偏弱", "中等", "偏強"] as const;
+export type Grade = (typeof GRADES)[number];
+export type Level = (typeof LEVELS)[number];
+export interface StudentLevel {
+  grade: Grade | null;
+  level: Level | null;
+}
+export const NO_LEVEL: StudentLevel = { grade: null, level: null };
+export const GRADE_LABEL = "年級";
+export const LEVEL_LABEL = "程度";
+export const LEVEL_UNSET = "不指定";
+export const LEVEL_HINT = "Manna 會照這個年級和程度出題；選了班級就改用班級的設定。";
+
+/** The row's value: 「國一・程度中等」, or 不指定. */
+export function levelValue(s: StudentLevel): string {
+  const parts = [s.grade, s.level ? `程度${s.level}` : null].filter(Boolean);
+  return parts.length > 0 ? parts.join("・") : LEVEL_UNSET;
+}
+
+/** The line put before the teacher's request (empty when nothing is chosen). */
+export function levelLine(s: StudentLevel): string {
+  if (s.grade && s.level) return `學生：${s.grade}，程度${s.level}。`;
+  if (s.grade) return `學生：${s.grade}。`;
+  if (s.level) return `學生程度${s.level}。`;
+  return "";
+}
+
+/** 年級／程度 as chosen last time on this browser. */
+export function lastLevel(): StudentLevel {
+  try {
+    const raw = JSON.parse(readStored(START_LEVEL_KEY) ?? "null") as Partial<StudentLevel> | null;
+    return {
+      grade: GRADES.find((g) => g === raw?.grade) ?? null,
+      level: LEVELS.find((l) => l === raw?.level) ?? null,
+    };
+  } catch {
+    return NO_LEVEL;
+  }
+}
+
+export function rememberLevel(s: StudentLevel): void {
+  writeStored(START_LEVEL_KEY, s.grade || s.level ? JSON.stringify(s) : null);
+}
 export const AUTO = "自動";
 export const COUNT_AUTO_HINT: Record<ReadingMode, string> = {
   during: "依段落決定，不含暖身和 Exit ticket",
