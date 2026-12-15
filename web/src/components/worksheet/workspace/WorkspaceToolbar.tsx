@@ -116,6 +116,7 @@ export function WorkspaceToolbar({
             beforeExport={ws.flush}
             onError={setExportError}
             footnote="Word 可再編輯；參考答案只在教師版。"
+            triggerClassName="ws-bar-tool"
           />
         </div>
       </div>

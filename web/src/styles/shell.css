@@ -537,28 +537,15 @@
   z-index: var(--z-sticky);
 }
 
+/* Every page's frame (#565): the avatar and the page title line up from page to page. */
 .shell-top-inner {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  max-width: var(--container);
+  max-width: var(--container-wide);
   min-height: 3.5rem;
   margin: 0 auto;
   padding: var(--space-md) var(--gutter) 0;
-}
-
-.shell-top.is-wide .shell-top-inner,
-.shell-top.is-home .shell-top-inner {
-  max-width: var(--container-wide);
-}
-
-.shell-top.is-narrow .shell-top-inner,
-.shell-top.is-create .shell-top-inner {
-  max-width: var(--container-narrow);
-}
-
-.shell-top.is-gallery .shell-top-inner {
-  max-width: var(--container-gallery);
 }
 
 .shell-top.is-console .shell-top-inner {
@@ -803,24 +790,13 @@
 }
 
 /* ================= page frame ================= */
+/* One frame for every page, the same as the top bar's (#565); the in-class console and the prep
+ * conversation keep their own. */
 .workspace {
   width: 100%;
-  max-width: var(--container);
+  max-width: var(--container-wide);
   margin: 0 auto;
   padding: var(--space-2xl) var(--gutter) var(--space-4xl);
-}
-
-.workspace.is-wide {
-  max-width: var(--container-wide);
-}
-
-.workspace.is-narrow {
-  max-width: var(--container-narrow);
-}
-
-/* 我的備課: the cards are the page, so they get the room (previews are unreadable at 185px). */
-.workspace.is-gallery {
-  max-width: var(--container-gallery);
 }
 
 .workspace.is-console {

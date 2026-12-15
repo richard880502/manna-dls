@@ -1198,6 +1198,7 @@ fn warmup_keeps_only_candidates_and_levels_from_data() {
     let e = evaluate_warmup(
         &raw,
         &WarmupCtx {
+            title: "",
             paragraphs: &p,
             candidates: &candidates,
             vocab_count: 6,
@@ -1241,6 +1242,62 @@ fn warmup_keeps_only_candidates_and_levels_from_data() {
     );
     assert_eq!(w.words[1].pos, "adj.", "none given: the list's single one");
     assert_eq!(w.words[1].meaning_zh, "");
+}
+#[test]
+fn warmup_reports_a_question_about_something_else() {
+    let p = paragraphs();
+    let prompt = |text: &str| crate::worksheet::schemas::RawWarmupPrompt {
+        text: text.into(),
+        bloom: Some("remember".into()),
+    };
+    let raw = |prompts: Vec<crate::worksheet::schemas::RawWarmupPrompt>| RawWarmup {
+        background_activities: vec![RawBackground {
+            title_en: "Before you read".into(),
+            instructions_en: "Talk to a partner.".into(),
+            prompts_en: prompts,
+            student_tasks: vec!["討論／分享".into()],
+            answer_format: "簡答題".into(),
+            purpose_zh: "連結經驗".into(),
+        }],
+        key_vocabulary: vec![],
+    };
+    let ctx = WarmupCtx {
+        title: "The Umbrella Stand",
+        paragraphs: &p,
+        candidates: &[],
+        vocab_count: 6,
+    };
+    let on_topic = |e: &Eval<CleanWarmup>| {
+        e.results
+            .iter()
+            .find(|r| r.name == "background_on_topic")
+            .unwrap()
+            .clone()
+    };
+
+    // #574: the bird question under a text about umbrellas is reported, and kept.
+    let e = evaluate_warmup(
+        &raw(vec![
+            prompt("Have you ever borrowed an umbrella from a shop?"),
+            prompt("If you see a bird you do not know, where could you look to find its name?"),
+        ]),
+        &ctx,
+    );
+    let check = on_topic(&e);
+    assert!(!check.passed);
+    assert!(check.detail.unwrap_or_default().contains("第 2 題"));
+    assert_eq!(e.output.unwrap().activities[0].prompts.len(), 2);
+
+    // A word of the text or the title, or only generic words, is fine.
+    let e = evaluate_warmup(
+        &raw(vec![
+            prompt("What do your neighbors think about new ideas?"),
+            prompt("Look at the title. What is a stand?"),
+            prompt("Have you ever been in a similar situation? Tell your partner."),
+        ]),
+        &ctx,
+    );
+    assert!(on_topic(&e).passed);
 }
 use crate::worksheet::schemas::{RawBackground, RawKeyWord};
 

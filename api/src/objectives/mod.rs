@@ -28,7 +28,7 @@ use crate::ai::schema::{enum_of, obj, s_max};
 use crate::lesson_text::ObjectiveType;
 use crate::prompts::{has_placeholder, PromptVersion};
 use crate::text::clean_markup;
-use crate::text::{contains_cjk, lines_or, one_line, NONE};
+use crate::text::{contains_cjk, is_cjk, lines_or, one_line, NONE};
 use crate::validation::max_chars;
 use crate::worksheet::{Objective, Origin, Settings};
 
@@ -509,10 +509,50 @@ fn main_verbs(line: &str) -> Vec<String> {
     out
 }
 
+/// Text a model left broken (#574): brackets that do not pair up (half- and full-width count as
+/// the same), or a lone CJK character tacked on after Latin punctuation at the very end
+/// (「…how did the) 伏」).
+pub(crate) fn garbled(s: &str) -> bool {
+    let mut depth: i32 = 0;
+    for c in s.chars() {
+        match c {
+            '(' | '（' => depth += 1,
+            ')' | '）' => {
+                depth -= 1;
+                if depth < 0 {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    if depth != 0 {
+        return true;
+    }
+    let mut words = s.split_whitespace().rev();
+    if let (Some(last), Some(before)) = (words.next(), words.next()) {
+        let mut chars = last.chars();
+        let lone_cjk = matches!((chars.next(), chars.next()), (Some(c), None) if is_cjk(c));
+        let after_punctuation = before
+            .chars()
+            .last()
+            .is_some_and(|c| c.is_ascii_punctuation());
+        if lone_cjk && after_punctuation {
+            return true;
+        }
+    }
+    false
+}
+
 /// R1 for one draft: why its lines cannot be shown, if they cannot.
 fn line_problem(zh: &str, en: &str) -> Option<String> {
     if zh.is_empty() || !contains_cjk(zh) {
         return Some("zh 要用繁體中文寫一句".to_string());
+    }
+    if garbled(zh) || garbled(en) {
+        return Some(
+            "文字不完整或夾雜亂碼：括號要成對，句子要寫完整，結尾不要多出不相干的字".to_string(),
+        );
     }
     let zh_start = zh.trim_start_matches("學生能").trim_start_matches("能");
     if let Some(v) = VAGUE_ZH.iter().find(|v| zh_start.starts_with(*v)) {
@@ -541,6 +581,18 @@ fn line_problem(zh: &str, en: &str) -> Option<String> {
 
 fn clean(s: &str, max: usize) -> String {
     one_line(&clean_markup(s), max).trim().to_string()
+}
+
+/// The 怎麼檢核 line: emptied, and said in the repairs, when the model left it broken; it is only
+/// a help, and a broken one is worse than none (#574).
+fn check_line(code: &str, raw: &str, out: &mut RuleOutcome) -> String {
+    let line = clean(raw, CHECK_CHARS);
+    if garbled(&line) {
+        out.repairs
+            .push(format!("{code}：怎麼檢核那一行不完整，拿掉了"));
+        return String::new();
+    }
+    line
 }
 
 /// What the rule check left of a draft output.
@@ -618,6 +670,7 @@ pub fn check_rules_after(raw: &RawDrafts, strategy_first: bool, decided: usize) 
             continue;
         }
         passed_content.insert(code);
+        let check_zh = check_line(code, &c.check_zh, &mut out);
         out.drafts.push(Draft {
             index: i,
             kind: ObjectiveType::Content,
@@ -627,7 +680,7 @@ pub fn check_rules_after(raw: &RawDrafts, strategy_first: bool, decided: usize) 
             category: None,
             supports: None,
             relation_zh: String::new(),
-            check_zh: clean(&c.check_zh, CHECK_CHARS),
+            check_zh,
         });
     }
     let first_language = raw.content_len();
@@ -669,6 +722,7 @@ pub fn check_rules_after(raw: &RawDrafts, strategy_first: bool, decided: usize) 
             out.dropped.push(format!("{code}：與另一個目標重複"));
             continue;
         }
+        let check_zh = check_line(code, &l.check_zh, &mut out);
         language.push(Draft {
             index: first_language + i,
             kind: ObjectiveType::Language,
@@ -678,7 +732,7 @@ pub fn check_rules_after(raw: &RawDrafts, strategy_first: bool, decided: usize) 
             category: Some(category.to_string()),
             supports: Some(supports.to_string()),
             relation_zh: relation,
-            check_zh: clean(&l.check_zh, CHECK_CHARS),
+            check_zh,
         });
     }
     // R2: a learning strategy first (stable otherwise).
@@ -857,6 +911,45 @@ mod tests {
             relation_zh: "學生要用 for example 指出例子，才能說明作者如何支持論點".into(),
             check_zh: "請學生用 for example 寫一句".into(),
         }
+    }
+
+    #[test]
+    fn broken_text_is_caught() {
+        // #574: a model's 怎麼檢核 line ended 「…how did the) 伏」.
+        assert!(garbled("學生回答 who, what, how did the) 伏"));
+        assert!(garbled("學生說出 how and why. 伏"));
+        assert!(garbled("學生寫出（兩個例子"));
+        assert!(garbled("學生寫出兩個例子）"));
+        assert!(!garbled("學生寫出（兩個）例子"));
+        assert!(!garbled("學生完成 KWL 表"));
+        assert!(!garbled("Exit ticket 寫兩個例子 (for example)"));
+        assert!(!garbled("請學生用 for example 寫一句"));
+
+        let mut broken_check = content("說明主旨", "I can explain the main idea.");
+        broken_check.check_zh = "學生回答 who, what, how did the) 伏".into();
+        let raw = RawDrafts {
+            content_objectives: vec![
+                broken_check,
+                content("說明（作者的論點", "I can explain the writer's point."),
+            ],
+            language_objectives: vec![],
+        };
+        let r = check_rules_after(&raw, true, 0);
+        // The broken check line goes and its objective stays; a broken objective is dropped.
+        assert_eq!(r.drafts.len(), 1, "{:?}", r.dropped);
+        assert_eq!(r.drafts[0].check_zh, "");
+        assert!(
+            r.repairs.iter().any(|x| x.contains("怎麼檢核")),
+            "{:?}",
+            r.repairs
+        );
+        assert!(
+            r.dropped
+                .iter()
+                .any(|x| x.starts_with("C2") && x.contains("亂碼")),
+            "{:?}",
+            r.dropped
+        );
     }
 
     #[test]
