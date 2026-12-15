@@ -145,8 +145,8 @@ describe("我的備課", () => {
     // The link is described by the type, what tells it apart and the date.
     const link = list().getByRole("link", { name: "The Umbrella Stand" });
     expect(link).toHaveAccessibleDescription(/^完整學習單 高一 3 班 \d+\/15 \d+:\d+$/);
-    // One primary action.
-    expect(screen.getByRole("link", { name: "新增備課" })).toHaveAttribute("href", "/");
+    // One primary action: 新增備課 opens the same four ways in as the sidebar's (#567).
+    expect(within(screen.getByRole("main")).getByRole("button", { name: "新增備課" })).toHaveAttribute("aria-expanded", "false");
   });
 
   it("gives a card a page picture when it has a worksheet, and its first lines when it has none", async () => {

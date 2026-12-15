@@ -23,6 +23,7 @@ import { DELETE_CONFIRM, NEXT_LABEL, PREP_SESSIONS_CHANGED, sessionTitle } from 
 import { LEVEL_LABEL } from "../lib/worksheet";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { MetaList } from "../components/MetaList";
+import { NewPrepMenu } from "../components/shell/NewPrepMenu";
 
 /** The filter chips. 學習單 covers every worksheet-making kind and the standalone worksheets. */
 type Filter = "all" | "worksheet" | "activity" | "ask" | "stepwise";
@@ -436,9 +437,7 @@ export function PrepListPage() {
           <h1>我的備課</h1>
           <p className="lead">做過的備課、學習單、課堂活動和逐步設計的課例都在這裡，最近用過的在最上面。</p>
         </div>
-        <Link className="primary-button link-button" to="/">
-          新增備課
-        </Link>
+        <NewPrepMenu variant="page" />
       </div>
 
       {error && <LoadError message={error} retry={retry} />}

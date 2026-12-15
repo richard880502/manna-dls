@@ -3,17 +3,16 @@
 import type { MaterialWay } from "../api/types";
 import type { HomeTool, ReadingMode } from "./create";
 import { HOME_TOOLS } from "./create";
-import type { HomeDraft, HomeRestore } from "./longMaterial";
+import type { HomeDraft } from "./longMaterial";
 import { START_LAST_MODE_KEY, readStored, writeStored } from "./storage";
 
 /**
- * Where a tile starts from: the home page's chat window, opened on this tool and nothing else. It
- * always pushes: on the home page a link to `/` would replace the entry it is pressed on.
+ * Where a tile starts from: the home page's chat window, opened on this tool and nothing else. The
+ * path names the tool (so the link says where it goes, #567) and StartPage turns it into the home
+ * page's chat window on that tool.
  */
-export const startLink = (tool: ChatTool): { to: string; state: HomeRestore; replace: false } => ({
-  to: "/",
-  state: { startTool: tool },
-  replace: false,
+export const startLink = (tool: ChatTool): { to: string } => ({
+  to: `/start/${tool}`,
 });
 
 export const isHomeTool = (value: string | null | undefined): value is HomeTool =>
