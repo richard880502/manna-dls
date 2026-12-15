@@ -2814,3 +2814,55 @@ async fn a_worksheet_left_while_made_rings_the_bell_once() {
         "opening the worksheet should mark the notification read: {v}"
     );
 }
+
+/// Without the flag, a warm-up step about something its questions never ask (the birds of
+/// #584's rooftop garden) would reach the students with no word to the teacher.
+#[tokio::test]
+async fn a_warm_up_step_with_a_detail_its_questions_lack_is_left_for_the_teacher() {
+    const BIRDS: &str = "Find the names of the birds.";
+    let app = test_app!();
+    let t = app.teacher("T-584-WARM", "general").await;
+    let id = direct(&app, &t, &passage("FAKE_WS_STEPS_OFF_TOPIC")).await["id"]
+        .as_i64()
+        .unwrap();
+    let state = app.generate_and_wait(&t, id).await;
+    let has = |list: &Value| {
+        list.as_array()
+            .is_some_and(|a| a.iter().any(|s| s == BIRDS))
+    };
+    let all = blocks(&state);
+    let warm = all
+        .iter()
+        .find(|b| b["kind"] == "warmup")
+        .expect("a warm-up block");
+    let title = warm["title"].as_str().unwrap();
+    let scaffold = warm["scaffolds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["type"] == "procedural")
+        .expect("the warm-up's steps");
+    assert!(
+        has(&scaffold["steps"]),
+        "the code does not remove it: {scaffold}"
+    );
+    assert!(
+        has(&scaffold["review"]),
+        "it is listed for the teacher: {scaffold}"
+    );
+    let others: Vec<&Value> = all
+        .iter()
+        .filter(|b| b["kind"] != "warmup")
+        .flat_map(|b| b["scaffolds"].as_array().into_iter().flatten())
+        .filter(|s| s.get("review").is_some())
+        .collect();
+    assert!(others.is_empty(), "only the warm-up is flagged: {others:?}");
+    let notices = state["content"]["notices"].as_array().unwrap();
+    assert!(
+        notices.iter().any(|n| {
+            let n = n.as_str().unwrap();
+            n.starts_with(&format!("「{title}」")) && n.contains(&format!("請確認：「{BIRDS}」"))
+        }),
+        "{notices:?}"
+    );
+}

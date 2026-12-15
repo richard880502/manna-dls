@@ -1462,3 +1462,182 @@ async fn fix_student_order(app: &common::TestApp, worksheet_id: i64) {
     )
     .await;
 }
+
+// ------------------------------------------------------- steps match the questions (#584)
+
+/// The step the fake provider adds with `FAKE_STEPS_OFF_TASK`: no question mentions birds.
+const BIRDS: &str = "Find the names of the birds.";
+
+/// The procedural scaffolds of a block: the steps the students get, and `review`.
+fn procedural(block: &Value) -> Vec<Value> {
+    block["scaffolds"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter(|s| s["type"] == "procedural")
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Whether a list of strings (a scaffold's `steps` or `review`) has `step`.
+fn has_step(list: &Value, step: &str) -> bool {
+    list.as_array().is_some_and(|a| a.iter().any(|s| s == step))
+}
+
+/// Without the check, students would be told to join two ideas with 「whereas」 although no
+/// question asks them to compare.
+#[tokio::test]
+async fn a_step_that_compares_when_the_questions_do_not_is_rewritten() {
+    let app = test_app!();
+    let t = app.teacher("T-BLOOM-584A", "general").await;
+    let id = made(
+        &app,
+        &t,
+        "FAKE_STEPS_COMPARE",
+        json!({ "output": "comprehension" }),
+        "",
+    )
+    .await;
+    let state = app.generate_and_wait(&t, id).await;
+    let all = blocks(&state);
+    let scaffolds: Vec<Value> = all.iter().flat_map(procedural).collect();
+    assert!(!scaffolds.is_empty());
+    assert!(
+        scaffolds.iter().all(|s| !s["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|step| step.as_str().unwrap().contains("whereas"))),
+        "the comparing step is gone from every scaffold: {scaffolds:?}"
+    );
+    // Every level was sent back once.
+    let bloomed = all.iter().filter(|b| b["bloom"].is_string()).count();
+    assert_eq!(
+        calls(&app, "worksheet_bloom_level").await.len(),
+        bloomed * 2
+    );
+    let check: Value = sqlx::query_scalar(
+        "SELECT check_results FROM ai_interactions
+          WHERE module = 'worksheet_bloom_level' ORDER BY id LIMIT 1",
+    )
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    let steps_match = check["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "steps_match_questions")
+        .expect("the first call records the check");
+    assert_eq!(steps_match["passed"], false, "{steps_match}");
+    // The rewrite fixed it: nothing is left for the teacher to confirm.
+    assert_eq!(state["content"]["notices"], json!([]));
+    assert!(
+        scaffolds.iter().all(|s| s.get("review").is_none()),
+        "{scaffolds:?}"
+    );
+}
+
+/// Without the flag, a step about something no question asks (the birds of #584's rooftop
+/// garden) would reach the students with no word to the teacher.
+#[tokio::test]
+async fn a_step_with_a_detail_the_questions_lack_is_left_for_the_teacher() {
+    let app = test_app!();
+    let t = app.teacher("T-BLOOM-584B", "general").await;
+    let id = made(
+        &app,
+        &t,
+        "FAKE_STEPS_OFF_TASK",
+        json!({ "output": "comprehension" }),
+        "",
+    )
+    .await;
+    let state = app.generate_and_wait(&t, id).await;
+    let all = blocks(&state);
+    let flagged: Vec<&Value> = all
+        .iter()
+        .filter(|b| procedural(b).iter().any(|s| has_step(&s["review"], BIRDS)))
+        .collect();
+    assert!(!flagged.is_empty(), "the step is listed for the teacher");
+    for block in &flagged {
+        assert!(
+            procedural(block)
+                .iter()
+                .any(|s| has_step(&s["steps"], BIRDS)),
+            "the code does not remove it: {block}"
+        );
+    }
+    let notices = state["content"]["notices"].as_array().unwrap();
+    assert_eq!(notices.len(), flagged.len(), "{notices:?}");
+    for notice in notices {
+        assert!(
+            notice
+                .as_str()
+                .unwrap()
+                .contains(&format!("請確認：「{BIRDS}」")),
+            "{notice}"
+        );
+    }
+    let generated = common::db::usage(&app, "worksheet_generated").await;
+    let last = generated.last().expect("the worksheet was generated");
+    assert_eq!(last["steps_flagged"], flagged.len(), "{last}");
+}
+
+/// Without the clean-up on save, a teacher who rewrote the step would still be asked to confirm
+/// it.
+#[tokio::test]
+async fn a_teacher_edit_clears_the_step_to_confirm() {
+    let app = test_app!();
+    let t = app.teacher("T-BLOOM-584C", "general").await;
+    let id = made(
+        &app,
+        &t,
+        "FAKE_STEPS_OFF_TASK",
+        json!({ "output": "comprehension" }),
+        "",
+    )
+    .await;
+    let state = app.generate_and_wait(&t, id).await;
+    let mut content = state["content"].clone();
+    let (b, s) = blocks(&state)
+        .iter()
+        .enumerate()
+        .find_map(|(b, block)| {
+            block["scaffolds"]
+                .as_array()?
+                .iter()
+                .position(|s| s["type"] == "procedural" && has_step(&s["review"], BIRDS))
+                .map(|s| (b, s))
+        })
+        .expect("a flagged step to edit");
+    // The editor changes the step and sends `review` back as it was.
+    let steps = content["blocks"][b]["scaffolds"][s]["steps"]
+        .as_array_mut()
+        .unwrap();
+    let k = steps.iter().position(|step| step == BIRDS).unwrap();
+    steps[k] = json!("Find two things people do with the umbrellas.");
+    let (status, v) = app
+        .put(
+            &format!("/api/worksheets/{id}"),
+            Some(&t),
+            json!({ "content": content, "base_version_no": state["version_no"] }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let (status, v) = app.get(&format!("/api/worksheets/{id}"), Some(&t)).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let scaffold = &v["content"]["blocks"][b]["scaffolds"][s];
+    assert!(
+        scaffold.get("review").is_none(),
+        "the stale entry is dropped: {scaffold}"
+    );
+    assert!(
+        has_step(
+            &scaffold["steps"],
+            "Find two things people do with the umbrellas."
+        ),
+        "{scaffold}"
+    );
+}
