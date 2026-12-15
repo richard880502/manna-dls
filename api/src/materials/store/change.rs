@@ -96,7 +96,8 @@ pub async fn mark_sample<'e, E: sqlx::PgExecutor<'e>>(
 pub struct Patch {
     pub title: Option<String>,
     pub source_note: Option<String>,
-    /// Pasted text only.
+    /// Pasted text, and the text a teacher pastes for a link (#583: a link only keeps its
+    /// address, so to make a worksheet from it she pastes the text into the same material).
     pub text: Option<String>,
     /// Link materials only.
     pub url: Option<String>,
@@ -114,7 +115,7 @@ pub async fn update(db: &PgPool, row: MaterialRow, patch: Patch) -> AppResult<Ma
         row = set_meta(&mut tx, id, &title, &source_note).await?;
     }
     if let Some(text) = patch.text {
-        if row.origin != "paste" {
+        if row.origin != "paste" && row.origin != "url" {
             return Err(AppError::bad_request(
                 "上傳的檔案不能改文字；請刪除後重新上傳，或另外貼上文字。",
             ));
