@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { MaterialCard as MaterialCardData, TemplateCard as TemplateCardData } from "../../api/types";
 import { TOOLS, TOOL_NAME, toolMaterialPath } from "../../lib/create";
@@ -172,19 +172,36 @@ export function SkeletonCards({ count = 6 }: { count?: number }) {
   );
 }
 
-/** 「用這篇出題 ▾」: the tools, each opening its generator with this material in the article slot. */
+/**
+ * 「用這篇出題 ▾」: the tools, each opening its generator with this material in the article slot.
+ * `startOpen`: it mounts with the tools showing and the first one focused (#583: a link just got its
+ * text, so the teacher goes straight on to choose a tool); `onOpened` says that was done.
+ */
 export function UseMaterialMenu({
   card,
   disabled,
   title,
+  startOpen = false,
+  onOpened,
 }: {
   card: Pick<MaterialCardData, "id" | "title">;
   disabled?: boolean;
   /** Why it is off (a tooltip). */
   title?: string;
+  startOpen?: boolean;
+  onOpened?: () => void;
 }) {
   const ids = useId();
-  const { open, toggle, close, rootRef, triggerRef, onBlur } = usePopover();
+  const opensNow = startOpen && !disabled;
+  const { open, toggle, close, rootRef, triggerRef, onBlur } = usePopover(opensNow);
+  const firstTool = useRef<HTMLAnchorElement>(null);
+  // When it mounts open: the focus goes to the first tool, and the page forgets the request.
+  useEffect(() => {
+    if (!opensNow) return;
+    firstTool.current?.focus();
+    onOpened?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when it mounts
+  }, []);
   const name = cardTitle(card);
   return (
     <div className="popover-root lib-use" ref={rootRef} onBlur={onBlur}>
@@ -204,8 +221,14 @@ export function UseMaterialMenu({
       </button>
       {open && (
         <div className="popover is-tools lib-use-menu" id={`${ids}-tools`} role="group" aria-label={USE_MATERIAL}>
-          {TOOLS.map((t) => (
-            <Link key={t} className="popover-item" to={toolMaterialPath(t, card.id)} onClick={close}>
+          {TOOLS.map((t, i) => (
+            <Link
+              key={t}
+              ref={i === 0 ? firstTool : undefined}
+              className="popover-item"
+              to={toolMaterialPath(t, card.id)}
+              onClick={close}
+            >
               <Icon name={t} />
               {TOOL_NAME[t]}
             </Link>

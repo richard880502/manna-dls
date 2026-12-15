@@ -43,6 +43,9 @@ export const PICK_TEMPLATE = "從範本挑選";
 export const CHOOSE = "選用";
 export const USE_TEMPLATE = "照這個範本做";
 export const USE_MATERIAL = "用這篇出題";
+/** A link without text (#583): the way to a worksheet is to paste its text into the same material. */
+export const PASTE_TO_USE = "貼上內文後出題";
+export const LINK_NEEDS_TEXT = "網址只會收藏連結，出題需要課文內文";
 export const VIEW_TEMPLATE = "看版型";
 export const VIEW_SOURCE = "看原檔";
 export const PREVIEW = "預覽";
@@ -94,6 +97,13 @@ export function templateCardMeta(c: TemplateCard): string[] {
 /** A material can go into an article slot only with text, and not while OCR is reading it. */
 export const usableMaterial = (c: Pick<MaterialCard, "text_status" | "ocr">) =>
   c.text_status === "ready" && !ocrOpen(c.ocr);
+
+/**
+ * A link kept without its text (加入網址 never fetches the page): 我的教材 offers 貼上內文後出題
+ * instead of 用這篇出題, which has nothing to use (#583).
+ */
+export const needsPastedText = (c: Pick<MaterialCard, "kind" | "text_status">) =>
+  c.kind === "link" && c.text_status !== "ready";
 
 /** Why 選用 (or 用這篇出題) is off for this card, as its tooltip; undefined when it is on. */
 export const unusableReason = (c: Pick<MaterialCard, "text_status" | "ocr">): string | undefined =>

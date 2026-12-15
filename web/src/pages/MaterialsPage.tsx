@@ -6,9 +6,18 @@ import type { MaterialCard as MaterialCardData, MaterialDetail } from "../api/ty
 import { LoadError, Loading } from "../components/common";
 import { MaterialBrowser } from "../components/library/BrowsePanel";
 import { MoreMenu, UseMaterialMenu } from "../components/library/Cards";
-import { PREVIEW, cardTitle, unusableReason, usableMaterial } from "../components/library/labels";
+import {
+  LINK_NEEDS_TEXT,
+  PASTE_TO_USE,
+  PREVIEW,
+  cardTitle,
+  needsPastedText,
+  unusableReason,
+  usableMaterial,
+} from "../components/library/labels";
 import { Dialog } from "../components/Dialog";
 import { DeleteMaterialDialog } from "../components/material/DeleteMaterialDialog";
+import { MaterialTextDialog } from "../components/material/LongMaterial";
 import {
   ADD_WAY_LABEL,
   MaterialAddForm,
@@ -35,6 +44,8 @@ function materialIdOf(param: string | null): number | null {
  * 我的教材 (/materials): the teacher's own materials as cards, with 上傳檔案, 貼上文字 and 加入網址
  * at the top. A card previews in the viewer (with the teacher's notes), opens a tool with it,
  * and behind ⋯ is renamed or deleted for good (after a confirmation that says what goes with it).
+ * A link kept without its text offers 貼上內文後出題 instead (#583): its text is pasted into the
+ * same material, and then its 用這篇出題 menu opens.
  */
 function MyMaterials() {
   const ids = useId();
@@ -61,6 +72,10 @@ function MyMaterials() {
   }, [openParam, searchParams, setSearchParams]);
   const [renaming, setRenaming] = useState<MaterialCardData | null>(null);
   const [deleting, setDeleting] = useState<MaterialCardData | null>(null);
+  /** The link whose text is being pasted (貼上內文後出題). */
+  const [pasting, setPasting] = useState<MaterialCardData | null>(null);
+  /** The material that just got its text: its 用這篇出題 menu opens once the list has it. */
+  const [justFilled, setJustFilled] = useState<number | null>(null);
   /** A scanned upload Manna is still reading (OCR): its progress shows under the notice. */
   const [reading, setReading] = useState<MaterialDetail | null>(null);
   const closeViewer = useCallback(() => setViewing(null), []);
@@ -163,7 +178,30 @@ function MyMaterials() {
               >
                 {PREVIEW}
               </button>
-              <UseMaterialMenu card={card} disabled={!usableMaterial(card)} title={unusableReason(card)} />
+              {needsPastedText(card) ? (
+                <button
+                  type="button"
+                  className="primary-button small-button"
+                  aria-haspopup="dialog"
+                  aria-label={`${PASTE_TO_USE}「${title}」`}
+                  aria-describedby={`${ids}-needs-text-${card.id}`}
+                  onClick={(event) => {
+                    opener.current = event.currentTarget;
+                    setNotice(null);
+                    setPasting(card);
+                  }}
+                >
+                  {PASTE_TO_USE}
+                </button>
+              ) : (
+                <UseMaterialMenu
+                  card={card}
+                  disabled={!usableMaterial(card)}
+                  title={unusableReason(card)}
+                  startOpen={justFilled === card.id}
+                  onOpened={() => setJustFilled(null)}
+                />
+              )}
               <MoreMenu
                 label={`更多動作「${title}」`}
                 items={[
@@ -183,6 +221,12 @@ function MyMaterials() {
                   },
                 ]}
               />
+              {/* Last, so it takes the line under the buttons rather than splitting them. */}
+              {needsPastedText(card) && (
+                <p className="lib-card-note" id={`${ids}-needs-text-${card.id}`}>
+                  {LINK_NEEDS_TEXT}
+                </p>
+              )}
             </>
           );
         }}
@@ -206,6 +250,21 @@ function MyMaterials() {
             const saved = await api.updateLibraryMaterial(renaming.id, { title });
             setRenaming(null);
             listChanged(`已改名為「${titleOf(saved)}」。`);
+          }}
+        />
+      )}
+      {pasting && (
+        <MaterialTextDialog
+          materialId={pasting.id}
+          from="library"
+          heading={PASTE_TO_USE}
+          saveLabel="儲存內文"
+          returnFocus={backToOpener}
+          onClose={() => setPasting(null)}
+          onSaved={(saved) => {
+            // The card has text once the list is read again; then its 用這篇出題 opens.
+            setJustFilled(saved.id);
+            listChanged(`已存好「${titleOf(saved)}」的內文，選一個出題方式。`);
           }}
         />
       )}
