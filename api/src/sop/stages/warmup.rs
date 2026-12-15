@@ -278,6 +278,7 @@ pub async fn run_warmup(
             let eval = evaluate_warmup(
                 raw,
                 &WarmupCtx {
+                    title: &input.material.title,
                     paragraphs: &passages,
                     candidates: &candidates as &[Candidate],
                     vocab_count: count,

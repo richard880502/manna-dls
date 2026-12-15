@@ -436,6 +436,7 @@ fn evaluate(key: &str, output: &Value, p: &Prepared, notes: &mut Vec<String>) ->
                 Err(e) => vec![CheckResult::fail("schema", e.to_string())],
                 Ok(raw) => {
                     let ctx = crate::worksheet::checks::WarmupCtx {
+                        title: FAKE_TITLE,
                         paragraphs: &p.paragraphs,
                         candidates: &p.candidates,
                         vocab_count: 5,

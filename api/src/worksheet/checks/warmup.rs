@@ -1,10 +1,12 @@
 //! Step (d): the warm-up.
 
 use super::{checked_bloom, clean, clean_prompt, Eval, Tally};
-use crate::text::{english_only, is_verbatim};
+use crate::text::{clip_chars, english_only, is_verbatim, tokenize};
 use crate::worksheet::schemas::RawWarmup;
 use crate::worksheet::Bloom;
 use crate::worksheet::{student_tasks, ANSWER_FORMATS, FMT_CHOICE, FMT_MATCHING, FMT_SHORT};
+use std::collections::HashSet;
+use std::sync::LazyLock;
 
 // ---------------------------------------------------------------- (d) warm-up
 
@@ -51,22 +53,57 @@ pub struct CleanWarmup {
 }
 
 pub struct WarmupCtx<'a> {
+    /// The material's title: its words tie a question to the text as well.
+    pub title: &'a str,
     pub paragraphs: &'a [String],
     pub candidates: &'a [Candidate],
     pub vocab_count: usize,
 }
 
-const WARMUP_CHECKS: [&str; 5] = [
+const WARMUP_CHECKS: [&str; 6] = [
     "background_1_2_activities",
     "english_only",
     "labels_from_spec_sets",
     "vocab_only_from_candidates",
     "context_sentence_verbatim",
+    "background_on_topic",
 ];
+
+/// Words a warm-up question uses whatever the text is about: they do not tie it to the text.
+/// Run through [`tokenize`] like the question, so both have the same stems.
+const GENERIC_WORDS: &str = "know knew look find found name think thought where when which who \
+    whom why people person thing something anything everything someone anyone everyone write \
+    tell talk share listen partner group class classmate read reading text story passage title \
+    picture photo ever time make want need good way many much also only really today already \
+    down answer question word sentence idea guess like favorite favourite usually often never \
+    always first last give take come feel similar situation experience happen happened kind \
+    example important different theirs";
+
+static GENERIC: LazyLock<HashSet<String>> =
+    LazyLock::new(|| tokenize(GENERIC_WORDS).into_iter().collect());
+
+/// The Latin words of `text` that could tie it to a topic (no stopwords, no generic words).
+fn content_words(text: &str) -> Vec<String> {
+    tokenize(text)
+        .into_iter()
+        .filter(|t| t.chars().all(|c| c.is_ascii_alphabetic()) && !GENERIC.contains(t))
+        .collect()
+}
+
+/// `word` is one of the text's words, or shares its start with one (garden, gardening; roof,
+/// rooftop), counting only starts of four letters or more.
+fn in_text(word: &str, text_words: &[String]) -> bool {
+    text_words.iter().any(|t| {
+        t == word
+            || (t.len().min(word.len()) >= 4
+                && (t.starts_with(word) || word.starts_with(t.as_str())))
+    })
+}
 
 pub fn evaluate_warmup(raw: &RawWarmup, ctx: &WarmupCtx<'_>) -> Eval<CleanWarmup> {
     let mut t = Tally::new(WARMUP_CHECKS);
     let all_tasks = student_tasks();
+    let text_words = content_words(&format!("{} {}", ctx.title, ctx.paragraphs.join(" ")));
     let mut activities = Vec::new();
     for (i, a) in raw.background_activities.iter().enumerate() {
         let name = format!("background_activities 第 {} 個", i + 1);
@@ -96,6 +133,23 @@ pub fn evaluate_warmup(raw: &RawWarmup, ctx: &WarmupCtx<'_>) -> Eval<CleanWarmup
                 "拿掉這個活動",
             );
             continue;
+        }
+        // #574: a question that shares no word with the text or its title (a bird under a text
+        // about a rooftop garden) is most likely about something else. The code cannot be sure,
+        // so the question stays and the model is asked once to tie it to the text.
+        for (index, (text, _)) in prompts.iter().enumerate() {
+            let words = content_words(text);
+            if !words.is_empty() && !words.iter().any(|w| in_text(w, &text_words)) {
+                t.fail(
+                    "background_on_topic",
+                    format!(
+                        "{name} 第 {} 題「{}」沒有用到文章或標題裡的任何一個詞，看起來和文章的主題無關；暖身題要連到這篇文章：改成和文章有關的題目，並用上文章裡的詞。",
+                        index + 1,
+                        clip_chars(text, 80)
+                    ),
+                    "",
+                );
+            }
         }
         let student_tasks: Vec<String> = a
             .student_tasks
