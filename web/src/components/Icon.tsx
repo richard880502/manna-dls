@@ -18,7 +18,8 @@ const PATHS = {
   library: "M4 4h4v16H4zm4 0h4v16H8zm5 1 3.8-1 3.7 15.5-3.8 1z",
   template: "M4 4h16v16H4zM4 9h16M10 9v11",
   more: "M5 12h.01M12 12h.01M19 12h.01",
-  classes: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zm-6 9c0-3.3 2.7-6 6-6s6 2.7 6 6m1-9a3 3 0 1 0 0-6m2 15c0-2.6-1.4-4.8-3.5-5.6",
+  // 班級: a chalkboard on its stand (社群分享 has the people, #575).
+  classes: "M3 4h18v12H3zM8 20l2-4m6 4-2-4M7 8h7M7 11.5h4",
   record: "M8 4h8v3H8zM6 5.5H4V21h16V5.5h-2M8 12h8M8 16h5",
   // 研究儀表板: bars on a baseline.
   chart: "M4 20h16M7 17v-6M12 17V5M17 17V9",

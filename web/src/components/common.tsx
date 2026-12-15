@@ -76,7 +76,22 @@ export function MannaWorking({
   );
 }
 
-export function Loading({ label = "載入中…" }: { label?: string }) {
+/**
+ * Something still loading. Without a label (a page or a section reading its data) it is the
+ * content's shape, three gray lines, so the layout does not jump when the data comes (#576); the
+ * word stays for screen readers. A label says what is going on, so it stays text.
+ */
+export function Loading({ label }: { label?: string }) {
+  if (label === undefined) {
+    return (
+      <div className="loading-skeleton" aria-live="polite">
+        <span className="sr-only">載入中…</span>
+        <span className="skeleton-line is-title" aria-hidden="true" />
+        <span className="skeleton-line" aria-hidden="true" />
+        <span className="skeleton-line is-short" aria-hidden="true" />
+      </div>
+    );
+  }
   return (
     <p className="loading-text" aria-live="polite">
       {label}

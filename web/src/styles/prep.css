@@ -1134,6 +1134,13 @@
   font-size: var(--text-sm);
 }
 
+/* A touch screen has no Enter key to speak of (#576). */
+@media (hover: none) and (pointer: coarse) {
+  .prep-composer-hint {
+    display: none;
+  }
+}
+
 .prep-composer-wait {
   margin-left: auto;
   color: var(--color-muted);
@@ -1494,6 +1501,13 @@
 }
 
 @media (min-width: 68.75rem) {
+  /* Over the two panes the top bar spans them, so the avatar sits at the conversation pane's right
+   * edge (its padding) instead of floating over it (#565). */
+  .shell-main:has(.prep-session.is-split) .shell-top-inner {
+    max-width: none;
+    padding-inline: var(--space-lg);
+  }
+
   .workspace.is-prep:has(.prep-session.is-split),
   .workspace.is-prep:has(.prep-session.is-split.with-viewer),
   :root:has(.shell.is-collapsed) .workspace.is-prep:has(.prep-session.is-split.with-viewer) {

@@ -565,7 +565,8 @@ summary {
 
 /* A load that finishes quickly never flashes its label: it shows up after 300 ms. */
 @media (prefers-reduced-motion: no-preference) {
-  .loading-text {
+  .loading-text,
+  .loading-skeleton {
     animation: manna-reveal 0s linear 300ms backwards;
   }
 
@@ -805,9 +806,16 @@ summary {
   color: var(--color-muted);
 }
 
+/* A finished step is ticked, so it never looks like one still to come (#576). */
 .run-progress-step.is-done .run-progress-mark {
-  border-color: var(--color-muted);
-  background: var(--color-muted);
+  width: 0.7rem;
+  height: 0.38rem;
+  border: 0;
+  border-bottom: 2px solid var(--color-success);
+  border-left: 2px solid var(--color-success);
+  border-radius: 0;
+  background: none;
+  transform: translateY(-0.12rem) rotate(-45deg);
 }
 
 .run-progress-step.is-running {
@@ -1369,6 +1377,14 @@ summary {
 .skeleton-line.is-title {
   width: 85%;
   height: 1.125rem;
+}
+
+/* Loading without a label: a page's or a section's lines while its data comes (#576). */
+.loading-skeleton {
+  display: grid;
+  gap: var(--space-sm);
+  max-width: var(--measure);
+  margin-block: var(--space-md);
 }
 
 @media (prefers-reduced-motion: no-preference) {
