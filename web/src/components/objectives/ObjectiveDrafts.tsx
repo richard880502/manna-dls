@@ -15,9 +15,9 @@ import {
   LANGUAGE_CATEGORY_LABEL,
   DECIDED_CONTENT_HEADING,
   DRAFTING_LANGUAGE_LINE,
-  DRAFTS_CONTENT_LEAD,
-  DRAFTS_CONTENT_READY_LINE,
-  DRAFTS_LANGUAGE_LEAD,
+  draftsContentLead,
+  draftsContentReadyLine,
+  draftsLanguageLead,
   LANGUAGE_FAILED,
   onlyContent,
   DRAFT_LANGUAGE_ACTION,
@@ -36,9 +36,8 @@ import {
   type DraftSource,
   DRAFTING_LINE,
   DRAFTS_HEADING,
-  DRAFTS_LEAD,
-  DRAFTS_READY_FILL_LINE,
-  DRAFTS_READY_LINE,
+  draftsLead,
+  draftsReadyLine,
   DRAFT_FAILED,
   OBJECTIVE_KIND_LABEL,
   OBJECTIVE_MAX,
@@ -457,7 +456,13 @@ function ReadyDrafts({
     });
   return (
     <>
-      <p className="lead">{awaitingLanguage ? DRAFTS_CONTENT_LEAD : inLanguage ? DRAFTS_LANGUAGE_LEAD : DRAFTS_LEAD}</p>
+      <p className="lead">
+        {awaitingLanguage
+          ? draftsContentLead(drafts.length, result.hidden)
+          : inLanguage
+            ? draftsLanguageLead(drafts.filter((d) => d.kind === "language").length, result.hidden)
+            : draftsLead(drafts.length, result.hidden)}
+      </p>
       {inLanguage && (
         <div className="objective-decided" role="group" aria-label={DECIDED_CONTENT_HEADING}>
           <p className="manna-label">{DECIDED_CONTENT_HEADING}</p>
@@ -603,10 +608,8 @@ export function ObjectiveDrafts({
       <p className="sr-only" role="status">
         {state.phase === "ready"
           ? state.stage === "content" && !state.result.objectives.some((d) => d.kind === "language")
-            ? DRAFTS_CONTENT_READY_LINE
-            : fill
-              ? DRAFTS_READY_FILL_LINE
-              : DRAFTS_READY_LINE
+            ? draftsContentReadyLine(state.result.objectives.length)
+            : draftsReadyLine(state.result.objectives.length, fill)
           : ""}
       </p>
       {state.phase === "drafting" && (

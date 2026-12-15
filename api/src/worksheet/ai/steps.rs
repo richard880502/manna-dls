@@ -585,6 +585,7 @@ pub(super) async fn step_warmup(
             evaluate_warmup(
                 raw,
                 &WarmupCtx {
+                    title: &run.input.worksheet.material.title,
                     paragraphs: &run.paragraphs,
                     candidates: &run.candidates,
                     vocab_count: count,

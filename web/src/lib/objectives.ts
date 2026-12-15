@@ -67,15 +67,18 @@ export const LANGUAGE_CATEGORY_LABEL: Record<LanguageCategory, string> = {
 export const DRAFTS_HEADING = "Manna 先幫你草擬目標";
 export const DRAFTING_LINE = "Manna 正在依文章草擬內容目標，並逐項檢查…";
 export const DRAFTING_LANGUAGE_LINE = "Manna 正在依你決定的內容目標草擬語言目標，並逐項檢查…";
-export const DRAFTS_LEAD = "Manna 依文章擬了一組，都通過了 SIOP 的檢查。勾選要用的目標，也可以在框裡改。";
-export const DRAFTS_CONTENT_LEAD =
-  "Manna 先依文章擬了內容目標，都通過了 SIOP 的檢查。勾選要用的目標，也可以在框裡改。決定好內容目標之後，Manna 才會依它擬語言目標。";
-export const DRAFTS_LANGUAGE_LEAD =
-  "Manna 依你決定的內容目標擬了語言目標：學生要用英語讀、聽、說、寫做出什麼，老師看到成果，就知道學生有沒有學會內容目標。勾選要用的目標，也可以在框裡改。";
+/** After a lead whose set lost some drafts to the checks: how many, so the count adds up (#574). */
+const keptBack = (hidden: number) => (hidden > 0 ? `（另有 ${hidden} 個沒通過檢查，沒有列出）` : "");
+/** The leads and the announced lines say how many objectives are shown (#574). */
+export const draftsLead = (n: number, hidden: number) =>
+  `Manna 依文章擬了 ${n} 個目標，${n > 1 ? "都" : ""}通過了 SIOP 的檢查${keptBack(hidden)}。勾選要用的目標，也可以在框裡改。`;
+export const draftsContentLead = (n: number, hidden: number) =>
+  `Manna 先依文章擬了 ${n} 個內容目標，${n > 1 ? "都" : ""}通過了 SIOP 的檢查${keptBack(hidden)}。勾選要用的目標，也可以在框裡改。決定好內容目標之後，Manna 才會依它擬語言目標。`;
+export const draftsLanguageLead = (n: number, hidden: number) =>
+  `Manna 依你決定的內容目標擬了 ${n} 個語言目標${keptBack(hidden)}：學生要用英語讀、聽、說、寫做出什麼，老師看到成果，就知道學生有沒有學會內容目標。勾選要用的目標，也可以在框裡改。`;
 export const DECIDED_CONTENT_HEADING = "你決定的內容目標";
-export const DRAFTS_READY_LINE = "Manna 擬了一組目標，看一下再產生。";
-export const DRAFTS_READY_FILL_LINE = "Manna 擬了一組目標，看一下再填入。";
-export const DRAFTS_CONTENT_READY_LINE = "Manna 擬了內容目標，看一下，決定後再擬語言目標。";
+export const draftsReadyLine = (n: number, fill: boolean) => `Manna 擬了 ${n} 個目標，看一下再${fill ? "填入" : "產生"}。`;
+export const draftsContentReadyLine = (n: number) => `Manna 擬了 ${n} 個內容目標，看一下，決定後再擬語言目標。`;
 /** The primary says how many are checked (「用勾選的 2 個目標產生」). */
 export const useDrafts = (n: number, fill: boolean) => `用勾選的 ${n} 個目標${fill ? "" : "產生"}`;
 
