@@ -204,15 +204,48 @@ async fn pasted_text_and_links_live_in_the_teachers_own_library() {
         .await
         .unwrap();
     assert!(!stored.contains("rainy Monday"));
-    // A link has no text to edit.
+    // A link takes the text a teacher pastes for it (#583): the same material, its address
+    // kept, ready to make a worksheet from. Nothing new is added to the library.
+    let listed = |v: &Value| v["materials"].as_array().map(Vec::len);
+    let (_, before) = app.get("/api/materials", Some(&t)).await;
+    let link_path = format!("/api/materials/{}", link["id"]);
+    // A blank text is refused and changes nothing, the title sent with it included.
     let (s, v) = app
         .put(
-            &format!("/api/materials/{}", link["id"]),
+            &link_path,
             Some(&t),
-            json!({ "text": "x" }),
+            json!({ "title": "Blank", "text": "  " }),
         )
         .await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+    let (_, unchanged) = app.get(&link_path, Some(&t)).await;
+    assert_eq!(
+        (
+            unchanged["title"].as_str(),
+            unchanged["text_status"].as_str()
+        ),
+        (Some("TED talk"), Some("not_applicable"))
+    );
+    let (s, filled) = app
+        .put(
+            &link_path,
+            Some(&t),
+            json!({ "title": "TED talk on trust", "text": short_passage(), "edit_from": "library" }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{filled}");
+    assert_eq!(filled["id"], link["id"]);
+    assert_eq!(
+        (filled["kind"].as_str(), filled["origin"].as_str()),
+        (Some("link"), Some("url"))
+    );
+    assert_eq!(filled["url"], "https://example.org/talks/trust?lang=en");
+    assert_eq!(filled["title"], "TED talk on trust");
+    assert_eq!(filled["text_status"], "ready");
+    assert_eq!(filled["revision"], 2);
+    assert!(filled["paragraph_count"].as_u64().unwrap() > 0, "{filled}");
+    let (_, after) = app.get("/api/materials", Some(&t)).await;
+    assert_eq!(listed(&after), listed(&before));
 
     // Nobody else reaches any of it: every path answers 404, the list is empty.
     let (s, theirs) = app.get("/api/materials", Some(&other)).await;

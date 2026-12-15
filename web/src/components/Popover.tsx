@@ -3,10 +3,11 @@ import { useCallback, useEffect, useRef, useState, type FocusEvent } from "react
 /**
  * A small non-modal popover (the disclosure pattern): the trigger carries aria-expanded, the panel
  * sits inside the same root. It closes on Escape (focus goes back to the trigger), on a click or
- * touch outside the root, and when focus leaves the root.
+ * touch outside the root, and when focus leaves the root. `initiallyOpen`: it mounts open (a menu the
+ * page opens for the teacher, such as 用這篇出題 once a link has its text, #583).
  */
-export function usePopover() {
-  const [open, setOpen] = useState(false);
+export function usePopover(initiallyOpen = false) {
+  const [open, setOpen] = useState(initiallyOpen);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 

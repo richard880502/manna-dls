@@ -309,8 +309,11 @@ pub(crate) async fn save_material_in_tx(
         None => None,
     };
 
-    // ---- edit in place
-    if let Some(m) = current_material.as_ref().filter(|m| m.origin == "paste") {
+    // ---- edit in place: pasted text, or a link whose text the teacher pastes (#583)
+    if let Some(m) = current_material
+        .as_ref()
+        .filter(|m| m.origin == "paste" || m.origin == "url")
+    {
         if m.title == title && m.source_note == source_note && m.text == text {
             return Ok(current);
         }
@@ -347,7 +350,7 @@ pub(crate) async fn save_material_in_tx(
             }
         }
     }
-    .filter(|m| m.origin == "paste");
+    .filter(|m| m.origin == "paste" || m.origin == "url");
     let row = library::insert_text(
         tx,
         teacher_id,
