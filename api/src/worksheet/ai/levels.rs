@@ -36,7 +36,8 @@ use crate::worksheet::assemble::{auto_steps, option_label};
 use crate::worksheet::bloom::{self as bl, RawBloomCheck, RawBloomLevel, CHECK_SCHEMA_NAME};
 use crate::worksheet::checks::{
     evaluate_bloom_check, evaluate_bloom_level, evaluate_tiered_level, formats_named,
-    steps_for_questions, BloomCtx, CleanBloomItem, CleanBloomLevel, CleanLinking, Judged,
+    steps_for_questions, steps_to_review, BloomCtx, CleanBloomItem, CleanBloomLevel, CleanLinking,
+    Judged,
 };
 use crate::worksheet::tiered::{self, RawTieredLevel};
 use crate::worksheet::AnswerFormat;
@@ -154,6 +155,8 @@ struct LevelDraft {
     instructions: String,
     /// The written steps (R5); empty: the program writes them.
     steps: Vec<String>,
+    /// The steps that use a detail none of the questions has (#584): each is one of `steps`.
+    steps_review: Vec<String>,
     example: String,
     linking: Option<CleanLinking>,
     items: Vec<Draft>,
@@ -167,6 +170,7 @@ impl LevelDraft {
             bloom,
             instructions: String::new(),
             steps: Vec::new(),
+            steps_review: Vec::new(),
             example: String::new(),
             linking: None,
             items: Vec::new(),
@@ -179,6 +183,7 @@ impl LevelDraft {
             bloom,
             instructions: out.instructions,
             steps: out.steps,
+            steps_review: out.steps_review,
             example: out.example,
             linking: out.linking,
             items: out
@@ -587,6 +592,20 @@ async fn judge_and_fix(
             .collect();
         let steps = steps_for_questions(&drafts[li].steps, &questions);
         drafts[li].steps = steps;
+        let texts: Vec<&str> = drafts[li]
+            .items
+            .iter()
+            .flat_map(|d| {
+                [
+                    d.item.item.prompt.as_str(),
+                    d.item.item.answer.as_str(),
+                    d.item.item.evidence.as_deref().unwrap_or(""),
+                    d.item.hint.as_str(),
+                ]
+            })
+            .collect();
+        let review = steps_to_review(&drafts[li].steps, &texts);
+        drafts[li].steps_review = review;
     }
     if !redone.is_empty() {
         let questions: Vec<(Bloom, CleanBloomItem)> =
@@ -631,6 +650,11 @@ fn level_scaffolds(
     };
     let mut out = vec![Scaffold {
         auto: draft.steps.is_empty(),
+        review: if draft.steps.is_empty() {
+            Vec::new()
+        } else {
+            draft.steps_review.clone()
+        },
         ..Scaffold::procedural(format!("{}-sp", block.id), KIND_STEPS, steps, levels)
     }];
     if !draft.example.trim().is_empty() {

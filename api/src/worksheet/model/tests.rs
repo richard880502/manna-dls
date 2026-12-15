@@ -539,3 +539,37 @@ fn answer_formats_preserve_exact_labels_and_json() {
         assert_eq!(String::from(format), label);
     }
 }
+
+#[test]
+fn a_review_entry_must_still_be_one_of_the_steps() {
+    // issue #584: steps the teacher is asked to confirm; one that was rewritten is not asked about.
+    let scaffold = Scaffold {
+        id: "b1-sp".into(),
+        kind_type: ScaffoldType::Procedural,
+        kind: KIND_STEPS.into(),
+        steps: labels(&["Read.", "Find the birds."]),
+        review: labels(&["Find the birds.", "Find the birds.", "Gone."]),
+        ..Scaffold::default()
+    };
+    let json = serde_json::to_value(&scaffold).unwrap();
+    let back: Scaffold = serde_json::from_value(json).unwrap();
+    assert_eq!(back, scaffold);
+
+    let mut c = Content {
+        blocks: vec![Block {
+            id: "b1".into(),
+            scaffolds: vec![scaffold],
+            ..Block::default()
+        }],
+        ..Content::default()
+    };
+    c.normalise().unwrap();
+    assert_eq!(
+        c.blocks[0].scaffolds[0].review,
+        labels(&["Find the birds."])
+    );
+
+    let none = Scaffold::default();
+    let json = serde_json::to_value(&none).unwrap();
+    assert!(json.get("review").is_none(), "{json}");
+}

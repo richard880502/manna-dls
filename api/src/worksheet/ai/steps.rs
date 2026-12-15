@@ -13,7 +13,8 @@ use crate::unit_core;
 use crate::worksheet::assemble::{self};
 use crate::worksheet::checks::{
     asks_comparison, evaluate_exit, evaluate_scaffolds, evaluate_tasks, evaluate_warmup,
-    question_compares, CleanWarmup, Eval, ExitCtx, ScaffoldsCtx, TargetItems, TasksCtx, WarmupCtx,
+    question_compares, target_words, CleanWarmup, Eval, ExitCtx, ScaffoldsCtx, TargetItems,
+    TasksCtx, WarmupCtx,
 };
 use crate::worksheet::schemas::{
     self, RawBlock, RawExit, RawExitItem, RawScaffoldSet, RawScaffolds, RawTasks, RawWarmup,
@@ -609,6 +610,8 @@ pub(super) struct ScaffoldTarget {
     /// Whether the questions ask for a comparison: a 比較資訊 block, or a prompt or reference
     /// answer that compares (#584).
     pub(super) compares: bool,
+    /// The content words of what this target's steps serve (#584).
+    pub(super) words: Vec<String>,
 }
 
 pub(super) fn target_of_raw(b: &RawBlock) -> ScaffoldTarget {
@@ -645,6 +648,18 @@ pub(super) fn target_of_raw(b: &RawBlock) -> ScaffoldTarget {
             || b.items
                 .iter()
                 .any(|i| question_compares(&i.prompt_en, &i.answer_en)),
+        words: target_words(
+            &b.items
+                .iter()
+                .flat_map(|i| {
+                    [
+                        i.prompt_en.as_str(),
+                        i.answer_en.as_str(),
+                        i.evidence.as_deref().unwrap_or(""),
+                    ]
+                })
+                .collect::<Vec<_>>(),
+        ),
     }
 }
 
@@ -657,6 +672,13 @@ pub(super) fn target_of_warmup(w: &CleanWarmup) -> ScaffoldTarget {
         .collect();
     ScaffoldTarget {
         compares: prompts.iter().any(|p| asks_comparison(p)),
+        words: target_words(
+            &prompts
+                .iter()
+                .map(String::as_str)
+                .chain(w.words.iter().map(|w| w.word.as_str()))
+                .collect::<Vec<_>>(),
+        ),
         prompts,
         target: TARGET_WARMUP.to_string(),
         detail: format!(
@@ -757,6 +779,7 @@ pub(super) async fn step_scaffolds(
             items: t.items.clone(),
             prompts: t.prompts.clone(),
             compares: t.compares,
+            words: t.words.clone(),
         })
         .collect();
     let fake_context = json!({

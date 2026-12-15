@@ -455,6 +455,7 @@ fn a_word_bank_that_starts_with_its_label_prints_the_label_once() {
                 origin: Origin::Ai,
                 heading: None,
                 bank: None,
+                review: Vec::new(),
             }],
             ..Block::default()
         }],

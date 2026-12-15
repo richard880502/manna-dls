@@ -437,6 +437,9 @@ async fn save_generated(
     // one block to the next (issue #544): made sure of here, once, on what the model wrote.
     let frames_replaced = super::frames::rotate_share_frames(&mut content);
     let steps_dropped = super::assemble::drop_repeated_steps(&mut content);
+    // The steps that use a detail their questions lack stay, and the teacher is asked about
+    // them (issue #584).
+    let steps_flagged = super::assemble::settle_review(&mut content);
     let saved = store::save(db, ws.id, &content, None, &store::VersionSource::Generate).await?;
     store::set_generated(db, ws.id).await?;
     // Left while it was being made: the bell says it is done (issue #547).
@@ -457,6 +460,7 @@ async fn save_generated(
         "blocks": content.blocks.len(), "levels": content.levels,
         "core_used": run.input.core.is_some(),
         "frames_replaced": frames_replaced, "steps_dropped": steps_dropped,
+        "steps_flagged": steps_flagged,
     });
     if let (Some(d), Value::Object(extra)) = (details.as_object_mut(), extra) {
         d.extend(extra);

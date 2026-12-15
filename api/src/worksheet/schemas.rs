@@ -237,6 +237,10 @@ pub struct RawSupport {
 pub struct RawProcedure {
     pub kind: String,
     pub steps_en: Vec<String>,
+    /// The steps (of `steps_en`) that use a detail none of the block's questions has (#584):
+    /// the check's output, never asked of the model.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub review: Vec<String>,
 }
 
 /// A sentence frame for one question of the block: `item_no` is the question's number in the

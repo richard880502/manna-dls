@@ -404,6 +404,12 @@
   margin: 0;
 }
 
+.ws-step-review {
+  margin: var(--space-3xs) 0 0;
+  font-size: var(--text-xs);
+  color: var(--color-warn-ink);
+}
+
 .ws-printed-as {
   margin: var(--space-3xs) 0 0;
   font-size: var(--text-xs);

@@ -440,6 +440,7 @@ mod item_frame_tests {
             procedural: vec![RawProcedure {
                 kind: KIND_STEPS.into(),
                 steps_en: vec!["Read.".into(), "Write.".into()],
+                review: Vec::new(),
             }],
             item_frames: vec![
                 RawItemFrame {
@@ -566,6 +567,7 @@ mod item_ref_tests {
             origin: Origin::Ai,
             heading: None,
             bank: None,
+            review: Vec::new(),
         }
     }
 
@@ -847,6 +849,7 @@ mod exit_ticket_steps_tests {
             origin,
             heading: None,
             bank: None,
+            review: Vec::new(),
         }
     }
 

@@ -1422,3 +1422,45 @@ fn the_overlay_marks_what_a_version_adds_and_counts_it() {
         "absent from every other sheet"
     );
 }
+
+#[test]
+fn settle_review_drops_stale_entries_and_notes_each_block() {
+    let scaffold = |steps: &[&str], review: &[&str]| Scaffold {
+        id: "sp".into(),
+        kind_type: ScaffoldType::Procedural,
+        kind: KIND_STEPS.into(),
+        steps: steps.iter().map(|s| s.to_string()).collect(),
+        review: review.iter().map(|s| s.to_string()).collect(),
+        ..Scaffold::default()
+    };
+    let block = |title: &str, scaffold: Scaffold| Block {
+        enabled: true,
+        title: title.into(),
+        scaffolds: vec![scaffold],
+        ..Block::default()
+    };
+    let mut content = Content {
+        blocks: vec![
+            block(
+                "Roof gardens",
+                scaffold(&["Read.", "Find the birds."], &["Find the birds.", "Gone."]),
+            ),
+            block(
+                "Other",
+                scaffold(&["Read.", "Write."], &["Rewritten step."]),
+            ),
+        ],
+        ..Content::default()
+    };
+    assert_eq!(settle_review(&mut content), 1);
+    assert_eq!(
+        content.blocks[0].scaffolds[0].review,
+        vec!["Find the birds."]
+    );
+    assert!(content.blocks[1].scaffolds[0].review.is_empty());
+    assert_eq!(content.notices.len(), 1, "{:?}", content.notices);
+    assert!(
+        content.notices[0].contains("Roof gardens")
+            && content.notices[0].contains("Find the birds.")
+    );
+}

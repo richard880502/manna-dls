@@ -1308,6 +1308,7 @@ fn scaffolds_need_a_procedure_and_must_not_give_the_answer() {
     let steps = |s: &[&str]| RawProcedure {
         kind: "清楚的分步指示及完成順序".into(),
         steps_en: s.iter().map(|x| x.to_string()).collect(),
+        review: Vec::new(),
     };
     let raw = RawScaffolds {
         scaffolds: vec![
@@ -1372,7 +1373,7 @@ fn scaffolds_need_a_procedure_and_must_not_give_the_answer() {
     // No questions are given here, so there is nothing for the steps to match (#584).
     for expected in SCAFFOLD_CHECKS
         .into_iter()
-        .filter(|c| *c != CHECK_STEPS_MATCH)
+        .filter(|c| *c != CHECK_STEPS_MATCH && *c != CHECK_STEPS_GROUNDED)
     {
         assert!(names.contains(&expected), "{expected} in {names:?}");
     }
@@ -1412,6 +1413,7 @@ fn chinese_glosses_are_taken_out_of_a_word_bank() {
             procedural: vec![RawProcedure {
                 kind: "清楚的分步指示及完成順序".into(),
                 steps_en: vec!["Read.".into(), "Write.".into()],
+                review: Vec::new(),
             }],
         }],
     };
@@ -1442,6 +1444,7 @@ fn scaffold_targets_are_matched_however_they_are_spelled() {
         procedural: vec![RawProcedure {
             kind: "清楚的分步指示及完成順序".into(),
             steps_en: vec!["Read.".into(), "Write.".into()],
+            review: Vec::new(),
         }],
     };
     assert_eq!(
@@ -2938,4 +2941,139 @@ fn steps_for_replaced_questions_keep_only_what_fits() {
         "In contrast to the day, it is dark.",
     )];
     assert_eq!(steps_for_questions(&three, &by_answer), three);
+}
+
+// ---- steps use their own questions' details (#584)
+
+#[test]
+fn a_step_word_ties_to_its_questions_or_is_flagged() {
+    let target = target_words(&[
+        "What can people grow in a rooftop garden?",
+        "Tomatoes and herbs.",
+    ]);
+    let cases: [(&str, Vec<&str>); 5] = [
+        ("Find the names of the birds.", vec!["bird"]),
+        ("Underline the plants people grow.", vec![]),
+        ("Read paragraph 2 again.", vec![]),
+        ("Check your answers with a partner.", vec![]),
+        ("Find the tomatoes and the birds.", vec![]),
+    ];
+    for (step, expected) in cases {
+        assert_eq!(ungrounded_words(step, &target), expected, "step: {step}");
+    }
+}
+
+#[test]
+fn a_step_with_a_detail_its_questions_lack_stays_for_the_teacher() {
+    // issue #584: a step about birds over questions about what grows in a rooftop garden.
+    let passage = [P1, P2, P3].join("\n");
+    let codes = crate::worksheet::bloom::paragraph_codes(3);
+    let ctx = analyze_ctx(&passage, &codes, 1);
+    let raw = RawBloomLevel {
+        instructions: String::new(),
+        steps: vec![
+            "Read the question about the rooftop garden.".into(),
+            "Find the names of the birds.".into(),
+            "Write your answer.".into(),
+        ],
+        example: String::new(),
+        items: vec![bloom_item(
+            FMT_SHORT,
+            "What can people grow in a rooftop garden?",
+            &[],
+            "Tomatoes and herbs.",
+            "",
+        )],
+    };
+    let e = evaluate_bloom_level(&raw, &ctx);
+    assert!(e.needs_repair(), "{:?}", e.results);
+    assert!(
+        e.results
+            .iter()
+            .any(|r| r.name == CHECK_STEPS_GROUNDED && !r.passed),
+        "{:?}",
+        e.results
+    );
+    let out = e.output.as_ref().expect("the question is kept");
+    let bird = "Find the names of the birds.".to_string();
+    assert_eq!(out.steps.len(), 3, "{:?}", out.steps);
+    assert!(out.steps.contains(&bird));
+    assert_eq!(out.steps_review, vec![bird]);
+}
+
+#[test]
+fn steps_that_use_their_questions_details_pass() {
+    let passage = [P1, P2, P3].join("\n");
+    let codes = crate::worksheet::bloom::paragraph_codes(3);
+    let ctx = analyze_ctx(&passage, &codes, 1);
+    let raw = RawBloomLevel {
+        instructions: String::new(),
+        steps: vec![
+            "Read the question about the rooftop garden.".into(),
+            "Underline the plants people grow.".into(),
+            "Write your answer.".into(),
+        ],
+        example: String::new(),
+        items: vec![bloom_item(
+            FMT_SHORT,
+            "What can people grow in a rooftop garden?",
+            &[],
+            "Tomatoes and herbs.",
+            "",
+        )],
+    };
+    let e = evaluate_bloom_level(&raw, &ctx);
+    assert!(
+        e.results
+            .iter()
+            .any(|r| r.name == CHECK_STEPS_GROUNDED && r.passed),
+        "{:?}",
+        e.results
+    );
+    let out = e.output.as_ref().expect("the question is kept");
+    assert_eq!(out.steps.len(), 3);
+    assert!(out.steps_review.is_empty(), "{:?}", out.steps_review);
+}
+
+#[test]
+fn procedural_steps_are_never_flagged() {
+    // A step that only says how to work must not be flagged whatever the text is about.
+    let target = target_words(&[
+        "How do bees make honey?",
+        "Bees collect nectar from flowers.",
+    ]);
+    let steps = [
+        // The fake provider's own steps.
+        "Step 1: Think about the questions on your own.",
+        "Step 2: Share your ideas with a partner.",
+        "Step 1: Read the paragraph on your own.",
+        "Step 2: Underline the words that help you answer.",
+        "Step 3: Write your answers, then check with a partner.",
+        "Underline the sentence that tells the main idea.",
+        "Circle two details that support it.",
+        "Read the questions first.",
+        "Read the text again and underline the words that help you.",
+        "Write your answers, then check them against the text.",
+        "Read the question first.",
+        "Write your answer. Use the support under the question if you need it.",
+        "Identify the main idea in the first sentence.",
+        "Use one detail from the text as evidence.",
+        // Others.
+        "Discuss your ideas with your group and agree on one answer.",
+        "Reread the paragraph slowly and mark the key words.",
+        "Skim the text, then scan it for the answer.",
+        "Ask your partner to check your work.",
+        "Read the question aloud and decide what it asks you to do.",
+    ];
+    for step in steps {
+        assert_eq!(
+            ungrounded_words(step, &target),
+            Vec::<String>::new(),
+            "step: {step}"
+        );
+    }
+    assert_eq!(
+        ungrounded_words("Find the names of the birds.", &target),
+        vec!["bird"]
+    );
 }

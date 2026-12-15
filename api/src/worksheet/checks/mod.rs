@@ -15,14 +15,14 @@ use items::{
 };
 #[cfg(test)]
 use scaffolds::SCAFFOLD_CHECKS;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::LazyLock;
 #[cfg(test)]
 use tiered::english_function;
 
 use crate::checks::CheckResult;
 use crate::text::clip_chars;
-use crate::text::{clean_markup, locate_verbatim, norm};
+use crate::text::{clean_markup, locate_verbatim, norm, tokenize};
 use crate::worksheet::Bloom;
 use regex::Regex;
 
@@ -47,8 +47,8 @@ pub(crate) use super::frames::{
 };
 pub use super::frames::{open_format, without_own_number, BLANK, FRAME_TASK};
 pub use bloom::{
-    evaluate_bloom_check, evaluate_bloom_level, formats_named, steps_for_questions, BloomCtx,
-    CleanBloomItem, CleanBloomLevel, CleanLinking, Judged,
+    evaluate_bloom_check, evaluate_bloom_level, formats_named, steps_for_questions,
+    steps_to_review, BloomCtx, CleanBloomItem, CleanBloomLevel, CleanLinking, Judged,
 };
 pub use exit::{evaluate_exit, evaluate_exit_items, uncovered_objectives, ExitCtx};
 pub(crate) use items::normalize_choice;
@@ -101,6 +101,84 @@ pub fn asks_comparison(text: &str) -> bool {
 /// is left out: a hint is what is being checked. (The checked items carry no sentence frame.)
 pub fn question_compares(prompt: &str, answer: &str) -> bool {
     asks_comparison(prompt) || asks_comparison(answer)
+}
+
+/// Words a warm-up question uses whatever the text is about: they do not tie it to the text.
+/// Run through [`tokenize`] like the question, so both have the same stems.
+pub(super) const GENERIC_WORDS: &str =
+    "know knew look find found name think thought where when which who \
+    whom why people person thing something anything everything someone anyone everyone write \
+    tell talk share listen partner group class classmate read reading text story passage title \
+    picture photo ever time make want need good way many much also only really today already \
+    down answer question word sentence idea guess like favorite favourite usually often never \
+    always first last give take come feel similar situation experience happen happened kind \
+    example important different theirs";
+
+pub(super) static GENERIC: LazyLock<HashSet<String>> =
+    LazyLock::new(|| tokenize(GENERIC_WORDS).into_iter().collect());
+
+/// The Latin words of `text` that could tie it to a topic (no stopwords, no generic words).
+pub(super) fn content_words(text: &str) -> Vec<String> {
+    tokenize(text)
+        .into_iter()
+        .filter(|t| t.chars().all(|c| c.is_ascii_alphabetic()) && !GENERIC.contains(t))
+        .collect()
+}
+
+/// `word` is one of the text's words, or shares its start with one (garden, gardening; roof,
+/// rooftop), counting only starts of four letters or more.
+pub(super) fn in_text(word: &str, text_words: &[String]) -> bool {
+    text_words.iter().any(|t| {
+        t == word
+            || (t.len().min(word.len()) >= 4
+                && (t.starts_with(word) || word.starts_with(t.as_str())))
+    })
+}
+
+/// Words a step uses whatever the text is about (how to work, not what about): they do not tie
+/// a step to its questions (#584).
+const STEP_WORDS: &str = "step steps paragraph paragraphs line lines underline highlight circle \
+    box mark label check answer answers question questions sentence sentences word words key \
+    clue clues detail details main idea ideas note notes list number numbers order first second \
+    third next then finally before after again back carefully own use using quote evidence \
+    support supports reason reasons explain describe choose pick fill blank blanks complete copy \
+    draw match table chart organizer organiser frame example examples part parts end beginning \
+    middle start information fact facts text title picture partner group share help helps under \
+    best short long against aloud loud above below across through during without between among \
+    within every whole together yourself slowly quickly sure ready least ask try work show decide \
+    discuss agree disagree opinion understand remember imagine notice speak say mean meaning \
+    means topic theme reread skim scan predict connect link linking locate search spot point \
+    points summarize summarise summary retell paraphrase phrase phrases vocabulary column \
+    columns row rows cell cells page side full correct finish finished begin stop pair pairs \
+    teacher prompt task tasks activity activities worksheet tick writing count add sort \
+    organize organise identify";
+
+static STEP_GENERIC: LazyLock<HashSet<String>> =
+    LazyLock::new(|| tokenize(STEP_WORDS).into_iter().collect());
+
+/// The check that a step's details are in its own questions (#584).
+pub const CHECK_STEPS_GROUNDED: &str = "steps_grounded";
+
+/// The content words of what a step serves (its questions, answers, evidence; a warm-up's
+/// questions and key words), to tie each step to (#584).
+pub fn target_words(texts: &[&str]) -> Vec<String> {
+    content_words(&texts.join(" "))
+}
+
+/// The content words of `step` that tie it to nothing in `target` (a word or a word sharing its
+/// first four letters, as [`in_text`]): empty when the step names no content word, or names at
+/// least one its target has. #574's rule, for steps (#584).
+pub fn ungrounded_words(step: &str, target: &[String]) -> Vec<String> {
+    let mut words: Vec<String> = Vec::new();
+    for w in content_words(step) {
+        if !STEP_GENERIC.contains(&w) && !words.contains(&w) {
+            words.push(w);
+        }
+    }
+    if words.is_empty() || target.is_empty() || words.iter().any(|w| in_text(w, target)) {
+        return Vec::new();
+    }
+    words
 }
 
 /// Collects failures per check, in the order the checks are declared.
