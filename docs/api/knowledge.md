@@ -319,7 +319,7 @@ fused = 1.0 × (關鍵字分數 / 本次最高關鍵字分數) / (60 + 關鍵字
 | `audio` | `.mp3` `.m4a` `.wav` | 30 MB | 保存、瀏覽器內建播放器（可拖曳）；不分析 |
 | `video` | `.mp4` `.webm` | 100 MB | 同上 |
 | `text` | （貼上） | 50,000 字 | 程式分段 |
-| `link` | （網址） | 2,000 字元 | 只存網址、標題、來源說明；**不抓取網頁** |
+| `link` | （網址） | 2,000 字元 | 只存網址、標題、來源說明；**不抓取網頁**。要出題時老師把內文貼進同一份教材（見「修改課文」，#583） |
 
 - 每位教師：檔案合計 1 GB、教材 300 份（任何類型）。上傳時同時最多處理 2 個（其餘排隊）。
 - 先看副檔名，再看檔頭（magic bytes）：副檔名對但內容不符（例如改名的執行檔、叫 `.png` 的 HTML）→ 400。`.doc`、`.ppt`、`.svg`、`.html` 等一律不收。
@@ -382,7 +382,7 @@ interface MaterialAnnotation {
 | POST | `/api/materials` | `{ kind: "text", title?, source_note?, text, lesson_id? }` 或 `{ kind: "link", title?, source_note?, url, lesson_id? }` | `MaterialDetail` |
 | POST | `/api/materials/upload` | `multipart/form-data`：`file`（必填）、`title`、`source_note`、`lesson_id`；`read_layout=true` 只有初稿檢核的上傳會送（PDF 一律先用 OCR 讀版面，見「初稿檢核：上傳的初稿怎麼分區塊」） | `MaterialDetail`，同一份檔案已在教材庫時加 `reused: true`；`read_layout=true` 而沒有讀版面時加 `draft_note: { reason, message }`（見「初稿檢核」的「上傳表單」）。`title` 空白時用檔名。儲存未設定 → 503 `unavailable`「這個環境還沒有設定檔案儲存空間…」 |
 | GET | `/api/materials/:id` | – | `MaterialDetail` |
-| PUT | `/api/materials/:id` | `{ title?, source_note?, text?, url? }` | `MaterialDetail`。`text` 只限貼上的教材（不能改成空白：不要了請刪除），`url` 只限網址教材 |
+| PUT | `/api/materials/:id` | `{ title?, source_note?, text?, url? }` | `MaterialDetail`。`text` 只限貼上的教材和網址教材（網址教材貼上的內文就地存入，網址保留，#583；不能改成空白：不要了請刪除），`url` 只限網址教材 |
 | DELETE | `/api/materials/:id` | – | `{ deleted: true, annotations: number, lessons: number[] }`（見「刪除」） |
 | POST | `/api/materials/:id/file-link` | – | `{ url, expires_at }`：給 `<img>`／`<audio>`／`<video>` 用的 60 分鐘連結（見下）。沒有原檔 → 404 |
 | GET | `/api/materials/:id/file` | Bearer 權杖，或 `?t=<file-link 的權杖>`；`?download=1` 改為下載；支援 `Range: bytes=…` | 原檔（200 或 206；範圍不合 416） |
@@ -426,7 +426,7 @@ Rust 端：`materials::annotations::shared_with_ai(db, teacher_id, material_id)`
 - 貼上：課例目前的教材是貼上的、且沒有其他課例或學習單在用 → **就地修改**（revision + 1，舊文字不保留）；否則建立一份新的貼上教材，段落 id 接續原本的教材（文字沒變的段落沿用 id）。
 - 換教材時，SOP 內容裡指向舊教材段落的參照改名為 `m<舊教材 id>-p3`，換回來時復原；前端把找不到的段落顯示為「原段落已變更」。
 - 教材不再隨 SOP 版本保存：舊版本顯示的是教材**現在**的樣子（`material_version_no` 是當時的修訂次數）。這是硬刪除規則的必然結果。
-- 沒有文字的教材（圖片、影音、網址、掃描的 PDF）可以是第 1 步的教材，但請 Manna 分析時回 400「這份教材沒有可以讀的文字…」。
+- 沒有文字的教材（圖片、影音、還沒貼上內文的網址、掃描的 PDF）可以是第 1 步的教材，但請 Manna 分析時回 400「這份教材沒有可以讀的文字…」。
 - AI 紀錄：第 3 步課綱檢索的查詢字串改為只記教師自己的文字與教材的字數＋雜湊（`retrieval_logs.query_text`、`input_snapshot.retrieval.query`）；工作列多 `material_id`。
 
 ## 舊資料搬遷（`0009_materials.sql`）
@@ -458,6 +458,7 @@ Rust 端：`materials::annotations::shared_with_ai(db, teacher_id, material_id)`
   - 1100px 以下 pane 改為蓋在頁面上；760px 以下兩種都是全螢幕的教材頁，頂端固定「收起教材」。
   - 內容：印刷樣式、頁邊段落編號、PDF 頁碼分隔、註記（藍色底線＋藍色淡底小塊，絕不用金色）、選取文字出現「加註記」、提供給 AI、修改、隱藏／顯示隱藏的註記、刪除（頁內確認）、重新確認位置；圖片／音訊／影片以瀏覽器內建元件預覽，可下載原檔；網址教材顯示連結（新分頁開啟）。
 - **備課庫 → 教材**：列出教材（類型、段數、頁數、大小、註記數、用在哪些課例）、上傳檔案／貼上文字／加入網址（每種都有隱私與著作權提醒）、改名、永久刪除（頁內確認）。
+- **我的教材的網址卡片**（#583）：還沒有內文的網址教材，「用這篇出題」換成「貼上內文後出題」，下面一直顯示「網址只會收藏連結，出題需要課文內文」（也是按鈕的無障礙說明，不靠滑鼠移上去）。按了開啟貼文視窗，帶入教材標題、顯示來源網址；存好後清單重新讀取，這張卡的「用這篇出題」選單自動打開、焦點在第一個工具。取消不送出；存檔失敗時原因留在視窗裡，教材不變、也不新增教材。
 - **課例第 1 步**：貼上文字、從教材庫選、上傳檔案；有教材時可修改（貼上的）、換一份、從這個課例移除；教材被刪除時顯示「教材已刪除」。
 
 ---
@@ -761,7 +762,7 @@ interface PrepTurn {
 
 ## 修改課文
 
-- 貼上的教材（`origin = "paste"`）：`PUT /api/materials/:id` `{ title?, text, edit_from? }`（`edit_from`：`home`／`prep_session`／`worksheet`／`library`，只寫進研究紀錄，其他值忽略）。就地修改並重新分段，沒變的段落沿用 `id`。上傳的檔案不能改文字（原本的 400 訊息）：網頁改提供「只選要用的段落」或「換一份教材」／「回上一步」。
+- 貼上的教材（`origin = "paste"`）和網址教材（`origin = "url"`，#583：網址只收藏連結，老師貼上內文後就地存進同一份教材，網址、`kind = "link"` 都不變，之後就能出題）：`PUT /api/materials/:id` `{ title?, text, edit_from? }`（`edit_from`：`home`／`prep_session`／`worksheet`／`library`，只寫進研究紀錄，其他值忽略）。就地修改並重新分段，沒變的段落沿用 `id`。上傳的檔案不能改文字（原本的 400 訊息）：網頁改提供「只選要用的段落」或「換一份教材」／「回上一步」。
 - 首頁：貼上的文字還沒存進教材庫，「修改課文」重新開啟貼上視窗（文字還在）；已在教材庫的用文字編輯視窗。
 - 備課對話：編輯視窗存好後，對話讀的是教材庫的最新文字；選過的段落若有被改掉，只留還在的（全沒了就改回全部）。失敗的輪次的按鈕變成「重新產生」。
 - 學習單頁：學習單的教材是一份複本，編輯後網頁再呼叫 `PUT /api/worksheets/:id/material-selection` 重新取一次複本（保留還在的選段）。
