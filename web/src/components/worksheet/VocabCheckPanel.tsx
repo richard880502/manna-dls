@@ -135,7 +135,7 @@ export function VocabCheckPanel({ id, ctl }: { id: number; ctl: VocabCheck }) {
       {check && (
         <>
           {" "}
-          分析的是「{LEVEL_LABEL[check.level]}」學生版第 {check.version_no} 版（{shortDateTime(check.checked_at)}）。
+          分析的是{levels.length > 1 ? `「${LEVEL_LABEL[check.level]}」` : ""}學生版第 {check.version_no} 版（{shortDateTime(check.checked_at)}）。
         </>
       )}
     </p>
@@ -157,16 +157,18 @@ export function VocabCheckPanel({ id, ctl }: { id: number; ctl: VocabCheck }) {
           void analyse();
         }}
       >
-        <label htmlFor={`${ids}-level`}>
-          版本
-          <select id={`${ids}-level`} value={level ?? ""} onChange={(e) => setLevel(e.target.value as WsLevel)}>
-            {levels.map((l) => (
-              <option key={l} value={l}>
-                {LEVEL_LABEL[l]}
-              </option>
-            ))}
-          </select>
-        </label>
+        {levels.length > 1 && (
+          <label htmlFor={`${ids}-level`}>
+            版本
+            <select id={`${ids}-level`} value={level ?? ""} onChange={(e) => setLevel(e.target.value as WsLevel)}>
+              {levels.map((l) => (
+                <option key={l} value={l}>
+                  {LEVEL_LABEL[l]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <label htmlFor={`${ids}-target`}>
           目標級別
           <select id={`${ids}-target`} value={target} onChange={(e) => setTarget(Number(e.target.value))}>

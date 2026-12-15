@@ -32,7 +32,9 @@ export function VersionMenu({
   const opener = useRef<HTMLElement | null>(null);
   const returnFocus = useCallback(() => (opener.current?.isConnected ? opener.current : null), []);
   const state = ws.state;
-  if (!state) return null;
+  // #572: version 0 is the empty version a worksheet is created with, before Manna writes it: nothing
+  // to name or browse yet. (A sheet whose blocks the teacher deleted keeps its menu, to restore one.)
+  if (!state || state.version_no === 0) return null;
 
   const open = (kind: "name" | "history", item: HTMLButtonElement, close: () => void) => {
     if (blockedReason) return;

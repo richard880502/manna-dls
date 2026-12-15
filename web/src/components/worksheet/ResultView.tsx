@@ -6,7 +6,6 @@ import type { WsAudience, WsBlock, WsLevel } from "../../api/types";
 import {
   AUDIENCE_LABEL,
   BLOCK_KIND_LABEL,
-  LEVEL_LABEL,
   editedOrigin,
   levelWithCode,
   newBlock,
@@ -190,7 +189,7 @@ export function ResultView({
       {tagged > 0 && (
         <section className="ws-bloom" aria-label="Bloom 層次">
           <p className="ws-sub">
-            Bloom 層次：{LEVEL_LABEL[current]}共 {bloomTally.total} 題
+            Bloom 層次：{levels.length > 1 ? levelWithCode(current, code) : ""}共 {bloomTally.total} 題
           </p>
           <BloomDistribution tally={bloomTally} filter={filter} onFilter={setBloomFilter} />
           {filter !== null && (

@@ -645,6 +645,11 @@ impl VersionSource {
 
 /// Appends a version in `tx`, whose worksheet row the caller has locked ([`lock`]). Versions are
 /// only ever appended.
+///
+/// A `Created` version with no blocks (a worksheet made empty, e.g. from the prep chat before
+/// Manna writes anything) is stored as version 0, so the teacher's first content is 第 1 版
+/// (#572). The empty version keeps its row; nothing is renumbered. Every other insert takes the
+/// next number, and a worksheet created with content (a community copy) still starts at 1.
 pub(crate) async fn insert_version(
     tx: &mut Transaction<'_, Postgres>,
     worksheet_id: i64,
@@ -655,8 +660,9 @@ pub(crate) async fn insert_version(
     let source_json = serde_json::to_value(source).map_err(anyhow::Error::from)?;
     let row: VersionRow = sqlx::query_as(&format!(
         "INSERT INTO worksheet_versions (worksheet_id, version_no, content, cause, source, pictures)
-         VALUES ($1, (SELECT COALESCE(MAX(version_no), 0) + 1 FROM worksheet_versions
-                       WHERE worksheet_id = $1), $2, $3, $4,
+         VALUES ($1, CASE WHEN $5 THEN 0
+                          ELSE (SELECT COALESCE(MAX(version_no), 0) + 1 FROM worksheet_versions
+                                 WHERE worksheet_id = $1) END, $2, $3, $4,
                  (SELECT COALESCE(jsonb_object_agg(slot_id, id), '{{}}'::jsonb)
                     FROM worksheet_images WHERE worksheet_id = $1 AND current))
          RETURNING {VERSION_COLS}"
@@ -665,6 +671,7 @@ pub(crate) async fn insert_version(
     .bind(json)
     .bind(source.column_cause())
     .bind(source_json)
+    .bind(matches!(source, VersionSource::Created) && content.blocks.is_empty())
     .fetch_one(&mut **tx)
     .await?;
     sqlx::query("UPDATE worksheets SET updated_at = now() WHERE id = $1")

@@ -82,6 +82,16 @@ export function versionCode(
   return i < 0 ? null : String.fromCharCode(65 + i);
 }
 
+/**
+ * The worksheet's versions in the order of the codes their student sheets print (A, B, C; #572),
+ * so the tabs read like the paper; as given when there is only one version.
+ */
+export function levelsByCode(levels: readonly WsLevel[], studentOrder: readonly WsLevel[] = []): WsLevel[] {
+  if (levels.length < 2) return [...levels];
+  const codeOf = (l: WsLevel) => versionCode(levels, l, studentOrder) ?? "";
+  return [...levels].sort((a, b) => codeOf(a).localeCompare(codeOf(b)));
+}
+
 /** What the student sheet prints: 「Version A」 (「Version」 keeps it apart from the block letters). */
 export const studentVersionName = (code: string) => `Version ${code}`;
 

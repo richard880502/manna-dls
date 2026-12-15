@@ -1145,7 +1145,7 @@ async fn a_run_without_an_exit_ticket_is_running_until_its_worksheet_is_saved() 
         .await;
     assert_eq!(s, StatusCode::OK, "{polled}");
     assert_eq!(polled["running"], true, "{polled}");
-    assert_eq!(polled["version_no"], 1, "{polled}");
+    assert_eq!(polled["version_no"], 0, "{polled}");
     // As after a written exit ticket: its steps have ended, none of them failed, and the step
     // that is not run is not listed.
     let steps = polled["progress"]["steps"].as_array().unwrap();

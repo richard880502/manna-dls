@@ -94,6 +94,30 @@ async fn restore(
 }
 
 #[tokio::test]
+async fn a_worksheet_made_empty_numbers_its_first_content_one() {
+    let dir = TempDir::new();
+    let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
+    let t = app.teacher("T-VER-0", "general").await;
+    let ws = app.session_with_worksheet(&t).await;
+    let state = worksheet(&app, &t, ws).await;
+    assert_eq!(state["version_no"].as_i64().unwrap(), 1);
+
+    let (s, list) = app
+        .get(&format!("/api/worksheets/{ws}/versions"), Some(&t))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{list}");
+    let list = list.as_array().unwrap();
+    let nos: Vec<i64> = list
+        .iter()
+        .map(|v| v["version_no"].as_i64().unwrap())
+        .collect();
+    assert_eq!(nos, vec![1, 0], "{list:?}");
+    assert_eq!(list[0]["empty"], false);
+    assert_eq!(list[1]["cause"], "created");
+    assert_eq!(list[1]["empty"], true);
+}
+
+#[tokio::test]
 async fn versions_are_listed_readable_and_restorable_as_a_new_version() {
     let dir = TempDir::new();
     let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
@@ -124,7 +148,7 @@ async fn versions_are_listed_readable_and_restorable_as_a_new_version() {
         .map(|v| v["version_no"].as_i64().unwrap())
         .collect();
     assert_eq!(nos[0], latest_no);
-    assert_eq!(*nos.last().unwrap(), 1);
+    assert_eq!(*nos.last().unwrap(), 0);
     assert!(nos.windows(2).all(|w| w[0] > w[1]));
     assert_eq!(list[0]["cause"], "edit");
     let last = list.as_array().unwrap().last().unwrap();
@@ -162,7 +186,7 @@ async fn versions_are_listed_readable_and_restorable_as_a_new_version() {
         )
         .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
-    let (s, v) = restore(&app, &t, ws, 1, latest_no).await;
+    let (s, v) = restore(&app, &t, ws, 0, latest_no).await;
     assert_eq!(s, StatusCode::CONFLICT, "{v}");
     assert!(v.to_string().contains("沒有任何區塊"), "{v}");
     let (s, _) = restore(&app, &other, ws, first_no, latest_no).await;
@@ -184,7 +208,7 @@ async fn versions_are_listed_readable_and_restorable_as_a_new_version() {
     assert_eq!(done["worksheet"]["version_no"], latest_no + 1);
     assert_eq!(
         done["worksheet"]["versions_count"].as_i64().unwrap(),
-        latest_no + 1
+        latest_no + 2
     );
     let (cause, source): (String, Value) = sqlx::query_as(
         "SELECT cause, source FROM worksheet_versions WHERE worksheet_id = $1 AND version_no = $2",
@@ -202,7 +226,7 @@ async fn versions_are_listed_readable_and_restorable_as_a_new_version() {
     let (_, list) = app
         .get(&format!("/api/worksheets/{ws}/versions"), Some(&t))
         .await;
-    assert_eq!(list.as_array().unwrap().len() as i64, latest_no + 1);
+    assert_eq!(list.as_array().unwrap().len() as i64, latest_no + 2);
     let (_, old) = app
         .get(
             &format!("/api/worksheets/{ws}/versions/{}/sheet?{q}", latest_no),
@@ -302,5 +326,5 @@ async fn restoring_waits_while_manna_or_a_chat_turn_works() {
             .fetch_one(&app.db)
             .await
             .unwrap();
-    assert_eq!(count, latest);
+    assert_eq!(count, latest + 1);
 }

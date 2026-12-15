@@ -18,7 +18,7 @@ import type {
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { prepConfig } from "../lib/prep";
 import { autosaveConfig } from "../lib/useAutosave";
-import { emptySettings, levelWithCode, versionCode } from "../lib/worksheet";
+import { emptySettings, levelWithCode, levelsByCode, versionCode } from "../lib/worksheet";
 import { prepSession, prepTurn } from "../test/fixtures/prep";
 import { worksheetContent, worksheetState, wsBlock, wsItem, wsSheet } from "../test/fixtures/worksheet";
 import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
@@ -127,6 +127,14 @@ describe("差異化學習單: neutral codes and per-version support", () => {
     // The screen names a version by its level and the code its paper prints (#538).
     expect(levelWithCode("basic", "A")).toBe("基礎版（A）");
     expect(levelWithCode("standard", null)).toBe("一般版");
+    // The tabs follow the codes, so the letters read in order like the paper (#572).
+    expect(levelsByCode(["basic", "standard", "advanced"], ["basic", "advanced", "standard"])).toEqual([
+      "basic",
+      "advanced",
+      "standard",
+    ]);
+    expect(levelsByCode(["basic", "standard", "advanced"])).toEqual(["basic", "standard", "advanced"]);
+    expect(levelsByCode(["standard"], [])).toEqual(["standard"]);
   });
 
   it("the editor names a student sheet by its code and edits the version's support and scoring", async () => {
