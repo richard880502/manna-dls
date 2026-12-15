@@ -342,6 +342,11 @@ pub struct Scaffold {
     /// (「Linking words for …: …」), which prints as it is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bank: Option<WordBank>,
+    /// Steps Manna wrote with a detail none of the block's questions has (#584): shown in the
+    /// editor as 「請老師確認」, never printed. Each is one of `steps`; one the teacher rewrites
+    /// is no longer there, so it is no longer asked about.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub review: Vec<String>,
 }
 
 /// One word of a word bank.
@@ -426,6 +431,7 @@ struct ScaffoldWire {
     origin: Origin,
     heading: Option<String>,
     bank: Option<WordBank>,
+    review: Vec<String>,
 }
 
 impl From<ScaffoldWire> for Scaffold {
@@ -442,6 +448,7 @@ impl From<ScaffoldWire> for Scaffold {
             origin: w.origin,
             heading: w.heading,
             bank: w.bank,
+            review: w.review,
         };
         s.sync_bank();
         s
@@ -1020,6 +1027,14 @@ impl Content {
             }
             for s in b.scaffolds.iter_mut().chain(&mut b.scaffolds_removed) {
                 max_chars("鷹架", &s.content, MAX_FIELD_CHARS)?;
+                // Only a step that is still there can be asked about (#584).
+                let mut kept: Vec<String> = Vec::new();
+                for r in std::mem::take(&mut s.review) {
+                    if s.steps.contains(&r) && !kept.contains(&r) {
+                        kept.push(r);
+                    }
+                }
+                s.review = kept;
                 if let Some(bank) = &mut s.bank {
                     bank.words.truncate(MAX_BANK_WORDS);
                     for w in &bank.words {

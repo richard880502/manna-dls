@@ -69,6 +69,11 @@ export function ScaffoldEditor({
                 }
               />
               <PrintedAs text={printedAs(stepText)} />
+              {s.review?.includes(stepText) && (
+                <p className="ws-step-review" role="note">
+                  請老師確認：這一步用到的細節，這一區的題目裡沒有。
+                </p>
+              )}
             </li>
           ))}
         </ol>

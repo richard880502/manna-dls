@@ -3,7 +3,7 @@
 use super::supports::push_new;
 use super::{
     clean, clean_all, contains_answer, has_blank_marker, hint_gives_away, mentions_frame,
-    repeated_frame_end, split_frames, Eval, Tally, CHECK_STEPS_MATCH,
+    repeated_frame_end, split_frames, Eval, Tally, CHECK_STEPS_GROUNDED, CHECK_STEPS_MATCH,
 };
 use crate::text::clip_chars;
 use crate::text::english_only;
@@ -41,6 +41,9 @@ pub struct TargetItems {
     /// Whether this target's questions ask for a comparison: a 比較資訊 block, or a prompt or
     /// reference answer that compares (#584).
     pub compares: bool,
+    /// The content words of what this target's steps serve: its questions, answers and evidence
+    /// (a warm-up's questions and key words), the details a step may use (#584).
+    pub words: Vec<String>,
 }
 
 /// Most characters of a question's own sentence frame.
@@ -109,7 +112,7 @@ pub fn item_frame(raw: &str, answer: &str) -> Result<String, String> {
     Ok(text)
 }
 
-pub(super) const SCAFFOLD_CHECKS: [&str; 7] = [
+pub(super) const SCAFFOLD_CHECKS: [&str; 8] = [
     "targets_match_blocks_and_warmup",
     "each_target_has_procedural",
     "kinds_from_spec_sets",
@@ -117,6 +120,7 @@ pub(super) const SCAFFOLD_CHECKS: [&str; 7] = [
     "no_answer_leak",
     "supports_wellformed",
     super::CHECK_STEPS_MATCH,
+    CHECK_STEPS_GROUNDED,
 ];
 
 /// Most steps a procedural scaffold of the scaffolds step keeps once directions written in a
@@ -328,10 +332,32 @@ pub fn evaluate_scaffolds(raw: &RawScaffolds, ctx: &ScaffoldsCtx<'_>) -> Eval<Ve
                         false
                     });
                 }
+                // A step with a detail none of the block's questions has stays (it may be a
+                // paraphrase), but the teacher is asked to confirm it (#584).
+                let mut review: Vec<String> = Vec::new();
+                if let Some(x) = this_target.filter(|x| !x.words.is_empty()) {
+                    for step in &steps {
+                        let off = super::ungrounded_words(step, &x.words);
+                        if off.is_empty() {
+                            continue;
+                        }
+                        t.fail(
+                            CHECK_STEPS_GROUNDED,
+                            format!(
+                                "{target} 的程序鷹架步驟「{}」提到「{}」，但這一區的題目都沒有；步驟只能用這一區題目裡的細節。請只重寫這一步，題目不要改。",
+                                clip_chars(step, 80),
+                                off.join("、")
+                            ),
+                            "",
+                        );
+                        review.push(step.clone());
+                    }
+                }
                 if !steps.is_empty() {
                     procedural.push(crate::worksheet::schemas::RawProcedure {
                         kind: p.kind.clone(),
                         steps_en: steps,
+                        review,
                     });
                 }
             }
@@ -355,6 +381,7 @@ pub fn evaluate_scaffolds(raw: &RawScaffolds, ctx: &ScaffoldsCtx<'_>) -> Eval<Ve
                         .into_iter()
                         .take(MAX_STEPS_WITH_DIRECTIONS)
                         .collect(),
+                    review: Vec::new(),
                 }),
             }
         }
@@ -708,6 +735,7 @@ mod item_frame_tests {
                 procedural: vec![crate::worksheet::schemas::RawProcedure {
                     kind: KIND_STEPS.into(),
                     steps_en: vec!["Read.".into(), "Write.".into()],
+                    review: Vec::new(),
                 }],
                 item_frames: frames
                     .iter()
@@ -741,6 +769,12 @@ mod item_frame_tests {
                 "Write about your weekend.".into(),
             ],
             compares: false,
+            words: super::super::target_words(&[
+                "Why did the match stop?",
+                "Because it rained.",
+                "Which word is a noun?",
+                "Write about your weekend.",
+            ]),
         }]
     }
 
@@ -814,6 +848,48 @@ mod item_frame_tests {
         let out = e.output.expect("a set is kept");
         assert_eq!(out[0].procedural[0].steps_en.len(), 3);
         assert_eq!(out[0].item_hints.len(), 2);
+    }
+
+    #[test]
+    fn a_warm_up_step_with_a_detail_its_questions_lack_stays_for_the_teacher() {
+        let items = vec![TargetItems {
+            target: "warm_up".into(),
+            items: Vec::new(),
+            prompts: vec!["What can people grow in a rooftop garden?".into()],
+            compares: false,
+            words: super::super::target_words(&[
+                "What can people grow in a rooftop garden?",
+                "garden",
+            ]),
+        }];
+        let mut raw = set(&[], &[]);
+        raw.scaffolds[0].target = "warm_up".into();
+        raw.scaffolds[0].procedural[0].steps_en = vec![
+            "Find the names of the birds.".into(),
+            "Talk about the garden.".into(),
+        ];
+        let e = evaluate_scaffolds(
+            &raw,
+            &ScaffoldsCtx {
+                targets: &["warm_up".to_string()],
+                answers: &[],
+                items: &items,
+                frames_required: false,
+            },
+        );
+        assert!(
+            e.results
+                .iter()
+                .any(|r| r.name == CHECK_STEPS_GROUNDED && !r.passed),
+            "{:?}",
+            e.results
+        );
+        let out = e.output.expect("a set is kept");
+        assert_eq!(out[0].procedural[0].steps_en.len(), 2);
+        assert_eq!(
+            out[0].procedural[0].review,
+            vec!["Find the names of the birds."]
+        );
     }
 
     #[test]

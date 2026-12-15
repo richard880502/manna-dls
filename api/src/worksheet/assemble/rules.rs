@@ -189,12 +189,15 @@ pub fn attach_scaffolds(
     block.scaffolds.clear();
     if let Some(set) = set {
         for (i, p) in set.procedural.iter().enumerate() {
-            block.scaffolds.push(Scaffold::procedural(
-                format!("{}-sp{}", block.id, i + 1),
-                &p.kind,
-                p.steps_en.clone(),
-                levels,
-            ));
+            block.scaffolds.push(Scaffold {
+                review: p.review.clone(),
+                ..Scaffold::procedural(
+                    format!("{}-sp{}", block.id, i + 1),
+                    &p.kind,
+                    p.steps_en.clone(),
+                    levels,
+                )
+            });
         }
         // (A question's number is the one in its id: questions that are not in every version
         // are not all in the block.)

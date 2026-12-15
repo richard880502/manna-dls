@@ -1,12 +1,10 @@
 //! Step (d): the warm-up.
 
-use super::{checked_bloom, clean, clean_prompt, Eval, Tally};
-use crate::text::{clip_chars, english_only, is_verbatim, tokenize};
+use super::{checked_bloom, clean, clean_prompt, content_words, in_text, Eval, Tally};
+use crate::text::{clip_chars, english_only, is_verbatim};
 use crate::worksheet::schemas::RawWarmup;
 use crate::worksheet::Bloom;
 use crate::worksheet::{student_tasks, ANSWER_FORMATS, FMT_CHOICE, FMT_MATCHING, FMT_SHORT};
-use std::collections::HashSet;
-use std::sync::LazyLock;
 
 // ---------------------------------------------------------------- (d) warm-up
 
@@ -68,37 +66,6 @@ const WARMUP_CHECKS: [&str; 6] = [
     "context_sentence_verbatim",
     "background_on_topic",
 ];
-
-/// Words a warm-up question uses whatever the text is about: they do not tie it to the text.
-/// Run through [`tokenize`] like the question, so both have the same stems.
-const GENERIC_WORDS: &str = "know knew look find found name think thought where when which who \
-    whom why people person thing something anything everything someone anyone everyone write \
-    tell talk share listen partner group class classmate read reading text story passage title \
-    picture photo ever time make want need good way many much also only really today already \
-    down answer question word sentence idea guess like favorite favourite usually often never \
-    always first last give take come feel similar situation experience happen happened kind \
-    example important different theirs";
-
-static GENERIC: LazyLock<HashSet<String>> =
-    LazyLock::new(|| tokenize(GENERIC_WORDS).into_iter().collect());
-
-/// The Latin words of `text` that could tie it to a topic (no stopwords, no generic words).
-fn content_words(text: &str) -> Vec<String> {
-    tokenize(text)
-        .into_iter()
-        .filter(|t| t.chars().all(|c| c.is_ascii_alphabetic()) && !GENERIC.contains(t))
-        .collect()
-}
-
-/// `word` is one of the text's words, or shares its start with one (garden, gardening; roof,
-/// rooftop), counting only starts of four letters or more.
-fn in_text(word: &str, text_words: &[String]) -> bool {
-    text_words.iter().any(|t| {
-        t == word
-            || (t.len().min(word.len()) >= 4
-                && (t.starts_with(word) || word.starts_with(t.as_str())))
-    })
-}
 
 pub fn evaluate_warmup(raw: &RawWarmup, ctx: &WarmupCtx<'_>) -> Eval<CleanWarmup> {
     let mut t = Tally::new(WARMUP_CHECKS);

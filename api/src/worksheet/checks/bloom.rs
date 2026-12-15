@@ -6,7 +6,7 @@ use super::section::{item_checks, syllable_answer_from_dictionary};
 use super::{
     checked_evidence, clean, clean_all, clean_prompt, contains_answer, hint_gives_away,
     CleanSectionItem, Eval, Evidence, ObjectiveCopy, Tally, CHECK_NOT_AN_OBJECTIVE,
-    CHECK_STEPS_MATCH,
+    CHECK_STEPS_GROUNDED, CHECK_STEPS_MATCH,
 };
 use crate::syllables;
 use crate::text::clip_chars;
@@ -75,6 +75,9 @@ pub struct CleanBloomLevel {
     /// The written steps, in the order students work (R5); empty when the model gave fewer than
     /// two usable ones (the program writes its own).
     pub steps: Vec<String>,
+    /// The written steps that use a detail none of the level's questions has (#584): they stay,
+    /// and the editor asks the teacher to confirm them. Each is one of `steps`.
+    pub steps_review: Vec<String>,
     /// A worked or partly worked example on a question that is not on the sheet ("" for none).
     pub example: String,
     /// 差異化學習單 only.
@@ -82,7 +85,7 @@ pub struct CleanBloomLevel {
     pub items: Vec<CleanBloomItem>,
 }
 
-pub(super) const BLOOM_CHECKS: [&str; 11] = [
+pub(super) const BLOOM_CHECKS: [&str; 12] = [
     "labels_from_spec_sets",
     "items_wellformed",
     "organizer_wellformed",
@@ -94,6 +97,7 @@ pub(super) const BLOOM_CHECKS: [&str; 11] = [
     "syllables_match_dictionary",
     "steps_written",
     CHECK_STEPS_MATCH,
+    CHECK_STEPS_GROUNDED,
 ];
 
 /// What a tiered level checks besides [`BLOOM_CHECKS`].
@@ -255,6 +259,8 @@ pub(super) fn clean_steps(
     answers: &[&str],
     formats: &[&str],
     compares: bool,
+    target: &[String],
+    review: &mut Vec<String>,
     t: &mut Tally,
 ) -> Vec<String> {
     let mut steps: Vec<String> = Vec::new();
@@ -305,9 +311,25 @@ pub(super) fn clean_steps(
             );
             continue;
         }
+        // A step may use only details its own questions have; one that cannot be tied to them
+        // stays (it may be a paraphrase) but the teacher is asked to confirm it (#584).
+        let off = super::ungrounded_words(&s, target);
+        if !off.is_empty() {
+            t.fail(
+                CHECK_STEPS_GROUNDED,
+                format!(
+                    "步驟「{}」提到「{}」，但這一區的題目、答案和原文依據都沒有；步驟只能用這一區題目裡的細節。請只重寫這一步，題目不要改。",
+                    clip_chars(&s, 80),
+                    off.join("、")
+                ),
+                "",
+            );
+            review.push(s.clone());
+        }
         steps.push(s);
     }
     steps.truncate(crate::worksheet::tiered::MAX_STEPS);
+    review.retain(|r| steps.contains(r));
     if steps.len() < crate::worksheet::tiered::MIN_STEPS {
         t.fail(
             "steps_written",
@@ -318,9 +340,38 @@ pub(super) fn clean_steps(
             ),
             "",
         );
+        review.clear();
         return Vec::new();
     }
     steps
+}
+
+/// The content words of what a level's kept questions say: prompt, answer, evidence and hint,
+/// the details its steps may use (#584).
+pub(super) fn level_target(items: &[CleanBloomItem]) -> Vec<String> {
+    let texts: Vec<&str> = items
+        .iter()
+        .flat_map(|i| {
+            [
+                i.item.prompt.as_str(),
+                i.item.answer.as_str(),
+                i.item.evidence.as_deref().unwrap_or(""),
+                i.hint.as_str(),
+            ]
+        })
+        .collect();
+    super::target_words(&texts)
+}
+
+/// The steps (of `steps`) that use a detail none of `questions` has (#584). `questions` are the
+/// texts of the new questions: prompt, answer, evidence, hint.
+pub fn steps_to_review(steps: &[String], questions: &[&str]) -> Vec<String> {
+    let target = super::target_words(questions);
+    steps
+        .iter()
+        .filter(|s| !super::ungrounded_words(s, &target).is_empty())
+        .cloned()
+        .collect()
 }
 
 /// The steps kept when the questions they were written for were replaced (#584): those that ask
@@ -431,7 +482,18 @@ pub fn evaluate_bloom_level(raw: &RawBloomLevel, ctx: &BloomCtx<'_>) -> Eval<Cle
         .any(|i| super::question_compares(&i.item.prompt, &i.item.answer));
     // Version 1 wrote one sentence of instructions and no steps: that is not a failure.
     if !(raw.steps.is_empty() && !out.instructions.is_empty()) {
-        out.steps = clean_steps(&raw.steps, &answers, &formats, compares, &mut t);
+        let target = level_target(&out.items);
+        let mut review = Vec::new();
+        out.steps = clean_steps(
+            &raw.steps,
+            &answers,
+            &formats,
+            compares,
+            &target,
+            &mut review,
+            &mut t,
+        );
+        out.steps_review = review;
     }
     out.example = clean_example(&raw.example, &answers, &mut t);
     if out.items.is_empty() {

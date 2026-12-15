@@ -443,6 +443,24 @@ describe("result editor", () => {
     expect(info.getByText(/這次由 Manna 決定：素材類型：閱讀文本；版本：基礎版、一般版。/)).toBeInTheDocument();
   });
 
+  it("asks the teacher to confirm a step whose detail the questions lack, until it is edited", async () => {
+    const content = generatedContent();
+    const warmup = content.blocks[0];
+    const sp = warmup?.scaffolds[0];
+    if (!warmup || !sp) throw new Error("fixture changed");
+    sp.review = ["Tell your partner."];
+    mockApi(routes(generated({ content })));
+    const user = userEvent.setup();
+    renderApp("/worksheets/5");
+    const notes = () => blockRegion("A").queryAllByRole("note").filter((n) => /請老師確認/.test(n.textContent ?? ""));
+    const second = await screen.findByRole("textbox", { name: /^步驟 2/ });
+    expect(notes()).toHaveLength(1);
+    expect(second.closest("li")).toHaveTextContent("請老師確認");
+    expect(screen.getByRole("textbox", { name: /^步驟 1/ }).closest("li")).not.toHaveTextContent("請老師確認");
+    await user.type(second, " now");
+    expect(notes()).toHaveLength(0);
+  });
+
   it("a block a step left empty is shown in the editor but not lettered or printed", () => {
     const content = generatedContent();
     content.blocks[0] = block("warmup", {

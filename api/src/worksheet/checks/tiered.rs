@@ -350,7 +350,18 @@ pub fn evaluate_tiered_level(raw: &RawTieredLevel, ctx: &BloomCtx<'_>) -> Eval<C
         .items
         .iter()
         .any(|i| super::question_compares(&i.item.prompt, &i.item.answer));
-    out.steps = clean_steps(&raw.steps, &answers, &formats, compares, &mut t);
+    let target = super::bloom::level_target(&out.items);
+    let mut review = Vec::new();
+    out.steps = clean_steps(
+        &raw.steps,
+        &answers,
+        &formats,
+        compares,
+        &target,
+        &mut review,
+        &mut t,
+    );
+    out.steps_review = review;
     out.example = clean_example(&raw.example, &answers, &mut t);
     out.linking = linking_of(&raw.linking_words, &mut t);
     if out.items.is_empty() {

@@ -276,6 +276,8 @@ export interface WsScaffold {
   heading?: string;
   /** 字詞表鷹架的字與詞性、字義；其他鷹架沒有 */
   bank?: WsWordBank;
+  /** 需要老師確認的步驟（細節在這一區的題目裡找不到，#584）；不印出 */
+  review?: string[];
 }
 
 export interface WsBlock {
