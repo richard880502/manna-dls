@@ -104,6 +104,14 @@
   margin-top: var(--space-md);
 }
 
+/* Two actions after the rows (新增一節課例, 加入已做好的學習單): side by side, wrapping. */
+.after-rows.is-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-md);
+}
+
 .page-foot {
   margin-top: var(--space-2xl);
   font-size: var(--text-sm);

@@ -306,6 +306,7 @@ pub fn api_router() -> Router<AppState> {
             "/units/{id}/lessons",
             get(lessons::list).post(lessons::create),
         )
+        .route("/units/{id}/worksheets", post(lessons::add_worksheet))
         .route("/stepwise-lessons", get(lessons::list_stepwise))
         .route(
             "/lessons/{id}",

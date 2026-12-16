@@ -94,8 +94,9 @@ interface CoreAssistOutput { level: 1 | 2 | 3; text: string; }
 | POST | `/api/units/:id/core/revision/complete` | `{ headline?: string; skipped?: boolean }` | `CoreRevision`。完成修訂並問「這次你多想到了什麼？」：`headline` 去頭尾空白後最多 80 字（超過 400）；空白或 `skipped: true` 記為略過（`headline_skipped = true`）。同時存下每格新增／刪除字數與**當時的前後文字**（`core_revision_cells.before_text`／`after_text`；教學前版本之後仍可修改，比對不會跟著變）。已完成的再呼叫一次不改任何東西，也不檢查 `headline`（超過 80 字也回 200）。還沒開始修訂 → 409。 |
 | GET | `/api/units/:id/core/changes` | – | `{ version_id, completed_at, headline, cells: ChangedCell[] }`：最新一次**完成的**修訂中有改動的每一格（進行中的第二輪不算）（`question_id`、`prompt`、`before`、`after`、`added_chars`、`removed_chars`、`before_segments`、`after_segments`：`[{ text, kind: "same" \| "added" \| "removed" }]`、`link`：老師勾選的書籤 `{ run_id, event_id, run_date }` 或 null）。供「看其他改動」。沒有完成的修訂 → 404。 |
 | POST | `/api/core/assist` | `{ unit_id: number; focus_id: number; question_id: QuestionId; level: 1 \| 2 \| 3 }` | `AiResult<CoreAssistOutput>`。「需要協助」只有第 1 層（重新說明題意）和第 2 層（提供思考面向）：這兩層只帶題目、學校類型、班級特性和偏好，**不帶**單元名稱、重要概念或老師寫的答案，`context` 也只列班級特性和偏好（#286，提示詞 `0092_core_help_two_layers.sql`）。第 3 層（根據老師的內容提出一個問題）不在「需要協助」裡：老師寫完一格、離開後點「Manna 有個問題想問你」才叫用，帶入重要概念和答案（見「Manna 有個問題想問你」）。只有第 2 層會把同一格最近一筆第 1 層標成 `continued`；第 3 層不算第 2 層的「繼續」。 |
-| GET | `/api/units/:id/lessons` | – | `Lesson[]` |
+| GET | `/api/units/:id/lessons` | – | `UnitLesson[]`：`Lesson` 加上 `worksheets`（連結到這節課例、還在的自己的學習單 `{ id, title }[]`）與 `planned`（在逐步設計裡：`lessons.stepwise` 或已有 SOP 版本） |
 | POST | `/api/units/:id/lessons` | `{ title: string; lesson_date?: string; class_description?: string }` | `Lesson` |
+| POST | `/api/units/:id/worksheets` | `{ worksheet_id: number }` | `201 UnitLesson`。「加入已做好的學習單」：在這個單元建立以學習單命名的新課例並連結，不寫逐步設計的內容。學習單還沒做好，或已經在還存在的課例裡 → 409；不是自己的學習單或單元 → 404 |
 | GET | `/api/lessons/:id` | – | `LessonDetail` |
 | POST | `/api/lessons/:id/versions` | `{ objective: string; steps: LessonStep[] }` | `LessonVersion`（每次存檔產生新版本） |
 | PUT | `/api/lessons/:id/core-links` | `{ focus_ids: number[] }`（0–3 個，必須屬於同單元） | `{ focus_ids: number[] }` |

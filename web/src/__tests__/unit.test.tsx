@@ -3,7 +3,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import type { Lesson, LessonRun } from "../api/types";
+import type { Lesson, LessonRun, WorksheetSummary } from "../api/types";
 import {
   baseRoutes,
   classRef,
@@ -198,5 +198,79 @@ describe("unit page", () => {
     await user.click(screen.getByRole("button", { name: "放棄並關閉" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(add).toHaveFocus();
+  });
+
+  it("adds a worksheet already made in 我的備課 as a lesson that opens the worksheet", async () => {
+    signIn();
+    const made = (id: number, title: string, extra: Partial<WorksheetSummary> = {}): WorksheetSummary => ({
+      id,
+      title,
+      filename: "x",
+      lesson: null,
+      class_id: null,
+      generated: true,
+      shared: false,
+      levels: ["standard"],
+      version_no: 1,
+      created_at: "2026-11-10T08:00:00Z",
+      updated_at: "2026-11-10T09:00:00Z",
+      prep_session_id: null,
+      ...extra,
+    });
+    const api = mockApi({
+      ...baseRoutes(),
+      "GET /api/units/1/lessons": [lesson(7, "第 1 節 讀懂故事")],
+      "GET /api/units/1/core": coreVersion([]),
+      "GET /api/worksheets": [
+        made(21, "CNN Magazine: Camp David", { updated_at: "2026-12-16T09:00:00Z" }),
+        made(22, "還沒做好的", { generated: false }),
+        made(23, "已在課例裡的", {
+          lesson: { id: 7, title: "第 1 節 讀懂故事", unit_id: 1, unit_title: "倒裝句單元" },
+        }),
+        made(24, "較舊的學習單", { prep_session_id: 5 }),
+      ],
+      "POST /api/units/1/worksheets": {
+        ...lesson(9, "CNN Magazine: Camp David"),
+        worksheets: [{ id: 21, title: "CNN Magazine: Camp David" }],
+        planned: false,
+      },
+    });
+    const user = userEvent.setup();
+    renderApp("/units/1");
+    const pick = await screen.findByRole("button", { name: "加入已做好的學習單" });
+    expect(pick).toHaveClass("text-link");
+    await user.click(pick);
+    const dialog = within(await screen.findByRole("dialog", { name: "加入已做好的學習單" }));
+    // Only made worksheets in no lesson, newest first.
+    expect(
+      dialog.getAllByRole("button", { name: /^把「.*」加入這個單元$/ }).map((b) => b.getAttribute("aria-label")),
+    ).toEqual(["把「CNN Magazine: Camp David」加入這個單元", "把「較舊的學習單」加入這個單元"]);
+    await user.click(dialog.getByRole("button", { name: "把「CNN Magazine: Camp David」加入這個單元" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(api.lastBody("POST", "/api/units/1/worksheets")).toEqual({ worksheet_id: 21 });
+    // The rows themselves (a row's meta line is a list of its own).
+    const rows = Array.from(screen.getByRole("region", { name: "課例" }).querySelectorAll("ol.rows > li"));
+    expect(rows).toHaveLength(2);
+    expect(within(rows[1] as HTMLElement).getByRole("link", { name: "CNN Magazine: Camp David" })).toHaveAttribute(
+      "href",
+      "/worksheets/21",
+    );
+    expect(within(rows[1] as HTMLElement).getByText("學習單")).toBeInTheDocument();
+    expect(within(rows[0] as HTMLElement).getByRole("link", { name: "第 1 節 讀懂故事" })).toHaveAttribute(
+      "href",
+      "/lessons/7",
+    );
+    expect(screen.getByText("已把「CNN Magazine: Camp David」加入這個單元。")).toBeInTheDocument();
+    expect(pick).toHaveFocus();
+  });
+
+  it("opens 加入已做好的學習單 from the class page's link, and says when nothing is left to add", async () => {
+    signIn();
+    mockApi({ ...baseRoutes(), "GET /api/units/1/lessons": [], "GET /api/worksheets": [] });
+    renderApp("/units/1?add=worksheet");
+    const dialog = within(await screen.findByRole("dialog", { name: "加入已做好的學習單" }));
+    expect(await dialog.findByText(/我的備課裡沒有還沒放進單元的學習單。/)).toBeInTheDocument();
+    expect(dialog.getByRole("link", { name: "到我的備課" })).toHaveAttribute("href", "/prep");
+    expect(screen.getByText("還沒有課例。建立第一節課例開始備課，或加入已做好的學習單。")).toBeInTheDocument();
   });
 });

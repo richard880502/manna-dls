@@ -1,12 +1,14 @@
 import { date } from "../lib/time";
 import { useLoad } from "../lib/useLoad";
 import { useCallback, useId, useRef, useState, type FormEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { api, errorMessage } from "../api/client";
-import type { Lesson, LessonRun } from "../api/types";
+import type { Lesson, LessonRun, UnitLesson } from "../api/types";
 import { ErrorText, LoadError, Loading } from "../components/common";
 import { Dialog, useDialogGuard } from "../components/Dialog";
+import { MetaList } from "../components/MetaList";
 import { MoreMenu } from "../components/library/Cards";
+import { AddWorksheetDialog } from "../components/unit/AddWorksheetDialog";
 import { DeleteLessonDialog, DeleteUnitDialog } from "../components/unit/DeleteDialogs";
 import { RenameDialog } from "../components/RenameDialog";
 import { UnitIdeas } from "../components/unit/UnitIdeas";
@@ -22,6 +24,15 @@ function taughtBy(runs: LessonRun[], lessonId: number): string {
   const names = [...new Set(mine.map((r) => r.class_name).filter((n): n is string => !!n))];
   return names.length > 0 ? `${names.join("、")}上過` : "上過";
 }
+
+/** The worksheet a lesson opens: one filed from 我的備課 (in no 7-step workspace); `null` for any other lesson. */
+const sheetOf = (lesson: UnitLesson) => (!lesson.planned && lesson.worksheets?.length ? lesson.worksheets[0] : null);
+
+/** Where a lesson row (and 繼續備課) goes: the worksheet a filed lesson stands for, else the 7-step page. */
+const lessonHref = (lesson: UnitLesson) => {
+  const sheet = sheetOf(lesson);
+  return sheet ? `/worksheets/${sheet.id}` : `/lessons/${lesson.id}`;
+};
 
 /** 新增一節課例: a name and an optional date. Lives in a dialog. */
 function NewLessonForm({
@@ -122,13 +133,18 @@ export function UnitPage() {
   const lessons = data?.lessons ?? null;
   useDocumentTitle(unit?.title ?? "單元");
 
-  const editLessons = (edit: (previous: Lesson[]) => Lesson[]) =>
+  const editLessons = (edit: (previous: UnitLesson[]) => UnitLesson[]) =>
     setData((previous) => previous && { ...previous, lessons: edit(previous.lessons) });
 
   const [addingLesson, setAddingLesson] = useState(false);
   /** 新增一節課例 opens a dialog; focus goes back to the button when it closes. */
   const opener = useRef<HTMLElement | null>(null);
   const backToOpener = useCallback(() => opener.current, []);
+
+  /** 加入已做好的學習單 opens a dialog; focus goes back to the button when it closes. */
+  const pickButton = useRef<HTMLButtonElement>(null);
+  const backToPick = useCallback(() => pickButton.current, []);
+  const [picking, setPicking] = useState(false);
 
   const [renamingUnit, setRenamingUnit] = useState(false);
   const [deletingUnit, setDeletingUnit] = useState(false);
@@ -144,6 +160,22 @@ export function UnitPage() {
   );
 
   const { active: activeClass } = useActiveClass(unit);
+
+  // The class page links here with ?add=worksheet: the picker is open until it closes.
+  const [params, setParams] = useSearchParams();
+  const askedToPick = params.get("add") === "worksheet";
+  const closePick = () => {
+    setPicking(false);
+    if (askedToPick) {
+      setParams(
+        (p) => {
+          p.delete("add");
+          return p;
+        },
+        { replace: true },
+      );
+    }
+  };
 
   if (loadError) return <LoadError message={loadError} retry={reload} />;
   if (!unit || !lessons) return <Loading />;
@@ -201,7 +233,7 @@ export function UnitPage() {
           </p>
         </div>
         {continueLesson && (
-          <Link className="primary-button link-button" to={`/lessons/${continueLesson.id}`}>
+          <Link className="primary-button link-button" to={lessonHref(continueLesson)}>
             繼續備課：{continueLesson.title}
           </Link>
         )}
@@ -244,7 +276,7 @@ export function UnitPage() {
           </p>
         )}
         {lessons.length === 0 ? (
-          <p className="empty-line">還沒有課例。建立第一節課例開始備課。</p>
+          <p className="empty-line">還沒有課例。建立第一節課例開始備課，或加入已做好的學習單。</p>
         ) : (
           <ol className="rows">
             {lessons.map((lesson, i) => (
@@ -252,9 +284,12 @@ export function UnitPage() {
                 <div>
                   <h3>
                     <span className="num">{i + 1}</span>
-                    <Link to={`/lessons/${lesson.id}`}>{lesson.title}</Link>
+                    <Link to={lessonHref(lesson)}>{lesson.title}</Link>
                   </h3>
-                  {lesson.lesson_date && <p className="meta">{date(lesson.lesson_date)}</p>}
+                  <MetaList
+                    className="meta"
+                    items={[lesson.lesson_date ? date(lesson.lesson_date) : null, sheetOf(lesson) ? "學習單" : null]}
+                  />
                 </div>
                 <div className="side">
                   {runs && <span>{taughtBy(runs, lesson.id)}</span>}
@@ -283,7 +318,7 @@ export function UnitPage() {
           </ol>
         )}
 
-        <p className="after-rows">
+        <p className="after-rows is-actions">
           <button
             type="button"
             className={lessons.length === 0 ? "primary-button" : "text-link"}
@@ -294,6 +329,15 @@ export function UnitPage() {
             }}
           >
             新增一節課例
+          </button>
+          <button
+            type="button"
+            ref={pickButton}
+            className={lessons.length === 0 ? "secondary-button" : "text-link"}
+            aria-haspopup="dialog"
+            onClick={() => setPicking(true)}
+          >
+            加入已做好的學習單
           </button>
         </p>
         {renamingLesson && (
@@ -338,6 +382,18 @@ export function UnitPage() {
               }}
             />
           </Dialog>
+        )}
+        {(picking || askedToPick) && (
+          <AddWorksheetDialog
+            unitId={unitId}
+            returnFocus={backToPick}
+            onClose={closePick}
+            onAdded={(lesson, name) => {
+              editLessons((prev) => [...prev, lesson]);
+              closePick();
+              setNotice(`已把「${name}」加入這個單元。`);
+            }}
+          />
         )}
       </section>
 

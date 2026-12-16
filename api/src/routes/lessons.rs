@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use axum::extract::State;
+use axum::http::StatusCode;
 use axum::Json;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -24,6 +25,7 @@ use crate::teaching_context::{
 };
 use crate::validation::max_chars_400;
 use crate::AppState;
+use sqlx::PgPool;
 
 pub const MAX_CORE_LINKS: usize = 3;
 /// Upper bound for 我的範例 (same as pasted unit materials).
@@ -68,20 +70,89 @@ pub struct ClassQuery {
 const LESSON_COLS: &str =
     "id, unit_id, title, lesson_date, class_description, created_at, my_example";
 
+/// A worksheet linked to a lesson, as the unit page shows it.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct LessonWorksheet {
+    pub id: i64,
+    pub title: String,
+}
+
+/// A lesson of the unit page: the lesson, the teacher's worksheets linked to it, and whether it
+/// is in the 7-step workspace (a lesson that is not, and has a worksheet, opens the worksheet).
+#[derive(Debug, Serialize)]
+pub struct UnitLesson {
+    #[serde(flatten)]
+    pub lesson: Lesson,
+    pub worksheets: Vec<LessonWorksheet>,
+    pub planned: bool,
+}
+
+#[derive(sqlx::FromRow)]
+struct UnitLessonRow {
+    #[sqlx(flatten)]
+    lesson: Lesson,
+    worksheets: sqlx::types::Json<Vec<LessonWorksheet>>,
+    planned: bool,
+}
+
+/// The unit page's lessons that match `filter` (on `$1` = `id`), with teacher `teacher_id`'s
+/// worksheets. One query for the list and for the lesson 加入已做好的學習單 returns.
+async fn unit_lessons(
+    db: &PgPool,
+    teacher_id: i64,
+    filter: &str,
+    id: i64,
+) -> sqlx::Result<Vec<UnitLesson>> {
+    let rows = sqlx::query_as::<_, UnitLessonRow>(&format!(
+        "SELECT {LESSON_COLS},
+            COALESCE((SELECT jsonb_agg(jsonb_build_object('id', w.id, 'title', w.title) ORDER BY w.id)
+                        FROM worksheets w
+                       WHERE w.lesson_id = lessons.id AND w.teacher_id = $2 AND w.deleted_at IS NULL),
+                     '[]'::jsonb) AS worksheets,
+            (lessons.stepwise OR EXISTS (SELECT 1 FROM lesson_sop_versions v
+                                          WHERE v.lesson_id = lessons.id)) AS planned
+           FROM lessons
+          WHERE {filter}"
+    ))
+    .bind(id)
+    .bind(teacher_id)
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().map(Into::into).collect())
+}
+
+impl From<UnitLessonRow> for UnitLesson {
+    fn from(row: UnitLessonRow) -> Self {
+        UnitLesson {
+            lesson: row.lesson,
+            worksheets: row.worksheets.0,
+            planned: row.planned,
+        }
+    }
+}
+
 pub async fn list(
     State(state): State<AppState>,
     teacher: AuthTeacher,
     ApiPath(unit_id): ApiPath<i64>,
-) -> AppResult<Json<Vec<Lesson>>> {
+) -> AppResult<Json<Vec<UnitLesson>>> {
     owned_unit(&state.db, unit_id, teacher.id()).await?;
-    let lessons = sqlx::query_as(&format!(
-        "SELECT {LESSON_COLS} FROM lessons WHERE unit_id = $1 AND deleted_at IS NULL
-          ORDER BY lesson_date NULLS LAST, created_at, id"
-    ))
-    .bind(unit_id)
-    .fetch_all(&state.db)
+    let lessons = unit_lessons(
+        &state.db,
+        teacher.id(),
+        "unit_id = $1 AND deleted_at IS NULL ORDER BY lesson_date NULLS LAST, created_at, id",
+        unit_id,
+    )
     .await?;
     Ok(Json(lessons))
+}
+
+/// One lesson as the unit page lists it.
+async fn unit_lesson(db: &PgPool, teacher_id: i64, lesson_id: i64) -> AppResult<UnitLesson> {
+    unit_lessons(db, teacher_id, "id = $1 AND deleted_at IS NULL", lesson_id)
+        .await?
+        .pop()
+        .ok_or_else(|| AppError::not_found("找不到這節課例。"))
 }
 
 #[derive(Debug, Deserialize)]
@@ -155,6 +226,29 @@ pub async fn create(
     )
     .await?;
     Ok(Json(lesson))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AddWorksheet {
+    pub worksheet_id: i64,
+}
+
+/// `POST /api/units/:id/worksheets` (加入已做好的學習單): see `synchronization::add_to_unit`.
+pub async fn add_worksheet(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(unit_id): ApiPath<i64>,
+    ApiJson(req): ApiJson<AddWorksheet>,
+) -> AppResult<(StatusCode, Json<UnitLesson>)> {
+    let lesson_id = crate::application::worksheets::synchronization::add_to_unit(
+        &state.db,
+        teacher.id(),
+        unit_id,
+        req.worksheet_id,
+    )
+    .await?;
+    let lesson = unit_lesson(&state.db, teacher.id(), lesson_id).await?;
+    Ok((StatusCode::CREATED, Json(lesson)))
 }
 
 /// One row of 我的備課 for a lesson worked in the 逐步設計 workspace.
