@@ -235,3 +235,15 @@
   --skeleton-line-bg: var(--color-paper-2);
   pointer-events: none;
 }
+
+/* 分享 on a session with several worksheets: which one, by the name the session page gives it. */
+.popover.share-pick-popover {
+  min-width: 16rem;
+  max-width: min(24rem, calc(100vw - 2 * var(--space-md)));
+}
+.share-pick-popover .popover-item {
+  min-height: var(--control-h);
+  padding-block: var(--space-2xs);
+  white-space: normal;
+  text-align: start;
+}

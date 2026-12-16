@@ -218,4 +218,62 @@ describe("我的備課: 分享", () => {
     expect(api.lastBody("PUT", "/api/worksheets/21/share")).toEqual({ shared: false });
     expect(screen.getByRole("switch", { name: "分享：獨立的學習單" })).toHaveAttribute("aria-checked", "false");
   });
+
+  it("a session with several worksheets picks which one to share, and says which are shared", async () => {
+    signIn();
+    const l8 = session({
+      id: 9,
+      title: "L8 Convenience Stores",
+      last_kind: "tiered",
+      kinds: ["worksheet", "tiered"],
+      preview_worksheet: { id: 32, version_no: 1 },
+      sheets: [{ id: 31, seq: 1, kind: "worksheet" }, { id: 32, seq: 2, kind: "tiered" }],
+      updated_at: "2026-11-18T09:00:00Z",
+    });
+    const rows = [
+      sheet({ id: 31, title: "便利商店學習單", prep_session_id: 9, updated_at: "2026-11-18T08:00:00Z" }),
+      sheet({
+        id: 32,
+        title: "便利商店差異化學習單",
+        prep_session_id: 9,
+        shared: true,
+        updated_at: "2026-11-18T09:00:00Z",
+      }),
+    ];
+    const api = mockApi(
+      routes(rows, {
+        "GET /api/prep-sessions": { sessions: [l8] },
+        "GET /api/worksheets/31/share": mine({ id: 31, title: "便利商店學習單" }),
+        "PUT /api/worksheets/31/share": state({ id: 31 }),
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/prep");
+    await screen.findByRole("list", { name: "我的備課" });
+    const pick = card("L8 Convenience Stores").getByRole("button", {
+      name: "已分享：第 2 則・差異化學習單（L8 Convenience Stores）：選要分享的學習單",
+    });
+    expect(pick).toHaveTextContent("已分享：第 2 則・差異化學習單");
+    await user.click(pick);
+    const menu = card("L8 Convenience Stores").getByRole("group", { name: "要分享哪一份學習單" });
+    expect(within(menu).getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "第 1 則：便利商店學習單",
+      "第 2 則・差異化學習單：便利商店差異化學習單（已分享）",
+    ]);
+    await user.click(within(menu).getByRole("button", { name: "第 1 則：便利商店學習單" }));
+    const dialog = await screen.findByRole("dialog", { name: "分享這份學習單" });
+    expect(api.callsTo("GET", "/api/worksheets/31/share")).toHaveLength(1);
+    await user.click(within(dialog).getByRole("button", { name: "分享" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.lastBody("PUT", "/api/worksheets/31/share")).toEqual({
+      shared: true,
+      name: "anonymous",
+      allow_remix: true,
+    });
+    expect(
+      card("L8 Convenience Stores").getByRole("button", {
+        name: "已分享 2 份（L8 Convenience Stores）：選要分享的學習單",
+      }),
+    ).toHaveTextContent("已分享 2 份");
+  });
 });

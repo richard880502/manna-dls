@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::types::Json;
 use sqlx::PgPool;
@@ -786,6 +786,10 @@ pub struct Summary {
     /// The session's most recent worksheet (not deleted) and its latest version: what a card
     /// of 我的備課 draws the first page of (`GET /api/worksheets/:id/thumbnail`).
     pub preview_worksheet: Option<PreviewWorksheet>,
+    /// Every worksheet the session's turns made that still exists, in turn order (`seq`): the
+    /// ones 我的備課's 分享 lets the teacher pick from. The worksheet the conversation was
+    /// opened for is not one of them.
+    pub sheets: Vec<SessionSheet>,
     /// A few lines from the last turn for a card without a worksheet picture (≤200 chars).
     pub preview_text: Option<String>,
     /// The worksheet the conversation was opened for (用對話修改); `null` for one that makes its
@@ -802,6 +806,14 @@ pub struct Summary {
 pub struct PreviewWorksheet {
     pub id: i64,
     pub version_no: i32,
+}
+
+/// A worksheet one of the session's turns made (still there): what 我的備課's 分享 offers.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SessionSheet {
+    pub id: i64,
+    pub seq: i32,
+    pub kind: String,
 }
 
 /// Longest `preview_text`, in characters.
@@ -868,6 +880,7 @@ struct SummaryRow {
     kinds: Vec<String>,
     preview_worksheet_id: Option<i64>,
     preview_version_no: Option<i32>,
+    sheets: Json<Vec<SessionSheet>>,
     turn_kind: Option<String>,
     turn_request: Option<String>,
     plan_title: Option<String>,
@@ -906,6 +919,7 @@ impl From<SummaryRow> for Summary {
                 .preview_worksheet_id
                 .zip(r.preview_version_no)
                 .map(|(id, version_no)| PreviewWorksheet { id, version_no }),
+            sheets: r.sheets.0,
             preview_text,
             source_worksheet_id: r.source_worksheet_id,
             source_worksheet_entry: r.source_worksheet_entry,
@@ -925,6 +939,11 @@ const SUMMARY_SELECT: &str = "SELECT s.id, s.title, s.material_id, m.title AS ma
         COALESCE(pw.id, sw.id) AS preview_worksheet_id,
         CASE WHEN pw.id IS NOT NULL THEN pw.version_no ELSE sw.version_no END
             AS preview_version_no,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object('id', w.id, 'seq', x.seq, 'kind', x.kind)
+                                   ORDER BY x.seq)
+                    FROM prep_turns x JOIN worksheets w ON w.id = x.worksheet_id
+                   WHERE x.session_id = s.id AND w.deleted_at IS NULL AND x.kind = ANY($2)),
+                 '[]'::jsonb) AS sheets,
         lt.kind AS turn_kind, left(lt.request, 300) AS turn_request,
         left(lt.result ->> 'title', 120) AS plan_title,
         jsonb_path_query_array(lt.result, '$.steps[0 to 2].title') AS plan_steps,
@@ -965,6 +984,7 @@ pub async fn list(db: &PgPool, teacher_id: i64) -> sqlx::Result<Vec<Summary>> {
           ORDER BY updated_at DESC, s.id DESC"
     ))
     .bind(teacher_id)
+    .bind(TurnKind::names_where(TurnKind::is_worksheet))
     .fetch_all(db)
     .await?;
     Ok(rows.into_iter().map(Summary::from).collect())
@@ -973,6 +993,7 @@ pub async fn list(db: &PgPool, teacher_id: i64) -> sqlx::Result<Vec<Summary>> {
 pub async fn summary(db: &PgPool, id: i64) -> AppResult<Summary> {
     let row: Option<SummaryRow> = sqlx::query_as(&format!("{SUMMARY_SELECT} WHERE s.id = $1"))
         .bind(id)
+        .bind(TurnKind::names_where(TurnKind::is_worksheet))
         .fetch_optional(db)
         .await?;
     row.map(Summary::from)

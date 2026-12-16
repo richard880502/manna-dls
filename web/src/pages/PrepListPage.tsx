@@ -16,10 +16,11 @@ import { ErrorText, LoadError, Loading } from "../components/common";
 import { ShareDialog } from "../components/community/ShareDialog";
 import { useApp } from "../context/AppContext";
 import { DraftMark, WorkCard, WorkCardSkeleton, type WorkCardData } from "../components/mywork/WorkCard";
+import { ShareMenu, type ShareChoice } from "../components/mywork/ShareMenu";
 import { DeleteLessonDialog } from "../components/unit/DeleteDialogs";
 import { STEPWISE_TAG, TOOL_NAME } from "../lib/create";
 import { stepwiseProgress, stepwiseStanding } from "../lib/sop";
-import { DELETE_CONFIRM, NEXT_LABEL, PREP_SESSIONS_CHANGED, sessionTitle } from "../lib/prep";
+import { DELETE_CONFIRM, NEXT_LABEL, PREP_SESSIONS_CHANGED, SOURCE_SHEET_LABEL, sessionTitle, sheetLabel } from "../lib/prep";
 import { LEVEL_LABEL } from "../lib/worksheet";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { MetaList } from "../components/MetaList";
@@ -200,13 +201,36 @@ const kindTags = (s: PrepSessionSummary) => {
 const worksheetTag = (w: WorksheetSummary) => w.entry === "draft_review" ? DRAFT_ORIGIN_TAG : TOOL_NAME.worksheet;
 
 /**
- * The worksheet 分享 on an item shares: a worksheet's own row, or the one a session's card shows
- * (its newest). None without content (a worksheet not yet made, a 課堂活動, a question).
+ * The worksheets 分享 on an item can share, each with the name the session page gives it: a
+ * worksheet's own row, or every worksheet a session made (the one it was opened for first).
+ * Only made ones; none for a 課堂活動 or a question. A session the list sent no `sheets` for
+ * offers the one its card shows.
  */
-function shareable(item: Item, worksheets: WorksheetSummary[]): WorksheetSummary | null {
-  if (item.type === "lesson") return null;
-  const id = item.type === "worksheet" ? item.worksheet.id : item.session.preview_worksheet?.id;
-  return worksheets.find((w) => w.id === id && w.generated) ?? null;
+function shareChoices(item: Item, worksheets: WorksheetSummary[]): ShareChoice[] {
+  if (item.type === "lesson") return [];
+  if (item.type === "worksheet") {
+    const w = worksheets.find((row) => row.id === item.worksheet.id && row.generated);
+    return w ? [{ worksheet: w, label: worksheetName(w) }] : [];
+  }
+  const s = item.session;
+  const wanted = [
+    ...(s.source_worksheet_id != null ? [{ id: s.source_worksheet_id, label: SOURCE_SHEET_LABEL }] : []),
+    ...(s.sheets ?? []).map((x) => ({ id: x.id, label: sheetLabel(x.seq, x.kind) })),
+  ];
+  const seen = new Set<number>();
+  const choices: ShareChoice[] = [];
+  for (const want of wanted) {
+    if (seen.has(want.id)) continue;
+    const w = worksheets.find((row) => row.id === want.id && row.generated);
+    if (!w) continue;
+    seen.add(want.id);
+    choices.push({ worksheet: w, label: want.label });
+  }
+  if (choices.length > 0) return choices;
+  // The list sent no `sheets` (or none of them is shareable): the worksheet the card shows.
+  const preview = s.preview_worksheet;
+  const w = preview ? worksheets.find((row) => row.id === preview.id && row.generated) : undefined;
+  return w ? [{ worksheet: w, label: worksheetName(w) }] : [];
 }
 
 const time = (iso: string) => {
@@ -351,10 +375,25 @@ export function PrepListPage() {
     setSharing(null);
   }
 
-  /** 分享 or 已分享, the same in both views. */
+  /** 分享 or 已分享, the same in both views; a session with several worksheets picks one from a menu. */
   function shareControl(item: Item) {
-    const w = communityEnabled && worksheets ? shareable(item, worksheets) : null;
-    if (!w) return null;
+    const choices = communityEnabled && worksheets ? shareChoices(item, worksheets) : [];
+    const [first] = choices;
+    if (!first) return null;
+    if (choices.length > 1 && item.type === "session") {
+      return (
+        <>
+          <ShareMenu
+            title={sessionTitle(item.session)}
+            choices={choices}
+            busy={opening === item.key}
+            onPick={(id) => void openShare(item.key, id)}
+          />
+          <ErrorText message={shareError?.key === item.key ? shareError.message : null} />
+        </>
+      );
+    }
+    const w = first.worksheet;
     const name = worksheetName(w);
     return (
       <>

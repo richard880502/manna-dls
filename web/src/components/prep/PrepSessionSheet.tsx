@@ -3,7 +3,7 @@ import { RunProgressPanel } from "../RunProgress";
 import { PrepSheetPane, type SheetFlush, type SheetInfo, type SheetText } from "./PrepSheetPane";
 import { WorksheetProgress } from "./WorksheetProgress";
 import { SheetScaleContext, useSheetScale } from "./useSheetScale";
-import { KIND_LABEL, SOURCE_TURN_ID, chatResult } from "../../lib/prep";
+import { SOURCE_SHEET_LABEL, SOURCE_TURN_ID, chatResult, sheetLabel } from "../../lib/prep";
 import type { CSSProperties, MutableRefObject } from "react";
 import type { PrepTarget } from "./PrepComposer";
 
@@ -127,8 +127,8 @@ export function PrepSessionSheet({
             {sheetTurns.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.id === SOURCE_TURN_ID
-                  ? `原本的學習單：${t.worksheet?.title.trim() || "未命名的學習單"}`
-                  : `第 ${t.seq} 則${t.kind === "worksheet" ? "" : `・${KIND_LABEL[t.kind]}`}：${t.worksheet?.title.trim() || "未命名的學習單"}`}
+                  ? `${SOURCE_SHEET_LABEL}：${t.worksheet?.title.trim() || "未命名的學習單"}`
+                  : `${sheetLabel(t.seq, t.kind)}：${t.worksheet?.title.trim() || "未命名的學習單"}`}
               </option>
             ))}
           </select>

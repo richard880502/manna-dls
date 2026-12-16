@@ -196,6 +196,13 @@ export interface PrepReviseResult {
   pictures?: PictureOutcome[];
 }
 
+/** 對話的一則學習單（還在的）：我的備課的「分享」從這些裡面選。 */
+export interface PrepSessionSheet {
+  id: number;
+  seq: number;
+  kind: PrepKind;
+}
+
 export interface PrepSessionSummary {
   id: number;
   title: string;
@@ -209,6 +216,8 @@ export interface PrepSessionSummary {
   kinds: PrepKind[];
   /** 我的備課卡片的預覽：這個對話最近的學習單（沒有則 null）。 */
   preview_worksheet: { id: number; version_no: number } | null;
+  /** 這個對話每一則做出來、還在的學習單，依順序（不含為哪份學習單開的那份）。 */
+  sheets?: PrepSessionSheet[];
   /** 沒有學習單圖片時卡片上的幾行字（≤200 字，行與行之間 \n）。 */
   preview_text: string | null;
   /** 為哪份學習單開的對話（學習單頁的「用對話修改」）；對話自己做學習單的是 null。 */
