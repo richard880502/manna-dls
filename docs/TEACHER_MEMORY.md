@@ -361,7 +361,7 @@ docker network create --internal manna-memory
 |---|---|
 | Resource name | `manna-memory` |
 | Repository | 與 Manna 相同的 GitHub repo |
-| Branch | `main`（獨立追蹤，不依賴主服務的 `deploy` 分支快轉） |
+| Branch | `deploy`（與主服務相同；CI 在 main 測試全過後才快轉，只改 `memory-sidecar/` 時也會快轉，主服務不會因此重新部署） |
 | Base Directory | `/memory-sidecar` |
 | Docker Compose Location | `/docker-compose.yml`（相對於 Base Directory） |
 | Watch Paths | `memory-sidecar/**`（相對於 repo 根目錄） |
@@ -411,8 +411,7 @@ external network、aliases 與 FalkorDB 的 `network_mode`，再部署此資源�
 nginx 轉發。既有 Postgres／MinIO 網路、`127.0.0.1:8080` 入口不變（主服務原本就開啟
 predefined network 以連到資料庫；同網路上的其他容器若連到 8081，仍需服務秘密與有效 job token）。
 模型仍由 `AI_PROVIDER=openai_compatible`（或 `openai`）、`AI_MODEL` 與對應 key 決定，embedding 設定也留在主服務。
-主服務 Watch Paths 設為自己的檔案範圍，例如 `api/**`、`web/**`、`Dockerfile`、`docker-compose.yml`、
-`.dockerignore`，不含 `memory-sidecar/**`。
+主服務 Watch Paths 設為 `web/**`、`api/**`、`Dockerfile`、`.dockerignore`、`docker-compose.yml`（與 CI 的 `app` 路徑相同），不含 `memory-sidecar/**`。CI 的 deploy job 只在這些路徑有變動時才等主服務的部署，所以兩份清單必須保持一致。
 
 未啟用 Phase 2 時，`MEMORY_NETWORK_EXTERNAL` 預設 false、網路名稱預設 `manna-memory-link`（由 compose 自己建立），
 不要求主機預先建 external network；空的 `GRAPHITI_URL`／`GRAPHITI_TOKEN` 不啟動 worker、不開 8081。
@@ -443,8 +442,7 @@ MEMORY_NETWORK_EXTERNAL=true MEMORY_NETWORK_NAME=manna-memory docker compose up 
 docker compose --project-directory memory-sidecar -f memory-sidecar/docker-compose.yml up -d --build
 ```
 
-相容的核心升級：修改 `requirements.in`、重新產生鎖定檔、通過 sidecar CI、合併後只由其 Watch Paths
-觸發獨立部署。新核心啟動後，舊核心建立的 group 不再被搜尋，worker 依序為每位老師重建。
+相容的核心升級：修改 `requirements.in`、重新產生鎖定檔、通過 sidecar CI、合併後等 main 的 CI 全過，CI 就快轉 `deploy`，記憶資源依其 Watch Paths 重新部署，主服務則不會。新核心啟動後，舊核心建立的 group 不再被搜尋，worker 依序為每位老師重建。
 介面不相容時必須升 `API_VERSION`；主服務會留在 Postgres，直到另外升級支援該介面。
 若圖索引格式或核心升級失敗，可先回退記憶資源版本，保留 Postgres 正本，再清空此獨立資源的
 FalkorDB volume 並重建。**不要**刪主服務或主資料庫的 volume。

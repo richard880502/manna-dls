@@ -28,6 +28,7 @@ jobs:
       app: ${{ steps.filter.outputs.app }}
       ci: ${{ steps.filter.outputs.ci }}
       memory: ${{ steps.filter.outputs.memory }}
+      sidecar: ${{ steps.filter.outputs.sidecar }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,6 +57,9 @@ jobs:
               - 'memory-sidecar/**'
               - 'api/src/memory/**'
               - 'docker-compose.yml'
+            # What the Coolify memory resource deploys (its Watch Paths); the deploy job reads it.
+            sidecar:
+              - 'memory-sidecar/**'
             ci:
               - '.github/workflows/**'
 
@@ -247,11 +251,12 @@ jobs:
   deploy:
     name: Deploy (Coolify)
     needs: [changes, web, api, memory, docker]
-    # Only when the app changed (docs/CI-only merges do not redeploy), and only
-    # if the tests that ran passed and this commit's image was pushed.
+    # When the app or the memory sidecar changed (docs/CI-only merges do not
+    # redeploy), and only if the tests that ran passed and, when the app changed,
+    # this commit's image was pushed.
     if: >-
       always() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      needs.changes.outputs.app == 'true' &&
+      (needs.changes.outputs.app == 'true' || needs.changes.outputs.sidecar == 'true') &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -265,6 +270,9 @@ jobs:
       SHA: ${{ github.sha }}
       COOLIFY_URL: ${{ vars.COOLIFY_URL }}
       APP_UUIDS: ${{ vars.COOLIFY_APP_UUIDS }}
+      APP_CHANGED: ${{ needs.changes.outputs.app }}
+      SIDECAR_CHANGED: ${{ needs.changes.outputs.sidecar }}
+      MEMORY_UUID: ${{ vars.COOLIFY_MEMORY_UUID }}
       COOLIFY_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
       ENV_NAME: ${{ vars.DEPLOY_ENV_NAME || 'production' }}
       ENV_URL: ${{ vars.DEPLOY_ENV_URL }}
@@ -307,7 +315,9 @@ jobs:
 
       # Coolify pulls `:deploy` (docker-compose.yml), so the tag moves before the branch does.
       # Runs one at a time (deploy-production), so the tag and the branch always agree.
+      # The tag only moves when the app changed; a sidecar-only merge keeps the previous tag.
       - name: Log in to GHCR
+        if: env.APP_CHANGED == 'true'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -315,6 +325,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Tag this commit's image as the one to deploy
+        if: env.APP_CHANGED == 'true'
         run: docker buildx imagetools create --tag "ghcr.io/${GITHUB_REPOSITORY}:deploy" "ghcr.io/${GITHUB_REPOSITORY}:${SHA}"
 
       - name: Fast-forward the deploy branch to this commit
@@ -324,8 +335,8 @@ jobs:
         id: wait
         run: |
           set -euo pipefail
-          if [ -z "${COOLIFY_TOKEN:-}" ] || [ -z "${COOLIFY_URL:-}" ] || [ -z "${APP_UUIDS:-}" ]; then
-            echo "::warning::COOLIFY_API_TOKEN / COOLIFY_URL / COOLIFY_APP_UUIDS not set: deploy branch was updated, but the Coolify result is not tracked."
+          if [ -z "${COOLIFY_TOKEN:-}" ] || [ -z "${COOLIFY_URL:-}" ]; then
+            echo "::warning::COOLIFY_API_TOKEN / COOLIFY_URL not set: deploy branch was updated, but the Coolify result is not tracked."
             exit 0
           fi
           api() {
@@ -333,9 +344,27 @@ jobs:
               -H "Authorization: Bearer $COOLIFY_TOKEN" -H 'Accept: application/json' \
               "$COOLIFY_URL/api/v1/$1"
           }
+          uuids=""
+          if [ "${APP_CHANGED:-}" = "true" ]; then
+            if [ -n "${APP_UUIDS:-}" ]; then
+              uuids="$APP_UUIDS"
+            else
+              echo "::warning::COOLIFY_APP_UUIDS not set: the app deployment is not tracked."
+            fi
+          fi
+          if [ "${SIDECAR_CHANGED:-}" = "true" ]; then
+            if [ -n "${MEMORY_UUID:-}" ]; then
+              uuids="${uuids:+$uuids }$MEMORY_UUID"
+            else
+              echo "::warning::COOLIFY_MEMORY_UUID not set: the memory resource's deployment is not tracked."
+            fi
+          fi
+          if [ -z "$uuids" ]; then
+            exit 0
+          fi
           fail=0
           last_log=""
-          for u in $APP_UUIDS; do
+          for u in $uuids; do
             name=$(api "applications/$u" | jq -r '.name // "app"')
             echo "::group::$name ($u)"
             # 1) find the deployment Coolify started for this commit (up to ~6 minutes)
@@ -347,7 +376,7 @@ jobs:
               sleep 15
             done
             if [ -z "$dep" ]; then
-              echo "::error::Coolify did not start a deployment of $SHA for $name within 6 minutes. Check that it watches the deploy branch with auto deploy on."
+              echo "::error::Coolify did not start a deployment of $SHA for $name within 6 minutes. Check that it watches the deploy branch with auto deploy on and that its Watch Paths match."
               echo "- $name: **no deployment started** for \`${SHA:0:7}\`" >> "$GITHUB_STEP_SUMMARY"
               fail=1
               echo "::endgroup::"
@@ -378,7 +407,7 @@ jobs:
       # app then crash-loops (e.g. a missing DATABASE_URL). Only a healthy
       # /api/health on the public URL counts as a successful deployment.
       - name: Check the live site is healthy
-        if: env.ENV_URL != ''
+        if: env.ENV_URL != '' && env.APP_CHANGED == 'true'
         run: |
           set -euo pipefail
           for i in $(seq 1 24); do

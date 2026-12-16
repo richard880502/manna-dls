@@ -188,9 +188,9 @@ GRANT SELECT ON ALL TABLES IN SCHEMA research TO manna_research;
 
 1. 從 `main` 開分支開發，推上去開 PR。
 2. PR 會跑 CI 與 Coolify 連線檢查；**全部通過才合併**。CI 只跑有變動的部分：改 `web/` 才跑前端、改 `api/` 才跑後端，只改文件則全部跳過；Docker 映像在 PR 和 main 上都會建置（和測試同時跑），main 上建好的會推到 GHCR（`ghcr.io/richard880502/manna-dls:<commit>`）。改到程式時，「Code size」會在該次執行的摘要頁列出各區塊增刪的程式碼和註解行數（只供參考，不擋合併）。
-3. 合併進 `main` 後，CI 再跑一次相關測試，全過、映像也推上去了，而且這次有改到程式或部署設定，才把該 commit 的映像標成 `deploy`，再把 commit 快轉到 `deploy` 分支；只改文件不會重新部署。
-4. Coolify（manna 主機）監看 **`deploy` 分支**，一有更新就自動部署：照 `docker-compose.yml` 從 GHCR 拉 `ghcr.io/richard880502/manna-dls:deploy`（每次部署都重新拉），主機上不編譯。
-5. CI 會等 Coolify 部署完成，確認 `/api/health` 回報的就是這次的 commit，並用 `coolify-deployments-richard` App 在 GitHub 建立 Deployment 紀錄（repo 首頁右側的 Deployments）。
+3. 合併進 `main` 後，CI 再跑一次相關測試，全過、映像也推上去了，而且這次有改到程式或部署設定，才把該 commit 的映像標成 `deploy`，再把 commit 快轉到 `deploy` 分支；只改文件不會重新部署。只改記憶服務（`memory-sidecar/`）時也會快轉 `deploy`，但不移動映像標籤。
+4. Coolify（manna 主機）監看 **`deploy` 分支**，一有更新就自動部署：照 `docker-compose.yml` 從 GHCR 拉 `ghcr.io/richard880502/manna-dls:deploy`（每次部署都重新拉），主機上不編譯。主服務的 Coolify Watch Paths 設為 `web/**`、`api/**`、`Dockerfile`、`.dockerignore`、`docker-compose.yml`（和 CI 的 `app` 路徑相同）；記憶資源 `manna-memory` 也監看 `deploy`，Watch Paths 是 `memory-sidecar/**`，所以各自只在自己負責的檔案變動時才重新部署。
+5. CI 會等 Coolify 部署完成：有改到主服務就等主服務的部署，只改 `memory-sidecar/` 就等記憶資源的部署；`/api/health` 回報 commit 的檢查只在有改到主服務時才跑。CI 也會用 `coolify-deployments-richard` App 在 GitHub 建立 Deployment 紀錄（repo 首頁右側的 Deployments）。
 
 已「加入主畫面」或開著網站的瀏覽器，部署後在下次打開時換成新版：網站的 service worker 與固定檔名的檔案由 API 回 `Cache-Control: no-cache`，反向代理不要另外替它們加快取（見 `docs/API.md`「安裝成 app 與離線」）。
 
@@ -207,6 +207,7 @@ Actions 設定（Settings → Secrets and variables → Actions）：
 | secret | `COOLIFY_API_TOKEN` | Coolify API token（read 權限即可） |
 | secret | `DEPLOY_APP_PRIVATE_KEY` | `coolify-deployments-richard` App 的私鑰 |
 | variable | `COOLIFY_URL`、`COOLIFY_APP_UUIDS`、`DEPLOY_APP_ID`、`DEPLOY_ENV_NAME`、`DEPLOY_ENV_URL` | 已設定 |
+| variable | `COOLIFY_MEMORY_UUID` | 記憶資源 `manna-memory` 的 Coolify UUID；沒設時仍會快轉 `deploy`，只是不追蹤記憶資源的部署結果 |
 
 沒有兩個 secret 時，部署照常進行，只是不會在 GitHub 留下 Deployment 紀錄。
 - 主機 nginx 把 `manna.biobank.tw` 代理到 `127.0.0.1:8080`（設定檔 `/etc/nginx/sites-available/manna-dls`）。
@@ -221,7 +222,7 @@ Actions 設定（Settings → Secrets and variables → Actions）：
 2. **執行時的 `SOURCE_COMMIT` 環境變數**（備援）。
 3. 兩者都沒有（或不是 commit hash，例如空字串、`unknown`、`HEAD`）時才回 `"unknown"`。
 
-映像由 CI 建置，commit 一定寫在映像裡，所以 Coolify 的 **Include Source Commit in Build** 已經用不到，開或關都沒有影響。部署後可用 `curl -s https://manna.biobank.tw/api/health` 對照 `deploy` 分支最新的 commit；CI 的部署步驟也會自動比對，不一致就失敗。
+映像由 CI 建置，commit 一定寫在映像裡，所以 Coolify 的 **Include Source Commit in Build** 已經用不到，開或關都沒有影響。部署後可用 `curl -s https://manna.biobank.tw/api/health` 對照 `deploy` 分支上最後一個改到主服務的 commit（只改 `memory-sidecar/` 的合併不換映像，`/api/health` 仍回報前一個）；CI 的部署步驟也會自動比對，不一致就失敗。
 
 本機 `docker build .` 不用帶參數（`commit` 會是 `unknown`）；要帶就用 `docker build --build-arg SOURCE_COMMIT=$(git rev-parse HEAD) .`。
 
