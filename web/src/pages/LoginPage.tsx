@@ -34,13 +34,8 @@ export function LoginPage() {
           <h1 id="login-title">教師登入</h1>
           <p className="login-about">第一次來？先看看<Link to="/about">蔓娜是什麼</Link>。</p>
           {loading && <Loading />}
-          {google && (
-            <p>
-              {auth.registration_open
-                ? "用你的 Google 帳戶登入，第一次使用會建立新帳號。"
-                : "用你的 Google 帳戶登入。目前不開放註冊，只有已經有帳號的老師可以登入。"}
-              平台只以研究編號識別你，不會顯示真實姓名。
-            </p>
+          {google && !auth.registration_open && (
+            <p>目前不開放註冊，只有已經有帳號的老師可以登入。</p>
           )}
           {sessionNotice && <div className="notice notice-warn">{sessionNotice}</div>}
           <ErrorText message={googleError} />
@@ -50,7 +45,7 @@ export function LoginPage() {
                 <GoogleButton next={next} />
               </div>
               <p className="login-privacy">
-                <Link to="/privacy">隱私說明</Link>：我們存了什麼、不存什麼。
+                <Link to="/privacy">隱私說明</Link>
               </p>
             </>
           )}
