@@ -56,14 +56,23 @@ export function NextLesson({ classId, kicker, next, detail, headingId }: NextLes
         <div>
           <MetaList className="kicker" items={kicker} />
           <h1 id={headingId}>{next.kind === "plan_unit" ? next.unit_title : nextLessonTitle(next)}</h1>
-          {next.kind === "plan_unit" ? <p>這個單元還沒有課例。先備第一節課。</p> : detail ? <p>{detail}</p> : null}
+          {next.kind === "plan_unit" ? (
+            <p>這個單元還沒有課例。先備第一節課，或加入已做好的學習單。</p>
+          ) : detail ? (
+            <p>{detail}</p>
+          ) : null}
           <ErrorText message={error} />
         </div>
         <div className="actions">
           {next.kind === "plan_unit" ? (
-            <Link className="primary-button big-button link-button" to={`/units/${next.unit_id}`} onClick={enter}>
-              去備課
-            </Link>
+            <>
+              <Link className="primary-button big-button link-button" to={`/units/${next.unit_id}`} onClick={enter}>
+                去備課
+              </Link>
+              <Link className="text-link" to={`/units/${next.unit_id}?add=worksheet`} onClick={enter}>
+                加入已做好的學習單
+              </Link>
+            </>
           ) : (
             <>
               <Link className="text-link" to={`/lessons/${next.lesson_id}`} onClick={enter}>

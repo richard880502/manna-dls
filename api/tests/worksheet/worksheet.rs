@@ -1286,6 +1286,95 @@ async fn a_standalone_worksheet_can_be_linked_or_saved_as_a_lesson() {
     assert_eq!(list.as_array().unwrap().len(), 1);
 }
 
+#[tokio::test]
+async fn a_made_worksheet_can_be_added_to_a_unit_as_a_lesson_of_its_own() {
+    let app = test_app!();
+    let t = app.teacher("T-001", "general").await;
+    let id = direct(&app, &t, &passage("")).await["id"].as_i64().unwrap();
+    let unit = app.create_unit(&t, "L3").await;
+    // Not generated yet → 409.
+    let (s, _) = app
+        .post(
+            &format!("/api/units/{unit}/worksheets"),
+            Some(&t),
+            json!({ "worksheet_id": id }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    app.generate_and_wait(&t, id).await;
+    // Generated → 201.
+    let (s, v) = app
+        .post(
+            &format!("/api/units/{unit}/worksheets"),
+            Some(&t),
+            json!({ "worksheet_id": id }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let lesson = v["id"].as_i64().unwrap();
+    assert_eq!(v["unit_id"], unit);
+    assert_eq!(v["planned"], false);
+    assert_eq!(v["worksheets"][0]["id"], id);
+    // Worksheet is linked to the new lesson.
+    let (_, ws) = app.get(&format!("/api/worksheets/{id}"), Some(&t)).await;
+    assert_eq!(v["title"], ws["title"]);
+    assert_eq!(ws["lesson"]["id"], lesson);
+    // Unit lessons list includes the new lesson with worksheets.
+    let (s, list) = app
+        .get(&format!("/api/units/{unit}/lessons"), Some(&t))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let list = list.as_array().unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(
+        list[0]["worksheets"],
+        json!([{ "id": id, "title": ws["title"] }])
+    );
+    assert_eq!(list[0]["planned"], false);
+    // Not in stepwise-lessons.
+    let (_, stepwise) = app.get("/api/stepwise-lessons", Some(&t)).await;
+    assert!(stepwise
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|l| l["id"] != lesson));
+    // Already in a lesson → 409.
+    let (s, _) = app
+        .post(
+            &format!("/api/units/{unit}/worksheets"),
+            Some(&t),
+            json!({ "worksheet_id": id }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    // Another teacher cannot use this worksheet.
+    let other = app.teacher("T-002", "general").await;
+    let theirs = app.create_unit(&other, "L4").await;
+    let (s, _) = app
+        .post(
+            &format!("/api/units/{theirs}/worksheets"),
+            Some(&other),
+            json!({ "worksheet_id": id }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    // A lesson made with 新增一節課例 lists worksheets: [].
+    let (s, _) = app
+        .post(
+            &format!("/api/units/{unit}/lessons"),
+            Some(&t),
+            json!({ "title": "第 2 節" }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, list) = app
+        .get(&format!("/api/units/{unit}/lessons"), Some(&t))
+        .await;
+    let list = list.as_array().unwrap();
+    assert_eq!(list[1]["worksheets"], json!([]));
+    assert_eq!(list[1]["planned"], false);
+}
+
 // ---------------------------------------------------------------- vocabulary check
 
 fn vocabulary_csv() -> String {

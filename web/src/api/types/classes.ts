@@ -165,6 +165,14 @@ export interface Lesson {
   my_example: string;
 }
 
+/** 單元頁的一節課例：連結到它的學習單，和它是否在逐步設計裡。 */
+export interface UnitLesson extends Lesson {
+  /** 連結到這節課例、還在的自己的學習單。 */
+  worksheets?: { id: number; title: string }[];
+  /** 在逐步設計裡（從首頁的逐步設計開始，或已有逐步設計的內容）。不在、又有學習單的，打開的是學習單。 */
+  planned?: boolean;
+}
+
 export interface LessonDetail extends Lesson {
   latest_version: LessonVersion | null;
   versions_count: number;

@@ -280,3 +280,56 @@ pub async fn save_as_lesson(
     tx.commit().await?;
     Ok(())
 }
+
+/// 加入已做好的學習單 (the unit page): a new lesson in the unit, named after the worksheet, with
+/// the worksheet linked to it and no 7-step content, so the unit page opens the worksheet. A
+/// worksheet not made yet, or already in a lesson that still exists, is refused (409).
+pub async fn add_to_unit(
+    db: &PgPool,
+    teacher_id: i64,
+    unit_id: i64,
+    worksheet_id: i64,
+) -> AppResult<i64> {
+    let mut tx = db.begin().await?;
+    let ws = lock_worksheet(&mut tx, teacher_id, worksheet_id).await?;
+    if !ws.generated {
+        return Err(AppError::Conflict(
+            "這份學習單還沒做好，做好之後再加入。".into(),
+        ));
+    }
+    if let Some(l) = ws.lesson_id {
+        match owned_lesson(&mut *tx, l, teacher_id).await {
+            Ok(_) => return Err(AppError::Conflict("這份學習單已經在別的課例裡。".into())),
+            Err(AppError::NotFound(_)) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    sqlx::query("SELECT id FROM units WHERE id=$1 FOR SHARE")
+        .bind(unit_id)
+        .execute(&mut *tx)
+        .await?;
+    owned_unit(&mut *tx, unit_id, teacher_id).await?;
+    let title = if ws.title.trim().is_empty() {
+        "未命名的學習單".to_string()
+    } else {
+        ws.title.trim().to_string()
+    };
+    max_chars_400("課例名稱", &title, MAX_TITLE_CHARS)?;
+    let lesson_id: i64 = sqlx::query_scalar(
+        "INSERT INTO lessons (unit_id, title, class_description, my_example) VALUES ($1, $2, '', '') RETURNING id",
+    )
+    .bind(unit_id)
+    .bind(&title)
+    .fetch_one(&mut *tx)
+    .await?;
+    store::set_lesson(&mut *tx, worksheet_id, Some(lesson_id), None).await?;
+    log_usage(
+        &mut *tx,
+        teacher_id,
+        "worksheet_linked",
+        json!({ "worksheet_id": worksheet_id, "lesson_id": lesson_id, "new_lesson": true, "from": "unit" }),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(lesson_id)
+}

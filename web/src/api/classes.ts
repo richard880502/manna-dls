@@ -24,6 +24,7 @@ import type {
   Unit,
   UnitDeletePreview,
   UnitDeleted,
+  UnitLesson,
   UpdateClassRequest,
   UpdateLessonRequest,
   UpdateUnitRequest,
@@ -75,9 +76,12 @@ export const classesApi = {
     post<CoreFollowUp>(`/core/follow-ups/${id}/open`, body),
   answerFollowUp: (id: number, answer: string) => put<CoreFollowUp>(`/core/follow-ups/${id}`, { answer }),
   dismissFollowUp: (id: number) => post<CoreFollowUp>(`/core/follow-ups/${id}/dismiss`),
-  listLessons: (unitId: number) => get<Lesson[]>(`/units/${unitId}/lessons`),
+  listLessons: (unitId: number) => get<UnitLesson[]>(`/units/${unitId}/lessons`),
   createLesson: (unitId: number, body: CreateLessonRequest) =>
     post<Lesson>(`/units/${unitId}/lessons`, body),
+  /** 加入已做好的學習單：把我的備課裡做好的學習單放進單元，成為一節課例。 */
+  addWorksheetToUnit: (unitId: number, worksheetId: number) =>
+    post<UnitLesson>(`/units/${unitId}/worksheets`, { worksheet_id: worksheetId }),
   listStepwiseLessons: () => get<StepwiseLesson[]>("/stepwise-lessons"),
   getLesson: (lessonId: number, classId?: number | null) =>
     get<LessonDetail>(`/lessons/${lessonId}`, { class_id: classId || undefined }),
