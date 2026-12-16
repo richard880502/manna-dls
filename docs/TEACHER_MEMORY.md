@@ -87,7 +87,7 @@
   "system_appended": "\n\n下方 teacher_habits 是老師確認過的出題偏好資料……",
   "user_appended": "\n\nteacher_habits（JSON 資料，依確認時間排序）：[…]",
   "graph": {"status": "ranked", "ranked_ids": [14, 12], "group_id": "manna_t3_r5_…", "revision": 5,
-            "graphiti_version": "0.31.2", "reindex_requested": false}
+            "graphiti_version": "0.32.1", "reindex_requested": false}
 }
 ```
 
@@ -228,11 +228,11 @@ Migration `0040_teacher_memory.sql`、`0041_memory_sidecar_version.sql`、
 
 ## Phase 2：Graphiti 索引（可選）
 
-Rust API → 內部驗證 HTTP → 自寫薄 FastAPI sidecar → graphiti-core **0.31.2** → FalkorDB。
+Rust API → 內部驗證 HTTP → 自寫薄 FastAPI sidecar → graphiti-core **0.32.1** → FalkorDB。
 只需要維護 `memory-sidecar/app.py`。採薄服務而非官方參考 REST server，原因是官方
 `POST /messages` 先回 202，工作留在不持久的程序內佇列；這裡需要同步完成回覆與
 每個老師／revision 專屬的模型追蹤 token。來源：
-[官方 0.31.2 ingest](https://github.com/getzep/graphiti/blob/v0.31.2/server/graph_service/routers/ingest.py)。
+[官方 0.32.1 ingest](https://github.com/getzep/graphiti/blob/v0.32.1/server/graph_service/routers/ingest.py)。
 
 **索引只產生研究用的排序 metadata，永遠不改變提示詞內容或順序。** Graphiti 失效、離線或
 不相容時，生成照常帶入全部有效正本。
@@ -328,7 +328,7 @@ Sidecar 沒有上游 API key。它的 chat／embedding 請求回到主服務的 
 `GET /health`（服務 token）只對 FalkorDB 做一次 PING 並回報：
 
 ```json
-{"ok":true,"api_version":2,"graphiti_version":"0.31.2","policy_version":"teacher-habits-v1"}
+{"ok":true,"api_version":2,"graphiti_version":"0.32.1","policy_version":"teacher-habits-v1"}
 ```
 
 不建立 driver、不建索引（索引在 `/index` 建立該 group 時建立一次；每個 group 是獨立的圖）。

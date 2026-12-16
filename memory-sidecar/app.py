@@ -216,7 +216,7 @@ async def index(req: Index):
                         pass
                 # Attempt-specific groups make retries safe even after caller disconnects.
                 for memory in req.memories:
-                    # In 0.31.2, uuid= means "load an existing episode", not "create with uuid".
+                    # In 0.32.1, uuid= means "load an existing episode", not "create with uuid".
                     uid = str(uuid5(NAMESPACE_URL, f"{req.group_id}:{episode_id(memory.id)}"))
                     episode = EpisodicNode(uuid=uid, name=f"confirmed_habit_{memory.id}",
                         group_id=req.group_id, labels=[], source=EpisodeType.text,
