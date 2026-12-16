@@ -85,7 +85,10 @@ describe("Google sign-in", () => {
 
     const button = await screen.findByRole("link", { name: "使用 Google 帳戶繼續" });
     expect(button).toHaveAttribute("href", "/api/auth/google/start?next=%2Fdashboard");
-    expect(screen.getByText(/第一次使用會建立新帳號/)).toBeInTheDocument();
+    expect(screen.queryByText(/第一次使用會建立新帳號/)).toBeNull();
+    expect(screen.queryByText(/研究編號/)).toBeNull();
+    expect(screen.queryByText(/我們存了什麼/)).toBeNull();
+    expect(screen.getByRole("link", { name: "隱私說明" }).closest("p")).toHaveTextContent(/^隱私說明$/);
     expect(screen.getByRole("alert")).toHaveTextContent("目前不開放註冊，請聯絡計畫團隊。");
     expect(screen.getByRole("link", { name: "隱私說明" })).toHaveAttribute("href", "/privacy");
   });
@@ -94,6 +97,7 @@ describe("Google sign-in", () => {
     mockApi({ "GET /api/config": config(), "GET /api/auth/config": { google: true, registration_open: false } });
     renderApp("/login?next=%2F%2Fevil.example");
     expect(await screen.findByText(/目前不開放註冊，只有已經有帳號的老師可以登入/)).toBeInTheDocument();
+    expect(screen.queryByText(/研究編號/)).toBeNull();
     expect(screen.getByRole("link", { name: "使用 Google 帳戶繼續" })).toHaveAttribute("href", "/api/auth/google/start");
   });
 
