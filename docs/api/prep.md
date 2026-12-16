@@ -45,6 +45,7 @@ interface PrepSessionSummary {
   turn_count: number; last_kind: PrepKind | null; updated_at: string; created_at: string;
   kinds: PrepKind[];                                              // 這段備課有過的每一種步驟（各一次）：我的備課把它歸到每一個對應的篩選
   preview_worksheet: { id: number; version_no: number } | null;   // 卡片預覽：見「我的備課：卡片預覽」
+  sheets: { id: number; seq: number; kind: PrepKind }[];          // 這段對話做過、還在的學習單，依輪次順序（seq）；分享選單用它挑
   preview_text: string | null;                                    // 同上（≤200 字）
 }
 interface PrepTurn {

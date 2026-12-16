@@ -525,7 +525,7 @@ interface WsGloss { word: string; pos: string; meaning_zh: string; definition_en
 
 ## 前端
 
-- `/prep`「我的備課」：一份清單，依 `updated_at` 新到舊，含每一次備課對話（連到 `/prep/:id`）和不屬於任何備課對話的獨立學習單（`prep_session_id` 為空，連到 `/worksheets/:id`，可刪除）；屬於備課對話的學習單不另列。社群打開時，有內容的學習單（備課對話則是卡片上的那份）另有「分享」／「已分享」（見 docs/COMMUNITY.md「分享什麼」）。上方篩選晶片「全部／學習單／課堂活動／問 Manna」（單選，記在 `?type=worksheet|activity|ask`；學習單包含 kind 為 worksheet、comprehension、tiered、kit、assessment、revise 的備課對話與獨立學習單；問 Manna 包含最後一輪是 chat 或舊的 ask 的備課對話）。`/worksheets`（清單）轉到 `/prep`；已沒有「直接做一份」的表單，新的學習單一律從首頁的備課開始（`POST /api/worksheets` 仍供課例頁「產生學習單」使用）。`/worksheets/:id`：還沒產生過→設定頁（教材在左、四個區塊在右）；產生過→結果頁（版本分頁、學生版／教師參考版、區塊工具）。`/worksheets/:id/check`：詞彙級別檢查。課例頁的「產生學習單」會建立並開啟一份連結這個課例的學習單。
+- `/prep`「我的備課」：一份清單，依 `updated_at` 新到舊，含每一次備課對話（連到 `/prep/:id`）和不屬於任何備課對話的獨立學習單（`prep_session_id` 為空，連到 `/worksheets/:id`，可刪除）；屬於備課對話的學習單不另列。社群打開時，有內容的學習單另有「分享」（備課對話的 `sheets` 有兩張以上時先開選單挑一份；按鈕寫「分享」／「已分享：第 2 則・差異化學習單」／「已分享 2 份」，見 docs/COMMUNITY.md「分享什麼」）。上方篩選晶片「全部／學習單／課堂活動／問 Manna」（單選，記在 `?type=worksheet|activity|ask`；學習單包含 kind 為 worksheet、comprehension、tiered、kit、assessment、revise 的備課對話與獨立學習單；問 Manna 包含最後一輪是 chat 或舊的 ask 的備課對話）。`/worksheets`（清單）轉到 `/prep`；已沒有「直接做一份」的表單，新的學習單一律從首頁的備課開始（`POST /api/worksheets` 仍供課例頁「產生學習單」使用）。`/worksheets/:id`：還沒產生過→設定頁（教材在左、四個區塊在右）；產生過→結果頁（版本分頁、學生版／教師參考版、區塊工具）。`/worksheets/:id/check`：詞彙級別檢查。課例頁的「產生學習單」會建立並開啟一份連結這個課例的學習單。
 - 教材欄是一個可替換的插槽（`materialPane`）：這一版放唯讀的教材檢視；教材庫分支的 `MaterialViewer`（含註記）之後接在同一個位置。
 
 ---
@@ -1798,7 +1798,7 @@ interface ObjectiveDraft {
 
 `GET /api/prep-sessions`（和 `GET /api/prep-sessions/:id` 的 `PrepSessionSummary` 部分）每個對話多：
 
-- `preview_worksheet: { id, version_no } | null`：這個對話最近一個做出學習單的輪次的學習單（沒有被刪除的），與它最新的版本；沒有學習單（課堂活動、問 Manna、找教學資源）→ `null`。卡片用它的 `id` 去要預覽圖；`version_no` 讓前端在版本變了時換掉網址參數。
+- `preview_worksheet: { id, version_no } | null`：這個對話最近一個做出學習單的輪次的學習單（沒有被刪除的），與它最新的版本；沒有學習單（課堂活動、問 Manna、找教學資源）→ `null`。卡片用它的 `id` 去要預覽圖；`version_no` 讓前端在版本變了時換掉網址參數。同一個對話做過好幾張時，`sheets`（見 docs/api/prep.md）依 `seq` 列出每一張還在的學習單，卡片上的分享選單用它挑要分享哪一份。
 - `preview_text: string | null`：最後一輪的幾行字，卡片沒有學習單圖片、或圖片載入失敗時用（≤200 字，行與行之間 `\n`）：課堂活動與教學套件是計畫的標題與前 3 個步驟（`1. …`）；問 Manna 是老師的問題，接著回答的開頭；其他是老師的要求（沒有要求時是按鈕名稱）。輪次還在跑或失敗時沒有計畫／回答，就只有要求。
 
 只有一個查詢：`prep_sessions` 左接兩個 `LATERAL` 子查詢（各自 `LIMIT 1`，走 `prep_turns (session_id, seq)` 的唯一索引），沒有 N+1。舊的客戶端會忽略這兩個欄位。單獨存在的學習單（沒有對話）用 `GET /api/worksheets` 既有的資料，卡片直接要 `/api/worksheets/:id/thumbnail`；它沒有文字預覽，失敗時卡片顯示標題。

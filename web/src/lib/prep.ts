@@ -50,6 +50,12 @@ export const KIND_LABEL: Record<PrepKind, string> = {
   kit: "教學套件",
 };
 
+/** How a worksheet of a conversation is named: 「第 2 則・差異化學習單」 (no kind for a plain worksheet). */
+export const sheetLabel = (seq: number, kind: PrepKind) => `第 ${seq} 則${kind === "worksheet" ? "" : `・${KIND_LABEL[kind]}`}`;
+
+/** The worksheet the conversation was opened for (用對話修改). */
+export const SOURCE_SHEET_LABEL = "原本的學習單";
+
 /**
  * 「接下來可以」: plans a 課堂活動 around the worksheet beside the conversation (#351). The server
  * takes it as a label, not as the teacher's request.

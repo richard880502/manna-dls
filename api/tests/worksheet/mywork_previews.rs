@@ -201,6 +201,75 @@ async fn the_list_carries_what_a_card_shows() {
     assert_eq!(card["preview_worksheet"], Value::Null);
 }
 
+#[tokio::test]
+async fn a_card_lists_every_worksheet_its_turns_made() {
+    let app = test_app!();
+    let t = app.teacher("T-CARD-2", "general").await;
+
+    let ws = session(
+        &app,
+        &t,
+        json!({ "kind": "worksheet", "material": material() }),
+    )
+    .await;
+    let id = ws["id"].as_i64().unwrap();
+    let first = ws["turns"][0]["worksheet"]["id"].as_i64().unwrap();
+
+    let (s, v) = app
+        .post(
+            &format!("/api/prep-sessions/{id}/turns"),
+            Some(&t),
+            json!({ "kind": "tiered" }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let done = app.wait_session(&t, id).await;
+    let tiered = done["turns"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(tiered["status"], "done", "{tiered}");
+    let second = tiered["worksheet"]["id"].as_i64().unwrap();
+    let seq = tiered["seq"].as_i64().unwrap();
+
+    let activity = session(
+        &app,
+        &t,
+        json!({ "kind": "activity", "material": material() }),
+    )
+    .await;
+
+    async fn card(app: &common::TestApp, t: &str, id: &Value) -> Value {
+        let (s, list) = app.get("/api/prep-sessions", Some(t)).await;
+        assert_eq!(s, StatusCode::OK, "{list}");
+        list["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == *id)
+            .cloned()
+            .unwrap()
+    }
+
+    // Every worksheet the session's turns made, in turn order.
+    assert_eq!(
+        card(&app, &t, &ws["id"]).await["sheets"],
+        json!([
+            { "id": first, "seq": 1, "kind": "worksheet" },
+            { "id": second, "seq": seq, "kind": "tiered" }
+        ])
+    );
+    // A session that made none: an empty list.
+    assert_eq!(card(&app, &t, &activity["id"]).await["sheets"], json!([]));
+
+    // A deleted worksheet is no longer offered.
+    let (s, _) = app
+        .delete(&format!("/api/worksheets/{first}"), Some(&t))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        card(&app, &t, &ws["id"]).await["sheets"],
+        json!([{ "id": second, "seq": seq, "kind": "tiered" }])
+    );
+}
+
 // ---------------------------------------------------------------- the thumbnail
 
 #[tokio::test]
