@@ -4,7 +4,9 @@ import { api, errorMessage } from "../../api/client";
 import type { SearchItem } from "../../api/types";
 import {
   SEARCH_GROUPS,
+  foldIntoPreps,
   isApplePlatform,
+  prepSubtitle,
   searchConfig,
   searchSubtitle,
   shortcutHint,
@@ -69,7 +71,9 @@ function Palette({ onClose }: { onClose: () => void }) {
       : state.phase === "done" && state.query !== q
         ? { phase: "loading" }
         : state;
-  const groups = shown.phase === "done" ? inGroups(shown.items) : [];
+  // A worksheet made in a 備課 that is also a result is folded into that row (#597).
+  const folded = foldIntoPreps(shown.phase === "done" ? shown.items : []);
+  const groups = inGroups(folded.items);
   const flat = groups.flatMap((g) => g.items);
   const optionId = (item: SearchItem) => `${ids}-${item.kind}-${item.id}`;
   const activeItem = flat[active];
@@ -125,7 +129,8 @@ function Palette({ onClose }: { onClose: () => void }) {
               {group.label}
             </div>
             {group.items.map((item) => {
-              const subtitle = searchSubtitle(item);
+              const subtitle =
+                item.kind === "prep_session" ? prepSubtitle(folded.made.get(item.id)) : searchSubtitle(item);
               return (
                 <div
                   key={`${item.kind}-${item.id}`}

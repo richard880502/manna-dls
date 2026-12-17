@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SearchPalette } from "../components/shell/SearchPalette";
-import { searchConfig, searchSubtitle } from "../lib/globalSearch";
+import { foldIntoPreps, prepSubtitle, searchConfig, searchSubtitle } from "../lib/globalSearch";
 import { mockApi } from "../test/mockApi";
 
 const item = (kind: string, id: number, title: string, extra: object = {}) => ({
@@ -160,6 +160,42 @@ describe("SearchPalette", () => {
     expect(unit!.querySelector(".search-palette-sub")).toBeNull();
   });
 
+  it("folds a 備課's worksheets into its row and says what was made there", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      "GET /api/search": {
+        items: [
+          item("prep_session", 42, "The Night Market Map", { url: "/prep/42" }),
+          item("worksheet", 7, "The Night Market Map: Worksheet", {
+            worksheet: {
+              output: "worksheet",
+              version_no: 2,
+              prep: { session_id: 42, title: "The Night Market Map", seq: 1 },
+            },
+          }),
+          item("worksheet", 8, "The Night Market Map: Reading", {
+            worksheet: {
+              output: "comprehension",
+              version_no: 1,
+              prep: { session_id: 42, title: "The Night Market Map", seq: 4 },
+            },
+          }),
+        ],
+      },
+    });
+    const router = createMemoryRouter([{ path: "*", element: <SearchPalette /> }]);
+    render(<RouterProvider router={router} />);
+
+    await user.keyboard("{Control>}k{/Control}");
+    await user.type(screen.getByRole("combobox"), "night");
+
+    // The 備課 row stays; its worksheets are folded into it, so no 學習單 group is shown.
+    const [prep] = await screen.findAllByRole("option");
+    expect(prep).toHaveTextContent("做好的：學習單、閱讀理解題");
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    expect(screen.queryByRole("group", { name: "學習單" })).not.toBeInTheDocument();
+  });
+
   it("searchSubtitle builds the subtitle from the worksheet facts", () => {
     const ws = (extra: object) =>
       searchSubtitle(item("worksheet", 7, "The Night Market Map: Worksheet", extra) as Parameters<typeof searchSubtitle>[0]);
@@ -171,5 +207,33 @@ describe("SearchPalette", () => {
         worksheet: { output: "worksheet", version_no: 1, prep: { session_id: 42, title: "   ", seq: null } },
       }),
     ).toBe("學習單・第 1 版・備課「未命名的備課」");
+  });
+
+  it("folds a worksheet into its 備課 when that conversation is among the results", () => {
+    const ws = (id: number, sessionId: number, output: string) =>
+      item("worksheet", id, "The Night Market Map: Worksheet", {
+        worksheet: { output, version_no: 1, prep: { session_id: sessionId, title: "The Night Market Map", seq: 1 } },
+      });
+    const folded = foldIntoPreps([
+      item("prep_session", 9, "The Night Market Map"),
+      ws(1, 9, "comprehension"),
+      ws(2, 9, "worksheet"),
+      ws(3, 10, "worksheet"),
+      item("worksheet", 4, "單字卡"),
+    ] as Parameters<typeof foldIntoPreps>[0]);
+
+    expect(folded.items.map((i) => `${i.kind}-${i.id}`)).toEqual([
+      "prep_session-9",
+      "worksheet-3",
+      "worksheet-4",
+    ]);
+    expect(folded.made.get(9)).toEqual(["閱讀理解題", "學習單"]);
+    expect(folded.made.has(10)).toBe(false);
+  });
+
+  it("prepSubtitle names the worksheets made in a 備課, and is null when there are none", () => {
+    expect(prepSubtitle(["學習單", "閱讀理解題"])).toBe("做好的：學習單、閱讀理解題");
+    expect(prepSubtitle(undefined)).toBeNull();
+    expect(prepSubtitle([])).toBeNull();
   });
 });

@@ -23,6 +23,11 @@ export function isApplePlatform(): boolean {
 
 export const shortcutHint = () => (isApplePlatform() ? "⌘K" : "Ctrl K");
 
+/** The kind of a worksheet as text: 「學習單」「閱讀理解題」「差異化學習單」. */
+export function worksheetKindLabel(output: string): string {
+  return isOutput(output) ? OUTPUT_LABEL[output] : "學習單";
+}
+
 /**
  * The line under a result's title: what tells two worksheets of the same title apart (#546).
  * null when the result carries no worksheet facts.
@@ -30,7 +35,7 @@ export const shortcutHint = () => (isApplePlatform() ? "⌘K" : "Ctrl K");
 export function searchSubtitle(item: SearchItem): string | null {
   const facts = item.worksheet;
   if (!facts) return null;
-  const parts: string[] = [isOutput(facts.output) ? OUTPUT_LABEL[facts.output] : "學習單"];
+  const parts: string[] = [worksheetKindLabel(facts.output)];
   if (typeof facts.version_no === "number") parts.push(`第 ${facts.version_no} 版`);
   if (facts.prep) {
     const title = facts.prep.title.trim() || "未命名的備課";
@@ -39,4 +44,35 @@ export function searchSubtitle(item: SearchItem): string | null {
     );
   }
   return parts.join("・");
+}
+
+/**
+ * Folds a worksheet into its prep conversation when that conversation is among the results too
+ * (#597): the 備課 row leads to it, so the worksheet is not listed again. Returns the items left,
+ * in the same order, and for each 備課 the kinds of the worksheets folded into it, in result order
+ * without repeats (「學習單」「閱讀理解題」).
+ */
+export function foldIntoPreps(items: SearchItem[]): { items: SearchItem[]; made: Map<number, string[]> } {
+  const prepIds = new Set(items.filter((i) => i.kind === "prep_session").map((i) => i.id));
+  const made = new Map<number, string[]>();
+  const kept: SearchItem[] = [];
+  for (const item of items) {
+    const facts = item.kind === "worksheet" ? item.worksheet : undefined;
+    const sessionId = facts?.prep?.session_id;
+    if (facts && sessionId !== undefined && prepIds.has(sessionId)) {
+      const label = worksheetKindLabel(facts.output);
+      const kinds = made.get(sessionId) ?? [];
+      if (!kinds.includes(label)) kinds.push(label);
+      made.set(sessionId, kinds);
+      continue;
+    }
+    kept.push(item);
+  }
+  return { items: kept, made };
+}
+
+/** The line under a 備課 result that holds worksheets: 「做好的：學習單、閱讀理解題」. null when none. */
+export function prepSubtitle(kinds: string[] | undefined): string | null {
+  if (!kinds || kinds.length === 0) return null;
+  return `做好的：${kinds.join("、")}`;
 }
