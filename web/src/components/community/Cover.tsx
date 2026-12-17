@@ -12,7 +12,7 @@ const NO_PICTURES = { worksheetId: 0, load: () => Promise.reject(new Error("no p
  * fit the box (CSS transform). It is a picture of the content, not a control: the card's button
  * around it carries the name.
  */
-export function Cover({ sheet, tint }: { sheet: WsSheet | null; tint: number }) {
+export function Cover({ sheet, tint, title }: { sheet: WsSheet | null; tint: number; title?: string }) {
   const box = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.4);
   useEffect(() => {
@@ -31,6 +31,11 @@ export function Cover({ sheet, tint }: { sheet: WsSheet | null; tint: number }) 
         <div className="com-cover-stage" style={{ width: DESIGN_WIDTH, transform: `scale(${scale})` }}>
           <SheetPreview sheet={sheet} pictures={NO_PICTURES} />
         </div>
+      ) : title !== undefined ? (
+        <p className="com-cover-empty">
+          <span className="com-cover-title">{title || "未命名的學習單"}</span>
+          <span>還沒有內容</span>
+        </p>
       ) : (
         <p className="com-cover-empty">還沒有內容</p>
       )}

@@ -171,7 +171,7 @@ export function MineTab() {
             return (
               <li key={item.id} id={`mine-ws-${item.id}`} className={targetId === item.id ? "com-row is-target" : "com-row"}>
                 <div className="com-row-cover">
-                  <Cover sheet={item.cover} tint={item.id} />
+                  <Cover sheet={item.cover} tint={item.id} title={item.title} />
                 </div>
                 <div className="com-row-main">
                   <h3 className="com-row-title">
