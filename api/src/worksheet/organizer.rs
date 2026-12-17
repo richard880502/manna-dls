@@ -336,7 +336,39 @@ pub struct SheetOrganizer {
     pub sections: Vec<SheetOrgSection>,
 }
 
+/// A T-chart or Venn section heading the model left as the default placeholder.
+pub(crate) fn is_placeholder_label(kind: OrganizerKind, label: &str) -> bool {
+    if !matches!(kind, OrganizerKind::TChart | OrganizerKind::Venn) {
+        return false;
+    }
+    let t = label.trim();
+    t.eq_ignore_ascii_case("Topic A") || t.eq_ignore_ascii_case("Topic B")
+}
+
 impl SheetOrganizer {
+    /// Replace placeholder section headings with the headings the question names.
+    pub fn named_from(mut self, prompt: &str) -> Self {
+        if !matches!(self.kind, OrganizerKind::TChart | OrganizerKind::Venn) {
+            return self;
+        }
+        let names: Vec<String> = crate::worksheet::table::named_columns(prompt)
+            .filter(|n| n.len() == 2)
+            .unwrap_or_default();
+        let mut name_idx = 0;
+        for s in self.sections.iter_mut() {
+            if !is_placeholder_label(self.kind, &s.label) {
+                continue;
+            }
+            if name_idx < names.len() {
+                s.label = names[name_idx].clone();
+                name_idx += 1;
+            } else {
+                s.label = String::new();
+            }
+        }
+        self
+    }
+
     /// Every printed text (for the vocabulary check and the PDF's font check).
     pub fn texts(&self) -> Vec<&str> {
         let mut out = vec![self.title.as_str(), self.center.as_str()];
@@ -608,6 +640,83 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn named_from_replaces_placeholder_labels() {
+        let tchart = || SheetOrganizer {
+            kind: OrganizerKind::TChart,
+            name: "T-chart",
+            title: String::new(),
+            center: String::new(),
+            sections: vec![
+                SheetOrgSection {
+                    label: "Topic A".into(),
+                    cells: vec![],
+                },
+                SheetOrgSection {
+                    label: "Topic B".into(),
+                    cells: vec![],
+                },
+            ],
+        };
+
+        // A prompt that names two columns replaces the placeholder labels.
+        let named = tchart().named_from("Complete a T-chart with two columns: Before / After");
+        assert_eq!(named.sections[0].label, "Before");
+        assert_eq!(named.sections[1].label, "After");
+
+        // A prompt that doesn't name columns: placeholders become "".
+        let blank = tchart().named_from("Fill in the chart.");
+        assert_eq!(blank.sections[0].label, "");
+        assert_eq!(blank.sections[1].label, "");
+
+        // A teacher-written label stays.
+        let teacher = SheetOrganizer {
+            kind: OrganizerKind::TChart,
+            name: "T-chart",
+            title: String::new(),
+            center: String::new(),
+            sections: vec![
+                SheetOrgSection {
+                    label: "Pros".into(),
+                    cells: vec![],
+                },
+                SheetOrgSection {
+                    label: "Cons".into(),
+                    cells: vec![],
+                },
+            ],
+        };
+        let kept = teacher.named_from("Complete a T-chart with two columns: Before / After");
+        assert_eq!(kept.sections[0].label, "Pros");
+        assert_eq!(kept.sections[1].label, "Cons");
+
+        // A Venn keeps "Both".
+        let venn = SheetOrganizer {
+            kind: OrganizerKind::Venn,
+            name: "Venn diagram",
+            title: String::new(),
+            center: String::new(),
+            sections: vec![
+                SheetOrgSection {
+                    label: "Topic A".into(),
+                    cells: vec![],
+                },
+                SheetOrgSection {
+                    label: "Both".into(),
+                    cells: vec![],
+                },
+                SheetOrgSection {
+                    label: "Topic B".into(),
+                    cells: vec![],
+                },
+            ],
+        };
+        let venn_named = venn.named_from("Complete a T-chart with two columns: Before / After");
+        assert_eq!(venn_named.sections[0].label, "Before");
+        assert_eq!(venn_named.sections[1].label, "Both");
+        assert_eq!(venn_named.sections[2].label, "After");
     }
 
     #[test]

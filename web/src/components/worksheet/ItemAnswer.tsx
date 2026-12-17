@@ -12,7 +12,7 @@ import {
   tableOf,
   usesChoices,
 } from "../../lib/worksheet";
-import { newOrganizer } from "../../lib/organizer";
+import { organizerFor } from "../../lib/organizer";
 import { SheetText } from "./SheetText";
 
 type ItemChange = (change: (it: WsItem) => WsItem) => void;
@@ -289,7 +289,7 @@ export function WritingArea({
             type="button"
             className="text-link is-plain"
             disabled={disabled}
-            onClick={() => onChange((it) => ({ ...it, organizer: newOrganizer() }))}
+            onClick={() => onChange((it) => ({ ...it, organizer: organizerFor(it.prompt) }))}
           >
             改成圖表
           </button>

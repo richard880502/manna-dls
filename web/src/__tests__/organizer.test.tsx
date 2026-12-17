@@ -21,8 +21,10 @@ import {
   ORGANIZER_TYPES,
   addSection,
   convertOrganizer,
+  isPlaceholderLabel,
   newOrganizer,
   organizerFamily,
+  organizerFor,
   projectOrganizer,
   removeSection,
   sectionRange,
@@ -106,6 +108,20 @@ describe("organizer types", () => {
     expect(togglePrefill(everywhere, "advanced", all, false).prefilled).toEqual([]);
   });
 
+  it("a T-chart takes the headings the question names, else the default labels", () => {
+    expect(organizerFor("Complete a T-chart with two columns: Before / After").sections.map((s) => s.label)).toEqual([
+      "Before",
+      "After",
+    ]);
+    expect(organizerFor("Fill in the chart.").sections.map((s) => s.label)).toEqual(["Topic A", "Topic B"]);
+  });
+
+  it("isPlaceholderLabel only matches the default headings of a T-chart or a Venn", () => {
+    expect(isPlaceholderLabel("t_chart", " topic a ")).toBe(true);
+    expect(isPlaceholderLabel("venn", "Both")).toBe(false);
+    expect(isPlaceholderLabel("kwl", "Topic A")).toBe(false);
+  });
+
   it("students see pre-filled cells, teachers the answers; an organizer replaces the lines", () => {
     const org = filled("t_chart");
     const student = projectOrganizer(org, "standard", false);
@@ -114,7 +130,7 @@ describe("organizer types", () => {
     expect(projectOrganizer(org, "standard", true).sections[1]!.cells[0]).toEqual({ given: "", answer: "Key 1.0" });
     // No writing lines for 圖像組織: the organizer is drawn, or (without one) a box.
     expect(answerLines({ answer_format: "圖像組織" }, "standard")).toBe(0);
-    const switched = withOrganizerFor({ answer_format: "圖像組織" } as WsItem);
+    const switched = withOrganizerFor({ answer_format: "圖像組織", prompt: "" } as WsItem);
     expect(switched.organizer?.type).toBe("t_chart");
     expect(switched.organizer?.sections.map((s) => s.label)).toEqual(["Topic A", "Topic B"]);
     // The editor's format switch gives the same T-chart, and keeps an organizer the question has.
@@ -299,8 +315,11 @@ describe("organizers in the worksheet editor", () => {
     expect(within(chart).getByRole("combobox", { name: "圖表類型 1" })).toHaveValue("t_chart");
     const heading = within(chart).getByRole("textbox", { name: "格子標題 1-1" });
     expect(heading).toHaveValue("Topic A");
+    expect(within(chart).getByText(/欄名還是 Topic A／Topic B/)).toBeInTheDocument();
     await user.clear(heading);
     await user.type(heading, "Then");
+    // Only one heading changed: the other is still a placeholder, so the hint stays.
+    expect(within(chart).getByText(/欄名還是 Topic A／Topic B/)).toBeInTheDocument();
     await waitFor(() => {
       const body = api.lastBody("PUT", WS) as SaveWorksheetRequest | undefined;
       const items = body?.content?.blocks[0]?.items ?? [];

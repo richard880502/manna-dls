@@ -9,6 +9,7 @@ import {
   addSection,
   convertOrganizer,
   givenIn,
+  isPlaceholderLabel,
   maxCells,
   organizerFamily,
   organizerRows,
@@ -422,6 +423,11 @@ export function OrganizerEditor({
         </span>
       </p>
       <OrganizerView org={view} slots={slots} />
+      {org.sections.some((s) => isPlaceholderLabel(org.type, s.label)) && (
+        <p className="ws-org-missing" lang="zh-Hant">
+          欄名還是 Topic A／Topic B：改成這一題要比較的兩樣東西。沒改的話，印出來的欄名是空白。
+        </p>
+      )}
     </div>
   );
 }

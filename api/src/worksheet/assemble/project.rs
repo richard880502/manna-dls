@@ -129,7 +129,9 @@ fn project_item(
     // A 差異化學習單 question: this version's support, answer and scoring note.
     let tier = i.tier(level);
     let answer = tier.map_or(i.answer.trim(), |t| t.answer.trim());
-    let organizer = i.printed_organizer().map(|o| o.project(level, teacher));
+    let organizer = i
+        .printed_organizer()
+        .map(|o| o.project(level, teacher).named_from(&i.prompt));
     SheetItem {
         id: i.id.clone(),
         no,

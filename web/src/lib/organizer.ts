@@ -9,6 +9,7 @@ import type {
   WsOrganizerType,
   WsSheetOrganizer,
 } from "../api/types";
+import { namedColumns } from "./worksheet/tables";
 
 export const FMT_ORGANIZER = "圖像組織";
 
@@ -159,6 +160,24 @@ export function newOrganizer(type: WsOrganizerType = "t_chart"): WsOrganizer {
   };
 }
 
+/** A T-chart or Venn section heading the model left as the default placeholder. */
+export function isPlaceholderLabel(type: WsOrganizerType, label: string): boolean {
+  if (type !== "t_chart" && type !== "venn") return false;
+  const t = label.trim().toLowerCase();
+  return t === "topic a" || t === "topic b";
+}
+
+/** A T-chart with the headings the question names, or the default labels. */
+export function organizerFor(prompt: string): WsOrganizer {
+  const org = newOrganizer("t_chart");
+  const named = namedColumns(prompt);
+  if (named && named.length === 2) {
+    org.sections[0]!.label = named[0]!;
+    org.sections[1]!.label = named[1]!;
+  }
+  return org;
+}
+
 /** Whether `label` is one the type gives some section by default (the teacher has not written it). */
 function isDefaultLabel(type: WsOrganizerType, label: string): boolean {
   const t = label.trim();
@@ -297,7 +316,7 @@ export function printedOrganizer(item: Pick<WsItem, "answer_format" | "organizer
 
 /** An item switched to 圖像組織 without an organizer gets a T-chart with editable headings. */
 export function withOrganizerFor(item: WsItem): WsItem {
-  return item.answer_format === FMT_ORGANIZER && !item.organizer ? { ...item, organizer: newOrganizer() } : item;
+  return item.answer_format === FMT_ORGANIZER && !item.organizer ? { ...item, organizer: organizerFor(item.prompt) } : item;
 }
 
 /** The mind map's branches above and below the centre (indices): the first half (rounded up) above. */
