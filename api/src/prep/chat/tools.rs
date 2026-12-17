@@ -1327,12 +1327,21 @@ fn text_nulls_to_null(v: &mut Value) -> bool {
             *v = Value::Null;
             true
         }
-        Value::Array(items) => items
-            .iter_mut()
-            .fold(false, |any, item| text_nulls_to_null(item) || any),
-        Value::Object(fields) => fields
-            .values_mut()
-            .fold(false, |any, field| text_nulls_to_null(field) || any),
+        // Every value is visited (no `any`: it would stop at the first one).
+        Value::Array(items) => {
+            let mut found = false;
+            for item in items {
+                found |= text_nulls_to_null(item);
+            }
+            found
+        }
+        Value::Object(fields) => {
+            let mut found = false;
+            for field in fields.values_mut() {
+                found |= text_nulls_to_null(field);
+            }
+            found
+        }
         _ => false,
     }
 }
