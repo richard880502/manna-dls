@@ -1,6 +1,8 @@
 //! Research dashboard access. Queries use a separate view-only login. The application's
 //! ordinary database connection authenticates the PI and appends access and export history.
 
+pub(crate) mod blind;
+mod blind_api;
 mod core_export;
 mod export;
 mod graph;
@@ -84,9 +86,9 @@ pub async fn connect_reader(url: &str, writer: &PgPool) -> anyhow::Result<PgPool
     Ok(reader)
 }
 
-struct Access {
-    actor: AuthTeacher,
-    reader: PgPool,
+pub(super) struct Access {
+    pub(super) actor: AuthTeacher,
+    pub(super) reader: PgPool,
     expires_at: chrono::DateTime<chrono::Utc>,
 }
 
@@ -144,6 +146,13 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/worksheets/{id}/timeline", get(timeline))
         .route("/worksheets/{id}/events/{kind}/{event_id}", get(event))
         .route("/worksheets/{id}/export", get(export::download))
+        .route("/blind/rounds", get(blind_api::rounds))
+        .route("/blind/rounds/{id}", get(blind_api::compare))
+        .route(
+            "/blind/rounds/{id}/models/{model_id}/comments",
+            get(blind_api::comments),
+        )
+        .route("/blind/rounds/{id}/export", get(blind_api::export))
         .layer(middleware::map_response(private_response))
 }
 
@@ -211,7 +220,12 @@ fn paged<T>(mut items: Vec<T>, offset: i32, limit: i32) -> Json<Paged<T>> {
     Json(Paged { items, next_offset })
 }
 
-async fn log_access(db: &PgPool, access: &Access, action: &str, scope: Value) -> AppResult<()> {
+pub(super) async fn log_access(
+    db: &PgPool,
+    access: &Access,
+    action: &str,
+    scope: Value,
+) -> AppResult<()> {
     sqlx::query("INSERT INTO research_access_logs (actor_id, action, scope) VALUES ($1, $2, $3)")
         .bind(access.actor.id())
         .bind(action)

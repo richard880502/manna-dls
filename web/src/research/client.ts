@@ -121,6 +121,78 @@ export interface GraphExport {
   filters: Record<string, unknown>;
 }
 
+/** #617: the blind comparison's filters, as the API takes them. */
+export interface BlindFilters {
+  result_kind?: string | null;
+  school_track?: string | null;
+  include_staff?: boolean;
+}
+/** #617: one blind round and the models it compared. */
+export interface BlindRoundSummary {
+  id: number;
+  started_at: string;
+  ended_at: string | null;
+  models: { id: number; provider: string; model: string; weight: number; stopped_at: string | null }[];
+}
+/** #617: every number the 模型比較 page shows for one model. */
+export interface BlindModelStats {
+  model_id: number;
+  provider: string;
+  model: string;
+  weight: number;
+  stopped_at: string | null;
+  teachers: number;
+  sessions: number;
+  results: number;
+  done: number;
+  failed_rate: number | null;
+  timeout_rate: number | null;
+  wait_median_secs: number | null;
+  wait_p95_secs: number | null;
+  tokens: number;
+  ratings: number;
+  rated_teachers: number;
+  score_mean: number | null;
+  score_teacher_mean: number | null;
+  score_counts: number[];
+  answer_rate: number | null;
+  reasons: Record<string, number>;
+  thumbs_up: number;
+  thumbs_down: number;
+  export_rate: number | null;
+  edits_per_result: number | null;
+  enough: boolean;
+  mismatched: number;
+}
+/** #617: one round's comparison, with the filters the server applied. */
+export interface BlindCompare {
+  round: BlindRoundSummary;
+  filters: { result_kind: string | null; school_track: string | null; include_staff: boolean };
+  tracks: string[];
+  models: BlindModelStats[];
+}
+/** #617: one teacher's comment on one result turn. */
+export interface BlindComment {
+  turn_id: number;
+  research_id: string;
+  score: number;
+  reasons: string[];
+  comment: string;
+  worksheet_id: number | null;
+  rated_at: string;
+}
+
+/** The query the blind comparison endpoints share: the filters, and whether comments come along. */
+function blindQuery(filters: BlindFilters, comments = false): string {
+  const query = new URLSearchParams();
+  if (filters.result_kind) query.set("result_kind", filters.result_kind);
+  if (filters.school_track) query.set("school_track", filters.school_track);
+  if (filters.include_staff) query.set("include_staff", "true");
+  if (comments) query.set("comments", "true");
+  const text = query.toString();
+  return text ? `?${text}` : "";
+}
+
 export const research = {
   /** Whether Google sign-in is on (no sign-in needed); null when the server has no such endpoint. */
   authConfig: async (): Promise<{ google: boolean } | null> => {
@@ -166,4 +238,17 @@ export const research = {
     save(await response(
       `/research/teachers/${teacher}/core-export?format=${format}&offset=${offset}&limit=${limit}`, token,
     ), `core-${teacher}-${offset}.${format}`),
+  /** #617: the blind rounds, newest first. */
+  blindRounds: (token: string, signal?: AbortSignal) => get<BlindRoundSummary[]>("/blind/rounds", token, signal),
+  /** #617: one round's models compared, with the filters applied. */
+  blindCompare: (token: string, round: number, filters: BlindFilters, signal?: AbortSignal) =>
+    get<BlindCompare>(`/blind/rounds/${round}${blindQuery(filters)}`, token, signal),
+  /** #617: the teachers' comments on one model's results. */
+  blindComments: (token: string, round: number, model: number, filters: BlindFilters, signal?: AbortSignal) =>
+    get<BlindComment[]>(`/blind/rounds/${round}/models/${model}/comments${blindQuery(filters)}`, token, signal),
+  /** #617: the round's results as a CSV file (with comments only when asked for). */
+  blindExport: async (token: string, round: number, filters: BlindFilters, comments: boolean) =>
+    save(await response(
+      `/research/blind/rounds/${round}/export${blindQuery(filters, comments)}`, token,
+    ), `blind-round-${round}.csv`),
 };

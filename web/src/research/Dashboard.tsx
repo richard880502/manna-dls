@@ -13,6 +13,7 @@ import {
   type Place, type Section, type Sort, type SortKey, type View,
 } from "./dashboardModel";
 import { GraphView, type GraphPicture, type TeacherRef, type WorksheetRef } from "./GraphView";
+import { ModelComparison } from "./ModelComparison";
 
 const labelOf: Record<string, string> = {
   prep: "備課對話", lesson: "課例", direct: "獨立學習單", draft_review: "初稿檢核",
@@ -49,7 +50,7 @@ type Reauthenticate = () => void;
 /** The worksheet being looked at: from the list, or a worksheet point on the graph. */
 type Sheet = Pick<Worksheet, "id" | "title">;
 
-function useLoad<T>(load: (signal: AbortSignal) => Promise<T>, reauthenticate?: Reauthenticate) {
+export function useLoad<T>(load: (signal: AbortSignal) => Promise<T>, reauthenticate?: Reauthenticate) {
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ load: typeof load; attempt: number; value: T | null; error: unknown }>();
   useEffect(() => {
@@ -67,7 +68,7 @@ function useLoad<T>(load: (signal: AbortSignal) => Promise<T>, reauthenticate?: 
   return { value: current?.value ?? null, error: current?.error ?? null, retry: () => setAttempt((n) => n + 1) };
 }
 
-function LoadState({ error, retry }: { error: unknown; retry: () => void }) {
+export function LoadState({ error, retry }: { error: unknown; retry: () => void }) {
   if (!error) return <p role="status" className="research-muted">載入中…</p>;
   return (
     <div className="research-error">
@@ -611,6 +612,7 @@ function ViewSwitch({ view, set }: { view: View; set: (view: View) => void }) {
     <div className="research-controls" role="group" aria-label="呈現方式">
       <button type="button" aria-pressed={view === "list"} onClick={() => set("list")}>清單</button>
       <button type="button" aria-pressed={view === "graph"} onClick={() => set("graph")}>圖譜</button>
+      <button type="button" aria-pressed={view === "models"} onClick={() => set("models")}>模型比較</button>
     </div>
   );
 }
@@ -711,7 +713,10 @@ function Report({ token, reauthenticate }: { token: string; reauthenticate: Reau
             <ViewSwitch view={place.view} set={setView} />
           </div>
         </div>
-        {recordError ? (
+        {place.view === "models" ? (
+          <ModelComparison token={token} reauthenticate={reauthenticate}
+            openWorksheet={(id) => openWorksheet({ id, title: "", teacher: null }, "list")} />
+        ) : recordError ? (
           <section className="research-panel">
             <LoadState error={recordError} retry={teacherRecord.error ? teacherRecord.retry : sheetRecord.retry} />
             <button type="button" onClick={() => openTeacher()}>回到總覽</button>

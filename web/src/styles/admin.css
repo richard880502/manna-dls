@@ -492,4 +492,19 @@
   border-bottom: 1px solid var(--color-rule);
   text-align: left;
   vertical-align: top;
+  /* Short headers and numbers stay whole on a phone ("比例", not "比／例"); only the model wraps. */
+  white-space: nowrap;
+}
+
+.admin-table th:first-child,
+.admin-table td:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 30rem) {
+  .admin-table th,
+  .admin-table td {
+    padding: var(--space-2xs) var(--space-xs) var(--space-2xs) 0;
+  }
 }

@@ -2,7 +2,7 @@
 // worksheet table's sorting and search, and the 製作歷程 grouped by day. No DOM, so tested alone.
 import type { Entry, Teacher, Worksheet } from "./client";
 
-export type View = "list" | "graph";
+export type View = "list" | "graph" | "models";
 export type Section = "worksheets" | "core";
 
 /** Where the PI is: the overview, a teacher, or one of their worksheets, as a list or a graph. */
@@ -29,7 +29,7 @@ export function readPlace(search: string): Place {
   return {
     teacher,
     worksheet,
-    view: query.get("view") === "graph" ? "graph" : "list",
+    view: query.get("view") === "graph" ? "graph" : query.get("view") === "models" ? "models" : "list",
     section: teacher !== null && worksheet === null && query.get("section") === "core" ? "core" : "worksheets",
   };
 }
@@ -39,7 +39,7 @@ export function placeSearch(place: Place): string {
   const query = new URLSearchParams();
   if (place.teacher !== null) query.set("teacher", String(place.teacher));
   if (place.worksheet !== null) query.set("worksheet", String(place.worksheet));
-  if (place.view === "graph") query.set("view", "graph");
+  if (place.view === "graph" || place.view === "models") query.set("view", place.view);
   if (place.teacher !== null && place.worksheet === null && place.section === "core") query.set("section", "core");
   const text = query.toString();
   return text ? `?${text}` : "";
