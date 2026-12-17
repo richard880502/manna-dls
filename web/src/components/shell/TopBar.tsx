@@ -53,7 +53,7 @@ export function TopBar({
         <div className="top-slot" ref={slotRef} />
         <div className="top-tools">
           <NotificationBell />
-          <Link className="top-tool" to="/preferences" aria-label="我的備課偏好" title="我的備課偏好">
+          <Link className="top-tool" to="/settings/preferences" aria-label="我的備課偏好" title="我的備課偏好">
             <Icon name="settings" />
           </Link>
           <AccountMenu />

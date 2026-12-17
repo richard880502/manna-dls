@@ -451,12 +451,13 @@ describe("個人設定 (#317, #339, #341)", () => {
     const nav = await screen.findByRole("navigation", { name: "跳到" });
     const about = within(nav).getByRole("link", { name: "個人檔案" });
     const keywords = within(nav).getByRole("link", { name: "我的關鍵字" });
-    const preferences = within(nav).getByRole("link", { name: "備課偏好" });
     expect(about).toHaveAttribute("href", "#about");
     expect(keywords).toHaveAttribute("href", "#keywords");
-    expect(preferences).toHaveAttribute("href", "#preferences");
+    // 備課偏好 is its own tab of 個人設定 now, so the 跳到 nav has no such link.
+    expect(within(nav).queryByRole("link", { name: "備課偏好" })).toBeNull();
     // The checklist tab only appears once GET /api/me/setup has answered.
-    expect(await within(nav).findByRole("link", { name: "首頁的完成設定" })).toHaveAttribute("href", "#checklist");
+    const checklist = await within(nav).findByRole("link", { name: "首頁的完成設定" });
+    expect(checklist).toHaveAttribute("href", "#checklist");
     expect(about).toHaveAttribute("aria-current", "location");
     expect(keywords).not.toHaveAttribute("aria-current");
 
@@ -467,7 +468,7 @@ describe("個人設定 (#317, #339, #341)", () => {
 
     // Scrolling moves the mark to the last section whose top passed a third of the window.
     const original = Element.prototype.getBoundingClientRect;
-    const tops: Record<string, number> = { about: -900, keywords: -400, preferences: 100, checklist: 600 };
+    const tops: Record<string, number> = { about: -900, keywords: -400, checklist: 100 };
     Element.prototype.getBoundingClientRect = function (this: Element) {
       const top = tops[this.id] ?? 0;
       return { top, bottom: top + 100, left: 0, right: 200, width: 200, height: 100, x: 0, y: top, toJSON: () => ({}) };
@@ -475,12 +476,59 @@ describe("個人設定 (#317, #339, #341)", () => {
     try {
       window.dispatchEvent(new Event("scroll"));
       await waitFor(() => {
-        expect(preferences).toHaveAttribute("aria-current", "location");
+        expect(checklist).toHaveAttribute("aria-current", "location");
       });
       expect(keywords).not.toHaveAttribute("aria-current");
     } finally {
       Element.prototype.getBoundingClientRect = original;
     }
+  });
+
+  it("the tabs mark the current section, and 備課偏好 shows the panel without P1", async () => {
+    signIn();
+    mockApi(settingsRoutes({ "GET /api/me/preferences": preferences() }));
+    const first = renderApp("/settings");
+
+    expect(await screen.findByRole("heading", { level: 1, name: "個人設定" })).toBeInTheDocument();
+    const tabs = screen.getByRole("navigation", { name: "個人設定的分頁" });
+    const profileTab = within(tabs).getByRole("link", { name: "個人檔案" });
+    expect(profileTab).toHaveAttribute("href", "/settings");
+    expect(profileTab).toHaveAttribute("aria-current", "page");
+    first.unmount();
+
+    const second = renderApp("/settings/preferences");
+    expect(await screen.findByRole("heading", { level: 2, name: "我的備課偏好" })).toBeInTheDocument();
+    const prefsTab = within(screen.getByRole("navigation", { name: "個人設定的分頁" })).getByRole("link", {
+      name: "備課偏好",
+    });
+    expect(prefsTab).toHaveAttribute("href", "/settings/preferences");
+    expect(prefsTab).toHaveAttribute("aria-current", "page");
+    // P1 is asked in 個人檔案, so the 備課偏好 panel shows no 開始任教學年度 field.
+    expect(screen.queryByRole("spinbutton", { name: "開始任教的學年度" })).not.toBeInTheDocument();
+    second.unmount();
+  });
+
+  it("/preferences lands on the 備課偏好 tab of 個人設定", async () => {
+    signIn();
+    mockApi(settingsRoutes({ "GET /api/me/preferences": preferences() }));
+    const { router } = renderApp("/preferences");
+
+    expect(await screen.findByRole("heading", { level: 2, name: "我的備課偏好" })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/settings/preferences");
+    });
+  });
+
+  it("the 備課偏好 save bar floats only while an answer is unsaved", async () => {
+    signIn();
+    mockApi(settingsRoutes({ "GET /api/me/preferences": preferences() }));
+    const user = userEvent.setup();
+    renderApp("/settings/preferences");
+
+    const bar = (await screen.findByText("偏好和確認好的習慣一起儲存。")).closest(".prefs-save-bar")!;
+    expect(bar).not.toHaveClass("is-floating");
+    await user.click(screen.getByRole("radio", { name: "詳細" }));
+    expect(bar).toHaveClass("is-floating");
   });
 
   it("the hash scrolls to its section, and #card means 個人檔案", async () => {

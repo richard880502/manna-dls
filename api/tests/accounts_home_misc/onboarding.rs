@@ -69,7 +69,7 @@ async fn preferences_versioning_and_skip() {
     assert_eq!(q["current_academic_year"], now);
     let qs = q["questions"].as_array().unwrap();
     assert_eq!(qs.len(), 6);
-    assert_eq!(qs[0]["prompt"], "您從哪一學年度開始擔任教師？");
+    assert_eq!(qs[0]["prompt"], "你從哪一學年度開始擔任教師？");
     assert_eq!(qs[0]["options"], json!([]));
     assert_eq!(qs[1]["id"], "P2");
     assert_eq!(qs[1]["prompt"], "你通常從哪裡開始備課？");

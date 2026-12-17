@@ -903,7 +903,7 @@ async fn run(state: &AppState, job: Job) -> AppResult<()> {
             } else if false_claim {
                 (
                     Err(format!(
-                        "Manna 誤以為這一區沒有您要改的部分，所以沒有改動。可以再請 Manna 改一次，或直接按那一部分旁邊的「刪除」。{notes}"
+                        "Manna 誤以為這一區沒有你要改的部分，所以沒有改動。可以再請 Manna 改一次，或直接按那一部分旁邊的「刪除」。{notes}"
                     )),
                     Some(id),
                 )

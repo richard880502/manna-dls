@@ -290,7 +290,7 @@ const fn opt(value: &'static str, label: &'static str) -> PrefOption {
 pub const PREFERENCE_QUESTIONS: [PreferenceQuestion; 6] = [
     PreferenceQuestion {
         id: "P1",
-        prompt: "您從哪一學年度開始擔任教師？",
+        prompt: "你從哪一學年度開始擔任教師？",
         hint: "填民國學年度，例如 105。專任與代理都算，不含實習；國中小也算。",
         options: &[],
         multi: false,

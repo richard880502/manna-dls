@@ -10,6 +10,10 @@ import type { Avatar as AvatarData } from "../../api/types";
 /** What the teacher is called on screen: her 稱呼, else her research id. */
 export const shownName = (t: { display_name?: string | null; research_id: string }) => t.display_name?.trim() || t.research_id;
 
+/** The name an avatar's letter comes from, the same everywhere (#597): her 公開名稱, else her 稱呼, else her research id. */
+export const avatarName = (t: { public_name?: string | null; display_name?: string | null; research_id: string }) =>
+  t.public_name?.trim() || t.display_name?.trim() || t.research_id;
+
 /**
  * The avatar at the right of the top bar: opens the account menu with a small preview of the
  * teacher's own card, the 個人設定 link, the 管理 pages the account may use, and 登出.
@@ -45,7 +49,7 @@ export function AccountMenu() {
         aria-label={`帳號選單：${shownName(teacher)}`}
         onClick={menu.toggle}
       >
-        <Avatar name={shownName(teacher)} avatar={own} source={{ kind: "me" }} size="md" className="account-avatar" />
+        <Avatar name={avatarName(teacher)} avatar={own} source={{ kind: "me" }} size="md" className="account-avatar" />
         <span className="account-name" aria-hidden="true">
           {shownName(teacher)}
         </span>
@@ -54,7 +58,7 @@ export function AccountMenu() {
       {menu.open && (
         <div className="account-panel" id={panelId}>
           <div className="account-card">
-            <Avatar name={shownName(teacher)} avatar={own} source={{ kind: "me" }} size="lg" />
+            <Avatar name={avatarName(teacher)} avatar={own} source={{ kind: "me" }} size="lg" />
             {publicName ? (
               <strong className="account-card-name">{publicName}</strong>
             ) : (

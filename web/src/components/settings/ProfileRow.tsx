@@ -56,7 +56,10 @@ export function ProfileRow(props: {
   );
 }
 
-/** Who sees an item that she cannot change (稱呼 is hers alone, 公開名稱 is on her card). */
+/**
+ * A fixed label, unlike the 誰看得到 switches: who sees an item that she cannot change (稱呼 is
+ * hers alone, 公開名稱 is on her card).
+ */
 export function WhoFixed(props: { who: Audience }): ReactElement {
   const { who } = props;
   return (
@@ -64,6 +67,7 @@ export function WhoFixed(props: { who: Audience }): ReactElement {
       <Icon name={AUDIENCE_ICON[who]} />
       <span className="sr-only">誰看得到：</span>
       {AUDIENCE_LABEL[who]}
+      <span className="who-fixed-note">（固定）</span>
     </span>
   );
 }

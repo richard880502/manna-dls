@@ -1,6 +1,7 @@
 import { dateTime } from "../lib/time";
 import { TeacherMemories } from "../components/prefs/TeacherMemories";
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router";
 import { api, errorMessage } from "../api/client";
 import type { PreferenceAnswers } from "../api/types";
 import { ErrorText, Loading, Notice } from "../components/common";
@@ -10,7 +11,6 @@ import { usePreferenceQuestions } from "../components/prefs/usePreferenceQuestio
 import { useHabits } from "../components/prefs/useHabits";
 import { useApp } from "../context/AppContext";
 import { PREFERENCE_SOURCE_LABELS, answersFrom, teachingYearsError } from "../lib/preferences";
-import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { MetaList } from "../components/MetaList";
 
 const UNCONFIRMED_HABIT = "「新增一個習慣」裡的內容還沒確認，所以沒有存：按「整理後讓我確認」，確認後再儲存。";
@@ -18,19 +18,19 @@ const UNCONFIRMED_SENTENCE = "Manna 整理成的那一句還沒按「確認」�
 const FAILED_HABIT = "沒有記住的習慣要先按「重新整理」放回「新增一個習慣」，確認後才能儲存。";
 
 /**
- * 我的備課偏好: P1–P5 as the main column and 我的學習單設計習慣 as a narrower one beside it once
- * the page is wide enough, one column otherwise (#284). Nothing is saved until the one
- * 「儲存我的偏好」 at the bottom
- * (#285): it saves a new preferences version (source "settings") when P1–P5 changed and
- * remembers the habits confirmed since. The page is optional and reached from the top bar.
- * P6 (班級特性) is not asked here: class traits are written once, on the class page. An earlier
- * P6 answer is kept as it was and saved again unchanged with every new version.
+ * The 備課偏好 tab of 個人設定 (#597): P2–P5 as the main column and 我的學習單設計習慣 as a
+ * narrower one beside it once the page is wide enough, one column otherwise (#284). Nothing is
+ * saved until the one 「儲存我的偏好」 at the bottom (#285): it saves a new preferences version
+ * (source "settings") when P2–P5 changed and remembers the habits confirmed since. The tab is
+ * optional and reached from the top bar. P1 (開始任教學年度) is asked in 個人檔案; P6 (班級特性) is
+ * not asked here: class traits are written once, on the class page. An earlier P1 or P6 answer is
+ * kept as it was and saved again unchanged with every new version. The save bar floats only while
+ * something is unsaved.
  */
-export function PreferencesPage() {
-  useDocumentTitle("我的備課偏好");
+export function PreferencesPanel() {
   const { preferences, preferencesStatus, setPreferences } = useApp();
   const { questions: allQuestions, loaded, currentYear } = usePreferenceQuestions();
-  const questions = allQuestions.filter((q) => q.id !== "P6");
+  const questions = allQuestions.filter((q) => q.id !== "P6" && q.id !== "P1");
   const habits = useHabits();
   const [answers, setAnswers] = useState<PreferenceAnswers>(() => answersFrom(preferences));
   const [answersDirty, setAnswersDirty] = useState(false);
@@ -171,10 +171,10 @@ export function PreferencesPage() {
   return (
     <section aria-labelledby="prefs-heading" className="prefs-page">
       <div className="page-intro">
-        <h1 id="prefs-heading">我的備課偏好</h1>
+        <h2 id="prefs-heading">我的備課偏好</h2>
         <MetaList className="quiet-note" items={versionFacts} />
         <p>
-          想填再填。這些回答幫 Manna 調整建議的方式與長度；偏好只改「預設」，不會隱藏任何功能。班級特性寫在各班的班級頁。
+          想填再填。這些回答幫 Manna 調整建議的方式與長度；偏好只改「預設」，不會隱藏任何功能。班級特性寫在各班的班級頁。開始任教學年度在「<Link to="/settings">個人檔案</Link>」。
         </p>
       </div>
 
@@ -205,7 +205,7 @@ export function PreferencesPage() {
         <TeacherMemories habits={habits} saving={saving} />
       </div>
 
-      <div className="prefs-save-bar">
+      <div className={`prefs-save-bar${dirty ? " is-floating" : ""}`}>
         <button type="button" className="primary-button" onClick={() => void save()} disabled={saving || !loaded}>
           {saving ? "儲存中…" : "儲存我的偏好"}
         </button>

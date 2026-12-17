@@ -45,7 +45,7 @@ const PREFERENCE_QUESTION_IDS: readonly PreferenceQuestionId[] = ["P1", "P2", "P
 export const FALLBACK_PREFERENCE_QUESTIONS: PreferenceQuestion[] = [
   {
     id: "P1",
-    prompt: "您從哪一學年度開始擔任教師？",
+    prompt: "你從哪一學年度開始擔任教師？",
     hint: "填民國學年度，例如 105。專任與代理都算，不含實習；國中小也算。",
     options: [],
     multi: false,

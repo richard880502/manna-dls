@@ -19,9 +19,9 @@ export function setupLabel(id: SetupItemId): { text: string; to: string } {
     case "card":
       return { text: "我的名片：其他老師點你的名字會看到", to: "/settings#about" };
     case "preferences":
-      return { text: "我的備課偏好", to: "/preferences" };
+      return { text: "我的備課偏好", to: "/settings/preferences" };
     case "habits":
-      return { text: "學習單設計習慣", to: "/preferences" };
+      return { text: "學習單設計習慣", to: "/settings/preferences" };
   }
 }
 

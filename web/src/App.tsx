@@ -22,7 +22,6 @@ import { LibraryPage } from "./pages/LibraryPage";
 import { GoogleLoginPage } from "./pages/GoogleLoginPage";
 import { LoginPage } from "./pages/LoginPage";
 import { MaterialsPage } from "./pages/MaterialsPage";
-import { PreferencesPage } from "./pages/PreferencesPage";
 import { PrepHomePage } from "./pages/PrepHomePage";
 import { DraftReviewOpenPage, DraftReviewPage } from "./pages/DraftReviewPage";
 import { PrepListPage } from "./pages/PrepListPage";
@@ -125,8 +124,10 @@ export function AppRoutes() {
         <Route path="runs/:runId/review" element={<RunReviewPage />} />
         <Route path="worksheets" element={<Navigate to="/prep" replace />} />
         <Route path="worksheets/:worksheetId" element={<WorksheetOpenPage />} />
-        <Route path="preferences" element={<PreferencesPage />} />
+        {/* 我的備課偏好 moved into 個人設定 (#597). */}
+        <Route path="preferences" element={<Navigate to="/settings/preferences" replace />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="settings/preferences" element={<SettingsPage tab="preferences" />} />
         <Route path="welcome" element={<WelcomePage />} />
         <Route path="community" element={<CommunityPage />} />
         <Route path="community/teachers/:key" element={<TeacherCardPage />} />
