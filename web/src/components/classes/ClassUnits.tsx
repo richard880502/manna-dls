@@ -133,6 +133,7 @@ export function ClassUnits({
       {picking && (
         <Dialog title="從備課庫加入單元" returnFocus={backToOpener} onClose={() => setPicking(false)} busy={busy}>
           <p className="field-hint">
+            已做好的學習單：先把單元加入班級，再按那一列的「加學習單」。{" "}
             <Link className="text-link is-plain" to="/units">
               看所有單元
             </Link>
@@ -201,7 +202,7 @@ export function ClassUnits({
       )}
 
       {detail.units.length === 0 ? (
-        <p className="empty-line">這個班級還沒有單元。從備課庫加入，或新增一個單元。</p>
+        <p className="empty-line">這個班級還沒有單元。從備課庫加入，或新增一個單元；已做好的學習單，加入單元後就能放進來。</p>
       ) : (
         <ol className="rows">
           {detail.units.map((item, i) => (

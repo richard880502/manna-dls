@@ -112,9 +112,9 @@ describe("班級 (home)", () => {
     renderApp("/classes");
 
     // The one focal block: the class that is in a lesson right now, and its one filled action.
-    const next = within(await screen.findByRole("region", { name: /L3 倒裝句\s+第 1 節/ }));
+    const next = within(await screen.findByRole("region", { name: /L3 倒裝句・第 1 節/ }));
     expect(itemTexts(next.getByRole("list"))).toEqual(["上課中", "高一 7 班"]);
-    expect(next.getByRole("heading", { level: 1 })).toHaveTextContent(/L3 倒裝句\s+第 1 節/);
+    expect(next.getByRole("heading", { level: 1 })).toHaveTextContent(/L3 倒裝句・第 1 節/);
     expect(next.getByRole("link", { name: "回到課堂" })).toHaveAttribute("href", "/runs/9");
     expect(document.querySelectorAll(".primary-button")).toHaveLength(1);
 
@@ -284,7 +284,7 @@ describe("creating a class", () => {
     expect(api.callsTo("POST", "/api/classes")).toHaveLength(0);
 
     await user.type(invite.getByRole("textbox", { name: "班級名稱" }), " 高一 3 班 ");
-    await user.type(invite.getByRole("textbox", { name: "年級（選填）" }), "高一");
+    await user.selectOptions(invite.getByRole("combobox", { name: "年級（選填）" }), "高一");
     await user.click(invite.getByRole("button", { name: "建立班級" }));
 
     // The untouched prefill is left to the server (which copies P6 and records where it came from).
@@ -300,7 +300,8 @@ describe("creating a class", () => {
     );
     // The new class opens, ready for its first unit.
     expect(await screen.findByRole("heading", { name: "高一 3 班", level: 1 })).toBeInTheDocument();
-    expect(screen.getByText("這個班級還沒有單元。從備課庫加入，或新增一個單元。")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("已建立班級「高一 3 班」。接下來加入單元，就能開始備課。");
+    expect(screen.getByText("這個班級還沒有單元。從備課庫加入，或新增一個單元；已做好的學習單，加入單元後就能放進來。")).toBeInTheDocument();
   });
 
   it("sends an edited profile and the optional fields", async () => {
@@ -361,6 +362,19 @@ describe("creating a class", () => {
     await user.type(form.getByRole("textbox", { name: "班級名稱" }), "高一 7 班");
     await user.click(form.getByRole("button", { name: "建立班級" }));
     await waitFor(() => expect(api.lastBody("POST", "/api/classes")).toMatchObject({ name: "高一 7 班", class_profile: "" }));
+  });
+
+  it("picking 國二 hides 學校類型; picking 高一 shows it again", async () => {
+    signIn();
+    mockApi({ ...routes(), "GET /api/classes": [class3] });
+    const user = userEvent.setup();
+    renderApp("/classes");
+    await user.click(await screen.findByRole("button", { name: "新增班級" }));
+    const form = within(await screen.findByRole("dialog", { name: "新增班級" }));
+    await user.selectOptions(form.getByRole("combobox", { name: "年級（選填）" }), "國二");
+    expect(form.queryByRole("combobox", { name: "學校類型" })).not.toBeInTheDocument();
+    await user.selectOptions(form.getByRole("combobox", { name: "年級（選填）" }), "高一");
+    expect(form.getByRole("combobox", { name: "學校類型" })).toBeInTheDocument();
   });
 
   it("新增班級 is a dialog: Esc closes it (asking first once something is typed) and focus returns", async () => {
@@ -457,7 +471,7 @@ describe("class page", () => {
     const user = userEvent.setup();
     const { router } = renderApp("/classes/3");
 
-    const next = within(await screen.findByRole("region", { name: /L3 倒裝句\s+第 2 節/ }));
+    const next = within(await screen.findByRole("region", { name: /L3 倒裝句・第 2 節/ }));
     expect(itemTexts(next.getByRole("list"))).toEqual(["高一 3 班", "下一節"]);
     expect(next.getByRole("link", { name: "繼續備課" })).toHaveAttribute("href", "/lessons/7");
     expect(document.querySelectorAll(".primary-button")).toHaveLength(1);
@@ -541,6 +555,16 @@ describe("class page", () => {
     await waitFor(() => expect(api.callsTo("DELETE", "/api/classes/3/units/1")).toHaveLength(1));
     expect(await screen.findByText(/單元還在備課庫，這班上過的紀錄也都保留。/)).toBeInTheDocument();
     expect(unitsSection().queryByRole("link", { name: "L3 倒裝句" })).not.toBeInTheDocument();
+  });
+
+  it("unit row has 加學習單 link; 修改班級資料 is secondary-button; 封存這個班級 is is-danger", async () => {
+    signIn();
+    mockApi(routes());
+    await openClass();
+    const row = unitRows()[0] as HTMLElement;
+    expect(within(row).getByRole("link", { name: /^把已做好的學習單加入「/ })).toHaveAttribute("href", "/units/1?add=worksheet");
+    expect(screen.getByRole("button", { name: "修改班級資料" })).toHaveClass("secondary-button");
+    expect(screen.getByRole("button", { name: "封存這個班級" })).toHaveClass("is-danger");
   });
 
   it("edits the class profile, and archives the class only after a confirm in the page", async () => {
@@ -901,7 +925,7 @@ describe("開始上課: the class is asked once, and only when it is not known",
 });
 
 describe("全部課堂紀錄", () => {
-  it("groups past runs by class; lessons are not started from here", async () => {
+  it("groups past runs by class; the head links to classes when no class has a next lesson", async () => {
     signIn();
     mockApi({
       ...baseRoutes(),
@@ -935,8 +959,8 @@ describe("全部課堂紀錄", () => {
     expect(seven.getByRole("link", { name: /^補寫/ })).toHaveAttribute("href", "/runs/21/review");
     expect(seven.getByRole("link", { name: /^回顧/ })).toHaveAttribute("href", "/runs/24/review");
 
-    // No second way to start a lesson, and no class to pick.
-    expect(screen.queryByRole("button", { name: /開始上課/ })).not.toBeInTheDocument();
+    // No focal class with a next lesson: the head links to classes.
+    expect(screen.getByRole("link", { name: "到班級開始上課" })).toHaveAttribute("href", "/classes");
     expectNoClassField();
   });
 

@@ -5,6 +5,7 @@ import {
   CLASS_NAME_MAX_CHARS,
   CLASS_SHORT_MAX_CHARS,
 } from "../../lib/classes";
+import { GRADES } from "../../lib/start";
 import { SCHOOL_TRACK_LABELS } from "../../lib/labels";
 import { CLASS_PROFILE_MAX_CHARS } from "../../lib/preferences";
 import { ErrorText, PrivacyHint } from "../common";
@@ -101,14 +102,23 @@ export function ClassForm({
           <label className="field-label" htmlFor={`${id}-grade`}>
             年級（選填）
           </label>
-          <input
+          {/* The same grades as the prep page (#597); an older free-text grade stays one of the choices. */}
+          <select
             id={`${id}-grade`}
             value={values.grade}
-            maxLength={CLASS_SHORT_MAX_CHARS}
-            placeholder="例如：高一"
             disabled={saving}
             onChange={(e) => set("grade", e.target.value)}
-          />
+          >
+            <option value="">不指定</option>
+            {GRADES.map((g) => (
+              <option key={g} value={g}>
+                {g}
+              </option>
+            ))}
+            {values.grade !== "" && !(GRADES as readonly string[]).includes(values.grade) && (
+              <option value={values.grade}>{values.grade}</option>
+            )}
+          </select>
         </div>
       </div>
 
@@ -150,23 +160,26 @@ export function ClassForm({
               onChange={(e) => set("course_label", e.target.value)}
             />
           </div>
-          <div>
-            <label className="field-label" htmlFor={`${id}-track`}>
-              學校類型
-            </label>
-            <select
-              id={`${id}-track`}
-              value={values.school_track}
-              disabled={saving}
-              onChange={(e) => set("school_track", e.target.value as SchoolTrack)}
-            >
-              {(Object.keys(SCHOOL_TRACK_LABELS) as SchoolTrack[]).map((t) => (
-                <option key={t} value={t}>
-                  {SCHOOL_TRACK_LABELS[t]}
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* 學校類型 lists senior-high types only, so a 國 grade does not ask it (#597). */}
+          {!values.grade.startsWith("國") && (
+            <div>
+              <label className="field-label" htmlFor={`${id}-track`}>
+                學校類型
+              </label>
+              <select
+                id={`${id}-track`}
+                value={values.school_track}
+                disabled={saving}
+                onChange={(e) => set("school_track", e.target.value as SchoolTrack)}
+              >
+                {(Object.keys(SCHOOL_TRACK_LABELS) as SchoolTrack[]).map((t) => (
+                  <option key={t} value={t}>
+                    {SCHOOL_TRACK_LABELS[t]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div>
             <label className="field-label" htmlFor={`${id}-year`}>
               學年度

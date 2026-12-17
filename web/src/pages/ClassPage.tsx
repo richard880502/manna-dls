@@ -1,7 +1,7 @@
 import { useLoadRetry } from "../lib/useLoad";
 import { date, shortDate } from "../lib/time";
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { api, errorMessage } from "../api/client";
 import type { ClassDetail, CreateClassRequest, LessonRun, SchoolClass } from "../api/types";
 import { ClassForm } from "../components/classes/ClassForm";
@@ -11,9 +11,14 @@ import { NextLesson } from "../components/classes/NextLesson";
 import { ErrorText, LoadError, Loading, Notice } from "../components/common";
 import { LeaveConfirm, useLeaveGuard } from "../components/LeaveGuard";
 import { useApp } from "../context/AppContext";
-import { classSubtitle } from "../lib/classes";
+import { classSubtitle, unitLessonTitle } from "../lib/classes";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { MetaList } from "../components/MetaList";
+
+/** What 新增班級 passes along when it opens the new class. */
+export interface ClassLocationState {
+  createdClass?: string;
+}
 
 /**
  * 班級頁 (docs/DESIGN_OVERHAUL.md): the class's next lesson with 「開始上課」, then its units
@@ -23,11 +28,22 @@ import { MetaList } from "../components/MetaList";
 export function ClassPage() {
   const classId = Number(useParams().classId);
   const navigate = useNavigate();
+  const location = useLocation();
   const { setCurrentClassId } = useApp();
   const [detail, setDetail] = useState<ClassDetail | null>(null);
   useDocumentTitle(detail?.name ?? "班級");
   const { loadError, setLoadError, attempt, retryLoad } = useLoadRetry();
   const [runs, setRuns] = useState<LessonRun[]>([]);
+  // 新增班級 lands here with the new class's name: said once (a reload or Back does not bring it again).
+  const [notice] = useState<string | null>(() => {
+    const name = (location.state as ClassLocationState | null)?.createdClass;
+    return name ? `已建立班級「${name}」。接下來加入單元，就能開始備課。` : null;
+  });
+  useEffect(() => {
+    if ((location.state as ClassLocationState | null)?.createdClass) {
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [location.state, location.pathname, navigate]);
 
   const patchClass = (c: SchoolClass) => setDetail((prev) => (prev ? { ...prev, ...c } : prev));
   const profileState = useClassProfile(classId, patchClass);
@@ -114,6 +130,12 @@ export function ClassPage() {
         </div>
       )}
 
+      {notice && (
+        <p className="quiet-note" role="status">
+          {notice}
+        </p>
+      )}
+
       {archived && (
         <Notice tone="warn">
           這個班級已在 {date(detail.archived_at)} 封存：資料與課堂紀錄都還在，但不會出現在班級清單。{" "}
@@ -137,7 +159,7 @@ export function ClassPage() {
                   <div>
                     <h3>
                       <Link to={to}>
-                        {r.unit_title}　{r.lesson_title}
+                        {unitLessonTitle(r.unit_title, r.lesson_title)}
                       </Link>
                     </h3>
                     <MetaList
@@ -174,11 +196,11 @@ export function ClassPage() {
           {!editing && (
             <span className="actions">
               {!archived && !confirmArchive && (
-                <button type="button" className="text-link is-plain" onClick={() => setConfirmArchive(true)}>
+                <button type="button" className="text-link is-danger" onClick={() => setConfirmArchive(true)}>
                   封存這個班級
                 </button>
               )}
-              <button type="button" className="text-link is-plain" onClick={() => setEditing(true)}>
+              <button type="button" className="secondary-button small-button" onClick={() => setEditing(true)}>
                 修改班級資料
               </button>
             </span>

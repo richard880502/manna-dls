@@ -7,14 +7,17 @@ export const CLASS_LABEL_MAX_CHARS = 60;
 export const CLASS_SHORT_MAX_CHARS = 20;
 export const CLASS_NOTE_MAX_CHARS = 500;
 
-/** 「高一」「普高」「英文閱讀選修」「115 學年度 上學期」, one item each: only the parts that are filled in. */
+/**
+ * 「高一」「普高」「英文閱讀選修」「115 學年度 上學期」, one item each: only the parts that are filled in.
+ * A 國 grade shows no track: the tracks are all senior high (#597).
+ */
 export function classSubtitle(
   c: Pick<SchoolClass, "grade" | "school_track" | "course_label" | "school_year" | "term">,
   withTrack = false,
 ): string[] {
   const yearTerm = [c.school_year && `${c.school_year} 學年度`, c.term].filter(Boolean).join(" ");
-  return [c.grade, withTrack ? SCHOOL_TRACK_LABELS[c.school_track] : "", c.course_label, yearTerm]
-    .filter(Boolean);
+  const track = withTrack && !c.grade.startsWith("國") ? SCHOOL_TRACK_LABELS[c.school_track] : "";
+  return [c.grade, track, c.course_label, yearTerm].filter(Boolean);
 }
 
 /** 「高一 3 班、高一 7 班在用」 / 「還沒有班級在用」. */
@@ -22,9 +25,14 @@ export function usedByText(classes: Array<Pick<UnitClassRef, "name">>): string {
   return classes.length === 0 ? "還沒有班級在用" : `${classes.map((c) => c.name).join("、")}在用`;
 }
 
-/** Unit title, a full-width space, lesson title: the lesson a class is about to have. */
+/** 「單元・課例」: a unit and a lesson title on one line (a full-width space read as no gap, #597). */
+export function unitLessonTitle(unit: string, lesson: string): string {
+  return `${unit}・${lesson}`;
+}
+
+/** 「單元・課例」: the lesson a class is about to have. */
 export function nextLessonTitle(next: Extract<ClassNextAction, { lesson_title: string }>): string {
-  return `${next.unit_title}　${next.lesson_title}`;
+  return unitLessonTitle(next.unit_title, next.lesson_title);
 }
 
 /** One quiet line saying what is next for a class (the right-hand side of a class row). */

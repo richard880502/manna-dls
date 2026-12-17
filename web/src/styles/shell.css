@@ -228,7 +228,7 @@
   white-space: nowrap;
 }
 
-/* Where the teacher is: filled on the page itself, ink only on a page inside it. */
+/* Where the teacher is: filled on the page itself, a lighter fill on a page inside it (班級 on /classes/9). */
 .side-link[aria-current="page"] {
   background: var(--color-side-selected);
   color: var(--color-ink);
@@ -236,6 +236,7 @@
 }
 
 .side-link[aria-current="true"] {
+  background: color-mix(in srgb, var(--color-side-selected) 45%, transparent);
   color: var(--color-ink);
   font-weight: var(--weight-strong);
 }

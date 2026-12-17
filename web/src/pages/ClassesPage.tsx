@@ -10,7 +10,7 @@ import { NextLesson, useStartInClass } from "../components/classes/NextLesson";
 import { ErrorText, LoadError, Loading, Notice } from "../components/common";
 import { Dialog } from "../components/Dialog";
 import { useApp } from "../context/AppContext";
-import { classSubtitle, focalClass, nextLine } from "../lib/classes";
+import { classSubtitle, focalClass, nextLine, unitLessonTitle } from "../lib/classes";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { MetaList } from "../components/MetaList";
 
@@ -130,7 +130,7 @@ export function ClassesPage() {
     if (isFirst && body.class_profile === p6) delete body.class_profile;
     try {
       const created = await api.createClass(body);
-      navigate(`/classes/${created.id}`);
+      navigate(`/classes/${created.id}`, { state: { createdClass: created.name } });
       return null;
     } catch (err) {
       return errorMessage(err);
@@ -251,8 +251,8 @@ export function ClassesPage() {
                 <div>
                   <h3>
                     <Link to={`/runs/${r.id}/review`}>
-                      {r.class_name ? `${r.class_name}　` : ""}
-                      {r.unit_title}　{r.lesson_title}
+                      {r.class_name ? `${r.class_name}・` : ""}
+                      {unitLessonTitle(r.unit_title, r.lesson_title)}
                     </Link>
                   </h3>
                   <MetaList

@@ -4,9 +4,11 @@ import { useId } from "react";
 import { Link, useSearchParams } from "react-router";
 import { api } from "../api/client";
 import type { LessonRun, SchoolClass } from "../api/types";
-import { LoadError, Loading } from "../components/common";
+import { ErrorText, LoadError, Loading } from "../components/common";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { MetaList } from "../components/MetaList";
+import { focalClass, hasLessonNext, nextLessonTitle, unitLessonTitle } from "../lib/classes";
+import { useStartInClass } from "../components/classes/NextLesson";
 
 function RunRow({ run, showClass }: { run: LessonRun; showClass: boolean }) {
   const open = run.ended_at === null;
@@ -17,8 +19,8 @@ function RunRow({ run, showClass }: { run: LessonRun; showClass: boolean }) {
       <div>
         <h3>
           <Link to={to}>
-            {showClass && run.class_name ? `${run.class_name}　` : ""}
-            {run.unit_title}　{run.lesson_title}
+            {showClass && run.class_name ? `${run.class_name}・` : ""}
+            {unitLessonTitle(run.unit_title, run.lesson_title)}
           </Link>
         </h3>
         <MetaList
@@ -71,10 +73,34 @@ export function groupRunsByClass(runs: LessonRun[], classes: SchoolClass[]): Run
   return groups;
 }
 
+/** The head's one action: the next lesson of the class the home page leads with (#597 P5). */
+function StartNext({ cls }: { cls: SchoolClass }) {
+  const next = cls.next_action;
+  const { start, starting, error } = useStartInClass(cls.id);
+  if (!hasLessonNext(next)) return null;
+  return (
+    <div className="page-head-action">
+      <p className="meta">
+        {next.kind === "resume_run" ? "上課中" : "下一節"}：{cls.name}・{nextLessonTitle(next)}
+      </p>
+      {next.kind === "resume_run" ? (
+        <Link className="primary-button link-button" to={`/runs/${next.run_id}`}>
+          回到課堂
+        </Link>
+      ) : (
+        <button type="button" className="primary-button" disabled={starting} onClick={() => void start(next.lesson_id)}>
+          {starting ? "開始中…" : "開始上課"}
+        </button>
+      )}
+      <ErrorText message={error} />
+    </div>
+  );
+}
+
 /**
  * 全部課堂紀錄: every lesson the teacher has taught, grouped by class, each a way into its
- * write-up or review. Lessons are started from a class (or from the lesson itself), not here;
- * each class page shows its own records, and this page also holds the ones without a class.
+ * write-up or review. Lessons can now be started here too (the next lesson of the class the
+ * home page leads with), as well as from a class or the lesson itself.
  */
 export function RecordIndexPage() {
   const ids = useId();
@@ -91,14 +117,27 @@ export function RecordIndexPage() {
   const openRuns = reflectionOnly ? [] : runs.filter((r) => r.ended_at === null);
   const pastRuns = runs.filter((r) => r.ended_at !== null && (!reflectionOnly || r.review_completed_at === null));
   const groups = groupRunsByClass(pastRuns, classes ?? []);
+  const active = (classes ?? []).filter((c) => c.archived_at === null);
+  const focal = reflectionOnly ? null : focalClass(active, runs);
 
   return (
     <>
-      <div className="page-head">
-        <h1 id="record-heading">{title}</h1>
-        <p className="lead">
-          上課時按「有好事」或「有問題」記下那一刻，下課後再回顧、補寫。沒有書籤或沒有補寫，都沒關係。上課從班級頁或課例頁開始。
-        </p>
+      <div className="head-row page-head">
+        <div>
+          <h1 id="record-heading">{title}</h1>
+          <p className="lead">
+            {reflectionOnly
+              ? "上完課後回顧當時記下的好事和問題，補寫這節課的反思。"
+              : "上課時按「有好事」或「有問題」記下那一刻，下課後再回顧、補寫。沒有書籤或沒有補寫，都沒關係。"}
+          </p>
+        </div>
+        {focal && hasLessonNext(focal.next_action) ? (
+          <StartNext cls={focal} />
+        ) : !reflectionOnly && runs.length > 0 ? (
+          <Link className="text-link" to="/classes">
+            到班級開始上課
+          </Link>
+        ) : null}
       </div>
 
       {reflectionOnly && (
