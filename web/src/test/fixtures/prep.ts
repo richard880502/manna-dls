@@ -20,6 +20,7 @@ export function prepTurn(overrides: Partial<PrepTurn> = {}): PrepTurn {
     interaction_id: null,
     created_at: STARTED_AT,
     finished_at: "2026-11-15T08:01:00Z",
+    compared: false,
     ...overrides,
   };
 }
@@ -36,6 +37,7 @@ export function prepSession(
     class: null,
     template: null,
     turn_count: turns.length,
+    comparing: false,
     last_kind: turns.at(-1)?.kind ?? null,
     kinds: [...new Set(turns.map((turn) => turn.kind))].sort(),
     updated_at: "2026-11-15T09:00:00Z",

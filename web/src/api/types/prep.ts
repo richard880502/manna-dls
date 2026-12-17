@@ -280,6 +280,8 @@ export interface PrepTurn {
   plan_edited_at?: string | null;
   /** 這一輪的步驟（docs/API.md「產生進度」）；找教學資源、直接問 AI 與進度功能之前的輪次是 null */
   progress: RunProgress | null;
+  /** 這一輪是不是用模型盲測 (#615) 裡被比較的模型跑的（只有布林，沒有模型名稱） */
+  compared: boolean;
 }
 
 /** 對話的出題選項：之後在對話裡做的每一份學習單都帶入（settings 的同名欄位）。 */
@@ -313,6 +315,8 @@ export interface PrepSession extends PrepSessionSummary {
   material_paragraphs: number | null;
   /** 有「只選要用的段落」時，選到的段落還在教材裡的有幾段；全部都用是 null */
   material_selected: number | null;
+  /** 新的輪次是不是在用模型盲測 (#615) 比較的模型（頁面顯示一行提示） */
+  comparing: boolean;
 }
 
 export interface PrepSessionList {

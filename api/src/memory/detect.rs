@@ -109,8 +109,13 @@ pub async fn spawn(state: &AppState, teacher_id: i64, source: Source, text: &str
         async move { detect(&state, teacher_id, &source, &text).await }
     };
     let job: Job = match &source {
-        Source::PrepTurn { turn_id, .. } => Box::pin(state.ai.pinned_turn(*turn_id, work)),
-        _ => Box::pin(state.ai.pinned(work)),
+        Source::PrepTurn { turn_id, .. } => Box::pin(
+            state
+                .ai
+                .in_turn(*turn_id, || state.ai.outside_comparison())
+                .scope(work),
+        ),
+        _ => Box::pin(state.ai.outside_comparison().scope(work)),
     };
     tokio::spawn(async move {
         // A panic or failure stays here: the teacher's request has already been answered.

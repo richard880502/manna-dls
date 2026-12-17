@@ -5,6 +5,7 @@ import { AccountRoles } from "../components/admin/AccountRoles";
 import { AdminOverview } from "../components/admin/AdminOverview";
 import { AiDailyLimit } from "../components/admin/AiDailyLimit";
 import { AiModelSettings } from "../components/admin/AiModelSettings";
+import { BlindTestSettings } from "../components/admin/BlindTestSettings";
 import { CommunitySettings, PlatformSettings } from "../components/admin/AdminSwitchCard";
 import { CommunityCards } from "../components/admin/CommunityCards";
 import { CommunityPosts } from "../components/admin/CommunityPosts";
@@ -80,6 +81,7 @@ export function AdminPage() {
         {tab === "settings" && (
           <>
             <AiModelSettings onChanged={() => setModelRevision((value) => value + 1)} />
+            <BlindTestSettings />
             <AiDailyLimit />
             <MemorySettings refreshVersion={modelRevision} />
             <CommunitySettings />

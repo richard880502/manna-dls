@@ -506,6 +506,11 @@ function PrepSessionView({ id, openedSheet }: { id: number; openedSheet: SheetTo
             );
           })}
         </ol>
+        {session.comparing && (
+          <p className="prep-comparing" role="note">
+            目前正在比較不同的 AI 模型，完成後歡迎告訴我們結果好不好用。
+          </p>
+        )}
         {/* With the conversation, not in the sticky bar: it scrolls away with the turns. */}
         <p className="prep-disclaimer">{AI_DISCLAIMER}</p>
         <div ref={setDecisionSlot} />

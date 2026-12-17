@@ -138,6 +138,7 @@ export function sourceTurn(session: PrepSession): PrepTurn | null {
     interaction_id: null,
     created_at: session.created_at,
     finished_at: session.created_at,
+    compared: false,
     progress: null,
   };
 }

@@ -79,6 +79,7 @@ fn use_model(app: &common::TestApp, model: &str) {
             effort: "medium".into(),
             timeout_secs: 60,
             thinking: false,
+            compared: false,
         },
         AiSource::Admin,
     );

@@ -62,6 +62,7 @@ interface PrepTurn {
   siop_check?: SiopCheck | null;   // worksheet／comprehension／tiered／activity／kit 才有這一欄：最新一次的 SIOP 自我檢核；
                                    // 還沒有（這一輪還在跑、失敗了，或是在檢核功能之前做的）是 null。其他種類沒有這一欄
   plan_edited_at?: string;         // activity／kit：老師最後一次逐部分修改課堂活動的時間（#351）；沒改過就沒有這一欄
+  compared: boolean;               // 模型盲測 (#615)：這一輪用了比較中的模型（docs/api/worksheets.md「模型盲測」）
 }
 interface PrepSession extends PrepSessionSummary {
   turns: PrepTurn[];               // 依 seq
@@ -70,6 +71,7 @@ interface PrepSession extends PrepSessionSummary {
   options: PrepSessionOptions;     // 只在 PrepSession（列表的 PrepSessionSummary 沒有）
   material_paragraphs: number | null;  // 教材有幾段（沒有教材是 null）
   material_selected: number | null;    // 選的段落還在教材裡的有幾段；全部都用是 null
+  comparing: boolean;              // 模型盲測 (#615)：新的輪次會用比較中的模型（頁面顯示一行說明；不含模型名稱）
 }
 type ActivityGoal =
   // prep_activity 第 3 版起（0019_prep_activity_goals.sql）：SIOP 的兩組，中英文並陳

@@ -1014,7 +1014,7 @@ pub fn spawn(state: &AppState, check_id: i64) {
         tokio::spawn(async move { enqueue(&state, check_id).await });
         return;
     }
-    let pin = state.ai.active();
+    let pin = state.ai.outside_comparison();
     tokio::spawn(async move {
         let work = {
             let state = state.clone();
@@ -1055,7 +1055,7 @@ async fn enqueue(state: &AppState, check_id: i64) {
             teacher_id,
             priority: 2,
             params: json!({ "check_id": check_id }),
-            ai_settings: Some(state.ai.active().settings()),
+            ai_settings: Some(state.ai.outside_comparison().settings()),
             ref_kind: REF_SIOP_CHECK,
             ref_id: check_id,
         },

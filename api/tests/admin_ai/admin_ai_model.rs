@@ -463,6 +463,7 @@ async fn a_call_in_flight_finishes_and_is_recorded_with_the_model_it_started_wit
             effort: "medium".into(),
             timeout_secs: 60,
             thinking: false,
+            compared: false,
         },
         AiSource::Admin,
     );
@@ -477,6 +478,7 @@ async fn a_call_in_flight_finishes_and_is_recorded_with_the_model_it_started_wit
                 effort: "medium".into(),
                 timeout_secs: 60,
                 thinking: false,
+                compared: false,
             },
             AiSource::Admin,
         );

@@ -76,10 +76,13 @@ pub struct TurnRow {
     pub chat_undo: Option<Value>,
     /// 課堂活動與教學套件: when the teacher last edited the plan (#351); NULL until then.
     pub plan_edited_at: Option<DateTime<Utc>>,
+    /// 模型盲測 (#615): the compared model this turn ran with; `None` when it ran outside one.
+    pub blind_model_id: Option<i64>,
 }
 
 const TURN_COLS: &str = "id, session_id, seq, kind, request, status, error, worksheet_id, result,
-    interaction_id, created_at, finished_at, template_id, progress, chat_undo, plan_edited_at";
+    interaction_id, created_at, finished_at, template_id, progress, chat_undo, plan_edited_at,
+    blind_model_id";
 
 impl TurnRow {
     /// The activity plan in the turn's result (課堂活動 and 教學套件), when it holds one.
@@ -1077,6 +1080,9 @@ pub struct Turn {
     /// 課堂活動與教學套件: when the teacher last edited the plan (#351); absent until then.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plan_edited_at: Option<DateTime<Utc>>,
+    /// 模型盲測 (#615): whether this turn ran with a compared model (no id, no name: for the
+    /// 滿意度 question, #616).
+    pub compared: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1097,6 +1103,9 @@ pub struct Session {
     /// With a 只選要用的段落 selection: how many of its paragraphs are still in the material
     /// (the ones the turns work with); `null` when every paragraph is used.
     pub material_selected: Option<i32>,
+    /// 模型盲測 (#615): whether new turns of this session are compared (the page says
+    /// 目前正在比較不同的 AI 模型…).`false` outside a round.
+    pub comparing: bool,
 }
 
 /// The turns' worksheets that are not deleted, by id, read together whatever their number.
@@ -1486,6 +1495,7 @@ pub async fn session(state: &AppState, id: i64) -> AppResult<Session> {
             siop_check,
             progress: None,
             plan_edited_at: r.plan_edited_at,
+            compared: r.blind_model_id.is_some(),
         };
         pending.push((turn, keep));
     }
@@ -1559,6 +1569,7 @@ pub async fn session(state: &AppState, id: i64) -> AppResult<Session> {
     let options = options.map(|o| o.0).unwrap_or_default();
     let (material_paragraphs, material_selected) =
         material_counts(&state.db, id, &options.paragraph_ids).await?;
+    let comparing = crate::blind::comparing(&state.db, id).await?;
     Ok(Session {
         summary,
         source_worksheet,
@@ -1568,6 +1579,7 @@ pub async fn session(state: &AppState, id: i64) -> AppResult<Session> {
         options,
         material_paragraphs,
         material_selected,
+        comparing,
     })
 }
 

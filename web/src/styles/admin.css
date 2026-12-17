@@ -456,3 +456,40 @@
 .core-examples-error {
   white-space: pre-line;
 }
+
+/* 模型盲測 (#615): the models to test before a round, then the round's table. */
+.admin-blind-rows {
+  display: grid;
+  gap: var(--space-sm);
+  margin: var(--space-md) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-blind-row {
+  padding: var(--space-sm);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-sm);
+}
+
+.admin-blind-row .admin-actions {
+  margin-top: var(--space-xs);
+}
+
+.admin-table-wrap {
+  overflow-x: auto;
+}
+
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.admin-table th,
+.admin-table td {
+  padding: var(--space-xs);
+  border-bottom: 1px solid var(--color-rule);
+  text-align: left;
+  vertical-align: top;
+}

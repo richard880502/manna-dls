@@ -365,6 +365,7 @@ const ORDER: &[&str] = &[
     "google_login",
     "ai",
     "queue",
+    "blind",
     "memory",
     "generation",
     "preferences",

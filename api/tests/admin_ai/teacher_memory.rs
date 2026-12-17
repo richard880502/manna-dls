@@ -1431,6 +1431,7 @@ async fn index_readiness_follows_live_settings_without_losing_pending_work() {
             effort: "medium".into(),
             timeout_secs: 120,
             thinking: false,
+            compared: false,
         },
         AiSource::Admin,
     );

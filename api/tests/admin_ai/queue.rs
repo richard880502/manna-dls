@@ -798,6 +798,7 @@ async fn a_replayed_job_keeps_the_model_it_was_queued_with() {
             effort: "medium".into(),
             timeout_secs: 60,
             thinking: false,
+            compared: false,
         },
         AiSource::Admin,
     );
@@ -820,6 +821,7 @@ async fn a_replayed_job_keeps_the_model_it_was_queued_with() {
             effort: "medium".into(),
             timeout_secs: 60,
             thinking: false,
+            compared: false,
         },
         AiSource::Admin,
     );

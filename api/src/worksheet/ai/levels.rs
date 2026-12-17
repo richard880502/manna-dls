@@ -411,7 +411,7 @@ async fn check_call(
             .map(|(id, (target, _))| json!({ "id": id, "target": target.as_str() }))
             .collect::<Vec<_>>(),
     });
-    run_step(
+    let call = run_step(
         run,
         &CHECK,
         job_id,
@@ -423,8 +423,8 @@ async fn check_call(
             supplied_material_id: None,
         },
         |raw: &RawBloomCheck| evaluate_bloom_check(raw, &ids),
-    )
-    .await
+    );
+    run.state.ai.outside_comparison().scope(call).await
 }
 
 // ---------------------------------------------------------------- the judge and its consequences

@@ -80,6 +80,7 @@ fn settings(model: &str) -> AiSettings {
         effort: "medium".into(),
         timeout_secs: 30,
         thinking: false,
+        compared: false,
     }
 }
 

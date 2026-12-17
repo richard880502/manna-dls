@@ -67,6 +67,24 @@ pub fn presets(kind: AiProviderKind) -> &'static [&'static str] {
 /// extra room on top ([`super::openai::REASONING_ROOM`]).
 pub const THINKING_MODELS: [&str; 3] = ["Muse-Spark-Open-816B-A42B", "Inkling-2-Small", "Kimi-K3"];
 
+/// The eight models of the blind comparison (#612), suggested on the 模型盲測 card.
+pub const BLIND_SUGGESTED: [(AiProviderKind, &str); 8] = [
+    (AiProviderKind::OpenAi, "gpt-6.2-sol"),
+    (AiProviderKind::OpenAi, "gpt-6.3-astra"),
+    (AiProviderKind::OpenAiCompatible, "gemma-4-31B-it"),
+    (AiProviderKind::OpenAiCompatible, "gemma-4-26B-A4B-it"),
+    (
+        AiProviderKind::OpenAiCompatible,
+        "Muse-Spark-Open-816B-A42B",
+    ),
+    (
+        AiProviderKind::OpenAiCompatible,
+        "Mistral-Large-3-675B-Instruct-2512",
+    ),
+    (AiProviderKind::OpenAiCompatible, "Inkling-2-Small"),
+    (AiProviderKind::OpenAiCompatible, "Kimi-K3"),
+];
+
 /// Whether a model thinks by default: only the OpenAI-compatible provider has reasoning models,
 /// and only the ones the PI may mark as thinking.
 pub fn thinks_by_default(kind: AiProviderKind, model: &str) -> bool {
@@ -135,6 +153,7 @@ pub fn validate(
         effort,
         timeout_secs,
         thinking,
+        compared: false,
     })
 }
 

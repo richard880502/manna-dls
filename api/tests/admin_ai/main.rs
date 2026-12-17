@@ -11,6 +11,7 @@ mod admin_prompt_try;
 mod admin_prompts;
 mod ai_call_log;
 mod ai_daily_limit;
+mod blind_test;
 mod chat_completions_api;
 mod generation_model_pin;
 mod memory_in_conversation;
