@@ -13,7 +13,9 @@ use crate::worksheet::store::Worksheet;
 use crate::worksheet::table::{self, RawTable};
 
 use crate::worksheet::AnswerFormat;
-use crate::worksheet::{Audience, Block, Content, Item, ItemTable, Level, Origin, FMT_TABLE};
+use crate::worksheet::{
+    Audience, Block, Content, Item, ItemTable, Level, Organizer, Origin, FMT_ORGANIZER, FMT_TABLE,
+};
 
 /// A block's name in the reply: 「B 區」, or its title when it is not lettered.
 pub(super) fn block_name(label: &str, title: &str) -> String {
@@ -227,13 +229,21 @@ pub(super) fn revised_block(
                 table: revised_table(replaced, it),
                 kept_options: Vec::new(),
                 // The revision's schema has no organizer: a question that stays 圖像組織 keeps
-                // the one it had.
+                // the one it had; when nothing is kept and the new format is 圖像組織, make a
+                // T-chart organizer from the question's own words (#597).
                 organizer: it.organizer.clone().or_else(|| {
                     replaced
                         .filter(|i| {
                             i.format() == Some(AnswerFormat::from(it.answer_format.as_str()))
                         })
                         .and_then(|i| i.organizer.clone())
+                        .or_else(|| {
+                            if it.answer_format == FMT_ORGANIZER {
+                                Some(Organizer::for_prompt(&it.prompt))
+                            } else {
+                                None
+                            }
+                        })
                 }),
             }
         })
@@ -320,6 +330,20 @@ mod tests {
         assert_eq!(b.items[0].origin, Origin::Ai);
         assert!(!same_content(&c.blocks[0], &b));
         assert_eq!(item_id(&"x".repeat(40), 7, 2, 3), "v7b2i3");
+    }
+
+    #[test]
+    fn revised_block_makes_an_organizer_for_a_new_organizer_format() {
+        let c = content();
+        let section =
+            check_block_change(&change(FMT_ORGANIZER), &c.blocks[0], "text", &[]).unwrap();
+        let levels = [Level::Standard];
+        let b = revised_block(&c.blocks[0], &section, &levels, 7, 1);
+        assert!(b.items[0].organizer.is_some());
+        assert_eq!(
+            b.items[0].organizer.as_ref().unwrap().kind,
+            crate::worksheet::OrganizerKind::TChart
+        );
     }
 
     fn table_change(prompt: &str, columns: &[&str], rows: &[&str]) -> RawChange {
