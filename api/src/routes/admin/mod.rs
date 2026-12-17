@@ -7,6 +7,7 @@
 mod accounts;
 pub mod ai_daily_limit;
 pub mod ai_model;
+pub mod blind_test;
 mod core_examples;
 mod imports;
 mod prompts;

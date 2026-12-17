@@ -4,6 +4,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod blind_test;
 mod draft_reviews;
 mod objectives;
 mod prep_activity_ask;

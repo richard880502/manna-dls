@@ -13,6 +13,7 @@ use serde_json::json;
 
 use crate::audit::{events, log_usage};
 use crate::auth::AuthTeacher;
+use crate::blind;
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
 use crate::materials::store::MSG_BAD_SELECTION;
 use crate::materials::store::{self as material_store, MaterialRow};
@@ -173,6 +174,39 @@ async fn spawn_turn(
     worksheet_id: Option<i64>,
     image_ids: &[i64],
 ) -> AppResult<i64> {
+    let comparison = blind::for_session(&state.db, session.id).await?;
+    // On the heap: the turn's future is large, and wrapping it in the pin's scope would copy it
+    // onto the stack of the request's task.
+    let now = Box::pin(spawn_turn_now(
+        state,
+        teacher,
+        session,
+        kind,
+        request,
+        worksheet_id,
+        image_ids,
+        &comparison,
+    ));
+    match &comparison {
+        blind::Comparison::Compared { settings, .. } => {
+            state.ai.compared(settings).scope(now).await
+        }
+        _ => now.await,
+    }
+}
+
+/// The turn itself, run inside the compared model's pin when the session has one (#615).
+#[allow(clippy::too_many_arguments)]
+async fn spawn_turn_now(
+    state: &AppState,
+    teacher: &AuthTeacher,
+    session: SessionRow,
+    kind: TurnKind,
+    request: &str,
+    worksheet_id: Option<i64>,
+    image_ids: &[i64],
+    comparison: &blind::Comparison,
+) -> AppResult<i64> {
     // A worksheet turn follows the session's template; it waits while that is extracting.
     let template_id = if kind == TurnKind::Worksheet {
         session.template_id
@@ -188,6 +222,7 @@ async fn spawn_turn(
             ai_settings: state.ai.active().settings(),
         });
     let turn = store::start_turn(&state.db, session.id, kind, request, template_id, queue).await?;
+    blind::mark_turn(&state.db, turn.id, comparison).await?;
     // The pictures belong to the turn before it runs (the run reads them).
     if let Err(e) = prep_images::attach_to_turn(&state.db, image_ids, turn.id).await {
         let message = match &e {
@@ -199,6 +234,11 @@ async fn spawn_turn(
     }
     let mut payload =
         json!({ "session_id": session.id, "turn_id": turn.id, (events::KEY_KIND): kind });
+    match comparison {
+        blind::Comparison::Compared { .. } => payload["compared"] = json!(true),
+        blind::Comparison::Excluded => payload["blind_excluded"] = json!(true),
+        blind::Comparison::None => {}
+    }
     // The teacher's first message: what starts a conversation, made by hand or on opening a
     // worksheet (`prep_session_created.auto`).
     if turn.seq == 1 {
@@ -380,6 +420,7 @@ pub async fn create(
             },
         )
         .await?;
+        blind::assign(db, session.id, teacher.id()).await?;
         log_usage(
             db,
             teacher.id(),

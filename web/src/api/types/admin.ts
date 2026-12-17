@@ -100,6 +100,48 @@ export interface AiModelRequest {
   timeout_secs: number;
 }
 
+/** 模型盲測 (#615)：一輪裡被比較的一個模型。 */
+export interface BlindRoundModel {
+  id: number;
+  provider: string;
+  model: string;
+  settings: AiModelValue;
+  weight: number;
+  /** 已停用（不再分到新的對話）是這個時間；還在比較是 null */
+  stopped_at: string | null;
+  /** 分到這個模型的備課對話數 */
+  sessions: number;
+  /** 這些對話來自幾位老師 */
+  teachers: number;
+  test_latency_ms: number | null;
+}
+
+/** 一輪模型盲測：名單開始後不能改，只能停用模型或結束這一輪。 */
+export interface BlindRound {
+  id: number;
+  started_at: string;
+  ended_at: string | null;
+  models: BlindRoundModel[];
+}
+
+/** `GET /api/admin/blind-test`：進行中的那一輪（沒有是 null）、建議名單與可填的範圍。 */
+export interface BlindTestStatus {
+  round: BlindRound | null;
+  suggested: { provider: string; model: string; thinking: boolean }[];
+  weight_range: { min: number; max: number };
+  models_range: { min: number; max: number };
+}
+
+/** `POST /api/admin/blind-test/tests`：試呼叫的結果（沒有通過時沒有 settings）。 */
+export type BlindModelTest =
+  | { test_id: number; ok: true; latency_ms: number; settings: AiModelValue }
+  | { test_id: number; ok: false; message: string };
+
+/** `POST /api/admin/blind-test/rounds`：開始一輪盲測。 */
+export interface StartBlindRound {
+  models: { test_id: number; weight: number }[];
+}
+
 /** 帳號與角色：一個未刪除的帳號。以研究編號識別；Email 只有主持人看得到。 */
 export interface Account {
   id: number;

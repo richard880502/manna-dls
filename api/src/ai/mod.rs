@@ -501,6 +501,10 @@ pub struct AiSettings {
     /// gets [`openai::REASONING_ROOM`] on top. Always false for the other providers (OpenAI's own
     /// API gets its room from the effort).
     pub thinking: bool,
+    /// A 模型盲測 model (#615): kept on a queued job so that the job's judge and side calls still
+    /// go back to the platform's model ([`AiClient::outside_comparison`]). Never set on the PI's
+    /// own settings.
+    pub compared: bool,
 }
 
 impl AiSettings {
@@ -511,19 +515,25 @@ impl AiSettings {
             effort: cfg.ai_effort.clone(),
             timeout_secs: cfg.ai_timeout_secs,
             thinking: admin::thinks_by_default(cfg.ai_provider, &cfg.ai_model),
+            compared: false,
         }
     }
 
     /// `{provider, model, effort, timeout_secs, thinking}`, the shape stored in `app_settings`,
-    /// shown on the admin page and written to `usage_logs`.
+    /// shown on the admin page and written to `usage_logs`; a queued job of a 模型盲測 model also
+    /// has `compared: true`.
     pub fn to_json(&self) -> Value {
-        serde_json::json!({
+        let mut v = serde_json::json!({
             "provider": self.kind.as_str(),
             "model": self.model,
             "effort": self.effort,
             "timeout_secs": self.timeout_secs,
             "thinking": self.thinking,
-        })
+        });
+        if self.compared {
+            v["compared"] = Value::Bool(true);
+        }
+        v
     }
 
     /// Reads [`AiSettings::to_json`] back (a queued job's settings). `thinking` may be absent
@@ -536,6 +546,7 @@ impl AiSettings {
             effort: v["effort"].as_str()?.to_string(),
             timeout_secs: v["timeout_secs"].as_u64()?,
             thinking: v["thinking"].as_bool().unwrap_or(false),
+            compared: v["compared"].as_bool().unwrap_or(false),
         })
     }
 }
@@ -620,6 +631,9 @@ pub struct ActiveAi {
     /// Whether the model thinks before answering (an OpenAI-compatible reasoning model); its
     /// thinking counts in `max_tokens`, so calls get [`openai::REASONING_ROOM`] on top.
     pub thinking: bool,
+    /// A model of a 模型盲測 round: judge and side calls inside it use the platform's model, see
+    /// [`AiClient::outside_comparison`].
+    pub compared: bool,
     pub timeout: Duration,
     http: reqwest::Client,
     endpoints: Arc<Endpoints>,
@@ -688,6 +702,7 @@ impl AiClient {
             model: s.model.clone(),
             effort: s.effort.clone(),
             thinking: s.thinking,
+            compared: s.compared,
             timeout: Duration::from_secs(s.timeout_secs),
             http: self.http.clone(),
             endpoints: self.endpoints.clone(),
@@ -700,6 +715,26 @@ impl AiClient {
     /// (its own settings, not the ones in force now), unlike [`AiClient::with_settings`].
     pub fn snapshot(&self, s: &AiSettings) -> ActiveAi {
         self.snapshot_of(s)
+    }
+
+    /// The client of a 模型盲測 model (#615): [`AiClient::snapshot`] marked as compared, so that judge and side calls
+    /// inside it go back to the platform's model ([`AiClient::outside_comparison`]).
+    pub fn compared(&self, s: &AiSettings) -> ActiveAi {
+        let mut snapshot = self.snapshot_of(s);
+        snapshot.compared = true;
+        snapshot
+    }
+
+    /// The client of a call that never uses a compared model: the SIOP 自我檢核 and the Bloom 層次 judge (so every model
+    /// is checked by the same judge) and memory detection. Inside a compared pin: the platform's settings in force now;
+    /// otherwise exactly [`AiClient::active`] (nothing changes outside a comparison).
+    pub fn outside_comparison(&self) -> ActiveAi {
+        let current = self.active();
+        if !current.compared {
+            return current;
+        }
+        let guard = self.active.read().unwrap_or_else(|e| e.into_inner());
+        self.snapshot_of(&guard.0)
     }
 
     /// The settings in force right now, or the job's when called inside [`AiClient::pinned`].
@@ -1098,6 +1133,7 @@ impl ActiveAi {
             effort: self.effort.clone(),
             timeout_secs: self.timeout.as_secs(),
             thinking: self.thinking,
+            compared: self.compared,
         }
     }
 
@@ -1179,6 +1215,7 @@ mod tests {
             effort: "low".into(),
             timeout_secs,
             thinking: false,
+            compared: false,
         }
     }
 
@@ -1292,6 +1329,7 @@ mod tests {
             effort: "low".into(),
             timeout_secs: 1,
             thinking: false,
+            compared: false,
         });
         let req = LlmRequest::new(String::new(), String::new(), "t", Value::Null, Value::Null);
         let start = std::time::Instant::now();

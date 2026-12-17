@@ -56,6 +56,7 @@ async fn a_background_run_keeps_its_model_and_the_next_run_uses_the_new_one() {
         effort: "medium".into(),
         timeout_secs: 60,
         thinking: false,
+        compared: false,
     };
     // The PI switches while the first run is still making its calls.
     let state = app.state.clone();

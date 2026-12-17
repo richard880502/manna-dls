@@ -2022,9 +2022,29 @@ Phase 1 的確認／修改／停止使用與不可覆寫歷程，以及 Phase 2 
 - **生效時機**：新開始的 AI 工作立刻使用新設定；已經在跑的工作（例如正在產生的學習單）會用開始時的模型跑完，不會半途混用。每次呼叫與每個背景工作（學習單產生、備課對話的一輪及其 SIOP 自我檢核、版型讀取、區塊修改、課程 SOP 分析與目標、記憶索引同步）在開始時取一份設定快照，請求、逾時與 `ai_interactions` 的記錄都用這一份；一個備課對話的輪次（含事後由頁面輪詢觸發的自我檢核）沿用輪次開始時的設定。使用者在頁面按「再試一次」是新的工作，用當時的設定。伺服器重新啟動時會讀回後台設定（沒有就用環境變數），並在啟動記錄寫明使用哪一種來源；若後台設定的來源已不在環境中（例如金鑰被移除）會被忽略並改用環境變數。目前只有一個 API 實例，切換與這些快照都存在該實例的記憶體；若日後有多個實例，需要各自重新讀取 `app_settings`。
 - **研究記錄**：每筆 `ai_interactions` 的 `provider`／`model` 是該次呼叫快照裡實際使用的值。測試呼叫也記成一筆，`module = admin_model_test`（`teacher_id` 是主持人、`input_snapshot` 是固定的測試題目與新設定、失敗時 `status = error／timeout` 並有 `error_detail`），不會混進教師的流程；OpenAI 的第二次測試是另一筆（`attempt = 2`，`input_snapshot` 另有 `tools` 與 `request.api = "responses"`）。`test_latency_ms` 只算第一次。
 - **稽核**：每次儲存或恢復預設都寫 `usage_logs`（`event = setting_changed`、`payload = {key: "ai_text_model", from, to}`；儲存另有 `test_latency_ms`，恢復另有 `reset_to_env`）。
-- `GET /api/config` 的 `ai_provider`、`ai_model`、`ai_enabled` 反映目前生效的設定。
+- `GET /api/config` 只有 `ai_enabled` 反映目前生效的設定；不回傳模型來源與名稱（#614），主持人從 `GET /api/admin/ai-model` 看。
 - 逾時改成每次呼叫由快照決定，所以「執行中工作被視為中斷」的門檻（`n × AI_TIMEOUT_SECS + 60`）改用**自啟動以來用過的最長逾時**計算，避免主持人縮短逾時後把還在跑的工作誤判為中斷。
 - 記憶索引（Graphiti）：每個索引工作在被領取時固定設定，模型轉發（sidecar 另開的 HTTP 請求）依工作的權杖查出該工作固定的來源、模型、推理強度與逾時，工作進行中切換不影響它。
+
+## 模型盲測（後台管理 → 平台設定 → 模型盲測，#615）
+
+主持人選幾個文字模型開始一輪「盲測」：每段**新建立**的備課對話隨機分到其中一個，整段對話（含改學習單、「再試一次」）都用它，老師看不到模型名稱。程式在 `api/src/blind.rs`（分配與每輪用哪個模型）與 `api/src/routes/admin/blind_test.rs`（後台）；資料表見 migration `0114_blind_test.sql`。
+
+- **分配**：建立備課對話（`POST /api/prep-sessions`）時，在有進行中的一輪、而且還有沒停用的模型時分配。以老師為單位上鎖（`teachers` 那一列 `FOR UPDATE`），所以同一位老師同時建立兩段對話也算得對。從「這位老師在這一輪分到的次數 ÷ 比例」最小的模型裡隨機挑一個，讓每位老師依比例輪過所有模型。開始前建立的對話、為既有學習單開的對話（用對話修改）不參加。分配寫在 `prep_session_models`，`usage_logs` 記 `blind_model_assigned`（只有編號）。
+- **每一輪**：輪次開始時讀這段對話的分配（`blind::for_session`）。模型還在比較：整個輪次（包括排進佇列的工作）在這個模型的設定裡執行，輪次記 `prep_turns.blind_model_id`；排隊的工作在 `ai_jobs.ai_settings` 另存 `compared: true`。模型已停用或這一輪已結束：改用平台的文字模型，輪次記 `blind_excluded = true`（不列入比較）。模型失敗就是失敗，不會換模型重試。
+- **評審與其他呼叫**：SIOP 自我檢核、Bloom 層次檢查與記憶偵測一律用平台的文字模型（`AiClient::outside_comparison`），讓每個模型由同一位評審檢查。課例逐步設計、單元想法、社群、OCR 與圖片本來就不在備課對話的輪次裡，照舊。
+- **老師看到的**：`GET /api/prep-sessions/{id}` 多了 `comparing`（新的輪次會用比較中的模型：頁面顯示「目前正在比較不同的 AI 模型，完成後歡迎告訴我們結果好不好用。」），每個輪次多了 `compared`（這一輪用了比較中的模型）。都不含模型名稱或編號。
+- **不能改**：一輪開始後，名單、設定與比例都不能改（資料庫觸發器只允許停用模型與結束一輪，各一次）。要改就結束，再開新的一輪。
+
+| 方法／路徑 | 說明 |
+|---|---|
+| `GET /api/admin/blind-test` | PI。`{round, suggested, weight_range, models_range}`：`round` 是進行中的一輪（沒有為 `null`），`{id, started_at, ended_at, models: [{id, provider, model, settings, weight, stopped_at, sessions, teachers, test_latency_ms}]}`（`sessions`／`teachers` 是分到這個模型的對話數與老師數）；`suggested` 是總表 #612 的 8 個模型 `[{provider, model, thinking}]`；`weight_range` 為 `{min: 1, max: 100}`，`models_range` 為 `{min: 2, max: 12}` |
+| `POST /api/admin/blind-test/tests` | PI。與 `PUT /api/admin/ai-model` 相同的內容與驗證，做相同的測試呼叫（一般呼叫＋備課對話的工具呼叫），但**不改變**平台的模型。成功或失敗都記一筆 `blind_model_tests`，回 `{test_id, ok: true, latency_ms, settings}` 或 `{test_id, ok: false, message}`；驗證不過回 400 |
+| `POST /api/admin/blind-test/rounds` | PI。`{models: [{test_id, weight}]}`，2–12 個模型。每個 `test_id` 都要通過、在 60 分鐘內，同一個來源＋模型不能出現兩次，比例 1–100，否則 400（中文原因）；已經有一輪在進行回 409。設定取自測試那一筆，回 201 `{round}`，`usage_logs` 記 `blind_round_started` |
+| `POST /api/admin/blind-test/rounds/{id}/models/{model_id}/stop` | PI。停用一個模型：它的對話之後的輪次改用平台的模型並標記不列入比較，新對話不再分到它。回 `{round}`；模型不在這一輪 404，這一輪已結束或模型已停用 409。記 `blind_model_stopped` |
+| `POST /api/admin/blind-test/rounds/{id}/end` | PI。結束這一輪：新對話不再分配，所有對話之後的輪次改用平台的模型。回 `{round}`（已結束的那一輪）；不存在 404，已結束 409。記 `blind_round_ended` |
+
+前端：後台「平台設定」的「模型盲測」卡（`web/src/components/admin/BlindTestSettings.tsx`）：帶入建議名單或自行新增模型、逐一測試、設定比例、開始；進行中顯示各模型的對話數與老師數，可以停用單一模型或結束這一輪。備課對話頁在 `comparing` 時顯示一行說明；隱私說明（`/privacy`）補上比較模型的說明。測試：`api/tests/admin_ai/blind_test.rs`、`api/tests/prep_sop/blind_test.rs`、`web/src/__tests__/adminBlindTest.test.tsx`。
 
 ## 每日 AI 用量上限（後台管理 → 模型與研究設定）
 

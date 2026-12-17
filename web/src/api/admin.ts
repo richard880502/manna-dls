@@ -5,6 +5,9 @@ import type {
   AiModelRequest,
   AiModelSettings,
   AiTraffic,
+  BlindModelTest,
+  BlindRound,
+  BlindTestStatus,
   CoreExample,
   CoreExampleImportResult,
   CoreExampleInput,
@@ -14,6 +17,7 @@ import type {
   PromptVersion,
   Role,
   SavedPrompt,
+  StartBlindRound,
   TryPromptRequest,
   TryResponse,
 } from "./types";
@@ -36,6 +40,17 @@ export const adminApi = {
     saveAiModel: (body: AiModelRequest) => put<AiModelSettings>("/admin/ai-model", body),
     /** 刪除後台設定，回到環境變數預設 */
     resetAiModel: () => del<AiModelSettings>("/admin/ai-model"),
+    /** 模型盲測 (#615)：進行中的那一輪、建議名單與可填的範圍 */
+    getBlindTest: () => get<BlindTestStatus>("/admin/blind-test"),
+    /** 先用這個模型試呼叫一次（不改目前的模型）；沒有通過也回 200，看 ok */
+    testBlindModel: (body: AiModelRequest) => post<BlindModelTest>("/admin/blind-test/tests", body),
+    /** 開始一輪盲測：名單固定，之後只能停用模型或結束這一輪 */
+    startBlindRound: (body: StartBlindRound) => post<{ round: BlindRound }>("/admin/blind-test/rounds", body),
+    /** 停用一個模型：它的對話改用平台預設模型，並標記為不列入比較 */
+    stopBlindModel: (roundId: number, modelId: number) =>
+      post<{ round: BlindRound }>(`/admin/blind-test/rounds/${roundId}/models/${modelId}/stop`, {}),
+    /** 結束這一輪：所有對話的新輪次改用平台預設模型 */
+    endBlindRound: (roundId: number) => post<{ round: BlindRound }>(`/admin/blind-test/rounds/${roundId}/end`, {}),
     /** 帳號與角色：未刪除的帳號，最早加入的在前 */
     listAccounts: () => get<Account[]>("/admin/accounts"),
     /** 變更角色；對方下一次操作時生效。自己的角色、最後一位主持人 → 409 */

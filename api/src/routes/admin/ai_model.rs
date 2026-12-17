@@ -97,11 +97,7 @@ pub async fn put(
     )
     .map_err(AppError::BadRequest)?;
     let _changing = state.ai.change_lock.lock().await;
-    let probe = ChatProbe {
-        tools: crate::prep::chat::tools::specs(),
-        schema_name: crate::prep::chat::SCHEMA_NAME,
-        schema: crate::prep::ask_schema(),
-    };
+    let probe = chat_probe();
     let latency_ms = match test_call(&state, teacher.id(), &candidate, &probe).await? {
         Ok(ms) => ms,
         Err(why) => {
@@ -130,6 +126,15 @@ pub async fn put(
         status: status(&state).await?,
         test_latency_ms: latency_ms,
     }))
+}
+
+/// The prep chat's probe: the tools and the schema the test call is made with.
+pub(crate) fn chat_probe() -> ChatProbe {
+    ChatProbe {
+        tools: crate::prep::chat::tools::specs(),
+        schema_name: crate::prep::chat::SCHEMA_NAME,
+        schema: crate::prep::ask_schema(),
+    }
 }
 
 /// The status after a save, plus how long the test call took.

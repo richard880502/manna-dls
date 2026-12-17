@@ -713,6 +713,17 @@ pub fn api_router() -> Router<AppState> {
                 .put(admin::ai_model::put)
                 .delete(admin::ai_model::reset),
         )
+        .route("/admin/blind-test", get(admin::blind_test::get))
+        .route("/admin/blind-test/tests", post(admin::blind_test::test))
+        .route("/admin/blind-test/rounds", post(admin::blind_test::start))
+        .route(
+            "/admin/blind-test/rounds/{id}/models/{model_id}/stop",
+            post(admin::blind_test::stop_model),
+        )
+        .route(
+            "/admin/blind-test/rounds/{id}/end",
+            post(admin::blind_test::end),
+        )
         .route(
             "/admin/prompts",
             get(admin::list_prompts).post(admin::create_prompt),

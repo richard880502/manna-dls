@@ -66,6 +66,7 @@ async fn repair_and_original_use_same_model_after_switch() {
                 effort: "medium".into(),
                 timeout_secs: 60,
                 thinking: false,
+                compared: false,
             },
             AiSource::Admin,
         );
@@ -124,6 +125,7 @@ async fn an_objective_draft_keeps_its_model_through_its_repair() {
                 effort: "medium".into(),
                 timeout_secs: 60,
                 thinking: false,
+                compared: false,
             },
             AiSource::Admin,
         );

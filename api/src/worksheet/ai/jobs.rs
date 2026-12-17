@@ -545,7 +545,10 @@ pub(super) fn spawn_run<F>(
     F: std::future::Future<Output = AppResult<()>> + Send + 'static,
 {
     let state = state.clone();
-    tokio::spawn(async move { finish_run(&state, worksheet_id, run_no, tracker, work).await });
+    let pin = state.ai.active();
+    tokio::spawn(
+        pin.scope(async move { finish_run(&state, worksheet_id, run_no, tracker, work).await }),
+    );
 }
 
 /// [`spawn_run`]'s task: the work, then closing what it left open.
