@@ -14,7 +14,7 @@ const echoPreferences =
   };
 
 describe("備課偏好 is optional", () => {
-  it("a teacher who never answered it goes straight to 首頁; the page is in the sidebar and saves P1–P5", async () => {
+  it("a teacher who never answered it goes straight to 首頁; the gear leads to 備課偏好, which no longer asks P1", async () => {
     signIn();
     const api = mockApi({ ...baseRoutes({}, null), [`PUT ${PREFS}`]: echoPreferences() });
     const user = userEvent.setup();
@@ -25,9 +25,21 @@ describe("備課偏好 is optional", () => {
 
     await user.click(screen.getByRole("link", { name: "我的備課偏好" }));
     expect(await screen.findByText("尚未設定")).toBeInTheDocument();
+    // P1 is asked in 個人檔案 now, so the 備課偏好 tab shows no 開始任教學年度 field.
+    expect(screen.queryByRole("spinbutton", { name: "開始任教的學年度" })).not.toBeInTheDocument();
+    // The tab and the intro's pointer to where P1 went both lead to 個人檔案.
+    for (const link of screen.getAllByRole("link", { name: "個人檔案" })) expect(link).toHaveAttribute("href", "/settings");
+  });
+
+  it("個人檔案 asks P1 and shows the years of teaching", async () => {
+    signIn();
+    const api = mockApi({ ...baseRoutes({}, null), [`PUT ${PREFS}`]: echoPreferences() });
+    const user = userEvent.setup();
+    renderApp("/settings");
+
     await user.type(await screen.findByRole("spinbutton", { name: "開始任教的學年度" }), "105");
     expect(screen.getByText(/目前年資：10 年/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "儲存我的偏好" }));
+    await user.click(screen.getByRole("button", { name: "儲存" }));
     await waitFor(() => expect(api.callsTo("PUT", PREFS)).toHaveLength(1));
     expect(api.lastBody("PUT", PREFS)).toMatchObject({
       answers: { experience: null, teaching_start_year: 105, teaching_break_years: 0, class_profile: "" },
@@ -51,14 +63,15 @@ describe("我的備課偏好 page", () => {
       [`PUT ${PREFS}`]: echoPreferences({ version_no: 4 }),
     });
     const user = userEvent.setup();
-    renderApp("/preferences");
+    renderApp("/settings/preferences");
 
     expect(await screen.findByText(/目前第 3 版/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "我的備課偏好" })).toHaveAttribute("href", "/preferences");
-    // The old P1 bracket is not a choice any more; the page says it is kept until the year is given.
-    expect(await screen.findByText(/你之前選的是「10 年以上」/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "我的備課偏好" })).toHaveAttribute("href", "/settings/preferences");
+    // The old P1 bracket is not a choice here (P1 is in 個人檔案) and is saved again unchanged.
     expect(screen.queryByRole("radio", { name: "10 年以上" })).not.toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "尋找合適教材" })).toBeChecked();
+    // P1 is asked in 個人檔案, so the 備課偏好 tab shows no 開始任教學年度 field.
+    expect(screen.queryByRole("spinbutton", { name: "開始任教的學年度" })).not.toBeInTheDocument();
     // 班級特性 is written on the class page only: P6 is not asked here, and an earlier answer is kept.
     expect(screen.queryByLabelText(/我的班級特性/)).not.toBeInTheDocument();
     expect(screen.queryByText("P6")).not.toBeInTheDocument();
@@ -88,11 +101,11 @@ describe("我的備課偏好 page", () => {
     expect(screen.getByText(/目前第 4 版/)).toBeInTheDocument();
   });
 
-  it("P1 takes the start year and break years, shows years of teaching and refuses a year out of range", async () => {
+  it("P1 in 個人檔案 takes the start year and break years, shows years of teaching and refuses a year out of range", async () => {
     signIn();
     const api = mockApi({ ...baseRoutes({}, preferences()), [`PUT ${PREFS}`]: echoPreferences() });
     const user = userEvent.setup();
-    renderApp("/preferences");
+    renderApp("/settings");
 
     const start = await screen.findByRole("spinbutton", { name: "開始任教的學年度" });
     const gap = screen.getByRole("spinbutton", { name: "中間離開教職的年數" });
@@ -103,14 +116,15 @@ describe("我的備課偏好 page", () => {
     await user.clear(gap);
     await user.type(gap, "2");
     // 115 − 105 − 2: the first year of teaching counts as 0.
-    expect(screen.getByRole("status")).toHaveTextContent("目前年資：8 年");
+    expect(screen.getByText(/目前年資：8 年/)).toBeInTheDocument();
 
     await user.clear(start);
     await user.type(start, "116");
     await user.tab();
     expect(screen.getByRole("alert")).toHaveTextContent("開始任教的學年度要介於 60 到 115 之間。");
-    await user.click(screen.getByRole("button", { name: "儲存我的偏好" }));
-    expect(screen.getByText("P1 的學年度或年數還要修正，修正後再儲存。")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "儲存" }));
+    // 個人檔案's 儲存 keeps the field's reason and sends nothing.
+    expect(screen.getByText("開始任教的學年度要介於 60 到 115 之間。")).toBeInTheDocument();
     expect(api.callsTo("PUT", PREFS)).toHaveLength(0);
 
     await user.clear(start);
@@ -122,7 +136,7 @@ describe("我的備課偏好 page", () => {
 
     await user.clear(gap);
     await user.type(gap, "1");
-    await user.click(screen.getByRole("button", { name: "儲存我的偏好" }));
+    await user.click(screen.getByRole("button", { name: "儲存" }));
     await waitFor(() => expect(api.callsTo("PUT", PREFS)).toHaveLength(1));
     expect(api.lastBody("PUT", PREFS)).toMatchObject({
       answers: { teaching_start_year: 110, teaching_break_years: 1 },
@@ -133,9 +147,11 @@ describe("我的備課偏好 page", () => {
     signIn();
     const api = mockApi({ ...baseRoutes({}, preferences()), [`PUT ${PREFS}`]: echoPreferences() });
     const user = userEvent.setup();
-    renderApp("/preferences");
+    renderApp("/settings/preferences");
 
     const p3 = (await screen.findByText("哪些步驟最花時間或最困難？（可複選）")).closest("fieldset")!;
+    // P1 is asked in 個人檔案, so the 備課偏好 tab shows no 開始任教學年度 field.
+    expect(screen.queryByRole("spinbutton", { name: "開始任教的學年度" })).not.toBeInTheDocument();
     expect(within(p3).getAllByRole("checkbox").map((box) => box.closest("label")!.textContent)).toEqual([
       "設定學習目標",
       "尋找合適教材",
@@ -164,14 +180,14 @@ describe("我的備課偏好 page", () => {
     expect(api.lastBody("PUT", PREFS)).toMatchObject({ answers: { hardest: ["timing"], hardest_other: "" } });
   });
 
-  it("P1 says why its second box waits, and calls it optional only while nothing else is said", async () => {
+  it("P1 in 個人檔案 says why its second box waits, and calls it optional only while nothing else is said", async () => {
     signIn();
     mockApi({
       ...baseRoutes({}, preferences({})),
       "GET /api/me/memories": { memories: [], enabled: true, graph_enabled: false, index: null },
     });
     const user = userEvent.setup();
-    renderApp("/preferences");
+    renderApp("/settings");
 
     await screen.findByRole("spinbutton", { name: "開始任教的學年度" });
 
@@ -194,9 +210,9 @@ describe("我的備課偏好 page", () => {
       ...baseRoutes({}, preferences({}, { version_no: 1, source: "onboarding", skipped: true })),
       "GET /api/me/memories": { memories: [], enabled: true, graph_enabled: false, index: null },
     });
-    renderApp("/preferences");
+    renderApp("/settings/preferences");
 
-    await screen.findByRole("spinbutton", { name: "開始任教的學年度" });
+    expect(await screen.findByRole("heading", { level: 2, name: "我的備課偏好" })).toBeInTheDocument();
 
     expect(await screen.findByText("初次使用設定時略過")).toBeInTheDocument();
     expect(screen.queryByText("當時略過")).not.toBeInTheDocument();

@@ -106,7 +106,7 @@ describe("onboarding setup (#313 B)", () => {
     expect(within(region).queryByRole("link", { name: "我的關鍵字" })).toBeNull();
     expect(within(region).getByText("我的關鍵字")).toBeTruthy();
     expect(within(region).getByRole("link", { name: "我的備課偏好" }).getAttribute("href")).toBe(
-      "/preferences",
+      "/settings/preferences",
     );
 
     await user.click(within(region).getByRole("button", { name: "不用了" }));
@@ -308,7 +308,7 @@ describe("onboarding setup (#313 B)", () => {
     const { unmount } = renderApp("/settings");
 
     await screen.findByRole("heading", { level: 1, name: "個人設定" });
-    for (const title of ["個人檔案", "我的關鍵字", "備課偏好與學習單設計習慣", "首頁的完成設定"]) {
+    for (const title of ["個人檔案", "我的關鍵字", "首頁的完成設定"]) {
       // 首頁的完成設定 waits for /api/me/setup.
       expect(await screen.findByRole("heading", { level: 2, name: title })).toBeTruthy();
     }
@@ -320,9 +320,11 @@ describe("onboarding setup (#313 B)", () => {
     expect(screen.queryByRole("heading", { name: "名片上的資訊" })).toBeNull();
     expect(await screen.findByRole("textbox", { name: "一句話介紹" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "儲存" })).toBeNull();
-    expect(
-      screen.getByRole("link", { name: "去設定備課偏好與學習單設計習慣" }).getAttribute("href"),
-    ).toBe("/preferences");
+    // 備課偏好 is its own tab of 個人設定 now, reached from the 「個人設定的分頁」 nav.
+    const tabs = screen.getByRole("navigation", { name: "個人設定的分頁" });
+    expect(within(tabs).getByRole("link", { name: "備課偏好" }).getAttribute("href")).toBe(
+      "/settings/preferences",
+    );
 
     await user.click(screen.getByRole("button", { name: "在首頁再顯示" }));
     expect(await screen.findByText("首頁會再顯示「完成設定」。")).toBeTruthy();

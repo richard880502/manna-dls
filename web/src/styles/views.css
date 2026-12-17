@@ -983,8 +983,15 @@
 .welcome-page {
   display: grid;
   gap: var(--space-lg);
-  max-width: 48rem;
   min-width: 0;
+}
+
+.welcome-page {
+  max-width: 48rem;
+}
+
+.settings-page .profile-row-field {
+  max-width: 36rem;
 }
 
 .settings-page > *,
@@ -1272,6 +1279,27 @@
 .profile-step .ui-icon {
   width: 1.125rem;
   height: 1.125rem;
+}
+
+/* 個人設定's two tabs (個人檔案, 備課偏好): links, the current one underlined (#597). */
+.settings-pages {
+  display: flex;
+  gap: var(--space-md);
+  border-bottom: var(--rule-hair) solid var(--color-rule);
+}
+
+.settings-pages a {
+  margin-bottom: calc(-1 * var(--rule-hair));
+  padding: var(--space-xs) 0;
+  border-bottom: 2px solid transparent;
+  color: var(--color-ink-2);
+  text-decoration: none;
+}
+
+.settings-pages a[aria-current="page"] {
+  border-bottom-color: var(--color-ink);
+  color: var(--color-ink);
+  font-weight: var(--weight-strong);
 }
 
 /* Sticky tab bar */

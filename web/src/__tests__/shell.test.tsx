@@ -374,7 +374,7 @@ describe("app shell: the sidebar", () => {
     renderApp("/");
     expect(await screen.findByRole("heading", { name: HOME, level: 2 })).toBeInTheDocument();
     expect(screen.queryByText(/初次使用設定/)).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "我的備課偏好" })).toHaveAttribute("href", "/preferences");
+    expect(screen.getByRole("link", { name: "我的備課偏好" })).toHaveAttribute("href", "/settings/preferences");
   });
 
   it("puts the notification bell in the top bar, before the gear, with the unread count", async () => {

@@ -9,6 +9,7 @@ import { ErrorText, Loading } from "../common";
 import { cardPath } from "../community/OwnerName";
 import { TeacherCardHeader } from "../community/TeacherCardView";
 import { Icon } from "../Icon";
+import { avatarName } from "../shell/AccountMenu";
 
 /** The ids of the fields the next steps lead to: 公開名稱, 一句話介紹 and the new keyword's box. */
 export type ProfileFields = { publicName: string; intro: string; keyword: string };
@@ -37,7 +38,7 @@ export function ProfileCard({ card, fields }: { card: MyCard | null; fields: Pro
   const publicName = teacher?.public_name?.trim() ?? "";
   const named = publicName !== "" && card !== null;
   // Whose face it is, for its letter and screen readers, before there is a 公開名稱 to call it by.
-  const ownName = publicName || teacher?.display_name?.trim() || teacher?.research_id || "";
+  const ownName = teacher ? avatarName(teacher) : "";
 
   // Read again whenever what it shows may have changed: a save, a keyword, her 大頭貼, her name.
   // `preview`: this is not her opening her card, so the server does not log it as one.

@@ -449,13 +449,13 @@ describe("首頁: the community column", () => {
 });
 
 describe("the top bar", () => {
-  it("has the settings gear to /preferences and the account menu; no 登出 or 備課偏好 in the sidebar", async () => {
+  it("has the settings gear to /settings/preferences and the account menu; no 登出 or 備課偏好 in the sidebar", async () => {
     signIn();
     mockApi(baseRoutes());
     const user = userEvent.setup();
     renderApp("/");
     await screen.findByRole("heading", { name: HOME, level: 2 });
-    expect(screen.getByRole("link", { name: "我的備課偏好" })).toHaveAttribute("href", "/preferences");
+    expect(screen.getByRole("link", { name: "我的備課偏好" })).toHaveAttribute("href", "/settings/preferences");
     const sidebar = within(document.getElementById("shell-sidebar") as HTMLElement);
     expect(sidebar.queryByRole("button", { name: "登出" })).not.toBeInTheDocument();
     expect(sidebar.queryByRole("link", { name: /備課偏好/ })).not.toBeInTheDocument();

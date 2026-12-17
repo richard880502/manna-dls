@@ -4,13 +4,13 @@ import { ErrorText } from "../components/common";
 import { KeywordsEditor } from "../components/settings/KeywordsEditor";
 import { ProfileCard, type ProfileFields } from "../components/settings/ProfileCard";
 import { ProfileForm } from "../components/settings/ProfileForm";
-import { WhoFixed } from "../components/settings/ProfileRow";
 import { useMyCard } from "../components/settings/myCard";
 import { api, errorMessage } from "../api/client";
 import { useApp } from "../context/AppContext";
 import { useCurrentSection } from "../lib/useCurrentSection";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useLoad } from "../lib/useLoad";
+import { PreferencesPanel } from "./PreferencesPage";
 
 /** Old links (the home checklist, the card page, /community/my-card) still say #card. */
 const OLD_ANCHORS: Record<string, string> = { card: "about" };
@@ -23,15 +23,32 @@ const FIELDS: ProfileFields = {
 };
 
 /**
- * 個人設定 (#317, #339, #341), laid out like a profile: at the top her card as other teachers see it,
- * then a row of tabs, one per section, that stays in view and follows the scroll, then 個人檔案 one
- * row per field, each saying who sees it (one 儲存, which shows only once something changed), her
- * keywords as chips, and links to the rest.
+ * 個人設定 (#317, #339, #341, #597) has two tabs: 個人檔案 (her card as other teachers see it, the
+ * profile rows one per field each saying who sees it with one 儲存 that shows only once something
+ * changed, her keywords as chips, and the home checklist) and 備課偏好 (P2–P5 and the design habits,
+ * formerly /preferences).
  */
-export function SettingsPage(): ReactElement {
+export function SettingsPage({ tab = "profile" }: { tab?: "profile" | "preferences" }): ReactElement {
+  useDocumentTitle(tab === "preferences" ? "我的備課偏好" : "個人設定");
+  return (
+    <section className="settings-page" aria-labelledby="settings-title">
+      <h1 id="settings-title">個人設定</h1>
+      <nav className="settings-pages" aria-label="個人設定的分頁">
+        <Link to="/settings" aria-current={tab === "profile" ? "page" : undefined}>
+          個人檔案
+        </Link>
+        <Link to="/settings/preferences" aria-current={tab === "preferences" ? "page" : undefined}>
+          備課偏好
+        </Link>
+      </nav>
+      {tab === "preferences" ? <PreferencesPanel /> : <ProfileTab />}
+    </section>
+  );
+}
+
+function ProfileTab(): ReactElement {
   const { communityEnabled } = useApp();
   const location = useLocation();
-  useDocumentTitle("個人設定");
   // Load the checklist state once; on error the whole section stays hidden (it is only informational).
   const setup = useLoad(api.setup, undefined, { optional: true }).data;
   const [restored, setRestored] = useState(false);
@@ -60,7 +77,6 @@ export function SettingsPage(): ReactElement {
   const jumps: [string, string][] = [
     ["about", "個人檔案"],
     ["keywords", "我的關鍵字"],
-    ["preferences", "備課偏好"],
   ];
   if (setup !== null) jumps.push(["checklist", "首頁的完成設定"]);
   const [current, choose] = useCurrentSection(jumps.map(([id]) => id));
@@ -77,8 +93,7 @@ export function SettingsPage(): ReactElement {
   }, [current]);
 
   return (
-    <section className="settings-page" aria-labelledby="settings-title">
-      <h1 id="settings-title">個人設定</h1>
+    <>
       {communityEnabled && <ProfileCard card={card} fields={FIELDS} />}
 
       <nav className="settings-tabs" aria-label="跳到" ref={tabsRef}>
@@ -121,17 +136,6 @@ export function SettingsPage(): ReactElement {
         />
       </section>
 
-      <section className="settings-section" id="preferences" aria-labelledby="settings-preferences-title">
-        <h2 id="settings-preferences-title">備課偏好與學習單設計習慣</h2>
-        <div className="settings-link-row">
-          <p className="field-hint">Manna 依這些調整建議的方式和長度。</p>
-          {communityEnabled && <WhoFixed who="me" />}
-          <Link className="secondary-button" to="/preferences">
-            去設定<span className="sr-only">備課偏好與學習單設計習慣</span>
-          </Link>
-        </div>
-      </section>
-
       {setup !== null && (
         <section className="settings-section" id="checklist" aria-labelledby="settings-checklist-title">
           <h2 id="settings-checklist-title">首頁的完成設定</h2>
@@ -152,6 +156,6 @@ export function SettingsPage(): ReactElement {
           )}
         </section>
       )}
-    </section>
+    </>
   );
 }
