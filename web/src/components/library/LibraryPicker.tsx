@@ -156,7 +156,7 @@ function SavedTemplateBrowser({
             <li key={card.id} className="com-card">
               <div className="com-cover-wrap">
                 <div className="com-cover-btn" aria-hidden="true">
-                  <Cover sheet={card.cover} tint={card.id} />
+                  <Cover sheet={card.cover} tint={card.id} title={card.title} />
                 </div>
               </div>
               <h3 className="com-title" title={card.title}>

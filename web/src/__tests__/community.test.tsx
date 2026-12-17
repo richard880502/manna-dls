@@ -189,6 +189,34 @@ describe("社群: tabs and explore", () => {
     expect(await screen.findByText(/還沒有人分享學習單/)).toBeInTheDocument();
   });
 
+  it("shows the kind, the versions and the date under the title", async () => {
+    signIn();
+    mockApi(
+      on({
+        "GET /api/community/worksheets": page([
+          card(),
+          card({ id: 12, title: "分級版", output: "tiered", levels: ["basic", "standard"] }),
+        ]),
+      }),
+    );
+    renderApp("/community");
+    const grid = within(await screen.findByRole("list", { name: "分享的學習單" }));
+    // One version: no version list.
+    expect(grid.getByText("學習單・11/20")).toHaveClass("com-meta");
+    expect(grid.getByText("差異化學習單・基礎版／一般版・11/20")).toHaveClass("com-meta");
+  });
+
+  it("shows the title in the cover box when there is no cover", async () => {
+    signIn();
+    mockApi(on({ "GET /api/community/worksheets": page([card({ cover: null })]) }));
+    renderApp("/community");
+    const grid = within(await screen.findByRole("list", { name: "分享的學習單" }));
+    const empty = grid.getByText("還沒有內容");
+    const box = empty.parentElement!;
+    expect(box).toHaveClass("com-cover-empty");
+    expect(within(box).getByText("雨傘架的故事")).toBeInTheDocument();
+  });
+
   it("toggles 收藏 on a tile and tells the server", async () => {
     signIn();
     const api = mockApi(
