@@ -112,9 +112,9 @@ describe("班級 (home)", () => {
     renderApp("/classes");
 
     // The one focal block: the class that is in a lesson right now, and its one filled action.
-    const next = within(await screen.findByRole("region", { name: /L3 倒裝句\s+第 1 節/ }));
+    const next = within(await screen.findByRole("region", { name: /L3 倒裝句・第 1 節/ }));
     expect(itemTexts(next.getByRole("list"))).toEqual(["上課中", "高一 7 班"]);
-    expect(next.getByRole("heading", { level: 1 })).toHaveTextContent(/L3 倒裝句\s+第 1 節/);
+    expect(next.getByRole("heading", { level: 1 })).toHaveTextContent(/L3 倒裝句・第 1 節/);
     expect(next.getByRole("link", { name: "回到課堂" })).toHaveAttribute("href", "/runs/9");
     expect(document.querySelectorAll(".primary-button")).toHaveLength(1);
 
@@ -284,7 +284,7 @@ describe("creating a class", () => {
     expect(api.callsTo("POST", "/api/classes")).toHaveLength(0);
 
     await user.type(invite.getByRole("textbox", { name: "班級名稱" }), " 高一 3 班 ");
-    await user.type(invite.getByRole("textbox", { name: "年級（選填）" }), "高一");
+    await user.selectOptions(invite.getByRole("combobox", { name: "年級（選填）" }), "高一");
     await user.click(invite.getByRole("button", { name: "建立班級" }));
 
     // The untouched prefill is left to the server (which copies P6 and records where it came from).
@@ -300,7 +300,7 @@ describe("creating a class", () => {
     );
     // The new class opens, ready for its first unit.
     expect(await screen.findByRole("heading", { name: "高一 3 班", level: 1 })).toBeInTheDocument();
-    expect(screen.getByText("這個班級還沒有單元。從備課庫加入，或新增一個單元。")).toBeInTheDocument();
+    expect(screen.getByText("這個班級還沒有單元。從備課庫加入，或新增一個單元；已做好的學習單，加入單元後就能放進來。")).toBeInTheDocument();
   });
 
   it("sends an edited profile and the optional fields", async () => {
@@ -457,7 +457,7 @@ describe("class page", () => {
     const user = userEvent.setup();
     const { router } = renderApp("/classes/3");
 
-    const next = within(await screen.findByRole("region", { name: /L3 倒裝句\s+第 2 節/ }));
+    const next = within(await screen.findByRole("region", { name: /L3 倒裝句・第 2 節/ }));
     expect(itemTexts(next.getByRole("list"))).toEqual(["高一 3 班", "下一節"]);
     expect(next.getByRole("link", { name: "繼續備課" })).toHaveAttribute("href", "/lessons/7");
     expect(document.querySelectorAll(".primary-button")).toHaveLength(1);

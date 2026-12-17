@@ -66,6 +66,13 @@ export function ClassUnitRow({
         />
       </div>
       <p className="side">
+        <Link
+          className="text-link is-plain"
+          to={`/units/${unit.id}?add=worksheet`}
+          aria-label={`把已做好的學習單加入「${unit.title}」`}
+        >
+          加學習單
+        </Link>
         <button
           type="button"
           className="text-link is-plain"

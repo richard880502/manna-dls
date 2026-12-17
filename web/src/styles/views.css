@@ -100,6 +100,17 @@
   gap: var(--space-sm) 1.25rem;
 }
 
+/* A page head's one action (課堂紀錄: the next lesson and 開始上課): a quiet line over the button. */
+.page-head-action {
+  display: grid;
+  justify-items: end;
+  gap: var(--space-xs);
+}
+
+.page-head-action .meta {
+  margin: 0;
+}
+
 .after-rows {
   margin-top: var(--space-md);
 }
