@@ -2105,10 +2105,22 @@ Phase 1 的確認／修改／停止使用與不可覆寫歷程，以及 Phase 2 
 | `GET /api/research/teachers/{id}/core-export?format=csv\|jsonl` | 匯出一位老師單元想法每一格的紀錄（見「Manna 有個問題想問你」與 CoRe 研究紀錄） |
 | `GET /api/research/graph?scope=all\|teacher\|worksheet&id=` | 圖譜：全覽、一位老師或一份學習單的脈絡（見下「研究圖譜」） |
 | `POST /api/research/graph/exports` | 下載圖譜的 SVG／PNG 前先記一筆 `research_export_logs`（見下「研究圖譜」） |
+| `GET /api/research/blind/rounds` | 模型盲測的每一輪（新的在前）與各輪比較的模型（見下「模型比較」） |
+| `GET /api/research/blind/rounds/{id}?result_kind=&school_track=&include_staff=` | 一輪各模型的比較數字 |
+| `GET /api/research/blind/rounds/{id}/models/{model_id}/comments?…` | 一個模型的老師留言（只有研究代號） |
+| `GET /api/research/blind/rounds/{id}/export?…&comments=true` | 一輪每一筆結果的 CSV（預設不含留言） |
 
 列表接受 `offset` 及 `limit`，回傳 `{ items, next_offset }`，每頁最多 100 筆。匯出每批最多 500 筆，JSONL 另受 8 MiB 限制，檔案中包含匯出者及時間。回應的 `X-Content-SHA256` 是檔案檢查碼，`X-Next-Offset` 表示下一批。研究查閱和匯出分別寫入稽核表。
 
 **儀表板的操作**：所在位置記在網址（`/dashboard?teacher=7&worksheet=12&view=graph&section=core`，只放編號，不放標題），所以瀏覽器的上一頁回到上一層、重新整理留在原處、網址可以存起來或傳給其他主持人；重新登入後也回到同一個網址。進到一位老師或一份學習單會多一筆瀏覽紀錄，切換清單／圖譜或「學習單／單元 CoRe 協助」只改網址。直接打開網址時，頁首的研究代號和學習單標題由上面兩個單筆 API 讀取；網址看不懂的部分當作總覽。老師清單、老師的學習單和製作歷程一次讀完全部頁面（各最多 3000 筆，超過時說明只列出多少），以便搜尋、排序和分組：老師清單可以用研究代號搜尋，每張卡只寫學習單數和年資，完整的教學經歷（起始學年度、TALIS、VITAE、十年分組）放在老師頁頂端；學習單是可排序的表格（標題、建立時間、版本數、AI 呼叫數；AI 呼叫數連推估一起排），可以搜尋標題，時間只到分；製作歷程頂端是學習單摘要（入口、建立時間、版本、AI 呼叫、歷程筆數與歷時），依台灣時間分日，每一步只寫時間和距上一步多久（一小時以上標成停頓），可以只看某一種紀錄（間隔照篩選後的步驟算）。提示詞、對話訊息、模型回應和完整留存紀錄都有「複製」鈕；瀏覽器不讓網頁寫剪貼簿時改用選取文字複製，都不行才說無法複製。看圖譜時老師清單收起，讓圖譜用滿寬度，可以用「老師清單」再打開。
+
+**模型比較（#617，migration `0116`）**：研究儀表板的「模型比較」（`?view=models`，`web/src/research/ModelComparison.tsx`）把模型盲測（#615）一輪裡的模型並排比較。資料來自三個唯讀 view：`research.blind_rounds`、`research.blind_models`，以及每一筆有分配模型的結果一列的 `research.blind_results`（輪次、模型、老師的研究代號與學校類型、等待時間、token、`prep_turn_ratings` 的評分、有幫助／不合用、匯出、修改次數，以及這筆結果自己的 AI 呼叫實際用到的模型 `used_models`，不含評審與記憶的呼叫）。所有數字都在 `api/src/research/blind.rs` 算（純函式，有單元測試），API 在 `blind_api.rs`；權限、唯讀連線、`no-store` 和存取紀錄（`blind_rounds`、`blind_compare`、`blind_comments`、`blind_export`）跟其他研究端點相同。
+
+- **算哪些**：永遠不算 `blind_excluded`（模型停用或這一輪結束後的輪次）。預設只算 `teacher` 角色，`include_staff=true` 才算主持人與工作人員。`result_kind`（`worksheet` 含閱讀理解與差異化學習單、`assessment`、`activity`、`kit`）與 `school_track` 可以篩選；回應的 `tracks` 列出這一輪有的學校類型（不受學校類型篩選影響）。
+- **每個模型**：老師數、對話數、結果數、完成數、失敗率、逾時率（有逾時的呼叫）、等待時間的中位數與 95 百分位（完成的結果，最近排名法）、token、評分筆數與評分老師數、平均滿意度、每位老師平均（先算每位老師的平均再平均，避免評很多次的老師主導）、1–5 分布、填答率（評分 ÷ 顯示過評分的結果）、原因次數、有幫助／不合用、匯出比例與每筆修改次數（完成的結果）。比例與平均取到小數兩位，分母是 0 時為 `null`。
+- **`enough`**：評分至少 30 筆、評分老師至少 10 位，畫面才不顯示「資料還不夠比較」。這是先訂的顯示門檻，不是統計檢定。
+- **`mismatched`**：完成的結果裡，實際用到的模型不是只有分配的那一個的筆數（`used_models` 是空的不算）。正常應該是 0。
+- **CSV**：UTF-8（含 BOM），每筆結果一列：研究代號、學校類型、模型、種類、狀態、等待秒數、token、分數、原因（以 `|` 分隔）、是否顯示過、是否略過、學習單版本、有幫助／不合用、是否匯出、修改次數、是否不一致；`comments=true` 才多一欄留言（可能含個資，畫面上的勾選框註明）。不含老師姓名或 Email。
 
 **研究圖譜（#366，migration `0105`）**：研究儀表板的「圖譜」把老師的作品怎麼連起來畫成點和線。只畫資料庫已經記錄的關係，不做相似度推算。資料來自兩個 view：
 

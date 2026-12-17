@@ -551,3 +551,8 @@ th[aria-sort="ascending"] .research-sort, th[aria-sort="descending"] .research-s
   .graph-controls input[type="search"] { width: 9rem; }
   .graph-controls label { white-space: normal; flex-wrap: wrap; }
 }
+
+/* 模型比較 (#617) */
+.research-field { display: inline-flex; align-items: center; gap: .35rem; }
+.research-models th[scope="row"] { min-width: 11rem; }
+.research-models th[scope="row"] .research-muted { display: block; font-weight: 400; margin-top: .2rem; }
