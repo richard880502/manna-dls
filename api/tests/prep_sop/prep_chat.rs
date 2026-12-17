@@ -220,6 +220,7 @@ async fn an_edit_writes_one_version_with_history_and_the_server_lists_the_change
     assert_eq!(r["tool_calls"], 1);
     assert_eq!(r["version_no"].as_i64().unwrap(), versions);
     assert_eq!(r["undoable"], true);
+    assert!(r.get("undo_blocked").is_none());
     assert_eq!(r["not_applied"], json!([]));
     let changes = r["changes"].as_array().unwrap();
     assert_eq!(changes.len(), 1, "{r}");
@@ -720,6 +721,10 @@ async fn a_turn_is_undone_as_a_whole_until_a_block_is_edited_again() {
     assert_eq!(
         shown["result"]["undoable"], false,
         "no longer undoable as a whole"
+    );
+    assert_eq!(
+        shown["result"]["undo_blocked"], true,
+        "the card says why the undo is gone"
     );
     let path2 = format!("/api/prep-sessions/{id}/turns/{}/undo", turn2["id"]);
     let (s, v) = app.post(&path2, Some(&t), json!({})).await;

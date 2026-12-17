@@ -268,6 +268,7 @@ interface PrepChatResult {
   not_applied: Array<{ label: string; reason: string }>;
   version_no: number | null;       // 這一輪寫成的版本；沒有修改是 null
   undoable: boolean;               // 目前還能整輪復原
+  undo_blocked?: boolean;          // 之後又改過、不能整輪復原時為 true
   tool_calls: number;
 }
 ```

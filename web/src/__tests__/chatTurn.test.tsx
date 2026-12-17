@@ -276,6 +276,19 @@ describe("a chat turn", () => {
     expect(document.body).not.toHaveFocus();
   });
 
+  it("a turn changed again afterwards says why it cannot be undone and points to 版本紀錄", async () => {
+    const t = turn("chat", { result: chat({ changes: [{ target: "block", block_id: "b2", label: "C 區", summary: "改了" }], version_no: 4, undoable: false, undo_blocked: true }) });
+    mockApi({
+      ...baseRoutes(),
+      ...sheetRoutes(),
+      [`GET ${S7}`]: session([sheetTurn(101, "學習單一"), t]),
+    });
+    renderApp("/prep/7");
+    await screen.findByText(/這一輪之後學習單又改過，所以不能整輪復原。/);
+    expect(screen.queryByRole("button", { name: "復原這一輪" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "到版本紀錄看第 3 版" })).toBeInTheDocument();
+  });
+
   it("deleting the session: 不刪 takes focus first and hands it back to 刪除", async () => {
     mockApi({ ...baseRoutes(), ...sheetRoutes(), [`GET ${S7}`]: session([sheetTurn(101, "學習單一")]) });
     const user = userEvent.setup();
