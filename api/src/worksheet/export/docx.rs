@@ -493,7 +493,7 @@ fn docx_item(out: &mut String, it: &SheetItem, teacher: bool) {
     if let Some(h) = &it.hint {
         let mut runs = docx_added_icon(it, AddedPart::Hint);
         runs.extend([
-            run(label::HINT, RunStyle::BOLD.color(MUTED_INK)),
+            run(hint_label(h), RunStyle::BOLD.color(MUTED_INK)),
             run(h, RunStyle::ITALIC.color(MUTED_INK)),
         ]);
         out.push_str(&para(&runs, &labelled));

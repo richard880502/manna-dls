@@ -58,6 +58,21 @@ pub(super) mod label {
     pub const TODAY_I_CAN: &str = "Today I can …";
 }
 
+/// The label printed before a hint: empty when the hint already opens with one of its own
+/// ("Start with", "Hint", case-insensitive, followed by ':' or '：'), so it is not said twice.
+pub(super) fn hint_label(hint: &str) -> &'static str {
+    let head = hint.trim_start().to_lowercase();
+    if head.starts_with("start with:")
+        || head.starts_with("start with：")
+        || head.starts_with("hint:")
+        || head.starts_with("hint：")
+    {
+        ""
+    } else {
+        label::HINT
+    }
+}
+
 /// A step as printed: "Step 2: …", unless the text already starts with "Step".
 pub(super) fn step_text(i: usize, s: &str) -> String {
     if s.to_lowercase().starts_with("step") {
@@ -189,3 +204,22 @@ pub(super) fn support_lines(s: &SheetItemSupport) -> Vec<(String, String)> {
 }
 
 pub(super) type Rgb = (u8, u8, u8);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hint_label_skips_a_hint_that_already_has_one() {
+        assert_eq!(hint_label("Hint: read it"), "");
+        assert_eq!(hint_label("hint: read it"), "");
+        assert_eq!(hint_label("Start with: the facts"), "");
+        assert_eq!(hint_label("Start with：the facts"), "");
+    }
+
+    #[test]
+    fn hint_label_adds_the_label_otherwise() {
+        assert_eq!(hint_label("read it"), label::HINT);
+        assert_eq!(hint_label("Start with the facts"), label::HINT);
+    }
+}

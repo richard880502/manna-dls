@@ -42,9 +42,9 @@ export function queueText(queue: NonNullable<RunProgress["queue"]>): string {
   return `排隊中，前面還有 ${queue.ahead} 個${eta}`;
 }
 
-/** About how long a whole worksheet takes (#547): 「通常大約 3 分鐘做好」. */
+/** About how long a whole worksheet takes (#547): 「通常大約 3 分鐘做好」, minutes rounded up. */
 export function estimateText(secs: number): string {
-  return secs < 60 ? "通常不到 1 分鐘就做好" : `通常大約 ${Math.round(secs / 60)} 分鐘做好`;
+  return secs < 60 ? "通常不到 1 分鐘就做好" : `通常大約 ${Math.ceil(secs / 60)} 分鐘做好`;
 }
 
 /** One line of the list: 「配圖中（3／6）」. */

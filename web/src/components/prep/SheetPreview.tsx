@@ -7,6 +7,7 @@ import {
   levelWithCode,
   type KeyWordRow,
   printedAnswer,
+  printedHintLabel,
   printedOption,
   studentVersionName,
 } from "../../lib/worksheet";
@@ -221,7 +222,10 @@ export function SheetPreview({
                       )}
                       {it.hint?.trim() && (
                         <Added kind={addedOn(it, "hint")}>
-                          <p className="ws-hint-print">Hint: {it.hint}</p>
+                          <p className="ws-hint-print">
+                            {printedHintLabel(it.hint)}
+                            {it.hint}
+                          </p>
                         </Added>
                       )}
                       {it.frame?.trim() && (

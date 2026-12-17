@@ -328,7 +328,7 @@ describe("建立: 內容目標與語言目標", () => {
       revised_content: "I can explain why bees matter.",
     });
 
-    await user.click(panel().getByRole("button", { name: "用這 1 組目標（內容＋語言）產生" }));
+    await user.click(panel().getByRole("button", { name: "用這 2 個目標（內容 1、語言 1）產生" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/prep/7"));
     await waitFor(() => expect(api.callsTo("POST", "/api/ai/42/decision")).toHaveLength(1));
     expect(api.callsTo("POST", "/api/ai/42/decision")[0]?.body).toEqual({ item_index: 0, decision: "adopt" });
@@ -436,7 +436,7 @@ describe("建立: 請 Manna 擬內容目標", () => {
     await waitFor(() => expect(languageBox()).toHaveValue(language.text));
     expect(api.lastBody("POST", DRAFTS)).toMatchObject({ stage: "language", content: ["I can explain why bees matter."] });
     expect(panel().getByRole("status")).toHaveTextContent("Manna 擬了 1 個目標，看一下再填入。");
-    await user.click(panel().getByRole("button", { name: "用這 1 組目標（內容＋語言）" }));
+    await user.click(panel().getByRole("button", { name: "用這 2 個目標（內容 1、語言 1）" }));
     expect(screen.getByRole("textbox", { name: "內容目標（選填）" })).toHaveValue("I can explain why bees matter.");
     expect(screen.getByRole("textbox", { name: "語言目標（選填）" })).toHaveValue(language.text);
     expect(api.callsTo("POST", SESSIONS)).toHaveLength(0);
