@@ -27,8 +27,11 @@ async fn health_config_and_api_errors() {
     let (s, v) = app.get("/api/config", None).await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(v["ai_enabled"], true);
-    assert_eq!(v["ai_provider"], "fake");
-    assert_eq!(v["ai_model"], "fake-model");
+    // No model name for teachers (the blind comparison, #612).
+    assert!(
+        v.get("ai_provider").is_none() && v.get("ai_model").is_none(),
+        "{v}"
+    );
     assert_eq!(v["demo_mode"], false);
     assert_eq!(v["route_choice_enabled"], true);
 
@@ -1244,7 +1247,7 @@ async fn ai_disabled_returns_disabled_status() {
     });
     let (_, cfg) = app.get("/api/config", None).await;
     assert_eq!(cfg["ai_enabled"], false);
-    assert_eq!(cfg["ai_provider"], "none");
+    assert!(cfg.get("ai_provider").is_none(), "{cfg}");
 
     let t = app.teacher("T-K", "general").await;
     let unit = app.create_unit(&t, "Unit").await;

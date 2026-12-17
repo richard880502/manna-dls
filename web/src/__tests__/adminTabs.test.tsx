@@ -123,6 +123,25 @@ describe("後台管理 tabs", () => {
     expect(row).toHaveClass("is-error");
   });
 
+  it("names each quota that cools down: the OpenAI account or one NCHC model (#614)", async () => {
+    signIn();
+    mockApi(
+      routes({
+        "GET /api/admin/ai-traffic": traffic({
+          quota_blocked_secs: 540,
+          quota_blocked: [
+            { key: "openai_compatible:Kimi-K3", secs: 540 },
+            { key: "openai", secs: 60 },
+          ],
+        }),
+      }),
+    );
+    renderApp("/admin");
+    const row = await screen.findByText(/Kimi-K3 額度已用完（約 9 分鐘後再試）/);
+    expect(row).toHaveTextContent("OpenAI 帳號額度已用完（約 1 分鐘後再試），請到 OpenAI 帳戶提高上限或加值");
+    expect(row).toHaveClass("is-error");
+  });
+
   it("keeps a failing AI traffic endpoint from breaking the other rows", async () => {
     signIn();
     mockApi(routes({ "GET /api/admin/ai-traffic": respond(500, { error: { code: "x", message: "流量讀不到" } }) }));

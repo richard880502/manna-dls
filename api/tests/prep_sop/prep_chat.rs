@@ -127,8 +127,15 @@ async fn a_how_to_question_gets_the_matching_part_of_the_site_manual() {
         let prefix = row["prompt"]["user"].as_str().unwrap();
         assert!(prefix.contains("網站的頁面（全站目錄）"), "{prefix}");
         assert!(prefix.contains("「加一張圖」"), "{prefix}");
-        // Version 3 (#536): every block can be changed in one turn.
-        assert_eq!(row["prompt"]["version_no"], 3);
+        // Version 4 (#614): never names the model behind it.
+        assert_eq!(row["prompt"]["version_no"], 4);
+        assert!(
+            row["prompt"]["system"]
+                .as_str()
+                .unwrap()
+                .contains("只說你是 Manna 的備課助手"),
+            "{row}"
+        );
     }
     assert_eq!(edit["messages"].as_array().unwrap().len(), 4);
     assert_eq!(edit["inputs"]["site_help_found"], json!([]));

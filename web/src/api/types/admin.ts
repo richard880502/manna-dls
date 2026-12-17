@@ -52,6 +52,8 @@ export interface AiTraffic {
     queue_enabled: boolean;
     /** Seconds until model calls resume after a quota error; null when not blocked. */
     quota_blocked_secs: number | null;
+    /** 正在冷卻的額度：`openai`（整個 OpenAI 帳號）或 `openai_compatible:<模型>` */
+    quota_blocked?: { key: string; secs: number }[];
   };
   last_hour: {
     jobs: { done: number; failed: number; cancelled: number };

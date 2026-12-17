@@ -135,6 +135,7 @@ async fn enqueue(state: &AppState, id: i64, teacher_id: i64, run: i32) {
             teacher_id,
             priority: 1,
             params: json!({ "template_id": id, "run": run }),
+            ai_settings: Some(state.ai.active().settings()),
             ref_kind: REF_WORKSHEET_TEMPLATE,
             ref_id: id,
         },

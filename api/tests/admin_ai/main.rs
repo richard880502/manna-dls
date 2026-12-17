@@ -14,6 +14,7 @@ mod ai_daily_limit;
 mod chat_completions_api;
 mod generation_model_pin;
 mod memory_in_conversation;
+mod multi_model;
 mod queue;
 mod responses_api;
 mod teacher_memory;

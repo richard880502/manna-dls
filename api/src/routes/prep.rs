@@ -185,6 +185,7 @@ async fn spawn_turn(
             max_queued: state.config.ai_max_queued_per_teacher,
             track: teacher.track(),
             worksheet_id,
+            ai_settings: state.ai.active().settings(),
         });
     let turn = store::start_turn(&state.db, session.id, kind, request, template_id, queue).await?;
     // The pictures belong to the turn before it runs (the run reads them).

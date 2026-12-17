@@ -326,10 +326,11 @@ async fn a_tested_change_is_saved_active_at_once_recorded_per_call_and_logged() 
     assert_eq!(state_now.model, "gemma-4-31B-it");
     assert_eq!(state_now.timeout_secs, 240);
 
-    // The public config (shown in the app) follows the active model.
+    // The public config never names the model (the blind comparison, #612): only the PI's
+    // admin page does.
     let (_, cfg) = app.get("/api/config", None).await;
-    assert_eq!(cfg["ai_provider"], "openai_compatible");
-    assert_eq!(cfg["ai_model"], "gemma-4-31B-it");
+    assert!(cfg.get("ai_provider").is_none(), "{cfg}");
+    assert!(cfg.get("ai_model").is_none(), "{cfg}");
 
     // A new AI call uses the override and records exactly that.
     let (s, r) = app.post("/api/core/assist", Some(&t), assist.clone()).await;

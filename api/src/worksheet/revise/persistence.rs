@@ -327,6 +327,8 @@ pub async fn rounds(db: &PgPool, worksheet_id: i64, block_id: &str) -> sqlx::Res
 pub struct ProposalQueue<'a> {
     pub max_queued: usize,
     pub track: &'a str,
+    /// The text model the revision is made with (it keeps it if the server restarts, #614).
+    pub ai_settings: crate::ai::AiSettings,
 }
 
 pub struct NewProposal<'a> {
@@ -377,6 +379,7 @@ pub async fn insert_running(db: &PgPool, new: NewProposal<'_>) -> AppResult<Prop
                         teacher_id: new.teacher_id,
                         priority: 0,
                         params: serde_json::json!({ "proposal_id": r.id, "track": q.track }),
+                        ai_settings: Some(q.ai_settings.clone()),
                         ref_kind: REF_WORKSHEET_PROPOSAL,
                         ref_id: r.id,
                     },

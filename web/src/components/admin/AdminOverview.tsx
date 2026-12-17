@@ -34,7 +34,17 @@ function trafficTone(t: AiTraffic): Tone {
 function trafficText(t: AiTraffic): string {
   const { now, last_hour: hour } = t;
   const parts: string[] = [];
-  if (now.quota_blocked_secs !== null) {
+  if (now.quota_blocked && now.quota_blocked.length > 0) {
+    for (const q of now.quota_blocked) {
+      const minutes = Math.max(1, Math.ceil(q.secs / 60));
+      if (q.key === "openai") {
+        parts.push(`OpenAI 帳號額度已用完（約 ${minutes} 分鐘後再試），請到 OpenAI 帳戶提高上限或加值`);
+      } else {
+        const model = q.key.slice(q.key.indexOf(":") + 1);
+        parts.push(`${model} 額度已用完（約 ${minutes} 分鐘後再試）`);
+      }
+    }
+  } else if (now.quota_blocked_secs !== null) {
     const minutes = Math.max(1, Math.ceil(now.quota_blocked_secs / 60));
     parts.push(`額度已用完（約 ${minutes} 分鐘後再試），請到 OpenAI 帳戶提高上限或加值`);
   }

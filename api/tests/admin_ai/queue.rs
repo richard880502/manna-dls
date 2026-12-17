@@ -9,7 +9,8 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use manna_api::config::Config;
+use manna_api::ai::{AiSettings, AiSource};
+use manna_api::config::{AiProviderKind, Config};
 use manna_api::error::AppError;
 use manna_api::queue::{self, NewJob};
 use serde_json::{json, Value};
@@ -41,6 +42,7 @@ async fn add_kind(db: &PgPool, kind: &str, teacher: i64, priority: u8) -> i64 {
             teacher_id: teacher,
             priority,
             params: json!({}),
+            ai_settings: None,
             ref_kind: "test",
             ref_id: NEXT_REF.fetch_add(1, Ordering::SeqCst),
         },
@@ -152,6 +154,7 @@ async fn the_queued_cap_rejects_even_concurrent_requests() {
                     teacher_id: t,
                     priority: 1,
                     params: json!({}),
+                    ai_settings: None,
                     ref_kind: "test",
                     ref_id: NEXT_REF.fetch_add(1, Ordering::SeqCst),
                 },
@@ -211,6 +214,7 @@ async fn one_active_job_per_ref() {
         teacher_id: t,
         priority: 0,
         params: json!({}),
+        ai_settings: None,
         ref_kind: "prep_turn",
         ref_id: 424242,
     };
@@ -778,6 +782,84 @@ async fn a_replayed_worksheet_run_starts_over_and_finishes() {
         .await;
     assert_eq!(jobs["running"], false, "{jobs}");
     assert_eq!(jobs["progress"]["status"], "done", "{jobs}");
+    app.state.queue.stop();
+    dispatcher.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_replayed_job_keeps_the_model_it_was_queued_with() {
+    let app = test_app!(queued);
+    let t = app.teacher("T-Q-REPLAY-MODEL", "general").await;
+    // The job is queued with the model that is active when it is queued.
+    app.state.ai.set_active(
+        AiSettings {
+            kind: AiProviderKind::Fake,
+            model: "fake-queued".into(),
+            effort: "medium".into(),
+            timeout_secs: 60,
+            thinking: false,
+        },
+        AiSource::Admin,
+    );
+    let ws = new_worksheet(&app, &t).await;
+    start_generate(&app, &t, ws).await;
+    let (job, ..) = job_of(&app.db, "worksheet", ws).await;
+    // The queued job stored the model it was queued with.
+    let stored: String =
+        sqlx::query_scalar("SELECT ai_settings->>'model' FROM ai_jobs WHERE id = $1")
+            .bind(job)
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    assert_eq!(stored, "fake-queued");
+    // The active model changes after the job was queued.
+    app.state.ai.set_active(
+        AiSettings {
+            kind: AiProviderKind::Fake,
+            model: "fake-later".into(),
+            effort: "medium".into(),
+            timeout_secs: 60,
+            thinking: false,
+        },
+        AiSource::Admin,
+    );
+    // The first attempt died half way: its jobs were running, its lease ran out.
+    sqlx::query("UPDATE worksheet_jobs SET status = 'running', phase = 'x' WHERE worksheet_id = $1 AND step = 'tasks'")
+        .bind(ws)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE ai_jobs SET status = 'running', attempts = 1, started_at = now(),
+                lease_until = now() - interval '1 second' WHERE id = $1",
+    )
+    .bind(job)
+    .execute(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(
+        queue::dispatcher::recover(&app.state).await.unwrap(),
+        (1, 0)
+    );
+    let dispatcher = tokio::spawn(queue::dispatcher::run(app.state.clone()));
+    for _ in 0..1500 {
+        if job_of(&app.db, "worksheet", ws).await.1 == "done" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let (_, state, attempts) = job_of(&app.db, "worksheet", ws).await;
+    assert_eq!((state.as_str(), attempts), ("done", 2));
+    // Every AI call of this run used the model the job was queued with, never the later one.
+    let models: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT model FROM ai_interactions WHERE module NOT IN ('admin_model_test')",
+    )
+    .fetch_all(&app.db)
+    .await
+    .unwrap();
+    assert!(!models.is_empty(), "the run made no AI calls");
+    assert!(models.iter().all(|m| m == "fake-queued"), "{models:?}");
+    assert!(!models.contains(&"fake-later".to_string()), "{models:?}");
     app.state.queue.stop();
     dispatcher.await.unwrap();
 }

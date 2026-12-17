@@ -525,6 +525,19 @@ impl AiSettings {
             "thinking": self.thinking,
         })
     }
+
+    /// Reads [`AiSettings::to_json`] back (a queued job's settings). `thinking` may be absent
+    /// (a value written before #613): false. `None` when a field is missing or the provider is
+    /// unknown. Not checked against what the PI may pick: a job keeps what it was queued with.
+    pub fn from_json(v: &Value) -> Option<AiSettings> {
+        Some(AiSettings {
+            kind: AiProviderKind::parse(v["provider"].as_str()?)?,
+            model: v["model"].as_str()?.to_string(),
+            effort: v["effort"].as_str()?.to_string(),
+            timeout_secs: v["timeout_secs"].as_u64()?,
+            thinking: v["thinking"].as_bool().unwrap_or(false),
+        })
+    }
 }
 
 /// Where the active settings come from.
@@ -557,6 +570,16 @@ struct Endpoints {
     openai_platform_url: String,
 }
 
+/// The quota a call counts against: OpenAI's own API is one account for every model (its
+/// quota error stops them all); every other model has its own (an NCHC model that runs out
+/// does not stop the others).
+pub fn guard_key(kind: AiProviderKind, model: &str) -> String {
+    match kind {
+        AiProviderKind::OpenAi => "openai".to_string(),
+        other => format!("{}:{}", other.as_str(), model),
+    }
+}
+
 /// The text model client. The provider, model, effort and timeout can be switched while the
 /// server runs ([`AiClient::set_active`], used by the PI's admin page); every AI call takes ONE
 /// [`ActiveAi`] snapshot with [`AiClient::active`] and uses it for the request, the timeout and
@@ -578,7 +601,12 @@ pub struct AiClient {
     pub(crate) change_lock: tokio::sync::Mutex<()>,
     http: reqwest::Client,
     endpoints: Arc<Endpoints>,
-    guard: Arc<guard::Guard>,
+    /// One guard per quota ([`guard_key`]): a model whose quota ran out cools down alone.
+    guards: std::sync::Mutex<std::collections::HashMap<String, Arc<guard::Guard>>>,
+    rate_limit_retries: u32,
+    quota_cooldown: Duration,
+    /// Where the guards write their `ai_quota_exhausted` event (set once at startup).
+    events: std::sync::OnceLock<sqlx::PgPool>,
     fake_latency: Duration,
 }
 
@@ -622,10 +650,10 @@ impl AiClient {
             change_lock: tokio::sync::Mutex::new(()),
             http,
             fake_latency: Duration::from_millis(cfg.fake_latency_ms),
-            guard: Arc::new(guard::Guard::new(
-                cfg.ai_rate_limit_retries,
-                Duration::from_secs(cfg.ai_quota_cooldown_secs),
-            )),
+            guards: std::sync::Mutex::default(),
+            rate_limit_retries: cfg.ai_rate_limit_retries,
+            quota_cooldown: Duration::from_secs(cfg.ai_quota_cooldown_secs),
+            events: std::sync::OnceLock::new(),
             endpoints: Arc::new(Endpoints {
                 anthropic_api_key: cfg.anthropic_api_key.clone(),
                 openai_base_url: cfg.openai_compat_base_url.clone(),
@@ -634,6 +662,23 @@ impl AiClient {
                 openai_platform_url: cfg.openai_base_url.clone(),
             }),
         }
+    }
+
+    /// The guard of this quota, created on first use (see [`guard_key`]).
+    fn guard_for(&self, kind: AiProviderKind, model: &str) -> Arc<guard::Guard> {
+        let key = guard_key(kind, model);
+        let mut guards = self.guards.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(g) = guards.get(&key) {
+            return g.clone();
+        }
+        let g = Arc::new(
+            guard::Guard::new(self.rate_limit_retries, self.quota_cooldown).named(key.clone()),
+        );
+        if let Some(db) = self.events.get() {
+            g.attach_db(db.clone());
+        }
+        guards.insert(key, g.clone());
+        g
     }
 
     fn snapshot_of(&self, s: &AiSettings) -> ActiveAi {
@@ -646,9 +691,15 @@ impl AiClient {
             timeout: Duration::from_secs(s.timeout_secs),
             http: self.http.clone(),
             endpoints: self.endpoints.clone(),
-            guard: self.guard.clone(),
+            guard: self.guard_for(s.kind, &s.model),
             fake_latency: self.fake_latency,
         }
+    }
+
+    /// A client for these settings, with that model's shared guard: what a queued job runs with
+    /// (its own settings, not the ones in force now), unlike [`AiClient::with_settings`].
+    pub fn snapshot(&self, s: &AiSettings) -> ActiveAi {
+        self.snapshot_of(s)
     }
 
     /// The settings in force right now, or the job's when called inside [`AiClient::pinned`].
@@ -736,21 +787,57 @@ impl AiClient {
         snapshot
     }
 
-    /// Lets the guard write its quota event; called once at startup.
+    /// Lets every guard write its quota event; called once at startup.
     pub fn attach_db(&self, db: sqlx::PgPool) {
-        self.guard.attach_db(db);
+        let _ = self.events.set(db.clone());
+        let guards = self.guards.lock().unwrap_or_else(|e| e.into_inner());
+        for g in guards.values() {
+            g.attach_db(db.clone());
+        }
     }
 
     pub fn clear_quota_cooldown(&self) {
-        self.guard.clear();
+        let guards = self.guards.lock().unwrap_or_else(|e| e.into_inner());
+        for g in guards.values() {
+            g.clear();
+        }
     }
 
-    /// Seconds (rounded up) until calls are sent again after a quota error; `None` when not blocked.
+    /// Clears only the cooldown of this quota (the PI's test call just succeeded with it).
+    pub fn clear_quota_cooldown_of(&self, kind: AiProviderKind, model: &str) {
+        let key = guard_key(kind, model);
+        let guards = self.guards.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(g) = guards.get(&key) {
+            g.clear();
+        }
+    }
+
+    /// Seconds (rounded up) until calls are sent again after a quota error; `None` when not
+    /// blocked. The longest remaining cooldown of any guard.
     pub fn quota_blocked_secs(&self) -> Option<u64> {
-        self.guard.blocked_until().map(|t| {
-            let left = t.saturating_duration_since(tokio::time::Instant::now());
-            left.as_secs() + u64::from(left.subsec_nanos() > 0)
-        })
+        let guards = self.guards.lock().unwrap_or_else(|e| e.into_inner());
+        guards
+            .values()
+            .filter_map(|g| g.blocked_until())
+            .max()
+            .map(Self::secs_left)
+    }
+
+    /// Every quota that is cooling down now: `(guard_key, seconds left rounded up)`, longest first.
+    pub fn quota_blocked(&self) -> Vec<(String, u64)> {
+        let guards = self.guards.lock().unwrap_or_else(|e| e.into_inner());
+        let mut blocked: Vec<(String, u64)> = guards
+            .iter()
+            .filter_map(|(key, g)| g.blocked_until().map(|t| (key.clone(), Self::secs_left(t))))
+            .collect();
+        blocked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        blocked
+    }
+
+    /// Seconds left until `t`, rounded up.
+    fn secs_left(t: tokio::time::Instant) -> u64 {
+        let left = t.saturating_duration_since(tokio::time::Instant::now());
+        left.as_secs() + u64::from(left.subsec_nanos() > 0)
     }
 
     pub fn active_settings(&self) -> (AiSettings, AiSource) {
@@ -1003,6 +1090,17 @@ impl ActiveAi {
             .await
     }
 
+    /// The settings this client runs with, as they are stored on a queued job.
+    pub fn settings(&self) -> AiSettings {
+        AiSettings {
+            kind: self.kind,
+            model: self.model.clone(),
+            effort: self.effort.clone(),
+            timeout_secs: self.timeout.as_secs(),
+            thinking: self.thinking,
+        }
+    }
+
     /// Whether the prep chat asks for its answer apart from the tools: on chat completions a strict
     /// `response_format` sent with tools makes the models skip the tools (#613), so the tool phase
     /// goes without it and one last call without tools asks for the answer in the schema.
@@ -1082,6 +1180,23 @@ mod tests {
             timeout_secs,
             thinking: false,
         }
+    }
+
+    #[test]
+    fn settings_read_back_what_was_written() {
+        let s = settings("kimi-k3", 600);
+        assert_eq!(AiSettings::from_json(&s.to_json()).as_ref(), Some(&s));
+        // A value written before #613 has no `thinking`: it reads as false.
+        let mut v = s.to_json();
+        v.as_object_mut().unwrap().remove("thinking");
+        assert_eq!(AiSettings::from_json(&v).as_ref(), Some(&s));
+        // An unknown provider or a missing model is nothing.
+        let mut bad = s.to_json();
+        bad["provider"] = json!("nope");
+        assert_eq!(AiSettings::from_json(&bad), None);
+        let mut bad = s.to_json();
+        bad.as_object_mut().unwrap().remove("model");
+        assert_eq!(AiSettings::from_json(&bad), None);
     }
 
     #[test]
@@ -1182,6 +1297,47 @@ mod tests {
         let start = std::time::Instant::now();
         assert_eq!(snap.complete(&req).await, Err(ProviderError::Timeout));
         assert!(start.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn guard_key_is_one_per_openai_account_and_one_per_nchc_model() {
+        assert_eq!(guard_key(AiProviderKind::OpenAi, "gpt-5.6-sol"), "openai");
+        assert_eq!(guard_key(AiProviderKind::OpenAi, "gpt-4o"), "openai");
+        assert_eq!(
+            guard_key(AiProviderKind::OpenAiCompatible, "Kimi-K3"),
+            "openai_compatible:Kimi-K3"
+        );
+        assert_eq!(
+            guard_key(
+                AiProviderKind::OpenAiCompatible,
+                "Muse-Spark-Open-816B-A42B"
+            ),
+            "openai_compatible:Muse-Spark-Open-816B-A42B"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_quota_cooldown_blocks_only_its_own_model() {
+        let mut cfg = Config::for_tests("unused");
+        cfg.ai_quota_cooldown_secs = 600;
+        let client = AiClient::from_config(&cfg);
+        let guard_a = client.guard_for(AiProviderKind::OpenAiCompatible, "a");
+        let _ = guard_a
+            .run(Duration::from_secs(5), || async {
+                Err::<(), _>(ProviderError::QuotaExceeded {
+                    body: String::new(),
+                })
+            })
+            .await;
+        let blocked = client.quota_blocked();
+        assert_eq!(blocked.len(), 1);
+        assert_eq!(blocked[0].0, "openai_compatible:a");
+        assert!((1..=600).contains(&blocked[0].1));
+        assert!(client.quota_blocked_secs().is_some());
+        let guard_b = client.guard_for(AiProviderKind::OpenAiCompatible, "b");
+        assert!(guard_b.blocked_until().is_none());
+        client.clear_quota_cooldown_of(AiProviderKind::OpenAiCompatible, "a");
+        assert!(client.quota_blocked().is_empty());
     }
 
     /// Every object node must close its properties and require all of them.

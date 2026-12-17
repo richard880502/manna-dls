@@ -8,6 +8,8 @@ pub struct Guard {
     until: Mutex<Option<tokio::time::Instant>>,
     retries: u32,
     cooldown: Duration,
+    /// Which quota this guard protects (empty when unnamed); labels the `ai_quota_exhausted` event.
+    key: String,
     /// Where the one-time `ai_quota_exhausted` event is written; unset in unit tests.
     events: OnceLock<PgPool>,
 }
@@ -18,8 +20,15 @@ impl Guard {
             until: Mutex::new(None),
             retries,
             cooldown,
+            key: String::new(),
             events: OnceLock::new(),
         }
+    }
+
+    /// Names the quota this guard protects; it labels the `ai_quota_exhausted` event.
+    pub fn named(mut self, key: impl Into<String>) -> Self {
+        self.key = key.into();
+        self
     }
 
     /// Lets the guard record `ai_quota_exhausted` (no content) when a cooldown starts.
@@ -89,11 +98,12 @@ impl Guard {
                 Err(ProviderError::QuotaExceeded { body }) => {
                     if self.enter_cooldown() {
                         if let Some(db) = self.events.get().cloned() {
+                            let key = self.key.clone();
                             tokio::spawn(async move {
                                 let _ = crate::audit::log_system(
                                     &db,
                                     "ai_quota_exhausted",
-                                    serde_json::json!({}),
+                                    serde_json::json!({ "guard": key }),
                                 )
                                 .await;
                             });

@@ -185,6 +185,7 @@ pub async fn start(
             queue: state.config.ai_queue_enabled.then_some(rv::ProposalQueue {
                 max_queued: state.config.ai_max_queued_per_teacher,
                 track: &input.track,
+                ai_settings: state.ai.active().settings(),
             }),
         },
     )

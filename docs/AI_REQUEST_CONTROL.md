@@ -56,6 +56,7 @@ CREATE TABLE ai_jobs (
     status       TEXT NOT NULL DEFAULT 'queued'
                  CHECK (status IN ('queued', 'running', 'done', 'failed', 'cancelled')),
     params       JSONB NOT NULL DEFAULT '{}',-- 只放編號（turn_id、worksheet_id…），不放老師打的字
+    ai_settings  JSONB,                       -- 排入時的文字模型設定
     ref_kind     TEXT,                       -- 給畫面找到它：'prep_turn'、'worksheet'、'lesson_sop'…
     ref_id       BIGINT,
     attempts     INT NOT NULL DEFAULT 0,
@@ -75,6 +76,7 @@ CREATE UNIQUE INDEX ai_jobs_one_per_ref ON ai_jobs (ref_kind, ref_id)
     WHERE status IN ('queued', 'running');
 ```
 
+- 排入時的文字模型設定（`{provider, model, effort, timeout_secs, thinking}`）；派工時在這組設定裡執行，所以伺服器重開後重跑的工作仍用排入時的模型（#614）。NULL：#614 之前排入的工作，用當下的設定。
 - 現有的 `prep_turns`、`worksheet_jobs`、`lesson_sop_jobs` 照舊保存結果與步驟；`ai_jobs` 只管「排隊與分派」，不取代它們。
 - 研究紀錄：佇列是營運資料；另外在 `usage_logs` 記 `ai_job_finished`（`{job_id, kind, wait_ms, run_ms, status, attempts}`），不記內容。
 

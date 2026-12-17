@@ -292,7 +292,12 @@ pub async fn start_turn(
             worksheet_id: q.worksheet_id,
             worksheet_error: None,
         };
-        crate::queue::enqueue_tx(&mut tx, queued.job(teacher_id), q.max_queued).await?;
+        crate::queue::enqueue_tx(
+            &mut tx,
+            queued.job(teacher_id, q.ai_settings.clone()),
+            q.max_queued,
+        )
+        .await?;
     }
     tx.commit().await?;
     Ok(row)
@@ -304,6 +309,8 @@ pub struct QueueTurn<'a> {
     pub track: &'a str,
     /// `chat`: the worksheet to work on.
     pub worksheet_id: Option<i64>,
+    /// The text model the turn runs with.
+    pub ai_settings: crate::ai::AiSettings,
 }
 
 pub async fn set_worksheet(db: &PgPool, turn_id: i64, worksheet_id: i64) -> sqlx::Result<()> {
