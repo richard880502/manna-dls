@@ -26,6 +26,7 @@ pub struct Job {
     pub priority: i16,
     pub status: String,
     pub params: Value,
+    pub ai_settings: Option<Value>,
     pub ref_kind: Option<String>,
     pub ref_id: Option<i64>,
     pub attempts: i32,
@@ -39,6 +40,9 @@ pub struct NewJob<'a> {
     pub teacher_id: i64,
     pub priority: u8,
     pub params: Value,
+    /// The text model the job runs with; `None` only for jobs that make no text-model call or
+    /// for tests.
+    pub ai_settings: Option<crate::ai::AiSettings>,
     pub ref_kind: &'a str,
     pub ref_id: i64,
 }
@@ -76,13 +80,14 @@ pub async fn enqueue_tx(
         return Err(AppError::Conflict(MSG_TOO_MANY.into()));
     }
     let id = sqlx::query_scalar(
-        "INSERT INTO ai_jobs (kind, teacher_id, priority, params, ref_kind, ref_id)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+        "INSERT INTO ai_jobs (kind, teacher_id, priority, params, ai_settings, ref_kind, ref_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
     )
     .bind(job.kind)
     .bind(job.teacher_id)
     .bind(i16::from(job.priority))
     .bind(job.params)
+    .bind(job.ai_settings.as_ref().map(|s| s.to_json()))
     .bind(job.ref_kind)
     .bind(job.ref_id)
     .fetch_one(&mut **tx)
@@ -109,8 +114,8 @@ pub async fn enqueue(db: &PgPool, job: NewJob<'_>, max_queued: usize) -> AppResu
     Ok(id)
 }
 
-const JOB_COLS: &str = "id, kind, teacher_id, priority, status, params, ref_kind, ref_id,
-    attempts, lease_until, queued_at, started_at";
+const JOB_COLS: &str = "id, kind, teacher_id, priority, status, params, ai_settings, ref_kind,
+    ref_id, attempts, lease_until, queued_at, started_at";
 
 /// Atomically claims the next fair job. `SKIP LOCKED` lets API instances share a database.
 pub async fn claim_next(
@@ -134,8 +139,8 @@ pub async fn claim_next(
          UPDATE ai_jobs j SET status = 'running', started_at = coalesce(j.started_at, now()),
              attempts = j.attempts + 1, lease_until = now() + ($2 * interval '1 second')
          FROM candidate WHERE j.id = candidate.id
-         RETURNING j.id, j.kind, j.teacher_id, j.priority, j.status, j.params, j.ref_kind,
-             j.ref_id, j.attempts, j.lease_until, j.queued_at, j.started_at",
+         RETURNING j.id, j.kind, j.teacher_id, j.priority, j.status, j.params, j.ai_settings,
+             j.ref_kind, j.ref_id, j.attempts, j.lease_until, j.queued_at, j.started_at",
     )
     .bind(max_per_teacher as i64)
     .bind(seconds)

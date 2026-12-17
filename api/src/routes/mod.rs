@@ -781,12 +781,11 @@ fn commit_from(candidates: &[Option<String>]) -> String {
 
 async fn public_config(State(state): State<AppState>) -> AppResult<Json<serde_json::Value>> {
     let c = &state.config;
+    // The model's name is the PI's to see (the admin page), never the teachers' (the blind comparison, #612).
     let ai = state.ai.active();
     Ok(Json(json!({
         "demo_mode": c.demo_mode,
         "ai_enabled": ai.enabled(),
-        "ai_provider": ai.provider_name(),
-        "ai_model": ai.model,
         "route_choice_enabled": crate::settings::route_choice_enabled(&state.db).await?,
         // 社群: the PI's switch (off: the web shows nothing about it).
         "community_enabled": crate::settings::community_enabled(&state.db).await?,

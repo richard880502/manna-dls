@@ -28,8 +28,6 @@ export interface Teacher {
 export interface AppConfig {
   demo_mode: boolean;
   ai_enabled: boolean;
-  ai_provider: string;
-  ai_model: string;
   route_choice_enabled: boolean;
   /** 教材庫能不能上傳檔案（後端有設定儲存空間）；貼上文字不受影響 */
   uploads_enabled?: boolean;

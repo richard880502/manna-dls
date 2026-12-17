@@ -110,7 +110,10 @@ pub async fn put(
             )))
         }
     };
-    state.ai.clear_quota_cooldown();
+    // The PI's test call just succeeded with this model, so its cooldown is over; other models keep theirs.
+    state
+        .ai
+        .clear_quota_cooldown_of(candidate.kind, &candidate.model);
     let value = candidate.to_json();
     let mut tx = state.db.begin().await?;
     settings::set_logged(

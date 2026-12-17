@@ -283,6 +283,7 @@ pub async fn start(state: &AppState, input: JobInput) -> AppResult<i64> {
                     "sop_job_id": job_id, "class_id": input.profile.class.as_ref().map(|c| c.id),
                     "track": input.track,
                 }),
+                ai_settings: Some(state.ai.active().settings()),
                 ref_kind: REF_SOP_JOB,
                 ref_id: job_id,
             },

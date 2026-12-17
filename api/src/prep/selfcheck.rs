@@ -1055,6 +1055,7 @@ async fn enqueue(state: &AppState, check_id: i64) {
             teacher_id,
             priority: 2,
             params: json!({ "check_id": check_id }),
+            ai_settings: Some(state.ai.active().settings()),
             ref_kind: REF_SIOP_CHECK,
             ref_id: check_id,
         },

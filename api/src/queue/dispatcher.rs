@@ -13,7 +13,7 @@ use tokio::sync::Notify;
 
 use super::handlers::Handler;
 use super::{handlers, Job};
-use crate::error::AppError;
+use crate::error::{AppError, AppResult};
 use crate::AppState;
 
 /// How often the dispatcher looks for work when nobody woke it.
@@ -215,7 +215,22 @@ async fn work(state: &AppState, job: Job) {
             }
         })
     };
-    let work = Abortable::new((handler.run)(state.clone(), job.clone()), registration);
+    // A replayed job (after a restart) runs with the model it was queued with, not the one
+    // active now.
+    let work: futures_util::future::BoxFuture<'static, AppResult<()>> = match job
+        .ai_settings
+        .as_ref()
+        .and_then(crate::ai::AiSettings::from_json)
+    {
+        Some(settings) => Box::pin(
+            state
+                .ai
+                .snapshot(&settings)
+                .scope((handler.run)(state.clone(), job.clone())),
+        ),
+        None => (handler.run)(state.clone(), job.clone()),
+    };
+    let work = Abortable::new(work, registration);
     let result = crate::jobs::run("ai_job", job.id, async move {
         match work.await {
             Ok(result) => result,

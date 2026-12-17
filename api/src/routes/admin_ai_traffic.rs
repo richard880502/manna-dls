@@ -149,6 +149,12 @@ pub async fn get(State(state): State<AppState>, teacher: AuthTeacher) -> AppResu
             "oldest_wait_secs": oldest_wait.map_or(0, |s| s.max(0.0).floor() as i64),
             "queue_enabled": state.config.ai_queue_enabled,
             "quota_blocked_secs": state.ai.quota_blocked_secs(),
+            "quota_blocked": state
+                .ai
+                .quota_blocked()
+                .into_iter()
+                .map(|(key, secs)| json!({ "key": key, "secs": secs }))
+                .collect::<Vec<_>>(),
         },
         "last_hour": {
             "jobs": jobs,

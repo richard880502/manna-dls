@@ -71,7 +71,7 @@ interface CoreAssistOutput { level: 1 | 2 | 3; text: string; }
 | 方法 | 路徑 | 請求 | 回應 |
 |---|---|---|---|
 | GET | `/api/health` | – | `{ ok: boolean, db: boolean, commit: string }`（`commit`：映像建置時的 commit，沒有時為 `"unknown"`；見 README「`/api/health` 的 commit」） |
-| GET | `/api/config` | – | `{ demo_mode: boolean, ai_enabled: boolean, ai_provider: string, ai_model: string }`（`ai_provider`、`ai_model` 是目前生效的文字模型，見「文字模型設定」） |
+| GET | `/api/config` | – | `{ demo_mode: boolean, ai_enabled: boolean }`（模型名稱只在後台（`/api/admin/ai-model`）給 PI 看，不給老師（盲測，#612）） |
 | POST | `/api/auth/logout` | – | `{ ok: true }` |
 | GET | `/api/auth/config` | – | `{ google: boolean, registration_open: boolean }`（見「Google 登入」） |
 | GET | `/api/auth/google/start`、`/api/auth/google/callback` | – | 整頁導向（見「Google 登入」） |

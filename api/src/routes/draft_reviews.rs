@@ -201,6 +201,7 @@ pub(super) async fn start_check(
                 teacher_id: teacher.id(),
                 priority: 1,
                 params: json!({ "check_id": check_id }),
+                ai_settings: Some(state.ai.active().settings()),
                 ref_kind: REF_DRAFT_REVIEW_CHECK,
                 ref_id: check_id,
             },

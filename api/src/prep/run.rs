@@ -144,7 +144,7 @@ async fn enqueue_kit_plan(
     };
     crate::queue::enqueue(
         &state.db,
-        queued.job(input.session.teacher_id),
+        queued.job(input.session.teacher_id, state.ai.active().settings()),
         state.config.ai_max_queued_per_teacher,
     )
     .await?;
@@ -165,12 +165,17 @@ pub struct Queued {
 
 impl Queued {
     /// The queue entry of this turn's work.
-    pub fn job(&self, teacher_id: i64) -> crate::queue::NewJob<'static> {
+    pub fn job(
+        &self,
+        teacher_id: i64,
+        ai_settings: crate::ai::AiSettings,
+    ) -> crate::queue::NewJob<'static> {
         crate::queue::NewJob {
             kind: KIND_PREP_TURN,
             teacher_id,
             priority: 0,
             params: json!(self),
+            ai_settings: Some(ai_settings),
             ref_kind: REF_PREP_TURN,
             ref_id: self.turn_id,
         }
@@ -187,7 +192,8 @@ pub async fn run_queued(state: &AppState, q: Queued) -> AppResult<()> {
     }
     let session = store::session_row(&state.db, turn.session_id).await?;
     if !state.ai.has_turn_pin(turn.id) {
-        // After a restart: the settings in force now.
+        // The dispatcher runs the job inside the settings it was queued with, so the turn keeps
+        // its model across a restart.
         state.ai.remember_turn(turn.id);
     }
     let kit = turn.kind == TurnKind::Kit;

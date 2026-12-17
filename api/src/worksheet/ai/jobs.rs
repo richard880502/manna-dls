@@ -405,6 +405,7 @@ pub(super) async fn open_run(
                 teacher_id,
                 priority: q.priority,
                 params: json!({ "worksheet_id": worksheet_id, "run_no": run_no, "track": q.track }),
+                ai_settings: Some(q.ai_settings.clone()),
                 ref_kind: REF_WORKSHEET,
                 ref_id: worksheet_id,
             },
@@ -422,6 +423,8 @@ pub(crate) struct QueueRun<'a> {
     priority: u8,
     max_queued: usize,
     track: &'a str,
+    /// The text model the run is made with (it keeps it if the server restarts, #614).
+    ai_settings: crate::ai::AiSettings,
 }
 
 /// The queue entry of a generation, when the AI queue is on.
@@ -431,6 +434,7 @@ pub(super) fn queue_run<'a>(state: &AppState, input: &'a RunInput) -> Option<Que
         priority: 1,
         max_queued: state.config.ai_max_queued_per_teacher,
         track: &input.track,
+        ai_settings: state.ai.active().settings(),
     })
 }
 

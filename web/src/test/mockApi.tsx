@@ -156,8 +156,6 @@ export function signIn(token = "test-token") {
 export const config = (overrides: Partial<AppConfig> = {}): AppConfig => ({
   demo_mode: false,
   ai_enabled: true,
-  ai_provider: "anthropic",
-  ai_model: "claude-opus-5-5",
   route_choice_enabled: true,
   community_enabled: false,
   ...overrides,
