@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { useLocation, useNavigate } from "react-router";
 import type { CommunityCard, CommunityMeta, CommunitySort } from "../../api/types";
 import { LEVEL_LABEL } from "../../lib/worksheet";
 import { ErrorText, LoadError, Loading } from "../common";
@@ -11,6 +12,11 @@ import { PreviewOverlay } from "./Preview";
 import { RemixOfferDialog } from "./RemixOfferDialog";
 import { useCardActions } from "./useCardActions";
 import { useCommunityList, type CommunityListKind } from "./useCommunityList";
+
+function sharedFrom(state: unknown): CommunityMeta | null {
+  const open = (state as { open?: unknown } | null)?.open;
+  return typeof open === "object" && open !== null && typeof (open as { id?: unknown }).id === "number" ? (open as CommunityMeta) : null;
+}
 
 /**
  * 探索 (every shared worksheet, with search, sort and the filters the worksheet data has),
@@ -34,7 +40,15 @@ export function BrowseTab({ kind, teacher = "" }: { kind: CommunityListKind; tea
     teacher,
   );
   const sortable = kind !== "saved";
-  const [open, setOpen] = useState<CommunityMeta | null>(null);
+  const location = useLocation();
+  const navigate = useNavigate();
+  // 本週熱門 on the home page hands over the share it shows; history state is untyped, so check its shape.
+  const [open, setOpen] = useState<CommunityMeta | null>(() => (kind === "explore" ? sharedFrom(location.state) : null));
+  const closePreview = () => {
+    setOpen(null);
+    // A reload must not open it again.
+    if (location.state != null) void navigate({ pathname: ".", search: location.search }, { replace: true, state: null });
+  };
   const actions = useCardActions((id, change) => {
     list.patch(id, change);
     setOpen((o) => (o === null || o.id !== id ? o : change === null ? null : { ...o, ...change }));
@@ -140,7 +154,7 @@ export function BrowseTab({ kind, teacher = "" }: { kind: CommunityListKind; tea
         <PreviewOverlay
           card={open}
           busy={actions.busyId === open.id}
-          onClose={() => setOpen(null)}
+          onClose={closePreview}
           onToggleSave={(c) => void actions.toggleSave(c)}
           onRemix={(c) => void actions.remix(c)}
           onSticker={(c, s) => void actions.sticker(c, s)}

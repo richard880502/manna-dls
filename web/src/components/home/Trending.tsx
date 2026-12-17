@@ -37,7 +37,12 @@ async function load(mode: Mode): Promise<Shown> {
 function Row({ card }: { card: CommunityCard }) {
   return (
     <li className={`share-row${card.is_mine ? " is-mine" : ""}`}>
-      <Link className="share-link" to={card.is_mine ? `/worksheets/${card.id}` : "/community"}>
+      {/* Another teacher's share opens its preview on the wall, so she sees which one she chose. */}
+      <Link
+        className="share-link"
+        to={card.is_mine ? `/worksheets/${card.id}` : "/community"}
+        state={card.is_mine ? undefined : { open: card }}
+      >
         <Thumb sheet={card.cover} id={card.id} />
         <span className="share-text">
           <span className="share-title">{card.title}</span>

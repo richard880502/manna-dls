@@ -19,6 +19,8 @@ export const INSTALL_HINT_KEY = "manna.installHintDismissed";
 export const QUEUE_PREFIX = "manna_dls_record_queue:";
 export const DRAFT_PREFIX = "manna:home-draft:";
 export const ORIGIN_PREFIX = "manna:prep-origin:";
+/** The sidebar counts (per teacher id) as this tab last saw them, shown while /api/home is read again. */
+export const NAV_COUNTS_PREFIX = "manna.navCounts:";
 export const START_LAST_MODE_KEY = "manna.start.lastMode";
 export const START_LEVEL_KEY = "manna.start.level";
 export const DRAFT_EDIT_PREFIX = "manna.draftReview.edit:";

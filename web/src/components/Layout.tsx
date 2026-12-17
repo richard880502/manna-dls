@@ -1,17 +1,19 @@
 import { useMediaQuery } from "../lib/useMediaQuery";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Outlet, useLocation, useOutletContext } from "react-router";
 import { api } from "../api/client";
 import { useApp } from "../context/AppContext";
 import { PREP_SESSIONS_CHANGED } from "../lib/prep";
+import { RouteTitle } from "../lib/routeTitle";
 import { useLoad } from "../lib/useLoad";
-import { loadSidebarPreference, saveSidebarCollapsed } from "../lib/storage";
+import { loadSidebarPreference, NAV_COUNTS_PREFIX, readJson, saveSidebarCollapsed, writeJson } from "../lib/storage";
 import { usePendingUploads } from "../lib/usePendingUploads";
 import { DemoBanner, Loading } from "./common";
 import { ResumeRun } from "./record/ResumeRun";
 import { Sidebar } from "./shell/Sidebar";
 import { TopBar } from "./shell/TopBar";
+import type { Home } from "../api/types";
 import type { HomeLoad } from "./shell/useShellHome";
 
 const SIDEBAR_ID = "shell-sidebar";
@@ -33,6 +35,18 @@ function frameClass(pathname: string): string {
   if (pathname.startsWith("/create/")) return " is-create";
   if (/^\/prep\/\d+/.test(pathname)) return " is-prep";
   return "";
+}
+
+type Nav = Home["nav"];
+
+const navCountsKey = (teacherId: number) => `${NAV_COUNTS_PREFIX}${teacherId}`;
+
+/** The sidebar counts this tab last saw for the teacher; null when none, or when the stored value is not counts. */
+function readNavCounts(teacherId: number): Nav | null {
+  const value = readJson(navCountsKey(teacherId), "session") as Partial<Nav> | null;
+  return value && [value.prep_count, value.run_count, value.reflections_pending].every((n) => typeof n === "number")
+    ? (value as Nav)
+    : null;
 }
 
 /** Below 80rem the prep page's two panes (worksheet | conversation) are too tight beside the full sidebar. */
@@ -109,13 +123,20 @@ function useScrollOnNavigate(pathname: string, hash: string) {
  * opened from ☰ in the top bar), the top bar, and the page beside it. Every signed-in page renders here.
  */
 export function Layout() {
-  const { preferencesStatus } = useApp();
+  const { preferencesStatus, teacher } = useApp();
   const location = useLocation();
   const { pathname, hash } = location;
   // The sidebar's counts and the home page read the same /api/home; it is read again on every
   // page change, so the counts follow what she just did.
   const homeLoad = useLoad(api.home, pathname, { keepPrevious: true });
   const home: HomeLoad = { data: homeLoad.data, error: homeLoad.error, reload: homeLoad.reload };
+  const nav = homeLoad.data?.nav;
+  const teacherId = teacher?.id ?? null;
+  // The counts beside 我的備課 and 課堂紀錄 are remembered for this tab, so a reload shows them at once.
+  const remembered = useMemo(() => (teacherId === null ? null : readNavCounts(teacherId)), [teacherId]);
+  useEffect(() => {
+    if (nav && teacherId !== null) writeJson(navCountsKey(teacherId), nav, "session");
+  }, [nav, teacherId]);
   const wide = useMediaQuery(WIDE_QUERY);
   const reloadHome = homeLoad.reload;
   // A conversation was deleted or renamed: 備課's count moves with it.
@@ -199,7 +220,7 @@ export function Layout() {
           id={SIDEBAR_ID}
           ref={sideRef}
           collapsed={collapsed}
-          nav={home.data?.nav ?? null}
+          nav={nav ?? remembered}
           onToggleCollapsed={toggleCollapsed}
           onCloseDrawer={() => {
             setDrawerAt(null);
@@ -223,7 +244,11 @@ export function Layout() {
             <ResumeRun />
             {/* The class console needs no preferences, and a weak network must not hold it back. */}
             {preferencesStatus === "loading" && !RUN_CONSOLE_PATH.test(pathname) ? (
-              <Loading label="正在載入你的備課偏好…" />
+              <>
+                {/* The tab already carries the page's name; the page itself shows the same skeleton once it opens. */}
+                <RouteTitle pathname={pathname} search={location.search} />
+                <Loading />
+              </>
             ) : (
               <Outlet context={{ topSlot, home } satisfies ShellContext} />
             )}
