@@ -86,6 +86,7 @@ import {
   SETTINGS_LABEL,
   SETTING_LABEL,
   START_GO,
+  START_GO_BUSY,
   START_OVER,
   STEP_CONFIRM,
   STEP_DISCOVERY,
@@ -464,10 +465,11 @@ export function GuidedStart({
                   type="button"
                   className="primary-button home-chat-go"
                   disabled={busy}
+                  aria-busy={busy || undefined}
                   aria-describedby={ocrBusy ? `${ids}-ocr` : undefined}
                   onClick={() => void send()}
                 >
-                  {START_GO}
+                  {busy ? START_GO_BUSY : START_GO}
                 </button>
               </>
             ) : (

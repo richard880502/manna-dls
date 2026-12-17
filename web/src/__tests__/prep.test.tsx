@@ -583,6 +583,34 @@ describe("首頁的聊天視窗 (一次一個問題)", () => {
     expect(api.lastBody("POST", SESSIONS)).not.toHaveProperty("options");
   });
 
+  it("開始產生 says 建立中… and stays disabled while the 備課 is being created", async () => {
+    signIn();
+    let release: (value: unknown) => void = () => {};
+    const held = new Promise((resolve) => {
+      release = resolve;
+    });
+    const api = mockApi({
+      ...baseRoutes(),
+      "GET /api/materials": library(),
+      "GET /api/browse/materials": browse(),
+      [`POST ${SESSIONS}`]: () => held,
+      [`GET ${S7}`]: session([turn("ask", { status: "running" })]),
+    });
+    const user = userEvent.setup();
+    renderApp("/start/worksheet");
+    expect(await screen.findByRole("region", { name: ARTICLE })).toBeInTheDocument();
+    await attachFromLibrary(user);
+    await answerWhen(user);
+    expect(await screen.findByRole("heading", { name: LAST, level: 2 })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "開始產生" }));
+    const busy = await screen.findByRole("button", { name: "建立中…" });
+    expect(busy).toBeDisabled();
+    expect(busy).toHaveAttribute("aria-busy", "true");
+    expect(screen.queryByRole("button", { name: "開始產生" })).not.toBeInTheDocument();
+    release(session([turn("ask", { status: "running" })]));
+    await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));
+  });
+
   it("the first question is asked in the chat window, and 題數 belongs to 完整學習單 alone", async () => {
     signIn();
     mockApi({

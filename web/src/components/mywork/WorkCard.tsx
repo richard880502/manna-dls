@@ -8,7 +8,7 @@ import { api } from "../../api/client";
 export interface WorkCardData {
   title: string;
   href: string;
-  /** The type tag (「學習單」「課堂活動」…): said on the preview, where the eye lands first. */
+  /** The type tag (「學習單」「課堂活動」…): said above the title, where the eye lands first. */
   tag: string | null;
   /** Not done yet (a 逐步設計 lesson with an empty step, a worksheet not yet made): 「草稿」 beside the tag. */
   draft: boolean;
@@ -92,16 +92,6 @@ function Preview({ data, ids }: { data: WorkCardData; ids: string }) {
   return (
     <div className={`work-thumb${picture ? " is-page" : " is-text"}`} ref={ref}>
       {art}
-      {(data.tag || data.draft) && (
-        <span className="work-thumb-tags">
-          {data.tag && (
-            <span className="mywork-tag work-thumb-tag" id={`${ids}-tag`}>
-              {data.tag}
-            </span>
-          )}
-          {data.draft && <DraftMark id={`${ids}-draft`} />}
-        </span>
-      )}
     </div>
   );
 }
@@ -109,7 +99,7 @@ function Preview({ data, ids }: { data: WorkCardData; ids: string }) {
 /**
  * One piece of work: the whole card is one link to it. The link's name is the title alone (the
  * picture and the text preview are decoration; the type, the detail and the date are its
- * description). Top to bottom: the preview with its type, the title, what tells it from another
+ * description). Top to bottom: the preview, the type, the title, what tells it from another
  * of the same name, the date. Work not done yet says 「草稿」 beside its type. A button of its own,
  * such as 刪除, goes in `tools`: outside the link, always visible.
  */
@@ -134,6 +124,16 @@ export function WorkCard({ data, tools }: { data: WorkCardData; tools?: ReactNod
       >
         <Preview data={data} ids={ids} />
         <div className="work-card-body">
+          {(data.tag || data.draft) && (
+            <span className="work-card-tags">
+              {data.tag && (
+                <span className="mywork-tag work-thumb-tag" id={`${ids}-tag`}>
+                  {data.tag}
+                </span>
+              )}
+              {data.draft && <DraftMark id={`${ids}-draft`} />}
+            </span>
+          )}
           <h3 className="work-card-title clamp-2" id={`${ids}-title`} title={data.title}>
             {data.title}
           </h3>
@@ -161,6 +161,8 @@ export function WorkCardSkeleton() {
           <span className="work-thumb-wait skeleton-pulse" />
         </div>
         <div className="work-card-body">
+          {/* Where the type will be, so the title does not move down when the list lands. */}
+          <span className="skeleton-line is-short" />
           <span className="skeleton-line is-title" />
           <span className="skeleton-line" />
         </div>

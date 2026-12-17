@@ -257,8 +257,8 @@ describe("我的備課: 逐步設計 lessons (#344)", () => {
     renderApp("/prep");
     await screen.findByRole("list", { name: "我的備課" });
     const item = itemOf("The Umbrella Stand");
-    // On a card both tags sit together in the preview's corner, inside the preview.
-    const tags = view === "cards" ? (item.querySelector(".work-thumb .work-thumb-tags") as HTMLElement) : item;
+    // On a card both tags sit together above the title, in the card body.
+    const tags = view === "cards" ? (item.querySelector(".work-card-body .work-card-tags") as HTMLElement) : item;
     expect(within(tags).getByText("逐步設計")).toBeInTheDocument();
     expect(within(tags).getByText("草稿")).toHaveClass("mywork-tag", "is-draft");
   });

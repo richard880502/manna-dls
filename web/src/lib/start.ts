@@ -93,6 +93,8 @@ export const NO_EDIT = "不改了";
 export const EDIT = "改";
 export const LAST_TIME_TAG = "上次用這個";
 export const START_GO = "開始產生";
+/** The same button while the 備課 is being created. */
+export const START_GO_BUSY = "建立中…";
 /** The stepwise form's cancel: it goes back to the chat's first question. */
 export const START_OVER = "重新選";
 export const REQUEST_LABEL = "還有要交代 Manna 的嗎？（可以不寫）";

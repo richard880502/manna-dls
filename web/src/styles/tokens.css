@@ -99,6 +99,8 @@
   /* Headings use the sans family; the serif lives only in --font-print, on worksheet and material sheets. */
   --font-display: var(--font-body);
   --font-body: "Noto Sans TC Variable", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  /* English set in the UI's sans: a Latin font first, so quotes and apostrophes keep their own width. */
+  --font-body-en: "Helvetica Neue", Helvetica, Arial, var(--font-body);
   /* The print voice: source material and worksheets (used from overhaul step 2 on). */
   --font-print: Georgia, "Times New Roman", "Noto Serif TC Variable", "Songti TC", serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;

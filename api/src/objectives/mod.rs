@@ -247,7 +247,8 @@ pub const GROUP_MAX: usize = 2;
 pub const ZH_CHARS: usize = 100;
 pub const EN_CHARS: usize = 180;
 pub const RELATION_CHARS: usize = 160;
-pub const CHECK_CHARS: usize = 100;
+/// The 怎麼檢核 line often carries an English sentence frame, so it gets more room than `zh`.
+pub const CHECK_CHARS: usize = 160;
 pub const REASON_CHARS: usize = 100;
 /// A student's line longer than this is not one a teacher reads out in one breath. The SOP's
 /// English fix allows 25 (`sop::stages::ENGLISH_MAX_WORDS`); the two are kept apart on purpose
@@ -583,10 +584,31 @@ fn clean(s: &str, max: usize) -> String {
     one_line(&clean_markup(s), max).trim().to_string()
 }
 
+/// A line that reached `max` characters was stopped by the decoding cap, so it likely ends
+/// mid-sentence: cut it back to just after its last sentence end (「。」「！」「？」「；」, or an
+/// ASCII `.` `!` `?` `;` followed by a space or ending the line; no trailing space kept), as long
+/// as that end falls in the second half of the line. Shorter lines, and lines with no such end,
+/// come back whole.
+fn cut_at_sentence_end(line: &str, max: usize) -> String {
+    let chars: Vec<char> = line.chars().collect();
+    if chars.len() < max {
+        return line.to_string();
+    }
+    let end = (0..chars.len()).rev().find(|&i| match chars[i] {
+        '。' | '！' | '？' | '；' => true,
+        '.' | '!' | '?' | ';' => chars.get(i + 1).is_none_or(|c| c.is_whitespace()),
+        _ => false,
+    });
+    match end {
+        Some(i) if i >= max / 2 => chars[..=i].iter().collect(),
+        _ => line.to_string(),
+    }
+}
+
 /// The 怎麼檢核 line: emptied, and said in the repairs, when the model left it broken; it is only
 /// a help, and a broken one is worse than none (#574).
 fn check_line(code: &str, raw: &str, out: &mut RuleOutcome) -> String {
-    let line = clean(raw, CHECK_CHARS);
+    let line = cut_at_sentence_end(&clean(raw, CHECK_CHARS), CHECK_CHARS);
     if garbled(&line) {
         out.repairs
             .push(format!("{code}：怎麼檢核那一行不完整，拿掉了"));
@@ -911,6 +933,39 @@ mod tests {
             relation_zh: "學生要用 for example 指出例子，才能說明作者如何支持論點".into(),
             check_zh: "請學生用 for example 寫一句".into(),
         }
+    }
+
+    #[test]
+    fn check_line_under_the_cap_is_unchanged() {
+        let line = format!("{}。{}", "字".repeat(40), "字".repeat(20));
+        assert!(line.chars().count() < CHECK_CHARS);
+        assert_eq!(cut_at_sentence_end(&line, CHECK_CHARS), line);
+    }
+
+    #[test]
+    fn check_line_at_the_cap_is_cut_after_the_last_sentence_end() {
+        let head = format!("{}。", "字".repeat(CHECK_CHARS * 2 / 3));
+        let line = format!("{head}{}", "字".repeat(CHECK_CHARS - head.chars().count()));
+        assert_eq!(line.chars().count(), CHECK_CHARS);
+        assert_eq!(cut_at_sentence_end(&line, CHECK_CHARS), head);
+    }
+
+    #[test]
+    fn check_line_with_only_an_early_sentence_end_is_left_whole() {
+        let line = format!("{}。{}", "字".repeat(10), "字".repeat(CHECK_CHARS - 11));
+        assert_eq!(line.chars().count(), CHECK_CHARS);
+        assert_eq!(cut_at_sentence_end(&line, CHECK_CHARS), line);
+    }
+
+    #[test]
+    fn check_line_english_frame_is_cut_after_the_period() {
+        let head = format!("Say {}.", "a".repeat(CHECK_CHARS * 2 / 3));
+        let line = format!(
+            "{head} {}",
+            "a".repeat(CHECK_CHARS - head.chars().count() - 1)
+        );
+        assert_eq!(line.chars().count(), CHECK_CHARS);
+        assert_eq!(cut_at_sentence_end(&line, CHECK_CHARS), head);
     }
 
     #[test]
