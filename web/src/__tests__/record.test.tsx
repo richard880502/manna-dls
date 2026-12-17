@@ -719,7 +719,7 @@ describe("starting a run", () => {
     expect(api.callsTo("GET", "/api/lessons/7/runs")).toHaveLength(1);
   });
 
-  it("the records page lists past lessons and offers no second way to start one", async () => {
+  it("the records page lists past lessons and links to classes when no class has a next lesson", async () => {
     signIn();
     mockApi({
       ...baseRoutes(),
@@ -729,8 +729,47 @@ describe("starting a run", () => {
     expect(await screen.findByRole("heading", { name: "課堂紀錄", level: 1 })).toBeInTheDocument();
     expect(screen.getByText(/已補寫/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /^回顧/ })).toHaveAttribute("href", "/runs/5/review");
-    expect(screen.queryByRole("button", { name: /開始上課/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "到班級開始上課" })).toHaveAttribute("href", "/classes");
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+  });
+
+  it("開始上課 in the head starts the focal class's next lesson and opens the console", async () => {
+    signIn();
+    const api = mockApi({
+      ...baseRoutes(),
+      "GET /api/classes": [
+        schoolClass({
+          id: 3,
+          name: "高一 3 班",
+          next_action: { kind: "start_lesson", lesson_id: 7, lesson_title: "第 1 課", unit_id: 1, unit_title: "倒裝句單元" },
+        }),
+      ],
+      "GET /api/runs": [run({ id: 5, lesson_title: "第 0 課", ended_at: "2026-11-10T02:00:00Z", review_completed_at: "2026-11-10T03:00:00Z" })],
+      "POST /api/lessons/7/runs": run(),
+      "GET /api/runs/9": runDetail(),
+    });
+    const user = userEvent.setup();
+    renderApp("/record");
+    await user.click(await screen.findByRole("button", { name: "開始上課" }));
+    expect(await screen.findByRole("button", { name: "有好事" })).toBeInTheDocument();
+    expect(api.lastBody("POST", "/api/lessons/7/runs")).toEqual({ class_id: 3 });
+  });
+
+  it("課程反思 with nothing left to write shows the empty message and a link back", async () => {
+    signIn();
+    mockApi({
+      ...baseRoutes(),
+      "GET /api/runs": [
+        run({ id: 5, lesson_title: "第 0 課", ended_at: "2026-11-10T02:00:00Z", review_completed_at: "2026-11-10T03:00:00Z" }),
+        run({ id: 6, lesson_title: "第 1 課", ended_at: "2026-11-11T02:00:00Z", review_completed_at: "2026-11-11T03:00:00Z" }),
+      ],
+    });
+    renderApp("/record?show=reflection");
+    expect(await screen.findByRole("heading", { name: "課程反思", level: 1 })).toBeInTheDocument();
+    expect(screen.getByText("上完課後回顧當時記下的好事和問題，補寫這節課的反思。")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /開始上課/ })).not.toBeInTheDocument();
+    expect(screen.getByText("沒有等著補寫的課，都寫完了。")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "看全部課堂紀錄" })).toHaveAttribute("href", "/record");
   });
 });
 

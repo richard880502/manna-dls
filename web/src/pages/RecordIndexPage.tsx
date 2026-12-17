@@ -158,14 +158,7 @@ export function RecordIndexPage() {
         </div>
       )}
       {reflectionOnly && runs.length > 0 && pastRuns.length === 0 && (
-        <div className="empty-line">
-          <p>沒有等著補寫的課，都寫完了。</p>
-          <p className="empty-next">
-            <Link className="text-link" to="/record">
-              看全部課堂紀錄
-            </Link>
-          </p>
-        </div>
+        <p className="empty-line">沒有等著補寫的課，都寫完了。</p>
       )}
 
       {openRuns.length > 0 && (
