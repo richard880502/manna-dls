@@ -103,7 +103,7 @@ interface WsItem {
 - 「改這一區」：學習單產生時教師沒有要句型框架、這一區也沒有，教師這次也沒有要求時，AI 加的句型框架不採用（`MergeCtx.frames_ok`）。
 
 `checks::evaluate_scaffolds` 跟著檢查，以下情況都要求修復（`supports_wellformed`）：
-- 提示裡有 `___` 空格或「Use the frame」這類指向句型的話（`item_hint`，備課對話也用同一個檢查）：這個提示拿掉。
+- 提示裡有 `___` 空格、「Use the frame」這類指向句型的話，或「Start with: The writer …」這種句首（`item_hint`，備課對話也用同一個檢查）：句首算句型框架。產生鷹架時，教師要每題句型框架、而那一題沒有框架，就把句首移到那一題的句型框架（`frames::starter_frame`：去掉開頭的說明，`…` 換成 `___`，補上句號；這樣移過去的不要求修復，記在修正說明）；其他情況這個提示照舊拿掉。
 - 教師勾了句型框架或沒有勾任何鷹架種類（`ScaffoldsCtx.frames_required`）時，有題目沒有句型框架：程式不替它補。
 - 三個以上的句型框架裡，超過一半用同一句開頭或結尾（`frames::repeated_frame_end`，有空格的句子不算開頭結尾）：框架照樣保留。
 

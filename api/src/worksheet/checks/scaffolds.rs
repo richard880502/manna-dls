@@ -3,7 +3,8 @@
 use super::supports::push_new;
 use super::{
     clean, clean_all, contains_answer, has_blank_marker, hint_gives_away, mentions_frame,
-    repeated_frame_end, split_frames, Eval, Tally, CHECK_STEPS_GROUNDED, CHECK_STEPS_MATCH,
+    repeated_frame_end, split_frames, starter_frame, Eval, Tally, CHECK_STEPS_GROUNDED,
+    CHECK_STEPS_MATCH,
 };
 use crate::text::clip_chars;
 use crate::text::english_only;
@@ -65,9 +66,9 @@ pub fn item_hint(raw: &str, answer: &str) -> Result<String, String> {
     if !english_only(&text) {
         return Err("提示含有中文；只能用英文".to_string());
     }
-    if has_blank_marker(&text) || mentions_frame(&text) {
+    if has_blank_marker(&text) || mentions_frame(&text) || starter_frame(&text).is_some() {
         return Err(
-            "提示裡寫了句型框架；提示只寫線索（去哪裡找、注意什麼），要學生填空的句型寫在這一題的句型框架"
+            "提示裡寫了句型框架（「Start with: …」這種句首也算）；提示只寫線索（去哪裡找、注意什麼），要學生填空或照著開頭的句型寫在這一題的句型框架"
                 .to_string(),
         );
     }
@@ -264,8 +265,33 @@ pub fn evaluate_scaffolds(raw: &RawScaffolds, ctx: &ScaffoldsCtx<'_>) -> Eval<Ve
         let mut verbal = support(&s.verbal, &VERBAL_KINDS, "語言鷹架");
         let instructional = support(&s.instructional, &INSTRUCTIONAL_KINDS, "教學鷹架");
         let directions = frames_without_directions(&target, &mut verbal, &mut t);
-        let frames: Vec<(i64, &str)> = s
-            .item_frames
+        // A sentence starter written as a hint is the question's frame when the teacher wants
+        // frames and the question has none; otherwise `item_hint` drops it below (#597).
+        let mut all_frames = s.item_frames.clone();
+        let mut hints: Vec<(i64, &str)> = Vec::new();
+        for h in &s.item_hints {
+            let frame = starter_frame(&h.hint_en).filter(|_| {
+                ctx.frames_required && !all_frames.iter().any(|f| f.item_no == h.item_no)
+            });
+            let Some(frame_en) = frame else {
+                hints.push((h.item_no, h.hint_en.as_str()));
+                continue;
+            };
+            t.fixed(
+                "supports_wellformed",
+                format!(
+                    "{target} 第 {} 題的提示其實是句型框架（「{}」），移到這一題的句型框架。",
+                    h.item_no,
+                    clip_chars(&h.hint_en, 80)
+                ),
+                "移到這一題的句型框架",
+            );
+            all_frames.push(crate::worksheet::schemas::RawItemFrame {
+                item_no: h.item_no,
+                frame_en,
+            });
+        }
+        let frames: Vec<(i64, &str)> = all_frames
             .iter()
             .map(|f| (f.item_no, f.frame_en.as_str()))
             .collect();
@@ -276,13 +302,8 @@ pub fn evaluate_scaffolds(raw: &RawScaffolds, ctx: &ScaffoldsCtx<'_>) -> Eval<Ve
             )
             .collect();
         if ctx.frames_required {
-            frameless_questions(&target, &s.item_frames, ctx, &mut t);
+            frameless_questions(&target, &all_frames, ctx, &mut t);
         }
-        let hints: Vec<(i64, &str)> = s
-            .item_hints
-            .iter()
-            .map(|h| (h.item_no, h.hint_en.as_str()))
-            .collect();
         let item_hints = per_item(&target, &hints, ctx, &ITEM_HINTS, &mut t);
         let item_hints = hints_that_fit(&target, item_hints, ctx, &mut t)
             .into_iter()
@@ -670,6 +691,11 @@ mod item_frame_tests {
             assert!(item_hint(hint, "").is_ok(), "{hint}");
         }
         assert!(item_hint("提示", "").is_err());
+        // Issue #597: a sentence starter written as the hint is a frame too.
+        assert!(item_hint("Start with: The writer …", "")
+            .unwrap_err()
+            .contains("句型框架"));
+        assert!(item_hint("Start with the first paragraph.", "").is_ok());
         // Issue #272: the frame was written as the hint.
         for frame in [
             "Use the frame: The three risks are ___, ___, and ___.",
@@ -1001,6 +1027,58 @@ mod item_frame_tests {
         assert!(e.needs_repair());
         assert!(e.problems[0].contains("第 1 題"), "{:?}", e.problems);
         assert!(e.output.unwrap()[0].item_frames.is_empty());
+    }
+
+    #[test]
+    fn a_starter_hint_moves_into_the_frame_of_a_question_without_one() {
+        let raw = set(&[], &[(1, "Start with: The writer …")]);
+        let e = run_with(&raw, true);
+        assert!(
+            e.repairs.iter().any(|r| r.contains("移到這一題的句型框架")),
+            "{:?}",
+            e.repairs
+        );
+        assert!(
+            !e.problems.iter().any(|p| p.contains("第 1 題沒有句型框架")),
+            "{:?}",
+            e.problems
+        );
+        let s = &e.output.unwrap()[0];
+        let frames: Vec<(i64, &str)> = s
+            .item_frames
+            .iter()
+            .map(|f| (f.item_no, f.frame_en.as_str()))
+            .collect();
+        assert_eq!(frames, vec![(1, "The writer ___.")]);
+        assert!(s.item_hints.iter().all(|h| h.item_no != 1));
+    }
+
+    #[test]
+    fn a_starter_hint_is_dropped_when_frames_are_not_wanted() {
+        let raw = set(&[], &[(1, "Start with: The writer …")]);
+        let e = run_with(&raw, false);
+        assert!(e.needs_repair(), "{:?}", e.results);
+        assert!(
+            e.results
+                .iter()
+                .any(|r| r.name == "supports_wellformed" && !r.passed),
+            "{:?}",
+            e.results
+        );
+        let s = &e.output.unwrap()[0];
+        assert!(s.item_frames.is_empty());
+        assert!(s.item_hints.is_empty());
+    }
+
+    #[test]
+    fn a_starter_hint_is_dropped_when_the_question_has_a_frame() {
+        let raw = set(&[(1, FRAME)], &[(1, "Start with: The writer …")]);
+        let e = run_with(&raw, true);
+        assert!(e.needs_repair(), "{:?}", e.results);
+        let s = &e.output.unwrap()[0];
+        let frames: Vec<&str> = s.item_frames.iter().map(|f| f.frame_en.as_str()).collect();
+        assert_eq!(frames, vec![FRAME]);
+        assert!(s.item_hints.is_empty());
     }
 
     #[test]
