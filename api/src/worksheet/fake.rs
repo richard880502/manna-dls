@@ -24,7 +24,7 @@
 //! | `FAKE_WS_BLANK_LOST`     | tasks: the first 填空題 has no blank and not its answer either, in both calls (the server makes it a 簡答題) |
 //! | `FAKE_WS_FRAME_STEPS`    | scaffolds: on call 1 every 句型框架 has two directions and a 「Use this frame:」 lead (repaired by the second) |
 //! | `FAKE_WS_FRAME_STEPS_ALWAYS` | scaffolds: the same in both calls (the directions join the block's steps, the lead goes) |
-//! | `FAKE_WS_STEPS_OFF_TOPIC` | scaffolds: every call, the warm-up's steps end with 「Find the names of the birds.」, a detail its questions lack (kept for the teacher to confirm) |
+//! | `FAKE_WS_STEPS_OFF_TOPIC` | scaffolds: every call, the warm-up's two steps end with 「Find the names of the birds.」, a detail its questions lack (kept for the teacher to confirm, too few steps to drop it) |
 //! | `FAKE_BLOCK`             | every step: output with nothing usable                              |
 //! | `FAKE_RUNAWAY`           | every step: call 1 runs to `max_tokens` in whitespace (see `ai::fake`) |
 //! | `FAKE_SLOW`              | each call waits three seconds first (handled in `ai::execution`)          |
@@ -70,7 +70,7 @@
 //! | `FAKE_BLOOM_MISMATCH`    | judge: the first evaluate / create question is rated `understand`, in both rounds (it is relabelled with a notice) |
 //! | `FAKE_BLOOM_NO_EVIDENCE` | level call: the first remember question's evidence is not in the text, on the first attempt only (it is repaired) |
 //! | `FAKE_STEPS_COMPARE`     | level call: on the first attempt (not a judge's redo) a second step 「Join the two ideas with whereas.」 asks for a comparison the questions do not ask for (dropped, and repaired by the second) |
-//! | `FAKE_STEPS_OFF_TASK`    | level call: every call, the steps end with 「Find the names of the birds.」, a detail the questions lack (kept for the teacher to confirm) |
+//! | `FAKE_STEPS_OFF_TASK`    | level call: every call, the two steps end with 「Find the names of the birds.」, a detail the questions lack (kept for the teacher to confirm, too few steps to drop it) |
 //! | `FAKE_BLOCK`             | level call: only labels outside the level's formats (the level fails) |
 //!
 //! 逐區修改 (`worksheet_block_revise`), see [`block_revise`]: the first question a note points at
@@ -722,9 +722,11 @@ pub fn scaffolds(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value
                     "Step 3: Write your answers, then check with a partner.",
                 ]
             };
-            // #584: a step that uses a detail the warm-up's questions lack is kept and
-            // listed for the teacher to confirm, so the fake adds it on every call.
+            // #584: a step that uses a detail the warm-up's questions lack is listed for the
+            // teacher to confirm, so the fake adds it on every call. Since #597 such a step is
+            // dropped when two others remain, so here it is one of only two steps.
             if warm && has("FAKE_WS_STEPS_OFF_TOPIC") {
+                steps.truncate(1);
                 steps.push("Find the names of the birds.");
             }
             json!({
@@ -1271,9 +1273,11 @@ pub fn bloom_level(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Val
     if has("FAKE_STEPS_COMPARE") && attempt == 1 && !lv.redo {
         steps.insert(1, "Join the two ideas with whereas.");
     }
-    // #584: a step built on a detail the questions lack is kept and listed for the teacher
-    // to confirm, so the fake adds it on every call.
+    // #584: a step built on a detail the questions lack is listed for the teacher to confirm,
+    // so the fake adds it on every call. Since #597 such a step is dropped when two others
+    // remain, so here it is one of only two steps.
     if has("FAKE_STEPS_OFF_TASK") {
+        steps.truncate(1);
         steps.push("Find the names of the birds.");
     }
 

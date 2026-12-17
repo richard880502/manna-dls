@@ -9,7 +9,7 @@ use crate::worksheet::AnswerFormat;
 use crate::worksheet::SupportKind;
 use crate::worksheet::{
     Audience, Block, BlockKind, Bloom, Content, Item, Level, Material, Origin, Scaffold,
-    ScaffoldType, Vocab, FMT_BLANK, FMT_CHOICE, FMT_ORGANIZER, FMT_PARAGRAPH, FMT_TABLE,
+    ScaffoldType, Vocab, FMT_BLANK, FMT_CHOICE, FMT_ORGANIZER, FMT_PARAGRAPH, FMT_SHORT, FMT_TABLE,
     KIND_FRAMES, KIND_GUIDING, KIND_STEPS, KIND_WORD_LIST,
 };
 
@@ -1463,4 +1463,83 @@ fn settle_review_drops_stale_entries_and_notes_each_block() {
         content.notices[0].contains("Roof gardens")
             && content.notices[0].contains("Find the birds.")
     );
+}
+
+#[test]
+fn settle_review_drops_flagged_steps_when_enough_remain() {
+    let scaffold = |steps: &[&str], review: &[&str]| Scaffold {
+        id: "sp".into(),
+        kind_type: ScaffoldType::Procedural,
+        kind: KIND_STEPS.into(),
+        steps: steps.iter().map(|s| s.to_string()).collect(),
+        review: review.iter().map(|s| s.to_string()).collect(),
+        ..Scaffold::default()
+    };
+    let mut content = Content {
+        blocks: vec![Block {
+            enabled: true,
+            title: "Test".into(),
+            scaffolds: vec![scaffold(&["Step 1.", "Step 2.", "Step 3."], &["Step 2."])],
+            ..Block::default()
+        }],
+        ..Content::default()
+    };
+    assert_eq!(settle_review(&mut content), 0);
+    assert_eq!(
+        content.blocks[0].scaffolds[0].steps,
+        vec!["Step 1.", "Step 3."]
+    );
+    assert!(content.blocks[0].scaffolds[0].review.is_empty());
+    assert!(content.notices.is_empty());
+}
+
+#[test]
+fn note_missing_formats_pushes_a_notice_for_unused_formats() {
+    let mut content = Content {
+        blocks: vec![Block {
+            enabled: true,
+            items: vec![Item {
+                answer_format: Some(FMT_SHORT.into()),
+                ..Item::default()
+            }],
+            ..Block::default()
+        }],
+        ..Content::default()
+    };
+    let ticked = vec![FMT_SHORT.to_string(), FMT_TABLE.to_string()];
+    let missing = note_missing_formats(&mut content, &ticked);
+    assert_eq!(missing, vec![FMT_TABLE.to_string()]);
+    assert_eq!(content.notices.len(), 1);
+    assert!(content.notices[0].contains(FMT_TABLE));
+
+    let mut content2 = Content {
+        blocks: vec![Block {
+            enabled: true,
+            items: vec![Item {
+                answer_format: Some(FMT_SHORT.into()),
+                ..Item::default()
+            }],
+            ..Block::default()
+        }],
+        ..Content::default()
+    };
+    let ticked2 = vec![FMT_SHORT.to_string()];
+    let missing2 = note_missing_formats(&mut content2, &ticked2);
+    assert!(missing2.is_empty());
+    assert!(content2.notices.is_empty());
+
+    let mut content3 = Content {
+        blocks: vec![Block {
+            enabled: false,
+            items: vec![Item {
+                answer_format: Some(FMT_SHORT.into()),
+                ..Item::default()
+            }],
+            ..Block::default()
+        }],
+        ..Content::default()
+    };
+    let ticked3 = vec![FMT_SHORT.to_string()];
+    let missing3 = note_missing_formats(&mut content3, &ticked3);
+    assert_eq!(missing3, vec![FMT_SHORT.to_string()]);
 }

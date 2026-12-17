@@ -33,7 +33,8 @@ use crate::worksheet::template::MSG_EXTERNAL;
 use crate::worksheet::AnswerFormat;
 use crate::worksheet::Bloom;
 use crate::worksheet::{
-    store, Audience, Block, BlockKind, Content, Level, ScaffoldType, ANSWER_FORMATS, MAX_ID_CHARS,
+    store, Audience, Block, BlockKind, Content, Level, ScaffoldType, ANSWER_FORMATS, FMT_ORGANIZER,
+    MAX_ID_CHARS,
 };
 use crate::AppState;
 
@@ -504,6 +505,43 @@ pub(crate) fn block_detail(
                 item.frame.trim()
             ));
         }
+        if !item.hint.trim().is_empty() {
+            lines.push(format!("  提示：{}", item.hint.trim()));
+        }
+        if let Some(table) = &item.table {
+            let cols = table.columns.join("／");
+            let row_labels = if table.row_labels.is_empty() {
+                String::new()
+            } else {
+                format!("；列標題 {}", table.row_labels.join("／"))
+            };
+            lines.push(format!(
+                "  表格：欄名 {cols}；{} 列{row_labels}",
+                table.rows
+            ));
+        }
+        if item.format() == Some(AnswerFormat::from(FMT_ORGANIZER)) {
+            match &item.organizer {
+                Some(org) => {
+                    let labels: Vec<&str> = org.sections.iter().map(|s| s.label.as_str()).collect();
+                    let n_with_answer = org
+                        .sections
+                        .iter()
+                        .flat_map(|s| s.cells.iter())
+                        .filter(|c| !c.answer.trim().is_empty())
+                        .count();
+                    let total = org.sections.iter().flat_map(|s| s.cells.iter()).count();
+                    lines.push(format!(
+                        "  圖表：{}，格子標題 {}；{n_with_answer} 格有參考答案，共 {total} 格",
+                        org.kind.label(),
+                        labels.join("／")
+                    ));
+                }
+                None => {
+                    lines.push("  圖表：沒有（印成空白方框）".to_string());
+                }
+            }
+        }
     }
     lines.extend(extras_detail(block));
     lines.join("\n")
@@ -936,7 +974,10 @@ async fn run(state: &AppState, job: Job) -> AppResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::worksheet::{Gloss, Item, Origin, Scaffold, Vocab};
+    use crate::worksheet::organizer::{OrgCell, OrgSection};
+    use crate::worksheet::{
+        Gloss, Item, ItemTable, Organizer, OrganizerKind, Origin, Scaffold, Vocab, FMT_TABLE,
+    };
 
     fn block() -> Block {
         Block {
@@ -1017,6 +1058,102 @@ mod tests {
         );
         assert!(text.contains("W2｜umbrella｜第 2 級｜解釋：雨傘"), "{text}");
         assert!(text.contains("G1｜abandon｜放棄｜印在：一般版"), "{text}");
+    }
+
+    #[test]
+    fn block_detail_shows_hint_table_and_organizer() {
+        let item_with_hint = Item {
+            id: "i1".into(),
+            answer_format: Some("簡答題".into()),
+            prompt: "What happened first?".into(),
+            hint: "Look at paragraph 1.".into(),
+            ..Item::default()
+        };
+        let text = block_detail(
+            &Block {
+                id: "b1".into(),
+                items: vec![item_with_hint],
+                ..Block::default()
+            },
+            &HashMap::new(),
+            None,
+            false,
+        );
+        assert!(text.contains("  提示：Look at paragraph 1."), "{text}");
+
+        let item_with_table = Item {
+            id: "i2".into(),
+            answer_format: Some(FMT_TABLE.into()),
+            prompt: "Compare.".into(),
+            table: Some(ItemTable {
+                columns: vec!["A".into(), "B".into()],
+                rows: 3,
+                row_labels: vec!["Claim".into(), "Evidence".into()],
+                label_heading: String::new(),
+            }),
+            ..Item::default()
+        };
+        let text2 = block_detail(
+            &Block {
+                id: "b1".into(),
+                items: vec![item_with_table],
+                ..Block::default()
+            },
+            &HashMap::new(),
+            None,
+            false,
+        );
+        assert!(
+            text2.contains("  表格：欄名 A／B；3 列；列標題 Claim／Evidence"),
+            "{text2}"
+        );
+
+        let item_with_org = Item {
+            id: "i3".into(),
+            answer_format: Some(FMT_ORGANIZER.into()),
+            prompt: "Organize.".into(),
+            organizer: Some(Organizer {
+                kind: OrganizerKind::TChart,
+                sections: vec![OrgSection {
+                    label: "X".into(),
+                    cells: vec![OrgCell {
+                        answer: "Y".into(),
+                        ..OrgCell::default()
+                    }],
+                }],
+                ..Organizer::default()
+            }),
+            ..Item::default()
+        };
+        let text3 = block_detail(
+            &Block {
+                id: "b1".into(),
+                items: vec![item_with_org],
+                ..Block::default()
+            },
+            &HashMap::new(),
+            None,
+            false,
+        );
+        assert!(text3.contains("  圖表："), "{text3}");
+
+        let item_without_org = Item {
+            id: "i4".into(),
+            answer_format: Some(FMT_ORGANIZER.into()),
+            prompt: "Organize without chart.".into(),
+            ..Item::default()
+        };
+        let text4 = block_detail(
+            &Block {
+                id: "b1".into(),
+                items: vec![item_without_org],
+                ..Block::default()
+            },
+            &HashMap::new(),
+            None,
+            false,
+        );
+        assert!(text4.contains("  圖表：沒有（印成空白方框）"), "{text4}");
     }
 
     #[test]

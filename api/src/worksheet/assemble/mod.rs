@@ -30,7 +30,7 @@ pub use overlay::{overlay, AddedKind, AddedMark, AddedPart, OverlayCount, Overla
 use project::renumber_refs;
 pub use project::{project, STEPS_LEAD};
 pub use repeats::drop_repeated_steps;
-pub use review::settle_review;
+pub use review::{note_missing_formats, settle_review};
 pub use rules::{
     answer_lines, attach_scaffolds, auto_steps, frames_wanted, hints_wanted, item_levels,
     scaffold_levels, selected_kinds, ANSWER_LINES,

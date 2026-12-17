@@ -22,6 +22,7 @@ use crate::text::clip_chars;
 use crate::vocabulary::Lexicon;
 use crate::worksheet::checks::{item_frame, item_hint};
 use crate::worksheet::images::{self, SlotState, WorksheetImages};
+use crate::worksheet::organizer::is_placeholder_label;
 use crate::worksheet::revise::{revision_levels, sheet_index};
 use crate::worksheet::revise::{MAX_STEPS, MEANING_CHARS, SCAFFOLD_STEP_CHARS};
 use crate::worksheet::schemas::RawOutItem;
@@ -33,8 +34,9 @@ use crate::worksheet::template::{
 };
 use crate::worksheet::words::{self, occurs_in, valid_word, WORD_CHARS};
 use crate::worksheet::{
-    key_vocab, Block, BlockKind, Content, Level, Origin, Scaffold, ScaffoldType, VocabLang,
-    ANSWER_FORMATS, KIND_STEPS, KIND_WORD_LIST, MAX_BANK_WORDS, MAX_BLOCKS,
+    key_vocab, AnswerFormat, Block, BlockKind, Content, Item, Level, Organizer, Origin, Scaffold,
+    ScaffoldType, VocabLang, ANSWER_FORMATS, FMT_ORGANIZER, KIND_STEPS, KIND_WORD_LIST,
+    MAX_BANK_WORDS, MAX_BLOCKS,
 };
 
 /// A failed tool may be tried again twice on the same block.
@@ -86,7 +88,7 @@ pub fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: T_EDIT,
-            description: "修改一區的標題、作答指示或題目。title、instructions 給 null 表示不改；items 給 null 表示題目不改，否則要寫出這一區完整的題目清單（沒改的題目照抄，包含表格），會整個取代這一區的題目。題幹或作答方式改了的題目，原本的提示與句型框架會拿掉（它們是為舊題目寫的），需要的話再用 edit_scaffolds 寫新的。",
+            description: "修改一區的標題、作答指示或題目。title、instructions 給 null 表示不改；items 給 null 表示題目不改，否則要寫出這一區完整的題目清單（沒改的題目照抄，包含表格），會整個取代這一區的題目。題幹或作答方式改了的題目，原本的提示與句型框架會拿掉（它們是為舊題目寫的），需要的話再用 edit_scaffolds 寫新的。這個工具寫不了圖像組織的圖表內容：要做比較表、填好欄名與格子，請用「表格整理」並寫 table。",
             parameters: obj(vec![
                 ("block_id", block_id()),
                 ("title", nullable(s_max(SECTION_TITLE_CHARS))),
@@ -276,6 +278,48 @@ fn cleared_supports(old: &Block, new: &Block) -> Vec<String> {
         })
         .map(|(k, _)| format!("第 {} 題", k + 1))
         .collect()
+}
+
+/// A 圖像組織 question's chart when none of its cells has anything written in it.
+fn blank_organizer(item: &Item) -> Option<&Organizer> {
+    if item.format() != Some(AnswerFormat::from(FMT_ORGANIZER)) {
+        return None;
+    }
+    item.organizer.as_ref().filter(|o| {
+        o.sections
+            .iter()
+            .flat_map(|s| s.cells.iter())
+            .all(|c| c.answer.trim().is_empty() && c.given.trim().is_empty())
+    })
+}
+
+/// The questions (「第 N 題」, by position) that this edit left with a blank chart, and the
+/// first one's headings ("" while they are still the placeholders, which print empty): what
+/// the model must not claim to have filled in (#597).
+fn blank_organizers(old: &Block, new: &Block) -> (Vec<String>, String) {
+    let fresh: Vec<(usize, &Organizer)> = new
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| old.items.get(*k).and_then(blank_organizer).is_none())
+        .filter_map(|(k, n)| blank_organizer(n).map(|o| (k, o)))
+        .collect();
+    let headings = fresh
+        .first()
+        .map(|(_, o)| {
+            o.sections
+                .iter()
+                .map(|s| s.label.as_str())
+                .filter(|l| !is_placeholder_label(o.kind, l))
+                .collect::<Vec<_>>()
+                .join("／")
+        })
+        .unwrap_or_default();
+    let names = fresh
+        .iter()
+        .map(|(k, _)| format!("第 {} 題", k + 1))
+        .collect();
+    (names, headings)
 }
 
 // ---------------------------------------------------------------- the working copy
@@ -666,6 +710,7 @@ impl<'a> Work<'a> {
             return ToolResult::ok("這一區的內容和現在一樣，沒有任何變動。", Some(a.block_id));
         }
         let cleared = cleared_supports(&old, &block);
+        let (blanks, headings) = blank_organizers(&old, &block);
         let before = self.content.clone();
         self.content.blocks[pos] = block;
         if let Err(r) = self.validated(before, &a.block_id) {
@@ -676,6 +721,17 @@ impl<'a> Work<'a> {
             summary.push_str(&format!(
                 "{} 的題目改了，原本為舊題目寫的提示或句型框架已經拿掉；如果新題目需要，用 edit_scaffolds 寫配合新題目的提示或句型框架。",
                 cleared.join("、")
+            ));
+        }
+        if !blanks.is_empty() {
+            let headings = if headings.is_empty() {
+                "欄名還沒定，印出來是空白".to_string()
+            } else {
+                format!("欄名：{headings}")
+            };
+            summary.push_str(&format!(
+                "{} 改成圖像組織：先放了一個 T 字表（{headings}），格子都是空的；這個工具寫不了圖表的內容。回覆老師時要照實說：圖表的格子還是空的，要老師在學習單上填好。要一份填好欄名和格子的比較表，請改用「表格整理」並寫 table。",
+                blanks.join("、"),
             ));
         }
         ToolResult::ok(summary, Some(a.block_id))
@@ -1252,7 +1308,8 @@ pub fn changed_block_ids(before: &Content, after: &Content) -> HashSet<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::worksheet::{Block, Item};
+    use crate::worksheet::organizer::{OrgCell, OrgSection};
+    use crate::worksheet::OrganizerKind;
 
     fn item(hint: &str, frame: &str) -> Item {
         Item {
@@ -1300,5 +1357,101 @@ mod tests {
 
         let same = three();
         assert!(cleared_supports(&old, &same).is_empty());
+    }
+
+    #[test]
+    fn blank_organizers_names_the_questions_with_a_blank_chart() {
+        let blank_item = Item {
+            answer_format: Some(FMT_ORGANIZER.into()),
+            organizer: Some(Organizer {
+                kind: OrganizerKind::TChart,
+                sections: vec![
+                    OrgSection {
+                        label: "A".into(),
+                        cells: vec![OrgCell::default()],
+                    },
+                    OrgSection {
+                        label: "B".into(),
+                        cells: vec![OrgCell::default()],
+                    },
+                ],
+                ..Organizer::default()
+            }),
+            ..Item::default()
+        };
+        let filled_item = Item {
+            answer_format: Some(FMT_ORGANIZER.into()),
+            organizer: Some(Organizer {
+                kind: OrganizerKind::TChart,
+                sections: vec![
+                    OrgSection {
+                        label: "A".into(),
+                        cells: vec![OrgCell {
+                            answer: "X".into(),
+                            ..OrgCell::default()
+                        }],
+                    },
+                    OrgSection {
+                        label: "B".into(),
+                        cells: vec![OrgCell::default()],
+                    },
+                ],
+                ..Organizer::default()
+            }),
+            ..Item::default()
+        };
+
+        let old = Block {
+            id: "b1".into(),
+            items: vec![Item::default()],
+            ..Block::default()
+        };
+        let new = Block {
+            id: "b1".into(),
+            items: vec![blank_item.clone()],
+            ..Block::default()
+        };
+        assert_eq!(
+            blank_organizers(&old, &new),
+            (vec!["第 1 題".to_string()], "A／B".to_string())
+        );
+        // Topic A／Topic B print empty, so they are not given as the headings.
+        let placeholder = Item {
+            organizer: Some(Organizer::new(OrganizerKind::TChart)),
+            ..blank_item.clone()
+        };
+        let named = Block {
+            id: "b1".into(),
+            items: vec![placeholder],
+            ..Block::default()
+        };
+        assert_eq!(
+            blank_organizers(&old, &named),
+            (vec!["第 1 題".to_string()], String::new())
+        );
+
+        let old2 = Block {
+            id: "b1".into(),
+            items: vec![blank_item.clone()],
+            ..Block::default()
+        };
+        let new2 = Block {
+            id: "b1".into(),
+            items: vec![blank_item],
+            ..Block::default()
+        };
+        assert!(blank_organizers(&old2, &new2).0.is_empty());
+
+        let old3 = Block {
+            id: "b1".into(),
+            items: vec![Item::default()],
+            ..Block::default()
+        };
+        let new3 = Block {
+            id: "b1".into(),
+            items: vec![filled_item],
+            ..Block::default()
+        };
+        assert!(blank_organizers(&old3, &new3).0.is_empty());
     }
 }

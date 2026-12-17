@@ -104,6 +104,19 @@ impl Organizer {
         }
     }
 
+    /// A T-chart organizer whose section labels come from the question's own words when it
+    /// names exactly two columns ([`super::table::named_columns`]); otherwise the default labels.
+    pub fn for_prompt(prompt: &str) -> Self {
+        let mut org = Organizer::new(OrganizerKind::TChart);
+        if let Some(cols) = crate::worksheet::table::named_columns(prompt) {
+            if cols.len() == 2 {
+                org.sections[0].label = cols[0].clone();
+                org.sections[1].label = cols[1].clone();
+            }
+        }
+        org
+    }
+
     fn cells(&self) -> impl Iterator<Item = &OrgCell> {
         self.sections.iter().flat_map(|s| s.cells.iter())
     }
@@ -740,6 +753,19 @@ mod tests {
             "What I Learned"
         );
         assert_eq!(Organizer::new(OrganizerKind::MindMap).center, "Main idea");
+    }
+
+    #[test]
+    fn for_prompt_uses_named_columns_when_there_are_exactly_two() {
+        let org = Organizer::for_prompt("Complete a T-chart with two columns: Pros and Cons.");
+        assert_eq!(org.kind, OrganizerKind::TChart);
+        assert_eq!(org.sections[0].label, "Pros");
+        assert_eq!(org.sections[1].label, "Cons");
+
+        let org2 = Organizer::for_prompt("Compare these ideas.");
+        let default = Organizer::new(OrganizerKind::TChart);
+        assert_eq!(org2.sections[0].label, default.sections[0].label);
+        assert_eq!(org2.sections[1].label, default.sections[1].label);
     }
 
     #[test]
