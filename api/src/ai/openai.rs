@@ -41,10 +41,15 @@ fn user_content(req: &LlmRequest) -> Value {
 
 #[cfg(test)]
 pub fn build_body(model: &str, req: &LlmRequest) -> Value {
-    build_body_for(model, req, None)
+    build_body_for(model, req, None, false)
 }
 
-pub fn build_body_for(model: &str, req: &LlmRequest, reasoning: Option<&str>) -> Value {
+pub fn build_body_for(
+    model: &str,
+    req: &LlmRequest,
+    reasoning: Option<&str>,
+    thinking: bool,
+) -> Value {
     let mut body = json!({
         "model": model,
         "messages": [
@@ -57,7 +62,7 @@ pub fn build_body_for(model: &str, req: &LlmRequest, reasoning: Option<&str>) ->
         }
     });
     if let Some(fields) = body.as_object_mut() {
-        apply_limits(fields, req.max_tokens, req.temperature, reasoning);
+        apply_limits(fields, req.max_tokens, req.temperature, reasoning, thinking);
     }
     body
 }
@@ -65,13 +70,16 @@ pub fn build_body_for(model: &str, req: &LlmRequest, reasoning: Option<&str>) ->
 /// The token limit and sampling of a chat completions body. OpenAI's own API (`reasoning`:
 /// `Some(effort)`, GPT-5 and later) takes its own token field, which counts the reasoning too
 /// ([`REASONING_ROOM`] is added), and the reasoning effort, and no temperature; an
-/// OpenAI-compatible server (NCHC) takes `max_tokens` and the temperature. Shared by
+/// OpenAI-compatible server (NCHC) takes `max_tokens` and the temperature, and when `thinking`
+/// (a reasoning model of that server) gets [`REASONING_ROOM`] on top: its thinking counts in
+/// `max_tokens`, so a limit sized for the answer alone ends with nothing. Shared by
 /// [`build_body_for`] and the Graphiti forwarder, which writes the rest of its body itself.
 pub fn apply_limits(
     body: &mut Map<String, Value>,
     max_tokens: Option<u32>,
     temperature: Option<f32>,
     reasoning: Option<&str>,
+    thinking: bool,
 ) {
     match reasoning {
         Some(effort) => {
@@ -86,7 +94,14 @@ pub fn apply_limits(
         }
         None => {
             if let Some(max_tokens) = max_tokens {
-                body.insert("max_tokens".into(), json!(max_tokens));
+                body.insert(
+                    "max_tokens".into(),
+                    json!(if thinking {
+                        max_tokens.saturating_add(REASONING_ROOM)
+                    } else {
+                        max_tokens
+                    }),
+                );
             }
             if let Some(temperature) = temperature {
                 body.insert("temperature".into(), json!(temperature));
@@ -152,9 +167,10 @@ pub async fn call(
     api_key: Option<&str>,
     model: &str,
     reasoning: Option<&str>,
+    thinking: bool,
     req: &LlmRequest,
 ) -> Result<LlmResponse, ProviderError> {
-    let body = build_body_for(model, req, reasoning);
+    let body = build_body_for(model, req, reasoning, thinking);
     parse_body(&super::post_json(http, &endpoint(base_url), api_key, &[], &body).await?)
 }
 
@@ -255,7 +271,7 @@ mod tests {
         let req = LlmRequest::new("s", "u", "x", json!({"type": "object"}), json!({}))
             .max_tokens(4000)
             .temperature(0.4);
-        let b = build_body_for("gpt-5.6-terra", &req, Some("medium"));
+        let b = build_body_for("gpt-5.6-terra", &req, Some("medium"), false);
         assert_eq!(b["reasoning_effort"], "medium");
         assert_eq!(b["max_completion_tokens"], 4000 + REASONING_ROOM);
         assert!(b.get("max_tokens").is_none());
@@ -270,6 +286,18 @@ mod tests {
         assert_eq!(reasoning_effort("low"), "low");
         assert_eq!(reasoning_effort("xhigh"), "high");
         assert_eq!(reasoning_effort("max"), "high");
+    }
+
+    #[test]
+    fn a_thinking_model_gets_room_for_its_thinking() {
+        let req =
+            LlmRequest::new("s", "u", "x", json!({"type": "object"}), json!({})).max_tokens(6000);
+        // A reasoning model's thinking counts in `max_tokens`: the room keeps the answer from
+        // being cut off before it starts (#613).
+        let thinking = build_body_for("Kimi-K3", &req, None, true);
+        assert_eq!(thinking["max_tokens"], 6000 + REASONING_ROOM);
+        let plain = build_body_for("gemma-4-31B-it", &req, None, false);
+        assert_eq!(plain["max_tokens"], 6000);
     }
 
     #[test]

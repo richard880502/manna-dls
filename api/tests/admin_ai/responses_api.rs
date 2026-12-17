@@ -184,6 +184,7 @@ fn use_model(app: &common::TestApp, model: &str, effort: &str) {
             model: model.into(),
             effort: effort.into(),
             timeout_secs: 60,
+            thinking: false,
         },
         AiSource::Admin,
     );

@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::ai::admin::{
-    presets, test_call, validate, ChatProbe, SELECTABLE, TIMEOUT_MAX_SECS, TIMEOUT_MIN_SECS,
+    presets, test_call, validate, ChatProbe, SELECTABLE, THINKING_MODELS, TIMEOUT_MAX_SECS,
+    TIMEOUT_MIN_SECS,
 };
 use crate::ai::AiSource;
 use crate::audit::log_usage;
@@ -23,6 +24,8 @@ pub struct ModelRequest {
     pub model: String,
     /// Only meaningful for `openai`; absent keeps the environment's effort.
     pub effort: Option<String>,
+    /// Only meaningful for `openai_compatible`; absent: the default by model.
+    pub thinking: Option<bool>,
     pub timeout_secs: u64,
 }
 
@@ -51,6 +54,12 @@ async fn status(state: &AppState) -> AppResult<Value> {
                 "available": ai.provider_configured(*kind),
                 "models": models,
                 "uses_effort": *kind == AiProviderKind::OpenAi,
+                "uses_thinking": *kind == AiProviderKind::OpenAiCompatible,
+                "thinking_models": if *kind == AiProviderKind::OpenAiCompatible {
+                    json!(THINKING_MODELS.to_vec())
+                } else {
+                    json!([])
+                },
             })
         })
         .collect();
@@ -83,6 +92,7 @@ pub async fn put(
         &req.provider,
         &req.model,
         req.effort.as_deref(),
+        req.thinking,
         req.timeout_secs,
     )
     .map_err(AppError::BadRequest)?;

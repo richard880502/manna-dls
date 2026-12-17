@@ -4,13 +4,17 @@
 //! One turn: the messages are built in a fixed order (system prompt, the fixed prefix with the
 //! material, the compact worksheet, the class and the teacher's habits, the recent turns, then
 //! this turn's request) so OpenAI's automatic prompt cache covers everything but the end; the
-//! model is called with `tools` on the Responses API ([`crate::ai::chat`]); every tool call is run
-//! on a working copy of the worksheet ([`tools::Work`]) and answered with a
-//! `function_call_output`; later calls only append. When the model stops calling tools its last
-//! message is the answer. The whole turn then writes ONE new worksheet version (or none), every
-//! changed block first going to the block history. The changes shown to the teacher come from
-//! the difference between the worksheet as it was and as it was left, not from what the model
-//! said.
+//! model is called with `tools` on the Responses API ([`crate::ai::chat`]) or, on an
+//! OpenAI-compatible server (國網中心), on chat completions
+//! ([`crate::ai::chat_completions`]); every tool call is run on a working copy of the worksheet
+//! ([`tools::Work`]) and answered with a `function_call_output`; later calls only append. When
+//! the model stops calling tools its last message is the answer. On an OpenAI-compatible server
+//! the tools and the strict answer schema cannot go in one request (#613: the models skip the
+//! tools and answer with JSON that claims a change they never made), so the tool phase goes
+//! without the schema and one last call without tools asks for the answer in it. The whole turn
+//! then writes ONE new worksheet version (or none), every changed block first going to the block
+//! history. The changes shown to the teacher come from the difference between the worksheet as it
+//! was and as it was left, not from what the model said.
 //!
 //! The answer is the model's last message under a strict JSON schema (`paragraphs`,
 //! `follow_ups`; the same `text.format` on every call of the turn, so the request prefix stays
@@ -64,12 +68,21 @@ const MAX_TOKENS: u32 = 6000;
 /// Turns of the conversation the model reads.
 const RECENT_TURNS: usize = 6;
 
-pub const MSG_NEEDS_OPENAI: &str = "這個功能需要 OpenAI 模型。請 PI 在後台把文字模型換成 OpenAI。";
+pub const MSG_NEEDS_TOOLS: &str =
+    "這個功能需要 OpenAI 或國網中心的模型。請 PI 在後台切換文字模型。";
 const MSG_CHANGED_MEANWHILE: &str =
     "這份學習單在 Manna 處理的時候被改過了，所以這一輪的修改沒有套用。請再說一次。";
 const MSG_LIMIT: &str =
     "（這一輪的工具次數已經用完，所以先用目前完成的部分收尾；還沒做完的請再說一次。）";
+const MSG_NOT_CHANGED: &str = "這一輪沒有改到學習單。如果要修改，請再說一次要改哪裡。";
 const MSG_NO_UNDO: &str = "這一輪沒有可以復原的修改。";
+/// What the prep chat asks a model that answered in words instead of the schema (#613).
+///
+/// Measured on NCHC (2026-12-18): asked only to 「say what this turn changed」, Muse took this
+/// request for a new turn, called its own edit 「上一輪」 and wrote that nothing was changed, and
+/// opened a plain answer with 「這一輪沒有修改」. So the request says the work above belongs to
+/// the teacher's request, and that a question gets an answer with no word about changes.
+const ANSWER_REQUEST: &str = "以上是你處理老師這次要求的過程，上面的工具呼叫都屬於這一次。現在把要給老師的回答寫成指定的 JSON（paragraphs、follow_ups）：用工具改了學習單，就說改了什麼；老師要修改卻沒改成，就說沒改成與原因；老師只是發問，就直接回答，不必提修改。沒有改的地方不要說改好了。";
 
 /// `result` of a `chat` turn (docs/PREP_CHAT.md section 4).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -197,9 +210,9 @@ impl Calls<'_> {
     ) -> AppResult<Result<Answered, String>> {
         let db = &self.state.db;
         let mut snapshot = self.base.clone();
-        // The API and the reasoning effort the call is sent with (Responses API, the effort of
-        // the turn's pinned settings), never any text.
-        let mut request = crate::ai::chat::request_record(&self.ai.effort, req);
+        // The API the call goes to and what was sent to it (the switches and limits of that
+        // API's request), never any text.
+        let mut request = self.ai.chat_request_record(req);
         request["model_call"] = json!(no);
         snapshot["request"] = request;
         snapshot["tools"] = json!(self.tool_names);
@@ -333,6 +346,8 @@ struct Looped {
     tool_calls: u32,
     model_calls: u32,
     limit_hit: bool,
+    /// The answer was asked for apart from the tools (an OpenAI-compatible server, #613).
+    apart: bool,
 }
 
 /// What was written to the worksheet.
@@ -352,8 +367,11 @@ pub async fn run(
     if !ai.enabled() {
         return Ok(Err(MSG_DISABLED.to_string()));
     }
-    if !matches!(ai.kind, AiProviderKind::OpenAi | AiProviderKind::Fake) {
-        return Ok(Err(MSG_NEEDS_OPENAI.to_string()));
+    if !matches!(
+        ai.kind,
+        AiProviderKind::OpenAi | AiProviderKind::OpenAiCompatible | AiProviderKind::Fake
+    ) {
+        return Ok(Err(MSG_NEEDS_TOOLS.to_string()));
     }
     let request = input.turn.request.trim().to_string();
     let loaded = match load(state, input, progress).await? {
@@ -643,7 +661,9 @@ async fn build_prefix<'a>(
 }
 
 /// Calls the model until it answers (or the limits are hit), running its tool calls on the
-/// working copy.
+/// working copy. On an OpenAI-compatible server the tools and the answer schema cannot go in one
+/// request (#613), so the tool phase goes without the schema and a model that stops calling
+/// tools without an answer in the schema gets one more call that asks for it.
 async fn tool_loop(
     state: &AppState,
     input: &TurnInput,
@@ -668,11 +688,23 @@ async fn tool_loop(
     let mut limit_hit = false;
     let mut final_answer: Option<(String, i64)> = None;
     let mut last_interaction: Option<i64> = None;
+    // On an OpenAI-compatible server the tools and the strict answer schema cannot go in one
+    // request (#613): the tool phase goes without the schema, and the answer comes from a call
+    // of its own once the model stops calling tools.
+    let apart = calls.ai.answers_apart();
+    let mut answer_phase = false;
+    // What the model wrote in words before it was asked for the answer in the schema.
+    let mut words: Option<String> = None;
     while model_calls < MAX_MODEL_CALLS {
         model_calls += 1;
+        let answer_call = apart && (limit_hit || answer_phase || specs.is_empty());
         let req = ChatRequest {
             messages: messages.clone(),
-            tools: specs.clone(),
+            tools: if answer_call {
+                Vec::new()
+            } else {
+                specs.clone()
+            },
             tool_choice: if limit_hit {
                 ToolChoice::None
             } else {
@@ -689,10 +721,55 @@ async fn tool_loop(
         };
         let answered = match calls.call(model_calls, &req, logged).await? {
             Ok(a) => a,
+            // The answer asked for apart failed (measured on NCHC: gemma-4-26B-A4B-it ran out
+            // of tokens inside the strict schema): the words the model wrote just before answer
+            // the teacher too, so the turn keeps its work instead of failing. The failed call
+            // stays in the research log.
+            Err(_) if answer_call && words.is_some() => {
+                final_answer = words
+                    .take()
+                    .map(|w| (w, last_interaction.unwrap_or_default()));
+                break;
+            }
             Err(message) => return Ok(Err(message)),
         };
         last_interaction = Some(answered.interaction_id);
         let response = answered.response;
+        if response.tool_calls.is_empty() && apart && !answer_call {
+            // The model stopped using tools and answered in words instead of the schema.
+            let text = response.content.clone().unwrap_or_default();
+            let is_answer = match serde_json::from_str::<RawAnswer>(text.trim()) {
+                Ok(r) => r.paragraphs.iter().any(|p| !p.trim().is_empty()),
+                Err(_) => false,
+            };
+            if is_answer {
+                final_answer = Some((text, answered.interaction_id));
+                break;
+            }
+            if model_calls < MAX_MODEL_CALLS {
+                if !text.trim().is_empty() {
+                    let said = ChatMessage::Assistant {
+                        content: Some(text.clone()),
+                        tool_calls: Vec::new(),
+                        replay: Vec::new(),
+                    };
+                    logged.push(describe(&said));
+                    messages.push(said);
+                    words = Some(text.clone());
+                }
+                let ask = ChatMessage::User {
+                    text: ANSWER_REQUEST.into(),
+                    images: Vec::new(),
+                };
+                logged.push(describe(&ask));
+                messages.push(ask);
+                answer_phase = true;
+                continue;
+            }
+            // No call left: the words are the answer.
+            final_answer = Some((text, answered.interaction_id));
+            break;
+        }
         if response.tool_calls.is_empty() || limit_hit {
             if let Some(text) = response.content.clone() {
                 final_answer = Some((text, answered.interaction_id));
@@ -763,6 +840,7 @@ async fn tool_loop(
         tool_calls,
         model_calls,
         limit_hit,
+        apart,
     }))
 }
 
@@ -866,6 +944,15 @@ async fn finish(
             "這一輪處理完了，沒有修改學習單。".to_string()
         };
     }
+    // An answer that says the worksheet was changed when nothing was changed must not reach the
+    // teacher as the result (#613). Only where it was measured: on an OpenAI-compatible server
+    // the models wrote such answers; on OpenAI an answer about an earlier turn (「上一輪已將…」)
+    // would be replaced for nothing.
+    let claimed_without_change =
+        looped.apart && changes.is_empty() && not_applied.is_empty() && claims_change(&answer);
+    if claimed_without_change {
+        answer = MSG_NOT_CHANGED.to_string();
+    }
     if looped.limit_hit {
         answer = format!("{answer}\n\n{MSG_LIMIT}");
     }
@@ -887,6 +974,7 @@ async fn finish(
             "tool_calls": looped.tool_calls, "model_calls": looped.model_calls,
             "changed": !result.changes.is_empty(), "changes": result.changes.len(),
             "not_applied": result.not_applied.len(), "undone": false,
+            "claimed_without_change": claimed_without_change,
         }),
     )
     .await
@@ -950,6 +1038,37 @@ async fn run_tool(
         progress.fail(&key, "沒有通過檢查").await;
     }
     result.text
+}
+
+/// Words with which an answer says the worksheet was changed. An answer that says so when the
+/// turn changed nothing must not reach the teacher as the result (#613).
+const CHANGE_CLAIMS: [&str; 22] = [
+    "已將",
+    "已經將",
+    "已把",
+    "已經把",
+    "已修改",
+    "已經修改",
+    "已改好",
+    "改好了",
+    "已改成",
+    "已經改成",
+    "已調整",
+    "已經調整",
+    "已更新",
+    "已經更新",
+    "已新增",
+    "已經新增",
+    "已刪除",
+    "已經刪除",
+    "已移除",
+    "已重畫",
+    "已替換",
+    "已經替換",
+];
+
+fn claims_change(answer: &str) -> bool {
+    CHANGE_CLAIMS.iter().any(|w| answer.contains(w))
 }
 
 /// The model's last message: the JSON answer, or else its text as it is.

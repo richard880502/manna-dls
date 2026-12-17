@@ -426,7 +426,7 @@ pub static REGISTRY: &[PromptInfo] = &[
         key: "prep_chat",
         name_zh: "備課對話：問問題或用工具修改學習單",
         group: G_PREP,
-        description: "備課對話底部的輸入框：老師問問題、要求修改，或兩者一起。Manna 先回答，需要時用工具（讀區塊、改題目、改鷹架、改 Key Vocabulary、重畫圖、新增／關閉／移動區塊）修改學習單，整輪結束時一次寫成一個新版本。只用 OpenAI 模型。",
+        description: "備課對話底部的輸入框：老師問問題、要求修改，或兩者一起。Manna 先回答，需要時用工具（讀區塊、改題目、改鷹架、改 Key Vocabulary、重畫圖、新增／關閉／移動區塊）修改學習單，整輪結束時一次寫成一個新版本。用 OpenAI 或國網中心的模型（國網中心的回答在工具之後另外要一次）。",
         uses_user_template: true,
         vars: vars![
             auto("class_profile", "班級特性"),

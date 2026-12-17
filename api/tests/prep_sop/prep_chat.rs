@@ -294,6 +294,7 @@ async fn an_edit_writes_one_version_with_history_and_the_server_lists_the_change
         done[0],
         json!({ "turn_id": turn["id"], "tool_calls": 1, "model_calls": 2, "changed": true,
                 "changes": 1, "not_applied": 0, "undone": false, "worksheet_id": ws,
+                "claimed_without_change": false,
                 "version_no": r["version_no"] })
     );
     // The turn's steps were shown as they ran.
@@ -625,21 +626,23 @@ async fn a_worksheet_changed_during_the_turn_fails_the_turn_and_applies_nothing(
 }
 
 #[tokio::test]
-async fn only_openai_runs_a_chat() {
+async fn only_openai_and_nchc_run_a_chat() {
     let app = test_app!();
     let t = app.teacher("T-CHAT-11", "general").await;
     let (id, _) = session(&app, &t).await;
-    let mut nchc = app.state.ai.active_settings().0;
-    nchc.kind = AiProviderKind::OpenAiCompatible;
+    // NCHC runs the chat since #613 (api/tests/admin_ai/chat_completions_api.rs); the demo's
+    // Anthropic still does not.
+    let mut demo = app.state.ai.active_settings().0;
+    demo.kind = AiProviderKind::Anthropic;
     app.state
         .ai
-        .set_active(nchc, manna_api::ai::AiSource::Admin);
+        .set_active(demo, manna_api::ai::AiSource::Admin);
     let turn = chat(&app, &t, id, "問個問題").await;
     assert_eq!(turn["status"], "failed");
     assert!(turn["error"]
         .as_str()
         .unwrap()
-        .contains("這個功能需要 OpenAI 模型"));
+        .contains("這個功能需要 OpenAI 或國網中心的模型"));
     assert_eq!(calls(&app).await.len(), 0);
 }
 

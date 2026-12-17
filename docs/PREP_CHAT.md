@@ -1,6 +1,6 @@
 # 備課對話：工具式對話（prep chat）設計
 
-狀態：2026-11-25 已實作（後端：`api/src/prep/chat/`、Migration `0056_prep_chat.sql`；介面：`web/`）。使用者定案：「改成工具式對話」；國網 gemma 不再使用，文字模型只用 OpenAI。
+狀態：2026-11-25 已實作（後端：`api/src/prep/chat/`、Migration `0056_prep_chat.sql`；介面：`web/`）。使用者定案：「改成工具式對話」。2026-12-18（#613）起國網中心（`openai_compatible`）的模型也可以跑備課對話，取代 2026-11-25「文字模型只用 OpenAI、國網 gemma 不再使用」的規則；只有 Anthropic 示範仍不支援。
 取代備課對話底部的「改學習單（revise）／問 Manna（ask）」兩種模式。做學習單、規劃活動、評量、資源等按鈕輪次不變。
 
 ## 1. 老師看到的
@@ -31,14 +31,15 @@
    2. user（固定前綴）：班級特性、教材（加段落標記）、學習單目前內容的精簡版（每區：block_id、印出的字母、種類、標題、作答指示、每題的作答方式與題目、表格欄列、有沒有句型框架或提示、鷹架摘要、Key Vocabulary、圖的 slot_id 與狀態；沒有答案，答案與全文用 `read_block`）、圖片說明、作答方式清單、老師的習慣。
    3. user：先前的對話——最近 6 輪的 `{種類、老師說了什麼、結果的一行}`（chat 輪次是回答加上「改了：…」；每輪最多 700 字）。
    4. user：這一輪老師的話（與附圖）。
-2. 呼叫模型（OpenAI Responses API，見第 6 節：`tools`＝嚴格 JSON schema 的函式、`tool_choice: "auto"`、`parallel_tool_calls: false`；同一輪每次呼叫的 `text.format` 相同）。
+2. 呼叫模型（OpenAI 用 Responses API，見第 6 節：`tools`＝嚴格 JSON schema 的函式、`tool_choice: "auto"`、`parallel_tool_calls: false`；同一輪每次呼叫的 `text.format` 相同）。國網中心（`openai_compatible`）走 chat completions：工具階段只送 `tools`（`strict: true`）與 `tool_choice`、`parallel_tool_calls: false`，**不送** `response_format`；模型不再呼叫工具時，再送一次**沒有工具**、帶嚴格 `response_format` 的呼叫要回答（它剛寫的文字已經是那組 JSON 時就不必再送）。拆開的原因是 2026-12-17 在國網中心的量測：`tools` 與嚴格 `response_format` 放在同一個請求時 18 次全部失敗（模型跳過工具、直接回一份聲稱改好的 JSON），拆開後 24 次成功 21 次。要回答的那一次呼叫失敗時（2026-12-18 實測 gemma-4-26B-A4B-it 在嚴格 schema 裡把 token 用完），用模型剛寫的文字當回答，這一輪不算失敗、改好的地方照樣寫入（失敗的那次呼叫照記在研究紀錄）。工具參數讀不懂時，若裡面有文字 `"null"`（實測 gemma-4-31B-it 把空欄位寫成這樣），先當成 null 再讀一次。
 3. 模型回 `function_call` → 伺服器逐一在**工作副本**上執行 → 以 `function_call_output`（同一個 `call_id`）把結果（成功的摘要，或檢查不通過的原因）回給模型 → 再呼叫；後面的呼叫只在後面追加項目。直到模型不再呼叫工具：它的最後一則訊息就是回答。
-4. **回答怎麼產生**：最後一則訊息受嚴格 JSON schema 約束（`{ paragraphs[], follow_ups[] }`，同 `prep_ask`；schema 在每次呼叫都一樣，所以請求前綴不變，也不用多花一次呼叫）。伺服器把段落用空行接成 `answer`（每段去掉 Markdown 符號、最多 400 字，全文最多 2500 字；追問最多 3 個、每個 40 字）；訊息不是這個 JSON 時（不應發生）就把全文依空行分段，照同樣的規則清理，追問為空——所以一輪不會因為最後一則訊息的格式而失敗。沒有文字時伺服器補一句（「已依你的要求處理…」「這次沒有改成…」「這一輪處理完了…」），`answer` 一定是字串。
+4. **回答怎麼產生**：最後一則訊息受嚴格 JSON schema 約束（`{ paragraphs[], follow_ups[] }`，同 `prep_ask`；schema 在每次呼叫都一樣，所以請求前綴不變，也不用多花一次呼叫）。OpenAI 的最後一則訊息就帶這個 schema；國網中心（`openai_compatible`）的工具階段不帶 `response_format`，所以模型不再呼叫工具後要**多一次**沒有工具、帶同一組 schema 的呼叫來要回答（模型剛寫的文字已經是那組 JSON 時就省掉這一次）。伺服器把段落用空行接成 `answer`（每段去掉 Markdown 符號、最多 400 字，全文最多 2500 字；追問最多 3 個、每個 40 字）；訊息不是這個 JSON 時（不應發生）就把全文依空行分段，照同樣的規則清理，追問為空——所以一輪不會因為最後一則訊息的格式而失敗。沒有文字時伺服器補一句（「已依你的要求處理…」「這次沒有改成…」「這一輪處理完了…」），`answer` 一定是字串。
 5. 上限：一輪最多 16 次工具呼叫、最多 18 次模型呼叫、每次呼叫沿用 AI 設定的等待上限（#536：老師要每一區都加作答指示時，8 次在改完 A、B 兩區後就用完了）。只改標題或作答指示不用先 `read_block`（精簡版學習單已有作答指示，沒有的寫「（沒有）」）。模型想做第 17 次工具呼叫時，那次呼叫不執行（回「次數已用完」），再叫一次模型（`tool_choice: "none"`）請它用文字收尾；回答後面加一段說明（「這一輪的工具次數已經用完…」）。
-6. 所有修改在記憶體裡的**工作副本**上進行；整輪結束時**一次**寫成學習單的一個新版本（`cause = "revise"`，`source = { cause: "prep_turn", turn_id, block_ids }`），每個被改的區塊先放進 `worksheet_block_history`（附 `after_block` 與 `version_no`），沒有任何修改就不寫版本。
-7. 寫入前檢查：學習單開始產生、被刪除、或最新版本不是這一輪開始時的那一版（別處改了）→ 這一輪 `failed`（「這份學習單在 Manna 處理的時候被改過了…」），什麼都不套用，圖也不重畫。
-8. 圖的重畫是背景工作（`images::regenerate`）：整輪寫入版本**之後**才送出；每份學習單的重畫上限照舊（不夠就在工具階段拒絕，列在 `not_applied`）。
-9. 不是 OpenAI 模型（國網、Anthropic 示範）：這一輪 `failed`，「這個功能需要 OpenAI 模型。…」，不呼叫模型。AI 關閉時照舊的「這個環境沒有開啟 AI 協助」。
+6. **沒有改卻說改了**（只在國網中心：2026-12-17 量測到這種回答；OpenAI 的回答可能在講上一輪的修改，不套用）：回答說改了學習單（「已將」「已修改」「改好了」…），但這一輪的 `changes` 與 `not_applied` 都是空的 → 回答換成「這一輪沒有改到學習單。如果要修改，請再說一次要改哪裡。」（`follow_ups` 保留），`prep_chat_turn` 記 `claimed_without_change: true`（沒有這種情形記 `false`）。
+7. 所有修改在記憶體裡的**工作副本**上進行；整輪結束時**一次**寫成學習單的一個新版本（`cause = "revise"`，`source = { cause: "prep_turn", turn_id, block_ids }`），每個被改的區塊先放進 `worksheet_block_history`（附 `after_block` 與 `version_no`），沒有任何修改就不寫版本。
+8. 寫入前檢查：學習單開始產生、被刪除、或最新版本不是這一輪開始時的那一版（別處改了）→ 這一輪 `failed`（「這份學習單在 Manna 處理的時候被改過了…」），什麼都不套用，圖也不重畫。
+9. 圖的重畫是背景工作（`images::regenerate`）：整輪寫入版本**之後**才送出；每份學習單的重畫上限照舊（不夠就在工具階段拒絕，列在 `not_applied`）。
+10. 不是 OpenAI 或國網中心的模型（只剩 Anthropic 示範）：這一輪 `failed`，「這個功能需要 OpenAI 或國網中心的模型。請 PI 在後台切換文字模型。」，不呼叫模型。AI 關閉時照舊的「這個環境沒有開啟 AI 協助」。
 
 進度（`PrepTurn.progress`，沿用 RunProgress）：一開始「讀學習單」；每次工具呼叫一步（「讀 C 區」「修改 C 區」「改 C 區的鷹架」「改 Key Vocabulary」「重畫 C 區的圖」「新增一區」「關閉 C 區」「移動 C 區」，失敗的步驟標成 failed）；最後「整理回答」。
 
@@ -89,16 +90,17 @@ interface PrepChatResult {
 
 ## 5. 研究紀錄
 
-- 每一次模型呼叫一列 `ai_interactions`（`module = prep_chat`，`attempt` = 這一輪的第幾次呼叫）。`input_snapshot`：`inputs`（老師這一輪的話照記；教材、學習單衍生內容、先前的對話只記字數與雜湊）、`prompt`（key、版本、已遮蔽的系統與使用者文字）、`messages`（每則訊息的角色、字數、雜湊；助手的工具呼叫記名稱與參數字數）、`tools`、`request`、`teacher_memory`。`request` 記這次怎麼送：`api`（`responses`）、`reasoning_effort`（實際送出的推理強度，來自這一輪固定的 AI 設定）、`store: false`、`max_tokens`／`max_output_tokens`、`tool_choice`、`parallel_tool_calls`、`model_call`（不含任何文字）。`output`：工具呼叫（名稱與參數雜湊）或最後的回答。`usage`（Migration 0056 新增的欄位）：`{ prompt_tokens, completion_tokens, cached_tokens, reasoning_tokens }`（對應見第 6 節）；守門重試過時另有 `transport_retries`，失敗的呼叫也記。
+- 每一次模型呼叫一列 `ai_interactions`（`module = prep_chat`，`attempt` = 這一輪的第幾次呼叫）。`input_snapshot`：`inputs`（老師這一輪的話照記；教材、學習單衍生內容、先前的對話只記字數與雜湊）、`prompt`（key、版本、已遮蔽的系統與使用者文字）、`messages`（每則訊息的角色、字數、雜湊；助手的工具呼叫記名稱與參數字數）、`tools`、`request`、`teacher_memory`。`request` 記這次怎麼送，`api` 是 `responses`（OpenAI）或 `chat_completions`（國網中心）。走 Responses API 時記 `reasoning_effort`（實際送出的推理強度，來自這一輪固定的 AI 設定）、`store: false`、`max_tokens`／`max_output_tokens`、`tool_choice`、`parallel_tool_calls`、`model_call`（不含任何文字）。走 chat completions 時記 `{api, thinking, max_tokens, sent_max_tokens, tools_sent, tool_choice, parallel_tool_calls, answer_format}`（`tools_sent` 是這一次有沒有送工具、`answer_format` 是這一次有沒有送嚴格 `response_format`；`model_call` 照記）。`output`：工具呼叫（名稱與參數雜湊）或最後的回答。`usage`（Migration 0056 新增的欄位）：`{ prompt_tokens, completion_tokens, cached_tokens, reasoning_tokens }`（對應見第 6 節）；守門重試過時另有 `transport_retries`，失敗的呼叫也記。
 - 每一次工具呼叫記 `usage_logs` event `prep_chat_tool`：`{turn_id, tool, block_id, ok, reason_code}`（不記老師原文）。`reason_code`：`ok`、`bad_arguments`、`unknown_block`、`check_failed`、`retry_limit`、`limit`、`unavailable`。
 - 輪次結束記 `prep_chat_turn`：`{turn_id, tool_calls, model_calls, changed, changes, not_applied, undone: false}`；復原記 `prep_chat_undo`：`{turn_id, worksheet_id, version_no, undone_version_no, blocks}`。
 - 「問問題」與「改學習單」由 `changed` 判定，不靠模式。
 
 ## 6. 模型與費用
 
-- 只用 OpenAI（AI 設定的文字模型）；國網與 Anthropic 示範不支援（第 2 節第 9 點）。
+- OpenAI 與國網中心（`openai_compatible`）都可以跑（AI 設定的文字模型）；Anthropic 示範不支援（第 2 節第 10 點）。
 - **API：Responses API**（`POST https://api.openai.com/v1/responses`），不是 chat completions。2026-11-25 正式站第一輪就遇到 HTTP 400：`gpt-5.6-sol` 在 `/v1/chat/completions` 不接受「函式工具＋reasoning effort」（要用 `/v1/responses`，或把 effort 設成 `none`）。臨時修正（#109）曾在有工具時送 `reasoning_effort: "none"`；改走 Responses API 後這個限制不再存在，推理強度照 AI 設定（low／medium／high）送出。
 - 請求（`api/src/ai/chat.rs` `build_body`）：`input` 依序是 developer 指示、固定前綴、先前對話、這一輪的要求與圖片（`input_text`／`input_image`）；`tools`（`type: function`、`strict: true`）、`tool_choice`（`auto`／最後一次 `none`）、`parallel_tool_calls: false`、`reasoning: {effort}`、`text.format`（嚴格 `json_schema`，最終回答）、`max_output_tokens`（回答上限＋推理空間 `REASONING_ROOM`）。
+- **國網中心（`openai_compatible`）**：走 chat completions（`POST {OPENAI_COMPAT_BASE_URL}/chat/completions`，`api/src/ai/chat_completions.rs`）。工具階段送 `tools`（`strict: true`）、`tool_choice`、`parallel_tool_calls: false`，不送 `response_format`；模型不再呼叫工具後再送一次沒有工具、帶嚴格 `response_format` 的呼叫要回答。AI 設定是推理型模型（`thinking`）時，`max_tokens` 多留 `REASONING_ROOM`（16,000）：推理型模型的思考也算在 `max_tokens` 裡，不多加會被截斷（實測有模型把 8,000 全部花在思考上、什麼都沒回）。不送 `temperature`、`store`、`include`、`reasoning`、`reasoning_effort`、`prompt_cache_key`。
 - **不存檔**：`store: false`，教材與學習單內容不留在 OpenAI 那邊。因為不存檔，推理內容用 `include: ["reasoning.encrypted_content"]` 取回，同一輪的下一次請求原樣送回去（`reasoning`、`function_call` 等輸出項目原封不動放在 `ChatMessage::Assistant.replay`，後面接 `function_call_output`）。只有要繼續呼叫工具的那一步需要帶回；最終回答不用。
 - 回應：`function_call` 項目成為工具呼叫（`call_id`、`name`、`arguments`）；最終文字取 `message` 項目的 `output_text`（沒有就用頂層 `output_text`）；`status: incomplete` 且原因為 `max_output_tokens` 走與「回答被截斷」相同的錯誤路徑，`content_filter` 與 `refusal` 視為拒答。HTTP 錯誤、408／504、非 JSON 的對應與以前相同。
 - 提示快取：固定前綴放最前面，同一輪內的後續呼叫只在後面追加（`tools` 與 `text.format` 每次都一樣）；另送 `prompt_cache_key = prep-chat-<對話 id>`（穩定、不含個資），讓同一場備課的呼叫落在同一份快取。`ai_interactions.usage` 記 `prompt_tokens`（`input_tokens`）、`completion_tokens`（`output_tokens`）、`cached_tokens`（`input_tokens_details.cached_tokens`）與 `reasoning_tokens`（`output_tokens_details.reasoning_tokens`，已含在 completion 裡）。

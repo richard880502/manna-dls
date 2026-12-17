@@ -156,9 +156,24 @@ async fn shows_the_environment_default_and_is_pi_only() {
     assert_eq!(providers[1]["available"], true);
     assert_eq!(
         providers[0]["models"],
-        json!(["gpt-5.6-sol", "gpt-5.6-terra"])
+        json!([
+            "gpt-6.2-sol",
+            "gpt-6.3-astra",
+            "gpt-5.6-sol",
+            "gpt-5.6-terra"
+        ])
     );
-    assert_eq!(providers[1]["models"], json!(["gemma-4-31B-it"]));
+    assert_eq!(
+        providers[1]["models"],
+        json!([
+            "gemma-4-31B-it",
+            "gemma-4-26B-A4B-it",
+            "Muse-Spark-Open-816B-A42B",
+            "Mistral-Large-3-675B-Instruct-2512",
+            "Inkling-2-Small",
+            "Kimi-K3"
+        ])
+    );
 
     // Nobody but the PI: not a teacher, not a signed-out visitor.
     let teacher = app.teacher("T-X", "general").await;
@@ -297,14 +312,14 @@ async fn a_tested_change_is_saved_active_at_once_recorded_per_call_and_logged() 
     assert_eq!(
         v["active"],
         json!({"provider":"openai_compatible","model":"gemma-4-31B-it",
-               "effort":"high","timeout_secs":240})
+               "effort":"high","timeout_secs":240,"thinking":false})
     );
     assert_eq!(v["env_default"]["provider"], "fake");
     assert_eq!(override_row(&app.db).await.unwrap(), v["active"]);
     assert_eq!(
         stub.models(),
-        ["gemma-4-31B-it"],
-        "the test call used the NEW model"
+        ["gemma-4-31B-it", "gemma-4-31B-it"],
+        "the test calls used the NEW model"
     );
     let (state_now, source) = app.state.ai.active_settings();
     assert_eq!(source, AiSource::Admin);
@@ -322,8 +337,9 @@ async fn a_tested_change_is_saved_active_at_once_recorded_per_call_and_logged() 
     assert!(stub.models().len() >= 2);
     assert!(stub.models().iter().all(|m| m == "gemma-4-31B-it"));
     let rows = interactions(&app.db).await;
-    // The first call (before the change) is the fake provider's; the test call and every
-    // call after it are the new model's, each row carrying what answered it.
+    // The first call (before the change) is the fake provider's; the two test calls (the plain
+    // one and the prep chat's tools, #613) and every call after them are the new model's, each
+    // row carrying what answered it.
     assert_eq!(
         (rows[0].0.as_str(), rows[0].1.as_str(), rows[0].2.as_str()),
         ("core_assist", "fake", "fake-model")
@@ -342,8 +358,12 @@ async fn a_tested_change_is_saved_active_at_once_recorded_per_call_and_logged() 
             "shown"
         )
     );
-    assert!(rows.len() > 2);
-    for row in &rows[2..] {
+    assert_eq!(
+        (rows[2].0.as_str(), rows[2].1.as_str(), rows[2].2.as_str()),
+        ("admin_model_test", "openai_compatible", "gemma-4-31B-it")
+    );
+    assert!(rows.len() > 3);
+    for row in &rows[3..] {
         assert_eq!(
             (row.0.as_str(), row.1.as_str(), row.2.as_str()),
             ("core_assist", "openai_compatible", "gemma-4-31B-it")
@@ -441,6 +461,7 @@ async fn a_call_in_flight_finishes_and_is_recorded_with_the_model_it_started_wit
             model: "slow-model".into(),
             effort: "medium".into(),
             timeout_secs: 60,
+            thinking: false,
         },
         AiSource::Admin,
     );
@@ -454,6 +475,7 @@ async fn a_call_in_flight_finishes_and_is_recorded_with_the_model_it_started_wit
                 model: "second-model".into(),
                 effort: "medium".into(),
                 timeout_secs: 60,
+                thinking: false,
             },
             AiSource::Admin,
         );
