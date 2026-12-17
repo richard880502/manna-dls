@@ -236,3 +236,20 @@ export function sheetBlockNames(content: WorksheetContent): ReadonlyMap<string, 
     return [block.id, { label, name, off: !block.enabled }];
   }));
 }
+
+/**
+ * The English label printed before a hint (mirrors `export::common::hint_label`): empty when the
+ * hint already opens with one of its own (「Start with:」, 「Hint:」), so it is not said twice (#597).
+ */
+export function printedHintLabel(hint: string): string {
+  const head = hint.trimStart().toLowerCase();
+  if (
+    head.startsWith("start with:") ||
+    head.startsWith("start with：") ||
+    head.startsWith("hint:") ||
+    head.startsWith("hint：")
+  ) {
+    return "";
+  }
+  return "Hint: ";
+}

@@ -257,6 +257,15 @@
   overflow: hidden;
 }
 
+/* Read while Manna works: locked, not faded, #597. */
+.ws .ws-text:disabled,
+.ws .ws-title:disabled {
+  opacity: 1;
+  color: inherit;
+  background: transparent;
+  cursor: default;
+}
+
 .ws .ws-text:focus-visible,
 .ws .ws-title:focus-visible {
   border-color: var(--color-accent-rule);

@@ -124,12 +124,12 @@ export function WorksheetTurnCard({
     <div className="prep-sheet-summary">
       <p className="prep-sheet-summary-line">
         <strong>{title}</strong>
-        {ref && <span className="soft-tag">第 {ref.version_no} 版</span>}
+        {ref && ref.version_no >= 1 && <span className="soft-tag">第 {ref.version_no} 版</span>}
         <span className="quiet-note">{running ? "Manna 正在做…" : turn.status === "failed" ? "沒有完成" : "做好了"}</span>
       </p>
       {ref &&
         (current && !narrow ? (
-          <p className="quiet-note">已顯示在左邊</p>
+          <p className="quiet-note">{running ? "做好後會顯示在左邊" : "已顯示在左邊"}</p>
         ) : (
           <button type="button" className="text-link" onClick={onShow}>
             {narrow ? "去看學習單" : "在左邊看"}

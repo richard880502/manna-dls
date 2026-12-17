@@ -311,9 +311,9 @@ pub async fn progress(
     Ok(progress)
 }
 
-/// About how long a whole generation of this worksheet's kind takes: the median of the last 30 in
-/// the last 30 days (`worksheet_generated` in the usage log, timed from the run's first job);
-/// `None` with fewer than 3 (issue #547).
+/// About how long a whole generation of this worksheet's kind takes: the 75th percentile of the
+/// last 30 in the last 30 days (`worksheet_generated` in the usage log, timed from the run's
+/// first job); most runs finish within it. `None` with fewer than 3 (issue #547).
 pub(crate) async fn estimate_secs(db: &PgPool, worksheet_id: i64) -> sqlx::Result<Option<i64>> {
     let row: Option<(Option<f64>, i64)> = sqlx::query_as(
         "WITH kind AS (
@@ -332,7 +332,7 @@ pub(crate) async fn estimate_secs(db: &PgPool, worksheet_id: i64) -> sqlx::Resul
               GROUP BY u.id, u.created_at
               ORDER BY u.created_at DESC
               LIMIT 30)
-         SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY secs), COUNT(*) FROM runs",
+         SELECT percentile_cont(0.75) WITHIN GROUP (ORDER BY secs), COUNT(*) FROM runs",
     )
     .bind(worksheet_id)
     .fetch_optional(db)

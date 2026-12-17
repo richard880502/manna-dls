@@ -319,7 +319,7 @@ fn pdf_item_head(l: &mut Layout<'_>, it: &SheetItem, teacher: bool) {
     let from = l.here();
     if let Some(h) = &it.hint {
         l.labelled(
-            label::HINT,
+            hint_label(h),
             h,
             Style {
                 weight: Weight::Italic,

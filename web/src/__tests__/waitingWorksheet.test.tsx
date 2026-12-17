@@ -14,6 +14,10 @@ describe("estimateText", () => {
   it("rounds a longer run to whole minutes", () => {
     expect(estimateText(170)).toBe("通常大約 3 分鐘做好");
   });
+
+  it("rounds 130 seconds up to 3 minutes", () => {
+    expect(estimateText(130)).toBe("通常大約 3 分鐘做好");
+  });
 });
 
 describe("waiting for a worksheet (#547)", () => {

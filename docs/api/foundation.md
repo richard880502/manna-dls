@@ -450,7 +450,7 @@ interface RunProgress {
   current: number | null;      // 正在做的那一步（教學套件兩部分同時進行時是第一個）；結束後是 null
   status: "running" | "done" | "failed";  // 還有步驟在做或還沒做 → running；之後有一步失敗 → failed，否則 done
   queue?: { job_id: number; ahead: number; eta_secs: number | null };  // 只在排隊中才有（見「AI 工作佇列」）
-  estimate_secs?: number;      // 整份學習單通常要多久（秒）：同一種產出最近 30 天內最近 30 次整份產生的中位數（從第一個工作建立到存檔），少於 3 次時沒有；只在學習單還在產生時才有（#547）
+  estimate_secs?: number;      // 整份學習單通常要多久（秒）：同一種產出最近 30 天內最近 30 次整份產生的第 75 百分位數（從第一個工作建立到存檔；多數在這之內做好，#597），少於 3 次時沒有；只在學習單還在產生時才有（#547）
 }
 ```
 

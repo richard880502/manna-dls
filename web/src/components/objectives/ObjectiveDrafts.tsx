@@ -519,7 +519,8 @@ function ReadyDrafts({
           {awaitingLanguage
             ? DRAFT_LANGUAGE_ACTION
             : inLanguage
-              ? useObjectiveSets(n, fill ?? false)
+              ? // The 內容目標 were decided in the step before; the checked drafts here are the 語言目標.
+                useObjectiveSets(state.decided.length, n, fill ?? false)
               : useDrafts(n, fill ?? false)}
         </button>
         {awaitingLanguage && <p className="quiet-note objective-drafts-language-hint" id={languageHintId}>{DRAFT_LANGUAGE_HINT}</p>}
