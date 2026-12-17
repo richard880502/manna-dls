@@ -4,6 +4,7 @@ import { api } from "../../api/client";
 import { useLoad } from "../../lib/useLoad";
 import { ItemSticker, StickerTotal } from "./StickerSlot";
 import { BorrowCount, Thumb } from "./Thumb";
+import { Loading } from "../common";
 
 const SHOWN = 5;
 
@@ -28,7 +29,7 @@ export function MyShares() {
           </button>
         </p>
       ) : !data ? (
-        <p className="quiet-note">讀取中…</p>
+        <Loading label="載入中…" />
       ) : data.items.length === 0 ? (
         <p className="empty-line">
           還沒有分享出去的學習單。到 <Link to="/prep">備課</Link> 選一份分享看看。

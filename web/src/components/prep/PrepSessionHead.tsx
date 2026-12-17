@@ -220,7 +220,9 @@ export function PrepSessionHead({
           <span className="prep-context-item">照我的版型：{session.template.title}</span>
         ) : null}
         <span className="prep-delete">
+          {/* Says what it deletes: on a phone it sits right after the class menu (#597). */}
           <InlineConfirm
+            triggerLabel="刪除這份備課"
             question={DELETE_CONFIRM}
             onConfirm={remove}
             focusAfterConfirm={() => document.getElementById("main-content")}

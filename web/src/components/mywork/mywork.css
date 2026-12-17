@@ -198,7 +198,8 @@
 
 .work-card-title {
   line-height: var(--leading-tight);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  text-wrap: pretty;
 }
 
 .work-card-detail {

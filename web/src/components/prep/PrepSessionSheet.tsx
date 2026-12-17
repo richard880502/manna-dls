@@ -86,6 +86,7 @@ export function PrepSessionSheet({
         onDraftBlockHandled={onDraftBlockHandled}
         text={text}
         onInfo={onInfo}
+        narrow={narrow}
         chat={{
           busy: locked,
           highlight: flash && flash.worksheetId === wsId ? flash.ids : EMPTY,

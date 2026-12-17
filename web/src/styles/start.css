@@ -87,6 +87,12 @@
   border-radius: 0;
 }
 
+/* The home page's first question holds only the four cards: no gold rule (it read as a stray line on a phone) and no inset on one side (#597). */
+.start-card:has(> .prep-cards-grid) {
+  padding-left: 0;
+  border-left: 0;
+}
+
 .start-step {
   margin: 0;
   color: var(--color-muted);

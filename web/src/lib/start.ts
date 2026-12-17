@@ -212,5 +212,5 @@ export const ROW_TOOL = "要做什麼";
 export const currentChoiceLine = (title: string): string => `現在用的是：${title}`;
 
 /** The request box's placeholders, as the home composer had them. */
-export const QUICK_PLACEHOLDER = "例如：B1 程度，多一點需要推論的題目";
+export const QUICK_PLACEHOLDER = "例如：多一點需要推論的題目";
 export const MIMIC_PLACEHOLDER = "例如：照這份的樣式，題目少一點、加一題寫作";

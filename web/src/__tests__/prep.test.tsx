@@ -1289,7 +1289,7 @@ describe("備課對話 (session page)", () => {
     await user.selectOptions(await context.findByRole("combobox", { name: "班級" }), "高一 3 班");
     await waitFor(() => expect(api.lastBody("PATCH", S7)).toEqual({ class_id: 3 }));
 
-    await user.click(context.getByRole("button", { name: "刪除" }));
+    await user.click(context.getByRole("button", { name: "刪除這份備課" }));
     expect(context.getByText("刪除這份備課？裡面的學習單也會一起刪除。")).toBeInTheDocument();
     expect(api.callsTo("DELETE", S7)).toHaveLength(0);
     await user.click(context.getByRole("button", { name: "確定刪除" }));

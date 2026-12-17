@@ -80,7 +80,7 @@ it("says so when there is nothing", async () => {
   const user = userEvent.setup();
   const mock = bell([]);
   await user.click(await screen.findByRole("button", { name: "通知" }));
-  expect(screen.getByText("目前沒有新通知")).toBeInTheDocument();
+  expect(screen.getByText("還沒有通知。")).toBeInTheDocument();
   expect(mock.callsTo("POST", "/api/notifications/read")).toHaveLength(0);
 });
 

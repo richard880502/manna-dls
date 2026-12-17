@@ -71,7 +71,10 @@ export function NotificationBell() {
       {open && (
         <div className="popover bell-panel" id={panelId} role="region" aria-label="通知">
           {items.length === 0 ? (
-            <p className="bell-empty">目前沒有新通知</p>
+            <>
+              <p className="bell-empty">還沒有通知。</p>
+              <p className="quiet-note">學習單做好、有人收藏或回覆你的分享時，會通知你。</p>
+            </>
           ) : (
             <ul className="bell-list">
               {items.map((item) => {

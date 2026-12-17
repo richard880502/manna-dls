@@ -1134,8 +1134,8 @@
   font-size: var(--text-sm);
 }
 
-/* A touch screen has no Enter key to speak of (#576). */
-@media (hover: none) and (pointer: coarse) {
+/* A touch screen has no Enter key to speak of, and a phone-width window has no room for the hint (#576, #597). */
+@media (hover: none) and (pointer: coarse), (max-width: 47.5rem) {
   .prep-composer-hint {
     display: none;
   }

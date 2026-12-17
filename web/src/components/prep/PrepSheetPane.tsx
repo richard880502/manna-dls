@@ -71,6 +71,7 @@ export function PrepSheetPane({
   onDraftBlockHandled,
   text,
   onInfo,
+  narrow,
 }: {
   worksheetId: number;
   chat: WorkspaceChat;
@@ -93,6 +94,8 @@ export function PrepSheetPane({
   text?: SheetText;
   /** Told what the page shows of this worksheet whenever it changes, and null when the pane goes. */
   onInfo?: (info: SheetInfo | null) => void;
+  /** A phone: the page's own tabs already say 學習單, so this pane's first tab says 內容. */
+  narrow?: boolean;
 }) {
   const ws = useWorksheet(worksheetId);
   const communityResourcesEnabled = useCommunityResourcesEnabled();
@@ -264,7 +267,14 @@ export function PrepSheetPane({
       {(tabbed || text) && (
         <div className="prep-sheet-head">
           {tabbed && (
-            <SideTabs ids={sideIds} mainLabel="學習單" views={views} view={view} mounted={mounted} onChange={choose} />
+            <SideTabs
+              ids={sideIds}
+              mainLabel={narrow ? "內容" : "學習單"}
+              views={views}
+              view={view}
+              mounted={mounted}
+              onChange={choose}
+            />
           )}
           {text && (
             <button

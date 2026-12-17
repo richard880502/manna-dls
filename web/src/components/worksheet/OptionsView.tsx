@@ -329,7 +329,7 @@ export function OptionsView({
             aria-describedby={`${ids}-ask-count`}
             maxLength={REQUEST_MAX}
             value={request}
-            placeholder="例如：B1 程度，多一點推論題；選項不要太長"
+            placeholder="例如：多一點推論題；選項不要太長"
             disabled={locked}
             onChange={(e) => ws.setRequest(e.target.value)}
           />
