@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type { ResourceCard, ResourceSort } from "../../api/types";
 import { ErrorText, LoadError, Loading } from "../common";
 import { SearchField } from "../search/SearchField";
@@ -13,7 +13,16 @@ import { useResourceList } from "./useResourceList";
  * (saved newest first) and a card (#313: `teacher` is its key; like 探索). A tile opens the
  * detail dialog.
  */
-export function ResourceTab({ kind, teacher = "" }: { kind: "explore" | "saved" | "teacher"; teacher?: string }) {
+export function ResourceTab({
+  kind,
+  teacher = "",
+  kindSelect,
+}: {
+  kind: "explore" | "saved" | "teacher";
+  teacher?: string;
+  /** 內容 (學習單／資源), given by the community page; first in the filter row (also on 我的收藏, which has no sort). */
+  kindSelect?: ReactNode;
+}) {
   const ids = useId();
   const search = useSearchText();
   const [sort, setSort, searching] = useSearchSort<ResourceSort>(search.q, "newest");
@@ -37,16 +46,19 @@ export function ResourceTab({ kind, teacher = "" }: { kind: "explore" | "saved" 
           placeholder="用標題、連結名稱或內容搜尋"
           search={search}
         />
-        {kind !== "saved" && (
+        {(kindSelect || kind !== "saved") && (
           <div className="com-filters">
-            <label className="lib-sort" htmlFor={`${ids}-sort`}>
-              排序
-              <select className="is-small" id={`${ids}-sort`} value={sort} onChange={(e) => setSort(e.target.value as ResourceSort)}>
-                {searching && <option value="relevance">最相關</option>}
-                <option value="newest">最新</option>
-                <option value="saved">最多人收藏</option>
-              </select>
-            </label>
+            {kindSelect}
+            {kind !== "saved" && (
+              <label className="lib-sort" htmlFor={`${ids}-sort`}>
+                排序
+                <select className="is-small" id={`${ids}-sort`} value={sort} onChange={(e) => setSort(e.target.value as ResourceSort)}>
+                  {searching && <option value="relevance">最相關</option>}
+                  <option value="newest">最新</option>
+                  <option value="saved">最多人收藏</option>
+                </select>
+              </label>
+            )}
           </div>
         )}
       </div>

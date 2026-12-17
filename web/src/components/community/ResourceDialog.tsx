@@ -8,7 +8,7 @@ import { LinksField, NoteField, PicturesField, linksPayload, linksProblem, newLi
 import { COPYRIGHT_LINE, MAX_NOTE, MAX_TITLE, PI_SEES_LINE, PRIVACY_LINE } from "./post";
 import { ResourceLinkField, sameLink } from "./ResourceLinkField";
 import { usePostPictures } from "./usePostPictures";
-import { ShareNameField, savePublicNameFirst } from "./ShareNameField";
+import { ShareNameField, defaultShareName, savePublicNameFirst } from "./ShareNameField";
 
 /**
  * 分享資源 (a post that is not a worksheet: a video, an article, a picture, with the teacher's own
@@ -34,7 +34,7 @@ export function ResourceDialog({
   const [title, setTitle] = useState(item?.title ?? "");
   const [body, setBody] = useState(item?.body ?? "");
   const [links, setLinks] = useState(() => (item?.links ?? []).map(newLinkRow));
-  const [name, setName] = useState<CommunityShareName>(item?.name ?? "anonymous");
+  const [name, setName] = useState<CommunityShareName>(() => defaultShareName(item?.name, teacher?.public_name));
   const [publicName, setPublicNameDraft] = useState("");
   const [postId, setPostId] = useState<number | null>(item?.id ?? null);
   // The link the post has on the server (or none yet) and the one the dialog shows.

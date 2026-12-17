@@ -340,14 +340,10 @@
   line-height: 1.5;
 }
 
-.ws-block-head .ws-text.is-title {
+.ws-block-head > .ws-text.is-title,
+.ws-block-head > .ws-text-field {
   flex: 1;
   min-width: 0;
-}
-
-.ws-block-head .ws-text-polish-action {
-  flex: none;
-  white-space: nowrap;
 }
 
 .ws-text.is-title {
@@ -454,10 +450,10 @@
   margin-top: var(--space-xs);
 }
 
-/* The box, then its 潤飾 and 刪除 side by side at the right (#570). */
+/* The box (its 潤飾 under it at the right), then 刪除 (#570). */
 .ws-objectives li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--space-xs);
   align-items: baseline;
 }
@@ -1051,23 +1047,28 @@
   gap: var(--space-2xs);
 }
 
-/* The editor's chip is a select: the same pill, with the caret in the chip's own ink. */
-.bloom-chip.bloom-select {
+/* The editor's level select is the outlined select.is-small, with the level's dot over its left padding. */
+.bloom-select-wrap {
+  position: relative;
   display: inline-block;
-  width: auto;
-  min-height: var(--control-h-sm);
-  padding: 0 1.75rem 0 var(--space-sm);
-  border-color: var(--bloom-edge, transparent);
-  border-radius: var(--radius-pill);
-  background-color: var(--bloom-bg);
-  background-image:
-    linear-gradient(45deg, transparent 50%, currentColor 50%),
-    linear-gradient(135deg, currentColor 50%, transparent 50%);
-  background-position:
-    calc(100% - 0.9375rem) 52%,
-    calc(100% - 0.625rem) 52%;
-  color: var(--bloom-ink);
-  font-size: var(--text-sm);
+  vertical-align: middle;
+}
+
+.bloom-select-wrap select {
+  padding-left: 1.625rem;
+}
+
+.bloom-select-dot {
+  position: absolute;
+  top: 50%;
+  left: var(--space-xs);
+  width: 0.625rem;
+  height: 0.625rem;
+  border: var(--rule-hair) solid var(--bloom-edge, var(--color-field-edge));
+  border-radius: 50%;
+  background: var(--bloom-bg);
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 
 /* ---------- distribution bar ---------- */
@@ -1204,9 +1205,9 @@ button.bloom-seg:focus-visible {
   font-size: var(--text-sm);
 }
 
-/* A frame or hint row: label | box | 潤飾 | 刪除, the actions together at the right (#570). */
+/* A frame or hint row: label | box (its 潤飾 under it) | 刪除 at the right (#570). */
 .ws-hint:not(.ws-tier) {
-  grid-template-columns: 8.5em minmax(0, 1fr) auto auto;
+  grid-template-columns: 8.5em minmax(0, 1fr) auto;
 }
 
 .ws-hint .ws-text {
@@ -1435,17 +1436,13 @@ button.bloom-seg:focus-visible {
     height: var(--hit);
   }
 
-  .bloom-chip.bloom-select {
-    min-height: var(--hit);
-  }
-
   .ws-hint {
     grid-template-columns: minmax(0, 1fr);
   }
 
   /* The label on its own line, then the box with its actions at the right. */
   .ws-hint:not(.ws-tier) {
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 
   .ws-hint:not(.ws-tier) > span:first-child {
@@ -2446,8 +2443,18 @@ button.bloom-seg:focus-visible {
   margin: 0;
 }
 
+/* A field with 潤飾: the button is its own line under the field, at its bottom right, in any parent. */
+.ws-text-field {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+}
+
 .ws-text-polish-action {
+  align-self: flex-end;
   font-size: var(--text-sm);
+  white-space: nowrap;
 }
 
 .ws-text-polish-comparison {

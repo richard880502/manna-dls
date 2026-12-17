@@ -7,6 +7,15 @@ import { ANONYMOUS_NAME } from "./labels";
 export const PUBLIC_NAME_MAX = 20;
 
 /**
+ * What a share starts on: her saved choice when it has one, else her 公開名稱 when she already
+ * has one (so the wall is not full of 「一位老師」), else 匿名. She can always pick the other.
+ */
+export function defaultShareName(saved: CommunityShareName | null | undefined, publicName: string | null | undefined): CommunityShareName {
+  if (saved) return saved;
+  return publicName?.trim() ? "name" : "anonymous";
+}
+
+/**
  * 「名稱要怎麼顯示？」 in both share dialogs: her 公開名稱 (which opens her card) or 「一位老師」. A
  * teacher without a 公開名稱 yet types one here (it is saved to her account when she shares,
  * `savePublicNameFirst`).

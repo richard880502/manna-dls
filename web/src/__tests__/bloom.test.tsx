@@ -251,7 +251,12 @@ describe("worksheet editor: Bloom chip, distribution and hint", () => {
     renderApp("/worksheets/5");
     const first = (await screen.findByRole("combobox", { name: "Bloom 層次 1" })) as HTMLSelectElement;
     expect(first).toHaveValue("remember");
-    expect(first).toHaveClass("bloom-chip", "is-remember");
+    // Outlined like the answer-format select; the level shows as a dot before the text.
+    expect(first).toHaveClass("is-small");
+    expect(first).not.toHaveClass("bloom-chip");
+    const dot = (select: HTMLElement) => select.parentElement?.querySelector(".bloom-select-dot");
+    expect(dot(first)).toHaveClass("is-remember");
+    expect(dot(first)).toHaveAttribute("aria-hidden", "true");
     expect(first).toHaveAttribute("title", "Bloom：Remember");
     expect(within(first).getAllByRole("option").map((o) => o.textContent)).toEqual([
       "未標",
@@ -262,10 +267,12 @@ describe("worksheet editor: Bloom chip, distribution and hint", () => {
       "評鑑",
       "創造",
     ]);
-    expect(screen.getByRole("combobox", { name: "Bloom 層次 4" })).toHaveValue("");
+    const untagged = screen.getByRole("combobox", { name: "Bloom 層次 4" });
+    expect(untagged).toHaveValue("");
+    expect(dot(untagged)).toHaveClass("is-none");
 
     await user.selectOptions(first, "evaluate");
-    expect(first).toHaveClass("is-evaluate");
+    expect(dot(first)).toHaveClass("is-evaluate");
     await user.selectOptions(screen.getByRole("combobox", { name: "Bloom 層次 3" }), "");
     await settle();
     const body = lastSave(api);

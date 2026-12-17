@@ -684,13 +684,6 @@
 }
 
 /* ---------------------------------------------------------------- the resource wall */
-.com-kinds {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-  margin-bottom: var(--space-sm);
-}
-
 .com-rcard .com-cover {
   display: block;
 }

@@ -271,6 +271,6 @@ describe("unit page", () => {
     const dialog = within(await screen.findByRole("dialog", { name: "加入已做好的學習單" }));
     expect(await dialog.findByText(/我的備課裡沒有還沒放進單元的學習單。/)).toBeInTheDocument();
     expect(dialog.getByRole("link", { name: "到我的備課" })).toHaveAttribute("href", "/prep");
-    expect(screen.getByText("還沒有課例。建立第一節課例開始備課，或加入已做好的學習單。")).toBeInTheDocument();
+    expect(screen.getByText("這個單元還沒有課例。課例是單元裡的一節課，建立第一節課例開始備課，或把已做好的學習單放進來。")).toBeInTheDocument();
   });
 });

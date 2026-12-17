@@ -475,7 +475,9 @@ export function PrepListPage() {
       <div className="head-row page-head">
         <div>
           <h1>我的備課</h1>
-          <p className="lead">做過的備課、學習單、課堂活動和逐步設計的課例都在這裡，最近用過的在最上面。</p>
+          <p className="lead">
+            你用 Manna 做過的學習單、課堂活動、問 Manna 的對話和逐步設計的課例都在這裡，最近用過的在最上面。學習單要用在班級，先放進單元的課例：在學習單頁按「連結既有課例」，或到單元頁加入。
+          </p>
         </div>
         <NewPrepMenu variant="page" />
       </div>
@@ -496,7 +498,7 @@ export function PrepListPage() {
       )}
       {items !== null && items.length === 0 && (
         <p className="empty-line">
-          還沒有作品。到<Link to="/">首頁</Link>放進一篇課文，就會出現在這裡。
+          還沒有作品。到<Link to="/">首頁</Link>放進一篇課文，用 Manna 做出的學習單、課堂活動和對話就會出現在這裡。
         </p>
       )}
       {items !== null && items.length > 0 && (

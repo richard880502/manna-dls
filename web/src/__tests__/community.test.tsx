@@ -391,13 +391,14 @@ describe("社群: 我的分享", () => {
     expect(within(dialog).getByText("其他老師看不到")).toBeInTheDocument();
     expect(within(dialog).getByText(/隨時都可以撤回/)).toBeInTheDocument();
     expect(within(dialog).getByRole("radio", { name: /公開名稱：顯示「林老師」/ })).toBeInTheDocument();
-    expect(within(dialog).getByRole("radio", { name: /匿名：顯示「一位老師」/ })).toBeChecked();
+    // She has a 公開名稱, so a new share starts on it (匿名 is one click away).
+    expect(within(dialog).getByRole("radio", { name: /公開名稱：顯示「林老師」/ })).toBeChecked();
+    expect(within(dialog).getByRole("radio", { name: /匿名：顯示「一位老師」/ })).not.toBeChecked();
     expect(within(dialog).getByRole("checkbox", { name: "允許其他老師改編" })).toBeChecked();
     // 匿名 hides the research id from the other teachers, not from the research team.
     expect(within(dialog).getByText("不論選哪一種，主持人（研究團隊）管理社群時都看得到是誰分享的。")).toBeInTheDocument();
     expect(within(dialog).getByText(/有教材原文和參考答案，但沒有你的教師備註/)).toBeInTheDocument();
 
-    await user.click(within(dialog).getByRole("radio", { name: /公開名稱/ }));
     await user.click(within(dialog).getByRole("checkbox", { name: "允許其他老師改編" }));
     await user.click(within(dialog).getByRole("button", { name: "分享" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -422,7 +423,8 @@ describe("社群: 我的分享", () => {
     renderApp("/community?tab=mine");
     await user.click(await screen.findByRole("switch", { name: "分享：我的學習單" }));
     const dialog = within(await screen.findByRole("dialog", { name: "分享這份學習單" }));
-    // The account has no 公開名稱 yet, so the radio says it will show the name she sets.
+    // The account has no 公開名稱 yet, so a new share starts on 匿名 and the radio says it will show the name she sets.
+    expect(dialog.getByRole("radio", { name: /匿名/ })).toBeChecked();
     await user.click(dialog.getByRole("radio", { name: /公開名稱：顯示你設定的名字/ }));
     // Nothing typed: the dialog asks for it, nothing is sent.
     await user.click(dialog.getByRole("button", { name: "分享" }));
@@ -501,6 +503,26 @@ describe("社群: 我的分享", () => {
     // The focus moves in an effect after the row is drawn: on a busy machine that can come a
     // moment after the list is there.
     await waitFor(() => expect(within(row).getByRole("link", { name: "我的學習單" })).toHaveFocus());
+  });
+
+  it("keeps a saved 匿名 even though she now has a 公開名稱", async () => {
+    signIn();
+    mockApi(
+      on({
+        "GET /api/me": { ...teacher, public_name: "林老師" },
+        "GET /api/community/mine": {
+          items: [mine({ shared: true, name: "anonymous", allow_remix: true })],
+          total: 1,
+          limit: 24,
+          offset: 0,
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/community?tab=mine");
+    await user.click(await screen.findByRole("button", { name: "分享設定" }));
+    const dialog = await screen.findByRole("dialog", { name: "分享設定" });
+    expect(within(dialog).getByRole("radio", { name: /匿名/ })).toBeChecked();
   });
 
   it("changes the options of a shared worksheet in the same dialog", async () => {

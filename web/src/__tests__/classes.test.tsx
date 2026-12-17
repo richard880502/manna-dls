@@ -301,7 +301,7 @@ describe("creating a class", () => {
     // The new class opens, ready for its first unit.
     expect(await screen.findByRole("heading", { name: "高一 3 班", level: 1 })).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("已建立班級「高一 3 班」。接下來加入單元，就能開始備課。");
-    expect(screen.getByText("這個班級還沒有單元。從備課庫加入，或新增一個單元；已做好的學習單，加入單元後就能放進來。")).toBeInTheDocument();
+    expect(screen.getByText("這個班級還沒有單元（單元是一個教學主題，可以給好幾個班用）。從備課庫加入，或新增一個單元；已做好的學習單，放進單元的課例後就能用在這個班。")).toBeInTheDocument();
   });
 
   it("sends an edited profile and the optional fields", async () => {

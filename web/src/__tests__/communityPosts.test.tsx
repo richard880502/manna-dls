@@ -13,6 +13,7 @@ import type {
   ResourceDetail,
   ResourceMine,
 } from "../api/types";
+import { defaultShareName } from "../components/community/ShareNameField";
 import { wsSheet } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, piTeacher, renderApp, respond, signIn, teacher } from "../test/mockApi";
 
@@ -105,7 +106,7 @@ const on = (extra: Record<string, unknown> = {}, resources = true) => ({
 const png = () => new File(["x"], "pic.png", { type: "image/png" });
 
 describe("社群貼文: the switch is off", () => {
-  it("looks like before: no 分享資源, no 學習單｜資源, no note fields, a share request without notes", async () => {
+  it("looks like before: no 分享資源, no 內容 select, no note fields, a share request without notes", async () => {
     signIn();
     const api = mockApi(
       on(
@@ -122,7 +123,7 @@ describe("社群貼文: the switch is off", () => {
     renderApp("/community");
     await screen.findByRole("list", { name: "分享的學習單" });
     expect(screen.queryByRole("button", { name: "分享資源" })).toBeNull();
-    expect(screen.queryByRole("group", { name: "看哪一種分享" })).toBeNull();
+    expect(screen.queryByLabelText("內容")).toBeNull();
     await user.click(screen.getByRole("tab", { name: "我的分享" }));
     await user.click(await screen.findByRole("switch", { name: "分享：我的學習單" }));
     const dialog = await screen.findByRole("dialog", { name: "分享這份學習單" });
@@ -130,7 +131,7 @@ describe("社群貼文: the switch is off", () => {
     expect(within(dialog).queryByText(/請不要放學生的姓名/)).toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "分享" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(api.lastBody("PUT", "/api/worksheets/31/share")).toEqual({ shared: true, name: "anonymous", allow_remix: true });
+    expect(api.lastBody("PUT", "/api/worksheets/31/share")).toEqual({ shared: true, name: "name", allow_remix: true });
     expect(api.calls.filter((c) => c.path.startsWith("/api/community/resources"))).toEqual([]);
     expect(screen.queryByText("我的資源")).toBeNull();
   });
@@ -164,7 +165,7 @@ describe("社群貼文: the share dialog", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.lastBody("PUT", "/api/worksheets/31/share")).toEqual({
       shared: true,
-      name: "anonymous",
+      name: "name",
       allow_remix: true,
       note: "第一節課用，很順。\n第二行",
       links: [{ url: "https://vimeo.com/1", label: "示範", kind: "article" }],
@@ -344,9 +345,9 @@ describe("社群貼文: 資源", () => {
     mockApi(on());
     const user = userEvent.setup();
     const { router } = renderApp("/community");
-    const kinds = within(await screen.findByRole("group", { name: "看哪一種分享" }));
-    expect(kinds.getByRole("button", { name: "學習單" })).toHaveAttribute("aria-pressed", "true");
-    await user.click(kinds.getByRole("button", { name: "資源" }));
+    const kind = await screen.findByLabelText("內容");
+    expect(kind).toHaveValue("worksheets");
+    await user.selectOptions(kind, "resources");
     expect(router.state.location.search).toBe("?kind=resources");
     const grid = within(await screen.findByRole("list", { name: "分享的資源" }));
     expect(grid.getByRole("heading", { name: "光合作用影片" })).toBeInTheDocument();
@@ -354,9 +355,16 @@ describe("社群貼文: 資源", () => {
     expect(within(grid.getByRole("list", { name: "連結" })).getByText("影片")).toBeInTheDocument();
     expect(grid.getByText("三分鐘動畫")).toBeInTheDocument();
     expect(grid.getByLabelText("4 次收藏")).toBeInTheDocument();
-    // The tabs keep the kind; the third tab has none.
+    expect(screen.getByLabelText("內容")).toHaveValue("resources");
+    // The wall (and its select) was swapped; the focus came back to the new select.
+    expect(screen.getByLabelText("內容")).toHaveFocus();
+    // The tabs keep the kind (the select leads 我的收藏 too, which has no sort); the third tab has none.
     await user.click(screen.getByRole("tab", { name: "我的收藏" }));
     expect(router.state.location.search).toBe("?tab=saved&kind=resources");
+    expect(screen.getByLabelText("內容")).toHaveValue("resources");
+    await user.selectOptions(screen.getByLabelText("內容"), "worksheets");
+    expect(router.state.location.search).toBe("?tab=saved");
+    await user.selectOptions(screen.getByLabelText("內容"), "resources");
     await user.click(screen.getByRole("tab", { name: "我的分享" }));
     expect(router.state.location.search).toBe("?tab=mine");
   });
@@ -438,6 +446,44 @@ describe("社群貼文: 資源", () => {
   });
 });
 
+describe("社群貼文: the default name", () => {
+  it("is the saved choice, else 公開名稱 when she has one, else 匿名", () => {
+    expect(defaultShareName("anonymous", "林老師")).toBe("anonymous");
+    expect(defaultShareName("name", null)).toBe("name");
+    expect(defaultShareName(null, "林老師")).toBe("name");
+    expect(defaultShareName(undefined, "  林老師 ")).toBe("name");
+    expect(defaultShareName(null, "  ")).toBe("anonymous");
+    expect(defaultShareName(undefined, null)).toBe("anonymous");
+  });
+
+  it("starts a new resource on 公開名稱 when she has one, on 匿名 when not", async () => {
+    signIn();
+    mockApi(on());
+    const user = userEvent.setup();
+    const { unmount } = renderApp("/community");
+    await user.click(await screen.findByRole("button", { name: "分享資源" }));
+    let dialog = await screen.findByRole("dialog", { name: "分享資源" });
+    expect(within(dialog).getByRole("radio", { name: /公開名稱/ })).toBeChecked();
+    unmount();
+
+    mockApi(on({ "GET /api/me": { ...teacher, public_name: null } }));
+    renderApp("/community");
+    await user.click(await screen.findByRole("button", { name: "分享資源" }));
+    dialog = await screen.findByRole("dialog", { name: "分享資源" });
+    expect(within(dialog).getByRole("radio", { name: /匿名/ })).toBeChecked();
+  });
+
+  it("keeps the saved choice of a resource she edits", async () => {
+    signIn();
+    mockApi(on({ "GET /api/community/resources/mine": page([myResource({ name: "anonymous" })]) }));
+    const user = userEvent.setup();
+    renderApp("/community?tab=mine");
+    await user.click(await screen.findByRole("button", { name: "編輯：我的小技巧" }));
+    const dialog = await screen.findByRole("dialog", { name: "編輯資源" });
+    expect(within(dialog).getByRole("radio", { name: /匿名/ })).toBeChecked();
+  });
+});
+
 describe("社群貼文: 分享資源", () => {
   it("shares a resource with only text in one request", async () => {
     signIn();
@@ -501,7 +547,7 @@ describe("社群貼文: 分享資源", () => {
       links: [],
       images: [1, 2],
       shared: true,
-      name: "anonymous",
+      name: "name",
     });
     // Order: draft, pictures, publish.
     const order = api.calls
@@ -545,7 +591,7 @@ describe("社群貼文: 分享資源", () => {
       links: [],
       images: [1],
       shared: true,
-      name: "anonymous",
+      name: "name",
     });
   });
 });
