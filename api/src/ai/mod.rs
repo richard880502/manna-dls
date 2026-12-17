@@ -7,6 +7,7 @@
 pub mod admin;
 pub mod anthropic;
 pub mod chat;
+pub mod chat_completions;
 pub mod daily_limit;
 pub mod decisions;
 pub(crate) mod execution;
@@ -496,6 +497,10 @@ pub struct AiSettings {
     pub model: String,
     pub effort: String,
     pub timeout_secs: u64,
+    /// An OpenAI-compatible reasoning model: its thinking counts in `max_tokens`, so every call
+    /// gets [`openai::REASONING_ROOM`] on top. Always false for the other providers (OpenAI's own
+    /// API gets its room from the effort).
+    pub thinking: bool,
 }
 
 impl AiSettings {
@@ -505,17 +510,19 @@ impl AiSettings {
             model: cfg.ai_model.clone(),
             effort: cfg.ai_effort.clone(),
             timeout_secs: cfg.ai_timeout_secs,
+            thinking: admin::thinks_by_default(cfg.ai_provider, &cfg.ai_model),
         }
     }
 
-    /// `{provider, model, effort, timeout_secs}`, the shape stored in `app_settings`, shown on
-    /// the admin page and written to `usage_logs`.
+    /// `{provider, model, effort, timeout_secs, thinking}`, the shape stored in `app_settings`,
+    /// shown on the admin page and written to `usage_logs`.
     pub fn to_json(&self) -> Value {
         serde_json::json!({
             "provider": self.kind.as_str(),
             "model": self.model,
             "effort": self.effort,
             "timeout_secs": self.timeout_secs,
+            "thinking": self.thinking,
         })
     }
 }
@@ -582,6 +589,9 @@ pub struct ActiveAi {
     pub kind: AiProviderKind,
     pub model: String,
     pub effort: String,
+    /// Whether the model thinks before answering (an OpenAI-compatible reasoning model); its
+    /// thinking counts in `max_tokens`, so calls get [`openai::REASONING_ROOM`] on top.
+    pub thinking: bool,
     pub timeout: Duration,
     http: reqwest::Client,
     endpoints: Arc<Endpoints>,
@@ -632,6 +642,7 @@ impl AiClient {
             kind: s.kind,
             model: s.model.clone(),
             effort: s.effort.clone(),
+            thinking: s.thinking,
             timeout: Duration::from_secs(s.timeout_secs),
             http: self.http.clone(),
             endpoints: self.endpoints.clone(),
@@ -807,6 +818,7 @@ impl ActiveAi {
                 base_url: &e.openai_platform_url,
                 api_key: e.openai_platform_key.as_deref(),
                 reasoning: Some(&self.effort),
+                thinking: false,
             }),
             AiProviderKind::OpenAiCompatible => {
                 e.openai_base_url
@@ -815,6 +827,7 @@ impl ActiveAi {
                         base_url,
                         api_key: e.openai_api_key.as_deref(),
                         reasoning: None,
+                        thinking: self.thinking,
                     })
             }
             _ => None,
@@ -863,6 +876,7 @@ impl ActiveAi {
                             e.openai_api_key.as_deref(),
                             &self.model,
                             None,
+                            self.thinking,
                             req,
                         )
                         .await
@@ -874,6 +888,7 @@ impl ActiveAi {
                             e.openai_platform_key.as_deref(),
                             &self.model,
                             Some(&self.effort),
+                            false,
                             req,
                         )
                         .await
@@ -892,6 +907,10 @@ pub struct ChatCompletionsTarget<'a> {
     pub api_key: Option<&'a str>,
     /// The reasoning effort of OpenAI's own API (`None`: an OpenAI-compatible server).
     pub reasoning: Option<&'a str>,
+    /// Whether the model thinks before answering: an OpenAI-compatible reasoning model spends
+    /// part of `max_tokens` on thinking, so the caller's limit gets [`openai::REASONING_ROOM`] on
+    /// top. Always `false` for OpenAI's own API, whose room comes from the effort.
+    pub thinking: bool,
 }
 
 /// A response that reports token usage, so the guard's repeats can be added to it.
@@ -927,10 +946,11 @@ fn with_retries<R: CountsUsage>(
 
 impl ActiveAi {
     /// One call with tools (the prep chat) on OpenAI's Responses API (`POST /v1/responses`,
-    /// [`chat::call`]), bounded by the snapshot's timeout and guarded like every other call
-    /// (429 retries, quota cooldown). Only OpenAI's own API and the fake provider support it; the
-    /// others answer with an error. The fake goes through the same request and response shapes
-    /// ([`fake::chat_call`]).
+    /// [`chat::call`]) or, for an OpenAI-compatible server (NCHC), on chat completions
+    /// ([`chat_completions::call`]), bounded by the snapshot's timeout and guarded like every
+    /// other call (429 retries, quota cooldown). Only those two providers and the fake provider
+    /// support it; the others answer with an error. The fake goes through the same request and
+    /// response shapes ([`fake::chat_call`]).
     pub async fn complete_chat(
         &self,
         req: &chat::ChatRequest,
@@ -963,12 +983,42 @@ impl ActiveAi {
                         )
                         .await
                     }
+                    AiProviderKind::OpenAiCompatible => {
+                        let base = self.endpoints.openai_base_url.as_deref().unwrap_or_default();
+                        chat_completions::call(
+                            &self.http,
+                            base,
+                            self.endpoints.openai_api_key.as_deref(),
+                            &self.model,
+                            self.thinking,
+                            req,
+                        )
+                        .await
+                    }
                     _ => Err(ProviderError::InvalidOutput(
-                        "tool calling is only supported with the OpenAI provider".into(),
+                        "tool calling is only supported with the OpenAI and OpenAI-compatible providers".into(),
                     )),
                 }
             })
             .await
+    }
+
+    /// Whether the prep chat asks for its answer apart from the tools: on chat completions a strict
+    /// `response_format` sent with tools makes the models skip the tools (#613), so the tool phase
+    /// goes without it and one last call without tools asks for the answer in the schema.
+    pub fn answers_apart(&self) -> bool {
+        self.kind == AiProviderKind::OpenAiCompatible
+    }
+
+    /// What the research log keeps about a chat request (`input_snapshot.request`), by the API the
+    /// call goes to.
+    pub fn chat_request_record(&self, req: &chat::ChatRequest) -> Value {
+        match self.kind {
+            AiProviderKind::OpenAiCompatible => {
+                chat_completions::request_record(self.thinking, req)
+            }
+            _ => chat::request_record(&self.effort, req),
+        }
     }
 }
 
@@ -1030,6 +1080,7 @@ mod tests {
             model: model.into(),
             effort: "low".into(),
             timeout_secs,
+            thinking: false,
         }
     }
 
@@ -1094,15 +1145,16 @@ mod tests {
         assert!(!client.provider_configured(AiProviderKind::OpenAiCompatible));
         // A configured Anthropic key never makes it selectable.
         assert!(!client.provider_configured(AiProviderKind::Anthropic));
-        assert!(admin::validate(&client, "anthropic", "m", None, 60).is_err());
-        let ok = admin::validate(&client, "openai", " gpt-5.6-sol ", Some("high"), 60).unwrap();
+        assert!(admin::validate(&client, "anthropic", "m", None, None, 60).is_err());
+        let ok =
+            admin::validate(&client, "openai", " gpt-5.6-sol ", Some("high"), None, 60).unwrap();
         assert_eq!(
             (ok.model.as_str(), ok.effort.as_str()),
             ("gpt-5.6-sol", "high")
         );
-        assert!(admin::validate(&client, "openai", "gpt-5.6-sol", Some("max"), 900).is_ok());
-        assert!(admin::validate(&client, "openai", "gpt-5.6-sol", None, 30).is_ok());
-        assert!(admin::validate(&client, "openai", "gpt-5.6-sol", None, 29).is_err());
+        assert!(admin::validate(&client, "openai", "gpt-5.6-sol", Some("max"), None, 900).is_ok());
+        assert!(admin::validate(&client, "openai", "gpt-5.6-sol", None, None, 30).is_ok());
+        assert!(admin::validate(&client, "openai", "gpt-5.6-sol", None, None, 29).is_err());
     }
 
     /// The HTTP client has no overall timeout of its own: the snapshot's bounds the call.
@@ -1124,6 +1176,7 @@ mod tests {
             model: "m".into(),
             effort: "low".into(),
             timeout_secs: 1,
+            thinking: false,
         });
         let req = LlmRequest::new(String::new(), String::new(), "t", Value::Null, Value::Null);
         let start = std::time::Instant::now();

@@ -274,8 +274,8 @@ interface PrepChatResult {
 ```
 - 進度：`PrepTurn.progress` 每次工具呼叫一步（「讀 C 區」「修改 C 區」「重畫 C 區的圖」…）。
 - `POST /api/prep-sessions/:id/turns/:turn_id/undo`：整輪復原，寫成一個新版本（`cause = "undo"`），回傳更新後的 `PrepTurn`。404 別人的對話；409（`{ error: { message } }`）沒有可復原的修改、或被改的區塊之後又改過。圖不復原。
-- 模型：只用 OpenAI。AI 設定是國網（或示範用的 Anthropic）時，chat 輪次 `failed`，「這個功能需要 OpenAI 模型。…」。
-- 紀錄：`ai_interactions`（`module = prep_chat`，每次模型呼叫一列，走 OpenAI Responses API；`input_snapshot.request` 記 `api: "responses"` 與實際送出的 `reasoning_effort`；`usage.cached_tokens`、`usage.reasoning_tokens`）；`usage_logs`：`prep_chat_tool`、`prep_chat_turn`、`prep_chat_undo`。
+- 模型：OpenAI 與國網中心（`openai_compatible`）都可以。國網中心走 chat completions：工具階段不帶 `response_format`，模型不再呼叫工具後再送一次沒有工具、帶嚴格 `response_format` 的呼叫要回答（它寫的文字已經是那組 JSON 時就省掉）。示範用的 Anthropic 仍不支援，chat 輪次 `failed`，「這個功能需要 OpenAI 或國網中心的模型。請 PI 在後台切換文字模型。」。
+- 紀錄：`ai_interactions`（`module = prep_chat`，每次模型呼叫一列；`input_snapshot.request.api` 是 `"responses"`（OpenAI，另記實際送出的 `reasoning_effort`）或 `"chat_completions"`（國網中心，記 `{api, thinking, max_tokens, sent_max_tokens, tools_sent, tool_choice, parallel_tool_calls, answer_format}`）；`usage.cached_tokens`、`usage.reasoning_tokens`）；`usage_logs`：`prep_chat_tool`、`prep_chat_turn`（另有 `claimed_without_change`）、`prep_chat_undo`。
 
 ## 測試用假模型（`AI_PROVIDER=fake`）
 

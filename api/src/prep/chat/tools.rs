@@ -610,13 +610,28 @@ impl<'a> Work<'a> {
         arguments: &str,
         tool: &str,
     ) -> Result<T, ToolResult> {
-        serde_json::from_str(arguments).map_err(|e| {
+        let fail = |e: serde_json::Error| {
             ToolResult::fail(
                 "bad_arguments",
                 &[format!("{tool} 的參數不符合格式：{e}")],
                 None,
             )
-        })
+        };
+        match serde_json::from_str(arguments) {
+            Ok(parsed) => Ok(parsed),
+            // Measured on NCHC (#613): gemma-4-31B-it writes an empty field as the text "null"
+            // and fails the same call five times over. Read such text as null before giving up;
+            // arguments that parse as they are never get here.
+            Err(e) => {
+                let Ok(mut v) = serde_json::from_str::<Value>(arguments) else {
+                    return Err(fail(e));
+                };
+                if !text_nulls_to_null(&mut v) {
+                    return Err(fail(e));
+                }
+                serde_json::from_value(v).map_err(|_| fail(e))
+            }
+        }
     }
 
     /// The change is kept only when the whole worksheet still validates.
@@ -1305,11 +1320,40 @@ pub fn changed_block_ids(before: &Content, after: &Content) -> HashSet<String> {
         .collect()
 }
 
+/// Turns every string "null" in `v` into null; true when there was one.
+fn text_nulls_to_null(v: &mut Value) -> bool {
+    match v {
+        Value::String(s) if s == "null" => {
+            *v = Value::Null;
+            true
+        }
+        Value::Array(items) => items
+            .iter_mut()
+            .fold(false, |any, item| text_nulls_to_null(item) || any),
+        Value::Object(fields) => fields
+            .values_mut()
+            .fold(false, |any, field| text_nulls_to_null(field) || any),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::worksheet::organizer::{OrgCell, OrgSection};
     use crate::worksheet::OrganizerKind;
+
+    #[test]
+    fn text_nulls_become_null_at_any_depth() {
+        let mut v = json!({"a": "null", "b": [{"c": "null", "d": "x"}], "e": null});
+        assert!(text_nulls_to_null(&mut v));
+        assert_eq!(
+            v,
+            json!({"a": null, "b": [{"c": null, "d": "x"}], "e": null})
+        );
+        let mut plain = json!({"a": "nullable", "b": 1});
+        assert!(!text_nulls_to_null(&mut plain));
+    }
 
     fn item(hint: &str, frame: &str) -> Item {
         Item {

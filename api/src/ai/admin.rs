@@ -4,9 +4,12 @@
 //! The environment (`AI_PROVIDER`, `AI_MODEL`, `AI_EFFORT`, `AI_TIMEOUT_SECS`) is the default;
 //! `app_settings.ai_text_model` overrides it. A change is accepted only after one small test
 //! call with the NEW settings succeeds (for OpenAI two: the plain call every feature makes, and
-//! the prep chat's call with tools and a reasoning effort on the Responses API), then it is saved
+//! the prep chat's call with tools on the Responses API; the tool test also runs for the
+//! OpenAI-compatible provider, where the tools go without a `response_format`), then it is saved
 //! and becomes active in memory at once ([`AiClient::set_active`]); calls in flight finish with
 //! the settings they started with.
+//! A model that thinks before answering (`thinking`) is marked by the PI: its thinking counts in
+//! `max_tokens`, so every call gets extra room on top of the limit.
 //! Keys and addresses are never settable here, and neither are `anthropic` (overseas policy),
 //! `fake` and `none`.
 
@@ -42,10 +45,32 @@ pub const SELECTABLE: [(AiProviderKind, &str); 2] = [
 /// Suggested models per provider (the environment's own model is added to the list).
 pub fn presets(kind: AiProviderKind) -> &'static [&'static str] {
     match kind {
-        AiProviderKind::OpenAi => &["gpt-5.6-sol", "gpt-5.6-terra"],
-        AiProviderKind::OpenAiCompatible => &["gemma-4-31B-it"],
+        AiProviderKind::OpenAi => &[
+            "gpt-6.2-sol",
+            "gpt-6.3-astra",
+            "gpt-5.6-sol",
+            "gpt-5.6-terra",
+        ],
+        AiProviderKind::OpenAiCompatible => &[
+            "gemma-4-31B-it",
+            "gemma-4-26B-A4B-it",
+            "Muse-Spark-Open-816B-A42B",
+            "Mistral-Large-3-675B-Instruct-2512",
+            "Inkling-2-Small",
+            "Kimi-K3",
+        ],
         _ => &[],
     }
+}
+
+/// Models that think before answering: their thinking counts in `max_tokens`, so every call gets
+/// extra room on top ([`super::openai::REASONING_ROOM`]).
+pub const THINKING_MODELS: [&str; 3] = ["Muse-Spark-Open-816B-A42B", "Inkling-2-Small", "Kimi-K3"];
+
+/// Whether a model thinks by default: only the OpenAI-compatible provider has reasoning models,
+/// and only the ones the PI may mark as thinking.
+pub fn thinks_by_default(kind: AiProviderKind, model: &str) -> bool {
+    kind == AiProviderKind::OpenAiCompatible && THINKING_MODELS.contains(&model.trim())
 }
 
 fn provider_label(kind: AiProviderKind) -> &'static str {
@@ -62,6 +87,7 @@ pub fn validate(
     provider: &str,
     model: &str,
     effort: Option<&str>,
+    thinking: Option<bool>,
     timeout_secs: u64,
 ) -> Result<AiSettings, String> {
     let kind = AiProviderKind::parse(provider)
@@ -95,22 +121,33 @@ pub fn validate(
             "等待時間要在 {TIMEOUT_MIN_SECS}–{TIMEOUT_MAX_SECS} 秒之間。"
         ));
     }
+    // Only the OpenAI-compatible provider has reasoning models; OpenAI's own API gets its room
+    // from the effort, so it never thinks.
+    let thinking = match kind {
+        AiProviderKind::OpenAiCompatible => {
+            thinking.unwrap_or_else(|| thinks_by_default(kind, model))
+        }
+        _ => false,
+    };
     Ok(AiSettings {
         kind,
         model: model.to_string(),
         effort,
         timeout_secs,
+        thinking,
     })
 }
 
 /// A stored override read back; `None` when it is malformed or no longer allowed (a key was
-/// removed from the environment).
+/// removed from the environment). A stored value from before the thinking switch has none: the
+/// default by model applies.
 fn parse_stored(ai: &AiClient, v: &Value) -> Option<AiSettings> {
     validate(
         ai,
         v["provider"].as_str()?,
         v["model"].as_str()?,
         Some(v["effort"].as_str()?),
+        v["thinking"].as_bool(),
         v["timeout_secs"].as_u64()?,
     )
     .ok()
@@ -143,7 +180,7 @@ pub async fn load_override(ai: &AiClient, db: &PgPool) -> sqlx::Result<()> {
 }
 
 /// Why a test call failed, in words for the PI.
-fn explain(e: &ProviderError) -> String {
+fn explain(e: &ProviderError, candidate: &AiSettings) -> String {
     match e {
         ProviderError::RateLimited { .. } => "用量太高，稍後再試。".into(),
         ProviderError::QuotaExceeded { .. } => "額度用完，請到 OpenAI 帳戶提高上限或加值。".into(),
@@ -161,7 +198,14 @@ fn explain(e: &ProviderError) -> String {
         },
         ProviderError::Network(_) => "連不上模型服務。".to_string(),
         ProviderError::Refusal(_) => "模型拒絕回答測試題目。".to_string(),
-        ProviderError::MaxTokens { .. } => "模型的輸出被截斷，測試沒有通過。".to_string(),
+        ProviderError::MaxTokens { .. } => {
+            if candidate.kind == AiProviderKind::OpenAiCompatible && !candidate.thinking {
+                "模型的輸出被截斷，測試沒有通過。如果這是會先思考的推理型模型，請勾選「推理型模型」再試一次。"
+                    .to_string()
+            } else {
+                "模型的輸出被截斷，測試沒有通過。".to_string()
+            }
+        }
         ProviderError::InvalidOutput(_) => {
             "模型的回答不是要求的 JSON 格式，這個模型可能不適合。".to_string()
         }
@@ -171,20 +215,31 @@ fn explain(e: &ProviderError) -> String {
     }
 }
 
-/// Why the tool test failed: a model that takes the plain call may still refuse tools with a
-/// reasoning effort (chat completions did exactly that for gpt-5.6-sol).
-fn explain_tools(e: &ProviderError) -> String {
+/// Why the tool test failed: a model that takes the plain call may still refuse tools. The
+/// prefix names the API only for OpenAI (the Responses API); the OpenAI-compatible provider sends
+/// the tools without a `response_format` (#613).
+fn explain_tools(e: &ProviderError, candidate: &AiSettings) -> String {
     let why = match e {
         ProviderError::Http {
             status: status @ (400 | 404),
             ..
-        } => format!("這個模型不接受備課對話需要的「工具＋推理強度」呼叫（HTTP {status}）。"),
+        } => match candidate.kind {
+            AiProviderKind::OpenAiCompatible => {
+                format!("這個模型不接受備課對話需要的工具呼叫（HTTP {status}）。")
+            }
+            _ => format!("這個模型不接受備課對話需要的「工具＋推理強度」呼叫（HTTP {status}）。"),
+        },
         ProviderError::InvalidOutput(_) => {
             "模型對工具呼叫的回答讀不懂，這個模型可能不適合。".to_string()
         }
-        other => explain(other),
+        other => explain(other, candidate),
     };
-    format!("備課對話的工具呼叫測試（Responses API）沒有通過：{why}")
+    let prefix = if candidate.kind == AiProviderKind::OpenAi {
+        "備課對話的工具呼叫測試（Responses API）沒有通過："
+    } else {
+        "備課對話的工具呼叫測試沒有通過："
+    };
+    format!("{prefix}{why}")
 }
 
 pub struct ChatProbe {
@@ -193,9 +248,9 @@ pub struct ChatProbe {
     pub schema: Value,
 }
 
-/// The test calls with `candidate`: the plain one, and for OpenAI also the prep chat's
-/// ([`tools_test_call`]). Returns the plain call's latency in milliseconds, or the message for
-/// the PI.
+/// The test calls with `candidate`: the plain one, and the prep chat's ([`tools_test_call`]) for
+/// OpenAI and the OpenAI-compatible provider. Returns the plain call's latency in milliseconds,
+/// or the message for the PI.
 pub(crate) async fn test_call(
     state: &AppState,
     teacher_id: i64,
@@ -210,7 +265,10 @@ pub(crate) async fn test_call(
         Ok(ms) => ms,
         Err(why) => return Ok(Err(why)),
     };
-    if candidate.kind == AiProviderKind::OpenAi {
+    if matches!(
+        candidate.kind,
+        AiProviderKind::OpenAi | AiProviderKind::OpenAiCompatible
+    ) {
         if let Err(why) = tools_test_call(state, teacher_id, candidate, &ai, probe).await? {
             return Ok(Err(why));
         }
@@ -339,14 +397,13 @@ async fn plain_test_call(
     };
     Ok(recorded(state, teacher_id, ai, &snapshot, 1, call)
         .await?
-        .map_err(|e| explain(&e)))
+        .map_err(|e| explain(&e, candidate)))
 }
 
 /// The prep chat's call, tiny: the chat's own tools (strict function schemas) and answer schema,
-/// `tool_choice: "auto"`, the candidate's reasoning effort, `store: false`, on the Responses API
-/// ([`ActiveAi::complete_chat`]). A model can take the plain call and still refuse this one, so
-/// a model the chat could not use is never switched on. Answering in words or calling a tool
-/// both pass (either way the model took tools and reasoning together); no tool is run.
+/// `tool_choice: "auto"`, `max_tokens: 64`. A model can take the plain call and still refuse
+/// this one, so a model the chat could not use is never switched on. Answering in words or
+/// calling a tool both pass (either way the model took the tools); no tool is run.
 async fn tools_test_call(
     state: &AppState,
     teacher_id: i64,
@@ -379,22 +436,22 @@ async fn tools_test_call(
         "user": user,
         "settings": candidate.to_json(),
         "tools": req.tools.iter().map(|t| t.name).collect::<Vec<_>>(),
-        "request": chat::request_record(&ai.effort, &req),
+        "request": ai.chat_request_record(&req),
     });
     let call = async {
-        ai.complete_chat(&req).await.map(|r| {
-            let output = if r.tool_calls.is_empty() {
-                r.content
-                    .as_deref()
-                    .and_then(|c| serde_json::from_str::<Value>(c).ok())
-                    .unwrap_or_else(|| json!({ "text_chars": r.content.as_deref().map_or(0, |c| c.chars().count()) }))
-            } else {
-                json!({ "tool_calls": r.tool_calls.iter().map(|c| c.name.clone()).collect::<Vec<_>>() })
-            };
-            (output, r.model_version, r.usage)
-        })
+        let r = ai.complete_chat(&req).await?;
+        let output = if r.tool_calls.is_empty() {
+            match r.content.as_deref().filter(|c| !c.trim().is_empty()) {
+                Some(c) => serde_json::from_str::<Value>(c)
+                    .unwrap_or_else(|_| json!({ "text_chars": c.chars().count() })),
+                None => return Err(ProviderError::InvalidOutput("no message content".into())),
+            }
+        } else {
+            json!({ "tool_calls": r.tool_calls.iter().map(|c| c.name.clone()).collect::<Vec<_>>() })
+        };
+        Ok((output, r.model_version, r.usage))
     };
     Ok(recorded(state, teacher_id, ai, &snapshot, 2, call)
         .await?
-        .map_err(|e| explain_tools(&e)))
+        .map_err(|e| explain_tools(&e, candidate)))
 }

@@ -23,6 +23,8 @@ export interface AiModelValue {
   model: string;
   effort: string;
   timeout_secs: number;
+  /** 會先思考再回答的模型（例如 Kimi-K3）；每次呼叫會多留思考空間，避免輸出被截斷 */
+  thinking: boolean;
 }
 
 export interface AiModelProvider {
@@ -34,6 +36,10 @@ export interface AiModelProvider {
   models: string[];
   /** 只有 OpenAI 會用到推理強度 */
   uses_effort: boolean;
+  /** 這個來源可以勾選「推理型模型」（只有國網中心） */
+  uses_thinking: boolean;
+  /** 選到這些模型時預設勾選「推理型模型」 */
+  thinking_models: string[];
 }
 
 /** `GET /api/admin/ai-traffic`: queue state now, the last hour, and a seven-day trend. */
@@ -87,6 +93,8 @@ export interface AiModelRequest {
   provider: string;
   model: string;
   effort?: string;
+  /** 只有 openai_compatible 有意義；沒帶就用模型名稱的預設值 */
+  thinking?: boolean;
   timeout_secs: number;
 }
 

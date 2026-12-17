@@ -18,13 +18,15 @@ function initialForm(s: Settings) {
     custom: known ? "" : model,
     effort: s.efforts.includes(s.active.effort) ? s.active.effort : "medium",
     timeout: String(s.active.timeout_secs),
+    // The stored setting when the provider in use is the one shown; otherwise the default by model.
+    thinking: current ? s.active.thinking : (provider?.thinking_models.includes(model) ?? false),
   };
 }
 
 function describe(s: Settings, value: Settings["active"]): string {
   const label = s.providers.find((p) => p.id === value.provider)?.label ?? value.provider;
   const uses = s.providers.find((p) => p.id === value.provider)?.uses_effort;
-  return `${label}，${value.model}${uses ? `，推理強度 ${value.effort}` : ""}，等待上限 ${value.timeout_secs} 秒`;
+  return `${label}，${value.model}${value.thinking ? "，推理型" : ""}${uses ? `，推理強度 ${value.effort}` : ""}，等待上限 ${value.timeout_secs} 秒`;
 }
 
 /** 後台管理 → 平台設定 → 文字模型（docs/API.md「文字模型設定」）。 */
@@ -73,7 +75,18 @@ export function AiModelSettings({ onChanged }: { onChanged?: () => void } = {}) 
 
   function pickProvider(id: string) {
     const next = settings?.providers.find((p) => p.id === id);
-    update({ provider: id, choice: next?.models[0] ?? OTHER, custom: "" });
+    const first = next?.models[0] ?? OTHER;
+    update({
+      provider: id,
+      choice: first,
+      custom: "",
+      thinking: next?.thinking_models.includes(first) ?? false,
+    });
+  }
+
+  function pickModel(choice: string, custom = form?.custom ?? "") {
+    const picked = (choice === OTHER ? custom : choice).trim();
+    update({ choice, custom, thinking: provider?.thinking_models.includes(picked) ?? false });
   }
 
   async function apply() {
@@ -86,6 +99,7 @@ export function AiModelSettings({ onChanged }: { onChanged?: () => void } = {}) 
         provider: provider.id,
         model,
         ...(provider.uses_effort ? { effort: form?.effort } : {}),
+        ...(provider.uses_thinking ? { thinking: form?.thinking } : {}),
         timeout_secs: timeout,
       });
       setSettings(saved);
@@ -163,7 +177,7 @@ export function AiModelSettings({ onChanged }: { onChanged?: () => void } = {}) 
             id="ai-model-name"
             value={form.choice}
             disabled={busy}
-            onChange={(e) => update({ choice: e.target.value })}
+            onChange={(e) => pickModel(e.target.value)}
           >
             {(provider?.models ?? []).map((m) => (
               <option key={m} value={m}>
@@ -183,13 +197,26 @@ export function AiModelSettings({ onChanged }: { onChanged?: () => void } = {}) 
             id="ai-model-custom"
             value={form.custom}
             disabled={busy}
-            onChange={(e) => update({ custom: e.target.value })}
+            onChange={(e) => pickModel(OTHER, e.target.value)}
             placeholder="照服務商提供的名稱輸入，例如 gpt-5.6-sol"
           />
         </>
       )}
       <div className="two-fields">
-        {provider?.uses_effort && (
+        {provider?.uses_thinking ? (
+          <div>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={form.thinking}
+                disabled={busy}
+                onChange={(e) => update({ thinking: e.target.checked })}
+              />
+              推理型模型
+            </label>
+            <p className="field-hint">會先思考再回答的模型（例如 Kimi-K3）。勾選後每次呼叫多留思考空間，避免輸出被截斷。</p>
+          </div>
+        ) : provider?.uses_effort ? (
           <div>
             <label className="field-label" htmlFor="ai-model-effort">
               推理強度
@@ -207,7 +234,7 @@ export function AiModelSettings({ onChanged }: { onChanged?: () => void } = {}) 
               ))}
             </select>
           </div>
-        )}
+        ) : null}
         <div>
           <label className="field-label" htmlFor="ai-model-timeout">
             等待上限（秒）
