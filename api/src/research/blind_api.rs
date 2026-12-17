@@ -186,7 +186,7 @@ pub(super) async fn comments(
                 .map(|c| !c.trim().is_empty())
                 .unwrap_or(false)
     });
-    rows.sort_by(|a, b| b.rated_at.cmp(&a.rated_at));
+    rows.sort_by_key(|row| std::cmp::Reverse(row.rated_at));
     let items: Vec<Value> = rows
         .iter()
         .map(|row| {
