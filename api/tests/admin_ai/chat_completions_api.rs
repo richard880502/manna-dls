@@ -31,6 +31,7 @@ const CLAIMS_ANSWER: &str =
 /// - `nchc-claims`: an answer that says the worksheet was changed;
 /// - `nchc-loop`: a tool call forever (the tool limit is what ends the turn);
 /// - `nchc-cutoff`: words in the tool phase, an answer call cut off at its token limit;
+/// - `nchc-badargs`: a tool call whose arguments are not JSON, then words;
 /// - `nchc-no-tools`: 400 on a body with tools, the plain answer otherwise;
 /// - anything else: `{"ok":true}`.
 #[derive(Clone, Default)]
@@ -135,6 +136,12 @@ async fn chat_completions(
             vec![tool_call(&format!("call_{n}"), &block)],
             "tool_calls",
         )
+    } else if model == "nchc-badargs" && !answered {
+        let call = json!({"id": "call_1", "type": "function",
+                          "function": {"name": "read_block", "arguments": "{not json"}});
+        ok(&model, &Value::Null, vec![call], "tool_calls")
+    } else if model == "nchc-badargs" {
+        ok(&model, &json!("那一區沒有讀到。"), vec![], "stop")
     } else if (model == "nchc-tools" || model == "Kimi-K3") && !answered {
         ok(
             &model,
@@ -424,6 +431,44 @@ async fn a_cut_off_answer_call_falls_back_to_the_words_before_it() {
     let calls = rows(&app, "prep_chat").await;
     assert_eq!(calls.first().unwrap().2, "shown");
     assert_eq!(calls.last().unwrap().2, "blocked");
+}
+
+#[tokio::test]
+async fn tool_arguments_that_are_not_json_are_answered_with_the_reason() {
+    let (stub, url) = start_stub().await;
+    let app = test_app!(nchc(&url));
+    let t = app.teacher("T-CC-7", "general").await;
+    let (id, _) = session(&app, &t).await;
+    use_model(&app, "nchc-badargs", false);
+
+    let turn = chat(&app, &t, id, "第一題在問什麼？").await;
+    assert_eq!(turn["status"], "done", "{turn}");
+    assert!(turn["result"]["answer"]
+        .as_str()
+        .unwrap()
+        .contains("林太太"));
+    assert_eq!(turn["result"]["version_no"], Value::Null);
+    // The call's output tells the model why, under the same call id.
+    let bodies = stub.bodies();
+    let second = bodies[1]["messages"].as_array().unwrap();
+    let output = second.last().unwrap();
+    assert_eq!(output["role"], "tool");
+    assert_eq!(output["tool_call_id"], "call_1");
+    assert!(
+        output["content"]
+            .as_str()
+            .unwrap()
+            .contains("參數不是正確的 JSON"),
+        "{output}"
+    );
+    let logged: Vec<Value> = sqlx::query_scalar(
+        "SELECT payload FROM usage_logs WHERE event = 'prep_chat_tool' ORDER BY id",
+    )
+    .fetch_all(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    assert_eq!(logged[0]["reason_code"], "bad_arguments");
 }
 
 #[tokio::test]
