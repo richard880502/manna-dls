@@ -7,6 +7,7 @@ import type { WsAudience, WsLevel, WsSheet, WsSheetBlock, WsVersionRestored, WsV
 import { Dialog } from "../Dialog";
 import { ErrorText } from "../common";
 import { SheetPreview } from "../prep/SheetPreview";
+import { useLoad } from "../../lib/useLoad";
 
 /**
  * 版本紀錄 (docs/API.md「版本紀錄與還原整份學習單」): every version of the whole worksheet, newest
@@ -159,7 +160,6 @@ export function VersionHistoryDialog({
   const [audience, setAudience] = useState<WsAudience>("student");
   const [level, setLevel] = useState<WsLevel | undefined>(undefined);
   const [sheet, setSheet] = useState<{ no: number; sheet: WsSheet } | null>(null);
-  const [current, setCurrent] = useState<{ no: number; level?: WsLevel; audience: WsAudience; sheet: WsSheet } | null>(null);
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -219,24 +219,14 @@ export function VersionHistoryDialog({
     };
   }, [worksheetId, picked, audience, level]);
 
-  // The current version's sheet, used to say what the picked version changed (#597).
-  useEffect(() => {
-    const latestNo = rows?.[0]?.version_no ?? null;
-    if (latestNo === null || picked === latestNo) return undefined;
-    let alive = true;
-    api
-      .worksheetVersionSheet(worksheetId, latestNo, audience, level)
-      .then((s) => {
-        if (!alive) return;
-        setCurrent({ no: latestNo, level, audience, sheet: s });
-      })
-      .catch(() => {
-        // Ignore: the diff line is simply not shown.
-      });
-    return () => {
-      alive = false;
-    };
-  }, [worksheetId, rows, picked, audience, level]);
+  // The current version's sheet in the same view, to say what the picked version changed
+  // (#597). When it does not load, the line is simply not shown.
+  const newest = rows?.[0]?.version_no ?? null;
+  const current = useLoad(
+    () => api.worksheetVersionSheet(worksheetId, newest ?? 0, audience, level),
+    `${worksheetId}:${newest}:${audience}:${level ?? ""}`,
+    { enabled: newest !== null && picked !== newest, optional: true },
+  ).data;
 
   useEffect(() => {
     if (asking) safe.current?.focus();
@@ -465,11 +455,9 @@ export function VersionHistoryDialog({
                 {!isLatest &&
                   latest !== null &&
                   sheet?.no === picked &&
-                  current?.no === latest &&
-                  current.audience === audience &&
-                  current.level === level && (
+                  current && (
                     <p className="ws-history-diff">
-                      {sheetChanges(sheet.sheet, current.sheet, latest) ?? `和目前的第 ${latest} 版內容一樣。`}
+                      {sheetChanges(sheet.sheet, current, latest) ?? `和目前的第 ${latest} 版內容一樣。`}
                     </p>
                   )}
                 <div className="ws-tool-row">
