@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { safeNext } from "./lib/googleLogin";
+import { RouteTitle } from "./lib/routeTitle";
 import { DemoBanner, ErrorText, Loading } from "./components/common";
 import { Layout } from "./components/Layout";
 import { AppProvider, useApp } from "./context/AppContext";
@@ -48,6 +49,7 @@ function RequireAuth({ children }: { children: ReactNode }) {
     if (!authChecked) {
       return (
         <div className="login-shell">
+          <RouteTitle pathname={pathname} search={search} />
           <Loading label="正在確認登入狀態…" />
         </div>
       );

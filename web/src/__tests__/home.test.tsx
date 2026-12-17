@@ -419,6 +419,20 @@ describe("首頁: the community column", () => {
     expect(mineCall?.url).toMatch(/sort=remixed/);
   });
 
+  it("opens the share it shows on the wall, and leaves it closed after a reload of the wall", async () => {
+    signIn();
+    mockApi(communityRoutes());
+    const user = userEvent.setup();
+    const { router } = renderApp("/");
+    const trending = within((await screen.findByRole("heading", { name: "本週熱門" })).closest("section") as HTMLElement);
+    await user.click(await trending.findByRole("link", { name: /雨傘架的故事/ }));
+    const dialog = await screen.findByRole("dialog", { name: "雨傘架的故事" });
+    expect(router.state.location.pathname).toBe("/community");
+    await user.click(within(dialog).getByRole("button", { name: /關閉/ }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(router.state.location.state).toBeNull();
+  });
+
   it("says so when nothing was shared yet", async () => {
     signIn();
     mockApi(
