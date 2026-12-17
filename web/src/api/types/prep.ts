@@ -184,6 +184,8 @@ export interface PrepChatResult {
   version_no: number | null;
   /** 這一輪的修改目前還能整輪復原 */
   undoable: boolean;
+  /** 這一輪之後學習單又改過，所以不能整輪復原了（讀取時計算；能復原或本來就不能復原時省略） */
+  undo_blocked?: boolean;
   /** 老師已經復原了這一輪；未復原時可省略 */
   undone?: boolean;
   tool_calls: number;

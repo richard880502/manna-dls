@@ -76,6 +76,7 @@ interface PrepChatResult {
   not_applied: Array<{ label: string; reason: string }>;
   version_no: number | null;      // 這一輪寫成的版本；沒有修改（或只重畫圖）是 null
   undoable: boolean;              // 這一輪的修改目前還能整輪復原（讀取時依學習單現況計算）
+  undo_blocked?: boolean;         // 這一輪之後學習單又改過、不能整輪復原時才有（true）；卡片說明原因並指向版本紀錄
   tool_calls: number;             // 執行的工具呼叫數（含失敗的；不含被上限擋掉的）
 }
 ```

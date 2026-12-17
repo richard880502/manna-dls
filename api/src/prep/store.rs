@@ -1408,7 +1408,8 @@ pub async fn session(state: &AppState, id: i64) -> AppResult<Session> {
     });
     let ocrs = turn_ocrs(&state.db, &waiting).await?;
     for mut r in rows {
-        // 「這一輪的修改目前還能整輪復原」: the blocks it changed are still as it left them.
+        // 「這一輪的修改目前還能整輪復原」: the blocks it changed are still as it left them;
+        // when they are not, `undo_blocked` says so (the card explains it and points to 版本紀錄).
         if r.kind == TurnKind::Chat && r.result.as_ref().is_some_and(|v| v["undoable"] == true) {
             let ws_id = r
                 .chat_undo
@@ -1435,6 +1436,7 @@ pub async fn session(state: &AppState, id: i64) -> AppResult<Session> {
             if !ok {
                 if let Some(result) = r.result.as_mut() {
                     result["undoable"] = serde_json::json!(false);
+                    result["undo_blocked"] = serde_json::json!(true);
                 }
             }
         }

@@ -40,7 +40,7 @@ export function ChatCard({
   /** 版本紀錄 restored a version from here: the page reads the worksheet again. */
   onVersionRestored?: () => void;
 }) {
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyAt, setHistoryAt] = useState<number | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [undoing, setUndoing] = useState(false);
   const answerRef = useRef<HTMLDivElement>(null);
@@ -93,7 +93,7 @@ export function ChatCard({
           </ul>
           {result.version_no !== null &&
             (worksheetId ? (
-              <button type="button" className="text-link" onClick={() => setHistoryOpen(true)}>
+              <button type="button" className="text-link" onClick={() => setHistoryAt(result.version_no!)}>
                 產生了第 {result.version_no} 版
               </button>
             ) : (
@@ -160,13 +160,27 @@ export function ChatCard({
           )}
         </div>
       )}
-      {historyOpen && worksheetId && result.version_no !== null && (
+      {result.version_no !== null && !result.undoable && result.undo_blocked && !result.undone && (
+        <p className="quiet-note prep-undo-blocked">
+          這一輪之後學習單又改過，所以不能整輪復原。
+          {worksheetId && result.version_no > 1 && (
+            <>
+              要回到這一輪之前的樣子，可以
+              <button type="button" className="text-link" onClick={() => setHistoryAt(result.version_no! - 1)}>
+                到版本紀錄看第 {result.version_no - 1} 版
+              </button>
+              ，再按「還原成這一版」。
+            </>
+          )}
+        </p>
+      )}
+      {historyAt !== null && worksheetId && (
         <VersionHistoryDialog
           worksheetId={worksheetId}
-          initialVersionNo={result.version_no}
-          onClose={() => setHistoryOpen(false)}
+          initialVersionNo={historyAt}
+          onClose={() => setHistoryAt(null)}
           onRestored={() => {
-            setHistoryOpen(false);
+            setHistoryAt(null);
             onVersionRestored?.();
           }}
         />
