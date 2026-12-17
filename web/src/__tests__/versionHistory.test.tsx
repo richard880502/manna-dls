@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WsSheet, WsVersionRow } from "../api/types";
+import { groupVersions, sheetChanges } from "../components/worksheet/VersionHistory";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { prepConfig } from "../lib/prep";
 import {
@@ -100,22 +101,26 @@ describe("版本紀錄", () => {
     const dialog = await openDialog(user);
     const list = await within(dialog).findByRole("list", { name: "學習單的版本" });
     const items = within(list).getAllByRole("listitem");
-    expect(items).toHaveLength(4);
+    // The empty first version (only learning objectives) is not listed at all.
+    expect(items).toHaveLength(3);
     expect(items[0]).toHaveTextContent("第 4 版：手動編輯");
     expect(items[0]).toHaveTextContent("目前");
     expect(items[1]).toHaveTextContent("第 3 版：Manna 產生");
     expect(items[2]).toHaveTextContent("第 2 版：手動編輯");
-    expect(items[3]).toHaveTextContent("第 1 版：建立（還沒有內容）");
-    // The newest earlier version that has content is shown first; its sheet is the one asked for.
-    await waitFor(() => expect(api.callsTo("GET", `${WS}/versions/3/sheet`)).toHaveLength(1));
+    // The dialog opens on the current version: it is selected, and cannot be restored.
+    expect(within(list).getByRole("button", { name: /第 4 版/ })).toHaveAttribute("aria-current", "true");
+    expect(within(dialog).getByRole("button", { name: "還原成這一版" })).toBeDisabled();
+    await waitFor(() => expect(api.callsTo("GET", `${WS}/versions/4/sheet`)).toHaveLength(1));
     expect(await within(dialog).findByRole("article", { name: /學生版/ })).toBeInTheDocument();
-    await user.click(within(list).getByRole("button", { name: /第 1 版/ }));
-    await waitFor(() => expect(api.callsTo("GET", `${WS}/versions/1/sheet`)).toHaveLength(1));
-    expect(new URL(api.callsTo("GET", `${WS}/versions/1/sheet`)[0]!.url, "http://x").searchParams.get("audience")).toBe(
+    await user.click(within(list).getByRole("button", { name: /第 2 版/ }));
+    await waitFor(() => expect(api.callsTo("GET", `${WS}/versions/2/sheet`)).toHaveLength(1));
+    expect(new URL(api.callsTo("GET", `${WS}/versions/2/sheet`)[0]!.url, "http://x").searchParams.get("audience")).toBe(
       "student",
     );
+    // What the picked version changed against the current one is spelled out (#597).
+    expect(await within(dialog).findByText(/^和目前的第 \d+ 版/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole("radio", { name: "教師版" }));
-    await waitFor(() => expect(api.callsTo("GET", `${WS}/versions/1/sheet`)).toHaveLength(2));
+    await waitFor(() => expect(api.callsTo("GET", `${WS}/versions/2/sheet`)).toHaveLength(2));
     // An empty version (only learning objectives) cannot be restored either.
     expect(within(dialog).getByRole("button", { name: "還原成這一版" })).toBeDisabled();
     expect(within(dialog).getByText("這一版沒有任何區塊，不能還原。")).toBeInTheDocument();
@@ -138,6 +143,9 @@ describe("版本紀錄", () => {
     const user = userEvent.setup();
     renderApp("/prep/7");
     const dialog = await openDialog(user);
+    // The dialog opens on the current version, so pick the version to restore first.
+    const list = await within(dialog).findByRole("list", { name: "學習單的版本" });
+    await user.click(within(list).getByRole("button", { name: /第 3 版/ }));
     await user.click(await within(dialog).findByRole("button", { name: "還原成這一版" }));
     const safe = within(dialog).getByRole("button", { name: "不要還原" });
     await waitFor(() => expect(safe).toHaveFocus());
@@ -166,6 +174,8 @@ describe("版本紀錄", () => {
     const user = userEvent.setup();
     renderApp("/prep/7");
     const dialog = await openDialog(user);
+    const list = await within(dialog).findByRole("list", { name: "學習單的版本" });
+    await user.click(within(list).getByRole("button", { name: /第 3 版/ }));
     await user.click(await within(dialog).findByRole("button", { name: "還原成這一版" }));
     await user.click(within(dialog).getByRole("button", { name: "還原" }));
     expect(await within(dialog).findByText(WHY)).toBeInTheDocument();
@@ -202,8 +212,41 @@ describe("版本紀錄", () => {
     const order = api.calls.map((c) => `${c.method} ${c.path}`);
     expect(order.indexOf(`PUT ${WS}`)).toBeGreaterThan(-1);
     expect(order.indexOf(`PUT ${WS}`)).toBeLessThan(order.indexOf(`GET ${WS}/versions`));
+    const list = await within(dialog).findByRole("list", { name: "學習單的版本" });
+    await user.click(within(list).getByRole("button", { name: /第 3 版/ }));
     await user.click(await within(dialog).findByRole("button", { name: "還原成這一版" }));
     await user.click(within(dialog).getByRole("button", { name: "還原" }));
     await waitFor(() => expect(screen.getByRole("textbox", { name: "題目 1" })).toHaveValue("Back to the old one"));
+  });
+
+  it("describes what an older version changed against the current one", () => {
+    const base = sheet("student");
+    const c = base.blocks[0]!;
+    const d = { ...c, id: "b3", label: "D", title: "Paragraph 2" };
+    const wrap = { ...c, id: "b4", label: "", title: "Wrap-up" };
+    const older: WsSheet = { ...base, blocks: [c, d] };
+    const current: WsSheet = {
+      ...base,
+      blocks: [{ ...c, items: c.items.map((it, j) => (j === 0 ? { ...it, prompt: "Changed." } : it)) }, wrap],
+    };
+    expect(sheetChanges(older, current, 4)).toBe(
+      "和目前的第 4 版比：C 區改了第 1 題；目前版本沒有 D 區；目前版本多了「Wrap-up」。",
+    );
+    expect(sheetChanges(older, older, 4)).toBeNull();
+    // Only the instructions differ: said as such, with no question numbers.
+    const reworded: WsSheet = { ...base, blocks: [{ ...c, title: "Paragraph one" }, d] };
+    expect(sheetChanges(older, reworded, 4)).toBe("和目前的第 4 版比：C 區的說明或步驟不同。");
+  });
+
+  it("folds consecutive small automatic changes into one group", () => {
+    const rows: WsVersionRow[] = [
+      { version_no: 5, cause: "edit", source: null, snapshot: null, empty: false, created_at: "2026-11-25T10:00:00Z" },
+      { version_no: 4, cause: "edit", source: null, snapshot: null, empty: false, created_at: "2026-11-25T09:30:00Z" },
+      { version_no: 3, cause: "vocabulary", source: null, snapshot: null, empty: false, created_at: "2026-11-25T09:00:00Z" },
+      { version_no: 2, cause: "generate", source: null, snapshot: null, empty: false, created_at: "2026-11-25T08:30:00Z" },
+    ];
+    const entries = groupVersions(rows);
+    expect(entries.map((e) => e.kind)).toEqual(["row", "group", "row"]);
+    expect(entries[1]).toMatchObject({ kind: "group", key: 4, rows: [{ version_no: 4 }, { version_no: 3 }] });
   });
 });
