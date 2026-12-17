@@ -284,6 +284,44 @@ pub(crate) fn mentions_frame(text: &str) -> bool {
     FRAME_POINTER.is_match(text)
 }
 
+/// A hint that is really a sentence starter (「Start with: The writer …」「Begin with "In
+/// paragraph 2, …"」「Sentence starter: …」): the lead and the text after it.
+static STARTER_HINT: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(
+        r#"(?is)^\s*(?:(?:you\s+(?:can|could|may)|try\s+to)\s+)?(?:(?:start|begin)(?:\s+your\s+(?:answer|sentence|response))?\s+with(?:\s*[:：]\s*(?P<text>.+)|\s+(?P<quoted>["“'‘].+?["”'’])\s*[.!]?)|(?:sentence\s+)?(?:starters?|frames?)\s*[:：]\s*(?P<named>.+))$"#,
+    )
+    .expect("valid regex")
+});
+
+/// Dots that stand for the part the student fills in.
+static TRAILING_DOTS: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r"\s*(?:…|\.{3,})\s*").expect("valid regex"));
+
+/// The sentence frame a hint really is, when the model wrote a sentence starter as the hint
+/// (「Start with: The writer …」, issue #597): the text after the lead, every 「…」 a `___`
+/// blank (one is added at the end when there is none) and a full stop at the end. `None` for a
+/// hint that only says where to begin (「Start with the first paragraph.」).
+pub(crate) fn starter_frame(hint: &str) -> Option<String> {
+    let caps = STARTER_HINT.captures(hint.trim())?;
+    let rest = ["text", "quoted", "named"]
+        .iter()
+        .find_map(|name| caps.name(name))?
+        .as_str();
+    let rest = rest.trim().trim_matches(['"', '“', '”', '\'', '‘', '’']);
+    let rest = TRAILING_DOTS.replace_all(rest, " ___ ");
+    let mut frame = rest.split_whitespace().collect::<Vec<_>>().join(" ");
+    if frame.is_empty() {
+        return None;
+    }
+    if !has_blank_marker(&frame) {
+        frame.push_str(" ___");
+    }
+    if !frame.ends_with(['.', '!', '?']) {
+        frame.push('.');
+    }
+    Some(frame)
+}
+
 /// The opening or closing sentence that more than half of these frames share (three frames or
 /// more), as the first of them wrote it: 「Hello, everyone. … Thank you.」 under every question,
 /// where each question should open and close in its own natural way (issue #272). A sentence
@@ -690,5 +728,48 @@ mod share_frame_tests {
                 SHARE_FRAMES[1].text,
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod starter_frame_tests {
+    use super::starter_frame;
+
+    #[test]
+    fn a_starter_written_as_a_hint_becomes_a_frame() {
+        for (hint, frame) in [
+            ("Start with: The writer …", "The writer ___."),
+            (
+                "Begin with \"In paragraph 2, the author...\"",
+                "In paragraph 2, the author ___.",
+            ),
+            (
+                "Sentence starter: The main idea is ___ because ___.",
+                "The main idea is ___ because ___.",
+            ),
+            ("You can start with: I think", "I think ___."),
+            ("Start with: First, ___", "First, ___."),
+            (
+                "start your answer with：“The text says …”",
+                "The text says ___.",
+            ),
+            ("Try to begin with 'I notice …'", "I notice ___."),
+        ] {
+            assert_eq!(starter_frame(hint).as_deref(), Some(frame), "{hint}");
+        }
+    }
+
+    #[test]
+    fn a_clue_about_where_to_begin_is_not_a_starter() {
+        for hint in [
+            "Start with the first paragraph.",
+            "Begin with the title, then read paragraph 2.",
+            "Look at paragraph 2.",
+            "Start with:",
+            // A quoted opening with more directions after it is not a frame on its own.
+            "Start with \"The writer\" and explain why.",
+        ] {
+            assert_eq!(starter_frame(hint), None, "{hint}");
+        }
     }
 }

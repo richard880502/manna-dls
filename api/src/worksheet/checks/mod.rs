@@ -43,7 +43,7 @@ mod warmup;
 
 pub(crate) use super::frames::{
     greeting_frame, has_blank_marker, mentions_frame, repeated_frame_end, sentence_frame_only,
-    split_directions, split_frames, word_count, BLANK_MARKER,
+    split_directions, split_frames, starter_frame, word_count, BLANK_MARKER,
 };
 pub use super::frames::{open_format, without_own_number, BLANK, FRAME_TASK};
 pub use bloom::{
