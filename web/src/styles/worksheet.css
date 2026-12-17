@@ -1758,7 +1758,20 @@ button.bloom-seg:focus-visible {
 
 .ws-history-ask,
 .ws-history-actions {
+  position: sticky;
+  bottom: 0;
   margin-top: var(--space-sm);
+}
+
+.ws-history-actions {
+  padding-block: var(--space-xs);
+  background: var(--color-paper);
+}
+
+.ws-history-diff {
+  margin: 0 0 var(--space-xs);
+  color: var(--color-ink-2);
+  font-size: var(--text-sm);
 }
 
 .ws-history-ask {
@@ -1766,6 +1779,47 @@ button.bloom-seg:focus-visible {
   border: var(--rule-hair) solid var(--color-warn-rule);
   border-radius: var(--radius-control);
   background: var(--color-warn-wash);
+}
+
+/* 版本紀錄 fills its large dialog (#597): the list and the sheet scroll on their own, so the
+   restore row stays in view. */
+@media (min-width: 47.5rem) {
+  .dialog.is-large.ws-history-dialog {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .dialog.is-large.ws-history-dialog .ws-history {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .dialog.is-large.ws-history-dialog .ws-history-body {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .dialog.is-large.ws-history-dialog .ws-history-side {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .dialog.is-large.ws-history-dialog .ws-history-list {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+  }
+
+  .dialog.is-large.ws-history-dialog .ws-history-preview {
+    max-height: none;
+    overflow: auto;
+  }
 }
 
 .prep-sheet-wrap {

@@ -3,10 +3,11 @@ import { InlineConfirm } from "../InlineConfirm";
 import { SheetViewPicker } from "./SheetViewPicker";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "../../api/client";
-import type { WsAudience, WsLevel, WsSheet, WsVersionRestored, WsVersionRow } from "../../api/types";
+import type { WsAudience, WsLevel, WsSheet, WsSheetBlock, WsVersionRestored, WsVersionRow } from "../../api/types";
 import { Dialog } from "../Dialog";
 import { ErrorText } from "../common";
 import { SheetPreview } from "../prep/SheetPreview";
+import { useLoad } from "../../lib/useLoad";
 
 /**
  * 版本紀錄 (docs/API.md「版本紀錄與還原整份學習單」): every version of the whole worksheet, newest
@@ -52,17 +53,20 @@ export function versionLabel(
   }
 }
 
-/** One line of the list: a version, or several consecutive 手動編輯 versions folded together. */
+/** One line of the list: a version, or several consecutive small automatic changes folded together. */
 type Entry = { kind: "row"; row: WsVersionRow } | { kind: "group"; key: number; rows: WsVersionRow[] };
 
+/** Causes that fold into a run when they are small automatic changes (no snapshot). */
+export const FOLDED_CAUSES = ["edit", "vocabulary", "pictures"] as const;
 
 /**
- * Consecutive manual edits (`cause = "edit"`, no snapshot) become one group, so autosave does not
- * bury the versions that matter. The newest version always stays a row of its own (it says 目前),
- * and a lone edit stays a row. `rows` are newest first.
+ * Consecutive small automatic changes (`cause` in FOLDED_CAUSES, no snapshot) become one group, so
+ * autosave does not bury the versions that matter. The newest version always stays a row of its own
+ * (it says 目前), and a lone change stays a row. `rows` are newest first.
  */
 export function groupVersions(rows: WsVersionRow[]): Entry[] {
-  const plain = (r: WsVersionRow, i: number) => i > 0 && r.cause === "edit" && !r.snapshot;
+  const plain = (r: WsVersionRow, i: number) =>
+    i > 0 && !r.snapshot && (FOLDED_CAUSES as readonly string[]).includes(r.cause);
   const out: Entry[] = [];
   let run: WsVersionRow[] = [];
   const flushRun = () => {
@@ -79,6 +83,52 @@ export function groupVersions(rows: WsVersionRow[]): Entry[] {
   });
   flushRun();
   return out;
+}
+
+/**
+ * What a version changed against the current one, block by block (#597): 「和目前的第 5 版比：
+ * C 區改了第 1、3 題；B 區的說明或步驟不同；目前版本沒有 D 區；目前版本多了「Wrap-up」。」
+ * null when they are the same.
+ */
+export function sheetChanges(older: WsSheet, current: WsSheet, currentNo: number): string | null {
+  const nameOf = (b: WsSheetBlock) => (b.label ? `${b.label} 區` : `「${b.title}」`);
+  // 「目前版本沒有 D 區」, but 「目前版本多了「Wrap-up」」: no space before a bracket.
+  const after = (lead: string, b: WsSheetBlock) => (b.label ? `${lead} ${nameOf(b)}` : `${lead}${nameOf(b)}`);
+  const parts: string[] = [];
+  const olderIds = new Set(older.blocks.map((b) => b.id));
+
+  for (const b of older.blocks) {
+    const name = nameOf(b);
+    const match = current.blocks.find((c) => c.id === b.id);
+    if (!match) {
+      parts.push(after("目前版本沒有", b));
+      continue;
+    }
+    const olderById = new Map(b.items.map((it, i) => [it.id, { it, i }]));
+    const matchById = new Map(match.items.map((it, i) => [it.id, { it, i }]));
+    const changed: number[] = [];
+    for (const [id, { it, i }] of olderById) {
+      const other = matchById.get(id);
+      if (!other || JSON.stringify(it) !== JSON.stringify(other.it)) changed.push(i + 1);
+    }
+    for (const [id, { i }] of matchById) {
+      if (!olderById.has(id)) changed.push(i + 1);
+    }
+    if (changed.length > 0) {
+      const unique = [...new Set(changed)].sort((a, b) => a - b);
+      parts.push(`${name}改了第 ${unique.join("、")} 題`);
+    } else {
+      const { items: _oi, ...olderRest } = b;
+      const { items: _mi, ...matchRest } = match;
+      if (JSON.stringify(olderRest) !== JSON.stringify(matchRest)) parts.push(`${name}的說明或步驟不同`);
+    }
+  }
+  for (const b of current.blocks) {
+    if (!olderIds.has(b.id)) parts.push(after("目前版本多了", b));
+  }
+
+  if (parts.length === 0) return null;
+  return `和目前的第 ${currentNo} 版比：${parts.join("；")}。`;
 }
 
 export function VersionHistoryDialog({
@@ -135,10 +185,7 @@ export function VersionHistoryDialog({
       if (!alive) return;
       setRows(list);
       const want = initialRef.current;
-      const start =
-        want !== undefined && list.some((r) => r.version_no === want)
-          ? want
-          : (list.slice(1).find((r) => !r.empty)?.version_no ?? list[1]?.version_no ?? list[0]?.version_no ?? null);
+      const start = want !== undefined && list.some((r) => r.version_no === want) ? want : (list[0]?.version_no ?? null);
       setPicked(start);
       // The folded group the picked version is in starts open.
       const holder = groupVersions(list).find((e) => e.kind === "group" && e.rows.some((r) => r.version_no === start));
@@ -172,6 +219,15 @@ export function VersionHistoryDialog({
     };
   }, [worksheetId, picked, audience, level]);
 
+  // The current version's sheet in the same view, to say what the picked version changed
+  // (#597). When it does not load, the line is simply not shown.
+  const newest = rows?.[0]?.version_no ?? null;
+  const current = useLoad(
+    () => api.worksheetVersionSheet(worksheetId, newest ?? 0, audience, level),
+    `${worksheetId}:${newest}:${audience}:${level ?? ""}`,
+    { enabled: newest !== null && picked !== newest, optional: true },
+  ).data;
+
   useEffect(() => {
     if (asking) safe.current?.focus();
   }, [asking]);
@@ -194,8 +250,8 @@ export function VersionHistoryDialog({
       !rows
         ? []
         : onlySnapshots
-          ? rows.filter((r) => r.snapshot).map((r) => ({ kind: "row", row: r }))
-          : groupVersions(rows),
+          ? rows.filter((r) => r.snapshot && !(r.cause === "created" && r.empty)).map((r) => ({ kind: "row", row: r }))
+          : groupVersions(rows.filter((r) => !(r.cause === "created" && r.empty))),
     [rows, onlySnapshots],
   );
 
@@ -284,7 +340,14 @@ export function VersionHistoryDialog({
   }
 
   return (
-    <Dialog title="版本紀錄" size="large" returnFocus={returnFocus} onClose={onClose} busy={busy}>
+    <Dialog
+      title="版本紀錄"
+      size="large"
+      className="ws-history-dialog"
+      returnFocus={returnFocus}
+      onClose={onClose}
+      busy={busy}
+    >
       <div className="ws-history" lang="zh-Hant">
         {!rows && !error && <p className="quiet-note">載入中…</p>}
         <ErrorText message={error} />
@@ -321,7 +384,9 @@ export function VersionHistoryDialog({
                             })
                           }
                         >
-                          手動編輯 ×{e.rows.length}，{clock(first.created_at)} 到 {clock(e.rows[0]!.created_at)}
+                          {e.rows.every((r) => r.cause === "edit")
+                            ? `手動編輯 ×${e.rows.length}，${clock(first.created_at)} 到 ${clock(e.rows[0]!.created_at)}`
+                            : `小修改 ×${e.rows.length}（手動編輯、字詞、圖片），${clock(first.created_at)} 到 ${clock(e.rows[0]!.created_at)}`}
                         </button>
                         {expanded && <ol className="ws-history-sublist">{e.rows.map(renderRow)}</ol>}
                       </li>
@@ -387,6 +452,14 @@ export function VersionHistoryDialog({
                     )}
                   </div>
                 )}
+                {!isLatest &&
+                  latest !== null &&
+                  sheet?.no === picked &&
+                  current && (
+                    <p className="ws-history-diff">
+                      {sheetChanges(sheet.sheet, current, latest) ?? `和目前的第 ${latest} 版內容一樣。`}
+                    </p>
+                  )}
                 <div className="ws-tool-row">
                   <SheetViewPicker
                     audience={{ current: audience, onChange: setAudience }}
