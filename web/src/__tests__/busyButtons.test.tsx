@@ -15,6 +15,8 @@ const card = {
   saves: 0,
   remixes: 0,
   output: "worksheet",
+  levels: ["standard"],
+  shared_at: "2026-11-20T08:00:00Z",
   cover: null,
 } as unknown as CommunityCard;
 
