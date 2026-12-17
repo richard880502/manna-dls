@@ -250,6 +250,22 @@ export interface OpenedPrepSession {
   created: boolean;
 }
 
+/** 滿意度調查 (#616)：一個做出來的結果一列；skipped 是略過且還沒給分。 */
+export interface PrepTurnRating {
+  score: number | null;
+  reasons: string[];
+  comment: string | null;
+  skipped: boolean;
+  worksheet_version_no: number | null;
+}
+
+/** 存滿意度 (#616)：score 1–5；reasons 用代碼；comment ≤500 字（空字樣當沒寫）。 */
+export interface SavePrepRatingRequest {
+  score: number;
+  reasons?: string[];
+  comment?: string | null;
+}
+
 export interface PrepTurn {
   id: number;
   seq: number;
@@ -282,6 +298,10 @@ export interface PrepTurn {
   progress: RunProgress | null;
   /** 這一輪是不是用模型盲測 (#615) 裡被比較的模型跑的（只有布林，沒有模型名稱） */
   compared: boolean;
+  /** 這一輪的結果要不要問滿意度 (#616)：盲測比較的模型、已完成、且是學習單／評量／分層／課堂活動／教學套件 */
+  rateable: boolean;
+  /** 老師對這一輪的滿意度 (#616)；還沒問過沒有這一欄 */
+  rating?: PrepTurnRating;
 }
 
 /** 對話的出題選項：之後在對話裡做的每一份學習單都帶入（settings 的同名欄位）。 */

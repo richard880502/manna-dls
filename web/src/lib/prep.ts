@@ -139,6 +139,7 @@ export function sourceTurn(session: PrepSession): PrepTurn | null {
     created_at: session.created_at,
     finished_at: session.created_at,
     compared: false,
+    rateable: false,
     progress: null,
   };
 }

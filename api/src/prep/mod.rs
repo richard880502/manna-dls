@@ -25,6 +25,7 @@ pub mod plan;
 pub mod plan_ask;
 pub mod plan_part;
 pub mod plan_save;
+pub mod rating;
 pub mod resources;
 pub mod revision;
 pub mod run;

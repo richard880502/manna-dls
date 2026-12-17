@@ -12,6 +12,7 @@ mod prep_activity_edit;
 mod prep_bloom;
 mod prep_chat;
 mod prep_image_upload;
+mod prep_rating;
 mod prep_sessions;
 mod progress;
 mod siop_selfcheck;

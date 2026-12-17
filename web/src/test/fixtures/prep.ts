@@ -21,6 +21,7 @@ export function prepTurn(overrides: Partial<PrepTurn> = {}): PrepTurn {
     created_at: STARTED_AT,
     finished_at: "2026-11-15T08:01:00Z",
     compared: false,
+    rateable: false,
     ...overrides,
   };
 }

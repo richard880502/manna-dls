@@ -571,6 +571,18 @@ pub fn api_router() -> Router<AppState> {
             "/prep-sessions/{id}/turns/{turn_id}/siop-check",
             get(prep::siop_check).post(prep::rerun_siop_check),
         )
+        .route(
+            "/prep-sessions/{id}/turns/{turn_id}/rating/shown",
+            post(prep::rating_shown),
+        )
+        .route(
+            "/prep-sessions/{id}/turns/{turn_id}/rating",
+            put(prep::rating_save),
+        )
+        .route(
+            "/prep-sessions/{id}/turns/{turn_id}/rating/skip",
+            post(prep::rating_skip),
+        )
         // material library, original files and annotations (Phase 2.2)
         .route("/materials", get(library::list).post(library::create))
         .route("/materials/split-preview", post(library::split_preview))

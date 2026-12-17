@@ -63,6 +63,8 @@ interface PrepTurn {
                                    // 還沒有（這一輪還在跑、失敗了，或是在檢核功能之前做的）是 null。其他種類沒有這一欄
   plan_edited_at?: string;         // activity／kit：老師最後一次逐部分修改課堂活動的時間（#351）；沒改過就沒有這一欄
   compared: boolean;               // 模型盲測 (#615)：這一輪用了比較中的模型（docs/api/worksheets.md「模型盲測」）
+  rateable: boolean;               // 滿意度調查 (#616)：可以評分（用了比較中的模型、done、是做出結果的種類）
+  rating?: Rating;                 // 滿意度調查 (#616)：有評分紀錄（出現過、評過或略過）才有這一欄
 }
 interface PrepSession extends PrepSessionSummary {
   turns: PrepTurn[];               // 依 seq
@@ -143,6 +145,9 @@ interface WorksheetSummary { /* …既有欄位… */ prep_session_id: number | 
 | POST | `/api/prep-sessions/:id/turns/:turn_id/plan/ask` | `{ part, index?, request }` | 200 `{ reply, before, after \| null, interaction_id }`：**問 Manna** 課堂活動的一部分（見 `activity`） |
 | GET | `/api/prep-sessions/:id/turns/:turn_id/siop-check` | – | 這一輪最新的 `SiopCheck`（檢核中時輪詢）；還沒有 → 404（見「SIOP 自我檢核」） |
 | POST | `/api/prep-sessions/:id/turns/:turn_id/siop-check` | `{}` | 202 `SiopCheck`（新的一次，`running`）：再試一次或重新檢核 |
+| POST | `/api/prep-sessions/:id/turns/:turn_id/rating/shown` | `{}` | 200 `Rating`：評分第一次出現時記一筆（見「滿意度調查」） |
+| PUT | `/api/prep-sessions/:id/turns/:turn_id/rating` | `{score, reasons?, comment?}` | 200 `Rating`：存分數、原因與留言 |
+| POST | `/api/prep-sessions/:id/turns/:turn_id/rating/skip` | `{}` | 200 `Rating`：這次不評 |
 
 **建立對話**
 
@@ -299,6 +304,20 @@ interface PrepChatResult {
 ## usage_logs 新事件
 
 `prep_session_created`（`session_id`、`kind`、`material_id`、`class_id`、`unit_id`、`template_id`、`entry`、`ui_version`）、`prep_session_deleted`（`session_id`、`worksheet_ids`：一起刪除的學習單）、`prep_turn_created`（`session_id`、`turn_id`、`kind`）、`prep_kit_exported`（`session_id`、`turn_id`、`worksheet_id`、`version_no`、`has_plan`、`bytes`）、`prep_activity_exported`（`session_id`、`turn_id`、`bytes`）、`siop_check_rerun`（`session_id`、`turn_id`、`run_no`：教師按了再試一次、重新檢核或開始檢核）。對話做出的學習單照常記 `worksheet_created`（多了 `prep_session_id`）與 `worksheet_generated`。
+
+## 滿意度調查（#616，Migration `0115_prep_turn_ratings.sql`）
+
+模型盲測（#615）進行時，用比較中的模型做出來的結果後面多一列「這次的結果你滿意嗎？」1–5 分（`web/src/components/prep/RatingBar.tsx`）。程式在 `api/src/prep/rating.rs`。
+
+- **哪些輪次**：`rateable` = 這一輪用了比較中的模型（`blind_model_id` 不是 null）、`done`、是 `worksheet`／`assessment`／`comprehension`／`tiered`／`activity`／`kit`。對話、找資源、不列入比較（`blind_excluded`）的輪次不問。
+- **`Rating`**：`{ score: number | null, reasons: string[], comment: string | null, skipped: boolean, worksheet_version_no: number | null }`。`skipped` = 略過而且沒有分數。不含模型名稱或編號。
+- **原因代碼**（依這個順序存、去重）：`difficulty`（太難或太簡單）、`wrong_content`（內容有錯）、`off_text`（和課文無關）、`not_as_asked`（沒照我的要求）、`format`（格式不好）、`too_slow`（等太久）。
+- `POST …/rating/shown`：沒有紀錄時新增一筆（`shown_at`，算回答率用），有了就不動。
+- `PUT …/rating`：存分數、原因、留言（去掉頭尾空白，空的存 null，最多 500 字）與學習單當時最新的版本號 `worksheet_version_no`（看老師是改過才評，還是一做好就評；課堂活動是 null）。第一次存的時間是 `rated_at`；之前略過的會清掉略過。400：分數不是 1–5（「分數要是 1 到 5。」）、不認得的原因（「不認得的原因：…」）、留言超過 500 字（「留言最多 500 字。」）、多出的欄位。
+- `POST …/rating/skip`：記下略過（已經有分數的保留分數）。頁面收成一行「已略過評分。」，按「我要評分」可以再評。
+- 三個端點：對話或輪次不是這位老師的 → 404；這一輪不能評分 → 409「這個結果不需要評分。」。
+- `usage_logs`：每次 PUT 與 skip 記 `prep_turn_rated` `{ session_id, turn_id, score, reasons, commented, skipped }`（不記留言內容、不記模型）。
+- 頁面：按一個分數就存（連同目前的原因與留言）；原因按一下就存；留言按「儲存留言」存。存失敗時選的都留著，顯示「沒有存到，請再按一次。」。五個分數是一組 `radiogroup`，左右方向鍵在分數之間移動。
 
 ## SIOP 自我檢核
 
