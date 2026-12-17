@@ -3,6 +3,7 @@ import { MannaWorking } from "../common";
 import { MaterialFixButtons } from "../material/LongMaterial";
 import { REGENERATE, RETRY } from "../../lib/longMaterial";
 import { ActivityDownload, KitDownload } from "./KitDownload";
+import { RatingBar } from "./RatingBar";
 import { SiopCheckPanel } from "./SiopCheckPanel";
 import { ActivityCard } from "./ActivityCard";
 import { ChatCard } from "./ChatCard";
@@ -108,6 +109,7 @@ export function TurnResult({
         {(turn.worksheet || turn.status === "running") && sheetSummary()}
         {turn.status === "failed" && failed()}
         <SiopCheckPanel sessionId={id} turn={turn} quiet={stepsShown} />
+        {turn.rateable && <RatingBar sessionId={id} turn={turn} />}
       </div>
     );
   }
@@ -117,6 +119,7 @@ export function TurnResult({
         {sheetSummary()}
         {turn.status === "failed" && failed()}
         <SiopCheckPanel sessionId={id} turn={turn} quiet={stepsShown} />
+        {turn.rateable && <RatingBar sessionId={id} turn={turn} />}
       </>
     );
   }
@@ -137,6 +140,7 @@ export function TurnResult({
         <ActivityDownload sessionId={id} turnId={turn.id} />
         <ActivityCard plan={plan} interactionId={turn.interaction_id} edit={{ sessionId: id, turnId: turn.id, locked, refresh, editedAt: turn.plan_edited_at }} />
         <SiopCheckPanel sessionId={id} turn={turn} quiet={stepsShown} />
+        {turn.rateable && <RatingBar sessionId={id} turn={turn} />}
       </div>
     );
   }

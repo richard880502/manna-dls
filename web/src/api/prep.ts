@@ -12,7 +12,9 @@ import type {
   PrepSession,
   PrepSessionList,
   PrepTurn,
+  PrepTurnRating,
   SavePlanPartRequest,
+  SavePrepRatingRequest,
   UpdatePrepSessionRequest,
 } from "./types";
 import { del, download, downloadBlob, formOf, get, post, put, request } from "./http";
@@ -64,4 +66,13 @@ export const prepApi = {
     downloadBlob(`/prep-sessions/${id}/images/${imageId}`, "image.jpg"),
   /** 拿掉還沒送出的圖 */
   deletePrepImage: (id: number, imageId: number) => del<OkResponse>(`/prep-sessions/${id}/images/${imageId}`),
+  /** 滿意度調查 (#616)：問題第一次出現時呼叫一次；已經問過就什麼都不做（200） */
+  showRating: (id: number, turnId: number) =>
+    post<PrepTurnRating>(`/prep-sessions/${id}/turns/${turnId}/rating/shown`, {}),
+  /** 存分數、原因與留言；略過之後再評分也算評過（200） */
+  saveRating: (id: number, turnId: number, body: SavePrepRatingRequest) =>
+    put<PrepTurnRating>(`/prep-sessions/${id}/turns/${turnId}/rating`, body),
+  /** 這次不評（200） */
+  skipRating: (id: number, turnId: number) =>
+    post<PrepTurnRating>(`/prep-sessions/${id}/turns/${turnId}/rating/skip`, {}),
 };

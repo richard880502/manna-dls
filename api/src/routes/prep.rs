@@ -1263,3 +1263,41 @@ pub async fn save_plan_part(
         .map(Json)
         .ok_or_else(|| AppError::not_found(store::MSG_TURN_NOT_FOUND))
 }
+
+/// `POST /api/prep-sessions/:id/turns/:turn_id/rating/shown`: records that the 滿意度調查 question
+/// was first shown for this turn (#616). 200 with the rating; 404 for another teacher's session or
+/// a turn of another session; 409 when the turn is not rateable.
+pub async fn rating_shown(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath((id, turn_id)): ApiPath<(i64, i64)>,
+) -> AppResult<Json<crate::prep::rating::Rating>> {
+    Ok(Json(
+        crate::prep::rating::shown(&state, teacher.id(), id, turn_id).await?,
+    ))
+}
+
+/// `PUT /api/prep-sessions/:id/turns/:turn_id/rating`: saves the teacher's 滿意度 score, reasons
+/// and comment (#616). 400 for a bad score, reason or comment; 404 / 409 as above.
+pub async fn rating_save(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath((id, turn_id)): ApiPath<(i64, i64)>,
+    ApiJson(body): ApiJson<crate::prep::rating::SaveRating>,
+) -> AppResult<Json<crate::prep::rating::Rating>> {
+    Ok(Json(
+        crate::prep::rating::save(&state, teacher.id(), id, turn_id, body).await?,
+    ))
+}
+
+/// `POST /api/prep-sessions/:id/turns/:turn_id/rating/skip`: the teacher skips the 滿意度調查
+/// for this turn (#616). 404 / 409 as above.
+pub async fn rating_skip(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath((id, turn_id)): ApiPath<(i64, i64)>,
+) -> AppResult<Json<crate::prep::rating::Rating>> {
+    Ok(Json(
+        crate::prep::rating::skip(&state, teacher.id(), id, turn_id).await?,
+    ))
+}

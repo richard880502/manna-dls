@@ -1083,6 +1083,13 @@ pub struct Turn {
     /// 模型盲測 (#615): whether this turn ran with a compared model (no id, no name: for the
     /// 滿意度 question, #616).
     pub compared: bool,
+    /// 滿意度調查 (#616): whether this turn's result can be rated (a compared, `done` result
+    /// turn); `false` for every other turn.
+    pub rateable: bool,
+    /// 滿意度調查 (#616): the teacher's rating of this turn once the question was shown or a
+    /// score was saved; absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rating: Option<super::rating::Rating>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1379,6 +1386,7 @@ pub async fn session(state: &AppState, id: i64) -> AppResult<Session> {
     let mut pending: Vec<(Turn, Option<TurnRow>)> = Vec::with_capacity(rows.len());
     let turn_ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
     let mut attached = crate::request_images::for_turns(&state.db, &turn_ids).await?;
+    let mut ratings = super::rating::for_turns(&state.db, &turn_ids).await?;
     let mut latest_content: HashMap<i64, Option<crate::worksheet::Content>> = HashMap::new();
     // The turns' worksheets, templates and OCR progress, each read once for all of them.
     let ids = |f: fn(&TurnRow) -> Option<i64>| -> Vec<i64> {
@@ -1471,6 +1479,7 @@ pub async fn session(state: &AppState, id: i64) -> AppResult<Session> {
             pictures_window,
         )
         .then(|| r.clone());
+        let rateable = super::rating::rateable(r.kind, &r.status, r.blind_model_id.is_some());
         let turn = Turn {
             id: r.id,
             seq: r.seq,
@@ -1496,6 +1505,8 @@ pub async fn session(state: &AppState, id: i64) -> AppResult<Session> {
             progress: None,
             plan_edited_at: r.plan_edited_at,
             compared: r.blind_model_id.is_some(),
+            rateable,
+            rating: ratings.remove(&r.id),
         };
         pending.push((turn, keep));
     }
