@@ -38,7 +38,11 @@ export function BloomChips({ levels, label }: { levels: readonly Bloom[] | undef
   );
 }
 
-/** The editor's chip: the same pill, as a select (未標 = null). */
+/**
+ * The editor's level picker: an outlined select like the answer-format one, with the level's dot
+ * in front. A select cannot hold elements, so the dot is a decorative sibling the wrapper lays over
+ * the select's left padding (未標 = null gets a neutral, hollow dot).
+ */
 export function BloomSelect({
   label,
   value,
@@ -52,21 +56,24 @@ export function BloomSelect({
 }) {
   const known = isBloom(value) ? value : null;
   return (
-    <select
-      className={`bloom-chip bloom-select ${bloomClass(known)}`}
-      aria-label={label}
-      title={bloomTitle(known)}
-      value={known ?? ""}
-      disabled={disabled}
-      onChange={(e) => onChange(isBloom(e.target.value) ? e.target.value : null)}
-    >
-      <option value="">{BLOOM_NONE_LABEL}</option>
-      {BLOOM_ORDER.map((l) => (
-        <option key={l} value={l} title={BLOOM_EN[l]}>
-          {BLOOM_LABEL[l]}
-        </option>
-      ))}
-    </select>
+    <span className="bloom-select-wrap">
+      <span className={`bloom-select-dot ${bloomClass(known)}`} aria-hidden="true" />
+      <select
+        className="is-small"
+        aria-label={label}
+        title={bloomTitle(known)}
+        value={known ?? ""}
+        disabled={disabled}
+        onChange={(e) => onChange(isBloom(e.target.value) ? e.target.value : null)}
+      >
+        <option value="">{BLOOM_NONE_LABEL}</option>
+        {BLOOM_ORDER.map((l) => (
+          <option key={l} value={l} title={BLOOM_EN[l]}>
+            {BLOOM_LABEL[l]}
+          </option>
+        ))}
+      </select>
+    </span>
   );
 }
 

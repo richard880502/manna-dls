@@ -113,10 +113,10 @@ describe("資源的關聯", () => {
     await user.click(within(dialog).getByRole("radio", { name: "我的學習單" }));
     const select = await within(dialog).findByLabelText("學習單");
     await user.selectOptions(select, "21");
-    // The dialog's name is 匿名 by default; the worksheet is shared under her 公開名稱.
-    expect(await within(dialog).findByText(/不同，其他老師看不到這個關聯/)).toBeInTheDocument();
-    await user.click(within(dialog).getByRole("radio", { name: /公開名稱/ }));
+    // She has a 公開名稱, so the dialog starts on it, like the worksheet; 匿名 would differ.
     expect(await within(dialog).findByText(/其他老師會在這則資源上看到這份學習單/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("radio", { name: /匿名/ }));
+    expect(await within(dialog).findByText(/不同，其他老師看不到這個關聯/)).toBeInTheDocument();
     await user.selectOptions(select, "22");
     expect(await within(dialog).findByText(/這份學習單還沒有分享/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "分享" }));

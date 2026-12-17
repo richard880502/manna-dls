@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { CommunityCard, CommunityMeta, CommunitySort } from "../../api/types";
 import { LEVEL_LABEL } from "../../lib/worksheet";
@@ -23,7 +23,16 @@ function sharedFrom(state: unknown): CommunityMeta | null {
  * 我的收藏 (what the teacher saved; no sort, saved newest first) and a card's worksheets (#313:
  * `teacher` is the card's key; searched and sorted like 探索). Same tiles and preview.
  */
-export function BrowseTab({ kind, teacher = "" }: { kind: CommunityListKind; teacher?: string }) {
+export function BrowseTab({
+  kind,
+  teacher = "",
+  kindSelect,
+}: {
+  kind: CommunityListKind;
+  teacher?: string;
+  /** 內容 (學習單／資源), given by the community page while resources are on; first in the filter row. */
+  kindSelect?: ReactNode;
+}) {
   const ids = useId();
   const search = useSearchText();
   const [sort, setSort, searching] = useSearchSort<CommunitySort>(search.q, "newest");
@@ -65,6 +74,7 @@ export function BrowseTab({ kind, teacher = "" }: { kind: CommunityListKind; tea
           search={search}
         />
         <div className="com-filters">
+          {kindSelect}
           {sortable && (
             <label className="lib-sort" htmlFor={`${ids}-sort`}>
               排序

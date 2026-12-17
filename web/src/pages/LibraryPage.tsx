@@ -225,7 +225,9 @@ export function LibraryPage() {
           <h1 id="library-heading" ref={heading} tabIndex={-1}>
             備課庫
           </h1>
-          <p className="lead">你準備好的單元。一份設計可以給好幾個班用，在哪一班改都是同一份。</p>
+          <p className="lead">
+            你所有的單元都在這裡。單元是一個教學主題，裡面有一節一節的課例；一個單元可以給好幾個班用，在哪一班改都是同一份。層級是班級 &gt; 單元 &gt; 課例 &gt; 學習單，學習單在「<Link to="/prep">我的備課</Link>」做，再放進課例。
+          </p>
         </div>
         <button
           type="button"
@@ -291,7 +293,7 @@ export function LibraryPage() {
 
       {loadError && <LoadError message={loadError} retry={reload} />}
       {!units && !loadError && <Loading />}
-      {units && units.length === 0 && <p className="empty-line">備課庫還沒有單元。建立第一個單元就能開始備課。</p>}
+      {units && units.length === 0 && <p className="empty-line">備課庫還沒有單元。建立第一個單元，再在裡面新增課例，就能開始備課。</p>}
       {units && units.length > 0 && <h2 className="sr-only">單元</h2>}
       {units && units.length > 0 && (
         <ul className="rows is-first" aria-label="單元">

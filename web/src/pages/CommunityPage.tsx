@@ -4,6 +4,7 @@ import { Loading } from "../components/common";
 import { BasketBar } from "../components/community/Basket";
 import { BrowseTab } from "../components/community/BrowseTab";
 import { COMMUNITY_TABS, type CommunityTab } from "../components/community/labels";
+import { KindSelect, type WallKind } from "../components/community/KindSelect";
 import { MineTab } from "../components/community/MineTab";
 import { ResourceDialog } from "../components/community/ResourceDialog";
 import { ResourceTab } from "../components/community/ResourceTab";
@@ -13,13 +14,6 @@ import { useDocumentTitle } from "../lib/useDocumentTitle";
 
 const tabFromParam = (value: string | null): CommunityTab =>
   COMMUNITY_TABS.find(([key]) => key === value)?.[0] ?? "explore";
-
-/** What 探索 and 我的收藏 show: 學習單 (the default, no parameter) or 資源 (`?kind=resources`). */
-type WallKind = "worksheets" | "resources";
-const WALL_KINDS: ReadonlyArray<readonly [WallKind, string]> = [
-  ["worksheets", "學習單"],
-  ["resources", "資源"],
-];
 
 const paramsFor = (tab: CommunityTab, kind: WallKind): Record<string, string> => ({
   ...(tab === "explore" ? {} : { tab }),
@@ -39,10 +33,24 @@ export function CommunityPage() {
   const [composing, setComposing] = useState(false);
   // Bumped after a resource is shared, so 我的分享 reads the lists again.
   const [mineRevision, setMineRevision] = useState(0);
+  // Set once the teacher picks 內容: the next wall's select takes the focus back.
+  const [kindChosen, setKindChosen] = useState(false);
   if (config === null) return <Loading />;
   if (!communityEnabled) return <Navigate to="/" replace />;
   const tab = tabFromParam(params.get("tab"));
   const kind: WallKind = communityResourcesEnabled && params.get("kind") === "resources" ? "resources" : "worksheets";
+  // 內容 leads the filter row of whichever wall is showing.
+  const kindSelect = (from: CommunityTab) =>
+    communityResourcesEnabled ? (
+      <KindSelect
+        kind={kind}
+        refocus={kindChosen}
+        onChange={(next) => {
+          setKindChosen(true);
+          setParams(paramsFor(from, next), { replace: true });
+        }}
+      />
+    ) : undefined;
   return (
     <section className="com-page" aria-labelledby={`${ids}-h`}>
       <div className="page-intro">
@@ -69,23 +77,8 @@ export function CommunityPage() {
       />
       <div id={`${ids}-panel`} role="tabpanel" aria-labelledby={`${ids}-panel-tab-${tab}`} className="library-tabpanel">
         <h2 className="sr-only">{COMMUNITY_TABS.find(([key]) => key === tab)?.[1]}</h2>
-        {communityResourcesEnabled && tab !== "mine" && (
-          <div className="com-kinds" role="group" aria-label="看哪一種分享">
-            {WALL_KINDS.map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                className="chip lib-filter"
-                aria-pressed={kind === key}
-                onClick={() => setParams(paramsFor(tab, key), { replace: true })}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
-        {tab !== "mine" && kind === "worksheets" && <BrowseTab key={tab} kind={tab} />}
-        {tab !== "mine" && kind === "resources" && <ResourceTab key={tab} kind={tab} />}
+        {tab !== "mine" && kind === "worksheets" && <BrowseTab key={tab} kind={tab} kindSelect={kindSelect(tab)} />}
+        {tab !== "mine" && kind === "resources" && <ResourceTab key={tab} kind={tab} kindSelect={kindSelect(tab)} />}
         {tab === "mine" && <MineTab key={mineRevision} />}
       </div>
       {composing && (

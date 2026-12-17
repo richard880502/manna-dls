@@ -276,7 +276,7 @@ export function UnitPage() {
           </p>
         )}
         {lessons.length === 0 ? (
-          <p className="empty-line">還沒有課例。建立第一節課例開始備課，或加入已做好的學習單。</p>
+          <p className="empty-line">這個單元還沒有課例。課例是單元裡的一節課，建立第一節課例開始備課，或把已做好的學習單放進來。</p>
         ) : (
           <ol className="rows">
             {lessons.map((lesson, i) => (

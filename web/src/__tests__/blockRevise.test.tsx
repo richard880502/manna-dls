@@ -432,6 +432,23 @@ describe("編輯器: 改這一區, notes and saving", () => {
     expect(api.lastBody("POST", `${WS}/text-polish/42/decision`)).toEqual({ choice: "revise", text: final });
   });
 
+  it("puts 潤飾 right after its field, in one wrapper, on the block title row too", async () => {
+    mockApi(editorRoutes(worksheet()));
+    renderApp("/worksheets/11");
+    const block = within(await screen.findByRole("region", { name: "區塊 B" }));
+    const question = await block.findByRole("textbox", { name: "題目 3" });
+    const polish = block.getByRole("button", { name: "潤飾 題目 3" });
+    expect(question.parentElement).toHaveClass("ws-text-field");
+    expect(polish.parentElement).toBe(question.parentElement);
+    expect(question.nextElementSibling).toBe(polish);
+    // The title row holds one wrapper (title, then its button), not the button beside the title.
+    const head = block.getAllByRole("heading").find((h) => h.classList.contains("ws-block-head"))!;
+    const title = within(head).getByRole("textbox");
+    expect(title.parentElement).toHaveClass("ws-text-field");
+    expect(title.nextElementSibling).toHaveClass("ws-text-polish-action");
+    expect(head.querySelectorAll(":scope > .ws-text-polish-action")).toHaveLength(0);
+  });
+
   it("註記 on a question saves a note on it; 加註記 on the block", async () => {
     const api = mockApi(
       editorRoutes(worksheet(), {

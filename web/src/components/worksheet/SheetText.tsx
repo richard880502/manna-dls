@@ -102,7 +102,7 @@ export function SheetText({
   const shown = active ? offer : null;
   const left = offer ? Math.max(8, Math.min(offer.x, window.innerWidth - 120)) : 0;
   const top = offer ? Math.max(8, Math.min(offer.y + (offer.pointer ? 14 : -34), window.innerHeight - 40)) : 0;
-  return (
+  const field = (
     <Fragment>
       <textarea
         ref={ref}
@@ -167,7 +167,15 @@ export function SheetText({
           加註記
         </button>
       )}
-      {polish && <TextPolishButton target={polish} label={label} value={value} disabled={disabled} />}
     </Fragment>
+  );
+  if (!polish) return field;
+  // The field and its 潤飾 are one unit: the button is a line of its own under the field, at the
+  // bottom right, whatever row or grid the parent lays out (a block head, a hint row…).
+  return (
+    <span className="ws-text-field">
+      {field}
+      <TextPolishButton target={polish} label={label} value={value} disabled={disabled} />
+    </span>
   );
 }

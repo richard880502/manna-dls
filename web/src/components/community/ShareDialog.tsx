@@ -6,7 +6,7 @@ import { Dialog, DialogCancel } from "../Dialog";
 import { ErrorText } from "../common";
 import { LinksField, NoteField, PicturesField, linksPayload, linksProblem, newLinkRow } from "./PostFields";
 import { COPYRIGHT_LINE, PI_SEES_LINE, PRIVACY_LINE } from "./post";
-import { ShareNameField, savePublicNameFirst } from "./ShareNameField";
+import { ShareNameField, defaultShareName, savePublicNameFirst } from "./ShareNameField";
 import { usePostPictures } from "./usePostPictures";
 
 /**
@@ -36,7 +36,7 @@ export function ShareDialog({
   const [note, setNote] = useState(item.note ?? "");
   const [links, setLinks] = useState(() => (item.links ?? []).map(newLinkRow));
   const pictures = usePostPictures(item.images ?? [], (file) => api.community.addShareImage(item.id, file));
-  const [name, setName] = useState<CommunityShareName>(item.name ?? "anonymous");
+  const [name, setName] = useState<CommunityShareName>(() => defaultShareName(item.name, teacher?.public_name));
   const [publicName, setPublicNameDraft] = useState("");
   const [allowRemix, setAllowRemix] = useState(item.shared ? item.allow_remix : true);
   const [busy, setBusy] = useState(false);
