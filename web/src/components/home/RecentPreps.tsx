@@ -5,6 +5,7 @@ import { useApp } from "../../context/AppContext";
 import { sessionTitle } from "../../lib/prep";
 import { shortDate } from "../../lib/time";
 import { useLoad } from "../../lib/useLoad";
+import { Loading } from "../common";
 
 const SHOWN = 3;
 
@@ -44,7 +45,7 @@ export function RecentPreps() {
     : null;
   return (
     <section className="home-card recent-preps" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`} className="home-eyebrow">
+      <h2 id={`${id}-title`}>
         最近備課
       </h2>
       {error ? (
@@ -55,7 +56,7 @@ export function RecentPreps() {
           </button>
         </p>
       ) : !rows || loading ? (
-        <p className="quiet-note">讀取中…</p>
+        <Loading label="載入中…" />
       ) : rows.length === 0 ? (
         <div className="empty-line">
           <p>還沒有備課。</p>

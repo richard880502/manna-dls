@@ -281,10 +281,10 @@ describe("a chat turn", () => {
     const user = userEvent.setup();
     renderApp("/prep/7");
     await user.click(await screen.findByRole("button", { name: /對話設定/ }));
-    await user.click(await screen.findByRole("button", { name: "刪除" }));
+    await user.click(await screen.findByRole("button", { name: "刪除這份備課" }));
     expect(screen.getByRole("button", { name: "不刪" })).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "不刪" }));
-    expect(screen.getByRole("button", { name: "刪除" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "刪除這份備課" })).toHaveFocus();
   });
 
   it("shows the server's reason when 復原 is refused with 409", async () => {
@@ -763,14 +763,14 @@ describe("folding the conversation and its header settings (wide layout)", () =>
     const toggle = await screen.findByRole("button", { name: /對話設定/ });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(toggle).toHaveTextContent("教材：The Umbrella Stand");
-    expect(screen.queryByRole("button", { name: "刪除" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "刪除這份備課" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "改名" })).toBeInTheDocument();
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(window.localStorage.getItem(HEAD)).toBe("1");
     const group = screen.getByRole("group", { name: "備課情境" });
     expect(within(group).getByRole("button", { name: "The Umbrella Stand" })).toBeInTheDocument();
-    await user.click(within(group).getByRole("button", { name: "刪除" }));
+    await user.click(within(group).getByRole("button", { name: "刪除這份備課" }));
     expect(screen.getByRole("button", { name: "不刪" })).toHaveFocus();
   });
 
@@ -778,7 +778,7 @@ describe("folding the conversation and its header settings (wide layout)", () =>
     window.localStorage.setItem(HEAD, "1");
     wide();
     renderApp("/prep/7");
-    expect(await screen.findByRole("button", { name: "刪除" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "刪除這份備課" })).toBeInTheDocument();
   });
 
   it("has neither the fold control nor the disclosure in the narrow tab layout", async () => {
@@ -790,7 +790,7 @@ describe("folding the conversation and its header settings (wide layout)", () =>
     expect(screen.queryByRole("button", { name: "收起對話" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "展開對話" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /對話設定/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "刪除" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "刪除這份備課" })).toBeInTheDocument();
     expect(page().style.gridTemplateColumns).toBe("");
   });
 });

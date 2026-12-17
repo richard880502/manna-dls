@@ -16,6 +16,8 @@ html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   scrollbar-color: var(--color-rule-strong) var(--color-page);
+  /* Room for the scrollbar on every page, so the header does not move 15px when a page starts to scroll (#597). */
+  scrollbar-gutter: stable;
 }
 
 body {

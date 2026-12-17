@@ -51,7 +51,7 @@ export function SopSyncNotice({ ws }: { ws: WorksheetController }) {
         <p className="ws-sync-line" role="status">
           <span>學習單的目標或任務和課例不同，課例還是原本的。</span>
           <button type="button" className="text-link" ref={opener} disabled={loading} onClick={() => void open()}>
-            {loading ? "讀取中…" : "同步回課例"}
+            {loading ? "載入中…" : "同步回課例"}
           </button>
           <button type="button" className="text-link is-plain" onClick={() => setDismissed(true)}>
             不用

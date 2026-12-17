@@ -4,6 +4,7 @@ import { api } from "../../api/client";
 import type { CommunityCard, CommunityPage, CommunityQuery } from "../../api/types";
 import { useLoad } from "../../lib/useLoad";
 import { BorrowCount, Thumb } from "./Thumb";
+import { Loading } from "../common";
 
 type Mode = "popular" | "newest";
 
@@ -76,7 +77,7 @@ export function Trending() {
           </button>
         </p>
       ) : !data && loading ? (
-        <p className="quiet-note">讀取中…</p>
+        <Loading label="載入中…" />
       ) : data && data.page.items.length === 0 ? (
         <p className="empty-line">還沒有分享。</p>
       ) : (

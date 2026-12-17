@@ -138,6 +138,8 @@
 /* ---------- the sidebar ---------- */
 .sidebar {
   position: sticky;
+  /* Sticky makes the sidebar its own layer; without a z-index the page's positioned cards paint over its 新增備課 menu (#597). */
+  z-index: var(--z-sticky-nav);
   top: var(--banner-h);
   display: flex;
   flex-direction: column;
