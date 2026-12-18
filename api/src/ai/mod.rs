@@ -281,6 +281,8 @@ pub(crate) fn http_error(status: u16, body: &str, retry_after: Option<Duration>)
         }
         // 529: Anthropic's "overloaded".
         500 | 502 | 503 | 529 => ProviderError::Overloaded { status, body },
+        // 402 Payment Required: the NCHC gateway's "budget used up" (#625).
+        402 => ProviderError::QuotaExceeded { body },
         _ => ProviderError::Http { status, body },
     }
 }
@@ -1192,6 +1194,10 @@ mod tests {
         assert_eq!(retry_after(&h), Some(Duration::from_millis(250)));
         assert!(matches!(
             http_error(429, r#"{"error":{"code":"insufficient_quota"}}"#, None),
+            ProviderError::QuotaExceeded { .. }
+        ));
+        assert!(matches!(
+            http_error(402, "{}", None),
             ProviderError::QuotaExceeded { .. }
         ));
         assert!(matches!(

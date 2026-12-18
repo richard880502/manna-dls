@@ -202,7 +202,13 @@ pub async fn load_override(ai: &AiClient, db: &PgPool) -> sqlx::Result<()> {
 fn explain(e: &ProviderError, candidate: &AiSettings) -> String {
     match e {
         ProviderError::RateLimited { .. } => "用量太高，稍後再試。".into(),
-        ProviderError::QuotaExceeded { .. } => "額度用完，請到 OpenAI 帳戶提高上限或加值。".into(),
+        ProviderError::QuotaExceeded { .. } => {
+            if candidate.kind == AiProviderKind::OpenAiCompatible {
+                "國網中心回報這把金鑰的額度用完了，請向國網中心確認額度，或在 Coolify 換一把金鑰（OPENAI_COMPAT_API_KEY）。".to_string()
+            } else {
+                "額度用完，請到 OpenAI 帳戶提高上限或加值。".to_string()
+            }
+        }
         ProviderError::Overloaded { .. } => "模型服務忙碌，稍後再試。".into(),
         ProviderError::Timeout => {
             "模型沒有在時間內回應（可能模型名稱不對，或服務太忙）。".to_string()
