@@ -93,14 +93,14 @@ CREATE UNIQUE INDEX ai_jobs_one_per_ref ON ai_jobs (ref_kind, ref_id)
 1. `ProviderError` 新增：
    ```rust
    RateLimited { retry_after: Option<Duration>, body: String }, // 429 rate_limit_exceeded
-   QuotaExceeded { body: String },                              // 429 insufficient_quota / billing_hard_limit_reached
+   QuotaExceeded { body: String },                              // 429 insufficient_quota / billing_hard_limit_reached；402（國網中心額度用完，#625）
    Overloaded { status: u16, body: String },                    // 500、502、503（504 照舊當逾時）
    ```
 2. 讀 body 之前先讀標頭：`retry-after`（秒）、`retry-after-ms`、`x-ratelimit-reset-requests`／`x-ratelimit-reset-tokens`（格式 `1s`、`6m0s`、`20ms`，取較小者）。寫 `fn retry_after(&HeaderMap) -> Option<Duration>` 加單元測試。
 3. 429 的 body 看 `error.code`／`error.type` 分成上面兩種。
 4. 所有 OpenAI 呼叫都把 `usage` 存進 `ai_interactions.usage`（`prompt_tokens`、`cached_tokens`、`completion_tokens`、有的話 `reasoning_tokens`）；現在只有備課對話有存。
 5. `error_detail` 前面加分類字首（`rate_limited:`、`quota:`、`overloaded:`），方便統計。
-6. 後台「測試並套用」的錯誤訊息分成「用量太高，稍後再試」與「額度用完，請到 OpenAI 帳戶提高上限或加值」。
+6. 後台「測試並套用」的錯誤訊息分成「用量太高，稍後再試」與「額度用完，請到 OpenAI 帳戶提高上限或加值」。國網中心的額度用完（HTTP 402）另有說明，請主持人向國網中心確認額度或在 Coolify 換金鑰（#625）。
 
 ### 步驟 2：單次呼叫的重試與額度冷卻（第 2 層）
 

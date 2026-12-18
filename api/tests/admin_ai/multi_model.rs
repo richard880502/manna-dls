@@ -17,7 +17,8 @@ use manna_api::ai::{AiSettings, ProviderError};
 use manna_api::config::{AiProviderKind, Config};
 use serde_json::{json, Value};
 
-/// A stand-in for the NCHC gateway. `nchc-a` answers with a quota error (429); every other
+/// A stand-in for the NCHC gateway. `nchc-a` answers with a quota error (429); `nchc-402`
+/// answers with 402 Payment Required (the NCHC gateway's "budget used up", #625); every other
 /// model gets a plain answer. The request count tells us whether a call reached the gateway.
 #[derive(Clone, Default)]
 struct Stub {
@@ -45,6 +46,13 @@ async fn chat_completions(
                                   "type": "insufficient_quota",
                                   "code": "insufficient_quota"}}),
             ),
+        )
+            .into_response();
+    }
+    if model == "nchc-402" {
+        return (
+            StatusCode::PAYMENT_REQUIRED,
+            Json(json!({"error": {"message": "Budget has been exceeded"}})),
         )
             .into_response();
     }
@@ -155,4 +163,55 @@ async fn the_public_config_names_no_model() {
     assert!(v.get("ai_enabled").is_some(), "{v}");
     assert!(v.get("ai_provider").is_none(), "{v}");
     assert!(v.get("ai_model").is_none(), "{v}");
+}
+
+#[tokio::test]
+async fn a_402_from_nchc_is_a_quota_and_cools_down_only_that_model() {
+    let (stub, url) = start_stub().await;
+    let app = test_app!(nchc(&url));
+
+    let a = settings("nchc-402");
+    let b = settings("nchc-b");
+    let req = manna_api::ai::LlmRequest::new("s", "u", "t", json!({"type": "object"}), json!({}));
+
+    // The gateway's 402 is the NCHC quota running out: the call fails as a quota error.
+    let r = app.state.ai.snapshot(&a).complete(&req).await;
+    assert!(matches!(r, Err(ProviderError::QuotaExceeded { .. })));
+    let after_first = stub.count();
+
+    // A second call to nchc-402 is refused by the cooldown and never reaches the gateway.
+    let r2 = app.state.ai.snapshot(&a).complete(&req).await;
+    assert!(r2.is_err());
+    assert_eq!(
+        stub.count(),
+        after_first,
+        "the cooldown must not reach the stub"
+    );
+
+    // Another model on the same gateway is untouched.
+    let r3 = app.state.ai.snapshot(&b).complete(&req).await;
+    assert!(r3.is_ok(), "{r3:?}");
+
+    // Only nchc-402 is cooling down.
+    let blocked = app.state.ai.quota_blocked();
+    assert_eq!(blocked.len(), 1);
+    assert_eq!(blocked[0].0, "openai_compatible:nchc-402");
+}
+
+#[tokio::test]
+async fn the_admin_test_names_the_nchc_quota_on_a_402() {
+    let (_stub, url) = start_stub().await;
+    let app = test_app!(nchc(&url));
+    let pi = app.pi_token().await;
+    let (s, v) = app
+        .put(
+            "/api/admin/ai-model",
+            Some(&pi),
+            json!({"provider": "openai_compatible", "model": "nchc-402", "effort": "medium", "timeout_secs": 120}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+    let msg = common::err_message(&v);
+    assert!(msg.contains("國網中心回報這把金鑰的額度用完了"), "{msg}");
+    assert!(!msg.contains("OpenAI 帳戶"), "{msg}");
 }
