@@ -527,7 +527,7 @@ describe("個人設定 (#317, #339, #341)", () => {
 
     const bar = (await screen.findByText("偏好和確認好的習慣一起儲存。")).closest(".prefs-save-bar")!;
     expect(bar).not.toHaveClass("is-floating");
-    await user.click(screen.getByRole("radio", { name: "詳細" }));
+    await user.click(await screen.findByRole("radio", { name: "詳細" }));
     expect(bar).toHaveClass("is-floating");
   });
 
