@@ -134,8 +134,8 @@ export interface CommunityPreview extends CommunityMeta {
   note: string;
   links: PostLink[];
   images: PostImage[];
-  /** 連到這份學習單的資源（只有標題） */
-  resources?: { id: number; title: string }[];
+  /** 連到這份學習單的資源（標題和公開連結） */
+  resources?: { id: number; title: string; links?: PostLink[] }[];
 }
 
 export interface CommunityShareRequest {
@@ -316,6 +316,7 @@ export interface WorksheetResource {
 }
 
 export interface WorksheetResourcePage {
+  original_links?: PostLink[];
   items: WorksheetResource[];
   /** 已取消分享或被隱藏的數量 */
   unavailable: number;

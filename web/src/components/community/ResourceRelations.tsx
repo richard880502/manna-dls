@@ -59,7 +59,7 @@ export function ResourceRelations({
         <UseForm card={card} onClose={() => setUsing(false)} />
       ) : (
         <div className="button-row">
-          <button type="button" className="secondary-button" onClick={() => setUsing(true)}>
+          <button type="button" className="primary-button" onClick={() => setUsing(true)}>
             用在我的學習單
           </button>
         </div>

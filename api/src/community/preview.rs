@@ -15,7 +15,7 @@ pub struct Preview {
     pub note: String,
     pub links: Vec<Link>,
     pub images: Vec<ImageRef>,
-    /// 資源 linked to this worksheet (on the wall under the same name): titles only.
+    /// 資源 linked to this worksheet (on the wall under the same name): titles and public links.
     pub resources: Vec<resources::RelatedResource>,
 }
 

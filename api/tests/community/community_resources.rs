@@ -1986,3 +1986,67 @@ async fn the_shared_event_records_the_link_by_number_only() {
         assert!(!text.contains(word), "{word} in {text}");
     }
 }
+
+#[tokio::test]
+async fn remix_saves_once_and_reads_only_live_public_links() {
+    let app = test_app!();
+    community_on(&app).await;
+    let owner = app.teacher("T-ORIG", "general").await;
+    let reader = app.teacher("T-REMIX", "general").await;
+    let ws = simple_worksheet(&app, &owner, "影片學習單").await;
+    let direct = json!({"url": LINK, "label": "暖身", "kind": "video"});
+    let video = json!({"url": "https://youtu.be/abcdefghijk", "label": "影片", "kind": "video"});
+    let (s, v) = app
+        .put(
+            &format!("/api/worksheets/{ws}/share"),
+            Some(&owner),
+            json!({"shared":true,"allow_remix":true,"name":"name","links":[direct]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let r = resource(
+        &app,
+        &owner,
+        json!({"title":"教材","shared":true,"name":"name","links":[video],
+        "link":{"kind":"worksheet","id":ws}}),
+    )
+    .await;
+    let (_, preview) = app
+        .get(&format!("/api/community/worksheets/{ws}"), Some(&reader))
+        .await;
+    assert_eq!(preview["resources"][0]["links"][0], video);
+    let mut copy = 0;
+    for _ in 0..2 {
+        let (s, v) = app
+            .post(
+                &format!("/api/community/worksheets/{ws}/remix"),
+                Some(&reader),
+                json!({}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{v}");
+        copy = v["worksheet_id"].as_i64().unwrap();
+    }
+    assert_eq!(usage(&app, "community_save").await.len(), 1);
+    let path = format!("/api/worksheets/{copy}/resources");
+    let (_, page) = app.get(&path, Some(&reader)).await;
+    assert_eq!(page["original_links"], json!([direct, video]));
+    let (s, v) = app
+        .put(
+            &format!("/api/community/resources/{}", r["id"]),
+            Some(&owner),
+            json!({"shared":false}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (_, page) = app.get(&path, Some(&reader)).await;
+    assert_eq!(page["original_links"], json!([direct]));
+    app.put(
+        &format!("/api/worksheets/{ws}/share"),
+        Some(&owner),
+        json!({"shared":false}),
+    )
+    .await;
+    let (_, page) = app.get(&path, Some(&reader)).await;
+    assert_eq!(page, json!({"items":[],"unavailable":0}));
+}

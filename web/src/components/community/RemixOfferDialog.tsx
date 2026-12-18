@@ -28,7 +28,7 @@ export function RemixOfferDialog({ actions }: { actions: ReturnType<typeof useCa
     >
       <div className="com-offer">
         <p>
-          〈{card.title || "未命名的學習單"}〉的副本做好了。送一張貼紙給作者？作者只會看到貼紙的數量，不會知道是誰送的。
+          〈{card.title || "未命名的學習單"}〉的副本做好了，原版已加入「我的收藏」。送一張貼紙給作者？作者只會看到貼紙的數量，不會知道是誰送的。
         </p>
         <StickerRow
           current={null}

@@ -2,7 +2,7 @@ import { Fragment, useState, type ReactNode } from "react";
 import { api } from "../../api/client";
 import type { PostImage, PostLink } from "../../api/types";
 import { useBlobUrl } from "../../lib/useBlobUrl";
-import { LINK_KIND_LABEL, linkText, safeHttpUrl } from "./post";
+import { LINK_KIND_LABEL, linkText, safeHttpUrl, videoEmbed } from "./post";
 
 /** An outside link: a new tab, and nothing handed to the other site. Only http(s) ever gets here. */
 export function ExternalLink({ href, children }: { href: string; children: ReactNode }) {
@@ -48,17 +48,31 @@ export function LinkText({ text, className }: { text: string; className?: string
 }
 
 /** The links of a post, as the owner typed them (label, or the site's name). */
-export function PostLinks({ links }: { links: PostLink[] }) {
+export function PostLinks({ links, players = false }: { links: PostLink[]; players?: boolean }) {
   const shown = links.filter((l) => safeHttpUrl(l.url));
   if (shown.length === 0) return null;
   return (
     <ul className="com-links" aria-label="連結">
-      {shown.map((link, i) => (
-        <li key={`${i}-${link.url}`}>
-          <span className="soft-tag">{LINK_KIND_LABEL[link.kind]}</span>
-          <ExternalLink href={safeHttpUrl(link.url)?.href ?? ""}>{linkText(link)}</ExternalLink>
-        </li>
-      ))}
+      {shown.map((link, i) => {
+        const src = players && link.kind === "video" ? videoEmbed(link.url)?.src : null;
+        return (
+          <li key={`${i}-${link.url}`}>
+            {src && (
+              <iframe
+                className="com-video"
+                title={`播放：${linkText(link)}`}
+                src={src}
+                loading="lazy"
+                referrerPolicy="strict-origin-when-cross-origin"
+                allow="fullscreen; picture-in-picture; encrypted-media"
+                allowFullScreen
+              />
+            )}
+            <span className="soft-tag">{LINK_KIND_LABEL[link.kind]}</span>
+            <ExternalLink href={safeHttpUrl(link.url)?.href ?? ""}>{linkText(link)}</ExternalLink>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -128,7 +142,7 @@ export function PostExtras({
   return (
     <section className="com-extras" aria-label={label}>
       {text !== "" && <LinkText text={text} />}
-      <PostLinks links={usableLinks} />
+      <PostLinks links={usableLinks} players />
       <PostPictures images={images ?? []} label="作者附的圖片" />
     </section>
   );

@@ -110,6 +110,7 @@ pub async fn remix(state: &AppState, teacher_id: i64, id: i64) -> AppResult<i64>
     .execute(&mut *tx)
     .await?;
     store::insert_version(&mut tx, copy, &content, &store::VersionSource::Created).await?;
+    saves::save_in_tx(&mut tx, teacher_id, id).await?;
     notify_borrowed(
         &mut tx,
         owner,

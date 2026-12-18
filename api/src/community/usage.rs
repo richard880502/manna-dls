@@ -40,6 +40,9 @@ pub struct UsedPage {
     pub items: Vec<Used>,
     /// Attached resources nobody can read now (withdrawn or hidden by the PI): counted, not named.
     pub unavailable: i64,
+    /// Live links from the shared original. Never write them to the private copy.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub original_links: Vec<super::attachments::Link>,
 }
 
 #[derive(Debug, Serialize)]
@@ -78,7 +81,44 @@ pub async fn list(state: &AppState, teacher_id: i64, worksheet_id: i64) -> AppRe
         }
     }
     let unavailable = ids.len() as i64 - items.len() as i64;
-    Ok(UsedPage { items, unavailable })
+    let original_links = original_links(&state.db, worksheet_id).await?;
+    Ok(UsedPage {
+        items,
+        unavailable,
+        original_links,
+    })
+}
+
+/// Recheck the source and its public resources every time, including for older remixes.
+async fn original_links(
+    db: &sqlx::PgPool,
+    worksheet_id: i64,
+) -> AppResult<Vec<super::attachments::Link>> {
+    let post: Option<i64> = sqlx::query_scalar(&format!(
+        "SELECT p.id FROM worksheets copy
+           JOIN worksheets source ON source.id = copy.remixed_from
+           JOIN community_posts p ON p.worksheet_id = source.id
+          WHERE copy.id = $1 AND source.deleted_at IS NULL AND {}",
+        post_on_wall("p")
+    ))
+    .bind(worksheet_id)
+    .fetch_optional(db)
+    .await?;
+    let Some(post) = post else {
+        return Ok(Vec::new());
+    };
+    let mut links = super::attachments::links_of(db, &[post])
+        .await?
+        .remove(&post)
+        .unwrap_or_default();
+    for resource in resources::linked_to_worksheet(db, post).await? {
+        for link in resource.links {
+            if !links.iter().any(|existing| existing.url == link.url) {
+                links.push(link);
+            }
+        }
+    }
+    Ok(links)
 }
 
 /// Attaches a resource (again: moves it to another block). A resource that is not on the wall and

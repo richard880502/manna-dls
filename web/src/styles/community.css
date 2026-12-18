@@ -51,7 +51,7 @@
 /* ---------------------------------------------------------------- the grid of tiles */
 .com-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr));
   gap: var(--space-lg) var(--space-md);
   margin: 0;
   padding: 0;
@@ -281,6 +281,8 @@
 
 .com-ov-side {
   position: sticky;
+  max-height: 78dvh;
+  overflow-y: auto;
   top: 0;
   display: grid;
   gap: var(--space-sm);
@@ -300,6 +302,8 @@
   }
 
   .com-ov-side {
+    max-height: none;
+    overflow: visible;
     position: static;
     order: -1;
   }
@@ -514,6 +518,7 @@
 
 .com-links li {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-xs);
   min-width: 0;
@@ -723,10 +728,90 @@
   white-space: nowrap;
 }
 
-.com-rd {
+.dialog.com-dialog.com-rdetail {
+  width: min(72rem, 100%);
+  height: auto;
+}
+
+.com-rd-media {
   display: grid;
-  gap: var(--space-sm);
-  margin-top: var(--space-md);
+  gap: var(--space-md);
+  min-width: 0;
+}
+
+.com-video {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border: none;
+  border-radius: var(--radius-sm);
+}
+
+.com-rcard .com-rcover-img {
+  object-fit: contain;
+}
+
+.com-rcard {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.com-resource-meta {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  min-height: var(--space-lg);
+}
+
+.com-play-inline {
+  color: var(--color-accent);
+}
+
+.com-rdetail .com-ov-side > .button-row {
+  margin-top: 0;
+}
+
+.com-play {
+  position: absolute;
+  top: var(--space-sm);
+  left: var(--space-sm);
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--color-accent);
+  color: var(--color-paper);
+  box-shadow: var(--shadow-float);
+}
+
+.com-rd-media .com-pic-row {
+  grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
+}
+
+.com-rd-media .com-pic-btn {
+  aspect-ratio: 16 / 9;
+  max-height: 18rem;
+}
+
+.com-rd-media .com-pic-btn img {
+  object-fit: contain;
+}
+
+.com-ov-resources,
+.com-original-links {
+  padding: var(--space-sm);
+  border-radius: var(--radius-sm);
+  background: var(--color-paper-2);
+}
+
+.com-ov-resources h3,
+.com-original-links h3 {
+  font-size: var(--text-sm);
+  margin: 0 0 var(--space-xs);
 }
 
 /* ---------------------------------------------------------------- my resources, the PI's list */
@@ -975,9 +1060,13 @@
 }
 
 /* Resources shared with a worksheet, listed in its preview. */
-.com-ov-resources ul {
+.com-ov-resources > ul {
+  display: grid;
+  gap: var(--space-sm);
   margin: 0;
-  padding-left: var(--space-md);
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
 }
 
 /* ---------------------------------------------------------------- 貼紙 */
