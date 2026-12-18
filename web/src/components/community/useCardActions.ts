@@ -62,11 +62,12 @@ export function useCardActions(onChange: (id: number, change: Partial<CommunityM
     (card: CommunityMeta) =>
       run(card, async () => {
         const { worksheet_id } = await api.community.remix(card.id);
+        if (!card.saved) onChange(card.id, { saved: true, saves: card.saves + 1 });
         // Already thanked: nothing to offer.
         if (card.my_sticker) void navigate(`/worksheets/${worksheet_id}`);
         else setOffer({ card, worksheetId: worksheet_id });
       }),
-    [run, navigate],
+    [run, navigate, onChange],
   );
 
   /** Give, change (`sticker` set) or take back (`null`) the caller's sticker. */

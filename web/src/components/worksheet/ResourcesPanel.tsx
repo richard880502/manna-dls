@@ -60,12 +60,18 @@ function Panel({ worksheetId, blocks }: { worksheetId: number; blocks: ReadonlyM
   return (
     <section className="ws-resources" aria-label="搭配資源">
       <h2>搭配資源</h2>
+      {page?.original_links?.length ? (
+        <section className="com-original-links" aria-label="原版分享的連結">
+          <h3>原版分享的連結</h3>
+          <PostLinks links={page.original_links} players />
+        </section>
+      ) : null}
       <p className="quiet-note">
         放在這份學習單旁邊的參考，只有你看得到：不會印在學習單上，也不會匯出或分享。資源被撤回或隱藏後就看不到了。
       </p>
       <ErrorText message={failed ?? error} />
       {page === null && error === null && <Loading />}
-      {page !== null && items.length === 0 && <p className="quiet-note">還沒有放資源。</p>}
+      {page !== null && !page.original_links?.length && items.length === 0 && <p className="quiet-note">還沒有放資源。</p>}
       {items.length > 0 && (
         <ul className="ws-resource-list" aria-label="搭配的資源">
           {items.map((item) => (

@@ -13,6 +13,7 @@ import type {
   ResourceDetail,
   ResourceMine,
 } from "../api/types";
+import { videoEmbed } from "../components/community/post";
 import { defaultShareName } from "../components/community/ShareNameField";
 import { wsSheet } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, piTeacher, renderApp, respond, signIn, teacher } from "../test/mockApi";
@@ -68,7 +69,7 @@ const resource = (overrides: Partial<ResourceCard> = {}): ResourceCard => ({
   is_mine: false,
   saved: false,
   excerpt: "上課前放三分鐘，學生很專心。",
-  links: [{ url: "https://www.youtube.com/watch?v=abc", label: "三分鐘動畫", kind: "video" }],
+  links: [{ url: "https://www.youtube.com/watch?v=abcdefghijk", label: "三分鐘動畫", kind: "video" }],
   images: [],
   ...overrides,
 });
@@ -340,6 +341,16 @@ describe("社群貼文: the preview and the tiles", () => {
 });
 
 describe("社群貼文: 資源", () => {
+  it("only embeds verified video hosts and IDs, with no tracking parameters", () => {
+    const src = "https://www.youtube-nocookie.com/embed/abcdefghijk";
+    expect(videoEmbed("https://youtu.be/abcdefghijk?si=test")?.src).toBe(src);
+    expect(videoEmbed("https://m.youtube.com/shorts/abcdefghijk")?.src).toBe(src);
+    expect(videoEmbed("https://vimeo.com/123")?.src).toBe("https://player.vimeo.com/video/123?dnt=1");
+    expect(videoEmbed("https://youtube.com.example.org/watch?v=abcdefghijk")).toBeNull();
+    expect(videoEmbed("https://youtube.com/watch?v=abc%2Fdef")).toBeNull();
+    expect(videoEmbed("javascript:alert(1)")).toBeNull();
+  });
+
   it("switches between 學習單 and 資源 in ?kind= and draws the resource tiles", async () => {
     signIn();
     mockApi(on());
@@ -354,6 +365,10 @@ describe("社群貼文: 資源", () => {
     expect(grid.getByText("上課前放三分鐘，學生很專心。")).toBeInTheDocument();
     expect(within(grid.getByRole("list", { name: "連結" })).getByText("影片")).toBeInTheDocument();
     expect(grid.getByText("三分鐘動畫")).toBeInTheDocument();
+    const poster = grid.getByRole("button", { name: "打開：光合作用影片" }).querySelector("img");
+    expect(poster).toHaveAttribute("src", "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg");
+    fireEvent.error(poster!);
+    expect(grid.getByRole("button", { name: "打開：光合作用影片" })).toHaveTextContent("光合作用影片");
     expect(grid.getByLabelText("4 次收藏")).toBeInTheDocument();
     expect(screen.getByLabelText("內容")).toHaveValue("resources");
     // The wall (and its select) was swapped; the focus came back to the new select.
@@ -413,8 +428,11 @@ describe("社群貼文: 資源", () => {
       "noopener noreferrer nofollow",
     );
     const link = within(dialog).getByRole("link", { name: "三分鐘動畫" });
-    expect(link).toHaveAttribute("href", "https://www.youtube.com/watch?v=abc");
+    expect(link).toHaveAttribute("href", "https://www.youtube.com/watch?v=abcdefghijk");
     expect(link).toHaveAttribute("target", "_blank");
+    expect(within(dialog).getByTitle("播放：三分鐘動畫")).toHaveAttribute(
+      "src", "https://www.youtube-nocookie.com/embed/abcdefghijk",
+    );
     const second = within(dialog).getByRole("button", { name: "放大第 2 張圖片" });
     await user.click(second);
     expect(second).toHaveAttribute("aria-pressed", "true");

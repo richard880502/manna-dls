@@ -990,13 +990,13 @@ pub(super) async fn readable_cards(db: &PgPool, viewer: i64, ids: &[i64]) -> App
 }
 
 /// The resources linked to the worksheet whose post is `worksheet_post`: on the wall under the
-/// same name as that post (the preview's 搭配資源). Titles only.
+/// same name as that post. Load all public links in one batch.
 pub(super) async fn linked_to_worksheet(
     db: &PgPool,
     worksheet_post: i64,
 ) -> AppResult<Vec<RelatedResource>> {
     let on_wall = post_on_wall("cp");
-    Ok(sqlx::query_as(&format!(
+    let mut resources: Vec<RelatedResource> = sqlx::query_as(&format!(
         "SELECT cp.id, cp.title FROM community_posts cp
            JOIN community_posts wp ON wp.id = $1
           WHERE cp.kind = 'resource' AND cp.linked_worksheet_id = wp.worksheet_id
@@ -1005,7 +1005,15 @@ pub(super) async fn linked_to_worksheet(
     ))
     .bind(worksheet_post)
     .fetch_all(db)
-    .await?)
+    .await?;
+    if !resources.is_empty() {
+        let ids: Vec<_> = resources.iter().map(|r| r.id).collect();
+        let mut links = attachments::links_of(db, &ids).await?;
+        for resource in &mut resources {
+            resource.links = links.remove(&resource.id).unwrap_or_default();
+        }
+    }
+    Ok(resources)
 }
 
 /// A resource named in a worksheet's preview.
@@ -1013,4 +1021,7 @@ pub(super) async fn linked_to_worksheet(
 pub struct RelatedResource {
     pub id: i64,
     pub title: String,
+    #[sqlx(skip)]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<Link>,
 }

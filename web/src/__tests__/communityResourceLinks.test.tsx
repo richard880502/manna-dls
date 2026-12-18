@@ -184,7 +184,7 @@ describe("the resource detail", () => {
           note: "",
           links: [],
           images: [],
-          resources: [{ id: 51, title: "光合作用影片" }],
+          resources: [{ id: 51, title: "光合作用影片", links: resource({}).links }],
         },
       }),
     );
@@ -198,7 +198,8 @@ describe("the resource detail", () => {
     const peek = await screen.findByRole("dialog", { name: "動物學習單" });
     // The worksheet's preview lists the resources shared with it.
     expect(await within(peek).findByText(/搭配這份學習單的資源/)).toBeInTheDocument();
-    expect(within(peek).getByRole("listitem")).toHaveTextContent("光合作用影片");
+    expect(within(peek).getByText("光合作用影片")).toBeInTheDocument();
+    expect(within(peek).getByRole("link", { name: "三分鐘動畫" })).toHaveAttribute("href", "https://www.youtube.com/watch?v=abc");
     // The resource's dialog gave way to it, and comes back when it is closed.
     expect(screen.queryByRole("dialog", { name: "光合作用影片" })).toBeNull();
     await user.keyboard("{Escape}");
@@ -284,7 +285,7 @@ describe("搭配資源 on a worksheet", () => {
       on({
         "GET /api/worksheets": [],
         [`GET ${WS}`]: state(),
-        [`GET ${WS}/resources`]: () => ({ items, unavailable: 2 }),
+        [`GET ${WS}/resources`]: () => ({ items, unavailable: 2, original_links: [{ url: "https://youtu.be/abcdefghijk", label: "原版影片", kind: "video" }] }),
         [`POST ${WS}/resources`]: (call: { body: unknown }) => {
           const body = call.body as { post_id: number; block_id: string | null };
           items = items.map((i) => (i.post_id === body.post_id ? { ...i, block_id: body.block_id } : i));
@@ -304,6 +305,7 @@ describe("搭配資源 on a worksheet", () => {
 
     await user.click(await screen.findByRole("tab", { name: "搭配資源" }));
     const panel = await screen.findByRole("region", { name: "搭配資源" });
+    expect(await within(panel).findByTitle("播放：原版影片")).toHaveAttribute("src", "https://www.youtube-nocookie.com/embed/abcdefghijk");
     expect(await within(panel).findByText("光合作用影片")).toBeInTheDocument();
     expect(within(panel).getAllByRole("link", { name: "三分鐘動畫" })[0]).toHaveAttribute(
       "rel",

@@ -7,7 +7,7 @@ import { ErrorText, Loading } from "../common";
 import { SheetPreview } from "../prep/SheetPreview";
 import { BlockPicker } from "./BlockPicker";
 import { Counts } from "./Counts";
-import { PostExtras } from "./PostText";
+import { PostExtras, PostLinks } from "./PostText";
 import { ReportButton } from "./ReportDialog";
 import { SaveButton } from "./SaveButton";
 import { StickerRow } from "./StickerRow";
@@ -82,10 +82,13 @@ export function PreviewOverlay({
           {preview && <PostExtras note={preview.note} links={preview.links} images={preview.images} label="作者的說明" />}
           {preview?.resources && preview.resources.length > 0 && (
             <div className="com-ov-resources">
-              <p className="field-hint">搭配這份學習單的資源（在「社群分享」的「資源」可以找到）：</p>
+              <h3>搭配這份學習單的資源</h3>
               <ul>
                 {preview.resources.map((r) => (
-                  <li key={r.id}>{r.title}</li>
+                  <li key={r.id}>
+                    {r.title}
+                    {r.links?.length ? <PostLinks links={r.links} players /> : null}
+                  </li>
                 ))}
               </ul>
             </div>
@@ -130,6 +133,9 @@ export function PreviewOverlay({
               <ReportButton kind="worksheet" id={card.id} />
             </div>
           )}
+          {!review && !card.is_mine && card.allow_remix && (
+            <p className="field-hint">「拿來改」會建立私人副本，並將原版加入「我的收藏」。原作者不會知道是誰改的。</p>
+          )}
           {!review && !card.is_mine && onSticker && (
             <div className="com-ov-sticker">
               <p className="field-hint">
@@ -142,9 +148,6 @@ export function PreviewOverlay({
                 onClear={() => onSticker(card, null)}
               />
             </div>
-          )}
-          {!review && !card.is_mine && card.allow_remix && (
-            <p className="field-hint">「拿來改」會在你的作品裡做一份自己的副本，原作者不會知道是誰改的。</p>
           )}
         </aside>
       </div>

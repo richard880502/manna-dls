@@ -61,3 +61,33 @@ export function imageProblem(file: File): string | null {
   if (file.size > MAX_IMAGE_BYTES) return "每張圖片不能超過 5 MB。";
   return null;
 }
+
+/** Build player URLs from validated IDs only. Never embed the submitted URL. */
+export function videoEmbed(raw: string): { src: string; poster?: string } | null {
+  const url = safeHttpUrl(raw);
+  if (!url) return null;
+
+  const hostname = url.hostname.toLowerCase();
+
+  if (["www.youtube.com", "youtube.com", "m.youtube.com", "youtu.be", "www.youtube-nocookie.com"].includes(hostname)) {
+    const videoId = hostname === "youtu.be"
+      ? url.pathname.slice(1)
+      : url.pathname === "/watch"
+        ? url.searchParams.get("v")
+        : url.pathname.match(/^\/(?:shorts|live|embed)\/([^/]+)\/?$/)?.[1];
+    if (!videoId || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return null;
+    return {
+      src: `https://www.youtube-nocookie.com/embed/${videoId}`,
+      poster: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+    };
+  }
+
+  if (hostname === "www.vimeo.com" || hostname === "vimeo.com") {
+    const pathParts = url.pathname.split("/").filter(Boolean);
+    const videoId = pathParts[pathParts.length - 1];
+    if (!videoId || !/^\d+$/.test(videoId)) return null;
+    return { src: `https://player.vimeo.com/video/${videoId}?dnt=1` };
+  }
+
+  return null;
+}

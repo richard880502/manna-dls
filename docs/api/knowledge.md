@@ -840,7 +840,7 @@ interface PrepTurn {
 | `GET /api/community/worksheets/{id}` | 預覽（唯讀）：`?level=` 選版本（預設第一個）。→ 下面的 `Meta` 加 `level`、`sheet`（學生版 `WsSheet`，含它印的圖）與 `note`、`links`、`images`（擁有者的說明、連結、圖片）。不在分享中、已刪除、被主持人隱藏 404。記 `community_view` |
 | `GET /api/community/worksheets/{id}/images/{image_id}` | 預覽裡的一張圖（JPEG）；只有分享中、該位置目前的圖 |
 | `POST`／`DELETE /api/community/worksheets/{id}/save` | 收藏／取消收藏 → `{id, saved}`。不能收藏自己的（400）；不在分享中 404（取消收藏不受限）；重複無害 |
-| `POST /api/community/worksheets/{id}/remix` | 拿來改 → 201 `{worksheet_id}`（副本：內容含參考答案，但區塊的 `teacher_notes` 清空、`message` 為 `null`）。`allow_remix` 為 false 403；自己的 400；不在分享中 404 |
+| `POST /api/community/worksheets/{id}/remix` | 拿來改會一併收藏原版，已收藏時不重複寫入 → 201 `{worksheet_id}`（副本：內容含參考答案，但區塊的 `teacher_notes` 清空、`message` 為 `null`）。`allow_remix` 為 false 403；自己的 400；不在分享中 404 |
 | `PUT /api/community/worksheets/{id}/sticker` | 送貼紙（或換一張）：`{sticker}`，只能是預設的 `perfect_for_class`、`thank_you`、`students_loved_it`、`so_useful`、`clever_idea`（沒有自由文字）→ `{id, my_sticker, stickers}`。一人一份學習單一張；同一張再送不變、不再記錄。自己的 400；不在分享中（取消、被隱藏、不存在）404；不是預設貼紙 400；社群關閉 503 |
 | `DELETE /api/community/worksheets/{id}/sticker` | 收回自己的貼紙 → `{id, my_sticker: null, stickers}`（學習單已不在牆上時 `stickers` 是 0）；沒送過也回 200（不記事件）；社群關閉 503 |
 | `POST /api/community/compose` | 挑大題合成：`{title?: 1–80 字（沒給或空白：「組合學習單」）, parts: [{worksheet_id, block_ids: [id…]}]}` → 201 `{worksheet_id, adapting}`（呼叫者自己的私人學習單；`adapting` 為 true 時 Manna 接著配合新課文調整）。另可帶 `mode`（`as_is` 預設｜`adapt`）、`material_id`、`paragraph_ids`、`material: {title?, text}`：`adapt` 必須給 `material_id` 或 `material`（否則 400「請先選一篇課文，或貼上課文。」），`as_is` 帶這些欄位 400；細節見 COMMUNITY.md「來源、逐區來源與「配合新課文調整」」。`parts` 與 `block_ids` 的順序就是新學習單裡區塊的順序，同一份學習單可以出現在不同的 part；最多 6 份不同的學習單、共 20 個區塊、同一區塊不能挑兩次、每個 part 至少一個區塊（違反 400）。來源要在牆上（貼文分享中、沒被主持人隱藏、學習單沒刪）且開放改編；**自己的學習單不論有沒有分享都可以挑**（已刪除 404、還沒有內容 400「這份學習單還沒有內容，不能挑大題。」）。別人的不在牆上、已刪除、不存在 404；沒開放改編 403，訊息都不帶標題。挑到不存在、已關閉或不印在學生版的區塊 400，訊息帶學習單標題；挑的區塊在新學習單的版本裡沒有任何內容可印也是 400。版本不同不算錯誤：新學習單的版本以第一份為準，其他來源的區塊改成對應的版本（見 COMMUNITY.md）。別人的區塊不帶 `teacher_notes`／`message`（自己的保留）。記 `community_compose`；`worksheets.entry = 'community_compose'` |
@@ -894,12 +894,12 @@ interface PrepTurn {
 - `ResourceCard`（所有人都有）多 `related_lesson: {title, unit_title?} | null` 與 `related_worksheet: {id, title} | null`：
   - `related_lesson` 只有名稱字串（課名，加上單元名稱），**沒有課例編號、內容或連結**；匿名資源照樣回課名，不回作者的名字。只在資源在牆上時回。
   - `related_worksheet` 要同時：資源在牆上、那份學習單在牆上且沒被刪、兩者的 `share_name` 相同；否則 `null`。
-- `GET /api/community/worksheets/{id}`（預覽）多 `resources: [{id, title}]`：連到這份學習單、在牆上、名稱模式相同的資源（最多 20，新的在前；第二個開關關著時 `[]`）。
+- `GET /api/community/worksheets/{id}`（預覽）多 `resources: [{id, title, links?}]`：連到這份學習單、在牆上、名稱模式相同的資源（最多 20，新的在前；第二個開關關著時 `[]`）。
 - 研究事件 `community_resource_shared` 多 `link`（`none`／`lesson`／`worksheet`）、`linked_lesson_id`、`linked_worksheet_id`。
 
 | 方法／路徑 | 說明 |
 |---|---|
-| ★ `GET /api/worksheets/{id}/resources` | 這份學習單上掛的資源（教師端參考），先掛的在前。→ `{items: [{post_id, block_id, resource: ResourceCard}], unavailable}`。`block_id` 是 `null`＝整份。已取消分享或被隱藏、且不是自己的資源不回內容，只計入 `unavailable`；自己的資源任何狀態都回。別人的學習單 404 |
+| ★ `GET /api/worksheets/{id}/resources` | 這份學習單上掛的資源（教師端參考），先掛的在前。→ `{items: [{post_id, block_id, resource: ResourceCard}], unavailable, original_links?}`。改編版的 `original_links` 為原版分享與其公開關聯資源目前可見的連結，沒有時省略。`block_id` 是 `null`＝整份。已取消分享或被隱藏、且不是自己的資源不回內容，只計入 `unavailable`；自己的資源任何狀態都回。別人的學習單 404 |
 | ★ `POST /api/worksheets/{id}/resources` | `{post_id, block_id?}` → 201 `{post_id, block_id, resource}`。資源要是在牆上的資源或自己的，否則 404「找不到這則資源，它可能已經取消分享。」；`block_id` 要在最新版本裡，否則 400；每份最多 10 則，超過 409；已經掛上的再呼叫只改 `block_id` |
 | ★ `DELETE /api/worksheets/{id}/resources/{post_id}` | 拿掉 → `{post_id, used: false}`（沒有掛也是 200；資源已下架照樣拿得掉） |
 

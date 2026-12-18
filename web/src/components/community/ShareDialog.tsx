@@ -126,6 +126,9 @@ export function ShareDialog({
             />
             <p className="field-hint">例如：怎麼用、用在哪個班、哪裡好用。</p>
             <LinksField rows={links} onChange={setLinks} />
+            <p className="field-hint">
+              學習單需要影片嗎？請在這裡附上網址，其他老師預覽或拿來改時都能開啟。私人「搭配資源」不會自動公開。
+            </p>
             <p className="field-hint">{COPYRIGHT_LINE}</p>
             <PicturesField pictures={pictures} />
             <p className="com-privacy">{PRIVACY_LINE}</p>

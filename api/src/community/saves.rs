@@ -24,6 +24,17 @@ pub async fn save(state: &AppState, teacher_id: i64, id: i64) -> AppResult<()> {
         return Err(AppError::bad_request("這是你自己的學習單，不必收藏。"));
     }
     let mut tx = state.db.begin().await?;
+    save_in_tx(&mut tx, teacher_id, id).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// The caller owns the transaction so saving the original and creating a remix are atomic.
+pub(super) async fn save_in_tx(
+    tx: &mut sqlx::PgConnection,
+    teacher_id: i64,
+    id: i64,
+) -> AppResult<()> {
     let inserted: Option<i64> = sqlx::query_scalar(
         "INSERT INTO community_saves (teacher_id, post_id)
          SELECT $1, id FROM community_posts WHERE worksheet_id = $2
@@ -44,7 +55,6 @@ pub async fn save(state: &AppState, teacher_id: i64, id: i64) -> AppResult<()> {
         )
         .await?;
     }
-    tx.commit().await?;
     Ok(())
 }
 

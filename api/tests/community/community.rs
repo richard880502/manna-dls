@@ -1288,6 +1288,9 @@ async fn the_remix_is_a_private_copy_with_none_of_the_owners_links() {
     let copy = v["worksheet_id"].as_i64().unwrap();
     assert_ne!(copy, ws);
 
+    let (_, saved) = app.get("/api/community/saves", Some(&me)).await;
+    assert_eq!(ids(&saved), vec![ws]);
+
     // The copy is mine and opens in my own editor; the owner cannot reach it.
     let (s, state) = app.get(&format!("/api/worksheets/{copy}"), Some(&me)).await;
     assert_eq!(s, StatusCode::OK, "{state}");
@@ -1610,6 +1613,7 @@ async fn research_events_carry_ids_and_labels_only() {
             "community_view",
             "community_save",
             "community_unsave",
+            "community_save",
             "community_remix",
             "community_unshare"
         ]
@@ -1620,15 +1624,15 @@ async fn research_events_carry_ids_and_labels_only() {
         &json!({"worksheet_id": ws, "post_id": share["post_id"], "name": "name",
                 "allow_remix": true, "update": false, "note": false, "links": 0, "images": 0})
     );
-    assert_eq!(rows[4].1, json!({"worksheet_id": ws, "copy_id": copy}));
+    assert_eq!(rows[5].1, json!({"worksheet_id": ws, "copy_id": copy}));
     // Saves name the post too: what tells this release's events from the previous one's.
-    for row in &rows[2..4] {
+    for row in &rows[2..5] {
         assert_eq!(
             row.1,
             json!({"worksheet_id": ws, "post_id": share["post_id"]})
         );
     }
-    assert_eq!(rows[5].1["post_id"], share["post_id"]);
+    assert_eq!(rows[6].1["post_id"], share["post_id"]);
     for (_, payload, _) in &rows {
         // Numbers, booleans and fixed labels; no free text.
         for (k, v) in payload.as_object().unwrap() {
