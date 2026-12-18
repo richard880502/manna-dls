@@ -21,7 +21,7 @@ use sqlx::PgPool;
 use super::chat::{self, ChatMessage, ChatRequest, ToolChoice};
 use super::interactions::{self, elapsed_ms, Finish, InteractionMeta};
 use super::{ActiveAi, AiClient, AiSettings, AiSource, LlmRequest, ProviderError};
-use crate::config::{AiProviderKind, VALID_EFFORTS};
+use crate::config::{AiProviderKind, COMPAT_EFFORTS, VALID_EFFORTS};
 use crate::error::AppResult;
 use crate::settings;
 use crate::text::clip_chars;
@@ -127,12 +127,30 @@ pub fn validate(
     {
         return Err("模型名稱只能用英文字母、數字和 . - _ : /，不能有空白。".to_string());
     }
-    let effort = match effort {
-        Some(e) if !VALID_EFFORTS.contains(&e) => {
-            return Err(format!("推理強度只能是 {}。", VALID_EFFORTS.join("、")));
-        }
-        Some(e) => e.to_string(),
-        None => ai.env_default().effort.clone(),
+    let effort = match kind {
+        AiProviderKind::OpenAiCompatible => match effort.unwrap_or("default") {
+            e if COMPAT_EFFORTS.contains(&e) => e.to_string(),
+            _ => {
+                return Err(
+                    "國網中心模型的思考程度只能是 default（模型預設）、low、medium、high。"
+                        .to_string(),
+                )
+            }
+        },
+        _ => match effort {
+            Some(e) if !VALID_EFFORTS.contains(&e) => {
+                return Err(format!("推理強度只能是 {}。", VALID_EFFORTS.join("、")));
+            }
+            Some(e) => e.to_string(),
+            None => {
+                let env = ai.env_default().effort.clone();
+                if VALID_EFFORTS.contains(&env.as_str()) {
+                    env
+                } else {
+                    "medium".to_string()
+                }
+            }
+        },
     };
     if !(TIMEOUT_MIN_SECS..=TIMEOUT_MAX_SECS).contains(&timeout_secs) {
         return Err(format!(
@@ -198,8 +216,23 @@ pub async fn load_override(ai: &AiClient, db: &PgPool) -> sqlx::Result<()> {
     Ok(())
 }
 
+/// Said when an OpenAI-compatible model refuses the thinking level it was sent (#626).
+const MSG_EFFORT_REFUSED: &str = "這個模型不接受思考程度設定，請改選「模型預設」。";
+
+/// Whether an OpenAI-compatible model refused its thinking level: HTTP 400 whose body names
+/// `reasoning_effort` or LiteLLM's `UnsupportedParams` (Mistral-Large-3 on the NCHC gateway).
+fn effort_refused(e: &ProviderError, candidate: &AiSettings) -> bool {
+    candidate.kind == AiProviderKind::OpenAiCompatible
+        && candidate.effort != "default"
+        && matches!(e, ProviderError::Http { status: 400, body }
+            if body.contains("reasoning_effort") || body.contains("UnsupportedParams"))
+}
+
 /// Why a test call failed, in words for the PI.
 fn explain(e: &ProviderError, candidate: &AiSettings) -> String {
+    if effort_refused(e, candidate) {
+        return MSG_EFFORT_REFUSED.to_string();
+    }
     match e {
         ProviderError::RateLimited { .. } => "用量太高，稍後再試。".into(),
         ProviderError::QuotaExceeded { .. } => {
@@ -244,20 +277,26 @@ fn explain(e: &ProviderError, candidate: &AiSettings) -> String {
 /// prefix names the API only for OpenAI (the Responses API); the OpenAI-compatible provider sends
 /// the tools without a `response_format` (#613).
 fn explain_tools(e: &ProviderError, candidate: &AiSettings) -> String {
-    let why = match e {
-        ProviderError::Http {
-            status: status @ (400 | 404),
-            ..
-        } => match candidate.kind {
-            AiProviderKind::OpenAiCompatible => {
-                format!("這個模型不接受備課對話需要的工具呼叫（HTTP {status}）。")
+    let why = if effort_refused(e, candidate) {
+        MSG_EFFORT_REFUSED.to_string()
+    } else {
+        match e {
+            ProviderError::Http {
+                status: status @ (400 | 404),
+                ..
+            } => match candidate.kind {
+                AiProviderKind::OpenAiCompatible => {
+                    format!("這個模型不接受備課對話需要的工具呼叫（HTTP {status}）。")
+                }
+                _ => {
+                    format!("這個模型不接受備課對話需要的「工具＋推理強度」呼叫（HTTP {status}）。")
+                }
+            },
+            ProviderError::InvalidOutput(_) => {
+                "模型對工具呼叫的回答讀不懂，這個模型可能不適合。".to_string()
             }
-            _ => format!("這個模型不接受備課對話需要的「工具＋推理強度」呼叫（HTTP {status}）。"),
-        },
-        ProviderError::InvalidOutput(_) => {
-            "模型對工具呼叫的回答讀不懂，這個模型可能不適合。".to_string()
+            other => explain(other, candidate),
         }
-        other => explain(other, candidate),
     };
     let prefix = if candidate.kind == AiProviderKind::OpenAi {
         "備課對話的工具呼叫測試（Responses API）沒有通過："

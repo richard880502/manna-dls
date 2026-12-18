@@ -10,7 +10,7 @@ const aiModel = {
   changed_by: null,
   changed_at: null,
   env_default: envValue,
-  providers: [{ id: "openai_compatible", label: "國網中心（NCHC）", available: true, models: ["gemma-4-31B-it"], uses_effort: false }],
+  providers: [{ id: "openai_compatible", label: "國網中心（NCHC）", available: true, models: ["gemma-4-31B-it"], uses_effort: false, efforts: ["default", "low", "medium", "high"], uses_thinking: true, thinking_models: [] }],
   efforts: ["low", "medium"],
   timeout_range: { min: 30, max: 900 },
 };

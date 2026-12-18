@@ -293,7 +293,10 @@ async fn forward(
     } else {
         let (mut out, limit) = sanitize_chat(&body, model)?;
         let reasoning = ai.chat_completions_target().and_then(|t| t.reasoning);
-        let thinking = ai.chat_completions_target().is_some_and(|t| t.thinking);
+        let thinking = ai
+            .chat_completions_target()
+            .map(|t| t.thinking)
+            .unwrap_or_default();
         let limit = u32::try_from(limit).unwrap_or(u32::MAX);
         crate::ai::openai::apply_limits(&mut out, Some(limit), None, reasoning, thinking);
         Value::Object(out)

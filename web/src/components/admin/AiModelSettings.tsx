@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { AiModelProvider, AiModelSettings as Settings } from "../../api/types";
 import { ErrorText, Loading, Notice } from "../common";
+import { defaultEffort, effortFor, effortLabel, effortName, effortShort } from "./effort";
 
 const OTHER = "__other__";
 
@@ -16,7 +17,8 @@ function initialForm(s: Settings) {
     provider: provider?.id ?? "",
     choice: known ? model : OTHER,
     custom: known ? "" : model,
-    effort: s.efforts.includes(s.active.effort) ? s.active.effort : "medium",
+    // The stored level when the provider in use is the one shown; otherwise that provider's default.
+    effort: current ? effortFor(provider, s.active.effort) : defaultEffort(provider),
     timeout: String(s.active.timeout_secs),
     // The stored setting when the provider in use is the one shown; otherwise the default by model.
     thinking: current ? s.active.thinking : (provider?.thinking_models.includes(model) ?? false),
@@ -24,9 +26,10 @@ function initialForm(s: Settings) {
 }
 
 function describe(s: Settings, value: Settings["active"]): string {
-  const label = s.providers.find((p) => p.id === value.provider)?.label ?? value.provider;
-  const uses = s.providers.find((p) => p.id === value.provider)?.uses_effort;
-  return `${label}，${value.model}${value.thinking ? "，推理型" : ""}${uses ? `，推理強度 ${value.effort}` : ""}，等待上限 ${value.timeout_secs} 秒`;
+  const current = s.providers.find((p) => p.id === value.provider);
+  const label = current?.label ?? value.provider;
+  const uses = current?.uses_effort;
+  return `${label}，${value.model}${value.thinking ? "，推理型" : ""}${uses ? `，${effortName(current)} ${effortShort(value.effort)}` : ""}，等待上限 ${value.timeout_secs} 秒`;
 }
 
 /** 後台管理 → 平台設定 → 文字模型（docs/API.md「文字模型設定」）。 */
@@ -80,6 +83,8 @@ export function AiModelSettings({ onChanged }: { onChanged?: () => void } = {}) 
       provider: id,
       choice: first,
       custom: "",
+      // A new provider starts at its own default (an NCHC model: 模型預設, nothing sent).
+      effort: defaultEffort(next),
       thinking: next?.thinking_models.includes(first) ?? false,
     });
   }
@@ -216,10 +221,11 @@ export function AiModelSettings({ onChanged }: { onChanged?: () => void } = {}) 
             </label>
             <p className="field-hint">會先思考再回答的模型（例如 Kimi-K3）。勾選後每次呼叫多留思考空間，避免輸出被截斷。</p>
           </div>
-        ) : provider?.uses_effort ? (
+        ) : null}
+        {provider?.uses_effort ? (
           <div>
             <label className="field-label" htmlFor="ai-model-effort">
-              推理強度
+              {effortName(provider)}
             </label>
             <select
               id="ai-model-effort"
@@ -227,12 +233,15 @@ export function AiModelSettings({ onChanged }: { onChanged?: () => void } = {}) 
               disabled={busy}
               onChange={(e) => update({ effort: e.target.value })}
             >
-              {settings.efforts.map((x) => (
+              {provider.efforts.map((x) => (
                 <option key={x} value={x}>
-                  {x}
+                  {effortLabel(x)}
                 </option>
               ))}
             </select>
+            {provider.id === "openai_compatible" ? (
+              <p className="field-hint">模型預設不送出設定；選 low／medium／high 會送出思考程度。有的模型不接受（例如 Mistral-Large-3），測試時會告訴你。</p>
+            ) : null}
           </div>
         ) : null}
         <div>

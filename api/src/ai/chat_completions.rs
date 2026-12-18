@@ -10,12 +10,13 @@
 //! tools ([`super::ActiveAi::answers_apart`]).
 //!
 //! A reasoning model's thinking counts in `max_tokens`, so a limit sized for the answer alone
-//! ends with nothing: `thinking` adds [`super::openai::REASONING_ROOM`] on top of it.
+//! ends with nothing: `thinking` adds [`super::openai::REASONING_ROOM`] on top of it, and a
+//! thinking level is sent as `reasoning_effort` (#626).
 
 use serde_json::{json, Value};
 
 use super::chat::{ChatMessage, ChatRequest, ChatResponse, ToolCall};
-use super::openai::REASONING_ROOM;
+use super::openai::Thinking;
 use super::{ProviderError, Usage};
 use crate::text::clip_chars;
 
@@ -66,19 +67,20 @@ fn message(m: &ChatMessage) -> Value {
 }
 
 /// The request body for an OpenAI-compatible server: `messages`, a token limit that leaves room
-/// for the reasoning of a reasoning model, and either the tools (the tool phase: no
-/// `response_format`, which measured on NCHC makes the models skip the tools) or the strict
-/// `json_schema` of the answer (the answer call: no tools). Nothing else is sent: no
-/// temperature, no `prompt_cache_key`, no `store`, no `include`, no reasoning fields, no
-/// `input`/`text` (those are the Responses API's).
-pub fn build_body(model: &str, thinking: bool, req: &ChatRequest) -> Value {
+/// for the reasoning of a reasoning model, the thinking level (`reasoning_effort`, #626) when one
+/// is set, and either the tools (the tool phase: no `response_format`, which measured on NCHC
+/// makes the models skip the tools) or the strict `json_schema` of the answer (the answer call:
+/// no tools). Nothing else is sent: no temperature, no `prompt_cache_key`, no `store`, no
+/// `include`, no `reasoning`, no `input`/`text` (those are the Responses API's).
+pub fn build_body(model: &str, thinking: Thinking, req: &ChatRequest) -> Value {
     let mut body = json!({
         "model": model,
         "messages": req.messages.iter().map(message).collect::<Vec<_>>(),
-        "max_tokens": req
-            .max_tokens
-            .saturating_add(if thinking { REASONING_ROOM } else { 0 }),
+        "max_tokens": req.max_tokens.saturating_add(thinking.room_tokens()),
     });
+    if let Some(effort) = thinking.effort {
+        body["reasoning_effort"] = json!(effort);
+    }
     if req.tools.is_empty() {
         body["response_format"] = json!({
             "type": "json_schema",
@@ -192,17 +194,16 @@ fn parse_body(body: &str) -> Result<ChatResponse, ProviderError> {
 /// What the research log keeps about a request (`ai_interactions.input_snapshot.request`): which
 /// API it went to, whether the room for the reasoning was added, and which phase of the turn it
 /// was (tools, or the answer asked for apart from them). No text.
-pub fn request_record(thinking: bool, req: &ChatRequest) -> Value {
+pub fn request_record(thinking: Thinking, req: &ChatRequest) -> Value {
     let tools_sent = !req.tools.is_empty();
     let tool_choice = tools_sent.then(|| req.tool_choice.as_str());
     let parallel = tools_sent.then_some(false);
     json!({
         "api": API,
-        "thinking": thinking,
+        "thinking": thinking.room,
+        "effort": thinking.effort,
         "max_tokens": req.max_tokens,
-        "sent_max_tokens": req
-            .max_tokens
-            .saturating_add(if thinking { REASONING_ROOM } else { 0 }),
+        "sent_max_tokens": req.max_tokens.saturating_add(thinking.room_tokens()),
         "tools_sent": tools_sent,
         "tool_choice": tool_choice,
         "parallel_tool_calls": parallel,
@@ -218,7 +219,7 @@ pub async fn call(
     base_url: &str,
     api_key: Option<&str>,
     model: &str,
-    thinking: bool,
+    thinking: Thinking,
     req: &ChatRequest,
 ) -> Result<ChatResponse, ProviderError> {
     let body = build_body(model, thinking, req);
@@ -229,6 +230,7 @@ pub async fn call(
 mod tests {
     use super::*;
     use crate::ai::chat::{ToolChoice, ToolSpec};
+    use crate::ai::openai::REASONING_ROOM;
     use crate::ai::LlmImage;
 
     fn request() -> ChatRequest {
@@ -264,7 +266,7 @@ mod tests {
 
     #[test]
     fn the_tool_phase_sends_tools_and_no_response_format() {
-        let b = build_body("nchc-model", false, &request());
+        let b = build_body("nchc-model", Thinking::default(), &request());
         assert_eq!(b["model"], "nchc-model");
         assert_eq!(b["max_tokens"], 6000);
         assert_eq!(b["tool_choice"], "auto");
@@ -289,7 +291,14 @@ mod tests {
             assert!(b.get(key).is_none(), "{key} was sent");
         }
         // A reasoning model's thinking counts in the limit, so the room is added on top.
-        let thinking = build_body("nchc-model", true, &request());
+        let thinking = build_body(
+            "nchc-model",
+            Thinking {
+                room: true,
+                effort: None,
+            },
+            &request(),
+        );
         assert_eq!(thinking["max_tokens"], 6000 + REASONING_ROOM);
         assert_eq!(thinking["max_tokens"], 22000);
         assert_eq!(thinking["tool_choice"], "auto");
@@ -297,7 +306,7 @@ mod tests {
 
     #[test]
     fn the_answer_call_sends_the_schema_and_no_tools() {
-        let b = build_body("nchc-model", false, &answer_request());
+        let b = build_body("nchc-model", Thinking::default(), &answer_request());
         assert_eq!(b["response_format"]["type"], "json_schema");
         assert_eq!(b["response_format"]["json_schema"]["name"], "prep_chat");
         assert_eq!(
@@ -347,7 +356,7 @@ mod tests {
                 content: "ok".into(),
             },
         ];
-        let b = build_body("m", false, &r);
+        let b = build_body("m", Thinking::default(), &r);
         let m = b["messages"].as_array().unwrap();
         assert_eq!(m[0], json!({"role": "system", "content": "s"}));
         assert_eq!(m[1], json!({"role": "user", "content": "u"}));
@@ -525,34 +534,54 @@ mod tests {
 
     #[test]
     fn the_research_record_names_the_phase_and_the_limits_sent() {
-        let rec = request_record(false, &request());
+        let room = Thinking {
+            room: true,
+            effort: None,
+        };
+        let rec = request_record(Thinking::default(), &request());
         assert_eq!(
             rec,
-            json!({"api": "chat_completions", "thinking": false, "max_tokens": 6000,
+            json!({"api": "chat_completions", "thinking": false, "effort": null, "max_tokens": 6000,
                    "sent_max_tokens": 6000, "tools_sent": true, "tool_choice": "auto",
                    "parallel_tool_calls": false, "answer_format": false})
         );
-        let thinking = request_record(true, &request());
+        let thinking = request_record(room, &request());
         assert_eq!(thinking["thinking"], true);
         assert_eq!(thinking["sent_max_tokens"], 6000 + REASONING_ROOM);
-        let answer = request_record(false, &answer_request());
+        let answer = request_record(Thinking::default(), &answer_request());
         assert_eq!(
             answer,
-            json!({"api": "chat_completions", "thinking": false, "max_tokens": 6000,
+            json!({"api": "chat_completions", "thinking": false, "effort": null, "max_tokens": 6000,
                    "sent_max_tokens": 6000, "tools_sent": false, "tool_choice": null,
                    "parallel_tool_calls": null, "answer_format": true})
         );
         // It says what the body says.
         assert_eq!(
             rec["sent_max_tokens"],
-            build_body("m", false, &request())["max_tokens"]
+            build_body("m", Thinking::default(), &request())["max_tokens"]
         );
         assert_eq!(
             thinking["sent_max_tokens"],
-            build_body("m", true, &request())["max_tokens"]
+            build_body("m", room, &request())["max_tokens"]
         );
         let mut last = request();
         last.tool_choice = ToolChoice::None;
-        assert_eq!(request_record(false, &last)["tool_choice"], "none");
+        assert_eq!(
+            request_record(Thinking::default(), &last)["tool_choice"],
+            "none"
+        );
+    }
+
+    #[test]
+    fn an_nchc_effort_reaches_the_tool_call() {
+        let thinking = Thinking {
+            room: false,
+            effort: Some("high"),
+        };
+        let b = build_body("m", thinking, &request());
+        assert_eq!(b["reasoning_effort"], "high");
+        assert_eq!(b["max_tokens"], 6000 + REASONING_ROOM);
+        assert_eq!(request_record(thinking, &request())["effort"], "high");
+        assert!(request_record(Thinking::default(), &request())["effort"].is_null());
     }
 }

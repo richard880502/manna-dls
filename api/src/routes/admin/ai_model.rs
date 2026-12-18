@@ -12,7 +12,7 @@ use crate::ai::admin::{
 use crate::ai::AiSource;
 use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
-use crate::config::{AiProviderKind, VALID_EFFORTS};
+use crate::config::{AiProviderKind, COMPAT_EFFORTS, VALID_EFFORTS};
 use crate::error::{ApiJson, AppError, AppResult};
 use crate::settings;
 use crate::AppState;
@@ -53,7 +53,12 @@ async fn status(state: &AppState) -> AppResult<Value> {
                 "label": label,
                 "available": ai.provider_configured(*kind),
                 "models": models,
-                "uses_effort": *kind == AiProviderKind::OpenAi,
+                "uses_effort": true,
+                "efforts": if *kind == AiProviderKind::OpenAi {
+                    json!(VALID_EFFORTS.to_vec())
+                } else {
+                    json!(COMPAT_EFFORTS.to_vec())
+                },
                 "uses_thinking": *kind == AiProviderKind::OpenAiCompatible,
                 "thinking_models": if *kind == AiProviderKind::OpenAiCompatible {
                     json!(THINKING_MODELS.to_vec())

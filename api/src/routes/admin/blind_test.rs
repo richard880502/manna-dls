@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use crate::ai::admin::{test_call, thinks_by_default, validate, BLIND_SUGGESTED};
 use crate::auth::AuthTeacher;
 use crate::blind::{self, open_round, round};
+use crate::config::AiProviderKind;
 use crate::error::{ApiJson, AppError, AppResult};
 use crate::routes::admin::ai_model::{chat_probe, ModelRequest};
 use crate::AppState;
@@ -36,6 +37,11 @@ pub async fn get(State(state): State<AppState>, teacher: AuthTeacher) -> AppResu
                 "provider": kind.as_str(),
                 "model": model,
                 "thinking": thinks_by_default(kind, model),
+                "effort": if kind == AiProviderKind::OpenAiCompatible {
+                    "default"
+                } else {
+                    "medium"
+                },
             })
         })
         .collect();

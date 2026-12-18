@@ -497,6 +497,8 @@ tokio::task_local! {
 pub struct AiSettings {
     pub kind: AiProviderKind,
     pub model: String,
+    /// OpenAI: one of VALID_EFFORTS. OpenAI-compatible: one of COMPAT_EFFORTS ("default" sends
+    /// nothing, #626).
     pub effort: String,
     pub timeout_secs: u64,
     /// An OpenAI-compatible reasoning model: its thinking counts in `max_tokens`, so every call
@@ -514,7 +516,12 @@ impl AiSettings {
         Self {
             kind: cfg.ai_provider,
             model: cfg.ai_model.clone(),
-            effort: cfg.ai_effort.clone(),
+            // AI_EFFORT is OpenAI's; an NCHC model starts at its own default (#626).
+            effort: if cfg.ai_provider == AiProviderKind::OpenAiCompatible {
+                "default".to_string()
+            } else {
+                cfg.ai_effort.clone()
+            },
             timeout_secs: cfg.ai_timeout_secs,
             thinking: admin::thinks_by_default(cfg.ai_provider, &cfg.ai_model),
             compared: false,
@@ -942,7 +949,7 @@ impl ActiveAi {
                 base_url: &e.openai_platform_url,
                 api_key: e.openai_platform_key.as_deref(),
                 reasoning: Some(&self.effort),
-                thinking: false,
+                thinking: openai::Thinking::default(),
             }),
             AiProviderKind::OpenAiCompatible => {
                 e.openai_base_url
@@ -951,10 +958,19 @@ impl ActiveAi {
                         base_url,
                         api_key: e.openai_api_key.as_deref(),
                         reasoning: None,
-                        thinking: self.thinking,
+                        thinking: self.compat_thinking(),
                     })
             }
             _ => None,
+        }
+    }
+
+    /// What an OpenAI-compatible model is told about thinking: the 「推理型模型」 room and the
+    /// thinking level (#626).
+    pub fn compat_thinking(&self) -> openai::Thinking {
+        openai::Thinking {
+            room: self.thinking,
+            effort: openai::compat_effort(&self.effort),
         }
     }
 
@@ -1000,7 +1016,7 @@ impl ActiveAi {
                             e.openai_api_key.as_deref(),
                             &self.model,
                             None,
-                            self.thinking,
+                            self.compat_thinking(),
                             req,
                         )
                         .await
@@ -1012,7 +1028,7 @@ impl ActiveAi {
                             e.openai_platform_key.as_deref(),
                             &self.model,
                             Some(&self.effort),
-                            false,
+                            openai::Thinking::default(),
                             req,
                         )
                         .await
@@ -1031,10 +1047,9 @@ pub struct ChatCompletionsTarget<'a> {
     pub api_key: Option<&'a str>,
     /// The reasoning effort of OpenAI's own API (`None`: an OpenAI-compatible server).
     pub reasoning: Option<&'a str>,
-    /// Whether the model thinks before answering: an OpenAI-compatible reasoning model spends
-    /// part of `max_tokens` on thinking, so the caller's limit gets [`openai::REASONING_ROOM`] on
-    /// top. Always `false` for OpenAI's own API, whose room comes from the effort.
-    pub thinking: bool,
+    /// What an OpenAI-compatible model is told about thinking; `Thinking::default()` for OpenAI's
+    /// own API, whose room comes from the effort.
+    pub thinking: openai::Thinking,
 }
 
 /// A response that reports token usage, so the guard's repeats can be added to it.
@@ -1114,7 +1129,7 @@ impl ActiveAi {
                             base,
                             self.endpoints.openai_api_key.as_deref(),
                             &self.model,
-                            self.thinking,
+                            self.compat_thinking(),
                             req,
                         )
                         .await
@@ -1151,7 +1166,7 @@ impl ActiveAi {
     pub fn chat_request_record(&self, req: &chat::ChatRequest) -> Value {
         match self.kind {
             AiProviderKind::OpenAiCompatible => {
-                chat_completions::request_record(self.thinking, req)
+                chat_completions::request_record(self.compat_thinking(), req)
             }
             _ => chat::request_record(&self.effort, req),
         }
@@ -1281,6 +1296,34 @@ mod tests {
         let later = client.pinned(async { client.active().model });
         client.set_active(settings("again", 60), AiSource::Admin);
         assert_eq!(later.await, "switched");
+    }
+
+    #[test]
+    fn an_nchc_snapshot_tells_its_thinking_level() {
+        let client = AiClient::from_config(&Config::for_tests("unused"));
+        let s = AiSettings {
+            kind: AiProviderKind::OpenAiCompatible,
+            model: "gemma-4-31B-it".into(),
+            effort: "low".into(),
+            timeout_secs: 30,
+            thinking: false,
+            compared: false,
+        };
+        assert_eq!(
+            client.snapshot(&s).compat_thinking(),
+            openai::Thinking {
+                room: false,
+                effort: Some("low"),
+            }
+        );
+        let plain = AiSettings {
+            effort: "default".into(),
+            ..s
+        };
+        assert_eq!(
+            client.snapshot(&plain).compat_thinking(),
+            openai::Thinking::default()
+        );
     }
 
     #[test]

@@ -21,7 +21,8 @@ use tokio::sync::Notify;
 use common::err_message;
 
 /// A stand-in for the NCHC gateway. `bad-model` answers 404 (a typo in the model name);
-/// `slow-model` holds its answer until the test lets it go.
+/// `slow-model` holds its answer until the test lets it go; `no-effort` answers 400 when the
+/// request carries a `reasoning_effort` (a model that refuses the thinking level).
 #[derive(Clone, Default)]
 struct Stub {
     bodies: Arc<Mutex<Vec<Value>>>,
@@ -39,13 +40,25 @@ impl Stub {
             .map(|b| b["model"].as_str().unwrap_or_default().to_string())
             .collect()
     }
+
+    fn bodies(&self) -> Vec<Value> {
+        self.bodies.lock().unwrap().clone()
+    }
 }
 
 async fn chat(State(stub): State<Stub>, Json(v): Json<Value>) -> axum::response::Response {
     let model = v["model"].as_str().unwrap_or_default().to_string();
+    let sends_effort = v.get("reasoning_effort").is_some();
     stub.bodies.lock().unwrap().push(v);
     if model == "bad-model" {
         return (StatusCode::NOT_FOUND, "model not found").into_response();
+    }
+    if model == "no-effort" && sends_effort {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":{"message":"litellm.UnsupportedParamsError: openai does not support parameters: ['reasoning_effort'], for model=no-effort."}})),
+        )
+            .into_response();
     }
     // Only the first call waits (a retry of the same request must not).
     if model == "slow-model" && !stub.held.swap(true, std::sync::atomic::Ordering::SeqCst) {
@@ -174,6 +187,15 @@ async fn shows_the_environment_default_and_is_pi_only() {
             "Kimi-K3"
         ])
     );
+    assert_eq!(
+        providers[0]["efforts"],
+        json!(["low", "medium", "high", "xhigh", "max"])
+    );
+    assert_eq!(
+        providers[1]["efforts"],
+        json!(["default", "low", "medium", "high"])
+    );
+    assert_eq!(providers[1]["uses_effort"], true);
 
     // Nobody but the PI: not a teacher, not a signed-out visitor.
     let teacher = app.teacher("T-X", "general").await;
@@ -246,6 +268,181 @@ async fn refuses_what_the_pi_may_not_choose_and_saves_nothing() {
     assert!(override_row(&app.db).await.is_none());
     assert!(changes(&app.db).await.is_empty());
     assert!(interactions(&app.db).await.is_empty());
+}
+
+#[tokio::test]
+async fn an_nchc_thinking_level_is_tested_sent_and_saved() {
+    let (stub, url) = start_stub().await;
+    let app = test_app!(nchc(&url));
+    let pi = app.pi_token().await;
+    let (s, v) = app
+        .put(
+            "/api/admin/ai-model",
+            Some(&pi),
+            json!({"provider": "openai_compatible", "model": "gemma-4-31B-it", "effort": "low", "timeout_secs": 120}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(
+        stub.bodies().iter().all(|b| b["reasoning_effort"] == "low"),
+        "every call carries the thinking level: {:?}",
+        stub.bodies()
+    );
+    let row = override_row(&app.db).await.unwrap();
+    assert_eq!(row["effort"], "low");
+    let (_, v) = app.get("/api/admin/ai-model", Some(&pi)).await;
+    assert_eq!(v["active"]["effort"], "low");
+}
+
+#[tokio::test]
+async fn the_model_default_sends_no_thinking_level() {
+    let (stub, url) = start_stub().await;
+    let app = test_app!(nchc(&url));
+    let pi = app.pi_token().await;
+    let (s, v) = app
+        .put(
+            "/api/admin/ai-model",
+            Some(&pi),
+            json!({"provider": "openai_compatible", "model": "gemma-4-31B-it", "timeout_secs": 120}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(
+        stub.bodies()
+            .iter()
+            .all(|b| b.get("reasoning_effort").is_none()),
+        "no thinking level is sent: {:?}",
+        stub.bodies()
+    );
+    let row = override_row(&app.db).await.unwrap();
+    assert_eq!(row["effort"], "default");
+}
+
+#[tokio::test]
+async fn an_nchc_model_takes_no_xhigh() {
+    let (_stub, url) = start_stub().await;
+    let app = test_app!(nchc(&url));
+    let pi = app.pi_token().await;
+    let (s, v) = app
+        .put(
+            "/api/admin/ai-model",
+            Some(&pi),
+            json!({"provider": "openai_compatible", "model": "gemma-4-31B-it", "effort": "xhigh", "timeout_secs": 120}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+    assert!(err_message(&v).contains("思考程度"), "{v}");
+    assert!(override_row(&app.db).await.is_none());
+}
+
+#[tokio::test]
+async fn a_model_that_refuses_the_thinking_level_says_so() {
+    let (_stub, url) = start_stub().await;
+    let app = test_app!(nchc(&url));
+    let pi = app.pi_token().await;
+    let (s, v) = app
+        .put(
+            "/api/admin/ai-model",
+            Some(&pi),
+            json!({"provider": "openai_compatible", "model": "no-effort", "effort": "low", "timeout_secs": 120}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+    assert!(
+        err_message(&v).contains("這個模型不接受思考程度設定"),
+        "{v}"
+    );
+    let (s, v) = app
+        .put(
+            "/api/admin/ai-model",
+            Some(&pi),
+            json!({"provider": "openai_compatible", "model": "no-effort", "effort": "default", "timeout_secs": 120}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+}
+
+#[tokio::test]
+async fn older_nchc_settings_become_the_model_default() {
+    let seed = |db: sqlx::PgPool| async move {
+        sqlx::raw_sql(
+            r#"
+            INSERT INTO teachers (id, research_id, school_track) VALUES (801, 'T-OLD', 'general');
+            INSERT INTO app_settings (key, value, updated_by) VALUES
+              ('ai_text_model', '{"provider":"openai_compatible","model":"gemma-4-31B-it","effort":"medium","timeout_secs":150,"thinking":false}', 801);
+            INSERT INTO blind_model_tests (id, actor_id, settings, ok) VALUES
+              (1, 801, '{"provider":"openai_compatible","model":"gemma-4-31B-it","effort":"medium","timeout_secs":150,"thinking":true}', true),
+              (2, 801, '{"provider":"openai","model":"gpt-6.2-sol","effort":"medium","timeout_secs":150,"thinking":false}', true);
+            INSERT INTO blind_rounds (id, started_by) VALUES (1, 801);
+            INSERT INTO blind_round_models (id, round_id, position, settings, provider, model, weight, test_id) VALUES
+              (1, 1, 0, '{"provider":"openai_compatible","model":"gemma-4-31B-it","effort":"medium","timeout_secs":150,"thinking":true}', 'openai_compatible', 'gemma-4-31B-it', 5, 1),
+              (2, 1, 1, '{"provider":"openai","model":"gpt-6.2-sol","effort":"medium","timeout_secs":150,"thinking":false}', 'openai', 'gpt-6.2-sol', 3, 2);
+            INSERT INTO ai_jobs (id, kind, teacher_id, priority, status, ai_settings) VALUES
+              (1, 'worksheet_run', 801, 1, 'queued', '{"provider":"openai_compatible","model":"gemma-4-31B-it","effort":"medium","timeout_secs":150,"thinking":true}'),
+              (2, 'worksheet_run', 801, 1, 'done', '{"provider":"openai_compatible","model":"gemma-4-31B-it","effort":"medium","timeout_secs":150,"thinking":true}'),
+              (3, 'worksheet_run', 801, 1, 'queued', '{"provider":"openai","model":"gpt-6.2-sol","effort":"medium","timeout_secs":150,"thinking":false}');
+            SELECT setval('teachers_id_seq', 900);
+            SELECT setval('blind_model_tests_id_seq', 10);
+            SELECT setval('blind_rounds_id_seq', 10);
+            SELECT setval('blind_round_models_id_seq', 10);
+            SELECT setval('ai_jobs_id_seq', 10);
+            "#,
+        )
+        .execute(&db)
+        .await
+        .expect("older rows");
+    };
+    let Some(app) = common::TestApp::new_seeded(|_| {}, Some(116), seed).await else {
+        return;
+    };
+    let setting: Value =
+        sqlx::query_scalar("SELECT value FROM app_settings WHERE key = 'ai_text_model'")
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    assert_eq!(setting["effort"], "default");
+    let test1: Value = sqlx::query_scalar("SELECT settings FROM blind_model_tests WHERE id = 1")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(test1["effort"], "default");
+    let test2: Value = sqlx::query_scalar("SELECT settings FROM blind_model_tests WHERE id = 2")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(test2["effort"], "medium");
+    let model1: Value = sqlx::query_scalar("SELECT settings FROM blind_round_models WHERE id = 1")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(model1["effort"], "default");
+    let model2: Value = sqlx::query_scalar("SELECT settings FROM blind_round_models WHERE id = 2")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(model2["effort"], "medium");
+    let job1: Value = sqlx::query_scalar("SELECT ai_settings FROM ai_jobs WHERE id = 1")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(job1["effort"], "default");
+    let job2: Value = sqlx::query_scalar("SELECT ai_settings FROM ai_jobs WHERE id = 2")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(job2["effort"], "medium");
+    let job3: Value = sqlx::query_scalar("SELECT ai_settings FROM ai_jobs WHERE id = 3")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(job3["effort"], "medium");
+    assert!(
+        sqlx::query("UPDATE blind_round_models SET weight = 2 WHERE id = 1")
+            .execute(&app.db)
+            .await
+            .is_err(),
+        "the keep trigger is back on"
+    );
 }
 
 #[tokio::test]
@@ -392,22 +589,6 @@ async fn a_tested_change_is_saved_active_at_once_recorded_per_call_and_logged() 
     assert_eq!(log[1]["to"]["model"], "other-model");
     // The effort was kept as sent.
     assert_eq!(v2["active"]["effort"], "medium");
-}
-
-#[tokio::test]
-async fn effort_defaults_to_the_environments_when_not_sent() {
-    let (_stub, url) = start_stub().await;
-    let app = test_app!(nchc(&url));
-    let pi = app.pi_token().await;
-    let (s, v) = app
-        .put(
-            "/api/admin/ai-model",
-            Some(&pi),
-            json!({"provider":"openai_compatible","model":"gemma-4-31B-it","timeout_secs":60}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    assert_eq!(v["active"]["effort"], "medium");
 }
 
 #[tokio::test]

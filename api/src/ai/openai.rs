@@ -24,6 +24,38 @@ pub fn reasoning_effort(effort: &str) -> &'static str {
     }
 }
 
+/// What an OpenAI-compatible server is told about thinking (#626).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Thinking {
+    /// A reasoning model (「推理型模型」): its thinking counts in `max_tokens`.
+    pub room: bool,
+    /// `reasoning_effort` to send; `None` = the model's default (nothing is sent).
+    pub effort: Option<&'static str>,
+}
+
+impl Thinking {
+    /// Extra `max_tokens` for the thinking: [`REASONING_ROOM`] when the model is a reasoning model
+    /// or an effort is sent, otherwise 0.
+    pub fn room_tokens(self) -> u32 {
+        if self.room || self.effort.is_some() {
+            REASONING_ROOM
+        } else {
+            0
+        }
+    }
+}
+
+/// The `reasoning_effort` an OpenAI-compatible server is sent for a stored effort: `low`, `medium`
+/// and `high` as they are; anything else (`default`) sends nothing (#626).
+pub fn compat_effort(effort: &str) -> Option<&'static str> {
+    match effort {
+        "low" => Some("low"),
+        "medium" => Some("medium"),
+        "high" => Some("high"),
+        _ => None,
+    }
+}
+
 /// The user message: a plain string, or (with pictures) the text then one `image_url` part per
 /// picture as a data URL.
 fn user_content(req: &LlmRequest) -> Value {
@@ -41,14 +73,14 @@ fn user_content(req: &LlmRequest) -> Value {
 
 #[cfg(test)]
 pub fn build_body(model: &str, req: &LlmRequest) -> Value {
-    build_body_for(model, req, None, false)
+    build_body_for(model, req, None, Thinking::default())
 }
 
 pub fn build_body_for(
     model: &str,
     req: &LlmRequest,
     reasoning: Option<&str>,
-    thinking: bool,
+    thinking: Thinking,
 ) -> Value {
     let mut body = json!({
         "model": model,
@@ -70,16 +102,17 @@ pub fn build_body_for(
 /// The token limit and sampling of a chat completions body. OpenAI's own API (`reasoning`:
 /// `Some(effort)`, GPT-5 and later) takes its own token field, which counts the reasoning too
 /// ([`REASONING_ROOM`] is added), and the reasoning effort, and no temperature; an
-/// OpenAI-compatible server (NCHC) takes `max_tokens` and the temperature, and when `thinking`
-/// (a reasoning model of that server) gets [`REASONING_ROOM`] on top: its thinking counts in
-/// `max_tokens`, so a limit sized for the answer alone ends with nothing. Shared by
-/// [`build_body_for`] and the Graphiti forwarder, which writes the rest of its body itself.
+/// OpenAI-compatible server (NCHC) takes `max_tokens` and the temperature, and `thinking` says
+/// whether it is a reasoning model (「推理型模型」) and which `reasoning_effort` to send: either
+/// gets [`REASONING_ROOM`] on top of `max_tokens`, since its thinking counts in the limit, so a
+/// limit sized for the answer alone ends with nothing. Shared by [`build_body_for`] and the
+/// Graphiti forwarder, which writes the rest of its body itself.
 pub fn apply_limits(
     body: &mut Map<String, Value>,
     max_tokens: Option<u32>,
     temperature: Option<f32>,
     reasoning: Option<&str>,
-    thinking: bool,
+    thinking: Thinking,
 ) {
     match reasoning {
         Some(effort) => {
@@ -96,12 +129,11 @@ pub fn apply_limits(
             if let Some(max_tokens) = max_tokens {
                 body.insert(
                     "max_tokens".into(),
-                    json!(if thinking {
-                        max_tokens.saturating_add(REASONING_ROOM)
-                    } else {
-                        max_tokens
-                    }),
+                    json!(max_tokens.saturating_add(thinking.room_tokens())),
                 );
+            }
+            if let Some(effort) = thinking.effort {
+                body.insert("reasoning_effort".into(), json!(effort));
             }
             if let Some(temperature) = temperature {
                 body.insert("temperature".into(), json!(temperature));
@@ -167,7 +199,7 @@ pub async fn call(
     api_key: Option<&str>,
     model: &str,
     reasoning: Option<&str>,
-    thinking: bool,
+    thinking: Thinking,
     req: &LlmRequest,
 ) -> Result<LlmResponse, ProviderError> {
     let body = build_body_for(model, req, reasoning, thinking);
@@ -271,7 +303,7 @@ mod tests {
         let req = LlmRequest::new("s", "u", "x", json!({"type": "object"}), json!({}))
             .max_tokens(4000)
             .temperature(0.4);
-        let b = build_body_for("gpt-5.6-terra", &req, Some("medium"), false);
+        let b = build_body_for("gpt-5.6-terra", &req, Some("medium"), Thinking::default());
         assert_eq!(b["reasoning_effort"], "medium");
         assert_eq!(b["max_completion_tokens"], 4000 + REASONING_ROOM);
         assert!(b.get("max_tokens").is_none());
@@ -294,10 +326,57 @@ mod tests {
             LlmRequest::new("s", "u", "x", json!({"type": "object"}), json!({})).max_tokens(6000);
         // A reasoning model's thinking counts in `max_tokens`: the room keeps the answer from
         // being cut off before it starts (#613).
-        let thinking = build_body_for("Kimi-K3", &req, None, true);
+        let thinking = build_body_for(
+            "Kimi-K3",
+            &req,
+            None,
+            Thinking {
+                room: true,
+                effort: None,
+            },
+        );
         assert_eq!(thinking["max_tokens"], 6000 + REASONING_ROOM);
-        let plain = build_body_for("gemma-4-31B-it", &req, None, false);
+        let plain = build_body_for("gemma-4-31B-it", &req, None, Thinking::default());
         assert_eq!(plain["max_tokens"], 6000);
+    }
+
+    #[test]
+    fn an_nchc_effort_is_sent_with_room_and_temperature() {
+        let req = LlmRequest::new("s", "u", "x", json!({"type": "object"}), json!({}))
+            .max_tokens(6000)
+            .temperature(0.4);
+        let b = build_body_for(
+            "gemma-4-31B-it",
+            &req,
+            None,
+            Thinking {
+                room: false,
+                effort: Some("low"),
+            },
+        );
+        assert_eq!(b["reasoning_effort"], "low");
+        assert_eq!(b["max_tokens"], 6000 + REASONING_ROOM);
+        assert!(b.get("temperature").is_some());
+        assert!(b.get("max_completion_tokens").is_none());
+    }
+
+    #[test]
+    fn the_model_default_sends_no_effort() {
+        let req = LlmRequest::new("s", "u", "x", json!({"type": "object"}), json!({}))
+            .max_tokens(6000)
+            .temperature(0.4);
+        let b = build_body_for("gemma-4-31B-it", &req, None, Thinking::default());
+        assert!(b.get("reasoning_effort").is_none());
+        assert_eq!(b["max_tokens"], 6000);
+    }
+
+    #[test]
+    fn compat_efforts_map_to_what_the_gateway_takes() {
+        assert_eq!(compat_effort("low"), Some("low"));
+        assert_eq!(compat_effort("medium"), Some("medium"));
+        assert_eq!(compat_effort("high"), Some("high"));
+        assert_eq!(compat_effort("default"), None);
+        assert_eq!(compat_effort("xhigh"), None);
     }
 
     #[test]
