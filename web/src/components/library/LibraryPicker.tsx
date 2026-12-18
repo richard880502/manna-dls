@@ -97,8 +97,8 @@ function PickerPreview({ preview, onBack }: { preview: Preview; onBack: () => vo
 }
 
 const MATERIAL_TABS: ReadonlyArray<readonly [MaterialArea, string]> = [
-  ["reference", MATERIAL_AREA_LABEL.reference],
   ["mine", MATERIAL_AREA_LABEL.mine],
+  ["reference", MATERIAL_AREA_LABEL.reference],
 ];
 const TEMPLATE_TABS: ReadonlyArray<readonly [TemplateArea, string]> = [
   ["platform", TEMPLATE_AREA_LABEL.platform],
@@ -191,13 +191,13 @@ function SavedTemplateBrowser({
 }
 
 /**
- * 從教材挑選 (平台教材 | 我的教材) or 從範本挑選 (平台範本 | 我的範本 | 我的收藏): the browse UI in a large
+ * 從教材挑選 (我的教材 | 平台教材) or 從範本挑選 (平台範本 | 我的範本 | 我的收藏): the browse UI in a large
  * dialog (the whole screen on a phone). Choosing a card closes it; 預覽 and 看原檔 read the
  * material here, and Escape there goes back to the list (otherwise it closes the dialog).
  */
 export function LibraryPicker(props: PickerProps) {
   const ids = useId();
-  const [materialTab, setMaterialTab] = useState<MaterialArea>("reference");
+  const [materialTab, setMaterialTab] = useState<MaterialArea>("mine");
   const [templateTab, setTemplateTab] = useState<TemplateArea>("platform");
   const [preview, setPreview] = useState<Preview | null>(null);
   const panelId = `${ids}-panel`;

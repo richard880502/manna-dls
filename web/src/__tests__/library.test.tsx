@@ -504,7 +504,7 @@ describe("pre-selection from an address", () => {
 // ---------------------------------------------------------------- the picker
 
 describe("從教材挑選 (the picker)", () => {
-  it("opens with the search focused on 平台教材; 我的教材 asks area=mine; Escape closes and gives focus back", async () => {
+  it("opens with 我的教材 first and focused, then switches to 平台教材; Escape closes and gives focus back", async () => {
     const api = mockApi({
       ...baseRoutes(),
       [`GET ${MATERIALS}`]: (call: MockCall) =>
@@ -515,13 +515,14 @@ describe("從教材挑選 (the picker)", () => {
     const open = await screen.findByRole("button", { name: "從教材挑選" });
     await user.click(open);
     const dialog = within(await screen.findByRole("dialog", { name: "從教材挑選" }));
-    expect(dialog.getByRole("searchbox", { name: "搜尋平台教材" })).toHaveFocus();
-    expect(dialog.getByRole("tab", { name: "平台教材" })).toHaveAttribute("aria-selected", "true");
-    await dialog.findByRole("article", { name: paper.title });
+    expect(dialog.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["我的教材", "平台教材"]);
+    expect(dialog.getByRole("searchbox", { name: "搜尋我的教材" })).toHaveFocus();
+    expect(dialog.getByRole("tab", { name: "我的教材" })).toHaveAttribute("aria-selected", "true");
+    await dialog.findByRole("article", { name: "我的講義" });
 
-    await user.click(dialog.getByRole("tab", { name: "我的教材" }));
-    expect(await dialog.findByRole("article", { name: "我的講義" })).toBeInTheDocument();
-    expect(browseCalls(api, MATERIALS)).toEqual([{ area: "reference" }, { area: "mine" }]);
+    await user.click(dialog.getByRole("tab", { name: "平台教材" }));
+    expect(await dialog.findByRole("article", { name: paper.title })).toBeInTheDocument();
+    expect(browseCalls(api, MATERIALS)).toEqual([{ area: "mine" }, { area: "reference" }]);
 
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
