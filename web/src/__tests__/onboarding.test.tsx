@@ -67,9 +67,10 @@ describe("我的備課偏好 page", () => {
 
     expect(await screen.findByText(/目前第 3 版/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "我的備課偏好" })).toHaveAttribute("href", "/settings/preferences");
+    // The questions load separately from the version shown above.
+    expect(await screen.findByRole("checkbox", { name: "尋找合適教材" })).toBeChecked();
     // The old P1 bracket is not a choice here (P1 is in 個人檔案) and is saved again unchanged.
     expect(screen.queryByRole("radio", { name: "10 年以上" })).not.toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "尋找合適教材" })).toBeChecked();
     // P1 is asked in 個人檔案, so the 備課偏好 tab shows no 開始任教學年度 field.
     expect(screen.queryByRole("spinbutton", { name: "開始任教的學年度" })).not.toBeInTheDocument();
     // 班級特性 is written on the class page only: P6 is not asked here, and an earlier answer is kept.
