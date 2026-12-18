@@ -79,6 +79,9 @@ pub const DEFAULT_PLATFORM_LIBRARY_BYTES: u64 = 5 * 1024 * 1024 * 1024;
 
 pub const VALID_EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
+/// The thinking levels an OpenAI-compatible (NCHC) model may take; "default" sends nothing (#626).
+pub const COMPAT_EFFORTS: [&str; 4] = ["default", "low", "medium", "high"];
+
 #[derive(Clone)]
 pub struct Config {
     pub database_url: String,

@@ -8,7 +8,7 @@ import type { AiModelSettings as Settings } from "../api/types";
 const envValue = {
   provider: "openai_compatible",
   model: "gemma-4-31B-it",
-  effort: "medium",
+  effort: "default",
   timeout_secs: 120,
   thinking: false,
 };
@@ -26,6 +26,7 @@ const base: Settings = {
       available: false,
       models: ["gpt-5.6-sol", "gpt-5.6-terra"],
       uses_effort: true,
+      efforts: ["low", "medium", "high", "xhigh", "max"],
       uses_thinking: false,
       thinking_models: [],
     },
@@ -34,7 +35,8 @@ const base: Settings = {
       label: "國網中心（NCHC）",
       available: true,
       models: ["gemma-4-31B-it", "Kimi-K3"],
-      uses_effort: false,
+      uses_effort: true,
+      efforts: ["default", "low", "medium", "high"],
       uses_thinking: true,
       thinking_models: ["Kimi-K3"],
     },
@@ -48,7 +50,7 @@ describe("文字模型 settings", () => {
     mockApi({ "GET /api/admin/ai-model": base });
     render(<AiModelSettings />);
     expect(await screen.findByText("環境變數預設")).toBeInTheDocument();
-    expect(screen.getByText(/國網中心（NCHC），gemma-4-31B-it，等待上限 120 秒/)).toBeInTheDocument();
+    expect(screen.getByText(/國網中心（NCHC），gemma-4-31B-it，思考程度 模型預設，等待上限 120 秒/)).toBeInTheDocument();
     expect(screen.getByRole("option", { name: /OpenAI（海外）/ })).toBeDisabled();
     expect(screen.getByRole("option", { name: "國網中心（NCHC）" })).toBeEnabled();
     expect(screen.getByText(/已經在跑的工作（例如正在產生的學習單）會用開始時的模型跑完/)).toBeInTheDocument();
@@ -62,7 +64,7 @@ describe("文字模型 settings", () => {
   it("tests and applies a typed model name, then shows it as a 後台設定", async () => {
     const saved: Settings = {
       ...base,
-      active: { provider: "openai_compatible", model: "my-model", effort: "medium", timeout_secs: 240, thinking: false },
+      active: { provider: "openai_compatible", model: "my-model", effort: "default", timeout_secs: 240, thinking: false },
       source: "admin",
       changed_by: "PI-1",
       changed_at: "2026-11-20T08:30:00Z",
@@ -84,6 +86,7 @@ describe("文字模型 settings", () => {
       expect(api.lastBody("PUT", "/api/admin/ai-model")).toEqual({
         provider: "openai_compatible",
         model: "my-model",
+        effort: "default",
         timeout_secs: 240,
         thinking: false,
       }),
@@ -97,7 +100,7 @@ describe("文字模型 settings", () => {
   it("ticks 推理型模型 for a thinking model and saves the checkbox as it stands", async () => {
     const saved: Settings = {
       ...base,
-      active: { provider: "openai_compatible", model: "Kimi-K3", effort: "medium", timeout_secs: 120, thinking: true },
+      active: { provider: "openai_compatible", model: "Kimi-K3", effort: "default", timeout_secs: 120, thinking: true },
       source: "admin",
       changed_by: "PI-1",
       changed_at: "2026-11-20T08:30:00Z",
@@ -116,6 +119,7 @@ describe("文字模型 settings", () => {
       expect(api.lastBody("PUT", "/api/admin/ai-model")).toEqual({
         provider: "openai_compatible",
         model: "Kimi-K3",
+        effort: "default",
         timeout_secs: 120,
         thinking: true,
       }),
@@ -127,6 +131,7 @@ describe("文字模型 settings", () => {
       expect(api.lastBody("PUT", "/api/admin/ai-model")).toEqual({
         provider: "openai_compatible",
         model: "Kimi-K3",
+        effort: "default",
         timeout_secs: 120,
         thinking: false,
       }),
@@ -213,14 +218,14 @@ describe("文字模型 settings", () => {
   it("marks a thinking model in the 目前使用 line", async () => {
     const thinking: Settings = {
       ...base,
-      active: { provider: "openai_compatible", model: "Kimi-K3", effort: "medium", timeout_secs: 120, thinking: true },
+      active: { provider: "openai_compatible", model: "Kimi-K3", effort: "default", timeout_secs: 120, thinking: true },
       source: "admin",
       changed_by: "PI-1",
       changed_at: "2026-11-20T08:30:00Z",
     };
     mockApi({ "GET /api/admin/ai-model": thinking });
     render(<AiModelSettings />);
-    expect(await screen.findByText(/國網中心（NCHC），Kimi-K3，推理型，等待上限 120 秒/)).toBeInTheDocument();
+    expect(await screen.findByText(/國網中心（NCHC），Kimi-K3，推理型，思考程度 模型預設，等待上限 120 秒/)).toBeInTheDocument();
     expect(screen.getByLabelText("推理型模型")).toBeChecked();
   });
 
@@ -258,6 +263,48 @@ describe("文字模型 settings", () => {
     await user.click(screen.getByRole("button", { name: "確定恢復" }));
     expect(await screen.findByText(/模型設定可用後會自動接續同步/)).toBeInTheDocument();
     expect(api.callsTo("GET", "/api/admin/memory-index")).toHaveLength(3);
+  });
+
+  it("offers 思考程度 for an NCHC model, starting at 模型預設, and saves the chosen level", async () => {
+    const saved: Settings = {
+      ...base,
+      active: { provider: "openai_compatible", model: "gemma-4-31B-it", effort: "low", timeout_secs: 120, thinking: false },
+      source: "admin",
+      changed_by: "PI-1",
+      changed_at: "2026-11-20T08:30:00Z",
+    };
+    const api = mockApi({
+      "GET /api/admin/ai-model": base,
+      "PUT /api/admin/ai-model": saved,
+    });
+    const user = userEvent.setup();
+    render(<AiModelSettings />);
+    await screen.findByText("環境變數預設");
+    expect(screen.getByLabelText("思考程度")).toHaveValue("default");
+    await user.selectOptions(screen.getByLabelText("思考程度"), "low");
+    await user.click(screen.getByRole("button", { name: "測試並套用" }));
+    await waitFor(() =>
+      expect(api.lastBody("PUT", "/api/admin/ai-model")).toEqual({
+        provider: "openai_compatible",
+        model: "gemma-4-31B-it",
+        effort: "low",
+        timeout_secs: 120,
+        thinking: false,
+      }),
+    );
+  });
+
+  it("shows the NCHC thinking level in the summary", async () => {
+    const low: Settings = {
+      ...base,
+      active: { provider: "openai_compatible", model: "gemma-4-31B-it", effort: "low", timeout_secs: 120, thinking: false },
+      source: "admin",
+      changed_by: "PI-1",
+      changed_at: "2026-11-20T08:30:00Z",
+    };
+    mockApi({ "GET /api/admin/ai-model": low });
+    render(<AiModelSettings />);
+    expect(await screen.findByText(/思考程度 low/)).toBeInTheDocument();
   });
 
 });

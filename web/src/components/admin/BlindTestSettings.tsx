@@ -4,6 +4,7 @@ import { api, errorMessage } from "../../api/client";
 import { useLoad } from "../../lib/useLoad";
 import type { BlindModelTest, BlindRoundModel, BlindTestStatus } from "../../api/types";
 import { ErrorText, Loading } from "../common";
+import { defaultEffort, effortLabel, effortName } from "./effort";
 
 /** 名單上的一列：一個還沒開始比較、但已經（或還沒）測試過的模型。 */
 interface Row {
@@ -59,7 +60,7 @@ export function BlindTestSettings() {
       key: nextKey++,
       provider,
       model: "",
-      effort: "medium",
+      effort: defaultEffort(providers.find((p) => p.id === provider)),
       thinking: false,
       timeout_secs: timeout,
       weight: 1,
@@ -72,7 +73,7 @@ export function BlindTestSettings() {
         key: nextKey++,
         provider: s.provider,
         model: s.model,
-        effort: "medium",
+        effort: s.effort,
         thinking: s.thinking,
         timeout_secs: timeout,
         weight: 1,
@@ -248,7 +249,10 @@ export function BlindTestSettings() {
                         id={`blind-${row.key}-provider`}
                         value={row.provider}
                         disabled={busy}
-                        onChange={(e) => update(row.key, { provider: e.target.value, model: "" })}
+                        onChange={(e) => {
+                          const next = providers.find((p) => p.id === e.target.value);
+                          update(row.key, { provider: e.target.value, model: "", effort: defaultEffort(next) });
+                        }}
                       >
                         {providers.map((p) => (
                           <option key={p.id} value={p.id} disabled={!p.available}>
@@ -283,7 +287,7 @@ export function BlindTestSettings() {
                     {provider?.uses_effort ? (
                       <div>
                         <label className="field-label" htmlFor={`blind-${row.key}-effort`}>
-                          推理強度
+                          {effortName(provider)}
                         </label>
                         <select
                           id={`blind-${row.key}-effort`}
@@ -291,14 +295,15 @@ export function BlindTestSettings() {
                           disabled={busy}
                           onChange={(e) => update(row.key, { effort: e.target.value })}
                         >
-                          {ai.efforts.map((x) => (
+                          {provider.efforts.map((x) => (
                             <option key={x} value={x}>
-                              {x}
+                              {effortLabel(x)}
                             </option>
                           ))}
                         </select>
                       </div>
-                    ) : provider?.uses_thinking ? (
+                    ) : null}
+                    {provider?.uses_thinking ? (
                       <div>
                         <label className="check-row">
                           <input

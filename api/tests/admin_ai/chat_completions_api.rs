@@ -181,7 +181,8 @@ fn use_model(app: &common::TestApp, model: &str, thinking: bool) {
         AiSettings {
             kind: AiProviderKind::OpenAiCompatible,
             model: model.into(),
-            effort: "medium".into(),
+            // The model's own thinking level: nothing is sent (#626).
+            effort: "default".into(),
             timeout_secs: 60,
             thinking,
             compared: false,

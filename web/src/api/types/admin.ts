@@ -34,8 +34,10 @@ export interface AiModelProvider {
   available: boolean;
   /** 建議的模型名稱（含環境變數預設的那個） */
   models: string[];
-  /** 只有 OpenAI 會用到推理強度 */
+  /** 可以選推理強度（OpenAI）或思考程度（國網中心） */
   uses_effort: boolean;
+  /** 這個來源可選的推理強度／思考程度；國網中心多一個 default（模型預設，不送出） */
+  efforts: string[];
   /** 這個來源可以勾選「推理型模型」（只有國網中心） */
   uses_thinking: boolean;
   /** 選到這些模型時預設勾選「推理型模型」 */
@@ -127,7 +129,7 @@ export interface BlindRound {
 /** `GET /api/admin/blind-test`：進行中的那一輪（沒有是 null）、建議名單與可填的範圍。 */
 export interface BlindTestStatus {
   round: BlindRound | null;
-  suggested: { provider: string; model: string; thinking: boolean }[];
+  suggested: { provider: string; model: string; effort: string; thinking: boolean }[];
   weight_range: { min: number; max: number };
   models_range: { min: number; max: number };
 }

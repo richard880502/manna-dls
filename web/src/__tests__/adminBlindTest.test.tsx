@@ -8,7 +8,7 @@ import type { AiModelSettings as Settings, AiModelValue, BlindRound, BlindTestSt
 const envValue: AiModelValue = {
   provider: "openai_compatible",
   model: "gemma-4-31B-it",
-  effort: "medium",
+  effort: "default",
   timeout_secs: 120,
   thinking: false,
 };
@@ -26,6 +26,7 @@ const base: Settings = {
       available: true,
       models: ["gpt-6.2-sol", "gpt-6.3-astra"],
       uses_effort: true,
+      efforts: ["low", "medium", "high", "xhigh", "max"],
       uses_thinking: false,
       thinking_models: [],
     },
@@ -34,7 +35,8 @@ const base: Settings = {
       label: "國網中心（NCHC）",
       available: true,
       models: ["gemma-4-31B-it", "Kimi-K3"],
-      uses_effort: false,
+      uses_effort: true,
+      efforts: ["default", "low", "medium", "high"],
       uses_thinking: true,
       thinking_models: ["Kimi-K3"],
     },
@@ -44,14 +46,14 @@ const base: Settings = {
 };
 
 const suggested = [
-  { provider: "openai", model: "gpt-6.2-sol", thinking: false },
-  { provider: "openai", model: "gpt-6.3-astra", thinking: false },
-  { provider: "openai_compatible", model: "gemma-4-31B-it", thinking: false },
-  { provider: "openai_compatible", model: "gemma-4-26B-A4B-it", thinking: false },
-  { provider: "openai_compatible", model: "Muse-Spark-Open-816B-A42B", thinking: false },
-  { provider: "openai_compatible", model: "Mistral-Large-3-675B-Instruct-2512", thinking: false },
-  { provider: "openai_compatible", model: "Inkling-2-Small", thinking: false },
-  { provider: "openai_compatible", model: "Kimi-K3", thinking: true },
+  { provider: "openai", model: "gpt-6.2-sol", effort: "medium", thinking: false },
+  { provider: "openai", model: "gpt-6.3-astra", effort: "medium", thinking: false },
+  { provider: "openai_compatible", model: "gemma-4-31B-it", effort: "default", thinking: false },
+  { provider: "openai_compatible", model: "gemma-4-26B-A4B-it", effort: "default", thinking: false },
+  { provider: "openai_compatible", model: "Muse-Spark-Open-816B-A42B", effort: "default", thinking: false },
+  { provider: "openai_compatible", model: "Mistral-Large-3-675B-Instruct-2512", effort: "default", thinking: false },
+  { provider: "openai_compatible", model: "Inkling-2-Small", effort: "default", thinking: false },
+  { provider: "openai_compatible", model: "Kimi-K3", effort: "default", thinking: true },
 ];
 
 const empty: BlindTestStatus = {
@@ -134,6 +136,7 @@ describe("模型盲測 settings", () => {
     expect(api.lastBody("POST", "/api/admin/blind-test/tests")).toEqual({
       provider: "openai_compatible",
       model: "Kimi-K3",
+      effort: "default",
       timeout_secs: 120,
       thinking: true,
     });
@@ -200,5 +203,29 @@ describe("模型盲測 settings", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "停用" })).not.toBeInTheDocument());
     await user.click(screen.getByRole("button", { name: "結束這一輪" }));
     await waitFor(() => expect(api.callsTo("POST", "/api/admin/blind-test/rounds/7/end")).toHaveLength(1));
+  });
+
+  it("starts NCHC rows at 模型預設 and sends the thinking level with the test", async () => {
+    const api = mockApi({
+      "GET /api/admin/blind-test": empty,
+      "GET /api/admin/ai-model": base,
+      "POST /api/admin/blind-test/tests": passed(100),
+    });
+    const user = userEvent.setup();
+    render(<BlindTestSettings />);
+    await screen.findByRole("button", { name: "帶入建議名單" });
+    await user.click(screen.getByRole("button", { name: "帶入建議名單" }));
+    const levels = screen.getAllByLabelText("思考程度");
+    expect(levels[0]).toHaveValue("default");
+    await user.click(screen.getAllByRole("button", { name: "測試" })[2]!);
+    await waitFor(() =>
+      expect(api.lastBody("POST", "/api/admin/blind-test/tests")).toEqual({
+        provider: "openai_compatible",
+        model: "gemma-4-31B-it",
+        effort: "default",
+        timeout_secs: 120,
+        thinking: false,
+      }),
+    );
   });
 });

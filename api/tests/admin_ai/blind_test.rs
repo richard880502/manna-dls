@@ -95,12 +95,14 @@ async fn a_round_starts_with_tested_models_and_shows_them() {
         .expect("gpt-6.2-sol");
     assert_eq!(sol["provider"].as_str(), Some("openai"));
     assert_eq!(sol["thinking"].as_bool(), Some(false));
+    assert_eq!(sol["effort"].as_str(), Some("medium"));
     let k3 = suggested
         .iter()
         .find(|m| m["model"] == "Kimi-K3")
         .expect("Kimi-K3");
     assert_eq!(k3["provider"].as_str(), Some("openai_compatible"));
     assert_eq!(k3["thinking"].as_bool(), Some(true));
+    assert_eq!(k3["effort"].as_str(), Some("default"));
     assert_eq!(v["weight_range"], json!({ "min": 1, "max": 100 }));
     assert_eq!(v["models_range"], json!({ "min": 2, "max": 12 }));
 
