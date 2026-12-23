@@ -21,8 +21,6 @@ use crate::AppState;
 pub const DAILY_LIMIT: i64 = 10;
 pub const MAX_NOTE_CHARS: usize = 300;
 
-const MSG_RESOURCE_NOT_FOUND: &str = "找不到這則資源，它可能已經取消分享。";
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reason {
@@ -102,7 +100,7 @@ pub async fn report_resource(
     .bind(post_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let owner = owner.ok_or_else(|| AppError::not_found(MSG_RESOURCE_NOT_FOUND))?;
+    let owner = owner.ok_or_else(|| AppError::not_found(super::resources::MSG_NOT_FOUND))?;
     file(tx, reporter, post_id, owner, "resource", req.reason, note).await
 }
 
