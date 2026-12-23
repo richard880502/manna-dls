@@ -86,9 +86,11 @@ impl AddedKind {
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum AddedPart {
+    Start,
     Hint,
     Frame,
     Support,
+    Share,
     Organizer,
 }
 
@@ -148,6 +150,18 @@ fn tier_kind(kind: SupportKind) -> AddedKind {
 /// part it prints that the base does not print the same way.
 fn marks(it: &SheetItem, base: &SheetItem) -> Vec<AddedMark> {
     let mut out = Vec::new();
+    if !it.start.is_empty() && it.start != base.start {
+        out.push(AddedMark {
+            part: AddedPart::Start,
+            kind: AddedKind::Hint,
+        });
+    }
+    if it.share.is_some() && it.share != base.share {
+        out.push(AddedMark {
+            part: AddedPart::Share,
+            kind: AddedKind::Hint,
+        });
+    }
     if it.hint.is_some() && it.hint != base.hint {
         out.push(AddedMark {
             part: AddedPart::Hint,
@@ -234,8 +248,9 @@ pub fn overlay(sheet: &mut Sheet, title: &str, content: &Content, base: Level) {
             let answer = it.answer.as_deref().unwrap_or_default();
             if let Some(why) = it
                 .hint
-                .as_deref()
-                .and_then(|h| crate::worksheet::checks::hint_gives_away(h, answer))
+                .iter()
+                .chain(&it.start)
+                .find_map(|h| crate::worksheet::checks::hint_gives_away(h, answer))
             {
                 giveaways.push(format!("第 {} 題（{why}）", it.no));
             }

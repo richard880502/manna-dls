@@ -468,7 +468,7 @@ pub(super) fn section_item(
         &item.answer_format,
         it.organizer.as_ref(),
         iname,
-        (false, false, false),
+        (false, false),
         t,
     );
     // The revision's schema has no table (asked: false); a template section's has one.

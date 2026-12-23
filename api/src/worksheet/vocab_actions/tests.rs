@@ -302,6 +302,7 @@ fn hints_are_rewritten_in_the_version_that_prints_them() {
         word_bank: vec![],
         answer: String::new(),
         scoring: String::new(),
+        ..Default::default()
     };
     let mut tiered = sheet(both.clone(), hinted("i1", &both, vec![tier]));
     assert!(

@@ -441,7 +441,6 @@ describe("平台教材 (/reference)", () => {
     expect(tools.getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["照我的學習單做", "/create/mimic?material=31"],
       ["閱讀理解題", "/create/comprehension?material=31"],
-      ["差異化學習單", "/create/tiered?material=31"],
       ["課堂活動", "/create/activity?material=31"],
       ["教學套件", "/create/kit?material=31"],
       ["完整學習單", "/create/worksheet?material=31"],

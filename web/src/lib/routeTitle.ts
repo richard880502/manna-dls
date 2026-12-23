@@ -1,4 +1,4 @@
-import { isTool, TOOL_NAME } from "./create";
+import { isTool, TIERED_NAME, TOOL_NAME } from "./create";
 import { useDocumentTitle } from "./useDocumentTitle";
 
 /** One entry per route: the generic name its page uses as the tab title before it knows more (a lesson's name, a unit's title). */
@@ -38,6 +38,7 @@ export function routeTitle(pathname: string, search = ""): string | null {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   if (path === "/record") return new URLSearchParams(search).get("show") === "reflection" ? "課程反思" : "課堂紀錄";
   const tool = /^\/create\/([^/]+)$/.exec(path)?.[1];
+  if (tool === "tiered") return TIERED_NAME;
   if (tool !== undefined) return isTool(tool) ? TOOL_NAME[tool] : null;
   return ROUTES.find(([pattern]) => pattern.test(path))?.[1] ?? null;
 }

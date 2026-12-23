@@ -422,7 +422,7 @@ const RECEIVING: [&str; 15] = [
     "worksheet_scaffolds",
     "worksheet_exit_ticket",
     "worksheet_bloom_level",
-    "worksheet_tiered_level",
+    "worksheet_differentiate",
     "worksheet_template_section",
     "worksheet_block_revise",
     "prep_activity",

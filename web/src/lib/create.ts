@@ -3,21 +3,20 @@
 // (docs: bloom-contract, "Shell and home" and Addendum 1; mimic-contract, "Frontend"), word for word,
 // except the home tiles' three titles (HOME_NAME), which the PI renamed in 2026-11 (docs/DESIGN.md).
 import type { CreatePrepSessionRequest } from "../api/types";
-import { TIERED_FORMATS } from "./worksheet";
 
 /**
  * The generator's tools, in the home page's tile order. 照我的學習單做 (mimic) comes
  * first: it is the teacher's own worksheet as the model, and makes a 完整學習單 (kind worksheet).
  */
-export const TOOLS = ["mimic", "comprehension", "tiered", "activity", "kit", "worksheet"] as const;
+export const TOOLS = ["mimic", "comprehension", "activity", "kit", "worksheet"] as const;
 export type Tool = (typeof TOOLS)[number];
 
 /** The tools that are a session kind of their own (the home page's tiles follow 照我的學習單做 with these). */
-export const KIND_TOOLS = ["comprehension", "tiered", "activity", "kit", "worksheet"] as const;
+export const KIND_TOOLS = ["comprehension", "activity", "kit", "worksheet"] as const;
 export type KindTool = (typeof KIND_TOOLS)[number];
 
 /**
- * The tools the home page shows as tiles, in order. The other four stay reachable (the
+ * The tools the home page shows as tiles, in order. The other three stay reachable (the
  * conversation's 接下來可以 chips and /create/:tool).
  */
 export const HOME_TOOLS = ["worksheet", "mimic", "stepwise"] as const satisfies readonly (Tool | "stepwise")[];
@@ -41,12 +40,16 @@ export const kindOf = (tool: Tool): KindTool => (tool === "mimic" ? "worksheet" 
  */
 export const TOOL_CHIP: Record<KindTool, string> = {
   comprehension: "閱讀理解題",
-  // Formerly 分層練習 (the server still takes the old name as a bare chip label).
-  tiered: "差異化學習單",
   activity: "課堂活動",
   kit: "教學套件",
   worksheet: "學習單",
 };
+
+/**
+ * 差異化學習單 is no longer a tool: it is a button on a finished worksheet (#632). The name stays
+ * for old conversations and the retired /create/tiered page.
+ */
+export const TIERED_NAME = "差異化學習單";
 
 /** The one visible name of a tool: the home page's tiles and the generator's heading. */
 export const TOOL_NAME: Record<Tool, string> = { mimic: "照我的學習單做", ...TOOL_CHIP, worksheet: "完整學習單" };
@@ -55,7 +58,6 @@ export const TOOL_NAME: Record<Tool, string> = { mimic: "照我的學習單做",
 export const TOOL_BLURB: Record<Tool, string> = {
   mimic: "上傳你以前用過的學習單，Manna 照它的版面和樣式，為新課文做一份",
   comprehension: "依 Bloom 六個層次出題，附答案與文本依據",
-  tiered: "同一篇文章，基礎／一般／進階三個版本",
   activity: "引起動機到統整的一節課流程",
   kit: "活動流程＋差異化學習單＋教師版答案，一次下載",
   worksheet: "由 Manna 設計版面：暖身、逐段任務，到 Exit ticket",
@@ -111,7 +113,6 @@ export const COUNT_RANGE_ERROR = `題數要在 ${COUNT_MIN} 到 ${COUNT_MAX} 題
 export const TOOL_SUBTITLE: Record<Tool, string> = {
   mimic: "上傳你以前的學習單，Manna 照它的樣式為新課文出題。",
   comprehension: "附上一篇文章，寫下學習目標（可以不寫），Manna 依 Bloom 認知層次出閱讀理解題，附答案與文本依據。",
-  tiered: "同一篇文章做成基礎／一般／進階三個版本。三個版本目標相同，差在提示與支持的多寡。",
   activity: "附上文章、寫下學習目標，Manna 規劃從引起動機到統整的一節課流程。",
   kit: "一次做好活動流程、差異化學習單和教師版答案，下載成一份 DOCX。",
   worksheet: "暖身、逐段任務到 Exit ticket 的完整學習單，可以照你的版型排版。",
@@ -124,27 +125,16 @@ export const TOOL_SUBTITLE: Record<Tool, string> = {
 export const TOOL_FIELDS: Record<Tool, { bloom: boolean; formats: boolean; template: boolean }> = {
   mimic: { bloom: false, formats: false, template: false },
   comprehension: { bloom: true, formats: true, template: false },
-  tiered: { bloom: true, formats: true, template: false },
   activity: { bloom: false, formats: false, template: false },
   kit: { bloom: true, formats: false, template: false },
   worksheet: { bloom: true, formats: true, template: true },
 };
 
-/**
- * 題數 when the teacher has not changed it. A 差異化學習單 prints every question in all three
- * versions, so it starts at one per Bloom level.
- */
-export const defaultCount = (tool: Tool): number => (tool === "tiered" ? 6 : 8);
+/** 題數 when the teacher has not changed it. */
+export const DEFAULT_COUNT = 8;
 
 /** 題型 (fixed labels; none chosen = 自動). */
 export const FORMAT_CHOICES = ["選擇題", "是非題", "配對題", "填空題", "簡答題", "表格整理", "圖像組織", "段落寫作"] as const;
-
-/**
- * The 題型 a tool offers: a 差異化學習單 only uses open answers, where the versions' support and
- * expected answers (a phrase in 基礎版, full sentences above) mean something.
- */
-export const formatChoices = (tool: Tool): readonly string[] =>
-  tool === "tiered" ? TIERED_FORMATS : FORMAT_CHOICES;
 
 export const MATERIAL_REQUIRED = "先附上文章或教材";
 

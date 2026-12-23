@@ -2,7 +2,7 @@
 //!
 //! A session holds the lesson's context (a library material or only a topic, an optional class
 //! and template, the teacher's 出題選項 [`SessionOptions`]); every request is one turn, run in
-//! the background ([`run`]). The kinds: `worksheet` / `assessment` / `comprehension` / `tiered`
+//! the background ([`run`]). The kinds: `worksheet` / `assessment` / `comprehension`
 //! make an ordinary worksheet and start its generation; `activity` plans a lesson (one model
 //! call); `kit` (教學套件) does both, an activity plan and a tiered worksheet; `resources` lists
 //! curriculum items and the teacher's own materials (no model); `chat` answers questions and

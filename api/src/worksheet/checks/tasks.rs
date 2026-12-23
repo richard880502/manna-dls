@@ -311,7 +311,7 @@ pub fn evaluate_tasks(raw: &RawTasks, ctx: &TasksCtx<'_>) -> Eval<Vec<RawBlock>>
                 &item.answer_format,
                 it.organizer.as_ref(),
                 &iname,
-                (false, true, true),
+                (true, true),
                 &mut t,
             )
             .map(|o| RawOrganizer::from(&o));

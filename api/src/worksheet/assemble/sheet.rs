@@ -78,6 +78,12 @@ pub struct SheetItem {
     /// frames ([`frame_shown`]); absent when it has none. Both audiences.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frame: Option<String>,
+    /// 怎麼開始 of this version (both audiences), one guiding question per line.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub start: Vec<String>,
+    /// 怎麼分享: this version's share frame (both audiences).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub share: Option<String>,
     /// 差異化學習單 (both audiences): this version's support under the question; absent when the
     /// version gives none.
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -84,7 +84,8 @@ export function RunOutcome({ jobs, context: withContext = true }: { jobs: WsJob[
         <ul className="ws-failed" aria-label="沒有成功的步驟">
           {failed.map((j) => (
             <li key={j.id}>
-              {STEP_LABEL[j.step]}沒有成功{j.message ? `：${j.message}` : "。"}你可以自己寫，或按那一區塊的「重新產生」。
+              {STEP_LABEL[j.step]}沒有成功{j.message ? `：${j.message}` : "。"}
+              {j.step === "differentiate" ? "可以再按一次「差異化學習單」。" : "你可以自己寫，或按那一區塊的「重新產生」。"}
             </li>
           ))}
         </ul>

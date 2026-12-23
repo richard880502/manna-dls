@@ -671,13 +671,7 @@ async fn generate(run: &Run, job_id: i64, tpl: &TemplateUse) -> AppResult<()> {
         .bind(tpl.version_no)
         .execute(db)
         .await?;
-    let mut chosen = resolve(
-        &ws.settings,
-        material,
-        !run.objectives.is_empty(),
-        &run.input.class_profile,
-        run.hard_share,
-    );
+    let mut chosen = resolve(&ws.settings, material, !run.objectives.is_empty());
     chosen.reasons.insert(0, format!("依版型：{}", tpl.title));
     let (targets, notices) = plan_blocks(&tpl.content, material.paragraphs.len());
     let levels = chosen.settings.levels.clone();
@@ -744,6 +738,7 @@ async fn generate(run: &Run, job_id: i64, tpl: &TemplateUse) -> AppResult<()> {
     super::save_generated(
         run,
         content,
+        true,
         true,
         json!({
             "template_id": tpl.id, "template_version_no": tpl.version_no,

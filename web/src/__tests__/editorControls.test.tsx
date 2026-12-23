@@ -369,7 +369,8 @@ describe("report 2: choosing a version's support form changes the support", { ti
     const srv = worksheetServer(state(tieredContent(), { settings: { ...emptySettings(), output: "tiered" } }));
     const user = userEvent.setup();
     const view = renderApp("/worksheets/5");
-    const group = within(await screen.findByRole("group", { name: "基礎版的支持 1" }));
+    await user.click(await screen.findByRole("tab", { name: "基礎版（A）" }));
+    const group = within(screen.getByRole("group", { name: "基礎版的支持 1" }));
     const kind = group.getByRole("combobox", { name: "支持形式 1" });
     const lines = () => group.getByRole("textbox", { name: "支持 1（每行一項）" });
     const bank = () => group.queryByRole("textbox", { name: "字庫 1（用逗號分開）" });
@@ -401,7 +402,8 @@ describe("report 2: choosing a version's support form changes the support", { ti
 
     view.unmount();
     renderApp("/worksheets/5");
-    const reloaded = within(await screen.findByRole("group", { name: "基礎版的支持 1" }));
+    await user.click(await screen.findByRole("tab", { name: "基礎版（A）" }));
+    const reloaded = within(screen.getByRole("group", { name: "基礎版的支持 1" }));
     expect(reloaded.getByRole("combobox", { name: "支持形式 1" })).toHaveValue("sentence_frame");
     expect(reloaded.getByRole("textbox", { name: "支持 1（每行一項）" })).toHaveValue("___ thought ___ would be ___. Why?");
   });
@@ -434,6 +436,7 @@ describe("report 2: choosing a version's support form changes the support", { ti
     const user = userEvent.setup();
     renderApp("/worksheets/5");
     await user.click(await screen.findByRole("button", { name: "加一題" }));
+    await user.click(screen.getByRole("tab", { name: "基礎版（A）" }));
     const group = within(screen.getByRole("group", { name: "基礎版的支持 2" }));
     expect(group.getByRole("combobox", { name: "支持形式 2" })).toHaveValue("sentence_frame");
     expect(screen.queryByText("提示（只印在基礎版）")).not.toBeInTheDocument();
@@ -451,7 +454,9 @@ describe("the other controls", { timeout: 20_000 }, () => {
     const srv = worksheetServer(state(plain()));
     const user = userEvent.setup();
     renderApp("/worksheets/5");
-    const versions = within(await screen.findByRole("group", { name: "題目 1 出現的版本" }));
+    // On 基礎版: unticking 一般版 must not take the question off the tab being looked at.
+    await user.click(await screen.findByRole("tab", { name: "基礎版（A）" }));
+    const versions = within(screen.getByRole("group", { name: "題目 1 出現的版本" }));
     await user.click(versions.getByRole("checkbox", { name: "題目 1 出現在一般版" }));
     expect(versions.getByRole("checkbox", { name: "題目 1 出現在基礎版" })).toBeDisabled();
     await settle();

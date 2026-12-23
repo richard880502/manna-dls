@@ -142,6 +142,19 @@ pub async fn generate(
     Ok((StatusCode::ACCEPTED, Json(state_of(&state, id).await?)))
 }
 
+/// `POST /api/worksheets/:id/differentiate` (「差異化學習單」) → 202 with the worksheet state.
+pub async fn differentiate(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(id): ApiPath<i64>,
+) -> AppResult<(StatusCode, Json<WorksheetState>)> {
+    let input = WorksheetService::new(&state.db)
+        .prepare_generation(teacher.id(), teacher.track(), id)
+        .await?;
+    ws_ai::differentiate::start(&state, input).await?;
+    Ok((StatusCode::ACCEPTED, Json(state_of(&state, id).await?)))
+}
+
 #[derive(Debug, Serialize)]
 pub struct JobsState {
     pub running: bool,

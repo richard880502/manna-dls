@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from "react";
-import type { WsItem, WsLevel } from "../../api/types";
+import type { WsItem, WsItemTier, WsLevel } from "../../api/types";
 import {
   ANSWER_FORMATS,
+  LEVEL_LABEL,
   TIERED_FORMATS,
-  frameShown,
-  hintLabel,
-  hintLevel,
+  madeTier,
+  versionOptions,
   withAnswerFormat,
 } from "../../lib/worksheet";
 import type { SheetSelection } from "../../lib/blockRevise";
@@ -18,11 +17,13 @@ import type { SheetItem } from "../../lib/worksheet";
 import type { BlockPatch } from "./blockPatch";
 import { LevelChips } from "./LevelChips";
 import { PrintedAs } from "./PrintedAs";
+import { QuestionHelp } from "./QuestionHelp";
 import { TierEditor, type SupportMemory } from "./TierEditor";
+import { VersionHelp } from "./VersionHelp";
 
 export function ItemEditor({
   row: { item, no, lines }, blockId, level, levels, locked, editorLocked, showAnswers,
-  supportMemory, edits: { patch, patchItem, patchTier }, promptPrintedAs, setDraft,
+  differentiated, supportMemory, edits: { patch, patchItem, patchTier }, promptPrintedAs, setDraft,
 }: {
   row: SheetItem;
   blockId: string;
@@ -31,58 +32,73 @@ export function ItemEditor({
   locked: boolean;
   editorLocked: boolean;
   showAnswers: boolean;
+  /** The 差異化學習單 button made this sheet's versions: a question without a part prints as 一般版. */
+  differentiated: boolean;
   supportMemory: SupportMemory;
   edits: BlockPatch;
   promptPrintedAs: (text: string) => string | null;
   setDraft: (selection: SheetSelection) => void;
 }) {
   const tier = item.tiers?.find((t) => t.level === level);
-  const differentiated = (item.tiers ?? []).length > 0;
-  // A 差異化學習單 question takes the open formats only (its support goes with them).
-  const formats: readonly string[] = differentiated
+  const made = madeTier(item, level);
+  const tiered = (item.tiers ?? []).length > 0;
+  // A question with the old three-version support takes the open formats only (its support goes
+  // with them).
+  const openOnly = tiered && !(item.tiers ?? []).some((t) => madeTier(item, t.level));
+  const formats: readonly string[] = openOnly
     ? [...TIERED_FORMATS, ...(item.answer_format && !TIERED_FORMATS.some((f) => f === item.answer_format) ? [item.answer_format] : [])]
     : ANSWER_FORMATS;
-  // The hint prints in the lowest of the worksheet's versions (基礎版 when there is one). An
-  // empty one is offered where 基礎版 is; a written one shows wherever it is, saying where it
-  // prints (or that it cannot).
-  const hintPrints = item.levels.includes(hintLevel(levels));
-  const hint = item.hint ?? "";
-  const hintTitle = hintLabel(levels, item.levels);
   const changeItem = (change: (it: WsItem) => WsItem) => patchItem(item.id, change);
-  // The question's own sentence frame: offered under every question where it prints (every
-  // question is shared aloud, issue #272).
-  const frame = item.frame ?? "";
-  const framePrints = frameShown(level, levels);
-  const frameLabel = framePrints ? "句型框架" : "句型框架（這個版本不印）";
-  // The row stays open once she opens it or types in it, so clearing a frame to rewrite it does not
-  // take the box away mid-edit; only 刪除 closes it.
-  const [frameOpen, setFrameOpen] = useState(false);
-  const focusFrame = useRef(false);
-  const frameRow = useRef<HTMLDivElement>(null);
-  const hasFrame = frame.trim() !== "";
-  // An empty frame takes no room: 「＋ 加句型框架」 opens the box (#573).
-  const showFrame = !tier && (hasFrame || frameOpen);
-  const offerFrame = !tier && framePrints && !hasFrame && !frameOpen;
-  useEffect(() => {
-    if (!frameOpen || !focusFrame.current) return;
-    focusFrame.current = false;
-    frameRow.current?.querySelector("textarea")?.focus();
-  }, [frameOpen]);
+  const changeTier = (change: (t: WsItemTier) => WsItemTier) => patchTier(item.id, level, change);
+  // What this version prints: its own wording, else the question's.
+  const prompt = made?.prompt ?? item.prompt;
   const organizer = printedOrganizer(item);
   return (
     <li value={no}>
-      <SheetText
-        label={`題目 ${no}`}
-        polish={{ field: "prompt", block_id: blockId, item_id: item.id }}
-        note={{ block_id: blockId, field: "item", item_id: item.id, onNote: setDraft }}
-        value={item.prompt}
-        placeholder={promptPlaceholder(item.answer_format)}
+      {made ? (
+        // Notes and 潤飾 are for the question's own wording only.
+        <SheetText
+          label={`題目 ${no}`}
+          value={prompt}
+          placeholder={item.prompt || promptPlaceholder(item.answer_format)}
+          disabled={locked}
+          onChange={(text) => changeTier((t) => ({ ...t, prompt: text }))}
+        />
+      ) : (
+        <SheetText
+          label={`題目 ${no}`}
+          polish={{ field: "prompt", block_id: blockId, item_id: item.id }}
+          note={{ block_id: blockId, field: "item", item_id: item.id, onNote: setDraft }}
+          value={item.prompt}
+          placeholder={promptPlaceholder(item.answer_format)}
+          disabled={locked}
+          onChange={(text) => changeItem((it) => ({ ...it, prompt: text }))}
+        />
+      )}
+      <PrintedAs text={promptPrintedAs(prompt.trim() ? prompt : item.prompt)} />
+      <ChoicesArea
+        item={item}
+        no={no}
         disabled={locked}
-        onChange={(prompt) => changeItem((it) => ({ ...it, prompt }))}
+        onChange={changeItem}
+        wording={
+          made
+            ? { options: versionOptions(item, made), onChange: (options) => changeTier((t) => ({ ...t, options })) }
+            : undefined
+        }
       />
-      <PrintedAs text={promptPrintedAs(item.prompt)} />
-      <ChoicesArea item={item} no={no} disabled={locked} onChange={changeItem} />
-      {tier ? (
+      {made ? (
+        <VersionHelp
+          key={level}
+          itemId={item.id}
+          tier={made}
+          no={no}
+          level={level}
+          disabled={locked}
+          memory={supportMemory}
+          onChange={changeTier}
+        />
+      ) : tier ? (
         <TierEditor
           itemId={item.id}
           tier={tier}
@@ -91,71 +107,20 @@ export function ItemEditor({
           teacher={showAnswers}
           disabled={locked}
           memory={supportMemory}
-          onChange={(change) => patchTier(item.id, level, change)}
+          onChange={changeTier}
         />
       ) : (
-        ((hintPrints && levels.includes("basic")) || hint.trim() !== "") && (
-          <div className="ws-hint" lang="zh-Hant">
-            <span>{hintTitle}</span>
-            <SheetText
-              label={`${hintTitle} ${no}`}
-              polish={{ field: "item_support", kind: "hint", block_id: blockId, item_id: item.id }}
-              note={{ block_id: blockId, field: "item", item_id: item.id, offsets: false, onNote: setDraft }}
-              value={hint}
-              placeholder="給需要的學生的英文提示：去哪裡找、注意什麼"
-              disabled={locked}
-              onChange={(text) => changeItem((it) => ({ ...it, hint: text }))}
-            />
-          </div>
-        )
-      )}
-      {showFrame && (
-        <div ref={frameRow} className="ws-hint ws-frame" lang="zh-Hant">
-          <span>{frameLabel}</span>
-          <SheetText
-            label={`${frameLabel} ${no}`}
-            polish={{ field: "item_support", kind: "frame", block_id: blockId, item_id: item.id }}
-              note={{ block_id: blockId, field: "item", item_id: item.id, offsets: false, onNote: setDraft }}
-            value={frame}
-            placeholder="例：Hello, everyone. My answer is ___ because ___. Thank you."
-            disabled={locked}
-            onChange={(text) => {
-              setFrameOpen(true);
-              changeItem((it) => ({ ...it, frame: text }));
-            }}
-          />
-          {frame.trim() !== "" && (
-            <button
-              type="button"
-              className="text-link is-plain"
-              disabled={locked}
-              aria-label={`刪除句型框架 ${no}`}
-              onClick={() => {
-                changeItem((it) => ({ ...it, frame: "" }));
-                setFrameOpen(false);
-              }}
-            >
-              刪除
-            </button>
-          )}
-        </div>
-      )}
-      {offerFrame && (
-        <p className="ws-add-frame-row">
-          <button
-            type="button"
-            className="text-link is-plain ws-add-frame"
-            disabled={locked}
-            aria-label={`加句型框架 ${no}`}
-            lang="zh-Hant"
-            onClick={() => {
-              focusFrame.current = true;
-              setFrameOpen(true);
-            }}
-          >
-            ＋ 加句型框架
-          </button>
-        </p>
+        <QuestionHelp
+          item={item}
+          no={no}
+          blockId={blockId}
+          level={level}
+          levels={levels}
+          differentiated={differentiated}
+          disabled={locked}
+          onChange={changeItem}
+          setDraft={setDraft}
+        />
       )}
       {/* 圖像組織 with an organizer: the chart, edited in place; every other format (and an
           organizer question without one, which prints a box) answers as ItemAnswer draws it. */}
@@ -165,7 +130,7 @@ export function ItemEditor({
           no={no}
           level={level}
           levels={levels}
-          perVersion={differentiated}
+          perVersion={tiered}
           teacher={showAnswers}
           disabled={locked}
           onChange={(org) => changeItem((it) => ({ ...it, organizer: org }))}
@@ -175,7 +140,18 @@ export function ItemEditor({
       )}
       {showAnswers && (
         <div className="ws-answer" lang="zh-Hant">
-          {/* A 差異化學習單 question has its answer per version (in TierEditor). */}
+          {/* A version has its own answer (an old three-version one is edited in TierEditor). */}
+          {made && (
+            <div className="ws-answer-row">
+              <span>參考答案（{LEVEL_LABEL[level]}）</span>
+              <SheetText
+                label={`參考答案 ${no}`}
+                value={made.answer}
+                disabled={locked}
+                onChange={(answer) => changeTier((t) => ({ ...t, answer }))}
+              />
+            </div>
+          )}
           {!tier && (
             <div className="ws-answer-row">
               <span>參考答案</span>
@@ -210,7 +186,7 @@ export function ItemEditor({
             disabled={locked}
             onChange={(e) => changeItem((it) => withAnswerFormat(it, e.target.value === "" ? null : e.target.value))}
           >
-            {(!differentiated || item.answer_format === null) && <option value="">未指定</option>}
+            {(!openOnly || item.answer_format === null) && <option value="">未指定</option>}
             {formats.map((f) => (
               <option key={f} value={f}>
                 {f}

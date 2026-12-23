@@ -2,18 +2,16 @@
 //! questions written per Bloom level and checked by a separate judge. Contract: docs/API.md
 //! 「Phase 2.7」 and 「差異化學習單」.
 //!
-//! A run has two jobs. `bloom`: one model call per selected level (`worksheet_bloom_level`; for a
-//! 差異化學習單 `worksheet_tiered_level`, which writes every question once with its three
-//! versions), one after another in Bloom order, each with its own checks and one repair call; a
-//! level starts with the questions the lower levels have already written, so it does not repeat
-//! them.
+//! A run has two jobs. `bloom`: one model call per selected level (`worksheet_bloom_level`),
+//! one after another in Bloom order, each with its own checks and one repair call; a level
+//! starts with the questions the lower levels have already written, so it does not repeat them.
 //! `bloom_check`: one judge call (`worksheet_bloom_check`) classifies every question on its own;
 //! the questions it rates too far from their target are written again once (one call per
 //! affected level, the judge's reasons as the problems) and judged again; a question that still
-//! misses keeps the judged level as its label, and a notice says so. The judge sees each
-//! question once: a 差異化學習單 has the same questions, so the same Bloom distribution, in all
-//! three versions (T2). The worksheet is then assembled in code: one block per level, in Bloom
-//! order, with fixed titles and the written steps (R5).
+//! misses keeps the judged level as its label, and a notice says so. The worksheet is then
+//! assembled in code: one block per level, in Bloom order, with fixed titles and the written
+//! steps (R5). With `output = "tiered"` the same run then writes the 基礎版 and 進階版
+//! ([`super::differentiate`]).
 //!
 //! Regenerating one of those blocks re-runs its level call and judges that block only.
 
@@ -25,7 +23,7 @@ use serde_json::json;
 
 use super::{
     close, drive, empty_message, mark_outcome, open_progress, replace_block, run_step, skip, Close,
-    JobStep, Run, RunInput, Start, StepCall, StepInfo, StepResult, SKIPPED,
+    JobStep, Run, RunInput, Start, StepCall, StepInfo, StepResult, L_VERSIONS, SKIPPED,
 };
 use crate::error::AppResult;
 use crate::progress::{Step, Tracker};
@@ -35,19 +33,22 @@ use crate::unit_core;
 use crate::worksheet::assemble::{auto_steps, option_label};
 use crate::worksheet::bloom::{self as bl, RawBloomCheck, RawBloomLevel, CHECK_SCHEMA_NAME};
 use crate::worksheet::checks::{
-    evaluate_bloom_check, evaluate_bloom_level, evaluate_tiered_level, formats_named,
-    steps_for_questions, steps_to_review, BloomCtx, CleanBloomItem, CleanBloomLevel, CleanLinking,
-    Judged,
+    evaluate_bloom_check, evaluate_bloom_level, steps_for_questions, steps_to_review, BloomCtx,
+    CleanBloomItem, CleanBloomLevel, Judged,
 };
-use crate::worksheet::tiered::{self, RawTieredLevel};
+use crate::worksheet::tiered;
 use crate::worksheet::AnswerFormat;
 use crate::worksheet::{
-    BaseBlock, BasedOn, Block, BlockKind, Chosen, Item, Level, Material, Origin, Scaffold,
-    ScaffoldType, Settings, KIND_EXAMPLE, KIND_STEPS, KIND_WORD_LIST,
+    Block, BlockKind, Chosen, Item, Level, Material, Origin, Scaffold, ScaffoldType, Settings,
+    KIND_EXAMPLE, KIND_STEPS,
 };
 use crate::worksheet::{Bloom, Output};
 use crate::AppState;
 
+const KEY_LEVEL: &str = "worksheet_bloom_level";
+const SCAFFOLD_LEVEL: &str = "SC-WS-BLOOM";
+/// What the level prompt is told the questions are for.
+const PURPOSE: &str = "閱讀理解題：全班同一份，依 Bloom 層次由淺到深。";
 pub const KEY_CHECK: &str = "worksheet_bloom_check";
 const SCAFFOLD_CHECK: &str = "SC-WS-BLOOM-CHECK";
 
@@ -70,61 +71,47 @@ const NOTE_REDO: &str = "重出層次不符的題目";
 const NOTE_RECHECK: &str = "再判斷一次";
 
 /// What the teacher reads for a level's step (`again`: one block regenerated).
-fn level_label(output: Output, b: Bloom, again: bool) -> String {
+fn level_label(b: Bloom, again: bool) -> String {
     let verb = if again { "重出" } else { "出" };
-    format!("{verb}『{}』題{}", b.label(), output.label_tail())
+    format!("{verb}『{}』題", b.label())
 }
 
-/// The level call of an output (`redo`: rewriting questions the judge rated as another level).
-/// Built once: the phase names the level being written.
-fn step_for(output: Output, b: Bloom, redo: bool) -> &'static StepInfo {
+/// The level call (`redo`: rewriting questions the judge rated as another level). Built once:
+/// the phase names the level being written.
+fn step_for(b: Bloom, redo: bool) -> &'static StepInfo {
     static STEPS: LazyLock<Vec<StepInfo>> = LazyLock::new(|| {
         let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
         let mut steps = Vec::new();
-        for (output, tail) in [
-            (Output::Comprehension, ""),
-            (Output::Tiered, "與三個版本的支持"),
-        ] {
-            for redo in [false, true] {
-                for b in Bloom::ALL {
-                    let l = b.label();
-                    let (progress, phase, repair_phase) = if redo {
-                        (
-                            JobStep::BloomCheck.as_str(),
-                            format!("正在重出層次不符的『{l}』題目"),
-                            format!("正在修正重出的『{l}』題目"),
-                        )
-                    } else {
-                        (
-                            LEVEL_KEYS[b.rank()],
-                            format!("正在出『{l}』層次的題目{tail}"),
-                            format!("『{l}』層次有題目沒有通過檢查，正在修正"),
-                        )
-                    };
-                    steps.push(StepInfo {
-                        key: output.level_key(),
-                        scaffold: output.level_scaffold(),
-                        schema_name: output.level_schema_name(),
-                        phase: leak(phase),
-                        repair_phase: leak(repair_phase),
-                        progress,
-                        retry_note: true,
-                    });
-                }
+        for redo in [false, true] {
+            for b in Bloom::ALL {
+                let l = b.label();
+                let (progress, phase, repair_phase) = if redo {
+                    (
+                        JobStep::BloomCheck.as_str(),
+                        format!("正在重出層次不符的『{l}』題目"),
+                        format!("正在修正重出的『{l}』題目"),
+                    )
+                } else {
+                    (
+                        LEVEL_KEYS[b.rank()],
+                        format!("正在出『{l}』層次的題目"),
+                        format!("『{l}』層次有題目沒有通過檢查，正在修正"),
+                    )
+                };
+                steps.push(StepInfo {
+                    key: KEY_LEVEL,
+                    scaffold: SCAFFOLD_LEVEL,
+                    schema_name: KEY_LEVEL,
+                    phase: leak(phase),
+                    repair_phase: leak(repair_phase),
+                    progress,
+                    retry_note: true,
+                });
             }
         }
         steps
     });
-    let kind = usize::from(output == Output::Tiered) * 2 + usize::from(redo);
-    &STEPS[kind * 6 + b.rank()]
-}
-
-/// The answer formats a level may use: a 差異化學習單 only uses the open ones.
-fn formats_for(output: Output, b: Bloom, selected: &[String]) -> Vec<&'static str> {
-    match output {
-        Output::Tiered => tiered::level_formats(b, selected),
-        _ => bl::level_formats(b, selected),
-    }
+    &STEPS[usize::from(redo) * 6 + b.rank()]
 }
 
 const CHECK: StepInfo = StepInfo {
@@ -158,7 +145,6 @@ struct LevelDraft {
     /// The steps that use a detail none of the questions has (#584): each is one of `steps`.
     steps_review: Vec<String>,
     example: String,
-    linking: Option<CleanLinking>,
     items: Vec<Draft>,
     /// Why the level has no questions.
     failure: Option<String>,
@@ -172,7 +158,6 @@ impl LevelDraft {
             steps: Vec::new(),
             steps_review: Vec::new(),
             example: String::new(),
-            linking: None,
             items: Vec::new(),
             failure: Some(reason),
         }
@@ -185,7 +170,6 @@ impl LevelDraft {
             steps: out.steps,
             steps_review: out.steps_review,
             example: out.example,
-            linking: out.linking,
             items: out
                 .items
                 .into_iter()
@@ -207,8 +191,6 @@ impl LevelDraft {
 // ---------------------------------------------------------------- the two calls
 
 struct LevelRequest<'a> {
-    /// What the block is for (the generation's settings: a regenerated block keeps them).
-    output: Output,
     info: &'a StepInfo,
     bloom: Bloom,
     count: usize,
@@ -219,54 +201,11 @@ struct LevelRequest<'a> {
     redo: Option<String>,
 }
 
-/// The teacher's request as a level reads it. A 差異化學習單 that continues another version
-/// (#538) adds the block of the same level from that version: its title, instruction and
-/// questions, to be asked the same way (a closed format as an open question about the same
-/// thing).
-fn level_request(request: &str, base: Option<&BasedOn>, b: Bloom) -> String {
-    let request = crate::cefr::for_prompt(request);
-    let Some((base, block)) = base.and_then(|base| Some((base, base.block(b)?))) else {
-        return or_none(&request);
-    };
-    if block.questions.is_empty() {
-        return or_none(&request);
-    }
-    let mut lines = vec![format!(
-        "這一個層次延續第 {} 版的「{}」那一區：題目照下面的原題寫，問法、順序和題數都照原本的；選擇題、是非題、配對題、填空題改寫成問同一件事的開放題。不要另外出新的題目。",
-        base.version_no,
-        clip_chars(block.title.trim(), 80)
-    )];
-    if !block.instructions.trim().is_empty() {
-        lines.push(format!(
-            "作答指示：{}",
-            clip_chars(block.instructions.trim(), 300)
-        ));
-    }
-    for (k, q) in block.questions.iter().enumerate() {
-        let format = if q.answer_format.trim().is_empty() {
-            String::new()
-        } else {
-            format!("（{}）", q.answer_format.trim())
-        };
-        lines.push(format!(
-            "{}.{format}{}",
-            k + 1,
-            clip_chars(q.prompt.trim(), 300)
-        ));
-    }
-    if request.is_empty() {
-        lines.join("\n")
-    } else {
-        format!("{request}\n\n{}", lines.join("\n"))
-    }
-}
-
 async fn level_call(
     run: &Run,
     job_id: i64,
     r: LevelRequest<'_>,
 ) -> AppResult<StepResult<CleanBloomLevel>> {
-    let output = r.output;
     let material = &run.input.worksheet.material;
     let codes = bl::paragraph_codes(material.paragraphs.len());
     let b = r.bloom;
@@ -292,7 +231,7 @@ async fn level_call(
         ),
         (
             "teacher_request",
-            level_request(&run.request, run.input.worksheet.brief.based_on.as_ref(), b),
+            or_none(&crate::cefr::for_prompt(&run.request)),
         ),
         ("teacher_notes_for_ai", run.ai_notes.clone()),
         ("bloom_id", b.as_str().to_string()),
@@ -301,7 +240,7 @@ async fn level_call(
         ("bloom_stems", b.stems().to_string()),
         ("answer_formats", r.formats.join("、")),
         ("question_count", r.count.to_string()),
-        ("purpose", output.purpose().to_string()),
+        ("purpose", PURPOSE.to_string()),
         ("evidence_rule", evidence_rule.to_string()),
         ("earlier_questions", earlier),
         ("passage_numbered", material.numbered()),
@@ -310,7 +249,7 @@ async fn level_call(
     // 內容目標 and 語言目標, and both in `{{teacher_objective}}` for version 1.
     vars.extend(run.teacher.vars());
     let fake_context = json!({
-        "task": output.level_key(),
+        "task": KEY_LEVEL,
         "bloom": b.as_str(),
         "count": r.count,
         "formats": r.formats,
@@ -329,22 +268,6 @@ async fn level_call(
         count: r.count,
         objectives: &objectives,
     };
-    if output == Output::Tiered {
-        return run_step(
-            run,
-            r.info,
-            job_id,
-            StepCall {
-                vars,
-                schema: tiered::level_schema(r.formats, &codes, r.count),
-                fake_context,
-                max_tokens: tiered::level_max_tokens(r.count),
-                supplied_material_id: None,
-            },
-            |raw: &RawTieredLevel| evaluate_tiered_level(raw, &ctx),
-        )
-        .await;
-    }
     run_step(
         run,
         r.info,
@@ -464,7 +387,6 @@ fn redo_note(b: Bloom, wrong: &[(&CleanBloomItem, &Judged)]) -> String {
 async fn judge_and_fix(
     run: &Run,
     job_id: i64,
-    output: Output,
     drafts: &mut [LevelDraft],
     first_no: &[usize],
     selected_formats: &[String],
@@ -551,7 +473,7 @@ async fn judge_and_fix(
             .map(|(ii, j)| (&drafts[li].items[*ii].item, j))
             .collect();
         let note = redo_note(b, &pairs);
-        let formats = formats_for(output, b, selected_formats);
+        let formats = bl::level_formats(b, selected_formats);
         run.progress
             .note(JobStep::BloomCheck.as_str(), Some(NOTE_REDO))
             .await;
@@ -559,8 +481,7 @@ async fn judge_and_fix(
             run,
             job_id,
             LevelRequest {
-                output,
-                info: step_for(output, b, true),
+                info: step_for(b, true),
                 bloom: b,
                 count: list.len(),
                 formats: &formats,
@@ -635,14 +556,8 @@ async fn judge_and_fix(
 // ---------------------------------------------------------------- blocks
 
 /// The scaffolds of a level's block: the written steps (R5; the program's own when the model
-/// gave none), the worked example (閱讀理解題: every version; 差異化學習單: 基礎版 and 一般版,
-/// support goes down) and the linking words, graded per version (T5).
-fn level_scaffolds(
-    block: &Block,
-    draft: &LevelDraft,
-    output: Output,
-    levels: &[Level],
-) -> Vec<Scaffold> {
+/// gave none) and the worked example.
+fn level_scaffolds(block: &Block, draft: &LevelDraft, levels: &[Level]) -> Vec<Scaffold> {
     let steps = if draft.steps.is_empty() {
         auto_steps(block)
     } else {
@@ -658,59 +573,19 @@ fn level_scaffolds(
         ..Scaffold::procedural(format!("{}-sp", block.id), KIND_STEPS, steps, levels)
     }];
     if !draft.example.trim().is_empty() {
-        let shown: Vec<Level> = if output.hides_example_for_advanced() {
-            levels
-                .iter()
-                .copied()
-                .filter(|l| *l != Level::Advanced)
-                .collect()
-        } else {
-            levels.to_vec()
-        };
-        if !shown.is_empty() {
-            out.push(Scaffold::support(
-                format!("{}-sx", block.id),
-                ScaffoldType::Verbal,
-                KIND_EXAMPLE,
-                draft.example.clone(),
-                shown,
-            ));
-        }
-    }
-    if let Some(linking) = &draft.linking {
-        for level in levels {
-            let words = linking.words(*level);
-            if words.is_empty() {
-                continue;
-            }
-            let lead = if linking.function.trim().is_empty() {
-                "Linking words".to_string()
-            } else {
-                format!("Linking words for {}", linking.function.trim())
-            };
-            out.push(Scaffold::support(
-                format!("{}-sl{}", block.id, level.as_str()),
-                ScaffoldType::Verbal,
-                KIND_WORD_LIST,
-                format!("{lead}: {}", words.join(", ")),
-                vec![*level],
-            ));
-        }
+        out.push(Scaffold::support(
+            format!("{}-sx", block.id),
+            ScaffoldType::Verbal,
+            KIND_EXAMPLE,
+            draft.example.clone(),
+            levels.to_vec(),
+        ));
     }
     out
 }
 
-/// A level's block. Every question is in all of the worksheet's versions: a 閱讀理解題 has one
-/// version (or the teacher's), a 差異化學習單 three, which differ only in each question's
-/// `tiers` (T2).
-fn level_block(
-    id: &str,
-    draft: &LevelDraft,
-    material: &Material,
-    output: Output,
-    levels: &[Level],
-    base: Option<&BaseBlock>,
-) -> Block {
+/// A level's block; every question is in all of the worksheet's versions.
+fn level_block(id: &str, draft: &LevelDraft, material: &Material, levels: &[Level]) -> Block {
     let b = draft.bloom;
     let mut nos: Vec<usize> = draft
         .items
@@ -736,13 +611,9 @@ fn level_block(
             bloom: Some(d.label),
             hint: d.hint(),
             frame: String::new(),
-            tiers: d
-                .item
-                .tiers
-                .iter()
-                .filter(|t| levels.contains(&t.level))
-                .cloned()
-                .collect(),
+            suggested_start: String::new(),
+            suggested_share: String::new(),
+            tiers: Vec::new(),
             table: d.item.item.table.as_ref().map(|t| t.to_item_table()),
             kept_options: Vec::new(),
             organizer: d.item.item.organizer.clone(),
@@ -752,14 +623,11 @@ fn level_block(
         id: id.to_string(),
         kind: BlockKind::Activity,
         title: bl::block_title(b),
-        // Prompt version 2 writes steps and no instructions: the block then keeps the one of the
-        // version it continues (#538) or gets its level's introduction, so no block's 作答指示 is
-        // left empty (#533).
+        // Prompt version 2 writes steps and no instructions: the block then gets its level's
+        // introduction, so no block's 作答指示 is left empty (#533).
         instructions: match &draft.failure {
             Some(_) => String::new(),
-            None if draft.instructions.trim().is_empty() => base
-                .and_then(|base| kept_instruction(base, &draft_formats(draft)))
-                .unwrap_or_else(|| b.intro().to_string()),
+            None if draft.instructions.trim().is_empty() => b.intro().to_string(),
             None => draft.instructions.trim().to_string(),
         },
         paragraph_ids: nos
@@ -782,27 +650,9 @@ fn level_block(
         ..Block::default()
     };
     if draft.failure.is_none() {
-        block.scaffolds = level_scaffolds(&block, draft, output, levels);
+        block.scaffolds = level_scaffolds(&block, draft, levels);
     }
     block
-}
-
-/// The answer formats of a level's questions.
-fn draft_formats(draft: &LevelDraft) -> Vec<&str> {
-    draft
-        .items
-        .iter()
-        .map(|d| d.item.item.answer_format.as_str())
-        .collect()
-}
-
-/// The instruction of the continued version's block, when it has one that fits the new
-/// questions: one that names an answer format they do not have (「circle the best answer」 over
-/// open questions) is not kept.
-fn kept_instruction(base: &BaseBlock, formats: &[&str]) -> Option<String> {
-    let text = base.instructions.trim();
-    let fits = formats_named(text).iter().all(|f| formats.contains(f));
-    (!text.is_empty() && fits).then(|| text.to_string())
 }
 
 impl Draft {
@@ -811,9 +661,9 @@ impl Draft {
     }
 }
 
-/// What the system used for the generation: the versions (tiered: all three; otherwise the
-/// selected ones or 一般版), the levels and counts actually generated, the 產生設定 options that
-/// apply to the output (a 閱讀理解題 has no warm-up, word bank or sentence frames), and why.
+/// What the system used for the generation: the levels and counts actually generated, the
+/// 產生設定 options that apply to the output (a 閱讀理解題 has no warm-up, word bank or sentence
+/// frames), and why. The versions are the 一般版 alone.
 fn chosen_for(settings: &Settings, plan: &[(Bloom, usize)]) -> Chosen {
     let mut s = settings.clone();
     let unused = settings.output.unused_generation();
@@ -826,8 +676,8 @@ fn chosen_for(settings: &Settings, plan: &[(Bloom, usize)]) -> Chosen {
         crate::worksheet::normalise_bloom_levels(&settings.bloom).len()
     };
     let mut reasons = vec![bl::summary(plan)];
-    s.levels = settings.output.levels(settings);
-    if settings.levels.is_empty() && s.levels == [Level::Standard] {
+    s.levels = vec![Level::Standard];
+    if settings.levels.is_empty() {
         auto.push("levels".to_string());
         reasons.push("版本：預設產生一般版。".to_string());
     }
@@ -873,18 +723,24 @@ pub(super) async fn begin_generation(
     how: Start,
 ) {
     let worksheet_id = input.worksheet.id;
-    // One step per level, in the order they are written, then the judge.
-    let output = input.worksheet.settings.output;
+    // One step per level, in the order they are written, then the judge; a 差異化學習單 then
+    // writes its two other versions.
+    let versions = ids.contains_key(&JobStep::Versions);
     let steps: Vec<Step> = bl::plan(&input.worksheet.settings)
         .into_iter()
-        .map(|(b, _)| Step::new(level_key(b), &level_label(output, b, false)))
+        .map(|(b, _)| Step::new(level_key(b), &level_label(b, false)))
         .chain([Step::new(JobStep::BloomCheck.as_str(), L_CHECK)])
+        .chain(versions.then(|| Step::new(JobStep::Versions.as_str(), L_VERSIONS)))
         .collect();
     let tracker = open_progress(state, worksheet_id, run_no, steps).await;
     let state2 = state.clone();
     let progress = tracker.clone();
     let work = async move {
-        let hold = ids.get(&JobStep::BloomCheck).copied();
+        // The run's last job stays open until the result is saved.
+        let hold = ids
+            .get(&JobStep::Versions)
+            .or_else(|| ids.get(&JobStep::BloomCheck))
+            .copied();
         let mut run = Run::new(&state2, input, run_no, hold, progress).await?;
         super::class_design::design(&mut run, ids[&JobStep::Bloom]).await?;
         generate(&run, &ids).await
@@ -952,14 +808,12 @@ async fn make_level(
                 .collect()
         })
         .unwrap_or_default();
-    let output = run.input.worksheet.settings.output;
-    let formats = formats_for(output, b, selected_formats);
+    let formats = bl::level_formats(b, selected_formats);
     let result = level_call(
         run,
         job_id,
         LevelRequest {
-            output,
-            info: step_for(output, b, false),
+            info: step_for(b, false),
             bloom: b,
             count,
             formats: &formats,
@@ -1049,17 +903,14 @@ async fn generate(run: &Run, jobs: &HashMap<JobStep, i64>) -> AppResult<()> {
 
     // ---- the judge
     let first_no = first_numbers(&drafts, 1);
-    let checked =
-        judge_and_fix(run, check_job, output, &mut drafts, &first_no, formats, &[]).await?;
+    let checked = judge_and_fix(run, check_job, &mut drafts, &first_no, formats, &[]).await?;
     record_check(&run.progress, &checked).await;
     let context = run.check_context(&[(
         "要檢查的題目",
         format!("{} 題", drafts.iter().map(|d| d.items.len()).sum::<usize>()),
     )]);
-    mark_outcome(
-        db,
+    run.record_outcome(
         check_job,
-        Close::Held,
         checked.outcome,
         checked.message.as_deref(),
         checked.interaction_id,
@@ -1071,19 +922,7 @@ async fn generate(run: &Run, jobs: &HashMap<JobStep, i64>) -> AppResult<()> {
     let blocks: Vec<Block> = drafts
         .iter()
         .enumerate()
-        .map(|(i, d)| {
-            level_block(
-                &format!("r{}b{}", run.run_no, i + 1),
-                d,
-                material,
-                output,
-                &levels,
-                ws.brief
-                    .based_on
-                    .as_ref()
-                    .and_then(|base| base.block(d.bloom)),
-            )
-        })
+        .map(|(i, d)| level_block(&format!("r{}b{}", run.run_no, i + 1), d, material, &levels))
         .collect();
     // A level that kept fewer questions than asked (the others failed their checks twice) says
     // so; before, the worksheet was silently one question short.
@@ -1109,17 +948,25 @@ async fn generate(run: &Run, jobs: &HashMap<JobStep, i64>) -> AppResult<()> {
     }
     let relabelled = content.notices.len();
     // No pictures are queued for a worksheet made per Bloom level (as before #152).
+    let versions = jobs.get(&JobStep::Versions).copied();
     super::save_generated(
         run,
         content,
         false,
+        // The bell rings once the other versions are written too.
+        versions.is_none(),
         json!({
             "output": output.as_str(),
             "bloom": plan.iter().map(|(b, n)| json!([b.as_str(), n])).collect::<Vec<_>>(),
             "failed_blocks": failed, "relabelled": relabelled,
         }),
     )
-    .await
+    .await?;
+    match versions {
+        // The 一般版 is saved whatever happens to the other two.
+        Some(job) => super::differentiate::generate(run, job, true).await,
+        None => Ok(()),
+    }
 }
 
 // ---------------------------------------------------------------- one block again
@@ -1160,12 +1007,8 @@ pub(super) async fn begin_block(
     how: Start,
 ) {
     let worksheet_id = input.worksheet.id;
-    let output = input
-        .content
-        .generation_settings(&input.worksheet.settings)
-        .output;
     let steps = [
-        Step::new(level_key(level), &level_label(output, level, true)),
+        Step::new(level_key(level), &level_label(level, true)),
         Step::new(JobStep::BloomCheck.as_str(), L_CHECK),
     ];
     let tracker = open_progress(state, worksheet_id, run_no, steps).await;
@@ -1190,11 +1033,10 @@ async fn regenerate(
     let content = &run.input.content;
     // The settings of the generation this block belongs to.
     let settings = content.generation_settings(&ws.settings);
-    let output = settings.output;
     let levels = if !content.levels.is_empty() {
         content.levels.clone()
     } else {
-        output.levels(settings)
+        vec![Level::Standard]
     };
     let count = if old.items.is_empty() {
         bl::plan(settings)
@@ -1205,7 +1047,7 @@ async fn regenerate(
         old.items.len()
     }
     .clamp(1, *crate::worksheet::QUESTION_COUNT_RANGE.end() as usize);
-    let formats = formats_for(output, b, &settings.answer_formats);
+    let formats = bl::level_formats(b, &settings.answer_formats);
     let others: Vec<String> = content
         .blocks
         .iter()
@@ -1216,8 +1058,7 @@ async fn regenerate(
         run,
         jobs[&JobStep::Bloom],
         LevelRequest {
-            output,
-            info: step_for(output, b, false),
+            info: step_for(b, false),
             bloom: b,
             count,
             formats: &formats,
@@ -1246,7 +1087,6 @@ async fn regenerate(
     let checked = judge_and_fix(
         run,
         jobs[&JobStep::BloomCheck],
-        output,
         &mut drafts,
         &[before + 1],
         &settings.answer_formats,
@@ -1265,180 +1105,14 @@ async fn regenerate(
         &context,
     )
     .await?;
-    let base = ws
-        .brief
-        .based_on
-        .as_ref()
-        .and_then(|b| b.block(drafts[0].bloom));
-    let block = level_block(&old.id, &drafts[0], &ws.material, output, &levels, base);
+    let block = level_block(&old.id, &drafts[0], &ws.material, &levels);
     replace_block(run, &old, block, interaction_id, checked.notices).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::worksheet::{BaseQuestion, GEN_OBJECTIVES};
-
-    /// The progress strings the four per-level tables held before they were built from the
-    /// level's label.
-    #[test]
-    fn level_steps_keep_their_progress_text() {
-        let old: [(Output, bool, [[&str; 3]; 6]); 4] = [
-            (
-                Output::Worksheet,
-                false,
-                [
-                    [
-                        "bloom:remember",
-                        "正在出『記憶』層次的題目",
-                        "『記憶』層次有題目沒有通過檢查，正在修正",
-                    ],
-                    [
-                        "bloom:understand",
-                        "正在出『理解』層次的題目",
-                        "『理解』層次有題目沒有通過檢查，正在修正",
-                    ],
-                    [
-                        "bloom:apply",
-                        "正在出『應用』層次的題目",
-                        "『應用』層次有題目沒有通過檢查，正在修正",
-                    ],
-                    [
-                        "bloom:analyze",
-                        "正在出『分析』層次的題目",
-                        "『分析』層次有題目沒有通過檢查，正在修正",
-                    ],
-                    [
-                        "bloom:evaluate",
-                        "正在出『評鑑』層次的題目",
-                        "『評鑑』層次有題目沒有通過檢查，正在修正",
-                    ],
-                    [
-                        "bloom:create",
-                        "正在出『創造』層次的題目",
-                        "『創造』層次有題目沒有通過檢查，正在修正",
-                    ],
-                ],
-            ),
-            (
-                Output::Worksheet,
-                true,
-                [
-                    [
-                        "bloom_check",
-                        "正在重出層次不符的『記憶』題目",
-                        "正在修正重出的『記憶』題目",
-                    ],
-                    [
-                        "bloom_check",
-                        "正在重出層次不符的『理解』題目",
-                        "正在修正重出的『理解』題目",
-                    ],
-                    [
-                        "bloom_check",
-                        "正在重出層次不符的『應用』題目",
-                        "正在修正重出的『應用』題目",
-                    ],
-                    [
-                        "bloom_check",
-                        "正在重出層次不符的『分析』題目",
-                        "正在修正重出的『分析』題目",
-                    ],
-                    [
-                        "bloom_check",
-                        "正在重出層次不符的『評鑑』題目",
-                        "正在修正重出的『評鑑』題目",
-                    ],
-                    [
-                        "bloom_check",
-                        "正在重出層次不符的『創造』題目",
-                        "正在修正重出的『創造』題目",
-                    ],
-                ],
-            ),
-            (
-                Output::Tiered,
-                false,
-                [
-                    [
-                        "bloom:remember",
-                        "正在出『記憶』層次的題目與三個版本的支持",
-                        "『記憶』層次有題目沒有通過檢查，正在修正",
-                    ],
-                    [
-                        "bloom:understand",
-                        "正在出『理解』層次的題目與三個版本的支持",
-                        "『理解』層次有題目沒有通過檢查，正在修正",
-                    ],
-                    [
-                        "bloom:apply",
-                        "正在出『應用』層次的題目與三個版本的支持",
-                        "『應用』層次有題目沒有通過檢查，正在修正",
-                    ],
-                    [
-                        "bloom:analyze",
-                        "正在出『分析』層次的題目與三個版本的支持",
-                        "『分析』層次有題目沒有通過檢查，正在修正",
-                    ],
-                    [
-                        "bloom:evaluate",
-                        "正在出『評鑑』層次的題目與三個版本的支持",
-                        "『評鑑』層次有題目沒有通過檢查，正在修正",
-                    ],
-                    [
-                        "bloom:create",
-                        "正在出『創造』層次的題目與三個版本的支持",
-                        "『創造』層次有題目沒有通過檢查，正在修正",
-                    ],
-                ],
-            ),
-            (
-                Output::Tiered,
-                true,
-                [
-                    [
-                        "bloom_check",
-                        "正在重出層次不符的『記憶』題目",
-                        "正在修正重出的『記憶』題目",
-                    ],
-                    [
-                        "bloom_check",
-                        "正在重出層次不符的『理解』題目",
-                        "正在修正重出的『理解』題目",
-                    ],
-                    [
-                        "bloom_check",
-                        "正在重出層次不符的『應用』題目",
-                        "正在修正重出的『應用』題目",
-                    ],
-                    [
-                        "bloom_check",
-                        "正在重出層次不符的『分析』題目",
-                        "正在修正重出的『分析』題目",
-                    ],
-                    [
-                        "bloom_check",
-                        "正在重出層次不符的『評鑑』題目",
-                        "正在修正重出的『評鑑』題目",
-                    ],
-                    [
-                        "bloom_check",
-                        "正在重出層次不符的『創造』題目",
-                        "正在修正重出的『創造』題目",
-                    ],
-                ],
-            ),
-        ];
-        for (output, redo, rows) in old {
-            for (b, [progress, phase, repair]) in Bloom::ALL.into_iter().zip(rows) {
-                let info = step_for(output, b, redo);
-                assert_eq!(
-                    (info.progress, info.phase, info.repair_phase),
-                    (progress, phase, repair)
-                );
-            }
-        }
-    }
+    use crate::worksheet::GEN_OBJECTIVES;
 
     #[test]
     fn chosen_reports_the_distribution() {
@@ -1474,7 +1148,7 @@ mod tests {
             ..Settings::default()
         };
         let c = chosen_for(&t, &bl::plan(&t));
-        assert_eq!(c.settings.levels, Level::ALL);
+        assert_eq!(c.settings.levels, [Level::Standard]);
         assert!(c.reasons.iter().any(|r| r == tiered::TIERED_REASON));
         assert_eq!(first_numbers(&[], 1), Vec::<usize>::new());
     }
@@ -1507,93 +1181,5 @@ mod tests {
         assert!([GEN_WARMUP, GEN_WORD_LIST, GEN_FRAMES]
             .iter()
             .all(|g| c.settings.wants(g)));
-    }
-
-    // The level a 差異化學習單 continues (#538). Written by Qwen4-35B-A3B-NVFP4; reviewed by Claude.
-    #[test]
-    fn a_level_continuing_a_version_is_given_its_block() {
-        let base = BasedOn {
-            version_no: 4,
-            blocks: vec![BaseBlock {
-                bloom: Some(Bloom::Understand),
-                title: "Think about meaning".into(),
-                instructions: "Circle the best answer.".into(),
-                questions: vec![
-                    BaseQuestion {
-                        answer_format: "選擇題".into(),
-                        prompt: "What does flood mean?".into(),
-                    },
-                    BaseQuestion {
-                        answer_format: "".into(),
-                        prompt: "Why did they leave?".into(),
-                    },
-                ],
-            }],
-            ..Default::default()
-        };
-
-        let r = level_request("Make it easier", Some(&base), Bloom::Understand);
-        assert!(r.starts_with("Make it easier\n\n"), "starts_with: {r:?}");
-        assert!(
-            r.contains("第 4 版的「Think about meaning」"),
-            "version and title: {r:?}"
-        );
-        assert!(
-            r.contains("\n作答指示：Circle the best answer.\n"),
-            "instructions: {r:?}"
-        );
-        assert!(
-            r.contains("\n1.（選擇題）What does flood mean?"),
-            "first question: {r:?}"
-        );
-        assert!(r.ends_with("\n2.Why did they leave?"), "ends_with: {r:?}");
-
-        let blank = level_request("  ", Some(&base), Bloom::Understand);
-        assert!(
-            blank.starts_with("這一個層次延續第 4 版"),
-            "blank request: {blank:?}"
-        );
-
-        let other_level = level_request("Make it easier", Some(&base), Bloom::Apply);
-        assert_eq!(
-            other_level,
-            or_none("Make it easier"),
-            "other level: {other_level:?}"
-        );
-
-        let no_base = level_request("Make it easier", None, Bloom::Understand);
-        assert_eq!(no_base, or_none("Make it easier"), "no base: {no_base:?}");
-    }
-
-    #[test]
-    fn a_kept_instruction_names_only_formats_the_new_questions_have() {
-        let base = |s: &str| BaseBlock {
-            instructions: s.into(),
-            ..Default::default()
-        };
-
-        assert_eq!(
-            kept_instruction(&base(" Circle the best answer. "), &["簡答題"]),
-            None,
-            "instruction names a format the new questions lack"
-        );
-        assert_eq!(
-            kept_instruction(&base(" Circle the best answer. "), &["選擇題", "簡答題"]),
-            Some("Circle the best answer.".to_string()),
-            "instruction names a format the new questions have"
-        );
-        assert_eq!(
-            kept_instruction(
-                &base("In this part, you will think about the text."),
-                &["簡答題"]
-            ),
-            Some("In this part, you will think about the text.".to_string()),
-            "instruction names no format"
-        );
-        assert_eq!(
-            kept_instruction(&base("   "), &["簡答題"]),
-            None,
-            "blank instruction"
-        );
     }
 }

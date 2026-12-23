@@ -35,7 +35,15 @@ fn block_texts(b: &mut Block) -> Vec<&mut String> {
         out.push(&mut it.answer);
         out.push(&mut it.hint);
         out.push(&mut it.frame);
+        out.push(&mut it.suggested_start);
+        out.push(&mut it.suggested_share);
         out.extend(it.options.iter_mut());
+        for t in &mut it.tiers {
+            out.push(&mut t.prompt);
+            out.push(&mut t.share);
+            out.extend(t.options.iter_mut());
+            out.extend(t.start.iter_mut());
+        }
     }
     for s in &mut b.scaffolds {
         out.push(&mut s.content);
@@ -53,8 +61,14 @@ fn block_strings(b: &Block) -> Vec<&str> {
             it.answer.as_str(),
             it.hint.as_str(),
             it.frame.as_str(),
+            it.suggested_start.as_str(),
+            it.suggested_share.as_str(),
         ]);
         out.extend(it.options.iter().map(String::as_str));
+        for t in &it.tiers {
+            out.extend([t.prompt.as_str(), t.share.as_str()]);
+            out.extend(t.options.iter().chain(&t.start).map(String::as_str));
+        }
     }
     for s in &b.scaffolds {
         out.push(s.content.as_str());

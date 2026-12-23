@@ -27,8 +27,8 @@ use crate::worksheet::store;
 use crate::worksheet::template::prefill_settings;
 use crate::worksheet::template::store as tpl_store;
 use crate::worksheet::{
-    auto_filename, auto_title, suggest_direct, Brief, Content, Material, Objective, Origin, Output,
-    SeedExit, SeedTask, Settings, SettingsPatch, GEN_OBJECTIVES, MAX_TITLE_CHARS,
+    auto_filename, auto_title, suggest_direct, Brief, Content, Level, Material, Objective, Origin,
+    Output, SeedExit, SeedTask, Settings, SettingsPatch, GEN_OBJECTIVES, MAX_TITLE_CHARS,
 };
 use from_sop::suggest_from_sop;
 
@@ -172,7 +172,6 @@ fn prefill_from_sop(content: &sop::SopContent) -> (Vec<Objective>, Brief) {
                 text: i.text.clone(),
             })
             .collect(),
-        based_on: None,
     };
     (objectives, brief)
 }
@@ -186,8 +185,6 @@ pub struct CreateOverrides {
     /// Warm-up ideas added to the brief.
     pub warmup: Vec<String>,
     pub prep_session_id: Option<i64>,
-    /// The version a 差異化學習單 continues (#538), put in the brief.
-    pub based_on: Option<crate::worksheet::BasedOn>,
 }
 
 /// Application service for creating a worksheet and preparing its generation input.
@@ -305,9 +302,6 @@ impl<'a> WorksheetService<'a> {
         }
         let mut brief = brief;
         brief.warmup.extend(overrides.warmup);
-        if overrides.based_on.is_some() {
-            brief.based_on = overrides.based_on;
-        }
         brief.validate().map_err(AppError::bad_request)?;
         let mut title = auto_title(&material);
         if material.title.trim().is_empty() {
@@ -321,7 +315,7 @@ impl<'a> WorksheetService<'a> {
         let filename = auto_filename(&material, lesson_title.as_deref());
         let content = Content {
             objectives,
-            levels: settings.levels.clone(),
+            levels: vec![Level::Standard],
             ..Content::default()
         };
         let id = store::insert(

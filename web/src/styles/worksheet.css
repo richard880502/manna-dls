@@ -231,6 +231,19 @@
   font-weight: var(--weight-strong);
 }
 
+/* The version tabs and 差異化學習單, over the sheet (#632). */
+.ws-versions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-md);
+  margin-top: var(--space-md);
+}
+
+.ws-versions:empty {
+  display: none;
+}
+
 .ws-tool-row {
   display: flex;
   flex-wrap: wrap;
@@ -987,7 +1000,9 @@
   .ws-tools .text-link,
   .ws-item-tools .text-link,
   .ws-item-tools select.is-small,
-  .ws-add .text-link {
+  .ws-add .text-link,
+  .ws-versions button,
+  .ws-suggest .text-link {
     min-height: var(--hit);
   }
 
@@ -1222,6 +1237,21 @@ button.bloom-seg:focus-visible {
 }
 
 .ws-add-frame {
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+}
+
+/* Manna's suggestion for the 一般版, waiting for 加入 or 不用. */
+.ws-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2xs) var(--space-sm);
+  margin-top: var(--space-2xs);
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-sm);
+  background: var(--color-manna-wash);
+  color: var(--color-manna-ink);
   font-family: var(--font-body);
   font-size: var(--text-sm);
 }

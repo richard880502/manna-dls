@@ -12,6 +12,8 @@ import { isChatTool } from "../lib/start";
 export function StartPage() {
   const { tool } = useParams();
   const location = useLocation();
+  // The retired generator: its page says what to do instead (#632).
+  if (tool === "tiered") return <Navigate to="/create/tiered" replace />;
   if (!isChatTool(tool)) {
     return isTool(tool) ? <Navigate to={`/create/${tool}`} replace /> : <Navigate to="/" replace />;
   }

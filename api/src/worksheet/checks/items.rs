@@ -438,7 +438,7 @@ pub(super) fn organizer_of(
     format: &str,
     raw: Option<&RawOrganizer>,
     iname: &str,
-    (tiered, english, asked): (bool, bool, bool),
+    (english, asked): (bool, bool),
     t: &mut Tally,
 ) -> Option<Organizer> {
     if format != crate::worksheet::FMT_ORGANIZER {
@@ -463,7 +463,7 @@ pub(super) fn organizer_of(
         }
         return None;
     };
-    let (org, fixes) = organizer::from_raw(raw, tiered);
+    let (org, fixes) = organizer::from_raw(raw);
     for (problem, repair) in fixes {
         t.fixed(
             "organizer_wellformed",

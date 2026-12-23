@@ -17,6 +17,7 @@ import { WelcomePage } from "./pages/WelcomePage";
 import { TeacherCardPage } from "./pages/TeacherCardPage";
 import { CorePage } from "./pages/CorePage";
 import { CreatePage } from "./pages/CreatePage";
+import { DifferentiatedPage } from "./pages/DifferentiatedPage";
 import { KnowledgePage } from "./pages/KnowledgePage";
 import { LessonPage } from "./pages/LessonPage";
 import { LibraryPage } from "./pages/LibraryPage";
@@ -100,6 +101,7 @@ export function AppRoutes() {
         <Route path="start/:tool" element={<StartPage />} />
         {/* 建立: one generator per tool (閱讀理解題, 差異化學習單, 課堂活動, 教學套件, 完整學習單). */}
         <Route path="create" element={<Navigate to="/create/comprehension" replace />} />
+        <Route path="create/tiered" element={<DifferentiatedPage />} />
         <Route path="create/:tool" element={<CreatePage />} />
         <Route path="prep" element={<PrepListPage />} />
         <Route path="prep/:sessionId" element={<PrepSessionPage />} />

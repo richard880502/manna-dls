@@ -1,12 +1,9 @@
 import { useId } from "react";
-import type { SopOptions, WsLevel } from "../../api/types";
+import type { SopOptions } from "../../api/types";
 import { emptyOptions } from "../../lib/sop";
 import {
   GENERATION_SETTINGS,
-  LEVELS,
-  LEVEL_LABEL,
   MATERIAL_TYPES,
-  VERSIONS_HEADING,
   toggleIn,
 } from "../../lib/worksheet";
 import { Chip, ChipRow } from "../worksheet/Chips";
@@ -76,31 +73,7 @@ export function GenerationChoice({
   );
 }
 
-/** 基礎版／一般版／進階版. */
-export function LevelChoice({ sop }: { sop: SopController }) {
-  const { effective, suggested, setOptions, chosen } = useChoices(sop);
-  const current = chosen.levels ?? effective?.levels ?? [];
-  return (
-    <div role="group" aria-label={VERSIONS_HEADING}>
-      <p className="ws-sub">{VERSIONS_HEADING}</p>
-      <div className="ws-chips">
-        {LEVELS.map((level: WsLevel) => (
-          <Chip
-            key={level}
-            label={LEVEL_LABEL[level]}
-            checked={current.includes(level)}
-            starred={(suggested?.levels ?? []).includes(level)}
-            disabled={false}
-            onChange={() => setOptions({ levels: toggleIn(current, level, LEVELS) })}
-          />
-        ))}
-      </div>
-      <p className="field-hint">不選：只做一般版。</p>
-    </div>
-  );
-}
-
-/** Step 5's 學習支持: what the scaffolds of the tasks become on the sheet, and the versions. */
+/** Step 5's 學習支持: what the scaffolds of the tasks become on the sheet. */
 export function SupportChoice({ sop }: { sop: SopController }) {
   return (
     <section className="stage-block ws-choice" aria-label="鷹架在學習單上的呈現">
@@ -111,7 +84,6 @@ export function SupportChoice({ sop }: { sop: SopController }) {
         labels={["提供引導問題", "顯示作答示例", "提供字詞表", "提供句型框架"]}
         hint="程序鷹架（分步指示）一律由系統依任務加上，不用選。"
       />
-      <LevelChoice sop={sop} />
     </section>
   );
 }
@@ -130,7 +102,6 @@ export function WorksheetChoices({ sop }: { sop: SopController }) {
       </p>
       <MaterialTypeChoice sop={sop} />
       <GenerationChoice sop={sop} labels={GENERATION_SETTINGS} heading="學習單要有什麼" />
-      <LevelChoice sop={sop} />
       <div className="ws-choice-row">
         <Chip
           label="學習單最後放 Exit ticket"

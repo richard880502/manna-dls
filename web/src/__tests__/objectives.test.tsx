@@ -120,7 +120,7 @@ describe("the lib: fields and decisions", () => {
 describe("建立: 內容目標與語言目標", () => {
   it("every tool has the two fields; written objectives go straight to the generation", async () => {
     signIn();
-    for (const tool of ["comprehension", "tiered", "activity", "kit", "worksheet", "mimic"]) {
+    for (const tool of ["comprehension", "activity", "kit", "worksheet", "mimic"]) {
       mockApi(routes());
       const { unmount } = renderApp(`/create/${tool}`);
       expect(await screen.findByRole("textbox", { name: "內容目標（選填）" })).toBeInTheDocument();
@@ -599,7 +599,7 @@ describe("建立: 每一項各自勾選", () => {
   it("only the checked ones are used; the unchecked one is recorded as skipped", async () => {
     signIn();
     const api = mockApi(routes({ [`POST ${DRAFTS}`]: shown() }));
-    const { user, router } = await openWithText("/create/tiered");
+    const { user, router } = await openWithText("/create/kit");
     await user.click(generate());
     await waitFor(() => expect(contentBox()).toBeInTheDocument());
 

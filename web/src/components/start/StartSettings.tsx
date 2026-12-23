@@ -8,7 +8,7 @@ import {
   COUNT_MAX,
   COUNT_MIN,
   COUNT_RANGE_ERROR,
-  formatChoices,
+  FORMAT_CHOICES,
   type ReadingMode,
   type Tool,
 } from "../../lib/create";
@@ -314,7 +314,7 @@ export function StartSettings({
   }
 
   function formatsCard() {
-    const choices = genTool ? formatChoices(genTool) : [];
+    const choices = genTool ? FORMAT_CHOICES : [];
     return (
       <StartCard step={STEP_CONFIRM} title={SETTING_Q.formats} headingRef={headingRef}>
         <StartOptions label={SETTING_Q.formats}>

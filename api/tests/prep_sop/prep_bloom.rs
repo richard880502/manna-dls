@@ -1,5 +1,5 @@
 //! 備課對話 meets Bloom (docs/API.md「Phase 2.6」, the additions of Phase 2.7), with the fake
-//! provider: the `comprehension`, `tiered` and `kit` turns polled to done, the session's options
+//! provider: the `comprehension` and `kit` turns polled to done, the session's options
 //! (validation, echo, PATCH) and request passed into every worksheet it makes, the activity plan's
 //! Bloom levels (`prep_activity` version 2), the kit's DOCX export and its failure modes, a revise
 //! that keeps the tiers of a tiered worksheet, and the order of the suggested next steps.
@@ -171,7 +171,7 @@ async fn ready_template(app: &common::TestApp, t: &str) -> i64 {
 // ---------------------------------------------------------------- comprehension and tiered
 
 #[tokio::test]
-async fn comprehension_and_tiered_turns_carry_the_options_and_the_request() {
+async fn comprehension_turns_carry_the_options_and_the_request() {
     let app = test_app!();
     let t = app.teacher("T-PB-1", "general").await;
     let template_id = ready_template(&app, &t).await;
@@ -215,7 +215,7 @@ async fn comprehension_and_tiered_turns_carry_the_options_and_the_request() {
     let turn = last(&done);
     assert_eq!(turn["status"], "done", "{turn}");
     assert_eq!(turn["worksheet"]["running"], false);
-    assert_eq!(done["next"], json!(["tiered"]));
+    assert_eq!(done["next"], json!([]));
     let ws = worksheet(&app, &t, &turn).await;
     let s = &ws["settings"];
     assert_eq!(s["output"], "comprehension");
@@ -248,36 +248,13 @@ async fn comprehension_and_tiered_turns_carry_the_options_and_the_request() {
         "{logged}"
     );
 
-    // A chip: the request is the chip's label, the worksheet gets the session's request.
+    // 差異化學習單 is an action on a made worksheet now, not a turn.
     let (s, v) = post_turn(&app, &t, id, json!({ "kind": "tiered" })).await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    assert_eq!(last(&v)["request"], "差異化學習單");
-    let done = app.wait_session(&t, id).await;
-    let turn = last(&done);
-    assert_eq!(turn["status"], "done", "{turn}");
-    assert_eq!(done["next"], json!([]));
-    let ws = worksheet(&app, &t, &turn).await;
-    assert_eq!(ws["settings"]["output"], "tiered");
-    assert_eq!(ws["request"], request);
-    assert_eq!(ws["settings"]["content_objective"], objective);
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
     assert_eq!(
-        ws["content"]["levels"],
-        json!(["basic", "standard", "advanced"])
+        v["error"]["message"],
+        "差異化學習單改成在做好的學習單上按「差異化學習單」：先做一份一般版。"
     );
-    let levels: Vec<(String, Value)> = blocks(&ws)
-        .iter()
-        .flat_map(|b| b["items"].as_array().unwrap().clone())
-        .map(|i| {
-            (
-                i["bloom"].as_str().unwrap().to_string(),
-                i["levels"].clone(),
-            )
-        })
-        .collect();
-    // 差異化學習單: every question in all three versions (T2).
-    for (bloom, l) in &levels {
-        assert_eq!(*l, json!(["basic", "standard", "advanced"]), "{bloom}");
-    }
 
     // A chip with words of its own: those are this worksheet's request.
     let (s, _) = post_turn(
@@ -316,7 +293,7 @@ async fn a_bare_label_is_no_request() {
     let session = create(
         &app,
         &t,
-        json!({ "kind": "tiered", "request": "分層練習", "material": material("") }),
+        json!({ "kind": "kit", "request": "分層練習", "material": material("") }),
     )
     .await;
     assert_eq!(session["options"], json!({}));
@@ -340,7 +317,7 @@ async fn a_bare_label_is_no_request() {
     let session = create(
         &app,
         &t,
-        json!({ "kind": "tiered", "request": "差異化學習單", "material": material("") }),
+        json!({ "kind": "kit", "request": "差異化學習單", "material": material("") }),
     )
     .await;
     let done = app.wait_session(&t, sid(&session)).await;
@@ -776,10 +753,9 @@ async fn a_kit_makes_a_plan_and_a_tiered_worksheet_and_exports_them() {
     assert!(at("The Umbrella Stand 教學活動規劃（測試）") < at("學生版（A 版）"));
     assert!(at("Bloom：記憶、理解") < at("學生版（A 版）"));
     assert!(at("Version A") > at("學生版（A 版）") && at("Version A") < at("學生版（B 版）"));
-    assert!(at("Sentence frame: ") > at("學生版（A 版）"));
+    assert!(at("Share: ") > at("學生版（A 版）"));
     assert!(at("〔Bloom：") > teacher);
     assert!(at("Answer: ") > teacher);
-    assert!(at("Scoring: ") > teacher);
     assert!(xml.contains("〔Bloom：創造 Create〕"));
     // The goals: 內容目標 then 語言目標, each goal in Chinese with its English under it.
     assert!(at("學習目標") < at("內容目標"));
@@ -1000,12 +976,7 @@ fn item_levels(ws: &Value) -> Vec<Vec<(String, Value, Value)>> {
 async fn a_chat_edit_keeps_the_tiers_of_a_tiered_worksheet() {
     let app = test_app!();
     let t = app.teacher("T-PB-9", "general").await;
-    let session = create(
-        &app,
-        &t,
-        json!({ "kind": "tiered", "material": material("") }),
-    )
-    .await;
+    let session = create(&app, &t, json!({ "kind": "kit", "material": material("") })).await;
     let id = sid(&session);
     let done = app.wait_session(&t, id).await;
     let ws_turn = last(&done);
@@ -1033,7 +1004,19 @@ async fn a_chat_edit_keeps_the_tiers_of_a_tiered_worksheet() {
         blocks(&before)[0]["id"]
     );
     let after = worksheet(&app, &t, &ws_turn).await;
-    assert_eq!(item_levels(&after), tiers, "the tiers stay");
+    // The rewritten question loses its hint and both versions' wording: they were written for
+    // the old words. Every other question keeps them.
+    let mut kept = tiers;
+    kept[0][0].2 = json!("");
+    assert_eq!(item_levels(&after), kept, "the versions stay");
+    assert_eq!(
+        blocks(&after)[0]["items"][0]
+            .get("tiers")
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len),
+        0
+    );
+    assert_eq!(blocks(&after)[1]["items"], blocks(&before)[1]["items"]);
     assert!(blocks(&after)[0]["items"][0]["prompt"]
         .as_str()
         .unwrap()
@@ -1178,124 +1161,3 @@ async fn a_worksheet_turn_without_a_count_keeps_two_per_paragraph() {
 }
 
 // ---------------------------------------------------------------- 差異化學習單 from a version (#538)
-
-/// A 差異化學習單 made from a 閱讀理解題 continues the version the teacher left: each level is
-/// written from the block of the same level of that version, with as many questions, and keeps
-/// the block's instruction when it names no format the new questions lack.
-#[tokio::test]
-async fn a_tiered_worksheet_continues_the_current_version_of_its_source() {
-    let app = test_app!();
-    let t = app.teacher("T-PB-538", "general").await;
-    let session = create(
-        &app,
-        &t,
-        json!({ "kind": "comprehension", "material": material(""),
-                "options": { "bloom": ["remember", "analyze"], "question_count": 4 } }),
-    )
-    .await;
-    let id = sid(&session);
-    let done = app.wait_session(&t, id).await;
-    let turn = last(&done);
-    assert_eq!(turn["status"], "done", "{turn}");
-    let source = worksheet(&app, &t, &turn).await;
-    let source_id = source["id"].as_i64().unwrap();
-
-    // The teacher rewrites a 記憶 question, the 分析 instruction, and drops a 分析 question.
-    let mut content = source["content"].clone();
-    let level = |content: &Value, bloom: &str| {
-        content["blocks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .position(|b| b["bloom"] == bloom)
-            .unwrap_or_else(|| panic!("no {bloom} block"))
-    };
-    let (remember, analyze) = (level(&content, "remember"), level(&content, "analyze"));
-    let edited = "Who put the umbrellas by the door? (edited)";
-    content["blocks"][remember]["items"][0]["prompt"] = json!(edited);
-    let instruction = "In this part, you will compare what the neighbors did. (edited)";
-    content["blocks"][analyze]["instructions"] = json!(instruction);
-    content["blocks"][analyze]["items"]
-        .as_array_mut()
-        .unwrap()
-        .truncate(1);
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{source_id}"),
-            Some(&t),
-            json!({ "content": content }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    let version_no: i32 = sqlx::query_scalar(
-        "SELECT MAX(version_no) FROM worksheet_versions WHERE worksheet_id = $1",
-    )
-    .bind(source_id)
-    .fetch_one(&app.db)
-    .await
-    .unwrap();
-
-    let (s, v) = post_turn(
-        &app,
-        &t,
-        id,
-        json!({ "kind": "tiered", "worksheet_id": source_id }),
-    )
-    .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = app.wait_session(&t, id).await;
-    let turn = last(&done);
-    assert_eq!(turn["status"], "done", "{turn}");
-    let ws = worksheet(&app, &t, &turn).await;
-    assert_eq!(ws["settings"]["output"], "tiered");
-    let request = ws["request"].as_str().unwrap();
-    assert!(
-        request.contains(&format!("第 {version_no} 版為基礎")),
-        "{request}"
-    );
-    let based_on = &ws["brief"]["based_on"];
-    assert_eq!(based_on["worksheet_id"], source_id);
-    assert_eq!(based_on["version_no"], version_no);
-
-    // The levels and counts of the version, not of the session's options.
-    let made: Vec<(String, usize)> = blocks(&ws)
-        .iter()
-        .map(|b| {
-            (
-                b["bloom"].as_str().unwrap().to_string(),
-                b["items"].as_array().unwrap().len(),
-            )
-        })
-        .collect();
-    assert_eq!(
-        made,
-        [("remember".to_string(), 2), ("analyze".to_string(), 1)]
-    );
-    // Each level call was given its block of that version: the edited question and instruction.
-    let level_calls = calls(&app, "worksheet_tiered_level").await;
-    let logged: Vec<String> = level_calls.iter().map(|c| c.2.to_string()).collect();
-    assert!(logged.iter().any(|l| l.contains(edited)), "{logged:?}");
-    assert!(
-        logged
-            .iter()
-            .any(|l| l.contains(&format!("作答指示：{instruction}"))),
-        "{logged:?}"
-    );
-    // The fake writes no instruction: each block keeps the one of the version it continues.
-    let analyze_block = &blocks(&ws)[1];
-    assert_eq!(analyze_block["instructions"], instruction);
-
-    // A save sends the brief back; what the sheet continues stays the server's.
-    let ws_id = ws["id"].as_i64().unwrap();
-    let mut brief = ws["brief"].clone();
-    brief["based_on"] = Value::Null;
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{ws_id}"),
-            Some(&t),
-            json!({ "brief": brief }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    assert_eq!(v["brief"]["based_on"]["version_no"], version_no, "{v}");
-}

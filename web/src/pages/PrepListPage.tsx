@@ -18,7 +18,7 @@ import { useApp } from "../context/AppContext";
 import { DraftMark, WorkCard, WorkCardSkeleton, type WorkCardData } from "../components/mywork/WorkCard";
 import { ShareMenu, type ShareChoice } from "../components/mywork/ShareMenu";
 import { DeleteLessonDialog } from "../components/unit/DeleteDialogs";
-import { STEPWISE_TAG, TOOL_NAME } from "../lib/create";
+import { STEPWISE_TAG, TIERED_NAME, TOOL_NAME } from "../lib/create";
 import { stepwiseProgress, stepwiseStanding } from "../lib/sop";
 import { DELETE_CONFIRM, NEXT_LABEL, PREP_SESSIONS_CHANGED, SOURCE_SHEET_LABEL, sessionTitle, sheetLabel } from "../lib/prep";
 import { LEVEL_LABEL } from "../lib/worksheet";
@@ -71,7 +71,7 @@ const filterRank = (kind: PrepKind) => {
  */
 const KIND_TAG: Record<PrepKind, string> = {
   comprehension: TOOL_NAME.comprehension,
-  tiered: TOOL_NAME.tiered,
+  tiered: TIERED_NAME,
   activity: TOOL_NAME.activity,
   kit: TOOL_NAME.kit,
   worksheet: TOOL_NAME.worksheet,

@@ -38,16 +38,6 @@ async fn make_with(
     let (s, v) = app.post("/api/worksheets", Some(t), body).await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     let id = v["id"].as_i64().unwrap();
-    if levels != ["standard"] {
-        let (s, v) = app
-            .put(
-                &format!("/api/worksheets/{id}"),
-                Some(t),
-                json!({"settings": {"levels": levels}}),
-            )
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-    }
     let (s, v) = app
         .post(
             &format!("/api/worksheets/{id}/generate"),
@@ -60,6 +50,22 @@ async fn make_with(
     // The title is the worksheet's own, and every block carries it so that a taken block can be
     // told from the same block of another worksheet.
     edit(app, t, id, |c| {
+        if levels != ["standard"] {
+            // A generation makes the 一般版 only: the other versions are saved onto it.
+            c["levels"] = json!(levels);
+            for b in c["blocks"].as_array_mut().unwrap() {
+                for k in ["items", "scaffolds", "glosses"] {
+                    for x in b
+                        .get_mut(k)
+                        .and_then(Value::as_array_mut)
+                        .into_iter()
+                        .flatten()
+                    {
+                        x["levels"] = json!(levels);
+                    }
+                }
+            }
+        }
         for b in c["blocks"].as_array_mut().unwrap() {
             let block = b["id"].as_str().unwrap().to_string();
             b["title"] = json!(format!("{title}/{block}"));

@@ -219,6 +219,14 @@ pub(super) fn revised_block(
                     .filter(|i| same_question(i, it))
                     .map(|i| i.frame.clone())
                     .unwrap_or_default(),
+                suggested_start: replaced
+                    .filter(|i| same_question(i, it))
+                    .map(|i| i.suggested_start.clone())
+                    .unwrap_or_default(),
+                suggested_share: replaced
+                    .filter(|i| same_question(i, it))
+                    .map(|i| i.suggested_share.clone())
+                    .unwrap_or_default(),
                 // A 差異化學習單 question keeps its versions' support only while the question
                 // itself is unchanged: a cloze cut from the old answer would not fit a new one.
                 tiers: replaced
@@ -511,6 +519,7 @@ mod tests {
             word_bank: vec![],
             answer: "Because.".into(),
             scoring: "完整句".into(),
+            ..Default::default()
         };
         let old = Block {
             id: "b1".into(),

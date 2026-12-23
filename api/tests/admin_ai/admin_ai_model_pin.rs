@@ -25,7 +25,7 @@ async fn run_session(app: &common::TestApp, t: &str, switch: impl FnOnce()) {
         .post(
             "/api/prep-sessions",
             Some(t),
-            json!({ "kind": "tiered", "request": "差異化學習單",
+            json!({ "kind": "comprehension", "request": "閱讀理解題",
                     "material": { "title": "The Umbrella Stand", "text": passage("FAKE_PACED") },
                     "options": { "bloom": ["remember", "understand", "analyze"] } }),
         )

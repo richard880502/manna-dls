@@ -237,12 +237,8 @@ describe("options: the four blocks of spec §5", () => {
       expect(names(within(tasks.getByRole("group", { name: group })))).toEqual(labels);
     }
     const generation = optionBlock("產生設定");
-    expect(names(generation)).toEqual([...GENERATION, "基礎版", "一般版", "進階版"]);
-    expect(names(within(generation.getByRole("group", { name: "產生基礎版／一般版／進階版" })))).toEqual([
-      "基礎版",
-      "一般版",
-      "進階版",
-    ]);
+    // No versions to tick: 差異化學習單 is a button on the finished worksheet (#632).
+    expect(names(generation)).toEqual(GENERATION);
 
     // Four option blocks, no fifth.
     const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
@@ -269,20 +265,17 @@ describe("options: the four blocks of spec §5", () => {
     await user.click(screen.getByRole("checkbox", { name: "理解內容" }));
     await user.click(screen.getByRole("checkbox", { name: "寫作" }));
     await user.click(screen.getByRole("checkbox", { name: "簡答題" }));
-    await user.click(screen.getByRole("checkbox", { name: "基礎版" }));
-    await user.click(screen.getByRole("checkbox", { name: "進階版" }));
     await user.type(screen.getByRole("textbox", { name: /預計完成時間（分鐘）/ }), "25");
     await settle();
     const body = api.lastBody("PUT", WS) as SaveWorksheetRequest;
     expect(body.settings).toMatchObject({
       student_tasks: ["理解內容", "寫作"],
       answer_formats: ["簡答題"],
-      levels: ["basic", "advanced"],
       minutes: 25,
     });
 
     // Take everything off again: generating is still possible.
-    for (const name of ["理解內容", "寫作", "簡答題", "基礎版", "進階版"]) {
+    for (const name of ["理解內容", "寫作", "簡答題"]) {
       await user.click(screen.getByRole("checkbox", { name }));
     }
     await user.clear(screen.getByRole("textbox", { name: /預計完成時間（分鐘）/ }));
@@ -303,7 +296,7 @@ describe("options: the four blocks of spec §5", () => {
   });
 
   it("stars what Manna suggested and lets the teacher take it all off", async () => {
-    const suggested = { ...emptySettings(), material_types: ["閱讀文本"], generation: ["加入暖身活動"], levels: ["standard" as const] };
+    const suggested = { ...emptySettings(), material_types: ["閱讀文本"], generation: ["加入暖身活動"] };
     const api = mockApi(routes(wsState({ settings: suggested, suggested })));
     const user = userEvent.setup();
     renderApp("/worksheets/5");
@@ -313,7 +306,6 @@ describe("options: the four blocks of spec §5", () => {
     expect(screen.getByText(/都可以改；全部不選也能產生，Manna 會依教材判斷。/)).toBeInTheDocument();
     await user.click(reading);
     await user.click(screen.getByRole("checkbox", { name: /加入暖身活動/ }));
-    await user.click(screen.getByRole("checkbox", { name: /一般版/ }));
     await settle();
     expect((api.lastBody("PUT", WS) as SaveWorksheetRequest).settings).toEqual(emptySettings());
   });
@@ -419,8 +411,9 @@ describe("result editor", () => {
     renderApp("/worksheets/5");
     const tabs = within(await screen.findByRole("tablist", { name: "版本" }));
     expect(tabs.getAllByRole("tab").map((t) => t.textContent)).toEqual(["基礎版（A）", "一般版（B）"]);
-    expect(tabs.getByRole("tab", { name: "基礎版（A）" })).toHaveAttribute("aria-selected", "true");
+    expect(tabs.getByRole("tab", { name: "一般版（B）" })).toHaveAttribute("aria-selected", "true");
 
+    await user.click(tabs.getByRole("tab", { name: "基礎版（A）" }));
     // 基礎版: the support item and the sentence frame are there.
     expect(screen.getByDisplayValue("Circle the word that means the same as shop.")).toBeInTheDocument();
     expect(screen.getByDisplayValue("Mrs. Lin started the stand because ___.")).toBeInTheDocument();

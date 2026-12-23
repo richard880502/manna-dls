@@ -438,42 +438,21 @@ async fn labels_outside_the_spec_sets_are_rejected() {
 }
 
 #[tokio::test]
-async fn only_the_selected_versions_are_made_and_they_ask_the_same_questions() {
+async fn a_generation_makes_the_general_version_only() {
     let app = test_app!();
     let t = app.teacher("T-001", "general").await;
     let id = direct(&app, &t, &passage("")).await["id"].as_i64().unwrap();
     let mut s = empty_settings();
+    // Ticked before #632: accepted, and no longer decides anything.
     s["levels"] = json!(["basic", "advanced"]);
-    s["generation"] = json!(["加入暖身活動", "提供引導問題"]);
-    put_settings(&app, &t, id, s).await;
+    let (status, _) = put_settings(&app, &t, id, s).await;
+    assert_eq!(status, StatusCode::OK);
     let state = app.generate_and_wait(&t, id).await;
-    assert_eq!(state["content"]["levels"], json!(["basic", "advanced"]));
+    assert_eq!(state["content"]["levels"], json!(["standard"]));
     let (status, _) = app
-        .get(
-            &format!("/api/worksheets/{id}/sheet?level=standard"),
-            Some(&t),
-        )
+        .get(&format!("/api/worksheets/{id}/sheet?level=basic"), Some(&t))
         .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "一般版 was not selected");
-    let basic = sheet(&app, &t, id, "basic", "student").await;
-    let advanced = sheet(&app, &t, id, "advanced", "student").await;
-    let prompts = |s: &Value| -> Vec<String> {
-        s["blocks"][1]["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|i| i["prompt"].as_str().unwrap().to_string())
-            .collect()
-    };
-    let (b, a) = (prompts(&basic), prompts(&advanced));
-    // Every version has the same questions in the same order (issue #289): the numbers match
-    // when a class uses both versions.
-    assert!(!b.is_empty());
-    assert_eq!(b, a, "the same questions in every version");
-    let supports = |s: &Value| s["blocks"][1]["supports"].as_array().unwrap().len();
-    assert!(supports(&basic) > supports(&advanced));
-    // Same objectives in every version.
-    assert_eq!(basic["objectives"], advanced["objectives"]);
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
@@ -1496,14 +1475,11 @@ async fn export_returns_docx_and_pdf_for_both_audiences() {
     let app = test_app!();
     let t = app.teacher("T-001", "general").await;
     let id = direct(&app, &t, &passage("")).await["id"].as_i64().unwrap();
-    let mut s = empty_settings();
-    s["levels"] = json!(["basic", "standard"]);
-    put_settings(&app, &t, id, s).await;
     app.generate_and_wait(&t, id).await;
 
     let (s, ct, cd, bytes) = raw_get(
         &app,
-        &format!("/api/worksheets/{id}/export?format=docx&level=basic&audience=student"),
+        &format!("/api/worksheets/{id}/export?format=docx&level=standard&audience=student"),
         &t,
     )
     .await;
@@ -1567,7 +1543,7 @@ async fn export_returns_docx_and_pdf_for_both_audiences() {
     assert_eq!(s, StatusCode::BAD_REQUEST, "進階版 was not selected");
     let (s, _, _, _) = raw_get(
         &app,
-        &format!("/api/worksheets/{id}/export?format=odt&level=basic"),
+        &format!("/api/worksheets/{id}/export?format=odt&level=standard"),
         &t,
     )
     .await;
@@ -2122,7 +2098,6 @@ async fn sentence_frames_and_hints_go_under_their_own_question() {
         .unwrap();
     // Hints come only when 引導問題 is ticked (or nothing is); frames with 句型框架.
     let mut s = empty_settings();
-    s["levels"] = json!(["basic", "standard"]);
     s["generation"] = json!(["加入暖身活動", "提供引導問題", "提供字詞表", "提供句型框架"]);
     put_settings(&app, &t, id, s).await;
     let state = app.generate_and_wait(&t, id).await;
@@ -2179,9 +2154,9 @@ async fn sentence_frames_and_hints_go_under_their_own_question() {
         "the frames open in different ways: {openings:?}"
     );
 
-    // Printed under the question, in both audiences; the hint in 基礎版.
+    // Printed under the question, in both audiences.
     for audience in ["student", "teacher"] {
-        let printed = sheet(&app, &t, id, "basic", audience).await;
+        let printed = sheet(&app, &t, id, "standard", audience).await;
         let items: Vec<Value> = printed["blocks"]
             .as_array()
             .unwrap()

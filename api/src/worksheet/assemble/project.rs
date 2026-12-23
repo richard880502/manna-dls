@@ -128,6 +128,17 @@ fn project_item(
 ) -> SheetItem {
     // A 差異化學習單 question: this version's support, answer and scoring note.
     let tier = i.tier(level);
+    // A version may reword the question and its choices (same count), never more.
+    let prompt = tier
+        .map(|t| t.prompt.trim())
+        .filter(|p| !p.is_empty())
+        .unwrap_or(i.prompt.trim());
+    let options = tier
+        .map(|t| &t.options)
+        .filter(|o| o.len() == i.options.len() && !o.is_empty())
+        .unwrap_or(&i.options);
+    // The 一般版 of a 差異化學習單 (and a question added later) prints both, in every version.
+    let as_written = tier.is_none() && content.differentiated_from.is_some();
     let answer = tier.map_or(i.answer.trim(), |t| t.answer.trim());
     let organizer = i
         .printed_organizer()
@@ -136,10 +147,10 @@ fn project_item(
         id: i.id.clone(),
         no,
         answer_format: i.format().map(String::from),
-        prompt: refs(without_own_number(i.prompt.trim())),
+        prompt: refs(without_own_number(prompt)),
         options: if uses_choices(i.format().as_ref().map(AnswerFormat::as_str)) {
             with_full_stops(
-                i.options
+                options
                     .iter()
                     .map(|o| refs(o.trim()))
                     .filter(|o| !o.is_empty())
@@ -154,12 +165,24 @@ fn project_item(
         answer: (teacher && !answer.is_empty()).then(|| refs(answer)),
         evidence: (teacher && !i.evidence.trim().is_empty()).then(|| refs(i.evidence.trim())),
         bloom: teacher.then_some(i.bloom),
-        hint: (tier.is_none() && hint_shown(level, &content.levels) && !i.hint.trim().is_empty())
-            .then(|| refs(i.hint.trim())),
+        hint: (tier.is_none()
+            && (as_written || hint_shown(level, &content.levels))
+            && !i.hint.trim().is_empty())
+        .then(|| refs(i.hint.trim())),
         frame: (tier.is_none()
-            && frame_shown(level, &content.levels)
+            && (as_written || frame_shown(level, &content.levels))
             && !i.frame.trim().is_empty())
         .then(|| refs(i.frame.trim())),
+        start: tier
+            .iter()
+            .flat_map(|t| &t.start)
+            .map(|l| refs(l.trim()))
+            .filter(|l| !l.is_empty())
+            .collect(),
+        share: tier
+            .map(|t| t.share.trim())
+            .filter(|s| !s.is_empty())
+            .map(refs),
         support: tier.and_then(item_support),
         scoring: tier
             .filter(|t| teacher && !t.scoring.trim().is_empty())
@@ -381,7 +404,13 @@ pub fn project(title: &str, content: &Content, level: Level, audience: Audience)
         level,
         audience,
         version_code: tiered::version_code(&content.levels, &content.student_order, level),
-        tiering_note: (teacher && differentiated).then(|| tiered::TIERED_REASON.to_string()),
+        tiering_note: (teacher && differentiated).then(|| {
+            match content.differentiated_from {
+                Some(_) => tiered::TIERED_REASON,
+                None => tiered::OLD_TIERED_REASON,
+            }
+            .to_string()
+        }),
         design_reason: content
             .class_design
             .as_ref()

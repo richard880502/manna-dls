@@ -1,30 +1,30 @@
-// 差異化學習單 (docs/SIOP_DESIGN_RULES.md 三, formerly 分層練習): the student sheets carry a neutral
-// code (Version A／B／C, never 基礎／一般／進階, T9), every question shows the support of the version
-// shown (T3), and the teacher sees each version's answer and scoring note (T6).
+// 差異化學習單 (#632): one button on a finished worksheet. The worksheet itself is the 一般版 and stays
+// as it is; the button adds a 基礎版 and a 進階版 with their own wording, 怎麼開始 and 怎麼分享.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import type {
-  PrepTurn,
   SaveWorksheetRequest,
   WorksheetContent,
   WorksheetState,
-  WsAudience,
   WsItem,
   WsItemTier,
   WsLevel,
   WsSheet,
 } from "../api/types";
+import { AGAIN_QUESTION, FIRST_NOTE } from "../components/worksheet/VersionsRow";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
+import { versionLabel } from "../components/worksheet/VersionHistory";
+import { editorBlockText } from "../lib/blockText";
 import { prepConfig } from "../lib/prep";
 import { autosaveConfig } from "../lib/useAutosave";
-import { emptySettings, levelWithCode, levelsByCode, versionCode } from "../lib/worksheet";
-import { prepSession, prepTurn } from "../test/fixtures/prep";
+import { emptySettings, levelWithCode, madeTier, projectSheet, versionCode } from "../lib/worksheet";
 import { worksheetContent, worksheetState, wsBlock, wsItem, wsSheet } from "../test/fixtures/worksheet";
+import { worksheetServer } from "../test/fixtures/worksheetServer";
 import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
 import { baseRoutes, renderApp, signIn, type MockCall } from "../test/mockApi";
+
 const WS = "/api/worksheets/5";
-const LEVEL_NAMES = ["基礎", "一般版", "進階"];
 
 beforeEach(() => {
   signIn();
@@ -32,269 +32,423 @@ beforeEach(() => {
   worksheetConfig.pollMs = 20;
   prepConfig.pollMs = 20;
 });
+
+const PROMPT = "What would you count, and how could the numbers help?";
+const OPTIONS = ["Noise", "Light", "Chairs"];
+
+/** The teacher's worksheet: one 選擇題 with her own frame and no hint. */
+const standardItem = (extra: Partial<WsItem> = {}): WsItem =>
+  wsItem("q1", PROMPT, {
+    answer_format: "選擇題",
+    options: [...OPTIONS],
+    answer: "Noise",
+    levels: ["standard"],
+    frame: "We could count ___.",
+    ...extra,
+  });
+
 const tier = (level: WsLevel, extra: Partial<WsItemTier>): WsItemTier => ({
   level,
   support_kind: "none",
   model_sentence: "",
   support: [],
   word_bank: [],
-  answer: "",
+  answer: "Noise",
   scoring: "",
   ...extra,
 });
 
-const question: WsItem = wsItem("q1", "What did the neighbors think would happen?", {
-  answer_format: "簡答題",
-  answer: "They were sure every umbrella would be gone.",
-  levels: ["basic", "standard", "advanced"],
-  bloom: "understand",
-  hint: "",
-  tiers: [
-    tier("basic", {
-      support_kind: "sentence_frame",
-      model_sentence: "The neighbors thought the umbrellas would be gone.",
-      support: ["The neighbors thought the ___ would be ___."],
-      word_bank: ["umbrellas", "gone"],
-      answer: "umbrellas, gone",
-      scoring: "片語即可給分",
-    }),
-    tier("standard", {
-      support_kind: "sentence_starter",
-      support: ["The neighbors thought that …"],
-      answer: "They thought the umbrellas would be gone.",
-      scoring: "一個完整句",
-    }),
-    tier("advanced", { answer: "They were sure every umbrella would be gone.", scoring: "1–2 個完整句" }),
-  ],
-});
-
-function content(): WorksheetContent {
-  return worksheetContent([
-    wsBlock("b1", {
-      title: "Understand the Text",
-      items: [question],
-    }),
-  ], {
-    objectives: [
-      {
-        id: "o1",
-        type: "content",
-        text: "說明鄰居的想法",
-        student_facing_en: "I can explain what the neighbors thought.",
-        origin: "teacher",
-        sop_id: null,
-      },
-    ],
+/** The same question after the button: what the server saves. */
+const differentiatedItem = (): WsItem =>
+  standardItem({
+    frame: "",
     levels: ["basic", "standard", "advanced"],
+    suggested_start: "Think about what Wei-ting counted.",
+    suggested_share: "I'd like to share. We could count ___.",
+    tiers: [
+      tier("basic", {
+        prompt: "What can you count?",
+        options: ["Loud sound", "Light", "Chairs"],
+        start: ["What did Wei-ting count?", "What is the problem?"],
+        share: "Hello, everyone. We could count ___. Thank you.",
+      }),
+      tier("advanced", { prompt: "What data would you collect?", share: "Here is my idea: ___. Thank you for listening." }),
+    ],
   });
-}
 
-function wsState(): WorksheetState {
+function content(item: WsItem, extra: Partial<Omit<WorksheetContent, "blocks">> = {}): WorksheetContent {
+  return worksheetContent([wsBlock("b1", { title: "Think", items: [item] })], { levels: ["standard"], ...extra });
+}
+const oneVersion = () => content(standardItem());
+// Stored out of order on purpose: the tabs keep their own.
+const threeVersions = () =>
+  content(differentiatedItem(), {
+    levels: ["advanced", "standard", "basic"],
+    student_order: ["advanced", "basic", "standard"],
+    differentiated_from: 1,
+  });
+
+function state(c: WorksheetContent, extra: Partial<WorksheetState> = {}): WorksheetState {
   return worksheetState({
     id: 5,
-    title: "The Umbrella Stand",
-    filename: "The Umbrella Stand_學習單",
     generated: true,
-    levels: ["basic", "standard", "advanced"],
-    version_no: 2,
-    created_at: "2026-11-16T08:00:00Z",
-    updated_at: "2026-11-16T08:00:00Z",
-    material: {
-      title: "The Umbrella Stand",
-      paragraphs: [{ id: "p1", text: "Mrs. Lin put an umbrella stand outside her shop." }],
-      source: { kind: "pasted", lesson_id: null, material_version_no: null, note: "" },
-    },
-    settings: { ...emptySettings(), output: "tiered" },
-    versions_count: 1,
-    saved_at: "2026-11-16T08:00:00Z",
-    content: content(),
+    levels: c.levels,
+    version_no: 1,
+    settings: emptySettings(),
+    content: c,
     request: "",
+    ...extra,
   });
 }
 
-describe("差異化學習單: neutral codes and per-version support", () => {
-  it("the code follows the worksheet's versions", () => {
-    expect(versionCode(["basic", "standard", "advanced"], "basic")).toBe("A");
-    expect(versionCode(["basic", "standard", "advanced"], "advanced")).toBe("C");
-    expect(versionCode(["standard", "advanced"], "standard")).toBe("A");
-    expect(versionCode(["standard"], "standard")).toBeNull();
-    // A stored students' order (random for a 差異化學習單) decides the letters …
-    const order = ["advanced", "basic", "standard"] as const;
-    expect(versionCode(["basic", "standard", "advanced"], "basic", order)).toBe("B");
-    expect(versionCode(["basic", "standard", "advanced"], "advanced", order)).toBe("A");
-    // … unless it doesn't list exactly the worksheet's versions.
-    expect(versionCode(["basic", "standard", "advanced"], "basic", ["advanced", "basic"])).toBe("A");
-    // The screen names a version by its level and the code its paper prints (#538).
-    expect(levelWithCode("basic", "A")).toBe("基礎版（A）");
-    expect(levelWithCode("standard", null)).toBe("一般版");
-    // The tabs follow the codes, so the letters read in order like the paper (#572).
-    expect(levelsByCode(["basic", "standard", "advanced"], ["basic", "advanced", "standard"])).toEqual([
-      "basic",
-      "advanced",
-      "standard",
-    ]);
-    expect(levelsByCode(["basic", "standard", "advanced"])).toEqual(["basic", "standard", "advanced"]);
-    expect(levelsByCode(["standard"], [])).toEqual(["standard"]);
-  });
+const settle = () => new Promise((resolve) => setTimeout(resolve, 120));
+const tabs = () => within(screen.getByRole("tablist", { name: "版本" }));
+const button = () => screen.getByRole("button", { name: "差異化學習單" });
+const box = (name: string) => screen.getByRole("textbox", { name });
+const lastItem = (saves: SaveWorksheetRequest[]) => saves[saves.length - 1]?.content?.blocks[0]?.items[0];
 
-  it("the editor names a student sheet by its code and edits the version's support and scoring", async () => {
-    const state = wsState();
+describe("差異化學習單: the button", () => {
+  const origins: Array<[string, Partial<WorksheetState>]> = [
+    ["a worksheet of one version", {}],
+    [
+      "a worksheet from 初稿檢核",
+      { draft_review: { id: 3, title: "初稿", version_no: 1 } as unknown as WorksheetState["draft_review"] },
+    ],
+    ["a worksheet from 逐步設計", { lesson: { id: 2, title: "L1", unit_id: 1, unit_title: "U1" } }],
+  ];
+
+  it.each(origins)("%s has it, with a note that the 一般版 stays", async (_name, extra) => {
+    const c = oneVersion();
     const api = mockApi({
       ...baseRoutes(),
       "GET /api/worksheets": [],
-      [`GET ${WS}`]: state,
-      [`PUT ${WS}`]: (call: MockCall) => ({ ...state, ...(call.body as SaveWorksheetRequest) }),
+      [`GET ${WS}`]: state(c, extra),
+      [`POST ${WS}/differentiate`]: state(threeVersions(), { version_no: 2 }),
     });
     const user = userEvent.setup();
     renderApp("/worksheets/5");
-    // 基礎版 tab, student view: printed as Version A, with its sentence frame.
-    const sheetA = await screen.findByRole("article", { name: "基礎版（A） 學生版" });
-    expect(within(sheetA).getByText("Version A")).toBeInTheDocument();
-    const support = within(sheetA).getByRole("group", { name: "基礎版的支持 1" });
-    expect(within(support).getByRole("combobox", { name: "支持形式 1" })).toHaveValue("sentence_frame");
-    expect(within(support).getByRole("textbox", { name: "支持 1（每行一項）" })).toHaveValue(
-      "The neighbors thought the ___ would be ___.",
-    );
-    expect(within(support).getByRole("textbox", { name: "字庫 1（用逗號分開）" })).toHaveValue("umbrellas, gone");
-    // No hint field for a question with versions of its own.
-    expect(within(sheetA).queryByText("提示（只印在基礎版）")).not.toBeInTheDocument();
+    await screen.findByRole("article", { name: "一般版 學生版" });
+    expect(screen.queryByRole("tablist", { name: "版本" })).not.toBeInTheDocument();
+    expect(screen.getByText(FIRST_NOTE)).toBeInTheDocument();
 
-    // Only the active tab is in the Tab order; arrows wrap and Home/End jump to the ends.
-    const versions = within(screen.getByRole("tablist", { name: "版本" }));
-    const basic = versions.getByRole("tab", { name: "基礎版（A）" });
-    const advanced = versions.getByRole("tab", { name: "進階版（C）" });
-    expect(basic).toHaveAttribute("tabindex", "0");
-    expect(advanced).toHaveAttribute("tabindex", "-1");
-    basic.focus();
-    await user.keyboard("{ArrowLeft}");
-    expect(advanced).toHaveFocus();
-    await user.keyboard("{Home}");
-    expect(basic).toHaveFocus();
-    await user.keyboard("{End}");
-    expect(advanced).toHaveFocus();
-    expect(advanced).toHaveAttribute("aria-selected", "true");
-    expect(advanced).toHaveAttribute("tabindex", "0");
+    // No question to ask: the first press sends, with no confirmation.
+    await user.click(button());
+    await waitFor(() => expect(api.callsTo("POST", `${WS}/differentiate`)).toHaveLength(1));
+    // The answer is shown, and the sheet stays on 一般版.
+    await waitFor(() => expect(tabs().getByRole("tab", { name: "一般版（C）" })).toHaveAttribute("aria-selected", "true"));
+    expect(box("題目 1")).toHaveValue(PROMPT);
+  });
 
-    // 進階版: Version C, no support.
-    const sheetC = await screen.findByRole("article", { name: "進階版（C） 學生版" });
-    expect(within(sheetC).getByText("Version C")).toBeInTheDocument();
-    expect(within(sheetC).getByRole("combobox", { name: "支持形式 1" })).toHaveValue("none");
-    expect(within(sheetC).queryByRole("textbox", { name: "支持 1（每行一項）" })).not.toBeInTheDocument();
+  it("saves pending edits before it sends", async () => {
+    const srv = worksheetServer(state(oneVersion()), {
+      [`POST ${WS}/differentiate`]: () => state(threeVersions(), { version_no: 3 }),
+    });
+    autosaveConfig.delayMs = 10_000;
+    const user = userEvent.setup();
+    renderApp("/worksheets/5");
+    await user.type(await screen.findByRole("textbox", { name: "題目 1" }), " Why?");
+    await user.click(button());
+    await waitFor(() => expect(srv.api.callsTo("POST", `${WS}/differentiate`)).toHaveLength(1));
+    const writes = srv.api.calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`);
+    expect(writes.indexOf(`PUT ${WS}`)).toBeLessThan(writes.indexOf(`POST ${WS}/differentiate`));
+    expect(lastItem(srv.saves)?.prompt).toBe(`${PROMPT} Why?`);
+  });
 
-    expect(screen.getByText(/學生版印成「Version C」，不印程度名稱。/)).toBeInTheDocument();
+  it("asks before making the versions again", async () => {
+    const api = mockApi({
+      ...baseRoutes(),
+      "GET /api/worksheets": [],
+      [`GET ${WS}`]: state(threeVersions()),
+      [`POST ${WS}/differentiate`]: state(threeVersions(), { version_no: 2 }),
+    });
+    const user = userEvent.setup();
+    renderApp("/worksheets/5");
+    await screen.findByRole("tablist", { name: "版本" });
+    expect(screen.queryByText(FIRST_NOTE)).not.toBeInTheDocument();
+    await user.click(button());
+    expect(screen.getByText(AGAIN_QUESTION)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    expect(api.callsTo("POST", `${WS}/differentiate`)).toHaveLength(0);
+    await user.click(button());
+    await user.click(screen.getByRole("button", { name: "重新做" }));
+    await waitFor(() => expect(api.callsTo("POST", `${WS}/differentiate`)).toHaveLength(1));
+  });
 
-    // The teacher view: this version's answer and scoring note, edited in its own part.
+  it("is off while the run goes on, which the progress line names", async () => {
+    const running = state(oneVersion(), {
+      running: true,
+      jobs: [
+        {
+          id: 1,
+          worksheet_id: 5,
+          run_no: 2,
+          step: "differentiate",
+          block_id: null,
+          status: "running",
+          outcome: null,
+          phase: "",
+          message: null,
+          interaction_id: null,
+          context: [],
+          started_at: null,
+          finished_at: null,
+        },
+      ],
+    });
+    mockApi({
+      ...baseRoutes(),
+      "GET /api/worksheets": [],
+      [`GET ${WS}`]: running,
+      [`GET ${WS}/jobs`]: { running: true, jobs: running.jobs, progress: null },
+    });
+    renderApp("/worksheets/5");
+    expect(await screen.findByText("寫基礎版和進階版")).toBeInTheDocument();
+    expect(button()).toBeDisabled();
+  });
+
+  it("says why it could not start", async () => {
+    mockApi({
+      ...baseRoutes(),
+      "GET /api/worksheets": [],
+      [`GET ${WS}`]: state(oneVersion()),
+    });
+    const user = userEvent.setup();
+    renderApp("/worksheets/5");
+    await screen.findByRole("article", { name: "一般版 學生版" });
+    await user.click(button());
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+  });
+
+  it("is not offered for a worksheet without a question", async () => {
+    mockApi({
+      ...baseRoutes(),
+      "GET /api/worksheets": [],
+      [`GET ${WS}`]: state(worksheetContent([wsBlock("b1", { instructions: "Read." })], { levels: ["standard"] })),
+    });
+    renderApp("/worksheets/5");
+    await screen.findByRole("article", { name: "一般版 學生版" });
+    expect(screen.queryByRole("button", { name: "差異化學習單" })).not.toBeInTheDocument();
+  });
+});
+
+describe("差異化學習單: the three versions", () => {
+  it("tabs are 基礎、一般、進階, open on 一般版, and each version shows its own words", async () => {
+    worksheetServer(state(threeVersions()));
+    const user = userEvent.setup();
+    renderApp("/worksheets/5");
+    await screen.findByRole("tablist", { name: "版本" });
+    expect(tabs().getAllByRole("tab").map((t) => t.textContent)).toEqual(["基礎版（B）", "一般版（C）", "進階版（A）"]);
+    expect(tabs().getByRole("tab", { name: "一般版（C）" })).toHaveAttribute("aria-selected", "true");
+    expect(box("題目 1")).toHaveValue(PROMPT);
+    expect(box("選項 A（題目 1）")).toHaveValue("Noise");
+    // Nothing of its own yet: each line waits behind its 加.
+    expect(screen.getByRole("button", { name: "加怎麼分享 1" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "加怎麼開始 1" })).toBeInTheDocument();
+
+    await user.click(tabs().getByRole("tab", { name: "基礎版（B）" }));
+    expect(box("題目 1")).toHaveValue("What can you count?");
+    expect(box("選項 A（題目 1）")).toHaveValue("Loud sound");
+    expect(box("怎麼開始 1")).toHaveValue("What did Wei-ting count?\nWhat is the problem?");
+    expect(box("怎麼分享 1")).toHaveValue("Hello, everyone. We could count ___. Thank you.");
+    // Choices are added or removed on 一般版 only; no 克漏字 unless she asks.
+    expect(screen.queryByRole("button", { name: "加一個選項（題目 1）" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "支持形式 1" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/AI 建議/)).not.toBeInTheDocument();
+
+    await user.click(tabs().getByRole("tab", { name: "進階版（A）" }));
+    expect(box("題目 1")).toHaveValue("What data would you collect?");
+    // No wording of its own for the choices: the question's.
+    expect(box("選項 A（題目 1）")).toHaveValue("Noise");
+    expect(box("怎麼分享 1")).toHaveValue("Here is my idea: ___. Thank you for listening.");
+    expect(screen.queryByRole("textbox", { name: "怎麼開始 1" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "加怎麼開始 1" })).toBeInTheDocument();
+    // Not limited to the open formats.
+    expect(within(screen.getByRole("combobox", { name: "作答方式 1" })).getByRole("option", { name: "選擇題" })).toBeInTheDocument();
+  });
+
+  it("editing a version leaves the 一般版 as it was", async () => {
+    const srv = worksheetServer(state(threeVersions()));
+    const user = userEvent.setup();
+    renderApp("/worksheets/5");
+    await screen.findByRole("tablist", { name: "版本" });
+    await user.click(tabs().getByRole("tab", { name: "基礎版（B）" }));
+    await user.type(box("題目 1"), " Why?");
+    await user.type(box("選項 B（題目 1）"), "s");
+    await user.type(box("怎麼分享 1"), " Bye.");
     await user.click(screen.getByRole("radio", { name: "教師版" }));
-    await screen.findByRole("article", { name: "進階版（C） 教師版" });
-    expect(screen.getByRole("textbox", { name: "參考答案 1" })).toHaveValue("They were sure every umbrella would be gone.");
-    const scoring = screen.getByRole("textbox", { name: "評分說明 1" });
-    expect(scoring).toHaveValue("1–2 個完整句");
-    await user.type(scoring, "，用自己的話");
-    await waitFor(() => {
-      const body = api.lastBody("PUT", WS) as SaveWorksheetRequest | undefined;
-      const tiers = body?.content?.blocks[0]?.items[0]?.tiers ?? [];
-      expect(tiers.find((t) => t.level === "advanced")?.scoring).toBe("1–2 個完整句，用自己的話");
-      expect(tiers.find((t) => t.level === "basic")?.scoring).toBe("片語即可給分");
+    await user.type(box("參考答案 1"), "!");
+    await settle();
+    const item = lastItem(srv.saves)!;
+    expect(item.prompt).toBe(PROMPT);
+    expect(item.options).toEqual(OPTIONS);
+    expect(item.answer).toBe("Noise");
+    expect(item.tiers?.find((t) => t.level === "basic")).toMatchObject({
+      prompt: "What can you count? Why?",
+      options: ["Loud sound", "Lights", "Chairs"],
+      share: "Hello, everyone. We could count ___. Thank you. Bye.",
+      answer: "Noise!",
+    });
+    expect(item.tiers?.find((t) => t.level === "advanced")?.prompt).toBe("What data would you collect?");
+  });
+
+  it("克漏字 and 字庫 are the teacher's choice, every form in every version", async () => {
+    const srv = worksheetServer(state(threeVersions()));
+    const user = userEvent.setup();
+    renderApp("/worksheets/5");
+    await screen.findByRole("tablist", { name: "版本" });
+    await user.click(tabs().getByRole("tab", { name: "進階版（A）" }));
+    await user.click(screen.getByRole("button", { name: "加克漏字或字庫 1" }));
+    const kind = screen.getByRole("combobox", { name: "支持形式 1" });
+    expect(within(kind).getAllByRole("option")).toHaveLength(5);
+    await user.selectOptions(kind, "word_bank");
+    await user.type(box("字庫 1（用逗號分開）"), "noise");
+    await settle();
+    expect(lastItem(srv.saves)?.tiers?.find((t) => t.level === "advanced")).toMatchObject({
+      support_kind: "word_bank",
+      word_bank: ["noise"],
     });
   });
 
-  it("the print preview of the session page prints Version A／B／C and never a level name", async () => {
-    const t: PrepTurn = prepTurn({
-      id: 401,
-      kind: "tiered",
-      request: "差異化學習單",
-      worksheet: { id: 11, title: "U", version_no: 2, running: false },
-      created_at: "2026-11-16T08:00:00Z",
-      finished_at: "2026-11-16T08:01:00Z",
-    });
+  it("removing a choice on 一般版 removes the same one from a version's wording", async () => {
+    const srv = worksheetServer(state(threeVersions()));
+    const user = userEvent.setup();
+    renderApp("/worksheets/5");
+    await user.click(await screen.findByRole("button", { name: "刪除選項 A（題目 1）" }));
+    await settle();
+    expect(lastItem(srv.saves)?.options).toEqual(["Light", "Chairs"]);
+    expect(lastItem(srv.saves)?.tiers?.find((t) => t.level === "basic")?.options).toEqual(["Light", "Chairs"]);
+  });
+
+  it("加入 takes a suggestion into the 一般版, 不用 drops it", async () => {
+    const srv = worksheetServer(state(threeVersions()));
+    const user = userEvent.setup();
+    renderApp("/worksheets/5");
+    expect(await screen.findByText("Think about what Wei-ting counted.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "加入怎麼開始建議 1" }));
+    expect(box("怎麼開始 1")).toHaveValue("Think about what Wei-ting counted.");
+    await user.click(screen.getByRole("button", { name: "不用怎麼分享建議 1" }));
+    expect(screen.queryByText(/AI 建議/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "加怎麼分享 1" })).toBeInTheDocument();
+    await settle();
+    const item = lastItem(srv.saves)!;
+    expect(item.hint).toBe("Think about what Wei-ting counted.");
+    expect(item.suggested_start).toBeUndefined();
+    expect(item.suggested_share).toBeUndefined();
+    expect(item.frame).toBe("");
+  });
+
+  it("a question added later has no parts: every version shows the 一般版", async () => {
+    const srv = worksheetServer(state(threeVersions()));
+    const user = userEvent.setup();
+    renderApp("/worksheets/5");
+    await user.click(await screen.findByRole("button", { name: "加一題" }));
+    await user.type(box("題目 2"), "Why?");
+    await user.click(tabs().getByRole("tab", { name: "進階版（A）" }));
+    expect(box("題目 2")).toHaveValue("Why?");
+    expect(screen.getByRole("button", { name: "加怎麼分享 2" })).toBeInTheDocument();
+    await settle();
+    expect(srv.saves[srv.saves.length - 1]?.content?.blocks[0]?.items[1]?.tiers).toBeUndefined();
+  });
+
+  it("the print preview shows Start and Share as the server sends them", async () => {
     const sheet = (call: MockCall): WsSheet => {
-      const params = new URL(call.url, "http://x").searchParams;
-      const audience = (params.get("audience") ?? "student") as WsAudience;
-      const level = (params.get("level") ?? "basic") as WsLevel;
-      const teacher = audience === "teacher";
-      const v = question.tiers!.find((x) => x.level === level)!;
-      return wsSheet(audience, {
-        title: "The Umbrella Stand",
+      const level = (new URL(call.url, "http://x").searchParams.get("level") ?? "standard") as WsLevel;
+      return wsSheet("student", {
         level,
-        version_code: versionCode(["basic", "standard", "advanced"], level),
-        ...(teacher ? { tiering_note: "差異化學習單：三個版本的學習目標、題目與 Bloom 分布相同" } : {}),
-        objectives: ["I can explain what the neighbors thought."],
+        version_code: "B",
         blocks: [
           {
             id: "b1",
             kind: "activity",
             label: "A",
-            title: "Understand the Text",
+            title: "Think",
             instructions: "",
-            steps: ["Read the question first.", "Write your answer."],
+            steps: [],
             steps_lead: "",
             vocabulary: [],
             supports: [],
             items: [
               {
-                id: "i-1", no: 1,
+                id: "q1",
+                no: 1,
                 answer_format: "簡答題",
-                prompt: question.prompt,
+                prompt: PROMPT,
                 options: [],
-                lines: 2,
-                ...(v.support_kind === "none"
-                  ? {}
-                  : {
-                      support: {
-                        kind: v.support_kind,
-                        heading: v.support_kind === "sentence_frame" ? "Sentence frame" : "Start like this",
-                        lines: v.support,
-                        word_bank: [...v.word_bank].sort(),
-                      },
-                    }),
-                ...(teacher ? { answer: v.answer, evidence: "", bloom: "understand" as const, scoring: v.scoring } : {}),
+                lines: 3,
+                ...(level === "basic"
+                  ? { start: ["What did Wei-ting count?", "What is the problem?"], share: "We could count ___." }
+                  : {}),
               },
             ],
           },
         ],
       });
     };
-    const prepState = { ...wsState(), id: 11, prep_session_id: 7 } as WorksheetState;
     mockApi({
       ...baseRoutes(),
-      "GET /api/prep-sessions/7": prepSession([t], {
-        id: 7,
-        title: "The Umbrella Stand",
-        material: { id: 5, title: "The Umbrella Stand" },
-        last_kind: "tiered",
-        updated_at: "2026-11-16T09:00:00Z",
-        created_at: "2026-11-16T08:00:00Z",
-        running: false,
-      }),
-      "GET /api/worksheets/11": prepState,
-      "GET /api/worksheets/11/sheet": sheet,
+      "GET /api/worksheets": [],
+      [`GET ${WS}`]: state(threeVersions()),
+      [`GET ${WS}/sheet`]: sheet,
     });
     const user = userEvent.setup();
-    renderApp("/prep/7");
-    const result = within(await screen.findByRole("complementary", { name: "目前的學習單" }));
-    // The editor beside the conversation names the version by its neutral code too.
-    await result.findByRole("article", { name: "基礎版（A） 學生版" });
-    // The print preview is the server's projection: what the exports print.
+    renderApp("/worksheets/5");
+    await screen.findByRole("tablist", { name: "版本" });
+    await user.click(tabs().getByRole("tab", { name: "基礎版（B）" }));
     await user.click(screen.getByRole("button", { name: "預覽" }));
     const dialog = within(await screen.findByRole("dialog", { name: "列印樣式預覽" }));
-    const a = await dialog.findByRole("article", { name: "基礎版（A） 學生版" });
-    expect(within(a).getByText("Version A")).toBeInTheDocument();
-    expect(within(a).getByText("Sentence frame:")).toBeInTheDocument();
-    expect(within(a).getByText("gone / umbrellas")).toBeInTheDocument();
-    for (const name of LEVEL_NAMES) expect(a.textContent).not.toContain(name);
-    expect(a.textContent).not.toContain("片語即可給分");
+    const basic = await dialog.findByRole("article", { name: "基礎版（B） 學生版" });
+    expect(basic).toHaveTextContent("Start: What did Wei-ting count? What is the problem?");
+    expect(basic).toHaveTextContent("Share: We could count ___.");
+  });
+});
 
-    const tabs = within(dialog.getByRole("tablist", { name: "版本程度" }));
-    await user.click(tabs.getByRole("tab", { name: "一般版（B）" }));
-    const b = await dialog.findByRole("article", { name: "一般版（B） 學生版" });
-    expect(within(b).getByText("Version B")).toBeInTheDocument();
-    expect(within(b).getByText("The neighbors thought that …")).toBeInTheDocument();
-    for (const name of LEVEL_NAMES) expect(b.textContent).not.toContain(name);
+describe("差異化學習單: rules", () => {
+  it("names the versions by level and code", () => {
+    expect(versionCode(["basic", "standard", "advanced"], "basic")).toBe("A");
+    expect(versionCode(["standard"], "standard")).toBeNull();
+    const order = ["advanced", "basic", "standard"] as const;
+    expect(versionCode(["basic", "standard", "advanced"], "basic", order)).toBe("B");
+    expect(versionCode(["basic", "standard", "advanced"], "basic", ["advanced", "basic"])).toBe("A");
+    expect(levelWithCode("basic", "A")).toBe("基礎版（A）");
+    expect(levelWithCode("standard", null)).toBe("一般版");
+  });
 
-    // The teacher keeps the level name, this version's answer and scoring note, and the 分層說明.
-    await user.click(dialog.getByRole("radio", { name: "教師版" }));
-    const teacher = await dialog.findByRole("article", { name: "一般版（B） 教師版" });
-    expect(within(teacher).getByText("一個完整句")).toBeInTheDocument();
-    expect(within(teacher).getByText(/^差異化學習單：三個版本/)).toBeInTheDocument();
+  it("tells a version the button made from the old three-version support", () => {
+    const made = differentiatedItem();
+    expect(madeTier(made, "basic")?.prompt).toBe("What can you count?");
+    expect(madeTier(made, "standard")).toBeUndefined();
+    const old = standardItem({
+      tiers: [tier("basic", {}), tier("standard", {}), tier("advanced", {})],
+    });
+    expect(madeTier(old, "basic")).toBeUndefined();
+  });
+
+  it("複製 copies the words of the version shown", () => {
+    const c = threeVersions();
+    const view = projectSheet(c, "basic", "student").blocks[0]!;
+    const text = editorBlockText(view, "basic");
+    expect(text).toContain("1. What can you count?");
+    expect(text).toContain("(A) Loud sound");
+    expect(text).toContain("Start: What did Wei-ting count? What is the problem?");
+    expect(text).toContain("Share: Hello, everyone. We could count ___. Thank you.");
+    expect(editorBlockText(view, "standard")).toContain(`1. ${PROMPT}`);
+  });
+
+  it("版本紀錄 names the run", () => {
+    const row = { cause: "differentiate", source: { cause: "differentiate" }, version_no: 2, empty: false };
+    expect(versionLabel(row, false)).toBe("差異化學習單");
+  });
+});
+
+describe("the retired generator", () => {
+  it.each(["/create/tiered", "/create/tiered?material=31", "/start/tiered"])("%s says to make a 一般版 first", async (path) => {
+    mockApi({ ...baseRoutes() });
+    const { router } = renderApp(path);
+    expect(await screen.findByRole("heading", { level: 1, name: "差異化學習單" })).toBeInTheDocument();
+    expect(screen.getByText(/打開後按「差異化學習單」/)).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/create/tiered");
+    expect(screen.getByRole("link", { name: "先做一份一般版" })).toHaveAttribute("href", "/start/worksheet");
+    expect(screen.getByRole("link", { name: "打開做好的學習單" })).toHaveAttribute("href", "/prep");
+    expect(screen.queryByRole("button", { name: "產生" })).not.toBeInTheDocument();
   });
 });

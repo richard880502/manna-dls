@@ -216,21 +216,6 @@ function PrepSessionView({ id, openedSheet }: { id: number; openedSheet: SheetTo
   const textShown = split && textOpen;
   const compactHead = split && !narrow; // the header's settings sit in a disclosure beside the worksheet
   const currentSheet = sheetTurn?.worksheet ?? null;
-  const differentiationSource =
-    session.next.includes("tiered") &&
-    sheetTurn?.status === "done" &&
-    sheetTurn.kind !== "tiered" &&
-    sheetTurn.kind !== "kit" &&
-    currentSheet &&
-    !currentSheet.running
-      ? currentSheet.id
-      : null;
-  // The version the 差異化學習單 continues (#538): the one the editor beside the conversation
-  // last saved, else the one the session knows.
-  const differentiationVersion =
-    sheetInfo?.worksheetId === differentiationSource && sheetInfo?.versionNo
-      ? sheetInfo.versionNo
-      : (currentSheet?.version_no ?? 1);
   // 依這份學習單做課堂活動 (#351): any finished worksheet beside the conversation, the one it was
   // opened for included. The plan reads that worksheet's material, so none is needed here.
   const activitySource = sheetTurn?.status === "done" && currentSheet && !currentSheet.running ? currentSheet.id : null;
@@ -549,31 +534,18 @@ function PrepSessionView({ id, openedSheet }: { id: number; openedSheet: SheetTo
             />
           )}
 
-        {(differentiationSource !== null || activitySource !== null) && (
+        {activitySource !== null && (
           <div className="prep-next">
             <p className="prep-next-label">接下來可以：</p>
             <div className="prep-chips" role="group" aria-label="接下來可以">
-              {differentiationSource !== null && (
-                <button
-                  type="button"
-                  className="prep-chip"
-                  disabled={chatLocked}
-                  onClick={() => void send({ kind: "tiered", request: "差異化學習單", worksheet_id: differentiationSource })}
-                >
-                  差異化學習單
-                  <span className="prep-chip-note">以第 {differentiationVersion} 版為基礎</span>
-                </button>
-              )}
-              {activitySource !== null && (
-                <button
-                  type="button"
-                  className="prep-chip"
-                  disabled={chatLocked}
-                  onClick={() => void send({ kind: "activity", request: ACTIVITY_FROM_WORKSHEET, worksheet_id: activitySource })}
-                >
-                  {ACTIVITY_FROM_WORKSHEET}
-                </button>
-              )}
+              <button
+                type="button"
+                className="prep-chip"
+                disabled={chatLocked}
+                onClick={() => void send({ kind: "activity", request: ACTIVITY_FROM_WORKSHEET, worksheet_id: activitySource })}
+              >
+                {ACTIVITY_FROM_WORKSHEET}
+              </button>
             </div>
           </div>
         )}

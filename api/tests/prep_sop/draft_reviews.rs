@@ -747,3 +747,177 @@ async fn versions_saved_before_blocks_remembered_their_origin_fall_back_to_ident
     );
     assert_eq!(item(carried, "5")["fix_at"], Value::Null);
 }
+
+/// Each task as the draft has it: its block of a converted worksheet.
+const QUESTION_BLOCKS: [&str; 3] = [
+    "Part A Reading\nRead and answer.\n1. Who put an umbrella outside the shop?\n(A) A woman (B) A boy (C) A dog\n2. The neighbors left more ______.",
+    "Part B Think\n3. Why did the neighbors help?\n________________",
+    "Part C Writing\nWrite 3 sentences about a kind neighbor.\nPart D True or False\n1. She sold umbrellas.\n2. The neighbors laughed.",
+];
+
+/// A draft with questions, converted into a worksheet: (worksheet id, the worksheet).
+async fn converted_with_questions(app: &common::TestApp, token: &str) -> (i64, Value) {
+    let unit = app.create_unit(token, "Questions").await;
+    let (status, review) = app
+        .post(
+            ROOT,
+            Some(token),
+            json!({
+                "unit_id": unit,
+                "material": { "title": "The Umbrella Stand", "text": "A woman put an umbrella outside her shop.\n\nHer neighbors left more umbrellas." },
+                "draft": { "title": "Umbrella questions", "text": QUESTION_BLOCKS.join("\n\n") },
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{review}");
+    let (status, converted) = app
+        .post(
+            &format!("{ROOT}/{}/convert", review["id"]),
+            Some(token),
+            json!({ "version_no": 1 }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{converted}");
+    let id = converted["worksheet_id"].as_i64().unwrap();
+    let (_, worksheet) = app.get(&format!("/api/worksheets/{id}"), Some(token)).await;
+    (id, worksheet)
+}
+
+async fn student_sheet(app: &common::TestApp, token: &str, id: i64, level: &str) -> Value {
+    let (status, mut sheet) = app
+        .get(
+            &format!("/api/worksheets/{id}/sheet?level={level}&audience=student"),
+            Some(token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{sheet}");
+    // Only a worksheet of several versions prints its letter.
+    sheet.as_object_mut().unwrap().remove("version_code");
+    sheet
+}
+
+fn questions(content: &Value) -> Vec<(String, String, String)> {
+    content["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|b| b["items"].as_array().unwrap())
+        .map(|i| {
+            let field = |name: &str| i[name].as_str().unwrap().to_string();
+            (field("id"), field("answer_format"), field("prompt"))
+        })
+        .collect()
+}
+
+async fn differentiate(app: &common::TestApp, token: &str, id: i64) -> Value {
+    let (status, body) = app
+        .post(
+            &format!("/api/worksheets/{id}/differentiate"),
+            Some(token),
+            json!({}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    app.wait_worksheet(token, id).await
+}
+
+fn expected_questions() -> Vec<(String, String, String)> {
+    [
+        ("b1-q1", "選擇題", "Who put an umbrella outside the shop?"),
+        ("b1-q2", "填空題", "The neighbors left more ______."),
+        ("b2-q1", "簡答題", "Why did the neighbors help?"),
+        (
+            "b3-q1",
+            "簡答題",
+            "Write 3 sentences about a kind neighbor.",
+        ),
+        ("b3-2-q1", "是非題", "She sold umbrellas."),
+        ("b3-2-q2", "是非題", "The neighbors laughed."),
+    ]
+    .map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string()))
+    .to_vec()
+}
+
+#[tokio::test]
+async fn a_converted_draft_has_questions_and_can_be_differentiated() {
+    let app = test_app!();
+    let t = app.teacher("T-DRAFT-DIFF", "general").await;
+    let (id, worksheet) = converted_with_questions(&app, &t).await;
+    let content = &worksheet["content"];
+    assert_eq!(questions(content), expected_questions(), "{content}");
+    assert_eq!(
+        content["blocks"][0]["instructions"],
+        "Part A Reading\nRead and answer."
+    );
+    assert_eq!(content["blocks"][2]["instructions"], "Part C Writing");
+    // The third draft block holds two parts: the check panel still finds the first.
+    let blocks: Vec<&str> = content["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(blocks, ["b1", "b2", "b3", "b3-2"]);
+    assert_eq!(content["blocks"][3]["instructions"], "Part D True or False");
+    let first = &content["blocks"][0]["items"][0];
+    assert_eq!(first["options"], json!(["A woman", "A boy", "A dog"]));
+    assert_eq!(first["origin"], "teacher");
+    assert_eq!(first["levels"], content["levels"]);
+    assert_eq!(first["bloom"], Value::Null);
+    let before = student_sheet(&app, &t, id, "standard").await;
+
+    let state = differentiate(&app, &t, id).await;
+    assert_eq!(
+        state["content"]["levels"],
+        json!(["basic", "standard", "advanced"]),
+        "{state}"
+    );
+    assert_eq!(student_sheet(&app, &t, id, "standard").await, before);
+    for level in ["basic", "advanced"] {
+        let sheet = student_sheet(&app, &t, id, level).await;
+        let shares = sheet["blocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|b| b["items"].as_array().unwrap())
+            .filter(|i| i["share"].is_string())
+            .count();
+        assert_eq!(shares, 6, "{level}: {sheet}");
+    }
+}
+
+#[tokio::test]
+async fn a_worksheet_converted_without_questions_can_still_be_differentiated() {
+    let app = test_app!();
+    let t = app.teacher("T-DRAFT-OLD", "general").await;
+    let (id, worksheet) = converted_with_questions(&app, &t).await;
+    // As converted before questions were read: all the text in the instructions.
+    let mut content = worksheet["content"].clone();
+    let blocks = content["blocks"].as_array_mut().unwrap();
+    blocks.truncate(QUESTION_BLOCKS.len());
+    for (block, text) in blocks.iter_mut().zip(QUESTION_BLOCKS) {
+        block["instructions"] = text.into();
+        block["items"] = json!([]);
+    }
+    app.rewrite_history(
+        sqlx::query("UPDATE worksheet_versions SET content = $2 WHERE worksheet_id = $1")
+            .bind(id)
+            .bind(content),
+    )
+    .await;
+
+    let state = differentiate(&app, &t, id).await;
+    assert_eq!(
+        questions(&state["content"]),
+        expected_questions(),
+        "{state}"
+    );
+    for q in state["content"]["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|b| b["items"].as_array().unwrap())
+    {
+        assert_eq!(q["tiers"].as_array().unwrap().len(), 2, "{q}");
+    }
+}

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { WsItemTier, WsLevel, WsSupportKind } from "../../api/types";
-import { LEVEL_LABEL, SUPPORT_KINDS_FOR, SUPPORT_KIND_LABEL, buildSupport } from "../../lib/worksheet";
+import { LEVEL_LABEL, SUPPORT_KIND_LABEL, buildSupport } from "../../lib/worksheet";
 import { SheetText } from "./SheetText";
 
 /** Lines typed one per line (blank lines dropped on save by the server's trim). */
@@ -12,6 +12,9 @@ const wordsOf = (text: string) => text.split(/[,、]/).map((w) => w.trimStart())
  * again brings back its lines instead of making them anew (the word bank and model sentence are the
  * version's, whatever the form). Keyed `item|level|kind`. */
 export type SupportMemory = Map<string, string[]>;
+
+/** Every version may use every form (#632: the teacher chooses; Manna writes none). */
+const KINDS: readonly WsSupportKind[] = ["cloze", "word_bank", "sentence_frame", "sentence_starter", "none"];
 
 const SUPPORT_PLACEHOLDER: Record<WsSupportKind, string> = {
   cloze: "克漏字：英文句子，挖空 1–3 個關鍵字（___）",
@@ -39,6 +42,7 @@ export function TierEditor({
   disabled,
   memory,
   onChange,
+  noneNote = "不給支持：這個版本在題目下方只印作答處。",
 }: {
   itemId: string;
   tier: WsItemTier;
@@ -48,10 +52,9 @@ export function TierEditor({
   disabled: boolean;
   memory: SupportMemory;
   onChange: (change: (t: WsItemTier) => WsItemTier) => void;
+  /** What 不給支持 leaves under the question. */
+  noneNote?: string;
 }) {
-  const kinds = SUPPORT_KINDS_FOR[level].includes(tier.support_kind)
-    ? SUPPORT_KINDS_FOR[level]
-    : [tier.support_kind, ...SUPPORT_KINDS_FOR[level]];
   const name = LEVEL_LABEL[level];
   const kind = tier.support_kind;
   /** Why the support of the form just chosen could not be made (shown for that version and form). */
@@ -91,7 +94,7 @@ export function TierEditor({
           disabled={disabled}
           onChange={(e) => choose(e.target.value as WsSupportKind)}
         >
-          {kinds.map((k) => (
+          {KINDS.map((k) => (
             <option key={k} value={k}>
               {SUPPORT_KIND_LABEL[k]}
             </option>
@@ -100,7 +103,7 @@ export function TierEditor({
       </span>
       <div className="ws-tier-body">
         {kind === "none" ? (
-          <p className="quiet-note">不給支持：這個版本在題目下方只印作答處。</p>
+          <p className="quiet-note">{noneNote}</p>
         ) : (
           <>
             <SheetText

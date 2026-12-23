@@ -294,6 +294,20 @@ fn pdf_item_head(l: &mut Layout<'_>, it: &SheetItem, teacher: bool) {
     }
     // The overlay version marks each part this version adds with a coloured bar beside it.
     let bar_x = MARGIN + indent - 6.0;
+    let supplied = Style {
+        size: 10.5,
+        indent,
+        before: 2.0,
+        after: 1.0,
+        ..body
+    };
+    let from = l.here();
+    if !it.start.is_empty() {
+        l.labelled(label::START, &it.start.join(" "), supplied, Weight::Bold);
+    }
+    if let Some(kind) = added_on(it, AddedPart::Start) {
+        l.added_bar(from, bar_x, kind);
+    }
     let from = l.here();
     for (label, text) in it.support.iter().flat_map(support_lines) {
         l.labelled(
@@ -351,6 +365,13 @@ fn pdf_item_head(l: &mut Layout<'_>, it: &SheetItem, teacher: bool) {
         );
     }
     if let Some(kind) = added_on(it, AddedPart::Frame) {
+        l.added_bar(from, bar_x, kind);
+    }
+    let from = l.here();
+    if let Some(share) = &it.share {
+        l.labelled(label::SHARE, share, supplied, Weight::Bold);
+    }
+    if let Some(kind) = added_on(it, AddedPart::Share) {
         l.added_bar(from, bar_x, kind);
     }
 }

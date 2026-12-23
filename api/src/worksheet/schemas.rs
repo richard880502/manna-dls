@@ -106,7 +106,7 @@ pub fn tasks_schema() -> Value {
                                     "tier": enum_of(&[TIER_CORE]),
                                     "prompt_en": { "type": "string" },
                                     "options": strings(),
-                                    "organizer": super::organizer::schema(false),
+                                    "organizer": super::organizer::schema(),
                                     "table": super::table::schema(),
                                     "answer_en": { "type": "string" },
                                     "evidence": nullable_string(),

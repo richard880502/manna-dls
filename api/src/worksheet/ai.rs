@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 
 use super::store::{self, Worksheet};
-use super::{Block, Chosen, Content, Level, GEN_OBJECTIVES};
+use super::{Block, Chosen, Content, Level, Output, GEN_OBJECTIVES};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::materials::detect;
@@ -30,6 +30,7 @@ pub mod adopt;
 mod candidates;
 mod class_design;
 mod classic;
+pub mod differentiate;
 pub(crate) mod jobs;
 pub mod levels;
 pub mod revise;
@@ -90,6 +91,7 @@ pub const L_EXIT: &str = "寫 Exit ticket";
 pub const L_TASKS_AGAIN: &str = "重寫這一區的任務";
 pub const L_WARMUP_AGAIN: &str = "重寫暖身";
 pub const L_EXIT_AGAIN: &str = "重寫 Exit ticket";
+pub const L_VERSIONS: &str = "寫基礎版和進階版";
 
 // ---------------------------------------------------------------- a whole generation
 
@@ -155,12 +157,19 @@ async fn load_run_jobs(db: &PgPool, worksheet_id: i64, run_no: i32) -> sqlx::Res
 enum Pipeline {
     Classic,
     Levels,
+    /// [`Self::Levels`] and then [`Self::Versions`] in one run: `output = "tiered"`, which a
+    /// 教學套件 makes.
+    LevelsAndVersions,
     Template(Box<template::TemplateUse>),
+    /// 「差異化學習單」 on a finished worksheet ([`differentiate`]).
+    Versions,
 }
 
 impl Pipeline {
     async fn for_generation(db: &PgPool, worksheet: &Worksheet) -> AppResult<Self> {
-        if worksheet.settings.output.by_bloom() {
+        if worksheet.settings.output == Output::Tiered {
+            Ok(Self::LevelsAndVersions)
+        } else if worksheet.settings.output.by_bloom() {
             Ok(Self::Levels)
         } else if let Some(tpl) = template::for_generation(db, worksheet).await? {
             Ok(Self::Template(Box::new(tpl)))
@@ -178,7 +187,9 @@ impl Pipeline {
                 JobStep::ExitTicket,
             ],
             Self::Levels => &[JobStep::Bloom, JobStep::BloomCheck],
+            Self::LevelsAndVersions => &[JobStep::Bloom, JobStep::BloomCheck, JobStep::Versions],
             Self::Template(_) => &[JobStep::Template],
+            Self::Versions => &[JobStep::Versions],
         }
     }
 
@@ -194,7 +205,13 @@ impl Pipeline {
                 .ok_or_else(|| AppError::bad_request("這份學習單用的版型已經不能用了。"))?;
             Ok(Self::Template(Box::new(tpl)))
         } else if ids.contains_key(&JobStep::Bloom) {
-            Ok(Self::Levels)
+            Ok(if ids.contains_key(&JobStep::Versions) {
+                Self::LevelsAndVersions
+            } else {
+                Self::Levels
+            })
+        } else if ids.contains_key(&JobStep::Versions) {
+            Ok(Self::Versions)
         } else {
             Ok(Self::Classic)
         }
@@ -210,10 +227,13 @@ impl Pipeline {
     ) {
         match self {
             Self::Classic => classic::begin_generation(state, input, run_no, ids, how).await,
-            Self::Levels => levels::begin_generation(state, input, run_no, ids, how).await,
+            Self::Levels | Self::LevelsAndVersions => {
+                levels::begin_generation(state, input, run_no, ids, how).await
+            }
             Self::Template(tpl) => {
                 template::begin_generation(state, input, *tpl, run_no, ids, how).await
             }
+            Self::Versions => differentiate::begin(state, input, run_no, ids, how).await,
         }
     }
 }
@@ -270,7 +290,8 @@ enum Planned {
     Block(Box<Block>, BlockPipeline),
 }
 
-async fn start(state: &AppState, input: RunInput, planned: Planned) -> AppResult<()> {
+/// Opens the run of `planned` and starts its work; `false` when a run was already open.
+async fn start(state: &AppState, input: RunInput, planned: Planned) -> AppResult<bool> {
     let worksheet_id = input.worksheet.id;
     expire_stale(state, &[worksheet_id]).await?;
     let (steps, block_id, queue) = match &planned {
@@ -296,7 +317,7 @@ async fn start(state: &AppState, input: RunInput, planned: Planned) -> AppResult
     )
     .await?
     else {
-        return Ok(());
+        return Ok(false);
     };
     match planned {
         Planned::Generation(pipeline) => pipeline.begin(state, input, run_no, ids, how).await,
@@ -304,7 +325,7 @@ async fn start(state: &AppState, input: RunInput, planned: Planned) -> AppResult
             pipeline.begin(state, input, *block, run_no, ids, how).await
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Creates the jobs of a generation (or joins the run in progress) and starts the work.
@@ -312,7 +333,8 @@ pub async fn start_generation(state: &AppState, input: RunInput) -> AppResult<()
     adapt::ensure_not_adapting(&state.db, input.worksheet.id).await?;
     check_material(&state.db, &input.worksheet).await?;
     let pipeline = Pipeline::for_generation(&state.db, &input.worksheet).await?;
-    start(state, input, Planned::Generation(pipeline)).await
+    start(state, input, Planned::Generation(pipeline)).await?;
+    Ok(())
 }
 
 /// Runs the generation of run `run_no` that the AI queue holds (the `worksheet_run` job), to
@@ -415,6 +437,8 @@ async fn content_from_latest(
         vocabulary_at_end: latest.content.vocabulary_at_end,
         vocabulary_language: latest.content.vocabulary_language,
         chosen: Some(chosen),
+        // A new generation is the 一般版 alone.
+        differentiated_from: None,
         notices,
         class_design: run.class_design.clone(),
     })
@@ -426,6 +450,7 @@ async fn save_generated(
     run: &Run,
     mut content: Content,
     pictures: bool,
+    notify: bool,
     extra: Value,
 ) -> AppResult<()> {
     let db = run.db();
@@ -449,11 +474,13 @@ async fn save_generated(
     let saved = store::save(db, ws.id, &content, None, &store::VersionSource::Generate).await?;
     store::set_generated(db, ws.id).await?;
     // Said wherever the teacher is (issue #631); opening the worksheet marks it read.
-    if let Err(e) = notify_ready(db, ws, run.run_no).await {
-        tracing::warn!(
-            worksheet_id = ws.id,
-            "worksheet_ready notification failed: {e}"
-        );
+    if notify {
+        if let Err(e) = notify_ready(db, ws, run.run_no).await {
+            tracing::warn!(
+                worksheet_id = ws.id,
+                "worksheet_ready notification failed: {e}"
+            );
+        }
     }
     if pictures {
         // The blocks passed their checks and are saved: their pictures are made in the background.
@@ -504,7 +531,8 @@ pub async fn start_block(state: &AppState, input: RunInput, block_id: &str) -> A
         .cloned()
         .ok_or_else(|| AppError::not_found("找不到這個區塊。"))?;
     let pipeline = BlockPipeline::for_block(&state.db, &input, &block).await?;
-    start(state, input, Planned::Block(Box::new(block), pipeline)).await
+    start(state, input, Planned::Block(Box::new(block), pipeline)).await?;
+    Ok(())
 }
 
 /// What a block that does not need the teacher's material answers.

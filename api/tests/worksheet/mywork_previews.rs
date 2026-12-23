@@ -219,15 +219,15 @@ async fn a_card_lists_every_worksheet_its_turns_made() {
         .post(
             &format!("/api/prep-sessions/{id}/turns"),
             Some(&t),
-            json!({ "kind": "tiered" }),
+            json!({ "kind": "comprehension" }),
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     let done = app.wait_session(&t, id).await;
-    let tiered = done["turns"].as_array().unwrap().last().unwrap().clone();
-    assert_eq!(tiered["status"], "done", "{tiered}");
-    let second = tiered["worksheet"]["id"].as_i64().unwrap();
-    let seq = tiered["seq"].as_i64().unwrap();
+    let next = done["turns"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(next["status"], "done", "{next}");
+    let second = next["worksheet"]["id"].as_i64().unwrap();
+    let seq = next["seq"].as_i64().unwrap();
 
     let activity = session(
         &app,
@@ -253,7 +253,7 @@ async fn a_card_lists_every_worksheet_its_turns_made() {
         card(&app, &t, &ws["id"]).await["sheets"],
         json!([
             { "id": first, "seq": 1, "kind": "worksheet" },
-            { "id": second, "seq": seq, "kind": "tiered" }
+            { "id": second, "seq": seq, "kind": "comprehension" }
         ])
     );
     // A session that made none: an empty list.
@@ -266,7 +266,7 @@ async fn a_card_lists_every_worksheet_its_turns_made() {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(
         card(&app, &t, &ws["id"]).await["sheets"],
-        json!([{ "id": second, "seq": seq, "kind": "tiered" }])
+        json!([{ "id": second, "seq": seq, "kind": "comprehension" }])
     );
 }
 

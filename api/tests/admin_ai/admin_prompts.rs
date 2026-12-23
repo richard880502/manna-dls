@@ -37,7 +37,7 @@ async fn every_seeded_key_has_a_registry_entry_and_passes_its_own_check() {
     // kept as history and listed as not registered.
     assert_eq!(
         seeded.difference(&registry).collect::<Vec<_>>(),
-        ["material_focuses", "plan_suggest"],
+        ["material_focuses", "plan_suggest", "worksheet_tiered_level"],
         "seeded keys without a registry entry"
     );
     assert_eq!(

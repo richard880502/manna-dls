@@ -47,7 +47,7 @@
 | 步驟 | prompt key |
 |---|---|
 | 學習單四步 | `worksheet_tasks`、`worksheet_warmup`、`worksheet_scaffolds`、`worksheet_exit_ticket` |
-| Bloom／差異化每個層次 | `worksheet_bloom_level`、`worksheet_tiered_level` |
+| Bloom／差異化每個層次 | `worksheet_bloom_level`、`worksheet_differentiate` |
 | 照我的學習單做 | `worksheet_template_section` |
 | 逐區修改 | `worksheet_block_revise` |
 | 備課對話 | `prep_activity`、`prep_ask`、`prep_revise` |

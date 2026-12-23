@@ -712,6 +712,8 @@ pub fn merge(raw: &RawBlockRevision, m: &MergeCtx<'_>) -> (Merged, Vec<String>) 
                         bloom,
                         hint: String::new(),
                         frame: new_frame.clone(),
+                        suggested_start: String::new(),
+                        suggested_share: String::new(),
                         tiers: Vec::new(),
                         table: c.table.as_ref().map(|t| t.to_item_table()),
                         kept_options: Vec::new(),

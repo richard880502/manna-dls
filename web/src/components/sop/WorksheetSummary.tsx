@@ -1,4 +1,3 @@
-import { LEVELS, LEVEL_LABEL } from "../../lib/worksheet";
 import { paragraphRange } from "../../lib/sop";
 import { Dialog } from "../Dialog";
 import { ErrorText } from "../common";
@@ -29,7 +28,6 @@ export function WorksheetPlan({
   const settings = sop.worksheetSettings;
   const paragraphs = sop.material?.paragraphs ?? [];
   const blocks = sop.content.task_blocks.filter((b) => b.tasks.some((t) => t.text.trim()));
-  const levels = (settings?.levels ?? []).length > 0 ? settings?.levels ?? [] : ["standard" as const];
   return (
     <Dialog title="用這些設定產生學習單" onClose={onClose} busy={busy} initialFocus=".worksheet-go">
       <div className="worksheet-summary">
@@ -58,8 +56,6 @@ export function WorksheetPlan({
           )}
           <dt>產生設定</dt>
           <dd>{list(settings?.generation)}</dd>
-          <dt>版本</dt>
-          <dd>{LEVELS.filter((l) => levels.includes(l)).map((l) => LEVEL_LABEL[l]).join("、")}</dd>
           <dt>Exit ticket</dt>
           <dd>{settings?.skip_exit_ticket ? "不放" : "放在學習單最後"}</dd>
         </dl>

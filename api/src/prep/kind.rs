@@ -106,14 +106,6 @@ impl TurnKind {
         )
     }
 
-    /// A worksheet that can serve as the starting design for differentiation.
-    pub const fn is_differentiation_source(self) -> bool {
-        matches!(
-            self,
-            TurnKind::Worksheet | TurnKind::Assessment | TurnKind::Comprehension
-        )
-    }
-
     /// What the worksheet of a turn of this kind makes: `None` for the full worksheet
     /// (`worksheet`, `assessment`) and for the kinds that make none.
     pub const fn output(self) -> Option<Output> {
@@ -143,7 +135,6 @@ impl TryFrom<String> for TurnKind {
 
 /// Stored names still used as strings: bound into SQL, and `Session.next`.
 pub const KIND_ACTIVITY: &str = TurnKind::Activity.as_str();
-pub const KIND_TIERED: &str = TurnKind::Tiered.as_str();
 pub const KIND_KIT: &str = TurnKind::Kit.as_str();
 
 pub const STATUS_RUNNING: &str = "running";

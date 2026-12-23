@@ -64,13 +64,7 @@ async fn generate(run: &Run, jobs: &HashMap<JobStep, i64>) -> AppResult<()> {
     let _db = run.db();
     let ws = &run.input.worksheet;
     let material = &ws.material;
-    let mut chosen = resolve(
-        &ws.settings,
-        material,
-        !run.objectives.is_empty(),
-        &run.input.class_profile,
-        run.hard_share,
-    );
+    let mut chosen = resolve(&ws.settings, material, !run.objectives.is_empty());
     if !chosen.settings.wants(GEN_WARMUP) {
         run.progress.skip(JobStep::Warmup.as_str()).await;
     }
@@ -311,7 +305,7 @@ async fn generate(run: &Run, jobs: &HashMap<JobStep, i64>) -> AppResult<()> {
     save_generated(
         run,
         content,
-        true,
+        true, true,
         json!({
             "auto": auto,
             "steps": {
@@ -397,15 +391,10 @@ async fn regenerate(run: &Run, jobs: &HashMap<JobStep, i64>, old: Block) -> AppR
     let material = &ws.material;
     let content = &run.input.content;
     // The settings of the generation this block belongs to; before any, what is ticked now.
-    let chosen = content.chosen.clone().unwrap_or_else(|| {
-        resolve(
-            &ws.settings,
-            material,
-            !run.objectives.is_empty(),
-            &run.input.class_profile,
-            run.hard_share,
-        )
-    });
+    let chosen = content
+        .chosen
+        .clone()
+        .unwrap_or_else(|| resolve(&ws.settings, material, !run.objectives.is_empty()));
     let levels: Vec<Level> = if content.levels.is_empty() {
         chosen.settings.levels.clone()
     } else {

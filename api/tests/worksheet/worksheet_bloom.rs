@@ -357,35 +357,20 @@ const LEVEL_NAMES: [&str; 9] = [
     "advanced",
 ];
 
+/// `output = "tiered"` (a 教學套件's worksheet): the questions of a 閱讀理解題, saved as the
+/// 一般版, and then the two other versions in the same run.
 #[tokio::test]
-async fn differentiated_worksheet_end_to_end() {
+async fn a_tiered_worksheet_is_a_general_version_and_then_the_other_two() {
     let app = test_app!();
     let t = app.teacher("T-BLOOM-2", "general").await;
-    // Versions are always all three; only open formats are used (選擇題 is ignored); the first
-    // question's 基礎版 also tries to say where the answer is (FAKE_TIER_LOCATION).
     let id = made(
         &app,
         &t,
-        "FAKE_TIER_LOCATION",
+        "",
         json!({ "output": "tiered", "levels": ["standard"], "answer_formats": ["選擇題", "簡答題"] }),
         "",
     )
     .await;
-    // The objectives the worksheet holds print at the top of every version (T1).
-    let (_, state) = app.get(&format!("/api/worksheets/{id}"), Some(&t)).await;
-    let mut content = state["content"].clone();
-    content["objectives"] = json!([
-        { "id": "o1", "type": "content", "text": "學生能說明鄰居想法的改變", "student_facing_en": "I can explain how the neighbors changed their minds.", "origin": "teacher" },
-        { "id": "o2", "type": "language", "text": "學生能用 because 說明原因", "student_facing_en": "I can use because to give a reason.", "origin": "teacher" }
-    ]);
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
     let state = app.generate_and_wait(&t, id).await;
     assert_eq!(
         state["content"]["levels"],
@@ -395,150 +380,56 @@ async fn differentiated_worksheet_end_to_end() {
     let bs = blocks(&state);
     let counts: Vec<usize> = bs.iter().map(|b| items(b).len()).collect();
     assert_eq!(counts, [1; 6], "6 questions by default, one per level");
-    for (b, level) in bs.iter().zip(LEVELS) {
-        // Every version reads the level's introduction (#533).
-        assert_eq!(b["instructions"], intro(level));
-        // R5: the model's written steps, for every version; linking words per version (T5).
-        let scaffolds = b["scaffolds"].as_array().unwrap();
-        assert_eq!(scaffolds[0]["type"], "procedural");
-        assert_eq!(
-            scaffolds[0]["levels"],
-            json!(["basic", "standard", "advanced"])
-        );
-        assert!(scaffolds[0]["steps"].as_array().unwrap().len() >= 2);
-        let example = scaffolds.iter().find(|s| s["kind"] == "作答示例").unwrap();
-        assert_eq!(example["levels"], json!(["basic", "standard"]));
-        for it in items(b) {
-            assert_eq!(it["levels"], json!(["basic", "standard", "advanced"]), "T2");
-            assert_eq!(it["answer_format"], "簡答題");
-            assert_eq!(it["hint"], "");
-            let tiers = it["tiers"].as_array().unwrap();
-            let levels: Vec<&str> = tiers.iter().map(|x| x["level"].as_str().unwrap()).collect();
-            assert_eq!(levels, ["basic", "standard", "advanced"]);
-            for x in tiers {
-                assert!(!x["answer"].as_str().unwrap().is_empty());
-                assert!(!x["scoring"].as_str().unwrap().is_empty());
-            }
-        }
-    }
-    let linking = |level: &str| -> usize {
-        bs[3]["scaffolds"]
+    for it in bs.iter().flat_map(items) {
+        assert_eq!(it["levels"], json!(["basic", "standard", "advanced"]));
+        let levels: Vec<&str> = it["tiers"]
             .as_array()
             .unwrap()
             .iter()
-            .filter(|s| s["kind"] == "字詞表" && s["levels"] == json!([level]))
-            .map(|s| s["content"].as_str().unwrap().matches(", ").count() + 1)
-            .sum()
-    };
-    assert!(linking("basic") < linking("standard") && linking("standard") < linking("advanced"));
-    let reasons = strs(&state["content"]["chosen"]["reasons"]);
-    assert_eq!(
-        reasons[0],
-        "Bloom：記憶 1、理解 1、應用 1、分析 1、評鑑 1、創造 1"
-    );
-    assert!(reasons
+            .map(|x| x["level"].as_str().unwrap())
+            .collect();
+        assert_eq!(levels, ["basic", "advanced"]);
+    }
+    assert!(bs
         .iter()
-        .any(|r| r.starts_with("差異化學習單：三個版本")));
-    // One call per level; the answer-location line (in every call) costs each a repair call,
-    // and is then taken out by the server.
-    let level_calls = calls(&app, "worksheet_tiered_level").await;
-    assert_eq!(level_calls.len(), 12);
-    let repairs = level_calls.iter().filter(|(a, _, _)| *a == 2).count();
-    assert_eq!(repairs, 6);
-    assert_eq!(level_calls[0].2["schema"], "worksheet_tiered_level");
-    assert!(level_calls[0].2["prompt"]["user"]
-        .as_str()
+        .flat_map(items)
+        .any(|it| it["answer_format"] == "選擇題"));
+    assert!(strs(&state["content"]["chosen"]["reasons"])
+        .iter()
+        .any(|r| r.starts_with("三版的文章、學習目標和思考層次相同")));
+    let steps: Vec<&str> = state["progress"]["steps"]
+        .as_array()
         .unwrap()
-        .contains("I can explain how the neighbors changed their minds."));
-    assert!(calls(&app, "worksheet_bloom_level").await.is_empty());
-    let judge = calls(&app, "worksheet_bloom_check").await;
-    assert_eq!(judge.len(), 1);
-    assert_eq!(
-        judge[0].2["inputs"]["question_count"], "6",
-        "each question judged once"
-    );
+        .iter()
+        .map(|s| s["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(steps.last(), Some(&"differentiate"), "{steps:?}");
+    assert_eq!(calls(&app, "worksheet_bloom_level").await.len(), 6);
+    // Six questions: two calls of at most five.
+    assert_eq!(calls(&app, "worksheet_differentiate").await.len(), 2);
+    // The 一般版 is in the history before the versions, and the bell rings once.
+    let (_, versions) = app
+        .get(&format!("/api/worksheets/{id}/versions"), Some(&t))
+        .await;
+    let causes: Vec<&str> = versions
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["source"]["cause"].as_str().unwrap_or_default())
+        .collect();
+    assert_eq!(causes[..2], ["differentiate", "generate"], "{versions}");
+    let rung: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM notifications WHERE kind = 'worksheet_ready'")
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    assert_eq!(rung, 1);
 
     fix_student_order(&app, id).await;
-    // The three versions: the same objectives, questions and Bloom distribution (T1, T2) …
-    let student: Vec<Value> = {
-        let mut v = Vec::new();
-        for level in ["basic", "standard", "advanced"] {
-            v.push(sheet(&app, &t, id, level, "student").await);
-        }
-        v
-    };
-    for s in &student {
-        assert_eq!(s["objectives"], student[0]["objectives"]);
-        assert_eq!(s["objectives"].as_array().unwrap().len(), 2);
-        let prompts: Vec<String> = sheet_items(s).into_iter().map(|x| x.0).collect();
-        let first: Vec<String> = sheet_items(&student[0]).into_iter().map(|x| x.0).collect();
-        assert_eq!(prompts, first);
-    }
-    let teacher: Vec<Value> = {
-        let mut v = Vec::new();
-        for level in ["basic", "standard", "advanced"] {
-            v.push(sheet(&app, &t, id, level, "teacher").await);
-        }
-        v
-    };
-    let summaries: Vec<Vec<Value>> = teacher
-        .iter()
-        .map(|s| {
-            s["blocks"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|b| b["bloom_summary"].clone())
-                .collect()
-        })
-        .collect();
-    assert!(summaries.iter().all(|x| *x == summaries[0]));
-    // … differing only in support (T3): less and less, from fixed forms, never the answer's
-    // location (the fake's 「Look at paragraph 1 again.」 is gone).
-    let rank = |k: &str| match k {
-        "cloze" => 4,
-        "word_bank" => 3,
-        "sentence_frame" => 2,
-        "sentence_starter" => 1,
-        _ => 0,
-    };
-    let kinds: Vec<Vec<String>> = student
-        .iter()
-        .map(|s| sheet_items(s).into_iter().map(|x| x.1).collect())
-        .collect();
-    for q in 0..kinds[0].len() {
-        assert!(["cloze", "word_bank", "sentence_frame"].contains(&kinds[0][q].as_str()));
-        assert!(rank(&kinds[0][q]) > rank(&kinds[1][q]) && rank(&kinds[1][q]) > rank(&kinds[2][q]));
-        assert!(["", "sentence_starter"].contains(&kinds[2][q].as_str()));
-    }
-    for s in &student {
-        let text = s.to_string();
-        assert!(!text.contains("Look at paragraph"), "no answer location");
-        assert!(!text.contains("\"answer\"") && !text.contains("\"scoring\""));
-    }
-    // T6: answers and scoring notes per version, only in the teacher's.
-    let answers: Vec<Vec<String>> = teacher
-        .iter()
-        .map(|s| sheet_items(s).into_iter().map(|x| x.2).collect())
-        .collect();
-    for q in 0..answers[0].len() {
-        assert_ne!(answers[0][q], answers[1][q]);
-        assert_ne!(answers[1][q], answers[2][q]);
-        assert!(answers[1][q].ends_with('.') && answers[2][q].ends_with('.'));
-    }
-    assert!(sheet_items(&teacher[0]).iter().all(|x| !x.3.is_empty()));
-
-    // T9: students see A／B／C, never a level's name — preview, DOCX, PDF and file names.
-    let codes: Vec<&str> = student
-        .iter()
-        .map(|s| s["version_code"].as_str().unwrap())
-        .collect();
-    assert_eq!(codes, ["A", "B", "C"]);
+    // Students see A／B／C, never a level's name: DOCX, PDF and file names.
     for (level, code) in [("basic", "A"), ("standard", "B"), ("advanced", "C")] {
         let xml = docx(&app, &t, id, level, "student").await;
         assert!(xml.contains(&format!("Version {code}")), "{level}");
-        // Under 「Today I can …」, without its own "I can".
-        assert!(xml.contains(">1. explain how the neighbors changed their minds.<"));
         for name in LEVEL_NAMES {
             assert!(!xml.contains(name), "{name} in the {level} student DOCX");
         }
@@ -557,35 +448,9 @@ async fn differentiated_worksheet_end_to_end() {
     // Teachers keep the level names, with the code their students see.
     let xml = docx(&app, &t, id, "basic", "teacher").await;
     assert!(xml.contains("Basic version (students' sheet: Version A)"));
-    assert!(xml.contains("Scoring: ") && xml.contains("差異化學習單：三個版本"));
+    assert!(xml.contains("三版的文章、學習目標和思考層次相同"));
     let r = export_raw(&app, &t, id, "docx", "advanced", "teacher").await;
     assert!(file_name(&r).ends_with("_進階版_教師參考版.docx"));
-}
-
-#[tokio::test]
-async fn support_that_does_not_go_down_is_repaired() {
-    let app = test_app!();
-    let t = app.teacher("T-BLOOM-2B", "general").await;
-    let id = made(
-        &app,
-        &t,
-        "FAKE_TIER_FLAT",
-        json!({ "output": "tiered", "bloom": ["understand"], "question_count": 3 }),
-        "",
-    )
-    .await;
-    let state = app.generate_and_wait(&t, id).await;
-    let level_calls = calls(&app, "worksheet_tiered_level").await;
-    let attempts: Vec<(i32, &str)> = level_calls
-        .iter()
-        .map(|(a, s, _)| (*a, s.as_str()))
-        .collect();
-    assert_eq!(attempts, [(1, "blocked"), (2, "shown")]);
-    assert_eq!(
-        items(&blocks(&state)[0]).len(),
-        3,
-        "the repair restored the question"
-    );
 }
 
 #[tokio::test]

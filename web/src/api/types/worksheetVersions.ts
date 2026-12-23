@@ -24,8 +24,8 @@ export interface WsSheet {
 /** 疊加版標出的鷹架種類（issue #289）。 */
 export type WsAddedKind = "hint" | "organizer" | "example" | "checklist" | "gloss";
 
-/** 題目上被標出的部分：提示、句型框架、這個版本的支援、組織圖。 */
-export type WsAddedPart = "hint" | "frame" | "support" | "organizer";
+/** 題目上被標出的部分：怎麼開始、提示、句型框架、這個版本的支援、怎麼分享、組織圖。 */
+export type WsAddedPart = "start" | "hint" | "frame" | "support" | "share" | "organizer";
 
 /** 疊加式教師版的版本摘要卡（api `assemble::OverlaySummary`）。 */
 export interface WsOverlaySummary {
@@ -102,6 +102,10 @@ export interface WsSheetBlock {
     hint?: string;
     /** 這一題自己的句型框架（印在題目下面；沒有時沒有這個鍵） */
     frame?: string;
+    /** 差異化學習單的版本：怎麼開始（印成 "Start: …"，各行用空格接起來） */
+    start?: string[];
+    /** 差異化學習單的版本：怎麼分享（印成 "Share: …"） */
+    share?: string;
     /** 差異化學習單：這個版本的支持（不給支持時沒有這個鍵） */
     support?: { kind: WsSupportKind; heading: string; lines: string[]; word_bank: string[] };
     /** 疊加版才有：這一題比底稿多的鷹架 */

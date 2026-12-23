@@ -191,7 +191,7 @@ fn amount_follows_the_time() {
 #[test]
 fn empty_selections_are_filled_in_and_reported() {
     let material = Material::pasted(None, 0, "T", "One paragraph here.\n\nAnother one.", "").0;
-    let c = resolve(&Settings::default(), &material, false, "", None);
+    let c = resolve(&Settings::default(), &material, false);
     assert_eq!(c.settings.material_types, labels(&["閱讀文本"]));
     assert!(c.settings.wants(GEN_WARMUP) && !c.settings.wants(GEN_OBJECTIVES));
     assert_eq!(c.settings.levels, vec![Level::Standard]);
@@ -205,16 +205,14 @@ fn empty_selections_are_filled_in_and_reported() {
     ] {
         assert!(c.auto.iter().any(|a| a == part), "{part}");
     }
-    let c = resolve(&Settings::default(), &material, true, "程度落差大", None);
-    assert_eq!(c.settings.levels, vec![Level::Basic, Level::Standard]);
-    // What the teacher chose is never replaced.
+    // A generation makes the 一般版 only (#632), whatever an older worksheet had ticked.
     let own = Settings {
         levels: vec![Level::Advanced],
         generation: labels(&[GEN_FRAMES]),
         ..Settings::default()
     };
-    let c = resolve(&own, &material, true, "程度落差大", None);
-    assert_eq!(c.settings.levels, vec![Level::Advanced]);
+    let c = resolve(&own, &material, true);
+    assert_eq!(c.settings.levels, vec![Level::Standard]);
     assert_eq!(c.settings.generation, labels(&[GEN_FRAMES]));
     assert!(!c.auto.iter().any(|a| a == "levels" || a == "generation"));
 }
@@ -484,8 +482,6 @@ fn regeneration_uses_the_saved_choice_before_current_settings() {
     };
     let mut content = Content::default();
     assert_eq!(content.generation_settings(&own), &own);
-    assert_eq!(own.output.levels(&own), [Level::Advanced]);
-    assert_eq!(own.output.levels(&Settings::default()), [Level::Standard]);
 
     content.chosen = Some(Chosen {
         settings: Settings {
@@ -496,23 +492,6 @@ fn regeneration_uses_the_saved_choice_before_current_settings() {
     });
     let saved = content.generation_settings(&own);
     assert_eq!(saved.output, Output::Tiered);
-    assert_eq!(saved.output.levels(saved), Level::ALL);
-}
-
-#[test]
-fn level_calls_keep_their_prompt_and_schema_identifiers() {
-    for (output, key, scaffold) in [
-        (
-            Output::Comprehension,
-            "worksheet_bloom_level",
-            "SC-WS-BLOOM",
-        ),
-        (Output::Tiered, "worksheet_tiered_level", "SC-WS-TIERED"),
-    ] {
-        assert_eq!(output.level_key(), key);
-        assert_eq!(output.level_schema_name(), key);
-        assert_eq!(output.level_scaffold(), scaffold);
-    }
 }
 
 #[test]

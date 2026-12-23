@@ -56,9 +56,9 @@ import {
   TOOL_FIELDS,
   TOOL_NAME,
   TOOL_SUBTITLE,
+  DEFAULT_COUNT,
+  FORMAT_CHOICES,
   asCreateRequest,
-  defaultCount,
-  formatChoices,
   isTool,
   kindOf,
   mimicPath,
@@ -134,7 +134,7 @@ function Generator({ tool }: { tool: Tool }) {
   const unitId = asksUnit ? pickedUnit(units, unitPick) : null;
   const [preset, setPreset] = useState<PresetId>(DEFAULT_PRESET);
   const [custom, setCustom] = useState<BloomCounts | null>(null);
-  /** null: the tool's default (8, or 12 for 分層練習). */
+  /** null: the default. */
   const [count, setCount] = useState<number | null>(null);
   const [formats, setFormats] = useState<string[]>([]);
   const [templateId, setTemplateId] = useState<number | null>(null);
@@ -148,7 +148,7 @@ function Generator({ tool }: { tool: Tool }) {
   const fields = TOOL_FIELDS[tool];
   const defaultClass = classes?.some((c) => c.id === currentClassId) ? currentClassId : null;
   const classId = classPick === undefined ? defaultClass : classPick;
-  const chosenTotal = count ?? defaultCount(tool);
+  const chosenTotal = count ?? DEFAULT_COUNT;
   const counts = countsFor(preset, chosenTotal, custom);
   const total = preset === "custom" ? countsTotal(counts) : chosenTotal;
   const totalOff = fields.bloom && (total < TOTAL_MIN || total > TOTAL_MAX);
@@ -353,8 +353,8 @@ function Generator({ tool }: { tool: Tool }) {
       options.bloom_counts = nonZeroCounts(counts);
       options.question_count = total;
     }
-    // Only the 題型 this tool offers (a 差異化學習單 uses open answers only).
-    const picked = formatChoices(tool).filter((f) => formats.includes(f));
+    // In the fixed order, whatever order they were pressed in.
+    const picked = FORMAT_CHOICES.filter((f) => formats.includes(f));
     if (fields.formats && picked.length > 0) options.answer_formats = picked;
     Object.assign(options, objectiveOptions(content, language));
 
@@ -633,7 +633,7 @@ function Generator({ tool }: { tool: Tool }) {
           <fieldset className="create-field" disabled={busy}>
             <legend className="field-label">題型</legend>
             <div className="format-chips">
-              {formatChoices(tool).map((f) => (
+              {FORMAT_CHOICES.map((f) => (
                 <button
                   key={f}
                   type="button"
@@ -647,7 +647,7 @@ function Generator({ tool }: { tool: Tool }) {
             </div>
             <p className="field-hint">
               {(() => {
-                const n = formatChoices(tool).filter((f) => formats.includes(f)).length;
+                const n = FORMAT_CHOICES.filter((f) => formats.includes(f)).length;
                 return n === 0 ? "沒有選：自動（依每個層次適合的題型）" : `已選 ${n} 種`;
               })()}
             </p>

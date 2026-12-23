@@ -4,7 +4,7 @@
 
 老師帶著這一課的課文（上傳、從教材庫選或貼上；沒有課文時也可以只寫主題），按一個動作（做學習單／規劃教學活動／設計評量／找教學資源），或直接問 AI。每一個請求是對話裡的一**輪**（turn），結果依序顯示；之後可以接著做下一步，或在底部輸入框用一句話修改剛做好的學習單。互動方式參考築學網。做出來的學習單就是一般的學習單：編輯器、檢查、匯出、版型、班級／單元／SOP 全部照舊。
 
-**Phase 2.7 的擴充**（Migration `0015_prep_bloom.sql`，以下各節已併入）：新的輪次 `comprehension`（閱讀理解題）、`tiered`（分層練習）、`kit`（教學套件＝課堂活動＋分層學習單）；對話的**出題選項** `options`（帶進對話做的每一份學習單）；活動規劃的每一步標上 Bloom 層次（`prep_activity` 第 2 版）；教學套件下載成一份 DOCX；`next` 改成 `comprehension, tiered, activity, kit, worksheet`。
+**Phase 2.7 的擴充**（Migration `0015_prep_bloom.sql`，以下各節已併入）：新的輪次 `comprehension`（閱讀理解題）、`tiered`（差異化學習單；#632 起不再建立）、`kit`（教學套件＝課堂活動＋差異化學習單）；對話的**出題選項** `options`（帶進對話做的每一份學習單）；活動規劃的每一步標上 Bloom 層次（`prep_activity` 第 2 版）；教學套件下載成一份 DOCX；`next` 原為下一步的建議，#632 起一律是 `[]`。
 
 **課堂活動的學習目標分成內容目標與語言目標、中英文並陳**（Migration `0019_prep_activity_goals.sql`，以下各節已併入）：`prep_activity` 第 3 版依 SIOP 分成內容目標（`content`）與語言目標（`language`），各 1–3 個，每個目標有中文（`zh`，給教師）與英文（`en`，給學生）；`ActivityPlan.goals` 每一項多了 `kind`、`zh`、`en`，取代 `text`。已存的舊規劃不改寫：它們的目標仍是 `{ text, curriculum_codes }`，照舊顯示成一張清單。
 
@@ -69,7 +69,7 @@ interface PrepTurn {
 interface PrepSession extends PrepSessionSummary {
   turns: PrepTurn[];               // 依 seq
   running: boolean;
-  next: PrepKind[];                // 有教材且學習單完成後，建議 ["tiered"]；已完成差異化學習單或尚無來源時是 []
+  next: PrepKind[];                // #632 起一律是 []
   options: PrepSessionOptions;     // 只在 PrepSession（列表的 PrepSessionSummary 沒有）
   material_paragraphs: number | null;  // 教材有幾段（沒有教材是 null）
   material_selected: number | null;    // 選的段落還在教材裡的有幾段；全部都用是 null
@@ -155,7 +155,7 @@ interface WorksheetSummary { /* …既有欄位… */ prep_session_id: number | 
 - 教材：`material_id` 必須是自己教材庫裡、已擷取到文字的教材（不是自己的 → 400「找不到這份教材。」；讀不到文字 → 400「這份檔案讀不到文字（可能是掃描檔）…」）。`material`（貼上的文字）先存進教材庫（和建立學習單時一樣），再當作 `material_id`；兩者都給時以 `material_id` 為準。
 - `class_id` 不是自己的 → 404；`template_id` 必須是自己的、`ready` 的版型 → 否則 400。
 - `unit_id`（「這是哪個單元的？」，選填）：自己的單元，否則 404「找不到這個單元。」。對話裡做的學習單會讀這個單元的單元想法（見「產生學習單時讀單元想法」）。
-- **需要什麼（400，訊息為中文）**：`worksheet`、`assessment`、`comprehension`、`tiered`、`kit`、`activity` 需要教材；`resources` 需要教材或 `topic`；`chat` 需要 `request`、不需要教材（首頁只打字、沒有選工具也沒有附文章時就是 `chat`）。
+- **需要什麼（400，訊息為中文）**：`worksheet`、`assessment`、`comprehension`、`kit`、`activity` 需要教材；`resources` 需要教材或 `topic`；`chat` 需要 `request`、不需要教材（首頁只打字、沒有選工具也沒有附文章時就是 `chat`）。
 - **出題選項 `options`**：用學習單設定的同一套規則檢查（400，訊息同「Phase 2.7」的驗證：「題數需為 3 到 30 題；也可以不填。」「每個 Bloom 層次的題數需為 0 到 12 題，合計 3 到 30 題。」「學習目標最多 300 字。」、作答方式不是固定標籤、Bloom id 不在表內），任何一個不合格就整個請求 400，什麼都不建立。各鍵可以省略或送 `null`（＝沒有設定）；`objective` 空字串＝沒有。存起來的是整理過的值（層次依 Bloom 順序、作答方式依標籤順序），`PrepSession.options` 原樣回傳。
 - PATCH 的 `options` **整份取代**（`null` 或 `{}` 清空）；沒給 `options` 就不變。之後的輪次才會用到。
 
@@ -172,16 +172,18 @@ interface WorksheetSummary { /* …既有欄位… */ prep_session_id: number | 
 
 用建立學習單的同一段程式（`material_id` = 對話的教材，`class_id`、`template_id` = 對話的設定）建立學習單，再開始產生（等同 `POST /api/worksheets/:id/generate`）。`worksheet_id` 立刻有值；學習單產生中這一輪是 `running`，工作結束就是 `done`（即使某個區塊失敗：區塊的 `message` 會說明），只有建立或開始失敗時是 `failed`（例如這份教材沒有文字）。對話裡已有 `done` 的 `activity`、而且沒有用版型時，那份規劃的引起動機想法（`標題：想法`，有選項時是每個選項）放進學習單的 `brief.warmup`。
 
-**對話做的每一份學習單**（`worksheet`、`assessment`、`comprehension`、`tiered`、`kit`）都帶入：
+**對話做的每一份學習單**（`worksheet`、`assessment`、`comprehension`、`kit`）都帶入：
 
 - 出題選項：`settings` 的 `bloom`、`question_count`、`bloom_counts`、`answer_formats`、`objective`（等同 `POST /api/worksheets { settings }` 的部分設定；沒有設定的鍵維持預設）。`assessment` 的作答方式固定，不套用 `answer_formats`。
 - 「教師的要求」`request`：這一輪老師打的字；這一輪只是按鈕（`request` 是按鈕名稱）時，用對話**第一輪**的 `request`。按鈕或工具的名稱（做學習單、設計評量、規劃教學活動、找教學資源、直接問 AI、修改學習單、閱讀理解題、差異化學習單（與舊名分層練習）、課堂活動、教學套件、學習單、完整學習單）不算要求，學習單的 `request` 是 `""`。
 
-### `comprehension`（閱讀理解題）、`tiered`（差異化學習單，原名分層練習）
+### `comprehension`（閱讀理解題）
 
-和 `worksheet` 一樣（學習單立刻建立、產生中 `running`、結束 `done`），但學習單的 `settings.output` 是 `comprehension`／`tiered`，依 Bloom 層次產生（見「Phase 2.7」）；**不用對話的版型**（版型只做完整學習單），也沒有暖身。標題是學習單預設的標題。
+和 `worksheet` 一樣（學習單立刻建立、產生中 `running`、結束 `done`），但學習單的 `settings.output` 是 `comprehension`，依 Bloom 層次產生（見 [worksheets.md](worksheets.md)「Phase 2.7」）；**不用對話的版型**（版型只做完整學習單），也沒有暖身。標題是學習單預設的標題。
 
-**從一份學習單做差異化學習單**（「接下來可以」的「差異化學習單」：`{ kind: "tiered", worksheet_id }`）：用那份學習單**目前的版本**（老師改過的樣子），不是當初產生的樣子（#538）。那份學習單是依 Bloom 層次產生的（閱讀理解題）時，新學習單的 `brief.based_on` 記下那一版每一個使用中的區塊，每個層次照同一層次那一區寫、題數照那一區（見 [worksheets.md](worksheets.md)「延續目前版本」），請求文字是「以這份學習單目前的第 N 版為基礎做差異化學習單：…」；其他學習單照舊附上一般版的題目。畫面上按鈕旁寫「以第 N 版為基礎」（N 是旁邊編輯器最後存下的版本）。
+### `tiered`（不再建立）
+
+差異化學習單改在做好的學習單上做（`POST /api/worksheets/:id/differentiate`，見 [worksheets.md](worksheets.md)）。建立對話或輪次時給 `kind: "tiered"` → 400「差異化學習單改成在做好的學習單上按「差異化學習單」：先做一份一般版。」改版前的 `tiered` 輪次照舊打開與顯示。
 
 ### `assessment`（設計評量）
 
@@ -238,7 +240,7 @@ interface WorksheetSummary { /* …既有欄位… */ prep_session_id: number | 
 
 ### `kit`（教學套件）
 
-一次做兩件事：**課堂活動**（和 `activity` 相同的呼叫，結果在 `result`）與**差異化學習單**（和 `tiered` 相同，學習單在 `worksheet`）。學習單在請求當下建立並開始產生（`worksheet_id` 立刻有值），活動規劃同時在背景進行。
+一次做兩件事：**課堂活動**（和 `activity` 相同的呼叫，結果在 `result`）與**差異化學習單**（`settings.output = "tiered"` 的學習單，在 `worksheet`：先出一般版，再做基礎版與進階版）。學習單在請求當下建立並開始產生（`worksheet_id` 立刻有值），活動規劃同時在背景進行。
 
 - 兩者都結束前這一輪是 `running`。活動規劃一做好，`result` 就有值（輪詢時可以先顯示）；`error` 只在這一輪結束後才出現。
 - 兩者都成功 → `done`。任何一個失敗 → `failed`，成功的那一部分保留可見（`result` 或 `worksheet`）。`error`：「教學套件的課堂活動沒有完成：…」「教學套件的差異化學習單沒有完成：…」，兩個都失敗時「教學套件沒有完成。課堂活動：…差異化學習單：…」。差異化學習單失敗是指：建立或開始失敗（例如這份教材沒有文字），或產生結束時一題都沒有。
@@ -248,7 +250,7 @@ interface WorksheetSummary { /* …既有欄位… */ prep_session_id: number | 
 
 1. **教學流程**：規劃的標題、學習目標（分成「內容目標」「語言目標」兩組，各自編號；每個目標是中文一行、附課綱代碼，英文斜體在下一行；語言目標前面標類別「〔學習策略〕」，下一行是「支持內容目標 1：學生要用……，才能……」；教師給的目標標「（教師提供）」；舊規劃照舊是一張中文清單）、關鍵字彙、教材與教具、高層次問題、背景連結、每一步（階段｜標題（分鐘）、`分組：小組｜語言技能：說、讀`、`Bloom：理解、應用`、教學思路、分工、教師巡視、鷹架、引起動機的選項、課堂用語、卡住了怎麼辦）、複習與評量、對應的課綱條目。舊規劃沒有的部分不印。
 2. **學生版（A 版）**、**學生版（B 版）**、**學生版（C 版）**（學習單的每個版本；學生頁面不印程度名稱，見「差異化學習單」）：和 `GET /api/worksheets/:id/export?audience=student` 印的一樣（各版本自己的支持，沒有 Bloom 標記）。
-3. **教師版**：差異化學習單是每個版本一份教師版（「教師版（基礎版＝A 版）」…），附各版本的答案、評分說明、依據、Bloom 標記與分層說明；改版前的分層練習照舊：所有版本的題目各一次、依序編號，附答案、依據與 Bloom 標記（〔Bloom：分析 Analyze〕）與區塊的 Bloom 摘要，另印版本與層次的對應（「基礎版：記憶＋理解＋應用（附提示）；…」）。
+3. **教師版**：差異化學習單是每個版本一份教師版（「教師版（基礎版＝A 版）」…），附各版本的題目、答案（改版前的學習單另有評分說明）、依據、Bloom 標記與分層說明；改版前的分層練習照舊：所有版本的題目各一次、依序編號，附答案、依據與 Bloom 標記（〔Bloom：分析 Analyze〕）與區塊的 Bloom 摘要，另印版本與層次的對應（「基礎版：記憶＋理解＋應用（附提示）；…」）。
 
 - 用的是學習單**目前**的版本（之後的修改、`revise` 都會反映）。檔名：`<對話標題>_教學套件.docx`（`Content-Disposition` 同學習單匯出，UTF-8 檔名）。
 - 404：不是自己的對話、或這一輪不在這個對話；400：這一輪不是 `kit`；409：這一輪還在跑（「教學套件還在產生，好了之後再下載。」）。`failed` 的教學套件照樣可以下載成功的那一部分（缺的部分印一行說明）；兩部分都沒有 → 409。
@@ -464,6 +466,13 @@ prompt key：`prep_activity`（第 4 版）、`prep_ask`、`prep_revise`、`siop
 ## 回應的變動
 
 - `WorksheetState`（`GET /api/worksheets/:id` 等，只有學習單的老師讀得到）多一欄 `draft_review: { review_id, version_no, title } | null`：這份是初稿檢核「轉入學習單」做的，且那份初稿檢核還在、還是這位老師的；否則 `null`。`version_no` 是轉入的那一版：初稿該版的區塊 A、B、… 就是學習單的區塊 `b1`、`b2`、…（轉入時的對應；之後學習單區塊增減，對應以區塊 id 為準，id 不在了就沒有連結）。
+- 轉入時讀出題目（`worksheet::from_text`，不呼叫模型），讓轉出的學習單可以做「差異化學習單」。初稿第 k 區轉成區塊 `b{k}`；一區裡有好幾個部分（貼上的文字只在空行分區）時再切開，第一塊保留 `b{k}`，後面是 `b{k}-2`、`b{k}-3`…。題目的 id 是 `b2-q1`、`b2-2-q1`…，`origin: "teacher"`、`levels` 同內容的 `levels`，沒有參考答案和 Bloom 層次。原則是保守：不清楚是不是題目的字都留在作答指示，老師寫的字不會少（只拿掉題號、選項字母和空的作答線，學習單會自己印）。
+  - **切部分**：第一行之後用文字或編號開大題的行（「第二部分」、`Part B`、`Task 2`、`Warm-up`…，同分區塊的規則；Step／Stage／Round／Station 是步驟，不算）開新的部分，只有標題的部分併到下一部分。題號從 1 重新數起也開新部分，前一行若不是選項、題號行、作答線或問句，就當它的標題。切了會超過 60 區、或整區讀不出題目時不切、也不取題目。
+  - **步驟**：題號行都以動詞開頭、至少一個是操作動詞（Read、Underline、Circle、Share…、讀、圈…；Find、Choose 不算），又沒有問號、空格或選項時是步驟，留在作答指示。
+  - **題號**：行首的 `1.` `1．` `1、` `1)` `(1)` `（1）` `Q1.` `Q1:`（全形數字也算），前面可以有考卷的作答空格（`(   ) 1.`、`____ 1.`）；同一區裡同一種寫法、每次加一，第一個號碼不限。`3.5 million`、年份不是題號。圈號（①❶⑴…）要至少兩個連號。第一題前面的字是作答指示；題目後面不是新題、也不是選項的行接在那一題後面（用空格接，Word 檔不分行）。
+  - **作答方式**：`(A)` `（A）` `A.` `A)` 或小寫 `(a)` `a.` `a)` 從 A（a）起照順序、至少兩個（一行一個、一行多個、接在題目同一行都算；沒有字母的行，若下一個字母還在後面或它以小寫開頭，接在前一個選項）→ 選擇題，選項不含字母；作答指示或題目明寫 `True or False`、`T/F`、`T or F`、是非題 → 是非題（選項 `True`／`False`）；句子裡有空格（`___`、`＿＿`）→ 填空題（只有底線的行、問號後的底線是作答空間，拿掉、不算）；其他是簡答題。
+  - **沒有題號的區**：標題行之後的字在 300 字以內、沒有表格，而且有問號、句中空格，或以明確的寫作／口說動詞開頭（Write、Explain…、請寫、請說明…）時，整段是一題。標題後超過 3 行（作答線不算），或有兩行以說話者開頭（`A:`、`Tom:`、「甲：」）的對話不算；`Read the story.` 也不是。
+  - **不切的區**：只有標題、學習目標、字彙表、閱讀短文；題號行本身是表格列，或第一題之後還有表格列（接成一行會混在一起）。
 - `GET /api/draft-reviews`（`ReviewSummary`）多一欄 `worksheet_id: number | null`：這份初稿最近一次轉入、而且還沒刪除的學習單（任何一版）；沒轉過或學習單已刪是 `null`。
 - 其他初稿檢核的回應不變；記錄處理方式仍用 `PUT /api/draft-reviews/:id/checks/:check_id/decisions/:item_id`。
 

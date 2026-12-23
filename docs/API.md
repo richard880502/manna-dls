@@ -233,15 +233,15 @@
   - usage_logs
   - 試用真模型
   - 備課對話（`0015_prep_bloom.sql`）
-- 差異化學習單（原名分層練習）與分步作答指示
-  - 名稱
-  - 三個版本怎麼不同（T1–T6）
-  - 產生（`worksheet_tiered_level`）
+- 差異化學習單
+  - `POST /api/worksheets/:id/differentiate`
+  - 三版差在哪裡
+  - 資料
+  - 模型呼叫（`worksheet_differentiate`）
   - 學生版只印 A／B／C（T0、T9）
   - 閱讀理解題的分步作答指示（R5）
   - 舊資料
   - 測試用假模型
-  - 試用真模型
 - 圖像組織（Graphic organizers）
   - 八種類型與版面
   - 資料

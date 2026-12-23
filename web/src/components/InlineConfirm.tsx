@@ -10,6 +10,7 @@ export function InlineConfirm({
   groupLabel = "確認刪除",
   variant = "link",
   triggerClassName,
+  triggerDisabled = false,
   className,
   as: Group = "span",
   disabled = false,
@@ -31,6 +32,8 @@ export function InlineConfirm({
   groupLabel?: string;
   variant?: "link" | "ghost";
   triggerClassName?: string;
+  /** The trigger itself cannot be pressed (`disabled` is for the confirm button). */
+  triggerDisabled?: boolean;
   className?: string;
   as?: "div" | "span";
   disabled?: boolean;
@@ -74,6 +77,7 @@ export function InlineConfirm({
         ref={triggerRef}
         className={triggerClassName ?? plain}
         aria-label={triggerAria}
+        disabled={triggerDisabled}
         onClick={() => changeOpen(true)}
       >
         {triggerLabel}

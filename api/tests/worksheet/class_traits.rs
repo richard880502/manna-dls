@@ -130,7 +130,7 @@ async fn every_writer_is_told_the_class_is_a_starting_point() {
 
     for (output, module) in [
         ("comprehension", "worksheet_bloom_level"),
-        ("tiered", "worksheet_tiered_level"),
+        ("tiered", "worksheet_differentiate"),
     ] {
         let (id, _) = generated(&app, &t, quiet, json!({ "output": output })).await;
         for text in class_texts(&app, module, id).await {

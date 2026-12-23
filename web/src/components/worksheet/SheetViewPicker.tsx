@@ -1,6 +1,6 @@
 import { useId } from "react";
 import type { WsAudience, WsLevel } from "../../api/types";
-import { AUDIENCE_LABEL, levelWithCode, levelsByCode, versionCode } from "../../lib/worksheet";
+import { AUDIENCE_LABEL, LEVELS, levelWithCode, versionCode } from "../../lib/worksheet";
 import { Tabs } from "../Tabs";
 
 const AUDIENCES: readonly WsAudience[] = ["student", "teacher"];
@@ -51,7 +51,7 @@ export function SheetViewPicker({
       {levels.length > 1 && (
         <Tabs
           label={label}
-          tabs={levelsByCode(levels, studentOrder).map((option) => [option, levelWithCode(option, versionCode(levels, option, studentOrder))])}
+          tabs={LEVELS.filter((l) => levels.includes(l)).map((option) => [option, levelWithCode(option, versionCode(levels, option, studentOrder))])}
           current={level}
           panelId={panelId}
           className="ws-tabs"

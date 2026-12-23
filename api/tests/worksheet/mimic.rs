@@ -193,18 +193,7 @@ async fn a_sample_becomes_a_template_and_the_first_turn_follows_it() {
     let done = app.wait_session(&t, id).await;
     assert_eq!(last(&done)["status"], "done");
     assert_eq!(done["turns"][0]["template"]["id"], template_id);
-    assert_eq!(done["next"], json!(["tiered"]));
-    let (s, v) = app
-        .post(
-            &format!("/api/prep-sessions/{id}/turns"),
-            Some(&t),
-            json!({ "kind": "tiered", "worksheet_id": ws_id }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = app.wait_session(&t, id).await;
-    assert_eq!(last(&done)["status"], "done", "{done}");
-    assert_eq!(last(&done)["template"], Value::Null);
+    assert_eq!(done["next"], json!([]));
 }
 
 #[tokio::test]
@@ -390,7 +379,7 @@ async fn a_sample_is_only_for_the_full_worksheet_and_must_be_usable() {
     let sample = app
         .paste(&t, "L2 Reading Worksheet", &worksheet_text(""))
         .await;
-    for kind in ["comprehension", "tiered", "kit", "activity", "assessment"] {
+    for kind in ["comprehension", "kit", "activity", "assessment"] {
         let (s, v) = app
             .post(
                 "/api/prep-sessions",
