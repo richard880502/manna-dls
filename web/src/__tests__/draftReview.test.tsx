@@ -222,6 +222,37 @@ it("shows on the draft's blocks where each open item suggests a change, and open
   expect(draft.getAllByRole("textbox")).toHaveLength(2);
 });
 
+it("words item 19's gap as its own sentence, also for a check saved with the old label", async () => {
+  signIn();
+  const review: DraftReview = {
+    id: 7, title: "Pet worksheet", passage_title: "My pet", unit_id: null, source_material_id: null,
+    version_no: 1, worksheet_id: null,
+    blocks: [{ text: BEFORE, page: null }],
+    versions: [{ version_no: 1, created_at: SAVED_AT }],
+    checks: [{ id: 31, version_no: 1, status: "done", created_at: SAVED_AT }],
+    check: {
+      id: 31, version_no: 1, status: "done", core_used: false, error: null,
+      items: [
+        { id: "4", rating: "partial", gap: "與任務搭配的輔助教材", fix_at: null, evidence: [] },
+        {
+          id: "19", rating: "partial", gap: "需要處的母語說明或提示", fix_at: null,
+          evidence: [{ block: "A", line: 1, page: null, quote: BEFORE }],
+        },
+      ],
+    },
+    decisions: [],
+    items: [
+      { id: "4", name: "補充教材", question: "是否有輔助教材？", scope: "page", note: "" },
+      { id: "19", name: "母語支持", question: "是否提供母語支持？", scope: "page", note: "" },
+    ],
+  };
+  mockApi({ ...baseRoutes(), [`GET ${REVIEW}`]: review });
+  renderApp("/draft-reviews/7");
+  expect(await screen.findByText("學習單在需要提供母語支持的地方，仍缺少中文說明或提示。")).toBeInTheDocument();
+  expect(screen.queryByText(/需要處的母語說明或提示/)).not.toBeInTheDocument();
+  expect(screen.getByText("書面依據仍缺少「與任務搭配的輔助教材」。")).toBeInTheDocument();
+});
+
 it("tells the teacher that an uploaded draft is cut by task, a table staying whole", async () => {
   signIn();
   mockApi({ ...baseRoutes(), [`GET ${ROOT}`]: [] });
