@@ -274,8 +274,8 @@ async fn run_once(
 /// Starts an indexing run in the background. Returns `false` when embeddings are off or a run
 /// is already in progress (any request but a manual one then makes that run scan once more
 /// when it finishes, so nothing committed meanwhile is missed). One run covers the knowledge
-/// base and then the platform materials; `trigger` is `import` (knowledge import), `edit` (a
-/// platform material changed), `startup` or `manual`.
+/// base and then the materials; `trigger` is `import` (knowledge import), `edit` (a material
+/// was added or changed), `startup` or `manual`.
 pub fn spawn_sync(
     state: &AppState,
     trigger: &'static str,

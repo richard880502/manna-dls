@@ -1,8 +1,9 @@
-//! The semantic index of the platform's teaching materials, and the semantic half of their
+//! The semantic index of the teaching materials, and the semantic half of their
 //! search (docs/SEARCH.md「語意搜尋」).
 //!
-//! * **Only platform materials** (`scope = 'platform'`, `purpose = 'material'`, with text) are
-//!   embedded. A teacher's own materials are never sent to the embedding provider.
+//! * **What is embedded**: every material (`purpose = 'material'`) with text, the platform's
+//!   and the teachers' own. A teacher's own are searched only by that teacher ([`similar`]);
+//!   the privacy page (`web/src/pages/PrivacyPage.tsx`) says that they are sent.
 //! * **Chunks**: a material is cut into passages of at most [`CHUNK_CHARS`] characters
 //!   ([`chunk_spans`]); each is embedded as `標題｜類別：passage` ([`embed_text`]). Search
 //!   takes each material's best passage.
@@ -11,8 +12,8 @@
 //!   and only the others are rebuilt. A material is rebuilt as a whole, in one transaction
 //!   (delete the old chunks, insert the new, write the state), so a run that stops leaves
 //!   every material either old or new, never half of each.
-//! * **Never in the way**: runs happen in the background (startup, after an admin changes a
-//!   platform material, after OCR, or by hand). A material that fails is logged and recorded
+//! * **Never in the way**: runs happen in the background (startup, after a material is
+//!   added or changed, after OCR, or by hand). A material that fails is logged and recorded
 //!   in `embedding_jobs`; the run gives up after [`MAX_CONSECUTIVE_FAILURES`] in a row (the
 //!   provider is down) and the next run continues. Search keeps working by keyword.
 //! * **Search** ([`similar`]): the query's vector against every chunk of the current model,
@@ -27,7 +28,7 @@ use sqlx::PgPool;
 
 use crate::embedding::{vector_literal, Embedder};
 use crate::kb_embeddings::{embed_with_retries, finish, BATCH};
-use crate::materials::catalog::{PURPOSE_MATERIAL, SCOPE_PLATFORM};
+use crate::materials::catalog::{PURPOSE_MATERIAL, SCOPE_PERSONAL, SCOPE_PLATFORM};
 use crate::AppState;
 
 /// Longest passage, in characters. The chunker is mirrored by the evaluation of
@@ -60,9 +61,7 @@ const PASSAGE_CHARS: usize = 110;
 
 /// The rows the index covers (`m` is `materials`).
 fn eligible() -> String {
-    format!(
-        "m.scope = '{SCOPE_PLATFORM}' AND m.purpose = '{PURPOSE_MATERIAL}' AND btrim(m.text) <> ''"
-    )
+    format!("m.purpose = '{PURPOSE_MATERIAL}' AND btrim(m.text) <> ''")
 }
 
 // ---------------------------------------------------------------- chunks
@@ -282,8 +281,8 @@ pub(crate) async fn run_once(
     started_by: Option<i64>,
     force: bool,
 ) -> sqlx::Result<Option<i64>> {
-    // What no longer qualifies (text emptied, moved out of the platform library) is never
-    // read; a deleted material took its rows with it.
+    // What no longer qualifies (its text was emptied) is never read; a deleted material took
+    // its rows with it.
     for table in ["material_chunks", "material_embedding_state"] {
         sqlx::query(&format!(
             "DELETE FROM {table} x USING materials m
@@ -339,7 +338,7 @@ pub(crate) async fn run_once(
 /// Coverage of the material index and the latest run (`materials` of the embedding status).
 pub async fn status(state: &AppState) -> sqlx::Result<Value> {
     let embedder = &state.embedder;
-    let (platform, embedded, chunks): (i64, i64, i64) = sqlx::query_as(&format!(
+    let (total, embedded, chunks): (i64, i64, i64) = sqlx::query_as(&format!(
         "SELECT COUNT(*),
                 COUNT(s.material_id) FILTER (WHERE s.model = $1 AND s.dims = $2),
                 COALESCE(SUM(s.chunk_count) FILTER (WHERE s.model = $1 AND s.dims = $2), 0)::bigint
@@ -360,7 +359,7 @@ pub async fn status(state: &AppState) -> sqlx::Result<Value> {
     .await?;
     let enabled = embedder.enabled();
     Ok(json!({
-        "platform_materials": platform,
+        "total": total,
         // Materials indexed with the current model; 0 while embeddings are off.
         "embedded": if enabled { embedded } else { 0 },
         "chunks": if enabled { chunks } else { 0 },
@@ -380,10 +379,16 @@ pub struct Similar {
     pub passage: String,
 }
 
-/// The [`VECTOR_CANDIDATES`] platform materials nearest to `query`, best first. `None` when
-/// embeddings are off, the query cannot be embedded within its time budget, nothing is indexed
-/// with the current model, or the lookup fails: the caller then searches by keyword only.
-pub async fn similar(db: &PgPool, embedder: &Embedder, query: &str) -> Option<Vec<Similar>> {
+/// The [`VECTOR_CANDIDATES`] materials nearest to `query`, best first: the platform's, or with
+/// `owner` only that teacher's own (nobody else's are ever read). `None` when embeddings are
+/// off, the query cannot be embedded within its time budget, nothing is indexed with the current
+/// model, or the lookup fails: the caller then searches by keyword only.
+pub async fn similar(
+    db: &PgPool,
+    embedder: &Embedder,
+    query: &str,
+    owner: Option<i64>,
+) -> Option<Vec<Similar>> {
     if !embedder.enabled() {
         return None;
     }
@@ -394,21 +399,25 @@ pub async fn similar(db: &PgPool, embedder: &Embedder, query: &str) -> Option<Ve
             return None;
         }
     };
-    let rows: sqlx::Result<Vec<(i64, f64, String)>> = sqlx::query_as(
+    let rows: sqlx::Result<Vec<(i64, f64, String)>> = sqlx::query_as(&format!(
         "SELECT best.material_id, best.similarity, substr(m.text, best.start_char + 1, best.char_len)
            FROM (SELECT DISTINCT ON (c.material_id) c.material_id, c.start_char, c.char_len,
                         1 - (c.embedding <=> $1::vector) AS similarity
                    FROM material_chunks c
+                   JOIN materials o ON o.id = c.material_id
                   WHERE c.model = $2 AND c.dims = $3
+                    AND CASE WHEN $5::bigint IS NULL THEN o.scope = '{SCOPE_PLATFORM}'
+                             ELSE o.scope = '{SCOPE_PERSONAL}' AND o.teacher_id = $5 END
                   ORDER BY c.material_id, c.embedding <=> $1::vector) best
            JOIN materials m ON m.id = best.material_id
           ORDER BY best.similarity DESC, best.material_id
           LIMIT $4",
-    )
+    ))
     .bind(vector_literal(&vector))
     .bind(embedder.model())
     .bind(embedder.dims() as i32)
     .bind(VECTOR_CANDIDATES)
+    .bind(owner)
     .fetch_all(db)
     .await;
     match rows {

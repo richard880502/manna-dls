@@ -802,10 +802,10 @@ async fn upload_material(app: &common::TestApp, token: &str, title: &str, text: 
     v["id"].as_i64().unwrap()
 }
 
-/// Waits until `n` platform materials are indexed and no run is in progress.
+/// Waits until `n` materials are indexed and no run is in progress.
 async fn materials_indexed(app: &common::TestApp, pi: &str, n: i64) -> Value {
     indexing(app, pi, |v| {
-        v["materials"]["platform_materials"] == n
+        v["materials"]["total"] == n
             && v["materials"]["embedded"] == n
             && !v["materials"]["job"].is_null()
     })
@@ -859,13 +859,13 @@ fn card(v: &Value, id: i64) -> &Value {
 }
 
 #[tokio::test]
-async fn platform_materials_are_embedded_in_chunks_and_kept_current() {
+async fn materials_are_embedded_in_chunks_and_kept_current() {
     let app = test_app!(with_fake);
     let pi = app.pi_token().await;
     let teacher = app.teacher("T-001", "general").await;
 
     // Three platform materials (one long, one with too little text for a passage) and one
-    // personal material, which is never embedded.
+    // personal material.
     let long: String = (1..=20)
         .map(|i| format!("第{i}段：") + &"這是一段測試用的長文，內容很多。".repeat(8))
         .collect::<Vec<_>>()
@@ -881,7 +881,7 @@ async fn platform_materials_are_embedded_in_chunks_and_kept_current() {
     let tiny = upload_material(&app, &pi, "極短測試教材", "太短了").await;
     app.paste(&teacher, "我的筆記", &long).await;
 
-    let v = materials_indexed(&app, &pi, 3).await;
+    let v = materials_indexed(&app, &pi, 4).await;
     assert_eq!(v["materials"]["job"]["trigger"], "edit");
     assert_eq!(v["materials"]["job"]["status"], "done");
     // The knowledge base status does not see the materials' runs: its job covers the seeded
@@ -904,7 +904,7 @@ async fn platform_materials_are_embedded_in_chunks_and_kept_current() {
     assert_eq!(count(big).await, expected);
     assert_eq!(count(small).await, 1);
     assert_eq!(count(tiny).await, 0);
-    assert_eq!(v["materials"]["chunks"], expected + 1);
+    assert_eq!(v["materials"]["chunks"], 2 * expected + 1);
     let personal: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM material_embedding_state s JOIN materials m ON m.id = s.material_id
           WHERE m.scope = 'personal'",
@@ -912,7 +912,7 @@ async fn platform_materials_are_embedded_in_chunks_and_kept_current() {
     .fetch_one(&app.db)
     .await
     .unwrap();
-    assert_eq!(personal, 0);
+    assert_eq!(personal, 1);
     let (start, len): (i32, i32) = sqlx::query_as(
         "SELECT start_char, char_len FROM material_chunks WHERE material_id = $1 AND seq = 1",
     )
@@ -966,10 +966,10 @@ async fn platform_materials_are_embedded_in_chunks_and_kept_current() {
     let (s, _) = app.post(REBUILD, Some(&pi), json!({ "force": true })).await;
     assert_eq!(s, StatusCode::ACCEPTED);
     let v = indexing(&app, &pi, |v| {
-        v["materials"]["job"]["trigger"] == "manual" && v["materials"]["job"]["total"] == 3
+        v["materials"]["job"]["trigger"] == "manual" && v["materials"]["job"]["total"] == 4
     })
     .await;
-    assert_eq!(v["materials"]["job"]["embedded"], 3);
+    assert_eq!(v["materials"]["job"]["embedded"], 4);
     let (s, _) = app
         .delete(&format!("/api/admin/library/{big}"), Some(&pi))
         .await;
@@ -1080,17 +1080,52 @@ async fn similar_materials_join_a_small_keyword_result_within_the_margin_and_say
     assert_eq!(v["total"], 3);
     assert!(!result_ids(&v).contains(&best) && !result_ids(&v).contains(&near));
     assert!(!v.to_string().contains("similar"), "{v}");
+}
 
-    // A teacher's own materials are not searched by similarity.
-    let mine = app.paste_id(&teacher, "我的停車筆記", &long_text).await;
+#[tokio::test]
+async fn own_materials_are_found_by_similarity_only_by_their_owner() {
+    let app = test_app!(with_fake);
+    let pi = app.pi_token().await;
+    let first = app.teacher("T-001", "general").await;
+    let second = app.teacher("T-002", "general").await;
+    let dims = EmbeddingConfig::fake().dims;
+    let long_text = "停放規定說明".repeat(30);
+
+    let mine = app.paste_id(&first, "我的停車筆記", &long_text).await;
+    let theirs = app.paste_id(&second, "別人的停車筆記", &long_text).await;
+    let platform = upload_material(&app, &pi, "停車須知", &long_text).await;
+    materials_indexed(&app, &pi, 3).await;
+
+    let query = fake_embedding(QUERY, dims);
+    // The others' are nearer by more than the margin: were they among the candidates, `mine`
+    // would not be found.
+    set_chunk_vectors(&app, mine, &at_similarity(&query, 0.8)).await;
+    set_chunk_vectors(&app, theirs, &at_similarity(&query, 0.9)).await;
+    set_chunk_vectors(&app, platform, &at_similarity(&query, 1.0)).await;
+
+    for (token, area, expected) in [
+        (&first, "mine", mine),
+        (&second, "mine", theirs),
+        (&first, "reference", platform),
+        (&pi, "reference", platform),
+    ] {
+        let v = search_materials(
+            &app,
+            token,
+            &format!("{MATERIALS}?area={area}&q={}", urlencode(QUERY)),
+        )
+        .await;
+        assert_eq!(result_ids(&v), [expected]);
+        assert_eq!(card(&v, expected)["match"]["fields"], json!(["similar"]));
+    }
+
     let v = search_materials(
         &app,
-        &teacher,
+        &pi,
         &format!("{MATERIALS}?area=mine&q={}", urlencode(QUERY)),
     )
     .await;
-    assert!(!result_ids(&v).contains(&mine));
-    assert!(!v.to_string().contains("similar"), "{v}");
+    assert!(result_ids(&v).is_empty());
 }
 
 async fn search_materials(app: &common::TestApp, token: &str, path: &str) -> Value {

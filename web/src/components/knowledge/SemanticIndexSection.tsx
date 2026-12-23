@@ -60,7 +60,7 @@ export function SemanticIndexSection({ revision }: { revision: number }) {
   const job = status.job;
   const materials = status.materials;
   const missing =
-    status.active_items - status.embedded + (materials.platform_materials - materials.embedded);
+    status.active_items - status.embedded + (materials.total - materials.embedded);
   return (
     <section className="section" aria-labelledby="kb-semantic-heading">
       {heading}
@@ -109,10 +109,10 @@ export function SemanticIndexSection({ revision }: { revision: number }) {
           <li className="row">
             <div>
               <h3>
-                {count(materials.platform_materials)} 份平台教材中 {count(materials.embedded)} 份已建立語意索引
+                {count(materials.total)} 份教材中 {count(materials.embedded)} 份已建立語意索引
               </h3>
               <p className="meta">
-                教材搜尋會一併找出內容相近的教材；只索引平台教材，老師自己的教材不會送到索引模型。共 {count(materials.chunks)} 段。
+                教材搜尋會一併找出內容相近的教材。包含平台教材和老師自己的教材；老師自己的教材只有本人搜尋得到。共 {count(materials.chunks)} 段。
                 {!running && materials.job?.status === "failed" &&
                   `上次建立在 ${count(materials.job.embedded)} / ${count(materials.job.total)} 份時中斷（${materials.job.error ?? "原因不明"}）。`}
               </p>

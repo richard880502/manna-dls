@@ -422,7 +422,6 @@ pub fn note(failed_pages: &[i32], pages: i32, skipped: usize) -> Option<String> 
 #[derive(sqlx::FromRow)]
 struct FinishRow {
     teacher_id: i64,
-    scope: String,
     paragraphs: Json<Vec<Paragraph>>,
     paragraph_seq: i32,
     ocr_pages: Option<Json<Vec<OcrPage>>>,
@@ -438,7 +437,7 @@ async fn finish(
 ) -> AppResult<()> {
     let mut tx = state.db.begin().await?;
     let row: Option<FinishRow> = sqlx::query_as(&format!(
-        "SELECT teacher_id, scope, paragraphs, paragraph_seq, ocr_pages FROM materials
+        "SELECT teacher_id, paragraphs, paragraph_seq, ocr_pages FROM materials
           WHERE {RUN_GUARD} FOR UPDATE"
     ))
     .bind(id)
@@ -451,7 +450,6 @@ async fn finish(
     let mut stored = row.ocr_pages.map(|p| p.0).unwrap_or_default();
     stored.sort_by_key(|p| p.page);
     let assembled = assemble(&stored);
-    let scope = row.scope.clone();
     let mut note = note(&assembled.failed_pages, pages, skipped);
     let extracted = Extracted::from_blocks(assembled.blocks, None);
     let (status, chars) = if assembled.read_pages == 0 {
@@ -537,8 +535,8 @@ async fn finish(
     )
     .await?;
     tx.commit().await?;
-    // The text of a platform material changed: its passages are embedded again.
-    if chars > 0 && scope == crate::materials::catalog::SCOPE_PLATFORM {
+    // The text of the material changed: its passages are embedded again.
+    if chars > 0 {
         crate::kb_embeddings::spawn_sync(state, "edit", None, false);
     }
     Ok(())
