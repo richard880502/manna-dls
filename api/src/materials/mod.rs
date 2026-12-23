@@ -20,6 +20,7 @@ pub mod exam;
 pub mod extract;
 pub mod ocr;
 pub mod pages;
+pub mod pictures;
 pub mod store;
 pub mod thumbnail;
 

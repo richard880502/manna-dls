@@ -19,11 +19,11 @@ use futures_util::StreamExt;
 use serde_json::json;
 use sqlx::types::Json;
 
-use super::client::{FakeHints, OcrError, PageImage, MAX_TOKENS, PROMPT};
+use super::client::{Ask, FakeHints, OcrError, PageImage};
 use super::html::{self, OcrPage};
 use super::render::{self, WorkDir};
 use super::{
-    pages_to_read, MODULE, MSG_DISABLED, MSG_NOT_OCRABLE, SOURCE_OCR, STATUS_DONE, STATUS_FAILED,
+    pages_to_read, MSG_DISABLED, MSG_NOT_OCRABLE, SOURCE_OCR, STATUS_DONE, STATUS_FAILED,
     STATUS_RUNNING,
 };
 use crate::ai::interactions::{
@@ -276,81 +276,100 @@ impl PageCtx<'_> {
                 }
             }
         };
-        Ok(match self.call(page, image).await? {
-            Ok(html) => OcrPage::read(page, &html),
-            Err(e) => OcrPage::failed(page, e.page_message()),
-        })
-    }
-
-    /// The model call, logged; once more after a timeout or a 5xx.
-    async fn call(&self, page: i32, image: &PageImage) -> AppResult<Result<String, OcrError>> {
-        let state = self.state;
-        let db = &state.db;
-        let meta = InteractionMeta {
-            teacher_id: self.teacher_id,
-            module: MODULE,
-            unit_id: None,
-            lesson_id: None,
-            scaffold_id: None,
-            prompt_version_id: None,
-            links: Default::default(),
-        };
-        let snapshot = json!({
-            "material_id": self.material_id,
-            "page": page,
-            "image": { "bytes": image.bytes.len(), "sha256": sha256_hex(&image.bytes),
-                       "content_type": image.mime },
-            "request": { "prompt": PROMPT, "max_tokens": MAX_TOKENS },
-        });
-        let hints = FakeHints {
-            filename: self.filename.clone(),
-            page,
-        };
-        let mut retry_of = None;
-        let mut attempt = 1;
-        loop {
-            let interaction = insert_interaction(
-                db,
-                &meta,
-                state.ocr.provider_name(),
-                state.ocr.model(),
-                &snapshot,
-                attempt,
-                retry_of,
+        Ok(
+            match ask_page(
+                self.state,
+                Ask::Text,
+                self.material_id,
+                self.teacher_id,
+                &self.filename,
+                page,
+                image,
             )
-            .await?;
-            let started = Instant::now();
-            let reply = state.ocr.read_page(image, &hints).await;
-            let latency_ms = elapsed_ms(started);
-            let finish = match &reply {
-                Ok(r) => Finish {
-                    status: "shown",
-                    output: Some(json!({ "chars": r.html.chars().count() })),
-                    citations: Vec::new(),
-                    check_results: None,
-                    model_version: r.model_version.clone(),
-                    error_detail: None,
-                    latency_ms,
-                },
-                Err(e) => Finish {
-                    status: e.interaction_status(),
-                    output: None,
-                    citations: Vec::new(),
-                    check_results: None,
-                    model_version: None,
-                    error_detail: Some(e.to_string()),
-                    latency_ms,
-                },
-            };
-            finish_interaction(db, interaction, finish).await?;
-            match reply {
-                Ok(r) => return Ok(Ok(r.html)),
-                Err(e) if attempt == 1 && e.retryable() => {
-                    retry_of = Some(interaction);
-                    attempt = 2;
-                }
-                Err(e) => return Ok(Err(e)),
+            .await?
+            {
+                Ok(html) => OcrPage::read(page, &html),
+                Err(e) => OcrPage::failed(page, e.page_message()),
+            },
+        )
+    }
+}
+
+/// One question about a page image, logged; asked once more after a timeout or a 5xx.
+pub(in crate::materials) async fn ask_page(
+    state: &AppState,
+    ask: Ask,
+    material_id: i64,
+    teacher_id: i64,
+    filename: &str,
+    page: i32,
+    image: &PageImage,
+) -> AppResult<Result<String, OcrError>> {
+    let db = &state.db;
+    let meta = InteractionMeta {
+        teacher_id,
+        module: ask.module(),
+        unit_id: None,
+        lesson_id: None,
+        scaffold_id: None,
+        prompt_version_id: None,
+        links: Default::default(),
+    };
+    let snapshot = json!({
+        "material_id": material_id,
+        "page": page,
+        "image": { "bytes": image.bytes.len(), "sha256": sha256_hex(&image.bytes),
+                   "content_type": image.mime },
+        "request": { "prompt": ask.prompt(), "max_tokens": ask.max_tokens() },
+    });
+    let hints = FakeHints {
+        filename: filename.to_owned(),
+        page,
+    };
+    let mut retry_of = None;
+    let mut attempt = 1;
+    loop {
+        let interaction = insert_interaction(
+            db,
+            &meta,
+            state.ocr.provider_name(),
+            state.ocr.model(ask),
+            &snapshot,
+            attempt,
+            retry_of,
+        )
+        .await?;
+        let started = Instant::now();
+        let reply = state.ocr.read_page(ask, image, &hints).await;
+        let latency_ms = elapsed_ms(started);
+        let finish = match &reply {
+            Ok(r) => Finish {
+                status: "shown",
+                output: Some(json!({ "chars": r.html.chars().count() })),
+                citations: Vec::new(),
+                check_results: None,
+                model_version: r.model_version.clone(),
+                error_detail: None,
+                latency_ms,
+            },
+            Err(e) => Finish {
+                status: e.interaction_status(),
+                output: None,
+                citations: Vec::new(),
+                check_results: None,
+                model_version: None,
+                error_detail: Some(e.to_string()),
+                latency_ms,
+            },
+        };
+        finish_interaction(db, interaction, finish).await?;
+        match reply {
+            Ok(r) => return Ok(Ok(r.html)),
+            Err(e) if attempt == 1 && e.retryable() => {
+                retry_of = Some(interaction);
+                attempt = 2;
             }
+            Err(e) => return Ok(Err(e)),
         }
     }
 }

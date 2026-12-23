@@ -5,8 +5,9 @@
 //!   and the teachers' own. A teacher's own are searched only by that teacher ([`similar`]);
 //!   the privacy page (`web/src/pages/PrivacyPage.tsx`) says that they are sent.
 //! * **Chunks**: a material is cut into passages of at most [`CHUNK_CHARS`] characters
-//!   ([`chunk_spans`]); each is embedded as `標題｜類別：passage` ([`embed_text`]). Search
-//!   takes each material's best passage.
+//!   ([`chunk_spans`]); each is embedded as `標題｜類別：passage` ([`embed_text`]). What the
+//!   pictures of a PDF show ([`crate::materials::pictures`]) is one more passage per page with
+//!   pictures. Search takes each material's best passage.
 //! * **Idempotent and resumable**, like [`crate::kb_embeddings`] (whose guard and retries it
 //!   shares): a material is current when its stored model, dimensions and content hash match,
 //!   and only the others are rebuilt. A material is rebuilt as a whole, in one transaction
@@ -24,11 +25,13 @@ use std::collections::HashSet;
 
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use sqlx::types::Json;
 use sqlx::PgPool;
 
 use crate::embedding::{vector_literal, Embedder};
 use crate::kb_embeddings::{embed_with_retries, finish, BATCH};
 use crate::materials::catalog::{PURPOSE_MATERIAL, SCOPE_PERSONAL, SCOPE_PLATFORM};
+use crate::materials::pictures::PagePictures;
 use crate::AppState;
 
 /// Longest passage, in characters. The chunker is mirrored by the evaluation of
@@ -61,7 +64,7 @@ const PASSAGE_CHARS: usize = 110;
 
 /// The rows the index covers (`m` is `materials`): every material with text, except the own
 /// materials of a disabled or deleted account.
-fn eligible() -> String {
+pub(crate) fn eligible() -> String {
     format!(
         "m.purpose = '{PURPOSE_MATERIAL}' AND btrim(m.text) <> ''
          AND (m.scope = '{SCOPE_PLATFORM}' OR NOT EXISTS (SELECT 1 FROM teachers t
@@ -123,6 +126,12 @@ fn passage(chars: &[char], (start, len): (usize, usize)) -> String {
     chars[start..start + len].iter().collect()
 }
 
+/// A passage of the index: a piece of the text (`span`), or what the pictures of a page show.
+struct Passage {
+    span: Option<(usize, usize)>,
+    picture: Option<String>,
+}
+
 /// `標題｜類別：passage`, whitespace runs collapsed to one space, cut at [`EMBED_CHARS`]. The
 /// title and the category say what kind of document a passage belongs to, which a passage of
 /// an exam paper often does not say itself.
@@ -136,11 +145,18 @@ pub fn embed_text(title: &str, category: &str, passage: &str) -> String {
     text.chars().take(EMBED_CHARS).collect()
 }
 
-/// SHA-256 of the recipe version, title, category and text.
-pub fn content_hash(title: &str, category: &str, text: &str) -> String {
+/// SHA-256 of the recipe version, title, category, text and, for every page of pictures, its
+/// page number and text. Without pictures this is unchanged, so nothing is rebuilt.
+pub fn content_hash(title: &str, category: &str, text: &str, pictures: &[PagePictures]) -> String {
     let mut h = Sha256::new();
     for part in [RECIPE_VERSION, title, category, text] {
         h.update(part.as_bytes());
+        h.update(b"\n");
+    }
+    for p in pictures {
+        h.update(p.page.to_string().as_bytes());
+        h.update(b"\n");
+        h.update(p.text.as_bytes());
         h.update(b"\n");
     }
     hex::encode(h.finalize())
@@ -154,6 +170,7 @@ struct MaterialRow {
     title: String,
     category: String,
     text: String,
+    pictures: Option<Json<Vec<PagePictures>>>,
     model: Option<String>,
     dims: Option<i32>,
     content_hash: Option<String>,
@@ -164,7 +181,7 @@ struct MaterialRow {
 /// keep the others from their turn.
 async fn pending(db: &PgPool, embedder: &Embedder, force: bool) -> sqlx::Result<Vec<i64>> {
     let rows: Vec<MaterialRow> = sqlx::query_as(&format!(
-        "SELECT m.id, m.title, m.category, m.text, s.model, s.dims, s.content_hash
+        "SELECT m.id, m.title, m.category, m.text, m.pictures, s.model, s.dims, s.content_hash
            FROM materials m
            LEFT JOIN material_embedding_state s ON s.material_id = m.id
           WHERE {}
@@ -176,7 +193,8 @@ async fn pending(db: &PgPool, embedder: &Embedder, force: bool) -> sqlx::Result<
     Ok(rows
         .into_iter()
         .filter_map(|r| {
-            let hash = content_hash(&r.title, &r.category, &r.text);
+            let pictures = r.pictures.as_deref().map_or(&[][..], Vec::as_slice);
+            let hash = content_hash(&r.title, &r.category, &r.text, pictures);
             let current = r.model.as_deref() == Some(embedder.model())
                 && r.dims == Some(embedder.dims() as i32)
                 && r.content_hash.as_deref() == Some(hash.as_str());
@@ -193,8 +211,9 @@ async fn index_material(
     id: i64,
 ) -> Result<(), String> {
     // Re-read because the text or eligibility may have changed since the run started.
-    let row: Option<(String, String, String)> = sqlx::query_as(&format!(
-        "SELECT m.title, m.category, m.text FROM materials m
+    type Row = (String, String, String, Option<Json<Vec<PagePictures>>>);
+    let row: Option<Row> = sqlx::query_as(&format!(
+        "SELECT m.title, m.category, m.text, m.pictures FROM materials m
           WHERE m.id = $1 AND {}",
         eligible()
     ))
@@ -202,15 +221,32 @@ async fn index_material(
     .fetch_optional(db)
     .await
     .map_err(|e| format!("database error: {e}"))?;
-    let Some((title, category, text)) = row else {
+    let Some((title, category, text, pictures)) = row else {
         return Ok(());
     };
-    let hash = content_hash(&title, &category, &text);
+    let pictures = pictures.map(|p| p.0).unwrap_or_default();
+    let hash = content_hash(&title, &category, &text, &pictures);
     let chars: Vec<char> = text.chars().collect();
-    let spans = chunk_spans(&text);
-    let texts: Vec<String> = spans
+    let spans = chunk_spans(&text).into_iter().map(|span| Passage {
+        span: Some(span),
+        picture: None,
+    });
+    let passages: Vec<Passage> = spans
+        .chain(pictures.iter().map(|p| Passage {
+            span: None,
+            picture: Some(format!("第 {} 頁的圖：{}", p.page, p.text)),
+        }))
+        .collect();
+    let texts: Vec<String> = passages
         .iter()
-        .map(|&span| embed_text(&title, &category, &passage(&chars, span)))
+        .map(|p| match (&p.picture, p.span) {
+            (Some(picture), _) => embed_text(&title, &category, picture),
+            (None, span) => embed_text(
+                &title,
+                &category,
+                &passage(&chars, span.unwrap_or_default()),
+            ),
+        })
         .collect();
     let mut vectors: Vec<Vec<f32>> = Vec::with_capacity(texts.len());
     for batch in texts.chunks(BATCH) {
@@ -220,7 +256,7 @@ async fn index_material(
                 .map_err(|e| e.to_string())?,
         );
     }
-    store(db, embedder, job_id, id, &hash, &spans, &vectors)
+    store(db, embedder, job_id, id, &hash, &passages, &vectors)
         .await
         .map_err(|e| format!("database error: {e}"))
 }
@@ -231,12 +267,14 @@ async fn store(
     job_id: i64,
     id: i64,
     hash: &str,
-    spans: &[(usize, usize)],
+    passages: &[Passage],
     vectors: &[Vec<f32>],
 ) -> sqlx::Result<()> {
-    let seqs: Vec<i32> = (0..spans.len() as i32).collect();
-    let starts: Vec<i32> = spans.iter().map(|s| s.0 as i32).collect();
-    let lens: Vec<i32> = spans.iter().map(|s| s.1 as i32).collect();
+    let seqs: Vec<i32> = (0..passages.len() as i32).collect();
+    let spans = || passages.iter().map(|p| p.span);
+    let starts: Vec<Option<i32>> = spans().map(|s| s.map(|s| s.0 as i32)).collect();
+    let lens: Vec<Option<i32>> = spans().map(|s| s.map(|s| s.1 as i32)).collect();
+    let pictures: Vec<Option<&str>> = passages.iter().map(|p| p.picture.as_deref()).collect();
     let literals: Vec<String> = vectors.iter().map(|v| vector_literal(v)).collect();
     let mut tx = db.begin().await?;
     sqlx::query("DELETE FROM material_chunks WHERE material_id = $1")
@@ -244,10 +282,10 @@ async fn store(
         .execute(&mut *tx)
         .await?;
     sqlx::query(
-        "INSERT INTO material_chunks (material_id, seq, start_char, char_len, model, dims, embedding)
-         SELECT $1, t.seq, t.start_char, t.char_len, $2, $3, t.embedding::vector
-           FROM UNNEST($4::int[], $5::int[], $6::int[], $7::text[])
-                AS t(seq, start_char, char_len, embedding)",
+        "INSERT INTO material_chunks (material_id, seq, start_char, char_len, picture, model, dims, embedding)
+         SELECT $1, t.seq, t.start_char, t.char_len, t.picture, $2, $3, t.embedding::vector
+           FROM UNNEST($4::int[], $5::int[], $6::int[], $7::text[], $8::text[])
+                AS t(seq, start_char, char_len, picture, embedding)",
     )
     .bind(id)
     .bind(embedder.model())
@@ -255,6 +293,7 @@ async fn store(
     .bind(&seqs)
     .bind(&starts)
     .bind(&lens)
+    .bind(&pictures)
     .bind(&literals)
     .execute(&mut *tx)
     .await?;
@@ -270,7 +309,7 @@ async fn store(
     .bind(embedder.model())
     .bind(embedder.dims() as i32)
     .bind(hash)
-    .bind(spans.len() as i32)
+    .bind(passages.len() as i32)
     .execute(&mut *tx)
     .await?;
     sqlx::query("UPDATE embedding_jobs SET embedded = embedded + 1 WHERE id = $1")
@@ -408,9 +447,10 @@ pub async fn similar(
         }
     };
     let rows: sqlx::Result<Vec<(i64, f64, String)>> = sqlx::query_as(&format!(
-        "SELECT best.material_id, best.similarity, substr(m.text, best.start_char + 1, best.char_len)
+        "SELECT best.material_id, best.similarity,
+                COALESCE(best.picture, substr(m.text, best.start_char + 1, best.char_len))
            FROM (SELECT DISTINCT ON (c.material_id) c.material_id, c.start_char, c.char_len,
-                        1 - (c.embedding <=> $1::vector) AS similarity
+                        c.picture, 1 - (c.embedding <=> $1::vector) AS similarity
                    FROM material_chunks c
                    JOIN materials o ON o.id = c.material_id
                   WHERE c.model = $2 AND c.dims = $3
@@ -567,15 +607,15 @@ mod tests {
 
     #[test]
     fn the_hash_covers_title_category_and_text() {
-        let base = content_hash("t", "c", "x");
-        assert_eq!(base, content_hash("t", "c", "x"));
+        let base = content_hash("t", "c", "x", &[]);
+        assert_eq!(base, content_hash("t", "c", "x", &[]));
         assert_eq!(base.len(), 64);
         for other in [
-            content_hash("t2", "c", "x"),
-            content_hash("t", "c2", "x"),
-            content_hash("t", "c", "y"),
+            content_hash("t2", "c", "x", &[]),
+            content_hash("t", "c2", "x", &[]),
+            content_hash("t", "c", "y", &[]),
             // The parts do not run together.
-            content_hash("tc", "", "x"),
+            content_hash("tc", "", "x", &[]),
         ] {
             assert_ne!(base, other);
         }
