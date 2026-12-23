@@ -175,12 +175,7 @@ pub(super) async fn supplied(
     if paragraphs.is_empty() {
         return Err(AppError::bad_request("這份素材沒有可以用的文字。"));
     }
-    let title = row.title.trim();
-    let title = if title.is_empty() {
-        "未命名教材".to_string()
-    } else {
-        title.to_string()
-    };
+    let title = crate::materials::shown_title(&row.title).to_string();
     Ok(Supplied {
         material_id: row.id,
         title,

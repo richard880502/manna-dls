@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{AppError, AppResult};
 use crate::lesson_text::{assign_paragraph_ids, split_paragraphs, Paragraph};
 use crate::materials::store::{self as material_store, MaterialText, MSG_BAD_SELECTION};
-use crate::materials::PastedMaterial;
+use crate::materials::{shown_title, PastedMaterial};
 use crate::text::clip_chars;
 use crate::worksheet::MAX_TITLE_CHARS;
 
@@ -248,11 +248,7 @@ impl Material {
 
     /// The title the prompts and the teacher see: 「未命名教材」 when there is none.
     pub fn display_title(&self) -> String {
-        if self.title.trim().is_empty() {
-            "未命名教材".to_string()
-        } else {
-            self.title.trim().to_string()
-        }
+        shown_title(&self.title).to_string()
     }
 
     /// `[第 n 段] text` paragraphs, every one of them however many there are.

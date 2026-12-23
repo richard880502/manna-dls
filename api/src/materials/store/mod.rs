@@ -17,8 +17,8 @@ use super::detect;
 use super::extract::{self, Extracted, TextStatus};
 use super::ocr::{self, MaterialOcr};
 use super::{
-    allowed_extensions_label, clean_filename, content_matches, file_type_for_name, FileType, Kind,
-    MAX_PASTED_CHARS, MSG_MATERIAL_NOT_FOUND, MSG_NO_TEXT, TEACHER_MAX_MATERIALS,
+    allowed_extensions_label, clean_filename, content_matches, file_type_for_name, shown_title,
+    FileType, Kind, MAX_PASTED_CHARS, MSG_MATERIAL_NOT_FOUND, MSG_NO_TEXT, TEACHER_MAX_MATERIALS,
     TEACHER_QUOTA_BYTES,
 };
 use super::{catalog, pages, thumbnail, valid_link, MAX_SOURCE_NOTE_CHARS, MAX_TITLE_CHARS};
@@ -155,11 +155,7 @@ impl From<MaterialRow> for MaterialText {
 impl MaterialText {
     /// 「name（N 段，M 字）」: never the text itself, since the label is stored with job results.
     pub fn label(&self) -> String {
-        let name = if self.title.trim().is_empty() {
-            "未命名教材"
-        } else {
-            self.title.trim()
-        };
+        let name = shown_title(&self.title);
         format!(
             "{name}（{} 段，{} 字）",
             self.paragraphs.len(),
