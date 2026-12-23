@@ -104,15 +104,12 @@ async fn setup(app: &common::TestApp, t: &str, marker: &str) -> (i64, Value) {
         .post_csv("/api/admin/vocabulary/import", Some(&pi), &vocabulary_csv())
         .await;
     assert!(s == StatusCode::OK || s == StatusCode::CONFLICT, "{s} {v}");
-    let (s, ws) = app
-        .post(
-            "/api/worksheets",
-            Some(t),
+    let id = app
+        .create_worksheet(
+            t,
             json!({ "material": { "title": "The Farm", "text": MATERIAL } }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{ws}");
-    let id = ws["id"].as_i64().unwrap();
     let (s, v) = app
         .put(
             &format!("/api/worksheets/{id}"),

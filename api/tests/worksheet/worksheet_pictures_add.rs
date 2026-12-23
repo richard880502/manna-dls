@@ -19,15 +19,11 @@ use common::Part;
 // ---------------------------------------------------------------- harness
 
 async fn direct(app: &common::TestApp, t: &str, text: &str) -> i64 {
-    let (s, v) = app
-        .post(
-            "/api/worksheets",
-            Some(t),
-            json!({ "material": { "title": "The Umbrella Stand", "text": text } }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    v["id"].as_i64().unwrap()
+    app.create_worksheet(
+        t,
+        json!({ "material": { "title": "The Umbrella Stand", "text": text } }),
+    )
+    .await
 }
 
 async fn sheet(app: &common::TestApp, t: &str, id: i64, audience: &str) -> Value {

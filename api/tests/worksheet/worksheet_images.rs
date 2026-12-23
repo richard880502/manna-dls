@@ -22,15 +22,11 @@ use common::Part;
 // ---------------------------------------------------------------- harness
 
 async fn direct(app: &common::TestApp, t: &str, text: &str) -> i64 {
-    let (s, v) = app
-        .post(
-            "/api/worksheets",
-            Some(t),
-            json!({ "material": { "title": "The Umbrella Stand", "text": text } }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    v["id"].as_i64().unwrap()
+    app.create_worksheet(
+        t,
+        json!({ "material": { "title": "The Umbrella Stand", "text": text } }),
+    )
+    .await
 }
 
 async fn sheet(app: &common::TestApp, t: &str, id: i64, audience: &str) -> Value {
@@ -853,15 +849,7 @@ async fn open_pictures_are_resumed_or_failed_after_a_restart() {
 
 /// A worksheet whose teacher asked for these pictures, generated.
 async fn asked(app: &common::TestApp, t: &str, text: &str, settings: Value) -> (i64, Value) {
-    let (s, v) = app
-        .post(
-            "/api/worksheets",
-            Some(t),
-            json!({ "material": { "title": "The Umbrella Stand", "text": text }, "settings": settings }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    let id = v["id"].as_i64().unwrap();
+    let id = app.create_worksheet(t, json!({ "material": { "title": "The Umbrella Stand", "text": text }, "settings": settings })).await;
     let state = app.generate_and_wait(t, id).await;
     (id, state)
 }

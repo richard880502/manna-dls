@@ -9,22 +9,18 @@ use serde_json::{json, Value};
 use common::fixtures::passage;
 
 async fn made(app: &common::TestApp, t: &str) -> i64 {
-    let (s, v) = app
-        .post(
-            "/api/worksheets",
-            Some(t),
-            json!({
-                "material": { "title": "The Umbrella Stand", "text": passage("") },
-                "settings": {
-                    "output": "comprehension", "bloom": ["remember", "understand"],
-                    "question_count": 4, "answer_formats": ["選擇題", "簡答題"],
-                    "language_objective": "Students use because and so to explain."
-                },
-            }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    v["id"].as_i64().unwrap()
+    app.create_worksheet(
+        t,
+        json!({
+            "material": { "title": "The Umbrella Stand", "text": passage("") },
+            "settings": {
+                "output": "comprehension", "bloom": ["remember", "understand"],
+                "question_count": 4, "answer_formats": ["選擇題", "簡答題"],
+                "language_objective": "Students use because and so to explain."
+            },
+        }),
+    )
+    .await
 }
 
 async fn differentiate(app: &common::TestApp, t: &str, id: i64) -> (StatusCode, Value) {

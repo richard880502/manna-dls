@@ -113,10 +113,9 @@ async fn private_worksheet(app: &common::TestApp, t: &str) -> i64 {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{class}");
-    let (s, v) = app
-        .post(
-            "/api/worksheets",
-            Some(t),
+    let id = app
+        .create_worksheet(
+            t,
             json!({
                 "lesson_id": lesson, "class_id": class["id"],
                 "material": {"title": "The Umbrella Stand", "text": P.join("\n\n"),
@@ -125,8 +124,6 @@ async fn private_worksheet(app: &common::TestApp, t: &str) -> i64 {
             }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    let id = v["id"].as_i64().unwrap();
     // The teacher's own seed idea (the brief) stays hers.
     let (s, v) = app
         .put(
@@ -137,14 +134,7 @@ async fn private_worksheet(app: &common::TestApp, t: &str) -> i64 {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    app.start_generate(t, id).await;
     app.wait_worksheet_jobs(t, id).await;
     id
 }
@@ -1819,26 +1809,16 @@ async fn a_copy_does_not_carry_the_pictures_the_author_asked_for() {
     switch(&app, true).await;
     let owner = app.teacher("T-OWNER", "general").await;
     let other = app.teacher("T-OTHER", "general").await;
-    let (s, v) = app
-        .post(
-            "/api/worksheets",
-            Some(&owner),
+    let ws = app
+        .create_worksheet(
+            &owner,
             json!({
                 "material": {"title": "Asked Pictures", "text": P.join("\n\n")},
                 "settings": {"pictures": [{"place": "warmup", "what": "SECRET-PICTURE-WORDS"}]},
             }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    let ws = v["id"].as_i64().unwrap();
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{ws}/generate"),
-            Some(&owner),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    app.start_generate(&owner, ws).await;
     app.wait_worksheet_jobs(&owner, ws).await;
     let (_, v) = app
         .get(&format!("/api/worksheets/{ws}"), Some(&owner))

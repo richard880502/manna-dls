@@ -55,23 +55,10 @@ fn material() -> Value {
 
 /// A standalone worksheet, generated.
 async fn worksheet(app: &common::TestApp, t: &str) -> i64 {
-    let (s, v) = app
-        .post(
-            "/api/worksheets",
-            Some(t),
-            json!({ "material": material() }),
-        )
+    let id = app
+        .create_worksheet(t, json!({ "material": material() }))
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    let id = v["id"].as_i64().unwrap();
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    app.start_generate(t, id).await;
     app.wait_worksheet_jobs(t, id).await;
     id
 }

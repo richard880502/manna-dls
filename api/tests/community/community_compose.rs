@@ -35,17 +35,8 @@ async fn make_with(
     for (k, v) in extra.as_object().unwrap() {
         body[k] = v.clone();
     }
-    let (s, v) = app.post("/api/worksheets", Some(t), body).await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    let id = v["id"].as_i64().unwrap();
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let id = app.create_worksheet(t, body).await;
+    app.start_generate(t, id).await;
     app.wait_worksheet_jobs(t, id).await;
     // The title is the worksheet's own, and every block carries it so that a taken block can be
     // told from the same block of another worksheet.
@@ -1414,15 +1405,11 @@ async fn nothing_that_belongs_to_the_owners_comes_along() {
 
 /// A worksheet that was made but never generated.
 async fn empty_sheet(app: &common::TestApp, t: &str) -> i64 {
-    let (s, v) = app
-        .post(
-            "/api/worksheets",
-            Some(t),
-            json!({"material": {"title": "Empty", "text": passage("")}}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    v["id"].as_i64().unwrap()
+    app.create_worksheet(
+        t,
+        json!({"material": {"title": "Empty", "text": passage("")}}),
+    )
+    .await
 }
 
 async fn sources_row(app: &common::TestApp, copy: i64) -> Vec<(i64, Option<String>)> {

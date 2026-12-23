@@ -10,24 +10,13 @@ use common::fixtures::{passage, UMBRELLA_2};
 use serde_json::{json, Value};
 
 async fn generated(app: &common::TestApp, t: &str) -> (i64, Value) {
-    let (s, v) = app
-        .post(
-            "/api/worksheets",
-            Some(t),
+    let id = app
+        .create_worksheet(
+            t,
             json!({ "material": { "title": "The Umbrella Stand", "text": passage("") } }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    let id = v["id"].as_i64().unwrap();
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let st = app.wait_worksheet(t, id).await;
+    let st = app.generate_and_wait(t, id).await;
     // The first activity block gets questions of the teacher's own until it has three.
     let mut content = st["content"].clone();
     let block = content["blocks"]
@@ -1019,15 +1008,7 @@ async fn open_notes_for_ai_reach_a_new_generation_of_the_worksheet() {
         json!({ "block_id": block_id, "note": "私人筆記", "share_with_ai": false }),
     )
     .await;
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let st = app.wait_worksheet(&t, id).await;
+    let st = app.generate_and_wait(&t, id).await;
     let users = users_of(&app, "worksheet_tasks").await;
     let last = users.last().unwrap();
     assert!(last.contains("多一點推論題"), "{last}");

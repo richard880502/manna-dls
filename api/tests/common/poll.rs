@@ -34,8 +34,8 @@ impl TestApp {
         panic!("timed out waiting for {what}: GET {path}; last response: {last}");
     }
 
-    /// Starts generation of a worksheet (202) and waits for its jobs to finish.
-    pub async fn generate_and_wait(&self, token: &str, id: i64) -> Value {
+    /// Starts generation of a worksheet (202) and returns the response.
+    pub async fn start_generate(&self, token: &str, id: i64) -> Value {
         let (s, v) = self
             .post(
                 &format!("/api/worksheets/{id}/generate"),
@@ -44,6 +44,12 @@ impl TestApp {
             )
             .await;
         assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+        v
+    }
+
+    /// Starts generation of a worksheet and waits for its jobs to finish.
+    pub async fn generate_and_wait(&self, token: &str, id: i64) -> Value {
+        self.start_generate(token, id).await;
         self.wait_worksheet(token, id).await
     }
 

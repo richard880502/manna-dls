@@ -9,7 +9,6 @@
 use crate::common;
 
 use std::collections::HashSet;
-use std::time::Duration;
 
 use axum::http::StatusCode;
 use manna_api::config::Config;
@@ -509,26 +508,7 @@ async fn teachers_use_platform_materials_and_templates_in_worksheets_and_prep_se
     assert_eq!(ws["material"]["source"]["kind"], "library");
     assert_eq!(ws["material"]["source"]["material_id"], reference);
     assert_eq!(ws["template"]["id"], tpl);
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{ws_id}/generate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let generated = loop {
-        let (_, jobs) = app
-            .get(&format!("/api/worksheets/{ws_id}/jobs"), Some(&t))
-            .await;
-        if jobs["running"] == false {
-            break app
-                .get(&format!("/api/worksheets/{ws_id}"), Some(&t))
-                .await
-                .1;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    };
+    let generated = app.generate_and_wait(&t, ws_id).await;
     let blocks = generated["content"]["blocks"].as_array().unwrap();
     assert!(
         blocks.iter().any(|b| b["template_section_id"].is_string()),
@@ -557,15 +537,7 @@ async fn teachers_use_platform_materials_and_templates_in_worksheets_and_prep_se
     assert_eq!(session["material"]["id"], reference);
     assert_eq!(session["template"]["id"], tpl);
     let sid = id(&session);
-    let done = loop {
-        let (_, v) = app
-            .get(&format!("/api/prep-sessions/{sid}"), Some(&t))
-            .await;
-        if v["running"] == false {
-            break v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    };
+    let done = app.wait_session(&t, sid).await;
     let turn = &done["turns"][0];
     assert_eq!(turn["status"], "done", "{done}");
     assert!(turn["worksheet"]["id"].is_i64());
@@ -586,16 +558,8 @@ async fn teachers_use_platform_materials_and_templates_in_worksheets_and_prep_se
         .unwrap();
     assert_eq!(templates, 1, "no new extraction");
     let sid = id(&session);
-    loop {
-        let (_, v) = app
-            .get(&format!("/api/prep-sessions/{sid}"), Some(&t))
-            .await;
-        if v["running"] == false {
-            assert_eq!(v["turns"][0]["status"], "done", "{v}");
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    let v = app.wait_session(&t, sid).await;
+    assert_eq!(v["turns"][0]["status"], "done", "{v}");
     // The platform sample stays a platform sample.
     let (_, s_row) = app.get(&format!("/api/materials/{sample}"), Some(&t)).await;
     assert_eq!(

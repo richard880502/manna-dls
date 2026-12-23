@@ -2821,14 +2821,7 @@ async fn a_watched_worksheet_rings_the_bell_once_and_opening_it_reads_it() {
         .as_i64()
         .unwrap();
 
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    app.start_generate(&t, id).await;
 
     // Watched as the page watches it: asking about the jobs, which does not open the worksheet.
     let mut running = true;

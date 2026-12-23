@@ -32,20 +32,10 @@ async fn stepwise_worksheet(app: &common::TestApp, t: &str) -> (i64, i64, i64) {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let (s, ws) = app
-        .post("/api/worksheets", Some(t), json!({ "lesson_id": lesson }))
+    let id = app
+        .create_worksheet(t, json!({ "lesson_id": lesson }))
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{ws}");
-    let id = ws["id"].as_i64().unwrap();
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = app.wait_worksheet(t, id).await;
+    let done = app.generate_and_wait(t, id).await;
     assert_eq!(done["generated"], true, "{done}");
     assert_eq!(done["prep_session_id"], Value::Null);
     (unit, lesson, id)

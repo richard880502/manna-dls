@@ -474,6 +474,12 @@ impl TestApp {
         v["id"].as_i64().unwrap()
     }
 
+    pub async fn create_worksheet(&self, token: &str, body: Value) -> i64 {
+        let (s, v) = self.post("/api/worksheets", Some(token), body).await;
+        assert_eq!(s, StatusCode::CREATED, "{v}");
+        v["id"].as_i64().unwrap()
+    }
+
     pub async fn create_lesson(&self, token: &str, unit_id: i64, title: &str) -> i64 {
         let (s, v) = self
             .post(

@@ -11,18 +11,10 @@ use serde_json::{json, Value};
 use common::fixtures::{UMBRELLA_1 as P1, UMBRELLA_2 as P2, UMBRELLA_3 as P3};
 
 async fn made(app: &common::TestApp, t: &str, marker: &str, settings: Value) -> i64 {
-    let (s, v) = app
-        .post(
-            "/api/worksheets",
-            Some(t),
-            json!({
+    app.create_worksheet(t, json!({
                 "material": { "title": "The Umbrella Stand", "text": format!("{P1}\n\n{P2}\n\n{P3} {marker}") },
                 "settings": settings,
-            }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    v["id"].as_i64().unwrap()
+            })).await
 }
 
 async fn sheet(app: &common::TestApp, t: &str, id: i64, audience: &str) -> Value {

@@ -1022,15 +1022,7 @@ async fn a_worksheet_from_the_sop_uses_the_choices_made_in_the_steps_and_asks_no
 
     // Generating needs nothing more from the teacher, and the sheet has no exit ticket.
     let ws_id = ws["id"].as_i64().unwrap();
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{ws_id}/generate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = app.wait_worksheet(&t, ws_id).await;
+    let done = app.generate_and_wait(&t, ws_id).await;
     for block in done["content"]["blocks"].as_array().unwrap() {
         let items = block["items"].as_array().unwrap();
         assert!(!items.is_empty(), "{block}");
@@ -1067,13 +1059,7 @@ async fn a_worksheet_from_the_sop_uses_the_choices_made_in_the_steps_and_asks_no
     assert_eq!(s, StatusCode::CREATED, "{direct}");
     assert_eq!(direct["settings"]["skip_exit_ticket"], false);
     let direct_id = direct["id"].as_i64().unwrap();
-    app.post(
-        &format!("/api/worksheets/{direct_id}/generate"),
-        Some(&t),
-        json!({}),
-    )
-    .await;
-    let direct_done = app.wait_worksheet(&t, direct_id).await;
+    let direct_done = app.generate_and_wait(&t, direct_id).await;
     let direct_kinds: Vec<&str> = direct_done["content"]["blocks"]
         .as_array()
         .unwrap()
@@ -1112,14 +1098,7 @@ async fn a_run_without_an_exit_ticket_is_running_until_its_worksheet_is_saved() 
         .execute(&mut *lock)
         .await
         .unwrap();
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{ws_id}/generate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    app.start_generate(&t, ws_id).await;
     let mut waiting = false;
     for _ in 0..1000 {
         waiting = sqlx::query_scalar(

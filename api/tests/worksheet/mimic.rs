@@ -601,20 +601,11 @@ async fn a_long_worksheet_like_text_is_no_longer_refused() {
     assert!(!error.contains("超過"), "{error}");
 
     // The worksheet generator starts as well.
-    let (s, v) = app
-        .post(
-            "/api/worksheets",
-            Some(&t),
+    let id = app
+        .create_worksheet(
+            &t,
             json!({ "material": { "title": "L3 Worksheet", "text": long_worksheet() } }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{}/generate", v["id"]),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    app.start_generate(&t, id).await;
 }

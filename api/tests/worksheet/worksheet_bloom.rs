@@ -36,8 +36,7 @@ async fn create(app: &common::TestApp, t: &str, body: Value) -> (StatusCode, Val
 
 /// A worksheet made directly from the passage, with the given partial settings and request.
 async fn made(app: &common::TestApp, t: &str, marker: &str, settings: Value, request: &str) -> i64 {
-    let (s, v) = create(
-        app,
+    app.create_worksheet(
         t,
         json!({
             "material": { "title": "The Umbrella Stand", "text": passage(marker) },
@@ -45,9 +44,7 @@ async fn made(app: &common::TestApp, t: &str, marker: &str, settings: Value, req
             "request": request,
         }),
     )
-    .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    v["id"].as_i64().unwrap()
+    .await
 }
 
 async fn sheet(app: &common::TestApp, t: &str, id: i64, level: &str, audience: &str) -> Value {

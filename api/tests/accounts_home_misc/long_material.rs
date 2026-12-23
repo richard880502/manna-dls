@@ -146,14 +146,7 @@ async fn a_worksheet_can_use_only_some_paragraphs_of_a_long_material() {
     assert_eq!(ws["material"]["paragraphs"].as_array().unwrap().len(), 50);
 
     // 50 paragraphs generate: no refusal.
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{wid}/generate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    app.start_generate(&t, wid).await;
     app.wait_worksheet_jobs(&t, wid).await;
 
     // Pick paragraphs 10..=15 for this worksheet.
@@ -172,14 +165,7 @@ async fn a_worksheet_can_use_only_some_paragraphs_of_a_long_material() {
             .len(),
         6
     );
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{wid}/generate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    app.start_generate(&t, wid).await;
     app.wait_worksheet_jobs(&t, wid).await;
     // The library material is untouched.
     let (_, again) = app

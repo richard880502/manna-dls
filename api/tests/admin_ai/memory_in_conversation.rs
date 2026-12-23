@@ -710,24 +710,13 @@ async fn a_block_revision_instruction_can_offer_a_habit() {
     let app = test_app!();
     let t = app.teacher("T-REVISE", "general").await;
     switch(&app, true).await;
-    let (s, ws) = app
-        .post(
-            "/api/worksheets",
-            Some(&t),
+    let id = app
+        .create_worksheet(
+            &t,
             json!({ "material": { "title": "The Umbrella Stand", "text": short_passage() } }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{ws}");
-    let id = ws["id"].as_i64().unwrap();
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let state = app.wait_worksheet(&t, id).await;
+    let state = app.generate_and_wait(&t, id).await;
     let block = state["content"]["blocks"]
         .as_array()
         .unwrap()

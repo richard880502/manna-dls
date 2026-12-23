@@ -27,10 +27,9 @@ async fn class(app: &common::TestApp, t: &str, profile: &str) -> i64 {
 }
 
 async fn generated(app: &common::TestApp, t: &str, class: i64, settings: Value) -> (i64, Value) {
-    let (s, v) = app
-        .post(
-            "/api/worksheets",
-            Some(t),
+    let id = app
+        .create_worksheet(
+            t,
             json!({
                 "class_id": class,
                 "material": { "title": "The Umbrella Stand", "text": passage("") },
@@ -38,8 +37,6 @@ async fn generated(app: &common::TestApp, t: &str, class: i64, settings: Value) 
             }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    let id = v["id"].as_i64().unwrap();
     let state = app.generate_and_wait(t, id).await;
     assert_eq!(state["generated"], true, "{state}");
     (id, state)
