@@ -486,9 +486,10 @@ async fn a_tiered_worksheet_made_before_the_redesign_still_opens_and_exports() {
     for level in ["basic", "standard", "advanced"] {
         for audience in ["student", "teacher"] {
             for format in ["docx", "pdf"] {
-                let r = app
-                    .get_raw(&format!("/api/worksheets/{id}/export?format={format}&level={level}&audience={audience}"), &t)
-                    .await;
+                let path = format!(
+                    "/api/worksheets/{id}/export?format={format}&level={level}&audience={audience}"
+                );
+                let r = app.get_raw(&path, &t).await;
                 // The teacher PDF needs a CJK font for the Bloom tags (409 without one).
                 assert!(
                     r.status == StatusCode::OK

@@ -835,7 +835,11 @@ async fn open_pictures_are_resumed_or_failed_after_a_restart() {
 
 /// A worksheet whose teacher asked for these pictures, generated.
 async fn asked(app: &common::TestApp, t: &str, text: &str, settings: Value) -> (i64, Value) {
-    let id = app.create_worksheet(t, json!({ "material": { "title": "The Umbrella Stand", "text": text }, "settings": settings })).await;
+    let body = json!({
+        "material": { "title": "The Umbrella Stand", "text": text },
+        "settings": settings,
+    });
+    let id = app.create_worksheet(t, body).await;
     let state = app.generate_and_wait(t, id).await;
     (id, state)
 }

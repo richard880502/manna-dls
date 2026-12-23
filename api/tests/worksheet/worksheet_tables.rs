@@ -12,10 +12,12 @@ use common::fixtures::docx_xml;
 use common::fixtures::{UMBRELLA_1 as P1, UMBRELLA_2 as P2, UMBRELLA_3 as P3};
 
 async fn made(app: &common::TestApp, t: &str, marker: &str, settings: Value) -> i64 {
-    app.create_worksheet(t, json!({
-                "material": { "title": "The Umbrella Stand", "text": format!("{P1}\n\n{P2}\n\n{P3} {marker}") },
-                "settings": settings,
-            })).await
+    let text = format!("{P1}\n\n{P2}\n\n{P3} {marker}");
+    let body = json!({
+        "material": { "title": "The Umbrella Stand", "text": text },
+        "settings": settings,
+    });
+    app.create_worksheet(t, body).await
 }
 
 async fn export(app: &common::TestApp, t: &str, id: i64, format: &str) -> Vec<u8> {

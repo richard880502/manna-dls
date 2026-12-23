@@ -63,10 +63,9 @@ async fn kit_raw(
     turn_id: i64,
     query: &str,
 ) -> common::RawResponse {
-    download_raw(
-        app,
-        t,
+    app.get_raw(
         &format!("/api/prep-sessions/{id}/turns/{turn_id}/kit{query}"),
+        t,
     )
     .await
 }
@@ -78,16 +77,11 @@ async fn activity_raw(
     turn_id: i64,
     query: &str,
 ) -> common::RawResponse {
-    download_raw(
-        app,
-        t,
+    app.get_raw(
         &format!("/api/prep-sessions/{id}/turns/{turn_id}/activity{query}"),
+        t,
     )
     .await
-}
-
-async fn download_raw(app: &common::TestApp, t: &str, path: &str) -> common::RawResponse {
-    app.get_raw(path, t).await
 }
 
 // ---------------------------------------------------------------- comprehension and tiered
@@ -619,9 +613,13 @@ async fn a_kit_makes_a_plan_and_a_tiered_worksheet_and_exports_them() {
     let app = test_app!();
     let t = app.teacher("T-PB-5", "general").await;
     let other = app.teacher("T-PB-6", "general").await;
-    let session = app.create_prep_session(&t, json!({ "kind": "kit", "request": "教學套件", "material": material(""),
-                "options": { "bloom_counts": { "remember": 2, "understand": 1, "analyze": 1, "create": 1 } } }))
-    .await;
+    let body = json!({
+        "kind": "kit",
+        "request": "教學套件",
+        "material": material(""),
+        "options": { "bloom_counts": { "remember": 2, "understand": 1, "analyze": 1, "create": 1 } },
+    });
+    let session = app.create_prep_session(&t, body).await;
     let id = sid(&session);
     let first = last(&session);
     assert_eq!(first["kind"], "kit");

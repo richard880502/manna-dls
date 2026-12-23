@@ -210,12 +210,12 @@ async fn a_ready_template_of_the_sample_is_reused() {
 
     // The article carries FAKE_TPL_BAD_BLOOM: the first item of each block gets a level outside
     // the six, which the server drops.
-    let started = app.create_prep_session(&t, json!({
-            "kind": "worksheet",
-            "material": { "title": "The Umbrella Stand", "text": passage("FAKE_TPL_BAD_BLOOM") },
-            "template_material_id": sample_id,
-        }))
-    .await;
+    let body = json!({
+        "kind": "worksheet",
+        "material": { "title": "The Umbrella Stand", "text": passage("FAKE_TPL_BAD_BLOOM") },
+        "template_material_id": sample_id,
+    });
+    let started = app.create_prep_session(&t, body).await;
     assert_eq!(started["template"]["id"], template_id);
     assert_eq!(started["template"]["title"], "我的閱讀學習單");
     // A ready template: the worksheet is made at once, as with `template_id`.
@@ -556,8 +556,11 @@ async fn a_long_worksheet_like_text_is_no_longer_refused() {
 
     // 46 paragraphs: no 40-paragraph refusal, whatever the text looks like. (The web app says
     // "looks like a worksheet" before generating, from the material's own flag.)
-    let s1 = app.create_prep_session(&t, json!({ "kind": "worksheet", "material": { "title": "L3 Worksheet", "text": long_worksheet() } }))
-    .await;
+    let body = json!({
+        "kind": "worksheet",
+        "material": { "title": "L3 Worksheet", "text": long_worksheet() },
+    });
+    let s1 = app.create_prep_session(&t, body).await;
     assert!(s1["material"]["id"].is_i64());
     let done = app.wait_session(&t, sid(&s1)).await;
     let error = last(&done)["error"]
@@ -566,8 +569,11 @@ async fn a_long_worksheet_like_text_is_no_longer_refused() {
         .to_string();
     assert!(!error.contains("超過"), "{error}");
 
-    let s2 = app.create_prep_session(&t, json!({ "kind": "worksheet", "material": { "title": "Harbor", "text": long_passage() } }))
-    .await;
+    let body = json!({
+        "kind": "worksheet",
+        "material": { "title": "Harbor", "text": long_passage() },
+    });
+    let s2 = app.create_prep_session(&t, body).await;
     let done = app.wait_session(&t, sid(&s2)).await;
     let error = last(&done)["error"]
         .as_str()

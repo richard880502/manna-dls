@@ -123,11 +123,10 @@ async fn calls(app: &TestApp, id: i64) -> i64 {
 async fn assert_exports(app: &TestApp, t: &str, id: i64) {
     for format in ["docx", "pdf"] {
         for audience in ["student", "teacher"] {
-            let r = app
-                .get_raw(&format!(
-                        "/api/worksheets/{id}/export?format={format}&level=standard&audience={audience}"
-                    ), t)
-                .await;
+            let path = format!(
+                "/api/worksheets/{id}/export?format={format}&level=standard&audience={audience}"
+            );
+            let r = app.get_raw(&path, t).await;
             assert_eq!(r.status, StatusCode::OK, "{format} {audience}");
             assert!(r.body.len() > 1000);
         }

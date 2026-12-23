@@ -170,8 +170,11 @@ async fn a_long_material_is_not_refused_and_nothing_is_dropped() {
     let long: Vec<String> = (1..=45)
         .map(|i| format!("Paragraph number {i} says something about umbrellas."))
         .collect();
-    let session = app.create_prep_session(&t, json!({ "kind": "worksheet", "material": { "title": "Long", "text": long.join("\n\n") } }))
-    .await;
+    let body = json!({
+        "kind": "worksheet",
+        "material": { "title": "Long", "text": long.join("\n\n") },
+    });
+    let session = app.create_prep_session(&t, body).await;
     assert_eq!(session["material_paragraphs"], 45);
     assert_eq!(session["material_selected"], Value::Null);
     let done = app.wait_session(&t, sid(&session)).await;

@@ -287,11 +287,10 @@ async fn the_words_become_a_worksheet_with_fixed_steps() {
 
     for format in ["docx", "pdf"] {
         for audience in ["student", "teacher"] {
-            let r = app
-                .get_raw(&format!(
-                        "/api/worksheets/{id}/export?format={format}&level=standard&audience={audience}"
-                    ), &t)
-                .await;
+            let path = format!(
+                "/api/worksheets/{id}/export?format={format}&level=standard&audience={audience}"
+            );
+            let r = app.get_raw(&path, &t).await;
             assert_eq!(r.status, StatusCode::OK, "{format} {audience}");
             assert!(r.body.len() > 1000);
         }

@@ -4,7 +4,7 @@ use crate::common;
 
 use std::io::Cursor;
 
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use serde_json::{json, Value};
 
 use common::community::{ids, simple_worksheet, switch};
@@ -583,18 +583,8 @@ async fn preview_images(app: &TestApp, t: &str, ws: i64) -> Vec<i64> {
 }
 
 async fn get_image(app: &TestApp, t: &str, image: i64, etag: Option<&str>) -> common::RawResponse {
-    let auth = format!("Bearer {t}");
-    let mut headers = vec![("authorization", auth.as_str())];
-    if let Some(etag) = etag {
-        headers.push(("if-none-match", etag));
-    }
-    app.send_raw(
-        Method::GET,
-        &format!("/api/community/post-images/{image}"),
-        &headers,
-        Vec::new(),
-    )
-    .await
+    let path = format!("/api/community/post-images/{image}");
+    app.conditional_get(&path, Some(t), etag).await
 }
 
 #[tokio::test]

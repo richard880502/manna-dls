@@ -179,11 +179,10 @@ async fn assert_prints_everywhere(
                 assert_eq!(n, expected, "{level} {audience}");
             }
             for format in ["docx", "pdf"] {
-                let r = app
-                    .get_raw(&format!(
-                            "/api/worksheets/{id}/export?format={format}&level={level}&audience={audience}"
-                        ), t)
-                    .await;
+                let path = format!(
+                    "/api/worksheets/{id}/export?format={format}&level={level}&audience={audience}"
+                );
+                let r = app.get_raw(&path, t).await;
                 assert_eq!(
                     r.status,
                     StatusCode::OK,

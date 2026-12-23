@@ -8,7 +8,6 @@ use serde_json::json;
 use common::community::{explore, share, simple_worksheet, switch};
 use common::db::usage;
 
-/// Strings that only exist in the owner's private things: none may ever reach another teacher.
 #[tokio::test]
 async fn a_preset_replaces_nothing_and_null_clears_it() {
     let app = test_app!();
