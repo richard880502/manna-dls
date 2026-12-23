@@ -18,6 +18,9 @@ pub static LINE_NUMBER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[_＿]+\s*(\d{1,3})\s*[_＿]+").unwrap());
 static SPEAKER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(?:[A-Z][A-Za-z]{0,11}|[A-Z])\s*[:：]\s*").unwrap());
+/// Where another speaker of a dialogue begins.
+static TURN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\s[A-Z][A-Za-z]{0,11}\s*[:：]\s").unwrap());
 
 /// Whether a stem has a place students fill.
 pub fn has_gap(text: &str) -> bool {
@@ -88,4 +91,22 @@ pub fn sentences(text: &str) -> Vec<(String, bool)> {
             Some((text, blank))
         })
         .collect()
+}
+
+/// The places in `text` (its spaces collapsed) a pattern has to stay inside: each sentence, and
+/// in a dialogue each speaker's words.
+pub fn pieces(text: &str) -> Vec<(usize, usize)> {
+    let mut starts = vec![0];
+    let mut at = 0;
+    for sentence in whole_sentences(text) {
+        if let Some(found) = text[at..].find(&sentence) {
+            starts.push(at + found);
+            at += found + sentence.len();
+        }
+    }
+    starts.extend(TURN.find_iter(text).map(|m| m.start()));
+    starts.push(text.len());
+    starts.sort_unstable();
+    starts.dedup();
+    starts.windows(2).map(|w| (w[0], w[1])).collect()
 }

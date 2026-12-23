@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 
 use super::papers::Paper;
-use super::sentences::{has_gap, one_sentence, sentences};
+use super::sentences::{has_gap, one_sentence, pieces, sentences};
 use super::units::{options_of, stem_of, Unit};
 use crate::text::collapse_ws;
 use crate::vocabulary::Lexicon;
@@ -123,8 +123,14 @@ impl<'a> Query<'a> {
         match self {
             Query::Word { word, family } => find_word(text, word, family),
             Query::Pattern { runs, lex } => {
-                let words = word_spans(text);
-                find_runs(&words, runs, 0, *lex).map(|ranges| Match {
+                let ranges = pieces(text).into_iter().find_map(|(from, to)| {
+                    let mut ranges = find_runs(&word_spans(&text[from..to]), runs, 0, *lex)?;
+                    for range in &mut ranges {
+                        *range = (range.0 + from, range.1 + from);
+                    }
+                    Some(ranges)
+                })?;
+                Some(Match {
                     family: !typed(text, &ranges, runs),
                     ranges,
                 })
