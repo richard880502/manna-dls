@@ -42,40 +42,8 @@ const ALL: usize = 100_000;
 
 /// The items the model may link objectives to, in the default scope (senior high, English
 /// subjects) of the teacher's track: all of them when they fit in `limit`, otherwise the best
-/// matches for `query`, filled up in code order.
-pub async fn items_for_track(
-    db: &PgPool,
-    track: &str,
-    query: &str,
-    limit: usize,
-) -> sqlx::Result<Vec<CurriculumItem>> {
-    let scope = CurriculumFilter::default();
-    let all: Vec<KbItem> = retrieval::retrieve_curriculum(db, track, &scope, "", ALL)
-        .await?
-        .into_iter()
-        .map(|s| s.item)
-        .collect();
-    if all.len() <= limit {
-        return Ok(all);
-    }
-    let mut picked: Vec<KbItem> = retrieval::search_curriculum(all.clone(), &scope, query, limit)
-        .into_iter()
-        .map(|s| s.item)
-        .collect();
-    for item in all {
-        if picked.len() >= limit {
-            break;
-        }
-        if !picked.iter().any(|p| p.item_code == item.item_code) {
-            picked.push(item);
-        }
-    }
-    Ok(picked)
-}
-
-/// [`items_for_track`] with hybrid ranking when the track has more items than `limit` and an
-/// embedding model is available; also says how the items were chosen (for `retrieval_logs`).
-/// The ranked items come first, then the rest in code order up to `limit`.
+/// matches for `query`, ranked first (hybrid when an embedding model is available), then filled
+/// up in code order. Also says how the items were chosen (for `retrieval_logs`).
 pub async fn items_for_track_hybrid(
     db: &PgPool,
     embedder: &Embedder,

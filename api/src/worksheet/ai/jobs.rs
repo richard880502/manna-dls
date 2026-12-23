@@ -279,7 +279,7 @@ pub async fn runs_steps(
         )
         .bind(&pictures)
         .bind(crate::worksheet::images::stale_after(state))
-        .bind(state.images.live_ids())
+        .bind(state.images.live.ids())
         .fetch_all(db)
         .await?
         .into_iter()

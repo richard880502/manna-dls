@@ -35,7 +35,7 @@ use crate::AppState;
 pub fn spawn(state: &AppState, image_id: i64, run: DateTime<Utc>) {
     let state = state.clone();
     // Registered now, so `expire_stale` never takes a queued row for a dead one.
-    let live = state.images.track(image_id);
+    let live = state.images.live.track(image_id);
     tokio::spawn(async move {
         let _live = live;
         let work = {

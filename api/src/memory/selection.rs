@@ -14,7 +14,6 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use super::{scope, Memory, MAX_INJECTED_CUSTOM};
 use crate::embedding::{vector_literal, Embedder, QUERY_CHARS};
@@ -57,9 +56,7 @@ fn recency(candidates: &[&Memory], reason: Option<&'static str>) -> Ranking {
 }
 
 fn content_hash(model: &str, dims: usize, statement: &str) -> String {
-    hex::encode(Sha256::digest(
-        format!("{model}\n{dims}\n{statement}").as_bytes(),
-    ))
+    crate::auth::sha256_hex(format!("{model}\n{dims}\n{statement}"))
 }
 
 /// Computes and stores the vector of each habit that has none for the configured model.
@@ -263,7 +260,7 @@ pub async fn select(state: &AppState, all: &[Memory], module: &str, query: &str)
         "embedding": embedding,
         "query": (method != "not_needed").then(|| json!({
             "chars": query.chars().count(),
-            "sha256": hex::encode(Sha256::digest(query.as_bytes())),
+            "sha256": crate::auth::sha256_hex(&query),
         })),
         "included": included.iter().map(|m| {
             let mut v = json!({"id": m.id, "kind": m.kind, "scope": m.scope});

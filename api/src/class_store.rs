@@ -302,15 +302,6 @@ pub async fn set_class_position(
         .await
 }
 
-pub async fn active_classes(db: &PgPool, teacher_id: i64) -> sqlx::Result<Vec<ClassRow>> {
-    sqlx::query_as(&format!(
-        "{CLASS_SELECT} AND c.archived_at IS NULL ORDER BY c.position, c.id"
-    ))
-    .bind(teacher_id)
-    .fetch_all(db)
-    .await
-}
-
 pub async fn set_unit_note(
     db: &PgPool,
     class_id: i64,

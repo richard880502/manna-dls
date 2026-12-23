@@ -1053,16 +1053,7 @@ mod tests {
         }];
         // The material's paragraphs as the OCR job stores them, with their groups and cover.
         let assembled = crate::materials::ocr::job::assemble(&pages);
-        let (mut paragraphs, _) = crate::lesson_text::assign_paragraph_ids(
-            &[],
-            0,
-            assembled.blocks.iter().map(|b| b.text.clone()).collect(),
-        );
-        for (p, b) in paragraphs.iter_mut().zip(&assembled.blocks) {
-            p.page = b.page;
-            p.group = b.group.clone();
-            p.front = b.front;
-        }
+        let (paragraphs, _) = crate::materials::extract::number_blocks(&assembled.blocks, &[], 0);
         assert!(paragraphs.iter().any(|p| p.group.is_some() || p.front));
         let pieces = ocr_pieces(&pages, &paragraphs).expect("the blocks give the paragraphs");
         assert_eq!(

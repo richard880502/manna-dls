@@ -32,10 +32,10 @@ use crate::ai::interactions::{
 use crate::audit::log_usage;
 use crate::auth::sha256_hex;
 use crate::error::AppResult;
-use crate::lesson_text::{assign_paragraph_ids, Paragraph};
+use crate::lesson_text::Paragraph;
 use crate::materials::detect;
 use crate::materials::exam::PageLines;
-use crate::materials::extract::{Block, Extracted, TextStatus};
+use crate::materials::extract::{number_blocks, Block, Extracted, TextStatus};
 use crate::AppState;
 
 const MSG_INTERNAL: &str = "文字辨識時發生錯誤。請按「用 OCR 重新讀取」再試一次。";
@@ -52,7 +52,7 @@ const MSG_NO_TEXT_FOUND: &str = "辨識完成，但沒有找到文字。";
 pub fn spawn(state: &AppState, material_id: i64, run: DateTime<Utc>) {
     let state = state.clone();
     // Registered now, so `expire_stale` never takes a queued job for a dead one.
-    let live = state.ocr.track(material_id);
+    let live = state.ocr.live.track(material_id);
     tokio::spawn(async move {
         let _live = live;
         let work = {
@@ -150,12 +150,7 @@ async fn run_job(state: &AppState, id: i64, run: DateTime<Utc>) -> AppResult<()>
         if !render::have_pdftoppm().await {
             return Ok(fail(MSG_NO_PDFTOPPM).await?);
         }
-        let dir = WorkDir::new().map_err(anyhow::Error::from)?;
-        let file = dir.path().join("source.pdf");
-        tokio::fs::write(&file, &data)
-            .await
-            .map_err(anyhow::Error::from)?;
-        drop(data);
+        let (dir, file) = render::pdf_on_disk(data).await?;
         let pages = match row.page_count.filter(|n| *n > 0) {
             Some(n) => n,
             None => match render::pdf_page_count(&file).await {
@@ -509,16 +504,8 @@ async fn finish(
         (STATUS_DONE, 0)
     } else {
         let text = extracted.text();
-        let (mut paragraphs, seq) = assign_paragraph_ids(
-            &row.paragraphs.0,
-            row.paragraph_seq,
-            extracted.blocks.iter().map(|b| b.text.clone()).collect(),
-        );
-        for (p, block) in paragraphs.iter_mut().zip(&extracted.blocks) {
-            p.page = block.page;
-            p.group = block.group.clone();
-            p.front = block.front;
-        }
+        let (paragraphs, seq) =
+            number_blocks(&extracted.blocks, &row.paragraphs.0, row.paragraph_seq);
         sqlx::query(&format!(
             "UPDATE materials
                 SET text = $3, paragraphs = $4, paragraph_seq = $5,

@@ -327,10 +327,24 @@ pub async fn sweep_pending(conn: &mut PgConnection, teacher_id: i64) -> sqlx::Re
 /// What an uploaded file may be, checked before the body is read: the size limit and the
 /// message for a file that is too big.
 pub fn accept_upload(filename: &str) -> AppResult<(u64, String)> {
-    match crate::materials::file_type_for_name(filename).map(|t| t.ext) {
-        Some("png" | "jpg" | "webp") => Ok((MAX_IMAGE_BYTES, MSG_IMAGE_TOO_BIG.to_string())),
-        _ => Err(AppError::bad_request(MSG_IMAGE_TYPE)),
+    match crate::materials::picture_type_for_name(filename) {
+        Some(_) => Ok((MAX_IMAGE_BYTES, MSG_IMAGE_TOO_BIG.to_string())),
+        None => Err(AppError::bad_request(MSG_IMAGE_TYPE)),
     }
+}
+
+/// The finished upload: its type, its size, then whether the bytes are what the name says
+/// (`unreadable` if not).
+pub fn check_upload(filename: &str, data: &[u8], unreadable: &str) -> AppResult<()> {
+    let file_type = crate::materials::picture_type_for_name(filename)
+        .ok_or_else(|| AppError::bad_request(MSG_IMAGE_TYPE))?;
+    if data.len() as u64 > MAX_IMAGE_BYTES {
+        return Err(AppError::bad_request(MSG_IMAGE_TOO_BIG));
+    }
+    if !crate::materials::content_matches(file_type, data) {
+        return Err(AppError::bad_request(unreadable));
+    }
+    Ok(())
 }
 
 /// Adds one picture to the owner's post, unpublished: nobody else sees it until the owner's
@@ -343,15 +357,7 @@ pub async fn add_image(
     data: Bytes,
 ) -> AppResult<ImageRef> {
     let storage = state.storage()?;
-    let file_type = crate::materials::file_type_for_name(filename)
-        .filter(|t| matches!(t.ext, "png" | "jpg" | "webp"))
-        .ok_or_else(|| AppError::bad_request(MSG_IMAGE_TYPE))?;
-    if data.len() as u64 > MAX_IMAGE_BYTES {
-        return Err(AppError::bad_request(MSG_IMAGE_TOO_BIG));
-    }
-    if !crate::materials::content_matches(file_type, &data) {
-        return Err(AppError::bad_request(MSG_IMAGE_UNREADABLE));
-    }
+    check_upload(filename, &data, MSG_IMAGE_UNREADABLE)?;
     // Decoding and writing JPEG again is what drops EXIF, GPS and every other metadata block.
     let (bytes, width, height) = tokio::task::spawn_blocking(move || {
         crate::materials::thumbnail::normalize_jpeg(

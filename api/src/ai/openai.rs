@@ -3,7 +3,7 @@
 
 use serde_json::{json, Map, Value};
 
-use super::{LlmRequest, LlmResponse, ProviderError};
+use super::{LlmImage, LlmRequest, LlmResponse, ProviderError, Usage};
 use crate::text::clip_chars;
 
 /// OpenAI's own API. The text model's address is fixed: only the model and key are settings.
@@ -58,13 +58,13 @@ pub fn compat_effort(effort: &str) -> Option<&'static str> {
 
 /// The user message: a plain string, or (with pictures) the text then one `image_url` part per
 /// picture as a data URL.
-fn user_content(req: &LlmRequest) -> Value {
-    if req.images.is_empty() {
-        return json!(req.user);
+pub(super) fn user_content(text: &str, images: &[LlmImage]) -> Value {
+    if images.is_empty() {
+        return json!(text);
     }
-    let mut parts = vec![json!({ "type": "text", "text": req.user })];
+    let mut parts = vec![json!({ "type": "text", "text": text })];
     parts.extend(
-        req.images
+        images
             .iter()
             .map(|i| json!({ "type": "image_url", "image_url": { "url": i.data_url() } })),
     );
@@ -86,7 +86,7 @@ pub fn build_body_for(
         "model": model,
         "messages": [
             { "role": "system", "content": req.system },
-            { "role": "user", "content": user_content(req) }
+            { "role": "user", "content": user_content(&req.user, &req.images) }
         ],
         "response_format": {
             "type": "json_schema",
@@ -158,13 +158,29 @@ fn parse_body(body: &str) -> Result<LlmResponse, ProviderError> {
     let v: Value = serde_json::from_str(body)
         .map_err(|e| ProviderError::InvalidOutput(format!("response is not JSON: {e}")))?;
     let model_version = v["model"].as_str().unwrap_or_default().to_string();
+    let message = message_of(&v)?;
+    let content = message["content"]
+        .as_str()
+        .ok_or_else(|| ProviderError::InvalidOutput("no message content".into()))?;
+    let json = super::parse_json_output(content)?;
+    Ok(LlmResponse {
+        json,
+        model_version,
+        usage: usage_of(&v),
+    })
+}
+
+/// `choices[0].message` of a response, or the error for an answer that was refused, cut at the
+/// token limit or filtered.
+pub(super) fn message_of(v: &Value) -> Result<&Value, ProviderError> {
     let choice = &v["choices"][0];
-    if let Some(refusal) = choice["message"]["refusal"].as_str() {
+    let message = &choice["message"];
+    if let Some(refusal) = message["refusal"].as_str() {
         return Err(ProviderError::Refusal(clip_chars(refusal, 500)));
     }
     match choice["finish_reason"].as_str() {
         Some("length") => {
-            let partial = choice["message"]["content"].as_str().unwrap_or_default();
+            let partial = message["content"].as_str().unwrap_or_default();
             return Err(ProviderError::MaxTokens {
                 partial: partial.to_string(),
             });
@@ -172,24 +188,21 @@ fn parse_body(body: &str) -> Result<LlmResponse, ProviderError> {
         Some("content_filter") => return Err(ProviderError::Refusal("content_filter".into())),
         _ => {}
     }
-    let content = choice["message"]["content"]
-        .as_str()
-        .ok_or_else(|| ProviderError::InvalidOutput("no message content".into()))?;
-    let json = super::parse_json_output(content)?;
-    Ok(LlmResponse {
-        json,
-        model_version,
-        usage: v["usage"].is_object().then(|| super::Usage {
-            prompt_tokens: v["usage"]["prompt_tokens"].as_u64().unwrap_or(0),
-            completion_tokens: v["usage"]["completion_tokens"].as_u64().unwrap_or(0),
-            cached_tokens: v["usage"]["prompt_tokens_details"]["cached_tokens"]
-                .as_u64()
-                .unwrap_or(0),
-            reasoning_tokens: v["usage"]["completion_tokens_details"]["reasoning_tokens"]
-                .as_u64()
-                .unwrap_or(0),
-            transport_retries: 0,
-        }),
+    Ok(message)
+}
+
+/// The tokens a response says it used, when it says.
+pub(super) fn usage_of(v: &Value) -> Option<Usage> {
+    v["usage"].is_object().then(|| Usage {
+        prompt_tokens: v["usage"]["prompt_tokens"].as_u64().unwrap_or(0),
+        completion_tokens: v["usage"]["completion_tokens"].as_u64().unwrap_or(0),
+        cached_tokens: v["usage"]["prompt_tokens_details"]["cached_tokens"]
+            .as_u64()
+            .unwrap_or(0),
+        reasoning_tokens: v["usage"]["completion_tokens_details"]["reasoning_tokens"]
+            .as_u64()
+            .unwrap_or(0),
+        transport_retries: 0,
     })
 }
 

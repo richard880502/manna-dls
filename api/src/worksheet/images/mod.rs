@@ -912,7 +912,7 @@ pub async fn expire_stale(state: &AppState, worksheet_id: i64) -> sqlx::Result<(
     .bind(worksheet_id)
     .bind(MSG_STALE)
     .bind(stale_after(state))
-    .bind(state.images.live_ids())
+    .bind(state.images.live.ids())
     .execute(&state.db)
     .await?;
     Ok(())
@@ -923,7 +923,7 @@ pub async fn expire_stale(state: &AppState, worksheet_id: i64) -> sqlx::Result<(
 /// still running stops writing, and its picture is made again. Without pictures or storage
 /// now, it is marked failed. Returns how many were resumed.
 pub async fn recover(state: &AppState) -> sqlx::Result<usize> {
-    let live = state.images.live_ids();
+    let live = state.images.live.ids();
     let open: Vec<i64> = sqlx::query_scalar(
         "SELECT id FROM worksheet_images WHERE status IN ('queued', 'running') ORDER BY id",
     )

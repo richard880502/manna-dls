@@ -461,7 +461,7 @@ pub async fn reorder(
         store::set_class_position(&mut tx, *id, n as i32 + 1).await?;
     }
     tx.commit().await?;
-    let rows = store::active_classes(&state.db, teacher.id()).await?;
+    let rows = store::list_classes(&state.db, teacher.id(), false).await?;
     Ok(Json(with_next_actions(&state.db, rows).await?))
 }
 

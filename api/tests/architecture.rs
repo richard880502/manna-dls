@@ -446,7 +446,7 @@ const BASELINE: &[(&str, &str, Option<&str>, &str)] = &[
         "avatars",
         "community",
         None,
-        "Shares attachment limits, messages, object cleanup, and teacher-card creation",
+        "Shares attachment upload checks, object cleanup, and teacher-card creation",
     ),
 ];
 

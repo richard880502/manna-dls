@@ -67,12 +67,6 @@ pub struct Stored {
 const COLS: &str = "id, turn_id, proposal_id, storage_key, bytes, original_bytes,
     width, height, sha256";
 
-/// The extension of an accepted image upload: PNG, JPEG or WebP (no GIF).
-fn accepted(filename: &str) -> Option<crate::materials::FileType> {
-    crate::materials::file_type_for_name(filename)
-        .filter(|t| matches!(t.ext, "png" | "jpg" | "webp"))
-}
-
 /// Decodes, turns upright, scales down and writes JPEG (transparency on white). CPU-bound.
 pub fn normalize(data: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
     crate::materials::thumbnail::normalize_jpeg(data, MAX_SIDE, JPEG_QUALITY, MSG_UNREADABLE)
@@ -125,7 +119,8 @@ pub async fn upload(
     data: Bytes,
 ) -> AppResult<PrepImage> {
     let storage = state.storage()?;
-    let file_type = accepted(filename).ok_or_else(|| AppError::bad_request(MSG_TYPE))?;
+    let file_type = crate::materials::picture_type_for_name(filename)
+        .ok_or_else(|| AppError::bad_request(MSG_TYPE))?;
     if data.len() as u64 > MAX_BYTES {
         return Err(AppError::bad_request(MSG_TOO_BIG));
     }
@@ -286,24 +281,7 @@ pub async fn for_turns(
     db: &PgPool,
     turn_ids: &[i64],
 ) -> sqlx::Result<HashMap<i64, Vec<PrepImage>>> {
-    let rows: Vec<(i64, i64, i64, i32, i32, i32)> = sqlx::query_as(
-        "SELECT turn_id, id, session_id, width, height, bytes FROM prep_images
-          WHERE turn_id = ANY($1) ORDER BY id",
-    )
-    .bind(turn_ids)
-    .fetch_all(db)
-    .await?;
-    let mut out: HashMap<i64, Vec<PrepImage>> = HashMap::new();
-    for (turn, id, session_id, width, height, bytes) in rows {
-        out.entry(turn).or_default().push(PrepImage {
-            id,
-            session_id,
-            width,
-            height,
-            bytes,
-        });
-    }
-    Ok(out)
+    by_owner(db, "turn_id", turn_ids).await
 }
 
 /// The images of block proposals, by proposal id.
@@ -311,16 +289,24 @@ pub async fn for_proposals(
     db: &PgPool,
     proposal_ids: &[i64],
 ) -> sqlx::Result<HashMap<i64, Vec<PrepImage>>> {
-    let rows: Vec<(i64, i64, i64, i32, i32, i32)> = sqlx::query_as(
-        "SELECT proposal_id, id, session_id, width, height, bytes FROM prep_images
-          WHERE proposal_id = ANY($1) ORDER BY id",
-    )
-    .bind(proposal_ids)
+    by_owner(db, "proposal_id", proposal_ids).await
+}
+
+async fn by_owner(
+    db: &PgPool,
+    column: &str,
+    ids: &[i64],
+) -> sqlx::Result<HashMap<i64, Vec<PrepImage>>> {
+    let rows: Vec<(i64, i64, i64, i32, i32, i32)> = sqlx::query_as(&format!(
+        "SELECT {column}, id, session_id, width, height, bytes FROM prep_images
+          WHERE {column} = ANY($1) ORDER BY id"
+    ))
+    .bind(ids)
     .fetch_all(db)
     .await?;
     let mut out: HashMap<i64, Vec<PrepImage>> = HashMap::new();
-    for (proposal, id, session_id, width, height, bytes) in rows {
-        out.entry(proposal).or_default().push(PrepImage {
+    for (owner, id, session_id, width, height, bytes) in rows {
+        out.entry(owner).or_default().push(PrepImage {
             id,
             session_id,
             width,
@@ -454,15 +440,5 @@ mod tests {
         let (_, w, h) = normalize(&png(40, 30)).unwrap();
         assert_eq!((w, h), (40, 30));
         assert!(normalize(b"not an image").is_err());
-    }
-
-    #[test]
-    fn only_png_jpeg_and_webp_are_accepted() {
-        assert!(accepted("a.PNG").is_some());
-        assert!(accepted("a.jpeg").is_some());
-        assert!(accepted("a.webp").is_some());
-        assert!(accepted("a.gif").is_none());
-        assert!(accepted("a.pdf").is_none());
-        assert!(accepted("noext").is_none());
     }
 }

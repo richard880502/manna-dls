@@ -7,7 +7,6 @@
 //! prefilter ([`looks_persistent`]) decides whether the text goes to the model at all. The model
 //! call runs in the background with the model pinned for the work it came with, and is logged
 //! as its own `ai_interactions` row with the source.
-use sha2::{Digest, Sha256};
 use std::future::Future;
 use std::pin::Pin;
 
@@ -84,8 +83,7 @@ pub fn looks_persistent(text: &str) -> bool {
 
 /// Digest of the text (whitespace-normalised): the same words are not asked about twice.
 fn digest(text: &str) -> String {
-    let norm = collapse_ws(text);
-    hex::encode(Sha256::digest(norm.as_bytes()))
+    crate::auth::sha256_hex(collapse_ws(text))
 }
 
 type Job = Pin<Box<dyn Future<Output = AppResult<()>> + Send>>;

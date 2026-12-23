@@ -391,23 +391,16 @@ pub async fn augment(
         return Ok((snapshot.clone(), req.clone()));
     };
     let mut snapshot = snapshot.clone();
-    let graph = if ctx.applied.is_some() {
-        Some(graph::observe(state, meta.teacher_id, &ctx.memories).await)
-    } else {
-        None
-    };
+    let habits = snapshot_for(state, meta.teacher_id, &ctx).await;
     if let Some(s) = snapshot.as_object_mut() {
-        s.insert(
-            "teacher_memory".into(),
-            snapshot_value(&ctx, graph.as_ref()),
-        );
+        s.insert("teacher_memory".into(), habits);
     }
     Ok((snapshot, apply(&ctx, req)))
 }
 
-/// `input_snapshot.teacher_memory` of a step that gets its habits itself ([`habit_context`]) and
-/// sends them in a request of its own (the prep chat): the habits and, when they were sent, what
-/// the Graphiti index said.
+/// `input_snapshot.teacher_memory` of a step with habits: the habits and, when they were sent,
+/// what the Graphiti index said. Used by [`augment`] and by the prep chat, which gets its habits
+/// itself ([`habit_context`]) and sends them in a request of its own.
 pub async fn snapshot_for(state: &AppState, teacher_id: i64, ctx: &HabitContext) -> Value {
     let graph = if ctx.applied.is_some() {
         Some(graph::observe(state, teacher_id, &ctx.memories).await)

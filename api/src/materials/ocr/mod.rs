@@ -330,7 +330,7 @@ pub async fn expire_stale(state: &AppState, teacher_id: i64) -> sqlx::Result<()>
     .bind(teacher_id)
     .bind(MSG_STALE)
     .bind(state.ocr.config().timeout_secs as f64)
-    .bind(state.ocr.live_ids())
+    .bind(state.ocr.live.ids())
     .execute(&state.db)
     .await?;
     Ok(())
@@ -350,7 +350,7 @@ struct OpenRun {
 /// storage now off, no file) is marked failed. Returns how many were resumed.
 pub async fn recover(state: &AppState) -> sqlx::Result<usize> {
     let db = &state.db;
-    let live = state.ocr.live_ids();
+    let live = state.ocr.live.ids();
     let open: Vec<OpenRun> = sqlx::query_as(&format!(
         "SELECT id, kind, ext, storage_key FROM materials
           WHERE ocr_status IN ('{STATUS_QUEUED}', '{STATUS_RUNNING}') ORDER BY id"

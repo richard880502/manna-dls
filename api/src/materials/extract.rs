@@ -8,7 +8,7 @@
 
 use super::exam::{self, normalize_line, PageLines};
 use super::{FileType, MAX_EXTRACTED_CHARS};
-use crate::lesson_text::split_paragraphs;
+use crate::lesson_text::{assign_paragraph_ids, split_paragraphs, Paragraph};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextStatus {
@@ -44,6 +44,26 @@ pub struct Block {
     /// Cover text of an exam paper (作答注意事項, 計分方式, 著作權說明): left out unless the teacher
     /// picks it.
     pub front: bool,
+}
+
+/// The blocks as numbered paragraphs, with the page, group and front of each; also the new
+/// highest number. Unchanged text keeps its id from `previous` (see [`assign_paragraph_ids`]).
+pub fn number_blocks(
+    blocks: &[Block],
+    previous: &[Paragraph],
+    previous_seq: i32,
+) -> (Vec<Paragraph>, i32) {
+    let (mut paragraphs, seq) = assign_paragraph_ids(
+        previous,
+        previous_seq,
+        blocks.iter().map(|b| b.text.clone()).collect(),
+    );
+    for (p, block) in paragraphs.iter_mut().zip(blocks) {
+        p.page = block.page;
+        p.group = block.group.clone();
+        p.front = block.front;
+    }
+    (paragraphs, seq)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -132,7 +132,7 @@ HTTP 與備課流程共用 `application/worksheets.rs` 的 `WorksheetService`。
 | `materials` | `worksheet` | `materials/browse.rs` | 教材庫的版型卡片 |
 | `materials` | `sop` | `materials/store/delete.rs` | 刪除教材時清掉 SOP 版本中的證據 |
 | `objectives` | `worksheet` | — | Uses worksheet Objective, Origin, Settings, and Material types |
-| `avatars` | `community` | — | Shares attachment limits, messages, object cleanup, and teacher-card creation |
+| `avatars` | `community` | — | Shares attachment upload checks, object cleanup, and teacher-card creation |
 
 ## 逐檔降低的額度
 

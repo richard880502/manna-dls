@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 
 use crate::error::{AppError, AppResult};
-use crate::materials::ocr::render::{self, WorkDir};
+use crate::materials::ocr::render;
 use crate::materials::thumbnail::{
     shrink, MIME, MSG_NO_PDFTOPPM, MSG_NO_STORAGE, MSG_UNREADABLE, WIDTH,
 };
@@ -89,12 +89,7 @@ where
         return Ok(bytes);
     }
     let pdf = make_pdf().await?;
-    let dir = WorkDir::new().map_err(anyhow::Error::from)?;
-    let file = dir.path().join("sheet.pdf");
-    tokio::fs::write(&file, &pdf)
-        .await
-        .map_err(anyhow::Error::from)?;
-    drop(pdf);
+    let (dir, file) = render::pdf_on_disk(pdf).await?;
     let page = render::render_pdf_page_at(&file, dir.path(), 1, WIDTH)
         .await
         .map_err(|e| {
