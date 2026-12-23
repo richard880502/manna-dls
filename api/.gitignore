@@ -1,1 +1,4 @@
 /target
+
+# Files the API keeps when it runs here (STORAGE_BACKEND=fs, the default STORAGE_DIR)
+/data/materials/
