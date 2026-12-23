@@ -5,6 +5,7 @@
 
 pub(crate) mod accounts;
 pub mod ai;
+pub(crate) mod announcements;
 pub mod application;
 pub(crate) mod audit;
 pub mod auth;

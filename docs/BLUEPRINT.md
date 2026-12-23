@@ -106,7 +106,7 @@ AI 供應商 ◄──────────────┘（只經後端；�
 | 知識庫 | `knowledge_items`、`knowledge_embeddings`（每版本一筆向量，記模型與維度）、`embedding_jobs`、`teacher_cases` | 建（向量：Phase 2.4，migration `0011_embeddings.sql`） |
 | 書籤 | `lesson_runs`、`record_events`、`record_event_revisions`、`run_pairings`、`run_remotes` | 建（Phase 1.2，migration `0004_teach_record.sql`） |
 | 反思 | `reflections`、`carry_forward_links`、`progress_logs` | 預留 |
-| 系統 | `notifications`、`export_logs`、`access_logs`、`system_versions`、`usage_logs` | `notifications` 建（migration `0083_notifications.sql`，見 API.md「通知」）；其餘預留 |
+| 系統 | `notifications`、`export_logs`、`access_logs`、`system_versions`、`usage_logs` | `notifications` 建（migration `0083_notifications.sql`，見 API.md「通知」）；`announcements`、`announcement_views` 建（更新公告，migration `0118_announcements.sql`）；其餘預留 |
 | 其他 | `unit_materials`、`eval_sets`、`eval_runs`、`feedback`、`design_changes`、`expert_ratings` | 預留 |
 
 完整 ERD（主鍵、外鍵、基數、版本與刪除關係）放在 `docs/ERD.md`，由 migration 產生後補齊。
@@ -158,7 +158,7 @@ AI 供應商 ◄──────────────┘（只經後端；�
 4. **Study & Plan**：連結 CoRe 重點（旁列 CoRe 答案）、教案步驟（活動型態、ICAP）、RAG 建議卡（引用、採用／修訂／拒絕＋理由）、SIOP 提示、其他老師怎麼教
 5. **Teach & Record**（Phase 1.2）：開始本節課 → 課堂紀錄頁（兩顆大按鈕、加一句話、復原與更正、待同步筆數、手機 QR 遙控、子母畫面小視窗）→ 結束本節課並回顧 → 課後補寫；手機遙控器頁 `/remote` 不需登入
 6. Reflect & Progress、Share & Connect：尚未開發。交接版的靜態展示頁已在改版第 1 步移除，做出來之前不放入口；學習單目前是「開發中」說明頁
-7. 後台（主持人）：提示詞版本、知識庫與教師經驗匯入
+7. 後台（主持人）：提示詞版本、知識庫與教師經驗匯入、更新公告
 
 ## 8. 教師備課經驗（問卷）
 

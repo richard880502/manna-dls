@@ -3,6 +3,7 @@
 pub mod admin;
 pub mod admin_ai_traffic;
 mod ai_queue;
+mod announcements;
 pub mod browse;
 pub mod classes;
 pub mod community;
@@ -77,6 +78,8 @@ pub fn api_router() -> Router<AppState> {
             "/draft-reviews",
             get(draft_reviews::list).post(draft_reviews::create),
         )
+        .route("/announcements", get(announcements::list))
+        .route("/announcements/seen", post(announcements::seen))
         .route("/notifications", get(notifications::list))
         .route("/notifications/read", post(notifications::read))
         .route("/draft-reviews/{id}", get(draft_reviews::get))
@@ -702,6 +705,22 @@ pub fn api_router() -> Router<AppState> {
         )
         .route("/admin/vocabulary/items", get(knowledge::browse_vocabulary))
         // PI
+        .route(
+            "/admin/announcements",
+            get(admin::announcements::list).post(admin::announcements::create),
+        )
+        .route(
+            "/admin/announcements/{id}",
+            patch(admin::announcements::update).delete(admin::announcements::delete),
+        )
+        .route(
+            "/admin/announcements/{id}/publish",
+            post(admin::announcements::publish),
+        )
+        .route(
+            "/admin/announcements/{id}/withdraw",
+            post(admin::announcements::withdraw),
+        )
         .route("/admin/accounts", get(admin::list_accounts))
         .route("/admin/accounts/{id}", patch(admin::update_account_role))
         .route(

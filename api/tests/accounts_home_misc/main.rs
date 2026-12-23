@@ -5,6 +5,7 @@
 mod common;
 
 mod accounts;
+mod announcements;
 mod api;
 mod classes;
 mod embeddings;

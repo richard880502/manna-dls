@@ -28,6 +28,8 @@ pub enum Kind {
     Sticker,
     /// A worksheet the teacher left while it was being made is done (issue #547).
     WorksheetReady,
+    /// An update announcement from an administrator (`crate::announcements`).
+    Announcement,
 }
 
 impl Kind {
@@ -36,6 +38,7 @@ impl Kind {
             Kind::Borrowed => "borrowed",
             Kind::Sticker => "sticker",
             Kind::WorksheetReady => "worksheet_ready",
+            Kind::Announcement => "announcement",
         }
     }
 }
@@ -97,8 +100,9 @@ pub struct Listing {
 }
 
 /// A reminder whose thing has since been done is not shown any more (and not counted), and a notice
-/// about something the teacher has deleted is not shown either. A `core_revision_due` is hidden too
-/// once a newer one for the same unit exists, so a unit taught again keeps one line.
+/// about something the teacher has deleted, or an announcement that was withdrawn, is not shown
+/// either. A `core_revision_due` is hidden too once a newer one for the same unit exists, so a unit
+/// taught again keeps one line.
 const VISIBLE: &str = "NOT (n.kind = 'reflection_due' AND EXISTS (
         SELECT 1 FROM lesson_runs r
          WHERE r.id = (n.payload->>'run_id')::bigint AND r.review_completed_at IS NOT NULL))
@@ -111,6 +115,9 @@ const VISIBLE: &str = "NOT (n.kind = 'reflection_due' AND EXISTS (
      AND NOT (n.kind IN ('borrowed', 'sticker', 'worksheet_ready') AND EXISTS (
         SELECT 1 FROM worksheets w
          WHERE w.id = (n.payload->>'worksheet_id')::bigint AND w.deleted_at IS NOT NULL))
+     AND NOT (n.kind = 'announcement' AND NOT EXISTS (
+        SELECT 1 FROM announcements a
+         WHERE a.id = (n.payload->>'announcement_id')::bigint AND a.withdrawn_at IS NULL))
      AND NOT (n.kind = 'core_revision_due' AND EXISTS (
         SELECT 1 FROM units u
          WHERE u.id = (n.payload->>'unit_id')::bigint AND u.deleted_at IS NOT NULL))

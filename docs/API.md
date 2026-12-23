@@ -179,6 +179,7 @@
     - 回報（需要主開關；資源另需第二個開關）
     - 名片（#313；需要主開關）
   - 通知（Migration `0083_notifications.sql`）
+    - 更新公告（Migration `0118_announcements.sql`）
   - 有名字的版本
   - 版本紀錄與還原整份學習單
 
