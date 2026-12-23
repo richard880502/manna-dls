@@ -74,7 +74,7 @@ describe("貼紙", () => {
     renderApp("/community");
     await user.click(await screen.findByRole("button", { name: "預覽：雨傘架的故事" }));
     const dialog = await screen.findByRole("dialog", { name: "雨傘架的故事" });
-    await user.click(await within(dialog).findByRole("button", { name: "拿來改" }));
+    await user.click(await within(dialog).findByRole("button", { name: "整份拿來改" }));
     const offer = await screen.findByRole("dialog", { name: "已放進你的作品" });
     expect(within(offer).getByText(/不會知道是誰送的/)).toBeInTheDocument();
     await user.click(within(offer).getByRole("button", { name: "好用" }));
@@ -93,7 +93,7 @@ describe("貼紙", () => {
     renderApp("/community");
     await user.click(await screen.findByRole("button", { name: "預覽：雨傘架的故事" }));
     const dialog = await screen.findByRole("dialog", { name: "雨傘架的故事" });
-    await user.click(await within(dialog).findByRole("button", { name: "拿來改" }));
+    await user.click(await within(dialog).findByRole("button", { name: "整份拿來改" }));
     const offer = await screen.findByRole("dialog", { name: "已放進你的作品" });
     const skip = within(offer).getByRole("button", { name: "不用了，去看副本" });
     expect(skip).toBeEnabled();
@@ -110,7 +110,7 @@ describe("貼紙", () => {
     renderApp("/community");
     await user.click(await screen.findByRole("button", { name: "預覽：雨傘架的故事" }));
     const dialog = await screen.findByRole("dialog", { name: "雨傘架的故事" });
-    await user.click(await within(dialog).findByRole("button", { name: "拿來改" }));
+    await user.click(await within(dialog).findByRole("button", { name: "整份拿來改" }));
     const offer = await screen.findByRole("dialog", { name: "已放進你的作品" });
     await user.click(within(offer).getByRole("button", { name: "不用了，去看副本" }));
     expect(api.callsTo("PUT", "/api/community/worksheets/11/sticker")).toHaveLength(0);
